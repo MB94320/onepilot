@@ -164,10 +164,11 @@ test("Time and Onboarding alerts use canonical Golden blocks", () => {
   const time = readFileSync("src/components/hr/HrTimeActivitiesPage.tsx", "utf8");
   const timeAlerts = time.slice(time.indexOf("function AlertsPanel("));
   assert.match(timeAlerts, /<GoldenAlertsShell>[\s\S]*semantic="alert-summary"[\s\S]*semantic="alert"[\s\S]*semantic="recommendation"[\s\S]*<\/GoldenAlertsShell>/);
-  assert.match(timeAlerts, /<AlertsPanel entries=\{entries\} onOpen=\{timeAlert=>setWorkspace\(\{timeAlert\}\)\}/);
+  assert.match(timeAlerts, /<AlertsPanel entries=\{entries\} onOpen=\{timeAlert=>setWorkspace\(\{timeAlert,timeAlertEntry:''\}\)\}/);
   assert.match(timeAlerts, /selectedAlert\?resourceTimeAlerts\(entries,getHours,getRate\)\.rows\[selectedAlert\]:null/);
   assert.match(timeAlerts, /rows=\{alertEntries\} canCopy=\{false\} canExport=\{false\}/);
-  assert.match(timeAlerts, /onClose=\{\(\)=>setWorkspace\(\{timeAlert:''\}\)\}/);
+  assert.match(timeAlerts, /const closeTimeAlert=\(\)=>setWorkspace\(\{timeAlert:'',timeAlertEntry:''\}\)/);
+  assert.match(timeAlerts, /onClose=\{closeTimeAlert\}/);
   assert.doesNotMatch(time, /function DecisionPanel/);
 
   const onboarding = readFileSync("src/components/hr/HrOnboardingPage.tsx", "utf8");

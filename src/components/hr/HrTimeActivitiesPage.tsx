@@ -23,7 +23,7 @@ import {TimeMoneyProvider,TimeMoneyValue,useTimeMoney,timeMoneyNumeric} from './
 import {valueTimeScope,unconfiguredMoneyContext,timeMoneySources} from '@/lib/hr/resourceTimeValuation';
 import {formatConvertedMoney,groupSourceMoney,type MoneyValuationContext} from '@/lib/business/money';
 import {p6CurrencyOptions} from '@/lib/p6-ui/currencyOptions';
-import {formatP6Date} from '@/lib/p6-ui/formatters';
+import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
 import {P6Drawer,P6Button,P6EmptyState,P6FilterBar,P6PropertyGrid,P6ActionMenu,P6Accordion,P6PageShell,P6PageHeader} from '@/components/p6/P6Primitives';
 import {P6BusinessAlert} from '@/components/p6/P6BusinessAlert';
 import {P6FormFooter} from '@/components/p6/P6FormFooter';
@@ -217,7 +217,7 @@ const emptyFilters: Filters = {
   currency:"all",valuation:"all",coverage:"all",
 };
 const emptyAssignmentContext={timeAssignmentId:'',timeAssignmentFrom:'',timeAssignmentTo:''};
-const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',timeAlert:'',timeResourceSummary:'',...emptyAssignmentContext};
+const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',timeAlert:'',timeAlertEntry:'',timeResourceSummary:'',...emptyAssignmentContext};
 const chartColors = {
   indigo: "#818cf8",
   emerald: "#6ee7b7",
@@ -2832,8 +2832,9 @@ export default function HrTimeActivitiesPage({
   const filters:Filters=workspace;
   const setFilters=(next:Filters)=>setWorkspace({...next,...(next.resource!==filters.resource||next.project!==filters.project||next.period!==filters.period?emptyAssignmentContext:{})});
   const activeTab=(['entries','validations','graphs','alerts','summaries'].includes(workspace.tab)?workspace.tab:'entries') as TabKey;
-  const setActiveTab=(tab:TabKey)=>setWorkspace({tab,timeAlert:''});
+  const setActiveTab=(tab:TabKey)=>setWorkspace({tab,timeAlert:'',timeAlertEntry:''});
   const selectedAlert=activeTab==='alerts'?timeAlertKind(workspace.timeAlert):null;
+  const closeTimeAlert=()=>setWorkspace({timeAlert:'',timeAlertEntry:''});
 
   const [detailOpen,setDetailOpen]=useState(false);
   const [weeklyOpen, setWeeklyOpen] = useState(false);
@@ -2910,6 +2911,8 @@ export default function HrTimeActivitiesPage({
    {key:'valuation_missing',label:'Montants incomplets',value:row=>valueTimeScope([row],reporting).missing_count},
   ];
   const alertEntries=selectedAlert?resourceTimeAlerts(entries,getHours,getRate).rows[selectedAlert]:null;
+  const selectedAlertEntry=alertEntries?.find(row=>row.id===workspace.timeAlertEntry)??null;
+  const clearTimeAlertEntry=()=>setWorkspace({timeAlertEntry:''});
   const timePeople=resourceTimeProjectPopulation(entries,[],null).enteredCount;
   const approvedActuals=resourceTimeEntries(entries);
   const actualHours=approvedActuals.length?approvedActuals.reduce((sum,row)=>sum+row.hours,0):NaN;
@@ -3072,16 +3075,26 @@ export default function HrTimeActivitiesPage({
       {activeTab === "graphs" && (
         <GraphsPanel entries={entries} summaries={summaries} />
       )}
-      {activeTab === "alerts" && <AlertsPanel entries={entries} onOpen={timeAlert=>setWorkspace({timeAlert})}/>}
-      {selectedAlert&&alertEntries&&<P6Drawer title={timeAlertLabel[english?'en':'fr'][selectedAlert]} onClose={()=>setWorkspace({timeAlert:''})} size="xl" expandable>
-        <ResourceDataTable label={timeAlertLabel[english?'en':'fr'][selectedAlert]} rows={alertEntries} canCopy={false} canExport={false} columns={[
+      {activeTab === "alerts" && <AlertsPanel entries={entries} onOpen={timeAlert=>setWorkspace({timeAlert,timeAlertEntry:''})}/>}
+      {selectedAlert&&alertEntries&&<P6Drawer title={timeAlertLabel[english?'en':'fr'][selectedAlert]} onClose={closeTimeAlert} size="xl" expandable>
+        {workspace.timeAlertEntry?<section className="space-y-4">
+         {selectedAlertEntry?<P6PropertyGrid columns={2} items={[
+          {label:'Date',value:formatP6Date(selectedAlertEntry.activity_date,{locale:english?'en':'fr'})},
+          {label:english?'Resource':'Ressource',value:selectedAlertEntry.full_name},
+          {label:english?'Project':'Projet',value:selectedAlertEntry.project_designation||selectedAlertEntry.project_number},
+          {label:english?'Hours':'Heures',value:formatP6Number(getHours(selectedAlertEntry),{locale:english?'en':'fr'})},
+          {label:english?'Hourly rate':'Taux horaire',value:formatP6Number(getRate(selectedAlertEntry),{locale:english?'en':'fr'})},
+          {label:english?'Cost currency':'Devise de coût',value:selectedAlertEntry.cost_currency?.trim()||(english?'Not provided':'Non renseignée')},
+         ]}/>:<P6EmptyState title={english?'Time entry unavailable':'Pointage indisponible'} description={english?'The requested time entry is outside the current alert scope.':'Le pointage demandé est indisponible dans le périmètre de cette alerte.'}/>}
+         <P6Button onClick={clearTimeAlertEntry}>{english?'Back to matching entries':'Revenir aux pointages concernés'}</P6Button>
+        </section>:<ResourceDataTable label={timeAlertLabel[english?'en':'fr'][selectedAlert]} rows={alertEntries} canCopy={false} canExport={false} columns={[
           {key:'date',label:'Date',value:row=>row.activity_date,render:row=>formatP6Date(row.activity_date,{locale:english?'en':'fr'})},
           {key:'employee',label:english?'Resource':'Ressource',value:row=>row.full_name},
           {key:'project',label:english?'Project':'Projet',value:row=>row.project_designation||row.project_number},
           {key:'hours',label:english?'Hours':'Heures',value:getHours},
           {key:'currency',label:english?'Cost currency':'Devise de coût',value:row=>row.cost_currency??null},
-        ]} emptyTitle={english?'No matching entries':'Aucun pointage correspondant'}/>
-        <P6Button onClick={()=>setWorkspace({timeAlert:''})}>{english?'Back to alerts':'Revenir aux alertes'}</P6Button>
+        ]} actions={row=><P6Button onClick={()=>setWorkspace({timeAlertEntry:row.id})}>{english?'View time entry':'Voir le pointage'}</P6Button>} emptyTitle={english?'No matching entries':'Aucun pointage correspondant'}/>}
+        <P6Button onClick={closeTimeAlert}>{english?'Back to alerts':'Revenir aux alertes'}</P6Button>
       </P6Drawer>}
       {activeTab === "summaries" && <><TimeMoneySourceTable entries={entries}/><TimeSummariesPanel entries={entries} selectedResourceId={workspace.timeResourceSummary} onSelectedResourceIdChange={timeResourceSummary=>setWorkspace({timeResourceSummary})}/></>}
       {drawer && (
