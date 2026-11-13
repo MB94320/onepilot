@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {projectFinanceOverview} from '../../src/lib/projects/projectFinanceOverview.ts';
+import {projectFinanceOverview,projectScopedEarnedValue} from '../../src/lib/projects/projectFinanceOverview.ts';
 import {financialMarginRate} from '../../src/lib/business/financialMargin.ts';
 import {p6MeasuredNumber} from '../../src/lib/p6-ui/formatters.ts';
 import {financePeriodActualCost, summarizeFinancePeriods} from '../../src/lib/business/financePeriods.ts';
@@ -80,4 +80,21 @@ test('Project 360 keeps a measured zero and a recorded loss distinct from an unk
  assert.equal(render([atlas]).recordedMargin, 26000);
  assert.equal(render([atlas]).financialSeries[0].costs, 98000);
  assert.equal(render([atlas, {period_start: '2026-10-01', production_amount: 100, expense_amount: 10}]).recordedMargin, null);
+});
+
+
+test('Project 360 earned value follows the selected periods and never substitutes a later period', () => {
+ const september = {period_start:'2026-09-01',bac:685000,pv:160000,ev:124000,ac:98000,cpi:1.27,spi:0.775,
+  estimate_at_completion:613000,cost_variance:26000,schedule_variance:-36000,fae:12000,pca:0};
+ const october = {period_start:'2026-10-01',cpi:0.8,spi:0.6,ac:200000,pv:220000,estimate_at_completion:710000};
+ assert.deepEqual(projectScopedEarnedValue([september]), {
+  periodStart:'2026-09-01',bac:685000,cpi:1.27,spi:0.775,eac:613000,costVariance:26000,scheduleVariance:-36000,fae:12000,pca:0,
+ });
+ assert.equal(projectScopedEarnedValue([october,september]).eac,710000);
+ assert.equal(projectScopedEarnedValue([]).periodStart,null);
+ assert.equal(projectScopedEarnedValue([{period_start:'2026-09-01',cpi:2,ac:0}]).cpi,null);
+ const page = readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
+ assert.match(page,/projectScopedEarnedValue\(scopedFinancials\)/);
+ assert.match(page,/tab === "finance" && earnedValue\.periodStart/);
+ assert.match(page,/financeMoney\(earnedValue\.eac\)/);
 });

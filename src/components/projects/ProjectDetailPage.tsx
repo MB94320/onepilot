@@ -46,10 +46,11 @@ import { CanonicalQualitySummary } from "@/components/quality/CanonicalQualitySu
 import {requirementKpis,requirementConformities,type ProjectRequirement} from '@/lib/business/projectRequirements';
 import { assistantProjectReference } from "@/lib/business/assistantProjectFacts";
 import {P6PulseIcon} from '@/components/branding/P6PulseIcon';
-import {measuredIndex,measuredVariance,measuredNumber,assessedHealthStatus} from '@/lib/projects/projectHealthProjection';
+import {measuredNumber,assessedHealthStatus} from '@/lib/projects/projectHealthProjection';
 import { financialMarginRate } from '@/lib/business/financialMargin';
 import {projectStaffingHref} from '@/lib/business/projectStaffingNavigation';
 import {projectFinanceCoverage,projectFinanceCoverageDescription} from '@/lib/projects/projectFinanceCoverage';
+import {projectScopedEarnedValue} from '@/lib/projects/projectFinanceOverview';
 import {P6CoverageNotice} from '@/components/p6/P6Primitives';
 import {p6SumMeasuredNumbers} from '@/lib/p6-ui/formatters';
 import { isQualityRecordTable, canonicalNcProjection, qualityLinkedActions, actionBlocksCloseout, type QualityRecordTable } from "@/lib/business/qualityRecords";
@@ -1074,8 +1075,10 @@ export default function ProjectDetailPage({
   const recordedMargin = recordedRevenue !== null && recordedCosts !== null && (recordedRevenue !== 0 || recordedCosts !== 0)
     ? recorded.margin
     : null;
-  const costVariance = measuredVariance(latestFinance.cost_variance, latestFinance.ac ?? latestFinance.actual_cost, latestFinance.ev ?? latestFinance.earned_value);
-  const scheduleVariance = measuredVariance(latestFinance.schedule_variance, latestFinance.pv ?? latestFinance.planned_value, latestFinance.ev ?? latestFinance.earned_value);
+  const earnedValue = projectScopedEarnedValue(scopedFinancials);
+  const financeLocale = english ? "en" : "fr";
+  const financeMoney = (value: number | null) => formatP6Currency(value, { locale: financeLocale });
+  const evmIndex = (value: number | null, precision: number) => formatP6Number(value, { precision, locale: financeLocale });
   const latestHealth = data.health[data.health.length - 1] || {};
   const criticalRisks = data.risks.filter(
     (risk: AnyRow) =>
@@ -1354,14 +1357,14 @@ export default function ProjectDetailPage({
           <P6KpiCard
             icon={CircleDollarSign}
             label="Coûts prévisionnels — forecast"
-            value={money(p6SumMeasuredNumbers(data.financials.map((row:AnyRow)=>row.forecast_cost_amount)))}
+            value={tab==="finance" ? financeMoney(forecastCosts) : money(p6SumMeasuredNumbers(data.financials.map((row:AnyRow)=>row.forecast_cost_amount)))}
             description="Projection des périodes financières canoniques ; ne prouve ni coûts consommés ni marge réelle."
             accent="indigo"
           />
           <P6KpiCard
             icon={Gauge}
             label="SPI / CPI"
-            value={`${Number(latestFinance.pv??latestFinance.planned_value)>0&&latestFinance.spi!=null?formatP6Number(Number(latestFinance.spi),{precision:2}):'Non calculable'} / ${Number(latestFinance.ac??latestFinance.actual_cost)>0&&latestFinance.cpi!=null?formatP6Number(Number(latestFinance.cpi),{precision:2}):'Non calculable'}`}
+            value={tab==="finance" ? `${evmIndex(earnedValue.spi,2)} / ${evmIndex(earnedValue.cpi,2)}` : `${Number(latestFinance.pv??latestFinance.planned_value)>0&&latestFinance.spi!=null?formatP6Number(Number(latestFinance.spi),{precision:2}):'Non calculable'} / ${Number(latestFinance.ac??latestFinance.actual_cost)>0&&latestFinance.cpi!=null?formatP6Number(Number(latestFinance.cpi),{precision:2}):'Non calculable'}`}
             description="Indices valeur acquise ; sans VP / coût réel mesuré, aucun zéro présumé."
             accent="amber"
           />
@@ -2583,61 +2586,28 @@ export default function ProjectDetailPage({
             ]}/>
           </P6SectionCard>
         )}
-        {tab === "finance" && (
-            <P6SectionCard
-              icon={CircleDollarSign}
-              title="Synthèse financière et EVM"
-              description="Indicateurs calculés depuis le journal mensuel, avec formules traçables et dénominateurs sécurisés."
-            >
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <HrInfo
-                  label="BAC"
-                  value={money(
-                    latestFinance.bac ||
-                      project.ordered_budget ||
-                      project.budget_amount,
-                  )}
-                  accent="indigo"
-                />
-                <HrInfo
-                  label="CPI = VA / CR"
-                  value={measuredIndex(latestFinance.cpi,latestFinance.ac??latestFinance.actual_cost)===null?'Non calculable':formatP6Number(Number(latestFinance.cpi), {precision:3})}
-                  accent={
-                    measuredIndex(latestFinance.cpi,latestFinance.ac??latestFinance.actual_cost)===null?'slate':Number(latestFinance.cpi)>=1?'emerald':'rose'
-                  }
-                />
-                <HrInfo
-                  label="SPI = VA / VP"
-                  value={measuredIndex(latestFinance.spi,latestFinance.pv??latestFinance.planned_value)===null?'Non calculable':formatP6Number(Number(latestFinance.spi), {precision:3})}
-                  accent={
-                    measuredIndex(latestFinance.spi,latestFinance.pv??latestFinance.planned_value)===null?'slate':Number(latestFinance.spi)>=1?'emerald':'rose'
-                  }
-                />
-                <HrInfo
-                  label="EAC"
-                  value={money(latestFinance.estimate_at_completion)}
-                  accent="amber"
-                />
-                <HrInfo
-                  label="Écart coût = VA − CR"
-                  value={costVariance === null ? 'Non calculable' : money(costVariance)}
-                />
-                <HrInfo
-                  label="Écart délai = VA − VP"
-                  value={scheduleVariance === null ? 'Non calculable' : money(scheduleVariance)}
-                />
-                <HrInfo
-                  label="FAE"
-                  value={money(latestFinance.fae)}
-                  accent="sky"
-                />
-                <HrInfo
-                  label="PCA"
-                  value={money(latestFinance.pca)}
-                  accent="amber"
-                />
-              </div>
-            </P6SectionCard>
+        {tab === "finance" && earnedValue.periodStart && (
+          <P6SectionCard
+            icon={CircleDollarSign}
+            title={english?'Financial and earned value summary':'Synthèse financière et EVM'}
+            description={english?'Latest recorded period within the selected scope.':'Dernière période enregistrée dans le périmètre sélectionné.'}
+          >
+            <p className="mb-3 text-xs text-slate-600 dark:text-slate-300">
+              {english?'Period start':'Début de période'} · {formatP6Date(earnedValue.periodStart,{locale:financeLocale})}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <HrInfo label="BAC" value={financeMoney(earnedValue.bac)} accent="indigo"/>
+              <HrInfo label={english?'CPI = EV / AC':'CPI = VA / CR'} value={evmIndex(earnedValue.cpi,3)}
+                accent={earnedValue.cpi===null?'slate':earnedValue.cpi>=1?'emerald':'rose'}/>
+              <HrInfo label={english?'SPI = EV / PV':'SPI = VA / VP'} value={evmIndex(earnedValue.spi,3)}
+                accent={earnedValue.spi===null?'slate':earnedValue.spi>=1?'emerald':'rose'}/>
+              <HrInfo label="EAC" value={financeMoney(earnedValue.eac)} accent="amber"/>
+              <HrInfo label={english?'Cost variance = EV − AC':'Écart coût = VA − CR'} value={financeMoney(earnedValue.costVariance)}/>
+              <HrInfo label={english?'Schedule variance = EV − PV':'Écart délai = VA − VP'} value={financeMoney(earnedValue.scheduleVariance)}/>
+              <HrInfo label={english?'Accrued revenue':'FAE'} value={financeMoney(earnedValue.fae)} accent="sky"/>
+              <HrInfo label={english?'Deferred revenue':'PCA'} value={financeMoney(earnedValue.pca)} accent="amber"/>
+            </div>
+          </P6SectionCard>
         )}
         {tab === "finance" && (
           <P6SectionCard
