@@ -43,7 +43,7 @@ test("Profile subscription controls are real except Stripe-only boundaries", () 
   assert.match(account, /operate_tenant_subscription/);
   assert.match(account, /<P6Button variant="primary" onClick=\{\(\) => setCatalogOpen\(true\)\}>\{catalogCopy.open\}/);
   assert.match(catalogueCopy, /Voir les offres/);
-  assert.match(account, /setSubscriptionOperation\(\{operation:"CHANGE_PLAN", plan:item, cycle:catalogCycle\}\)/);
+  assert.match(account, /openSubscriptionOperation\("CHANGE_PLAN",item,catalogCycle\)/);
   assert.match(account, /Résilier à l’échéance/);
   assert.match(account, /Réactiver/);
   assert.match(account, /Paiement en ligne et factures non disponibles[\s\S]*Les changements de contrat ne déclenchent aucun paiement/);

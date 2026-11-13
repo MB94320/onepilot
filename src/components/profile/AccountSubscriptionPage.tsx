@@ -22,7 +22,7 @@ import { fetchCanonicalSeatUsage, hasCanonicalSeatMeasures } from "@/lib/subscri
 import { accountAccessUsage, accountExportGranted } from "@/lib/subscription/accessUsage";
 import type { PublicCapability } from "@/lib/subscription/capabilityComparison";
 import AccountSectionTabs from "@/components/profile/AccountSectionTabs";
-import { GoldenBlock, GoldenDrawer, GoldenFilterBlock, GoldenFormSection, GoldenHeader, GoldenKpi, goldenInputClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
+import { GoldenBlock, GoldenDrawer, GoldenFilterBlock, GoldenFormSection, GoldenHeader, GoldenKpi, goldenInputClassName } from "@/components/golden/GoldenPage";
 import { GoldenTable, type GoldenColumn } from "@/components/golden/GoldenTable";
 import { P6ColumnFilter } from "@/components/p6/P6ColumnFilter";
 import {isColumnFilterActive,matchesColumnFilter,type ColumnFilter,type ColumnFilterValue} from "@/lib/p6-ui/columnFilters";
@@ -44,11 +44,16 @@ import {
   canonicalSubscriptionQueryKey,
   fetchCanonicalSubscription,
 } from "@/lib/subscription/canonicalSubscription";
+import {accountSubscriptionConfirmed,accountSubscriptionReceipt,type SubscriptionOperation} from "@/lib/subscription/accountSubscriptionConfirmation";
 import { createClient } from "@/lib/supabase/client";
 
 type AccessRow = { id: string; account: string; organization: string; accessType: string; offer: string; status: string; startsAt: string | null; endsAt: string | null; category: string; modules: string; scopes: string; updatedAt: string | null; grant: OperableAccessSource };
 type CatalogPlan = { capabilities?: PublicCapability[]; plan_id: string; plan_version_id: string; version?: number; pricing_status?: string; code: string; name: string; description: string | null; featured: boolean; quote_only: boolean; self_service_enabled: boolean; currency: string; price_monthly: number | null; price_annual: number | null; included_seats: number; trial_days: number; entitlements: unknown; quotas: unknown; benefits: string[] };
-type SubscriptionOperation = "CHANGE_PLAN" | "CHANGE_CYCLE" | "CANCEL_AT_PERIOD_END" | "REACTIVATE";
+const subscriptionCommandCopy={
+ FR:{confirmed:"Le nouveau contrat d’abonnement a été relu et confirmé.",denied:"Vous n’êtes pas autorisé à modifier ce contrat.",stale:"Le contrat a changé ou ne peut pas être vérifié. Rouvrez le formulaire depuis le contrat courant.",reason:"Le motif doit contenir de 12 à 2 000 caractères.",failed:"La modification de l’abonnement a été refusée.",unconfirmed:"Le résultat de l’opération n’a pas pu être confirmé. Actualisez et vérifiez le contrat courant avant toute nouvelle demande.",changePlan:"Changer d’offre",changeCycle:"Changer de périodicité",cancel:"Programmer la résiliation",cancelAction:"Résilier à l’échéance",reactivate:"Réactiver l’abonnement",subtitle:"Vérifiez la décision et indiquez son motif avant confirmation.",confirmation:"Confirmation",noPayment:"Aucun paiement n’est déclenché.",requiredReason:"Motif obligatoire",submit:"Confirmer"},
+ EN:{confirmed:"The new subscription contract was read back and confirmed.",denied:"You are not allowed to change this contract.",stale:"The contract has changed or could not be verified. Reopen the form from the current contract.",reason:"Enter a reason between 12 and 2,000 characters.",failed:"The subscription change was rejected.",unconfirmed:"The result could not be confirmed. Reload and check the current contract before submitting a new request.",changePlan:"Change plan",changeCycle:"Change billing cycle",cancel:"Schedule cancellation",cancelAction:"Cancel at period end",reactivate:"Reactivate subscription",subtitle:"Check the decision and enter a reason before confirming.",confirmation:"Confirmation",noPayment:"This operation does not trigger a payment.",requiredReason:"Reason required",submit:"Confirm"},
+} as const;
+const knownSubscriptionRejections=new Set(["SUBSCRIPTION_OPERATION_INVALID","REASON_REQUIRED","CURRENT_SUBSCRIPTION_REQUIRED","BILLING_CYCLE_INVALID","PLAN_VERSION_REQUIRED","PLAN_VERSION_NOT_ASSIGNABLE"]);
 const unavailable = "Non configuré";
 const formatDate = (value: string | null) => value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat("fr-FR", { dateStyle: "short" }).format(new Date(value)) : "—";
 const formatCurrency = (value: number, currency = "EUR") => new Intl.NumberFormat("fr-FR", {
@@ -88,6 +93,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
   const catalogLanguage = useP6SelectorLanguage();
   const catalogLocale = catalogLanguage === "EN" ? "en" : "fr";
   const catalogCopy = getAccountCatalogCopy(catalogLanguage);
+  const commandCopy=subscriptionCommandCopy[catalogLanguage==='EN'?'EN':'FR'];
   const { rawUser } = useAuth();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -109,9 +115,11 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
   };
   const setCatalogOpen=(open:boolean)=>setAccountParam("account.catalogue",open?"1":null);
   const [catalogCycle, setCatalogCycle] = useState<"monthly" | "annual">("monthly");
-  const [subscriptionOperation, setSubscriptionOperation] = useState<{ operation: SubscriptionOperation; plan?: CatalogPlan; cycle?: "monthly" | "annual" } | null>(null);
+  const [subscriptionOperation, setSubscriptionOperation] = useState<{ operation: SubscriptionOperation; plan?: CatalogPlan; cycle?: "monthly" | "annual"; tenantId:string; previousId:string } | null>(null);
   const [subscriptionReason, setSubscriptionReason] = useState("");
-  const [subscriptionFeedback, setSubscriptionFeedback] = useState<{ tone: "success" | "error"; message: string } | null>(null);
+  const [confirmedTenant,setConfirmedTenant]=useState<string|null>(null);
+  const [unconfirmedTenant,setUnconfirmedTenant]=useState<string|null>(null);
+  const subscriptionCommandInFlight=useRef(false);
   const panelParam=searchParams.get("account.view");
   const subscriptionPanel=panelParam==="access"||panelParam==="usage"||panelParam==="analytics"?panelParam:"subscription";
   const setSubscriptionPanel=(value:"subscription"|"access"|"usage"|"analytics")=>setAccountParam("account.view",value==="subscription"?null:value);
@@ -234,33 +242,76 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
     copy:{allowed:Boolean(query.data&&!query.error),authorize:async()=>{const result=await query.refetch();if(result.error||!result.data)throw new Error("Lecture des accès indisponible. Actualisez la page.");}},
   };
   const currentBillingStatus = canonicalSubscription?.status || "";
+  const needsSubscriptionReview=Boolean(organization?.id&&unconfirmedTenant===organization.id);
+  const subscriptionCommandDisabledReason=needsSubscriptionReview?commandCopy.unconfirmed:!canManageSubscription?commandCopy.denied:
+    !canonicalSubscription?.subscriptionId||canonicalSubscriptionQuery.isError?commandCopy.stale:undefined;
+  function openSubscriptionOperation(operation:SubscriptionOperation,plan?:CatalogPlan,cycle?:"monthly"|"annual"){
+    if(subscriptionCommandDisabledReason||!organization?.id||!canonicalSubscription?.subscriptionId)return;
+    setConfirmedTenant(null);
+    setSubscriptionOperation({operation,plan,cycle,tenantId:organization.id,previousId:canonicalSubscription.subscriptionId});
+  }
   const subscriptionMutation = useMutation({
-    mutationFn: async (draft: { operation: SubscriptionOperation; plan?: CatalogPlan; cycle?: "monthly" | "annual"; reason: string }) => {
-      if (!organization?.id) throw new Error("Organisation introuvable.");
-      if (draft.reason.trim().length < 12) throw new Error("Le motif doit contenir au moins 12 caractères.");
+    retry:false,
+    mutationFn: async (draft: NonNullable<typeof subscriptionOperation>&{reason:string}) => {
+      if(subscriptionCommandDisabledReason)throw new Error(subscriptionCommandDisabledReason);
+      const organizationId=organization?.id;
+      const previousId=canonicalSubscription?.subscriptionId;
+      if(!organizationId||!previousId||draft.tenantId!==organizationId||draft.previousId!==previousId)throw new Error(commandCopy.stale);
+      const reason=draft.reason.trim();
+      if(reason.length<12||reason.length>2000)throw new Error(commandCopy.reason);
+      if(subscriptionCommandInFlight.current)throw new Error(commandCopy.unconfirmed);
       const client = createClient();
-      const result = await invokeSubscriptionRpc<Record<string, unknown>>(client, "operate_tenant_subscription", {
-        p_organization_id: organization.id,
-        p_operation: draft.operation,
-        p_plan_version_id: draft.plan?.plan_version_id || null,
-        p_billing_cycle: draft.cycle || billingCycle || "monthly",
-        p_reason: draft.reason.trim(),
-      });
-      if (result.error) throw new Error(result.error.message);
-      return result.data;
+      subscriptionCommandInFlight.current=true;
+      let commandSent=false;
+      try{
+        const before=await fetchCanonicalSubscription(client,organizationId).catch(()=>null);
+        if(before?.subscriptionId!==previousId||!before.billingCycle||!before.planVersionId)throw new Error(commandCopy.stale);
+        const nextCycle=draft.cycle??before.billingCycle;
+        commandSent=true;
+        const result=await invokeSubscriptionRpc<unknown>(client,"operate_tenant_subscription",{
+          p_organization_id:organizationId,
+          p_operation:draft.operation,
+          p_plan_version_id:draft.plan?.plan_version_id??null,
+          p_billing_cycle:nextCycle,
+          p_reason:reason,
+        });
+        if(result.error){
+          if(result.error.message==='AUTH_REQUIRED'||result.error.message==='SUBSCRIPTION_OPERATION_FORBIDDEN'){
+            commandSent=false;
+            throw new Error(commandCopy.denied);
+          }
+          if(knownSubscriptionRejections.has(result.error.message)){
+            commandSent=false;
+            throw new Error(commandCopy.failed);
+          }
+          throw new Error(commandCopy.unconfirmed);
+        }
+        const receipt=accountSubscriptionReceipt(result.data,draft.operation,previousId);
+        if(!receipt)throw new Error(commandCopy.unconfirmed);
+        const observed=await fetchCanonicalSubscription(client,organizationId);
+        const expected={organizationId,planVersionId:draft.plan?.plan_version_id??before.planVersionId,billingCycle:nextCycle};
+        if(!accountSubscriptionConfirmed(receipt,observed,expected))throw new Error(commandCopy.unconfirmed);
+        return observed;
+      }catch(error){
+        if(!commandSent)throw error;
+        setUnconfirmedTenant(organizationId);
+        void queryClient.invalidateQueries({queryKey:canonicalSubscriptionQueryKey(organizationId),exact:true});
+        throw new Error(commandCopy.unconfirmed);
+      }finally{
+        subscriptionCommandInFlight.current=false;
+      }
     },
-    onSuccess: async () => {
-      await Promise.all([
+    onSuccess: (confirmed) => {
+      queryClient.setQueryData(canonicalSubscriptionQueryKey(confirmed.tenantId),confirmed);
+      void Promise.allSettled([
         query.refetch(),
-        canonicalSubscriptionQuery.refetch(),
         queryClient.invalidateQueries({ queryKey: ["admin-saas-control-plane"] }),
         queryClient.invalidateQueries({ queryKey: ["admin-subscriptions-golden"] }),
         queryClient.invalidateQueries({ queryKey: ["admin-users-golden"] }),
       ]);
-      setSubscriptionFeedback({ tone: "success", message: "Abonnement mis à jour, versionné et audité." });
+      setConfirmedTenant(confirmed.tenantId);
       setSubscriptionOperation(null); setSubscriptionReason(""); setCatalogOpen(false);
     },
-    onError: (error) => setSubscriptionFeedback({ tone: "error", message: error instanceof Error ? error.message : "La modification de l’abonnement a échoué." }),
   });
   const help = { objective: "Consultez votre contrat, comparez les offres et vérifiez vos accès.", audience: ["Utilisateur", "Propriétaire de l’organisation", "Responsable de facturation", "Administrateur plateforme"], whenToUse: ["Vérifier le tarif souscrit et l’échéance", "Comparer les offres mensuelles ou annuelles", "Consulter les licences et les accès personnels"], requiredInputs: ["Organisation sélectionnée", "Contrat d’abonnement"], whyItMatters: "Les fonctionnalités de l’offre et vos droits individuels sont distincts.", howToRead: ["Votre contrat conserve le tarif et la version souscrits", "Le catalogue présente les offres actuellement proposées", "Une fonction prévue n’est pas encore disponible", "Les licences contractuelles restent distinctes du plafond technique"], recommendedActions: ["Comparer les offres", "Faire confirmer tout changement de contrat par une personne habilitée", "Consulter l’administration pour corriger un accès"], commonMistakes: ["Confondre offre recommandée et contrat actif", "Interpréter un accès comme un paiement", "Confondre limite technique et licences achetées"], practicalExample: "Un contrat existant peut conserver son ancien prix alors que le catalogue présente un nouveau tarif.", glossary: { "Résiliation à l’échéance": "Le contrat reste actif jusqu’à sa date de fin programmée.", "Siège réservé": "Licence réservée par une invitation en attente." } } as const;
 
@@ -277,11 +328,12 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
     </GoldenBlock>}
     {subscriptionPanel==="subscription"&&<><GoldenBlock semantic="information" icon={PackageCheck} title="Ce qui est inclus" subtitle="Bénéfices métier, modules et limites de la version du plan ; les droits individuels restent gérés séparément."><div className="grid gap-5 lg:grid-cols-2"><section><h3 className="text-sm font-semibold text-slate-950 dark:text-white">Bénéfices principaux</h3>{includedBenefits.length ? <ul className="mt-3 space-y-2 text-sm text-slate-700 dark:text-slate-200">{includedBenefits.map((benefit) => <li key={benefit} className="flex gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />{commercialBenefitLabel(benefit)}</li>)}</ul> : <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">Bénéfices à configurer dans la version du plan.</p>}</section><section><h3 className="text-sm font-semibold text-slate-950 dark:text-white">Modules disponibles</h3>{includedModuleLabels.length ? <div className="mt-3 flex flex-wrap gap-2">{includedModuleLabels.map((module) => <span key={module} className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-800 dark:border-indigo-900 dark:bg-indigo-950/35 dark:text-indigo-200">{module}</span>)}</div> : <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">Aucun module n’est déclaré pour cette version du contrat.</p>}</section><section className="lg:col-span-2"><h3 className="text-sm font-semibold text-slate-950 dark:text-white">Quotas et limites</h3>{currentQuotas.length ? <dl className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{currentQuotas.map(([key, value]) => <div key={key} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700"><dt className="text-xs font-bold capitalize text-slate-500">{key.replaceAll("_", " ")}</dt><dd className="mt-1 text-sm font-semibold text-slate-950 dark:text-white">{String(value)}</dd></div>)}</dl> : <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">Aucun quota complémentaire n’est déclaré ; la limite de sièges reste affichée dans Utilisation.</p>}</section></div></GoldenBlock>
     <GoldenBlock semantic="information" icon={FileText} title="Gérer mon offre" subtitle="Comparez les offres et consultez les actions autorisées sur votre contrat.">
-      {subscriptionFeedback && <p role={subscriptionFeedback.tone === "error" ? "alert" : "status"} className={`mb-3 rounded-xl border p-3 text-sm font-semibold ${subscriptionFeedback.tone === "error" ? "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200" : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200"}`}>{subscriptionFeedback.message}</p>}
+      {needsSubscriptionReview&&<p role="alert" className="mb-3 text-sm font-semibold text-rose-700 dark:text-rose-300">{commandCopy.unconfirmed}</p>}
+      {!needsSubscriptionReview&&confirmedTenant===organization?.id&&<p role="status" className="mb-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300">{commandCopy.confirmed}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <P6Button variant="primary" onClick={() => setCatalogOpen(true)}>{catalogCopy.open}</P6Button>
-        {canManageSubscription && (currentBillingStatus === "active" || currentBillingStatus === "trialing") && <button type="button" onClick={() => setSubscriptionOperation({ operation: "CANCEL_AT_PERIOD_END" })} className={goldenSecondaryButtonClassName}><XCircle className="h-4 w-4" />Résilier à l’échéance</button>}
-        {canManageSubscription && currentBillingStatus === "cancel_at_period_end" && <button type="button" onClick={() => setSubscriptionOperation({ operation: "REACTIVATE" })} className={goldenSecondaryButtonClassName}><RefreshCw className="h-4 w-4" />Réactiver</button>}
+        {canManageSubscription && (currentBillingStatus === "active" || currentBillingStatus === "trialing") && <P6Button disabled={Boolean(subscriptionCommandDisabledReason)} disabledReason={subscriptionCommandDisabledReason} onClick={()=>openSubscriptionOperation("CANCEL_AT_PERIOD_END")}><XCircle aria-hidden className="h-4 w-4" />{commandCopy.cancelAction}</P6Button>}
+        {canManageSubscription && currentBillingStatus === "cancel_at_period_end" && <P6Button disabled={Boolean(subscriptionCommandDisabledReason)} disabledReason={subscriptionCommandDisabledReason} onClick={()=>openSubscriptionOperation("REACTIVATE")}><RefreshCw aria-hidden className="h-4 w-4" />{commandCopy.reactivate}</P6Button>}
       </div>
       {!canManageSubscription && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Le changement de contrat nécessite un responsable de facturation habilité.</p>}
       <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Paiement en ligne et factures non disponibles sur cet environnement. Les changements de contrat ne déclenchent aucun paiement.</p>
@@ -342,7 +394,8 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
                 </div>}
               </div>
               {canManageSubscription && item.self_service_enabled && !isCurrent && <P6Button variant="primary" className="mt-5 w-full"
-                onClick={() => setSubscriptionOperation({operation:"CHANGE_PLAN", plan:item, cycle:catalogCycle})}>{catalogCopy.choose(item.name)}</P6Button>}
+                disabled={Boolean(subscriptionCommandDisabledReason)} disabledReason={subscriptionCommandDisabledReason}
+                onClick={()=>openSubscriptionOperation("CHANGE_PLAN",item,catalogCycle)}>{catalogCopy.choose(item.name)}</P6Button>}
               {item.quote_only && <p className="mt-5 text-xs text-slate-600 dark:text-slate-300">{catalogCopy.bespoke}</p>}
             </article>;
           })}</div>
@@ -350,6 +403,23 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
         </>}
       </div>
     </GoldenDrawer>}
-    {subscriptionOperation && <GoldenDrawer title={subscriptionOperation.operation === "CHANGE_PLAN" ? `Changer vers ${subscriptionOperation.plan?.name || "une offre"}` : subscriptionOperation.operation === "CHANGE_CYCLE" ? `Passer en cycle ${subscriptionOperation.cycle === "annual" ? "annuel" : "mensuel"}` : subscriptionOperation.operation === "CANCEL_AT_PERIOD_END" ? "Programmer la résiliation" : "Réactiver l’abonnement"} subtitle="Vérifiez la décision et indiquez son motif avant confirmation." onClose={() => { if (!subscriptionMutation.isPending) { setSubscriptionOperation(null); setSubscriptionReason(""); } }}><P6BusinessForm dirty={Boolean(subscriptionReason)} valid={subscriptionReason.trim().length>=12} disabledReason={!canManageSubscription?"Vous n’êtes pas autorisé à modifier ce contrat.":undefined} submitLabel="Confirmer" onCancel={()=>{setSubscriptionOperation(null);setSubscriptionReason("");}} onSave={async()=>{await subscriptionMutation.mutateAsync({...subscriptionOperation,reason:subscriptionReason});}}><GoldenFormSection title="Confirmation" description="Aucun paiement n’est déclenché."><label className="block space-y-1 sm:col-span-2"><span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Motif obligatoire</span><textarea required minLength={12} maxLength={2000} aria-label="Motif obligatoire" value={subscriptionReason} onChange={(event)=>setSubscriptionReason(event.target.value)} rows={3} className={`${goldenInputClassName} h-auto min-h-24 resize-y py-2`} placeholder="Expliquez la décision métier (12 caractères minimum)." /></label></GoldenFormSection></P6BusinessForm></GoldenDrawer>}
+    {subscriptionOperation && <GoldenDrawer
+      title={subscriptionOperation.operation==="CHANGE_PLAN"?commandCopy.changePlan:subscriptionOperation.operation==="CHANGE_CYCLE"?commandCopy.changeCycle:subscriptionOperation.operation==="CANCEL_AT_PERIOD_END"?commandCopy.cancel:commandCopy.reactivate}
+      subtitle={commandCopy.subtitle}
+      onClose={() => { if (!subscriptionMutation.isPending) { setSubscriptionOperation(null); setSubscriptionReason(""); } }}>
+      <P6BusinessForm dirty={Boolean(subscriptionReason)} valid={subscriptionReason.trim().length>=12} disabledReason={subscriptionCommandDisabledReason} submitLabel={commandCopy.submit}
+        onCancel={()=>{setSubscriptionOperation(null);setSubscriptionReason("");}} onSave={async()=>{await subscriptionMutation.mutateAsync({...subscriptionOperation,reason:subscriptionReason});}}>
+        <GoldenFormSection title={commandCopy.confirmation} description={commandCopy.noPayment}>
+          {subscriptionOperation.plan&&<p className="text-sm">{subscriptionOperation.plan.name}</p>}
+          {subscriptionOperation.cycle&&<p className="text-sm">{subscriptionOperation.cycle==="annual"?catalogCopy.annual:catalogCopy.monthly}</p>}
+          <label className="block space-y-1 sm:col-span-2">
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">{commandCopy.requiredReason}</span>
+            <textarea required minLength={12} maxLength={2000} aria-label={commandCopy.requiredReason} value={subscriptionReason}
+              onChange={event=>setSubscriptionReason(event.target.value)} rows={3}
+              className={goldenInputClassName+" h-auto min-h-24 resize-y py-2"} placeholder={commandCopy.reason}/>
+          </label>
+        </GoldenFormSection>
+      </P6BusinessForm>
+    </GoldenDrawer>}
   </div>;
 }
