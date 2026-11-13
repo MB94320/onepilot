@@ -67,7 +67,7 @@ const blockSemantics: Record<GoldenBlockSemantic, { header: string; icon: string
 
 export function GoldenHeader({ title, subtitle, helpAction, actions, primaryAction, guidance }: Readonly<{ title: string; subtitle?: string; helpAction?: ReactNode; actions?: ReactNode; primaryAction?: ReactNode; guidance?: ReactNode }>) {
   return <header className="flex min-h-12 min-w-0 max-w-full flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
-    <div className="min-w-0 lg:flex-1"><h1 className={`break-words ${p6Typography.pageTitle}`}>{title}</h1>{subtitle && <p className="mt-0.5 break-words text-xs font-medium text-slate-500 dark:text-slate-400">{subtitle}</p>}</div>
+    <div className="min-w-0 lg:flex-1"><h1 className={`break-words ${p6Typography.pageTitle}`}>{title}</h1>{subtitle && <p className="mt-1 max-w-3xl break-words text-sm leading-5 text-slate-600 dark:text-slate-300">{subtitle}</p>}</div>
     {(helpAction||actions||primaryAction) && <div data-p6-header-actions className="flex min-w-0 max-w-full flex-wrap items-center gap-2 lg:justify-end">
       {helpAction&&<span data-p6-header-slot="help" className="contents">{helpAction}</span>}
       {actions&&<span data-p6-header-slot="secondary" className="contents">{actions}</span>}
@@ -80,7 +80,7 @@ export function GoldenHeader({ title, subtitle, helpAction, actions, primaryActi
 export function GoldenKpi({ icon: Icon, label, value, description, tone, accent }: Readonly<{ icon: ComponentType<{ className?: string; strokeWidth?: number }>; label: string; value: ReactNode; description?: string; tone?: GoldenAccent; accent?: string }>) {
   const tones = { indigo: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300", sky: "bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300", emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300", amber: "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300", rose: "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300", slate: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300" };
   const selectedTone = (tone || accent || "slate") as keyof typeof tones;
-  return <article data-golden-kpi className={`flex min-h-20 min-w-0 items-center gap-3 p-3 ${goldenPanelClassName}`}><span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tones[selectedTone] || tones.slate}`}><Icon className="h-4 w-4" /></span><div className="min-w-0 flex-1"><p className={p6Typography.kpiValue}>{value}</p><p title={label} className={`mt-1 truncate ${p6Typography.kpiLabel}`}>{label}</p>{description && <p title={description} className={`mt-0.5 truncate ${p6Typography.helper}`}>{description}</p>}</div></article>;
+  return <article data-golden-kpi data-golden-kpi-accent={tones[selectedTone] ? selectedTone : "slate"} className={`flex min-h-24 min-w-0 items-start gap-3 p-3.5 ${goldenPanelClassName}`}><span className={`inline-flex size-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ring-current/10 ${tones[selectedTone] || tones.slate}`}><Icon aria-hidden className="size-[1.125rem]" /></span><div className="min-w-0 flex-1"><p className={p6Typography.kpiValue}>{value}</p><p title={label} className={`mt-1 break-words ${p6Typography.kpiLabel}`}>{label}</p>{description && <p title={description} className={`mt-1 line-clamp-2 break-words leading-4 ${p6Typography.helper}`}>{description}</p>}</div></article>;
 }
 
 export type GoldenAccent="indigo"|"emerald"|"amber"|"rose"|"sky"|"slate";

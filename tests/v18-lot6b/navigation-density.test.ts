@@ -45,9 +45,9 @@ test('canonical French stages and uppercase statuses retain their meaning',()=>{
 test('forecast is a guarded canonical projection, never legacy probability inference',()=>{const route=read('src/app/[orgId]/(protected)/commerce/previsions/page.tsx'),ui=read('src/components/commerce/CommercialForecastPage.tsx'),model=read('src/lib/business/commercialForecast.ts');assert.match(route,/getUiContext/);assert.match(route,/allowedModules.includes\('commerce'\)/);assert.match(route,/from\('commercial_opportunities'\)[^\n]+\.eq\('organization_id',tenant.data!.id\)/);assert.match(ui,/P6DataTable/);assert.match(model,/probability === null \? null : amount \* probability \/ 100/);assert.doesNotMatch(ui+model,/return 15|return 35|return 60|from\("offres"\)|padStart\(4/);});
 test('Golden KPI intrinsic sizing cannot widen a mobile grid',()=>{
  const source=read('src/components/golden/GoldenPage.tsx');
- assert.match(source,/data-golden-kpi className=\{[^}]*\bmin-w-0\b/);
+ assert.match(source,/data-golden-kpi[^>]*className=\{[^}]*\bmin-w-0\b/);
  assert.match(source,/<div className="min-w-0 flex-1"><p className=\{p6Typography\.kpiValue\}/);
- assert.match(source,/title=\{label\} className=\{[^}]*\btruncate\b/);
+ assert.match(source,/title=\{label\} className=\{[^}]*\bbreak-words\b/);
 });
 test('paged and local Golden tables share the singular and plural result labels',()=>{
  const rows=[{id:'1',name:'Alpha'},{id:'2',name:'Bravo'}];

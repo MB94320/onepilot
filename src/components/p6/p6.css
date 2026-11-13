@@ -1,6 +1,6 @@
 
-/* Canonical analytics: at most two cards, >= 30rem each when paired.
- * The normal desktop shell leaves enough room for a pair at 1280px.
+/* Canonical analytics: at most two cards, >= 25rem each when paired.
+ * A compact desktop shell can still fit two readable chart cards.
  * Half-container minimum prevents a third column even on ultrawide screens.
  * Compact KPI/entity grids deliberately keep their existing layout.
  */
@@ -8,7 +8,7 @@
   display: grid;
   min-width: 0;
   gap: 1.25rem;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(30rem, calc((100% - 1.25rem) / 2))), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(25rem, calc((100% - 1.25rem) / 2))), 1fr));
 }
 .p6-analytics-grid > * { min-width: 0; }
 /* Ordinary charts keep the same half-width, including an odd last card.

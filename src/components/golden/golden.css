@@ -1,6 +1,22 @@
 .golden-page, .project-module { --golden-surface: #fff; --golden-border: #e2e8f0; --golden-text: #0f172a; --golden-muted: #64748b; --golden-chart-height: 360px; color: var(--golden-text); }
 .dark .golden-page { --golden-surface: #0f172a; --golden-border: #334155; --golden-text: #e2e8f0; --golden-muted: #94a3b8; }
 .golden-page .recharts-text { fill: var(--golden-muted); }
+
+[data-golden-kpi] {
+  --p6-kpi-accent: #64748b;
+  --p6-kpi-wash: #f1f5f9;
+  --p6-kpi-night: #1e293b;
+  height: 100%;
+  border-block-start: 2px solid var(--p6-kpi-accent);
+  background-image: linear-gradient(125deg, var(--p6-kpi-wash), transparent 58%);
+}
+[data-golden-kpi-accent="indigo"] { --p6-kpi-accent: #6366f1; --p6-kpi-wash: #eef2ff; --p6-kpi-night: #25234c; }
+[data-golden-kpi-accent="sky"] { --p6-kpi-accent: #0284c7; --p6-kpi-wash: #eaf7fe; --p6-kpi-night: #122d45; }
+[data-golden-kpi-accent="emerald"] { --p6-kpi-accent: #059669; --p6-kpi-wash: #eafaf2; --p6-kpi-night: #15332e; }
+[data-golden-kpi-accent="amber"] { --p6-kpi-accent: #d97706; --p6-kpi-wash: #fff7e7; --p6-kpi-night: #352a22; }
+[data-golden-kpi-accent="rose"] { --p6-kpi-accent: #e11d48; --p6-kpi-wash: #fff0f4; --p6-kpi-night: #372331; }
+.dark [data-golden-kpi] { background-image: linear-gradient(125deg, var(--p6-kpi-night), transparent 65%); }
+
 .golden-table { --golden-row: var(--p6-table-background); --golden-head: var(--p6-table-header); --golden-selected: var(--p6-table-row-selected); --golden-line: var(--p6-table-border); }
 /* Scoped precedence over historical main/table rules; no rollout to other tables. */
 table.golden-table thead, table.golden-table thead th,

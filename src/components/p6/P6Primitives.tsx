@@ -6,7 +6,7 @@ import {getP6SurfaceCopy} from '@/lib/p6-ui/surfaceCopy';
 import {p6CalendarDisplay,p6ProgressValue} from '@/lib/p6-ui/cellPresentation';
 import { Children, createContext, useContext, useId, useState, type ButtonHTMLAttributes, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { BarChart3, CircleHelp, LoaderCircle, Layers, Clock3, CheckCircle2, ListChecks, RefreshCw, FileQuestion, AlertTriangle, FolderKanban } from "lucide-react";
+import { BarChart3, CircleHelp, LoaderCircle, Layers, Clock3, CheckCircle2, ListChecks, RefreshCw, FileQuestion, AlertTriangle, FolderKanban, Info, CircleAlert } from "lucide-react";
 import { goldenPanelClassName, GoldenDrawer, GoldenFilterBlock, GoldenHeader, GoldenKpi, GoldenSectionCard, GoldenTabs, goldenButtonClassName, goldenInputClassName, goldenPrimaryButtonClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import ActionMenu from "@/components/ui/ActionMenu";
 import Modal from "@/components/ui/Modal";
@@ -133,6 +133,25 @@ export function P6Form({ dirty, valid, onSave, children, submitLabel }: { dirty:
   }
   return <form onSubmit={submit} className="space-y-4" aria-busy={submitting}>{children}{error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{copy.saveError}</p>}{success && !dirty && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.saved}</p>}<div className="flex flex-wrap items-center justify-end gap-3"><p id={id} className="text-xs text-slate-600 dark:text-slate-300">{state.reason}</p><P6Button type="submit" variant="primary" loading={submitting} disabled={!state.canSave} disabledReason={state.reason} aria-describedby={id}>{submitLabel ?? copy.save}</P6Button></div></form>;
 }
+const coverageTones = {
+  info: {icon: Info, style: "border-sky-200 border-s-sky-500 bg-sky-50/40 text-sky-900 dark:border-sky-900 dark:border-s-sky-400 dark:bg-sky-950/25 dark:text-sky-100"},
+  warning: {icon: AlertTriangle, style: "border-amber-200 border-s-amber-500 bg-white text-amber-900 dark:border-amber-900 dark:border-s-amber-400 dark:bg-slate-900 dark:text-amber-100"},
+  danger: {icon: CircleAlert, style: "border-rose-200 border-s-rose-500 bg-rose-50/40 text-rose-900 dark:border-rose-900 dark:border-s-rose-400 dark:bg-rose-950/25 dark:text-rose-100"},
+} as const;
+
+/** Inline coverage or source status, with an optional recovery action. */
+export function P6CoverageNotice({title, children, tone = "info", action}: {title: string; children: ReactNode; tone?: keyof typeof coverageTones; action?: ReactNode}) {
+  const {icon: Icon, style} = coverageTones[tone];
+  return <div data-p6-coverage-notice={tone} className={`flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2 rounded-xl border border-s-4 px-3 py-2.5 ${style}`}>
+    <Icon aria-hidden className="mt-0.5 size-4 shrink-0"/>
+    <div role={tone === "danger" ? "alert" : "status"} className="min-w-0 flex-1 basis-40">
+      <p className="text-xs font-semibold leading-5">{title}</p>
+      <div className="break-words text-xs leading-5 text-slate-700 dark:text-slate-200">{children}</div>
+    </div>
+    {action && <div className="shrink-0">{action}</div>}
+  </div>;
+}
+
 export function P6EmptyState({ title, description, action }: { title: ReactNode; description?: string; action?: ReactNode }) {
   return <div data-p6-empty-state className="px-4 py-4 text-center"><h3 className={p6Typography.cardTitle}>{title}</h3>{description && <p className={`mt-2 ${p6Typography.metadata}`}>{description}</p>}{action && <div className="mt-3">{action}</div>}</div>;
 }
