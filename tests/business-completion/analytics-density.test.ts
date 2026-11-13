@@ -5,11 +5,11 @@ import {join} from 'node:path';
 import ts from 'typescript';
 import {riskResidualDistribution,riskReviewDistribution} from '../../src/lib/projects/riskResidualDistribution.ts';
 
-test('intrinsic grid has one/two tracks only, minimum 510px and standard singleton does not span both tracks; KPI grids untouched',()=>{
+test('intrinsic grid has one/two tracks only, minimum 30rem and standard singleton does not span both tracks; KPI grids untouched',()=>{
  const css=readFileSync('src/components/p6/p6.css','utf8');
  const primitive=readFileSync('src/components/p6/P6ChartGrid.tsx','utf8');
  assert.match(primitive,/data-p6-chart-grid className="p6-analytics-grid"/);
- assert.match(css,/\.p6-analytics-grid\s*\{[\s\S]*?repeat\(auto-fill, minmax\(min\(100%, max\(31\.875rem, calc\(\(100% - 1\.25rem\) \/ 2\)\)\), 1fr\)\)/);
+ assert.match(css,/\.p6-analytics-grid\s*\{[\s\S]*?repeat\(auto-fill, minmax\(min\(100%, max\(30rem, calc\(\(100% - 1\.25rem\) \/ 2\)\)\), 1fr\)\)/);
  assert.doesNotMatch(css,/\.p6-analytics-grid > :last-child/);
  assert.match(css,/\[data-p6-chart-width="full"\]\s*\{\s*grid-column: 1 \/ -1/);
  const chart=readFileSync('src/components/p6/P6ChartCard.tsx','utf8');
