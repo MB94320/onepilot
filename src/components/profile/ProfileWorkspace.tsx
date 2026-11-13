@@ -22,6 +22,8 @@ import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {profileSectionDefaults,profileSections,readProfileSection} from "@/lib/profile/profileWorkspaceSection";
 import MfaSecurityPanel from "./MfaSecurityPanel";
 import {getProfileSecurityCopy} from "./profileSecurityCopy";
+import {getAccountPrivacyCopy} from "./accountPrivacyCopy";
+import {ProfilePrivacyHistory} from "./ProfilePrivacyHistory";
 import {getProfileOrganizationCopy,profileOrganizationGrants,profileOrganizationLabel,profileOrganizationQueryDefaults,readProfileOrganization} from "./profileOrganizationCopy";
 import type { PersonalProfile, ProfileModel } from "@/lib/profile/profileContract";
 function GoldenBlock(props:Omit<ComponentProps<typeof GoldenBlockBase>,"icon">){return <GoldenBlockBase {...props} icon={UserRound}/>;}
@@ -102,14 +104,14 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
   setTheme(prefs.theme);await refreshUser();router.refresh();
  }
  const help={page:`profile-${section}`,why:"Consulter et gérer votre propre compte et comprendre vos accès.",contains:copy.tabs[section]+" de votre identité uniquement.",audience:"Tout utilisateur authentifié. L’autorité Founder reste distincte des appartenances aux organisations.",actions:section==="personal"?"Le nom affiché est obligatoire. Enregistrer devient disponible après une modification valide. Annuler demande de confirmer l’abandon du brouillon modifié. L’identité canonique et la trace d’audit sont confirmées par une seconde lecture.":section==="organizations"?"Consulter vos organisations, rôles, modules et périmètres. Cliquez sur +N pour voir tous les modules. Les droits sont gérés dans Administration.":section==="security"?"Vérifier le niveau de session et gérer les facteurs MFA avec le workflow sécurisé existant. Une application d’authentification produit les codes TOTP.":section==="preferences"?"Langue, thème, format de date et fuseau horaire sont enregistrés dans votre compte après confirmation. Annuler demande de confirmer l’abandon du brouillon modifié. La traduction anglaise/espagnole n’est pas complète. Aucun réglage de notification sans moteur.":section==="privacy"?"Consulter les demandes enregistrées. Aucune suppression automatique n’est déclenchée.":"Consulter les informations réellement disponibles. Les capacités non connectées sont expliquées.",relations:"Compte → Auth ; organisations → IAM ; sessions → sécurité ; demandes → confidentialité ; aucun changement de profil n’accorde de permission."};
- const profileHelp=section==='security'?{page:'profile-security',...copy.help}:section==='organizations'?{page:'profile-organizations',...getProfileOrganizationCopy(language).help}:help;
+ const profileHelp=section==='security'?{page:'profile-security',...copy.help}:section==='organizations'?{page:'profile-organizations',...getProfileOrganizationCopy(language).help}:section==='privacy'?{page:'profile-privacy',...getAccountPrivacyCopy(language).profile.help}:help;
  return <div className="golden-page space-y-4" data-profile-self="true"><P6PageHeader title={copy.title} description={copy.description} help={profileHelp}/>
   <GoldenBlock title={model.personal.displayName || copy.account}><div className="flex flex-wrap items-center gap-3"><ProfileAvatarEditor url={avatar.avatarUrl} name={model.personal.displayName} onRefresh={async()=>{await refreshUser();await avatar.refetch();}}/><div><p className="break-all text-sm">{model.account.email}</p><p className="mt-1 text-xs">{model.account.founder?"Founder / Platform Superadmin":copy.user}</p></div>{status(model.account.status)&&<P6StatusBadge status={status(model.account.status)}/>}</div></GoldenBlock>
   <P6Tabs items={profileSections.map(key=>({key,label:copy.tabs[key],icon:UserRound}))} value={section}
     onChange={value=>setWorkspace({profile_section:value==='personal'?'':value})} ariaLabel={copy.sections} wrap/>
   {invalidSection&&<P6CoverageNotice title={copy.invalidSection} tone="warning"
     action={<P6Button onClick={()=>setWorkspace({profile_section:""})}>{copy.tabs.personal}</P6Button>}>{copy.title}</P6CoverageNotice>}
-  {section!=="security"&&section!=='organizations'&&model.unavailable.length>0&&<p role="status" className="text-sm text-amber-800 dark:text-amber-200">Sources momentanément indisponibles : {model.unavailable.join(", ")}.</p>}
+  {section!=="security"&&section!=='organizations'&&section!=='privacy'&&model.unavailable.length>0&&<p role="status" className="text-sm text-amber-800 dark:text-amber-200">Sources momentanément indisponibles : {model.unavailable.join(", ")}.</p>}
   {section==="personal"&&<GoldenBlock title="Informations personnelles" subtitle="Le nom affiché provient du profil canonique. Les autres champs disponibles complètent votre identité.">{editing?<P6BusinessForm
     key={JSON.stringify(model.personal)}
     dirty={dirty}
@@ -143,6 +145,6 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
       {key:"current",label:copy.session,value:row=>row.current?copy.current:copy.other},
     ]}/>:<P6EmptyState title={copy.unavailable} description={copy.unavailableDetail}/>}
   </GoldenBlock>}
-  {section==="privacy"&&<GoldenBlock title="Confidentialité"><p className="mb-3 text-sm">Demandes personnelles enregistrées, sans suppression automatique.</p><P6DataTable label="Mes demandes" rows={model.privacy} columns={[{key:"request_type",label:"Demande",value:row=>label("request_type",row.request_type)},{key:"status",label:"Statut",value:row=>label("status",row.status)},{key:"created_at",label:"Date",value:row=>date(row.created_at)}]}/></GoldenBlock>}
+  {section==='privacy'&&<ProfilePrivacyHistory model={model} language={language}/>}
  </div>;
 }

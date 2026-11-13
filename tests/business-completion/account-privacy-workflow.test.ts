@@ -84,3 +84,29 @@ test("history details restore only a request present in the signed-in account hi
   assert.match(page,/onSelect=\{row=>updateScope\(\{privacyRequest:row\.id\}\)\}/);
   assert.match(page,/selected\.reason\|\|copy\.unknown/);
 });
+
+test('the Profile-wide history distinguishes read failures and restores the selected request without changing filters',()=>{
+ const id='6b065c1d-c3ba-4954-9c78-29888a21511d';
+ const defaults={profile_privacy_request:''};
+ const initial=new URLSearchParams('profile_section=privacy&table.profile-privacy.search=submitted');
+ const loaded=new URLSearchParams(mergeWorkspaceQuery(initial,defaults,{profile_privacy_request:id}));
+ const row={id,request_type:'rectification',status:'submitted'};
+ const selection=loaded.getAll('profile_privacy_request');
+ assert.deepEqual(selection,[id]);
+ assert.equal(selectedPrivacyRequest(selection[0],[row]),row);
+ assert.equal(selectedPrivacyRequest(selection[0],[]),null);
+ const closed=new URLSearchParams(mergeWorkspaceQuery(loaded,defaults,{profile_privacy_request:''}));
+ assert.equal(closed.has('profile_privacy_request'),false);
+ assert.equal(closed.get('profile_section'),'privacy');
+ assert.equal(closed.get('table.profile-privacy.search'),'submitted');
+ const workspace=readFileSync('src/components/profile/ProfileWorkspace.tsx','utf8');
+ const history=readFileSync('src/components/profile/ProfilePrivacyHistory.tsx','utf8');
+ assert.match(workspace,/section==='privacy'&&<ProfilePrivacyHistory model=\{model\} language=\{language\}/);
+ assert.match(history,/selection\.length===1\?selectedPrivacyRequest\(selection\[0\],model\.privacy\):null/);
+ assert.match(history,/model\.unavailable\.includes\('Demandes de confidentialité'\)\?<P6CoverageNotice/);
+ assert.match(history,/formatP6DateTime\(value,\{locale,fallback:copy\.unknown\}\)/);
+ assert.match(history,/model\.organizations\.find\(row=>row\.id===selected\.organization_id\)/);
+ assert.match(history,/organization\?\.status==='active'&&<Link[^\n]*account\/privacy\?privacyRequest=/);
+ assert.match(getAccountPrivacyCopy('FR').profile.coverage,/50 demandes les plus récentes/);
+ assert.match(getAccountPrivacyCopy('EN').profile.coverage,/50 most recent requests/);
+});

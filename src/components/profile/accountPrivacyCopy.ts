@@ -24,6 +24,13 @@ const fr = {
   follow: "Suivre cette demande", followPending: "Lecture de la demande…", followUnavailable: "Le reçu est confirmé. La demande n’est pas encore visible dans l’historique. Réessayez la lecture.",
   failed: "L’enregistrement de la demande n’a pas pu être confirmé.", denied: "Le dépôt n’est plus autorisé dans cette organisation.",
   unknown: "Non renseigné",
+  profile: {
+    subtitle: "Consultez le type, le statut et la date de vos demandes récentes.",
+    coverage: "Historique limité aux 50 demandes les plus récentes de votre compte.",
+    organization: "Organisation", requestUnavailable: "Cette demande ne figure pas dans l’historique chargé de votre compte.",
+    viewOrganization: "Ouvrir dans l’organisation",
+    help: {why:"Suivre vos demandes de confidentialité.",contains:"Type, statut et date des demandes récentes du compte.",audience:"Titulaire du compte connecté.",actions:"Recherchez ou filtrez les demandes, puis ouvrez une fiche. Fermez-la pour revenir au registre. Le lien vers l’organisation donne accès à sa vue de suivi selon vos droits.",relations:"Les demandes sont examinées avant traitement. Consultez les règles de conservation dans la vue de l’organisation."},
+  },
   types: { export: "Exporter mes données", rectification: "Demander une rectification", erasure: "Demander une suppression", anonymization: "Demander une anonymisation" },
   statuses: { submitted: "Déposée", in_review: "En revue", approved: "Approuvée", rejected: "Refusée", completed: "Terminée", cancelled: "Annulée", active: "Active" },
   help: {
@@ -62,6 +69,13 @@ const en: typeof fr = {
   follow: "Track this request", followPending: "Loading the request…", followUnavailable: "The receipt is confirmed. The request is not visible in history yet. Try reading it again.",
   failed: "Could not confirm that the request was saved.", denied: "You no longer have permission to submit in this organisation.",
   unknown: "Not provided",
+  profile: {
+    subtitle: "Review the type, status, and date of your recent requests.",
+    coverage: "History covers up to the 50 most recent requests on your account.",
+    organization: "Organization", requestUnavailable: "This request is not in the loaded history of your account.",
+    viewOrganization: "Open in the organization",
+    help: {why:"Track your privacy requests.",contains:"Type, status, and date of recent account requests.",audience:"The signed-in account holder.",actions:"Search or filter requests and open their details. Close the details to return to the register. The organization link opens its tracking view according to your permissions.",relations:"Requests are reviewed before processing. Retention rules are available in the organization view."},
+  },
   types: { export: "Export my data", rectification: "Request a correction", erasure: "Request erasure", anonymization: "Request anonymisation" },
   statuses: { submitted: "Submitted", in_review: "Under review", approved: "Approved", rejected: "Rejected", completed: "Completed", cancelled: "Cancelled", active: "Active" },
   help: {
