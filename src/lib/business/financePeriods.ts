@@ -173,14 +173,25 @@ export function financeProjectHref(organization: string, projectId: string): str
  return `/${encodeURIComponent(organization)}/finance?${query}`;
 }
 
-export function financeInvoiceCollectionsHref(organization: string, projectId: string, periodId: string, periodStart: string): string | null {
+function financePeriodScopeParams(organization:string,projectId:string,periodId:string,periodStart:string) {
  if (!organization || !financeProjectId.test(projectId) || !financeProjectId.test(periodId)) return null;
  try { dateDay(periodStart); } catch { return null; }
- const query = new URLSearchParams({
+ return new URLSearchParams({
   finance_view: 'pilotage', finance_layout: 'table', finance_project: projectId.toLowerCase(),
   finance_period: periodId.toLowerCase(), finance_year: periodStart.slice(0, 4),
  });
- return '/' + encodeURIComponent(organization) + '/finance/recouvrement?' + query.toString();
+}
+
+export function financeInvoiceCollectionsHref(organization: string, projectId: string, periodId: string, periodStart: string): string | null {
+ const query=financePeriodScopeParams(organization,projectId,periodId,periodStart);
+ return query?'/'+encodeURIComponent(organization)+'/finance/recouvrement?'+query:null;
+}
+
+export function financePeriodSourceHref(organization:string,destination:'facturation'|'tresorerie',projectId:string,periodId:string,periodStart:string) {
+ const query=financePeriodScopeParams(organization,projectId,periodId,periodStart);
+ if(!query)return null;
+ query.set('finance_record',periodId.toLowerCase());
+ return '/'+encodeURIComponent(organization)+'/finance/'+destination+'?'+query;
 }
 
 export function readFinanceInvoiceScope(search: Pick<URLSearchParams, 'getAll'>) {

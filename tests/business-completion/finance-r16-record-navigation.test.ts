@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+import {financePeriodSourceHref,financeInvoiceScopeMatches,readFinanceInvoiceScope} from '../../src/lib/business/financePeriods.ts';
 
 const source=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
 const defaults={finance_view:'pilotage',finance_layout:'table',finance_project:'',finance_invoice:'',finance_period:'',finance_year:'',finance_alert:'',finance_record:''};
@@ -26,8 +27,29 @@ test('closing the receivable keeps project, invoice and alert filters',()=>{
 
 test('the drawer resolves only a row returned by the loaded tenant source',()=>{
  assert.match(source,/finance_record:""/);
- assert.match(source,/sourceRows\.find\(row=>row\.id===workspace\.finance_record\)\?\?null/);
+ assert.match(source,/scopedSourceRows\.find\(row=>row\.id===workspace\.finance_record\)\?\?null/);
  assert.match(source,/setWorkspace\(\{finance_record:row\?\.id\?\?""\}\)/);
  assert.match(source,/onClose=\{\(\)=>setSelected\(null\)\}/);
  assert.doesNotMatch(source,/service_role|supabase\.auth\.admin/);
+});
+
+test('cash and billing can open the same exact period without an invoice reference',()=>{
+ const project='11111111-1111-4111-8111-111111111111';
+ const period='22222222-2222-4222-8222-222222222222';
+ for(const destination of ['tresorerie','facturation'] as const){
+  const href=financePeriodSourceHref('Nexa Conseil',destination,project,period,'2026-03-01')!;
+  const url=new URL(href,'http://localhost');
+  assert.equal(url.pathname,'/Nexa%20Conseil/finance/'+destination);
+  assert.equal(url.searchParams.get('finance_record'),period);
+  const row={id:period,projectId:project,periodStart:'2026-03-01',reference:null};
+  const scope=readFinanceInvoiceScope(url.searchParams)!;
+  assert.equal(financeInvoiceScopeMatches(scope,row),true);
+  assert.equal(financeInvoiceScopeMatches(scope,{...row,id:project}),false);
+  assert.equal(financeInvoiceScopeMatches(scope,{...row,projectId:period}),false);
+  assert.equal(financeInvoiceScopeMatches(scope,{...row,periodStart:'2025-03-01'}),false);
+ }
+ assert.equal(financePeriodSourceHref('nexa','facturation',project,period,'2026-02-30'),null);
+ assert.match(source,/mode==='cash'\?'facturation':'tresorerie'/);
+ assert.match(source,/active\?\.id===organizationId&&allowedModules\.includes\('finance'\)/);
+ assert.match(source,/!scopedSourceRows\.length\?collectionsCopy\.periodSource\.unavailable/);
 });
