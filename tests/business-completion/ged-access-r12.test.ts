@@ -35,7 +35,9 @@ test('selecting a version does not misrepresent the current master download as t
  assert.match(source,/Télécharger le fichier maître/);
  assert.match(source,/Download the master file/);
  assert.match(source,/exportAuthority\.data!==true\|\|downloading/);
- assert.match(source,/response\.status===401\?'auth':response\.status===403\?'denied':response\.status===404\?'missing':'failed'/);
+ assert.match(source,/const storageDenied=denial\?\.code==='DOCUMENT_MASTER_STORAGE_DENIED'/);
+ assert.match(source,/response\.status===401\|\|\(response\.status===403&&!storageDenied\)\)queryClient\.setQueryData\(authorityKey,false\)/);
+ assert.match(source,/response\.status===401\?'auth':response\.status===403\?\(storageDenied\?'storageDenied':'denied'\):response\.status===404\?'missing':'failed'/);
  assert.match(source,/link\.download=''/);
  assert.match(source,/href=\{externalMaster\.href\} target="_blank" rel="noopener noreferrer"/);
 });

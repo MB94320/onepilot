@@ -96,10 +96,10 @@ async function loadDocumentReviewQueue(orgId:string,signal:AbortSignal) {
 }
 
 const masterDownloadCopy = {
-  FR:{label:'Télécharger le fichier maître',openExternal:'Ouvrir le fichier maître dans un nouvel onglet',auth:'Reconnectez-vous pour télécharger le fichier maître.',denied:'Le téléchargement n’est plus autorisé dans ce périmètre.',missing:'Aucun fichier maître accessible pour cette fiche.',failed:'Le fichier maître est temporairement indisponible.',authorityUnavailable:'Autorisation indisponible'},
-  EN:{label:'Download the master file',openExternal:'Open the master file in a new tab',auth:'Sign in again to download the master file.',denied:'Download is no longer authorized in this scope.',missing:'No accessible master file for this record.',failed:'The master file is temporarily unavailable.',authorityUnavailable:'Permission unavailable'},
+  FR:{label:'Télécharger le fichier maître',openExternal:'Ouvrir le fichier maître dans un nouvel onglet',auth:'Reconnectez-vous pour télécharger le fichier maître.',denied:'Le téléchargement n’est plus autorisé dans ce périmètre.',storageDenied:'Vous n’avez pas accès au fichier maître de cette fiche.',missing:'Aucun fichier maître accessible pour cette fiche.',failed:'Le fichier maître est temporairement indisponible.',authorityUnavailable:'Autorisation indisponible'},
+  EN:{label:'Download the master file',openExternal:'Open the master file in a new tab',auth:'Sign in again to download the master file.',denied:'Download is no longer authorized in this scope.',storageDenied:'You cannot access the master file for this record.',missing:'No accessible master file for this record.',failed:'The master file is temporarily unavailable.',authorityUnavailable:'Permission unavailable'},
 } as const;
-type MasterDownloadError = 'auth'|'denied'|'missing'|'failed';
+type MasterDownloadError = 'auth'|'denied'|'storageDenied'|'missing'|'failed';
 
 export default function DocumentToolsPage({ params, mode }: { params: Promise<{ orgId: string }>; mode: DocumentToolsMode }) {
   const { orgId } = use(params);
@@ -190,9 +190,12 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
       });
       if(request.signal.aborted)return;
       if(!response.ok){
-        if(response.status===401||response.status===403)queryClient.setQueryData(authorityKey,false);
+        const denial=response.status===403?await response.json().catch(()=>null):null;
+        if(request.signal.aborted)return;
+        const storageDenied=denial?.code==='DOCUMENT_MASTER_STORAGE_DENIED';
+        if(response.status===401||(response.status===403&&!storageDenied))queryClient.setQueryData(authorityKey,false);
         if(response.status===401)queryClient.setQueryData(['document-read-authority',orgId],false);
-        setDownloadError(response.status===401?'auth':response.status===403?'denied':response.status===404?'missing':'failed');
+        setDownloadError(response.status===401?'auth':response.status===403?(storageDenied?'storageDenied':'denied'):response.status===404?'missing':'failed');
         return;
       }
       if(response.headers.get('content-type')==='application/octet-stream'){

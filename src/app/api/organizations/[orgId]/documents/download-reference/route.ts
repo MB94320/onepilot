@@ -63,7 +63,11 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   const {bucket,path,filename}=privateMasterReference(reference,organizationId,documentId.toLowerCase());
   const stored=await db.storage.from(bucket).download(path,undefined,{cache:'no-store',signal:request.signal}).asStream();
   if(stored.error||!stored.data){
-   return NextResponse.json({message:'Aucun fichier maître accessible pour cette référence.'},{status:stored.error?storageFailure(stored.error):503,headers});
+   const status=stored.error?storageFailure(stored.error):503;
+   return NextResponse.json({
+    message:'Aucun fichier maître accessible pour cette référence.',
+    ...(status===403?{code:'DOCUMENT_MASTER_STORAGE_DENIED'}:{}),
+   },{status,headers});
   }
   return new Response(stored.data,{headers:{
    ...headers,

@@ -1,8 +1,11 @@
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
+import {createClient} from '@supabase/supabase-js';
+import {PDFDocument} from 'pdf-lib';
 
 const routePath='src/app/api/organizations/[orgId]/documents/download-reference/route.ts';
 const source=readFileSync(routePath,'utf8');
@@ -15,6 +18,7 @@ class AuthorizationError extends Error {
 function routeHelpers(options:{
  readError?:Error;exportError?:Error;data?:{download_url:string|null}|null;dbError?:Error;calls?:unknown[];
  bucket?:string;organizationId?:string;storageBody?:string;storageError?:{status?:number;statusCode?:string};
+ storageClient?:ReturnType<typeof createClient>['storage'];
 }={}){
  const instrumented=source
   .replace('function documentDownloadHref(','export function documentDownloadHref(')
@@ -41,7 +45,7 @@ function routeHelpers(options:{
   }};
   if(id.includes('supabase/server'))return {createClient:async()=>({
    from(table:string){calls.push(['from',table]);return dbQuery;},
-   storage:{from(bucket:string){
+   storage:options.storageClient??{from(bucket:string){
     calls.push(['storage',bucket]);
     return {download(path:string,_transform:undefined,parameters:{signal:AbortSignal;cache:string}){
      calls.push(['download',path,parameters.cache,parameters.signal]);
@@ -159,6 +163,7 @@ const privateBucket='private-ged';
 const tenant='f5600000-0000-4000-8000-000000000042';
 const masterPath=tenant+'/'+documentId+'/atlas-master.pdf';
 const privateReference='storage://'+privateBucket+'/'+masterPath;
+const pdfFixture='public/templates/procedure-gestion-risques-onepilot.pdf';
 
 test('un maître privé est diffusé en pièce jointe par la session, sans URL Storage',async()=>{
  const calls:unknown[][]=[];
@@ -173,6 +178,41 @@ test('un maître privé est diffusé en pièce jointe par la session, sans URL S
  assert.equal(response.headers.has('location'),false);
  assert.equal(await response.text(),'controlled storage bytes');
  assert.deepEqual(calls.slice(7),[['storage',privateBucket],['download',masterPath,'no-store',request.signal]]);
+});
+
+test('le SDK Storage transmet la session et le flux PDF conserve les octets et le SHA-256',async()=>{
+ const fixture=readFileSync(pdfFixture);
+ const expectedHash='69d75480c1f05299fd9f48ad8a304dbe070e2f4f1744ce5d4630dcd752679146';
+ const storageRequests:{url:string;authorization:string|null;signal:AbortSignal|null;cache?:RequestCache}[]=[];
+ const client=createClient('https://fixture-storage.invalid','fixture-publishable-key',{
+  accessToken:async()=> 'synthetic-session-token',
+  global:{fetch:async(input,init)=>{
+   const url=String(input);
+   storageRequests.push({url,authorization:new Headers(init?.headers).get('authorization'),signal:init?.signal??null,cache:init?.cache});
+   assert.equal(url,'https://fixture-storage.invalid/storage/v1/object/'+privateBucket+'/'+masterPath);
+   const stream=new ReadableStream<Uint8Array>({
+    start(controller){controller.enqueue(fixture.subarray(0,4096));controller.enqueue(fixture.subarray(4096));controller.close();},
+   });
+   return new Response(stream,{headers:{'Content-Type':'application/pdf'}});
+  }},
+ });
+ const {GET}=routeHelpers({organizationId:tenant,bucket:privateBucket,data:{download_url:privateReference},storageClient:client.storage});
+ const request=downloadRequest();
+ const response=await GET(request,params);
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('content-disposition'),'attachment; filename="atlas-master.pdf"');
+ assert.equal(response.headers.get('content-type'),'application/octet-stream');
+ assert.equal(response.headers.get('cache-control'),'private, no-store');
+ assert.equal(response.headers.has('location'),false);
+ const downloaded=Buffer.from(await response.arrayBuffer());
+ assert.equal(downloaded.length,11520);
+ assert.equal(downloaded.subarray(0,8).toString('ascii'),'%PDF-1.4');
+ assert.deepEqual(downloaded,fixture);
+ assert.equal(createHash('sha256').update(downloaded).digest('hex'),expectedHash);
+ assert.equal((await PDFDocument.load(downloaded)).getPageCount(),5);
+ assert.deepEqual(storageRequests.map(({authorization,signal,cache})=>({authorization,signal,cache})),[
+  {authorization:'Bearer synthetic-session-token',signal:request.signal,cache:'no-store'},
+ ]);
 });
 
 test('aucun maître privé ne sort des périmètres de bucket, tenant et fiche',async()=>{
@@ -206,7 +246,9 @@ test('Storage reste une autorité indépendante et ne divulgue pas ses erreurs i
   const {GET}=routeHelpers({organizationId:tenant,bucket:privateBucket,storageError,data:{download_url:privateReference}});
   const response=await GET(downloadRequest(),params);
   assert.equal(response.status,status);
-  assert.equal('href' in await response.json(),false);
+  const result=await response.json();
+  assert.equal('href' in result,false);
+  assert.equal(result.code,status===403?'DOCUMENT_MASTER_STORAGE_DENIED':undefined);
   assert.equal(response.headers.has('content-disposition'),false);
  }
 });
