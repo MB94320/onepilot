@@ -232,10 +232,27 @@ export function financeInvoiceCollectionsHref(organization: string, projectId: s
  return query?'/'+encodeURIComponent(organization)+'/finance/recouvrement?'+query:null;
 }
 
-export function financePeriodSourceHref(organization:string,destination:'facturation'|'tresorerie',projectId:string,periodId:string,periodStart:string) {
+export const financeCashReconciliation = 'reconcile';
+
+export function readFinanceRecordRequest(search: Pick<URLSearchParams,'getAll'>): {id:string|null} | null {
+ const values=search.getAll('finance_record');
+ if(!values.length)return null;
+ return {id:values.length===1&&financeProjectId.test(values[0])?values[0].toLowerCase():null};
+}
+
+export function readFinancePeriodOrigin(search: Pick<URLSearchParams,'getAll'>) {
+ const values=search.getAll('finance_origin');
+ return values.length===1&&values[0]==='cash-reconciliation';
+}
+
+export function financePeriodSourceHref(organization:string,destination:'facturation'|'tresorerie',projectId:string,periodId:string,periodStart:string,fromReconciliation=false) {
  const query=financePeriodScopeParams(organization,projectId,periodId,periodStart);
  if(!query)return null;
  query.set('finance_record',periodId.toLowerCase());
+ if(fromReconciliation){
+  if(destination==='facturation')query.set('finance_origin','cash-reconciliation');
+  else query.set('finance_cash_check',financeCashReconciliation);
+ }
  return '/'+encodeURIComponent(organization)+'/finance/'+destination+'?'+query;
 }
 
