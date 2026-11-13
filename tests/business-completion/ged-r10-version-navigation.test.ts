@@ -9,14 +9,20 @@ const route=readFileSync('src/app/api/organizations/[orgId]/documents/versions/r
 test('an accessible exact version becomes the URL-backed GED selection',()=>{
  assert.match(page,/selectedVersionId=\{workspace\.ged_version\|\|null\}/);
  assert.match(page,/onSelectVersion=\{ged_version=>setWorkspace\(\{ged_version\}\)\}/);
- assert.match(page,/setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:""\}\)/);
+ assert.match(page,/setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:"",ged_origin:""\}\)/);
  assert.match(history,/versions\.data\?\.find\(version=>version\.id===selectedVersionId\)\?\?null/);
  assert.match(history,/aria-pressed=\{active\}/);
  assert.match(history,/onClick=\{\(\)=>onSelectVersion\(version\.id\)\}/);
 });
 
 test('a forged or inaccessible version never opens data outside the guarded response',()=>{
- assert.match(history,/selectedVersionId&&versions\.isSuccess&&!selectedVersion/);
+ assert.match(history,/const confirmed=versions\.isSuccess&&!versions\.isFetching/);
+ assert.match(history,/selectedVersionId&&confirmed&&!selectedVersion/);
+ assert.match(history,/selectedVersion&&verifiedSelectionNotice/);
+ assert.match(history,/selectedUnavailable&&<P6CoverageNotice[^>]+action=\{clearSelection\}/);
+ assert.match(history,/const errorLabel=.*copy\[error\]/);
+ assert.match(page,/onClearVersion=\{\(\)=>setWorkspace\(\{ged_version:""\}\)\}/);
+ assert.match(page,/verifiedSelectionNotice=\{<P6CoverageNotice/);
  assert.match(history,/The requested version is not accessible in this document history\./);
  assert.match(history,/La version demandée n’est pas accessible dans cet historique documentaire\./);
  assert.ok(route.indexOf("documentReadAuthority(orgId,getUiContext")<route.indexOf("from('document_versions')"));

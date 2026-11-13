@@ -27,7 +27,8 @@ test('the active GED catalogue explains inaccessible fiches and clears only navi
 
 test('selecting a version does not misrepresent the current master download as that exact file',()=>{
  const source=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
- assert.match(source,/workspace\.ged_version&&<P6CoverageNotice/);
+ assert.match(source,/verifiedSelectionNotice=\{<P6CoverageNotice/);
+ assert.doesNotMatch(source,/workspace\.ged_version&&<P6CoverageNotice/);
  assert.ok(source.includes('ne prouve pas le fichier de cette version exacte'));
  assert.ok(source.includes('does not prove a file for that exact version'));
  assert.match(source,/download-reference\?documentId=/);
