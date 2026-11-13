@@ -66,5 +66,6 @@ export function readDocumentCatalogueVersion(search:Pick<URLSearchParams,'getAll
  const values=search.getAll('ged_version');
  if(values.length>1)return {id:null,ambiguous:true} as const;
  const id=values[0]?.trim()??'';
+ if(id&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))return {id:null,ambiguous:false,invalid:true} as const;
  return {id:id||null,ambiguous:false} as const;
 }
