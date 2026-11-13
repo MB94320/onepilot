@@ -17,7 +17,7 @@ test('billing without an invoice reference can open project collections without 
 test('the project fallback is bilingual and the exact invoice route remains separate',()=>{
  assert.match(copy,/openProjectCollections:'Consulter le recouvrement du projet'/);
  assert.match(copy,/openProjectCollections:'View project collections'/);
- assert.match(page,/financeCollectionHref\(orgId,selected\.project_id,selected\.period\.invoice_reference\)/);
- assert.match(page,/finance_invoice:invoiceReference/);
+ assert.match(page,/financeInvoiceCollectionsHref\(orgId, selected\.project_id, selected\.id, selected\.period\.period_start\)/);
+ assert.match(page,/selectedInvoiceCollectionsHref&&<div/);
  assert.match(page,/collectionsCopy\.actions\.openProjectCollections/);
 });

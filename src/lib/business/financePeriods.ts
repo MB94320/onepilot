@@ -172,3 +172,35 @@ export function financeProjectHref(organization: string, projectId: string): str
  const query = new URLSearchParams({[financeProjectParameter]:projectId.toLowerCase()});
  return `/${encodeURIComponent(organization)}/finance?${query}`;
 }
+
+export function financeInvoiceCollectionsHref(organization: string, projectId: string, periodId: string, periodStart: string): string | null {
+ if (!organization || !financeProjectId.test(projectId) || !financeProjectId.test(periodId)) return null;
+ try { dateDay(periodStart); } catch { return null; }
+ const query = new URLSearchParams({
+  finance_view: 'pilotage', finance_layout: 'table', finance_project: projectId.toLowerCase(),
+  finance_period: periodId.toLowerCase(), finance_year: periodStart.slice(0, 4),
+ });
+ return '/' + encodeURIComponent(organization) + '/finance/recouvrement?' + query.toString();
+}
+
+export function readFinanceInvoiceScope(search: Pick<URLSearchParams, 'getAll'>) {
+ const ids = search.getAll('finance_period');
+ const references = search.getAll('finance_invoice');
+ if (!ids.length && !references.length) return null;
+ const project = readFinanceProjectScope(search)?.id;
+ const years = search.getAll('finance_year');
+ if (ids.length === 1 && !references.length && financeProjectId.test(ids[0]) && project && years.length === 1 && /^\d{4}$/.test(years[0])) {
+  return {id: ids[0].toLowerCase(), project, year: years[0]};
+ }
+ if (!ids.length && references.length === 1 && references[0].trim() && references[0].length <= 200) return {reference: references[0].trim()};
+ return {};
+}
+
+export function financeInvoiceScopeMatches(
+ scope: NonNullable<ReturnType<typeof readFinanceInvoiceScope>>,
+ row: {id: string; projectId: string | null; periodStart: string; reference: string | null | undefined},
+) {
+ return scope.id
+  ? row.id.toLowerCase() === scope.id && row.projectId === scope.project && row.periodStart.slice(0, 4) === scope.year
+  : Boolean(scope.reference && row.reference?.trim() === scope.reference);
+}

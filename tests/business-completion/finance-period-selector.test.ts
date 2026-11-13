@@ -12,7 +12,7 @@ test('Finance period reuses locale-aware control and commits through a functiona
 test('Finance shares the Golden help and keeps inaccessible project scope out of the global register',()=>{
  const finance=readFileSync(new URL('../../src/components/finance/FinanceOperationsPage.tsx',import.meta.url),'utf8');
  const project=readFileSync(new URL('../../src/components/projects/ProjectDetailPage.tsx',import.meta.url),'utf8');
- assert.match(finance,/readFinanceProjectScope\(useSearchParams\(\)\)/);
+ assert.match(finance,/const searchParams = useSearchParams\(\);[\s\S]*?readFinanceProjectScope\(searchParams\)/);
  assert.match(finance,/requestedProject && !focusedProject/);
  assert.match(finance,/helpAction = <PageHelp/);
  assert.match(finance,/allowedModules\.includes\("projects"\)[\s\S]*?\?view=finance/);
