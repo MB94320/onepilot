@@ -36,6 +36,7 @@ import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
 import {readProjectDetailContext,projectDetailQuery} from '@/lib/projects/projectDetailNavigation';
+import {projectPortfolioHref} from '@/lib/projects/projectPortfolioNavigation';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
 import { p6ChartColors as colors } from "@/lib/p6-ui/chartStyle";
 import { P6Info as HrInfo, P6PropertyGrid, P6Accordion, P6KpiCard, P6PageHeader, P6PageShell, P6SectionCard, P6Button, P6EmptyState, P6SemanticBadge } from "@/components/p6/P6Primitives";
@@ -1478,7 +1479,7 @@ export default function ProjectDetailPage({
         >
           <P6Accordion title="Ouvrir un objet lié"><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
             {[
-              [`/${encodeURIComponent(orgId)}/projects`, "Portefeuille", BriefcaseBusiness],
+              [projectPortfolioHref(orgId,id), "Portefeuille", BriefcaseBusiness],
               [`/${encodeURIComponent(orgId)}/pilotage/acces-partage?project=${encodeURIComponent(id)}`, "Gérer les accès", ShieldAlert],
               [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/planning`, "Planning", CalendarDays],
               [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/ressources`, "Ressources du projet", Users],
