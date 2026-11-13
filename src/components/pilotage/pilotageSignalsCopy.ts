@@ -31,6 +31,10 @@ const fr = {
   noAttention: 'Aucun objectif à traiter dans ce périmètre', noAttentionDetail: 'Les objectifs visibles ne sont ni bloqués ni échus avec un écart ou une mesure manquante.',
   source: 'Source de la mesure', targetSource: 'Source de la cible', datedMeasure: 'Mesure datée',
   backToExecutive: 'Retour au tableau de bord exécutif',
+  objectiveNavigation: {
+    yearScope:'Année d’échéance', invalidScope:'Le périmètre Objectifs est invalide.',
+    noYearResult:'Aucun objectif à échéance dans cette année.', clearYear:'Afficher toutes les années',
+  },
   objectivePage: {title: 'Objectifs stratégiques', subtitle: 'Suivez les cibles, les mesures datées et les écarts qui nécessitent un arbitrage.', singular: 'objectif'},
   objectiveTutorial: {
     description: 'Suivez un objectif depuis sa valeur de référence jusqu’à sa cible. La fiche distingue la valeur courante du registre et les mesures datées.',
@@ -96,6 +100,10 @@ const en: typeof fr = {
   noAttention: 'No objectives require attention in this scope', noAttentionDetail: 'The visible objectives have no blockers, past-due variances or missing measurements on past-due objectives.',
   source: 'Measurement source', targetSource: 'Target source', datedMeasure: 'Dated measurement',
   backToExecutive: 'Back to the executive dashboard',
+  objectiveNavigation: {
+    yearScope:'Due year', invalidScope:'The Objectives scope is invalid.',
+    noYearResult:'No objectives are due in this year.', clearYear:'Show all years',
+  },
   objectivePage: {title: 'Strategic objectives', subtitle: 'Track targets, dated measurements and variances that need a decision.', singular: 'objective'},
   objectiveTutorial: {
     description: 'Track an objective from its baseline to its target. The record distinguishes the current register value from dated measurements.',

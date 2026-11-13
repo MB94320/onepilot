@@ -6,6 +6,7 @@ import {resourceStaffingDemandCoverage} from '../hr/resourceStaffing.ts';
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import {pilotageObjectiveProgress} from './objectiveMeasurements.ts';
 import {pilotageRowsForProject} from './projectScope.ts';
+import {executiveScopeHref, readExecutiveScope, type ExecutiveScope} from './executiveDashboard.ts';
 
 export type SignalState = 'complete' | 'empty' | 'partial' | 'unavailable' | 'denied' | 'notApplicable';
 export type ExecutiveSignal = {value: number | null; state: SignalState};
@@ -59,15 +60,35 @@ export function executiveQualitySignal(rows: Record<string, unknown>[], today: s
   return executiveSignal('complete', overdue);
 }
 
-export function executiveObjectiveHref(orgId: string, projectId?: string | null, objectiveId?: string, create = false, year?: string | null) {
+export function executiveObjectiveHref(orgId: string, projectId?: string | null, objectiveId?: string, create = false, year?: string | null, attention = false) {
   const search = new URLSearchParams();
   if (projectId) search.set('pilotage_project', projectId);
   if (objectiveId) search.set('pilotage_objective', objectiveId);
-  if (objectiveId && year) search.set('pilotage_year', year);
-  if (objectiveId && year !== undefined) search.set('pilotage_origin', 'executive');
+  if (year) search.set('pilotage_year', year);
+  if (year !== undefined) search.set('pilotage_origin', 'executive');
+  if (year !== undefined && attention) search.set('pilotage_objectives_view', 'attention');
   if (create && !projectId && !objectiveId) search.set('pilotage_create', '1');
   const query = search.toString();
   return '/' + encodeURIComponent(orgId) + '/pilotage/objectifs' + (query ? '?' + query : '');
+}
+
+export function readExecutiveObjectiveNavigation(search: Pick<URLSearchParams,'getAll'>) {
+  const value = (key: string) => {
+    const values = search.getAll(key);
+    return values.length === 0 ? undefined : values.length === 1 ? values[0] : values;
+  };
+  const scope = readExecutiveScope({pilotage_project: value('pilotage_project'), pilotage_year: value('pilotage_year')});
+  return {scope, fromExecutive: value('pilotage_origin') === 'executive', attention: value('pilotage_objectives_view') === 'attention'};
+}
+
+export function executiveObjectiveReturnHref(orgId: string, scope: ExecutiveScope, attention: boolean) {
+  if (!scope.valid) return null;
+  const href = executiveScopeHref(orgId, scope);
+  return attention ? href + (href.includes('?') ? '&' : '?') + 'pilotage_objectives_view=attention' : href;
+}
+
+export function objectiveMatchesDueYear(due: unknown, year: string | null) {
+  return !year || (validDay(due) && due.startsWith(year + '-'));
 }
 
 export function executiveObjectiveRequest(values: string[]) {
@@ -83,7 +104,7 @@ export function executiveObjectives(
   today: string,
 ): ExecutiveObjectiveReading[] {
   const projectRows = projectId ? pilotageRowsForProject(rows, 'objectives', projectId) : rows;
-  const scoped = projectRows.filter(row => !year || (validDay(row.target_date) && row.target_date.startsWith(year + '-')));
+  const scoped = projectRows.filter(row => objectiveMatchesDueYear(row.target_date, year));
   const objectiveIds = new Set(scoped.map(row => row.id));
   const latest = new Map<string, ExecutiveObjectiveMeasurement>();
   for (const item of history ?? []) {

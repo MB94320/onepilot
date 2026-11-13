@@ -134,15 +134,15 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
     {key: 'quality', label: signalsCopy.quality, description: signalsCopy.qualityDetail, value: number(signals.quality.value),
       href: root + '/qualite/actions?view=pilotage' + projectQuery, link: signalsCopy.qualityLink, state: signals.quality.state},
   ];
-  const objectivesHref = executiveObjectiveHref(orgId, selected?.id);
   const blockedObjectives = objectives.rows.filter(row => row.attention === 'blocked');
   const overdueObjectives = objectives.rows.filter(row => row.attention === 'overdue');
   const missingObjectives = objectives.rows.filter(row => row.attention === 'missing');
   const attentionView = objectiveView.pilotage_objectives_view === 'attention';
+  const objectivesHref = executiveObjectiveHref(orgId, selected?.id, undefined, false, scope.year, attentionView);
   const visibleObjectives = attentionView ? objectives.rows.filter(row => row.attention !== null) : objectives.rows;
   const objectiveValue = (value: number | null, unit: string) => value === null ? copy.notAvailable
     : unit === '%' ? percent(value) : unit === 'EUR' || unit === '€' ? money(value) : formatP6Number(value, {locale, precision: 2}) + (unit ? ' ' + unit : '');
-  const objectiveHref = (id:string) => executiveObjectiveHref(orgId, selected?.id, id, false, scope.year);
+  const objectiveHref = (id:string) => executiveObjectiveHref(orgId, selected?.id, id, false, scope.year, attentionView);
   const objectiveStatus = (row: ExecutiveObjectiveReading) => Object.hasOwn(signalsCopy.statuses,row.status)
     ? signalsCopy.statuses[row.status as keyof typeof signalsCopy.statuses] : copy.statuses.unknown;
   const objectiveColumns: GoldenColumn<ExecutiveObjectiveReading>[] = [
@@ -234,7 +234,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
       {objectives.state !== 'complete' ? <P6CoverageNotice title={copy.coverage} tone="warning">{signalsCopy.objectiveUnavailable}</P6CoverageNotice>
         : objectives.rows.length === 0 ? <P6EmptyState title={signalsCopy.objectiveEmpty} description={signalsCopy.objectiveEmptyDetail}
           action={canCreateObjective
-            ? <Link href={executiveObjectiveHref(orgId, null, undefined, true)} className={goldenPrimaryButtonClassName}>{signalsCopy.objectiveCreate}</Link>
+            ? <Link href={executiveObjectiveHref(orgId, null, undefined, true, scope.year, attentionView)} className={goldenPrimaryButtonClassName}>{signalsCopy.objectiveCreate}</Link>
             : <Link href={objectivesHref} className={goldenSecondaryButtonClassName}>{signalsCopy.objectiveRegister}</Link>}/>
         : <div className="space-y-3">
           {objectives.measurementState !== 'complete' && <P6CoverageNotice title={copy.coverage} tone="warning">{signalsCopy.measurementsUnavailable}</P6CoverageNotice>}
@@ -246,9 +246,12 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
                 <Link className="underline" href={objectiveHref(row.id)}>{row.code} · {row.title}</Link>
                 {row.owner_name ? ' · ' + row.owner_name : ''}{row.target_date ? ' · ' + date(row.target_date) : ''}
               </li>)}</ul>}/>)}
-          <P6ViewSwitcher label={signalsCopy.objectiveView} value={attentionView?'attention':'all'}
-            items={[{key:'all',label:signalsCopy.allObjectives},{key:'attention',label:signalsCopy.attentionObjectives}]}
-            onChange={pilotage_objectives_view=>setObjectiveView({pilotage_objectives_view})}/>
+          <div className="flex flex-wrap items-center gap-3">
+            <P6ViewSwitcher label={signalsCopy.objectiveView} value={attentionView?'attention':'all'}
+              items={[{key:'all',label:signalsCopy.allObjectives},{key:'attention',label:signalsCopy.attentionObjectives}]}
+              onChange={pilotage_objectives_view=>setObjectiveView({pilotage_objectives_view})}/>
+            <Link href={objectivesHref} className={goldenSecondaryButtonClassName}>{signalsCopy.objectiveRegister}</Link>
+          </div>
           <P6ExportPolicyProvider value={objectivePolicy}>
             <P6DataTable label={signalsCopy.objectives} rows={visibleObjectives} copyMode="data" canCopy={canCopy} canExport={objectivePolicy.allowed}
               columns={objectiveColumns} minWidthClassName="min-w-[1020px]" emptyTitle={signalsCopy.noAttention} emptyDescription={signalsCopy.noAttentionDetail}

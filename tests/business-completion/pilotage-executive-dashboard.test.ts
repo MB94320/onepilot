@@ -7,7 +7,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import {executiveCollectionsHref, executiveDashboard, executiveFinancialDecisions, executiveScopeHref, readExecutiveScope, type ExecutivePeriod, type ExecutiveProject, type ExecutiveRead} from '../../src/lib/pilotage/executiveDashboard.ts';
 import {getPilotageExecutiveCopy} from '../../src/components/pilotage/pilotageExecutiveCopy.ts';
-import {executiveCommerceSignal, executiveObjectiveHref, executiveObjectiveRequest, executiveObjectives, executiveQualitySignal, executiveStaffingSignal, type ExecutiveObjective} from '../../src/lib/pilotage/executiveSignals.ts';
+import {executiveCommerceSignal, executiveObjectiveHref, executiveObjectiveRequest, executiveObjectiveReturnHref, executiveObjectives, executiveQualitySignal, executiveStaffingSignal, objectiveMatchesDueYear, readExecutiveObjectiveNavigation, type ExecutiveObjective} from '../../src/lib/pilotage/executiveSignals.ts';
 import {getPilotageSignalsCopy} from '../../src/components/pilotage/pilotageSignalsCopy.ts';
 import {getPilotageDecisionCopy} from '../../src/components/pilotage/pilotageDecisionCopy.ts';
 
@@ -255,7 +255,41 @@ test('objective attention view exports only its displayed localized rows and use
   assert.match(ui, /rows=\{visibleObjectives\} copyMode="data" canCopy=\{canCopy\} canExport=\{objectivePolicy\.allowed\}/);
   assert.match(ui, /value:column\.displayValue\?\?column\.value/);
   assert.match(ui, /<P6ViewSwitcher label=\{signalsCopy\.objectiveView\}/);
-  assert.match(register, /executiveReturnScope\?\.valid && <Link href=\{executiveScopeHref\(orgId,executiveReturnScope\)\}/);
+  assert.match(register, /executiveReturnHref && <Link href=\{executiveReturnHref\}/);
+});
+
+test('executive objectives register and record links keep the due year and restore the cockpit attention view', () => {
+  const org = 'tenant a';
+  for (const record of [undefined, other]) {
+    const link = executiveObjectiveHref(org, atlas, record, false, '2026', true);
+    const url = new URL(link, 'https://app.example');
+    const navigation = readExecutiveObjectiveNavigation(url.searchParams);
+    assert.deepEqual(navigation, {scope:{projectId:atlas,year:'2026',valid:true},fromExecutive:true,attention:true});
+    assert.equal(url.searchParams.get('pilotage_objective'),record??null);
+    assert.equal(executiveObjectiveReturnHref(org,navigation.scope,navigation.attention),
+      '/tenant%20a/pilotage?pilotage_project='+atlas+'&pilotage_year=2026&pilotage_objectives_view=attention');
+  }
+  const invalid = readExecutiveObjectiveNavigation(new URLSearchParams('pilotage_origin=executive&pilotage_year=2026&pilotage_year=2025'));
+  assert.equal(invalid.scope.valid,false);
+  assert.equal(executiveObjectiveReturnHref(org,invalid.scope,invalid.attention),null);
+  const all = new URL(executiveObjectiveHref(org,null,undefined,true,null,true),'https://app.example');
+  assert.equal(all.searchParams.get('pilotage_create'),'1');
+  assert.equal(executiveObjectiveReturnHref(org,readExecutiveObjectiveNavigation(all.searchParams).scope,true),
+    '/tenant%20a/pilotage?pilotage_objectives_view=attention');
+  assert.equal(objectiveMatchesDueYear('2026-01-01','2026'),true);
+  assert.equal(objectiveMatchesDueYear('2026-02-30','2026'),false);
+  assert.equal(objectiveMatchesDueYear('2025-12-31','2026'),false);
+  assert.equal(objectiveMatchesDueYear(null,'2026'),false);
+  assert.equal(objectiveMatchesDueYear(null,null),true);
+  const register = readFileSync('src/components/pilotage/PilotageModulePage.tsx','utf8');
+  assert.match(register,/const scopedObjectives = .*\.filter\(row => objectiveMatchesDueYear\(row.target_date, objectiveYear\)\)/);
+  assert.match(register,/mode === "objectives" \? scopedObjectives : dashboardRows/);
+  assert.match(register,/enabled: !invalidObjectiveScope/);
+  assert.match(register,/pilotage_year:"",pilotage_objective:"",pilotage_create:""/);
+  assert.match(register,/objectives=\{scopedObjectives\}/);
+  const ui = readFileSync('src/components/pilotage/PilotageExecutiveDashboard.tsx','utf8');
+  assert.match(ui,/executiveObjectiveHref\(orgId, selected\?\.id, undefined, false, scope.year, attentionView\)/);
+  assert.match(ui,/executiveObjectiveHref\(orgId, selected\?\.id, id, false, scope.year, attentionView\)/);
 });
 
 test('project reconciliation uses canonical costs and does not offset loss alerts against another project', () => {

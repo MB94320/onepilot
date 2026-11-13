@@ -43,8 +43,7 @@ import {P6Button,P6CardGrid,P6CoverageNotice,P6Drawer,P6EmptyState,P6EntityCard,
 import {P6DateInput} from "@/components/p6/P6DateInput";
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {P6ViewSwitcher} from "@/components/p6/P6ViewSwitcher";
-import {executiveObjectiveRequest} from '@/lib/pilotage/executiveSignals';
-import {executiveScopeHref, readExecutiveScope} from '@/lib/pilotage/executiveDashboard';
+import {executiveObjectiveRequest, executiveObjectiveReturnHref, objectiveMatchesDueYear, readExecutiveObjectiveNavigation} from '@/lib/pilotage/executiveSignals';
 import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
 import {ObjectiveMeasurementHistory} from './ObjectiveMeasurementHistory';
 import {PilotageMeasuredPlot} from './PilotageMeasuredPlot';
@@ -228,17 +227,18 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const objectiveValuesFromUrl = mode === 'objectives' ? searchParams.getAll('pilotage_objective') : [];
   const requestedObjective = executiveObjectiveRequest(objectiveValuesFromUrl);
   const objectiveCreateFromUrl = mode === 'objectives' && searchParams.getAll('pilotage_create').length === 1 && searchParams.get('pilotage_create') === '1';
-  const requestedReturnYear = searchParams.getAll('pilotage_year');
-  const executiveReturnScope = searchParams.get('pilotage_origin') === 'executive'
-    ? readExecutiveScope({pilotage_project:searchParams.getAll('pilotage_project').length?searchParams.getAll('pilotage_project'):undefined,
-      pilotage_year:requestedReturnYear.length===0?undefined:requestedReturnYear.length===1?requestedReturnYear[0]:requestedReturnYear})
-    : null;
+  const objectiveNavigation = mode === 'objectives' ? readExecutiveObjectiveNavigation(searchParams) : null;
+  const invalidObjectiveScope = objectiveNavigation?.scope.valid === false;
+  const objectiveYear = objectiveNavigation?.scope.year ?? null;
+  const executiveReturnHref = objectiveNavigation?.fromExecutive
+    ? executiveObjectiveReturnHref(orgId, objectiveNavigation.scope, objectiveNavigation.attention) : null;
   const allowedOrganizationId = allowedModules.includes("projects") ? active?.id ?? null : null;
   const focus = projectScope ? { scope: projectScope, mode, allowedOrganizationId } : undefined;
   const pilotageQueryKey = ["pilotage-v13", orgId];
   const query = useQuery({
     queryKey: focus ? [...pilotageQueryKey, "project", focus] : pilotageQueryKey,
     queryFn: () => loadPilotage(orgId, focus),
+    enabled: !invalidObjectiveScope,
   });
   const authority=useQuery({
     queryKey:['pilotage-authority',orgId,mode],
@@ -250,7 +250,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const authorizeWrite=async()=>{await requestPilotageAuthority(orgId,mode,'write').catch(()=>{throw Error('PILOTAGE_WRITE_DENIED');});};
   const authorizeExport=async()=>{await requestPilotageAuthority(orgId,mode,'export');};
   const authorizeRead=async()=>{await requestPilotageAuthority(orgId,mode,'read');};
-  const [workspace,setWorkspace]=useWorkspaceQuery<{pilotage_view:Tab;pilotage_project:string;pilotage_layout:"cards" | "table";pilotage_objective:string;pilotage_create:string}>({pilotage_view:"pilotage",pilotage_project:"",pilotage_layout:"cards",pilotage_objective:"",pilotage_create:""});
+  const [workspace,setWorkspace]=useWorkspaceQuery({pilotage_view:"pilotage",pilotage_project:"",pilotage_layout:"cards",pilotage_objective:"",pilotage_create:"",pilotage_year:"",pilotage_origin:"",pilotage_objectives_view:""});
   const tab:Tab=!focus&&(workspace.pilotage_view==="analyses"||workspace.pilotage_view==="alerts")?workspace.pilotage_view:"pilotage";
   const view=workspace.pilotage_layout==="table"?"table":"cards";
   const setView=(pilotage_layout:"cards" | "table")=>setWorkspace({pilotage_layout});
@@ -263,8 +263,9 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const reportsSource = pilotageSourceState(data, ["pilotage_reports"]);
   const projectsSource = pilotageSourceState(data, ["project_projects"]);
   const financialCostCoverage = useMemo(() => pilotageFinanceCostCoverage(financialSource,data?.financials ?? []),[data?.financials,financialSource]);
+  const scopedObjectives = (data?.objectives ?? []).filter(row => objectiveMatchesDueYear(row.target_date, objectiveYear));
   const activeObjectiveCount = pilotageSourceMetric(objectivesSource, () =>
-    (data?.objectives ?? []).filter(row => !["completed", "cancelled"].includes(row.status)).length);
+    scopedObjectives.filter(row => !["completed", "cancelled"].includes(row.status)).length);
   const publishedReportCount = pilotageSourceMetric(reportsSource, () =>
     (data?.reports ?? []).filter(row => row.status === "published").length);
   const financialSummary = useMemo(() => pilotageFinancialSummary(data?.financials ?? [], financialCostCoverage.state), [data?.financials, financialCostCoverage.state]);
@@ -319,7 +320,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       };
     });
   }, [data,financialSummary,financialCostCoverage.state,actionKpis,actionKpiDescription,staffingCoverage,staffingDescription]);
-  const rows: AnyRow[] = mode === "reports" ? data?.reports || [] : mode === "objectives" ? data?.objectives || [] : dashboardRows;
+  const rows: AnyRow[] = mode === "reports" ? data?.reports || [] : mode === "objectives" ? scopedObjectives : dashboardRows;
   const projectsVisible = allowedOrganizationId && allowedOrganizationId === data?.organization.id ? data.projects : [];
   const focusedProject = focus ? projectsVisible[0] : undefined;
   const focusedProjectHref = focusedProject ? pilotageProjectDetailHref(orgId, focusedProject.id) : null;
@@ -364,7 +365,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const visibleRows = rows.filter((row) => { const haystack = columns.map((column) => valueFor(row, column)).join(" ").toLocaleLowerCase(locale); const rowEnd = String(row.target_date || row.period_end || "").slice(0, 10); return (!search || haystack.includes(search.toLocaleLowerCase(locale))) && (!status || row.status === status) && (!owner || row.owner_name === owner) && (!axis || row.strategic_axis === axis) && (!end || !rowEnd || rowEnd <= end) && columns.every((column) => matchesColumnFilter(valueFor(row, column), {kind:"text"}, columnFilters[column.key] ?? {})); });
   const statuses: string[] = Array.from(new Set<string>(rows.map((row) => text(row.status)).filter(Boolean))).sort();
   const owners: string[] = Array.from(new Set<string>(rows.map((row) => text(row.owner_name)).filter(Boolean))).sort((a, b) => a.localeCompare(b, locale));
-  const axes: string[] = Array.from(new Set<string>((focus ? mode === "objectives" ? rows : [] : data?.objectives || []).map((row: AnyRow) => text(row.strategic_axis)).filter(Boolean))).sort((a, b) => a.localeCompare(b, locale));
+  const axes: string[] = Array.from(new Set<string>((mode === "objectives" ? rows : focus ? [] : data?.objectives || []).map((row: AnyRow) => text(row.strategic_axis)).filter(Boolean))).sort((a, b) => a.localeCompare(b, locale));
   const filtersActive = Boolean(search || status || owner || axis || end || Object.values(columnFilters).some(value => Boolean(value.text || value.values?.length)));
   const resetFilters = () => { setSearch(""); setStatus(""); setOwner(""); setAxis(""); setEnd(""); setColumnFilters({}); };
   const exportColumns: ExportColumn<AnyRow>[] = columns.map((column) => ({ key: column.key, label: column.label, value: (row) => valueFor(row, column) }));
@@ -396,7 +397,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     financeChartCoverage.hasGaps ? (reportCopy.analysis.financeGaps) : "",
   ].filter(Boolean).join(" ");
   const objectiveHistoryCoverage = pilotageAlertCoverage(data, ["pilotage_objectives", "pilotage_objective_measurements"]);
-  const objectiveSeries = pilotageSourceMetric(objectivesSource, () => (data?.objectives ?? []).map(row => ({
+  const objectiveSeries = pilotageSourceMetric(objectivesSource, () => scopedObjectives.map(row => ({
     name: row.title, progression: pilotageObjectiveProgress(row), confiance: p6MeasuredNumber(row.confidence_percent),
   }))) ?? [];
   const objectiveSeriesHasValues = objectiveSeries.some(row => row.progression !== null || row.confiance !== null);
@@ -472,6 +473,11 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const closeForm=()=>{setFormOpen(false);setEditing(null);if(objectiveCreateFromUrl)setWorkspace({pilotage_create:""});};
   const openEdit = (row: AnyRow) => {if(canWrite)openForm(row,mode === "reports" ? { title: row.title || "", report_type: row.report_type || "executive", frequency: row.frequency || "monthly", status: row.status || "planned", owner_name: row.owner_name || "", period_start: row.period_start || "", period_end: row.period_end || "", reliability_percent: pilotagePercentInput(row.reliability_percent), executive_summary: row.executive_summary || "", decisions: row.decisions || "", recommended_actions: row.recommended_actions || "" } : { title: row.title || "", description: row.description || "", strategic_axis: row.strategic_axis || "performance", status: row.status || "open", priority: row.priority || "medium", owner_name: row.owner_name || "", start_date: row.start_date || "", target_date: row.target_date || "", baseline_value: String(row.baseline_value ?? ""), current_value: String(row.current_value ?? ""), target_value: String(row.target_value ?? ""), unit: row.unit || "%", confidence_percent: pilotagePercentInput(row.confidence_percent), management_comment: row.management_comment || "" });};
 
+  if (invalidObjectiveScope) return <P6PageShell composition={{header:<P6PageHeader title={page.title} description={page.subtitle}/>}}>
+    <P6EmptyState title={objectiveCopy.objectiveNavigation.invalidScope} action={<P6Button onClick={()=>setWorkspace({
+      pilotage_year:"",pilotage_project:"",pilotage_objective:"",pilotage_origin:"",pilotage_objectives_view:"",pilotage_create:"",
+    })}>{reportCopy.states.showOrganization}</P6Button>}/>
+  </P6PageShell>;
   if (query.isLoading) return <P6Loading label={reportCopy.states.loading}/>;
   if (query.error || !data) return <P6EmptyState title={reportCopy.states.loadError} action={<P6Button onClick={()=>void query.refetch()}>{reportCopy.states.retry}</P6Button>}/>;
 
@@ -523,6 +529,17 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       <P6CoverageNotice title={reportCopy.states.coverage} tone="warning">{focus
         ? (reportCopy.states.limitedProject)
         : (reportCopy.states.limitedGlobal)}</P6CoverageNotice>}
+    {(objectiveYear || executiveReturnHref) && <nav aria-label={objectiveCopy.objectiveScope} className="flex flex-wrap items-center gap-3 text-sm">
+      {objectiveYear && <>
+        <span className="font-semibold">{objectiveCopy.objectiveNavigation.yearScope} · {objectiveYear}</span>
+        <P6Button onClick={()=>{closeForm();setSelected(null);setWorkspace({pilotage_year:"",pilotage_objective:"",pilotage_create:""});}}>
+          {objectiveCopy.objectiveNavigation.clearYear}
+        </P6Button>
+      </>}
+      {executiveReturnHref && <Link href={executiveReturnHref} className="text-indigo-700 underline dark:text-indigo-300">
+        {objectiveCopy.backToExecutive}
+      </Link>}
+    </nav>}
     {focus && <section aria-label={reportCopy.states.projectScope} className="flex flex-wrap items-center gap-3 text-sm">
       {focusedProject && focusedProjectHref
         ? <><p className="font-semibold">{language==="EN"?"Project":"Projet"} {focusedProject.code} · {focusedProject.name}</p><Link href={focusedProjectHref} className="text-indigo-700 underline dark:text-indigo-300">{reportCopy.states.projectBack}</Link></>
@@ -531,8 +548,8 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     </section>}
     {!focus && <nav aria-label={reportCopy.sources.aria} className="flex flex-wrap gap-3 text-xs"><Link className="text-indigo-700 underline dark:text-indigo-300" href={`/${encodeURIComponent(orgId)}/commerce`}>{reportCopy.sources.pipeline}</Link><Link className="text-indigo-700 underline dark:text-indigo-300" href={`/${encodeURIComponent(orgId)}/qualite`}>{reportCopy.sources.audits}</Link></nav>}
 
-    {focus && focusedProject && visibleRows.length === 0 && !data.unavailableSources.length && !data.cappedSources.length &&
-      <P6EmptyState title={filtersActive ? (reportCopy.states.noFilteredResult) : mode === "reports" ? reportCopy.states.noProjectReport : objectiveCopy.objectiveRegisterUi.noProject} />}
+    {(focus && focusedProject || objectiveYear && !focus) && visibleRows.length === 0 && objectivesSource === 'complete' && !data.unavailableSources.length && !data.cappedSources.length &&
+      <P6EmptyState title={filtersActive ? reportCopy.states.noFilteredResult : objectiveYear ? objectiveCopy.objectiveNavigation.noYearResult : mode === "reports" ? reportCopy.states.noProjectReport : objectiveCopy.objectiveRegisterUi.noProject} />}
 
     {tab === "pilotage" && (!focus || focusedProject) && <section ref={tableRef} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm fullscreen:overflow-auto dark:border-slate-700 dark:bg-slate-900"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-sky-50 via-white to-indigo-50 px-5 py-4 dark:border-slate-700 dark:from-slate-800 dark:via-slate-900 dark:to-slate-900"><div className="flex items-center gap-3"><span className="rounded-xl bg-indigo-100 p-2.5 text-indigo-700"><Gauge className="h-4 w-4" /></span><div><h2 className="text-sm font-bold text-slate-950 dark:text-slate-100">{mode === "objectives" ? objectiveCopy.objectiveRegisterUi.title : reportCopy.register.title}</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-300">{reportCopy.register.description}</p></div></div><div className="flex flex-wrap items-center gap-2"><ProjectVisualActions targetRef={tableRef} fileName={`onepilot-${mode}`} label={mode==="objectives"?objectiveCopy.objectiveRegisterUi.title:reportCopy.register.visualLabel} betweenActions={<DataExportMenu data={visibleRows} columns={exportColumns} fileName={`onepilot_${mode}`} sheetName={page.title} disabled={!canExport||!visibleRows.length} />}/><P6ViewSwitcher value={view} onChange={setView} items={[{key:"cards",label:reportCopy.register.cards},{key:"table",label:reportCopy.register.table}]}/></div></div>{view === "cards" ? <P6CardGrid className="p-4">{visibleRows.map((row) => <P6EntityCard key={row.id} reference={String(row.code)} title={String(row.title)} onView={()=>setSelected(row)} actions={<HrActionMenu labels={rowActionLabels} onView={()=>setSelected(row)} onEdit={mode === "dashboard"||!canWrite ? undefined : () => openEdit(row)} onArchive={mode === "dashboard"||!canWrite ? undefined : () => archiveMutation.mutate(row)} />}><div className="mt-4 grid grid-cols-2 gap-2"><HrInfo label={reportCopy.register.owner} value={row.owner_name || (reportCopy.common.unassigned)} accent="sky" /><HrInfo label={mode === "reports" ? reportCopy.register.reliability : reportCopy.analysis.series.progress} value={formatPilotageReportPercent(mode === "reports" ? row.reliability_percent : pilotageObjectiveProgress(row),language)} accent={mode === "reports" && Number(row.reliability_percent) < 70 ? "rose" : "emerald"} /><HrInfo label={reportCopy.register.dueDate} value={formatPilotageReportDate(mode==="reports" ? row.period_end : row.target_date,language)} accent="amber" /><HrInfo label={reportCopy.register.status} value={<HrStatusBadge status={row.status} label={mode==="objectives"?(objectiveCopy.statuses[row.status as keyof typeof objectiveCopy.statuses]??reportCopy.common.unavailable):pilotageReportStatusLabel(row.status,language)} />} accent="indigo" /></div></P6EntityCard>)}</P6CardGrid> : <div data-visual-scroll className="max-h-[430px] overflow-auto"><table className={`${hrTableClassName} min-w-[1500px]`}><thead className={hrTableHeaderClassName}><tr>{columns.map((column, index) => <th key={column.key} className={`${index === 0 ? "sticky left-0 z-30 bg-sky-50 dark:bg-slate-800" : ""} text-left ${column.width || "min-w-36"}`}><div className="flex items-center gap-2">{column.label}<P6ColumnFilter label={column.label} filter={{kind:"text",options:[...new Set(rows.map(row=>valueFor(row,column)))].map(value=>({value,label:value}))}} value={columnFilters[column.key] ?? {}} onChange={value=>setColumnFilters(current=>({...current,[column.key]:value}))}/></div></th>)}<th className="sticky right-0 z-30 bg-sky-50 dark:bg-slate-800 text-right">{reportCopy.register.actions}</th></tr></thead><tbody>{visibleRows.map((row) => <tr key={row.id}>{columns.map((column, index) => <td key={column.key} className={`${index === 0 ? "sticky left-0 z-10 bg-white font-semibold text-slate-900 dark:bg-slate-900 dark:text-slate-100" : "font-normal"} ${column.width || ""}`}>{column.value(row)}</td>)}<td className="sticky right-0 bg-white text-right dark:bg-slate-900"><HrActionMenu labels={rowActionLabels} onView={() => setSelected(row)} onEdit={mode === "dashboard"||!canWrite ? undefined : () => openEdit(row)} onArchive={mode === "dashboard"||!canWrite ? undefined : () => archiveMutation.mutate(row)} /></td></tr>)}</tbody></table></div>}</section>}
 
@@ -556,7 +573,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       <HrSectionCard icon={TrendingUp} title={reportCopy.analysis.decisionTitle} description={reportCopy.analysis.decisionDescription}><div className="grid gap-3 sm:grid-cols-2"><HrInfo label={reportCopy.analysis.production} value={reportMoney(totalProduction)} accent="indigo" /><HrInfo label={reportCopy.analysis.costs} value={reportMoney(totalCost)} accent="rose" /><HrInfo label={reportCopy.analysis.etc} value={reportMoney(portfolioEtc)} accent="amber" /><HrInfo label={reportCopy.analysis.eac} value={reportMoney(portfolioEac)} accent="amber" /><HrInfo label={reportCopy.analysis.margin} value={formatPilotageReportPercent(marginRate,language)} accent={marginRate===null?"slate":marginRate >= 20 ? "emerald" : marginRate >= 10 ? "amber" : "rose"} /><HrInfo label={reportCopy.analysis.publishedReports} value={publishedReportCount ?? (reportCopy.common.unavailable)} accent="sky" /></div><p className="mt-4 text-sm leading-5 text-slate-700 dark:text-slate-200">{marginRate===null?(reportCopy.analysis.marginUnavailable):marginRate < 15 ? (reportCopy.analysis.marginArbitration) : (reportCopy.analysis.marginControlled)}</p></HrSectionCard></div>}
     {tab === "analyses" && mode === "dashboard" && <P6ChartGrid>{pilotageAlertCoverage(data,["commercial_opportunities"]).complete?<HrChartCard title="Commerce — opportunités par étape" description="Volume issu des opportunités Commerce canoniques, sans ressaisie dans Pilotage." exportConfig={{ type: "bar", data: commerceSeries, nameKey: "name", series: [{ key: "value", label: "Opportunités", color: "#38bdf8" }] }}><PilotageMeasuredPlot><BarChart data={commerceSeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" name="Opportunités" fill="#38bdf8" radius={[6,6,0,0]} /></BarChart></PilotageMeasuredPlot></HrChartCard>:<P6EmptyState title="Pipeline non consolidable" description="Le registre Commerce est indisponible ou incomplet."/>}<HrChartCard title="Qualité et actions — exposition à traiter" description="Risques, retards, non-conformités et actions ouvertes issus des registres opérationnels." exportConfig={{ type: "bar", data: qualitySeries, nameKey:"name", series: [{ key: "value", label: "Éléments", color: "#fb7185" }] }}><PilotageMeasuredPlot><BarChart data={qualitySeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" name="Éléments" fill="#fb7185" radius={[6,6,0,0]} /></BarChart></PilotageMeasuredPlot></HrChartCard></P6ChartGrid>}
     {tab === "analyses" && mode === "objectives" && <P6ChartGrid><ObjectiveHistoryChart
-      objectives={data.objectives} measurements={data.objectiveMeasurements} complete={objectiveHistoryCoverage.complete}
+      objectives={scopedObjectives} measurements={data.objectiveMeasurements} complete={objectiveHistoryCoverage.complete}
     /></P6ChartGrid>}
     {tab === "pilotage" && mode === "reports" && <HrSectionCard icon={ClipboardList} title={reportCopy.finality.title} description={reportCopy.finality.description}><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><HrInfo label={reportCopy.finality.collect} value={reportCopy.finality.collectValue} accent="sky" /><HrInfo label={reportCopy.finality.consolidate} value={reportCopy.finality.consolidateValue} accent="indigo" /><HrInfo label={reportCopy.finality.decide} value={reportCopy.finality.decideValue} accent="amber" /><HrInfo label={reportCopy.finality.publish} value={reportCopy.finality.publishValue} accent="emerald" /></div></HrSectionCard>}
     {tab === "pilotage" && mode === "objectives" && <HrSectionCard icon={Target} title={objectiveFinality.title} description={objectiveFinality.description}><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><HrInfo label={objectiveFinality.baseline} value={objectiveFinality.baselineValue} accent="sky" /><HrInfo label={objectiveFinality.current} value={objectiveFinality.currentValue} accent="indigo" /><HrInfo label={objectiveFinality.target} value={objectiveFinality.targetValue} accent="amber" /><HrInfo label={objectiveFinality.decision} value={objectiveFinality.decisionValue} accent="emerald" /></div></HrSectionCard>}
@@ -573,7 +590,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     {mode==='objectives' && objectiveValuesFromUrl.length>0 && !selectedInScope && !canShowForm && <P6EmptyState title={objectiveCopy.objectiveNotFound}
       action={<P6Button onClick={closeDetail}>{objectiveCopy.close}</P6Button>}/>}
     {mode==='objectives' && selectedInScope && !canShowForm && <P6Drawer title={String(selectedInScope.title)} subtitle={String(selectedInScope.code)} onClose={closeDetail}>
-      {executiveReturnScope?.valid && <Link href={executiveScopeHref(orgId,executiveReturnScope)} className="mb-3 inline-flex text-sm text-indigo-700 underline dark:text-indigo-300">
+      {executiveReturnHref && <Link href={executiveReturnHref} className="mb-3 inline-flex text-sm text-indigo-700 underline dark:text-indigo-300">
         {objectiveCopy.backToExecutive}
       </Link>}
       <div className="grid gap-3 sm:grid-cols-2">
