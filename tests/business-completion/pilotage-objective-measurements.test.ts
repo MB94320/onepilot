@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
+import {readFileSync} from "node:fs";
 import {pilotageMonthlyObjectiveMeasurements, pilotageObjectiveProgress} from "../../src/lib/pilotage/objectiveMeasurements.ts";
+import {objectiveMeasurementHistory} from "../../src/lib/pilotage/objectiveMeasurementHistory.ts";
 
 test("la trajectoire conserve la mesure la plus récente de chaque objectif et mois dans les deux ordres de lecture", () => {
   const objectives = new Map([["A", "OBJ-A"], ["B", "OBJ-B"]]);
@@ -37,4 +39,50 @@ test("la progression distingue zéro, valeur inconnue, réduction et cible égal
   assert.equal(pilotageObjectiveProgress({baseline_value:0,current_value:10,target_value:""}), null);
   assert.equal(pilotageObjectiveProgress({baseline_value:10,current_value:8,target_value:10,improvement_direction:"decrease"}), 100);
   assert.equal(pilotageObjectiveProgress({baseline_value:10,current_value:12,target_value:10,improvement_direction:"decrease"}), 0);
+});
+
+test("l’historique restitue zéro, cible au relevé et provenance autorisée sans exporter le snapshot brut", () => {
+  const first = {
+    id: "11111111-1111-4111-8111-111111111111", measured_on: "2026-11-20",
+    measured_value: "0", target_value: "34.1234", confidence_percent: "0", source_module: "projets",
+    source_period: "2026-10", source_unit: "%", management_comment: "Relevé contrôlé", source_snapshot: {hidden: true},
+  };
+  const second = {
+    id: "22222222-2222-4222-8222-222222222222", measured_on: "2026-09-25",
+    measured_value: null, target_value: "", confidence_percent: 101, source_module: "__proto__",
+    source_period: "2026-21", source_unit: "", management_comment: "  ",
+  };
+  assert.deepEqual(objectiveMeasurementHistory([first, second], 2), {
+    items: [
+      {id: first.id, date: first.measured_on, observed: 0, target: 34.1234, confidence: 0, source: "projects", sourcePeriod: "2026-10", unit: "%", comment: "Relevé contrôlé"},
+      {id: second.id, date: second.measured_on, observed: null, target: null, confidence: null, source: null, sourcePeriod: null, unit: null, comment: null},
+    ],
+    total: 2,
+    complete: true,
+  });
+  assert.equal(objectiveMeasurementHistory([first], 101).complete, false);
+  assert.equal(objectiveMeasurementHistory([first], null).complete, false);
+  assert.equal(objectiveMeasurementHistory([{...first, measured_on: "2026-02-30"}], 1).complete, false);
+  assert.deepEqual(objectiveMeasurementHistory([], 0), {items: [], total: 0, complete: true});
+});
+
+test("la fiche monte un historique en lecture seule filtré par objectif, organisation et projet, avec droits frais à l’export", () => {
+  const route = readFileSync("src/app/api/organizations/[orgId]/pilotage/objectives/[objectiveId]/measurements/route.ts", "utf8");
+  const panel = readFileSync("src/components/pilotage/ObjectiveMeasurementHistory.tsx", "utf8");
+  const register = readFileSync("src/components/pilotage/PilotageModulePage.tsx", "utf8");
+  assert.doesNotMatch(route, /export (?:async )?function (?:POST|PUT|PATCH|DELETE)|\.(?:insert|update|upsert|delete)\(/);
+  assert.ok(route.indexOf("await pilotageReadAuthority(") < route.indexOf("await createClient()"));
+  assert.match(route, /allowedModules\.includes\('projects'\)/);
+  assert.match(route, /pilotageRowsForProject\(\[objective\.data\], 'objectives', project\.projectId\)/);
+  assert.match(route, /\.eq\('organization_id', organizationId\)\.eq\('id', objectiveId\)\.is\('archived_at', null\)/);
+  assert.match(route, /\.eq\('organization_id', organizationId\)\.eq\('objective_id', objectiveId\)/);
+  assert.match(route, /Cache-Control': 'private, no-store'/);
+  assert.match(route, /count: 'exact'/);
+  assert.match(panel, /requestPilotageAuthority\(orgId, 'objectives', 'export'\)/);
+  assert.match(panel, /result\.data !== data/);
+  assert.match(panel, /canExport=\{canExport && Boolean\(data\?\.complete\)\}/);
+  assert.match(panel, /Historique des mesures/);
+  assert.match(panel, /Measurement history/);
+  assert.match(register, /<ObjectiveMeasurementHistory orgId=\{orgId\} objectiveId=\{selectedInScope\.id\} projectId=\{projectScope\?\.projectId/);
+  assert.match(register, /<PilotageMeasuredPlot><LineChart data=\{data\}>/);
 });

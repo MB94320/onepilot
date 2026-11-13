@@ -47,6 +47,8 @@ import {P6ViewSwitcher} from "@/components/p6/P6ViewSwitcher";
 import {executiveObjectiveRequest} from '@/lib/pilotage/executiveSignals';
 import {executiveScopeHref, readExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
+import {ObjectiveMeasurementHistory} from './ObjectiveMeasurementHistory';
+import {PilotageMeasuredPlot} from './PilotageMeasuredPlot';
 import {P6WorkflowSelector} from "@/components/p6/P6LocalSectionSelect";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import PageTutorial from "@/components/ui/PageTutorial";
@@ -103,10 +105,10 @@ function ObjectiveHistoryChart({ objectives, measurements, complete }: { objecti
     </HrSectionCard>;
   }
   return <HrChartCard title="Trajectoire mensuelle des objectifs" description={description} exportConfig={{ type: "line", data, nameKey: "mois", series }}>
-    <ResponsiveContainer width="100%" height="100%"><LineChart data={data}>
+    <PilotageMeasuredPlot><LineChart data={data}>
       <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="mois" interval={0} /><YAxis /><Tooltip /><Legend />
       {series.map(item => <Line key={item.key} dataKey={item.key} name={item.label} stroke={item.color} strokeWidth={2.5} dot={{ r: 3 }} />)}
-    </LineChart></ResponsiveContainer>
+    </LineChart></PilotageMeasuredPlot>
   </HrChartCard>;
 }
 function objectiveValues(row: AnyRow, locale:'fr'|'en') {
@@ -563,12 +565,14 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
         {objectiveCopy.backToExecutive}
       </Link>}
       <div className="grid gap-3 sm:grid-cols-2">
-        <HrInfo label={objectiveCopy.actual} value={formatP6Number(p6MeasuredNumber(selectedInScope.current_value),{locale:language==='EN'?'en':'fr'})}/>
+        <HrInfo label={objectiveCopy.registerValue} value={formatP6Number(p6MeasuredNumber(selectedInScope.current_value),{locale:language==='EN'?'en':'fr'})}/>
         <HrInfo label={objectiveCopy.target} value={formatP6Number(p6MeasuredNumber(selectedInScope.target_value),{locale:language==='EN'?'en':'fr'})}/>
         {columns.map(column => <HrInfo key={column.key} label={column.label} value={column.value(selectedInScope)}/>)}
       </div>
       {selectedInScope.management_comment && <p className="mt-3 text-sm">{selectedInScope.management_comment}</p>}
       {selectedProjects.map(project => {const href=pilotageProjectDetailHref(orgId,project.id);return href&&<Link key={project.id} href={href} className="text-sm text-indigo-700 underline dark:text-indigo-300">{project.code} · {project.name}</Link>;})}
+      <ObjectiveMeasurementHistory orgId={orgId} objectiveId={selectedInScope.id} projectId={projectScope?.projectId ?? undefined}
+        canExport={canExport} canCopy={authority.data?.canRead===true&&!authority.error}/>
     </P6Drawer>}
     {mode!=='objectives' && selectedInScope && !canShowForm && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/35 p-4" onMouseDown={(event) => { if (event.currentTarget === event.target) closeDetail(); }}><section className="max-h-[90vh] w-full max-w-3xl overflow-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"><div className="flex items-center justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{selectedInScope.code}</p><h2 className="mt-1 text-lg font-black text-slate-950">{selectedInScope.title}</h2></div><button type="button" onClick={closeDetail} className={hrCancelButtonClassName}>{mode==="reports"?reportCopy.detail.close:"Fermer"}</button></div>
       {selectedProjects.length > 0 && <nav aria-label={mode==="reports"?reportCopy.detail.linkedProjects:"Projets rattachés"} className="mt-4 flex flex-wrap gap-3 text-sm">
