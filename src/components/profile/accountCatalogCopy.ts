@@ -1,3 +1,9 @@
+export const accountCatalogQueryDefaults = { 'account.catalogue': '', 'account.catalogue.cycle': '', 'account.view': '' };
+
+export function accountCatalogCycle(values: readonly string[]): 'monthly' | 'annual' {
+  return values.length === 1 && values[0] === 'annual' ? 'annual' : 'monthly';
+}
+
 export function accountCatalogState(input: {hasData: boolean; loading: boolean; error: boolean; count: number}) {
   if (input.error) return 'unavailable';
   if (input.loading) return 'loading';
