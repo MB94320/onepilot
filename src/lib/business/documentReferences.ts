@@ -87,7 +87,7 @@ export function qualityDocumentGaps(row: QualityDocument): string[] {
 }
 
 export const documentCatalogueScopeDefaults={ged_q:"",ged_module:"",ged_phase:"",ged_format:""};
-export const documentCatalogueWorkspaceDefaults={ged_view:"pilotage",ged_layout:"cards",ged_document:"",...documentCatalogueScopeDefaults};
+export const documentCatalogueWorkspaceDefaults={ged_view:"pilotage",ged_layout:"cards",ged_document:"",ged_version:"",...documentCatalogueScopeDefaults};
 
 /** Canonical deep link to a catalogue fiche. It carries the tenant and fiche id,
  * never a storage URL or a claim that the referenced file is published. */

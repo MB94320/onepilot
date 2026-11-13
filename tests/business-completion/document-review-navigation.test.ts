@@ -14,7 +14,7 @@ test("review records reopen only from the authorized canonical catalogue", () =>
 
 test("opening a review record restores the canonical catalogue context", () => {
   assert.match(page, /setColumnFilters\(\{\}\)/);
-  assert.match(page, /setWorkspace\(\{\.\.\.documentCatalogueScopeDefaults,ged_view:'pilotage',ged_document:String\(document\.id\)\}\)/);
+  assert.match(page, /setWorkspace\(\{\.\.\.documentCatalogueScopeDefaults,ged_view:'pilotage',ged_document:String\(document\.id\),ged_version:''\}\)/);
   assert.match(page, /onClick=\{\(\)=>openReviewRecord\(row\)\}/);
 });
 

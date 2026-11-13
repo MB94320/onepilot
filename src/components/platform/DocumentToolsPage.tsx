@@ -156,7 +156,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   function setSelected(row:AnyRow|null) {
    setDownloadError("");
    if(agents)setSelectedAgent(row);
-   else setWorkspace({ged_document:row?String(row.id):""});
+   else setWorkspace({ged_document:row?String(row.id):"",ged_version:""});
   }
   function openReviewRecord(row:AnyRow) {
    const document=baseRows.find(item=>item.id===row.id);
@@ -164,7 +164,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    setReviewOpenError('');
    setDownloadError('');
    setColumnFilters({});
-   setWorkspace({...documentCatalogueScopeDefaults,ged_view:'pilotage',ged_document:String(document.id)});
+   setWorkspace({...documentCatalogueScopeDefaults,ged_view:'pilotage',ged_document:String(document.id),ged_version:''});
   }
   const tableRef = useRef<HTMLElement | null>(null);
 
@@ -302,7 +302,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
  {label:copy.drawer.catalogueStatus,value:<HrStatusBadge status={catalogueTone(selected)} label={statusLabel(selected)}/>},
  ...(config.agents?[{label:copy.columns.assistants.owner,value:selected.owner_name||copy.drawer.unassigned},{label:copy.columns.assistants.successRate,value:formatAssistantMeasuredSuccessRate(selected.success_rate_percent,selected.last_run_at,language)}]:[]),
  ...(!config.agents?[{label:detailCopy.physicalFile,value:selected.fileReferenced?detailCopy.referenced:detailCopy.notReferenced},{label:detailCopy.publication,value:text(selected.status).toLowerCase()==='published'?detailCopy.published:detailCopy.notPublished},{label:detailCopy.downloadRight,value:exportAuthority.isPending?detailCopy.checking:exportAuthority.data===true?detailCopy.allowed:detailCopy.denied}]:[]),
- ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{detailCopy.backToResults}</P6Button>{search&&<Link className={goldenSecondaryButtonClassName} href={documentPulseSearchHref(orgId,search)}>{detailCopy.backToPulse}</Link>}</div>}{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <><div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"><strong>{copy.drawer.sourceReference}:</strong> {selected.code || copy.drawer.unknownFeminine}<br /><strong>{copy.drawer.format}:</strong> {text(selected.file_format).toUpperCase() || copy.drawer.unknownMasculine} · <strong>{copy.drawer.owner}:</strong> {selected.owner_name || copy.drawer.unassigned}</div><P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} />{selected.fileReferenced ? <div className="space-y-2">
+ ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{detailCopy.backToResults}</P6Button>{search&&<Link className={goldenSecondaryButtonClassName} href={documentPulseSearchHref(orgId,search)}>{detailCopy.backToPulse}</Link>}</div>}{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <><div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"><strong>{copy.drawer.sourceReference}:</strong> {selected.code || copy.drawer.unknownFeminine}<br /><strong>{copy.drawer.format}:</strong> {text(selected.file_format).toUpperCase() || copy.drawer.unknownMasculine} · <strong>{copy.drawer.owner}:</strong> {selected.owner_name || copy.drawer.unassigned}</div><P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={workspace.ged_version||null} onSelectVersion={ged_version=>setWorkspace({ged_version})}/>{selected.fileReferenced ? <div className="space-y-2">
   <P6Button variant="primary" disabled={exportAuthority.data!==true||downloading} disabledReason={detailCopy.disabled} onClick={async()=>{
    if(downloading||exportAuthority.data!==true)return;
    setDownloading(true);

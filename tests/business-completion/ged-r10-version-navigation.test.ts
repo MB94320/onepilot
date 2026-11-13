@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+
+const history=readFileSync('src/components/p6/P6DocumentVersionHistory.tsx','utf8');
+const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
+const route=readFileSync('src/app/api/organizations/[orgId]/documents/versions/route.ts','utf8');
+
+test('an accessible exact version becomes the URL-backed GED selection',()=>{
+ assert.match(page,/selectedVersionId=\{workspace\.ged_version\|\|null\}/);
+ assert.match(page,/onSelectVersion=\{ged_version=>setWorkspace\(\{ged_version\}\)\}/);
+ assert.match(page,/setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:""\}\)/);
+ assert.match(history,/versions\.data\?\.find\(version=>version\.id===selectedVersionId\)\?\?null/);
+ assert.match(history,/aria-pressed=\{active\}/);
+ assert.match(history,/onClick=\{\(\)=>onSelectVersion\(version\.id\)\}/);
+});
+
+test('a forged or inaccessible version never opens data outside the guarded response',()=>{
+ assert.match(history,/selectedVersionId&&versions\.isSuccess&&!selectedVersion/);
+ assert.match(history,/The requested version is not accessible in this document history\./);
+ assert.match(history,/La version demandée n’est pas accessible dans cet historique documentaire\./);
+ assert.ok(route.indexOf("documentReadAuthority(orgId,getUiContext")<route.indexOf("from('document_versions')"));
+ assert.match(route,/\.eq\('organization_id',organizationId\)[\s\S]*?\.eq\('document_id',documentId\)/);
+ assert.doesNotMatch(history,/service_role|download_url|storage_path/);
+});

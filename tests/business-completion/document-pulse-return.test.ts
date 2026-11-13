@@ -14,21 +14,24 @@ test('Pulse return URL restores the exact GED search intention',()=>{
  assert.equal(new URL(documentPulseSearchHref('nexa conseil','x'.repeat(121)),'http://localhost').searchParams.has('assistant_document'),false);
 });
 
-test('catalogue fiche and search survive F5 and closing the fiche preserves results',()=>{
- const href=documentCataloguePath('asteria-industries',documentId,'PROC-42');
+test('catalogue fiche, exact version and search survive F5 while closing preserves results',()=>{
+ const versionId='f5800000-0000-4000-8000-000000000042';
+ const href=documentCataloguePath('asteria-industries',documentId,'PROC-42')+'&ged_version='+versionId;
  const initial=new URL(href,'http://localhost').searchParams;
  const restored=readWorkspaceQuery(initial,documentCatalogueWorkspaceDefaults);
  assert.equal(restored.ged_q,'PROC-42');
  assert.equal(restored.ged_document,documentId);
- const closed=new URLSearchParams(mergeWorkspaceQuery(initial,documentCatalogueWorkspaceDefaults,{ged_document:''}));
+ assert.equal(restored.ged_version,versionId);
+ const closed=new URLSearchParams(mergeWorkspaceQuery(initial,documentCatalogueWorkspaceDefaults,{ged_document:'',ged_version:''}));
  assert.equal(closed.get('ged_q'),'PROC-42');
  assert.equal(closed.has('ged_document'),false);
+ assert.equal(closed.has('ged_version'),false);
 });
 
 test('GED fiche exposes contextual return, version history and inaccessible-source recovery',()=>{
  const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
  assert.match(page,/rows\.find\(row=>row\.id===workspace\.ged_document\)\?\?null/);
- assert.match(page,/P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\}/);
+ assert.match(page,/P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\} selectedVersionId=\{workspace\.ged_version\|\|null\} onSelectVersion=\{ged_version=>setWorkspace\(\{ged_version\}\)\}/);
  assert.match(page,/onClick=\{\(\)=>setSelected\(null\)\}>\{detailCopy\.backToResults\}/);
  assert.match(page,/documentPulseSearchHref\(orgId,search\)/);
  assert.match(page,/workspace\.ged_document&&!selected&&<P6EmptyState[^>]+title=\{copy\.states\.unavailableDocument\}/);
