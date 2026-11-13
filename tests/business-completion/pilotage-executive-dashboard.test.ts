@@ -221,7 +221,8 @@ test('objective links preserve tenant and project and open only an authorized vi
   assert.equal(executiveObjectiveRequest(['../objectifs']), null);
   assert.equal(executiveObjectiveRequest([atlas]), atlas);
   const page = readFileSync('src/components/pilotage/PilotageModulePage.tsx', 'utf8');
-  assert.match(page, /rows\.find\(row => row\.id === \(selected\?\.id \?\? requestedObjective\)\)/);
+  assert.match(page, /const selectedId = mode === 'objectives' \? requestedObjective : selected\?\.id/);
+  assert.match(page, /rows\.find\(row => row\.id === selectedId\)/);
   assert.match(page, /directCreate = objectiveCreateFromUrl && canWrite && !focus/);
   assert.match(page, /setWorkspace\(\{pilotage_create:""\}\)/);
   const ui = readFileSync('src/components/pilotage/PilotageExecutiveDashboard.tsx', 'utf8');
@@ -290,6 +291,20 @@ test('executive objectives register and record links keep the due year and resto
   const ui = readFileSync('src/components/pilotage/PilotageExecutiveDashboard.tsx','utf8');
   assert.match(ui,/executiveObjectiveHref\(orgId, selected\?\.id, undefined, false, scope.year, attentionView\)/);
   assert.match(ui,/executiveObjectiveHref\(orgId, selected\?\.id, id, false, scope.year, attentionView\)/);
+});
+
+test('opening and closing a record in the register changes only the exact objective context',()=>{
+  const source=readFileSync('src/components/pilotage/PilotageModulePage.tsx','utf8');
+  assert.match(source,/const selectedId = mode === 'objectives' \? requestedObjective : selected\?\.id/);
+  assert.match(source,/rows\.find\(row => row\.id === selectedId\)/);
+  assert.match(source,/if\(mode === 'objectives'\)setWorkspace\(\{pilotage_objective:String\(row\.id\)\}\)/);
+  assert.match(source,/if\(mode === 'objectives'\)setWorkspace\(\{pilotage_objective:""\}\)/);
+  assert.equal(source.match(/onView=\{\(\)\s*=>\s*openDetail\(row\)\}/g)?.length,3);
+  assert.match(source,/executiveReturnHref && <Link href=\{executiveReturnHref\} className=\{goldenSecondaryButtonClassName\}/);
+  assert.match(source,/objectiveCopy\.objectiveNavigation\.backToRegister/);
+  assert.match(source,/objectiveCopy\.objectiveNavigation\.registerTarget/);
+  assert.match(source,/columns\.filter\(column=>!\['code','title','current'\]\.includes\(column\.key\)\)/);
+  assert.equal(getPilotageSignalsCopy('EN').objectiveNavigation.backToRegister,'Back to the objectives register');
 });
 
 test('project reconciliation uses canonical costs and does not offset loss alerts against another project', () => {

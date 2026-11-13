@@ -34,6 +34,7 @@ const fr = {
   objectiveNavigation: {
     yearScope:'Année d’échéance', invalidScope:'Le périmètre Objectifs est invalide.',
     noYearResult:'Aucun objectif à échéance dans cette année.', clearYear:'Afficher toutes les années',
+    backToRegister:'Retour au registre des objectifs', registerTarget:'Cible du registre',
   },
   objectivePage: {title: 'Objectifs stratégiques', subtitle: 'Suivez les cibles, les mesures datées et les écarts qui nécessitent un arbitrage.', singular: 'objectif'},
   objectiveTutorial: {
@@ -103,6 +104,7 @@ const en: typeof fr = {
   objectiveNavigation: {
     yearScope:'Due year', invalidScope:'The Objectives scope is invalid.',
     noYearResult:'No objectives are due in this year.', clearYear:'Show all years',
+    backToRegister:'Back to the objectives register', registerTarget:'Register target',
   },
   objectivePage: {title: 'Strategic objectives', subtitle: 'Track targets, dated measurements and variances that need a decision.', singular: 'objective'},
   objectiveTutorial: {

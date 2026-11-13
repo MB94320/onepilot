@@ -82,6 +82,8 @@ test("la fiche monte un historique en lecture seule filtré par objectif, organi
   assert.match(panel, /requestPilotageAuthority\(orgId, 'objectives', 'export'\)/);
   assert.match(panel, /result\.data !== data/);
   assert.match(panel, /canExport=\{canExport && Boolean\(data\?\.complete\)\}/);
+  assert.match(panel, /status === '401' \? labels\.auth : status === '403' \? labels\.denied/);
+  assert.match(panel, /const data = error \|\| history\.isFetching \? undefined : history\.data/);
   assert.match(panel, /Historique des mesures/);
   assert.match(panel, /Measurement history/);
   assert.match(register, /<ObjectiveMeasurementHistory orgId=\{orgId\} objectiveId=\{selectedInScope\.id\} projectId=\{projectScope\?\.projectId/);

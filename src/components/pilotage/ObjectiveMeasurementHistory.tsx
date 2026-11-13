@@ -17,6 +17,7 @@ const copy = {
     date: 'Date de mesure', observed: 'Valeur mesurée', target: 'Cible au relevé', confidence: 'Confiance', source: 'Source', period: 'Période source', unit: 'Unité', comment: 'Commentaire',
     emptyTitle: 'Aucune mesure datée', emptyDescription: 'Aucun relevé daté n’est enregistré pour cet objectif.',
     error: 'Impossible de charger les mesures datées. Réessayez.',
+    auth: 'Reconnectez-vous pour lire les mesures datées.',
     denied: 'La lecture des mesures n’est pas autorisée dans ce périmètre.',
     missing: 'Cet objectif est introuvable dans le périmètre autorisé.',
     incomplete: 'Historique partiel',
@@ -29,6 +30,7 @@ const copy = {
     date: 'Measurement date', observed: 'Measured value', target: 'Recorded target', confidence: 'Confidence', source: 'Source', period: 'Source period', unit: 'Unit', comment: 'Comment',
     emptyTitle: 'No dated measurements', emptyDescription: 'No dated measurements have been recorded for this objective.',
     error: 'Dated measurements could not be loaded. Try again.',
+    auth: 'Sign in again to read dated measurements.',
     denied: 'You do not have permission to read measurements in this scope.',
     missing: 'This objective could not be found in the permitted scope.',
     incomplete: 'Partial history',
@@ -71,8 +73,8 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, canE
     {key: 'comment', label: labels.comment, value: row => row.comment, sortable: false},
   ];
   const status = history.error?.message;
-  const error = status === '401' || status === '403' ? labels.denied : status === '404' ? labels.missing : status ? labels.error : undefined;
-  const data = error ? undefined : history.data;
+  const error = status === '401' ? labels.auth : status === '403' ? labels.denied : status === '404' ? labels.missing : status ? labels.error : undefined;
+  const data = error || history.isFetching ? undefined : history.data;
   const requireCurrentHistory = async () => {
     const result = await history.refetch();
     if (result.isError || !result.data?.complete || result.data !== data) throw Error(labels.error);
@@ -89,7 +91,7 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, canE
     </P6CoverageNotice>}
     <P6ExportPolicyProvider value={{allowed: canExport, authorize: authorizeExport, copy: {allowed: canCopy, authorize: requireCurrentHistory}}}>
       <P6DataTable label={labels.title} rows={data?.items ?? []} columns={columns}
-        loading={history.isLoading} error={error} onRetry={() => void history.refetch()}
+        loading={history.isFetching} error={error} onRetry={() => void history.refetch()}
         emptyTitle={labels.emptyTitle} emptyDescription={labels.emptyDescription}
         canExport={canExport && Boolean(data?.complete)} canCopy={canCopy && Boolean(data?.complete)}
         initialDensity="compact" minWidthClassName="min-w-[750px]" />
