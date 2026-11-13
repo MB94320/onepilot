@@ -1,18 +1,29 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import {test} from 'node:test';
-import {createElement} from 'react';
+import React,{createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
+import {geoEqualEarth,geoPath} from 'd3-geo';
+import {feature as topoFeature} from 'topojson-client';
+import ts from 'typescript';
 
 import {P6GeographyReconciliation} from '../../src/components/p6/P6GeographyReconciliation.ts';
 import {formatP6MapMarker} from '../../src/lib/p6-ui/geographyLabels.ts';
 import {aggregateP6RegionMeasures,aggregateP6WorldMeasures,p6MapViewport,type P6GeographicMeasure} from '../../src/lib/p6-ui/worldGeography.ts';
+import * as geographyModule from '../../src/lib/p6-ui/worldGeography.ts';
+import * as formatters from '../../src/lib/p6-ui/formatters.ts';
+import {p6QuantitativeScale} from '../../src/lib/p6-ui/quantitativeScale.ts';
+import {p6RegionViewport} from '../../src/lib/p6-ui/regionViewport.ts';
+import {getP6GeographyCopy} from '../../src/lib/p6-ui/geographyCopy.ts';
+import {p6ChartSeries} from '../../src/lib/p6-ui/chartStyle.ts';
 
 type RegionFeature={properties:{code:string;nom:string}};
 const fixture=JSON.parse(readFileSync('tests/fixtures/geography-regional-opportunities.json','utf8')) as P6GeographicMeasure[];
 const partialAmounts=JSON.parse(readFileSync('tests/fixtures/geography-regional-partial-amounts.json','utf8')) as P6GeographicMeasure[];
 const france=JSON.parse(readFileSync('src/lib/p6-ui/data/france-regions-simplified.json','utf8')) as {features:RegionFeature[]};
 const boundaries=france.features.map(feature=>({code:feature.properties.code,name:feature.properties.nom}));
+const nativeRequire=createRequire(import.meta.url);
 
 test('the active React reconciliation renders the 19/18/1 fixture in FR and EN',()=>{
  const nationalMeasure=aggregateP6WorldMeasures(fixture).countries.find(country=>country.alpha3==='FRA')??null;
@@ -67,4 +78,91 @@ test('partial monetary reconciliation keeps missing amounts unavailable and expo
  assert.match(html,/Couverture des lignes/);
  assert.match(html,/la valeur reste partielle/i);
  assert.doesNotMatch(html,/>0,00[^<]*€</);
+});
+
+function loadActiveWorldChoropleth() {
+ const source=readFileSync('src/components/p6/P6WorldChoropleth.tsx','utf8');
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
+ const exports:Record<string,unknown>={};
+ const projection=geoEqualEarth().scale(150).translate([400,220]);
+ const path=geoPath(projection);
+ type GeoFeature={type:'Feature';id?:string|number;properties?:Record<string,unknown>;geometry:unknown};
+ const parsedFeatures=(source:unknown):GeoFeature[]=>{
+  const input=source as {type?:string;objects?:Record<string,unknown>;features?:GeoFeature[]};
+  if(input.type==='Topology'&&input.objects){
+   const object=input.objects[Object.keys(input.objects)[0]];
+   return (topoFeature(input as never,object as never) as unknown as {features:GeoFeature[]}).features;
+  }
+  return input.features??[];
+ };
+ const maps={
+  ComposableMap:(input:React.PropsWithChildren<Record<string,unknown>>)=>{const {children,...props}=input;delete props.projectionConfig;return createElement('svg',{...props,'data-renderer':'d3-geo'},children);},
+  ZoomableGroup:({children,center,zoom}:React.PropsWithChildren<{center:readonly number[];zoom:number}>)=>createElement('g',{'data-center':center.join(','),'data-zoom':zoom},children),
+  Geographies:({geography,children}:{geography:unknown;children:(value:{geographies:unknown[]})=>React.ReactNode})=>{
+   const geographies=parsedFeatures(geography).map((feature,index)=>({...feature,rsmKey:`geo-${index}`,svgPath:path(feature as never)??''}));
+   return createElement('g',{'data-geographies':geographies.length},children({geographies}));
+  },
+  Geography:({geography,children,style,...props}:React.PropsWithChildren<{geography:{svgPath:string};style?:Record<string,React.CSSProperties>}>)=>createElement('path',{...props,d:geography.svgPath,style:style?.default},children),
+  Marker:({coordinates,children,...props}:React.PropsWithChildren<{coordinates:readonly number[]}> )=>createElement('g',{...props,'data-marker':coordinates.join(',')},children),
+  Sphere:({id,...props}:Record<string,unknown>)=>createElement('path',{...props,id,'data-sphere':id,d:'M0,0'}),
+  Graticule:(props:Record<string,unknown>)=>createElement('path',{...props,'data-graticule':'true',d:'M0,0L1,1'}),
+ };
+ const panel=({children,readoutContent,description}:React.PropsWithChildren<{readoutContent?:React.ReactNode;description?:string}>)=>createElement('section',{'data-project-chart-panel':'true'},createElement('p',null,description),children,readoutContent);
+ const button=(input:React.PropsWithChildren<React.ButtonHTMLAttributes<HTMLButtonElement>&{variant?:string;disabledReason?:string}>)=>{const {children,...props}=input;delete props.variant;delete props.disabledReason;return createElement('button',props,children);};
+ const regionManifest=JSON.parse(readFileSync('public/p6-geography/admin1/manifest.json','utf8'));
+ const dependencies:Record<string,unknown>={
+  '@tanstack/react-query':{useQuery:()=>({data:undefined,isFetching:false,isPending:false,isError:false})},
+  'react-simple-maps':maps,
+  'world-atlas/countries-110m.json':nativeRequire('world-atlas/countries-110m.json'),
+  '@/components/golden/GoldenPage':{goldenDatasetSelectClassName:'dataset-select'},
+  '@/lib/p6-ui/data/france-regions-simplified.json':JSON.parse(readFileSync('src/lib/p6-ui/data/france-regions-simplified.json','utf8')),
+  '../../../public/p6-geography/admin1/manifest.json':regionManifest,
+  '@/components/projects/ProjectChartPanel':{ProjectChartPanel:panel},
+  '@/lib/p6-ui/worldGeography':geographyModule,
+  '@/lib/p6-ui/formatters':formatters,
+  './P6Primitives':{P6Button:button},
+  '@/lib/p6-ui/quantitativeScale':{p6QuantitativeScale},
+  '@/lib/p6-ui/chartStyle':{p6ChartSeries},
+  '@/lib/p6-ui/regionViewport':{p6RegionViewport},
+  './useWorkspaceQuery':{useWorkspaceQuery:()=>[{geoContinent:'Europe',geoCountry:'FRA',geoRegion:''},()=>{}]},
+  './p6SelectorLanguage':{useP6SelectorLanguage:()=>'FR'},
+  '@/lib/p6-ui/geographyCopy':{getP6GeographyCopy},
+  '@/lib/p6-ui/geographyLabels':{formatP6MapMarker},
+  './P6GeographyReconciliation':{P6GeographyReconciliation},
+ };
+ new Function('require','exports',compiled)((name:string)=>Object.hasOwn(dependencies,name)?dependencies[name]:nativeRequire(name),exports);
+ return exports.P6WorldChoropleth as React.ComponentType<Record<string,unknown>>;
+}
+
+function regionPath(markup:string,code:string) {
+ return markup.match(new RegExp(`<path(?=[^>]*data-region-code="${code}")[^>]*>`))?.[0]??'';
+}
+
+test('the real P6WorldChoropleth renders regional paths, intensities, zero, absence, markers, legend and France viewport',()=>{
+ const Choropleth=loadActiveWorldChoropleth();
+ const measures:P6GeographicMeasure[]=[
+  {country:'FRA',region:'11',count:8,value:8},
+  {country:'FRA',region:'84',count:4,value:4},
+  {country:'FRA',region:'93',count:5,value:6},
+  {country:'FRA',region:'24',count:1,value:0},
+  {country:'FRA',region:'Région inconnue',count:1,value:1},
+ ];
+ const markup=renderToStaticMarkup(createElement(Choropleth,{title:'Opportunités régionales',description:'Fixture rendue',measures,metricLabel:'Opportunités',metricFormat:{unit:'count'},period:'Test',canExport:false}));
+ const paths=(markup.match(/<path(?=[^>]*data-region-code=)[^>]*>/g)??[]);
+ assert.equal(paths.length,18);
+ assert.ok(paths.every(item=>/ d="[^"]{20,}"/.test(item)),'real IGN features produce non-empty d3 paths');
+ const fills=['11','84','93'].map(code=>regionPath(markup,code).match(/ fill="([^"]+)"/)?.[1]);
+ assert.equal(new Set(fills).size,3);
+ assert.match(regionPath(markup,'24'),/data-region-value="0"/);
+ assert.match(regionPath(markup,'24'),/data-region-state="measured"/);
+ assert.match(regionPath(markup,'53'),/data-region-value="NO_DATA"/);
+ assert.match(regionPath(markup,'53'),/data-region-state="absent"/);
+ assert.match(markup,/Zéro mesuré/);
+ assert.match(markup,/Sans donnée/);
+ assert.ok((markup.match(/data-marker=/g)??[]).length>=4);
+ for(const value of ['>8<','>4<','>6<','>0<'])assert.ok(markup.includes(value),value);
+ assert.match(markup,/data-center="2.3,46.6"/);
+ assert.match(markup,/data-zoom="12.5"/);
+ assert.match(markup,/data-p6-overseas-regions/);
+ assert.match(markup,/data-reconciled="true"/);
 });

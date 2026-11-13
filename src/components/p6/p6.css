@@ -15,8 +15,19 @@
  * Wide specialist charts opt in explicitly; never infer width from list position. */
 .p6-analytics-grid > [data-p6-chart-width="full"] { grid-column: 1 / -1; }
 
-.p6-map-content { --p6-map-no-data: #e2e8f0; --p6-map-unavailable: #94a3b8; --p6-map-partial: #fbbf24; height: clamp(32rem, 60vw, 43rem); min-height: 32rem; }
-.dark .p6-map-content { --p6-map-no-data: #334155; --p6-map-unavailable: #8491a5; --p6-map-partial: #d97706; }
+/* The map viewport owns its height so the filters, reconciliation and legend
+ * stay in document flow, including at narrow sizes and in full screen. */
+.p6-map-content {
+  --p6-map-ocean: #f8fafc; --p6-map-border: #94a3b8; --p6-map-graticule: #cbd5e1;
+  --p6-map-no-data: #e2e8f0; --p6-map-unavailable: #94a3b8; --p6-map-partial: #fbbf24;
+}
+.dark .p6-map-content {
+  --p6-map-ocean: #111a2c; --p6-map-border: #64748b; --p6-map-graticule: #475569;
+  --p6-map-no-data: #334155; --p6-map-unavailable: #8491a5; --p6-map-partial: #d97706;
+  --p6-map-label: #0f172a; --p6-map-label-halo: #e2e8f0;
+}
+.p6-map-stage { height: clamp(18rem, 45vw, 36rem); }
+.project-visual-expanded .p6-map-stage { height: clamp(18rem, 70dvh, 54rem); }
 [data-p6-world-choropleth] svg[data-visual-svg] { display: block; }
 
 /* Essential view: hidden secondary fields stay independent in APP_EXPANDED and exports. */

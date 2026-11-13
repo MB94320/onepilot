@@ -253,9 +253,10 @@ export function P6WorldChoropleth({
           </tr>)}</tbody>
         </table>
       </div>}
+      contentSizing="intrinsic"
       contentClassName="p6-map-content"
     >
-      <div data-p6-world-choropleth className="flex h-full min-h-0 flex-col gap-2">
+      <div data-p6-world-choropleth className="flex min-h-0 flex-col gap-2">
         <div className="flex flex-wrap items-end justify-between gap-2 text-xs">
           <nav aria-label={copy.navigation} className="flex flex-wrap items-center gap-1">
             <P6Button onClick={() => setScope({ level: "world" })} aria-current={scope.level === "world" ? "page" : undefined}>{copy.world}</P6Button>
@@ -271,7 +272,7 @@ export function P6WorldChoropleth({
           </div>
         </div>
         {(
-          <div className="relative flex min-h-60 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 sm:min-h-72">
+          <div className="p6-map-stage relative flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
             <div className="flex shrink-0 justify-end gap-1 p-2 sm:absolute sm:right-0 sm:top-0 sm:z-10" role="group" aria-label={copy.zoomControls}>
               <P6Button variant="icon" aria-label={copy.zoomOut} title={copy.zoomOut} onClick={()=>changeZoom(0.7)}>−</P6Button>
               <P6Button variant="icon" aria-label={copy.zoomIn} title={copy.zoomIn} onClick={()=>changeZoom(1.4)}>+</P6Button>

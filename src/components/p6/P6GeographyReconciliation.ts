@@ -11,6 +11,8 @@ const copy = {
     regional: 'Rattaché aux régions',
     unknown: 'Région non renseignée ou non reconnue',
     coverage: 'Couverture des lignes',
+    regionalRate: 'Taux de régionalisation',
+    empty: 'Aucune ligne',
     reconciled: 'La valeur nationale est réconciliée avec les valeurs régionalisées et non régionalisées.',
     partial: 'La couverture des lignes est réconciliée ; la valeur reste partielle car certaines mesures sont absentes.',
     mismatch: 'La couverture régionale ne réconcilie pas encore le total national.',
@@ -23,6 +25,8 @@ const copy = {
     regional: 'Assigned to regions',
     unknown: 'Region not provided or unrecognised',
     coverage: 'Record coverage',
+    regionalRate: 'Regional coverage rate',
+    empty: 'No records',
     reconciled: 'The country value reconciles with assigned and unassigned regional values.',
     partial: 'Record coverage reconciles; the value remains partial because some measurements are missing.',
     mismatch: 'Regional coverage does not yet reconcile with the country total.',
@@ -47,11 +51,16 @@ export function P6GeographyReconciliation({
   const labels = copy[language];
   const locale=language==='EN'?'en':'fr';
   const countReconciled=national!==null&&national.count===(regional?.count??0)+(unknown?.count??0);
-  const measured=[national?.value,regional?.value,unknown?.value];
+  // Empty groups contribute zero to the identity. A present group with an
+  // unknown amount still prevents value reconciliation.
+  const measured=[national?.value,regional===null?0:regional.value,unknown===null?0:unknown.value];
   const valuesComplete=measured.every(value=>typeof value==='number'&&Number.isFinite(value));
   const valueReconciled=valuesComplete&&Math.abs((national?.value??0)-(regional?.value??0)-(unknown?.value??0))<1e-8;
   const reconciled=countReconciled&&valueReconciled;
   const partial=countReconciled&&!valuesComplete;
+  const regionalRate=national&&national.count>0
+    ? new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:1}).format((regional?.count??0)/national.count)
+    : labels.unavailable;
   const formatMeasure=(measure:Measure|null)=>{
    if(!measure)return labels.unavailable;
    if(measure.value!==null&&Number.isFinite(measure.value))return formatP6Metric(measure.value,{...metricFormat,locale});
@@ -59,8 +68,8 @@ export function P6GeographyReconciliation({
   };
   const items = [
     {key: 'national', label: labels.national, value: formatMeasure(national),count:national?.count??null},
-    {key: 'regional', label: labels.regional, value: formatMeasure(regional),count:regional?.count??0},
-    {key: 'unknown', label: labels.unknown, value: formatMeasure(unknown),count:unknown?.count??0},
+    {key: 'regional', label: labels.regional, value: regional?formatMeasure(regional):labels.empty,count:regional?.count??0},
+    {key: 'unknown', label: labels.unknown, value: unknown?formatMeasure(unknown):labels.empty,count:unknown?.count??0},
   ];
   return createElement(
     'section',
@@ -77,6 +86,7 @@ export function P6GeographyReconciliation({
         createElement('dd', {className: 'mt-0.5 text-[11px] text-slate-600 dark:text-slate-300'}, `${labels.coverage}: ${item.count===null?labels.unavailable:formatP6Number(item.count,{locale})}`),
       ),
     )),
+    createElement('p', {className: 'mt-2 text-xs font-medium'}, labels.regionalRate + ' · ' + regionalRate),
     createElement('p', {
       className: `mt-2 text-[11px] ${reconciled ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`,
       role: 'status',
