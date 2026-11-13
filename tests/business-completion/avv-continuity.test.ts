@@ -167,6 +167,6 @@ test('Projet 360 opens the scoped AVV detail directly and Commerce keeps a histo
  assert.match(commerce,/activeAvvOpportunityId=m\?\.avvV1\?requestedAvvOpportunityId:null/);
  assert.match(commerce,/onSelect:\(\)=>updateWorkspace\(\{avvOpportunityId:r\.id\}\)/);
  assert.match(commerce,/opportunityId=\{activeAvvOpportunityId\} command=\{command\} onClose=\{closeAvvDossier\}/);
- assert.match(commerce,/updateWorkspace\(\{avvOpportunityId:''\}\)/);
- assert.match(commerce,/requestedAvvOpportunityId&&m&&!m.avvV1&&<P6EmptyState title="Dossier AVV indisponible"/);
+ assert.match(commerce,/updateWorkspace\(returnsToOpportunity\?\{avvOpportunityId:''\}:\{avvOpportunityId:'',opportunityId:''\}\)/);
+ assert.match(commerce,/requestedAvvOpportunityId&&m&&!m.avvV1&&<P6EmptyState title=\{text\('Dossier AVV indisponible','Presales dossier unavailable'\)\}/);
 });

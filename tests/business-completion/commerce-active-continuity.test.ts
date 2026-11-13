@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {avvProjectHref,commerceAvvHref,commerceOpportunityHref,commercePartyHref} from '../../src/lib/business/commerceContinuity.ts';
+import {avvProjectHref,commerceAvvHref,commerceOpportunityAvvHref,commerceOpportunityHref,commercePartyHref} from '../../src/lib/business/commerceContinuity.ts';
 import {avvDossierCopy,avvDossierSaveMessage} from '../../src/lib/business/avvDossierCopy.ts';
 import {avvErrors} from '../../src/lib/business/avv.ts';
 
@@ -19,6 +19,19 @@ test('active Commerce deep-links only an exact canonical opportunity into the AV
  assert.match(workspace,/onSelect:\(\)=>updateWorkspace\(\{avvOpportunityId:r\.id\}\)/);
  assert.match(workspace,/activeAvvOpportunityId=m\?\.avvV1\?requestedAvvOpportunityId:null/);
  assert.doesNotMatch(workspace,/setAvvOpportunity/);
+});
+
+test('returning from presales restores the same opportunity and only recognized source filters',()=>{
+ const forecast=new URLSearchParams({forecastOrigin:'1',forecastSearch:'Atlas & Co',forecastIssue:'missingDate',opportunityId:project,returnTo:'https://untrusted.example/'});
+ assert.equal(commerceOpportunityAvvHref('nexa',opportunity,forecast),'/nexa/commerce/workflow?avvOpportunityId='+opportunity+'&opportunityId='+opportunity+'&forecastOrigin=1&forecastSearch=Atlas+%26+Co&forecastIssue=missingDate');
+ const cockpit=new URLSearchParams({cockpitView:'alerts',cockpitSearch:'Atlas',cockpitIssue:'unexpected',section:'reviews'});
+ assert.equal(commerceOpportunityAvvHref('nexa',opportunity,cockpit),'/nexa/commerce/workflow?avvOpportunityId='+opportunity+'&opportunityId='+opportunity+'&cockpitView=alerts&cockpitSearch=Atlas');
+ assert.equal(commerceOpportunityAvvHref('nexa','OPP-1',forecast),null);
+ const workspace=read('src/components/p6/P6BusinessWorkspace.tsx');
+ assert.match(workspace,/requestedAvvOpportunityId===workspaceOpportunityId/);
+ assert.match(workspace,/returnsToOpportunity\?\{avvOpportunityId:''\}:\{avvOpportunityId:'',opportunityId:''\}/);
+ const dossier=read('src/components/p6/P6AvvDossier.tsx');
+ assert.match(dossier,/returnsToOpportunity&&!editor\?<P6Button onClick=\{onClose\}>\{copy.backToOpportunity\}/);
 });
 
 test('commercial documents reuse the canonical projected opportunity without another data read',()=>{
@@ -59,7 +72,7 @@ test('the exact opportunity drawer can open independently of the AVV capability 
  const detail=read('src/components/commerce/CommerceOpportunityDrawer.tsx');
  assert.match(workflow,/requestedOpportunityId&&<CommerceOpportunityDrawer[^>]+canOpenAvv=\{m\?\.avvV1===true&&!query.error\}/);
  assert.match(detail,/opportunityDetail=\$\{encodeURIComponent\(opportunityId\)\}/);
- assert.match(detail,/canOpenAvv\?commerceAvvHref\(orgId,data\?\.id\):null/);
+ assert.match(detail,/canOpenAvv\?commerceOpportunityAvvHref\(orgId,data\?\.id,searchParams\):null/);
  assert.match(detail,/commercePartyHref\(orgId,data\?\.linkedPartyId\)/);
  assert.match(detail,/avvProjectHref\(orgId,data\?\.linkedProjectId,active,allowedModules\)/);
  assert.match(detail,/projectHref&&<Link href=\{projectHref\}/);

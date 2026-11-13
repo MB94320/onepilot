@@ -70,6 +70,15 @@ export function commerceAvvHref(orgId:string,opportunityId:unknown){
  return orgId&&id?`/${encodeURIComponent(orgId)}/commerce/workflow?avvOpportunityId=${id}`:null;
 }
 
+export function commerceOpportunityAvvHref(orgId:string,opportunityId:unknown,params:Pick<URLSearchParams,'get'>){
+ const avvHref=commerceAvvHref(orgId,opportunityId);
+ if(!avvHref)return null;
+ const opportunityHref=params.get('forecastOrigin')==='1'
+  ?commerceForecastOpportunityHref(orgId,opportunityId,params.get('forecastSearch')??'',params.get('forecastIssue')??'')
+  :commerceOpportunityHref(orgId,opportunityId,{view:params.get('cockpitView'),search:params.get('cockpitSearch'),issue:params.get('cockpitIssue')});
+ return opportunityHref?avvHref+'&'+opportunityHref.slice(opportunityHref.indexOf('?')+1):null;
+}
+
 export function avvProjectHref(orgId:string,projectId:unknown,activeTenant:TenantReference|null,allowedModules:readonly string[]){
  if(!orgId||!activeTenant||(activeTenant.id!==orgId&&activeTenant.slug!==orgId)||!allowedModules.includes('projects')||typeof projectId!=='string'||!canonicalId.test(projectId))return null;
  return `/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId.toLowerCase())}`;

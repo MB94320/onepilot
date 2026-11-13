@@ -7,7 +7,7 @@ import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {P6Button,P6Drawer,P6EmptyState,P6PropertyGrid} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
-import {avvProjectHref,commerceAvvHref,commerceCockpitHref,commerceForecastReturnHref,commercePartyHref,type CommerceOpportunityDetail} from '@/lib/business/commerceContinuity';
+import {avvProjectHref,commerceOpportunityAvvHref,commerceCockpitHref,commerceForecastReturnHref,commercePartyHref,type CommerceOpportunityDetail} from '@/lib/business/commerceContinuity';
 import {getCommerceOpportunityDrawerCopy} from './commerceOpportunityDrawerCopy';
 
 export function CommerceOpportunityDrawer({orgId,opportunityId,canOpenAvv,onClose}:{orgId:string;opportunityId:string;canOpenAvv:boolean;onClose:()=>void}){
@@ -22,7 +22,7 @@ export function CommerceOpportunityDrawer({orgId,opportunityId,canOpenAvv,onClos
  }});
  const data=query.isSuccess?query.data:null;
  const partyHref=commercePartyHref(orgId,data?.linkedPartyId);
- const avvHref=canOpenAvv?commerceAvvHref(orgId,data?.id):null;
+ const avvHref=canOpenAvv?commerceOpportunityAvvHref(orgId,data?.id,searchParams):null;
  const projectHref=avvProjectHref(orgId,data?.linkedProjectId,active,allowedModules);
  const forecastHref=commerceForecastReturnHref(orgId,searchParams);
  const cockpitHref=commerceCockpitHref(orgId,{view:searchParams.get('cockpitView'),search:searchParams.get('cockpitSearch'),issue:searchParams.get('cockpitIssue')});

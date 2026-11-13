@@ -23,7 +23,7 @@ type Detail={opportunity:{id:string;reference:string;title:string};canWrite:bool
 type Editor={operation:AvvOperation;id?:string;revision?:number;initial:Record<string,string>};
 const input=goldenInputClassName;
 
-export function P6AvvDossier({orgId,opportunityId,command,onClose}:{orgId:string;opportunityId:string;onClose:()=>void;command:(operation:string,targetId:string|null,payload:Record<string,unknown>,reason:string)=>Promise<unknown>}){
+export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOpportunity}:{orgId:string;opportunityId:string;onClose:()=>void;returnsToOpportunity?:boolean;command:(operation:string,targetId:string|null,payload:Record<string,unknown>,reason:string)=>Promise<unknown>}){
  const {active,allowedModules}=useP6Tenant();
  const language=useP6SelectorLanguage(),copy=avvDossierCopy(language),locale=language==='EN'?'en':'fr';
  const tenantActive=Boolean(active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('commerce'));
@@ -54,7 +54,7 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose}:{orgId:string
  const linkedPartyHref=tenantActive?commercePartyHref(orgId,data?.linkedPartyId):null;
  let valid=false;if(editor&&reason.trim()&&data?.canWrite){try{validateAvvPayload(editor.operation,payload());valid=true;}catch{/* Keep invalid drafts editable; server remains authoritative. */}}
  function text(key:string,label:string,required=false){return <label className="block text-sm">{label}{required?' *':''}<textarea aria-label={label+(required?' *':'')} required={required} rows={key==='title'?1:3} maxLength={5000} className={`${input} mt-1`} value={fields[key]??''} onChange={event=>setFields(current=>({...current,[key]:event.target.value}))}/></label>;}
- return <P6Drawer title={editor?`${editor.id?copy.edit:copy.create} · ${copy.operation[editor.operation]}`:copy.title} subtitle={data?.opportunity.reference} onClose={onClose} maxWidthClassName="max-w-4xl">
+ return <P6Drawer title={editor?`${editor.id?copy.edit:copy.create} · ${copy.operation[editor.operation]}`:copy.title} subtitle={data?.opportunity.reference} onClose={onClose} actions={returnsToOpportunity&&!editor?<P6Button onClick={onClose}>{copy.backToOpportunity}</P6Button>:undefined} maxWidthClassName="max-w-4xl">
   {query.isPending?<p role="status">{copy.loading}</p>:query.error?<P6EmptyState title={copy.unavailable} description={copy.readError} action={<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}/>:editor?<P6BusinessForm submitLabel={copy.save} dirty={dirty} valid={valid} onCancel={()=>setEditor(null)} onSave={async()=>{
    try{await command(editor.operation,opportunityId,payload(),reason);}catch(error){throw Error(avvDossierSaveMessage(copy,error));}
    await query.refetch();setEditor(null);setReason('');
