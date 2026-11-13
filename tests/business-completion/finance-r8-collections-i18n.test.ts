@@ -32,10 +32,10 @@ test("collections binds locale to header, actions, filters, KPI, register and dr
   assert.match(page, /labels=\{registerActionLabels\}/);
 });
 
-test("collections uses locale-aware currency, month and date without claiming complete Finance translation", () => {
+test("collections uses locale-aware currency, month and date and binds its remaining surfaces", () => {
   assert.match(page, /formatP6Currency\(p6MeasuredNumber\(value\),\{locale:collectionsLocale/);
   assert.match(page, /formatP6Month\(txt\(value\),\{locale:collectionsLocale/);
   assert.match(page, /formatP6Date\(txt\(value\),\{locale:collectionsLocale/);
-  assert.match(page, /title=\{`\$\{financeForm\.id \? "Modifier" : "Créer"\} \$\{basePage\.singular\}`\}/);
-  assert.match(page, /financeHelp\(mode\)/);
+  assert.match(page, /collectionMode\?\(financeForm\.id\?collectionsCopy\.form\.editTitle:collectionsCopy\.form\.createTitle\)/);
+  assert.match(page, /collectionMode\?collectionsCopy\.help:financeHelp\(mode\)/);
 });

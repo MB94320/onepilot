@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 test('Finance period reuses locale-aware control and commits through a functional update',()=>{
  const source=readFileSync(new URL('../../src/components/finance/FinanceOperationsPage.tsx',import.meta.url),'utf8');
- assert.match(source,/<P6MonthInput label="Période"/);
+ assert.match(source,/<P6MonthInput label=\{collectionMode\?collectionsCopy\.form\.period:'Période'\}/);
  assert.match(source,/onValueChange=\{period=>setFinanceForm\(current=>current\?/);
  const month=readFileSync(new URL('../../src/components/p6/P6MonthInput.tsx',import.meta.url),'utf8');
  assert.match(month,/<P6DateInput/);assert.match(month,/date\.slice\(0,7\)/);
