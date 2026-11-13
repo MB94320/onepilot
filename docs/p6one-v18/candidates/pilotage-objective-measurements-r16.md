@@ -1,6 +1,6 @@
 # Pilotage · Saisie datée des mesures
 
-Statut **candidat à valider sur clone synthétique**. Le lot R16 livre la consultation de l’historique dans la fiche Objectifs.
+Statut **candidat hors migrations actives**. Le lot R16 livre la consultation de l’historique dans la fiche Objectifs. La fonction SQL et son retour arrière sont dans les fichiers voisins. La recette SQL se lance avec psql -f dans une base PostgreSQL 17 neuve p6one_pilotage_r16_synthetic, accessible par socket Unix uniquement. Elle utilise un registre d’autorité synthétique et exerce le SQL candidat, les ACL, les politiques et la transaction réels.
 
 ## Contrat observé
 
@@ -9,7 +9,7 @@ Le schéma versionné contient une clé étrangère composite organisation–obj
 ## Contrat candidat
 
 - Ajouter un RPC à liste d’arguments fermée, appelé avec la session utilisateur. Réévaluer les décisions Pilotage READ et WRITE à chaque appel. Exiger un utilisateur identifié et une décision strictement vraie pour chaque action. Verrouiller l’objectif canonique, non archivé et dans la même organisation, avant de lire la cible et l’unité. Pour un projet rattaché, appliquer aussi sa visibilité canonique dans le même tenant. Toute autorité manquante ferme la commande.
-- Exiger une date valide et non future dans le calendrier de l’organisation, une valeur représentable en numeric(18,4), une confiance 0–100 lorsqu’elle est connue et une référence de provenance textuelle bornée. Préserver les zéros. Vérifier la possibilité de représenter la confiance inconnue avec le schéma effectif. Le serveur compose l’instantané de saisie avec la référence métier, la cible, l’unité et l’identité de l’auteur. Le navigateur ne choisit ni le tenant canonique, ni l’auteur, ni la cible enregistrée.
+- Exiger une date valide et non future en UTC, une valeur représentable en numeric(18,4), une confiance explicite entre 0 et 100 et une référence de provenance textuelle bornée. Le schéma historique rend la confiance obligatoire. Préserver les zéros. Le serveur compose l’instantané de saisie avec la référence métier, la cible, l’unité et l’identité de l’auteur. Le navigateur ne choisit ni le tenant canonique, ni l’auteur, ni la cible enregistrée. Valider le jour de référence avant tout raccordement si un calendrier tenant canonique devient disponible.
 - Insérer une ligne et son événement dans canonical_audit_events dans la même transaction. L’événement conserve l’auteur, l’organisation, l’identifiant de la mesure et un identifiant de demande stable. Une répétition exacte de cette demande renvoie son reçu initial. Une autre demande pour la même date renvoie un conflit explicite. Ne pas remplacer un historique par upsert. Le registre courant et son objectif restent distincts de l’historique.
 - Fermer les écritures directes authentifiées de cette seule table dans le candidat, après inventaire des consommateurs effectifs. Conserver les lectures permises. Le RPC exécute uniquement la commande autorisée avec un rôle dédié au minimum nécessaire, search_path fixé, noms qualifiés et EXECUTE limité au rôle applicatif. Le maintien d’anciens accès d’administration nécessite une décision explicite.
 
