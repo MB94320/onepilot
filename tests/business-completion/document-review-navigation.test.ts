@@ -9,13 +9,19 @@ test("review records reopen only from the authorized canonical catalogue", () =>
   assert.match(page, /function openReviewRecord\(row:AnyRow\)/);
   assert.match(openReviewRecord, /const document=baseRows\.find\(item=>item\.id===row\.id\)/);
   assert.match(openReviewRecord, /if\(!document\)\{setReviewOpenError\(reviewCopy\.missingRecord\);return;\}/);
-  assert.doesNotMatch(openReviewRecord, /setSelected\(row\)/);
+  assert.match(openReviewRecord, /setSelected\(document\)/);
+  assert.doesNotMatch(openReviewRecord, /ged_view|setColumnFilters|documentCatalogueScopeDefaults|setSelected\(row\)/);
 });
 
-test("opening a review record restores the canonical catalogue context", () => {
-  assert.match(page, /setColumnFilters\(\{\}\)/);
-  assert.match(page, /setWorkspace\(\{\.\.\.documentCatalogueScopeDefaults,ged_view:'pilotage',ged_document:String\(document\.id\),ged_version:''\}\)/);
+test("opening and closing a review record preserves the review URL, search and filters", () => {
+  const selectRecord = page.match(/function setSelected\(row:AnyRow\|null\) \{[\s\S]*?\n  \}/)?.[0] ?? "";
+  assert.match(selectRecord, /setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:""\}\)/);
+  assert.doesNotMatch(selectRecord, /ged_view|ged_q|setColumnFilters/);
+  assert.match(page, /const backToList=isReview\?reviewCopy\.back:detailCopy\.backToResults/);
+  assert.match(page, /onClick=\{\(\)=>setSelected\(null\)\}>\{backToList\}/);
   assert.match(page, /onClick=\{\(\)=>openReviewRecord\(row\)\}/);
+  assert.match(page, /back:'Back to review queue'/);
+  assert.match(page, /back:'Retour à la file de revue'/);
 });
 
 test("the review queue does not expose unrelated catalogue filters or fail silently", () => {

@@ -28,11 +28,23 @@ test('catalogue fiche, exact version and search survive F5 while closing preserv
  assert.equal(closed.has('ged_version'),false);
 });
 
+test('review keeps the workflow, catalogue filters and fiche context across selection and refresh',()=>{
+ const original=new URLSearchParams('ged_view=review&ged_module=quality&ged_q=PROC-42');
+ const open=new URLSearchParams(mergeWorkspaceQuery(original,documentCatalogueWorkspaceDefaults,{ged_document:documentId,ged_version:''}));
+ const version='f5800000-0000-4000-8000-000000000042';
+ const versionOpen=new URLSearchParams(mergeWorkspaceQuery(open,documentCatalogueWorkspaceDefaults,{ged_version:version}));
+ assert.equal(readWorkspaceQuery(versionOpen,documentCatalogueWorkspaceDefaults).ged_version,version);
+ assert.equal(versionOpen.get('ged_document'),documentId);
+ const back=new URLSearchParams(mergeWorkspaceQuery(versionOpen,documentCatalogueWorkspaceDefaults,{ged_document:'',ged_version:''}));
+ assert.deepEqual([...back],[...original]);
+});
+
 test('GED fiche exposes contextual return, version history and inaccessible-source recovery',()=>{
  const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
  assert.match(page,/rows\.find\(row=>row\.id===workspace\.ged_document\)\?\?null/);
  assert.match(page,/P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\} selectedVersionId=\{workspace\.ged_version\|\|null\} onSelectVersion=\{ged_version=>setWorkspace\(\{ged_version\}\)\}/);
- assert.match(page,/onClick=\{\(\)=>setSelected\(null\)\}>\{detailCopy\.backToResults\}/);
+ assert.match(page,/const backToList=isReview\?reviewCopy\.back:detailCopy\.backToResults/);
+ assert.match(page,/onClick=\{\(\)=>setSelected\(null\)\}>\{backToList\}/);
  assert.match(page,/documentPulseSearchHref\(orgId,search\)/);
  assert.match(page,/workspace\.ged_document&&!selected&&<P6EmptyState[^>]+title=\{copy\.states\.unavailableDocument\}/);
  assert.ok(page.includes('Back to P6ONE Pulse search'));
