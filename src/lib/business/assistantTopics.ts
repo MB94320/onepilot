@@ -25,7 +25,7 @@ const sources={
  security:{module:'admin',path:'/admin/securite',label:'Sécurité du tenant'},
 } satisfies Record<string,Source>;
 
-type Intent={id:string;question:string;sourceIds:readonly (keyof typeof sources)[];read?:'project'|'review'};
+type Intent={id:string;question:string;sourceIds:readonly (keyof typeof sources)[];read?:'project'|'review'|'catalogue'};
 type Domain={id:string;label:string;module:string;intents:readonly Intent[]};
 export type AssistantSourceCoverage='complete'|'partial'|'unavailable';
 export type AssistantMissingSource={id:keyof typeof sources;label:string;module:string;reason:'module'|'context'};
@@ -61,7 +61,7 @@ export const assistantDomains:readonly Domain[]=[
   {id:'finance-collection',question:'Identifier les échéances de recouvrement',sourceIds:['collection','cash']},
  ]},
  {id:'ged',label:'GED',module:'documents',intents:[
-  {id:'ged-find',question:'Trouver un document',sourceIds:['documents']},
+  {id:'ged-find',question:'Trouver un document',sourceIds:['documents'],read:'catalogue'},
   {id:'ged-review',question:'Consulter les pièces en revue',sourceIds:['documents'],read:'review'},
  ]},
  {id:'pilotage',label:'Pilotage',module:'pilotage',intents:[

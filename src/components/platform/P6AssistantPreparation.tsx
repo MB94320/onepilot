@@ -8,6 +8,7 @@ import {assistantSelection,assistantWorkspaceDefaults} from "@/lib/business/assi
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
+import {assistantDocumentSearch,type AssistantDocumentSearchEntry} from '@/lib/business/assistantDocumentSearch';
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import {formatP6Date} from "@/lib/p6-ui/formatters";
 import { P6Button,P6PropertyGrid } from "@/components/p6/P6Primitives";
@@ -24,6 +25,7 @@ const preparationCopy = {
   invalidResource:'Le filtre ressource est invalide.',resourceForwarded:'Filtre ressource transmis aux pages RH. Chaque page vérifie l’accès à la ressource.',removeResource:'Retirer le filtre ressource',
   absencePeriod:'Période de consultation des absences',from:'Du',to:'Au',invalidAbsencePeriod:'Corrigez les dates pour ouvrir les absences de cette période.',
   documentQuery:'Document recherché',documentQueryPlaceholder:'Référence, titre ou propriétaire',invalidDocumentQuery:'La recherche documentaire doit contenir au plus 120 caractères sans caractère de contrôle.',
+  searchCatalogue:'Rechercher dans le catalogue',searchDescription:'Lecture directe des métadonnées autorisées : référence, titre, propriétaire et statut.',searchingCatalogue:'Recherche dans le catalogue…',searchEmpty:'Aucune fiche accessible ne correspond à cette recherche.',searchResults:'Résultats documentaires',searchCount:(count:number)=>`${count} fiche(s) accessible(s) trouvée(s).`,searchLimited:(count:number)=>`Les 20 premières fiches sont affichées sur ${count}. Affinez la recherche.`,documentOwner:'Propriétaire',unassigned:'Non renseigné',searchUnavailable:'La recherche dans le catalogue est indisponible.',
   workQuestion:'Question de travail',draftNotice:'Le brouillon reste dans cette page. L’envoi attend le raccordement d’un service d’inférence autorisé.',
   accessibleSources:'Routes métier autorisées',noSource:'Aucune route source autorisée pour cette intention dans votre périmètre.',unusableSources:'Routes sources non utilisables par P6ONE Pulse pour cette intention :',
   moduleDenied:'module non autorisé',contextInvalid:'contexte à corriger',coverageLimit:'Cette couverture confirme les routes attendues autorisées et le contexte local. Elle ne prouve ni la disponibilité ni la complétude des données ; P6ONE Pulse ne lit pas leur contenu depuis cet écran.',incompleteGuard:'Aucune analyse ne sera présentée comme complète tant que ces routes restent indisponibles.',
@@ -43,6 +45,7 @@ const preparationCopy = {
   invalidResource:'The resource filter is invalid.',resourceForwarded:'The resource filter is passed to HR pages. Each page verifies access to the resource.',removeResource:'Remove resource filter',
   absencePeriod:'Leave review period',from:'From',to:'To',invalidAbsencePeriod:'Correct the dates to open leave records for this period.',
   documentQuery:'Document search',documentQueryPlaceholder:'Reference, title or owner',invalidDocumentQuery:'Document search must contain no more than 120 characters and no control character.',
+  searchCatalogue:'Search catalogue',searchDescription:'Direct read of authorized metadata: reference, title, owner and status.',searchingCatalogue:'Searching catalogue…',searchEmpty:'No accessible record matches this search.',searchResults:'Document results',searchCount:(count:number)=>`${count} accessible record(s) found.`,searchLimited:(count:number)=>`The first 20 records are displayed out of ${count}. Refine the search.`,documentOwner:'Owner',unassigned:'Not provided',searchUnavailable:'Catalogue search is unavailable.',
   workQuestion:'Working question',draftNotice:'The draft stays on this page. Sending awaits an authorized inference service connection.',
   accessibleSources:'Authorized business source routes',noSource:'No source route is authorized for this intent within your scope.',unusableSources:'Source routes P6ONE Pulse cannot use for this intent:',
   moduleDenied:'module not authorized',contextInvalid:'context must be corrected',coverageLimit:'This coverage confirms expected authorized routes and local context only. It proves neither data availability nor completeness; P6ONE Pulse does not read their content from this screen.',incompleteGuard:'No analysis will be presented as complete while these routes remain unavailable.',
@@ -67,6 +70,12 @@ function reviewErrorLabel(error:Error,copy:{catalogueForbidden:string;catalogueA
  if(error.message==='CATALOGUE_INCOMPLETE')return copy.catalogueIncomplete;
  return copy.catalogueUnavailable;
 }
+function searchErrorLabel(error:Error,copy:{catalogueForbidden:string;catalogueAuth:string;catalogueIncomplete:string;searchUnavailable:string}) {
+ if(error.message==='CATALOGUE_FORBIDDEN')return copy.catalogueForbidden;
+ if(error.message==='CATALOGUE_AUTH')return copy.catalogueAuth;
+ if(error.message==='CATALOGUE_INCOMPLETE')return copy.catalogueIncomplete;
+ return copy.searchUnavailable;
+}
 
 export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const language=useP6SelectorLanguage();
@@ -77,7 +86,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const canReadDocuments=Boolean(tenant)&&allowedModules.includes("documents");
   const modules=canReadDocuments?[...allowedModules,...(canAdmin?["admin"]:[])]:[];
   const [workspace,updateWorkspace]=useWorkspaceQuery(assistantWorkspaceDefaults);
-  const {domains,domain,intent,links,missingSources,sourceCoverage,resource,invalidResource,absenceContext,absenceFrom,absenceTo,invalidAbsencePeriod,documentContext,invalidDocumentQuery}=assistantSelection(workspace.assistant_domain,workspace.assistant_intent,orgId,modules,workspace);
+  const {domains,domain,intent,links,missingSources,sourceCoverage,resource,invalidResource,absenceContext,absenceFrom,absenceTo,invalidAbsencePeriod,documentContext,documentQuery,invalidDocumentQuery}=assistantSelection(workspace.assistant_domain,workspace.assistant_intent,orgId,modules,workspace);
   const contextKey=[orgId,domain?.id,intent?.id,workspace.assistant_project,workspace.assistant_document].join("/");
   const seedProject=assistantProjectReference(workspace.assistant_project)??"";
   const [projectDraft,setProjectDraft]=useState<{key:string;value:string}|null>(null);
@@ -96,6 +105,18 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
     const result=await response.json();
     if(!response.ok||!result?.facts)throw Error('PROJECT_SOURCES_UNAVAILABLE');
     return result.facts;
+   },
+  });
+  const [documentSearchRequest,setDocumentSearchRequest]=useState<{key:string;query:string}|null>(null);
+  const requestedDocumentQuery=documentSearchRequest?.key===contextKey&&documentSearchRequest.query===documentQuery?documentQuery:null;
+  const documentSearch=useQuery<{rows:AssistantDocumentSearchEntry[];total:number}>({
+   queryKey:['assistant-document-search',orgId,requestedDocumentQuery],enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent?.read==='catalogue',retry:false,staleTime:0,gcTime:0,
+   queryFn:async({signal})=>{
+    const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/catalog',{cache:'no-store',credentials:'same-origin',signal});
+    if(!response.ok)throw Error(response.status===403?'CATALOGUE_FORBIDDEN':response.status===401?'CATALOGUE_AUTH':'CATALOGUE_UNAVAILABLE');
+    const result=await response.json();
+    if(!Array.isArray(result?.rows))throw Error('CATALOGUE_INCOMPLETE');
+    return assistantDocumentSearch(result.rows,requestedDocumentQuery??'');
    },
   });
   const [reviewRequested,setReviewRequested]=useState(false);
@@ -121,7 +142,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         <label className="block text-sm">{copy.domain}
           <select className={goldenInputClassName+' mt-1 w-full'} value={domain?.id??''} onChange={event=>{
             updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:''});
-            setRequest(null);setProjectDraft(null);setQuestionDraft(null);setReviewRequested(false);
+            setRequest(null);setProjectDraft(null);setQuestionDraft(null);setReviewRequested(false);setDocumentSearchRequest(null);
           }}>
             <option value="">{copy.chooseDomain}</option>
             {domains.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.domains,item.id,item.label)}</option>)}
@@ -129,7 +150,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value,assistant_document:''});setRequest(null);setQuestionDraft(null);setReviewRequested(false);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:''});setRequest(null);setQuestionDraft(null);setReviewRequested(false);setDocumentSearchRequest(null);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -201,6 +222,21 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
               {label:copy.projectActions,value:projectFacts.data.qualityReadable?projectFacts.data.actions??copy.notAvailable:copy.qualityRequired},
             ]}/>
           </div>)}
+      </section>}
+      {canReadDocuments&&intent?.read==='catalogue'&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.searchResults}>
+        <p className="text-sm text-slate-600 dark:text-slate-300">{copy.searchDescription}</p>
+        <P6Button variant="secondary" disabled={!documentQuery||invalidDocumentQuery||documentSearch.isFetching} onClick={()=>{
+          if(!documentQuery||invalidDocumentQuery)return;
+          if(requestedDocumentQuery===documentQuery)void documentSearch.refetch();else setDocumentSearchRequest({key:contextKey,query:documentQuery});
+        }}>{copy.searchCatalogue}</P6Button>
+        {requestedDocumentQuery&&(documentSearch.isPending||documentSearch.isFetching?<p role="status" className="text-sm">{copy.searchingCatalogue}</p>:documentSearch.isError?<div className="space-y-2"><p role="alert" className="text-sm">{searchErrorLabel(documentSearch.error,copy)}</p><P6Button variant="ghost" onClick={()=>void documentSearch.refetch()}>{language==='EN'?'Retry':'Réessayer'}</P6Button></div>:documentSearch.data&&<div className="space-y-2 text-sm">
+          <p role="status">{documentSearch.data.total===0?copy.searchEmpty:copy.searchCount(documentSearch.data.total)}</p>
+          {documentSearch.data.total>20&&<p>{copy.searchLimited(documentSearch.data.total)}</p>}
+          {documentSearch.data.rows.length>0&&<ul className="space-y-2">{documentSearch.data.rows.map(entry=><li key={entry.id} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+            <Link className="font-medium underline underline-offset-4" href={documentCataloguePath(orgId,entry.id,requestedDocumentQuery)}>{entry.code} · {entry.title}</Link>
+            <span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">{documentStatusLabel(entry.status,locale)} · {copy.documentOwner}: {entry.owner??copy.unassigned}</span>
+          </li>)}</ul>}
+        </div>)}
       </section>}
       {canReadDocuments&&intent?.read==="review"&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.directCatalogue}>
         <P6Button variant="secondary" aria-expanded={reviewOpen} onClick={()=>setReviewRequested(value=>!value)}>
