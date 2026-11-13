@@ -7,7 +7,7 @@ import {useMutation,useQuery} from "@tanstack/react-query";
 import {documentCataloguePath,documentStatusLabel,type DocumentReviewEntry} from "@/lib/business/documentReferences";
 import {documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
 import {assistantSelection} from "@/lib/business/assistantTopics";
-import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectContextLinks,pulseProjectReadFailure,pulseWorkspaceDefaults} from "@/lib/business/assistantPreparationContext";
+import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,assistantRequestedProject,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
@@ -36,11 +36,12 @@ const preparationCopy = {
   moduleDenied:'module non autorisé',contextInvalid:'contexte à corriger',coverageLimit:'Cette couverture confirme les routes attendues autorisées et le contexte local. La disponibilité et la complétude sont vérifiées à la lecture. La lecture détaillée intervient dans les sections Sources ci-dessous.',incompleteGuard:'Aucune analyse ne sera présentée comme complète tant que ces routes restent indisponibles.',
   analyze:'Analyser le projet',analyzing:'Analyse du projet…',analysis:'Analyse Pulse',
   recommendations:'Recommandations',proposedActions:'Actions proposées',analysisSource:'Source consultée',
+  reviewActions:'Revue humaine dans les registres',reviewActionsNotice:'Ces liens ouvrent les registres autorisés. Aucune action n’a été créée ni exécutée par P6ONE Pulse.',
   engineSetup:'Le moteur local Pulse est désactivé ou aucun modèle local n’est configuré.',
   engineBusy:'Une analyse est déjà en cours. Réessayez dans un instant.',
   engineUnavailable:'Le moteur local ne peut pas fournir l’analyse. Réessayez ou vérifiez sa configuration.',
   projectSources:'Sources du dossier Projet',projectReference:'Référence projet',readProject:'Consulter le dossier',projectLoading:'Lecture des sources Projet…',projectUnavailable:'Les sources du dossier Projet sont indisponibles.',
-  projectContext:'Routes contextualisées autorisées',openProject:'Ouvrir Projet 360',openProjectFinance:'Ouvrir la marge de ce projet',
+  projectContext:'Routes contextualisées autorisées',openProject:'Ouvrir Projet 360',openProjectFinance:'Ouvrir la marge de ce projet',openProjectQuality:'Ouvrir les actions Qualité du projet',
   projectDenied:'L’accès à ce projet n’est pas autorisé dans le périmètre actuel.',projectAuth:'Reconnectez-vous pour consulter ce projet.',projectNotFound:'Aucun projet accessible ne correspond à cette référence.',
   ambiguousContext:'Le lien contient plusieurs valeurs pour le même paramètre Pulse. Effacez le contexte avant de poursuivre.',resetContext:'Effacer le contexte Pulse',
   directoryCoverage:'La fiche du portefeuille est disponible. Le registre détaillé du projet est indisponible, donc les compteurs restent non renseignés.',
@@ -64,11 +65,12 @@ const preparationCopy = {
   moduleDenied:'module not authorized',contextInvalid:'context must be corrected',coverageLimit:'This coverage confirms expected authorized routes and local context only. Availability and completeness are checked when reading. Source details are read in the sections below.',incompleteGuard:'No analysis will be presented as complete while these routes remain unavailable.',
   analyze:'Analyze project',analyzing:'Analyzing project…',analysis:'Pulse analysis',
   recommendations:'Recommendations',proposedActions:'Proposed actions',analysisSource:'Source reviewed',
+  reviewActions:'Human review in business registers',reviewActionsNotice:'These links open authorized registers. P6ONE Pulse has not created or executed any action.',
   engineSetup:'The local Pulse engine is disabled or no local model is configured.',
   engineBusy:'An analysis is already running. Try again shortly.',
   engineUnavailable:'The local engine could not provide an analysis. Retry or check its configuration.',
   projectSources:'Project file sources',projectReference:'Project reference',readProject:'Open project file',projectLoading:'Reading Project sources…',projectUnavailable:'The Project file sources are unavailable.',
-  projectContext:'Authorized contextual routes',openProject:'Open Project 360',openProjectFinance:'Open this project margin',
+  projectContext:'Authorized contextual routes',openProject:'Open Project 360',openProjectFinance:'Open this project margin',openProjectQuality:'Open this project Quality actions',
   projectDenied:'You do not have access to this project in the current scope.',projectAuth:'Sign in again to read this project.',projectNotFound:'No accessible project matches this reference.',
   ambiguousContext:'The link contains more than one value for a Pulse parameter. Clear the context to continue.',resetContext:'Clear Pulse context',
   directoryCoverage:'The portfolio record is available. The detailed project register is unavailable, so the counters remain unreported.',
@@ -109,8 +111,13 @@ type ProjectAnalysisResult = {
  source: Pick<AssistantProjectFacts,'projectId'|'code'|'coverage'>;
 };
 
-function ProjectPulseAnalysis({orgId,reference,question,language,copy}:{
+function projectContextLinkLabel(link:PulseProjectContextLink,copy:typeof preparationCopy.FR|typeof preparationCopy.EN){
+ return link.id==='finance'?copy.openProjectFinance:link.id==='quality'?copy.openProjectQuality:copy.openProject;
+}
+
+function ProjectPulseAnalysis({orgId,reference,question,language,copy,expectedSource,contextLinks}:{
  orgId:string; reference:string; question:string; language:'FR'|'EN'; copy:typeof preparationCopy.FR|typeof preparationCopy.EN;
+ expectedSource:Pick<AssistantProjectFacts,'projectId'|'code'>;contextLinks:readonly PulseProjectContextLink[];
 }) {
  const request=useMutation<ProjectAnalysisResult,Error>({
   gcTime:0,
@@ -120,8 +127,9 @@ function ProjectPulseAnalysis({orgId,reference,question,language,copy}:{
     body:JSON.stringify({reference,question,language}),
    });
    if(response.status===401||response.status===403||response.status===404)throw Error(pulseProjectReadFailure(response.status));
-   const payload=await response.json();
+   const payload=await response.json() as ProjectAnalysisResult&{error?:string};
    if(!response.ok)throw Error(payload?.error??'PULSE_ENGINE_UNAVAILABLE');
+   if(!pulseProjectAnalysisSourceMatches(payload?.source,expectedSource))throw Error('PROJECT_SOURCE_MISMATCH');
    return payload;
   },
  });
@@ -130,6 +138,8 @@ function ProjectPulseAnalysis({orgId,reference,question,language,copy}:{
   error==='PULSE_BUSY'?copy.engineBusy:error?.startsWith('PROJECT_')?projectErrorLabel(error,copy):copy.engineUnavailable;
  const output=request.data?.result;
  const source=request.data?.source;
+ const sourceLink=contextLinks.find(link=>link.id==='project');
+ const hasFollowUp=Boolean(output&&(output.recommendations.length>0||output.proposedActions.length>0));
  return <section className="space-y-3 border-t border-slate-200 pt-3 dark:border-slate-700" aria-label={copy.analysis}>
   <P6Button onClick={()=>request.mutate()} disabled={!question.trim()||request.isPending}>{request.isPending?copy.analyzing:copy.analyze}</P6Button>
   {request.isError&&<p role="alert" className="text-sm">{failure}</p>}
@@ -137,7 +147,12 @@ function ProjectPulseAnalysis({orgId,reference,question,language,copy}:{
    <div><h4 className="font-semibold">{copy.analysis}</h4><p className="whitespace-pre-line">{output.analysis}</p></div>
    {[{title:copy.recommendations,items:output.recommendations},{title:copy.proposedActions,items:output.proposedActions}].map(({title,items})=>items.length>0&&
     <div key={title}><h4 className="font-semibold">{title}</h4><ul className="list-disc space-y-1 pl-5">{items.map((item,index)=><li key={index}>{item}</li>)}</ul></div>)}
-   <p>{copy.analysisSource} · <Link className="underline underline-offset-4" href={'/'+encodeURIComponent(orgId)+'/projects/'+encodeURIComponent(source.projectId)}>{source.code}</Link></p>
+   <p>{copy.analysisSource} · {sourceLink?<Link className="underline underline-offset-4" href={sourceLink.href}>{source.code}</Link>:source.code}</p>
+   {hasFollowUp&&contextLinks.length>0&&<div className="space-y-2">
+    <h4 className="font-semibold">{copy.reviewActions}</h4>
+    <p>{copy.reviewActionsNotice}</p>
+    <nav className="flex flex-wrap gap-2" aria-label={copy.reviewActions}>{contextLinks.map(link=><Link key={link.id} className={goldenSecondaryButtonClassName} href={link.href} prefetch={false}>{projectContextLinkLabel(link,copy)}</Link>)}</nav>
+   </div>}
    {source.coverage==='directory'&&<p>{copy.directoryCoverage}</p>}
   </div>}
  </section>;
@@ -285,7 +300,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         {requestedProject&&(projectFacts.isPending||projectFacts.isFetching?<p role="status" className="text-sm">{copy.projectLoading}</p>:projectFacts.isError?<p role="alert" className="text-sm">{projectErrorLabel(projectFacts.error.message,copy)}</p>:projectFacts.data&&
           <div className="space-y-2">
             <p className="text-sm font-medium">{projectFacts.data.code} · {projectFacts.data.name}</p>
-            {projectContextLinks.length>0&&<nav aria-label={copy.projectContext} className="flex flex-wrap gap-3 text-sm">{projectContextLinks.map(link=><Link key={link.id} className={goldenSecondaryButtonClassName} href={link.href} prefetch={false}>{link.id==='finance'?copy.openProjectFinance:copy.openProject}</Link>)}</nav>}
+            {projectContextLinks.length>0&&<nav aria-label={copy.projectContext} className="flex flex-wrap gap-3 text-sm">{projectContextLinks.map(link=><Link key={link.id} className={goldenSecondaryButtonClassName} href={link.href} prefetch={false}>{projectContextLinkLabel(link,copy)}</Link>)}</nav>}
             {projectFacts.data.coverage==="directory"&&<p role="status" className="text-sm">{copy.directoryCoverage}</p>}
             <P6PropertyGrid columns={2} items={[
               {label:copy.projectPeriod,value:formatP6Date(projectFacts.data.startDate,{locale})+' – '+formatP6Date(projectFacts.data.endDate,{locale})},
@@ -297,7 +312,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
       </section>}
       {canReadProjectFacts&&requestedProject&&projectFacts.isSuccess&&!projectFacts.isFetching&&
         <ProjectPulseAnalysis key={JSON.stringify([contextKey,requestedProject,question,language])}
-          orgId={orgId} reference={requestedProject} question={question} language={language==='EN'?'EN':'FR'} copy={copy}/>}
+          orgId={orgId} reference={requestedProject} question={question} language={language==='EN'?'EN':'FR'} copy={copy}
+          expectedSource={{projectId:projectFacts.data.projectId,code:projectFacts.data.code}} contextLinks={projectContextLinks}/>}
       {canReadDocuments&&intent?.read==='catalogue'&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.searchResults}>
         <p className="text-sm text-slate-600 dark:text-slate-300">{copy.searchDescription}</p>
         <P6Button variant="secondary" disabled={!documentQuery||invalidDocumentQuery||documentSearch.isFetching} onClick={()=>{
