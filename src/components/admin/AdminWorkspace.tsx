@@ -19,6 +19,7 @@ import { CurrentSubscription } from "./CurrentSubscription";
 import { formatP6Date } from "@/lib/p6-ui/formatters";
 import { priceLabel } from "@/lib/subscription/foundation";
 import { CommercialCatalogue } from './CommercialCatalogue';
+import {adminInvitationExplanation} from '@/lib/admin/adminInvitationGovernance';
 
 type ReadModel=Awaited<ReturnType<typeof readAdminSection>>;
 const fields:Partial<Record<AdminSection,Array<[string,string,ColumnFilter["kind"]?]>>>={
@@ -28,7 +29,7 @@ const fields:Partial<Record<AdminSection,Array<[string,string,ColumnFilter["kind
  security:[["full_name","Compte","text"],["role","Autorité","role"],["status","État","status"],["mfa","Facteur MFA vérifié","status"],["last_activity","Dernière activité","date"]],
  alerts:[["full_name","Compte","text"],["attention","Point d’attention","text"],["priority","Priorité","status"],["status","État","status"]],
  identities:[["first_name","Prénom","text"],["last_name","Nom","text"],["professional_email","E-mail","text"],["employee_number","Matricule","text"],["employment_status","État","status"]],
- invitations:[["email","E-mail","text"],["intended_role","Rôle","role"],["status","État","status"],["delivery_state","Envoi","status"],["created_at","Création","date"]],
+ invitations:[["email","E-mail","text"],["intended_role","Rôle","role"],["module_keys","Modules préparés","text"],["status","État","status"],["delivery_state","Envoi","status"],["created_at","Création","date"]],
  subscriptions:[["plan_name","Plan actuel","plan"],["plan_version","Version","number"],["billing_cycle","Cycle","status"],["status","État","status"],["starts_at","Début","date"],["ends_at","Échéance","date"]],
  seats:[["plan_code","Plan","plan"],["seats_limit","Limite technique","number"],["seats_reserved","Licences réservées","number"],["seats_used","Licences utilisées","number"]],
  plans:[["plan_name","Plan","plan"],["version","Version","number"],["price_monthly","Mensuel","number"],["price_annual","Annuel","number"],["recommended","Recommandé","status"],["benefits","Bénéfices métier","text"],["included_seats","Limite technique","number"],["trial_days","Essai (jours)","number"],["effective_to","Fin de version","date"]],
@@ -72,6 +73,7 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
  const selectedSubscription=isSubscription&&subscriptionIdPattern.test(workspace.admin_subscription)
   ?model.rows.find(row=>row.id===workspace.admin_subscription.toLowerCase())??null:null;
  const detail=isSubscription?selectedSubscription:isUsers?selectedUser:localDetail;
+ const invitationExplanation=section==='invitations'&&detail?adminInvitationExplanation(context.authoritySource,detail,language):null;
  const setDetail=(row:AdminRow|null)=>{
   if(isSubscription)updateWorkspace({admin_subscription:row?.id??""});
   else if(isUsers)updateUsersWorkspace({admin_user:row?.id??""});
@@ -123,6 +125,6 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
    </nav>}
   </> : section === "help" ? <P6EmptyState title="Aide administration" description={help.actions}/> : null}
   {section === "analytics" && <P6EmptyState title="MRR / ARR / churn : non disponible" description="Source de facturation non connectée. Les indicateurs administratifs ci-dessus reposent sur les données canoniques du périmètre actif."/>}
-  {detail && <P6Drawer title={isSubscription?copy.details:isUsers?userCopy.details:"Détail"} onClose={()=>setDetail(null)}><p className="mb-4 text-sm font-bold">{contextLabel}</p><dl className="space-y-3">{entries.map(([key,label])=><div key={key}><dt className="text-xs font-semibold">{label}</dt><dd className="break-words text-sm text-slate-600 dark:text-slate-300">{presentation(key,detail)}</dd></div>)}</dl>{(isSubscription||isUsers)&&<P6Button className="mt-4" onClick={()=>setDetail(null)}>{isSubscription?copy.back:userCopy.back}</P6Button>}</P6Drawer>}
+  {detail && <P6Drawer title={isSubscription?copy.details:isUsers?userCopy.details:"Détail"} onClose={()=>setDetail(null)}><p className="mb-4 text-sm font-bold">{contextLabel}</p>{invitationExplanation&&<div className="mb-4"><P6CoverageNotice title={invitationExplanation.title} tone={invitationExplanation.tone}>{invitationExplanation.description}</P6CoverageNotice></div>}<dl className="space-y-3">{entries.map(([key,label])=><div key={key}><dt className="text-xs font-semibold">{label}</dt><dd className="break-words text-sm text-slate-600 dark:text-slate-300">{key==='module_keys'?<P6Domains domains={Array.isArray(detail[key])?detail[key] as string[]:String(detail[key]??'').split(/,\s*/).filter(Boolean)}/>:presentation(key,detail)}</dd></div>)}</dl>{(isSubscription||isUsers)&&<P6Button className="mt-4" onClick={()=>setDetail(null)}>{isSubscription?copy.back:userCopy.back}</P6Button>}</P6Drawer>}
  </div>;
 }
