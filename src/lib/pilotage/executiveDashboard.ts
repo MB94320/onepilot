@@ -41,6 +41,11 @@ export function executiveCollectionsHref(orgId: string, scope: Pick<ExecutiveSco
     + (financeHref.includes('?') ? '&' : '?') + 'finance_alert=' + alert;
 }
 
+/** Open the valuation register that owns production, cost and margin for the selected executive scope. */
+export function executiveMarginSourceHref(orgId: string, scope: Pick<ExecutiveScope, 'projectId' | 'year'>) {
+  return executiveScopeHref(orgId, scope, 'finance').replace(/\/finance(?=\?|$)/, '/finance/marges');
+}
+
 const statuses = {
   draft: 'draft', planned: 'planned', open: 'open', active: 'active', in_progress: 'active',
   on_hold: 'on_hold', blocked: 'blocked', completed: 'closed', closed: 'closed',

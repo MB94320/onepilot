@@ -9,7 +9,7 @@ import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import type {GoldenColumn} from '@/components/golden/GoldenTable';
 import type {P6ExportPolicy} from '@/lib/p6-ui/exportAuthorization';
 import {formatP6Currency, formatP6Date, formatP6Number} from '@/lib/p6-ui/formatters';
-import {executiveCollectionsHref, executiveFinancialDecisions, executiveProjectStatus, executiveScopeHref,
+import {executiveCollectionsHref, executiveFinancialDecisions, executiveMarginSourceHref, executiveProjectStatus, executiveScopeHref,
   type executiveDashboard, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
 import {getPilotageDecisionCopy} from './pilotageDecisionCopy';
@@ -40,7 +40,7 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   };
   const financialGroups = [
     {key:'margin', title:copy.deficit, impact:copy.deficitImpact, recommendation:copy.deficitAction, rows:decisions.margin,
-      measure:(row:FinanceRow) => money(row.margin), href:(id:string) => executiveScopeHref(orgId, projectScope(id), 'finance'), link:copy.finance},
+      measure:(row:FinanceRow) => money(row.margin), href:(id:string) => executiveMarginSourceHref(orgId, projectScope(id)), link:copy.marginSource},
     {key:'overdue', title:copy.overdue, impact:copy.overdueImpact, recommendation:copy.overdueAction, rows:decisions.overdue,
       measure:(row:FinanceRow) => [money(row.overdue), row.earliestDueDate && date(row.earliestDueDate)].filter(Boolean).join(' · '),
       href:(id:string) => executiveCollectionsHref(orgId, projectScope(id), 'overdue'), link:copy.collections},
