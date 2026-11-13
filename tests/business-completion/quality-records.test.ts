@@ -1,6 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {qualityProjectProjectionFailure,qualityProjectionPeople,qualityProjectionReferences,emptyEightD,eightDSteps,validateEightD,validateWhyTree,parseQualityPatch,validateQualityRecord,qualityClosureFailures,canonicalNcProjection,qualityLinkedActions,qualityPlanKpis,type WhyNode} from '../../src/lib/business/qualityRecords.ts';
+import {qualityEightDEffectiveness} from '../../src/components/quality/qualityEightDEffectiveness.ts';
+
+test('an 8D verification decision needs its recorded D6 evidence and a real date',()=>{
+ const eightD=emptyEightD();
+ assert.equal(qualityEightDEffectiveness(null),'legacy');
+ assert.equal(qualityEightDEffectiveness(eightD),'pending');
+ eightD.effectiveness={...eightD.effectiveness,effective:true,expected:'Correction',criterion:'No recurrence',result:'Verified',reviewDate:'2026-02-30',verifierId:'7464f718-ace7-4090-93f0-8a5abd97699f'};
+ assert.equal(qualityEightDEffectiveness(eightD),'incomplete');
+ eightD.effectiveness.reviewDate='2026-02-28';
+ assert.equal(qualityEightDEffectiveness(eightD),'incomplete');
+ eightD.steps.d6.evidence='PROOF-D6';
+ assert.equal(qualityEightDEffectiveness(eightD),'effective');
+ eightD.effectiveness.effective=false;
+ assert.equal(qualityEightDEffectiveness(eightD),'ineffective');
+ eightD.effectiveness.criterion=' ';
+ assert.equal(qualityEightDEffectiveness(eightD),'incomplete');
+});
 import {qualityReferenceLabel,riskStrategyOptions,riskScore} from '../../src/lib/business/taxonomies.ts';
 const a='00000000-0000-4000-8000-000000000001',b='00000000-0000-4000-8000-000000000002',c='00000000-0000-4000-8000-000000000003';
 const node=(id:string,parentId:string|null=null):WhyNode=>({id,parentId,cause:'Hypothèse QA explicite',nature:'occurrence',category:'method',validated:false,evidence:''});
