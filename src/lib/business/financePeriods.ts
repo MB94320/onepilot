@@ -71,6 +71,17 @@ const sum = (values: readonly (number|null)[]) => values.length && values.every(
  ? values.reduce<number>((total,value) => total+(value ?? 0),0)
  : null;
 
+/** Cash sources are recorded to two decimals. Keep arithmetic in cents until display. */
+function cashCents(value: number|null) {
+ if (value === null) return null;
+ const cents = Math.round(Math.abs(value) * 100) * (value < 0 ? -1 : 1);
+ return Number.isSafeInteger(cents) ? cents : null;
+}
+
+function cashAmount(cents: number|null) {
+ return cents !== null && Number.isSafeInteger(cents) ? cents / 100 : null;
+}
+
 export function financeReceivable(row: FinancePeriod) {
  const dueDate = financeDate(row.invoice_due_date);
  if (row.collection_status === 'collected' || row.collection_status === 'written_off') return {outstanding:0,dueDate};
@@ -117,9 +128,13 @@ function consolidate(rows: readonly FinancePeriod[], today: string) {
  const overdue = sum(receivables.map(row => receivableDueScope(row,'overdue',today) ? row.outstanding : 0));
  const undated = sum(receivables.map(row => receivableDueScope(row,'undated',today) ? row.outstanding : 0));
  const costs=sum(rows.map(financePeriodActualCost));
- return {production:total("production"),costs,invoiced:total("invoiced"),collected:total("collected"),
-  outstanding,outflow:sum(rows.map(financePeriodCashOutflow)),unbilled:total("unbilled"),pca:total("pca"),
-  forecastProduction:total("forecastProduction"),forecastInvoice:total("forecastInvoice"),overdue,undated};
+ const collectedCents = sum(rows.map(row => cashCents(asAmount(row.collected_amount))));
+ const outflowCents = sum(rows.map(row => cashCents(financePeriodCashOutflow(row))));
+ const collected = cashAmount(collectedCents), outflow = cashAmount(outflowCents);
+ const net = collected === null || outflow === null ? null : cashAmount(difference(collectedCents,outflowCents));
+ return {totals:{production:total("production"),costs,invoiced:total("invoiced"),collected,
+  outstanding,outflow,unbilled:total("unbilled"),pca:total("pca"),
+  forecastProduction:total("forecastProduction"),forecastInvoice:total("forecastInvoice"),overdue,undated},net};
 }
 
 /** Aggregates only the same canonical rows the user can see in the filtered register. */
@@ -137,12 +152,12 @@ export function summarizeFinancePeriods(rows: readonly FinancePeriod[], today = 
   bucket.push(row);
   groups.set(key,bucket);
  }
- const totals = consolidate(rows,today);
+ const {totals,net} = consolidate(rows,today);
  const months = [...groups].sort(([a],[b]) => a.localeCompare(b)).map(([key,periods]) => {
-  const measures = consolidate(periods,today);
-  return {key,...measures,margin:difference(measures.production,measures.costs),net:difference(measures.collected,measures.outflow)};
+  const {totals:measures,net} = consolidate(periods,today);
+  return {key,...measures,margin:difference(measures.production,measures.costs),net};
  });
- return {totals,months,undatedPeriodCount,margin:difference(totals.production,totals.costs),net:difference(totals.collected,totals.outflow)};
+ return {totals,months,undatedPeriodCount,margin:difference(totals.production,totals.costs),net};
 }
 
 function financeDate(value: unknown) {

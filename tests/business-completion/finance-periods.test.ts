@@ -32,6 +32,23 @@ test('unknown finance totals, zero and collection exclusions have different mean
  assert.equal(amounts.totals.overdue,0);
 });
 
+test('cash balances in cents agree across monthly and total scopes',()=>{
+ const rows=[
+  {period_start:'2026-10-01',collected_amount:0.10,cash_outflow_amount:0.30},
+  {period_start:'2026-10-01',collected_amount:'0.20',cash_outflow_amount:0},
+  {period_start:'2026-11-01',collected_amount:0.31,cash_outflow_amount:0.30},
+  {period_start:'2026-12-01',collected_amount:0.29,cash_outflow_amount:0.30},
+ ];
+ const summary=summarizeFinancePeriods(rows);
+ assert.equal(summary.totals.collected,0.90);
+ assert.equal(summary.totals.outflow,0.90);
+ assert.equal(summary.net,0);
+ assert.deepEqual(summary.months.map(month=>month.net),[0,0.01,-0.01]);
+ const incomplete=summarizeFinancePeriods([...rows,{period_start:'2026-10-01',collected_amount:0,cash_outflow_amount:null}]);
+ assert.equal(incomplete.net,null);
+ assert.deepEqual(incomplete.months.map(month=>month.net),[null,0.01,-0.01]);
+});
+
 test('finance requires server confirmation and preserves conflicts',()=>{
  assert.equal(financialPeriodSaveError(false,undefined,'new-period'),null);
  assert.match(financialPeriodSaveError(false,'23505',null)??'',/existe déjà/);
