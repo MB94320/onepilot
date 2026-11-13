@@ -1,0 +1,43 @@
+import { formatP6DateTime } from '../p6-ui/formatters.ts';
+import { adminDisplay } from './adminPresentation.ts';
+
+const fr={
+  details:'Détail de l’événement',back:'Retour au journal',unavailable:'Événement indisponible',
+  unavailableDetail:'Cet événement ne figure pas dans le lot d’audit autorisé actuellement chargé.',
+  sourceUnavailable:'Journal d’audit indisponible',sourceDetail:'Actualisez la lecture ou contactez votre administrateur.',
+  empty:'Aucun événement dans ce lot',date:'Date',actor:'Acteur',authority:'Autorité de l’acteur',action:'Action',target:'Type de cible',result:'Résultat',reason:'Motif',eventId:'Identifiant de l’événement',targetId:'Identifiant de la cible',unknown:'Non renseigné',
+  help:{why:'Consulter les traces administratives du périmètre autorisé.',contains:'Date, acteur, autorité, action, type de cible, résultat et motif lorsque la source les renseigne.',audience:'Administrateurs autorisés pour ce périmètre.',actions:'Triez et filtrez le lot chargé, puis ouvrez un événement. Fermez la fiche pour retrouver le lot et ses filtres. Changez de lot pour consulter d’autres événements.',relations:'Le journal conserve la trace des actions administratives. La fiche est en lecture seule.'},
+  actions:{'admin.people.read':'Consultation de l’annuaire','admin.sessions.read':'Consultation des sessions','admin.suspend_membership':'Suspension d’une appartenance','admin.reactivate_membership':'Réactivation d’une appartenance','admin.set_membership_role':'Modification du rôle','admin.change_plan':'Changement de plan','admin.modify_profile':'Modification de l’identité','admin.set_membership_modules':'Modification des modules autorisés','admin.create_project_grant':'Création d’un accès ciblé','admin.revoke_project_grant':'Révocation d’un accès ciblé','admin.create_invitation':'Préparation d’une invitation','admin.cancel_invitation':'Annulation d’une invitation','admin.attach_resource':'Rattachement d’une ressource','admin.detach_resource':'Détachement d’une ressource','admin.create_privacy_request':'Création d’une demande de confidentialité','admin.cancel_privacy_request':'Annulation d’une demande de confidentialité'},
+  fallbackAction:'Événement d’administration',
+  results:{allow:'Autorisation',deny:'Refus',success:'Réussite',failure:'Échec'},
+  targets:{account:'Compte',membership:'Appartenance',subscription:'Abonnement',session:'Session',organization:'Organisation',platform:'Plateforme',canonical_access_grants:'Accès ciblés','auth.users':'Compte',grant:'Accès ciblé',resource:'Ressource',invitation:'Invitation',privacy_request:'Demande de confidentialité'},
+};
+const en:typeof fr={
+  details:'Event details',back:'Back to the audit log',unavailable:'Event unavailable',
+  unavailableDetail:'This event is not in the currently loaded authorized audit results.',
+  sourceUnavailable:'Audit log unavailable',sourceDetail:'Refresh the data or contact your administrator.',
+  empty:'No events in this server page',date:'Date',actor:'Actor',authority:'Actor authority',action:'Action',target:'Target type',result:'Result',reason:'Reason',eventId:'Event ID',targetId:'Target ID',unknown:'Not provided',
+  help:{why:'Review administrative records in the authorized scope.',contains:'Date, actor, authority, action, target type, result and reason where the source provides them.',audience:'Administrators authorized in this scope.',actions:'Sort and filter the loaded results, then open an event. Close it to return to the same page and filters. Change server pages to review other events.',relations:'The audit log records administrative actions. Event details are read-only.'},
+  actions:{'admin.people.read':'Directory viewed','admin.sessions.read':'Sessions viewed','admin.suspend_membership':'Membership suspended','admin.reactivate_membership':'Membership reactivated','admin.set_membership_role':'Role changed','admin.change_plan':'Plan changed','admin.modify_profile':'Identity changed','admin.set_membership_modules':'Authorized modules changed','admin.create_project_grant':'Scoped access created','admin.revoke_project_grant':'Scoped access revoked','admin.create_invitation':'Invitation prepared','admin.cancel_invitation':'Invitation cancelled','admin.attach_resource':'Resource linked','admin.detach_resource':'Resource unlinked','admin.create_privacy_request':'Privacy request created','admin.cancel_privacy_request':'Privacy request cancelled'},
+  fallbackAction:'Administrative event',
+  results:{allow:'Allowed',deny:'Denied',success:'Succeeded',failure:'Failed'},
+  targets:{account:'Account',membership:'Membership',subscription:'Subscription',session:'Session',organization:'Organization',platform:'Platform',canonical_access_grants:'Scoped access','auth.users':'Account',grant:'Scoped access',resource:'Resource',invitation:'Invitation',privacy_request:'Privacy request'},
+};
+export const adminAuditWorkspaceCopy={FR:fr,EN:en};
+const authority={platform_superadmin:'Platform Founder / Superadmin',tenant_owner:'Tenant Owner',tenant_admin:'Tenant Admin'} as const;
+
+export function adminAuditDisplay(key:string,value:unknown,language:keyof typeof adminAuditWorkspaceCopy) {
+  const copy=adminAuditWorkspaceCopy[language];
+  const text=typeof value==='string'&&value.trim()?value:null;
+  if(!text)return copy.unknown;
+  if(key==='occurred_at')return formatP6DateTime(text,{locale:language==='EN'?'en':'fr',fallback:copy.unknown});
+  if(key==='action_key'){
+    if(Object.hasOwn(copy.actions,text))return copy.actions[text as keyof typeof copy.actions];
+    return language==='FR'?String(adminDisplay(key,text)??copy.fallbackAction):copy.fallbackAction;
+  }
+  if(key==='result')return Object.hasOwn(copy.results,text)?copy.results[text as keyof typeof copy.results]:copy.unknown;
+  if(key==='target_type')return Object.hasOwn(copy.targets,text)?copy.targets[text as keyof typeof copy.targets]:copy.unknown;
+  if(key==='authority_source')return Object.hasOwn(authority,text)?authority[text as keyof typeof authority]:copy.unknown;
+  if(key==='actor_name'&&text==='Identité de l’acteur non disponible')return copy.unknown;
+  return text;
+}
