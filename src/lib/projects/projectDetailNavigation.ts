@@ -1,11 +1,17 @@
 export const projectDetailViews=['cockpit','planning','team','quality','finance','access','architecture'] as const;
 export type ProjectDetailView=typeof projectDetailViews[number];
+export const projectQualityRecordTables=['project_risks','project_nonconformities','project_actions'] as const;
+export type ProjectQualityRecordTable=typeof projectQualityRecordTables[number];
 export function readProjectDetailContext(search:Pick<URLSearchParams,'get'>,fallback:ProjectDetailView='cockpit'){
  const requested=search.get('view');
+ const requestedQualityTable=search.get('qualityTable');
+ const qualityTable=projectQualityRecordTables.includes(requestedQualityTable as ProjectQualityRecordTable)?requestedQualityTable as ProjectQualityRecordTable:'';
+ const qualityRecord=qualityTable?search.get('qualityRecord')??'':'';
  return {
   view:projectDetailViews.includes(requested as ProjectDetailView)?requested as ProjectDetailView:fallback,
   search:search.get('q')??'',status:search.get('scopeStatus')??'',from:search.get('scopeFrom')??'',to:search.get('scopeTo')??'',
   skillChapter:search.get('skillChapter')??'',skillSubchapter:search.get('skillSubchapter')??'',skillResource:search.get('skillResource')??'',skillLevel:search.get('skillLevel')??'',skillImportance:search.get('skillImportance')??'',
+  qualityTable,qualityRecord,qualityAction:qualityRecord?search.get('qualityAction')??'':'',
  };
 }
 /** Preserve unrelated object links and context. No authentication or redirects. */

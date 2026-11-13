@@ -924,7 +924,6 @@ export default function ProjectDetailPage({
   const [skillsEditing, setSkillsEditing] = useState(false);
   const [deliverableCreating,setDeliverableCreating] = useState(false);
   const [entityEditing, setEntityEditing] = useState<{ table: ProjectEditableTable; row: AnyRow } | null>(null);
-  const [qualityViewing,setQualityViewing]=useState<{table:QualityRecordTable;row:AnyRow}|null>(null);
   const {skillChapter,skillSubchapter,skillResource,skillLevel,skillImportance}=context;
   const scopeSearch=context.search,scopeStatus=context.status,scopeStart=context.from,scopeEnd=context.to;
   const setSkillChapter=(value:string)=>replaceContext({skillChapter:value});
@@ -955,6 +954,12 @@ export default function ProjectDetailPage({
     );
   const data = query.data;
   const project = data.project;
+  const qualityRows=context.qualityTable==='project_risks'?data.risks:context.qualityTable==='project_nonconformities'?data.nonconformities:context.qualityTable==='project_actions'?data.actions:[];
+  const qualityRecordRequested=Boolean(context.qualityTable&&context.qualityRecord);
+  const qualityViewing=qualityRecordRequested?qualityRows.find((row:AnyRow)=>String(row.id)===context.qualityRecord)??null:null;
+  const openQualityRecord=(table:QualityRecordTable,row:AnyRow)=>replaceContext({view:'quality',qualityTable:table,qualityRecord:String(row.id),qualityAction:''});
+  const closeQualityRecord=()=>replaceContext({qualityTable:'',qualityRecord:'',qualityAction:''});
+  const setQualityAction=(qualityAction:string)=>replaceContext({qualityAction});
   const projectDocumentsHref = active?.id === data.organization.id
     && allowedModules.includes("projects") && allowedModules.includes("documents")
     ? projectDocumentCatalogueHref(orgId)
@@ -1250,7 +1255,7 @@ export default function ProjectDetailPage({
     }
     void query.refetch();
   }
-  const hasOpenForm = skillsEditing || Boolean(qualityViewing) || Boolean(canManage && (
+  const hasOpenForm = skillsEditing || qualityRecordRequested || Boolean(canManage && (
     entityEditing || satisfactionEditing || taskEditing || (tab === "quality" && deliverableCreating)
   ));
   return (
@@ -1298,7 +1303,8 @@ export default function ProjectDetailPage({
            )}
         />,
         form: hasOpenForm && <>
-          {qualityViewing&&<CanonicalQualityRecordForm key={`view-${qualityViewing.table}-${String(qualityViewing.row.id)}`} initialMode="view" table={qualityViewing.table} row={qualityViewing.row} orgId={orgId} projectId={id} onClose={()=>setQualityViewing(null)} onSaved={()=>void query.refetch()}/>}
+          {qualityViewing&&<CanonicalQualityRecordForm key={`view-${context.qualityTable}-${String(qualityViewing.id)}`} initialMode="view" table={context.qualityTable as QualityRecordTable} row={qualityViewing} orgId={orgId} projectId={id} selectedActionId={context.qualityAction} onSelectedActionIdChange={setQualityAction} onClose={closeQualityRecord} onSaved={()=>void query.refetch()}/>}
+          {qualityRecordRequested&&!qualityViewing&&<P6SectionCard title="Objet Qualité non accessible" description="La fiche demandée n’est pas présente dans la lecture canonique autorisée de ce projet. Aucune donnée en cache n’est affichée."><p role="alert" className="text-sm">Vérifiez le périmètre Projet/Qualité ou revenez au registre.</p><P6Button className="mt-3" onClick={closeQualityRecord}>Retour au registre Qualité</P6Button></P6SectionCard>}
           {canManage && entityEditing && (isQualityRecordTable(entityEditing.table) ? <CanonicalQualityRecordForm key={String(entityEditing.row.id??entityEditing.table)} table={entityEditing.table} row={entityEditing.row} orgId={orgId} projectId={id} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} /> : <ProjectEntityForm table={entityEditing.table} row={entityEditing.row} organizationId={data.organization.id} projectId={id} canSave={canManage} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} />)}
           {canManage && satisfactionEditing && <SatisfactionForm organizationId={data.organization.id} projects={[project]} row={satisfactionEditing} onClose={()=>setSatisfactionEditing(null)} onSaved={()=>void query.refetch()} />}
           {canManage && taskEditing && (
@@ -1962,7 +1968,7 @@ export default function ProjectDetailPage({
             />
             <ProjectTable
               title="Registre des risques"
-              onView={row=>setQualityViewing({table:'project_risks',row})}
+              onView={row=>openQualityRecord('project_risks',row)}
               right={canManage?<P6Button onClick={()=>setEntityEditing({table:'project_risks',row:{}})}>Créer un risque</P6Button>:undefined}
               onEdit={canManage ? row=>setEntityEditing({table:"project_risks",row}) : undefined}
               onArchive={canArchive ? row=>void archiveEntity("project_risks",row,true) : undefined}
@@ -2034,7 +2040,7 @@ export default function ProjectDetailPage({
             />
             <ProjectTable
               title="Non-conformités et actions correctives"
-              onView={row=>setQualityViewing({table:'project_nonconformities',row})}
+              onView={row=>openQualityRecord('project_nonconformities',row)}
               right={canManage?<P6Button onClick={()=>setEntityEditing({table:'project_nonconformities',row:{}})}>Créer une NC</P6Button>:undefined}
               onEdit={canManage ? row=>setEntityEditing({table:"project_nonconformities",row}) : undefined}
               onArchive={canArchive ? row=>void archiveEntity("project_nonconformities",row,true) : undefined}
@@ -2079,7 +2085,7 @@ export default function ProjectDetailPage({
             />
             <ProjectTable
               title="Qualité et efficacité"
-              onView={row=>setQualityViewing({table:'project_actions',row})}
+              onView={row=>openQualityRecord('project_actions',row)}
               right={canManage?<P6Button onClick={()=>setEntityEditing({table:'project_actions',row:{}})}>Créer une action</P6Button>:undefined}
               onEdit={canManage ? row=>setEntityEditing({table:"project_actions",row}) : undefined}
               onArchive={canArchive ? row=>void archiveEntity("project_actions",row,true) : undefined}

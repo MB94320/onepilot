@@ -9,13 +9,13 @@ const detail=readFileSync(new URL('../../src/components/quality/QualityRecordDet
 test('Project quality rows open the canonical read workflow instead of a generic drawer',()=>{
  assert.match(project,/onView\?: \(row: AnyRow\) => void/);
  assert.match(project,/onSelect=\{row => onView \? onView\(row\) : setSelected\(row\)\}/);
- assert.match(project,/title="Registre des risques"[\s\S]*?onView=\{row=>setQualityViewing\(\{table:'project_risks',row\}\)\}/);
- assert.match(project,/title="Non-conformités et actions correctives"[\s\S]*?onView=\{row=>setQualityViewing\(\{table:'project_nonconformities',row\}\)\}/);
- assert.match(project,/title="Qualité et efficacité"[\s\S]*?onView=\{row=>setQualityViewing\(\{table:'project_actions',row\}\)\}/);
+ assert.match(project,/title="Registre des risques"[\s\S]*?onView=\{row=>openQualityRecord\('project_risks',row\)\}/);
+ assert.match(project,/title="Non-conformités et actions correctives"[\s\S]*?onView=\{row=>openQualityRecord\('project_nonconformities',row\)\}/);
+ assert.match(project,/title="Qualité et efficacité"[\s\S]*?onView=\{row=>openQualityRecord\('project_actions',row\)\}/);
 });
 
 test('read-only Project users can mount the governed Quality detail without write escalation',()=>{
- assert.match(project,/Boolean\(qualityViewing\) \|\| Boolean\(canManage/);
+ assert.match(project,/skillsEditing \|\| qualityRecordRequested \|\| Boolean\(canManage/);
  assert.match(project,/qualityViewing&&<CanonicalQualityRecordForm[^>]*initialMode="view"/);
  assert.doesNotMatch(project,/canManage && qualityViewing/);
  assert.match(canonical,/if\(initialMode==='view'&&row\.id\)/);
