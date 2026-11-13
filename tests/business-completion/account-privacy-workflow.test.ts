@@ -42,6 +42,11 @@ test("active privacy route preserves the self-service RPC, localized receipts an
   assert.match(page, /<P6PageShell composition=/);
   assert.match(page, /\.eq\("organization_id", tenantId\)\.eq\("user_id", rawUser.id\)/);
   assert.match(page, /partial: requests.count !== requests.data.length/);
+  assert.match(page, /query\.data\.partial && <P6CoverageNotice title=\{copy\.partialTitle\} tone="warning">\{copy\.partial\}<\/P6CoverageNotice>/);
+  assert.equal(fr.partialTitle, "Historique partiel");
+  assert.match(fr.partial, /recherche et les filtres.*demandes chargées/);
+  assert.equal(en.partialTitle, "Partial history");
+  assert.match(en.partial, /search and filters.*requests that were loaded/);
   assert.match(page, /list_my_applicable_retention_policies/);
   assert.match(page, /submit_account_privacy_request/);
   assert.match(page, /!hasPrivacySubmissionReceipt\(data, requestType\)/);

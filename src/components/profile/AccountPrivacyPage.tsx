@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clock3, FileArchive, FileLock2, PencilLine, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { GoldenBlock, GoldenFilterBlock, GoldenFormSection, goldenInputClassName } from "@/components/golden/GoldenPage";
 import { GoldenTable, type GoldenColumn } from "@/components/golden/GoldenTable";
-import { P6Button, P6CardGrid, P6Drawer, P6EmptyState, P6EntityCard, P6KpiCard, P6KpiGrid, P6PageHeader, P6PageShell, P6PropertyGrid, P6SemanticBadge } from "@/components/p6/P6Primitives";
+import { P6Button, P6CardGrid, P6CoverageNotice, P6Drawer, P6EmptyState, P6EntityCard, P6KpiCard, P6KpiGrid, P6PageHeader, P6PageShell, P6PropertyGrid, P6SemanticBadge } from "@/components/p6/P6Primitives";
 import { P6FormFooter } from "@/components/p6/P6FormFooter";
 import { useP6CanonicalDirtyGuard } from "@/components/p6/useP6DirtyGuard";
 import { useWorkspaceQuery } from "@/components/p6/useWorkspaceQuery";
@@ -155,10 +155,10 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
       {isLoadingAuth || query.isLoading ? <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{copy.loading}</p>
         : !query.data || query.isError ? <P6EmptyState title={copy.unavailable} description={copy.unavailableDetail}
           action={tenantId && rawUser ? <P6Button onClick={() => { void query.refetch(); }}>{copy.retry}</P6Button> : undefined} />
-        : <>
-          {query.data.partial && <p role="status" className="mb-3 text-sm text-amber-700 dark:text-amber-200">{copy.partial}</p>}
+        : <div className="space-y-3">
+          {query.data.partial && <P6CoverageNotice title={copy.partialTitle} tone="warning">{copy.partial}</P6CoverageNotice>}
           <GoldenTable rows={visible} columns={columns} label={copy.register} emptyMessage={requests.length ? copy.noMatches : copy.empty} minWidthClassName="min-w-[580px]" />
-        </>}
+        </div>}
     </GoldenBlock>
     {query.data && <GoldenBlock icon={ShieldCheck} title={copy.retention} subtitle={copy.retentionDetail}>
       {policies === null ? <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{copy.retentionUnavailable}</p>
