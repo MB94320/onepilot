@@ -41,8 +41,8 @@ test("collections consumes and clears the invoice context without widening data 
 
   assert.match(page, /finance_invoice:""/);
   assert.match(page, /readFinanceInvoiceScope\(searchParams\)/);
-  assert.match(page, /setWorkspace\(\{finance_period:"",finance_invoice:""\}\)/);
-  assert.match(page, /setWorkspace\(\{finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:""\}\)/);
+  assert.match(page, /setWorkspace\(\{finance_period:"",finance_invoice:"",finance_record:""\}\)/);
+  assert.match(page, /setWorkspace\(\{finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_cash_check:"",finance_record:""\}\)/);
   assert.match(page, /row\.period\?\.invoice_reference/);
   assert.match(page, /matchesRequestedInvoice\(row\)&&\(!requestedProject\|\|row\.project_id===requestedProject\.id\)/);
 });
