@@ -42,7 +42,7 @@ test('generic overflow is two values plus exhaustive list only, keyboard and foc
 test('avatar reuses own Storage route and table reuses complete Golden toolbar',()=>{
  const avatar=source('src/components/profile/ProfileAvatarEditor.tsx');assert.ok(avatar.includes('/api/account/avatar'));assert.ok(avatar.includes('Remplacer'));assert.ok(avatar.includes('Supprimer'));
  const route=source('src/app/api/account/avatar/route.ts');assert.ok(route.includes('account-avatars'));assert.ok(route.includes('ownPath(user.id'));
- const table=source('src/components/p6/P6DataTable.tsx');assert.ok(table.includes('P6TableToolbar'));assert.ok(table.includes('DataExportMenu'));assert.ok(table.includes('ProjectVisualActions'));assert.ok(table.includes('`${visible.length} résultats`'));
+ const table=source('src/components/p6/P6DataTable.tsx');assert.ok(table.includes('P6TableToolbar'));assert.ok(table.includes('DataExportMenu'));assert.ok(table.includes('ProjectVisualActions'));assert.match(table,/formatGoldenResultCount\(visible\.length, visible\.length === rows\.length \? undefined : rows\.length, locale\)/);
 });
 test('SQL preferences save has SELF identity, whitelist, preserved metadata and immutable audit',()=>{
  const sql=source('docs/p6one-v18/candidates/P6ONE_V18_LOT4_PROFILE_CANDIDATE.sql');assert.ok(sql.includes('actor uuid:=auth.uid()'));assert.ok(sql.includes("profile.preferences_updated"));assert.ok(sql.includes('pg_catalog.pg_timezone_names'));assert.ok(sql.includes("('fr','en','es')"));assert.ok(sql.includes("('light','dark','system')"));assert.ok(sql.includes("raw_user_meta_data=COALESCE(meta,'{}'::jsonb)||"));
