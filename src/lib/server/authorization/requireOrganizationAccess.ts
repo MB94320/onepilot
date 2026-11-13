@@ -1,0 +1,122 @@
+import "server-only";
+
+import { cookies } from "next/headers";
+import { createClient } from "@/lib/supabase/server";
+import {
+  createOrganizationAccessGuard,
+  type AuthorizationAuditEvent,
+  type OrganizationAccessRequest,
+  type PlatformAccessGrant,
+} from "./requireOrganizationAccessCore";
+import { commerceDetailResourceBelongs } from "./commerceDetailResource";
+
+export const ROLE_SIMULATION_COOKIE = "onepilot_role_simulation";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+type LooseRow = Record<string, unknown>;
+const stringValue = (value: unknown) => typeof value === "string" ? value : null;
+const stringArray = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+
+function toGrant(row: LooseRow): PlatformAccessGrant {
+  return {
+    effect: stringValue(row.effect) ?? "allow",
+    moduleKey: stringValue(row.module_key) ?? "",
+    submoduleKeys: stringArray(row.submodule_keys),
+    actionKeys: stringArray(row.action_keys),
+    accessLevel: stringValue(row.access_level),
+    permissionMatrix: row.permission_matrix && typeof row.permission_matrix === "object" && !Array.isArray(row.permission_matrix)
+      ? row.permission_matrix as Record<string, unknown> : null,
+    canExport: row.can_export === true,
+    canShare: row.can_share === true,
+    status: stringValue(row.status),
+    startsAt: stringValue(row.starts_at),
+    endsAt: stringValue(row.ends_at),
+    suspendedAt: stringValue(row.suspended_at),
+    archivedAt: stringValue(row.archived_at),
+  };
+}
+
+function emitServerAudit(event: AuthorizationAuditEvent): Promise<void> {
+  const line = JSON.stringify({ event: "organization_authorization", ...event });
+  if (event.decision === "allow") console.info(line);
+  else console.warn(line);
+  return Promise.resolve();
+}
+
+export async function requireOrganizationAccess(request: OrganizationAccessRequest) {
+  const supabase = await createClient();
+  const cookieStore = await cookies();
+  const simulationToken = cookieStore.get(ROLE_SIMULATION_COOKIE)?.value;
+  const guard = createOrganizationAccessGuard({
+    async getVerifiedUser() {
+      const { data, error } = await supabase.auth.getUser();
+      return error || !data.user ? null : { id: data.user.id };
+    },
+    async resolveOrganizationId(reference) {
+      const query = supabase.from("organizations").select("id");
+      const { data, error } = UUID_PATTERN.test(reference)
+        ? await query.eq("id", reference).maybeSingle()
+        : await query.eq("slug", reference).maybeSingle();
+      if (error) throw error;
+      return data?.id ?? null;
+    },
+    async getMembership(organizationId, userId) {
+      const { data, error } = await supabase.from("organization_members").select("organization_id,user_id,role,status,starts_at,ends_at,suspended_at,revoked_at")
+        .eq("organization_id", organizationId).eq("user_id", userId).maybeSingle();
+      if (error) throw error;
+      if (!data) return null;
+      const row = data as LooseRow;
+      return {
+        role: stringValue(row.role) ?? "",
+        status: stringValue(row.status) ?? "active",
+        startsAt: stringValue(row.starts_at), endsAt: stringValue(row.ends_at),
+        suspendedAt: stringValue(row.suspended_at), revokedAt: stringValue(row.revoked_at),
+      };
+    },
+    async getPlatformSuperadmin() {
+      const { data, error } = await supabase.rpc("is_platform_superadmin");
+      return error || data !== true ? null : { status: "active" };
+    },
+    async getGrants(organizationId, userId) {
+      const { data: employee } = await supabase.from("hr_employees").select("id")
+        .eq("organization_id", organizationId).eq("user_id", userId).maybeSingle();
+      const identityFilter = employee?.id
+        ? `user_id.eq.${userId},employee_id.eq.${employee.id}` : `user_id.eq.${userId}`;
+      const { data, error } = await supabase.from("platform_access_grants").select("*")
+        .eq("organization_id", organizationId).or(identityFilter);
+      if (error) throw error;
+      return ((data ?? []) as LooseRow[]).map(toGrant);
+    },
+    async resourceBelongsToOrganization(input) {
+      return commerceDetailResourceBelongs(input.type, async (table, documentType) => {
+        let query = supabase.from(table).select("id")
+          .eq("id", input.id).eq("organization_id", input.organizationId);
+        if (documentType) query = query.eq("document_type", documentType);
+        const { data, error } = await query.maybeSingle();
+        if (error) throw error;
+        return Boolean(data);
+      });
+    },
+    audit: emitServerAudit,
+  });
+  let simulation: { organizationId: string; role: string; sessionId: string } | null = null;
+  if (simulationToken) {
+    const { data, error } = await supabase.rpc(
+      "resolve_platform_role_simulation" as never,
+      { session_token: simulationToken } as never,
+    );
+    const row = (Array.isArray(data) ? data[0] : data) as unknown as {
+      organization_id?: string;
+      simulated_role?: string;
+      session_id?: string;
+    } | null;
+    if (!error && row?.organization_id && row.simulated_role && row.session_id) {
+      simulation = { organizationId: row.organization_id, role: row.simulated_role, sessionId: row.session_id };
+    }
+  }
+  return guard(request, { simulation });
+}
+
+export type { AuthorizationDecision, OrganizationAccessRequest, OrganizationAction, OrganizationModule, OrganizationRole } from "./requireOrganizationAccessCore";
+export { OrganizationAuthorizationError } from "./requireOrganizationAccessCore";

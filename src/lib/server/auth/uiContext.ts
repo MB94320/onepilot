@@ -1,0 +1,39 @@
+import "server-only";
+import { createClient } from "@/lib/supabase/server";
+import { visibleTenants } from "@/lib/p6-ui/contracts";
+import { adminRole, activeAdminMembership } from "@/lib/admin/adminContext";
+
+/** Presentation context only. Server guards and existing LOT 1 RLS remain authoritative. */
+export async function getUiContext(reference?: string) {
+  const db = await createClient();
+  const { data: { user }, error: authError } = await db.auth.getUser();
+  if (authError || !user) return null;
+  const founder = await db.rpc("is_platform_superadmin");
+  if (founder.error) throw founder.error;
+  const isFounder = founder.data === true;
+  const membership = await db.from("organization_members").select("organization_id,role,status,starts_at,ends_at,suspended_at,revoked_at").eq("user_id", user.id);
+  if (membership.error) throw membership.error;
+  const memberships = membership.data ?? [];
+  if (!isFounder && !memberships.length) return { isFounder: false, tenants: [], allowedModules: [] as string[] };
+  let query = db.from("organizations").select("id,name,slug,type,owner_user_id").order("name");
+  if (!isFounder) query = query.in("id", memberships.map(m => m.organization_id));
+  const organizations = await query;
+  if (organizations.error) throw organizations.error;
+  const tenants = visibleTenants(organizations.data ?? [], memberships, isFounder);
+  const active = reference ? tenants.find(t => t.id === reference || t.slug === reference) : null;
+  if (reference && !active) throw new Error("TENANT_DENIED");
+  const modules = ["pilotage","commerce","projects","resources","quality","finance","documents"];
+  // Seven fixed independent decisions, not per-row requests. Actual routes still enforce server guards.
+  const decisions = active ? await Promise.all(modules.map(async module => {
+    const decision = await db.rpc("p6one_authorize" as never, {p_organization_id:active.id,p_module_key:module,p_permission_key:"READ"} as never);
+    if (decision.error) throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
+    return decision.data === true ? module : null;
+  })) : [];
+  const member=active?memberships.find(m=>m.organization_id===active.id):null;
+  let canAdmin=isFounder;
+  if(!isFounder&&active&&member&&adminRole(member.role)&&activeAdminMembership(member)){
+    const decision=await db.rpc("p6one_authorize" as never,{p_organization_id:active.id,p_module_key:"admin",p_permission_key:"ADMIN"} as never);
+    if(decision.error)throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");canAdmin=decision.data===true;
+  }
+  return { isFounder, tenants, canAdmin, allowedModules: [...decisions.filter((module): module is string => module !== null),...(active&&isFounder?['ai']:[])] };
+}

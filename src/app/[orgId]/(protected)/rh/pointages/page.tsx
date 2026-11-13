@@ -1,8 +1,2 @@
-import { redirect } from "next/navigation";
-
-type PageParams = { orgId: string };
-
-export default async function Page({ params }: { params: Promise<PageParams> }) {
-  const { orgId } = await params;
-  redirect(`/${orgId}/rh/temps-activites`);
-}
+// Legacy address, one canonical Time workspace and no streamed redirect.
+export {default} from '../temps-activites/page';

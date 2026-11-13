@@ -1,0 +1,105 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+import {validateAvvPayload,avvOperations} from '../../src/lib/business/avv.ts';
+import {businessCommandModules} from '../../src/lib/business/command.ts';
+const id='7464f718-ace7-4090-93f0-8a5abd97699f';
+test('requirements require a verifiable source and acceptance criterion',()=>{
+ assert.throws(()=>validateAvvPayload('SAVE_AVV_REQUIREMENT',{title:'Exigence',sourceReference:'',acceptanceCriteria:'Contrôle'}));
+ assert.doesNotThrow(()=>validateAvvPayload('SAVE_AVV_REQUIREMENT',{title:'Exigence',sourceReference:'CDC QA V1',acceptanceCriteria:'100 cycles sans défaut'}));
+});
+test('risk and skill levels are bounded; load is positive, not a people count',()=>{
+ assert.throws(()=>validateAvvPayload('SAVE_AVV_RISK',{title:'Risque',probability:5,impact:2,mitigationPlan:'Préparer'}));
+ assert.throws(()=>validateAvvPayload('SAVE_AVV_SKILL_NEED',{skillId:id,requiredLevel:2.5,minimumPeople:1,plannedHours:40}));
+ assert.throws(()=>validateAvvPayload('SAVE_AVV_SKILL_NEED',{skillId:id,requiredLevel:2,minimumPeople:1,plannedHours:0}));
+ assert.doesNotThrow(()=>validateAvvPayload('SAVE_AVV_SKILL_NEED',{skillId:id,requiredLevel:3,minimumPeople:1,plannedHours:400}));
+});
+test('update captures revision; tenant, project and catalog labels cannot be injected',()=>{
+ assert.throws(()=>validateAvvPayload('SAVE_AVV_REQUIREMENT',{id,title:'Exigence',acceptanceCriteria:'Contrôle',sourceReference:'QA'}));
+ for(const key of ['organization_id','project_id','created_by','skill_name'])assert.throws(()=>validateAvvPayload('SAVE_AVV_SKILL_NEED',{skillId:id,requiredLevel:3,minimumPeople:1,plannedHours:40,[key]:id}));
+});
+test('AVV operations are Commerce-scoped and cannot fall back to Project entitlement',()=>{
+ for(const operation of avvOperations)assert.deepEqual(businessCommandModules(operation,{}),['commerce']);
+});
+test('forward delta reuses canonical masters and preserves conversion guards',()=>{
+ const sql=readFileSync(new URL('../../supabase/migrations/20261012141807_p6one_avv_canonical_continuity.sql',import.meta.url),'utf8');
+ assert.doesNotMatch(sql,/CREATE TABLE.*(?:avv_risks|avv_skills|avv_actions)/i);
+ assert.match(sql,/ALTER TABLE public.project_risks ADD COLUMN source_opportunity_id/);
+ assert.match(sql,/AS RESTRICTIVE FOR ALL TO anon,authenticated/);
+ assert.match(sql,/p6one_delivery.command\(p_tenant,p_operation,p_request,p_target,p_payload,p_reason\)/);
+ assert.match(sql,/UPDATE public.project_skill_requirements SET project_id=p_project/);
+ assert.match(sql,/target_guard\(p_tenant,'opportunity',p_target,'WRITE'\)/);
+ assert.match(sql,/AVV_STALE_REVISION/);
+});
+
+const projectId='7414c12d-a00e-4450-821f-7f09455b868e';
+const tenantId='e17339b4-9f65-4328-98b0-737ebbc99759';
+const routeSource=readFileSync(new URL('../../src/app/api/organizations/[orgId]/business/route.ts',import.meta.url),'utf8');
+const routeModule=ts.transpileModule(routeSource,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
+
+async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossierAllowed=true}={}){
+ const calls:unknown[][]=[];
+ const dossier={opportunity:{id},requirements:[],risks:[],needs:[]};
+ const query={
+  select(value:string){calls.push(['select',value]);return query;},
+  eq(field:string,value:string){calls.push(['eq',field,value]);return query;},
+  is(field:string,value:null){calls.push(['is',field,value]);return query;},
+  abortSignal(){return query;},
+  async maybeSingle(){return ambiguous?{data:null,error:{message:'More than one project'}}:{data:{id:projectId},error:null};},
+ };
+ const modules:Record<string,unknown>={
+  'next/server':{NextResponse:Response},
+  '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:tenantId,slug:'asteria'}],allowedModules:entitled?['commerce','projects']:['commerce']})},
+  '@/lib/supabase/server':{createClient:async()=>({
+   rpc:async(...args:unknown[])=>{calls.push(args);return dossierAllowed?{data:dossier,error:null}:{data:null,error:{message:'GRANT_DENIED'}};},
+   from(table:string){calls.push(['from',table]);return query;},
+  })},
+  '@/lib/business/command':{businessErrors:{GRANT_DENIED:'Denied'}},
+  '@/lib/server/authorization/pilotRoutes':{PILOT_ROUTE_POLICIES:{projectDetail:{module:'projects',action:'view'}}},
+  '@/lib/server/authorization/requireOrganizationAccess':{requireOrganizationAccess:async(input:unknown)=>{calls.push(['authorize',input]);if(!readAllowed)throw Error('GRANT_DENIED');}},
+ };
+ const exports={} as {GET:(request:Request,context:{params:Promise<{orgId:string}>})=>Promise<Response>};
+ new Function('require','exports',routeModule)((module:string)=>modules[module]??{},exports);
+ const response=await exports.GET(new Request(`http://localhost/api/organizations/asteria/business?module=commerce&avvOpportunity=${id}`),{params:Promise.resolve({orgId:'asteria'})});
+ return {response,body:await response.json(),calls};
+}
+
+test('AVV returns the authorized project from canonical provenance even without attached AVV items',async()=>{
+ const {response,body,calls}=await runAvvRead();
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('cache-control'),'private, no-store');
+ assert.equal(body.linkedProjectId,projectId);
+ assert.deepEqual(body.requirements,[]);
+ assert.deepEqual(calls,[
+  ['p6_avv_detail',{p_tenant:tenantId,p_opportunity:id}],
+  ['from','project_projects'],['select','id'],['eq','organization_id',tenantId],
+  ['eq','opportunity_id',id],['eq','source_type','opportunity'],['is','archived_at',null],
+  ['authorize',{orgId:tenantId,module:'projects',action:'view',resource:{type:'project',id:projectId},allowPlatformSuperadmin:false,requireMembership:true}],
+ ]);
+});
+
+test('AVV never returns a project without entitlement, exact unambiguous provenance and scoped Project READ',async()=>{
+ for(const options of [{entitled:false},{readAllowed:false},{ambiguous:true}]){
+  const {response,body,calls}=await runAvvRead(options);
+  assert.equal(response.status,200);
+  assert.equal(body.linkedProjectId,null);
+  if(options.entitled===false)assert.equal(calls.length,1);
+ }
+ const denied=await runAvvRead({dossierAllowed:false});
+ assert.equal(denied.response.status,403);
+ assert.equal(denied.calls.length,1);
+});
+
+test('Projet 360 opens the scoped AVV detail directly and Commerce keeps a historical fallback',()=>{
+ const project=readFileSync(new URL('../../src/components/projects/ProjectDetailPage.tsx',import.meta.url),'utf8');
+ const commerce=readFileSync(new URL('../../src/components/p6/P6BusinessWorkspace.tsx',import.meta.url),'utf8');
+ assert.match(project,/allowedModules.includes\("commerce"\) \? projectOpportunityId\(project\) : null/);
+ assert.match(project,/commerce\/workflow\?avvOpportunityId=\$\{encodeURIComponent\(sourceOpportunityId\)\}/);
+ assert.match(commerce,/projectOpportunityId\(\{opportunity_id:workspace.avvOpportunityId\}\)/);
+ assert.match(commerce,/activeAvvOpportunityId=m\?\.avvV1\?requestedAvvOpportunityId:null/);
+ assert.match(commerce,/onSelect:\(\)=>updateWorkspace\(\{avvOpportunityId:r\.id\}\)/);
+ assert.match(commerce,/opportunityId=\{activeAvvOpportunityId\} command=\{command\} onClose=\{closeAvvDossier\}/);
+ assert.match(commerce,/updateWorkspace\(\{avvOpportunityId:''\}\)/);
+ assert.match(commerce,/requestedAvvOpportunityId&&m&&!m.avvV1&&<P6EmptyState title="Dossier AVV indisponible"/);
+});

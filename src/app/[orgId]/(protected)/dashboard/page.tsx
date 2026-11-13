@@ -1,5 +1,5 @@
-import PilotageModulePage from "@/components/pilotage/PilotageModulePage";
+import P6HomeWorkspace from "@/components/p6/P6HomeWorkspace";
 
 export default function DashboardPage({ params }: { params: Promise<{ orgId: string }> }) {
-  return <PilotageModulePage params={params} mode="dashboard" />;
+  return <P6HomeWorkspace params={params} />;
 }

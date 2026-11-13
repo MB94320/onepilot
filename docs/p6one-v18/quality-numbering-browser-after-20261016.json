@@ -1,0 +1,263 @@
+{
+  "rows": [
+    {
+      "id": "1140cded-ad3c-4ecc-b6bb-af79360a5723",
+      "row_hash": "e0e5679b7d892605e3b3223474891611",
+      "table_name": "project_audits"
+    },
+    {
+      "id": "3411b302-1d2c-4a81-a0f5-c60db73bb4f3",
+      "row_hash": "8ab9e2c8e548d74bc8bf5542cdd7e5c6",
+      "table_name": "project_audits"
+    },
+    {
+      "id": "353a516e-7153-4f44-9ad3-5451489cc9b5",
+      "row_hash": "76c51a0b3f508f13520460fa9e8c3c36",
+      "table_name": "project_audits"
+    },
+    {
+      "id": "9897790e-cbc7-42dc-9b93-a084f91ebc37",
+      "row_hash": "9efff2ae3fe71aed03a0c609d45dac12",
+      "table_name": "project_audits"
+    },
+    {
+      "id": "c8d66e36-be90-42dd-b30f-cb2aea90f2e6",
+      "row_hash": "d54d6802bd808070f4b65843512ed827",
+      "table_name": "project_audits"
+    },
+    {
+      "id": "0892c56a-fbf1-4186-a9ae-b6a7963b1313",
+      "row_hash": "e7946164ec6cc01354b9a7151fdc0980",
+      "table_name": "project_deliverables"
+    },
+    {
+      "id": "1f6d2be9-c2ad-4a1b-990c-2dc3c055390c",
+      "row_hash": "89834b3e8385ac0ed1eafee120008d49",
+      "table_name": "project_deliverables"
+    },
+    {
+      "id": "22b7d29a-4238-4f63-9596-3d1be7957ae4",
+      "row_hash": "47a539aac14cd68210b3defac7e4e970",
+      "table_name": "project_deliverables"
+    },
+    {
+      "id": "312b2863-fd21-4a59-a219-62a0da0a7de2",
+      "row_hash": "d36cb241a0c187cbba802102a299cb96",
+      "table_name": "project_deliverables"
+    },
+    {
+      "id": "558cedbd-2cc4-4491-8e03-22a5ee8f397d",
+      "row_hash": "6e1b04f2292d7a1396b3a47ccd5a3fff",
+      "table_name": "project_deliverables"
+    },
+    {
+      "id": "910b0c66-015f-45bb-8715-571a7460aa0a",
+      "row_hash": "d3a337678d6f8cf1b309c1c1e3f8b8a0",
+      "table_name": "project_deliverables"
+    },
+    {
+      "id": "a03b42e9-2cb0-4c42-b816-a26c4f7f725d",
+      "row_hash": "076f8962175e50a162d1cf5cb66fd8a3",
+      "table_name": "project_deliverables"
+    },
+    {
+      "id": "c3ad491a-c7ea-481b-a250-6361c9ce7712",
+      "row_hash": "4b13f7b24995bed8f3f29c9af5c05f00",
+      "table_name": "project_deliverables"
+    },
+    {
+      "id": "f2df0690-0f3f-403d-9f90-fe1238517e3a",
+      "row_hash": "c234841c8a38efce95254815293d35fe",
+      "table_name": "project_deliverables"
+    },
+    {
+      "id": "64b6939f-60c7-4a4d-bda6-92921f296811",
+      "row_hash": "50f3f854159fc4f67674274c04400e14",
+      "table_name": "project_nonconformities"
+    },
+    {
+      "id": "7053cca2-a5e6-452c-9590-2721ffaae597",
+      "row_hash": "ddd0685b2533e1e78d1cae58ede28be0",
+      "table_name": "project_nonconformities"
+    },
+    {
+      "id": "97ee4e22-73ae-4df8-bf0c-a2340abce06f",
+      "row_hash": "31a6c4a59ac663564fd7b7e1b0a0b734",
+      "table_name": "project_nonconformities"
+    },
+    {
+      "id": "e98c6fa2-3ff7-4474-8f22-222088f1cf1c",
+      "row_hash": "c5ebdb039abf17f904f858edad0cf6a5",
+      "table_name": "project_nonconformities"
+    },
+    {
+      "id": "f7cf0292-d2af-4cba-9cee-c0f97e7e5496",
+      "row_hash": "2afbb1b9bf637e34e49525cd8684bd03",
+      "table_name": "project_nonconformities"
+    },
+    {
+      "id": "fa44bc1a-5a35-4a49-8613-004eb8810b76",
+      "row_hash": "5353cfa5222dd6f20777e6c5a962c1fd",
+      "table_name": "project_nonconformities"
+    },
+    {
+      "id": "4120c2a8-dd88-4800-8c9e-ca65771f61e3",
+      "row_hash": "280072be9ddb55df9b180ea8e029a7e3",
+      "table_name": "project_projects"
+    },
+    {
+      "id": "5caf0ecc-9c82-4b06-ba81-02c1612fdee0",
+      "row_hash": "d63d9154b708bfa887cc2215667fcc1f",
+      "table_name": "project_projects"
+    },
+    {
+      "id": "7414c12d-a00e-4450-821f-7f09455b868e",
+      "row_hash": "b7adff282fbd61e66a5273703ea4d1b2",
+      "table_name": "project_projects"
+    },
+    {
+      "id": "c2900000-0000-4000-8000-000000000001",
+      "row_hash": "601d17f602fdd8c49ec8d683b9809c78",
+      "table_name": "project_projects"
+    },
+    {
+      "id": "c2900000-0000-4000-8000-000000000002",
+      "row_hash": "87b0650b41da9406cf75ff331060fe0c",
+      "table_name": "project_projects"
+    },
+    {
+      "id": "c2900000-0000-4000-8000-000000000003",
+      "row_hash": "fc3c825566795079895b2f23e8f0e9c2",
+      "table_name": "project_projects"
+    },
+    {
+      "id": "dceeb866-bbe5-4d65-848c-dbd406fe9784",
+      "row_hash": "e4dae09269253e5174614d07208b9ca3",
+      "table_name": "project_projects"
+    },
+    {
+      "id": "0f1bd62d-2c7c-4200-8e8c-cadbe5cb17fa",
+      "row_hash": "b4678eddfda782cb2089df209a059fd0",
+      "table_name": "project_risks"
+    },
+    {
+      "id": "4c008633-0194-44f3-ba6f-30512d9c2ba4",
+      "row_hash": "b72bc6754931e0bb743acea4287c60db",
+      "table_name": "project_risks"
+    },
+    {
+      "id": "76a90aab-841b-43aa-a4f9-17faad6fde85",
+      "row_hash": "ed10c46ee8329fc3e7005119c316314c",
+      "table_name": "project_risks"
+    },
+    {
+      "id": "9607339d-a47d-4217-b299-fa6e012545c1",
+      "row_hash": "b860fe7eaa0d89471aafc7d9afcfe1ae",
+      "table_name": "project_risks"
+    },
+    {
+      "id": "cf939dc7-9439-4224-b54b-4e0c0d4c3bac",
+      "row_hash": "f1fe7704a01c876fbbccb13b91f104f4",
+      "table_name": "project_risks"
+    },
+    {
+      "id": "e4c3eb8d-445f-4b75-ba6f-76a3b9cbf07a",
+      "row_hash": "1093fe3080eeb19b8d8bd5138ade3706",
+      "table_name": "project_risks"
+    }
+  ],
+  "counters": [
+    {
+      "year": 2026,
+      "prefix": "AUDIT",
+      "counter": 2,
+      "padding": 6,
+      "entity_type": "audit",
+      "organization_id": "a5700000-0000-4000-8000-000000000001"
+    },
+    {
+      "year": 2026,
+      "prefix": "DELIVERABLE",
+      "counter": 5,
+      "padding": 6,
+      "entity_type": "deliverable",
+      "organization_id": "a5700000-0000-4000-8000-000000000001"
+    },
+    {
+      "year": 2026,
+      "prefix": "DOCUMENT",
+      "counter": 8,
+      "padding": 6,
+      "entity_type": "document",
+      "organization_id": "a5700000-0000-4000-8000-000000000001"
+    },
+    {
+      "year": 2026,
+      "prefix": "NCR",
+      "counter": 3,
+      "padding": 6,
+      "entity_type": "ncr",
+      "organization_id": "a5700000-0000-4000-8000-000000000001"
+    },
+    {
+      "year": 2026,
+      "prefix": "OPP",
+      "counter": 2,
+      "padding": 6,
+      "entity_type": "opportunity",
+      "organization_id": "a5700000-0000-4000-8000-000000000001"
+    },
+    {
+      "year": 2026,
+      "prefix": "ORDER",
+      "counter": 3,
+      "padding": 6,
+      "entity_type": "order",
+      "organization_id": "a5700000-0000-4000-8000-000000000001"
+    },
+    {
+      "year": 2026,
+      "prefix": "PRJ",
+      "counter": 4,
+      "padding": 6,
+      "entity_type": "project",
+      "organization_id": "a5700000-0000-4000-8000-000000000001"
+    },
+    {
+      "year": 2026,
+      "prefix": "QUOTE",
+      "counter": 3,
+      "padding": 6,
+      "entity_type": "quote",
+      "organization_id": "a5700000-0000-4000-8000-000000000001"
+    },
+    {
+      "year": 2026,
+      "prefix": "REQ",
+      "counter": 4,
+      "padding": 6,
+      "entity_type": "req",
+      "organization_id": "a5700000-0000-4000-8000-000000000001"
+    },
+    {
+      "year": 2026,
+      "prefix": "RISK",
+      "counter": 3,
+      "padding": 6,
+      "entity_type": "risk",
+      "organization_id": "a5700000-0000-4000-8000-000000000001"
+    }
+  ],
+  "security": {
+    "roles": "9a62cad3c4ac385769ff22cea06141c3",
+    "policies": "29f2388140140b3ad8711913875458ba",
+    "functions": "d92ba5768cf09e862e5b39337022834c",
+    "relations": "4ceb5bf6a93e0cb1c98291673cce8446",
+    "memberships": "e3804a70a2e624cf2635fabd1317c03a"
+  },
+  "novaRelated": {
+    "actions": "653a101ef4e72296f8eb8fd241301787",
+    "responses": "4b928caae5042d92325203cdf8c02205",
+    "auditEvents": "9777871dfbdcbd57cd19931a86f2c5c1"
+  }
+}

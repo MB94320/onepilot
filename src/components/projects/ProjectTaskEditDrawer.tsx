@@ -1,36 +1,348 @@
 "use client";
 
+import { goldenInputClassName } from "@/components/golden/GoldenPage";
+
 import { useState } from "react";
-import { X } from "lucide-react";
 
-import { HrInfo, hrInputClassName, hrSelectClassName } from "@/components/hr/HrReferenceUi";
-import { createClient } from "@/lib/supabase/client";
+import {
+  HrInfo,
+  hrInputClassName,
+  hrSelectClassName,
+} from "@/components/hr/HrReferenceUi";
+import { mutateProjectRecord } from "@/lib/projects/projectMutations";
+import { GoldenDrawer } from "@/components/golden/GoldenPage";
+import { GoldenFormActions } from "@/components/golden/GoldenForms";
+import { useP6CanonicalDirtyGuard } from "@/components/p6/useP6DirtyGuard";
+import { P6DateInput } from "@/components/p6/P6DateInput";
+import { taskEditPatch } from '@/lib/projects/taskEditPatch';
+import {taskDependencyBaseline,taskDependencyPatch,taskDependencyTypes,type TaskDependencyParameters} from '@/lib/projects/taskDependencies';
+import { qualitySelectOptions } from '@/lib/business/taxonomies';
+import { projectStatusSemantic } from '@/lib/projects/projectSemantics';
+import { projectFieldOptions } from '@/lib/projects/projectFieldReferences';
 
-type AnyRow = Record<string, any>;
-const supabase = createClient();
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Dynamic Supabase rows bridge legacy and canonical schemas.
+type DynamicValue = any;
+type AnyRow = Record<string, DynamicValue>;
 
-const labels: Record<string, string> = { open: "Ouvert", todo: "Ouvert", planned: "Ouvert", active: "En cours", in_progress: "En cours", pending: "En attente", blocked: "Bloqué", done: "Clos", completed: "Clos", closed: "Clos", cancelled: "Annulé" };
-
-export default function ProjectTaskEditDrawer({ task, organizationId, employees, tasks, dependencies, onClose, onSaved }: { task: AnyRow; organizationId: string; employees: AnyRow[]; tasks: AnyRow[]; dependencies: AnyRow[]; onClose: () => void; onSaved: () => void }) {
-  const currentPredecessors = dependencies.filter((row) => row.successor_task_id === task.id).map((row) => String(row.predecessor_task_id));
-  const [values, setValues] = useState({ name: String(task.name || ""), description: String(task.description || ""), wbs_code: String(task.wbs_code || ""), deliverable_reference: String(task.deliverable_reference || ""), owner: String(task.assignee_employee_id || ""), start_date: String(task.start_date || "").slice(0, 10), due_date: String(task.due_date || "").slice(0, 10), planned_hours: String(task.planned_hours || 0), actual_hours: String(task.actual_hours || 0), progress_percent: String(task.progress_percent || 0), status: String(task.status || "todo"), risk: ["high", "critical"].includes(String(task.priority)), milestone: String(task.task_kind) === "milestone", critical: Boolean(task.is_critical), comments: String(task.acceptance_criteria || "") });
-  const [predecessors, setPredecessors] = useState<string[]>(currentPredecessors);
+export default function ProjectTaskEditDrawer({
+  task,
+  organizationId,
+  employees,
+  tasks,
+  dependencies,
+  onClose,
+  onSaved,
+}: {
+  task: AnyRow;
+  organizationId: string;
+  employees: AnyRow[];
+  tasks: AnyRow[];
+  dependencies: AnyRow[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [initialLinks]=useState(()=>taskDependencyBaseline(dependencies.filter(row=>row.successor_task_id===task.id).map(row=>({id:String(row.id),predecessor_task_id:String(row.predecessor_task_id),dependency_type:String(row.dependency_type),lag_days:Number(row.lag_days),is_critical:Boolean(row.is_critical)}))));
+  const [initialUpdatedAt]=useState(()=>String(task.updated_at??''));
+  const currentPredecessors=initialLinks.map(link=>link.predecessor_task_id);
+  const [linkEdits,setLinkEdits]=useState<Record<string,TaskDependencyParameters>>({});
+  const [values, setValues] = useState({
+    name: String(task.name || ""),
+    description: String(task.description || ""),
+    wbs_code: String(task.wbs_code || ""),
+    deliverable_reference: String(task.deliverable_reference || ""),
+    owner: String(task.assignee_employee_id || ""),
+    start_date: String(task.start_date || "").slice(0, 10),
+    due_date: String(task.due_date || "").slice(0, 10),
+    planned_hours: String(task.planned_hours || 0),
+    actual_hours: String(task.actual_hours ?? ''),
+    remaining_hours: String(task.remaining_hours ?? ''),
+    progress_percent: String(task.progress_percent || 0),
+    status: String(task.status || "todo"),
+    task_type: String(task.task_type || 'delivery'),
+    priority: String(task.priority ?? 'normal'),
+    milestone: String(task.task_kind) === "milestone",
+    critical: Boolean(task.is_critical),
+    comments: String(task.acceptance_criteria || ""),
+  });
+  const [predecessors, setPredecessors] =
+    useState<string[]>(currentPredecessors);
   const [saving, setSaving] = useState(false);
-  const set = (key: keyof typeof values, value: string | boolean) => setValues((current) => ({ ...current, [key]: value }));
+  const [initialValues] = useState(values);
+  const dependencyPatch=taskDependencyPatch(initialLinks,predecessors,linkEdits);
+  const dirty = JSON.stringify(values) !== JSON.stringify(initialValues) || dependencyPatch.dependencies!==undefined;
+  const { canDiscard, confirmation } = useP6CanonicalDirtyGuard(dirty, saving);
+  const cancel = () => { void canDiscard().then(allowed => { if (allowed) onClose(); }); };
+  const set = (key: keyof typeof values, value: string | boolean) =>
+    setValues((current) => ({ ...current, [key]: value }));
   async function save() {
     setSaving(true);
     try {
-      const update = await (supabase.from("project_tasks" as never) as any).update({ name: values.name.trim(), description: values.description || null, wbs_code: values.wbs_code || null, deliverable_reference: values.deliverable_reference || null, assignee_employee_id: values.owner || null, start_date: values.start_date || null, due_date: values.due_date || null, planned_hours: Number(values.planned_hours || 0), actual_hours: Number(values.actual_hours || 0), remaining_hours: Math.max(0, Number(values.planned_hours || 0) - Number(values.actual_hours || 0)), progress_percent: Number(values.progress_percent || 0), status: values.status, priority: values.risk ? "high" : "normal", task_kind: values.milestone ? "milestone" : "task", is_critical: values.critical, acceptance_criteria: values.comments || null, updated_at: new Date().toISOString() }).eq("id", task.id).eq("organization_id", organizationId);
-      if (update.error) throw update.error;
-      const remove = await (supabase.from("project_dependencies" as never) as any).delete().eq("organization_id", organizationId).eq("successor_task_id", task.id);
-      if (remove.error) throw remove.error;
-      if (predecessors.length) {
-        const links = predecessors.map((predecessor) => ({ organization_id: organizationId, project_id: task.project_id, predecessor_task_id: predecessor, successor_task_id: task.id, dependency_type: "FS", lag_days: 0, is_critical: values.critical }));
-        const insert = await (supabase.from("project_dependencies" as never) as any).insert(links);
-        if (insert.error) throw insert.error;
-      }
-      onSaved(); onClose();
-    } catch (error) { window.alert(error instanceof Error ? error.message : "Impossible de modifier la tâche."); } finally { setSaving(false); }
+      const patch = taskEditPatch(initialValues,values);
+      await mutateProjectRecord({
+        orgId: organizationId,
+        projectId: String(task.project_id),
+        recordId: String(task.id),
+        table: "project_tasks",
+        operation: "modify",
+        patch: Object.keys(patch).length ? patch : {name:values.name.trim()},
+        ...dependencyPatch,
+        expectedUpdatedAt:initialUpdatedAt||undefined,
+      });
+      onSaved();
+      onClose();
+    } catch (error) {
+      window.alert(
+        error instanceof Error
+          ? error.message
+          : "Impossible de modifier la tâche.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
-  return <div className="fixed inset-0 z-50 bg-slate-950/35" onClick={onClose}><aside onClick={(event) => event.stopPropagation()} className="ml-auto h-full w-full max-w-5xl overflow-y-auto border-l border-slate-200 bg-white shadow-2xl dark:border-slate-600 dark:bg-slate-800"><div className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-sky-50 via-white to-indigo-50 px-5 py-4 dark:border-slate-600 dark:from-sky-900/25 dark:via-slate-800 dark:to-indigo-900/25"><div><h2 className="text-base font-black text-slate-950 dark:text-white">{task.code} · Modifier la tâche</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-300">Toute modification est répercutée dans le WBS, le Gantt, le PERT et le cockpit projet.</p></div><button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-400 hover:bg-white dark:hover:bg-slate-700"><X className="h-4 w-4" /></button></div><div className="space-y-5 p-5"><div className="grid gap-3 sm:grid-cols-3"><HrInfo label="Code automatique" value={task.code} accent="indigo" /><HrInfo label="Projet" value={task.project_code || task.project_name} accent="sky" /><HrInfo label="Synchronisation" value="WBS · Gantt · PERT" accent="emerald" /></div><div className="grid gap-4 sm:grid-cols-2"><label><span className="text-xs font-bold text-slate-600 dark:text-slate-300">Nom de la tâche</span><input value={values.name} onChange={(event) => set("name", event.target.value)} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600 dark:text-slate-300">Code WBS</span><input value={values.wbs_code} onChange={(event) => set("wbs_code", event.target.value)} className={`${hrInputClassName} mt-1 w-full`} /></label><label className="sm:col-span-2"><span className="text-xs font-bold text-slate-600 dark:text-slate-300">Description</span><textarea value={values.description} onChange={(event) => set("description", event.target.value)} className="mt-1 min-h-24 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:border-slate-600 dark:bg-slate-700 dark:text-white" /></label><label><span className="text-xs font-bold text-slate-600 dark:text-slate-300">Lot / livrable</span><input value={values.deliverable_reference} onChange={(event) => set("deliverable_reference", event.target.value)} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600 dark:text-slate-300">Responsable</span><select value={values.owner} onChange={(event) => set("owner", event.target.value)} className={`${hrSelectClassName} mt-1 w-full`}><option value="">Non affecté</option>{employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.full_name || `${employee.first_name || ""} ${employee.last_name || ""}`.trim() || employee.name}</option>)}</select></label><label><span className="text-xs font-bold text-slate-600 dark:text-slate-300">Date de début</span><input type="date" value={values.start_date} onChange={(event) => set("start_date", event.target.value)} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600 dark:text-slate-300">Date de fin</span><input type="date" value={values.due_date} onChange={(event) => set("due_date", event.target.value)} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600 dark:text-slate-300">Charge prévue (h)</span><input type="number" min="0" value={values.planned_hours} onChange={(event) => set("planned_hours", event.target.value)} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600 dark:text-slate-300">Charge consommée (h)</span><input type="number" min="0" value={values.actual_hours} onChange={(event) => set("actual_hours", event.target.value)} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600 dark:text-slate-300">Avancement physique (%)</span><input type="number" min="0" max="100" value={values.progress_percent} onChange={(event) => set("progress_percent", event.target.value)} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600 dark:text-slate-300">Statut</span><select value={values.status} onChange={(event) => set("status", event.target.value)} className={`${hrSelectClassName} mt-1 w-full`}>{["open", "in_progress", "pending", "blocked", "closed", "cancelled"].map((value) => <option key={value} value={value}>{labels[value]}</option>)}</select></label><label className="sm:col-span-2"><span className="text-xs font-bold text-slate-600 dark:text-slate-300">Prédécesseurs</span><div className="mt-2 grid gap-2 sm:grid-cols-2">{tasks.filter((row) => row.id !== task.id && row.project_id === task.project_id && !row.archived_at).map((row) => <label key={row.id} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold dark:border-slate-600"><input type="checkbox" checked={predecessors.includes(String(row.id))} onChange={(event) => setPredecessors((current) => event.target.checked ? [...current, String(row.id)] : current.filter((id) => id !== String(row.id)))} /><span>{row.code} · {row.name}</span></label>)}</div></label><div className="sm:col-span-2 grid gap-2 sm:grid-cols-3"><label className="flex items-center gap-2 rounded-xl border border-sky-100 bg-sky-50/55 p-3 text-xs font-bold text-sky-700"><input type="checkbox" checked={values.milestone} onChange={(event) => set("milestone", event.target.checked)} />Jalon</label><label className="flex items-center gap-2 rounded-xl border border-rose-100 bg-rose-50/55 p-3 text-xs font-bold text-rose-700"><input type="checkbox" checked={values.risk} onChange={(event) => set("risk", event.target.checked)} />Tâche à risque</label><label className="flex items-center gap-2 rounded-xl border border-rose-100 bg-rose-50/55 p-3 text-xs font-bold text-rose-700"><input type="checkbox" checked={values.critical} onChange={(event) => set("critical", event.target.checked)} />Chemin critique</label></div><label className="sm:col-span-2"><span className="text-xs font-bold text-slate-600 dark:text-slate-300">Critères d’acceptation / commentaires</span><textarea value={values.comments} onChange={(event) => set("comments", event.target.value)} className="mt-1 min-h-24 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:border-slate-600 dark:bg-slate-700 dark:text-white" /></label></div></div><div className="sticky bottom-0 flex justify-end gap-2 border-t border-slate-100 bg-white p-5 dark:border-slate-600 dark:bg-slate-800"><button type="button" onClick={onClose} className="rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-sm font-bold text-rose-700">Annuler</button><button type="button" onClick={() => void save()} disabled={saving || !values.name.trim()} className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50">{saving ? "Enregistrement…" : "Enregistrer les modifications"}</button></div></aside></div>;
+  return (
+    <GoldenDrawer size="large" expandable title={`${task.code} · Modifier la tâche`} subtitle="Toute modification est répercutée dans le WBS, le Gantt, le PERT et le cockpit projet." onClose={cancel} footer={<GoldenFormActions onCancel={cancel} onSave={() => void save()} saving={saving} disabled={!dirty || !values.name.trim()} />}>
+        <div className="space-y-5">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <HrInfo
+              label="Code automatique"
+              value={task.code}
+              accent="indigo"
+            />
+            <HrInfo
+              label="Projet"
+              value={task.project_code || task.project_name}
+              accent="sky"
+            />
+            <HrInfo
+              label="Synchronisation"
+              value="WBS · Gantt · PERT"
+              accent="emerald"
+            />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Nom de la tâche
+              </span>
+              <input
+                value={values.name}
+                onChange={(event) => set("name", event.target.value)}
+                className={`${hrInputClassName} mt-1 w-full`}
+              />
+            </label>
+            <label>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Code WBS
+              </span>
+              <input
+                value={values.wbs_code}
+                onChange={(event) => set("wbs_code", event.target.value)}
+                className={`${hrInputClassName} mt-1 w-full`}
+              />
+            </label>
+            <label className="sm:col-span-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Description
+              </span>
+              <textarea
+                value={values.description}
+                onChange={(event) => set("description", event.target.value)}
+                className={goldenInputClassName + " mt-1 min-h-24"}
+              />
+            </label>
+            <label>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Type de tâche</span>
+              <select value={values.task_type} onChange={event=>set('task_type',event.target.value)} className={`${hrSelectClassName} mt-1 w-full`}>
+                {projectFieldOptions('project_tasks','task_type',values.task_type)?.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+            </label>
+            <label>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Lot / livrable
+              </span>
+              <input
+                value={values.deliverable_reference}
+                onChange={(event) =>
+                  set("deliverable_reference", event.target.value)
+                }
+                className={`${hrInputClassName} mt-1 w-full`}
+              />
+            </label>
+            <label>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Responsable
+              </span>
+              <select
+                value={values.owner}
+                onChange={(event) => set("owner", event.target.value)}
+                className={`${hrSelectClassName} mt-1 w-full`}
+              >
+                <option value="">Non affecté</option>
+                {employees.map((employee) => (
+                  <option key={employee.id} value={employee.id}>
+                    {employee.full_name ||
+                      `${employee.first_name || ""} ${employee.last_name || ""}`.trim() ||
+                      employee.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Date de début
+              </span>
+              <P6DateInput
+                value={values.start_date}
+                onValueChange={(value) => set("start_date", value)}
+                className={`${hrInputClassName} mt-1 w-full`}
+              />
+            </label>
+            <label>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Date de fin
+              </span>
+              <P6DateInput
+                value={values.due_date}
+                onValueChange={(value) => set("due_date", value)}
+                className={`${hrInputClassName} mt-1 w-full`}
+              />
+            </label>
+            <label>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Charge prévue (h)
+              </span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={values.planned_hours}
+                onChange={(event) => set("planned_hours", event.target.value)}
+                className={`${hrInputClassName} mt-1 w-full`}
+              />
+            </label>
+            <label>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Temps consommés historiques (h)
+              </span>
+              <input
+                type="number"
+                min="0"
+                value={values.actual_hours}
+                readOnly
+                className={`${hrInputClassName} mt-1 w-full`}
+              />
+              <p className="text-xs text-slate-500 dark:text-slate-400">Le réalisé approuvé se saisit dans Ressources. Cette valeur historique ne constitue pas une saisie de temps et n’est pas réécrite ici.</p>
+            </label>
+            <label>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Reste à faire estimé (h)</span>
+              <input type="number" min="0" step="any" value={values.remaining_hours} onChange={event=>set('remaining_hours',event.target.value)} className={`${hrInputClassName} mt-1 w-full`}/>
+            </label>
+            <label>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Avancement physique (%)
+              </span>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="any"
+                value={values.progress_percent}
+                onChange={(event) =>
+                  set("progress_percent", event.target.value)
+                }
+                className={`${hrInputClassName} mt-1 w-full`}
+              />
+            </label>
+            <label>
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Statut
+              </span>
+              <select
+                value={values.status}
+                onChange={(event) => set("status", event.target.value)}
+                className={`${hrSelectClassName} mt-1 w-full`}
+              >
+                {!projectFieldOptions('project_tasks','status',values.status)?.some(option=>option.value===values.status)&&<option value={values.status}>{projectStatusSemantic(values.status).label}</option>}
+                {projectFieldOptions('project_tasks','status',values.status)?.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="sm:col-span-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Prédécesseurs
+              </span>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {tasks
+                  .filter(
+                    (row) =>
+                      row.id !== task.id &&
+                      row.project_id === task.project_id &&
+                      !row.archived_at,
+                  )
+                  .map((row) => (
+                    <label
+                      key={row.id}
+                      className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold dark:border-slate-600"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={predecessors.includes(String(row.id))}
+                        onChange={(event) =>
+                          setPredecessors((current) =>
+                            event.target.checked
+                              ? [...current, String(row.id)]
+                              : current.filter((id) => id !== String(row.id)),
+                          )
+                        }
+                      />
+                      <span>
+                        {row.code} · {row.name}
+                      </span>
+                    </label>
+                  ))}
+              </div>
+            </label>
+            {predecessors.length>0&&<section className="sm:col-span-2 space-y-3" aria-label="Paramètres des prédécesseurs"><h3 className="text-sm font-semibold">Paramètres des liens conservés / ajoutés</h3><p className="text-xs text-slate-500">Les liens inchangés conservent leur identité, leur type, leur décalage et leur historique. La tâche et les liens sont enregistrés dans une seule transaction.</p>{predecessors.map(id=>{
+              const link=initialLinks.find(link=>link.predecessor_task_id===id),edits=linkEdits[id]??{},type=edits.dependency_type??link?.dependency_type??'FS',lag=edits.lag_days??link?.lag_days??0,critical=edits.is_critical??link?.is_critical??false;
+              const predecessor=tasks.find(row=>row.id===id),name=String(predecessor?.code??id);
+              const change=(patch:TaskDependencyParameters)=>setLinkEdits(current=>({...current,[id]:{...current[id],...patch}}));
+              return <fieldset key={id} className="grid gap-3 rounded-xl border border-slate-200 p-3 sm:grid-cols-3 dark:border-slate-700"><legend className="px-1 text-xs">{name} · {predecessor?.name}</legend><label className="text-xs">Type de lien<select aria-label={`Type de lien ${name}`} className={`${hrSelectClassName} mt-1 w-full`} value={type} onChange={event=>change({dependency_type:event.target.value})}>{!taskDependencyTypes.some(option=>option.value===type)&&<option value={type}>Type historique conservé</option>}{taskDependencyTypes.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label className="text-xs">Décalage (jours)<input aria-label={`Décalage du lien ${name} (jours)`} type="number" step="1" className={`${hrInputClassName} mt-1 w-full`} value={lag} onChange={event=>change({lag_days:Number(event.target.value)})}/></label><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={critical} onChange={event=>change({is_critical:event.target.checked})}/>Lien critique · {name}</label></fieldset>;
+            })}</section>}
+            <div className="sm:col-span-2 grid gap-2 sm:grid-cols-3">
+              <label className="flex items-center gap-2 rounded-xl border border-sky-100 bg-sky-50/55 p-3 text-xs font-semibold text-sky-700">
+                <input
+                  type="checkbox"
+                  checked={values.milestone}
+                  onChange={(event) => set("milestone", event.target.checked)}
+                />
+                Jalon
+              </label>
+              <label className="text-sm">Priorité<select className={`${hrSelectClassName} mt-1 w-full`} value={values.priority} onChange={event=>set('priority',event.target.value)}>{qualitySelectOptions('action_priority',values.priority).map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+              <label className="flex items-center gap-2 rounded-xl border border-rose-100 bg-rose-50/55 p-3 text-xs font-semibold text-rose-700">
+                <input
+                  type="checkbox"
+                  checked={values.critical}
+                  onChange={(event) => set("critical", event.target.checked)}
+                />
+                Chemin critique
+              </label>
+            </div>
+            <label className="sm:col-span-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Critères d’acceptation / commentaires
+              </span>
+              <textarea
+                value={values.comments}
+                onChange={(event) => set("comments", event.target.value)}
+                className={goldenInputClassName + " mt-1 min-h-24"}
+              />
+            </label>
+          </div>
+        </div>
+    {confirmation}</GoldenDrawer>
+  );
 }

@@ -1,0 +1,51 @@
+const fr = {
+  world: 'Monde', continent: 'Continent', country: 'Pays', region: 'Région',
+  navigation: 'Navigation géographique', allCountries: 'Tous les pays', allRegions: 'Toutes les régions',
+  currentPeriod: 'Période courante', volume: 'Volume', unavailable: 'Mesure indisponible', noData: 'Sans donnée',
+  unknownCountry: 'Pays non reconnu', legend: 'Légende', measuredZero: 'Zéro mesuré', countryTotal: 'Total pays',
+  table: 'Données de la carte', place: 'Zone géographique', status: 'État de la mesure', measured: 'Mesuré',
+  partial: 'Mesure partielle', knownSubtotal: 'Sous-total renseigné', partialScope: 'Lecture partielle des sources : les chiffres portent sur les lignes chargées.',
+  coverage: 'Couverture',
+  zoomIn: 'Zoom avant', zoomOut: 'Zoom arrière', resetZoom: 'Recentrer la carte', zoomControls: 'Zoom de la carte',
+  indicator: 'Indicateur de la carte', opportunityVolume: 'Opportunités ouvertes',
+  opportunityDetails: 'Nombre d’opportunités ouvertes en EUR, par pays explicite de l’organisation. Les montants manquants n’excluent pas une opportunité du volume.',
+  mapUnavailable: 'Carte non disponible', mapEmpty: 'Aucun pays ISO reconnu dans le périmètre.',
+  regionalLoading: 'Chargement des régions du pays…',
+  regionalUnavailable: 'Découpage régional indisponible pour ce pays. Le total national reste accessible.',
+  regionalTotals: 'Aucun total national n’est attribué aux régions.',
+  mapKeyboard: 'Survolez un pays ou utilisez le clavier pour le sélectionner. Activez-le pour ouvrir directement le pays depuis Monde ou Continent.',
+  mapped: 'avec pays reconnu', unmatched: 'sans pays reconnu', regionalMapped: 'avec région reconnue',
+  regionalUnmatched: 'sans région reconnue',
+  sources: 'Géométries : world-atlas, Natural Earth (domaine public), IGN/INSEE (Licence Ouverte). Pays : world-countries (ODbL-1.0).',
+  pipelineTitle: 'Pipeline estimé par pays — choroplèthe mondiale', pipeline: 'Pipeline estimé (EUR)',
+  pipelineDetails: 'Somme des montants estimés des opportunités ouvertes en EUR, par pays explicite de l’organisation.',
+  accessibleDates: 'Toutes dates accessibles',
+};
+
+const en: Record<keyof typeof fr, string> = {
+  world: 'World', continent: 'Continent', country: 'Country', region: 'Region',
+  navigation: 'Geographic navigation', allCountries: 'All countries', allRegions: 'All regions',
+  currentPeriod: 'Current period', volume: 'Volume', unavailable: 'Measurement unavailable', noData: 'No data',
+  unknownCountry: 'Unrecognised country', legend: 'Legend', measuredZero: 'Measured zero', countryTotal: 'Country total',
+  table: 'Map data', place: 'Geographic area', status: 'Measurement status', measured: 'Measured',
+  partial: 'Partial measurement', knownSubtotal: 'Recorded subtotal', partialScope: 'Partial source coverage: figures use only the loaded records.',
+  coverage: 'Coverage',
+  zoomIn: 'Zoom in', zoomOut: 'Zoom out', resetZoom: 'Reset map view', zoomControls: 'Map zoom',
+  indicator: 'Map indicator', opportunityVolume: 'Open opportunities',
+  opportunityDetails: 'Number of open opportunities in EUR, grouped by the organisation’s recorded country. Opportunities without an amount still count.',
+  mapUnavailable: 'Map unavailable', mapEmpty: 'No recognised ISO country in this scope.',
+  regionalLoading: 'Loading regions for this country…',
+  regionalUnavailable: 'Regional boundaries are unavailable for this country. The country total is still available.',
+  regionalTotals: 'Country totals are never assigned to individual regions.',
+  mapKeyboard: 'Hover over a country or use the keyboard to select it. Activate it to open the country from the world or continent view.',
+  mapped: 'with a recognised country', unmatched: 'without a recognised country', regionalMapped: 'with a recognised region',
+  regionalUnmatched: 'without a recognised region',
+  sources: 'Boundaries: world-atlas, Natural Earth (public domain), IGN/INSEE (Open Licence). Countries: world-countries (ODbL-1.0).',
+  pipelineTitle: 'Estimated pipeline by country — world choropleth', pipeline: 'Estimated pipeline (EUR)',
+  pipelineDetails: 'Sum of estimated amounts for open opportunities in EUR, grouped by the organisation’s recorded country.',
+  accessibleDates: 'All available dates',
+};
+
+export function getP6GeographyCopy(language: string): Readonly<Record<keyof typeof fr, string>> {
+  return language === 'EN' ? en : fr;
+}

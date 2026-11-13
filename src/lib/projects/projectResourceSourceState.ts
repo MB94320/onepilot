@@ -1,0 +1,6 @@
+export function projectResourceSourceState(input: {selected: boolean; loading: boolean; failed: boolean; warning?: string | null; available: boolean}) {
+  if (!input.selected) return {status: 'scope', title: 'Sélectionnez un projet', description: 'La capacité et la disponibilité se lisent sur la population d’un seul projet.'} as const;
+  if (input.loading) return {status: 'loading', title: 'Lecture des sources Ressources', description: 'Chargement des contrats, calendriers, engagements et Temps approuvés.'} as const;
+  if (input.failed || input.warning || !input.available) return {status: 'unavailable', title: 'Projection Ressources indisponible', description: input.warning === 'RESOURCE_READ_DENIED' ? 'Les droits courants ne permettent pas de lire les mesures Ressources. Aucun accès supplémentaire n’est présumé.' : input.warning === 'RESOURCE_HORIZON_UNAVAILABLE' ? 'L’horizon daté du projet est insuffisant. Aucun calendrier ni période n’est inventé.' : 'Une source canonique requise est inaccessible ou incompatible. Cela ne signifie pas une absence de charge ou de capacité ; aucune valeur zéro n’est déduite.'} as const;
+  return {status: 'ready', title: '', description: ''} as const;
+}

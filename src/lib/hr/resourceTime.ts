@@ -1,0 +1,77 @@
+import type {ResourceTimeEntry} from '../projects/resourceWorkloadEngine';
+
+/** A transport failure cannot prove rollback. Never echo provider diagnostics
+ * or invite an uncertain second creation before rereading the canonical rows. */
+export function resourceTimeSaveError(code?:string,message?:string){
+ if(message==='RH_TIME_CONCURRENT_UPDATE')return 'Cette saisie a changé depuis son ouverture. Rechargez-la avant de réessayer.';
+ if(message==='RH_APPROVED_TIME_IMMUTABLE')return 'Une saisie approuvée ne peut plus être modifiée.';
+ if(message==='RH_TIME_DAILY_TOTAL_EXCEEDED')return 'Le total de la journée dépasse 24 heures. Vérifiez les autres pointages.';
+ if(message==='RH_TIME_UNPLANNED_REASON_REQUIRED')return 'Justifiez le travail hors affectation dans le commentaire de la journée concernée ; la validation reste indépendante.';
+ if(message==='RH_TIME_PROJECT_CLOSED')return 'Ce projet est clos ou archivé. Aucune nouvelle saisie n’est permise.';
+ if(code==='42501')return 'Vous ne disposez pas de l’autorisation nécessaire pour cette saisie.';
+ return 'Sauvegarde non confirmée. Rechargez la période avant de réessayer ; seule la relecture serveur permet de confirmer les lignes enregistrées.';
+}
+
+export type CanonicalTimeActivity = Readonly<{
+ employee_id:string|null; canonical_project_id?:string|null; activity_date:string;
+ total_hours:number|null; validation_manager_status:string|null;
+ manager_validated_at:string|null; archived_at?:string|null;
+}>;
+export type TimeValidationEntry = Pick<CanonicalTimeActivity,'employee_id'|'activity_date'|'validation_manager_status'|'archived_at'> & {
+ id:string; updated_at?:string|null; status?:string|null; is_availability_row?:boolean;
+};
+export type TimeValidationDecision = 'approved'|'rejected';
+export const timeValidationBatchLimit=62;
+
+export function resourceTimeIsSubmitted(row:TimeValidationEntry) {
+ return row.validation_manager_status==='submitted' && !row.archived_at && row.status!=='archived' && !row.is_availability_row;
+}
+
+export function resourceTimeDecisionRows<T extends TimeValidationEntry>(rows:readonly T[],decision:TimeValidationDecision,selfEmployeeId:string|null,today=new Date().toISOString().slice(0,10)) {
+ return rows.filter(row=>resourceTimeIsSubmitted(row) && row.employee_id && row.employee_id!==selfEmployeeId && row.updated_at &&
+  (decision==='rejected' || row.activity_date<=today));
+}
+
+export function resourceTimeDecisionConfirmed(expected:readonly string[],actual:unknown) {
+ return expected.length>0 && Array.isArray(actual) && expected.length===actual.length && new Set(actual).size===actual.length &&
+  actual.every(id=>expected.includes(id));
+}
+
+/** Match the same version the reviewer opened. Only server-format values enter the filter. */
+export function resourceTimeVersionFilter(row:Pick<TimeValidationEntry,'id'|'updated_at'>) {
+ const version=row.updated_at;
+ if(!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(row.id) ||
+  !version || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(version) ||
+  !Number.isFinite(Date.parse(version))) throw Error('Rechargez les pointages pour vérifier leur version.');
+ return 'and(id.eq.'+row.id+',updated_at.eq."'+version+'")';
+}
+
+export function resourceTimeRestorableStatus(row:TimeValidationEntry):'draft'|'submitted'|'rejected'|null {
+ if(!(row.archived_at||row.status==='archived') || row.is_availability_row || !row.employee_id || !row.updated_at)return null;
+ const status=row.validation_manager_status;
+ return status==='draft'||status==='submitted'||status==='rejected'?status:null;
+}
+
+export function resourceTimeCanRestore(rows:readonly TimeValidationEntry[]) {
+ return rows.length>0 && rows.length<=timeValidationBatchLimit && rows.every(row=>resourceTimeRestorableStatus(row)!==null);
+}
+
+/** A legacy duplicate must never select an arbitrary row for a weekly edit.
+ * The detailed register remains available to inspect each original record. */
+export function resourceTimeEditorMatch<T extends {employee_id:string|null;canonical_project_id?:string|null;activity_type?:string|null;activity_date:string;archived_at?:string|null;status?:string|null}>(rows:readonly T[],employeeId:string,projectId:string|null,date:string){
+ const matches=rows.filter(row=>row.employee_id===employeeId&&(row.canonical_project_id??null)===projectId&&(projectId!==null||row.activity_type==='intercontract')&&row.activity_date===date&&!row.archived_at&&row.status!=='archived');
+ return {entry:matches.length===1?matches[0]:undefined,ambiguous:matches.length>1};
+}
+/** Legacy labels remain explicitly legacy; they never resolve a canonical UUID. */
+export function resourceTimeProjectKey(row:{canonical_project_id?:string|null;project_id?:string|null;project_number?:string|null;activity_type?:string|null}){
+ if(row.activity_type==='intercontract'&&!row.canonical_project_id&&!row.project_id)return 'activity:intercontract';
+ return row.canonical_project_id?`project:${row.canonical_project_id}`:row.project_id?`legacy:${row.project_id}`:row.project_number?`legacy-label:${row.project_number}`:`activity:${row.activity_type??'unclassified'}`;
+}
+
+/** One actual source: canonical Temps. Never add legacy project_time_entries.
+ * Legacy project_id references another master: only the explicit canonical link
+ * can attribute an actual to a delivery project. Missing hours remain unknown. */
+export function resourceTimeEntries(rows:readonly CanonicalTimeActivity[],measurementDate=new Date().toISOString().slice(0,10)):ResourceTimeEntry[] {
+ return rows.filter(row=>row.employee_id&&!row.archived_at&&row.validation_manager_status==='approved'&&row.manager_validated_at&&row.activity_date<=measurementDate&&row.manager_validated_at.slice(0,10)>=row.activity_date)
+  .map(row=>({employee_id:row.employee_id!,project_id:row.canonical_project_id??'',entry_date:row.activity_date,hours:row.total_hours??NaN,status:'manager_approved'}));
+}

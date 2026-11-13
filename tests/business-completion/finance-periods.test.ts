@@ -1,0 +1,108 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, financeProjectHref, readFinanceProjectScope, financeReceivable} from '../../src/lib/business/financePeriods.ts';
+
+test('finance consolidates the supplied scope and keeps the billing and production forecasts separate',()=>{
+ const atlas={period_start:'2026-10-01',production_amount:900,actual_cost:900,invoiced_amount:300,collected_amount:50,
+  outstanding:250,cash_outflow_amount:125,forecast_production_amount:1000,forecast_invoice_amount:350,invoice_due_date:'2026-11-01'};
+ const other={...atlas,period_start:'2026-11-01',outstanding:10,invoice_due_date:'2026-11-11'};
+ const all=summarizeFinancePeriods([atlas,other],'2026-11-11');
+ const filtered=summarizeFinancePeriods([atlas],'2026-11-11');
+ assert.equal(all.totals.outstanding,260);
+ assert.equal(filtered.totals.outstanding,250);
+ assert.equal(filtered.totals.overdue,250);
+ assert.equal(filtered.totals.undated,0);
+ assert.equal(filtered.months.length,1);
+ assert.equal(filtered.months[0].forecastInvoice,350);
+ assert.equal(filtered.months[0].forecastProduction,1000);
+ assert.equal(filtered.margin,0);
+ assert.equal(filtered.net,-75);
+});
+
+test('unknown finance totals, zero and collection exclusions have different meanings',()=>{
+ assert.equal(summarizeFinancePeriods([]).totals.outstanding,null);
+ const unknown=summarizeFinancePeriods([{period_start:'2026-10-01',collected_amount:0}]);
+ assert.equal(unknown.totals.collected,0);
+ assert.equal(unknown.net,null);
+ const amounts=summarizeFinancePeriods([
+  {period_start:'2026-10-01',outstanding:25,collection_status:'due',invoice_due_date:null},
+  {period_start:'2026-10-01',outstanding:30,collection_status:'written_off',invoice_due_date:'2026-09-01'},
+ ],'2026-11-11');
+ assert.equal(amounts.totals.undated,25);
+ assert.equal(amounts.totals.overdue,0);
+});
+
+test('finance requires server confirmation and preserves conflicts',()=>{
+ assert.equal(financialPeriodSaveError(false,undefined,'new-period'),null);
+ assert.match(financialPeriodSaveError(false,'23505',null)??'',/existe déjà/);
+ assert.match(financialPeriodSaveError(true,undefined,null)??'',/brouillon est conservé/);
+ assert.match(financialPeriodSaveError(true,'42501',null)??'',/droit/);
+});
+
+
+test('a visible legacy period starting mid-month also blocks a second creation',()=>{
+ const periods=[{project_id:'atlas',period_start:'2026-10-15'}];
+ assert.equal(financialMonthAlreadyRegistered(periods,'atlas','2026-10'),true);
+ assert.equal(financialMonthAlreadyRegistered(periods,'atlas','2026-11'),false);
+ assert.equal(financialMonthAlreadyRegistered(periods,'another','2026-10'),false);
+});
+
+test('Finance regroupe les dates valides sans exclure silencieusement des montants des totaux', () => {
+ const report = summarizeFinancePeriods([
+  {period_start:'2026-02-15', production_amount:0, actual_cost:10, invoiced_amount:0},
+  {period_start:'2026-02-30', production_amount:20, actual_cost:0},
+  {period_start:null, production_amount:30, actual_cost:5},
+ ]);
+ assert.equal(report.undatedPeriodCount,2);
+ assert.equal(report.totals.production,50);
+ assert.deepEqual(report.months.map(row=>[row.key,row.production,row.costs]),[['2026-02',0,10]]);
+ assert.deepEqual(financeSeriesCoverage(report.months,['production','collected']),{hasValues:true,hasGaps:true});
+ assert.deepEqual(financeSeriesCoverage(report.months,['collected']),{hasValues:false,hasGaps:true});
+ assert.deepEqual(financeSeriesCoverage(report.months,['invoiced']),{hasValues:true,hasGaps:false});
+ assert.deepEqual(financeSeriesCoverage([],['invoiced']),{hasValues:false,hasGaps:false});
+});
+
+test('Finance project scope persists without widening invalid or ambiguous requests',()=>{
+ const id='C2900000-0000-4000-8000-000000000001';
+ const href=financeProjectHref('qa demo',id);
+ assert.equal(href,'/qa%20demo/finance?finance_project='+id.toLowerCase());
+ assert.equal(financeProjectHref('qa demo','not-a-project'),null);
+ const search=new URL(href!, 'http://localhost').searchParams;
+ assert.deepEqual(readFinanceProjectScope(search),{id:id.toLowerCase()});
+ assert.equal(readFinanceProjectScope(new URLSearchParams()),null);
+ for(const value of ['finance_project=', 'finance_project=wrong', 'finance_project='+id+'&finance_project='+id]){
+  assert.deepEqual(readFinanceProjectScope(new URLSearchParams(value)),{id:null});
+ }
+});
+
+test('recouvrement exclut les périodes encaissées ou irrécouvrables dans le registre, les KPI et le graphique', () => {
+ const period_start = '2026-11-01';
+ const writtenOff = {period_start, outstanding_amount:300, collection_status:'written_off', invoice_due_date:'2026-11-01'};
+ const collected = {period_start, outstanding_amount:50, collection_status:'collected', invoice_due_date:null};
+ const open = {period_start, invoiced_amount:220, collected_amount:100, collection_status:'disputed', invoice_due_date:'2026-11-10'};
+ assert.equal(financeReceivable(writtenOff).outstanding,0);
+ assert.equal(financeReceivable(collected).outstanding,0);
+ assert.equal(financeReceivable(open).outstanding,120);
+ const result = summarizeFinancePeriods([writtenOff,collected,open],'2026-11-11');
+ assert.equal(result.totals.outstanding,120);
+ assert.equal(result.totals.overdue,120);
+ assert.equal(result.totals.undated,0);
+ assert.equal(result.months[0].outstanding,120);
+});
+
+test('recouvrement distingue les dates invalides, le jour d’échéance, le montant nul et le montant inconnu', () => {
+ const period_start = '2026-11-01';
+ const invalidDate = {period_start,outstanding_amount:75,invoice_due_date:'2026-02-30'};
+ const dueToday = {period_start,outstanding_amount:20,invoice_due_date:'2026-11-11'};
+ assert.equal(financeReceivable(invalidDate).dueDate,null);
+ const known = summarizeFinancePeriods([invalidDate,dueToday],'2026-11-11');
+ assert.equal(known.totals.outstanding,95);
+ assert.equal(known.totals.overdue,0);
+ assert.equal(known.totals.undated,75);
+ assert.equal(financeReceivable({invoiced_amount:0,collected_amount:0}).outstanding,0);
+ assert.equal(financeReceivable({invoiced_amount:10,collected_amount:null}).outstanding,null);
+ const incomplete = summarizeFinancePeriods([invalidDate,{period_start,invoice_due_date:'2026-11-01'}],'2026-11-11');
+ assert.equal(incomplete.totals.outstanding,null);
+ assert.equal(incomplete.totals.overdue,null);
+ assert.equal(incomplete.totals.undated,75);
+});

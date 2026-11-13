@@ -1,0 +1,16 @@
+import {GateTemplates} from './gates.ts';
+import {RaciRoles,ProcessBusinessDestinations,type BusinessProcess,processRaci,processGraph} from './processes.ts';
+export type ProcessVersion={id:string;family_id:string;organization_id:string;source_key:string;version:number;revision:number;status:'DRAFT'|'ACTIVE'|'RETIRED';content:BusinessProcess;created_by:string;published_by:string|null;effective_from:string|null;effective_to:string|null;canEdit:boolean;canPublish:boolean;canVersion:boolean};
+const text=(v:unknown,max=2000)=>typeof v==='string'&&Boolean(v.trim())&&v.length<=max;
+const list=(v:unknown)=>Array.isArray(v)&&v.length<=50&&v.every(item=>text(item,500));
+/** Mirrors the server contract; JSON is content, never permissions or live gate execution. */
+export function validateProcessDefinition(value:unknown):asserts value is BusinessProcess{
+ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('PROCESS_INVALID');const p=value as BusinessProcess;
+ if(!text(p.name,160)||!text(p.objective)||!text(p.trigger)||!text(p.owner,160)||!text(p.audit)||!text(p.responsibilities)||!['commerce','projects','documents','all'].includes(p.domain)||!Array.isArray(p.stages)||!p.stages.length||p.stages.length>50)throw Error('PROCESS_INVALID');
+ for(const key of ['prerequisites','roles','inputs','outputs','kpis','alerts','exceptions','canonicalObjects'] as const)if(!list(p[key]))throw Error('PROCESS_INVALID');
+ const ids=new Set<string>();for(const stage of p.stages){if(!stage||typeof stage!=='object'||Array.isArray(stage)||!/^[a-z][a-z0-9_-]{0,63}$/.test(stage.id)||ids.has(stage.id)||!text(stage.label,160)||!['step','gate','decision'].includes(stage.kind)||!list(stage.inputs)||!list(stage.outputs)||!list(stage.roles)||stage.gate&&!GateTemplates.some(g=>g.kind===stage.gate))throw Error('PROCESS_INVALID');for(const key of ['phase','objective','criteria','risks','onRefusal','businessLink']as const)if(stage[key]!==undefined&&(typeof stage[key]!=='string'||stage[key]!.length>2000))throw Error('PROCESS_INVALID');if(stage.businessLink&&!ProcessBusinessDestinations.some(d=>d.path===stage.businessLink))throw Error('PROCESS_INVALID');ids.add(stage.id);}
+ if(!Array.isArray(p.transitions)||p.transitions.length>150||p.transitions.some(e=>!e||typeof e!=='object'||!ids.has(e.from)||!ids.has(e.to)||e.from===e.to||!['forward','branch','loop'].includes(e.kind)||e.label!==undefined&&(typeof e.label!=='string'||e.label.length>500)))throw Error('PROCESS_INVALID');
+ if(!Array.isArray(p.raci)||p.raci.some(r=>!r||typeof r!=='object')||p.raci.length!==p.stages.length||new Set(p.raci.map(r=>r.id)).size!==p.raci.length)throw Error('PROCESS_RACI_INVALID');
+ for(const r of p.raci){if(!ids.has(r.id)||!r.assignments||Object.entries(r.assignments).some(([role,code])=>!RaciRoles.includes(role as typeof RaciRoles[number])||typeof code!=='string'||!['R','A','C','I'].includes(code))||Object.values(r.assignments).filter(c=>c==='A').length>1||!Object.values(r.assignments).includes('R'))throw Error('PROCESS_RACI_INVALID');}
+}
+export function editableProcess(p:BusinessProcess):BusinessProcess{const graph=processGraph(p);return {...p,stages:graph.nodes.map(n=>({...n.stage,phase:n.phase})),transitions:graph.edges,raci:graph.nodes.map(n=>processRaci(p).find(r=>r.id===n.id)??{id:n.id,label:n.label,assignments:{Expert:'R',Commercial:'A'}})};}

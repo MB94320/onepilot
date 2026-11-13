@@ -1,8 +1,24 @@
 "use client";
+import {pilotageAlertCoverage, pilotageFinanceCostCoverage, pilotageSourceCountComplete, pilotageSourceMetric, pilotageSourceState} from "@/lib/pilotage/sourceCoverage";
+import {pilotageEditorPayload,pilotagePercentInput,requirePilotageSavedRow} from "@/lib/pilotage/manualEditor";
+import {P6BusinessForm} from "@/components/p6/P6BusinessForm";
+import {pilotageFinancialSummary} from "@/lib/pilotage/financialSummary";
+import {financeSeriesCoverage} from "@/lib/business/financePeriods";
+import {p6MeasuredNumber} from "@/lib/p6-ui/formatters";
+import {pilotageMonthlyObjectiveMeasurements, pilotageObjectiveProgress} from "@/lib/pilotage/objectiveMeasurements";
+import {qualityPlanKpis} from "@/lib/business/qualityRecords";
+import {resourceStaffingDemandCoverage} from "@/lib/hr/resourceStaffing";
+import {deliveryIsOverdue} from "@/lib/business/deliveryDate";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useP6Tenant } from "@/components/p6/P6TenantContext";
+import { pilotageProjectDetailHref, pilotageProjectSourceModules, readPilotageProjectScope, pilotageRecordProjectIds, pilotageRowsForProject, type PilotageProjectScope } from "@/lib/pilotage/projectScope";
+import {commerceMetrics,commercialOutcome,commercialStageLabel,type CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
+import {readCompatibleAuditSummary} from '@/lib/projects/auditSummaryCompatibility';
 
 import { use, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, AlertTriangle, BarChart3, Bell, CalendarClock, CheckCircle2, CircleDollarSign, ClipboardList, Gauge, Plus, Search, SlidersHorizontal, Target, TrendingUp, X } from "lucide-react";
+import { Activity, AlertTriangle, BarChart3, Bell, CalendarClock, CheckCircle2, CircleDollarSign, ClipboardList, Gauge, Plus, Target, TrendingUp } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import {
@@ -11,12 +27,10 @@ import {
   HrColumnFilterMenu,
   HrInfo,
   HrMetricCard,
-  HrResetFilters,
   HrSectionCard,
   HrStatusBadge,
   hrCancelButtonClassName,
   hrInputClassName,
-  hrSaveButtonClassName,
   hrSelectClassName,
   hrStatusLabel,
   hrTableClassName,
@@ -25,9 +39,17 @@ import {
 import { ProjectAlertsPanel } from "@/components/projects/ProjectReferenceUi";
 import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
 import DataExportMenu, { type ExportColumn } from "@/components/ui/DataExportMenu";
-import PageHeader from "@/components/ui/PageHeader";
+import {P6ExportPolicyProvider} from "@/components/p6/P6ExportPolicy";
+import {P6Button,P6Drawer,P6EmptyState,P6FilterBar,P6PageHeader,P6PageShell} from "@/components/p6/P6Primitives";
+import {P6DateInput} from "@/components/p6/P6DateInput";
+import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
+import {P6WorkflowSelector} from "@/components/p6/P6LocalSectionSelect";
+import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import PageTutorial from "@/components/ui/PageTutorial";
 import { createClient } from "@/lib/supabase/client";
+import {requestPilotageAuthority} from "@/lib/pilotage/authorization";
+import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
+import {formatPilotageReportDate,formatPilotageReportMonth,formatPilotageReportPercent,getPilotageReportsCopy,pilotageReportFormError,pilotageReportFrequencyLabel,pilotageReportStatusLabel,pilotageReportTypeLabel} from "@/components/pilotage/pilotageReportsCopy";
 
 type AnyRow = Record<string, any>;
 type Mode = "dashboard" | "reports" | "objectives";
@@ -35,8 +57,8 @@ type Tab = "pilotage" | "analyses" | "alerts";
 type Column = { key: string; label: string; value: (row: AnyRow) => ReactNode; raw: (row: AnyRow) => unknown; width?: string };
 
 const supabase = createClient();
-const euro = (value: unknown) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(Number(value || 0));
-const percent = (value: unknown) => `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(Number(value || 0))} %`;
+const euro = (value: unknown) => value==null?"Non disponible":new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(Number(value || 0));
+const percent = (value: unknown) => value==null?"Non disponible":`${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(Number(value || 0))} %`;
 const date = (value: unknown) => value ? new Intl.DateTimeFormat("fr-FR").format(new Date(`${String(value).slice(0, 10)}T12:00:00`)) : "—";
 const month = (value: unknown) => value ? new Intl.DateTimeFormat("fr-FR", { month: "short", year: "2-digit" }).format(new Date(`${String(value).slice(0, 10)}T12:00:00`)) : "—";
 const text = (value: unknown) => String(value ?? "").trim();
@@ -56,29 +78,40 @@ function statusTone(value: unknown) {
   return "planned";
 }
 
-function ObjectiveHistoryChart({ objectives, measurements }: { objectives: AnyRow[]; measurements: AnyRow[] }) {
-  const objectiveMap = new Map(objectives.map((row) => [String(row.id), row]));
-  const monthly = new Map<string, AnyRow>();
-  measurements.forEach((measurement) => {
-    const objective = objectiveMap.get(String(measurement.objective_id));
-    if (!objective) return;
-    const key = String(measurement.measured_on || "").slice(0, 7);
-    if (!key) return;
-    const item = monthly.get(key) || { key, mois: month(`${key}-01`) };
-    item[objective.code] = Number(measurement.measured_value || 0);
-    monthly.set(key, item);
-  });
-  const data = [...monthly.values()].sort((left, right) => left.key.localeCompare(right.key));
-  const colors = ["#4f46e5", "#0ea5e9", "#10b981", "#f59e0b", "#fb7185", "#8b5cf6", "#14b8a6", "#64748b"];
-  const series = objectives.slice(0, 8).map((row, index) => ({ key: row.code, label: row.title, color: colors[index] }));
-  return <HrChartCard title="Trajectoire mensuelle des objectifs" description="Historique des mesures consolidées, utile pour distinguer une progression durable d’une valeur ponctuelle." exportConfig={{ type: "line", data, nameKey: "mois", series }}><ResponsiveContainer width="100%" height="100%"><LineChart data={data}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="mois" interval={0} /><YAxis /><Tooltip /><Legend />{series.map((item) => <Line key={item.key} dataKey={item.key} name={item.label} stroke={item.color} strokeWidth={2.5} connectNulls dot={{ r: 3 }} />)}</LineChart></ResponsiveContainer></HrChartCard>;
+function ObjectiveHistoryChart({ objectives, measurements, complete }: { objectives: AnyRow[]; measurements: AnyRow[]; complete: boolean }) {
+  const title = "Trajectoire mensuelle des objectifs";
+  const description = "Dernière mesure enregistrée de chaque mois pour les objectifs affichés.";
+  if (!complete) {
+    return <HrSectionCard icon={Target} title={title} description={description}>
+      <P6EmptyState title="Historique non disponible" description="La lecture des objectifs ou de leurs mesures est indisponible ou incomplète." />
+    </HrSectionCard>;
+  }
+  const colors = ["#4f46e5", "#0ea5e9", "#10b981", "#f59e0b", "#fb7185", "#8b5cf8", "#14b8a6", "#64748b"];
+  const chartObjectives = objectives.slice(0, 8);
+  const series = chartObjectives.map((row, index) => ({ key: row.code, label: row.title, color: colors[index] }));
+  const codes = new Map<string,string>(chartObjectives.map(row => [String(row.id), row.code]));
+  const data = pilotageMonthlyObjectiveMeasurements(codes, measurements).map(({key, values}) => ({
+    ...values, key, mois: month(`${key}-01`),
+  }));
+  if (!financeSeriesCoverage(data, series.map(item => item.key)).hasValues) {
+    return <HrSectionCard icon={Target} title={title} description={description}>
+      <P6EmptyState title="Aucune mesure exploitable" description="Les objectifs affichés ne contiennent aucune mesure datée et chiffrée." />
+    </HrSectionCard>;
+  }
+  return <HrChartCard title="Trajectoire mensuelle des objectifs" description={description} exportConfig={{ type: "line", data, nameKey: "mois", series }}>
+    <ResponsiveContainer width="100%" height="100%"><LineChart data={data}>
+      <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="mois" interval={0} /><YAxis /><Tooltip /><Legend />
+      {series.map(item => <Line key={item.key} dataKey={item.key} name={item.label} stroke={item.color} strokeWidth={2.5} dot={{ r: 3 }} />)}
+    </LineChart></ResponsiveContainer>
+  </HrChartCard>;
 }
-
 function priorityLabel(value: unknown) { return ({ low: "Faible", medium: "Moyenne", high: "Haute" } as Record<string, string>)[text(value)] || "Moyenne"; }
-function progress(row: AnyRow) {
-  const baseline = Number(row.baseline_value || 0); const current = Number(row.current_value || 0); const target = Number(row.target_value || 0); const delta = target - baseline;
-  if (!delta) return current >= target ? 100 : 0;
-  return Math.max(0, Math.min(100, ((current - baseline) / delta) * 100));
+function objectiveValues(row: AnyRow) {
+  const current = p6MeasuredNumber(row.current_value);
+  const target = p6MeasuredNumber(row.target_value);
+  const unit = text(row.unit);
+  const label = `${current?.toLocaleString("fr-FR") ?? "—"} / ${target?.toLocaleString("fr-FR") ?? "—"}`;
+  return unit ? `${label} ${unit}` : label;
 }
 
 async function resolveOrganization(orgId: string) {
@@ -89,163 +122,428 @@ async function resolveOrganization(orgId: string) {
   return result.data as AnyRow;
 }
 
-async function loadPilotage(orgId: string) {
+const financialPeriodSource = "project_financial_periods";
+const staffingSource = "project_staffing_project_overview";
+const exactReadSources = new Set([
+  financialPeriodSource, staffingSource, "project_projects", "hr_employees", "project_audits", "project_satisfaction_surveys",
+  "project_risks", "project_deliverables", "project_nonconformities", "project_actions",
+  "pilotage_objectives", "pilotage_reports", "pilotage_objective_measurements",
+]);
+const incompleteSourceMessage = {
+  partial: "Lecture limitée : le périmètre complet n’est pas disponible.",
+  unavailable: "La source est indisponible.",
+};
+
+async function loadPilotage(orgId: string, focus?: { scope: PilotageProjectScope; mode: Mode; allowedOrganizationId: string | null }) {
   const organization = await resolveOrganization(orgId);
-  const read = async (table: string, options: { archived?: boolean; order?: string } = {}) => {
-    const base = () => (supabase.from(table as never) as any).select("*").eq("organization_id", organization.id);
-    let result = options.archived === false ? await base().limit(1500) : await base().is("archived_at", null).limit(1500);
+  const unavailableSources:string[]=[];
+  const cappedSources:string[]=[];
+  const read = async (table: string, options: { archived?: boolean; order?: string; objectiveProjectId?: string } = {}) => {
+    const readPage = (withArchiveFilter: boolean) => {
+      const request = (columns: string) => {
+        let base = (supabase.from(table as never) as any)
+          .select(columns, exactReadSources.has(table) ? { count: "exact" } : undefined)
+          .eq("organization_id", organization.id);
+        if (options.objectiveProjectId) {
+          base = base.eq("source_entity_id", options.objectiveProjectId).in("source_module", [...pilotageProjectSourceModules]);
+        }
+        return (withArchiveFilter ? base.is("archived_at", null) : base).limit(1500);
+      };
+      return table === "project_audits" ? readCompatibleAuditSummary<AnyRow>(request) : request("*");
+    };
+    let result = await readPage(options.archived!==false);
     // Compatibilité avec les schémas historiques qui ne possèdent pas encore
     // archived_at : on conserve impérativement le filtre tenant puis on trie ici.
-    if (result.error && options.archived !== false) result = await base().limit(1500);
+    if (result.error && options.archived !== false && ['42703','PGRST204'].includes(result.error.code??'') && /\barchived_at\b/.test(result.error.message)) result = await readPage(false);
+    if(result.error)unavailableSources.push(table);
+    else if(exactReadSources.has(table) ? !pilotageSourceCountComplete(result.count,result.data?.length??0) : (result.data?.length??0)>=1500)cappedSources.push(table);
     const rows: AnyRow[] = result.error ? [] : (result.data || []);
     return options.order ? rows.sort((left, right) => String(right[options.order!] || "").localeCompare(String(left[options.order!] || ""), "fr", { numeric: true })) : rows;
   };
+  if (focus) {
+    let project: AnyRow | null = null;
+    if (focus.mode !== "dashboard" && focus.scope.projectId && focus.allowedOrganizationId === organization.id) {
+      const result = await supabase.from("project_projects").select("id,code,name")
+        .eq("organization_id", organization.id).eq("id", focus.scope.projectId).maybeSingle();
+      if (result.error) unavailableSources.push("project_projects");
+      else project = result.data;
+    }
+    const objectives = project && focus.mode === "objectives"
+      ? await read("pilotage_objectives", { order: "target_date", objectiveProjectId: project.id }) : [];
+    const reports = project && focus.mode === "reports"
+      ? await read("pilotage_reports", { order: "period_end" }) : [];
+    return {
+      organization, projects: project ? [project] : [], unavailableSources, cappedSources,
+      objectives: pilotageRowsForProject(objectives, "objectives", project?.id),
+      reports: pilotageRowsForProject(reports, "reports", project?.id),
+      objectiveMeasurements: [], financials: [], risks: [], nonconformities: [], deliverables: [],
+      prospects: [], staffing: [], actions: [], employees: [], absences: [], audits: [],
+      satisfaction: [], offers: [], orders: [],
+    };
+  }
+
+  async function readCommercialReporting(){
+    try{
+      const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/commerce/reporting`,{cache:'no-store'});
+      if(!response.ok){unavailableSources.push('commercial_opportunities');return [];}
+      const value=await response.json() as {rows:CommercialOpportunityMetric[];truncated:boolean};
+      if(value.truncated)cappedSources.push('commercial_opportunities');
+      return value.rows;
+    }catch{unavailableSources.push('commercial_opportunities');return [];}
+  }
   const [objectives, reports, objectiveMeasurements, projects, financials, risks, nonconformities, deliverables, prospects, staffing, actions, employees, absences, audits, satisfaction, offers, orders] = await Promise.all([
     read("pilotage_objectives", { order: "target_date" }), read("pilotage_reports", { order: "period_end" }),
     read("pilotage_objective_measurements", { archived: false, order: "measured_on" }),
-    read("project_projects", { order: "code" }), read("project_financial_periods", { order: "period_start" }),
+    read("project_projects", { order: "code" }), read(financialPeriodSource, { order: "period_start" }),
     read("project_risks", { order: "review_date" }), read("project_nonconformities", { order: "due_date" }),
-    read("project_deliverables", { order: "planned_date" }), read("prospects", { archived: false, order: "created_at" }),
-    read("project_staffing_project_overview", { archived: false }), read("project_actions", { order: "due_date" }),
+    read("project_deliverables", { order: "planned_date" }), readCommercialReporting(),
+    read(staffingSource, { archived: false }), read("project_actions", { order: "due_date" }),
     read("hr_employees", { archived: false }), read("hr_absence_requests", { archived: false }),
     read("project_audits", { order: "audit_date" }), read("project_satisfaction_surveys", { order: "survey_month" }),
     read("offres", { archived: false }), read("commandes", { archived: false }),
   ]);
-  return { organization, objectives, reports, objectiveMeasurements, projects, financials, risks, nonconformities, deliverables, prospects, staffing, actions, employees, absences, audits, satisfaction, offers, orders };
+  return { organization, objectives, reports, objectiveMeasurements, projects, financials, risks, nonconformities, deliverables, prospects, staffing, actions, employees, absences, audits, satisfaction, offers, orders,unavailableSources,cappedSources };
 }
 
 const emptyObjective = { title: "", description: "", strategic_axis: "performance", status: "open", priority: "medium", owner_name: "", start_date: "", target_date: "", baseline_value: "0", current_value: "0", target_value: "100", unit: "%", confidence_percent: "60", management_comment: "" };
 const emptyReport = { title: "", report_type: "executive", frequency: "monthly", status: "planned", owner_name: "", period_start: "", period_end: "", reliability_percent: "60", executive_summary: "", decisions: "", recommended_actions: "" };
 
 export default function PilotageModulePage({ params, mode }: { params: Promise<{ orgId: string }>; mode: Mode }) {
-  const { orgId } = use(params); const page = config[mode]; const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: ["pilotage-v13", orgId], queryFn: () => loadPilotage(orgId) });
-  const [tab, setTab] = useState<Tab>("pilotage"); const [view, setView] = useState<"cards" | "table">("cards");
+  const { orgId } = use(params); const language=useP6SelectorLanguage(); const reportCopy=getPilotageReportsCopy(language); const page = mode === "reports" ? reportCopy.page : config[mode]; const queryClient = useQueryClient();
+  const { active, allowedModules } = useP6Tenant();
+  const projectScope = readPilotageProjectScope(useSearchParams());
+  const allowedOrganizationId = allowedModules.includes("projects") ? active?.id ?? null : null;
+  const focus = projectScope ? { scope: projectScope, mode, allowedOrganizationId } : undefined;
+  const pilotageQueryKey = ["pilotage-v13", orgId];
+  const query = useQuery({
+    queryKey: focus ? [...pilotageQueryKey, "project", focus] : pilotageQueryKey,
+    queryFn: () => loadPilotage(orgId, focus),
+  });
+  const authority=useQuery({
+    queryKey:['pilotage-authority',orgId,mode],
+    queryFn:()=>requestPilotageAuthority(orgId,mode),
+    retry:false,
+  });
+  const canWrite=authority.data?.canWrite===true&&!authority.error;
+  const canExport=authority.data?.canExport===true&&!authority.error;
+  const authorizeWrite=async()=>{await requestPilotageAuthority(orgId,mode,'write');};
+  const authorizeExport=async()=>{await requestPilotageAuthority(orgId,mode,'export');};
+  const authorizeRead=async()=>{await requestPilotageAuthority(orgId,mode,'read');};
+  const [workspace,setWorkspace]=useWorkspaceQuery<{pilotage_view:Tab;pilotage_project:string}>({pilotage_view:"pilotage",pilotage_project:""});
+  const tab:Tab=!focus&&(workspace.pilotage_view==="analyses"||workspace.pilotage_view==="alerts")?workspace.pilotage_view:"pilotage";
+  const [view, setView] = useState<"cards" | "table">("cards");
   const [search, setSearch] = useState(""); const [status, setStatus] = useState(""); const [owner, setOwner] = useState(""); const [axis, setAxis] = useState(""); const [end, setEnd] = useState("");
   const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({}); const [selected, setSelected] = useState<AnyRow | null>(null); const [editing, setEditing] = useState<AnyRow | null>(null); const [formOpen, setFormOpen] = useState(false);
-  const [form, setForm] = useState<AnyRow>(mode === "reports" ? emptyReport : emptyObjective); const tableRef = useRef<HTMLElement | null>(null);
+  const [form, setForm] = useState<AnyRow>(mode === "reports" ? emptyReport : emptyObjective); const [initialForm,setInitialForm]=useState<AnyRow>(form); const tableRef = useRef<HTMLElement | null>(null);
   const data = query.data;
+  const financialSource = pilotageSourceState(data, [financialPeriodSource]);
+  const objectivesSource = pilotageSourceState(data, ["pilotage_objectives"]);
+  const reportsSource = pilotageSourceState(data, ["pilotage_reports"]);
+  const projectsSource = pilotageSourceState(data, ["project_projects"]);
+  const auditsSource = pilotageSourceState(data, ["project_audits"]);
+  const commerceSource = pilotageSourceState(data, ["commercial_opportunities"]);
+  const financialCostCoverage = useMemo(() => pilotageFinanceCostCoverage(financialSource,data?.financials ?? []),[data?.financials,financialSource]);
+  const activeObjectiveCount = pilotageSourceMetric(objectivesSource, () =>
+    (data?.objectives ?? []).filter(row => !["completed", "cancelled"].includes(row.status)).length);
+  const publishedReportCount = pilotageSourceMetric(reportsSource, () =>
+    (data?.reports ?? []).filter(row => row.status === "published").length);
+  const auditCount = pilotageSourceMetric(auditsSource, () => data?.audits.length ?? 0);
+  const financialSummary = useMemo(() => pilotageFinancialSummary(data?.financials ?? [], financialCostCoverage.state), [data?.financials, financialCostCoverage.state]);
+  const today = new Date().toISOString().slice(0, 10);
+  const actionKpis=useMemo(()=>qualityPlanKpis([],data?.actions??[],[],today).actions,[data?.actions,today]);
+  const actionKpiDescription=pilotageAlertCoverage(data,["project_actions"]).complete
+    ? `${actionKpis.late} en retard · ${actionKpis.withoutDeadline} sans échéance`
+    : "Source indisponible ou lecture limitée.";
+  const staffingComplete = pilotageAlertCoverage(data,[staffingSource]).complete;
+  const demandCoverage = useMemo(() => resourceStaffingDemandCoverage((data?.staffing ?? []).map((row: AnyRow) => ({
+    staffing_need_count: row.staffing_need_count ?? 0,
+    requested_hours: row.requested_hours ?? null,
+    assigned_hours: row.assigned_hours ?? null,
+    remaining_to_staff_hours: row.remaining_to_staff_hours ?? null,
+  }))), [data?.staffing]);
+  const staffingCoverage = staffingComplete && demandCoverage.coverage !== null ? 100 * demandCoverage.coverage : null;
+  const staffingDescription = !staffingComplete ? "Source Staffing indisponible ou lecture limitée."
+    : staffingCoverage === null ? "Aucun besoin de projet comparable dans la source Staffing."
+      : demandCoverage.coveredProjects + " projet(s) comparable(s) sur " + demandCoverage.totalProjects + " lus · heures affectées / heures demandées.";
   const dashboardRows = useMemo<AnyRow[]>(() => {
     if (!data) return [];
-    const today = new Date().toISOString().slice(0, 10);
     const activeProjects = data.projects.filter((row: AnyRow) => ["open", "active", "in_progress", "blocked"].includes(row.status));
-    const activeProspects = data.prospects.filter((row: AnyRow) => !["won", "lost", "gagné", "perdu", "NoGo", "nogo"].includes(row.status || row.statut));
-    const commercialValue = activeProspects.reduce((sum: number, row: AnyRow) => sum + (row["ca_estime_k€"] != null ? Number(row["ca_estime_k€"] || 0) * 1000 : Number(row.montant || row.amount || 0)) * Number(row.probabilite_gain || row.probability || 0) / 100, 0);
-    const production = data.financials.reduce((sum: number, row: AnyRow) => sum + Number(row.production_amount || 0), 0);
-    const cost = data.financials.reduce((sum: number, row: AnyRow) => sum + Number(row.actual_cost || 0), 0);
-    const margin = production ? (production - cost) / production * 100 : 0;
-    const criticalRisks = data.risks.filter((row: AnyRow) => Number(row.inherent_score || Number(row.probability || 0) * Number(row.impact || 0)) >= 12 && !["closed", "completed"].includes(row.status)).length;
-    const lateDeliverables = data.deliverables.filter((row: AnyRow) => !["accepted", "cancelled", "delivered"].includes(row.status) && String(row.replanned_date || row.planned_date || "") < today).length;
-    const openActions = data.actions.filter((row: AnyRow) => !["closed", "completed", "cancelled", "archived"].includes(row.status));
-    const overdueActions = openActions.filter((row: AnyRow) => String(row.replanned_due_date || row.due_date || "") < today).length;
+    const activeProspects = data.prospects.filter((row: AnyRow) => (row.currency??'EUR')==='EUR'&&!['archived','cancelled'].includes(String(row.status).toLowerCase())&&commercialOutcome(row)===null);
+    const canonicalCommerce=commerceMetrics(data.prospects as CommercialOpportunityMetric[],[]);
+    const commercialValue = data.unavailableSources.includes('commercial_opportunities')?null:canonicalCommerce.weighted;
+    const {production,cost,margin}=financialSummary;
     const activeEmployees = data.employees.filter((row: AnyRow) => row.is_active !== false).length;
-    const staffingCoverage = data.staffing.length ? data.staffing.reduce((sum: number, row: AnyRow) => sum + Number(row.coverage_percent || row.staffing_coverage_percent || row.capacity_coverage_percent || 0), 0) / data.staffing.length : 0;
-    const auditScore = data.audits.length ? data.audits.reduce((sum: number, row: AnyRow) => sum + Number(row.global_score_percent || row.score_percent || row.conformity_percent || 0), 0) / data.audits.length : 0;
-    const satisfaction = data.satisfaction.length ? data.satisfaction.reduce((sum: number, row: AnyRow) => sum + Number(row.overall_score || row.global_score || row.average_score || 0), 0) / data.satisfaction.length : 0;
-    const row = (code: string, title: string, axis: string, value: number, target: number, unit: string, owner: string, confidence: number, status: string, comment: string) => ({ id: code, code, title, strategic_axis: axis, metric_value: value, current_value: value, baseline_value: 0, target_value: target, unit, owner_name: owner, confidence_percent: confidence, status, priority: status === "blocked" ? "high" : status === "in_progress" ? "medium" : "low", target_date: `${new Date().getFullYear()}-12-31`, management_comment: comment });
+    // Different historical questionnaires are not a comparable mean. Count the
+    // readable audit records; detail scores remain in the canonical Quality view.
+    const auditScore = data.unavailableSources.includes('project_audits')?null:data.audits.length;
+    const satisfactionValues = data.satisfaction.map(item =>
+      p6MeasuredNumber(item.overall_score) ?? p6MeasuredNumber(item.global_score) ?? p6MeasuredNumber(item.average_score));
+    const satisfaction = satisfactionValues.length && satisfactionValues.every(value => value !== null)
+      ? satisfactionValues.reduce<number>((sum, value) => sum + (value ?? 0), 0) / satisfactionValues.length
+      : null;
+    const row = (code: string, title: string, axis: string, value: number|null, unit: string, owner: string, status: string, comment: string) => ({ id: code, code, title, strategic_axis: axis, metric_value: value, current_value: value, baseline_value: null, target_value: null, unit, owner_name: owner, confidence_percent: null, status, priority: status === "blocked" ? "high" : status === "in_progress" ? "medium" : "low", target_date: null, management_comment: comment });
     return [
-      row("KPI-COM", "CA commercial pondéré", "Commerce", commercialValue, Math.max(commercialValue, 1), "€", "Direction commerciale", activeProspects.length ? 82 : 60, activeProspects.length ? "in_progress" : "planned", `${activeProspects.length} opportunité(s) active(s) ; valeur calculée depuis les probabilités commerciales.`),
-      row("KPI-PRJ", "Projets actifs", "Projets", activeProjects.length, Math.max(data.projects.length, 1), "projets", "Direction des projets", 92, activeProjects.some((item: AnyRow) => item.status === "blocked") ? "blocked" : "in_progress", `${activeProjects.length} projet(s) en exécution sur ${data.projects.length}.`),
-      row("KPI-RH", "Ressources actives", "Ressources humaines", activeEmployees, Math.max(activeEmployees, 1), "ressources", "Direction RH", 90, "completed", "Effectif actif disponible dans le tenant courant."),
-      row("KPI-CAP", "Couverture du plan de charge", "Ressources humaines", staffingCoverage, 100, "%", "Staffing & capacité", data.staffing.length ? 84 : 45, staffingCoverage < 80 ? "blocked" : staffingCoverage < 95 ? "in_progress" : "completed", "Rapprochement automatique des affectations et besoins projets."),
-      row("KPI-QUA", "Score moyen des audits", "Qualité", auditScore, 80, "%", "Direction qualité", data.audits.length ? 88 : 45, auditScore && auditScore < 65 ? "blocked" : auditScore && auditScore < 80 ? "in_progress" : "completed", `${data.audits.length} audit(s), ${criticalRisks} risque(s) critique(s) et ${lateDeliverables} livrable(s) en retard.`),
-      row("KPI-FIN", "Marge consolidée", "Finance", margin, 24, "%", "Direction financière", data.financials.length ? 91 : 45, margin < 10 ? "blocked" : margin < 20 ? "in_progress" : "completed", `${euro(production)} de production et ${euro(cost)} de coûts.`),
-      row("KPI-ACT", "Actions ouvertes", "Actions", openActions.length, Math.max(openActions.length, 1), "actions", "PMO", 87, overdueActions ? "blocked" : openActions.length ? "in_progress" : "completed", `${overdueActions} action(s) échue(s) à arbitrer.`),
-      row("KPI-SAT", "Satisfaction client", "Performance", satisfaction, 5, "/ 5", "Direction clients", data.satisfaction.length ? 85 : 45, satisfaction && satisfaction < 3 ? "blocked" : satisfaction && satisfaction < 4 ? "in_progress" : "completed", `${data.satisfaction.length} mesure(s) de satisfaction consolidée(s).`),
-    ];
-  }, [data]);
+      row("KPI-COM", "Pipeline commercial pondéré (EUR)", "Commerce", commercialValue, "€", "Direction commerciale", activeProspects.length ? "in_progress" : "planned", `${activeProspects.length} opportunité(s) active(s) ; valeur calculée depuis les probabilités commerciales.`),
+      row("KPI-PRJ", "Projets actifs", "Projets", activeProjects.length, "projets", "Direction des projets", activeProjects.some((item: AnyRow) => item.status === "blocked") ? "blocked" : "in_progress", `${activeProjects.length} projet(s) en exécution sur ${data.projects.length}.`),
+      row("KPI-RH", "Ressources actives", "Ressources humaines", activeEmployees, "ressources", "Direction RH", "completed", "Effectif actif disponible dans le tenant courant."),
+      row("KPI-CAP", "Couverture des besoins projets", "Ressources humaines", staffingCoverage, "%", "Staffing & capacité", staffingCoverage===null?"planned":staffingCoverage < 80 ? "blocked" : staffingCoverage < 95 ? "in_progress" : "completed", staffingDescription),
+      row("KPI-QUA", "Audits suivis", "Qualité", auditScore, "audits", "Direction qualité", "planned", "Audits accessibles ; aucun score moyen entre référentiels ou résultats historiques incompatibles."),
+      row("KPI-FIN", "Marge consolidée", "Finance", margin, "%", "Direction financière", margin===null ? "planned" : margin < 10 ? "blocked" : margin < 20 ? "in_progress" : "completed", `${euro(production)} de production et ${euro(cost)} de coût total ; achats et frais constituent sa ventilation.`),
+      row("KPI-ACT", "Actions ouvertes", "Actions", actionKpis.open, "actions", "PMO", actionKpis.late ? "blocked" : actionKpis.open ? "in_progress" : "completed", actionKpiDescription),
+      row("KPI-SAT", "Satisfaction client", "Performance", satisfaction, "/ 5", "Direction clients", satisfaction === null ? "planned" : satisfaction < 3 ? "blocked" : satisfaction < 4 ? "in_progress" : "completed", `${data.satisfaction.length} mesure(s) de satisfaction consolidée(s).`),
+    ].map(item=>{
+      const dependencies:Record<string,string[]>={'KPI-COM':['commercial_opportunities'],'KPI-PRJ':['project_projects'],'KPI-RH':['hr_employees'],'KPI-CAP':['project_staffing_project_overview'],'KPI-QUA':['project_audits'],'KPI-FIN':['project_financial_periods'],'KPI-ACT':['project_actions'],'KPI-SAT':['project_satisfaction_surveys']};
+      const state = item.code==="KPI-FIN"?financialCostCoverage.state:pilotageSourceState(data, dependencies[item.code] ?? []);
+      return state === "complete" ? item : {
+        ...item, current_value: null, metric_value: null, status: "planned", priority: "low",
+        management_comment: incompleteSourceMessage[state],
+      };
+    });
+  }, [data,financialSummary,financialCostCoverage.state,actionKpis,actionKpiDescription,staffingCoverage,staffingDescription]);
   const rows: AnyRow[] = mode === "reports" ? data?.reports || [] : mode === "objectives" ? data?.objectives || [] : dashboardRows;
+  const projectsVisible = allowedOrganizationId && allowedOrganizationId === data?.organization.id ? data.projects : [];
+  const focusedProject = focus ? projectsVisible[0] : undefined;
+  const focusedProjectHref = focusedProject ? pilotageProjectDetailHref(orgId, focusedProject.id) : null;
+  const selectedInScope = selected ? rows.find((row) => row.id === selected.id) : undefined;
+  const selectedProjectIds = selectedInScope && mode !== "dashboard" ? pilotageRecordProjectIds(mode, selectedInScope) : [];
+  const selectedProjects = projectsVisible.filter((project) => selectedProjectIds.includes(project.id));
+  const canShowForm = formOpen && (!focus || Boolean(editing && rows.some((row) => row.id === editing.id)));
 
   const columns: Column[] = useMemo(() => mode === "dashboard" ? [
     { key: "code", label: "Indicateur", value: (row) => row.code, raw: (row) => row.code },
     { key: "title", label: "KPI consolidé", value: (row) => row.title, raw: (row) => row.title, width: "min-w-72" },
     { key: "axis", label: "Module source", value: (row) => row.strategic_axis, raw: (row) => row.strategic_axis },
-    { key: "value", label: "Valeur", value: (row) => row.unit === "€" ? euro(row.current_value) : `${Number(row.current_value || 0).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} ${row.unit}`, raw: (row) => row.current_value },
-    { key: "target", label: "Référence", value: (row) => row.unit === "€" ? euro(row.target_value) : `${Number(row.target_value || 0).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} ${row.unit}`, raw: (row) => row.target_value },
+    { key: "value", label: "Valeur", value: (row) => row.current_value==null?"Non disponible":row.unit === "€" ? euro(row.current_value) : `${Number(row.current_value).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} ${row.unit}`, raw: (row) => row.current_value },
+    { key: "target", label: "Référence", value: (row) => row.target_value==null?"Non configurée":row.unit === "€" ? euro(row.target_value) : `${Number(row.target_value).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} ${row.unit}`, raw: (row) => row.target_value },
     { key: "owner", label: "Responsable", value: (row) => row.owner_name, raw: (row) => row.owner_name },
     { key: "confidence", label: "Fiabilité", value: (row) => percent(row.confidence_percent), raw: (row) => percent(row.confidence_percent) },
     { key: "status", label: "Situation", value: (row) => <HrStatusBadge status={row.status} />, raw: (row) => hrStatusLabel(row.status) },
   ] : mode === "reports" ? [
-    { key: "code", label: "N° rapport", value: (row) => row.code, raw: (row) => row.code },
-    { key: "title", label: "Rapport", value: (row) => row.title, raw: (row) => row.title, width: "min-w-72" },
-    { key: "type", label: "Type", value: (row) => row.report_type || "Exécutif", raw: (row) => row.report_type || "Exécutif" },
-    { key: "frequency", label: "Fréquence", value: (row) => ({ weekly: "Hebdomadaire", monthly: "Mensuelle", quarterly: "Trimestrielle", annual: "Annuelle", on_demand: "À la demande" } as AnyRow)[row.frequency] || row.frequency, raw: (row) => ({ weekly: "Hebdomadaire", monthly: "Mensuelle", quarterly: "Trimestrielle", annual: "Annuelle", on_demand: "À la demande" } as AnyRow)[row.frequency] || row.frequency },
-    { key: "period", label: "Période", value: (row) => `${date(row.period_start)} → ${date(row.period_end)}`, raw: (row) => `${date(row.period_start)} → ${date(row.period_end)}` },
-    { key: "owner", label: "Responsable", value: (row) => row.owner_name || "Non affecté", raw: (row) => row.owner_name || "Non affecté" },
-    { key: "reliability", label: "Fiabilité", value: (row) => percent(row.reliability_percent), raw: (row) => percent(row.reliability_percent) },
-    { key: "status", label: "Statut", value: (row) => <HrStatusBadge status={row.status} />, raw: (row) => hrStatusLabel(row.status) },
+    { key: "code", label: reportCopy.columns.code, value: (row) => row.code, raw: (row) => row.code },
+    { key: "title", label: reportCopy.columns.title, value: (row) => row.title, raw: (row) => row.title, width: "min-w-72" },
+    { key: "type", label: reportCopy.columns.type, value: (row) => pilotageReportTypeLabel(row.report_type,language), raw: (row) => pilotageReportTypeLabel(row.report_type,language) },
+    { key: "frequency", label: reportCopy.columns.frequency, value: (row) => pilotageReportFrequencyLabel(row.frequency,language), raw: (row) => pilotageReportFrequencyLabel(row.frequency,language) },
+    { key: "period", label: reportCopy.columns.period, value: (row) => `${formatPilotageReportDate(row.period_start,language)} → ${formatPilotageReportDate(row.period_end,language)}`, raw: (row) => `${formatPilotageReportDate(row.period_start,language)} → ${formatPilotageReportDate(row.period_end,language)}` },
+    { key: "owner", label: reportCopy.columns.owner, value: (row) => row.owner_name || reportCopy.common.unassigned, raw: (row) => row.owner_name || reportCopy.common.unassigned },
+    { key: "reliability", label: reportCopy.columns.reliability, value: (row) => formatPilotageReportPercent(row.reliability_percent,language), raw: (row) => formatPilotageReportPercent(row.reliability_percent,language) },
+    { key: "status", label: reportCopy.columns.status, value: (row) => <HrStatusBadge status={row.status} label={pilotageReportStatusLabel(row.status,language)} />, raw: (row) => pilotageReportStatusLabel(row.status,language) },
   ] : [
     { key: "code", label: "N° objectif", value: (row) => row.code, raw: (row) => row.code },
     { key: "title", label: "Objectif", value: (row) => row.title, raw: (row) => row.title, width: "min-w-72" },
     { key: "axis", label: "Axe", value: (row) => row.strategic_axis, raw: (row) => row.strategic_axis },
     { key: "owner", label: "Responsable", value: (row) => row.owner_name || "Non affecté", raw: (row) => row.owner_name || "Non affecté" },
     { key: "priority", label: "Priorité", value: (row) => <HrStatusBadge status={row.priority === "high" ? "blocked" : row.priority === "medium" ? "in_progress" : "planned"} label={priorityLabel(row.priority)} />, raw: (row) => priorityLabel(row.priority) },
-    { key: "current", label: "Réalisé / cible", value: (row) => `${Number(row.current_value || 0).toLocaleString("fr-FR")} / ${Number(row.target_value || 0).toLocaleString("fr-FR")} ${row.unit || ""}`, raw: (row) => `${row.current_value}/${row.target_value} ${row.unit || ""}` },
-    { key: "progress", label: "Progression", value: (row) => percent(progress(row)), raw: (row) => percent(progress(row)) },
+    { key: "current", label: "Réalisé / cible", value: objectiveValues, raw: objectiveValues },
+    { key: "progress", label: "Progression", value: (row) => percent(pilotageObjectiveProgress(row)), raw: (row) => percent(pilotageObjectiveProgress(row)) },
     { key: "date", label: "Échéance", value: (row) => date(row.target_date), raw: (row) => date(row.target_date) },
     { key: "confidence", label: "Confiance", value: (row) => percent(row.confidence_percent), raw: (row) => percent(row.confidence_percent) },
     { key: "status", label: "Statut", value: (row) => <HrStatusBadge status={row.status} />, raw: (row) => hrStatusLabel(row.status) },
-  ], [mode]);
+  ], [language,mode,reportCopy]);
   const valueFor = (row: AnyRow, column: Column) => String(column.raw(row) ?? "—");
   const visibleRows = rows.filter((row) => { const haystack = columns.map((column) => valueFor(row, column)).join(" ").toLocaleLowerCase("fr"); const rowEnd = String(row.target_date || row.period_end || "").slice(0, 10); return (!search || haystack.includes(search.toLocaleLowerCase("fr"))) && (!status || row.status === status) && (!owner || row.owner_name === owner) && (!axis || row.strategic_axis === axis) && (!end || !rowEnd || rowEnd <= end) && columns.every((column) => !columnFilters[column.key]?.length || columnFilters[column.key].includes(valueFor(row, column))); });
   const statuses: string[] = Array.from(new Set<string>(rows.map((row) => text(row.status)).filter(Boolean))).sort();
   const owners: string[] = Array.from(new Set<string>(rows.map((row) => text(row.owner_name)).filter(Boolean))).sort((a, b) => a.localeCompare(b, "fr"));
-  const axes: string[] = Array.from(new Set<string>((data?.objectives || []).map((row: AnyRow) => text(row.strategic_axis)).filter(Boolean))).sort((a, b) => a.localeCompare(b, "fr"));
+  const axes: string[] = Array.from(new Set<string>((focus ? mode === "objectives" ? rows : [] : data?.objectives || []).map((row: AnyRow) => text(row.strategic_axis)).filter(Boolean))).sort((a, b) => a.localeCompare(b, "fr"));
   const filtersActive = Boolean(search || status || owner || axis || end || Object.values(columnFilters).some((values) => values.length));
   const resetFilters = () => { setSearch(""); setStatus(""); setOwner(""); setAxis(""); setEnd(""); setColumnFilters({}); };
   const exportColumns: ExportColumn<AnyRow>[] = columns.map((column) => ({ key: column.key, label: column.label, value: (row) => valueFor(row, column) }));
 
-  const financialSeries = useMemo(() => { const map = new Map<string, AnyRow>(); (data?.financials || []).forEach((row: AnyRow) => { const key = String(row.period_start || "").slice(0, 7); if (!key) return; const item = map.get(key) || { key, month: month(row.period_start), production: 0, cost: 0, invoiced: 0, collected: 0 }; item.production += Number(row.production_amount || 0); item.cost += Number(row.actual_cost || 0); item.invoiced += Number(row.invoiced_amount || 0); item.collected += Number(row.collected_amount || 0); item.margin = item.production ? (item.production - item.cost) / item.production * 100 : 0; map.set(key, item); }); return [...map.values()].sort((a, b) => a.key.localeCompare(b.key)); }, [data?.financials]);
-  const objectiveSeries = (mode === "dashboard" ? dashboardRows : data?.objectives || []).map((row: AnyRow) => ({ name: row.title, progression: progress(row), confiance: Number(row.confidence_percent || 0) }));
-  const projectSeries = useMemo(() => { const map = new Map<string, number>(); (data?.projects || []).forEach((row: AnyRow) => { const key = hrStatusLabel(row.status); map.set(key, (map.get(key) || 0) + 1); }); return [...map].map(([name, value]) => ({ name, value })); }, [data?.projects]);
-  const totalProduction = financialSeries.reduce((sum, row) => sum + row.production, 0); const totalCost = financialSeries.reduce((sum, row) => sum + row.cost, 0); const marginRate = totalProduction ? (totalProduction - totalCost) / totalProduction * 100 : 0;
+  const financialSeries = financialSummary.months.map(({key, production, costs, invoiced, collected}) => ({
+    month: mode==="reports"?formatPilotageReportMonth(key+"-01",language):month(key + "-01"), production, costs, invoiced, collected,
+  }));
+  const financialChartSeries = [
+    { key: "production", label: mode==="reports"?reportCopy.analysis.series.production:"Production", color: "#4f46e5" },
+    { key: "costs", label: mode==="reports"?reportCopy.analysis.series.costs:"Coût total", color: "#fb7185" },
+    { key: "invoiced", label: mode==="reports"?reportCopy.analysis.series.invoiced:"Facturé", color: "#f59e0b" },
+    { key: "collected", label: mode==="reports"?reportCopy.analysis.series.collected:"Encaissé", color: "#10b981" },
+  ];
+  const financeChartCoverage = financeSeriesCoverage(financialSeries, financialChartSeries.map(series => series.key));
+  const financialChartMessage = financialSummary.status === "partial" ? (mode==="reports"?reportCopy.analysis.financePartial:"La lecture de la source Finance est incomplète.")
+    : financialSummary.status === "unavailable" ? (mode==="reports"?reportCopy.analysis.financeUnavailable:"La source Finance est indisponible.")
+    : financialSummary.status === "empty" ? (mode==="reports"?reportCopy.analysis.financeEmpty:"Aucune période financière accessible.")
+    : financialSeries.length === 0 ? (mode==="reports"?reportCopy.analysis.financeUndatedOnly:"Aucune période financière avec une date exploitable.")
+    : (mode==="reports"?reportCopy.analysis.financeNoAmount:"Aucun montant mensuel renseigné pour ces mesures.");
+  const financialChartDescription = [
+    mode==="reports"?reportCopy.analysis.financeDescription:"Trajectoire financière mensuelle des projets accessibles.",
+    mode==="reports"?reportCopy.analysis.financeCostRule:"Le coût total canonique est rapproché de sa ventilation achats + notes de frais, sans double comptage.",
+    mode==="reports"?reportCopy.analysis.financeForecastRule:"ETC et EAC portefeuille utilisent uniquement la dernière période datée de chaque projet.",
+    financialSummary.forecastExcludedPeriodCount ? (mode==="reports"?reportCopy.analysis.financeExcluded:"Prévision du portefeuille indisponible : au moins une période financière est sans date valide ou sans projet identifiable.") : "",
+    financialSummary.forecastIncompleteProjectCount ? (mode==="reports"?reportCopy.analysis.financeForecastIncomplete:"Au moins un projet ne dispose pas de toutes les mesures nécessaires à sa prévision.") : "",
+    financialCostCoverage.variance ? (mode==="reports"?reportCopy.analysis.financeVariance(financialCostCoverage.variance):financialCostCoverage.variance + " période(s) avec écart entre coût total et ventilation.") : "",
+    financialCostCoverage.incomplete ? (mode==="reports"?reportCopy.analysis.financeIncomplete(financialCostCoverage.incomplete):financialCostCoverage.incomplete + " période(s) sans coût total enregistré.") : "",
+    financialSummary.undatedPeriodCount ? (mode==="reports"?reportCopy.analysis.financeUndated(financialSummary.undatedPeriodCount):"Périodes hors graphique pour date absente ou invalide : " + financialSummary.undatedPeriodCount + ".") : "",
+    financeChartCoverage.hasGaps ? (mode==="reports"?reportCopy.analysis.financeGaps:"Les montants non renseignés apparaissent comme des valeurs manquantes.") : "",
+  ].filter(Boolean).join(" ");
+  const objectiveHistoryCoverage = pilotageAlertCoverage(data, ["pilotage_objectives", "pilotage_objective_measurements"]);
+  const objectiveSeries = pilotageSourceMetric(objectivesSource, () => (data?.objectives ?? []).map(row => ({
+    name: row.title, progression: pilotageObjectiveProgress(row), confiance: p6MeasuredNumber(row.confidence_percent),
+  }))) ?? [];
+  const objectiveSeriesHasValues = objectiveSeries.some(row => row.progression !== null || row.confiance !== null);
+  const projectSeries = useMemo(() => {
+    if (projectsSource !== "complete") return [];
+    const counts = new Map<string, number>();
+    for (const project of data?.projects ?? []) {
+      const status = mode==="reports"?(reportCopy.analysis.projectStatuses[String(project.status)]??String(project.status)):hrStatusLabel(project.status);
+      counts.set(status, (counts.get(status) ?? 0) + 1);
+    }
+    return [...counts].map(([name, value]) => ({name, value}));
+  }, [data?.projects, mode, projectsSource, reportCopy]);
+  const {production:totalProduction,cost:totalCost,margin:marginRate,etc:portfolioEtc,eac:portfolioEac}=financialSummary;
   const criticalRisks = (data?.risks || []).filter((row: AnyRow) => Number(row.inherent_score || Number(row.probability || 0) * Number(row.impact || 0)) >= 12 && !["closed", "completed"].includes(row.status)).length;
-  const lateDeliverables = (data?.deliverables || []).filter((row: AnyRow) => !["accepted", "cancelled", "delivered"].includes(row.status) && String(row.replanned_date || row.planned_date || "") < new Date().toISOString().slice(0, 10)).length;
+  const lateDeliverables = (data?.deliverables || []).filter((row: AnyRow) => deliveryIsOverdue({planned_date:row.planned_date??null,replanned_date:row.replanned_date,status:text(row.status),actual_date:row.actual_date},today)).length;
   const overdueNc = (data?.nonconformities || []).filter((row: AnyRow) => !["closed", "completed"].includes(row.status) && row.due_date && row.due_date < new Date().toISOString().slice(0, 10)).length;
-  const dashboardMetric = (code: string) => dashboardRows.find((row) => row.code === code)?.current_value || 0;
-  const commerceSeries = useMemo(() => { const map = new Map<string, number>(); (data?.prospects || []).forEach((row: AnyRow) => { const key = hrStatusLabel(row.status || row.statut || "open"); map.set(key, (map.get(key) || 0) + 1); }); return [...map].map(([name, value]) => ({ name, value })); }, [data?.prospects]);
-  const qualitySeries = [{ name: "Risques critiques", value: criticalRisks }, { name: "Livrables en retard", value: lateDeliverables }, { name: "NC échues", value: overdueNc }, { name: "Actions ouvertes", value: Number(dashboardMetric("KPI-ACT")) }];
+  const dashboardMetric = (code: string) => dashboardRows.find((row) => row.code === code)?.current_value ?? null;
+  const commerceSeries = useMemo(() => { const map = new Map<string, number>(); (data?.prospects || []).forEach((row: AnyRow) => { const key = commercialStageLabel(row.stage || ""); map.set(key, (map.get(key) || 0) + 1); }); return [...map].map(([name, value]) => ({ name, value })); }, [data?.prospects]);
+  const qualityCoverage=pilotageAlertCoverage(data,["project_risks","project_deliverables","project_nonconformities"]);
+  const alertCoverage=pilotageAlertCoverage(data,["project_risks","project_deliverables","project_nonconformities","pilotage_objectives"]);
+  const qualitySeries = [
+    {name:"Risques critiques",value:qualityCoverage.missing.includes("project_risks")?null:criticalRisks},
+    {name:"Livrables en retard",value:qualityCoverage.missing.includes("project_deliverables")?null:lateDeliverables},
+    {name:"NC échues",value:qualityCoverage.missing.includes("project_nonconformities")?null:overdueNc},
+    {name:"Actions ouvertes",value:pilotageAlertCoverage(data,["project_actions"]).complete?dashboardMetric("KPI-ACT"):null},
+  ];
 
-  const saveMutation = useMutation({ mutationFn: async () => {
-    if (!data?.organization?.id || mode === "dashboard") return;
-    const table = mode === "reports" ? "pilotage_reports" : "pilotage_objectives";
-    const codePrefix = mode === "reports" ? "RAP" : "OBJ";
-    let code = editing?.code;
-    if (!code) { const generated = await (supabase.rpc("next_project_code" as never, { target_organization_id: data.organization.id, target_year: new Date().getFullYear(), code_prefix: codePrefix } as never) as any); if (generated.error) throw new Error(generated.error.message); code = generated.data; }
-    const payload = mode === "reports" ? { organization_id: data.organization.id, code, ...form, reliability_percent: Number(form.reliability_percent || 0), source_modules: ["commerce", "projects", "hr", "quality", "finance"], generated_at: form.status === "published" ? new Date().toISOString() : null } : { organization_id: data.organization.id, code, ...form, baseline_value: Number(form.baseline_value || 0), current_value: Number(form.current_value || 0), target_value: Number(form.target_value || 0), confidence_percent: Number(form.confidence_percent || 0), source_module: form.strategic_axis };
-    const result = editing ? await (supabase.from(table as never) as any).update(payload).eq("organization_id", data.organization.id).eq("id", editing.id) : await (supabase.from(table as never) as any).insert(payload);
-    if (result.error) throw new Error(result.error.message);
-  }, onSuccess: async () => { setFormOpen(false); setEditing(null); setForm(mode === "reports" ? emptyReport : emptyObjective); await queryClient.invalidateQueries({ queryKey: ["pilotage-v13", orgId] }); } });
-  const archiveMutation = useMutation({ mutationFn: async (row: AnyRow) => { const table = mode === "reports" ? "pilotage_reports" : "pilotage_objectives"; const result = await (supabase.from(table as never) as any).update({ archived_at: new Date().toISOString() }).eq("id", row.id); if (result.error) throw new Error(result.error.message); }, onSuccess: async () => queryClient.invalidateQueries({ queryKey: ["pilotage-v13", orgId] }) });
-  const openEdit = (row: AnyRow) => { setEditing(row); setForm(mode === "reports" ? { title: row.title || "", report_type: row.report_type || "executive", frequency: row.frequency || "monthly", status: row.status || "planned", owner_name: row.owner_name || "", period_start: row.period_start || "", period_end: row.period_end || "", reliability_percent: String(row.reliability_percent || 60), executive_summary: row.executive_summary || "", decisions: row.decisions || "", recommended_actions: row.recommended_actions || "" } : { title: row.title || "", description: row.description || "", strategic_axis: row.strategic_axis || "performance", status: row.status || "open", priority: row.priority || "medium", owner_name: row.owner_name || "", start_date: row.start_date || "", target_date: row.target_date || "", baseline_value: String(row.baseline_value || 0), current_value: String(row.current_value || 0), target_value: String(row.target_value || 0), unit: row.unit || "%", confidence_percent: String(row.confidence_percent || 60), management_comment: row.management_comment || "" }); setFormOpen(true); };
+  const saveMutation = useMutation({mutationFn:async()=>{
+    await authorizeWrite();
+    const organizationId=data?.organization?.id;
+    if(!organizationId||mode==="dashboard")throw Error("Périmètre Pilotage indisponible.");
+    const fields=pilotageEditorPayload(mode,form);
+    const id=editing?.id;
+    if(focus&&!rows.some((row)=>row.id===id))throw Error("Enregistrement hors du périmètre Projet.");
+    let code:string|undefined;
+    if(!id){
+      const generated=await supabase.rpc("next_project_code",{
+        target_organization_id:organizationId,target_year:new Date().getFullYear(),code_prefix:mode==="reports"?"RAP":"OBJ",
+      });
+      if(generated.error||!generated.data)throw Error("Impossible de générer la référence.");
+      code=generated.data;
+    }
+    if("report_type" in fields){
+      const table=supabase.from("pilotage_reports");
+      const result=id?await table.update(fields).eq("organization_id",organizationId).eq("id",id).is("archived_at",null).select("id").maybeSingle()
+        :await table.insert({...fields,organization_id:organizationId,code:code!}).select("id").single();
+      requirePilotageSavedRow(result,id);
+    } else {
+      const table=supabase.from("pilotage_objectives");
+      const result=id?await table.update(fields).eq("organization_id",organizationId).eq("id",id).is("archived_at",null).select("id").maybeSingle()
+        :await table.insert({...fields,organization_id:organizationId,code:code!}).select("id").single();
+      requirePilotageSavedRow(result,id);
+    }
+  },onSuccess:async()=>{
+    setFormOpen(false);setEditing(null);
+    await queryClient.invalidateQueries({queryKey:pilotageQueryKey});
+  }});
+  const archiveMutation = useMutation({mutationFn:async(row:AnyRow)=>{
+    await authorizeWrite();
+    const organizationId=data?.organization?.id;
+    if(!organizationId||mode==="dashboard")throw Error("Périmètre Pilotage indisponible.");
+    if(focus&&!rows.some((record)=>record.id===row.id))throw Error("Enregistrement hors du périmètre Projet.");
+    const table=mode==="reports"?"pilotage_reports":"pilotage_objectives";
+    const result=await supabase.from(table).update({archived_at:new Date().toISOString()})
+      .eq("organization_id",organizationId).eq("id",row.id).is("archived_at",null).select("id").maybeSingle();
+    requirePilotageSavedRow(result,row.id);
+  },onSettled:async()=>queryClient.invalidateQueries({queryKey:pilotageQueryKey})});
+  const openForm=(row:AnyRow|null,draft:AnyRow)=>{
+    setInitialForm(draft);
+    setEditing(row);setForm(draft);setFormOpen(true);
+  };
+  const closeForm=()=>{setFormOpen(false);setEditing(null);};
+  const openEdit = (row: AnyRow) => {if(canWrite)openForm(row,mode === "reports" ? { title: row.title || "", report_type: row.report_type || "executive", frequency: row.frequency || "monthly", status: row.status || "planned", owner_name: row.owner_name || "", period_start: row.period_start || "", period_end: row.period_end || "", reliability_percent: pilotagePercentInput(row.reliability_percent), executive_summary: row.executive_summary || "", decisions: row.decisions || "", recommended_actions: row.recommended_actions || "" } : { title: row.title || "", description: row.description || "", strategic_axis: row.strategic_axis || "performance", status: row.status || "open", priority: row.priority || "medium", owner_name: row.owner_name || "", start_date: row.start_date || "", target_date: row.target_date || "", baseline_value: String(row.baseline_value || 0), current_value: String(row.current_value || 0), target_value: String(row.target_value || 0), unit: row.unit || "%", confidence_percent: pilotagePercentInput(row.confidence_percent), management_comment: row.management_comment || "" });};
 
   if (query.isLoading) return <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm font-bold text-slate-500">Chargement du pilotage…</div>;
   if (query.error || !data) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm font-bold text-rose-700">Impossible de charger le pilotage : {query.error instanceof Error ? query.error.message : "erreur inconnue"}</div>;
 
-  const alerts = [
+  let formIssue="";
+  if(formOpen&&mode!=="dashboard"){
+    try{pilotageEditorPayload(mode,form);}
+    catch(error){const message=error instanceof Error?error.message:"Vérifiez les champs du formulaire.";formIssue=mode==="reports"?pilotageReportFormError(message,language):message;}
+  }
+  const alerts = mode==="reports" ? [
+    { ...reportCopy.alerts.risks, count: criticalRisks, accent: "rose" as const },
+    { ...reportCopy.alerts.deliverables, count: lateDeliverables, accent: "amber" as const },
+    { ...reportCopy.alerts.nonconformities, count: overdueNc, accent: "sky" as const },
+    { ...reportCopy.alerts.objectives, count: (data.objectives || []).filter((row: AnyRow) => row.status === "blocked").length, accent: "indigo" as const },
+  ] : [
     { label: "Risques inacceptables", count: criticalRisks, impact: "Exposition forte sur les objectifs, la marge ou les délais.", action: "Arbitrer le plan de réduction, le responsable et l’échéance.", accent: "rose" as const },
     { label: "Livrables en retard", count: lateDeliverables, impact: "Risque contractuel, satisfaction client et décalage de facturation.", action: "Replanifier avec accord, traiter la cause et sécuriser l’acceptation.", accent: "amber" as const },
     { label: "NC échues", count: overdueNc, impact: "Écarts non maîtrisés et risque de récurrence.", action: "Finaliser 8D, preuves et contrôle d’efficacité.", accent: "sky" as const },
     { label: "Objectifs bloqués", count: (data.objectives || []).filter((row: AnyRow) => row.status === "blocked").length, impact: "Trajectoire stratégique compromise sans décision.", action: "Décider d’un levier, d’un responsable et d’une nouvelle prévision.", accent: "indigo" as const },
   ];
+  const tutorialDescription=mode==="reports"?reportCopy.tutorial.description:mode === "dashboard" ? "Consolider Commerce, Projets, RH, Qualité et Finance dans une lecture exécutive unique.\nLes indicateurs sont calculés depuis les données opérationnelles et servent à décider, pas à ressaisir." : "Transformer la stratégie en objectifs mesurables, affectés, datés et reliés à une source opérationnelle.\nComparer valeur de départ, valeur courante, cible, confiance et tendance avant tout arbitrage.";
+  const tutorialObjectives=mode==="reports"?[...reportCopy.tutorial.objectives]:["Partager une source de vérité multi-métiers.", "Détecter les dérives et documenter les décisions.", "Éviter les doubles saisies entre modules."];
+  const tutorialSteps=mode==="reports"?[...reportCopy.tutorial.steps]:[{ title: "Cadrer", description: "Définir périmètre, responsable, période, cible et fiabilité." }, { title: "Analyser", description: "Comparer trajectoire, tendance, risques, qualité et finance." }, { title: "Décider", description: "Formaliser arbitrages, actions, échéances et preuves." }];
+  const tutorialAnalyses=mode==="reports"?[{title:reportCopy.tutorial.analysisTitle,description:reportCopy.tutorial.analysisDescription}]:[{ title: "Lecture attendue", description: "La recherche et les filtres réduisent le registre et son export. Les KPI de synthèse et les analyses couvrent l’organisation. Un accès depuis Projet 360 affiche uniquement le registre des éléments rattachés au projet. Un livrable sans échéance ne compte pas comme en retard. La couverture Staffing divise les heures affectées par les heures demandées des projets comparables. Le nombre de projets couverts précise le périmètre du ratio." }];
+  const tutorialRecommendations=mode==="reports"?[...reportCopy.tutorial.recommendations]:["Traiter les alertes critiques avant les moyennes consolidées.", "Justifier tout objectif bloqué ou rapport peu fiable.", "Réviser les droits de partage avant diffusion externe."];
+  const reportActionLabels={view:reportCopy.register.view,edit:reportCopy.register.edit,archive:reportCopy.register.archive,restore:reportCopy.register.restore};
+  const rowActionLabels=mode==="reports"?reportActionLabels:{ view: `Voir ${page.singular}`, edit: `Modifier ${page.singular}`, archive: `Archiver ${page.singular}`, restore: `Réactiver ${page.singular}` };
+  const reportMoney=(value:unknown)=>value==null?reportCopy.common.unavailable:new Intl.NumberFormat(language==="EN"?"en-US":"fr-FR",{style:"currency",currency:"EUR",maximumFractionDigits:0}).format(Number(value||0));
+  const reportStaffingDescription=staffingComplete?reportCopy.kpis.staffingCoverage(formatPilotageReportPercent(staffingCoverage,language)):reportCopy.kpis.sourceUnavailable;
+  const reportActionDescription=pilotageAlertCoverage(data,["project_actions"]).complete?reportCopy.kpis.actionsDescription(actionKpis.late,actionKpis.withoutDeadline):reportCopy.kpis.sourceUnavailable;
 
-  return <div className="onepilot-business-page space-y-6">
-    <PageHeader title={page.title} subtitle={page.subtitle} actions={<><DataExportMenu data={visibleRows} columns={exportColumns} fileName={`onepilot_pilotage_${mode}`} sheetName={page.title} disabled={!visibleRows.length} />{mode !== "dashboard" && <button type="button" onClick={() => { setEditing(null); setForm(mode === "reports" ? emptyReport : emptyObjective); setFormOpen(true); }} className={hrSaveButtonClassName}><Plus className="h-4 w-4" />Nouveau {page.singular}</button>}</>} />
-    <PageTutorial title="Guide de la page" description={mode === "dashboard" ? "Consolider Commerce, Projets, RH, Qualité et Finance dans une lecture exécutive unique.\nLes indicateurs sont calculés depuis les données opérationnelles et servent à décider, pas à ressaisir." : mode === "reports" ? "Préparer les revues hebdomadaires, mensuelles, trimestrielles ou à la demande avec un périmètre, une fiabilité, une synthèse, des décisions et des actions.\nChaque rapport constitue un instantané traçable et partageable." : "Transformer la stratégie en objectifs mesurables, affectés, datés et reliés à une source opérationnelle.\nComparer valeur de départ, valeur courante, cible, confiance et tendance avant tout arbitrage."} objectives={["Partager une source de vérité multi-métiers.", "Détecter les dérives et documenter les décisions.", "Éviter les doubles saisies entre modules."]} steps={[{ title: "Cadrer", description: "Définir périmètre, responsable, période, cible et fiabilité." }, { title: "Analyser", description: "Comparer trajectoire, tendance, risques, qualité et finance." }, { title: "Décider", description: "Formaliser arbitrages, actions, échéances et preuves." }]} analyses={[{ title: "Lecture attendue", description: "Les cartes, tableaux, graphiques, alertes et exports utilisent les mêmes filtres." }]} recommendations={["Traiter les alertes critiques avant les moyennes consolidées.", "Justifier tout objectif bloqué ou rapport peu fiable.", "Réviser les droits de partage avant diffusion externe."]} />
-    <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><HrMetricCard icon={Target} label="Objectifs actifs" value={data.objectives.filter((row: AnyRow) => !["completed", "cancelled"].includes(row.status)).length} description="Objectifs nécessitant encore un suivi ou un arbitrage." accent="indigo" /><HrMetricCard icon={TrendingUp} label="CA commercial pondéré" value={euro(dashboardMetric("KPI-COM"))} description={`${data.prospects.length} opportunité(s) consolidée(s).`} accent="sky" /><HrMetricCard icon={Activity} label="Projets actifs" value={dashboardMetric("KPI-PRJ")} description="Portefeuille en exécution issu du module Projets." accent="emerald" /><HrMetricCard icon={ClipboardList} label="Ressources actives" value={dashboardMetric("KPI-RH")} description={`Couverture du plan de charge : ${percent(dashboardMetric("KPI-CAP"))}.`} accent="indigo" /><HrMetricCard icon={CheckCircle2} label="Score moyen audits" value={percent(dashboardMetric("KPI-QUA"))} description={`${data.audits.length} audit(s) consolidé(s).`} accent="sky" /><HrMetricCard icon={CircleDollarSign} label="Marge consolidée" value={percent(marginRate)} description={`${euro(totalProduction)} de production consolidée.`} accent="amber" /><HrMetricCard icon={CalendarClock} label="Actions ouvertes" value={dashboardMetric("KPI-ACT")} description="Actions issues des projets, risques, NC et audits." accent="emerald" /><HrMetricCard icon={AlertTriangle} label="Alertes critiques" value={criticalRisks + lateDeliverables + overdueNc} description="Risques, livrables et NC nécessitant une décision." accent="rose" /></section>
-    <HrSectionCard icon={SlidersHorizontal} title="Périmètre d’analyse" description="La recherche et les filtres pilotent l’ensemble des indicateurs, tableaux, graphiques, alertes et exports."><div className="space-y-4"><label className="relative block"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-500" /><input value={search} onChange={(event) => setSearch(event.target.value)} className={`${hrInputClassName} w-full pl-10`} placeholder="Rechercher un objectif, un rapport, un responsable, un axe ou une période…" /></label><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5"><select value={status} onChange={(event) => setStatus(event.target.value)} className={hrSelectClassName}><option value="">Tous les statuts</option>{statuses.map((value) => <option key={value} value={value}>{hrStatusLabel(value)}</option>)}</select><select value={owner} onChange={(event) => setOwner(event.target.value)} className={hrSelectClassName}><option value="">Tous les responsables</option>{owners.map((value) => <option key={value}>{value}</option>)}</select><select value={axis} onChange={(event) => setAxis(event.target.value)} className={hrSelectClassName}><option value="">Tous les axes</option>{axes.map((value: string) => <option key={value}>{value}</option>)}</select><input type="date" value={end} onChange={(event) => setEnd(event.target.value)} className={hrInputClassName} /><div className="flex items-center justify-end"><HrStatusBadge status="planned" label={`${visibleRows.length} résultat(s) sur ${rows.length}`} /></div></div>{filtersActive && <HrResetFilters onReset={resetFilters} />}</div></HrSectionCard>
-    <div className="flex justify-center"><div className="inline-flex gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm">{([{ key: "pilotage", label: "Pilotage", color: "bg-indigo-600" }, { key: "analyses", label: "Analyses", color: "bg-violet-600" }, { key: "alerts", label: "Alertes", color: "bg-emerald-600" }] as const).map((item) => <button key={item.key} type="button" onClick={() => setTab(item.key)} className={`h-10 rounded-xl px-5 text-sm font-bold ${tab === item.key ? `${item.color} text-white shadow-md` : "text-slate-500 hover:bg-slate-50"}`}>{item.label}</button>)}</div></div>
+  return <P6ExportPolicyProvider value={{allowed:canExport,authorize:authorizeExport,copy:{allowed:authority.data?.canRead===true,authorize:authorizeRead}}}><P6PageShell className="onepilot-business-page" composition={{
+    header: <P6PageHeader title={page.title} description={(mode==="reports"?reportCopy.page.preview:"Préversion")+' · '+page.subtitle} helpAction={<PageTutorial compact title={page.title} description={tutorialDescription} objectives={tutorialObjectives} steps={tutorialSteps} analyses={tutorialAnalyses} recommendations={tutorialRecommendations} />} primaryAction={!focus && mode !== "dashboard" && canWrite && <P6Button variant="primary" onClick={() => openForm(null,mode === "reports" ? emptyReport : emptyObjective)}><Plus className="h-4 w-4" />{mode==="reports"?reportCopy.page.newReport:`Nouveau ${page.singular}`}</P6Button>} />,
+    form: canShowForm && mode !== "dashboard" && <P6Drawer title={mode==="reports"?(editing?reportCopy.form.edit:reportCopy.form.create):(editing?"Modifier ":"Créer ")+page.singular} size="large" onClose={closeForm}>
+      <P6BusinessForm dirty={JSON.stringify(form)!==JSON.stringify(initialForm)} valid={!formIssue} disabledReason={formIssue||undefined} submitLabel={mode==="reports"?reportCopy.form.save:undefined} onCancel={closeForm} onSave={async()=>{await saveMutation.mutateAsync();}}>
+        <div className="grid gap-4 md:grid-cols-2"><label className="md:col-span-2"><span className="text-xs font-bold text-slate-600">{mode==="reports"?reportCopy.form.title:"Titre"}</span><input value={form.title} onChange={(event) => setForm((current: AnyRow) => ({ ...current, title: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label>{mode === "reports" ? <><label><span className="text-xs font-bold text-slate-600">{reportCopy.form.type}</span><select value={form.report_type} onChange={(event) => setForm((current: AnyRow) => ({ ...current, report_type: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}>{Object.entries(reportCopy.form.reportTypes).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label><span className="text-xs font-bold text-slate-600">{reportCopy.form.frequency}</span><select value={form.frequency} onChange={(event) => setForm((current: AnyRow) => ({ ...current, frequency: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}>{Object.entries(reportCopy.form.frequencies).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label><span className="text-xs font-bold text-slate-600">{reportCopy.form.periodStart}</span><P6DateInput aria-label={reportCopy.form.periodStart} value={form.period_start} onValueChange={value=>setForm(current=>({...current,period_start:value}))}/></label><label><span className="text-xs font-bold text-slate-600">{reportCopy.form.periodEnd}</span><P6DateInput aria-label={reportCopy.form.periodEnd} value={form.period_end} onValueChange={value=>setForm(current=>({...current,period_end:value}))}/></label><label><span className="text-xs font-bold text-slate-600">{reportCopy.form.owner}</span><input value={form.owner_name} onChange={(event) => setForm((current: AnyRow) => ({ ...current, owner_name: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600">{reportCopy.form.reliability}</span><input type="number" min="0" max="100" step="any" value={form.reliability_percent} onChange={(event) => setForm((current: AnyRow) => ({ ...current, reliability_percent: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label>{[["executive_summary",reportCopy.form.executiveSummary],["decisions",reportCopy.form.decisions],["recommended_actions",reportCopy.form.recommendedActions]].map(([key,label]) => <label key={key} className="md:col-span-2"><span className="text-xs font-bold text-slate-600">{label}</span><textarea value={form[key]} onChange={(event) => setForm((current: AnyRow) => ({ ...current, [key]: event.target.value }))} rows={3} className={`${hrInputClassName} mt-1 h-auto w-full py-3`} /></label>)}</> : <><label><span className="text-xs font-bold text-slate-600">Axe stratégique</span><select value={form.strategic_axis} onChange={(event) => setForm((current: AnyRow) => ({ ...current, strategic_axis: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}><option value="performance">Performance</option><option value="commerce">Commerce</option><option value="projects">Projets</option><option value="hr">Ressources humaines</option><option value="quality">Qualité</option><option value="finance">Finance</option></select></label><label><span className="text-xs font-bold text-slate-600">Priorité</span><select value={form.priority} onChange={(event) => setForm((current: AnyRow) => ({ ...current, priority: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}><option value="low">Faible</option><option value="medium">Moyenne</option><option value="high">Haute</option></select></label><label><span className="text-xs font-bold text-slate-600">Responsable</span><input value={form.owner_name} onChange={(event) => setForm((current: AnyRow) => ({ ...current, owner_name: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600">Début de l’objectif</span><P6DateInput aria-label="Début de l’objectif" value={form.start_date} onValueChange={value=>setForm(current=>({...current,start_date:value}))}/></label><label><span className="text-xs font-bold text-slate-600">Échéance</span><P6DateInput aria-label="Échéance" value={form.target_date} onValueChange={value=>setForm(current=>({...current,target_date:value}))}/></label>{[["baseline_value","Valeur initiale"],["current_value","Valeur actuelle"],["target_value","Cible"],["confidence_percent","Confiance (%)"]].map(([key,label]) => <label key={key}><span className="text-xs font-bold text-slate-600">{label}</span><input type="number" step="any" value={form[key]} onChange={(event) => setForm((current: AnyRow) => ({ ...current, [key]: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label>)}<label className="md:col-span-2"><span className="text-xs font-bold text-slate-600">Description</span><textarea value={form.description} onChange={(event) => setForm((current: AnyRow) => ({ ...current, description: event.target.value }))} rows={3} className={`${hrInputClassName} mt-1 h-auto w-full py-3`} /></label><label className="md:col-span-2"><span className="text-xs font-bold text-slate-600">Commentaire de management</span><textarea value={form.management_comment} onChange={(event) => setForm((current: AnyRow) => ({ ...current, management_comment: event.target.value }))} rows={3} className={`${hrInputClassName} mt-1 h-auto w-full py-3`} /></label></>}<label><span className="text-xs font-bold text-slate-600">{mode==="reports"?reportCopy.form.status:"Statut"}</span><select value={form.status} onChange={(event) => setForm((current: AnyRow) => ({ ...current, status: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}>{mode === "reports" ? Object.entries(reportCopy.form.statuses).map(([value,label])=><option key={value} value={value}>{label}</option>) : <><option value="open">Ouvert</option><option value="in_progress">En cours</option><option value="blocked">Bloqué</option><option value="completed">Clôturé</option><option value="cancelled">Annulé</option></>}</select></label></div>
+      </P6BusinessForm>
+    </P6Drawer>,
+    kpis: !focus && <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><HrMetricCard icon={Target} label={mode==="reports"?reportCopy.kpis.activeObjectives:"Objectifs actifs"} value={activeObjectiveCount ?? (mode==="reports"?reportCopy.common.unavailable:"Non disponible")} description={objectivesSource === "complete" ? (mode==="reports"?reportCopy.kpis.activeObjectivesDescription:"Objectifs nécessitant encore un suivi ou un arbitrage.") : (mode==="reports"?reportCopy.kpis.sourceUnavailable:incompleteSourceMessage[objectivesSource])} accent="indigo" /><HrMetricCard icon={TrendingUp} label={mode==="reports"?reportCopy.kpis.weightedPipeline:"Pipeline pondéré (EUR)"} value={mode==="reports"?reportMoney(dashboardMetric("KPI-COM")):euro(dashboardMetric("KPI-COM"))} description={commerceSource === "complete" ? (mode==="reports"?reportCopy.kpis.opportunitiesRead(data.prospects.length):`${data.prospects.length} opportunité(s) lues · EUR uniquement.`) : (mode==="reports"?reportCopy.kpis.sourceUnavailable:incompleteSourceMessage[commerceSource])} accent="sky" /><HrMetricCard icon={Activity} label={mode==="reports"?reportCopy.kpis.projects:"Projets actifs"} value={dashboardMetric("KPI-PRJ")??(mode==="reports"?reportCopy.common.unavailable:"Non disponible")} description={projectsSource === "complete" ? (mode==="reports"?reportCopy.kpis.projectsDescription:"Portefeuille en exécution issu du module Projets.") : (mode==="reports"?reportCopy.kpis.sourceUnavailable:incompleteSourceMessage[projectsSource])} accent="emerald" /><HrMetricCard icon={ClipboardList} label={mode==="reports"?reportCopy.kpis.resources:"Ressources actives"} value={dashboardMetric("KPI-RH")??(mode==="reports"?reportCopy.common.unavailable:"Non disponible")} description={mode==="reports"?reportStaffingDescription:"Couverture des besoins projets · " + percent(staffingCoverage) + ". " + staffingDescription} accent="indigo" /><HrMetricCard icon={CheckCircle2} label={mode==="reports"?reportCopy.kpis.auditScore:"Score d’audit"} value={mode==="reports"?reportCopy.common.unavailable:"Non calculable"} description={auditCount === null ? (mode==="reports"?reportCopy.kpis.auditUnavailable:"Décompte des dossiers indisponible ou incomplet.") : (mode==="reports"?reportCopy.kpis.auditFiles(auditCount):`${auditCount} dossier(s) · score comparable non disponible dans cette projection.`)} accent="sky" /><HrMetricCard icon={CircleDollarSign} label={mode==="reports"?reportCopy.kpis.margin:"Marge consolidée"} value={mode==="reports"?formatPilotageReportPercent(marginRate,language):percent(marginRate)} description={mode==="reports"?reportCopy.kpis.marginDescription(reportMoney(totalProduction)):`${euro(totalProduction)} de production consolidée.`} accent="amber" /><HrMetricCard icon={CalendarClock} label={mode==="reports"?reportCopy.kpis.openActions:"Actions ouvertes"} value={dashboardMetric("KPI-ACT")??(mode==="reports"?reportCopy.common.unavailable:"Non disponible")} description={mode==="reports"?reportActionDescription:actionKpiDescription} accent="emerald" /><HrMetricCard icon={AlertTriangle} label={mode==="reports"?reportCopy.kpis.criticalAlerts:"Alertes critiques"} value={qualityCoverage.complete?criticalRisks + lateDeliverables + overdueNc:(mode==="reports"?reportCopy.common.unavailable:"Non disponible")} description={mode==="reports"?reportCopy.kpis.criticalAlertsDescription:"Risques, livrables et NC nécessitant une décision."} accent="rose" /></section>,
+    scope: (!focus || focusedProject) && <P6FilterBar search={search} onSearch={setSearch} active={filtersActive} onReset={resetFilters} resultCount={visibleRows.length} totalCount={rows.length}>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"><select aria-label={mode==="reports"?reportCopy.filters.status:"Statut Pilotage"} value={status} onChange={(event) => setStatus(event.target.value)} className={hrSelectClassName}><option value="">{mode==="reports"?reportCopy.filters.allStatuses:"Tous les statuts"}</option>{statuses.map((value) => <option key={value} value={value}>{mode==="reports"?pilotageReportStatusLabel(value,language):hrStatusLabel(value)}</option>)}</select><select aria-label={mode==="reports"?reportCopy.filters.owner:"Responsable Pilotage"} value={owner} onChange={(event) => setOwner(event.target.value)} className={hrSelectClassName}><option value="">{mode==="reports"?reportCopy.filters.allOwners:"Tous les responsables"}</option>{owners.map((value) => <option key={value}>{value}</option>)}</select><select aria-label={mode==="reports"?reportCopy.filters.axis:"Axe Pilotage"} value={axis} onChange={(event) => setAxis(event.target.value)} className={hrSelectClassName}><option value="">{mode==="reports"?reportCopy.filters.allAxes:"Tous les axes"}</option>{axes.map((value: string) => <option key={value}>{value}</option>)}</select><P6DateInput aria-label={mode==="reports"?reportCopy.filters.dueDate:"Échéance Pilotage"} value={end} onValueChange={setEnd}/></div>
+    </P6FilterBar>,
+    selector: !focus && <P6WorkflowSelector<Tab> label={mode==="reports"?reportCopy.navigation.label:"Espace Pilotage"} value={tab} onChange={pilotage_view=>setWorkspace({pilotage_view})} items={[{key:"pilotage",label:mode==="reports"?reportCopy.navigation.pilotage:"Pilotage"},{key:"analyses",label:mode==="reports"?reportCopy.navigation.analyses:"Analyses"},{key:"alerts",label:mode==="reports"?reportCopy.navigation.alerts:"Alertes"}]}/>,
+  }}>
+    {(authority.error||archiveMutation.error)&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{archiveMutation.error instanceof Error?archiveMutation.error.message:(mode==="reports"?reportCopy.states.readOnly:"Les actions Pilotage sont en lecture seule car la vérification des droits est indisponible.")}</p>}
+    {(data.unavailableSources.length>0||data.cappedSources.length>0)&&<p role="status" className="text-sm text-amber-700 dark:text-amber-300">{focus
+      ? (mode==="reports"?reportCopy.states.limitedProject:"La lecture de ce périmètre Projet est indisponible ou incomplète.")
+      : (mode==="reports"?reportCopy.states.limitedGlobal:"Pilotage en préversion : certaines sources sont indisponibles ou limitées. Les indicateurs transverses restent à qualifier avant utilisation en démonstration.")}</p>}
+    {focus && <section aria-label={mode==="reports"?reportCopy.states.projectScope:"Périmètre Projet"} className="flex flex-wrap items-center gap-3 text-sm">
+      {focusedProject && focusedProjectHref
+        ? <><p className="font-semibold">{mode==="reports"&&language==="EN"?"Project":"Projet"} {focusedProject.code} · {focusedProject.name}</p><Link href={focusedProjectHref} className="text-indigo-700 underline dark:text-indigo-300">{mode==="reports"?reportCopy.states.projectBack:"Retour au projet 360"}</Link></>
+        : <p role="status">{mode==="reports"?reportCopy.states.projectUnavailable:"Projet demandé indisponible dans ce périmètre."}</p>}
+      <P6Button onClick={() => { closeForm(); setSelected(null); resetFilters(); setWorkspace({pilotage_project:"",pilotage_view:"pilotage"}); }}>{mode==="reports"?reportCopy.states.showOrganization:"Afficher le registre de l’organisation"}</P6Button>
+    </section>}
+    {!focus && <nav aria-label={mode==="reports"?reportCopy.sources.aria:"Sources des indicateurs"} className="flex flex-wrap gap-3 text-xs"><Link className="text-indigo-700 underline dark:text-indigo-300" href={`/${encodeURIComponent(orgId)}/commerce`}>{mode==="reports"?reportCopy.sources.pipeline:"Source du pipeline · Commerce"}</Link><Link className="text-indigo-700 underline dark:text-indigo-300" href={`/${encodeURIComponent(orgId)}/qualite`}>{mode==="reports"?reportCopy.sources.audits:"Source des audits · Qualité"}</Link></nav>}
 
-    {tab === "pilotage" && <section ref={tableRef} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm fullscreen:overflow-auto"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-sky-50 via-white to-indigo-50 px-5 py-4"><div className="flex items-center gap-3"><span className="rounded-xl bg-indigo-100 p-2.5 text-indigo-700"><Gauge className="h-4 w-4" /></span><div><h2 className="text-sm font-bold text-slate-950">{mode === "dashboard" ? "Trajectoire stratégique consolidée" : `Pilotage des ${page.title.toLocaleLowerCase("fr")}`}</h2><p className="mt-1 text-xs text-slate-500">Même source, même périmètre et mêmes règles de lecture dans les cartes et le tableau.</p></div></div><div className="flex items-center gap-2"><DataExportMenu data={visibleRows} columns={exportColumns} fileName={`onepilot_${mode}`} sheetName={page.title} disabled={!visibleRows.length} /><ProjectVisualActions targetRef={tableRef} fileName={`onepilot-${mode}`} label={`le tableau ${page.title}`} /><div className="inline-flex rounded-xl border border-slate-200 bg-white p-1"><button type="button" onClick={() => setView("cards")} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${view === "cards" ? "bg-indigo-600 text-white" : "text-slate-500"}`}>Cartes</button><button type="button" onClick={() => setView("table")} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${view === "table" ? "bg-indigo-600 text-white" : "text-slate-500"}`}>Tableau</button></div></div></div>{view === "cards" ? <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-3">{visibleRows.map((row) => <article key={row.id} onClick={() => setSelected(row)} className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"><div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{row.code}</p><h3 className="mt-1 text-sm font-bold text-slate-950">{row.title}</h3></div><HrActionMenu labels={{ view: `Voir ${page.singular}`, edit: `Modifier ${page.singular}`, archive: `Archiver ${page.singular}`, restore: `Réactiver ${page.singular}` }} onView={() => setSelected(row)} onEdit={mode === "dashboard" ? undefined : () => openEdit(row)} onArchive={mode === "dashboard" ? undefined : () => archiveMutation.mutate(row)} /></div><div className="mt-4 grid grid-cols-2 gap-2"><HrInfo label="Responsable" value={row.owner_name || "Non affecté"} accent="sky" /><HrInfo label={mode === "reports" ? "Fiabilité" : "Progression"} value={mode === "reports" ? percent(row.reliability_percent) : percent(progress(row))} accent={mode === "reports" && Number(row.reliability_percent) < 70 ? "rose" : "emerald"} /><HrInfo label="Échéance" value={date(row.target_date || row.period_end)} accent="amber" /><HrInfo label="Statut" value={<HrStatusBadge status={row.status} />} accent="indigo" /></div></article>)}</div> : <div data-visual-scroll className="max-h-[430px] overflow-auto"><table className={`${hrTableClassName} min-w-[1500px]`}><thead className={hrTableHeaderClassName}><tr>{columns.map((column, index) => <th key={column.key} className={`${index === 0 ? "sticky left-0 z-30 bg-sky-50" : ""} text-left ${column.width || "min-w-36"}`}><HrColumnFilterMenu label={column.label} values={rows.map((row) => valueFor(row, column))} selected={columnFilters[column.key] || []} onChange={(values) => setColumnFilters((current) => ({ ...current, [column.key]: values }))} /></th>)}<th className="sticky right-0 z-30 bg-sky-50 text-right">Actions</th></tr></thead><tbody>{visibleRows.map((row) => <tr key={row.id}>{columns.map((column, index) => <td key={column.key} className={`${index === 0 ? "sticky left-0 z-10 bg-white font-semibold text-slate-900" : "font-normal"} ${column.width || ""}`}>{column.value(row)}</td>)}<td className="sticky right-0 bg-white text-right"><HrActionMenu labels={{ view: `Voir ${page.singular}`, edit: `Modifier ${page.singular}`, archive: `Archiver ${page.singular}`, restore: `Réactiver ${page.singular}` }} onView={() => setSelected(row)} onEdit={mode === "dashboard" ? undefined : () => openEdit(row)} onArchive={mode === "dashboard" ? undefined : () => archiveMutation.mutate(row)} /></td></tr>)}</tbody></table></div>}</section>}
+    {focus && focusedProject && visibleRows.length === 0 && !data.unavailableSources.length && !data.cappedSources.length &&
+      <P6EmptyState title={filtersActive ? (mode==="reports"?reportCopy.states.noFilteredResult:"Aucun résultat pour ces filtres") : mode === "reports" ? reportCopy.states.noProjectReport : "Aucun objectif rattaché à ce projet"} />}
 
-    {tab === "analyses" && <div className="space-y-5"><div className="grid gap-5 xl:grid-cols-2"><HrChartCard title="Progression et confiance des objectifs" description="Progression vers cible et niveau de confiance dans les données consolidées." exportConfig={{ type: "bar", data: objectiveSeries, nameKey: "name", series: [{ key: "progression", label: "Progression", color: "#818cf8" }, { key: "confiance", label: "Confiance", color: "#6ee7b7" }], unit: "%" }}><ResponsiveContainer width="100%" height="100%"><BarChart data={objectiveSeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis domain={[0, 100]} /><Tooltip /><Legend /><Bar dataKey="progression" name="Progression" fill="#818cf8" radius={[5,5,0,0]} /><Bar dataKey="confiance" name="Confiance" fill="#6ee7b7" radius={[5,5,0,0]} /></BarChart></ResponsiveContainer></HrChartCard><HrChartCard title="Coûts, production, facturation et encaissement" description="Trajectoire financière mensuelle consolidée de tous les projets." exportConfig={{ type: "line", data: financialSeries, nameKey: "month", series: [{ key: "production", label: "Production", color: "#4f46e5" }, { key: "cost", label: "Coûts", color: "#fb7185" }, { key: "invoiced", label: "Facturé", color: "#f59e0b" }, { key: "collected", label: "Encaissé", color: "#10b981" }], unit: " €" }}><ResponsiveContainer width="100%" height="100%"><LineChart data={financialSeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="month" interval={financialSeries.length > 9 ? 1 : 0} /><YAxis /><Tooltip /><Legend /><Line dataKey="production" name="Production" stroke="#4f46e5" strokeWidth={3} /><Line dataKey="cost" name="Coûts" stroke="#fb7185" strokeWidth={3} /><Line dataKey="invoiced" name="Facturé" stroke="#f59e0b" strokeWidth={3} /><Line dataKey="collected" name="Encaissé" stroke="#10b981" strokeWidth={3} /></LineChart></ResponsiveContainer></HrChartCard></div><div className="grid gap-5 xl:grid-cols-2"><HrChartCard title="Portefeuille par statut" description="Répartition des projets actifs, clos, bloqués ou planifiés." exportConfig={{ type: "bar", data: projectSeries, nameKey: "name", series: [{ key: "value", label: "Projets", color: "#7dd3fc" }] }}><ResponsiveContainer width="100%" height="100%"><BarChart data={projectSeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" fill="#7dd3fc" radius={[6,6,0,0]} /></BarChart></ResponsiveContainer></HrChartCard><HrSectionCard icon={TrendingUp} title="Lecture décisionnelle" description="Interprétation automatique du périmètre consolidé."><div className="grid gap-3 sm:grid-cols-2"><HrInfo label="Production cumulée" value={euro(totalProduction)} accent="indigo" /><HrInfo label="Coûts cumulés" value={euro(totalCost)} accent="rose" /><HrInfo label="Marge consolidée" value={percent(marginRate)} accent={marginRate >= 20 ? "emerald" : marginRate >= 10 ? "amber" : "rose"} /><HrInfo label="Rapports publiés" value={data.reports.filter((row: AnyRow) => row.status === "published").length} accent="sky" /></div><p className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/60 p-4 text-xs leading-5 text-indigo-900">{marginRate < 15 ? "La marge consolidée appelle un arbitrage : vérifier les coûts de période, le reste à faire, la facturation et les projets à VAC négative." : "La marge consolidée est maîtrisée ; conserver la discipline de prévision et traiter les écarts projet avant qu’ils ne dégradent la terminaison."}</p></HrSectionCard></div></div>}
-    {tab === "analyses" && mode === "dashboard" && <div className="grid gap-5 xl:grid-cols-2"><HrChartCard title="Commerce — opportunités par étape" description="Lecture du volume commercial depuis Prospects et Avant-vente, sans ressaisie dans Pilotage." exportConfig={{ type: "bar", data: commerceSeries, nameKey: "name", series: [{ key: "value", label: "Opportunités", color: "#38bdf8" }] }}><ResponsiveContainer width="100%" height="100%"><BarChart data={commerceSeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" name="Opportunités" fill="#38bdf8" radius={[6,6,0,0]} /></BarChart></ResponsiveContainer></HrChartCard><HrChartCard title="Qualité et actions — exposition à traiter" description="Risques, retards, non-conformités et actions ouvertes issus des registres opérationnels." exportConfig={{ type: "bar", data: qualitySeries, nameKey: "name", series: [{ key: "value", label: "Éléments", color: "#fb7185" }] }}><ResponsiveContainer width="100%" height="100%"><BarChart data={qualitySeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" name="Éléments" fill="#fb7185" radius={[6,6,0,0]} /></BarChart></ResponsiveContainer></HrChartCard></div>}
-    {tab === "analyses" && mode === "objectives" && <ObjectiveHistoryChart objectives={data.objectives} measurements={data.objectiveMeasurements} />}
-    {tab === "pilotage" && mode === "reports" && <HrSectionCard icon={ClipboardList} title="Finalité métier des rapports" description="Un rapport est un instantané daté et traçable destiné à une revue de décision, pas une nouvelle source de saisie."><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><HrInfo label="Collecter" value="Données Commerce, Projets, RH, Qualité et Finance" accent="sky" /><HrInfo label="Consolider" value="Périmètre, période et fiabilité" accent="indigo" /><HrInfo label="Décider" value="Arbitrages et actions responsables" accent="amber" /><HrInfo label="Publier" value="Version validée et partageable" accent="emerald" /></div></HrSectionCard>}
+    {tab === "pilotage" && (!focus || focusedProject) && <section ref={tableRef} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm fullscreen:overflow-auto"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-sky-50 via-white to-indigo-50 px-5 py-4"><div className="flex items-center gap-3"><span className="rounded-xl bg-indigo-100 p-2.5 text-indigo-700"><Gauge className="h-4 w-4" /></span><div><h2 className="text-sm font-bold text-slate-950">{mode === "dashboard" ? "Trajectoire stratégique consolidée" : mode==="reports"?reportCopy.register.title:`Pilotage des ${page.title.toLocaleLowerCase("fr")}`}</h2><p className="mt-1 text-xs text-slate-500">{mode==="reports"?reportCopy.register.description:"Même source, même périmètre et mêmes règles de lecture dans les cartes et le tableau."}</p></div></div><div className="flex items-center gap-2"><ProjectVisualActions targetRef={tableRef} fileName={`onepilot-${mode}`} label={mode==="reports"?reportCopy.register.visualLabel:`le tableau ${page.title}`} betweenActions={<DataExportMenu data={visibleRows} columns={exportColumns} fileName={`onepilot_${mode}`} sheetName={page.title} disabled={!canExport||!visibleRows.length} />}/><div className="inline-flex rounded-xl border border-slate-200 bg-white p-1"><button type="button" onClick={() => setView("cards")} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${view === "cards" ? "bg-indigo-600 text-white" : "text-slate-500"}`}>{mode==="reports"?reportCopy.register.cards:"Cartes"}</button><button type="button" onClick={() => setView("table")} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${view === "table" ? "bg-indigo-600 text-white" : "text-slate-500"}`}>{mode==="reports"?reportCopy.register.table:"Tableau"}</button></div></div></div>{view === "cards" ? <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-3">{visibleRows.map((row) => <article key={row.id} onClick={() => setSelected(row)} className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"><div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{row.code}</p><h3 className="mt-1 text-sm font-bold text-slate-950">{row.title}</h3></div><HrActionMenu labels={rowActionLabels} onView={() => setSelected(row)} onEdit={mode === "dashboard"||!canWrite ? undefined : () => openEdit(row)} onArchive={mode === "dashboard"||!canWrite ? undefined : () => archiveMutation.mutate(row)} /></div><div className="mt-4 grid grid-cols-2 gap-2"><HrInfo label={mode==="reports"?reportCopy.register.owner:"Responsable"} value={row.owner_name || (mode==="reports"?reportCopy.common.unassigned:"Non affecté")} accent="sky" /><HrInfo label={mode === "reports" ? reportCopy.register.reliability : "Progression"} value={mode === "reports" ? formatPilotageReportPercent(row.reliability_percent,language) : percent(pilotageObjectiveProgress(row))} accent={mode === "reports" && Number(row.reliability_percent) < 70 ? "rose" : "emerald"} /><HrInfo label={mode==="reports"?reportCopy.register.dueDate:"Échéance"} value={mode==="reports"?formatPilotageReportDate(row.period_end,language):date(row.target_date || row.period_end)} accent="amber" /><HrInfo label={mode==="reports"?reportCopy.register.status:"Statut"} value={<HrStatusBadge status={row.status} label={mode==="reports"?pilotageReportStatusLabel(row.status,language):undefined} />} accent="indigo" /></div></article>)}</div> : <div data-visual-scroll className="max-h-[430px] overflow-auto"><table className={`${hrTableClassName} min-w-[1500px]`}><thead className={hrTableHeaderClassName}><tr>{columns.map((column, index) => <th key={column.key} className={`${index === 0 ? "sticky left-0 z-30 bg-sky-50" : ""} text-left ${column.width || "min-w-36"}`}><HrColumnFilterMenu label={column.label} values={rows.map((row) => valueFor(row, column))} selected={columnFilters[column.key] || []} onChange={(values) => setColumnFilters((current) => ({ ...current, [column.key]: values }))} /></th>)}<th className="sticky right-0 z-30 bg-sky-50 text-right">{mode==="reports"?reportCopy.register.actions:"Actions"}</th></tr></thead><tbody>{visibleRows.map((row) => <tr key={row.id}>{columns.map((column, index) => <td key={column.key} className={`${index === 0 ? "sticky left-0 z-10 bg-white font-semibold text-slate-900" : "font-normal"} ${column.width || ""}`}>{column.value(row)}</td>)}<td className="sticky right-0 bg-white text-right"><HrActionMenu labels={rowActionLabels} onView={() => setSelected(row)} onEdit={mode === "dashboard"||!canWrite ? undefined : () => openEdit(row)} onArchive={mode === "dashboard"||!canWrite ? undefined : () => archiveMutation.mutate(row)} /></td></tr>)}</tbody></table></div>}</section>}
+
+    {tab === "analyses" && <div className="space-y-5"><P6ChartGrid>{objectiveSeriesHasValues ? <HrChartCard title={mode==="reports"?reportCopy.analysis.objectivesTitle:"Progression et confiance des objectifs"} description={mode==="reports"?reportCopy.analysis.objectivesDescription:"Progression vers cible et niveau de confiance dans les données consolidées."} exportConfig={{ type: "bar", data: objectiveSeries, nameKey: "name", series: [{ key: "progression", label: mode==="reports"?reportCopy.analysis.series.progress:"Progression", color: "#818cf8" }, { key: "confiance", label: mode==="reports"?reportCopy.analysis.series.confidence:"Confiance", color: "#6ee7b7" }], unit: "%" }}><ResponsiveContainer width="100%" height="100%"><BarChart data={objectiveSeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis domain={[0, 100]} /><Tooltip /><Legend /><Bar dataKey="progression" name={mode==="reports"?reportCopy.analysis.series.progress:"Progression"} fill="#818cf8" radius={[5,5,0,0]} /><Bar dataKey="confiance" name={mode==="reports"?reportCopy.analysis.series.confidence:"Confiance"} fill="#6ee7b7" radius={[5,5,0,0]} /></BarChart></ResponsiveContainer></HrChartCard> : <HrSectionCard icon={Target} title={mode==="reports"?reportCopy.analysis.objectivesTitle:"Progression et confiance des objectifs"} description={mode==="reports"?reportCopy.analysis.objectivesDescription:"Comparaison des mesures disponibles dans le registre."}>
+      <P6EmptyState title={mode==="reports"?reportCopy.analysis.objectivesEmpty:"Comparaison non calculable"} description={objectivesSource === "complete" ? (mode==="reports"?reportCopy.analysis.objectivesNoMeasure:"Aucune mesure d’objectif exploitable.") : (mode==="reports"?reportCopy.analysis.objectivesUnavailable:incompleteSourceMessage[objectivesSource])} />
+    </HrSectionCard>}{financeChartCoverage.hasValues ? <HrChartCard title={mode==="reports"?reportCopy.analysis.financeTitle:"Coûts, production, facturation et encaissement"} description={financialChartDescription}
+        exportConfig={{type:"line", data:financialSeries, nameKey:"month", series:financialChartSeries, unit:" €"}}>
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={financialSeries}>
+            <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="month" interval={financialSeries.length > 9 ? 1 : 0} />
+            <YAxis /><Tooltip formatter={value=>mode==="reports"?reportMoney(value):euro(value)} /><Legend />
+            {financialChartSeries.map(series => <Line key={series.key} dataKey={series.key} name={series.label} stroke={series.color} strokeWidth={3} />)}
+          </LineChart>
+        </ResponsiveContainer>
+      </HrChartCard> : <HrSectionCard icon={TrendingUp} title={mode==="reports"?reportCopy.analysis.financeTitle:"Coûts, production, facturation et encaissement"} description={financialChartDescription}>
+        <P6EmptyState title={mode==="reports"?reportCopy.analysis.financeNotCalculable:"Trajectoire financière non calculable"} description={financialChartMessage} />
+      </HrSectionCard>}</P6ChartGrid><P6ChartGrid>{projectSeries.length > 0 ? <HrChartCard title={mode==="reports"?reportCopy.analysis.portfolioTitle:"Portefeuille par statut"} description={mode==="reports"?reportCopy.analysis.portfolioDescription:"Répartition des projets actifs, clos, bloqués ou planifiés."} exportConfig={{ type: "bar", data: projectSeries, nameKey: "name", series: [{ key: "value", label: mode==="reports"?reportCopy.analysis.series.projects:"Projets", color: "#7dd3fc" }] }}><ResponsiveContainer width="100%" height="100%"><BarChart data={projectSeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" fill="#7dd3fc" radius={[6,6,0,0]} /></BarChart></ResponsiveContainer></HrChartCard> : <HrSectionCard icon={Activity} title={mode==="reports"?reportCopy.analysis.portfolioTitle:"Portefeuille par statut"} description={mode==="reports"?reportCopy.analysis.portfolioDescription:"Répartition des projets par statut dans le périmètre accessible."}>
+        <P6EmptyState title={projectsSource === "complete" ? (mode==="reports"?reportCopy.analysis.portfolioEmpty:"Aucun projet accessible") : (mode==="reports"?reportCopy.analysis.portfolioUnavailable:"Portefeuille non consolidable")}
+          description={projectsSource === "complete" ? (mode==="reports"?reportCopy.analysis.portfolioEmptyDescription:"Le registre des projets ne contient aucune ligne dans ce périmètre.") : (mode==="reports"?reportCopy.kpis.sourceUnavailable:incompleteSourceMessage[projectsSource])} />
+      </HrSectionCard>}<HrSectionCard icon={TrendingUp} title={mode==="reports"?reportCopy.analysis.decisionTitle:"Lecture décisionnelle"} description={mode==="reports"?reportCopy.analysis.decisionDescription:"Interprétation automatique du périmètre consolidé."}><div className="grid gap-3 sm:grid-cols-2"><HrInfo label={mode==="reports"?reportCopy.analysis.production:"Production cumulée"} value={mode==="reports"?reportMoney(totalProduction):euro(totalProduction)} accent="indigo" /><HrInfo label={mode==="reports"?reportCopy.analysis.costs:"Coût total cumulé"} value={mode==="reports"?reportMoney(totalCost):euro(totalCost)} accent="rose" /><HrInfo label={mode==="reports"?reportCopy.analysis.etc:"ETC portefeuille"} value={mode==="reports"?reportMoney(portfolioEtc):euro(portfolioEtc)} accent="amber" /><HrInfo label={mode==="reports"?reportCopy.analysis.eac:"EAC portefeuille"} value={mode==="reports"?reportMoney(portfolioEac):euro(portfolioEac)} accent="amber" /><HrInfo label={mode==="reports"?reportCopy.analysis.margin:"Marge consolidée"} value={mode==="reports"?formatPilotageReportPercent(marginRate,language):percent(marginRate)} accent={marginRate===null?"slate":marginRate >= 20 ? "emerald" : marginRate >= 10 ? "amber" : "rose"} /><HrInfo label={mode==="reports"?reportCopy.analysis.publishedReports:"Rapports publiés"} value={publishedReportCount ?? (mode==="reports"?reportCopy.common.unavailable:"Non disponible")} accent="sky" /></div><p className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/60 p-4 text-xs leading-5 text-indigo-900">{marginRate===null?(mode==="reports"?reportCopy.analysis.marginUnavailable:"Marge indisponible : vérifiez la couverture de la source, la production et le coût total."):marginRate < 15 ? (mode==="reports"?reportCopy.analysis.marginArbitration:"La marge consolidée appelle un arbitrage : rapprocher le coût total de sa ventilation, du reste à faire et de la facturation.") : (mode==="reports"?reportCopy.analysis.marginControlled:"La marge consolidée est maîtrisée ; conserver la discipline de prévision et traiter les écarts projet avant qu’ils ne dégradent la terminaison.")}</p></HrSectionCard></P6ChartGrid></div>}
+    {tab === "analyses" && mode === "dashboard" && <P6ChartGrid>{pilotageAlertCoverage(data,["commercial_opportunities"]).complete?<HrChartCard title="Commerce — opportunités par étape" description="Volume issu des opportunités Commerce canoniques, sans ressaisie dans Pilotage." exportConfig={{ type: "bar", data: commerceSeries, nameKey: "name", series: [{ key: "value", label: "Opportunités", color: "#38bdf8" }] }}><ResponsiveContainer width="100%" height="100%"><BarChart data={commerceSeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" name="Opportunités" fill="#38bdf8" radius={[6,6,0,0]} /></BarChart></ResponsiveContainer></HrChartCard>:<P6EmptyState title="Pipeline non consolidable" description="Le registre Commerce est indisponible ou incomplet."/>}<HrChartCard title="Qualité et actions — exposition à traiter" description="Risques, retards, non-conformités et actions ouvertes issus des registres opérationnels." exportConfig={{ type: "bar", data: qualitySeries, nameKey:"name", series: [{ key: "value", label: "Éléments", color: "#fb7185" }] }}><ResponsiveContainer width="100%" height="100%"><BarChart data={qualitySeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" name="Éléments" fill="#fb7185" radius={[6,6,0,0]} /></BarChart></ResponsiveContainer></HrChartCard></P6ChartGrid>}
+    {tab === "analyses" && mode === "objectives" && <P6ChartGrid><ObjectiveHistoryChart
+      objectives={data.objectives} measurements={data.objectiveMeasurements} complete={objectiveHistoryCoverage.complete}
+    /></P6ChartGrid>}
+    {tab === "pilotage" && mode === "reports" && <HrSectionCard icon={ClipboardList} title={reportCopy.finality.title} description={reportCopy.finality.description}><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><HrInfo label={reportCopy.finality.collect} value={reportCopy.finality.collectValue} accent="sky" /><HrInfo label={reportCopy.finality.consolidate} value={reportCopy.finality.consolidateValue} accent="indigo" /><HrInfo label={reportCopy.finality.decide} value={reportCopy.finality.decideValue} accent="amber" /><HrInfo label={reportCopy.finality.publish} value={reportCopy.finality.publishValue} accent="emerald" /></div></HrSectionCard>}
     {tab === "pilotage" && mode === "objectives" && <HrSectionCard icon={Target} title="Finalité métier des objectifs" description="Un objectif relie une ambition stratégique à une mesure opérationnelle, une cible, un responsable et une échéance."><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><HrInfo label="Point de départ" value="Valeur initiale documentée" accent="sky" /><HrInfo label="Mesure courante" value="Alimentée par le module source" accent="indigo" /><HrInfo label="Cible" value="Valeur attendue et datée" accent="amber" /><HrInfo label="Décision" value="Levier lorsque la trajectoire dérive" accent="emerald" /></div></HrSectionCard>}
-    {tab === "alerts" && <ProjectAlertsPanel title="Alertes de pilotage" description="Dérives transverses issues de Commerce, Projets, Ressources humaines, Qualité, Finance et objectifs stratégiques." items={alerts} />}
+    {tab === "alerts" && (alertCoverage.complete
+      ? <ProjectAlertsPanel title={mode==="reports"?reportCopy.alerts.title:"Alertes de pilotage"} description={mode==="reports"?reportCopy.alerts.description:"Risques critiques, retards de livrables, non-conformités échues et objectifs bloqués."} items={alerts} />
+      : <P6EmptyState title={mode==="reports"?reportCopy.alerts.unavailableTitle:"Synthèse des alertes non calculable"} description={mode==="reports"?reportCopy.alerts.unavailableDescription:"Au moins une source est indisponible ou incomplète. Consultez les registres métier pour instruire les alertes connues."} />)}
 
-    {selected && !formOpen && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/35 p-4" onMouseDown={(event) => { if (event.currentTarget === event.target) setSelected(null); }}><section className="max-h-[90vh] w-full max-w-3xl overflow-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"><div className="flex items-center justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{selected.code}</p><h2 className="mt-1 text-lg font-black text-slate-950">{selected.title}</h2></div><button type="button" onClick={() => setSelected(null)} className={hrCancelButtonClassName}>Fermer</button></div><div className="mt-5 grid gap-3 sm:grid-cols-2">{columns.map((column) => <HrInfo key={column.key} label={column.label} value={column.value(selected)} />)}</div>{(selected.executive_summary || selected.management_comment) && <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50 p-4 text-sm leading-6 text-indigo-900">{selected.executive_summary || selected.management_comment}</div>}</section></div>}
-    {formOpen && mode !== "dashboard" && <div className="fixed inset-0 z-[125] flex items-center justify-center bg-slate-950/35 p-4" onMouseDown={(event) => { if (event.currentTarget === event.target) setFormOpen(false); }}><section className="max-h-[92vh] w-full max-w-5xl overflow-auto rounded-2xl border border-slate-200 bg-white shadow-2xl"><header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-gradient-to-r from-sky-50 via-white to-indigo-50 px-5 py-4"><div><h2 className="text-lg font-black text-slate-950">{editing ? "Modifier" : "Créer"} {page.singular}</h2><p className="mt-1 text-xs text-slate-500">Les informations sont historisées et limitées au tenant courant.</p></div><button type="button" onClick={() => setFormOpen(false)} className="rounded-xl border border-rose-200 bg-white p-2 text-rose-700"><X className="h-4 w-4" /></button></header><div className="grid gap-4 p-5 md:grid-cols-2"><label className="md:col-span-2"><span className="text-xs font-bold text-slate-600">Titre</span><input value={form.title} onChange={(event) => setForm((current: AnyRow) => ({ ...current, title: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label>{mode === "reports" ? <><label><span className="text-xs font-bold text-slate-600">Type</span><select value={form.report_type} onChange={(event) => setForm((current: AnyRow) => ({ ...current, report_type: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}><option value="executive">Exécutif</option><option value="portfolio">Portefeuille</option><option value="commercial">Commercial</option><option value="quality">Qualité</option><option value="finance">Finance</option><option value="hr">Ressources humaines</option></select></label><label><span className="text-xs font-bold text-slate-600">Fréquence</span><select value={form.frequency} onChange={(event) => setForm((current: AnyRow) => ({ ...current, frequency: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}><option value="weekly">Hebdomadaire</option><option value="monthly">Mensuelle</option><option value="quarterly">Trimestrielle</option><option value="annual">Annuelle</option><option value="on_demand">À la demande</option></select></label><label><span className="text-xs font-bold text-slate-600">Début de période</span><input type="date" value={form.period_start} onChange={(event) => setForm((current: AnyRow) => ({ ...current, period_start: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600">Fin de période</span><input type="date" value={form.period_end} onChange={(event) => setForm((current: AnyRow) => ({ ...current, period_end: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600">Responsable</span><input value={form.owner_name} onChange={(event) => setForm((current: AnyRow) => ({ ...current, owner_name: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600">Fiabilité (%)</span><input type="number" min="0" max="100" value={form.reliability_percent} onChange={(event) => setForm((current: AnyRow) => ({ ...current, reliability_percent: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label>{[["executive_summary","Synthèse exécutive"],["decisions","Décisions"],["recommended_actions","Actions recommandées"]].map(([key,label]) => <label key={key} className="md:col-span-2"><span className="text-xs font-bold text-slate-600">{label}</span><textarea value={form[key]} onChange={(event) => setForm((current: AnyRow) => ({ ...current, [key]: event.target.value }))} rows={3} className={`${hrInputClassName} mt-1 h-auto w-full py-3`} /></label>)}</> : <><label><span className="text-xs font-bold text-slate-600">Axe stratégique</span><select value={form.strategic_axis} onChange={(event) => setForm((current: AnyRow) => ({ ...current, strategic_axis: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}><option value="performance">Performance</option><option value="commerce">Commerce</option><option value="projects">Projets</option><option value="hr">Ressources humaines</option><option value="quality">Qualité</option><option value="finance">Finance</option></select></label><label><span className="text-xs font-bold text-slate-600">Priorité</span><select value={form.priority} onChange={(event) => setForm((current: AnyRow) => ({ ...current, priority: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}><option value="low">Faible</option><option value="medium">Moyenne</option><option value="high">Haute</option></select></label><label><span className="text-xs font-bold text-slate-600">Responsable</span><input value={form.owner_name} onChange={(event) => setForm((current: AnyRow) => ({ ...current, owner_name: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600">Échéance</span><input type="date" value={form.target_date} onChange={(event) => setForm((current: AnyRow) => ({ ...current, target_date: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label>{[["baseline_value","Valeur initiale"],["current_value","Valeur actuelle"],["target_value","Cible"],["confidence_percent","Confiance (%)"]].map(([key,label]) => <label key={key}><span className="text-xs font-bold text-slate-600">{label}</span><input type="number" value={form[key]} onChange={(event) => setForm((current: AnyRow) => ({ ...current, [key]: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label>)}<label className="md:col-span-2"><span className="text-xs font-bold text-slate-600">Description</span><textarea value={form.description} onChange={(event) => setForm((current: AnyRow) => ({ ...current, description: event.target.value }))} rows={3} className={`${hrInputClassName} mt-1 h-auto w-full py-3`} /></label><label className="md:col-span-2"><span className="text-xs font-bold text-slate-600">Commentaire de management</span><textarea value={form.management_comment} onChange={(event) => setForm((current: AnyRow) => ({ ...current, management_comment: event.target.value }))} rows={3} className={`${hrInputClassName} mt-1 h-auto w-full py-3`} /></label></>}<label><span className="text-xs font-bold text-slate-600">Statut</span><select value={form.status} onChange={(event) => setForm((current: AnyRow) => ({ ...current, status: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}>{mode === "reports" ? <><option value="planned">Planifié</option><option value="in_progress">En cours</option><option value="review">En revue</option><option value="approved">Validé</option><option value="published">Publié</option></> : <><option value="open">Ouvert</option><option value="in_progress">En cours</option><option value="blocked">Bloqué</option><option value="completed">Clôturé</option><option value="cancelled">Annulé</option></>}</select></label></div><footer className="flex justify-end gap-3 border-t border-slate-200 p-5"><button type="button" onClick={() => setFormOpen(false)} className={hrCancelButtonClassName}>Annuler</button><button type="button" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.title} className={hrSaveButtonClassName}>{saveMutation.isPending ? "Enregistrement…" : "Enregistrer"}</button></footer></section></div>}
-  </div>;
+    {selectedInScope && !canShowForm && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/35 p-4" onMouseDown={(event) => { if (event.currentTarget === event.target) setSelected(null); }}><section className="max-h-[90vh] w-full max-w-3xl overflow-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"><div className="flex items-center justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{selectedInScope.code}</p><h2 className="mt-1 text-lg font-black text-slate-950">{selectedInScope.title}</h2></div><button type="button" onClick={() => setSelected(null)} className={hrCancelButtonClassName}>{mode==="reports"?reportCopy.detail.close:"Fermer"}</button></div>
+      {selectedProjects.length > 0 && <nav aria-label={mode==="reports"?reportCopy.detail.linkedProjects:"Projets rattachés"} className="mt-4 flex flex-wrap gap-3 text-sm">
+        {selectedProjects.map((project) => {
+          const href = pilotageProjectDetailHref(orgId, project.id);
+          return href && <Link key={project.id} href={href} className="text-indigo-700 underline dark:text-indigo-300">{mode==="reports"&&language==="EN"?"Project 360":"Projet 360"} · {project.code}</Link>;
+        })}
+      </nav>}
+      <div className="mt-5 grid gap-3 sm:grid-cols-2">{columns.map((column) => <HrInfo key={column.key} label={column.label} value={column.value(selectedInScope)} />)}</div>{(selectedInScope.executive_summary || selectedInScope.management_comment) && <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50 p-4 text-sm leading-6 text-indigo-900">{selectedInScope.executive_summary || selectedInScope.management_comment}</div>}</section></div>}
+  </P6PageShell></P6ExportPolicyProvider>;
 }

@@ -1,0 +1,11 @@
+import {p6SumMeasuredNumbers} from '../p6-ui/formatters.ts';
+
+type Period={project_id?:string|null;forecast_production_amount?:number|null;forecast_cost_amount?:number|null};
+/** Read-only adapter of Finance periods. Never use legacy project defaults as actuals. */
+export function projectFinanceOverview(projectId:string,periods:readonly Period[]){
+ const source=periods.filter(period=>period.project_id===projectId);
+ // A partially missing series is not a complete total. An explicit zero is kept.
+ const sum=(key:'forecast_production_amount'|'forecast_cost_amount')=>source.length&&source.every(period=>period[key]!=null)
+  ?p6SumMeasuredNumbers(source.map(period=>period[key])):null;
+ return {forecast_revenue:sum('forecast_production_amount'),forecast_cost:sum('forecast_cost_amount')};
+}

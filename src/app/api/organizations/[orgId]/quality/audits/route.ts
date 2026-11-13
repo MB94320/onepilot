@@ -1,0 +1,47 @@
+import {NextResponse} from 'next/server';
+import {createClient} from '@/lib/supabase/server';
+import {getUiContext} from '@/lib/server/auth/uiContext';
+import {requireProjectEditAccess} from '@/lib/server/authorization/projectEditAccess';
+import {OrganizationAuthorizationError} from '@/lib/server/authorization/requireOrganizationAccess';
+import {auditSummaryColumns,auditThemeColumns,auditQuestionColumns,auditPublicReadModel} from '@/lib/projects/auditPublicReadModel';
+import {auditRegistryEntries} from '@/lib/projects/auditRegistry';
+type Row=Record<string,unknown>;
+const headers={'Cache-Control':'private, no-store'};
+/** Read-only central projection. Normal session and existing RLS/guards only. */
+export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}){try{
+ const {orgId}=await params,ui=await getUiContext(orgId),tenant=ui?.tenants.find(t=>t.id===orgId||t.slug===orgId);
+ if(!tenant) return NextResponse.json({message:'Organisation non accessible.'},{status:403,headers});
+ const db=await createClient();
+ const [read,feature,write]=await Promise.all([
+  db.rpc('p6one_authorize' as never,{p_organization_id:tenant.id,p_module_key:'quality',p_permission_key:'READ'} as never),
+  db.rpc('p6_feature_authorized' as never,{p_tenant:tenant.id,p_feature:'quality.capa',p_permission:'READ'} as never),
+  db.rpc('p6one_authorize' as never,{p_organization_id:tenant.id,p_module_key:'quality',p_permission_key:'WRITE'} as never),
+ ]);
+ if(read.error||feature.error||write.error)throw Error('AUTHORITY_UNAVAILABLE');
+ if(read.data!==true||feature.data!==true)return NextResponse.json({message:'Lecture des audits non autorisée dans ce périmètre.'},{status:403,headers});
+ async function rows(table:string,columns:string){
+  const result:Row[]=[];
+  for(let offset=0;offset<10000;offset+=500){
+   const page=await db.from(table as never).select(columns).eq('organization_id',tenant!.id).is('archived_at',null).order('id').range(offset,offset+499);
+   if(page.error){console.error('[quality-audit-read]',{stage:'source',source:table,code:page.error.code});throw Error(page.error.code==='42703'||page.error.code==='PGRST204'?'SOURCE_SCHEMA_UNAVAILABLE':'SOURCE_UNAVAILABLE');}
+   const data=page.data as unknown as Row[];result.push(...data);if(data.length<500)return result;
+  }
+  throw Error('SCOPE_TOO_LARGE'); // Never present a truncated aggregate as exhaustive.
+ }
+ const [projectRows,audits,themes,questions,responses,actions,ncs]=await Promise.all([
+  rows('project_projects','id,code,name'),rows('project_audits',`${auditSummaryColumns},template_snapshot,result_snapshot`),
+  rows('project_audit_themes',auditThemeColumns),rows('project_audit_questions',auditQuestionColumns),
+  rows('project_audit_responses','*'),rows('project_actions','*'),rows('project_nonconformities','*'),
+ ]);
+ const projects=(await Promise.all(projectRows.map(async p=>{
+  const access=await db.rpc('p6_project_record_detail' as never,{p_tenant:tenant.id,p_project:p.id} as never);
+  if(access.error){if(access.error.code==='42501')return null;throw Error('PROJECT_AUTHORITY_UNAVAILABLE');}if(!access.data)return null;
+  let canWrite=false;if(write.data===true){try{await requireProjectEditAccess(orgId,String(p.id));canWrite=true;}catch(error){if(!(error instanceof OrganizationAuthorizationError)||error.status>=500)throw error;}}
+  return {id:String(p.id),code:String(p.code),name:String(p.name),canWrite};
+ }))).filter(p=>p!==null);
+ const projectIds=new Set(projects.map(p=>p.id)),scopedAudits=audits.filter(a=>projectIds.has(String(a.project_id)));
+ if(new URL(request.url).searchParams.get('view')==='registry')return NextResponse.json({organizationId:tenant.id,projects,audits:auditRegistryEntries(scopedAudits,projects,themes,questions,responses,actions,ncs)},{headers});
+ // Preserve the pre-existing chart/portfolio contract. Strip internal design
+ // provenance recursively; this compatibility projection never mutates a snapshot.
+ return NextResponse.json(auditPublicReadModel({projects,audits:scopedAudits,themes,questions,responses:responses.filter(r=>projectIds.has(String(r.project_id))),actions:actions.filter(r=>projectIds.has(String(r.project_id))),ncs:ncs.filter(r=>projectIds.has(String(r.project_id)))}),{headers});
+}catch(error){return NextResponse.json({message:error instanceof Error&&error.message==='SCOPE_TOO_LARGE'?'Périmètre trop volumineux : aucun total partiel n’est présenté. Réduisez le périmètre avant la recette exhaustive.':error instanceof Error&&error.message==='AUTHORITY_UNAVAILABLE'?'Le service d’autorisation des audits est indisponible. Aucun accès de substitution n’est accordé.':error instanceof Error&&error.message==='PROJECT_AUTHORITY_UNAVAILABLE'?'Le périmètre Projet des audits ne peut pas être vérifié. Aucun total n’est présenté.':error instanceof Error&&error.message==='SOURCE_SCHEMA_UNAVAILABLE'?'Le schéma des audits est incompatible avec le workflow structuré. Les résumés historiques restent consultables dans la vue d’ensemble Qualité.':'Lecture des audits indisponible. Réessayez sans modifier les droits.'},{status:503,headers});}}

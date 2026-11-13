@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {sql,project,target} from './resources-hr-runtime.mjs';
+import {fixtures,login,quote} from './resources-hr-fixtures.mjs';
+const checks=[];let stage='create';
+const check=(name,value)=>{assert.equal(Boolean(value),true,name);checks.push({name,status:'PASS'});console.log(name+'=PASS');};
+try{
+ const f=fixtures(),writer=await login('writer');
+ const create=await writer.client.rpc('create_hr_employee_with_contract',{target_organization_id:f.tenantA,employee_first_name:'QA cost source',employee_last_name:randomUUID().slice(0,8),contract_start_date:'2026-10-23',resource_payload:{request_id:randomUUID()}});
+ if(create.error)throw Error('RH_COST_FIXTURE_FAILED');const id=create.data[0].employee_id,contract=create.data[0].contract_id;
+ const row=()=>JSON.parse(sql(`SELECT row_to_json(c) FROM public.hr_employee_contracts c WHERE id=${quote(contract)}`));
+ let current=row();
+ check('RH_COST_NO_IMPLICIT_35_7_218',current.weekly_hours===null&&current.daily_working_hours===null&&current.annual_working_days===null);
+ check('RH_COST_UNKNOWN_RATES_NOT_ZERO',current.employer_charge_rate===null&&current.external_overhead_rate===null);
+ check('RH_RESOURCE_COUNTRY_NOT_IMPLICIT_FR',sql(`SELECT country_code IS NULL AND birth_country_code IS NULL FROM public.hr_employees WHERE id=${quote(id)}`)==='t');
+ const patch=async values=>{const result=await writer.client.rpc('update_hr_employee_with_contract',{target_employee_id:id,changes:{contract_patch:values}});if(result.error)throw Error('RH_COST_PATCH_FAILED');return row();};
+ stage='salary';current=await patch({compensation_mode:'salary',annual_gross_salary:48000,employer_charge_rate:null,annual_working_days:null,daily_working_hours:null});
+ check('RH_COST_SALARY_KNOWN_LOADED_UNKNOWN',current.monthly_gross_salary===4000&&current.annual_employer_cost===null&&current.loaded_hourly_cost===null);
+ current=await patch({employer_charge_rate:0,annual_working_days:200,daily_working_hours:6});
+ check('RH_COST_EXPLICIT_ZERO_RATE_VALID',current.annual_employer_cost===48000&&current.loaded_hourly_cost===40&&current.loaded_daily_cost===240);
+ current=await patch({annual_working_days:null,daily_working_hours:null,employer_charge_rate:null});
+ check('RH_COST_REMOVED_SOURCE_CLEARS_STALE_OUTPUTS',current.loaded_hourly_cost===null&&current.loaded_daily_cost===null&&current.annual_employer_cost===null);
+ stage='external';current=await patch({compensation_mode:'daily_rate',external_daily_rate:600,external_overhead_rate:null,daily_working_hours:null});
+ check('RH_COST_DAILY_KNOWN_NO_HOURLY_GUESS',current.daily_cost===600&&current.external_hourly_rate===null&&current.loaded_daily_cost===null);
+ current=await patch({external_overhead_rate:0,daily_working_hours:6});
+ check('RH_COST_DAILY_EXPLICIT_DENOMINATOR',current.loaded_daily_cost===600&&current.loaded_hourly_cost===100);
+ current=await patch({compensation_mode:'hourly_rate',external_hourly_rate:0,external_overhead_rate:0,daily_working_hours:null});
+ check('RH_COST_EXPLICIT_ZERO_HOURLY_VALID',current.loaded_hourly_cost===0&&current.loaded_daily_cost===null);
+ writeFileSync(join(project,'cost-truth-proof.json'),JSON.stringify({target,status:'PASS',checks,employee:id,contract},null,2));
+ console.log(JSON.stringify({RH_COST_SOURCE_TRUTH:'PASS',checks:checks.length}));
+}catch(error){writeFileSync(join(project,'cost-truth-proof.json'),JSON.stringify({target,status:'FAIL',stage,checks}));console.error(JSON.stringify({stage,code:/^[A-Z0-9_]+$/.test(error.message)?error.message:'RH_COST_TRUTH_FAILED'}));process.exitCode=1;}

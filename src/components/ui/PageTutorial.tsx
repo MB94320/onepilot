@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { P6HelpAction, P6Drawer } from "@/components/p6/P6Primitives";
 import {
   BarChart3,
   BookOpen,
@@ -34,6 +35,7 @@ type PageTutorialProps = {
   recommendations?: string[];
 
   defaultOpen?: boolean;
+  compact?: boolean;
 };
 
 type Accent =
@@ -149,12 +151,15 @@ export default function PageTutorial({
   analyses = [],
   recommendations = [],
   defaultOpen = false,
+  compact = false,
 }: PageTutorialProps) {
   const [isOpen, setIsOpen] =
     useState(defaultOpen);
 
   const [isDismissed, setIsDismissed] =
     useState(false);
+
+  if (compact) return <div data-p6-compact-help><P6HelpAction onClick={() => setIsOpen(true)} expanded={isOpen}/>{isOpen && <P6Drawer title={title} onClose={() => setIsOpen(false)}><div className="space-y-5"><p className="whitespace-pre-line text-sm leading-6 text-slate-600 dark:text-slate-300">{description}</p>{objectives.length>0&&<InformationBlock title="Objectifs de la page" icon={Target} accent="indigo"><ul className="list-disc space-y-2 pl-4 text-sm">{objectives.map(item=><li key={item}>{item}</li>)}</ul></InformationBlock>}{steps.length>0&&<InformationBlock title="Comment utiliser la page" icon={ListChecks} accent="emerald"><ol className="space-y-3">{steps.map((step,index)=><li key={step.title}><h4 className="text-sm font-semibold">{index+1}. {step.title}</h4><p className="text-xs leading-5">{step.description}</p></li>)}</ol></InformationBlock>}{analyses.length>0&&<InformationBlock title="Analyses possibles" icon={BarChart3} accent="amber">{analyses.map(item=><section key={item.title} className="mb-3"><h4 className="text-sm font-semibold">{item.title}</h4><p className="text-xs leading-5">{item.description}</p></section>)}</InformationBlock>}{recommendations.length>0&&<InformationBlock title="Bonnes pratiques" icon={Lightbulb} accent="rose"><ul className="list-disc space-y-2 pl-4 text-sm">{recommendations.map(item=><li key={item}>{item}</li>)}</ul></InformationBlock>}</div></P6Drawer>}</div>;
 
   if (isDismissed) {
     return (

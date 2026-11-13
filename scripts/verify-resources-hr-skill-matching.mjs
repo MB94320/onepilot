@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {sql,project,target} from './resources-hr-runtime.mjs';
+import {fixtures,login,quote} from './resources-hr-fixtures.mjs';
+const checks=[];let stage='setup';
+const check=(name,value)=>{assert.equal(Boolean(value),true,name);checks.push({name,status:'PASS'});console.log(name+'=PASS');};
+try{
+ const f=fixtures(),writer=await login('writer'),outside=await login('outsider');
+ const staffing=JSON.parse(readFileSync(join(project,'staffing-proof.json'),'utf8')),skills=JSON.parse(readFileSync(join(project,'skills-proof.json'),'utf8'));
+ const need=randomUUID(),link=randomUUID();
+ const created=await writer.client.from('project_staffing_needs').insert({id:need,organization_id:f.tenantA,project_id:staffing.projectA,title:'QA canonical skill gap',code:'QA-'+need.slice(0,8),staffing_status:'open',start_date:'2026-11-01',end_date:'2026-11-30',requested_hours:24}).select('id').single();
+ if(created.error)throw Error('RH_MATCH_NEED_SETUP');
+ const read=()=>writer.client.from('project_staffing_skill_match_overview').select('required_skill_count,matched_skill_count,skill_match_rate,unknown_skill_count').eq('staffing_need_id',need).eq('employee_id',skills.employee).single();
+ const empty=await read();check('RH_MATCH_NO_REQUIREMENT_NOT_100_PERCENT',!empty.error&&empty.data.required_skill_count===0&&empty.data.skill_match_rate===null);
+ const foreignSkill=sql(`SELECT id FROM public.hr_skill_catalog WHERE organization_id=${quote(f.tenantB)} LIMIT 1`);
+ check('RH_MATCH_FOREIGN_SKILL_DENIED',!!(await writer.client.from('project_staffing_need_skills').insert({organization_id:f.tenantA,staffing_need_id:need,canonical_skill_id:foreignSkill,required_level:4})).error);
+ const linked=await writer.client.from('project_staffing_need_skills').insert({id:link,organization_id:f.tenantA,staffing_need_id:need,canonical_skill_id:skills.catalog,required_level:4});
+ check('RH_MATCH_CANONICAL_LINK_REAL',!linked.error);
+ const gap=await read();check('RH_MATCH_VALIDATED_GAP_REAL',!gap.error&&gap.data.required_skill_count===1&&gap.data.matched_skill_count===0&&gap.data.skill_match_rate===0);
+ const unknown=await writer.client.from('project_staffing_skill_match_overview').select('skill_match_rate,unknown_skill_count').eq('staffing_need_id',need).eq('employee_id',staffing.employee).single();
+ check('RH_MATCH_MISSING_ASSESSMENT_UNKNOWN',!unknown.error&&unknown.data.skill_match_rate===null&&unknown.data.unknown_skill_count===1);
+ const declared=await writer.client.from('hr_employee_skills').update({current_level:4,validation_status:'declared'}).eq('id',skills.assessment);
+ if(declared.error)throw Error('RH_MATCH_DECLARATION_SETUP');
+ const notProof=await read();check('RH_MATCH_DECLARED_IS_NOT_VALIDATED',!notProof.error&&notProof.data.skill_match_rate===null);
+ const validated=await writer.client.from('hr_employee_skills').update({validation_status:'manager_validated'}).eq('id',skills.assessment);
+ if(validated.error)throw Error('RH_MATCH_VALIDATION_SETUP');
+ const covered=await read();check('RH_MATCH_EVIDENCED_LEVEL_COVERS_NEED',!covered.error&&covered.data.skill_match_rate===1&&covered.data.matched_skill_count===1);
+ const expired=await writer.client.from('hr_employee_skills').update({validation_status:'expired'}).eq('id',skills.assessment);if(expired.error)throw Error('RH_MATCH_EXPIRED_SETUP');
+ const expiredRead=await read();check('RH_MATCH_EXPIRED_NOT_COVERED',!expiredRead.error&&expiredRead.data.skill_match_rate===null);
+ const leak=await outside.client.from('project_staffing_skill_match_overview').select('employee_id').eq('staffing_need_id',need);check('RH_MATCH_CROSS_TENANT_DENIED',!!leak.error||leak.data.length===0);
+ writeFileSync(join(project,'skill-matching-proof.json'),JSON.stringify({target,status:'PASS',checks,need},null,2));
+ console.log(JSON.stringify({RH_CANONICAL_SKILL_MATCHING:'PASS',checks:checks.length}));
+}catch(error){writeFileSync(join(project,'skill-matching-proof.json'),JSON.stringify({target,status:'FAIL',stage,checks}));console.error(JSON.stringify({stage,code:/^[A-Z0-9_]+$/.test(error.message)?error.message:'RH_SKILL_MATCH_FAILED'}));process.exitCode=1;}

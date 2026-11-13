@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {sql,project,target} from './resources-hr-runtime.mjs';
+import {login,fixtures,quote} from './resources-hr-fixtures.mjs';
+const checks=[];let stage='login';
+const check=(name,condition)=>{assert.equal(Boolean(condition),true,name);checks.push({name,status:'PASS'});console.log(name+'=PASS');};
+try{
+ const f=fixtures(),writer=await login('writer'),outside=await login('outsider');
+ const create=(session,tenant,extra={})=>session.client.rpc('create_hr_employee_with_contract',{target_organization_id:tenant,employee_first_name:'QA patch',employee_last_name:randomUUID().slice(0,8),contract_start_date:'2026-10-23',resource_payload:{request_id:randomUUID(),...extra}});
+ const other=await create(outside,f.tenantB);if(other.error)throw Error('RH_OTHER_FIXTURE_CREATE');
+ const otherId=other.data[0].employee_id;
+ const created=await create(writer,f.tenantA);if(created.error)throw Error('RH_PATCH_FIXTURE_CREATE');
+ const id=created.data[0].employee_id,contractId=created.data[0].contract_id;
+ stage='cross-tenant';
+ const original=()=>sql(`SELECT row_to_json(e)::text FROM public.hr_employees e WHERE id=${quote(id)}::uuid`);
+ const before=original();
+ const denied=await writer.client.rpc('update_hr_employee_with_contract',{target_employee_id:id,changes:{first_name:'MUST ROLLBACK',employee_patch:{manager_employee_id:otherId}}});
+ check('RH_EXTRA_FIELDS_CROSS_TENANT_ROLLBACK',!!denied.error&&original()===before);
+ const count=sql('SELECT count(*) FROM public.hr_employees');
+ const badCreate=await create(writer,f.tenantA,{employee:{manager_employee_id:otherId}});
+ check('RH_CREATE_EXTRA_REFERENCE_CROSS_TENANT_ROLLBACK',!!badCreate.error&&sql('SELECT count(*) FROM public.hr_employees')===count);
+ const self=await writer.client.rpc('update_hr_employee_with_contract',{target_employee_id:id,changes:{employee_patch:{manager_employee_id:id}}});
+ check('RH_SELF_MANAGER_DENIED',!!self.error&&original()===before);
+ const invalid=await writer.client.rpc('update_hr_employee_with_contract',{target_employee_id:id,changes:{employee_patch:{first_name:'MUST ROLLBACK'},contract_patch:{end_date:'2026-01-01'}}});
+ check('RH_INVALID_PERIOD_ROLLBACK',!!invalid.error&&original()===before);
+ stage='complete-form';
+ const updated=await writer.client.rpc('update_hr_employee_with_contract',{target_employee_id:id,changes:{employee_patch:{preferred_name:'QA rich form',site_free_text:'QA isolated',employment_status:'departed'},contract_patch:{status:'active',weekly_hours:null,weekly_pattern:null,weekly_work_pattern:null,comments:'QA full form patch'}}});
+ check('RH_FULL_FORM_STATUS_AND_UNKNOWN_PATTERN_SAVE',!updated.error);
+ const row=JSON.parse(original());
+ check('RH_STATUS_ACTIVITY_COHERENT',row.employment_status==='departed'&&row.is_active===false&&row.preferred_name==='QA rich form');
+ check('RH_FULL_FORM_CONTRACT_PERSISTED',sql(`SELECT status='active' AND weekly_hours IS NULL AND weekly_pattern IS NULL AND comments='QA full form patch' FROM public.hr_employee_contracts WHERE id=${quote(contractId)}::uuid`)==='t');
+ writeFileSync(join(project,'patch-proof.json'),JSON.stringify({target,status:'PASS',checks,fixtureEmployee:id,fixtureContract:contractId},null,2));
+ console.log(JSON.stringify({RH_PATCH_INTEGRATION:'PASS',checks:checks.length}));
+}catch(error){writeFileSync(join(project,'patch-proof.json'),JSON.stringify({target,status:'FAIL',stage,checks}));console.error(JSON.stringify({stage,code:/^[A-Z0-9_]+$/.test(error.message)?error.message:'RH_PATCH_CASE_FAILED'}));process.exitCode=1;}

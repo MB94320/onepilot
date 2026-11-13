@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {readFileSync} from "node:fs";
+import {readAdminModel,assertTenantProjection} from "../../src/lib/server/admin/readModelCore.ts";
+import {resolveAdminContext,type AdminContext,type AdminSection} from "../../src/lib/admin/adminContext.ts";
+
+// Deliberately unrestricted fixture port: Founder can see everything unless SQL predicates constrain it.
+const tenants=[{id:"A",name:"ASTERIA INDUSTRIES",slug:"asteria-industries",plan:"business-360",used:5,members:3},{id:"B",name:"NEXA CONSEIL",slug:"nexa-conseil",plan:"pro",used:4,members:2},{id:"C",name:"ORION FREELANCE",slug:"orion-freelance",plan:"solo",used:1,members:1}];
+const sections:AdminSection[]=["overview","analytics","security","alerts","seats","subscriptions","identities","invitations","audit","privacy","settings","users","sessions"];
+type Row=Record<string,unknown>;
+function port(rpcLeak=false,auditActors=false){
+ const calls:Array<{table:string;filters:Array<[string,unknown]>;head:boolean;select:string}>=[];
+ const rpcCalls:Array<{name:string;args:Record<string,unknown>}>=[];
+ const data:Record<string,Row[]>={organizations:tenants.map(t=>({id:t.id,name:t.name,slug:t.slug}))};
+ for(const table of ["canonical_tenant_seats","platform_subscriptions","hr_employees","admin_user_invitations","canonical_audit_events","account_privacy_requests","canonical_access_grants"]){
+  data[table]=tenants.map(t=>({id:table+t.id,organization_id:t.id,status:table === "admin_user_invitations" ? "pending" : "active",plan_code:t.plan,seats_used:t.used,seats_reserved:0,seats_limit:50,seats_available:50-t.used,is_current:true,metadata:{unscoped_old_note:"NEXA CONSEIL"}}));
+ }
+ data.organization_members=tenants.flatMap(t=>Array.from({length:t.members},(_,i)=>({organization_id:t.id,id:t.id+i,status:"active"})));
+ if(auditActors){data.canonical_audit_events=data.canonical_audit_events.map(row=>({...row,actor_user_id:`actor-${row.organization_id}`}));data.profiles=tenants.map(t=>({id:`actor-${t.id}`,full_name:`Acteur ${t.id}`}));}
+ class Query{
+  filters:Array<[string,unknown]>=[];head=false;projection="";low=0;high=999;
+  readonly table:string;
+  constructor(table:string){this.table=table;}
+  select(fields:string,options?:{head?:boolean}){this.projection=fields;this.head=Boolean(options?.head);return this;}
+  eq(key:string,value:unknown){this.filters.push([key,value]);return this;}
+  in(key:string,value:unknown[]){this.filters.push([key,value]);return this;}
+  order(){return this;}
+  range(low:number,high:number){this.low=low;this.high=high;return this;}
+  then(resolve:(value:unknown)=>unknown,reject?:(error:unknown)=>unknown){
+   calls.push({table:this.table,filters:this.filters,head:this.head,select:this.projection});
+   const filtered=(data[this.table] ?? []).filter(r=>this.filters.every(([k,v])=>Array.isArray(v) ? v.includes(r[k]) : r[k] === v));
+   const rows=filtered.slice(this.low,this.high+1).map(r=>Object.fromEntries(this.projection.split(",").filter(k=>k in r).map(k=>[k,r[k]])));
+   return Promise.resolve({data:this.head ? null : rows,error:null,count:filtered.length}).then(resolve,reject);
+  }
+ }
+ const db={from:(table:string)=>new Query(table),rpc:async(name:string,args:Record<string,unknown>)=>{
+  rpcCalls.push({name,args});
+  const visible=args.p_scope === "platform" ? tenants : tenants.filter(t=>t.id === args.p_tenant);
+  const rows=(rpcLeak ? tenants : visible).map(t=>({id:`person-${t.id}`,organization_id:t.id,organization:t.name,memberships:[{organization_id:t.id,organization:t.name}]}));
+  if(name==='p6_subscription_foundation')return {data:{scope:args.p_scope,activeTenantId:args.p_tenant,commercial:{plans:[],features:[],delivery_note:'Local scoped fixture'},subscriptions:rows,guarantees:rows,eligibilities:[],discounts:[],changes:[]},error:null};
+  return {data:{rows,total:rows.length},error:null};
+ }};
+ return {db:db as unknown as Parameters<typeof readAdminModel>[0],calls,rpcCalls};
+}
+function context(id:string|null,founder=true,role="admin"):AdminContext{
+ const t=tenants.find(t=>t.id === id);
+ return resolveAdminContext({scope:t ? "tenant" : "platform",actorId:"actor",founder,tenant:t ? {id:t.id,name:t.name,reference:t.slug} : null,membership:t && !founder ? {organization_id:t.id,role,status:"active"} : null,entitled:true,entitlements:["module.admin"]});
+}
+test("Founder platform read-model contains three authorized tenants and global seats",async()=>{
+ const {db,calls}=port();const model=await readAdminModel(db,context(null),"overview");
+ assert.equal(model.rows.length,3);assert.deepEqual(model.rows.map(r=>r.organization).sort(),tenants.map(t=>t.name).sort());
+ assert.ok("metrics" in model);assert.equal(model.metrics!.organizations,3);assert.equal(calls.find(c=>c.table === "organizations")!.filters.length,0);
+});
+for(const [id,founder,role] of [["A",true,"admin"],["B",true,"admin"],["C",true,"owner"],["A",false,"admin"],["B",false,"admin"],["C",false,"owner"]] as const){
+ test(`${founder ? "Founder" : role} ${id}: every read-model is scoped BEFORE query and contains zero foreign metadata`,async()=>{
+  const ctx=context(id,founder,role);const {db,calls,rpcCalls}=port();
+  for(const section of sections){
+   const model=await readAdminModel(db,ctx,section);const serialized=JSON.stringify(model);
+   for(const other of tenants.filter(t=>t.id !== id)){assert.ok(!serialized.includes(other.name),section);assert.ok(!model.rows.some(r=>r.organization_id === other.id),section);}
+   assert.equal(model.activeTenantId,id);assert.equal(model.scope,"tenant");
+   if("metrics" in model){assert.ok(!("organizations" in model.metrics!));assert.ok(!("subscriptions" in model.metrics!));assert.equal(model.metrics!.activeMembers,tenants.find(t=>t.id === id)!.members);}
+   if(section === "overview"){assert.equal(model.rows.length,1);assert.equal(model.rows[0].plan_code,tenants.find(t=>t.id === id)!.plan);}
+  }
+  for(const call of calls){
+   if(call.table === "canonical_module_registry"){assert.ok(call.filters.some(([k,v])=>k === "active" && v === true),JSON.stringify(call));continue;}
+   assert.ok(call.filters.some(([k,v])=>k === (call.table === "organizations" ? "id" : "organization_id") && v === id),JSON.stringify(call));
+  }
+  for(const call of rpcCalls){assert.equal(call.args.p_scope,"tenant");assert.equal(call.args.p_tenant,id);assert.ok(!call.name.includes("platform"));}
+  assert.ok(calls.filter(c=>c.table === "canonical_access_grants").every(c=>c.filters.some(([k,v])=>k === "organization_id" && v === id)));
+  assert.ok(calls.filter(c=>c.table === "platform_subscriptions").every(c=>c.filters.some(([k,v])=>k === "is_current" && v === true)));
+ });
+}
+test("missing tenant id denies before any database call, even with Founder authority",async()=>{const {db,calls}=port();await assert.rejects(()=>readAdminModel(db,{...context("A"),activeTenantId:null},"overview"),/TENANT_DENIED/);assert.equal(calls.length,0);});
+test("global sections deny in tenant mode before queries, even for Founder",async()=>{const {db,calls}=port();for(const section of ["organizations","plans","integrations"] as const)await assert.rejects(()=>readAdminModel(db,context("A"),section),/ROLE_DENIED/);assert.equal(calls.length,0);});
+test("mis-scoped RPC response aborts serialization; never client-side post-filters",async()=>{const {db}=port(true);for(const section of ["users","sessions","subscriptions"] as const)await assert.rejects(()=>readAdminModel(db,context("A"),section),/TENANT_DENIED/);});
+test("foreign nested memberships or organization names are rejected",()=>{for(const row of [{id:"u",organization:"NEXA CONSEIL"},{id:"u",organization_id:"A",memberships:[{organization_id:"B",organization:"NEXA CONSEIL"}]}])assert.throws(()=>assertTenantProjection(context("A"),[row]),/TENANT_DENIED/);});
+test("root and every former tenant global alias use explicit shared tenant server route",()=>{
+ for(const alias of ["","utilisateurs/","abonnements/","securite/","parametrage/","organisations/"]){const source=readFileSync(`src/app/[orgId]/(protected)/admin/${alias}page.tsx`,"utf8");assert.ok(source.includes('scope="tenant"'),alias);assert.ok(!/AdminUsersPage|AdminSaasControlPlane|AdminSubscriptionsPage|AdministrationModulePage/.test(source),alias);}
+});
+test("context switch resets drawer/selection and client refuses mismatched server model",()=>{const route=readFileSync("src/components/admin/AdminRoute.tsx","utf8");assert.ok(route.includes('key={`${context.scope}:${context.activeTenantId'));const workspace=readFileSync("src/components/admin/AdminWorkspace.tsx","utf8");assert.ok(workspace.includes('model.scope !== context.scope || model.activeTenantId !== context.activeTenantId'));});
+
+test("audit identity labels use only actor IDs from the already tenant-scoped page, with one targeted batch",async()=>{
+ const {db,calls}=port(false,true);const model=await readAdminModel(db,context("A"),"audit");
+ assert.equal(model.rows[0].actor_name,"Acteur A");
+ const audit=calls.find(call=>call.table === "canonical_audit_events")!;
+ assert.ok(audit.filters.some(([key,value])=>key === "organization_id" && value === "A"));
+ const profiles=calls.filter(call=>call.table === "profiles");assert.equal(profiles.length,1);
+ assert.equal(profiles[0].select,"id,full_name");assert.deepEqual(profiles[0].filters,[["id",["actor-A"]]]);
+ assert.ok(!JSON.stringify(model).includes("actor-B"));assert.ok(!JSON.stringify(model).includes("Acteur C"));
+});

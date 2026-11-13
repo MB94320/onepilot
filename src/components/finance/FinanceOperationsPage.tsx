@@ -1,34 +1,97 @@
 "use client";
 
+import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
+import {confirmFinanceExpenseWrite, financeExpenseLineValues, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
+import {resourcePagedCollection, type ResourcePage} from "@/lib/hr/resourcePagedCollection";
+import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, readFinanceProjectScope, financeReceivable, financePeriodCashOutflow, financePeriodEconomics, financePeriodForecast} from "@/lib/business/financePeriods";
+import {formatP6Date, p6MeasuredNumber} from "@/lib/p6-ui/formatters";
+import {financialMarginRate} from "@/lib/business/financialMargin";
 import { use, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Bell, CircleDollarSign, Plus, ReceiptText, Search, Trash2, TrendingUp, WalletCards, X } from "lucide-react";
+import { AlertTriangle, Bell, CircleDollarSign, Plus, ReceiptText, Trash2, TrendingUp, WalletCards } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import {
-  HrActionMenu, HrChartCard, HrColumnFilterMenu, HrMetricCard, HrResetFilters, HrSectionCard, HrStatusBadge,
-  hrCancelButtonClassName, hrInputClassName, hrSaveButtonClassName, hrSelectClassName, hrTableClassName, hrTableHeaderClassName,
+  HrActionMenu, HrChartCard, HrColumnFilterMenu, HrMetricCard, HrSectionCard, HrStatusBadge,
+  hrInputClassName, hrSaveButtonClassName, hrSelectClassName, hrTableClassName, hrTableHeaderClassName,
 } from "@/components/hr/HrReferenceUi";
 import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
 import DataExportMenu, { type ExportColumn } from "@/components/ui/DataExportMenu";
-import PageHeader from "@/components/ui/PageHeader";
-import PageTutorial from "@/components/ui/PageTutorial";
+import {P6Button,P6Drawer,P6EmptyState,P6FilterBar,P6PageHeader,P6PageShell} from "@/components/p6/P6Primitives";
+import {P6ViewSwitcher} from '@/components/p6/P6ViewSwitcher';
+import {P6WorkflowSelector} from "@/components/p6/P6LocalSectionSelect";
+import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
+import Link from "next/link";
+import {useSearchParams} from "next/navigation";
+import PageHelp, {type PageHelpContent} from "@/components/ui/PageHelp";
+import {useP6Tenant} from "@/components/p6/P6TenantContext";
+import {goldenSecondaryButtonClassName} from "@/components/golden/GoldenPage";
 import { createClient } from "@/lib/supabase/client";
+import type { Tables } from "@/lib/supabase/database.types";
+import {P6MonthInput} from '@/components/p6/P6MonthInput';
+import {P6DateInput} from '@/components/p6/P6DateInput';
+import {ResourceFormShell} from '@/components/hr/ResourceFormShell';
 
-type Row = Record<string, any>;
+type FinanceProject = Tables<"project_projects"> & { title?: string | null };
+type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
+type ExpenseReport = Tables<"finance_expense_reports">;
+type ExpenseItem = Tables<"finance_expense_items">;
+type ProjectedPeriod = FinancialPeriod & {
+  totalCost: number | null;
+  cashOutflow: number | null;
+  marginAmount: number | null;
+  marginRate: number | null;
+  outstanding: number | null;
+  receivableDueDate: string | null;
+  netCash: number | null;
+  etc: number | null;
+  eac: number | null;
+};
+type ProjectedExpense = ExpenseReport & { projectCode: string; itemCount: number };
+type RegisterRow = {
+  id: string;
+  project_id: string | null;
+  displayCode: string;
+  displayName: string;
+  displayDate: string;
+  displayStatus: string;
+} & (
+  { kind: "period"; period: ProjectedPeriod; expense?: never } |
+  { kind: "expense"; expense: ProjectedExpense; period?: never }
+);
+type PeriodDraft = { id?: string } & Record<
+  "project_id" | "period" | "baseline_budget" | "production_amount" | "actual_cost" | "purchase_amount" | "expense_amount" |
+  "forecast_production_amount" | "forecast_cost_amount" | "forecast_to_complete" | "invoiced_amount" | "collected_amount" | "forecast_invoice_amount" |
+  "payment_terms_days" | "invoice_reference" | "invoice_date" | "invoice_due_date" | "collection_status" | "next_reminder_date" |
+  "collection_owner_name" | "comment", string
+>;
+type ExpenseDraft = { id?: string; billable_to_client: boolean } & Record<
+  "employee_id" | "employee_name" | "employee_number" | "expense_month" | "company_name" | "agency_name" | "project_id" |
+  "client_name" | "status" | "manager_comment" | "finance_comment", string
+>;
+const emptyProjects: FinanceProject[] = [];
 type Tab = "pilotage" | "analyses" | "alerts";
+const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:""};
 export type FinanceOperationsMode = "overview" | "margins" | "billing" | "cash" | "collections" | "expenses";
-type ExpenseLine = { id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
+type ExpenseLine = { editorKey: string; id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
 
 const supabase = createClient();
 const txt = (value: unknown) => String(value ?? "").trim();
 const num = (value: unknown) => Number(value || 0);
-const euro = (value: unknown) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(num(value));
-const pct = (value: unknown) => `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(num(value))} %`;
+const euro = (value: unknown) => value == null || !Number.isFinite(Number(value)) ? "Non disponible" : new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(Number(value));
+const delta = (left:unknown,right:unknown) => {
+ const a=p6MeasuredNumber(left), b=p6MeasuredNumber(right);
+ return a===null||b===null?null:a-b;
+};
+const pct = (value: unknown) => value==null?"Non calculable": `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(num(value))} %`;
 const month = (value: unknown) => value ? new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" }).format(new Date(`${txt(value).slice(0, 10)}T12:00:00`)) : "—";
 const monthKey = (value: unknown) => txt(value).slice(0, 7);
 const endOfMonth = (value: string) => { const [year, currentMonth] = value.split("-").map(Number); return new Date(Date.UTC(year, currentMonth, 0)).toISOString().slice(0, 10); };
-const newLine = (): ExpenseLine => ({ expense_date: new Date().toISOString().slice(0, 10), nature: "Repas", justification: "", supplier_name: "", project_id: "", amount_excluding_tax: "", vat_amount: "", amount_including_tax: "", receipt_status: "missing" });
+const newLine = (): ExpenseLine => ({ editorKey: crypto.randomUUID(), expense_date: new Date().toISOString().slice(0, 10), nature: "Repas", justification: "", supplier_name: "", project_id: "", amount_excluding_tax: "", vat_amount: "", amount_including_tax: "", receipt_status: "missing" });
+const financeCollectionHref = (orgId:string,projectId:string,invoiceReference:string) => {
+  const query=new URLSearchParams({finance_view:"pilotage",finance_layout:"table",finance_project:projectId,finance_invoice:invoiceReference});
+  return `/${encodeURIComponent(orgId)}/finance/recouvrement?${query.toString()}`;
+};
 
 const config: Record<FinanceOperationsMode, { title: string; subtitle: string; singular: string }> = {
   overview: { title: "Vue financière", subtitle: "Synthèse consolidée, sans formulaire ni double saisie, de la production à l’encaissement.", singular: "période" },
@@ -41,170 +104,353 @@ const config: Record<FinanceOperationsMode, { title: string; subtitle: string; s
 const collectionLabels: Record<string, string> = { not_due: "Non échue", due: "Échue", reminded: "Relancée", promise_received: "Promesse reçue", disputed: "Litige", collected: "Encaissée", written_off: "Irrécouvrable" };
 const expenseLabels: Record<string, string> = { draft: "Brouillon", submitted: "Envoyée au manager", manager_approved: "Validée manager", finance_approved: "Validée Finance", rejected: "Rejetée", paid: "Remboursée", archived: "Archivée" };
 const receiptLabels: Record<string, string> = { missing: "Manquant", received: "Fourni", verified: "Vérifié", rejected: "Refusé" };
-const tone = (status: string) => /encaiss|rembours|validée|maîtrisé/i.test(status) ? "completed" : /échue|litige|rejet|critique|irrécouvrable/i.test(status) ? "blocked" : /brouillon|non échue/i.test(status) ? "planned" : "in_progress";
+const tone = (status: string) => /^(Brouillon|Non échue|Non calculable|Statut non renseigné|Marge non calculable|Flux non calculable)$/.test(status) ? "planned"
+ : /encaiss|rembours|validée|maîtrisé|excédentaire|équilibré/i.test(status) ? "completed"
+ : /échue|litige|rejet|critique|irrécouvrable|déficitaire/i.test(status) ? "blocked" : "in_progress";
 
 async function resolveOrganization(orgId: string) {
-  const request = (supabase.from("organizations" as never) as any).select("id,name,slug");
+  const request = supabase.from("organizations").select("id,name,slug");
   const result = /^[0-9a-f-]{36}$/i.test(orgId) ? await request.eq("id", orgId).maybeSingle() : await request.eq("slug", orgId).maybeSingle();
   if (result.error) throw new Error(result.error.message);
   if (!result.data?.id) throw new Error("Organisation introuvable.");
-  return result.data as Row;
+  return result.data;
 }
 
-async function loadFinance(orgId: string) {
-  const organization = await resolveOrganization(orgId);
-  const requests = await Promise.all([
-    (supabase.from("project_financial_periods" as never) as any).select("*").eq("organization_id", organization.id).is("archived_at", null).order("period_start"),
-    (supabase.from("project_projects" as never) as any).select("*").eq("organization_id", organization.id).is("archived_at", null).order("code"),
-    (supabase.from("hr_employees" as never) as any).select("*").eq("organization_id", organization.id).order("last_name"),
-    (supabase.from("finance_expense_reports" as never) as any).select("*").eq("organization_id", organization.id).is("archived_at", null).order("expense_month", { ascending: false }),
-    (supabase.from("finance_expense_items" as never) as any).select("*").eq("organization_id", organization.id).is("archived_at", null).order("expense_date"),
+async function loadFinance(orgId: string, expensesOnly: boolean) {
+ const organization = await resolveOrganization(orgId);
+ const paged = <Entry extends {id: string}>(read: (from: number, to: number) => PromiseLike<ResourcePage<Entry>>) =>
+  resourcePagedCollection(read, row => row.id);
+ const projectsRead = paged((from,to) => supabase.from("project_projects").select("*",{count:"exact"})
+  .eq("organization_id",organization.id).is("archived_at",null).order("code").order("id").range(from,to));
+ if (!expensesOnly) {
+  const [periods,projects] = await Promise.all([
+   paged((from,to) => supabase.from("project_financial_periods").select("*",{count:"exact"})
+    .eq("organization_id",organization.id).is("archived_at",null).order("period_start").order("id").range(from,to)),
+   projectsRead,
   ]);
-  const error = requests.find((result) => result.error)?.error;
-  if (error) throw new Error(error.message);
-  return { organization, periods: requests[0].data || [], projects: requests[1].data || [], employees: requests[2].data || [], reports: requests[3].data || [], items: requests[4].data || [] };
+  return {organization,periods,projects,employees:[],reports:[],items:[]};
+ }
+ const [projects,reports,items,employeeResult] = await Promise.all([
+  projectsRead,
+  paged((from,to) => supabase.from("finance_expense_reports").select("*",{count:"exact"})
+   .eq("organization_id",organization.id).is("archived_at",null).order("expense_month").order("id").range(from,to)),
+  paged((from,to) => supabase.from("finance_expense_items").select("*",{count:"exact"})
+   .eq("organization_id",organization.id).is("archived_at",null).order("expense_date").order("id").range(from,to)),
+  supabase.from("hr_employees").select("id,first_name,last_name,employee_number")
+   .eq("organization_id",organization.id).order("last_name"),
+ ]);
+ return {organization,periods:[],projects,employees:employeeResult.data??[],reports:reports.reverse(),items};
+}
+
+
+// This canonical RPC is installed separately from the generated table types.
+type FinanceAuthorization = (name: "p6one_authorize", args: {
+ p_organization_id: string; p_module_key: "finance"; p_permission_key: "WRITE";
+}) => PromiseLike<{data: unknown; error: unknown}>;
+const financeAuthorization = supabase.rpc.bind(supabase) as unknown as FinanceAuthorization;
+
+async function readFinanceWrite(organizationId:string) {
+ const decision = await financeAuthorization("p6one_authorize",{
+  p_organization_id:organizationId,p_module_key:"finance",p_permission_key:"WRITE",
+ });
+ if(decision.error)throw new Error("La vérification du droit d’écriture Finance est indisponible.");
+ return decision.data === true;
+}
+
+
+const financeHelpDetails: Record<FinanceOperationsMode, {read: string; example: string}> = {
+  overview: {read:"La synthèse compare production, marge, production non facturée et solde à encaisser sur les périodes filtrées. La marge vaut production moins coût total réel. Achats et notes de frais ventilent ce total et ne lui sont jamais ajoutés une seconde fois.", example:"Depuis Projet 360, ouvrez le registre Finance du projet et rapprochez le coût total de sa ventilation sur le même exercice."},
+  margins: {read:"Comparez production réelle, coût total, marge et production prévue. Rapprochez les achats et notes de frais du coût total enregistré. La marge reste indisponible si ce total manque.", example:"Ouvrez la valorisation du mois et rapprochez les achats et frais du coût total."},
+  billing: {read:"Facturation prévue et émise sont distinctes. Renseignez référence, dates et montants de facture sur la période. À encaisser correspond au solde après règlements.", example:"Filtrez le projet de la facture puis comparez le montant émis au montant encaissé."},
+  cash: {read:"Le flux net utilise le décaissement enregistré. L’ancienne formule de cette source peut cumuler un coût total et sa ventilation. Rapprochez les valeurs historiques des justificatifs de paiement avant de les utiliser.", example:"Ouvrez la ligne du mois et vérifiez son décaissement dans les justificatifs de paiement."},
+  collections: {read:"Les créances échues sont les soldes recouvrables dont l’échéance est passée. Les soldes sans date exploitable sont comptés séparément. Une période encaissée ou irrécouvrable sort du solde à recouvrer. Le responsable et la prochaine relance appartiennent à la ligne.", example:"Ouvrez une créance échue et vérifiez son responsable et la prochaine relance."},
+  expenses: {read:"Le registre compte les notes du périmètre. Total TTC additionne les montants déclarés. Remboursé totalise le remboursable des notes remboursées. Le graphique regroupe les notes par mois.", example:"Filtrez les notes d’une année et ouvrez une note pour contrôler les dépenses datées et les justificatifs."},
+};
+
+function financeHelp(mode: FinanceOperationsMode): PageHelpContent {
+  const detail = financeHelpDetails[mode];
+  return {
+    objective: config[mode].subtitle,
+    audience: ["Équipes Finance et responsables habilités à lire les données du projet."],
+    whenToUse: ["Examinez le registre, ses indicateurs et les écarts du périmètre courant avant une revue financière."],
+    requiredInputs: ["Une organisation active et des périodes financières lisibles. Les notes de frais utilisent leur propre registre."],
+    whyItMatters: "Les cartes, tableaux, exports, indicateurs et graphiques suivent le périmètre filtré.",
+    howToRead: ["Dépliez le périmètre pour filtrer le projet, l’année et le statut. Le projet sélectionné reste dans l’adresse. Le retour vers Projet 360 dépend de votre droit Projet.", "Le sélecteur ouvre Pilotage, Analyses ou Alertes. Dans Pilotage, Cartes et Tableau présentent les mêmes lignes. Ouvrez une ligne pour consulter son détail.", detail.read],
+    howToFill: mode==="overview" ? undefined : [mode==="expenses" ? "Avec le droit d’écriture, sélectionnez une ressource et un mois, puis renseignez les lignes de dépense, leur montant et le statut des justificatifs." : "Avec le droit d’écriture, utilisez l’action principale pour créer une période. Lors d’une modification, le projet et le mois de la ligne restent fixés.", "Annuler abandonne l’édition. Enregistrer confirme la saisie après les validations de la page."],
+    howToAnalyze: ["Les graphiques regroupent les montants datés. Une période sans date exploitable peut contribuer aux totaux avec ses montants renseignés."],
+    recommendedActions: ["Dans Alertes, contrôlez le périmètre de l’écart puis ouvrez la ligne source avant de décider d’une correction."],
+    commonMistakes: ["Traiter un montant inconnu comme zéro.", "Enregistrer une deuxième période pour le même projet et le même mois."],
+    practicalExample: detail.example,
+  };
 }
 
 export default function FinanceOperationsPage({ params, mode }: { params: Promise<{ orgId: string }>; mode: FinanceOperationsMode }) {
   const { orgId } = use(params);
   const page = config[mode];
-  const query = useQuery({ queryKey: ["finance-operations", orgId], queryFn: () => loadFinance(orgId) });
-  const [tab, setTab] = useState<Tab>("pilotage");
-  const [view, setView] = useState<"cards" | "table">("table");
-  const [search, setSearch] = useState("");
-  const [projectFilter, setProjectFilter] = useState("");
+  const expensesOnly = mode === "expenses";
+  const query = useQuery({ queryKey: ["finance-operations", orgId, expensesOnly], queryFn: () => loadFinance(orgId, expensesOnly) });
+  const [workspace,setWorkspace]=useWorkspaceQuery(financeWorkspaceDefaults);
+  const tab:Tab=workspace.finance_view==="analyses"||workspace.finance_view==="alerts"?workspace.finance_view:"pilotage";
+  const view:"cards"|"table"=workspace.finance_layout==="cards"?"cards":"table";
+  const [search, setSearch] = useState(workspace.finance_invoice);
+  const requestedProject = readFinanceProjectScope(useSearchParams());
+  const projectFilter = requestedProject?.id ?? "";
+  const setProjectFilter = (finance_project:string) => setWorkspace({finance_project});
+  const {active, allowedModules} = useP6Tenant();
   const [yearFilter, setYearFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({});
-  const [selected, setSelected] = useState<Row | null>(null);
-  const [financeForm, setFinanceForm] = useState<Row | null>(null);
-  const [expenseForm, setExpenseForm] = useState<Row | null>(null);
-  const [lines, setLines] = useState<ExpenseLine[]>([newLine()]);
+  const [selected, setSelected] = useState<RegisterRow | null>(null);
+  const [financeForm, setFinanceForm] = useState<PeriodDraft | null>(null);
+  const [expenseForm, setExpenseForm] = useState<ExpenseDraft | null>(null);
+  const [lines, setLines] = useState<ExpenseLine[]>([]);
+  const [expenseSaveNeedsReview, setExpenseSaveNeedsReview] = useState(false);
+  const editingExpense = useRef<{ id: string; organizationId: string; updatedAt: string; items: ReadonlyMap<string, string> } | null>(null);
+  const [formBaseline, setFormBaseline] = useState("");
+  const editingPeriod = useRef<{id:string;organizationId:string;projectId:string;periodStart:string;updatedAt:string} | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const tableRef = useRef<HTMLElement | null>(null);
   const data = query.data;
-  const projects: Row[] = (data?.projects || []) as Row[];
-  const projectMap = useMemo(() => new Map<string, Row>(projects.map((row: Row) => [row.id, row])), [projects]);
-  const itemMap = useMemo(() => { const map = new Map<string, Row[]>(); (data?.items || []).forEach((item: Row) => map.set(item.report_id, [...(map.get(item.report_id) || []), item])); return map; }, [data?.items]);
+  const organizationId = String(data?.organization.id??"");
+  const writePermission = useQuery({
+   queryKey:["finance-write",organizationId],
+   queryFn:()=>readFinanceWrite(organizationId),
+   enabled:mode!=="overview"&&Boolean(organizationId),
+   retry:false,staleTime:0,
+  });
+  const canWrite=mode!=="overview"&&writePermission.data===true&&(mode!=="expenses"||!expenseSaveNeedsReview);
+  const projects: FinanceProject[] = data?.projects ?? emptyProjects;
+  const projectMap = useMemo(() => new Map(projects.map(row => [row.id, row])), [projects]);
+  const focusedProject = projectMap.get(projectFilter);
+  const itemMap = useMemo(() => {
+    const map = new Map<string, ExpenseItem[]>();
+    for (const item of data?.items ?? []) map.set(item.report_id, [...(map.get(item.report_id) ?? []), item]);
+    return map;
+  }, [data?.items]);
 
-  const periods: Row[] = useMemo<Row[]>(() => ((data?.periods || []) as Row[]).map((row: Row) => {
-    const project = projectMap.get(row.project_id) || {};
-    const marginRate = row.period_margin_percent ?? (num(row.production_amount) ? (num(row.production_amount) - num(row.actual_cost)) / num(row.production_amount) * 100 : 0);
-    const status = mode === "billing" || mode === "collections" ? collectionLabels[row.collection_status] || "Non échue" : marginRate < 10 ? "Critique" : marginRate < 20 ? "À surveiller" : "Maîtrisé";
-    return { ...row, kind: "period", displayCode: project.code || "Projet", displayName: project.name || project.title || "Projet", displayDate: row.period_start, displayStatus: status, marginRate, outstanding: row.outstanding_amount ?? Math.max(0, num(row.invoiced_amount) - num(row.collected_amount)), netCash: num(row.collected_amount) - num(row.cash_outflow_amount ?? (num(row.actual_cost) + num(row.purchase_amount) + num(row.expense_amount))) };
+  const periods = useMemo<RegisterRow[]>(() => (data?.periods ?? []).map(row => {
+    const project = projectMap.get(row.project_id);
+    const economics=financePeriodEconomics(row);
+    const forecast=financePeriodForecast(row);
+    const cashOutflow=financePeriodCashOutflow(row);
+    const netCash=delta(row.collected_amount,cashOutflow);
+    const {outstanding,dueDate:receivableDueDate} = financeReceivable(row);
+    const status = mode === "billing" || mode === "collections" ? collectionLabels[row.collection_status] ?? "Statut non renseigné"
+     : mode === "cash" ? netCash===null?"Flux non calculable":netCash<0?"Déficitaire":netCash>0?"Excédentaire":"Équilibré"
+       : economics.marginRate===null ? "Marge non calculable" : economics.marginRate < 10 ? "Critique" : economics.marginRate < 20 ? "À surveiller" : "Maîtrisé";
+    return {
+      kind: "period", id: row.id, project_id: row.project_id,
+      displayCode: project?.code || "Projet", displayName: project?.name || project?.title || "Projet",
+      displayDate: row.period_start, displayStatus: status,
+      period: { ...row, totalCost:economics.costs, cashOutflow, marginAmount:economics.margin, marginRate:economics.marginRate, outstanding, receivableDueDate, netCash, etc:forecast.etc, eac:forecast.eac },
+    };
   }), [data?.periods, mode, projectMap]);
-  const expenses: Row[] = useMemo<Row[]>(() => ((data?.reports || []) as Row[]).map((row: Row) => ({ ...row, kind: "expense", displayCode: row.report_number, displayName: row.employee_name, displayDate: row.expense_month, displayStatus: expenseLabels[row.status] || row.status, projectCode: projectMap.get(row.project_id)?.code || "Transverse", itemCount: itemMap.get(row.id)?.length || 0 })), [data?.reports, itemMap, projectMap]);
-  const sourceRows: Row[] = mode === "expenses" ? expenses : periods;
-  const years: string[] = [...new Set<string>(sourceRows.map((row: Row) => txt(row.displayDate).slice(0, 4)).filter(Boolean))].sort().reverse();
-  const statuses: string[] = [...new Set<string>(sourceRows.map((row: Row) => txt(row.displayStatus)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-  const filtered: Row[] = sourceRows.filter((row: Row) => (!search || `${row.displayCode} ${row.displayName} ${row.client_name || ""} ${row.invoice_reference || ""}`.toLocaleLowerCase("fr").includes(search.toLocaleLowerCase("fr"))) && (!projectFilter || row.project_id === projectFilter) && (!yearFilter || txt(row.displayDate).startsWith(yearFilter)) && (!statusFilter || row.displayStatus === statusFilter));
+  const expenses = useMemo<RegisterRow[]>(() => (data?.reports ?? []).map(row => ({
+    kind: "expense", id: row.id, project_id: row.project_id,
+    displayCode: row.report_number, displayName: row.employee_name, displayDate: row.expense_month,
+    displayStatus: expenseLabels[row.status] || row.status,
+    expense: { ...row, projectCode: projectMap.get(row.project_id ?? "")?.code || "Transverse", itemCount: itemMap.get(row.id)?.length || 0 },
+  })), [data?.reports, itemMap, projectMap]);
+  const sourceRows = mode === "expenses" ? expenses : periods;
+  const years: string[] = [...new Set<string>(sourceRows.map(row => txt(row.displayDate).slice(0, 4)).filter(Boolean))].sort().reverse();
+  const statuses: string[] = [...new Set<string>(sourceRows.map(row => txt(row.displayStatus)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  const filtered = sourceRows.filter(row => {
+    const searchText = [
+      row.displayCode,row.displayName,row.displayStatus,row.expense?.client_name,row.period?.client_name,
+      row.period?.invoice_reference,row.period?.collection_owner_name,row.period?.next_reminder_date,
+      row.period?.dispute_reason,row.period?.comment,
+    ].map(txt).join(" ").toLocaleLowerCase("fr");
+    return (!search || searchText.includes(search.toLocaleLowerCase("fr")))
+      && (!projectFilter || row.project_id === projectFilter)
+      && (!yearFilter || txt(row.displayDate).startsWith(yearFilter))
+      && (!statusFilter || row.displayStatus === statusFilter);
+  });
 
-  const columns: Array<{ key: string; label: string; value: (row: Row) => string | number }> = mode === "expenses" ? [
-    { key: "code", label: "N° note", value: (row: Row) => row.report_number || "—" }, { key: "employee", label: "Ressource", value: (row: Row) => row.employee_name || "—" }, { key: "period", label: "Mois", value: (row: Row) => month(row.expense_month) }, { key: "project", label: "Projet", value: (row: Row) => row.projectCode }, { key: "lines", label: "Dépenses", value: (row: Row) => row.itemCount }, { key: "amount", label: "Total TTC", value: (row: Row) => euro(row.total_amount) }, { key: "status", label: "Statut", value: (row: Row) => row.displayStatus },
-  ] : mode === "billing" || mode === "collections" ? [
-    { key: "project", label: "Projet", value: (row: Row) => row.displayCode }, { key: "period", label: "Période", value: (row: Row) => month(row.period_start) }, { key: "invoice", label: "Facture", value: (row: Row) => row.invoice_reference || "À émettre" }, { key: "invoiced", label: "Facturé", value: (row: Row) => euro(row.invoiced_amount) }, { key: "collected", label: "Encaissé", value: (row: Row) => euro(row.collected_amount) }, { key: "outstanding", label: "À encaisser", value: (row: Row) => euro(row.outstanding) }, { key: "due", label: "Échéance", value: (row: Row) => row.invoice_due_date ? new Intl.DateTimeFormat("fr-FR").format(new Date(`${row.invoice_due_date}T12:00:00`)) : "—" }, { key: "status", label: "Statut", value: (row: Row) => row.displayStatus },
+  const columns: Array<{ key: string; label: string; value: (row: RegisterRow) => string | number }> = mode === "expenses" ? [
+    { key: "code", label: "N° note", value: row => row.expense?.report_number || "—" }, { key: "employee", label: "Ressource", value: row => row.expense?.employee_name || "—" }, { key: "period", label: "Mois", value: row => month(row.expense?.expense_month) }, { key: "project", label: "Projet", value: row => row.expense?.projectCode ?? "—" }, { key: "lines", label: "Dépenses", value: row => row.expense?.itemCount ?? "—" }, { key: "amount", label: "Total TTC", value: row => euro(row.expense?.total_amount) }, { key: "status", label: "Statut", value: row => row.displayStatus },
+  ] : mode === "collections" ? [
+    { key: "project", label: "Projet", value: row => row.displayCode },
+    { key: "invoice", label: "Facture", value: row => row.period?.invoice_reference || "À émettre" },
+    { key: "outstanding", label: "À encaisser", value: row => euro(row.period?.outstanding) },
+    { key: "due", label: "Échéance", value: row => row.period?.receivableDueDate ? formatP6Date(row.period.receivableDueDate) : "—" },
+    { key: "status", label: "Statut", value: row => row.displayStatus },
+    { key: "owner", label: "Responsable", value: row => row.period?.collection_owner_name || "—" },
+    { key: "reminder", label: "Prochaine relance", value: row => row.period?.next_reminder_date ? formatP6Date(row.period.next_reminder_date) : "—" },
+  ] : mode === "billing" ? [
+    { key: "project", label: "Projet", value: row => row.displayCode }, { key: "period", label: "Période", value: row => month(row.period?.period_start) },
+    { key: "forecast", label: "Facturation prévue (€)", value: row => row.period?.forecast_invoice_amount==null?"Non renseignée":euro(row.period?.forecast_invoice_amount) },
+    { key: "invoice", label: "Facture", value: row => row.period?.invoice_reference || "À émettre" }, { key: "invoiced", label: "Facturé", value: row => euro(row.period?.invoiced_amount) },
+    { key: "variance", label: "Écart facturé / prévu (€)", value: row => row.period?.forecast_invoice_amount==null?"Non disponible":euro(delta(row.period?.invoiced_amount,row.period?.forecast_invoice_amount)) },
+    { key: "collected", label: "Encaissé", value: row => euro(row.period?.collected_amount) }, { key: "outstanding", label: "À encaisser", value: row => euro(row.period?.outstanding) }, { key: "due", label: "Échéance", value: row => row.period?.receivableDueDate ? formatP6Date(row.period?.receivableDueDate) : "—" }, { key: "status", label: "Statut", value: row => row.displayStatus },
   ] : mode === "cash" ? [
-    { key: "project", label: "Projet", value: (row: Row) => row.displayCode }, { key: "period", label: "Période", value: (row: Row) => month(row.period_start) }, { key: "collected", label: "Encaissements", value: (row: Row) => euro(row.collected_amount) }, { key: "outflow", label: "Décaissements", value: (row: Row) => euro(row.cash_outflow_amount) }, { key: "net", label: "Flux net", value: (row: Row) => euro(row.netCash) }, { key: "status", label: "Statut", value: (row: Row) => row.displayStatus },
+    { key: "project", label: "Projet", value: row => row.displayCode }, { key: "period", label: "Période", value: row => month(row.period?.period_start) }, { key: "collected", label: "Encaissements", value: row => euro(row.period?.collected_amount) }, { key: "outflow", label: "Décaissements", value: row => euro(row.period?.cashOutflow) }, { key: "net", label: "Flux net", value: row => euro(row.period?.netCash) }, { key: "status", label: "Statut", value: row => row.displayStatus },
   ] : [
-    { key: "project", label: "Projet", value: (row: Row) => row.displayCode }, { key: "period", label: "Période", value: (row: Row) => month(row.period_start) }, { key: "production", label: "Production", value: (row: Row) => euro(row.production_amount) }, { key: "costs", label: "Coûts", value: (row: Row) => euro(row.actual_cost) }, { key: "margin", label: "Marge", value: (row: Row) => euro(row.period_margin_amount) }, { key: "rate", label: "Marge %", value: (row: Row) => pct(row.marginRate) }, { key: "status", label: "Statut", value: (row: Row) => row.displayStatus },
+    { key: "project", label: "Projet", value: row => row.displayCode }, { key: "period", label: "Période", value: row => month(row.period?.period_start) }, { key: "production", label: "Production", value: row => euro(row.period?.production_amount) }, { key: "costs", label: "Coût total", value: row => euro(row.period?.totalCost) }, { key: "margin", label: "Marge", value: row => euro(row.period?.marginAmount) }, { key: "rate", label: "Marge %", value: row => pct(row.period?.marginRate) }, { key: "etc", label: "ETC · reste à dépenser", value: row => euro(row.period?.etc) }, { key: "eac", label: "EAC · coût à terminaison", value: row => euro(row.period?.eac) }, { key: "status", label: "Statut", value: row => row.displayStatus },
   ];
-  const visible = filtered.filter((row: Row) => columns.every((column) => !columnFilters[column.key]?.length || columnFilters[column.key].includes(txt(column.value(row)))));
-  const exportColumns: ExportColumn<Row>[] = columns.map((column) => ({ key: column.key, label: column.label, value: column.value }));
-  const totals = useMemo(() => ({ production: periods.reduce((sum: number, row: Row) => sum + num(row.production_amount), 0), costs: periods.reduce((sum: number, row: Row) => sum + num(row.actual_cost), 0), invoiced: periods.reduce((sum: number, row: Row) => sum + num(row.invoiced_amount), 0), collected: periods.reduce((sum: number, row: Row) => sum + num(row.collected_amount), 0), outstanding: periods.reduce((sum: number, row: Row) => sum + num(row.outstanding), 0), unbilled: periods.reduce((sum: number, row: Row) => sum + num(row.unbilled_revenue_amount), 0), pca: periods.reduce((sum: number, row: Row) => sum + num(row.pca_amount), 0) }), [periods]);
-  const totalMargin = totals.production - totals.costs;
-  const marginRate = totals.production ? totalMargin / totals.production * 100 : 0;
-  const monthly = useMemo(() => { const map = new Map<string, Row>(); periods.forEach((row: Row) => { const key = monthKey(row.period_start); const item = map.get(key) || { key, month: month(row.period_start), production: 0, costs: 0, margin: 0, invoiced: 0, collected: 0, outstanding: 0, outflow: 0, forecast: 0 }; item.production += num(row.production_amount); item.costs += num(row.actual_cost); item.margin += num(row.period_margin_amount); item.invoiced += num(row.invoiced_amount); item.collected += num(row.collected_amount); item.outstanding += num(row.outstanding); item.outflow += num(row.cash_outflow_amount); item.forecast += num(row.forecast_production_amount); map.set(key, item); }); return [...map.values()].sort((a, b) => a.key.localeCompare(b.key)); }, [periods]);
+  const visible = filtered.filter(row => columns.every((column) => !columnFilters[column.key]?.length || columnFilters[column.key].includes(txt(column.value(row)))));
+  const expenseSummary = mode === "expenses" ? summarizeFinanceExpenses(visible.flatMap(row => row.kind === "expense" ? [{
+    month: monthKey(row.expense.expense_month), status: txt(row.expense.status),
+    total: row.expense.total_amount, reimbursable: row.expense.reimbursable_amount,
+  }] : [])) : null;
+  const exportColumns: ExportColumn<RegisterRow>[] = columns.map((column) => ({ key: column.key, label: column.label, value: column.value }));
+  const financeSummary = summarizeFinancePeriods(visible.flatMap(row => row.kind === "period" ? [row.period] : []));
+  const totals = financeSummary.totals;
+  const totalMargin = financeSummary.margin;
+  const marginRate = financialMarginRate(totals.production, totals.costs);
+  const monthly = financeSummary.months.map(row => ({...row, month: month(row.key + "-01")}));
   const filtersActive = Boolean(search || projectFilter || yearFilter || statusFilter || Object.values(columnFilters).some((values) => values.length));
 
-  function resetFilters() { setSearch(""); setProjectFilter(""); setYearFilter(""); setStatusFilter(""); setColumnFilters({}); }
-  function editFinance(row?: Row) {
-    const project = row ? projectMap.get(row.project_id) : projects[0];
-    setFinanceForm({ id: row?.id, project_id: row?.project_id || project?.id || "", period: monthKey(row?.period_start) || new Date().toISOString().slice(0, 7), baseline_budget: String(row?.baseline_budget ?? project?.baseline_budget ?? project?.ordered_budget ?? project?.budget_amount ?? 0), production_amount: String(row?.production_amount ?? 0), actual_cost: String(row?.actual_cost ?? 0), purchase_amount: String(row?.purchase_amount ?? 0), expense_amount: String(row?.expense_amount ?? 0), forecast_production_amount: String(row?.forecast_production_amount ?? 0), forecast_cost_amount: String(row?.forecast_cost_amount ?? 0), invoiced_amount: String(row?.invoiced_amount ?? 0), collected_amount: String(row?.collected_amount ?? 0), forecast_invoice_amount: String(row?.forecast_invoice_amount ?? 0), payment_terms_days: String(row?.payment_terms_days ?? 30), invoice_reference: row?.invoice_reference || "", invoice_date: row?.invoice_date || "", invoice_due_date: row?.invoice_due_date || "", collection_status: row?.collection_status || "not_due", next_reminder_date: row?.next_reminder_date || "", collection_owner_name: row?.collection_owner_name || "", comment: row?.comment || row?.dispute_reason || "" });
+  function updateSearch(value:string) {
+    setSearch(value);
+    if(workspace.finance_invoice)setWorkspace({finance_invoice:""});
+  }
+  function resetFilters() { setSearch(""); setWorkspace({finance_project:"",finance_invoice:""}); setYearFilter(""); setStatusFilter(""); setColumnFilters({}); }
+  function editFinance(row?: FinancialPeriod) {
+    if(!canWrite)return;
+    const project = row ? projectMap.get(row.project_id) : focusedProject ?? projects[0];
+    const draft = { id: row?.id, project_id: row?.project_id || project?.id || "", period: monthKey(row?.period_start) || new Date().toISOString().slice(0, 7), baseline_budget: String(row?.baseline_budget ?? project?.baseline_budget ?? project?.ordered_budget ?? project?.budget_amount ?? 0), production_amount: String(row?.production_amount ?? 0), actual_cost: String(row?.actual_cost ?? 0), purchase_amount: String(row?.purchase_amount ?? 0), expense_amount: String(row?.expense_amount ?? 0), forecast_production_amount: String(row?.forecast_production_amount ?? 0), forecast_cost_amount: String(row?.forecast_cost_amount ?? 0), forecast_to_complete: row?String(row.forecast_to_complete ?? ""):"", invoiced_amount: String(row?.invoiced_amount ?? 0), collected_amount: String(row?.collected_amount ?? 0), forecast_invoice_amount: String(row?.forecast_invoice_amount ?? 0), payment_terms_days: String(row?.payment_terms_days ?? 30), invoice_reference: row?.invoice_reference || "", invoice_date: row?.invoice_date || "", invoice_due_date: row?.invoice_due_date || "", collection_status: row?.collection_status || "not_due", next_reminder_date: row?.next_reminder_date || "", collection_owner_name: row?.collection_owner_name || "", comment: row?.comment || row?.dispute_reason || "" };
+    editingPeriod.current = row ? {id:row.id, organizationId:row.organization_id, projectId:row.project_id, periodStart:row.period_start, updatedAt:row.updated_at} : null;
+    setFormBaseline(JSON.stringify(draft));
+    setFinanceForm(draft);
     setSaveError("");
   }
-  function editExpense(row?: Row) {
-    setExpenseForm({ id: row?.id, employee_id: row?.employee_id || "", employee_name: row?.employee_name || "", employee_number: row?.employee_number || "", expense_month: monthKey(row?.expense_month) || new Date().toISOString().slice(0, 7), company_name: row?.company_name || data?.organization.name || "", agency_name: row?.agency_name || "", project_id: row?.project_id || "", client_name: row?.client_name || "", billable_to_client: Boolean(row?.billable_to_client), status: row?.status || "draft", manager_comment: row?.manager_comment || "", finance_comment: row?.finance_comment || "" });
+  function editExpense(row?: ExpenseReport) {
+    if(!canWrite)return;
+    const draft = { id: row?.id, employee_id: row?.employee_id || "", employee_name: row?.employee_name || "", employee_number: row?.employee_number || "", expense_month: monthKey(row?.expense_month) || new Date().toISOString().slice(0, 7), company_name: row?.company_name || data?.organization.name || "", agency_name: row?.agency_name || "", project_id: row ? row.project_id || "" : focusedProject?.id ?? "", client_name: row?.client_name || "", billable_to_client: Boolean(row?.billable_to_client), status: row?.status || "draft", manager_comment: row?.manager_comment || "", finance_comment: row?.finance_comment || "" };
     const current = row ? itemMap.get(row.id) || [] : [];
-    setLines(current.length ? current.map((line: Row) => ({ id: line.id, expense_date: line.expense_date, nature: line.nature, justification: line.justification || "", supplier_name: line.supplier_name || "", project_id: line.project_id || "", amount_excluding_tax: String(line.amount_excluding_tax || ""), vat_amount: String(line.vat_amount || ""), amount_including_tax: String(line.amount_including_tax || ""), receipt_status: line.receipt_status || "missing" })) : [newLine()]);
+    const draftLines: ExpenseLine[] = current.length ? current.map(line => ({ editorKey: String(line.id), id: line.id, expense_date: line.expense_date, nature: line.nature, justification: line.justification || "", supplier_name: line.supplier_name || "", project_id: line.project_id || "", amount_excluding_tax: String(line.amount_excluding_tax || ""), vat_amount: String(line.vat_amount || ""), amount_including_tax: String(line.amount_including_tax || ""), receipt_status: line.receipt_status || "missing" })) : [newLine()];
+    editingExpense.current = row ? {
+      id: row.id,
+      organizationId: row.organization_id,
+      updatedAt: row.updated_at,
+      items: new Map(current.map(line => [line.id, line.updated_at])),
+    } : null;
+    setFormBaseline(JSON.stringify({draft,lines:draftLines}));
+    setExpenseForm(draft);
+    setLines(draftLines);
     setSaveError("");
+  }
+  function editRegisterRow(row: RegisterRow) {
+    if (row.kind === "expense") editExpense(row.expense);
+    else editFinance(row.period);
+  }
+
+  async function closeExpense() {
+    setExpenseForm(null);
+    if (expenseSaveNeedsReview && (await query.refetch()).isSuccess) setExpenseSaveNeedsReview(false);
   }
   async function saveFinance() {
-    if (!financeForm?.project_id || !financeForm.period) return setSaveError("Le projet et la période sont obligatoires.");
+    if (saving || !financeForm || !data) return;
+    const organizationId = data.organization.id;
+    const {project_id: projectId, period} = financeForm;
+    const original = editingPeriod.current;
+    if (!projectId || (!original && !projectMap.has(projectId)) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return setSaveError("Le projet et le mois sont obligatoires.");
+    const forecastToComplete=p6MeasuredNumber(financeForm.forecast_to_complete);
+    if(forecastToComplete===null||forecastToComplete<0)return setSaveError("Le reste à dépenser (ETC) est obligatoire et ne peut pas être négatif, y compris lorsqu’il vaut zéro.");
+    if (original && (original.organizationId !== organizationId || original.projectId !== projectId || monthKey(original.periodStart) !== period || !original.updatedAt)) {
+      return setSaveError("Le projet et la période d’une ligne existante sont fixes. Rouvrez la ligne pour continuer.");
+    }
+    if (!original && financialMonthAlreadyRegistered(data.periods,projectId,period)) {
+      return setSaveError("Une période existe déjà pour ce projet et ce mois. Ouvrez-la depuis le registre.");
+    }
     setSaving(true); setSaveError("");
-    const payload = { organization_id: data?.organization.id, project_id: financeForm.project_id, period_start: `${financeForm.period}-01`, period_end: endOfMonth(financeForm.period), baseline_budget: num(financeForm.baseline_budget), production_amount: num(financeForm.production_amount), earned_value: num(financeForm.production_amount), actual_cost: num(financeForm.actual_cost), purchase_amount: num(financeForm.purchase_amount), expense_amount: num(financeForm.expense_amount), forecast_production_amount: num(financeForm.forecast_production_amount), forecast_cost_amount: num(financeForm.forecast_cost_amount), invoiced_amount: num(financeForm.invoiced_amount), collected_amount: num(financeForm.collected_amount), forecast_invoice_amount: num(financeForm.forecast_invoice_amount), payment_terms_days: num(financeForm.payment_terms_days), invoice_reference: financeForm.invoice_reference || null, invoice_date: financeForm.invoice_date || null, invoice_due_date: financeForm.invoice_due_date || null, collection_status: financeForm.collection_status, next_reminder_date: financeForm.next_reminder_date || null, collection_owner_name: financeForm.collection_owner_name || null, dispute_reason: financeForm.comment || null, comment: financeForm.comment || null, updated_at: new Date().toISOString() };
-    const result = await (supabase.from("project_financial_periods" as never) as any).upsert(payload, { onConflict: "organization_id,project_id,period_start" });
-    if (result.error) setSaveError(result.error.message); else { setFinanceForm(null); await query.refetch(); }
-    setSaving(false);
-  }
-  async function saveExpense() {
-    if ((!expenseForm?.employee_id && !String(expenseForm?.employee_name || "").trim()) || !expenseForm?.expense_month || !lines.length) return setSaveError("La ressource, le mois et au moins une dépense sont obligatoires.");
-    if (lines.some((line) => !line.expense_date || !line.nature || num(line.amount_including_tax) <= 0)) return setSaveError("Chaque dépense doit avoir une date, une nature et un montant TTC positif.");
-    setSaving(true); setSaveError("");
-    const employee = (data?.employees || []).find((row: Row) => row.id === expenseForm.employee_id) || {};
-    const header = { organization_id: data?.organization.id, employee_id: expenseForm.employee_id || null, employee_name: `${employee.first_name || ""} ${employee.last_name || ""}`.trim() || String(expenseForm.employee_name || "").trim(), employee_number: employee.employee_number || employee.matricule || expenseForm.employee_number || null, report_number: expenseForm.id ? undefined : "", expense_month: `${expenseForm.expense_month}-01`, company_name: expenseForm.company_name || null, agency_name: expenseForm.agency_name || null, project_id: expenseForm.project_id || null, client_name: expenseForm.client_name || null, billable_to_client: Boolean(expenseForm.billable_to_client), status: expenseForm.status, manager_comment: expenseForm.manager_comment || null, finance_comment: expenseForm.finance_comment || null, updated_at: new Date().toISOString() };
-    const originalReport = expenseForm.id ? (data?.reports || []).find((row: Row) => row.id === expenseForm.id) : null;
-    const originalItems = expenseForm.id ? [...(itemMap.get(expenseForm.id) || [])] : [];
-    let reportId = expenseForm.id || "";
-    let createdReport = false;
-    let insertedItemIds: string[] = [];
+    const values = { baseline_budget: num(financeForm.baseline_budget), production_amount: num(financeForm.production_amount), earned_value: num(financeForm.production_amount), actual_cost: num(financeForm.actual_cost), purchase_amount: num(financeForm.purchase_amount), expense_amount: num(financeForm.expense_amount), forecast_production_amount: num(financeForm.forecast_production_amount), forecast_cost_amount: num(financeForm.forecast_cost_amount), forecast_to_complete:forecastToComplete, invoiced_amount: num(financeForm.invoiced_amount), collected_amount: num(financeForm.collected_amount), forecast_invoice_amount: num(financeForm.forecast_invoice_amount), payment_terms_days: num(financeForm.payment_terms_days), invoice_reference: financeForm.invoice_reference || null, invoice_date: financeForm.invoice_date || null, invoice_due_date: financeForm.invoice_due_date || null, collection_status: financeForm.collection_status, next_reminder_date: financeForm.next_reminder_date || null, collection_owner_name: financeForm.collection_owner_name || null, dispute_reason: financeForm.comment || null, comment: financeForm.comment || null };
     try {
-      const reportResult = expenseForm.id
-        ? await (supabase.from("finance_expense_reports" as never) as any).update(header).eq("organization_id", data?.organization.id).eq("id", expenseForm.id).select("id").single()
-        : await (supabase.from("finance_expense_reports" as never) as any).insert(header).select("id").single();
-      if (reportResult.error) throw new Error(reportResult.error.message);
-      reportId = reportResult.data.id;
-      createdReport = !expenseForm.id;
+      if(!await readFinanceWrite(organizationId)) { setSaveError("Vous n’avez plus le droit d’enregistrer cette période."); return; }
+      const table = supabase.from("project_financial_periods");
+      const result = original
+        ? await table.update(values).eq("organization_id",organizationId).eq("id",original.id)
+            .eq("project_id",original.projectId).eq("period_start",original.periodStart)
+            .eq("updated_at",original.updatedAt).is("archived_at",null).select("id").maybeSingle()
+        : await table.insert({...values, organization_id:organizationId, project_id:projectId,
+            period_start:period+"-01", period_end:endOfMonth(period)}).select("id").maybeSingle();
+      const failure = financialPeriodSaveError(Boolean(original), result.error?.code, result.data?.id);
+      if (failure) { setSaveError(failure); return; }
+      setFinanceForm(null);
+      await query.refetch();
+    } catch {
+      setSaveError("L’enregistrement n’a pas pu être confirmé. Rechargez le registre avant de réessayer.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  const expenseValidation=expenseSaveNeedsReview
+    ? "Vérifiez la note et ses lignes dans le registre avant de recommencer."
+    : expenseForm
+    ? (!expenseForm.employee_id&&!txt(expenseForm.employee_name))||!expenseForm.expense_month||!lines.length
+      ? "La ressource, le mois et au moins une dépense sont obligatoires."
+      : lines.some(line=>!line.expense_date||!txt(line.nature)||num(line.amount_including_tax)<=0)
+        ? "Chaque dépense doit avoir une date, une nature et un montant TTC positif."
+        : ""
+    : "";
 
-      const payloads = lines.map((line) => ({
-        ...(line.id ? { id: line.id } : {}),
-        organization_id: data?.organization.id,
-        report_id: reportId,
-        expense_date: line.expense_date,
-        nature: line.nature,
-        justification: line.justification || null,
-        supplier_name: line.supplier_name || null,
-        project_id: line.project_id || expenseForm.project_id || null,
-        client_name: expenseForm.client_name || null,
-        billable_to_client: Boolean(expenseForm.billable_to_client),
-        payment_method: "personal",
-        amount_excluding_tax: num(line.amount_excluding_tax),
-        vat_amount: num(line.vat_amount),
-        amount_including_tax: num(line.amount_including_tax),
-        amount_eur: num(line.amount_including_tax),
-        receipt_status: line.receipt_status,
-        archived_at: null,
-        updated_at: new Date().toISOString(),
+  async function saveExpense() {
+    if(saving||!expenseForm||!organizationId)return;
+    if(expenseValidation)return setSaveError(expenseValidation);
+    setSaving(true); setSaveError("");
+    const authorized=await readFinanceWrite(organizationId).catch(()=>null);
+    if(authorized!==true){
+      setSaveError(authorized===false?"Vous n’avez plus le droit d’enregistrer cette note.":"La vérification du droit d’écriture Finance est indisponible.");
+      setSaving(false);
+      return;
+    }
+    const employee = data?.employees.find(row => row.id === expenseForm.employee_id);
+    const header = { organization_id: organizationId, employee_id: expenseForm.employee_id || null, employee_name: `${employee?.first_name || ""} ${employee?.last_name || ""}`.trim() || String(expenseForm.employee_name || "").trim(), employee_number: employee?.employee_number || expenseForm.employee_number || null, expense_month: `${expenseForm.expense_month}-01`, company_name: expenseForm.company_name || null, agency_name: expenseForm.agency_name || null, project_id: expenseForm.project_id || null, client_name: expenseForm.client_name || null, billable_to_client: Boolean(expenseForm.billable_to_client), status: expenseForm.status, manager_comment: expenseForm.manager_comment || null, finance_comment: expenseForm.finance_comment || null, updated_at: new Date().toISOString() };
+    const original = editingExpense.current;
+    const reportId = original?.id ?? crypto.randomUUID();
+    const lineIds = lines.map(line => line.id ?? line.editorKey);
+    let writeStarted = false;
+    try {
+      if ((expenseForm.id ?? null) !== (original?.id ?? null) || (original && (original.organizationId !== organizationId || !original.updatedAt))) {
+        throw new Error("EXPENSE_REPORT_CONTEXT_CHANGED");
+      }
+      if (new Set(lineIds).size !== lineIds.length || lines.some(line => line.id && !original?.items.get(line.id))) {
+        throw new Error("EXPENSE_LINE_CONTEXT_CHANGED");
+      }
+
+      writeStarted = true;
+      const report = supabase.from("finance_expense_reports");
+      const reportResult = original
+        ? await report.update(header).eq("organization_id", organizationId).eq("id", reportId)
+            .eq("updated_at", original.updatedAt).is("archived_at", null).select("id")
+        : await report.insert({ ...header, id: reportId, report_number: "" }).select("id");
+      confirmFinanceExpenseWrite([reportId], reportResult);
+
+      const lineTable = () => supabase.from("finance_expense_items");
+      const lineContext = { projectId: expenseForm.project_id || null, clientName: expenseForm.client_name || null, billable: Boolean(expenseForm.billable_to_client) };
+      const additions = lines.filter(line => !line.id).map(line => ({
+        ...financeExpenseLineValues(line, lineContext), id: line.editorKey, organization_id: organizationId, report_id: reportId,
       }));
-      const existingPayloads = payloads.filter((line) => Boolean(line.id));
-      const newPayloads = payloads.filter((line) => !line.id).map(({ id: _id, ...line }) => line);
-      if (existingPayloads.length) {
-        const result = await (supabase.from("finance_expense_items" as never) as any).upsert(existingPayloads, { onConflict: "id" });
-        if (result.error) throw new Error(result.error.message);
+      for (const line of lines) {
+        if (!line.id) continue;
+        const result = await lineTable().update(financeExpenseLineValues(line, lineContext))
+          .eq("organization_id", organizationId).eq("report_id", reportId).eq("id", line.id)
+          .eq("updated_at", original!.items.get(line.id)!).is("archived_at", null).select("id");
+        confirmFinanceExpenseWrite([line.id], result);
       }
-      if (newPayloads.length) {
-        const result = await (supabase.from("finance_expense_items" as never) as any).insert(newPayloads).select("id");
-        if (result.error) throw new Error(result.error.message);
-        insertedItemIds = (result.data || []).map((row: Row) => row.id);
+      if (additions.length) {
+        const result = await lineTable().insert(additions).select("id");
+        confirmFinanceExpenseWrite(additions.map(line => line.id), result);
       }
-      const keptIds = new Set(lines.map((line) => line.id).filter(Boolean));
-      const removedIds = originalItems.filter((line: Row) => !keptIds.has(line.id)).map((line: Row) => line.id);
-      if (removedIds.length) {
-        const removedResult = await (supabase.from("finance_expense_items" as never) as any).update({ archived_at: new Date().toISOString() }).eq("organization_id", data?.organization.id).in("id", removedIds);
-        if (removedResult.error) throw new Error(removedResult.error.message);
+
+      const keptIds = new Set(lineIds);
+      for (const [id, updatedAt] of original?.items ?? []) {
+        if (keptIds.has(id)) continue;
+        const result = await lineTable().update({ archived_at: new Date().toISOString() })
+          .eq("organization_id", organizationId).eq("report_id", reportId).eq("id", id)
+          .eq("updated_at", updatedAt).is("archived_at", null).select("id");
+        confirmFinanceExpenseWrite([id], result);
       }
       setExpenseForm(null);
       await query.refetch();
     } catch (error) {
-      if (createdReport && reportId) {
-        await (supabase.from("finance_expense_reports" as never) as any).delete().eq("organization_id", data?.organization.id).eq("id", reportId);
-      } else if (reportId) {
-        if (originalReport) await (supabase.from("finance_expense_reports" as never) as any).update(originalReport).eq("organization_id", data?.organization.id).eq("id", reportId);
-        if (originalItems.length) await (supabase.from("finance_expense_items" as never) as any).upsert(originalItems, { onConflict: "id" });
-        if (insertedItemIds.length) await (supabase.from("finance_expense_items" as never) as any).delete().eq("organization_id", data?.organization.id).in("id", insertedItemIds);
-      }
-      const message = error instanceof Error ? error.message : String(error);
-      setSaveError(message.includes("employee_id_expense_month") ? "Une note existe déjà pour cette ressource et ce mois. Ouvrez-la pour la compléter." : `Enregistrement annulé sans perte de données : ${message}`);
+      const message = error instanceof Error ? error.message : "";
+      const duplicateNote = message.includes("employee_id_expense_month");
+      if (writeStarted && !duplicateNote) setExpenseSaveNeedsReview(true);
+      setSaveError(duplicateNote ? "Une note existe déjà pour cette ressource et ce mois. Ouvrez-la pour la compléter."
+        : writeStarted ? "L’enregistrement complet n’a pas été confirmé. Le brouillon est conservé. Des changements peuvent déjà être enregistrés. Vérifiez le registre avant de réessayer."
+        : "La note ou ses lignes ont changé de périmètre. Le brouillon est conservé. Rouvrez la note depuis le registre.");
     } finally {
       setSaving(false);
     }
@@ -212,54 +458,172 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
 
   if (query.isLoading) return <div className="rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500">Chargement de la Finance…</div>;
   if (query.error) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm font-semibold text-rose-700">Impossible de charger la Finance : {(query.error as Error).message}</div>;
-  const createButton = mode === "overview" ? null : <button type="button" onClick={() => mode === "expenses" ? editExpense() : editFinance()} className={hrSaveButtonClassName}><Plus className="h-4 w-4" />{mode === "expenses" ? "Nouvelle note de frais" : mode === "margins" ? "Nouvelle valorisation" : "Nouvelle période"}</button>;
-  const chartSeries = mode === "cash" ? [{ key: "collected", label: "Encaissements", color: "#34d399" }, { key: "outflow", label: "Décaissements", color: "#fb7185" }] : mode === "billing" || mode === "collections" ? [{ key: "invoiced", label: "Facturé", color: "#818cf8" }, { key: "collected", label: "Encaissé", color: "#34d399" }, { key: "outstanding", label: "Créances", color: "#fb7185" }] : [{ key: "production", label: "Production", color: "#818cf8" }, { key: "costs", label: "Coûts", color: "#fbbf24" }, { key: "margin", label: "Marge", color: "#34d399" }];
-  const chartTitle = mode === "cash" ? "Encaissements, décaissements et flux net" : mode === "billing" || mode === "collections" ? "Facturation, encaissements et créances" : "Production, coûts et marge";
+  const helpAction = <PageHelp title={page.title} content={financeHelp(mode)}/>;
+  if (requestedProject && !focusedProject) return <P6PageShell composition={{
+    header:<P6PageHeader title={page.title} description={page.subtitle} helpAction={helpAction}/>,
+  }}>
+    <P6EmptyState title="Projet indisponible" description="Le projet demandé ne figure pas dans le périmètre Finance accessible."
+      action={<P6Button variant="secondary" onClick={resetFilters}>Afficher le registre de l’organisation</P6Button>}/>
+  </P6PageShell>;
+  const returnToProject = focusedProject && active?.id===organizationId && allowedModules.includes("projects")
+    ? <Link className={goldenSecondaryButtonClassName} href={`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(focusedProject.id)}?view=finance`}>Revenir au projet</Link>
+    : null;
+  const createButton = !canWrite ? null : <P6Button variant="primary" onClick={() => mode === "expenses" ? editExpense() : editFinance()}><Plus className="h-4 w-4" aria-hidden/>{mode === "expenses" ? "Nouvelle note de frais" : mode === "margins" ? "Nouvelle valorisation" : "Nouvelle période"}</P6Button>;
+  const isBilling = mode === "billing";
+  const isCollection = mode === "collections";
+  const isCash = mode === "cash";
+  const isReceivables = isBilling || isCollection;
+  const chartSeries = isCash ? [{ key:"collected",label:"Encaissements",color:"#34d399" },{ key:"outflow",label:"Décaissements",color:"#fb7185" }]
+    : isReceivables ? [{ key:"invoiced",label:"Facturé",color:"#818cf8" },{ key:"collected",label:"Encaissé",color:"#34d399" },{ key:"outstanding",label:"Créances",color:"#fb7185" }]
+      : [{ key:"production",label:"Production",color:"#818cf8" },{ key:"costs",label:"Coûts",color:"#fbbf24" },{ key:"margin",label:"Marge",color:"#34d399" }];
+  const chartTitle = isCash ? "Encaissements et décaissements" : isReceivables ? "Facturation, encaissements et créances" : "Production, coûts et marge";
+  const trend = isCash ? {title:"Flux net de trésorerie",series:[{key:"net",label:"Flux net",color:"#4f46e5"}]}
+    : isBilling ? {title:"Facturation prévue et émise",series:[{key:"forecastInvoice",label:"Facturation prévue",color:"#a78bfa"},{key:"invoiced",label:"Facturé",color:"#4f46e5"}]}
+      : isCollection ? {title:"Créances et échéances dépassées",series:[{key:"outstanding",label:"À encaisser",color:"#a78bfa"},{key:"overdue",label:"Échues",color:"#e11d48"}]}
+        : {title:"Production prévue et réelle",series:[{key:"forecastProduction",label:"Production prévue",color:"#a78bfa"},{key:"production",label:"Production réelle",color:"#4f46e5"}]};
+  const financeChartCoverage = financeSeriesCoverage(monthly, chartSeries.map(series => series.key));
+  const financeTrendCoverage = financeSeriesCoverage(monthly, trend.series.map(series => series.key));
+  const financeChartMessage = visible.length === 0 ? "Aucune période financière dans le périmètre filtré."
+    : monthly.length === 0 ? "Aucune période financière avec une date exploitable."
+    : "Aucun montant mensuel renseigné pour ces mesures.";
+  const amountMetrics = isCash ? [
+    {icon:WalletCards,label:"Encaissements",value:euro(totals.collected),description:"Règlements enregistrés."},
+    {icon:ReceiptText,label:"Décaissements",value:euro(totals.outflow),description:"Sorties enregistrées sur les périodes financières."},
+    {icon:CircleDollarSign,label:"Flux net",value:euro(financeSummary.net),description:"Encaissements moins décaissements."},
+    {icon:AlertTriangle,label:"À encaisser",value:euro(totals.outstanding),description:"Solde des factures ouvertes."},
+  ] : isBilling ? [
+    {icon:TrendingUp,label:"Facturation prévue",value:euro(totals.forecastInvoice),description:"Prévisions des périodes filtrées."},
+    {icon:ReceiptText,label:"Facturé",value:euro(totals.invoiced),description:"Montants émis dans le périmètre."},
+    {icon:WalletCards,label:"Encaissé",value:euro(totals.collected),description:"Règlements associés aux périodes."},
+    {icon:AlertTriangle,label:"À encaisser",value:euro(totals.outstanding),description:"Solde après encaissements."},
+  ] : isCollection ? [
+    {icon:CircleDollarSign,label:"À encaisser",value:euro(totals.outstanding),description:"Solde des périodes filtrées."},
+    {icon:AlertTriangle,label:"Créances échues",value:euro(totals.overdue),description:"Soldes recouvrables dont la date d’échéance est passée."},
+    {icon:ReceiptText,label:"Sans échéance",value:euro(totals.undated),description:"Soldes recouvrables sans échéance exploitable."},
+    {icon:WalletCards,label:"Encaissé",value:euro(totals.collected),description:"Règlements associés aux périodes."},
+  ] : [
+    {icon:TrendingUp,label:"Production",value:euro(totals.production),description:"Valeur produite sur le périmètre filtré."},
+    {icon:CircleDollarSign,label:"Marge",value:euro(totalMargin)+" · "+pct(marginRate),description:"Production moins coûts."},
+    {icon:ReceiptText,label:"À facturer",value:euro(totals.unbilled),description:"Production non facturée."},
+    {icon:AlertTriangle,label:"À encaisser",value:euro(totals.outstanding),description:"Factures non encaissées."},
+  ];
 
-  return <div className="space-y-6">
-    <PageHeader title={page.title} subtitle={page.subtitle} actions={createButton} />
-    <PageTutorial title={`Piloter ${page.title.toLocaleLowerCase("fr")}`} description={mode === "overview" ? "Cette page est exclusivement une synthèse : elle consolide les données de l’AVV, des projets, temps, achats, notes de frais, factures et encaissements. Aucune saisie n’y est demandée." : mode === "expenses" ? "Une seule note par ressource et par mois contient autant de dépenses datées que nécessaire. Les totaux et validations restent tracés." : "Enregistrez uniquement les données propres à cette activité. Les marges, PCA, production non facturée et soldes sont recalculés automatiquement."} objectives={["Éviter les doubles saisies entre Commerce, Projets, RH et Finance.", "Expliquer chaque écart et proposer un levier d’action vérifiable."]} steps={[{ title: "Filtrer", description: "Choisissez projet, année et statut." }, { title: "Piloter", description: "Ouvrez une carte ou une ligne pour voir son détail." }, { title: "Décider", description: "Traitez les alertes et documentez la prochaine action." }]} recommendations={["La vue financière reste une synthèse ; les saisies sont réalisées dans les pages spécialisées.", "Un montant facturé n’est disponible qu’après encaissement."]} />
-    <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-      <HrMetricCard icon={TrendingUp} label="Production" value={euro(totals.production)} description="Valeur produite cumulée" accent="indigo" />
-      <HrMetricCard icon={CircleDollarSign} label="Marge" value={`${euro(totalMargin)} · ${pct(marginRate)}`} description="Production moins coûts" accent="emerald" />
-      <HrMetricCard icon={ReceiptText} label="À facturer" value={euro(totals.unbilled)} description="Production non facturée" accent="amber" />
-      <HrMetricCard icon={AlertTriangle} label="À encaisser" value={euro(totals.outstanding)} description="Factures non encaissées" accent="rose" />
-    </section>
-    <HrSectionCard icon={Search} title="Périmètre d’analyse" description="Les filtres s’appliquent aux cartes, tableaux, graphiques, alertes et exports." right={<span className="rounded-full border border-sky-200 bg-white px-3 py-1 text-xs font-bold text-sky-700">{visible.length} résultat(s)</span>}>
-      <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-500" /><input className={`${hrInputClassName} w-full pl-10`} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher un projet, une ressource, une facture ou un client…" /></div>
-      <div className="mt-4 grid gap-3 md:grid-cols-3"><select className={hrSelectClassName} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">Tous les projets</option>{projects.map((row: Row) => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select><select className={hrSelectClassName} value={yearFilter} onChange={(event) => setYearFilter(event.target.value)}><option value="">Toutes les années</option>{years.map((year) => <option key={year}>{year}</option>)}</select><select className={hrSelectClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">Tous les statuts</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select></div>
-      {filtersActive && <div className="mt-4"><HrResetFilters onReset={resetFilters} /></div>}
-    </HrSectionCard>
-    <div className="flex justify-center"><div className="inline-flex rounded-2xl border border-slate-200 bg-white p-1 shadow-sm">{([{ key: "pilotage", label: "Pilotage", active: "bg-indigo-600" }, { key: "analyses", label: "Analyses", active: "bg-violet-600" }, { key: "alerts", label: "Alertes", active: "bg-emerald-600" }] as const).map((item) => <button key={item.key} type="button" onClick={() => setTab(item.key)} className={`rounded-xl px-5 py-2.5 text-sm font-bold ${tab === item.key ? `${item.active} text-white shadow-md` : "text-slate-600 hover:bg-slate-50"}`}>{item.label}</button>)}</div></div>
+  return <P6PageShell composition={{
+    header: <P6PageHeader title={page.title} description={page.subtitle} context={focusedProject ? focusedProject.code : undefined} actions={returnToProject} primaryAction={createButton} helpAction={helpAction}/>,
 
-    {tab === "pilotage" && <HrSectionCard icon={mode === "expenses" ? ReceiptText : WalletCards} title={`${page.title} — détail opérationnel`} description="Cartes et tableau partagent le même périmètre ; tous les outils sont sur la ligne du titre." right={<div className="flex flex-wrap items-center justify-end gap-2"><button type="button" onClick={() => setView("cards")} className={`rounded-xl px-3 py-2 text-xs font-bold ${view === "cards" ? "bg-indigo-600 text-white" : "border border-slate-200 bg-white text-slate-600"}`}>Cartes</button><button type="button" onClick={() => setView("table")} className={`rounded-xl px-3 py-2 text-xs font-bold ${view === "table" ? "bg-indigo-600 text-white" : "border border-slate-200 bg-white text-slate-600"}`}>Tableau</button><DataExportMenu data={visible} columns={exportColumns} fileName={`onepilot-finance-${mode}`} sheetName={page.title} disabled={!visible.length} />{view === "table" && <ProjectVisualActions targetRef={tableRef} fileName={`finance-${mode}`} label={page.title} />}</div>}>
-      {!visible.length ? <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-sm text-slate-500">Aucune donnée dans ce périmètre.</div> : view === "cards" ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visible.map((row: Row) => <article key={row.id} onClick={() => setSelected(row)} className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"><div className="flex items-start justify-between gap-3"><div><div className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{row.displayCode}</div><h3 className="mt-1 text-sm font-bold text-slate-950">{row.displayName}</h3></div><HrActionMenu labels={{ view: `Voir ${page.singular}`, edit: `Modifier ${page.singular}`, archive: `Archiver ${page.singular}`, restore: `Réactiver ${page.singular}` }} onView={() => setSelected(row)} onEdit={() => mode === "expenses" ? editExpense(row) : editFinance(row)} /></div><div className="mt-4 grid grid-cols-2 gap-3 text-xs text-slate-500"><div>Période<br /><strong className="font-semibold text-slate-900">{month(row.displayDate)}</strong></div><div>Valeur<br /><strong className="font-semibold text-emerald-700">{mode === "expenses" ? euro(row.total_amount) : mode === "billing" || mode === "collections" ? euro(row.outstanding) : euro(row.production_amount)}</strong></div></div><div className="mt-4"><HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /></div></article>)}</div> : <section ref={tableRef} className="overflow-hidden rounded-2xl border border-slate-200 bg-white"><div className="max-h-[540px] overflow-auto"><table className={hrTableClassName}><thead className={hrTableHeaderClassName}><tr>{columns.map((column, index) => <th key={column.key} className={`${index === 0 ? "sticky left-0 z-30 bg-sky-50" : ""} min-w-36 px-4 py-3 text-left`}><span className="flex items-center justify-between gap-2">{column.label}<HrColumnFilterMenu label={column.label} values={[...new Set(sourceRows.map((row: Row) => txt(column.value(row))))].sort((a, b) => a.localeCompare(b, "fr"))} selected={columnFilters[column.key] || []} onChange={(values) => setColumnFilters((current) => ({ ...current, [column.key]: values }))} /></span></th>)}<th className="sticky right-0 z-30 min-w-32 bg-sky-50 px-4 py-3 text-left">Actions</th></tr></thead><tbody>{visible.map((row: Row) => <tr key={row.id} onDoubleClick={() => setSelected(row)} className="border-t border-slate-100 hover:bg-sky-50/35">{columns.map((column, index) => <td key={column.key} className={`${index === 0 ? "sticky left-0 z-10 bg-white font-bold text-indigo-700" : "font-normal text-slate-700"} whitespace-nowrap px-4 py-3 text-xs`}>{column.key === "status" ? <HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /> : txt(column.value(row))}</td>)}<td className="sticky right-0 z-10 bg-white px-4 py-3"><HrActionMenu labels={{ view: `Voir ${page.singular}`, edit: `Modifier ${page.singular}`, archive: `Archiver ${page.singular}`, restore: `Réactiver ${page.singular}` }} onView={() => setSelected(row)} onEdit={() => mode === "expenses" ? editExpense(row) : editFinance(row)} /></td></tr>)}</tbody></table></div></section>}
-    </HrSectionCard>}
-
-    {tab === "analyses" && <div className="grid gap-5 xl:grid-cols-2"><HrChartCard title={chartTitle} description="Les mois restent lisibles en vue compacte et sont tous disponibles en agrandissement." exportConfig={{ type: "bar", data: monthly, nameKey: "month", series: chartSeries }}><ResponsiveContainer width="100%" height="100%"><BarChart data={monthly}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" /><XAxis dataKey="month" tick={{ fontSize: 10 }} interval="preserveStartEnd" /><YAxis tick={{ fontSize: 10 }} /><Tooltip formatter={(value) => euro(value)} /><Legend />{chartSeries.map((series) => <Bar key={series.key} dataKey={series.key} name={series.label} fill={series.color} radius={[5,5,0,0]} />)}</BarChart></ResponsiveContainer></HrChartCard><HrChartCard title="Prévisionnel et réel" description="La trajectoire permet d’anticiper l’écart avant la clôture de période." exportConfig={{ type: "line", data: monthly, nameKey: "month", series: [{ key: "forecast", label: "Prévisionnel", color: "#a78bfa" }, { key: "production", label: "Réel", color: "#4f46e5" }] }}><ResponsiveContainer width="100%" height="100%"><LineChart data={monthly}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" /><XAxis dataKey="month" tick={{ fontSize: 10 }} interval="preserveStartEnd" /><YAxis tick={{ fontSize: 10 }} /><Tooltip formatter={(value) => euro(value)} /><Legend /><Line type="monotone" dataKey="forecast" name="Prévisionnel" stroke="#a78bfa" strokeWidth={3} /><Line type="monotone" dataKey="production" name="Réel" stroke="#4f46e5" strokeWidth={3} /></LineChart></ResponsiveContainer></HrChartCard></div>}
-    {tab === "alerts" && <HrSectionCard icon={Bell} title="Alertes et recommandations financières" description="Lecture guidée des principaux leviers d’amélioration."><div className="grid gap-4 xl:grid-cols-3"><div className="rounded-2xl border border-rose-100 bg-rose-50/60 p-5"><h3 className="text-sm font-black text-rose-950">Créances</h3><div className="mt-2 text-xs leading-5 text-rose-800">{euro(totals.outstanding)} restent à encaisser. Affectez un responsable et une prochaine relance à chaque facture échue.</div></div><div className="rounded-2xl border border-amber-100 bg-amber-50/60 p-5"><h3 className="text-sm font-black text-amber-950">Facturation</h3><div className="mt-2 text-xs leading-5 text-amber-800">{euro(totals.unbilled)} de production ne sont pas facturés et {euro(totals.pca)} sont facturés d’avance. Vérifiez les jalons contractuels.</div></div><div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5"><h3 className="text-sm font-black text-emerald-950">Marge</h3><div className="mt-2 text-xs leading-5 text-emerald-800">Marge consolidée : {pct(marginRate)}. Sécurisez le reste à faire, les achats et les temps non valorisés.</div></div></div></HrSectionCard>}
-
-    {selected && <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><section className="max-h-[92vh] w-full max-w-4xl overflow-auto rounded-2xl border border-slate-200 bg-white shadow-2xl"><header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 bg-gradient-to-r from-sky-50 via-white to-indigo-50 p-5"><div><div className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{selected.displayCode}</div><h2 className="mt-1 text-xl font-black text-slate-950">{selected.displayName}</h2></div><button type="button" onClick={() => setSelected(null)} className="rounded-xl border border-rose-200 bg-white p-2 text-rose-700"><X className="h-4 w-4" /></button></header><div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">{columns.map((column) => <div key={column.key} className="rounded-xl border border-slate-200 bg-slate-50 p-4"><div className="text-[10px] font-black uppercase tracking-wide text-slate-500">{column.label}</div><div className="mt-2 text-sm font-semibold text-slate-900">{txt(column.value(selected))}</div></div>)}</div>{selected.kind === "expense" && <div className="px-5 pb-5"><h3 className="mb-3 text-sm font-black text-slate-950">Dépenses de la note</h3><div className="overflow-auto rounded-2xl border border-slate-200"><table className={hrTableClassName}><thead className={hrTableHeaderClassName}><tr><th className="px-4 py-3 text-left">Date</th><th className="px-4 py-3 text-left">Nature</th><th className="px-4 py-3 text-left">Justification</th><th className="px-4 py-3 text-left">TTC</th><th className="px-4 py-3 text-left">Justificatif</th></tr></thead><tbody>{(itemMap.get(selected.id) || []).map((line: Row) => <tr key={line.id} className="border-t border-slate-100"><td className="px-4 py-3">{new Intl.DateTimeFormat("fr-FR").format(new Date(`${line.expense_date}T12:00:00`))}</td><td className="px-4 py-3">{line.nature}</td><td className="px-4 py-3">{line.justification || "—"}</td><td className="px-4 py-3 font-semibold text-emerald-700">{euro(line.amount_including_tax)}</td><td className="px-4 py-3">{receiptLabels[line.receipt_status] || line.receipt_status}</td></tr>)}</tbody></table></div></div>}</section></div>}
-
-    {financeForm && <div className="fixed inset-0 z-[140] overflow-y-auto bg-slate-950/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setFinanceForm(null); }}><section className="mx-auto my-4 w-full max-w-6xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"><header className="flex items-start justify-between gap-4 border-b border-slate-200 bg-gradient-to-r from-sky-50 via-white to-indigo-50 p-5"><div><div className="text-[10px] font-black uppercase tracking-wide text-indigo-600">Finance opérationnelle</div><h2 className="mt-1 text-xl font-black text-slate-950">{financeForm.id ? "Modifier" : "Créer"} {page.singular}</h2></div><button type="button" onClick={() => setFinanceForm(null)} className="rounded-xl border border-rose-200 bg-white p-2 text-rose-700"><X className="h-4 w-4" /></button></header><div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-3"><label className="text-xs font-bold text-slate-700">Projet<select className={`${hrSelectClassName} mt-1 w-full`} value={financeForm.project_id} onChange={(event) => setFinanceForm({ ...financeForm, project_id: event.target.value })}><option value="">Sélectionner</option>{projects.map((row: Row) => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select></label>
-<label className="text-xs font-bold text-slate-700">Période<input type="month" className={`${hrInputClassName} mt-1 w-full`} value={financeForm.period} onChange={(event) => setFinanceForm({ ...financeForm, period: event.target.value })} /></label>
-<label className="text-xs font-bold text-slate-700">Conditions de paiement<select className={`${hrSelectClassName} mt-1 w-full`} value={financeForm.payment_terms_days} onChange={(event) => setFinanceForm({ ...financeForm, payment_terms_days: event.target.value })}>{[0,30,45,60,90].map((days) => <option key={days} value={days}>{days === 0 ? "Comptant" : `${days} jours`}</option>)}</select></label>{([{ key: "baseline_budget", label: "Budget de référence" }, { key: "production_amount", label: "Production de la période" }, { key: "actual_cost", label: "Coûts ressources / période" }, { key: "purchase_amount", label: "Achats" }, { key: "expense_amount", label: "Notes de frais" }, { key: "forecast_production_amount", label: "Production prévue" }, { key: "forecast_cost_amount", label: "Coûts prévus" }, { key: "invoiced_amount", label: "Facturé" }, { key: "collected_amount", label: "Encaissé" }, { key: "forecast_invoice_amount", label: "Facturation prévue" }] as const).map((field) => <label key={field.key} className="text-xs font-bold text-slate-700">{field.label}<input type="number" className={`${hrInputClassName} mt-1 w-full`} value={financeForm[field.key]} onChange={(event) => setFinanceForm({ ...financeForm, [field.key]: event.target.value })} /></label>)}<label className="text-xs font-bold text-slate-700">N° facture<input className={`${hrInputClassName} mt-1 w-full`} value={financeForm.invoice_reference} onChange={(event) => setFinanceForm({ ...financeForm, invoice_reference: event.target.value })} /></label>
-<label className="text-xs font-bold text-slate-700">Date facture<input type="date" className={`${hrInputClassName} mt-1 w-full`} value={financeForm.invoice_date} onChange={(event) => setFinanceForm({ ...financeForm, invoice_date: event.target.value })} /></label>
-<label className="text-xs font-bold text-slate-700">Échéance facture<input type="date" className={`${hrInputClassName} mt-1 w-full`} value={financeForm.invoice_due_date} onChange={(event) => setFinanceForm({ ...financeForm, invoice_due_date: event.target.value })} /></label>
+    form: financeForm ? <ResourceFormShell title={`${financeForm.id ? "Modifier" : "Créer"} ${page.singular}`}
+      description={financeForm.id?"Projet et mois de la ligne existante. Modifiez ses données financières ci-dessous.":"Choisissez un projet et un mois pour créer la période."} dirty={JSON.stringify(financeForm)!==formBaseline}
+      busy={saving} valid={Boolean(financeForm.project_id&&financeForm.period)} disabledReason="Le projet et la période sont obligatoires."
+      submitLabel="Enregistrer" onClose={()=>setFinanceForm(null)} onSubmit={event=>{event.preventDefault();return saveFinance();}}>
+      <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-3"><label className="text-xs font-bold text-slate-700">Projet<select className={`${hrSelectClassName} mt-1 w-full`} value={financeForm.project_id} disabled={Boolean(financeForm.id)} onChange={(event) => setFinanceForm({ ...financeForm, project_id: event.target.value })}><option value="">Sélectionner</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select></label>
+<label className="text-xs font-bold text-slate-700">Période<P6MonthInput label="Période" disabled={Boolean(financeForm.id)} value={financeForm.period} onValueChange={period=>setFinanceForm(current=>current?{...current,period}:current)}/></label>
+<label className="text-xs font-bold text-slate-700">Conditions de paiement<select className={`${hrSelectClassName} mt-1 w-full`} value={financeForm.payment_terms_days} onChange={(event) => setFinanceForm({ ...financeForm, payment_terms_days: event.target.value })}>{[0,30,45,60,90].map((days) => <option key={days} value={days}>{days === 0 ? "Comptant" : `${days} jours`}</option>)}</select></label>{([{ key: "baseline_budget", label: "Budget de référence" }, { key: "production_amount", label: "Production de la période" }, { key: "actual_cost", label: "Coût total réel de la période" }, { key: "purchase_amount", label: "Achats" }, { key: "expense_amount", label: "Notes de frais" }, { key: "forecast_production_amount", label: "Production prévue" }, { key: "forecast_cost_amount", label: "Coûts prévus sur la période" }, { key: "forecast_to_complete", label: "ETC · reste à dépenser" }, { key: "invoiced_amount", label: "Facturé" }, { key: "collected_amount", label: "Encaissé" }, { key: "forecast_invoice_amount", label: "Facturation prévue" }] as const).map((field) => <label key={field.key} className="text-xs font-bold text-slate-700">{field.label}{field.key === "actual_cost" && <span className="mt-1 block font-normal">Incluez les achats et les frais déjà comptabilisés dans ce total.</span>}{field.key === "forecast_to_complete" && <span className="mt-1 block font-normal">L’EAC est calculé : coût total réel + ETC.</span>}<input type="number" min={field.key==="forecast_to_complete"?0:undefined} step="any" className={`${hrInputClassName} mt-1 w-full`} value={financeForm[field.key]} onChange={(event) => setFinanceForm({ ...financeForm, [field.key]: event.target.value })} /></label>)}<label className="text-xs font-bold text-slate-700">N° facture<input className={`${hrInputClassName} mt-1 w-full`} value={financeForm.invoice_reference} onChange={(event) => setFinanceForm({ ...financeForm, invoice_reference: event.target.value })} /></label>
+<label className="text-xs font-bold text-slate-700">Date facture<P6DateInput aria-label="Date facture" value={financeForm.invoice_date} onValueChange={value=>setFinanceForm(current=>current?{...current,invoice_date:value}:current)}/></label>
+<label className="text-xs font-bold text-slate-700">Échéance facture<P6DateInput aria-label="Échéance facture" value={financeForm.invoice_due_date} onValueChange={value=>setFinanceForm(current=>current?{...current,invoice_due_date:value}:current)}/></label>
 <label className="text-xs font-bold text-slate-700">Statut recouvrement<select className={`${hrSelectClassName} mt-1 w-full`} value={financeForm.collection_status} onChange={(event) => setFinanceForm({ ...financeForm, collection_status: event.target.value })}>{Object.entries(collectionLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-<label className="text-xs font-bold text-slate-700">Prochaine relance<input type="date" className={`${hrInputClassName} mt-1 w-full`} value={financeForm.next_reminder_date} onChange={(event) => setFinanceForm({ ...financeForm, next_reminder_date: event.target.value })} /></label>
+<label className="text-xs font-bold text-slate-700">Prochaine relance<P6DateInput aria-label="Prochaine relance" value={financeForm.next_reminder_date} onValueChange={value=>setFinanceForm(current=>current?{...current,next_reminder_date:value}:current)}/></label>
 <label className="text-xs font-bold text-slate-700">Responsable recouvrement<input className={`${hrInputClassName} mt-1 w-full`} value={financeForm.collection_owner_name} onChange={(event) => setFinanceForm({ ...financeForm, collection_owner_name: event.target.value })} /></label>
-<label className="text-xs font-bold text-slate-700 md:col-span-2 xl:col-span-3">Commentaire / litige<textarea className={`${hrInputClassName} mt-1 h-24 w-full py-3`} value={financeForm.comment} onChange={(event) => setFinanceForm({ ...financeForm, comment: event.target.value })} /></label></div>{saveError && <div className="mx-5 mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-700">{saveError}</div>}<footer className="flex justify-end gap-3 border-t border-slate-200 bg-slate-50 p-5"><button type="button" className={hrCancelButtonClassName} onClick={() => setFinanceForm(null)}>Annuler</button><button type="button" className={hrSaveButtonClassName} disabled={saving} onClick={() => void saveFinance()}>{saving ? "Enregistrement…" : "Enregistrer"}</button></footer></section></div>}
-
-    {expenseForm && <div className="fixed inset-0 z-[140] overflow-y-auto bg-slate-950/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setExpenseForm(null); }}><section className="mx-auto my-4 w-full max-w-7xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"><header className="flex items-start justify-between gap-4 border-b border-slate-200 bg-gradient-to-r from-sky-50 via-white to-indigo-50 p-5"><div><div className="text-[10px] font-black uppercase tracking-wide text-indigo-600">Note de frais multi-lignes</div><h2 className="mt-1 text-xl font-black text-slate-950">{expenseForm.id ? "Modifier la note" : "Nouvelle note de frais"}</h2></div><button type="button" onClick={() => setExpenseForm(null)} className="rounded-xl border border-rose-200 bg-white p-2 text-rose-700"><X className="h-4 w-4" /></button></header><div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-4"><label className="text-xs font-bold text-slate-700">Ressource<select className={`${hrSelectClassName} mt-1 w-full`} value={expenseForm.employee_id} onChange={(event) => setExpenseForm({ ...expenseForm, employee_id: event.target.value })}><option value="">Sélectionner</option>{(data?.employees || []).map((row: Row) => <option key={row.id} value={row.id}>{row.first_name} {row.last_name}</option>)}</select></label>
+<label className="text-xs font-bold text-slate-700 md:col-span-2 xl:col-span-3">Commentaire / litige<textarea className={`${hrInputClassName} mt-1 h-24 w-full py-3`} value={financeForm.comment} onChange={(event) => setFinanceForm({ ...financeForm, comment: event.target.value })} /></label></div>{saveError && <div role="alert" className="mx-5 mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-700">{saveError}</div>}
+    </ResourceFormShell> : expenseForm ? <ResourceFormShell title={expenseForm.id?"Modifier la note":"Nouvelle note de frais"}
+      description="Note mensuelle et dépenses datées" dirty={JSON.stringify({draft:expenseForm,lines})!==formBaseline}
+      busy={saving} valid={!expenseValidation} disabledReason={expenseValidation}
+      submitLabel="Enregistrer" onClose={closeExpense} onSubmit={event=>{event.preventDefault();return saveExpense();}}>
+      <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-4"><label className="text-xs font-bold text-slate-700">Ressource<select className={`${hrSelectClassName} mt-1 w-full`} value={expenseForm.employee_id} onChange={(event) => setExpenseForm({ ...expenseForm, employee_id: event.target.value })}><option value="">Sélectionner</option>{(data?.employees || []).map(row => <option key={row.id} value={row.id}>{row.first_name} {row.last_name}</option>)}</select></label>
 <label className="text-xs font-bold text-slate-700">Nom de la ressource<input className={`${hrInputClassName} mt-1 w-full`} value={expenseForm.employee_name} onChange={(event) => setExpenseForm({ ...expenseForm, employee_name: event.target.value, employee_id: "" })} placeholder="Saisie manuelle si le module RH n’est pas souscrit" /></label>
 <label className="text-xs font-bold text-slate-700">Matricule<input className={`${hrInputClassName} mt-1 w-full`} value={expenseForm.employee_number} onChange={(event) => setExpenseForm({ ...expenseForm, employee_number: event.target.value })} placeholder="Facultatif" /></label>
-<label className="text-xs font-bold text-slate-700">Mois<input type="month" className={`${hrInputClassName} mt-1 w-full`} value={expenseForm.expense_month} onChange={(event) => setExpenseForm({ ...expenseForm, expense_month: event.target.value })} /></label>
+<label className="text-xs font-bold text-slate-700">Mois<P6MonthInput label="Mois de la note" value={expenseForm.expense_month} onValueChange={value=>setExpenseForm(current=>current?{...current,expense_month:value}:current)}/></label>
 <label className="text-xs font-bold text-slate-700">Société<input className={`${hrInputClassName} mt-1 w-full`} value={expenseForm.company_name} onChange={(event) => setExpenseForm({ ...expenseForm, company_name: event.target.value })} /></label>
 <label className="text-xs font-bold text-slate-700">Agence<input className={`${hrInputClassName} mt-1 w-full`} value={expenseForm.agency_name} onChange={(event) => setExpenseForm({ ...expenseForm, agency_name: event.target.value })} /></label>
-<label className="text-xs font-bold text-slate-700">Projet principal<select className={`${hrSelectClassName} mt-1 w-full`} value={expenseForm.project_id} onChange={(event) => setExpenseForm({ ...expenseForm, project_id: event.target.value })}><option value="">Hors projet</option>{projects.map((row: Row) => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select></label>
+<label className="text-xs font-bold text-slate-700">Projet principal<select className={`${hrSelectClassName} mt-1 w-full`} value={expenseForm.project_id} onChange={(event) => setExpenseForm({ ...expenseForm, project_id: event.target.value })}><option value="">Hors projet</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select></label>
 <label className="text-xs font-bold text-slate-700">Client<input className={`${hrInputClassName} mt-1 w-full`} value={expenseForm.client_name} onChange={(event) => setExpenseForm({ ...expenseForm, client_name: event.target.value })} /></label>
 <label className="text-xs font-bold text-slate-700">Statut<select className={`${hrSelectClassName} mt-1 w-full`} value={expenseForm.status} onChange={(event) => setExpenseForm({ ...expenseForm, status: event.target.value })}>{Object.entries(expenseLabels).filter(([value]) => value !== "archived").map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-<label className="flex items-end gap-2 pb-2 text-xs font-bold text-slate-700"><input type="checkbox" checked={expenseForm.billable_to_client} onChange={(event) => setExpenseForm({ ...expenseForm, billable_to_client: event.target.checked })} />Refacturable au client</label></div><div className="border-y border-slate-200 bg-slate-50/60 p-5"><div className="mb-4 flex items-center justify-between gap-4"><div><h3 className="text-sm font-black text-slate-950">Dépenses datées</h3><div className="mt-1 text-xs text-slate-500">Repas, hôtel, transport, véhicule, achat ou autre : une ligne par dépense.</div></div><button type="button" className={hrSaveButtonClassName} onClick={() => setLines((current) => [...current, newLine()])}><Plus className="h-4 w-4" />Ajouter une dépense</button></div><div className="space-y-3">{lines.map((line, index) => <div key={line.id || index} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:grid-cols-2 xl:grid-cols-6"><input type="date" title="Date" className={hrInputClassName} value={line.expense_date} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, expense_date: event.target.value } : item))} /><select title="Nature" className={hrSelectClassName} value={line.nature} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, nature: event.target.value } : item))}>{["Repas","Hôtel","Train","Avion","Taxi / VTC","Véhicule / kilométrage","Péage","Parking","Fourniture","Autre"].map((value) => <option key={value}>{value}</option>)}</select><input title="Fournisseur" placeholder="Fournisseur" className={hrInputClassName} value={line.supplier_name} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, supplier_name: event.target.value } : item))} /><input title="Justification" placeholder="Mission / justification" className={`${hrInputClassName} xl:col-span-2`} value={line.justification} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, justification: event.target.value } : item))} /><button type="button" title="Supprimer la dépense" disabled={lines.length === 1} onClick={() => setLines((current) => current.filter((_,i) => i !== index))} className="inline-flex h-10 items-center justify-center rounded-xl border border-rose-200 bg-white text-rose-700 disabled:opacity-30"><Trash2 className="h-4 w-4" /></button><select title="Projet" className={`${hrSelectClassName} xl:col-span-2`} value={line.project_id} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, project_id: event.target.value } : item))}><option value="">Projet principal / hors projet</option>{projects.map((row: Row) => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select><input type="number" title="Montant HT" placeholder="HT" className={hrInputClassName} value={line.amount_excluding_tax} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, amount_excluding_tax: event.target.value } : item))} /><input type="number" title="TVA" placeholder="TVA" className={hrInputClassName} value={line.vat_amount} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, vat_amount: event.target.value } : item))} /><input type="number" title="Montant TTC" placeholder="TTC" className={hrInputClassName} value={line.amount_including_tax} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, amount_including_tax: event.target.value } : item))} /><select title="Justificatif" className={hrSelectClassName} value={line.receipt_status} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, receipt_status: event.target.value } : item))}>{Object.entries(receiptLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></div>)}</div><div className="mt-4 flex justify-end"><div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-black text-emerald-800">Total TTC : {euro(lines.reduce((sum,line) => sum + num(line.amount_including_tax), 0))}</div></div></div>{saveError && <div className="mx-5 mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-700">{saveError}</div>}<footer className="flex justify-end gap-3 p-5"><button type="button" className={hrCancelButtonClassName} onClick={() => setExpenseForm(null)}>Annuler</button><button type="button" className={hrSaveButtonClassName} disabled={saving} onClick={() => void saveExpense()}>{saving ? "Enregistrement…" : "Enregistrer"}</button></footer></section></div>}
-  </div>;
+<label className="flex items-end gap-2 pb-2 text-xs font-bold text-slate-700"><input type="checkbox" checked={expenseForm.billable_to_client} onChange={(event) => setExpenseForm({ ...expenseForm, billable_to_client: event.target.checked })} />Refacturable au client</label></div><div className="border-y border-slate-200 bg-slate-50/60 p-5"><div className="mb-4 flex items-center justify-between gap-4"><div><h3 className="text-sm font-black text-slate-950">Dépenses datées</h3><div className="mt-1 text-xs text-slate-500">Repas, hôtel, transport, véhicule, achat ou autre : une ligne par dépense.</div></div><button type="button" className={hrSaveButtonClassName} onClick={() => setLines((current) => [...current, newLine()])}><Plus className="h-4 w-4" />Ajouter une dépense</button></div><div className="space-y-3">{lines.map((line, index) => <div key={line.editorKey} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:grid-cols-2 xl:grid-cols-6"><P6DateInput aria-label={`Date de la dépense ${index+1}`} value={line.expense_date} onValueChange={value=>setLines(current=>current.map(item=>item.editorKey===line.editorKey?{...item,expense_date:value}:item))}/><select title="Nature" className={hrSelectClassName} value={line.nature} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, nature: event.target.value } : item))}>{["Repas","Hôtel","Train","Avion","Taxi / VTC","Véhicule / kilométrage","Péage","Parking","Fourniture","Autre"].map((value) => <option key={value}>{value}</option>)}</select><input title="Fournisseur" placeholder="Fournisseur" className={hrInputClassName} value={line.supplier_name} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, supplier_name: event.target.value } : item))} /><input title="Justification" placeholder="Mission / justification" className={`${hrInputClassName} xl:col-span-2`} value={line.justification} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, justification: event.target.value } : item))} /><button type="button" title="Supprimer la dépense" disabled={lines.length === 1} onClick={() => setLines((current) => current.filter((_,i) => i !== index))} className="inline-flex h-10 items-center justify-center rounded-xl border border-rose-200 bg-white text-rose-700 disabled:opacity-30"><Trash2 className="h-4 w-4" /></button><select title="Projet" className={`${hrSelectClassName} xl:col-span-2`} value={line.project_id} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, project_id: event.target.value } : item))}><option value="">Projet principal / hors projet</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select><input type="number" step="any" title="Montant HT" placeholder="HT" className={hrInputClassName} value={line.amount_excluding_tax} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, amount_excluding_tax: event.target.value } : item))} /><input type="number" step="any" title="TVA" placeholder="TVA" className={hrInputClassName} value={line.vat_amount} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, vat_amount: event.target.value } : item))} /><input type="number" step="any" title="Montant TTC" placeholder="TTC" className={hrInputClassName} value={line.amount_including_tax} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, amount_including_tax: event.target.value } : item))} /><select title="Justificatif" className={hrSelectClassName} value={line.receipt_status} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, receipt_status: event.target.value } : item))}>{Object.entries(receiptLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></div>)}</div><div className="mt-4 flex justify-end"><div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-black text-emerald-800">Total TTC : {euro(lines.reduce((sum,line) => sum + num(line.amount_including_tax), 0))}</div></div></div>{saveError && <div role="alert" className="mx-5 mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-700">{saveError}</div>}
+    </ResourceFormShell> : null,
+    kpis: expenseSummary ? <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <HrMetricCard icon={ReceiptText} label="Notes de frais" value={expenseSummary.count} description="Notes du périmètre filtré" accent="indigo"/>
+      <HrMetricCard icon={CircleDollarSign} label="Total TTC déclaré" value={expenseSummary.total===null?"Non disponible":euro(expenseSummary.total)} description="Total des notes de frais du périmètre" accent="sky"/>
+      <HrMetricCard icon={WalletCards} label="Remboursé" value={expenseSummary.paid===null?"Non disponible":euro(expenseSummary.paid)} description="Montant remboursable des notes au statut Remboursée" accent="emerald"/>
+      <HrMetricCard icon={AlertTriangle} label="Notes à instruire" value={expenseSummary.inReview} description="Notes envoyées ou validées par le manager" accent="amber"/>
+    </section> : <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      {amountMetrics.map(metric => <HrMetricCard key={metric.label} {...metric} accent="indigo" />)}
+    </section>,
+    scope: <P6FilterBar search={search} onSearch={updateSearch} active={filtersActive} onReset={resetFilters} resultCount={visible.length} totalCount={sourceRows.length}>
+      <div className="mt-4 grid gap-3 md:grid-cols-3"><select aria-label="Projet Finance" className={hrSelectClassName} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">Tous les projets</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select><select aria-label="Année Finance" className={hrSelectClassName} value={yearFilter} onChange={(event) => setYearFilter(event.target.value)}><option value="">Toutes les années</option>{years.map((year) => <option key={year}>{year}</option>)}</select><select aria-label="Statut Finance" className={hrSelectClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">Tous les statuts</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select></div>
+    </P6FilterBar>,
+    selector: <P6WorkflowSelector<Tab> label="Espace Finance" value={tab} onChange={finance_view=>setWorkspace({finance_view})} items={[{key:"pilotage",label:"Pilotage"},{key:"analyses",label:"Analyses"},{key:"alerts",label:"Alertes"}]}/>,
+  }}>
+    {tab === "pilotage" && <HrSectionCard icon={mode === "expenses" ? ReceiptText : WalletCards} title={`${page.title} — détail opérationnel`} description="Cartes et tableau partagent le même périmètre ; tous les outils sont sur la ligne du titre." right={<div className="flex flex-wrap items-center justify-end gap-2"><P6ViewSwitcher<"cards"|"table"> label="Vue du registre Finance" value={view} onChange={finance_layout=>setWorkspace({finance_layout})} items={[{key:"cards",label:"Cartes"},{key:"table",label:"Tableau"}]}/><DataExportMenu data={visible} columns={exportColumns} fileName={`onepilot-finance-${mode}`} sheetName={page.title} disabled={!visible.length} />{view === "table" && <ProjectVisualActions targetRef={tableRef} fileName={`finance-${mode}`} label={page.title} />}</div>}>
+      {!visible.length ? <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-sm text-slate-500">Aucune donnée dans ce périmètre.</div> : view === "cards" ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visible.map(row => <article key={row.id} onClick={() => setSelected(row)} className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"><div className="flex items-start justify-between gap-3"><div><div className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{row.displayCode}</div><h3 className="mt-1 text-sm font-bold text-slate-950">{row.displayName}</h3></div><HrActionMenu labels={{ view: `Voir ${page.singular}`, edit: `Modifier ${page.singular}`, archive: `Archiver ${page.singular}`, restore: `Réactiver ${page.singular}` }} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></div><div className="mt-4 grid grid-cols-2 gap-3 text-xs text-slate-500"><div>Période<br /><strong className="font-semibold text-slate-900">{month(row.displayDate)}</strong></div><div>{mode==="expenses"?"Total TTC":isCash?"Flux net":isBilling?"Facturé":isCollection?"À encaisser":"Production"}<br /><strong className="font-semibold text-emerald-700">{euro(row.kind==="expense"?row.expense.total_amount:isCash?row.period.netCash:isBilling?row.period.invoiced_amount:isCollection?row.period.outstanding:row.period.production_amount)}</strong></div></div><div className="mt-4"><HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /></div></article>)}</div> : <section ref={tableRef} className="overflow-hidden rounded-2xl border border-slate-200 bg-white"><div className="max-h-[540px] overflow-auto"><table className={hrTableClassName}><thead className={hrTableHeaderClassName}><tr>{columns.map((column, index) => <th key={column.key} className={`${index === 0 ? "sticky left-0 z-30 bg-sky-50" : ""} min-w-36 px-4 py-3 text-left`}><span className="flex items-center justify-between gap-2">{column.label}<HrColumnFilterMenu label={column.label} values={[...new Set(sourceRows.map(row => txt(column.value(row))))].sort((a, b) => a.localeCompare(b, "fr"))} selected={columnFilters[column.key] || []} onChange={(values) => setColumnFilters((current) => ({ ...current, [column.key]: values }))} /></span></th>)}<th className="sticky right-0 z-30 min-w-32 bg-sky-50 px-4 py-3 text-left">Actions</th></tr></thead><tbody>{visible.map(row => <tr key={row.id} onDoubleClick={() => setSelected(row)} className="border-t border-slate-100 hover:bg-sky-50/35">{columns.map((column, index) => <td key={column.key} className={`${index === 0 ? "sticky left-0 z-10 bg-white font-bold text-indigo-700" : "font-normal text-slate-700"} whitespace-nowrap px-4 py-3 text-xs`}>{column.key === "status" ? <HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /> : txt(column.value(row))}</td>)}<td className="sticky right-0 z-10 bg-white px-4 py-3"><HrActionMenu labels={{ view: `Voir ${page.singular}`, edit: `Modifier ${page.singular}`, archive: `Archiver ${page.singular}`, restore: `Réactiver ${page.singular}` }} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></td></tr>)}</tbody></table></div></section>}
+    </HrSectionCard>}
+
+    {tab === "analyses" && expenseSummary && <ExpenseCharts rows={expenseSummary.months} />}
+    {tab === "analyses" && !expenseSummary && <div className="space-y-3">
+      {financeSummary.undatedPeriodCount > 0 && <p role="status" className="text-sm text-amber-700 dark:text-amber-300">
+        Périodes hors graphique pour date absente ou invalide : {financeSummary.undatedPeriodCount}. Leurs montants renseignés restent inclus dans les totaux.
+      </p>}
+      {(financeChartCoverage.hasGaps || financeTrendCoverage.hasGaps) && <p className="text-sm text-slate-600 dark:text-slate-300">
+        Les montants non renseignés apparaissent comme des valeurs manquantes.
+      </p>}
+      <P6ChartGrid>
+        {financeChartCoverage.hasValues ? <HrChartCard title={chartTitle} description="Montants en EUR, regroupés par période financière dans le périmètre filtré."
+          exportConfig={{type:"bar", data:monthly, nameKey:"month", series:chartSeries}}>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={monthly}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <XAxis dataKey="month" tick={{fontSize:10}} interval="preserveStartEnd" /><YAxis tick={{fontSize:10}} />
+              <Tooltip formatter={value=>euro(value)} /><Legend />
+              {chartSeries.map(series => <Bar key={series.key} dataKey={series.key} name={series.label} fill={series.color} radius={[5,5,0,0]} />)}
+            </BarChart>
+          </ResponsiveContainer>
+        </HrChartCard> : <HrSectionCard icon={TrendingUp} title={chartTitle} description="">
+          <P6EmptyState title="Graphique non calculable" description={financeChartMessage} />
+        </HrSectionCard>}
+        {financeTrendCoverage.hasValues ? <HrChartCard title={trend.title} description="Montants en EUR, regroupés par période financière dans le périmètre filtré."
+          exportConfig={{type:"line", data:monthly, nameKey:"month", series:trend.series}}>
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={monthly}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <XAxis dataKey="month" tick={{fontSize:10}} interval="preserveStartEnd" /><YAxis tick={{fontSize:10}} />
+              <Tooltip formatter={value=>euro(value)} /><Legend />
+              {trend.series.map(series => <Line key={series.key} type="monotone" dataKey={series.key} name={series.label} stroke={series.color} strokeWidth={3} />)}
+            </LineChart>
+          </ResponsiveContainer>
+        </HrChartCard> : <HrSectionCard icon={TrendingUp} title={trend.title} description="">
+          <P6EmptyState title="Graphique non calculable" description={financeChartMessage} />
+        </HrSectionCard>}
+      </P6ChartGrid>
+    </div>}
+    {tab === "alerts" && expenseSummary && <HrSectionCard icon={Bell} title="Suivi des notes de frais" description="Les statuts reflètent les notes du périmètre filtré."><dl className="grid gap-3 text-sm sm:grid-cols-3"><div><dt>À instruire</dt><dd>{expenseSummary.inReview}</dd></div><div><dt>Validées Finance, à rembourser</dt><dd>{expenseSummary.approved}</dd></div><div><dt>Rejetées</dt><dd>{expenseSummary.rejected}</dd></div></dl></HrSectionCard>}
+    {tab === "alerts" && !expenseSummary && <HrSectionCard icon={Bell} title="Alertes et recommandations financières" description="Lecture guidée des principaux leviers d’amélioration."><div className="grid gap-4 xl:grid-cols-3"><div className="rounded-2xl border border-rose-100 bg-rose-50/60 p-5"><h3 className="text-sm font-black text-rose-950">Créances</h3><div className="mt-2 text-xs leading-5 text-rose-800">{euro(totals.outstanding)} restent à encaisser. Affectez un responsable et une prochaine relance à chaque facture échue.</div></div><div className="rounded-2xl border border-amber-100 bg-amber-50/60 p-5"><h3 className="text-sm font-black text-amber-950">Facturation</h3><div className="mt-2 text-xs leading-5 text-amber-800">{euro(totals.unbilled)} de production ne sont pas facturés et {euro(totals.pca)} sont facturés d’avance. Vérifiez les jalons contractuels.</div></div><div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5"><h3 className="text-sm font-black text-emerald-950">Marge</h3><div className="mt-2 text-xs leading-5 text-emerald-800">Marge consolidée : {pct(marginRate)}. Sécurisez le reste à faire, les achats et les temps non valorisés.</div></div></div></HrSectionCard>}
+
+    {selected && <P6Drawer title={selected.displayName} subtitle={selected.displayCode} onClose={()=>setSelected(null)} size="large"><div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">{columns.map((column) => <div key={column.key} className="rounded-xl border border-slate-200 bg-slate-50 p-4"><div className="text-[10px] font-black uppercase tracking-wide text-slate-500">{column.label}</div><div className="mt-2 text-sm font-semibold text-slate-900">{txt(column.value(selected))}</div></div>)}</div>{mode==="billing"&&selected.kind==="period"&&selected.project_id&&selected.period.invoice_reference&&active?.id===organizationId&&!['collected','written_off'].includes(txt(selected.period.collection_status))&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={financeCollectionHref(orgId,selected.project_id,selected.period.invoice_reference)}>Suivre dans Recouvrement</Link></div>}{selected.kind === "expense" && <div className="px-5 pb-5"><h3 className="mb-3 text-sm font-black text-slate-950">Dépenses de la note</h3><div className="overflow-auto rounded-2xl border border-slate-200"><table className={hrTableClassName}><thead className={hrTableHeaderClassName}><tr><th className="px-4 py-3 text-left">Date</th><th className="px-4 py-3 text-left">Nature</th><th className="px-4 py-3 text-left">Justification</th><th className="px-4 py-3 text-left">TTC</th><th className="px-4 py-3 text-left">Justificatif</th></tr></thead><tbody>{(itemMap.get(selected.id) || []).map(line => <tr key={line.id} className="border-t border-slate-100"><td className="px-4 py-3">{new Intl.DateTimeFormat("fr-FR").format(new Date(`${line.expense_date}T12:00:00`))}</td><td className="px-4 py-3">{line.nature}</td><td className="px-4 py-3">{line.justification || "—"}</td><td className="px-4 py-3 font-semibold text-emerald-700">{euro(line.amount_including_tax)}</td><td className="px-4 py-3">{receiptLabels[line.receipt_status] || line.receipt_status}</td></tr>)}</tbody></table></div></div>}</P6Drawer>}
+
+  </P6PageShell>;
+}
+
+const expenseAmountSeries = [
+  {key:"total",label:"Total TTC déclaré",color:"#6366f1"},
+  {key:"paid",label:"Remboursé",color:"#059669"},
+];
+const expenseCountSeries = [
+  {key:"count",label:"Notes saisies",color:"#4f46e5"},
+  {key:"inReview",label:"Notes à instruire",color:"#d97706"},
+];
+
+function ExpenseCharts({rows}:{rows:ReturnType<typeof summarizeFinanceExpenses>["months"]}) {
+  if(!rows.length) return <P6EmptyState title="Aucune note de frais" description="Le périmètre filtré ne contient aucune note à analyser."/>;
+  const data=rows.map(row=>({...row,month:month(row.month+"-01")}));
+  const charts=[
+    {title:"Montants des notes de frais",description:"Sommes en euros par mois de la note, quel que soit le mois de remboursement.",series:expenseAmountSeries,format:euro},
+    {title:"Notes de frais par mois",description:"Nombre de notes du périmètre et nombre de notes envoyées ou validées par le manager.",series:expenseCountSeries,format:(value:unknown)=>txt(value)},
+  ];
+  return <P6ChartGrid>{charts.map(({title,description,series,format})=>
+    <HrChartCard key={title} title={title} description={description} exportConfig={{type:"bar",data,nameKey:"month",series}}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data}>
+          <CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="month"/><YAxis/>
+          <Tooltip formatter={format}/><Legend/>
+          {series.map(entry=><Bar key={entry.key} dataKey={entry.key} name={entry.label} fill={entry.color}/>)}
+        </BarChart>
+      </ResponsiveContainer>
+    </HrChartCard>
+  )}</P6ChartGrid>;
 }

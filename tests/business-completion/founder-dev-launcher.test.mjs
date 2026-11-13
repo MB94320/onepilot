@@ -1,0 +1,124 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,lstat,rm} from 'node:fs/promises';
+import * as fs from 'node:fs';
+import os from 'node:os';import path from 'node:path';
+import {founderNextDevArgs,validateFounderDevEnvironment,refreshDevRouteDiscovery,founderDevEnvironment} from '../../scripts/p6one-founder-dev.mjs';
+import artifactReads from '../../scripts/p6one-founder-artifact-read.cjs';
+import {spawnSync} from 'node:child_process';
+async function cleanupFixture(dir){
+ const target=path.resolve(dir),base=path.resolve(os.tmpdir()),relative=path.relative(base,target);
+ if(!relative||relative.startsWith('..')||path.isAbsolute(relative)||!path.basename(target).startsWith('p6one-founder-'))throw Error('TEST_FIXTURE_SCOPE_CHANGED');
+ await rm(target,{recursive:true,force:true});
+}
+
+test('launcher refuses QA contexts and alternate ports without changing the environment',()=>{
+ const current={PORT:'3000',UNCHANGED:'fixture'};validateFounderDevEnvironment(current);assert.deepEqual(current,{PORT:'3000',UNCHANGED:'fixture'});
+ for(const key of ['P6ONE_LOCAL_QA','P6ONE_RESOURCES_HR_QA','P6ONE_FINAL_BUILD','P6ONE_DEMO_LOCAL'])assert.throws(()=>validateFounderDevEnvironment({[key]:'1'}),/REJECTS_QA/);
+ assert.throws(()=>validateFounderDevEnvironment({PORT:'3003'}),/PORT3000/);
+});
+
+test('npm dev pins the implicit port without overriding an explicit QA environment port', () => {
+ const preload = new URL('../../scripts/p6one-dev-port.mjs', import.meta.url).href;
+ for (const [port, expected] of [['', '3000'], ['3003', '3003']]) {
+  const child = spawnSync(process.execPath, ['--import', preload, '-p', 'process.env.PORT'], {
+   env: {...process.env, PORT: port},
+   encoding: 'utf8',
+  });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout.trim(), expected);
+ }
+});
+
+test('the generic dev command rejects Founder port arguments and permits explicit QA ports', async () => {
+ const preload = new URL('../../scripts/p6one-dev-port.mjs', import.meta.url).href;
+ const dir = await mkdtemp(path.join(os.tmpdir(), 'p6one-founder-port-'));
+ try {
+  const file = path.join(dir, 'probe.cjs');
+  await writeFile(file, 'console.log("DEV_CLI_REACHED");');
+  const start = (...args) => spawnSync(process.execPath, ['--import', preload, file, 'dev', ...args], {
+   env: {...process.env, PORT: ''}, encoding: 'utf8',
+  });
+  for (const args of [[], ['-p3000'], ['--port=3000'], ['--port', '3000.0'], ['-p3003', '-p', '3000']]) {
+   const child = start(...args);
+   assert.equal(child.status, 1, args.join(' '));
+   assert.match(child.stderr, /Port 3000 is reserved/);
+  }
+  for (const args of [['-p3002'], ['--port=3003']]) {
+   const child = start(...args);
+   assert.equal(child.status, 0, child.stderr);
+   assert.match(child.stdout, /DEV_CLI_REACHED/);
+  }
+ } finally {
+  await cleanupFixture(dir);
+ }
+});
+
+test('Founder always uses Webpack and rejects port and directory overrides', () => {
+ assert.deepEqual(founderNextDevArgs([]), ['dev', '--port', '3000', '--webpack']);
+ assert.deepEqual(founderNextDevArgs(['--webpack']), ['dev', '--port', '3000', '--webpack']);
+ assert.throws(() => founderNextDevArgs(['--port', '3001']), /REJECTS_OVERRIDE_ARGUMENT/);
+ assert.throws(() => founderNextDevArgs(['../other-project']), /REJECTS_OVERRIDE_ARGUMENT/);
+});
+test('Founder tags only the dev child and preserves caller options', () => {
+ const source = {NODE_OPTIONS:'--no-warnings'};
+ const child = founderDevEnvironment(source, 'C:/work/P6ONE SaaS', 'win32');
+ assert.equal(child.P6ONE_FOUNDER_DEV, '1');
+ assert.match(child.NODE_OPTIONS, /--no-warnings --require="[^"]+P6ONE SaaS\/scripts\/p6one-founder-artifact-read\.cjs"/);
+ assert.deepEqual(source, {NODE_OPTIONS:'--no-warnings'});
+ assert.equal(founderDevEnvironment(source, '/work', 'linux').NODE_OPTIONS, source.NODE_OPTIONS);
+});
+test('Windows recovery retries a busy or empty generated manifest and leaves other reads alone', () => {
+ const root = path.resolve('.next-founder-dev/dev');
+ const manifest = path.join(root,'server/app/api/account/avatar/route_client-reference-manifest.js');
+ const artifactError = Object.assign(new Error('cannot open'), {code:'UNKNOWN'});
+ const delays = [];
+ let attempt = 0;
+ const read = artifactReads.protectArtifactReads(() => {
+  if (++attempt === 1) throw artifactError;
+  return attempt === 2 ? '' : 'valid manifest';
+ }, root, delay => delays.push(delay));
+ assert.equal(read(manifest, 'utf8'), 'valid manifest');
+ assert.deepEqual(delays, [25,75]);
+ const rejected = artifactReads.protectArtifactReads(() => {throw artifactError;},root,delay=>delays.push(delay));
+ assert.throws(() => rejected(path.resolve('src/app/layout.tsx')), error => error === artifactError);
+ assert.deepEqual(delays, [25,75]);
+ assert.throws(() => rejected(manifest), error => error === artifactError);
+ assert.deepEqual(delays, [25,75,25,75,200,500]);
+ const missing = Object.assign(new Error('missing'), {code:'ENOENT'});
+ const optional = artifactReads.protectArtifactReads(() => {throw missing;},root,()=>assert.fail('optional manifests must not delay'));
+ assert.throws(() => optional(manifest), error => error === missing);
+});
+test('Webpack publication preserves the previous chunk until complete bytes are ready', async () => {
+ const dir = await mkdtemp(path.join(os.tmpdir(), 'p6one-founder-emit-'));
+ try {
+  const file = path.join(dir, 'static/chunks/webpack.js');
+  await mkdir(path.dirname(file), {recursive:true});
+  await writeFile(file, 'old chunk');
+  let attempts = 0;
+  const rename = (temporary, destination, callback) => {
+   assert.equal(fs.readFileSync(destination, 'utf8'), 'old chunk');
+   assert.equal(fs.readFileSync(temporary, 'utf8'), 'new chunk');
+   if (++attempts === 1) return callback(Object.assign(new Error('busy'), {code:'UNKNOWN'}));
+   fs.rename(temporary, destination, callback);
+  };
+  const emit = artifactReads.publishArtifactWrites(fs.writeFile, rename, fs.unlink, dir, setTimeout);
+  await new Promise((resolve, reject) => emit(file, Buffer.from('new chunk'), error => error ? reject(error) : resolve()));
+  assert.equal(attempts, 2);
+  assert.equal(await readFile(file, 'utf8'), 'new chunk');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['webpack.js']);
+ } finally {
+  await cleanupFixture(dir);
+ }
+});
+test('watcher refresh preserves source bytes and only updates the named source metadata',async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'p6one-founder-launcher-'));
+ try{const file=path.join(dir,'route.ts'),other=path.join(dir,'keep.txt');const content='export function GET(){return Response.json({ok:true});}\r\n';await writeFile(file,content);await writeFile(other,'unchanged');
+  const before=await lstat(file),now=new Date(before.mtimeMs+2000);const r=await refreshDevRouteDiscovery(dir,file,now);
+  assert.equal(await readFile(file,'utf8'),content);assert.equal(await readFile(other,'utf8'),'unchanged');assert.equal(r.sourceUnchanged,true);assert.equal(r.sha256.length,64);assert.ok((await lstat(file)).mtimeMs>before.mtimeMs);
+ }finally{await cleanupFixture(dir);}
+});
+test('refresh rejects a target outside the specified repository or a directory',async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'p6one-founder-scope-'));
+ try{await assert.rejects(()=>refreshDevRouteDiscovery(dir,path.join(dir,'..','not-authorized.ts')),/OUTSIDE_REPO/);await assert.rejects(()=>refreshDevRouteDiscovery(dir,dir),/OUTSIDE_REPO/);await assert.rejects(()=>refreshDevRouteDiscovery(path.dirname(dir),dir),/REGULAR_FILE/);}finally{await cleanupFixture(dir);}
+});

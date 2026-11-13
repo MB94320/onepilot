@@ -1,0 +1,62 @@
+import type {
+  ProjectMutationOperation,
+  ProjectMutationScalar,
+  ProjectMutationStatusMode,
+  ProjectMutationTable,
+} from "./projectMutationContract";
+import type {TaskDependencyInput,TaskDependencyBaseline} from './taskDependencies';
+
+export async function mutateProjectRecord(input: {
+  orgId: string;
+  projectId: string;
+  recordId: string;
+  table: ProjectMutationTable;
+  operation: ProjectMutationOperation;
+  patch?: Record<string, ProjectMutationScalar>;
+  statusMode?: ProjectMutationStatusMode;
+  dependencies?: TaskDependencyInput[];
+  expectedDependencies?:TaskDependencyBaseline[];
+  expectedUpdatedAt?:string;
+}) {
+  const response = await fetch(
+    `/api/organizations/${encodeURIComponent(input.orgId)}/projects/${encodeURIComponent(input.projectId)}/mutations`,
+    {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        recordId: input.recordId,
+        table: input.table,
+        operation: input.operation,
+        patch: input.patch,
+        statusMode: input.statusMode ?? "preserve",
+        dependencies: input.dependencies,
+        expectedDependencies:input.expectedDependencies,
+        expectedUpdatedAt:input.expectedUpdatedAt,
+      }),
+    },
+  );
+  const body = await response.json().catch(() => null) as { error?: string } | null;
+  if (!response.ok) {
+    const messages: Record<string,string> = {
+      WBS_VERSION_CONFLICT:'Cette tâche a changé depuis son ouverture. Rechargez-la avant de réappliquer vos modifications ; aucune sauvegarde partielle.',
+      WBS_DEPENDENCY_CONFLICT:'Les prédécesseurs ont changé depuis leur lecture. Rechargez la tâche ; aucune modification n’a été enregistrée.',
+      WBS_SAVE_DENIED:'La tâche ou son projet n’est pas accessible en écriture. Aucune modification n’a été enregistrée.',
+      INVALID_WBS_PATCH:'Vérifiez les valeurs de la tâche. La sauvegarde complète a été annulée.',
+      INVALID_PROJECT_DEPENDENCIES:'Vérifiez les prédécesseurs et leurs paramètres. Aucun changement n’a été enregistré.',
+      PROJECT_DEPENDENCY_SCOPE_MISMATCH:'Les prédécesseurs doivent être distincts, différents de la tâche et accessibles dans le même projet.',
+      WBS_TRANSACTION_FAILED:'La sauvegarde de la tâche et de ses liens a été annulée intégralement. Vérifiez les paramètres avant de réessayer.',
+      PROJECT_CLOSEOUT_NOT_AUTHORIZED:'Clôture refusée : une revue GO courante, les réserves canoniques levées et un RETEX validé sont requis. Consultez Exigences, Actions, Risques et NC.',
+      APPROVED_PROJECT_SOURCE_IMMUTABLE:'La source commerciale approuvée est figée. Utilisez une révision gouvernée pour modifier cet engagement.',
+      GRANT_DENIED:'Vous ne disposez pas du droit de modification sur ce projet.',
+      DELIVERY_WORKFLOW_REQUIRED:'Utilisez Livrables · contrôles pour la validation interne, la transmission ou la décision client. Le formulaire général ne remplace pas ces décisions historisées.',
+      AUDIT_WORKFLOW_REQUIRED:'Utilisez le questionnaire Audit pour modifier une réponse, sa preuve ou sa réévaluation. Le formulaire général ne remplace pas ce workflow historisé.',
+      BUSINESS_REFERENCE_IMMUTABLE:'La référence déjà attribuée est immuable. Aucune référence historique n’a été renumérotée.',
+      PLANNING_REFERENCE_SCOPE_MISMATCH:'La tâche et le jalon doivent être des objets accessibles, non archivés, du même projet.',
+      INVALID_PLANNING_REFERENCE:'Sélectionnez une tâche WBS et, si nécessaire, un jalon dans les listes du projet.',
+      INVALID_CLIENT_REFERENCE:'Sélectionnez un tiers Commerce existant dans le référentiel de l’organisation.',
+      CLIENT_REFERENCE_SCOPE_MISMATCH:'Le client doit être un tiers actif et accessible de cette organisation. Aucune correspondance historique n’est créée automatiquement.',
+    };
+    throw new Error(messages[body?.error??'']??'Enregistrement refusé. Vérifiez les champs, les droits et l’état du projet ; aucune modification n’a été confirmée.');
+  }
+}

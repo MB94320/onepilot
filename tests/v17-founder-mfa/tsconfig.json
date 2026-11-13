@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "incremental": false },
+  "include": [
+    "../../next-env.d.ts",
+    "../../src/lib/auth/mfaRecovery*.ts",
+    "../../src/lib/server/auth/mfaRecovery*.ts",
+    "../../src/app/api/mfa-recovery/**/*.ts",
+    "../../src/app/auth/recovery/**/*.tsx",
+    "../../src/app/login/page.tsx",
+    "../../src/proxy.ts"
+  ],
+  "exclude": ["../../node_modules"]
+}

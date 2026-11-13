@@ -1,0 +1,80 @@
+-- New Audit-engine proof only. No acquired NOVA scenario is replayed. All fixtures roll back.
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims','{"sub":"5aa2ba65-467d-42c3-a1bf-bf36331d6afb","role":"authenticated","aal":"aal2"}',true);
+DO $test$
+DECLARE tenant uuid:='a5700000-0000-4000-8000-000000000001';project uuid:='7414c12d-a00e-4450-821f-7f09455b868e';theme uuid:=gen_random_uuid();audit uuid:=gen_random_uuid();q uuid[]:=ARRAY[]::uuid[];i int;result jsonb;act uuid:=gen_random_uuid();nc uuid:=gen_random_uuid();ncact uuid:=gen_random_uuid();expected_revision int;
+BEGIN
+ IF NOT public.p6one_authorize(tenant,'quality','WRITE') OR NOT public.p6one_authorize(tenant,'quality','APPROVE') THEN RAISE EXCEPTION 'QA_AUTHORITY_MISSING';END IF;
+ INSERT INTO public.project_audit_themes(id,organization_id,code,name,display_order,audit_scope) VALUES(theme,tenant,'QA-ROLLBACK-'||theme,'Thème synthétique de test moteur',1000,'delivery');
+ FOR i IN 1..10 LOOP
+  q:=array_append(q,gen_random_uuid());
+  INSERT INTO public.project_audit_questions(id,organization_id,theme_id,code,question_order,question_text,weight) VALUES(q[i],tenant,theme,'QA-ROLLBACK-'||q[i],i,'Question synthétique de test moteur, sans prétendre couvrir la source',1);
+ END LOOP;
+ INSERT INTO public.project_audits(id,organization_id,project_id,audit_number,audit_type,audit_date,auditor_name,status) VALUES(audit,tenant,project,'QA-ROLLBACK-'||audit,'internal',current_date,'Fixture SQL rollback','planned');
+ FOR i IN 1..9 LOOP
+  INSERT INTO public.project_audit_responses(organization_id,project_id,audit_id,theme_id,question_id,answer) VALUES(tenant,project,audit,theme,q[i],'yes');
+ END LOOP;
+ SELECT assessment INTO result FROM public.project_audits WHERE id=audit;
+ IF result->>'state'<>'incomplete' OR result->>'score' IS NOT NULL OR (result->>'provisionalScore')::numeric<>100 THEN RAISE EXCEPTION 'INCOMPLETE_FALSE_GREEN:%',result;END IF;
+ INSERT INTO public.project_audit_responses(organization_id,project_id,audit_id,theme_id,question_id,answer) VALUES(tenant,project,audit,theme,q[10],'no');
+ SELECT assessment INTO result FROM public.project_audits WHERE id=audit;
+ IF result->>'state'<>'conform' OR (result->>'score')::numeric<>90 THEN RAISE EXCEPTION 'SCORE_90_WRONG:%',result;END IF;
+ UPDATE public.project_audit_responses SET answer='no',revision=revision+1 WHERE audit_id=audit AND question_id=q[9];
+ SELECT assessment INTO result FROM public.project_audits WHERE id=audit;
+ IF result->>'state'<>'conform' OR (result->>'score')::numeric<>80 THEN RAISE EXCEPTION 'SCORE_80_BOUNDARY_WRONG:%',result;END IF;
+ UPDATE public.project_audit_responses SET answer='partial',revision=revision+1 WHERE audit_id=audit AND question_id IN(q[1],q[2],q[3]);
+ SELECT assessment INTO result FROM public.project_audits WHERE id=audit;
+ IF result->>'state'<>'partial' OR (result->>'score')::numeric<>65 THEN RAISE EXCEPTION 'SCORE_65_BOUNDARY_WRONG:%',result;END IF;
+ UPDATE public.project_audit_responses SET answer='no',revision=revision+1 WHERE audit_id=audit AND question_id=q[4];
+ SELECT assessment INTO result FROM public.project_audits WHERE id=audit;
+ IF result->>'state'<>'nonconform' OR (result->>'score')::numeric<>55 THEN RAISE EXCEPTION 'SCORE_LT65_WRONG:%',result;END IF;
+ BEGIN UPDATE public.project_audit_responses SET answer='na',revision=revision+1 WHERE audit_id=audit AND question_id=q[10];RAISE EXCEPTION 'EXPECTED_NA_DENIAL';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'AUDIT_NA_JUSTIFICATION_REQUIRED' THEN RAISE;END IF;END;
+ UPDATE public.project_audit_responses SET answer='na',comment='Fixture QA : critère non applicable, sans contribution',evidence_reference='Fixture SQL : exclusion justifiée, pas de preuve industrielle',revision=revision+1 WHERE audit_id=audit AND question_id=q[10];
+ SELECT assessment INTO result FROM public.project_audits WHERE id=audit;
+ IF abs((result->>'score')::numeric-55::numeric/9*10)>0.001 OR (result->>'nonApplicableCount')::int<>1 THEN RAISE EXCEPTION 'NA_DENOMINATOR_WRONG:%',result;END IF;
+ INSERT INTO public.project_actions(id,organization_id,project_id,code,title,status,priority,action_category,origin_type,origin_id,source_entity_type,source_entity_id,source_reference)
+ VALUES(act,tenant,project,'QA-ROLLBACK-'||act,'Action question audit synthétique','open','critical','corrective','audit',audit,'audit_response',q[9],'Question QA');
+ BEGIN UPDATE public.project_audit_responses SET answer='yes',evidence_reference='Fixture QA, pas preuve industrielle',revision=revision+1 WHERE audit_id=audit AND question_id=q[9];RAISE EXCEPTION 'EXPECTED_TREATMENT_DENIAL';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'AUDIT_TREATMENT_NOT_VERIFIED' THEN RAISE;END IF;END;
+ UPDATE public.project_actions SET status='done',proof_reference='Fixture QA',actual_result='Traitement synthétique' WHERE id=act;
+ PERFORM public.refresh_project_audit_score(audit);
+ SELECT assessment INTO result FROM public.project_audits WHERE id=audit;
+ IF result->>'state'<>'blocked' OR (result->>'reevaluations')::int<1 OR (result->>'unverifiedEffectiveness')::int<1 THEN RAISE EXCEPTION 'DONE_FALSE_GREEN:%',result;END IF;
+ UPDATE public.project_actions SET status='closed',effectiveness_status='effective',effectiveness_review_date=current_date WHERE id=act;
+ UPDATE public.project_audit_responses SET answer='yes',evidence_reference='Fixture QA : efficacité vérifiée puis réévaluation explicite',revision=revision+1 WHERE audit_id=audit AND question_id=q[9];
+ IF NOT EXISTS(SELECT 1 FROM public.project_audit_responses WHERE audit_id=audit AND question_id=q[9] AND answer='yes' AND jsonb_array_length(assessment_history)>=1 AND assessment_history->0->>'answer'='yes' AND auditor_user_id=auth.uid()) THEN RAISE EXCEPTION 'HISTORY_OR_ACTOR_MISSING';END IF;
+ SELECT r.revision INTO expected_revision FROM public.project_audit_responses r WHERE r.audit_id=audit AND r.question_id=q[9];
+ BEGIN UPDATE public.project_audit_responses r SET revision=expected_revision WHERE r.audit_id=audit AND r.question_id=q[9];RAISE EXCEPTION 'EXPECTED_STALE_DENIAL';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'AUDIT_RESPONSE_STALE' THEN RAISE;END IF;END;
+ BEGIN UPDATE public.project_audits SET workflow_stage='validated' WHERE id=audit;RAISE EXCEPTION 'EXPECTED_CLOSURE_DENIAL';EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT IN ('AUDIT_CLOSURE_BLOCKED','AUDIT_TEMPLATE_REQUIRED') THEN RAISE;END IF;END;
+ IF NOT EXISTS(SELECT 1 FROM public.project_audit_events WHERE entity_id=audit AND actor_user_id=auth.uid()) THEN RAISE EXCEPTION 'AUDIT_HISTORY_MISSING';END IF;
+ UPDATE public.project_audit_responses SET answer='yes',evidence_reference='Fixture SQL isolée en rollback : preuve de test du moteur uniquement',revision=revision+1 WHERE audit_id=audit;
+ BEGIN
+  INSERT INTO public.project_nonconformities(id,organization_id,project_id,code,title,severity,status) VALUES(nc,tenant,project,'QA-ROLLBACK-'||nc,'NC majeure synthétique en rollback uniquement','major','open');
+  UPDATE public.project_audit_responses SET nonconformity_id=nc,revision=revision+1 WHERE audit_id=audit AND question_id=q[1];
+  SELECT assessment INTO result FROM public.project_audits WHERE id=audit;
+  IF (result->>'score')::numeric<>100 OR result->>'state'<>'blocked' OR (result->>'majorNcs')::int<>1 THEN RAISE EXCEPTION 'MAJOR_NC_FALSE_GREEN:%',result;END IF;
+  INSERT INTO public.project_actions(id,organization_id,project_id,code,title,status,priority,action_category,origin_type,origin_id,source_entity_type,source_entity_id) VALUES(ncact,tenant,project,'QA-ROLLBACK-'||ncact,'Action NC audit en rollback','open','normal','corrective','nonconformity',nc,'nonconformity',nc);
+  SELECT assessment INTO result FROM public.project_audits WHERE id=audit;
+  IF (result->>'openActions')::int<>1 OR (result->>'unverifiedEffectiveness')::int<>1 THEN RAISE EXCEPTION 'NC_ACTION_MISSING_FROM_AUDIT:%',result;END IF;
+  RAISE EXCEPTION 'QA_NC_SUBTRANSACTION_ROLLBACK';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'QA_NC_SUBTRANSACTION_ROLLBACK' THEN RAISE;END IF;END;
+ BEGIN UPDATE public.project_audits SET template_snapshot=jsonb_build_object('questions','[]'::jsonb,'themes','[]'::jsonb) WHERE id=audit;RAISE EXCEPTION 'EXPECTED_MANUAL_SNAPSHOT_DENIAL';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'AUDIT_TEMPLATE_UNAVAILABLE' THEN RAISE;END IF;END;
+ UPDATE public.project_audits SET template_id='P6ONE_LEGACY_AUDIT_CAPTURE',template_version=1 WHERE id=audit;
+ IF NOT EXISTS(SELECT 1 FROM public.project_audits WHERE id=audit AND jsonb_array_length(template_snapshot->'questions')=10) THEN RAISE EXCEPTION 'HISTORICAL_REFERENCE_NOT_CAPTURED';END IF;
+ UPDATE public.project_audit_responses SET workflow_status='validated',revision=revision+1 WHERE audit_id=audit;
+ UPDATE public.project_audits SET theme_reviews=jsonb_build_object(theme,jsonb_build_object('status','validated')) WHERE id=audit;
+ UPDATE public.project_audits SET workflow_stage='prepared' WHERE id=audit;
+ UPDATE public.project_audits SET workflow_stage='auditing' WHERE id=audit;
+ UPDATE public.project_audits SET workflow_stage='findings' WHERE id=audit;
+ UPDATE public.project_audits SET workflow_stage='action_plan' WHERE id=audit;
+ UPDATE public.project_audits SET workflow_stage='verification' WHERE id=audit;
+ UPDATE public.project_audits SET workflow_stage='reevaluation' WHERE id=audit;
+ UPDATE public.project_audits SET workflow_stage='validated' WHERE id=audit;
+ IF NOT EXISTS(SELECT 1 FROM public.project_audits WHERE id=audit AND validated_by=auth.uid() AND validated_at IS NOT NULL) THEN RAISE EXCEPTION 'VALIDATION_SIGNATURE_MISSING';END IF;
+ UPDATE public.project_audits SET workflow_stage='closed' WHERE id=audit;
+ IF NOT EXISTS(SELECT 1 FROM public.project_audits WHERE id=audit AND closed_by=auth.uid() AND closed_at IS NOT NULL AND status='completed') THEN RAISE EXCEPTION 'CLOSURE_SIGNATURE_MISSING';END IF;
+ BEGIN UPDATE public.project_audit_responses SET comment='Forbidden history rewrite',revision=revision+1 WHERE audit_id=audit AND question_id=q[1];RAISE EXCEPTION 'EXPECTED_IMMUTABLE_DENIAL';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'AUDIT_VALIDATED_IMMUTABLE' THEN RAISE;END IF;END;
+ BEGIN DELETE FROM public.project_actions WHERE id=act;RAISE EXCEPTION 'EXPECTED_ACTION_HISTORY_DENIAL';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'AUDIT_ACTION_HISTORY_DELETE_DENIED' THEN RAISE;END IF;END;
+ RAISE NOTICE 'QUALITY_TARGET_ENGINE: thresholds80/65, NA, incomplete, action/effectiveness/reassessment/history/author/closure PASS';
+END;$test$;
+ROLLBACK;

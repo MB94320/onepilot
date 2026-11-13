@@ -1,9 +1,12 @@
 import ProjectManagementPage from "@/components/projects/ProjectManagementPage";
+import { getGoldenCapabilities } from "@/lib/server/authorization/goldenCapabilities";
 
-export default function ProjectGanttPage({
+export default async function ProjectGanttPage({
   params,
 }: {
   params: Promise<{ orgId: string }>;
 }) {
-  return <ProjectManagementPage params={params} mode="gantt" />;
+  const { orgId } = await params;
+  const capabilities = await getGoldenCapabilities(orgId);
+  return <ProjectManagementPage params={params} mode="gantt" {...capabilities} />;
 }

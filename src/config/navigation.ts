@@ -64,7 +64,7 @@ export type NavigationSection = {
   chapters: NavigationChapter[];
 };
 
-export const navigationSections: NavigationSection[] = [
+const navigationSectionsBase: NavigationSection[] = [
   {
     id: "pilotage",
     label: "Pilotage",
@@ -129,28 +129,29 @@ export const navigationSections: NavigationSection[] = [
     icon: TrendingUp,
     accent: "violet",
     chapters: [
+      {id:'commerce-workflow',label:'Opportunités & AVV',href:'/commerce/workflow',icon:ClipboardCheck,exact:true,keywords:['go no-go','qualification','checklists']},
       {
-        id: "clients",
-        label: "Clients",
-        href: "/clients",
-        icon: Building2,
+        id: "commerce-overview",
+        label: "Vue d’ensemble",
+        href: "/commerce",
+        icon: LayoutDashboard,
         exact: true,
-        keywords: [
-          "comptes",
-          "contacts",
-          "crm",
-        ],
+        keywords: ["commerce", "pilotage", "activité", "alertes"],
       },
       {
-        id: "prospects",
-        label: "Prospects",
-        href: "/prospects",
+        id: "third-parties",
+        label: "Tiers & contacts",
+        href: "/commerce/tiers",
         icon: ContactRound,
         exact: true,
         keywords: [
-          "leads",
-          "crm",
-          "acquisition",
+          "prospects",
+          "clients",
+          "fournisseurs",
+          "partenaires",
+          "sous-traitants",
+          "prestataires",
+          "contacts",
         ],
       },
       {
@@ -197,6 +198,15 @@ export const navigationSections: NavigationSection[] = [
     icon: FolderKanban,
     accent: "cyan",
     chapters: [
+      {id:'projects-workflow',label:'Création & revues',href:'/projects/workflow',icon:ClipboardCheck,exact:true,keywords:['lancement','checklist','revue']},
+      {
+        id: "projects-overview",
+        label: "Vue d’ensemble",
+        href: "/projects/overview",
+        icon: LayoutDashboard,
+        exact: true,
+        keywords: ["projets", "pilotage", "analyse", "alertes", "portefeuille"],
+      },
       {
         id: "projects-list",
         label: "Portefeuille projets",
@@ -231,18 +241,6 @@ export const navigationSections: NavigationSection[] = [
           "planning",
           "charge",
           "dates",
-        ],
-      },
-      {
-        id: "actions",
-        label: "Actions",
-        href: "/projects/actions",
-        icon: ListChecks,
-        exact: true,
-        keywords: [
-          "tâches",
-          "suivi",
-          "responsables",
         ],
       },
       {
@@ -336,7 +334,7 @@ export const navigationSections: NavigationSection[] = [
       {
         id: "hr-time",
         label: "Temps & activités",
-        href: "/rh/pointages",
+        href: "/rh/temps-activites",
         icon: FileClock,
         exact: true,
         keywords: [
@@ -356,6 +354,14 @@ export const navigationSections: NavigationSection[] = [
           "formation",
           "talents",
         ],
+      },
+      {
+        id: "hr-recruitment",
+        label: "Recrutement",
+        href: "/rh/recrutement",
+        icon: Users,
+        exact: true,
+        keywords: ["candidats", "besoins", "entretiens recrutement", "propositions", "période essai"],
       },
       {
         id: "hr-onboarding",
@@ -399,6 +405,20 @@ export const navigationSections: NavigationSection[] = [
           "qualité",
           "pilotage",
           "indicateurs",
+        ],
+      },
+      {
+        id: "quality-actions",
+        label: "Actions",
+        href: "/qualite/actions",
+        icon: ListChecks,
+        exact: true,
+        keywords: [
+          "actions",
+          "capa",
+          "preuves",
+          "efficacité",
+          "transverse",
         ],
       },
       {
@@ -451,14 +471,15 @@ export const navigationSections: NavigationSection[] = [
       },
       {
         id: "quality-documents",
-        label: "Documents & procédures",
+        label: "Procédures & preuves",
         href: "/qualite/documents",
         icon: BookOpenCheck,
         exact: true,
         keywords: [
           "procédures",
           "documentation",
-          "version",
+          "preuves",
+          "instructions",
         ],
       },
     ],
@@ -545,7 +566,7 @@ export const navigationSections: NavigationSection[] = [
   },
   {
     id: "workspace",
-    label: "Documents & outils",
+    label: "Documents",
     icon: Files,
     accent: "slate",
     chapters: [
@@ -604,6 +625,20 @@ export const navigationSections: NavigationSection[] = [
     ],
   },
 ];
+
+const navigationOrder = [
+  "pilotage",
+  "commerce",
+  "projects",
+  "hr",
+  "quality",
+  "finance",
+  "workspace",
+] as const;
+
+export const navigationSections: NavigationSection[] = navigationOrder
+  .map((sectionId) => navigationSectionsBase.find((section) => section.id === sectionId))
+  .filter((section): section is NavigationSection => Boolean(section));
 
 export const superAdminNavigation = {
   id: "administration",

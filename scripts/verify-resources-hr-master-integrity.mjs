@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {sql,project,target} from './resources-hr-runtime.mjs';
+import {fixtures,login,quote} from './resources-hr-fixtures.mjs';
+const checks=[];let stage='setup';
+const check=(name,value)=>{assert.equal(Boolean(value),true,name);checks.push({name,status:'PASS'});console.log(name+'=PASS');};
+try{
+ const f=fixtures(),writer=await login('writer'),outside=await login('outsider');
+ const create=(session,org)=>session.client.rpc('create_hr_employee_with_contract',{target_organization_id:org,employee_first_name:'QA master boundary',employee_last_name:randomUUID().slice(0,8),contract_start_date:'2026-10-23',resource_payload:{request_id:randomUUID()}});
+ const [one,two,foreign]=await Promise.all([create(writer,f.tenantA),create(writer,f.tenantA),create(outside,f.tenantB)]);
+ if([one,two,foreign].some(r=>r.error))throw Error('RH_MASTER_FIXTURE_FAILED');
+ const a=one.data[0],b=two.data[0],c=foreign.data[0];
+ const person=changes=>writer.client.from('hr_employees').update(changes).eq('id',a.employee_id).select('id');
+ stage='direct-boundary';
+ check('RH_DIRECT_MASTER_FOREIGN_MANAGER_DENIED',!!(await person({manager_employee_id:c.employee_id})).error);
+ check('RH_DIRECT_MASTER_SELF_MANAGER_DENIED',!!(await person({manager_employee_id:a.employee_id})).error);
+ check('RH_DIRECT_MASTER_FOREIGN_USER_DENIED',!!(await person({user_id:f.accounts.outsider.id})).error);
+ check('RH_DIRECT_MASTER_ID_IMMUTABLE',!!(await person({id:randomUUID()})).error);
+ check('RH_DIRECT_MASTER_ORG_IMMUTABLE',!!(await person({organization_id:f.tenantB})).error);
+ check('RH_DIRECT_MASTER_INVALID_PERIOD_DENIED',!!(await person({arrival_date:'2026-10-25',departure_date:'2026-10-24'})).error);
+ const legitimate=await person({manager_employee_id:b.employee_id});
+ check('RH_DIRECT_MASTER_SAME_TENANT_REFERENCE_ALLOWED',!legitimate.error&&legitimate.data.length===1);
+ check('RH_DIRECT_MASTER_MANAGER_CYCLE_DENIED',!!(await writer.client.from('hr_employees').update({manager_employee_id:a.employee_id}).eq('id',b.employee_id)).error);
+ check('RH_DIRECT_CONTRACT_RESOURCE_IMMUTABLE',!!(await writer.client.from('hr_employee_contracts').update({employee_id:b.employee_id}).eq('id',a.contract_id)).error);
+ check('RH_DIRECT_CONTRACT_FOREIGN_RESOURCE_DENIED',!!(await writer.client.from('hr_employee_contracts').update({employee_id:c.employee_id}).eq('id',a.contract_id)).error);
+ check('RH_DIRECT_CONTRACT_PERIOD_DENIED',!!(await writer.client.from('hr_employee_contracts').update({end_date:'2026-01-01'}).eq('id',a.contract_id)).error);
+ const updated=await writer.client.rpc('update_hr_employee_with_contract',{target_employee_id:a.employee_id,changes:{employee_patch:{preferred_name:'QA RPC preserved'}}});
+ check('RH_EXISTING_RESOURCE_RPC_PRESERVED_AFTER_INTEGRITY_DELTA',!updated.error&&sql(`SELECT preferred_name='QA RPC preserved' FROM public.hr_employees WHERE id=${quote(a.employee_id)}`)==='t');
+ writeFileSync(join(project,'master-integrity-proof.json'),JSON.stringify({target,status:'PASS',checks},null,2));
+ console.log(JSON.stringify({RH_MASTER_INTEGRITY:'PASS',checks:checks.length}));
+}catch(error){writeFileSync(join(project,'master-integrity-proof.json'),JSON.stringify({target,status:'FAIL',stage,checks}));console.error(JSON.stringify({stage,code:/^[A-Z0-9_]+$/.test(error.message)?error.message:'RH_MASTER_INTEGRITY_FAILED'}));process.exitCode=1;}

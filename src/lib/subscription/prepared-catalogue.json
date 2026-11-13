@@ -1,0 +1,1854 @@
+{
+  "candidateSha": "B417D5AAB68F8889DDEB250F4FA8B94C31B0474F7E66AA95D5D6878A6D6B63F2",
+  "prepared": true,
+  "plans": [
+    {
+      "id": "f6500000-0000-4000-8000-000000000001",
+      "pricing": {
+        "status": "ACTIVE",
+        "tax_basis": "TTC",
+        "price_kind": "LAUNCH",
+        "pricing_unit": "INDIVIDUAL",
+        "plan_version_id": "f6500000-0000-4000-8000-000000000001",
+        "conditions_label": "Tarif de lancement garanti 12 mois pour les clients éligibles ; conditions commerciales à finaliser.",
+        "guarantee_months": 12,
+        "promotion_source": "P6ONE_LAUNCH"
+      },
+      "version": 3,
+      "benefits": [
+        "Autonomie et gestion individuelle",
+        "Projets professionnels, académiques, école ou stage",
+        "Temps et activités",
+        "Documents et pilotage essentiel",
+        "Exports selon les permissions"
+      ],
+      "currency": "EUR",
+      "plan_code": "solo",
+      "plan_name": "Solo",
+      "quote_only": false,
+      "trial_days": 15,
+      "recommended": false,
+      "entitlements": [
+        {
+          "key": "feature.ai_advanced",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": false,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_contract",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": false,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_essential",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": false,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.capacity_advanced",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.capacity_simple",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.finance_advanced",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.quality_advanced",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.quality_essential",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "module.admin",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.audit",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.documents",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.pilotage",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.privacy",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.profile",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.projects",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.resources",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.security",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.subscriptions",
+          "quota": {},
+          "enabled": true
+        }
+      ],
+      "price_annual": 99,
+      "price_monthly": 9.9,
+      "included_seats": 1
+    },
+    {
+      "id": "f6500000-0000-4000-8000-000000000011",
+      "pricing": {
+        "status": "DRAFT",
+        "tax_basis": "TTC",
+        "price_kind": "STANDARD_FUTURE",
+        "pricing_unit": "INDIVIDUAL",
+        "plan_version_id": "f6500000-0000-4000-8000-000000000011",
+        "conditions_label": "Tarif standard futur ; date d’effet et transition commerciale à convenir.",
+        "guarantee_months": 0,
+        "promotion_source": "P6ONE_LAUNCH"
+      },
+      "version": 4,
+      "benefits": [
+        "Autonomie et gestion individuelle",
+        "Projets professionnels, académiques, école ou stage",
+        "Temps et activités",
+        "Documents et pilotage essentiel",
+        "Exports selon les permissions"
+      ],
+      "currency": "EUR",
+      "plan_code": "solo",
+      "plan_name": "Solo",
+      "quote_only": false,
+      "trial_days": 15,
+      "recommended": false,
+      "entitlements": [
+        {
+          "key": "feature.ai_advanced",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": false,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_contract",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": false,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_essential",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": false,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.capacity_advanced",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.capacity_simple",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.finance_advanced",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.quality_advanced",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.quality_essential",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "module.admin",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.audit",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.documents",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.pilotage",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.privacy",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.profile",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.projects",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.resources",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.security",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.subscriptions",
+          "quota": {},
+          "enabled": true
+        }
+      ],
+      "price_annual": 129,
+      "price_monthly": 12.9,
+      "included_seats": 1
+    },
+    {
+      "id": "f6500000-0000-4000-8000-000000000002",
+      "pricing": {
+        "status": "ACTIVE",
+        "tax_basis": "HT",
+        "price_kind": "LAUNCH",
+        "pricing_unit": "USER_LICENSE",
+        "plan_version_id": "f6500000-0000-4000-8000-000000000002",
+        "conditions_label": "Tarif de lancement garanti 12 mois pour les clients éligibles ; conditions commerciales à finaliser.",
+        "guarantee_months": 12,
+        "promotion_source": "P6ONE_LAUNCH"
+      },
+      "version": 3,
+      "benefits": [
+        "Centralisez projets, clients et ressources",
+        "Capacité & charge et staffing simple",
+        "Collaboration et multi-projets",
+        "Commerce, qualité essentielle et finance projet",
+        "Reporting avancé",
+        "IA essentielle prévue — LOT11"
+      ],
+      "currency": "EUR",
+      "plan_code": "pro",
+      "plan_name": "Pro",
+      "quote_only": false,
+      "trial_days": 15,
+      "recommended": true,
+      "entitlements": [
+        {
+          "key": "feature.advanced_reporting",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.ai_advanced",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": false,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_contract",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": false,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_essential",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": true,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.capacity_advanced",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.capacity_simple",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.collaboration",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.finance_advanced",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.multi_project",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.quality_advanced",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.quality_essential",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.admin",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.audit",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.commerce",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.documents",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.finance",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.pilotage",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.privacy",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.profile",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.projects",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.quality",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.resources",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.security",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.subscriptions",
+          "quota": {},
+          "enabled": true
+        }
+      ],
+      "price_annual": 199,
+      "price_monthly": 19.9,
+      "included_seats": 10
+    },
+    {
+      "id": "f6500000-0000-4000-8000-000000000012",
+      "pricing": {
+        "status": "DRAFT",
+        "tax_basis": "HT",
+        "price_kind": "STANDARD_FUTURE",
+        "pricing_unit": "USER_LICENSE",
+        "plan_version_id": "f6500000-0000-4000-8000-000000000012",
+        "conditions_label": "Tarif standard futur ; date d’effet et transition commerciale à convenir.",
+        "guarantee_months": 0,
+        "promotion_source": "P6ONE_LAUNCH"
+      },
+      "version": 4,
+      "benefits": [
+        "Centralisez projets, clients et ressources",
+        "Capacité & charge et staffing simple",
+        "Collaboration et multi-projets",
+        "Commerce, qualité essentielle et finance projet",
+        "Reporting avancé",
+        "IA essentielle prévue — LOT11"
+      ],
+      "currency": "EUR",
+      "plan_code": "pro",
+      "plan_name": "Pro",
+      "quote_only": false,
+      "trial_days": 15,
+      "recommended": true,
+      "entitlements": [
+        {
+          "key": "feature.advanced_reporting",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.ai_advanced",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": false,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_contract",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": false,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_essential",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": true,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.capacity_advanced",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.capacity_simple",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.collaboration",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.finance_advanced",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.multi_project",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.quality_advanced",
+          "quota": {},
+          "enabled": false
+        },
+        {
+          "key": "feature.quality_essential",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.admin",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.audit",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.commerce",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.documents",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.finance",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.pilotage",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.privacy",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.profile",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.projects",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.quality",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.resources",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.security",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.subscriptions",
+          "quota": {},
+          "enabled": true
+        }
+      ],
+      "price_annual": 249,
+      "price_monthly": 24.9,
+      "included_seats": 10
+    },
+    {
+      "id": "f6500000-0000-4000-8000-000000000003",
+      "pricing": {
+        "status": "ACTIVE",
+        "tax_basis": "HT",
+        "price_kind": "LAUNCH",
+        "pricing_unit": "USER_LICENSE",
+        "plan_version_id": "f6500000-0000-4000-8000-000000000003",
+        "conditions_label": "Tarif de lancement garanti 12 mois pour les clients éligibles ; conditions commerciales à finaliser.",
+        "guarantee_months": 12,
+        "promotion_source": "P6ONE_LAUNCH"
+      },
+      "version": 3,
+      "benefits": [
+        "Pilotez l’organisation et ses performances",
+        "Équipes et permissions avancées",
+        "Gouvernance et workflows transversaux",
+        "Staffing, qualité et finance avancés",
+        "Pilotage exécutif",
+        "IA avancée prévue — LOT11"
+      ],
+      "currency": "EUR",
+      "plan_code": "business-360",
+      "plan_name": "Business 360",
+      "quote_only": false,
+      "trial_days": 15,
+      "recommended": false,
+      "entitlements": [
+        {
+          "key": "feature.advanced_permissions",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.advanced_reporting",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.ai_advanced",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": true,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_contract",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": false,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_essential",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": true,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.capacity_advanced",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.capacity_simple",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.collaboration",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.cross_workflows",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.executive_pilotage",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.finance_advanced",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.governance",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.multi_project",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.quality_advanced",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.quality_essential",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.team_management",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.admin",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.audit",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.commerce",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.documents",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.finance",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.pilotage",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.privacy",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.profile",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.projects",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.quality",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.resources",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.security",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.subscriptions",
+          "quota": {},
+          "enabled": true
+        }
+      ],
+      "price_annual": 349,
+      "price_monthly": 34.9,
+      "included_seats": 50
+    },
+    {
+      "id": "f6500000-0000-4000-8000-000000000013",
+      "pricing": {
+        "status": "DRAFT",
+        "tax_basis": "HT",
+        "price_kind": "STANDARD_FUTURE",
+        "pricing_unit": "USER_LICENSE",
+        "plan_version_id": "f6500000-0000-4000-8000-000000000013",
+        "conditions_label": "Tarif standard futur ; date d’effet et transition commerciale à convenir.",
+        "guarantee_months": 0,
+        "promotion_source": "P6ONE_LAUNCH"
+      },
+      "version": 4,
+      "benefits": [
+        "Pilotez l’organisation et ses performances",
+        "Équipes et permissions avancées",
+        "Gouvernance et workflows transversaux",
+        "Staffing, qualité et finance avancés",
+        "Pilotage exécutif",
+        "IA avancée prévue — LOT11"
+      ],
+      "currency": "EUR",
+      "plan_code": "business-360",
+      "plan_name": "Business 360",
+      "quote_only": false,
+      "trial_days": 15,
+      "recommended": false,
+      "entitlements": [
+        {
+          "key": "feature.advanced_permissions",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.advanced_reporting",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.ai_advanced",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": true,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_contract",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": false,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_essential",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": true,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.capacity_advanced",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.capacity_simple",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.collaboration",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.cross_workflows",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.executive_pilotage",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.finance_advanced",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.governance",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.multi_project",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.quality_advanced",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.quality_essential",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.team_management",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.admin",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.audit",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.commerce",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.documents",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.finance",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.pilotage",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.privacy",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.profile",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.projects",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.quality",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.resources",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.security",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.subscriptions",
+          "quota": {},
+          "enabled": true
+        }
+      ],
+      "price_annual": 399,
+      "price_monthly": 39.9,
+      "included_seats": 50
+    },
+    {
+      "id": "f6500000-0000-4000-8000-000000000004",
+      "pricing": {
+        "status": "ACTIVE",
+        "tax_basis": "CONTRACT",
+        "price_kind": "LAUNCH",
+        "pricing_unit": "CONTRACT",
+        "plan_version_id": "f6500000-0000-4000-8000-000000000004",
+        "conditions_label": "Tarif de lancement garanti 12 mois pour les clients éligibles ; conditions commerciales à finaliser.",
+        "guarantee_months": 12,
+        "promotion_source": "P6ONE_LAUNCH"
+      },
+      "version": 3,
+      "benefits": [
+        "Business 360 et personnalisation contractuelle",
+        "Gouvernance étendue",
+        "Intégrations et accompagnement selon contrat",
+        "Options et quotas IA prévus — LOT11"
+      ],
+      "currency": "EUR",
+      "plan_code": "enterprise",
+      "plan_name": "Enterprise",
+      "quote_only": true,
+      "trial_days": 15,
+      "recommended": false,
+      "entitlements": [
+        {
+          "key": "feature.advanced_permissions",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.advanced_reporting",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.ai_advanced",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": true,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_contract",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": true,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_essential",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": true,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.capacity_advanced",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.capacity_simple",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.collaboration",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.cross_workflows",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.executive_pilotage",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.finance_advanced",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.governance",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.integrations",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.multi_project",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.quality_advanced",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.quality_essential",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.team_management",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.admin",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.audit",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.commerce",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.documents",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.finance",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.pilotage",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.privacy",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.profile",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.projects",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.quality",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.resources",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.security",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.subscriptions",
+          "quota": {},
+          "enabled": true
+        }
+      ],
+      "price_annual": null,
+      "price_monthly": null,
+      "included_seats": 250
+    },
+    {
+      "id": "f6500000-0000-4000-8000-000000000014",
+      "pricing": {
+        "status": "DRAFT",
+        "tax_basis": "CONTRACT",
+        "price_kind": "STANDARD_FUTURE",
+        "pricing_unit": "CONTRACT",
+        "plan_version_id": "f6500000-0000-4000-8000-000000000014",
+        "conditions_label": "Tarif standard futur ; date d’effet et transition commerciale à convenir.",
+        "guarantee_months": 0,
+        "promotion_source": "P6ONE_LAUNCH"
+      },
+      "version": 4,
+      "benefits": [
+        "Business 360 et personnalisation contractuelle",
+        "Gouvernance étendue",
+        "Intégrations et accompagnement selon contrat",
+        "Options et quotas IA prévus — LOT11"
+      ],
+      "currency": "EUR",
+      "plan_code": "enterprise",
+      "plan_name": "Enterprise",
+      "quote_only": true,
+      "trial_days": 15,
+      "recommended": false,
+      "entitlements": [
+        {
+          "key": "feature.advanced_permissions",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.advanced_reporting",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.ai_advanced",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": true,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_contract",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": true,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.ai_essential",
+          "quota": {
+            "quota": null,
+            "period": "monthly",
+            "availability": "PLANNED",
+            "complex_model": "sol",
+            "default_model": "luna",
+            "execution_enabled": false,
+            "commercial_included": true,
+            "cost_target_percent": 5,
+            "cost_hard_cap_percent": 8
+          },
+          "enabled": false
+        },
+        {
+          "key": "feature.capacity_advanced",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.capacity_simple",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.collaboration",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.cross_workflows",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.executive_pilotage",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.finance_advanced",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.governance",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.integrations",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.multi_project",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.quality_advanced",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.quality_essential",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "feature.team_management",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.admin",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.audit",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.commerce",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.documents",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.finance",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.pilotage",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.privacy",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.profile",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.projects",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.quality",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.resources",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.security",
+          "quota": {},
+          "enabled": true
+        },
+        {
+          "key": "module.subscriptions",
+          "quota": {},
+          "enabled": true
+        }
+      ],
+      "price_annual": null,
+      "price_monthly": null,
+      "included_seats": 250
+    }
+  ],
+  "features": [
+    {
+      "category": "Pilotage",
+      "fr_label": "Pilotage essentiel",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Dashboards essentiels.",
+      "feature_key": "pilotage.essential",
+      "availability": "AVAILABLE",
+      "display_order": 10,
+      "entitlement_key": "module.pilotage"
+    },
+    {
+      "category": "Pilotage",
+      "fr_label": "Pilotage exécutif",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Vue consolidée de direction.",
+      "feature_key": "pilotage.executive",
+      "availability": "AVAILABLE",
+      "display_order": 11,
+      "entitlement_key": "feature.executive_pilotage"
+    },
+    {
+      "category": "Commerce",
+      "fr_label": "Tiers et contacts",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Prospects, clients, fournisseurs, contacts.",
+      "feature_key": "commerce.parties",
+      "availability": "AVAILABLE",
+      "display_order": 20,
+      "entitlement_key": "module.commerce"
+    },
+    {
+      "category": "Commerce",
+      "fr_label": "Opportunités et devis",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Pipeline commercial et propositions.",
+      "feature_key": "commerce.pipeline",
+      "availability": "AVAILABLE",
+      "display_order": 21,
+      "entitlement_key": "module.commerce"
+    },
+    {
+      "category": "Commerce",
+      "fr_label": "Commandes et contrats",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Engagements commerciaux.",
+      "feature_key": "commerce.commitments",
+      "availability": "AVAILABLE",
+      "display_order": 22,
+      "entitlement_key": "module.commerce"
+    },
+    {
+      "category": "Projets",
+      "fr_label": "Portefeuille et projets",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Structurer un projet professionnel, académique, école ou stage.",
+      "feature_key": "projects.portfolio",
+      "availability": "AVAILABLE",
+      "display_order": 30,
+      "entitlement_key": "module.projects"
+    },
+    {
+      "category": "Projets",
+      "fr_label": "Actions, livrables et planning",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Exécution projet.",
+      "feature_key": "projects.execution",
+      "availability": "AVAILABLE",
+      "display_order": 31,
+      "entitlement_key": "module.projects"
+    },
+    {
+      "category": "Projets",
+      "fr_label": "Risques projet",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Risques transverses canoniques.",
+      "feature_key": "projects.risks",
+      "availability": "AVAILABLE",
+      "display_order": 32,
+      "entitlement_key": "module.projects"
+    },
+    {
+      "category": "Projets",
+      "fr_label": "Temps et activités",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Suivi individuel des activités.",
+      "feature_key": "projects.time",
+      "availability": "AVAILABLE",
+      "display_order": 33,
+      "entitlement_key": "module.projects"
+    },
+    {
+      "category": "Projets",
+      "fr_label": "Multi-projets",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Collaboration et multi-projets.",
+      "feature_key": "projects.multi",
+      "availability": "AVAILABLE",
+      "display_order": 34,
+      "entitlement_key": "feature.multi_project"
+    },
+    {
+      "category": "Ressources humaines",
+      "fr_label": "Ressources et activités personnelles",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Accès individuel selon rôle et périmètre ; pas de collaboration Solo.",
+      "feature_key": "resources.individual",
+      "availability": "AVAILABLE",
+      "display_order": 40,
+      "entitlement_key": "module.resources"
+    },
+    {
+      "category": "Ressources humaines",
+      "fr_label": "Capacité & charge",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Capacité, charge, allocation et staffing simple multi-projets.",
+      "feature_key": "resources.capacity",
+      "availability": "AVAILABLE",
+      "display_order": 41,
+      "entitlement_key": "feature.capacity_simple"
+    },
+    {
+      "category": "Ressources humaines",
+      "fr_label": "Équipes et staffing avancé",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Arbitrages et staffing avancés.",
+      "feature_key": "resources.teams",
+      "availability": "AVAILABLE",
+      "display_order": 42,
+      "entitlement_key": "feature.capacity_advanced"
+    },
+    {
+      "category": "Qualité & risques",
+      "fr_label": "Qualité essentielle",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Risques, actions et suivi qualité simple.",
+      "feature_key": "quality.risks",
+      "availability": "AVAILABLE",
+      "display_order": 50,
+      "entitlement_key": "feature.quality_essential"
+    },
+    {
+      "category": "Qualité & risques",
+      "fr_label": "Audits, non-conformités et CAPA",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Gouvernance qualité avancée.",
+      "feature_key": "quality.capa",
+      "availability": "AVAILABLE",
+      "display_order": 51,
+      "entitlement_key": "feature.quality_advanced"
+    },
+    {
+      "category": "Finance",
+      "fr_label": "Budget, coûts et prévisions",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Finance projet selon permissions.",
+      "feature_key": "finance.project",
+      "availability": "AVAILABLE",
+      "display_order": 60,
+      "entitlement_key": "module.finance"
+    },
+    {
+      "category": "Finance",
+      "fr_label": "Finance avancée",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Pilotage financier organisation.",
+      "feature_key": "finance.advanced",
+      "availability": "AVAILABLE",
+      "display_order": 61,
+      "entitlement_key": "feature.finance_advanced"
+    },
+    {
+      "category": "Documents",
+      "fr_label": "Documents et versions",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Documents canoniques et métadonnées.",
+      "feature_key": "documents.ged",
+      "availability": "AVAILABLE",
+      "display_order": 70,
+      "entitlement_key": "module.documents"
+    },
+    {
+      "category": "Administration",
+      "fr_label": "Administration de l’organisation",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Selon autorité Owner/Admin ; aucun droit plateforme implicite.",
+      "feature_key": "admin.tenant",
+      "availability": "AVAILABLE",
+      "display_order": 80,
+      "entitlement_key": "module.admin"
+    },
+    {
+      "category": "Collaboration",
+      "fr_label": "Collaboration",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Plusieurs utilisateurs selon capacité seats.",
+      "feature_key": "collaboration.shared",
+      "availability": "AVAILABLE",
+      "display_order": 90,
+      "entitlement_key": "feature.collaboration"
+    },
+    {
+      "category": "Reporting & exports",
+      "fr_label": "Exports essentiels",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Exports des données autorisées ; permission d’export requise.",
+      "feature_key": "reporting.exports",
+      "availability": "AVAILABLE",
+      "display_order": 100,
+      "entitlement_key": "module.projects"
+    },
+    {
+      "category": "Reporting & exports",
+      "fr_label": "Reporting avancé",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Analyses et rapports avancés.",
+      "feature_key": "reporting.advanced",
+      "availability": "AVAILABLE",
+      "display_order": 101,
+      "entitlement_key": "feature.advanced_reporting"
+    },
+    {
+      "category": "Sécurité & gouvernance",
+      "fr_label": "Sécurité et audit",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "MFA, sessions et traces selon autorité.",
+      "feature_key": "security.core",
+      "availability": "AVAILABLE",
+      "display_order": 110,
+      "entitlement_key": "module.security"
+    },
+    {
+      "category": "Sécurité & gouvernance",
+      "fr_label": "Permissions avancées",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Rôles, scopes et grants.",
+      "feature_key": "security.advanced",
+      "availability": "AVAILABLE",
+      "display_order": 111,
+      "entitlement_key": "feature.advanced_permissions"
+    },
+    {
+      "category": "Sécurité & gouvernance",
+      "fr_label": "Gouvernance et workflows",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Gouvernance renforcée.",
+      "feature_key": "security.governance",
+      "availability": "AVAILABLE",
+      "display_order": 112,
+      "entitlement_key": "feature.governance"
+    },
+    {
+      "category": "Intégrations",
+      "fr_label": "Intégrations spécifiques",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Options contractuelles ; aucune connexion externe activée.",
+      "feature_key": "integration.contract",
+      "availability": "CONTRACT",
+      "display_order": 120,
+      "entitlement_key": "feature.integrations"
+    },
+    {
+      "category": "Support / accompagnement",
+      "fr_label": "Accompagnement spécifique",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Modalités à contractualiser ; aucun SLA standard inventé.",
+      "feature_key": "support.contract",
+      "availability": "CONTRACT",
+      "display_order": 130,
+      "entitlement_key": "feature.integrations"
+    },
+    {
+      "category": "IA",
+      "fr_label": "Synthèses et résumés",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Comptes rendus, synthèses projet et notes de synthèse V1.",
+      "feature_key": "ai.synthesis",
+      "availability": "PLANNED",
+      "display_order": 140,
+      "entitlement_key": "feature.ai_essential"
+    },
+    {
+      "category": "IA",
+      "fr_label": "Aide à la rédaction",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Communication client et notes de synthèse V1.",
+      "feature_key": "ai.writing",
+      "availability": "PLANNED",
+      "display_order": 141,
+      "entitlement_key": "feature.ai_essential"
+    },
+    {
+      "category": "IA",
+      "fr_label": "Propositions d’actions",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Extraction de décisions/actions et plans d’actions V1.",
+      "feature_key": "ai.actions",
+      "availability": "PLANNED",
+      "display_order": 142,
+      "entitlement_key": "feature.ai_essential"
+    },
+    {
+      "category": "IA",
+      "fr_label": "Reporting et préparation COPIL",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Reporting exécutif et préparation réunion/COPIL V1.",
+      "feature_key": "ai.reporting",
+      "availability": "PLANNED",
+      "display_order": 143,
+      "entitlement_key": "feature.ai_advanced"
+    },
+    {
+      "category": "IA",
+      "fr_label": "Appui RFP et analyse contrat",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Analyse/synthèse contractuelle et documentaire V1.",
+      "feature_key": "ai.documents",
+      "availability": "PLANNED",
+      "display_order": 144,
+      "entitlement_key": "feature.ai_advanced"
+    },
+    {
+      "category": "IA",
+      "fr_label": "Options et quotas contractuels",
+      "scope_note": "Module inclus ; rôle, permission et périmètre restent nécessaires.",
+      "description": "Agents d’exécution prévus ; aucun agent disponible annoncé.",
+      "feature_key": "ai.options",
+      "availability": "PLANNED",
+      "display_order": 145,
+      "entitlement_key": "feature.ai_contract"
+    }
+  ],
+  "delivery_note": "IA prévue LOT11 ; aucune exécution IA active. Intégrations et accompagnement selon contrat.",
+  "education_offer": {
+    "status": "DRAFT",
+    "currency": "EUR",
+    "offer_key": "EDUCATION_PRICE",
+    "tax_basis": "TTC",
+    "price_cents": 799
+  }
+}

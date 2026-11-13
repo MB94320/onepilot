@@ -1,0 +1,369 @@
+# Registre programme des écarts — 25 octobre 2026
+
+Source de cadrage : `P6ONE_PROGRAM_MASTER_L0_L12.md`. Lot actif : RH, freeze
+interdit. Les matrices détaillées et historiques RH restent dans
+`P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json` ; ce registre indexe les écarts
+actifs, il ne remplace ni ne révoque les preuves acquises.
+
+| ID | Sévérité | Statut | Écart / critère de fermeture |
+|---|---|---|---|
+| RH_RECRUITMENT_UI | MAJOR | CLOSED_SCOPED | Création/F5, handoffs, refus Reader/inter-tenant et Kanban acquis ; nouveau périmètre commun, KPI/analyses/CSV/Copier/vide/4formats, statuts Tableau/Cartes/Dossier et dateFR prouvés IAB. Aucun rejeu serveur58. |
+| RH_RESOURCE_DEPARTURE_PRESERVATION | MAJOR | CLOSED_SCOPED | 4unit/17RPC acquis ;IABrefuseffacement/abandon,SaveUIsite/F5/reopen et6corroborations,dateconservée etcontratmétierinchangé. Patchidentitéseule3unitPASS ;auditmétier filtré sanssupprimerledger4SQL+UI. AucunPASSChromeextrapolé. |
+| RH_RESOURCE360_SKILL_TRUTH | MAJOR | CLOSED_SCOPED | Adaptateur canonique validation/validité/conflits ; enregistré distinct du validé, N0 validé préservé, gap calculable seulement sur preuve. IAB négatif/positif/expiré, F5 de la section, quatre formats et sombre réel ; 3 tests purs acquis, types/lint/diff ciblés PASS. Aucun changement Skills/SQL/droits. |
+| RH_LIFECYCLE_REMAINING | MAJOR | IN_PROGRESS | Tutorat adossé au plan existant :15contrôles serveur,2tests purs et UI save/F5/audit/thèmes/responsive PASS ciblés. Objectifs/développement structurés serveur14+3purs etUI save/F5 acquis ;édition directe V2 scoped PASS ;exécution Action,mobilité/offboarding encore ouverts ; aucun second Action/Skills/GED master. |
+| RH_COST_CURRENCY | MAJOR | CLOSED_SCOPED |14 contrôles serveur et8 tests monétaires acquis ;3 tests de raccordement/moyennes par devise ; contrat/Temps/360/analyses/export réels,save/F5/audit PASS. Aucun FX ou total multidevise ; devise inconnue explicite. |
+| RH_SHARED_PROJECT_CAPACITY_CHART | MAJOR | CLOSED_SCOPED | Meme primitive et scope canonique RH/Projet ;7series h/j.h/ETP,3modes, UI memeS43 valeurs identiques, agrandissement utile et4formats controles. QA3002 degradee explicite acquise, pas de fauxPASS positifQA. |
+| RH_PROJECT_SKILLS_VALIDATED_TRUTH | MAJOR | CLOSED_SCOPED | Même validation/validité RH réutilisée ;ChromeNOVA/F5 :déclarés3/4 conservés,couverture non prouvée,radarvalidé inconnu au26/03/2027 ;6tests ciblés,types/lint PASS. Aucune mutation NOVA/QA. |
+| RH_SKILLS_RADAR | MAJOR | IN_PROGRESS | Comparaison validé/cible/exigence et série enregistrée préservée :3tests +UIIAB/Copier/CSVFR/F5/4formats/dark scopedPASS. Échantillons etaxesincomplets explicites ;radarpositif sur3axes calculables. Fermer applicabilité/personas/projections etperformance navigateur restante. |
+| RH_MATRIX_DIRECT_EDITING | MAJOR | CLOSED_SCOPED | Trois familles Onboarding/Objectifs/Skills :cellulesdirectes,lot/annulation/erreurslocales/clavier/focus,save/F5 acquis ;dernierSkills tri/export839codes/F5/4formats prouvé. MêmeRPC/permissions,aucunevalidationauto. Golden horscesmatrices reste ouvert. |
+| RH_WORKLOAD_COMPACT_HEIGHT | MAJOR | CLOSED_SCOPED | MinimumGolden420px restauré :Chrome1280x495 plot344px(69,5%),4formats mesurés,sept séries/détails conservés ;secondgrapheTemps388px,thèmes etscrollinternePASS. |
+| RH_GOLDEN_SWEEP | MAJOR | PENDING | Fermer les matrices route par route et motifs transverses : tableaux, actions, formulaires, analytics, FR, thèmes, responsive, focus, performances mesurées. |
+| SHARED_MODULE_DIRECT_URL_BOUNDARY | BLOCKER | CLOSED_SCOPED | EspaceProjet monté pourWriter malgréENTITLEMENT_DENIED ;gardeentrée canonique ajoutée,14contrôlesHTTP etrefusUI réelPASS,aucunrôle/grant/RLS changé ;shellconservée. |
+| RH_REVIEW_UNKNOWN | MAJOR | CLOSED_SCOPED | Trois tests de vérité PASS ; Review préparatoire2033 sauvegardé/F5/relu sans contribution manager obligatoire ni faux zéro. Mesures publiées uniquement après validation serveur. |
+| RH_PROJECT_UI_RACCORDEMENT | MAJOR | CLOSED_SCOPED | GO applicatif explicite applique. API11 controles, Skills minimales22matricules, rendu IAB/F5/4formats/sombre et refus horsscope acquis ; fixture restauree exactement, nouvelleAuth/F5 refusent. Aucun portage QA3002. |
+| RH_TIME_WEEK_PROJECT_CONTEXT | MAJOR | CLOSED_SCOPED | ID explicite preserve ; URL/F5 et etat horsaffectation ajoutes. Justification serveur requise pour nouveau travail non planifie, projetclos refuse ;8preflightROLLBACK PASS,6tests purs PASS. Chrome save/F5/audit/soumis, semaines/annee/arriere/avant/Intercontrat/inaccessible et quatreformats/thèmes acquis ; aucun nouveau droit. |
+| RH_TIME_POPULATION_SEPARATION | MAJOR | CLOSED_SCOPED | Deux populations distinctes registre/cartes/Copier/CSV reel : Delivery2 2 Temps /23 liees, detail historique conserve. KPI compact par devise et18incomplets explicites. 2tests purs, Chrome et artifact acquis avant incident navigateur. Le filtre partage est suivi separement. |
+| SHARED_COLUMN_FILTER_CLIPPING | MAJOR | CLOSED_ACQUIRED_PASS | Cause overflow-auto reproduite. Correctif portail Golden, bornes viewport/scroll interne, focus/Escape/Tab ;5tests geometrie,types/lint/diff cibles PASS. Deux libelles FR corriges. Nouvel onglet retrouve session/donnees ; derniere action Reset expire. Attendre preuve Reset accessible, clavier, agrandi/mobile/themes et autre consommateur. |
+| RH_PAGE_HIERARCHY_ACTIONS | MAJOR | IN_PROGRESS | Nouvelle consigne29oct : sous-navigation avant titre et boutons heterogenes reproduits. Sous-workflows deplaces dans header commun, actions Temps P6Button ; rendu final toutes familles, themes et responsive a prouver. |
+| RH_TIME_MONEY_KPI_PRESENTATION | MAJOR | IN_PROGRESS | KPI multidevise rejete : remplace par personnes ayant pointe ; ventilation source conservee dans Syntheses/table/export. Aucun taux invente. Nouvelle UI a qualifier ; anciennes preuves montants/snapshots restent acquises. |
+| FINANCE_FX_CANONICAL_CONTRACT | MAJOR | NEXT_LOT_FINANCE | Inventaire source : exchange_rate default1/amount_eur default0 et UI expense copie montant en EUR sans conversion attestee ; hr_settings.default_currency non qualifie comme reporting. Preparer contrat commun sans appliquer DDL ni taux externe. Ne pas certifier consolidation Finance. |
+| SHARED_TABLE_HEADER_STICKY_FOCUS | MAJOR | IN_PROGRESS | Chrome : focus filtre TH entraine scroll132px et masque libelle/valeur derriere premiere colonne fixe. Garde focus existante ne traite que TD. Etendue aux TH avec rectangle cellule quand il tient dans zone utile, meme moteur de scroll ; preuve navigateur requise. |
+| SHARED_PAGE_SCOPE_FILTER_REDUNDANCY | MAJOR | IN_PROGRESS | Founder29oct : supprimer Recherche et filtres du tableau si perimetre actif. Coordination de presentation commune ajoutee, scopes page/drawer/modal separes ; filtres colonnes et resets conserves. Preuves tableaux/perimetres et overlays requises. |
+| SHARED_UI_INSTRUCTIONAL_BOILERPLATE | MAJOR | IN_PROGRESS | Founder29oct : retirer Vue essentielle/Agrandir/export et textes proceduraux similaires globalement. Suppression cause commune ; definitions metier table conservees dans aide contextuelle. Preuve rendu et acces definitions requise. |
+| PROFILE_MENU_CONTENT_OVERLAY | MINOR | POST_FREEZE | Acquis différé, pas de refonte header dans RH. |
+
+Les compteurs globaux ne sont pas certifiés à zéro tant que la revue exhaustive
+reste ouverte. Aucun nouveau incident de sécurité n’a été démontré dans cette
+reprise ; cela ne constitue pas un gate de sécurité final PASS.
+
+## Dépendances de release (pas des développements RH à rouvrir)
+
+- MFA réel : secrets production, transport réel, autorités humaines, rétention
+  finale, activation et runbook opérateur réel, au stade Production Readiness.
+- Finance/GED/Pilotage/IA : existent dans le dépôt ; audit de lot requis, présence
+  de routes ≠ preuve de complétude, ni statut MISSING par défaut.
+- Preview/staging, Stripe test, sécurité/RGPD actuelle, sauvegarde/restore,
+  monitoring/rollback puis L12 : PENDING, aucune action production autorisée ici.
+- Suppression DEV, Stripe LIVE, dépense réelle, DNS/production : contrôle explicite
+  requis selon l’opération ; le programme ne vaut pas autorisation générale.
+
+
+### SHARED_CATEGORY_BADGES — MAJOR — IN_PROGRESS — 29/10/2026
+Toutes les colonnes catégorielles sont concernées, pas uniquement risques/livrables/NC. Cause : détection limitée de colonnes et catalogues nominaux utilisant tous le ton info/neutre. Correction commune : métadonnées de présentation explicites, détection des champs catégoriels/options, couleurs stables par valeur canonique et adaptateur des référentiels Qualité réutilisé par tableaux/cartes. Statuts, priorités, sévérités et validations conservent leurs tons gouvernés. Tests et rendu Chrome encore en cours ; pas de PASS plateforme exhaustif.
+
+### SHARED_PRIMARY_IDENTITY_AND_LONG_LISTS — MAJOR — IN_PROGRESS — 29/10/2026
+Premières colonnes/identités primaires en gras dans chaque représentation. Listes de cartes/blocs longues : cinq informations visibles puis défilement interne, sans perte de lignes ; aucune modification du périmètre d’analyse. Delta partagé en cours, vérifications de rendu et listes de l’accueil requises.
+
+
+### SHARED_MONEY_REPORTING — MAJOR REQUIRED — IN_PROGRESS — 29/10/2026
+Défaut confirmé : montants sources concaténés dans la synthèse Temps, troncature et comparaison impossible. Contrat MoneyAmount/CurrencyContext/ConversionPolicy/ExchangeRate/ConvertedMoney préparé dans le domaine commun, décimaux exacts partagés avec Commerce. Raccord Temps en cours : coût unique ou absence explicite, détail source/taux séparé, filtres dans périmètre existant, graphiques sans faux zéro, Copier/CSV.
+
+Stockage et workflow serveur des politiques de reporting et taux approuvés absents du banc et non implémentés : reste MAJOR REQUIRED. Aucune devise EUR supposée, aucune donnée modifiée, aucune conversion productive annoncée. Recette Chrome configurée positive, source fournisseur réelle, historique clos persistant et contrôles WRITE/APPROVE/EXPORT de cette configuration restent PENDING. Les preuves antérieures des snapshots Temps, coûts source et droits existants restent acquises ; seules les présentations financières modifiées sont à requalifier.
+
+### ECONOMIC_SHARED_PROJECTIONS — MAJOR REQUIRED — PROGRAMME FINANCE
+Appliquer l’addendum : Commerce prix/coûts estimés/marge ; Projet budget/coûts/EAC/ETC/marge ; RH sources datées ; Finance contrôle et consolidation ; Pilotage arbitrage ; IA projections permissionnées. Distinguer agrégé, taux de production autorisé, coût individuel et rémunération. Pas d’exclusion globale des opérationnels. Les projections nouvelles et le scénario commercial→PM→directeur→contrôleur→DAF→Pilotage restent à implémenter/prouver au programme, pas de PASS fictif.
+
+
+### SHARED_DRAWER_PORTAL_ROW_CLICK — MAJOR — IN_PROGRESS — 29/10/2026
+Reproduit dans Chrome : détail de coût porté depuis une cellule de tableau ; clic Copier/Exporter traverse le portail React et ouvre la fiche de ligne sous-jacente. Aucun changement métier réalisé. Cause commune : absence de frontière de propagation click à la racine du portail GoldenDrawer. Correction canonique préparée (stopPropagation du click, backdrop/mousedown/fermeture inchangés). Requalifier le détail monétaire et une fiche homologue, sans rejouer les transactions métier.
+
+
+### SHARED_GOLDEN_CATEGORIES_FR_DATES_PROGRESS — MAJOR REQUIRED — IN_PROGRESS — 01/11/2026
+Badges de toutes categories, traduction FR, dates jj/mm/aaaa, progression barre+pourcentage et themes. Aucun PASS annonce avant controles ciblés et navigateur.
+
+
+### SHARED_GRAPH_LABELS_AND_GRID — MAJOR REQUIRED — IN_PROGRESS — 01/11/2026
+Selecteurs Graphiques et deux cartes ordinaires par ligne ; exceptions graphiques metier preservees. Aucun PASS annonce avant controles ciblés et navigateur.
+
+
+### RH_CAPACITY_UNIT_RENDER_INVARIANCE — MAJOR REQUIRED — IN_PROGRESS — 01/11/2026
+Perte apparente des series/mode au changement unite signalee par utilisateur ; reproduction navigateur requise. Aucun PASS annonce avant controles ciblés et navigateur.
+
+
+### SHARED_CSV_ARTIFACT_RECOVERY — MAJOR REQUIRED — IN_PROGRESS — 01/11/2026
+Chrome affiche le detail CAD attendu mais aucun evenement download ni fichier exact en Downloads. Candidat commun : URL Blob conservee et nettoyee au remplacement/demontage ; recuperation autorisee du fichier genere ; menu porte dans son dialogue pour respecter le focus trap. Aucune ouverture chrome://, aucun contournement. Validation de contenu obligatoire avant fermeture.
+
+### RH_WORKLOAD_COMPARABLE_COVERAGE — MAJOR REQUIRED — IN_PROGRESS — 01/11/2026
+Captures utilisateur et Chrome : un contrat/reference absent fait disparaitre tout agregat, y compris charges convertibles. Cause ressourceUnitTotals strict utilise seul pour la vue globale. Correction commune RH/Projet en cours : population calculable identique heures/jours/ETP, comparaison partielle explicitement nommee, couverture et totaux complets conserves ; aucune valeur inventee. Hachures seulement sur populations comparables. Tests et rendu PENDING.
+
+### SHARED_WORKFLOW_GRAPH_LABEL_COLLISION — MAJOR REQUIRED — CLOSED_SCOPED — 02/11/2026
+Qualite Vue d'ensemble : analyses et charts normalises en meme libelle Graphiques. Correction source : registre Analyse par projet et Comparaison des themes distincts de Graphiques, aucun contenu ni cle URL retire. Validation des doublons apres normalisation sur catalogues statiques de tous modules ; UI Qualité PASS Chrome4: registre Analyse par projet distinct,Graphiques unique,clavier/F5,1440clair/390sombre. Preuve SHARED_QUALITY_GRAPH_SELECTOR_BROWSER_FINAL. Aucun workflow masqué; autres catalogues statiques couverts par3tests acquis, pas de PASS navigateur plateforme exhaustif.
+
+
+### RH_WORKLOAD_COMPACT_SUMMARY_DATE_NAV — MAJOR — CLOSED_SCOPED — 02/11/2026
+Date/nav consommaient deux lignes séparées et labels dates empilés. Cause: navigation portée par première rangée et dates en labels block. Primitive partagée ResourceWorkloadViewControls porte dates/nav dans une rangée gauche; labels inline RH, reflow mobile. Résumé compact existant activé, période/couverture/exclusions ajoutées sans calcul concurrent. Preuve Chrome RH_WORKLOAD_COMPACT_SUMMARY_INLINE_DATE_NAV_CHROME; types/lint/diff ciblésPASS. Clôture bornée, ne clôt pas le sweep Golden ni la projection Projet.
+
+### RH_LOCAL_TURBOPACK_MAPPED_CHUNK — MAJOR — RECOVERED_MONITOR — 02/11/2026
+Erreur Windows1224 lors écriture chunks générés, puis manifestes404 au simple restart. Cache dev RH préservé par déplacement réversible et frontend relancé à l’identique. Session/données retrouvées; aucune modification QA3002,Auth,droits,fixtures. Reprise UI acquise; stabilité avant gate reste à observer.
+
+
+## Réconciliation du 2 novembre — filtre acquis conservé
+SHARED_COLUMN_FILTER_VIEWPORT est PASS au registre, trois empreintes de dépendances inchangées. L’ancienne ligne PENDING était obsolète; preuve conservée sans rejeu. Aucune conclusion ajoutée sur les autres écarts de focus/table.
+
+
+### SHARED_BADGE_LOCALIZED_AND_STATE_COLLISIONS — MAJOR — CLOSED_SCOPED — 02/11/2026
+Reproduit: Approuvée gris, Brouillon et Annulée identiques; Préparé non reconnu; Qualification Commerce grise. Causes: alias féminins incomplets, ton neutre sans variante de phase, wrapper RH concurrent et étape nominale traitée comme santé. Correction: aliases exacts, variantes gouvernées communes, priorité au registre canonique, palette opportunity_stage stable à6valeurs. Inconnu neutre, préparation≠validation, aucune transition ou autorisation modifiée. Preuve SHARED_LOCALIZED_STATUS_CATEGORY_COLORS_BROWSER;11tests/types/lint8/0/0 PASS. Tous les autres catalogues non inspectés restent ouverts dans SHARED_CATEGORY_BADGES/SHARED_GOLDEN_CATEGORIES_FR_DATES_PROGRESS.
+
+### RH_STAFFING_ASSIGNMENT_ACTIONS_DATES — MAJOR — CLOSED_SCOPED — 02/11/2026
+Reproduit dans Affectations: gros boutons Voir/Modifier et dates natives de formulaire. Réutilisation P6ActionMenu comme Besoins et P6DateInput, mêmes handlers READ/WRITE/RPC. Chrome menu25lignes,0anciensboutons; Voir ouvre ficheREAD,dates19/10/2026–06/11/2026 désactivées, aucun boutonEnregistrer. Aucun enregistrement ni nouvelle affectation. Les scénarios métier acquis restent conservés.
+
+### SHARED_STATUS_DICTIONARY_TRIAGE — MAJOR REQUIRED — IN_PROGRESS — 02/11/2026
+Inventaire src:25catalogues littéraux,196candidats initiaux sans semanticEntry de label; ce ne sont PAS196défauts confirmés. Plusieurs wrappers ont leurs tons canoniques explicites (Commerce,Finance,RH). Vérifier les catalogues RH restantes et chaque représentation réellement; alias inconnus ne doivent pas être arbitrairement colorés comme succès. Inventaire source146tableconsumers/18routes,39surfaces+67dates à qualifier; aucun PASS exhaustif issu du code.
+
+
+### SHARED_MEASUREMENT_UNIT_BADGES — MAJOR — CLOSED_SCOPED — 02/11/2026
+Reproduit Chrome Absences: Heures rose et Jours rouge, namespace unit vers hachage nominal générique. Cause commune corrigée: measurement_unit gouverné, aliases FR/EN/abréviations; heuresbleu,joursviolet,demi-journéecyan,ETPturquoise. GoldenTable et PropertyGrid partagent le namespace; carteAbsences mêmebadge. Unknownunit neutre; identifiants/coûts unitaires exclus de la détection.9tests/typecheck/lint6/0/0 PASS,Chrome table/cartes clair/sombre/mobile390sansoverflow. Preuve SHARED_MEASUREMENT_UNIT_BADGE_PALETTE bornée; aucune conversion,quantité,droit,donnée changée. Tons table/cartesAbsences harmonisés pour manager intermédiaire, sans transition ni approbation.
+
+## 2 novembre — fermeture ciblée et familles A–E
+
+RH_CANONICAL_WORKFLOW_BADGES_RESOURCE360_DATES: CLOSED_SCOPED. Cause: label traduit sans code canonique et deux dates natives dans Resource360. Code canonique partagé, libellés/URL/filtres conservés; P6DateInput FR. Chrome table/cartes et mobile390,20tests/types/lint13fichiers0/0. Ne certifie pas les états absents du jeu visible.
+Les familles A–E restent IN_PROGRESS, B prioritaire. KPI Contrat/Coût jour non renseignés: diagnostic source/permission/raccordement requis, aucune valeur inventée. FX configuré positif demeure MAJOR REQUIRED.
+
+## 2 novembre — famille B / dates des formulaires Ressource
+
+RH_RESOURCE_FORM_NATIVE_DATES | MAJOR | CLOSED_SCOPED. Reproduction source: six dates natives CREATE et sept UPDATE divergent du Date Picker Golden FR déjà utilisé dans Resource360. Raccord P6DateInput existant, callbacks ISO/initialisation arrivée/contrat/min départ conservés; sérialisation/RPC inchangés. Tests parseur/contrat, types, lint et preuve navigateur CREATE/UPDATE/dates/annulation attendus avant clôture.
+
+KPI Contrat/Coût jour de QA SCALE36H DE001: diagnostic READ ONLY réel: un contrat primaire actif existe, référence type absente, devise absente, coûts horaire/jour absents. Ce n'est pas une perte de liaison ou un faux zéro. Ne pas créer de données pour embellir les widgets.
+
+Preuve dates Ressource: RH_RESOURCE_FORM_FR_DATES_AND_MISSING_SOURCE_DIAGNOSIS. Autres dates natives RH restent dans familleB ouverte. QA3002 comparaisonGolden PENDING, pas de fauxPASS.
+
+FamilleB02nov: delta complémentaire IN_PROGRESS: 2dates contexte Onboarding,1date Entretien et2dates période Synthèse opérationnelle (plus résuméFR). Même P6DateInput, locks/required/callbacks/URL conservés; sources avant delta archivées. Types/lint et navigateur requis; aucune invalidation des matrices batch/RPC non touchées.
+
+RH_KPI_PARTIAL_PORTFOLIO | MAJOR | CLOSED_SCOPED. Chrome semaine19–25oct:charge389,01h/réel28h connus mais capacité et disponibilité toutes indisponibles à cause de références manquantes. Extension additive agrégateur canonique: sous-totaux connus et couverture/exclusions séparés des totaux complets; taux occupation toujours interdit si périmètre complet inconnu. KPI explicitement partiels, aucune capacité inventée ni changement des sources. Tests et navigateur requis.
+
+02novfamilleB:contexteIntégration/EntretienetpériodeSynthèseCLOSED_SCOPED(RH_CONTEXT_FORM_FR_DATES). FamilleD:wrappercommuncartescomplétudeoverflow390corrigéetobservé;preuveRH_KPI_PARTIAL_PORTFOLIO_BROWSER. Audit9datesactivesRHrestantouvert;aucunPASSglobal.
+
+FamilleB:9dernièresdatesnativesactivesRH raccordées au DatePicker commun (Temps3/Absence2/Objectifs2/Recrutement1/Skillsvalidation1), callbacks ISO, min/disabled et commandes identiques; semaineTemps wrapperflexréductible. UI/type/lint PENDING surce delta. Seul HrAbsenceRequestForm legacy sansimportactif conserve2datesnatives; aucunevue ne s’y raccorde dans src audité.
+
+SHARED_DATE_INPUT_EXTERNAL_RESET | MAJOR | IN_PROGRESS. Chrome reproduit:datefin31/02invalide resteaffichéeetcustomValidityfalseaprèsReset, alorsque2lignessontrestaurées. Cause:draftP6DateInputnonrattachéàlavaleur/cyclecontexte. Correctifbrouilloncontextualisé+resetKey explicite pourResetTempsetAnnulerObjectifs/Étapes;revalidationDOMmin/max. AucunISOinvalideémis,niRPCmodifié. Tests/renduResetetannulationrequis.
+
+02nov:SHARED_DATE_INPUT_EXTERNAL_RESET Time2cas CLOSED_SCOPED viaSHARED_DATE_INPUT_CONTEXT_RESET_IAB; autresconsommateurs/annulations/clavier/F5/formatsrestentPENDING REQUIRED. FamilleBAbsenceguard:risquesourceformnonmarqué,recettefermetureencorePENDINGaprèsperted’outil;nepasinventerFAILniPASS.
+
+RH_ABSENCE_FORM_UNSAVED_GUARD | MAJOR | IN_PROGRESS. IABonglet4:dates19/10–25/10saisies,fermetureheader faitdisparaîtreleformulaire sansconfirmation. FormulairelegacyP6Drawer/footer/formnonmarqué identifié. RaccordResourceFormShell/P6FormFooterexistants,secondarydraft/primarysubmitted explicitesetreadonly; canSave reprendlavalidationpréexistante. RPC/payload/approbationsinchangés. Recettesdirtyguard,readonlyetvaleursdes2submitàtermineravantPASS.
+
+RH_ABSENCE_FORM_UNSAVED_GUARD | MAJOR | CLOSED_SCOPED. Perte de brouillon reproduite IAB, correction via Shell/Footer Golden et confirmation Annuler/Fermer/Échap, maintien des deux intentions draft/submitted; READ ONLY protège écriture et conserve historique agrandissable. Sauvegarde du brouillon existant sans changement métier, audit et F5 observés. Preuve RH_ABSENCE_GOLDEN_FORM_GUARD_DRAFT_READONLY_IAB. Autres consommateurs/forms et famille B restent IN_PROGRESS.
+
+RH_MATRIX_INVALID_DATE_CANCEL | MAJOR | CLOSED_SCOPED. Date invalide locale sansdeltaISO rendaitAnnulerinactif. AnnulationpermisequandWRITE,resetKeyeffacedraft;Onboardingrestauredateinitiale,Objectifsretirepropositionlocaleetredémarrevierge. Preuve RH_MATRIX_DATE_CANCEL_INVALID_DRAFT_IAB;casObjectifexistantetAPP_EXPANDEDencoreciblésPENDING.
+RH_DYNAMIC_NATIVE_DATES | MAJOR | CLOSED_SCOPED_HELPERS. Helpersdategénéraient3champsRecruitment,2Needet1Holidaynatifsnonrepérésparrecherchetype=date. RéutilisationP6DateInputetcallbacksISO;IABdate/discard/relecturebornés,aucunSaveRecruitment/Need/Reference.
+RH_REFERENCE_UNSAVED_AND_CONTEXT_GUARD | MAJOR | CLOSED_SCOPED. Annuleretcatégoriechangentperdaientbrouillon25/12silencieusement. RaccordShell/Footer/confirmationGolden,readOnly/historypréservés,taillesproportionnées. Continuerconservecontexte;abandonexpliciteautorisechangement. Preuve RH_REFERENCE_FORM_GUARD_CONTEXT_IAB,CRUDnonrejoué.
+
+LOCAL_FOUNDER_3000_DEMO_RESTORE | P0 MAJOR REQUIRED | IN_PROGRESS. ProcessusNextactif,Founder/ASTERIAsessionChromeexistante;CommerceworkflowetPortefeuilleProjetaffichentdesdonnées. Planning0projet/0tâchemalgréAtlasdanssélecteuret1risque:diagnosticouvert,pasencorecauseprouvée. Aucunrestart/SQL/Auth/droitmodifié.
+SHARED_SCOPE_RESET_FOCUS | MAJOR | CLOSED_SCOPED_TIME_IAB. ImportSlidersHorizontalretiré;lintTime9erreursanciennes/0warnings,GoldenPage/Directory0/0;types65810PASS. DeuxlignesaprèsResetclavier,focussurRecherche,dateinvalideisoléeréinitialisable,F5relecture2lignes. ConsommateursGoldenCommerce/Projet/Qualité etDirectoryUIencorePENDING.
+AI_ASSISTANT_V1_29_CAPABILITIES | MAJOR REQUIRED | NOT_IMPLEMENTED_CATALOGUE_REGISTERED. Catalogueexigences29casavec6prioritaires,implémentationaprèsP0sansfausseIA.
+
+LOCAL3000_QUALITY_AUDIT_EXTENSION_READ | MAJOR | CLOSED_SCOPED_READ. Missingworkflow_stagecassaitOverviewqualité. Publiclegacyfallbackborné,rights/network/coreerrorsrestentéchecs. ChromeF5root4,Risques1,Actions1;6tests/types/lintqualifiésPASS. AdvancedAuditAPIetautresconsommateursUIencorePENDING.
+LOCAL3000_SHARED_FILTER_DUPLICATE_KEYS | MAJOR | OPEN_REPRODUCED. Actions3000consoleReactkeys.0/.1duplicate,récursionfragmentsGoldenNamedFiltersàqualifier/corrigeravantgate.
+
+LOCAL3000_SHARED_FILTER_DUPLICATE_KEYS | MAJOR | CLOSED_SCOPED_ACTIONS_CHROME. 4tests/type/lintPASS;Actionsaprèsrestartconsolevide,1ligne/sessionconservées. Autresconsommateurs:recettecibléeencoreàcompléter.
+LOCAL3000_ADVANCED_AUDIT_SCHEMA | MAJOR | OPEN_CONFIRMED. UIAuditavancééchoue;APIqualifiecolonneoptionnelleabsente42703/PGRST204sansmodifierlesgardes. RésumépublichistoriqueaccessibleOverview;workflowsstructurésnonprouvés;aucunemigrationdistanteautoriséeparceconstat.
+
+LOCAL3000_COMMERCE_COCKPIT_OPTIONAL_OUTCOME | MAJOR | CLOSED_SCOPED_READ_CHROME. Absencecommercial_outcomecassaitcockpit;readcompatborné,sametenant/cap/count,ancienmoteurstatutspréservé. Chrome785000/559500,filtre/Reset/F5/deuxthèmes;5tests/type/lintPASS. PasworkflowdécisionstructuréniFXcertifiés.
+LOCAL3000_PROJECT360_RECORDED_NAMES | MAJOR | CLOSED_SCOPED_READ_CHROME. LookupRHabsentécrasaitnomsstockéschef/action;prioritéportefeuillepréservée. ChromeSophieDelmascohérententre3vues,4tests/type/lintPASS.
+LOCAL3000_DEMO_PLANNING_DATA | MAJOR | OPEN_DATA_COVERAGE. AtlasaucunetâcheWBSchargée;prévisioncoûtsabsente,exigencesindicateursindisponibles. Pasdedonnéesinventées,nidemutationsremote;parcoursDEMOcompletnonprouvé.
+
+PILOTAGE_SOURCE_COMMERCE_LEGACY_ZERO | MAJOR | CLOSED_SCOPED_SOURCE_ALIGNMENT_CHROME. Prospectslegacy→métriqueCommercecanonique,Chrome559500EUR. READsourceexigécôtéserveur,tests4/type/lintqualifiéPASS;drilldownretour/F5/codefinalàclore.
+PILOTAGE_AUDIT_UNKNOWN_AS_ZERO | MAJOR | CLOSED_SCOPED_UNKNOWN_DISPLAY_CHROME. Zéropourcentnonfondéretiré;Noncalculableetnombredossiers/causevisibles;aucunemoyenneinterquestionnairesinventée.
+PILOTAGE_GLOBAL_SCOPE_AND_EXPORT | MAJOR | OPEN. LesfiltreslegacyrapportsciblentlaregistremaisKPItransversestenantrestentglobaux;harmonisationdepérimètre/drilldown/permissionExportetsourcesincomplètesrequiseavantgate. Ne pascertifierPilotagecomplet.
+
+LOCAL3000_DEV_ROUTE_DISCOVERY | BLOCKER | MITIGATED_SCOPED_RESTART_PROVEN. Sourcesprésentesmais404sanscompilationroute;simpleévénementmtimehashinchangérétablitAPI/Pilotage. Lanceurdédiéoptionneltesté3cas/lint0/0etunrestartlive,F5session/559500conservés;pasframeworkglobalfixcertifié. Aucunecachesuppression/Auth/droitchangement. Reçu route-discovery20261103.
+PILOTAGE_DASHBOARD_NAVIGATION_TARGET | MAJOR | OPEN_INVENTORY. MenuPilotageTableaudebordpointeAccueil/dashboard;aucunpagerootPilotageexécutifidentifiée,modeDashboardlegacyexistedanscomposantmaisnonexposéetnoncertifié. Ne pasactivermaquetteouindicateurstronquésparurgence. ÀraccorderauseinPhaseAP0/BGolden/DPilotageseloncontrats.
+
+### Reprise du 3 novembre — écarts qualifiés
+- LOCAL3000_RH_OPERATIONAL_SCHEMA — MAJOR — OPEN_REQUIRED_SCHEMA. Troisressourceslisibles;Tempsapprouvés/Absencescapacitérequièrentun schéma compatible. Aucun calcul partiel/0de substitution. Diagnosticqualifiéprouvé,connexionmétierpositive3000nonrestaurée;pasdemigrationdistanteautoriséeici.
+- LOCAL3000_INTERNAL_SOURCE_NAVIGATION — MAJOR — CLOSED_SCOPED. DeuxancresPilotageprovoquaientrechargementcompletAuth;NextLinkcommeconsommateurscanoniques. Chromealler-retourCommerce559500etQualité4élémentsacquis. Unautreongletloader resteàqualifier;pasdegarantieglobaleAuth.
+- SHARED_LEGACY_SURFACE_GOLDEN — MAJOR — OPEN_CONFIRMED. Documents:projects/delivery/qualityenanglais,périmètrenonGolden;Finance/Pilotage:barres/filtres/actionslegacyetcontrastesombrerestentàcorrigerparfamille. Profil/abonnementdatesFRstrictesàcompléter.
+- RH_EXISTING_RUNTIME_RESTART — CLOSED_SCOPED — SERVICES_AND_SYNTHETIC_SESSION_RESTORED. Même3conteneurs/volumepréservés,Auth/REST/gateway/frontendHTTP200. NouvellepageChromeRHAuthinitial;pasdepreuveSESSIONencore. Aucunefixturerecréée.
+
+### Catalogue documentaire — 3 novembre
+- DOCUMENT_CATALOG_GOLDEN_SCOPE_FR_CATEGORY — MAJOR — CLOSED_SCOPED. Root/Bibliothèque/Modèles: périmètre et sélecteur Golden, FR/couleurs/identité/état vide prouvés. Six modes réutilisent le composant; cela ne certifie pas les trois autres modes ni la GED complète.
+- DOCUMENT_CATALOG_EXPORT_AUTHORIZATION — MAJOR REQUIRED — OPEN_SOURCE_CONFIRMED. DataExportMenu legacy ne reçoit pas une décision EXPORT distincte du READ. Raccorder le contrôle canonique existant, sans nouveau grant; prouver le refus Reader et le périmètre de l’export. Ne pas activer un export pour obtenir une preuve.
+- DOCUMENT_CATALOG_REMAINING_GOLDEN — MAJOR — OPEN. Détail modal/alertes/pagination/actions complètes, modes non échantillonnés et persistance des filtres non certifiés.
+- SHARED_RESULT_COUNT_FR_SINGULAR — MINOR — OPEN_SOURCE_CONFIRMED. formatGoldenResultCount affiche1résultats; corriger la formulation commune et vérifier un consommateur, sans replay métier.
+- LOCAL3000_COLD_ROUTE_COMPILATION — PENDING PERFORMANCE — OPEN_MEASURED. Premier accès Modèles17,6s dont17,4s compilationDEV, puisHTTP200. Précharger uniquement les routes du parcours avant démonstration; ne pas déclarer gate performance passé.
+
+### GED Export — contrôle repris 3 novembre
+- DOCUMENT_CATALOG_EXPORT_AUTHORIZATION — MAJOR REQUIRED — IN_PROGRESS_TECH_AND_POSITIVE_BROWSER. Autorité serveur existante raccordée,25testsPASS;CSV réel ouvert/comparé1ligne10colonnes;copiePNG/Expand observés. RefusReader/cross-tenant avec Authnormal encorePENDING REQUIRED:schéma GED absent du bancRH. Aucun grant ou fixture historique réactivé.
+- GED_MOBILE_TOOLBAR_CSV_CLIPPING — MAJOR — CLOSED_SCOPED. À390px,lienCSVprêt coupaitVueTableau/Cartes. Cause:conteneuractionsnonrepliable. flex-wrap au bonconteneur;contrôles désormaisdansviewport,preuveged-export-policy-390-dark-expanded-20261103.png.
+- SUBSCRIPTION_ACCOUNT_ADMIN_READ_MODEL — MAJOR — OPEN_OBSERVED. CompteFounder afficheNonconfiguré/not_configured alorsque preuveAdmin antérieureBusiness360activeversion2. Vérifier fraîcheur et sources;nepas conclure suppression/doublon de contrat sans audit,aucune mutation distante.
+
+### État consolidé GED / DEMO et inventaires
+- DOCUMENT_CATALOG_EXPORT_AUTHORIZATION — MAJOR REQUIRED — TECH_AND_POSITIVE_BROWSER_PASS_NEGATIVE_PENDING. Aucune certificationReader depuis Founder.
+- DEMO360_LOCAL_AUTH_PROVISIONING — PENDING EXTERNAL REQUIRED — Credentialmachineexpiré,config/signature locale absente. GOconditionnel officiel<=8hpour3acteurs obtenu,conditions non réunies,aucun tokenémis/acteurcréé. Restaurer configurationexistante vérifiable sansclénouvelle ni distant.
+- DEMO360_GED_SCHEMA_BOUNDARY — CLOSED_SCOPED_SERVER. Deux tables nouvelles READ-only;RLS/ACL vérifiés et13ensembles existants identiques. JeuDEMO/workflow/permissions d’acteurs restentPENDING.
+- DOCUMENT_SOURCE_MEMBER_CRUD_POLICY — MAJOR — OPEN_SOURCE_REVIEW. Schéma source local restauré possède policiesCRUDpourtoutmembership;elles n’ont pas été importées. Le catalogue localnouveau exposeSELECTavecREADcanonique seulement. Recette des workflows/approbationsGED à définir,aucune modification distante effectuée.
+- SHARED_RESULT_COUNT_FR_SINGULAR — MINOR — CLOSED_SCOPED_CHROME. Fonction commune corrigée;1résultat sur1 réellement observé,Goldenlint0/0,typesfinalPASS. Pas derejeuworkflow.
+- GOLDEN_DYNAMIC_SUBVIEW_INVENTORY — MAJOR REQUIRED — OPEN_INITIAL_SOURCE_INVENTORY.105pages détectées,125lignesdont20sous-vuesdocumentaires et721imports;les sous-vuesdynamiques restantes,table/form/chartdétails et recettesparroute restentà compléter.
+
+### Master V2 — causes partagées et contrôles réels
+- G1_HEADER_HELP_PLACEMENT — MAJOR — SOURCE_MIGRATED_BROWSER_PENDING.26occurrencesdans23composants,dont10propshelpimplicites.18fichiersmigrésversguidanceinlinecommun.5testsAST/typesG1/lint23fichiers0/0acquis;0routepostdeltacertifiée. Ne pasdéclarerfamillePASS.
+- GED_COPY_READ_EXPORT_CONFLATION — MAJOR — TECH_PASS_BROWSER_PENDING. V2exigeCopierconsultatifREAD;callbackfreshREADdistinctCSV/Excel/PDFEXPORT.10testsPASS;Readernormal/cross-tenantencorePENDING.
+- SHARED_BUSINESS_BADGE_CATEGORY_PROPS — MAJOR — SOURCE_FIXED_BROWSER_PENDING. AncienwrapperP6BusinessBadge.P6SemanticBadgeignoraitcategory/categoryValue(diagnosticTS2322). Réexportexactcanonique,aucune autre palette;recetteCommerceTypeDevis/Commande/Contratrequise.
+- COSTING_BIGINT_TARGET_COMPATIBILITY — MAJOR — CLOSED_SCOPED_TECH. Literal10n rejetéES2017;BigInt(10)préservecalculentierexact.6testscostingettypesG1PASS,sanstsconfigchange;aucunFXfonctionnelcertifié.
+- RH_RESOURCE_COUNT_SCOPE — CLOSED_READ_DIAGNOSIS.171=tenantQA A;2=tenantQA B;173=touslesdeux. Aucuneperte/duplicationdémontrée,nidesuppression.
+- CHROME_RELOAD_DEBUGGER_STABILITY — PENDING EXTERNAL REQUIRED — OPEN.4contrôlesréelsPASSaprèsswitchChrome3→4puisdébogueurdétachéaprèsF5;fallbacknatifabandonnéàétatincohérent. Ne pasdéduireunPASSF5niutiliserunecapturehorsciblecommepréuve.
+
+## Founder V3 — preuve bornée du 3 novembre 2026
+- SUBSCRIPTION_ACCOUNT_ADMIN_READ_MODEL — CLOSED_SCOPED_BROWSER. AncienRPCcapacitésansligne:lectureRLSnormale deplatform_subscriptions/current etversionexacte,refusRPCnoncontourné;Business360v2/399annual,bénéficesetmodulesFRobservés.
+- SUBSCRIPTION_DUPLICATE_PUBLIC_CATALOG — CLOSED_SCOPED_SERVER_BROWSER.3versionsouvertesparoffre,dontDRAFTfuture,clefsReactrépétées. RPCapprouvéeversionapplicable+adaptateurscommuns,pasdedéduplicationcosmétique ni changementdescontrats.
+- ACCOUNT_SUBVIEW_SECOND_TAB_BAR — CLOSED_SCOPED_BROWSER.4choixGoldencompactsurbarreCompte,4contenus/clavier/6formats/F5.
+- SUBSCRIPTION_COMPARISON_CAPABILITY_SOURCE — MAJOR OPEN. Anciencomparatif utiliseencore scopes etbénéficestextuelspourcertainescapacités;sourcecanonicalfeature/availability àraccorder,nepasinterpréterles — commeabscencede capacitécertifiée.
+- G1_HEADER_HELP_PLACEMENT — IN_PROGRESS_SCOPED_BROWSER.5routesobservées,Projet/Compte6formats;autresconsommateursetvocabulairetechniqueguidesencoreouverts.
+- SHARED_BUSINESS_BADGE_CATEGORY_PROPS — IN_PROGRESS_SCOPED_BROWSER.15consommateurs/31occurrencesimportwrapper,5rendu-testsPASS;3typesréelsCommerceobservésvia1composant.14consommateursrestantsnoncertifiés.
+- CHROME_RELOAD_DEBUGGER_STABILITY — RESOLVED_SCOPED_CHROME5. F5Compteetnavigationréellespassent;aucunegarantiepermanentededisponibilitéextrapolée.
+
+
+### Qualification finale des captures du delta Compte — 03/11/2026
+La primitive de capture renvoie du JPEG, parfois avant la peinture du nouveau viewport lors d’actions trop rapprochées. Cinq anciennes images ont été requalifiées non probantes pour leur résolution; leurs données métier ne sont pas invalidées. Treize captures définitives, prises après observation de l’état, contrôlent le rapport de dimensions et le thème réel: six pour le sélecteur Compte, six pour le catalogue et une pour le cycle annuel. Source: `qa-20261014/v3-confirmed-browser-captures-20261103.json`. Utiliser les fichiers `*-confirmed-*.jpg`; ne pas reprendre les anciens PNG de ces cinq cas. Aucun autre PASS ni freeze modifié. Typecheck final et lint des neuf fichiers du delta: exit0. Index maître:142preuves. Suite exacte dans PROGRAM_STATE, sans réapplication du SQL déjà autorisé/exécuté.
+
+## V4 — Abonnements vertical slice
+- SUBSCRIPTION_COMPARISON_CAPABILITY_SOURCE — MAJOR — SERVER_FIXED_BROWSER_PENDING. Anciennes inférences legacy retirées;projection33features publiée après GO exact, données historiques/RLS/ACL préservées. Coches/états/couverture/exports etGolden navigateur requis.
+- SUBSCRIPTION_USAGE_LEGACY_PROJECTION — MAJOR — SOURCE_FIXED_BROWSER_SCOPED. Vuecanonique existe;ancienne inférence de sourceabsente retirée. Raccord role Owner/Admin normal,50/5/0/45 observés sousFounder. RefusReader/cross-tenant normaux etconsommateursrestants àprouver.
+- SUBSCRIPTION_ACCOUNT_FULL_VERTICAL_SLICE — MAJOR OPEN.4sous-vues;historique/facturation réellement connectés,actions sensibles autorisées,multirôle/tenant,matrice complète etGolden final restent requis. AucunABONNEMENTS_GOLDEN_PASS.
+- GOLDEN_EMPTY_TABLE_HORIZONTAL_MESSAGE — SOURCE_FIXED_BROWSER_SCOPED. Texte vide centré hors viewport remplacé àla primitive;visible390pxdansCompte. Autres consommateurs impactés àéchantillonner.
+- GOLDEN_NATIVE_DARK_CONTROLS — SOURCE_FIXED_BROWSER_SCOPED. Color-scheme suit le thème explicite;échantillons consommateurs àterminer.
+- CHROME_V4_INPUT_STABILITY — PENDING EXTERNAL/DIAGNOSIS. InterruptionCDP d’entrée etretour de sous-vue pendantHMR;F5normal rétablit navigation/compteurs. Cause indépendante noncertifiée;pasdecontournementAuth/MFA.
+
+## V5 — écarts restants et frontières de preuves
+- AUTHGUARD_SURFACE_RETENTION — BLOCKED_LOCAL_CANDIDATE_ONLY.6301nonintégré:portailsbodyhorshidden/inert. Vaultmémoireisolé14testsPASS,nulleintégrationoupermission. Ne bloque pas les autres lots.
+- ACCOUNT_FORM_AND_ACTIONS — BROWSER_PASS_SCOPED.6formats/2thèmes/validationvide/abandoncanonique sans mutation. Revalidation temporaire et rôles normaux restent ouverts.
+- ACCOUNT_COLUMN_FILTER_CANONICAL — TECH_PASS_BROWSER_PENDING. ContratréelP6ColumnFilteravecdateISOetmultisélection;pasdeprimitivelocale. Typecheck0aprèsadaptation.
+- ACCOUNT_COPY_IMAGE — PENDING. Copier créeuneimage;readTextvide n’estpaspreuve d’échec ou de succès. ContrôlerlepayloadPNGoufallbackréel sansaccèschrome://downloads.
+- SUBSCRIPTION_COMPARISON_CAPABILITY_SOURCE — CLOSED_SCOPED_DATA_CSV.33lignes/4offresUI/CSV/sourcecomparées. PagecomplèteetautresrôlesencoreNOT_READY.
+- ACCOUNT_FULL_GATE — NOT_READY. Droitsnormaux,multitenant,workflowsR/W/APPROVE/EXPORTsansmutationdistantenonautorisée,revalidationetconsommateurspartagésrestentàprouver. Ne pasextrapolerles6capturesformulaireàtouteslessous-vues.
+
+- RH_REFERENCE_HOMONYMS_V5 — SOURCE_FIXED_BROWSER_SCOPED. Codes canoniques dans5listes/2formulaires;8placeholdersFR;échantillons1280/390deuxthèmes.768/1440etautresconsommateursouverts. AucunCRUDrejoué.
+- RH_CREATE_BASE_CONTEXT_UNKNOWN — OPEN_REVIEW. Avant saisie, contexteaffiche3Nonrenseigné. Déterminer uneprésentation conditionnelle utile sans inventerunrythme.
+- ACCOUNT_COLUMN_FILTER_CANONICAL — BROWSER_PASS_SCOPED_EMPTY_DATA. Bounds390/1280,intervalleFR→ISO,Reset/Échap/focus;preuvepopuléeetReaderrequise.
+
+- RH_INVALID_DATE_ISOLATED_DISCARD_V6 — FIXED_BROWSER_SCOPED. Reproduit31/02/2026seule,Annulersansconfirmation. ScopecommunGoldenraccordé;consommateurs16formulairesRH+P6BusinessFormrépertoriés,échantillonsrestantsouverts.
+- RH_CONTRACT_PREVIEW_EMPTY_V6 — FIXED_BROWSER_SCOPED. Instructionbase/deviseàcompléter;zéroexplicitepréservé;pasFXPASS.
+- RH_ASSIGNMENT_FORM_LEGACY_V6 — SOURCE_FIXED_BROWSER_PENDING. CadreGolden/datesFR;payload,permissionsetconcurrenceinchangés.
+
+
+## V7 — formulaires, références et validation commune, 4 novembre 2026
+
+Décision d’absence : cadre/footer Golden, motif protégé à Annuler/Fermer/Échap, Continuer conserve et Abandon ferme ; six captures 390/768/1440 clair/sombre qualifiées. Une image 675×900 antérieure à la peinture du viewport est exclue. Aucune décision soumise.
+
+Référentiels : familles et consommateurs français issus d’un dictionnaire commun, dates d’exception et historique FR ; relations rendues avec les noms/codes déjà autorisés. Le changement de catégorie protège la date invalide et l’abandon la remet à zéro. Onboarding : même protection observée sans sauvegarde.
+
+Défaut supplémentaire reproduit : Enregistrer le brouillon restait actif face à une date invalide, alors que la soumission principale était bloquée. ResourceFormShell fournit désormais la même validité aux actions secondaires ; les deux boutons sont inactifs. Le DatePicker affiche son erreur existante et la relie par ARIA. Les valeurs canoniques et RPC restent inchangées ; date initiale du brouillon d’absence toujours 03/11/2026 après abandon.
+
+Typecheck ciblé final PASS (76887) ; quatre sources de cadre 0/0 ; trois sources validation/date 0/0 ; Architecture dette 3 erreurs/3 avertissements et deux anciens formulaires 28/3, sans nouveau diagnostic. Diff ciblé PASS ; build final non lancé. Gate source Golden : 5/6, trois constats Compte ouverts, aucun Golden PASS global. F5 sur brouillon invalide conserve l’écran, mais aucun avertissement natif n’a été observé : ce cas reste non certifié.
+
+FX : objets monétaires et plan Finance absents du banc. Deux candidats locaux pour un tenant synthétique distinct sont préparés et soumis à GO ; non exécutés et rollback nouveau non testé. Aucun droit historique, secret, utilisateur Auth, ressource QA A/B, NOVA, QA3002 ou distant modifié. AuthGuard42ea inchangé. Contrat de composition, aide en deux temps, Mes analyses DESIGN_ONLY et cartographie code consolidés sans implémentation parallèle.
+
+Preuve : rh-v7-forms-browser-proof-20261104.json ; captures : rh-v7-capture-manifest-20261104.json. RH/Golden/L12 restent NOT_READY. NEXT_EXACT_ACTION dans PROGRAM_STATE ; continuer les consommateurs indépendants.
+
+
+## V8 — GO reçu, préflight FX arrêté, aucun SQL persistant
+
+Le GO conditionnel du 04/11/2026 est reçu pour les deux SHA exacts V7. Backend local Docker Desktop, label et base vérifiés ; schéma, fonctions monétaires et tenant QA FX V7 initialement absents. Les essais transactionnels échouent sur canonical_access_grants_permission_key_fkey : EXPORT n’existe pas dans le registre canonique. Le candidat préparé était incorrect sur ce point. Aucun schéma seul, tenant, plan, entitlement, membership ou grant n’a été conservé. QA A/B restent à 171/2 ressources. Le rollback manuel et l’idempotence n’ont pas été atteints ; ne pas les marquer PASS. Un snapshot après échec est sauvegardé, sans le faire passer pour une empreinte avant/après de l’essai.
+
+Révision préparée seulement : fx-v8-isolated-tenant-forward-20261104.sql, SHA9a2ea31ee0522a4570f15d5fe30685e04181778ca844a01bd4e64d14876d3e62. Trois refus invalides deviennent SHARE, permission canonique existante ; contrôle applicatif EXPORT séparé, aucun nouveau droit d’export. L’ancien candidat et son hash restent inchangés. Nouveau GO ciblé demandé car le seed change ; aucune exécution V8 autorisée par le GO V7.
+
+Suivi V7 désormais consigné : Reset partagé remet à zéro la date invalide et le focus, 4→2→4 lignes ; quatre tests helper homonymes PASS ; typecheck95212 et lint35935 PASS ; contrôles brouillon Entretiens, Candidature, Catalogue/Validation compétences sans mutation. Recrutement : KPI, périmètre puis sélecteur, descriptions compactes. Preuves bornées ; tous formats, rôles et consommateurs restent à clore.
+
+Le dernier contrôle navigateur a été rejeté par la revue automatique faute de capacité d’usage : reset du viewport et marquage de l’onglet non exécutés. Pas de contournement. Vérifier de nouveau l’intégration officielle avant recette. L’IAB Founder3000 avait atteint la connexion normale ; aucun login ni JWT artificiel créé.
+
+RH/Golden/DEMO/L12 NOT_READY. Voir PROGRAM_STATE pour reprise exacte et rh-fx-v8-preflight-stop-receipt-20261104.json pour le blocage. Continuer les travaux indépendants, ne pas réexécuter le candidat V7 et ne pas appliquer partiellement.
+
+## V9 — reprise du 10 novembre 2026
+
+FX V8 bloqué après l’échec de la suppression du tenant. Quarantaine V9 préparée et non exécutée. Essai annulé soumis à GO spécifique après refus automatique. La recette exhaustive des routes RH, les rôles et les exports restent ouverts.
+
+Sur Writer QA A, les registres Entretiens et Onboarding lient encore Copier à l’autorisation Exporter. Vérifier la politique canonique de copie en consultation et le refus d’export séparé avant clôture des gates.
+
+## V10 et V10.1 — reprise Founder du 10 novembre 2026
+
+3000 présente une dérive de schéma RH. Les lectures de compatibilité sont codées, avec capacité nette et liens non déductibles explicitement inconnus. Les quatre routes impactées restent NOT_READY dans la matrice existante.
+
+Voir [FOUNDER_V10_RESUME_20261110.md](FOUNDER_V10_RESUME_20261110.md).
+
+
+V10.3 : inventaire source dans la matrice existante. Qualification par sous-vue, consommateur et action, puis preuve navigateur encore requises.
+
+### Reprise locale V10.3 — validation et recette à poursuivre
+
+La fixture Projet ne bloque plus le typecheck global. Qualité → Actions et le parcours de création Ressources ont des preuves bornées. Les sources distantes manquantes de Temps et Compétences, la recette navigateur Affectations, les autres consommateurs et les refus Reader/tenant restent ouverts. Voir FOUNDER_V10_RESUME_20261110.md. Aucun verdict global requalifié.
+
+### Continuation V10.3 — ordre du header et formulaires RH
+
+Affectations, brouillon Absences, envoi et création Sites ont des preuves bornées. Annulation pour une autre ressource requiert un acteur déjà habilité ; le scénario reste soumis. Justificatif réel, Reader et recette exhaustive du nouveau header et des autres consommateurs restent ouverts. Voir FOUNDER_V10_RESUME_20261110.md.
+
+### V18 — Qualité Atlas, reprise des projections
+
+Les deux wrappers publics Projet et Exigences et leurs deux maîtres privés sont absents de Founder. Les 18 relations et 140 colonnes historiques attendues, les 10 clés UUID, le garde Projet et l’instantané des jalons sont confirmés dans le catalogue. Le candidat `candidates/P6ONE_V18_ATLAS_QUALITY_READ_PROJECTIONS_DRY_RUN.sql` réunit les lectures canoniques, sans commandes métier. Le préflight refuse les objets préexistants et la dernière instruction est `ROLLBACK`. Tester les deux contrats, les refus de lecture et intertenant ainsi que le retrait des objets dans le clone jetable V19. Toute activation hors du clone requiert un GO distinct.
+
+### V19 — Atlas, essai clone et procédure de mise en service
+
+Le candidat de lecture a passé les assertions SQL sur PostgreSQL 17.6 avec des données et acteurs SQL synthétiques. Les deux projections, les contrôles de périmètre et le retrait des objets après ROLLBACK sont prouvés. L’adaptateur local de décision ne constitue pas une preuve du parcours Auth, de la politique effective Founder ni de la visibilité par PostgREST. La fiche Qualité Founder reste BLOCKED.
+
+Procédure à préparer avant le GO distant. Répliquer uniquement le schéma approuvé et les migrations compatibles dans un environnement isolé authentifiable. Rejouer la création temporaire puis confirmer avec les sessions normales les états READ autorisé, WRITE refusé, hors tenant et anonyme, y compris les réponses de PostgREST et le formulaire Qualité. Capturer les signatures, ACL et empreintes avant/après. Comparer la version de schéma et les dépendances au catalogue cible et préparer le retour applicatif en conservant toutes les données ajoutées. Demander ensuite un GO spécifique désignant la cible, l’empreinte du paquet, les objets et la fenêtre. Aucune étape d’application distante n’a été exécutée.
+
+### V20 — Conditions de recette après intégration
+
+Finance passe les assertions PostgreSQL de période, d’identité, de concurrence et d’audit sur clone jetable. La recette avec les rôles Writer et Reader attend un banc synthétique équipé du schéma Finance et de son autorité normale. L’éditeur Notes de frais attend aussi une recette d’échec en cours de sauvegarde.
+
+Le prochain clone Atlas doit exposer Auth et PostgREST sur des interfaces locales avec des acteurs de recette et sans données historiques. Le précédent clone PG était volontairement hors réseau. Le backend Founder reste bloqué sur les projections. La GED attend un fichier synthétique et un stockage local gouverné pour valider publication et téléchargement. La consultation directe des statuts documentaires reste indépendante de l’inférence. L’IA attend un fournisseur et un dépôt de réservation/règlement autorisés. DEMO 360 attend la configuration de provisionnement des deux tenants et la preuve de leurs parcours.
+
+### V21 — Preuves et dépendances restantes
+
+Le pointage Writer est démontré, avec une création auditée après F5. Les contrôles approbateur, refus, réactivation et responsive authentifié exhaustif restent requis. Le contrat de graphiques est vérifié sur la CSS réelle en navigateur isolé. Les six vues Finance ont été observées sous Founder sans sauvegarde. Atlas, Finance, GED, IA et DEMO conservent les prérequis V20.
+
+### V21 — Suite Golden, décisions Temps et catalogue GED
+
+Qualité, Commerce et Projet attendent la recette du DOM et des interactions dans un onglet Founder authentifié. QA Temps attend une ligne soumise par une autre ressource, un acteur habilité et la preuve F5/audit pour valider les décisions. La réactivation reste à recetter. GED attend la preuve avec un acteur READ, un acteur EXPORT et un fichier synthétique dans un stockage autorisé. Atlas Auth/PostgREST, Finance, IA et DEMO 360 conservent les prérequis V21.
+
+### V21 — Réactivation Temps et éditeurs Pilotage
+
+La réactivation Temps est prouvée par le Writer. Il reste à soumettre un pointage sous une ressource indépendante et à tester les décisions avec l’acteur habilité. Les éditeurs Pilotage attendent Chrome Founder et un banc synthétique pour sauvegarde et archivage. Le chantier Golden Projet 360 reste à traiter. Les prérequis Atlas, Finance, GED, IA et DEMO restent ouverts.
+
+### V22 / V22.1 — Certificats et dépendances
+
+La modification du pointage QA est prouvée avec audit. La ligne indépendante historique était déjà validée. Les lectures Founder et l’état NOVA restent à vérifier dans une session normale accessible à Chrome. Les sauvegardes Finance et Pilotage exigent des bancs compatibles. Le vrai stockage GED, le service IA autorisé et le canal de provisionnement des deux tenants DEMO restent requis. Les corrections locales de la provenance des rapports et du périmètre des notes de frais restent acquises.
+
+### V23 — Recette authentifiée et bancs métier
+
+Les lectures et workflows V23 sont intégrés, avec contrôles techniques. La connexion locale répond, mais la fenêtre Chrome n’a pas fourni de page authentifiée exploitable. Vérifier la visibilité NOVA avant de conclure sur ses données. Les décisions RH indépendantes, les écritures Finance/Pilotage, le stockage et la publication GED, l’inférence IA et le provisionnement DEMO restent ouverts.
+
+### V24 — Frontend historique, Chrome, Assistant et DEMO
+
+QA3002 conserve la chaîne NOVA dans sa base locale. Le frontend historique ne répond pas et aucune session Founder autorisée à ouvrir NOVA n’a été observée. Le rattachement Chrome a échoué avant la recette des nouveaux parcours. L’inférence attend un service autorisé et sa configuration. DEMO_NOT_PROVISIONED sur 3003. Rétablir le canal de provisionnement local officiel puis vérifier les acteurs en session normale. Les prérequis Finance, GED, RH et Atlas restent ouverts.
+
+### V25 — QA Founder et banc synthétique dédié
+
+Commandes est PARTIAL. Recherche et ouverture Chrome observées. F5 après correction, lecture hors première page et quatre autres destinations restent à recetter. Projet–Finance et alertes RH ont des preuves techniques. 3003 présente 19 dépendances absentes sur 34. Le catalogue QA3002 contient les objets avec deux anciens registres sans RLS et deux écarts Temps. Banc dédié et paquet DDL canonique soumis à GO.
+
+### V25 — Socle local créé, accès métier fermé
+
+Le banc dédié contient 101 tables et 8 vues après rollback et application des deux lots. Quatre RPC et trois colonnes restent à compléter parmi les contrats suivis. Les accès applicatifs restent fermés en attendant l’autorité canonique et les politiques tenant. Le GO de provisionnement reste distinct. La recette Chrome F5 et le PDF Portefeuille restent à faire.
+
+### V25.1 — Contrats suivis présents, accès et provisionnement bloqués
+
+Les sept écarts structurels suivis sont levés. Le contrat Temps avec devise est installé. Restent les dépendances du moteur Audit, les politiques tenant effectives, les privilèges Data API, la passerelle Auth et REST isolée, les essais en session normale et la restauration du provisionnement. L’instance 3004 reste arrêtée. Le GO conditionnel est enregistré. La recette Chrome du lien Projet 360 et des formulaires Profil est en attente.
+
+### V25.2 — Banc interne prêt aux contrôles de droits métier
+
+Les gardes Audit et les politiques de cinq tables sont installés. Les services Auth et REST répondent sans port publié. L’exposition Data API minimale par workflow, les refus en session normale, l’export, le stockage GED et la passerelle restent à valider. Le rejeu de sauvegarde du banc vide passe. Le rejeu du provisionnement des acteurs et des scénarios reste à faire. La recette Chrome a été bloquée par le rattachement et l’URL de la fenêtre.
+
+### V25.3 — Connexion locale disponible et workflows à raccorder
+
+Le contexte Data API et les refus croisés sur le clone passent. Le frontend 3004 rend la connexion. La phase A métier reste bloquée par les RPC Commerce absents, les droits des RPC Projet/RH et des périodes Finance, ainsi que Storage et l’export GED. Les deux tenants, six comptes et douze scénarios restent à provisionner dans le banc durable.
+
+### V25.4 — Préflight Commerce, Projet et Finance
+
+Les droits minimaux Commerce et Projet sont installés et 46 contrôles REST/Auth passent avec les identités temporaires. Le handover positif reste ouvert. Finance a neuf contrôles de période sur clone. La projection du frontend, les droits durables Finance, Temps, le stockage privé GED, EXPORT et la recette de provisionnement restent ouverts. Les scénarios et la certification restent en attente.
+
+### V27 — Recette 3000 et préparation de l’enrichissement
+
+Liaison Chrome interrompue et /login sans réponse HTTP après le build alors que le port écoute. Reprendre la recette des modifications sur la session Founder. Confirmer les accès des acteurs Reader, Writer, Approver et Admin sur leur organisation. Les huit assertions des deux suites historiques élargies restent ouvertes. La localisation complète FR/EN, les écritures E2E, l’isolation sur les sessions réelles, la certification et la release restent ouvertes.
+
+Préparation du GO d’enrichissement. Les trois identifiants ci-dessous proviennent du provisionnement canonique V18. Confirmer leur correspondance avec la lecture autorisée de 3000 et l’inventaire des objets existants avant soumission d’un GO d’écriture.
+
+| Organisation | Slug canonique | Identifiant V18 |
+| --- | --- | --- |
+| ASTERIA INDUSTRIES | asteria-industries | a5700000-0000-4000-8000-000000000001 |
+| NEXA CONSEIL | nexa-conseil | a5700000-0000-4000-8000-000000000002 |
+| ORION FREELANCE | orion-freelance | a5700000-0000-4000-8000-000000000003 |
+
+Proposition à confirmer après inventaire. Au plus un parcours synthétique par tenant et seulement les objets manquants accessibles selon l’offre et les habilitations existantes. Plafond par tenant de 1 client, 1 contact, 1 opportunité, 1 devis, 1 commande, 1 projet, 1 ressource de recette, 2 compétences, 1 affectation, 2 saisies de temps, 1 risque, 1 audit, 1 action, 1 période de budget et coûts, 1 facture, 1 encaissement et 1 document. Utiliser les commandes canoniques avec Writer et l’acteur habilité distinct pour l’approbation, plus relecture Reader et contrôle Admin. Vérifier le compteur avant/après, les références du lot, l’audit et les refus croisés. Avant écritures, définir l’annulation métier inverse pour chaque objet créé et vérifier qu’aucun objet hors lot ne dépend de lui. Toute étape sans retour arrière éprouvé reste hors du premier GO. L’inventaire live et les plafonds proposés ne constituent pas une autorisation d’écriture.

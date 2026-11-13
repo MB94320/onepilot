@@ -1,0 +1,72 @@
+// Windows can briefly refuse reads of Webpack output during recompilation.
+// Scope recovery to the Founder worker and its generated JS/manifest files.
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { syncBuiltinESMExports } = require('node:module');
+
+const delays = [25, 75, 200, 500];
+const transient = new Set(['UNKNOWN', 'EBUSY', 'EPERM']);
+
+function artifactType(file, root) {
+  if (typeof file !== 'string') return;
+  const relative = path.relative(root, path.resolve(file)).replaceAll('\\', '/');
+  if (/^server\/(?:app\/.+_client-reference-manifest\.js|(?:.+\/)?[\w-]+manifest\.json)$/.test(relative)
+    || /^[\w-]+manifest\.json$/.test(relative)) return 'manifest';
+  if (/^static\/chunks\/.+\.js$/.test(relative)) return 'chunk';
+}
+
+function protectArtifactReads(read, root, wait) {
+  return function readArtifact(file, ...options) {
+    const kind = artifactType(file, root);
+    if (!kind) return read(file, ...options);
+
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const result = read(file, ...options);
+        if (result.length > 0 || attempt === delays.length) return result;
+      } catch (error) {
+        if (attempt === delays.length || !transient.has(error?.code)) throw error;
+      }
+      wait(delays[attempt]);
+    }
+  };
+}
+
+// Webpack's callback-based emitter normally rewrites assets in place. Publish
+// complete bytes instead so request and HMR readers never open a truncated file.
+function publishArtifactWrites(write, rename, remove, root, wait) {
+  return function writeArtifact(file, data, ...args) {
+    if (!artifactType(file, root) || args.length !== 1 || !Buffer.isBuffer(data)) {
+      return write(file, data, ...args);
+    }
+    const [callback] = args;
+    const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
+    const finish = error => remove(temporary, () => callback(error));
+    function publish(attempt) {
+      rename(temporary, file, error => {
+        if (!error) return callback(null);
+        if (attempt === delays.length || !transient.has(error.code)) return finish(error);
+        wait(() => publish(attempt + 1), delays[attempt]);
+      });
+    }
+    function writeTemporary(attempt) {
+      write(temporary, data, error => {
+        if (!error) return publish(0);
+        if (attempt === delays.length || !transient.has(error.code)) return finish(error);
+        wait(() => writeTemporary(attempt + 1), delays[attempt]);
+      });
+    }
+    writeTemporary(0);
+  };
+}
+
+if (process.platform === 'win32' && process.env.P6ONE_FOUNDER_DEV === '1') {
+  const waitCell = new Int32Array(new SharedArrayBuffer(4));
+  const root = path.join(__dirname, '..', '.next-founder-dev', 'dev');
+  fs.readFileSync = protectArtifactReads(fs.readFileSync, root, ms => Atomics.wait(waitCell, 0, 0, ms));
+  fs.writeFile = publishArtifactWrites(fs.writeFile, fs.rename, fs.unlink, root, setTimeout);
+  syncBuiltinESMExports();
+}
+
+module.exports = {protectArtifactReads,publishArtifactWrites};

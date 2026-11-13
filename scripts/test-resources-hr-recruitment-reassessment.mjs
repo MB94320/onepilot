@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {createHash,randomUUID} from 'node:crypto';
+import {readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {join} from 'node:path';
+import {target,project,sql} from './resources-hr-runtime.mjs';
+import {fixtures,login} from './resources-hr-fixtures.mjs';
+const hash=createHash('sha256').update(readFileSync('supabase/migrations/20261025133331_p6one_resources_hr_recruitment_workflow.sql')).digest('hex');
+const file=join(project,'recruitment-reassessment-proof.json'),old=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):null;
+if(old?.status==='PASS'&&old.hash===hash){console.log('RH_RECRUITMENT_REASSESSMENT_REUSED_NO_DELTA');process.exit(0);}
+const proof={target,hash,status:'NOT_READY',checks:[]};let stage='target';
+const persist=()=>writeFileSync(file,JSON.stringify({...proof,stage}),{mode:0o600}),check=name=>{proof.checks.push(name);persist();};
+const ok=result=>{if(result.error)throw Error('RH_REASSESSMENT_'+(/^[A-Z0-9]{5,12}$/.test(result.error.code)?result.error.code:'FAILED'));return result.data;};
+try{
+ assert.equal(sql('SELECT current_database()'),target);const f=fixtures(),base=JSON.parse(readFileSync(join(project,'recruitment-proof.json'),'utf8'));
+ assert.equal(base.status,'PASS');
+ const [writer,authority]=await Promise.all([login('writer'),login('platform')]);
+ const cmd=(actor,id,version,command,values,kind='application')=>actor.client.rpc('p6one_hr_recruitment_command',{p_organization_id:f.tenantA,p_kind:kind,p_id:id,p_expected_version:version,p_command:command,p_values:values});
+ let req=ok(await writer.client.from('hr_recruitment_requisitions').select('id,status,version').eq('id',base.ids.req).single());
+ if(req.status==='on_hold')req=ok(await cmd(writer,req.id,req.version,'open',{reason:'Reprise des branches synthétiques de réévaluation'},'requisition'));assert.equal(req.status,'open');
+ const create=async(name)=>ok(await cmd(writer,randomUUID(),null,'create',{requisition_id:req.id,candidate_name:name,candidate_email:null,source:'Recette locale de branches de reprise'}));
+ const evalStep=async(app,actor,gate,verdict='go')=>ok(await cmd(actor,app.id,app.version,'evaluate',{gate,verdict,reason:'Évaluation synthétique : '+gate,evidence_reference:'CR synthétique local '+gate}));
+ stage='same_actor';let app=await create('Candidature synthétique · indépendance');
+ for(const gate of ['prequalification','technical_1','technical_2','hr_interview'])app=await evalStep(app,writer,gate);
+ assert.ok((await cmd(authority,app.id,app.version,'decide',{verdict:'go',reason:'Tentative avec un seul évaluateur'})).error);check('SINGLE_EVALUATOR_COLLEGIATE_GO_DENIED');
+ app=ok(await cmd(authority,app.id,app.version,'reassess',{gate:'hr_interview',reason:'Réaffectation explicite de l’entretien RH à une autorité indépendante'}));assert.equal(app.stage,'technical_2');check('TARGETED_REASSESSMENT_EXACT_STAGE');
+ app=await evalStep(app,authority,'hr_interview');
+ app=ok(await cmd(authority,app.id,app.version,'decide',{verdict:'go',reason:'Contributions métier et RH désormais distinctes'}));assert.equal(app.stage,'selected');check('INDEPENDENCE_RECOVERY_GO');
+ app=ok(await cmd(authority,app.id,app.version,'offer',{reference:'Offre de test interne',reason:'Aucun envoi externe'}));
+ app=ok(await cmd(writer,app.id,app.version,'offer_response',{verdict:'refused',reference:'Refus fictif documenté',reason:'Branche de refus synthétique'}));assert.equal(app.stage,'offer_refused');check('OFFER_REFUSAL_TERMINAL');
+ assert.ok((await cmd(authority,app.id,app.version,'decide',{verdict:'go',reason:'Parcours fermé'})).error);check('OFFER_REFUSAL_CANNOT_REOPEN_SILENTLY');
+ stage='stale_go';let current=await create('Candidature synthétique · avis historique');
+ current=await evalStep(current,writer,'prequalification');current=await evalStep(current,authority,'technical_1');current=await evalStep(current,writer,'technical_2');current=await evalStep(current,writer,'hr_interview');
+ current=ok(await cmd(authority,current.id,current.version,'decide',{verdict:'go',reason:'Premier avis indépendant synthétique'}));
+ current=ok(await cmd(authority,current.id,current.version,'reassess',{gate:'technical_1',reason:'Un nouvel élément technique impose une reprise ciblée'}));assert.equal(current.decision,null);assert.equal(current.decided_by,null);check('REASSESSMENT_CLEARS_CURRENT_DECISION_KEEPS_AUDIT');
+ current=await evalStep(current,authority,'technical_1','reserve');
+ assert.ok((await cmd(authority,current.id,current.version,'decide',{verdict:'go',reason:'Ancien GO insuffisant'})).error);check('LATEST_RESERVE_BLOCKS_HISTORICAL_GO_REPLAY');
+ current=await evalStep(current,authority,'technical_1');current=await evalStep(current,writer,'technical_2');current=await evalStep(current,writer,'hr_interview');
+ current=ok(await cmd(authority,current.id,current.version,'decide',{verdict:'go',reason:'Nouvelle séquence complète documentée'}));assert.equal(current.stage,'selected');check('COMPLETE_REASSESSMENT_RECOVERY');
+ current=ok(await cmd(writer,current.id,current.version,'withdraw',{reason:'Fin du scénario synthétique sans proposition réelle'}));
+ proof.status='PASS';proof.baseProof='recruitment-proof.json:39 controls retained; only affected decision/recovery paths replayed here';persist();console.log(JSON.stringify({status:proof.status,checks:proof.checks.length,target}));
+}catch(error){persist();console.error(JSON.stringify({stage,checks:proof.checks.length,code:/^[A-Z0-9_]+$/.test(error.message)?error.message:'RH_REASSESSMENT_NOT_CONFIRMED'}));process.exitCode=1;}

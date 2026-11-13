@@ -1,2 +1,2 @@
-import { UnifiedModulePage } from "@/components/platform/UnifiedModulePage";
-export default function QualityDocumentsPage({ params }: { params: Promise<{ orgId: string }> }) { return <UnifiedModulePage params={params} mode="qualityDocuments" />; }
+import QualityDocumentsWorkspace from "@/components/quality/QualityDocumentsWorkspace";
+export default function QualityDocumentsPage({ params }: { params: Promise<{ orgId: string }> }) { return <QualityDocumentsWorkspace params={params} />; }

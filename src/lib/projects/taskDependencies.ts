@@ -1,0 +1,34 @@
+export type TaskDependencyParameters={dependency_type?:string;lag_days?:number;is_critical?:boolean};
+export type TaskDependencyInput=string|({predecessor_task_id:string}&TaskDependencyParameters);
+export type TaskDependencyBaseline={id:string;predecessor_task_id:string;dependency_type:string;lag_days:number;is_critical:boolean};
+export const taskDependencyTypes=[{value:'FS',label:'Fin → Début'},{value:'SS',label:'Début → Début'},{value:'FF',label:'Fin → Fin'},{value:'SF',label:'Début → Fin'}];
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function validTaskDependencies(value:unknown,taskId:string):value is TaskDependencyInput[]{
+ if(!Array.isArray(value)||value.length>500)return false;
+ const ids=new Set<string>();
+ for(const item of value){
+  const id=typeof item==='string'?item:item&&typeof item==='object'&&!Array.isArray(item)?item.predecessor_task_id:null;
+  if(typeof id!=='string'||!uuid.test(id)||id.toLowerCase()===taskId.toLowerCase()||ids.has(id.toLowerCase()))return false;
+  ids.add(id.toLowerCase());if(typeof item==='string')continue;
+  if(Object.keys(item).some(key=>!['predecessor_task_id','dependency_type','lag_days','is_critical'].includes(key)))return false;
+  if('dependency_type' in item&&!taskDependencyTypes.some(type=>type.value===item.dependency_type))return false;
+  if('lag_days' in item&&(!Number.isInteger(item.lag_days)||item.lag_days< -2147483648||item.lag_days>2147483647))return false;
+  if('is_critical' in item&&typeof item.is_critical!=='boolean')return false;
+ }
+ return true;
+}
+export function taskDependencyBaseline(rows:readonly TaskDependencyBaseline[]):TaskDependencyBaseline[]{
+ return rows.map(row=>({id:row.id,predecessor_task_id:row.predecessor_task_id,dependency_type:row.dependency_type,lag_days:row.lag_days,is_critical:row.is_critical})).sort((a,b)=>a.predecessor_task_id.localeCompare(b.predecessor_task_id));
+}
+/** Omit unchanged relations. Explicit edits carry only changed parameters, never
+ * reset kept IDs, creation timestamps or unedited lag/type/criticality. */
+export function taskDependencyPatch(initial:readonly TaskDependencyBaseline[],selected:readonly string[],edits:Record<string,TaskDependencyParameters>={}){
+ const ids=[...new Set(selected)].sort(),old=initial.map(link=>link.predecessor_task_id).sort();
+ let changed=ids.length!==old.length||ids.some((id,index)=>id!==old[index]);
+ const dependencies:TaskDependencyInput[]=ids.map(id=>{
+  const before=initial.find(link=>link.predecessor_task_id===id),patch:TaskDependencyParameters={};
+  for(const key of ['dependency_type','lag_days','is_critical'] as const){const value=edits[id]?.[key];if(value!==undefined&&value!==(before?.[key]??({dependency_type:'FS',lag_days:0,is_critical:false}[key])))Object.assign(patch,{[key]:value});}
+  if(Object.keys(patch).length){changed=true;return {predecessor_task_id:id,...patch};}return id;
+ });
+ return changed?{dependencies,expectedDependencies:taskDependencyBaseline(initial)}:{};
+}

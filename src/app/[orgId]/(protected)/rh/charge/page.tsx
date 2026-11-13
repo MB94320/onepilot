@@ -1,275 +1,106 @@
 "use client";
+import {formatP6Date} from '@/lib/p6-ui/formatters';
+import {loadStaffingData,type ClientRecord,type ProjectRecord,type ProjectOverview,type EmployeeOverview,type SkillMatch} from '@/lib/hr/resourceStaffingData';
+
+import {ResourceKpiCard} from '@/components/hr/ResourceKpiCard';
+import {resourceRecordedActual,resourceCapacityBalance,resourceProjectParticipants} from '@/lib/hr/resourceWorkloadPresentation';
+import {resourceProjectWorkloadScope} from '@/lib/hr/resourceProjectWorkloadScope';
+import {resourceWorkloadSeries,resourceReconstructedCapacity} from '@/lib/hr/resourceWorkloadChart';
+import P6IconButton from '@/components/p6/P6IconButton';
+import {P6DateInput} from '@/components/p6/P6DateInput';
+import {useResourceCapabilities} from "@/components/hr/ResourceCapabilities";
+import {ChevronLeft as WorkloadPreviousIcon,ChevronRight as WorkloadNextIcon,Plus} from 'lucide-react';
+import {ResourceWorkloadViewControls} from '@/components/hr/ResourceWorkloadViewControls';
+import {ResourceWorkloadPlot} from '@/components/hr/ResourceWorkloadPlot';
+import {goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
+
+
+import {ResourceStaffingAssignments} from '@/components/hr/ResourceStaffingAssignments';
+import {ResourceStaffingNeeds} from '@/components/hr/ResourceStaffingNeeds';
+import {ResourceStaffingCandidates} from '@/components/hr/ResourceStaffingCandidates';
+import {ResourceWorkforceAlerts} from '@/components/hr/ResourceWorkforceAlerts';
+import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
+import {ResourceHistoryAction} from "@/components/hr/ResourceAuditPanel";
+import {resourceStaffingDemandCoverage,resourceStaffingWorkloadCoverage} from '@/lib/hr/resourceStaffing';
+import {resourceWorkforce} from '@/lib/hr/resourceWorkforce';
+import {ResourceCapacityPanel} from '@/components/hr/ResourceCapacityPanel';
 
 import {
   use,
   useMemo,
   useState,
-  type ComponentType,
   type ReactNode,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  AlertCircle,
-  BadgeEuro,
   BarChart3,
-  BriefcaseBusiness,
-  CalendarDays,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Clock3,
-  Copy,
-  Database,
-  Expand,
-  FileWarning,
-  Grid2X2,
-  HelpCircle,
-  Layers3,
-  List,
   Loader2,
-  MapPin,
-  Network,
-  RotateCcw,
-  Search,
-  ShieldCheck,
-  SlidersHorizontal,
-  Sparkles,
   Target,
   TrendingUp,
-  Users,
   UsersRound,
-  X,
   Zap,
 } from "lucide-react";
-import {
-  Area,
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 
-import DataExportMenu, {
+import {
   type ExportColumn,
-} from "@/components/ui/DataExportMenu";
+} from "@/components/hr/ResourceDataExportMenu";
+import {ResourceDataTable} from "@/components/hr/ResourceDataTable";
+import {P6Drawer,P6Button,P6SemanticBadge,P6FilterBar,P6PageShell} from "@/components/p6/P6Primitives";
+import {projectStatusSemantic} from "@/lib/projects/projectSemantics";
 import PageHeader from "@/components/ui/PageHeader";
 import PageTutorial from "@/components/ui/PageTutorial";
-import { createClient } from "@/lib/supabase/client";
 
-const supabase = createClient();
+import {resourceActualLoad,resourceAssignedLoad,resourceWorkload,resourceCapacity} from '@/lib/projects/resourceWorkloadEngine';
+import {resourceWorkloadUnitLabels,type ResourceWorkloadUnit} from '@/lib/hr/resourceWorkloadUnits';
+import {resourceComparableWorkload} from '@/lib/hr/resourceComparableWorkload';
+import {resourceAnalysisPeriod,resourceMoveCustomPeriod,resourcePeriodModes,type ResourcePeriodMode} from '@/lib/hr/resourceAnalysisPeriod';
+import {ResourceChartCard} from '@/components/hr/ResourceChartCard';
+import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
+import { addDays } from "@/lib/projects/resourceWorkloadEngine";
+
+
 
 type PageParams = {
   orgId: string;
 };
 
-type Organization = {
-  id: string;
-  name: string;
-  slug: string;
-};
 
-type HrSettings = {
-  default_weekly_hours: number | null;
-  default_daily_hours: number | null;
-  default_annual_working_days: number | null;
-  default_currency: string | null;
-};
 
-type ClientRecord = {
-  id: string;
-  name: string;
-  code: string;
-  status: string;
-};
 
-type ProjectRecord = {
-  id: string;
-  organization_id: string;
-  client_id: string | null;
-  code: string;
-  name: string;
-  status: string;
-  priority: string;
-  start_date: string | null;
-  end_date: string | null;
-  project_manager_employee_id: string | null;
-  billing_model: string;
-  budget_amount: number | null;
-  sold_amount: number | null;
-  target_margin_rate: number | null;
-};
 
-type ProjectOverview = {
-  organization_id: string;
-  project_id: string;
-  project_code: string;
-  project_name: string;
-  project_status: string;
-  priority: string;
-  start_date: string | null;
-  end_date: string | null;
-  project_manager_employee_id: string | null;
-  staffing_need_count: number;
-  assignment_count: number;
-  requested_hours: number;
-  assigned_hours: number;
-  remaining_to_staff_hours: number;
-  staffing_coverage_rate: number;
-};
 
-type EmployeeOverview = {
-  organization_id: string;
-  employee_id: string;
-  full_name: string;
-  employee_number: string;
-  employment_status: string;
-  is_active: boolean;
-  site_name: string | null;
-  department_name: string | null;
-  job_name: string | null;
-  function_name: string | null;
-  manager_name: string | null;
-  assigned_hours: number;
-  assigned_project_count: number;
-  assignment_count: number;
-  average_allocation_percent: number;
-  loaded_hourly_cost: number;
-  loaded_daily_cost: number;
-};
 
-type EmployeeContract = {
-  id: string;
-  organization_id: string;
-  employee_id: string;
-  status?: string | null;
-  is_primary?: boolean | null;
-  start_date?: string | null;
-  end_date?: string | null;
-  weekly_hours?: number | null;
-  weekly_working_hours?: number | null;
-  weekly_contract_hours?: number | null;
-  base_weekly_hours?: number | null;
-  daily_working_hours?: number | null;
-  activity_rate?: number | null;
-  activity_rate_percent?: number | null;
-};
 
-type AbsenceOverview = {
-  id: string;
-  organization_id: string;
-  employee_id: string;
-  employee_name: string | null;
-  status: string | null;
-  approved_at: string | null;
-  absence_type_code: string | null;
-  absence_type_name: string | null;
-  absence_category: string | null;
-  absence_unit: string | null;
-  reduces_capacity: boolean | null;
-  start_date: string | null;
-  end_date: string | null;
-  start_period: string | null;
-  end_period: string | null;
-  working_days: number | null;
-  holiday_days: number | null;
-  non_working_days: number | null;
-  requested_amount: number | null;
-  manager_name?: string | null;
-  department_name?: string | null;
-  site_name?: string | null;
-};
 
-type StaffingAssignment = {
-  id: string;
-  project_id: string;
-  employee_id: string;
-  assignment_status: string;
-  start_date: string;
-  end_date: string;
-  allocation_percent: number;
-  planned_hours: number;
-  planned_hourly_cost: number | null;
-  planned_daily_cost: number | null;
-  planned_daily_rate: number | null;
-  billable: boolean;
-  margin_rate: number | null;
-};
 
-type StaffingNeed = {
-  id: string;
-  project_id: string;
-  code: string;
-  title: string;
-  staffing_status: string;
-  priority: string;
-  start_date: string;
-  end_date: string;
-  requested_hours: number;
-  target_daily_rate: number | null;
-  maximum_daily_cost: number | null;
-  target_margin_rate: number | null;
-};
 
-type TimeEntry = {
-  project_id: string;
-  employee_id: string;
-  entry_date: string;
-  hours: number;
-  status: string;
-};
 
-type SkillMatch = {
-  organization_id: string;
-  staffing_need_id: string;
-  project_id: string;
-  staffing_need_title: string;
-  start_date: string;
-  end_date: string;
-  requested_hours: number;
-  employee_id: string;
-  full_name: string;
-  employee_number: string;
-  job_name: string | null;
-  function_name: string | null;
-  department_name: string | null;
-  required_skill_count: number;
-  matched_skill_count: number;
-  skill_match_rate: number;
-  loaded_daily_cost: number | null;
-  loaded_hourly_cost: number | null;
-};
 
-type StaffingData = {
-  organization: Organization;
-  settings: HrSettings | null;
-  clients: ClientRecord[];
-  projects: ProjectRecord[];
-  projectOverview: ProjectOverview[];
-  employeeOverview: EmployeeOverview[];
-  contracts: EmployeeContract[];
-  absences: AbsenceOverview[];
-  assignments: StaffingAssignment[];
-  needs: StaffingNeed[];
-  timeEntries: TimeEntry[];
-  skillMatches: SkillMatch[];
-};
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 type StaffingTab =
+  | "needs"
+  | "assignments"
   | "overview"
   | "employees"
   | "projects"
   | "skills"
   | "alerts";
 
-type DirectoryView =
-  | "cards"
-  | "table";
+
 
 type PeriodValue =
   | "4"
@@ -282,13 +113,13 @@ type WorkloadGranularity =
   | "day"
   | "week"
   | "month"
+  | "quarter"
   | "year";
 
-type WorkloadDisplayUnit =
-  | "hours"
-  | "fte";
+type WorkloadDisplayUnit = ResourceWorkloadUnit;
 
 type ScopeFilters = {
+  capacityState: 'all'|'known'|'unknown';
   search: string;
   clientId: string;
   projectId: string;
@@ -300,15 +131,16 @@ type ScopeFilters = {
   granularity: WorkloadGranularity;
 };
 
-type Accent =
-  | "sky"
-  | "indigo"
-  | "emerald"
-  | "amber"
-  | "rose"
-  | "violet";
 
 type WorkloadPoint = {
+  comparablePopulation?:number;excludedPopulation?:number;excludedAssignedHours?:number|null;forecastComparable?:boolean;totalCapacity?:number|null;totalAssigned?:number|null;
+  periodFrom?:string;
+  periodTo?:string;
+  conversionNotes?: string[];
+  plannedDemandHours?:number;
+  planCoverage?:number;
+  population?:number;
+  planningNotes?:string[];
   periodKey: string;
   label: string;
   subLabel: string;
@@ -320,6 +152,8 @@ type WorkloadPoint = {
   capacityHours: number;
   plannedHours: number;
   actualHours: number;
+  actualRecordedHours: number;
+  actualCoverage: number;
   workloadPeakHours: number;
   varianceHours: number;
   remainingCapacityHours: number;
@@ -357,6 +191,7 @@ type ExportRow = {
 };
 
 const initialFilters: ScopeFilters = {
+  capacityState: 'all',
   search: "",
   clientId: "all",
   projectId: "all",
@@ -368,30 +203,13 @@ const initialFilters: ScopeFilters = {
   granularity: "week",
 };
 
-const selectClassName =
-  "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:focus:border-indigo-600 dark:focus:ring-indigo-950";
+const chargeWorkspaceDefaults={...initialFilters,tab:'overview',projectView:'table',offset:'0',periodMode:'legacy',periodFrom:'',periodTo:'',unit:'hours'};
+const chargeWorkspaceAliases={capacityState:'charge_capacity_source',search:'charge_search',clientId:'charge_client',projectId:'projectId',employeeId:'charge_resource',projectStatus:'charge_status',site:'charge_site',department:'charge_department',periodWeeks:'charge_horizon',granularity:'charge_scale',tab:'charge_view',projectView:'charge_project_view',offset:'charge_offset',periodMode:'charge_period',periodFrom:'charge_from',periodTo:'charge_to',unit:'charge_unit'};
 
-const eligibleEmployeeStatuses = new Set([
-  "preboarding",
-  "probation",
-  "active",
-  "notice_period",
-]);
+const selectClassName = goldenDatasetSelectClassName;
+function periodIso(value:Date){return `${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`;}
 
-const excludedEmployeeStatuses = new Set([
-  "draft",
-  "suspended",
-  "departed",
-  "archived",
-]);
 
-const absenceStatusesUsedForCapacity = new Set([
-  "submitted",
-  "approved",
-  "validated",
-  "manager_approved",
-  "hr_approved",
-]);
 
 
 const exportColumns: ExportColumn<ExportRow>[] = [
@@ -442,7 +260,7 @@ const exportColumns: ExportColumn<ExportRow>[] = [
   },
   {
     key: "plannedHours",
-    label: "Charge prévisionnelle",
+    label: "Charge affectée",
     value: (row) => row.plannedHours,
   },
   {
@@ -477,15 +295,11 @@ const exportColumns: ExportColumn<ExportRow>[] = [
   },
 ];
 
-function isUuid(value: string) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    value,
-  );
-}
+
 
 function formatNumber(value: number | null | undefined) {
   if (value === null || value === undefined || Number.isNaN(value)) {
-    return "—";
+    return "Non renseigné";
   }
 
   return new Intl.NumberFormat("fr-FR", {
@@ -495,7 +309,7 @@ function formatNumber(value: number | null | undefined) {
 
 function formatPercent(value: number | null | undefined) {
   if (value === null || value === undefined || Number.isNaN(value)) {
-    return "—";
+    return "Non renseigné";
   }
 
   return `${new Intl.NumberFormat("fr-FR", {
@@ -503,16 +317,10 @@ function formatPercent(value: number | null | undefined) {
   }).format(value * 100)} %`;
 }
 
-function formatCurrency(value: number | null | undefined) {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return "—";
-  }
-
-  return new Intl.NumberFormat("fr-FR", {
-    style: "currency",
-    currency: "EUR",
-    maximumFractionDigits: 0,
-  }).format(value);
+function formatCurrency(value: number | null | undefined,currency?:string|null) {
+  if(value===null||value===undefined||!Number.isFinite(value))return 'Non renseigné';
+  if(!currency||!/^\w{3}$/.test(currency))return `${formatNumber(value)} · devise non renseignée`;
+  try{return new Intl.NumberFormat('fr-FR',{style:'currency',currency,maximumFractionDigits:2}).format(value);}catch{return `${formatNumber(value)} · devise non renseignée`;}
 }
 
 function startOfWeek(date: Date) {
@@ -526,11 +334,6 @@ function startOfWeek(date: Date) {
   return nextDate;
 }
 
-function addDays(date: Date, days: number) {
-  const nextDate = new Date(date);
-  nextDate.setDate(nextDate.getDate() + days);
-  return nextDate;
-}
 
 function startOfMonth(date: Date) {
   const nextDate = new Date(date);
@@ -585,178 +388,22 @@ function getYearLabel(date: Date) {
   }).format(date);
 }
 
-function isWeekend(date: Date) {
-  const day = date.getDay();
-  return day === 0 || day === 6;
-}
 
-function getEasterDate(year: number) {
-  const a = year % 19;
-  const b = Math.floor(year / 100);
-  const c = year % 100;
-  const d = Math.floor(b / 4);
-  const e = b % 4;
-  const f = Math.floor((b + 8) / 25);
-  const g = Math.floor((b - f + 1) / 3);
-  const h = (19 * a + b - d - g + 15) % 30;
-  const i = Math.floor(c / 4);
-  const k = c % 4;
-  const l = (32 + 2 * e + 2 * i - h - k) % 7;
-  const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const month = Math.floor((h + l - 7 * m + 114) / 31);
-  const day = ((h + l - 7 * m + 114) % 31) + 1;
-  const easter = new Date(year, month - 1, day);
-  easter.setHours(0, 0, 0, 0);
-  return easter;
-}
 
-function getFrenchPublicHolidayKeys(year: number) {
-  const easter = getEasterDate(year);
-  return new Set(
-    [
-      new Date(year, 0, 1),
-      addDays(easter, 1),
-      new Date(year, 4, 1),
-      new Date(year, 4, 8),
-      addDays(easter, 39),
-      addDays(easter, 50),
-      new Date(year, 6, 14),
-      new Date(year, 7, 15),
-      new Date(year, 10, 1),
-      new Date(year, 10, 11),
-      new Date(year, 11, 25),
-    ].map((holiday) => holiday.toISOString().slice(0, 10)),
-  );
-}
 
-function isFrenchPublicHoliday(date: Date) {
-  return getFrenchPublicHolidayKeys(date.getFullYear()).has(
-    date.toISOString().slice(0, 10),
-  );
-}
 
-function isCapacityWorkingDay(date: Date) {
-  return !isWeekend(date) && !isFrenchPublicHoliday(date);
-}
 
-function getCapacityWorkingDaysInRange(startDate: Date, endDate: Date) {
-  let count = 0;
-  let cursor = new Date(startDate);
-
-  while (cursor.getTime() <= endDate.getTime()) {
-    if (isCapacityWorkingDay(cursor)) {
-      count += 1;
-    }
-
-    cursor = addDays(cursor, 1);
-  }
-
-  return count;
-}
 
 function isVisibleWorkday(date: Date) {
-  return !isWeekend(date);
+  // A Saturday/Sunday may be a scheduled working day. Calendar labels must not
+  // erase it before the employee's actual work pattern is evaluated.
+  return Number.isFinite(date.getTime());
 }
 
-function getPeriodToken(value: string | null | undefined) {
-  const normalized = String(value ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
 
-  if (
-    normalized.includes("morning") ||
-    normalized.includes("matin") ||
-    normalized === "am" ||
-    normalized === "first_half" ||
-    normalized === "first-half"
-  ) {
-    return "morning";
-  }
 
-  if (
-    normalized.includes("afternoon") ||
-    normalized.includes("apres") ||
-    normalized === "pm" ||
-    normalized === "second_half" ||
-    normalized === "second-half"
-  ) {
-    return "afternoon";
-  }
 
-  if (
-    normalized.includes("full") ||
-    normalized.includes("journee") ||
-    normalized.includes("day") ||
-    normalized === "all_day"
-  ) {
-    return "full";
-  }
 
-  return "full";
-}
-
-function getAbsenceDayFraction(absence: AbsenceOverview, date: Date) {
-  if (!isCapacityWorkingDay(date)) {
-    return 0;
-  }
-
-  if (!absence.start_date || !absence.end_date) {
-    return 0;
-  }
-
-  const startDate = toDate(absence.start_date);
-  const endDate = toDate(absence.end_date);
-  const isStartDay = date.getTime() === startDate.getTime();
-  const isEndDay = date.getTime() === endDate.getTime();
-  const startPeriod = getPeriodToken(absence.start_period);
-  const endPeriod = getPeriodToken(absence.end_period);
-
-  if (isStartDay && isEndDay) {
-    if (startPeriod === "morning" && endPeriod === "morning") {
-      return 0.5;
-    }
-
-    if (startPeriod === "afternoon" && endPeriod === "afternoon") {
-      return 0.5;
-    }
-
-    return 1;
-  }
-
-  if (isStartDay) {
-    return startPeriod === "afternoon" ? 0.5 : 1;
-  }
-
-  if (isEndDay) {
-    return endPeriod === "morning" ? 0.5 : 1;
-  }
-
-  return 1;
-}
-
-function getAbsenceTypeLabel(absence: AbsenceOverview) {
-  const raw =
-    absence.absence_type_name ||
-    absence.absence_type_code ||
-    absence.absence_category ||
-    "Absence";
-
-  return raw
-    .replaceAll("_", " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function countWeekdays(startDate: Date, endDate: Date) {
-  return getCapacityWorkingDaysInRange(startDate, endDate);
-}
-
-function toDate(value: string) {
-  const date = new Date(value);
-  date.setHours(0, 0, 0, 0);
-  return date;
-}
 
 function getWeekKey(date: Date) {
   const year = date.getFullYear();
@@ -795,37 +442,7 @@ function getDayLabel(date: Date) {
   }).format(date);
 }
 
-function getOverlapDays(
-  firstStart: Date,
-  firstEnd: Date,
-  secondStart: Date,
-  secondEnd: Date,
-) {
-  const start = Math.max(firstStart.getTime(), secondStart.getTime());
-  const end = Math.min(firstEnd.getTime(), secondEnd.getTime());
 
-  if (end < start) {
-    return 0;
-  }
-
-  return Math.floor((end - start) / 86400000) + 1;
-}
-
-function getOverlapRange(
-  firstStart: Date,
-  firstEnd: Date,
-  secondStart: Date,
-  secondEnd: Date,
-) {
-  const start = new Date(Math.max(firstStart.getTime(), secondStart.getTime()));
-  const end = new Date(Math.min(firstEnd.getTime(), secondEnd.getTime()));
-
-  if (end.getTime() < start.getTime()) {
-    return null;
-  }
-
-  return { start, end };
-}
 
 function getUniqueValues(
   employees: EmployeeOverview[],
@@ -844,165 +461,10 @@ function getUniqueValues(
   );
 }
 
-function getAccentClasses(accent: Accent) {
-  const classes = {
-    sky: {
-      panel:
-        "border-sky-100 from-sky-50/85 via-white to-cyan-50/65 dark:border-sky-900/50 dark:from-sky-950/30 dark:via-slate-950 dark:to-cyan-950/20",
-      icon:
-        "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
-      value:
-        "text-sky-700 dark:text-sky-300",
-      badge:
-        "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-900",
-    },
-    indigo: {
-      panel:
-        "border-indigo-100 from-indigo-50/85 via-white to-violet-50/65 dark:border-indigo-900/50 dark:from-indigo-950/30 dark:via-slate-950 dark:to-violet-950/20",
-      icon:
-        "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",
-      value:
-        "text-indigo-700 dark:text-indigo-300",
-      badge:
-        "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:ring-indigo-900",
-    },
-    emerald: {
-      panel:
-        "border-emerald-100 from-emerald-50/85 via-white to-teal-50/65 dark:border-emerald-900/50 dark:from-emerald-950/30 dark:via-slate-950 dark:to-teal-950/20",
-      icon:
-        "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-      value:
-        "text-emerald-700 dark:text-emerald-300",
-      badge:
-        "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900",
-    },
-    amber: {
-      panel:
-        "border-amber-100 from-amber-50/85 via-white to-orange-50/65 dark:border-amber-900/50 dark:from-amber-950/30 dark:via-slate-950 dark:to-orange-950/20",
-      icon:
-        "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
-      value:
-        "text-amber-700 dark:text-amber-300",
-      badge:
-        "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900",
-    },
-    rose: {
-      panel:
-        "border-rose-100 from-rose-50/85 via-white to-pink-50/65 dark:border-rose-900/50 dark:from-rose-950/30 dark:via-slate-950 dark:to-pink-950/20",
-      icon:
-        "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
-      value:
-        "text-rose-700 dark:text-rose-300",
-      badge:
-        "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900",
-    },
-    violet: {
-      panel:
-        "border-violet-100 from-violet-50/85 via-white to-fuchsia-50/65 dark:border-violet-900/50 dark:from-violet-950/30 dark:via-slate-950 dark:to-fuchsia-950/20",
-      icon:
-        "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300",
-      value:
-        "text-violet-700 dark:text-violet-300",
-      badge:
-        "bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:ring-violet-900",
-    },
-  };
 
-  return classes[accent];
-}
 
-function getContractWeeklyHours(
-  employeeId: string,
-  contracts: EmployeeContract[],
-  fallbackWeeklyHours: number,
-) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
 
-  const contract = contracts
-    .filter((item) => item.employee_id === employeeId)
-    .filter((item) => {
-      const startDate = item.start_date ? toDate(item.start_date) : null;
-      const endDate = item.end_date ? toDate(item.end_date) : null;
-      const startsBeforeToday = !startDate || startDate.getTime() <= today.getTime();
-      const endsAfterToday = !endDate || endDate.getTime() >= today.getTime();
-      const statusOk = !item.status || ["active", "signed", "current", "confirmed"].includes(item.status);
-      return startsBeforeToday && endsAfterToday && statusOk;
-    })
-    .sort((first, second) => Number(Boolean(second.is_primary)) - Number(Boolean(first.is_primary)))[0];
 
-  if (!contract) {
-    return fallbackWeeklyHours;
-  }
-
-  const weeklyHours =
-    contract.weekly_hours ??
-    contract.weekly_working_hours ??
-    contract.weekly_contract_hours ??
-    contract.base_weekly_hours;
-
-  if (typeof weeklyHours === "number" && Number.isFinite(weeklyHours) && weeklyHours > 0) {
-    return weeklyHours;
-  }
-
-  if (typeof contract.daily_working_hours === "number" && contract.daily_working_hours > 0) {
-    return contract.daily_working_hours * 5;
-  }
-
-  const activityRate = contract.activity_rate_percent ?? contract.activity_rate;
-
-  if (typeof activityRate === "number" && Number.isFinite(activityRate) && activityRate > 0) {
-    return fallbackWeeklyHours * (activityRate > 1 ? activityRate / 100 : activityRate);
-  }
-
-  return fallbackWeeklyHours;
-}
-
-function isEligibleEmployee(employee: EmployeeOverview) {
-  if (!employee.is_active) {
-    return false;
-  }
-
-  if (excludedEmployeeStatuses.has(employee.employment_status)) {
-    return false;
-  }
-
-  return eligibleEmployeeStatuses.has(employee.employment_status);
-}
-
-function isTeleworkAbsence(absence: AbsenceOverview) {
-  const text = [
-    absence.absence_type_code,
-    absence.absence_type_name,
-    absence.absence_category,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-
-  return (
-    text.includes("teletravail") ||
-    text.includes("télétravail") ||
-    text.includes("remote") ||
-    text.includes("home office")
-  );
-}
-
-function shouldReduceCapacity(absence: AbsenceOverview) {
-  if (!absence.employee_id || !absence.start_date || !absence.end_date) {
-    return false;
-  }
-
-  if (!absenceStatusesUsedForCapacity.has(absence.status ?? "")) {
-    return false;
-  }
-
-  if (isTeleworkAbsence(absence)) {
-    return false;
-  }
-
-  return absence.reduces_capacity !== false;
-}
 
 function getPeriodDefinitions(
   granularity: WorkloadGranularity,
@@ -1011,6 +473,11 @@ function getPeriodDefinitions(
 ) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+  const weekCount = Number(periodWeeks),todayWeek=startOfWeek(today),weeksBefore=Math.floor(weekCount/2),firstWeek=addDays(todayWeek,(offset-weeksBefore)*7);
+  if(granularity==='quarter'){
+    const period=resourceAnalysisPeriod({mode:'custom',from:periodIso(firstWeek),to:periodIso(addDays(firstWeek,weekCount*7-1)),today:periodIso(today),offset:0,scale:'quarter'});
+    return period.buckets.map(bucket=>{const start=new Date(bucket.from+'T12:00:00'),end=new Date(bucket.to+'T12:00:00'),label='T'+(Math.floor(start.getMonth()/3)+1)+' '+start.getFullYear();return {key:bucket.from,start,end,label,subLabel:formatP6Date(bucket.from)+' → '+formatP6Date(bucket.to),axisLabel:label,isCurrentPeriod:bucket.from<=periodIso(today)&&bucket.to>=periodIso(today)};});
+  }
 
   if (granularity === "day") {
     const centerDay = addDays(today, offset);
@@ -1032,14 +499,13 @@ function getPeriodDefinitions(
         const weekdayLabel = new Intl.DateTimeFormat("fr-FR", {
           weekday: "short",
         }).format(cursor);
-        const holiday = isFrenchPublicHoliday(cursor);
         periods.push({
           key: cursor.toISOString().slice(0, 10),
           start: new Date(cursor),
           end: new Date(cursor),
           label: getDayLabel(cursor),
-          subLabel: holiday ? "Férié" : weekdayLabel,
-          axisLabel: `${getDayLabel(cursor)}|${holiday ? "Férié" : weekdayLabel}`,
+          subLabel: weekdayLabel,
+          axisLabel: `${getDayLabel(cursor)}|${weekdayLabel}`,
           isCurrentPeriod: cursor.getTime() === today.getTime(),
         });
       }
@@ -1087,10 +553,6 @@ function getPeriodDefinitions(
     });
   }
 
-  const weekCount = Number(periodWeeks);
-  const todayWeek = startOfWeek(today);
-  const weeksBefore = Math.floor(weekCount / 2);
-  const firstWeek = addDays(todayWeek, (offset - weeksBefore) * 7);
 
   return Array.from({ length: weekCount }).map((_, index) => {
     const start = addDays(firstWeek, index * 7);
@@ -1109,272 +571,17 @@ function getPeriodDefinitions(
   });
 }
 
-function getPlannedHoursForPeriod(
-  assignments: StaffingAssignment[],
-  periodStart: Date,
-  periodEnd: Date,
-) {
-  return assignments.reduce((total, assignment) => {
-    const assignmentStart = toDate(assignment.start_date);
-    const assignmentEnd = toDate(assignment.end_date);
-    const assignmentWorkingDays = Math.max(
-      getCapacityWorkingDaysInRange(assignmentStart, assignmentEnd),
-      1,
-    );
-    const overlap = getOverlapRange(periodStart, periodEnd, assignmentStart, assignmentEnd);
 
-    if (!overlap) {
-      return total;
-    }
 
-    const overlapWorkingDays = getCapacityWorkingDaysInRange(overlap.start, overlap.end);
 
-    if (overlapWorkingDays <= 0) {
-      return total;
-    }
 
-    return total + Number(assignment.planned_hours ?? 0) * (overlapWorkingDays / assignmentWorkingDays);
-  }, 0);
-}
 
-function getActualHoursForPeriod(
-  entries: TimeEntry[],
-  periodStart: Date,
-  periodEnd: Date,
-) {
-  return entries.reduce((total, entry) => {
-    const entryDate = toDate(entry.entry_date);
-    if (entryDate.getTime() < periodStart.getTime() || entryDate.getTime() > periodEnd.getTime()) {
-      return total;
-    }
-    return total + Number(entry.hours ?? 0);
-  }, 0);
-}
+function MetricCard(props:Parameters<typeof ResourceKpiCard>[0]){return <ResourceKpiCard {...props}/>;}
 
-function getGrossCapacityForPeriod({
-  employees,
-  weeklyHoursByEmployeeId,
-  periodStart,
-  periodEnd,
-}: {
-  employees: EmployeeOverview[];
-  weeklyHoursByEmployeeId: Map<string, number>;
-  periodStart: Date;
-  periodEnd: Date;
-}) {
-  const workingDays = getCapacityWorkingDaysInRange(periodStart, periodEnd);
-  return employees.reduce((total, employee) => {
-    const weeklyHours = weeklyHoursByEmployeeId.get(employee.employee_id) ?? 35;
-    return total + (weeklyHours / 5) * workingDays;
-  }, 0);
-}
-
-function getAbsenceDetailsForPeriod({
-  absences,
-  periodStart,
-  periodEnd,
-  weeklyHoursByEmployeeId,
-}: {
-  absences: AbsenceOverview[];
-  periodStart: Date;
-  periodEnd: Date;
-  weeklyHoursByEmployeeId: Map<string, number>;
-}) {
-  const breakdown = new Map<string, number>();
-  let totalHours = 0;
-
-  absences.forEach((absence) => {
-    if (!shouldReduceCapacity(absence)) {
-      return;
-    }
-
-    const overlap = getOverlapRange(
-      periodStart,
-      periodEnd,
-      toDate(absence.start_date as string),
-      toDate(absence.end_date as string),
-    );
-
-    if (!overlap) {
-      return;
-    }
-
-    const weeklyHours = weeklyHoursByEmployeeId.get(absence.employee_id) ?? 35;
-    const dailyHours = weeklyHours / 5;
-    const label = getAbsenceTypeLabel(absence);
-    let cursor = new Date(overlap.start);
-
-    while (cursor.getTime() <= overlap.end.getTime()) {
-      const fraction = getAbsenceDayFraction(absence, cursor);
-
-      if (fraction > 0) {
-        const hours = dailyHours * fraction;
-        totalHours += hours;
-        breakdown.set(label, (breakdown.get(label) ?? 0) + hours);
-      }
-
-      cursor = addDays(cursor, 1);
-    }
-  });
-
-  const breakdownText = Array.from(breakdown.entries())
-    .sort((first, second) => second[1] - first[1])
-    .map(([label, hours]) => `${label} ${formatNumber(hours)} h`)
-    .join(" · ");
-
-  return {
-    totalHours,
-    breakdownText,
-  };
-}
-
-function getFteDivisor(point: WorkloadPoint) {
-  return Math.max(point.workingDays, 1) * 7;
-}
-
-function convertWorkloadValue(
-  value: number,
-  point: WorkloadPoint,
-  displayUnit: WorkloadDisplayUnit,
-) {
-  return displayUnit === "hours" ? value : value / getFteDivisor(point);
-}
-
-function formatWorkloadValue(value: number, displayUnit: WorkloadDisplayUnit) {
-  return displayUnit === "hours" ? `${formatNumber(value)} h` : `${formatNumber(value)} ETP`;
-}
-
-function buildFteTicks(
-  data: Array<{
-    capacityHours: number;
-    plannedHours: number;
-    actualHours: number;
-    overloadRange: [number, number] | number[] | null;
-  }>,
-) {
-  const maxValue = Math.max(
-    1,
-    ...data.flatMap((point) => [
-      point.capacityHours,
-      point.plannedHours,
-      point.actualHours,
-      point.overloadRange?.[1] ?? 0,
-    ]),
-  );
-  const step = maxValue <= 3 ? 0.5 : 1;
-  const upperBound = Math.ceil(maxValue / step) * step;
-  const ticks: number[] = [];
-
-  for (let value = 0; value <= upperBound + 0.0001; value += step) {
-    ticks.push(Number(value.toFixed(1)));
-  }
-
-  return ticks;
-}
-
-function MetricCard({
-  label,
-  value,
-  description,
-  icon: Icon,
-  accent,
-  formula,
-}: {
-  label: string;
-  value: number | string;
-  description: string;
-  icon: ComponentType<{
-    className?: string;
-    strokeWidth?: number;
-  }>;
-  accent: Accent;
-  formula?: string;
-}) {
-  const classes = getAccentClasses(accent);
-
-  return (
-    <article
-      title={`${label} — ${description}${formula ? `\n${formula}` : ""}`}
-      className={`min-h-[106px] rounded-2xl border bg-gradient-to-r px-4 py-3.5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${classes.panel}`}
-    >
-      <div className="flex h-full items-center gap-3">
-        <div
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${classes.icon}`}
-        >
-          <Icon
-            className="h-4 w-4"
-            strokeWidth={1.9}
-          />
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center justify-between gap-3">
-            <p className="min-w-0 truncate text-xs font-black uppercase tracking-wide text-slate-600 dark:text-slate-300">
-              {label}
-            </p>
-
-            <p
-              className={`shrink-0 whitespace-nowrap text-right text-lg font-black leading-none tracking-tight sm:text-xl xl:text-2xl ${classes.value}`}
-            >
-              {value}
-            </p>
-          </div>
-
-          <p className="mt-2 line-clamp-2 text-[11px] leading-4 text-slate-500 dark:text-slate-400">
-            {description}
-          </p>
-        </div>
-      </div>
-    </article>
-  );
-}
-
-function PanelHeader({
-  icon: Icon,
-  title,
-  description,
-  accent,
-  rightSlot,
-}: {
-  icon: ComponentType<{
-    className?: string;
-    strokeWidth?: number;
-  }>;
-  title: string;
-  description: string;
-  accent: Accent;
-  rightSlot?: ReactNode;
-}) {
-  const classes = getAccentClasses(accent);
-
-  return (
-    <div className="flex flex-col gap-4 border-b border-slate-100 bg-gradient-to-r from-sky-50/70 via-white to-indigo-50/60 px-5 py-4 sm:flex-row sm:items-start sm:justify-between dark:border-slate-800 dark:from-sky-950/20 dark:via-slate-950 dark:to-indigo-950/20">
-      <div className="flex items-start gap-3">
-        <div className={`rounded-xl p-2.5 ${classes.icon}`}>
-          <Icon
-            className="h-4 w-4"
-            strokeWidth={1.9}
-          />
-        </div>
-
-        <div>
-          <h2 className="text-sm font-bold text-slate-950 dark:text-white">
-            {title}
-          </h2>
-
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {description}
-          </p>
-        </div>
-      </div>
-
-      {rightSlot}
-    </div>
-  );
-}
 
 function ScopePanel({
   filters,
+  legacyPeriod,
   onChange,
   clients,
   projects,
@@ -1383,6 +590,7 @@ function ScopePanel({
   totalCount,
 }: {
   filters: ScopeFilters;
+  legacyPeriod: boolean;
   onChange: (filters: ScopeFilters) => void;
   clients: ClientRecord[];
   projects: ProjectRecord[];
@@ -1401,6 +609,7 @@ function ScopePanel({
     filters.projectStatus !== "all" ||
     filters.site !== "all" ||
     filters.department !== "all" ||
+    filters.capacityState !== "all" ||
     filters.periodWeeks !== "12" ||
     filters.granularity !== "week";
 
@@ -1419,50 +628,9 @@ function ScopePanel({
   }
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-      <div className="border-b border-slate-100 bg-gradient-to-r from-sky-50/70 via-white to-indigo-50/60 px-5 py-4 dark:border-slate-800 dark:from-sky-950/20 dark:via-slate-950 dark:to-indigo-950/20">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-sky-100 p-2.5 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
-              <SlidersHorizontal className="h-4 w-4" />
-            </div>
-
-            <div>
-              <h2 className="text-sm font-bold text-slate-950 dark:text-white">
-                Périmètre d’analyse
-              </h2>
-
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Les filtres pilotent les KPI, le plan de charge, les recommandations, les alertes et les exports.
-              </p>
-            </div>
-          </div>
-
-          <div className="rounded-full border border-indigo-100 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm dark:border-indigo-900 dark:bg-slate-950 dark:text-indigo-300">
-            {resultCount} résultat
-            {resultCount > 1 ? "s" : ""} sur{" "}
-            {totalCount}
-          </div>
-        </div>
-      </div>
-
-      <div className="space-y-4 p-5">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-500" />
-
-          <input
-            type="search"
-            value={filters.search}
-            onChange={(event) =>
-              updateFilter("search", event.target.value)
-            }
-            placeholder="Rechercher un client, projet, ressource, métier, service, site, besoin ou compétence..."
-            className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-50 dark:border-slate-800 dark:bg-slate-900 dark:text-white dark:focus:border-indigo-600 dark:focus:bg-slate-950 dark:focus:ring-indigo-950"
-          />
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <select
+    <P6FilterBar search={filters.search} onSearch={search=>updateFilter("search",search)} resultCount={resultCount} totalCount={totalCount} active={hasActiveFilters} onReset={resetFilters}>
+<select
+            aria-label="Client à analyser"
             value={filters.clientId}
             onChange={(event) =>
               updateFilter("clientId", event.target.value)
@@ -1481,9 +649,8 @@ function ScopePanel({
                 {client.name}
               </option>
             ))}
-          </select>
-
-          <select
+          </select><select
+            aria-label="Projet à analyser"
             value={filters.projectId}
             onChange={(event) =>
               updateFilter("projectId", event.target.value)
@@ -1502,9 +669,8 @@ function ScopePanel({
                 {project.name}
               </option>
             ))}
-          </select>
-
-          <select
+          </select><select
+            aria-label="Ressource à analyser"
             value={filters.employeeId}
             onChange={(event) =>
               updateFilter("employeeId", event.target.value)
@@ -1523,9 +689,8 @@ function ScopePanel({
                 {employee.full_name}
               </option>
             ))}
-          </select>
-
-          <select
+          </select><select
+            aria-label="Statut projet"
             value={filters.projectStatus}
             onChange={(event) =>
               updateFilter("projectStatus", event.target.value)
@@ -1553,9 +718,8 @@ function ScopePanel({
             <option value="archived">
               Archivé
             </option>
-          </select>
-
-          <select
+          </select><select
+            aria-label="Site à analyser"
             value={filters.site}
             onChange={(event) =>
               updateFilter("site", event.target.value)
@@ -1574,9 +738,8 @@ function ScopePanel({
                 {site}
               </option>
             ))}
-          </select>
-
-          <select
+          </select><select
+            aria-label="Service à analyser"
             value={filters.department}
             onChange={(event) =>
               updateFilter("department", event.target.value)
@@ -1595,9 +758,10 @@ function ScopePanel({
                 {department}
               </option>
             ))}
-          </select>
-
-          <select
+          </select><select
+            aria-label="Horizon d’analyse"
+            disabled={!legacyPeriod}
+            title={!legacyPeriod?'Le calendrier sélectionné dans le graphique remplace cet horizon glissant.':undefined}
             value={filters.periodWeeks}
             onChange={(event) =>
               updateFilter("periodWeeks", event.target.value as PeriodValue)
@@ -1619,9 +783,8 @@ function ScopePanel({
             <option value="52">
               12 mois
             </option>
-          </select>
-
-          <select
+          </select><select
+            aria-label="Granularité"
             value={filters.granularity}
             onChange={(event) =>
               updateFilter(
@@ -1640,1626 +803,152 @@ function ScopePanel({
             <option value="month">
               Vue mois
             </option>
+            <option value="quarter">Vue trimestre</option>
             <option value="year">
               Vue année
             </option>
           </select>
-        </div>
-
-        {hasActiveFilters && (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-900 dark:hover:text-white"
-            >
-              <X className="h-4 w-4" />
-              Réinitialiser les filtres
-            </button>
-          </div>
-        )}
-      </div>
-    </section>
+      <select aria-label="Source de capacité sur la période" className={selectClassName} value={filters.capacityState} onChange={event=>updateFilter('capacityState',event.target.value==='known'?'known':event.target.value==='unknown'?'unknown':'all')}><option value="all">Toutes les sources de capacité</option><option value="known">Capacité calculable sur la période</option><option value="unknown">Capacité non calculable sur la période</option></select>
+    </P6FilterBar>
   );
 }
 
-function TabButton({
-  label,
-  icon: Icon,
-  isActive,
-  onClick,
-  activeClassName,
-  hoverClassName,
-}: {
-  label: string;
-  icon: ComponentType<{
-    className?: string;
-  }>;
-  isActive: boolean;
-  onClick: () => void;
-  activeClassName: string;
-  hoverClassName: string;
+
+
+
+function CanonicalWorkloadChartPanel({data,projectScoped=false,granularity,displayUnit,onDisplayUnitChange,periodControls,periodDetails,expanded,onExpandedChange,onPreviousPeriod,onNextPeriod,onReset}: {
+ data:WorkloadPoint[];projectScoped?:boolean;periodOffset:number;granularity:WorkloadGranularity;displayUnit:WorkloadDisplayUnit;onDisplayUnitChange:(unit:WorkloadDisplayUnit)=>void;
+ periodControls:ReactNode;periodDetails?:ReactNode;expanded:boolean;onExpandedChange:(expanded:boolean)=>void;
+ onPreviousPeriod:()=>void;onNextPeriod:()=>void;onReset:()=>void;
 }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold transition ${
-        isActive
-          ? activeClassName
-          : `text-slate-500 ${hoverClassName}`
-      }`}
-    >
-      <Icon className="h-4 w-4" />
-      {label}
-    </button>
-  );
+ const [chart,setChart]=useWorkspaceQuery({hidden:'',focus:'deltas',scenario:'both',approved:'0'},{hidden:'charge_series',focus:'charge_focus',scenario:'charge_scenario',approved:'charge_approved'});
+ const [coverageOpen,setCoverageOpen]=useState(false);
+ const finite=(value:number)=>Number.isFinite(value)?value:null;
+ const today=periodIso(new Date());
+ const unitLabel=resourceWorkloadUnitLabels[displayUnit];
+ const capacityTotalLabel=`Total capacité complet (${unitLabel})`;
+ const assignedTotalLabel=`Total affecté complet (${unitLabel})`;
+ const observations=data.map(point=>resourceReconstructedCapacity(finite(point.capacityHours),point.periodFrom??'',point.periodTo??'',today));
+ const rows=data.map((point,index)=>({name:formatP6Date(point.periodFrom)+' → '+formatP6Date(point.periodTo),from:point.periodFrom??'',to:point.periodTo??'',capacity:finite(point.capacityHours),observedCapacity:observations[index].value,planned:finite(point.plannedDemandHours??NaN),assigned:finite(point.plannedHours),actual:finite(point.actualRecordedHours),available:finite(point.remainingCapacityHours),overload:finite(point.overloadHours),forecastComparable:point.forecastComparable===false?0:1,'Ressources calculables':point.comparablePopulation??point.population??0,'Ressources du périmètre':point.population??0,[capacityTotalLabel]:point.totalCapacity??null,[assignedTotalLabel]:point.totalAssigned??null,'Affecté hors comparaison (h)':point.excludedAssignedHours??null}));
+ const todayPoint=data.findIndex(point=>point.periodFrom&&point.periodTo&&point.periodFrom<=today&&point.periodTo>=today);
+ const series=resourceWorkloadSeries.map(item=>({...item}));
+ const hidden=chart.hidden.split(',').filter(key=>series.some(item=>item.key===key));
+ const toggle=(key:string)=>key==='actual'?setChart({approved:chart.approved==='1'?'0':'1'}):setChart({hidden:hidden.includes(key)?hidden.filter(item=>item!==key).join(','):[...hidden,key].join(',')});
+ const conversionNotes=[...new Set(data.flatMap(point=>point.conversionNotes??[]))];
+ const planningNotes=[...new Set(data.flatMap(point=>point.planningNotes??[]))];
+
+ const partial=data.some(point=>(point.excludedPopulation??0)>0);
+ const coverage=[...new Set(data.map(point=>`${point.comparablePopulation??point.population??0}/${point.population??0}`))].join(' · ');
+ const displayValue=(value:unknown,unit:string=unitLabel)=>typeof value==='number'&&Number.isFinite(value)?new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3}).format(value)+' '+(unit==='ETP de référence'?'ETP':unit==='j contractuels'?'j.h':unit):'Mesure non disponible';
+ const config={type:'line' as const,data:rows,nameKey:'name',unit:unitLabel,series};
+ const controls=<div className="space-y-2" data-p6-workload-controls>
+  {partial&&<p role="status" className="text-xs font-medium text-amber-800 dark:text-amber-200">Comparaison partielle : {coverage} ressources calculables selon la période, mêmes populations dans les trois unités. Références manquantes et totaux complets dans « Couverture ».</p>}
+  {chart.focus==='deltas'&&<p className="text-xs text-slate-600 dark:text-slate-300">Hachures : écart charge/capacité du périmètre affiché. La disponibilité tient aussi compte des autres engagements.</p>}
+
+ </div>;
+ return <div className="space-y-3">
+  <p className="text-xs text-slate-600 dark:text-slate-300">{projectScoped?"Population des projets filtrés : plan, affecté et réel limités à ces projets ; disponibilité et surcharge après tous les engagements de ces mêmes ressources.":"Prévisionnel des tâches Projet, affectations et Temps approuvé restent distincts."} Plan et réel recensés sont partiels si certaines ressources n’ont pas de source sur la période ; leur couverture est consultable dans le graphique.</p>
+  <ResourceChartCard expanded={expanded} onExpandedChange={onExpandedChange} primaryControls={<ResourceWorkloadViewControls scenario={chart.scenario==='forecast'?'forecast':chart.scenario==='actual'?'actual':'both'} focus={chart.focus==='deltas'?'deltas':'loads'} unit={displayUnit} onScenario={scenario=>setChart({scenario})} onFocus={focus=>setChart({focus})} onUnit={onDisplayUnitChange} periodControls={periodControls} periodDetails={periodDetails} navigation={<div role="group" aria-label="Navigation temporelle" className="flex items-center gap-2"><P6IconButton label="Période précédente" tooltip="Période précédente" onClick={onPreviousPeriod}><WorkloadPreviousIcon aria-hidden className="h-4 w-4"/></P6IconButton><P6Button onClick={onReset}>Aujourd’hui</P6Button><P6IconButton label="Période suivante" tooltip="Période suivante" onClick={onNextPeriod}><WorkloadNextIcon aria-hidden className="h-4 w-4"/></P6IconButton></div>}/>} compactSummary readoutActions={<P6Button variant="ghost" onClick={()=>setCoverageOpen(true)}>Couverture du plan et du réel</P6Button>} title="Capacité, charges et disponibilité" description={`${partial?'Comparaison partielle sur ressources calculables · ':''}${unitLabel} · conversion individuelle datée avant agrégation, tous engagements inclus. ${displayUnit==='fte'?'ETP de la période, non additionnables dans le temps.':displayUnit==='days'?'Durée réelle de chaque journée contractuelle.':'Plan Projet et Temps approuvé distincts des affectations.'}`} config={config} controls={controls} detailFields={['Ressources calculables','Ressources du périmètre',capacityTotalLabel,assignedTotalLabel,'Affecté hors comparaison (h)']} summaryValueFormat={displayValue}>
+   <ResourceWorkloadPlot rows={rows} periodScale={granularity} focus={chart.focus==='deltas'?'deltas':'loads'} scenario={chart.scenario==='forecast'?'forecast':chart.scenario==='actual'?'actual':'both'} showApproved={chart.approved==='1'} hidden={hidden} todayIndex={todayPoint} formatValue={displayValue} onToggleSeries={toggle}/>
+  </ResourceChartCard>
+  {coverageOpen&&<P6Drawer title="Couverture du plan et du réel" subtitle="Ressources avec une source datée sur chaque période ; un total recensé ne prouve pas une couverture complète." onClose={()=>setCoverageOpen(false)} size="large" expandable><div className="space-y-3"><ResourceDataTable label="Couverture des mesures" minWidthClassName="min-w-[580px]" rows={data.map(point=>({id:point.periodKey,period:formatP6Date(point.periodFrom)+' → '+formatP6Date(point.periodTo),planned:`${point.planCoverage??0}/${point.population??0}`,actual:`${point.actualCoverage}/${point.population??0}`,comparable:`${point.comparablePopulation??point.population??0}/${point.population??0}`,totalCapacity:point.totalCapacity??null,totalAssigned:point.totalAssigned??null,excludedHours:point.excludedAssignedHours??null}))} columns={[{key:'period',label:'Période',value:r=>r.period},{key:'comparable',label:'Ressources calculables',value:r=>r.comparable},{key:'totalCapacity',label:capacityTotalLabel,value:r=>r.totalCapacity},{key:'totalAssigned',label:assignedTotalLabel,value:r=>r.totalAssigned},{key:'excludedHours',label:'Affecté hors comparaison (h)',value:r=>r.excludedHours},{key:'planned',label:'Avec plan Projet daté',value:r=>r.planned},{key:'actual',label:'Avec Temps approuvé',value:r=>r.actual}]}/>{conversionNotes.map(note=><p key={note} className="text-xs text-amber-800 dark:text-amber-200">{note}</p>)}{planningNotes.map(note=><p key={note} className="text-xs text-slate-600 dark:text-slate-300">{note}</p>)}</div></P6Drawer>}
+  <details className="text-xs"><summary className="cursor-pointer text-slate-600 dark:text-slate-300">Sources, calculs et disponibilité des séries</summary>{[...new Set(observations.flatMap(item=>item.reason?[item.reason]:[]))].map(reason=><p key={reason} className="mt-2 text-amber-800 dark:text-amber-200">Capacité réelle reconstituée : {reason}</p>)}<dl className="mt-3 grid gap-3 md:grid-cols-2">{series.map(item=><div key={item.key}><dt className="font-medium">{item.label}</dt><dd>{item.source} {item.calculation} Unité : {unitLabel}, période affichée ci-dessus ; conversion individuelle datée avant agrégation.</dd></div>)}</dl></details>
+ </div>;
 }
 
-function ViewSwitch({
-  view,
-  onChange,
-}: {
-  view: DirectoryView;
-  onChange: (view: DirectoryView) => void;
-}) {
-  return (
-    <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-      <button
-        type="button"
-        onClick={() => onChange("cards")}
-        className={`inline-flex h-9 items-center gap-2 rounded-lg px-4 text-xs font-bold transition ${
-          view === "cards"
-            ? "bg-indigo-600 text-white shadow-sm"
-            : "text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
-        }`}
-      >
-        <Grid2X2 className="h-4 w-4" />
-        Cartes
-      </button>
 
-      <button
-        type="button"
-        onClick={() => onChange("table")}
-        className={`inline-flex h-9 items-center gap-2 rounded-lg px-4 text-xs font-bold transition ${
-          view === "table"
-            ? "bg-indigo-600 text-white shadow-sm"
-            : "text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
-        }`}
-      >
-        <List className="h-4 w-4" />
-        Tableau
-      </button>
-    </div>
-  );
+
+
+function ProjectTable({projects,resourcesByProjectId}:{projects:ProjectOverview[];resourcesByProjectId:Map<string,ProjectResourceSummary>}){
+ const rows=projects.map(project=>({...project,id:project.project_id,resourceNames:resourcesByProjectId.get(project.project_id)?.resourceNames??[]}));
+ const coverage=(project:ProjectOverview)=>project.requested_hours>0?formatPercent(project.staffing_coverage_rate):'Non applicable';
+ return <ResourceDataTable label="Projets et couverture staffing" contextKey="rh-project-coverage" rows={rows}
+ legend="Besoins et engagements sur leurs périodes complètes. Une absence de besoin ne prouve pas une couverture à 100 %. Les projets restent les références canoniques."
+ columns={[
+ {key:'code',label:'Code',value:row=>row.project_code,filter:{kind:'text'}},
+ {key:'name',label:'Projet',value:row=>row.project_name,filter:{kind:'text'}},
+ {key:'status',label:'Statut',value:row=>projectStatusSemantic(row.project_status).label,render:row=><P6SemanticBadge label={projectStatusSemantic(row.project_status).label}/>,filter:{kind:'status'}},
+ {key:'resources',label:'Ressources affectées',value:row=>row.resourceNames.join(', ')||'Aucune',filter:{kind:'text'}},
+ {key:'needs',label:'Besoins',value:row=>row.staffing_need_count,filter:{kind:'number'}},
+ {key:'requested',label:'Demandé (h)',value:row=>row.requested_hours,filter:{kind:'number'}},
+ {key:'assigned',label:'Affecté (h)',value:row=>row.assigned_hours,filter:{kind:'number'}},
+ {key:'remaining',label:'Reste à staffer (h)',value:row=>row.remaining_to_staff_hours,filter:{kind:'number'}},
+ {key:'coverage',label:'Couverture',value:coverage}
+ ]}
+ renderCard={row=><article className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-700"><div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="text-sm font-semibold">{row.project_name}</h3><p className="text-xs text-slate-500">{row.project_code}</p></div><P6SemanticBadge label={projectStatusSemantic(row.project_status).label}/></div><p className="line-clamp-2 text-xs" title={row.resourceNames.join(', ')}>{row.resourceNames.join(', ')||'Aucune ressource affectée'}</p><dl className="grid grid-cols-2 gap-3 text-xs">{[['Besoins',row.staffing_need_count],['Demandé',formatNumber(row.requested_hours)+' h'],['Affecté',formatNumber(row.assigned_hours)+' h'],['Reste à staffer',formatNumber(row.remaining_to_staff_hours)+' h'],['Couverture',coverage(row)]].map(([label,value])=><div key={String(label)}><dt className="text-slate-500">{label}</dt><dd className="mt-1 font-medium">{value}</dd></div>)}</dl></article>}
+ />;
 }
 
-function WorkloadAxisTick({
-  x,
-  y,
-  payload,
-}: any) {
-  const value = String(payload?.value ?? "");
-  const [label, subLabel] = value.split("|");
-
-  return (
-    <g transform={`translate(${x},${y})`}>
-      <text
-        x={0}
-        y={0}
-        dy={10}
-        textAnchor="middle"
-        className="fill-slate-500 text-[11px] font-semibold dark:fill-slate-400"
-      >
-        {label}
-      </text>
-
-      {subLabel && (
-        <text
-          x={0}
-          y={0}
-          dy={26}
-          textAnchor="middle"
-          className="fill-slate-400 text-[10px] font-bold dark:fill-slate-500"
-        >
-          {subLabel}
-        </text>
-      )}
-    </g>
-  );
+function SkillMatchPanel({matches,currency}:{matches:SkillMatch[];currency:string|null}){
+ return <ResourceDataTable label="Compétences et coûts de référence" contextKey="rh-staffing-reference-costs" rows={matches.map(match=>({...match,id:match.staffing_need_id+':'+match.employee_id}))} columns={[
+ {key:'resource',label:'Ressource',value:row=>row.full_name,filter:{kind:'text'}},
+ {key:'number',label:'Matricule',value:row=>row.employee_number,secondary:true},
+ {key:'need',label:'Besoin',value:row=>row.staffing_need_title,filter:{kind:'text'}},
+ {key:'function',label:'Fonction / métier',value:row=>row.function_name||row.job_name||'Non renseigné'},
+ {key:'department',label:'Service',value:row=>row.department_name,secondary:true},
+ {key:'skills',label:'Compétences validées',value:row=>row.required_skill_count?row.matched_skill_count+'/'+row.required_skill_count:'Exigences non renseignées'},
+ {key:'coverage',label:'Couverture compétences',value:row=>row.required_skill_count?row.skill_match_rate:null,render:row=>row.required_skill_count?formatPercent(row.skill_match_rate):'Non calculable'},
+ {key:'hours',label:'Volume du besoin (h)',value:row=>row.requested_hours,filter:{kind:'number'}},
+ {key:'hourCost',label:'Coût horaire chargé',value:row=>row.loaded_hourly_cost,render:row=>formatCurrency(row.loaded_hourly_cost,currency),secondary:true},
+ {key:'dayCost',label:'Coût journalier chargé',value:row=>row.loaded_daily_cost,render:row=>formatCurrency(row.loaded_daily_cost,currency)}
+ ]}
+ legend="Sources de coûts Ressources uniquement ; aucune marge financière calculée ici. La disponibilité et les incompatibilités sur la période exacte sont exposées dans les candidats ci-dessus."
+ />;
 }
 
-function escapeSvgText(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
 
-function buildWorkloadSvg(data: WorkloadPoint[]) {
-  const width = 1200;
-  const height = 520;
-  const left = 72;
-  const right = 40;
-  const top = 70;
-  const bottom = 82;
-  const chartWidth = width - left - right;
-  const chartHeight = height - top - bottom;
-  const maxValue = Math.max(
-    1,
-    ...data.flatMap((point) => [
-      point.plannedHours,
-      point.actualHours,
-      point.capacityHours,
-      point.workloadPeakHours,
-    ]),
-  );
-  const groupWidth = chartWidth / Math.max(data.length, 1);
-  const barWidth = Math.max(10, Math.min(28, groupWidth / 4));
 
-  const bars = data
-    .map((point, index) => {
-      const xCenter = left + groupWidth * index + groupWidth / 2;
-      const plannedHeight = (point.plannedHours / maxValue) * chartHeight;
-      const actualHeight = (point.actualHours / maxValue) * chartHeight;
-      const capacityY = top + chartHeight - (point.capacityHours / maxValue) * chartHeight;
-      const peakY = top + chartHeight - (point.workloadPeakHours / maxValue) * chartHeight;
-      const overloadRect = point.overloadHours > 0
-        ? `<rect x="${xCenter - groupWidth / 2 + 6}" y="${peakY}" width="${Math.max(groupWidth - 12, 4)}" height="${Math.max(capacityY - peakY, 0)}" rx="6" fill="#F43F5E" opacity="0.22" />`
-        : "";
 
-      return `
-        ${overloadRect}
-        <rect x="${xCenter - barWidth - 4}" y="${top + chartHeight - plannedHeight}" width="${barWidth}" height="${plannedHeight}" rx="5" fill="#6366F1" />
-        <rect x="${xCenter + 4}" y="${top + chartHeight - actualHeight}" width="${barWidth}" height="${actualHeight}" rx="5" fill="#0EA5E9" />
-        <circle cx="${xCenter}" cy="${capacityY}" r="4" fill="#10B981" />
-        <text x="${xCenter}" y="${height - 50}" text-anchor="middle" font-size="10" font-family="Arial" fill="#475569">${escapeSvgText(point.label)}</text>
-        ${point.subLabel ? `<text x="${xCenter}" y="${height - 34}" text-anchor="middle" font-size="9" font-family="Arial" font-weight="700" fill="#94A3B8">${escapeSvgText(point.subLabel)}</text>` : ""}
-      `;
-    })
-    .join("");
 
-  const linePoints = data
-    .map((point, index) => {
-      const xCenter = left + groupWidth * index + groupWidth / 2;
-      const y = top + chartHeight - (point.capacityHours / maxValue) * chartHeight;
-      return `${xCenter},${y}`;
-    })
-    .join(" ");
-
-  return `
-    <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-      <rect width="100%" height="100%" fill="#FFFFFF" />
-      <text x="${left}" y="34" font-size="22" font-family="Arial" font-weight="800" fill="#0F172A">Plan de charge</text>
-      <text x="${left}" y="56" font-size="12" font-family="Arial" fill="#64748B">Prévisionnel, réel validé, capacité nette et surcharge.</text>
-      <line x1="${left}" y1="${top + chartHeight}" x2="${width - right}" y2="${top + chartHeight}" stroke="#CBD5E1" />
-      <line x1="${left}" y1="${top}" x2="${left}" y2="${top + chartHeight}" stroke="#CBD5E1" />
-      ${bars}
-      <polyline points="${linePoints}" fill="none" stroke="#10B981" stroke-width="4" />
-    </svg>
-  `.trim();
-}
-
-async function copyWorkloadSvg(data: WorkloadPoint[]) {
-  const svg = buildWorkloadSvg(data);
-  try {
-    if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          "image/svg+xml": new Blob([svg], { type: "image/svg+xml" }),
-          "text/plain": new Blob([svg], { type: "text/plain" }),
-        }),
-      ]);
-      return;
-    }
-  } catch {
-    // Fallback texte.
-  }
-  await navigator.clipboard.writeText(svg);
-}
-
-function WorkloadTooltip({
-  active,
-  payload,
-  label,
-  displayUnit,
-}: any & { displayUnit: WorkloadDisplayUnit }) {
-  if (!active || !payload?.length) {
-    return null;
-  }
-
-  const sourcePoint = payload[0]?.payload as WorkloadPoint | undefined;
-  const planned = payload.find((item: any) => item.dataKey === "plannedHours")?.value ?? 0;
-  const actual = payload.find((item: any) => item.dataKey === "actualHours")?.value ?? 0;
-  const capacity = payload.find((item: any) => item.dataKey === "capacityHours")?.value ?? 0;
-  const overload = sourcePoint?.overloadRange
-    ? convertWorkloadValue(sourcePoint.overloadHours, sourcePoint, displayUnit)
-    : 0;
-  const absence = sourcePoint
-    ? convertWorkloadValue(sourcePoint.absenceHours, sourcePoint, displayUnit)
-    : 0;
-
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-xl dark:border-slate-800 dark:bg-slate-950">
-      <p className="font-black text-slate-950 dark:text-white">
-        {String(label).replace("|", " · ")}
-      </p>
-
-      <div className="mt-2 space-y-1.5">
-        <p className="text-indigo-700 dark:text-indigo-300">
-          Charge prév. : {formatWorkloadValue(planned, displayUnit)}
-        </p>
-
-        <p className="text-sky-700 dark:text-sky-300">
-          Charge réelle : {formatWorkloadValue(actual, displayUnit)}
-        </p>
-
-        <p className="text-emerald-700 dark:text-emerald-300">
-          Capacité réelle : {formatWorkloadValue(capacity, displayUnit)}
-        </p>
-
-        <p className="text-rose-700 dark:text-rose-300">
-          Surcharge : {formatWorkloadValue(overload, displayUnit)}
-        </p>
-
-        {sourcePoint && sourcePoint.absenceHours > 0 && (
-          <p className="text-amber-700 dark:text-amber-300">
-            Absences : {formatWorkloadValue(absence, displayUnit)}
-            {sourcePoint.absenceBreakdown ? ` · ${sourcePoint.absenceBreakdown}` : ""}
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function WorkloadChartPanel({
-  data,
-  periodOffset,
-  granularity,
-  displayUnit,
-  onDisplayUnitChange,
-  onPreviousPeriod,
-  onNextPeriod,
-  onReset,
-}: {
-  data: WorkloadPoint[];
-  periodOffset: number;
-  granularity: WorkloadGranularity;
-  displayUnit: WorkloadDisplayUnit;
-  onDisplayUnitChange: (unit: WorkloadDisplayUnit) => void;
-  onPreviousPeriod: () => void;
-  onNextPeriod: () => void;
-  onReset: () => void;
-}) {
-  const currentPoint = data.find((point) => point.isCurrentPeriod);
-
-  const chartData = data.map((point) => ({
-    ...point,
-    grossCapacityHours: convertWorkloadValue(point.grossCapacityHours, point, displayUnit),
-    absenceHours: convertWorkloadValue(point.absenceHours, point, displayUnit),
-    capacityHours: convertWorkloadValue(point.capacityHours, point, displayUnit),
-    plannedHours: convertWorkloadValue(point.plannedHours, point, displayUnit),
-    actualHours: convertWorkloadValue(point.actualHours, point, displayUnit),
-    workloadPeakHours: convertWorkloadValue(point.workloadPeakHours, point, displayUnit),
-    overloadHours: convertWorkloadValue(point.overloadHours, point, displayUnit),
-    overloadRange: point.overloadRange
-      ? [
-          convertWorkloadValue(point.overloadRange[0], point, displayUnit),
-          convertWorkloadValue(point.overloadRange[1], point, displayUnit),
-        ]
-      : null,
-  }));
-
-  const periodLabel =
-    granularity === "day"
-      ? "jour"
-      : granularity === "week"
-        ? "semaine"
-        : granularity === "month"
-          ? "mois"
-          : "année";
-
-  return (
-    <section
-      id="staffing-workload-chart"
-      className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950"
-    >
-      <PanelHeader
-        icon={BarChart3}
-        title="Plan de charge"
-        description="Charge prévisionnelle lissée, réel validé, capacité brute, absences, capacité nette et surcharge en bande."
-        accent="sky"
-        rightSlot={
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-              <button
-                type="button"
-                onClick={() => onDisplayUnitChange("hours")}
-                className={`inline-flex h-8 items-center justify-center rounded-lg px-3 text-xs font-black transition ${
-                  displayUnit === "hours"
-                    ? "bg-indigo-600 text-white shadow-sm"
-                    : "text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
-                }`}
-              >
-                h
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onDisplayUnitChange("fte")}
-                className={`inline-flex h-8 items-center justify-center rounded-lg px-3 text-xs font-black transition ${
-                  displayUnit === "fte"
-                    ? "bg-indigo-600 text-white shadow-sm"
-                    : "text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
-                }`}
-              >
-                ETP
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void copyWorkloadSvg(data)}
-              title="Copier le plan de charge en SVG"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-100 bg-white text-indigo-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-indigo-50 dark:border-indigo-900 dark:bg-slate-950 dark:text-indigo-300"
-            >
-              <Copy className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => document.getElementById("staffing-workload-chart")?.requestFullscreen?.()}
-              title="Agrandir le plan de charge"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-100 bg-white text-indigo-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-indigo-50 dark:border-indigo-900 dark:bg-slate-950 dark:text-indigo-300"
-            >
-              <Expand className="h-4 w-4" />
-            </button>
-
-            <div className="hidden items-center gap-2 rounded-full border border-indigo-100 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm md:inline-flex dark:border-indigo-900 dark:bg-slate-950 dark:text-indigo-300">
-              <HelpCircle className="h-3.5 w-3.5" />
-              Vue {periodLabel}
-            </div>
-
-            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-              <button
-                type="button"
-                onClick={onPreviousPeriod}
-                title={`Reculer d’un(e) ${periodLabel}`}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={onReset}
-                title="Recentrer sur aujourd’hui"
-                className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition ${
-                  periodOffset === 0
-                    ? "bg-indigo-600 text-white shadow-sm"
-                    : "text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
-                }`}
-              >
-                <RotateCcw className="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={onNextPeriod}
-                title={`Avancer d’un(e) ${periodLabel}`}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        }
-      />
-
-      <div className="h-[420px] p-5">
-        <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart
-            data={chartData}
-            margin={{
-              top: 10,
-              right: 20,
-              bottom: 34,
-              left: 0,
-            }}
-          >
-            <CartesianGrid strokeDasharray="3 3" vertical={false} />
-
-            <XAxis
-              dataKey="axisLabel"
-              tickLine={false}
-              axisLine={false}
-              interval={0}
-              height={48}
-              tick={<WorkloadAxisTick />}
-            />
-
-            <YAxis
-              tickLine={false}
-              axisLine={false}
-              fontSize={11}
-              ticks={displayUnit === "fte" ? buildFteTicks(chartData) : undefined}
-              tickFormatter={(value) =>
-                displayUnit === "hours"
-                  ? `${value} h`
-                  : `${formatNumber(Number(value))} ETP`
-              }
-            />
-
-            <Tooltip content={<WorkloadTooltip displayUnit={displayUnit} />} />
-            <Legend />
-
-            <Bar
-              dataKey="plannedHours"
-              name="Prévisionnel"
-              fill="#6366F1"
-              radius={[8, 8, 0, 0]}
-            />
-
-            <Bar
-              dataKey="actualHours"
-              name="Réel validé"
-              fill="#0EA5E9"
-              radius={[8, 8, 0, 0]}
-            />
-
-            <Line
-              type="monotone"
-              dataKey="capacityHours"
-              name="Capacité nette"
-              stroke="#10B981"
-              strokeWidth={3}
-              dot={{ r: 3 }}
-            />
-
-            <Area
-              type="monotone"
-              dataKey="overloadRange"
-              name="Surcharge"
-              fill="#F43F5E"
-              fillOpacity={0.22}
-              stroke="#F43F5E"
-              strokeWidth={1.5}
-              connectNulls={false}
-            />
-
-            {currentPoint && (
-              <ReferenceLine
-                x={currentPoint.axisLabel}
-                stroke="#F59E0B"
-                strokeDasharray="4 4"
-                label={{
-                  value:
-                    granularity === "day"
-                      ? "Aujourd’hui"
-                      : granularity === "week"
-                        ? "Semaine courante"
-                        : granularity === "month"
-                          ? "Mois courant"
-                          : "Année courante",
-                  position: "insideTop",
-                  fill: "#B45309",
-                  fontSize: 11,
-                  fontWeight: 700,
-                }}
-              />
-            )}
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
-    </section>
-  );
-}
-
-function ProjectStatusBadge({
-  status,
-}: {
-  status: string;
-}) {
-  const styles: Record<string, string> = {
-    draft:
-      "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
-    planned:
-      "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-900",
-    active:
-      "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-900",
-    on_hold:
-      "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-900",
-    completed:
-      "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:ring-indigo-900",
-    archived:
-      "bg-slate-200 text-slate-700 ring-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
-  };
-
-  return (
-    <span
-      className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ring-1 ${
-        styles[status] ??
-        "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
-      }`}
-    >
-      {status}
-    </span>
-  );
-}
-
-function EmployeeCards({
-  employees,
-}: {
-  employees: EmployeeOverview[];
-}) {
-  if (employees.length === 0) {
-    return (
-      <div className="px-6 py-14 text-center">
-        <Search className="mx-auto h-8 w-8 text-indigo-400" />
-        <h3 className="mt-4 text-base font-black text-slate-950 dark:text-white">
-          Aucune ressource trouvée
-        </h3>
-        <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-500 dark:text-slate-400">
-          Modifie ou réinitialise les filtres du périmètre d’analyse.
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid gap-5 p-5 xl:grid-cols-2 2xl:grid-cols-3">
-      {employees.map((employee) => {
-        const allocation = Number(employee.average_allocation_percent ?? 0);
-
-        return (
-          <article
-            key={employee.employee_id}
-            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:bg-indigo-50/40 hover:shadow-md dark:border-slate-800 dark:bg-slate-950 dark:hover:border-indigo-900 dark:hover:bg-indigo-950/20"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="truncate text-base font-black text-slate-950 dark:text-white">
-                  {employee.full_name}
-                </p>
-                <p className="mt-1 text-xs font-bold text-indigo-600 dark:text-indigo-400">
-                  {employee.employee_number || "Matricule non renseigné"}
-                </p>
-              </div>
-
-              <span
-                className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ring-1 ${
-                  allocation > 1
-                    ? "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900"
-                    : allocation > 0.85
-                      ? "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900"
-                      : "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900"
-                }`}
-              >
-                {formatPercent(allocation)}
-              </span>
-            </div>
-
-            <div className="mt-5 space-y-2.5">
-              <div className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300">
-                <BriefcaseBusiness className="h-4 w-4 shrink-0 text-violet-500" />
-                <span className="truncate">
-                  {employee.function_name || employee.job_name || "Fonction non renseignée"}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300">
-                <Network className="h-4 w-4 shrink-0 text-sky-500" />
-                <span className="truncate">
-                  {employee.department_name || "Service non renseigné"}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300">
-                <MapPin className="h-4 w-4 shrink-0 text-rose-500" />
-                <span className="truncate">
-                  {employee.site_name || "Site non renseigné"}
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-              <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-900">
-                <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                  Charge
-                </p>
-                <p className="mt-1 text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {formatNumber(employee.assigned_hours)} h
-                </p>
-              </div>
-
-              <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-900">
-                <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                  Projets
-                </p>
-                <p className="mt-1 text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {employee.assigned_project_count}
-                </p>
-              </div>
-
-              <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-900">
-                <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                  Coût horaire chargé
-                </p>
-                <p className="mt-1 text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {formatCurrency(employee.loaded_hourly_cost)}
-                </p>
-              </div>
-
-              <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-900">
-                <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                  Coût journalier chargé
-                </p>
-                <p className="mt-1 text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {formatCurrency(employee.loaded_daily_cost)}
-                </p>
-              </div>
-            </div>
-          </article>
-        );
-      })}
-    </div>
-  );
-}
-
-function EmployeeTable({
-  employees,
-}: {
-  employees: EmployeeOverview[];
-}) {
-  return (
-    <div className="max-h-[420px] overflow-auto">
-      <table className="w-full min-w-[1280px] border-collapse">
-        <thead className="sticky top-0 z-10">
-          <tr className="border-b border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
-            <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-              Ressource
-            </th>
-            <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-              Métier
-            </th>
-            <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-              Service
-            </th>
-            <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-              Site
-            </th>
-            <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-              Projets
-            </th>
-            <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-              Charge
-            </th>
-            <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-              Allocation moyenne
-            </th>
-            <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-              Coût horaire chargé
-            </th>
-            <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-              Coût journalier chargé
-            </th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {employees.map((employee) => (
-            <tr
-              key={employee.employee_id}
-              className="border-b border-slate-100 transition last:border-0 hover:bg-indigo-50/60 dark:border-slate-800 dark:hover:bg-indigo-950/20"
-            >
-              <td className="px-4 py-3">
-                <p className="max-w-56 truncate text-sm font-black text-slate-950 dark:text-white">
-                  {employee.full_name}
-                </p>
-                <p className="mt-0.5 text-xs font-semibold text-slate-500">
-                  {employee.employee_number}
-                </p>
-              </td>
-
-              <td className="px-4 py-3">
-                <p className="max-w-44 truncate text-sm font-semibold text-slate-700 dark:text-slate-300">
-                  {employee.function_name || employee.job_name || "—"}
-                </p>
-              </td>
-
-              <td className="px-4 py-3">
-                <p className="max-w-44 truncate text-sm text-slate-600 dark:text-slate-400">
-                  {employee.department_name ?? "—"}
-                </p>
-              </td>
-
-              <td className="px-4 py-3">
-                <p className="max-w-44 truncate text-sm text-slate-600 dark:text-slate-400">
-                  {employee.site_name ?? "—"}
-                </p>
-              </td>
-
-              <td className="px-4 py-3">
-                <p className="text-sm font-black text-indigo-700 dark:text-indigo-300">
-                  {employee.assigned_project_count}
-                </p>
-              </td>
-
-              <td className="px-4 py-3">
-                <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                  {formatNumber(employee.assigned_hours)} h
-                </p>
-              </td>
-
-              <td className="px-4 py-3">
-                <span
-                  className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ring-1 ${
-                    employee.average_allocation_percent > 1
-                      ? "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900"
-                      : employee.average_allocation_percent > 0.85
-                        ? "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900"
-                        : "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900"
-                  }`}
-                >
-                  {formatPercent(employee.average_allocation_percent)}
-                </span>
-              </td>
-
-              <td className="px-4 py-3">
-                <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                  {formatCurrency(employee.loaded_hourly_cost)}
-                </p>
-              </td>
-
-              <td className="px-4 py-3">
-                <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                  {formatCurrency(employee.loaded_daily_cost)}
-                </p>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      {employees.length === 0 && (
-        <div className="px-6 py-14 text-center">
-          <Search className="mx-auto h-8 w-8 text-indigo-400" />
-          <h3 className="mt-4 text-base font-black text-slate-950 dark:text-white">
-            Aucune ressource trouvée
-          </h3>
-          <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-500 dark:text-slate-400">
-            Modifie ou réinitialise les filtres du périmètre d’analyse.
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function EmployeePanel({
-  employees,
-}: {
-  employees: EmployeeOverview[];
-}) {
-  const [view, setView] =
-    useState<DirectoryView>("cards");
-
-  return (
-    <section className="overflow-visible rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-      <PanelHeader
-        icon={Users}
-        title="Ressources et capacité"
-        description="Lecture RH / manager : charge affectée, site, service, fonction, coût chargé et risque de surcharge."
-        accent="indigo"
-        rightSlot={
-          <ViewSwitch
-            view={view}
-            onChange={setView}
-          />
-        }
-      />
-
-      {view === "cards" ? (
-        <EmployeeCards employees={employees} />
-      ) : (
-        <EmployeeTable employees={employees} />
-      )}
-    </section>
-  );
-}
-
-function ProjectTable({
-  projects,
-  resourcesByProjectId,
-}: {
-  projects: ProjectOverview[];
-  resourcesByProjectId: Map<string, ProjectResourceSummary>;
-}) {
-  return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-      <PanelHeader
-        icon={BriefcaseBusiness}
-        title="Projets et couverture staffing"
-        description="Lecture directeur projet / DAF : besoin, affecté, ressources mobilisées, reste à staffer et taux de couverture."
-        accent="emerald"
-      />
-
-      <div className="max-h-[420px] overflow-auto">
-        <table className="w-full min-w-[1380px] border-collapse">
-          <thead className="sticky top-0 z-10">
-            <tr className="border-b border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
-              <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                Projet
-              </th>
-              <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                Statut
-              </th>
-              <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                Ressources affectées
-              </th>
-              <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                Besoins
-              </th>
-              <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                Charge demandée
-              </th>
-              <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                Charge affectée
-              </th>
-              <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                Reste à staffer
-              </th>
-              <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                Couverture
-              </th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {projects.map((project) => {
-              const resourceNames =
-                resourcesByProjectId.get(project.project_id)?.resourceNames ?? [];
-
-              return (
-                <tr
-                  key={project.project_id}
-                  className="border-b border-slate-100 transition last:border-0 hover:bg-indigo-50/60 dark:border-slate-800 dark:hover:bg-indigo-950/20"
-                >
-                  <td className="px-4 py-3">
-                    <p className="max-w-72 truncate text-sm font-black text-slate-950 dark:text-white">
-                      {project.project_name}
-                    </p>
-                    <p className="mt-0.5 text-xs font-semibold text-slate-500">
-                      {project.project_code}
-                    </p>
-                  </td>
-
-                  <td className="px-4 py-3">
-                    <ProjectStatusBadge status={project.project_status} />
-                  </td>
-
-                  <td className="px-4 py-3">
-                    <p
-                      title={resourceNames.length > 0 ? resourceNames.join(", ") : "Aucune ressource affectée"}
-                      className="max-w-80 truncate text-sm font-semibold text-slate-700 dark:text-slate-300"
-                    >
-                      {resourceNames.length > 0 ? resourceNames.join(", ") : "—"}
-                    </p>
-                  </td>
-
-                  <td className="px-4 py-3">
-                    <p className="text-sm font-black text-indigo-700 dark:text-indigo-300">
-                      {project.staffing_need_count}
-                    </p>
-                  </td>
-
-                  <td className="px-4 py-3">
-                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                      {formatNumber(project.requested_hours)} h
-                    </p>
-                  </td>
-
-                  <td className="px-4 py-3">
-                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                      {formatNumber(project.assigned_hours)} h
-                    </p>
-                  </td>
-
-                  <td className="px-4 py-3">
-                    <p className="text-sm font-black text-rose-700 dark:text-rose-300">
-                      {formatNumber(project.remaining_to_staff_hours)} h
-                    </p>
-                  </td>
-
-                  <td className="px-4 py-3">
-                    <span
-                      className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ring-1 ${
-                        project.staffing_coverage_rate >= 1
-                          ? "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900"
-                          : project.staffing_coverage_rate >= 0.75
-                            ? "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900"
-                            : "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900"
-                      }`}
-                    >
-                      {formatPercent(project.staffing_coverage_rate)}
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-
-        {projects.length === 0 && (
-          <div className="px-6 py-14 text-center">
-            <Search className="mx-auto h-8 w-8 text-indigo-400" />
-            <h3 className="mt-4 text-base font-black text-slate-950 dark:text-white">
-              Aucun projet trouvé
-            </h3>
-            <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-500 dark:text-slate-400">
-              Modifie ou réinitialise les filtres du périmètre d’analyse.
-            </p>
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function SkillMatchPanel({
-  matches,
-}: {
-  matches: SkillMatch[];
-}) {
-  const [view, setView] =
-    useState<DirectoryView>("cards");
-
-  return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-      <PanelHeader
-        icon={Sparkles}
-        title="Recommandations compétences / prix / charge"
-        description="Proposition de profils selon matching compétences, disponibilité, coût chargé et besoin projet."
-        accent="amber"
-        rightSlot={
-          <ViewSwitch
-            view={view}
-            onChange={setView}
-          />
-        }
-      />
-
-      {view === "cards" ? (
-        <div className="grid gap-4 p-5 lg:grid-cols-2">
-          {matches.slice(0, 12).map((match) => (
-            <article
-              key={`${match.staffing_need_id}-${match.employee_id}`}
-              className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:bg-indigo-50/40 hover:shadow-md dark:border-slate-800 dark:bg-slate-950 dark:hover:border-indigo-900 dark:hover:bg-indigo-950/20"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-sm font-black text-slate-950 dark:text-white">
-                    {match.full_name}
-                  </p>
-
-                  <p className="mt-1 text-xs font-semibold text-slate-500">
-                    {match.employee_number} · {match.function_name || match.job_name || "Fonction non renseignée"}
-                  </p>
-                </div>
-
-                <span
-                  className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ring-1 ${
-                    match.skill_match_rate >= 0.9
-                      ? "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900"
-                      : match.skill_match_rate >= 0.6
-                        ? "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900"
-                        : "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900"
-                  }`}
-                >
-                  {formatPercent(match.skill_match_rate)}
-                </span>
-              </div>
-
-              <div className="mt-4 rounded-xl bg-slate-50 p-3 dark:bg-slate-900">
-                <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                  Besoin
-                </p>
-                <p className="mt-1 text-sm font-bold text-slate-800 dark:text-slate-200">
-                  {match.staffing_need_title}
-                </p>
-              </div>
-
-              <div className="mt-3 grid grid-cols-3 gap-3">
-                <div className="rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-950 dark:ring-slate-800">
-                  <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                    Skills
-                  </p>
-                  <p className="mt-1 text-sm font-black text-indigo-700 dark:text-indigo-300">
-                    {match.matched_skill_count}/{match.required_skill_count}
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-950 dark:ring-slate-800">
-                  <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                    Charge besoin
-                  </p>
-                  <p className="mt-1 text-sm font-black text-violet-700 dark:text-violet-300">
-                    {formatNumber(match.requested_hours)} h
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-950 dark:ring-slate-800">
-                  <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                    Coût jour chargé
-                  </p>
-                  <p className="mt-1 text-sm font-black text-emerald-700 dark:text-emerald-300">
-                    {formatCurrency(match.loaded_daily_cost)}
-                  </p>
-                </div>
-              </div>
-            </article>
-          ))}
-
-          {matches.length === 0 && (
-            <div className="rounded-2xl border border-dashed border-slate-300 px-6 py-14 text-center lg:col-span-2 dark:border-slate-700">
-              <Sparkles className="mx-auto h-8 w-8 text-indigo-400" />
-              <h3 className="mt-4 text-base font-black text-slate-950 dark:text-white">
-                Aucune recommandation disponible
-              </h3>
-              <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-500 dark:text-slate-400">
-                Ajoute des besoins de staffing et des compétences validées pour activer les recommandations.
-              </p>
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="max-h-[460px] overflow-auto">
-          <table className="w-full min-w-[1320px] border-collapse">
-            <thead className="sticky top-0 z-10">
-              <tr className="border-b border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
-                <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Collaborateur
-                </th>
-                <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Besoin
-                </th>
-                <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Fonction
-                </th>
-                <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Service
-                </th>
-                <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Matching
-                </th>
-                <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Skills
-                </th>
-                <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Charge
-                </th>
-                <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Coût horaire chargé
-                </th>
-                <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Coût jour chargé
-                </th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {matches.map((match) => (
-                <tr
-                  key={`${match.staffing_need_id}-${match.employee_id}`}
-                  className="border-b border-slate-100 transition last:border-0 hover:bg-indigo-50/60 dark:border-slate-800 dark:hover:bg-indigo-950/20"
-                >
-                  <td className="px-4 py-3">
-                    <p className="text-sm font-black text-slate-950 dark:text-white">
-                      {match.full_name}
-                    </p>
-                    <p className="text-xs font-semibold text-slate-500">
-                      {match.employee_number}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="max-w-72 truncate text-sm font-semibold text-slate-700 dark:text-slate-300">
-                      {match.staffing_need_title}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="text-sm text-slate-600 dark:text-slate-400">
-                      {match.function_name || match.job_name || "—"}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="text-sm text-slate-600 dark:text-slate-400">
-                      {match.department_name || "—"}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ring-1 ${
-                        match.skill_match_rate >= 0.9
-                          ? "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900"
-                          : match.skill_match_rate >= 0.6
-                            ? "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900"
-                            : "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900"
-                      }`}
-                    >
-                      {formatPercent(match.skill_match_rate)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="text-sm font-black text-indigo-700 dark:text-indigo-300">
-                      {match.matched_skill_count}/{match.required_skill_count}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                      {formatNumber(match.requested_hours)} h
-                    </p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                      {formatCurrency(match.loaded_hourly_cost)}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                      {formatCurrency(match.loaded_daily_cost)}
-                    </p>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {matches.length === 0 && (
-            <div className="px-6 py-14 text-center">
-              <Sparkles className="mx-auto h-8 w-8 text-indigo-400" />
-              <h3 className="mt-4 text-base font-black text-slate-950 dark:text-white">
-                Aucune recommandation disponible
-              </h3>
-              <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-500 dark:text-slate-400">
-                Ajoute des besoins de staffing et des compétences validées pour activer les recommandations.
-              </p>
-            </div>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function AlertQualityPanel({
-  utilizationRate,
-  plannedTaceRate,
-  actualTaceRate,
-  remainingToStaffHours,
-  overloadHours,
-  varianceHours,
-  absenceHours,
-  eligibleEmployeeCount,
-  totalEmployeeCount,
-  skillMatches,
-}: {
-  utilizationRate: number;
-  plannedTaceRate: number;
-  actualTaceRate: number;
-  remainingToStaffHours: number;
-  overloadHours: number;
-  varianceHours: number;
-  absenceHours: number;
-  eligibleEmployeeCount: number;
-  totalEmployeeCount: number;
-  skillMatches: SkillMatch[];
-}) {
-  const weakSkillMatches = skillMatches.filter(
-    (match) => match.skill_match_rate < 0.6,
-  );
-
-  const excludedEmployeeCount = Math.max(totalEmployeeCount - eligibleEmployeeCount, 0);
-
-  const alertCount =
-    Number(overloadHours > 0) +
-    Number(remainingToStaffHours > 0) +
-    Number(Math.abs(varianceHours) > 0) +
-    Number(absenceHours > 0) +
-    Number(plannedTaceRate > 1 || actualTaceRate > 1) +
-    Number(excludedEmployeeCount > 0) +
-    weakSkillMatches.length;
-
-  const widgets = [
-    {
-      id: "overload",
-      title: "Surcharge capacité",
-      value: `${formatNumber(overloadHours)} h`,
-      description:
-        overloadHours > 0
-          ? "Pic de charge supérieur à la capacité nette. Arbitrage nécessaire : décaler, renforcer ou réduire le périmètre."
-          : "Aucune surcharge détectée dans le périmètre.",
-      icon: Zap,
-      accent: overloadHours > 0 ? "rose" : "emerald",
-    },
-    {
-      id: "remaining",
-      title: "Reste à staffer",
-      value: `${formatNumber(remainingToStaffHours)} h`,
-      description:
-        remainingToStaffHours > 0
-          ? "Besoin projet non couvert : identifier les ressources éligibles, disponibles et compétentes."
-          : "Besoins projet couverts dans le périmètre.",
-      icon: Target,
-      accent: remainingToStaffHours > 0 ? "amber" : "emerald",
-    },
-    {
-      id: "tace-planned",
-      title: "TACE prévisionnel",
-      value: formatPercent(plannedTaceRate),
-      description:
-        "Charge prévisionnelle rapportée à la capacité nette après jours fériés et absences.",
-      icon: TrendingUp,
-      accent: plannedTaceRate > 1 ? "rose" : plannedTaceRate > 0.85 ? "amber" : "indigo",
-    },
-    {
-      id: "tace-actual",
-      title: "TACE réel",
-      value: formatPercent(actualTaceRate),
-      description:
-        "Temps pointés et validés rapportés à la capacité nette réelle du périmètre.",
-      icon: CheckCircle2,
-      accent: actualTaceRate > 1 ? "rose" : actualTaceRate > 0.85 ? "amber" : "emerald",
-    },
-    {
-      id: "absence",
-      title: "Absences capacité",
-      value: `${formatNumber(absenceHours)} h`,
-      description:
-        absenceHours > 0
-          ? "Congés, RTT, formation, maladie ou autres absences réduisant la disponibilité projet."
-          : "Aucune absence réduisant la capacité dans le périmètre.",
-      icon: CalendarDays,
-      accent: absenceHours > 0 ? "amber" : "emerald",
-    },
-    {
-      id: "variance",
-      title: "Écart prévu / réel",
-      value: `${formatNumber(varianceHours)} h`,
-      description:
-        varianceHours !== 0
-          ? "Écart entre charge planifiée et temps réellement validé : à rapprocher des pointages et du planning projet."
-          : "Aucun écart prévu/réel significatif.",
-      icon: BarChart3,
-      accent: Math.abs(varianceHours) > 0 ? "indigo" : "emerald",
-    },
-    {
-      id: "skills",
-      title: "Matching compétences",
-      value: weakSkillMatches.length,
-      description:
-        weakSkillMatches.length > 0
-          ? "Des recommandations de staffing ont une adéquation compétences faible : vérifier le besoin ou le profil."
-          : "Matching compétences cohérent sur les recommandations.",
-      icon: Sparkles,
-      accent: weakSkillMatches.length > 0 ? "amber" : "emerald",
-    },
-    {
-      id: "excluded",
-      title: "Ressources exclues",
-      value: excludedEmployeeCount,
-      description:
-        "Collaborateurs brouillon, suspendus, sortis ou archivés exclus du calcul de capacité.",
-      icon: Users,
-      accent: excludedEmployeeCount > 0 ? "amber" : "emerald",
-    },
-  ] as const;
-
-  return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-      <PanelHeader
-        icon={FileWarning}
-        title="Alertes qualité"
-        description="Synthèse, alertes et recommandations sur la capacité, la charge, les compétences et les arbitrages."
-        accent="rose"
-      />
-
-      <div className="space-y-5 p-5">
-        <div className="grid gap-4 lg:grid-cols-3">
-          <article className="rounded-2xl border border-sky-100 bg-gradient-to-r from-sky-50/80 via-white to-indigo-50/60 p-4 dark:border-sky-900/50 dark:from-sky-950/20 dark:via-slate-950 dark:to-indigo-950/20">
-            <div className="flex items-start gap-3">
-              <div className="rounded-xl bg-sky-100 p-2.5 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
-                <ShieldCheck className="h-4 w-4" />
-              </div>
-
-              <div>
-                <p className="text-sm font-black text-slate-950 dark:text-white">
-                  Synthèse
-                </p>
-
-                <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                  Capacité utile : {eligibleEmployeeCount} ressource(s) éligible(s) sur {totalEmployeeCount}. Occupation prévue {formatPercent(utilizationRate)}, TACE réel {formatPercent(actualTaceRate)}, reste à staffer {formatNumber(remainingToStaffHours)} h.
-                </p>
-              </div>
-            </div>
-          </article>
-
-          <article className="rounded-2xl border border-rose-100 bg-gradient-to-r from-rose-50/80 via-white to-pink-50/60 p-4 dark:border-rose-900/50 dark:from-rose-950/20 dark:via-slate-950 dark:to-pink-950/20">
-            <div className="flex items-start gap-3">
-              <div className="rounded-xl bg-rose-100 p-2.5 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
-                <AlertCircle className="h-4 w-4" />
-              </div>
-
-              <div>
-                <p className="text-sm font-black text-slate-950 dark:text-white">
-                  Alertes
-                </p>
-
-                <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                  {alertCount > 0
-                    ? `${alertCount} point(s) à traiter : surcharge, TACE, absences, reste à staffer, compétences ou ressources exclues.`
-                    : "Aucune alerte bloquante détectée dans le périmètre."}
-                </p>
-              </div>
-            </div>
-          </article>
-
-          <article className="rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50/80 via-white to-teal-50/60 p-4 dark:border-emerald-900/50 dark:from-emerald-950/20 dark:via-slate-950 dark:to-teal-950/20">
-            <div className="flex items-start gap-3">
-              <div className="rounded-xl bg-emerald-100 p-2.5 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                <CheckCircle2 className="h-4 w-4" />
-              </div>
-
-              <div>
-                <p className="text-sm font-black text-slate-950 dark:text-white">
-                  Recommandations
-                </p>
-
-                <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                  Prioriser les pics rouges, valider les absences bloquantes, vérifier les profils compétents disponibles et documenter chaque arbitrage projet / RH.
-                </p>
-              </div>
-            </div>
-          </article>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {widgets.map((widget) => {
-            const Icon = widget.icon;
-
-            return (
-              <MetricCard
-                key={widget.id}
-                label={widget.title}
-                value={widget.value}
-                description={widget.description}
-                icon={Icon}
-                accent={widget.accent}
-              />
-            );
-          })}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-async function resolveOrganization(slugOrId: string): Promise<Organization> {
-  const query = (
-    supabase.from("organizations" as never) as any
-  ).select("id, name, slug");
-
-  const { data, error } = isUuid(slugOrId)
-    ? await query.eq("id", slugOrId).limit(1).maybeSingle()
-    : await query.eq("slug", slugOrId).limit(1).maybeSingle();
-
-  if (error) {
-    throw new Error(
-      `Impossible d’identifier l’organisation : ${error.message}`,
-    );
-  }
-
-  if (!data?.id) {
-    throw new Error("L’organisation demandée est introuvable.");
-  }
-
-  return data as Organization;
-}
-
-async function loadStaffingData(
-  slugOrId: string,
-): Promise<StaffingData> {
-  const organization = await resolveOrganization(slugOrId);
-
-  const [
-    settingsResult,
-    clientsResult,
-    projectsResult,
-    projectOverviewResult,
-    employeeOverviewResult,
-    contractsResult,
-    absencesResult,
-    assignmentsResult,
-    needsResult,
-    timeEntriesResult,
-    skillMatchesResult,
-  ] = await Promise.all([
-    (
-      supabase.from("hr_settings" as never) as any
-    )
-      .select(
-        "default_weekly_hours, default_daily_hours, default_annual_working_days, default_currency",
-      )
-      .eq("organization_id", organization.id)
-      .maybeSingle(),
-
-    (
-      supabase.from("project_clients" as never) as any
-    )
-      .select("id, code, name, status")
-      .eq("organization_id", organization.id)
-      .order("name"),
-
-    (
-      supabase.from("project_projects" as never) as any
-    )
-      .select(
-        "id, organization_id, client_id, code, name, status, priority, start_date, end_date, project_manager_employee_id, billing_model, budget_amount, sold_amount, target_margin_rate",
-      )
-      .eq("organization_id", organization.id)
-      .order("name"),
-
-    (
-      supabase.from("project_staffing_project_overview" as never) as any
-    )
-      .select("*")
-      .eq("organization_id", organization.id)
-      .order("project_name"),
-
-    (
-      supabase.from("project_staffing_employee_overview" as never) as any
-    )
-      .select("*")
-      .eq("organization_id", organization.id)
-      .order("full_name"),
-
-    (
-      supabase.from("hr_employee_contracts" as never) as any
-    )
-      .select("*")
-      .eq("organization_id", organization.id),
-
-    (
-      supabase.from("hr_absence_request_overview" as never) as any
-    )
-      .select(
-        "id, organization_id, employee_id, employee_name, status, approved_at, absence_type_code, absence_type_name, absence_category, absence_unit, reduces_capacity, start_date, end_date, start_period, end_period, working_days, holiday_days, non_working_days, requested_amount, manager_name, department_name, site_name",
-      )
-      .eq("organization_id", organization.id),
-
-    (
-      supabase.from("project_staffing_assignments" as never) as any
-    )
-      .select(
-        "id, project_id, employee_id, assignment_status, start_date, end_date, allocation_percent, planned_hours, planned_hourly_cost, planned_daily_cost, planned_daily_rate, billable, margin_rate",
-      )
-      .eq("organization_id", organization.id),
-
-    (
-      supabase.from("project_staffing_needs" as never) as any
-    )
-      .select(
-        "id, project_id, code, title, staffing_status, priority, start_date, end_date, requested_hours, target_daily_rate, maximum_daily_cost, target_margin_rate",
-      )
-      .eq("organization_id", organization.id),
-
-    (
-      supabase.from("project_time_entries" as never) as any
-    )
-      .select("project_id, employee_id, entry_date, hours, status")
-      .eq("organization_id", organization.id)
-      .in("status", ["manager_approved", "hr_approved"]),
-
-    (
-      supabase.from("project_staffing_skill_match_overview" as never) as any
-    )
-      .select("*")
-      .eq("organization_id", organization.id)
-      .order("skill_match_rate", {
-        ascending: false,
-      }),
-  ]);
-
-  const firstError = [
-    settingsResult.error,
-    clientsResult.error,
-    projectsResult.error,
-    projectOverviewResult.error,
-    employeeOverviewResult.error,
-    contractsResult.error,
-    absencesResult.error,
-    assignmentsResult.error,
-    needsResult.error,
-    timeEntriesResult.error,
-    skillMatchesResult.error,
-  ].find(Boolean);
-
-  if (firstError) {
-    throw new Error(firstError.message);
-  }
-
-  return {
-    organization,
-    settings: (settingsResult.data ?? null) as HrSettings | null,
-    clients: (clientsResult.data ?? []) as ClientRecord[],
-    projects: (projectsResult.data ?? []) as ProjectRecord[],
-    projectOverview: (projectOverviewResult.data ?? []) as ProjectOverview[],
-    employeeOverview: (employeeOverviewResult.data ?? []) as EmployeeOverview[],
-    contracts: (contractsResult.data ?? []) as EmployeeContract[],
-    absences: (absencesResult.data ?? []) as AbsenceOverview[],
-    assignments: (assignmentsResult.data ?? []) as StaffingAssignment[],
-    needs: (needsResult.data ?? []) as StaffingNeed[],
-    timeEntries: (timeEntriesResult.data ?? []) as TimeEntry[],
-    skillMatches: (skillMatchesResult.data ?? []) as SkillMatch[],
-  };
-}
 
 export default function StaffingCapacityPage({
   params,
 }: {
   params: Promise<PageParams>;
+  searchParams: Promise<{projectId?:string}>;
 }) {
   const { orgId } = use(params);
+  const [consolidatedOpen,setConsolidatedOpen]=useState(false);
+  const [workloadExpanded,setWorkloadExpanded]=useState(false);
+  const [workspace,setWorkspace]=useWorkspaceQuery(chargeWorkspaceDefaults,chargeWorkspaceAliases);
+  // A presentation-only URL change (legend, curve, workspace view) must not
+  // invalidate all dated capacity calculations for the complete workforce.
+  const filters=useMemo<ScopeFilters>(()=>({capacityState:workspace.capacityState==='known'?'known':workspace.capacityState==='unknown'?'unknown':'all',search:workspace.search,clientId:workspace.clientId,projectId:workspace.projectId,employeeId:workspace.employeeId,projectStatus:workspace.projectStatus,site:workspace.site,department:workspace.department,periodWeeks:['4','8','12','26','52'].includes(workspace.periodWeeks)?workspace.periodWeeks as PeriodValue:'12',granularity:['day','week','month','quarter','year'].includes(workspace.granularity)?workspace.granularity as WorkloadGranularity:'week'}),[workspace.capacityState,workspace.search,workspace.clientId,workspace.projectId,workspace.employeeId,workspace.projectStatus,workspace.site,workspace.department,workspace.periodWeeks,workspace.granularity]);
+  const setFilters=(next:ScopeFilters)=>setWorkspace(next);
+  const activeTab=(['overview','employees','projects','skills','alerts','assignments','needs'].includes(workspace.tab)?workspace.tab:'overview') as StaffingTab;
+  const resourceCapabilities=useResourceCapabilities();
+  const [createRequest,setCreateRequest]=useState<"needs"|"assignments"|null>(null);
+  const setActiveTab=(tab:StaffingTab)=>{setCreateRequest(null);setWorkspace({tab});};
+  const requestCreate=(tab:"needs"|"assignments")=>{setCreateRequest(tab);setWorkspace({tab});};
 
-  const [filters, setFilters] =
-    useState<ScopeFilters>(initialFilters);
+  const rawOffset=Number(workspace.offset);
+  const periodOffset=Number.isInteger(rawOffset)&&Math.abs(rawOffset)<=52?rawOffset:0;
+  const setPeriodOffset=(value:number|((current:number)=>number))=>setWorkspace({offset:String(typeof value==='function'?value(periodOffset):value)});
 
-  const [activeTab, setActiveTab] =
-    useState<StaffingTab>("overview");
-
-  const [projectView, setProjectView] =
-    useState<DirectoryView>("table");
-
-  const [periodOffset, setPeriodOffset] =
-    useState(0);
-
-  const [displayUnit, setDisplayUnit] =
-    useState<WorkloadDisplayUnit>("hours");
+  const displayUnit:WorkloadDisplayUnit=['hours','days','fte'].includes(workspace.unit)?workspace.unit as WorkloadDisplayUnit:'hours';
+  const setDisplayUnit=(unit:WorkloadDisplayUnit)=>setWorkspace({unit});
+  const periodMode:ResourcePeriodMode=resourcePeriodModes.includes(workspace.periodMode as ResourcePeriodMode)?workspace.periodMode as ResourcePeriodMode:'legacy';
+  const [analysisToday]=useState(()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;});
+  const selectedPeriod=useMemo(()=>periodMode==='legacy'?null:resourceAnalysisPeriod({mode:periodMode,today:analysisToday,offset:periodOffset,scale:filters.granularity,from:workspace.periodFrom,to:workspace.periodTo}),[periodMode,analysisToday,periodOffset,filters.granularity,workspace.periodFrom,workspace.periodTo]);
+  const analysisPeriods=useMemo(()=>selectedPeriod?selectedPeriod.buckets.map(bucket=>({key:bucket.from,start:new Date(bucket.from+'T12:00:00'),end:new Date(bucket.to+'T12:00:00'),label:new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'short',year:'numeric'}).format(new Date(bucket.from+'T12:00:00')),subLabel:bucket.from===bucket.to?'':`→ ${bucket.to}`,axisLabel:bucket.from,isCurrentPeriod:bucket.from<=analysisToday&&bucket.to>=analysisToday})):getPeriodDefinitions(filters.granularity,filters.periodWeeks,periodOffset),[selectedPeriod,filters.granularity,filters.periodWeeks,periodOffset,analysisToday]);
+  const resourceFrom=analysisPeriods.length?periodIso(analysisPeriods[0].start):'';
+  const resourceTo=analysisPeriods.length?periodIso(analysisPeriods[analysisPeriods.length-1].end):'';
+  function navigatePeriod(direction:-1|0|1){
+    if(periodMode!=='custom'){setPeriodOffset(value=>direction===0?0:value+direction);return;}
+    const next=resourceMoveCustomPeriod(selectedPeriod?.from||workspace.periodFrom,selectedPeriod?.to||workspace.periodTo,analysisToday,direction);
+    if(!next.error)setWorkspace({periodFrom:next.from,periodTo:next.to,offset:'0'});
+  }
 
   const {
     data,
     isLoading,
     error,
+    refetch:refetchStaffing,
   } = useQuery({
-    queryKey: ["staffing-capacity", orgId],
-    queryFn: () => loadStaffingData(orgId),
+    queryKey: ["staffing-capacity", orgId,resourceFrom,resourceTo],
+    queryFn: () => loadStaffingData(orgId,resourceFrom&&resourceTo?{from:resourceFrom,to:resourceTo}:undefined),
     enabled: Boolean(orgId),
   });
-
-  const fallbackWeeklyHours =
-    data?.settings?.default_weekly_hours ?? 35;
-
-  const weeklyHoursByEmployeeId = useMemo(() => {
-    const map = new Map<string, number>();
-
-    if (!data) {
-      return map;
-    }
-
-    data.employeeOverview.forEach((employee) => {
-      map.set(
-        employee.employee_id,
-        getContractWeeklyHours(
-          employee.employee_id,
-          data.contracts,
-          fallbackWeeklyHours,
-        ),
-      );
-    });
-
-    return map;
-  }, [data, fallbackWeeklyHours]);
 
   const filteredProjects = useMemo(() => {
     if (!data) {
@@ -3335,17 +1024,10 @@ export default function StaffingCapacityPage({
     });
   }, [data, filteredProjectIds, filters.employeeId]);
 
-  const filteredEmployeeIds = useMemo(() => {
-    if (filters.employeeId !== "all") {
-      return new Set([filters.employeeId]);
-    }
-
-    return new Set(
-      data?.employeeOverview
-        .filter(isEligibleEmployee)
-        .map((employee) => employee.employee_id) ?? [],
-    );
-  }, [data, filters.employeeId]);
+  const projectScope=useMemo(()=>data&&resourceFrom&&resourceTo&&(filters.projectId!=='all'||filters.clientId!=='all'||filters.projectStatus!=='all')?resourceProjectWorkloadScope({projectIds:[...filteredProjectIds],startDate:resourceFrom,endDate:resourceTo,measurementDate:analysisToday,people:data.resourcePeople,sources:data.capacitySources,assignments:data.assignments,timeEntries:data.timeEntries,taskPlans:data.taskPlans}):null,[data,resourceFrom,resourceTo,filters.projectId,filters.clientId,filters.projectStatus,filteredProjectIds,analysisToday]);
+  const scopedEntries=useMemo(()=>projectScope?.entries??data?.timeEntries??[],[projectScope,data]);
+  const scopedTaskPlans=projectScope?.taskPlans??data?.taskPlans;
+  const filteredEmployeeIds=useMemo(()=>{const ids=new Set(projectScope?projectScope.people.map(person=>person.id):data?.employeeOverview.map(person=>person.employee_id)??[]);return filters.employeeId==='all'?ids:new Set(ids.has(filters.employeeId)?[filters.employeeId]:[]);},[data,projectScope,filters.employeeId]);
 
   const filteredEmployees = useMemo(() => {
     if (!data) {
@@ -3360,7 +1042,7 @@ export default function StaffingCapacityPage({
         employee.employee_id === filters.employeeId;
 
       const matchesEligibleEmployee =
-        filteredEmployeeIds.has(employee.employee_id) && isEligibleEmployee(employee);
+        filteredEmployeeIds.has(employee.employee_id);
 
       const matchesSite =
         filters.site === "all" ||
@@ -3384,17 +1066,16 @@ export default function StaffingCapacityPage({
           .filter(Boolean)
           .join(" ")
           .toLowerCase()
-          .includes(search);
+          .includes(search)||filteredAssignments.some(assignment=>assignment.employee_id===employee.employee_id);
 
-      return (
-        matchesEmployee &&
-        matchesEligibleEmployee &&
-        matchesSite &&
-        matchesDepartment &&
-        matchesSearch
-      );
+      if(!(matchesEmployee&&matchesEligibleEmployee&&matchesSite&&matchesDepartment&&matchesSearch))return false;
+      if(filters.capacityState==='all')return true;
+      if(!analysisPeriods.length)return false;
+      const person=data.resourcePeople.find(row=>row.id===employee.employee_id)??{id:employee.employee_id};
+      const measured=resourceCapacity(person,periodIso(analysisPeriods[0].start),periodIso(analysisPeriods[analysisPeriods.length-1].end),data.capacitySources);
+      return filters.capacityState==='known'?measured.capacity!==null:measured.capacity===null;
     });
-  }, [data, filters, filteredEmployeeIds]);
+  }, [data, filters, filteredEmployeeIds,filteredAssignments,analysisPeriods]);
 
   const filteredEmployeeIdSet = useMemo(
     () => new Set(filteredEmployees.map((employee) => employee.employee_id)),
@@ -3428,128 +1109,39 @@ export default function StaffingCapacityPage({
     });
   }, [data, filteredProjectIds, filters.employeeId]);
 
-  const resourcesByProjectId = useMemo(() => {
-    const map = new Map<string, ProjectResourceSummary>();
-
-    if (!data) {
-      return map;
-    }
-
-    filteredAssignments.forEach((assignment) => {
-      const employee = data.employeeOverview.find(
-        (item) => item.employee_id === assignment.employee_id,
-      );
-
-      const existing =
-        map.get(assignment.project_id) ??
-        {
-          projectId: assignment.project_id,
-          resourceNames: [],
-        };
-
-      if (employee?.full_name && !existing.resourceNames.includes(employee.full_name)) {
-        existing.resourceNames.push(employee.full_name);
-      }
-
-      map.set(assignment.project_id, existing);
-    });
-
-    return map;
-  }, [data, filteredAssignments]);
-
-  const filteredTimeEntries = useMemo(() => {
-    if (!data) {
-      return [];
-    }
-
-    return data.timeEntries.filter((entry) => {
-      const matchesProject =
-        filteredProjectIds.has(entry.project_id);
-
-      const matchesEmployee =
-        filters.employeeId === "all"
-          ? filteredEmployeeIdSet.has(entry.employee_id)
-          : entry.employee_id === filters.employeeId;
-
-      return matchesProject && matchesEmployee;
-    });
-  }, [
-    data,
-    filteredProjectIds,
-    filteredEmployeeIdSet,
-    filters.employeeId,
-  ]);
-
-  const filteredAbsences = useMemo(() => {
-    if (!data) {
-      return [];
-    }
-
-    return data.absences.filter((absence) => {
-      if (!absence.employee_id) {
-        return false;
-      }
-
-      return filteredEmployeeIdSet.has(absence.employee_id);
-    });
-  }, [data, filteredEmployeeIdSet]);
+  const resourcesByProjectId=useMemo(()=>data?resourceProjectParticipants(filteredAssignments,data.employeeOverview):new Map<string,ProjectResourceSummary>(),[data,filteredAssignments]);
 
   const workloadData = useMemo<WorkloadPoint[]>(() => {
     if (!data) {
       return [];
     }
 
-    const periods = getPeriodDefinitions(
-      filters.granularity,
-      filters.periodWeeks,
-      periodOffset,
-    );
+    const periods = analysisPeriods;
 
     return periods.map((period) => {
-      const workingDays = getCapacityWorkingDaysInRange(
-        period.start,
-        period.end,
-      );
-
-      const grossCapacityHours = getGrossCapacityForPeriod({
-        employees: filteredEmployees,
-        weeklyHoursByEmployeeId,
-        periodStart: period.start,
-        periodEnd: period.end,
+      const iso=(date:Date)=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+      const measured=filteredEmployees.map(employee=>{
+        const person=data.resourcePeople.find(row=>row.id===employee.employee_id)??{id:employee.employee_id};
+        return resourceWorkload(person,iso(period.start),iso(period.end),data.capacitySources,data.assignments,scopedEntries);
       });
-
-      const absenceDetails = getAbsenceDetailsForPeriod({
-        absences: filteredAbsences,
-        periodStart: period.start,
-        periodEnd: period.end,
-        weeklyHoursByEmployeeId,
-      });
-      const absenceHours = absenceDetails.totalHours;
-
-      const capacityHours = Math.max(grossCapacityHours - absenceHours, 0);
-
-      const plannedHours = getPlannedHoursForPeriod(
-        filteredAssignments,
-        period.start,
-        period.end,
-      );
-
-      const actualHours = getActualHoursForPeriod(
-        filteredTimeEntries,
-        period.start,
-        period.end,
-      );
-
-      const workloadPeakHours = Math.max(plannedHours, actualHours);
-      const overloadHours = Math.max(workloadPeakHours - capacityHours, 0);
+      // Preserve neutral unknowns through legacy numeric presentation. The
+      // canonical chart receives nulls, never NaN or fabricated zero values.
+      const sum=(key:'gross'|'absence'|'capacity'|'assigned'|'actual')=>!measured.length||measured.some(row=>row[key]===null)?NaN:measured.reduce((total,row)=>total+(row[key]??0),0);
+      const workingDays=NaN; // no generic five-day/FTE denominator
+      const grossCapacityHours=sum('gross'),absenceHours=sum('absence'),capacityHours=sum('capacity');
+      const allAssignedHours=sum('assigned'),assignedForScope=projectScope?filteredEmployees.map(employee=>resourceWorkload(data.resourcePeople.find(row=>row.id===employee.employee_id)??{id:employee.employee_id},iso(period.start),iso(period.end),data.capacitySources,projectScope.selectedAssignments,[]).assigned):measured.map(row=>row.assigned);
+      const plannedHours=!assignedForScope.length||assignedForScope.some(value=>value===null)?NaN:assignedForScope.reduce<number>((total,value)=>total+(value??0),0),actualHours=sum('actual');
+      const recorded=resourceRecordedActual(scopedEntries,new Set(filteredEmployees.map(employee=>employee.employee_id)),iso(period.start),iso(period.end));
+      const workloadPeakHours = plannedHours;
+      const overloadHours = !measured.length||measured.some(row=>row.overload===null)?NaN:measured.reduce((total,row)=>total+(row.overload??0),0);
       const overloadRange =
         overloadHours > 0
           ? ([capacityHours, workloadPeakHours] as [number, number])
           : null;
-      const remainingCapacityHours = Math.max(capacityHours - workloadPeakHours, 0);
-      const utilizationRate = capacityHours > 0 ? plannedHours / capacityHours : 0;
-      const plannedTaceRate = capacityHours > 0 ? plannedHours / capacityHours : 0;
-      const actualTaceRate = capacityHours > 0 ? actualHours / capacityHours : 0;
+      const remainingCapacityHours = resourceCapacityBalance(capacityHours,allAssignedHours)??NaN;
+      const utilizationRate = capacityHours > 0 ? plannedHours / capacityHours : NaN;
+      const plannedTaceRate = utilizationRate;
+      const actualTaceRate = capacityHours > 0 ? actualHours / capacityHours : NaN;
 
       return {
         periodKey: period.key,
@@ -3558,17 +1150,21 @@ export default function StaffingCapacityPage({
         axisLabel: period.axisLabel,
         isCurrentPeriod: period.isCurrentPeriod,
         workingDays,
-        grossCapacityHours: Math.round(grossCapacityHours * 10) / 10,
-        absenceHours: Math.round(absenceHours * 10) / 10,
-        capacityHours: Math.round(capacityHours * 10) / 10,
-        plannedHours: Math.round(plannedHours * 10) / 10,
-        actualHours: Math.round(actualHours * 10) / 10,
-        workloadPeakHours: Math.round(workloadPeakHours * 10) / 10,
-        varianceHours: Math.round((plannedHours - actualHours) * 10) / 10,
-        remainingCapacityHours: Math.round(remainingCapacityHours * 10) / 10,
-        overloadHours: Math.round(overloadHours * 10) / 10,
+        // Keep precision through period aggregation; format only at display/export.
+        // Rounding 190 h / 6 weeks to 31.7 before summing invented 0.2 h.
+        grossCapacityHours,
+        absenceHours,
+        capacityHours,
+        plannedHours,
+        actualHours,
+        actualRecordedHours:recorded.hours??NaN,
+        actualCoverage:recorded.coverage,
+        workloadPeakHours,
+        varianceHours: plannedHours - actualHours,
+        remainingCapacityHours,
+        overloadHours,
         overloadRange,
-        absenceBreakdown: absenceDetails.breakdownText,
+        absenceBreakdown: 'Absences approuvées selon le calendrier et le rythme applicables ; charge affectée distincte du réel.',
         plannedTaceRate,
         actualTaceRate,
         utilizationRate,
@@ -3576,86 +1172,51 @@ export default function StaffingCapacityPage({
     });
   }, [
     data,
-    filters.granularity,
-    filters.periodWeeks,
-    periodOffset,
-    filteredAssignments,
     filteredEmployees,
-    filteredAbsences,
-    filteredTimeEntries,
-    weeklyHoursByEmployeeId,
+    analysisPeriods,scopedEntries,projectScope,
   ]);
 
-  const totals = useMemo(() => {
-    const capacityHours = workloadData.reduce(
-      (total, point) => total + point.capacityHours,
-      0,
-    );
+  const comparableWorkloadData=useMemo(()=>!data?[]:analysisPeriods.map(period=>resourceComparableWorkload({people:filteredEmployees.map(employee=>data.resourcePeople.find(row=>row.id===employee.employee_id)??{id:employee.employee_id}),from:periodIso(period.start),to:periodIso(period.end),sources:data.capacitySources,assignments:data.assignments,selectedAssignments:projectScope?.selectedAssignments,entries:scopedEntries,taskPlans:scopedTaskPlans})),[data,analysisPeriods,filteredEmployees,scopedEntries,scopedTaskPlans,projectScope]);
+  const capacityAbsencesMissing=data?.capacitySources.absencesAvailable===false;
+  const displayWorkloadData=useMemo(()=>analysisPeriods.map((period,index)=>{
+    const sums=comparableWorkloadData[index]?.[displayUnit],point=workloadData[index];
+    if(!sums)return point;
+    return {...point,periodFrom:periodIso(period.start),periodTo:periodIso(period.end),capacityHours:sums.capacity??NaN,plannedDemandHours:sums.plannedRecorded??NaN,planCoverage:sums.planCoverage,population:sums.totalPopulation,comparablePopulation:sums.comparablePopulation,excludedPopulation:sums.excludedPopulation,excludedAssignedHours:sums.excludedAssignedHours,forecastComparable:sums.forecastComparable,totalCapacity:sums.totals.capacity,totalAssigned:sums.totals.assigned,planningNotes:sums.planningReasons,plannedHours:(capacityAbsencesMissing?sums.totals.assigned:sums.assigned)??NaN,actualHours:sums.actual??NaN,actualRecordedHours:sums.actualRecorded??NaN,actualCoverage:sums.actualCoverage,remainingCapacityHours:sums.availability??NaN,overloadHours:sums.overload??NaN,conversionNotes:[...sums.reasons,...sums.conversionReasons]};
+  }),[displayUnit,analysisPeriods,comparableWorkloadData,capacityAbsencesMissing,workloadData]);
+  const workforceRows=useMemo(()=>data&&resourceFrom&&resourceTo?filteredEmployees.map(employee=>({...employee,id:employee.employee_id,...resourceWorkforce({...data.resourcePeople.find(row=>row.id===employee.employee_id),id:employee.employee_id,is_active:employee.is_active,employment_status:employee.employment_status},resourceFrom,resourceTo,data.capacitySources,data.assignments,scopedEntries)})):[],[data,filteredEmployees,resourceFrom,resourceTo,scopedEntries]);
+  const observedActuals=useMemo(()=>scopedEntries.filter(entry=>filteredEmployeeIdSet.has(entry.employee_id)&&entry.entry_date>=resourceFrom&&entry.entry_date<=resourceTo)??[],[scopedEntries,filteredEmployeeIdSet,resourceFrom,resourceTo]);
+  const observedActualHours=observedActuals.length?observedActuals.reduce((sum,row)=>sum+row.hours,0):NaN;
 
-    const absenceHours = workloadData.reduce(
-      (total, point) => total + point.absenceHours,
-      0,
-    );
-
-    const plannedHours = workloadData.reduce(
-      (total, point) => total + point.plannedHours,
-      0,
-    );
-
-    const actualHours = workloadData.reduce(
-      (total, point) => total + point.actualHours,
-      0,
-    );
-
-    const overloadHours = workloadData.reduce(
-      (total, point) => total + point.overloadHours,
-      0,
-    );
-
-    const requestedHours = filteredProjectOverview.reduce(
-      (total, project) => total + Number(project.requested_hours ?? 0),
-      0,
-    );
-
-    const assignedHours = filteredProjectOverview.reduce(
-      (total, project) => total + Number(project.assigned_hours ?? 0),
-      0,
-    );
-
-    const remainingToStaffHours = filteredProjectOverview.reduce(
-      (total, project) =>
-        total + Number(project.remaining_to_staff_hours ?? 0),
-      0,
-    );
-
-    const staffingCoverageRate =
-      requestedHours > 0 ? assignedHours / requestedHours : 0;
-
-    const utilizationRate =
-      capacityHours > 0 ? plannedHours / capacityHours : 0;
-
-    const plannedTaceRate =
-      capacityHours > 0 ? plannedHours / capacityHours : 0;
-
-    const actualTaceRate =
-      capacityHours > 0 ? actualHours / capacityHours : 0;
-
-    return {
-      capacityHours,
-      absenceHours,
-      plannedHours,
-      actualHours,
-      varianceHours: plannedHours - actualHours,
-      overloadHours,
-      requestedHours,
-      assignedHours,
-      remainingToStaffHours,
-      staffingCoverageRate,
-      utilizationRate,
-      plannedTaceRate,
-      actualTaceRate,
-    };
-  }, [workloadData, filteredProjectOverview]);
+  const workloadCoverage=resourceStaffingWorkloadCoverage(comparableWorkloadData.map(point=>point.hours),capacityAbsencesMissing);
+  const demandCoverage=resourceStaffingDemandCoverage(filteredProjectOverview);
+  const totalAssignedByPeriod=comparableWorkloadData.map(point=>point.hours.totals.assigned);
+  const assignedTotal=totalAssignedByPeriod.length&&totalAssignedByPeriod.every(value=>value!==null)
+    ?totalAssignedByPeriod.reduce<number>((sum,value)=>sum+(value??0),0):null;
+  const assignedDisplay=assignedTotal??workloadCoverage.assigned;
+  const comparison=useMemo(()=>{
+    if(!data||activeTab!=="overview")return {variance:NaN,comparable:0,total:0};
+    let variance=0,comparable=0,total=0;
+    const assignments=projectScope?.selectedAssignments??data.assignments;
+    const people=new Map(data.resourcePeople.map(person=>[person.id,person]));
+    for(const period of analysisPeriods){
+      const from=periodIso(period.start),end=periodIso(period.end),to=end<analysisToday?end:analysisToday;
+      if(from>to)continue;
+      const entries=scopedEntries.filter(entry=>entry.entry_date>=from&&entry.entry_date<=to);
+      total+=filteredEmployees.length;
+      const recorded=new Set(entries.map(entry=>entry.employee_id));
+      for(const employee of filteredEmployees){
+        if(!recorded.has(employee.employee_id))continue;
+        const actual=resourceActualLoad(employee.employee_id,from,to,entries).actual;
+        const assigned=resourceAssignedLoad(people.get(employee.employee_id)??{id:employee.employee_id},from,to,assignments,data.capacitySources);
+        if(actual===null||assigned===null)continue;
+        variance+=assigned-actual;
+        comparable++;
+      }
+    }
+    return {variance:comparable?variance:NaN,comparable,total};
+  },[data,activeTab,projectScope,analysisPeriods,analysisToday,filteredEmployees,scopedEntries]);
+  const coverageText=capacityAbsencesMissing?"Source des absences indisponible.":workloadCoverage.total?
+    (workloadCoverage.comparable<workloadCoverage.total?"Partiel · ":"")+workloadCoverage.comparable+"/"+workloadCoverage.total+" couples ressource × période calculables.":"Aucune ressource dans le périmètre.";
 
   const exportRows = useMemo<ExportRow[]>(() => {
     if (!data) {
@@ -3699,12 +1260,12 @@ export default function StaffingCapacityPage({
       site: employee.site_name ?? "—",
       department: employee.department_name ?? "—",
       job: employee.function_name || employee.job_name || "—",
-      plannedHours: `${formatNumber(employee.assigned_hours)} h`,
+      plannedHours: `${formatNumber(workforceRows.find(row=>row.id===employee.employee_id)?.assigned)} h`,
       actualHours: "—",
       remainingHours: "—",
-      capacityOrCoverage: formatPercent(employee.average_allocation_percent),
-      loadedHourlyCost: formatCurrency(employee.loaded_hourly_cost),
-      loadedDailyCost: formatCurrency(employee.loaded_daily_cost),
+      capacityOrCoverage: formatPercent(workforceRows.find(row=>row.id===employee.employee_id)?.utilization),
+      loadedHourlyCost: formatCurrency(employee.loaded_hourly_cost,data.settings?.default_currency),
+      loadedDailyCost: formatCurrency(employee.loaded_daily_cost,data.settings?.default_currency),
       marginOrMatch: "—",
     }));
 
@@ -3722,8 +1283,8 @@ export default function StaffingCapacityPage({
       actualHours: "—",
       remainingHours: "—",
       capacityOrCoverage: `${match.matched_skill_count}/${match.required_skill_count}`,
-      loadedHourlyCost: formatCurrency(match.loaded_hourly_cost),
-      loadedDailyCost: formatCurrency(match.loaded_daily_cost),
+      loadedHourlyCost: formatCurrency(match.loaded_hourly_cost,data.settings?.default_currency),
+      loadedDailyCost: formatCurrency(match.loaded_daily_cost,data.settings?.default_currency),
       marginOrMatch: formatPercent(match.skill_match_rate),
     }));
 
@@ -3733,6 +1294,7 @@ export default function StaffingCapacityPage({
     filteredProjectOverview,
     filteredEmployees,
     filteredSkillMatches,
+    workforceRows,
   ]);
 
   if (isLoading) {
@@ -3786,22 +1348,13 @@ export default function StaffingCapacityPage({
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
+    <P6PageShell composition={{
+      header: <PageHeader
         title="Staffing & capacité"
         subtitle={`Plan de charge, disponibilité, compétences, coûts, prix et arbitrages de ${data.organization.name}.`}
         flush
-        actions={
-          <DataExportMenu
-            data={exportRows}
-            columns={exportColumns}
-            fileName={`staffing_capacite_${data.organization.slug}`}
-            sheetName="Staffing capacité"
-          />
-        }
-      />
-
-      <PageTutorial
+        helpAction={<> <PageTutorial
+        compact
         title="Piloter la capacité, la charge et les arbitrages"
         description="Cette page relie les ressources RH, les projets, les besoins de staffing, les compétences, les coûts et la performance. Elle sert à décider qui affecter, quand, sur quel projet et avec quel impact marge / capacité."
         objectives={[
@@ -3818,9 +1371,13 @@ export default function StaffingCapacityPage({
               "Filtre par client, projet, ressource, statut, site, service et horizon de charge.",
           },
           {
+            title: "Créer un besoin ou affecter une ressource",
+            description: "Depuis Synthèse & charge ou Besoins, utilisez Nouveau besoin pour définir le projet, les dates, les heures et les exigences. Depuis Synthèse & charge ou Affectations, Nouvelle affectation relie le projet à une ressource et indique la charge et l’allocation. Consultez les conflits avant d’enregistrer. Une action indisponible indique le droit ou la référence à vérifier.",
+          },
+          {
             title: "Analyser le plan de charge",
             description:
-              "Les barres indigo représentent le prévisionnel, les barres bleues le réel validé, et la courbe verte la capacité.",
+              "Consultez la légende pour distinguer les barres de charge prévisionnelle et affectée, les courbes de capacité et le temps approuvé. Les hachures signalent les écarts comparables.",
           },
           {
             title: "Naviguer dans le temps",
@@ -3830,7 +1387,11 @@ export default function StaffingCapacityPage({
           {
             title: "Lire les tableaux",
             description:
-              "L’onglet Collaborateurs donne la lecture RH/manager ; l’onglet Projets donne la lecture directeur projet/DAF.",
+              "Ressources & capacité détaille les disponibilités par personne. Couverture projets présente les besoins et les affectations par projet.",
+          },
+          {
+            title: "Lire les mesures et l’historique",
+            description: "Les cartes de capacité, d’occupation et de surcharge affichent les couples ressource × période calculables. L’écart affecté/réel compare uniquement les couples connus jusqu’à aujourd’hui. Couverture projets utilise les périodes complètes des besoins. Historique RH consulte les événements serveur de Staffing.",
           },
           {
             title: "Exploiter les recommandations",
@@ -3842,7 +1403,7 @@ export default function StaffingCapacityPage({
           {
             title: "Plan de charge",
             description:
-              "Charge prévisionnelle et réel validé comparés à la capacité théorique du périmètre.",
+              "Le graphique distingue la charge planifiée des tâches Projet, les affectations et le Temps approuvé. Les cartes cumulent des heures sur l’horizon. Le graphique présente les mesures par période dans l’unité sélectionnée. Les ETP de périodes différentes ne s’additionnent pas.",
           },
           {
             title: "Couverture staffing",
@@ -3850,9 +1411,9 @@ export default function StaffingCapacityPage({
               "Heures affectées divisées par heures demandées sur les besoins projet.",
           },
           {
-            title: "Écart prévu / réel",
+            title: "Écart affecté / réel",
             description:
-              "Différence entre ce qui était planifié et les temps réellement validés.",
+              "Heures affectées moins heures approuvées, sur les mêmes ressources et périodes jusqu’à aujourd’hui. Consultez la couverture avant de conclure à une dérive.",
           },
           {
             title: "Matching compétences",
@@ -3862,52 +1423,58 @@ export default function StaffingCapacityPage({
         ]}
         recommendations={[
           "Arbitrer en priorité les projets critiques avec reste à staffer élevé.",
-          "Surveiller les ressources au-dessus de 100 % d’allocation moyenne.",
+          "Comparer la charge affectée à la capacité nette sur les mêmes couples ressource × période. En filtre Projet, la surcharge et la disponibilité tiennent compte de tous les engagements.",
           "Utiliser les sous-charges pour renforcer les projets actifs avant de recruter.",
           "Croiser compétence, disponibilité et coût chargé avant d’affecter un profil.",
-          "Conserver les justifications de staffing pour les audits ISO 9001 et la traçabilité des décisions.",
+          "Exemple : dans Besoins, filtrez sur un projet actif, puis comparez sa demande et ses affectations dans Couverture projets.",
+          "Si la capacité nette ou les compétences restent indisponibles, vérifiez les sources signalées. Une valeur inconnue ne compte pas comme zéro.",
+          "La création et la modification de besoins dépendent des droits et de la disponibilité des références canoniques.",
         ]}
-      />
-
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          label="Capacité"
-          value={`${formatNumber(totals.capacityHours)} h`}
-          description="Capacité théorique du périmètre sur l’horizon sélectionné."
+      /> </>} primaryAction={activeTab==="overview"&&resourceCapabilities.canWrite&&<P6Button variant="primary" onClick={()=>requestCreate("assignments")}><Plus aria-hidden className="h-4 w-4"/>Nouvelle affectation</P6Button>} actions={<>
+<P6Button onClick={()=>setConsolidatedOpen(true)}>Données consolidées</P6Button>
+{(activeTab==="overview"||activeTab==="needs"||activeTab==="assignments")&&<ResourceHistoryAction organizationId={data.organization.id} employeeId={activeTab==="assignments"&&filters.employeeId!=="all"?filters.employeeId:undefined} entityTypes={activeTab==="needs"?["staffing_need","staffing_need_skill"]:activeTab==="assignments"?["assignment"]:["staffing_need","staffing_need_skill","assignment"]} subtitle="Événements de Staffing accessibles dans l’organisation."/>}
+{activeTab==="overview"&&resourceCapabilities.canWrite&&<P6Button onClick={()=>requestCreate("needs")}><Plus aria-hidden className="h-4 w-4"/>Nouveau besoin</P6Button>}
+</>}
+      />,
+      kpis: <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard meaning="context" available={workloadCoverage.capacity!==null}
+          label="Capacité nette"
+          value={`${formatNumber(workloadCoverage.capacity??NaN)} h`}
+          description={coverageText}
           icon={UsersRound}
           accent="indigo"
-          formula="Nombre de ressources actives du périmètre × heures hebdomadaires par défaut × nombre de semaines."
+          formula="Somme des heures journalières applicables, après exceptions du calendrier et absences approuvées. Le sous-total inclut uniquement les ressources-périodes calculables."
         />
 
-        <MetricCard
-          label="Charge prév."
-          value={`${formatNumber(totals.plannedHours)} h`}
-          description="Charge projet prévisionnelle issue des affectations."
+        <MetricCard meaning="context" available={assignedDisplay!==null}
+          label={assignedTotal===null&&assignedDisplay!==null?"Charge affectée comparable":"Charge affectée"}
+          value={`${formatNumber(assignedDisplay??NaN)} h`}
+          description={[projectScope?"Projets filtrés.":"Tous les engagements des ressources filtrées.",assignedTotal===null?"Total du périmètre indisponible.":null,workloadCoverage.assigned!==null&&workloadCoverage.comparable<workloadCoverage.total?formatNumber(workloadCoverage.assigned)+" h comparables dans le graphique · "+workloadCoverage.comparable+"/"+workloadCoverage.total+" couples ressource × période.":null].filter(Boolean).join(" ")}
           icon={BarChart3}
           accent="emerald"
-          formula="Somme des heures planifiées des affectations, réparties sur les semaines de chevauchement."
+          formula="Heures des affectations planned/confirmed/active, pondérées par les heures du rythme applicable sur la période."
         />
 
-        <MetricCard
-          label="Réel validé"
-          value={`${formatNumber(totals.actualHours)} h`}
-          description="Temps réellement validé par les managers ou RH."
+        <MetricCard meaning="context" available={Number.isFinite(observedActualHours)}
+          label="Réel approuvé recensé"
+          value={`${formatNumber(observedActualHours)} h`}
+          description={`${new Set(observedActuals.map(row=>row.employee_id)).size}/${filteredEmployees.length} ressource(s) avec temps approuvé dans l’horizon ; total recensé, pas une couverture complète.`}
           icon={CheckCircle2}
           accent="amber"
-          formula="Somme des temps projet au statut validé manager ou RH."
+          formula={projectScope?"Somme du temps approuvé sur les projets filtrés.":"Somme du temps approuvé, activités hors projet incluses. Une saisie absente reste inconnue."}
         />
 
-        <MetricCard
-          label="Reste à staffer"
-          value={`${formatNumber(totals.remainingToStaffHours)} h`}
-          description="Besoin projet non encore couvert par des affectations."
+        <MetricCard meaning={(demandCoverage.remaining??0)>0?'missing':'volume'} available={demandCoverage.remaining!==null}
+          label="Reste à staffer projets"
+          value={`${formatNumber(demandCoverage.remaining??NaN)} h`}
+          description={demandCoverage.remainingProjects+"/"+demandCoverage.totalProjects+" projets avec reste connu · périodes complètes des besoins ouverts."}
           icon={Target}
           accent="rose"
           formula="Heures demandées par les besoins projet - heures affectées."
         />
-      </section>
-
-      <ScopePanel
+      </section>,
+      scope: <ScopePanel
+        legacyPeriod={periodMode==='legacy'}
         filters={filters}
         onChange={setFilters}
         clients={data.clients}
@@ -3915,229 +1482,83 @@ export default function StaffingCapacityPage({
         employees={data.employeeOverview}
         resultCount={filteredProjectOverview.length + filteredEmployees.length}
         totalCount={data.projectOverview.length + data.employeeOverview.length}
-      />
+      />,
+      selector: <P6WorkflowSelector<StaffingTab> label="Espace Staffing" value={activeTab} onChange={setActiveTab} items={[{key:"overview",label:"Synthèse & charge"},{key:"needs",label:"Besoins"},{key:"assignments",label:"Affectations"},{key:"employees",label:"Ressources & capacité"},{key:"projects",label:"Couverture projets"},{key:"skills",label:"Compétences & candidats"},{key:"alerts",label:"Alertes"}]}/>,
+    }}>
+      {consolidatedOpen&&<P6Drawer title="Staffing · données consolidées" subtitle="Sources Ressources, Projets et compétences ; le périmètre et les unités sont conservés." onClose={()=>setConsolidatedOpen(false)} size="xl" expandable><ResourceDataTable<ExportRow & {id:string}> label="Données consolidées Staffing" rows={exportRows.map((row,index)=>({...row,id:row.type+'-'+index}))} columns={exportColumns.map(column=>({...column,value:row=>{const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:`staffing_capacite_${data.organization.slug}`,sheetName:"Staffing capacité",columns:exportColumns}} contextKey="rh-staffing-consolidated"/></P6Drawer>}
 
-      <div className="flex justify-center">
-        <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-          <TabButton
-            label="Vue d’ensemble"
-            icon={Layers3}
-            isActive={activeTab === "overview"}
-            onClick={() => setActiveTab("overview")}
-            activeClassName="bg-indigo-600 text-white shadow-md shadow-indigo-100 dark:shadow-none"
-            hoverClassName="hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
-          />
+      {data.sourceNotices.map(notice => <p key={notice} role="status" className="rounded-lg border border-amber-300 p-3 text-sm text-amber-800 dark:border-amber-900 dark:text-amber-200">{notice}</p>)}
+      {activeTab==='needs'&&<ResourceStaffingNeeds openCreateOnMount={createRequest==="needs"} orgId={orgId} organizationId={data.organization.id} projectId={filters.projectId} onChanged={()=>void refetchStaffing()}/>}
 
-          <TabButton
-            label="Collaborateurs"
-            icon={Users}
-            isActive={activeTab === "employees"}
-            onClick={() => setActiveTab("employees")}
-            activeClassName="bg-violet-600 text-white shadow-md shadow-violet-100 dark:shadow-none"
-            hoverClassName="text-slate-500 hover:bg-violet-50 hover:text-violet-700 dark:hover:bg-violet-950/30 dark:hover:text-violet-300"
-          />
-
-          <TabButton
-            label="Projets"
-            icon={BriefcaseBusiness}
-            isActive={activeTab === "projects"}
-            onClick={() => setActiveTab("projects")}
-            activeClassName="bg-emerald-600 text-white shadow-md shadow-emerald-100 dark:shadow-none"
-            hoverClassName="hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/30 dark:hover:text-emerald-300"
-          />
-
-          <TabButton
-            label="Compétences"
-            icon={Sparkles}
-            isActive={activeTab === "skills"}
-            onClick={() => setActiveTab("skills")}
-            activeClassName="bg-amber-600 text-white shadow-md shadow-amber-100 dark:shadow-none"
-            hoverClassName="hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/30 dark:hover:text-amber-300"
-          />
-
-          <TabButton
-            label="Alertes"
-            icon={FileWarning}
-            isActive={activeTab === "alerts"}
-            onClick={() => setActiveTab("alerts")}
-            activeClassName="bg-rose-600 text-white shadow-md shadow-rose-100 dark:shadow-none"
-            hoverClassName="hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/30 dark:hover:text-rose-300"
-          />
-        </div>
-      </div>
-
+      {activeTab==='assignments'&&<ResourceStaffingAssignments openCreateOnMount={createRequest==="assignments"} orgId={orgId} organizationId={data.organization.id} employeeId={filters.employeeId} projectId={filters.projectId} onChanged={()=>void refetchStaffing()}/>}
       {activeTab === "overview" && (
         <div className="space-y-5">
-          <WorkloadChartPanel
-            data={workloadData}
+          <CanonicalWorkloadChartPanel projectScoped={projectScope!==null}
+            data={displayWorkloadData} expanded={workloadExpanded} onExpandedChange={setWorkloadExpanded}
             periodOffset={periodOffset}
             granularity={filters.granularity}
             displayUnit={displayUnit}
             onDisplayUnitChange={setDisplayUnit}
-            onPreviousPeriod={() => setPeriodOffset((current) => current - 1)}
-            onNextPeriod={() => setPeriodOffset((current) => current + 1)}
-            onReset={() => setPeriodOffset(0)}
+            periodControls={<label className="flex min-w-0 items-center gap-2 text-xs">Période<select className={goldenDatasetSelectClassName+' max-w-[13rem]' } value={periodMode} onChange={event=>setWorkspace({periodMode:event.target.value,offset:'0'})}><option value="legacy">Horizon glissant · filtres ci-dessus</option><option value="week">Semaine ISO</option><option value="month">Mois</option><option value="quarter">Trimestre</option><option value="semester">Semestre</option><option value="year">Année</option><option value="rolling3">3 mois, mois courant inclus</option><option value="rolling6">6 mois, mois courant inclus</option><option value="rolling12">12 mois, mois courant inclus</option><option value="custom">Personnalisée</option></select></label>}
+            periodDetails={periodMode==='custom'||selectedPeriod?.error?<div className="flex min-w-0 flex-wrap items-center gap-3">{periodMode==='custom'&&<><label className="flex min-w-0 items-center gap-2 text-xs"><span className="shrink-0">Du</span><P6DateInput aria-label="Du" className={goldenDatasetSelectClassName+' w-[10.5rem] max-w-full'} value={selectedPeriod?.from||workspace.periodFrom} onValueChange={value=>setWorkspace({periodFrom:value,periodTo:selectedPeriod?.to||workspace.periodTo,offset:'0'})}/></label><label className="flex min-w-0 items-center gap-2 text-xs"><span className="shrink-0">Au</span><P6DateInput aria-label="Au" className={goldenDatasetSelectClassName+' w-[10.5rem] max-w-full'} value={selectedPeriod?.to||workspace.periodTo} onValueChange={value=>setWorkspace({periodTo:value,periodFrom:selectedPeriod?.from||workspace.periodFrom,offset:'0'})}/></label></>}{selectedPeriod?.error?<p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{selectedPeriod.error}</p>:null}</div>:undefined}
+            onPreviousPeriod={() => navigatePeriod(-1)}
+            onNextPeriod={() => navigatePeriod(1)}
+            onReset={() => navigatePeriod(0)}
           />
 
           <section className="grid gap-4 md:grid-cols-4">
-            <MetricCard
-              label="Couverture"
-              value={formatPercent(totals.staffingCoverageRate)}
-              description="Niveau de couverture des besoins projet."
+            <MetricCard meaning="context" available={demandCoverage.coverage!==null}
+              label="Couverture des besoins projets"
+              value={demandCoverage.coverage === null ? "Non applicable" : formatPercent(demandCoverage.coverage)}
+              description={demandCoverage.coveredProjects+"/"+demandCoverage.totalProjects+" projets avec demande positive et affecté connus, sur les périodes complètes des besoins."}
               icon={CheckCircle2}
               accent="sky"
               formula="Heures affectées / heures demandées."
             />
 
-            <MetricCard
+            <MetricCard meaning="context" available={workloadCoverage.occupation!==null}
               label="Occupation"
-              value={formatPercent(totals.utilizationRate)}
-              description="Taux d’utilisation global du périmètre sélectionné."
+              value={formatPercent(workloadCoverage.occupation??NaN)}
+              description={coverageText}
               icon={TrendingUp}
               accent="indigo"
-              formula="Charge prévisionnelle / capacité théorique."
+              formula="Charge affectée / capacité nette."
             />
 
-            <MetricCard
+            <MetricCard meaning={(workloadCoverage.overload??0)>0?'critical':'volume'} available={workloadCoverage.overload!==null}
               label="Surcharge"
-              value={`${formatNumber(totals.overloadHours)} h`}
-              description="Charge au-dessus de la capacité disponible."
+              value={`${formatNumber(workloadCoverage.overload??NaN)} h`}
+              description={"Tous engagements · "+coverageText}
               icon={Zap}
-              accent={totals.overloadHours > 0 ? "rose" : "emerald"}
-              formula="Somme hebdomadaire de max(charge prévisionnelle - capacité, 0)."
+              accent={(workloadCoverage.overload??0) > 0 ? "rose" : "emerald"}
+              formula="Somme des surcharges individuelles par période : max(charge affectée - capacité nette, 0), sans compensation par une autre ressource disponible."
             />
 
-            <MetricCard
-              label="Écart prév./réel"
-              value={`${formatNumber(totals.varianceHours)} h`}
-              description="Différence entre charge prévisionnelle et réel validé."
+            <MetricCard meaning="context" available={Number.isFinite(comparison.variance)}
+              label="Écart affecté/réel"
+              value={`${formatNumber(comparison.variance)} h`}
+              description={comparison.comparable+"/"+comparison.total+" couples ressource × période avec affecté et réel connus, jusqu’à aujourd’hui."}
               icon={BarChart3}
               accent="amber"
-              formula="Charge prévisionnelle - temps réels validés."
+              formula="Somme de l’affecté moins le Temps approuvé, sur les mêmes ressources et périodes écoulées. Un temps absent reste inconnu."
             />
           </section>
         </div>
       )}
 
       {activeTab === "employees" && (
-        <EmployeePanel employees={filteredEmployees} />
+        <ResourceCapacityPanel rows={workforceRows} from={resourceFrom} to={resourceTo} organizationReference={data.organization.slug??data.organization.id}/>
       )}
 
-      {activeTab === "projects" && (
-        <div className="space-y-5">
-          <section className="flex justify-end">
-            <ViewSwitch
-              view={projectView}
-              onChange={setProjectView}
-            />
-          </section>
-
-          {projectView === "table" ? (
-            <ProjectTable
-              projects={filteredProjectOverview}
-              resourcesByProjectId={resourcesByProjectId}
-            />
-          ) : (
-            <section className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-              {filteredProjectOverview.map((project) => {
-                const resourceNames =
-                  resourcesByProjectId.get(project.project_id)?.resourceNames ?? [];
-
-                return (
-                  <article
-                    key={project.project_id}
-                    className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-950"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-black text-slate-950 dark:text-white">
-                          {project.project_name}
-                        </p>
-                        <p className="mt-1 text-xs font-semibold text-slate-500">
-                          {project.project_code}
-                        </p>
-                      </div>
-
-                      <ProjectStatusBadge status={project.project_status} />
-                    </div>
-
-                    <div className="mt-4 rounded-xl bg-indigo-50 p-3 dark:bg-indigo-950/30">
-                      <p className="text-[10px] font-black uppercase tracking-wide text-indigo-500">
-                        Ressources affectées
-                      </p>
-                      <p
-                        title={resourceNames.length > 0 ? resourceNames.join(", ") : "Aucune ressource affectée"}
-                        className="mt-1 line-clamp-2 text-sm font-bold text-indigo-800 dark:text-indigo-200"
-                      >
-                        {resourceNames.length > 0
-                          ? resourceNames.join(", ")
-                          : "Aucune ressource affectée"}
-                      </p>
-                    </div>
-
-                    <div className="mt-4 grid grid-cols-2 gap-3">
-                    <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-900">
-                      <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                        Demandé
-                      </p>
-                      <p className="mt-1 text-sm font-black text-indigo-700 dark:text-indigo-300">
-                        {formatNumber(project.requested_hours)} h
-                      </p>
-                    </div>
-
-                    <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-900">
-                      <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                        Affecté
-                      </p>
-                      <p className="mt-1 text-sm font-black text-emerald-700 dark:text-emerald-300">
-                        {formatNumber(project.assigned_hours)} h
-                      </p>
-                    </div>
-
-                    <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-900">
-                      <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                        Reste
-                      </p>
-                      <p className="mt-1 text-sm font-black text-rose-700 dark:text-rose-300">
-                        {formatNumber(project.remaining_to_staff_hours)} h
-                      </p>
-                    </div>
-
-                    <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-900">
-                      <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                        Couverture
-                      </p>
-                      <p className="mt-1 text-sm font-black text-violet-700 dark:text-violet-300">
-                        {formatPercent(project.staffing_coverage_rate)}
-                      </p>
-                    </div>
-                  </div>
-                  </article>
-                );
-              })}
-            </section>
-          )}
-        </div>
-      )}
+      {activeTab === "projects" && <ProjectTable projects={filteredProjectOverview} resourcesByProjectId={resourcesByProjectId}/>}
 
       {activeTab === "skills" && (
-        <SkillMatchPanel matches={filteredSkillMatches} />
+<div className="space-y-5"><ResourceStaffingCandidates matches={filteredSkillMatches} people={data.employeeOverview.map(employee=>({...data.resourcePeople.find(row=>row.id===employee.employee_id),id:employee.employee_id,is_active:employee.is_active,employment_status:employee.employment_status}))} sources={data.capacitySources} assignments={data.assignments} actual={data.timeEntries}/><SkillMatchPanel matches={filteredSkillMatches} currency={data.settings?.default_currency??null}/></div>
       )}
 
       {activeTab === "alerts" && (
-        <AlertQualityPanel
-          utilizationRate={totals.utilizationRate}
-          plannedTaceRate={totals.plannedTaceRate}
-          actualTaceRate={totals.actualTaceRate}
-          remainingToStaffHours={totals.remainingToStaffHours}
-          overloadHours={totals.overloadHours}
-          varianceHours={totals.varianceHours}
-          absenceHours={totals.absenceHours}
-          eligibleEmployeeCount={filteredEmployees.length}
-          totalEmployeeCount={data.employeeOverview.length}
-          skillMatches={filteredSkillMatches}
-        />
+        <ResourceWorkforceAlerts rows={workforceRows} projects={filteredProjectOverview} organizationReference={data.organization.slug??data.organization.id} from={resourceFrom} to={resourceTo}/>
       )}
-    </div>
+    </P6PageShell>
   );
 }

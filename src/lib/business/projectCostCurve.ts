@@ -1,0 +1,9 @@
+export type ProjectPeriod={project_id:string;period_start:string;period_end:string;planned_value:number|string|null;actual_cost:number|string|null;forecast_cost_amount:number|string|null};
+const minor=(v:unknown)=>v===null||v===undefined||String(v).trim()===''||!Number.isFinite(Number(v))||Number(v)<0?null:Math.round(Number(v)*100);
+/** These canonical rows contain period amounts, NOT cumulative snapshots or invoices. */
+export function periodCostCurve(periods:readonly ProjectPeriod[],asOf=new Date().toISOString().slice(0,10)){
+ const seen=new Set<string>();const grouped=new Map<string,{planned:number|null;actual:number|null;forecast:number|null;future:boolean}>();
+ for(const row of periods){const key=row.project_id+'|'+row.period_start;if(seen.has(key))throw Error('DUPLICATE_PROJECT_PERIOD');seen.add(key);if(!/^\d{4}-\d{2}-\d{2}$/.test(row.period_start)||!/^\d{4}-\d{2}-\d{2}$/.test(row.period_end)||row.period_end<row.period_start)throw Error('INVALID_PROJECT_PERIOD');const month=row.period_start.slice(0,7),r=grouped.get(month)??{planned:0,actual:0,forecast:0,future:row.period_start>asOf};const plus=(a:number|null,b:number|null)=>a===null||b===null?null:a+b;r.planned=plus(r.planned,minor(row.planned_value));r.actual=plus(r.actual,minor(row.actual_cost));r.forecast=plus(r.forecast,minor(row.forecast_cost_amount));r.future=r.future&&row.period_start>asOf;grouped.set(month,r);}
+ let planned:number|null=0,actual:number|null=0,forecast:number|null=0;const plus=(a:number|null,b:number|null)=>a===null||b===null?null:a+b;
+ return [...grouped.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([month,r])=>{planned=plus(planned,r.planned);if(!r.future)actual=plus(actual,r.actual);forecast=plus(forecast,r.forecast);return {month,planned:planned===null?null:planned/100,actual:r.future||actual===null?null:actual/100,forecast:forecast===null?null:forecast/100};});
+}

@@ -1,0 +1,27 @@
+BEGIN;
+DO $$ BEGIN IF current_database() NOT LIKE 'p6one_v18_lot6b_%' OR current_setting('server_version')<>'17.6' THEN RAISE EXCEPTION 'LOCAL_ONLY';END IF;END $$;
+CREATE FUNCTION pg_temp.import_deny(q text,code text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN BEGIN EXECUTE q;EXCEPTION WHEN OTHERS THEN IF position(code IN SQLERRM)>0 THEN RETURN;ELSE RAISE;END IF;END;RAISE EXCEPTION 'EXPECTED_IMPORT_DENIAL_MISSING';END $$;
+DO $$ DECLARE founder uuid;a uuid:='a5700000-0000-4000-8000-000000000001';b uuid:='a5700000-0000-4000-8000-000000000002';foreign_client uuid;payload jsonb;r jsonb;batch uuid;request uuid:=gen_random_uuid();created uuid;BEGIN
+ SELECT user_id INTO founder FROM public.platform_superadmins WHERE status='active' LIMIT 1;
+ SELECT id INTO foreign_client FROM public.external_organizations WHERE organization_id=b LIMIT 1;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',founder,'role','authenticated','aal','aal2')::text,true);SET LOCAL ROLE authenticated;
+ payload:=jsonb_build_object('templateKey','ORGANIZATIONS','templateVersion',1,'sourceFile','recette-locale.csv','sourceHash',repeat('a',64),'mapping',jsonb_build_object('Nom','legalName','Courriel','email','Types','roles'),'sourceRows',jsonb_build_array(2,4),'rows',jsonb_build_array(jsonb_build_object('legalName','Import synthétique A local','email','a@example.test','roles','prospect'),jsonb_build_object('legalName','Import synthétique B local','email','b@example.test','roles','supplier')));
+ IF (public.p6_import_validate(a,payload)->>'rowsAccepted')::integer<>2 OR public.p6_import_validate(a,payload)?'planned' THEN RAISE EXCEPTION 'IMPORT_PREFLIGHT';END IF;
+ r:=public.p6_business_command(a,'CONFIRM_IMPORT',request,NULL,payload,'Recette import confirmé local');batch:=(r->>'id')::uuid;created:=(r->'linkedObjects'->0->>'id')::uuid;
+ IF (r->>'rowsAccepted')::integer<>2 OR public.p6_business_command(a,'CONFIRM_IMPORT',request,NULL,payload,'Recette import confirmé local')<>r THEN RAISE EXCEPTION 'IMPORT_IDEMPOTENCY';END IF;
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.p6_business_read(a,'commerce')->'imports') item WHERE (item->>'id')::uuid=batch AND item->>'source_file'='recette-locale.csv' AND (item->>'rows_accepted')::integer=2) THEN RAISE EXCEPTION 'IMPORT_SECOND_READ';END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(public.p6_business_read(b,'commerce')->'imports') item WHERE (item->>'id')::uuid=batch) THEN RAISE EXCEPTION 'IMPORT_METADATA_LEAK';END IF;
+ PERFORM pg_temp.import_deny(format('select public.p6_business_command(%L,''CONFIRM_IMPORT'',gen_random_uuid(),NULL,%L,''Recette'')',a,payload),'IMPORT_ALREADY_CONFIRMED');
+ PERFORM pg_temp.import_deny('select * from p6one_delivery.import_batches','permission denied');
+ PERFORM pg_temp.import_deny(format('select public.p6_import_validate(%L,%L)',a,jsonb_set(payload,'{rows,0,tenant_id}',to_jsonb(b))),'IMPORT_INVALID');
+ PERFORM pg_temp.import_deny(format('select public.p6_import_validate(%L,%L)',a,jsonb_set(jsonb_set(payload,'{rows,0,id}',to_jsonb(created)),'{mapping,Identifiant}','"id"')),'IMPORT_CREATE_ONLY');
+ payload:=jsonb_build_object('templateKey','CONTACTS','templateVersion',1,'sourceFile','contacts-locaux.csv','sourceHash',repeat('b',64),'mapping',jsonb_build_object('Nom','displayName','Organisation','organizationId'),'sourceRows',jsonb_build_array(2,3),'rows',jsonb_build_array(jsonb_build_object('displayName','Contact synthétique local','organizationId',created),jsonb_build_object('displayName','Contact étranger local','organizationId',foreign_client)));
+ PERFORM pg_temp.import_deny(format('select public.p6_business_command(%L,''CONFIRM_IMPORT'',gen_random_uuid(),NULL,%L,''Recette'')',a,payload),'TENANT_DENIED');RESET ROLE;
+ IF EXISTS(SELECT 1 FROM public.contacts WHERE organization_id=a AND display_name='Contact synthétique local') THEN RAISE EXCEPTION 'IMPORT_PARTIAL_WRITE';END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.canonical_audit_events WHERE target_id=batch AND action_key='CONFIRM_IMPORT' AND metadata->>'reason'='Recette import confirmé local') OR (SELECT count(*) FROM public.canonical_audit_events WHERE action_key='CREATE_ORGANIZATION' AND metadata->>'reason' LIKE '%[Import '||batch::text||']')<>2 THEN RAISE EXCEPTION 'IMPORT_AUDIT_TRACE';END IF;
+ IF NOT EXISTS(SELECT 1 FROM p6one_delivery.import_batches WHERE id=batch AND actor_id=founder AND source_rows='[2,4]' AND rows_total=2 AND rows_rejected=0 AND jsonb_array_length(linked_objects)=2) THEN RAISE EXCEPTION 'IMPORT_PROVENANCE';END IF;
+ PERFORM pg_temp.import_deny(format('delete from p6one_delivery.import_batches where id=%L',batch),'IMMUTABLE_TEMPLATE');
+ SET LOCAL ROLE anon;PERFORM pg_temp.import_deny(format('select public.p6_import_validate(%L,%L)',a,payload),'permission denied');RESET ROLE;
+END $$;
+ROLLBACK;
+SELECT 'LOT6B_IMPORT_PG17_PASS';

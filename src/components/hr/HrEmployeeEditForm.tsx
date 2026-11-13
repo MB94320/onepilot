@@ -1,11 +1,24 @@
 "use client";
+import {ResourceWorkPatternContext} from "./ResourceWorkPatternContext";
+import {referenceOptionLabel} from "@/lib/p6-ui/referenceOptionLabel";
+import {P6DateInput} from "@/components/p6/P6DateInput";
+import {resourceContractFormChanged,resourceContractEditPayload,resourceContractTypeChanged} from '@/lib/hr/resourceEditPatch';
+import {resourceRateFraction} from '@/lib/hr/resourceContracts';
+import {resourceWeekReference} from '@/lib/hr/resourceWeekReference';
+import {ResourceFormShell} from './ResourceFormShell';
+import {GoldenFormSection,goldenInputClassName} from '@/components/golden/GoldenPage';
+import {P6Info} from '@/components/p6/P6Primitives';
+import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
+import {p6Typography} from '@/lib/p6-ui/typography';
+import {ResourceLeaveFields} from './ResourceLeaveFields';
+import {resourceLeaveFormValues} from '@/lib/hr/resourceLeaveReferences';
+import {resourceEmploymentDatesError,resourceEmploymentDatesPatch,resourceContractInputError,resourcePatternForEditor,resourceContractPatternPatch,resourceCommandError} from "@/lib/hr/resourceContracts";
 
 import {
   type FormEvent,
   type ReactNode,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import {
@@ -14,17 +27,13 @@ import {
   BriefcaseBusiness,
   Building2,
   Check,
-  ClipboardList,
   ContactRound,
   FileText,
   Home,
   Loader2,
   Search,
   ShieldCheck,
-  UserRound,
   Users,
-  WalletCards,
-  X,
 } from "lucide-react";
 
 import HrCompensationFields, {
@@ -33,11 +42,9 @@ import HrCompensationFields, {
 } from "@/components/hr/HrCompensationFields";
 import HrWeeklyWorkPatternFields, {
   calculateWeeklyWorkPatternSummary,
-  createDefaultWeeklyWorkPattern,
-  createEmptyWeeklyWorkPattern,
+  createUnspecifiedWeeklyWorkPattern,
   type WeeklyWorkPatternSummary,
   type WeeklyWorkPatternValue,
-  type WorkDayKey,
 } from "@/components/hr/HrWeeklyWorkPatternFields";
 import {
   searchFrenchCitiesByPostalCode,
@@ -104,6 +111,8 @@ type ReferenceData = {
 };
 
 type EmployeeRecord = Record<string, any> & {
+  arrival_date?: string | null;
+  departure_date?: string | null;
   id: string;
   organization_id: string;
 };
@@ -147,6 +156,7 @@ type FormData = {
   managerId: string;
 
   arrivalDate: string;
+  departureDate: string;
   experienceYears: string;
   employmentStatus: string;
   comments: string;
@@ -175,23 +185,24 @@ type FormData = {
   paidLeaveAnnualEntitlement: string;
   rttEmployerAnnualEntitlement: string;
   rttEmployeeAnnualEntitlement: string;
-  leaveProrataOnArrival: boolean;
-  leaveProrataOnDeparture: boolean;
-  leaveCarryoverAllowed: boolean;
+  leaveProrataOnArrival: boolean|null;
+  leaveProrataOnDeparture: boolean|null;
+  leaveCarryoverAllowed: boolean|null;
   maximumLeaveCarryover: string;
 };
 
 const initialCompensation: HrCompensationValue = {
+  costCurrency: "",
   compensationMode: "salary",
   employerChargeProfileId: "",
-  employerChargeRatePercent: "42",
+  employerChargeRatePercent: "",
   annualGrossSalary: "",
   externalDailyRate: "",
   externalHourlyRate: "",
-  externalOverheadRatePercent: "0",
-  dailyWorkingHours: "7",
-  weeklyHours: "35",
-  annualWorkingDays: "218",
+  externalOverheadRatePercent: "",
+  dailyWorkingHours: "",
+  weeklyHours: "",
+  annualWorkingDays: "",
 };
 
 type CompensationModeValue =
@@ -212,10 +223,10 @@ function normalizeCompensationMode(
 }
 
 const inputClassName =
-  "h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50 disabled:cursor-not-allowed disabled:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-white dark:focus:border-indigo-600 dark:focus:ring-indigo-950 dark:disabled:bg-slate-900";
+  goldenInputClassName;
 
 const selectClassName =
-  "h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50 disabled:cursor-not-allowed disabled:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-white dark:focus:border-indigo-600 dark:focus:ring-indigo-950 dark:disabled:bg-slate-900";
+  goldenInputClassName;
 
 const textareaClassName =
   "min-h-28 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50 disabled:cursor-not-allowed disabled:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-white dark:focus:border-indigo-600 dark:focus:ring-indigo-950 dark:disabled:bg-slate-900";
@@ -229,7 +240,7 @@ function createInitialFormData(): FormData {
 
     birthDate: "",
     birthCity: "",
-    birthCountryCode: "FR",
+    birthCountryCode: "",
 
     professionalEmail: "",
     personalEmail: "",
@@ -241,7 +252,7 @@ function createInitialFormData(): FormData {
     postalCode: "",
     city: "",
     region: "",
-    countryCode: "FR",
+    countryCode: "",
 
     siteId: "",
     siteFreeText: "",
@@ -254,6 +265,7 @@ function createInitialFormData(): FormData {
     managerId: "",
 
     arrivalDate: "",
+    departureDate: "",
     experienceYears: "",
     employmentStatus: "active",
     comments: "",
@@ -275,20 +287,13 @@ function createInitialFormData(): FormData {
     contractStatus: "active",
     contractComments: "",
 
-    weeklyPattern: createDefaultWeeklyWorkPattern(),
+    weeklyPattern: createUnspecifiedWeeklyWorkPattern(),
 
     compensation: {
       ...initialCompensation,
     },
 
-    leaveAcquisitionStartMonth: "6",
-    paidLeaveAnnualEntitlement: "25",
-    rttEmployerAnnualEntitlement: "10",
-    rttEmployeeAnnualEntitlement: "0",
-    leaveProrataOnArrival: true,
-    leaveProrataOnDeparture: true,
-    leaveCarryoverAllowed: true,
-    maximumLeaveCarryover: "",
+    ...resourceLeaveFormValues(null),
   };
 }
 
@@ -315,6 +320,7 @@ function numberOrNull(value: string) {
 }
 
 function formatNumber(value: number) {
+  if(!Number.isFinite(value))return 'Non renseigné';
   return new Intl.NumberFormat("fr-FR", {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
@@ -393,120 +399,14 @@ function cleanChargeProfiles(
   });
 }
 
-function getWorkScheduleDayHours(
-  workSchedule: WorkSchedule,
-  day: WorkDayKey,
-) {
-  const fieldByDay: Record<WorkDayKey, keyof WorkSchedule> = {
-    monday: "monday_hours",
-    tuesday: "tuesday_hours",
-    wednesday: "wednesday_hours",
-    thursday: "thursday_hours",
-    friday: "friday_hours",
-    saturday: "saturday_hours",
-    sunday: "sunday_hours",
-  };
-
-  const rawValue = workSchedule[fieldByDay[day]];
-
-  return typeof rawValue === "number"
-    ? rawValue
-    : null;
+function buildWeeklyPatternFromWorkSchedule(schedule: WorkSchedule,currentPattern: WeeklyWorkPatternValue):WeeklyWorkPatternValue {
+  if(currentPattern.fullTimeReference?.sourceScheduleId===schedule.id)return currentPattern;
+  return {...currentPattern,fullTimeReference:resourceWeekReference(schedule)};
 }
 
-function buildWeeklyPatternFromWorkSchedule(
-  workSchedule: WorkSchedule,
-  currentPattern: WeeklyWorkPatternValue,
-): WeeklyWorkPatternValue {
-  const days: WorkDayKey[] = [
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-  ];
 
-  const hasExplicitDailyHours = days.some(
-    (day) =>
-      getWorkScheduleDayHours(workSchedule, day) !== null,
-  );
-
-  if (!hasExplicitDailyHours) {
-    if (workSchedule.weekly_hours === 35) {
-      return createDefaultWeeklyWorkPattern();
-    }
-
-    return currentPattern;
-  }
-
-  const nextDays = days.reduce(
-    (accumulator, day) => {
-      const totalHours =
-        getWorkScheduleDayHours(workSchedule, day) ?? 0;
-
-      const morningHours =
-        totalHours > 0
-          ? totalHours / 2
-          : 0;
-
-      const afternoonHours =
-        totalHours > 0
-          ? totalHours / 2
-          : 0;
-
-      accumulator[day] = {
-        morningHours: String(morningHours),
-        afternoonHours: String(afternoonHours),
-      };
-
-      return accumulator;
-    },
-    {} as WeeklyWorkPatternValue["days"],
-  );
-
-  return {
-    days: nextDays,
-  };
-}
-
-function isWeeklyWorkPatternValue(
-  value: unknown,
-): value is WeeklyWorkPatternValue {
-  return Boolean(
-    value &&
-      typeof value === "object" &&
-      "days" in value &&
-      typeof (value as { days?: unknown }).days === "object",
-  );
-}
-
-function buildWeeklyPatternFromContract(
-  contract: ContractRecord | null,
-): WeeklyWorkPatternValue {
-  const rawPattern =
-    contract?.weekly_pattern ??
-    contract?.weekly_work_pattern ??
-    null;
-
-  if (isWeeklyWorkPatternValue(rawPattern)) {
-    return rawPattern;
-  }
-
-  if (typeof rawPattern === "string") {
-    try {
-      const parsedPattern = JSON.parse(rawPattern) as unknown;
-
-      if (isWeeklyWorkPatternValue(parsedPattern)) {
-        return parsedPattern;
-      }
-    } catch {
-      // Le champ historique peut contenir un commentaire libre : on retombe alors sur le rythme standard.
-    }
-  }
-
-  return createDefaultWeeklyWorkPattern();
+function buildWeeklyPatternFromContract(contract:ContractRecord|null):WeeklyWorkPatternValue{
+ return resourcePatternForEditor(contract?.weekly_work_pattern)??resourcePatternForEditor(contract?.weekly_pattern)??createUnspecifiedWeeklyWorkPattern();
 }
 
 function keepExistingColumnsOnly(
@@ -715,7 +615,7 @@ function buildFormDataFromRecords(
     birthDate: toInputDate(employee.birth_date),
     birthCity: toInputString(employee.birth_city),
     birthCountryCode:
-      toInputString(employee.birth_country_code) || "FR",
+      toInputString(employee.birth_country_code),
 
     professionalEmail: toInputString(employee.professional_email),
     personalEmail: toInputString(employee.personal_email),
@@ -731,7 +631,7 @@ function buildFormDataFromRecords(
     postalCode: toInputString(employee.postal_code),
     city: toInputString(employee.city),
     region: toInputString(employee.region),
-    countryCode: toInputString(employee.country_code) || "FR",
+    countryCode: toInputString(employee.country_code),
 
     siteId: toInputString(employee.site_id),
     siteFreeText: toInputString(employee.site_free_text),
@@ -744,6 +644,7 @@ function buildFormDataFromRecords(
     managerId: toInputString(employee.manager_employee_id),
 
     arrivalDate: toInputDate(employee.arrival_date),
+    departureDate: toInputDate(employee.departure_date),
     experienceYears: toInputString(employee.experience_years),
     employmentStatus: toInputString(employee.employment_status) || "active",
     comments:
@@ -763,7 +664,7 @@ function buildFormDataFromRecords(
       toInputString(contract?.working_time_type) ||
       toInputString(contract?.work_time_type) ||
       "full_time",
-    activityRatePercent: toPercentString(contract?.activity_rate, "100"),
+    activityRatePercent: toPercentString(contract?.activity_rate, ""),
 
     probationStartDate: toInputDate(contract?.probation_start_date),
     probationEndDate: toInputDate(contract?.probation_end_date),
@@ -782,6 +683,7 @@ function buildFormDataFromRecords(
     weeklyPattern,
 
     compensation: {
+      costCurrency: toInputString(contract?.cost_currency),
       compensationMode: normalizeCompensationMode(
         contract?.compensation_mode,
       ),
@@ -790,42 +692,25 @@ function buildFormDataFromRecords(
       ),
       employerChargeRatePercent: toRateString(
         contract?.employer_charge_rate,
-        "42",
+        "",
       ),
       annualGrossSalary: toInputString(contract?.annual_gross_salary),
       externalDailyRate: toInputString(contract?.external_daily_rate),
       externalHourlyRate: toInputString(contract?.external_hourly_rate),
       externalOverheadRatePercent: toRateString(
         contract?.external_overhead_rate,
-        "0",
+        "",
       ),
       dailyWorkingHours:
         toInputString(contract?.daily_working_hours) ||
-        String(weeklyPatternSummary.averageDailyHours || 7),
+        (Number.isFinite(weeklyPatternSummary.averageDailyHours)?String(weeklyPatternSummary.averageDailyHours):""),
       weeklyHours:
         toInputString(contract?.weekly_hours) ||
-        String(weeklyPatternSummary.weeklyHours || 35),
-      annualWorkingDays: toInputString(contract?.annual_working_days) || "218",
+        (Number.isFinite(weeklyPatternSummary.weeklyHours)?String(weeklyPatternSummary.weeklyHours):""),
+      annualWorkingDays: toInputString(contract?.annual_working_days),
     },
 
-    leaveAcquisitionStartMonth:
-      toInputString(contract?.leave_acquisition_start_month) || "6",
-    paidLeaveAnnualEntitlement:
-      toInputString(contract?.paid_leave_annual_entitlement) || "25",
-    rttEmployerAnnualEntitlement:
-      toInputString(contract?.rtt_employer_annual_entitlement) ||
-      toInputString(contract?.rtt_annual_entitlement) ||
-      "10",
-    rttEmployeeAnnualEntitlement:
-      toInputString(contract?.rtt_employee_annual_entitlement) || "0",
-    leaveProrataOnArrival:
-      contract?.leave_prorata_on_arrival !== false,
-    leaveProrataOnDeparture:
-      contract?.leave_prorata_on_departure !== false,
-    leaveCarryoverAllowed:
-      contract?.leave_carryover_allowed !== false,
-    maximumLeaveCarryover:
-      toInputString(contract?.maximum_leave_carryover),
+    ...resourceLeaveFormValues(contract),
   };
 }
 
@@ -837,7 +722,7 @@ function FieldLabel({
   required?: boolean;
 }) {
   return (
-    <label className="mb-2 block text-xs font-black uppercase tracking-wide text-slate-600 dark:text-slate-300">
+    <span className={'mb-1 block '+p6Typography.label}>
       {children}
 
       {required && (
@@ -845,7 +730,7 @@ function FieldLabel({
           *
         </span>
       )}
-    </label>
+    </span>
   );
 }
 
@@ -861,7 +746,7 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <div>
+    <label className="block">
       <FieldLabel required={required}>
         {label}
       </FieldLabel>
@@ -873,17 +758,11 @@ function Field({
           {description}
         </p>
       )}
-    </div>
+    </label>
   );
 }
 
-function FormSection({
-  title,
-  description,
-  icon: Icon,
-  children,
-  accent = "indigo",
-}: {
+function FormSection({title,description,children}: {
   title: string;
   description: string;
   icon: React.ComponentType<{
@@ -898,110 +777,14 @@ function FormSection({
     | "amber"
     | "cyan";
 }) {
-  const iconClasses = {
-    indigo:
-      "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",
-    violet:
-      "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300",
-    emerald:
-      "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-    amber:
-      "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
-    cyan:
-      "bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300",
-  };
-
-  return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-      <div className="flex items-start gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50/80 via-white to-white px-5 py-4 dark:border-slate-800 dark:from-slate-900/70 dark:via-slate-950 dark:to-slate-950">
-        <div
-          className={`rounded-xl p-2.5 ${iconClasses[accent]}`}
-        >
-          <Icon
-            className="h-4 w-4"
-            strokeWidth={1.9}
-          />
-        </div>
-
-        <div>
-          <h3 className="text-sm font-black text-slate-950 dark:text-white">
-            {title}
-          </h3>
-
-          <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-            {description}
-          </p>
-        </div>
-      </div>
-
-      <div className="grid gap-4 p-5 sm:grid-cols-2">
-        {children}
-      </div>
-    </section>
-  );
+ return <GoldenFormSection title={title} description={description}>{children}</GoldenFormSection>;
 }
 
-function FormTabs({
-  activeTab,
-  onChange,
-}: {
-  activeTab: FormTab;
-  onChange: (tab: FormTab) => void;
-}) {
-  return (
-    <div className="border-b border-slate-200 bg-white px-5 py-3 dark:border-slate-800 dark:bg-slate-950">
-      <div className="flex justify-center">
-        <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-          <button
-            type="button"
-            onClick={() => onChange("identity")}
-            className={`inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-xs font-bold transition ${
-              activeTab === "identity"
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-100 dark:shadow-none"
-                : "text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
-            }`}
-          >
-            <ContactRound className="h-3.5 w-3.5" />
-            Identité
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChange("contract")}
-            className={`inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-xs font-bold transition ${
-              activeTab === "contract"
-                ? "bg-violet-600 text-white shadow-md shadow-violet-100 dark:shadow-none"
-                : "text-slate-500 hover:bg-violet-50 hover:text-violet-700 dark:hover:bg-violet-950/30 dark:hover:text-violet-300"
-            }`}
-          >
-            <BriefcaseBusiness className="h-3.5 w-3.5" />
-            Contrat & temps
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChange("preview")}
-            className={`inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-xs font-bold transition ${
-              activeTab === "preview"
-                ? "bg-emerald-600 text-white shadow-md shadow-emerald-100 dark:shadow-none"
-                : "text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/30 dark:hover:text-emerald-300"
-            }`}
-          >
-            <BadgeEuro className="h-3.5 w-3.5" />
-            Aperçu
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+function FormTabs({activeTab,onChange}:{activeTab:FormTab;onChange:(tab:FormTab)=>void}){
+ return <P6WorkflowSelector label="Section de la fiche ressource" value={activeTab} onChange={onChange} items={[{key:"identity",label:"Identité & organisation"},{key:"contract",label:"Contrat & temps"},{key:"preview",label:"Synthèse"}]}/>;
 }
 
-function SummaryCard({
-  label,
-  value,
-  description,
-  accent = "indigo",
-}: {
+function SummaryCard({label,value,description}: {
   label: string;
   value: string;
   description: string;
@@ -1012,36 +795,7 @@ function SummaryCard({
     | "violet"
     | "cyan";
 }) {
-  const styles = {
-    indigo:
-      "border-indigo-100 bg-indigo-50/60 text-indigo-700 dark:border-indigo-900/50 dark:bg-indigo-950/20 dark:text-indigo-300",
-    emerald:
-      "border-emerald-100 bg-emerald-50/60 text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/20 dark:text-emerald-300",
-    amber:
-      "border-amber-100 bg-amber-50/60 text-amber-700 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300",
-    violet:
-      "border-violet-100 bg-violet-50/60 text-violet-700 dark:border-violet-900/50 dark:bg-violet-950/20 dark:text-violet-300",
-    cyan:
-      "border-cyan-100 bg-cyan-50/60 text-cyan-700 dark:border-cyan-900/50 dark:bg-cyan-950/20 dark:text-cyan-300",
-  };
-
-  return (
-    <article
-      className={`rounded-2xl border p-4 shadow-sm ${styles[accent]}`}
-    >
-      <p className="text-[10px] font-black uppercase tracking-wide opacity-80">
-        {label}
-      </p>
-
-      <p className="mt-2 text-xl font-black">
-        {value}
-      </p>
-
-      <p className="mt-2 text-xs leading-5 opacity-80">
-        {description}
-      </p>
-    </article>
-  );
+ return <article className="min-w-0 space-y-1"><P6Info label={label} value={value}/><p className="text-xs text-slate-500 dark:text-slate-400">{description}</p></article>;
 }
 
 export default function HrEmployeeEditForm({
@@ -1106,7 +860,6 @@ export default function HrEmployeeEditForm({
     setIsAddressLoading,
   ] = useState(false);
 
-  const hydratedWorkScheduleIdRef = useRef<string | null>(null);
 
   const selectedContractType = useMemo(
     () =>
@@ -1163,9 +916,6 @@ export default function HrEmployeeEditForm({
         employeeData.contract,
       );
 
-      hydratedWorkScheduleIdRef.current =
-        nextFormData.workScheduleId || null;
-
       setReferences(referenceData);
       setLoadedEmployee(employeeData.employee);
       setLoadedContract(employeeData.contract);
@@ -1197,7 +947,7 @@ export default function HrEmployeeEditForm({
   }, [isOpen, employeeId, organizationId]);
 
   useEffect(() => {
-    if (!selectedContractType || !loadedEmployee) {
+    if (!selectedContractType || !loadedEmployee || !resourceContractTypeChanged(selectedContractType.id,loadedContract?.contract_type_id)) {
       return;
     }
 
@@ -1253,91 +1003,8 @@ export default function HrEmployeeEditForm({
         },
       };
     });
-  }, [selectedContractType?.id]);
+  }, [selectedContractType,loadedEmployee,loadedContract]);
 
-  useEffect(() => {
-    if (!selectedWorkSchedule) {
-      hydratedWorkScheduleIdRef.current = null;
-      return;
-    }
-
-    if (
-      hydratedWorkScheduleIdRef.current === selectedWorkSchedule.id
-    ) {
-      hydratedWorkScheduleIdRef.current = null;
-      return;
-    }
-
-    setFormData((currentValue) => {
-      const nextWeeklyPattern =
-        buildWeeklyPatternFromWorkSchedule(
-          selectedWorkSchedule,
-          currentValue.weeklyPattern,
-        );
-
-      const summary =
-        calculateWeeklyWorkPatternSummary(
-          nextWeeklyPattern,
-        );
-
-      const nextWeeklyHours =
-        summary.weeklyHours > 0
-          ? summary.weeklyHours
-          : selectedWorkSchedule.weekly_hours;
-
-      const nextDailyHours =
-        summary.averageDailyHours > 0
-          ? summary.averageDailyHours
-          : Number(
-              currentValue.compensation.dailyWorkingHours || 7,
-            );
-
-      const referenceWeeklyHours =
-        selectedWorkSchedule.weekly_hours &&
-        selectedWorkSchedule.weekly_hours > 0
-          ? selectedWorkSchedule.weekly_hours
-          : 35;
-
-      const inferredActivityRate =
-        nextWeeklyHours !== null &&
-        nextWeeklyHours > 0
-          ? Math.min(
-              100,
-              Math.round(
-                (nextWeeklyHours / referenceWeeklyHours) * 100,
-              ),
-            )
-          : Number(currentValue.activityRatePercent);
-
-      return {
-        ...currentValue,
-        weeklyPattern: nextWeeklyPattern,
-        workingTimeType:
-          selectedWorkSchedule.schedule_type === "annual_days"
-            ? "annual_days"
-            : selectedWorkSchedule.schedule_type === "part_time"
-              ? "part_time"
-              : "full_time",
-        activityRatePercent:
-          String(inferredActivityRate),
-        compensation: {
-          ...currentValue.compensation,
-          weeklyHours:
-            nextWeeklyHours !== null
-              ? String(nextWeeklyHours)
-              : currentValue.compensation.weeklyHours,
-          annualWorkingDays:
-            selectedWorkSchedule.annual_working_days !== null
-              ? String(
-                  selectedWorkSchedule.annual_working_days,
-                )
-              : currentValue.compensation.annualWorkingDays,
-          dailyWorkingHours:
-            String(nextDailyHours),
-        },
-      };
-    });
-  }, [selectedWorkSchedule?.id]);
 
   useEffect(() => {
     const postalCode =
@@ -1397,38 +1064,15 @@ export default function HrEmployeeEditForm({
     formData.countryCode,
   ]);
 
-  useEffect(() => {
-    function handleEscape(event: KeyboardEvent) {
-      if (
-        event.key === "Escape" &&
-        isOpen &&
-        !isSaving
-      ) {
-        handleClose();
+
+  function updateField<K extends keyof FormData>(field: K,value: FormData[K]) {
+    setFormData(current => {
+      if(field==='workScheduleId'){
+        const schedule=references?.workSchedules.find(row=>row.id===value);
+        return {...current,workScheduleId:String(value),weeklyPattern:schedule?buildWeeklyPatternFromWorkSchedule(schedule,current.weeklyPattern):{...current.weeklyPattern,fullTimeReference:null}};
       }
-    }
-
-    window.addEventListener(
-      "keydown",
-      handleEscape,
-    );
-
-    return () => {
-      window.removeEventListener(
-        "keydown",
-        handleEscape,
-      );
-    };
-  }, [isOpen, isSaving]);
-
-  function updateField<K extends keyof FormData>(
-    field: K,
-    value: FormData[K],
-  ) {
-    setFormData((currentValue) => ({
-      ...currentValue,
-      [field]: value,
-    }));
+      return {...current,[field]:value};
+    });
   }
 
   function applyAddressSuggestion(
@@ -1443,66 +1087,36 @@ export default function HrEmployeeEditForm({
     }));
   }
 
-  function handleWorkingTimeTypeChange(
-    value: string,
-  ) {
-    const nextPattern =
-      value === "part_time"
-        ? createEmptyWeeklyWorkPattern()
-        : createDefaultWeeklyWorkPattern();
-
-    const summary =
-      calculateWeeklyWorkPatternSummary(nextPattern);
-
-    setFormData((currentValue) => ({
-      ...currentValue,
-      workingTimeType: value,
-      weeklyPattern: nextPattern,
-      activityRatePercent:
-        value === "part_time"
-          ? "0"
-          : "100",
-      compensation: {
-        ...currentValue.compensation,
-        weeklyHours:
-          String(summary.weeklyHours),
-        dailyWorkingHours:
-          summary.averageDailyHours > 0
-            ? String(summary.averageDailyHours)
-            : currentValue.compensation.dailyWorkingHours,
-      },
-    }));
+  function handleWorkingTimeTypeChange(value: string) {
+    // Changing the contract category is not a request to erase its dated hours.
+    setFormData(current => ({...current,workingTimeType:value}));
   }
 
   function handleWeeklyPatternChange(
     weeklyPattern: WeeklyWorkPatternValue,
     summary: WeeklyWorkPatternSummary,
   ) {
-    const referenceWeeklyHours =
-      selectedWorkSchedule?.weekly_hours &&
-      selectedWorkSchedule.weekly_hours > 0
-        ? selectedWorkSchedule.weekly_hours
-        : 35;
+    const referenceWeeklyHours = weeklyPattern.fullTimeReference
+      ? Object.values(weeklyPattern.fullTimeReference.dailyHours).reduce((sum,hours)=>sum+hours,0)
+      : NaN;
 
     const activityRate =
-      summary.weeklyHours > 0
+      Number.isFinite(summary.weeklyHours)&&referenceWeeklyHours>0
         ? Math.min(
             100,
-            Math.round(
-              (summary.weeklyHours / referenceWeeklyHours) * 100,
-            ),
+            Math.round((summary.weeklyHours / referenceWeeklyHours) * 100_000) / 1_000,
           )
-        : 0;
+        : NaN;
 
     setFormData((currentValue) => ({
       ...currentValue,
       weeklyPattern,
       activityRatePercent:
-        String(activityRate),
+        Number.isFinite(activityRate)?String(activityRate):currentValue.activityRatePercent,
       compensation: {
         ...currentValue.compensation,
         weeklyHours:
-          String(summary.weeklyHours),
+          Number.isFinite(summary.weeklyHours)?String(summary.weeklyHours):"",
         dailyWorkingHours:
           summary.averageDailyHours > 0
             ? String(summary.averageDailyHours)
@@ -1527,6 +1141,10 @@ export default function HrEmployeeEditForm({
     onClose();
   }
 
+  const originalForm=loadedEmployee?buildFormDataFromRecords(loadedEmployee,loadedContract):null;
+  const dirty=!!originalForm&&JSON.stringify(formData)!==JSON.stringify(originalForm);
+  const employmentPeriodError=resourceEmploymentDatesError(loadedEmployee??{},formData.arrivalDate,formData.departureDate);
+  const contractInputError=employmentPeriodError??resourceContractInputError(formData.contractStartDate,formData.contractEndDate,formData.activityRatePercent,!!loadedContract);
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
 
@@ -1542,16 +1160,21 @@ export default function HrEmployeeEditForm({
       return;
     }
 
+    if(!dirty)return;
+    if(contractInputError){setActiveTab(employmentPeriodError?'identity':'contract');setErrorMessage(contractInputError);return;}
+
     if (!employeeId || !loadedEmployee) {
       setErrorMessage("La fiche collaborateur est introuvable.");
       return;
     }
 
+    let committed=false;
     try {
       setIsSaving(true);
 
       const compensation =
         formData.compensation;
+      const savedPatterns=resourceContractPatternPatch(formData.weeklyPattern,loadedContract?.weekly_work_pattern,loadedContract?.weekly_pattern);
 
       const employeePayload =
         keepExistingColumnsOnly(
@@ -1571,7 +1194,7 @@ export default function HrEmployeeEditForm({
             birth_city:
               emptyToNull(formData.birthCity),
             birth_country_code:
-              emptyToNull(formData.birthCountryCode) ?? "FR",
+              emptyToNull(formData.birthCountryCode),
 
             professional_email:
               emptyToNull(formData.professionalEmail),
@@ -1598,7 +1221,7 @@ export default function HrEmployeeEditForm({
             region:
               emptyToNull(formData.region),
             country_code:
-              emptyToNull(formData.countryCode) ?? "FR",
+              emptyToNull(formData.countryCode),
 
             site_id:
               emptyToNull(formData.siteId),
@@ -1619,10 +1242,9 @@ export default function HrEmployeeEditForm({
             manager_employee_id:
               emptyToNull(formData.managerId),
 
-            arrival_date:
-              emptyToNull(formData.arrivalDate),
+            ...resourceEmploymentDatesPatch(loadedEmployee??{},formData.arrivalDate,formData.departureDate),
             experience_years:
-              numberOrNull(formData.experienceYears) ?? 0,
+              numberOrNull(formData.experienceYears),
             employment_status:
               formData.employmentStatus,
             comments:
@@ -1634,19 +1256,6 @@ export default function HrEmployeeEditForm({
           },
         );
 
-      if (Object.keys(employeePayload).length > 0) {
-        const { error } = await (
-          supabase.from("hr_employees" as never) as any
-        )
-          .update(employeePayload)
-          .eq("id", employeeId)
-          .eq("organization_id", organizationId);
-
-        if (error) {
-          throw new Error(error.message);
-        }
-      }
-
       const changes = {
         first_name: formData.firstName.trim(),
         last_name: formData.lastName.trim(),
@@ -1657,10 +1266,7 @@ export default function HrEmployeeEditForm({
         professional_phone:
           formData.professionalPhone.trim() || null,
 
-        arrival_date:
-          emptyToNull(formData.arrivalDate),
-
-        departure_date: null,
+        ...resourceEmploymentDatesPatch(loadedEmployee??{},formData.arrivalDate,formData.departureDate),
 
         employment_status:
           formData.employmentStatus,
@@ -1701,15 +1307,15 @@ export default function HrEmployeeEditForm({
           emptyToNull(formData.contractEndDate),
 
         activity_rate:
-          (numberOrNull(formData.activityRatePercent) ?? 100) / 100,
+          resourceRateFraction(formData.activityRatePercent),
 
         weekly_hours:
-          weeklyPatternSummary.weeklyHours > 0
+          Number.isFinite(weeklyPatternSummary.weeklyHours)
             ? weeklyPatternSummary.weeklyHours
             : numberOrNull(compensation.weeklyHours),
 
         daily_working_hours:
-          weeklyPatternSummary.averageDailyHours > 0
+          Number.isFinite(weeklyPatternSummary.averageDailyHours)
             ? weeklyPatternSummary.averageDailyHours
             : numberOrNull(compensation.dailyWorkingHours),
 
@@ -1728,7 +1334,7 @@ export default function HrEmployeeEditForm({
 
         employer_charge_rate:
           compensation.compensationMode === "salary"
-            ? (numberOrNull(compensation.employerChargeRatePercent) ?? 0) / 100
+            ? resourceRateFraction(compensation.employerChargeRatePercent)
             : 0,
 
         external_daily_rate:
@@ -1744,26 +1350,18 @@ export default function HrEmployeeEditForm({
         external_overhead_rate:
           compensation.compensationMode === "daily_rate" ||
           compensation.compensationMode === "hourly_rate"
-            ? (numberOrNull(compensation.externalOverheadRatePercent) ?? 0) / 100
+            ? resourceRateFraction(compensation.externalOverheadRatePercent)
             : 0,
       };
 
-      const { error: rpcError } = await (
-        supabase.rpc as any
-      )("update_hr_employee_with_contract", {
-        target_employee_id: employeeId,
-        changes,
-      });
-
-      if (rpcError) {
-        throw new Error(rpcError.message);
-      }
+      let contractPayload: Record<string, unknown> = {};
 
       if (loadedContract) {
-        const contractPayload =
+        contractPayload =
           keepExistingColumnsOnly(
             loadedContract,
             {
+              cost_currency: emptyToNull(compensation.costCurrency),
               contract_type_id:
                 emptyToNull(formData.contractTypeId),
               work_schedule_id:
@@ -1785,10 +1383,10 @@ export default function HrEmployeeEditForm({
                 formData.workingTimeType,
 
               activity_rate:
-                (numberOrNull(formData.activityRatePercent) ?? 100) / 100,
+                resourceRateFraction(formData.activityRatePercent),
 
               weekly_hours:
-                weeklyPatternSummary.weeklyHours > 0
+                Number.isFinite(weeklyPatternSummary.weeklyHours)
                   ? weeklyPatternSummary.weeklyHours
                   : numberOrNull(compensation.weeklyHours),
 
@@ -1796,7 +1394,7 @@ export default function HrEmployeeEditForm({
                 numberOrNull(compensation.annualWorkingDays),
 
               daily_working_hours:
-                weeklyPatternSummary.averageDailyHours > 0
+                Number.isFinite(weeklyPatternSummary.averageDailyHours)
                   ? weeklyPatternSummary.averageDailyHours
                   : numberOrNull(compensation.dailyWorkingHours),
 
@@ -1815,7 +1413,7 @@ export default function HrEmployeeEditForm({
 
               employer_charge_rate:
                 compensation.compensationMode === "salary"
-                  ? (numberOrNull(compensation.employerChargeRatePercent) ?? 0) / 100
+                  ? resourceRateFraction(compensation.employerChargeRatePercent)
                   : 0,
 
               external_daily_rate:
@@ -1831,7 +1429,7 @@ export default function HrEmployeeEditForm({
               external_overhead_rate:
                 compensation.compensationMode === "daily_rate" ||
                 compensation.compensationMode === "hourly_rate"
-                  ? (numberOrNull(compensation.externalOverheadRatePercent) ?? 0) / 100
+                  ? resourceRateFraction(compensation.externalOverheadRatePercent)
                   : 0,
 
               probation_start_date:
@@ -1851,9 +1449,9 @@ export default function HrEmployeeEditForm({
                 formData.contractStatus,
 
               weekly_pattern:
-                formData.weeklyPattern,
+                savedPatterns.weekly_pattern,
               weekly_work_pattern:
-                formData.weeklyPattern,
+                savedPatterns.weekly_work_pattern,
 
               leave_acquisition_start_month:
                 numberOrNull(formData.leaveAcquisitionStartMonth),
@@ -1880,7 +1478,7 @@ export default function HrEmployeeEditForm({
                     formData.contractComments,
                     `Rythme hebdomadaire détaillé : ${formatNumber(
                       weeklyPatternSummary.weeklyHours,
-                    )} h / semaine ; ${weeklyPatternSummary.workedDays} jour(s) travaillé(s) ; moyenne ${formatNumber(
+                    )} h / semaine ; ${formatNumber(weeklyPatternSummary.workedDays)} jour(s) travaillé(s) ; moyenne ${formatNumber(
                       weeklyPatternSummary.averageDailyHours,
                     )} h / jour travaillé.`,
                     `Répartition : lundi ${formatNumber(
@@ -1903,27 +1501,27 @@ export default function HrEmployeeEditForm({
                     .join("\n"),
                 ),
 
-              contract_comments:
-                emptyToNull(formData.contractComments),
             },
           );
 
-        if (Object.keys(contractPayload).length > 0) {
-          const { error } = await (
-            supabase.from("hr_employee_contracts" as never) as any
-          )
-            .update(contractPayload)
-            .eq("id", loadedContract.id)
-            .eq("organization_id", organizationId);
-
-          if (error) {
-            throw new Error(error.message);
-          }
-        }
       }
 
+      const editable = (payload: Record<string, unknown>) => Object.fromEntries(Object.entries(payload).filter(([key]) => !["updated_at", "updated_by"].includes(key)));
+      const contractChanged=!!originalForm&&resourceContractFormChanged(formData,originalForm);
+      const write=resourceContractEditPayload(changes,editable(contractPayload),contractChanged);
+      const result = await supabase.rpc("update_hr_employee_with_contract" as never, {
+        target_employee_id: employeeId,
+        changes: {...write.changes, employee_patch: editable(employeePayload), contract_patch: write.contractPatch,
+          expected_employee_updated_at: loadedEmployee.updated_at,
+          ...(loadedContract ? {expected_contract_updated_at: loadedContract.updated_at} : {})},
+      } as never);
+      if (result.error) throw new Error(result.error.message);
+      const returned = Array.isArray(result.data) ? result.data[0] : result.data;
+      if (!returned || (returned as {employee_id?: string}).employee_id !== employeeId) throw new Error("La sauvegarde n’a pas confirmé la ressource attendue.");
+      committed=true;
+
       setSuccessMessage(
-        "La fiche collaborateur et son contrat ont été mis à jour.",
+        contractChanged?"La fiche collaborateur et son contrat ont été mis à jour.":"La fiche ressource a été mise à jour. Le contrat est conservé.",
       );
 
       await onUpdated();
@@ -1931,19 +1529,8 @@ export default function HrEmployeeEditForm({
       window.setTimeout(() => {
         handleClose();
       }, 600);
-    } catch (error: unknown) {
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        "message" in error &&
-        typeof error.message === "string"
-      ) {
-        setErrorMessage(error.message);
-      } else {
-        setErrorMessage(
-          "La fiche collaborateur n’a pas pu être mise à jour.",
-        );
-      }
+    } catch(error:unknown){
+      setErrorMessage(committed?'La sauvegarde est confirmée, mais l’affichage n’a pas pu être actualisé. Rechargez la fiche avant toute nouvelle modification.':resourceCommandError(error));
     } finally {
       setIsSaving(false);
     }
@@ -1954,59 +1541,9 @@ export default function HrEmployeeEditForm({
   }
 
   return (
-    <div className="fixed inset-0 z-[100] flex justify-end">
-      <button
-        type="button"
-        aria-label="Fermer le formulaire"
-        onClick={handleClose}
-        className="absolute inset-0 bg-slate-950/45 backdrop-blur-[2px]"
-      />
-
-      <aside className="relative flex h-full w-full max-w-5xl flex-col border-l border-slate-200 bg-slate-50 shadow-2xl dark:border-slate-800 dark:bg-slate-950">
-        <header className="flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-950">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-              <UserRound
-                className="h-4 w-4"
-                strokeWidth={1.9}
-              />
-            </div>
-
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
-                Modification ressource
-              </p>
-
-              <h2 className="mt-1 text-lg font-black text-slate-950 dark:text-white">
-                Modifier un membre
-              </h2>
-
-              <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                Modification de la fiche collaborateur, du rattachement, du contrat, du temps de travail et du modèle de coût.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={isSaving}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </header>
-
-        <FormTabs
-          activeTab={activeTab}
-          onChange={setActiveTab}
-        />
-
-        <form
-          onSubmit={handleSubmit}
-          className="flex min-h-0 flex-1 flex-col"
-        >
-          <div className="flex-1 overflow-y-auto p-5">
+    <ResourceFormShell title="Modifier la ressource" description="Identité, rattachement et conditions de travail de la ressource." onClose={handleClose} onSubmit={handleSubmit} dirty={dirty} busy={isSaving} valid={dirty&&!!formData.firstName.trim()&&!!formData.lastName.trim()&&!contractInputError} disabledReason={!dirty?'Aucune modification à enregistrer.':contractInputError??undefined} submitLabel="Enregistrer les modifications" context={<ResourceWorkPatternContext summary={weeklyPatternSummary} issue={contractInputError}/>}>
+      <FormTabs activeTab={activeTab} onChange={setActiveTab}/>
+      <div className="space-y-4">
             {isLoading ? (
               <div className="flex min-h-72 items-center justify-center">
                 <div className="text-center">
@@ -2113,11 +1650,11 @@ export default function HrEmployeeEditForm({
                       </Field>
 
                       <Field label="Date de naissance">
-                        <input
-                          type="date"
+                        <P6DateInput aria-label="Date de naissance"
+
                           value={formData.birthDate}
-                          onChange={(event) =>
-                            updateField("birthDate", event.target.value)
+                          onValueChange={value =>
+                            updateField("birthDate", value)
                           }
                           className={inputClassName}
                         />
@@ -2336,7 +1873,7 @@ export default function HrEmployeeEditForm({
 
                           {references?.sites.map((item) => (
                             <option key={item.id} value={item.id}>
-                              {item.name}
+                              {referenceOptionLabel(item)}
                             </option>
                           ))}
                         </select>
@@ -2353,7 +1890,7 @@ export default function HrEmployeeEditForm({
                             updateField("siteFreeText", event.target.value)
                           }
                           className={inputClassName}
-                          placeholder="Ex. Lyon Part-Dieu, Remote EU..."
+                          placeholder="Ex. Lyon Part-Dieu, télétravail UE…"
                         />
                       </Field>
 
@@ -2372,7 +1909,7 @@ export default function HrEmployeeEditForm({
 
                           {references?.departments.map((item) => (
                             <option key={item.id} value={item.id}>
-                              {item.name}
+                              {referenceOptionLabel(item)}
                             </option>
                           ))}
                         </select>
@@ -2389,7 +1926,7 @@ export default function HrEmployeeEditForm({
                             updateField("departmentFreeText", event.target.value)
                           }
                           className={inputClassName}
-                          placeholder="Ex. Customer Success, Delivery..."
+                          placeholder="Ex. Relation client, production…"
                         />
                       </Field>
 
@@ -2408,7 +1945,7 @@ export default function HrEmployeeEditForm({
 
                           {references?.jobs.map((item) => (
                             <option key={item.id} value={item.id}>
-                              {item.name}
+                              {referenceOptionLabel(item)}
                             </option>
                           ))}
                         </select>
@@ -2425,7 +1962,7 @@ export default function HrEmployeeEditForm({
                             updateField("jobFreeText", event.target.value)
                           }
                           className={inputClassName}
-                          placeholder="Ex. Consultant staffing, PMO..."
+                          placeholder="Ex. Consultant en affectation, PMO…"
                         />
                       </Field>
 
@@ -2444,7 +1981,7 @@ export default function HrEmployeeEditForm({
 
                           {references?.functions.map((item) => (
                             <option key={item.id} value={item.id}>
-                              {item.name}
+                              {referenceOptionLabel(item)}
                             </option>
                           ))}
                         </select>
@@ -2461,7 +1998,7 @@ export default function HrEmployeeEditForm({
                             updateField("functionFreeText", event.target.value)
                           }
                           className={inputClassName}
-                          placeholder="Ex. Directeur delivery, Lead RH, PMO transverse..."
+                          placeholder="Ex. Directeur de production, responsable RH, PMO transverse…"
                         />
                       </Field>
 
@@ -2484,22 +2021,27 @@ export default function HrEmployeeEditForm({
                       </Field>
 
                       <Field label="Date d’arrivée">
-                        <input
-                          type="date"
+                        <P6DateInput aria-label="Date d’arrivée"
+
                           value={formData.arrivalDate}
-                          onChange={(event) => {
-                            updateField("arrivalDate", event.target.value);
+                          onValueChange={value => {
+                            updateField("arrivalDate", value);
 
                             if (!formData.contractStartDate) {
-                              updateField("contractStartDate", event.target.value);
+                              updateField("contractStartDate", value);
                             }
 
                             if (!formData.probationStartDate) {
-                              updateField("probationStartDate", event.target.value);
+                              updateField("probationStartDate", value);
                             }
                           }}
                           className={inputClassName}
                         />
+                      </Field>
+
+                      <Field label="Date de départ" description="Fin de mobilisation de la ressource. Les accès restent gérés par Admin ; aucune révocation implicite.">
+                        <P6DateInput aria-label="Date de départ" aria-invalid={!!employmentPeriodError} aria-describedby={employmentPeriodError?"rh-resource-employment-period-error":undefined}  min={formData.arrivalDate||undefined} value={formData.departureDate} onValueChange={value =>updateField("departureDate",value)} className={inputClassName}/>
+                        {employmentPeriodError&&<p id="rh-resource-employment-period-error" role="alert" className="mt-1 text-xs text-rose-700 dark:text-rose-300">{employmentPeriodError}</p>}
                       </Field>
 
                       <Field
@@ -2557,11 +2099,11 @@ export default function HrEmployeeEditForm({
                           }
                           className={selectClassName}
                         >
-                          <option value="">Aucun contrat</option>
+                          <option value="">Type non renseigné</option>
 
                           {references?.contractTypes.map((item) => (
                             <option key={item.id} value={item.id}>
-                              {item.name}
+                              {referenceOptionLabel(item)}
                             </option>
                           ))}
                         </select>
@@ -2587,23 +2129,23 @@ export default function HrEmployeeEditForm({
                         </select>
                       </Field>
 
-                      <Field label="Début du contrat">
-                        <input
-                          type="date"
+                      <Field label="Début du contrat" required>
+                        <P6DateInput aria-label="Début du contrat"
+
                           value={formData.contractStartDate}
-                          onChange={(event) =>
-                            updateField("contractStartDate", event.target.value)
+                          onValueChange={value =>
+                            updateField("contractStartDate", value)
                           }
                           className={inputClassName}
                         />
                       </Field>
 
                       <Field label="Fin du contrat">
-                        <input
-                          type="date"
+                        <P6DateInput aria-label="Fin du contrat"
+
                           value={formData.contractEndDate}
-                          onChange={(event) =>
-                            updateField("contractEndDate", event.target.value)
+                          onValueChange={value =>
+                            updateField("contractEndDate", value)
                           }
                           className={inputClassName}
                         />
@@ -2624,7 +2166,7 @@ export default function HrEmployeeEditForm({
                         </select>
                       </Field>
 
-                      <Field label="Taux d’activité (%)">
+                      <Field label="Taux d’activité (%)" required>
                         <input
                           type="number"
                           min="0"
@@ -2639,22 +2181,22 @@ export default function HrEmployeeEditForm({
                       </Field>
 
                       <Field label="Début période d’essai">
-                        <input
-                          type="date"
+                        <P6DateInput aria-label="Début période d’essai"
+
                           value={formData.probationStartDate}
-                          onChange={(event) =>
-                            updateField("probationStartDate", event.target.value)
+                          onValueChange={value =>
+                            updateField("probationStartDate", value)
                           }
                           className={inputClassName}
                         />
                       </Field>
 
                       <Field label="Fin période d’essai">
-                        <input
-                          type="date"
+                        <P6DateInput aria-label="Fin période d’essai"
+
                           value={formData.probationEndDate}
-                          onChange={(event) =>
-                            updateField("probationEndDate", event.target.value)
+                          onValueChange={value =>
+                            updateField("probationEndDate", value)
                           }
                           className={inputClassName}
                         />
@@ -2712,155 +2254,13 @@ export default function HrEmployeeEditForm({
                         selectedWorkSchedule?.name ?? "rythme non renseigné"
                       }
                       referenceWeeklyHours={
-                        selectedWorkSchedule?.weekly_hours ?? 35
+                        selectedWorkSchedule?.weekly_hours ?? null
                       }
                       onChange={handleWeeklyPatternChange}
                     />
 
 
-                    <FormSection
-                      title="Droits CP / RTT"
-                      description="Droits annuels utilisés par les soldes d’absence, les congés, les RTT, la capacité et les exports."
-                      icon={WalletCards}
-                      accent="amber"
-                    >
-                      <Field
-                        label="Début période d’acquisition"
-                        description="Par défaut : 1er juin → 31 mai de l’année suivante."
-                      >
-                        <select
-                          value={formData.leaveAcquisitionStartMonth}
-                          onChange={(event) =>
-                            updateField(
-                              "leaveAcquisitionStartMonth",
-                              event.target.value,
-                            )
-                          }
-                          className={selectClassName}
-                        >
-                          <option value="1">Janvier</option>
-                          <option value="6">Juin</option>
-                        </select>
-                      </Field>
-
-                      <Field label="Congés payés annuels">
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          value={formData.paidLeaveAnnualEntitlement}
-                          onChange={(event) =>
-                            updateField(
-                              "paidLeaveAnnualEntitlement",
-                              event.target.value,
-                            )
-                          }
-                          className={inputClassName}
-                        />
-                      </Field>
-
-                      <Field
-                        label="RTT employeur annuels"
-                        description="Compteur RTT décidé par l’entreprise, modifiable chaque année."
-                      >
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          value={formData.rttEmployerAnnualEntitlement}
-                          onChange={(event) =>
-                            updateField(
-                              "rttEmployerAnnualEntitlement",
-                              event.target.value,
-                            )
-                          }
-                          className={inputClassName}
-                        />
-                      </Field>
-
-                      <Field
-                        label="RTT employé annuels"
-                        description="Compteur distinct si l’entreprise suit une part RTT employé séparée."
-                      >
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          value={formData.rttEmployeeAnnualEntitlement}
-                          onChange={(event) =>
-                            updateField(
-                              "rttEmployeeAnnualEntitlement",
-                              event.target.value,
-                            )
-                          }
-                          className={inputClassName}
-                        />
-                      </Field>
-
-                      <Field label="Report maximum autorisé">
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          value={formData.maximumLeaveCarryover}
-                          onChange={(event) =>
-                            updateField(
-                              "maximumLeaveCarryover",
-                              event.target.value,
-                            )
-                          }
-                          placeholder="Illimité si vide"
-                          className={inputClassName}
-                        />
-                      </Field>
-
-                      <div className="grid gap-3 sm:col-span-2 md:grid-cols-3">
-                        <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-                          <input
-                            type="checkbox"
-                            checked={formData.leaveProrataOnArrival}
-                            onChange={(event) =>
-                              updateField(
-                                "leaveProrataOnArrival",
-                                event.target.checked,
-                              )
-                            }
-                            className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                          />
-                          Prorata entrée
-                        </label>
-
-                        <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-                          <input
-                            type="checkbox"
-                            checked={formData.leaveProrataOnDeparture}
-                            onChange={(event) =>
-                              updateField(
-                                "leaveProrataOnDeparture",
-                                event.target.checked,
-                              )
-                            }
-                            className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                          />
-                          Prorata sortie
-                        </label>
-
-                        <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-                          <input
-                            type="checkbox"
-                            checked={formData.leaveCarryoverAllowed}
-                            onChange={(event) =>
-                              updateField(
-                                "leaveCarryoverAllowed",
-                                event.target.checked,
-                              )
-                            }
-                            className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                          />
-                          Report autorisé
-                        </label>
-                      </div>
-                    </FormSection>
+                    <ResourceLeaveFields value={formData} onChange={(field,value)=>setFormData(current=>({...current,[field]:value}))}/>
 
                     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
                       <div className="flex items-start gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50/80 via-white to-white px-5 py-4 dark:border-slate-800 dark:from-slate-900/70 dark:via-slate-950 dark:to-slate-950">
@@ -2977,7 +2377,7 @@ export default function HrEmployeeEditForm({
                           </p>
 
                           <p className="mt-1 text-xs leading-5 text-indigo-700 dark:text-indigo-300">
-                            La semaine de travail pilote les heures hebdomadaires, la base journalière, les coûts et la future capacité. Les droits CP, RTT salarié et RTT employeur seront rattachés automatiquement avec les règles annuelles du modèle Absences.
+                            La capacité utilise le contrat daté, le calendrier applicable et les absences approuvées. Les références locales de congés ne déclenchent aucun calcul réglementaire automatique.
                           </p>
                         </div>
                       </div>
@@ -2987,60 +2387,6 @@ export default function HrEmployeeEditForm({
               </div>
             )}
           </div>
-
-          <footer className="flex flex-col-reverse gap-3 border-t border-slate-200 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-950">
-            <div className="text-xs leading-5 text-slate-500 dark:text-slate-400">
-              Base actuelle :{" "}
-              <span className="font-black text-indigo-700 dark:text-indigo-300">
-                {formatNumber(weeklyPatternSummary.weeklyHours)} h / semaine
-              </span>
-              {" · "}
-              <span className="font-black text-emerald-700 dark:text-emerald-300">
-                {weeklyPatternSummary.workedDays} jour
-                {weeklyPatternSummary.workedDays > 1 ? "s" : ""} travaillé
-                {weeklyPatternSummary.workedDays > 1 ? "s" : ""}
-              </span>
-              {" · "}
-              <span className="font-black text-cyan-700 dark:text-cyan-300">
-                {formatNumber(weeklyPatternSummary.averageDailyHours)} h / jour
-              </span>
-            </div>
-
-            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
-              <button
-                type="button"
-                onClick={handleClose}
-                disabled={isSaving}
-                className="inline-flex h-10 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-900"
-              >
-                Annuler
-              </button>
-
-              <button
-                type="submit"
-                disabled={
-                  isSaving ||
-                  formData.firstName.trim().length === 0 ||
-                  formData.lastName.trim().length === 0
-                }
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 text-sm font-bold text-white shadow-md shadow-indigo-100 transition hover:-translate-y-0.5 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50 dark:shadow-none"
-              >
-                {isSaving ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Enregistrement...
-                  </>
-                ) : (
-                  <>
-                    <ClipboardList className="h-4 w-4" />
-                    Enregistrer les modifications
-                  </>
-                )}
-              </button>
-            </div>
-          </footer>
-        </form>
-      </aside>
-    </div>
+    </ResourceFormShell>
   );
 }

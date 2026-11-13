@@ -1,0 +1,160 @@
+import {p6MeasuredNumber as asAmount} from '../p6-ui/formatters.ts';
+import {dateDay} from './calendar.ts';
+
+const amountFields = {
+ production:'production_amount', actualCost:'actual_cost', purchases:'purchase_amount', expenses:'expense_amount', invoiced:'invoiced_amount', collected:'collected_amount',
+ outflow:'cash_outflow_amount', unbilled:'unbilled_revenue_amount', pca:'pca_amount',
+ forecastProduction:'forecast_production_amount', forecastInvoice:'forecast_invoice_amount', forecastToComplete:'forecast_to_complete',
+} as const;
+
+export type FinancePeriod = Partial<Record<(typeof amountFields)[keyof typeof amountFields], unknown>> & {
+ period_start?: unknown;
+ project_id?: unknown;
+ outstanding_amount?: unknown;
+ outstanding?: unknown;
+ invoice_due_date?: unknown;
+ collection_status?: unknown;
+};
+
+/** The period stores the total separately from the recorded breakdown. */
+export function financePeriodActualCost(row: FinancePeriod) {
+ return asAmount(row.actual_cost);
+}
+
+export function financePeriodCostReconciliation(row:FinancePeriod){
+ const total=financePeriodActualCost(row),purchases=asAmount(row.purchase_amount),expenses=asAmount(row.expense_amount);
+ const breakdown=sum([purchases,expenses]);
+ return {total,breakdown,variance:difference(total,breakdown),source:total!==null?'canonical-total':'unavailable'} as const;
+}
+
+export function financePeriodCashOutflow(row:FinancePeriod){
+ return asAmount(row.cash_outflow_amount);
+}
+
+/** ETC is stored explicitly; EAC is the canonical total cost plus that remainder. */
+export function financePeriodForecast(row:FinancePeriod){
+ const etc=asAmount(row.forecast_to_complete),actualCost=financePeriodActualCost(row);
+ return {etc,eac:actualCost===null||etc===null?null:actualCost+etc};
+}
+
+/** Portfolio ETC/EAC uses one latest dated snapshot per project, never every historical period. */
+export function financeLatestPortfolioForecast(rows:readonly FinancePeriod[]){
+ const latest=new Map<string,{date:string;row:FinancePeriod}>();
+ let excludedPeriodCount=0;
+ for(const row of rows){
+  const projectId=typeof row.project_id==='string'?row.project_id.trim().toLowerCase():'';
+  const date=financeDate(row.period_start);
+  if(!projectId||date===null){excludedPeriodCount++;continue;}
+  const previous=latest.get(projectId);
+  if(!previous||date>=previous.date)latest.set(projectId,{date,row});
+ }
+ const forecasts=[...latest.values()].map(({row})=>financePeriodForecast(row));
+ // An undated/unlinked row may be the latest record or an otherwise absent
+ // project. Report the coverage gap without asserting an exhaustive total.
+ return {
+  etc:excludedPeriodCount?null:sum(forecasts.map(row=>row.etc)),
+  eac:excludedPeriodCount?null:sum(forecasts.map(row=>row.eac)),
+  projectCount:forecasts.length,incompleteProjectCount:forecasts.filter(row=>row.etc===null||row.eac===null).length,
+  excludedPeriodCount,
+ };
+}
+
+export function financePeriodEconomics(row: FinancePeriod) {
+ const production=asAmount(row.production_amount);
+ const costs=financePeriodActualCost(row);
+ const margin=difference(production,costs);
+ return {production,costs,margin,marginRate:production===null||production===0||margin===null?null:margin/production*100};
+}
+
+const difference = (a: number|null,b: number|null) => a === null || b === null ? null : a-b;
+const sum = (values: readonly (number|null)[]) => values.length && values.every(value => value !== null)
+ ? values.reduce<number>((total,value) => total+(value ?? 0),0)
+ : null;
+
+export function financeReceivable(row: FinancePeriod) {
+ const dueDate = financeDate(row.invoice_due_date);
+ if (row.collection_status === 'collected' || row.collection_status === 'written_off') return {outstanding:0,dueDate};
+ const balance = asAmount(row.outstanding_amount) ?? asAmount(row.outstanding);
+ const differenceFromAmounts = difference(asAmount(row.invoiced_amount),asAmount(row.collected_amount));
+ const outstanding = balance ?? (differenceFromAmounts === null ? null : Math.max(0,differenceFromAmounts));
+ return {outstanding,dueDate};
+}
+
+function consolidate(rows: readonly FinancePeriod[], today: string) {
+ const total = (measure:keyof typeof amountFields) => sum(rows.map(row => asAmount(row[amountFields[measure]])));
+ const receivables = rows.map(financeReceivable);
+ const outstanding = sum(receivables.map(row => row.outstanding));
+ const overdue = sum(receivables.map(row => row.dueDate && row.dueDate < today ? row.outstanding : 0));
+ const undated = sum(receivables.map(row => row.dueDate === null ? row.outstanding : 0));
+ const costs=sum(rows.map(financePeriodActualCost));
+ return {production:total("production"),costs,invoiced:total("invoiced"),collected:total("collected"),
+  outstanding,outflow:sum(rows.map(financePeriodCashOutflow)),unbilled:total("unbilled"),pca:total("pca"),
+  forecastProduction:total("forecastProduction"),forecastInvoice:total("forecastInvoice"),overdue,undated};
+}
+
+/** Aggregates only the same canonical rows the user can see in the filtered register. */
+export function summarizeFinancePeriods(rows: readonly FinancePeriod[], today = new Date().toISOString().slice(0,10)) {
+ const groups = new Map<string,FinancePeriod[]>();
+ let undatedPeriodCount = 0;
+ for (const row of rows) {
+  const date = financeDate(row.period_start);
+  if (date === null) {
+   undatedPeriodCount++;
+   continue;
+  }
+  const key = date.slice(0,7);
+  const bucket = groups.get(key) ?? [];
+  bucket.push(row);
+  groups.set(key,bucket);
+ }
+ const totals = consolidate(rows,today);
+ const months = [...groups].sort(([a],[b]) => a.localeCompare(b)).map(([key,periods]) => {
+  const measures = consolidate(periods,today);
+  return {key,...measures,margin:difference(measures.production,measures.costs),net:difference(measures.collected,measures.outflow)};
+ });
+ return {totals,months,undatedPeriodCount,margin:difference(totals.production,totals.costs),net:difference(totals.collected,totals.outflow)};
+}
+
+function financeDate(value: unknown) {
+ if (typeof value !== 'string') return null;
+ try {
+  dateDay(value);
+  return value;
+ } catch {
+  return null;
+ }
+}
+
+export function financeSeriesCoverage(rows: readonly Record<string,unknown>[], keys: readonly string[]) {
+ const measured = rows.reduce((count, row) => count + keys.filter(key => asAmount(row[key]) !== null).length, 0);
+ return { hasValues: measured > 0, hasGaps: measured < rows.length * keys.length };
+}
+
+export function financialMonthAlreadyRegistered(rows:readonly {project_id?:unknown;period_start?:unknown}[],projectId:string,month:string) {
+ return rows.some(row => row.project_id===projectId && typeof row.period_start==='string' && row.period_start.slice(0,7)===month);
+}
+
+export function financialPeriodSaveError(editing:boolean, code:string|undefined, savedId:string|null|undefined) {
+ if (code === '23505') return 'Une période existe déjà pour ce projet et ce mois. Ouvrez-la depuis le registre.';
+ if (code === '42501') return 'Vous n’avez pas le droit d’enregistrer cette période.';
+ if (code) return 'L’enregistrement a échoué. Le brouillon est conservé.';
+ if (savedId) return null;
+ return editing ? 'Cette période a changé ou n’est plus accessible. Le brouillon est conservé.'
+  : 'La création n’a pas pu être confirmée. Vérifiez le registre avant de réessayer.';
+}
+
+
+const financeProjectParameter = 'finance_project';
+const financeProjectId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+export function readFinanceProjectScope(search: Pick<URLSearchParams, 'getAll'>): { id: string | null } | null {
+ const requested = search.getAll(financeProjectParameter);
+ if (!requested.length) return null;
+ return {id: requested.length === 1 && financeProjectId.test(requested[0]) ? requested[0].toLowerCase() : null};
+}
+
+export function financeProjectHref(organization: string, projectId: string): string | null {
+ if (!organization || !financeProjectId.test(projectId)) return null;
+ const query = new URLSearchParams({[financeProjectParameter]:projectId.toLowerCase()});
+ return `/${encodeURIComponent(organization)}/finance?${query}`;
+}

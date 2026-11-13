@@ -1,5 +1,2 @@
-import AdministrationModulePage from "@/components/admin/AdministrationModulePage";
-
-export default function AdminPage({ params }: { params: Promise<{ orgId: string }> }) {
-  return <AdministrationModulePage params={params} mode="overview" />;
-}
+import { AdminRoute } from "@/components/admin/AdminRoute";
+export default async function Page({params}:{params:Promise<{orgId:string}>}){const {orgId}=await params;return <AdminRoute scope="tenant" reference={orgId}/>;}

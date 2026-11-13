@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {project,sql,target} from './resources-hr-runtime.mjs';
+import {login,fixtures,quote} from './resources-hr-fixtures.mjs';
+const f=fixtures(),checks=[];
+let stage='start';
+const check=(name,value)=>{assert.equal(Boolean(value),true,name);checks.push({name,status:'PASS'});console.log(name+'=PASS');};
+const snapshot=()=>sql("SELECT md5(jsonb_build_array((SELECT jsonb_agg(m ORDER BY id) FROM public.canonical_access_grants m),(SELECT jsonb_agg(m ORDER BY user_id,organization_id) FROM public.organization_members m),(SELECT jsonb_agg(m ORDER BY user_id) FROM public.platform_superadmins m))::text)");
+try{
+ const writer=await login('writer'),reader=await login('reader'),denied=await login('adminDenied'),outside=await login('outsider');
+ const request=randomUUID(),label='QA transaction '+randomUUID().slice(0,8);
+ const args={target_organization_id:f.tenantA,employee_first_name:'QA',employee_last_name:label,employee_professional_email:`qa-${request}@fixture.invalid`,contract_start_date:'2026-10-22',contract_weekly_hours:24,
+  resource_payload:{request_id:request,employee:{site_free_text:'QA isolated site'},contract:{leave_acquisition_start_month:6}}};
+ const before=snapshot();stage='create';
+ for(const [name,session]of[['reader',reader],['admin',denied],['other_tenant',outside]])check(`RH_EXTENDED_CREATE_${name.toUpperCase()}_DENIED`,!!(await session.client.rpc('create_hr_employee_with_contract',args)).error);
+ const concurrent=await Promise.all(Array.from({length:3},()=>writer.client.rpc('create_hr_employee_with_contract',args)));
+ if(concurrent.some(r=>r.error))throw Error('RH_CREATE_CONCURRENCY_FAILED');
+ const records=concurrent.map(r=>r.data[0]),id=records[0].employee_id,contract=records[0].contract_id;
+ check('RH_CREATE_IDEMPOTENT_CONCURRENT',records.every(r=>r.employee_id===id&&r.contract_id===contract));
+ check('RH_CREATE_CANONICAL_RETURN_ID',sql(`SELECT count(*) FROM public.hr_employees WHERE professional_email=${quote(args.employee_professional_email)}`)==='1');
+ check('RH_CREATE_ALL_FIELDS_ATOMIC',sql(`SELECT site_free_text='QA isolated site' AND (SELECT leave_acquisition_start_month=6 FROM public.hr_employee_contracts WHERE id=${quote(contract)}::uuid) FROM public.hr_employees WHERE id=${quote(id)}::uuid`)==='t');
+ check('RH_CREATE_IDEMPOTENCY_CONFLICT',!!(await writer.client.rpc('create_hr_employee_with_contract',{...args,employee_first_name:'conflicting'})).error);
+ stage='rollback-create';
+ const count=sql('SELECT count(*) FROM public.hr_employees');
+ const failed=await writer.client.rpc('create_hr_employee_with_contract',{...args,employee_last_name:'QA rollback only',employee_professional_email:null,resource_payload:{request_id:randomUUID(),contract:{weekly_hours:'not-a-number'}}});
+ check('RH_CREATE_FAILURE_ROLLS_BACK',!!failed.error&&sql('SELECT count(*) FROM public.hr_employees')===count);
+ check('RH_PRIVATE_PATCH_DIRECT_DENIED',!!(await writer.client.rpc('p6one_hr_apply_resource_patch',{p_employee:id,p_contract:contract,p_employee_patch:{first_name:'bypass'},p_contract_patch:{}})).error);
+ stage='rollback-update';
+ const beforeEmployee=sql(`SELECT row_to_json(e)::text FROM public.hr_employees e WHERE id=${quote(id)}::uuid`),beforeContract=sql(`SELECT row_to_json(e)::text FROM public.hr_employee_contracts e WHERE id=${quote(contract)}::uuid`);
+ const invalid=await writer.client.rpc('update_hr_employee_with_contract',{target_employee_id:id,changes:{first_name:'MUST_ROLL_BACK',contract_patch:{weekly_hours:'invalid'}}});
+ check('RH_UPDATE_FAILURE_ROLLS_BACK',!!invalid.error&&beforeEmployee===sql(`SELECT row_to_json(e)::text FROM public.hr_employees e WHERE id=${quote(id)}::uuid`)&&beforeContract===sql(`SELECT row_to_json(e)::text FROM public.hr_employee_contracts e WHERE id=${quote(contract)}::uuid`));
+ stage='cas';
+ const version=JSON.parse(beforeEmployee).updated_at,contractVersion=JSON.parse(beforeContract).updated_at;
+ const update=name=>writer.client.rpc('update_hr_employee_with_contract',{target_employee_id:id,changes:{first_name:name,expected_employee_updated_at:version,expected_contract_updated_at:contractVersion,employee_patch:{site_free_text:'QA verified save'},contract_patch:{weekly_hours:28,comments:'QA contract persistence'}}});
+ const contenders=await Promise.all([update('QA CAS A'),update('QA CAS B')]);
+ check('RH_UPDATE_CONCURRENT_STALE_REJECTED',contenders.filter(r=>!r.error).length===1&&contenders.filter(r=>r.error).length===1);
+ const reloaded=await writer.client.from('hr_employees').select('id,site_free_text,first_name,updated_at').eq('id',id).single();
+ const reloadedContract=await writer.client.from('hr_employee_contracts').select('id,weekly_hours,comments').eq('id',contract).single();
+ check('RH_UPDATE_REOPEN_PERSISTENCE',!reloaded.error&&!reloadedContract.error&&reloaded.data.site_free_text==='QA verified save'&&reloadedContract.data.weekly_hours===28&&reloadedContract.data.comments==='QA contract persistence');
+ check('RH_SERVER_FIELDS_NOT_PATCHABLE',!!(await writer.client.rpc('update_hr_employee_with_contract',{target_employee_id:id,changes:{employee_patch:{organization_id:f.tenantB}}})).error);
+ check('RH_USER_PERMISSIONS_UNCHANGED',snapshot()===before);
+ writeFileSync(join(project,'transaction-proof.json'),JSON.stringify({target,status:'PASS',stage:'complete',checks,fixtureEmployee:id,fixtureContract:contract},null,2));
+ console.log(JSON.stringify({RH_TRANSACTION_INTEGRATION:'PASS',checks:checks.length}));
+}catch(error){writeFileSync(join(project,'transaction-proof.json'),JSON.stringify({target,status:'FAIL',stage,checks},null,2));console.error(JSON.stringify({stage,code:/^[A-Z0-9_]+$/.test(error.message)?error.message:'RH_TRANSACTION_CASE_FAILED'}));process.exitCode=1;}

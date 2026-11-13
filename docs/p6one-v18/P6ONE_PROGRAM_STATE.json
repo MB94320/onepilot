@@ -1,0 +1,2953 @@
+{
+  "SCHEMA_VERSION": 1,
+  "UPDATED": "2026-11-12",
+  "STATUS": "NOT_READY",
+  "CURRENT_LOT": "FOUNDER_V27",
+  "CURRENT_SUBLOT": "V27_COMMERCE_AUDIT_GOLDEN_PILOTAGE",
+  "CURRENT_STEP": "Cible 3000 en lecture seule. Registre devis, navigation Audit, couverture Pilotage et sélecteurs FR/EN corrigés en code. Build local vérifié.",
+  "NEXT_EXACT_ACTION": "Rétablir la réponse HTTP du processus Next.js de 3000 en conservant sa configuration et sa session. Recetter Projet → Audit → Projet et retour registre, recherche et relecture de devis après F5, rapports et objectifs Pilotage, puis sélecteurs FR/EN sur GED à 390, 768 et 1440 px. Ouvrir NEXA et ORION via le sélecteur et confirmer leurs identifiants et leurs sources avant tout GO d’enrichissement.",
+  "LAST_SUCCESSFUL_ACTION": "V27_SOURCE_CORRECTIONS_BUILD_AND_LOCAL_MAINTENANCE_COMMIT",
+  "LAST_UNFINISHED_ACTION": "Rétablir la réponse HTTP du processus Next.js de 3000 en conservant sa configuration et sa session. Recetter Projet → Audit → Projet et retour registre, recherche et relecture de devis après F5, rapports et objectifs Pilotage, puis sélecteurs FR/EN sur GED à 390, 768 et 1440 px. Ouvrir NEXA et ORION via le sélecteur et confirmer leurs identifiants et leurs sources avant tout GO d’enrichissement.",
+  "LAST_PROVEN_COMMIT": "cea7fc9e2d0028075e30b641daaf6283f7190745",
+  "WORKTREE_STATE": {
+    "state": "DIRTY_PREEXISTING",
+    "tracked_changes_at_last_inspection": 100,
+    "untracked_files_present": true,
+    "commit_created": false,
+    "push_or_deployment": false,
+    "qualification": "HEAD seul ne décrit pas les deltas ; utiliser les empreintes des preuves et le checkpoint du lot.",
+    "total_status_entries_at_last_inspection": 529
+  },
+  "ENVIRONMENT": {
+    "application_repo": "C:/projets/onepilot",
+    "authorized_runtime": "p6one_resources_hr_20261022",
+    "frontend": "http://127.0.0.1:3003",
+    "synthetic_only": true,
+    "frozen_qa_mutation": false,
+    "production_access": false,
+    "nova": "READ_ONLY",
+    "public_site_repo": "C:/projets/p6one-web",
+    "qa3002_exception": "Redémarrage existant à configuration inchangée + READ ONLY explicitement autorisés ; aucune mutation métier/SQL/droits/MFA."
+  },
+  "PASS_PROOFS": {
+    "baseline_refs": [
+      "P6ONE_HOME_ADMIN_COMMERCE_PROJECT_QUALITY_TRUE_E2E_FREEZE_PASS",
+      "P6ONE_MFA_PRODUCTION_HARDENING_PASS"
+    ],
+    "rh_source": "P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json",
+    "consolidated_projection": "P6ONE_PROOF_REGISTRY.csv",
+    "policy": "PASS sans delta impactant reste acquis. Une preuve serveur ne certifie pas une UI.",
+    "current_run": [
+      "V15_GOLDEN_STRUCTURED_SHELL_TECH",
+      "V15_GLOBAL_RADAR_EXPLICIT_TECH",
+      "V15_FINANCE_PILOTAGE_MARGIN_TECH",
+      "V15_GOLDEN_DOM_BROWSER_PROBE_TECH",
+      "RH_V14_SKILLS_GLOBAL_RADAR_QA",
+      "RH_V14_STAFFING_SCOPE_KPI_TECH",
+      "V14_PILOTAGE_FINANCIAL_SUMMARY_TECH",
+      "RH_V13_ARCHITECTURE_QA_F5",
+      "RH_V13_SKILLS_WRITER_SAVE_F5_AUDIT",
+      "RH_V13_SKILLS_FOUNDER_READ",
+      "RH_RECRUITMENT_STABLE_CREATE_UI_F5",
+      "RH_RECRUITMENT_UI_CANONICAL_HANDOFF",
+      "RH_RECRUITMENT_KANBAN_GOLDEN_RESPONSIVE",
+      "RH_REVIEW_UNVALIDATED_MEASURES",
+      "RH_RECRUITMENT_READER_CONFIDENTIAL_REFUSAL_UI",
+      "RH_WORKLOAD_PLOT_EXPANDED_DESKTOP",
+      "RH_PROJECT_WORKLOAD_CHART_CANONICAL_ADAPTER",
+      "RH_COST_CURRENCY_SERVER_SNAPSHOT",
+      "RH_MONEY_UNIT_GROUPING",
+      "RH_TIME_CURRENCY_UI_SAVE_F5",
+      "RH_CONTRACT_CURRENCY_UI_SAVE_F5",
+      "RH_DIRECTORY_CURRENCY_ID_BOUNDARY",
+      "RH_COST_CURRENCY_PROJECTIONS_UI",
+      "RH_TUTORING_CANONICAL_SERVER",
+      "RH_TUTORING_UI_SAVE_F5",
+      "RH_REVIEW_STRUCTURED_GOALS_SERVER",
+      "RH_REVIEW_STRUCTURED_GOALS_UI_SAVE_F5",
+      "RH_WORKLOAD_AXIS_ISO",
+      "RH_ONBOARDING_INLINE_BATCH_UI",
+      "P6ONE_SHARED_SHELL_PERMISSION_AWARE_PASS",
+      "RH_GOLDEN_CHART_SHORT_VIEWPORT",
+      "QA_EXISTING_RUNTIME_RESTORED_READ_ONLY",
+      "RH_PROJECT_SOURCE_UNAVAILABLE_UI",
+      "RH_REVIEW_GOALS_INLINE_BATCH_UI",
+      "RH_MATRIX_NESTED_EXPAND_FOCUS",
+      "RH_PROJECT_SKILLS_VALIDATED_TRUTH",
+      "RH_SKILLS_CANONICAL_COMPARISON_UI",
+      "RH_SKILLS_MATRIX_MOBILE_FOCUS",
+      "RH_SKILLS_MATRIX_V2_INLINE_VALIDATION_AND_SORT",
+      "RH_RECRUITMENT_SCOPED_ANALYTICS_PRESENTATION_UI",
+      "RH_RESOURCE_EMPLOYMENT_DATES_PARTIAL_INTEGRITY_SERVER",
+      "RH_RESOURCE_EMPLOYMENT_DATES_UI_F5",
+      "RH_IDENTITY_EDIT_PRESERVES_CONTRACT",
+      "RH_BUSINESS_HISTORY_NO_TECHNICAL_NOISE",
+      "RH_RESOURCE360_VALIDATED_SKILL_TRUTH_UI",
+      "RH_STAFFING_NEED_COMPACT_SKILLS_UI",
+      "RH_WORKLOAD_SEVEN_SERIES_VOLUME_UI",
+      "RH_PROJECT_RESOURCE_SCOPE_PREFLIGHT_DENIALS",
+      "RH_STAFFING_NEED_SKILL_AUDIT",
+      "RH_PROJECT_TEMPORARY_AUTHORIZATION_EXACT_RESTORATION",
+      "RH_PROJECT_RESOURCE_SCOPE_POSITIVE_NORMAL_AUTH",
+      "RH_PROJECT_RESOURCE_APPLICATION_BOUNDARY",
+      "RH_PROJECT_RESOURCE_PROJECTION_BROWSER",
+      "RH_PROJECT_SAME_SCOPE_WORKLOAD_TRUTH",
+      "RH_PROJECT_APPLICATION_FIXTURE_RESTORED",
+      "RH_CANONICAL_WORKFLOW_BADGES_RESOURCE360_DATES",
+      "RH_RESOURCE_FORM_FR_DATES_AND_MISSING_SOURCE_DIAGNOSIS",
+      "RH_KPI_PARTIAL_PORTFOLIO_BROWSER",
+      "RH_CONTEXT_FORM_FR_DATES",
+      "SHARED_DATE_INPUT_CONTEXT_RESET_IAB",
+      "RH_ABSENCE_GOLDEN_FORM_GUARD_DRAFT_READONLY_IAB",
+      "RH_MATRIX_DATE_CANCEL_INVALID_DRAFT_IAB",
+      "RH_DYNAMIC_DATE_FIELDS_GOLDEN_IAB",
+      "RH_REFERENCE_FORM_GUARD_CONTEXT_IAB",
+      "RH_TIME_DETAIL_GOLDEN_SCOPE_RESET_FOCUS_IAB",
+      "LOCAL3000_QUALITY_READ_SCHEMA_COMPATIBILITY_CHROME",
+      "LOCAL3000_RESTART_FILTER_KEYS_CHROME",
+      "LOCAL3000_COMMERCE_COCKPIT_LEGACY_READ_CHROME",
+      "LOCAL3000_PROJECT360_RECORDED_RESPONSIBILITY_CHROME",
+      "LOCAL3000_ROUTE_DISCOVERY_LAUNCHER_SCOPED",
+      "LOCAL3000_COMMERCE_FORECAST_LEGACY_READ_CHROME",
+      "LOCAL3000_PILOTAGE_CANONICAL_SOURCE_ALIGNMENT_CHROME",
+      "RH_SOURCE_FAILURE_DIAGNOSIS_CHROME_SCOPED",
+      "DOCUMENT_CATALOG_GOLDEN_SCOPE_FR_CATEGORY_CHROME",
+      "RH_EXISTING_RUNTIME_RESTART_CHROME_SESSION",
+      "DOCUMENT_EXPORT_AUTHORITY_TECH_AND_AUTHORIZED_CSV_CHROME",
+      "DEMO360_GED_LOCAL_SCHEMA_READ_BOUNDARY_PRESERVATION",
+      "V24_NOVA_QA3002_CHAIN_READ",
+      "V24_ASSISTANT_DOMAIN_CONTEXT_TECH",
+      "V24_PROJECT_ASSISTANT_LINK_TECH",
+      "V24_GED_CONTEXT_HELP_TECH",
+      "V24_DEMO_360_BANK_READ",
+      "V24_PROJECT_ORDER_HANDOVER_TECH",
+      "V24_PILOTAGE_PROJECT_SCOPE_TECH",
+      "V24_GOLDEN_HELP_CHAPTERS_TECH",
+      "V24_1_COMMERCE_ORDER_REGISTER_TECH",
+      "V24_1_ASSISTANT_RH_CONTEXT_TECH",
+      "V25_FOUNDER_COMMERCE_READ",
+      "V25_ORDER_SHEET_URL_TECH",
+      "V25_FINANCE_PROJECT_SCOPE_TECH",
+      "V25_GOLDEN_PAGINATION_CONTRACT_TECH",
+      "V25_RH_ALERTS_GOLDEN_TECH",
+      "V25_DEMO_BUSINESS_SCHEMA_AND_ORIGIN_TECH",
+      "V25_DEMO_ISOLATED_CANONICAL_BASE_AND_ROLLBACK",
+      "V25_PROJECT_PORTFOLIO_PDF_TECH"
+    ]
+  },
+  "INVALIDATED_PROOFS": [],
+  "BLOCKERS": {
+    "known_new": [
+      "FX_V9_POST_COMMIT_RECOVERY_GO_REQUIRED"
+    ],
+    "final_review_complete": false,
+    "count_certified": null
+  },
+  "MAJORS": [
+    "RH_LIFECYCLE_REMAINING",
+    "RH_SKILLS_RADAR",
+    "RH_GOLDEN_SWEEP",
+    "RH_PAGE_HIERARCHY_ACTIONS",
+    "RH_TIME_MONEY_KPI_PRESENTATION",
+    "SHARED_TABLE_HEADER_STICKY_FOCUS",
+    "SHARED_PAGE_SCOPE_FILTER_REDUNDANCY",
+    "SHARED_UI_INSTRUCTIONAL_BOILERPLATE",
+    "SHARED_MONEY_REPORTING",
+    "ECONOMIC_SHARED_PROJECTIONS"
+  ],
+  "PENDING": [
+    "Derniers deltas captures29oct : selections natives uniformes, perimetre nomme et suppression bandeau/phrases : preuve navigateur commune requise apres types/lint.",
+    "Dernier color-scheme natif sombre Temps : rendu final a revoir sans refaire workflow acquis.",
+    "Revue Golden exhaustive et lifecycle encore ouverts ; projection RH/Projet ciblee acquise, ne certifie pas toute la page Projet ni la QA figee.",
+    "Tutorat/Objectifs etmatricesV2 scopedacquis ;exécutionAction,mobilité/offboarding etinterfaces encoreouverts",
+    "Radar/appliquabilité Compétences et volume",
+    "Matrices fonctionnelle, Golden, personas, international, interfaces, processus, permissions",
+    "Responsive quatre viewports, light/dark, FR, accessibilité, performance",
+    "Gates globaux du lot après fermeture seulement",
+    "V2 :comparaison Golden réelle par famille ; matrice de réutilisation inter-domaines ; édition simple en cellule sans drawer."
+  ],
+  "NEXT_GATES": {
+    "final_gates_run": false,
+    "blocked_until": "BLOCKER=0 ; MAJOR=0 ; PENDING_REQUIRED=0 ; matrices et preuves UI fermées",
+    "once": [
+      "RH closure ciblée et SQL/RLS/RPC pertinents",
+      "Projections Projet impactées et NOVA READ autorisé",
+      "UI localhost/responsive/thèmes/accessibilité/performance",
+      "Typecheck complet",
+      "Lint qualifié : zéro nouvelle signature",
+      "Build",
+      "git diff --check"
+    ]
+  },
+  "NEXT_LOT": "FINANCE_AFTER_REAL_RH_FREEZE_AND_CHECKPOINT",
+  "EXECUTION_ORDER": [
+    "RH",
+    "FINANCE",
+    "DOCUMENTS_GED",
+    "PILOTAGE",
+    "IA",
+    "CORE_ADMIN_PROFILE_ENTITLEMENTS_IMPACTED",
+    "DATASET_MULTI_TENANT",
+    "E2E_TRANSVERSE",
+    "SECURITY_PRIVACY",
+    "SAFE_DEV_CLEANUP",
+    "CLOUD_PREVIEW",
+    "STRIPE_TEST",
+    "AI_INTEGRATIONS",
+    "L12"
+  ],
+  "PROGRAMME_GATES": {
+    "L0": "PENDING",
+    "L1": "PENDING_IMPACTED_CONVERGENCE",
+    "L2": "PENDING_IMPACTED_CONVERGENCE",
+    "L3": "PENDING_ADMIN_INTEGRATION_ONLY",
+    "L4": "PENDING",
+    "L5": "PENDING",
+    "L6": "PENDING",
+    "L7": "PENDING",
+    "L8": "PENDING",
+    "L9": "PENDING",
+    "L10": "PENDING",
+    "L11": "PENDING",
+    "L12": "PENDING"
+  },
+  "REFERENCES": {
+    "checkpoint": "P6ONE_RESOURCES_HR_CHECKPOINT_20261022.md",
+    "gaps": "P6ONE_GAP_REGISTER.md",
+    "interfaces": "P6ONE_CANONICAL_INTERFACES.md",
+    "runbook": "P6ONE_RELEASE_RUNBOOK.md"
+  },
+  "FREEZE_PROHIBITED": true,
+  "RELEASE_GATE_L12": "NOT_READY",
+  "RUNTIME_INTEGRATION_DEPENDENCIES": {
+    "PROJECT_UI": {
+      "status": "PASS_SCOPED_ON_COMPATIBLE_RH_BENCH",
+      "reason": "Nouvelle route readonly Ressources du projet prouvee sur bancRH avec fonctions autorisees ; QA3002 demeure en degradation explicite acquise. Aucun portage QA."
+    },
+    "ACTION_DOCUMENT_LINKS": {
+      "status": "PENDING",
+      "reason": "public.project_actions et public.documents absents du banc RH ; aucune création d’un moteur parallèle, aucun grant élargi ou portage implicite."
+    }
+  },
+  "PROGRAM_REVISION": "CONVERGENCE_V2_20261026",
+  "RUNTIME_DEPENDENCIES": {
+    "PROJECT_UI": "Projection compatible RH bench PASS scoped ; comportement QA3002 sans dependance reste explicitement indisponible, preuve acquise preservee.",
+    "GOLDEN_FULL_PAGE_COMPARISON": "PENDING :shell/navigation réellement comparées ;corps métiers des références indisponibles dans le banc partiel."
+  },
+  "LAST_DELTA": "9 fichiers source V7 : absence/Shell/date/Golden périmètre/référentiels ; pas de mutation métier ni Auth.",
+  "BROWSER_BLOCKER": {
+    "status": "RESOLVED_FRESH_CHROME_TAB",
+    "date": "2026-10-29",
+    "qualification": "Anciens onglets obsoletes fermes, nouveaux ongletsRH/QA operationnels ; sessionQA reutilisee normalement. Conserver preuves cibles, pas de PASSglobal."
+  },
+  "LAST_USER_DECISION": "02/11/2026: fermer les cinq familles communes, priorité formulaires; diagnostiquer KPI sources/formule/couverture/cause/owner/action. 02/11 réponse fait: capacité technique lint rétablie, aucune nouvelle autorisation métier.",
+  "TEMPORARY_PROJECT_FIXTURE_AUTHORIZATION": {
+    "date": "2026-10-27",
+    "authorized": true,
+    "target": "p6one_resources_hr_20261022",
+    "account": "existing Writer synthetic",
+    "project": "one existing synthetic project",
+    "entitlement": "tenant A only, temporary",
+    "permission": "Project READ on tested project only",
+    "requires": [
+      "Exact initial snapshot",
+      "No existing project permission contaminating scenario",
+      "No WRITE APPROVE EXPORT",
+      "Negative tests other project/tenant/no entitlement/no READ",
+      "Restore exact initial grants/entitlements even on failure",
+      "Verify fresh normal Auth decision after restore"
+    ],
+    "noNewAccountsOrRoles": true
+  },
+  "TEMPORARY_PROJECT_FIXTURE_ACTIVE": {
+    "active": false,
+    "phase": "RESTORED_EXACT",
+    "helperSessionClosed": 24006,
+    "businessUnchanged": true,
+    "authorizationHash": "d67af9caa136d5107187f0dc212608ac1c66dbb8295d75876e2b0508e504df8f",
+    "freshNormalAuthDenied": true,
+    "browserF5Denied": true
+  },
+  "APPLICATION_PROJECT_READ_SCOPE_AUTHORIZATION": {
+    "date": "2026-10-27",
+    "authorized": true,
+    "reference": "P6ONE_RH_PROJECT_UI_RACCORDEMENT_20261027.md",
+    "scope": [
+      "Existing Staffing API to validated RPC",
+      "Read-only Project Resources view reusing chart/matrix/Golden primitives",
+      "Minimal canonical Skills projection",
+      "Server intersection Project EXPORT and Resources EXPORT"
+    ],
+    "temporaryFixtureRestoreRequired": true
+  },
+  "CURRENT_ROUTE": "http://127.0.0.1:3003/qa-rh-a/rh/absences",
+  "CURRENT_TEST": "V17_APPROVER_PLATFORM_AND_JUSTIFICATION_PENDING",
+  "LAST_COMPLETE_ACTION": "V21 : pointage intercontrat Writer 0,25 h confirmé après F5 avec audit. Six vues Finance, Commerce, GED et Pilotage vérifiés dans Chrome sur les contrôles consignés.",
+  "LAST_VALID_PROOFS": [
+    "RH_TIME_WEEK_PROJECT_CONTEXT",
+    "RH_PROJECT_RESOURCE_PROJECTION_BROWSER",
+    "RH_PROJECT_APPLICATION_FIXTURE_RESTORED",
+    "DOCUMENT_EXPORT_AUTHORITY_TECH_AND_AUTHORIZED_CSV_CHROME"
+  ],
+  "GIT_HEAD": "cea7fc9e2d0028075e30b641daaf6283f7190745",
+  "FILES_CHANGED": [
+    "src/components/p6/P6Primitives.tsx",
+    "src/components/hr/HrTalentModulePage.tsx",
+    "docs/p6one-v18/candidates/fx-v9-quarantine-20261110.sql",
+    "src/components/hr/ResourceRecruitmentPage.tsx",
+    "src/components/hr/HrOnboardingPage.tsx",
+    "src/components/hr/ResourceStaffingNeeds.tsx",
+    "docs/p6one-v18/P6ONE_PROGRAM_STATE.json",
+    "docs/p6one-v18/P6ONE_PROOF_REGISTRY.csv",
+    "docs/p6one-v18/P6ONE_RESOURCES_HR_PROOF_REGISTRY_20261024.json",
+    "docs/p6one-v18/P6ONE_PROGRAM_MASTER_L0_L12.md",
+    "docs/p6one-v18/P6ONE_GAP_REGISTER.md",
+    "docs/p6one-v18/P6ONE_GOLDEN_COMPONENT_CONTRACT.md",
+    "docs/p6one-v18/P6ONE_CANONICAL_INTERFACES.md",
+    "docs/p6one-v18/P6ONE_RESOURCES_HR_CHECKPOINT_20261022.md",
+    "docs/p6one-v18/demo/DEMO_MASTER_RUNBOOK.md",
+    "docs/p6one-v18/BUSINESS_KPI_DICTIONARY.md",
+    "docs/p6one-v18/candidates/fx-v9-recovery-review-20261110.md",
+    "docs/p6one-v18/candidates/fx-v8-v9-recovery-20261110.diff"
+  ],
+  "LAST_PASS": "Unités9tests ciblés,typecheck ciblé,lint6/0/0,Chrome Absences heures/jours clair/sombre/mobile; PASS F5/CSV/métier préexistants non rejoués.",
+  "LAST_HASH": "cea7fc9e2d0028075e30b641daaf6283f7190745",
+  "TEST_REFERENCES": [
+    "column-filter-position.test.ts:5PASS",
+    "resource-time-population.test.ts:2PASS acquis",
+    "rh-time-context-ui-20261029.json",
+    "rh-time-context-ui-save-receipt-20261029.json",
+    "rh-time-populations-export-receipt-20261029.json",
+    "lint-rh-filter-population-qualified-20261029.json",
+    "rh-time-filter-scoped-diff-20261029.json",
+    "tests/business-completion/golden-scalar-presentation.test.ts",
+    "qa-20261014/rh-shared-golden-money-progress-20261101.json"
+  ],
+  "QA3002_PUBLIC_CONFIG_REUSE_AUTHORIZED": {
+    "status": "EXPLICIT_GO_APPLIED",
+    "source_receipt": "qa-existing-frontend-restart-20261026.json",
+    "source_hash_match": true,
+    "credential_hash_match": true,
+    "public_anon_only": true,
+    "no_user_session_token": true,
+    "gateway_session": 98259,
+    "frontend_session": 56702,
+    "persistent_configuration_changed": false,
+    "business_mutation": false
+  },
+  "BROWSER_RECOVERY_20261029": {
+    "status": "CHROME_NATIVE_CONNECTED",
+    "extension": "Not listed; no reinstall or permission change",
+    "window": 264878,
+    "receipt": "qa-20261014/rh-native-chrome-recovery-filter-20261029.json"
+  },
+  "CURRENCY_CONTRACT_STATUS": "CODE_AND_PURE_TESTS_PREPARED; GOVERNED_CONFIGURATION_PENDING",
+  "FX_ENGINE_STATUS": "DRAFT_ONLY_ECB_ADAPTER_11_TESTS_PUBLIC20_OBSERVATIONS_PASS_NO_ACTIVATION",
+  "RH_UI_STATUS": "IN_PROGRESS_SHARED_BADGES_SCOPED_BROWSER_PASS_EXHAUSTIVE_GOLDEN_OPEN",
+  "BROWSER_STATUS": "CHROME_QA_WRITER_FOUNDER_READ_ONLY_V17_SCOPED",
+  "CSV_PROOF_STATUS": "GED_POSITIVE_CSV_OPENED_COMPARED_UTF8_BOM_1_ROW_10_COLUMNS",
+  "VALUATION_ENGINE_STATUS": "CANONICAL_PURE_ENGINE_ACQUIRED_SERVER_CONFIG_GOVERNANCE_POSITIVE_PENDING",
+  "RH_GATE_STATUS": "NOT_READY",
+  "LATEST_USER_ADDENDUM_20261101": {
+    "scope": "Exhaustive Golden categories and FR, Graphiques labels, two chart grid with named special exceptions, four KPI under workflow, dates FR, progress bar and percent, dark theme, alert standard, capacity unit invariance",
+    "preserve": [
+      "NOVA_READ_ONLY",
+      "QA3002_READ_ONLY",
+      "NO_TEMPORARY_GRANTS",
+      "UNIMPACTED_PASS"
+    ],
+    "source": "Direct user request on 2026-11-01; supplements Master V2"
+  },
+  "RUNTIME_SESSIONS": {
+    "qa3002_frontend": 90418,
+    "qa56430_gateway": 2262,
+    "rh3003_frontend": 68481,
+    "rh56630_gateway": 42596
+  },
+  "LATEST_USER_DECISION_20261101": {
+    "scope": "Product code + authorized RH synthetic bench only",
+    "workload": "Fixed load bars / capacity curves; three modes in select; hatching ON by default; scenario/unit/period then hatching then right-aligned icon temporal navigation in one desktop row; swatches in tooltip",
+    "quality": "Remove actual duplicate Graphiques at source, retain distinct analytical registers",
+    "safety": "NOVA and QA3002 read only; no temporary grants; no premature freeze"
+  },
+  "CURRENCY_CONVERSION_STATUS": "No reporting policy installed or approved in RH bench; no business rate applied",
+  "GOLDEN_COMPARISON_STATUS": "SCOPED_COMPONENT_PROOFS_ONLY_FULL_FAMILY_PENDING",
+  "PENDING_CURRENT_REQUIRED": [
+    "Updated Project graph UI with existing authorized scope only; data/RPC/permissions previousPASS preserved, no temporary rights recreated",
+    "Broader Golden categories/FR/dates/progression/empty/error/forms/matrix and lifecycle matrices still open",
+    "Finance governance SQL candidate not installed; configured positive FX/approval/cache/context loader/business projections pending",
+    "Runtime local intermittent server fetch ECONNRESET seen during a navigation; full reload recovered; stability followup required before gate",
+    "NormalReaderGED READwithoutEXPORT/cross-tenant; local signing config missing",
+    "Complete route/subview fields/columns/series and real browser acceptance from105source pages",
+    "12DEMO360 scenarios and29AI capabilities not executed"
+  ],
+  "TEST_REFERENCES_CURRENT": {
+    "unique_targeted_tests_pass": 35,
+    "definition": "7 comparable +6 delta +6 project +3 selectors +11 ECB +2 quarters; retests of4modified fixtures not counted twice",
+    "types": "targeted config p6one-final-20261101-tsconfig.json, session66717 PASS incl OperationalModulePage/provider/tests",
+    "lint": "current final10files0/0 + source qualified6files0/0",
+    "global_gates_run": false,
+    "badges_20261102": {
+      "tests": "11targetedPASS",
+      "types": "33949 PASS",
+      "lint": "8files0errors0warnings",
+      "source_inventory": "18routes/146tableconsumers;39light+67native-date candidates; source-only, no UI PASS",
+      "status_dictionary_inventory": "25catalogues; findings require override review, not automatically defects"
+    }
+  },
+  "LATEST_USER_ADDENDUM_20261102": {
+    "source": "Instruction utilisateur directe",
+    "scope": "Aligner Vue et Du à gauche; dates et navigation sur une même ligne; libellés et champs inline; reflow mobile sans débordement",
+    "data_or_auth_change": false
+  },
+  "LATEST_USER_BADGE_REQUIREMENT_20261102": {
+    "scope": "Toutes les listes catégorielles et statuts, toutes représentations; pas seulement Absences",
+    "implemented": "Registre commun + variantes visuelles gouvernées; couleurs nominales par valeur canonique pour listes contrôlées; aucun nouveau moteur de permissions",
+    "browser_qualified": [
+      "Absences",
+      "Onboarding",
+      "Staffing",
+      "Commerce Opportunités"
+    ],
+    "exhaustive_platform_status": "PENDING_NO_PREMATURE_PASS"
+  },
+  "FILES_CHANGED_CURRENT_BADGES": [
+    "src/lib/business/semantics.ts",
+    "src/lib/business/taxonomies.ts",
+    "src/components/p6/P6SemanticBadge.tsx",
+    "src/components/p6/P6BusinessBadge.tsx",
+    "src/components/hr/HrAbsencesPage.tsx",
+    "src/components/hr/HrReferenceUi.tsx",
+    "src/components/hr/ResourceStaffingAssignments.tsx",
+    "tests/business-completion/operational-status-semantics.test.ts"
+  ],
+  "SHARED_COLUMN_FILTER_PROOF_PRESERVED": {
+    "status": "PASS_HASHES_UNCHANGED",
+    "proof": "SHARED_COLUMN_FILTER_VIEWPORT",
+    "replayed": false
+  },
+  "CURRENT_BROWSER_PAGE": "Registre des absences APP_EXPANDED Chrome4, badges finaux visibles, sessionQA A conservée",
+  "LATEST_USER_UNIT_REQUIREMENT_20261102": {
+    "source": "User direct: unités jours/heures rouges à différencier",
+    "implementation": "measurement_unit palette commune, aliascode/FR/abréviations, aucune conversion modifiée",
+    "browser_scope": "Absences table/cartes, clair/sombre,390",
+    "remaining": "Autres familles de statuts et audit exhaustif Golden ouverts"
+  },
+  "CURRENT_FAMILY": "B_FORMS_AND_CANONICAL_COMPOSITION",
+  "RH_FREEZE_STATUS": "NOT_READY",
+  "GOLDEN_FAMILIES": {
+    "A": {
+      "status": "IN_PROGRESS",
+      "scope": "Navigation, headers, sous-vues et actions"
+    },
+    "B": {
+      "status": "IN_PROGRESS",
+      "scope": "Formulaires, champs, dates, sélecteurs, validation, sauvegarde et erreurs: PRIORITÉ"
+    },
+    "C": {
+      "status": "IN_PROGRESS",
+      "scope": "Tables, matrices, filtres, pagination, colonnes fixes et exports"
+    },
+    "D": {
+      "status": "IN_PROGRESS",
+      "scope": "Graphiques, KPI, badges, cartes et Kanban"
+    },
+    "E": {
+      "status": "IN_PROGRESS",
+      "scope": "Contrats, calculs, coûts, FX, permissions et intégrations"
+    }
+  },
+  "KPI_SOURCE_DIAGNOSIS": {
+    "resource360_contract": "ACTIVE_CONTRACT_EXISTS_TYPE_REFERENCE_MISSING",
+    "resource360_day_cost": "SOURCE_COST_AND_CURRENCY_MISSING_NOT_ZERO",
+    "proof": "resource-form-dates-browser-proof-20261102.json"
+  },
+  "DATE_RESET_STATUS": {
+    "TimeTwoResetCases": "PASS_IAB_PRESERVED",
+    "OnboardingInvalidOnlyCancel": "PASS_IAB",
+    "GoalsLocalProposalCancelAndReadd": "PASS_IAB",
+    "existingGoalUnchangedInvalidCase": "PENDING_SUITABLE_EDITABLE_RECORD",
+    "TimeF5KeyboardResponsive": "PENDING_TARGETED",
+    "Chrome": "NOT_INFERRED_FROM_IAB"
+  },
+  "LATEST_USER_CONTINUITY": "02/11 nouveaupromptrepriselibellé117preuves:conserverlespreuvesvalides;indexcourantdéjà120avantceReset,new121. Pasderedémarragedelot ni rejeuResetdéjàobservé.",
+  "ABSENCE_FORM_STATUS": {
+    "guard": "PASS_IAB",
+    "existingDraftSaveAuditF5": "PASS_IAB_SERVER",
+    "readOnlyHistory": "PASS_IAB",
+    "visual": "390 light/dark;768/1440 light scoped",
+    "submitForApproval": "NOT_REPLAYED",
+    "otherFormConsumers": "PENDING"
+  },
+  "DYNAMIC_DATE_AUDIT": {
+    "Recruitment3": "PASS_IAB_DISCARD_F5",
+    "Need2": "PASS_IAB_READ_EDIT_DISCARD",
+    "Holiday1": "PASS_IAB_GUARD_CONTEXT",
+    "SkillsValidUntil": "PASS_IAB_DISPLAY_DISCARD_ONLY",
+    "ConditionalRecruitmentActionDate": "PENDING_SUITABLE_STAGE",
+    "LegacyHrAbsenceRequestForm": "NO_ACTIVE_IMPORT_FOUND_NOT_UI_CERTIFIED"
+  },
+  "LOCAL_3000_STATUS": "NOT_READY",
+  "DEMO_READY_STATUS": "NOT_READY",
+  "DEMO_ENV_STATUS": "LOCAL_RH_PRESERVED_GED_READONLY_SCHEMA_READY_AUTH_PROVISIONING_PENDING",
+  "DEMO_DATASET_STATUS": "NO_DEMO_TENANT_OR_ACTOR_CREATED",
+  "DEMO_INTERMODULE_STATUS": "NOT_READY",
+  "VIDEO_MASTER_STATUS": "NOT_CAPTURED",
+  "VIDEO_SOCIAL_STATUS": "NOT_CAPTURED",
+  "FX_STATUS": "POSITIVE_GOVERNED_NOT_APPLIED",
+  "RH_RESUME_AFTER_P0": {
+    "proof": "RH_TIME_DETAIL_GOLDEN_SCOPE_RESET_FOCUS_IAB",
+    "status": "TIME_DELTA_SCOPED_PASS_IMPORT_LINT_TYPES_COMPLETE",
+    "pending": "Resource/Overview scope labels UI; shared Golden Reset Commerce/Project/Quality sample; FX; other HR gates",
+    "unchanged": "No business server tests replayed"
+  },
+  "LATEST_USER_DEMO_PRIORITY_20261102": {
+    "source": "Direct user prompt overrides earlier exclusion of local3000 for diagnosis/restoration only",
+    "order": [
+      "P0 localhost3000",
+      "P1 demonstration journeys",
+      "P2 remaining RH delta",
+      "P3 Golden gaps",
+      "P4 Finance/GED/Pilotage/AI usable surfaces",
+      "P5 video support",
+      "P6 L0-L12"
+    ],
+    "scope": "Diagnose/restore local frontend/services unchanged; no remote SQL/data/auth/grants, no NOVA or QA3002 writes; synthetic demo tenant only after isolation preflight; no paid AI or public publication",
+    "ai": "29usecasescatalogue,priorityP01/P02/R01/F01/IA01/IA03;actualfunctional+securityproofsrequired",
+    "video": "150s16:9,90s16:9,45s9:16,20s9:16;onlyactualproofs/approvedassets/noPII"
+  },
+  "LOCAL_3000_DIAGNOSTIC": {
+    "process": 25400,
+    "parent": "npm run dev current process tree",
+    "command": "node scripts/p6one-founder-dev.mjs -> next dev --port3000 with same env",
+    "backendKind": "EXISTING_REMOTE_SUPABASE_CONFIG_NO_MUTATION",
+    "localDbContainers": "Not assumed dependencies of3000",
+    "httpAnonymous": {
+      "/login": 200,
+      "/": 307,
+      "/asteria-industries/projects": 307,
+      "/asteria-industries/qualite": 307
+    },
+    "auth": "existing normal Founder Chrome session intact",
+    "restartPerformed": true,
+    "configChanged": false,
+    "git": {
+      "statusEntries": 529,
+      "trackedChanges": 100,
+      "untrackedEntries": 429,
+      "trackedInsertions": 24305,
+      "trackedDeletions": 26740,
+      "ui19fileCount": "not equivalent to full working tree, no assertion of lost deltas"
+    },
+    "observations": {
+      "CommerceWorkflow": "2opportunities loaded",
+      "ProjectPortfolio": "data loaded",
+      "ProjectPlanning": "0tasks,Atlas selectable; cause unproven",
+      "QualityRoot": "REPAIRED_READ4items",
+      "Risks": "READ1item",
+      "Actions": "POST_RESTART_READ1ROW_NO_CONSOLE_ERROR",
+      "AdvancedAudit": "FAIL_SCHEMA_INCOMPATIBLE_STRUCTURED_WORKFLOW_NO_REMOTE_MIGRATION",
+      "Livrables": "READ1item",
+      "NonConformites": "READ1item",
+      "CommerceCockpit": "REPAIRED_READ_2OPPS_785000EUR_WEIGHTED559500_FILTER_RESET_F5_BOTH_THEMES",
+      "Project360": "READ_LOADED_RECORDED_NAMES_FIXED_MANAGER_AND_ACTION_OWNER",
+      "ProjectWBS": "NO_TASKS_IN_LOADED_PROJECT",
+      "Home": "READ_LOADED_WITH_EXPLICIT_PARTIAL_SIGNALS_WARNING",
+      "Admin": "READ_LOADED_5MEMBERS_5SEATS_SECURITY_ALERTS_UNAVAILABLE",
+      "QualityDocuments": "READ_RENDERED_EMPTY_CANONICAL_CATALOG_NO_FAKE_FILE"
+    },
+    "currentQa3002": "NOT_RESTARTED_UNCHANGED",
+    "currentQa3003": "SERVICES_AND_NORMAL_SYNTHETIC_WRITER_SESSION_RESTORED_EXISTING_BANK"
+  },
+  "CURRENT_PHASE": "V2_RECONNECT_AND_SHARED_GOLDEN_CONVERGENCE",
+  "CURRENT_MODULE": "RESSOURCES_RH",
+  "MASTER_EXECUTION_PROMPT_20261103": {
+    "path": "C:\\Users\\moham\\.codex\\attachments\\2965edea-b974-48a4-9085-227aefdebc84\\Texte collé.txt",
+    "sha256": "9285aa6c46a0d415db753e4583ae22fd5b7e90aa6e0bfbf4fa45bb526e4c7edf",
+    "persistentCopy": "docs/p6one-v18/P6ONE_MASTER_EXECUTION_DEMO360_20261103.md",
+    "order": "A stabilisation, B Golden, C DEMO360, D domaines, E communication, F L12"
+  },
+  "PILOTAGE_ALIGNMENT_STATUS": {
+    "commercial": "SOURCE_CONNECTED_CHROME559500_EUR",
+    "audit": "NON_CALCULABLE_CAUSE_EXPLICIT_NO_FAKE_ZERO",
+    "access": "NORMAL_SESSION_COMMERCE_READ_TENANT_RLS;HTTP401/403;4deterministicboundarytests",
+    "pending": [
+      "Final source roundtrip/F5/light-dark",
+      "Report filters not yet a global KPI scope",
+      "Other legacy aggregates/exports and module gates",
+      "Governed positiveFX not applied"
+    ]
+  },
+  "PROOF_REGISTRY_ROWS": 228,
+  "SOURCE_PROOF_ROWS": 137,
+  "PRODUCT_RECOVERY_DIRECTIVE_20261103": {
+    "path": "C:\\Users\\moham\\.codex\\attachments\\980d53c8-757a-4abf-b2b3-980260d80763\\Texte collé.txt",
+    "sha256": "51ed2ec7f629b1e401e4e812b6cb2fc5103db12642a4fc30af6b9c8e6c963f6d",
+    "persistentCopy": "docs\\p6one-v18\\P6ONE_PRODUCT_RECOVERY_DIRECTIVE_20261103.md",
+    "phases": [
+      "0 protection",
+      "1 GED READ/EXPORT",
+      "2 routes3000/3003",
+      "3 contrats Golden",
+      "4 consommateurs",
+      "5 datasetDEMO360",
+      "6 démonstration",
+      "7 calculsFX",
+      "8 RHfreeze",
+      "9 FinanceGEDPilotageIA",
+      "10 ProfilAbonnementsSécurité",
+      "11 vidéos",
+      "12 releaseL12"
+    ],
+    "dependencyReorder": "Synthetic GED-compatible bench preflight brought forward only because phase1 negative real-Reader browser proof is impossible on existing partial RH schema."
+  },
+  "DOCUMENT_EXPORT_STATUS": {
+    "status": "PENDING_REQUIRED",
+    "preflight": "Read-only transaction on exact RH database: platform_document_catalog=false,platform_ai_agents=false,plan_versions=false;platform_access_grants and canonical_role_permissions exist. No schema/fixture/grant changed.",
+    "required": "Isolated compatible synthetic DEMO bench with normal READ-only and EXPORT actors, tenantA/B and real API/RLS/browser denial. Existing resource fixtures stay intact; no simulation as Founder used."
+  },
+  "RUNTIME_PERSISTENT_RECOVERY_20261103": {
+    "bank": "p6one_resources_hr_20261022",
+    "gatewayPidAtRecovery": 1936,
+    "frontendLauncherPidAtRecovery": 19320,
+    "frontendPidAtRecovery": 8928,
+    "gatewayLog": "rh-gateway-persistent-20261103.log",
+    "frontendLog": "rh-frontend-persistent-20261103.log",
+    "start": "Existing gateway/frontend scripts, Start-Process hidden, existing configuration; no DB recreation.",
+    "livePidsMustBeRechecked": true
+  },
+  "DEMO_LOCAL_SERVICE_CREDENTIAL_GO_20261103": {
+    "status": "CONDITIONAL_GO_PRESERVED_BLOCKED_EXISTING_CONFIG_MISSING",
+    "target": "p6one_resources_hr_20261022",
+    "purpose": "Exactly3newsyntheticDEMOactors",
+    "officialCliOnly": true,
+    "maxDurationHours": 8,
+    "noCredentialOutputOrExport": true,
+    "noUserOrFounderJwt": true,
+    "noRemote": true,
+    "noEnvOrAuthMfaOrHistoricRightsChanges": true,
+    "normalAuthTestsRequired": true,
+    "idempotenceRequired": true,
+    "expirationOrRevocationProofRequired": true,
+    "stopIfScopeOrDurationUnbounded": true,
+    "currentBlocker": "Verified existing config.toml and signing_keys.json absent; no generation command executed; no permanent key reset."
+  },
+  "DEMO_SCHEMA_PROOF": {
+    "status": "SCHEMA_READY_AUTH_PENDING_NOT_DEMO_READY",
+    "target": "p6one_resources_hr_20261022",
+    "check": {
+      "target": "p6one_resources_hr_20261022",
+      "organizations": [
+        {
+          "slug": "qa-rh-a",
+          "resources": 171
+        },
+        {
+          "slug": "qa-rh-b",
+          "resources": 2
+        }
+      ],
+      "network": "Existing isolated synthetic loopback bank; no remote client",
+      "canonicalPlanTablesPresent": true
+    },
+    "existingRowsUnchanged": true,
+    "schemaSha256": "504f5ef43e094e09a7440186595f78e3390b12df615a1ab5c2563c4df8f6eaca",
+    "boundaries": [
+      {
+        "table": "platform_ai_agents",
+        "rls": true,
+        "anonRead": false,
+        "authenticatedRead": true,
+        "authenticatedWrite": false
+      },
+      {
+        "table": "platform_document_catalog",
+        "rls": true,
+        "anonRead": false,
+        "authenticatedRead": true,
+        "authenticatedWrite": false
+      }
+    ],
+    "newAccounts": 0,
+    "newTenants": 0,
+    "rowsReady": false,
+    "credential": "Existing local machine service credential expired; no token minted or Auth/MFA configuration changed",
+    "next": "Authorized official local machine credential refresh or supplied authorized provisioning channel, then normal synthetic actors and READ/EXPORT browser checks",
+    "sources": [
+      "https://supabase.com/docs/reference/javascript/auth-admin-createuser",
+      "https://supabase.com/docs/guides/database/postgres/row-level-security"
+    ]
+  },
+  "DEMO_CREDENTIAL_PREFLIGHT": {
+    "checkedAt": "2026-11-03T11:21:48.995Z",
+    "target": "p6one_resources_hr_20261022",
+    "origin": "http://127.0.0.1:56630",
+    "officialCliVersion": "2.105.0",
+    "helpFlags": [
+      "--role",
+      "--valid-for",
+      "--exp",
+      "--workdir"
+    ],
+    "configPresent": false,
+    "signingKeyFilePresent": false,
+    "existingMachineCredentialRejected": true,
+    "readOnlyAuthProbeStatus": 403,
+    "newCredentialMinted": false,
+    "newCredentialExpiration": "NOT_APPLICABLE_NO_CREDENTIAL_ISSUED",
+    "envChanged": false,
+    "authMfaChanged": false,
+    "newActors": 0,
+    "userAuthorization": "Conditional GO only for official local renewal <=8h, creation of3synthetic actors, no permanent/global key reset. Conditions not met: existing config/signing key missing. No generate command executed.",
+    "next": "Restore or locate verified existing local signing configuration through an authorized channel; do not generate a replacement key or use a remote project.",
+    "existingMachineClaimsExpired": true,
+    "qualification": "Existing expiry verified from machine claims; normal server admin probe rejected403. No newly issued credential exists to expire or revoke. Conditional GO not executed because existing project config/signing key files are absent."
+  },
+  "ROUTE_INVENTORY_STATUS": {
+    "pageFiles": 105,
+    "routeSubviewRows": 125,
+    "componentImports": 721,
+    "status": "INITIAL_SOURCE_ONLY_DYNAMIC_SUBVIEW_REVIEW_REQUIRED",
+    "matrix": "P6ONE_ALL_ROUTES_GOLDEN_ACCEPTANCE_MATRIX.csv",
+    "consumers": "GOLDEN_COMPONENT_CONSUMERS.csv"
+  },
+  "LATEST_USER_MASTER_V2_20261103": {
+    "path": "C:\\Users\\moham\\.codex\\attachments\\c0e3ecd1-4ffc-4b8c-b51c-072a19c1999e\\Texte collé.txt",
+    "sha256": "4f3b81f957495b831177baf8baa682fe4a25a5ebfba10da9da72e09197654e63",
+    "persistentCopy": "docs\\p6one-v18\\P6ONE_MASTER_EXECUTION_DIRECTIVE_V2_20261103.md",
+    "order": "Reconnexion3000/3003, G1–G8 families with all consumers, subscriptions/KPI/business, RHfreeze then domains/DEMO/videos/L12",
+    "localizedBlockerPolicy": "Keep DEMO provisioning BLOCKED; continue independent Golden/Finance/Profile/Subscriptions/AI work",
+    "copyRule": "Copy/Expand consultation READ; structured/file EXPORT separate; no implicit rights"
+  },
+  "RH_RESOURCE_COUNTS_BY_SCOPE": {
+    "qa-rh-a": 171,
+    "qa-rh-b": 2,
+    "allTenants": 173,
+    "cause": "Different scopes, not duplicate or lost resources. No deletion."
+  },
+  "G1_SHARED_GUIDANCE_STATUS": {
+    "sourceScanTsxFiles": 399,
+    "occurrences": 26,
+    "consumerFiles": 23,
+    "implicitHelpProps": 10,
+    "explicitMigrations": 16,
+    "changedHelpFiles": 18,
+    "pattern": "GoldenHeader/P6PageHeader/PageHeader guidance slot under title/actions. PageHelp/CompactHelp/P6Help adapters reuse one inline primitive, short summary and native collapsed business detail, no guide drawer; long lists reuse P6ListViewport.",
+    "content": "Business objectives, audience, instructions, decisions/actions, links, glossary/examples preserved. Only developer future-image placeholder removed. Business callbacks, permissions and data queries untouched.",
+    "gate": "Existing check-golden-conformance extended with help-placement scope; explicitly SOURCE_CONTRACT_PASS_BROWSER_REQUIRED",
+    "gateTests": "5PASS including aliases, conditional branches, implicit help and modal detection",
+    "baseline": "18files lint0/0; two preexisting type errors. Conditional Project migration parse error caught and corrected before final typecheck.",
+    "final": "23files lint0/0; final G1 tsc exit0. No global build/freeze claimed.",
+    "preCapture": "No exact before capture for every consumer; previous reference proofs retained, not manufactured.",
+    "postBrowserVerifiedPages": 0,
+    "limitations": [
+      "CurrentSource compliance is not fullG1/G7 or route certification",
+      "Dynamic mode/permissions and both themes/threeviewports per affected route still required",
+      "Some initial caller before-hashes unavailable after interrupted migrator; marked in final manifest, never invented"
+    ]
+  },
+  "CHROME_RECONNECTION_CHECK": {
+    "fourChecks": "CHROME_CONNECTED_PASS at actual post-reactivation control on Chrome4",
+    "title": "P6ONE SaaS",
+    "route": "/asteria-industries/dashboard",
+    "module": "Accueil / Vue personnelle confirmed by banner accessibility",
+    "content": "Real authorized Home data inspected, existing normalFounder/ASTERIA session",
+    "screenshot": "chrome-reconnected-founder3000-v2-20261103.png",
+    "stability": "After reload, debugger detached again; new tab metadata available but later DOM inspection failed. No stable F5/G1 post-render acceptance inferred.",
+    "nativeFallback": "Attempted on previous Chrome window; stopped after inconsistent non-P6ONE accessibility/window state. No unrelated content saved as evidence and no form/data/security interaction performed."
+  },
+  "DOCUMENT_CONSULTATION_V2_STATUS": {
+    "change": "Visual copy now checks canonical READ independently. CSV/Excel/PDF/file export still checks existing EXPORT; fresh READ/EXPORT requests and tenant checks remain separate. No grant or SQL changed.",
+    "tests": "10 targeted pure boundary tests PASS; ordinary Reader normalAuth browser still PENDING",
+    "types": "GED target PASS",
+    "lint": "6files:4preexisting any/0warnings/0new signatures",
+    "manifest": {
+      "src/lib/business/documentExportAuthority.ts": {
+        "before": "0fcdfc1f66a509bde49ebbac56e284cb84b4b255e2bd8790e4a0fd539ec8b31d",
+        "after": "a56851eed6c0aa95e069849dc9a23fd23d63ca96530d583c8f36186eb562745d"
+      },
+      "src/app/api/organizations/[orgId]/documents/export-authority/route.ts": {
+        "before": "669366a7d2174c26b78997dac86a6aeef880702280f1dc049e32f6ec8d5d4032",
+        "after": "d7b54c000e489c4c72f9b65c50641a597b00ff6114bfa27a1f10a7b2aa63dc52"
+      },
+      "src/lib/p6-ui/exportAuthorization.ts": {
+        "before": "a3bf35a8e58508a552656124862fb051ecb3e9b18cf3123f2fb562a2895c9413",
+        "after": "39430867eb46815c9ebe7058be72994e43e35e043554d206a876c2ef342fc92c"
+      },
+      "src/components/projects/ProjectVisualActions.tsx": {
+        "before": "abeeb7260cca9aa6c32708836ebea45a0526942ac84e0e4baca1ef0d6f79564a",
+        "after": "40da26af66a1ee36bdeb55455ca1319419997b62b3e5d0813fd107f454885c44"
+      },
+      "src/components/platform/DocumentToolsPage.tsx": {
+        "before": "a83a810788fb2fd9956c899c537dc3254b5babc5f65eaf3bbae5f8f5c5e92532",
+        "after": "b054c96df97036b9f4de97eb717fc003aff025fc1e47a1b4fcb5eba3c3d3c554"
+      },
+      "tests/business-completion/document-export-authority.test.ts": {
+        "before": "ecff6ce1f801979a2190e8252f5a6858984549b57c3a05ce37f1fcd466bc5807",
+        "after": "39873c1fcf1555573a820e7e48704e2e3a2c9e00c42151faaf6e665fa25ad24b"
+      }
+    }
+  },
+  "SUBSCRIPTION_CATALOG_STATUS": "FOUR_APPROVED_OFFERS_PRO_V5_SERVER_AND_BROWSER_PASS_SCOPED",
+  "SUBSCRIPTION_FOUNDER_ARBITRATION_20261103": {
+    "monthly_eur": {
+      "solo": "9.90",
+      "pro": "24.90",
+      "business-360": "34.90",
+      "enterprise": null
+    },
+    "annual_eur": {
+      "solo": "99.00",
+      "pro": "249.00",
+      "business-360": "349.00",
+      "enterprise": null
+    },
+    "enterprise": "ON_QUOTE",
+    "pro_version": 5,
+    "authorization": "Explicit conditional GO for exact candidate on eqoddpmvxxfykumnvill; not a general remote-write authorization",
+    "candidate_sha256": "C584356BCE541BBAAE55762C2FB24E918F22A8471D093AE6F3CF481B71921C0E",
+    "receipt": "qa-20261014/subscription-four-offers-v3-applied-20261103.json",
+    "existing_contracts": "5rows/hash unchanged; existing Business360v2 remains399EURannual",
+    "preservation": "Plans/capacity/317policies/guarantees/8oldpricing/16oldversions/5subscriptions identical; functionACL/owner/securityconfig unchanged",
+    "no_auth_mfa_grant_changes": true,
+    "no_nova_qa3002_hr_mutation": true
+  },
+  "ACCOUNT_INLINE_SELECTOR_STATUS": {
+    "status": "PASS_SCOPED",
+    "same_desktop_row": true,
+    "desktop_y": 250.667,
+    "old_tab_bar_count": 0,
+    "views": [
+      "subscription",
+      "access",
+      "usage",
+      "analytics"
+    ],
+    "keyboard": "ArrowDown/Enter changes toAccess with focus retained",
+    "responsive": "390/768/1440 both themes no page overflow",
+    "f5": "Normal session, subscribedversion,selector and4unique offers confirmed; subview itself resets todefault because no previous persistence contract",
+    "source_hashes": {
+      "src/lib/subscription/canonicalSubscription.ts": "d463167fa8cde5eec508dbd5afaa4f62f20ef39d65fc91ed3e22a18c68ebfc26",
+      "src/lib/subscription/catalogueSelection.ts": "305d03549fe9076abc037944a42ed96dafa7e9a5977f04dd2c24ed8472be2c9c",
+      "src/components/profile/AccountSubscriptionPage.tsx": "d6bc94e7febc63f592ef54aa3e9cb408857aa841e4416ceb94ff8cd2a1eafe62",
+      "src/components/profile/AccountSectionTabs.tsx": "25e368c3396f5481bdf3124e0775461aa910611fc9d24b7c7d32da8db0b5f9c4",
+      "src/components/p6/P6LocalSectionSelect.tsx": "8c8f7795622fe42c16b8307995334e966b9bb3f30c52d5860518a06c54bd6206",
+      "src/components/admin/CommercialCatalogue.tsx": "de6e6414c1e32bfd4c8ef248f30b7d17d48029a15a71d46ba346767b058c6a6f",
+      "tests/v17-admin-security/canonical-subscription-legacy-read.test.ts": "a5e8b5be0ec06a759f273997ae22915231e8fc239a0c513f5771fc0c1b37e808",
+      "tests/v17-admin-security/catalogue-version-selection.test.ts": "61a251b4ebce97eb7c93efabaf9809b50f8d627e6e8aad32c959368d1d4813ff",
+      "tests/business-completion/semantic-badge-compatibility.test.ts": "974c7a4cbd68e698570a8bcfe3f049bed6b18f3645499722a0e01d9c249172f7"
+    },
+    "capture_manifest": "qa-20261014/v3-confirmed-browser-captures-20261103.json",
+    "confirmed_viewport_theme_pairs": 6
+  },
+  "LAST_TECHNICAL_CHECKS_V3": {
+    "tests": "13 subscription read +6 catalogue selection +5 actual badge render tests PASS; targeted repeats only after affected source changes",
+    "typecheck": "founder-v3-final-tsconfig-20261103.json exit0, includes real consumers and new tests",
+    "lint": "9 affected source/test files exit0, no warnings",
+    "diff": "git diff --check exit0 for tracked scope; nine delta source files also checked for trailing whitespace because untracked sources are not covered by git diff",
+    "build": "NOT_REPLAYED_NOT_FINAL_GATE",
+    "proof_index_rows": 142
+  },
+  "SUBSCRIPTIONS_GATE_STATUS": "NOT_READY",
+  "L12_STATUS": "NOT_READY",
+  "FOUNDER_V4": {
+    "method": "VERTICAL_SLICE_PAGE_COMPLETE",
+    "required_page_criteria": [
+      "data",
+      "calculations",
+      "workflows",
+      "permissions",
+      "Golden components",
+      "actions",
+      "icons",
+      "tables",
+      "filters",
+      "badges",
+      "charts",
+      "cards-kanban",
+      "forms",
+      "compact help",
+      "selectors",
+      "themes",
+      "390-768-1440",
+      "actionable empty states",
+      "F5-navigation",
+      "tests-captures"
+    ],
+    "order": [
+      "Abonnements",
+      "Commerce",
+      "Projet",
+      "RH",
+      "Qualité",
+      "Finance",
+      "GED",
+      "Pilotage",
+      "IA",
+      "Admin-Profil-Sécurité",
+      "DEMO360",
+      "gates L0-L12"
+    ],
+    "page_status": "IN_PROGRESS",
+    "family_done_requires_all_consumers": true,
+    "existing_pass_replayed_without_impact": false
+  },
+  "SUBSCRIPTION_CAPABILITIES_V4": {
+    "status": "BROWSER_CSV_SOURCE_MATCH_PASS_SCOPED_NOT_FULL_PAGE",
+    "project": "eqoddpmvxxfykumnvill",
+    "sha256": "c6f28b8cc3bfb9839f6ae8301ecde05e9c38344e4640dd415f8b2628bd6ecb72",
+    "migration": "p6one_public_catalog_capabilities_v4_20261103",
+    "preservation": {
+      "plans": true,
+      "grants": true,
+      "pricing": true,
+      "features": true,
+      "policies": true,
+      "versions": true,
+      "guarantees": true,
+      "entitlements": true,
+      "subscriptions": true,
+      "function_acl": true,
+      "function_owner": true,
+      "function_config": true,
+      "function_security_definer": true
+    },
+    "additional_remote_write_authorized": false,
+    "approved_candidate_only": true,
+    "proof": "subscription-capabilities-v4-applied-20261103.json",
+    "browser_csv_proof": "subscription-capabilities-v4-csv-proof-20261103.json"
+  },
+  "SUBSCRIPTION_SEAT_USAGE_V4": {
+    "status": "BROWSER_PASS_SCOPED_FOUNDER",
+    "source": "public.canonical_tenant_seats SECURITY INVOKER",
+    "authority": "existing has_organization_role(owner/admin), includes existing platform superadmin",
+    "observed_fixture_values": {
+      "technical_limit": 50,
+      "used": 5,
+      "reserved": 0,
+      "available": 45
+    },
+    "reader_partial_rls_total_forbidden": true,
+    "diagnosis_correction": "Source exists. A multi-statement inspection returned only the final result; former missing-source inference withdrawn. Legacy Account reader lacked a seat projection.",
+    "new_sql_or_grant": false,
+    "normal_reader_browser": "PENDING"
+  },
+  "LAST_TECHNICAL_CHECKS_V4": {
+    "targeted_tests": "18_PASS",
+    "temp_sql": "PASS_ROLLBACK_IDEMPOTENCE_4_OFFERS_33_FEATURES",
+    "typecheck": "PASS_EXIT_0_after_explicit_measure_guard",
+    "lint": "PASS_before_final_type_guard;final_lint_pending",
+    "diff_check": "PENDING_final_scope_CRLF_aware",
+    "full_build": "NOT_RUN_NOT_A_GATE_PASS"
+  },
+  "FOUNDER_V5": {
+    "priority": [
+      "Abonnements",
+      "Golden partagé",
+      "RH freeze",
+      "Commerce",
+      "Projet",
+      "Qualité",
+      "Finance",
+      "GED",
+      "Pilotage",
+      "IA",
+      "Admin-Profil-Sécurité",
+      "DEMO360",
+      "L12"
+    ],
+    "preserve_prior_scoped_proofs": true,
+    "no_additional_remote_write": true,
+    "do_not_block_independent_work_on_guard": true
+  },
+  "AUTHGUARD_RETAIN_SURFACE": {
+    "status": "REJECTED_PREINTEGRATION_PORTAL_CONDITION",
+    "candidate_sha256": "6301ef5e763eb219ed9d89ce8cba269b677798397cb47e01cfc945be6d811728",
+    "active_sha256": "42ea31264dacc70596a7896b6ebe4e3af039e2c06c209d35a3375679f06e7c6b",
+    "integrated": false,
+    "tests_9": "PASS_SCOPE_EXCLUDES_PORTALS",
+    "typecheck": "PASS",
+    "lint": "PASS",
+    "browser_dom": "Catalogue dialog ASIDE parent DIV direct body child,11buttons, nohidden/inertancestor; hidden parent retention does not contain this portal.",
+    "not_claimed": [
+      "logout_browser",
+      "revocation_browser",
+      "cross_tenant_browser",
+      "no_double_mount"
+    ],
+    "next": "Do not integrate6301;V5 prefers isolated in-memory state, with real event adapter/security testing before a new precise GO."
+  },
+  "DRAFT_VAULT_V5": {
+    "status": "ISOLATED_TECH_PASS_NOT_INTEGRATED",
+    "candidate": "docs/p6one-v18/candidates/session-draft-vault-v5-20261104.ts",
+    "sha256": "6e6efd51f82b7c3859e8ac881846f79057d0d0f4e2540e12a8f90e70b7267799",
+    "tests": 14,
+    "typecheck": "PASS",
+    "lint": "PASS",
+    "no_dom_retention": true,
+    "storage": "memory only;no browserStorage;boundedTTL/entries/size",
+    "limitations": "Policy tests call lifecycle methods explicitly. No auth event wiring, no actual revocation/identity-change browser evidence;not an authorization source.",
+    "authorization_for_integration": "NONE"
+  },
+  "RH_V5_SERVICE_CHECK": {
+    "url": "http://127.0.0.1:3003",
+    "session": "QA RH writer /QA A existing normal session",
+    "database": "p6one_resources_hr_20261022",
+    "resources": {
+      "qa-rh-a": 171,
+      "qa-rh-b": 2
+    },
+    "query": "BEGIN READ ONLY;SELECT organization/resource count;ROLLBACK",
+    "mutations": false,
+    "qa_b_browser_actor": "NOT_TESTED_THIS_DELTA",
+    "proof": "rh-v5-session-restored-20261104.jpg"
+  },
+  "LAST_TECHNICAL_CHECKS_V5": {
+    "account_typecheck": "PASS_EXIT0_FINAL_COLUMN_ADAPTER",
+    "account_lint": "PASS_EXIT0_FINAL_ADAPTER",
+    "vault_tests": "14PASS_ISOLATED_POLICY_ONLY",
+    "vault_typecheck": "PASS_EXIT0",
+    "guard_existing_hash_unchanged": true,
+    "tracked_diff_check": "PASS_EXIT0",
+    "full_build": "NOT_RUN_NOT_GATE",
+    "rh_typecheck": "PASS_EXIT0_BOTH_FORMS_AND_SHARED_HELPER",
+    "rh_lint": {
+      "before_errors": 28,
+      "after_errors": 28,
+      "before_warnings": 3,
+      "after_warnings": 3,
+      "new_findings": 0,
+      "comparison": "rule/severity/leading diagnostic and count; code-frame line shifts excluded; imports/labels only, no hooks changed",
+      "helper_errors": 0
+    },
+    "untracked_source_whitespace": "PASS_NO_TRAILING_SPACES"
+  },
+  "ACCOUNT_V5_REMAINING": {
+    "status": "NOT_READY",
+    "form": "BROWSER_PASS_SCOPED_6_FORMATS",
+    "filter": {
+      "status": "BROWSER_PASS_SCOPED_EMPTY_DATA_CONSUMER",
+      "source": "AccountSubscriptionPage/P6ColumnFilter",
+      "normal_actor": "Founder existing session",
+      "data_rows": 0,
+      "observations": [
+        "Canonical date interval fields present",
+        "01/11/2026 displays and applies ISO2026-11-01",
+        "Reset andEscape close panel and restore trigger focus",
+        "390x844 bounds left158/right382/top532.73/bottom758.07;focusinside",
+        "1280x551 desktop panel also inside viewport",
+        "F5 analytics view remainsselected,normal sessionretained"
+      ],
+      "not_proven": [
+        "distinct-value multi-select on populated Account table",
+        "filter retention during temporary Auth revalidation",
+        "cross-tenant and restricted actor export in browser"
+      ],
+      "capture": "account-v5-column-date-filter-390-20261104.jpg",
+      "console": "Fresh Account tab:0capturedErrors,3existingNextImageavatarwarnings;not an all-routes console gate",
+      "copy": "image copy not validated by empty readText;stillPENDING",
+      "source_hash": "8ffad348fef113b304c5a13bc78d1716320e98f953b4ef09012c782028c96257"
+    },
+    "pending": [
+      "normal restricted actor and export refusal",
+      "populated table and live subscription actions on an authorized synthetic mirror",
+      "filter/draft state after revalidation",
+      "image copy payload",
+      "complete shared-consumer nonregression"
+    ]
+  },
+  "RH_REFERENCE_OPTIONS_V5": {
+    "status": "BROWSER_PASS_SCOPED_NOT_FULL_RESOURCE_WORKFLOW",
+    "consumers": [
+      "HrMemberForm",
+      "HrEmployeeEditForm"
+    ],
+    "references_per_consumer": 5,
+    "source_values_and_ids_unchanged": true,
+    "duplicate_site_before": [
+      "QA canonical reference site",
+      "QA canonical reference site"
+    ],
+    "duplicate_site_after": [
+      "QA canonical reference site · QA-REF-70dc7ffd",
+      "QA canonical reference site · QA-REF-434a6fa9"
+    ],
+    "all_loaded_select_duplicate_labels_after": 0,
+    "placeholders_translated": 8,
+    "create_draft": "Site selected;Continue preserved;explicit Abandon closed;noSave",
+    "edit": "Existing synthetic EMP-000016 loaded;no changes,Save disabled;cancelled",
+    "browser_formats": "1280 dark create,390 dark edit,390 light create;768/1440 not recertified for this delta",
+    "typecheck": "PASS_EXIT0",
+    "lint_no_regression": {
+      "before_errors": 28,
+      "after_errors": 28,
+      "before_warnings": 3,
+      "after_warnings": 3,
+      "new_findings": 0,
+      "comparison": "rule/severity/leading diagnostic and count; code-frame line shifts excluded; imports/labels only, no hooks changed",
+      "helper_errors": 0
+    },
+    "full_business_workflow": "PENDING_PREEXISTING_PROOFS_NOT_REPLAYED",
+    "captures": [
+      "rh-v5-reference-code-create-proven-20261104.jpg",
+      "rh-v5-reference-edit-390-dark-20261104.jpg",
+      "rh-v5-reference-create-390-light-20261104.jpg"
+    ],
+    "source_hashes": {
+      "src/components/hr/HrMemberForm.tsx": "ec9964089aa6f1063bf728cbbc69026f88e12e61315941c0d061de1a732b3037",
+      "src/components/hr/HrEmployeeEditForm.tsx": "a44f8072312437a63076e7373dcce2dbe112e48c44e621dd5d2b0ff3a500512c",
+      "src/lib/p6-ui/referenceOptionLabel.ts": "e6f9ee5a6bb0163bc7733fe85d47c320ada56796c2d5e32658050e9841948de5",
+      "src/components/profile/AccountSubscriptionPage.tsx": "8ffad348fef113b304c5a13bc78d1716320e98f953b4ef09012c782028c96257"
+    }
+  },
+  "V6_RH_FREEZE_TARGET": {
+    "target": "P6ONE_RESOURCES_HR_TRUE_E2E_FREEZE_PASS",
+    "status": "NOT_READY",
+    "do_not_stop_at_sublot": true,
+    "stop_only": "trueapproval/interventionblock orquota",
+    "baseline_index_count": 150,
+    "rh_resources": {
+      "qa-rh-a": 171,
+      "qa-rh-b": 2
+    },
+    "no_auth_mfa_rls_or_remote_mutation": true
+  },
+  "RH_FORM_DRAFT_V6": {
+    "status": "BROWSER_PASS_SCOPED_NOT_RH_FREEZE",
+    "before": "31/02/2026 isolated innewResource:dirtyfalse;Annulerclosedwithoutconfirmation",
+    "after": [
+      "Invaliddate setsformdirtytrue andcannotSave",
+      "Annulerasksconfirmation",
+      "Continuerpreserves31/02/2026",
+      "Workflowsectionchange asksconfirmation;Continuerkeepscontractsection",
+      "Abandonsection change clearsinvaliddraft;returncontractfieldempty,dirtyfalse",
+      "Editparttimefixture:Fermer andEscapebothask;Continuerpreservesdate;Abandoncloses"
+    ],
+    "existing_fixture": "EMP-000021;activity32%,weekly12h;noSaveclicked",
+    "context_payload": "field-id/invalid boolean/reset epoch only;no draft values or authorization",
+    "types": "PASS_EXIT0",
+    "lint": "7sources0errors0warnings",
+    "tests": "4canonical date parser/draft reset tests PASS afterimpactingdelta",
+    "authguard_unchanged": true,
+    "capture_qualification": "First1440x557popupimage NOTviewportproof;explicit clip full1440x900 usedsubsequently",
+    "captures": [
+      "rh-v6-contract-cleared-1440-light-20261104.jpg"
+    ],
+    "pending": [
+      "768/390additional contexts",
+      "Staffingneed/assignmentactualconsumer",
+      "Commerce/Projet/Qualitésample",
+      "F5withunsavedinvaliddraftnormaldialog"
+    ]
+  },
+  "RH_CONTRACT_PREVIEW_V6": {
+    "status": "BROWSER_PASS_SCOPED_UNSAVED_CONTRACT_PREVIEW",
+    "unknown": "No salary/rate:one preciseinputinstruction,not7unknowncards",
+    "missing_currency": "Explicit0sourcewithoutcurrencyaskschoosecurrency;noimplicitEUR",
+    "zero": "Explicit0+EURshowsannual/monthly0.00EUR;unknowncharges/hourlybasesremainunknown",
+    "mutations": "NoSave;draft explicitly abandoned",
+    "engine": "Existing calculationsunchanged;not apositiveFXproof",
+    "capture": "rh-v6-explicit-zero-contract-preview-1440-light-20261104.jpg"
+  },
+  "LAST_TECHNICAL_CHECKS_V6": {
+    "typecheck": "PASStargetedallaffectedforms/sharedscope",
+    "date_tests": 4,
+    "scope_lint": "0errors0warnings7sources",
+    "legacy_forms_lint": "28errors3warningsbaseline;finalcomparisonpendingaftercontexts",
+    "build": "NOT_RUNbeforefinalgate",
+    "diff": "PENDINGsublotcompletion"
+  },
+  "LAST_COMPLETED_ACTION": "RH_V7_FORMS_REFERENCE_SCOPE_AND_SECONDARY_SUBMIT_SCOPED",
+  "FOUNDER_V7": {
+    "directive": "P6ONE_FOUNDER_DIRECTIVE_V7_20261104.md",
+    "composition_contract": "P6ONE_GOLDEN_COMPONENT_CONTRACT.md#v7",
+    "golden_design_freeze": "NOT_READY_ADOPTION_PENDING",
+    "help": "TWO_PHASE_STRUCTURE_IN_EXISTING_CONTRACT",
+    "on_demand_analytics": "DESIGN_ONLY_NOT_IMPLEMENTED_NO_ENTITLEMENT_CHANGE",
+    "no_mass_refactoring": true
+  },
+  "RH_V7_FORMS": {
+    "date": "2026-11-04",
+    "status": "BROWSER_PASS_SCOPED_NOT_FREEZE",
+    "actor": "Existing QA RH writer / QA A, normal session",
+    "browser": "In-app browser; Chrome debugger detached. Native window capture mismatched target, no native inputs performed.",
+    "mutations": false,
+    "observations": {
+      "decision_form": [
+        "Empty reason: confirm disabled",
+        "Reason draft + Annuler: discard confirmation",
+        "Continue retains reason",
+        "Escape asks confirmation",
+        "Abandon closes; no command submitted",
+        "Keyboard Tab from reason reaches Annuler inside drawer",
+        "Expand preserves draft",
+        "Six viewport/theme frames captured and verified"
+      ],
+      "secondary_submission": {
+        "before": "Invalid 31/02/2026 left Save draft enabled while Submit disabled",
+        "after": "Both disabled, same explanatory title; no request submitted",
+        "inline_error": "Date invalide (jj/mm/aaaa).",
+        "aria_invalid": "true",
+        "aria_describedby": "Existing message connected to field",
+        "source_preserved": "After explicit discard, original draft remains 03/11/2026–03/11/2026"
+      },
+      "scope": [
+        "Initially closed",
+        "Open, search 9b80a084 gives one row",
+        "Collapse keeps one filtered row",
+        "Reset while closed restores four requests and retains visible Reset focus",
+        "F5 returns scope closed and Writer QA A"
+      ],
+      "references": [
+        "Group labels and consumer names FR in all eleven mapping rows",
+        "Exception date rendered 24/10/2026 in both code/date and date column",
+        "Calendar relation uses existing QA explicit calendar / QA-CAL-14c92a15, no raw UUID",
+        "Existing record shows modification 24/10/2026 08:09 UTC and date 24/10/2026; dirty false, Save disabled",
+        "Isolated invalid date + category change asks; Continue preserves value; Abandon switches category; return clears date and dirty false"
+      ],
+      "onboarding": [
+        "New plan isolated invalid date + change to step matrix asks",
+        "Continue retains 31/02/2026 and dirty true",
+        "Annuler / explicit Abandon closes without saving"
+      ],
+      "f5_invalid_draft": "Reload requested; existing form and invalid text remained, getJsDialog returned undefined. Native warning was not observed; this case is not certified."
+    },
+    "technical": {
+      "typecheck": "PASS_EXIT0_76887",
+      "lint": {
+        "frames": {
+          "errors_before": 0,
+          "errors_after": 0,
+          "warnings_after": 0,
+          "new_findings": 0
+        },
+        "references": {
+          "errors_before": 3,
+          "errors_after": 3,
+          "warnings_after": 3,
+          "new_findings": 0
+        },
+        "legacy_forms": {
+          "errors_before": 28,
+          "errors_after": 28,
+          "warnings_after": 3,
+          "new_findings": 0
+        },
+        "submission_and_date": {
+          "files": 3,
+          "errors": 0,
+          "warnings": 0
+        }
+      },
+      "diff_check": "PASS_TARGETED_TRACKED_SCOPE",
+      "golden_gate": "5_PASS_1_FAIL_3_ACCOUNT_FINDINGS_EXISTING_SOURCE_UNCHANGED",
+      "full_build": "NOT_RUN_NOT_GATE"
+    },
+    "files": {
+      "src/components/hr/HrAbsencesPage.tsx": "cad15e879c203df75f289d2a1be9edb6e20643b5920ce6ec79504dfc200ff938",
+      "src/components/hr/ResourceReferenceEditor.tsx": "3686f0ddbef65133e0def3083b457bbbf5fc8a359a448a94d342ae73e73eefc3",
+      "src/components/hr/ResourceStaffingAssignments.tsx": "049673e8724e674e586a8142565dfb3e022907af68c85e267f333d71bc817297",
+      "src/components/hr/ResourceFormShell.tsx": "432215e85bf1078d1c79f9db23a2e20d30f64f2b6aad4673fdd2b80ae5cfd35e",
+      "src/components/hr/HrCanonicalAbsenceForm.tsx": "d4f1ba5445a74f87350401842db66e0aa7b7f30dd63fdaeee53c7e8c5aecb077",
+      "src/components/p6/P6DateInput.tsx": "c1ea39e17b645dc96e47e24144f4b7c0a7bcdd8e3c379c2dc1a9e3228a3c5f41",
+      "src/components/golden/GoldenPage.tsx": "8694fc36735d168f51bb1eacd18e9a57f910d24b59e69eeca741a194ffbdddb6",
+      "src/lib/hr/resourceReferences.ts": "1535a0752d71c05607fd6391b6b762bcb184fc2b2808f70160955a8a3562223a",
+      "src/app/[orgId]/(protected)/rh/architecture/page.tsx": "7a6de53ecee2892737c07c5c37e9ab323dabfd9de7a1df6e67713ab16b84f33b"
+    },
+    "captures": {
+      "date": "2026-11-04",
+      "browser": "Authorized in-app browser, not Chrome",
+      "captures": [
+        {
+          "file": "rh-v7-absence-form-390-light-20261104.jpg",
+          "size": [
+            390,
+            844
+          ],
+          "theme_observed": "light",
+          "sha256": "ed4e718aa6d030b818b6884367c985534979fab788b68be708ed535aa52219e5"
+        },
+        {
+          "file": "rh-v7-absence-form-390-dark-20261104.jpg",
+          "size": [
+            390,
+            844
+          ],
+          "theme_observed": "dark",
+          "sha256": "241a98e1643c4dca5b47efbe431d96df422a5f6cf080bfcb9f62037564d1d1d4"
+        },
+        {
+          "file": "rh-v7-absence-form-768-light-20261104.jpg",
+          "size": [
+            768,
+            1024
+          ],
+          "theme_observed": "light",
+          "sha256": "1f89ad675d16f9b41a3786cc3066869f87ec8526897ae47cdaf05046292bd11a"
+        },
+        {
+          "file": "rh-v7-absence-form-768-dark-20261104.jpg",
+          "size": [
+            768,
+            1024
+          ],
+          "theme_observed": "dark",
+          "sha256": "3b0169fcc15952494df503c3b656989fcbd1ac2004cd73632307fb1406a400f4"
+        },
+        {
+          "file": "rh-v7-absence-form-1440-light-confirmed-20261104.jpg",
+          "size": [
+            1440,
+            900
+          ],
+          "theme_observed": "light",
+          "sha256": "3f84a2742351a7cc3a7f71687caae36d28c059cd9c51ee6cce5af00a9fcd0c6d"
+        },
+        {
+          "file": "rh-v7-absence-form-1440-dark-20261104.jpg",
+          "size": [
+            1440,
+            900
+          ],
+          "theme_observed": "dark",
+          "sha256": "881be3c51945cc4a4b502ee96076bd72feed53d6dda6aaba855d5f36eaf09c80"
+        }
+      ],
+      "excluded": [
+        {
+          "file": "rh-v7-absence-form-1440-light-20261104.jpg",
+          "actual_size": [
+            675,
+            900
+          ],
+          "reason": "Screenshot preceded viewport repaint; not resolution proof."
+        }
+      ],
+      "scope": "Decision form frame only, not whole Absences route or all workflows."
+    },
+    "remaining": [
+      "Native F5 warning with dirty invalid field",
+      "All remaining real form consumers and normal restricted actor",
+      "Commerce/Project/Quality shared consumer sample",
+      "Full route Golden/security/business gates",
+      "Positive governed FX configuration and Time UI loader"
+    ],
+    "rh_freeze": "NOT_READY"
+  },
+  "FX_V7_APPROVAL": {
+    "date": "2026-11-04",
+    "status": "PREPARED_NOT_EXECUTED_NOT_TECH_PASS",
+    "target": "p6one_resources_hr_20261022",
+    "organization_id": "5a3e8c33-7ac5-571f-a50f-921f2ac98398",
+    "plan_id": "51be1a44-9e0e-55e9-98d0-473fe7266e68",
+    "version_id": "aa5ee8c0-3bad-55ab-85a5-2b99246cb276",
+    "subscription_id": "3143aac8-0b1c-546e-96b1-2bd38687a651",
+    "actors": {
+      "writer": "62d5bd53-d833-47dd-b26b-14fe24255da1",
+      "reader": "30046725-6480-4888-a65a-bbaea53bfc1d",
+      "independent_approver": "fecd9eac-0299-48c5-8bbd-c1b7b7e4ea6b"
+    },
+    "files": {
+      "fx-v7-isolated-tenant-forward-20261104.sql": "409859c16b93b19a9fc223cd3483dfc4323baaa438c4d4a30d3e408092035940",
+      "fx-v7-isolated-tenant-rollback-20261104.sql": "0c007d3b17395d25fb11ba03b167c0e5f99c8d55b534cd981b737c708a2572a5"
+    },
+    "prerequisite_schema": "supabase/migrations/20261029192008_p6one_resources_hr_shared_money_configuration.sql",
+    "schema_sha256": "536377c1b620f05564c36fb0129685cb66bd1d83b5666f6acb11d6d8653b0f69",
+    "preflight": "PENDING_GO; rollback/idempotence/old-row fingerprints must pass before persistent application",
+    "no_auth_user_or_credential_creation": true,
+    "no_existing_tenant_role_or_plan_update": true,
+    "window_hours": 8,
+    "new_seed_rows": {
+      "organizations": 1,
+      "plans": 1,
+      "versions": 1,
+      "subscriptions": 1,
+      "entitlements": 3,
+      "memberships": 3,
+      "deny_grants": 15
+    },
+    "rates_applied": false,
+    "ui_loader_still_pending": true,
+    "authorization": "GO_RECEIVED_CONDITIONAL_20261104_PREFLIGHT_FAILED_NO_PERSISTENCE"
+  },
+  "LAST_TECHNICAL_CHECKS_V7": {
+    "typecheck": "PASS_EXIT0_76887",
+    "lint": {
+      "frames": {
+        "errors_before": 0,
+        "errors_after": 0,
+        "warnings_after": 0,
+        "new_findings": 0
+      },
+      "references": {
+        "errors_before": 3,
+        "errors_after": 3,
+        "warnings_after": 3,
+        "new_findings": 0
+      },
+      "legacy_forms": {
+        "errors_before": 28,
+        "errors_after": 28,
+        "warnings_after": 3,
+        "new_findings": 0
+      },
+      "submission_and_date": {
+        "files": 3,
+        "errors": 0,
+        "warnings": 0
+      }
+    },
+    "diff_check": "PASS_TARGETED_TRACKED_SCOPE",
+    "golden_gate": "5_PASS_1_FAIL_3_ACCOUNT_FINDINGS_EXISTING_SOURCE_UNCHANGED",
+    "full_build": "NOT_RUN_NOT_GATE"
+  },
+  "FX_GO_RECEIVED": true,
+  "FX_PREFLIGHT_STATUS": "PASS_NATIVE_TRANSACTION_ONLY",
+  "FX_APPLIED_STATUS": "NOT_APPLIED_VERIFIED_SCHEMA_AND_TENANT_ABSENT",
+  "FX_E2E_STATUS": "PENDING",
+  "FX_SCHEMA_STATUS": "ABSENT",
+  "FX_PERMISSIONS_STATUS": "STRUCTURAL_ACL_RLS_PASS_AUTHENTICATED_E2E_PENDING",
+  "FX_ROLLBACK_STATUS": "PASS_NATIVE_FAIL_LEGACY_EXPLICIT_DELETE",
+  "FX_HISTORICAL_INTEGRITY": "87_TABLES_SECURITY_AUDIT_TRIGGER_UNCHANGED_QA_171_2",
+  "GOLDEN_STATUS": "NOT_READY",
+  "DEMO_360_STATUS": "NOT_READY",
+  "RH_V7_FOLLOWUP": {
+    "date": "2026-11-04",
+    "status": "BROWSER_PASS_SCOPED_NOT_FREEZE",
+    "browser": "Authorized in-app browser / Writer QA A",
+    "no_business_mutation": true,
+    "scope_reset": {
+      "before": "31/02/2026 remained visible after Reset although table reset",
+      "after": {
+        "visible_value": "",
+        "aria_invalid": null,
+        "inline_errors": 0,
+        "focus": "Recherche",
+        "scope_still_open": true,
+        "valid_period_filtered_rows": 2,
+        "after_reset_rows": 4
+      },
+      "implementation": "Only filter-control editing subtree remounts on explicit Reset. No page or dataset remount."
+    },
+    "recruitment": {
+      "homonyms": "Two identical need titles distinguished using unique prefixes of existing ids, in form and scope filter. No new business code.",
+      "selected_id_preserved": "04eefd39-5048-40f5-857c-a9fd38a87670",
+      "option_counts": {
+        "form_labels_unique": 4,
+        "scope_labels_unique": 6
+      },
+      "page_order": "Header, four KPI, collapsed scope, Espace Recrutement, content. Existing route subnavigation still inside header adapter; universal composition not certified.",
+      "kpi_descriptions": "Shortened without changing measures.",
+      "followup_dates": "Arrival/probation display formatted FR; real populated record history still requires targeted observation."
+    },
+    "consumers": {
+      "review": "Isolated invalid review date, section change asks; Continue retains; Abandon changes section and return clears date/dirty. No Save.",
+      "recruitment_need": "Title draft retained across Fiche/Action; Annuler asks, Abandon closes.",
+      "application": "Invalid availability date blocks section switch pending confirmation; Continue preserves; explicit Abandon closes.",
+      "skill_catalogue": "Empty Save disabled; code draft protected at Annuler/Fermer, Continue retains, Abandon closes. No skill created.",
+      "skill_validation": "Invalid validity date protected at Annuler/Fermer; Continue retains, validation disabled. No approval executed."
+    },
+    "technical": {
+      "reference_option_tests": 4,
+      "typecheck": "PASS_EXIT0_95212",
+      "lint_final_five_files": "PASS_EXIT0_35935",
+      "targeted_diff": "PASS_EXIT0",
+      "global_build": "NOT_RUN",
+      "old_date_parser_tests": "Preserved, not replayed without parser delta."
+    },
+    "remaining": [
+      "Normal restricted actor and complete form/browser gates",
+      "Shared consumers outside RH: in-app Founder3000 reaches normal login, no session invented",
+      "Native F5 warning and APP_EXPANDED filter Reset",
+      "New recruitment layout all viewports/themes",
+      "Universal Page Shell adoption",
+      "Positive governed FX"
+    ],
+    "files": {
+      "src/components/golden/GoldenPage.tsx": "9575be0c2c632d32441767cc7d91a723091685392ea75ea13059441e71b3ade5",
+      "src/lib/p6-ui/referenceOptionLabel.ts": "ce3892b90b343593495a8f771feb5e6ea181c434afd19b4cbb8230442c36d19c",
+      "src/components/hr/ResourceRecruitmentEditor.tsx": "be5b9e7df45c3b2dbcc77f85953e26396c91c186a97576c8101cd1910d66dcdd",
+      "src/components/hr/ResourceRecruitmentPage.tsx": "5d9304ba202ffa296b1f1786d35e204bff68cb78274b0c63ab03b3e2f4246119",
+      "tests/golden-ui-convergence/reference-options.test.ts": "dd048bbf13e96539fad063f97c793150f09343927f3eb25cf868ff248221b6cc"
+    },
+    "captures": [
+      "rh-v7-scope-date-reset-1440-light-20261104.jpg",
+      "rh-v7-recruitment-order-1440-light-20261104.jpg",
+      "rh-v7-recruitment-options-1440-light-20261104.jpg"
+    ],
+    "existing_single_reference_label_unchanged": true
+  },
+  "BROWSER_QUOTA_INTERRUPTION": {
+    "action": "Reset viewport and preserve RH tab",
+    "executed": false,
+    "reason": "Automatic approval review could not complete because usage limit was reached. No unsafe-action verdict; no workaround used.",
+    "handoff_mark_confirmed": false,
+    "viewport_reset_confirmed": false
+  },
+  "FX_V8_STATUS": "NATIVE_PREFLIGHT_PASS_PERSISTENCE_BLOCKED_POST_COMMIT_RECOVERY",
+  "FX_ROLLBACK_BLOCKER": "RH_AUDIT_IMMUTABLE_ON_ORGANIZATIONS_DELETE_CASCADE",
+  "FX_GO_REQUIRED": true,
+  "DEMO_STATUS": "NOT_READY",
+  "FX_V9_CANDIDATE_STATUS": {
+    "status": "BLOCKED_SPECIFIC_GO_FOR_ROLLED_BACK_TEST",
+    "file": "docs/p6one-v18/candidates/fx-v9-quarantine-20261110.sql",
+    "sha256": "86116b2a21a746e663aa1bc9c51085d4316b88ffd76f29f3cab5659d3dfe79ee",
+    "persistent_execute": false,
+    "review_rejection": "Risk of persistent revocation from embedded COMMIT and no scoped V9 GO"
+  },
+  "V9_GATES_OPEN": [
+    "BUSINESS",
+    "GOLDEN",
+    "BROWSER_COMPLETE",
+    "SECURITY",
+    "TENANT",
+    "RLS_RUNTIME",
+    "PERMISSIONS",
+    "AUDIT_E2E",
+    "TRANSACTIONS_E2E",
+    "CROSS_MODULE",
+    "FX_POSITIVE",
+    "RESPONSIVE_COMPLETE",
+    "LIGHT_DARK_COMPLETE",
+    "FR_COMPLETE",
+    "F5_COMPLETE",
+    "EXPORT",
+    "TYPECHECK_GLOBAL",
+    "BUILD",
+    "LINT_GLOBAL_NO_REGRESSION",
+    "DIFF_CHECK_GLOBAL"
+  ],
+  "V9_PROOFS": {
+    "native": {
+      "date": "2026-11-10",
+      "target": "p6one_resources_hr_20261022",
+      "verdict": "NATIVE_TRANSACTION_ROLLBACK_PASS",
+      "tables": 87,
+      "candidate_hashes": {
+        "schema": "536377c1b620f05564c36fb0129685cb66bd1d83b5666f6acb11d6d8653b0f69",
+        "forward": "9a2ea31ee0522a4570f15d5fe30685e04181778ca844a01bd4e64d14876d3e62",
+        "rollback": "0c007d3b17395d25fb11ba03b167c0e5f99c8d55b534cd981b737c708a2572a5"
+      },
+      "seed_idempotence": "PASS",
+      "acl_and_rls_structure": "PASS",
+      "historical_data_security_and_audit_trigger": "UNCHANGED",
+      "direct_org_cascade_relations": [
+        "canonical_access_grants",
+        "external_organizations",
+        "hr_absence_approvals",
+        "hr_absence_balances",
+        "hr_absence_entitlement_rules",
+        "hr_absence_requests",
+        "hr_absence_types",
+        "hr_audit_logs",
+        "hr_contract_types",
+        "hr_departments",
+        "hr_employee_contracts",
+        "hr_employees",
+        "hr_employee_sequences",
+        "hr_employee_skills",
+        "hr_employer_charge_profiles",
+        "hr_functions",
+        "hr_holiday_calendars",
+        "hr_holidays",
+        "hr_job_families",
+        "hr_jobs",
+        "hr_onboarding_plans",
+        "hr_review_cycles",
+        "hr_review_items",
+        "hr_settings",
+        "hr_sites",
+        "hr_skill_catalog",
+        "hr_skill_domains",
+        "hr_skills",
+        "hr_time_activity_entries",
+        "hr_work_schedules",
+        "organization_members",
+        "platform_access_grants",
+        "platform_ai_agents",
+        "platform_document_catalog",
+        "project_clients",
+        "project_portfolios",
+        "project_programs",
+        "project_projects",
+        "projects",
+        "project_staffing_assignments",
+        "project_staffing_audit_events",
+        "project_staffing_needs",
+        "project_staffing_need_skills",
+        "project_tasks",
+        "project_time_entries",
+        "project_work_packages"
+      ],
+      "qa_resource_counts": [
+        "171",
+        "2"
+      ],
+      "schema_and_tenant_after_transaction": "ABSENT",
+      "post_commit_recovery": "PENDING_REVIEW",
+      "authenticated_fx_e2e": "PENDING",
+      "persistent_apply": false
+    },
+    "browser_receipt": "rh-v9-shell-browser-receipt-20261110.json",
+    "source_hashes": {
+      "src/components/p6/P6Primitives.tsx": "9013894860958c259032d1d06aff4c768279fbbb0184440bf5b5a1fa91236a4a",
+      "src/components/hr/HrTalentModulePage.tsx": "09ce4acb678bc842c27b9a8d2a756ba7352c3fc63096556d6742774a5ea10784"
+    },
+    "typecheck": "PASS_SCOPED",
+    "lint": "12_PREEXISTING_0_NEW",
+    "diff_check": "PASS_SCOPED",
+    "followup": {
+      "page_shell_receipt": "rh-v9-parcours-browser-receipt-20261110.json",
+      "staffing_receipt": "rh-v9-staffing-browser-receipt-20261110.json",
+      "typecheck": "PASS_SCOPED",
+      "lint": "0_NEW",
+      "diff_check": "PASS_SCOPED",
+      "files": {
+        "src/components/hr/ResourceRecruitmentPage.tsx": "d9822a01b589052be69725e81e9917aae7a2c3972b09d7b5e4825c196e58e89a",
+        "src/components/hr/HrOnboardingPage.tsx": "da993d9e9949c50eaaa916177aed42e6af97fa70a5fa8557c208f9dd14e5d724",
+        "src/components/hr/ResourceStaffingNeeds.tsx": "59d4adbf782096b734913b516d83ee3a0c9c496ce40b4ba592d11fe60e2a6aa7"
+      }
+    }
+  },
+  "FX_V7_STOP_RECEIPT_ARCHIVED": {
+    "date": "2026-11-04",
+    "go_received": true,
+    "go_user_reported_time": "04/11/2026 11:25 Europe/Paris",
+    "go_scope": "Exact V7 schema and seed, local only, conditional preflight. Not transferable to V8.",
+    "target": "p6one_resources_hr_20261022",
+    "local_identity": "Docker Desktop npipe, exact p6one.rh.target label and current_database verified",
+    "preflight": "FAIL",
+    "error": "canonical_access_grants_permission_key_fkey: EXPORT is absent from canonical_permission_registry",
+    "canonical_permissions": [
+      "READ",
+      "WRITE",
+      "VALIDATE",
+      "APPROVE",
+      "SHARE",
+      "ADMIN"
+    ],
+    "applied": "NOT_APPLIED_VERIFIED",
+    "schema": "ABSENT",
+    "qa_fx_tenant": "ABSENT",
+    "qa_a_resources": 171,
+    "qa_b_resources": 2,
+    "rollback": "Transaction aborted; schema and tenant absence verified. Manual seed rollback/idempotence stages not reached.",
+    "idempotence": "NOT_REACHED",
+    "permissions": "FAIL_CANDIDATE_NONCANONICAL_EXPORT",
+    "positive_e2e": "PENDING",
+    "negative_e2e": "PENDING_NORMAL_ACTORS",
+    "historical_integrity": "Counts 171/2 confirmed; initial failed-run hash baseline was not persisted. Current post-failure baseline saved explicitly.",
+    "candidate_hashes": {
+      "supabase/migrations/20261029192008_p6one_resources_hr_shared_money_configuration.sql": "536377c1b620f05564c36fb0129685cb66bd1d83b5666f6acb11d6d8653b0f69",
+      "docs/p6one-v18/candidates/fx-v7-isolated-tenant-forward-20261104.sql": "409859c16b93b19a9fc223cd3483dfc4323baaa438c4d4a30d3e408092035940",
+      "docs/p6one-v18/candidates/fx-v8-isolated-tenant-forward-20261104.sql": "9a2ea31ee0522a4570f15d5fe30685e04181778ca844a01bd4e64d14876d3e62",
+      "docs/p6one-v18/candidates/fx-v7-isolated-tenant-rollback-20261104.sql": "0c007d3b17395d25fb11ba03b167c0e5f99c8d55b534cd981b737c708a2572a5"
+    },
+    "v8_candidate": "PREPARED_NOT_EXECUTED_AWAITING_NEW_EXACT_GO",
+    "no_partial_schema_install": true,
+    "no_auth_mfa_jwt_or_historical_rights_change": true
+  },
+  "FX_V8_STOP_RECEIPT": {
+    "date": "2026-11-04",
+    "go_v8_received": true,
+    "target": "p6one_resources_hr_20261022",
+    "preflight": "FAIL_ROLLBACK_RH_AUDIT_IMMUTABLE",
+    "persistent_apply": false,
+    "schema_after": "ABSENT",
+    "tenant_after": "ABSENT_VERIFIED_SQL",
+    "historical_tables_checked": 87,
+    "historical_table_differences": [],
+    "historical_security_unchanged": true,
+    "qa_resources": [
+      171,
+      2
+    ],
+    "cause": "Seed rollback DELETE organizations cascades to hr_audit_logs; immutable BEFORE DELETE FOR EACH STATEMENT trigger rejects even when no audit row belongs to new tenant.",
+    "constraints_preserved": [
+      "No trigger disabled",
+      "No audit row deleted or altered",
+      "No schema-only application",
+      "No Auth/JWT/MFA/remote/NOVA/QA3002 mutation"
+    ],
+    "idempotence": "NOT_SEPARATELY_CERTIFIED_IN_INTERRUPTED_RUN",
+    "rollback_exact": "FAIL_MANUAL_SEED_UNDO",
+    "outer_transaction_rollback": "PASS_SCHEMA_AND_DATA_ABSENT",
+    "normal_actor_fx_e2e": "PENDING_NO_INSTALLED_SCHEMA",
+    "next_fx": "STOP V8 candidate. Prepare a reversible strategy for review without weakening audit or executing a new migration. Continue independent RH."
+  },
+  "V10": {
+    "FILES_CHANGED": [
+      "src/lib/hr/resourceSourceCompatibility.ts",
+      "src/lib/hr/resourceStaffingData.ts",
+      "src/lib/projects/resourceWorkloadEngine.ts",
+      "src/components/hr/ResourceStaffingNeeds.tsx",
+      "src/components/hr/HrTimeActivitiesPage.tsx",
+      "src/components/hr/HrTalentModulePage.tsx",
+      "src/app/[orgId]/(protected)/rh/charge/page.tsx",
+      "src/components/projects/ProjectManagementPage.tsx",
+      "tests/resources-hr/resource-source-compatibility.test.ts",
+      "tests/resources-hr/resource-workload.test.ts"
+    ],
+    "FOUNDER_BROWSER": "SCOPED_RH_READ_RENDER_AND_QUALITY_ORDER_OBSERVED",
+    "RH_QA_BROWSER": "PENDING_POST_DELTA",
+    "P0_A": "BROWSER_PASS_SCOPED_READ_RENDER",
+    "P0_B": "QUALITY_ORDER_BROWSER_PASS_SCOPED_HELP_RECHECK_PENDING",
+    "TYPECHECK": "aucune erreur dans le delta, typecheck global en échec sur le champ status absent d’une fixture Projet préexistante",
+    "FX_V9": "SUSPENDED_NO_SQL_EXECUTED",
+    "RH_FREEZE": "NOT_READY",
+    "L12": "NOT_READY"
+  },
+  "V10_3": {
+    "MATRIX": "P6ONE_ALL_ROUTES_GOLDEN_ACCEPTANCE_MATRIX.csv",
+    "ROUTES": 105,
+    "SUBVIEWS": 125,
+    "STATIC_FORM_CANDIDATES": 106,
+    "STATIC_ACTION_SURFACES": 137,
+    "STATUS": "INVENTORY_SOURCE_STARTED_FULL_BROWSER_RECIPE_PENDING",
+    "FILES_CHANGED": [
+      "src/components/hr/ResourceFormShell.tsx",
+      "src/app/[orgId]/(protected)/rh/ressources/page.tsx"
+    ],
+    "DIRECT_RESOURCE_FORM_SHELL_CONSUMERS": 13,
+    "TESTS": "3 contract form validation tests PASS",
+    "LINT": "0 nouveau diagnostic sur 12 fichiers, 23 diagnostics historiques",
+    "BROWSER": "SCOPED_FOUNDER_AND_QA_RESOURCE_STAFFING",
+    "LOCAL_REPRISE_PROOF": "RH_V10_3_LOCAL_RESOURCE_WRITE_AND_GOLDEN",
+    "QUALITY_HELP_F5_PROOF": "FOUNDER_V10_3_QUALITY_HELP_F5"
+  },
+  "V16": {
+    "MATRIX_ROUTE_VERDICTS": {
+      "NOT_READY": 80,
+      "PARTIAL": 24,
+      "BLOCKED": 1
+    },
+    "MATRIX_LINE_VERDICTS": {
+      "NOT_READY": 80,
+      "PARTIAL": 44,
+      "BLOCKED": 1
+    },
+    "TARGETED_TESTS_PASS": 33,
+    "TYPECHECK": "PASS",
+    "GIT_DIFF_CHECK": "PASS",
+    "SCOPED_ROUTE_LOADS": 4,
+    "WRITER_CREATION_E2E_PASS": 2,
+    "PROOFS": [
+      "V16_STAFFING_NEED_WRITER_E2E",
+      "V16_STAFFING_ASSIGNMENT_WRITER_E2E",
+      "V16_STAFFING_SCOPE_CHART_SCOPED",
+      "V16_ABSENCES_GOLDEN_SCOPED",
+      "V16_QUALITY_ACTION_PROJECT_BLOCKED",
+      "V16_FINANCE_OVERVIEW_GOLDEN_SCOPED"
+    ],
+    "BLOCKERS": [
+      "QUALITY_PROJECT_DENIED_ATLAS",
+      "QA_READER_AND_APPROVER_PENDING",
+      "DEMO_RUNTIME_CONFIG_AND_SIGNING_KEYS_ABSENT",
+      "AI_CONVERSATIONAL_PROVIDER_NOT_CONNECTED"
+    ]
+  },
+  "V17": {
+    "MATRIX_ROUTE_VERDICTS": {
+      "NOT_READY": 80,
+      "PARTIAL": 24,
+      "BLOCKED": 1
+    },
+    "MATRIX_LINE_VERDICTS": {
+      "NOT_READY": 80,
+      "PARTIAL": 44,
+      "BLOCKED": 1
+    },
+    "SCOPED_ROUTE_LOADS": 13,
+    "FORM_OPEN_NO_WRITE": 2,
+    "TARGETED_TESTS_PASS": 42,
+    "TYPECHECK": "PASS",
+    "DEMO_SYNTAX_CHECK": "PASS",
+    "WRITER_E2E_V16_PRESERVED": 2,
+    "WRITER_E2E_V17_NEW": 0,
+    "FILES_CHANGED": [
+      "src/app/[orgId]/(protected)/rh/charge/page.tsx",
+      "src/components/hr/ResourceWorkloadPlot.tsx",
+      "src/lib/hr/resourceWorkloadChart.ts",
+      "src/app/api/organizations/[orgId]/projects/[id]/quality/route.ts",
+      "src/components/quality/CanonicalQualityRecordForm.tsx",
+      "src/lib/business/qualityRecords.ts",
+      "src/components/finance/FinanceOperationsPage.tsx",
+      "src/components/platform/DocumentToolsPage.tsx",
+      "src/components/platform/P6AssistantPreparation.tsx",
+      "src/components/pilotage/PilotageModulePage.tsx",
+      "src/lib/business/deliveryDate.ts",
+      "scripts/p6one-demo360-documents-fixture.mjs",
+      "scripts/p6one-demo360-seed-state.mjs",
+      "tests/business-completion/demo360-seed-state.test.ts",
+      "tests/business-completion/quality-records.test.ts",
+      "tests/business-completion/pilotage-financial-summary.test.ts",
+      "tests/resources-hr/resource-workload-delta-view.test.ts",
+      "src/lib/business/financeExpenses.ts",
+      "tests/business-completion/finance-expenses.test.ts"
+    ],
+    "PROOFS": [
+      "V17_QA_WRITER_ABSENCE_APPROVER_PENDING",
+      "V17_STAFFING_CHART_SCOPED",
+      "V17_QUALITY_ATLAS_PROJECTION_MISSING",
+      "V17_FINANCE_FIVE_VIEWS_SCOPED",
+      "V17_GED_LIBRARY_SCOPED",
+      "V17_PILOTAGE_REPORTS_OBJECTIVES_SCOPED",
+      "V17_AI_ASSISTANT_PREPARATION_SCOPED",
+      "V17_COMPETENCES_RADAR_FOUNDER_SCOPED",
+      "V17_DEMO_LOCAL_SEED_RESUME_TECH"
+    ],
+    "BLOCKERS": [
+      "QA_PLATFORM_APPROVER_SESSION_MISSING",
+      "QA_APPLICABLE_ABSENCE_JUSTIFICATION_TYPE_UNPROVEN",
+      "QUALITY_PROJECT_PROJECTION_MISSING_ON_FOUNDER",
+      "AI_PROVIDER_POLICY_AND_QUOTA_NOT_WIRED",
+      "DEMO_RUNTIME_CONFIG_AND_EXISTING_SIGNING_KEYS_MISSING"
+    ],
+    "PREVIOUS_AUTOMATIC_REVIEW": "Quota jusqu’à 13:15. Commande de vérification Docker et ports initialement non exécutée, nouvelle vérification approuvée après expiration."
+  },
+  "V18": {
+    "MATRIX_ROUTE_VERDICTS": {
+      "NOT_READY": 80,
+      "PARTIAL": 24,
+      "BLOCKED": 1
+    },
+    "MATRIX_LINE_VERDICTS": {
+      "NOT_READY": 80,
+      "PARTIAL": 44,
+      "BLOCKED": 1
+    },
+    "SCOPED_ROUTE_LOADS": 12,
+    "ACTIONS_TESTED": 29,
+    "FORM_OPEN_NO_WRITE": 7,
+    "NEW_E2E_PASS": 0,
+    "TARGETED_TESTS_PASS": 57,
+    "TYPECHECK": "PASS",
+    "GIT_DIFF_CHECK": "PASS",
+    "FILES_CHANGED": [
+      "src/components/finance/FinanceOperationsPage.tsx",
+      "src/lib/hr/resourceAbsencePresentation.ts",
+      "src/components/hr/HrCanonicalAbsenceForm.tsx",
+      "tests/resources-hr/resource-absence-presentation.test.ts",
+      "src/lib/hr/resourceSkillRadar.ts",
+      "src/components/hr/ResourceSkillRadarPanel.tsx",
+      "tests/resources-hr/resource-skill-radar.test.ts",
+      "scripts/p6one-demo360-documents-fixture.mjs",
+      "scripts/p6one-demo360-seed-state.mjs",
+      "tests/business-completion/demo360-seed-state.test.ts",
+      "src/lib/business/qualityRecords.ts",
+      "src/app/api/organizations/[orgId]/projects/[id]/quality/route.ts",
+      "src/components/quality/CanonicalQualityRecordForm.tsx",
+      "tests/business-completion/quality-records.test.ts",
+      "src/components/platform/DocumentToolsPage.tsx",
+      "src/lib/business/documentReferences.ts",
+      "tests/business-completion/document-export-authority.test.ts",
+      "src/components/pilotage/PilotageModulePage.tsx",
+      "src/lib/pilotage/sourceCoverage.ts",
+      "tests/business-completion/pilotage-financial-summary.test.ts",
+      "src/lib/server/subscription/aiExecutionCore.ts",
+      "src/lib/server/subscription/aiCostControl.ts",
+      "tests/v18-lot5/economics.test.ts",
+      "docs/p6one-v18/candidates/P6ONE_V18_ATLAS_QUALITY_READ_PROJECTIONS_DRY_RUN.sql"
+    ],
+    "PROOFS": [
+      "V18_ATLAS_CATALOG_BLOCKED",
+      "V18_FINANCE_GOLDEN_DRAFT_SCOPED",
+      "V18_ABSENCE_BALANCE_GUARD_SCOPED",
+      "V18_SKILLS_RADAR_QA_SCOPED",
+      "V18_GED_GOLDEN_FILE_STATE_SCOPED",
+      "V18_PILOTAGE_ALERT_COVERAGE_SCOPED",
+      "V18_AI_RESULT_SETTLEMENT_TECH",
+      "V18_DEMO_PREFLIGHT_RECEIPT_TECH"
+    ],
+    "BLOCKERS": [
+      "ATLAS_CANONICAL_PROJECTIONS_MISSING",
+      "QA_PLATFORM_APPROVER_AND_ABSENCE_FIXTURES_MISSING",
+      "QA_FINANCE_PILOTAGE_TABLES_MISSING",
+      "AI_PROVIDER_AND_POLICY_REPOSITORY_NOT_WIRED",
+      "DEMO_EXISTING_CONFIG_AND_SIGNING_KEYS_MISSING"
+    ]
+  },
+  "V19": {
+    "MATRIX_ROUTE_VERDICTS": {
+      "NOT_READY": 79,
+      "PARTIAL": 25,
+      "BLOCKED": 1
+    },
+    "MATRIX_LINE_VERDICTS": {
+      "NOT_READY": 79,
+      "PARTIAL": 45,
+      "BLOCKED": 1
+    },
+    "TARGETED_TESTS_PASS": 39,
+    "TYPECHECK": "PASS",
+    "GIT_DIFF_CHECK": "PASS",
+    "NEW_E2E_BUSINESS_PASS": 0,
+    "ATLAS_SQL_CLONE": {
+      "POSTGRES": "17.6",
+      "CANDIDATE_SHA256": "8c3ef369756a38c024cc6e752c5c6d218424e7dce3e6d2be0aa7f5be57222ca0",
+      "ASSERTIONS": [
+        "V19_ATLAS_CONTRACT_CROSS_TENANT_AND_PRIVATE_TABLE_PASS",
+        "V19_ATLAS_AUTHENTICATED_DENIAL_PASS",
+        "V19_ATLAS_ANON_DENIAL_PASS",
+        "V19_ATLAS_ROLLBACK_PASS"
+      ],
+      "CLONE_REMOVED": true,
+      "AUTH_POSTGREST": "PENDING"
+    },
+    "FILES_CHANGED": [
+      "src/components/finance/FinanceOperationsPage.tsx",
+      "src/components/projects/ProjectDetailPage.tsx",
+      "src/lib/business/qualityRecords.ts",
+      "src/components/pilotage/PilotageModulePage.tsx",
+      "tests/business-completion/action-kpi-consistency.test.ts",
+      "src/lib/business/documentReferences.ts",
+      "src/app/api/organizations/[orgId]/documents/versions/route.ts",
+      "src/components/platform/DocumentToolsPage.tsx",
+      "tests/business-completion/document-export-authority.test.ts"
+    ],
+    "PROOFS": [
+      "V19_ATLAS_PG17_CLONE_ROLLBACK",
+      "V19_FINANCE_SWITCHER_CONSUMERS",
+      "V19_PROJECT360_SCOPE_BEFORE_WORKFLOW",
+      "V19_PILOTAGE_ACTION_DUE_SCOPE",
+      "V19_GED_CANONICAL_VERSION_READ"
+    ],
+    "BLOCKERS": [
+      "ATLAS_FOUNDER_PROJECTIONS_ABSENT",
+      "QA_PLATFORM_APPROVER_UNAVAILABLE",
+      "QA_FINANCE_TABLES_MISSING",
+      "GED_MASTER_FILE_ATLAS_MISSING",
+      "AI_PROVIDER_NOT_CONFIGURED",
+      "DEMO_CONFIG_KEYS_AND_FULL_PATH_UNPROVEN"
+    ]
+  },
+  "V20": {
+    "MATRIX_ROUTE_VERDICTS": {
+      "NOT_READY": 79,
+      "PARTIAL": 25,
+      "BLOCKED": 1
+    },
+    "MATRIX_LINE_VERDICTS": {
+      "NOT_READY": 79,
+      "PARTIAL": 45,
+      "BLOCKED": 1
+    },
+    "TARGETED_TESTS_PASS": 74,
+    "TYPECHECK": "PASS",
+    "GIT_DIFF_CHECK": "PASS",
+    "NEW_E2E_BUSINESS_PASS": 0,
+    "AUTHORIZED_SUBVIEWS_CERTIFIED": 0,
+    "FINANCE_SQL_CLONE": {
+      "POSTGRES": "17.6",
+      "DATA": "SYNTHETIC_ONLY",
+      "NETWORK": "NONE",
+      "AUDIT_ACTOR": "SQL_NO_AUTH",
+      "ASSERTIONS": [
+        "V20_FINANCE_DUPLICATE_VERSION_AMOUNT_AND_AUDIT_PASS",
+        "V20_FINANCE_ROLLBACK_PASS"
+      ],
+      "CLONE_REMOVED": true
+    },
+    "BROWSER": {
+      "FOUNDER_AND_QA": "SESSIONS_OBSERVED_INTERACTION_LOST",
+      "GOLDEN": "ISOLATED_STRUCTURAL_PASS",
+      "V19_FINANCE_GED_REPLAY": "PENDING"
+    },
+    "FILES_CHANGED": [
+      "src/components/finance/FinanceOperationsPage.tsx",
+      "src/components/finance/LegacyFinanceRedirect.tsx",
+      "src/lib/business/financePeriods.ts",
+      "tests/business-completion/finance-periods.test.ts",
+      "src/app/[orgId]/(protected)/documents/marges/page.tsx",
+      "src/app/[orgId]/(protected)/documents/facturation/page.tsx",
+      "src/app/[orgId]/(protected)/documents/tresorerie/page.tsx",
+      "src/app/[orgId]/(protected)/documents/recouvrement/page.tsx",
+      "src/app/[orgId]/(protected)/documents/notes-de-frais/page.tsx",
+      "src/components/pilotage/PilotageModulePage.tsx",
+      "tests/resources-hr/resource-staffing.test.ts",
+      "src/components/golden/GoldenPage.tsx",
+      "src/components/p6/P6SearchableSelect.tsx",
+      "src/lib/projects/projectResourceProjection.ts",
+      "src/components/projects/ProjectStaffingPanel.tsx",
+      "tests/business-completion/resource-projection.test.ts",
+      "src/lib/projects/projectSemantics.ts",
+      "src/components/projects/ProjectDetailPage.tsx",
+      "tests/business-completion/project-honest-projection.test.ts",
+      "src/components/p6/P6BusinessWorkspace.tsx",
+      "src/lib/business/documentReferences.ts",
+      "src/lib/business/documentExportAuthority.ts",
+      "src/app/api/organizations/[orgId]/documents/review-queue/route.ts",
+      "src/components/platform/DocumentToolsPage.tsx",
+      "src/components/platform/P6AssistantPreparation.tsx",
+      "tests/business-completion/document-export-authority.test.ts"
+    ],
+    "PROOFS": [
+      "V20_FINANCE_SCOPED_PERIODS_SQL",
+      "V20_GOLDEN_SEARCH_KEYBOARD",
+      "V20_PILOTAGE_STAFFING_SOURCE",
+      "V20_PROJECT_STAFFING_AND_HANDOVER",
+      "V20_GED_REVIEW_SOURCE"
+    ],
+    "BLOCKERS": [
+      "ATLAS_FOUNDER_PROJECTIONS_ABSENT",
+      "ATLAS_AUTH_POSTGREST_BENCH_MISSING",
+      "QA_PLATFORM_APPROVER_UNAVAILABLE",
+      "QA_FINANCE_TABLES_MISSING",
+      "GED_MASTER_STORAGE_WORKFLOW_UNAVAILABLE",
+      "AI_PROVIDER_AND_QUOTA_REPOSITORY_UNCONFIGURED",
+      "DEMO_CONFIG_KEYS_AND_FULL_PATH_UNPROVEN"
+    ]
+  },
+  "V23": {
+    "founderFollowup": {
+      "targetedTestsPass": 3,
+      "typecheck": "PASS",
+      "founder": "BROWSER_PASS_SCOPED",
+      "tenant": "ASTERIA INDUSTRIES",
+      "role": "Founder / Superadmin (vue réelle)",
+      "nova": "NOT_VISIBLE_IN_CURRENT_ASTERIA_PROJECT_SCOPE",
+      "demonstrableProject": "AST-IND-2604",
+      "qualifiedRoutes": 6,
+      "newGlobalPass": 0,
+      "proofs": [
+        "V23_FOUNDER_NOVA_SCOPE_AND_ATLAS_PROJECT",
+        "V23_FOUNDER_ATLAS_GED_VERSION",
+        "V23_FOUNDER_ATLAS_FINANCE_PILOTAGE",
+        "V23_FOUNDER_ASSISTANT_ATLAS_DIRECTORY"
+      ]
+    },
+    "routeVerdicts": {
+      "PASS": 0,
+      "PARTIAL": 28,
+      "BLOCKED": 1,
+      "NOT_READY": 76
+    },
+    "acceptanceRows": 125,
+    "targetedTestsPass": 63,
+    "typecheck": "PASS",
+    "gitDiffCheck": "PASS",
+    "scopedE2ePass": 0,
+    "certifiedRoutes": 0,
+    "lastCompleteAction": "V23_FOUNDER_ATLAS_READ_ONLY_BROWSER_RECIPE",
+    "nextExactAction": "Poursuivre en lecture seule sous ASTERIA. Vérifier la continuité Projet–AVV sur un projet accessible dont l’origine commerciale est renseignée, puis le lien Qualité vers GED et les autres vues Finance/Pilotage. Sur QA, recetter Ressources et Architecture et trouver un acteur indépendant pour les décisions Temps. NOVA historique reste hors du périmètre Founder observé; DEMO 360 attend son canal synthétique autorisé.",
+    "currentBrowserEvidence": {
+      "founder": "ATTACHED_FOUNDER_ASTERIA_SCOPED_BROWSER_PASS",
+      "qa": "ATTACH_TIMEOUT_BEFORE_DOM",
+      "nova": "NOT_VISIBLE_IN_CURRENT_ASTERIA_PROJECT_SCOPE",
+      "anonymousApi": "401"
+    },
+    "blockers": [
+      "QA_CHROME_ATTACHMENT_NOT_RETESTED",
+      "QA_RH_INDEPENDENT_APPROVER_REQUIRED",
+      "QA_FINANCE_PILOTAGE_SYNTHETIC_REQUIRED",
+      "GED_STORAGE_WORKFLOW_UNAVAILABLE",
+      "AI_PROVIDER_AND_QUOTA_REPOSITORY_UNCONFIGURED",
+      "DEMO_AUTH_PROVISIONING_CHANNEL_REQUIRED"
+    ],
+    "filesChanged": [
+      "src/components/projects/ProjectDetailPage.tsx",
+      "src/lib/projects/projectSemantics.ts",
+      "src/components/p6/P6BusinessWorkspace.tsx",
+      "tests/business-completion/project-honest-projection.test.ts",
+      "tests/business-completion/avv-continuity.test.ts",
+      "tests/business-completion/project-detail-navigation.test.ts",
+      "src/app/[orgId]/(protected)/rh/ressources/page.tsx",
+      "src/app/[orgId]/(protected)/rh/architecture/page.tsx",
+      "tests/resources-hr/resource-navigation.test.ts",
+      "src/lib/business/financePeriods.ts",
+      "src/lib/pilotage/financialSummary.ts",
+      "src/components/pilotage/PilotageModulePage.tsx",
+      "src/components/finance/FinanceOperationsPage.tsx",
+      "tests/business-completion/finance-periods.test.ts",
+      "tests/business-completion/pilotage-financial-summary.test.ts",
+      "src/components/p6/P6DocumentVersionHistory.tsx",
+      "src/components/platform/DocumentToolsPage.tsx",
+      "src/components/quality/QualityDocumentsWorkspace.tsx",
+      "src/lib/business/documentReferences.ts",
+      "src/lib/business/documentExportAuthority.ts",
+      "src/app/api/organizations/[orgId]/documents/versions/route.ts",
+      "tests/business-completion/document-export-authority.test.ts",
+      "tests/business-completion/quality-workspace-context.test.ts",
+      "src/components/platform/P6AssistantPreparation.tsx",
+      "src/lib/business/assistantProjectFacts.ts",
+      "src/app/api/organizations/[orgId]/documents/assistant-project/route.ts",
+      "tests/business-completion/assistant-project-facts.test.ts"
+    ],
+    "proofs": [
+      "V23_PROJECT_AVV_ROUNDTRIP",
+      "V23_RH_DIRECTORY_REFERENCES_GOLDEN",
+      "V23_FINANCE_PILOTAGE_MONTHLY_SERIES",
+      "V23_DOCUMENT_VERSIONS_QUALITY_CATALOGUE",
+      "V23_ASSISTANT_PROJECT_CANONICAL_FACTS"
+    ]
+  },
+  "V22": {
+    "routeVerdicts": {
+      "PASS": 0,
+      "PARTIAL": 28,
+      "BLOCKED": 1,
+      "NOT_READY": 76
+    },
+    "acceptanceRows": 125,
+    "targetedTestsPass": 78,
+    "typecheck": "PASS",
+    "gitDiffCheck": "PASS",
+    "modifiedSourcesAndTestsUntracked": {
+      "sources": 9,
+      "tests": 11
+    },
+    "scopedE2ePass": 1,
+    "certifiedRoutes": 0,
+    "lastCompleteAction": "V22_RH_TIME_UPDATE_QA_E2E",
+    "nextExactAction": "Dans une session Founder contrôlable, vérifier l’organisation active et chercher PRJ-2026-000003 dans le portefeuille. Si accessible, suivre OPP-2026-000002 vers Projet, RH, Qualité, Finance et GED. Recetter Tiers, Projet 360, Pilotage et les lectures GED/Assistant sur 3000 en lecture seule. Sur QA, utiliser une nouvelle ligne soumise par une autre ressource pour la décision indépendante. Recetter les écritures Finance et la DEMO persistante sur leurs bancs synthétiques autorisés.",
+    "nova": {
+      "historicalProjectCode": "PRJ-2026-000003",
+      "historicalProjectId": "7414c12d-a00e-4450-821f-7f09455b868e",
+      "founderCurrentAccess": "UNVERIFIED",
+      "demoScenariosReady": 0,
+      "datasetMap": "DEMO_360_DATASET_MAP.md"
+    },
+    "blockers": [
+      "FOUNDER_CHROME_ATTACHMENT_UNAVAILABLE",
+      "QA_TIME_INDEPENDENT_SUBMITTED_CASE_REQUIRED",
+      "QA_FINANCE_PILOTAGE_SYNTHETIC_REQUIRED",
+      "ATLAS_AUTH_POSTGREST_BENCH_MISSING",
+      "GED_MASTER_STORAGE_WORKFLOW_UNAVAILABLE",
+      "AI_PROVIDER_AND_QUOTA_REPOSITORY_UNCONFIGURED",
+      "DEMO_AUTH_PROVISIONING_CHANNEL_REQUIRED"
+    ],
+    "filesChanged": [
+      "src/components/projects/ProjectDetailPage.tsx",
+      "tests/business-completion/project-detail-navigation.test.ts",
+      "tests/business-completion/project-finance-overview.test.ts",
+      "src/components/commerce/ThirdPartiesPage.tsx",
+      "src/components/commerce/ThirdPartiesWorkspace.tsx",
+      "src/components/p6/P6AvvDossier.tsx",
+      "tests/golden-ui-convergence/commerce-normalization.test.ts",
+      "tests/v17-phase3-2/ux-commerce-contracts.test.ts",
+      "tests/business-completion/contact-status-visibility.test.ts",
+      "tests/business-completion/avv-continuity.test.ts",
+      "src/components/finance/FinanceOperationsPage.tsx",
+      "src/lib/business/financeExpenses.ts",
+      "tests/business-completion/finance-expenses.test.ts",
+      "src/components/platform/DocumentToolsPage.tsx",
+      "src/components/platform/P6AssistantPreparation.tsx",
+      "src/components/quality/QualityDocumentsWorkspace.tsx",
+      "src/lib/business/documentReferences.ts",
+      "src/lib/business/assistantTopics.ts",
+      "src/app/api/ui-context/route.ts",
+      "tests/business-completion/assistant-source-links.test.ts",
+      "tests/business-completion/document-export-authority.test.ts",
+      "tests/business-completion/quality-documents.test.ts",
+      "tests/v18-lot2/contracts.test.ts"
+    ],
+    "proofs": [
+      "V22_RH_TIME_UPDATE_QA_E2E",
+      "V22_PROJECT_GOLDEN_AND_MARGIN",
+      "V22_COMMERCE_TIERS_AND_AVV_PROJECT",
+      "V22_FINANCE_EXPENSE_CONFIRMATION",
+      "V22_GED_ASSISTANT_SOURCE_LINKS"
+    ]
+  },
+  "V21": {
+    "TIME_RESTORE_PILOTAGE": {
+      "TARGETED_TESTS_PASS": 20,
+      "TYPECHECK": "PASS",
+      "GIT_DIFF_CHECK": "PASS",
+      "NEW_SCOPED_E2E_PASS": 1,
+      "NEW_ROUTE_CERTIFICATIONS": 0,
+      "LAST_COMPLETE_ACTION": "V21_RESUME_TIME_ARCHIVE_RESTORE_E2E",
+      "NEXT_EXACT_ACTION": "Recetter les éditeurs Rapports et Objectifs dans Chrome Founder en lecture seule, puis sauvegarder sur un banc synthétique Pilotage compatible. Sur QA 3003, identifier une ligne soumise par une autre ressource et vérifier approbation et refus avec acteur indépendant, F5 et audit. Poursuivre la recette Golden authentifiée du lot précédent puis Projet 360. Atlas, Finance, stockage GED, IA et DEMO conservent leurs prérequis.",
+      "BLOCKERS": [
+        "FOUNDER_CHROME_ATTACHMENT_UNAVAILABLE",
+        "QA_TIME_INDEPENDENT_SUBMITTED_CASE_REQUIRED",
+        "QA_PILOTAGE_SYNTHETIC_REQUIRED"
+      ],
+      "FILES_CHANGED": [
+        "src/components/hr/HrTimeActivitiesPage.tsx",
+        "src/lib/hr/resourceTime.ts",
+        "src/lib/hr/saveTimeEntries.ts",
+        "tests/resources-hr/resource-time.test.ts",
+        "src/components/pilotage/PilotageModulePage.tsx",
+        "src/lib/pilotage/manualEditor.ts",
+        "tests/business-completion/pilotage-manual-editor.test.ts"
+      ],
+      "PROOFS": [
+        "V21_RESUME_TIME_ARCHIVE_RESTORE_E2E",
+        "V21_RESUME_PILOTAGE_MANUAL_EDITOR"
+      ]
+    },
+    "CONTINUATION": {
+      "ROUTES_CODE_GOLDEN": 9,
+      "TARGETED_TESTS_PASS": 51,
+      "TYPECHECK": "PASS",
+      "GIT_DIFF_CHECK": "PASS",
+      "NEW_ROUTE_CERTIFICATIONS": 0,
+      "BROWSER_TIME": "Brouillon conservé puis abandonné, 0,25 h relues, file soumise après F5 et indépendance Writer observées.",
+      "LOCAL_HTTP": "401 sans session sur catalogue, catalogue Qualité et téléchargement.",
+      "PROOFS": [
+        "V21_CONT_TIME_DRAFT_AND_DECISION",
+        "V21_CONT_QUALITY_COMMERCE_PROJECT_GOLDEN",
+        "V21_CONT_GED_CATALOGUE_DOWNLOAD_BOUNDARY"
+      ],
+      "FILES_CHANGED": [
+        "src/components/hr/HrTimeActivitiesPage.tsx",
+        "src/lib/hr/resourceTime.ts",
+        "src/lib/hr/saveTimeEntries.ts",
+        "src/components/platform/OperationalModulePage.tsx",
+        "src/components/p6/P6BusinessWorkspace.tsx",
+        "src/components/quality/QualityDocumentsWorkspace.tsx",
+        "src/components/platform/DocumentToolsPage.tsx",
+        "src/lib/business/documentReferences.ts",
+        "src/lib/business/documentExportAuthority.ts",
+        "src/app/api/organizations/[orgId]/documents/catalog/route.ts",
+        "src/app/api/organizations/[orgId]/documents/download-reference/route.ts",
+        "tests/resources-hr/resource-time.test.ts",
+        "tests/business-completion/document-export-authority.test.ts"
+      ],
+      "BLOCKERS": [
+        "FOUNDER_CHROME_ATTACHMENT_UNAVAILABLE",
+        "QA_TIME_INDEPENDENT_SUBMITTED_CASE_REQUIRED",
+        "ATLAS_AUTH_POSTGREST_BENCH_MISSING",
+        "QA_PLATFORM_APPROVER_UNAVAILABLE",
+        "QA_FINANCE_TABLES_MISSING",
+        "GED_MASTER_STORAGE_WORKFLOW_UNAVAILABLE",
+        "AI_PROVIDER_AND_QUOTA_REPOSITORY_UNCONFIGURED",
+        "DEMO_CONFIG_KEYS_AND_FULL_PATH_UNPROVEN"
+      ]
+    },
+    "ROUTE_VERDICTS": {
+      "NOT_READY": 76,
+      "PARTIAL": 28,
+      "BLOCKED": 1
+    },
+    "LINE_VERDICTS": {
+      "NOT_READY": 76,
+      "PARTIAL": 48,
+      "BLOCKED": 1
+    },
+    "TARGETED_TESTS_PASS": 23,
+    "TYPECHECK": "PASS",
+    "GIT_DIFF_CHECK": "PASS",
+    "NEW_SCOPED_E2E_PASS": 1,
+    "CERTIFIED_ROUTES": 0,
+    "CERTIFIED_SUBVIEWS": 0,
+    "AUTHENTICATED_TARGET_ROUTES_OBSERVED": 13,
+    "TIME_WRITER": {
+      "DATE": "2026-11-10",
+      "HOURS": 0.25,
+      "ACTIVITY": "INTERCONTRACT",
+      "TOTAL_AFTER": 9.5,
+      "RELOAD": "PASS",
+      "AUDIT_LOCAL": "11/11/2026 23:08:32",
+      "ACTOR": "QA RH writer"
+    },
+    "SMOKE_ISOLATED": {
+      "AUTH_SESSION_REQUIRED": 7
+    },
+    "GOLDEN_RESPONSIVE": {
+      "STRUCTURAL_VIEWPORTS": [
+        390,
+        768,
+        1440
+      ],
+      "AUTHENTICATED_WIDTH": 1280
+    },
+    "FILES_CHANGED": [
+      "src/components/p6/p6.css",
+      "src/components/p6/P6ChartCard.tsx",
+      "src/components/finance/FinanceOperationsPage.tsx",
+      "src/components/pilotage/PilotageModulePage.tsx",
+      "src/components/platform/DocumentToolsPage.tsx",
+      "src/components/hr/HrAbsencesPage.tsx",
+      "src/components/hr/HrTimeActivitiesPage.tsx",
+      "src/components/golden/GoldenProjectCharts.tsx",
+      "src/components/projects/ProjectDetailPage.tsx",
+      "tests/business-completion/analytics-density.test.ts",
+      "src/lib/business/commerceReadCompatibility.ts",
+      "src/lib/business/commerceReportingRead.ts",
+      "src/app/[orgId]/(protected)/commerce/page.tsx",
+      "src/components/p6/P6CommerceCockpit.tsx",
+      "src/app/[orgId]/(protected)/commerce/previsions/page.tsx",
+      "src/components/commerce/CommercialForecastPage.tsx",
+      "tests/business-completion/commerce-reporting-read.test.ts",
+      "src/lib/hr/resourceTimeRead.ts",
+      "tests/resources-hr/resource-time-read.test.ts",
+      "scripts/verify-v15-golden-browser.mjs",
+      "src/components/hr/HrTalentModulePage.tsx",
+      "src/components/hr/HrOnboardingPage.tsx",
+      "src/components/hr/HrOverviewPage.tsx",
+      "src/components/hr/ResourceSkillRadarPanel.tsx",
+      "src/components/hr/ResourceRecruitmentPage.tsx",
+      "src/components/projects/ProjectAnalyticsPanel.tsx"
+    ],
+    "PROOFS": [
+      "V21_RH_TIME_READ_AND_WRITER",
+      "V21_GOLDEN_GRID_AND_FINANCE",
+      "V21_COMMERCE_REPORTING_COMPLETENESS",
+      "V21_GED_AUTHENTICATED_READ",
+      "V21_ROUTE_RUNNER_SMOKE_AND_GOLDEN"
+    ],
+    "BLOCKERS": [
+      "ATLAS_AUTH_POSTGREST_BENCH_MISSING",
+      "QA_PLATFORM_APPROVER_UNAVAILABLE",
+      "QA_FINANCE_TABLES_MISSING",
+      "GED_MASTER_STORAGE_WORKFLOW_UNAVAILABLE",
+      "AI_PROVIDER_AND_QUOTA_REPOSITORY_UNCONFIGURED",
+      "DEMO_CONFIG_KEYS_AND_FULL_PATH_UNPROVEN"
+    ]
+  },
+  "V24": {
+    "date": "2026-11-12",
+    "routeVerdicts": {
+      "PASS": 0,
+      "PARTIAL": 28,
+      "BLOCKED": 1,
+      "NOT_READY": 76
+    },
+    "routeCount": 105,
+    "acceptanceRows": 125,
+    "newGlobalPass": 0,
+    "newBrowserPass": 0,
+    "newQaE2ePass": 0,
+    "targetedTestsPass": 120,
+    "sharedHelpContractPass": 1,
+    "typecheck": "PASS",
+    "gitDiffCheck": "PASS",
+    "anonymousCommerceRead": {
+      "status": 401,
+      "code": "UNAUTHENTICATED",
+      "noRows": true
+    },
+    "lastCompleteAction": "V24_1_ASSISTANT_RH_CONTEXT_TECH",
+    "nextExactAction": "Dans une session Commerce READ normale, rechercher une commande située hors des 50 premières lignes puis contrôler le total, la feuille, la fermeture et F5. Sur QA3002, retrouver le frontend historique dans sa configuration approuvée et une session normalement autorisée pour ouvrir la chaîne NOVA. Sur Founder, recetter Atlas → Assistant et Projet → Pilotage, ainsi que les aides GED. Pour DEMO 360, rétablir le canal local officiel de provisionnement avant toute création. Sur 3003, ouvrir une fiche Ressource 360 déjà accessible, suivre le lien Assistant, choisir une période et vérifier les filtres Absences après F5.",
+    "nova": {
+      "database": "QA3002",
+      "project": "PRJ-2026-000003",
+      "opportunity": "OPP-2026-000002",
+      "order": "ORDER-2026-000003",
+      "assignments": 9,
+      "plannedHours": 800,
+      "storedHandoverUsesCanonicalOrder": true,
+      "audit": "AUD-2026-0001",
+      "access": "READ_ONLY_SQL_ROLLBACK",
+      "founder": "NO_AUTHORISED_NOVA_SESSION_OBSERVED",
+      "http3002": "CONNECTION_REFUSED"
+    },
+    "demo": {
+      "bank": "3003",
+      "status": "DEMO_NOT_PROVISIONED",
+      "tenantCount": 0,
+      "normalSessions": "NOT_VERIFIED",
+      "businessScenarios": "NOT_VERIFIED"
+    },
+    "browser": "EXISTING_FOUNDER_TABS_LISTED_ATTACH_FAILED",
+    "proofs": [
+      "V24_NOVA_QA3002_CHAIN_READ",
+      "V24_ASSISTANT_DOMAIN_CONTEXT_TECH",
+      "V24_PROJECT_ASSISTANT_LINK_TECH",
+      "V24_GED_CONTEXT_HELP_TECH",
+      "V24_DEMO_360_BANK_READ",
+      "V24_PROJECT_ORDER_HANDOVER_TECH",
+      "V24_PILOTAGE_PROJECT_SCOPE_TECH",
+      "V24_GOLDEN_HELP_CHAPTERS_TECH",
+      "V24_1_COMMERCE_ORDER_REGISTER_TECH",
+      "V24_1_ASSISTANT_RH_CONTEXT_TECH"
+    ],
+    "blockers": [
+      "CHROME_FOUNDER_ATTACH_FAILED",
+      "NOVA_QA3002_HTTP_UNAVAILABLE",
+      "DEMO_AUTH_PROVISIONING_CHANNEL_REQUIRED",
+      "AI_PROVIDER_AND_QUOTA_REPOSITORY_UNCONFIGURED",
+      "QA_RH_INDEPENDENT_APPROVER_REQUIRED",
+      "QA_FINANCE_PILOTAGE_SYNTHETIC_REQUIRED",
+      "GED_STORAGE_WORKFLOW_UNAVAILABLE",
+      "ATLAS_FOUNDER_PROJECTIONS_ABSENT"
+    ],
+    "filesChanged": [
+      "src/lib/business/assistantTopics.ts",
+      "src/components/platform/P6AssistantPreparation.tsx",
+      "tests/business-completion/assistant-source-links.test.ts",
+      "src/components/projects/ProjectDetailPage.tsx",
+      "tests/business-completion/project-detail-navigation.test.ts",
+      "src/lib/projects/projectSemantics.ts",
+      "src/components/p6/P6CommercialDocuments.tsx",
+      "tests/business-completion/project-honest-projection.test.ts",
+      "tests/v18-lot6b/commerce-detail-guards.test.ts",
+      "src/app/api/organizations/[orgId]/business/route.ts",
+      "src/lib/business/commercialDocumentRegister.ts",
+      "src/components/p6/P6BusinessWorkspace.tsx",
+      "tests/v18-lot6b/commercial-document-register.test.ts",
+      "src/components/pilotage/PilotageModulePage.tsx",
+      "src/components/projects/ProjectPilotagePage.tsx",
+      "src/lib/pilotage/projectScope.ts",
+      "tests/business-completion/pilotage-project-scope.test.ts",
+      "tests/business-completion/analytics-density.test.ts",
+      "src/components/ui/PageHelp.tsx",
+      "tests/golden-ui-convergence/strict-cutover.test.ts",
+      "src/components/platform/DocumentToolsPage.tsx",
+      "src/components/p6/P6ProcessCenter.tsx",
+      "tests/v18-lot6b/process-ui.test.ts",
+      "scripts/p6one-demo360-verify.mjs",
+      "tests/business-completion/demo360-verify.test.ts",
+      "src/components/hr/Resource360.tsx",
+      "tests/resources-hr/resource-navigation.test.ts"
+    ],
+    "rhContext": {
+      "sources": [
+        "Absences",
+        "Temps",
+        "Staffing",
+        "Compétences"
+      ],
+      "absencePeriod": true,
+      "scopedTestsPass": 9,
+      "browser": "PENDING"
+    }
+  },
+  "V25": {
+    "date": "2026-11-12",
+    "status": "NOT_READY",
+    "routeCount": 105,
+    "acceptanceRows": 125,
+    "routeVerdicts": {
+      "PASS": 0,
+      "PARTIAL": 29,
+      "BLOCKED": 1,
+      "NOT_READY": 75
+    },
+    "targetedTestsPass": 104,
+    "typecheck": "PASS",
+    "gitDiffCheck": "PASS",
+    "newGlobalPass": 0,
+    "newQaE2ePass": 0,
+    "founder": {
+      "organization": "ASTERIA INDUSTRIES",
+      "novaVisibleInSwitcher": false,
+      "command": "AST-CMD-2026-052",
+      "rowsBefore": 2,
+      "rowsAfter": 1,
+      "sheetOpened": true,
+      "versions": 0,
+      "f5AfterCorrection": "PENDING",
+      "publicConfig": "SUPABASE_CLOUD"
+    },
+    "demo": {
+      "status": "DEMO_BUSINESS_SCHEMA_INCOMPLETE",
+      "bank": "p6one_resources_hr_20261022",
+      "checked": 34,
+      "missing": 19,
+      "tenantsProvisioned": 0,
+      "qa3002Catalogue": "HAS_OBJECTS_LEGACY_RLS_AND_RH_TIME_GAPS",
+      "selectedOption": "DEDICATED_LOCAL_SYNTHETIC_BANK_REQUIRES_GO"
+    },
+    "proofIds": [
+      "V25_FOUNDER_COMMERCE_READ",
+      "V25_ORDER_SHEET_URL_TECH",
+      "V25_FINANCE_PROJECT_SCOPE_TECH",
+      "V25_GOLDEN_PAGINATION_CONTRACT_TECH",
+      "V25_RH_ALERTS_GOLDEN_TECH",
+      "V25_DEMO_BUSINESS_SCHEMA_AND_ORIGIN_TECH",
+      "V25_DEMO_ISOLATED_CANONICAL_BASE_AND_ROLLBACK",
+      "V25_PROJECT_PORTFOLIO_PDF_TECH"
+    ],
+    "filesChanged": [
+      "src/components/p6/P6CommercialDocuments.tsx",
+      "src/components/p6/P6CommercialHistory.tsx",
+      "src/components/p6/P6OrderSheet.tsx",
+      "src/app/api/organizations/[orgId]/business/route.ts",
+      "src/app/[orgId]/(protected)/commandes/[id]/page.tsx",
+      "tests/v18-lot6b/commerce-detail-guards.test.ts",
+      "tests/v18-lot6b/commercial-document-register.test.ts",
+      "src/components/finance/FinanceOperationsPage.tsx",
+      "src/components/projects/ProjectDetailPage.tsx",
+      "src/lib/business/financePeriods.ts",
+      "tests/business-completion/finance-periods.test.ts",
+      "tests/business-completion/finance-period-selector.test.ts",
+      "src/components/golden/GoldenPage.tsx",
+      "src/components/p6/P6DataTable.tsx",
+      "tests/v18-lot6b/navigation-density.test.ts",
+      "tests/golden-ui-convergence/data-pagination.test.ts",
+      "src/components/hr/HrTimeActivitiesPage.tsx",
+      "src/components/hr/HrOnboardingPage.tsx",
+      "tests/resources-hr/resource-golden-frame.test.ts",
+      "scripts/p6one-demo360-verify.mjs",
+      "scripts/p6one-demo360-business-schema.mjs",
+      "tests/business-completion/demo360-business-schema.test.ts",
+      "src/components/layout/AppShell.tsx",
+      "src/lib/ui/demoEnvironment.ts",
+      "tests/business-completion/demo-environment.test.ts",
+      "scripts/p6one-demo360-apply-baseline.mjs",
+      "src/components/projects/ProjectManagementPage.tsx",
+      "tests/v17-phase3-3-4/contracts.test.ts"
+    ],
+    "nextExactAction": "Sur p6one_demo360_v25, compléter l’autorité canonique et les politiques tenant avant d’ouvrir les services locaux. Aligner ensuite les projections Projet et Qualité, le contrat Temps et les colonnes Audit. Répéter les contrôles de quarantaine avant raccordement. Dans Chrome, reprendre la preuve de la feuille Commandes et du PDF Portefeuille avec et sans droit. Exécuter le provisionnement uniquement après GO spécifique et validations du socle.",
+    "localBank": {
+      "name": "p6one_demo360_v25",
+      "container": "p6one_demo360_v25_db",
+      "volume": "p6one_demo360_v25_pgdata",
+      "postgres": "17.6",
+      "network": "none",
+      "publishedPorts": 0,
+      "tables": 101,
+      "rlsTables": 101,
+      "viewsInvoker": 8,
+      "publicPolicies": 0,
+      "exposedTables": 0,
+      "exposedSequences": 0,
+      "exposedRoutines": 0,
+      "organizations": 0,
+      "authUsers": 0,
+      "api": "QUARANTINE_NO_AUTH_REST_GATEWAY",
+      "schemaScope": "V16_BASELINE_AND_V18_STRUCTURAL_STATIC_REGISTRIES",
+      "baselineRollback": "PASS",
+      "coreRollback": "PASS",
+      "technicalDenials": 5,
+      "auditUpdateDenied": true,
+      "auditProbeRowsAfterRollback": 0,
+      "structuralGaps": [
+        "p6_project_record_detail(uuid,uuid)",
+        "p6_project_requirement_detail(uuid,uuid)",
+        "p6one_authorize(uuid,text,text,text,uuid)",
+        "p6one_hr_save_time_entries(uuid,jsonb)",
+        "hr_time_activity_entries.canonical_project_id",
+        "project_audits.template_snapshot",
+        "project_audits.workflow_stage"
+      ],
+      "normalSessions": "NOT_VERIFIED",
+      "businessScenarios": "NOT_VERIFIED",
+      "provisioning": "GO_SPECIFIC_REQUIRED_AFTER_SCHEMA_SECURITY_GATE"
+    },
+    "localFollowup": {
+      "targetedTestsPass": 23,
+      "typecheck": "PASS",
+      "projectContractsPass": 10,
+      "browser": "ATTACH_TIMEOUT",
+      "newGlobalPass": 0
+    }
+  },
+  "V25_1": {
+    "bank": "p6one_demo360_v25",
+    "approvals": "V25_1_CONDITIONAL_GO",
+    "provisioning": "BLOCKED_SECURITY_AND_BUSINESS_CONTRACTS",
+    "publicTablesRls": 103,
+    "publicInvokerViews": 8,
+    "publicPolicies": 4,
+    "validatedForeignKeys": 337,
+    "unvalidatedForeignKeys": 0,
+    "appPrivileges": {
+      "schemas": 0,
+      "tables": 0,
+      "columns": 0,
+      "sequences": 0,
+      "routines": 0
+    },
+    "checkedObjects": 34,
+    "structuralGaps": [],
+    "featureReferences": 33,
+    "timeCostContract": "PRESENT",
+    "rollbackPass": [
+      "authority",
+      "rh-audit",
+      "project-quality",
+      "hardening",
+      "feature",
+      "time-cost"
+    ],
+    "organizations": 0,
+    "users": 0,
+    "subscriptions": 0,
+    "tenantGrants": 0,
+    "api": "QUARANTINE_NO_AUTH_REST_GATEWAY",
+    "frontend": "NOT_STARTED",
+    "frontendPortAvailableAtCheck": 3004,
+    "normalSessions": "NOT_VERIFIED",
+    "crossTenant": "NOT_VERIFIED",
+    "provisioningReplayAndRestore": "NOT_VERIFIED",
+    "chrome": "ATTACH_TIMEOUT",
+    "urlsVerified": [],
+    "tests": {
+      "pass": 49,
+      "fail": 1,
+      "typecheck": "PASS",
+      "knownFailedAssertion": "avatar reuses own Storage route and table reuses complete Golden toolbar"
+    },
+    "matrix": {
+      "routes": 105,
+      "rows": 125,
+      "PASS": 0,
+      "PARTIAL": 29,
+      "BLOCKED": 1,
+      "NOT_READY": 75
+    },
+    "proofIds": [
+      "V25_1_DEMO_SCHEMA_QUARANTINE",
+      "V25_1_DEMO_LAUNCHER_TECH",
+      "V25_1_PROJECT_NC_CONTEXT_TECH",
+      "V25_1_PROFILE_DRAFT_TECH"
+    ],
+    "filesChanged": [
+      "scripts/p6one-demo360-apply-baseline.mjs",
+      "scripts/p6one-demo360-rh-audit-package.mjs",
+      "scripts/p6one-demo360-project-quality-package.mjs",
+      "tests/business-completion/demo360-rh-audit-package.test.ts",
+      "tests/business-completion/demo360-project-quality-package.test.ts",
+      "scripts/p6one-demo360-start.mjs",
+      "next.config.ts",
+      ".gitignore",
+      "tests/business-completion/demo360-start.test.ts",
+      "src/components/projects/ProjectDetailPage.tsx",
+      "tests/business-completion/project-detail-navigation.test.ts",
+      "src/components/profile/ProfileWorkspace.tsx",
+      "tests/v18-lot4/pre-go-golden.test.ts"
+    ],
+    "nextExactAction": "Compléter le moteur Audit par ses gardes de source et déclencheurs canoniques. Établir les politiques tenant, les droits minimaux et la passerelle loopback Auth et REST. Vérifier les préconditions techniques, le rejeu et la restauration avant de créer les deux tenants et six comptes autorisés. Recetter les sessions normales après leur création, puis les parcours Chrome Projet 360 et Profil."
+  },
+  "V25_2": {
+    "bank": "p6one_demo360_v25",
+    "approvals": "V25_1_CONDITIONAL_GO_CONFIRMED",
+    "provisioning": "BLOCKED_EFFECTIVE_TENANT_PERMISSIONS_AND_ROLE_RECIPES",
+    "publicTablesRls": 103,
+    "publicInvokerViews": 8,
+    "publicPolicies": 15,
+    "auditPolicies": 11,
+    "auditPolicyTables": 5,
+    "auditTriggers": 16,
+    "validatedForeignKeys": 339,
+    "unvalidatedForeignKeys": 0,
+    "schemaLotsWithRollback": 8,
+    "checkedObjects": 34,
+    "directSqlDenials": 4,
+    "identityDenials": 8,
+    "immutableLedgerDenials": 2,
+    "temporaryPrivilegesRolledBack": true,
+    "localServices": {
+      "auth": "READY_INTERNAL",
+      "rest": "READY_INTERNAL_LOCAL_AUTH_PUBLIC_JWKS",
+      "anonymousOrganizations": 401,
+      "anonymousAudits": 401,
+      "anonymousAuditRpc": 404,
+      "invalidBearer": 401,
+      "publishedPorts": 0,
+      "gateway": "NOT_CONFIGURED",
+      "frontend": "NOT_STARTED"
+    },
+    "restore": {
+      "status": "PASS_EMPTY_BANK",
+      "checks": 7,
+      "sha256": "58e9fcae2e7739746baa91268b29ffd205de8ed51284de816d5dc51b603bfc73"
+    },
+    "organizations": 0,
+    "users": 0,
+    "scenariosLoaded": 0,
+    "normalSessions": "NOT_VERIFIED",
+    "crossTenant": "NOT_VERIFIED",
+    "chrome": "ATTACH_TIMEOUT_AND_URL_UNCONFIRMED",
+    "urlsVerified": [],
+    "tests": {
+      "scopedPassed": 58,
+      "lexicalFailure": "navigation-density.test.ts:53",
+      "neighborFailure": "export-security-exception.test.ts",
+      "previousUnchangedFailure": "pre-go-golden.test.ts",
+      "typecheck": "PASS"
+    },
+    "matrix": {
+      "routes": 105,
+      "rows": 125,
+      "PASS": 0,
+      "PARTIAL": 29,
+      "BLOCKED": 1,
+      "NOT_READY": 75
+    },
+    "proofIds": [
+      "V25_2_DEMO_AUDIT_AND_RLS_TECH",
+      "V25_2_DEMO_AUTH_REST_INTERNAL_TECH",
+      "V25_2_DEMO_RESTORE_REHEARSAL_TECH",
+      "V25_2_GOLDEN_TABLE_COUNT_TECH",
+      "V25_2_PROJECT_RH_LINKS_TECH",
+      "V25_2_FINANCE_RECEIVABLE_TECH"
+    ],
+    "filesChanged": [
+      "scripts/p6one-demo360-apply-baseline.mjs",
+      "scripts/p6one-demo360-audit-engine.mjs",
+      "scripts/p6one-demo360-audit-rls.mjs",
+      "scripts/p6one-demo360-auth-preflight.mjs",
+      "scripts/p6one-demo360-rest-preflight.mjs",
+      "scripts/p6one-demo360-restore-rehearsal.mjs",
+      "src/components/p6/P6DataTable.tsx",
+      "src/components/p6/P6CommercialDocuments.tsx",
+      "src/lib/p6-ui/dataPagination.ts",
+      "tests/golden-ui-convergence/data-pagination.test.ts",
+      "tests/v18-lot6b/commercial-document-register.test.ts",
+      "tests/business-completion/table-search.test.ts",
+      "tests/business-completion/table-projection-integrity.test.ts",
+      "src/components/hr/Resource360.tsx",
+      "src/components/projects/ProjectStaffingPanel.tsx",
+      "tests/resources-hr/resource-navigation.test.ts",
+      "src/components/finance/FinanceOperationsPage.tsx",
+      "src/lib/business/financePeriods.ts",
+      "tests/business-completion/finance-periods.test.ts",
+      "tests/business-completion/finance-period-selector.test.ts"
+    ],
+    "nextExactAction": "Ouvrir par lots les seules permissions Data API nécessaires aux workflows, avec périmètre Projet et tenant vérifié, puis raccorder la passerelle de boucle locale. Garder le provisionnement fermé jusqu’aux contrôles d’isolation, de validation, d’export et de reprise requis. Recetter ensuite les six acteurs et les douze scénarios ainsi que le compteur, les liens Projet–RH et le Recouvrement dans Chrome."
+  },
+  "V25_3": {
+    "bank": "p6one_demo360_v25",
+    "approvals": "V25_1_CONDITIONAL_GO_CONFIRMED",
+    "dataApi": {
+      "phaseA": "BLOCKED_WORKFLOWS",
+      "context": "PASS",
+      "columns": 18,
+      "policies": 3,
+      "rpcs": 3,
+      "blockers": [
+        "p6_business_read/p6_business_command and Commerce detail RPC missing",
+        "Project and RH RPC EXECUTE not granted",
+        "Finance read ACL absent",
+        "Storage objects absent",
+        "GED export workflow not verified"
+      ]
+    },
+    "publicTablesRls": 103,
+    "publicInvokerViews": 8,
+    "validatedForeignKeys": 339,
+    "publicPolicies": 18,
+    "clone": {
+      "status": "PASS_CONTEXT_ONLY",
+      "normalGoTrueSessions": 2,
+      "checks": 41,
+      "temporaryTenants": 2,
+      "restoreChecks": 7,
+      "sha256": "c8a7730e42486e429258eebe1e2634b2e6c40368983edd5470c1284ecdcf0ff3"
+    },
+    "organizations": 0,
+    "users": 0,
+    "scenariosLoaded": 0,
+    "services": {
+      "gateway": "http://127.0.0.1:56730",
+      "frontend": "http://127.0.0.1:3004",
+      "login": "HTTP_200",
+      "contextCookie": "ISOLATED",
+      "authBusinessPages": "NOT_TESTED"
+    },
+    "urlsVerified": [
+      "http://127.0.0.1:3004/login",
+      "http://127.0.0.1:3004/demo360-a/dashboard"
+    ],
+    "browser": "CHROME_ISOLATED_LOGIN_AND_ANONYMOUS_REDIRECT",
+    "tests": {
+      "golden": 21,
+      "copyExport": 32,
+      "finance": 22,
+      "launcherAndCookie": 5,
+      "typecheck": "PASS",
+      "counterHistoricalAssertions": "INTACT_NOT_REPLAYED"
+    },
+    "matrix": {
+      "routes": 105,
+      "rows": 125,
+      "PASS": 0,
+      "PARTIAL": 29,
+      "BLOCKED": 1,
+      "NOT_READY": 75
+    },
+    "proofIds": [
+      "V25_3_CONTEXT_API_TECH",
+      "V25_3_CONTEXT_AUTH_CLONE",
+      "V25_3_DEMO_LOGIN_CHROME",
+      "V25_3_GOLDEN_PAGE_RECOVERY",
+      "V25_3_COPY_GUARDS_TECH",
+      "V25_3_FINANCE_TYPED_TECH"
+    ],
+    "filesChanged": [
+      "scripts/p6one-demo360-context-api.mjs",
+      "src/lib/AuthContext.tsx",
+      "src/app/select-organization/page.tsx",
+      "src/lib/server/authorization/requireOrganizationAccess.ts",
+      "scripts/p6one-demo360-identity-clone.mjs",
+      "scripts/p6one-demo360-restore-rehearsal.mjs",
+      "scripts/p6one-demo360-start.mjs",
+      "scripts/p6one-demo360-gateway.mjs",
+      "src/components/auth/AuthBrandFrame.tsx",
+      "next.config.ts",
+      "tsconfig.demo360.json",
+      "src/lib/ui/demoEnvironment.ts",
+      "src/lib/supabase/client.ts",
+      "src/lib/supabase/server.ts",
+      "src/proxy.ts",
+      "tests/business-completion/demo360-start.test.ts",
+      "tests/business-completion/demo-environment.test.ts",
+      "src/components/p6/P6DataTable.tsx",
+      "tests/golden-ui-convergence/data-pagination.test.ts",
+      "src/components/projects/ProjectVisualActions.tsx",
+      "tests/business-completion/export-security-exception.test.ts",
+      "src/components/finance/FinanceOperationsPage.tsx",
+      "scripts/p6one-demo360-rest-preflight.mjs",
+      "scripts/p6one-demo360-auth-preflight.mjs"
+    ],
+    "nextExactAction": "Installer le paquet Commerce V1 canonique et ses dépendances de lecture et de commande, puis vérifier ses droits minimaux dans le clone. Compléter les droits des projections Projet et les accès Temps, Finance, GED/Storage et Export. Lever la phase A des workflows avant de créer les deux tenants durables et les six comptes. Recetter ensuite les sessions, les douze scénarios et les écrans sur 3004."
+  },
+  "V25_4": {
+    "bank": "p6one_demo360_v25",
+    "databaseForeignKeys": 377,
+    "privateCommerceTablesRls": 15,
+    "authenticatedBusinessRpcs": 10,
+    "restore": {
+      "sha256": "a59e06087680943c99e31de74fb7ffb52a435ecc025e1c193c190d73db554f12",
+      "checks": 7,
+      "temporaryTenants": 2,
+      "normalGoTrueSessions": 3,
+      "commerceProjectChecks": 46,
+      "financeChecks": 9,
+      "financeAudits": 2
+    },
+    "persistent": {
+      "tenants": 0,
+      "accounts": 0,
+      "scenarios": 0
+    },
+    "frontend": {
+      "url": "http://127.0.0.1:3004/login",
+      "http": 200,
+      "businessBrowserCheck": false
+    },
+    "targetedTests": {
+      "versionPagination": 33,
+      "goldenCounter": 37,
+      "pilotageMeasurements": 26
+    },
+    "historicalPreGoAssertion": "6/7. Attente littérale du compteur conservée.",
+    "matrix": {
+      "routes": 105,
+      "rows": 125,
+      "PASS": 0,
+      "PARTIAL": 29,
+      "BLOCKED": 1,
+      "NOT_READY": 75
+    },
+    "preflight": "PARTIAL",
+    "provisioning": "PENDING",
+    "demo360E2ePass": 0,
+    "proofIds": [
+      "V25_4_COMMERCE_SCHEMA_AND_ACL",
+      "V25_4_COMMERCE_PROJECT_AUTH_CLONE",
+      "V25_4_FINANCE_PERIOD_AUTH_CLONE",
+      "V25_4_VERSION_PAGINATION_TECH",
+      "V25_4_GOLDEN_COUNTER_RENDER_TECH",
+      "V25_4_PILOTAGE_MEASUREMENTS_TECH",
+      "V25_4_FOUNDER_COMMANDES_OBJECTIFS_READ"
+    ],
+    "filesChanged": [
+      "scripts/p6one-demo360-commerce-package.mjs",
+      "scripts/p6one-demo360-commerce-stage.mjs",
+      "scripts/p6one-demo360-commerce-access.mjs",
+      "scripts/p6one-demo360-restore-rehearsal.mjs",
+      "scripts/p6one-demo360-identity-clone.mjs",
+      "scripts/p6one-demo360-commerce-clone.mjs",
+      "scripts/p6one-demo360-finance-clone.mjs",
+      "src/components/p6/P6OrderSheet.tsx",
+      "src/components/p6/P6CostingSheet.tsx",
+      "src/components/p6/P6PtfSheet.tsx",
+      "tests/v18-lot6b/orders.test.ts",
+      "tests/v18-lot6b/costing-persistence.test.ts",
+      "tests/business-completion/ptf-guided.test.ts",
+      "tests/v18-lot6b/navigation-density.test.ts",
+      "tests/golden-ui-convergence/data-pagination.test.ts",
+      "tests/golden-ui-convergence/render-data-table.ts",
+      "src/components/pilotage/PilotageModulePage.tsx",
+      "src/lib/pilotage/objectiveMeasurements.ts",
+      "tests/business-completion/pilotage-objective-measurements.test.ts"
+    ],
+    "nextExactAction": "Dans le clone jetable, recetter le contrat Temps avec p6one_hr_save_time_entries et les décisions de l’approbateur (approbation par RPC, refus motivé par mise à jour conditionnelle). Vérifier le périmètre salarié et manager, les accès aux références et aux contrats, les refus et l’audit. Aligner la projection Finance et tester Storage privé et EXPORT GED. Vérifier ensuite l’idempotence et la restauration du provisionnement avant d’inscrire les deux tenants et les six comptes durables.",
+    "browserFounderReadOnly": [
+      "http://localhost:3000/asteria-industries/commandes",
+      "http://localhost:3000/asteria-industries/pilotage/objectifs"
+    ],
+    "preflightBlockers": {
+      "time": "RPC Temps installé sans droit EXECUTE applicatif. Quatre politiques restrictives, aucune permissive, et helper canonique current_hr_employee_id absent du banc. Autorités salarié/manager et lecture des références à restaurer et à tester dans le clone.",
+      "finance": "Périodes et notes de frais sans politique applicative ni droits de lecture ou mise à jour sur le banc. La période est prouvée avec le contrat restreint du clone. Aligner la projection et recetter les autres écritures par rôle.",
+      "ged": "storage.objects et storage.buckets absentes. Initialiser le Storage dans le clone, tester le fichier et ses versions sur bucket privé puis téléchargement, EXPORT, refus et audit.",
+      "provision": "Rejeu et restauration du provisionnement durable à démontrer après la phase A. Le GO V25.1 reste applicable."
+    }
+  },
+  "V27": {
+    "target": "http://localhost:3000",
+    "remoteReadOnly": true,
+    "demo3004": "SUSPENDED_PRESERVED",
+    "organizations": {
+      "seenInFounderSwitcher": [
+        "ASTERIA INDUSTRIES",
+        "NEXA CONSEIL",
+        "ORION FREELANCE"
+      ],
+      "activeBrowserChecks": [
+        "ASTERIA INDUSTRIES"
+      ],
+      "membershipIsolationLive": "PENDING"
+    },
+    "matrix": {
+      "routes": 105,
+      "rows": 125,
+      "PASS": 0,
+      "PARTIAL": 29,
+      "BLOCKED": 1,
+      "NOT_READY": 75
+    },
+    "releaseBuild": "PASS_WORKTREE",
+    "globalTypecheck": "PASS",
+    "focusedTests": {
+      "integrated": 98,
+      "audit": 38
+    },
+    "extendedHistoricalTests": {
+      "passed": 15,
+      "failed": 8
+    },
+    "browser": {
+      "url": "http://localhost:3000/asteria-industries/commandes?documentSearch=AST-CMD-2026-052",
+      "checked": "Menu ouvert au pointeur sur une commande filtrée",
+      "postChange": "BLOCKED",
+      "blocker": "Liaison Chrome interrompue, port local écouté mais /login sans réponse HTTP après le build."
+    },
+    "git": {
+      "localCommit": "ebe7e7994c6e05fb44ce02aef21964c7240c25fe",
+      "purpose": "Deux exclusions de sorties Next.js",
+      "generatedPathsExcluded": 15933,
+      "productSourceCommitted": false
+    },
+    "proofIds": [
+      "V27_COMMERCE_QUOTE_REGISTER",
+      "V27_GOLDEN_PAGE_SCOPE",
+      "V27_AUDIT_NAVIGATION",
+      "V27_GOLDEN_SELECTOR_FR_EN",
+      "V27_PILOTAGE_SOURCE_COVERAGE",
+      "V27_CHROME_ORDER_POINTER",
+      "V27_WORKTREE_BUILD_AND_IGNORE"
+    ],
+    "sourceFiles": [
+      "src/app/api/organizations/[orgId]/business/route.ts",
+      "src/lib/business/commercialDocumentRegister.ts",
+      "src/components/p6/P6CommercialDocuments.tsx",
+      "tests/v18-lot6b/commercial-document-register.test.ts",
+      "src/components/p6/P6DataTable.tsx",
+      "tests/golden-ui-convergence/data-pagination.test.ts",
+      "src/components/projects/ProjectAuditArrow.tsx",
+      "src/components/quality/QualityTargetWorkspace.tsx",
+      "src/components/quality/QualityTargetAuditPanel.tsx",
+      "src/lib/projects/auditWorkspaceNavigation.ts",
+      "tests/business-completion/audit-workspace-navigation.test.ts",
+      "tests/business-completion/audit-registry.test.ts",
+      "src/components/p6/P6ViewSwitcher.tsx",
+      "src/components/p6/P6LocalSectionSelect.tsx",
+      "src/components/p6/p6SelectorLanguage.ts",
+      "tests/golden-ui-convergence/selector-language.test.ts",
+      "src/components/pilotage/PilotageModulePage.tsx",
+      "src/lib/pilotage/sourceCoverage.ts",
+      "tests/business-completion/pilotage-financial-summary.test.ts",
+      ".gitignore",
+      "next.config.ts",
+      "tsconfig.json"
+    ],
+    "nextExactAction": "Rétablir la réponse HTTP du processus Next.js de 3000 en conservant sa configuration et sa session. Recetter Projet → Audit → Projet et retour registre, recherche et relecture de devis après F5, rapports et objectifs Pilotage, puis sélecteurs FR/EN sur GED à 390, 768 et 1440 px. Ouvrir NEXA et ORION via le sélecteur et confirmer leurs identifiants et leurs sources avant tout GO d’enrichissement."
+  }
+}

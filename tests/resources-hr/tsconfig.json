@@ -1,0 +1,49 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false
+  },
+  "include": [
+    "./environment.d.ts",
+    "../../src/lib/hr/resourceContracts.ts",
+    "../../src/lib/server/projects/resourceProjection.ts",
+    "../../src/components/hr/HrTimeActivitiesPage.tsx",
+    "../../src/components/hr/HrTalentModulePage.tsx",
+    "../../src/components/hr/HrEmployeeSkillsForm.tsx",
+    "../../src/components/hr/HrMemberForm.tsx",
+    "../../src/components/hr/HrDirectory.tsx",
+    "../../src/app/[orgId]/(protected)/rh/ressources/page.tsx",
+    "../../src/app/[orgId]/(protected)/rh/ressources/layout.tsx",
+    "../../src/app/[orgId]/(protected)/rh/charge/page.tsx",
+    "../../src/app/[orgId]/(protected)/rh/page.tsx",
+    "../../src/components/hr/HrAbsencesPage.tsx",
+    "../../src/components/hr/HrCanonicalAbsenceForm.tsx",
+    "./*.test.ts"
+  ],
+  "files": [
+    "../../src/app/[orgId]/(protected)/rh/architecture/page.tsx",
+    "../../src/app/[orgId]/(protected)/rh/recrutement/page.tsx",
+    "../../src/components/layout/BusinessLocalNav.tsx",
+    "../../src/components/projects/ProjectResourceWorkloadChart.tsx",
+    "../../src/components/projects/ProjectAnalyticsPanel.tsx",
+    "../../src/components/projects/ProjectDetailPage.tsx",
+    "../../src/components/hr/HrOnboardingForm.tsx",
+    "../../src/components/p6/P6ModuleBoundary.tsx",
+    "../../src/app/[orgId]/(protected)/projects/layout.tsx",
+    "../../src/app/[orgId]/(protected)/commerce/layout.tsx",
+    "../../src/app/[orgId]/(protected)/qualite/layout.tsx",
+    "../../src/app/[orgId]/(protected)/finance/layout.tsx",
+    "../../src/app/[orgId]/(protected)/documents/layout.tsx",
+    "../../src/app/[orgId]/(protected)/pilotage/layout.tsx",
+    "../../src/app/[orgId]/(protected)/avant-vente/layout.tsx",
+    "../../src/app/[orgId]/(protected)/commandes/layout.tsx",
+    "../../src/app/[orgId]/(protected)/prospects/layout.tsx",
+    "../../src/app/[orgId]/(protected)/clients/layout.tsx",
+    "../../src/app/[orgId]/(protected)/projects/[id]/ressources/page.tsx",
+    "../../src/app/api/organizations/[orgId]/projects/[id]/staffing/route.ts"
+  ],
+  "exclude": [
+    "../../node_modules"
+  ]
+}

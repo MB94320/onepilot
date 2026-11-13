@@ -1,0 +1,41 @@
+import type { AdminContext } from "./adminContext";
+import { validAuditReason } from "../p6-ui/reason.ts";
+export const ADMIN_COMMANDS=[
+ "suspend_membership","reactivate_membership","set_membership_role","change_plan",
+ "modify_profile","set_membership_modules","create_project_grant","revoke_project_grant",
+ "create_invitation","cancel_invitation","attach_resource","detach_resource",
+ "create_privacy_request","cancel_privacy_request",
+] as const;
+export type AdminCommand=(typeof ADMIN_COMMANDS)[number];
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function parseAdminCommand(context:AdminContext,input:unknown) {
+ if(!input || typeof input!=="object" || Array.isArray(input))throw new Error("VALIDATION_ERROR");
+ const body=input as Record<string,unknown>;
+ if(Object.keys(body).some(key=>!["action","targetId","tenantId","reason","payload"].includes(key)))throw new Error("VALIDATION_ERROR");
+ if(!ADMIN_COMMANDS.includes(body.action as AdminCommand) || typeof body.targetId!=="string" || !uuid.test(body.targetId) || !validAuditReason(body.reason))throw new Error("VALIDATION_ERROR");
+ const tenantId=context.scope === "tenant" ? context.activeTenantId : body.tenantId;
+ if(typeof tenantId!=="string" || !uuid.test(tenantId))throw new Error("TENANT_DENIED");
+ if(context.scope === "tenant" && body.tenantId!==undefined && body.tenantId!==tenantId)throw new Error("TENANT_DENIED");
+ const payload=body.payload ?? {};
+ if(typeof payload!=="object" || payload===null || Array.isArray(payload))throw new Error("VALIDATION_ERROR");
+ const patch=payload as Record<string,unknown>;
+ const action=body.action as AdminCommand;
+ const keys:Record<AdminCommand,readonly string[]>={
+  suspend_membership:[],reactivate_membership:[],set_membership_role:["role"],change_plan:["plan_version_id","billing_cycle"],
+  modify_profile:["full_name"],set_membership_modules:["module_keys"],create_project_grant:["project_id","effect"],revoke_project_grant:[],
+  create_invitation:["email","first_name","last_name","role","module_keys"],cancel_invitation:[],
+  attach_resource:["user_id","expected_email","confirmed"],detach_resource:["user_id","confirmed"],
+  create_privacy_request:["request_type"],cancel_privacy_request:[],
+ };
+ if(Object.keys(patch).some(key=>!keys[action].includes(key)))throw new Error("VALIDATION_ERROR");
+ if(action === "set_membership_role" && !["admin","manager","member"].includes(String(patch.role)))throw new Error("ROLE_DENIED");
+ if(action === "change_plan" && (typeof patch.plan_version_id!=="string" || !uuid.test(patch.plan_version_id) || !["monthly","annual"].includes(String(patch.billing_cycle))))throw new Error("VALIDATION_ERROR");
+ if(action === "modify_profile" && (typeof patch.full_name!=="string" || patch.full_name.trim().length<2 || patch.full_name.length>160))throw new Error("VALIDATION_ERROR");
+ if(action === "set_membership_modules" && (!Array.isArray(patch.module_keys) || patch.module_keys.length>20 || patch.module_keys.some(value=>typeof value!=="string")))throw new Error("VALIDATION_ERROR");
+ if(action === "create_project_grant" && (typeof patch.project_id!=="string" || !uuid.test(patch.project_id) || !["allow","deny"].includes(String(patch.effect))))throw new Error("VALIDATION_ERROR");
+ if(action === "create_invitation" && (typeof patch.email!=="string" || !/^\S+@\S+\.\S+$/.test(patch.email) || !["admin","manager","member"].includes(String(patch.role)) || !Array.isArray(patch.module_keys) || patch.module_keys.some(value=>typeof value!=="string")))throw new Error("VALIDATION_ERROR");
+ if(["attach_resource","detach_resource"].includes(action) && (typeof patch.user_id!=="string" || !uuid.test(patch.user_id) || patch.confirmed!==true))throw new Error("VALIDATION_ERROR");
+ if(action === "attach_resource" && (typeof patch.expected_email!=="string" || !/^\S+@\S+\.\S+$/.test(patch.expected_email)))throw new Error("VALIDATION_ERROR");
+ if(action === "create_privacy_request" && !["export","rectification","erasure","anonymization"].includes(String(patch.request_type)))throw new Error("VALIDATION_ERROR");
+ return {action,targetId:body.targetId,tenantId,reason:body.reason.trim(),payload:patch};
+}

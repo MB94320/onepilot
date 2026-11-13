@@ -1,0 +1,131 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Boxes, KeyRound, LockKeyhole, PauseCircle, RotateCcw, ShieldCheck, UserRoundPen } from "lucide-react";
+import { goldenInputClassName } from "@/components/golden/GoldenPage";
+import { P6ActionMenu, P6Button, P6Modal } from "@/components/p6/P6Primitives";
+import { P6ReasonField } from "@/components/p6/P6ReasonField";
+import { validAuditReason as reasonValid } from "@/lib/p6-ui/reason";
+import type { AdminContext } from "@/lib/admin/adminContext";
+import type { AdminCommand } from "@/lib/admin/adminCommand";
+import type { AdminProductOptions, AdminRow } from "@/lib/server/admin/readModelCore";
+
+type Membership=AdminProductOptions["accounts"][number]["memberships"][number];
+type Operation=AdminCommand|null;
+
+function endpoint(context:AdminContext){return context.scope === "platform" ? "/api/platform/admin/commands" : `/api/organizations/${encodeURIComponent(context.tenantReference!)}/admin/commands`;}
+async function runCommand(context:AdminContext,input:{action:AdminCommand;targetId:string;tenantId:string;reason:string;payload:Record<string,unknown>}){
+ const response=await fetch(endpoint(context),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
+ const result=await response.json() as {verified?:boolean;message?:string;result?:Record<string,unknown>};
+ if(!response.ok || !result.verified)throw new Error(result.message ?? "La seconde lecture n’a pas confirmé l’action.");
+ return result;
+}
+
+export function AdminUserProductActions({context,row,options,onView}:{context:AdminContext;row:AdminRow;options:AdminProductOptions;onView:()=>void}){
+ const router=useRouter();
+ const memberships=((row.memberships as Membership[]|undefined) ?? []).filter(m=>context.scope === "platform" || m.organization_id===context.activeTenantId);
+ const eligible=memberships.filter(m=>context.authoritySource!=="tenant_admin" || !["owner","tenant_owner","admin","tenant_admin"].includes(m.role));
+ const [operation,setOperation]=useState<Operation>(null);
+ const [tenantId,setTenantId]=useState(eligible[0]?.organization_id ?? "");
+ const membership=eligible.find(item=>item.organization_id===tenantId);
+ const [fullName,setFullName]=useState(String(row.full_name ?? ""));
+ const [role,setRole]=useState("member");
+ const [modules,setModules]=useState<string[]>(membership?.module_keys ?? []);
+ const projects=options.projects.filter(project=>project.organization_id===tenantId);
+ const grants=options.grants.filter(grant=>grant.organization_id===tenantId && grant.user_id===row.id && !grant.revoked_at);
+ const [projectId,setProjectId]=useState(projects[0]?.id ?? "");
+ const [effect,setEffect]=useState("deny");
+ const [requestType,setRequestType]=useState("rectification");
+ const [targetId,setTargetId]=useState(row.id);
+ const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
+ const actorProtected=row.id===context.actorId || String(row.role).includes("Platform Superadmin") || !eligible.length;
+ const availableModules=options.modules;
+ function begin(next:AdminCommand,target=row.id){
+  const first=eligible[0];setTenantId(first?.organization_id ?? "");setModules(first?.module_keys ?? []);setProjectId(options.projects.find(p=>p.organization_id===first?.organization_id)?.id ?? "");setRole(["admin","manager","member"].includes(first?.role ?? "") ? first!.role : "member");
+  setFullName(String(row.full_name ?? ""));setEffect("deny");setRequestType("rectification");setTargetId(target);setReason("");setError("");setSuccess("");setOperation(next);
+ }
+ function changeTenant(value:string){const next=eligible.find(item=>item.organization_id===value);setTenantId(value);setModules(next?.module_keys ?? []);setProjectId(options.projects.find(p=>p.organization_id===value)?.id ?? "");setRole(["admin","manager","member"].includes(next?.role ?? "") ? next!.role : "member");if(operation==="suspend_membership"||operation==="reactivate_membership")setOperation(next?.status==="suspended"?"reactivate_membership":"suspend_membership");}
+ async function submit(){
+  if(!operation || !tenantId || !reasonValid(reason) || loading)return;
+  const payload:Record<string,unknown>=operation==="modify_profile"?{full_name:fullName.trim()}:operation==="set_membership_role"?{role}:operation==="set_membership_modules"?{module_keys:modules}:operation==="create_project_grant"?{project_id:projectId,effect}:operation==="create_privacy_request"?{request_type:requestType}:{};
+  setLoading(true);setError("");
+  try{await runCommand(context,{action:operation,targetId,tenantId,reason,payload});setSuccess("Action enregistrée, auditée et confirmée par seconde lecture.");setOperation(null);router.refresh();}
+  catch(cause){setError(cause instanceof Error ? cause.message : "Le service est indisponible.");}
+  finally{setLoading(false);}
+ }
+ if(actorProtected)return <P6ActionMenu label={String(row.full_name ?? "utilisateur")} onView={onView}/>;
+ const title=operation==="modify_profile"?"Modifier l’identité":operation==="set_membership_role"?"Modifier le rôle":operation==="suspend_membership"?"Suspendre l’appartenance":operation==="reactivate_membership"?"Réactiver l’appartenance":operation==="set_membership_modules"?"Gérer les modules":operation==="create_project_grant"?"Créer un accès projet":operation==="revoke_project_grant"?"Révoquer l’accès projet":operation==="create_privacy_request"?"Créer une demande de confidentialité":"Action administrateur";
+ const valid=reasonValid(reason) && Boolean(tenantId) && (operation!=="modify_profile" || fullName.trim().length>=2) && (operation!=="create_project_grant" || Boolean(projectId));
+ const lifecycle=membership?.status==="suspended"?"reactivate_membership":"suspend_membership";
+ const menuItems=[
+  {label:"Modifier l’identité",icon:UserRoundPen,onSelect:()=>begin("modify_profile"),tone:"sky" as const},
+  {label:"Modifier le rôle",icon:ShieldCheck,onSelect:()=>begin("set_membership_role"),tone:"emerald" as const},
+  {label:lifecycle==="reactivate_membership"?"Réactiver l’appartenance":"Suspendre l’appartenance",icon:lifecycle==="reactivate_membership"?RotateCcw:PauseCircle,onSelect:()=>begin(lifecycle),tone:lifecycle==="reactivate_membership"?"emerald" as const:"amber" as const},
+  {label:"Gérer les modules",icon:Boxes,onSelect:()=>begin("set_membership_modules")},
+  ...(projects.length>0?[{label:"Créer un accès projet",icon:KeyRound,onSelect:()=>begin("create_project_grant"),tone:"sky" as const}]:[]),
+  {label:"Créer une demande de confidentialité",icon:LockKeyhole,onSelect:()=>begin("create_privacy_request")},
+  ...grants.map(grant=>({label:`Révoquer accès ${grant.effect==="deny"?"refusé":"accordé"}`,icon:KeyRound,onSelect:()=>begin("revoke_project_grant",grant.id),tone:"rose" as const})),
+ ];
+ return <div className="flex items-center gap-1" data-admin-product-actions="user">
+  <P6ActionMenu label={String(row.full_name ?? "utilisateur")} onView={onView} extraItems={menuItems}/>
+  {success && <span role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{success}</span>}
+  <P6Modal title={title} open={Boolean(operation)} onClose={()=>setOperation(null)} destructive={["suspend_membership","revoke_project_grant"].includes(String(operation))} loading={loading} onConfirm={valid?submit:undefined}>
+   <p className="text-sm">Compte : {String(row.full_name)}. Toute action est bornée au tenant sélectionné et nécessite un motif.</p>
+   <label className="block text-sm">Organisation<select className={goldenInputClassName} value={tenantId} disabled={loading || context.scope==="tenant"} onChange={event=>changeTenant(event.target.value)}>{eligible.map(item=><option key={item.organization_id} value={item.organization_id}>{item.organization}</option>)}</select></label>
+   {operation==="modify_profile" && <label className="block text-sm">Nom affiché<input className={goldenInputClassName} value={fullName} maxLength={160} onChange={event=>setFullName(event.target.value)}/></label>}
+   {operation==="set_membership_role" && <label className="block text-sm">Nouveau rôle<select className={goldenInputClassName} value={role} onChange={event=>setRole(event.target.value)}>{(context.authoritySource==="tenant_admin"?["manager","member"]:["admin","manager","member"]).map(value=><option key={value} value={value}>{value==="admin"?"Tenant Admin":value==="manager"?"Manager":"Member"}</option>)}</select></label>}
+   {operation==="set_membership_modules" && <fieldset className="space-y-2"><legend className="text-sm font-semibold">Modules autorisés par le plan</legend>{availableModules.map(module=><label key={module.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={modules.includes(module.key)} onChange={event=>setModules(current=>event.target.checked?[...new Set([...current,module.key])]:current.filter(key=>key!==module.key))}/>{module.label}</label>)}</fieldset>}
+   {operation==="create_project_grant" && <><label className="block text-sm">Projet<select className={goldenInputClassName} value={projectId} onChange={event=>setProjectId(event.target.value)}>{options.projects.filter(project=>project.organization_id===tenantId).map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></label><label className="block text-sm">Effet<select className={goldenInputClassName} value={effect} onChange={event=>setEffect(event.target.value)}><option value="deny">Refuser explicitement</option><option value="allow">Autoriser explicitement</option></select></label></>}
+   {operation==="create_privacy_request" && <label className="block text-sm">Type de demande<select className={goldenInputClassName} value={requestType} onChange={event=>setRequestType(event.target.value)}><option value="export">Export des données</option><option value="rectification">Rectification</option><option value="erasure">Effacement à instruire</option><option value="anonymization">Anonymisation à instruire</option></select></label>}
+   <P6ReasonField value={reason} onChange={setReason} disabled={loading}/>
+   {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+  </P6Modal>
+ </div>;
+}
+
+export function AdminInvitationCreateAction({context,options}:{context:AdminContext;options:AdminProductOptions}){
+ const router=useRouter();const firstTenant=context.activeTenantId ?? options.organizations[0]?.id ?? "";
+ const [open,setOpen]=useState(false);const [tenantId,setTenantId]=useState(firstTenant);const [email,setEmail]=useState("");const [firstName,setFirstName]=useState("");const [lastName,setLastName]=useState("");const [role,setRole]=useState("member");const [modules,setModules]=useState<string[]>(["profile"]);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
+ async function submit(){setLoading(true);setError("");try{await runCommand(context,{action:"create_invitation",targetId:crypto.randomUUID(),tenantId,reason,payload:{email:email.trim().toLowerCase(),first_name:firstName.trim(),last_name:lastName.trim(),role,module_keys:modules}});setOpen(false);setNotice("Invitation préparée : prête à envoyer. Aucun e-mail n’a été envoyé car le service d’envoi n’est pas configuré.");router.refresh();}catch(cause){setError(cause instanceof Error?cause.message:"Le service est indisponible.");}finally{setLoading(false);}}
+ const valid=Boolean(tenantId)&&/^\S+@\S+\.\S+$/.test(email)&&reasonValid(reason);
+ return <div className="flex flex-wrap items-center gap-2"><P6Button variant="primary" onClick={()=>{setOpen(true);setError("");}}>Préparer une invitation</P6Button><span className="text-xs text-slate-600 dark:text-slate-300">Service d’envoi non configuré : aucun état Envoyé ne sera simulé.</span>{notice&&<span role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{notice}</span>}
+  <P6Modal title="Préparer une invitation" open={open} onClose={()=>setOpen(false)} loading={loading} onConfirm={valid?submit:undefined}>
+   <label className="block text-sm">Organisation<select className={goldenInputClassName} value={tenantId} disabled={context.scope==="tenant"} onChange={event=>setTenantId(event.target.value)}>{options.organizations.map(org=><option key={org.id} value={org.id}>{org.name}</option>)}</select></label>
+   <label className="block text-sm">Adresse e-mail<input type="email" autoComplete="off" className={goldenInputClassName} value={email} onChange={event=>setEmail(event.target.value)}/></label>
+   <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">Prénom<input className={goldenInputClassName} value={firstName} maxLength={100} onChange={event=>setFirstName(event.target.value)}/></label><label className="block text-sm">Nom<input className={goldenInputClassName} value={lastName} maxLength={100} onChange={event=>setLastName(event.target.value)}/></label></div>
+   <label className="block text-sm">Rôle<select className={goldenInputClassName} value={role} onChange={event=>setRole(event.target.value)}>{context.authoritySource!=="tenant_admin"&&<option value="admin">Tenant Admin</option>}<option value="manager">Manager</option><option value="member">Member</option></select></label>
+   <fieldset className="space-y-2"><legend className="text-sm font-semibold">Modules préparés</legend>{options.modules.map(module=><label key={module.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={modules.includes(module.key)} onChange={event=>setModules(current=>event.target.checked?[...new Set([...current,module.key])]:current.filter(key=>key!==module.key))}/>{module.label}</label>)}</fieldset>
+   <P6ReasonField value={reason} onChange={setReason} disabled={loading}/>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+  </P6Modal>
+ </div>;
+}
+
+export function AdminInvitationRowActions({context,row,onView}:{context:AdminContext;row:AdminRow;onView:()=>void}){
+ const router=useRouter();const [open,setOpen]=useState(false);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");
+ const canCancel=["pending","sent"].includes(String(row.status)) && !row.revoked_at && !(context.authoritySource==="tenant_admin" && ["owner","admin"].includes(String(row.intended_role)));
+ async function submit(){setLoading(true);setError("");try{await runCommand(context,{action:"cancel_invitation",targetId:row.id,tenantId:String(row.organization_id),reason,payload:{}});setOpen(false);router.refresh();}catch(cause){setError(cause instanceof Error?cause.message:"Le service est indisponible.");}finally{setLoading(false);}}
+ return <><P6ActionMenu label="invitation" onView={onView} extraItems={canCancel?[{label:"Annuler l’invitation",icon:PauseCircle,onSelect:()=>setOpen(true),tone:"rose"}]:[]}/><P6Modal title="Annuler l’invitation" open={open} onClose={()=>setOpen(false)} destructive loading={loading} onConfirm={reasonValid(reason)?submit:undefined}><p className="text-sm">Le siège réservé sera recalculé. L’historique restera visible dans l’audit.</p><P6ReasonField value={reason} onChange={setReason} disabled={loading}/>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}</P6Modal></>;
+}
+
+export function AdminIdentityActions({context,row,options,onView}:{context:AdminContext;row:AdminRow;options:AdminProductOptions;onView:()=>void}){
+ const router=useRouter();const accounts=useMemo(()=>options.accounts.filter(account=>account.memberships.some(membership=>membership.organization_id===row.organization_id)),[options.accounts,row.organization_id]);const [open,setOpen]=useState(false);const [accountId,setAccountId]=useState(String(row.user_id ?? accounts[0]?.id ?? ""));const account=accounts.find(item=>item.id===accountId);const attach=!row.user_id;const [confirmed,setConfirmed]=useState(false);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");
+ const eligibleAccounts=accounts.filter(item=>item.id!==context.actorId && item.memberships.some(member=>member.organization_id===row.organization_id && (context.authoritySource!=="tenant_admin" || !["owner","admin","tenant_owner","tenant_admin"].includes(member.role))));
+ const canAttach=attach ? eligibleAccounts.some(item=>Boolean(item.email)) : eligibleAccounts.some(item=>item.id===accountId);
+ async function submit(){setLoading(true);setError("");try{await runCommand(context,{action:attach?"attach_resource":"detach_resource",targetId:row.id,tenantId:String(row.organization_id),reason,payload:attach?{user_id:accountId,expected_email:account?.email,confirmed:true}:{user_id:accountId,confirmed:true}});setOpen(false);router.refresh();}catch(cause){setError(cause instanceof Error?cause.message:"Le service est indisponible.");}finally{setLoading(false);}}
+ const valid=reasonValid(reason)&&confirmed&&eligibleAccounts.some(item=>item.id===accountId)&&(!attach||Boolean(account?.email));
+ return <><P6ActionMenu label="ressource" onView={onView} extraItems={canAttach?[{label:attach?"Comparer et rattacher":"Détacher le compte",icon:UserRoundPen,onSelect:()=>{setOpen(true);setConfirmed(false);setError("");}}]:[]}/><P6Modal title={attach?"Comparer et rattacher":"Détacher le compte"} open={open} onClose={()=>setOpen(false)} destructive={!attach} loading={loading} onConfirm={valid?submit:undefined}>
+  <p className="text-sm">Ressource : {String(row.first_name)} {String(row.last_name)} · {String(row.professional_email ?? "E-mail professionnel non renseigné")}</p>
+  {attach&&<label className="block text-sm">Compte vérifié<select className={goldenInputClassName} value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Sélectionner un compte autorisé</option>{eligibleAccounts.map(item=><option key={item.id} value={item.id}>{item.full_name} · {item.email}</option>)}</select></label>}
+  <p className="rounded-lg border border-slate-300 p-3 text-sm dark:border-slate-600">Comparaison obligatoire : l’e-mail Auth vérifié doit correspondre exactement à l’e-mail professionnel. Aucun rapprochement par nom n’est effectué.</p>
+  <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/>Je confirme manuellement la correspondance et le tenant.</label>
+  <P6ReasonField value={reason} onChange={setReason} disabled={loading}/>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+ </P6Modal></>;
+}
+
+export function AdminPrivacyRowActions({context,row,onView}:{context:AdminContext;row:AdminRow;onView:()=>void}){
+ const router=useRouter();const [open,setOpen]=useState(false);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");
+ const canCancel=String(row.status)==="submitted";
+ async function submit(){setLoading(true);setError("");try{await runCommand(context,{action:"cancel_privacy_request",targetId:row.id,tenantId:String(row.organization_id),reason,payload:{}});setOpen(false);router.refresh();}catch(cause){setError(cause instanceof Error?cause.message:"Le service est indisponible.");}finally{setLoading(false);}}
+ return <><P6ActionMenu label="demande" onView={onView} extraItems={canCancel?[{label:"Annuler la demande",icon:PauseCircle,onSelect:()=>setOpen(true),tone:"rose"}]:[]}/><P6Modal title="Annuler la demande" open={open} onClose={()=>setOpen(false)} destructive loading={loading} onConfirm={reasonValid(reason)?submit:undefined}><p className="text-sm">Aucune suppression automatique ne sera exécutée. La décision restera auditée.</p><P6ReasonField value={reason} onChange={setReason} disabled={loading}/>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}</P6Modal></>;
+}

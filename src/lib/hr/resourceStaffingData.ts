@@ -1,0 +1,380 @@
+import {resourceSourceUnavailable} from './resourceSourceAvailability';
+import {capacityAbsencesUnavailable,missingResourceCapacityRpc,readResourceColumns} from './resourceSourceCompatibility';
+import {createClient} from '@/lib/supabase/client';
+import {assertResourceCollectionComplete} from './resourceCollection';
+import {resourceTimeEntries} from './resourceTime';
+import type {ResourceTaskPlanSource,ResourceTaskPlan} from './resourceTaskPlans';
+import {resourcePagedCollection} from './resourcePagedCollection';
+import {resourcePeriodDates,type ResourceSources,type ResourcePerson} from '@/lib/projects/resourceWorkloadEngine';
+import type {CanonicalTimeActivity} from './resourceTime';
+const supabase=createClient();
+/** One canonical Staffing source loader, reused by the operational workspace
+ * and RH synthesis. No parallel model or capacity calculation. */
+export type Organization = {
+  id: string;
+  name: string;
+  slug: string;
+};
+
+export type HrSettings = {
+  default_weekly_hours: number | null;
+  default_daily_hours: number | null;
+  default_annual_working_days: number | null;
+  default_currency: string | null;
+};
+
+export type ClientRecord = {
+  id: string;
+  name: string;
+  code: string;
+  status: string;
+};
+
+export type ProjectRecord = {
+  id: string;
+  organization_id: string;
+  client_id: string | null;
+  code: string;
+  name: string;
+  status: string;
+  priority: string;
+  start_date: string | null;
+  end_date: string | null;
+  project_manager_employee_id: string | null;
+  billing_model: string;
+  budget_amount: number | null;
+  sold_amount: number | null;
+  target_margin_rate: number | null;
+};
+
+export type ProjectOverview = {
+  organization_id: string;
+  project_id: string;
+  project_code: string;
+  project_name: string;
+  project_status: string;
+  priority: string;
+  start_date: string | null;
+  end_date: string | null;
+  project_manager_employee_id: string | null;
+  staffing_need_count: number;
+  assignment_count: number;
+  requested_hours: number;
+  assigned_hours: number;
+  remaining_to_staff_hours: number;
+  staffing_coverage_rate: number;
+};
+
+export type EmployeeOverview = {
+  organization_id: string;
+  employee_id: string;
+  full_name: string;
+  employee_number: string;
+  employment_status: string;
+  is_active: boolean;
+  site_name: string | null;
+  department_name: string | null;
+  job_name: string | null;
+  function_name: string | null;
+  manager_name: string | null;
+  assigned_hours: number;
+  assigned_project_count: number;
+  assignment_count: number;
+  average_allocation_percent: number;
+  loaded_hourly_cost: number;
+  loaded_daily_cost: number;
+};
+
+export type EmployeeContract = {
+  id: string;
+  organization_id: string;
+  employee_id: string;
+  status?: string | null;
+  is_primary?: boolean | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  weekly_hours?: number | null;
+  weekly_working_hours?: number | null;
+  weekly_contract_hours?: number | null;
+  base_weekly_hours?: number | null;
+  daily_working_hours?: number | null;
+  activity_rate?: number | null;
+  activity_rate_percent?: number | null;
+};
+
+export type AbsenceOverview = {
+  id: string;
+  organization_id: string;
+  employee_id: string;
+  employee_name: string | null;
+  status: string | null;
+  approved_at: string | null;
+  absence_type_code: string | null;
+  absence_type_name: string | null;
+  absence_category: string | null;
+  absence_unit: string | null;
+  reduces_capacity: boolean | null;
+  start_date: string | null;
+  end_date: string | null;
+  start_period: string | null;
+  end_period: string | null;
+  working_days: number | null;
+  holiday_days: number | null;
+  non_working_days: number | null;
+  requested_amount: number | null;
+  manager_name?: string | null;
+  department_name?: string | null;
+  site_name?: string | null;
+};
+
+export type StaffingAssignment = {
+  id: string;
+  project_id: string;
+  employee_id: string;
+  assignment_status: string;
+  start_date: string;
+  end_date: string;
+  allocation_percent: number;
+  planned_hours: number;
+  planned_hourly_cost: number | null;
+  planned_daily_cost: number | null;
+  planned_daily_rate: number | null;
+  billable: boolean;
+  margin_rate: number | null;
+};
+
+export type StaffingNeed = {
+  id: string;
+  project_id: string;
+  code: string;
+  title: string;
+  staffing_status: string;
+  priority: string;
+  start_date: string;
+  end_date: string;
+  requested_hours: number;
+  target_daily_rate: number | null;
+  maximum_daily_cost: number | null;
+  target_margin_rate: number | null;
+};
+
+export type TimeEntry = {
+  project_id: string;
+  employee_id: string;
+  entry_date: string;
+  hours: number;
+  status: string;
+};
+
+export type SkillMatch = {
+  organization_id: string;
+  staffing_need_id: string;
+  project_id: string;
+  staffing_need_title: string;
+  start_date: string;
+  end_date: string;
+  requested_hours: number;
+  employee_id: string;
+  full_name: string;
+  employee_number: string;
+  job_name: string | null;
+  function_name: string | null;
+  department_name: string | null;
+  required_skill_count: number;
+  matched_skill_count: number;
+  skill_match_rate: number|null;
+  loaded_daily_cost: number | null;
+  loaded_hourly_cost: number | null;
+};
+
+export type StaffingData = {
+  taskPlans:ResourceTaskPlanSource;
+  actualSourceAvailable:boolean;
+  sourceNotices:string[];
+  capacitySources:ResourceSources;
+  resourcePeople:ResourcePerson[];
+  organization: Organization;
+  settings: HrSettings | null;
+  clients: ClientRecord[];
+  projects: ProjectRecord[];
+  projectOverview: ProjectOverview[];
+  employeeOverview: EmployeeOverview[];
+  contracts: EmployeeContract[];
+  absences: AbsenceOverview[];
+  assignments: StaffingAssignment[];
+  needs: StaffingNeed[];
+  timeEntries: TimeEntry[];
+  skillMatches: SkillMatch[];
+};
+
+function isUuid(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    value,
+  );
+}
+
+async function resolveOrganization(slugOrId: string): Promise<Organization> {
+  const query = supabase.from("organizations" as never).select("id, name, slug");
+
+  const { data, error } = isUuid(slugOrId)
+    ? await query.eq("id", slugOrId).limit(1).maybeSingle()
+    : await query.eq("slug", slugOrId).limit(1).maybeSingle();
+
+  if (error) {
+    throw new Error(
+      `Impossible d’identifier l’organisation : ${error.message}`,
+    );
+  }
+
+  const found=data as Organization|null;
+  if (!found?.id) {
+    throw new Error("L’organisation demandée est introuvable.");
+  }
+
+  return found;
+}
+
+export async function loadStaffingData(
+  slugOrId: string,
+  period?:{from:string;to:string},
+): Promise<StaffingData> {
+  if(period)resourcePeriodDates(period.from,period.to);
+  const organization = await resolveOrganization(slugOrId);
+
+  let historicalTimeProjection = false;
+  const [
+    settingsResult,
+    clientsResult,
+    projectsResult,
+    projectOverviewResult,
+    employeeOverviewResult,
+    contractsResult,
+    assignmentsResult,
+    needsResult,
+    timeEntriesResult,
+    skillMatchesResult,
+    peopleResult,schedulesResult,calendarsResult,holidaysResult,capacityAbsencesResult,taskPlansResult,
+  ] = await Promise.all([
+    supabase.from("hr_settings" as never)
+      .select(
+        "default_weekly_hours, default_daily_hours, default_annual_working_days, default_currency",
+      )
+      .eq("organization_id", organization.id)
+      .maybeSingle(),
+
+    supabase.from("project_clients" as never)
+      .select("id, code, name, status")
+      .eq("organization_id", organization.id)
+      .order("name"),
+
+    supabase.from("project_projects" as never)
+      .select(
+        "id, organization_id, client_id, code, name, status, priority, start_date, end_date, project_manager_employee_id, billing_model, budget_amount, sold_amount, target_margin_rate",
+      )
+      .eq("organization_id", organization.id)
+      .order("name"),
+
+    supabase.from("project_staffing_project_overview" as never)
+      .select("*")
+      .eq("organization_id", organization.id)
+      .order("project_name"),
+
+    supabase.from("project_staffing_employee_overview" as never)
+      .select("*")
+      .eq("organization_id", organization.id)
+      .order("full_name"),
+
+    supabase.from("hr_employee_contracts" as never)
+      .select("*")
+      .eq("organization_id", organization.id),
+
+    supabase.from("project_staffing_assignments" as never)
+      .select(
+        "id, project_id, employee_id, assignment_status, start_date, end_date, allocation_percent, planned_hours, planned_hourly_cost, planned_daily_cost, planned_daily_rate, billable, margin_rate",
+      )
+      .eq("organization_id", organization.id),
+
+    supabase.from("project_staffing_needs" as never)
+      .select(
+        "id, project_id, code, title, staffing_status, priority, start_date, end_date, requested_hours, target_daily_rate, maximum_daily_cost, target_margin_rate",
+      )
+      .eq("organization_id", organization.id),
+
+    (period ? resourcePagedCollection<CanonicalTimeActivity & {id:string}>(async (from,to) => {
+      const canonical = 'id,employee_id,canonical_project_id,activity_date,total_hours,validation_manager_status,manager_validated_at,archived_at';
+      const historicalColumns = 'id,employee_id,activity_date,total_hours,validation_manager_status,manager_validated_at,archived_at';
+      type TimePage = (CanonicalTimeActivity & {id:string})[];
+      const scoped = (columns: typeof canonical | typeof historicalColumns) => supabase.from('hr_time_activity_entries')
+        .select(columns,{count:'exact'}).eq('organization_id',organization.id)
+        .gte('activity_date',period.from).lte('activity_date',period.to)
+        .eq('validation_manager_status','approved').is('archived_at',null).order('id').range(from,to)
+        .overrideTypes<TimePage,{merge:false}>();
+      if (historicalTimeProjection) return scoped(historicalColumns);
+      const { result, historical } = await readResourceColumns(
+        () => scoped(canonical), () => scoped(historicalColumns), 'canonical_project_id',
+      );
+      historicalTimeProjection = historical;
+      return result;
+    },row=>row.id,500,100000) : Promise.resolve([]))
+      .then(data=>({data,error:null})).catch(error=>({data:null,error})),
+
+    resourcePagedCollection<SkillMatch>((from,to)=>supabase.from("project_staffing_skill_match_overview" as never)
+      .select("*",{count:'exact'}).eq("organization_id",organization.id)
+      .order('staffing_need_id').order('employee_id').range(from,to),row=>JSON.stringify([row.staffing_need_id,row.employee_id]))
+      .then(data=>({data,error:null})).catch(error=>({data:null,error})),
+    supabase.from('hr_employees').select('id,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organization.id),
+    supabase.from('hr_work_schedules').select('id,monday_hours,tuesday_hours,wednesday_hours,thursday_hours,friday_hours,saturday_hours,sunday_hours').eq('organization_id',organization.id),
+    supabase.from('hr_holiday_calendars').select('id,site_id,country_code,is_default,is_active,created_at').eq('organization_id',organization.id),
+    supabase.from('hr_holidays').select('calendar_id,holiday_date,is_working_day,hours_override').eq('organization_id',organization.id),
+    supabase.rpc('p6one_hr_capacity_absences' as never,{p_organization_id:organization.id} as never),
+    resourcePagedCollection<ResourceTaskPlan>((from,to)=>supabase.from('project_tasks').select('id,project_id,parent_task_id,task_kind,status,archived_at,assignee_employee_id,start_date,due_date,planned_hours',{count:'exact'}).eq('organization_id',organization.id).order('id').range(from,to),row=>row.id)
+      .then(data=>({data,error:false})).catch(()=>({data:[] as ResourceTaskPlan[],error:true})),
+  ]);
+
+  const missingAbsences = missingResourceCapacityRpc(capacityAbsencesResult.error);
+  const sourceError = resourceSourceUnavailable([
+    {source:'Paramètres RH',error:settingsResult.error},
+    {source:'Clients',error:clientsResult.error},
+    {source:'Projets',error:projectsResult.error},
+    {source:'Synthèse des affectations par projet',error:projectOverviewResult.error},
+    {source:'Synthèse des ressources',error:employeeOverviewResult.error},
+    {source:'Contrats',error:contractsResult.error},
+    {source:'Affectations',error:assignmentsResult.error},
+    {source:'Besoins de ressources',error:needsResult.error},
+    {source:'Temps approuvés',error:timeEntriesResult.error},
+    {source:'Correspondances de compétences',error:skillMatchesResult.error},
+    {source:'Références des ressources',error:peopleResult.error},
+    {source:'Rythmes de travail',error:schedulesResult.error},
+    {source:'Calendriers',error:calendarsResult.error},
+    {source:'Jours fériés',error:holidaysResult.error},
+    {source:'Absences applicables à la capacité',error:missingAbsences ? null : capacityAbsencesResult.error},
+  ]);
+  if (sourceError) throw sourceError;
+  // Matching is verified page-by-page above; its complete result may exceed
+  // the default REST page cap without being truncated.
+  for(const result of [clientsResult,projectsResult,projectOverviewResult,employeeOverviewResult,contractsResult,assignmentsResult,needsResult,peopleResult,schedulesResult,calendarsResult,holidaysResult])assertResourceCollectionComplete(result.data);
+  if (!missingAbsences) assertResourceCollectionComplete(capacityAbsencesResult.data);
+
+  return {
+    taskPlans:taskPlansResult.error?{available:false,rows:[],reason:'Planning Projet inaccessible ou au-delà du périmètre complet chargé ; aucune somme partielle.'}:{available:true,rows:taskPlansResult.data,reason:null},
+    actualSourceAvailable:!!period,
+    sourceNotices:[
+      ...(missingAbsences ? [capacityAbsencesUnavailable] : []),
+      ...(historicalTimeProjection ? ['Les temps approuvés restent lisibles par ressource. Leur rattachement aux projets ne peut pas être établi sur ce schéma.'] : []),
+    ],
+    capacitySources:{absencesAvailable:!missingAbsences,contracts:contractsResult.data??[],schedules:schedulesResult.data??[],calendars:calendarsResult.data??[],holidays:holidaysResult.data??[],absences:capacityAbsencesResult.data??[]},
+    resourcePeople:peopleResult.data??[],
+    organization,
+    settings: (settingsResult.data ?? null) as HrSettings | null,
+    clients: (clientsResult.data ?? []) as ClientRecord[],
+    projects: (projectsResult.data ?? []) as ProjectRecord[],
+    projectOverview: (projectOverviewResult.data ?? []) as ProjectOverview[],
+    employeeOverview: (employeeOverviewResult.data ?? []) as EmployeeOverview[],
+    contracts: (contractsResult.data ?? []) as EmployeeContract[],
+    absences: [],
+    assignments: (assignmentsResult.data ?? []) as StaffingAssignment[],
+    needs: (needsResult.data ?? []) as StaffingNeed[],
+    timeEntries: resourceTimeEntries(timeEntriesResult.data ?? []) as TimeEntry[],
+    skillMatches: (skillMatchesResult.data ?? []) as SkillMatch[],
+  };
+}

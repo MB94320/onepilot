@@ -1,4 +1,7 @@
 "use client";
+import { P6TenantSwitcher, useP6Tenant } from "@/components/p6/P6TenantContext";
+import { contextualNavigationForPath, localNavigationForPath, navigationEntryForPath, navigationModuleAliases } from "@/lib/business/navigation";
+import { activeAdminMembership, adminRole, type AdminMembership } from "@/lib/admin/adminContext";
 
 import {
   Bell,
@@ -11,6 +14,7 @@ import {
   CreditCard,
   Globe2,
   LogOut,
+  Menu,
   Moon,
   Search,
   Settings,
@@ -21,16 +25,19 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import AccountAvatar from "@/components/profile/AccountAvatar";
 import {
   useParams,
   usePathname,
+  useSearchParams,
   useRouter,
 } from "next/navigation";
 import {
   useEffect,
-  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import {
@@ -43,18 +50,26 @@ import {
   LANGUAGE_STORAGE_KEY,
   type LanguageCode,
 } from "@/config/translations";
+import {
+  getShellCopy,
+  getShellModuleLabel,
+  getShellRouteLabel,
+  useShellLanguage,
+} from "@/lib/p6-ui/shellCopy";
 import { useAuth } from "@/lib/AuthContext";
+import { useAccountAvatar } from "@/lib/auth/useAccountAvatar";
+import {
+  canonicalSubscriptionQueryKey,
+  fetchCanonicalSubscription,
+} from "@/lib/subscription/canonicalSubscription";
 import { createClient } from "@/lib/supabase/client";
+import { useThemePreference } from "@/lib/useThemePreference";
 
 const supabase = createClient();
 
 type TopbarProps = {
   toggleSidebar: () => void;
 };
-
-type ThemeMode =
-  | "light"
-  | "dark";
 
 type Organization = {
   id: string;
@@ -88,14 +103,13 @@ type CurrentUserLike = {
 
   app_metadata?: {
     role?: string | null;
-    subscription_plan?: string | null;
+    subscription_organization_id?: string | null;
     plan?: string | null;
   };
 
   user_metadata?: {
     full_name?: string | null;
     role?: string | null;
-    subscription_plan?: string | null;
     plan?: string | null;
   };
 };
@@ -112,8 +126,7 @@ type SearchResult = {
   }>;
 };
 
-const THEME_STORAGE_KEY =
-  "onepilot.theme";
+const subscribeMounted = () => () => undefined;
 
 const supportedLanguages: {
   code: LanguageCode;
@@ -160,29 +173,6 @@ function isUuid(value: string) {
   );
 }
 
-function getInitials(
-  fullName: string,
-) {
-  const words = fullName
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-
-  if (words.length === 0) {
-    return "OP";
-  }
-
-  if (words.length === 1) {
-    return words[0]
-      .slice(0, 2)
-      .toUpperCase();
-  }
-
-  return `${words[0][0]}${
-    words[words.length - 1][0]
-  }`.toUpperCase();
-}
-
 function normalizeRole(
   role: unknown,
 ) {
@@ -196,6 +186,7 @@ function normalizeRole(
 function getRoleLabel(
   role: unknown,
   language: LanguageCode,
+  fallback: string,
 ) {
   const normalizedRole =
     normalizeRole(role);
@@ -254,7 +245,7 @@ function getRoleLabel(
     labels[language][
       normalizedRole as keyof typeof labels.FR
     ] ||
-    String(role || "Utilisateur")
+    String(role || fallback)
   );
 }
 
@@ -422,13 +413,14 @@ function LanguageFlag({
   return <FlagFR />;
 }
 
-export default function Topbar({
-  toggleSidebar: _toggleSidebar,
-}: TopbarProps) {
+export default function Topbar(props: TopbarProps) {
   const pathname = usePathname();
+  const navigationSearch = useSearchParams();
   const params = useParams();
   const router = useRouter();
   const auth = useAuth();
+  const tenantContext = useP6Tenant();
+  const accountAvatar = useAccountAvatar(auth.rawUser);
 
   const currentUser =
     (auth?.user ??
@@ -445,18 +437,10 @@ export default function Topbar({
     null,
   );
 
-  const [
-    language,
-    setLanguage,
-  ] = useState<LanguageCode>("FR");
-
-  const [theme, setTheme] =
-    useState<ThemeMode>("light");
-
-  const [
-    isMounted,
-    setIsMounted,
-  ] = useState(false);
+  const language = useShellLanguage();
+  const shellCopy = getShellCopy(language);
+  const [theme, setTheme] = useThemePreference();
+  const isMounted = useSyncExternalStore(subscribeMounted, () => true, () => false);
 
   const [
     searchValue,
@@ -545,7 +529,7 @@ function normalizeNavigationPath(path: string) {
 
 function getHref(path: string) {
     if (!orgId) {
-      return "#";
+      return path === "/admin" ? "/platform/admin" : "/platform";
     }
 
     return `/${encodeURIComponent(
@@ -574,48 +558,13 @@ function getHref(path: string) {
   }
 
   useEffect(() => {
-    const storedLanguage =
-      window.localStorage.getItem(
-        LANGUAGE_STORAGE_KEY,
-      ) as LanguageCode | null;
-
-    if (
-      storedLanguage === "FR" ||
-      storedLanguage === "EN" ||
-      storedLanguage === "ES"
-    ) {
-      setLanguage(storedLanguage);
-
-      document.documentElement.lang =
-        storedLanguage.toLowerCase();
-    }
-
-    const storedTheme =
-      window.localStorage.getItem(
-        THEME_STORAGE_KEY,
-      ) as ThemeMode | null;
-
-    const systemPrefersDark =
-      window.matchMedia(
-        "(prefers-color-scheme: dark)",
-      ).matches;
-
-    const initialTheme =
-      storedTheme === "dark" ||
-      (!storedTheme &&
-        systemPrefersDark)
-        ? "dark"
-        : "light";
-
-    setTheme(initialTheme);
-
-    document.documentElement.classList.toggle(
-      "dark",
-      initialTheme === "dark",
-    );
-
-    setIsMounted(true);
-  }, []);
+    document.documentElement.setAttribute("lang", language.toLowerCase());
+  }, [language]);
+  useEffect(() => {
+    const shortcut=(event:KeyboardEvent)=>{if(orgId&&(event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){event.preventDefault();searchRef.current?.querySelector('input')?.focus();setSearchOpen(true);}};
+    document.addEventListener('keydown',shortcut);
+    return()=>document.removeEventListener('keydown',shortcut);
+  },[orgId]);
 
   useEffect(() => {
     function handleClickOutside(
@@ -686,11 +635,7 @@ function getHref(path: string) {
       }
 
       try {
-        const query = (
-          supabase.from(
-            "organizations" as never,
-          ) as any
-        ).select("id, name, slug");
+        const query = supabase.from("organizations").select("id, name, slug");
 
         const response = isUuid(orgId)
           ? await query
@@ -738,6 +683,12 @@ function getHref(path: string) {
     };
   }, [orgId]);
 
+  const canonicalSubscription = useQuery({
+    queryKey: canonicalSubscriptionQueryKey(organization?.id),
+    enabled: Boolean(organization?.id),
+    queryFn: () => fetchCanonicalSubscription(supabase, organization!.id),
+  });
+
   useEffect(() => {
     let isActive = true;
 
@@ -754,11 +705,7 @@ function getHref(path: string) {
       try {
         setNotificationsLoading(true);
 
-        const { data, error } = await (
-          supabase.from(
-            "hr_employee_audit_history" as never,
-          ) as any
-        )
+        const { data, error } = await supabase.from("hr_employee_audit_history")
           .select(
             "id, entity_type, action, performed_at, performed_by_name",
           )
@@ -853,9 +800,38 @@ function getHref(path: string) {
   }, [organization?.id]);
 
   const activeNavigation =
-    useMemo(() => {
+    (() => {
       if (!orgId) {
-        return null;
+        return {
+          sectionLabel: shellCopy.topbar.platformView,
+          chapterLabel: pathname.startsWith('/internal/p6-golden')
+            ? shellCopy.topbar.goldenCatalogue
+            : pathname.startsWith('/platform/admin')
+              ? shellCopy.topbar.platformAdministration
+              : pathname === '/profile'
+                ? shellCopy.topbar.profile
+                : pathname === '/help'
+                  ? shellCopy.topbar.help
+                  : shellCopy.topbar.home,
+        };
+      }
+
+      const relative = pathname.slice(`/${encodeURIComponent(orgId)}`.length);
+      const primary = navigationEntryForPath(relative);
+      if (primary?.key === 'home') {
+        return {
+          sectionLabel: shellCopy.topbar.home,
+          chapterLabel: shellCopy.topbar.personalView,
+        };
+      }
+      if (primary?.key === 'commerce' || primary?.key === 'projects') {
+        const local = localNavigationForPath(relative,primary.key,navigationSearch.get('type'));
+        if(local) {
+          return {
+            sectionLabel: getShellModuleLabel(shellCopy, primary.key, primary.label),
+            chapterLabel: getShellRouteLabel(shellCopy, local.href, local.label),
+          };
+        }
       }
 
       for (const section of navigationSections) {
@@ -873,10 +849,9 @@ function getHref(path: string) {
           ) {
             return {
               sectionLabel:
-                getSectionLabel(
-                  section.id,
-                  section.label,
-                ),
+                primary
+                  ? getShellModuleLabel(shellCopy, primary.key, primary.label)
+                  : getSectionLabel(section.id, section.label),
 
               chapterLabel:
                 getChapterLabel(
@@ -895,9 +870,7 @@ function getHref(path: string) {
         )
       ) {
         return {
-          sectionLabel:
-            t.topbar
-              .platformAdministration,
+          sectionLabel: shellCopy.topbar.organizationAdministration,
 
           chapterLabel:
             t.topbar.workspace,
@@ -905,14 +878,10 @@ function getHref(path: string) {
       }
 
       return null;
-    }, [
-      pathname,
-      orgId,
-      language,
-    ]);
+    })();
 
   const searchResults =
-    useMemo(() => {
+    (() => {
       const normalizedSearch =
         searchValue
           .trim()
@@ -925,7 +894,7 @@ function getHref(path: string) {
       const results: SearchResult[] =
         [];
 
-      navigationSections.forEach(
+      navigationSections.filter(section => tenantContext.allowedModules.includes(navigationModuleAliases[section.id as keyof typeof navigationModuleAliases])).forEach(
         (section) => {
           const translatedSection =
             getSectionLabel(
@@ -980,61 +949,41 @@ function getHref(path: string) {
       );
 
       return results.slice(0, 10);
-    }, [
-      searchValue,
-      orgId,
-      language,
-    ]);
+    })();
 
   const userFullName =
     currentUser?.full_name ||
     currentUser?.user_metadata
       ?.full_name ||
     currentUser?.email ||
-    "Utilisateur OnePilot";
+    shellCopy.topbar.unknownUser;
 
   const userEmail =
     currentUser?.email ||
-    "Adresse non renseignée";
+    shellCopy.topbar.missingEmail;
 
-  const userRole =
-    currentUser?.role ||
-    currentUser?.app_metadata?.role ||
-    currentUser?.user_metadata?.role ||
-    t.topbar.user;
+  const activeMembership = auth.memberships.find(
+    (membership) => membership.organization_id === organization?.id,
+  );
+  const userRole = tenantContext.isFounder ? "superadmin" : activeMembership?.role || t.topbar.user;
 
-  const subscriptionPlan =
-    currentUser?.app_metadata
-      ?.subscription_plan ||
-    currentUser?.app_metadata?.plan ||
-    currentUser?.user_metadata
-      ?.subscription_plan ||
-    currentUser?.user_metadata?.plan ||
-    t.topbar.configureSubscription;
+  const subscriptionPlan = canonicalSubscription.data?.planName || t.topbar.configureSubscription;
+
+  const canOpenAdministration = tenantContext.canAdmin && (tenantContext.isFounder || Boolean(activeMembership && activeAdminMembership(activeMembership as AdminMembership) && adminRole(activeMembership.role)));
 
   function handleThemeChange() {
     const nextTheme =
-      theme === "light"
+      document.documentElement.classList.contains("dark") === false
         ? "dark"
         : "light";
 
     setTheme(nextTheme);
 
-    document.documentElement.classList.toggle(
-      "dark",
-      nextTheme === "dark",
-    );
-
-    window.localStorage.setItem(
-      THEME_STORAGE_KEY,
-      nextTheme,
-    );
   }
 
   function handleLanguageChange(
     nextLanguage: LanguageCode,
   ) {
-    setLanguage(nextLanguage);
     setLanguageOpen(false);
 
     window.localStorage.setItem(
@@ -1042,8 +991,7 @@ function getHref(path: string) {
       nextLanguage,
     );
 
-    document.documentElement.lang =
-      nextLanguage.toLowerCase();
+    document.documentElement.setAttribute("lang", nextLanguage.toLowerCase());
 
     window.dispatchEvent(
       new CustomEvent(
@@ -1155,40 +1103,39 @@ function getHref(path: string) {
     );
   }
 
+  const contextualAction = orgId ? contextualNavigationForPath(pathname.slice(`/${encodeURIComponent(orgId)}`.length),tenantContext.allowedModules) : null;
   return (
     <header className="relative z-30 flex h-[64px] shrink-0 items-center border-b border-slate-200 bg-white px-3 shadow-sm sm:px-4 dark:border-slate-800 dark:bg-slate-950">
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <div className="hidden min-w-0 lg:block">
-          <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+        <button type="button" onClick={props.toggleSidebar} aria-label={shellCopy.topbar.openNavigation} aria-haspopup="dialog" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 lg:hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-indigo-950/40"><Menu className="h-5 w-5" /></button>
+        <div className="min-w-0 flex-1 sm:flex-initial">
+          <nav aria-label={shellCopy.topbar.breadcrumb} className="hidden max-w-[220px] items-center gap-2 text-[10px] font-bold tracking-wide text-slate-500 sm:flex dark:text-slate-400">
             <span>
               {activeNavigation
                 ?.sectionLabel ||
-                "OnePilot"}
+                "P6ONE SaaS"}
             </span>
 
-            <span>/</span>
+            <span aria-hidden>/</span>
 
-            <span className="truncate text-slate-700 dark:text-slate-300">
+            <span aria-current="page" className="truncate text-slate-700 dark:text-slate-300">
               {activeNavigation
                 ?.chapterLabel ||
                 t.topbar.workspace}
             </span>
-          </div>
+          </nav>
 
-          <div className="mt-1 flex items-center gap-2">
-            <Building2 className="h-3.5 w-3.5 text-indigo-500" />
+          <div className="flex min-w-0 items-center gap-2 sm:mt-1">
+            <Building2 className="hidden h-3.5 w-3.5 shrink-0 text-indigo-500 sm:block" />
 
-            <p className="max-w-[220px] truncate text-xs font-black text-slate-900 dark:text-white">
-              {organization?.name ||
-                orgId ||
-                t.topbar.organization}
-            </p>
+            <P6TenantSwitcher />
           </div>
         </div>
 
+        {contextualAction && <Link href={getHref(contextualAction.href)} aria-label={`${shellCopy.topbar.openDestination} ${getShellRouteLabel(shellCopy, contextualAction.href, contextualAction.label)}`} title={getShellRouteLabel(shellCopy, contextualAction.href, contextualAction.label)} className="hidden shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-indigo-500 xl:inline-flex dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">{getShellRouteLabel(shellCopy, contextualAction.href, contextualAction.label)}</Link>}
         <div
           ref={searchRef}
-          className="relative ml-0 min-w-0 flex-1 lg:ml-5"
+          className={`relative ml-0 min-w-0 flex-1 lg:ml-5 ${!orgId ? "hidden" : "hidden md:block"}`}
         >
           <div className="relative mx-auto max-w-xl">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -1209,6 +1156,8 @@ function getHref(path: string) {
                 t.topbar
                   .globalSearchPlaceholder
               }
+              aria-label={shellCopy.topbar.authorizedSearch}
+              onKeyDown={event=>{if(event.key==='Escape')setSearchOpen(false);if(event.key==='Enter'&&searchResults[0])selectSearchResult(searchResults[0]);}}
               className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-12 text-xs font-semibold text-slate-700 outline-none transition placeholder:font-medium placeholder:text-slate-400 focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-100/60 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:focus:border-indigo-800 dark:focus:bg-slate-950 dark:focus:ring-indigo-950/50"
             />
 
@@ -1240,6 +1189,7 @@ function getHref(path: string) {
 
                   <button
                     type="button"
+                    aria-label={shellCopy.topbar.closeSearch}
                     onClick={() => {
                       setSearchOpen(false);
                       setSearchValue("");
@@ -1319,7 +1269,7 @@ function getHref(path: string) {
         </div>
       </div>
 
-      <div className="ml-3 flex shrink-0 items-center gap-2">
+      <div className="ml-2 flex shrink-0 items-center gap-1 sm:ml-3 sm:gap-2">
         <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-gradient-to-r from-slate-50 to-white px-3 py-2 xl:flex dark:border-slate-800 dark:from-slate-900 dark:to-slate-950">
           <CalendarDays className="h-3.5 w-3.5 text-indigo-500" />
 
@@ -1380,6 +1330,7 @@ function getHref(path: string) {
 
                 <button
                   type="button"
+                  aria-label={shellCopy.topbar.closeNotifications}
                   onClick={() =>
                     setNotificationsOpen(
                       false,
@@ -1534,7 +1485,7 @@ function getHref(path: string) {
             aria-label={
               t.topbar.language
             }
-            className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-black text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:hover:border-indigo-900 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
+            className="inline-flex h-10 w-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-xs font-black text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 sm:w-auto sm:px-3 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:hover:border-indigo-900 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
           >
             <LanguageFlag
               language={language}
@@ -1544,7 +1495,7 @@ function getHref(path: string) {
               {language}
             </span>
 
-            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+            <ChevronDown className="hidden h-3.5 w-3.5 text-slate-400 sm:block" />
           </button>
 
           {languageOpen && (
@@ -1610,6 +1561,7 @@ function getHref(path: string) {
         <button
           type="button"
           onClick={handleThemeChange}
+          aria-label={theme === "light" ? shellCopy.topbar.enableDarkTheme : shellCopy.topbar.enableLightTheme}
           className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400 dark:hover:border-indigo-900 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
         >
           {theme === "light" ? (
@@ -1625,6 +1577,7 @@ function getHref(path: string) {
         >
           <button
             type="button"
+            aria-label={shellCopy.topbar.openUserMenu}
             onClick={() => {
               setProfileOpen(
                 (currentValue) =>
@@ -1637,13 +1590,9 @@ function getHref(path: string) {
 
               setLanguageOpen(false);
             }}
-            className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-gradient-to-r from-slate-50 to-white p-1.5 pr-2 transition hover:border-indigo-200 dark:border-slate-800 dark:from-slate-900 dark:to-slate-950 dark:hover:border-indigo-900"
+            className="flex h-10 w-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-gradient-to-r from-slate-50 to-white p-1.5 transition hover:border-indigo-200 sm:w-auto sm:pr-2 dark:border-slate-800 dark:from-slate-900 dark:to-slate-950 dark:hover:border-indigo-900"
           >
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 to-violet-600 text-[10px] font-black text-white">
-              {getInitials(
-                userFullName,
-              )}
-            </div>
+            <AccountAvatar avatarUrl={accountAvatar.avatarUrl} fullName={userFullName} size={28} className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 to-violet-600 text-[10px] font-black text-white" />
 
             <div className="hidden max-w-[130px] text-left md:block">
               <p className="truncate text-[10px] font-black text-slate-900 dark:text-white">
@@ -1654,22 +1603,19 @@ function getHref(path: string) {
                 {getRoleLabel(
                   userRole,
                   language,
+                    t.topbar.user,
                 )}
               </p>
             </div>
 
-            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+            <ChevronDown className="hidden h-3.5 w-3.5 text-slate-400 sm:block" />
           </button>
 
           {profileOpen && (
             <div className="absolute right-0 top-full mt-2 w-72 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950">
               <div className="border-b border-slate-100 bg-gradient-to-br from-indigo-50/80 via-white to-violet-50/60 p-4 dark:border-slate-800 dark:from-indigo-950/30 dark:via-slate-950 dark:to-violet-950/20">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-sm font-black text-white shadow-lg shadow-indigo-200 dark:shadow-none">
-                    {getInitials(
-                      userFullName,
-                    )}
-                  </div>
+                  <AccountAvatar avatarUrl={accountAvatar.avatarUrl} fullName={userFullName} size={48} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-sm font-black text-white shadow-lg shadow-indigo-200 dark:shadow-none" />
 
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-black text-slate-950 dark:text-white">
@@ -1698,11 +1644,16 @@ function getHref(path: string) {
                       {getRoleLabel(
                         userRole,
                         language,
+                        t.topbar.user,
                       )}
                     </p>
                   </div>
 
-                  <div className="rounded-xl border border-violet-100 bg-white/80 p-3 dark:border-violet-900/60 dark:bg-slate-950/70">
+                  <Link
+                    href={getHref("/account")}
+                    onClick={() => setProfileOpen(false)}
+                    className="rounded-xl border border-violet-100 bg-white/80 p-3 transition hover:border-violet-300 hover:bg-violet-50 dark:border-violet-900/60 dark:bg-slate-950/70 dark:hover:border-violet-700 dark:hover:bg-violet-950/30"
+                  >
                     <div className="flex items-center gap-2">
                       <CreditCard className="h-3.5 w-3.5 text-violet-600" />
 
@@ -1717,62 +1668,52 @@ function getHref(path: string) {
                     <p className="mt-1 truncate text-[10px] font-black text-slate-700 dark:text-slate-300">
                       {subscriptionPlan}
                     </p>
-                  </div>
+                  </Link>
                 </div>
               </div>
 
               <div className="p-2">
-                <Link
-                  href={getHref(
-                    "/admin?tab=security",
-                  )}
-                  onClick={() =>
-                    setProfileOpen(false)
-                  }
-                  className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-700 dark:text-slate-300 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
-                >
-                  <User className="h-4 w-4" />
-                  {t.topbar.myProfile}
-                </Link>
-
-                <Link
-                  href={getHref(
-                    "/admin?tab=billing",
-                  )}
-                  onClick={() =>
-                    setProfileOpen(false)
-                  }
+                <Link href="/profile" onClick={()=>setProfileOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 hover:bg-indigo-50 dark:text-slate-300 dark:hover:bg-indigo-950"><User className="h-4 w-4"/>{shellCopy.topbar.profile}</Link>
+                {orgId && <><Link
+                  href={getHref("/account")}
+                  onClick={() => setProfileOpen(false)}
                   className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 transition hover:bg-violet-50 hover:text-violet-700 dark:text-slate-300 dark:hover:bg-violet-950/30 dark:hover:text-violet-300"
                 >
                   <CreditCard className="h-4 w-4" />
-
-                  <span className="flex-1">
-                    {
-                      t.topbar
-                        .manageSubscription
-                    }
-                  </span>
-
-                  <span className="rounded-full bg-violet-100 px-2 py-1 text-[8px] font-black uppercase tracking-wide text-violet-700 dark:bg-violet-950 dark:text-violet-300">
-                    {t.topbar.edit}
-                  </span>
+                  {shellCopy.topbar.subscriptionAccess}
                 </Link>
 
                 <Link
-                  href={getHref(
-                    "/admin",
-                  )}
-                  onClick={() =>
-                    setProfileOpen(false)
-                  }
-                  className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 transition hover:bg-amber-50 hover:text-amber-700 dark:text-slate-300 dark:hover:bg-amber-950/30 dark:hover:text-amber-300"
+                  href={getHref("/preferences")}
+                  onClick={() => setProfileOpen(false)}
+                  className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-700 dark:text-slate-300 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
                 >
                   <Settings className="h-4 w-4" />
-                  {
-                    t.topbar
-                      .platformAdministration
-                  }
+                  {shellCopy.topbar.preferences}
                 </Link>
+
+                <Link
+                  href={getHref("/security")}
+                  onClick={() => setProfileOpen(false)}
+                  className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-700 dark:text-slate-300 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
+                >
+                  <Shield className="h-4 w-4" />
+                  {shellCopy.topbar.security}
+                </Link>
+
+                <Link href={getHref("/account/privacy")} onClick={() => setProfileOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 hover:bg-indigo-50 dark:text-slate-300 dark:hover:bg-indigo-950">{shellCopy.topbar.privacy}</Link>
+                <Link href={getHref("/security")} onClick={() => setProfileOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 hover:bg-indigo-50 dark:text-slate-300 dark:hover:bg-indigo-950">{shellCopy.topbar.sessions}</Link>
+                <Link href="/select-organization" onClick={() => setProfileOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 hover:bg-indigo-50 dark:text-slate-300 dark:hover:bg-indigo-950">{shellCopy.topbar.organization}</Link></>}
+                {canOpenAdministration && (
+                  <Link
+                    href={getHref("/admin")}
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 transition hover:bg-amber-50 hover:text-amber-700 dark:text-slate-300 dark:hover:bg-amber-950/30 dark:hover:text-amber-300"
+                  >
+                    <Settings className="h-4 w-4" />
+                    {orgId ? shellCopy.topbar.organizationAdministration : shellCopy.topbar.platformAdministration}
+                  </Link>
+                )}
 
                 <div className="my-2 border-t border-slate-100 dark:border-slate-800" />
 

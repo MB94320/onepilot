@@ -1,0 +1,54 @@
+'use client';
+import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
+import {Bar,BarChart,CartesianGrid,Legend,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
+import {commerceMetrics} from '@/lib/business/commerceMetrics';
+import {p6ChartAxis,p6ChartGrid,p6ChartMargins,p6ChartMotion,p6ChartTooltip,p6ChartSeries} from '@/lib/p6-ui/chartStyle';
+import {ProjectChartPanel} from '@/components/projects/ProjectChartPanel';
+import {P6DataTable} from './P6DataTable';
+import {P6EmptyState} from './P6Primitives';
+import {P6CommerceChoropleth} from './P6CommerceChoropleth';
+import {getP6CommerceAnalysisCopy,p6CommerceAnalysisStage} from '@/lib/p6-ui/commerceAnalysisCopy';
+import {useP6SelectorLanguage} from './p6SelectorLanguage';
+import {formatP6Currency,formatP6Date,formatP6Percent,formatP6Month,formatP6Number} from '@/lib/p6-ui/formatters';
+type Metrics=ReturnType<typeof commerceMetrics>;
+function AnalysisChart({title,description,data,nameKey,valueKey,label,unit,canExport}:{title:string;description:string;data:Record<string,string|number>[];nameKey:string;valueKey:string;label:string;unit:'currency'|'count';canExport:boolean}){
+ const language=useP6SelectorLanguage(),locale=language==='EN'?'en':'fr',copy=getP6CommerceAnalysisCopy(language);
+ const display=(value:unknown)=>typeof value==='number' ? (unit==='currency'?formatP6Currency(value,{locale}):formatP6Number(value,{locale})) : copy.unavailable;
+ const axisLabel=nameKey==='month'?copy.month:copy.stageOrDecision;
+ const chartData=data.map(row=>({[nameKey]:nameKey==='month'?formatP6Month(row[nameKey],{locale}):row[nameKey],[valueKey]:row[valueKey]}));
+ return <ProjectChartPanel title={title} description={description} canExport={canExport} canCopy={canExport}
+   exportConfig={{type:'bar',data:chartData,nameKey,series:[{key:valueKey,label,color:p6ChartSeries.primary}],unit:unit==='currency'?' €':undefined,columnLabels:{[nameKey]:axisLabel}}}>
+   {chartData.length?<ResponsiveContainer width="100%" height="100%" minWidth={1}>
+    <BarChart data={chartData} margin={{...p6ChartMargins,bottom:24}}>
+      <CartesianGrid {...p6ChartGrid}/>
+      <XAxis {...p6ChartAxis} height={60} dataKey={nameKey} label={{value:axisLabel,position:'insideBottom',offset:0,fill:'var(--p6-table-text)',fontSize:11}}/>
+      <YAxis {...p6ChartAxis} width={86} domain={[0,'auto']} allowDecimals={unit==='currency'} tickFormatter={display}/>
+      <Tooltip {...p6ChartTooltip} formatter={(value,name)=>[display(value),name]}/>
+      <Legend verticalAlign="top" height={28}/>
+      <Bar {...p6ChartMotion} dataKey={valueKey} name={unit==='currency'?`${label} (EUR)`:label} fill={p6ChartSeries.primary}/>
+    </BarChart>
+   </ResponsiveContainer>:<P6EmptyState title={copy.noMeasure} description={copy.noObjects}/>}
+ </ProjectChartPanel>;
+}
+/** Current-state cohort analytics, never fabricated stage history, billing or published Gate economics. */
+export function P6CommerceAnalysis({metrics,scopeLabel,partialSource=false,canExport}:{metrics:Metrics;scopeLabel?:string;partialSource?:boolean;canExport:boolean}){
+ const language=useP6SelectorLanguage(),locale=language==='EN'?'en':'fr',copy=getP6CommerceAnalysisCopy(language);
+ const conversion=formatP6Percent(metrics.conversionRate,{locale,precision:1,fallback:copy.unavailable});
+ const stage=(value:string)=>p6CommerceAnalysisStage(value,language);
+ const number=(value:number)=>formatP6Number(value,{locale});
+ return <section aria-label={copy.title} className="space-y-4">
+  <P6ChartGrid>
+    <AnalysisChart title={copy.funnel} description={copy.funnelHelp} data={metrics.stages.map(row=>({...row,stage:stage(row.stage)}))} nameKey="stage" valueKey="volume" label={copy.opportunities} unit="count" canExport={canExport}/>
+    <AnalysisChart title={copy.outcomes} description={copy.outcomesHelp} data={metrics.closedAmounts.map(row=>({...row,stage:stage(row.stage)}))} nameKey="stage" valueKey="volume" label={copy.decisions} unit="count" canExport={canExport}/>
+    <AnalysisChart title={copy.trend} description={copy.trendHelp} data={metrics.trend} nameKey="month" valueKey="amount" label={copy.createdAmount} unit="currency" canExport={canExport}/>
+    <AnalysisChart title={copy.volumes} description={copy.volumesHelp} data={metrics.trend} nameKey="month" valueKey="volume" label={copy.opportunities} unit="count" canExport={canExport}/>
+  </P6ChartGrid>
+  <p role="status" className="text-sm">{copy.conversion} : {conversion} · {number(metrics.won)} {copy.wins} {number(metrics.totalCount)}. {copy.cohort}</p>
+  <P6DataTable label={copy.margins} rows={metrics.margins} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-margins" exportConfig={{fileName:'p6one-marges-estimees'}} emptyTitle={copy.marginsEmpty} emptyDescription={copy.marginsHelp} columns={[{key:'title',label:copy.opportunity,value:r=>r.title,filter:{kind:'text'}},{key:'stage',label:copy.stage,value:r=>stage(r.stage),filter:{kind:'text'}},{key:'sale',label:copy.sale,value:r=>r.sale,render:r=>formatP6Currency(r.sale,{locale})},{key:'cost',label:copy.estimatedCost,value:r=>r.cost,render:r=>formatP6Currency(r.cost,{locale})},{key:'margin',label:copy.margin,value:r=>r.margin,render:r=>formatP6Currency(r.margin,{locale})},{key:'percent',label:copy.marginRate,value:r=>r.marginPercent,render:r=>formatP6Percent(r.marginPercent,{locale,precision:1}),filter:{kind:'number'}}]}/>
+  <p className="text-xs text-slate-600 dark:text-slate-300">{copy.marginsNotice}</p>
+  <P6DataTable label={copy.geography} rows={metrics.geography} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-geography" exportConfig={{fileName:'p6one-geographie-pipeline'}} emptyTitle={copy.noGeography} emptyDescription={copy.geographyHelp} columns={[{key:'country',label:copy.country,value:r=>r.country,filter:{kind:'text'}},{key:'region',label:copy.region,value:r=>r.region==='Région non renseignée'?copy.noRegion:r.region,filter:{kind:'text'}},{key:'count',label:copy.opportunities,value:r=>r.count},{key:'amount',label:copy.pipeline,value:r=>r.amount,render:r=>formatP6Currency(r.amount,{locale})}]}/>
+  <P6CommerceChoropleth measures={metrics.geography} scopeLabel={scopeLabel} unlocated={metrics.unlocated} partialSource={partialSource} canExport={canExport}/>
+  <p className="text-xs">{number(metrics.unlocated)} {copy.unlocated}</p>
+  <P6DataTable label={copy.overdue} rows={metrics.overdue} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-overdue" exportConfig={{fileName:'p6one-opportunites-echeance'}} emptyTitle={copy.overdueEmpty} emptyDescription={copy.overdueHelp} columns={[{key:'title',label:copy.opportunity,value:r=>r.title,filter:{kind:'text'}},{key:'date',label:copy.targetDate,value:r=>r.date,render:r=>formatP6Date(r.date,{locale}),filter:{kind:'date'}}]}/>
+ </section>;
+}

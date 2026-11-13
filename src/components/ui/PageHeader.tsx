@@ -1,8 +1,16 @@
+import {BusinessWorkflowNav} from "@/components/layout/BusinessLocalNav";
+import { P6PageHeader } from "@/components/p6/P6Primitives";
+import type {HelpEntry} from '@/lib/v18-core';
+
 type PageHeaderProps = {
   title: string;
   subtitle?: string;
   actions?: React.ReactNode;
+  primaryAction?: React.ReactNode;
   children?: React.ReactNode;
+  help?: HelpEntry;
+  helpAction?: React.ReactNode;
+  guidance?: React.ReactNode;
 
   /*
    * flush supprime la marge basse interne.
@@ -15,37 +23,17 @@ export default function PageHeader({
   title,
   subtitle,
   actions,
+  primaryAction,
   children,
+  help,
+  helpAction,
+  guidance,
   flush = false,
 }: PageHeaderProps) {
-  const hasActions =
-    Boolean(actions) ||
-    Boolean(children);
-
   return (
-    <header
-      className={`flex w-full flex-col gap-4 lg:flex-row lg:items-center lg:justify-between ${
-        flush ? "" : "mb-6"
-      }`}
-    >
-      <div className="min-w-0">
-        <h1 className="text-2xl font-black tracking-tight text-slate-950 dark:text-white">
-          {title}
-        </h1>
-
-        {subtitle && (
-          <p className="mt-1.5 max-w-3xl text-sm leading-6 text-slate-500 dark:text-slate-400">
-            {subtitle}
-          </p>
-        )}
-      </div>
-
-      {hasActions && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">
-          {actions}
-          {children}
-        </div>
-      )}
-    </header>
+    <div data-p6-page-header-adapter className={flush ? "" : "mb-4"}>
+      <P6PageHeader title={title} description={subtitle} actions={actions||children?<>{actions}{children}</>:undefined} primaryAction={primaryAction} help={help} helpAction={helpAction} guidance={guidance} />
+      <BusinessWorkflowNav/>
+    </div>
   );
 }

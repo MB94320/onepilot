@@ -1,10 +1,27 @@
 "use client";
 
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject, type ReactNode } from "react";
+import {useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
+import {authorizeP6Copy} from '@/lib/p6-ui/exportAuthorization';
 import html2canvas from "html2canvas";
 import { Copy, Expand, Minimize2 } from "lucide-react";
+import P6IconButton from "@/components/p6/P6IconButton";
+import { useP6FullscreenSurface } from "@/components/p6/P6FullscreenSurface";
+import { useP6SelectorLanguage } from '@/components/p6/p6SelectorLanguage';
+import { getP6AnalyticsCopy } from '@/lib/p6-ui/analyticsCopy';
 
-type CopyStatus = "idle" | "copied" | "downloaded";
+type CopyStatus = "idle" | "copying" | "encoding" | "clipboard" | "copied" | "downloaded" | "error" | "fullscreen-error";
+
+async function boundedCopyStep<T>(operation: Promise<T>, stage: string, milliseconds = 15000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([operation, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Copie : délai dépassé (${stage}).`)), milliseconds);
+    })]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function downloadCanvas(canvas: HTMLCanvasElement, fileName: string) {
   const link = document.createElement("a");
@@ -43,7 +60,8 @@ function tableFallback(target: HTMLElement, label: string) {
   const table = target.querySelector("table");
   if (!table) return null;
   const rows = Array.from(table.querySelectorAll("tr")).slice(0, 250);
-  const columnCount = Math.max(1, ...rows.map((row) => row.children.length));
+  const visibleCells=(row:Element)=>Array.from(row.children).filter(cell=>getComputedStyle(cell).display!=='none');
+  const columnCount = Math.max(1, ...rows.map((row) => visibleCells(row).length));
   const columnWidth = 220;
   const rowHeight = 58;
   const titleHeight = 76;
@@ -52,7 +70,7 @@ function tableFallback(target: HTMLElement, label: string) {
   context.font = "700 24px Arial";
   context.fillText(label, 24, 42);
   rows.forEach((row, rowIndex) => {
-    const cells = Array.from(row.children);
+    const cells = visibleCells(row);
     cells.forEach((cell, columnIndex) => {
       const x = 24 + columnIndex * columnWidth;
       const y = titleHeight + rowIndex * rowHeight;
@@ -236,41 +254,211 @@ function semanticRiskMatrix(target: HTMLElement, label: string) {
   return canvas;
 }
 
+function semanticWbs(target: HTMLElement, label: string) {
+  const visual = target.matches('[data-visual-kind="wbs"]')
+    ? target
+    : target.querySelector<HTMLElement>('[data-visual-kind="wbs"]');
+  if (!visual) return null;
+  const lots = [...visual.querySelectorAll<HTMLElement>("[data-wbs-lot]")];
+  if (!lots.length) return null;
+  const columnWidth = 330;
+  const gap = 28;
+  const left = 34;
+  const top = 142;
+  const maxTasks = Math.max(1, ...lots.map((lot) => lot.querySelectorAll("[data-wbs-task]").length));
+  const width = Math.max(1100, left * 2 + lots.length * columnWidth + Math.max(0, lots.length - 1) * gap);
+  const height = Math.max(620, top + 112 + maxTasks * 92 + 56);
+  const { canvas, context } = canvasContext(width, height);
+  context.fillStyle = "#0f172a";
+  context.font = "700 25px Arial";
+  context.fillText(label, 28, 40);
+  context.fillStyle = "#64748b";
+  context.font = "13px Arial";
+  context.fillText("Décomposition du projet, de ses lots et de ses tâches", 28, 66);
+  const projectLabel = `${visual.dataset.wbsProject || "Projet"} · ${visual.dataset.wbsProjectName || "Non renseigné"}`;
+  const projectWidth = Math.min(720, width - 120);
+  const projectX = (width - projectWidth) / 2;
+  context.fillStyle = "#4338ca";
+  context.fillRect(projectX, 82, projectWidth, 54);
+  context.fillStyle = "#ffffff";
+  context.font = "700 15px Arial";
+  context.textAlign = "center";
+  context.fillText(projectLabel.slice(0, 92), width / 2, 114);
+  context.strokeStyle = "#a5b4fc";
+  context.lineWidth = 2;
+  context.beginPath();
+  context.moveTo(width / 2, 136);
+  context.lineTo(width / 2, top - 18);
+  context.moveTo(left + columnWidth / 2, top - 18);
+  context.lineTo(width - left - columnWidth / 2, top - 18);
+  context.stroke();
+  lots.forEach((lot, lotIndex) => {
+    const x = left + lotIndex * (columnWidth + gap);
+    context.strokeStyle = "#a5b4fc";
+    context.beginPath();
+    context.moveTo(x + columnWidth / 2, top - 18);
+    context.lineTo(x + columnWidth / 2, top);
+    context.stroke();
+    context.fillStyle = "#0284c7";
+    context.fillRect(x, top, columnWidth, 58);
+    context.fillStyle = "#ffffff";
+    context.font = "700 14px Arial";
+    context.textAlign = "center";
+    context.fillText((lot.dataset.wbsLot || "Lot principal").slice(0, 42), x + columnWidth / 2, top + 34);
+    const tasks = [...lot.querySelectorAll<HTMLElement>("[data-wbs-task]")];
+    tasks.forEach((task, taskIndex) => {
+      const y = top + 82 + taskIndex * 92;
+      context.fillStyle = "#ffffff";
+      context.strokeStyle = "#c7d2fe";
+      context.fillRect(x, y, columnWidth, 76);
+      context.strokeRect(x, y, columnWidth, 76);
+      context.fillStyle = "#4338ca";
+      context.font = "700 12px Arial";
+      context.textAlign = "left";
+      context.fillText(`${task.dataset.wbsCode || "—"} · ${task.dataset.wbsName || "Tâche"}`.slice(0, 48), x + 12, y + 22);
+      context.fillStyle = "#64748b";
+      context.font = "11px Arial";
+      context.fillText((task.dataset.wbsOwner || "Non affecté").slice(0, 32), x + 12, y + 42);
+      context.fillText((task.dataset.wbsDates || "—").slice(0, 46), x + 12, y + 59);
+      const progress = Math.max(0, Math.min(100, Number(task.dataset.wbsProgress || 0)));
+      context.fillStyle = "#e0e7ff";
+      context.fillRect(x + columnWidth - 72, y + 52, 58, 8);
+      context.fillStyle = "#4f46e5";
+      context.fillRect(x + columnWidth - 72, y + 52, 58 * progress / 100, 8);
+    });
+  });
+  context.textAlign = "left";
+  return canvas;
+}
+
 function semanticFallback(target: HTMLElement, label: string) {
   const visual = target.matches("[data-visual-kind]") ? target : target.querySelector<HTMLElement>("[data-visual-kind]") || target;
   const content = visual.textContent || "";
   const kind = visual.dataset.visualKind
     || (content.includes("Planification détaillée") ? "gantt" : "")
     || (content.includes("Trajectoire complète") ? "timeline" : "")
+    || (content.includes("Décomposition indépendante du projet") ? "wbs" : "")
     || (content.includes("Matrice des risques 4 × 4") ? "risk-matrix" : "");
   if (kind === "gantt") return semanticGantt(visual, label);
   if (kind === "timeline") return semanticTimeline(visual, label);
+  if (kind === "wbs") return semanticWbs(visual, label);
   if (kind === "risk-matrix") return semanticRiskMatrix(visual, label);
   return null;
 }
 
 async function svgFallback(target: HTMLElement, label: string) {
-  const svg = [...target.querySelectorAll("svg[data-visual-svg]")]
+  const svg = [...target.querySelectorAll<SVGElement>("svg[data-visual-svg], svg.recharts-surface")]
     .filter((item) => item.getBoundingClientRect().width >= 220 && item.getBoundingClientRect().height >= 120)
     .sort((a, b) => b.getBoundingClientRect().width * b.getBoundingClientRect().height - a.getBoundingClientRect().width * a.getBoundingClientRect().height)[0];
   if (!svg) return null;
   const clone = svg.cloneNode(true) as SVGElement;
+  const sourceNodes = [svg, ...svg.querySelectorAll<SVGElement>("*")];
+  const cloneNodes = [clone, ...clone.querySelectorAll<SVGElement>("*")];
+  const visualProperties = [
+    "color", "fill", "fill-opacity", "font-family", "font-size", "font-style",
+    "font-weight", "opacity", "stroke", "stroke-dasharray", "stroke-linecap",
+    "stroke-linejoin", "stroke-opacity", "stroke-width", "text-anchor",
+  ];
+  sourceNodes.forEach((source, index) => {
+    const targetNode = cloneNodes[index];
+    if (!targetNode) return;
+    const computed = getComputedStyle(source);
+    visualProperties.forEach((property) => {
+      const value = computed.getPropertyValue(property);
+      if (value) targetNode.style.setProperty(property, value);
+    });
+  });
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   const bounds = svg.getBoundingClientRect();
   const width = Math.max(900, Math.ceil(bounds.width));
   const height = Math.max(420, Math.ceil(bounds.height));
+  if (!clone.getAttribute("viewBox")) clone.setAttribute("viewBox", `0 0 ${Math.ceil(bounds.width)} ${Math.ceil(bounds.height)}`);
   clone.setAttribute("width", String(width));
   clone.setAttribute("height", String(height));
   const blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   try {
     const image = new Image();
-    await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error("SVG illisible")); image.src = url; });
-    const result = canvasContext(width + 48, height + 92);
-    result.context.fillStyle = "#0f172a";
+    await boundedCopyStep(new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error("SVG illisible")); image.src = url; }), "image SVG");
+    const legends = [...target.querySelectorAll<HTMLElement>(".recharts-legend-item")].flatMap(item => {
+      const text = item.querySelector<HTMLElement>(".recharts-legend-item-text")?.textContent?.trim();
+      if (!text) return [];
+      const icon = item.querySelector<SVGElement>(".recharts-legend-icon");
+      const iconStyle = icon ? getComputedStyle(icon) : null;
+      const color = iconStyle?.fill && iconStyle.fill !== "none" ? iconStyle.fill : iconStyle?.stroke;
+      return [{ text, color: color && color !== "none" ? color : getComputedStyle(item).color }];
+    });
+    const legendHeight = legends.length ? 54 + Math.ceil(legends.length / 3) * 24 : 0;
+    if(target.matches('[data-p6-chart-card]')){
+      // Keep the real SVG, but include the frame's actual static context and
+      // readout. A bare SVG drops HTML quantitative legends and exact values.
+      // Never execute render props or reconstruct/fabricate chart data here.
+      const probe=canvasContext(width+48,360).context;
+      const title=target.querySelector('header h3')?.textContent?.trim()||label;
+      const description=target.querySelector('header p')?.textContent?.trim()||'';
+      probe.font='700 24px Arial';const titleLines=wrapText(probe,title,width);
+      probe.font='13px Arial';const descriptionLines=description?wrapText(probe,description,width):[];
+      const headerHeight=36+titleLines.length*30+descriptionLines.length*19+16;
+      const staticLegend=[...target.querySelectorAll<HTMLElement>('[data-p6-copy-legend] > span')].map(item=>{
+        const swatch=item.querySelector('i,[aria-hidden="true"]');
+        return {text:item.textContent?.trim()||'',color:swatch?getComputedStyle(swatch).backgroundColor:undefined};
+      }).filter(item=>item.text);
+      const readout=[...target.querySelectorAll<HTMLElement>('[data-p6-chart-readout] dl > div')].map(row=>{
+        const name=row.querySelector('dt')?.textContent?.trim()||'';
+        const values=[...row.querySelectorAll('dd > span')].map(item=>item.textContent?.trim()).filter(Boolean).join(' · ');
+        const swatch=row.querySelector('dt [aria-hidden="true"],dd [aria-hidden="true"]');
+        return {text:`${name} — ${values}`,color:swatch?getComputedStyle(swatch).backgroundColor:undefined};
+      });
+      const mapReadout=target.querySelector<HTMLTableElement>('[data-p6-map-readout] table');
+      const mapTotal=target.querySelector('[data-p6-map-national-total]')?.textContent?.trim();
+      const mapCaption=mapReadout?.caption?.textContent?.trim();
+      const mapRows=mapReadout?[...mapReadout.rows].map(row=>({
+        text:[...row.cells].map(cell=>cell.textContent?.trim()).filter(Boolean).join(' · '), color:undefined,
+      })):[];
+      const readoutTitle=target.querySelector('[data-p6-chart-readout] > p')?.textContent?.trim();
+      const rows=[
+        ...legends, ...staticLegend,
+        ...(mapTotal?[{text:mapTotal,color:undefined}]:[]),
+        ...(mapCaption?[{text:mapCaption,color:undefined}]:[]),
+        ...mapRows,
+        ...(readoutTitle?[{text:readoutTitle,color:undefined}]:[]),
+        ...readout,
+      ].map(row=>({...row,lines:wrapText(probe,row.text,width-22)}));
+      const footerHeight=rows.length?24+rows.reduce((sum,row)=>sum+row.lines.length*18+8,0):0;
+      const copyHeight=headerHeight+height+footerHeight+24;
+      if(copyHeight>12000)throw new Error('La carte est trop longue pour une copie lisible. Utilisez son export.');
+      const result=canvasContext(width+48,copyHeight),surfaceStyle=getComputedStyle(target);
+      result.context.fillStyle=surfaceStyle.backgroundColor;
+      result.context.fillRect(0,0,result.canvas.width,result.canvas.height);
+      result.context.fillStyle=surfaceStyle.color;result.context.font='700 24px Arial';
+      titleLines.forEach((line,index)=>result.context.fillText(line,24,32+index*30));
+      result.context.font='13px Arial';
+      descriptionLines.forEach((line,index)=>result.context.fillText(line,24,36+titleLines.length*30+index*19));
+      result.context.drawImage(image,24,headerHeight,width,height);
+      let cursor=headerHeight+height+22;
+      for(const row of rows){
+        if(row.color){result.context.fillStyle=row.color;result.context.fillRect(24,cursor-10,10,10);}
+        result.context.fillStyle=surfaceStyle.color;result.context.font='13px Arial';
+        row.lines.forEach((line,index)=>result.context.fillText(line,46,cursor+index*18));cursor+=row.lines.length*18+8;
+      }
+      return result.canvas;
+    }
+    const result = canvasContext(width + 48, height + 92 + legendHeight);
+    const surfaceStyle = getComputedStyle(target);
+    const background = surfaceStyle.backgroundColor;
+    if (background && background !== "rgba(0, 0, 0, 0)" && background !== "transparent") {
+      result.context.fillStyle = background;
+      result.context.fillRect(0, 0, result.canvas.width, result.canvas.height);
+    }
+    const textColor = surfaceStyle.color;
+    result.context.fillStyle = textColor;
     result.context.font = "700 24px Arial";
     result.context.fillText(label, 24, 40);
     result.context.drawImage(image, 24, 68, width, height);
+    if (legends.length) {
+      result.context.fillStyle = textColor; result.context.font = "700 13px Arial"; result.context.fillText("Légende", 24, height + 100);
+      legends.forEach((legend, index) => { const column = index % 3; const row = Math.floor(index / 3); result.context.fillStyle = legend.color; result.context.fillRect(24 + column * 300, height + 116 + row * 24, 12, 12); result.context.fillStyle = textColor; result.context.font = "12px Arial"; result.context.fillText(legend.text, 44 + column * 300, height + 127 + row * 24); });
+    }
     return result.canvas;
   } finally {
     URL.revokeObjectURL(url);
@@ -325,49 +513,82 @@ async function renderTarget(target: HTMLElement, label: string) {
   }
 }
 
-export default function ProjectVisualActions({ targetRef, fileName, label }: { targetRef: RefObject<HTMLElement | null>; fileName: string; label: string }) {
+export default function ProjectVisualActions({ targetRef, fileName, label,betweenActions,canCopy=true,copyData,copyDisabledReason,onExpandedChange }: { targetRef: RefObject<HTMLElement | null>; fileName: string; label: string;betweenActions?:ReactNode;canCopy?:boolean;copyData?:string;copyDisabledReason?:string;onExpandedChange?:(expanded:boolean)=>void }) {
+  const copy = getP6AnalyticsCopy(useP6SelectorLanguage());
+  const exportPolicy=useP6ExportPolicy();
+  const effectiveCanCopy=canCopy&&(!exportPolicy||(exportPolicy.copy?.allowed??exportPolicy.allowed));
   const [status, setStatus] = useState<CopyStatus>("idle");
-  const [expanded, setExpanded] = useState(false);
-
-  useEffect(() => {
-    const update = () => setExpanded(document.fullscreenElement === targetRef.current);
-    document.addEventListener("fullscreenchange", update);
-    return () => document.removeEventListener("fullscreenchange", update);
-  }, [targetRef]);
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const updateStatus = (next: CopyStatus, resetAfter = 0) => {
+    if(feedbackTimer.current) clearTimeout(feedbackTimer.current);
+    setStatus(next);
+    if(resetAfter)feedbackTimer.current=setTimeout(()=>setStatus("idle"),resetAfter);
+  };
+  useEffect(()=>()=>{if(feedbackTimer.current)clearTimeout(feedbackTimer.current);},[]);
+  const { expanded, toggleFullscreen } = useP6FullscreenSurface(targetRef,onExpandedChange);
 
   async function copyVisual() {
+    if(!effectiveCanCopy)return;
     const target = targetRef.current;
-    if (!target) return;
-    let canvas: HTMLCanvasElement;
-    try {
-      canvas = await renderTarget(target, label);
-    } catch {
-      setStatus("idle");
+    if (!target?.isConnected) { updateStatus("error",6000); return; }
+    const targetIsCurrent = () => target.isConnected && targetRef.current === target;
+    // Explicit opt-in only. Existing Golden consumers retain visual copying.
+    if(copyData!==undefined){
+      updateStatus('clipboard');
+      try {
+        if(exportPolicy)await authorizeP6Copy(exportPolicy);
+        if(!targetIsCurrent()){updateStatus('idle');return;}
+        await boundedCopyStep(navigator.clipboard.writeText(copyData),'données');
+        updateStatus('copied',6000);
+      }catch{updateStatus('error',6000);}
       return;
     }
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png", 1));
-    if (!blob) return;
+    updateStatus("copying");
+    const renderCurrentTarget = () => {
+      if (!targetIsCurrent()) throw new Error("Surface de copie remplacée.");
+      return renderTarget(target,label);
+    };
+    const rendered = boundedCopyStep(exportPolicy?authorizeP6Copy(exportPolicy).then(renderCurrentTarget):renderCurrentTarget(), "représentation", 30000);
+    const encoded = rendered.then(async canvas => {
+      if (!targetIsCurrent()) throw new Error("Surface de copie remplacée.");
+      updateStatus("encoding");
+      const blob = await boundedCopyStep(new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png", 1)), "encodage PNG");
+      if (!blob) throw new Error("Encodage PNG indisponible.");
+      if (!targetIsCurrent()) throw new Error("Surface de copie remplacée.");
+      return blob;
+    });
+    // Request clipboard access during the click, not after asynchronous image
+    // rendering has consumed the browser's transient user activation.
+    let clipboardWrite: Promise<boolean> = Promise.resolve(false);
     if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
       try {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        setStatus("copied");
-        window.setTimeout(() => setStatus("idle"), 2500);
-        return;
-      } catch {
-        // Sur localhost ou HTTP, certains navigateurs refusent le presse-papiers image.
-      }
+        clipboardWrite = navigator.clipboard.write([new ClipboardItem({ "image/png": encoded })]).then(() => true, () => false);
+      } catch { /* Unsupported promise-backed items retain the explicit PNG fallback. */ }
     }
-    downloadCanvas(canvas, fileName);
-    setStatus("downloaded");
-    window.setTimeout(() => setStatus("idle"), 2500);
+    let canvas: HTMLCanvasElement;
+    try { [canvas] = await Promise.all([rendered, encoded]); }
+    catch { if(targetIsCurrent())updateStatus("error",6000);else updateStatus("idle"); return; }
+    updateStatus("clipboard");
+    try {
+      if (await boundedCopyStep(clipboardWrite, "presse-papiers")) {
+        updateStatus("copied",6000);
+        return;
+      }
+    } catch { /* A denied or unanswered request must not leave the action busy. */ }
+    if (!targetIsCurrent()) { updateStatus("idle"); return; }
+    try {
+      downloadCanvas(canvas, fileName);
+      updateStatus("downloaded",6000);
+    } catch { updateStatus("error",6000); }
   }
 
-  async function toggleFullscreen() {
-    const target = targetRef.current;
-    if (!target) return;
-    if (document.fullscreenElement === target) await document.exitFullscreen();
-    else await target.requestFullscreen?.();
-  }
-
-  return <div className="project-visual-actions flex items-center gap-2">{status !== "idle" && <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-black text-slate-600 shadow-sm">{status === "copied" ? "Copié" : "PNG téléchargé"}</span>}<button type="button" onClick={() => void copyVisual()} title={`Copier ${label}`} aria-label={`Copier ${label}`} className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-100 bg-white text-indigo-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-indigo-50"><Copy className="h-4 w-4" /></button><button type="button" onClick={() => void toggleFullscreen()} title={expanded ? `Réduire ${label}` : `Agrandir ${label}`} aria-label={expanded ? `Réduire ${label}` : `Agrandir ${label}`} className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-100 bg-white text-indigo-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-indigo-50">{expanded ? <Minimize2 className="h-4 w-4" /> : <Expand className="h-4 w-4" />}</button></div>;
+  const busy = status === "copying" || status === "encoding" || status === "clipboard";
+  const feedback = status === "copying" ? copy.preparing : status === "encoding" ? copy.encoding : status === "clipboard" ? copy.copying : status === "copied" ? (copyData===undefined ? copy.imageCopied : copy.dataCopied) : status === "downloaded" ? copy.pngDownloaded : status === "fullscreen-error" ? copy.fullscreenError : status === "error" ? copy.copyError : "";
+  return <div className="project-visual-actions flex flex-wrap items-center gap-2">{feedback && <span role="status" aria-live="polite" className={`rounded-md border px-2 py-1 text-[10px] font-semibold ${status === "error" || status === "fullscreen-error" ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300" : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"}`}>{feedback}</span>}
+    <span data-p6-consultation-icons className="inline-flex shrink-0 items-center gap-2">
+      {canCopy&&<P6IconButton data-p6-consultation-action="copy" disabled={busy||!effectiveCanCopy} onClick={() => void copyVisual()} label={`${copy.copy} ${label}`} tooltip={!effectiveCanCopy ? copyDisabledReason ?? copy.copyUnavailable : busy ? copy.copyBusy : copy.copy}><Copy aria-hidden className="h-4 w-4" /></P6IconButton>}
+      <P6IconButton data-p6-consultation-action="expand" onClick={toggleFullscreen} label={`${expanded ? copy.collapse : copy.expand} ${label}`} tooltip={expanded ? copy.collapse : copy.expand}>{expanded ? <Minimize2 aria-hidden className="h-4 w-4" /> : <Expand aria-hidden className="h-4 w-4" />}</P6IconButton>
+    </span>
+    {betweenActions&&<span data-p6-consultation-export className="ml-1 inline-flex shrink-0 items-center">{betweenActions}</span>}
+  </div>;
 }

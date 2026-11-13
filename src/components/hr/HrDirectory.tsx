@@ -1,29 +1,23 @@
 "use client";
 
 import {
-  useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
 import {
-  Archive,
-  ArchiveRestore,
   BriefcaseBusiness,
   Building2,
-  CalendarDays,
-  Clock3,
-  Edit3,
-  Eye,
-  Grid2X2,
-  List,
   Mail,
   MapPin,
-  MoreHorizontal,
   Phone,
-  Search,
-  Users,
 } from "lucide-react";
+
+import {ResourceDataTable as P6DataTable} from './ResourceDataTable';
+import type {ExportColumn} from '@/components/ui/DataExportMenu';
+import {P6SemanticBadge,P6ActionMenu} from '@/components/p6/P6Primitives';
+import {semanticEntry} from '@/lib/business/taxonomies';
+import {useResourceCapabilities} from './ResourceCapabilities';
+import {formatResourceMoney} from '@/lib/hr/resourceMoney';
 
 export type HrDirectoryEmployee = {
   id: string;
@@ -58,6 +52,8 @@ export type HrDirectoryEmployee = {
   work_schedule_name: string | null;
 
   compensation_mode?: string | null;
+  primary_contract_id?:string|null;
+  cost_currency?:string|null;
   annual_gross_salary?: number | null;
   external_daily_rate?: number | null;
   external_hourly_rate?: number | null;
@@ -65,10 +61,6 @@ export type HrDirectoryEmployee = {
   loaded_hourly_cost?: number | null;
   loaded_daily_cost?: number | null;
 };
-
-type DirectoryView =
-  | "cards"
-  | "table";
 
 type MaybePromise =
   | void
@@ -80,6 +72,7 @@ type EmployeeAction = (
 
 type HrDirectoryProps = {
   employees: HrDirectoryEmployee[];
+  exportColumns?:ExportColumn<HrDirectoryEmployee>[];
   totalCount?: number;
 
   onEmployeeClick?: (
@@ -89,11 +82,11 @@ type HrDirectoryProps = {
   onEdit?: EmployeeAction;
   onArchive?: EmployeeAction;
   onRestore?: EmployeeAction;
+  searchControl?:{value:string;onChange:(value:string)=>void};
 };
 
 type ActionMenuProps = {
   employee: HrDirectoryEmployee;
-  align?: "left" | "right";
 
   onView?: (
     employee: HrDirectoryEmployee,
@@ -157,29 +150,7 @@ function formatDate(
   ).format(new Date(value));
 }
 
-function formatCurrency(
-  value:
-    | number
-    | null
-    | undefined,
-) {
-  if (
-    value === null ||
-    value === undefined
-  ) {
-    return "—";
-  }
-
-  return new Intl.NumberFormat(
-    "fr-FR",
-    {
-      style: "currency",
-      currency: "EUR",
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    },
-  ).format(value);
-}
+const formatCurrency=formatResourceMoney;
 
 function getInitials(
   employee: HrDirectoryEmployee,
@@ -260,8 +231,8 @@ function getStatusDefinition(
   };
 
   return (
-    definitions[status] ?? {
-      label: status,
+    (Object.hasOwn(definitions,status)?definitions[status]:undefined) ?? {
+      label: 'Non renseigné',
       classes:
         "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-700 dark:text-slate-300 dark:ring-slate-600",
     }
@@ -278,7 +249,7 @@ function getCompensationSummary(
     return {
       label: "TJM",
       value: formatCurrency(
-        employee.external_daily_rate,
+        employee.external_daily_rate,employee.cost_currency,
       ),
     };
   }
@@ -290,7 +261,7 @@ function getCompensationSummary(
     return {
       label: "Taux horaire",
       value: formatCurrency(
-        employee.external_hourly_rate,
+        employee.external_hourly_rate,employee.cost_currency,
       ),
     };
   }
@@ -302,7 +273,7 @@ function getCompensationSummary(
     return {
       label: "Salaire annuel",
       value: formatCurrency(
-        employee.annual_gross_salary,
+        employee.annual_gross_salary,employee.cost_currency,
       ),
     };
   }
@@ -310,7 +281,7 @@ function getCompensationSummary(
   return {
     label: "Coût",
     value: formatCurrency(
-      employee.loaded_daily_cost,
+      employee.loaded_daily_cost,employee.cost_currency,
     ),
   };
 }
@@ -319,9 +290,6 @@ function isEmployeeArchived(
   employee: HrDirectoryEmployee,
 ) {
   return (
-    !employee.is_active ||
-    employee.employment_status ===
-      "departed" ||
     employee.employment_status ===
       "archived"
   );
@@ -335,32 +303,10 @@ function StatusBadge({
   const definition =
     getStatusDefinition(status);
 
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ${definition.classes}`}
-    >
-      {definition.label}
-    </span>
-  );
+  return <P6SemanticBadge label={definition.label} tone={semanticEntry(status)?.tone??'neutral'}/>;
 }
 
-function ArchivedBadge({
-  compact = false,
-}: {
-  compact?: boolean;
-}) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-full bg-slate-200 font-black text-slate-700 ring-1 ring-slate-300 dark:bg-slate-700 dark:text-slate-300 dark:ring-slate-600 ${
-        compact
-          ? "px-2 py-0.5 text-[10px] uppercase tracking-wide"
-          : "px-2.5 py-1 text-[11px]"
-      }`}
-    >
-      Archivé
-    </span>
-  );
-}
+function ArchivedBadge({compact=false}:{compact?:boolean}) { return <P6SemanticBadge label="Archivé" tone="neutral" data-compact={compact||undefined}/>; }
 
 function EmployeeAvatar({
   employee,
@@ -393,237 +339,20 @@ function EmployeeAvatar({
   );
 }
 
-function ActionMenu({
-  employee,
-  align = "right",
-  onView,
-  onEdit,
-  onArchive,
-  onRestore,
-}: ActionMenuProps) {
-  const menuRef =
-    useRef<HTMLDivElement | null>(
-      null,
-    );
-
-  const [
-    isOpen,
-    setIsOpen,
-  ] = useState(false);
-
-  const [
-    isProcessing,
-    setIsProcessing,
-  ] = useState(false);
-
-  const archived =
-    isEmployeeArchived(employee);
-
-  const canArchive = !archived;
-  const canRestore = archived;
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    function handlePointerDown(
-      event: PointerEvent,
-    ) {
-      if (
-        menuRef.current &&
-        !menuRef.current.contains(
-          event.target as Node,
-        )
-      ) {
-        setIsOpen(false);
-      }
-    }
-
-    document.addEventListener(
-      "pointerdown",
-      handlePointerDown,
-    );
-
-    return () => {
-      document.removeEventListener(
-        "pointerdown",
-        handlePointerDown,
-      );
-    };
-  }, [isOpen]);
-
-  async function executeAction(
-    callback: EmployeeAction | undefined,
-  ) {
-    setIsOpen(false);
-
-    if (!callback) {
-      return;
-    }
-
-    setIsProcessing(true);
-
-    try {
-      await callback(employee);
-    } finally {
-      setIsProcessing(false);
-    }
-  }
-
-  function executeView() {
-    setIsOpen(false);
-
-    if (onView) {
-      onView(employee);
-    }
-  }
-
-  return (
-    <div
-      ref={menuRef}
-      className="relative inline-flex"
-    >
-      <button
-        type="button"
-        aria-label="Voir, modifier, archiver ou réactiver la fiche"
-        title="Voir, modifier, archiver ou réactiver"
-        disabled={isProcessing}
-        onClick={(event) => {
-          event.stopPropagation();
-
-          setIsOpen(
-            (current) => !current,
-          );
-        }}
-        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600/60 dark:bg-slate-700/70 dark:text-slate-300 dark:hover:border-indigo-900 dark:hover:bg-indigo-700/35 dark:hover:text-indigo-300"
-      >
-        {isProcessing ? (
-          <Archive className="h-3.5 w-3.5 animate-pulse" />
-        ) : (
-          <MoreHorizontal className="h-3.5 w-3.5" />
-        )}
-      </button>
-
-      {isOpen && (
-        <div
-          onClick={(event) =>
-            event.stopPropagation()
-          }
-          className={`absolute top-10 z-30 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-600/60 dark:bg-slate-700/70 ${
-            align === "right"
-              ? "right-0"
-              : "left-0"
-          }`}
-        >
-          {canRestore ? (
-            <button
-              type="button"
-              onClick={() =>
-                void executeAction(
-                  onRestore,
-                )
-              }
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-bold text-emerald-700 transition hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
-            >
-              <ArchiveRestore className="h-4 w-4" />
-              Réactiver la fiche
-            </button>
-          ) : (
-            <>
-              {onView && (
-                <button
-                  type="button"
-                  onClick={executeView}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-bold text-sky-700 transition hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-700/35"
-                >
-                  <Eye className="h-4 w-4" />
-                  Voir la fiche
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() =>
-                  void executeAction(
-                    onEdit,
-                  )
-                }
-                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-bold text-indigo-700 transition hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-700/35"
-              >
-                <Edit3 className="h-4 w-4" />
-                Modifier la fiche
-              </button>
-
-              {canArchive && (
-                <>
-                  <div className="my-1 border-t border-slate-100 dark:border-slate-600/60" />
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void executeAction(
-                        onArchive,
-                      )
-                    }
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-bold text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-600/70"
-                  >
-                    <Archive className="h-4 w-4" />
-                    Archiver la fiche
-                  </button>
-                </>
-              )}
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  );
+function ActionMenu({employee,onView,onEdit,onArchive,onRestore}:ActionMenuProps) {
+ const pending=useRef(false),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null);
+ async function execute(action:EmployeeAction) {
+  if(pending.current)return;
+  pending.current=true;setBusy(true);setError(null);
+  try {await action(employee);} catch {setError('Opération non confirmée. Actualisez la fiche avant de réessayer.');}
+  finally {pending.current=false;setBusy(false);}
+ }
+ return <div onClick={event=>event.stopPropagation()} className="inline-flex min-w-0 flex-col items-end gap-1" aria-busy={busy}>
+  {busy?<span role="status" className="text-xs text-slate-500">Opération en cours…</span>:<P6ActionMenu label={employee.full_name} archived={isEmployeeArchived(employee)} onView={onView?()=>onView(employee):undefined} onEdit={onEdit?()=>void execute(onEdit):undefined} onArchive={onArchive?()=>void execute(onArchive):undefined} onReactivate={onRestore?()=>void execute(onRestore):undefined}/>}
+  {error&&<span role="alert" className="max-w-56 text-xs text-rose-700 dark:text-rose-300">{error}</span>}
+ </div>;
 }
 
-function ViewSwitch({
-  view,
-  onChange,
-}: {
-  view: DirectoryView;
-  onChange: (
-    view: DirectoryView,
-  ) => void;
-}) {
-  return (
-    <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-600/60 dark:bg-slate-700/70">
-      <button
-        type="button"
-        onClick={() =>
-          onChange("cards")
-        }
-        className={`inline-flex h-9 items-center gap-2 rounded-lg px-4 text-xs font-bold transition ${
-          view === "cards"
-            ? "bg-indigo-600 text-white shadow-sm"
-            : "text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-700/35 dark:hover:text-indigo-300"
-        }`}
-      >
-        <Grid2X2 className="h-4 w-4" />
-        Cartes
-      </button>
-
-      <button
-        type="button"
-        onClick={() =>
-          onChange("table")
-        }
-        className={`inline-flex h-9 items-center gap-2 rounded-lg px-4 text-xs font-bold transition ${
-          view === "table"
-            ? "bg-indigo-600 text-white shadow-sm"
-            : "text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-700/35 dark:hover:text-indigo-300"
-        }`}
-      >
-        <List className="h-4 w-4" />
-        Tableau
-      </button>
-    </div>
-  );
-}
 
 function EmployeeCard({
   employee,
@@ -805,306 +534,31 @@ function EmployeeCard({
   );
 }
 
-export default function HrDirectory({
-  employees,
-  totalCount,
-  onEmployeeClick,
-  onEdit,
-  onArchive,
-  onRestore,
-}: HrDirectoryProps) {
-  const [
-    view,
-    setView,
-  ] =
-    useState<DirectoryView>(
-      "cards",
-    );
-
-  const hasActions =
-    Boolean(
-      onEmployeeClick ||
-        onEdit ||
-        onArchive ||
-        onRestore,
-    );
-
-  const headerColumns =
-    useMemo(() => {
-      const columns = [
-        "Collaborateur",
-        "Statut",
-        "Fonction",
-        "Service",
-        "Site",
-        "Contrat",
-        "Rythme",
-        "Arrivée",
-        "Taux brut",
-        "Taux chargé",
-        "Coût journalier",
-      ];
-
-      if (hasActions) {
-        columns.push("Actions");
-      }
-
-      return columns;
-    }, [hasActions]);
-
-  return (
-    <section className="overflow-visible rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-600/70 dark:bg-slate-600/65">
-      <div className="flex flex-col gap-4 border-b border-slate-100 bg-gradient-to-r from-sky-50/70 via-white to-indigo-50/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-600/55 dark:from-sky-900/20 dark:via-slate-700/85 dark:to-indigo-900/20">
-        <div className="flex items-start gap-3">
-          <div className="rounded-xl bg-indigo-100 p-2.5 text-indigo-700 dark:bg-indigo-900/45 dark:text-indigo-200">
-            <Users
-              className="h-4 w-4"
-              strokeWidth={1.9}
-            />
-          </div>
-
-          <div className="min-w-0">
-            <h2 className="truncate text-sm font-bold text-slate-950 dark:text-slate-100">
-              Collaborateurs
-            </h2>
-
-            <p className="mt-1 truncate whitespace-nowrap text-xs text-slate-500 dark:text-slate-300">
-              Cartes opérationnelles ou tableau dense avec rattachements, contrat, rythme, coûts et actions rapides.
-            </p>
-          </div>
-        </div>
-
-        <ViewSwitch
-          view={view}
-          onChange={setView}
-        />
-      </div>
-
-      {employees.length === 0 ? (
-        <div className="px-6 py-16 text-center">
-          <Search className="mx-auto h-8 w-8 text-indigo-400" />
-
-          <h3 className="mt-4 text-base font-black text-slate-950 dark:text-slate-100">
-            Aucun collaborateur trouvé
-          </h3>
-
-          <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-500 dark:text-slate-300">
-            Modifie ou réinitialise les filtres du périmètre d’analyse.
-          </p>
-        </div>
-      ) : view === "cards" ? (
-        <div className="grid gap-5 p-5 xl:grid-cols-2 2xl:grid-cols-3">
-          {employees.map(
-            (employee) => (
-              <EmployeeCard
-                key={employee.id}
-                employee={employee}
-                onView={
-                  onEmployeeClick
-                }
-                onEdit={onEdit}
-                onArchive={onArchive}
-                onRestore={onRestore}
-              />
-            ),
-          )}
-        </div>
-      ) : (
-        <div className="max-h-[520px] overflow-auto">
-          <table className="w-full min-w-[1480px] border-collapse">
-            <thead className="sticky top-0 z-20">
-              <tr className="border-b border-slate-200 bg-slate-50 dark:border-slate-600/60 dark:bg-slate-700/70">
-                {headerColumns.map(
-                  (heading) => (
-                    <th
-                      key={heading}
-                      className={
-                        heading === "Collaborateur"
-                          ? "sticky left-0 z-30 bg-sky-50 px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500 shadow-[1px_0_0_0_rgba(148,163,184,0.25)] dark:bg-slate-700/70"
-                          : heading === "Actions"
-                            ? "sticky right-0 z-30 bg-sky-50 px-4 py-3 text-right text-[10px] font-black uppercase tracking-wide text-slate-500 shadow-[-1px_0_0_0_rgba(148,163,184,0.25)] dark:bg-slate-700/70"
-                            : "px-4 py-3 text-left text-[10px] font-black uppercase tracking-wide text-slate-500"
-                      }
-                    >
-                      {heading}
-                    </th>
-                  ),
-                )}
-              </tr>
-            </thead>
-
-            <tbody>
-              {employees.map((employee) => {
-                const archived =
-                  isEmployeeArchived(employee);
-
-                return (
-                  <tr
-                    key={employee.id}
-                    onClick={
-                      onEmployeeClick
-                        ? () =>
-                            onEmployeeClick(
-                              employee,
-                            )
-                        : undefined
-                    }
-                    className={`border-b border-slate-100 transition last:border-0 dark:border-slate-600/60 ${
-                      archived
-                        ? "bg-slate-50 text-slate-500 opacity-80 hover:bg-slate-100 dark:bg-slate-700/70 dark:text-slate-300 dark:hover:bg-slate-600/70"
-                        : onEmployeeClick
-                          ? "cursor-pointer hover:bg-indigo-50/60 dark:hover:bg-indigo-900/30"
-                          : "hover:bg-sky-50/60 dark:hover:bg-slate-800/80"
-                    }`}
-                  >
-                    <td className="sticky left-0 z-10 bg-white px-4 py-3 shadow-[1px_0_0_0_rgba(148,163,184,0.18)] dark:bg-slate-700/70">
-                      <div className="flex items-center gap-3">
-                        <EmployeeAvatar
-                          employee={
-                            employee
-                          }
-                          size="small"
-                        />
-
-                        <div className="min-w-0">
-                          <p className="max-w-56 truncate text-sm font-black text-slate-950 dark:text-slate-100">
-                            {
-                              employee.full_name
-                            }
-                          </p>
-
-                          <p className="mt-0.5 text-xs font-semibold text-slate-500">
-                            {employee.employee_number ||
-                              "Matricule non renseigné"}
-                          </p>
-
-                          {employee.professional_email && (
-                            <p className="mt-0.5 max-w-56 truncate text-xs text-slate-400">
-                              {
-                                employee.professional_email
-                              }
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <StatusBadge
-                          status={
-                            employee.employment_status
-                          }
-                        />
-
-                        {archived && (
-                          <ArchivedBadge compact />
-                        )}
-                      </div>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <p className="max-w-44 truncate text-sm font-semibold text-slate-700 dark:text-slate-300">
-                        {getEmployeeFunction(employee) ||
-                          getEmployeeJob(employee) ||
-                          "—"}
-                      </p>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <p className="max-w-44 truncate text-sm text-slate-600 dark:text-slate-300">
-                        {getEmployeeDepartment(employee) ||
-                          "—"}
-                      </p>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <p className="max-w-44 truncate text-sm text-slate-600 dark:text-slate-300">
-                        {getEmployeeSite(employee) ||
-                          "—"}
-                      </p>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <p className="max-w-44 truncate text-sm text-slate-600 dark:text-slate-300">
-                        {employee.contract_type_name ||
-                          "—"}
-                      </p>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <p className="max-w-44 truncate text-sm text-slate-600 dark:text-slate-300">
-                        {employee.work_schedule_name ||
-                          "—"}
-                      </p>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-                        <CalendarDays className="h-4 w-4 shrink-0 text-indigo-400" />
-                        {formatDate(
-                          employee.arrival_date,
-                        )}
-                      </div>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                        {formatCurrency(
-                          employee.gross_hourly_rate,
-                        )}
-                      </p>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300">
-                        <Clock3 className="h-4 w-4 shrink-0 text-emerald-500" />
-                        {formatCurrency(
-                          employee.loaded_hourly_cost,
-                        )}
-                      </div>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                        {formatCurrency(
-                          employee.loaded_daily_cost,
-                        )}
-                      </p>
-                    </td>
-
-                    {hasActions && (
-                      <td
-                        className="sticky right-0 z-10 bg-white px-4 py-3 text-right shadow-[-1px_0_0_0_rgba(148,163,184,0.18)] dark:bg-slate-700/70"
-                        onClick={(event) =>
-                          event.stopPropagation()
-                        }
-                      >
-                        <ActionMenu
-                          employee={
-                            employee
-                          }
-                          align="right"
-                          onView={
-                            onEmployeeClick
-                          }
-                          onEdit={onEdit}
-                          onArchive={
-                            onArchive
-                          }
-                          onRestore={
-                            onRestore
-                          }
-                        />
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  );
+export default function HrDirectory({employees,totalCount,onEmployeeClick,onEdit,onArchive,onRestore,searchControl,exportColumns}:HrDirectoryProps) {
+ const {canExport}=useResourceCapabilities();
+ return <P6DataTable label="Registre des ressources" rows={employees} contextKey="rh-resources" searchControl={searchControl && {...searchControl, rowsAlreadyFiltered:true}}
+  canCopy={canExport} canExport={canExport} exportConfig={{fileName:'p6one-ressources',sheetName:'Ressources',columns:exportColumns}}
+  legend={`Identité, organisation et contrat canoniques · ${employees.length} ressource(s) sur ${totalCount??employees.length}. Les mesures de capacité/charge sont datées dans Staffing & capacité.`}
+  columns={[
+   {key:'number',label:'Matricule',value:row=>row.employee_number,filter:{kind:'text'}},
+   {key:'name',label:'Nom complet',value:row=>row.full_name,filter:{kind:'text'}},
+   {key:'status',label:'Statut',value:row=>getStatusDefinition(row.employment_status).label,render:row=><StatusBadge status={row.employment_status}/>,filter:{kind:'status'}},
+   {key:'function',label:'Fonction',value:getEmployeeFunction,filter:{kind:'text'}},
+   {key:'department',label:'Service',value:getEmployeeDepartment,filter:{kind:'text'}},
+   {key:'site',label:'Site',value:getEmployeeSite,filter:{kind:'text'}},
+   {key:'contract',label:'Type de contrat',value:row=>row.contract_type_name,filter:{kind:'text'},secondary:true},
+   {key:'schedule',label:'Rythme de référence',value:row=>row.work_schedule_name,secondary:true},
+   {key:'email',label:'E-mail professionnel',value:row=>row.professional_email,filter:{kind:'text'},secondary:true},
+   {key:'phone',label:'Téléphone professionnel',value:row=>row.professional_phone,secondary:true},
+   {key:'manager',label:'Manager',value:row=>row.manager_name,secondary:true},
+   {key:'arrival',label:'Arrivée',value:row=>row.arrival_date,render:row=>formatDate(row.arrival_date),filter:{kind:'date'},secondary:true},
+   {key:'departure',label:'Départ',value:row=>row.departure_date??null,render:row=>formatDate(row.departure_date??null),filter:{kind:'date'},secondary:true},
+   {key:'cost',label:'Coût horaire chargé',value:row=>row.loaded_hourly_cost??null,render:row=>formatCurrency(row.loaded_hourly_cost,row.cost_currency),secondary:true},
+   {key:'cost_currency',label:'Devise contractuelle',value:row=>row.cost_currency??null,filter:{kind:'text'},secondary:true},
+  ]}
+  onSelect={onEmployeeClick}
+  actions={employee=><ActionMenu employee={employee} onView={onEmployeeClick} onEdit={onEdit} onArchive={onArchive} onRestore={onRestore}/>}
+  renderCard={employee=><EmployeeCard employee={employee} onView={onEmployeeClick} onEdit={onEdit} onArchive={onArchive} onRestore={onRestore}/>}
+  emptyTitle="Aucune ressource" emptyDescription="Aucune ressource ne correspond au périmètre sélectionné. Les données absentes ne deviennent pas des valeurs nulles de charge."
+ />;
 }

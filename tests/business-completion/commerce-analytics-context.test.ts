@@ -1,0 +1,80 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {mergeWorkspaceQuery,readWorkspaceQuery,readWorkspaceSelections,readWorkspaceColumnFilters} from '../../src/lib/p6-ui/workspaceQuery.ts';
+
+test('Commerce analytics opt into canonical URL view/search persistence, not isolated state reset by F5',()=>{
+ for(const path of ['src/components/p6/P6CommerceCockpit.tsx','src/components/commerce/CommercialForecastPage.tsx']){
+  const source=readFileSync(path,'utf8');assert.match(source,/useWorkspaceQuery\(/);assert.doesNotMatch(source,/useState<.*summary/);
+ }
+ const defaults={view:'summary',search:''};
+ const url=mergeWorkspaceQuery(new URLSearchParams('project=existing&status=active'),defaults,{view:'analysis',search:'ligne robotisée'});
+ const restored=readWorkspaceQuery(new URLSearchParams(url),defaults);
+ assert.deepEqual(restored,{view:'analysis',search:'ligne robotisée'});assert.equal(new URLSearchParams(url).get('project'),'existing');assert.equal(new URLSearchParams(url).get('status'),'active');
+});
+
+test('active Project and business workspaces preserve meaningful views without storing drafts or authority',()=>{
+ const project=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');
+ assert.doesNotMatch(project,/localTab|localFilters|setLocalTab|setLocalFilters/);
+ assert.match(project,/mode === 'gantt' \? planningWorkspace.filters : actionFilters/);
+ assert.match(project,/readWorkspaceSelections\(tableContext.projectColumnFilters/);
+ const health=readFileSync('src/components/projects/ProjectReferenceUi.tsx','utf8');
+ assert.match(health,/useWorkspaceQuery\(\{healthColumnFilters:''\}\)/);
+ const specialized=readFileSync('src/components/projects/ProjectSpecializedUi.tsx','utf8');
+ assert.match(specialized,/useWorkspaceQuery\(\{actionSummaryView:'cards'\}\)/);
+ assert.match(specialized,/useWorkspaceQuery\(\{performanceView:'cards'\}\)/);
+ const audit=readFileSync('src/components/quality/AuditComplianceBoard.tsx','utf8');
+ assert.match(audit,/useWorkspaceQuery\(\{qualityAudit:''\}\)/);
+ assert.match(readFileSync('src/components/quality/QualityTargetWorkspace.tsx','utf8'),/contextKey="audit-register"/);
+ const gantt=readFileSync('src/components/projects/ProjectGanttBoard.tsx','utf8');
+ assert.match(gantt,/useWorkspaceQuery\(\{ganttScale:'week',ganttView:'tasks',ganttDetails:'yes',ganttCritical:'no'\}\)/);
+ assert.match(gantt,/aria-pressed=\{active\}/);
+ const wbs=readFileSync('src/components/projects/ProjectWbsBoard.tsx','utf8');
+ assert.match(wbs,/useWorkspaceQuery\(\{wbsView:'wbs',wbsFilters:''\}\)/);
+ assert.match(wbs,/readWorkspaceSelections\(context.wbsFilters,exportColumns.map/);
+ const business=readFileSync('src/components/p6/P6BusinessWorkspace.tsx','utf8');
+ assert.match(business,/useWorkspaceQuery\(\{section:document\?'documents':'entities'\}\)/);
+ assert.doesNotMatch(business,/useState<'entities'/);
+ assert.doesNotMatch(business,/key=\{JSON.stringify\([^\n]*params.get\('section'\)/);
+ const defaults={view:'pilotage',search:'',status:'all',project:'all',start:'',end:''};
+ const aliases={search:'q',project:'projectId'};
+ const query=mergeWorkspaceQuery(new URLSearchParams('reviewId=existing'),defaults,{view:'analyses',search:'test',project:'qa-project',status:'active',start:'2026-10-01',end:'2026-10-20'},aliases);
+ assert.deepEqual(readWorkspaceQuery(new URLSearchParams(query),defaults,aliases),{view:'analyses',search:'test',project:'qa-project',status:'active',start:'2026-10-01',end:'2026-10-20'});
+ assert.equal(new URLSearchParams(query).get('reviewId'),'existing');
+});
+
+test('URL column selections accept only declared own string arrays and tolerate malformed context',()=>{
+ assert.deepEqual(readWorkspaceSelections('{"status":["active"],"owner":["QA"],"bad":[4],"extra":["x"],"__proto__":["x"]}',['status','owner','bad']),{status:['active'],owner:['QA']});
+ for(const value of ['', 'null','[]','{broken','{"status":{}}'])assert.deepEqual(readWorkspaceSelections(value,['status']),{});
+});
+
+test('persistent table state is opt-in, isolated per namespace and cannot add export or write authority',()=>{
+ const source=readFileSync('src/components/p6/P6DataTable.tsx','utf8');
+ assert.match(source,/contextKey\?:string/);
+ assert.match(source,/readWorkspaceColumnFilters\(context.filters,columns.filter\(column=>column.filter\)/);
+ assert.match(source,/searchControl\?\.value \?\? \(contextKey\?context.search:localSearch\)/);
+ assert.match(source,/canCopy=\{canCopy\}/);assert.match(source,/betweenActions=\{canExport &&/);
+ const defaults={search:'',view:'table',filters:'',sort:'',direction:'asc'};
+ const aliases={search:'table.orders.search',view:'table.orders.view',filters:'table.orders.filters',sort:'table.orders.sort',direction:'table.orders.direction'};
+ const query=mergeWorkspaceQuery(new URLSearchParams('section=documents&table.contacts.search=QA'),defaults,{search:'NOVA',filters:JSON.stringify({issued:{min:'2026-10-01',max:'2026-10-20'},status:{text:'ACTIVE'}}),sort:'issued',direction:'desc'},aliases);
+ const restored=readWorkspaceQuery(new URLSearchParams(query),defaults,aliases);
+ assert.equal(restored.search,'NOVA');assert.equal(restored.sort,'issued');assert.equal(restored.direction,'desc');
+ assert.deepEqual(readWorkspaceColumnFilters(restored.filters,['issued','status']),{issued:{min:'2026-10-01',max:'2026-10-20'},status:{text:'ACTIVE'}});
+ assert.equal(new URLSearchParams(query).get('section'),'documents');assert.equal(new URLSearchParams(query).get('table.contacts.search'),'QA');
+ assert.deepEqual(readWorkspaceColumnFilters('{"status":{"text":"ACTIVE","authority":"owner"},"hidden":{"text":"x"},"issued":{"min":5}}',['status','issued']),{status:{text:'ACTIVE'}});
+ for(const value of ['','null','[]','{"status":[]}'])assert.deepEqual(readWorkspaceColumnFilters(value,['status']),{});
+});
+
+test('map drilldown persists only scope identifiers through the common URL mechanism',()=>{
+ const source=readFileSync('src/components/p6/P6WorldChoropleth.tsx','utf8');
+ assert.match(source,/useWorkspaceQuery\(geographicContext\)/);
+ assert.doesNotMatch(source,/useState<P6MapScope>/);
+ assert.match(source,/regionalFeatures.some\(feature=>feature.properties.code===geoRegion\)/);
+ const defaults={geoContinent:'',geoCountry:'',geoRegion:''};
+ const query=mergeWorkspaceQuery(new URLSearchParams('view=analysis&search=ligne'),defaults,{geoContinent:'Europe',geoCountry:'FRA',geoRegion:'11'});
+ assert.deepEqual(readWorkspaceQuery(new URLSearchParams(query),defaults),{geoContinent:'Europe',geoCountry:'FRA',geoRegion:'11'});
+ assert.equal(new URLSearchParams(query).get('view'),'analysis');
+ assert.equal(new URLSearchParams(query).get('search'),'ligne');
+ const world=mergeWorkspaceQuery(new URLSearchParams(query),defaults,{geoContinent:'',geoCountry:'',geoRegion:''});
+ assert.equal(world,'view=analysis&search=ligne');
+});

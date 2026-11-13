@@ -1,0 +1,6 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {sameOriginBusinessRequest} from '../../src/lib/business/requestSecurity.ts';
+import {businessCommandModules} from '../../src/lib/business/command.ts';
+test('same-origin accepts browser Host instead of Next internal loopback alias',()=>{assert.equal(sameOriginBusinessRequest(new Request('http://localhost:3019/api',{headers:{host:'127.0.0.1:3019',origin:'http://127.0.0.1:3019'}})),true);});
+test('cross-site, absent, invalid and foreign origins fail closed',()=>{const cases:Record<string,string>[]=[{host:'localhost:3019',origin:'https://foreign.example'},{host:'localhost:3019'},{host:'localhost:3019',origin:'null'},{host:'localhost:3019',origin:'http://localhost:3019','sec-fetch-site':'cross-site'},{host:'localhost:3019',origin:'http://localhost:3019/path'}];for(const headers of cases)assert.equal(sameOriginBusinessRequest(new Request('http://localhost:3019/api',{headers})),false);});
+test('Solo project access cannot authorize Commerce commands',()=>{assert.deepEqual(businessCommandModules('CREATE_OPPORTUNITY',{}),['commerce']);assert.deepEqual(businessCommandModules('START_GATE',{targetType:'project'}),['projects']);assert.deepEqual(businessCommandModules('START_GATE',{targetType:'quote'}),['commerce']);});

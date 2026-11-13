@@ -1,0 +1,28 @@
+import type { ProfilePreferences } from "./preferences";
+export type PersonalProfile={firstName:string;lastName:string;displayName:string;phone:string};
+export function profileStatus(founder:boolean,members:readonly {status:string;starts_at?:string|null;ends_at?:string|null;suspended_at?:string|null;revoked_at?:string|null}[],now=Date.now()):string {
+ if(founder || members.some(row=>row.status==="active"&&!row.suspended_at&&!row.revoked_at&&(!row.starts_at||Date.parse(row.starts_at)<=now)&&(!row.ends_at||Date.parse(row.ends_at)>now)))return "active";
+ if(members.some(row=>row.status==="suspended"))return "suspended";
+ if(members.some(row=>row.status==="revoked"))return "revoked";
+ return "pending";
+}
+export function parsePersonalProfile(body:unknown):PersonalProfile {
+ if(!body || typeof body!=="object" || Array.isArray(body))throw new Error("VALIDATION_ERROR");
+ const row=body as Record<string,unknown>;
+ if(Object.keys(row).some(key=>!["firstName","lastName","displayName","phone"].includes(key)))throw new Error("SELF_SCOPE_DENIED");
+ const result={} as PersonalProfile;
+ for(const [key,max] of [["firstName",100],["lastName",100],["displayName",160],["phone",50]] as const){
+  if(typeof row[key]!=="string" || row[key].length>max)throw new Error("VALIDATION_ERROR");
+  result[key]=row[key].trim();
+ }
+ if(!result.displayName)throw new Error("PROFILE_FIELDS_REQUIRED");
+ return result;
+}
+export type ProfileModel={
+ personal:PersonalProfile;account:{email:string;status:string;createdAt:string;lastSignIn:string|null;founder:boolean};
+ organizations:Array<{id:string;name:string;role:string;status:string;domains:string[];scopes:string[]}>;
+ grants:Array<{id:string;organization_id:string;module_key:string;scope_key:string;effect:string}>;
+ privacy:Array<{id:string;organization_id:string;request_type:string;status:string;created_at:string}>;
+ preferences:ProfilePreferences;
+ security:{aal:string;methods:string[]};sessions:Array<{id:string;created_at:string;updated_at:string;aal:string;current:boolean}>|null;unavailable:string[];canSave:boolean;
+};

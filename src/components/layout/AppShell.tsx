@@ -2,8 +2,16 @@
 
 import { useEffect, useState } from "react";
 
+import {P6PageFilterProvider} from "@/components/p6/P6PageFilterContext";
 import Sidebar from "@/components/layout/Sidebar";
 import Topbar from "@/components/layout/Topbar";
+import { BusinessLocalNav } from "@/components/layout/BusinessLocalNav";
+import { useParams, usePathname } from "next/navigation";
+import RoleSimulationBanner from "@/components/authorization/RoleSimulationBanner";
+import { P6TenantProvider } from "@/components/p6/P6TenantContext";
+import { P6NavigationHistory } from "@/components/p6/P6NavigationHistory";
+import { sidebarPresentation } from "@/lib/ui/sidebarPresentation";
+import { hasLocalDemoContext } from "@/lib/ui/demoEnvironment";
 
 type AppShellProps = {
   title: string;
@@ -14,37 +22,39 @@ type AppShellProps = {
 const SIDEBAR_STORAGE_KEY =
   "onepilot.sidebar.expanded";
 
-export default function AppShell({
-  title: _title,
-  subtitle: _subtitle,
-  children,
-}: AppShellProps) {
+export default function AppShell(props: AppShellProps) {
+  const params = useParams();
+  return <P6TenantProvider key={String(params.orgId || "platform")}><ShellBody {...props} /></P6TenantProvider>;
+}
+
+function ShellBody({ children }: AppShellProps) {
+  const pathname=usePathname();
+  const params = useParams();
   const [
     isSidebarOpen,
     setIsSidebarOpen,
   ] = useState(true);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   const [isMounted, setIsMounted] =
     useState(false);
 
   useEffect(() => {
-    const storedValue =
-      window.localStorage.getItem(
-        SIDEBAR_STORAGE_KEY,
-      );
-
-    if (storedValue === "false") {
-      setIsSidebarOpen(false);
-    }
-
-    if (storedValue === "true") {
-      setIsSidebarOpen(true);
-    }
-
-    setIsMounted(true);
+    const timer = window.setTimeout(() => {
+      const storedValue = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+      if (storedValue === "false") setIsSidebarOpen(false);
+      if (storedValue === "true") setIsSidebarOpen(true);
+      setIsMounted(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   function toggleSidebar() {
+    if (!window.matchMedia("(min-width: 1024px)").matches) {
+      setIsSidebarOpen(true);
+      setIsMobileSidebarOpen((currentValue) => !currentValue);
+      return;
+    }
     setIsSidebarOpen(
       (currentValue) => {
         const nextValue =
@@ -63,14 +73,14 @@ export default function AppShell({
   if (!isMounted) {
     return (
       <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#0b1020] dark:text-slate-100">
-        <div className="flex min-h-screen">
-          <div className="hidden w-[284px] shrink-0 border-r border-slate-200 bg-white lg:block dark:border-slate-800 dark:bg-slate-950" />
+        <div className="flex min-h-screen w-full min-w-0">
+          <div className={`hidden ${sidebarPresentation.widthClassName} shrink-0 border-r border-slate-200 bg-white lg:block dark:border-slate-800 dark:bg-slate-950`} />
 
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="h-[64px] shrink-0 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950" />
 
-            <main className="flex-1 overflow-x-hidden p-4 sm:p-5 lg:p-6">
-              {children}
+            <main className="min-w-0 flex-1 p-4 sm:p-5 lg:p-6">
+              <P6PageFilterProvider key={pathname}>{children}</P6PageFilterProvider>
             </main>
           </div>
         </div>
@@ -79,11 +89,13 @@ export default function AppShell({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#0b1020] dark:text-slate-100">
-      <div className="flex min-h-screen">
+    <div data-onepilot-scroll-shell className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#0b1020] dark:text-slate-100">
+      <div className="flex min-h-screen w-full min-w-0">
         <Sidebar
           isOpen={isSidebarOpen}
           onToggle={toggleSidebar}
+          mobileOpen={isMobileSidebarOpen}
+          onMobileClose={() => setIsMobileSidebarOpen(false)}
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
@@ -93,8 +105,15 @@ export default function AppShell({
             }
           />
 
-          <main className="flex-1 overflow-x-hidden p-4 sm:p-5 lg:p-6">
-            {children}
+          {hasLocalDemoContext(window.location.hostname, process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_P6ONE_DEMO_ORIGIN) &&
+            <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs font-semibold text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+              DEMO LOCAL
+            </div>}
+          {params.orgId && <RoleSimulationBanner />}
+          <BusinessLocalNav />
+          <main data-page-content className="min-w-0 flex-1 p-4 sm:p-5 lg:p-6">
+            <P6NavigationHistory />
+            <P6PageFilterProvider key={pathname}>{children}</P6PageFilterProvider>
           </main>
         </div>
       </div>

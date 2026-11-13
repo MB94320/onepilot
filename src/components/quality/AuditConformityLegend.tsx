@@ -1,0 +1,2 @@
+import {P6SemanticBadge} from '@/components/p6/P6Primitives';
+export function AuditConformityLegend(){return <div aria-label="Légende conformité" className="flex flex-wrap gap-2"><P6SemanticBadge tone="success" label="Conforme ≥ 80 %"/><P6SemanticBadge tone="warning" label="Partiellement conforme ≥ 65 et < 80 %"/><P6SemanticBadge tone="danger" label="Non conforme < 65 %"/><P6SemanticBadge tone="neutral" label="NA · exclu du calcul"/><P6SemanticBadge tone="neutral" label="Non évalué / incomplet"/></div>;}

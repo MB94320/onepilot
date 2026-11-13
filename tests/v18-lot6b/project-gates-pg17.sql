@@ -1,0 +1,82 @@
+BEGIN;
+DO $$ BEGIN IF current_database() NOT LIKE 'p6one_v18_lot6b_%' OR current_setting('server_version')<>'17.6' THEN RAISE EXCEPTION 'LOCAL_ONLY';END IF;END $$;
+CREATE OR REPLACE FUNCTION pg_temp.deny(q text,code text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN BEGIN EXECUTE q;EXCEPTION WHEN OTHERS THEN IF position(code IN SQLERRM)>0 THEN RETURN;ELSE RAISE;END IF;END;RAISE EXCEPTION 'EXPECTED_DENIAL_MISSING';END $$;
+-- QA helper exercises public START/SAVE/DECIDE, never fabricated gate rows.
+CREATE FUNCTION pg_temp.project_review(tenant uuid,actor uuid,target_type text,target uuid,kind text,decision text DEFAULT 'GO') RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE template uuid;review uuid;answers jsonb;
+BEGIN
+ SELECT id INTO template FROM p6one_delivery.gate_templates t WHERE t.kind=project_review.kind AND version=1;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',actor,'role','authenticated','aal','aal2')::text,true);
+ SET LOCAL ROLE authenticated;
+ review:=(public.p6_business_command(tenant,'START_GATE',gen_random_uuid(),target,jsonb_build_object('targetType',target_type,'templateId',template),'Recette projet synthétique')->>'id')::uuid;
+ RESET ROLE;
+ SELECT jsonb_agg(jsonb_build_object('key',c->>'key','result','OK','evidence','LOCAL-QA-PROJECT-EVIDENCE')) INTO answers FROM p6one_delivery.gate_reviews r,jsonb_array_elements(r.criteria)c WHERE r.id=review;
+ SET LOCAL ROLE authenticated;
+ PERFORM public.p6_business_command(tenant,'SAVE_GATE',gen_random_uuid(),review,jsonb_build_object('answers',answers),'Contrôle projet synthétique');
+ PERFORM public.p6_business_command(tenant,'DECIDE_GATE',gen_random_uuid(),review,jsonb_build_object('decision',decision),'Décision projet synthétique');
+ RESET ROLE;
+ RETURN review;
+END $$;
+DO $$ DECLARE founder uuid;producer uuid;tenant uuid:='a5700000-0000-4000-8000-000000000001';p uuid;d uuid;g uuid;t uuid;state jsonb;
+BEGIN
+ SELECT user_id INTO founder FROM public.platform_superadmins WHERE status='active' LIMIT 1;
+ SELECT user_id INTO producer FROM public.organization_members WHERE organization_id=tenant AND status='active' AND role='owner' LIMIT 1;
+ IF founder IS NULL OR producer IS NULL THEN RAISE EXCEPTION 'QA_ACTORS_REQUIRED';END IF;
+ IF (SELECT count(*) FROM p6one_delivery.gate_templates WHERE kind IN ('DESIGN','READY_FOR_DELIVERY'))<>2 THEN RAISE EXCEPTION 'PROJECT_TEMPLATES_MISSING';END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',founder,'role','authenticated','aal','aal2')::text,true);
+ SET LOCAL ROLE authenticated;
+ p:=(public.p6_business_command(tenant,'CREATE_PROJECT',gen_random_uuid(),NULL,'{"title":"Qualification industrielle synthétique","origin":"INTERNAL","startDate":"2026-10-05","endDate":"2026-10-30"}','Recette projet local uniquement')->>'id')::uuid;
+ RESET ROLE;
+ PERFORM pg_temp.deny(format('select pg_temp.project_review(%L,%L,''project'',%L,''DESIGN'')',tenant,founder,p),'PROJECT_GATE_NOT_READY');
+ PERFORM pg_temp.project_review(tenant,founder,'project',p,'LAUNCH');
+ PERFORM pg_temp.deny(format('select pg_temp.project_review(%L,%L,''project'',%L,''READY_FOR_DELIVERY'')',tenant,founder,p),'PROJECT_GATE_NOT_READY');
+ INSERT INTO public.project_deliverables(organization_id,project_id,code,name,planned_date,acceptance_criteria) VALUES(tenant,p,'LIV-QA-GATES','Dossier industriel synthétique','2026-10-30','Conformité aux exigences') RETURNING id INTO d;
+ PERFORM pg_temp.deny(format('insert into public.project_deliverables(organization_id,project_id,code,name,accepted_date,acceptance_decision,approver_name,acceptance_comment) values(%L,%L,''LIV-QA-PREMATURE'',''Décision prématurée'',current_date,''accepted'',''QA'',''Preuve : locale'')',tenant,p),'DELIVERY_NOT_TRANSMITTED');
+ PERFORM pg_temp.project_review(tenant,founder,'project',p,'DESIGN');
+ PERFORM pg_temp.deny(format('select pg_temp.project_review(%L,%L,''project'',%L,''READY_FOR_DELIVERY'')',tenant,founder,p),'PROJECT_GATE_NOT_READY');
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',founder,'role','authenticated','aal','aal2')::text,true);SET LOCAL ROLE authenticated;
+ PERFORM public.p6_business_command(tenant,'DELIVERY_POLICY',gen_random_uuid(),d,jsonb_build_object('producerId',producer,'requiredLevels',ARRAY['SELF_CHECK'],'segregated',true),'Politique locale explicite');RESET ROLE;
+ PERFORM pg_temp.deny(format('select public.p6_business_command(%L,''RECORD_DELIVERABLE_DECISION'',gen_random_uuid(),%L,''{}'',''Décision prématurée'')',tenant,d),'DELIVERY_NOT_TRANSMITTED');
+ PERFORM pg_temp.project_review(tenant,producer,'deliverable',d,'SELF_CHECK');
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',founder,'role','authenticated','aal','aal2')::text,true);SET LOCAL ROLE authenticated;
+ state:=public.p6_business_read(tenant,'projects',0);RESET ROLE;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(state->'reviews')v WHERE v->>'target_id'=d::text AND v->>'kind'='SELF_CHECK' AND (v->>'canApprove')::boolean) THEN RAISE EXCEPTION 'READ_MODEL_SELF_APPROVE_FOREIGN_PRODUCER';END IF;
+ SELECT id INTO t FROM p6one_delivery.gate_templates WHERE kind='READY_FOR_DELIVERY' AND version=1;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',founder,'role','authenticated','aal','aal2')::text,true);SET LOCAL ROLE authenticated;
+ PERFORM public.p6_business_command(tenant,'START_GATE',gen_random_uuid(),p,jsonb_build_object('targetType','project','templateId',t),'Revue projet en attente');
+ state:=public.p6_business_read(tenant,'projects',0);RESET ROLE;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(state->'deliveries')v WHERE v->>'id'=d::text AND (v->>'canSend')::boolean) THEN RAISE EXCEPTION 'READ_MODEL_SEND_BEFORE_PROJECT_GO';END IF;
+ g:=pg_temp.project_review(tenant,founder,'project',p,'READY_FOR_DELIVERY');
+ IF NOT p6one_delivery.gate_approved(tenant,'project',p,'READY_FOR_DELIVERY') THEN RAISE EXCEPTION 'READY_NOT_APPROVED';END IF;
+ -- The functional operation changes delivery tracking, not the reviewed inputs.
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',founder,'role','authenticated','aal','aal2')::text,true);SET LOCAL ROLE authenticated;
+ PERFORM public.p6_business_command(tenant,'SEND_DELIVERABLE',gen_random_uuid(),d,'{"evidenceReference":"LOCAL-QA-DELIVERY"}','Transmission synthétique constatée');RESET ROLE;
+ PERFORM pg_temp.deny(format('select public.p6_business_command(%L,''RECORD_DELIVERABLE_DECISION'',gen_random_uuid(),%L,%L,''Rejet incomplet'')',tenant,d,jsonb_build_object('decision','rejected','decidedOn',current_date,'approverName','QA','evidenceReference','LOCAL-QA')),'VALIDATION_ERROR');
+ IF NOT p6one_delivery.gate_approved(tenant,'project',p,'READY_FOR_DELIVERY') THEN RAISE EXCEPTION 'SEND_INVALIDATED_INPUT_SNAPSHOT';END IF;
+ -- A real changed acceptance requirement invalidates BOTH reviewed dossiers.
+ UPDATE public.project_deliverables SET acceptance_criteria='Exigence révisée explicitement' WHERE id=d;
+ IF p6one_delivery.gate_approved(tenant,'project',p,'READY_FOR_DELIVERY') OR p6one_delivery.gate_approved(tenant,'project',p,'DESIGN') THEN RAISE EXCEPTION 'STALE_PROJECT_GO';END IF;
+ PERFORM pg_temp.project_review(tenant,founder,'project',p,'DESIGN');
+ PERFORM pg_temp.project_review(tenant,founder,'project',p,'READY_FOR_DELIVERY');
+ PERFORM pg_temp.deny(format('select pg_temp.project_review(%L,%L,''project'',%L,''CLOSURE'')',tenant,founder,p),'PROJECT_GATE_NOT_READY');
+ SET LOCAL ROLE authenticated;
+ PERFORM public.p6_business_command(tenant,'RECORD_DELIVERABLE_DECISION',gen_random_uuid(),d,jsonb_build_object('decision','accepted','decidedOn',current_date,'approverName','Destinataire QA synthétique','evidenceReference','LOCAL-QA-ACCEPTANCE'),'Réception décision QA locale');RESET ROLE;
+ IF (SELECT count(*) FROM public.canonical_audit_events WHERE action_key='RECORD_DELIVERABLE_DECISION' AND target_id=d)<>1 THEN RAISE EXCEPTION 'CLIENT_DECISION_AUDIT';END IF;
+ PERFORM pg_temp.deny(format('update public.project_deliverables set accepted_date=current_date+1 where id=%L',d),'IMMUTABLE_CLIENT_DECISION');
+ PERFORM pg_temp.deny(format('delete from public.project_deliverables where id=%L',d),'IMMUTABLE_CLIENT_DECISION');
+ PERFORM pg_temp.deny(format('update public.project_deliverables set project_id=gen_random_uuid() where id=%L',d),'IMMUTABLE_CLIENT_DECISION');
+ PERFORM pg_temp.project_review(tenant,founder,'project',p,'CLOSURE');
+ IF NOT p6one_delivery.gate_approved(tenant,'project',p,'CLOSURE') THEN RAISE EXCEPTION 'CLOSURE_NOT_APPROVED';END IF;
+ IF (SELECT count(*) FROM public.canonical_audit_events WHERE action_key='DECIDE_GATE' AND metadata->>'reason'='Décision projet synthétique' AND organization_id=tenant)<6 THEN RAISE EXCEPTION 'PROJECT_AUDITS_MISSING';END IF;
+ -- Starting a new review invalidates old GO before any answers are saved.
+ SELECT id INTO t FROM p6one_delivery.gate_templates WHERE kind='READY_FOR_DELIVERY' AND version=1;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',founder,'role','authenticated','aal','aal2')::text,true);SET LOCAL ROLE authenticated;
+ g:=(public.p6_business_command(tenant,'START_GATE',gen_random_uuid(),p,jsonb_build_object('targetType','project','templateId',t),'Nouvelle revue de livraison')->>'id')::uuid;
+ state:=public.p6_business_read(tenant,'projects',0);RESET ROLE;
+ IF p6one_delivery.gate_approved(tenant,'project',p,'READY_FOR_DELIVERY') THEN RAISE EXCEPTION 'PENDING_PROJECT_REVIEW_BYPASS';END IF;
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(state->'gateTargets')v WHERE v->>'id'=p::text AND v->'kinds' ? 'READY_FOR_DELIVERY' AND v->'kinds' ? 'DESIGN') THEN RAISE EXCEPTION 'PROJECT_GATE_TARGET_READ_MISSING';END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',producer,'role','authenticated','aal','aal2')::text,true);SET LOCAL ROLE authenticated;
+ PERFORM pg_temp.deny(format('select public.p6_business_command(''a5700000-0000-4000-8000-000000000002'',''START_GATE'',gen_random_uuid(),%L,%L,''Objet voisin'')',p,jsonb_build_object('targetType','project','templateId',t)::text),'TENANT_DENIED');RESET ROLE;
+END $$;
+SELECT 'PROJECT_GATES_PG17_PASS';
+ROLLBACK;

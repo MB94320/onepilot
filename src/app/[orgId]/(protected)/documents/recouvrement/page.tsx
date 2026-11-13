@@ -1,2 +1,5 @@
-import OperationalModulePage from "@/components/platform/OperationalModulePage";
-export default function CollectionsPage({ params }: { params: Promise<{ orgId: string }> }) { return <OperationalModulePage params={params} mode="collections" />; }
+import LegacyFinanceRedirect, {type LegacyFinanceProps} from "@/components/finance/LegacyFinanceRedirect";
+
+export default function Page(props:LegacyFinanceProps) {
+ return <LegacyFinanceRedirect {...props} section="recouvrement" />;
+}

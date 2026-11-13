@@ -1,259 +1,121 @@
 "use client";
-
-import { useMemo, useState } from "react";
-import { CalendarDays, CheckCircle2, Save, Send, ShieldCheck, Target, UserRound } from "lucide-react";
-
-import {
-  HrInfo,
-  hrCancelButtonClassName,
-  hrInputClassName,
-  hrSaveButtonClassName,
-  hrSelectClassName,
-} from "@/components/hr/HrReferenceUi";
-import { createClient } from "@/lib/supabase/client";
-
-type AnyRow = Record<string, any>;
-type Employee = AnyRow & { id: string };
-
-const supabase = createClient();
-
-const statusOptions = [
-  { value: "in_progress", label: "En cours", description: "Saisie collaborateur et préparation de l’entretien." },
-  { value: "sent_to_manager", label: "Envoyé au manager", description: "Auto-évaluation terminée et transmise au manager." },
-  { value: "manager_approved", label: "Validé manager", description: "Évaluation et objectifs validés par le manager." },
-  { value: "hr_provisional", label: "Validé RH (provisoire)", description: "Contrôle RH effectué avant clôture définitive." },
-  { value: "completed", label: "Terminé", description: "Entretien signé et définitivement clôturé." },
-] as const;
-
-const fieldLabelClassName = "text-xs font-bold text-slate-600 dark:text-slate-300";
-const textAreaClassName = `${hrInputClassName} min-h-24 w-full resize-y py-2`;
-
-function employeeName(employee?: Employee | null) {
-  return employee?.full_name || employee?.employee_number || "Ressource non renseignée";
+import {P6DateInput} from '@/components/p6/P6DateInput';
+import {useRef,useState} from 'react';
+import {P6Accordion,P6SemanticBadge} from '@/components/p6/P6Primitives';
+import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
+import {ResourceFormShell} from './ResourceFormShell';
+import {resourceAnnualReviewValues,resourceAnnualReviewDetails,resourceAnnualReviewFields,type ResourceAnnualReviewKey} from '@/lib/hr/resourceAnnualReview';
+import {hrInputClassName,hrSelectClassName} from './HrReferenceUi';
+import {useResourceCapabilities} from './ResourceCapabilities';
+import {createClient} from '@/lib/supabase/client';
+import {ResourceAuditPanel} from './ResourceAuditPanel';
+import {resourceReviewCompletedInput} from '@/lib/hr/resourceReviewMeasures';
+import {resourceReviewGoals,resourceReviewGoalsDetails,resourceReviewGoalsError} from '@/lib/hr/resourceReviewGoals';
+import {ResourceReviewGoalsEditor} from './ResourceReviewGoalsEditor';
+type Employee={id:string;full_name?:string|null;employee_number?:string|null;manager_employee_id?:string|null};
+type Review=Record<string,unknown>;
+const db=createClient();
+const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
+const labels:Record<string,string>={in_progress:'Préparation',sent_to_manager:'Transmis au manager',manager_approved:'Validé manager',hr_provisional:'Validé RH',completed:'Terminé'};
+const nextStatus:Record<string,string>={in_progress:'sent_to_manager',sent_to_manager:'manager_approved',manager_approved:'hr_provisional',hr_provisional:'completed'};
+function errorMessage(code:string){
+ if(/GOALS_REFERENCE|CANONICAL_ACTION_UNAVAILABLE/.test(code))return 'Un lien vers une ressource, un projet, une compétence ou une Action n’est pas accessible. Rechargez les références autorisées ; aucun lien de substitution n’est créé.';
+ if(/GOALS_TARGET_UNIT/.test(code))return 'La cible nécessite une valeur finie et une unité explicite.';
+ if(/GOALS_(VALUES|FIELDS|ID|LIST|PERIOD|METHOD)/.test(code))return 'Vérifiez les propositions structurées : titre, résultat attendu, méthode, période et références.';
+ if(code.includes('CONCURRENT'))return 'La fiche a changé depuis son ouverture. Fermez-la puis rouvrez-la avant de sauvegarder.';
+ if(/AUTHORITY|DENIED|SELF_SUBMISSION/.test(code))return 'Cette étape nécessite l’acteur habilité. La préparation est transmise par la personne concernée ; les validations sont indépendantes.';
+ if(/RETURN_BEFORE|IMMUTABLE/.test(code))return 'Cette version est protégée après validation. Un retour en préparation motivé est nécessaire avant modification.';
+ if(code.includes('COMPLETION_EVIDENCE'))return 'La clôture nécessite les validations enregistrées et une date d’entretien passée ou du jour.';
+ return 'L’entretien n’a pas été enregistré. Vérifiez les champs et l’étape demandée, puis réessayez.';
 }
-
-function lines(value: unknown) {
-  return Array.isArray(value) ? value.filter(Boolean).join("\n") : String(value || "");
-}
-
-function statusRank(status: string) {
-  return ["in_progress", "sent_to_manager", "manager_approved", "hr_provisional", "completed"].indexOf(status);
-}
-
-export default function HrReviewForm({
-  organizationId,
-  employees,
-  cycles,
-  review,
-  onClose,
-  onSaved,
-}: {
-  organizationId: string;
-  employees: Employee[];
-  cycles: AnyRow[];
-  review?: AnyRow | null;
-  onClose: () => void;
-  onSaved: () => void | Promise<void>;
-}) {
-  const currentYear = new Date().getFullYear();
-  const details = review?.review_details || {};
-  const initialYear = Number(review?.review_year || String(review?.period_start || "").slice(0, 4) || currentYear);
-  const [employeeId, setEmployeeId] = useState(String(review?.employee_id || employees[0]?.id || ""));
-  const [reviewYear, setReviewYear] = useState(Number.isFinite(initialYear) ? initialYear : currentYear);
-  const [interviewDate, setInterviewDate] = useState(String(review?.interview_date || ""));
-  const [status, setStatus] = useState(String(review?.status || "in_progress"));
-  const [objectiveCount, setObjectiveCount] = useState(Number(review?.objective_count || 0));
-  const [completedObjectiveCount, setCompletedObjectiveCount] = useState(Number(review?.completed_objective_count || 0));
-  const [globalRating, setGlobalRating] = useState(String(review?.global_rating ?? ""));
-  const [previousObjectives, setPreviousObjectives] = useState(String(details?.previous_year?.objectives || ""));
-  const [achievement, setAchievement] = useState(Number(details?.previous_year?.achievement || 0));
-  const [highlights, setHighlights] = useState(String(details?.previous_year?.highlights || ""));
-  const [currentObjectives, setCurrentObjectives] = useState(String(details?.current_year?.objectives || ""));
-  const [priority, setPriority] = useState(String(details?.current_year?.priority || ""));
-  const [training, setTraining] = useState(lines(details?.training));
-  const [developmentPlan, setDevelopmentPlan] = useState(String(details?.development_plan || ""));
-  const [employeeComment, setEmployeeComment] = useState(String(review?.employee_comment || ""));
-  const [managerComment, setManagerComment] = useState(String(review?.manager_comment || ""));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const employee = useMemo(() => employees.find((item) => item.id === employeeId), [employeeId, employees]);
-  const manager = useMemo(() => employees.find((item) => item.id === (review?.manager_employee_id || employee?.manager_employee_id)), [employee, employees, review?.manager_employee_id]);
-  const years = Array.from(new Set([currentYear - 2, currentYear - 1, currentYear, currentYear + 1, initialYear])).sort((a, b) => b - a);
-  const rank = statusRank(status);
-
-  async function resolveCycleId() {
-    const existing = cycles.find((cycle) => Number(String(cycle.period_start || "").slice(0, 4)) === reviewYear && cycle.review_type === "annual");
-    if (existing?.id) return String(existing.id);
-
-    const cycleResult = await (supabase.from("hr_review_cycles" as never) as any)
-      .select("id")
-      .eq("organization_id", organizationId)
-      .eq("name", `Campagne annuelle ${reviewYear}`)
-      .order("updated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (cycleResult.error) throw cycleResult.error;
-    if (cycleResult.data?.id) return String(cycleResult.data.id);
-
-    const created = await (supabase.from("hr_review_cycles" as never) as any)
-      .insert({
-        organization_id: organizationId,
-        name: `Campagne annuelle ${reviewYear}`,
-        review_type: "annual",
-        period_start: `${reviewYear}-01-01`,
-        period_end: `${reviewYear}-12-31`,
-        status: "open",
-      })
-      .select("id")
-      .single();
-    if (created.error) throw created.error;
-    return String(created.data.id);
-  }
-
-  async function save() {
-    if (!employeeId) { setError("Sélectionnez une ressource."); return; }
-    if (completedObjectiveCount > objectiveCount) { setError("Le nombre d’objectifs atteints ne peut pas dépasser le nombre d’objectifs définis."); return; }
-    if (globalRating && (Number(globalRating) < 0 || Number(globalRating) > 5)) { setError("La note globale doit être comprise entre 0 et 5."); return; }
-
-    setSaving(true);
-    setError("");
-    try {
-      const cycleId = await resolveCycleId();
-      const existingResult = review?.id
-        ? { data: { id: review.id }, error: null }
-        : await (supabase.from("hr_review_items" as never) as any)
-            .select("id")
-            .eq("organization_id", organizationId)
-            .eq("employee_id", employeeId)
-            .eq("review_year", reviewYear)
-            .is("archived_at", null)
-            .order("updated_at", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-      if (existingResult.error) throw existingResult.error;
-
-      const now = new Date().toISOString();
-      const payload = {
-        organization_id: organizationId,
-        cycle_id: cycleId,
-        employee_id: employeeId,
-        manager_employee_id: employee?.manager_employee_id || review?.manager_employee_id || null,
-        review_year: reviewYear,
-        interview_date: interviewDate || null,
-        status,
-        objective_count: Math.max(0, objectiveCount),
-        completed_objective_count: Math.max(0, completedObjectiveCount),
-        global_rating: globalRating === "" ? null : Number(globalRating),
-        employee_comment: employeeComment || null,
-        manager_comment: managerComment || null,
-        review_details: {
-          previous_year: { objectives: previousObjectives, achievement, highlights },
-          current_year: { objectives: currentObjectives, priority },
-          training: training.split("\n").map((item) => item.trim()).filter(Boolean),
-          employee_validation: rank >= 1,
-          manager_validation: rank >= 2,
-          hr_validation: rank >= 3,
-          development_plan: developmentPlan,
-        },
-        employee_validated_at: rank >= 1 ? review?.employee_validated_at || now : null,
-        sent_to_manager_at: rank >= 1 ? review?.sent_to_manager_at || now : null,
-        manager_validated_at: rank >= 2 ? review?.manager_validated_at || now : null,
-        hr_validated_at: rank >= 3 ? review?.hr_validated_at || now : null,
-        completed_at: rank >= 4 ? review?.completed_at || now : null,
-        archived_at: null,
-        updated_at: now,
-      };
-
-      const saved = existingResult.data?.id
-        ? await (supabase.from("hr_review_items" as never) as any).update(payload).eq("id", existingResult.data.id).eq("organization_id", organizationId)
-        : await (supabase.from("hr_review_items" as never) as any).insert(payload);
-      if (saved.error) throw saved.error;
-      await onSaved();
-      onClose();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Impossible d’enregistrer l’entretien.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
-      <section className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-        <header className="border-b border-slate-100 bg-gradient-to-r from-sky-50 via-white to-indigo-50 px-5 py-4">
-          <div className="flex items-start gap-3">
-            <span className="rounded-xl bg-indigo-100 p-2.5 text-indigo-700"><Target className="h-5 w-5" /></span>
-            <div>
-              <h2 className="text-lg font-black text-slate-950">{review ? "Poursuivre l’entretien annuel" : "Nouvel entretien annuel"}</h2>
-              <p className="mt-1 text-sm text-slate-500">Une seule fiche par ressource et par année. Chaque enregistrement conserve l’avancement pour une reprise ultérieure.</p>
-            </div>
-          </div>
-        </header>
-
-        <div className="flex-1 space-y-5 overflow-y-auto bg-slate-50/50 p-5">
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <HrInfo label="Collaborateur" value={employeeName(employee)} accent="indigo" />
-            <HrInfo label="Manager" value={employeeName(manager)} accent="sky" />
-            <HrInfo label="Campagne" value={`Entretien annuel ${reviewYear}`} accent="amber" />
-            <HrInfo label="Avancement" value={statusOptions.find((item) => item.value === status)?.label || status} accent={status === "completed" ? "emerald" : "amber"} />
-          </div>
-
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="mb-4 flex items-center gap-3"><UserRound className="h-4 w-4 text-indigo-600" /><h3 className="text-sm font-black text-slate-950">Identification et workflow</h3></div>
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-              <label><span className={fieldLabelClassName}>Ressource</span><select value={employeeId} disabled={Boolean(review?.id)} onChange={(event) => setEmployeeId(event.target.value)} className={`${hrSelectClassName} mt-1 w-full disabled:bg-slate-100`}>{employees.slice().sort((a, b) => employeeName(a).localeCompare(employeeName(b), "fr")).map((item) => <option key={item.id} value={item.id}>{employeeName(item)}</option>)}</select></label>
-              <label><span className={fieldLabelClassName}>Année</span><select value={reviewYear} disabled={Boolean(review?.id)} onChange={(event) => setReviewYear(Number(event.target.value))} className={`${hrSelectClassName} mt-1 w-full disabled:bg-slate-100`}>{years.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>
-              <label><span className={fieldLabelClassName}>Date de l’entretien</span><input type="date" value={interviewDate} onChange={(event) => setInterviewDate(event.target.value)} className={`${hrInputClassName} mt-1 w-full`} /></label>
-              <label><span className={fieldLabelClassName}>Statut</span><select value={status} onChange={(event) => setStatus(event.target.value)} className={`${hrSelectClassName} mt-1 w-full`}>{statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-            </div>
-            <p className="mt-3 rounded-xl bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800">{statusOptions.find((item) => item.value === status)?.description}</p>
-          </section>
-
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="mb-4 flex items-center gap-3"><CalendarDays className="h-4 w-4 text-sky-600" /><h3 className="text-sm font-black text-slate-950">Bilan de l’année écoulée</h3></div>
-            <div className="grid gap-4 xl:grid-cols-2">
-              <label><span className={fieldLabelClassName}>Objectifs et résultats attendus</span><textarea value={previousObjectives} onChange={(event) => setPreviousObjectives(event.target.value)} className={`${textAreaClassName} mt-1`} placeholder="Objectifs, indicateurs et résultats attendus de l’année écoulée." /></label>
-              <label><span className={fieldLabelClassName}>Réussites, difficultés et enseignements</span><textarea value={highlights} onChange={(event) => setHighlights(event.target.value)} className={`${textAreaClassName} mt-1`} placeholder="Réussites majeures, irritants, causes et enseignements." /></label>
-              <label><span className={fieldLabelClassName}>Taux d’atteinte global (%)</span><input type="number" min="0" max="100" value={achievement} onChange={(event) => setAchievement(Number(event.target.value))} className={`${hrInputClassName} mt-1 w-full`} /></label>
-              <label><span className={fieldLabelClassName}>Note globale (/5)</span><input type="number" min="0" max="5" step="0.1" value={globalRating} onChange={(event) => setGlobalRating(event.target.value)} className={`${hrInputClassName} mt-1 w-full`} /></label>
-            </div>
-          </section>
-
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="mb-4 flex items-center gap-3"><CheckCircle2 className="h-4 w-4 text-emerald-600" /><h3 className="text-sm font-black text-slate-950">Objectifs et développement</h3></div>
-            <div className="grid gap-4 xl:grid-cols-2">
-              <label><span className={fieldLabelClassName}>Objectifs de l’année</span><textarea value={currentObjectives} onChange={(event) => setCurrentObjectives(event.target.value)} className={`${textAreaClassName} mt-1`} placeholder="Objectifs SMART, indicateurs, cible, échéance et preuve attendue." /></label>
-              <label><span className={fieldLabelClassName}>Priorités</span><textarea value={priority} onChange={(event) => setPriority(event.target.value)} className={`${textAreaClassName} mt-1`} placeholder="Priorités opérationnelles, projet, qualité, compétences et contribution collective." /></label>
-              <label><span className={fieldLabelClassName}>Formations souhaitées — une par ligne</span><textarea value={training} onChange={(event) => setTraining(event.target.value)} className={`${textAreaClassName} mt-1`} placeholder="Formation métier\nCertification\nMentorat ou accompagnement" /></label>
-              <label><span className={fieldLabelClassName}>Plan de développement</span><textarea value={developmentPlan} onChange={(event) => setDevelopmentPlan(event.target.value)} className={`${textAreaClassName} mt-1`} placeholder="Actions, responsable, échéance, résultat attendu et point de contrôle." /></label>
-              <label><span className={fieldLabelClassName}>Nombre d’objectifs</span><input type="number" min="0" value={objectiveCount} onChange={(event) => setObjectiveCount(Number(event.target.value))} className={`${hrInputClassName} mt-1 w-full`} /></label>
-              <label><span className={fieldLabelClassName}>Objectifs atteints</span><input type="number" min="0" max={objectiveCount} value={completedObjectiveCount} onChange={(event) => setCompletedObjectiveCount(Number(event.target.value))} className={`${hrInputClassName} mt-1 w-full`} /></label>
-            </div>
-          </section>
-
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="mb-4 flex items-center gap-3"><ShieldCheck className="h-4 w-4 text-indigo-600" /><h3 className="text-sm font-black text-slate-950">Commentaires et validations</h3></div>
-            <div className="grid gap-4 xl:grid-cols-2">
-              <label><span className={fieldLabelClassName}>Commentaire collaborateur</span><textarea value={employeeComment} onChange={(event) => setEmployeeComment(event.target.value)} className={`${textAreaClassName} mt-1`} /></label>
-              <label><span className={fieldLabelClassName}>Commentaire manager</span><textarea value={managerComment} onChange={(event) => setManagerComment(event.target.value)} className={`${textAreaClassName} mt-1`} /></label>
-            </div>
-            <div className="mt-4 grid gap-2 sm:grid-cols-3">
-              <HrInfo label="Collaborateur" value={rank >= 1 ? "Validé" : "À valider"} accent={rank >= 1 ? "emerald" : "amber"} />
-              <HrInfo label="Manager" value={rank >= 2 ? "Validé" : "À valider"} accent={rank >= 2 ? "emerald" : "amber"} />
-              <HrInfo label="Ressources humaines" value={rank >= 3 ? "Validé provisoirement" : "À valider"} accent={rank >= 3 ? "emerald" : "amber"} />
-            </div>
-          </section>
-
-          {error && <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-700">{error}</p>}
-        </div>
-
-        <footer className="flex flex-wrap justify-end gap-3 border-t border-slate-200 bg-white px-5 py-4">
-          <button type="button" onClick={onClose} disabled={saving} className={hrCancelButtonClassName}>Annuler</button>
-          <button type="button" onClick={() => void save()} disabled={saving || !employeeId} className={hrSaveButtonClassName}>{status === "sent_to_manager" ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />}{saving ? "Enregistrement…" : status === "sent_to_manager" ? "Enregistrer et envoyer" : "Enregistrer l’entretien"}</button>
-        </footer>
-      </section>
-    </div>
-  );
+export default function HrReviewForm({organizationId,employees,review,onClose,onSaved}:{organizationId:string;employees:Employee[];cycles?:readonly unknown[];review?:Review|null;onClose:()=>void;onSaved:()=>void|Promise<void>}){
+ const cap=useResourceCapabilities(),details=object(review?.review_details),previous=object(details.previous_year),current=object(details.current_year);
+ const [id]=useState(String(review?.id??crypto.randomUUID()));
+ const [employee,setEmployee]=useState(String(review?.employee_id??''));
+ const [manager,setManager]=useState(String(review?.manager_employee_id??''));
+ const [year,setYear]=useState(String(review?.review_year??new Date().getFullYear()));
+ const [date,setDate]=useState(String(review?.interview_date??''));
+ const storedStatus=String(review?.status??'in_progress');
+ const [status,setStatus]=useState(storedStatus);
+ const [objectives,setObjectives]=useState(review?String(review.objective_count??''):'');
+ const [completed,setCompleted]=useState(()=>resourceReviewCompletedInput(review));
+ const [rating,setRating]=useState(String(review?.global_rating??''));
+ const [previousObjectives,setPreviousObjectives]=useState(String(previous.objectives??''));
+ const [achievement,setAchievement]=useState(String(previous.achievement??''));
+ const [highlights,setHighlights]=useState(String(previous.highlights??''));
+ const [currentObjectives,setCurrentObjectives]=useState(String(current.objectives??''));
+ const [priority,setPriority]=useState(String(current.priority??''));
+ const [training,setTraining]=useState(Array.isArray(details.training)?details.training.join('\n'):String(details.training??''));
+ const [development,setDevelopment]=useState(String(details.development_plan??''));
+ const [selfComment,setSelfComment]=useState(String(review?.employee_comment??''));
+ const [managerComment,setManagerComment]=useState(String(review?.manager_comment??''));
+ const [returnReason,setReturnReason]=useState('');
+ const [assistedReason,setAssistedReason]=useState(String(details.assisted_preparation_reason??''));
+ const [annual,setAnnual]=useState(()=>resourceAnnualReviewValues(details));
+ const [goals,setGoals]=useState(()=>resourceReviewGoals(details));
+ const goalsError=resourceReviewGoalsError(goals);
+ const [objectiveNotesOpen,setObjectiveNotesOpen]=useState(false),[developmentNotesOpen,setDevelopmentNotesOpen]=useState(false);
+ const [section,setSection]=useState<'context'|'annual'|'objectives'|'development'|'evaluation'>('context');
+ const pending=useRef(false),[committed,setCommitted]=useState(false);
+ const [saving,setSaving]=useState(false),[error,setError]=useState('');
+ const frozen=storedStatus==='completed',preparationLocked=!!review&&storedStatus!=='in_progress'&&status!=='in_progress';
+ const disabled=!cap.canWrite||saving||frozen||committed,input=hrInputClassName+' w-full',select=hrSelectClassName+' w-full';
+ const snapshot=JSON.stringify({employee,manager,year,date,status,objectives,completed,rating,previousObjectives,achievement,highlights,currentObjectives,priority,training,development,selfComment,managerComment,returnReason,assistedReason,annual,goals});
+ const [initial]=useState(snapshot),dirty=!committed&&snapshot!==initial;
+ const assessmentRequired=status==='manager_approved';
+ const valid=Boolean(employee&&/^\d{4}$/.test(year)&&Number(year)>=2000&&Number(year)<=2200&&objectives!==''&&(!assessmentRequired||completed!=='')&&Number.isInteger(Number(objectives))&&Number.isInteger(Number(completed))&&Number(completed)>=0&&Number(objectives)>=Number(completed)&&(rating===''||Number.isFinite(Number(rating))&&Number(rating)>=0&&Number(rating)<=5)&&(achievement===''||Number.isFinite(Number(achievement))&&Number(achievement)>=0&&Number(achievement)<=100));
+ async function save(e:React.FormEvent){
+  e.preventDefault();if(disabled||pending.current||!dirty)return;
+  if(goalsError){setError(goalsError);return;}
+  if(!valid){setError('Renseignez la ressource, l’année et des nombres d’objectifs cohérents. La validation manager nécessite le nombre atteint explicite ; en préparation il peut rester non renseigné. Note : 0 à 5 ; atteinte précédente : 0 à 100 %, ou non renseignée.');return;}
+  pending.current=true;setSaving(true);setError('');let confirmed=false;
+  try{
+   const values={employee_id:employee,manager_employee_id:manager||null,review_year:Number(year),interview_date:date||null,status,objective_count:Number(objectives),completed_objective_count:Number(completed),global_rating:rating===''?null:Number(rating),employee_comment:selfComment||null,manager_comment:managerComment||null,
+    ...(preparationLocked?{manager_employee_id:review?.manager_employee_id??null,interview_date:review?.interview_date??null,employee_comment:review?.employee_comment??null}:{}),
+    ...(preparationLocked&&['manager_approved','hr_provisional'].includes(storedStatus)?{manager_comment:review?.manager_comment??null,global_rating:review?.global_rating??null}:{}),
+    review_details:resourceReviewGoalsDetails(preparationLocked?resourceAnnualReviewDetails(details,annual,true):{...resourceAnnualReviewDetails(details,annual),previous_year:{...previous,objectives:previousObjectives,achievement:achievement===''?null:Number(achievement),highlights},current_year:{...current,objectives:currentObjectives,priority},training:training.split('\n').map(s=>s.trim()).filter(Boolean),development_plan:development,assisted_preparation_reason:assistedReason,...(status==='in_progress'&&storedStatus!=='in_progress'?{return_reason:returnReason}:{})},goals,preparationLocked)};
+   const result=await db.rpc('p6one_hr_save_review' as never,{p_organization_id:organizationId,p_id:id,p_expected_updated_at:review?.updated_at??null,p_values:values} as never);
+   if(result.error&&!/^[A-Z0-9]{5}$/.test(result.error.code)){setCommitted(true);setError('La réponse de sauvegarde est incertaine. Fermez puis rechargez la fiche avant toute nouvelle saisie.');return;}
+   if(result.error){setError(errorMessage(result.error.message));return;}
+   confirmed=true;setCommitted(true);await onSaved();onClose();
+  }catch{setCommitted(true);setError(confirmed?'L’entretien est enregistré, mais la relecture est indisponible. Fermez puis rechargez la fiche.':'La sauvegarde n’est pas confirmée ; fermez puis rechargez la fiche avant toute nouvelle saisie.');}finally{pending.current=false;setSaving(false);}
+ }
+ const textField=(label:string,value:string,setter:(value:string)=>void)=><label className="block text-sm">{label}<textarea aria-label={label} maxLength={4000} className={input+' min-h-24'} value={value} onChange={e=>setter(e.target.value)}/></label>;
+ const annualField=(key:ResourceAnnualReviewKey,label:string)=>textField(label,annual[key],value=>setAnnual(current=>({...current,[key]:value})));
+ return <ResourceFormShell title={review?'Entretien de la ressource':'Nouvel entretien'} description="Préparation du collaborateur, contribution du manager et validation indépendante · aucune validation automatique de compétence" onClose={onClose} onSubmit={save} dirty={dirty} busy={saving} valid={valid&&!disabled&&dirty&&!goalsError&&resourceAnnualReviewFields.every(field=>annual[field.key].length<=4000)} submitLabel="Enregistrer" disabledReason={committed?'Fermez puis rechargez la fiche.':frozen?'Entretien terminé : version protégée.':!cap.canWrite?'Modification non autorisée.':!dirty?'Aucune modification à enregistrer.':goalsError||'Renseignez la ressource, l’année et les nombres d’objectifs dans Contexte/Objectifs.'} context={review?<ResourceAuditPanel organizationId={organizationId} employeeId={employee} entityId={id}/>:undefined}>
+   {goalsError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{goalsError}</p>}
+   {error&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+   <div className="flex flex-wrap gap-2">{[['Préparation transmise',review?.sent_to_manager_at],['Validation personne',review?.employee_validated_at],['Validation manager',review?.manager_validated_at],['Validation RH',review?.hr_validated_at],['Clôture',review?.completed_at]].map(([label,value])=><P6SemanticBadge key={String(label)} label={label+' : '+(value?'enregistrée':'non enregistrée')} tone={value?'success':'neutral'}/>)}</div>
+   <P6WorkflowSelector presentation="segmented" label="Rubriques de l’entretien" value={section} onChange={setSection} items={[{key:'context',label:'Contexte'},{key:'annual',label:'Bilan annuel'},{key:'objectives',label:'Objectifs'},{key:'development',label:'Développement'},{key:'evaluation',label:'Contribution manager'}]}/>
+   <fieldset disabled={disabled} className={section==='context'?'grid gap-4 sm:grid-cols-2':'hidden'}><legend className="mb-3 text-sm font-semibold">Contexte canonique</legend>
+    <label className="text-sm">Ressource<select aria-label="Ressource de l’entretien" required disabled={!!review} className={select} value={employee} onChange={e=>setEmployee(e.target.value)}><option value="">Sélectionner</option>{employees.map(p=><option key={p.id} value={p.id}>{p.full_name??p.employee_number??p.id}</option>)}</select></label>
+    <label className="text-sm">Année<input aria-label="Année de l’entretien" required disabled={!!review} type="number" min="2000" max="2200" value={year} onChange={e=>setYear(e.target.value)} className={input}/></label>
+    <label className="text-sm">Responsable de l’entretien<select aria-label="Responsable de l’entretien" disabled={preparationLocked} className={select} value={manager} onChange={e=>setManager(e.target.value)}><option value="">Non renseigné</option>{employees.filter(p=>p.id!==employee).map(p=><option key={p.id} value={p.id}>{p.full_name??p.employee_number??p.id}</option>)}</select></label>
+    <label className="text-sm">Date de l’entretien<P6DateInput aria-label="Date de l’entretien"  value={date} onValueChange={value=>setDate(value)} className={input} disabled={preparationLocked}/></label>
+    <label className="text-sm">Étape à sauvegarder<select aria-label="Étape de l’entretien" className={select} value={status} onChange={e=>setStatus(e.target.value)}><option value={storedStatus}>{labels[storedStatus]??storedStatus}</option>{review&&nextStatus[storedStatus]&&<option value={nextStatus[storedStatus]}>{labels[nextStatus[storedStatus]]}</option>}{review&&cap.canValidate&&['sent_to_manager','manager_approved','hr_provisional'].includes(storedStatus)&&<option value="in_progress">Retour motivé en préparation</option>}</select></label>
+   </fieldset>
+   {status==='in_progress'&&storedStatus!=='in_progress'&&textField('Motif du retour en préparation',returnReason,setReturnReason)}
+   <fieldset disabled={disabled||preparationLocked} className={section==='annual'?'grid gap-4 sm:grid-cols-2':'hidden'}><legend className="mb-3 text-sm font-semibold">Bilan du collaborateur</legend>
+    {resourceAnnualReviewFields.filter(field=>field.section==='annual').map(field=><div key={field.key}>{annualField(field.key,field.label)}</div>)}
+    {textField('Synthèse du collaborateur',selfComment,setSelfComment)}
+   </fieldset>
+   <fieldset disabled={disabled||preparationLocked} className={section==='objectives'?'grid gap-4 sm:grid-cols-2':'hidden'}><legend className="mb-3 text-sm font-semibold">Préparation et objectifs</legend>
+    <label className="text-sm">Objectifs définis du bilan<input aria-label="Objectifs définis" required min="0" step="1" type="number" value={objectives} onChange={e=>setObjectives(e.target.value)} className={input}/><span className="text-xs text-slate-500 dark:text-slate-400">Compteur du bilan évalué, distinct des propositions pour la période à venir.</span></label>
+    <label className="text-sm">Atteinte précédente (%)<input aria-label="Atteinte précédente" type="number" min="0" max="100" step="0.1" placeholder="Non renseignée" value={achievement} onChange={e=>setAchievement(e.target.value)} className={input}/></label>
+    <div className="min-w-0 sm:col-span-2"><ResourceReviewGoalsEditor organizationId={organizationId} employeeId={employee} employees={employees} goals={goals} originalGoals={resourceReviewGoals(details)} onChange={setGoals} kinds={['objective']} disabled={disabled||preparationLocked} agreed={!!review?.manager_validated_at&&preparationLocked}/></div>
+    <div className="min-w-0 sm:col-span-2"><P6Accordion title="Bilan et notes de préparation conservés" open={objectiveNotesOpen} onOpenChange={setObjectiveNotesOpen}><div className="grid gap-4 sm:grid-cols-2">{textField('Objectifs précédents',previousObjectives,setPreviousObjectives)}{textField('Faits marquants',highlights,setHighlights)}{textField('Objectifs actuels',currentObjectives,setCurrentObjectives)}{textField('Priorités',priority,setPriority)}</div></P6Accordion></div>
+    {cap.canValidate&&textField('Motif de préparation assistée (ressource sans compte uniquement)',assistedReason,setAssistedReason)}
+   </fieldset>
+   <fieldset disabled={disabled||preparationLocked} className={section==='development'?'grid gap-4 sm:grid-cols-2':'hidden'}><legend className="mb-3 text-sm font-semibold">Compétences, mobilité et développement</legend>
+    <div className="min-w-0 sm:col-span-2"><ResourceReviewGoalsEditor organizationId={organizationId} employeeId={employee} employees={employees} goals={goals} originalGoals={resourceReviewGoals(details)} onChange={setGoals} kinds={['development','mobility']} disabled={disabled||preparationLocked} agreed={!!review?.manager_validated_at&&preparationLocked}/></div>
+    <div className="min-w-0 sm:col-span-2"><P6Accordion title="Bilan compétences, mobilité et formation conservé" open={developmentNotesOpen} onOpenChange={setDevelopmentNotesOpen}><div className="grid gap-4 sm:grid-cols-2">{resourceAnnualReviewFields.filter(field=>field.section==='development').map(field=><div key={field.key}>{annualField(field.key,field.label)}</div>)}{textField('Plan de développement',development,setDevelopment)}{textField('Formations à prévoir (une par ligne)',training,setTraining)}</div></P6Accordion></div>
+    <p className="text-xs text-slate-500 dark:text-slate-400">Les compétences discutées pendant l’entretien ne modifient pas les niveaux validés du référentiel Compétences.</p>
+   </fieldset>
+   <fieldset disabled={disabled||(['manager_approved','hr_provisional'].includes(storedStatus)&&status!=='in_progress')} className={section==='evaluation'?'grid gap-4 sm:grid-cols-2':'hidden'}><legend className="mb-3 text-sm font-semibold">Contribution distincte du manager</legend>
+    <label className="text-sm">Objectifs atteints<input aria-label="Objectifs atteints" required={assessmentRequired} placeholder="Non renseigné" min="0" max={objectives||undefined} step="1" type="number" value={completed} onChange={e=>setCompleted(e.target.value)} className={input}/><span className="text-xs text-slate-500 dark:text-slate-400">Publiés dans les analyses uniquement après validation manager.</span></label>
+    <label className="text-sm">Note globale (0–5)<input aria-label="Note globale" type="number" min="0" max="5" step="0.1" placeholder="Non renseignée" value={rating} onChange={e=>setRating(e.target.value)} className={input}/></label>
+    {textField('Commentaire manager',managerComment,setManagerComment)}
+   </fieldset>
+ </ResourceFormShell>;
 }
 

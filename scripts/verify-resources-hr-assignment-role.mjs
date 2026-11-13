@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {sql,project,target} from './resources-hr-runtime.mjs';
+import {fixtures,login,quote} from './resources-hr-fixtures.mjs';
+const checks=[];let stage='setup';
+const check=(name,value)=>{assert.equal(Boolean(value),true,name);checks.push({name,status:'PASS'});console.log(name+'=PASS');};
+try{
+ const f=fixtures(),writer=await login('writer');
+ const staffing=JSON.parse(readFileSync(join(project,'staffing-proof.json'),'utf8'));
+ const role=randomUUID(),foreignRole=randomUUID();
+ sql(`INSERT INTO public.hr_functions(id,organization_id,code,name,is_active) VALUES(${quote(role)},${quote(f.tenantA)},${quote('QA-'+role.slice(0,8))},'QA Delivery control',true),(${quote(foreignRole)},${quote(f.tenantB)},${quote('QA-'+foreignRole.slice(0,8))},'QA Foreign function',true);`);
+ const base={organization_id:f.tenantA,employee_id:staffing.employee,project_id:staffing.projectA,function_id:role,start_date:'2026-11-16',end_date:'2026-11-20',planned_hours:12,allocation_percent:0.2,assignment_status:'planned',assignment_reason:'QA explicit role and source control'};
+ stage='role';
+ check('RH_ASSIGNMENT_FUNCTION_CROSS_TENANT_DENIED',!!(await writer.client.from('project_staffing_assignments').insert({...base,id:randomUUID(),function_id:foreignRole})).error);
+ const {planned_hours,...withoutHours}=base;
+ check('RH_ASSIGNMENT_NO_IMPLICIT_ZERO_LOAD',!!(await writer.client.from('project_staffing_assignments').insert({...withoutHours,id:randomUUID()})).error);
+ const {allocation_percent,...withoutAllocation}=base;
+ check('RH_ASSIGNMENT_NO_IMPLICIT_FULL_ALLOCATION',!!(await writer.client.from('project_staffing_assignments').insert({...withoutAllocation,id:randomUUID()})).error);
+ const saved=await writer.client.from('project_staffing_assignments').insert({...base,id:randomUUID(),approved_at:'2020-01-01',approved_by_employee_id:staffing.employee}).select('id,function_id,proposed_by_employee_id,approved_at,approved_by_employee_id').single();
+ check('RH_ASSIGNMENT_FUNCTION_PERSISTED',!saved.error&&saved.data.function_id===role);
+ check('RH_ASSIGNMENT_NO_FAKE_APPROVAL',saved.data.approved_at===null&&saved.data.approved_by_employee_id===null&&saved.data.proposed_by_employee_id===sql(`SELECT id FROM public.hr_employees WHERE user_id=${quote(writer.user.id)} AND organization_id=${quote(f.tenantA)} LIMIT 1`));
+ const confirmed=await writer.client.from('project_staffing_assignments').update({assignment_status:'confirmed',approved_by_employee_id:staffing.employee,approved_at:'2020-01-01'}).eq('id',saved.data.id).select('approved_by_employee_id,approved_at').single();
+ check('RH_ASSIGNMENT_APPROVER_SERVER_TRUTH',!confirmed.error&&confirmed.data.approved_by_employee_id===saved.data.proposed_by_employee_id&&confirmed.data.approved_at>'2026-01-01');
+ const ended=await writer.client.from('project_staffing_assignments').update({assignment_status:'completed',assignment_reason:'QA controlled completion'}).eq('id',saved.data.id).select('assignment_status').single();
+ check('RH_ASSIGNMENT_ROLE_END_PERSISTED',!ended.error&&ended.data.assignment_status==='completed');
+ writeFileSync(join(project,'assignment-role-proof.json'),JSON.stringify({target,status:'PASS',checks,role,assignment:saved.data.id},null,2));
+ console.log(JSON.stringify({RH_ASSIGNMENT_ROLE:'PASS',checks:checks.length}));
+}catch(error){writeFileSync(join(project,'assignment-role-proof.json'),JSON.stringify({target,status:'FAIL',stage,checks}));console.error(JSON.stringify({stage,code:/^[A-Z0-9_]+$/.test(error.message)?error.message:'RH_ASSIGNMENT_ROLE_FAILED'}));process.exitCode=1;}

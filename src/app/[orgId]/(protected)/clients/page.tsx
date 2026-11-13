@@ -1,5 +1,6 @@
-import CommerceEntityPage from "@/components/commerce/CommerceEntityPage";
+import { redirect } from "next/navigation";
 
-export default function ClientsPage({ params }: { params: Promise<{ orgId: string }> }) {
-  return <CommerceEntityPage params={params} mode="clients" />;
+export default async function LegacyClientsRedirect({ params }: Readonly<{ params: Promise<{ orgId: string }> }>) {
+  const { orgId } = await params;
+  redirect(`/${encodeURIComponent(orgId)}/commerce/tiers?role=client`);
 }

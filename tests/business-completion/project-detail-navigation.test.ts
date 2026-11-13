@@ -1,0 +1,68 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readProjectDetailContext,projectDetailQuery,projectDetailViews} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+test('all Project 360 views restore their context from the URL without a Home fallback',()=>{
+ for(const view of projectDetailViews){const query=new URLSearchParams({view,q:'QA',scopeStatus:'open',scopeFrom:'2026-10-01',scopeTo:'2026-10-31',skillChapter:'engineering',skillResource:'resource-id'});const current=readProjectDetailContext(query,'team');assert.equal(current.view,view);assert.equal(current.search,'QA');assert.equal(current.status,'open');assert.equal(current.from,'2026-10-01');assert.equal(current.to,'2026-10-31');assert.equal(current.skillChapter,'engineering');assert.equal(current.skillResource,'resource-id');}
+ assert.equal(readProjectDetailContext(new URLSearchParams('view=unknown'),'quality').view,'quality');
+});
+test('changing a view or resetting filters preserves the project route and unrelated object links',()=>{
+ const initial=new URLSearchParams('view=team&q=QA&scopeStatus=open&requirementId=existing&skillLevel=3');
+ const next=new URLSearchParams(projectDetailQuery(initial,{view:'quality'}));
+ assert.equal(next.get('q'),'QA');assert.equal(next.get('scopeStatus'),'open');assert.equal(next.get('requirementId'),'existing');
+ const reset=new URLSearchParams(projectDetailQuery(next,{q:'',scopeStatus:''}));assert.equal(reset.get('q'),null);assert.equal(reset.get('view'),'quality');assert.equal(reset.get('skillLevel'),'3');
+ const page=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');assert.match(page,/readProjectDetailContext\(searchParams,initialTab\)/);assert.doesNotMatch(page,/\[tab, setTab\] = useState/);assert.match(page,/window\.history\.replaceState/);
+});
+
+test('Project 360 assigns the active workflow and existing editors to Golden shell slots', () => {
+ const path = 'src/components/projects/ProjectDetailPage.tsx';
+ const page = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+ function findComposition(node: ts.Node): ts.ObjectLiteralExpression | undefined {
+  if (ts.isJsxOpeningElement(node) && node.tagName.getText(page) === 'P6PageShell') {
+   for (const attribute of node.attributes.properties) {
+    if (!ts.isJsxAttribute(attribute) || attribute.name.getText(page) !== 'composition') continue;
+    const initializer = attribute.initializer;
+    if (initializer && ts.isJsxExpression(initializer) && initializer.expression && ts.isObjectLiteralExpression(initializer.expression)) {
+     return initializer.expression;
+    }
+   }
+  }
+  return ts.forEachChild(node, findComposition);
+ }
+ const composition = findComposition(page);
+ assert.ok(composition);
+ const slots = new Map(composition.properties.filter(ts.isPropertyAssignment).map(property => [
+  property.name.getText(page), property.initializer.getText(page),
+ ]));
+ assert.match(slots.get('header') ?? '', /primaryAction=\{tab === "team"/);
+ assert.match(slots.get('kpis') ?? '', /Avancement physique/);
+ assert.match(slots.get('scope') ?? '', /<GoldenFilterBlock/);
+ assert.match(slots.get('selector') ?? '', /<P6WorkflowSelector[^>]*label="Section du workflow"/);
+ const form = slots.get('form') ?? '';
+ assert.match(form, /^hasOpenForm &&/);
+ for (const name of ['CanonicalQualityRecordForm', 'ProjectEntityForm', 'SatisfactionForm', 'ProjectTaskEditDrawer', 'ProjectSkillRequirementsForm', 'ProjectDeliverableCreateForm']) {
+  assert.ok(form.includes('<' + name), name + ' must render through the form slot');
+ }
+ assert.match(form, /tab === "quality" && canManage && deliverableCreating/);
+ assert.match(form, /canSave=\{canManage\}/);
+});
+
+test('the Project 360 assistant shortcut scopes a canonical project reference to its tenant and both modules', () => {
+ const page = readFileSync('src/components/projects/ProjectDetailPage.tsx', 'utf8');
+ assert.match(page, /const assistantReference = active\?\.id === data\.organization\.id\s*&& allowedModules\.includes\("projects"\) && allowedModules\.includes\("documents"\)\s*&& typeof project\.code === "string" \? assistantProjectReference\(project\.code\) : null/);
+ assert.match(page, /assistantReference && <Link className=\{goldenSecondaryButtonClassName\}/);
+ assert.match(page, /\/documents\/automatisations\?assistant_domain=project&assistant_intent=project-summary&assistant_project=\$\{encodeURIComponent\(assistantReference\)\}/);
+ assert.match(page, /<P6PulseIcon className="h-4 w-4" aria-hidden \/>\s*Préparer le résumé avec P6ONE Pulse/);
+});
+
+test('Project 360 opens the nonconformities register in the current project scope', () => {
+ const page = readFileSync('src/components/projects/ProjectDetailPage.tsx', 'utf8');
+ const destination = readFileSync('src/app/[orgId]/(protected)/qualite/non-conformite/page.tsx','utf8');
+ const registry = readFileSync('src/components/platform/OperationalModulePage.tsx','utf8');
+ assert.match(page, /qualite\/non-conformite\?projectId=\$\{encodeURIComponent\(id\)\}&view=pilotage/);
+ assert.match(destination, /<OperationalModulePage params=\{params\} mode="nonconformities"/);
+ assert.match(registry, /qualityContextAliases=\{search:'q',project:'projectId'\}/);
+ assert.match(registry, /const allowedQualityViews:Tab\[\]=\['summary','pilotage'/);
+ assert.match(registry, /\(!project \|\| row.project_id === project\)/);
+});

@@ -1,7 +1,19 @@
 import type { NextConfig } from "next";
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 
-const nextConfig: NextConfig = {
-  /* config options here */
-};
+const nextConfig = (phase: string): NextConfig => ({
+  // Dedicated local E2E instance: do not share the running product's dev cache.
+  ...(process.env.P6ONE_DEMO_LOCAL === "1"
+    ? {distDir:".next-demo360-v25", typescript:{tsconfigPath:"tsconfig.demo360.json"}}
+    : process.env.P6ONE_RESOURCES_HR_QA === "1"
+    ? {distDir:".next-resources-hr"}
+    : process.env.P6ONE_FINAL_BUILD === "1"
+    ? { distDir: ".next-business-final" }
+    : process.env.P6ONE_LOCAL_QA === "1" ? { distDir: ".next-business-qa" }
+    : phase === PHASE_DEVELOPMENT_SERVER && process.env.P6ONE_FOUNDER_DEV === "1"
+    ? { distDir: ".next-founder-dev" } : {}),
+  // Local QA sessions stay separate from the real Founder session on localhost.
+  allowedDevOrigins: ["127.0.0.1"],
+});
 
 export default nextConfig;

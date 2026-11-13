@@ -167,7 +167,7 @@ const translations: Record<
       hr: "Ressources humaines",
       quality: "Qualité & risques",
       finance: "Finance",
-      workspace: "Documents & outils",
+      workspace: "Documents",
     },
 
     chapters: {
@@ -213,7 +213,7 @@ const translations: Record<
         "Non-conformités",
       audits: "Audits",
       "quality-documents":
-        "Documents & procédures",
+        "Procédures & preuves",
 
       "finance-overview":
         "Vue financière",
@@ -318,7 +318,7 @@ const translations: Record<
       hr: "Human resources",
       quality: "Quality & risks",
       finance: "Finance",
-      workspace: "Documents & tools",
+      workspace: "Documents",
     },
 
     chapters: {

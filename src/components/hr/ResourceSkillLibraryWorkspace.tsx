@@ -1,0 +1,51 @@
+'use client';
+import {useState} from 'react';
+import {P6ActionMenu,P6Button,P6Drawer,P6PropertyGrid,P6SemanticBadge} from '@/components/p6/P6Primitives';
+import {goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
+import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
+import {resourceSkillCatalogStatus,type ResourceSkillCatalogRecord} from '@/lib/hr/resourceSkillCatalog';
+import type {ResourceSkillMatrixAssessment,ResourceSkillNeed,ResourceSkillNeedLink} from '@/lib/hr/resourceSkillMatrixPresentation';
+import {ResourceDataTable} from './ResourceDataTable';
+import {ResourceSkillMatrix} from './ResourceSkillMatrix';
+import {ResourceSkillAssessmentWorkspace} from './ResourceSkillAssessmentWorkspace';
+import {ResourceSkillCatalogEditor} from './ResourceSkillCatalogEditor';
+import {ResourceAuditPanel} from './ResourceAuditPanel';
+import {useResourceCapabilities} from './ResourceCapabilities';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {getHrSkillsCopy,hrSkillCatalogStatusLabel,hrSkillCriticalityLabel} from './HrSkillsCopy';
+
+type Person=Parameters<typeof ResourceSkillMatrix>[0]['people'][number];
+export function ResourceSkillLibraryWorkspace({organizationId,catalog,allCatalog,rows,people,needs,links,view,requirementsAvailable,onSaved,onEditingChange}:{organizationId:string;view:'resource'|'matrix'|'catalog';requirementsAvailable:boolean;catalog:ResourceSkillCatalogRecord[];allCatalog:ResourceSkillCatalogRecord[];rows:ResourceSkillMatrixAssessment[];people:Person[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];onSaved:()=>Promise<void>;onEditingChange?:(editing:boolean)=>void}){
+ const language=useP6SelectorLanguage(),copy=getHrSkillsCopy(language),cap=useResourceCapabilities(),[workspace,setWorkspace]=useWorkspaceQuery({library_status:'active'});
+ const status=['active','inactive','all'].includes(workspace.library_status)?workspace.library_status:'active';
+ const [selected,setSelected]=useState<ResourceSkillCatalogRecord|null>(null),[editor,setEditor]=useState<ResourceSkillCatalogRecord|'new'|null>(null);
+ const visible=catalog.filter(skill=>status==='all'||resourceSkillCatalogStatus(skill)===status);
+ const statusControl=<label className="text-xs text-slate-600 dark:text-slate-300">{copy.filter.label}<select className={goldenDatasetSelectClassName+' ml-2'} aria-label={copy.filter.label} value={status} onChange={e=>setWorkspace({library_status:e.target.value})}><option value="active">{copy.filter.active}</option><option value="inactive">{copy.filter.inactive}</option><option value="all">{copy.filter.all}</option></select></label>;
+ return <div className="space-y-3">
+  {!requirementsAvailable&&view!=='catalog'&&<p role="status" className="text-sm text-slate-600 dark:text-slate-300">{copy.unavailableComparison}</p>}
+  {view==='resource'?<ResourceSkillAssessmentWorkspace organizationId={organizationId} catalog={catalog.filter(s=>resourceSkillCatalogStatus(s)==='active')} people={people} needs={needs} links={links} onSkill={id=>setSelected(allCatalog.find(skill=>skill.id===id)??null)} onSaved={onSaved} onEditingChange={onEditingChange} requirementsAvailable={requirementsAvailable}/>:view==='matrix'?<div className="space-y-3">{statusControl}<ResourceSkillMatrix organizationId={organizationId} catalog={visible} assessments={rows} people={people} needs={needs} links={links} requirementsAvailable={requirementsAvailable} onSkill={id=>setSelected(allCatalog.find(skill=>skill.id===id)??null)}/></div>:<ResourceDataTable<ResourceSkillCatalogRecord>
+   label={copy.catalog.title} rows={visible} contextKey="rh-skill-catalog" onSelect={setSelected} canCopy={cap.canExport} canExport={cap.canExport}
+   toolbarActions={cap.canWrite?<P6Button onClick={()=>setEditor('new')}>{copy.catalog.create}</P6Button>:undefined}
+   legend={<div className="space-y-2">{statusControl}<p>{copy.catalog.legend}</p></div>}
+   columns={[
+    {key:'code',label:copy.catalog.code,value:s=>s.code??null,filter:{kind:'text'}},
+    {key:'name',label:copy.catalog.skill,value:s=>s.name,filter:{kind:'text'}},
+    {key:'family',label:copy.catalog.chapter,value:s=>s.family??null,filter:{kind:'text'}},
+    {key:'category',label:copy.catalog.subchapter,value:s=>s.category??null,filter:{kind:'text'}},
+    {key:'status',label:copy.catalog.status,value:s=>hrSkillCatalogStatusLabel(Boolean(s.is_active===false||s.archived_at),language),render:s=><P6SemanticBadge label={hrSkillCatalogStatusLabel(Boolean(s.is_active===false||s.archived_at),language)} tone={s.is_active===false||s.archived_at?'neutral':'success'}/>},
+    {key:'criticality',label:copy.catalog.criticality,value:s=>hrSkillCriticalityLabel(s.criticality,language)},
+    {key:'description',label:copy.catalog.description,value:s=>s.description??null,secondary:true},
+    ...[0,1,2,3,4].map(level=>({key:'expectation-'+level,label:`${copy.catalog.expectation} N${level}`,value:(s:ResourceSkillCatalogRecord)=>s.level_expectations?.[String(level)]??null,secondary:true})),
+    ...[0,1,2,3,4].map(level=>({key:'evidence-'+level,label:`${copy.catalog.evidence} N${level}`,value:(s:ResourceSkillCatalogRecord)=>s.level_evidence?.[String(level)]??null,secondary:true})),
+   ]}
+   actions={skill=><P6ActionMenu label={skill.name} onView={()=>setSelected(skill)} onEdit={cap.canWrite?()=>setEditor(skill):undefined}/>}
+  />}
+  {selected&&<P6Drawer title={selected.name} subtitle={[selected.family,selected.category].filter(Boolean).join(' · ')||copy.drawer.classificationMissing} onClose={()=>setSelected(null)} size="large" expandable footer={cap.canWrite?<P6Button onClick={()=>{setEditor(selected);setSelected(null);}}>{copy.drawer.edit}</P6Button>:undefined}>
+   <div className="space-y-4"><P6PropertyGrid items={[{label:copy.catalog.code,value:selected.code},{label:copy.catalog.status,value:hrSkillCatalogStatusLabel(Boolean(selected.is_active===false||selected.archived_at),language)},{label:copy.drawer.serverVersion,value:selected.updated_at},{label:copy.drawer.canonicalId,value:selected.id}]}/><p className="text-sm">{selected.description??copy.drawer.descriptionMissing}</p>
+    <ResourceDataTable label={copy.drawer.levels} minWidthClassName="min-w-[480px]" rows={[0,1,2,3,4].map(level=>({id:String(level),level:'N'+level,expectation:selected.level_expectations?.[String(level)]??null,evidence:selected.level_evidence?.[String(level)]??null}))} contextKey="rh-skill-definition-levels" columns={[{key:'level',label:copy.drawer.level,value:r=>r.level},{key:'expectation',label:copy.drawer.expectation,value:r=>r.expectation,render:r=><span className="block max-w-80 whitespace-normal break-words">{r.expectation??copy.drawer.notProvided}</span>},{key:'evidence',label:copy.drawer.evidence,value:r=>r.evidence,render:r=><span className="block max-w-80 whitespace-normal break-words">{r.evidence??copy.drawer.notProvidedFeminine}</span>}]}/>
+    <ResourceAuditPanel organizationId={organizationId} entityId={selected.id}/>
+   </div>
+  </P6Drawer>}
+  {editor&&<ResourceSkillCatalogEditor key={editor==='new'?'new':editor.id} organizationId={organizationId} row={editor==='new'?undefined:editor} catalog={allCatalog} onClose={()=>setEditor(null)} onSaved={onSaved}/>}
+ </div>;
+}

@@ -1,5 +1,12 @@
-import CommerceEntityPage from "@/components/commerce/CommerceEntityPage";
+import {redirect} from 'next/navigation';
+import {getUiContext} from '@/lib/server/auth/uiContext';
+import {P6BusinessWorkspace} from '@/components/p6/P6BusinessWorkspace';
+import {P6ModuleDenied} from '@/components/p6/P6ModuleDenied';
 
-export default function OffersPage({ params }: { params: Promise<{ orgId: string }> }) {
-  return <CommerceEntityPage params={params} mode="offers" />;
+export default async function OffersPage({ params }: { params: Promise<{ orgId: string }> }) {
+  const {orgId}=await params;
+  const context=await getUiContext(orgId);
+  if(!context)redirect('/login');
+  if(!context.allowedModules.includes('commerce'))return <P6ModuleDenied orgId={orgId}/>;
+  return <P6BusinessWorkspace orgId={orgId} module="commerce" document={{type:'quote'}}/>;
 }

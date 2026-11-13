@@ -1,0 +1,71 @@
+import "server-only";
+import { NextResponse } from "next/server";
+import { getAdminContext } from "./context";
+import { AdminDenied, type AdminScope } from "@/lib/admin/adminContext";
+import { parseAdminCommand } from "@/lib/admin/adminCommand";
+import { createClient } from "@/lib/supabase/server";
+const headers={"Cache-Control":"private, no-store"};
+const errors:Record<string,string>={TENANT_DENIED:"Cette organisation n’est pas autorisée.",ROLE_DENIED:"Votre rôle ne permet pas cette action.",ENTITLEMENT_DENIED:"Cette action n’est pas autorisée par votre abonnement.",VALIDATION_ERROR:"Vérifiez la cible, le motif et les valeurs saisies.",NOT_FOUND:"La cible n’existe plus dans ce périmètre.",CONFLICT:"L’action entre en conflit avec l’état actuel. Actualisez puis vérifiez les données.",SEAT_LIMIT_EXCEEDED:"Aucun siège n’est disponible pour cette invitation.",MFA_REQUIRED:"La vérification en deux étapes est requise.",SESSION_REVOKED:"Votre session a été révoquée. Reconnectez-vous.",SESSION_REQUIRED:"Une session authentifiée est requise.",FORBIDDEN:"Accès refusé.",ADMIN_CUTOVER_REQUIRED:"Le contrat serveur LOT 3 n’est pas encore activé.",MUTATION_VERIFICATION_PENDING:"La mutation a été enregistrée, mais la seconde lecture n’est pas confirmée. Actualisez avant toute nouvelle action."};
+function failure(code:string,status:number){return NextResponse.json({error:code,message:errors[code] ?? "L’action a été refusée ou le service est indisponible."},{status,headers});}
+type RpcPayload={result:Record<string,unknown>};
+async function verifyCommand(db:Awaited<ReturnType<typeof createClient>>,command:ReturnType<typeof parseAdminCommand>,payload:RpcPayload,scope:AdminScope){
+ const result=payload.result;
+ if(command.action === "change_plan"){
+  const read=await db.from("platform_subscriptions").select("id,plan_version_id,billing_cycle").eq("organization_id",command.tenantId).eq("id",String(result.subscription_id)).maybeSingle();
+  return !read.error && read.data?.plan_version_id===command.payload.plan_version_id && read.data?.billing_cycle===command.payload.billing_cycle;
+ }
+ if(["suspend_membership","reactivate_membership","set_membership_role","set_membership_modules"].includes(command.action)){
+  const read=await db.from("organization_members").select("user_id,role,status,module_keys").eq("organization_id",command.tenantId).eq("user_id",command.targetId).maybeSingle();
+  if(read.error || !read.data)return false;
+  if(command.action === "set_membership_role")return read.data.role===command.payload.role;
+  if(command.action === "set_membership_modules")return JSON.stringify([...(read.data.module_keys ?? [])].sort())===JSON.stringify([...(command.payload.module_keys as string[])].sort());
+  return read.data.status===(command.action === "suspend_membership" ? "suspended" : "active");
+ }
+ if(command.action === "modify_profile"){
+  const read=await db.rpc("p6_admin_people" as never,{p_scope:scope,p_tenant:scope === "tenant" ? command.tenantId : null,p_offset:0} as never);
+  const people=read.data as unknown as {rows?:Array<{id:string;full_name:string}>}|null;
+  return !read.error && people?.rows?.some(person=>person.id===command.targetId && person.full_name===command.payload.full_name)===true;
+ }
+ if(command.action === "create_project_grant"){
+  const read=await db.from("canonical_access_grants").select("id,organization_id,user_id,scope_id,effect,revoked_at").eq("id",String(result.grant_id)).eq("organization_id",command.tenantId).maybeSingle();
+  return !read.error && read.data?.user_id===command.targetId && read.data?.scope_id===command.payload.project_id && read.data?.effect===command.payload.effect && !read.data?.revoked_at;
+ }
+ if(command.action === "revoke_project_grant"){
+  const read=await db.from("canonical_access_grants").select("id,organization_id,revoked_at").eq("id",command.targetId).eq("organization_id",command.tenantId).maybeSingle();
+  return !read.error && Boolean(read.data?.revoked_at);
+ }
+ if(["create_invitation","cancel_invitation"].includes(command.action)){
+  const id=command.action === "create_invitation" ? String(result.invitation_id) : command.targetId;
+  const read=await db.from("admin_user_invitations").select("id,organization_id,status,sent_at,revoked_at").eq("id",id).eq("organization_id",command.tenantId).maybeSingle();
+  return !read.error && (command.action === "create_invitation" ? read.data?.status==="pending" && !read.data.sent_at && !read.data.revoked_at : read.data?.status==="revoked" && Boolean(read.data.revoked_at));
+ }
+ if(["attach_resource","detach_resource"].includes(command.action)){
+  const read=await db.from("hr_employees").select("id,organization_id,user_id").eq("id",command.targetId).eq("organization_id",command.tenantId).maybeSingle();
+  return !read.error && (command.action === "attach_resource" ? read.data?.user_id===command.payload.user_id : read.data?.user_id===null);
+ }
+ if(["create_privacy_request","cancel_privacy_request"].includes(command.action)){
+  const id=command.action === "create_privacy_request" ? String(result.request_id) : command.targetId;
+  const read=await db.from("account_privacy_requests").select("id,organization_id,user_id,request_type,status").eq("id",id).eq("organization_id",command.tenantId).maybeSingle();
+  return !read.error && (command.action === "create_privacy_request" ? read.data?.user_id===command.targetId && read.data?.request_type===command.payload.request_type && read.data?.status==="submitted" : read.data?.status==="cancelled");
+ }
+ return false;
+}
+export async function handleAdminCommand(request:Request,scope:AdminScope,reference?:string){
+ const origin=request.headers.get("origin");
+ let sameOrigin=false;
+ try{const parsed=new URL(origin ?? "");sameOrigin=parsed.origin===origin && ["http:","https:"].includes(parsed.protocol) && parsed.host===(request.headers.get("host") ?? new URL(request.url).host);}catch{}
+ if(!sameOrigin || request.headers.get("sec-fetch-site")==="cross-site")return failure("FORBIDDEN",403);
+ const text=await request.text();
+ if(text.length>8192)return failure("VALIDATION_ERROR",400);
+ try{
+   const context=await getAdminContext(scope,reference);
+   const command=parseAdminCommand(context,JSON.parse(text));
+   const db=await createClient();
+   // JWT-bound database RPC: final AAL/session/role/tenant guard + mutation/audit atomicity.
+   const result=await db.rpc("p6_admin_command" as never,{p_scope:scope,p_tenant:command.tenantId,p_action:command.action,p_target:command.targetId,p_reason:command.reason,p_payload:command.payload} as never);
+   if(result.error){if(result.error.code==="PGRST202")return failure("ADMIN_CUTOVER_REQUIRED",503);const code=Object.keys(errors).find(key=>result.error.message.includes(key)) ?? "FORBIDDEN";return failure(code,code === "VALIDATION_ERROR" ? 400 : 403);}
+   const payload=result.data as unknown as RpcPayload;
+   if(!payload?.result || !await verifyCommand(db,command,payload,scope))return failure("MUTATION_VERIFICATION_PENDING",409);
+   return NextResponse.json({ok:true,verified:true,action:command.action,tenantId:command.tenantId,targetId:command.targetId,result:payload.result},{headers});
+ }catch(error){if(error instanceof AdminDenied)return failure(error.code,error.status);if(error instanceof SyntaxError)return failure("VALIDATION_ERROR",400);if(error instanceof Error && errors[error.message])return failure(error.message,error.message === "VALIDATION_ERROR" ? 400 : 403);return failure("SOURCE_OF_TRUTH_UNAVAILABLE",503);}
+}

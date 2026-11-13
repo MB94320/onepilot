@@ -1,0 +1,217 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import {useQuery} from "@tanstack/react-query";
+import {documentCataloguePath,documentStatusLabel,type DocumentReviewEntry} from "@/lib/business/documentReferences";
+import {assistantSelection,assistantWorkspaceDefaults} from "@/lib/business/assistantTopics";
+import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
+import {useP6Tenant} from "@/components/p6/P6TenantContext";
+import {assistantProjectReference,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
+import {goldenInputClassName} from "@/components/golden/GoldenPage";
+import {formatP6Date} from "@/lib/p6-ui/formatters";
+import { P6Button,P6PropertyGrid } from "@/components/p6/P6Primitives";
+import { P6DateInput } from '@/components/p6/P6DateInput';
+import { HrSectionCard } from "@/components/hr/HrReferenceUi";
+import {P6PulseIcon} from '@/components/branding/P6PulseIcon';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+
+const preparationCopy = {
+ FR: {
+  description:'Assistant conversationnel de P6ONE AI · choisissez un domaine et une intention pour retrouver les routes sources autorisées de l’organisation.',
+  preparation:'Préparation de la demande',domain:'Domaine',chooseDomain:'Choisir un domaine',intent:'Question ou intention',chooseIntent:'Choisir une intention',
+  contextSources:'Contexte et routes sources',organization:'Organisation',sourceCoverage:'Couverture des routes sources',complete:'Toutes attendues autorisées',partial:'Certaines autorisées',unavailable:'Aucune autorisée',coverageBasis:'Méthode de couverture',authorizationOnly:'Autorisations et contexte uniquement',
+  invalidResource:'Le filtre ressource est invalide.',resourceForwarded:'Filtre ressource transmis aux pages RH. Chaque page vérifie l’accès à la ressource.',removeResource:'Retirer le filtre ressource',
+  absencePeriod:'Période de consultation des absences',from:'Du',to:'Au',invalidAbsencePeriod:'Corrigez les dates pour ouvrir les absences de cette période.',
+  workQuestion:'Question de travail',draftNotice:'Le brouillon reste dans cette page. L’envoi attend le raccordement d’un service d’inférence autorisé.',
+  accessibleSources:'Routes métier autorisées',noSource:'Aucune route source autorisée pour cette intention dans votre périmètre.',unusableSources:'Routes sources non utilisables par P6ONE Pulse pour cette intention :',
+  moduleDenied:'module non autorisé',contextInvalid:'contexte à corriger',coverageLimit:'Cette couverture confirme les routes attendues autorisées et le contexte local. Elle ne prouve ni la disponibilité ni la complétude des données ; P6ONE Pulse ne lit pas leur contenu depuis cet écran.',incompleteGuard:'Aucune analyse ne sera présentée comme complète tant que ces routes restent indisponibles.',
+  projectSources:'Sources du dossier Projet',projectReference:'Référence projet',readProject:'Consulter le dossier',projectLoading:'Lecture des sources Projet…',projectUnavailable:'Les sources du dossier Projet sont indisponibles.',
+  directoryCoverage:'La fiche du portefeuille est disponible. Le registre détaillé du projet est indisponible, donc les compteurs restent non renseignés.',
+  projectPeriod:'Période du projet',projectTasks:'Tâches du dossier',projectRisks:'Risques référencés',projectActions:'Actions référencées',notAvailable:'Non disponible',qualityRequired:'Accès Qualité requis',
+  directCatalogue:'Lecture directe du catalogue',hideReview:'Masquer les pièces en revue',showReview:'Consulter les pièces en revue',catalogueDescription:'Lecture directe du catalogue de cette organisation. Les statuts reflètent les fiches documentaires.',
+  catalogueLoading:'Lecture du catalogue…',catalogueEmpty:'Aucune fiche accessible n’est en revue ni en attente.',catalogueForbidden:'Vous n’avez pas accès au catalogue documentaire.',catalogueAuth:'Reconnectez-vous pour consulter le catalogue.',catalogueUnavailable:'La file de revue est indisponible.',catalogueIncomplete:'La réponse du catalogue est incomplète.',
+  domains:{commerce:'Commerce',project:'Projet',hr:'RH',skills:'Compétences',quality:'Qualité',finance:'Finance',ged:'GED',pilotage:'Pilotage',admin:'Administration'},
+  intents:{pipeline:'Analyser mon pipeline',forecast:'Analyser les prévisions','commercial-review':'Préparer une revue commerciale','project-summary':'Résumer mon projet','project-deviation':'Identifier les dérives du projet','project-milestones':'Analyser les jalons','project-report':'Préparer un compte rendu','hr-capacity':'Analyser la charge, la capacité et les surcharges','hr-absence':'Analyser les absences','skill-gaps':'Analyser les écarts de compétences','skill-matching':'Comparer les besoins et les ressources','quality-risks':'Analyser les risques','quality-audit':'Préparer une revue d’audit','quality-actions':'Identifier les actions à suivre','finance-margin':'Expliquer la marge','finance-costs':'Analyser les coûts','finance-collection':'Identifier les échéances de recouvrement','ged-find':'Trouver un document','ged-review':'Consulter les pièces en revue','executive-summary':'Préparer une synthèse exécutive','executive-priority':'Identifier les priorités','executive-recommendations':'Préparer des recommandations d’action','admin-access':'Examiner les accès du tenant'},
+  sourceLabels:{} as Record<string,string>,
+ },
+ EN: {
+  description:'Conversational assistant for P6ONE AI · choose a domain and an intent to find the organization source routes you are allowed to access.',
+  preparation:'Request preparation',domain:'Domain',chooseDomain:'Choose a domain',intent:'Question or intent',chooseIntent:'Choose an intent',
+  contextSources:'Context and source routes',organization:'Organization',sourceCoverage:'Source route coverage',complete:'All expected routes authorized',partial:'Some routes authorized',unavailable:'No route authorized',coverageBasis:'Coverage method',authorizationOnly:'Authorization and context only',
+  invalidResource:'The resource filter is invalid.',resourceForwarded:'The resource filter is passed to HR pages. Each page verifies access to the resource.',removeResource:'Remove resource filter',
+  absencePeriod:'Leave review period',from:'From',to:'To',invalidAbsencePeriod:'Correct the dates to open leave records for this period.',
+  workQuestion:'Working question',draftNotice:'The draft stays on this page. Sending awaits an authorized inference service connection.',
+  accessibleSources:'Authorized business source routes',noSource:'No source route is authorized for this intent within your scope.',unusableSources:'Source routes P6ONE Pulse cannot use for this intent:',
+  moduleDenied:'module not authorized',contextInvalid:'context must be corrected',coverageLimit:'This coverage confirms expected authorized routes and local context only. It proves neither data availability nor completeness; P6ONE Pulse does not read their content from this screen.',incompleteGuard:'No analysis will be presented as complete while these routes remain unavailable.',
+  projectSources:'Project file sources',projectReference:'Project reference',readProject:'Open project file',projectLoading:'Reading Project sources…',projectUnavailable:'The Project file sources are unavailable.',
+  directoryCoverage:'The portfolio record is available. The detailed project register is unavailable, so the counters remain unreported.',
+  projectPeriod:'Project period',projectTasks:'File tasks',projectRisks:'Referenced risks',projectActions:'Referenced actions',notAvailable:'Not available',qualityRequired:'Quality access required',
+  directCatalogue:'Direct catalogue access',hideReview:'Hide documents under review',showReview:'View documents under review',catalogueDescription:'Direct read of this organization’s catalogue. Statuses reflect the document records.',
+  catalogueLoading:'Reading catalogue…',catalogueEmpty:'No accessible record is under review or pending.',catalogueForbidden:'You do not have access to the document catalogue.',catalogueAuth:'Sign in again to view the catalogue.',catalogueUnavailable:'The review queue is unavailable.',catalogueIncomplete:'The catalogue response is incomplete.',
+  domains:{commerce:'Sales',project:'Projects',hr:'HR',skills:'Skills',quality:'Quality',finance:'Finance',ged:'Documents',pilotage:'Management',admin:'Administration'},
+  intents:{pipeline:'Analyze my pipeline',forecast:'Analyze forecasts','commercial-review':'Prepare a sales review','project-summary':'Summarize my project','project-deviation':'Identify project variances','project-milestones':'Analyze milestones','project-report':'Prepare a report','hr-capacity':'Analyze workload, capacity and overloads','hr-absence':'Analyze leave','skill-gaps':'Analyze skill gaps','skill-matching':'Compare needs and resources','quality-risks':'Analyze risks','quality-audit':'Prepare an audit review','quality-actions':'Identify actions to monitor','finance-margin':'Explain margin','finance-costs':'Analyze costs','finance-collection':'Identify collection due dates','ged-find':'Find a document','ged-review':'View documents under review','executive-summary':'Prepare an executive summary','executive-priority':'Identify priorities','executive-recommendations':'Prepare action recommendations','admin-access':'Review tenant access'},
+  sourceLabels:{'Cockpit commercial':'Sales cockpit','Prévisions commerciales':'Sales forecasts','Opportunités et dossiers AVV':'Opportunities and presales files','Portefeuille des projets':'Project portfolio','Planning des projets':'Project planning','Registre des risques':'Risk register','Registre des actions':'Action register','Registre des audits':'Audit register','Staffing et capacité':'Staffing and capacity','Temps et activités':'Time and activities','Absences':'Leave','Compétences et matrice':'Skills and matrix','Valorisation et marges':'Valuation and margins','Notes de frais':'Expenses','Relances et recouvrement':'Collections and reminders','Trésorerie':'Cash management','Rapports Pilotage':'Management reports','Objectifs Pilotage':'Management objectives','Bibliothèque documentaire':'Document library','Utilisateurs et accès':'Users and access','Sécurité du tenant':'Tenant security'} as Record<string,string>,
+ },
+} as const;
+
+function localizedLabel(labels:Readonly<Record<string,string>>,key:string,fallback:string) {
+ return labels[key]??fallback;
+}
+
+function reviewErrorLabel(error:Error,copy:{catalogueForbidden:string;catalogueAuth:string;catalogueUnavailable:string;catalogueIncomplete:string}) {
+ if(error.message==='CATALOGUE_FORBIDDEN')return copy.catalogueForbidden;
+ if(error.message==='CATALOGUE_AUTH')return copy.catalogueAuth;
+ if(error.message==='CATALOGUE_INCOMPLETE')return copy.catalogueIncomplete;
+ return copy.catalogueUnavailable;
+}
+
+export function P6AssistantPreparation({orgId}:{orgId:string}) {
+  const language=useP6SelectorLanguage();
+  const copy=preparationCopy[language==='EN'?'EN':'FR'];
+  const locale=language==='EN'?'en':'fr';
+  const {allowedModules,active,canAdmin}=useP6Tenant();
+  const tenant=active&&(active.slug===orgId||active.id===orgId)?active:null;
+  const canReadDocuments=Boolean(tenant)&&allowedModules.includes("documents");
+  const modules=canReadDocuments?[...allowedModules,...(canAdmin?["admin"]:[])]:[];
+  const [workspace,updateWorkspace]=useWorkspaceQuery(assistantWorkspaceDefaults);
+  const {domains,domain,intent,links,missingSources,sourceCoverage,resource,invalidResource,absenceContext,absenceFrom,absenceTo,invalidAbsencePeriod}=assistantSelection(workspace.assistant_domain,workspace.assistant_intent,orgId,modules,workspace);
+  const contextKey=[orgId,domain?.id,intent?.id,workspace.assistant_project].join("/");
+  const seedProject=assistantProjectReference(workspace.assistant_project)??"";
+  const [projectDraft,setProjectDraft]=useState<{key:string;value:string}|null>(null);
+  const projectReference=projectDraft?.key===contextKey?projectDraft.value:seedProject;
+  const validProjectReference=assistantProjectReference(projectReference);
+  const [request,setRequest]=useState<{key:string;code:string}|null>(null);
+  const requestedProject=request?.key===contextKey&&request.code===validProjectReference?request.code:null;
+  const [questionDraft,setQuestionDraft]=useState<{key:string;value:string}|null>(null);
+  const intentLabel=intent?localizedLabel(copy.intents,intent.id,intent.question):"";
+  const question=questionDraft?.key===contextKey?questionDraft.value:intentLabel;
+  const canReadProjectFacts=canReadDocuments&&modules.includes("projects")&&intent?.read==="project";
+  const projectFacts=useQuery<AssistantProjectFacts>({
+   queryKey:['assistant-project-facts',orgId,requestedProject],enabled:requestedProject!==null&&canReadProjectFacts,retry:false,staleTime:0,gcTime:0,
+   queryFn:async({signal})=>{
+    const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/assistant-project?reference='+encodeURIComponent(requestedProject??''),{cache:'no-store',credentials:'same-origin',signal});
+    const result=await response.json();
+    if(!response.ok||!result?.facts)throw Error('PROJECT_SOURCES_UNAVAILABLE');
+    return result.facts;
+   },
+  });
+  const [reviewRequested,setReviewRequested]=useState(false);
+  const reviewOpen=reviewRequested&&intent?.read==="review";
+  const review=useQuery<DocumentReviewEntry[]>({
+   queryKey:['assistant-document-review',orgId],enabled:reviewOpen&&canReadDocuments,retry:false,staleTime:0,gcTime:0,
+   queryFn:async({signal})=>{
+    const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/review-queue',{
+     cache:'no-store',credentials:'same-origin',signal,
+    });
+    if(!response.ok)throw Error(response.status===403?'CATALOGUE_FORBIDDEN':
+     response.status===401?'CATALOGUE_AUTH':'CATALOGUE_UNAVAILABLE');
+    const result=await response.json();
+    if(!Array.isArray(result?.documents))throw Error('CATALOGUE_INCOMPLETE');
+    return result.documents;
+   },
+  });
+  const entries=review.data??[];
+  return (
+    <HrSectionCard icon={P6PulseIcon} title="P6ONE Pulse"
+      description={copy.description}>
+      <div className="grid gap-3 sm:grid-cols-2" aria-label={copy.preparation}>
+        <label className="block text-sm">{copy.domain}
+          <select className={goldenInputClassName+' mt-1 w-full'} value={domain?.id??''} onChange={event=>{
+            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:''});
+            setRequest(null);setProjectDraft(null);setQuestionDraft(null);setReviewRequested(false);
+          }}>
+            <option value="">{copy.chooseDomain}</option>
+            {domains.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.domains,item.id,item.label)}</option>)}
+          </select>
+        </label>
+        <label className="block text-sm">{copy.intent}
+          <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
+            updateWorkspace({assistant_intent:event.target.value});setRequest(null);setQuestionDraft(null);setReviewRequested(false);
+          }}>
+            <option value="">{copy.chooseIntent}</option>
+            {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
+          </select>
+        </label>
+      </div>
+      {intent&&<section className="mt-4 space-y-3" aria-label={copy.contextSources}>
+        <P6PropertyGrid columns={2} items={[
+          {label:copy.organization,value:tenant?.name},{label:copy.intent,value:intentLabel},
+          {label:copy.sourceCoverage,value:sourceCoverage==='complete'?copy.complete:sourceCoverage==='partial'?copy.partial:copy.unavailable},
+          {label:copy.coverageBasis,value:copy.authorizationOnly},
+        ]}/>
+
+        {(resource||invalidResource)&&<div className="flex flex-wrap items-center gap-2 text-sm">
+          {invalidResource ? <p role="alert">{copy.invalidResource}</p> : <p>{copy.resourceForwarded}</p>}
+          <P6Button variant="ghost" onClick={()=>updateWorkspace({assistant_resource:''})}>{copy.removeResource}</P6Button>
+        </div>}
+        {absenceContext&&<div className="space-y-2">
+          <div className="grid gap-3 sm:grid-cols-2" aria-label={copy.absencePeriod}>
+            <label className="block text-sm">{copy.from}<P6DateInput value={absenceFrom} max={absenceTo||undefined}
+              onValueChange={assistant_absence_from=>updateWorkspace({assistant_absence_from})}/></label>
+            <label className="block text-sm">{copy.to}<P6DateInput value={absenceTo} min={absenceFrom||undefined}
+              onValueChange={assistant_absence_to=>updateWorkspace({assistant_absence_to})}/></label>
+          </div>
+          {invalidAbsencePeriod&&<p role="alert" className="text-sm">{copy.invalidAbsencePeriod}</p>}
+        </div>}
+        <label className="block text-sm">{copy.workQuestion}
+          <textarea className={goldenInputClassName+' mt-1 min-h-20 w-full'} value={question} maxLength={2000}
+            onChange={event=>setQuestionDraft({key:contextKey,value:event.target.value})} aria-describedby="assistant-local-question"/>
+        </label>
+        <p id="assistant-local-question" className="text-sm text-slate-600 dark:text-slate-300">{copy.draftNotice}</p>
+        <div aria-live="polite" className="text-sm">
+          <p className="mb-2 text-slate-600 dark:text-slate-300">{copy.coverageLimit}</p>
+          <p className="font-medium">{copy.accessibleSources}</p>
+          {links.length?<ul className="mt-1 space-y-1">{links.map(link=><li key={link.href}>
+            <Link className="font-medium underline underline-offset-4" href={link.href}>{localizedLabel(copy.sourceLabels,link.label,link.label)}</Link>
+          </li>)}</ul>:<p>{copy.noSource}</p>}
+          {missingSources.length>0&&<div className="mt-2" role="status">
+            <p>{copy.unusableSources}</p>
+            <ul className="mt-1 space-y-1">{missingSources.map(source=><li key={source.id}>
+              {localizedLabel(copy.sourceLabels,source.label,source.label)} · {source.reason==='module'?copy.moduleDenied:copy.contextInvalid}
+            </li>)}</ul>
+            <p className="mt-1">{copy.incompleteGuard}</p>
+          </div>}
+        </div>
+      </section>}
+      {canReadProjectFacts&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.projectSources}>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={event=>{event.preventDefault();if(!validProjectReference)return;if(requestedProject===validProjectReference)void projectFacts.refetch();else setRequest({key:contextKey,code:validProjectReference});}}>
+          <label className="block text-sm">{copy.projectReference}
+            <input className={goldenInputClassName+' mt-1 w-full'} value={projectReference} onChange={event=>setProjectDraft({key:contextKey,value:event.target.value})} autoComplete="off" maxLength={80} />
+          </label>
+          <P6Button type="submit" disabled={!validProjectReference||projectFacts.isFetching}>{copy.readProject}</P6Button>
+        </form>
+        {requestedProject&&(projectFacts.isPending?<p role="status" className="text-sm">{copy.projectLoading}</p>:projectFacts.isError?<p role="alert" className="text-sm">{copy.projectUnavailable}</p>:projectFacts.data&&
+          <div className="space-y-2">
+            <Link className="text-sm font-medium underline underline-offset-4" href={'/'+encodeURIComponent(orgId)+'/projects/'+encodeURIComponent(projectFacts.data.projectId)}>
+              {projectFacts.data.code} · {projectFacts.data.name}
+            </Link>
+            {projectFacts.data.coverage==="directory"&&<p role="status" className="text-sm">{copy.directoryCoverage}</p>}
+            <P6PropertyGrid columns={2} items={[
+              {label:copy.projectPeriod,value:formatP6Date(projectFacts.data.startDate,{locale})+' – '+formatP6Date(projectFacts.data.endDate,{locale})},
+              {label:copy.projectTasks,value:projectFacts.data.tasks??copy.notAvailable},
+              {label:copy.projectRisks,value:projectFacts.data.qualityReadable?projectFacts.data.risks??copy.notAvailable:copy.qualityRequired},
+              {label:copy.projectActions,value:projectFacts.data.qualityReadable?projectFacts.data.actions??copy.notAvailable:copy.qualityRequired},
+            ]}/>
+          </div>)}
+      </section>}
+      {canReadDocuments&&intent?.read==="review"&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.directCatalogue}>
+        <P6Button variant="secondary" aria-expanded={reviewOpen} onClick={()=>setReviewRequested(value=>!value)}>
+          {reviewOpen?copy.hideReview:copy.showReview}
+        </P6Button>
+        {reviewOpen&&<div className="space-y-2 text-sm">
+          <p>{copy.catalogueDescription}</p>
+          {review.isPending||review.isFetching?<p role="status">{copy.catalogueLoading}</p>:review.isError?<p role="alert">{reviewErrorLabel(review.error,copy)}</p>:entries.length===0?
+           <p role="status">{copy.catalogueEmpty}</p>:
+           <ul className="space-y-1">{entries.map(entry=><li key={entry.id}>
+            <Link className="font-medium underline underline-offset-4"
+             href={documentCataloguePath(orgId,entry.id)}>
+             {entry.code} · {entry.title}
+            </Link>
+            <span> · {documentStatusLabel(entry.status,locale)}</span>
+           </li>)}</ul>}
+        </div>}
+      </section>}
+    </HrSectionCard>
+  );
+}

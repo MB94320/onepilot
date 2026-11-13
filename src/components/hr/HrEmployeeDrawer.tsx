@@ -1,4 +1,9 @@
 "use client";
+import {Resource360} from './Resource360';
+import {formatResourceMoney} from '@/lib/hr/resourceMoney';
+import Image from 'next/image';
+import {P6Drawer} from '@/components/p6/P6Primitives';
+import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
 
 import {
   type ComponentType,
@@ -13,15 +18,11 @@ import {
   CalendarDays,
   Clock3,
   ContactRound,
-  FileText,
-  Home,
   Mail,
   MapPin,
   Phone,
   ShieldCheck,
-  UserRound,
   Users,
-  X,
 } from "lucide-react";
 
 import {
@@ -29,6 +30,7 @@ import {
 } from "@/components/hr/HrDirectory";
 
 type DrawerTab =
+  | "delivery"
   | "identity"
   | "contract"
   | "costs";
@@ -67,30 +69,6 @@ function formatDate(
       year: "numeric",
     },
   ).format(new Date(value));
-}
-
-function formatCurrency(
-  value:
-    | number
-    | null
-    | undefined,
-) {
-  if (
-    value === null ||
-    value === undefined
-  ) {
-    return "Non renseigné";
-  }
-
-  return new Intl.NumberFormat(
-    "fr-FR",
-    {
-      style: "currency",
-      currency: "EUR",
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    },
-  ).format(value);
 }
 
 function formatText(
@@ -271,67 +249,8 @@ function DrawerSection({
   );
 }
 
-function DrawerTabs({
-  activeTab,
-  onChange,
-}: {
-  activeTab: DrawerTab;
-  onChange: (
-    tab: DrawerTab,
-  ) => void;
-}) {
-  return (
-    <div className="border-b border-slate-200 bg-white px-5 py-3 dark:border-slate-800 dark:bg-slate-950">
-      <div className="flex justify-center">
-        <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-          <button
-            type="button"
-            onClick={() =>
-              onChange("identity")
-            }
-            className={`inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-xs font-bold transition ${
-              activeTab === "identity"
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-100 dark:shadow-none"
-                : "text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
-            }`}
-          >
-            <ContactRound className="h-3.5 w-3.5" />
-            Identité
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              onChange("contract")
-            }
-            className={`inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-xs font-bold transition ${
-              activeTab === "contract"
-                ? "bg-violet-600 text-white shadow-md shadow-violet-100 dark:shadow-none"
-                : "text-slate-500 hover:bg-violet-50 hover:text-violet-700 dark:hover:bg-violet-950/30 dark:hover:text-violet-300"
-            }`}
-          >
-            <BriefcaseBusiness className="h-3.5 w-3.5" />
-            Contrat & temps
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              onChange("costs")
-            }
-            className={`inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-xs font-bold transition ${
-              activeTab === "costs"
-                ? "bg-emerald-600 text-white shadow-md shadow-emerald-100 dark:shadow-none"
-                : "text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/30 dark:hover:text-emerald-300"
-            }`}
-          >
-            <BadgeEuro className="h-3.5 w-3.5" />
-            Coûts
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+function DrawerTabs({activeTab,onChange}:{activeTab:DrawerTab;onChange:(tab:DrawerTab)=>void}){
+ return <P6WorkflowSelector label="Vue de la ressource" value={activeTab} onChange={onChange} items={[{key:'delivery',label:'Vue 360'},{key:'identity',label:'Identité'},{key:'contract',label:'Contrat & temps'},{key:'costs',label:'Coûts sources'}]}/>;
 }
 
 function SummaryCard({
@@ -384,6 +303,7 @@ function SummaryCard({
 
 export default function HrEmployeeDrawer({
   employee,
+  organizationId,
   isOpen,
   onClose,
 }: HrEmployeeDrawerProps) {
@@ -392,7 +312,7 @@ export default function HrEmployeeDrawer({
     setActiveTab,
   ] =
     useState<DrawerTab>(
-      "identity",
+      "delivery",
     );
 
   const compensationMode =
@@ -411,57 +331,14 @@ export default function HrEmployeeDrawer({
     return null;
   }
 
+  const formatCurrency=(value:unknown)=>formatResourceMoney(value,employee.cost_currency);
+
   return (
-    <div className="fixed inset-0 z-[100] flex justify-end">
-      <button
-        type="button"
-        aria-label="Fermer la fiche collaborateur"
-        onClick={onClose}
-        className="absolute inset-0 bg-slate-950/45 backdrop-blur-[2px]"
-      />
-
-      <aside className="relative flex h-full w-full max-w-5xl flex-col border-l border-slate-200 bg-slate-50 shadow-2xl dark:border-slate-800 dark:bg-slate-950">
-        <header className="flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-950">
-          <div className="flex items-start gap-4">
-            {employee.photo_url ? (
-              <img
-                src={
-                  employee.photo_url
-                }
-                alt={
-                  employee.full_name
-                }
-                className="h-12 w-12 rounded-2xl object-cover ring-2 ring-white dark:ring-slate-900"
-              />
-            ) : (
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-sm font-black text-white shadow-sm">
-                {getInitials(employee)}
-              </div>
-            )}
-
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
-                Fiche collaborateur
-              </p>
-
-              <h2 className="mt-1 text-lg font-black text-slate-950 dark:text-white">
-                {employee.full_name}
-              </h2>
-
-              <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                Lecture seule de la fiche RH, du rattachement, du contrat, du rythme et des coûts.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </header>
+    <P6Drawer title={employee.full_name} subtitle="Ressource 360 · identité, contrat, capacité, compétences et historique canoniques" onClose={onClose} size="xl" expandable>
+        <div className="mb-4 flex items-center gap-3 text-sm">
+          {employee.photo_url?<Image src={employee.photo_url} alt={employee.full_name} width={40} height={40} unoptimized className="h-10 w-10 rounded-lg object-cover"/>:<span className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{getInitials(employee)}</span>}
+          <span>{employee.employee_number||'Matricule non renseigné'} · lecture seule</span>
+        </div>
 
         <DrawerTabs
           activeTab={activeTab}
@@ -470,6 +347,7 @@ export default function HrEmployeeDrawer({
 
         <div className="flex-1 overflow-y-auto p-5">
           <div className="space-y-5">
+            {activeTab==='delivery'&&<Resource360 key={employee.id} organizationId={organizationId} employeeId={employee.id}/>}
             <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <SummaryCard
                 label="Matricule"
@@ -495,7 +373,7 @@ export default function HrEmployeeDrawer({
               />
 
               <SummaryCard
-                label="Contrat"
+                label="Type de contrat"
                 value={formatText(
                   employee.contract_type_name,
                 )}
@@ -825,7 +703,6 @@ export default function HrEmployeeDrawer({
             Fermer
           </button>
         </footer>
-      </aside>
-    </div>
+    </P6Drawer>
   );
 }

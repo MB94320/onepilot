@@ -1,9 +1,39 @@
 "use client";
+import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
+import {P6DateInput} from '@/components/p6/P6DateInput';
+import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
+import {optionalTimeRows} from '@/lib/hr/resourceTimeRead';
+import {BusinessWorkflowNav} from '@/components/layout/BusinessLocalNav';
+import {decideTimeEntries,restoreTimeEntries,saveTimeEntries,type TimeSaveCommand} from '@/lib/hr/saveTimeEntries';
+import {GovernedResourceChartCard as HrChartCard} from './ResourceChartCard';
+import {ResourceCapabilitiesProvider,useResourceCapabilities} from './ResourceCapabilities';
+import {capacityAbsencesUnavailable,missingResourceCapacityRpc,readResourceColumns} from '@/lib/hr/resourceSourceCompatibility';
+import {resourceSourceUnavailable} from '@/lib/hr/resourceSourceAvailability';
+import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
+import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
+import {resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation} from '@/lib/hr/resourceTimeProjects';
+import {ResourceAuditPanel} from './ResourceAuditPanel';
+import {ResourceDataTable} from './ResourceDataTable';
+import {resourceTimeMoney,resourceTimeMoneyParts,resourceMoneySummary,formatResourceMoney,type ResourceMoneyPart} from '@/lib/hr/resourceMoney';
+import {TimeMoneyProvider,TimeMoneyValue,useTimeMoney,timeMoneyNumeric} from './TimeMoneyPresentation';
+import {valueTimeScope,unconfiguredMoneyContext,timeMoneySources} from '@/lib/hr/resourceTimeValuation';
+import {formatConvertedMoney,groupSourceMoney,type MoneyValuationContext} from '@/lib/business/money';
+import {p6CurrencyOptions} from '@/lib/p6-ui/currencyOptions';
+import {P6Drawer,P6Button,P6EmptyState,P6FilterBar,P6PropertyGrid,P6ActionMenu,P6Accordion,P6PageShell,P6PageHeader} from '@/components/p6/P6Primitives';
+import {P6FormFooter} from '@/components/p6/P6FormFooter';
+import {GoldenAlertsShell} from '@/components/golden/GoldenAlertsShell';
+import {GoldenBlock} from '@/components/golden/GoldenPage';
+import {P6SemanticBadge} from '@/components/p6/P6SemanticBadge';
+import {useP6CanonicalDirtyGuard} from '@/components/p6/useP6DirtyGuard';
+import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
+import {resourceCalendar,resourceCapacity,resourceContractAt,type ResourceSources,type ResourcePerson} from '@/lib/projects/resourceWorkloadEngine';
+import {ResourceActionMenu as HrActionMenu} from './ResourceActionMenu';
 
 import {
   use,
-  useMemo,
   useState,
+  useRef,
+  useId,
   type ComponentType,
   type ReactNode,
 } from "react";
@@ -16,47 +46,32 @@ import {
   BriefcaseBusiness,
   CalendarClock,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
-  Edit3,
   Eye,
   Gauge,
   GraduationCap,
   Lightbulb,
   MoreHorizontal,
   Plus,
-  Search,
-  ShieldAlert,
-  SlidersHorizontal,
   Users,
   X,
 } from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import {Bar,BarChart,CartesianGrid,Legend,Line,LineChart,ResponsiveContainer} from 'recharts';
+import {P6ChartTooltip as Tooltip,P6ChartXAxis as XAxis,P6ChartYAxis as YAxis} from '@/components/p6/P6ChartFormatting';
 
 import {
-  HrActionMenu,
-  HrChartCard,
   HrInfo,
   HrMetricCard,
   HrSectionCard,
   HrStatusBadge,
   hrInputClassName,
   hrSelectClassName,
-  type HrAccent,
 } from "@/components/hr/HrReferenceUi";
-import DataExportMenu, {
+import {
   type ExportColumn,
-} from "@/components/ui/DataExportMenu";
+} from "@/components/hr/ResourceDataExportMenu";
 import PageHeader from "@/components/ui/PageHeader";
 import PageTutorial from "@/components/ui/PageTutorial";
 import { createClient } from "@/lib/supabase/client";
@@ -71,11 +86,11 @@ type TabKey =
   | "graphs"
   | "alerts"
   | "summaries";
-type ViewMode = "cards" | "table";
+
 type DrawerMode = "view" | "edit";
 
 type Organization = { id: string; name?: string | null; slug?: string | null };
-type Employee = {
+type Employee = ResourcePerson & {
   id: string;
   full_name?: string | null;
   employee_number?: string | null;
@@ -123,7 +138,10 @@ type Holiday = {
   is_working_day?: boolean | null;
   hours_override?: number | null;
 };
-type TimeEntry = AnyRow & {
+type TimeEntry = AnyRow & {-readonly [Key in keyof CanonicalTimeActivity]:CanonicalTimeActivity[Key]} & {
+  cost_currency?:string|null;
+  purchase_currency?:string|null;
+  expense_currency?:string|null;
   id: string;
   organization_id: string;
   employee_id: string;
@@ -136,6 +154,12 @@ type TimeEntry = AnyRow & {
   real_loaded_hourly_cost?: number | null;
 };
 type TimeData = {
+  selfEmployeeId:string|null;
+  capacitySources:ResourceSources;
+  compatibilityNotices:string[];
+  weeklyAvailable:boolean;
+  assignmentsAvailable:boolean;
+  moneyContext:MoneyValuationContext;
   organization: Organization;
   employees: Employee[];
   entries: TimeEntry[];
@@ -150,6 +174,9 @@ type Filters = {
   resource: string;
   project: string;
   period: string;
+  currency:string;
+  valuation:string;
+  coverage:string;
 };
 type WeekLine = {
   date: string;
@@ -166,7 +193,8 @@ type WeekLine = {
 
 type ProjectSummary = TimeEntry & {
   detailRows: TimeEntry[];
-  resourcesCount: number;
+  resourcesCount: number|null;
+  timeResourcesCount: number|null;
   firstDate?: string | null;
   lastDate?: string | null;
   projectStatus?: string | null;
@@ -179,7 +207,9 @@ const emptyFilters: Filters = {
   resource: "all",
   project: "all",
   period: "all",
+  currency:"all",valuation:"all",coverage:"all",
 };
+const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards'};
 const chartColors = {
   indigo: "#818cf8",
   emerald: "#6ee7b7",
@@ -216,17 +246,11 @@ function formatDate(value?: string | null) {
       }).format(date);
 }
 function formatHours(value: unknown) {
-  const number = Number(value || 0);
-  return `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(Number.isFinite(number) ? number : 0)} h`;
+  if(value===null||value===undefined||value==='')return 'Non renseigné';
+  const number = Number(value);
+  return Number.isFinite(number)?`${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(number)} h`:'Non renseigné';
 }
-function formatCurrency(value: unknown) {
-  const number = Number(value || 0);
-  return new Intl.NumberFormat("fr-FR", {
-    style: "currency",
-    currency: "EUR",
-    maximumFractionDigits: 0,
-  }).format(Number.isFinite(number) ? number : 0);
-}
+const formatCurrency=formatResourceMoney;
 function fullName(employee?: Employee | AnyRow | null) {
   return (
     employee?.full_name ||
@@ -264,50 +288,6 @@ function getDayName(value?: string | null) {
   );
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
-function easterSunday(year: number) {
-  const a = year % 19;
-  const b = Math.floor(year / 100);
-  const c = year % 100;
-  const d = Math.floor(b / 4);
-  const e = b % 4;
-  const f = Math.floor((b + 8) / 25);
-  const g = Math.floor((b - f + 1) / 3);
-  const h = (19 * a + b - d - g + 15) % 30;
-  const i = Math.floor(c / 4);
-  const k = c % 4;
-  const l = (32 + 2 * e + 2 * i - h - k) % 7;
-  const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const month = Math.floor((h + l - 7 * m + 114) / 31);
-  const day = ((h + l - 7 * m + 114) % 31) + 1;
-  return new Date(year, month - 1, day, 12);
-}
-function frenchHolidayName(value: string) {
-  const date = dateAtNoon(value);
-  const year = date.getFullYear();
-  const fixed: Record<string, string> = {
-    [`${year}-01-01`]: "Jour de l’An",
-    [`${year}-05-01`]: "Fête du Travail",
-    [`${year}-05-08`]: "Victoire 1945",
-    [`${year}-07-14`]: "Fête nationale",
-    [`${year}-08-15`]: "Assomption",
-    [`${year}-11-01`]: "Toussaint",
-    [`${year}-11-11`]: "Armistice",
-    [`${year}-12-25`]: "Noël",
-  };
-  if (fixed[value]) return fixed[value];
-  const easter = easterSunday(year);
-  const movable = [
-    [1, "Lundi de Pâques"],
-    [39, "Ascension"],
-    [50, "Lundi de Pentecôte"],
-  ] as const;
-  for (const [offset, label] of movable) {
-    const holiday = new Date(easter);
-    holiday.setDate(easter.getDate() + offset);
-    if (toIsoDate(holiday) === value) return label;
-  }
-  return null;
-}
 function getWeekNumber(value?: string | null) {
   if (!value) return "—";
   const date = dateAtNoon(value);
@@ -329,7 +309,7 @@ function getMonday(value: string) {
 }
 function weekDates(monday: string) {
   const first = dateAtNoon(getMonday(monday));
-  return Array.from({ length: 5 }, (_, index) => {
+  return Array.from({ length: 7 }, (_, index) => {
     const date = new Date(first);
     date.setDate(first.getDate() + index);
     return toIsoDate(date);
@@ -339,25 +319,6 @@ function inRange(date: string, start: string, end: string) {
   return date >= start && date <= end;
 }
 
-function expectedHours(employee: Employee | undefined, dateValue: string) {
-  const date = dateAtNoon(dateValue);
-  const keys = [
-    "sunday",
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-  ];
-  const key = keys[date.getDay()];
-  const pattern = employee?.weekly_pattern || employee?.weekly_work_pattern;
-  const day = pattern?.days?.[key];
-  if (day)
-    return Number(day.morningHours || 0) + Number(day.afternoonHours || 0);
-  const weekly = Number(employee?.weekly_hours || 0);
-  return weekly > 0 ? weekly / 5 : 7;
-}
 
 function getHours(row: AnyRow) {
   return [
@@ -370,12 +331,12 @@ function getHours(row: AnyRow) {
   ].reduce((sum, key) => sum + Number(row[key] || 0), 0);
 }
 function getRate(row: AnyRow) {
-  const value = Number(
-    row.real_loaded_hourly_cost ?? row.loaded_hourly_rate ?? 0,
-  );
-  return Number.isFinite(value) && value > 0 ? value : 0;
+  const value = row.loaded_hourly_rate;
+  return value!==null&&value!==undefined&&Number.isFinite(Number(value))&&Number(value)>=0?Number(value):NaN;
 }
 function rubricCost(row: AnyRow, costKey: string, hourKey: string) {
+  if(Number(row[hourKey])===0)return 0;
+  if(Number(row[hourKey]??0)>0&&!Number.isFinite(getRate(row)))return NaN;
   const stored = Number(row[costKey]);
   if (
     Number.isFinite(stored) &&
@@ -385,19 +346,10 @@ function rubricCost(row: AnyRow, costKey: string, hourKey: string) {
   )
     return stored;
   const rate = getRate(row);
-  return rate > 0 ? Number(row[hourKey] || 0) * rate : 0;
+  return Number.isFinite(rate) ? Number(row[hourKey] || 0) * rate : NaN;
 }
 function getCost(row: AnyRow) {
-  return (
-    rubricCost(row, "avv_cost", "avv_hours") +
-    rubricCost(row, "management_cost", "management_hours") +
-    rubricCost(row, "production_cost", "production_hours") +
-    rubricCost(row, "rework_cost", "rework_hours") +
-    rubricCost(row, "training_cost", "training_hours") +
-    rubricCost(row, "intercontract_cost", "intercontract_hours") +
-    Number(row.purchase_cost || 0) +
-    Number(row.expense_cost || 0)
-  );
+  return resourceTimeMoney([row]).single?.amount??NaN;
 }
 function isArchived(row: AnyRow) {
   return Boolean(row.archived_at) || row.status === "archived";
@@ -439,21 +391,20 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
   const organization = await resolveOrganization(slugOrId);
   const [
     employeeResult,
-    entryResult,
+    entryRows,
     projectResult,
     assignmentResult,
     absenceResult,
     holidayResult,
+    contractsResult,schedulesResult,calendarsResult,peopleResult,authResult,
   ] = await Promise.all([
     (supabase.from("hr_employee_overview" as never) as any)
       .select("*")
       .eq("organization_id", organization.id)
       .limit(1000),
-    (supabase.from("hr_time_activity_entries" as never) as any)
-      .select("*")
-      .eq("organization_id", organization.id)
-      .order("activity_date", { ascending: false })
-      .limit(5000),
+    resourcePagedCollection<AnyRow>((from,to)=>supabase.from("hr_time_activity_entries")
+      .select("*",{count:"exact"}).eq("organization_id",organization.id)
+      .order("activity_date",{ascending:false}).order("id").range(from,to),row=>String(row.id??"")),
     (supabase.from("project_projects" as never) as any)
       .select("id, code, name, status, start_date, end_date")
       .eq("organization_id", organization.id)
@@ -465,12 +416,7 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
       .eq("organization_id", organization.id)
       .in("assignment_status", ["planned", "confirmed", "active"])
       .limit(5000),
-    (supabase.from("hr_absence_request_overview" as never) as any)
-      .select(
-        "id, employee_id, start_date, end_date, status, absence_type_name, absence_type_code",
-      )
-      .eq("organization_id", organization.id)
-      .in("status", ["manager_approved", "approved"])
+    supabase.rpc('p6one_hr_capacity_absences' as never,{p_organization_id:organization.id} as never)
       .limit(5000),
     (supabase.from("hr_holidays" as never) as any)
       .select(
@@ -478,99 +424,90 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
       )
       .eq("organization_id", organization.id)
       .limit(2000),
+    readResourceColumns(
+      () => supabase.from('hr_employee_contracts').select('id,employee_id,status,is_primary,start_date,end_date,work_schedule_id,weekly_pattern,weekly_work_pattern,loaded_hourly_cost,loaded_daily_cost,cost_currency').eq('organization_id',organization.id),
+      () => supabase.from('hr_employee_contracts').select('id,employee_id,status,is_primary,start_date,end_date,work_schedule_id,weekly_pattern,weekly_work_pattern,loaded_hourly_cost,loaded_daily_cost').eq('organization_id',organization.id),
+      'cost_currency',
+    ),
+    supabase.from('hr_work_schedules').select('id,monday_hours,tuesday_hours,wednesday_hours,thursday_hours,friday_hours,saturday_hours,sunday_hours').eq('organization_id',organization.id),
+    supabase.from('hr_holiday_calendars').select('id,site_id,country_code,is_default,is_active,created_at').eq('organization_id',organization.id),
+    supabase.from('hr_employees').select('id,user_id,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organization.id),
+    supabase.auth.getUser(),
   ]);
-  const requiredResults = [employeeResult, entryResult, absenceResult];
-  const error = requiredResults.find((result) => result.error)?.error;
-  if (error)
-    throw new Error(
-      `Impossible de charger Temps & activités : ${error.message}`,
-    );
-  const employees = (employeeResult.data || []) as Employee[];
+  const missingAbsences = missingResourceCapacityRpc(absenceResult.error);
+  const error=resourceSourceUnavailable([{source:'Session',error:authResult.error||(!authResult.data.user&&Error('Session indisponible'))}]);
+  if(error)throw error;
+  const employeeSource=optionalTimeRows('Ressources',employeeResult);
+  const projectSource=optionalTimeRows<Project>('Projets',projectResult);
+  const assignmentSource=optionalTimeRows<Assignment>('Affectations',assignmentResult);
+  const holidaySource=optionalTimeRows<Holiday & ResourceSources['holidays'][number]>('Jours fériés',holidayResult);
+  const contractSource=optionalTimeRows('Contrats',contractsResult.result);
+  const scheduleSource=optionalTimeRows('Rythmes de travail',schedulesResult);
+  const calendarSource=optionalTimeRows('Calendriers',calendarsResult);
+  const peopleSource=optionalTimeRows('Références des ressources',peopleResult);
+  const absenceSource=optionalTimeRows<Absence & ResourceSources['absences'][number]>('Absences applicables',absenceResult);
+  const capacityReady=[holidaySource,contractSource,scheduleSource,calendarSource,peopleSource,absenceSource].every(source=>source.available);
+  const notices=[employeeSource,projectSource,assignmentSource,holidaySource,contractSource,scheduleSource,calendarSource,peopleSource,...(missingAbsences?[]:[absenceSource])]
+   .flatMap(source=>source.notice?[source.notice]:[]);
+  const employees=(employeeSource.rows as Employee[]).map(employee=>({...employee,...peopleSource.rows.find(person=>person.id===employee.id)}));
   const employeeMap = new Map(
     employees.map((employee) => [employee.id, employee]),
   );
-  const entries = ((entryResult.data || []) as AnyRow[]).map((entry) => {
+  const entries = entryRows.map((entry) => {
     const employee = employeeMap.get(entry.employee_id);
+    const linkedProject=entry.canonical_project_id?projectSource.rows.find(p=>p.id===entry.canonical_project_id):undefined;
     return {
       ...entry,
+      project_number:entry.canonical_project_id?(linkedProject?.code??'Projet non accessible'):entry.project_number,
+      project_designation:entry.canonical_project_id?(linkedProject?.name??'Référence canonique protégée'):entry.project_designation,
       full_name: fullName(employee),
       employee_number: employee?.employee_number || null,
       department_name: department(employee),
       manager_name: employee?.manager_name || null,
       real_loaded_hourly_cost: employee?.loaded_hourly_cost ?? null,
-      loaded_hourly_rate:
-        employee?.loaded_hourly_cost ?? entry.loaded_hourly_rate ?? null,
+      // Historical actuals must not inherit today's resource cost retroactively.
+      loaded_hourly_rate: entry.loaded_hourly_rate ?? null,
     } as unknown as TimeEntry;
   });
   return {
-    organization,
-    employees,
-    entries,
-    projects: (projectResult.error
-      ? []
-      : projectResult.data || []) as Project[],
-    assignments: (assignmentResult.error
-      ? []
-      : assignmentResult.data || []) as Assignment[],
-    absences: (absenceResult.data || []) as Absence[],
-    holidays: (holidayResult.error
-      ? []
-      : holidayResult.data || []) as Holiday[],
+    moneyContext:unconfiguredMoneyContext(organization.id),
+    selfEmployeeId:peopleSource.rows.find(row=>row.user_id===authResult.data.user?.id)?.id??null,
+    compatibilityNotices:[
+      ...notices,
+      ...(missingAbsences?[capacityAbsencesUnavailable]:[]),
+      ...(contractsResult.historical?['La devise source des contrats n’est pas disponible sur ce schéma.']:[]),
+    ],
+    weeklyAvailable:capacityReady&&employeeSource.available&&projectSource.available&&assignmentSource.available,
+    assignmentsAvailable:assignmentSource.available,
+    capacitySources:{absencesAvailable:capacityReady,contracts:contractSource.rows,schedules:scheduleSource.rows,
+      calendars:calendarSource.rows,holidays:holidaySource.rows,absences:absenceSource.rows},
+    organization,employees,entries,projects:projectSource.rows,assignments:assignmentSource.rows,
+    absences:absenceSource.rows,holidays:holidaySource.rows,
   };
 }
 
-function assignedProjects(data: TimeData, employeeId: string) {
-  const projectMap = new Map(
-    data.projects.map((project) => [String(project.id), project]),
-  );
-  const projects = data.assignments
-    .filter((assignment) => assignment.employee_id === employeeId)
-    .map((assignment) => projectMap.get(assignment.project_id))
-    .filter((project): project is Project => Boolean(project));
-  data.entries
-    .filter((entry) => entry.employee_id === employeeId)
-    .forEach((entry) => {
-      if (
-        entry.project_number &&
-        !projects.some((project) => project.code === entry.project_number)
-      )
-        projects.push({
-          code: entry.project_number,
-          name: entry.project_designation || entry.project_number,
-          status: entry.project_status,
-          start_date: entry.project_start_date,
-          end_date: entry.project_end_date,
-        });
-    });
-  const year = new Date().getFullYear();
-  if (!projects.some((project) => project.code === `IC-${year}-0001`))
-    projects.push({
-      code: `IC-${year}-0001`,
-      name: `Intercontrat annuel ${year}`,
-      status: "active",
-      start_date: `${year}-01-01`,
-      end_date: `${year}-12-31`,
-    });
-  return projects.sort((a, b) => a.code.localeCompare(b.code, "fr"));
+function timeProjects(data:TimeData,employeeId:string,monday:string):Project[] {
+  return resourceTimeProjectChoices(data.projects,data.assignments,employeeId,monday,weekDates(monday)[6]);
 }
 
 function buildSummaries(
   entries: TimeEntry[],
   projects: Project[],
-  assignments: Assignment[],
+  assignments: Assignment[]|null,
 ) {
   const groups = new Map<string, ProjectSummary>();
-  const projectByCode = new Map(
-    projects.map((project) => [project.code, project]),
+  const projectById = new Map(
+    projects.filter(project=>project.id).map((project) => [project.id, project]),
   );
   entries.forEach((entry) => {
     const code = entry.project_number || "NON-RENSEIGNE";
-    const project = projectByCode.get(code);
-    const current = groups.get(code);
+    const key=resourceTimeProjectKey(entry);
+    const project = entry.canonical_project_id?projectById.get(entry.canonical_project_id):undefined;
+    const current = groups.get(key);
     if (!current) {
-      groups.set(code, {
+      groups.set(key, {
         ...entry,
-        id: `project-${code}`,
+        id: `summary-${key}`,
         project_number: code,
         project_designation:
           entry.project_designation || project?.name || "Projet non renseigné",
@@ -579,6 +516,7 @@ function buildSummaries(
         projectStatus: entry.project_status || project?.status,
         detailRows: [entry],
         resourcesCount: 1,
+        timeResourcesCount: entry.employee_id?1:null,
         firstDate: entry.activity_date,
         lastDate: entry.activity_date,
         assignedEmployeeIds: [entry.employee_id],
@@ -607,17 +545,12 @@ function buildSummaries(
           : current.validation_manager_status ||
             entry.validation_manager_status;
   });
-  assignments.forEach((assignment) => {
-    const project = projects.find((item) => item.id === assignment.project_id);
-    const summary = project ? groups.get(project.code) : null;
-    if (
-      summary &&
-      !summary.assignedEmployeeIds.includes(assignment.employee_id)
-    ) {
-      summary.assignedEmployeeIds.push(assignment.employee_id);
-      summary.resourcesCount = summary.assignedEmployeeIds.length;
-    }
-  });
+  for(const summary of groups.values()){
+    const population=resourceTimeProjectPopulation(summary.detailRows,assignments??[],summary.canonical_project_id??null);
+    summary.assignedEmployeeIds=population.linkedEmployeeIds;
+    summary.resourcesCount=assignments?population.linkedEmployeeIds.length:null;
+    summary.timeResourcesCount=population.enteredCount;
+  }
   return Array.from(groups.values()).sort((a, b) =>
     a.project_number.localeCompare(b.project_number, "fr"),
   );
@@ -650,9 +583,10 @@ function projectTotals(summary: ProjectSummary) {
       values.expense += Number(row.expense_cost || 0);
       values.hours += getHours(row);
       values.cost += getCost(row);
-      if (getHours(row) > 0 && getRate(row) <= 0) values.missingCosts += 1;
+      if (getHours(row) > 0 && !Number.isFinite(getRate(row))) values.missingCosts += 1;
     });
-  return values;
+  const active=summary.detailRows.filter(row=>!isArchived(row)),money=resourceTimeMoney(active),purchaseMoney=resourceTimeMoney(active,'purchase'),expenseMoney=resourceTimeMoney(active,'expense');
+  return {...values,money,purchaseMoney,expenseMoney,cost:money.single?.amount??NaN,purchase:purchaseMoney.single?.amount??NaN,expense:expenseMoney.single?.amount??NaN,missingCosts:money.unknown};
 }
 
 function availabilityRows(summary: ProjectSummary, data: TimeData) {
@@ -661,6 +595,7 @@ function availabilityRows(summary: ProjectSummary, data: TimeData) {
     .filter((employee): employee is Employee => Boolean(employee));
   const rows: TimeEntry[] = [];
   employees.forEach((employee) => {
+    const applicableCalendar=resourceCalendar(employee,data.capacitySources.calendars);
     const employeeAbsences = data.absences.filter(
       (absence) => absence.employee_id === employee.id,
     );
@@ -669,34 +604,30 @@ function availabilityRows(summary: ProjectSummary, data: TimeData) {
       const cursor = dateAtNoon(absence.start_date);
       const end = dateAtNoon(absence.end_date);
       while (cursor <= end) {
-        if (cursor.getDay() >= 1 && cursor.getDay() <= 5)
-          candidateDates.add(toIsoDate(cursor));
+        candidateDates.add(toIsoDate(cursor));
         cursor.setDate(cursor.getDate() + 1);
       }
     });
     data.holidays.forEach((holiday) => {
       if (
         !holiday.is_working_day &&
-        (!employee.holiday_calendar_id ||
-          employee.holiday_calendar_id === holiday.calendar_id)
+        applicableCalendar?.id === holiday.calendar_id
       )
         candidateDates.add(holiday.holiday_date);
     });
     candidateDates.forEach((date) => {
-      const nationalHoliday = frenchHolidayName(date);
       const holiday = data.holidays.find(
         (item) =>
           item.holiday_date === date &&
           !item.is_working_day &&
-          (!employee.holiday_calendar_id ||
-            employee.holiday_calendar_id === item.calendar_id),
+          applicableCalendar?.id === item.calendar_id,
       );
       const absence = employeeAbsences.find((item) =>
         inRange(date, item.start_date, item.end_date),
       );
-      if (!holiday && !nationalHoliday && !absence) return;
+      if (!holiday && !absence) return;
       rows.push({
-        id: `${holiday || nationalHoliday ? "holiday" : "absence"}-${employee.id}-${date}`,
+        id: `${holiday ? "holiday" : "absence"}-${employee.id}-${date}`,
         organization_id: summary.organization_id,
         employee_id: employee.id,
         activity_date: date,
@@ -707,26 +638,33 @@ function availabilityRows(summary: ProjectSummary, data: TimeData) {
         real_loaded_hourly_cost: employee.loaded_hourly_cost,
         loaded_hourly_rate: employee.loaded_hourly_cost,
         absence_label:
-          holiday || nationalHoliday
-            ? `Férié · ${holiday?.name || nationalHoliday}`
+          holiday
+            ? `Calendrier · ${holiday.name}`
             : absence?.absence_type_name ||
               absence?.absence_type_code ||
               "Absence",
         absence_hours:
-          holiday || nationalHoliday ? 0 : expectedHours(employee, date),
+          holiday ? 0 : resourceCapacity(employee,date,date,data.capacitySources).absence??NaN,
         is_availability_row: true,
-        is_holiday: Boolean(holiday || nationalHoliday),
+        is_holiday: Boolean(holiday),
         status: "availability",
+        total_hours:null,validation_manager_status:null,manager_validated_at:null,
       } as TimeEntry);
     });
   });
   return rows;
 }
 
-function filterEntries(entries: TimeEntry[], filters: Filters) {
+function filterEntries(entries: TimeEntry[], filters: Filters,money:MoneyValuationContext&{source_currency_filter?:string|null}) {
   const search = filters.search.trim().toLowerCase();
   const now = new Date();
   return entries.filter((entry) => {
+    if(filters.currency!=='all'&&!timeMoneySources([entry]).some(source=>source.currency_code===filters.currency))return false;
+    if(filters.valuation!=='all'||filters.coverage!=='all'){
+     const report=valueTimeScope([entry],money);
+     if(filters.valuation!=='all'&&report.status!==filters.valuation)return false;
+     if(filters.coverage==='complete'&&report.status!=='COMPLETE'||filters.coverage==='incomplete'&&report.status==='COMPLETE')return false;
+    }
     if (
       search &&
       ![
@@ -745,12 +683,12 @@ function filterEntries(entries: TimeEntry[], filters: Filters) {
       return false;
     if (
       filters.status !== "all" &&
-      String(entry.validation_manager_status || entry.status) !== filters.status
+      (isArchived(entry) ? "archived" : String(entry.validation_manager_status || entry.status)) !== filters.status
     )
       return false;
     if (filters.resource !== "all" && entry.employee_id !== filters.resource)
       return false;
-    if (filters.project !== "all" && entry.project_number !== filters.project)
+    if (filters.project !== "all" && resourceTimeProjectKey(entry) !== filters.project)
       return false;
     if (filters.period !== "all") {
       const date = dateAtNoon(entry.activity_date);
@@ -794,52 +732,14 @@ function TimeFilters({
   onChange: (value: Filters) => void;
   resultCount: number;
 }) {
-  const statuses = unique(
-    data.entries.map((entry) =>
-      String(entry.validation_manager_status || entry.status || ""),
-    ),
-  );
-  const projects = unique(data.entries.map((entry) => entry.project_number));
-  const hasFilters = JSON.stringify(value) !== JSON.stringify(emptyFilters);
+  const statuses = unique(["archived",...data.entries.map(entry=>isArchived(entry)?"archived":String(entry.validation_manager_status||entry.status||""))]);
+  const projects = [...new Map(data.entries.map(entry=>[resourceTimeProjectKey(entry),entry.project_number||'Activité sans projet'])).entries()].map(([key,label])=>({key,label}));
+  const hasFilters = (Object.keys(emptyFilters) as Array<keyof Filters>).some(key=>value[key]!==emptyFilters[key]);
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-      <div className="border-b border-slate-100 bg-gradient-to-r from-sky-50/70 via-white to-indigo-50/60 px-5 py-4 dark:border-slate-800 dark:from-sky-950/20 dark:via-slate-950 dark:to-indigo-950/20">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-sky-100 p-2.5 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
-              <SlidersHorizontal className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-950 dark:text-white">
-                Périmètre d’analyse
-              </h2>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Les filtres pilotent les KPI, les projets, les validations, les
-                graphiques et les exports.
-              </p>
-            </div>
-          </div>
-          <div className="rounded-full border border-indigo-100 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm dark:border-indigo-900 dark:bg-slate-950 dark:text-indigo-300">
-            {resultCount} résultat{resultCount > 1 ? "s" : ""} sur{" "}
-            {data.entries.length}
-          </div>
-        </div>
-      </div>
-      <div className="space-y-4 p-5">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-500" />
-          <input
-            type="search"
-            value={value.search}
-            onChange={(event) =>
-              onChange({ ...value, search: event.target.value })
-            }
-            placeholder="Rechercher un projet, une ressource, un matricule ou un commentaire..."
-            className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-50 dark:border-slate-800 dark:bg-slate-900 dark:text-white dark:focus:border-indigo-600 dark:focus:bg-slate-950 dark:focus:ring-indigo-950"
-          />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <P6FilterBar title="Périmètre d’analyse" search={value.search} onSearch={search=>onChange({...value,search})} resultCount={resultCount} totalCount={data.entries.length} active={hasFilters} onReset={()=>onChange(emptyFilters)}>
+
           <select
+            aria-label="Validation des pointages"
             value={value.status}
             onChange={(event) =>
               onChange({ ...value, status: event.target.value })
@@ -854,6 +754,7 @@ function TimeFilters({
             ))}
           </select>
           <select
+            aria-label="Ressource des pointages"
             value={value.resource}
             onChange={(event) =>
               onChange({ ...value, resource: event.target.value })
@@ -861,13 +762,14 @@ function TimeFilters({
             className={hrSelectClassName}
           >
             <option value="all">Toutes les ressources</option>
-            {data.employees.map((employee) => (
+            {data.employees.filter(employee=>data.entries.some(entry=>entry.employee_id===employee.id)).map((employee) => (
               <option key={employee.id} value={employee.id}>
                 {fullName(employee)}
               </option>
             ))}
           </select>
           <select
+            aria-label="Projet des pointages"
             value={value.project}
             onChange={(event) =>
               onChange({ ...value, project: event.target.value })
@@ -876,12 +778,13 @@ function TimeFilters({
           >
             <option value="all">Tous les N° de projets</option>
             {projects.map((project) => (
-              <option key={project} value={project}>
-                {project}
+              <option key={project.key} value={project.key}>
+                {project.label}
               </option>
             ))}
           </select>
           <select
+            aria-label="Période des pointages"
             value={value.period}
             onChange={(event) =>
               onChange({ ...value, period: event.target.value })
@@ -894,21 +797,11 @@ function TimeFilters({
             <option value="current_year">Année en cours</option>
             <option value="last_12_months">12 derniers mois</option>
           </select>
-        </div>
-        {hasFilters && (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => onChange(emptyFilters)}
-              className="inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-900 dark:hover:text-white"
-            >
-              <X className="h-4 w-4" />
-              Réinitialiser les filtres
-            </button>
-          </div>
-        )}
-      </div>
-    </section>
+    <select aria-label="Devise source" value={value.currency} onChange={event=>onChange({...value,currency:event.target.value})} className={hrSelectClassName}><option value="all">Toutes les devises sources</option>{[...new Set(timeMoneySources(data.entries).map(source=>source.currency_code).filter((code):code is string=>Boolean(code)))].sort().map(code=><option key={code} value={code}>{code}</option>)}</select>
+          <select aria-label="Statut de valorisation" value={value.valuation} onChange={event=>onChange({...value,valuation:event.target.value})} className={hrSelectClassName}><option value="all">Toutes les valorisations</option><option value="COMPLETE">Complète</option><option value="PARTIAL">Partielle</option><option value="UNAVAILABLE">Non valorisable</option><option value="REPORTING_NOT_CONFIGURED">Reporting non configuré</option></select>
+          <select aria-label="Couverture des coûts" value={value.coverage} onChange={event=>onChange({...value,coverage:event.target.value})} className={hrSelectClassName}><option value="all">Toutes les couvertures</option><option value="complete">Complète</option><option value="incomplete">Incomplète</option></select>
+          <label className="block text-xs">Devise de reporting<input readOnly value={data.moneyContext.reporting_currency??'Non configurée'} className={hrInputClassName} aria-label="Devise de reporting"/></label>
+          </P6FilterBar>
   );
 }
 
@@ -921,24 +814,23 @@ function ProjectCard({
 }: {
   summary: ProjectSummary;
   onView: () => void;
-  onEdit: () => void;
-  onArchive: () => void;
-  onRestore: () => void;
+  onEdit?: () => void;
+  onArchive?: () => void;
+  onRestore?: () => void;
 }) {
   const totals = projectTotals(summary);
-  const archived = summary.detailRows.every(isArchived);
+  const canRestore = resourceTimeCanRestore(summary.detailRows);
   return (
     <article
-      onClick={onView}
-      className="group cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:bg-indigo-50/25 hover:shadow-md dark:border-slate-600/60 dark:bg-slate-700/70 dark:hover:bg-indigo-900/20"
+      className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:bg-indigo-50/25 hover:shadow-md dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-indigo-900/20"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="truncate text-sm font-black text-slate-950 dark:text-slate-100">
-            {summary.project_number} · {summary.project_designation}
+          <h3 className="truncate text-sm font-semibold text-slate-950 dark:text-slate-100">
+            <button type="button" className="text-left hover:underline" onClick={onView}>{summary.project_number} · {summary.project_designation}</button>
           </h3>
           <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-300">
-            {summary.resourcesCount} ressource(s) ·{" "}
+            {summary.timeResourcesCount??"Non renseigné"} ressource(s) Temps · {summary.resourcesCount??"Non disponible"} liée(s) ·{" "}
             {formatDate(summary.firstDate)} → {formatDate(summary.lastDate)}
           </p>
         </div>
@@ -954,18 +846,18 @@ function ProjectCard({
             onEdit={onEdit}
             onArchive={onArchive}
             onRestore={onRestore}
-            canRestore={archived}
+            canRestore={canRestore}
           />
         </div>
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
-        <span className="rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-black text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+        <span className="rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
           Total {formatHours(totals.hours)}
         </span>
         <span
-          className={`rounded-full px-3 py-1.5 text-xs font-black ${totals.missingCosts ? "bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300" : "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"}`}
+          className={`rounded-full px-3 py-1.5 text-xs font-semibold ${totals.missingCosts ? "bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300" : "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"}`}
         >
-          {totals.missingCosts ? "Coût incomplet" : formatCurrency(totals.cost)}
+          <TimeMoneyValue entries={summary.detailRows}/>
         </span>
         <HrStatusBadge
           status={summary.validation_manager_status || summary.status}
@@ -1003,12 +895,12 @@ function ProjectCard({
         />
         <HrInfo
           label="Achats"
-          value={formatCurrency(totals.purchase)}
+          value={<TimeMoneyValue entries={summary.detailRows} kind="purchase"/>}
           accent="indigo"
         />
         <HrInfo
           label="Frais"
-          value={formatCurrency(totals.expense)}
+          value={<TimeMoneyValue entries={summary.detailRows} kind="expense"/>}
           accent="amber"
         />
       </div>
@@ -1016,137 +908,32 @@ function ProjectCard({
   );
 }
 
-function ProjectsTable({
-  summaries,
-  onView,
-  onEdit,
-  onArchive,
-  onRestore,
-}: {
-  summaries: ProjectSummary[];
-  onView: (summary: ProjectSummary) => void;
-  onEdit: (summary: ProjectSummary) => void;
-  onArchive: (summary: ProjectSummary) => void;
-  onRestore: (summary: ProjectSummary) => void;
-}) {
-  return (
-    <div className="max-h-[360px] overflow-auto rounded-2xl border border-slate-200 dark:border-slate-600/60">
-      <table className="min-w-[1550px] w-full border-separate border-spacing-0 bg-white text-sm dark:bg-slate-700">
-        <thead className="sticky top-0 z-20 bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-600 dark:text-slate-200">
-          <tr>
-            {[
-              "Projet",
-              "Ressources",
-              "AVV",
-              "Management",
-              "Production",
-              "Reprise",
-              "Formation",
-              "IC",
-              "Achats",
-              "Frais",
-              "Total heures",
-              "Total coûts",
-              "Validation N+1",
-              "Actions",
-            ].map((label, index) => (
-              <th
-                key={label}
-                className={`${index === 0 ? "sticky left-0 z-30" : ""} whitespace-nowrap border-b border-slate-200 bg-inherit px-4 py-3 text-left`}
-              >
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {summaries.map((summary) => {
-            const totals = projectTotals(summary);
-            const archived = summary.detailRows.every(isArchived);
-            return (
-              <tr
-                key={summary.project_number}
-                onClick={() => onView(summary)}
-                className="cursor-pointer transition hover:bg-indigo-50/50 dark:hover:bg-indigo-900/20"
-              >
-                <td className="sticky left-0 z-10 border-b border-slate-100 bg-white px-4 py-3 dark:border-slate-600 dark:bg-slate-700">
-                  <p className="font-black text-slate-950 dark:text-white">
-                    {summary.project_number}
-                  </p>
-                  <p className="mt-1 max-w-64 truncate text-xs text-slate-500 dark:text-slate-300">
-                    {summary.project_designation}
-                  </p>
-                </td>
-                <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                  {summary.resourcesCount}
-                </td>
-                <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                  {formatHours(totals.avv)}
-                </td>
-                <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                  {formatHours(totals.management)}
-                </td>
-                <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                  {formatHours(totals.production)}
-                </td>
-                <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                  {formatHours(totals.rework)}
-                </td>
-                <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                  {formatHours(totals.training)}
-                </td>
-                <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                  {formatHours(totals.intercontract)}
-                </td>
-                <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                  {formatCurrency(totals.purchase)}
-                </td>
-                <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                  {formatCurrency(totals.expense)}
-                </td>
-                <td className="border-b border-slate-100 px-4 py-3 font-black text-indigo-700 dark:border-slate-600 dark:text-indigo-300">
-                  {formatHours(totals.hours)}
-                </td>
-                <td
-                  className={`border-b border-slate-100 px-4 py-3 font-black dark:border-slate-600 ${totals.missingCosts ? "text-rose-700 dark:text-rose-300" : "text-emerald-700 dark:text-emerald-300"}`}
-                >
-                  {totals.missingCosts
-                    ? "Coût manquant"
-                    : formatCurrency(totals.cost)}
-                </td>
-                <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                  <HrStatusBadge
-                    status={summary.validation_manager_status || summary.status}
-                    label={statusLabel(
-                      summary.validation_manager_status || summary.status,
-                    )}
-                  />
-                </td>
-                <td
-                  onClick={(event) => event.stopPropagation()}
-                  className="border-b border-slate-100 px-4 py-3 dark:border-slate-600"
-                >
-                  <HrActionMenu
-                    labels={{
-                      view: "Voir le projet",
-                      edit: "Modifier les pointages",
-                      archive: "Archiver les pointages",
-                      restore: "Réactiver les pointages",
-                    }}
-                    onView={() => onView(summary)}
-                    onEdit={() => onEdit(summary)}
-                    onArchive={() => onArchive(summary)}
-                    onRestore={() => onRestore(summary)}
-                    canRestore={archived}
-                  />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
+function ProjectsTable({summaries,onView,onEdit,onArchive,onRestore}:{summaries:ProjectSummary[];onView:(summary:ProjectSummary)=>void;onEdit?:(summary:ProjectSummary)=>void;onArchive?:(summary:ProjectSummary)=>void;onRestore?:(summary:ProjectSummary)=>void}){
+ const money=useTimeMoney();
+ const rows=summaries.map(summary=>({...summary,status:summary.status??null,totals:projectTotals(summary),valuation:valueTimeScope(summary.detailRows,money)}));
+ return <ResourceDataTable label="Pointages consolidés par projet" rows={rows} contextKey="rh-time-projects" onSelect={onView} minWidthClassName="min-w-[1250px]" columns={[
+ {key:'project',label:'Projet',value:row=>row.project_designation,filter:{kind:'text'}},
+ {key:'code',label:'Code',value:row=>row.project_number,filter:{kind:'text'}},
+ {key:'resourcesTime',label:'Ressources Temps',value:row=>row.timeResourcesCount,filter:{kind:'number'}},
+ {key:'resources',label:'Ressources liées',value:row=>row.resourcesCount,filter:{kind:'number'}},
+ {key:'avv',label:'AVV (h)',value:row=>row.totals.avv,render:row=>formatHours(row.totals.avv),filter:{kind:'number'}},
+{key:'management',label:'Management (h)',value:row=>row.totals.management,render:row=>formatHours(row.totals.management),filter:{kind:'number'}},
+{key:'production',label:'Production (h)',value:row=>row.totals.production,render:row=>formatHours(row.totals.production),filter:{kind:'number'}},
+{key:'rework',label:'Reprise (h)',value:row=>row.totals.rework,render:row=>formatHours(row.totals.rework),filter:{kind:'number'}},
+{key:'training',label:'Formation (h)',value:row=>row.totals.training,render:row=>formatHours(row.totals.training),filter:{kind:'number'}},
+{key:'intercontract',label:'Intercontrat (h)',value:row=>row.totals.intercontract,render:row=>formatHours(row.totals.intercontract),filter:{kind:'number'}},
+ {key:'purchase',label:'Achats valorisés'+(money.reporting_currency?' ('+money.reporting_currency+')':''),value:row=>timeMoneyNumeric(valueTimeScope(row.detailRows,money,'purchase').total_amount),render:row=><TimeMoneyValue entries={row.detailRows} kind="purchase"/>,secondary:true,cellClassName:'text-right tabular-nums',badge:false},
+ {key:'expense',label:'Frais valorisés'+(money.reporting_currency?' ('+money.reporting_currency+')':''),value:row=>timeMoneyNumeric(valueTimeScope(row.detailRows,money,'expense').total_amount),render:row=><TimeMoneyValue entries={row.detailRows} kind="expense"/>,secondary:true,cellClassName:'text-right tabular-nums',badge:false},
+ {key:'total',label:'Total saisi (h)',value:row=>row.totals.hours,render:row=>formatHours(row.totals.hours),filter:{kind:'number'}},
+ {key:'cost',label:'Coût valorisé'+(money.reporting_currency?' ('+money.reporting_currency+')':''),value:row=>timeMoneyNumeric(row.valuation.total_amount),render:row=><TimeMoneyValue entries={row.detailRows}/>,filter:{kind:'number'},cellClassName:'min-w-[160px] whitespace-nowrap text-right tabular-nums',badge:false},
+ {key:'reporting-currency',label:'Devise de reporting',value:()=>money.reporting_currency,secondary:true},
+ {key:'valuation-coverage',label:'Couverture valorisation (%)',value:row=>row.valuation.coverage===null?null:row.valuation.coverage*100,secondary:true,filter:{kind:'number'},badge:false},
+ {key:'status',label:'Validation',value:row=>statusLabel(row.detailRows.every(isArchived)?'archived':row.validation_manager_status||row.status),render:row=>{const status=row.detailRows.every(isArchived)?'archived':row.validation_manager_status||row.status;return <HrStatusBadge status={status} label={statusLabel(status)}/>;}}
+ ]}
+ actions={row=><HrActionMenu labels={{view:'Voir le détail',edit:'Modifier les pointages',archive:'Archiver les pointages',restore:'Réactiver les pointages'}} onView={()=>onView(row)} onEdit={onEdit?()=>onEdit(row):undefined} onArchive={onArchive?()=>onArchive(row):undefined} onRestore={onRestore?()=>onRestore(row):undefined} canRestore={resourceTimeCanRestore(row.detailRows)}/>}
+ renderCard={row=><ProjectCard summary={row} onView={()=>onView(row)} onEdit={onEdit?()=>onEdit(row):undefined} onArchive={onArchive?()=>onArchive(row):undefined} onRestore={onRestore?()=>onRestore(row):undefined}/>}
+ legend="Ressources Temps : personnes ayant pointé. Ressources liées : pool historique du projet."
+ />;
 }
 
 function ProjectDrawer({
@@ -1162,10 +949,14 @@ function ProjectDrawer({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const capabilities=useResourceCapabilities();
+  const currencyListId=useId();
+  const [detailSearch,setDetailSearch]=useState("");
   const [year, setYear] = useState("all");
   const [month, setMonth] = useState("all");
   const [week, setWeek] = useState("all");
   const [resource, setResource] = useState("all");
+  const [dateResetKey,setDateResetKey]=useState(0);
   const [dateStart, setDateStart] = useState("");
   const [dateEnd, setDateEnd] = useState("");
   const [draftRows, setDraftRows] = useState<Record<string, TimeEntry>>(() =>
@@ -1173,6 +964,9 @@ function ProjectDrawer({
   );
   const [saving, setSaving] = useState(false);
   const [validatingId, setValidatingId] = useState<string | null>(null);
+  const dirty=summary.detailRows.some(row=>draftRows[row.id]&&JSON.stringify(draftRows[row.id])!==JSON.stringify(row));
+  const {canDiscard,confirmation:discardConfirmation}=useP6CanonicalDirtyGuard(dirty,saving);
+  const closeDrawer=()=>{if(!saving)void canDiscard().then(allowed=>{if(allowed)onClose();});};
   const [rejectingRow, setRejectingRow] = useState<TimeEntry | null>(null);
   const [rejectionComment, setRejectionComment] = useState("");
   const availability = availabilityRows(summary, data);
@@ -1217,6 +1011,7 @@ function ProjectDrawer({
         (resource === "all" || row.full_name === resource) &&
         (!dateStart || row.activity_date >= dateStart) &&
         (!dateEnd || row.activity_date <= dateEnd) &&
+        (!detailSearch.trim() || [row.full_name,formatDate(row.activity_date),getDayName(row.activity_date),statusLabel(row.validation_manager_status||row.status),row.comments??""].join(" ").toLocaleLowerCase("fr").includes(detailSearch.trim().toLocaleLowerCase("fr"))) &&
         (row.is_availability_row ||
           getHours(row) > 0 ||
           Number(row.purchase_cost || 0) > 0 ||
@@ -1228,6 +1023,7 @@ function ProjectDrawer({
         a.activity_date.localeCompare(b.activity_date),
     );
   const hasDetailFilters =
+    Boolean(detailSearch.trim()) ||
     year !== "all" ||
     month !== "all" ||
     week !== "all" ||
@@ -1300,54 +1096,28 @@ function ProjectDrawer({
   ) {
     setValidatingId(row.id);
     try {
-      const now = new Date().toISOString();
-      const payload =
-        status === "approved"
-          ? {
-              status: "approved",
-              validation_manager_status: "approved",
-              validation_manager_comment: null,
-              manager_validated_at: now,
-              manager_rejected_at: null,
-              manager_rejection_reason: null,
-            }
-          : {
-              status: "rejected",
-              validation_manager_status: "rejected",
-              validation_manager_comment: comment || null,
-              manager_validated_at: null,
-              manager_rejected_at: now,
-              manager_rejection_reason: comment || null,
-            };
-      const { error } = await (
-        supabase.from("hr_time_activity_entries" as never) as any
-      )
-        .update({ ...payload, updated_at: now })
-        .eq("id", row.id)
-        .eq("organization_id", data.organization.id);
-      if (error) throw error;
-      setDraftRows((current) => ({
-        ...current,
-        [row.id]: { ...current[row.id], ...payload },
-      }));
+      if(!capabilities.canWrite||!capabilities.canValidate||data.compatibilityNotices.length) {
+        throw Error('Autorisation de validation requise.');
+      }
+      await decideTimeEntries(data.organization.id,resourceTimeDecisionRows([row],status,data.selfEmployeeId),status,comment);
+      setDraftRows(current=>({...current,[row.id]:{...current[row.id],status,validation_manager_status:status}}));
       setRejectingRow(null);
       setRejectionComment("");
-      onSaved();
-    } catch (error) {
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Impossible de mettre à jour la validation.",
-      );
+    } catch(error) {
+      alert(error instanceof Error?error.message:'Décision non confirmée. Relisez le pointage avant de réessayer.');
     } finally {
+      onSaved();
       setValidatingId(null);
     }
   }
   async function save() {
     setSaving(true);
     try {
+      const commands:TimeSaveCommand[]=[];
       for (const row of summary.detailRows) {
+        if(['approved','manager_approved','hr_approved'].includes(row.validation_manager_status??row.status??''))continue;
         const draft = draftRows[row.id];
+        if(!draft||JSON.stringify(draft)===JSON.stringify(row))continue;
         const rate = getRate(draft);
         const payload = {
           avv_hours: Number(draft.avv_hours || 0),
@@ -1358,33 +1128,30 @@ function ProjectDrawer({
           intercontract_hours: Number(draft.intercontract_hours || 0),
           purchase_cost: Number(draft.purchase_cost || 0),
           expense_cost: Number(draft.expense_cost || 0),
+          purchase_currency: draft.purchase_currency||null,
+          expense_currency: draft.expense_currency||null,
           comments: draft.comments || null,
-          loaded_hourly_rate: rate || null,
+          loaded_hourly_rate: Number.isFinite(rate)?rate:null,
           total_hours: getHours(draft),
-          avv_cost: rate ? Number(draft.avv_hours || 0) * rate : null,
-          management_cost: rate
+          avv_cost: Number.isFinite(rate) ? Number(draft.avv_hours || 0) * rate : null,
+          management_cost: Number.isFinite(rate)
             ? Number(draft.management_hours || 0) * rate
             : null,
-          production_cost: rate
+          production_cost: Number.isFinite(rate)
             ? Number(draft.production_hours || 0) * rate
             : null,
-          rework_cost: rate ? Number(draft.rework_hours || 0) * rate : null,
-          training_cost: rate ? Number(draft.training_hours || 0) * rate : null,
-          intercontract_cost: rate
+          rework_cost: Number.isFinite(rate) ? Number(draft.rework_hours || 0) * rate : null,
+          training_cost: Number.isFinite(rate) ? Number(draft.training_hours || 0) * rate : null,
+          intercontract_cost: Number.isFinite(rate)
             ? Number(draft.intercontract_hours || 0) * rate
             : null,
-          total_cost: rate
+          total_cost: Number.isFinite(rate)
             ? getCost({ ...draft, loaded_hourly_rate: rate })
             : null,
-          updated_at: new Date().toISOString(),
         };
-        const { error } = await (
-          supabase.from("hr_time_activity_entries" as never) as any
-        )
-          .update(payload)
-          .eq("id", row.id);
-        if (error) throw error;
+        commands.push({id:row.id,expected_updated_at:row.updated_at??null,values:payload});
       }
+      await saveTimeEntries(data.organization.id,commands);
       onSaved();
       onClose();
     } catch (error) {
@@ -1398,7 +1165,7 @@ function ProjectDrawer({
     }
   }
   const numberInput = (row: TimeEntry, field: string, disabled = false) =>
-    mode === "edit" && !row.is_availability_row ? (
+    mode === "edit" && capabilities.canWrite && !row.is_availability_row && !['approved','manager_approved','hr_approved'].includes(row.validation_manager_status??row.status??'') ? (
       <input
         type="number"
         step="0.25"
@@ -1411,27 +1178,9 @@ function ProjectDrawer({
       formatHours(row[field])
     );
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40">
-      <aside className="h-full w-full max-w-[96vw] overflow-y-auto bg-white shadow-2xl dark:bg-slate-800 xl:max-w-[1500px]">
-        <div className="sticky top-0 z-40 flex items-center justify-between border-b border-slate-200 bg-gradient-to-r from-sky-50 via-white to-indigo-50 px-5 py-4 dark:border-slate-600 dark:from-sky-900/30 dark:via-slate-800 dark:to-indigo-900/30">
-          <div>
-            <h2 className="text-base font-black text-slate-950 dark:text-white">
-              {mode === "edit" ? "Modifier les pointages" : "Détail du projet"}{" "}
-              · {summary.project_number}
-            </h2>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">
-              {summary.project_designation}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl p-2 text-slate-500 hover:bg-white/80 dark:text-slate-300 dark:hover:bg-slate-700"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="space-y-5 p-5">
+    <P6Drawer title={(mode==='edit'?'Modifier les pointages':'Détail des pointages')+' · '+summary.project_number} subtitle={summary.project_designation} onClose={closeDrawer} size="xl" expandable>
+        {discardConfirmation}
+        <div className="space-y-5 p-5"><datalist id={currencyListId}>{p6CurrencyOptions('').map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</datalist>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <HrInfo
               label="N° projet"
@@ -1459,13 +1208,11 @@ function ProjectDrawer({
               accent="rose"
             />
           </div>
-          <HrSectionCard
-            icon={SlidersHorizontal}
-            title="Périmètre du détail"
-            description="Filtres en cascade année, mois, semaine puis ressource."
-          >
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <P6FilterBar title="Périmètre d’analyse" search={detailSearch} onSearch={setDetailSearch} resultCount={filtered.length} totalCount={rows.length} active={hasDetailFilters} onReset={()=>{
+            setDetailSearch("");setYear("all");setMonth("all");setWeek("all");setResource("all");setDateStart("");setDateEnd("");setDateResetKey(current=>current+1);
+          }}>
               <select
+                aria-label="Année"
                 value={year}
                 onChange={(event) => {
                   setYear(event.target.value);
@@ -1480,6 +1227,7 @@ function ProjectDrawer({
                 ))}
               </select>
               <select
+                aria-label="Mois"
                 value={month}
                 onChange={(event) => {
                   setMonth(event.target.value);
@@ -1493,6 +1241,7 @@ function ProjectDrawer({
                 ))}
               </select>
               <select
+                aria-label="Semaine"
                 value={week}
                 onChange={(event) => setWeek(event.target.value)}
                 className={hrSelectClassName}
@@ -1504,21 +1253,22 @@ function ProjectDrawer({
                   </option>
                 ))}
               </select>
-              <input
-                type="date"
+              <label className="block min-w-0 text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">Du</span><P6DateInput aria-label="Date de début du périmètre Temps" resetKey={dateResetKey}
+
                 value={dateStart}
-                onChange={(event) => setDateStart(event.target.value)}
+                onValueChange={value=> setDateStart(value)}
                 title="Date de début"
                 className={hrInputClassName}
-              />
-              <input
-                type="date"
+              /></label>
+              <label className="block min-w-0 text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">Au</span><P6DateInput aria-label="Date de fin du périmètre Temps" resetKey={dateResetKey}
+
                 value={dateEnd}
-                onChange={(event) => setDateEnd(event.target.value)}
+                onValueChange={value=> setDateEnd(value)}
                 title="Date de fin"
                 className={hrInputClassName}
-              />
+              /></label>
               <select
+                aria-label="Ressource"
                 value={resource}
                 onChange={(event) => setResource(event.target.value)}
                 className={hrSelectClassName}
@@ -1528,167 +1278,86 @@ function ProjectDrawer({
                   <option key={value}>{value}</option>
                 ))}
               </select>
-            </div>
-            {hasDetailFilters && (
-              <div className="mt-3 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setYear("all");
-                    setMonth("all");
-                    setWeek("all");
-                    setResource("all");
-                    setDateStart("");
-                    setDateEnd("");
-                  }}
-                  className="inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-600"
-                >
-                  <X className="h-4 w-4" />
-                  Réinitialiser les filtres
-                </button>
-              </div>
-            )}
-          </HrSectionCard>
-          <div className="max-h-[360px] overflow-auto rounded-2xl border border-slate-200 dark:border-slate-600">
-            <table className="min-w-[2600px] w-full border-separate border-spacing-0 bg-white text-xs dark:bg-slate-700">
-              <thead className="sticky top-0 z-30 bg-slate-50 uppercase tracking-wide text-slate-500 dark:bg-slate-600 dark:text-slate-200">
-                <tr>
-                  {[
-                    "Équipe",
-                    "Coût horaire",
-                    "Jour",
-                    "Date",
-                    "Semaine",
-                    "Absence / férié",
-                    "Absence (h)",
-                    "AVV (h)",
-                    "Management (h)",
-                    "Production (h)",
-                    "Reprise (h)",
-                    "Formation (h)",
-                    "Intercontrat (h)",
-                    "AVV (€)",
-                    "Management (€)",
-                    "Production (€)",
-                    "Reprise (€)",
-                    "Formation (€)",
-                    "Intercontrat (€)",
-                    "Achat (€)",
-                    "Frais (€)",
-                    "Total pointage (h)",
-                    "Total coûts (€)",
-                    "Commentaires",
-                    "Validation",
-                  ].map((label, index) => (
-                    <th
-                      key={label}
-                      className={`${index === 0 ? "sticky left-0 z-40" : ""} whitespace-nowrap border-b border-slate-200 bg-inherit px-3 py-3 text-left`}
-                    >
-                      {label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((row) => {
-                  const rate = getRate(row);
-                  const holiday = Boolean(row.is_holiday);
-                  const absence = Boolean(row.is_availability_row);
-                  const isIc = summary.project_number.startsWith("IC-");
-                  return (
-                    <tr
-                      key={row.id}
-                      className={`${holiday ? "bg-slate-100 text-slate-400 dark:bg-slate-800/80" : absence ? "bg-sky-50/60 dark:bg-sky-900/20" : "hover:bg-indigo-50/40 dark:hover:bg-indigo-900/20"}`}
-                    >
-                      <td className="sticky left-0 z-10 border-b border-slate-100 bg-inherit px-3 py-3 font-black dark:border-slate-600">
+          </P6FilterBar>
+          <div className="max-h-[360px] overflow-auto rounded-2xl border border-slate-200 dark:border-slate-700">
+            <ResourceDataTable label="Journées, rubriques et validation" rows={filtered} columns={[{key:'field-0',label:"Équipe",value:row=>row.full_name,render:row=>{return <>
                         {row.full_name}
-                      </td>
-                      <td
-                        className={`border-b border-slate-100 px-3 py-3 font-black dark:border-slate-600 ${rate ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300"}`}
-                      >
-                        {rate
-                          ? formatCurrency(rate)
+                      </>;} },
+{key:'field-1',label:"Coût horaire",value:row=>Number.isFinite(getRate(row))?getRate(row):null,render:row=>{const rate=getRate(row);const absence=Boolean(row.is_availability_row);return <>
+                        {Number.isFinite(rate)
+                          ? formatCurrency(rate,row.cost_currency)
                           : absence
                             ? "—"
                             : "Coût manquant"}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
+                      </>;} },
+{key:'field-2',label:"Jour",value:row=>getDayName(row.activity_date),render:row=>{return <>
                         {getDayName(row.activity_date)}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
+                      </>;} },
+{key:'field-3',label:"Date",value:row=>row.activity_date,render:row=>{return <>
                         {formatDate(row.activity_date)}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
+                      </>;} },
+{key:'field-4',label:"Semaine",value:row=>getWeekNumber(row.activity_date),render:row=>{return <>
                         S{getWeekNumber(row.activity_date)}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 font-bold dark:border-slate-600">
+                      </>;} },
+{key:'field-5',label:"Absence / férié",value:row=>row.absence_label??null,render:row=>{return <>
                         {row.absence_label || "—"}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
+                      </>;} },
+{key:'field-6',label:"Absence (h)",value:row=>row.absence_hours??null,render:row=>{return <>
                         {formatHours(row.absence_hours || 0)}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-7',label:"AVV (h)",value:row=>row.avv_hours??null,render:row=>{const isIc=summary.activity_type==='intercontract'||summary.project_number.startsWith("IC-");return <>
                         {numberInput(row, "avv_hours", isIc)}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-8',label:"Management (h)",value:row=>row.management_hours??null,render:row=>{const isIc=summary.activity_type==='intercontract'||summary.project_number.startsWith("IC-");return <>
                         {numberInput(row, "management_hours", isIc)}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-9',label:"Production (h)",value:row=>row.production_hours??null,render:row=>{const isIc=summary.activity_type==='intercontract'||summary.project_number.startsWith("IC-");return <>
                         {numberInput(row, "production_hours", isIc)}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-10',label:"Reprise (h)",value:row=>row.rework_hours??null,render:row=>{const isIc=summary.activity_type==='intercontract'||summary.project_number.startsWith("IC-");return <>
                         {numberInput(row, "rework_hours", isIc)}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-11',label:"Formation (h)",value:row=>row.training_hours??null,render:row=>{const isIc=summary.activity_type==='intercontract'||summary.project_number.startsWith("IC-");return <>
                         {numberInput(row, "training_hours", isIc)}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-12',label:"Intercontrat (h)",value:row=>row.intercontract_hours??null,render:row=>{const isIc=summary.activity_type==='intercontract'||summary.project_number.startsWith("IC-");return <>
                         {numberInput(row, "intercontract_hours", !isIc)}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
-                        {formatCurrency(
-                          rubricCost(row, "avv_cost", "avv_hours"),
-                        )}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
-                        {formatCurrency(
-                          rubricCost(
+                      </>;} ,secondary:mode!=='edit'},
+{key:'source-currency',label:'Devise coût',value:row=>row.cost_currency??null},
+{key:'purchase-currency',label:'Devise achats',value:row=>row.purchase_currency??null,render:row=>mode==='edit'&&capabilities.canWrite&&!row.is_availability_row&&row.validation_manager_status!=='approved'?<input aria-label={'Devise achats '+row.activity_date} list={currencyListId} maxLength={3} pattern="[A-Z]{3}" value={row.purchase_currency??''} onChange={event=>update(row.id,'purchase_currency',event.target.value.toUpperCase())} className={hrInputClassName+' w-24'} placeholder="Non renseignée"/>:row.purchase_currency||'Non renseignée'},
+{key:'expense-currency',label:'Devise frais',value:row=>row.expense_currency??null,render:row=>mode==='edit'&&capabilities.canWrite&&!row.is_availability_row&&row.validation_manager_status!=='approved'?<input aria-label={'Devise frais '+row.activity_date} list={currencyListId} maxLength={3} pattern="[A-Z]{3}" value={row.expense_currency??''} onChange={event=>update(row.id,'expense_currency',event.target.value.toUpperCase())} className={hrInputClassName+' w-24'} placeholder="Non renseignée"/>:row.expense_currency||'Non renseignée'},
+{key:'field-13',label:"AVV · coût",value:row=>rubricCost(row,"avv_cost","avv_hours"),render:row=>{return <>
+                        {formatCurrency(rubricCost(row, "avv_cost", "avv_hours"),row.cost_currency)}
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-14',label:"Management · coût",value:row=>rubricCost(row,"management_cost","management_hours"),render:row=>{return <>
+                        {formatCurrency(rubricCost(
                             row,
                             "management_cost",
                             "management_hours",
-                          ),
-                        )}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
-                        {formatCurrency(
-                          rubricCost(
+                          ),row.cost_currency)}
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-15',label:"Production · coût",value:row=>rubricCost(row,"production_cost","production_hours"),render:row=>{return <>
+                        {formatCurrency(rubricCost(
                             row,
                             "production_cost",
                             "production_hours",
-                          ),
-                        )}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
-                        {formatCurrency(
-                          rubricCost(row, "rework_cost", "rework_hours"),
-                        )}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
-                        {formatCurrency(
-                          rubricCost(row, "training_cost", "training_hours"),
-                        )}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
-                        {formatCurrency(
-                          rubricCost(
+                          ),row.cost_currency)}
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-16',label:"Reprise · coût",value:row=>rubricCost(row,"rework_cost","rework_hours"),render:row=>{return <>
+                        {formatCurrency(rubricCost(row, "rework_cost", "rework_hours"),row.cost_currency)}
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-17',label:"Formation · coût",value:row=>rubricCost(row,"training_cost","training_hours"),render:row=>{return <>
+                        {formatCurrency(rubricCost(row, "training_cost", "training_hours"),row.cost_currency)}
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-18',label:"Intercontrat · coût",value:row=>rubricCost(row,"intercontract_cost","intercontract_hours"),render:row=>{return <>
+                        {formatCurrency(rubricCost(
                             row,
                             "intercontract_cost",
                             "intercontract_hours",
-                          ),
-                        )}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
-                        {mode === "edit" && !absence ? (
+                          ),row.cost_currency)}
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-19',label:"Achat",value:row=>row.purchase_cost??null,render:row=>{const absence=Boolean(row.is_availability_row);return <>
+                        {mode === "edit" && capabilities.canWrite && !absence && !['approved','manager_approved','hr_approved'].includes(row.validation_manager_status??row.status??'') ? (
                           <input
                             type="number"
                             value={row.purchase_cost || 0}
@@ -1702,11 +1371,11 @@ function ProjectDrawer({
                             className={`${hrInputClassName} w-24 text-right`}
                           />
                         ) : (
-                          formatCurrency(row.purchase_cost)
+                          formatCurrency(row.purchase_cost,row.purchase_currency)
                         )}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
-                        {mode === "edit" && !absence ? (
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-20',label:"Frais",value:row=>row.expense_cost??null,render:row=>{const absence=Boolean(row.is_availability_row);return <>
+                        {mode === "edit" && capabilities.canWrite && !absence && !['approved','manager_approved','hr_approved'].includes(row.validation_manager_status??row.status??'') ? (
                           <input
                             type="number"
                             value={row.expense_cost || 0}
@@ -1716,23 +1385,21 @@ function ProjectDrawer({
                             className={`${hrInputClassName} w-24 text-right`}
                           />
                         ) : (
-                          formatCurrency(row.expense_cost)
+                          formatCurrency(row.expense_cost,row.expense_currency)
                         )}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 font-black text-indigo-700 dark:border-slate-600 dark:text-indigo-300">
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-21',label:"Total pointage (h)",value:row=>row.is_availability_row?null:getHours(row),render:row=>{const absence=Boolean(row.is_availability_row);return <>
                         {formatHours(absence ? 0 : getHours(row))}
-                      </td>
-                      <td
-                        className={`border-b border-slate-100 px-3 py-3 font-black dark:border-slate-600 ${!absence && getHours(row) > 0 && !rate ? "text-rose-700 dark:text-rose-300" : "text-emerald-700 dark:text-emerald-300"}`}
-                      >
+                      </>;} },
+{key:'field-22',label:"Total coûts",value:row=>row.is_availability_row?null:getCost(row),render:row=>{const rate=getRate(row);const absence=Boolean(row.is_availability_row);return <>
                         {absence
                           ? "—"
-                          : getHours(row) > 0 && !rate
+                          : getHours(row) > 0 && !Number.isFinite(rate)
                             ? "Coût manquant"
-                            : formatCurrency(getCost(row))}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
-                        {mode === "edit" && !absence ? (
+                            : <TimeMoneyValue entries={[row]}/>}
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-23',label:"Commentaires",value:row=>row.comments||row.description||null,render:row=>{const absence=Boolean(row.is_availability_row);return <>
+                        {mode === "edit" && capabilities.canWrite && !absence && !['approved','manager_approved','hr_approved'].includes(row.validation_manager_status??row.status??'') ? (
                           <input
                             value={row.comments || ""}
                             onChange={(event) =>
@@ -1743,8 +1410,8 @@ function ProjectDrawer({
                         ) : (
                           row.comments || row.description || "—"
                         )}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
+                      </>;} ,secondary:mode!=='edit'},
+{key:'field-24',label:"Validation",value:row=>row.is_availability_row?'Non applicable':statusLabel(row.validation_manager_status||row.status),render:row=>{const absence=Boolean(row.is_availability_row);const decisionAllowed=capabilities.canWrite&&capabilities.canValidate&&!data.compatibilityNotices.length;return <>
                         {absence ? (
                           <span className="text-xs font-bold text-slate-400">
                             Non applicable
@@ -1755,21 +1422,22 @@ function ProjectDrawer({
                             ),
                           ) ? (
                           <HrStatusBadge status="approved" label="Validé" />
-                        ) : (
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              disabled={validatingId === row.id}
+                        ) : resourceTimeIsSubmitted(row) ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <P6Button
+                              variant="success"
+                              disabled={validatingId!==null||!decisionAllowed||!resourceTimeDecisionRows([row],'approved',data.selfEmployeeId).length}
+                              disabledReason={row.activity_date>new Date().toISOString().slice(0,10)?'Une date future ne peut pas être approuvée.':row.employee_id===data.selfEmployeeId?'Validation indépendante requise pour vos propres saisies.':'Autorisation de validation et pointage à jour requis.'}
                               onClick={() =>
                                 void updateLineValidation(row, "approved")
                               }
-                              className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-black text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
                             >
                               Valider
-                            </button>
-                            <button
-                              type="button"
-                              disabled={validatingId === row.id}
+                            </P6Button>
+                            <P6Button
+                              variant="danger"
+                              disabled={validatingId!==null||!decisionAllowed||!resourceTimeDecisionRows([row],'rejected',data.selfEmployeeId).length}
+                              disabledReason={row.employee_id===data.selfEmployeeId?'Validation indépendante requise pour vos propres saisies.':'Autorisation de validation et pointage à jour requis.'}
                               onClick={() => {
                                 setRejectingRow(row);
                                 setRejectionComment(
@@ -1778,98 +1446,26 @@ function ProjectDrawer({
                                     "",
                                 );
                               }}
-                              className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-black text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
                             >
                               Refuser
-                            </button>
+                            </P6Button>
                           </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot className="sticky bottom-0 bg-slate-50 font-black text-slate-900 dark:bg-slate-600 dark:text-white">
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="sticky left-0 border-t border-slate-200 bg-inherit px-3 py-3"
-                  >
-                    Totaux du périmètre
-                  </td>
-                  {[
-                    totals.avv,
-                    totals.management,
-                    totals.production,
-                    totals.rework,
-                    totals.training,
-                    totals.intercontract,
-                  ].map((value, index) => (
-                    <td
-                      key={index}
-                      className="border-t border-slate-200 px-3 py-3"
-                    >
-                      {formatHours(value)}
-                    </td>
-                  ))}
-                  {[
-                    totals.avvCost,
-                    totals.managementCost,
-                    totals.productionCost,
-                    totals.reworkCost,
-                    totals.trainingCost,
-                    totals.intercontractCost,
-                    totals.purchase,
-                    totals.expense,
-                  ].map((value, index) => (
-                    <td
-                      key={index}
-                      className="border-t border-slate-200 px-3 py-3"
-                    >
-                      {formatCurrency(value)}
-                    </td>
-                  ))}
-                  <td className="border-t border-slate-200 px-3 py-3 text-indigo-700 dark:text-indigo-200">
-                    {formatHours(totals.hours)}
-                  </td>
-                  <td className="border-t border-slate-200 px-3 py-3 text-emerald-700 dark:text-emerald-200">
-                    {formatCurrency(totals.cost)}
-                  </td>
-                  <td className="border-t border-slate-200 px-3 py-3">—</td>
-                  <td className="border-t border-slate-200 px-3 py-3">—</td>
-                </tr>
-              </tfoot>
-            </table>
+                        ) : <HrStatusBadge status={isArchived(row)?'archived':row.validation_manager_status||row.status} label={statusLabel(isArchived(row)?'archived':row.validation_manager_status||row.status)}/>}
+                      </>;} }]} contextKey="rh-time-day-detail" minWidthClassName="min-w-[1900px]" stickyActions legend="Les valeurs approuvées sont immuables. Les indisponibilités sont des projections minimales sans motif privé."/><details className="mt-4 rounded-lg border p-3 text-xs"><summary className="cursor-pointer font-medium">Totaux du périmètre · {formatHours(totals.hours)}</summary><dl className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[['AVV',formatHours(totals.avv)],['Management',formatHours(totals.management)],['Production',formatHours(totals.production)],['Reprise',formatHours(totals.rework)],['Formation',formatHours(totals.training)],['Intercontrat',formatHours(totals.intercontract)],['AVV · coût',<TimeMoneyValue key="avv" entries={filtered} kind="avv"/>],['Management · coût',<TimeMoneyValue key="management" entries={filtered} kind="management"/>],['Production · coût',<TimeMoneyValue key="production" entries={filtered} kind="production"/>],['Reprise · coût',<TimeMoneyValue key="rework" entries={filtered} kind="rework"/>],['Formation · coût',<TimeMoneyValue key="training" entries={filtered} kind="training"/>],['Intercontrat · coût',<TimeMoneyValue key="intercontract" entries={filtered} kind="intercontract"/>],['Achats',<TimeMoneyValue key="purchase" entries={filtered} kind="purchase"/>],['Frais',<TimeMoneyValue key="expense" entries={filtered} kind="expense"/>],['Heures saisies',formatHours(totals.hours)],['Coûts de référence',<TimeMoneyValue key="total" entries={filtered} kind="total"/>]].map(([label,value])=><div key={String(label)}><dt className="text-slate-500">{label}</dt><dd className="font-medium">{value}</dd></div>)}</dl></details>
           </div>
           {mode === "edit" && (
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="inline-flex h-10 items-center rounded-xl border border-slate-200 px-4 text-sm font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300"
-              >
-                Annuler
-              </button>
-              <button
-                type="button"
-                onClick={() => void save()}
-                disabled={saving}
-                className="inline-flex h-10 items-center rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
-              >
-                Enregistrer les modifications
-              </button>
-            </div>
+            <P6FormFooter onCancel={closeDrawer} onSave={()=>void save()} busy={saving} disabled={!capabilities.canWrite||!dirty} saveLabel="Enregistrer les modifications" disabledReason={!dirty?'Aucune modification à enregistrer.':'Autorisation d’écriture Ressources requise.'}/>
           )}
           {rejectingRow && (
             <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-4 dark:border-rose-900/60 dark:bg-rose-950/20">
-              <p className="text-sm font-black text-rose-800 dark:text-rose-200">
+              <p className="text-sm font-semibold text-rose-800 dark:text-rose-200">
                 Motif du refus · {rejectingRow.full_name} · {formatDate(rejectingRow.activity_date)}
               </p>
               <textarea
                 value={rejectionComment}
                 onChange={(event) => setRejectionComment(event.target.value)}
                 placeholder="Expliquer précisément la correction attendue avant une nouvelle soumission…"
-                className="mt-3 min-h-24 w-full rounded-xl border border-rose-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100 dark:border-rose-900/60 dark:bg-slate-700 dark:text-slate-100"
+                className="mt-3 min-h-24 w-full rounded-xl border border-rose-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100 dark:border-rose-900/60 dark:bg-slate-900 dark:text-slate-100"
               />
               <div className="mt-3 flex justify-end gap-2">
                 <button
@@ -1900,8 +1496,7 @@ function ProjectDrawer({
             </div>
           )}
         </div>
-      </aside>
-    </div>
+      </P6Drawer>
   );
 }
 
@@ -1920,51 +1515,77 @@ function emptyWeekLines(monday: string): WeekLine[] {
   }));
 }
 
+function timeEditorEntry(data:TimeData,employeeId:string,projectId:string|null,date:string){
+  return resourceTimeEditorMatch(data.entries,employeeId,projectId,date).entry;
+}
+function storedWeekLines(data:TimeData,employeeId:string,projectId:string|null,monday:string):WeekLine[]{
+ return emptyWeekLines(monday).map(line=>{const row=timeEditorEntry(data,employeeId,projectId,line.date);return !row?line:{...line,avv:String(row.avv_hours??0),management:String(row.management_hours??0),production:String(row.production_hours??0),rework:String(row.rework_hours??0),training:String(row.training_hours??0),intercontract:String(row.intercontract_hours??0),purchase:String(row.purchase_cost??0),expense:String(row.expense_cost??0),comments:row.comments??''};});
+}
+
 function WeeklyTimeModal({
-  data,
+  data: incomingData,
   onClose,
   onSaved,
 }: {
   data: TimeData;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: () => Promise<TimeData>;
 }) {
-  const firstEmployee = data.employees[0]?.id || "";
+  const data=incomingData;
+  const formId=useId(),pending=useRef(false),draftIds=useRef(new Map<string,string>());
+  const [committed,setCommitted]=useState(false);
+  const firstEmployee = data.selfEmployeeId || "";
   const today = toIsoDate(new Date());
   const [employeeId, setEmployeeId] = useState(firstEmployee);
-  const [projectCode, setProjectCode] = useState("");
-  const [weekStart, setWeekStart] = useState(getMonday(today));
+  const [entryContext,setEntryContext]=useWorkspaceQuery({week:'',project:''},{week:'time_week',project:'time_project'});
+  const initialWeek=resourceTimeWeekContext(entryContext.week,getMonday(today));
+  const [projectKey, setProjectKey] = useState(entryContext.project);
+  const [newMoneyCurrency,setNewMoneyCurrency]=useState('');
+  const [costOptionsOpen,setCostOptionsOpen]=useState(false);
+  const [weekStart, setWeekStart] = useState(initialWeek);
   const [lines, setLines] = useState<WeekLine[]>(
-    emptyWeekLines(getMonday(today)),
+    ()=>{const chosen=resourceTimeProjectSelection(timeProjects(data,firstEmployee,initialWeek),entryContext.project);return chosen?storedWeekLines(data,firstEmployee,chosen.id??null,initialWeek):emptyWeekLines(initialWeek);},
   );
   const [saving, setSaving] = useState(false);
+  const [saveError,setSaveError]=useState('');
   const employee = data.employees.find((item) => item.id === employeeId);
-  const projects = assignedProjects(data, employeeId);
-  const project =
-    projects.find((item) => item.code === projectCode) || projects[0];
-  const effectiveCode = project?.code || "";
-  const isIc = effectiveCode.startsWith("IC-");
+  const projects = timeProjects(data, employeeId,weekStart);
+  const project = resourceTimeProjectSelection(projects,projectKey);
+  const effectiveKey = projectKey||(project?.id??'activity:intercontract');
+  const isIc = !!project&&!project.id;
+  const projectClosed=resourceTimeProjectClosed(project);
+  // Canonical refetch must also revoke a previously visible project. Do not
+  // reinterpret an inaccessible UUID as the outside-project activity.
+  const unplanned=(date:string)=>!!project?.id&&!resourceTimeAssignmentApplicable(data.assignments,employeeId,project.id,date);
+  const dirty=!committed&&JSON.stringify(lines)!==JSON.stringify(storedWeekLines(data,employeeId,project?.id??null,weekStart));
+  const {canDiscard,confirmation}=useP6CanonicalDirtyGuard(dirty,saving);
   const absences = data.absences.filter(
     (absence) => absence.employee_id === employeeId,
   );
   function dayLock(date: string) {
-    const nationalHoliday = frenchHolidayName(date);
+    if(!project)return {label:'Projet non accessible — choisissez une activité autorisée',type:'unavailable'};
+    if(projectClosed)return {label:'Projet clos ou archivé — nouvelle saisie indisponible',type:'closed'};
+    if(resourceTimeEditorMatch(data.entries,employeeId,project?.id??null,date).ambiguous)return {label:'Plusieurs saisies existantes · consulter le détail',type:'ambiguous'};
+    const existing=timeEditorEntry(data,employeeId,project?.id??null,date);
+    if(existing&&['approved','manager_approved','hr_approved'].includes(existing.validation_manager_status??existing.status??''))return {label:'Temps approuvé · immuable',type:'approved'};
+    const applicableCalendar=employee?resourceCalendar(employee,data.capacitySources.calendars):null;
     const holiday = data.holidays.find(
       (item) =>
         item.holiday_date === date &&
         !item.is_working_day &&
-        (!employee?.holiday_calendar_id ||
-          employee.holiday_calendar_id === item.calendar_id),
+        applicableCalendar?.id === item.calendar_id,
     );
     const absence = absences.find((item) =>
       inRange(date, item.start_date, item.end_date),
     );
-    return holiday || nationalHoliday
+    const measured=employee?resourceCapacity(employee,date,date,data.capacitySources):null;
+    const fullAbsence=absence&&measured?.capacity===0&&measured?.absence!==null&&measured?.absence!==undefined&&measured.absence>0;
+    return holiday
       ? {
-          label: `Férié · ${holiday?.name || nationalHoliday}`,
+          label: `Calendrier · ${holiday.name}`,
           type: "holiday",
         }
-      : absence
+      : fullAbsence
         ? {
             label:
               absence.absence_type_name ||
@@ -1974,14 +1595,19 @@ function WeeklyTimeModal({
           }
         : null;
   }
-  function changeEmployee(value: string) {
+  async function changeEmployee(value: string) {
+    if(!await canDiscard())return;
     setEmployeeId(value);
-    setProjectCode("");
+    setProjectKey("");
+    setLines(storedWeekLines(data,value,timeProjects(data,value,weekStart)[0]?.id??null,weekStart));
   }
-  function changeWeek(value: string) {
+  async function changeWeek(value: string) {
+    if(!value||!await canDiscard())return;
     const monday = getMonday(value);
+    setProjectKey(effectiveKey);
     setWeekStart(monday);
-    setLines(emptyWeekLines(monday));
+    setEntryContext({week:monday,project:effectiveKey});
+    setLines(project?storedWeekLines(data,employeeId,project.id??null,monday):emptyWeekLines(monday));
   }
   function updateLine(index: number, field: keyof WeekLine, value: string) {
     setLines((current) =>
@@ -1990,16 +1616,29 @@ function WeeklyTimeModal({
       ),
     );
   }
+  function requiresJustification(line:WeekLine){
+    const original=storedWeekLines(data,employeeId,project?.id??null,weekStart).find(row=>row.date===line.date);
+    const amount=[line.avv,line.management,line.production,line.rework,line.training,line.intercontract,line.purchase,line.expense].some(value=>Number(value)>0);
+    return !dayLock(line.date)&&unplanned(line.date)&&amount&&JSON.stringify(line)!==JSON.stringify(original);
+  }
   async function save(closeAfter: boolean) {
-    if (!employee || !project) {
-      alert("Sélectionne une ressource et un projet affecté.");
+    if(pending.current||committed)return;
+    if (!employee || !project || projectClosed) {
+      setSaveError('Sélectionnez votre ressource et un projet accessible ou une activité hors projet.');
       return;
     }
-    setSaving(true);
+    if(lines.some(line=>requiresJustification(line)&&!line.comments.trim())){
+      setSaveError('Justifiez le travail hors affectation dans le commentaire de la journée concernée. La validation reste indépendante.');return;
+    }
+    pending.current=true;setSaving(true);setSaveError('');let confirmed=false;
     try {
-      const rate = Number(employee.loaded_hourly_cost || 0);
+      const commands:TimeSaveCommand[]=[];
+      const originalLines=storedWeekLines(data,employeeId,project?.id??null,weekStart);
       for (const line of lines) {
         if (dayLock(line.date)) continue;
+        if(JSON.stringify(line)===JSON.stringify(originalLines.find(original=>original.date===line.date)))continue;
+        const contract=resourceContractAt(employee,line.date,data.capacitySources.contracts);
+        const rate=contract?.loaded_hourly_cost===null||contract?.loaded_hourly_cost===undefined?NaN:Number(contract.loaded_hourly_cost);
         const payloadHours = {
           avv_hours: isIc ? 0 : Number(line.avv || 0),
           management_hours: isIc ? 0 : Number(line.management || 0),
@@ -2014,10 +1653,12 @@ function WeeklyTimeModal({
         );
         const purchase = isIc ? 0 : Number(line.purchase || 0);
         const expense = isIc ? 0 : Number(line.expense || 0);
-        if (totalHours <= 0 && purchase <= 0 && expense <= 0) continue;
+        const existing=timeEditorEntry(data,employee.id,project.id??null,line.date);
+        if((totalHours>0||purchase>0||expense>0)&&unplanned(line.date)&&!line.comments.trim())throw Error('Justifiez le travail hors affectation dans le commentaire de la journée concernée. La validation reste indépendante.');
+        if (!existing&&totalHours <= 0 && purchase <= 0 && expense <= 0) continue;
         const payload = {
-          organization_id: data.organization.id,
           employee_id: employee.id,
+          canonical_project_id: project.id || null,
           activity_date: line.date,
           activity_type: isIc ? "intercontract" : "project_delivery",
           project_number: project.code,
@@ -2026,19 +1667,21 @@ function WeeklyTimeModal({
           project_start_date: project.start_date || null,
           project_end_date: project.end_date || null,
           ...payloadHours,
-          loaded_hourly_rate: rate || null,
-          avv_cost: rate ? payloadHours.avv_hours * rate : null,
-          management_cost: rate ? payloadHours.management_hours * rate : null,
-          production_cost: rate ? payloadHours.production_hours * rate : null,
-          rework_cost: rate ? payloadHours.rework_hours * rate : null,
-          training_cost: rate ? payloadHours.training_hours * rate : null,
-          intercontract_cost: rate
+          loaded_hourly_rate: Number.isFinite(rate) ? rate : null,
+          avv_cost: Number.isFinite(rate) ? payloadHours.avv_hours * rate : null,
+          management_cost: Number.isFinite(rate) ? payloadHours.management_hours * rate : null,
+          production_cost: Number.isFinite(rate) ? payloadHours.production_hours * rate : null,
+          rework_cost: Number.isFinite(rate) ? payloadHours.rework_hours * rate : null,
+          training_cost: Number.isFinite(rate) ? payloadHours.training_hours * rate : null,
+          intercontract_cost: Number.isFinite(rate)
             ? payloadHours.intercontract_hours * rate
             : null,
           purchase_cost: purchase,
           expense_cost: expense,
+          purchase_currency: existing?.purchase_currency||newMoneyCurrency||null,
+          expense_currency: existing?.expense_currency||newMoneyCurrency||null,
           total_hours: totalHours,
-          total_cost: rate ? totalHours * rate + purchase + expense : null,
+          total_cost: Number.isFinite(rate) ? totalHours * rate + purchase + expense : null,
           week_number: Number(getWeekNumber(line.date)),
           month_number: dateAtNoon(line.date).getMonth() + 1,
           month_label: getFrenchMonth(line.date),
@@ -2049,72 +1692,43 @@ function WeeklyTimeModal({
           submitted_at: new Date().toISOString(),
           archived_at: null,
         };
-        const existing = data.entries.find(
-          (entry) =>
-            entry.employee_id === employee.id &&
-            entry.project_number === project.code &&
-            entry.activity_date === line.date &&
-            !isArchived(entry),
-        );
-        const result = existing
-          ? await (supabase.from("hr_time_activity_entries" as never) as any)
-              .update(payload)
-              .eq("id", existing.id)
-          : await (
-              supabase.from("hr_time_activity_entries" as never) as any
-            ).insert(payload);
-        if (result.error) throw result.error;
+        const key=JSON.stringify([employee.id,project.id??null,line.date]);
+        if(!existing&&!draftIds.current.has(key))draftIds.current.set(key,crypto.randomUUID());
+        commands.push({id:existing?.id??draftIds.current.get(key)!,expected_updated_at:existing?.updated_at??null,values:payload});
       }
-      onSaved();
+      await saveTimeEntries(data.organization.id,commands);
+      confirmed=true;setCommitted(true);
+      const refreshed=await onSaved();
       if (closeAfter) onClose();
       else {
         const next = dateAtNoon(weekStart);
         next.setDate(next.getDate() + 7);
-        changeWeek(toIsoDate(next));
+        const monday=toIsoDate(next);setProjectKey(effectiveKey);setWeekStart(monday);setEntryContext({week:monday,project:effectiveKey});setLines(storedWeekLines(refreshed,employeeId,project?.id??null,monday));setCommitted(false);
       }
     } catch (error) {
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Impossible d’enregistrer la semaine.",
-      );
+      setCommitted(true);
+      setSaveError(confirmed?'Semaine enregistrée sur le serveur, mais relecture indisponible. Fermez puis rechargez la période avant toute nouvelle saisie.':error instanceof Error?error.message:'Sauvegarde non confirmée. Rechargez la période avant de réessayer.');
     } finally {
-      setSaving(false);
+      pending.current=false;setSaving(false);
     }
   }
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
-      <div className="max-h-[94vh] w-full max-w-[1500px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-600 dark:bg-slate-800">
-        <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-sky-50/70 via-white to-indigo-50/60 px-5 py-4 dark:border-slate-600 dark:from-sky-900/25 dark:via-slate-800 dark:to-indigo-900/25">
-          <div>
-            <h2 className="text-sm font-black text-slate-950 dark:text-white">
-              Saisir ma semaine de pointage
-            </h2>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">
-              Les projets proposés sont ceux affectés à la ressource, complétés
-              par l’intercontrat annuel.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="max-h-[78vh] space-y-4 overflow-auto p-5">
-          <div className="grid gap-3 xl:grid-cols-[1fr_1.2fr_1.8fr_1fr_1fr]">
+    <><P6Drawer title="Saisir ma semaine de pointage" subtitle="Projets accessibles ou activité Intercontrat hors projet · saisie transactionnelle" onClose={()=>void canDiscard().then(allowed=>{if(allowed)onClose();})} size="xl" expandable>
+      <form id={formId} data-p6-form data-p6-form-dirty={dirty} aria-busy={saving} onSubmit={event=>{event.preventDefault();const submitter=(event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null;void save(submitter?.value!=='next');}} className="space-y-4 dark:[color-scheme:dark]">
+       <fieldset disabled={saving||committed} className="min-w-0 space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <label>
               <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
                 Ressource
               </span>
               <select
+                required
                 value={employeeId}
-                onChange={(event) => changeEmployee(event.target.value)}
+                onChange={(event) => void changeEmployee(event.target.value)}
                 className={`${hrSelectClassName} mt-1 w-full`}
               >
-                {data.employees.map((item) => (
+                <option value="">Sélectionner une ressource</option>
+                {data.employees.filter(item=>item.id===data.selfEmployeeId).map((item) => (
                   <option key={item.id} value={item.id}>
                     {fullName(item)}
                   </option>
@@ -2126,13 +1740,15 @@ function WeeklyTimeModal({
                 N° projet
               </span>
               <select
-                value={effectiveCode}
-                onChange={(event) => setProjectCode(event.target.value)}
+                aria-label="N° projet"
+                value={effectiveKey}
+                onChange={(event) => {const key=event.target.value;void canDiscard().then(allowed=>{if(allowed){setProjectKey(key);setEntryContext({week:weekStart,project:key});setLines(storedWeekLines(data,employeeId,key==='activity:intercontract'?null:key,weekStart));}});}}
                 className={`${hrSelectClassName} mt-1 w-full`}
               >
+                {!project&&projectKey&&<option value={projectKey} disabled>Projet sélectionné non accessible</option>}
                 {projects.map((item) => (
-                  <option key={item.code} value={item.code}>
-                    {item.code}
+                  <option key={item.id??'activity:intercontract'} value={item.id??'activity:intercontract'}>
+                    {item.code} · {item.name}
                   </option>
                 ))}
               </select>
@@ -2147,46 +1763,26 @@ function WeeklyTimeModal({
                 className={`${hrInputClassName} mt-1 w-full bg-slate-50`}
               />
             </label>
-            <label>
-              <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                Semaine du
-              </span>
-              <input
-                type="date"
-                value={weekStart}
-                onChange={(event) => changeWeek(event.target.value)}
-                className={`${hrInputClassName} mt-1 w-full`}
-              />
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <HrInfo
-                label="Mois"
-                value={getFrenchMonth(weekStart)}
-                accent="sky"
-              />
-              <HrInfo
-                label="Semaine"
-                value={`S${getWeekNumber(weekStart)}`}
-                accent="indigo"
-              />
+            <div className="min-w-0">
+              <label htmlFor={formId+'-week'} className="text-xs font-bold text-slate-600 dark:text-slate-300">Semaine du</label>
+              <div className="mt-1 flex min-w-0 items-center gap-1">
+                <P6Button aria-label="Semaine précédente" onClick={()=>{const day=dateAtNoon(weekStart);day.setDate(day.getDate()-7);void changeWeek(toIsoDate(day));}}><ChevronLeft className="h-4 w-4"/></P6Button>
+                <span className="min-w-0 flex-1"><P6DateInput id={formId+'-week'}  aria-label="Semaine du" value={weekStart} onValueChange={value=>void changeWeek(value)} className={`${hrInputClassName} min-w-0 w-full`}/></span>
+                <P6Button aria-label="Semaine suivante" onClick={()=>{const day=dateAtNoon(weekStart);day.setDate(day.getDate()+7);void changeWeek(toIsoDate(day));}}><ChevronRight className="h-4 w-4"/></P6Button>
+              </div>
             </div>
+            <div className="sm:col-span-2"><P6PropertyGrid columns={4} items={[{label:'Mois de début',value:<span className="whitespace-nowrap">{getFrenchMonth(weekStart)} {weekStart.slice(0,4)}</span>},{label:'Semaine ISO',value:'S'+getWeekNumber(weekStart)},{label:'Unité Temps',value:'Heures'},{label:'Période',value:formatDate(weekStart)+' – '+formatDate(weekDates(weekStart)[6])}]}/></div>
           </div>
-          {!employee?.loaded_hourly_cost && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700 dark:border-rose-900 dark:bg-rose-900/20 dark:text-rose-300">
-              Le coût horaire chargé est absent de la fiche Ressources. Les
-              heures seront enregistrées, mais les coûts resteront en anomalie
-              jusqu’à correction de la ressource.
-            </div>
-          )}
-          <div className="max-h-[360px] overflow-auto rounded-2xl border border-slate-200 dark:border-slate-600">
-            <table className="min-w-[1500px] w-full border-separate border-spacing-0 bg-white text-xs dark:bg-slate-700">
-              <thead className="sticky top-0 z-20 bg-slate-50 uppercase tracking-wide text-slate-500 dark:bg-slate-600 dark:text-slate-200">
+          {!isIc&&project&&<P6Accordion title="Options achats et frais" open={costOptionsOpen} onOpenChange={setCostOptionsOpen}><label className="grid gap-2 text-xs sm:grid-cols-[auto_minmax(0,18rem)] sm:items-center">Devise des nouveaux achats/frais<select value={newMoneyCurrency} onChange={event=>setNewMoneyCurrency(event.target.value)} className={hrSelectClassName}><option value="">Non renseignée</option>{p6CurrencyOptions('').map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label><p className="mt-2 text-xs text-slate-500">Les devises déjà enregistrées sont conservées dans le détail. Le coût du travail vient uniquement du contrat daté.</p></P6Accordion>}
+          {project&&lines.some(line=>resourceContractAt(employee??{id:''},line.date,data.capacitySources.contracts)?.loaded_hourly_cost==null)&&<p role="status" className="text-xs text-slate-600 dark:text-slate-300">Coût source non renseigné pour toute la période. Les heures restent saisissables ; aucun zéro ne remplace le coût absent.</p>}
+          {!project?<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">Le projet sélectionné n’est plus accessible. Votre choix est conservé ; aucune activité ne le remplace. Choisissez un projet autorisé.</p>:projectClosed?<p role="status" className="text-sm">Ce projet est clos ou archivé. Sa sélection est conservée, mais aucune nouvelle saisie n’est permise.</p>:project.id&&lines.some(line=>unplanned(line.date))&&<p role="status" className="text-xs text-amber-800 dark:text-amber-200">Aucune affectation applicable sur certaines journées : justification requise par journée, puis validation indépendante. Le projet reste sélectionné sans droit supplémentaire.</p>}
+          <div className="max-h-[360px] overflow-auto rounded-2xl border border-slate-200 dark:border-slate-700">
+            <table aria-label="Saisie hebdomadaire en heures" className="min-w-[1200px] w-full border-separate border-spacing-0 bg-white text-xs dark:bg-slate-900">
+              <thead className="sticky top-0 z-20 bg-slate-50 uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-200">
                 <tr>
                   {[
                     "Jour",
                     "Date",
-                    "Mois",
-                    "Semaine",
                     "Indisponibilité",
                     "AVV",
                     "Management",
@@ -2194,8 +1790,8 @@ function WeeklyTimeModal({
                     "Reprise",
                     "Formation",
                     "IC",
-                    "Achat €",
-                    "Frais €",
+                    "Achats (montant)",
+                    "Frais (montant)",
                     "Total",
                     "Commentaires",
                   ].map((label, columnIndex) => (
@@ -2222,14 +1818,17 @@ function WeeklyTimeModal({
                   ].reduce((sum, value) => sum + Number(value || 0), 0);
                   const field = (key: keyof WeekLine, disabled = false) => (
                     <input
+                      aria-label={`${({avv:"AVV (h)",management:"Management (h)",production:"Production (h)",rework:"Reprise (h)",training:"Formation (h)",intercontract:"Intercontrat (h)",purchase:"Achats (montant)",expense:"Frais (montant)",comments:"Commentaire",date:"Date"})[key]} ${line.date}`}
                       type="number"
-                      step="0.25"
+                      min="0"
+                      max={key==='purchase'||key==='expense'?undefined:24}
+                      step={key==='purchase'||key==='expense'?'0.01':'0.25'}
                       value={line[key]}
                       onChange={(event) =>
                         updateLine(index, key, event.target.value)
                       }
                       disabled={Boolean(lock) || disabled}
-                      className={`${hrInputClassName} w-20 text-right disabled:bg-slate-100 disabled:text-slate-400`}
+                      className={`${hrInputClassName} min-w-20 w-20 text-right disabled:bg-slate-100 disabled:text-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-400`}
                     />
                   );
                   return (
@@ -2241,50 +1840,46 @@ function WeeklyTimeModal({
                           : "hover:bg-indigo-50/40 dark:hover:bg-indigo-900/20"
                       }
                     >
-                      <td className="sticky left-0 z-10 border-b border-slate-100 bg-inherit px-3 py-3 font-black dark:border-slate-600">
+                      <td className="sticky left-0 z-10 border-b border-slate-100 bg-inherit px-3 py-3 font-semibold dark:border-slate-700">
                         {getDayName(line.date)}
                       </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
+                      <td className="whitespace-nowrap border-b border-slate-100 px-3 py-2 dark:border-slate-700">
                         {formatDate(line.date)}
                       </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
-                        {getFrenchMonth(line.date)}
+                      <td className="border-b border-slate-100 px-3 py-3 font-bold dark:border-slate-700">
+                        {lock?.label || (unplanned(line.date)?'Hors affectation · justification requise':employee&&resourceCapacity(employee,line.date,line.date,data.capacitySources).capacity!==null?'Aucun blocage connu':'Capacité non renseignée')}
                       </td>
-                      <td className="border-b border-slate-100 px-3 py-3 dark:border-slate-600">
-                        S{getWeekNumber(line.date)}
-                      </td>
-                      <td className="border-b border-slate-100 px-3 py-3 font-bold dark:border-slate-600">
-                        {lock?.label || "Disponible"}
-                      </td>
-                      <td className="border-b border-slate-100 p-2 dark:border-slate-600">
+                      <td className="border-b border-slate-100 p-2 dark:border-slate-700">
                         {field("avv", disabledProject)}
                       </td>
-                      <td className="border-b border-slate-100 p-2 dark:border-slate-600">
+                      <td className="border-b border-slate-100 p-2 dark:border-slate-700">
                         {field("management", disabledProject)}
                       </td>
-                      <td className="border-b border-slate-100 p-2 dark:border-slate-600">
+                      <td className="border-b border-slate-100 p-2 dark:border-slate-700">
                         {field("production", disabledProject)}
                       </td>
-                      <td className="border-b border-slate-100 p-2 dark:border-slate-600">
+                      <td className="border-b border-slate-100 p-2 dark:border-slate-700">
                         {field("rework", disabledProject)}
                       </td>
-                      <td className="border-b border-slate-100 p-2 dark:border-slate-600">
+                      <td className="border-b border-slate-100 p-2 dark:border-slate-700">
                         {field("training", disabledProject)}
                       </td>
-                      <td className="border-b border-slate-100 p-2 dark:border-slate-600">
+                      <td className="border-b border-slate-100 p-2 dark:border-slate-700">
                         {field("intercontract", !isIc)}
                       </td>
-                      <td className="border-b border-slate-100 p-2 dark:border-slate-600">
+                      <td className="border-b border-slate-100 p-2 dark:border-slate-700">
                         {field("purchase", disabledProject)}
                       </td>
-                      <td className="border-b border-slate-100 p-2 dark:border-slate-600">
+                      <td className="border-b border-slate-100 p-2 dark:border-slate-700">
                         {field("expense", disabledProject)}
                       </td>
-                      <td className="border-b border-slate-100 px-3 py-3 font-black text-indigo-700 dark:border-slate-600 dark:text-indigo-300">
-                        {formatHours(lock ? 0 : total)}
+                      <td className="border-b border-slate-100 px-3 py-3 font-semibold text-indigo-700 dark:border-slate-700 dark:text-indigo-300">
+                        {formatHours(total)}
                       </td>
-                      <td className="border-b border-slate-100 p-2 dark:border-slate-600">
+                      <td className="border-b border-slate-100 p-2 dark:border-slate-700">
                         <input
+                          aria-label={`Commentaire ${line.date}`}
+                          required={requiresJustification(line)}
                           value={line.comments}
                           onChange={(event) =>
                             updateLine(index, "comments", event.target.value)
@@ -2299,34 +1894,11 @@ function WeeklyTimeModal({
               </tbody>
             </table>
           </div>
-          <div className="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex h-10 items-center rounded-xl border border-slate-200 px-4 text-sm font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300"
-            >
-              Quitter
-            </button>
-            <button
-              type="button"
-              onClick={() => void save(false)}
-              disabled={saving || !project}
-              className="inline-flex h-10 items-center rounded-xl border border-indigo-200 bg-white px-4 text-sm font-bold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
-            >
-              Enregistrer et semaine suivante
-            </button>
-            <button
-              type="button"
-              onClick={() => void save(true)}
-              disabled={saving || !project}
-              className="inline-flex h-10 items-center rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
-            >
-              Enregistrer et fermer
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+          {saveError&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{saveError}</p>}
+       </fieldset>
+       <P6FormFooter formId={formId} onCancel={()=>void canDiscard().then(allowed=>{if(allowed)onClose();})} busy={saving} disabled={!employee||!project||projectClosed||committed||!dirty} disabledReason={committed?'Rechargez la période enregistrée.':!dirty?'Aucune modification à enregistrer.':'Sélectionnez une ressource et une activité autorisées.'} saveLabel="Enregistrer et fermer" secondaryActions={<P6Button type="submit" form={formId} name="action" value="next" disabled={saving||committed||!employee||!project||!dirty}>Enregistrer et semaine suivante</P6Button>}/>
+      </form>
+    </P6Drawer>{confirmation}</>
   );
 }
 
@@ -2336,35 +1908,39 @@ function ValidationsPanel({
   onApprove,
   onReject,
   loading,
+  selfEmployeeId,
+  canDecide,
 }: {
   summaries: ProjectSummary[];
+  selfEmployeeId:string|null;
+  canDecide:boolean;
   onView: (summary: ProjectSummary) => void;
   onApprove: (summary: ProjectSummary) => void;
   onReject: (summary: ProjectSummary, comment: string) => void;
   loading: boolean;
 }) {
-  const [view, setView] = useState<ViewMode>("cards");
   const [rejecting, setRejecting] = useState<ProjectSummary | null>(null);
   const [rejectionComment, setRejectionComment] = useState("");
-  const pending = summaries.filter((summary) =>
-    summary.detailRows.some(
-      (row) =>
-        !isArchived(row) &&
-        ["submitted", "draft"].includes(
-          String(row.validation_manager_status || row.status),
-        ),
-    ),
-  );
-
+  const pending = summaries.flatMap(summary=>{
+    const detailRows=summary.detailRows.filter(resourceTimeIsSubmitted);
+    if(!detailRows.length)return [];
+    const dates=detailRows.map(row=>row.activity_date).sort();
+    return [{...summary,detailRows,firstDate:dates[0],lastDate:dates[dates.length-1],
+      timeResourcesCount:new Set(detailRows.flatMap(row=>row.employee_id?[row.employee_id]:[])).size}];
+  });
+  const canApply=(summary:ProjectSummary,decision:'approved'|'rejected')=>{
+    const count=resourceTimeDecisionRows(summary.detailRows,decision,selfEmployeeId).length;
+    return canDecide&&count>0&&count<=timeValidationBatchLimit;
+  };
   const decisions = (summary: ProjectSummary) => (
     <details
       className="relative inline-flex"
       onClick={(event) => event.stopPropagation()}
     >
-      <summary className="inline-flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 [&::-webkit-details-marker]:hidden">
+      <summary aria-label={`Décisions de validation ${summary.project_designation}`} className="inline-flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 [&::-webkit-details-marker]:hidden">
         <MoreHorizontal className="h-3.5 w-3.5" />
       </summary>
-      <div className="absolute right-0 top-10 z-40 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-600 dark:bg-slate-700">
+      <div className="absolute right-0 top-10 z-40 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
         <button
           type="button"
           onClick={() => onView(summary)}
@@ -2375,7 +1951,8 @@ function ValidationsPanel({
         </button>
         <button
           type="button"
-          disabled={loading}
+          disabled={loading||!canApply(summary,'approved')}
+          title={canApply(summary,'approved')?undefined:'Aucune ligne approuvable ou lot supérieur à 62 lignes.'}
           onClick={() => onApprove(summary)}
           className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-bold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-900/30"
         >
@@ -2384,7 +1961,8 @@ function ValidationsPanel({
         </button>
         <button
           type="button"
-          disabled={loading}
+          disabled={loading||!canApply(summary,'rejected')}
+          title={canApply(summary,'rejected')?undefined:'Aucune ligne refusable ou lot supérieur à 62 lignes.'}
           onClick={() => {
             setRejecting(summary);
             setRejectionComment("");
@@ -2398,192 +1976,22 @@ function ValidationsPanel({
     </details>
   );
 
-  return (
-    <HrSectionCard
-      icon={CheckCircle2}
-      title="Validations N+1"
-      description="Le manager valide ou refuse les pointages soumis, au plus tard dans la semaine suivant la clôture mensuelle."
-      right={
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
-          <button
-            type="button"
-            onClick={() => setView("cards")}
-            className={`rounded-lg px-3 py-1.5 text-xs font-bold ${view === "cards" ? "bg-indigo-600 text-white" : "text-slate-500"}`}
-          >
-            Cartes
-          </button>
-          <button
-            type="button"
-            onClick={() => setView("table")}
-            className={`rounded-lg px-3 py-1.5 text-xs font-bold ${view === "table" ? "bg-indigo-600 text-white" : "text-slate-500"}`}
-          >
-            Tableau
-          </button>
-        </div>
-      }
-    >
-      {pending.length === 0 ? (
-        <div className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300">
-          Aucun pointage en attente de validation.
-        </div>
-      ) : view === "cards" ? (
-        <div className="grid gap-4 xl:grid-cols-2">
-          {pending.map((summary) => {
-            const totals = projectTotals(summary);
-            return (
-              <article
-                key={summary.project_number}
-                onClick={() => onView(summary)}
-                className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:bg-indigo-50/25 hover:shadow-md dark:border-slate-600 dark:bg-slate-700/70"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="truncate text-sm font-black text-slate-950 dark:text-white">
-                      {summary.project_number} · {summary.project_designation}
-                    </h3>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">
-                      {formatDate(summary.firstDate)} →{" "}
-                      {formatDate(summary.lastDate)} · {summary.resourcesCount}{" "}
-                      ressource(s)
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <HrStatusBadge status="submitted" label="À valider" />
-                    {decisions(summary)}
-                  </div>
-                </div>
-                <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                  <HrInfo
-                    label="Heures soumises"
-                    value={formatHours(totals.hours)}
-                    accent="indigo"
-                  />
-                  <HrInfo
-                    label="Coûts"
-                    value={
-                      totals.missingCosts
-                        ? "Coût incomplet"
-                        : formatCurrency(totals.cost)
-                    }
-                    accent={totals.missingCosts ? "rose" : "emerald"}
-                  />
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="max-h-[360px] overflow-auto rounded-2xl border border-slate-200 dark:border-slate-600">
-          <table className="min-w-[1180px] w-full border-separate border-spacing-0 bg-white text-sm dark:bg-slate-700">
-            <thead className="sticky top-0 z-20 bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-600 dark:text-slate-200">
-              <tr>
-                {[
-                  "Projet",
-                  "Période",
-                  "Ressources",
-                  "Heures soumises",
-                  "Coûts",
-                  "Statut",
-                  "Décision",
-                ].map((label, index) => (
-                  <th
-                    key={label}
-                    className={`${index === 0 ? "sticky left-0 z-30" : ""} whitespace-nowrap border-b border-slate-200 bg-inherit px-4 py-3 text-left`}
-                  >
-                    {label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {pending.map((summary) => {
-                const totals = projectTotals(summary);
-                return (
-                  <tr
-                    key={summary.project_number}
-                    onClick={() => onView(summary)}
-                    className="cursor-pointer hover:bg-indigo-50/40 dark:hover:bg-indigo-900/20"
-                  >
-                    <td className="sticky left-0 z-10 border-b border-slate-100 bg-white px-4 py-3 font-black dark:border-slate-600 dark:bg-slate-700">
-                      {summary.project_number} · {summary.project_designation}
-                    </td>
-                    <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                      {formatDate(summary.firstDate)} →{" "}
-                      {formatDate(summary.lastDate)}
-                    </td>
-                    <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                      {summary.resourcesCount}
-                    </td>
-                    <td className="border-b border-slate-100 px-4 py-3 font-black text-indigo-700 dark:border-slate-600 dark:text-indigo-300">
-                      {formatHours(totals.hours)}
-                    </td>
-                    <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                      {totals.missingCosts ? (
-                        <span className="font-black text-rose-700">
-                          Coût incomplet
-                        </span>
-                      ) : (
-                        formatCurrency(totals.cost)
-                      )}
-                    </td>
-                    <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                      <HrStatusBadge status="submitted" label="À valider" />
-                    </td>
-                    <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                      {decisions(summary)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {rejecting && (
-        <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50/70 p-4 dark:border-rose-900/60 dark:bg-rose-950/20">
-          <p className="text-sm font-black text-rose-800 dark:text-rose-200">
-            Refuser les pointages · {rejecting.project_number}
-          </p>
-          <p className="mt-1 text-xs text-rose-700/80 dark:text-rose-300">
-            Le commentaire sera conservé sur chaque ligne refusée afin que la ressource sache précisément quoi corriger.
-          </p>
-          <textarea
-            value={rejectionComment}
-            onChange={(event) => setRejectionComment(event.target.value)}
-            placeholder="Motif du refus et correction attendue…"
-            className="mt-3 min-h-24 w-full rounded-xl border border-rose-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100 dark:border-rose-900/60 dark:bg-slate-700 dark:text-slate-100"
-          />
-          <div className="mt-3 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setRejecting(null);
-                setRejectionComment("");
-              }}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600"
-            >
-              Annuler
-            </button>
-            <button
-              type="button"
-              disabled={!rejectionComment.trim() || loading}
-              onClick={() => {
-                onReject(rejecting, rejectionComment.trim());
-                setRejecting(null);
-                setRejectionComment("");
-              }}
-              className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
-            >
-              Confirmer le refus
-            </button>
-          </div>
-        </div>
-      )}
-    </HrSectionCard>
-  );
+return <><ResourceDataTable label="Validations indépendantes des pointages" rows={pending} contextKey="rh-time-validations" onSelect={onView} emptyTitle="Aucun pointage à valider" emptyDescription="Aucune ligne en attente dans le périmètre accessible." columns={[
+ {key:'project',label:'Projet / activité',value:row=>row.project_designation,filter:{kind:'text'}},{key:'code',label:'Code',value:row=>row.project_number},
+ {key:'from',label:'Début',value:row=>row.firstDate,render:row=>formatDate(row.firstDate),filter:{kind:'date'}},{key:'to',label:'Fin',value:row=>row.lastDate,render:row=>formatDate(row.lastDate),filter:{kind:'date'}},
+ {key:'resourcesTime',label:'Ressources Temps',value:row=>row.timeResourcesCount,filter:{kind:'number'}},{key:'resources',label:'Ressources liées',value:row=>row.resourcesCount,filter:{kind:'number'}},{key:'hours',label:'Heures saisies',value:row=>projectTotals(row).hours,render:row=>formatHours(projectTotals(row).hours)},
+ {key:'cost',label:'Coût valorisé',value:()=>null,render:row=><TimeMoneyValue entries={row.detailRows}/>,cellClassName:'text-right tabular-nums',badge:false},
+ {key:'status',label:'État',value:()=> 'À valider',render:()=><HrStatusBadge status="submitted" label="À valider"/>}
+ ]} actions={decisions}
+ renderCard={row=><article className="space-y-3 rounded-lg border p-4"><div className="flex items-start justify-between gap-2"><h3 className="text-sm font-semibold">{row.project_number} · {row.project_designation}</h3>{decisions(row)}</div><p className="text-xs">{formatDate(row.firstDate)} → {formatDate(row.lastDate)} · {row.resourcesCount??"Non disponible"} ressources</p><p className="text-sm">{formatHours(projectTotals(row).hours)} · <TimeMoneyValue entries={row.detailRows}/></p><HrStatusBadge status="submitted" label="À valider"/></article>}
+ legend="La décision serveur exige une autorité habilitée et indépendante de la personne. Les heures approuvées sont immuables."
+ />
+ {rejecting&&<P6Drawer title={'Refuser les pointages · '+rejecting.project_number} subtitle="Le motif est conservé dans le workflow canonique." onClose={()=>setRejecting(null)} size="standard" footer={<><P6Button onClick={()=>setRejecting(null)}>Annuler</P6Button><P6Button variant="danger" disabled={!rejectionComment.trim()||loading||!canApply(rejecting,'rejected')} onClick={()=>{onReject(rejecting,rejectionComment.trim());setRejecting(null);setRejectionComment('');}}>Confirmer le refus</P6Button></>}><label className="block text-sm">Motif et correction attendue<textarea className={hrInputClassName+' mt-2 min-h-24 w-full'} value={rejectionComment} onChange={event=>setRejectionComment(event.target.value)}/></label></P6Drawer>}
+ </>;
 }
 
-function aggregateByMonth(entries: TimeEntry[]) {
+function aggregateByMonth(entries: TimeEntry[],money:MoneyValuationContext) {
+  const buckets=new Map<string,TimeEntry[]>();
   const map = new Map<string, AnyRow>();
   entries
     .filter((entry) => !isArchived(entry))
@@ -2610,9 +2018,9 @@ function aggregateByMonth(entries: TimeEntry[]) {
       row.ic += Number(entry.intercontract_hours || 0);
       row.purchase += Number(entry.purchase_cost || 0);
       row.expense += Number(entry.expense_cost || 0);
-      map.set(key, row);
+      map.set(key, row);buckets.set(key,[...(buckets.get(key)??[]),entry]);
     });
-  return Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key));
+  return Array.from(map.values()).map(row=>({...row,key:String(row.key),month:String(row.month),purchase:timeMoneyNumeric(valueTimeScope(buckets.get(row.key)??[],money,'purchase').total_amount),expense:timeMoneyNumeric(valueTimeScope(buckets.get(row.key)??[],money,'expense').total_amount)})).sort((a,b)=>a.key.localeCompare(b.key));
 }
 
 function GraphsPanel({
@@ -2622,13 +2030,14 @@ function GraphsPanel({
   entries: TimeEntry[];
   summaries: ProjectSummary[];
 }) {
-  const monthly = aggregateByMonth(entries);
+  const money=useTimeMoney(),valuation=valueTimeScope(entries,money),currency=money.reporting_currency??'';
+  const monthly = aggregateByMonth(entries,money);
   const projects = summaries.map((summary) => {
     const totals = projectTotals(summary);
     return {
-      name: summary.project_number,
+      name: summary.activity_type==='intercontract'?'Intercontrat (hors projet)':summary.project_designation||summary.project_number,
       hours: totals.hours,
-      cost: totals.cost,
+      cost: timeMoneyNumeric(valueTimeScope(summary.detailRows,money).total_amount),
       rework: totals.rework,
       training: totals.training,
       ic: totals.intercontract,
@@ -2684,13 +2093,13 @@ function GraphsPanel({
     { key: "rework", label: "Reprise", color: chartColors.red },
   ];
   return (
-    <div className="space-y-5">
+    <div className="space-y-5"><p role="status" className="text-xs text-amber-700 dark:text-amber-300">{valuation.status==='REPORTING_NOT_CONFIGURED'?'Devise de reporting non configurée':valuation.status!=='COMPLETE'?'Consolidation incomplète · '+valuation.converted_count+'/'+valuation.total_count+' montants valorisés':currency+' · devise de reporting'}</p>
       <HrSectionCard
         icon={BarChart3}
         title="Analyse décisionnelle"
         description="Lecture consolidée des heures, coûts, projets, intercontrat, reprises, formations, achats et frais."
         right={
-          <span className="whitespace-nowrap rounded-full border border-indigo-100 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm dark:border-indigo-900 dark:bg-slate-700 dark:text-indigo-300">
+          <span className="whitespace-nowrap rounded-full border border-indigo-100 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm dark:border-indigo-900 dark:bg-slate-900 dark:text-indigo-300">
             {entries.length} lignes
           </span>
         }
@@ -2700,7 +2109,7 @@ function GraphsPanel({
           être copiés ou agrandis comme sur Ressources.
         </p>
       </HrSectionCard>
-      <div className="grid gap-4 xl:grid-cols-2">
+      <P6ChartGrid>
         <HrChartCard
           title="Heures par projet"
           description="Volume total de pointages consolidé par numéro de projet."
@@ -2824,16 +2233,16 @@ function GraphsPanel({
         </HrChartCard>
         <HrChartCard
           title="Coûts par projet"
-          description="Coûts chargés calculés avec le coût horaire réel de Ressources."
+          description="Références de coût datées et figées dans les pointages, achats et frais recensés converties dans la devise de reporting selon la politique applicable ; distinctes du réel comptable."
           exportConfig={{
             type: "bar",
-            data: projects,
+            data: projects.map(row=>({name:row.name,cost:row.cost})),
             nameKey: "name",
             series: [{ key: "cost", label: "Coût", color: chartColors.indigo }],
-            unit: " €",
+            unit: currency||'devise de reporting non configurée',
           }}
         >
-          <ResponsiveContainer width="100%" height="100%">
+          {projects.some(row=>row.cost!==null)?<ResponsiveContainer width="100%" height="100%">
             <BarChart data={projects}>
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="name" />
@@ -2842,12 +2251,12 @@ function GraphsPanel({
               <Legend />
               <Bar
                 dataKey="cost"
-                name="Coût (€)"
+                name={currency?'Coût ('+currency+')':'Coût non disponible'}
                 fill={chartColors.indigo}
                 radius={[8, 8, 0, 0]}
               />
             </BarChart>
-          </ResponsiveContainer>
+          </ResponsiveContainer>:<P6EmptyState title="Valorisation indisponible" description={valuation.status==='REPORTING_NOT_CONFIGURED'?'Devise de reporting non configurée.':'Règle ou taux de conversion manquant. Consultez le détail des coûts.'}/>}
         </HrChartCard>
         <HrChartCard
           title="Reprises par projet"
@@ -2945,10 +2354,10 @@ function GraphsPanel({
               { key: "purchase", label: "Achats", color: chartColors.indigo },
               { key: "expense", label: "Frais", color: chartColors.amber },
             ],
-            unit: " €",
+            unit: currency||'devise de reporting non configurée',
           }}
         >
-          <ResponsiveContainer width="100%" height="100%">
+          {monthly.some(row=>row.purchase!==null||row.expense!==null)?<ResponsiveContainer width="100%" height="100%">
             <LineChart data={monthly}>
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="month" />
@@ -2970,75 +2379,27 @@ function GraphsPanel({
                 strokeWidth={3}
               />
             </LineChart>
-          </ResponsiveContainer>
+          </ResponsiveContainer>:<P6EmptyState title="Valorisation indisponible" description={valuation.status==='REPORTING_NOT_CONFIGURED'?'Devise de reporting non configurée.':'Règle ou taux de conversion manquant. Consultez le détail des coûts.'}/>}
         </HrChartCard>
-      </div>
+      </P6ChartGrid>
     </div>
   );
 }
 
-function DecisionPanel({
-  icon: Icon,
-  title,
-  accent,
-  children,
-}: {
-  icon: ComponentType<{ className?: string }>;
-  title: string;
-  accent: HrAccent;
-  children: ReactNode;
-}) {
-  const colors: Record<HrAccent, string> = {
-    indigo: "bg-indigo-100 text-indigo-700",
-    emerald: "bg-emerald-100 text-emerald-700",
-    amber: "bg-amber-100 text-amber-700",
-    rose: "bg-rose-100 text-rose-700",
-    sky: "bg-sky-100 text-sky-700",
-    slate: "bg-slate-100 text-slate-700",
-  };
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-600 dark:bg-slate-700/70">
-      <div className="flex items-center gap-3">
-        <div className={`rounded-xl p-2.5 ${colors[accent]}`}>
-          <Icon className="h-4 w-4" />
-        </div>
-        <div>
-          <h3 className="text-sm font-black text-slate-950 dark:text-white">
-            {title}
-          </h3>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">
-            Lecture synthétique du périmètre filtré.
-          </p>
-        </div>
-      </div>
-      <div className="mt-4 space-y-2">{children}</div>
-    </div>
-  );
-}
-function Insight({
+function AlertInsight({
   title,
   description,
-  level,
+  tone,
 }: {
   title: string;
   description: string;
-  level: "success" | "warning" | "danger" | "info";
+  tone: "success" | "warning" | "danger" | "info";
 }) {
-  const classes =
-    level === "success"
-      ? "border-emerald-100 bg-emerald-50 text-emerald-800"
-      : level === "danger"
-        ? "border-rose-100 bg-rose-50 text-rose-800"
-        : level === "warning"
-          ? "border-amber-100 bg-amber-50 text-amber-800"
-          : "border-indigo-100 bg-indigo-50 text-indigo-800";
   return (
-    <div className={`rounded-xl border px-3 py-2 ${classes}`}>
-      <p className="text-xs font-black">{title}</p>
-      <p className="mt-1 line-clamp-2 text-xs leading-5 opacity-85">
-        {description}
-      </p>
-    </div>
+    <article className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+      <P6SemanticBadge label={title} tone={tone} />
+      <p className="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">{description}</p>
+    </article>
   );
 }
 
@@ -3059,7 +2420,7 @@ function AlertsPanel({ entries }: { entries: TimeEntry[] }) {
         )
       )
         acc.pending += 1;
-      if (getHours(row) > 0 && getRate(row) <= 0) acc.missingCost += 1;
+      if (getHours(row) > 0 && (!Number.isFinite(getRate(row))||!row.cost_currency)) acc.missingCost += 1;
       return acc;
     },
     {
@@ -3081,54 +2442,56 @@ function AlertsPanel({ entries }: { entries: TimeEntry[] }) {
       title="Alertes qualité"
       description="Synthèse, alertes et recommandations pour sécuriser les clôtures, validations, coûts, absences et capacité."
     >
-      <div className="grid gap-4 xl:grid-cols-3">
-        <DecisionPanel icon={Gauge} title="Synthèse" accent="indigo">
-          <Insight
-            title="Heures exploitables"
-            description={`${formatHours(entries.reduce((sum, row) => sum + getHours(row), 0))} sont consolidées sur le périmètre.`}
-            level="info"
-          />
-          <Insight
-            title="Coûts fiables"
-            description={
-              totals.missingCost === 0
-                ? "Tous les coûts horaires nécessaires sont renseignés dans Ressources."
-                : `${totals.missingCost} ligne(s) ont un coût incomplet.`
-            }
-            level={totals.missingCost === 0 ? "success" : "danger"}
-          />
-        </DecisionPanel>
-        <DecisionPanel icon={AlertTriangle} title="Alertes" accent="rose">
-          <Insight
-            title="Validations N+1"
-            description={`${totals.pending} ligne(s) restent à valider ou à corriger.`}
-            level={totals.pending ? "warning" : "success"}
-          />
-          <Insight
-            title="Absences et jours fériés"
-            description="Les lignes concernées sont neutralisées dans le formulaire et affichées dans le détail projet."
-            level="info"
-          />
-        </DecisionPanel>
-        <DecisionPanel
-          icon={Lightbulb}
-          title="Recommandations"
-          accent="emerald"
-        >
-          <Insight
-            title="Clôture hebdomadaire"
-            description="Rappeler la saisie chaque fin de semaine et la finalisation au dernier jour du mois."
-            level="success"
-          />
-          <Insight
-            title="Pilotage capacity"
-            description="Analyser IC, reprises, formation et écarts de coûts avant arbitrage staffing."
-            level="info"
-          />
-        </DecisionPanel>
-      </div>
+      <GoldenAlertsShell>
+        <GoldenBlock className="h-full" semantic="alert-summary" icon={Gauge} title="Synthèse">
+          <div className="space-y-2">
+            <AlertInsight
+              title="Heures exploitables"
+              description={`${formatHours(entries.reduce((sum, row) => sum + getHours(row), 0))} sont consolidées sur le périmètre.`}
+              tone="info"
+            />
+            <AlertInsight
+              title="Coûts fiables"
+              description={
+                totals.missingCost === 0
+                  ? "Tous les coûts horaires nécessaires sont renseignés dans Ressources."
+                  : `${totals.missingCost} ligne(s) ont un coût incomplet.`
+              }
+              tone={totals.missingCost === 0 ? "success" : "danger"}
+            />
+          </div>
+        </GoldenBlock>
+        <GoldenBlock className="h-full" semantic="alert" icon={AlertTriangle} title="Alertes">
+          <div className="space-y-2">
+            <AlertInsight
+              title="Validations N+1"
+              description={`${totals.pending} ligne(s) restent à valider ou à corriger.`}
+              tone={totals.pending ? "warning" : "success"}
+            />
+            <AlertInsight
+              title="Absences et jours fériés"
+              description="Les lignes concernées sont neutralisées dans le formulaire et affichées dans le détail projet."
+              tone="info"
+            />
+          </div>
+        </GoldenBlock>
+        <GoldenBlock className="h-full" semantic="recommendation" icon={Lightbulb} title="Recommandations">
+          <div className="space-y-2">
+            <AlertInsight
+              title="Clôture hebdomadaire"
+              description="Rappeler la saisie chaque fin de semaine et la finalisation au dernier jour du mois."
+              tone="success"
+            />
+            <AlertInsight
+              title="Pilotage de la capacité"
+              description="Analyser IC, reprises, formation et écarts de coûts avant arbitrage staffing."
+              tone="info"
+            />
+          </div>
+        </GoldenBlock>
+      </GoldenAlertsShell>
       <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <HrMetricCard
+        <HrMetricCard meaning="context"
           icon={BriefcaseBusiness}
           label="AVV"
           value={formatHours(totals.avv)}
@@ -3173,14 +2536,14 @@ function AlertsPanel({ entries }: { entries: TimeEntry[] }) {
         <HrMetricCard
           icon={Archive}
           label="Achats"
-          value={formatCurrency(totals.purchase)}
+          value={<TimeMoneyValue entries={entries} kind="purchase"/>}
           description="Achats déclarés sur projets."
           accent="indigo"
         />
         <HrMetricCard
           icon={Gauge}
           label="Frais"
-          value={formatCurrency(totals.expense)}
+          value={<TimeMoneyValue entries={entries} kind="expense"/>}
           description="Frais professionnels déclarés."
           accent="amber"
         />
@@ -3190,6 +2553,8 @@ function AlertsPanel({ entries }: { entries: TimeEntry[] }) {
 }
 
 type ResourceProjectSummary = {
+  sourceEntries:TimeEntry[];
+  moneyParts:ResourceMoneyPart[];purchaseParts:ResourceMoneyPart[];expenseParts:ResourceMoneyPart[];
   key: string;
   employee_id: string;
   employee_number?: string | null;
@@ -3213,9 +2578,10 @@ function buildResourceProjectSummaries(entries: TimeEntry[]) {
   entries
     .filter((row) => !isArchived(row) && !row.is_availability_row)
     .forEach((row) => {
-      const key = `${row.employee_id}:${row.project_number}`;
+      const key = `${row.employee_id}:${resourceTimeProjectKey(row)}`;
       const current = grouped.get(key) || {
         key,
+        sourceEntries:[] as TimeEntry[],
         employee_id: row.employee_id,
         employee_number: row.employee_number,
         full_name: row.full_name,
@@ -3231,6 +2597,7 @@ function buildResourceProjectSummaries(entries: TimeEntry[]) {
         expense: 0,
         totalHours: 0,
         totalCost: 0,
+        moneyParts:[] as ResourceMoneyPart[],purchaseParts:[] as ResourceMoneyPart[],expenseParts:[] as ResourceMoneyPart[],
       };
       current.avv += Number(row.avv_hours || 0);
       current.management += Number(row.management_hours || 0);
@@ -3241,7 +2608,9 @@ function buildResourceProjectSummaries(entries: TimeEntry[]) {
       current.purchase += Number(row.purchase_cost || 0);
       current.expense += Number(row.expense_cost || 0);
       current.totalHours += getHours(row);
-      current.totalCost += getCost(row);
+      current.sourceEntries.push(row);
+      current.moneyParts.push(...resourceTimeMoneyParts(row));current.purchaseParts.push(...resourceTimeMoneyParts(row,'purchase'));current.expenseParts.push(...resourceTimeMoneyParts(row,'expense'));
+      current.totalCost=resourceMoneySummary(current.moneyParts).single?.amount??NaN;
       grouped.set(key, current);
     });
   return Array.from(grouped.values()).sort(
@@ -3251,7 +2620,7 @@ function buildResourceProjectSummaries(entries: TimeEntry[]) {
   );
 }
 
-const resourceSummaryExportColumns: ExportColumn<ResourceProjectSummary>[] = [
+const resourceSummaryExportColumns: (ExportColumn<ResourceProjectSummary>&{render?:(row:ResourceProjectSummary)=>ReactNode})[] = [
   { key: "resource", label: "Ressource", value: (row) => row.full_name },
   {
     key: "employee_number",
@@ -3290,8 +2659,8 @@ const resourceSummaryExportColumns: ExportColumn<ResourceProjectSummary>[] = [
     label: "Intercontrat (h)",
     value: (row) => row.intercontract,
   },
-  { key: "purchase", label: "Achats (€)", value: (row) => row.purchase },
-  { key: "expense", label: "Frais (€)", value: (row) => row.expense },
+  { key: "purchase", label: "Achats valorisés", value: () => null, render:(row:ResourceProjectSummary)=><TimeMoneyValue entries={row.sourceEntries} kind="purchase"/> },
+  { key: "expense", label: "Frais valorisés", value: () => null, render:(row:ResourceProjectSummary)=><TimeMoneyValue entries={row.sourceEntries} kind="expense"/> },
   {
     key: "total_hours",
     label: "Total heures",
@@ -3299,13 +2668,16 @@ const resourceSummaryExportColumns: ExportColumn<ResourceProjectSummary>[] = [
   },
   {
     key: "total_cost",
-    label: "Total coûts (€)",
-    value: (row) => row.totalCost,
+    label: "Coût valorisé",
+    value: () => null,
+    render:(row:ResourceProjectSummary)=><TimeMoneyValue entries={row.sourceEntries}/>,
   },
 ];
 
 function TimeSummariesPanel({ entries }: { entries: TimeEntry[] }) {
-  const [view, setView] = useState<ViewMode>("cards");
+ const money=useTimeMoney();
+
+  const [selected,setSelected]=useState<string|null>(null);
   const rows = buildResourceProjectSummaries(entries);
   const resources = Array.from(
     rows.reduce((map, row) => {
@@ -3321,155 +2693,24 @@ function TimeSummariesPanel({ entries }: { entries: TimeEntry[] }) {
     }, new Map<string, { employee_id: string; full_name: string; employee_number?: string | null; rows: ResourceProjectSummary[] }>())
       .values(),
   );
-  return (
-    <HrSectionCard
-      icon={Users}
-      title="Synthèse par ressource et projet"
-      description="Consolidation croisée des rubriques, heures et coûts pour contrôler charge, contribution et rentabilité."
-      right={
-        <div className="flex items-center gap-2">
-          <DataExportMenu
-            data={rows}
-            columns={resourceSummaryExportColumns}
-            fileName="rh_synthese_pointages_ressources_projets"
-            sheetName="Synthèse pointages"
-            disabled={rows.length === 0}
-          />
-          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
-            <button
-              type="button"
-              onClick={() => setView("cards")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold ${view === "cards" ? "bg-indigo-600 text-white" : "text-slate-500"}`}
-            >
-              Cartes
-            </button>
-            <button
-              type="button"
-              onClick={() => setView("table")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold ${view === "table" ? "bg-indigo-600 text-white" : "text-slate-500"}`}
-            >
-              Tableau
-            </button>
-          </div>
-        </div>
-      }
-    >
-      {view === "cards" ? (
-        <div className="grid gap-4 xl:grid-cols-2">
-          {resources.map((resource) => {
-            const totalHours = resource.rows.reduce(
-              (sum, row) => sum + row.totalHours,
-              0,
-            );
-            const totalCost = resource.rows.reduce(
-              (sum, row) => sum + row.totalCost,
-              0,
-            );
-            return (
-              <article
-                key={resource.employee_id}
-                className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-indigo-200 hover:shadow-md dark:border-slate-600 dark:bg-slate-700/70"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-black text-slate-950 dark:text-white">
-                      {resource.full_name}
-                    </h3>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">
-                      {resource.employee_number || "Matricule non renseigné"} · {resource.rows.length} projet(s)
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap justify-end gap-1.5">
-                    <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-[10px] font-black text-indigo-700">
-                      {formatHours(totalHours)}
-                    </span>
-                    <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-black text-emerald-700">
-                      {formatCurrency(totalCost)}
-                    </span>
-                  </div>
-                </div>
-                <div className="mt-4 space-y-2">
-                  {resource.rows.map((row) => (
-                    <div
-                      key={row.key}
-                      className="grid gap-2 rounded-xl border border-slate-100 bg-gradient-to-r from-sky-50/60 via-white to-indigo-50/50 p-3 sm:grid-cols-[1fr_auto_auto] dark:border-slate-600 dark:from-sky-900/20 dark:via-slate-700 dark:to-indigo-900/20"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-black text-slate-900 dark:text-white">
-                          {row.project_number} · {row.project_designation}
-                        </p>
-                        <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-300">
-                          AVV {formatHours(row.avv)} · Management {formatHours(row.management)} · Production {formatHours(row.production)} · Formation {formatHours(row.training)}
-                        </p>
-                      </div>
-                      <span className="text-xs font-black text-indigo-700 dark:text-indigo-300">
-                        {formatHours(row.totalHours)}
-                      </span>
-                      <span className="text-xs font-black text-emerald-700 dark:text-emerald-300">
-                        {formatCurrency(row.totalCost)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="max-h-[360px] overflow-auto rounded-2xl border border-slate-200 dark:border-slate-600">
-          <table className="min-w-[1900px] w-full border-separate border-spacing-0 bg-white text-sm dark:bg-slate-700">
-            <thead className="sticky top-0 z-20 bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-600 dark:text-slate-200">
-              <tr>
-                {[
-                  "Ressource",
-                  "N° projet",
-                  "Nom du projet",
-                  "AVV (h)",
-                  "Management (h)",
-                  "Production (h)",
-                  "Reprise (h)",
-                  "Formation (h)",
-                  "Intercontrat (h)",
-                  "Achats (€)",
-                  "Frais (€)",
-                  "Total heures",
-                  "Total coûts (€)",
-                ].map((label, index) => (
-                  <th
-                    key={label}
-                    className={`${index === 0 ? "sticky left-0 z-30" : ""} whitespace-nowrap border-b border-slate-200 bg-inherit px-4 py-3 text-left`}
-                  >
-                    {label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.key} className="hover:bg-indigo-50/40 dark:hover:bg-indigo-900/20">
-                  <td className="sticky left-0 z-10 border-b border-slate-100 bg-white px-4 py-3 font-black dark:border-slate-600 dark:bg-slate-700">
-                    {row.full_name}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 font-bold dark:border-slate-600">{row.project_number}</td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">{row.project_designation}</td>
-                  {[row.avv, row.management, row.production, row.rework, row.training, row.intercontract].map((value, index) => (
-                    <td key={index} className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">{formatHours(value)}</td>
-                  ))}
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">{formatCurrency(row.purchase)}</td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">{formatCurrency(row.expense)}</td>
-                  <td className="border-b border-slate-100 px-4 py-3 font-black text-indigo-700 dark:border-slate-600 dark:text-indigo-300">{formatHours(row.totalHours)}</td>
-                  <td className="border-b border-slate-100 px-4 py-3 font-black text-emerald-700 dark:border-slate-600 dark:text-emerald-300">{formatCurrency(row.totalCost)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </HrSectionCard>
-  );
+const consolidated=resources.map(resource=>({...resource,id:resource.employee_id,totalHours:resource.rows.reduce((sum,row)=>sum+row.totalHours,0),money:resourceMoneySummary(resource.rows.flatMap(row=>row.moneyParts)),sourceEntries:resource.rows.flatMap(row=>row.sourceEntries)}));
+ const current=consolidated.find(resource=>resource.id===selected);
+ return <><ResourceDataTable label="Synthèse Temps par ressource" rows={consolidated} contextKey="rh-time-resource-summary" onSelect={row=>setSelected(row.id)} columns={[
+ {key:'resource',label:'Ressource',value:row=>row.full_name,filter:{kind:'text'}},{key:'number',label:'Matricule',value:row=>row.employee_number},
+ {key:'projects',label:'Projets / activités',value:row=>row.rows.length,filter:{kind:'number'}},{key:'hours',label:'Heures saisies',value:row=>row.totalHours,render:row=>formatHours(row.totalHours),filter:{kind:'number'}},
+ {key:'cost',label:'Coût valorisé'+(money.reporting_currency?' ('+money.reporting_currency+')':''),value:row=>timeMoneyNumeric(valueTimeScope(row.sourceEntries,money).total_amount),render:row=><TimeMoneyValue entries={row.sourceEntries}/>,filter:{kind:'number'},cellClassName:'text-right tabular-nums',badge:false}
+ ]} actions={row=><P6ActionMenu label={row.full_name} onView={()=>setSelected(row.id)}/>}
+ renderCard={row=><article className="space-y-3 rounded-lg border p-4"><h3 className="text-sm font-semibold">{row.full_name}</h3><p className="text-xs">{row.employee_number||'Matricule non renseigné'} · {row.rows.length} projets / activités</p><dl className="grid grid-cols-2 gap-3 text-xs"><div><dt>Heures saisies</dt><dd className="mt-1 font-medium">{formatHours(row.totalHours)}</dd></div><div><dt>Coûts de référence</dt><dd className="mt-1 font-medium"><TimeMoneyValue entries={row.sourceEntries}/></dd></div></dl><P6Button onClick={()=>setSelected(row.id)}>Voir les projets et rubriques</P6Button></article>}
+ legend="Consolidation des saisies par identifiants canoniques. Les rubriques et chaque projet restent accessibles dans le détail ; le réel approuvé est une mesure distincte."
+ />
+ {current&&<P6Drawer title={'Temps · '+current.full_name} subtitle={current.employee_number??'Ressource canonique'} onClose={()=>setSelected(null)} size="xl" expandable><ResourceDataTable<ResourceProjectSummary & {id:string}> label="Projets et rubriques de la ressource" rows={current.rows.map(row=>({...row,id:row.key}))} columns={resourceSummaryExportColumns.map(column=>({...column,value:row=>{if(['purchase','expense','total_cost'].includes(column.key))return timeMoneyNumeric(valueTimeScope(row.sourceEntries,money,column.key==='purchase'?'purchase':column.key==='expense'?'expense':'total').total_amount);const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:'rh_temps_ressource_projet'}} contextKey="rh-time-resource-projects"/></P6Drawer>}
+ </>;
 }
 
 const exportColumns: ExportColumn<TimeEntry>[] = [
+  {key:'cost_currency',label:'Devise coût de travail',value:row=>row.cost_currency??null},
+  {key:'purchase_currency',label:'Devise achats',value:row=>row.purchase_currency??null},
+  {key:'expense_currency',label:'Devise frais',value:row=>row.expense_currency??null},
   {
     key: "project_number",
     label: "N° projet",
@@ -3501,7 +2742,7 @@ const exportColumns: ExportColumn<TimeEntry>[] = [
   {
     key: "hourly_cost",
     label: "Coût horaire chargé",
-    value: (row) => getRate(row) || "MANQUANT",
+    value: (row) => Number.isFinite(getRate(row)) ? getRate(row) : "MANQUANT",
   },
   {
     key: "absence",
@@ -3536,47 +2777,48 @@ const exportColumns: ExportColumn<TimeEntry>[] = [
   },
   {
     key: "avv_cost",
-    label: "AVV (€)",
+    label: "AVV",
     value: (row) => rubricCost(row, "avv_cost", "avv_hours"),
   },
   {
     key: "management_cost",
-    label: "Management (€)",
+    label: "Management",
     value: (row) => rubricCost(row, "management_cost", "management_hours"),
   },
   {
     key: "production_cost",
-    label: "Production (€)",
+    label: "Production",
     value: (row) => rubricCost(row, "production_cost", "production_hours"),
   },
   {
     key: "rework_cost",
-    label: "Reprise (€)",
+    label: "Reprise",
     value: (row) => rubricCost(row, "rework_cost", "rework_hours"),
   },
   {
     key: "training_cost",
-    label: "Formation (€)",
+    label: "Formation",
     value: (row) => rubricCost(row, "training_cost", "training_hours"),
   },
   {
     key: "intercontract_cost",
-    label: "Intercontrat (€)",
+    label: "Intercontrat",
     value: (row) =>
       rubricCost(row, "intercontract_cost", "intercontract_hours"),
   },
   {
     key: "purchase_cost",
-    label: "Achat (€)",
+    label: "Achat",
     value: (row) => row.purchase_cost,
   },
-  { key: "expense_cost", label: "Frais (€)", value: (row) => row.expense_cost },
+  { key: "expense_cost", label: "Frais", value: (row) => row.expense_cost },
   {
     key: "total_hours",
     label: "Total pointage (h)",
     value: (row) => getHours(row),
   },
-  { key: "total_cost", label: "Total coûts (€)", value: (row) => getCost(row) },
+  { key: "total_cost", label: "Total source homogène", value: (row) => resourceTimeMoney([row]).single?.amount??null },
+  {key:"source_total_currency",label:"Devise du total source",value:row=>resourceTimeMoney([row]).single?.currency??null},
   {
     key: "validation",
     label: "Validation N+1",
@@ -3594,11 +2836,16 @@ export default function HrTimeActivitiesPage({
 }: {
   params: Promise<PageParams>;
 }) {
+  const capabilities=useResourceCapabilities();
   const { orgId } = use(params);
   const queryClient = useQueryClient();
-  const [filters, setFilters] = useState<Filters>(emptyFilters);
-  const [activeTab, setActiveTab] = useState<TabKey>("entries");
-  const [view, setView] = useState<ViewMode>("cards");
+  const [workspace,setWorkspace]=useWorkspaceQuery(timeWorkspaceDefaults);
+  const filters:Filters=workspace;
+  const setFilters=(filters:Filters)=>setWorkspace(filters);
+  const activeTab=(['entries','validations','graphs','alerts','summaries'].includes(workspace.tab)?workspace.tab:'entries') as TabKey;
+  const setActiveTab=(tab:TabKey)=>setWorkspace({tab});
+
+  const [detailOpen,setDetailOpen]=useState(false);
   const [weeklyOpen, setWeeklyOpen] = useState(false);
   const [drawer, setDrawer] = useState<{
     summary: ProjectSummary;
@@ -3620,49 +2867,31 @@ export default function HrTimeActivitiesPage({
       comment,
     }: {
       summary: ProjectSummary;
-      status: string;
+      status: "approved"|"rejected"|"archived"|"restore";
       comment?: string;
     }) => {
-      const ids = summary.detailRows
-        .filter(
-          (row) =>
-            !isArchived(row) &&
-            (status === "archived" ||
-              status === "submitted" ||
-              !["approved", "manager_approved"].includes(
-                String(row.validation_manager_status || row.status),
-              )),
-        )
-        .map((row) => row.id);
-      if (!ids.length) return;
-      const payload: AnyRow =
-        status === "archived"
-          ? { status: "archived", archived_at: new Date().toISOString() }
-          : status === "submitted"
-            ? { status: "submitted", archived_at: null }
-            : {
-                status,
-                validation_manager_status: status,
-                manager_validated_at:
-                  status === "approved"
-                    ? new Date().toISOString()
-                    : null,
-                manager_rejected_at:
-                  status === "rejected" ? new Date().toISOString() : null,
-                manager_rejection_reason:
-                  status === "rejected" ? comment || null : null,
-                validation_manager_comment:
-                  status === "rejected" ? comment || null : null,
-                archived_at: null,
-              };
-      const { error } = await (
-        supabase.from("hr_time_activity_entries" as never) as any
-      )
-        .update(payload)
-        .in("id", ids);
-      if (error) throw error;
+      if(!query.data||query.data.compatibilityNotices.length||!capabilities.canWrite) throw Error('Autorisation d’écriture Temps requise.');
+      if(status==='approved'||status==='rejected'){
+        if(!capabilities.canValidate) throw Error('Autorisation de validation requise.');
+        const rows=resourceTimeDecisionRows(summary.detailRows,status,query.data.selfEmployeeId);
+        await decideTimeEntries(query.data.organization.id,rows,status,comment);
+        return;
+      }
+      if(status==="restore") {
+        await restoreTimeEntries(query.data.organization.id,summary.detailRows);
+        return;
+      }
+      const ids=summary.detailRows.filter(row=>!isArchived(row)).map(row=>row.id);
+      if(!ids.length) throw Error('Aucun pointage actif à archiver.');
+      const {data: changed,error}=await supabase.from('hr_time_activity_entries')
+        .update({status:'archived',archived_at:new Date().toISOString()})
+        .eq('organization_id',query.data.organization.id)
+        .is('archived_at',null)
+        .in('id',ids)
+        .select('id');
+      if(error||changed?.length!==ids.length) throw Error('Archivage non confirmé pour toutes les lignes. Relisez les états avant de réessayer.');
     },
-    onSuccess: refresh,
+    onSettled: refresh,
   });
   if (query.isLoading)
     return (
@@ -3670,23 +2899,34 @@ export default function HrTimeActivitiesPage({
         Chargement...
       </div>
     );
-  if (query.error)
-    return (
-      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm font-bold text-rose-700">
-        Impossible de charger Temps & activités :{" "}
-        {query.error instanceof Error ? query.error.message : "erreur inconnue"}
-      </div>
-    );
+  if (query.error || !query.data) return <div className="space-y-4">
+    <PageHeader title="Temps & activités" subtitle="Pointages et validations du périmètre Ressources."/>
+    <P6EmptyState title="Lecture des pointages indisponible" description={query.error?.message ?? 'Source des pointages indisponible.'} action={<P6Button onClick={() => void query.refetch()}>Réessayer</P6Button>}/>
+  </div>;
   const data = query.data as TimeData;
-  const entries = filterEntries(data.entries, filters);
-  const summaries = buildSummaries(entries, data.projects, data.assignments);
+  const readOnly = data.compatibilityNotices.length > 0;
+  const viewCapabilities = readOnly ? {...capabilities,canWrite:false,canValidate:false,canApprove:false} : capabilities;
+  const canOpenWeek=capabilities.canWrite&&data.weeklyAvailable;
+  const reporting={...data.moneyContext,source_currency_filter:filters.currency==='all'?null:filters.currency};
+  const entries = filterEntries(data.entries, filters,reporting);
+  const summaries = buildSummaries(entries, data.projects, data.assignmentsAvailable?data.assignments:null);
+  const valuation=valueTimeScope(entries,reporting);
+  const detailColumns:ExportColumn<TimeEntry>[]=[...exportColumns,
+   {key:'reporting_cost',label:'Coût valorisé'+(valuation.currency?' ('+valuation.currency+')':''),value:row=>timeMoneyNumeric(valueTimeScope([row],reporting).total_amount)},
+   {key:'reporting_currency',label:'Devise de reporting',value:()=>valuation.currency},
+   {key:'valuation_coverage',label:'Couverture valorisation (%)',value:row=>{const value=valueTimeScope([row],reporting).coverage;return value===null?null:value*100;}},
+   {key:'valuation_missing',label:'Montants incomplets',value:row=>valueTimeScope([row],reporting).missing_count},
+  ];
+  const timePeople=resourceTimeProjectPopulation(entries,[],null).enteredCount;
+  const approvedActuals=resourceTimeEntries(entries);
+  const actualHours=approvedActuals.length?approvedActuals.reduce((sum,row)=>sum+row.hours,0):NaN;
   const totals = summaries.reduce(
     (acc, summary) => {
       const value = projectTotals(summary);
       acc.hours += value.hours;
       acc.cost += value.cost;
       acc.pending += summary.detailRows.filter((row) =>
-        ["submitted", "draft"].includes(
+        !isArchived(row)&&["submitted"].includes(
           String(row.validation_manager_status || row.status),
         ),
       ).length;
@@ -3738,200 +2978,80 @@ export default function HrTimeActivitiesPage({
     },
   ];
   return (
-    <div className="space-y-6">
-      <PageHeader
+    <ResourceCapabilitiesProvider value={viewCapabilities}><TimeMoneyProvider value={reporting}><P6PageShell composition={{
+      header:<P6PageHeader
         title="Temps & activités"
         subtitle="Pointages hebdomadaires, validations N+1, coûts, absences, intercontrat et capacité."
-        actions={
-          <>
-            <button
-              type="button"
-              onClick={() => setHistoryOpen((current) => !current)}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-sky-100 bg-white px-3 text-sm font-bold text-sky-700 shadow-sm transition hover:border-sky-200 hover:bg-sky-50"
-            >
+        helpAction={<> <PageTutorial
+              compact
+              title="Saisir, contrôler et analyser les temps"
+              description="Le périmètre relie les heures saisies, les validations et les mesures issues des contrats, affectations et absences."
+              steps={[
+                {title:"Filtrer le registre", description:"Ouvrez Périmètre d’analyse et choisissez la période, la ressource ou le projet. Les KPI et vues utilisent ce périmètre. Données détaillées donne accès aux rubriques et aux statuts des lignes."},
+                {title:"Saisir la semaine", description:"Choisissez une ressource, une affectation et une semaine. Renseignez les jours applicables selon le contrat et le calendrier. Corrigez les champs signalés ou annulez avant d’abandonner le brouillon."},
+                {title:"Contrôler les validations", description:"Les heures saisies comprennent les lignes en attente. Le réel approuvé se limite aux décisions confirmées. Le valideur doit disposer de l’autorisation requise et l’auto-validation est refusée."},
+                {title:"Comparer les analyses", description:"Lisez les graphiques et les synthèses par ressource, projet ou activité. Les coûts exigent un tarif et une devise source. Une capacité nette indisponible ne vaut pas zéro."},
+                {title:"Vérifier une erreur", description:"Consultez Historique RH après une décision. En consultation seule, la saisie reste indisponible quand les sources canoniques manquent, même si votre rôle autorise normalement l’écriture."},
+              ]}
+              recommendations={[
+                "Exemple : filtrez sur une ressource et une semaine, comparez les heures pointées et approuvées, puis ouvrez Données détaillées pour retrouver les lignes à contrôler.",
+                "Si le coût manque, vérifiez le coût horaire chargé dans Ressources avant de rapprocher le Temps et la Finance.",
+              ]}
+            /> </>} actions={<>
+            <P6Button onClick={() => setHistoryOpen((current) => !current)}>
               <Clock3 className="h-4 w-4" />
               Historique RH
-            </button>
-            <DataExportMenu
-              data={entries}
-              columns={exportColumns}
-              fileName="rh_temps_activites_detail"
-              sheetName="Temps et activités"
-              disabled={entries.length === 0}
-            />
-            <button
-              type="button"
-              onClick={() => setWeeklyOpen(true)}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white shadow-sm transition hover:bg-indigo-700"
-            >
+            </P6Button>
+            <P6Button onClick={()=>setDetailOpen(true)}>Données détaillées</P6Button>
+          </>} primaryAction={<P6Button variant="primary" onClick={() => setWeeklyOpen(true)} disabled={!canOpenWeek} disabledReason={!data.weeklyAvailable ? "Les contrats, calendriers, absences ou affectations nécessaires à la semaine sont indisponibles." : "L’autorisation Ressources/WRITE est requise."}>
               <Plus className="h-4 w-4" />
               Saisir ma semaine
-            </button>
-          </>
-        }
-      />
-      <PageTutorial
-        title="Guide de la page"
-        description={
-          "Saisir les heures par semaine, projet et rubrique, avec neutralisation des absences et jours fériés.\nContrôler les validations N+1, coûts, clôtures, intercontrat, qualité, capacité et marge."
-        }
-        objectives={[
-          "Fiabiliser les pointages hebdomadaires et la clôture mensuelle.",
-          "Relier les coûts aux données Ressources et neutraliser absences/jours fériés.",
-          "Donner aux managers une file de validation et aux RH/PMO une lecture décisionnelle.",
-        ]}
-        steps={[
-          {
-            title: "Saisir",
-            description:
-              "Choisir la ressource, un projet affecté et la semaine, puis compléter lundi à vendredi.",
-          },
-          {
-            title: "Valider",
-            description:
-              "Le N+1 contrôle le détail et valide chaque ligne conforme ; tout refus conserve un commentaire de correction.",
-          },
-          {
-            title: "Analyser",
-            description:
-              "Filtrer, exporter et analyser projets, rubriques, IC, reprises, formations, achats et frais.",
-          },
-        ]}
-        analyses={[
-          {
-            title: "Décision",
-            description:
-              "Comparer heures, coûts, capacité, qualité de saisie et synthèses croisées par ressource et projet.",
-          },
-        ]}
-        recommendations={[
-          "Finaliser les pointages chaque fin de semaine et au dernier jour du mois.",
-          "Valider les pointages dans la semaine suivant la clôture mensuelle.",
-          "Corriger dans Ressources tout coût horaire chargé manquant avant analyse financière.",
-        ]}
-      />
-      {historyOpen && (
-        <HrSectionCard
-          icon={Clock3}
-          title="Historique RH"
-          description="Historique des créations, modifications, validations, archivages et exports de pointages."
-        >
-          <p className="text-sm text-slate-500 dark:text-slate-300">
-            Les événements seront consolidés dans le journal d’audit transverse
-            ONEPILOT.
-          </p>
-        </HrSectionCard>
-      )}
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            </P6Button>}
+      />,
+      form:weeklyOpen && canOpenWeek && (
+        <WeeklyTimeModal
+          data={data}
+          onClose={() => setWeeklyOpen(false)}
+          onSaved={async()=>{const result=await query.refetch();if(result.error||!result.data)throw Error('RH_TIME_REFRESH_FAILED');return result.data;}}
+        />
+      ),
+      kpis:<section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <HrMetricCard
           label="Heures pointées"
           value={formatHours(totals.hours)}
-          description="Total calculé depuis les rubriques réelles."
+          description="Heures saisies, y compris non approuvées ; distinctes du réel validé."
           icon={Clock3}
           accent="indigo"
         />
-        <HrMetricCard
-          label="Coûts consolidés"
-          value={formatCurrency(totals.cost)}
-          description="Coûts horaires Ressources, achats et frais."
-          icon={Gauge}
-          accent="emerald"
-        />
-        <HrMetricCard
-          label="Projets suivis"
-          value={summaries.length}
-          description="Projets et intercontrat du périmètre."
-          icon={BriefcaseBusiness}
-          accent="amber"
-        />
-        <HrMetricCard
+        <HrMetricCard meaning="context" label="Réel approuvé" value={formatHours(actualHours)} description="Temps approuvé, daté et attesté uniquement. Aucun temps futur ni affectation." icon={CheckCircle2} accent="sky"/>
+        <HrMetricCard label="Coût valorisé" value={formatConvertedMoney(valuation)} description={valuation.status==='REPORTING_NOT_CONFIGURED'?'Devise de reporting non configurée':valuation.currency+' · '+valuation.converted_count+'/'+valuation.total_count+' montants valorisés'} icon={BriefcaseBusiness} accent="amber"/>
+        <HrMetricCard meaning="review"
           label="À valider"
           value={totals.pending}
           description="Pointages soumis au contrôle du N+1."
           icon={CalendarClock}
           accent="rose"
         />
-      </section>
-      <TimeFilters
+      </section>,
+      scope:<TimeFilters
         data={data}
         value={filters}
         onChange={setFilters}
         resultCount={entries.length}
-      />
-      <div className="flex justify-center">
-        <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm dark:border-slate-600/60 dark:bg-slate-700/70">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setActiveTab(tab.key)}
-                className={`inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold transition ${activeTab === tab.key ? tab.active : tab.inactive}`}
-              >
-                <Icon className="h-4 w-4" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      {activeTab === "entries" && (
-        <HrSectionCard
-          icon={Clock3}
-          title="Pointages consolidés par projet"
-          description="Une card ou ligne par projet ; cliquer pour ouvrir le détail ressource, jour, semaine, coûts, absence et validation."
-          right={
-            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
-              <button
-                type="button"
-                onClick={() => setView("cards")}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold ${view === "cards" ? "bg-indigo-600 text-white" : "text-slate-500"}`}
-              >
-                Cartes
-              </button>
-              <button
-                type="button"
-                onClick={() => setView("table")}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold ${view === "table" ? "bg-indigo-600 text-white" : "text-slate-500"}`}
-              >
-                Tableau
-              </button>
-            </div>
-          }
-        >
-          {view === "cards" ? (
-            <div className="grid gap-4 xl:grid-cols-2">
-              {summaries.map((summary) => (
-                <ProjectCard
-                  key={summary.project_number}
-                  summary={summary}
-                  onView={() => setDrawer({ summary, mode: "view" })}
-                  onEdit={() => setDrawer({ summary, mode: "edit" })}
-                  onArchive={() =>
-                    bulkStatusMutation.mutate({ summary, status: "archived" })
-                  }
-                  onRestore={() =>
-                    bulkStatusMutation.mutate({ summary, status: "submitted" })
-                  }
-                />
-              ))}
-            </div>
-          ) : (
-            <ProjectsTable
-              summaries={summaries}
-              onView={(summary) => setDrawer({ summary, mode: "view" })}
-              onEdit={(summary) => setDrawer({ summary, mode: "edit" })}
-              onArchive={(summary) =>
-                bulkStatusMutation.mutate({ summary, status: "archived" })
-              }
-              onRestore={(summary) =>
-                bulkStatusMutation.mutate({ summary, status: "submitted" })
-              }
-            />
-          )}
-        </HrSectionCard>
+      />,
+      selector:<><BusinessWorkflowNav/><P6WorkflowSelector label="Espace Temps" items={tabs} value={activeTab} onChange={setActiveTab}/></>,
+    }}>
+      {bulkStatusMutation.isError&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{bulkStatusMutation.error instanceof Error?bulkStatusMutation.error.message:'Décision non confirmée. Relisez les pointages avant de réessayer.'}</p>}
+      {readOnly && <p role="status" className="rounded-lg border border-amber-300 p-3 text-sm text-amber-800 dark:border-amber-900 dark:text-amber-200">Certaines actions et mesures exigent des sources supplémentaires. <details className="mt-1"><summary>Détail des sources</summary>{data.compatibilityNotices.join(" ")}</details></p>}
+      {detailOpen&&<P6Drawer title="Temps · données détaillées" subtitle="Saisies canoniques du périmètre filtré. Le statut distingue saisi et réel approuvé." onClose={()=>setDetailOpen(false)} size="xl" expandable><ResourceDataTable<TimeEntry> label="Toutes les rubriques Temps" rows={entries} columns={detailColumns.map(column=>({...column,value:row=>{const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:"rh_temps_activites_detail",sheetName:"Temps et activités",columns:detailColumns}} contextKey="rh-time-all-data"/></P6Drawer>}
+
+
+      {historyOpen && (
+        <ResourceAuditPanel organizationId={data.organization.id} employeeId={filters.resource==='all'?undefined:filters.resource}/>
       )}
+
+      <p className="text-xs text-slate-600 dark:text-slate-300">{summaries.length} projet(s) ou activité(s) · {timePeople??'Non renseigné'} ressource(s) ayant pointé.</p>
+      {activeTab === "entries" && <ProjectsTable summaries={summaries} onView={summary=>setDrawer({summary,mode:'view'})} onEdit={viewCapabilities.canWrite?summary=>setDrawer({summary,mode:'edit'}):undefined} onArchive={viewCapabilities.canWrite&&filters.status!=='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'archived'}):undefined} onRestore={viewCapabilities.canWrite&&filters.status==='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'restore'}):undefined}/>}
       {activeTab === "validations" && (
         <ValidationsPanel
           summaries={summaries}
@@ -3947,20 +3067,15 @@ export default function HrTimeActivitiesPage({
             })
           }
           loading={bulkStatusMutation.isPending}
+          selfEmployeeId={data.selfEmployeeId}
+          canDecide={Boolean(viewCapabilities.canWrite&&viewCapabilities.canValidate)}
         />
       )}
       {activeTab === "graphs" && (
         <GraphsPanel entries={entries} summaries={summaries} />
       )}
       {activeTab === "alerts" && <AlertsPanel entries={entries} />}
-      {activeTab === "summaries" && <TimeSummariesPanel entries={entries} />}
-      {weeklyOpen && (
-        <WeeklyTimeModal
-          data={data}
-          onClose={() => setWeeklyOpen(false)}
-          onSaved={refresh}
-        />
-      )}
+      {activeTab === "summaries" && <><TimeMoneySourceTable entries={entries}/><TimeSummariesPanel entries={entries} /></>}
       {drawer && (
         <ProjectDrawer
           summary={drawer.summary}
@@ -3970,6 +3085,17 @@ export default function HrTimeActivitiesPage({
           onSaved={refresh}
         />
       )}
-    </div>
+    </P6PageShell></TimeMoneyProvider></ResourceCapabilitiesProvider>
   );
+}
+
+/** Source breakdown only. Reporting conversion belongs to the governed Finance contract. */
+function TimeMoneySourceTable({entries}:{entries:TimeEntry[]}){
+ const summary=groupSourceMoney(timeMoneySources(entries));
+ const rows=summary.groups.map(group=>({id:group.currency,currency:group.currency,amount:group.amount_decimal,count:group.count}));
+ return <ResourceDataTable label="Coûts sources par devise" rows={rows} contextKey="rh-time-money-sources" columns={[
+  {key:'currency',label:'Devise source',value:row=>row.currency,filter:{kind:'text'}},
+  {key:'amount',label:'Montant source',value:row=>timeMoneyNumeric(row.amount)??row.amount,render:row=>formatConvertedMoney({total_amount:row.amount,currency:row.currency,status:'COMPLETE'}),filter:{kind:'number'},cellClassName:'text-right tabular-nums',badge:false},
+   {key:'count',label:'Montants sources',value:row=>row.count,filter:{kind:'number'}},
+ ]} legend={`${summary.unknown} montant(s) incomplet(s). Sources datées conservées ; pas de total consolidé sans devise de reporting et taux attestés.`}/>;
 }

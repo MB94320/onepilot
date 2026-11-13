@@ -15,6 +15,9 @@
 
 # next.js
 /.next/
+/.next-founder-dev/
+/.next-business-qa/
+/.next-demo360-v25/
 /.next-business-final/
 /.next-resources-hr/
 /out/

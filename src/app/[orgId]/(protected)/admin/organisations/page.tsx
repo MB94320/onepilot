@@ -1,5 +1,3 @@
-import AdministrationModulePage from "@/components/admin/AdministrationModulePage";
-
-export default function OrganizationsPage({ params }: { params: Promise<{ orgId: string }> }) {
-  return <AdministrationModulePage params={params} mode="organizations" />;
-}
+import { AdminRoute } from "@/components/admin/AdminRoute";
+// Global organization directory is denied even to Founder while scope=tenant.
+export default async function Page({params}:{params:Promise<{orgId:string}>}){const {orgId}=await params;return <AdminRoute scope="tenant" reference={orgId} section="organizations"/>;}

@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { p6PaginationWindow } from '../../src/lib/p6-ui/dataPagination.ts';
+import { createRequire } from 'node:module';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ts from 'typescript';
+import * as columnFilters from '../../src/lib/p6-ui/columnFilters.ts';
+import { p6TableMatchesSearch } from '../../src/lib/p6-ui/tableSearch.ts';
+import { getP6AnalyticsCopy } from '../../src/lib/p6-ui/analyticsCopy.ts';
+import { getP6SurfaceCopy } from '../../src/lib/p6-ui/surfaceCopy.ts';
+import { formatP6Number } from '../../src/lib/p6-ui/formatters.ts';
+
+type Row = { id: string; name: string };
+
+export type TableActions = { canCopy?: boolean; exportDisabled?: boolean; returnToPage?: () => void };
+
+export function renderTable(props: Record<string, unknown>, actions: TableActions = {}, language = 'FR') {
+  const read = (file: string) => readFileSync(file, 'utf8');
+  const compile = (source: string) => ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  const golden = ts.createSourceFile('GoldenPage.tsx', read('src/components/golden/GoldenPage.tsx'), ts.ScriptTarget.Latest, true);
+  const formatter = golden.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'formatGoldenResultCount');
+  assert.ok(formatter);
+  const goldenExports: Record<string, unknown> = {};
+  new Function('exports', compile(formatter.getText(golden)))(goldenExports);
+  const fallback = createRequire(import.meta.url);
+  const empty = () => null;
+  const deps: Record<string, unknown> = {
+    './P6PageFilterContext': { useP6PageFilterContext: () => undefined },
+    '@/components/golden/GoldenPage': goldenExports,
+    '@/components/golden/GoldenTable': { GoldenTable: ({ rows }: { rows: Row[] }) =>
+      React.createElement('ul', null, rows.map(row => React.createElement('li', { key: row.id }, row.name))) },
+    '@/components/projects/ProjectVisualActions': { default: ({ canCopy, betweenActions }: { canCopy: boolean; betweenActions: React.ReactNode }) => {
+      actions.canCopy = canCopy;
+      return betweenActions;
+    } },
+    '@/components/ui/DataExportMenu': { default: ({ disabled }: { disabled: boolean }) => {
+      actions.exportDisabled = disabled;
+      return null;
+    } },
+    './P6FullscreenSurface': { P6FullscreenSurface: ({ children }: { children: React.ReactNode }) => children },
+    './P6TableToolbar': {
+      P6TableToolbar: ({ summary, actions }: { summary: React.ReactNode; actions: React.ReactNode }) =>
+        React.createElement(React.Fragment, null, React.createElement('header', null, summary), React.createElement('nav', null, actions)),
+      P6Pagination: ({ count, pages }: { count: number; pages: number }) => React.createElement('footer', { 'data-total': count, 'data-pages': pages }),
+    },
+    '@/lib/projects/goldenModel': {},
+    './P6Primitives': {
+      P6Button: ({ children, onClick }: { children: React.ReactNode; onClick: () => void }) => {
+        if (Array.isArray(children) && children[0] === getP6SurfaceCopy(language).returnToPage) actions.returnToPage = onClick;
+        return React.createElement('button', null, children);
+      },
+      P6SearchField: empty,
+      P6Loading: () => React.createElement('p', null, 'Chargement'),
+      P6EmptyState: ({ title, description, action }: { title: React.ReactNode; description: string; action: React.ReactNode }) =>
+        React.createElement('div', null, title, ' ', description, action),
+    },
+    './P6ViewSwitcher': {},
+    './P6ColumnFilter': {},
+    '@/lib/p6-ui/columnFilters': columnFilters,
+    '@/lib/p6-ui/dataPagination': { p6PaginationWindow },
+    '@/lib/p6-ui/exportDisplay': { p6ExportDisplayValue: (value: string) => value },
+    '@/lib/p6-ui/copyData': {},
+    '@/lib/p6-ui/tableSearch': { p6TableMatchesSearch },
+    './useWorkspaceQuery': { useWorkspaceQuery: (defaults: unknown) => [defaults, empty] },
+    '@/lib/p6-ui/workspaceQuery': {},
+    '@/lib/p6-ui/analyticsCopy': { getP6AnalyticsCopy },
+    '@/lib/p6-ui/surfaceCopy': { getP6SurfaceCopy },
+    '@/lib/p6-ui/formatters': { formatP6Number },
+    './p6SelectorLanguage': { useP6SelectorLanguage: () => language },
+  };
+  const exports: Record<string, unknown> = {};
+  new Function('require', 'exports', compile(read('src/components/p6/P6DataTable.tsx')))(
+    (name: string) => Object.hasOwn(deps, name) ? deps[name] : fallback(name), exports,
+  );
+  const Table = exports.P6DataTable as React.ComponentType<Record<string, unknown>>;
+  return renderToStaticMarkup(React.createElement(Table, {
+    label: 'Documents', rows: [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Bravo' }],
+    columns: [{ key: 'name', label: 'Nom', value: (row: Row) => row.name }],
+    ...props,
+  }));
+}

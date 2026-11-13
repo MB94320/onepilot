@@ -1,0 +1,35 @@
+export type StaffingDemandProjection={requested_hours:number|null;assigned_hours:number|null;remaining_to_staff_hours:number|null};
+/** A missing demand is not a zero-hour project. Aggregates cannot conceal it. */
+// Staffing hours are stored to hundredths. Allocations are stored as ratios
+// to four decimal places, so the percentage also has two decimal places.
+export const staffingQuantityStep = '0.01';
+
+export function staffingAllocationPercent(ratio:number) {
+ return Number((ratio*100).toFixed(2));
+}
+
+export function resourceStaffingTotals(projects:readonly StaffingDemandProjection[]){
+ const knownSum=(field:keyof StaffingDemandProjection)=>!projects.length||projects.some(row=>row[field]===null||!Number.isFinite(row[field]))?null:projects.reduce((sum,row)=>sum+row[field]!,0);
+ const requested=knownSum('requested_hours'),assigned=knownSum('assigned_hours'),remaining=knownSum('remaining_to_staff_hours');
+ return {requested,assigned,remaining,coverage:requested!==null&&requested>0&&assigned!==null?assigned/requested:null};
+}
+
+/** Projects with a measurable demand, aligned with the same assignment scope. */
+export function resourceStaffingDemandCoverage(projects:readonly (StaffingDemandProjection & {staffing_need_count:number})[]){
+ const eligible=projects.filter(row=>row.staffing_need_count>0&&row.requested_hours!==null&&Number.isFinite(row.requested_hours));
+ const comparable=eligible.filter(row=>row.requested_hours!>0&&row.assigned_hours!==null&&Number.isFinite(row.assigned_hours));
+ const remaining=eligible.filter(row=>row.remaining_to_staff_hours!==null&&Number.isFinite(row.remaining_to_staff_hours));
+ const totals=resourceStaffingTotals(comparable);
+ return {coverage:totals.coverage,coveredProjects:comparable.length,remaining:resourceStaffingTotals(remaining).remaining,remainingProjects:remaining.length,totalProjects:projects.length};
+}
+
+type StaffingWorkloadPoint={capacity:number|null;assigned:number|null;overload:number|null;comparablePopulation:number;totalPopulation:number};
+
+/** Adds only comparable resource-period observations, always in hours. */
+export function resourceStaffingWorkloadCoverage(points:readonly StaffingWorkloadPoint[],absencesMissing:boolean){
+ const usable=absencesMissing?[]:points.filter(point=>point.comparablePopulation>0&&point.capacity!==null&&point.assigned!==null&&point.overload!==null);
+ const sum=(key:"capacity"|"assigned"|"overload")=>usable.length?usable.reduce((total,point)=>total+point[key]!,0):null;
+ const capacity=sum("capacity"),assigned=sum("assigned");
+ return {capacity,assigned,overload:sum("overload"),occupation:capacity!==null&&capacity>0&&assigned!==null?assigned/capacity:null,
+  comparable:usable.reduce((count,point)=>count+point.comparablePopulation,0),total:points.reduce((count,point)=>count+point.totalPopulation,0)};
+}

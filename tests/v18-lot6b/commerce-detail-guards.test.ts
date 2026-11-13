@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {commerceDetailResourceBelongs} from '../../src/lib/server/authorization/commerceDetailResource.ts';
+import {createOrganizationAccessGuard, OrganizationAuthorizationError, type AuthorizationPort} from '../../src/lib/server/authorization/requireOrganizationAccessCore.ts';
+import {PILOT_ROUTE_POLICIES} from '../../src/lib/server/authorization/pilotRoutes.ts';
+
+for (const [name,type,kind,legacy] of [['presaleDetail','presale_offer','quote','offres'],['orderDetail','order','order','commandes']] as const) {
+ test(`${name}: canonical tenant identity retains edit, role denial and cross-tenant denial`,async()=>{
+  const events:string[]=[];
+  const makePort=(role:string,tenant='tenant-a'):AuthorizationPort=>({
+   getVerifiedUser:async()=>({id:'actor'}),resolveOrganizationId:async()=>tenant,
+   getMembership:async()=>({role,status:'active'}),getPlatformSuperadmin:async()=>null,
+   getGrants:async()=>[{moduleKey:'commerce',accessLevel:'view',status:'active'}],
+   resourceBelongsToOrganization:async({organizationId,type,id})=>commerceDetailResourceBelongs(type,async(table,documentType)=>table==='commercial_documents'&&documentType===kind&&organizationId==='tenant-a'&&id==='canonical-a'),
+   audit:async event=>{events.push(`${event.action}:${event.decision}:${event.reason}`);},
+  });
+  const request={orgId:'tenant-a',...PILOT_ROUTE_POLICIES[name],resource:{type,id:'canonical-a'}};
+  assert.equal((await createOrganizationAccessGuard(makePort('owner'))(request)).action,'edit');
+  await assert.rejects(createOrganizationAccessGuard(makePort('owner','tenant-b'))(request),(e:unknown)=>e instanceof OrganizationAuthorizationError&&e.code==='RESOURCE_TENANT_MISMATCH');
+  await assert.rejects(createOrganizationAccessGuard(makePort('member'))(request),(e:unknown)=>e instanceof OrganizationAuthorizationError&&e.code==='GRANT_DENIED');
+  assert.ok(events.includes('edit:allow:ALLOWED'));assert.ok(events.includes('edit:deny:GRANT_DENIED'));
+ });
+ test(`${name}: exact legacy fallback only after successful canonical absence`,async()=>{
+  const calls:string[]=[];
+  assert.equal(await commerceDetailResourceBelongs(type,async(table,documentType)=>{calls.push(`${table}:${documentType??''}`);return table===legacy;}),true);
+  assert.deepEqual(calls,[`commercial_documents:${kind}`,`${legacy}:`]);
+  await assert.rejects(commerceDetailResourceBelongs(type,async()=>{throw new Error('CANONICAL_UNAVAILABLE');}),/CANONICAL_UNAVAILABLE/);
+ });
+}
+test('both detail layouts retain their original policies and resource identifiers; adapter is authenticated and tenant-filtered',()=>{
+ for(const [route,policy,type]of [['avant-vente','presaleDetail','presale_offer'],['commandes','orderDetail','order']]){
+  const text=readFileSync(`src/app/[orgId]/(protected)/${route}/[id]/layout.tsx`,'utf8');
+  assert.match(text,new RegExp(`PILOT_ROUTE_POLICIES.${policy}`));assert.match(text,new RegExp(`type: "${type}"`));
+ }
+ const source=readFileSync('src/lib/server/authorization/requireOrganizationAccess.ts','utf8');
+ assert.match(source,/eq\("organization_id", input.organizationId\)/);assert.match(source,/eq\("id", input.id\)/);assert.match(source,/eq\("document_type", documentType\)/);
+ assert.doesNotMatch(source,/service_role|SUPABASE_SERVICE/);
+ const guard=readFileSync('src/components/p6/P6CommerceDetailGuard.tsx','utf8');
+ assert.match(guard,/await requireOrganizationAccess\(request\)/);assert.match(guard,/Accès refusé/);
+ assert.ok(guard.indexOf('await requireOrganizationAccess(request)')<guard.indexOf('return children'));
+});
+
+test('the project handover order opens the guarded order sheet independently of document list pagination',()=>{
+ const project=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
+ const documents=readFileSync('src/components/p6/P6CommercialDocuments.tsx','utf8');
+ const sheet=readFileSync('src/components/p6/P6OrderSheet.tsx','utf8');
+ const route=readFileSync('src/app/api/organizations/[orgId]/business/route.ts','utf8');
+ assert.match(project,/allowedModules\.includes\("commerce"\) \? projectHandoverOrderId\(project\) : null/);
+ assert.match(project,/commerce\/workflow\?section=documents&type=order&orderSheetId=\$\{encodeURIComponent\(handoverOrderId\)\}/);
+ assert.match(documents,/requested==='order'&&documentIdPattern.test\(context.orderSheetId\)/);
+ assert.match(documents,/orderId=\{linkedOrderId\} command=\{command\} onClose=\{closeOrderSheet\}/);
+ assert.match(documents,/updateContext\(\{orderSheetId:''\}\)/);
+ assert.match(sheet,/module=commerce&orderDocument=\$\{orderId\}/);
+ assert.match(route,/db\.rpc\('p6_order_detail' as never,\{p_tenant:tenant\.id,p_order:orderId/);
+});
+
+test('the direct order URL redirects only after its scoped canonical check and retains the historical fallback',()=>{
+ const history=readFileSync('src/components/p6/P6CommercialHistory.tsx','utf8');
+ const canonical=history.indexOf("db.from('commercial_documents').select('id').eq('organization_id',tenant.id).eq('document_type',kind).eq('id',id)");
+ const redirect=history.indexOf("if(canonical.data&&kind==='order')redirect(`${destination}?orderSheetId=${encodeURIComponent(canonical.data.id)}`)");
+ const legacy=history.indexOf("p_permission_key:'APPROVE'");
+ assert.ok(canonical>=0&&redirect>canonical&&legacy>redirect);
+ assert.match(history,/kind==='order'\?`\/\$\{encodeURIComponent\(orgId\)\}\/commandes`/);
+});
+
+test('a guarded order links to its exact source opportunity and selected version quote',()=>{
+ const api=readFileSync('src/app/api/organizations/[orgId]/business/route.ts','utf8');
+ const sheet=readFileSync('src/components/p6/P6OrderSheet.tsx','utf8');
+ const source=api.indexOf("db.from('commercial_documents').select('opportunity_id').eq('organization_id',tenant.id)");
+ assert.ok(source>api.indexOf("db.rpc('p6_order_detail'")&&source>api.indexOf('if(r.error)throw Error(r.error.message)'));
+ assert.match(api,/\.eq\('id',orderId\)\.eq\('document_type','order'\)/);
+ assert.match(api,/sourceOpportunityId:source.error\?null:source.data\?\.opportunity_id\?\?null/);
+ assert.match(sheet,/avvOpportunityId=\$\{encodeURIComponent\(data.sourceOpportunityId\)\}/);
+ assert.match(sheet,/type=quote&costingQuoteId=\$\{encodeURIComponent\(selected.quote_id\)\}/);
+});

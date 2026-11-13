@@ -1,0 +1,62 @@
+[
+  {
+    "theme": "light",
+    "filename": "logo-saas-light-transparent.png",
+    "sourceSha": "B32E6A77D42AC001F52D04DA99D72AC3175510D2DEA45315A85299BBE73FAA21",
+    "derivedSha": "47E6D07D493850093F8CAE75C785D44C8F18BC27BE940044059F9B9D613D5E30",
+    "width": 1254,
+    "height": 1254,
+    "background": [
+      254,
+      254,
+      254
+    ],
+    "tolerance": 12,
+    "removedPixels": 1165755,
+    "corners": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "bounds": [
+      150,
+      87,
+      1092,
+      1175
+    ],
+    "rgbUnchanged": true,
+    "disconnectedPixelsUnchanged": true,
+    "alpha": true
+  },
+  {
+    "theme": "dark",
+    "filename": "logo-saas-dark-transparent.png",
+    "sourceSha": "401465486AA503D4A606C549A74CE442B765755226E2AA38114000EBCB25C10D",
+    "derivedSha": "E01BE89A4EB78532AA586B05C55057714DAB7B24D1E71F532FC457590D04FA31",
+    "width": 1254,
+    "height": 1254,
+    "background": [
+      1,
+      11,
+      34
+    ],
+    "tolerance": 8,
+    "removedPixels": 1055601,
+    "corners": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "bounds": [
+      131,
+      66,
+      1112,
+      1140
+    ],
+    "rgbUnchanged": true,
+    "disconnectedPixelsUnchanged": true,
+    "alpha": true
+  }
+]

@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {sql,project,target} from './resources-hr-runtime.mjs';
+import {fixtures,login,quote} from './resources-hr-fixtures.mjs';
+const checks=[];let stage='setup';
+const check=(name,value)=>{assert.equal(Boolean(value),true,name);checks.push({name,status:'PASS'});console.log(name+'=PASS');};
+try{
+ const f=fixtures(),writer=await login('writer'),reader=await login('reader'),denied=await login('adminDenied'),outside=await login('outsider');
+ const catalog=randomUUID(),foreignCatalog=randomUUID();
+ sql(`INSERT INTO public.hr_skill_catalog(id,organization_id,code,name) VALUES(${quote(catalog)},${quote(f.tenantA)},${quote('QA-'+catalog.slice(0,8))},'QA canonical capability'),(${quote(foreignCatalog)},${quote(f.tenantB)},${quote('QA-'+foreignCatalog.slice(0,8))},'QA foreign capability');`);
+ const created=await writer.client.rpc('create_hr_employee_with_contract',{target_organization_id:f.tenantA,employee_first_name:'QA skills',employee_last_name:'homonyme',contract_start_date:'2026-10-23',resource_payload:{request_id:randomUUID()}});
+ if(created.error)throw Error('RH_SKILL_FIXTURE_FAILED');const employee=created.data[0].employee_id;
+ const save=(session,commands,person=employee)=>session.client.rpc('p6one_hr_save_skills',{p_organization_id:f.tenantA,p_employee_id:person,p_entries:commands});
+ const base={canonical_skill_id:catalog,initial_level:0,current_level:0,level:0,validation_status:'declared',evidence:'QA synthetic declared evidence'};
+ const command=(values,id=randomUUID(),expected_updated_at=null)=>({id,values,expected_updated_at});
+ stage='boundaries';
+ for(const [label,session]of[['READ_ONLY',reader],['ADMIN_DENIED',denied],['CROSS_TENANT',outside]])check('RH_SKILL_'+label+'_WRITE_DENIED',!!(await save(session,[command(base)])).error);
+ const count=()=>sql('SELECT count(*) FROM public.hr_employee_skills');const before=count();
+ check('RH_SKILL_BATCH_ROLLBACK',!!(await save(writer,[command(base),command({...base,canonical_skill_id:foreignCatalog})])).error&&count()===before);
+ check('RH_SKILL_NEW_LEVEL_MUST_BE_EXPLICIT',!!(await save(writer,[command({...base,initial_level:null,current_level:null})])).error);
+ stage='save';const id=randomUUID();const saved=await save(writer,[command(base,id)]);
+ if(saved.error){console.error(JSON.stringify({sqlstate:saved.error.code,contract:/^RH_[A-Z_]+$/.test(saved.error.message)?saved.error.message:'RH_PROVIDER_ERROR'}));throw Error('RH_SKILL_SAVE_REJECTED');}
+ check('RH_SKILL_ZERO_EXPLICIT_PERSISTED',sql(`SELECT initial_level=0 AND current_level=0 AND validation_status='declared' FROM public.hr_employee_skills WHERE id=${quote(id)}`)==='t');
+ const loaded=await writer.client.from('hr_employee_skills').select('id,updated_at').eq('id',id).single();
+ const concurrent=await Promise.all([1,2].map(level=>save(writer,[command({current_level:level},id,loaded.data.updated_at)])));
+ check('RH_SKILL_CONCURRENT_CAS',concurrent.filter(r=>!r.error).length===1&&concurrent.filter(r=>r.error).length===1);
+ check('RH_SKILL_INITIAL_HISTORY_IMMUTABLE',!!(await writer.client.from('hr_employee_skills').update({initial_level:4}).eq('id',id)).error);
+ const validated=await writer.client.from('hr_employee_skills').update({validation_status:'manager_validated'}).eq('id',id).select('validated_at,validated_by_employee_id').single();
+ check('RH_SKILL_INDEPENDENT_VALIDATION',!validated.error&&validated.data.validated_at&&validated.data.validated_by_employee_id);
+ check('RH_SKILL_HR_AUTHORITY_NOT_IMPLICIT_ADMIN',!!(await writer.client.from('hr_employee_skills').update({validation_status:'hr_validated'}).eq('id',id)).error);
+ const self=sql(`SELECT id FROM public.hr_employees WHERE user_id=${quote(writer.user.id)} AND organization_id=${quote(f.tenantA)} LIMIT 1`);
+ const own=await save(writer,[command(base)],self);
+ if(own.error)throw Error('RH_SELF_SKILL_SETUP');
+ check('RH_SKILL_SELF_VALIDATION_DENIED',!!(await writer.client.from('hr_employee_skills').update({validation_status:'manager_validated'}).eq('id',own.data[0])).error);
+ const leak=await outside.client.from('hr_employee_skills').select('id').eq('id',id);
+ check('RH_SKILL_CROSS_TENANT_READ_DENIED',!!leak.error||leak.data.length===0);
+ check('RH_SKILL_AUDIT_SERVER_REAL',Number(sql(`SELECT count(*) FROM public.hr_audit_logs WHERE entity_type='skill_assessment' AND entity_id=${quote(id)}`))>=3);
+ writeFileSync(join(project,'skills-proof.json'),JSON.stringify({target,status:'PASS',checks,employee,catalog,assessment:id},null,2));
+ console.log(JSON.stringify({RH_SKILLS:'PASS',checks:checks.length}));
+}catch(error){writeFileSync(join(project,'skills-proof.json'),JSON.stringify({target,status:'FAIL',stage,checks}));console.error(JSON.stringify({stage,code:/^[A-Z0-9_]+$/.test(error.message)?error.message:'RH_SKILL_CASE_FAILED'}));process.exitCode=1;}

@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -12,7 +13,15 @@ import {
   FileText,
   Loader2,
 } from "lucide-react";
+import { createPortal } from "react-dom";
+import {useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
+import {authorizeP6Export} from '@/lib/p6-ui/exportAuthorization';
+import OnepilotPdfButton from "@/components/projects/OnepilotPdfButton";
 import * as XLSX from "xlsx";
+import { goldenExcelButtonClassName } from "@/components/golden/GoldenPage";
+import {escapeP6CsvValue as escapeCsvValue} from '@/lib/p6-ui/csvExport';
+import {getP6AnalyticsCopy, p6ExportFailure, p6ExportRows} from '@/lib/p6-ui/analyticsCopy';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 
 export type ExportColumn<T> = {
   key: string;
@@ -36,6 +45,10 @@ type DataExportMenuProps<T> = {
   sheetName?: string;
 
   disabled?: boolean;
+  disabledReason?: string;
+  presentation?: "menu" | "golden-header";
+  /** Explicit opt-in formats; existing consumers keep Excel/CSV unchanged. */
+  extraFormats?: readonly {label:string;onSelect:()=>void|Promise<void>}[];
 };
 
 function sanitizeFileName(
@@ -62,39 +75,6 @@ function formatDateForFileName() {
   ).format(new Date());
 }
 
-function escapeCsvValue(
-  value:
-    | string
-    | number
-    | boolean
-    | null
-    | undefined,
-) {
-  if (
-    value === null ||
-    value === undefined
-  ) {
-    return "";
-  }
-
-  const textValue =
-    String(value);
-
-  if (
-    textValue.includes(";") ||
-    textValue.includes('"') ||
-    textValue.includes("\n") ||
-    textValue.includes("\r")
-  ) {
-    return `"${textValue.replace(
-      /"/g,
-      '""',
-    )}"`;
-  }
-
-  return textValue;
-}
-
 function downloadBlob(
   blob: Blob,
   fileName: string,
@@ -112,16 +92,24 @@ function downloadBlob(
   link.click();
   link.remove();
 
-  URL.revokeObjectURL(url);
+  return url;
 }
 
 export default function DataExportMenu<T>({
   data,
   columns,
   fileName,
-  sheetName = "Données",
+  sheetName: customSheetName,
   disabled = false,
+  disabledReason,
+  presentation = "menu",
+  extraFormats = [],
 }: DataExportMenuProps<T>) {
+  const language = useP6SelectorLanguage() === 'EN' ? 'EN' : 'FR';
+  const copy = getP6AnalyticsCopy(language);
+  const sheetName = customSheetName ?? copy.data;
+  const exportPolicy=useP6ExportPolicy();
+  const effectiveDisabled=disabled||Boolean(exportPolicy&&!exportPolicy.allowed);
   const [
     isOpen,
     setIsOpen,
@@ -135,13 +123,24 @@ export default function DataExportMenu<T>({
       "xlsx" | "csv" | null
     >(null);
 
+  const [failure, setFailure] = useState<{ cause: unknown } | null>(null);
+  const [csvArtifact,setCsvArtifact]=useState<{url:string;fileName:string;rows:number;scopeSignature:string}|null>(null);
+  // Keep the generated artifact alive until replacement/unmount. Immediate revocation
+  // races Chromium's asynchronous download dispatch. No data is uploaded or persisted.
+  useEffect(()=>()=>{if(csvArtifact)URL.revokeObjectURL(csvArtifact.url);},[csvArtifact]);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [portalRoot,setPortalRoot]=useState<Element|null>(null);
+  const [position,setPosition] = useState({left:8,top:8});
   const containerRef =
     useRef<HTMLDivElement>(null);
 
   const isDisabled =
-    disabled ||
+    effectiveDisabled ||
     data.length === 0 ||
     isExporting !== null;
+  const unavailableId = useId();
+  const unavailableReason = isExporting ? copy.exportBusy : data.length === 0 ? copy.exportEmpty
+    : effectiveDisabled ? disabledReason ?? copy.exportUnavailable : undefined;
 
   useEffect(() => {
     function handleOutsideClick(
@@ -151,7 +150,7 @@ export default function DataExportMenu<T>({
         containerRef.current &&
         !containerRef.current.contains(
           event.target as Node,
-        )
+        ) && !panelRef.current?.contains(event.target as Node)
       ) {
         setIsOpen(false);
       }
@@ -220,8 +219,10 @@ export default function DataExportMenu<T>({
 
   async function exportExcel() {
     try {
+      setFailure(null);
       setIsExporting("xlsx");
       setIsOpen(false);
+      await authorizeP6Export(exportPolicy);
 
       const rows =
         buildRows();
@@ -237,6 +238,7 @@ export default function DataExportMenu<T>({
       const safeSheetName =
         sheetName
           .trim()
+          .replace(/[\\/?*\[\]:]/g, "-")
           .slice(0, 31) ||
         "Données";
 
@@ -318,6 +320,8 @@ export default function DataExportMenu<T>({
           compression: true,
         },
       );
+    } catch (cause) {
+      setFailure({ cause });
     } finally {
       setIsExporting(null);
     }
@@ -325,8 +329,10 @@ export default function DataExportMenu<T>({
 
   async function exportCsv() {
     try {
+      setFailure(null);
       setIsExporting("csv");
       setIsOpen(false);
+      await authorizeP6Export(exportPolicy);
 
       const separator = ";";
 
@@ -377,32 +383,42 @@ export default function DataExportMenu<T>({
           fileName,
         );
 
-      downloadBlob(
-        blob,
-        `${normalizedFileName}_${formatDateForFileName()}.csv`,
-      );
+      const csvFileName=`${normalizedFileName}_${formatDateForFileName()}.csv`;
+      const url=downloadBlob(blob,csvFileName);
+      setCsvArtifact({url,fileName:csvFileName,rows:data.length,scopeSignature:JSON.stringify([columns.map(column=>[column.key,column.label]),data.map(row=>columns.map(column=>column.value(row)))])});
+    } catch (cause) {
+      setFailure({ cause });
     } finally {
       setIsExporting(null);
     }
+  }
+
+  if (presentation === "golden-header") {
+    return <OnepilotPdfButton disabled={effectiveDisabled} fileName={fileName} config={{title:sheetName,subtitle:copy.exportBusiness,context:"ONEPILOT",filters:{[copy.scope]:copy.filteredData},kpis:[{label:copy.rows,value:data.length}],tables:[{title:sheetName,columns:columns.map(column=>column.label),rows:data.map(row=>columns.map(column=>column.value(row)))}]}} />;
   }
 
   return (
     <div
       ref={containerRef}
       className="relative"
+      title={unavailableReason}
     >
+      {unavailableReason && <span id={unavailableId} className="sr-only">{unavailableReason}</span>}
+      {csvArtifact&&csvArtifact.scopeSignature===JSON.stringify([columns.map(column=>[column.key,column.label]),data.map(row=>columns.map(column=>column.value(row)))])&&!effectiveDisabled&&<span role="status" className="mt-1 block text-xs text-slate-600 dark:text-slate-300">{copy.csvReady} · {p6ExportRows(csvArtifact.rows,language)} · <a href={csvArtifact.url} download={csvArtifact.fileName} className="font-semibold underline underline-offset-2" onClick={async event=>{event.stopPropagation();if(exportPolicy){event.preventDefault();try{await authorizeP6Export(exportPolicy);const link=document.createElement('a');link.href=csvArtifact.url;link.download=csvArtifact.fileName;link.click();}catch(cause){setFailure({ cause });}}}}>{copy.downloadCsv}</a></span>}
+      {failure && <span role="alert" className="text-xs text-rose-700 dark:text-rose-300">{p6ExportFailure(failure.cause, language)}</span>}
       <button
         type="button"
         disabled={isDisabled}
-        onClick={() =>
-          setIsOpen(
-            (
-              currentValue,
-            ) =>
-              !currentValue,
-          )
-        }
-        className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-white px-3.5 text-xs font-bold text-emerald-700 shadow-md shadow-emerald-100 transition hover:-translate-y-0.5 hover:border-emerald-300 hover:bg-emerald-50 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 dark:border-emerald-900 dark:bg-slate-950 dark:text-emerald-300 dark:shadow-none dark:hover:bg-emerald-950/30"
+        aria-describedby={unavailableReason ? unavailableId : undefined}
+        title={unavailableReason}
+        onClick={event => {
+          event.stopPropagation();
+          setPortalRoot(event.currentTarget.closest('[role="dialog"]') || document.fullscreenElement || document.body);
+          const rect=event.currentTarget.getBoundingClientRect();
+          setPosition({left:Math.max(8,Math.min(innerWidth-296,rect.right-288)),top:Math.max(8,Math.min(innerHeight-280,rect.bottom+4))});
+          setIsOpen(value=>!value);
+        }}
+        className={`${goldenExcelButtonClassName} disabled:cursor-not-allowed disabled:opacity-50`}
       >
         {isExporting ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -411,7 +427,7 @@ export default function DataExportMenu<T>({
         )}
 
         <span>
-          Exporter
+          {copy.export}
         </span>
 
         <ChevronDown
@@ -424,27 +440,15 @@ export default function DataExportMenu<T>({
       </button>
 
       {isOpen &&
-        !isDisabled && (
-          <div className="absolute right-0 z-30 mt-2 w-72 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-800 dark:bg-slate-950">
+        !isDisabled && portalRoot && createPortal(
+          <div ref={panelRef} style={{...position,zIndex:400}} className="fixed w-72 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-800 dark:bg-slate-950">
             <div className="px-3 py-2">
               <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
-                Exporter les résultats
+                {copy.exportResults}
               </p>
 
               <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                {data.length} ligne
-                {data.length > 1
-                  ? "s"
-                  : ""}{" "}
-                sera
-                {data.length > 1
-                  ? "ont"
-                  : ""}{" "}
-                exportée
-                {data.length > 1
-                  ? "s"
-                  : ""}
-                .
+                {p6ExportRows(data.length, language, true)}
               </p>
             </div>
 
@@ -461,15 +465,11 @@ export default function DataExportMenu<T>({
 
               <div>
                 <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Classeur Excel
+                  Excel
                 </p>
 
                 <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                  Fichier XLSX
-                  structuré avec
-                  colonnes, filtres
-                  et largeurs
-                  adaptées.
+                  {copy.xlsxDetails}
                 </p>
               </div>
             </button>
@@ -487,19 +487,16 @@ export default function DataExportMenu<T>({
 
               <div>
                 <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Fichier CSV
+                  CSV
                 </p>
 
                 <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                  Format UTF-8
-                  séparé par des
-                  points-virgules,
-                  compatible avec
-                  Excel.
+                  {copy.csvDetails}
                 </p>
               </div>
             </button>
-          </div>
+            {extraFormats.map(format=><button key={format.label} type="button" className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50 dark:text-white dark:hover:bg-slate-900" onClick={async()=>{setIsOpen(false);setFailure(null);try{await authorizeP6Export(exportPolicy);await format.onSelect();}catch(cause){setFailure({ cause });}}}><Download aria-hidden className="h-4 w-4"/>{format.label}</button>)}
+          </div>, portalRoot
         )}
     </div>
   );

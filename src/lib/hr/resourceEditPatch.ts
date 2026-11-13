@@ -1,0 +1,12 @@
+/** Update adapter for the existing Resource/Contract RPC. An identity edit is
+ * not authority to resubmit derived/defaulted contract values or annotations. */
+const contractFields=['contractTypeId','workScheduleId','contractStartDate','contractEndDate','contractEmploymentStatus','workingTimeType','activityRatePercent','probationStartDate','probationEndDate','probationDurationMonths','probationRenewable','noticeDurationMonths','contractStatus','contractComments','weeklyPattern','compensation','leaveAcquisitionStartMonth','paidLeaveAnnualEntitlement','rttEmployerAnnualEntitlement','rttEmployeeAnnualEntitlement','leaveProrataOnArrival','leaveProrataOnDeparture','leaveCarryoverAllowed','maximumLeaveCarryover'] as const;
+type ContractForm=Partial<Record<typeof contractFields[number],unknown>>;
+const legacyContractKeys=new Set(['contract_type_id','work_schedule_id','contract_start_date','contract_end_date','activity_rate','weekly_hours','daily_working_hours','compensation_mode','annual_gross_salary','employer_charge_profile_id','employer_charge_rate','external_daily_rate','external_hourly_rate','external_overhead_rate']);
+export function resourceContractFormChanged(current:ContractForm,original:ContractForm){
+ return contractFields.some(key=>JSON.stringify(current[key])!==JSON.stringify(original[key]));
+}
+export function resourceContractEditPayload(changes:Record<string,unknown>,contractPatch:Record<string,unknown>,contractChanged:boolean){
+ return contractChanged?{changes,contractPatch}:{changes:Object.fromEntries(Object.entries(changes).filter(([key])=>!legacyContractKeys.has(key))),contractPatch:{}};
+}
+export function resourceContractTypeChanged(selectedId:string,storedId:string|null|undefined){return !!selectedId&&selectedId!==(storedId??'');}

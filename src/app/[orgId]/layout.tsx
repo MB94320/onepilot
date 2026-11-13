@@ -1,48 +1,30 @@
-"use client";
-
-import { useState } from "react";
-
 import AuthGuard from "@/components/auth/AuthGuard";
-import Sidebar from "@/components/layout/Sidebar";
-import Topbar from "@/components/layout/Topbar";
+import AppShell from "@/components/layout/AppShell";
+import { redirect } from "next/navigation";
+import { OrganizationContextUnavailable } from "@/components/layout/OrganizationContextUnavailable";
+import { getUiContext } from "@/lib/server/auth/uiContext";
 
-export default function OrganizationLayout({
-  children,
+export default async function OrganizationLayout({
+  children, params,
 }: {
   children: React.ReactNode;
+  params: Promise<{ orgId: string }>;
 }) {
-  const [
-    sidebarOpen,
-    setSidebarOpen,
-  ] = useState(true);
-
-  function toggleSidebar() {
-    setSidebarOpen(
-      (currentValue) =>
-        !currentValue,
-    );
+  const { orgId } = await params;
+  let context: Awaited<ReturnType<typeof getUiContext>>;
+  try {
+    context = await getUiContext();
+  } catch (error) {
+    if (typeof error === "object" && error !== null &&
+        "code" in error && error.code === "PGRST303" &&
+        "message" in error && error.message === "JWT issued at future") {
+      return <OrganizationContextUnavailable />;
+    }
+    throw error;
   }
-
+  if (!context) redirect("/login");
+  if (!context.tenants.some(t => t.id === orgId || t.slug === orgId)) redirect("/access-denied?code=TENANT_DENIED");
   return (
-    <AuthGuard>
-      <div className="flex h-screen w-full overflow-hidden bg-slate-50 text-slate-900 dark:bg-[#090d16] dark:text-slate-100">
-        <Sidebar
-          isOpen={sidebarOpen}
-          onToggle={toggleSidebar}
-        />
-
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <Topbar
-            toggleSidebar={
-              toggleSidebar
-            }
-          />
-
-          <main className="flex-1 overflow-y-auto overflow-x-hidden bg-slate-50 p-4 sm:p-5 lg:p-6 dark:bg-[#090d16]">
-            {children}
-          </main>
-        </div>
-      </div>
-    </AuthGuard>
+    <AuthGuard><AppShell title="P6ONE SaaS">{children}</AppShell></AuthGuard>
   );
 }

@@ -1,0 +1,82 @@
+.golden-page, .project-module { --golden-surface: #fff; --golden-border: #e2e8f0; --golden-text: #0f172a; --golden-muted: #64748b; --golden-chart-height: 360px; color: var(--golden-text); }
+.dark .golden-page { --golden-surface: #0f172a; --golden-border: #334155; --golden-text: #e2e8f0; --golden-muted: #94a3b8; }
+.golden-page .recharts-text { fill: var(--golden-muted); }
+.golden-table { --golden-row: var(--p6-table-background); --golden-head: var(--p6-table-header); --golden-selected: var(--p6-table-row-selected); --golden-line: var(--p6-table-border); }
+/* Scoped precedence over historical main/table rules; no rollout to other tables. */
+table.golden-table thead, table.golden-table thead th,
+main table.golden-table thead, main table.golden-table thead th {
+  background: var(--golden-head); color: var(--p6-table-header-text); text-transform: none; letter-spacing: normal; font-family: inherit; font-size: .75rem; font-weight: 600; line-height: 1rem;
+}
+table.golden-table th, table.golden-table td,
+main table.golden-table th, main table.golden-table td { padding: .65rem .75rem; border-color: var(--golden-line); font-family: inherit; font-size: .75rem; line-height: 1.25rem; }
+table.golden-table tbody td, main table.golden-table tbody td { font-weight: 400; }
+table.golden-table tbody td, main table.golden-table tbody td { background: var(--golden-row); }
+table.golden-table tbody tr:hover td, main table.golden-table tbody tr:hover td { background: var(--p6-table-row-hover); }
+table.golden-table tbody tr[aria-selected="true"] td, main table.golden-table tbody tr[aria-selected="true"] td { background: var(--p6-table-row-selected); }
+table.golden-table tbody tr:focus-visible td, main table.golden-table tbody tr:focus-visible td { background: var(--p6-table-row-focus); }
+
+
+
+
+.golden-table tbody tr:focus-visible { outline: 2px solid var(--p6-table-focus-ring); outline-offset: -2px; }
+main table.golden-table [data-sticky-column="false"], main table.golden-table [data-golden-actions] { position: static; left: auto; right: auto; z-index: auto; }
+main table.golden-table [data-sticky-actions="true"] { position: sticky; right: 0; z-index: 10; }
+main table.golden-table thead [data-sticky-actions="true"] { z-index: 30; }
+.dark main table.golden-table { color: #e2e8f0; }
+.dark main table.golden-table thead th { color: #cbd5e1; }
+
+
+
+
+
+main table.golden-table th:first-child, main table.golden-table td:first-child { min-width: 13rem; }
+.golden-page .golden-chart:fullscreen { background: var(--golden-surface); color: var(--golden-text); }
+.golden-page .golden-chart:fullscreen .golden-chart-content { height: calc(100vh - 9rem); }
+.golden-page .project-chart-content:not(.p6-map-content):not([data-p6-chart-sizing="intrinsic"] *), .project-module .project-chart-content:not(.p6-map-content):not([data-p6-chart-sizing="intrinsic"] *) { height: var(--golden-chart-height); min-height: var(--golden-chart-height); }
+[data-p6-chart-card]:not([data-p6-chart-sizing="intrinsic"]):fullscreen .project-chart-content,
+[data-p6-chart-card]:not([data-p6-chart-sizing="intrinsic"]).project-visual-expanded .project-chart-content { height: calc(100vh - 9rem); min-height: 420px; }
+.golden-page article:fullscreen .project-chart-content, .project-module article:fullscreen .project-chart-content,
+.golden-page article.project-visual-expanded .project-chart-content, .project-module article.project-visual-expanded .project-chart-content { height: calc(100vh - 9rem); min-height: calc(100vh - 9rem); }
+/* Recharts 3 places the drawing inside a zero-size measurement wrapper.
+   Preserve its computed pixel height: a forced 100% resolves against 0px. */
+.golden-page article:fullscreen .recharts-responsive-container, .project-module article:fullscreen .recharts-responsive-container,
+.golden-page article.project-visual-expanded .recharts-responsive-container, .project-module article.project-visual-expanded .recharts-responsive-container { height: 100%; min-height: 0; }
+.golden-print-only { display: none; }
+@media print {
+  body:has(.golden-page) * { visibility: hidden; }
+  .golden-page .golden-print-only, .golden-page .golden-print-only * { visibility: visible; }
+  .golden-print-only { display: block; position: absolute; inset: 0; background: white; color: black; padding: 12mm; font-size: 9pt; }
+  .golden-print-only table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+  .golden-print-only th, .golden-print-only td { border: 1px solid #cbd5e1; padding: 6px; text-align: left; }
+  .golden-print-only tr { break-inside: avoid; }
+}
+
+/* Golden sticky edges must outrank legacy first/last-child rules, also in portals. */
+.dark .project-module { --golden-surface: #0f172a; --golden-border: #334155; --golden-text: #e2e8f0; --golden-muted: #94a3b8; }
+.golden-table thead th:first-child, .golden-table thead th:last-child,
+main table.golden-table thead th:first-child, main table.golden-table thead th:last-child { background-color: var(--golden-head); }
+.golden-table tbody td:first-child, .golden-table tbody td:last-child { background-color: var(--golden-row); }
+
+/* Fullscreen planning lives in the top layer: make its sticky surfaces explicit. */
+.dark [data-project-planning]:fullscreen { background-color: var(--p6-fullscreen-surface); color: var(--p6-table-text); }
+.dark [data-project-planning]:fullscreen [data-project-planning-header],
+.dark [data-project-planning]:fullscreen [data-project-planning-header] > div { background-color: var(--p6-table-header); color: var(--p6-table-header-text); }
+.dark [data-project-planning]:fullscreen [data-project-planning-sticky] { background-color: var(--p6-table-background); color: var(--p6-table-text); }
+
+/* Canonical form grids also work inside right-side portals and at narrow widths. */
+[data-golden-form-grid] > label { display: block; min-width: 0; }
+[data-golden-form-grid] > label > span:first-child { display: block; overflow-wrap: anywhere; }
+[data-golden-form-grid] > label > input,
+[data-golden-form-grid] > label > select,
+[data-golden-form-grid] > label > textarea { max-width: 100%; min-width: 0; }
+
+/* Shared identity rule requested29Oct: primary column, cards, Kanban, Gantt and WBS. */
+main table tbody tr > td:first-child,
+main table tbody tr > td:first-child :is([data-golden-cell-text],a,button,span),
+[data-p6-entity-card] h3,[data-p6-kanban] article h3,
+[data-project-planning-sticky] > :first-child,
+[data-wbs-task] > span:nth-child(2) { font-weight:700; }
+
+/* Primary identities remain bold even inside the shared regular-data table rule. */
+main table.golden-table tbody tr > td:first-child,
+main table.golden-table tbody tr > td:first-child :is([data-golden-cell-text],a,button,span) { font-weight:700; }

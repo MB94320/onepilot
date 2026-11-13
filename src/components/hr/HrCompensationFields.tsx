@@ -1,17 +1,19 @@
 "use client";
 
-import {
-  type ReactNode,
-} from "react";
+import {useMemo,type ReactNode} from "react";
+import {p6CurrencyOptions} from '@/lib/p6-ui/currencyOptions';
+import {formatResourceMoney} from '@/lib/hr/resourceMoney';
+import {GoldenFormSection,goldenInputClassName} from "@/components/golden/GoldenPage";
+import {P6PropertyGrid} from "@/components/p6/P6Primitives";
+import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
+import {p6Typography} from "@/lib/p6-ui/typography";
 import {
   BadgeEuro,
   BriefcaseBusiness,
   Calculator,
   Clock3,
   Euro,
-  Landmark,
   Percent,
-  Timer,
   TrendingUp,
 } from "lucide-react";
 
@@ -29,6 +31,7 @@ export type EmployerChargeProfile = {
 };
 
 export type HrCompensationValue = {
+  costCurrency: string;
   compensationMode: CompensationMode;
   employerChargeProfileId: string;
   employerChargeRatePercent: string;
@@ -51,15 +54,12 @@ type HrCompensationFieldsProps = {
   ) => void;
 };
 
-const inputClassName =
-  "h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50 disabled:cursor-not-allowed disabled:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-white dark:focus:border-indigo-600 dark:focus:ring-indigo-950 dark:disabled:bg-slate-900";
-
-const selectClassName =
-  "h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50 disabled:cursor-not-allowed disabled:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-white dark:focus:border-indigo-600 dark:focus:ring-indigo-950 dark:disabled:bg-slate-900";
+const inputClassName = goldenInputClassName;
+const selectClassName = goldenInputClassName;
 
 function parseNumber(
   value: string | undefined,
-  fallback = 0,
+  fallback = NaN,
 ) {
   const normalizedValue = String(
     value ?? "",
@@ -84,24 +84,12 @@ function parseNumber(
     : fallback;
 }
 
-function formatCurrency(
-  value: number,
-) {
-  return new Intl.NumberFormat(
-    "fr-FR",
-    {
-      style: "currency",
-      currency: "EUR",
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 2,
-    },
-  ).format(value);
-}
 
 function formatNumber(
   value: number,
   maximumFractionDigits = 2,
 ) {
+  if(!Number.isFinite(value))return 'Non renseigné';
   return new Intl.NumberFormat(
     "fr-FR",
     {
@@ -143,10 +131,10 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <div>
-      <label className="mb-2 block text-xs font-black uppercase tracking-wide text-slate-600 dark:text-slate-300">
+    <label className="block">
+      <span className={'mb-1 block '+p6Typography.label}>
         {label}
-      </label>
+      </span>
 
       {children}
 
@@ -155,188 +143,14 @@ function Field({
           {description}
         </p>
       )}
-    </div>
+    </label>
   );
 }
 
-function ModeButton({
-  active,
-  title,
-  description,
-  icon: Icon,
-  onClick,
-}: {
-  active: boolean;
-  title: string;
-  description: string;
-  icon: React.ComponentType<{
-    className?: string;
-    strokeWidth?: number;
-  }>;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`rounded-2xl border p-4 text-left transition ${
-        active
-          ? "border-indigo-200 bg-indigo-50 shadow-sm ring-2 ring-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/30 dark:ring-indigo-950"
-          : "border-slate-200 bg-white hover:border-indigo-200 hover:bg-indigo-50/40 dark:border-slate-800 dark:bg-slate-950 dark:hover:border-indigo-900 dark:hover:bg-indigo-950/20"
-      }`}
-    >
-      <div className="flex items-start gap-3">
-        <div
-          className={`rounded-xl p-2.5 ${
-            active
-              ? "bg-indigo-600 text-white"
-              : "bg-slate-100 text-slate-500 dark:bg-slate-900 dark:text-slate-400"
-          }`}
-        >
-          <Icon
-            className="h-4 w-4"
-            strokeWidth={1.9}
-          />
-        </div>
 
-        <div>
-          <p
-            className={`text-sm font-black ${
-              active
-                ? "text-indigo-900 dark:text-indigo-200"
-                : "text-slate-950 dark:text-white"
-            }`}
-          >
-            {title}
-          </p>
 
-          <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-            {description}
-          </p>
-        </div>
-      </div>
-    </button>
-  );
-}
-
-function CalculationCard({
-  label,
-  value,
-  description,
-  formula,
-  icon: Icon,
-  accent = "indigo",
-}: {
-  label: string;
-  value: string;
-  description: string;
-  formula: string;
-  icon: React.ComponentType<{
-    className?: string;
-    strokeWidth?: number;
-  }>;
-  accent?:
-    | "indigo"
-    | "emerald"
-    | "amber"
-    | "violet"
-    | "cyan"
-    | "rose";
-}) {
-  const styles = {
-    indigo: {
-      panel:
-        "border-indigo-100 bg-indigo-50/60 dark:border-indigo-900/50 dark:bg-indigo-950/20",
-      icon:
-        "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",
-      value:
-        "text-indigo-700 dark:text-indigo-300",
-    },
-
-    emerald: {
-      panel:
-        "border-emerald-100 bg-emerald-50/60 dark:border-emerald-900/50 dark:bg-emerald-950/20",
-      icon:
-        "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-      value:
-        "text-emerald-700 dark:text-emerald-300",
-    },
-
-    amber: {
-      panel:
-        "border-amber-100 bg-amber-50/60 dark:border-amber-900/50 dark:bg-amber-950/20",
-      icon:
-        "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
-      value:
-        "text-amber-700 dark:text-amber-300",
-    },
-
-    violet: {
-      panel:
-        "border-violet-100 bg-violet-50/60 dark:border-violet-900/50 dark:bg-violet-950/20",
-      icon:
-        "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300",
-      value:
-        "text-violet-700 dark:text-violet-300",
-    },
-
-    cyan: {
-      panel:
-        "border-cyan-100 bg-cyan-50/60 dark:border-cyan-900/50 dark:bg-cyan-950/20",
-      icon:
-        "bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300",
-      value:
-        "text-cyan-700 dark:text-cyan-300",
-    },
-
-    rose: {
-      panel:
-        "border-rose-100 bg-rose-50/60 dark:border-rose-900/50 dark:bg-rose-950/20",
-      icon:
-        "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
-      value:
-        "text-rose-700 dark:text-rose-300",
-    },
-  };
-
-  const selectedStyle =
-    styles[accent];
-
-  return (
-    <article
-      title={formula}
-      className={`rounded-2xl border p-4 shadow-sm ${selectedStyle.panel}`}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div
-          className={`rounded-xl p-2.5 ${selectedStyle.icon}`}
-        >
-          <Icon
-            className="h-4 w-4"
-            strokeWidth={1.9}
-          />
-        </div>
-      </div>
-
-      <p className="mt-4 text-[10px] font-black uppercase tracking-wide text-slate-500 dark:text-slate-400">
-        {label}
-      </p>
-
-      <p
-        className={`mt-1 text-xl font-black ${selectedStyle.value}`}
-      >
-        {value}
-      </p>
-
-      <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
-        {description}
-      </p>
-
-      <p className="mt-2 text-[10px] font-semibold text-slate-400">
-        Survol : formule de calcul
-      </p>
-    </article>
-  );
+function CalculationCard({label,value,description,formula}: {label:string;value:string;description:string;formula:string;icon:React.ComponentType<{className?:string;strokeWidth?:number}>;accent?:string}) {
+  return <P6PropertyGrid columns={2} items={[{label,value:<span className={p6Typography.kpiValue}>{value}</span>},{label:'Base de calcul',value:<div className="space-y-1"><p className={p6Typography.metadata}>{description}</p><details className="text-xs text-slate-500 dark:text-slate-400"><summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-indigo-500">Formule de l’aperçu</summary><p className="mt-1 break-words">{formula}</p></details></div>}]} />;
 }
 
 export default function HrCompensationFields({
@@ -345,6 +159,8 @@ export default function HrCompensationFields({
   activityRatePercent,
   onChange,
 }: HrCompensationFieldsProps) {
+  const currencies=useMemo(()=>p6CurrencyOptions(value.costCurrency),[value.costCurrency]);
+  const formatCurrency=(amount:number)=>formatResourceMoney(amount,value.costCurrency);
   const availableChargeProfiles =
     deduplicateChargeProfiles(
       chargeProfiles,
@@ -361,7 +177,7 @@ export default function HrCompensationFields({
       Math.max(
         parseNumber(
           activityRatePercent,
-          100,
+          NaN,
         ) / 100,
         0,
       ),
@@ -391,31 +207,24 @@ export default function HrCompensationFields({
     Math.max(
       parseNumber(
         value.dailyWorkingHours,
-        7,
+        NaN,
       ),
-      0.01,
-    );
-
-  const weeklyHours =
-    Math.max(
-      parseNumber(
-        value.weeklyHours,
-        35,
-      ),
-      0.01,
+      0,
     );
 
   const annualWorkingDays =
     Math.max(
       parseNumber(
         value.annualWorkingDays,
-        218,
+        NaN,
       ),
-      0.01,
+      0,
     );
 
   const annualWorkingHours =
-    weeklyHours * 52;
+    annualWorkingDays > 0 && dailyWorkingHours > 0
+      ? annualWorkingDays * dailyWorkingHours
+      : NaN;
 
   const proratedAnnualGrossSalary =
     annualGrossSalary * activityRate;
@@ -434,25 +243,25 @@ export default function HrCompensationFields({
     annualWorkingHours > 0
       ? proratedAnnualGrossSalary /
         annualWorkingHours
-      : 0;
+      : NaN;
 
   const salaryGrossDailyCost =
     annualWorkingDays > 0
       ? proratedAnnualGrossSalary /
         annualWorkingDays
-      : 0;
+      : NaN;
 
   const salaryLoadedHourlyCost =
     annualWorkingHours > 0
       ? salaryAnnualLoadedCost /
         annualWorkingHours
-      : 0;
+      : NaN;
 
   const salaryLoadedDailyCost =
     annualWorkingDays > 0
       ? salaryAnnualLoadedCost /
         annualWorkingDays
-      : 0;
+      : NaN;
 
   const freelanceHourlyRate =
     externalDailyRate /
@@ -478,6 +287,8 @@ export default function HrCompensationFields({
     hourlyLoadedRate *
     dailyWorkingHours;
 
+  const sourceAmount=value.compensationMode==='salary'?annualGrossSalary:value.compensationMode==='daily_rate'?externalDailyRate:externalHourlyRate;
+  const sourceLabel=value.compensationMode==='salary'?'le salaire brut annuel de référence':value.compensationMode==='daily_rate'?'le tarif journalier d’achat':'le tarif horaire d’achat';
   function updateField<
     K extends keyof HrCompensationValue,
   >(
@@ -528,74 +339,12 @@ export default function HrCompensationFields({
 
   return (
     <div className="space-y-5">
-      <section className="grid gap-3 md:grid-cols-3">
-        <ModeButton
-          active={
-            value.compensationMode ===
-            "salary"
-          }
-          title="Salarié"
-          description="Salaire de référence, prorata éventuel, charges et coûts."
-          icon={Landmark}
-          onClick={() =>
-            handleModeChange("salary")
-          }
-        />
-
-        <ModeButton
-          active={
-            value.compensationMode ===
-            "daily_rate"
-          }
-          title="Freelance au TJM"
-          description="Tarif journalier, frais indirects et coût horaire."
-          icon={BriefcaseBusiness}
-          onClick={() =>
-            handleModeChange(
-              "daily_rate",
-            )
-          }
-        />
-
-        <ModeButton
-          active={
-            value.compensationMode ===
-            "hourly_rate"
-          }
-          title="Prestataire horaire"
-          description="Tarif horaire, base jour et coût complet."
-          icon={Timer}
-          onClick={() =>
-            handleModeChange(
-              "hourly_rate",
-            )
-          }
-        />
-      </section>
+      <div className="space-y-2"><P6WorkflowSelector label="Base de rémunération" value={value.compensationMode} onChange={mode=>{if(mode==='salary'||mode==='daily_rate'||mode==='hourly_rate')handleModeChange(mode);}} items={[{key:'salary',label:'Salarié'},{key:'daily_rate',label:'Tarif journalier'},{key:'hourly_rate',label:'Tarif horaire'}]} /><p className={p6Typography.metadata}>Références de ce contrat daté. Ces aperçus ne constituent ni un réel comptable ni une mesure de capacité. Aucune conversion de devise.</p></div>
+      <GoldenFormSection title="Devise contractuelle"><Field label="Devise des coûts contractuels" description="Source explicite pour la période de ce contrat. Aucune devise n’est déduite du pays ou de l’organisation."><select className={selectClassName} value={value.costCurrency} onChange={event=>updateField('costCurrency',event.target.value)}><option value="">Non renseignée</option>{currencies.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></Field></GoldenFormSection>
 
       {value.compensationMode ===
         "salary" && (
-        <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-          <div className="flex items-start gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50/80 via-white to-white px-5 py-4 dark:border-slate-800 dark:from-slate-900/70 dark:via-slate-950 dark:to-slate-950">
-            <div className="rounded-xl bg-indigo-100 p-2.5 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-              <BadgeEuro
-                className="h-4 w-4"
-                strokeWidth={1.9}
-              />
-            </div>
-
-            <div>
-              <h4 className="text-sm font-black text-slate-950 dark:text-white">
-                Base salariale
-              </h4>
-
-              <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                Les calculs alimentent la capacité, le staffing, les coûts projet et les analyses financières.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid gap-4 p-5 sm:grid-cols-2">
+        <GoldenFormSection title="Base salariale">
             <Field
               label="Salaire brut annuel de référence"
               description="Base annuelle avant prorata éventuel du temps de travail."
@@ -705,45 +454,12 @@ export default function HrCompensationFields({
               label="Jours travaillés annuels"
               description="Base annuelle utilisée pour les coûts journaliers."
             >
-              <select
-                value={
-                  value.annualWorkingDays
-                }
-                onChange={(event) =>
-                  updateField(
-                    "annualWorkingDays",
-                    event.target.value,
-                  )
-                }
-                className={
-                  selectClassName
-                }
-              >
-                <option value="218">
-                  Forfait jours — 218 jours
-                </option>
-
-                <option value="216">
-                  Forfait jours — 216 jours
-                </option>
-
-                <option value="220">
-                  Base standard — 220 jours
-                </option>
-
-                <option value="228">
-                  Base haute — 228 jours
-                </option>
-
-                <option value="251">
-                  Base ouvrée théorique — 251 jours
-                </option>
-              </select>
+              <input type="number" min="0" max="366" step="0.5" value={value.annualWorkingDays} onChange={event=>updateField('annualWorkingDays',event.target.value)} className={inputClassName} placeholder="Non renseignés" />
             </Field>
 
             <Field
               label="Heures par jour"
-              description="Base quotidienne moyenne utilisée pour les coûts et les absences."
+              description="Base de conversion contractuelle des tarifs ; la capacité et les absences restent calculées par le calendrier daté."
             >
               <input
                 type="number"
@@ -763,14 +479,12 @@ export default function HrCompensationFields({
                 }
               />
             </Field>
-          </div>
-        </section>
+          </GoldenFormSection>
       )}
 
       {value.compensationMode ===
         "daily_rate" && (
-        <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-          <div className="grid gap-4 p-5 sm:grid-cols-2">
+        <GoldenFormSection title="Tarif journalier">
             <Field
               label="TJM d’achat"
               description="Tarif journalier contractuel de la ressource."
@@ -841,14 +555,12 @@ export default function HrCompensationFields({
                 placeholder="Ex. 5"
               />
             </Field>
-          </div>
-        </section>
+          </GoldenFormSection>
       )}
 
       {value.compensationMode ===
         "hourly_rate" && (
-        <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-          <div className="grid gap-4 p-5 sm:grid-cols-2">
+        <GoldenFormSection title="Tarif horaire">
             <Field
               label="Taux horaire d’achat"
               description="Tarif horaire contractuel de la ressource."
@@ -919,36 +631,16 @@ export default function HrCompensationFields({
                 placeholder="Ex. 5"
               />
             </Field>
-          </div>
-        </section>
+          </GoldenFormSection>
       )}
 
-      <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-        <div className="flex items-start gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50/80 via-white to-white px-5 py-4 dark:border-slate-800 dark:from-slate-900/70 dark:via-slate-950 dark:to-slate-950">
-          <div className="rounded-xl bg-emerald-100 p-2.5 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-            <Calculator
-              className="h-4 w-4"
-              strokeWidth={1.9}
-            />
-          </div>
+      <GoldenFormSection title="Aperçu contractuel" description="Valeurs indicatives calculées uniquement à partir des bases renseignées ; formules consultables.">{!Number.isFinite(sourceAmount)?<p className="text-sm text-slate-600 dark:text-slate-300 md:col-span-2">Renseignez {sourceLabel} pour afficher l’aperçu contractuel.</p>:!value.costCurrency.trim()?<p className="text-sm text-slate-600 dark:text-slate-300 md:col-span-2">Choisissez la devise des coûts contractuels pour afficher l’aperçu.</p>:<>
 
-          <div>
-            <h4 className="text-sm font-black text-slate-950 dark:text-white">
-              Aperçu automatique
-            </h4>
-
-            <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-              Survole une carte pour voir la formule utilisée.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-4">
           {value.compensationMode ===
             "salary" && (
             <>
               <CalculationCard
-                label="Brut annuel réel"
+                label="Brut annuel proratisé"
                 value={formatCurrency(
                   proratedAnnualGrossSalary,
                 )}
@@ -963,11 +655,11 @@ export default function HrCompensationFields({
               />
 
               <CalculationCard
-                label="Brut mensuel réel"
+                label="Brut mensuel indicatif"
                 value={formatCurrency(
                   monthlyGrossSalary,
                 )}
-                description="Salaire mensuel réellement estimé."
+                description="Répartition indicative sur douze mois, sans échéancier de paie."
                 formula={`Brut annuel réel (${formatCurrency(
                   proratedAnnualGrossSalary,
                 )}) ÷ 12`}
@@ -1012,7 +704,7 @@ export default function HrCompensationFields({
                 value={formatCurrency(
                   salaryLoadedHourlyCost,
                 )}
-                description="Coût horaire complet pour projet et capacité."
+                description="Aperçu contractuel ; ne remplace pas une source Finance publiée."
                 formula={`Coût annuel chargé (${formatCurrency(
                   salaryAnnualLoadedCost,
                 )}) ÷ heures annuelles (${formatNumber(
@@ -1188,8 +880,7 @@ export default function HrCompensationFields({
               />
             </>
           )}
-        </div>
-      </section>
+        </>}</GoldenFormSection>
     </div>
   );
 }

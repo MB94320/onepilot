@@ -1,12 +1,8 @@
 "use client";
 
-import {
-  CalendarDays,
-  Clock3,
-  Info,
-  RotateCcw,
-  Timer,
-} from "lucide-react";
+import {P6Button,P6PropertyGrid} from '@/components/p6/P6Primitives';
+import {GoldenFormSection,goldenInputClassName} from '@/components/golden/GoldenPage';
+import type {ResourceWeekReference} from '@/lib/hr/resourceWeekReference';
 
 export type WorkDayKey =
   | "monday"
@@ -23,6 +19,7 @@ export type WorkDayPattern = {
 };
 
 export type WeeklyWorkPatternValue = {
+  fullTimeReference?:ResourceWeekReference|null;
   days: Record<
     WorkDayKey,
     WorkDayPattern
@@ -88,39 +85,6 @@ const dayDefinitions: Array<{
   },
 ];
 
-const fullTimePattern: Record<
-  WorkDayKey,
-  WorkDayPattern
-> = {
-  monday: {
-    morningHours: "3.5",
-    afternoonHours: "3.5",
-  },
-  tuesday: {
-    morningHours: "3.5",
-    afternoonHours: "3.5",
-  },
-  wednesday: {
-    morningHours: "3.5",
-    afternoonHours: "3.5",
-  },
-  thursday: {
-    morningHours: "3.5",
-    afternoonHours: "3.5",
-  },
-  friday: {
-    morningHours: "3.5",
-    afternoonHours: "3.5",
-  },
-  saturday: {
-    morningHours: "0",
-    afternoonHours: "0",
-  },
-  sunday: {
-    morningHours: "0",
-    afternoonHours: "0",
-  },
-};
 
 const emptyPattern: Record<
   WorkDayKey,
@@ -164,7 +128,7 @@ function parseHours(value: string) {
   if (
     normalizedValue.length === 0
   ) {
-    return 0;
+    return NaN;
   }
 
   const parsedValue = Number(
@@ -174,11 +138,11 @@ function parseHours(value: string) {
   return Number.isFinite(
     parsedValue,
   )
-    ? Math.max(parsedValue, 0)
-    : 0;
+    && parsedValue>=0 && parsedValue<=12 ? parsedValue : NaN;
 }
 
 function formatHours(value: number) {
+  if(!Number.isFinite(value))return 'Non renseigné';
   return new Intl.NumberFormat(
     "fr-FR",
     {
@@ -219,13 +183,8 @@ function clonePattern(
   };
 }
 
-export function createDefaultWeeklyWorkPattern(): WeeklyWorkPatternValue {
-  return {
-    days: clonePattern(
-      fullTimePattern,
-    ),
-  };
-}
+/** @deprecated A default has no contractual authority. Choose an explicit reference. */
+export function createDefaultWeeklyWorkPattern():WeeklyWorkPatternValue {return createUnspecifiedWeeklyWorkPattern();}
 
 export function createEmptyWeeklyWorkPattern(): WeeklyWorkPatternValue {
   return {
@@ -233,6 +192,10 @@ export function createEmptyWeeklyWorkPattern(): WeeklyWorkPatternValue {
       emptyPattern,
     ),
   };
+}
+
+export function createUnspecifiedWeeklyWorkPattern():WeeklyWorkPatternValue {
+  return {days:Object.fromEntries(dayDefinitions.map(day=>[day.key,{morningHours:'',afternoonHours:''}])) as WeeklyWorkPatternValue['days']};
 }
 
 export function calculateWeeklyWorkPatternSummary(
@@ -320,14 +283,14 @@ export function calculateWeeklyWorkPatternSummary(
     dayHours.sundayHours;
 
   const workedDays =
-    Object.values(dayHours).filter(
+    Number.isFinite(weeklyHours)?Object.values(dayHours).filter(
       (hours) => hours > 0,
-    ).length;
+    ).length:NaN;
 
   const averageDailyHours =
     workedDays > 0
       ? weeklyHours / workedDays
-      : 0;
+      : Number.isFinite(weeklyHours)?0:NaN;
 
   return {
     weeklyHours,
@@ -337,48 +300,6 @@ export function calculateWeeklyWorkPatternSummary(
   };
 }
 
-function createFullTimePatternFromWeeklyHours(
-  weeklyHours: number,
-) {
-  const dailyHours =
-    weeklyHours > 0
-      ? weeklyHours / 5
-      : 7;
-
-  const halfDay =
-    dailyHours / 2;
-
-  return {
-    monday: {
-      morningHours: String(halfDay),
-      afternoonHours: String(halfDay),
-    },
-    tuesday: {
-      morningHours: String(halfDay),
-      afternoonHours: String(halfDay),
-    },
-    wednesday: {
-      morningHours: String(halfDay),
-      afternoonHours: String(halfDay),
-    },
-    thursday: {
-      morningHours: String(halfDay),
-      afternoonHours: String(halfDay),
-    },
-    friday: {
-      morningHours: String(halfDay),
-      afternoonHours: String(halfDay),
-    },
-    saturday: {
-      morningHours: "0",
-      afternoonHours: "0",
-    },
-    sunday: {
-      morningHours: "0",
-      afternoonHours: "0",
-    },
-  };
-}
 
 export default function HrWeeklyWorkPatternFields({
   value,
@@ -392,20 +313,14 @@ export default function HrWeeklyWorkPatternFields({
       value,
     );
 
-  const referenceHours =
-    referenceWeeklyHours &&
-    referenceWeeklyHours > 0
-      ? referenceWeeklyHours
-      : 35;
+  const referenceHours = value.fullTimeReference
+    ? Object.values(value.fullTimeReference.dailyHours).reduce((sum,hours)=>sum+hours,0)
+    : workingTimeType==='full_time' ? summary.weeklyHours : NaN;
 
   const activityRate =
     referenceHours > 0
-      ? Math.round(
-          (summary.weeklyHours /
-            referenceHours) *
-            100,
-        )
-      : 0;
+      ? (summary.weeklyHours / referenceHours) * 100
+      : NaN;
 
   function emitChange(
     nextValue: WeeklyWorkPatternValue,
@@ -427,6 +342,7 @@ export default function HrWeeklyWorkPatternFields({
   ) {
     const nextValue: WeeklyWorkPatternValue =
       {
+        ...value,
         days: {
           ...value.days,
 
@@ -440,251 +356,21 @@ export default function HrWeeklyWorkPatternFields({
     emitChange(nextValue);
   }
 
-  function resetToReference() {
-    const nextValue = {
-      days:
-        workingTimeType ===
-        "part_time"
-          ? clonePattern(
-              emptyPattern,
-            )
-          : createFullTimePatternFromWeeklyHours(
-              referenceHours,
-            ),
-    };
-
-    emitChange(nextValue);
+  function clearHours() {
+    emitChange({...value,days:createUnspecifiedWeeklyWorkPattern().days});
   }
 
-  return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
-      <div className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-slate-50/80 via-white to-white px-5 py-4 dark:border-slate-800 dark:from-slate-900/70 dark:via-slate-950 dark:to-slate-950">
-        <div className="flex items-start gap-3">
-          <div className="rounded-xl bg-cyan-100 p-2.5 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300">
-            <CalendarDays
-              className="h-4 w-4"
-              strokeWidth={1.9}
-            />
-          </div>
-
-          <div>
-            <h3 className="text-sm font-black text-slate-950 dark:text-white">
-              Semaine de travail
-            </h3>
-
-            <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-              Renseigne les heures réellement travaillées par jour. Cette base alimente les coûts, les absences et la capacité.
-            </p>
-
-            <p className="mt-1 text-xs font-semibold text-indigo-600 dark:text-indigo-300">
-              Référence :{" "}
-              {referenceLabel ??
-                "rythme non renseigné"}{" "}
-              · {formatHours(
-                referenceHours,
-              )} h / semaine
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={resetToReference}
-          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:hover:border-indigo-900 dark:hover:bg-indigo-950/30"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          Réinitialiser
-        </button>
-      </div>
-
-      <div className="space-y-5 p-5">
-        <div className="grid gap-4 sm:grid-cols-4">
-          <article className="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4 dark:border-indigo-900/50 dark:bg-indigo-950/20">
-            <p className="text-[10px] font-black uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
-              Type
-            </p>
-
-            <p className="mt-2 text-lg font-black text-indigo-700 dark:text-indigo-300">
-              {workingTimeType ===
-              "part_time"
-                ? "Temps partiel"
-                : workingTimeType ===
-                    "annual_days"
-                  ? "Forfait jours"
-                  : workingTimeType ===
-                      "custom"
-                    ? "Personnalisé"
-                    : "Temps plein"}
-            </p>
-          </article>
-
-          <article className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/20">
-            <p className="text-[10px] font-black uppercase tracking-wide text-emerald-600 dark:text-emerald-300">
-              Heures hebdo
-            </p>
-
-            <p className="mt-2 text-lg font-black text-emerald-700 dark:text-emerald-300">
-              {formatHours(
-                summary.weeklyHours,
-              )}{" "}
-              h
-            </p>
-          </article>
-
-          <article className="rounded-2xl border border-cyan-100 bg-cyan-50/60 p-4 dark:border-cyan-900/50 dark:bg-cyan-950/20">
-            <p className="text-[10px] font-black uppercase tracking-wide text-cyan-600 dark:text-cyan-300">
-              Jours travaillés
-            </p>
-
-            <p className="mt-2 text-lg font-black text-cyan-700 dark:text-cyan-300">
-              {summary.workedDays}
-            </p>
-          </article>
-
-          <article className="rounded-2xl border border-violet-100 bg-violet-50/60 p-4 dark:border-violet-900/50 dark:bg-violet-950/20">
-            <p className="text-[10px] font-black uppercase tracking-wide text-violet-600 dark:text-violet-300">
-              Taux indicatif
-            </p>
-
-            <p className="mt-2 text-lg font-black text-violet-700 dark:text-violet-300">
-              {activityRate} %
-            </p>
-          </article>
-        </div>
-
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
-          <table className="w-full min-w-[760px]">
-            <thead className="bg-slate-50/80 dark:bg-slate-900/70">
-              <tr className="border-b border-slate-200 dark:border-slate-800">
-                <th className="px-4 py-2.5 text-left text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Jour
-                </th>
-
-                <th className="px-3 py-2.5 text-right text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Matin
-                </th>
-
-                <th className="px-3 py-2.5 text-right text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Après-midi
-                </th>
-
-                <th className="px-4 py-2.5 text-right text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Total
-                </th>
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {dayDefinitions.map(
-                (day) => {
-                  const pattern =
-                    value.days[day.key];
-
-                  const morningHours =
-                    parseHours(
-                      pattern.morningHours,
-                    );
-
-                  const afternoonHours =
-                    parseHours(
-                      pattern.afternoonHours,
-                    );
-
-                  const totalHours =
-                    morningHours +
-                    afternoonHours;
-
-                  return (
-                    <tr
-                      key={day.key}
-                      className="transition hover:bg-slate-50/70 dark:hover:bg-slate-900/50"
-                    >
-                      <td className="px-4 py-3">
-                        <p className="text-sm font-black text-slate-950 dark:text-white">
-                          {day.label}
-                        </p>
-
-                        <p className="mt-0.5 text-[11px] font-semibold text-slate-400">
-                          {totalHours > 0
-                            ? "Travaillé"
-                            : "Non travaillé"}
-                        </p>
-                      </td>
-
-                      <td className="px-3 py-3">
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={
-                            pattern.morningHours
-                          }
-                          onChange={(event) =>
-                            handleDayChange(
-                              day.key,
-                              "morningHours",
-                              event.target.value,
-                            )
-                          }
-                          className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2 text-right text-sm text-slate-900 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50 dark:border-slate-800 dark:bg-slate-950 dark:text-white dark:focus:border-indigo-600 dark:focus:ring-indigo-950"
-                        />
-                      </td>
-
-                      <td className="px-3 py-3">
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={
-                            pattern.afternoonHours
-                          }
-                          onChange={(event) =>
-                            handleDayChange(
-                              day.key,
-                              "afternoonHours",
-                              event.target.value,
-                            )
-                          }
-                          className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2 text-right text-sm text-slate-900 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50 dark:border-slate-800 dark:bg-slate-950 dark:text-white dark:focus:border-indigo-600 dark:focus:ring-indigo-950"
-                        />
-                      </td>
-
-                      <td className="px-4 py-3 text-right">
-                        <p
-                          className={`text-sm font-black ${
-                            totalHours > 0
-                              ? "text-indigo-700 dark:text-indigo-300"
-                              : "text-slate-400"
-                          }`}
-                        >
-                          {formatHours(
-                            totalHours,
-                          )}{" "}
-                          h
-                        </p>
-                      </td>
-                    </tr>
-                  );
-                },
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <section className="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4 dark:border-indigo-900/50 dark:bg-indigo-950/20">
-          <div className="flex items-start gap-3">
-            <Info className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600 dark:text-indigo-300" />
-
-            <div>
-              <p className="text-sm font-black text-indigo-900 dark:text-indigo-200">
-                Utilisation opérationnelle
-              </p>
-
-              <p className="mt-1 text-xs leading-5 text-indigo-700 dark:text-indigo-300">
-                Cette grille définit la disponibilité réelle de la ressource. Elle sera utilisée pour les absences, la capacité, le staffing, les charges projet et les contrôles RH.
-              </p>
-            </div>
-          </div>
-        </section>
-      </div>
-    </section>
-  );
+return <GoldenFormSection title="Semaine contractuelle" description="Heures explicites par demi-journée. Une case vide reste non renseignée ; saisir 0 pour une demi-journée non travaillée.">
+ <div className="min-w-0 space-y-3 md:col-span-2">
+  <div className="flex flex-wrap items-center justify-between gap-2 text-xs"><span>Référence : {referenceLabel??'non renseignée'} · {formatHours(referenceHours)} h par semaine</span><P6Button onClick={clearHours}>Effacer les horaires</P6Button></div>
+  {value.fullTimeReference&&referenceWeeklyHours!=null&&Number.isFinite(referenceWeeklyHours)&&Math.abs(referenceHours-referenceWeeklyHours)>0.000001&&<p role="note" className="text-xs text-amber-700 dark:text-amber-300">Le référentiel porte maintenant {formatHours(referenceWeeklyHours)} h. Le contrat conserve sa référence datée de {formatHours(referenceHours)} h.</p>}
+  <P6PropertyGrid items={[{label:'Organisation du temps',value:workingTimeType==='part_time'?'Temps partiel':workingTimeType==='annual_days'?'Forfait jours':workingTimeType==='custom'?'Personnalisé':workingTimeType==='full_time'?'Temps plein':'Non renseignée'},{label:'Heures hebdomadaires',value:Number.isFinite(summary.weeklyHours)?formatHours(summary.weeklyHours)+' h':'Non renseigné'},{label:'Jours travaillés',value:Number.isFinite(summary.workedDays)?formatHours(summary.workedDays):'Non renseigné'},{label:'Quotité calculable',value:Number.isFinite(activityRate)?new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2}).format(activityRate)+' %':'Non renseignée'}]}/>
+  <div className="max-w-full overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
+   <table className="w-full min-w-[340px] text-xs"><caption className="sr-only">Rythme contractuel · heures du matin et de l’après-midi pour chaque jour</caption><thead className="bg-slate-50 text-slate-600 dark:bg-slate-800 dark:text-slate-300"><tr>{['Jour','Matin (h)','Après-midi (h)','Total (h)'].map(label=><th scope="col" key={label} className="px-2 py-2 text-left font-medium">{label}</th>)}</tr></thead><tbody className="divide-y divide-slate-200 dark:divide-slate-700">
+   {dayDefinitions.map(day=>{const pattern=value.days[day.key],total=parseHours(pattern.morningHours)+parseHours(pattern.afternoonHours);return <tr key={day.key}><th scope="row" className="px-2 py-2 text-left font-medium">{day.label}<span className="mt-0.5 block text-[11px] font-normal text-slate-500">{!Number.isFinite(total)?'Non renseigné':total>0?'Travaillé':'Non travaillé'}</span></th>{(['morningHours','afternoonHours'] as const).map(part=><td key={part} className="px-2 py-2"><input type="text" inputMode="decimal" aria-label={day.label+(part==='morningHours'?' matin (heures)':' après-midi (heures)')} value={pattern[part]} onChange={event=>handleDayChange(day.key,part,event.target.value)} className={goldenInputClassName+' min-w-0 text-right'}/></td>)}<td className="px-2 py-2 text-right tabular-nums">{formatHours(total)}</td></tr>;})}
+   </tbody></table>
+  </div>
+  <p className="text-xs text-slate-500 dark:text-slate-400">La capacité applique ensuite calendrier et absences approuvées. La disponibilité déduit les engagements ; le réel vient exclusivement du Temps validé.</p>
+ </div>
+ </GoldenFormSection>;
 }

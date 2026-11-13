@@ -1,0 +1,80 @@
+import type { CanonicalPermission } from "../v18-core/index";
+
+export type AdminScope = "platform" | "tenant";
+export type AdminMembership = Readonly<{ organization_id: string; role: string; status: string; starts_at?: string | null; ends_at?: string | null; suspended_at?: string | null; revoked_at?: string | null }>;
+export type AdminContext = Readonly<{
+  scope: AdminScope;
+  activeTenantId: string | null;
+  tenantReference: string | null;
+  tenantName: string | null;
+  actorId: string;
+  actorPlatformRole: "platform_superadmin" | null;
+  actorTenantMembership: AdminMembership | null;
+  authoritySource: "platform_superadmin" | "tenant_owner" | "tenant_admin";
+  permissions: readonly CanonicalPermission[];
+  entitlements: readonly string[];
+}>;
+export class AdminDenied extends Error {
+  readonly code: "TENANT_DENIED" | "ROLE_DENIED" | "ENTITLEMENT_DENIED" | "FORBIDDEN";
+  readonly status: number;
+  constructor(code: AdminDenied["code"], status = 403) { super(code); this.code=code; this.status=status; }
+}
+/** Error contract survives server-render/cache bundle boundaries; recognition only DENIES. */
+export function adminDenial(error:unknown) {
+  const codes=["TENANT_DENIED","ROLE_DENIED","ENTITLEMENT_DENIED","FORBIDDEN"] as const;
+  if(error instanceof AdminDenied)return {code:error.code,status:error.status};
+  if(error instanceof Error && codes.includes(error.message as (typeof codes)[number]))return {code:error.message as (typeof codes)[number],status:403};
+  return null;
+}
+export function activeAdminMembership(m: AdminMembership | null, now = Date.now()) {
+  return Boolean(m && m.status === "active" && !m.suspended_at && !m.revoked_at
+    && (!m.starts_at || Date.parse(m.starts_at) <= now) && (!m.ends_at || Date.parse(m.ends_at) > now));
+}
+export function adminRole(role: string | null | undefined) {
+  return role === "owner" || role === "tenant_owner" ? "tenant_owner" : role === "admin" || role === "tenant_admin" ? "tenant_admin" : null;
+}
+/** Input is exclusively a verified server port; never trust browser claims. */
+export function resolveAdminContext(input: { scope: AdminScope; actorId: string | null; founder: boolean; tenant: {id: string; name: string; reference: string} | null; membership: AdminMembership | null; entitled: boolean; entitlements: readonly string[]; now?: number }): AdminContext {
+  if (!input.actorId) throw new AdminDenied("FORBIDDEN", 401);
+  if (input.scope === "platform" && !input.founder) throw new AdminDenied("ROLE_DENIED");
+  if (input.scope === "platform" && input.tenant) throw new AdminDenied("TENANT_DENIED");
+  if (input.scope === "tenant" && !input.tenant) throw new AdminDenied("TENANT_DENIED");
+  if (input.scope === "tenant" && !input.founder) {
+    if (!activeAdminMembership(input.membership, input.now) || input.membership?.organization_id !== input.tenant?.id) throw new AdminDenied("TENANT_DENIED");
+    if (!adminRole(input.membership?.role)) throw new AdminDenied("ROLE_DENIED");
+    if (!input.entitled) throw new AdminDenied("ENTITLEMENT_DENIED");
+  }
+  return { scope: input.scope, activeTenantId: input.tenant?.id ?? null, tenantName: input.tenant?.name ?? null, tenantReference: input.tenant?.reference ?? null,
+    actorId: input.actorId, actorPlatformRole: input.founder ? "platform_superadmin" : null,
+    actorTenantMembership: input.membership, authoritySource: input.founder ? "platform_superadmin" : adminRole(input.membership?.role)!,
+    permissions: ["READ", "ADMIN"], entitlements: input.entitlements };
+}
+export const ADMIN_SECTIONS = [
+  {key:"overview", label:"Administration", group:"Vue d’ensemble"},
+  {key:"analytics", label:"Analyses", group:"Vue d’ensemble"},
+  {key:"organizations", label:"Entreprises", group:"Organisations", platformOnly:true},
+  {key:"users", label:"Utilisateurs & accès", group:"Utilisateurs"},
+  {key:"identities", label:"Identités & ressources", group:"Utilisateurs"},
+  {key:"invitations", label:"Invitations", group:"Utilisateurs"},
+  {key:"subscriptions", label:"Abonnements", group:"Abonnement"},
+  {key:"plans", label:"Plans & tarifs", group:"Abonnement", platformOnly:true},
+  {key:"seats", label:"Licences utilisateurs", group:"Abonnement"},
+  {key:"security", label:"Sécurité", group:"Sécurité & conformité"},
+  {key:"sessions", label:"Sessions", group:"Sécurité & conformité"},
+  {key:"alerts", label:"Alertes", group:"Sécurité & conformité"},
+  {key:"audit", label:"Audit", group:"Sécurité & conformité"},
+  {key:"privacy", label:"Confidentialité", group:"Sécurité & conformité"},
+  {key:"settings", label:"Paramètres", group:"Configuration"},
+  {key:"integrations", label:"Intégrations", group:"Configuration", platformOnly:true},
+  {key:"help", label:"Aide", group:"Configuration"},
+] as const;
+export type AdminSection = (typeof ADMIN_SECTIONS)[number]["key"];
+export function adminSections(scope: AdminScope) { return ADMIN_SECTIONS.filter(section => scope === "platform" || !("platformOnly" in section && section.platformOnly)); }
+export function requireAdminSection(context: AdminContext, section: string): AdminSection {
+  if (!adminSections(context.scope).some(s => s.key === section)) throw new AdminDenied("ROLE_DENIED");
+  return section as AdminSection;
+}
+export function adminAuditContext(context: AdminContext, targetTenant: string | null) {
+  if (context.scope === "tenant" && targetTenant !== context.activeTenantId) throw new AdminDenied("TENANT_DENIED");
+  return { actor:context.actorId, authority_source:context.authoritySource, active_context:context.scope === "platform" ? "platform" : context.activeTenantId, target_tenant:targetTenant };
+}
