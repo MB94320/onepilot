@@ -10,13 +10,11 @@ import {
   GoldenBlock,
   GoldenFilterBlock,
   GoldenFormSection,
-  GoldenHeader,
-  GoldenKpi,
   goldenInputClassName,
   goldenSecondaryButtonClassName,
 } from "@/components/golden/GoldenPage";
 import MfaSecurityPanel from "@/components/profile/MfaSecurityPanel";
-import { P6Button, P6EmptyState, P6KpiCard, P6KpiGrid, P6PageHeader, P6PageShell, P6PropertyGrid } from "@/components/p6/P6Primitives";
+import { P6Button, P6CoverageNotice, P6EmptyState, P6KpiCard, P6KpiGrid, P6Loading, P6PageHeader, P6PageShell, P6PropertyGrid } from "@/components/p6/P6Primitives";
 import { P6FormFooter } from "@/components/p6/P6FormFooter";
 import { useP6CanonicalDirtyGuard } from "@/components/p6/useP6DirtyGuard";
 import PageHelp from "@/components/ui/PageHelp";
@@ -26,6 +24,9 @@ import { createClient } from "@/lib/supabase/client";
 import { useThemePreference } from "@/lib/useThemePreference";
 import {useShellLanguage} from '@/lib/p6-ui/shellCopy';
 import { readSettingsPreferences, settingsPreferencesChange, type SettingsPreferences } from "@/lib/profile/settingsPreferences";
+import {ownMfaOverviewKey,securityPresentation} from "@/lib/profile/settingsSecurity";
+import {loadMfaOverview,type MfaApi} from "@/lib/auth/mfaFlow";
+import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {getUserSettingsCopy,userSettingsLanguageLabel,userSettingsLocale,userSettingsThemeLabel} from './UserSettingsCopy';
 
 type SettingsMode = "preferences" | "security";
@@ -49,11 +50,8 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
   const supabase = useMemo(() => createClient(), []);
   const accountType = typeof metadata.user_type === "string" ? metadata.user_type : typeof rawUser?.app_metadata?.user_type === "string" ? rawUser.app_metadata.user_type : copy.common.internalAccount;
   const organizationName = organization?.name || copy.common.organizationUnavailable;
-  const security = useQuery({ queryKey: ["settings-security-context", rawUser?.id], enabled: mode === "security" && Boolean(rawUser), queryFn: async () => {
-    const [factors, assurance] = await Promise.all([supabase.auth.mfa.listFactors(), supabase.auth.mfa.getAuthenticatorAssuranceLevel()]);
-    if (factors.error || assurance.error) throw factors.error || assurance.error;
-    return { verified: factors.data.all.filter((factor) => factor.status === "verified").length, aal: assurance.data.currentLevel?.toUpperCase() || "AAL1" };
-  }});
+  const security = useQuery({queryKey:ownMfaOverviewKey(rawUser?.id),enabled:mode==="security"&&Boolean(rawUser)&&!isLoadingAuth,
+    queryFn:()=>loadMfaOverview(supabase.auth.mfa as MfaApi),retry:false});
   const filtersActive = Boolean(search || Object.values(context).some(Boolean));
   const resetFilters = () => { setSearch(""); setContext({ organization: "", accountType: "", primary: "", secondary: "" }); };
   const commonMatches = (!context.organization || context.organization === organizationName) && (!context.accountType || context.accountType === accountType);
@@ -64,40 +62,53 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
   const securityHelp = copy.securityHelp;
 
   if (mode === "security") {
-    const mfaLabel = security.data?.verified ? copy.security.mfaActive : security.isPending ? copy.security.mfaLoading : copy.security.mfaConfigure;
-    const sessionLabel = security.data?.aal || copy.common.unavailable;
-    const matches = matchesSearch(organizationName, accountType, mfaLabel, sessionLabel, copy.security.title, copy.security.sessionAssurance) && commonMatches && (!context.primary || context.primary === mfaLabel) && (!context.secondary || context.secondary === sessionLabel);
+    const reading=securityPresentation({signedIn:Boolean(rawUser),loading:isLoadingAuth||Boolean(rawUser)&&security.isPending,failed:security.isError,overview:security.data});
+    const mfaLabel=reading.mfa==='verified'?copy.security.mfaActive:reading.mfa==='unconfigured'?copy.security.mfaConfigure:copy.common.unavailable;
+    const sessionLabel=reading.assurance??copy.common.unavailable;
+    const matches = matchesSearch(organizationName, accountType, mfaLabel, sessionLabel, copy.security.title, copy.security.sessionAssurance) && commonMatches && (!context.primary || context.primary === reading.mfa) && (!context.secondary || context.secondary === (reading.assurance??'unknown'));
     const revokeOtherSessions = async () => {
+      if (!rawUser) return;
       setSaving(true);
       setFeedback("");
-      const result = await supabase.auth.signOut({ scope: "others" });
-      setFeedback(result.error ? copy.security.revokeFailed : copy.security.revoked);
-      setSaving(false);
+      try {
+        const result = await supabase.auth.signOut({ scope: "others" });
+        setFeedback(result.error ? copy.security.revokeFailed : copy.security.revoked);
+      } catch {
+        setFeedback(copy.security.revokeFailed);
+      } finally {
+        setSaving(false);
+      }
     };
-    return <div className="space-y-4">
-      <GoldenHeader title={copy.security.title} subtitle={copy.security.subtitle} helpAction={<> {<PageHelp title={copy.security.helpTitle} content={securityHelp} />} </>}  />
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <GoldenKpi icon={ShieldCheck} label={copy.security.accountStatus} value={rawUser?.email_confirmed_at ? copy.security.verifiedEmail : copy.security.verifyEmail} description={copy.security.authIdentity} tone="emerald" />
-        <GoldenKpi icon={KeyRound} label={copy.security.mfa} value={mfaLabel} description={copy.security.mfaDescription} tone="indigo" />
-        <GoldenKpi icon={Laptop} label={copy.security.sessionAssurance} value={sessionLabel} description={copy.security.currentLevel} tone="amber" />
-        <GoldenKpi icon={UserRound} label={copy.common.accountType} value={accountType} description={organizationName} tone="rose" />
-      </section>
-      <GoldenFilterBlock resultCount={matches ? 1 : 0} totalCount={1} active={filtersActive} onReset={resetFilters} subtitle={copy.security.filterSubtitle}>
+    return <P6PageShell composition={{
+      navigation:<AccountSectionTabs orgId={orgId}/>,
+      header:<P6PageHeader title={copy.security.title} description={copy.security.subtitle} helpAction={<PageHelp title={copy.security.helpTitle} content={securityHelp}/>}/>,
+      kpis:rawUser&&!isLoadingAuth&&<P6KpiGrid>
+        <P6KpiCard icon={ShieldCheck} label={copy.security.accountStatus} value={rawUser.email_confirmed_at ? copy.security.verifiedEmail : copy.security.verifyEmail} description={copy.security.authIdentity} tone={rawUser.email_confirmed_at?'success':'warning'} />
+        <P6KpiCard icon={KeyRound} label={copy.security.mfa} value={mfaLabel} description={copy.security.mfaDescription} tone={reading.mfa==='verified'?'success':'neutral'} />
+        <P6KpiCard icon={Laptop} label={copy.security.sessionAssurance} value={sessionLabel} description={copy.security.currentLevel} tone="neutral" />
+        <P6KpiCard icon={UserRound} label={copy.common.accountType} value={accountType} description={organizationName} tone="neutral" />
+      </P6KpiGrid>,
+      scope:reading.state==='ready'&&<GoldenFilterBlock resultCount={matches ? 1 : 0} totalCount={1} active={filtersActive} onReset={resetFilters} subtitle={copy.security.filterSubtitle}>
         <label className="relative block"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-500" /><input aria-label={copy.security.searchAria} className={`${goldenInputClassName} pl-10`} placeholder={copy.security.searchPlaceholder} value={search} onChange={(event) => setSearch(event.target.value)} /></label>
         {contextSelect(copy.common.organization, "organization", organizationName)}
         {contextSelect(copy.common.accountType, "accountType", accountType)}
-        {contextSelect(copy.security.mfaStatus, "primary", mfaLabel)}
-        {contextSelect(copy.security.sessionLevel, "secondary", sessionLabel)}
-      </GoldenFilterBlock>
-      <AccountSectionTabs orgId={orgId} />
-      {matches && <><MfaSecurityPanel rawUser={rawUser} refreshUser={refreshUser} showSummary={false} />
+        {contextSelect(copy.security.mfaStatus, "primary", reading.mfa, mfaLabel)}
+        {contextSelect(copy.security.sessionLevel, "secondary", reading.assurance??'unknown', sessionLabel)}
+      </GoldenFilterBlock>,
+    }}>
+      {reading.state==='loading'&&<P6Loading label={copy.securityStates.loading}/>}
+      {reading.state==='signIn'&&<P6EmptyState title={copy.securityStates.signIn}/>}
+      {reading.state==='unavailable'&&<P6CoverageNotice title={copy.securityStates.unavailable} tone="warning"
+        action={<P6Button onClick={()=>void security.refetch()}>{copy.securityStates.retry}</P6Button>}>{copy.common.unavailable}</P6CoverageNotice>}
+      {reading.state==='ready'&&!matches&&<P6EmptyState title={copy.securityStates.noMatch}/>}
+      {rawUser&&reading.state==='ready'&&matches&&<MfaSecurityPanel rawUser={rawUser} refreshUser={refreshUser} showSummary={false} />}
+      {rawUser&&reading.state==='ready'&&matches&&
       <GoldenBlock icon={Globe2} title={copy.security.actions} subtitle={copy.security.actionsSubtitle}>
         <div className="flex flex-wrap gap-2"><Link href="/forgot-password" className={goldenSecondaryButtonClassName}>{copy.security.changePassword}</Link><button type="button" disabled={saving} onClick={() => void revokeOtherSessions()} className={goldenSecondaryButtonClassName}><Laptop className="h-4 w-4" />{saving ? copy.security.revoking : copy.security.revoke}</button></div>
-        {rawUser?.last_sign_in_at && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{copy.security.lastSignIn} : {new Date(rawUser.last_sign_in_at).toLocaleString(locale)}</p>}
+        {rawUser.last_sign_in_at && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{copy.security.lastSignIn} · {formatP6DateTime(rawUser.last_sign_in_at,{locale:shellLanguage==='EN'?'en':'fr'})}</p>}
         {feedback && <p role="status" className="mt-3 text-xs font-bold text-indigo-700 dark:text-indigo-300">{feedback}</p>}
-      </GoldenBlock>
-      </>}
-    </div>;
+      </GoldenBlock>}
+    </P6PageShell>;
   }
 
   const details = copy.preferenceDetails;

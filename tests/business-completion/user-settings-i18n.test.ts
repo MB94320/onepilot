@@ -9,6 +9,8 @@ import {
   userSettingsThemeLabel,
 } from "../../src/components/profile/UserSettingsCopy.ts";
 import { readSettingsPreferences, settingsPreferencesChange } from "../../src/lib/profile/settingsPreferences.ts";
+import { ownMfaOverviewKey, securityPresentation } from "../../src/lib/profile/settingsSecurity.ts";
+import { getMfaSecurityCopy, localizedMfaFailure } from "../../src/components/profile/mfaSecurityCopy.ts";
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
@@ -93,12 +95,40 @@ test("preferences load legacy values safely and produce no write for unchanged o
 test("security actions preserve canonical Supabase authority and account routing", () => {
   const settings = read("src/components/profile/UserSettingsPage.tsx");
   const tabs = read("src/components/profile/AccountSectionTabs.tsx");
+  const mfa = read("src/lib/auth/mfaFlow.ts");
 
   assert.match(settings, /signOut\(\{ scope: "others" \}\)/);
   assert.match(settings, /MfaSecurityPanel[\s\S]*showSummary=\{false\}/);
-  assert.match(settings, /supabase\.auth\.mfa\.listFactors\(\)/);
-  assert.match(settings, /supabase\.auth\.mfa\.getAuthenticatorAssuranceLevel\(\)/);
+  assert.match(settings, /loadMfaOverview\(supabase\.auth\.mfa as MfaApi\)/);
+  assert.match(mfa, /mfa\.listFactors\(\), mfa\.getAuthenticatorAssuranceLevel\(\)/);
   assert.match(tabs, /router\.push\(`\/\$\{encodeURIComponent\(orgId\)\}\/\$\{path\}`\)/);
   assert.match(tabs, /beforeNavigate && !await beforeNavigate\(\)/);
   assert.match(tabs, /ariaLabel=\{copy\.tabs\.aria\}/);
+});
+
+test("security never turns an unavailable read or unknown assurance into MFA setup or AAL1", () => {
+  const base = {signedIn:true,loading:false,failed:false};
+  assert.deepEqual(securityPresentation({...base,signedIn:false}),{state:'signIn',mfa:'unknown',assurance:null});
+  assert.deepEqual(securityPresentation({...base,loading:true}),{state:'loading',mfa:'unknown',assurance:null});
+  const overview = {verifiedFactors:[{}],currentLevel:'aal2'};
+  assert.deepEqual(securityPresentation({...base,overview}),{state:'ready',mfa:'verified',assurance:'AAL2'});
+  assert.deepEqual(securityPresentation({...base,overview,failed:true}),{state:'unavailable',mfa:'unknown',assurance:null});
+  assert.deepEqual(securityPresentation({...base,overview:{verifiedFactors:[],currentLevel:null}}),{state:'ready',mfa:'unconfigured',assurance:null});
+  assert.deepEqual(securityPresentation({...base,overview:{verifiedFactors:[],currentLevel:'aal1'}}),{state:'ready',mfa:'unconfigured',assurance:'AAL1'});
+  assert.notDeepEqual(ownMfaOverviewKey('a'),ownMfaOverviewKey('b'));
+});
+
+test("security route shares MFA refresh, renders an accessible retry and localizes the factor lifecycle", () => {
+  const settings=read("src/components/profile/UserSettingsPage.tsx");
+  const panel=read("src/components/profile/MfaSecurityPanel.tsx");
+  assert.match(settings,/queryKey:ownMfaOverviewKey\(rawUser\?\.id\)/);
+  assert.match(panel,/const queryKey = ownMfaOverviewKey\(rawUser\?\.id\)/);
+  assert.match(panel,/invalidateQueries\(\{ queryKey \}\)/);
+  assert.match(panel,/currentLevel === "aal1" \? copy\.aal1 : copy\.unavailable/);
+  assert.match(settings,/reading\.state==='unavailable'&&<P6CoverageNotice/);
+  assert.match(settings,/rawUser&&reading\.state==='ready'&&matches&&<MfaSecurityPanel/);
+  assert.match(settings,/contextSelect\(copy\.security\.mfaStatus, "primary", reading\.mfa, mfaLabel\)/);
+  assert.equal(getMfaSecurityCopy('EN').configure,'Set up multi-factor authentication');
+  assert.deepEqual(Object.keys(getMfaSecurityCopy('FR')),Object.keys(getMfaSecurityCopy('EN')));
+  assert.equal(localizedMfaFailure(Error('JWT expired'),'EN'),getMfaSecurityCopy('EN').errors.expired);
 });

@@ -39,7 +39,7 @@ test("one canonical avatar source feeds Profile, Topbar and account menu fallbac
 test("account surfaces reuse the shared Golden page and tab family", () => {
   for (const path of ["src/components/profile/ProfileFoundationPage.tsx", "src/components/profile/UserSettingsPage.tsx", "src/components/profile/AccountSubscriptionPage.tsx"]) {
     const source = read(path);
-    assert.match(source, /GoldenHeader/);
+    assert.match(source, /GoldenHeader|<P6PageHeader/);
     assert.match(source, /AccountSectionTabs/);
     assert.doesNotMatch(source, /<PageHeader|bg-white(?![^\n]*dark:bg)/);
   }
@@ -97,8 +97,8 @@ test("lockdown makes every Admin and account access column filterable with a sem
 test("Preferences and Security expose four Golden KPIs, four real context filters and supported actions", () => {
   const settings = read("src/components/profile/UserSettingsPage.tsx");
   const copy = read("src/components/profile/UserSettingsCopy.ts");
-  assert.equal((settings.match(/<GoldenKpi/g) || []).length, 4);
-  assert.equal((settings.match(/<P6KpiCard/g) || []).length, 4);
+  assert.equal((settings.match(/<P6KpiGrid/g) || []).length, 2);
+  assert.equal((settings.match(/<P6KpiCard/g) || []).length, 8);
   assert.equal((settings.match(/<GoldenFilterBlock/g) || []).length, 2);
   for (const binding of ["copy.common.organization", "copy.common.accountType", "copy.security.mfaStatus", "copy.security.sessionLevel", "copy.preferences.language", "copy.preferences.theme"]) {
     assert.match(settings, new RegExp(binding.replaceAll(".", "\\.")));

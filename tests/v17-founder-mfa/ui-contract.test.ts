@@ -16,14 +16,17 @@ test("the existing Security route is reused", async () => {
 
 test("no factor, enrollment, verified, and removal states are actionable", async () => {
   const panel = await readFile(panelPath, "utf8");
-  assert.match(panel, /Configurer l’authentification multifacteur/);
-  assert.match(panel, /QR code d’activation MFA TOTP/);
-  assert.match(panel, /Afficher la clé de configuration manuelle/);
+  const copy = await readFile("src/components/profile/mfaSecurityCopy.ts", "utf8");
+  assert.match(panel, /copy\.configure/);
+  assert.match(panel, /alt=\{copy\.qr\}/);
+  assert.match(panel, /copy\.manualKey/);
   assert.match(panel, /pattern="\[0-9\]\{6\}"/);
-  assert.match(panel, /Vérifier et activer/);
-  assert.match(panel, /MFA actif/);
-  assert.match(panel, /AAL2 vérifié/);
-  assert.match(panel, />Retirer</);
+  assert.match(panel, /copy\.verify/);
+  assert.match(panel, /copy\.active/);
+  assert.match(panel, /copy\.aal2/);
+  assert.match(panel, /\{copy\.remove\}/);
+  assert.match(copy, /Configurer l’authentification multifacteur/);
+  assert.match(copy, /Set up multi-factor authentication/);
 });
 
 test("the page delegates authority to the canonical Supabase MFA flow", async () => {

@@ -28,6 +28,7 @@ const fr={
   practicalExample:'Sélectionnez Anglais puis enregistrez. L’interface bascule en anglais et le navigateur conserve ce choix au prochain chargement.',
  },
  securityHelp:{objective:'Comprendre et renforcer l’authentification du compte sans modifier ses droits métier.',audience:['Utilisateur authentifié'],whenToUse:['Vérifier le niveau AAL','Configurer le MFA','Révoquer les autres sessions'],requiredInputs:['Session Auth valide','Facteur MFA vérifié pour atteindre AAL2'],whyItMatters:'MFA et niveau de session protègent l’identité ; rôles, modules et scopes restent gérés séparément.',howToRead:['AAL1 correspond à une authentification simple','AAL2 confirme un facteur MFA vérifié','Les appareils, IP et navigateurs ne sont pas inventés lorsqu’ils ne sont pas collectés'],recommendedActions:['Activer un facteur MFA','Révoquer les autres sessions après une suspicion','Contacter un administrateur pour toute anomalie de compte'],commonMistakes:['Confondre MFA et permission Admin','Supposer qu’une session inconnue est identifiable sans télémétrie'],practicalExample:'Après activation du MFA, une nouvelle session validée affiche AAL2 sans élargir les modules accessibles.'},
+ securityStates:{loading:'Lecture de la sécurité du compte…',signIn:'Reconnectez-vous pour consulter la sécurité du compte.',unavailable:'Lecture de la sécurité indisponible',retry:'Réessayer la lecture',noMatch:'Aucun résultat pour ces filtres'},
 } as const;
 
 const en={
@@ -57,6 +58,7 @@ const en={
   practicalExample:'Select French and save. The interface switches to French and the browser remembers your selection on reload.',
  },
  securityHelp:{objective:'Understand and strengthen account authentication without changing business permissions.',audience:['Authenticated user'],whenToUse:['Check the AAL level','Configure MFA','Revoke other sessions'],requiredInputs:['Valid Auth session','Verified MFA factor to reach AAL2'],whyItMatters:'MFA and session assurance protect identity; roles, modules, and scopes remain managed separately.',howToRead:['AAL1 is single-factor authentication','AAL2 confirms a verified MFA factor','Devices, IP addresses, and browsers are not invented when they are not collected'],recommendedActions:['Enable an MFA factor','Revoke other sessions after a suspicion','Contact an administrator for any account anomaly'],commonMistakes:['Confusing MFA with Admin permission','Assuming an unknown session can be identified without telemetry'],practicalExample:'After MFA activation, a newly verified session displays AAL2 without expanding accessible modules.'},
+ securityStates:{loading:'Reading account security…',signIn:'Sign in again to view account security.',unavailable:'Account security is unavailable',retry:'Retry the read',noMatch:'No results match these filters'},
 } as const;
 
 export function getUserSettingsCopy(language:LanguageCode){return language==='EN'?en:fr;}
