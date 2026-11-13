@@ -24,7 +24,7 @@ export default async function CommerceOverviewPage({params}:{params:Promise<{org
  const coverage=[commerceReadCoverage(opportunitiesResult),commerceReadCoverage(organizationsResult)];
  if(coverage.includes('unavailable'))return <P6CommerceCockpitUnavailable reason="source" orgId={orgId} header={header}/>;
  const canExport=!exportDecision.error&&exportDecision.data===true;
- return <CommerceExportPolicy orgId={organization.id} allowed={canExport}><P6CommerceCockpit header={header} organizationLabel={organization.name}
+ return <CommerceExportPolicy orgId={organization.id} allowed={canExport}><P6CommerceCockpit header={header} orgId={orgId} organizationLabel={organization.name}
   opportunities={(opportunitiesResult.data??[]) as unknown as CommercialOpportunityMetric[]}
   organizations={(organizationsResult.data??[]) as unknown as CommercialOrganizationMetric[]}
   truncated={coverage.includes('partial')} historical={opportunitiesResult.readModel==='legacy'}

@@ -3,6 +3,7 @@ import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {useMemo,type ReactNode} from 'react';
 import Link from 'next/link';
 import {commercialForecast} from '@/lib/business/commercialForecast';
+import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
 import {useWorkspaceQuery} from './useWorkspaceQuery';
 import {p6ChartAxis,p6ChartGrid,p6ChartTooltip,p6ChartMargins,p6ChartMotion,p6ChartSeries} from '@/lib/p6-ui/chartStyle';
 import {BellRing,Gauge,Target,TrendingUp} from 'lucide-react';
@@ -29,7 +30,7 @@ export function P6CommerceCockpitUnavailable({reason,orgId,header}:{reason:'deni
  </div></P6PageShell>;
 }
 
-export function P6CommerceCockpit({header,opportunities,organizations,truncated,historical,organizationLabel,canExport}:{header:ReactNode;historical:boolean;opportunities:CommercialOpportunityMetric[];organizations:CommercialOrganizationMetric[];truncated:boolean;organizationLabel:string;canExport:boolean}) {
+export function P6CommerceCockpit({header,orgId,opportunities,organizations,truncated,historical,organizationLabel,canExport}:{header:ReactNode;orgId:string;historical:boolean;opportunities:CommercialOpportunityMetric[];organizations:CommercialOrganizationMetric[];truncated:boolean;organizationLabel:string;canExport:boolean}) {
  const language=useP6SelectorLanguage();
  const locale=language==='EN'?'en':'fr';
  const copy=getP6CommerceCockpitCopy(language);
@@ -39,14 +40,19 @@ export function P6CommerceCockpit({header,opportunities,organizations,truncated,
  const [context,updateContext]=useWorkspaceQuery(cockpitContext);
  const tab=['summary','charts','analysis','alerts'].includes(context.view)?context.view:'summary';
  const search=context.search,setSearch=(search:string)=>updateContext({search}),setTab=(view:string)=>updateContext({view});
- const visible=useMemo(()=>opportunities.filter(row=>(row.currency??'EUR')==='EUR'&&row.title.toLocaleLowerCase(locale).includes(search.trim().toLocaleLowerCase(locale))),[opportunities,search,locale]);
+ const organizationNames=useMemo(()=>new Map(organizations.map(row=>[row.id,row.legal_name])),[organizations]);
+ const visible=useMemo(()=>{const query=search.trim().toLocaleLowerCase(locale);return opportunities.filter(row=>{
+  if((row.currency??'EUR')!=='EUR')return false;
+  if(!query)return true;
+  const organization=row.third_party_id?organizationNames.get(row.third_party_id)??'':'';
+  return [row.title,p6CommerceAnalysisStage(commercialStageLabel(row.stage),language),organization].some(value=>value.toLocaleLowerCase(locale).includes(query));
+ });},[opportunities,search,locale,language,organizationNames]);
  const model=useMemo(()=>commercialForecast(visible,organizations),[visible,organizations]);
  const {metrics}=model;
  const analyticsCopy=getP6CommerceAnalysisCopy(language);
  const measuredRows=model.rows.filter(row=>row.amount!==null);
  const measuredStages=new Set(measuredRows.map(row=>commercialStageLabel(row.stage)));
  const measuredOrganizations=new Set(measuredRows.map(row=>row.third_party_id??'unassigned'));
- const organizationNames=new Map(organizations.map(row=>[row.id,row.legal_name]));
  const chartData=metrics.stages.map(({stage,amount})=>({stage:p6CommerceAnalysisStage(stage,language),amount:measuredStages.has(stage)?amount:null}));
  const monthlyRows=model.forecast.map(row=>({...row,month:formatP6Month(row.month,{locale})}));
  const paretoRows=metrics.pareto.map(row=>({...row,
@@ -59,6 +65,7 @@ export function P6CommerceCockpit({header,opportunities,organizations,truncated,
  const alerts=Object.values(metrics.alerts).reduce((sum,count)=>sum+count,0);
  const issue=['missingDate','missingClient','missingRevenue','missingProbability'].includes(context.issue)?context.issue:'';
  const issueRows=model.rows.filter(row=>!issue||(issue==='missingDate'?!row.target_date:issue==='missingClient'?!row.third_party_id||!organizationNames.has(row.third_party_id):issue==='missingRevenue'?row.amount===null:row.probability_percent===null));
+ const opportunityTitle=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id);return href?<Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={href}>{row.title}</Link>:row.title;};
  const alertDefinitions=([
   {key:'missingDate',title:copy.missingDate,count:metrics.alerts.missingDate,recommendation:copy.missingDateHelp},
   {key:'missingClient',title:copy.missingOrganisation,count:metrics.alerts.missingClient,recommendation:copy.missingOrganisationHelp},
@@ -82,13 +89,13 @@ export function P6CommerceCockpit({header,opportunities,organizations,truncated,
     {model.hasMissingAmounts&&<p>{copy.partialMeasures}</p>}
   </P6CoverageNotice>}
   {tab==='summary'&&<div className="space-y-4"><P6DataTable label={copy.summaryRegister} rows={model.rows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-summary" exportConfig={{fileName:'p6one-opportunites-ouvertes'}} emptyTitle={copy.emptyPipeline} emptyDescription={copy.emptyPipelineDetail} columns={[
-   {key:'title',label:copy.opportunity,value:r=>r.title,filter:{kind:'text'}},
+   {key:'title',label:copy.opportunity,value:r=>r.title,render:opportunityTitle,filter:{kind:'text'}},
    {key:'stage',label:copy.stage,value:r=>p6CommerceAnalysisStage(commercialStageLabel(r.stage),language),filter:{kind:'text'}},
    {key:'amount',label:copy.amount,value:r=>r.amount,render:r=>euro(r.amount),filter:{kind:'number'}},
    {key:'probability',label:copy.probability,value:r=>r.probability_percent,render:r=>percentage(r.probability_percent),filter:{kind:'number'}},
    {key:'weighted',label:copy.weighted,value:r=>r.weighted,render:r=>euro(r.weighted),filter:{kind:'number'}},
    {key:'targetDate',label:copy.targetDate,value:r=>r.target_date,render:r=>formatP6Date(r.target_date,{locale,fallback:copy.unavailable}),filter:{kind:'date'}},
-  ]}/><P6CommerceSummaryDetails metrics={metrics} canExport={canExport}/><P6DataTable label={copy.byOrganisation} rows={paretoRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-organizations" exportConfig={{fileName:'p6one-pipeline-organisations'}} columns={[
+  ]}/><P6CommerceSummaryDetails orgId={orgId} metrics={metrics} canExport={canExport}/><P6DataTable label={copy.byOrganisation} rows={paretoRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-organizations" exportConfig={{fileName:'p6one-pipeline-organisations'}} columns={[
    {key:'name',label:copy.organisation,value:r=>r.name,filter:{kind:'text'}},
    {key:'count',label:analyticsCopy.opportunities,value:r=>r.count,filter:{kind:'number'}},
    {key:'amount',label:analyticsCopy.pipeline,value:r=>r.amount,render:r=>euro(r.amount),filter:{kind:'number'}},
@@ -145,13 +152,13 @@ export function P6CommerceCockpit({header,opportunities,organizations,truncated,
   })}</div>
    <div className="flex justify-end"><P6Button variant="ghost" disabled={!issue} onClick={()=>updateContext({issue:''})}>{copy.clearAlert}</P6Button></div>
    <P6DataTable label={issue?alertDefinitions.find(alert=>alert.key===issue)?.title??copy.alerts:copy.alerts} rows={issueRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-alerts" exportConfig={{fileName:'p6one-alertes-commerce'}} emptyTitle={copy.alerts} emptyDescription={copy.missingFields} columns={[
-    {key:'title',label:copy.opportunity,value:r=>r.title,filter:{kind:'text'}},
+    {key:'title',label:copy.opportunity,value:r=>r.title,render:opportunityTitle,filter:{kind:'text'}},
     {key:'stage',label:copy.stage,value:r=>p6CommerceAnalysisStage(commercialStageLabel(r.stage),language),filter:{kind:'text'}},
     {key:'amount',label:copy.amount,value:r=>r.amount,render:r=>euro(r.amount),filter:{kind:'number'}},
     {key:'probability',label:copy.probability,value:r=>r.probability_percent,render:r=>percentage(r.probability_percent),filter:{kind:'number'}},
     {key:'targetDate',label:copy.targetDate,value:r=>r.target_date,render:r=>formatP6Date(r.target_date,{locale,fallback:copy.unavailable}),filter:{kind:'date'}},
    ]}/>
-   <P6CommerceOverdue metrics={metrics} canExport={canExport}/>
+   <P6CommerceOverdue orgId={orgId} metrics={metrics} canExport={canExport}/>
   </div>}
  </div></P6PageShell>;
 }
