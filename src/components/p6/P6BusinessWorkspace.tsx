@@ -15,6 +15,8 @@ import {P6OpportunityOutcomeForm} from './P6OpportunityOutcomeForm';
 import {P6OpportunityPostMortem} from './P6OpportunityPostMortem';
 import type {OpportunityPostMortem,PostMortemAction} from '@/lib/business/opportunityPostMortem';
 import {P6AvvDossier} from './P6AvvDossier';
+import {CommerceOpportunityDrawer} from '@/components/commerce/CommerceOpportunityDrawer';
+import {commerceRecordId} from '@/lib/business/commerceContinuity';
 import {P6Accordion,P6ActionMenu,P6Button,P6Drawer,P6EmptyState,P6PageHeader,P6PageShell,P6EntityCard,P6PropertyGrid} from './P6Primitives';
 import {P6BusinessForm} from './P6BusinessForm';
 import {P6DateInput} from './P6DateInput';
@@ -50,11 +52,11 @@ const empty:Fields={stage:'qualification',status:'ACTIVE',title:'',clientId:'',d
 const input=goldenInputClassName+' mt-1';
 export function P6BusinessWorkspace(props:ComponentProps<typeof BusinessWorkspaceContent>) {
  const pathname=usePathname(),params=useSearchParams();
- return <BusinessWorkspaceContent key={JSON.stringify([pathname,props.orgId,props.module,props.document?.type,props.document?.id,params.get('type'),params.get('documentId'),params.get('reviewId'),params.get('avvOpportunityId')])} {...props}/>;
+ return <BusinessWorkspaceContent key={JSON.stringify([pathname,props.orgId,props.module,props.document?.type,props.document?.id,params.get('type'),params.get('documentId'),params.get('reviewId'),params.get('avvOpportunityId'),params.get('opportunityId')])} {...props}/>;
 }
 function BusinessWorkspaceContent({orgId,module,document}:{orgId:string;module:'commerce'|'projects';document?:{id?:string;type:'quote'|'order'}}) {
  const tenantContext=useP6Tenant(),searchParams=useSearchParams();
- const [workspace,updateWorkspace]=useWorkspaceQuery({section:document?'documents':'entities',avvOpportunityId:''});
+ const [workspace,updateWorkspace]=useWorkspaceQuery({section:document?'documents':'entities',avvOpportunityId:'',opportunityId:''});
  type WorkspaceView='entities'|'documents'|'reviews'|'deliveries'|'imports';
  const section=workspace.section;
  const view:WorkspaceView=section==='reviews'?'reviews':section==='documents'&&module==='commerce'?'documents':section==='imports'&&module==='commerce'?'imports':section==='deliveries'&&module==='projects'?'deliveries':'entities';
@@ -84,6 +86,7 @@ function BusinessWorkspaceContent({orgId,module,document}:{orgId:string;module:'
 const m=query.data;const label=module==='commerce'&&view==='documents'?(documentType==='quote'?'Offres & devis':documentType==='order'?'Commandes & contrats':'Documents commerciaux'):module==='commerce'?(view==='imports'?'Commerce · Imports':view==='reviews'?'Commerce · Revues & checklists':'Opportunités & AVV'):'Projets · Création & revues';
  const requestedAvvOpportunityId=module==='commerce'&&view==='entities'?projectOpportunityId({opportunity_id:workspace.avvOpportunityId}):null;
  const activeAvvOpportunityId=m?.avvV1?requestedAvvOpportunityId:null;
+ const requestedOpportunityId=module==='commerce'&&view==='entities'&&!requestedAvvOpportunityId?commerceRecordId(workspace.opportunityId):null;
  function closeAvvDossier(){
   if(requestedAvvOpportunityId)updateWorkspace({avvOpportunityId:''});
  }
@@ -118,9 +121,10 @@ const m=query.data;const label=module==='commerce'&&view==='documents'?(document
  }
  if(fields.startDate&&fields.endDate&&fields.startDate>fields.endDate)fieldErrors.endDate='La fin doit suivre le début.';
  function field(key:keyof Fields,label:string,type='text',required=false){return <label className="block text-sm">{label}{required&&<span className="text-rose-600 dark:text-rose-400"> *</span>}{type==='date'?<P6DateInput required={required} aria-label={label} value={fields[key]} onValueChange={value=>setFields({...fields,[key]:value})}/>:<input type={type} step={type==='number'&&(key==='amount'||key==='estimatedCost')?'any':undefined} required={required} value={fields[key]} onChange={e=>setFields({...fields,[key]:e.target.value})} aria-invalid={Boolean(fieldErrors[key])} aria-describedby={fieldErrors[key]?`business-${key}-error`:undefined} className={input}/>} {fieldErrors[key]&&<span id={`business-${key}-error`} className="text-xs text-rose-700 dark:text-rose-300">{fieldErrors[key]}</span>}</label>;}
- const contextualForm = (postMortem || activeAvvOpportunityId || entityDetail || edit !== undefined || outcomeRow || conversion || converted || (configure && m?.configuration) || selected) && <>
+ const contextualForm = (postMortem || activeAvvOpportunityId || requestedOpportunityId || entityDetail || edit !== undefined || outcomeRow || conversion || converted || (configure && m?.configuration) || selected) && <>
  {postMortem&&<P6OpportunityPostMortem title={postMortem.title} record={postMortem.postMortem??null} actions={postMortem.postMortemActions??null} owners={m?.postMortemOwners??[]} canWrite={Boolean(postMortem.canPostMortem)} canWriteActions={Boolean(postMortem.canWritePostMortemActions)} onClose={closePostMortem} onSave={async(payload,why)=>{await command('UPDATE_OPPORTUNITY',postMortem.id,payload,why);closePostMortem();}}/>}
  {activeAvvOpportunityId&&<P6AvvDossier key={activeAvvOpportunityId} orgId={orgId} opportunityId={activeAvvOpportunityId} command={command} onClose={closeAvvDossier}/>}
+ {requestedOpportunityId&&<CommerceOpportunityDrawer orgId={orgId} opportunityId={requestedOpportunityId} canOpenAvv={m?.avvV1===true&&!query.error} onClose={()=>updateWorkspace({opportunityId:''})}/>}
  {entityDetail&&<P6Drawer title={entityDetail.title} subtitle={entityDetail.number??entityDetail.reference} onClose={()=>setEntityDetail(null)} actions={entityDetail.canWrite&&module==='commerce'?<P6Button onClick={()=>{open(entityDetail);setEntityDetail(null);}}>Modifier</P6Button>:undefined}><dl className="space-y-3 text-sm">{[['Statut',entityDetail.status],...(module==='commerce'?[['Étape',commercialStageLabel(entityDetail.stage??'')],['Organisation',m?.thirdParties.find(p=>p.id===entityDetail.third_party_id)?.label??'Non renseignée'],['Montant',rowAmount(entityDetail)],['Probabilité',entityDetail.probability==null?'Non renseignée':formatP6Percent(entityDetail.probability)],['Coût estimé',entityDetail.estimated_cost==null?'Non renseigné':rowAmount({...entityDetail,amount:entityDetail.estimated_cost})],['Échéance',formatP6Date(entityDetail.close_date)]]:[]),['Description',entityDetail.description??'Non renseignée']].map(([label,value])=><div key={label}><dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt><dd className="whitespace-pre-wrap break-words">{label==='Statut'?<P6SemanticBadge label={value}/>:label==='Étape'?<P6OpportunityStageBadge stage={entityDetail.stage}/>:value}</dd></div>)}</dl>{module==='commerce'&&m?.opportunityHistory&&<P6OpportunityHistory events={m.opportunityHistory.filter(event=>event.opportunity_id===entityDetail.id)}/>}<p className="mt-4 text-xs text-slate-500 dark:text-slate-400">Les représentations Tableau, Cartes et Kanban utilisent le même lot autorisé. Les revues et les données économiques restent contrôlées côté serveur.</p></P6Drawer>}
  {edit!==undefined&&<P6Drawer title={edit?'Modifier l’opportunité':module==='commerce'?'Créer une opportunité':'Créer un projet'} onClose={()=>setEdit(undefined)}>
  <P6BusinessForm dirty={dirty} valid={Object.keys(fieldErrors).length===0&&Boolean(reason.trim())} onCancel={()=>setEdit(undefined)} onSave={async()=>{

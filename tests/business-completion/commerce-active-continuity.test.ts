@@ -1,7 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {avvProjectHref,commerceAvvHref} from '../../src/lib/business/commerceContinuity.ts';
+import {avvProjectHref,commerceAvvHref,commerceOpportunityHref,commercePartyHref} from '../../src/lib/business/commerceContinuity.ts';
+import {avvDossierCopy,avvDossierSaveMessage} from '../../src/lib/business/avvDossierCopy.ts';
+import {avvErrors} from '../../src/lib/business/avv.ts';
 
 const opportunity='7464f718-ace7-4090-93f0-8a5abd97699f';
 const project='7414c12d-a00e-4450-821f-7f09455b868e';
@@ -35,4 +37,48 @@ test('AVV opens only the project authorized by the server in the active tenant',
  const dossier=read('src/components/p6/P6AvvDossier.tsx');
  assert.match(dossier,/linkedProjectHref=avvProjectHref\(orgId,data\?\.linkedProjectId,active,allowedModules\)/);
  assert.match(dossier,/linkedProjectHref&&<Link[^>]+href=\{linkedProjectHref\}/);
+});
+
+test('client directory and AVV keep exact organization identity across navigation and refresh',()=>{
+ assert.equal(commercePartyHref('nexa',project.toUpperCase()),`/nexa/commerce/tiers?entityView=organizations&partyId=${project}`);
+ assert.equal(commercePartyHref('nexa','third-party:legacy'),null);
+ const tiers=read('src/components/commerce/ThirdPartiesWorkspace.tsx');
+ assert.match(tiers,/requestedParty=workspaceSearch.get\('partyId'\)/);
+ assert.match(tiers,/parties.find\(party=>party.id===requestedPartyId\)/);
+ assert.match(tiers,/actions=\{row=>\{const href=commerceOpportunityHref\(orgId,row.id\)/);
+ const dossier=read('src/components/p6/P6AvvDossier.tsx');
+ assert.match(dossier,/allowedModules.includes\('commerce'\)/);
+ assert.match(dossier,/linkedPartyHref=tenantActive\?commercePartyHref\(orgId,data\?\.linkedPartyId\)/);
+ assert.match(dossier,/linkedPartyHref&&<Link[^>]+href=\{linkedPartyHref\}/);
+});
+
+test('the exact opportunity drawer can open independently of the AVV capability and register pagination',()=>{
+ assert.equal(commerceOpportunityHref('nexa',opportunity),`/nexa/commerce/workflow?opportunityId=${opportunity}`);
+ assert.equal(commerceOpportunityHref('nexa','OPP-1'),null);
+ const workflow=read('src/components/p6/P6BusinessWorkspace.tsx');
+ const detail=read('src/components/commerce/CommerceOpportunityDrawer.tsx');
+ assert.match(workflow,/requestedOpportunityId&&<CommerceOpportunityDrawer[^>]+canOpenAvv=\{m\?\.avvV1===true&&!query.error\}/);
+ assert.match(detail,/opportunityDetail=\$\{encodeURIComponent\(opportunityId\)\}/);
+ assert.match(detail,/canOpenAvv\?commerceAvvHref\(orgId,data\?\.id\):null/);
+ assert.match(detail,/commercePartyHref\(orgId,data\?\.linkedPartyId\)/);
+});
+
+test('AVV drawer localizes operation types, save refusals, tables and number/date presentation',()=>{
+ const fr=avvDossierCopy('FR'),en=avvDossierCopy('EN');
+ assert.deepEqual(Object.keys(fr.operation),Object.keys(en.operation));
+ assert.equal(en.operation.SAVE_AVV_RISK,'Risk');
+ assert.equal(avvDossierSaveMessage(en,Error(avvErrors.AVV_STALE_REVISION)),en.errors.AVV_STALE_REVISION);
+ assert.equal(avvDossierSaveMessage(fr,Error('IMMUTABLE_AVV_ORIGIN')),fr.errors.IMMUTABLE_AVV_ORIGIN);
+ assert.equal(avvDossierSaveMessage(en,Error('unexpected response')),en.saveError);
+ const dossier=read('src/components/p6/P6AvvDossier.tsx');
+ assert.match(dossier,/submitLabel=\{copy.save\}/);
+ assert.match(dossier,/formatP6Date\(row.review_date,\{locale\}\)/);
+ assert.match(dossier,/formatP6Number\(row.planned_hours,\{locale,precision:2\}\)/);
+});
+
+test('the three AVV tables require a Commerce EXPORT decision independently of dossier write permission',()=>{
+ const dossier=read('src/components/p6/P6AvvDossier.tsx');
+ assert.match(dossier,/await requestCommerceExportAuthority\(orgId\)/);
+ assert.match(dossier,/CommerceExportPolicy orgId=\{orgId\} allowed=\{canExport\}/);
+ assert.equal([...dossier.matchAll(/canCopy=\{canExport\} canExport=\{canExport\}/g)].length,3);
 });

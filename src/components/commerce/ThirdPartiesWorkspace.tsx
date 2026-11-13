@@ -2,17 +2,20 @@
 
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import {useSearchParams} from 'next/navigation';
+import Link from 'next/link';
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {P6OrganizationContactForm} from "@/components/p6/P6OrganizationContactForm";
 import { Building2, ContactRound, Globe2, Handshake, Pencil, Plus } from "lucide-react";
 
 import { P6DataTable } from "@/components/p6/P6DataTable";
-import { GoldenFilterPanel, goldenDatasetSelectClassName, goldenSectionTitleClassName } from '@/components/golden/GoldenPage';
+import { GoldenFilterPanel, goldenDatasetSelectClassName, goldenSectionTitleClassName, goldenSecondaryButtonClassName } from '@/components/golden/GoldenPage';
 import { P6ActionMenu, P6Button, P6Drawer, P6EmptyState, P6PageActions, P6PageShell, P6EntityCard, P6PropertyGrid, P6SearchField, P6SemanticBadge, P6KpiCard, P6KpiGroup } from "@/components/p6/P6Primitives";
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
 import { P6OverflowList } from "@/components/p6/P6OverflowList";
 import { EXTERNAL_ORGANIZATION_ROLES, type ExternalOrganizationRole } from "@/lib/canonical/models";
 import {thirdPartyStatus,thirdPartyIsActive,contactStatus} from "@/lib/business/thirdPartyPresentation";
+import {commerceOpportunityHref,commerceRecordId,type CommercePartyOpportunity} from '@/lib/business/commerceContinuity';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 
 
 export type ThirdPartyWorkspaceParty = Readonly<{
@@ -76,17 +79,37 @@ function EmptyDetail({ label }: Readonly<{ label: string }>) {
   return <P6EmptyState title="Aucune donnée liée" description={`Aucune donnée ${label.toLocaleLowerCase("fr")} raccordée à cette organisation dans la source active.`} />;
 }
 
-function PartyDetail({ party, contacts, onClose, onEdit }: Readonly<{ party: ThirdPartyWorkspaceParty; contacts: readonly ThirdPartyWorkspaceContact[]; onClose: () => void; onEdit?: () => void }>) {
+function PartyOpportunities({orgId,partyId}:{orgId:string;partyId:string}){
+  const english=useP6SelectorLanguage()==='EN';
+  const query=useQuery<CommercePartyOpportunity[]>({queryKey:['commerce-party-opportunities',orgId,partyId],retry:false,queryFn:async({signal})=>{
+    const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=commerce&partyOpportunities=${encodeURIComponent(partyId)}`,{signal,cache:'no-store'});
+    const result=await response.json();
+    if(!response.ok||!Array.isArray(result.rows))throw Error('PARTY_OPPORTUNITIES_UNAVAILABLE');
+    return result.rows;
+  }});
+  const title=english?'Linked opportunities':'Opportunités liées';
+  return <section>
+    <P6DataTable contextKey="party-opportunities" minWidthClassName="min-w-[28rem]" heightMode="content" stickyActions label={title} rows={query.data??[]} loading={query.isPending} error={query.isError?(english?'Linked opportunities could not be read.':'La lecture des opportunités liées a échoué.'):undefined} onRetry={()=>void query.refetch()}
+      canCopy={false} canExport={false} emptyTitle={english?'No accessible opportunities':'Aucune opportunité accessible'} columns={[
+        {key:'code',label:english?'Reference':'Référence',value:row=>row.code},
+        {key:'title',label:english?'Opportunity':'Opportunité',value:row=>row.title},
+      ]} actions={row=>{const href=commerceOpportunityHref(orgId,row.id);return href&&<Link className={goldenSecondaryButtonClassName} href={href} prefetch={false}>{english?'Open opportunity':'Ouvrir l’opportunité'}</Link>;}}/>
+  </section>;
+}
+
+function PartyDetail({ party, contacts, onClose, onEdit, orgId, canOpenOpportunities }: Readonly<{ party: ThirdPartyWorkspaceParty; contacts: readonly ThirdPartyWorkspaceContact[]; onClose: () => void; onEdit?: () => void; orgId:string; canOpenOpportunities:boolean }>) {
   const linkedContacts = contacts.filter((contact) => contact.externalOrganizationId === party.id);
   return <Drawer title={party.name} eyebrow="Détail de l’organisation" onClose={onClose}>
     <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap gap-2">{party.roles.length ? party.roles.map((role) => <RoleBadge key={role} role={role} />) : <span className="text-xs font-semibold text-amber-600">Rôle à qualifier</span>}</div>{onEdit&&<P6Button onClick={onEdit}><Pencil aria-hidden className="h-4 w-4" />Modifier</P6Button>}</div>
     <P6PropertyGrid items={[{label:"Raison sociale",value:party.name},{label:"Nom commercial",value:party.tradeName},{label:"Identifiant légal",value:party.registrationIdentifier},{label:"N° TVA",value:party.vatNumber},{label:"Secteur",value:party.industry},{label:"E-mail",value:party.email},{label:"Téléphone",value:party.phone},{label:"Adresse",value:typeof party.address?.street==="string"?party.address.street:null},{label:"Code postal",value:typeof party.address?.postal_code==="string"?party.address.postal_code:null},{label:"Ville",value:party.city},{label:"Région",value:typeof party.address?.region==="string"?party.address.region:null},{label:"Pays",value:party.country},{label:"Statut",value:<P6SemanticBadge {...thirdPartyStatus(party)}/>}]}/>
     <section><h3 className={goldenSectionTitleClassName}>Contacts</h3><div className="mt-3 space-y-2">{linkedContacts.length ? linkedContacts.map((contact) => <P6EntityCard key={contact.id} title={contact.displayName} badges={<P6SemanticBadge {...contactStatus(contact)}/>} description={`${contact.jobTitle || "Fonction à préciser"} · ${contact.email || contact.phone || "Coordonnées à compléter"}`} />) : <EmptyDetail label="contact" />}</div></section>
-    {(["Projets & opportunités", "Documents", "Actions"] as const).map((label) => <section key={label}><h3 className={goldenSectionTitleClassName}>{label}</h3><div className="mt-3"><EmptyDetail label={label} /></div></section>)}
+    {canOpenOpportunities&&<PartyOpportunities key={party.id} orgId={orgId} partyId={party.id}/>}
+    {(["Documents", "Actions"] as const).map((label) => <section key={label}><h3 className={goldenSectionTitleClassName}>{label}</h3><div className="mt-3"><EmptyDetail label={label} /></div></section>)}
   </Drawer>;
 }
 
 export default function ThirdPartiesWorkspace({header,readStatus,mode,orgId,onChanged,parties,contacts,reviewCount,excludedCount,initialRole,initialTab,canExport}:WorkspaceProps) {
+ const english=useP6SelectorLanguage()==='EN';
  const cache=useQueryClient();const intents=useRef(new Map<string,string>());
  const businessUrl='/api/organizations/'+encodeURIComponent(orgId)+'/business';
  const capabilities=useQuery<{canWrite:boolean}>({queryKey:['p6-business',orgId,'commerce',0],enabled:mode==='canonical',queryFn:async({signal})=>{const response=await fetch(businessUrl+'?module=commerce&offset=0',{signal,cache:'no-store'});const data=await response.json();if(!response.ok)throw new Error(data.message);return data;},retry:false});
@@ -106,14 +129,21 @@ export default function ThirdPartiesWorkspace({header,readStatus,mode,orgId,onCh
   const query=next.toString();
   window.history.replaceState(null,'',`${window.location.pathname}${query?`?${query}`:''}${window.location.hash}`);
  };
- const setEntityTab=(value:'organizations'|'contacts')=>changeWorkspace({entityView:value});
+ const setEntityTab=(value:'organizations'|'contacts')=>{setLegacyParty(null);changeWorkspace({entityView:value,partyId:''});};
  const setRole=(value:ExternalOrganizationRole|'all')=>changeWorkspace({partyRole:value});
  const searchKey=`table.${entityTab}.search`;
  const filtersKey=`table.${entityTab}.filters`;
  const searchControl={value:workspaceSearch.get(searchKey)??'',onChange:(value:string)=>changeWorkspace({[searchKey]:value})};
  const roleActive=entityTab==='organizations'&&role!=='all';
  const resetScope=()=>changeWorkspace({[searchKey]:'',[filtersKey]:'',...(entityTab==='organizations'?{partyRole:'all'}:{})});
- const [selectedParty,setSelectedParty]=useState<ThirdPartyWorkspaceParty|null>(null);
+ const [legacyParty,setLegacyParty]=useState<ThirdPartyWorkspaceParty|null>(null);
+ const requestedParty=workspaceSearch.get('partyId');
+ const requestedPartyId=commerceRecordId(requestedParty);
+ const selectedParty=entityTab==='organizations'?(mode==='canonical'?parties.find(party=>party.id===requestedPartyId)??null:legacyParty):null;
+ const setSelectedParty=(party:ThirdPartyWorkspaceParty|null)=>{
+  if(mode==='canonical')changeWorkspace({partyId:party?.id??''});
+  else setLegacyParty(party);
+ };
  const [selectedContact,setSelectedContact]=useState<ThirdPartyWorkspaceContact|null>(null);
  const [formParty,setFormParty]=useState<ThirdPartyWorkspaceParty|null|undefined>(undefined);
  const [formContact,setFormContact]=useState<ThirdPartyWorkspaceContact|null|undefined>(undefined);
@@ -168,7 +198,8 @@ export default function ThirdPartiesWorkspace({header,readStatus,mode,orgId,onCh
    {key:"phone",label:"Téléphone",value:c=>c.phone || "",filter:{kind:"text"}},
    {key:"relationship",label:"Relation",value:c=>c.relationship,filter:{kind:"role"}},
   ]} actions={contact=><P6ActionMenu label={contact.displayName} onView={()=>setSelectedContact(contact)} onEdit={canWrite?()=>setFormContact(contact):undefined}/> }/>}
-  {selectedParty&&<PartyDetail party={selectedParty} contacts={contacts} onClose={()=>setSelectedParty(null)} onEdit={canWrite?()=>{setFormParty(selectedParty);setSelectedParty(null);}:undefined}/>}
+  {entityTab==='organizations'&&requestedParty&&!selectedParty&&<P6EmptyState title={english?'Organization unavailable':'Organisation indisponible'} description={english?'The requested organization is unavailable in this directory.':'L’organisation demandée est indisponible dans ce référentiel.'} action={<P6Button onClick={()=>changeWorkspace({partyId:''})}>{english?'Back to the directory':'Revenir au référentiel'}</P6Button>}/>}
+  {selectedParty&&<PartyDetail party={selectedParty} contacts={contacts} orgId={orgId} canOpenOpportunities={mode==='canonical'} onClose={()=>setSelectedParty(null)} onEdit={canWrite?()=>{setFormParty(selectedParty);setSelectedParty(null);}:undefined}/>}
   {selectedContact&&<Drawer title={selectedContact.displayName} eyebrow="Détail du contact" onClose={()=>setSelectedContact(null)}><dl className="space-y-4">{[["Organisation",selectedContact.organizationName],["Statut",contactStatus(selectedContact).label],["Fonction",selectedContact.jobTitle],["E-mail",selectedContact.email],["Téléphone",selectedContact.phone],["Relation",selectedContact.relationship]].map(([label,value])=><div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="text-sm">{label==='Statut'?<P6SemanticBadge {...contactStatus(selectedContact)}/>:value || "À compléter"}</dd></div>)}</dl>{canWrite&&<P6Button onClick={()=>{setFormContact(selectedContact);setSelectedContact(null);}}>Modifier</P6Button>}<P6EmptyState title="Objets liés" description="Aucun autre objet relié dans cette source active."/></Drawer>}
  </div></P6PageShell>;
 }

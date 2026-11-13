@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import {validateAvvPayload,avvOperations} from '../../src/lib/business/avv.ts';
 import {businessCommandModules} from '../../src/lib/business/command.ts';
+import {commerceRecordId} from '../../src/lib/business/commerceContinuity.ts';
+import {resourcePagedCollection} from '../../src/lib/hr/resourcePagedCollection.ts';
 const id='7464f718-ace7-4090-93f0-8a5abd97699f';
 test('requirements require a verifiable source and acceptance criterion',()=>{
  assert.throws(()=>validateAvvPayload('SAVE_AVV_REQUIREMENT',{title:'Exigence',sourceReference:'',acceptanceCriteria:'Contrôle'}));
@@ -35,33 +37,51 @@ test('forward delta reuses canonical masters and preserves conversion guards',()
 
 const projectId='7414c12d-a00e-4450-821f-7f09455b868e';
 const tenantId='e17339b4-9f65-4328-98b0-737ebbc99759';
+const partyId='1a2ca096-0543-4e6f-98eb-5254e5d95646';
 const routeSource=readFileSync(new URL('../../src/app/api/organizations/[orgId]/business/route.ts',import.meta.url),'utf8');
 const routeModule=ts.transpileModule(routeSource,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
 
-async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossierAllowed=true}={}){
+async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossierAllowed=true,partyVisible=true,partyAllowed=true,readParty=false,readOpportunity=false,opportunityVisible=true,partyReference=partyId}={}){
  const calls:unknown[][]=[];
  const dossier={opportunity:{id},requirements:[],risks:[],needs:[]};
- const query={
-  select(value:string){calls.push(['select',value]);return query;},
-  eq(field:string,value:string){calls.push(['eq',field,value]);return query;},
-  is(field:string,value:null){calls.push(['is',field,value]);return query;},
-  abortSignal(){return query;},
-  async maybeSingle(){return ambiguous?{data:null,error:{message:'More than one project'}}:{data:{id:projectId},error:null};},
- };
+ const opportunityRows=Array.from({length:501},(_,index)=>({id:`opportunity-${index}`,code:`OPP-${String(index).padStart(3,'0')}`,title:`Opportunity ${index}`}));
+ function from(table:string){
+  calls.push(['from',table]);
+  let data=opportunityRows;
+  const query={
+   select(value:string){calls.push(['select',value]);return query;},
+   eq(field:string,value:string){calls.push(['eq',field,value]);return query;},
+   neq(field:string,value:string){calls.push(['neq',field,value]);return query;},
+   is(field:string,value:null){calls.push(['is',field,value]);return query;},
+   order(field:string){calls.push(['order',field]);return query;},
+   range(start:number,end:number){calls.push(['range',start,end]);data=opportunityRows.slice(start,end+1);return query;},
+   abortSignal(){return query;},
+   async maybeSingle(){
+    if(table==='commercial_opportunities')return {data:opportunityVisible?{id,code:'AST-OPP-041',title:'Linked opportunity',description:'Scope',third_party_id:partyId}:null,error:null};
+    if(table==='external_organizations')return {data:partyVisible?{id:partyId}:null,error:null};
+    return ambiguous?{data:null,error:{message:'More than one project'}}:{data:{id:projectId},error:null};
+   },
+   then(resolve:(value:{data:typeof opportunityRows;count:number;error:null})=>unknown){return Promise.resolve({data,count:opportunityRows.length,error:null}).then(resolve);},
+  };
+  return query;
+ }
  const modules:Record<string,unknown>={
   'next/server':{NextResponse:Response},
   '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:tenantId,slug:'asteria'}],allowedModules:entitled?['commerce','projects']:['commerce']})},
   '@/lib/supabase/server':{createClient:async()=>({
-   rpc:async(...args:unknown[])=>{calls.push(args);return dossierAllowed?{data:dossier,error:null}:{data:null,error:{message:'GRANT_DENIED'}};},
-   from(table:string){calls.push(['from',table]);return query;},
+   rpc:(...args:unknown[])=>{calls.push(args);return args[0]==='p6one_authorize'?{abortSignal:()=>Promise.resolve({data:partyAllowed,error:null})}:Promise.resolve(dossierAllowed?{data:dossier,error:null}:{data:null,error:{message:'GRANT_DENIED'}});},
+   from,
   })},
-  '@/lib/business/command':{businessErrors:{GRANT_DENIED:'Denied'}},
+  '@/lib/business/command':{businessErrors:{GRANT_DENIED:'Denied',TENANT_DENIED:'Denied',VALIDATION_ERROR:'Invalid'}},
+  '@/lib/business/commerceContinuity':{commerceRecordId},
+  '@/lib/hr/resourcePagedCollection':{resourcePagedCollection},
   '@/lib/server/authorization/pilotRoutes':{PILOT_ROUTE_POLICIES:{projectDetail:{module:'projects',action:'view'}}},
   '@/lib/server/authorization/requireOrganizationAccess':{requireOrganizationAccess:async(input:unknown)=>{calls.push(['authorize',input]);if(!readAllowed)throw Error('GRANT_DENIED');}},
  };
  const exports={} as {GET:(request:Request,context:{params:Promise<{orgId:string}>})=>Promise<Response>};
  new Function('require','exports',routeModule)((module:string)=>modules[module]??{},exports);
- const response=await exports.GET(new Request(`http://localhost/api/organizations/asteria/business?module=commerce&avvOpportunity=${id}`),{params:Promise.resolve({orgId:'asteria'})});
+ const selection=readOpportunity?`opportunityDetail=${id}`:readParty?`partyOpportunities=${encodeURIComponent(partyReference)}`:`avvOpportunity=${id}`;
+ const response=await exports.GET(new Request(`http://localhost/api/organizations/asteria/business?module=commerce&${selection}`),{params:Promise.resolve({orgId:'asteria'})});
  return {response,body:await response.json(),calls};
 }
 
@@ -70,12 +90,15 @@ test('AVV returns the authorized project from canonical provenance even without 
  assert.equal(response.status,200);
  assert.equal(response.headers.get('cache-control'),'private, no-store');
  assert.equal(body.linkedProjectId,projectId);
+ assert.equal(body.linkedPartyId,partyId);
  assert.deepEqual(body.requirements,[]);
  assert.deepEqual(calls,[
   ['p6_avv_detail',{p_tenant:tenantId,p_opportunity:id}],
   ['from','project_projects'],['select','id'],['eq','organization_id',tenantId],
   ['eq','opportunity_id',id],['eq','source_type','opportunity'],['is','archived_at',null],
   ['authorize',{orgId:tenantId,module:'projects',action:'view',resource:{type:'project',id:projectId},allowPlatformSuperadmin:false,requireMembership:true}],
+  ['from','commercial_opportunities'],['select','third_party_id'],['eq','organization_id',tenantId],['eq','id',id],
+  ['from','external_organizations'],['select','id'],['eq','organization_id',tenantId],['eq','id',partyId],['neq','status','ARCHIVED'],
  ]);
 });
 
@@ -84,11 +107,50 @@ test('AVV never returns a project without entitlement, exact unambiguous provena
   const {response,body,calls}=await runAvvRead(options);
   assert.equal(response.status,200);
   assert.equal(body.linkedProjectId,null);
-  if(options.entitled===false)assert.equal(calls.length,1);
+  if(options.entitled===false)assert.ok(!calls.some(call=>call[0]==='from'&&call[1]==='project_projects'));
  }
  const denied=await runAvvRead({dossierAllowed:false});
  assert.equal(denied.response.status,403);
  assert.equal(denied.calls.length,1);
+});
+
+test('the AVV return target is unavailable when the linked party is no longer visible',async()=>{
+ const {response,body}=await runAvvRead({partyVisible:false});
+ assert.equal(response.status,200);
+ assert.equal(body.linkedPartyId,null);
+ assert.equal(body.linkedProjectId,projectId);
+});
+
+test('the client reads all linked opportunities only after tenant-scoped Commerce READ',async()=>{
+ const {response,body,calls}=await runAvvRead({readParty:true});
+ assert.equal(response.status,200);
+ assert.equal(body.rows.length,501);
+ assert.equal(body.rows[500].code,'OPP-500');
+ assert.deepEqual(calls[0],['p6one_authorize',{p_organization_id:tenantId,p_module_key:'commerce',p_permission_key:'READ'}]);
+ assert.deepEqual(calls.filter(call=>call[0]==='range'),[['range',0,499],['range',500,500]]);
+ assert.equal(calls.filter(call=>call[0]==='eq'&&call[1]==='third_party_id'&&call[2]===partyId).length,2);
+ const denied=await runAvvRead({readParty:true,partyAllowed:false});
+ assert.equal(denied.response.status,403);
+ assert.equal(denied.calls.length,1);
+ const invisible=await runAvvRead({readParty:true,partyVisible:false});
+ assert.equal(invisible.response.status,403);
+ assert.ok(!invisible.calls.some(call=>call[0]==='from'&&call[1]==='commercial_opportunities'));
+ const invalid=await runAvvRead({readParty:true,partyReference:'client-slug'});
+ assert.equal(invalid.response.status,400);
+ assert.deepEqual(invalid.calls,[]);
+});
+
+test('exact opportunity details do not require AVV and never open without Commerce READ or a visible record',async()=>{
+ const {response,body,calls}=await runAvvRead({readOpportunity:true,dossierAllowed:false});
+ assert.equal(response.status,200);
+ assert.deepEqual(body,{id,code:'AST-OPP-041',title:'Linked opportunity',description:'Scope',linkedPartyId:partyId});
+ assert.deepEqual(calls.slice(0,6),[
+  ['p6one_authorize',{p_organization_id:tenantId,p_module_key:'commerce',p_permission_key:'READ'}],
+  ['from','commercial_opportunities'],['select','id,code,title,description,third_party_id'],['eq','organization_id',tenantId],['eq','id',id],['neq','status','ARCHIVED'],
+ ]);
+ assert.ok(!calls.some(call=>call[0]==='p6_avv_detail'));
+ assert.equal((await runAvvRead({readOpportunity:true,partyAllowed:false})).response.status,403);
+ assert.equal((await runAvvRead({readOpportunity:true,opportunityVisible:false})).response.status,403);
 });
 
 test('Projet 360 opens the scoped AVV detail directly and Commerce keeps a historical fallback',()=>{

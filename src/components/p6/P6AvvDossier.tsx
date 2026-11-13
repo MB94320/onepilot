@@ -11,24 +11,32 @@ import {P6DateInput} from './P6DateInput';
 import {P6BusinessForm} from './P6BusinessForm';
 import {useP6Tenant} from './P6TenantContext';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
-import {avvProjectHref} from '@/lib/business/commerceContinuity';
+import {avvProjectHref,commercePartyHref} from '@/lib/business/commerceContinuity';
+import {avvDossierCopy,avvDossierSaveMessage} from '@/lib/business/avvDossierCopy';
+import {CommerceExportPolicy} from '@/components/commerce/CommerceExportPolicy';
+import {requestCommerceExportAuthority} from '@/lib/business/commerceExportAuthority';
 type Base={id:string;revision:number};
 type Requirement=Base&{code:string;title:string;description:string;acceptance_criteria:string;source_reference:string};
 type Risk=Base&{code:string;title:string;description:string;probability:number;impact:number;mitigation_plan:string;review_date:string|null};
 type Need=Base&{skill_id:string;skill_name:string;required_level:number;minimum_people:number;planned_hours:number;justification:string};
-type Detail={opportunity:{id:string;reference:string;title:string};canWrite:boolean;linkedProjectId:string|null;requirements:Requirement[];risks:Risk[];needs:Need[];skills:{id:string;label:string}[]};
+type Detail={opportunity:{id:string;reference:string;title:string};canWrite:boolean;linkedProjectId:string|null;linkedPartyId:string|null;requirements:Requirement[];risks:Risk[];needs:Need[];skills:{id:string;label:string}[]};
 type Editor={operation:AvvOperation;id?:string;revision?:number;initial:Record<string,string>};
 const input=goldenInputClassName;
-const labels={SAVE_AVV_REQUIREMENT:'Exigence',SAVE_AVV_RISK:'Risque',SAVE_AVV_SKILL_NEED:'Besoin de compétence'};
 
 export function P6AvvDossier({orgId,opportunityId,command,onClose}:{orgId:string;opportunityId:string;onClose:()=>void;command:(operation:string,targetId:string|null,payload:Record<string,unknown>,reason:string)=>Promise<unknown>}){
  const {active,allowedModules}=useP6Tenant();
- const english=useP6SelectorLanguage()==='EN';
+ const language=useP6SelectorLanguage(),copy=avvDossierCopy(language),locale=language==='EN'?'en':'fr';
+ const tenantActive=Boolean(active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('commerce'));
  const [editor,setEditor]=useState<Editor|null>(null),[fields,setFields]=useState<Record<string,string>>({}),[reason,setReason]=useState('');
  const query=useQuery<Detail>({queryKey:['p6-avv',orgId,opportunityId],retry:false,queryFn:async({signal})=>{
   const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=commerce&avvOpportunity=${encodeURIComponent(opportunityId)}`,{signal,cache:'no-store'});
   const data=await response.json();if(!response.ok)throw Error(data.message);return data;
  }});
+ const exportAuthority=useQuery({queryKey:['commerce-avv-export',orgId],enabled:tenantActive&&query.isSuccess,retry:false,queryFn:async()=>{
+  await requestCommerceExportAuthority(orgId);
+  return true;
+ }});
+ const canExport=tenantActive&&exportAuthority.data===true&&!exportAuthority.isError;
  function open(operation:AvvOperation,row?:Requirement|Risk|Need){
   const initial:Record<string,string>=operation==='SAVE_AVV_REQUIREMENT'?{title:'',description:'',acceptanceCriteria:'',sourceReference:''}:operation==='SAVE_AVV_RISK'?{title:'',description:'',probability:'2',impact:'2',mitigationPlan:'',reviewDate:''}:{skillId:'',requiredLevel:'2',minimumPeople:'1',plannedHours:'',justification:''};
   if(row&&'acceptance_criteria' in row)Object.assign(initial,{title:row.title,description:row.description,acceptanceCriteria:row.acceptance_criteria,sourceReference:row.source_reference});
@@ -43,34 +51,41 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose}:{orgId:string
  }
  const data=query.data,dirty=Boolean(editor)&&(JSON.stringify(fields)!==JSON.stringify(editor?.initial)||Boolean(reason.trim()));
  const linkedProjectHref=avvProjectHref(orgId,data?.linkedProjectId,active,allowedModules);
+ const linkedPartyHref=tenantActive?commercePartyHref(orgId,data?.linkedPartyId):null;
  let valid=false;if(editor&&reason.trim()&&data?.canWrite){try{validateAvvPayload(editor.operation,payload());valid=true;}catch{/* Keep invalid drafts editable; server remains authoritative. */}}
  function text(key:string,label:string,required=false){return <label className="block text-sm">{label}{required?' *':''}<textarea aria-label={label+(required?' *':'')} required={required} rows={key==='title'?1:3} maxLength={5000} className={`${input} mt-1`} value={fields[key]??''} onChange={event=>setFields(current=>({...current,[key]:event.target.value}))}/></label>;}
- return <P6Drawer title={editor?`${editor.id?'Modifier':'Créer'} · ${labels[editor.operation]}`:'Dossier AVV · Exigences, risques & compétences'} subtitle={data?.opportunity.reference} onClose={onClose} maxWidthClassName="max-w-4xl">
-  {query.isPending?<p role="status">Chargement du dossier AVV…</p>:query.error?<P6EmptyState title="Dossier AVV indisponible" description={query.error.message}/>:editor?<P6BusinessForm dirty={dirty} valid={valid} onCancel={()=>setEditor(null)} onSave={async()=>{await command(editor.operation,opportunityId,payload(),reason);await query.refetch();setEditor(null);setReason('');}}>
-   {editor.operation!=='SAVE_AVV_SKILL_NEED'?<>{text('title','Titre',true)}{text('description','Description')}{editor.operation==='SAVE_AVV_REQUIREMENT'?<>{text('acceptanceCriteria','Critère d’acceptation',true)}{text('sourceReference','Source / preuve',true)}</>:<>{(['probability','impact'] as const).map(key=><label key={key} className="block text-sm">{key==='probability'?'Probabilité':'Impact'} *<select className={`${input} mt-1`} value={fields[key]} onChange={event=>setFields(current=>({...current,[key]:event.target.value}))}>{[1,2,3,4].map(value=><option key={value} value={value}>{value} / 4</option>)}</select></label>)}{text('mitigationPlan','Traitement prévu',true)}<label className="block text-sm">Date de revue<P6DateInput aria-label="Date de revue" value={fields.reviewDate??''} onValueChange={value=>setFields(current=>({...current,reviewDate:value}))}/></label></>}</>:<>
-    <label className="block text-sm">Compétence canonique *<select className={`${input} mt-1`} value={fields.skillId} onChange={event=>setFields(current=>({...current,skillId:event.target.value}))}><option value="">Choisir une compétence autorisée</option>{data?.skills.map(skill=><option key={skill.id} value={skill.id}>{skill.label}</option>)}</select></label>
-    <label className="block text-sm">Niveau requis *<select className={`${input} mt-1`} value={fields.requiredLevel} onChange={event=>setFields(current=>({...current,requiredLevel:event.target.value}))}>{[0,1,2,3,4].map(value=><option key={value} value={value}>{value} / 4</option>)}</select></label>
-    <label className="block text-sm">Personnes requises *<input type="number" min={1} max={1000} step={1} className={`${input} mt-1`} value={fields.minimumPeople} onChange={event=>setFields(current=>({...current,minimumPeople:event.target.value}))}/></label>
-    <label className="block text-sm">Charge requise (h) *<input type="number" min={0.01} step="0.01" className={`${input} mt-1`} value={fields.plannedHours} onChange={event=>setFields(current=>({...current,plannedHours:event.target.value}))}/></label>
-    {text('justification','Justification')}
+ return <P6Drawer title={editor?`${editor.id?copy.edit:copy.create} · ${copy.operation[editor.operation]}`:copy.title} subtitle={data?.opportunity.reference} onClose={onClose} maxWidthClassName="max-w-4xl">
+  {query.isPending?<p role="status">{copy.loading}</p>:query.error?<P6EmptyState title={copy.unavailable} description={copy.readError} action={<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}/>:editor?<P6BusinessForm submitLabel={copy.save} dirty={dirty} valid={valid} onCancel={()=>setEditor(null)} onSave={async()=>{
+   try{await command(editor.operation,opportunityId,payload(),reason);}catch(error){throw Error(avvDossierSaveMessage(copy,error));}
+   await query.refetch();setEditor(null);setReason('');
+  }}>
+   {editor.operation!=='SAVE_AVV_SKILL_NEED'?<>{text('title',copy.titleField,true)}{text('description',copy.description)}{editor.operation==='SAVE_AVV_REQUIREMENT'?<>{text('acceptanceCriteria',copy.acceptance,true)}{text('sourceReference',copy.source,true)}</>:<>{(['probability','impact'] as const).map(key=><label key={key} className="block text-sm">{copy[key]} *<select className={`${input} mt-1`} value={fields[key]} onChange={event=>setFields(current=>({...current,[key]:event.target.value}))}>{[1,2,3,4].map(value=><option key={value} value={value}>{value} / 4</option>)}</select></label>)}{text('mitigationPlan',copy.mitigation,true)}<label className="block text-sm">{copy.reviewDate}<P6DateInput aria-label={copy.reviewDate} value={fields.reviewDate??''} onValueChange={value=>setFields(current=>({...current,reviewDate:value}))}/></label></>}</>:<>
+    <label className="block text-sm">{copy.skill} *<select required className={`${input} mt-1`} value={fields.skillId} onChange={event=>setFields(current=>({...current,skillId:event.target.value}))}><option value="">{copy.chooseSkill}</option>{data?.skills.map(skill=><option key={skill.id} value={skill.id}>{skill.label}</option>)}</select></label>
+    <label className="block text-sm">{copy.requiredLevel} *<select className={`${input} mt-1`} value={fields.requiredLevel} onChange={event=>setFields(current=>({...current,requiredLevel:event.target.value}))}>{[0,1,2,3,4].map(value=><option key={value} value={value}>{value} / 4</option>)}</select></label>
+    <label className="block text-sm">{copy.people} *<input type="number" min={1} max={1000} step={1} className={`${input} mt-1`} value={fields.minimumPeople} onChange={event=>setFields(current=>({...current,minimumPeople:event.target.value}))}/></label>
+    <label className="block text-sm">{copy.hours} *<input type="number" min={0.01} step="0.01" className={`${input} mt-1`} value={fields.plannedHours} onChange={event=>setFields(current=>({...current,plannedHours:event.target.value}))}/></label>
+    {text('justification',copy.justification)}
    </>}
-   <label className="block text-sm">Motif *<input required maxLength={2000} className={`${input} mt-1`} value={reason} onChange={event=>setReason(event.target.value)}/></label>
-  </P6BusinessForm>:data&&<>
-   <p className="mb-3 text-sm">{data.opportunity.title}. Les risques et besoins utilisent les objets canoniques, pas une copie du texte PTF. Le handover conserve leurs identifiants dans le projet.</p>
-   {!data.canWrite&&<p role="note" className="mb-3 text-sm">Consultation : droits insuffisants ou dossier AVV déjà décidé. Les objets transmis sont repris dans le projet sans réécriture du dossier approuvé.</p>}
-   {linkedProjectHref&&<Link className={goldenSecondaryButtonClassName} href={linkedProjectHref}>{english?'Open linked project':'Ouvrir le projet lié'}</Link>}
-   <P6Accordion title="Exigences" defaultOpen>
-    {data.canWrite&&<P6Button onClick={()=>open('SAVE_AVV_REQUIREMENT')}>Ajouter une exigence</P6Button>}
-    <P6DataTable label="Exigences du dossier" rows={data.requirements} columns={[{key:'code',label:'Référence',value:row=>row.code},{key:'title',label:'Exigence',value:row=>row.title},{key:'acceptance',label:'Acceptation',value:row=>row.acceptance_criteria},{key:'source',label:'Source',value:row=>row.source_reference}]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_REQUIREMENT',row)}>Modifier</P6Button>:undefined}/>
+   <label className="block text-sm">{copy.reason} *<input required maxLength={2000} className={`${input} mt-1`} value={reason} onChange={event=>setReason(event.target.value)}/></label>
+  </P6BusinessForm>:data&&<CommerceExportPolicy orgId={orgId} allowed={canExport}>
+   <p className="mb-3 text-sm">{data.opportunity.title}. {copy.continuity}</p>
+   {!data.canWrite&&<p role="note" className="mb-3 text-sm">{copy.readOnly}</p>}
+   {(linkedPartyHref||linkedProjectHref)&&<div className="flex flex-wrap gap-2">
+    {linkedPartyHref&&<Link className={goldenSecondaryButtonClassName} href={linkedPartyHref} prefetch={false}>{copy.party}</Link>}
+    {linkedProjectHref&&<Link className={goldenSecondaryButtonClassName} href={linkedProjectHref}>{copy.project}</Link>}
+   </div>}
+   <P6Accordion title={copy.requirementList} defaultOpen>
+    {data.canWrite&&<P6Button onClick={()=>open('SAVE_AVV_REQUIREMENT')}>{copy.add.SAVE_AVV_REQUIREMENT}</P6Button>}
+    <P6DataTable label={copy.requirementList} rows={data.requirements} canCopy={canExport} canExport={canExport} emptyTitle={copy.noRequirement} columns={[{key:'code',label:copy.reference,value:row=>row.code},{key:'title',label:copy.operation.SAVE_AVV_REQUIREMENT,value:row=>row.title},{key:'acceptance',label:copy.acceptance,value:row=>row.acceptance_criteria},{key:'source',label:copy.source,value:row=>row.source_reference}]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_REQUIREMENT',row)}>{copy.edit}</P6Button>:undefined}/>
    </P6Accordion>
-   <P6Accordion title="Risques" defaultOpen>
-    {data.canWrite&&<P6Button onClick={()=>open('SAVE_AVV_RISK')}>Ajouter un risque</P6Button>}
-    <P6DataTable label="Risques du dossier" rows={data.risks} columns={[{key:'code',label:'Référence',value:row=>row.code},{key:'title',label:'Risque',value:row=>row.title},{key:'score',label:'Exposition',value:row=>`${row.probability*row.impact} / 16`},{key:'treatment',label:'Traitement',value:row=>row.mitigation_plan},{key:'review',label:'Revue',value:row=>formatP6Date(row.review_date)}]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_RISK',row)}>Modifier</P6Button>:undefined}/>
+   <P6Accordion title={copy.riskList} defaultOpen>
+    {data.canWrite&&<P6Button onClick={()=>open('SAVE_AVV_RISK')}>{copy.add.SAVE_AVV_RISK}</P6Button>}
+    <P6DataTable label={copy.riskList} rows={data.risks} canCopy={canExport} canExport={canExport} emptyTitle={copy.noRisk} columns={[{key:'code',label:copy.reference,value:row=>row.code},{key:'title',label:copy.operation.SAVE_AVV_RISK,value:row=>row.title},{key:'score',label:copy.exposure,value:row=>`${row.probability*row.impact} / 16`},{key:'treatment',label:copy.mitigation,value:row=>row.mitigation_plan},{key:'review',label:copy.reviewDate,value:row=>formatP6Date(row.review_date,{locale})}]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_RISK',row)}>{copy.edit}</P6Button>:undefined}/>
    </P6Accordion>
-   <P6Accordion title="Besoins de compétences" defaultOpen>
-    {data.canWrite&&<P6Button onClick={()=>open('SAVE_AVV_SKILL_NEED')}>Ajouter un besoin de compétence</P6Button>}
-    <P6DataTable label="Besoins du dossier" rows={data.needs} columns={[{key:'skill',label:'Compétence',value:row=>row.skill_name},{key:'level',label:'Niveau',value:row=>`${row.required_level} / 4`},{key:'people',label:'Personnes',value:row=>row.minimum_people},{key:'load',label:'Charge requise',value:row=>`${formatP6Number(row.planned_hours)} h`}]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_SKILL_NEED',row)}>Modifier</P6Button>:undefined}/>
+   <P6Accordion title={copy.skillList} defaultOpen>
+    {data.canWrite&&<P6Button onClick={()=>open('SAVE_AVV_SKILL_NEED')}>{copy.add.SAVE_AVV_SKILL_NEED}</P6Button>}
+    <P6DataTable label={copy.skillList} rows={data.needs} canCopy={canExport} canExport={canExport} emptyTitle={copy.noSkill} columns={[{key:'skill',label:copy.skill,value:row=>row.skill_name},{key:'level',label:copy.requiredLevel,value:row=>`${row.required_level} / 4`},{key:'people',label:copy.people,value:row=>row.minimum_people},{key:'load',label:copy.hours,value:row=>row.planned_hours,render:row=>formatP6Number(row.planned_hours,{locale,precision:2})}]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_SKILL_NEED',row)}>{copy.edit}</P6Button>:undefined}/>
    </P6Accordion>
-  </>}
+  </CommerceExportPolicy>}
  </P6Drawer>;
 }

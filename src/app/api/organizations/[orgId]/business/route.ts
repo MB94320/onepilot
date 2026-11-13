@@ -9,6 +9,8 @@ import {avvOperations,avvErrors,validateAvvPayload,type AvvOperation} from '@/li
 import {commercialDocumentRegisterQuery,readCommercialDocumentRegister} from '@/lib/business/commercialDocumentRegister';
 import {requireOrganizationAccess} from '@/lib/server/authorization/requireOrganizationAccess';
 import {PILOT_ROUTE_POLICIES} from '@/lib/server/authorization/pilotRoutes';
+import {commerceRecordId,type CommercePartyOpportunity,type CommerceOpportunityDetail} from '@/lib/business/commerceContinuity';
+import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 const headers={'Cache-Control':'private, no-store'};
 async function context(orgId:string){const ctx=await getUiContext(orgId);const tenant=ctx?.tenants.find(t=>t.id===orgId||t.slug===orgId);if(!ctx||!tenant)throw new Error('TENANT_DENIED');return {ctx,tenant,db:await createClient()};}
 function failure(message:string){if(message==='DOCUMENT_REGISTER_UNAVAILABLE')return NextResponse.json({error:message,message:'Le registre a changé pendant la recherche ou la source est indisponible. Relancez la lecture.'},{status:503,headers});const errors={...businessErrors,...ptfBusinessErrors,...ptfClientErrors,...avvErrors,...postMortemErrors};const code=Object.keys(errors).find(k=>message.includes(k));return NextResponse.json({error:code??'BACKEND_UNAVAILABLE',message:code?errors[code]:'Le service métier attendu n’est pas disponible. Aucun enregistrement n’a été confirmé.'},{status:code&&['TENANT_DENIED','ROLE_DENIED','GRANT_DENIED','ENTITLEMENT_DENIED'].includes(code)?403:code?400:503,headers});}
@@ -22,8 +24,10 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   if((moduleKey!=='commerce'&&moduleKey!=='projects')||!Number.isInteger(offset)||offset<0)throw Error('VALIDATION_ERROR');
   if(!ctx.allowedModules.includes(moduleKey))throw Error('ENTITLEMENT_DENIED');
   const quoteId=searchParams.get('costingQuote'),orderId=searchParams.get('orderDocument'),ptfQuoteId=searchParams.get('ptfQuote'),avvOpportunityId=searchParams.get('avvOpportunity');
-  const ids=[quoteId,orderId,ptfQuoteId,avvOpportunityId];
-  if(ids.filter(Boolean).length>1||ids.some(id=>id&&(moduleKey!=='commerce'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))))throw Error('VALIDATION_ERROR');
+  const partyParam=searchParams.get('partyOpportunities'),partyId=commerceRecordId(partyParam);
+  const detailParam=searchParams.get('opportunityDetail'),opportunityDetailId=commerceRecordId(detailParam);
+  const ids=[quoteId,orderId,ptfQuoteId,avvOpportunityId,partyId,opportunityDetailId];
+  if((partyParam!==null&&!partyId)||(detailParam!==null&&!opportunityDetailId)||ids.filter(Boolean).length>1||ids.some(id=>id&&(moduleKey!=='commerce'||!commerceRecordId(id))))throw Error('VALIDATION_ERROR');
   const register=searchParams.get('documentRegister');
   if(register!==null){
    if((register!=='orders'&&register!=='quotes')||moduleKey!=='commerce'||ids.some(Boolean))throw Error('VALIDATION_ERROR');
@@ -36,6 +40,31 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
     return data;
    },filters,signal).catch(error=>{if(deadline.aborted)throw Error('DOCUMENT_REGISTER_UNAVAILABLE');throw error;});
    return NextResponse.json(page,{headers});
+  }
+  if(partyId||opportunityDetailId){
+   const signal=AbortSignal.any([request.signal,AbortSignal.timeout(12_000)]);
+   const {data:allowed,error:authorityError}=await db.rpc('p6one_authorize' as never,{p_organization_id:tenant.id,p_module_key:'commerce',p_permission_key:'READ'} as never).abortSignal(signal);
+   if(authorityError||typeof allowed!=='boolean')throw Error('BACKEND_UNAVAILABLE');
+   if(!allowed)throw Error('GRANT_DENIED');
+   if(opportunityDetailId){
+    const result=await db.from('commercial_opportunities').select('id,code,title,description,third_party_id').eq('organization_id',tenant.id).eq('id',opportunityDetailId).neq('status','ARCHIVED').abortSignal(signal).maybeSingle();
+    if(result.error)throw Error('BACKEND_UNAVAILABLE');
+    const row=result.data as unknown as (Omit<CommerceOpportunityDetail,'linkedPartyId'>&{third_party_id:unknown})|null;
+    if(!row)throw Error('TENANT_DENIED');
+    const linkedPartyId=commerceRecordId(row.third_party_id);
+    const party=linkedPartyId?await db.from('external_organizations').select('id').eq('organization_id',tenant.id).eq('id',linkedPartyId).neq('status','ARCHIVED').abortSignal(signal).maybeSingle():null;
+    const detail:CommerceOpportunityDetail={id:row.id,code:row.code,title:row.title,description:row.description,linkedPartyId:party&&!party.error?party.data?.id??null:null};
+    return NextResponse.json(detail,{headers});
+   }
+   const party=await db.from('external_organizations').select('id').eq('organization_id',tenant.id).eq('id',partyId).neq('status','ARCHIVED').abortSignal(signal).maybeSingle();
+   if(party.error)throw Error('BACKEND_UNAVAILABLE');
+   if(!party.data)throw Error('TENANT_DENIED');
+   const rows=await resourcePagedCollection<CommercePartyOpportunity>(async(from,to)=>{
+    signal.throwIfAborted();
+    const result=await db.from('commercial_opportunities').select('id,code,title',{count:'exact'}).eq('organization_id',tenant.id).eq('third_party_id',partyId).neq('status','ARCHIVED').order('id').range(from,to).abortSignal(signal);
+    return {...result,data:result.data as unknown as CommercePartyOpportunity[]|null};
+   },row=>row.id);
+   return NextResponse.json({rows:rows.sort((a,b)=>a.code.localeCompare(b.code))},{headers});
   }
   const r=avvOpportunityId?await db.rpc('p6_avv_detail' as never,{p_tenant:tenant.id,p_opportunity:avvOpportunityId} as never):ptfQuoteId?await db.rpc('p6_ptf_detail' as never,{p_tenant:tenant.id,p_quote:ptfQuoteId,p_offset:offset} as never):orderId?await db.rpc('p6_order_detail' as never,{p_tenant:tenant.id,p_order:orderId,p_offset:offset} as never):quoteId?await db.rpc('p6_costing_detail' as never,{p_tenant:tenant.id,p_quote:quoteId,p_offset:offset} as never):await db.rpc('p6_business_read' as never,{p_tenant:tenant.id,p_module:moduleKey,p_offset:offset} as never);
   if(r.error)throw Error(r.error.message);
@@ -52,7 +81,10 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
      }catch{/* The optional link must fail closed without blocking the authorized AVV dossier. */}
     }
    }
-   return NextResponse.json({...r.data,linkedProjectId},{headers});
+   const opportunity=await db.from('commercial_opportunities').select('third_party_id').eq('organization_id',tenant.id).eq('id',avvOpportunityId).abortSignal(request.signal).maybeSingle();
+   const partyId=opportunity.error?null:commerceRecordId((opportunity.data as unknown as {third_party_id?:unknown}|null)?.third_party_id);
+   const party=partyId?await db.from('external_organizations').select('id').eq('organization_id',tenant.id).eq('id',partyId).neq('status','ARCHIVED').abortSignal(request.signal).maybeSingle():null;
+   return NextResponse.json({...r.data,linkedProjectId,linkedPartyId:party&&!party.error?party.data?.id??null:null},{headers});
   }
   if(orderId&&r.data&&typeof r.data==='object'&&!Array.isArray(r.data)){
    // The order RPC authorizes the read first. Expose only the exact canonical relation still visible under RLS.
