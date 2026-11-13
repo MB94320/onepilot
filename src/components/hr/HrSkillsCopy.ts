@@ -1,7 +1,10 @@
 import type {LanguageCode} from '@/config/translations';
+import type {resourceSkillCatalogStatus} from '@/lib/hr/resourceSkillCatalog';
 
 const fr={
  unavailableComparison:'Comparaison Staffing indisponible : les exigences des projets ne sont pas accessibles.',
+ unavailableSkill:{title:'Compétence indisponible',description:'La fiche demandée n’est pas accessible dans le catalogue de cette organisation.',close:'Effacer la sélection'},
+ unknownCatalogStatus:'Statut non renseigné',
  filter:{label:'Statut du catalogue',active:'Compétences actives',inactive:'Compétences inactives',all:'Tous les statuts'},
  catalog:{title:'Catalogue canonique des compétences',create:'Créer une compétence',legend:'Identifiant partagé RH / Projet. Désactiver conserve les évaluations et l’historique ; modifier les attendus ne valide aucune personne.',code:'Code',skill:'Compétence',chapter:'Chapitre',subchapter:'Sous-chapitre',status:'Statut',criticality:'Criticité',description:'Description',expectation:'Attendu',evidence:'Preuve',active:'Active',inactive:'Inactive',critical:'Critique',important:'Importante',standard:'Standard'},
  drawer:{classificationMissing:'Classement non renseigné',edit:'Modifier la compétence',staffingNeeds:'Voir les besoins liés',serverVersion:'Version serveur',canonicalId:'ID canonique',descriptionMissing:'Description non renseignée.',levels:'Attendus et preuves N0–N4',level:'Niveau',expectation:'Attendu',evidence:'Preuve attendue',notProvided:'Non renseigné',notProvidedFeminine:'Non renseignée'},
@@ -10,6 +13,8 @@ const fr={
 } as const;
 const en={
  unavailableComparison:'Staffing comparison unavailable: project requirements are not accessible.',
+ unavailableSkill:{title:'Skill unavailable',description:'The requested skill is unavailable in this organization’s catalog.',close:'Clear selection'},
+ unknownCatalogStatus:'Status not provided',
  filter:{label:'Catalog status',active:'Active skills',inactive:'Inactive skills',all:'All statuses'},
  catalog:{title:'Canonical skills catalog',create:'Create a skill',legend:'Shared HR / Project identifier. Deactivation preserves assessments and history; changing expectations does not validate any person.',code:'Code',skill:'Skill',chapter:'Chapter',subchapter:'Subchapter',status:'Status',criticality:'Criticality',description:'Description',expectation:'Expectation',evidence:'Evidence',active:'Active',inactive:'Inactive',critical:'Critical',important:'Important',standard:'Standard'},
  drawer:{classificationMissing:'Classification not provided',edit:'Edit skill',staffingNeeds:'View related staffing needs',serverVersion:'Server version',canonicalId:'Canonical ID',descriptionMissing:'Description not provided.',levels:'N0–N4 expectations and evidence',level:'Level',expectation:'Expectation',evidence:'Expected evidence',notProvided:'Not provided',notProvidedFeminine:'Not provided'},
@@ -18,6 +23,9 @@ const en={
 } as const;
 
 export function getHrSkillsCopy(language:LanguageCode){return language==='EN'?en:fr;}
-export function hrSkillCatalogStatusLabel(inactive:boolean,language:LanguageCode){const copy=getHrSkillsCopy(language).catalog;return inactive?copy.inactive:copy.active;}
+export function hrSkillCatalogStatusLabel(status:ReturnType<typeof resourceSkillCatalogStatus>,language:LanguageCode){
+ const copy=getHrSkillsCopy(language);
+ return status==='unknown'?copy.unknownCatalogStatus:copy.catalog[status];
+}
 export function hrSkillCriticalityLabel(value:unknown,language:LanguageCode){const copy=getHrSkillsCopy(language).catalog;return value==='critical'?copy.critical:value==='important'?copy.important:value==='standard'?copy.standard:null;}
 export function hrSkillCatalogError(code:string,language:LanguageCode){const errors=getHrSkillsCopy(language).errors;if(code==='STALE')return errors.stale;if(code==='DUPLICATE')return errors.duplicate;if(code==='DENIED')return errors.denied;const known:Record<string,string>={'Renseignez un code et un libellé valides.':errors.invalidIdentity,'Choisissez une criticité du référentiel.':errors.invalidCriticality,'Le classement a changé. Rechargez le catalogue.':errors.staleClassification,'Un attendu ou une preuve dépasse 4 000 caractères.':errors.definitionTooLong};return known[code]??errors.fallback;}

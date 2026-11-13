@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {getHrSkillsCopy} from '../../src/components/hr/HrSkillsCopy.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
 const source=readFileSync(new URL('../../src/components/hr/ResourceSkillLibraryWorkspace.tsx',import.meta.url),'utf8');
@@ -35,4 +36,18 @@ test('the active catalog resolves only an accessible row and keeps permissions u
  assert.match(source,/canExport=\{cap\.canExport\}/);
  assert.match(source,/cap\.canWrite\?<P6Button/);
  assert.doesNotMatch(source,/service_role|supabase\.auth\.admin/);
+});
+
+test('an unavailable skill uses a localized recovery without removing other workspace filters',()=>{
+ const absent='22222222-2222-4222-8222-222222222222';
+ const query=new URLSearchParams(`tab=library&library_view=catalog&library_status=inactive&library_search=plan&library_skill=${absent}`);
+ const reset=new URLSearchParams(mergeWorkspaceQuery(query,defaults,{library_skill:''}));
+ assert.equal(reset.get('library_skill'),null);
+ assert.equal(reset.get('library_view'),'catalog');
+ assert.equal(reset.get('library_status'),'inactive');
+ assert.equal(reset.get('library_search'),'plan');
+ assert.match(source,/workspace\.library_skill&&!selected&&<P6EmptyState[^>]*title=\{copy\.unavailableSkill\.title\}[^>]*action=\{<P6Button onClick=\{\(\)=>setSelected\(null\)\}>/);
+ assert.match(source,/\{selected&&<P6Drawer/);
+ assert.equal(getHrSkillsCopy('FR').unavailableSkill.title,'Compétence indisponible');
+ assert.equal(getHrSkillsCopy('EN').unavailableSkill.close,'Clear selection');
 });

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {getHrSkillsCopy,hrSkillCatalogError,hrSkillCatalogStatusLabel,hrSkillCriticalityLabel} from '../../src/components/hr/HrSkillsCopy.ts';
+import {resourceSkillCatalogStatus} from '../../src/lib/hr/resourceSkillCatalog.ts';
 
 test('skills catalog, drawer, and editor expose complete FR/EN copy',()=>{
  const fr=getHrSkillsCopy('FR'),en=getHrSkillsCopy('EN');
@@ -14,8 +15,10 @@ test('skills catalog, drawer, and editor expose complete FR/EN copy',()=>{
 });
 
 test('catalog states and validation failures are localized without changing values',()=>{
- assert.equal(hrSkillCatalogStatusLabel(false,'EN'),'Active');
- assert.equal(hrSkillCatalogStatusLabel(true,'FR'),'Inactive');
+ assert.equal(hrSkillCatalogStatusLabel(resourceSkillCatalogStatus({is_active:true}),'EN'),'Active');
+ assert.equal(hrSkillCatalogStatusLabel(resourceSkillCatalogStatus({is_active:true,archived_at:'2026-11-12'}),'FR'),'Inactive');
+ assert.equal(hrSkillCatalogStatusLabel(resourceSkillCatalogStatus({is_active:null}),'FR'),'Statut non renseigné');
+ assert.equal(hrSkillCatalogStatusLabel(resourceSkillCatalogStatus({}),'EN'),'Status not provided');
  assert.equal(hrSkillCriticalityLabel('critical','EN'),'Critical');
  assert.equal(hrSkillCriticalityLabel('important','FR'),'Importante');
  assert.equal(hrSkillCriticalityLabel('unknown','EN'),null);
