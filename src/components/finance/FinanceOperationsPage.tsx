@@ -75,7 +75,7 @@ type ExpenseDraft = { id?: string; billable_to_client: boolean } & Record<
 >;
 const emptyProjects: FinanceProject[] = [];
 type Tab = "pilotage" | "analyses" | "alerts";
-const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:""};
+const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_record:""};
 const collectionAlerts = ['outstanding','overdue','undated'] as const;
 export type FinanceOperationsMode = "overview" | "margins" | "billing" | "cash" | "collections" | "expenses";
 type ExpenseLine = { editorKey: string; id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
@@ -216,7 +216,6 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const yearFilter = /^\d{4}$/.test(workspace.finance_year) ? workspace.finance_year : "";
   const [statusFilter, setStatusFilter] = useState("");
   const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({});
-  const [selected, setSelected] = useState<RegisterRow | null>(null);
   const [financeForm, setFinanceForm] = useState<PeriodDraft | null>(null);
   const [expenseForm, setExpenseForm] = useState<ExpenseDraft | null>(null);
   const [lines, setLines] = useState<ExpenseLine[]>([]);
@@ -273,6 +272,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     expense: { ...row, projectCode: projectMap.get(row.project_id ?? "")?.code || "Transverse", itemCount: itemMap.get(row.id)?.length || 0 },
   })), [data?.reports, itemMap, projectMap]);
   const sourceRows = mode === "expenses" ? expenses : periods;
+  const selected=sourceRows.find(row=>row.id===workspace.finance_record)??null;
+  const setSelected=(row:RegisterRow|null)=>setWorkspace({finance_record:row?.id??""});
   const years: string[] = [...new Set<string>(sourceRows.map(row => txt(row.displayDate).slice(0, 4)).filter(Boolean))].sort().reverse();
   const statuses: string[] = [...new Set<string>(sourceRows.map(row => txt(row.displayStatus)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
   const filtered = sourceRows.filter(row => {
