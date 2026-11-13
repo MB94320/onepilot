@@ -34,15 +34,16 @@ export function staffingTimeContext(orgId:string,filters:{resource:string;projec
  return {from,to,returnHref:`/${encodeURIComponent(orgId)}/rh/charge?${params}`};
 }
 const emptyStaffingSelection={staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''};
+const emptyCapacitySelection={capacityAssignmentId:'',capacityNeedId:''};
 
 export function staffingScopeSelection(previous:{projectId:string;employeeId:string},next:{projectId:string;employeeId:string}){
- if(previous.projectId!==next.projectId)return {...emptyStaffingSelection,capacityAssignmentId:''};
- return previous.employeeId!==next.employeeId?{staffingAssignmentId:'',capacityAssignmentId:''}:{};
+ if(previous.projectId!==next.projectId)return {...emptyStaffingSelection,...emptyCapacitySelection};
+ return previous.employeeId!==next.employeeId?{staffingAssignmentId:'',...emptyCapacitySelection}:{};
 }
 
 export function staffingViewSelection(currentView:string,nextView:string,needScope:string){
  if(currentView===nextView)return {};
- return {...emptyStaffingSelection,capacityAssignmentId:'',staffingNeedId:currentView==='assignments'&&nextView==='needs'?staffingRecordId(needScope)??'':''};
+ return {...emptyStaffingSelection,...emptyCapacitySelection,staffingNeedId:currentView==='assignments'&&nextView==='needs'?staffingRecordId(needScope)??'':''};
 }
 
 export function staffingNeedHref(orgId:string,need:StaffingNeedReference,view:'needs'|'assignments'|'employees',search:URLSearchParams){
@@ -56,8 +57,10 @@ export function staffingNeedHref(orgId:string,need:StaffingNeedReference,view:'n
  next.delete('staffingNeedScope');
  next.delete('staffingNeedId');
  next.delete('capacityAssignmentId');
+ next.delete('capacityNeedId');
  if(view==='needs')next.set('staffingNeedId',needId);
  if(view==='assignments')next.set('staffingNeedScope',needId);
+ if(view==='employees'&&staffingRecordId(search.get('staffingNeedScope'))===needId)next.set('capacityNeedId',needId);
  return `/${encodeURIComponent(orgId)}/rh/charge?${next}`;
 }
 
@@ -71,7 +74,7 @@ export function staffingAssignmentCapacityHref(orgId:string,assignment:StaffingA
  const {start_date:start,end_date:end}=assignment;
  if(!assignmentId||!projectId||!employeeId||resourceAnalysisPeriod({mode:'custom',today:start,offset:0,scale:'week',from:start,to:end}).error)return null;
  const next=new URLSearchParams(search);
- for(const key of ['staffingNeedId','staffingNeedScope','staffingAssignmentId','charge_client','charge_status','charge_site','charge_department','charge_search','charge_capacity_source'])next.delete(key);
+ for(const key of ['staffingNeedId','staffingNeedScope','staffingAssignmentId','capacityNeedId','charge_client','charge_status','charge_site','charge_department','charge_search','charge_capacity_source'])next.delete(key);
  next.set('charge_view','employees');
  next.set('projectId',projectId);
  next.set('charge_resource',employeeId);
@@ -95,4 +98,10 @@ export function staffingCapacityReturnHref(orgId:string,assignment:StaffingAssig
  next.set('staffingAssignmentId',assignmentId);
  next.delete('capacityAssignmentId');
  return `/${encodeURIComponent(orgId)}/rh/charge?${next}`;
+}
+
+export function staffingNeedCapacityReturnHref(orgId:string,needs:readonly StaffingNeedReference[],search:URLSearchParams){
+ if(!orgId||search.get('charge_view')!=='employees'||search.has('capacityAssignmentId')||search.getAll('capacityNeedId').length!==1||search.getAll('projectId').length!==1)return null;
+ const need=visibleStaffingNeed(needs,staffingRecordId(search.get('capacityNeedId')),staffingRecordId(search.get('projectId')));
+ return need?staffingNeedHref(orgId,need,'assignments',search):null;
 }

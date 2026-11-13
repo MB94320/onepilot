@@ -10,11 +10,12 @@ import type {resourceWorkforce} from '@/lib/hr/resourceWorkforce';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {formatHrCapacityHours,getHrCapacityCopy,hrCapacityDiagnostic} from './HrCapacityCopy';
 export type ResourceCapacityRow=ReturnType<typeof resourceWorkforce>&{id:string;full_name:string;employee_number:string;employment_status:string;department_name:string|null;function_name:string|null;job_name:string|null;site_name:string|null};
-export function ResourceCapacityPanel({rows,from,to,organizationReference,assignmentReturnHref}:{rows:ResourceCapacityRow[];from:string;to:string;organizationReference:string;assignmentReturnHref?:string|null}){
+export function ResourceCapacityPanel({rows,from,to,organizationReference,assignmentReturnHref,needReturnHref}:{rows:ResourceCapacityRow[];from:string;to:string;organizationReference:string;assignmentReturnHref?:string|null;needReturnHref?:string|null}){
  const language=useP6SelectorLanguage(),copy=getHrCapacityCopy(language),cap=useResourceCapabilities();
  const locale=language==='EN'?'en':'fr';
  const hours=(value:number|null)=>formatHrCapacityHours(value,language),alert=(row:ResourceCapacityRow)=>hrCapacityDiagnostic(row,language);
  return <div className="space-y-4">{assignmentReturnHref&&<P6EntityCard title={rows.length?`${copy.assignment.scope} · ${rows[0].full_name}`:copy.assignment.scope} description={rows.length?copy.assignment.commitments:copy.assignment.noRow} actions={<Link href={assignmentReturnHref} className={goldenSecondaryButtonClassName}>{copy.assignment.back}</Link>}/>}
+ {needReturnHref&&<P6EntityCard title={copy.need.scope} description={copy.need.description} actions={<Link href={needReturnHref} className={goldenSecondaryButtonClassName} prefetch={false}>{copy.need.back}</Link>}/>}
  <P6DataTable label={copy.table.label} rows={rows} contextKey={assignmentReturnHref?'rh-assignment-capacity':'rh-capacity'} canCopy={cap.canExport} canExport={cap.canExport}
   legend={copy.table.legend(formatP6Date(from,{locale}),formatP6Date(to,{locale}))}
   columns={[

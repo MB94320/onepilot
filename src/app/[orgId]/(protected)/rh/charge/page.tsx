@@ -57,7 +57,7 @@ import {resourceComparableWorkload} from '@/lib/hr/resourceComparableWorkload';
 import {resourceAnalysisPeriod,resourceMoveCustomPeriod,resourcePeriodModes,type ResourcePeriodMode} from '@/lib/hr/resourceAnalysisPeriod';
 import {ResourceChartCard} from '@/components/hr/ResourceChartCard';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
-import {staffingCapacityReturnHref,staffingRecordId,staffingScopeSelection,staffingViewSelection} from '@/lib/hr/staffingRecordNavigation';
+import {staffingCapacityReturnHref,staffingNeedCapacityReturnHref,staffingRecordId,staffingScopeSelection,staffingViewSelection} from '@/lib/hr/staffingRecordNavigation';
 import {useSearchParams} from 'next/navigation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import { addDays } from "@/lib/projects/resourceWorkloadEngine";
@@ -206,7 +206,7 @@ const initialFilters: ScopeFilters = {
   granularity: "week",
 };
 
-const chargeWorkspaceDefaults={...initialFilters,tab:'overview',projectView:'table',offset:'0',periodMode:'legacy',periodFrom:'',periodTo:'',unit:'hours',staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:''};
+const chargeWorkspaceDefaults={...initialFilters,tab:'overview',projectView:'table',offset:'0',periodMode:'legacy',periodFrom:'',periodTo:'',unit:'hours',staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:'',capacityNeedId:''};
 const chargeWorkspaceAliases={capacityState:'charge_capacity_source',search:'charge_search',clientId:'charge_client',projectId:'projectId',employeeId:'charge_resource',projectStatus:'charge_status',site:'charge_site',department:'charge_department',periodWeeks:'charge_horizon',granularity:'charge_scale',tab:'charge_view',projectView:'charge_project_view',offset:'charge_offset',periodMode:'charge_period',periodFrom:'charge_from',periodTo:'charge_to',unit:'charge_unit'};
 
 const selectClassName = goldenDatasetSelectClassName;
@@ -966,6 +966,8 @@ export default function StaffingCapacityPage({
   const assignmentReturnHref=capacityAssignment&&periodOffset===0
     ?staffingCapacityReturnHref(orgId,capacityAssignment,new URLSearchParams(searchParams.toString())):null;
   const assignedCapacityEmployeeId=assignmentReturnHref?capacityAssignment?.employee_id:undefined;
+  const needReturnHref=activeTab==='employees'&&workspace.capacityNeedId&&data&&!error
+    ?staffingNeedCapacityReturnHref(orgId,data.needs,new URLSearchParams(searchParams.toString())):null;
 
   const filteredProjects = useMemo(() => {
     if (!data) {
@@ -1486,7 +1488,7 @@ export default function StaffingCapacityPage({
       )}
 
       {activeTab === "employees" && (
-        <ResourceCapacityPanel rows={workforceRows} from={resourceFrom} to={resourceTo} organizationReference={data.organization.slug??data.organization.id} assignmentReturnHref={assignmentReturnHref}/>
+        <ResourceCapacityPanel rows={workforceRows} from={resourceFrom} to={resourceTo} organizationReference={data.organization.slug??data.organization.id} assignmentReturnHref={assignmentReturnHref} needReturnHref={needReturnHref}/>
       )}
 
       {activeTab === "projects" && <ProjectTable projects={filteredProjectOverview} resourcesByProjectId={resourcesByProjectId}/>}

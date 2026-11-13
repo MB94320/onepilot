@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {staffingAssignmentCapacityHref,staffingAssignmentTimeHref,staffingCapacityReturnHref,staffingNeedHref,staffingRecordId,staffingRecordUnavailable,staffingScopeSelection,staffingTimeContext,staffingViewSelection,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
+import {staffingAssignmentCapacityHref,staffingAssignmentTimeHref,staffingCapacityReturnHref,staffingNeedCapacityReturnHref,staffingNeedHref,staffingRecordId,staffingRecordUnavailable,staffingScopeSelection,staffingTimeContext,staffingViewSelection,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
 import {staffingAssignmentCopy} from '../../src/lib/hr/staffingAssignmentCopy.ts';
 
 const id='7414c12d-a00e-4450-821f-7f09455b868e';
@@ -42,6 +42,24 @@ test('a staffing need opens scoped assignments, returns to its detail and keeps 
  assert.equal(capacity.searchParams.get('projectId'),projectId);
  assert.equal(capacity.searchParams.get('charge_to'),'2026-11-30');
  assert.equal(capacity.searchParams.has('staffingNeedScope'),false);
+ assert.equal(capacity.searchParams.get('capacityNeedId'),id);
+});
+
+test('project capacity returns to the exact visible need assignments without widening the project or period',()=>{
+ const search=new URLSearchParams({charge_view:'assignments',staffingNeedScope:id,projectId,charge_period:'custom',charge_from:'2026-11-01',charge_to:'2026-11-30',charge_resource:'all'});
+ const capacity=new URL(staffingNeedHref('nexa',need,'employees',search)!,'http://localhost');
+ const href=staffingNeedCapacityReturnHref('nexa',[need],capacity.searchParams);
+ assert.ok(href);
+ const back=new URL(href,'http://localhost');
+ assert.deepEqual(Object.fromEntries(back.searchParams),Object.fromEntries(search));
+ assert.equal(staffingNeedCapacityReturnHref('nexa',[],capacity.searchParams),null);
+ assert.equal(staffingNeedCapacityReturnHref('nexa',[{...need,project_id:id}],capacity.searchParams),null);
+ capacity.searchParams.append('capacityNeedId',id);
+ assert.equal(staffingNeedCapacityReturnHref('nexa',[need],capacity.searchParams),null);
+ const page=read('src/app/[orgId]/(protected)/rh/charge/page.tsx');
+ const panel=read('src/components/hr/ResourceCapacityPanel.tsx');
+ assert.match(page,/staffingNeedCapacityReturnHref\(orgId,data.needs,new URLSearchParams\(searchParams.toString\(\)\)\)/);
+ assert.match(panel,/href=\{needReturnHref\}[^>]*>\{copy.need.back\}/);
 });
 
 test('scoped assignments require a canonical need visible in the same project',()=>{
@@ -53,16 +71,16 @@ test('scoped assignments require a canonical need visible in the same project',(
 });
 
 test('switching to the needs view restores the contextual need and closes the assignment',()=>{
- assert.deepEqual(staffingViewSelection('assignments','needs',id),{staffingNeedId:id,staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:''});
- assert.deepEqual(staffingViewSelection('assignments','employees',id),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:''});
- assert.deepEqual(staffingViewSelection('assignments','needs','not-an-id'),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:''});
+ assert.deepEqual(staffingViewSelection('assignments','needs',id),{staffingNeedId:id,staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:'',capacityNeedId:''});
+ assert.deepEqual(staffingViewSelection('assignments','employees',id),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:'',capacityNeedId:''});
+ assert.deepEqual(staffingViewSelection('assignments','needs','not-an-id'),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:'',capacityNeedId:''});
  assert.deepEqual(staffingViewSelection('assignments','assignments',id),{});
 });
 
 test('a different project invalidates all records while a different employee clears only the assignment',()=>{
  const current={projectId,employeeId:'all'};
- assert.deepEqual(staffingScopeSelection(current,{...current,projectId:'all'}),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:''});
- assert.deepEqual(staffingScopeSelection(current,{...current,employeeId:id}),{staffingAssignmentId:'',capacityAssignmentId:''});
+ assert.deepEqual(staffingScopeSelection(current,{...current,projectId:'all'}),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:'',capacityNeedId:''});
+ assert.deepEqual(staffingScopeSelection(current,{...current,employeeId:id}),{staffingAssignmentId:'',capacityAssignmentId:'',capacityNeedId:''});
  assert.deepEqual(staffingScopeSelection(current,current),{});
 });
 
