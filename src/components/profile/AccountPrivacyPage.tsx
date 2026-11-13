@@ -14,13 +14,13 @@ import PageHelp from "@/components/ui/PageHelp";
 import { useAuth } from "@/lib/AuthContext";
 import { formatP6DateTime, formatP6Number } from "@/lib/p6-ui/formatters";
 import { useShellLanguage } from "@/lib/p6-ui/shellCopy";
-import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, privacyRequestTypes, validPrivacyReason, type PrivacyRequestType } from "@/lib/profile/privacyRequest";
+import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, privacyRequestTypes, selectedPrivacyRequest, validPrivacyReason, type PrivacyRequestType } from "@/lib/profile/privacyRequest";
 import { createClient } from "@/lib/supabase/client";
 import { getAccountPrivacyCopy } from "./accountPrivacyCopy";
 
 const icons = { export: FileArchive, rectification: PencilLine, erasure: Trash2, anonymization: FileLock2 } as const;
 const inProgress = new Set(["submitted", "in_review", "approved"]);
-const scopeDefaults = { privacyStatus: "" };
+const scopeDefaults = { privacyStatus: "", privacyRequest: "" };
 type PrivacyRequest = { id: string; request_type: string; status: string; reason: string; created_at: string; updated_at: string; handled_at: string | null };
 type RetentionPolicy = { data_category: string; legal_basis: string; retention_months: number; action_after_expiry: string; status: string; scope_label: string };
 
@@ -66,6 +66,8 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   const date = (value: string | null) => formatP6DateTime(value, { locale, fallback: copy.unknown });
   const number = (value: number) => formatP6Number(value, { locale });
   const requests = query.data?.requests ?? [];
+  const selected=query.isSuccess?selectedPrivacyRequest(scope.privacyRequest,requests):null;
+  const closeRequest=()=>updateScope({privacyRequest:""});
   const policies = query.data?.policies;
   const queryText = search.trim().toLocaleLowerCase(locale);
   const status = Object.hasOwn(copy.statuses, scope.privacyStatus) && scope.privacyStatus !== "active" ? scope.privacyStatus : "";
@@ -142,6 +144,21 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   }}>
     {confirmation}
     {feedback === "submitted" && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.submitted}</p>}
+    {scope.privacyRequest&&query.isSuccess&&!selected&&<P6CoverageNotice title={copy.requestUnavailable} tone="warning"
+      action={<P6Button onClick={closeRequest}>{copy.backToHistory}</P6Button>}>{copy.requestUnavailableDetail}</P6CoverageNotice>}
+    {selected&&!requestType&&<P6Drawer title={copy.detail} subtitle={requestLabel(selected.request_type)} onClose={closeRequest}>
+      <P6PropertyGrid columns={2} items={[
+        {label:copy.status,value:badge(selected.status)},
+        {label:copy.created,value:date(selected.created_at)},
+        {label:copy.updated,value:date(selected.updated_at)},
+        {label:copy.handled,value:date(selected.handled_at)},
+      ]}/>
+      <section className="space-y-1">
+        <h3 className="text-sm font-semibold">{copy.reason}</h3>
+        <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{selected.reason||copy.unknown}</p>
+      </section>
+      <P6Button onClick={closeRequest}>{copy.backToHistory}</P6Button>
+    </P6Drawer>}
     <GoldenBlock icon={FileLock2} title={copy.exercise} subtitle={copy.exerciseDetail} semantic="information">
       {!canSubmit && <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">{copy.membership}</p>}
       <div className="flex flex-wrap gap-2">{privacyRequestTypes.map(type => {
@@ -157,7 +174,8 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
           action={tenantId && rawUser ? <P6Button onClick={() => { void query.refetch(); }}>{copy.retry}</P6Button> : undefined} />
         : <div className="space-y-3">
           {query.data.partial && <P6CoverageNotice title={copy.partialTitle} tone="warning">{copy.partial}</P6CoverageNotice>}
-          <GoldenTable rows={visible} columns={columns} label={copy.register} emptyMessage={requests.length ? copy.noMatches : copy.empty} minWidthClassName="min-w-[580px]" />
+          <GoldenTable rows={visible} columns={columns} label={copy.register} emptyMessage={requests.length ? copy.noMatches : copy.empty} minWidthClassName="min-w-[580px]"
+            selectedId={selected?.id} onSelect={row=>updateScope({privacyRequest:row.id})}/>
         </div>}
     </GoldenBlock>
     {query.data && <GoldenBlock icon={ShieldCheck} title={copy.retention} subtitle={copy.retentionDetail}>

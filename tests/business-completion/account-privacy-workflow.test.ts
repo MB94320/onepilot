@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getAccountPrivacyCopy } from "../../src/components/profile/accountPrivacyCopy.ts";
-import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, privacyRequestTypes, validPrivacyReason } from "../../src/lib/profile/privacyRequest.ts";
+import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, privacyRequestTypes, selectedPrivacyRequest, validPrivacyReason } from "../../src/lib/profile/privacyRequest.ts";
+import {mergeWorkspaceQuery,readWorkspaceQuery} from "../../src/lib/p6-ui/workspaceQuery.ts";
 
 test("privacy request availability is scoped to active membership in the current tenant", () => {
   const now = Date.parse("2026-11-13T10:00:00Z");
@@ -52,4 +53,22 @@ test("active privacy route preserves the self-service RPC, localized receipts an
   assert.match(page, /!hasPrivacySubmissionReceipt\(data, requestType\)/);
   assert.match(page, /useP6CanonicalDirtyGuard/);
   assert.doesNotMatch(page, /\.delete\(|error\.message/);
+});
+
+test("history details restore only a request present in the signed-in account history",()=>{
+  const row={id:'6b065c1d-c3ba-4954-9c78-29888a21511d',reason:'Private request text'};
+  const defaults={privacyStatus:'',privacyRequest:''};
+  const open=new URLSearchParams(mergeWorkspaceQuery(new URLSearchParams('privacyStatus=submitted'),defaults,{privacyRequest:row.id}));
+  assert.equal(open.has('reason'),false);
+  assert.equal(selectedPrivacyRequest(readWorkspaceQuery(open,defaults).privacyRequest,[row]),row);
+  assert.equal(selectedPrivacyRequest(row.id.toUpperCase(),[row]),row);
+  assert.equal(selectedPrivacyRequest(row.id,[]),null);
+  assert.equal(selectedPrivacyRequest('malformed',[row]),null);
+  const closed=new URLSearchParams(mergeWorkspaceQuery(open,defaults,{privacyRequest:''}));
+  assert.equal(closed.get('privacyStatus'),'submitted');
+  assert.equal(closed.has('privacyRequest'),false);
+  const page=readFileSync('src/components/profile/AccountPrivacyPage.tsx','utf8');
+  assert.match(page,/query\.isSuccess\?selectedPrivacyRequest\(scope\.privacyRequest,requests\):null/);
+  assert.match(page,/onSelect=\{row=>updateScope\(\{privacyRequest:row\.id\}\)\}/);
+  assert.match(page,/selected\.reason\|\|copy\.unknown/);
 });

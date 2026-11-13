@@ -14,8 +14,16 @@ export function validPrivacyReason(reason: string) {
   return validAuditReason(reason) && reason.trim().length >= 8;
 }
 
+const privacyRequestIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Resolve a deep link only against the signed-in account's loaded history. */
+export function selectedPrivacyRequest<T extends {id:string}>(id:string,requests:readonly T[]):T|null {
+  if(!privacyRequestIdPattern.test(id))return null;
+  return requests.find(request=>request.id===id.toLowerCase())??null;
+}
+
 export function hasPrivacySubmissionReceipt(data: unknown, requestType: PrivacyRequestType) {
   return Boolean(data && typeof data === "object" && "request_id" in data && typeof data.request_id === "string" &&
-    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(data.request_id) &&
+    privacyRequestIdPattern.test(data.request_id) &&
     "status" in data && data.status === "submitted" && "request_type" in data && data.request_type === requestType);
 }
