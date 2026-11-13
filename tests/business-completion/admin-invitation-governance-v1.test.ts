@@ -24,7 +24,7 @@ test('the authorized invitation detail exposes prepared modules and the governed
  const workspace=readFileSync(new URL('../../src/components/admin/AdminWorkspace.tsx',import.meta.url),'utf8');
  const actions=readFileSync(new URL('../../src/components/admin/AdminProductActions.tsx',import.meta.url),'utf8');
  assert.match(workspace,/\["module_keys","Modules préparés","text"\]/);
- assert.match(workspace,/adminInvitationExplanation\(context\.authoritySource,detail,language\)/);
+ assert.match(workspace,/adminInvitationExplanation\(context\.authoritySource,\{\s*status:detail\.status,intended_role:detail\.intended_role,revoked_at:detail\.revoked_at,delivery_state:detail\.delivery_state,\s*\},language\)/);
  assert.match(workspace,/key==='module_keys'\?<P6Domains/);
  assert.doesNotMatch(actions,/adminInvitationExplanation|adminInvitationGovernance/);
 });

@@ -73,7 +73,9 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
  const selectedSubscription=isSubscription&&subscriptionIdPattern.test(workspace.admin_subscription)
   ?model.rows.find(row=>row.id===workspace.admin_subscription.toLowerCase())??null:null;
  const detail=isSubscription?selectedSubscription:isUsers?selectedUser:localDetail;
- const invitationExplanation=section==='invitations'&&detail?adminInvitationExplanation(context.authoritySource,detail,language):null;
+ const invitationExplanation=section==='invitations'&&detail?adminInvitationExplanation(context.authoritySource,{
+  status:detail.status,intended_role:detail.intended_role,revoked_at:detail.revoked_at,delivery_state:detail.delivery_state,
+ },language):null;
  const setDetail=(row:AdminRow|null)=>{
   if(isSubscription)updateWorkspace({admin_subscription:row?.id??""});
   else if(isUsers)updateUsersWorkspace({admin_user:row?.id??""});
