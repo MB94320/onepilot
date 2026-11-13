@@ -32,7 +32,9 @@ test("collections alerts are actionable and do not reuse margin or billing advic
   const copy = getFinanceCollectionsCopy("EN");
   assert.equal(copy.alerts.title, "Collections alerts and recommendations");
   assert.match(page, /collectionMode && <HrSectionCard[^>]+title=\{collectionsCopy\.alerts\.title\}/);
-  assert.match(page, /collectionsCopy\.alerts\.overdueText\(collectionMoney\(totals\.overdue\)\)/);
-  assert.match(page, /collectionsCopy\.alerts\.undatedText\(collectionMoney\(totals\.undated\)\)/);
+  assert.equal(copy.alerts.items.overdue.title,"Overdue receivables");
+  assert.equal(copy.alerts.items.undated.title,"Missing due dates");
+  assert.match(page, /const measured=totals\[alert\]/);
+  assert.match(page, /<P6BusinessAlert[\s\S]*?observed=\{collectionMoney\(measured\)\}/);
   assert.match(page, /!collectionMode && <HrSectionCard[^>]+title="Alertes et recommandations financières"/);
 });

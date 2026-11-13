@@ -80,12 +80,26 @@ export function financeReceivable(row: FinancePeriod) {
  return {outstanding,dueDate};
 }
 
+export type FinanceReceivableAlert = 'outstanding'|'overdue'|'undated';
+export function financeReceivableAlert(value:string):FinanceReceivableAlert|null {
+ return value==='outstanding'||value==='overdue'||value==='undated'?value:null;
+}
+
+type Receivable = ReturnType<typeof financeReceivable>;
+function receivableDueScope(row:Receivable, alert:FinanceReceivableAlert, today:string) {
+ return alert==='outstanding'||(alert==='undated'?row.dueDate===null:row.dueDate!==null&&row.dueDate<today);
+}
+
+export function financeReceivableAlertMatches(row:Receivable,alert:FinanceReceivableAlert,today:string) {
+ return row.outstanding!==null&&row.outstanding>0&&receivableDueScope(row,alert,today);
+}
+
 function consolidate(rows: readonly FinancePeriod[], today: string) {
  const total = (measure:keyof typeof amountFields) => sum(rows.map(row => asAmount(row[amountFields[measure]])));
  const receivables = rows.map(financeReceivable);
  const outstanding = sum(receivables.map(row => row.outstanding));
- const overdue = sum(receivables.map(row => row.dueDate && row.dueDate < today ? row.outstanding : 0));
- const undated = sum(receivables.map(row => row.dueDate === null ? row.outstanding : 0));
+ const overdue = sum(receivables.map(row => receivableDueScope(row,'overdue',today) ? row.outstanding : 0));
+ const undated = sum(receivables.map(row => receivableDueScope(row,'undated',today) ? row.outstanding : 0));
  const costs=sum(rows.map(financePeriodActualCost));
  return {production:total("production"),costs,invoiced:total("invoiced"),collected:total("collected"),
   outstanding,outflow:sum(rows.map(financePeriodCashOutflow)),unbilled:total("unbilled"),pca:total("pca"),
