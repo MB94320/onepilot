@@ -65,7 +65,7 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
  const alerts=Object.values(metrics.alerts).reduce((sum,count)=>sum+count,0);
  const issue=['missingDate','missingClient','missingRevenue','missingProbability'].includes(context.issue)?context.issue:'';
  const issueRows=model.rows.filter(row=>!issue||(issue==='missingDate'?!row.target_date:issue==='missingClient'?!row.third_party_id||!organizationNames.has(row.third_party_id):issue==='missingRevenue'?row.amount===null:row.probability_percent===null));
- const opportunityTitle=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id);return href?<Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={href}>{row.title}</Link>:row.title;};
+ const opportunityTitle=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id,{view:tab,search,issue});return href?<Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={href}>{row.title}</Link>:row.title;};
  const alertDefinitions=([
   {key:'missingDate',title:copy.missingDate,count:metrics.alerts.missingDate,recommendation:copy.missingDateHelp},
   {key:'missingClient',title:copy.missingOrganisation,count:metrics.alerts.missingClient,recommendation:copy.missingOrganisationHelp},
@@ -95,7 +95,7 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
    {key:'probability',label:copy.probability,value:r=>r.probability_percent,render:r=>percentage(r.probability_percent),filter:{kind:'number'}},
    {key:'weighted',label:copy.weighted,value:r=>r.weighted,render:r=>euro(r.weighted),filter:{kind:'number'}},
    {key:'targetDate',label:copy.targetDate,value:r=>r.target_date,render:r=>formatP6Date(r.target_date,{locale,fallback:copy.unavailable}),filter:{kind:'date'}},
-  ]}/><P6CommerceSummaryDetails orgId={orgId} metrics={metrics} canExport={canExport}/><P6DataTable label={copy.byOrganisation} rows={paretoRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-organizations" exportConfig={{fileName:'p6one-pipeline-organisations'}} columns={[
+  ]}/><P6CommerceSummaryDetails orgId={orgId} metrics={metrics} canExport={canExport} returnContext={{view:tab,search,issue}}/><P6DataTable label={copy.byOrganisation} rows={paretoRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-organizations" exportConfig={{fileName:'p6one-pipeline-organisations'}} columns={[
    {key:'name',label:copy.organisation,value:r=>r.name,filter:{kind:'text'}},
    {key:'count',label:analyticsCopy.opportunities,value:r=>r.count,filter:{kind:'number'}},
    {key:'amount',label:analyticsCopy.pipeline,value:r=>r.amount,render:r=>euro(r.amount),filter:{kind:'number'}},
@@ -158,7 +158,7 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
     {key:'probability',label:copy.probability,value:r=>r.probability_percent,render:r=>percentage(r.probability_percent),filter:{kind:'number'}},
     {key:'targetDate',label:copy.targetDate,value:r=>r.target_date,render:r=>formatP6Date(r.target_date,{locale,fallback:copy.unavailable}),filter:{kind:'date'}},
    ]}/>
-   <P6CommerceOverdue orgId={orgId} metrics={metrics} canExport={canExport}/>
+   <P6CommerceOverdue orgId={orgId} metrics={metrics} canExport={canExport} returnContext={{view:tab,search,issue}}/>
   </div>}
  </div></P6PageShell>;
 }

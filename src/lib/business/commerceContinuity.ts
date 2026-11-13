@@ -14,9 +14,35 @@ export function commercePartyHref(orgId:string,partyId:unknown){
 export type CommercePartyOpportunity={id:string;code:string;title:string};
 export type CommerceOpportunityDetail=CommercePartyOpportunity&{description:string|null;linkedPartyId:string|null;linkedProjectId:string|null};
 
-export function commerceOpportunityHref(orgId:string,opportunityId:unknown){
+export type CommerceCockpitReturnContext={view?:unknown;search?:unknown;issue?:unknown};
+const commerceCockpitViews=new Set(['summary','charts','analysis','alerts']);
+const commerceCockpitIssues=new Set(['missingDate','missingClient','missingRevenue','missingProbability']);
+function commerceCockpitContext(context:CommerceCockpitReturnContext={}){
+ const view=typeof context.view==='string'&&commerceCockpitViews.has(context.view)?context.view:'';
+ const search=typeof context.search==='string'&&context.search.length<=120&&!/[\u0000-\u001f]/.test(context.search)?context.search:'';
+ const issue=typeof context.issue==='string'&&commerceCockpitIssues.has(context.issue)?context.issue:'';
+ return {view,search,issue};
+}
+
+export function commerceOpportunityHref(orgId:string,opportunityId:unknown,returnContext:CommerceCockpitReturnContext={}){
  const id=commerceRecordId(opportunityId);
- return orgId&&id?`/${encodeURIComponent(orgId)}/commerce/workflow?opportunityId=${id}`:null;
+ if(!orgId||!id)return null;
+ const query=new URLSearchParams({opportunityId:id});
+ const context=commerceCockpitContext(returnContext);
+ if(context.view)query.set('cockpitView',context.view);
+ if(context.search)query.set('cockpitSearch',context.search);
+ if(context.issue)query.set('cockpitIssue',context.issue);
+ return `/${encodeURIComponent(orgId)}/commerce/workflow?${query.toString()}`;
+}
+
+/** Rebuild only the known cockpit query contract; never accept an arbitrary return URL. */
+export function commerceCockpitHref(orgId:string,context:CommerceCockpitReturnContext={}){
+ if(!orgId)return null;
+ const safe=commerceCockpitContext(context),query=new URLSearchParams();
+ if(safe.view)query.set('view',safe.view);
+ if(safe.search)query.set('search',safe.search);
+ if(safe.issue)query.set('issue',safe.issue);
+ return `/${encodeURIComponent(orgId)}/commerce${query.size?`?${query.toString()}`:''}`;
 }
 
 export function commerceAvvHref(orgId:string,opportunityId:unknown){

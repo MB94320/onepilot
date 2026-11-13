@@ -13,11 +13,11 @@ test('Commerce overview forwards the authorised route context to tenant-scoped o
  assert.equal(commerceOpportunityHref('ASTERIA',id),`/ASTERIA/commerce/workflow?opportunityId=${id}`);
  assert.equal(commerceOpportunityHref('ASTERIA','legacy-17'),null);
  assert.match(route,/<P6CommerceCockpit header=\{header\} orgId=\{orgId\}/);
- assert.match(cockpit,/commerceOpportunityHref\(orgId,row\.id\)/);
+ assert.match(cockpit,/commerceOpportunityHref\(orgId,row\.id,\{view:tab,search,issue\}\)/);
  assert.match(cockpit,/render:opportunityTitle/);
  assert.match(cockpit,/<P6CommerceSummaryDetails orgId=\{orgId\}/);
  assert.match(cockpit,/<P6CommerceOverdue orgId=\{orgId\}/);
- assert.match(analysis,/commerceOpportunityHref\(orgId,row\.id\)/);
+ assert.match(analysis,/commerceOpportunityHref\(orgId,row\.id,returnContext\)/);
  assert.match(analysis,/render:title/);
 });
 

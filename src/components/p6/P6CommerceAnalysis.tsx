@@ -55,12 +55,12 @@ export function P6CommerceAnalysis({metrics,scopeLabel,partialSource=false,canEx
  </section>;
 }
 
-export function P6CommerceSummaryDetails({orgId,metrics,canExport}:{orgId:string;metrics:Metrics;canExport:boolean}){
+export function P6CommerceSummaryDetails({orgId,metrics,canExport,returnContext}:{orgId:string;metrics:Metrics;canExport:boolean;returnContext?:{view?:string;search?:string;issue?:string}}){
  const language=useP6SelectorLanguage(),locale=language==='EN'?'en':'fr',copy=getP6CommerceAnalysisCopy(language);
  const conversion=formatP6Percent(metrics.conversionRate,{locale,precision:1,fallback:copy.unavailable});
  const stage=(value:string)=>p6CommerceAnalysisStage(value,language);
  const number=(value:number)=>formatP6Number(value,{locale});
- const title=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id);return href?<Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={href}>{row.title}</Link>:row.title;};
+ const title=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id,returnContext);return href?<Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={href}>{row.title}</Link>:row.title;};
  return <section aria-label={copy.margins} className="space-y-4">
   <p role="status" className="text-sm">{copy.conversion} : {conversion} · {number(metrics.won)} {copy.wins} {number(metrics.totalCount)}. {copy.cohort}</p>
   <P6DataTable label={copy.margins} rows={metrics.margins} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-margins" exportConfig={{fileName:'p6one-marges-estimees'}} emptyTitle={copy.marginsEmpty} emptyDescription={copy.marginsHelp} columns={[{key:'title',label:copy.opportunity,value:r=>r.title,render:title,filter:{kind:'text'}},{key:'stage',label:copy.stage,value:r=>stage(r.stage),filter:{kind:'text'}},{key:'sale',label:copy.sale,value:r=>r.sale,render:r=>formatP6Currency(r.sale,{locale})},{key:'cost',label:copy.estimatedCost,value:r=>r.cost,render:r=>formatP6Currency(r.cost,{locale})},{key:'margin',label:copy.margin,value:r=>r.margin,render:r=>formatP6Currency(r.margin,{locale})},{key:'percent',label:copy.marginRate,value:r=>r.marginPercent,render:r=>formatP6Percent(r.marginPercent,{locale,precision:1}),filter:{kind:'number'}}]}/>
@@ -68,9 +68,9 @@ export function P6CommerceSummaryDetails({orgId,metrics,canExport}:{orgId:string
  </section>;
 }
 
-export function P6CommerceOverdue({orgId,metrics,canExport}:{orgId:string;metrics:Metrics;canExport:boolean}){
+export function P6CommerceOverdue({orgId,metrics,canExport,returnContext}:{orgId:string;metrics:Metrics;canExport:boolean;returnContext?:{view?:string;search?:string;issue?:string}}){
  const language=useP6SelectorLanguage(),locale=language==='EN'?'en':'fr',copy=getP6CommerceAnalysisCopy(language);
- const title=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id);return href?<Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={href}>{row.title}</Link>:row.title;};
+ const title=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id,returnContext);return href?<Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={href}>{row.title}</Link>:row.title;};
  return <section aria-label={copy.overdue}>
   <P6DataTable label={copy.overdue} rows={metrics.overdue} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-overdue" exportConfig={{fileName:'p6one-opportunites-echeance'}} emptyTitle={copy.overdueEmpty} emptyDescription={copy.overdueHelp} columns={[{key:'title',label:copy.opportunity,value:r=>r.title,render:title,filter:{kind:'text'}},{key:'date',label:copy.targetDate,value:r=>r.date,render:r=>formatP6Date(r.date,{locale}),filter:{kind:'date'}}]}/>
  </section>;
