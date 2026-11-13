@@ -4,7 +4,7 @@ import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {P6BusinessAlert} from "@/components/p6/P6BusinessAlert";
 import {confirmFinanceExpenseWrite, financeExpenseLineValues, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
 import {resourcePagedCollection, type ResourcePage} from "@/lib/hr/resourcePagedCollection";
-import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, readFinanceProjectScope, financeInvoiceCollectionsHref, financePeriodSourceHref, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financePeriodCashOutflow, financePeriodEconomics, financePeriodForecast, financeReceivableAlert, financeReceivableAlertMatches, type FinanceReceivableAlert} from "@/lib/business/financePeriods";
+import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, readFinanceProjectScope, financeInvoiceCollectionsHref, financePeriodSourceHref, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodEconomics, financePeriodForecast, financeReceivableAlert, financeReceivableAlertMatches, type FinanceReceivableAlert} from "@/lib/business/financePeriods";
 import {formatP6Currency,formatP6Date,formatP6Month,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
 import {financialMarginRate} from "@/lib/business/financialMargin";
 import { use, useMemo, useRef, useState } from "react";
@@ -47,6 +47,7 @@ type ProjectedPeriod = FinancialPeriod & {
   marginRate: number | null;
   outstanding: number | null;
   receivableDueDate: string | null;
+  receivableDueState: ReturnType<typeof financeReceivableStatus>['dueState'];
   netCash: number | null;
   etc: number | null;
   eac: number | null;
@@ -109,9 +110,9 @@ const config: Record<FinanceOperationsMode, { title: string; subtitle: string; s
 const collectionLabels: Record<string, string> = { not_due: "Non échue", due: "Échue", reminded: "Relancée", promise_received: "Promesse reçue", disputed: "Litige", collected: "Encaissée", written_off: "Irrécouvrable" };
 const expenseLabels: Record<string, string> = { draft: "Brouillon", submitted: "Envoyée au manager", manager_approved: "Validée manager", finance_approved: "Validée Finance", rejected: "Rejetée", paid: "Remboursée", archived: "Archivée" };
 const receiptLabels: Record<string, string> = { missing: "Manquant", received: "Fourni", verified: "Vérifié", rejected: "Refusé" };
-const tone = (status: string) => /^(Brouillon|Non échue|Non calculable|Statut non renseigné|Marge non calculable|Flux non calculable|Not due|Status not provided)$/.test(status) ? "planned"
+const tone = (status: string) => /^(Brouillon|Non échue|Non calculable|Statut non renseigné|Marge non calculable|Flux non calculable|Not due|Status not provided|Solde inconnu|Balance unknown)$/.test(status) ? "planned"
  : /encaiss|rembours|validée|maîtrisé|excédentaire|équilibré|collected/i.test(status) ? "completed"
- : /échue|litige|rejet|critique|irrécouvrable|déficitaire|^due$|disputed|written off/i.test(status) ? "blocked" : "in_progress";
+ : /échue|litige|rejet|critique|irrécouvrable|déficitaire|^due$|^overdue$|disputed|written off/i.test(status) ? "blocked" : "in_progress";
 
 async function resolveOrganization(orgId: string) {
   const request = supabase.from("organizations").select("id,name,slug");
@@ -195,6 +196,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const collectionsCopy=getFinanceCollectionsCopy(language==='EN'?'EN':'FR');
   const collectionsLocale=language==='EN'?'en':'fr';
   const collectionMode=mode==='collections';
+  const asOf=new Date().toISOString().slice(0,10);
   const basePage=config[mode];
   const page=collectionMode?collectionsCopy.page:basePage;
   const collectionMoney=(value:unknown)=>formatP6Currency(p6MeasuredNumber(value),{locale:collectionsLocale,precision:2,fallback:collectionsCopy.values.unavailable});
@@ -250,21 +252,21 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     const forecast=financePeriodForecast(row);
     const cashOutflow=financePeriodCashOutflow(row);
     const netCash=delta(row.collected_amount,cashOutflow);
-    const {outstanding,dueDate:receivableDueDate} = financeReceivable(row);
-    const collectionStatusLabels = mode === "collections"
-      ? getFinanceCollectionsCopy(language==='EN'?'EN':'FR').statuses
-      : collectionLabels;
-    const receivableStatus = collectionStatusLabels[row.collection_status];
-    const status = mode === "billing" || mode === "collections" ? receivableStatus ?? (mode==='collections'&&language==='EN'?"Status not provided":"Statut non renseigné")
+    const receivable=financeReceivable(row);
+    const {outstanding,dueDate:receivableDueDate}=receivable;
+    const {status:receivableStatus,dueState:receivableDueState}=financeReceivableStatus(receivable,row.collection_status,asOf);
+    const receivableLabels=getFinanceCollectionsCopy(language==='EN'?'EN':'FR');
+    const status = mode === "billing" || mode === "collections"
+     ? receivableStatus===receivableDueState?receivableLabels.dueState[receivableDueState]:receivableLabels.statuses[receivableStatus]
      : mode === "cash" ? netCash===null?"Flux non calculable":netCash<0?"Déficitaire":netCash>0?"Excédentaire":"Équilibré"
        : economics.marginRate===null ? "Marge non calculable" : economics.marginRate < 10 ? "Critique" : economics.marginRate < 20 ? "À surveiller" : "Maîtrisé";
     return {
       kind: "period", id: row.id, project_id: row.project_id,
       displayCode: project?.code || "Projet", displayName: project?.name || project?.title || "Projet",
       displayDate: row.period_start, displayStatus: status,
-      period: { ...row, totalCost:economics.costs, cashOutflow, marginAmount:economics.margin, marginRate:economics.marginRate, outstanding, receivableDueDate, netCash, etc:forecast.etc, eac:forecast.eac },
+      period: { ...row, totalCost:economics.costs, cashOutflow, marginAmount:economics.margin, marginRate:economics.marginRate, outstanding, receivableDueDate, receivableDueState, netCash, etc:forecast.etc, eac:forecast.eac },
     };
-  }), [data?.periods,language,mode,projectMap]);
+  }), [asOf,data?.periods,language,mode,projectMap]);
   const expenses = useMemo<RegisterRow[]>(() => (data?.reports ?? []).map(row => ({
     kind: "expense", id: row.id, project_id: row.project_id,
     displayCode: row.report_number, displayName: row.employee_name, displayDate: row.expense_month,
@@ -297,6 +299,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     { key: "invoice", label: collectionsCopy.columns.invoice, value: row => row.period?.invoice_reference || collectionsCopy.values.invoicePending },
     { key: "outstanding", label: collectionsCopy.columns.outstanding, value: row => collectionMoney(row.period?.outstanding) },
     { key: "due", label: collectionsCopy.columns.due, value: row => collectionDate(row.period?.receivableDueDate) },
+    { key: "dueState", label: collectionsCopy.dueState.column, value: row => row.period?collectionsCopy.dueState[row.period.receivableDueState]:"—" },
     { key: "status", label: collectionsCopy.columns.status, value: row => row.displayStatus },
     { key: "owner", label: collectionsCopy.columns.owner, value: row => row.period?.collection_owner_name || "—" },
     { key: "reminder", label: collectionsCopy.columns.reminder, value: row => collectionDate(row.period?.next_reminder_date) },
@@ -305,14 +308,16 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     { key: "forecast", label: "Facturation prévue (€)", value: row => row.period?.forecast_invoice_amount==null?"Non renseignée":euro(row.period?.forecast_invoice_amount) },
     { key: "invoice", label: "Facture", value: row => row.period?.invoice_reference || "À émettre" }, { key: "invoiced", label: "Facturé", value: row => euro(row.period?.invoiced_amount) },
     { key: "variance", label: "Écart facturé / prévu (€)", value: row => row.period?.forecast_invoice_amount==null?"Non disponible":euro(delta(row.period?.invoiced_amount,row.period?.forecast_invoice_amount)) },
-    { key: "collected", label: "Encaissé", value: row => euro(row.period?.collected_amount) }, { key: "outstanding", label: "À encaisser", value: row => euro(row.period?.outstanding) }, { key: "due", label: "Échéance", value: row => row.period?.receivableDueDate ? formatP6Date(row.period?.receivableDueDate) : "—" }, { key: "status", label: "Statut", value: row => row.displayStatus },
+    { key: "collected", label: "Encaissé", value: row => euro(row.period?.collected_amount) }, { key: "outstanding", label: collectionsCopy.columns.outstanding, value: row => collectionMoney(row.period?.outstanding) },
+    { key: "due", label: collectionsCopy.columns.due, value: row => collectionDate(row.period?.receivableDueDate) },
+    { key: "dueState", label: collectionsCopy.dueState.column, value: row => row.period?collectionsCopy.dueState[row.period.receivableDueState]:"—" },
+    { key: "status", label: collectionsCopy.columns.status, value: row => row.displayStatus },
   ] : mode === "cash" ? [
     { key: "project", label: "Projet", value: row => row.displayCode }, { key: "period", label: "Période", value: row => month(row.period?.period_start) }, { key: "collected", label: "Encaissements", value: row => euro(row.period?.collected_amount) }, { key: "outflow", label: "Décaissements", value: row => euro(row.period?.cashOutflow) }, { key: "net", label: "Flux net", value: row => euro(row.period?.netCash) }, { key: "status", label: "Statut", value: row => row.displayStatus },
   ] : [
     { key: "project", label: "Projet", value: row => row.displayCode }, { key: "period", label: "Période", value: row => month(row.period?.period_start) }, { key: "production", label: "Production", value: row => euro(row.period?.production_amount) }, { key: "costs", label: "Coût total", value: row => euro(row.period?.totalCost) }, { key: "margin", label: "Marge", value: row => euro(row.period?.marginAmount) }, { key: "rate", label: "Marge %", value: row => pct(row.period?.marginRate) }, { key: "etc", label: "ETC · reste à dépenser", value: row => euro(row.period?.etc) }, { key: "eac", label: "EAC · coût à terminaison", value: row => euro(row.period?.eac) }, { key: "status", label: "Statut", value: row => row.displayStatus },
   ];
   const scopedRows = filtered.filter(row => columns.every((column) => !columnFilters[column.key]?.length || columnFilters[column.key].includes(txt(column.value(row)))));
-  const asOf = new Date().toISOString().slice(0,10);
   const matchesCollectionAlert = (row:RegisterRow,alert:FinanceReceivableAlert) => row.kind==='period'&&financeReceivableAlertMatches({outstanding:row.period.outstanding,dueDate:row.period.receivableDueDate},alert,asOf);
   const visible = collectionAlert?scopedRows.filter(row=>matchesCollectionAlert(row,collectionAlert)):scopedRows;
   const expenseSummary = mode === "expenses" ? summarizeFinanceExpenses(visible.flatMap(row => row.kind === "expense" ? [{

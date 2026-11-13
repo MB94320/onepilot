@@ -28,8 +28,19 @@ test("collections binds locale to header, actions, filters, KPI, register and dr
   assert.match(page, /collectionsCopy\.register\.title/);
   assert.match(page, /collectionsCopy\.kpis\.overdue/);
   assert.match(page, /label: collectionsCopy\.columns\.reminder/);
-  assert.match(page, /collectionStatusLabels\[row\.collection_status\]/);
+  assert.match(page, /financeReceivableStatus\(receivable,row\.collection_status,asOf\)/);
   assert.match(page, /labels=\{registerActionLabels\}/);
+});
+
+test("billing and collections export the same localized due date status rendered in their registers and drawers",()=>{
+ const fr=getFinanceCollectionsCopy("FR"),en=getFinanceCollectionsCopy("EN");
+ assert.equal(fr.dueState.undated,"Échéance manquante");
+ assert.equal(en.dueState.undated,"Missing due date");
+ assert.equal(en.dueState.due_today,"Due today");
+ assert.equal([...page.matchAll(/key: "dueState", label: collectionsCopy\.dueState\.column/g)].length,2);
+ assert.match(page,/const exportColumns: ExportColumn<RegisterRow>\[\] = columns\.map\(\(column\) => \(\{ key: column\.key, label: column\.label, value: column\.value \}\)\)/);
+ assert.match(page,/<DataExportMenu data=\{visible\} columns=\{exportColumns\}/);
+ assert.match(page,/<P6Drawer title=\{selected\.displayName\}[\s\S]*?column\.value\(selected\)/);
 });
 
 test("collections uses locale-aware currency, month and date and binds its remaining surfaces", () => {

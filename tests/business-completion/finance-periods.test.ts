@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, financeProjectHref, readFinanceProjectScope, financeReceivable} from '../../src/lib/business/financePeriods.ts';
+import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, financeProjectHref, readFinanceProjectScope, financeReceivable, financeReceivableStatus, financeReceivableAlertMatches} from '../../src/lib/business/financePeriods.ts';
 
 test('finance consolidates the supplied scope and keeps the billing and production forecasts separate',()=>{
  const atlas={period_start:'2026-10-01',production_amount:900,actual_cost:900,invoiced_amount:300,collected_amount:50,
@@ -105,4 +105,34 @@ test('recouvrement distingue les dates invalides, le jour d’échéance, le mon
  assert.equal(incomplete.totals.outstanding,null);
  assert.equal(incomplete.totals.overdue,null);
  assert.equal(incomplete.totals.undated,75);
+});
+
+test('un solde Atlas de 28 000 sans date est sans échéance dans le détail et le recouvrement',()=>{
+ const today='2026-11-13';
+ const atlas={period_start:'2026-11-01',outstanding_amount:28000,invoice_due_date:null,collection_status:'not_due'};
+ const receivable=financeReceivable(atlas);
+ assert.deepEqual(financeReceivableStatus(receivable,atlas.collection_status,today),{status:'undated',dueState:'undated'});
+ assert.equal(financeReceivableAlertMatches(receivable,'undated',today),true);
+ assert.equal(financeReceivableAlertMatches(receivable,'overdue',today),false);
+ const report=summarizeFinancePeriods([atlas],today);
+ assert.equal(report.totals.undated,28000);
+ assert.equal(report.totals.overdue,0);
+ assert.equal(report.months[0].undated,28000);
+});
+
+test('statut de workflow et échéance sont indépendants et la borne du jour est explicite',()=>{
+ const today='2026-11-13';
+ for(const [dueDate,expected] of [[null,'undated'],['2026-02-30','undated'],['2026-11-12','overdue'],[today,'due_today'],['2026-11-14','not_due']] as const){
+  const value=financeReceivable({outstanding_amount:100,invoice_due_date:dueDate});
+  assert.deepEqual(financeReceivableStatus(value,'due',today),{status:expected,dueState:expected});
+ }
+ for(const state of ['disputed','promise_received','reminded'] as const){
+  assert.deepEqual(financeReceivableStatus({outstanding:100,dueDate:null},state,today),{status:state,dueState:'undated'});
+ }
+ for(const state of ['collected','written_off'] as const){
+  const value=financeReceivable({outstanding_amount:100,collection_status:state});
+  assert.deepEqual(financeReceivableStatus(value,state,today),{status:state,dueState:'no_balance'});
+ }
+ assert.equal(financeReceivableStatus({outstanding:0,dueDate:null},'not_due',today).status,'no_balance');
+ assert.equal(financeReceivableStatus({outstanding:null,dueDate:null},'not_due',today).status,'unknown_balance');
 });

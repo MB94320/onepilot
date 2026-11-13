@@ -86,8 +86,24 @@ export function financeReceivableAlert(value:string):FinanceReceivableAlert|null
 }
 
 type Receivable = ReturnType<typeof financeReceivable>;
+type FinanceReceivableDueState = 'overdue'|'undated'|'due_today'|'not_due';
+function receivableDueState(dueDate:Receivable['dueDate'],today:string):FinanceReceivableDueState {
+ if(dueDate===null)return 'undated';
+ if(dueDate<today)return 'overdue';
+ return dueDate===today?'due_today':'not_due';
+}
+
+/** A collection workflow can be in dispute or follow-up regardless of its due date. */
+export function financeReceivableStatus(row:Receivable,declared:unknown,today:string) {
+ const dueState:FinanceReceivableDueState|'unknown_balance'|'no_balance'=row.outstanding===null?'unknown_balance'
+  :row.outstanding<=0?'no_balance':receivableDueState(row.dueDate,today);
+ const workflow=declared==='reminded'||declared==='promise_received'||declared==='disputed'||
+  declared==='collected'||declared==='written_off'?declared:null;
+ return {status:workflow??dueState,dueState};
+}
+
 function receivableDueScope(row:Receivable, alert:FinanceReceivableAlert, today:string) {
- return alert==='outstanding'||(alert==='undated'?row.dueDate===null:row.dueDate!==null&&row.dueDate<today);
+ return alert==='outstanding'||receivableDueState(row.dueDate,today)===alert;
 }
 
 export function financeReceivableAlertMatches(row:Receivable,alert:FinanceReceivableAlert,today:string) {
