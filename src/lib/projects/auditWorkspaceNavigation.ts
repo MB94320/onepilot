@@ -25,6 +25,12 @@ export function auditRecordHref(orgId:string,auditId:string,themeId?:string,ques
  if(questionId)query.set('questionId',questionId);
  return `/${encodeURIComponent(orgId)}/qualite/audit?${query}`;
 }
+export function projectAuditResponseHref(orgId:string,project:unknown,response:Readonly<Record<string,unknown>>,audits:readonly Readonly<Record<string,unknown>>[]){
+ const projectId=auditProjectId(project),auditId=auditProjectId(response.audit_id),questionId=auditProjectId(response.question_id);
+ if(!projectId||!auditId||!questionId||auditProjectId(response.project_id)!==projectId)return null;
+ const visibleAudit=audits.some(audit=>auditProjectId(audit.id)===auditId&&auditProjectId(audit.project_id)===projectId&&!audit.archived_at);
+ return visibleAudit?auditRecordHref(orgId,auditId,undefined,questionId,projectId,true):null;
+}
 export function auditRegisterHref(orgId:string,search:Search){
  return `/${encodeURIComponent(orgId)}/qualite/audit?${auditWorkspaceQuery(search,{pageView:'register'})}`;
 }

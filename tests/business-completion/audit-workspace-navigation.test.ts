@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {readAuditScope,auditScopeChange,auditWorkspaceQuery,clearAuditScope,auditRecordHref,auditProjectHref,auditActionsHref,auditNonconformitiesHref,auditEvidenceRegisterHref,auditEvidenceReturnHref,auditRegisterHref,auditReturnProjectId,auditUnavailableRegistryDetail,projectAuditRegisterHref} from '../../src/lib/projects/auditWorkspaceNavigation.ts';
+import {readAuditScope,auditScopeChange,auditWorkspaceQuery,clearAuditScope,auditRecordHref,auditProjectHref,auditActionsHref,auditNonconformitiesHref,auditEvidenceRegisterHref,auditEvidenceReturnHref,auditRegisterHref,auditReturnProjectId,auditUnavailableRegistryDetail,projectAuditRegisterHref,projectAuditResponseHref} from '../../src/lib/projects/auditWorkspaceNavigation.ts';
 test('Audit scope survives view/cursor changes and complete URL reconstruction',()=>{
  let query=new URLSearchParams('pageView=register&auditId=a1&themeId=t1&questionId=q1&projectId=p1');
  for(const [key,value] of Object.entries({status:'in_progress',type:'project',auditor:'QA',from:'2026-10-01',to:'2026-10-31',conformity:'incomplete',version:'V1',theme:'Exigences',search:'contrôle'}))query=new URLSearchParams(auditWorkspaceQuery(query,auditScopeChange(key as keyof ReturnType<typeof readAuditScope>,value)));
@@ -146,7 +146,7 @@ test('visible navigation binds to authorized project records and keeps historica
  assert.match(project,/query.error\?\.message==='503'\?<AuditComplianceArrow scores=\{\{\}\} context=\{status\} referenceOnly\/>:status/);
  assert.match(project,/<P6EmptyState[^\n]+action=\{actionsBar\}/);
  assert.match(project,/scores = Object\.fromEntries\(model\.themes\.map\(row=>\[row\.arrowKey,row\.metrics\.score\]\)\)/);
- assert.match(workspace,/href=\{registerHref\}[^>]*><ArrowLeft/);
+ assert.match(workspace,/href=\{registerHref\} prefetch=\{false\} onClick=\{event=>guardReturn\(event,registerHref\)\} className=\{goldenSecondaryButtonClassName\}><ArrowLeft/);
  assert.match(workspace,/ArrowLeft size=\{16\} aria-hidden\/>\{english\?'Back to audit register':'Retour au registre'\}/);
  assert.match(workspace,/ArrowLeft size=\{16\} aria-hidden\/>\{english\?'Back to project':'Retour au projet'\}/);
  assert.match(project,/english\?'Open audit':'Ouvrir l’audit'\}<ArrowRight size=\{16\} aria-hidden/);
@@ -177,4 +177,35 @@ test('Audit evidence navigation targets the real Quality register and keeps exac
  assert.match(documents,/actions=\{auditReturnAction\}/);
  assert.match(documents,/footer=\{<div[^>]*>\{auditReturnAction\}/);
  assert.doesNotMatch(documents,/auditId|auditFolder/);
+});
+
+test('Project 360 audit responses open the exact question in the same project and keep the return context',()=>{
+ const projectId='11111111-1111-4111-8111-111111111111';
+ const auditId='22222222-2222-4222-8222-222222222222';
+ const questionId='33333333-3333-4333-8333-333333333333';
+ const otherProject='44444444-4444-4444-8444-444444444444';
+ const response={project_id:projectId,audit_id:auditId,question_id:questionId};
+ const audits=[{id:auditId,project_id:projectId,archived_at:null}];
+ const href=projectAuditResponseHref('asteria demo',projectId,response,audits);
+ assert.ok(href);
+ const url=new URL(href,'http://localhost:3000');
+ assert.equal(url.pathname,'/asteria%20demo/qualite/audit');
+ assert.deepEqual(Object.fromEntries(url.searchParams),{auditId,projectId,originProjectId:projectId,questionId});
+ assert.equal(projectAuditResponseHref('asteria',otherProject,response,audits),null);
+ assert.equal(projectAuditResponseHref('asteria',projectId,response,[]),null);
+ assert.equal(projectAuditResponseHref('asteria',projectId,response,[{...audits[0],archived_at:'2026-11-13'}]),null);
+ assert.equal(projectAuditResponseHref('asteria',projectId,response,[{...audits[0],project_id:otherProject}]),null);
+ assert.equal(projectAuditResponseHref('asteria',projectId,{...response,question_id:undefined},audits),null);
+ const project=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
+ assert.match(project,/canReadProjectAudit = active\?\.id === data\.organization\.id[\s\S]*?allowedModules\.includes\('projects'\) && allowedModules\.includes\('quality'\)/);
+ assert.match(project,/canReadProjectAudit \? projectAuditResponseHref\(orgId,id,row,data\.projectAudits\) : null/);
+ assert.match(project,/english \? 'Open audit question' : 'Ouvrir la question d’audit'/);
+});
+
+test('audit return links apply the same dirty-form guard as the workflow selector',()=>{
+ const workspace=readFileSync('src/components/quality/QualityTargetWorkspace.tsx','utf8');
+ assert.match(workspace,/href=\{registerHref\}[^>]*?onClick=\{event=>guardReturn\(event,registerHref\)\}/);
+ assert.match(workspace,/onClick=\{event=>guardReturn\(event,auditProjectHref\(orgId,returnProjectId\)\)\}/);
+ assert.match(workspace,/event\.preventDefault\(\);\s*guardNavigation\(\(\)=>router\.push\(href\)\)/);
+ assert.match(workspace,/event\.metaKey\|\|event\.ctrlKey\|\|event\.shiftKey\|\|event\.altKey/);
 });

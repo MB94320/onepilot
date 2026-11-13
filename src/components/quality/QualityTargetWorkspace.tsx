@@ -1,5 +1,5 @@
 'use client';
-import {use,useMemo,useState} from 'react';
+import {use,useMemo,useState,type MouseEvent} from 'react';
 import {useSearchParams,useRouter} from 'next/navigation';
 import Link from 'next/link';
 import {ArrowLeft} from 'lucide-react';
@@ -48,6 +48,11 @@ export default function QualityTargetWorkspace({params,authorizedProjectId}:{par
    navigate();
   });
  };
+ const guardReturn=(event:MouseEvent<HTMLAnchorElement>,href:string)=>{
+  if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  event.preventDefault();
+  guardNavigation(()=>router.push(href));
+ };
  const query=useQuery<Registry>({queryKey:['quality-target-workspace',orgId],retry:false,queryFn:async({signal})=>{
   const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/quality/audits?view=registry`,{signal,cache:'no-store'}),value=await response.json();
   if(!response.ok)throw new AuditRegistryReadError(response.status,value.message??'Périmètre Audit indisponible.');return value;
@@ -66,8 +71,8 @@ export default function QualityTargetWorkspace({params,authorizedProjectId}:{par
  const returnProjectId=originProject?authorizedReturn:detailPage&&canOpenProjects?selected?.projectId:null;
  const scopedDetail=detailPage?auditUnavailableRegistryDetail(query.error instanceof AuditRegistryReadError?query.error.status:undefined,auditId,scope.project,authorizedReturn,allowedModules.includes('quality')):null;
  const returnActions=(detailPage||returnProjectId)&&<nav aria-label={english?'Audit navigation':'Navigation de l’audit'} className="flex flex-wrap items-center gap-2">
-  {detailPage&&<Link href={registerHref} prefetch={false} className={goldenSecondaryButtonClassName}><ArrowLeft size={16} aria-hidden/>{english?'Back to audit register':'Retour au registre'}</Link>}
-  {returnProjectId&&<Link href={auditProjectHref(orgId,returnProjectId)} prefetch={false} className={goldenSecondaryButtonClassName}><ArrowLeft size={16} aria-hidden/>{english?'Back to project':'Retour au projet'}</Link>}
+  {detailPage&&<Link href={registerHref} prefetch={false} onClick={event=>guardReturn(event,registerHref)} className={goldenSecondaryButtonClassName}><ArrowLeft size={16} aria-hidden/>{english?'Back to audit register':'Retour au registre'}</Link>}
+  {returnProjectId&&<Link href={auditProjectHref(orgId,returnProjectId)} prefetch={false} onClick={event=>guardReturn(event,auditProjectHref(orgId,returnProjectId))} className={goldenSecondaryButtonClassName}><ArrowLeft size={16} aria-hidden/>{english?'Back to project':'Retour au projet'}</Link>}
  </nav>;
  const active=Object.values(scope).some(Boolean),change=(key:keyof typeof scope,value:string)=>guardNavigation(()=>replaceContext(auditScopeChange(key,value)));
  const navigate=(view:AuditRegistryView,id?:string)=>replaceContext({pageView:view,...((id??auditId)?{auditId:id??auditId!}:{})});

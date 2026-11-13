@@ -29,6 +29,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { financePeriodActualCost, financeProjectHref, summarizeFinancePeriods } from "@/lib/business/financePeriods";
+import {projectAuditResponseHref} from '@/lib/projects/auditWorkspaceNavigation';
 import { projectDocumentCatalogueHref } from "@/lib/business/documentContextLinks";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
@@ -965,6 +966,8 @@ export default function ProjectDetailPage({
   const scopedFinanceHref = active?.id === data.organization.id
     && allowedModules.includes("projects") && allowedModules.includes("finance")
     ? financeProjectHref(orgId,id) : null;
+  const canReadProjectAudit = active?.id === data.organization.id
+    && allowedModules.includes('projects') && allowedModules.includes('quality');
   const staffingNeedsHref = active?.id === data.organization.id
     && allowedModules.includes("projects") && allowedModules.includes("resources")
     ? projectStaffingHref(orgId,id,"needs") : null;
@@ -2212,7 +2215,6 @@ export default function ProjectDetailPage({
         {tab === "quality" && (
           <ProjectTable
             title="Référentiel et résultats détaillés de l’audit"
-              onEdit={canManage ? row=>router.push(`/${encodeURIComponent(orgId)}/qualite/audit?auditId=${encodeURIComponent(String(row.audit_id))}&questionId=${encodeURIComponent(String(row.question_id))}`) : undefined}
             description="Questions applicables, conformité, commentaires et preuves, classés selon les thèmes AVV et Delivery."
             icon={ClipboardCheck}
             rows={scopedAuditResponses.map((response: AnyRow) => {
@@ -2236,7 +2238,16 @@ export default function ProjectDetailPage({
               { label: "Thème", value: (row) => row.theme_name },
               {
                 label: "Question de contrôle",
-                value: (row) => row.question_text,
+                filterValue: (row) => row.question_text || "—",
+                value: (row) => {
+                  const href = canReadProjectAudit ? projectAuditResponseHref(orgId,id,row,data.projectAudits) : null;
+                  if (!href) return row.question_text;
+                  const label = english ? 'Open audit question' : 'Ouvrir la question d’audit';
+                  return <Link href={href} prefetch={false} className="text-indigo-700 underline dark:text-indigo-300"
+                    aria-label={label + (row.question_code ? ' · ' + String(row.question_code) : '')}>
+                    {row.question_text || label}
+                  </Link>;
+                },
               },
               {
                 label: "Résultat",
