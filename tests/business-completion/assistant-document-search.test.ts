@@ -30,7 +30,7 @@ test('GED find keeps tenant scope and sends the bounded query to the active cata
 
 test('Pulse reads the guarded catalogue on demand and links canonical fiches',()=>{
  const source=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
- assert.match(source,/queryKey:\['assistant-document-search',orgId,requestedDocumentQuery\]/);
+ assert.match(source,/queryKey:\['assistant-document-search',tenant\?\.id,requestedDocumentQuery\]/);
  assert.match(source,/enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent\?\.read==='catalogue'/);
  assert.match(source,/requestedDocumentQuery=workspace\.assistant_document_search==='open'&&documentQuery&&!invalidDocumentQuery\?documentQuery:null/);
  assert.match(source,/onChange=\{event=>updateWorkspace\(\{assistant_document:event\.target\.value,assistant_document_search:''\}\)\}/);

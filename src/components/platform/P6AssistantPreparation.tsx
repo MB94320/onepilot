@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import {useSearchParams} from "next/navigation";
 import {useMutation,useQuery} from "@tanstack/react-query";
 import {documentCataloguePath,documentStatusLabel,type DocumentReviewEntry} from "@/lib/business/documentReferences";
 import {documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
-import {assistantSelection,assistantWorkspaceDefaults} from "@/lib/business/assistantTopics";
+import {assistantSelection} from "@/lib/business/assistantTopics";
+import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectReadFailure,pulseWorkspaceDefaults} from "@/lib/business/assistantPreparationContext";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,assistantRequestedProject,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
@@ -13,12 +15,11 @@ import {assistantDocumentSearch,type AssistantDocumentSearchEntry} from '@/lib/b
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import type {PulseProjectAnalysis} from '@/lib/server/pulseProjectAnalysis';
 import {formatP6Date} from "@/lib/p6-ui/formatters";
-import { P6Button,P6PropertyGrid } from "@/components/p6/P6Primitives";
+import { P6Button,P6CoverageNotice,P6PropertyGrid } from "@/components/p6/P6Primitives";
 import { P6DateInput } from '@/components/p6/P6DateInput';
 import { HrSectionCard } from "@/components/hr/HrReferenceUi";
 import {P6PulseIcon} from '@/components/branding/P6PulseIcon';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
-const pulseWorkspaceDefaults={...assistantWorkspaceDefaults,assistant_review:'',assistant_document_search:'',assistant_project_read:''};
 
 const preparationCopy = {
  FR: {
@@ -38,6 +39,8 @@ const preparationCopy = {
   engineBusy:'Une analyse est déjà en cours. Réessayez dans un instant.',
   engineUnavailable:'Le moteur local ne peut pas fournir l’analyse. Réessayez ou vérifiez sa configuration.',
   projectSources:'Sources du dossier Projet',projectReference:'Référence projet',readProject:'Consulter le dossier',projectLoading:'Lecture des sources Projet…',projectUnavailable:'Les sources du dossier Projet sont indisponibles.',
+  projectDenied:'L’accès à ce projet n’est pas autorisé dans le périmètre actuel.',projectAuth:'Reconnectez-vous pour consulter ce projet.',projectNotFound:'Aucun projet accessible ne correspond à cette référence.',
+  ambiguousContext:'Le lien contient plusieurs valeurs pour le même paramètre Pulse. Effacez le contexte avant de poursuivre.',resetContext:'Effacer le contexte Pulse',
   directoryCoverage:'La fiche du portefeuille est disponible. Le registre détaillé du projet est indisponible, donc les compteurs restent non renseignés.',
   projectPeriod:'Période du projet',projectTasks:'Tâches du dossier',projectRisks:'Risques référencés',projectActions:'Actions référencées',notAvailable:'Non disponible',qualityRequired:'Accès Qualité requis',
   directCatalogue:'Lecture directe du catalogue',hideReview:'Masquer les pièces en revue',showReview:'Consulter les pièces en revue',catalogueDescription:'Lecture directe du catalogue de cette organisation. Les statuts reflètent les fiches documentaires.',
@@ -63,6 +66,8 @@ const preparationCopy = {
   engineBusy:'An analysis is already running. Try again shortly.',
   engineUnavailable:'The local engine could not provide an analysis. Retry or check its configuration.',
   projectSources:'Project file sources',projectReference:'Project reference',readProject:'Open project file',projectLoading:'Reading Project sources…',projectUnavailable:'The Project file sources are unavailable.',
+  projectDenied:'You do not have access to this project in the current scope.',projectAuth:'Sign in again to read this project.',projectNotFound:'No accessible project matches this reference.',
+  ambiguousContext:'The link contains more than one value for a Pulse parameter. Clear the context to continue.',resetContext:'Clear Pulse context',
   directoryCoverage:'The portfolio record is available. The detailed project register is unavailable, so the counters remain unreported.',
   projectPeriod:'Project period',projectTasks:'File tasks',projectRisks:'Referenced risks',projectActions:'Referenced actions',notAvailable:'Not available',qualityRequired:'Quality access required',
   directCatalogue:'Direct catalogue access',hideReview:'Hide documents under review',showReview:'View documents under review',catalogueDescription:'Direct read of this organization’s catalogue. Statuses reflect the document records.',
@@ -89,6 +94,12 @@ function searchErrorLabel(error:Error,copy:{catalogueForbidden:string;catalogueA
  if(error.message==='CATALOGUE_INCOMPLETE')return copy.catalogueIncomplete;
  return copy.searchUnavailable;
 }
+function projectErrorLabel(error:string|undefined,copy:typeof preparationCopy.FR|typeof preparationCopy.EN) {
+ if(error==='PROJECT_AUTH')return copy.projectAuth;
+ if(error==='PROJECT_DENIED')return copy.projectDenied;
+ if(error==='PROJECT_NOT_FOUND')return copy.projectNotFound;
+ return copy.projectUnavailable;
+}
 
 type ProjectAnalysisResult = {
  result: PulseProjectAnalysis;
@@ -105,6 +116,7 @@ function ProjectPulseAnalysis({orgId,reference,question,language,copy}:{
     method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({reference,question,language}),
    });
+   if(response.status===401||response.status===403||response.status===404)throw Error(pulseProjectReadFailure(response.status));
    const payload=await response.json();
    if(!response.ok)throw Error(payload?.error??'PULSE_ENGINE_UNAVAILABLE');
    return payload;
@@ -112,7 +124,7 @@ function ProjectPulseAnalysis({orgId,reference,question,language,copy}:{
  });
  const error=request.error?.message;
  const failure=error==='PULSE_NOT_CONFIGURED'?copy.engineSetup:
-  error==='PULSE_BUSY'?copy.engineBusy:error==='PROJECT_SOURCE_UNAVAILABLE'?copy.projectUnavailable:copy.engineUnavailable;
+  error==='PULSE_BUSY'?copy.engineBusy:error?.startsWith('PROJECT_')?projectErrorLabel(error,copy):copy.engineUnavailable;
  const output=request.data?.result;
  const source=request.data?.source;
  return <section className="space-y-3 border-t border-slate-200 pt-3 dark:border-slate-700" aria-label={copy.analysis}>
@@ -134,11 +146,15 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const locale=language==='EN'?'en':'fr';
   const {allowedModules,active,canAdmin}=useP6Tenant();
   const tenant=active&&(active.slug===orgId||active.id===orgId)?active:null;
-  const canReadDocuments=Boolean(tenant)&&allowedModules.includes("documents");
+  const ambiguousContext=ambiguousPulseParameters(useSearchParams()).length>0;
+  const canReadDocuments=!ambiguousContext&&Boolean(tenant)&&allowedModules.includes("documents");
   const modules=canReadDocuments?[...allowedModules,...(canAdmin?["admin"]:[])]:[];
   const [workspace,updateWorkspace]=useWorkspaceQuery(pulseWorkspaceDefaults);
   const {domains,domain,intent,links,missingSources,sourceCoverage,resource,invalidResource,absenceContext,absenceFrom,absenceTo,invalidAbsencePeriod,documentContext,documentQuery,invalidDocumentQuery}=assistantSelection(workspace.assistant_domain,workspace.assistant_intent,orgId,modules,workspace);
-  const contextKey=[orgId,domain?.id,intent?.id,workspace.assistant_project,workspace.assistant_document].join("/");
+  const contextKey=pulseDraftContextKey({
+    tenant:tenant?.id,domain:domain?.id,intent:intent?.id,project:assistantProjectReference(workspace.assistant_project)??'',
+    document:documentQuery,resource,absenceFrom,absenceTo,invalid:ambiguousContext||invalidResource||invalidAbsencePeriod||invalidDocumentQuery,
+  });
   const seedProject=assistantProjectReference(workspace.assistant_project)??"";
   const [projectDraft,setProjectDraft]=useState<{key:string;value:string}|null>(null);
   const projectReference=projectDraft?.key===contextKey?projectDraft.value:seedProject;
@@ -149,17 +165,18 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const question=questionDraft?.key===contextKey?questionDraft.value:intentLabel;
   const canReadProjectFacts=canReadDocuments&&modules.includes("projects")&&intent?.read==="project";
   const projectFacts=useQuery<AssistantProjectFacts>({
-   queryKey:['assistant-project-facts',orgId,requestedProject],enabled:requestedProject!==null&&canReadProjectFacts,retry:false,staleTime:0,gcTime:0,
+   queryKey:['assistant-project-facts',tenant?.id,requestedProject],enabled:requestedProject!==null&&canReadProjectFacts,retry:false,staleTime:0,gcTime:0,
    queryFn:async({signal})=>{
     const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/assistant-project?reference='+encodeURIComponent(requestedProject??''),{cache:'no-store',credentials:'same-origin',signal});
+    if(!response.ok)throw Error(pulseProjectReadFailure(response.status));
     const result=await response.json();
-    if(!response.ok||!result?.facts)throw Error('PROJECT_SOURCES_UNAVAILABLE');
+    if(!result?.facts)throw Error('PROJECT_SOURCES_UNAVAILABLE');
     return result.facts;
    },
   });
   const requestedDocumentQuery=workspace.assistant_document_search==='open'&&documentQuery&&!invalidDocumentQuery?documentQuery:null;
   const documentSearch=useQuery<{rows:AssistantDocumentSearchEntry[];total:number}>({
-   queryKey:['assistant-document-search',orgId,requestedDocumentQuery],enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent?.read==='catalogue',retry:false,staleTime:0,gcTime:0,
+   queryKey:['assistant-document-search',tenant?.id,requestedDocumentQuery],enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent?.read==='catalogue',retry:false,staleTime:0,gcTime:0,
    queryFn:async({signal})=>{
     const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/catalog',{cache:'no-store',credentials:'same-origin',signal});
     if(!response.ok)throw Error(response.status===403?'CATALOGUE_FORBIDDEN':response.status===401?'CATALOGUE_AUTH':'CATALOGUE_UNAVAILABLE');
@@ -170,7 +187,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   });
   const reviewOpen=workspace.assistant_review==='open'&&intent?.read==="review";
   const review=useQuery<DocumentReviewEntry[]>({
-   queryKey:['assistant-document-review',orgId],enabled:reviewOpen&&canReadDocuments,retry:false,staleTime:0,gcTime:0,
+   queryKey:['assistant-document-review',tenant?.id],enabled:reviewOpen&&canReadDocuments,retry:false,staleTime:0,gcTime:0,
    queryFn:async({signal})=>{
     const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/review-queue',{
      cache:'no-store',credentials:'same-origin',signal,
@@ -186,9 +203,13 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   return (
     <HrSectionCard icon={P6PulseIcon} title="P6ONE Pulse"
       description={copy.description}>
+      {ambiguousContext&&<P6CoverageNotice title={copy.resetContext} tone="warning"
+        action={<P6Button onClick={()=>{updateWorkspace(pulseWorkspaceDefaults);setProjectDraft(null);setQuestionDraft(null);}}>{copy.resetContext}</P6Button>}>
+        {copy.ambiguousContext}
+      </P6CoverageNotice>}
       <div className="grid gap-3 sm:grid-cols-2" aria-label={copy.preparation}>
         <label className="block text-sm">{copy.domain}
-          <select className={goldenInputClassName+' mt-1 w-full'} value={domain?.id??''} onChange={event=>{
+          <select className={goldenInputClassName+' mt-1 w-full'} value={domain?.id??''} disabled={ambiguousContext} onChange={event=>{
             updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:'',assistant_review:'',assistant_document_search:'',assistant_project_read:''});
             setProjectDraft(null);setQuestionDraft(null);
           }}>
@@ -257,7 +278,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           </label>
           <P6Button type="submit" disabled={!validProjectReference||projectFacts.isFetching}>{copy.readProject}</P6Button>
         </form>
-        {requestedProject&&(projectFacts.isPending?<p role="status" className="text-sm">{copy.projectLoading}</p>:projectFacts.isError?<p role="alert" className="text-sm">{copy.projectUnavailable}</p>:projectFacts.data&&
+        {requestedProject&&(projectFacts.isPending||projectFacts.isFetching?<p role="status" className="text-sm">{copy.projectLoading}</p>:projectFacts.isError?<p role="alert" className="text-sm">{projectErrorLabel(projectFacts.error.message,copy)}</p>:projectFacts.data&&
           <div className="space-y-2">
             <Link className="text-sm font-medium underline underline-offset-4" href={'/'+encodeURIComponent(orgId)+'/projects/'+encodeURIComponent(projectFacts.data.projectId)}>
               {projectFacts.data.code} · {projectFacts.data.name}
@@ -271,7 +292,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
             ]}/>
           </div>)}
       </section>}
-      {canReadProjectFacts&&requestedProject&&projectFacts.isSuccess&&
+      {canReadProjectFacts&&requestedProject&&projectFacts.isSuccess&&!projectFacts.isFetching&&
         <ProjectPulseAnalysis key={JSON.stringify([contextKey,requestedProject,question,language])}
           orgId={orgId} reference={requestedProject} question={question} language={language==='EN'?'EN':'FR'} copy={copy}/>}
       {canReadDocuments&&intent?.read==='catalogue'&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.searchResults}>

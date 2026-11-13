@@ -70,8 +70,8 @@ test('Pulse preparation localizes visible controls without translating technical
  assert.match(source,/assistant_domain:event\.target\.value/);
  assert.match(source,/assistant_intent:event\.target\.value/);
  assert.match(source,/assistant_document:event\.target\.value/);
- assert.match(source,/queryKey:\['assistant-project-facts',orgId,requestedProject\]/);
- assert.match(source,/queryKey:\['assistant-document-review',orgId\]/);
+ assert.match(source,/queryKey:\['assistant-project-facts',tenant\?\.id,requestedProject\]/);
+ assert.match(source,/queryKey:\['assistant-document-review',tenant\?\.id\]/);
  assert.match(source,/credentials:'same-origin'/);
  assert.doesNotMatch(source,/generateText|streamText|useChat|OPENAI_API_KEY|ANTHROPIC_API_KEY/);
 });

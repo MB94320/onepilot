@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { analyzePulseProject, localPulseModel, pulseBoundedJson, pulseProjectInput } from '../../src/lib/server/pulseProjectAnalysis.ts';
+import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectReadFailure} from '../../src/lib/business/assistantPreparationContext.ts';
 
 const input = { reference: 'TEST-1', question: 'Explain my project', language: 'EN' as const };
 const facts = { projectId: 'fixture', code: 'TEST-1', name: 'Fixture',
@@ -51,4 +52,31 @@ test('route resolves tenant, entitlements and the canonical project projection b
  assert.ok(post.indexOf('sameOriginBusinessRequest(request)') < post.indexOf('await GET('));
  assert.ok(post.indexOf('if (!source.ok)') < post.indexOf('await analyzePulseProject('));
  assert.doesNotMatch(route, /service_role|p6_business_command/);
+});
+
+test('Pulse keys drafts by the canonical tenant and business context and rejects ambiguous workspace links', () => {
+ const context = {tenant:'tenant-a',domain:'hr',intent:'hr-absence',project:'',document:'',resource:'resource-a',
+  absenceFrom:'2026-01-01',absenceTo:'2026-01-31',invalid:false};
+ const key = pulseDraftContextKey(context);
+ assert.equal(pulseDraftContextKey({...context}),key);
+ for(const update of [
+  {tenant:'tenant-b'},{resource:'resource-b'},{absenceFrom:'2026-01-02'},{absenceTo:'2026-02-01'},
+  {intent:'hr-capacity'},{project:'PRJ-1'},{document:'DOC-1'},{invalid:true},
+ ])assert.notEqual(pulseDraftContextKey({...context,...update}),key);
+ assert.deepEqual(ambiguousPulseParameters(new URLSearchParams('assistant_domain=hr&assistant_domain=ged&other=1&other=2')),['assistant_domain']);
+ assert.deepEqual(ambiguousPulseParameters(new URLSearchParams('assistant_project=A&assistant_project=B&assistant_review=open&assistant_review=open')),['assistant_project','assistant_review']);
+ assert.deepEqual(ambiguousPulseParameters(new URLSearchParams('assistant_domain=hr&assistant_absence_from=2026-01-01')),[]);
+ const page = readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
+ assert.match(page,/ambiguousPulseParameters\(useSearchParams\(\)\)/);
+ assert.match(page,/!ambiguousContext&&Boolean\(tenant\)/);
+ assert.match(page,/updateWorkspace\(pulseWorkspaceDefaults\)/);
+ assert.match(page,/tenant:tenant\?\.id[\s\S]*?document:documentQuery,resource,absenceFrom,absenceTo/);
+});
+
+test('Pulse distinguishes authentication, permission, missing reference and unavailable sources', () => {
+ assert.deepEqual([401,403,404,503].map(pulseProjectReadFailure),['PROJECT_AUTH','PROJECT_DENIED','PROJECT_NOT_FOUND','PROJECT_SOURCES_UNAVAILABLE']);
+ const page = readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
+ assert.match(page,/if\(!response\.ok\)throw Error\(pulseProjectReadFailure\(response\.status\)\)/);
+ assert.match(page,/projectErrorLabel\(projectFacts\.error\.message,copy\)/);
+ assert.match(page,/projectFacts\.isSuccess&&!projectFacts\.isFetching/);
 });
