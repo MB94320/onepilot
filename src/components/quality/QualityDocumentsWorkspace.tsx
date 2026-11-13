@@ -24,7 +24,7 @@ import { qualityDocumentReviewLabels, scopedQualityDocuments } from '@/lib/busin
 const views = [{ key: 'summary' }, { key: 'register' }, { key: 'alerts' }] as const;
 type View = typeof views[number]['key'];
 const emptyScope = { q: '', status: '', category: '', owner: '' };
-const defaultContext={view:'summary',ged_document:'',auditContext:'',...emptyScope};
+const defaultContext={view:'summary',ged_document:'',quality_version:'',auditContext:'',...emptyScope};
 
 async function loadQualityDocuments(reference:string,signal:AbortSignal):Promise<QualityDocument[]>{
   const response=await fetch('/api/organizations/'+encodeURIComponent(reference)+'/documents/catalog?view=quality',{cache:'no-store',credentials:'same-origin',signal});
@@ -57,7 +57,7 @@ export default function QualityDocumentsWorkspace({ params }: { params: Promise<
       if(!allowed)throw Error(exportDeniedMessage);
     }catch(error){queryClient.setQueryData(exportAuthorityKey,false);throw error;}
   }
-  const setSelectedId=(id:string|null)=>updateScope({ged_document:id??''});
+  const setSelectedId=(id:string|null)=>updateScope({ged_document:id??'',quality_version:''});
   const query = useQuery({ queryKey: ['quality-documents', orgId], retry: false, queryFn: ({ signal }) => loadQualityDocuments(orgId, signal) });
   const rows = useMemo(() => scopedQualityDocuments(query.data ?? [], scope, locale), [query.data, scope, locale]);
   const alerts = rows.filter(row => qualityDocumentReviewLabels(row,locale).length > 0);
@@ -85,7 +85,7 @@ export default function QualityDocumentsWorkspace({ params }: { params: Promise<
         { label: copy.version, value: selected.version??copy.unknown }, { label: copy.owner, value: selected.owner??copy.unknown },
         { label: copy.format, value: selected.fileFormat??copy.unknown }, { label: copy.required, value: selected.mandatory ? copy.yes : copy.no },
         { label: copy.creation, value: formatP6DateTime(selected.createdAt,{locale}) }, { label: copy.update, value: formatP6DateTime(selected.updatedAt,{locale}) },
-      ]} /></P6SectionCard>{canReadGed&&<P6DocumentVersionHistory orgId={orgId} documentId={selected.id} view="quality" />}<P6SectionCard title={copy.evidence}><p className="text-sm">{selected.description ?? copy.noDescription}</p><p className="mt-3 text-sm">{selected.fileReferenced ? copy.referenced : copy.unreferenced}. {copy.evidenceDetail}</p>{canReadGed&&<Link className="mt-2 inline-block font-medium underline underline-offset-4" href={'/'+encodeURIComponent(orgId)+'/documents/bibliotheque?ged_document='+encodeURIComponent(selected.id)}>{copy.fiche}</Link>}</P6SectionCard></div>
+      ]} /></P6SectionCard>{canReadGed&&<P6DocumentVersionHistory orgId={orgId} documentId={selected.id} view="quality" selectedVersionId={scope.quality_version||null} onSelectVersion={quality_version=>updateScope({quality_version})}/>}<P6SectionCard title={copy.evidence}><p className="text-sm">{selected.description ?? copy.noDescription}</p><p className="mt-3 text-sm">{selected.fileReferenced ? copy.referenced : copy.unreferenced}. {copy.evidenceDetail}</p>{canReadGed&&<Link className="mt-2 inline-block font-medium underline underline-offset-4" href={'/'+encodeURIComponent(orgId)+'/documents/bibliotheque?ged_document='+encodeURIComponent(selected.id)+(scope.quality_version?'&ged_version='+encodeURIComponent(scope.quality_version):'')}>{copy.fiche}</Link>}</P6SectionCard></div>
     </P6Drawer>,
     kpis: ready && <P6KpiGroup>
         <P6KpiCard meaning="volume" label={copy.tracked} value={formatP6Number(rows.length,{locale})} description={copy.trackedDetail} />
