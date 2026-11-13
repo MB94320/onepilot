@@ -103,7 +103,10 @@ test("cockpit localizes workflow and unavailable states and applies tenant expor
   assert.match(route, /const canExport=!exportDecision.error&&exportDecision.data===true/);
   assert.match(route, /<CommerceExportPolicy orgId=\{organization.id\} allowed=\{canExport\}>/);
   assert.match(cockpit, /commercialForecast\(visible,organizations\)/);
-  assert.equal([...cockpit.matchAll(/canExport=\{canExport\} canCopy=\{canExport\}/g)].length, 4);
+  for (const table of cockpit.matchAll(/<P6DataTable[^\n]+/g)) {
+    assert.match(table[0], /canExport=\{canExport\} canCopy=\{canExport\}/);
+  }
+  assert.match(cockpit, /<ProjectChartPanel[^\n]+canExport=\{canExport\} canCopy=\{canExport\}/);
   assert.equal([...analysis.matchAll(/canExport=\{canExport\} canCopy=\{canExport\}/g)].length, 4);
   assert.match(analysis, /<P6CommerceChoropleth[^>]+canExport=\{canExport\}/);
   assert.match(map, /<P6WorldChoropleth[\s\S]+canExport=\{canExport\}/);

@@ -32,7 +32,7 @@ test('Commerce alerts use the governed actionable alert contract and preserve me
  assert.match(cockpit,/<P6BusinessAlert/);
  for(const prop of ['observed','cause','impact','source','recommendation','action'])assert.match(cockpit,new RegExp(`${prop}=\\{`));
  assert.match(cockpit,/action=\{alert\.count\?<P6Button/);
- assert.match(cockpit,/updateContext\(\{issue:alert\.key\}\)/);
+ assert.match(cockpit,/updateContext\(\{issue:issue===alert\.key\?'':alert\.key\}\)/);
  assert.match(cockpit,/updateContext\(\{issue:''\}\)/);
  assert.match(cockpit,/issueRows=model\.rows\.filter/);
  assert.doesNotMatch(cockpit,/P6EntityCard|P6SemanticBadge/);

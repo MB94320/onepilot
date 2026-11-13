@@ -10,16 +10,16 @@ test('source contract: opportunity export retains currency, locale date and loca
   assert.match(table,/columns=\{exportColumns\}/);
   const business=read('src/components/p6/P6BusinessWorkspace.tsx');
   assert.match(business,/columns:module==='commerce'\?/);
-  assert.match(business,/label:'Devise du montant',value:\(r:Row\)=>r.currency\?\?'Non renseignée'/);
-  assert.match(business,/label:'Statut',value:\(r:Row\)=>semanticEntry\(r.status\)\?\.label\?\?'Statut non référencé'/);
-  assert.match(business,/label:'Échéance',value:\(r:Row\)=>formatP6Date\(r.close_date\)/);
-  assert.match(business,/label:'Probabilité \(%\)'/);
+  assert.match(business,/label:text\('Devise du montant','Currency'\),value:\(r:Row\)=>r.currency\?\?text/);
+  assert.match(business,/label:text\('Statut','Status'\),value:\(r:Row\)=>statusLabel\(r.status\)/);
+  assert.match(business,/label:text\('Échéance','Target date'\),value:\(r:Row\)=>formatP6Date\(r.close_date,\{locale\}\)/);
+  assert.match(business,/label:text\('Probabilité \(%\)','Probability \(%\)'\)/);
 });
 
 test('source contract: opportunity financial fields identify the current currency',()=>{
   const business=read('src/components/p6/P6BusinessWorkspace.tsx');
-  assert.match(business,/Montant estimé \(\$\{fields.currency/);
-  assert.match(business,/Coût estimé \(\$\{fields.currency/);
+  assert.match(business,/text\('Montant estimé','Estimated amount'\)\} \(\$\{fields.currency/);
+  assert.match(business,/text\('Coût estimé','Estimated cost'\)\} \(\$\{fields.currency/);
 });
 
 test('source contract: pipeline and weighted forecast KPI match their chart series identity',()=>{

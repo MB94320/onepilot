@@ -32,7 +32,7 @@ test('form and server use the same explicit amount contract and readable errors'
   const source=readFileSync(new URL('../../src/components/p6/P6BusinessWorkspace.tsx',import.meta.url),'utf8');
   assert.match(source,/amount:parseOpportunityAmount\(fields\.amount\)/);
   assert.doesNotMatch(source,/amount:fields\.amount\?Number\(fields\.amount\):0/);
-  assert.match(source,/field\('amount',`Montant estimé[^\n]+,'number',true\)/);
+  assert.match(source,/field\('amount',`\$\{text\('Montant estimé','Estimated amount'\)\}[^\n]+,'number',true\)/);
   assert.match(businessErrors.OPPORTUNITY_AMOUNT_REQUIRED,/absente ne vaut pas zéro/);
 });
 

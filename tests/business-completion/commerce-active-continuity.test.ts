@@ -87,3 +87,14 @@ test('the three AVV tables require a Commerce EXPORT decision independently of d
  assert.match(dossier,/CommerceExportPolicy orgId=\{orgId\} allowed=\{canExport\}/);
  assert.equal([...dossier.matchAll(/canCopy=\{canExport\} canExport=\{canExport\}/g)].length,3);
 });
+
+test('Commerce workflow exports require tenant READ and the existing fresh EXPORT policy',()=>{
+ const route=read('src/app/[orgId]/(protected)/commerce/workflow/page.tsx');
+ const workspace=read('src/components/p6/P6BusinessWorkspace.tsx');
+ assert.ok(route.indexOf("allowedModules.includes('commerce')")<route.indexOf("p_permission_key:'EXPORT'"));
+ assert.match(route,/p_organization_id:tenant.id,p_module_key:'commerce',p_permission_key:'EXPORT'/);
+ assert.match(route,/!decision.error&&decision.data===true/);
+ assert.match(route,/<CommerceExportPolicy orgId=\{tenant.id\} allowed=\{canExport\}>/);
+ assert.match(workspace,/const exportProps=\{canCopy:canExport,canExport\}/);
+ assert.match(workspace,/P6ProcessFlow actionPolicy=\{canExport===undefined\?undefined:\{canCopy:canExport,canExport\}\}/);
+});

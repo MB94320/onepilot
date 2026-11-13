@@ -64,7 +64,10 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
  const percent=(value:unknown)=>typeof value==='number'?percentage(value):copy.unavailable;
  const alerts=Object.values(metrics.alerts).reduce((sum,count)=>sum+count,0);
  const issue=['missingDate','missingClient','missingRevenue','missingProbability'].includes(context.issue)?context.issue:'';
- const issueRows=model.rows.filter(row=>!issue||(issue==='missingDate'?!row.target_date:issue==='missingClient'?!row.third_party_id||!organizationNames.has(row.third_party_id):issue==='missingRevenue'?row.amount===null:row.probability_percent===null));
+ const issueRows=model.rows.filter(row=>{
+  const missingDate=!row.target_date,missingClient=!row.third_party_id||!organizationNames.has(row.third_party_id),missingRevenue=row.amount===null,missingProbability=row.probability_percent===null;
+  return issue==='missingDate'?missingDate:issue==='missingClient'?missingClient:issue==='missingRevenue'?missingRevenue:issue==='missingProbability'?missingProbability:missingDate||missingClient||missingRevenue||missingProbability;
+ });
  const opportunityTitle=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id,{view:tab,search,issue});return href?<Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={href}>{row.title}</Link>:row.title;};
  const alertDefinitions=([
   {key:'missingDate',title:copy.missingDate,count:metrics.alerts.missingDate,recommendation:copy.missingDateHelp},
@@ -148,10 +151,10 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
     observed={alert.count?`${number(alert.count)} ${copy.openOpportunities}`:incomplete?copy.alertNoneReturned:copy.alertNoneObserved}
     cause={alert.count?copy.alertCause:undefined} impact={alert.count?copy.alertImpact:undefined} source={copy.alertSource}
     recommendation={alert.count?alert.recommendation:undefined}
-    action={alert.count?<P6Button variant="secondary" aria-pressed={issue===alert.key} onClick={()=>updateContext({issue:alert.key})}>{copy.reviewAlert}</P6Button>:undefined}/>;
+    action={alert.count?<P6Button variant="secondary" aria-pressed={issue===alert.key} onClick={()=>updateContext({issue:issue===alert.key?'':alert.key})}>{issue===alert.key?copy.clearAlert:copy.reviewAlert}</P6Button>:undefined}/>;
   })}</div>
    <div className="flex justify-end"><P6Button variant="ghost" disabled={!issue} onClick={()=>updateContext({issue:''})}>{copy.clearAlert}</P6Button></div>
-   <P6DataTable label={issue?alertDefinitions.find(alert=>alert.key===issue)?.title??copy.alerts:copy.alerts} rows={issueRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-alerts" exportConfig={{fileName:'p6one-alertes-commerce'}} emptyTitle={copy.alerts} emptyDescription={copy.missingFields} columns={[
+   <P6DataTable label={issue?alertDefinitions.find(alert=>alert.key===issue)?.title??copy.alerts:copy.alertRegister} rows={issueRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-alerts" exportConfig={{fileName:'p6one-alertes-commerce'}} emptyTitle={copy.noAlerts} emptyDescription={truncated||historical?copy.alertNoneReturned:copy.noAlertsDetail} columns={[
     {key:'title',label:copy.opportunity,value:r=>r.title,render:opportunityTitle,filter:{kind:'text'}},
     {key:'stage',label:copy.stage,value:r=>p6CommerceAnalysisStage(commercialStageLabel(r.stage),language),filter:{kind:'text'}},
     {key:'amount',label:copy.amount,value:r=>r.amount,render:r=>euro(r.amount),filter:{kind:'number'}},
