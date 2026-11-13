@@ -23,8 +23,8 @@ test('Commerce alert register defaults to affected opportunities and its active 
   assert.match(cockpit,/issue===alert\.key\?copy\.clearAlert:alert\.actionLabel/);
   assert.match(cockpit,/actionLabel:copy\.reviewMissingDates/);
  assert.match(cockpit,/copy\.alertRegister/);
-  assert.match(cockpit,/emptyDescription=\{truncated\?copy\.alertNoneReturned:copy\.noAlertsDetail\}/);
-  assert.doesNotMatch(cockpit,/truncated\|\|historical\?copy\.alertNoneReturned/);
+  assert.match(cockpit,/emptyDescription=\{truncated\|\|historical\?copy\.alertNoneReturned:copy\.noAlertsDetail\}/);
+  assert.doesNotMatch(cockpit,/emptyDescription=\{truncated\?copy\.alertNoneReturned/);
  const fr=getP6CommerceCockpitCopy('FR'),en=getP6CommerceCockpitCopy('EN');
  assert.equal(fr.alertRegister,'Opportunités avec points à qualifier');
  assert.equal(en.alertRegister,'Opportunities with items to qualify');

@@ -36,10 +36,10 @@ test('Commerce alerts use the governed actionable alert contract and preserve me
  assert.match(cockpit,/updateContext\(\{issue:''\}\)/);
   assert.match(cockpit,/issueRows=commerceAlertRows\(model\.rows,organizationNames,issue\)/);
  assert.doesNotMatch(cockpit,/P6EntityCard|P6SemanticBadge/);
-  assert.match(cockpit,/tone=\{alert\.count\?'warning':truncated\?'info':'resolved'\}/);
-  assert.match(cockpit,/truncated\?copy\.alertNoneReturned:copy\.alertNoneObserved/);
+  assert.match(cockpit,/tone=\{alert\.count\?'warning':incomplete\?'info':'resolved'\}/);
+  assert.match(cockpit,/incomplete\?copy\.alertNoneReturned:copy\.alertNoneObserved/);
   assert.match(cockpit,/source=\{truncated\?copy\.alertPartialSource:copy\.alertSource\}/);
-  assert.doesNotMatch(cockpit,/truncated\|\|historical/);
+  assert.match(cockpit,/const incomplete=truncated\|\|historical/);
  for(const label of ['Examiner les opportunités','Review opportunities','Champ canonique absent','A canonical field is missing'])assert.ok(copy.includes(label),label);
  for(const label of ['Aucun point relevé dans les lignes retournées','No item found in the returned records'])assert.ok(copy.includes(label),label);
 });
