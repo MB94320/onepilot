@@ -18,3 +18,18 @@ export function documentPulseSearchHref(organization:string,query:string) {
  if(normalized&&normalized.length<=120&&!/[\u0000-\u001f]/.test(normalized))search.set('assistant_document',normalized);
  return `/${encodeURIComponent(organization)}/documents/automatisations?${search.toString()}`;
 }
+
+export type DocumentCatalogueSelectionState='none'|'loading'|'accessible'|'unavailable';
+
+/** A deep-linked fiche is accessible only when it is present in the current
+ * tenant-scoped catalogue response. Missing rows never trigger a broader read. */
+export function documentCatalogueSelectionState(
+ requestedId:string,
+ rows:readonly Readonly<{id?:unknown}>[],
+ catalogueReady:boolean,
+):DocumentCatalogueSelectionState {
+ const id=requestedId.trim();
+ if(!id)return 'none';
+ if(!catalogueReady)return 'loading';
+ return rows.some(row=>String(row.id??'')===id)?'accessible':'unavailable';
+}
