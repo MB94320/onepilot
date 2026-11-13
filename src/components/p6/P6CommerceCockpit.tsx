@@ -8,16 +8,17 @@ import {p6ChartAxis,p6ChartGrid,p6ChartTooltip,p6ChartMargins,p6ChartMotion,p6Ch
 import {BellRing,Gauge,Target,TrendingUp} from 'lucide-react';
 import {Bar,BarChart,CartesianGrid,ComposedChart,Legend,Line,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import {commercialStageLabel,type CommercialOpportunityMetric,type CommercialOrganizationMetric} from '@/lib/business/commerceMetrics';
-import {P6CoverageNotice,P6EmptyState,P6FilterBar,P6KpiCard,P6KpiGrid,P6PageShell,P6PageHeader,P6CardGrid,P6EntityCard,P6SemanticBadge} from './P6Primitives';
+import {P6Button,P6CoverageNotice,P6EmptyState,P6FilterBar,P6KpiCard,P6KpiGrid,P6PageShell,P6PageHeader} from './P6Primitives';
 import {P6WorkflowSelector} from './P6LocalSectionSelect';
 import {P6DataTable} from './P6DataTable';
-import {P6CommerceAnalysis} from './P6CommerceAnalysis';
+import {P6CommerceAnalysis,P6CommerceCharts,P6CommerceOverdue,P6CommerceSummaryDetails} from './P6CommerceAnalysis';
+import {P6BusinessAlert} from './P6BusinessAlert';
 import {ProjectChartPanel} from '@/components/projects/ProjectChartPanel';
-import {formatP6Currency,formatP6Percent,formatP6Month,formatP6Number} from '@/lib/p6-ui/formatters';
+import {formatP6Currency,formatP6Date,formatP6Percent,formatP6Month,formatP6Number} from '@/lib/p6-ui/formatters';
 import {getP6CommerceCockpitCopy} from '@/lib/p6-ui/commerceCockpitCopy';
 import {getP6CommerceAnalysisCopy,p6CommerceAnalysisStage} from '@/lib/p6-ui/commerceAnalysisCopy';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
-const cockpitContext={view:'summary',search:''};
+const cockpitContext={view:'summary',search:'',issue:''};
 
 export function P6CommerceCockpitUnavailable({reason,orgId,header}:{reason:'denied'|'organization'|'source';orgId:string;header?:ReactNode}) {
  const copy=getP6CommerceCockpitCopy(useP6SelectorLanguage());
@@ -36,7 +37,7 @@ export function P6CommerceCockpit({header,opportunities,organizations,truncated,
  const euro=(value:number|null)=>formatP6Currency(value,{locale,fallback:copy.unavailable});
  const percentage=(value:number|null)=>formatP6Percent(value,{locale,precision:1,fallback:copy.unavailable});
  const [context,updateContext]=useWorkspaceQuery(cockpitContext);
- const tab=['summary','analysis','alerts'].includes(context.view)?context.view:'summary';
+ const tab=['summary','charts','analysis','alerts'].includes(context.view)?context.view:'summary';
  const search=context.search,setSearch=(search:string)=>updateContext({search}),setTab=(view:string)=>updateContext({view});
  const visible=useMemo(()=>opportunities.filter(row=>(row.currency??'EUR')==='EUR'&&row.title.toLocaleLowerCase(locale).includes(search.trim().toLocaleLowerCase(locale))),[opportunities,search,locale]);
  const model=useMemo(()=>commercialForecast(visible,organizations),[visible,organizations]);
@@ -56,6 +57,14 @@ export function P6CommerceCockpit({header,opportunities,organizations,truncated,
  const money=(value:unknown)=>typeof value==='number'?euro(value):copy.unavailable;
  const percent=(value:unknown)=>typeof value==='number'?percentage(value):copy.unavailable;
  const alerts=Object.values(metrics.alerts).reduce((sum,count)=>sum+count,0);
+ const issue=['missingDate','missingClient','missingRevenue','missingProbability'].includes(context.issue)?context.issue:'';
+ const issueRows=model.rows.filter(row=>!issue||(issue==='missingDate'?!row.target_date:issue==='missingClient'?!row.third_party_id||!organizationNames.has(row.third_party_id):issue==='missingRevenue'?row.amount===null:row.probability_percent===null));
+ const alertDefinitions=([
+  {key:'missingDate',title:copy.missingDate,count:metrics.alerts.missingDate,recommendation:copy.missingDateHelp},
+  {key:'missingClient',title:copy.missingOrganisation,count:metrics.alerts.missingClient,recommendation:copy.missingOrganisationHelp},
+  {key:'missingRevenue',title:copy.missingAmount,count:metrics.alerts.missingRevenue,recommendation:copy.missingAmountHelp},
+  {key:'missingProbability',title:copy.missingProbability,count:metrics.alerts.missingProbability,recommendation:copy.missingProbabilityHelp},
+ ] as const);
  return <P6PageShell composition={{header,
   kpis:<P6KpiGrid>
    <P6KpiCard label={copy.openPipeline} value={euro(model.pipeline)} description={`${number(metrics.openCount)} ${copy.openOpportunities} · ${copy.openAmount}`} accent="indigo" icon={Target}/>
@@ -64,7 +73,7 @@ export function P6CommerceCockpit({header,opportunities,organizations,truncated,
    <P6KpiCard label={copy.issues} value={number(alerts)} description={copy.missingFields} tone={alerts?'warning':'success'} icon={BellRing}/>
   </P6KpiGrid>,
   scope:<P6FilterBar subtitle={copy.filterHint} resultCount={visible.length} totalCount={opportunities.filter(row=>(row.currency??'EUR')==='EUR').length} active={Boolean(search.trim())} onReset={()=>setSearch('')} search={search} onSearch={setSearch}/>,
-  selector:<P6WorkflowSelector description={copy.selectorHint} value={tab} onChange={setTab} items={[{key:'summary',label:copy.summary},{key:'analysis',label:copy.analysis},{key:'alerts',label:copy.alerts}]}/>,
+  selector:<P6WorkflowSelector description={copy.selectorHint} value={tab} onChange={setTab} items={[{key:'summary',label:copy.summary},{key:'charts',label:copy.charts},{key:'analysis',label:copy.analysis},{key:'alerts',label:copy.alerts}]}/>,
  }}><div data-p6-chart-theme data-p6-business-surface="commerce-cockpit" className="space-y-4">
   <p className="text-xs text-slate-600 dark:text-slate-300">{copy.sources} {number(opportunities.filter(r=>(r.currency??'EUR')!=='EUR').length)} {copy.excluded} {copy.appliesToAll}</p>
   {historical&&<p role="status" className="text-xs text-slate-500 dark:text-slate-400">{copy.historical}</p>}
@@ -72,7 +81,20 @@ export function P6CommerceCockpit({header,opportunities,organizations,truncated,
     {truncated&&<p>{copy.partialDetails}</p>}
     {model.hasMissingAmounts&&<p>{copy.partialMeasures}</p>}
   </P6CoverageNotice>}
-  {tab==='summary'&&<P6ChartGrid>
+  {tab==='summary'&&<div className="space-y-4"><P6DataTable label={copy.summaryRegister} rows={model.rows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-summary" exportConfig={{fileName:'p6one-opportunites-ouvertes'}} emptyTitle={copy.emptyPipeline} emptyDescription={copy.emptyPipelineDetail} columns={[
+   {key:'title',label:copy.opportunity,value:r=>r.title,filter:{kind:'text'}},
+   {key:'stage',label:copy.stage,value:r=>p6CommerceAnalysisStage(commercialStageLabel(r.stage),language),filter:{kind:'text'}},
+   {key:'amount',label:copy.amount,value:r=>r.amount,render:r=>euro(r.amount),filter:{kind:'number'}},
+   {key:'probability',label:copy.probability,value:r=>r.probability_percent,render:r=>percentage(r.probability_percent),filter:{kind:'number'}},
+   {key:'weighted',label:copy.weighted,value:r=>r.weighted,render:r=>euro(r.weighted),filter:{kind:'number'}},
+   {key:'targetDate',label:copy.targetDate,value:r=>r.target_date,render:r=>formatP6Date(r.target_date,{locale,fallback:copy.unavailable}),filter:{kind:'date'}},
+  ]}/><P6CommerceSummaryDetails metrics={metrics} canExport={canExport}/><P6DataTable label={copy.byOrganisation} rows={paretoRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-organizations" exportConfig={{fileName:'p6one-pipeline-organisations'}} columns={[
+   {key:'name',label:copy.organisation,value:r=>r.name,filter:{kind:'text'}},
+   {key:'count',label:analyticsCopy.opportunities,value:r=>r.count,filter:{kind:'number'}},
+   {key:'amount',label:analyticsCopy.pipeline,value:r=>r.amount,render:r=>euro(r.amount),filter:{kind:'number'}},
+   {key:'cumulative',label:copy.cumulative,value:r=>r.cumulativePercent,render:r=>percentage(r.cumulativePercent),filter:{kind:'number'}},
+  ]}/><P6EmptyState title={copy.noCycle} description={copy.noCycleHelp}/></div>}
+  {tab==='charts'&&<div className="space-y-4"><P6ChartGrid>
    <ProjectChartPanel title={copy.pipelineByStage} description={copy.pipelineByStageHelp} canExport={canExport} canCopy={canExport}
      exportConfig={{type:'bar',data:chartData,nameKey:'stage',series:[{key:'amount',label:copy.pipeline,color:p6ChartSeries.primary}],unit:' €',columnLabels:{stage:analyticsCopy.stage}}}>
      {chartData.some(row=>row.amount!==null)?<ResponsiveContainer width="100%" height="100%" minWidth={1}>
@@ -94,11 +116,8 @@ export function P6CommerceCockpit({header,opportunities,organizations,truncated,
        </BarChart>
      </ResponsiveContainer>:<P6EmptyState title={copy.emptyForecast} description={copy.emptyForecastDetail}/>}
    </ProjectChartPanel>
-  </P6ChartGrid>}
-  {tab==='analysis'&&<div className="space-y-4">
-   <P6CommerceAnalysis metrics={metrics} canExport={canExport} partialSource={truncated}
-     scopeLabel={`${organizationLabel} · ${number(metrics.openCount)} ${copy.openOpportunities}${search.trim()?` · ${copy.search} : ${search.trim()}`:""}${truncated?` · ${copy.partial}`:""}`}/>
-   <P6ChartGrid><ProjectChartPanel title={copy.pareto} description={copy.paretoHelp} canExport={canExport} canCopy={canExport}
+   </P6ChartGrid>
+   <P6CommerceCharts metrics={metrics} canExport={canExport} leading={<ProjectChartPanel title={copy.pareto} description={copy.paretoHelp} canExport={canExport} canCopy={canExport}
      exportConfig={{type:'bar',data:paretoRows.map(({name,amount,cumulativePercent})=>({name,amount,cumulativePercent})),nameKey:'name',series:[{key:'amount',label:copy.pipeline,color:p6ChartSeries.primary,unit:' €'},{key:'cumulativePercent',label:copy.cumulative,color:p6ChartSeries.secondary,unit:' %'}],columnLabels:{name:copy.organisation}}}>
      {model.pipeline!==null&&paretoRows.length?<ResponsiveContainer width="100%" height="100%" minWidth={1}>
        <ComposedChart margin={p6ChartMargins} data={paretoRows}>
@@ -110,21 +129,29 @@ export function P6CommerceCockpit({header,opportunities,organizations,truncated,
          <Line {...p6ChartMotion} yAxisId="percent" dataKey="cumulativePercent" name={copy.cumulative} stroke={p6ChartSeries.secondary}/>
        </ComposedChart>
      </ResponsiveContainer>:<P6EmptyState title={copy.emptyPareto} description={copy.emptyParetoDetail}/>}
-   </ProjectChartPanel></P6ChartGrid>
-   <P6DataTable label={copy.byOrganisation} rows={paretoRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-organizations"
-     exportConfig={{fileName:'p6one-pipeline-organisations'}} columns={[
-       {key:'name',label:copy.organisation,value:r=>r.name,filter:{kind:'text'}},
-       {key:'count',label:analyticsCopy.opportunities,value:r=>r.count,filter:{kind:'number'}},
-       {key:'amount',label:analyticsCopy.pipeline,value:r=>r.amount,render:r=>euro(r.amount),filter:{kind:'number'}},
-       {key:'cumulative',label:copy.cumulative,value:r=>r.cumulativePercent,render:r=>percentage(r.cumulativePercent),filter:{kind:'number'}},
-     ]}/>
-   <P6EmptyState title={copy.noCycle} description={copy.noCycleHelp}/>
+   </ProjectChartPanel>}/>
   </div>}
-  {tab==='alerts'&&<P6CardGrid>{([
-    [copy.missingDate,metrics.alerts.missingDate,copy.missingDateHelp],
-    [copy.missingOrganisation,metrics.alerts.missingClient,copy.missingOrganisationHelp],
-    [copy.missingAmount,metrics.alerts.missingRevenue,copy.missingAmountHelp],
-    [copy.missingProbability,metrics.alerts.missingProbability,copy.missingProbabilityHelp],
-  ] as const).map(([label,count,description])=><P6EntityCard key={label} title={label} description={description} badges={<P6SemanticBadge label={number(count)} tone={count?'warning':'neutral'}/>}/>)}</P6CardGrid>}
+  {tab==='analysis'&&<div className="space-y-4">
+   <P6CommerceAnalysis metrics={metrics} canExport={canExport} partialSource={truncated}
+     scopeLabel={`${organizationLabel} · ${number(metrics.openCount)} ${copy.openOpportunities}${search.trim()?` · ${copy.search} : ${search.trim()}`:""}${truncated?` · ${copy.partial}`:""}`}/>
+  </div>}
+  {tab==='alerts'&&<div className="space-y-4"><div className="grid gap-4 xl:grid-cols-2">{alertDefinitions.map(alert=>{
+   const incomplete=truncated||historical;
+   return <P6BusinessAlert key={alert.key} tone={alert.count?'warning':incomplete?'info':'resolved'} title={alert.title}
+    observed={alert.count?`${number(alert.count)} ${copy.openOpportunities}`:incomplete?copy.alertNoneReturned:copy.alertNoneObserved}
+    cause={alert.count?copy.alertCause:undefined} impact={alert.count?copy.alertImpact:undefined} source={copy.alertSource}
+    recommendation={alert.count?alert.recommendation:undefined}
+    action={alert.count?<P6Button variant="secondary" aria-pressed={issue===alert.key} onClick={()=>updateContext({issue:alert.key})}>{copy.reviewAlert}</P6Button>:undefined}/>;
+  })}</div>
+   <div className="flex justify-end"><P6Button variant="ghost" disabled={!issue} onClick={()=>updateContext({issue:''})}>{copy.clearAlert}</P6Button></div>
+   <P6DataTable label={issue?alertDefinitions.find(alert=>alert.key===issue)?.title??copy.alerts:copy.alerts} rows={issueRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-alerts" exportConfig={{fileName:'p6one-alertes-commerce'}} emptyTitle={copy.alerts} emptyDescription={copy.missingFields} columns={[
+    {key:'title',label:copy.opportunity,value:r=>r.title,filter:{kind:'text'}},
+    {key:'stage',label:copy.stage,value:r=>p6CommerceAnalysisStage(commercialStageLabel(r.stage),language),filter:{kind:'text'}},
+    {key:'amount',label:copy.amount,value:r=>r.amount,render:r=>euro(r.amount),filter:{kind:'number'}},
+    {key:'probability',label:copy.probability,value:r=>r.probability_percent,render:r=>percentage(r.probability_percent),filter:{kind:'number'}},
+    {key:'targetDate',label:copy.targetDate,value:r=>r.target_date,render:r=>formatP6Date(r.target_date,{locale,fallback:copy.unavailable}),filter:{kind:'date'}},
+   ]}/>
+   <P6CommerceOverdue metrics={metrics} canExport={canExport}/>
+  </div>}
  </div></P6PageShell>;
 }

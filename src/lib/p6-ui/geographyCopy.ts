@@ -1,6 +1,7 @@
 const fr = {
   world: 'Monde', continent: 'Continent', country: 'Pays', region: 'Région',
   navigation: 'Navigation géographique', allCountries: 'Tous les pays', allRegions: 'Toutes les régions',
+  countryList: 'Liste des pays', showCountries: 'Afficher les pays', hideCountries: 'Masquer les pays', countrySearch: 'Rechercher un pays', countrySort: 'Trier les pays', countrySortName: 'Nom', countrySortValue: 'Valeur décroissante', countryResults: 'pays affichés',
   currentPeriod: 'Période courante', volume: 'Volume', unavailable: 'Mesure indisponible', noData: 'Sans donnée',
   unknownCountry: 'Pays non reconnu', legend: 'Légende', measuredZero: 'Zéro mesuré', countryTotal: 'Total pays',
   table: 'Données de la carte', place: 'Zone géographique', status: 'État de la mesure', measured: 'Mesuré',
@@ -26,6 +27,7 @@ const fr = {
 const en: Record<keyof typeof fr, string> = {
   world: 'World', continent: 'Continent', country: 'Country', region: 'Region',
   navigation: 'Geographic navigation', allCountries: 'All countries', allRegions: 'All regions',
+  countryList: 'Country list', showCountries: 'Show countries', hideCountries: 'Hide countries', countrySearch: 'Search countries', countrySort: 'Sort countries', countrySortName: 'Name', countrySortValue: 'Highest value', countryResults: 'countries shown',
   currentPeriod: 'Current period', volume: 'Volume', unavailable: 'Measurement unavailable', noData: 'No data',
   unknownCountry: 'Unrecognised country', legend: 'Legend', measuredZero: 'Measured zero', countryTotal: 'Country total',
   table: 'Map data', place: 'Geographic area', status: 'Measurement status', measured: 'Measured',
