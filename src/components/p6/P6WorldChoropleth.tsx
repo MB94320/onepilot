@@ -6,8 +6,12 @@ import {
   ComposableMap,
   Geographies,
   Geography,
+  Graticule,
+  Marker,
+  Sphere,
   ZoomableGroup,
 } from "react-simple-maps";
+import {geoCentroid} from 'd3-geo';
 import world from "world-atlas/countries-110m.json";
 import {goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
 import franceRegions from "@/lib/p6-ui/data/france-regions-simplified.json";
@@ -37,6 +41,8 @@ import { p6RegionViewport } from "@/lib/p6-ui/regionViewport";
 import { useWorkspaceQuery } from "./useWorkspaceQuery";
 import { useP6SelectorLanguage } from "./p6SelectorLanguage";
 import { getP6GeographyCopy } from "@/lib/p6-ui/geographyCopy";
+import {formatP6MapMarker} from '@/lib/p6-ui/geographyLabels';
+import {P6GeographyReconciliation} from './P6GeographyReconciliation';
 
 type FranceRegionFeature=Readonly<{type:"Feature";properties:Readonly<{code:string;nom:string}>;geometry:unknown}>;
 const franceRegionFeatures=(franceRegions as Readonly<{features:readonly FranceRegionFeature[]}>).features;
@@ -128,6 +134,11 @@ export function P6WorldChoropleth({
   });
   const nationalMeasure = country ? byNumeric.get(country.numeric) : undefined;
   const showRegions = regionalScope && regionalFeatures.length > 0;
+  const regionMarkers = showRegions ? activeRegions.flatMap(region => {
+    const feature=featureByCode.get(region.code),value=region.measure?.value ?? region.measure?.knownValue;
+    if(!feature||value===undefined||!Number.isFinite(value))return [];
+    return [{code:region.code,coordinates:geoCentroid(feature as never) as [number,number],label:formatP6MapMarker(value,metricFormat,locale),partial:region.measure?.value===null}];
+  }) : [];
   const scale = p6QuantitativeScale(showRegions ? activeRegions.map(region => region.measure?.value ?? null) : scopedData.map(item => item.value), {counts:metricFormat.unit==='count'});
   const noMeasure = `var(--p6-map-no-data, ${scale.noData})`;
   const unavailable = 'var(--p6-map-unavailable, #94a3b8)';
@@ -269,10 +280,12 @@ export function P6WorldChoropleth({
                 key={`${scope.level}:${selectedContinent}:${selectedCountry}:${selectedRegion}`}
                 center={[activeView.center[0], activeView.center[1]]}
                 zoom={activeView.zoom}
-                onMoveEnd={({coordinates,zoom})=>{currentView.current={key:viewportKey,center:coordinates,zoom};}}
+                onMoveEnd={({coordinates,zoom})=>{const next={key:viewportKey,center:coordinates,zoom};currentView.current=next;setCommandedView(next);}}
                 minZoom={1}
                 maxZoom={28}
               >
+                <Sphere id="p6-world-sphere" fill="var(--p6-map-ocean, #f8fafc)" stroke="var(--p6-map-border, #94a3b8)" strokeWidth={0.45} vectorEffect="non-scaling-stroke" />
+                <Graticule fill="transparent" stroke="var(--p6-map-graticule, #cbd5e1)" strokeWidth={0.25} vectorEffect="non-scaling-stroke" />
                 <Geographies geography={world}>
                   {({ geographies }) => geographies.map((geography) => {
                     const numeric = String(geography.id).padStart(3, "0");
@@ -282,7 +295,7 @@ export function P6WorldChoropleth({
                     const selected = country && (scope.level === "country" || scope.level === "region") && country.alpha3 === scope.alpha3;
                     const interactive = Boolean(country && inScope && !regionalScope);
                     const label = describe(numeric);
-                    return <Geography key={geography.rsmKey} geography={geography} data-geography-code={country?.alpha3} tabIndex={interactive ? 0 : -1} role={interactive ? "button" : "img"} aria-label={label} onClick={interactive ? () => drill(numeric) : undefined} onKeyDown={interactive ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); drill(numeric); } } : undefined} onFocus={() => setFocused(numeric)} onBlur={() => setFocused(null)} onMouseEnter={() => setFocused(numeric)} onMouseLeave={() => setFocused(null)} fill={inScope && !showRegions ? fill(measure) : noMeasure} stroke={selected || focused === numeric ? "#4f46e5" : "#64748b"} strokeWidth={selected || focused === numeric ? 0.8 : 0.3} opacity={inScope ? 1 : 0.15} style={{ default: { outline: "none" }, hover: { outline: "none", cursor: interactive ? "pointer" : "default" }, pressed: { outline: "none" } }}><title>{label}</title></Geography>;
+                    return <Geography key={geography.rsmKey} geography={geography} data-geography-code={country?.alpha3} tabIndex={interactive ? 0 : -1} role={interactive ? "button" : "img"} aria-label={label} onClick={interactive ? () => drill(numeric) : undefined} onKeyDown={interactive ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); drill(numeric); } } : undefined} onFocus={() => setFocused(numeric)} onBlur={() => setFocused(null)} onMouseEnter={() => setFocused(numeric)} onMouseLeave={() => setFocused(null)} fill={inScope && !showRegions ? fill(measure) : noMeasure} stroke={selected || focused === numeric ? "#4f46e5" : "#64748b"} strokeWidth={selected || focused === numeric ? 1.25 : 0.35} vectorEffect="non-scaling-stroke" opacity={inScope ? 1 : 0.15} style={{ default: { outline: "none" }, hover: { outline: "none", cursor: interactive ? "pointer" : "default" }, pressed: { outline: "none" } }}><title>{label}</title></Geography>;
                   })}
                 </Geographies>
                 {regionalGeometry && <Geographies geography={regionalGeometry}>{({geographies}) => geographies.map(geography => {
@@ -294,14 +307,18 @@ export function P6WorldChoropleth({
                   const focusedRegion = focused === `region:${code}`;
                   const inRegionScope = !selectedRegion || selected;
                   const label = describeRegion(code);
-                  return <Geography key={`${selectedCountry}-${geography.rsmKey}`} geography={geography} data-region-code={code} data-region-value={region.measure?.value ?? "NO_DATA"} tabIndex={0} role="button" aria-label={label} onClick={() => drillRegion(feature)} onKeyDown={event => {if(event.key === "Enter" || event.key === " "){event.preventDefault();drillRegion(feature);}}} onFocus={() => setFocused(`region:${code}`)} onBlur={() => setFocused(null)} onMouseEnter={() => setFocused(`region:${code}`)} onMouseLeave={() => setFocused(null)} fill={fill(region.measure)} stroke={selected || focusedRegion ? "#312e81" : "#64748b"} strokeWidth={(selected || focusedRegion ? 1.8 : 0.8) / viewport.zoom} opacity={inRegionScope ? 1 : 0.25} style={{default:{outline:"none"},hover:{outline:"none",cursor:"pointer"},pressed:{outline:"none"}}}><title>{label}</title></Geography>;
+                  return <Geography key={`${selectedCountry}-${geography.rsmKey}`} geography={geography} data-region-code={code} data-region-value={region.measure?.value ?? "NO_DATA"} data-region-state={p6GeographicValueState(region.measure)} tabIndex={0} role="button" aria-pressed={selected} aria-label={label} onClick={() => drillRegion(feature)} onKeyDown={event => {if(event.key === "Enter" || event.key === " "){event.preventDefault();drillRegion(feature);}}} onFocus={() => setFocused(`region:${code}`)} onBlur={() => setFocused(null)} onMouseEnter={() => setFocused(`region:${code}`)} onMouseLeave={() => setFocused(null)} fill={fill(region.measure)} stroke={selected || focusedRegion ? "#312e81" : "#64748b"} strokeWidth={selected || focusedRegion ? 1.5 : 0.45} vectorEffect="non-scaling-stroke" opacity={inRegionScope ? 1 : 0.25} style={{default:{outline:"none"},hover:{outline:"none",cursor:"pointer"},pressed:{outline:"none"}}}><title>{label}</title></Geography>;
                 })}</Geographies>}
+                {regionMarkers.map(marker=><Marker key={`label-${marker.code}`} coordinates={marker.coordinates} pointerEvents="none" aria-hidden>
+                  <text textAnchor="middle" dominantBaseline="central" fontSize={Math.max(0.7,10/activeView.zoom)} fontWeight={700} fill="var(--p6-map-label, #0f172a)" stroke="var(--p6-map-label-halo, #ffffff)" strokeWidth={Math.max(0.2,2.6/activeView.zoom)} paintOrder="stroke" strokeLinejoin="round">{marker.label}{marker.partial?'*':''}</text>
+                </Marker>)}
               </ZoomableGroup>
             </ComposableMap>
           </div>
         )}
         {!data.countries.length && <p role="status" className="text-xs font-medium">{copy.mapEmpty}</p>}
         {country && <p data-p6-map-national-total className="text-sm font-medium">{copy.countryTotal} · {describeMeasure(nationalName, nationalMeasure)}</p>}
+        {country && <P6GeographyReconciliation language={language==='EN'?'EN':'FR'} national={nationalMeasure?.count ?? null} regional={regions.mappedCount} unknown={regions.unmatchedCount} />}
         <p aria-live="polite" className="min-h-4 text-xs">{focused?.startsWith("region:") ? describeRegion(focused.slice(7)) : focused && !regionalScope ? describe(focused) : regionalScope ? showRegions ? regionalSummary : regionalQuery.isFetching ? copy.regionalLoading : copy.regionalUnavailable : copy.mapKeyboard}</p>
         <div data-p6-copy-legend className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]" aria-label={`${copy.legend} — ${metricLabel}`}>
           <span className="flex items-center gap-1"><i className="h-3 w-3 border border-slate-500" style={{backgroundColor:noMeasure}} aria-hidden/>{copy.noData}</span>
