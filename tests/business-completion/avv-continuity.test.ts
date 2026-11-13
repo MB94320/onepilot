@@ -143,12 +143,17 @@ test('the client reads all linked opportunities only after tenant-scoped Commerc
 test('exact opportunity details do not require AVV and never open without Commerce READ or a visible record',async()=>{
  const {response,body,calls}=await runAvvRead({readOpportunity:true,dossierAllowed:false});
  assert.equal(response.status,200);
- assert.deepEqual(body,{id,code:'AST-OPP-041',title:'Linked opportunity',description:'Scope',linkedPartyId:partyId});
+ assert.deepEqual(body,{id,code:'AST-OPP-041',title:'Linked opportunity',description:'Scope',linkedPartyId:partyId,linkedProjectId:projectId});
  assert.deepEqual(calls.slice(0,6),[
   ['p6one_authorize',{p_organization_id:tenantId,p_module_key:'commerce',p_permission_key:'READ'}],
   ['from','commercial_opportunities'],['select','id,code,title,description,third_party_id'],['eq','organization_id',tenantId],['eq','id',id],['neq','status','ARCHIVED'],
  ]);
  assert.ok(!calls.some(call=>call[0]==='p6_avv_detail'));
+ for(const options of [{entitled:false},{readAllowed:false},{ambiguous:true}]){
+  const result=await runAvvRead({readOpportunity:true,...options});
+  assert.equal(result.response.status,200);
+  assert.equal(result.body.linkedProjectId,null);
+ }
  assert.equal((await runAvvRead({readOpportunity:true,partyAllowed:false})).response.status,403);
  assert.equal((await runAvvRead({readOpportunity:true,opportunityVisible:false})).response.status,403);
 });

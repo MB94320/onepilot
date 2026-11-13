@@ -32,6 +32,8 @@ import { financePeriodActualCost, financeProjectHref, summarizeFinancePeriods } 
 import { projectDocumentCatalogueHref } from "@/lib/business/documentContextLinks";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
 import {readProjectDetailContext,projectDetailQuery} from '@/lib/projects/projectDetailNavigation';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
 import { p6ChartColors as colors } from "@/lib/p6-ui/chartStyle";
@@ -907,6 +909,7 @@ export default function ProjectDetailPage({
   const { orgId, id } = use(params);
   const router = useRouter();
   const { active, allowedModules } = useP6Tenant();
+  const english=useP6SelectorLanguage()==='EN';
   const [, setPdfScopes] = useState<ProjectPdfScopes>({});
   const searchParams=useSearchParams();
   const context=readProjectDetailContext(searchParams,initialTab),tab:TabKey=context.view;
@@ -954,6 +957,7 @@ export default function ProjectDetailPage({
     ? projectDocumentCatalogueHref(orgId)
     : null;
   const sourceOpportunityId = allowedModules.includes("commerce") ? projectOpportunityId(project) : null;
+  const sourceOpportunityHref=active&&(active.id===orgId||active.slug===orgId)?commerceOpportunityHref(orgId,sourceOpportunityId):null;
   const handoverOrderId = allowedModules.includes("commerce") ? projectHandoverOrderId(project) : null;
   const assistantReference = active?.id === data.organization.id
     && allowedModules.includes("projects") && allowedModules.includes("documents")
@@ -1426,6 +1430,9 @@ export default function ProjectDetailPage({
           title="Identité et gouvernance"
           description="Données contractuelles, rattachement Commerce et responsabilités du projet."
           right={<>
+            {sourceOpportunityHref&&<Link className={goldenSecondaryButtonClassName} href={sourceOpportunityHref} prefetch={false}>
+              {english?'Open source opportunity':'Ouvrir l’opportunité source'}
+            </Link>}
             {sourceOpportunityId && <Link className={goldenSecondaryButtonClassName}
               href={`/${encodeURIComponent(orgId)}/commerce/workflow?avvOpportunityId=${encodeURIComponent(sourceOpportunityId)}`}>
               Ouvrir le dossier AVV source

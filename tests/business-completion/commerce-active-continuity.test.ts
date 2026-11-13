@@ -61,6 +61,11 @@ test('the exact opportunity drawer can open independently of the AVV capability 
  assert.match(detail,/opportunityDetail=\$\{encodeURIComponent\(opportunityId\)\}/);
  assert.match(detail,/canOpenAvv\?commerceAvvHref\(orgId,data\?\.id\):null/);
  assert.match(detail,/commercePartyHref\(orgId,data\?\.linkedPartyId\)/);
+ assert.match(detail,/avvProjectHref\(orgId,data\?\.linkedProjectId,active,allowedModules\)/);
+ assert.match(detail,/projectHref&&<Link href=\{projectHref\}/);
+ const projectDetail=read('src/components/projects/ProjectDetailPage.tsx');
+ assert.match(projectDetail,/commerceOpportunityHref\(orgId,sourceOpportunityId\)/);
+ assert.match(projectDetail,/sourceOpportunityHref&&<Link[^>]+href=\{sourceOpportunityHref\}/);
 });
 
 test('AVV drawer localizes operation types, save refusals, tables and number/date presentation',()=>{

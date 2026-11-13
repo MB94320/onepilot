@@ -13,11 +13,22 @@ import {commerceRecordId,type CommercePartyOpportunity,type CommerceOpportunityD
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 const headers={'Cache-Control':'private, no-store'};
 async function context(orgId:string){const ctx=await getUiContext(orgId);const tenant=ctx?.tenants.find(t=>t.id===orgId||t.slug===orgId);if(!ctx||!tenant)throw new Error('TENANT_DENIED');return {ctx,tenant,db:await createClient()};}
+async function readLinkedProject({db,tenant,ctx}:Awaited<ReturnType<typeof context>>,opportunityId:string,signal:AbortSignal){
+ if(!ctx.allowedModules.includes('projects'))return null;
+ const project=await db.from('project_projects').select('id').eq('organization_id',tenant.id)
+  .eq('opportunity_id',opportunityId).eq('source_type','opportunity').is('archived_at',null)
+  .abortSignal(signal).maybeSingle();
+ if(project.error||!project.data)return null;
+ try{
+  await requireOrganizationAccess({orgId:tenant.id,...PILOT_ROUTE_POLICIES.projectDetail,resource:{type:'project',id:project.data.id},allowPlatformSuperadmin:false,requireMembership:true});
+  return project.data.id;
+ }catch{return null;}
+}
 function failure(message:string){if(message==='DOCUMENT_REGISTER_UNAVAILABLE')return NextResponse.json({error:message,message:'Le registre a changé pendant la recherche ou la source est indisponible. Relancez la lecture.'},{status:503,headers});const errors={...businessErrors,...ptfBusinessErrors,...ptfClientErrors,...avvErrors,...postMortemErrors};const code=Object.keys(errors).find(k=>message.includes(k));return NextResponse.json({error:code??'BACKEND_UNAVAILABLE',message:code?errors[code]:'Le service métier attendu n’est pas disponible. Aucun enregistrement n’a été confirmé.'},{status:code&&['TENANT_DENIED','ROLE_DENIED','GRANT_DENIED','ENTITLEMENT_DENIED'].includes(code)?403:code?400:503,headers});}
 export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}){
  try{
   const {orgId}=await params;
-  const {ctx,tenant,db}=await context(orgId);
+  const scope=await context(orgId),{ctx,tenant,db}=scope;
   const searchParams=new URL(request.url).searchParams;
   const moduleKey=searchParams.get('module');
   const offset=Number(searchParams.get('offset')??0);
@@ -53,7 +64,8 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
     if(!row)throw Error('TENANT_DENIED');
     const linkedPartyId=commerceRecordId(row.third_party_id);
     const party=linkedPartyId?await db.from('external_organizations').select('id').eq('organization_id',tenant.id).eq('id',linkedPartyId).neq('status','ARCHIVED').abortSignal(signal).maybeSingle():null;
-    const detail:CommerceOpportunityDetail={id:row.id,code:row.code,title:row.title,description:row.description,linkedPartyId:party&&!party.error?party.data?.id??null:null};
+    const linkedProjectId=await readLinkedProject(scope,opportunityDetailId,signal);
+    const detail:CommerceOpportunityDetail={id:row.id,code:row.code,title:row.title,description:row.description,linkedPartyId:party&&!party.error?party.data?.id??null:null,linkedProjectId};
     return NextResponse.json(detail,{headers});
    }
    const party=await db.from('external_organizations').select('id').eq('organization_id',tenant.id).eq('id',partyId).neq('status','ARCHIVED').abortSignal(signal).maybeSingle();
@@ -69,18 +81,7 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   const r=avvOpportunityId?await db.rpc('p6_avv_detail' as never,{p_tenant:tenant.id,p_opportunity:avvOpportunityId} as never):ptfQuoteId?await db.rpc('p6_ptf_detail' as never,{p_tenant:tenant.id,p_quote:ptfQuoteId,p_offset:offset} as never):orderId?await db.rpc('p6_order_detail' as never,{p_tenant:tenant.id,p_order:orderId,p_offset:offset} as never):quoteId?await db.rpc('p6_costing_detail' as never,{p_tenant:tenant.id,p_quote:quoteId,p_offset:offset} as never):await db.rpc('p6_business_read' as never,{p_tenant:tenant.id,p_module:moduleKey,p_offset:offset} as never);
   if(r.error)throw Error(r.error.message);
   if(avvOpportunityId&&r.data&&typeof r.data==='object'&&!Array.isArray(r.data)){
-   let linkedProjectId:string|null=null;
-   if(ctx.allowedModules.includes('projects')){
-    const project=await db.from('project_projects').select('id').eq('organization_id',tenant.id)
-     .eq('opportunity_id',avvOpportunityId).eq('source_type','opportunity').is('archived_at',null)
-     .abortSignal(request.signal).maybeSingle();
-    if(!project.error&&project.data){
-     try{
-      await requireOrganizationAccess({orgId:tenant.id,...PILOT_ROUTE_POLICIES.projectDetail,resource:{type:'project',id:project.data.id},allowPlatformSuperadmin:false,requireMembership:true});
-      linkedProjectId=project.data.id;
-     }catch{/* The optional link must fail closed without blocking the authorized AVV dossier. */}
-    }
-   }
+   const linkedProjectId=await readLinkedProject(scope,avvOpportunityId,request.signal);
    const opportunity=await db.from('commercial_opportunities').select('third_party_id').eq('organization_id',tenant.id).eq('id',avvOpportunityId).abortSignal(request.signal).maybeSingle();
    const partyId=opportunity.error?null:commerceRecordId((opportunity.data as unknown as {third_party_id?:unknown}|null)?.third_party_id);
    const party=partyId?await db.from('external_organizations').select('id').eq('organization_id',tenant.id).eq('id',partyId).neq('status','ARCHIVED').abortSignal(request.signal).maybeSingle():null;

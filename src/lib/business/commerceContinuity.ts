@@ -12,7 +12,7 @@ export function commercePartyHref(orgId:string,partyId:unknown){
 }
 
 export type CommercePartyOpportunity={id:string;code:string;title:string};
-export type CommerceOpportunityDetail=CommercePartyOpportunity&{description:string|null;linkedPartyId:string|null};
+export type CommerceOpportunityDetail=CommercePartyOpportunity&{description:string|null;linkedPartyId:string|null;linkedProjectId:string|null};
 
 export function commerceOpportunityHref(orgId:string,opportunityId:unknown){
  const id=commerceRecordId(opportunityId);
