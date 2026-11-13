@@ -49,6 +49,45 @@ export const financeCollectionsCopy = {
  },
 } as const;
 
+export const financeCashCopy = {
+ FR: {
+  page:{title:'Trésorerie',subtitle:'Règlements, sorties calculées et rapprochement des périodes financières.',singular:'flux'},
+  collected:'Encaissements',outflow:'Sorties calculées',net:'Flux net indicatif',
+  collectedDescription:'Règlements enregistrés sur les périodes filtrées.',
+  outflowDescription:'Valeur calculée dans le registre des périodes financières.',
+  netDescription:'Règlements enregistrés moins sorties calculées.',
+  outstandingDescription:'Solde des factures ouvertes.',
+  status:{unavailable:'Flux indisponible',deficit:'Déficit indicatif',surplus:'Excédent indicatif',balanced:'Équilibre indicatif'},
+  chart:'Encaissements et sorties calculées',trend:'Flux net indicatif par mois',
+  provenance:'Source des sorties calculées',
+  method:'Le registre historique additionne le coût réel, les achats et les frais. Lorsque les achats et frais sont déjà inclus dans le coût réel, ce calcul peut les compter deux fois.',
+  impact:'Le flux net est un indicateur de rapprochement. Vérifiez les sorties avec les paiements et les justificatifs de la période.',
+  alerts:'Contrôles de trésorerie',reconcile:'Sorties à rapprocher',
+  flagged:(count:number)=>count===1?'1 période cumule le coût réel et sa ventilation complète.':count+' périodes cumulent le coût réel et leur ventilation complète.',
+  review:'Voir les périodes à rapprocher',back:'Revenir aux contrôles',
+  detail:'Trésorerie — détail opérationnel',edit:'Modifier la période',loading:'Chargement de la Trésorerie…',loadError:'Impossible de charger la Trésorerie',
+  actions:{view:'Voir la période',edit:'Modifier la période',archive:'Archiver la période',restore:'Réactiver la période'},
+ },
+ EN: {
+  page:{title:'Cash management',subtitle:'Receipts, calculated outflows and reconciliation of financial periods.',singular:'cash flow'},
+  collected:'Receipts',outflow:'Calculated outflows',net:'Indicative net cash flow',
+  collectedDescription:'Payments recorded for the filtered periods.',
+  outflowDescription:'Calculated value from the financial period register.',
+  netDescription:'Recorded receipts less calculated outflows.',
+  outstandingDescription:'Balance of open invoices.',
+  status:{unavailable:'Cash flow unavailable',deficit:'Indicative deficit',surplus:'Indicative surplus',balanced:'Indicative balance'},
+  chart:'Receipts and calculated outflows',trend:'Indicative monthly net cash flow',
+  provenance:'Source of calculated outflows',
+  method:'The historical register adds actual cost, purchases and expenses. When actual cost already includes purchases and expenses, this calculation can count them twice.',
+  impact:'Use net cash flow for reconciliation. Check calculated outflows against payments and supporting records for the period.',
+  alerts:'Cash management checks',reconcile:'Outflows to reconcile',
+  flagged:(count:number)=>count===1?'1 period adds actual cost and its full breakdown.':count+' periods add actual cost and their full breakdown.',
+  review:'View periods to reconcile',back:'Back to checks',
+  detail:'Cash management — operational detail',edit:'Edit period',loading:'Loading Cash management…',loadError:'Unable to load Cash management',
+  actions:{view:'View period',edit:'Edit period',archive:'Archive period',restore:'Restore period'},
+ },
+} as const;
+
 export function getFinanceCollectionsCopy(language:'FR'|'EN') {
  return financeCollectionsCopy[language];
 }

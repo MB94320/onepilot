@@ -82,6 +82,20 @@ function cashAmount(cents: number|null) {
  return cents !== null && Number.isSafeInteger(cents) ? cents / 100 : null;
 }
 
+export function financePeriodNetCash(row: FinancePeriod) {
+ return cashAmount(difference(cashCents(asAmount(row.collected_amount)),cashCents(financePeriodCashOutflow(row))));
+}
+
+/** Detect the historical formula when a recorded total is also fully itemized. */
+export function financeCashOutflowNeedsReconciliation(row: FinancePeriod) {
+ const total = cashCents(financePeriodActualCost(row));
+ const purchases = cashCents(asAmount(row.purchase_amount));
+ const expenses = cashCents(asAmount(row.expense_amount));
+ const outflow = cashCents(financePeriodCashOutflow(row));
+ return total !== null && total > 0 && purchases !== null && expenses !== null &&
+  purchases + expenses === total && outflow === total + purchases + expenses;
+}
+
 export function financeReceivable(row: FinancePeriod) {
  const dueDate = financeDate(row.invoice_due_date);
  if (row.collection_status === 'collected' || row.collection_status === 'written_off') return {outstanding:0,dueDate};

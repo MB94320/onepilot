@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, financeProjectHref, readFinanceProjectScope, financeReceivable, financeReceivableStatus, financeReceivableAlertMatches} from '../../src/lib/business/financePeriods.ts';
+import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, financeProjectHref, readFinanceProjectScope, financeReceivable, financeReceivableStatus, financeReceivableAlertMatches,financePeriodNetCash,financeCashOutflowNeedsReconciliation} from '../../src/lib/business/financePeriods.ts';
 
 test('finance consolidates the supplied scope and keeps the billing and production forecasts separate',()=>{
  const atlas={period_start:'2026-10-01',production_amount:900,actual_cost:900,invoiced_amount:300,collected_amount:50,
@@ -47,6 +47,16 @@ test('cash balances in cents agree across monthly and total scopes',()=>{
  const incomplete=summarizeFinancePeriods([...rows,{period_start:'2026-10-01',collected_amount:0,cash_outflow_amount:null}]);
  assert.equal(incomplete.net,null);
  assert.deepEqual(incomplete.months.map(month=>month.net),[null,0.01,-0.01]);
+});
+
+test('cash reconciliation detects the historical total plus its full breakdown without replacing the value',()=>{
+ const atlas={actual_cost:98000,purchase_amount:61000,expense_amount:37000,cash_outflow_amount:196000,collected_amount:84000};
+ assert.equal(financeCashOutflowNeedsReconciliation(atlas),true);
+ assert.equal(financeCashOutflowNeedsReconciliation({...atlas,cash_outflow_amount:98000}),false);
+ assert.equal(financeCashOutflowNeedsReconciliation({...atlas,purchase_amount:null}),false);
+ assert.equal(financePeriodNetCash(atlas),-112000);
+ assert.equal(financePeriodNetCash({collected_amount:0.29,cash_outflow_amount:0.30}),-0.01);
+ assert.equal(financePeriodNetCash({collected_amount:0,cash_outflow_amount:null}),null);
 });
 
 test('finance requires server confirmation and preserves conflicts',()=>{
