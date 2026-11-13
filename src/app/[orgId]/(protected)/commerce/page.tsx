@@ -4,6 +4,7 @@ import {createClient} from '@/lib/supabase/server';
 import {getUiContext} from '@/lib/server/auth/uiContext';
 import {P6CommerceCockpit,P6CommerceCockpitUnavailable} from '@/components/p6/P6CommerceCockpit';
 import {P6CommerceCockpitHeader} from '@/components/p6/P6CommerceCockpitHeader';
+import {CommerceExportPolicy} from '@/components/commerce/CommerceExportPolicy';
 import type {CommercialOpportunityMetric,CommercialOrganizationMetric} from '@/lib/business/commerceMetrics';
 export default async function CommerceOverviewPage({params}:{params:Promise<{orgId:string}>}) {
  const {orgId}=await params;const context=await getUiContext(orgId);
@@ -22,9 +23,10 @@ export default async function CommerceOverviewPage({params}:{params:Promise<{org
  const header=<P6CommerceCockpitHeader organisation={organization.name} orgId={orgId}/>;
  const coverage=[commerceReadCoverage(opportunitiesResult),commerceReadCoverage(organizationsResult)];
  if(coverage.includes('unavailable'))return <P6CommerceCockpitUnavailable reason="source" orgId={orgId} header={header}/>;
- return <P6CommerceCockpit header={header} organizationLabel={organization.name}
+ const canExport=!exportDecision.error&&exportDecision.data===true;
+ return <CommerceExportPolicy orgId={organization.id} allowed={canExport}><P6CommerceCockpit header={header} organizationLabel={organization.name}
   opportunities={(opportunitiesResult.data??[]) as unknown as CommercialOpportunityMetric[]}
   organizations={(organizationsResult.data??[]) as unknown as CommercialOrganizationMetric[]}
   truncated={coverage.includes('partial')} historical={opportunitiesResult.readModel==='legacy'}
-  canExport={!exportDecision.error&&exportDecision.data===true}/>;
+  canExport={canExport}/></CommerceExportPolicy>;
 }

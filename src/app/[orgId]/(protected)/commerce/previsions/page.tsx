@@ -1,6 +1,7 @@
 import {readCompatibleCommerceCockpit,commerceForecastColumns,commerceReadCoverage} from '@/lib/business/commerceReadCompatibility';
 import {redirect} from 'next/navigation';
 import CommercialForecastPage, { CommercialForecastUnavailable } from '@/components/commerce/CommercialForecastPage';
+import {CommerceExportPolicy} from '@/components/commerce/CommerceExportPolicy';
 import {createClient} from '@/lib/supabase/server';
 import {getUiContext} from '@/lib/server/auth/uiContext';
 import type {CommercialOpportunityMetric,CommercialOrganizationMetric} from '@/lib/business/commerceMetrics';
@@ -19,7 +20,8 @@ export default async function ForecastPage({params}:{params:Promise<{orgId:strin
  ]);
  const coverage=[commerceReadCoverage(opportunities),commerceReadCoverage(organizations)];
  if(coverage.includes('unavailable'))return <CommercialForecastUnavailable orgId={orgId} reason="source"/>;
- return <CommercialForecastPage orgId={orgId} opportunities={opportunities.data??[]}
+ const canExport=!exportDecision.error&&exportDecision.data===true;
+ return <CommerceExportPolicy orgId={tenantId} allowed={canExport}><CommercialForecastPage orgId={orgId} opportunities={opportunities.data??[]}
    organizations={(organizations.data??[]) as unknown as CommercialOrganizationMetric[]} truncated={coverage.includes('partial')}
-   legacy={opportunities.readModel==='legacy'} canExport={!exportDecision.error&&exportDecision.data===true}/>;
+   legacy={opportunities.readModel==='legacy'} canExport={canExport}/></CommerceExportPolicy>;
 }

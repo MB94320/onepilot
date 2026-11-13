@@ -5,6 +5,8 @@ import { getCommercialForecastCopy } from "../../src/components/commerce/commerc
 import { commercialForecast, type ForecastOpportunity } from "../../src/lib/business/commercialForecast.ts";
 import { p6CommerceAnalysisStage } from "../../src/lib/p6-ui/commerceAnalysisCopy.ts";
 import { getP6CommerceCockpitCopy } from "../../src/lib/p6-ui/commerceCockpitCopy.ts";
+import { commerceExportAuthority, requestCommerceExportAuthority } from "../../src/lib/business/commerceExportAuthority.ts";
+import { authorizeP6Copy, authorizeP6Export } from "../../src/lib/p6-ui/exportAuthorization.ts";
 
 const opportunity = (id: string, fields: Partial<ForecastOpportunity> = {}): ForecastOpportunity => ({
   id,
@@ -79,7 +81,8 @@ test("active forecast route keeps tenant reads and validates export permission i
   assert.match(route, /getUiContext\(orgId\)/);
   assert.match(route, /allowedModules.includes\('commerce'\)/);
   assert.match(route, /p_organization_id:tenantId,p_module_key:'commerce',p_permission_key:'EXPORT'/);
-  assert.match(route, /canExport=\{!exportDecision.error&&exportDecision.data===true\}/);
+  assert.match(route, /const canExport=!exportDecision.error&&exportDecision.data===true/);
+  assert.match(route, /<CommerceExportPolicy orgId=\{tenantId\} allowed=\{canExport\}>/);
   assert.equal([...page.matchAll(/canExport=\{canExport\} canCopy=\{canExport\}/g)].length, 2);
   assert.match(page, /encodeURIComponent\(orgId\)\}\/commerce\/workflow/);
 });
@@ -97,10 +100,70 @@ test("cockpit localizes workflow and unavailable states and applies tenant expor
   const analysis = readFileSync("src/components/p6/P6CommerceAnalysis.tsx", "utf8");
   const map = readFileSync("src/components/p6/P6CommerceChoropleth.tsx", "utf8");
   assert.match(route, /p_organization_id:organization.id,p_module_key:'commerce',p_permission_key:'EXPORT'/);
-  assert.match(route, /canExport=\{!exportDecision.error&&exportDecision.data===true\}/);
+  assert.match(route, /const canExport=!exportDecision.error&&exportDecision.data===true/);
+  assert.match(route, /<CommerceExportPolicy orgId=\{organization.id\} allowed=\{canExport\}>/);
   assert.match(cockpit, /commercialForecast\(visible,organizations\)/);
   assert.equal([...cockpit.matchAll(/canExport=\{canExport\} canCopy=\{canExport\}/g)].length, 4);
   assert.equal([...analysis.matchAll(/canExport=\{canExport\} canCopy=\{canExport\}/g)].length, 4);
   assert.match(analysis, /<P6CommerceChoropleth[^>]+canExport=\{canExport\}/);
   assert.match(map, /<P6WorldChoropleth[\s\S]+canExport=\{canExport\}/);
+});
+
+test("Commerce EXPORT verifies canonical tenant and READ before asking for the current EXPORT decision", async () => {
+  const tenant = { id: "canonical", slug: "asteria" };
+  const decisionCalls: string[] = [];
+  const decide = async (organizationId: string) => {
+    decisionCalls.push(organizationId);
+    return { data: true, error: null };
+  };
+  await assert.rejects(commerceExportAuthority("asteria", { context: async () => null, decide }), /AUTH_REQUIRED/);
+  await assert.rejects(commerceExportAuthority("nexa", { context: async () => ({ tenants: [tenant], allowedModules: ["commerce"] }), decide }), /COMMERCE_READ_DENIED/);
+  await assert.rejects(commerceExportAuthority("asteria", { context: async () => ({ tenants: [tenant], allowedModules: ["documents"] }), decide }), /COMMERCE_READ_DENIED/);
+  assert.deepEqual(decisionCalls, []);
+
+  const context = async (reference: string) => {
+    assert.equal(reference, "asteria");
+    return { tenants: [tenant], allowedModules: ["commerce"] };
+  };
+  assert.deepEqual(await commerceExportAuthority("asteria", { context, decide }), { canRead: true, canExport: true });
+  assert.deepEqual(decisionCalls, ["canonical"]);
+  await assert.rejects(commerceExportAuthority("asteria", { context, decide: async () => ({ data: false, error: null }) }), /COMMERCE_EXPORT_DENIED/);
+  await assert.rejects(commerceExportAuthority("asteria", { context, decide: async () => ({ data: true, error: Error("database unavailable") }) }), /COMMERCE_AUTHORITY_UNAVAILABLE/);
+  await assert.rejects(commerceExportAuthority("asteria", { context, decide: async () => ({ data: "true", error: null }) }), /COMMERCE_AUTHORITY_UNAVAILABLE/);
+});
+
+test("Commerce copy and export independently recheck at click time and fail closed on stale authority", async () => {
+  let allowed = true;
+  let requests = 0;
+  const request: typeof fetch = async (input, options) => {
+    assert.equal(input, "/api/organizations/tenant%20ref/commerce/export-authority");
+    assert.equal(options?.cache, "no-store");
+    assert.equal(options?.credentials, "same-origin");
+    requests++;
+    return allowed
+      ? Response.json({ canRead: true, canExport: true })
+      : Response.json({ canExport: false }, { status: 403 });
+  };
+  const policy = { allowed: true, authorize: () => requestCommerceExportAuthority("tenant ref", request) };
+  await authorizeP6Export(policy);
+  allowed = false;
+  await assert.rejects(authorizeP6Copy(policy), /Export non autorisé/);
+  await assert.rejects(authorizeP6Export(policy), /Export non autorisé/);
+  assert.equal(requests, 3);
+  await assert.rejects(authorizeP6Export({ ...policy, allowed: false }), /Export non autorisé/);
+  assert.equal(requests, 3);
+  await assert.rejects(requestCommerceExportAuthority("asteria", async () => Response.json({ canRead: true, canExport: "true" })), /Vérification des droits indisponible/);
+  await assert.rejects(requestCommerceExportAuthority("asteria", async () => new Response("html")), /Vérification des droits indisponible/);
+  await assert.rejects(requestCommerceExportAuthority("asteria", async () => Response.json({}, { status: 401 })), /Connexion requise/);
+});
+
+test("Commerce authority route wires an uncached session decision and emits no business payload", () => {
+  const route = readFileSync("src/app/api/organizations/[orgId]/commerce/export-authority/route.ts", "utf8");
+  const provider = readFileSync("src/components/commerce/CommerceExportPolicy.tsx", "utf8");
+  assert.match(route, /"Cache-Control": "private, no-store", Vary: "Cookie"/);
+  assert.match(route, /context: getUiContext/);
+  assert.match(route, /p_organization_id: organizationId,\s+p_module_key: "commerce",\s+p_permission_key: "EXPORT"/);
+  assert.match(route, /NextResponse.json\(\{ canExport: false \}, \{ status, headers \}\)/);
+  assert.doesNotMatch(route, /\.from\(|export async function POST/);
+  assert.match(provider, /P6ExportPolicyProvider value=\{\{ allowed, authorize: \(\) => requestCommerceExportAuthority\(orgId\) \}\}/);
 });
