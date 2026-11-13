@@ -31,7 +31,12 @@ export default function ProjectAuditArrow({ themes, questions, audits, responses
   const auditHref=canOpenQuality&&scopedProjectId&&latestId&&!auditDenied?auditRecordHref(orgId,latestId,undefined,undefined,scopedProjectId,true):null;
   const auditAction=auditHref&&<Link href={auditHref} prefetch={false} className={goldenSecondaryButtonClassName}>{english?'Open audit':'Ouvrir l’audit'}<ArrowRight size={16} aria-hidden/></Link>;
   const actionsBar=(auditAction||registerAction)&&<nav aria-label={english?'Project audit navigation':'Navigation Audit du projet'} className="flex flex-wrap justify-center gap-2">{auditAction}{registerAction}</nav>;
-  if(latestId&&canOpenQuality&&(query.isPending||query.error))return <P6EmptyState title={query.isPending?(english?'Loading the audit':'Chargement de l’audit'):(english?'Audit details unavailable':'Détail de l’audit indisponible')} description={query.isPending?(english?'Reading the recorded version and its answers.':'Lecture de la version figée et de ses réponses.'):(english?'The detailed audit could not be read.':'La lecture détaillée de l’audit a échoué.')} action={actionsBar}/>;
+  if(!canOpenQuality)return null;
+  if(latestId&&(query.isPending||query.error)){
+   const status=<P6EmptyState title={query.isPending?(english?'Loading the audit':'Chargement de l’audit'):(english?'Audit details unavailable':'Détail de l’audit indisponible')} description={query.isPending?(english?'Reading the recorded version and its answers.':'Lecture de la version figée et de ses réponses.'):(english?'The detailed audit could not be read.':'La lecture détaillée de l’audit a échoué.')} action={actionsBar}/>;
+   return query.error?.message==='503'?<AuditComplianceArrow scores={{}} context={status} referenceOnly/>:status;
+  }
+  if(!latestId)return <AuditComplianceArrow scores={{}} referenceOnly referenceDescription={english?'No audit is available in this project scope.':'Aucun audit disponible dans le périmètre du projet.'} context={actionsBar}/>;
   const reference=query.data?.audit??latest;
   const model=auditThemeProjection(reference,query.data?.legacyThemes??themes,query.data?.legacyQuestions??questions,query.data?.responses??responses,query.data?.actions??actions,query.data?.nonconformities??nonconformities);
   const scores = Object.fromEntries(model.themes.map(row=>[row.arrowKey,row.metrics.score]));

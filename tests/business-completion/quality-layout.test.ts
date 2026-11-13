@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import {auditArrowStateLabel,auditArrowThemeLabel,auditReferenceScores} from '../../src/lib/projects/auditArrowPresentation.ts';
+import {auditArrowReference} from '../../src/lib/p6-ui/auditArrowGeometry.ts';
 const source = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 test('shared page constrains intrinsic widths rather than hiding horizontal overflow', () => {
   const shell = source('src/components/layout/AppShell.tsx');
@@ -27,6 +29,30 @@ test('normal and app-expanded audit use one segmented arrow, never a card serpen
   assert.match(process, /polygon points=\{segment.points\}/);
   assert.match(process, /preserveAspectRatio="xMinYMin meet"/);
   assert.doesNotMatch(process, /expanded \? .*points|expanded \? .*viewBox/);
+});
+test('Audit reference survives unavailable data with unchanged geometry, no scores and no unverified interactions',()=>{
+ assert.equal(Object.keys(auditReferenceScores).length,22);
+ assert.deepEqual(Object.keys(auditReferenceScores),auditArrowReference.map(segment=>segment.key));
+ assert.ok(Object.values(auditReferenceScores).every(score=>score===null));
+ assert.equal(auditArrowStateLabel('unavailable','en'),'Unavailable');
+ assert.equal(auditArrowStateLabel('unavailable','fr'),'Indisponible');
+ assert.equal(auditArrowThemeLabel('A','en'),'Requirements');
+ assert.equal(auditArrowThemeLabel('A','fr'),'Exigences');
+ const board=source('src/components/quality/AuditComplianceBoard.tsx');
+ assert.match(board,/!referenceOnly&&<ProjectVisualActions/);
+ assert.match(board,/scores=\{referenceOnly\?auditReferenceScores:scores\}/);
+ assert.match(board,/onThemeSelect=\{!referenceOnly&&onThemeSelect\?select:undefined\}/);
+ const workspace=source('src/components/quality/QualityTargetWorkspace.tsx');
+ assert.match(workspace,/query.error.status===503&&activeTenant[^\n]+allowedModules.includes\('quality'\)&&<AuditComplianceArrow[^\n]+referenceOnly/);
+ const projectRoute=source('src/app/api/organizations/[orgId]/projects/[id]/audits/route.ts');
+ const get=projectRoute.split('export async function GET')[1].split('export async function POST')[0];
+ assert.match(get,/AUDIT_\(\?:READ\|AUTHORITY\|LINKS\|LEGACY_REFERENCE\|EVIDENCE\)_UNAVAILABLE/);
+ assert.match(get,/status:503,headers/);
+ assert.match(get,/return failure\(error\)/);
+ const process=source('src/components/quality/AuditSegmentedProcess.tsx');
+ assert.match(process,/referenceOnly\?'unavailable'/);
+ assert.match(process,/const selectTheme=referenceOnly\?undefined:onThemeSelect/);
+ assert.match(process,/!referenceOnly&&<tspan/);
 });
 test('disabled shared export explains empty data independently from capability denial', () => {
   const menu = source('src/components/ui/DataExportMenu.tsx');

@@ -81,7 +81,11 @@ export async function GET(request:Request,context:Context){try{
  const selfName=self?.user_metadata?.full_name??self?.user_metadata?.display_name;
  if(self&&actorIds.includes(self.id)&&typeof selfName==='string'&&selfName.trim()&&!actorNames[self.id])actorNames[self.id]=selfName.trim();
  return NextResponse.json({...auditPublicReadModel({audits:audits.data,audit,legacyThemes:legacyThemes.data,legacyQuestions:legacyQuestions.data}),responses:responses.data,actions:actions.data,nonconformities:ncs.data,people:s.people,evidenceOptions,actorNames,actorNamesAvailable:!actors.error,lifecycle,historyAvailable:!events.error,historyComplete:!events.error&&(events.data?.length??0)<=200,viewerId:self?.id??null,projectRaci:s.projectRaci,canWrite,canApprove:approve,catalog:{id:qualityTargetCatalog.id,version:1,themes:22,questions:175}},{headers});
-}catch(error){return failure(error);}}
+}catch(error){
+ const code=error instanceof Error?error.message:'';
+ if(/^AUDIT_(?:READ|AUTHORITY|LINKS|LEGACY_REFERENCE|EVIDENCE)_UNAVAILABLE$/.test(code))return NextResponse.json({error:code,message:'La lecture détaillée de l’audit est indisponible.'},{status:503,headers});
+ return failure(error);
+}}
 
 export async function POST(request:Request,context:Context){try{
  if(!sameOriginBusinessRequest(request)||Number(request.headers.get('content-length')??0)>40000)throw Error('AUDIT_REQUEST_DENIED');

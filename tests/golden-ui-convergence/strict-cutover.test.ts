@@ -153,7 +153,7 @@ test('all project management views keep the shared header help action', () => {
 });
 test('AVV Delivery preserves readable geometry through a keyboard scroll region on small screens', () => {
   const process = read('src/components/quality/AuditSegmentedProcess.tsx');
-  assert.match(process, /role="region" aria-label="Flèche de référence ; défilement horizontal sur écran étroit" tabIndex=\{0\}/);
+  assert.match(process, /role="region" aria-label=\{english\?'Reference arrow with horizontal scrolling on narrow screens':'Flèche de référence avec défilement horizontal sur écran étroit'\} tabIndex=\{0\}/);
   assert.match(process, /viewBox=\{auditArrowViewBox\}/);
   assert.match(read('src/lib/p6-ui/auditArrowGeometry.ts'),/auditArrowViewBox\s*=\s*'0 0 1500 500'/);
 });

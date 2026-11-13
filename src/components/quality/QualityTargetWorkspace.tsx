@@ -107,6 +107,7 @@ export default function QualityTargetWorkspace({params,authorizedProjectId}:{par
  }}>
   {query.isPending?<P6EmptyState title={english?'Loading audit register':'Chargement du registre Audit'} description={english?'Reading audits and permissions.':'Lecture des audits et des autorisations.'}/>:query.error?<>
    <P6EmptyState title={english?'Audit register unavailable':'Registre Audit indisponible'} description={scopedDetail?(english?'The project audit can be consulted separately if available.':'Le dossier du projet peut être consulté séparément s’il est disponible.'):(english?'The register could not be read in this scope.':'Le registre n’a pas pu être lu dans ce périmètre.')} action={<P6Button onClick={()=>void query.refetch()}>{english?'Retry register':'Réessayer le registre'}</P6Button>}/>
+   {query.error instanceof AuditRegistryReadError&&query.error.status===503&&activeTenant&&(activeTenant.id===orgId||activeTenant.slug===orgId)&&allowedModules.includes('quality')&&<AuditComplianceArrow scores={{}} referenceOnly/>}
    {scopedDetail&&showAuditDetail(scopedDetail.auditId,scopedDetail.projectId,undefined,true)}
   </>:<>
    {auditId&&!query.data?.audits.some(a=>a.id===auditId)&&<p role="alert" className="text-sm">L’audit demandé n’est pas accessible dans cette organisation.</p>}

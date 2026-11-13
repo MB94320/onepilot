@@ -143,7 +143,8 @@ test('visible navigation binds to authorized project records and keeps historica
  assert.match(project,/if\(theme\)router\.push\(auditRecordHref\(orgId,latestId,theme\.id,undefined,scopedProjectId,true\)\)/);
  assert.match(project,/const auditDenied=\['401','403','404'\]\.includes/);
  assert.match(project,/const auditHref=canOpenQuality&&scopedProjectId&&latestId&&!auditDenied/);
- assert.match(project,/if\(latestId&&canOpenQuality&&\(query.isPending\|\|query.error\)\)return <P6EmptyState[^\n]+action=\{actionsBar\}/);
+ assert.match(project,/query.error\?\.message==='503'\?<AuditComplianceArrow scores=\{\{\}\} context=\{status\} referenceOnly\/>:status/);
+ assert.match(project,/<P6EmptyState[^\n]+action=\{actionsBar\}/);
  assert.match(project,/scores = Object\.fromEntries\(model\.themes\.map\(row=>\[row\.arrowKey,row\.metrics\.score\]\)\)/);
  assert.match(workspace,/href=\{registerHref\}[^>]*><ArrowLeft/);
  assert.match(workspace,/ArrowLeft size=\{16\} aria-hidden\/>\{english\?'Back to audit register':'Retour au registre'\}/);
