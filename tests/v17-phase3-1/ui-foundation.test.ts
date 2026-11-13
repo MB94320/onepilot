@@ -2,16 +2,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { legacyCommerceRedirect } from "../../src/lib/business/legacyCommerceRedirect.ts";
 
 const read = (...parts: string[]) => readFileSync(join(process.cwd(), ...parts), "utf8");
 
-test("commerce legacy routes redirect to the canonical Tiers surface", () => {
-  for (const [route, role] of [["clients", "client"], ["prospects", "prospect"], ["fournisseurs", "supplier"]] as const) {
-    const source = read("src", "app", "[orgId]", "(protected)", route, "page.tsx");
-    assert.match(source, /redirect\(/);
-    assert.match(source, new RegExp(`commerce/tiers\\?role=${role}`));
+test("commerce legacy routes redirect to the canonical Tiers surface", async () => {
+  for (const [route, filter] of [["clients", "role=client"], ["prospects", "role=prospect"], ["fournisseurs", "role=supplier"], ["contacts", "tab=contacts"]] as const) {
+    const source = read("src", "app", "[orgId]", "(protected)", route, "route.ts");
+    assert.ok(source.includes(`export const GET = legacyCommerceRedirect("${route}")`));
+    const response = await legacyCommerceRedirect(route)(new Request("http://localhost/?next=https://example.invalid"), {
+      params: Promise.resolve({ orgId: "test/tenant" }),
+    });
+    assert.equal(response.status, 307);
+    assert.equal(response.headers.get("location"), `/test%2Ftenant/commerce/tiers?${filter}`);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
   }
-  assert.match(read("src", "app", "[orgId]", "(protected)", "contacts", "page.tsx"), /commerce\/tiers\?tab=contacts/);
   const navigation = read("src", "config", "navigation.ts");
   assert.doesNotMatch(navigation, /href: "\/clients"|href: "\/prospects"/);
 });
@@ -19,8 +24,12 @@ test("commerce legacy routes redirect to the canonical Tiers surface", () => {
 test("PageHelp exposes the complete pedagogical schema", () => {
   const source = read("src", "components", "ui", "PageHelp.tsx");
   for (const field of ["objective", "audience", "whenToUse", "requiredInputs", "whyItMatters", "howToRead", "howToAnalyze", "recommendedActions", "crossModuleLinks", "commonMistakes", "practicalExample", "glossary"]) assert.match(source, new RegExp(field));
-  assert.match(source, /role="dialog"/);
-  assert.match(source, /aria-modal="true"/);
+  assert.match(source, /<P6HeaderHelp/);
+  const helpPrimitive = read("src", "components", "p6", "P6Primitives.tsx");
+  assert.match(helpPrimitive, /function P6HeaderHelp[\s\S]*?<P6Drawer/);
+  const dialog = read("src", "components", "ui", "Modal.tsx");
+  assert.match(dialog, /role="dialog"/);
+  assert.match(dialog, /aria-modal="true"/);
 });
 
 test("shared table supports dark mode, keyboard rows, sticky header and states", () => {
