@@ -11,13 +11,18 @@ import { domainLabel } from "@/lib/p6-ui/domainLabels";
 import { P6SemanticBadge } from "@/components/p6/P6SemanticBadge";
 import { applicablePublicCatalog } from "@/lib/subscription/catalogueSelection";
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
+import { P6Button, P6CoverageNotice, P6EmptyState } from "@/components/p6/P6Primitives";
+import { P6ViewSwitcher } from "@/components/p6/P6ViewSwitcher";
+import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
+import { formatP6Currency, formatP6Number } from "@/lib/p6-ui/formatters";
+import { accountCatalogAnnualOffer, accountCatalogState, getAccountCatalogCopy } from "./accountCatalogCopy";
 import { P6ExportPolicyProvider } from "@/components/p6/P6ExportPolicy";
 import SubscriptionCapabilityComparison from "@/components/profile/SubscriptionCapabilityComparison";
 import { fetchCanonicalSeatUsage, hasCanonicalSeatMeasures } from "@/lib/subscription/canonicalSeatUsage";
 import { accountAccessUsage, accountExportGranted } from "@/lib/subscription/accessUsage";
 import type { PublicCapability } from "@/lib/subscription/capabilityComparison";
 import AccountSectionTabs from "@/components/profile/AccountSectionTabs";
-import { GoldenBlock, GoldenDrawer, GoldenFilterBlock, GoldenFormSection, GoldenHeader, GoldenKpi, goldenInputClassName, goldenPrimaryButtonClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
+import { GoldenBlock, GoldenDrawer, GoldenFilterBlock, GoldenFormSection, GoldenHeader, GoldenKpi, goldenInputClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import { GoldenTable, type GoldenColumn } from "@/components/golden/GoldenTable";
 import { P6ColumnFilter } from "@/components/p6/P6ColumnFilter";
 import {isColumnFilterActive,matchesColumnFilter,type ColumnFilter,type ColumnFilterValue} from "@/lib/p6-ui/columnFilters";
@@ -80,6 +85,9 @@ async function invokeSubscriptionRpc<T>(client: ReturnType<typeof createClient>,
 
 export default function AccountSubscriptionPage({ params }: Readonly<{ params: Promise<{ orgId: string }> }>) {
   const { orgId } = use(params);
+  const catalogLanguage = useP6SelectorLanguage();
+  const catalogLocale = catalogLanguage === "EN" ? "en" : "fr";
+  const catalogCopy = getAccountCatalogCopy(catalogLanguage);
   const { rawUser } = useAuth();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -113,18 +121,16 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
     const request = client.from("organizations").select("id,name,slug");
     const organization = /^[0-9a-f-]{36}$/i.test(orgId) ? await request.eq("id", orgId).single() : await request.eq("slug", orgId).single();
     if (organization.error) throw organization.error;
-    const [grants, membershipResult, founderResult, catalogResult, accessAuthorityResult] = await Promise.all([
+    const [grants, membershipResult, founderResult, accessAuthorityResult] = await Promise.all([
       client.from("platform_access_grants").select("id,organization_id,user_id,external_email,module_key,submodule_keys,action_keys,access_level,status,starts_at,ends_at,suspended_at,can_export,can_share,updated_at,effect").eq("organization_id", organization.data.id).eq("user_id", rawUser!.id),
       client.from("organization_members").select("*").eq("organization_id", organization.data.id).eq("user_id", rawUser!.id).maybeSingle(),
       client.rpc("is_platform_superadmin"),
-      invokeSubscriptionRpc<CatalogPlan[]>(client, "get_public_plan_catalog", {}),
       invokeSubscriptionRpc<boolean>(client, "has_organization_role", {target_organization_id:organization.data.id,allowed_roles:["owner","admin"]}),
     ]);
     if (grants.error) throw grants.error;
     if (membershipResult.error) throw membershipResult.error;
     const sourceErrors = {
       founder: founderResult.error?.message || null,
-      catalog: catalogResult.error?.message || null,
     };
     if (
       process.env.NODE_ENV !== "production" &&
@@ -132,13 +138,17 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
     ) {
       console.warn("Account subscription source diagnostics", sourceErrors);
     }
-    let catalog: CatalogPlan[] = [], catalogError = catalogResult.error?.message || null;
-    if (!catalogError) {
-      try { catalog = applicablePublicCatalog(catalogResult.data || []); }
-      catch { catalogError = "PUBLIC_CATALOG_CONFIGURATION_REQUIRED"; }
-    }
-    return { canManageAccess:accessAuthorityResult.data===true&&!accessAuthorityResult.error, organization: organization.data, grants: grants.data || [], membership: membershipResult.data, founder: founderResult.data === true && !founderResult.error, catalog, catalogError, sourceErrors, loadedAt: Date.now() };
+    return { canManageAccess:accessAuthorityResult.data===true&&!accessAuthorityResult.error, organization: organization.data, grants: grants.data || [], membership: membershipResult.data, founder: founderResult.data === true && !founderResult.error, sourceErrors, loadedAt: Date.now() };
   }});
+  const catalogueQuery = useQuery({
+    queryKey: ["account-public-plan-catalogue", orgId, rawUser?.id],
+    enabled: Boolean(rawUser?.id),
+    queryFn: async () => {
+      const result = await invokeSubscriptionRpc<CatalogPlan[]>(createClient(), "get_public_plan_catalog", {});
+      if (result.error || result.data === null) throw Error("PUBLIC_CATALOG_UNAVAILABLE");
+      return applicablePublicCatalog(result.data);
+    },
+  });
   const organization = query.data?.organization;
   const canonicalSubscriptionQuery = useQuery({
     queryKey: canonicalSubscriptionQueryKey(organization?.id),
@@ -154,7 +164,10 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
   const usageSeats=hasCanonicalSeatMeasures(verifiedSeatUsage)?verifiedSeatUsage:canonicalSubscriptionQuery.data;
   const membership = query.data?.membership as Record<string, unknown> | null | undefined;
   const canonicalSubscription = canonicalSubscriptionQuery.data;
-  const catalog = (query.data?.catalog || []) as CatalogPlan[];
+  const catalog = catalogueQuery.isError ? [] : catalogueQuery.data ?? [];
+  const catalogState = accountCatalogState({
+    hasData: Boolean(catalogueQuery.data), loading: catalogueQuery.isPending, error: catalogueQuery.isError, count: catalog.length,
+  });
   // Benefits belong to the subscribed version, never to a newer advertised tariff.
   const currentCatalogPlan = catalog.find((item) => item.plan_version_id === canonicalSubscription?.planVersionId);
   const canonicalPlan = canonicalSubscription?.planName || "";
@@ -266,7 +279,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
     <GoldenBlock semantic="information" icon={FileText} title="Gérer mon offre" subtitle="Comparez les offres et consultez les actions autorisées sur votre contrat.">
       {subscriptionFeedback && <p role={subscriptionFeedback.tone === "error" ? "alert" : "status"} className={`mb-3 rounded-xl border p-3 text-sm font-semibold ${subscriptionFeedback.tone === "error" ? "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200" : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200"}`}>{subscriptionFeedback.message}</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => setCatalogOpen(true)} className={goldenPrimaryButtonClassName}>Voir les offres</button>
+        <P6Button variant="primary" onClick={() => setCatalogOpen(true)}>{catalogCopy.open}</P6Button>
         {canManageSubscription && (currentBillingStatus === "active" || currentBillingStatus === "trialing") && <button type="button" onClick={() => setSubscriptionOperation({ operation: "CANCEL_AT_PERIOD_END" })} className={goldenSecondaryButtonClassName}><XCircle className="h-4 w-4" />Résilier à l’échéance</button>}
         {canManageSubscription && currentBillingStatus === "cancel_at_period_end" && <button type="button" onClick={() => setSubscriptionOperation({ operation: "REACTIVATE" })} className={goldenSecondaryButtonClassName}><RefreshCw className="h-4 w-4" />Réactiver</button>}
       </div>
@@ -276,7 +289,67 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
     {subscriptionPanel==="analytics"&&<><section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><GoldenKpi icon={Building2} label="Organisation" value={organization?.name || "Indisponible"} description="Organisation sélectionnée." tone="indigo" /><GoldenKpi icon={CreditCard} label="Plan actuel" value={canonicalPlan || unavailable} description={canonicalSubscription ? `Statut : ${subscriptionStatePresentation(canonicalSubscription.status).label}` : "Source abonnement indisponible."} tone="emerald" /><GoldenKpi icon={KeyRound} label="Accès personnels actifs" value={activeCount} description="Accès personnels en cours de validité." tone="amber" /><GoldenKpi icon={CalendarClock} label="Échéances proches" value={expiringCount} description="Dans les 30 prochains jours." tone="rose" /></section><GoldenBlock icon={Scale} title="Analyses d’usage" subtitle="Synthèse de vos accès dans cette organisation."><p className="text-sm leading-6 text-slate-600 dark:text-slate-300">Les indicateurs portent sur vos accès personnels. Pour la consommation des licences de l’organisation, consultez la vue Utilisation. Les indicateurs de facturation apparaîtront lorsque ce service sera connecté.</p></GoldenBlock></>}
     {selected && <GoldenDrawer title={selected.organization} subtitle="Accès du compte" onClose={() => setSelected(null)}><dl className="grid gap-3 sm:grid-cols-2">{exportColumns.map((column) => <div key={column.key} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700"><dt className="text-xs font-bold text-slate-500 dark:text-slate-400">{column.label}</dt><dd className="mt-2 text-sm font-semibold text-slate-900 dark:text-white">{String(column.value(selected))}</dd></div>)}</dl>{canManageAccess && selected.grant ? <div className="flex flex-wrap gap-2"><button type="button" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-200" onClick={() => { setSelected(null); setAccessOperation({ grant: selected.grant!, operation: "MODIFY_ACCESS" }); }}>Modifier</button><button type="button" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950/35 dark:text-amber-200" onClick={() => { const grant = selected.grant!; setSelected(null); setAccessOperation({ grant, operation: isSuspendedAccess(grant) ? "REACTIVATE_ACCESS" : "SUSPEND_ACCESS" }); }}>{isSuspendedAccess(selected.grant) ? "Réactiver" : "Suspendre"}</button></div> : <p className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950/30 dark:text-sky-100">Vous pouvez consulter cet accès. Sa modification nécessite une autorisation d’administration.</p>}</GoldenDrawer>}
     {canManageAccess && accessOperation && <AccessGrantOperatorDrawer grant={accessOperation.grant} operation={accessOperation.operation} onClose={() => setAccessOperation(null)} onSuccess={async () => { await query.refetch(); }} />}
-    {catalogOpen && <GoldenDrawer title="Offres P6ONE" size="xl" subtitle="Comparez les offres disponibles. Les conditions de votre abonnement restent conservées." onClose={() => setCatalogOpen(false)}><div className="space-y-6">{query.data?.catalogError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">Le catalogue des offres est indisponible. Réessayez ou contactez votre administrateur.</p>}<div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3 dark:border-indigo-900 dark:bg-indigo-950/30"><div><p className="text-sm font-semibold text-slate-950 dark:text-white">Périodicité du catalogue</p><p className="text-xs font-semibold text-indigo-700 dark:text-indigo-200">Annuel : 12 mois pour le prix de 10 · 2 mois offerts.</p></div><div className="inline-flex rounded-xl border border-indigo-200 bg-white p-1 dark:border-indigo-800 dark:bg-slate-950" aria-label="Périodicité des offres">{(["monthly","annual"] as const).map((cycle)=><button key={cycle} type="button" aria-pressed={catalogCycle===cycle} onClick={()=>setCatalogCycle(cycle)} className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${catalogCycle===cycle?"bg-indigo-600 text-white shadow":"text-slate-600 hover:bg-indigo-50 dark:text-slate-300 dark:hover:bg-indigo-950"}`}>{cycle==="monthly"?"Mensuel":"Annuel"}</button>)}</div></div><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{catalog.map((item) => { const details = catalogDetails(item); const isCurrent = item.plan_version_id === canonicalSubscription?.planVersionId; const selectedPrice = catalogCycle === "annual" ? item.price_annual : item.price_monthly; return <article key={item.plan_id} data-plan-card={item.code} className={`rounded-2xl border p-5 ${item.featured ? "border-indigo-400 bg-indigo-50/70 ring-2 ring-indigo-100 dark:border-indigo-700 dark:bg-indigo-950/30 dark:ring-indigo-950" : "border-slate-200 dark:border-slate-700"}`}><div className="flex items-start justify-between gap-3"><div><div className="flex flex-wrap gap-2">{isCurrent && <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-semibold uppercase text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200">Plan actuel</span>}{item.featured && <span className="rounded-full bg-indigo-100 px-2.5 py-1 text-[10px] font-semibold uppercase text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200">Recommandé</span>}</div><h3 className="mt-2 text-xl font-semibold text-slate-950 dark:text-white">{item.name}</h3><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{item.description || "Conditions à confirmer avec votre administrateur."}</p></div></div><p className="mt-4 text-2xl font-semibold text-indigo-700 dark:text-indigo-300">{item.quote_only ? "Sur devis" : selectedPrice == null ? unavailable : `${formatCurrency(selectedPrice, item.currency)} / ${catalogCycle === "annual" ? "an" : "mois"}`}</p>{!item.quote_only && catalogCycle === "annual" && item.price_annual != null && <p className="mt-1 text-xs font-bold text-indigo-600 dark:text-indigo-300">12 mois pour le prix de 10 · 2 mois offerts</p>}<p className="mt-1 text-xs font-semibold text-slate-500">{item.quote_only ? "Modalités selon contrat" : item.trial_days > 0 ? `${item.trial_days} jours d’essai` : "Sans essai"} · Limite technique : {item.included_seats}</p><div className="mt-4 space-y-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bénéfices</p>{item.benefits?.length ? <ul className="mt-2 space-y-2 text-sm text-slate-700 dark:text-slate-200">{item.benefits.slice(0, 5).map((benefit) => <li key={benefit} className="flex gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />{commercialBenefitLabel(benefit)}</li>)}</ul> : <p className="mt-2 text-sm text-slate-500">À configurer dans la version du plan.</p>}</div><div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Modules</p><div className="mt-2 flex flex-wrap gap-2">{details.modules.length ? details.modules.map((module) => <span key={module} className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 dark:border-slate-700 dark:text-slate-200">{module}</span>) : <span className="text-sm text-slate-500">Aucun module déclaré.</span>}</div></div>{details.quotas.length > 0 && <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Limites principales</p><ul className="mt-2 space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">{details.quotas.slice(0, 4).map((quota) => <li key={quota}>{quota}</li>)}</ul></div>}</div>{canManageSubscription && item.self_service_enabled && !isCurrent ? <button type="button" className={`${goldenPrimaryButtonClassName} mt-5 w-full justify-center`} onClick={() => setSubscriptionOperation({ operation: "CHANGE_PLAN", plan: item, cycle: catalogCycle })}>Choisir {item.name}</button> : null}{item.quote_only && <p className="mt-5 rounded-xl border border-slate-200 p-3 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300">Demande Enterprise à qualifier avec l’équipe commerciale ; aucune souscription ni aucun tarif ne sont simulés.</p>}</article>; })}{!catalog.length && <p role="alert" className="md:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">Le catalogue commercial n’est pas encore disponible sur cet environnement. Contactez votre administrateur pour connaître les offres disponibles.</p>}</div>{catalog.length > 0 && <P6ExportPolicyProvider value={exportAccessPolicy}><SubscriptionCapabilityComparison offers={catalog} /></P6ExportPolicyProvider>}</div></GoldenDrawer>}
+    {catalogOpen && <GoldenDrawer title={catalogCopy.title} size="xl" subtitle={catalogCopy.description} onClose={() => setCatalogOpen(false)}>
+      <div className="space-y-4">
+        {catalogState === "loading" && <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{catalogCopy.loading}</p>}
+        {catalogState === "unavailable" && <P6CoverageNotice title={catalogCopy.unavailable} tone="warning"
+          action={<P6Button onClick={() => void catalogueQuery.refetch()} loading={catalogueQuery.isFetching}>{catalogCopy.retry}</P6Button>}>
+          {catalogCopy.unavailableDetail}
+        </P6CoverageNotice>}
+        {catalogState === "empty" && <P6EmptyState title={catalogCopy.empty} description={catalogCopy.emptyDetail}/>}
+        {catalogState === "ready" && <>
+          <P6ViewSwitcher value={catalogCycle} onChange={setCatalogCycle} label={catalogCopy.cycle}
+            items={[{key:"monthly", label:catalogCopy.monthly}, {key:"annual", label:catalogCopy.annual}]}/>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{catalog.map(item => {
+            const details = catalogDetails(item);
+            const isCurrent = item.plan_version_id === canonicalSubscription?.planVersionId;
+            const selectedPrice = catalogCycle === "annual" ? item.price_annual : item.price_monthly;
+            const unit = catalogCycle === "annual" ? catalogCopy.perYear : catalogCopy.perMonth;
+            const formattedPrice = formatP6Currency(selectedPrice, {currency:item.currency, locale:catalogLocale, precision:2, fallback:catalogCopy.unknown});
+            const trial = item.trial_days > 0 ? catalogCopy.trial + ' · ' + formatP6Number(item.trial_days, {locale:catalogLocale}) : catalogCopy.noTrial;
+            return <article key={item.plan_id} data-plan-card={item.code} className={'min-w-0 rounded-2xl border p-5 ' + (item.featured
+              ? 'border-indigo-400 bg-indigo-50/70 ring-2 ring-indigo-100 dark:border-indigo-700 dark:bg-indigo-950/30 dark:ring-indigo-950'
+              : 'border-slate-200 dark:border-slate-700')}>
+              <div className="flex flex-wrap gap-2">
+                {isCurrent && <P6SemanticBadge label={catalogCopy.current} tone="success" semanticValue="active"/>}
+                {item.featured && <P6SemanticBadge label={catalogCopy.featured} tone="info" semanticValue="recommended"/>}
+              </div>
+              <h3 className="mt-2 text-xl font-semibold text-slate-950 dark:text-white">{item.name}</h3>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{item.description || catalogCopy.fallback}</p>
+              <p className="mt-4 text-2xl font-semibold text-indigo-700 dark:text-indigo-300">
+                {item.quote_only ? catalogCopy.quote : selectedPrice == null ? catalogCopy.unknown : formattedPrice + ' / ' + unit}
+              </p>
+              {!item.quote_only && catalogCycle === "annual" && accountCatalogAnnualOffer(item.price_monthly, item.price_annual) &&
+                <p className="mt-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">{catalogCopy.annualOffer}</p>}
+              <p className="mt-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {item.quote_only ? catalogCopy.contract : trial} · {catalogCopy.technicalLimit} {formatP6Number(item.included_seats,{locale:catalogLocale})}
+              </p>
+              <div className="mt-4 space-y-3">
+                <div>
+                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{catalogCopy.benefits}</p>
+                  {item.benefits?.length ? <ul className="mt-2 space-y-2 text-sm text-slate-700 dark:text-slate-200">{item.benefits.slice(0, 5).map(benefit =>
+                    <li key={benefit} className="flex gap-2"><CheckCircle2 aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600"/>{commercialBenefitLabel(benefit)}</li>)}</ul>
+                    : <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{catalogCopy.noBenefits}</p>}
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{catalogCopy.modules}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">{details.modules.length ? details.modules.map(module =>
+                    <span key={module} className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">{module}</span>)
+                    : <span className="text-sm text-slate-600 dark:text-slate-300">{catalogCopy.noModules}</span>}</div>
+                </div>
+                {details.quotas.length > 0 && <div><p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{catalogCopy.limits}</p>
+                  <ul className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">{details.quotas.slice(0, 4).map(quota => <li key={quota}>{quota}</li>)}</ul>
+                </div>}
+              </div>
+              {canManageSubscription && item.self_service_enabled && !isCurrent && <P6Button variant="primary" className="mt-5 w-full"
+                onClick={() => setSubscriptionOperation({operation:"CHANGE_PLAN", plan:item, cycle:catalogCycle})}>{catalogCopy.choose(item.name)}</P6Button>}
+              {item.quote_only && <p className="mt-5 text-xs text-slate-600 dark:text-slate-300">{catalogCopy.bespoke}</p>}
+            </article>;
+          })}</div>
+          <P6ExportPolicyProvider value={exportAccessPolicy}><SubscriptionCapabilityComparison offers={catalog}/></P6ExportPolicyProvider>
+        </>}
+      </div>
+    </GoldenDrawer>}
     {subscriptionOperation && <GoldenDrawer title={subscriptionOperation.operation === "CHANGE_PLAN" ? `Changer vers ${subscriptionOperation.plan?.name || "une offre"}` : subscriptionOperation.operation === "CHANGE_CYCLE" ? `Passer en cycle ${subscriptionOperation.cycle === "annual" ? "annuel" : "mensuel"}` : subscriptionOperation.operation === "CANCEL_AT_PERIOD_END" ? "Programmer la résiliation" : "Réactiver l’abonnement"} subtitle="Vérifiez la décision et indiquez son motif avant confirmation." onClose={() => { if (!subscriptionMutation.isPending) { setSubscriptionOperation(null); setSubscriptionReason(""); } }}><P6BusinessForm dirty={Boolean(subscriptionReason)} valid={subscriptionReason.trim().length>=12} disabledReason={!canManageSubscription?"Vous n’êtes pas autorisé à modifier ce contrat.":undefined} submitLabel="Confirmer" onCancel={()=>{setSubscriptionOperation(null);setSubscriptionReason("");}} onSave={async()=>{await subscriptionMutation.mutateAsync({...subscriptionOperation,reason:subscriptionReason});}}><GoldenFormSection title="Confirmation" description="Aucun paiement n’est déclenché."><label className="block space-y-1 sm:col-span-2"><span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Motif obligatoire</span><textarea required minLength={12} maxLength={2000} aria-label="Motif obligatoire" value={subscriptionReason} onChange={(event)=>setSubscriptionReason(event.target.value)} rows={3} className={`${goldenInputClassName} h-auto min-h-24 resize-y py-2`} placeholder="Expliquez la décision métier (12 caractères minimum)." /></label></GoldenFormSection></P6BusinessForm></GoldenDrawer>}
   </div>;
 }

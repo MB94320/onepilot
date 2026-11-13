@@ -4,6 +4,7 @@ import test from 'node:test';
 import {comparePublicCapabilities,publicCapabilityCell,type PublicCapability} from '../../src/lib/subscription/capabilityComparison.ts';
 import {featureCell} from '../../src/lib/subscription/commercial.ts';
 import {getSubscriptionCapabilityCopy, subscriptionCapabilityCellLabel, subscriptionCapabilityRowLabel} from '../../src/components/profile/subscriptionCapabilityCopy.ts';
+import {accountCatalogAnnualOffer, accountCatalogState, getAccountCatalogCopy} from '../../src/components/profile/accountCatalogCopy.ts';
 const feature:PublicCapability={feature_key:'reporting.advanced',category:'Reporting',fr_label:'Rapports avancés',description:'Rapports',entitlement_key:'feature.advanced_reporting',availability:'AVAILABLE',display_order:10,scope_note:'Selon droits',allocation_recorded:true,enabled:true,commercial_included:false,allocation_availability:null,execution_enabled:null};
 test('canonical enabled allocation supplies advanced reports without reading benefit text',()=>assert.deepEqual(publicCapabilityCell(feature),{label:'Inclus',state:'included',executable:true}));
 test('planned AI is allocated commercially, never presented as operational',()=>{
@@ -73,4 +74,26 @@ test('localized table and exports retain distinct contract, planned, absent and 
  assert.match(comparison, /comparison\.issues\.length > 0 && <P6CoverageNotice\b/);
  assert.match(comparison, /<DataExportMenu data=\{rows\} columns=\{\[[\s\S]+?\.\.\.planColumns,/);
  assert.match(comparison, /<GoldenTable rows=\{rows\} columns=\{\[featureColumn, \.\.\.planColumns\]\}/);
+});
+
+test('the account plan drawer distinguishes loading, retry, verified empty and displayable offers', () => {
+ const initial = {hasData:false, loading:true, error:false, count:0};
+ assert.equal(accountCatalogState(initial), 'loading');
+ assert.equal(accountCatalogState({...initial, loading:false}), 'unavailable');
+ assert.equal(accountCatalogState({...initial, hasData:true, loading:false, count:3, error:true}), 'unavailable');
+ assert.equal(accountCatalogState({...initial, hasData:true, loading:false}), 'empty');
+ assert.equal(accountCatalogState({...initial, hasData:true, loading:false, count:3}), 'ready');
+ assert.deepEqual(Object.keys(getAccountCatalogCopy('EN')), Object.keys(getAccountCatalogCopy('FR')));
+ const page = readFileSync('src/components/profile/AccountSubscriptionPage.tsx', 'utf8');
+ assert.match(page, /onClick=\{\(\) => void catalogueQuery\.refetch\(\)\}/);
+ assert.match(page, /catalogState === "ready" && <>[\s\S]*<P6ViewSwitcher\b/);
+ assert.match(page, /catalogState === "empty" && <P6EmptyState\b/);
+ assert.match(page, /canManageSubscription && item\.self_service_enabled && !isCurrent/);
+});
+
+test('annual price messaging is supported by the canonical published prices', () => {
+ assert.equal(accountCatalogAnnualOffer(14.9,149), true);
+ assert.equal(accountCatalogAnnualOffer(14.9,179), false);
+ assert.equal(accountCatalogAnnualOffer(14.9,null), false);
+ assert.equal(accountCatalogAnnualOffer(0,0), false);
 });
