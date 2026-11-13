@@ -38,7 +38,7 @@ test('Profile personal data and preferences share guarded Golden form actions',(
 });
 test('generic overflow is two values plus exhaustive list only, keyboard and focus restoration',()=>{
  const ui=source('src/components/p6/P6OverflowList.tsx');assert.ok(ui.includes('unique.slice(0,2)'));assert.ok(ui.includes('unique.length-2'));assert.ok(ui.includes('unique.map'));assert.ok(ui.includes('aria-haspopup="dialog"'));assert.ok(ui.includes('?.focus()'));assert.ok(!ui.includes('onSelect'));
- const modules=source('src/components/p6/P6Domains.tsx');assert.ok(modules.includes('Modules autorisés'));assert.ok(modules.includes('P6OverflowList'));
+ const modules=source('src/components/p6/P6Domains.tsx');assert.ok(modules.includes('copy.authorizedModules'));assert.ok(modules.includes('P6OverflowList'));
 });
 test('avatar reuses own Storage route and table reuses complete Golden toolbar',()=>{
  const avatar=source('src/components/profile/ProfileAvatarEditor.tsx');assert.ok(avatar.includes('/api/account/avatar'));assert.ok(avatar.includes('Remplacer'));assert.ok(avatar.includes('Supprimer'));

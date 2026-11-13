@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { projectActionMenuLabels } from "@/lib/projects/actionMenuContract";
 import { isActionMenuItemVisible } from "@/lib/ui/actionMenuContract";
+import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
+import { getP6SurfaceCopy } from "@/lib/p6-ui/surfaceCopy";
 
 export type ActionMenuExtraItem = Readonly<{
   label: string;
@@ -70,6 +72,8 @@ export default function ActionMenu({
   singleActionDirect = false,
   menuLayer = 400,
 }: ActionMenuProps) {
+  const copy = getP6SurfaceCopy(useP6SelectorLanguage());
+  const menuLabel = copy.actionsFor(label);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{
@@ -78,14 +82,14 @@ export default function ActionMenu({
   } | null>(null);
   const readOnlyReason =
     onView && !onEdit && !onArchive && !onReactivate
-      ? "Cette ligne est en lecture seule : aucune ressource modifiable par l’opérateur serveur n’y est rattachée."
+      ? copy.readOnlyAction
       : undefined;
   const resolvedEditUnavailableReason = editUnavailableReason ?? readOnlyReason;
   const resolvedLifecycleUnavailableReason =
     lifecycleUnavailableReason ?? readOnlyReason;
   const lifecycle = archived
     ? {
-        label: "Réactiver",
+        label: copy.reactivateAction,
         contractLabel: "Réactiver",
         icon: RotateCcw,
         action: onReactivate,
@@ -93,7 +97,7 @@ export default function ActionMenu({
         tone: "text-emerald-800 hover:bg-emerald-50 focus:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40 dark:focus:bg-emerald-950/40",
       }
     : {
-        label: archiveLabel,
+        label: archiveLabel === "Suspendre" ? copy.suspendAction : copy.archiveAction,
         contractLabel: "Archiver",
         icon: Archive,
         action: onArchive,
@@ -110,7 +114,7 @@ export default function ActionMenu({
   );
   const standardItems = [
     {
-      label: "Voir",
+      label: copy.viewAction,
       contractLabel: "Voir",
       icon: Eye,
       action: onView,
@@ -118,7 +122,7 @@ export default function ActionMenu({
       tone: "text-sky-800 hover:bg-sky-50 focus:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-950/40 dark:focus:bg-sky-950/40",
     },
     {
-      label: "Modifier",
+      label: copy.editAction,
       contractLabel: "Modifier",
       icon: Pencil,
       action: onEdit,
@@ -127,7 +131,7 @@ export default function ActionMenu({
     },
     lifecycle,
     {
-      label: "Supprimer",
+      label: copy.deleteAction,
       contractLabel: "Supprimer",
       icon: Trash2,
       action: onDelete,
@@ -197,7 +201,7 @@ export default function ActionMenu({
     const item = items[0];
     const Icon = item.icon;
     const className = `inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-700 ${item.tone}`;
-    return item.href ? <a href={item.href} className={className} onClick={event=>event.stopPropagation()}><Icon aria-hidden className="h-3.5 w-3.5"/>{item.label}</a> : <button type="button" className={className} onClick={event=>{event.stopPropagation();item.action?.();}}><Icon aria-hidden className="h-3.5 w-3.5"/>{item.label}</button>;
+    return item.href ? <a href={item.href} className={className} onClick={event=>event.stopPropagation()}><Icon aria-hidden className="h-3.5 w-3.5"/>{item.label}</a> : <button type="button" className={className} disabled={!item.action} title={item.unavailableReason} onClick={event=>{event.stopPropagation();item.action?.();}}><Icon aria-hidden className="h-3.5 w-3.5"/>{item.label}</button>;
   }
 
   return (
@@ -205,7 +209,7 @@ export default function ActionMenu({
       <button
         ref={trigger}
         type="button"
-        aria-label={`Actions pour ${label}`}
+        aria-label={menuLabel}
         aria-haspopup="menu"
         aria-expanded={Boolean(position)}
         className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-800 dark:hover:bg-indigo-950/40"
@@ -236,7 +240,7 @@ export default function ActionMenu({
           <div
             ref={panel}
             role="menu"
-            aria-label={`Actions pour ${label}`}
+            aria-label={menuLabel}
             style={{ ...position, zIndex: menuLayer }}
             className="fixed z-[400] w-52 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-slate-900"
             onKeyDown={(event) => {

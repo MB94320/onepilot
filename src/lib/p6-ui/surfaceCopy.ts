@@ -1,4 +1,11 @@
 const fr = {
+  actionsFor: (label: string) => `Actions pour ${label}`,
+  viewAction: 'Voir', editAction: 'Modifier', archiveAction: 'Archiver', suspendAction: 'Suspendre',
+  reactivateAction: 'Réactiver', deleteAction: 'Supprimer',
+  readOnlyAction: 'Cette ligne est en lecture seule.',
+  auditReason: 'Motif', auditReasonHelp: 'Expliquez la raison de cette action. Elle sera conservée dans le journal d’audit.',
+  authorizedModules: 'Modules autorisés', noModules: 'Aucun module', noItems: 'Aucun élément',
+  viewList: (title: string) => `Voir la liste « ${title} »`,
   close: 'Fermer', closeDialog: 'Fermer la fenêtre', expandForm: 'Agrandir le formulaire', collapseForm: 'Réduire le formulaire',
   discardTitle: 'Quitter sans enregistrer ?', discardDescription: 'Les modifications non enregistrées seront perdues.',
   discard: 'Abandonner les modifications', keepEditing: 'Continuer la saisie',
@@ -27,7 +34,14 @@ const fr = {
   noResults: 'Aucun résultat', noResultsDescription: 'Aucun élément du périmètre chargé ne correspond aux filtres. Réinitialisez la recherche ou les filtres.',
   noData: 'Aucune donnée', noDataDescription: 'Aucune donnée n’est disponible dans ce périmètre. Vérifiez l’organisation active ou contactez votre administrateur.',
 };
-const en: Record<keyof typeof fr, string> = {
+const en: typeof fr = {
+  actionsFor: label => `Actions for ${label}`,
+  viewAction: 'View', editAction: 'Edit', archiveAction: 'Archive', suspendAction: 'Suspend',
+  reactivateAction: 'Reactivate', deleteAction: 'Delete',
+  readOnlyAction: 'This row is read-only.',
+  auditReason: 'Reason', auditReasonHelp: 'Explain why you are taking this action. The reason will be kept in the audit log.',
+  authorizedModules: 'Authorized modules', noModules: 'No modules', noItems: 'No items',
+  viewList: title => `View the “${title}” list`,
   close: 'Close', closeDialog: 'Close dialog', expandForm: 'Expand form', collapseForm: 'Collapse form',
   discardTitle: 'Leave without saving?', discardDescription: 'Unsaved changes will be lost.',
   discard: 'Discard changes', keepEditing: 'Continue editing',
