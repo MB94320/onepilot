@@ -1,7 +1,7 @@
 export const financeCollectionsCopy = {
  FR: {
   page:{title:'Recouvrement',subtitle:'Créances échues, litiges, promesses et prochaines relances.',singular:'créance'},
-  actions:{returnProject:'Revenir au projet',newPeriod:'Nouvelle période',view:'Voir la créance',edit:'Modifier la créance',archive:'Archiver la créance',restore:'Réactiver la créance'},
+  actions:{returnProject:'Revenir au projet',openProjectReports:'Ouvrir les rapports Pilotage du projet',openProjectCollections:'Consulter le recouvrement du projet',newPeriod:'Nouvelle période',view:'Voir la créance',edit:'Modifier la créance',archive:'Archiver la créance',restore:'Réactiver la créance'},
   filters:{project:'Projet Finance',allProjects:'Tous les projets',year:'Année Finance',allYears:'Toutes les années',status:'Statut Finance',allStatuses:'Tous les statuts'},
   workspace:{label:'Espace Finance',pilotage:'Pilotage',analyses:'Analyses',alerts:'Alertes'},
   register:{title:'Recouvrement — détail opérationnel',description:'Cartes et tableau partagent le même périmètre ; tous les outils sont sur la ligne du titre.',viewLabel:'Vue du registre Finance',cards:'Cartes',table:'Tableau',empty:'Aucune donnée dans ce périmètre.',period:'Période',amount:'À encaisser',actions:'Actions'},
@@ -18,7 +18,7 @@ export const financeCollectionsCopy = {
  },
  EN: {
   page:{title:'Collections',subtitle:'Overdue receivables, disputes, payment promises and upcoming reminders.',singular:'receivable'},
-  actions:{returnProject:'Back to project',newPeriod:'New period',view:'View receivable',edit:'Edit receivable',archive:'Archive receivable',restore:'Restore receivable'},
+  actions:{returnProject:'Back to project',openProjectReports:'Open project management reports',openProjectCollections:'View project collections',newPeriod:'New period',view:'View receivable',edit:'Edit receivable',archive:'Archive receivable',restore:'Restore receivable'},
   filters:{project:'Finance project',allProjects:'All projects',year:'Finance year',allYears:'All years',status:'Finance status',allStatuses:'All statuses'},
   workspace:{label:'Finance workspace',pilotage:'Overview',analyses:'Analysis',alerts:'Alerts'},
   register:{title:'Collections — operational detail',description:'Cards and table share the same scope; all tools are available in the title row.',viewLabel:'Finance register view',cards:'Cards',table:'Table',empty:'No data in this scope.',period:'Period',amount:'Outstanding',actions:'Actions'},

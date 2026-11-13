@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+
+const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
+const copy=readFileSync('src/components/finance/financeCollectionsCopy.ts','utf8');
+
+test('billing without an invoice reference can open project collections without inventing an invoice',()=>{
+ assert.match(page,/new URLSearchParams\(\{finance_view:"pilotage",finance_layout:"table",finance_project:projectId\}\)/);
+ assert.match(page,/mode === "billing" && selected\?\.kind === "period" && selected\.project_id/);
+ assert.match(page,/!txt\(selected\.period\.invoice_reference\) && selected\.period\.outstanding !== null && selected\.period\.outstanding > 0/);
+ assert.match(page,/active\?\.id === organizationId && allowedModules\.includes\("finance"\)/);
+ assert.match(page,/financeProjectCollectionsHref\(orgId,selected\.project_id\)/);
+ assert.match(page,/selectedProjectCollectionsHref&&<div/);
+});
+
+test('the project fallback is bilingual and the exact invoice route remains separate',()=>{
+ assert.match(copy,/openProjectCollections:'Consulter le recouvrement du projet'/);
+ assert.match(copy,/openProjectCollections:'View project collections'/);
+ assert.match(page,/financeCollectionHref\(orgId,selected\.project_id,selected\.period\.invoice_reference\)/);
+ assert.match(page,/finance_invoice:invoiceReference/);
+ assert.match(page,/collectionsCopy\.actions\.openProjectCollections/);
+});
