@@ -2,7 +2,7 @@ import type { PageHelpContent } from '@/components/ui/PageHelp';
 
 const fr={
  title:'Procédures & preuves', description:'Catalogue commun des références Qualité. La consultation et le téléchargement suivent leurs autorisations respectives.',
- summary:'Synthèse', register:'Registre', alerts:'Points à vérifier', auditBack:'Revenir à l’audit', documents:'Ouvrir Documents', fiche:'Ouvrir cette fiche dans la GED',
+ summary:'Synthèse', register:'Registre', alerts:'Points à vérifier', auditBack:'Revenir à l’audit', documents:'Ouvrir Documents', fiche:'Ouvrir cette fiche dans la GED', ficheVersion:'Ouvrir cette version dans la GED',
  code:'Référence', document:'Document', category:'Catégorie', status:'Statut documentaire', version:'Version', owner:'Responsable', update:'Mise à jour',
  file:'Fichier', referenced:'Référencé · non vérifié', unreferenced:'Non référencé', required:'Obligatoire', yes:'Oui', no:'Non', unknown:'Non renseigné',
  inspect:'Consulter', close:'Fermer', empty:'Aucun document Qualité accessible', emptyDescription:'Modifiez le périmètre ou vérifiez les références du catalogue.',
@@ -22,7 +22,7 @@ const fr={
 };
 const en:typeof fr={
  title:'Procedures and evidence', description:'Shared catalogue of Quality references. Viewing and downloading follow their respective permissions.',
- summary:'Summary', register:'Register', alerts:'Items to review', auditBack:'Return to audit', documents:'Open Documents', fiche:'Open this record in Documents',
+ summary:'Summary', register:'Register', alerts:'Items to review', auditBack:'Return to audit', documents:'Open Documents', fiche:'Open this record in Documents', ficheVersion:'Open this version in Documents',
  code:'Reference', document:'Document', category:'Category', status:'Document status', version:'Version', owner:'Owner', update:'Updated',
  file:'File', referenced:'Referenced · unverified', unreferenced:'Not referenced', required:'Mandatory', yes:'Yes', no:'No', unknown:'Not provided',
  inspect:'View', close:'Close', empty:'No accessible Quality documents', emptyDescription:'Change the scope or check the catalogue references.',
