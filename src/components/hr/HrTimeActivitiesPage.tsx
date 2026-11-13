@@ -217,7 +217,7 @@ const emptyFilters: Filters = {
   currency:"all",valuation:"all",coverage:"all",
 };
 const emptyAssignmentContext={timeAssignmentId:'',timeAssignmentFrom:'',timeAssignmentTo:''};
-const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',timeAlert:'',...emptyAssignmentContext};
+const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',timeAlert:'',timeResourceSummary:'',...emptyAssignmentContext};
 const chartColors = {
   indigo: "#818cf8",
   emerald: "#6ee7b7",
@@ -2664,10 +2664,8 @@ const resourceSummaryExportColumns: (ExportColumn<ResourceProjectSummary>&{rende
   },
 ];
 
-function TimeSummariesPanel({ entries }: { entries: TimeEntry[] }) {
+function TimeSummariesPanel({ entries,selectedResourceId,onSelectedResourceIdChange }: { entries: TimeEntry[];selectedResourceId:string;onSelectedResourceIdChange:(value:string)=>void }) {
  const money=useTimeMoney();
-
-  const [selected,setSelected]=useState<string|null>(null);
   const rows = buildResourceProjectSummaries(entries);
   const resources = Array.from(
     rows.reduce((map, row) => {
@@ -2684,16 +2682,16 @@ function TimeSummariesPanel({ entries }: { entries: TimeEntry[] }) {
       .values(),
   );
 const consolidated=resources.map(resource=>({...resource,id:resource.employee_id,totalHours:resource.rows.reduce((sum,row)=>sum+row.totalHours,0),money:resourceMoneySummary(resource.rows.flatMap(row=>row.moneyParts)),sourceEntries:resource.rows.flatMap(row=>row.sourceEntries)}));
- const current=consolidated.find(resource=>resource.id===selected);
- return <><ResourceDataTable label="Synthèse Temps par ressource" rows={consolidated} contextKey="rh-time-resource-summary" onSelect={row=>setSelected(row.id)} columns={[
+ const current=consolidated.find(resource=>resource.id===selectedResourceId);
+ return <><ResourceDataTable label="Synthèse Temps par ressource" rows={consolidated} contextKey="rh-time-resource-summary" onSelect={row=>onSelectedResourceIdChange(row.id)} columns={[
  {key:'resource',label:'Ressource',value:row=>row.full_name,filter:{kind:'text'}},{key:'number',label:'Matricule',value:row=>row.employee_number},
  {key:'projects',label:'Projets / activités',value:row=>row.rows.length,filter:{kind:'number'}},{key:'hours',label:'Heures saisies',value:row=>row.totalHours,render:row=>formatHours(row.totalHours),filter:{kind:'number'}},
  {key:'cost',label:'Coût valorisé'+(money.reporting_currency?' ('+money.reporting_currency+')':''),value:row=>timeMoneyNumeric(valueTimeScope(row.sourceEntries,money).total_amount),render:row=><TimeMoneyValue entries={row.sourceEntries}/>,filter:{kind:'number'},cellClassName:'text-right tabular-nums',badge:false}
- ]} actions={row=><P6ActionMenu label={row.full_name} onView={()=>setSelected(row.id)}/>}
- renderCard={row=><article className="space-y-3 rounded-lg border p-4"><h3 className="text-sm font-semibold">{row.full_name}</h3><p className="text-xs">{row.employee_number||'Matricule non renseigné'} · {row.rows.length} projets / activités</p><dl className="grid grid-cols-2 gap-3 text-xs"><div><dt>Heures saisies</dt><dd className="mt-1 font-medium">{formatHours(row.totalHours)}</dd></div><div><dt>Coûts de référence</dt><dd className="mt-1 font-medium"><TimeMoneyValue entries={row.sourceEntries}/></dd></div></dl><P6Button onClick={()=>setSelected(row.id)}>Voir les projets et rubriques</P6Button></article>}
+ ]} actions={row=><P6ActionMenu label={row.full_name} onView={()=>onSelectedResourceIdChange(row.id)}/>}
+ renderCard={row=><article className="space-y-3 rounded-lg border p-4"><h3 className="text-sm font-semibold">{row.full_name}</h3><p className="text-xs">{row.employee_number||'Matricule non renseigné'} · {row.rows.length} projets / activités</p><dl className="grid grid-cols-2 gap-3 text-xs"><div><dt>Heures saisies</dt><dd className="mt-1 font-medium">{formatHours(row.totalHours)}</dd></div><div><dt>Coûts de référence</dt><dd className="mt-1 font-medium"><TimeMoneyValue entries={row.sourceEntries}/></dd></div></dl><P6Button onClick={()=>onSelectedResourceIdChange(row.id)}>Voir les projets et rubriques</P6Button></article>}
  legend="Consolidation des saisies par identifiants canoniques. Les rubriques et chaque projet restent accessibles dans le détail ; le réel approuvé est une mesure distincte."
  />
- {current&&<P6Drawer title={'Temps · '+current.full_name} subtitle={current.employee_number??'Ressource canonique'} onClose={()=>setSelected(null)} size="xl" expandable><ResourceDataTable<ResourceProjectSummary & {id:string}> label="Projets et rubriques de la ressource" rows={current.rows.map(row=>({...row,id:row.key}))} columns={resourceSummaryExportColumns.map(column=>({...column,value:row=>{if(['purchase','expense','total_cost'].includes(column.key))return timeMoneyNumeric(valueTimeScope(row.sourceEntries,money,column.key==='purchase'?'purchase':column.key==='expense'?'expense':'total').total_amount);const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:'rh_temps_ressource_projet'}} contextKey="rh-time-resource-projects"/></P6Drawer>}
+ {current&&<P6Drawer title={'Temps · '+current.full_name} subtitle={current.employee_number??'Ressource canonique'} onClose={()=>onSelectedResourceIdChange('')} size="xl" expandable><ResourceDataTable<ResourceProjectSummary & {id:string}> label="Projets et rubriques de la ressource" rows={current.rows.map(row=>({...row,id:row.key}))} columns={resourceSummaryExportColumns.map(column=>({...column,value:row=>{if(['purchase','expense','total_cost'].includes(column.key))return timeMoneyNumeric(valueTimeScope(row.sourceEntries,money,column.key==='purchase'?'purchase':column.key==='expense'?'expense':'total').total_amount);const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:'rh_temps_ressource_projet'}} contextKey="rh-time-resource-projects"/></P6Drawer>}
  </>;
 }
 
@@ -3085,7 +3083,7 @@ export default function HrTimeActivitiesPage({
         ]} emptyTitle={english?'No matching entries':'Aucun pointage correspondant'}/>
         <P6Button onClick={()=>setWorkspace({timeAlert:''})}>{english?'Back to alerts':'Revenir aux alertes'}</P6Button>
       </P6Drawer>}
-      {activeTab === "summaries" && <><TimeMoneySourceTable entries={entries}/><TimeSummariesPanel entries={entries} /></>}
+      {activeTab === "summaries" && <><TimeMoneySourceTable entries={entries}/><TimeSummariesPanel entries={entries} selectedResourceId={workspace.timeResourceSummary} onSelectedResourceIdChange={timeResourceSummary=>setWorkspace({timeResourceSummary})}/></>}
       {drawer && (
         <ProjectDrawer
           summary={drawer.summary}

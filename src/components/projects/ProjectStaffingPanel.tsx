@@ -12,6 +12,7 @@ import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/
 import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
 import {validStaffingInput,type StaffingInput} from '@/lib/projects/staffingContract';
 import {hasProjectResourceCapacity,type ProjectResourceProjection} from '@/lib/projects/projectResourceProjection';
+import {staffingAssignmentTimeHref,staffingTimeEligibleStatuses} from '@/lib/hr/staffingRecordNavigation';
 import {P6KpiGrid,P6KpiCard} from '@/components/p6/P6Primitives';
 type Assignment={id:string;task_id:string|null;employee_id:string;staffing_need_id:string|null;assignment_status:string;start_date:string;end_date:string;planned_hours:number;allocation_percent:number;assignment_reason:string|null;updated_at:string};
 type Detail={canWrite:boolean;people:{id:string;name:string}[];tasks:{id:string;name:string;startDate:string;dueDate:string;plannedHours:number}[];needs:{id:string;code:string;title:string}[];assignments:Assignment[];workload:Partial<ProjectResourceProjection>|null;workloadWarning:string|null};
@@ -31,8 +32,9 @@ function resourceAssignmentHref(resourcesRoot:string,row:Assignment){
 
 export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;projectId:string;onSaved?:()=>void}){
  const {active,allowedModules}=useP6Tenant();
- const resourcesRoot=active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('resources')
-  ?`/${encodeURIComponent(active.slug||active.id)}/rh`:null;
+ const resourcesOrgId=active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('resources')
+  ?active.slug||active.id:null;
+ const resourcesRoot=resourcesOrgId?`/${encodeURIComponent(resourcesOrgId)}/rh`:null;
  const url=`/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/staffing`;
  const query=useQuery<Detail>({queryKey:['project-staffing',orgId,projectId],retry:false,queryFn:async({signal})=>{const response=await fetch(url,{signal,cache:'no-store'});const result=await response.json();if(!response.ok)throw Error(result.message);return result;}});
  const [editor,setEditor]=useState<StaffingInput|null>(null);const [initial,setInitial]=useState('');
@@ -85,8 +87,10 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
     {key:'end',label:'Fin',value:r=>r.end_date,render:r=>formatP6Date(r.end_date)},
    ]} actions={data.canWrite||resourcesRoot?r=>{
     const href=resourcesRoot&&peopleById.has(r.employee_id)&&canonicalId.test(r.employee_id)?resourceAssignmentHref(resourcesRoot,r):null;
+    const timeHref=resourcesOrgId&&peopleById.has(r.employee_id)&&staffingTimeEligibleStatuses.some(status=>status===r.assignment_status)
+     ?staffingAssignmentTimeHref(resourcesOrgId,{...r,project_id:projectId}):null;
     const canEdit=data.canWrite&&['draft','proposed','planned'].includes(r.assignment_status);
-    return href||canEdit?<div className="flex flex-wrap gap-2">{href&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={href}>Ouvrir la ressource</Link>}{canEdit&&<P6Button onClick={()=>start(r)}>Modifier</P6Button>}</div>:null;
+    return href||timeHref||canEdit?<div className="flex flex-wrap gap-2">{href&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={href}>Ouvrir la ressource</Link>}{timeHref&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={timeHref}>Ouvrir les temps</Link>}{canEdit&&<P6Button onClick={()=>start(r)}>Modifier</P6Button>}</div>:null;
    }:undefined}/>
    {editor&&<P6Drawer title={editor.updatedAt?'Modifier l’affectation':'Affecter une ressource'} subtitle="Plan de charge — pas de validation automatique" onClose={()=>setEditor(null)}><P6BusinessForm dirty={JSON.stringify(editor)!==initial} valid={validStaffingInput(editor)} onSave={save} onCancel={()=>setEditor(null)}>
     <P6SearchableSelect label="Tâche *" value={editor.taskId} options={[{value:'',label:'Choisir une tâche'},...data.tasks.map(t=>({value:t.id,label:t.name}))]} onChange={taskId=>{const task=data.tasks.find(t=>t.id===taskId);change({taskId,startDate:task?.startDate??'',endDate:task?.dueDate??''});}}/>
