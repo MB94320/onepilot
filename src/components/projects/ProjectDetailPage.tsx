@@ -47,6 +47,8 @@ import {P6PulseIcon} from '@/components/branding/P6PulseIcon';
 import {measuredIndex,measuredVariance,measuredNumber,assessedHealthStatus} from '@/lib/projects/projectHealthProjection';
 import { financialMarginRate } from '@/lib/business/financialMargin';
 import {projectStaffingHref} from '@/lib/business/projectStaffingNavigation';
+import {projectFinanceCoverage} from '@/lib/projects/projectFinanceCoverage';
+import {P6CoverageNotice} from '@/components/p6/P6Primitives';
 import {p6SumMeasuredNumbers} from '@/lib/p6-ui/formatters';
 import { isQualityRecordTable, canonicalNcProjection, qualityLinkedActions, actionBlocksCloseout, type QualityRecordTable } from "@/lib/business/qualityRecords";
 import { P6RecordStatusBadge as HrStatusBadge,P6GovernedBadge } from "@/components/p6/P6BusinessBadge";
@@ -1094,6 +1096,7 @@ export default function ProjectDetailPage({
       plannedProduction: measuredNumber(row.forecast_production_amount),
     };
   });
+  const financeCoverage=projectFinanceCoverage(financialSeries);
   const satisfactionRadar = [
     ["Écoute client", "customer_listening_score"],
     ["Planification", "planning_score"],
@@ -2301,7 +2304,7 @@ export default function ProjectDetailPage({
             ]}
           />
         )}
-        {tab === "finance" && (
+        {tab === "finance" && financeCoverage.hasAnyMeasured && (
           <P6ChartGrid>
             <HrChartCard
               title="Valeur acquise et coûts cumulés"
@@ -2390,7 +2393,8 @@ export default function ProjectDetailPage({
 
           </P6ChartGrid>
         )}
-        {tab === "finance" && (
+        {tab === "finance" && (financeCoverage.periods===0?<P6EmptyState title={english?'No financial period in this scope':'Aucune période financière dans ce périmètre'} description={english?'No amount or zero is inferred. Open the governed Finance register to review the project scope.':'Aucun montant ni zéro n’est déduit. Ouvrez le registre Finance gouverné pour vérifier le périmètre du projet.'} action={scopedFinanceHref?<Link className={goldenSecondaryButtonClassName} href={scopedFinanceHref}>{english?'Open project Finance register':'Ouvrir le registre Finance du projet'}</Link>:undefined}/>:<P6CoverageNotice title={financeCoverage.missing.length?(english?'Partial financial coverage':'Couverture financière partielle'):(english?'Financial coverage recorded':'Couverture financière enregistrée')} tone={financeCoverage.missing.length?'warning':'info'} action={scopedFinanceHref?<Link className={goldenSecondaryButtonClassName} href={scopedFinanceHref}>{english?'Open Finance register':'Ouvrir le registre Finance'}</Link>:undefined}>{english?`${financeCoverage.measuredCells} of ${financeCoverage.expectedCells} expected period measures are recorded. Missing series: ${financeCoverage.missing.join(', ')||'none'}. A recorded zero does not prove business activity.`:`${financeCoverage.measuredCells} mesures de période sur ${financeCoverage.expectedCells} attendues sont renseignées. Séries partielles : ${financeCoverage.missing.join(', ')||'aucune'}. Un zéro enregistré ne prouve pas une activité métier.`}</P6CoverageNotice>)}
+        {tab === "finance" && financeCoverage.hasAnyMeasured && (
           <P6ChartGrid>
             <HrChartCard
               title="Coûts, production et marge"
