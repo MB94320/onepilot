@@ -118,13 +118,13 @@ test('the two executive charts mount only after real positive frame dimensions',
   const exports: Record<string, unknown> = {};
   const source = ts.transpileModule(plot,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
   new Function('require','exports',source)(require,exports);
-  const Frame = exports.PilotageMeasuredPlot as React.ComponentType<{children:React.ReactElement}>;
+  const Frame = exports.PilotageMeasuredPlot as React.ComponentType<React.PropsWithChildren>;
   const size = exports.pilotagePlotSize as (width:number,height:number)=>{width:number;height:number}|null;
   assert.equal(size(-1,-1),null);
   assert.equal(size(390,0),null);
   assert.equal(size(390,Infinity),null);
   assert.deepEqual(size(352.8,298.3),{width:352,height:298});
-  const html = renderToStaticMarkup(React.createElement(Frame,{children:React.createElement('svg',{'aria-label':'Measured plot'})}));
+  const html = renderToStaticMarkup(React.createElement(Frame,null,React.createElement('svg',{'aria-label':'Measured plot'})));
   assert.match(html,/data-pilotage-plot="measuring"/);
   assert.doesNotMatch(html,/<svg/);
 });
