@@ -19,3 +19,17 @@ export function planningWorkspaceQuery(search:Search,change:{view?:PlanningWorks
  if(change.filter){const {key,value}=change.filter;const param=queryKeys[key];if(value)next.set(param,value);else next.delete(param);}
  return next.toString();
 }
+
+/** A selected planning/business record is navigation context, never authority. */
+export function readProjectRecordSelection(search:Pick<URLSearchParams,'get'>):string{
+ const value=(search.get('recordId')??'').trim();
+ return value.length<=128?value:'';
+}
+
+/** Preserve the active view and filters while opening or closing a record drawer. */
+export function projectRecordSelectionQuery(search:Search,recordId:string):string{
+ const next=new URLSearchParams(search.toString());
+ const value=recordId.trim();
+ if(value&&value.length<=128)next.set('recordId',value);else next.delete('recordId');
+ return next.toString();
+}

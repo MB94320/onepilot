@@ -23,11 +23,14 @@ test('unknown view is fail-safe and explicit all-project scope overrides an init
  assert.equal(readPlanningWorkspace(new URLSearchParams('projectId=all'),'qa').filters.project,'all');
  assert.equal(new URLSearchParams(planningWorkspaceQuery(new URLSearchParams('q=x&view=critical'),{filter:{key:'search',value:''}})).has('q'),false);
 });
-test('one canonical planning selector precedes KPI and scope, without parallel view buttons',()=>{
+test('one canonical planning selector follows the KPI and scope in the shared Golden shell',()=>{
  const source=readFileSync(new URL('../../src/components/projects/ProjectManagementPage.tsx',import.meta.url),'utf8');
  assert.match(source,/<P6WorkflowSelector label="Vue Projet" items=\{tabs\}/);
  assert.doesNotMatch(source,/P6ViewSwitcher|Représentation du planning|Alertes du planning/);
- assert.ok(source.indexOf('label="Vue Projet"')<source.indexOf('<P6KpiGroup>',source.indexOf('label="Vue Projet"')));
+ const shell=readFileSync(new URL('../../src/components/p6/P6Primitives.tsx',import.meta.url),'utf8');
+ assert.match(source,/<P6PageShell[\s\S]*?composition=\{\{[\s\S]*?kpis:[\s\S]*?scope: <Filters[\s\S]*?selector: <>[\s\S]*?label="Vue Projet"/);
+ assert.match(shell,/const pageSlots = \["navigation", "header", "form", "kpis", "scope", "selector"\]/);
+ assert.match(shell,/pageSlots\.map\(slot=>composition\[slot\]&&<div key=\{slot\} data-p6-page-slot=\{slot\}/);
  assert.match(source,/planningWorkspaceQuery\(current,change\)/);
  assert.match(source,/new URLSearchParams\(window.location.search\)/);
  assert.match(source,/window.history.replaceState\(null/);

@@ -15,7 +15,7 @@ import {p6ExportDisplayValue} from '@/lib/p6-ui/exportDisplay';
 import {p6TableMatchesSearch} from '@/lib/p6-ui/tableSearch';
 import {sortGoldenRows} from '@/lib/projects/goldenModel';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
-import {readPlanningWorkspace,planningWorkspaceQuery,type PlanningWorkspaceView,type PlanningFilterKey} from '@/lib/projects/planningWorkspaceNavigation';
+import {readPlanningWorkspace,planningWorkspaceQuery,readProjectRecordSelection,projectRecordSelectionQuery,type PlanningWorkspaceView,type PlanningFilterKey} from '@/lib/projects/planningWorkspaceNavigation';
 import { P6Info as HrInfo, P6EntityCard, P6PropertyGrid, P6ActionMenu, P6KpiCard as HrMetricCard, P6KpiGroup, P6PageHeader, P6PageShell, P6SectionCard as HrSectionCard, P6SemanticBadge, P6Button } from "@/components/p6/P6Primitives";
 import { P6RecordStatusBadge as HrStatusBadge } from "@/components/p6/P6BusinessBadge";
 import { P6DataTable } from "@/components/p6/P6DataTable";
@@ -2481,7 +2481,11 @@ export default function ProjectManagementPage({
     if(mode==='gantt')replacePlanningContext({filter:{key:key as PlanningFilterKey,value}});
     else updateActionContext({[key]:value});
   }
-  const [selected, setSelected] = useState<AnyRow | null>(null);
+  const selectedRecordId=readProjectRecordSelection(searchParams);
+  function setSelected(row:AnyRow|null){
+    const current=new URLSearchParams(window.location.search);
+    window.history.replaceState(null,'',`${pathname}?${projectRecordSelectionQuery(current,row?String(row.id):'')}${window.location.hash}`);
+  }
   const [performanceDetails, setPerformanceDetails] = useState<AnyRow | null>(
     null,
   );
@@ -2637,6 +2641,7 @@ export default function ProjectManagementPage({
         Boolean(row.is_critical) === (filters.critical === "yes"))
     );
   });
+  const selected=selectedRecordId?rows.find(row=>String(row.id)===selectedRecordId)??null:null;
   const visibleProjectIds = new Set(
     rows.map((row) =>
       String(mode === "portfolio" || mode === "performance" ? row.id : row.project_id),
@@ -3366,6 +3371,12 @@ export default function ProjectManagementPage({
         <ProjectAnalyticsPanel orgId={orgId} mode={mode} data={analyticsData} projectActions={{canExport,onView:openRow,onEdit:canManage ? setEditing : undefined,onArchive:canArchive ? row=>archive.mutate({row,restore:false}) : undefined,onReactivate:canArchive ? row=>archive.mutate({row,restore:true}) : undefined}} />
       )}
       {tab === "alerts" && <Alerts data={data} mode={mode} />}
+      {mode!=="portfolio"&&selectedRecordId&&!selected&&(
+        <GoldenPanel as="div" className="flex flex-wrap items-center justify-between gap-3 border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+          <p>L’objet demandé n’est pas accessible dans le périmètre Projet filtré. Les filtres et droits courants restent appliqués.</p>
+          <P6Button variant="secondary" onClick={()=>setSelected(null)}>Fermer ce contexte</P6Button>
+        </GoldenPanel>
+      )}
       {selected && (
         <Drawer
           mode={mode}
