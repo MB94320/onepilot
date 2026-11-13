@@ -7,7 +7,8 @@ import ThirdPartiesWorkspace from "@/components/commerce/ThirdPartiesWorkspace";
 import {canonicalOrganizationWorkspace,type CanonicalBusinessOrganization,type CanonicalBusinessContact} from "@/lib/business/organizations";
 import PageHelp from "@/components/ui/PageHelp";
 import PageHeader from "@/components/ui/PageHeader";
-import { P6PageShell } from "@/components/p6/P6Primitives";
+import { P6Button, P6PageShell } from "@/components/p6/P6Primitives";
+import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
 import {
   buildExternalOrganizationBackfillPlan,
   type CanonicalContactDraft,
@@ -16,17 +17,19 @@ import {
 } from "@/lib/canonical/adapters";
 import { type ExternalOrganizationRole } from "@/lib/canonical/models";
 import { createClient } from "@/lib/supabase/client";
+import { resourcePagedCollection } from "@/lib/hr/resourcePagedCollection";
 
 type QueryError = Readonly<{ message: string; code?: string }>;
-type QueryResult<T> = Readonly<{ data: T | null; error: QueryError | null }>;
+type QueryResult<T> = Readonly<{ data: T | null; error: QueryError | null; count: number | null }>;
 
 interface DynamicQuery<T> extends PromiseLike<QueryResult<T>> {
-  select(columns?: string): DynamicQuery<T>;
+  select(columns?: string, options?: {count:'exact'}): DynamicQuery<T>;
   eq(column: string, value: unknown): DynamicQuery<T>;
   is(column: string, value: null): DynamicQuery<T>;
   neq(column: string, value: unknown): DynamicQuery<T>;
   order(column: string, options?: Readonly<{ ascending?: boolean }>): DynamicQuery<T>;
-  limit(count: number): DynamicQuery<T>;
+  range(from: number, to: number): DynamicQuery<T>;
+  abortSignal(signal:AbortSignal): DynamicQuery<T>;
 }
 
 type DynamicClient = Readonly<{
@@ -97,15 +100,13 @@ type LegacyProspectRow = Readonly<{
 const supabase = createClient();
 const dynamicClient = supabase as unknown as DynamicClient;
 
-function isMissingCanonicalTable(error: QueryError | null): boolean {
-  if (!error) return false;
-  return error.code === "42P01"
-    || error.code === "PGRST205"
-    || /external_organizations|schema cache|does not exist/i.test(error.message);
+function isMissingCanonicalTable(error: unknown): boolean {
+  if (!error || typeof error!=='object'||!('code' in error)) return false;
+  return error.code === "42P01" || error.code === "PGRST205";
 }
 
-async function resolveOrganization(orgId: string): Promise<OrganizationRow> {
-  const request = supabase.from("organizations").select("id,name,slug");
+async function resolveOrganization(orgId: string,signal:AbortSignal): Promise<OrganizationRow> {
+  const request = supabase.from("organizations").select("id,name,slug").abortSignal(signal);
   const result = /^[0-9a-f-]{36}$/i.test(orgId)
     ? await request.eq("id", orgId).maybeSingle()
     : await request.eq("slug", orgId).maybeSingle();
@@ -145,18 +146,15 @@ function legacyContactView(
   };
 }
 
-async function loadLegacyBridge(organization: OrganizationRow): Promise<PageData> {
-  const [clientsResult, projectClientsResult, suppliersResult, prospectsResult] = await Promise.all([
-    dynamicClient.from<LegacyClientRow[]>("clients").select("id,organization_id,name,address,zip,city,country,email,phone,contact,contact_role,sector").eq("organization_id", organization.id).limit(250),
-    dynamicClient.from<LegacyProjectClientRow[]>("project_clients").select("id,organization_id,name,legal_name").eq("organization_id", organization.id).limit(250),
-    dynamicClient.from<LegacyClientRow[]>("fournisseurs").select("id,organization_id,name,address,zip,city,country,email,phone,contact,contact_role,sector").eq("organization_id", organization.id).limit(250),
-    dynamicClient.from<LegacyProspectRow[]>("prospects").select("id,organization_id,client_id,titre").eq("organization_id", organization.id).limit(250),
+async function loadLegacyBridge(organization: OrganizationRow,signal:AbortSignal): Promise<PageData> {
+  const [clients, projectClients, suppliers, prospects] = await Promise.all([
+    readDirectory<LegacyClientRow>('clients','id,organization_id,name,address,zip,city,country,email,phone,contact,contact_role,sector',organization.id,signal),
+    readDirectory<LegacyProjectClientRow>('project_clients','id,organization_id,name,legal_name',organization.id,signal),
+    readDirectory<LegacyClientRow>('fournisseurs','id,organization_id,name,address,zip,city,country,email,phone,contact,contact_role,sector',organization.id,signal),
+    readDirectory<LegacyProspectRow>('prospects','id,organization_id,client_id,titre',organization.id,signal),
   ]);
-  for (const result of [clientsResult, projectClientsResult, suppliersResult, prospectsResult]) {
-    if (result.error) throw new Error(result.error.message);
-  }
   const legacyRows: LegacyExternalOrganization[] = [
-    ...(clientsResult.data ?? []).map((row) => ({
+    ...clients.map((row) => ({
       source: "clients" as const,
       legacyId: row.id,
       organizationId: organization.id,
@@ -170,14 +168,14 @@ async function loadLegacyBridge(organization: OrganizationRow): Promise<PageData
       contactName: row.contact,
       contactRole: row.contact_role,
     })),
-    ...(projectClientsResult.data ?? []).map((row) => ({
+    ...projectClients.map((row) => ({
       source: "project_clients" as const,
       legacyId: row.id,
       organizationId: organization.id,
       name: row.name,
       legalName: row.legal_name,
     })),
-    ...(suppliersResult.data ?? []).map((row) => ({
+    ...suppliers.map((row) => ({
       source: "fournisseurs" as const,
       legacyId: row.id,
       organizationId: organization.id,
@@ -191,7 +189,7 @@ async function loadLegacyBridge(organization: OrganizationRow): Promise<PageData
       contactName: row.contact,
       contactRole: row.contact_role,
     })),
-    ...(prospectsResult.data ?? []).map((row) => ({
+    ...prospects.map((row) => ({
       source: "prospects" as const,
       legacyId: row.id,
       organizationId: organization.id,
@@ -218,22 +216,37 @@ async function loadLegacyBridge(organization: OrganizationRow): Promise<PageData
   };
 }
 
-async function loadThirdParties(orgId: string): Promise<PageData> {
-  const organization = await resolveOrganization(orgId);
-  const organizationsResult = await dynamicClient.from<CanonicalBusinessOrganization[]>("external_organizations").select("id,legal_name,trade_name,roles,address,status,registration_identifier,vat_number,email,phone").eq("organization_id",organization.id).neq("status","ARCHIVED").order("legal_name").limit(500);
-  if(isMissingCanonicalTable(organizationsResult.error))return loadLegacyBridge(organization);
-  if(organizationsResult.error)throw new Error("Le référentiel des organisations n’est pas disponible.");
-  const contactsResult=await dynamicClient.from<CanonicalBusinessContact[]>("contacts").select("id,external_organization_id,display_name,job_title,email,phone,status").eq("organization_id",organization.id).neq("status","ARCHIVED").order("display_name").limit(500);
-  if(contactsResult.error)throw new Error("Le référentiel des contacts n’est pas disponible.");
-  return {organization,mode:"canonical",...canonicalOrganizationWorkspace(organizationsResult.data??[],contactsResult.data??[]),reviewCount:0,excludedCount:0};
+function readDirectory<T extends {id:string}>(table:string,columns:string,organizationId:string,signal:AbortSignal,activeOnly=false){
+  return resourcePagedCollection<T>((from,to)=>{
+    signal.throwIfAborted();
+    let request=dynamicClient.from<T[]>(table).select(columns,{count:'exact'}).eq('organization_id',organizationId);
+    if(activeOnly)request=request.neq('status','ARCHIVED');
+    return request.order('id').range(from,to).abortSignal(signal);
+  },row=>row.id);
 }
 
-export default function ThirdPartiesPage({ params, searchParams }: Readonly<{ params: Promise<{ orgId: string }>; searchParams: Promise<{ role?: string; tab?: string }> }>) {
+async function loadThirdParties(orgId: string,signal:AbortSignal): Promise<PageData> {
+  const organization = await resolveOrganization(orgId,signal);
+  let parties:CanonicalBusinessOrganization[];
+  try{
+    parties=await readDirectory<CanonicalBusinessOrganization>('external_organizations','id,legal_name,trade_name,roles,address,status,registration_identifier,vat_number,email,phone',organization.id,signal,true);
+  }catch(error){
+    if(error instanceof Error&&isMissingCanonicalTable(error.cause))return loadLegacyBridge(organization,signal);
+    throw error;
+  }
+  const contacts=await readDirectory<CanonicalBusinessContact>('contacts','id,external_organization_id,display_name,job_title,email,phone,status',organization.id,signal,true);
+  parties.sort((a,b)=>a.legal_name.localeCompare(b.legal_name));
+  contacts.sort((a,b)=>a.display_name.localeCompare(b.display_name));
+  return {organization,mode:"canonical",...canonicalOrganizationWorkspace(parties,contacts),reviewCount:0,excludedCount:0};
+}
+
+export default function ThirdPartiesPage({ params, searchParams, canExport }: Readonly<{ params: Promise<{ orgId: string }>; searchParams: Promise<{ role?: string; tab?: string }>; canExport:boolean }>) {
   const { orgId } = use(params);
+  const english=useP6SelectorLanguage()==='EN';
   const initialFilters = use(searchParams);
   const query = useQuery({
     queryKey: ["canonical-third-parties", orgId],
-    queryFn: () => loadThirdParties(orgId),
+    queryFn: ({signal}) => loadThirdParties(orgId,signal),
   });
 
   const header = (
@@ -265,14 +278,14 @@ export default function ThirdPartiesPage({ params, searchParams }: Readonly<{ pa
   );
 
   const readStatus = <>
-    {query.isLoading && <div role="status" className="rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">Chargement du référentiel…</div>}
-    {query.error && <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">{query.error.message}</div>}
+    {query.isLoading && <div role="status" className="rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">{english?'Loading the directory…':'Chargement du référentiel…'}</div>}
+    {query.error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200"><p>{english?'The complete directory could not be read.':'Le référentiel complet n’a pas pu être lu.'}</p><P6Button onClick={()=>void query.refetch()}>{english?'Retry':'Réessayer'}</P6Button></div>}
   </>;
-  if (!query.data) return <P6PageShell composition={{ header }}>{readStatus}</P6PageShell>;
+  if (!query.data||query.error) return <P6PageShell composition={{ header }}>{readStatus}</P6PageShell>;
 
   return (
     <ThirdPartiesWorkspace header={header} readStatus={readStatus} orgId={orgId}
-      onChanged={() => query.refetch()} mode={query.data.mode}
+      onChanged={() => query.refetch()} mode={query.data.mode} canExport={canExport&&query.data.mode==='canonical'}
       parties={query.data.parties} contacts={query.data.contacts}
       reviewCount={query.data.reviewCount} excludedCount={query.data.excludedCount}
       initialRole={initialFilters.role} initialTab={initialFilters.tab} />
