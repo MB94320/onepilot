@@ -172,6 +172,37 @@ test("direct profile restores the selected section after a fresh URL read",()=>{
   assert.match(workspace,/invalidSection&&<P6CoverageNotice/);
 });
 
+test('the direct Profile applies the saved locale only after the server verifies the preference',async()=>{
+ const source=read('src/components/profile/ProfileWorkspace.tsx');
+ const script=source.slice(source.indexOf(' function applyPreferenceLanguage('),source.indexOf(' const help='));
+ const code=ts.transpileModule(script,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const values={language:'en',theme:'dark',dateFormat:'yyyy-MM-dd',timezone:'UTC'};
+ const effects:string[]=[];
+ let reply={status:409,ok:false,json:async()=>({verified:false})};
+ let failLocal=false;
+ const run=new Function('ports',`const {prefs,savedPreferences,loadedPreferences,settingsCopy,fetch,localStorage,document,window,CustomEvent,LANGUAGE_STORAGE_KEY,LANGUAGE_CHANGE_EVENT,setPreferenceFeedback,setConfirmedPreferences,setTheme,refreshUser,router}=ports; ${code} return savePreferences;`);
+ const save=run({prefs:values,savedPreferences:{...values,language:'fr'},loadedPreferences:'before',settingsCopy:getUserSettingsCopy('EN'),
+  fetch:async (_url:string,options:{body:string})=>{assert.deepEqual(JSON.parse(options.body),{kind:'profile_preferences',...values});return reply;},
+  localStorage:{setItem:(key:string,value:string)=>{if(failLocal)throw Error('blocked');effects.push(`${key}:${value}`);}},
+  document:{documentElement:{lang:'fr'}},window:{dispatchEvent:()=>effects.push('language-event')},CustomEvent:class {},
+  LANGUAGE_STORAGE_KEY:'onepilot.language',LANGUAGE_CHANGE_EVENT:'onepilot-language-change',
+  setPreferenceFeedback:(value:string|null)=>{if(value)effects.push(value);},setConfirmedPreferences:()=>effects.push('confirmed'),setTheme:()=>effects.push('theme'),
+  refreshUser:async()=>effects.push('refetch-user'),router:{refresh:()=>effects.push('refresh')},
+ });
+ await assert.rejects(save(),/Unable to save/);
+ assert.deepEqual(effects,[]);
+ reply={status:200,ok:true,json:async()=>({verified:true})};
+ await save();
+ assert.deepEqual(effects,['confirmed','theme','onepilot.language:EN','language-event','saved','refetch-user','refresh']);
+ effects.length=0;
+ failLocal=true;
+ await save();
+ assert.deepEqual(effects,['confirmed','theme','saved-local-failed','refetch-user','refresh']);
+ assert.match(source,/savedLanguage!==language&&<P6Button/);
+ assert.match(source,/profile-preferences',\.\.\.preferenceCopy\.help/);
+ assert.equal(getUserSettingsCopy('FR').profilePreference.useSavedLanguage,'Appliquer la langue du compte dans ce navigateur');
+});
+
 test("the real canonical badge render preserves FR and EN labels on Profile and Admin",()=>{
   const primitives=read("src/components/p6/P6Primitives.tsx");
   const badge=read("src/components/p6/P6SemanticBadge.tsx");

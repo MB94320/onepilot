@@ -26,7 +26,7 @@ test('Profile personal data and preferences share guarded Golden form actions',(
  assert.match(forms[0],/onCancel=\{\(\)=>\{setForm\(model\.personal\);setEditing\(false\);\}\}/);
  assert.match(forms[0],/onSave=\{save\}/);
  assert.match(forms[1],/valid=\{model\.canSave\}/);
- assert.match(forms[1],/onCancel=\{\(\)=>setPrefs\(model\.preferences\)\}/);
+ assert.match(forms[1],/onCancel=\{\(\)=>\{setPrefs\(savedPreferences\);setPreferenceFeedback\(null\);\}\}/);
  assert.match(forms[1],/onSave=\{savePreferences\}/);
  for(const form of forms){
   assert.match(form,/\bdisabledReason=\{model\.canSave\?/);

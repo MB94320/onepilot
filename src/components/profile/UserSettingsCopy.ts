@@ -27,6 +27,12 @@ const fr={
   commonMistakes:['Les identifiants de fuseaux tels que Europe/Paris sont indépendants de la langue d’affichage.'],
   practicalExample:'Sélectionnez Anglais puis enregistrez. L’interface bascule en anglais et le navigateur conserve ce choix au prochain chargement.',
  },
+ profilePreference:{
+  subtitle:'Langue, thème, format de date et fuseau horaire de votre compte.', unavailable:'L’enregistrement des préférences est indisponible.',
+  notifyUnavailable:'Les réglages de notification sont disponibles depuis les préférences de votre organisation, lorsque ces canaux sont configurés.',
+  useSavedLanguage:'Appliquer la langue du compte dans ce navigateur', browserLanguageFailed:'Ce navigateur n’a pas pu appliquer la langue enregistrée.',
+  help:{why:'Choisir la langue, le thème et les formats régionaux de votre compte.',contains:'Langue, thème, format de date et fuseau horaire enregistrés.',audience:'Titulaire du compte connecté.',actions:'Modifiez les réglages puis enregistrez. Annuler restaure les valeurs enregistrées après confirmation. Vous pouvez aussi appliquer la langue du compte dans ce navigateur.',relations:'La langue et le thème personnalisent l’interface. Les autorisations du compte suivent leur propre configuration.'},
+ },
  securityHelp:{objective:'Comprendre et renforcer l’authentification du compte sans modifier ses droits métier.',audience:['Utilisateur authentifié'],whenToUse:['Vérifier le niveau AAL','Configurer le MFA','Révoquer les autres sessions'],requiredInputs:['Session Auth valide','Facteur MFA vérifié pour atteindre AAL2'],whyItMatters:'MFA et niveau de session protègent l’identité ; rôles, modules et scopes restent gérés séparément.',howToRead:['AAL1 correspond à une authentification simple','AAL2 confirme un facteur MFA vérifié','Les appareils, IP et navigateurs ne sont pas inventés lorsqu’ils ne sont pas collectés'],recommendedActions:['Activer un facteur MFA','Révoquer les autres sessions après une suspicion','Contacter un administrateur pour toute anomalie de compte'],commonMistakes:['Confondre MFA et permission Admin','Supposer qu’une session inconnue est identifiable sans télémétrie'],practicalExample:'Après activation du MFA, une nouvelle session validée affiche AAL2 sans élargir les modules accessibles.'},
  securityStates:{loading:'Lecture de la sécurité du compte…',signIn:'Reconnectez-vous pour consulter la sécurité du compte.',unavailable:'Lecture de la sécurité indisponible',retry:'Réessayer la lecture',noMatch:'Aucun résultat pour ces filtres'},
 } as const;
@@ -56,6 +62,12 @@ const en={
   recommendedActions:['Correct highlighted fields before retrying. If the session has expired, sign in again.'],
   commonMistakes:['Time zone identifiers such as Europe/Paris are independent of the display language.'],
   practicalExample:'Select French and save. The interface switches to French and the browser remembers your selection on reload.',
+ },
+ profilePreference:{
+  subtitle:'Account language, theme, date format and time zone.', unavailable:'Saving preferences is unavailable.',
+  notifyUnavailable:'Notification settings are available in your organization preferences when those channels are configured.',
+  useSavedLanguage:'Apply the account language in this browser', browserLanguageFailed:'This browser could not apply the saved language.',
+  help:{why:'Choose your account language, theme and regional formats.',contains:'Saved language, theme, date format and time zone.',audience:'The signed-in account holder.',actions:'Edit the settings and save. Cancel restores the saved values after confirmation. You can also apply the account language in this browser.',relations:'Language and theme personalize the interface. Account permissions follow their own configuration.'},
  },
  securityHelp:{objective:'Understand and strengthen account authentication without changing business permissions.',audience:['Authenticated user'],whenToUse:['Check the AAL level','Configure MFA','Revoke other sessions'],requiredInputs:['Valid Auth session','Verified MFA factor to reach AAL2'],whyItMatters:'MFA and session assurance protect identity; roles, modules, and scopes remain managed separately.',howToRead:['AAL1 is single-factor authentication','AAL2 confirms a verified MFA factor','Devices, IP addresses, and browsers are not invented when they are not collected'],recommendedActions:['Enable an MFA factor','Revoke other sessions after a suspicion','Contact an administrator for any account anomaly'],commonMistakes:['Confusing MFA with Admin permission','Assuming an unknown session can be identified without telemetry'],practicalExample:'After MFA activation, a newly verified session displays AAL2 without expanding accessible modules.'},
  securityStates:{loading:'Reading account security…',signIn:'Sign in again to view account security.',unavailable:'Account security is unavailable',retry:'Retry the read',noMatch:'No results match these filters'},
