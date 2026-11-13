@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {resourceSkillRadar,resourceSkillRadarDefaultSeries} from '../../src/lib/hr/resourceSkillRadar.ts';
 const catalog=[{id:'a',family:'Engineering',category:'Automation'},{id:'b',family:'Delivery',category:'Quality'},{id:'same-name-other-id',family:'Other'}];
 const needs=[{id:'need',project_id:'project',title:'Need',staffing_status:'open',end_date:'2027-03-31'}];
@@ -37,4 +38,11 @@ test('le radar préfère un niveau déclaré mesuré et sélectionne une autre s
  assert.equal(resourceSkillRadarDefaultSeries(keys,[{declared:0,current:1},{declared:1,current:3},{declared:2,current:4}]),'declared');
  assert.equal(resourceSkillRadarDefaultSeries(keys,[{declared:null,target:0}]),'target');
  assert.equal(resourceSkillRadarDefaultSeries(keys,[{declared:null,current:null}]),'declared');
+});
+
+test('only detailed skill axes carry the exact catalogue identifier into the active workflow',()=>{
+ const radar=readFileSync('src/components/hr/ResourceSkillRadarPanel.tsx','utf8');
+ const axes=resourceSkillRadar({catalog,rows:[attested],needs,links,dimension:'skill',includeCatalog:true});
+ assert.equal(axes.find(axis=>axis.id==='a')?.id,attested.canonical_skill_id);
+ assert.match(radar,/actions=\{dimension==='skill'&&onOpenSkill\?row=><P6Button onClick=\{\(\)=>onOpenSkill\(row.id\)\}/);
 });

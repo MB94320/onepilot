@@ -14,6 +14,7 @@ import type {ResourceSkillMatrixAssessment,ResourceSkillNeed,ResourceSkillNeedLi
 import {ResourceChartCard} from './ResourceChartCard';
 import {ResourceDataTable} from './ResourceDataTable';
 import {useResourceCapabilities} from './ResourceCapabilities';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 type Skill={id:string;name?:string;code?:string|null;family?:string|null;category?:string|null};
 const series=[{key:'declared',label:'Niveau déclaré',color:p6ChartColors.indigo},{key:'gap',label:'Écart moyen prouvé',color:p6ChartColors.rose},{key:'coverage',label:'Couverture prouvée (%)',color:p6ChartColors.emerald},{key:'current',label:'Niveau validé connu',color:p6ChartColors.emerald},{key:'target',label:'Cible renseignée',color:p6ChartColors.sky},{key:'required',label:'Exigence Staffing',color:p6ChartColors.amber},{key:'recorded',label:'Niveau enregistré (non certifié)',color:p6ChartColors.slate}] as const;
 const axesPerPage=12;
@@ -21,8 +22,9 @@ const missingGroup='Non renseigné';
 
 /** Same master and filters as the Skills workspace. This read projection does
  * not validate a person, infer a role profile, or create a coverage score. */
-export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAvailable,population}:{catalog:Skill[];rows:ResourceSkillMatrixAssessment[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];requirementsAvailable:boolean;population:number}){
+export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAvailable,population,onOpenSkill}:{catalog:Skill[];rows:ResourceSkillMatrixAssessment[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];requirementsAvailable:boolean;population:number;onOpenSkill?:(id:string)=>void}){
  const cap=useResourceCapabilities();
+ const english=useP6SelectorLanguage()==='EN';
  const [scope,setScope]=useWorkspaceQuery({radar_dimension:'family',radar_chapter:'all',radar_project:'all',radar_series:'',radar_subchapter:'all',radar_page:'0',radar_detail:'0',radar_view:'radar',radar_axes:'complete'});
  const asOf=new Date().toISOString().slice(0,10);
  const {dimension,chapters,chapter,subchapters,subchapter,data}=useMemo(()=>{
@@ -70,6 +72,6 @@ export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAv
   </ResourceChartCard>
   {scope.radar_detail==='1'&&<ResourceDataTable label="Couverture des sources du radar" rows={data} contextKey="rh-skill-radar-sources" canCopy={cap.canExport} canExport={cap.canExport} columns={[
    {key:'axis',label:'Axe',value:r=>r.axis,filter:{kind:'text'}},{key:'observations',label:'Observations canoniques',value:r=>r.observations},{key:'declaredCount',label:'Niveaux déclarés connus',value:r=>r.declaredCount},{key:'comparable',label:'Paires comparables',value:r=>r.comparable},{key:'covered',label:'Paires couvertes',value:r=>r.covered},{key:'expected',label:'Paires attendues (exigences connues)',value:r=>r.expected},{key:'coverage',label:'Couverture prouvée (%)',value:r=>r.coverage},{key:'currentCount',label:'Niveaux validés connus',value:r=>r.currentCount},{key:'recordedCount',label:'Niveaux enregistrés connus',value:r=>r.recordedCount},{key:'targetCount',label:'Cibles connues',value:r=>r.targetCount},{key:'requiredCount',label:'Compétences requises',value:r=>r.requiredCount},{key:'unvalidated',label:'Validation non exploitable',value:r=>r.unvalidated},{key:'conflicts',label:'Paires en conflit',value:r=>r.conflicts},{key:'unknownRequirements',label:'Exigences inconnues',value:r=>r.unknownRequirements},
-  ]} legend="Moyenne = somme des niveaux connus / nombre de niveaux connus de la série et de l’axe. Une paire associe une ressource du périmètre et une compétence dont l’exigence est connue. La couverture prouvée divise les paires couvertes par les paires attendues. La moyenne des écarts utilise seulement les paires comparables, et les validations sont examinées à l’échéance du besoin. Les absents, déclarés, expirés et conflits ne deviennent pas N0 ; les cibles ne sont pas des validations. La série optionnelle enregistrée conserve l’ancienne analyse descriptive et ne certifie aucune compétence."/>}
+  ]} actions={dimension==='skill'&&onOpenSkill?row=><P6Button onClick={()=>onOpenSkill(row.id)}>{english?'Open skill definition':'Ouvrir la fiche compétence'}</P6Button>:undefined} legend="Moyenne = somme des niveaux connus / nombre de niveaux connus de la série et de l’axe. Une paire associe une ressource du périmètre et une compétence dont l’exigence est connue. La couverture prouvée divise les paires couvertes par les paires attendues. La moyenne des écarts utilise seulement les paires comparables, et les validations sont examinées à l’échéance du besoin. Les absents, déclarés, expirés et conflits ne deviennent pas N0 ; les cibles ne sont pas des validations. La série optionnelle enregistrée conserve l’ancienne analyse descriptive et ne certifie aucune compétence."/>}
  </div>;
 }

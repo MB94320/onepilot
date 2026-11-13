@@ -124,7 +124,7 @@ const emptyFilters: FilterValue = {
   period: "all",
   activity: "all",
 };
-const talentWorkspaceDefaults={...emptyFilters,tab:'main',library_view:'resource',skill_resource:'',skill_scope:'applicable',skill_project:'all',skill_page:'0',library_search:''};
+const talentWorkspaceDefaults={...emptyFilters,tab:'main',library_view:'resource',library_skill:'',library_origin:'',skill_resource:'',skill_scope:'applicable',skill_project:'all',skill_page:'0',library_search:''};
 const skillsWorkspaceDefaults={...talentWorkspaceDefaults,tab:'library'};
 const skillLibraryViews=['resource','matrix','catalog'] as const;
 
@@ -718,7 +718,7 @@ function ChartCard({title,description,config,children}:{title:string;description
  return <ResourceChartCard title={title} description={description} config={config} pointLabel="point(s)">{children}</ResourceChartCard>;
 }
 
-function GraphsPanel({ moduleKey, rows, catalog,needs,links,requirementsAvailable,population }: { moduleKey: HrTalentModuleKey; rows: AnyRow[]; catalog: SkillCatalogItem[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];requirementsAvailable:boolean;population:number }) {
+function GraphsPanel({ moduleKey, rows, catalog,needs,links,requirementsAvailable,population,onOpenSkill }: { moduleKey: HrTalentModuleKey; rows: AnyRow[]; catalog: SkillCatalogItem[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];requirementsAvailable:boolean;population:number;onOpenSkill?:(id:string)=>void }) {
   const statusData = Object.entries(rows.reduce((acc: Record<string, number>, row) => { acc[labelStatus(moduleKey, row.status)] = (acc[labelStatus(moduleKey, row.status)] || 0) + 1; return acc; }, {})).map(([name, value]) => ({ name, value }));
   const moduleData = Object.entries(rows.reduce((acc: Record<string, number>, row) => { const key = row.family || "Non renseigné"; acc[key] = (acc[key] || 0) + 1; return acc; }, {})).map(([name, value]) => ({ name, value }));
   const levelData = [0, 1, 2, 3, 4].map((level) => ({ name: `Niveau ${level}`, ressources: rows.filter((row) => resourceSkillLevel(row.current_level) === level&&!['expired','rejected'].includes(row.validation_status)).length }));
@@ -763,7 +763,7 @@ function GraphsPanel({ moduleKey, rows, catalog,needs,links,requirementsAvailabl
       <P6ChartGrid>
         {moduleKey === "skills" ? (
           <>
-<ResourceSkillRadarPanel rows={rows} catalog={catalog.filter(s=>resourceSkillCatalogStatus(s)==='active')} needs={needs} links={links} requirementsAvailable={requirementsAvailable} population={population}/>
+<ResourceSkillRadarPanel rows={rows} catalog={catalog.filter(s=>resourceSkillCatalogStatus(s)==='active')} needs={needs} links={links} requirementsAvailable={requirementsAvailable} population={population} onOpenSkill={onOpenSkill}/>
 <ChartCard title="Évaluations par chapitre" description="Nombre d’évaluations disponibles par chapitre." config={{type:'bar',data:moduleData,nameKey:'name',series:[{key:"value",label:"Évaluations",color:chartPalette[2]}]}}>
               <ResponsiveContainer width="100%" height="100%"><BarChart data={moduleData}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Bar dataKey="value" name="Évaluations" fill={chartPalette[2]} radius={[8, 8, 0, 0]} /></BarChart></ResponsiveContainer>
             </ChartCard>
@@ -896,11 +896,13 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
   const skills=moduleKey==='skills';
   const { orgId } = use(params);
   const [workspace,setWorkspace]=useWorkspaceQuery(moduleKey==='skills'?skillsWorkspaceDefaults:talentWorkspaceDefaults);
-  const openSkillWorkspace=(employeeId='')=>setWorkspace({tab:'library',library_view:'resource',skill_resource:employeeId,skill_scope:'catalog',skill_project:'all',skill_page:'0',library_search:''});
+  const openSkillWorkspace=(employeeId='')=>setWorkspace({tab:'library',library_view:'resource',library_skill:'',library_origin:'',skill_resource:employeeId,skill_scope:'catalog',skill_project:'all',skill_page:'0',library_search:''});
   const filters:FilterValue=workspace;
   const setFilters=(filters:FilterValue)=>setWorkspace(filters);
   const activeTab=(['main','assessments','graphs','library','alerts'].includes(workspace.tab)?workspace.tab:'main') as TabKey;
-  const setActiveTab=(tab:TabKey)=>setWorkspace({tab});
+  const setActiveTab=(tab:TabKey)=>setWorkspace({tab,...(workspace.library_origin==='radar'?{library_skill:'',library_origin:''}:{})});
+  const openRadarSkill=(library_skill:string)=>setWorkspace({tab:'library',library_view:'catalog',library_skill,library_origin:'radar'});
+  const returnToRadar=()=>setWorkspace({tab:'graphs',library_skill:'',library_origin:''});
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [skillDecision,setSkillDecision]=useState<AnyRow|null>(null);
   const [selectedReview, setSelectedReview] = useState<AnyRow | null>(null);
@@ -971,7 +973,7 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
   const skillTabs=[...tabs,...skillLibraryViews.map(view=>({key:'library:'+view,label:skillCopy.tabs[view]}))];
   function changeSkillView(value:string){
     const library=skillLibraryViews.find(view=>'library:'+view===value);
-    if(library)setWorkspace({tab:'library',library_view:library});
+    if(library)setWorkspace({tab:'library',library_view:library,...(library!=='catalog'&&workspace.library_origin==='radar'?{library_skill:'',library_origin:''}:{})});
     else setActiveTab(value as TabKey);
   }
   return (
@@ -1013,8 +1015,8 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
       {(archiveMutation.isError||restoreMutation.isError)&&<p role="alert" className="rounded border border-rose-300 p-3 text-sm">{archiveMutation.error?.message??restoreMutation.error?.message}</p>}
       {activeTab==='main'&&moduleKey==='reviews'?<ResourceOperationalRegister kind={moduleKey} rows={filteredRows} onOpen={row=>{setSelectedReview(row);setShowCreateModal(true);}} onArchive={row=>archiveMutation.mutate(row)} onRestore={row=>restoreMutation.mutate(row)}/>:activeTab === "main" && <WorkCardsAndTable moduleKey="skills" rows={filteredRows} employees={skillPeople} onOpenSkills={openSkillWorkspace} onOpenReview={(row) => { setSelectedReview(row); setShowCreateModal(true); }} onArchive={(row) => archiveMutation.mutate(row)} onRestore={(row) => restoreMutation.mutate(row)} />}
       {activeTab==='assessments'&&moduleKey==='skills'&&<SkillResourceTable rows={filteredRows} onOpen={row=>openSkillWorkspace(row.employee_id)} onArchive={row=>archiveMutation.mutate(row)} onRestore={row=>restoreMutation.mutate(row)} onDecide={setSkillDecision}/>}
-      {activeTab === "graphs" && <GraphsPanel moduleKey={moduleKey} rows={filteredRows} catalog={data.catalog.filter(skill=>(filters.module==='all'||skill.family===filters.module)&&(filters.submodule==='all'||skill.category===filters.submodule))} needs={data.needs} links={data.needSkills} requirementsAvailable={data.canonicalRequirementsAvailable} population={data.employees.filter(person=>(filters.resource==='all'||person.id===filters.resource)&&(filters.department==='all'||getEmployeeDepartment(person)===filters.department)).length} /> }
-      {activeTab === "library" && <ResourceSkillLibraryWorkspace organizationId={data.organization.id} view={libraryView} requirementsAvailable={data.canonicalRequirementsAvailable} allCatalog={data.catalog} onEditingChange={setSkillsEditing} onSaved={async()=>{await Promise.all([queryClient.invalidateQueries({queryKey:["hr-talent-module","skills",orgId]}, {throwOnError:true}),queryClient.invalidateQueries({queryKey:["rh-skill-matrix-observations",data.organization.id]})]);}} catalog={visibleLibraryCatalog} rows={data.rows} people={data.employees} needs={data.needs} links={data.needSkills}/>}
+      {activeTab === "graphs" && <GraphsPanel moduleKey={moduleKey} rows={filteredRows} catalog={data.catalog.filter(skill=>(filters.module==='all'||skill.family===filters.module)&&(filters.submodule==='all'||skill.category===filters.submodule))} needs={data.needs} links={data.needSkills} requirementsAvailable={data.canonicalRequirementsAvailable} population={data.employees.filter(person=>(filters.resource==='all'||person.id===filters.resource)&&(filters.department==='all'||getEmployeeDepartment(person)===filters.department)).length} onOpenSkill={skills?openRadarSkill:undefined} /> }
+      {activeTab === "library" && <ResourceSkillLibraryWorkspace organizationId={data.organization.id} view={libraryView} requirementsAvailable={data.canonicalRequirementsAvailable} allCatalog={data.catalog} onReturnToRadar={libraryView==='catalog'&&workspace.library_origin==='radar'?returnToRadar:undefined} onEditingChange={setSkillsEditing} onSaved={async()=>{await Promise.all([queryClient.invalidateQueries({queryKey:["hr-talent-module","skills",orgId]}, {throwOnError:true}),queryClient.invalidateQueries({queryKey:["rh-skill-matrix-observations",data.organization.id]})]);}} catalog={visibleLibraryCatalog} rows={data.rows} people={data.employees} needs={data.needs} links={data.needSkills}/>}
       {activeTab === "alerts" && <AlertsPanel moduleKey={moduleKey} rows={filteredRows} onOpen={row=>{if(moduleKey==='skills')openSkillWorkspace(row.employee_id);else{setSelectedReview(row);setShowCreateModal(true);}}} />}
     </P6PageShell>
   );

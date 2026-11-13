@@ -51,3 +51,19 @@ test('an unavailable skill uses a localized recovery without removing other work
  assert.equal(getHrSkillsCopy('FR').unavailableSkill.title,'Compétence indisponible');
  assert.equal(getHrSkillsCopy('EN').unavailableSkill.close,'Clear selection');
 });
+
+test('catalogue and radar round-trip preserves the resource and graph controls',()=>{
+ const page=readFileSync('src/components/hr/HrTalentModulePage.tsx','utf8');
+ const query=new URLSearchParams('tab=graphs&resource=employee&radar_dimension=skill&radar_chapter=Engineering&radar_series=declared&radar_page=1&radar_detail=1');
+ const keys={tab:'',library_view:'',library_skill:'',library_origin:''};
+ const skill='11111111-1111-4111-8111-111111111111';
+ const opened=new URLSearchParams(mergeWorkspaceQuery(query,keys,{tab:'library',library_view:'catalog',library_skill:skill,library_origin:'radar'}));
+ assert.equal(readWorkspaceQuery(opened,keys).library_skill,skill);
+ const closed=new URLSearchParams(mergeWorkspaceQuery(opened,keys,{tab:'graphs',library_skill:'',library_origin:''}));
+ for(const [key,value] of query)assert.equal(closed.get(key),value);
+ assert.equal(closed.has('library_skill'),false);
+ assert.match(page,/libraryView==='catalog'&&workspace.library_origin==='radar'\?returnToRadar:undefined/);
+ assert.match(source,/<P6Button onClick=\{onReturnToRadar\}>\{copy.radarBack\}/);
+ assert.equal(getHrSkillsCopy('FR').radarBack,'Revenir au radar');
+ assert.equal(getHrSkillsCopy('EN').radarBack,'Return to radar');
+});

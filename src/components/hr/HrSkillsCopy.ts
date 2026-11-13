@@ -2,6 +2,7 @@ import type {LanguageCode} from '@/config/translations';
 import type {resourceSkillCatalogStatus} from '@/lib/hr/resourceSkillCatalog';
 
 const fr={
+ radarBack:'Revenir au radar',
  unavailableComparison:'Comparaison Staffing indisponible : les exigences des projets ne sont pas accessibles.',
  unavailableSkill:{title:'Compétence indisponible',description:'La fiche demandée n’est pas accessible dans le catalogue de cette organisation.',close:'Effacer la sélection'},
  unknownCatalogStatus:'Statut non renseigné',
@@ -12,6 +13,7 @@ const fr={
  errors:{committed:'Enregistrement présent sur le serveur. Rechargez le catalogue avant toute autre opération.',stale:'La version a changé ou n’est plus accessible. Fermez puis rouvrez cette fiche.',duplicate:'Ce code est déjà utilisé dans le catalogue. Aucun rapprochement par nom n’est effectué.',denied:'Enregistrement non confirmé. Vérifiez vos droits et les champs, puis rechargez avant de réessayer.',fallback:'Enregistrement non confirmé. Rechargez la liste avant de réessayer.',invalidIdentity:'Renseignez un code et un libellé valides.',invalidCriticality:'Choisissez une criticité du référentiel.',staleClassification:'Le classement a changé. Rechargez le catalogue.',definitionTooLong:'Un attendu ou une preuve dépasse 4 000 caractères.'},
 } as const;
 const en={
+ radarBack:'Return to radar',
  unavailableComparison:'Staffing comparison unavailable: project requirements are not accessible.',
  unavailableSkill:{title:'Skill unavailable',description:'The requested skill is unavailable in this organization’s catalog.',close:'Clear selection'},
  unknownCatalogStatus:'Status not provided',
