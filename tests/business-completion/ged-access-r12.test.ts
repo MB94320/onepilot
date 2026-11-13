@@ -32,4 +32,10 @@ test('selecting a version does not misrepresent the current master download as t
  assert.ok(source.includes('does not prove a file for that exact version'));
  assert.match(source,/download-reference\?documentId=/);
  assert.doesNotMatch(source,/download-reference\?[^'"`]*versionId=/);
+ assert.match(source,/Télécharger le fichier maître/);
+ assert.match(source,/Download the master file/);
+ assert.match(source,/exportAuthority\.data!==true\|\|downloading/);
+ assert.match(source,/response\.status===401\?'auth':response\.status===403\?'denied':response\.status===404\?'missing':'failed'/);
+ assert.match(source,/link\.download=''/);
+ assert.match(source,/href=\{externalMaster\.href\} target="_blank" rel="noopener noreferrer"/);
 });

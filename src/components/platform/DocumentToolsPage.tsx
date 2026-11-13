@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useCallback, useRef, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, CheckCircle2, Download, FileText, FolderKanban, ShieldCheck, Sparkles } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -94,14 +94,16 @@ async function loadDocumentReviewQueue(orgId:string,signal:AbortSignal) {
  return body.documents as AnyRow[];
 }
 
-function downloadName(row: AnyRow) {
-  const extension = text(row.file_format || "pdf").toLowerCase();
-  return `${text(row.code || "document").toLowerCase()}-${text(row.version || "1-0").replaceAll(".", "-")}.${extension}`;
-}
+const masterDownloadCopy = {
+  FR:{label:'Télécharger le fichier maître',openExternal:'Ouvrir le fichier maître dans un nouvel onglet',auth:'Reconnectez-vous pour télécharger le fichier maître.',denied:'Le téléchargement n’est plus autorisé dans ce périmètre.',missing:'Aucun fichier maître accessible pour cette fiche.',failed:'Le fichier maître est temporairement indisponible.',authorityUnavailable:'Autorisation indisponible'},
+  EN:{label:'Download the master file',openExternal:'Open the master file in a new tab',auth:'Sign in again to download the master file.',denied:'Download is no longer authorized in this scope.',missing:'No accessible master file for this record.',failed:'The master file is temporarily unavailable.',authorityUnavailable:'Permission unavailable'},
+} as const;
+type MasterDownloadError = 'auth'|'denied'|'missing'|'failed';
 
 export default function DocumentToolsPage({ params, mode }: { params: Promise<{ orgId: string }>; mode: DocumentToolsMode }) {
   const { orgId } = use(params);
   const language=useP6SelectorLanguage();
+  const masterCopy=masterDownloadCopy[language==='EN'?'EN':'FR'];
   const locale=language==='EN'?'en':'fr';
   const localizedCategory=(value:unknown)=>documentCategoryLabel(text(value),locale);
   const localizedModule=(value:unknown)=>domainLabel(text(value).toLowerCase(),locale);
@@ -148,19 +150,67 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const setPhase=(ged_phase:string)=>setWorkspace({ged_phase});
   const setFormat=(ged_format:string)=>setWorkspace({ged_format});
   const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({});
-  const [downloadError,setDownloadError]=useState('');
+  const [downloadError,setDownloadError]=useState<MasterDownloadError|null>(null);
+  const [externalMaster,setExternalMaster]=useState<{documentId:string;href:string}|null>(null);
   const [reviewOpenError,setReviewOpenError]=useState('');
+  const downloadRequest=useRef<AbortController|null>(null);
   const [downloading,setDownloading]=useState(false);
   const [selectedAgent, setSelectedAgent] = useState<AnyRow | null>(null);
   const baseRows=query.data?.rows??[];
   const rows=baseRows.filter(row=>!config.category||config.category.includes(text(row.category).toLowerCase()));
   const catalogueReady=Boolean(query.data)&&!query.isError;
   const selected=agents ? selectedAgent : rows.find(row=>row.id===workspace.ged_document)??null;
+  const selectedId=selected?.id;
+  useEffect(()=>()=>downloadRequest.current?.abort(),[orgId,selectedId]);
   const selectionState=agents?'none':documentCatalogueSelectionState(workspace.ged_document,rows,catalogueReady);
   function setSelected(row:AnyRow|null) {
-   setDownloadError("");
+   downloadRequest.current?.abort();
+   downloadRequest.current=null;
+   setDownloading(false);
+   setDownloadError(null);
+   setExternalMaster(null);
    if(agents)setSelectedAgent(row);
    else setWorkspace({ged_document:row?String(row.id):"",ged_version:""});
+  }
+  async function downloadMaster(documentId:string) {
+    if(downloadRequest.current&&!downloadRequest.current.signal.aborted)return;
+    const request=new AbortController();
+    downloadRequest.current=request;
+    setDownloading(true);
+    setDownloadError(null);
+    setExternalMaster(null);
+    try {
+      const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/download-reference?documentId='+encodeURIComponent(documentId),{
+        cache:'no-store',credentials:'same-origin',signal:request.signal,
+      });
+      if(request.signal.aborted)return;
+      if(!response.ok){
+        if(response.status===401||response.status===403)queryClient.setQueryData(authorityKey,false);
+        if(response.status===401)queryClient.setQueryData(['document-read-authority',orgId],false);
+        setDownloadError(response.status===401?'auth':response.status===403?'denied':response.status===404?'missing':'failed');
+        return;
+      }
+      const body=await response.json();
+      if(request.signal.aborted)return;
+      if(typeof body?.href!=='string')throw Error('DOCUMENT_MASTER_REFERENCE_INVALID');
+      const href=new URL(body.href);
+      if(href.origin!==window.location.origin){
+        setExternalMaster({documentId,href:href.href});
+        return;
+      }
+      const link=document.createElement('a');
+      link.download='';
+      link.href=href.href;
+      link.rel='noopener noreferrer';
+      link.click();
+    }catch{
+      if(!request.signal.aborted)setDownloadError('failed');
+    }finally{
+      if(downloadRequest.current===request){
+        downloadRequest.current=null;
+        setDownloading(false);
+      }
+    }
   }
   function openReviewRecord(row:AnyRow) {
    const document=baseRows.find(item=>item.id===row.id);
@@ -302,27 +352,11 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
  {label:config.agents?copy.drawer.trigger:copy.drawer.catalogueVersion,value:config.agents?copy.drawer.triggerValues[text(selected.trigger_type) as keyof typeof copy.drawer.triggerValues]||copy.drawer.unknownMasculine:selected.version||'—'},
  {label:copy.drawer.catalogueStatus,value:<HrStatusBadge status={catalogueTone(selected)} label={statusLabel(selected)}/>},
  ...(config.agents?[{label:copy.columns.assistants.owner,value:selected.owner_name||copy.drawer.unassigned},{label:copy.columns.assistants.successRate,value:formatAssistantMeasuredSuccessRate(selected.success_rate_percent,selected.last_run_at,language)}]:[]),
- ...(!config.agents?[{label:detailCopy.physicalFile,value:selected.fileReferenced?detailCopy.referenced:detailCopy.notReferenced},{label:detailCopy.publication,value:text(selected.status).toLowerCase()==='published'?detailCopy.published:detailCopy.notPublished},{label:detailCopy.downloadRight,value:exportAuthority.isPending?detailCopy.checking:exportAuthority.data===true?detailCopy.allowed:detailCopy.denied}]:[]),
+ ...(!config.agents?[{label:detailCopy.physicalFile,value:selected.fileReferenced?detailCopy.referenced:detailCopy.notReferenced},{label:detailCopy.publication,value:text(selected.status).toLowerCase()==='published'?detailCopy.published:detailCopy.notPublished},{label:detailCopy.downloadRight,value:exportAuthority.isPending?detailCopy.checking:exportAuthority.isError?masterCopy.authorityUnavailable:exportAuthority.data===true?detailCopy.allowed:detailCopy.denied}]:[]),
  ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{!isReview&&search&&<Link className={goldenSecondaryButtonClassName} href={documentPulseSearchHref(orgId,search)}>{detailCopy.backToPulse}</Link>}</div>}{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <><div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"><strong>{copy.drawer.sourceReference}:</strong> {selected.code || copy.drawer.unknownFeminine}<br /><strong>{copy.drawer.format}:</strong> {text(selected.file_format).toUpperCase() || copy.drawer.unknownMasculine} · <strong>{copy.drawer.owner}:</strong> {selected.owner_name || copy.drawer.unassigned}</div><P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={workspace.ged_version||null} onSelectVersion={ged_version=>setWorkspace({ged_version})}/>{workspace.ged_version&&<P6CoverageNotice title={copy.drawer.catalogueVersion}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}{selected.fileReferenced ? <div className="space-y-2">
-  <P6Button variant="primary" disabled={exportAuthority.data!==true||downloading} disabledReason={detailCopy.disabled} onClick={async()=>{
-   if(downloading||exportAuthority.data!==true)return;
-   setDownloading(true);
-   setDownloadError('');
-   try{
-    const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/download-reference?documentId='+encodeURIComponent(String(selected.id)),{cache:'no-store',credentials:'same-origin'});
-    const body=await response.json();
-    if(response.status===401||response.status===403)queryClient.setQueryData(authorityKey,false);
-    if(!response.ok||typeof body.href!=='string')throw Error(body.message??detailCopy.unavailable);
-    const link=document.createElement('a');
-    link.href=body.href;
-    link.download=downloadName(selected);
-    link.rel='noopener noreferrer';
-    link.click();
-   }catch(error){
-    setDownloadError(error instanceof Error?error.message:detailCopy.unavailable);
-   }finally{setDownloading(false);}
-  }}><Download className="h-4 w-4" aria-hidden />{downloading?detailCopy.checkingDownload:copy.actions.download}</P6Button>
-  {downloadError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{downloadError}</p>}
+  <P6Button variant="primary" disabled={exportAuthority.data!==true||downloading} disabledReason={detailCopy.disabled} onClick={()=>void downloadMaster(String(selected.id))}><Download className="h-4 w-4" aria-hidden />{downloading?detailCopy.checkingDownload:masterCopy.label}</P6Button>
+  {externalMaster?.documentId===String(selected.id)&&exportAuthority.data===true&&<a href={externalMaster.href} target="_blank" rel="noopener noreferrer" className={goldenSecondaryButtonClassName} onClick={()=>setExternalMaster(null)}>{masterCopy.openExternal}</a>}
+  {downloadError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{masterCopy[downloadError]}</p>}
  </div> : <P6CoverageNotice title={detailCopy.physicalFile} tone="warning">{detailCopy.missingMaster}</P6CoverageNotice>}</>}</div></P6Drawer>}
     </>}
   </P6PageShell></P6ExportPolicyProvider>;

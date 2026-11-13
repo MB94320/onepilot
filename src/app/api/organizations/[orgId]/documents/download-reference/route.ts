@@ -28,8 +28,10 @@ function documentDownloadErrorStatus(error:unknown) {
 }
 
 export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}) {
- const documentId=new URL(request.url).searchParams.get('documentId');
- if(!documentId||!uuid.test(documentId))return NextResponse.json({message:'Référence documentaire invalide.'},{status:400,headers});
+ const query=new URL(request.url).searchParams;
+ const documentIds=query.getAll('documentId');
+ const [documentId]=documentIds;
+ if(documentIds.length!==1||!documentId||!uuid.test(documentId)||query.has('versionId'))return NextResponse.json({message:'Référence documentaire invalide.'},{status:400,headers});
  try{
   const {orgId}=await params;
   const {organizationId}=await documentReadAuthority(orgId,getUiContext);
