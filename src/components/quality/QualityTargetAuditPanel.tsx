@@ -26,6 +26,7 @@ import {auditWorkspaceViews,auditRunQuestions,auditRunStep,auditRunSummaryTheme,
 import {auditRecordHref} from '@/lib/projects/auditWorkspaceNavigation';
 import {useAuditCursor} from './useAuditCursor';
 import {P6DrawerFooterContext} from '@/components/p6/P6DrawerLayout';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 type Row=Record<string,unknown>;
 type AuditLifecycle={id:string;createdAt:string;actorId:string|null;action:string;previousStage:string|null;stage:string|null;previousStatus:string|null;status:string|null};
 type AuditData={audits:Row[];audit:Row|null;responses:Row[];actions:Row[];nonconformities:Row[];people:{id:string;name:string}[];evidenceOptions:{value:string;label:string}[];actorNames?:Record<string,string>;actorNamesAvailable?:boolean;viewerId?:string;lifecycle?:AuditLifecycle[];historyAvailable?:boolean;historyComplete?:boolean;legacyThemes?:Row[];legacyQuestions?:Row[];projectRaci?:ReturnType<typeof import('@/lib/projects/auditProjectRaci').auditProjectRaci>;canWrite:boolean;canApprove:boolean};
@@ -43,7 +44,7 @@ export function ProjectQualityAudits({orgId,projectId,projectLabel,onSaved,onOpe
  const query=useQuery<AuditData>({queryKey:['quality-target-audits',orgId,projectId],queryFn:({signal})=>readAudit(url,signal),retry:false});
  const [creating,setCreating]=useState(false),[editing,setEditing]=useState<Row|null>(null),[newId,setNewId]=useState('');
  const refresh=()=>{void client.invalidateQueries({queryKey:['quality-target-audits',orgId,projectId]});onSaved?.();};
- const openAudit=(audit:Row)=>{if(onOpenAudit)onOpenAudit(String(audit.id));else router.push(auditRecordHref(orgId,String(audit.id),undefined,undefined,projectId));};
+ const openAudit=(audit:Row)=>{if(onOpenAudit)onOpenAudit(String(audit.id));else router.push(auditRecordHref(orgId,String(audit.id),undefined,undefined,projectId,true));};
  const initial:AuditMetadataValues={project_id:projectId,audit_type:'internal',date1:'',employee_id:'',owner_name:'',status:'planned',comment:'',auditor_name:'',audit_title:'Quality Target — P6ONE',audit_scope:'',auditee_employee_ids:[],external_auditees:''};
  const createAction=query.data?.canWrite?<P6Button variant="primary" onClick={()=>{setNewId(crypto.randomUUID());setCreating(true);}}>Créer un audit</P6Button>:undefined;
  return <>
@@ -60,7 +61,8 @@ export function ProjectQualityAudits({orgId,projectId,projectLabel,onSaved,onOpe
  </>;
 }
 
-export function QualityTargetAuditPanel({organizationId,audit,onSaved,initialThemeId,initialQuestionId,initialView,onContextChange,qualitySection,guardNavigation}:{organizationId:string;audit:Row;onSaved?:()=>void;initialThemeId?:string;initialQuestionId?:string;initialView?:string;onContextChange?:(themeId:string,questionId?:string,view?:AuditWorkspaceView)=>void;qualitySection?:'audit'|'analyses'|'charts'|'actions'|'history';guardNavigation:(navigate:()=>void)=>void}){
+export function QualityTargetAuditPanel({organizationId,audit,onSaved,initialThemeId,initialQuestionId,initialView,onContextChange,qualitySection,guardNavigation,readOnly=false}:{organizationId:string;audit:Row;onSaved?:()=>void;initialThemeId?:string;initialQuestionId?:string;initialView?:string;onContextChange?:(themeId:string,questionId?:string,view?:AuditWorkspaceView)=>void;qualitySection?:'audit'|'analyses'|'charts'|'actions'|'history';guardNavigation:(navigate:()=>void)=>void;readOnly?:boolean}){
+ const english=useP6SelectorLanguage()==='EN',locale=english?'en':'fr';
  const projectId=String(audit.project_id),url=base(organizationId,projectId),client=useQueryClient();
  const query=useQuery<AuditData>({queryKey:['quality-target-audit',organizationId,projectId,audit.id],queryFn:({signal})=>readAudit(`${url}?auditId=${encodeURIComponent(String(audit.id))}`,signal),retry:false});
  const [localCursor,setLocalCursor]=useState<AuditCursor|null>(null),[blockingAction,setBlockingAction]=useState<Row|null>(null),[selectedNc,setSelectedNc]=useState<Row|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -86,8 +88,19 @@ export function QualityTargetAuditPanel({organizationId,audit,onSaved,initialThe
  const startRun=()=>{if(cursor&&runSummaryThemeId&&model.themes.some(t=>t.id===runSummaryThemeId))void navigate({...cursor,view:'run'});else selectRunQuestion(runQuestion);};
  async function refresh(){await query.refetch();await client.invalidateQueries({queryKey:['quality-target-audits',organizationId,projectId]});onSaved?.();}
  async function run(payload:Row){setBusy(true);setError('');try{await command(url,{auditId:current.id,updatedAt:current.updated_at,...payload});await refresh();}catch(e){setError(e instanceof Error?e.message:'Enregistrement refusé.');}finally{setBusy(false);}}
- if(query.isLoading)return <P6EmptyState title="Chargement de l’audit" description="Les réponses et droits sont lus dans leurs sources canoniques."/>;
- if(query.error||!query.data)return <P6EmptyState title="Audit indisponible" description={query.error instanceof Error?query.error.message:'Lecture non vérifiée.'} action={<P6Button onClick={()=>void query.refetch()}>Réessayer</P6Button>}/>;
+ if(query.isLoading)return <P6EmptyState title={english?'Loading the audit':'Chargement de l’audit'} description={english?'Reading the audit and its permissions.':'Lecture de l’audit et de ses autorisations.'}/>;
+ if(query.error||!query.data)return <P6EmptyState title={english?'Project audit unavailable':'Audit du projet indisponible'} description={english?'The requested audit could not be read in this scope.':'L’audit demandé n’a pas pu être lu dans ce périmètre.'} action={<P6Button onClick={()=>void query.refetch()}>{english?'Retry audit':'Réessayer l’audit'}</P6Button>}/>;
+ if(readOnly){
+  if(query.data.audit?.id!==audit.id||query.data.audit?.project_id!==projectId)return <P6EmptyState title={english?'Project audit unavailable':'Audit du projet indisponible'}/>;
+  return <P6SectionCard title={String(current.audit_title??current.audit_number)} description={english?'Project audit in read-only mode while the register is unavailable.':'Audit du projet en lecture seule pendant l’indisponibilité du registre.'}>
+   <P6PropertyGrid items={[
+    {label:english?'Audit reference':'Référence de l’audit',value:String(current.audit_number)},
+    {label:english?'Date':'Date',value:formatP6Date(typeof current.audit_date==='string'?current.audit_date:null,{locale})},
+    {label:english?'Version':'Version',value:snapshot?`V${snapshot.version}`:null},
+    {label:english?'Auditor':'Auditeur',value:typeof current.auditor_name==='string'?current.auditor_name:null},
+   ]}/>
+  </P6SectionCard>;
+ }
  const historicalResult=model.historicalResultUnavailable?<P6SectionCard title="Résultat historique conservé" description="Cet audit a été signé avant la capture versionnée de ses entrées de calcul. Les valeurs enregistrées restent consultables."><P6PropertyGrid items={[{label:'Audit',value:String(current.audit_number)},{label:'Date enregistrée',value:formatP6Date(String(current.audit_date))},{label:'Score historique enregistré',value:typeof current.overall_score==='number'?formatP6Percent(current.overall_score):'Non disponible'},{label:'Décision historique enregistrée',value:auditDecisionLabel(current.decision)}]}/><p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Les réponses conservées restent consultables si le référentiel est accessible. Les métadonnées restent amendables depuis le registre selon vos droits. Une nouvelle évaluation nécessite un nouvel audit.</p></P6SectionCard>:null;
  if(!snapshot&&!model.questions.length&&historicalResult)return historicalResult;
  if(!snapshot&&!model.questions.length&&query.data.responses.length>0)return <P6EmptyState title="Référentiel historique indisponible" description="Les questions conservées ne sont pas accessibles. Aucune réponse ni version passée n’est reconstituée ; vérifiez la source et les droits existants."/>;

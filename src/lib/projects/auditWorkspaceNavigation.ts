@@ -1,17 +1,36 @@
 const scopeParameters={project:'projectId',status:'scopeStatus',type:'scopeType',auditor:'scopeAuditor',from:'scopeFrom',to:'scopeTo',conformity:'scopeConformity',version:'scopeVersion',theme:'scopeTheme',search:'scopeSearch'} as const;
 export type AuditScopeKey=keyof typeof scopeParameters;
 type Search={get:(key:string)=>string|null;toString:()=>string};
+const canonicalId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export function auditProjectId(value:unknown){return typeof value==='string'&&canonicalId.test(value)?value.toLowerCase():null;}
+export function auditReturnProjectId(organizationReference:string,requestedProject:unknown,authorizedProjectId:string|null,active:{id:string;slug:string|null}|null,allowedModules:readonly string[]){
+ const requested=auditProjectId(requestedProject);
+ if(!requested||requested!==authorizedProjectId||!active||(active.id!==organizationReference&&active.slug!==organizationReference)||!allowedModules.includes('projects'))return null;
+ return requested;
+}
+export function auditUnavailableRegistryDetail(status:number|undefined,requestedAudit:unknown,requestedProject:unknown,authorizedProject:string|null,canReadQuality:boolean){
+ const auditId=auditProjectId(requestedAudit),projectId=auditProjectId(requestedProject);
+ return status===503&&auditId&&projectId&&projectId===authorizedProject&&canReadQuality?{auditId,projectId}:null;
+}
 export function readAuditScope(search:Search):Record<AuditScopeKey,string>{
  return Object.fromEntries(Object.entries(scopeParameters).map(([key,param])=>[key,search.get(param)??''])) as Record<AuditScopeKey,string>;
 }
 export function auditScopeChange(key:AuditScopeKey,value:string){return {[scopeParameters[key]]:value};}
 export function clearAuditScope(){return Object.fromEntries(Object.values(scopeParameters).map(key=>[key,'']));}
-export function auditRecordHref(orgId:string,auditId:string,themeId?:string,questionId?:string,projectId?:string){
+export function auditRecordHref(orgId:string,auditId:string,themeId?:string,questionId?:string,projectId?:string,fromProject=false){
  const query=new URLSearchParams({auditId});
  if(projectId)query.set('projectId',projectId);
+ if(fromProject&&projectId)query.set('originProjectId',projectId);
  if(themeId){query.set('view','theme');query.set('themeId',themeId);}
  if(questionId)query.set('questionId',questionId);
  return `/${encodeURIComponent(orgId)}/qualite/audit?${query}`;
+}
+export function auditRegisterHref(orgId:string,search:Search){
+ return `/${encodeURIComponent(orgId)}/qualite/audit?${auditWorkspaceQuery(search,{pageView:'register'})}`;
+}
+export function projectAuditRegisterHref(orgId:string,projectId:string){
+ const id=auditProjectId(projectId);
+ return id?auditRegisterHref(orgId,new URLSearchParams({projectId:id,originProjectId:id})):null;
 }
 export function auditProjectHref(orgId:string,projectId:string){
  return `/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/quality`;
@@ -32,12 +51,13 @@ const auditContextParameters = [
  'table.audit-register.sort','table.audit-register.direction',
 ];
 const auditContextMaxLength = 6000;
-const canonicalId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function auditEvidenceContext(search:Search,auditId:string,projectId:string){
  if(!canonicalId.test(auditId)||!canonicalId.test(projectId))return null;
  const pageView=auditDetailPages.find(view=>view===search.get('pageView'))??'audit';
  const query=new URLSearchParams({auditId,projectId,pageView});
+ const originProjectId=auditProjectId(search.get('originProjectId'));
+ if(originProjectId)query.set('originProjectId',originProjectId);
  for(const key of auditContextParameters){
   const value=search.get(key);
   if(!value)continue;

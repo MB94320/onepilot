@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {readAuditScope,auditScopeChange,auditWorkspaceQuery,clearAuditScope,auditRecordHref,auditProjectHref,auditActionsHref,auditNonconformitiesHref,auditEvidenceRegisterHref,auditEvidenceReturnHref} from '../../src/lib/projects/auditWorkspaceNavigation.ts';
+import {readAuditScope,auditScopeChange,auditWorkspaceQuery,clearAuditScope,auditRecordHref,auditProjectHref,auditActionsHref,auditNonconformitiesHref,auditEvidenceRegisterHref,auditEvidenceReturnHref,auditRegisterHref,auditReturnProjectId,auditUnavailableRegistryDetail,projectAuditRegisterHref} from '../../src/lib/projects/auditWorkspaceNavigation.ts';
 test('Audit scope survives view/cursor changes and complete URL reconstruction',()=>{
  let query=new URLSearchParams('pageView=register&auditId=a1&themeId=t1&questionId=q1&projectId=p1');
  for(const [key,value] of Object.entries({status:'in_progress',type:'project',auditor:'QA',from:'2026-10-01',to:'2026-10-31',conformity:'incomplete',version:'V1',theme:'Exigences',search:'contrôle'}))query=new URLSearchParams(auditWorkspaceQuery(query,auditScopeChange(key as keyof ReturnType<typeof readAuditScope>,value)));
@@ -58,6 +58,49 @@ test('Audit follow-up links keep tenant, project and exact source question conte
  assert.equal(evidence.searchParams.has('auditId'),false);
  assert.equal(evidence.searchParams.has('folder'),false);
 });
+
+test('Project origin survives register, active scope changes and the evidence round trip',()=>{
+ const sourceProject='03f579f7-7552-43da-89d7-cb9f02382298',otherProject='28b02325-b080-4fe4-acd6-1bfb53dcd19c',auditId='03f579f7-7552-43da-89d7-cb9f02382299';
+ const fromProject=new URL(auditRecordHref('orion',auditId,'theme','question',sourceProject,true),'http://localhost');
+ assert.equal(fromProject.searchParams.get('originProjectId'),sourceProject);
+ assert.equal(fromProject.searchParams.get('projectId'),sourceProject);
+ const register=new URL(auditRegisterHref('orion',fromProject.searchParams),'http://localhost');
+ assert.equal(register.searchParams.get('pageView'),'register');
+ assert.equal(register.searchParams.get('originProjectId'),sourceProject);
+ assert.equal(register.searchParams.get('auditId'),null);
+ assert.equal(register.searchParams.get('themeId'),null);
+ assert.equal(projectAuditRegisterHref('orion',sourceProject),register.pathname+'?'+register.searchParams.toString());
+ assert.equal(projectAuditRegisterHref('orion','project label'),null);
+ const changed=new URLSearchParams(auditWorkspaceQuery(fromProject.searchParams,{projectId:otherProject,scopeStatus:'open'}));
+ const evidence=new URL(auditEvidenceRegisterHref('orion',{auditId,projectId:otherProject,search:changed}),'http://localhost');
+ const back=new URL(auditEvidenceReturnHref('orion',evidence.searchParams.get('auditContext'))!,'http://localhost');
+ assert.equal(back.searchParams.get('originProjectId'),sourceProject);
+ assert.equal(back.searchParams.get('projectId'),otherProject);
+ assert.equal(back.searchParams.get('scopeStatus'),'open');
+});
+
+test('return to project requires a canonical server-approved identity in the active tenant',()=>{
+ const id='03f579f7-7552-43da-89d7-cb9f02382298',active={id:'tenant-a',slug:'orion'};
+ assert.equal(auditReturnProjectId('orion',id.toUpperCase(),id,active,['projects']),id);
+ assert.equal(auditReturnProjectId('nexa',id,id,active,['projects']),null);
+ assert.equal(auditReturnProjectId('orion',id,null,active,['projects']),null);
+ assert.equal(auditReturnProjectId('orion',id,id,active,['quality']),null);
+ assert.equal(auditReturnProjectId('orion','https://other.example',id,active,['projects']),null);
+});
+
+test('only an unavailable registry permits a verified project audit read in isolation',()=>{
+ const projectId='03f579f7-7552-43da-89d7-cb9f02382298',auditId='03f579f7-7552-43da-89d7-cb9f02382299';
+ assert.deepEqual(auditUnavailableRegistryDetail(503,auditId,projectId,projectId,true),{auditId,projectId});
+ for(const status of [undefined,400,401,403,404])assert.equal(auditUnavailableRegistryDetail(status,auditId,projectId,projectId,true),null);
+ assert.equal(auditUnavailableRegistryDetail(503,auditId,projectId,null,true),null);
+ assert.equal(auditUnavailableRegistryDetail(503,auditId,projectId,projectId,false),null);
+ assert.equal(auditUnavailableRegistryDetail(503,'unknown',projectId,projectId,true),null);
+ const workspace=readFileSync('src/components/quality/QualityTargetWorkspace.tsx','utf8');
+ const panel=readFileSync('src/components/quality/QualityTargetAuditPanel.tsx','utf8');
+ assert.match(workspace,/scopedDetail&&showAuditDetail\(scopedDetail.auditId,scopedDetail.projectId,undefined,true\)/);
+ assert.match(workspace,/readOnly=\{readOnly\}/);
+ assert.match(panel,/if\(readOnly\)\{\s*if\(query.data.audit\?\.id!==audit.id\|\|query.data.audit\?\.project_id!==projectId\)/);
+});
 test('Audit → evidence → Audit survives reload and preserves the authorized audit cursor',()=>{
  const auditId='03f579f7-7552-43da-89d7-cb9f02382298',projectId='28b02325-b080-4fe4-acd6-1bfb53dcd19c';
  const search=new URLSearchParams({
@@ -96,15 +139,24 @@ test('visible navigation binds to authorized project records and keeps historica
  const workspace=readFileSync('src/components/quality/QualityTargetWorkspace.tsx','utf8');
  const panel=readFileSync('src/components/quality/QualityTargetAuditPanel.tsx','utf8');
  assert.match(project,/active\.id===orgId\|\|active\.slug===orgId/);
- assert.match(project,/audit\?\.id===latest\.id&&audit\.project_id===latest\.project_id&&allowedModules\.includes\('quality'\)/);
- assert.match(project,/if\(theme\)router\.push\(auditRecordHref\(orgId,String\(latest\.id\),theme\.id,undefined,String\(latest\.project_id\)\)\)/);
+ assert.match(project,/auditProjectId\(audit\?\.id\)===latestId&&auditProjectId\(audit\?\.project_id\)===scopedProjectId/);
+ assert.match(project,/if\(theme\)router\.push\(auditRecordHref\(orgId,latestId,theme\.id,undefined,scopedProjectId,true\)\)/);
+ assert.match(project,/const auditDenied=\['401','403','404'\]\.includes/);
+ assert.match(project,/const auditHref=canOpenQuality&&scopedProjectId&&latestId&&!auditDenied/);
+ assert.match(project,/if\(latestId&&canOpenQuality&&\(query.isPending\|\|query.error\)\)return <P6EmptyState[^\n]+action=\{actionsBar\}/);
  assert.match(project,/scores = Object\.fromEntries\(model\.themes\.map\(row=>\[row\.arrowKey,row\.metrics\.score\]\)\)/);
  assert.match(workspace,/href=\{registerHref\}[^>]*><ArrowLeft/);
+ assert.match(workspace,/ArrowLeft size=\{16\} aria-hidden\/>\{english\?'Back to audit register':'Retour au registre'\}/);
+ assert.match(workspace,/ArrowLeft size=\{16\} aria-hidden\/>\{english\?'Back to project':'Retour au projet'\}/);
+ assert.match(project,/english\?'Open audit':'Ouvrir l’audit'\}<ArrowRight size=\{16\} aria-hidden/);
  assert.match(workspace,/tenantActive=Boolean\(activeTenant&&query\.data&&activeTenant\.id===query\.data\.organizationId\)/);
  assert.match(workspace,/canOpenProjects=tenantActive&&allowedModules\.includes\('projects'\)/);
- assert.match(workspace,/selected&&canOpenProjects&&<Link href=\{auditProjectHref\(orgId,selected\.projectId\)\}/);
- assert.match(workspace,/selected&&canOpenQuality&&<Link href=\{auditNonconformitiesHref\(orgId,selected\.projectId\)\}/);
- assert.match(workspace,/selected&&canOpenQuality&&<Link href=\{auditActionsHref\(orgId,selected\.projectId\)\}/);
+ assert.match(workspace,/returnProjectId&&<Link href=\{auditProjectHref\(orgId,returnProjectId\)\}/);
+ assert.match(workspace,/header: <P6PageHeader[^\n]+actions=\{returnActions\}/);
+ assert.match(workspace,/canOpenQuality&&<Link href=\{auditNonconformitiesHref\(orgId,selected\.projectId\)\}/);
+ assert.match(workspace,/canOpenQuality&&<Link href=\{auditActionsHref\(orgId,selected\.projectId\)\}/);
+ const route=readFileSync('src/app/[orgId]/(protected)/qualite/audit/page.tsx','utf8');
+ assert.match(route,/requireOrganizationAccess\(\{orgId,\.\.\.PILOT_ROUTE_POLICIES.projectDetail,resource:\{type:'project',id:projectId\}\}\)/);
  assert.match(workspace,/evidenceHref=selected&&canOpenQuality\s*\?auditEvidenceRegisterHref\(orgId,\{auditId:selected\.id,projectId:selected\.projectId,search\}\)/);
  assert.match(workspace,/evidenceHref&&<Link href=\{evidenceHref\}/);
  assert.match(workspace,/Procédures & preuves Qualité/);

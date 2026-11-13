@@ -1877,6 +1877,7 @@ export default function ProjectDetailPage({
         {tab === "quality" && (
           <ProjectAuditArrow
             orgId={orgId}
+            projectId={id}
             themes={data.auditThemes}
             questions={data.auditQuestions}
             audits={data.projectAudits}

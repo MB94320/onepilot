@@ -96,7 +96,7 @@ test('the mounted Audit workspace guards both portal and inline drafts before ch
  assert.match(workspace,/\[data-p6-audit-workspace\] \[data-p6-form\], \[data-p6-drawer\] \[data-p6-form\]/);
  assert.match(workspace,/guardNavigation\(\(\)=>replaceContext\(auditScopeChange\(key,value\)\)\)/);
  assert.match(workspace,/if\(next!==pageView\)guardNavigation\(\(\)=>navigate\(next\)\)/);
- assert.match(workspace,/key=\{`\$\{selected.id\}:\$\{formRevision\}`\}/);
+ assert.match(workspace,/key=\{`\$\{id\}:\$\{formRevision\}`\}/);
  assert.match(workspace,/guardNavigation=\{guardNavigation\}/);
  assert.match(panel,/navigate=\(next:AuditCursor\)=>guardNavigation\(\(\)=>commit\(next\)\)/);
 });
