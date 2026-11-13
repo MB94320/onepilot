@@ -39,9 +39,9 @@ Si localhost:3000 renvoie HTTP 500 après une recompilation, ouvrez un second te
 npm run recipe:founder
 ```
 
-Ouvrez [la recette sur 127.0.0.1:3014](http://127.0.0.1:3014/login). Utilisez la connexion normale pour les parcours protégés. Cette adresse possède sa propre session navigateur. Respectez les autorisations de l’environnement connecté.
+Ouvrez [la recette sur 127.0.0.1:3014](http://127.0.0.1:3014/login). Utilisez la connexion normale pour les parcours protégés. Cette adresse utilise le contexte de session reconnu par le navigateur. Depuis la vue plateforme, ouvrez l’organisation voulue. Respectez les autorisations de l’environnement connecté.
 
-Le lanceur prend un instantané temporaire des sources et ressources suivies par Git, à partir des fichiers présents sur disque. Il utilise les dépendances déjà installées et les trois variables publiques Supabase de `.env.local`. Next.js écrit les types et artefacts dans l’instantané, avec les réglages Webpack standard. Pour intégrer un changement de source, arrêtez la recette avec **Ctrl+C**, puis relancez la commande. L’instance VS Code sur 3000 reste disponible indépendamment.
+Le lanceur extrait les sources et ressources du commit Git courant dans un répertoire temporaire avec Git et tar, disponibles sur Windows. Il utilise les dépendances déjà installées et les trois variables publiques Supabase de `.env.local`. Next.js écrit les types et artefacts dans l’instantané, avec les réglages Webpack standard. Pour intégrer un changement de source, créez le commit local, arrêtez la recette avec **Ctrl+C**, puis relancez la commande. Le processus VS Code sur 3000 reste indépendant.
 
 ```powershell
 curl.exe --noproxy 127.0.0.1 --silent --show-error --max-time 90 --output NUL --write-out "HTTP %{http_code}\n" http://127.0.0.1:3014/login

@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, unlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -53,17 +53,14 @@ async function run() {
   }
 
   try {
-    const files = execFileSync('git', ['ls-files', '-z', '--', ...runtimeFiles], {
-      cwd: repo, encoding: 'utf8',
-    }).split('\0').filter(Boolean);
-    for (const file of new Set(files)) {
-      const target = path.join(snapshot, file);
-      await mkdir(path.dirname(target), { recursive: true });
-      await copyFile(path.join(repo, file), target);
-    }
+    const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+    const archive = path.join(snapshot, 'snapshot.tar');
+    execFileSync('git', ['archive', '--format=tar', '--output=' + archive, revision, '--', ...runtimeFiles], { cwd: repo });
+    execFileSync('tar', ['-xf', archive, '-C', snapshot], { cwd: snapshot });
+    await unlink(archive);
     await symlink(path.join(repo, 'node_modules'), path.join(snapshot, 'node_modules'), 'junction');
 
-    console.log('Recette P6ONE — http://' + host + ':' + port + ' — ' + snapshot);
+    console.log('Recette P6ONE — http://' + host + ':' + port + ' — ' + revision.slice(0, 7) + ' — ' + snapshot);
     const child = spawn(process.execPath, [
       path.join(repo, 'node_modules/next/dist/bin/next'),
       'dev', '--webpack', '--hostname', host, '--port', String(port),
