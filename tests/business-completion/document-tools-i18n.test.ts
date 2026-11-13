@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {catalogueColumnFilterValue,matchesCatalogueColumnFilter} from "../../src/components/platform/documentCatalogueFilters.ts";
+import {mergeWorkspaceQuery,readWorkspaceQuery,readWorkspaceSelections} from "../../src/lib/p6-ui/workspaceQuery.ts";
 import {
   DOCUMENT_TOOLS_MODES,
   DOCUMENT_TOOLS_TECHNICAL_KEYS,
@@ -62,11 +65,45 @@ test("shared chrome, KPI, filters, analysis, alerts and drawer have explicit Eng
   assert.equal(en.columns.assistants.successRate, "Measured success rate");
   assert.equal(en.actions.viewAssistant, "View assistant");
   assert.equal(en.states.conversationUnavailable, "Conversation unavailable");
+  assert.equal(en.states.missingTitle,"Untitled document");
+  assert.equal(fr.states.missingTitle,"Document sans titre");
   assert.equal(en.analysis.documentsTitle, "Documents by module");
   assert.equal(en.alerts.documents.missingFiles, "Missing files");
   assert.equal(en.drawer.triggerValues.event, "On event");
   assert.notEqual(fr.states.noResult, en.states.noResult);
   assert.notEqual(fr.drawer.autonomyValues.supervised, en.drawer.autonomyValues.supervised);
+});
+
+test("GED filters retain the same file reference, status and exact catalogue values across FR/EN and F5",()=>{
+  const rows=[
+    {status:'published',fileReferenced:true,file_format:'pdf'},
+    {status:'published',fileReferenced:false,file_format:'PDF'},
+    {status:'draft',fileReferenced:false,file_format:'DOCX'},
+  ];
+  const defaults={ged_columns:'',ged_q:'',ged_document:''};
+  const start=new URLSearchParams('ged_q=Atlas&ged_document=doc-42');
+  const filters=JSON.stringify({status:[catalogueColumnFilterValue(rows[0],'status')],format:['PDF']});
+  const rebuilt=new URLSearchParams(mergeWorkspaceQuery(start,defaults,{ged_columns:filters}));
+  const workspace=readWorkspaceQuery(rebuilt,defaults);
+  const selected=readWorkspaceSelections(workspace.ged_columns,['status','format']);
+  assert.equal(workspace.ged_q,'Atlas');
+  assert.equal(workspace.ged_document,'doc-42');
+  assert.deepEqual(rows.filter(row=>Object.entries(selected).every(([key,values])=>matchesCatalogueColumnFilter(row,key,values))),[rows[0]]);
+  assert.equal(catalogueColumnFilterValue(rows[1],'status'),'published-without-file');
+  assert.equal(catalogueColumnFilterValue(rows[2],'download'),'without-file');
+  assert.equal(catalogueColumnFilterValue({success_rate_percent:0,last_run_at:'invalid'},'successRate'),'—');
+  assert.equal(catalogueColumnFilterValue({success_rate_percent:0,last_run_at:'2026-11-13T08:00:00Z'},'successRate'),'0');
+});
+
+test("GED library uses shared keyboard-accessible cards, table and bilingual filters on its authorized scope",()=>{
+  const page=readFileSync("src/components/platform/DocumentToolsPage.tsx","utf8");
+  assert.doesNotMatch(page,/HrColumnFilterMenu|sticky right-0|reviewQuery\.error\.message/);
+  assert.match(page,/<P6ColumnFilter label=\{column\.label\} filter=\{\{kind:'status',options\}\}/);
+  assert.match(page,/<GoldenTable\s+label=\{config\.title\} rows=\{filteredRows\} columns=\{tableColumns\} onSelect=\{setSelected\}/);
+  assert.match(page,/<P6EntityCard[\s\S]*?onView=\{\(\)=>setSelected\(row\)\}/);
+  assert.match(page,/className="grid min-w-0 gap-3 \[overflow-wrap:anywhere\] md:hidden"/);
+  assert.match(page,/<P6Drawer[^>]+size="large" expandable/);
+  assert.match(page,/allowed:exportAuthority\.data===true,authorize,copy:\{allowed:readAuthority\.data===true/);
 });
 
 test("non-English unsupported locale falls back to the established French default", () => {

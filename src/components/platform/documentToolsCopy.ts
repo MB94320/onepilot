@@ -101,6 +101,7 @@ export type DocumentToolsCopy = Readonly<{
     unavailableDocumentDescription: string;
     noResult: string;
     noResultDescription: string;
+    missingTitle: string;
     missingDescription: string;
     conversationUnavailable: string;
     conversationUnavailableDescription: string;
@@ -301,7 +302,7 @@ const fr: CopySeed = {
     actions: "Actions",
   },
   actions: { viewDocument: "Voir le document", viewAssistant: "Voir l’assistant", edit: "Modifier", archive: "Archiver", restore: "Réactiver", retry: "Réessayer", backToRegister: "Revenir au registre", download: "Télécharger", close: "Fermer" },
-  states: { loadingRegister: "Chargement du registre", unavailableRegister: "Registre indisponible", loadingDescription: "Les indicateurs seront calculés après la lecture du catalogue.", unavailableDescription: "Le catalogue ne peut pas être lu dans ce périmètre.", unavailableDocument: "Document indisponible dans cette vue", unavailableDocumentDescription: "La référence demandée ne figure pas dans les fiches accessibles de cette vue.", noResult: "Aucun résultat", noResultDescription: "Aucun support ne correspond au périmètre sélectionné.", missingDescription: "Description à compléter.", conversationUnavailable: "Conversation indisponible", conversationUnavailableDescription: "Le registre décrit les assistants et leurs usages. La transmission des demandes et la génération attendent le service IA autorisé.", downloadDenied: "Le téléchargement nécessite une autorisation d’export." },
+  states: { loadingRegister: "Chargement du registre", unavailableRegister: "Registre indisponible", loadingDescription: "Les indicateurs seront calculés après la lecture du catalogue.", unavailableDescription: "Le catalogue ne peut pas être lu dans ce périmètre.", unavailableDocument: "Document indisponible dans cette vue", unavailableDocumentDescription: "La référence demandée ne figure pas dans les fiches accessibles de cette vue.", noResult: "Aucun résultat", noResultDescription: "Aucun support ne correspond au périmètre sélectionné.", missingTitle: "Document sans titre", missingDescription: "Description à compléter.", conversationUnavailable: "Conversation indisponible", conversationUnavailableDescription: "Le registre décrit les assistants et leurs usages. La transmission des demandes et la génération attendent le service IA autorisé.", downloadDenied: "Le téléchargement nécessite une autorisation d’export." },
   analysis: {
     documentsTitle: "Documents par module", documentsDescription: "Références filtrées et fiches renseignant un fichier, par module. Les unités sont des fiches du catalogue.", assistantsTitle: "Assistants par domaine", assistantsDescription: "Références filtrées et statut actif déclaré par domaine. Les unités sont des fiches du registre.", referencedSeries: "Référencés", documentsCoverageSeries: "Fichiers référencés", assistantsCoverageSeries: "Assistants actifs", scopeTitle: "Lecture du périmètre filtré", documentsScopeDescription: "Couverture du catalogue et contrôles documentaires.", assistantsScopeDescription: "Statut et autonomie déclarés dans le registre.", documentCoverage: (covered, total) => `${covered} fiche(s) avec un fichier référencé sur ${total}.`, assistantCoverage: (covered, total) => `${covered} assistant(s) au statut actif sur ${total}.`, mandatorySummary: count => `Vérifiez la version et la publication des ${count} support(s) obligatoire(s).`, aiCompatibilitySummary: count => `${count} support(s) déclarent une compatibilité IA.`, autonomySummary: count => `${count} assistant(s) déclarent une autonomie supervisée ou automatique. L’exécution reste contrôlée séparément.`
   },
@@ -356,7 +357,7 @@ const en: CopySeed = {
     actions: "Actions",
   },
   actions: { viewDocument: "View document", viewAssistant: "View assistant", edit: "Edit", archive: "Archive", restore: "Restore", retry: "Retry", backToRegister: "Back to register", download: "Download", close: "Close" },
-  states: { loadingRegister: "Loading register", unavailableRegister: "Register unavailable", loadingDescription: "Indicators will be calculated after the catalogue is read.", unavailableDescription: "The catalogue cannot be read in this scope.", unavailableDocument: "Document unavailable in this view", unavailableDocumentDescription: "The requested reference is not present in accessible records for this view.", noResult: "No results", noResultDescription: "No record matches the selected scope.", missingDescription: "Description to be completed.", conversationUnavailable: "Conversation unavailable", conversationUnavailableDescription: "The register describes assistants and their uses. Request transmission and generation await the authorized AI service.", downloadDenied: "Download requires EXPORT authority." },
+  states: { loadingRegister: "Loading register", unavailableRegister: "Register unavailable", loadingDescription: "Indicators will be calculated after the catalogue is read.", unavailableDescription: "The catalogue cannot be read in this scope.", unavailableDocument: "Document unavailable in this view", unavailableDocumentDescription: "The requested reference is not present in accessible records for this view.", noResult: "No results", noResultDescription: "No record matches the selected scope.", missingTitle: "Untitled document", missingDescription: "Description to be completed.", conversationUnavailable: "Conversation unavailable", conversationUnavailableDescription: "The register describes assistants and their uses. Request transmission and generation await the authorized AI service.", downloadDenied: "Download requires EXPORT authority." },
   analysis: {
     documentsTitle: "Documents by module", documentsDescription: "Filtered references and records with a file, by module. Units are catalogue records.", assistantsTitle: "Assistants by domain", assistantsDescription: "Filtered references and declared active status by domain. Units are register records.", referencedSeries: "Referenced", documentsCoverageSeries: "Referenced files", assistantsCoverageSeries: "Active assistants", scopeTitle: "Filtered-scope reading", documentsScopeDescription: "Catalogue coverage and document controls.", assistantsScopeDescription: "Declared status and autonomy in the register.", documentCoverage: (covered, total) => `${covered} record(s) with a referenced file out of ${total}.`, assistantCoverage: (covered, total) => `${covered} active assistant(s) out of ${total}.`, mandatorySummary: count => `Check the version and publication of ${count} mandatory document(s).`, aiCompatibilitySummary: count => `${count} document(s) declare AI compatibility.`, autonomySummary: count => `${count} assistant(s) declare supervised or automatic autonomy. Execution is controlled separately.`
   },
@@ -386,12 +387,14 @@ export function formatAssistantSuccessRate(value: unknown, language: LanguageCod
 }
 
 /** The database defaults the rate to zero, so a rate is evidence only after a recorded run. */
+export function measuredAssistantSuccessRate(value:unknown,lastRunAt:unknown) {
+  if(typeof lastRunAt!=='string'||!lastRunAt.trim()||!Number.isFinite(Date.parse(lastRunAt)))return null;
+  const rate=typeof value==='number'||(typeof value==='string'&&value.trim())?Number(value):NaN;
+  return Number.isFinite(rate)&&rate>=0&&rate<=100?rate:null;
+}
+
 export function formatAssistantMeasuredSuccessRate(value: unknown, lastRunAt: unknown, language: LanguageCode) {
-  const resolvedLanguage = resolveDocumentToolsLanguage(language);
-  if (typeof lastRunAt !== "string" || !lastRunAt.trim() || !Number.isFinite(Date.parse(lastRunAt))) {
-    return resolvedLanguage === "EN" ? "Not measured" : "Non mesuré";
-  }
-  return formatAssistantSuccessRate(value, resolvedLanguage);
+  return formatAssistantSuccessRate(measuredAssistantSuccessRate(value,lastRunAt),language);
 }
 
 function buildModes(seed: CopySeed): DocumentToolsCopy["modes"] {
