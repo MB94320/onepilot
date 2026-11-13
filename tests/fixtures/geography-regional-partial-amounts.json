@@ -1,0 +1,6 @@
+[
+  {"country":"FRA","region":"11","count":8,"value":80000},
+  {"country":"FRA","region":"84","count":4,"value":null,"knownValue":30000},
+  {"country":"FRA","region":"93","count":6,"value":60000},
+  {"country":"FRA","region":"Région inconnue","count":1,"value":null,"knownValue":5000}
+]

@@ -1,6 +1,8 @@
 import {createElement} from 'react';
+import {formatP6Metric,formatP6Number,type P6MetricFormat} from '../../lib/p6-ui/formatters.ts';
 
 type Language = 'FR' | 'EN';
+type Measure=Readonly<{value:number|null;knownValue?:number;count:number}>;
 
 const copy = {
   FR: {
@@ -8,8 +10,11 @@ const copy = {
     national: 'Total national',
     regional: 'Rattaché aux régions',
     unknown: 'Région non renseignée ou non reconnue',
-    reconciled: 'Le total national est réconcilié avec les régions et les lignes sans région.',
+    coverage: 'Couverture des lignes',
+    reconciled: 'La valeur nationale est réconciliée avec les valeurs régionalisées et non régionalisées.',
+    partial: 'La couverture des lignes est réconciliée ; la valeur reste partielle car certaines mesures sont absentes.',
     mismatch: 'La couverture régionale ne réconcilie pas encore le total national.',
+    knownSubtotal: 'Sous-total renseigné',
     unavailable: 'Non disponible',
   },
   EN: {
@@ -17,8 +22,11 @@ const copy = {
     national: 'Country total',
     regional: 'Assigned to regions',
     unknown: 'Region not provided or unrecognised',
-    reconciled: 'The country total reconciles with regions and records without a region.',
+    coverage: 'Record coverage',
+    reconciled: 'The country value reconciles with assigned and unassigned regional values.',
+    partial: 'Record coverage reconciles; the value remains partial because some measurements are missing.',
     mismatch: 'Regional coverage does not yet reconcile with the country total.',
+    knownSubtotal: 'Recorded subtotal',
     unavailable: 'Unavailable',
   },
 } as const;
@@ -28,25 +36,37 @@ export function P6GeographyReconciliation({
   national,
   regional,
   unknown,
+  metricFormat,
 }: Readonly<{
   language: Language;
-  national: number | null;
-  regional: number;
-  unknown: number;
+  national: Measure | null;
+  regional: Measure | null;
+  unknown: Measure | null;
+  metricFormat:P6MetricFormat;
 }>) {
   const labels = copy[language];
-  const reconciled = national !== null && national === regional + unknown;
-  const number = new Intl.NumberFormat(language === 'EN' ? 'en-GB' : 'fr-FR');
+  const locale=language==='EN'?'en':'fr';
+  const countReconciled=national!==null&&national.count===(regional?.count??0)+(unknown?.count??0);
+  const measured=[national?.value,regional?.value,unknown?.value];
+  const valuesComplete=measured.every(value=>typeof value==='number'&&Number.isFinite(value));
+  const valueReconciled=valuesComplete&&Math.abs((national?.value??0)-(regional?.value??0)-(unknown?.value??0))<1e-8;
+  const reconciled=countReconciled&&valueReconciled;
+  const partial=countReconciled&&!valuesComplete;
+  const formatMeasure=(measure:Measure|null)=>{
+   if(!measure)return labels.unavailable;
+   if(measure.value!==null&&Number.isFinite(measure.value))return formatP6Metric(measure.value,{...metricFormat,locale});
+   return Number.isFinite(measure.knownValue)?`${labels.knownSubtotal}: ${formatP6Metric(measure.knownValue as number,{...metricFormat,locale})}`:labels.unavailable;
+  };
   const items = [
-    {key: 'national', label: labels.national, value: national === null ? labels.unavailable : number.format(national)},
-    {key: 'regional', label: labels.regional, value: number.format(regional)},
-    {key: 'unknown', label: labels.unknown, value: number.format(unknown)},
+    {key: 'national', label: labels.national, value: formatMeasure(national),count:national?.count??null},
+    {key: 'regional', label: labels.regional, value: formatMeasure(regional),count:regional?.count??0},
+    {key: 'unknown', label: labels.unknown, value: formatMeasure(unknown),count:unknown?.count??0},
   ];
   return createElement(
     'section',
     {
       'data-p6-geography-reconciliation': '',
-      'data-reconciled': reconciled ? 'true' : 'false',
+      'data-reconciled': reconciled ? 'true' : partial ? 'partial' : 'false',
       'aria-label': labels.label,
       className: 'rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/40',
     },
@@ -54,11 +74,12 @@ export function P6GeographyReconciliation({
       createElement('div', {key: item.key, 'data-geography-total': item.key},
         createElement('dt', {className: 'text-slate-600 dark:text-slate-300'}, item.label),
         createElement('dd', {className: 'mt-0.5 text-sm font-semibold tabular-nums text-slate-950 dark:text-white'}, item.value),
+        createElement('dd', {className: 'mt-0.5 text-[11px] text-slate-600 dark:text-slate-300'}, `${labels.coverage}: ${item.count===null?labels.unavailable:formatP6Number(item.count,{locale})}`),
       ),
     )),
     createElement('p', {
       className: `mt-2 text-[11px] ${reconciled ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`,
       role: 'status',
-    }, reconciled ? labels.reconciled : labels.mismatch),
+    }, reconciled ? labels.reconciled : partial ? labels.partial : labels.mismatch),
   );
 }

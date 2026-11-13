@@ -107,23 +107,34 @@ function addGeographicMeasure(total: GeographicTotal, measure: P6GeographicMeasu
 }
 
 export type P6RegionBoundary = Readonly<{code: string; name: string}>;
+export const P6FranceOverseasRegionCodes= ['01','02','03','04','06'] as const;
 const franceRegionAliases: Readonly<Record<string,string>> = {IDF:"11",ILEDEFRANCE:"11",AURA:"84",AUVERGNERHONEALPES:"84",PACA:"93",PROVENCEALPESCOTEDAZUR:"93"};
 /** Explicit stored region only. Never infer a region from a city, client name or national total. */
 export function aggregateP6RegionMeasures(measures: readonly P6GeographicMeasure[], alpha3: string, boundaries: readonly P6RegionBoundary[]) {
   const index = new Map(boundaries.flatMap(region => [[normalize(region.code),region.code], [normalize(region.name),region.code]]));
   const sums = new Map<string,GeographicTotal>();
-  let unmatchedCount = 0, outsideCount = 0;
+  const mappedTotal:GeographicTotal={count:0,value:0};
+  const unmatchedTotal:GeographicTotal={count:0,value:0};
+  let outsideCount = 0;
   for (const measure of measures) {
     if (resolveP6Country(measure.country)?.alpha3 !== alpha3) {outsideCount += Math.max(0,measure.count || 0); continue;}
+    if (!Number.isFinite(measure.count) || measure.count < 0) continue;
     const key = normalize(measure.region ?? "");
     const code = index.get(key) ?? (alpha3 === "FRA" ? franceRegionAliases[key] : undefined);
-    if (!code || !boundaries.some(region => region.code === code)) {unmatchedCount += Math.max(0,measure.count || 0); continue;}
-    if (!Number.isFinite(measure.count) || measure.count < 0) continue;
+    if (!code || !boundaries.some(region => region.code === code)) {addGeographicMeasure(unmatchedTotal,measure); continue;}
     const row = sums.get(code) ?? {count: 0,value: 0};
     addGeographicMeasure(row, measure);
+    addGeographicMeasure(mappedTotal,measure);
     sums.set(code,row);
   }
-  return {regions: boundaries.map(region => ({...region,measure: sums.get(region.code) ?? null})), mappedCount: [...sums.values()].reduce((sum,row) => sum + row.count,0), unmatchedCount, outsideCount};
+  return {
+    regions: boundaries.map(region => ({...region,measure: sums.get(region.code) ?? null})),
+    mappedCount:mappedTotal.count,
+    unmatchedCount:unmatchedTotal.count,
+    mappedMeasure:mappedTotal.count?mappedTotal:null,
+    unmatchedMeasure:unmatchedTotal.count?unmatchedTotal:null,
+    outsideCount,
+  };
 }
 
 /** Aggregate only explicit canonical country identifiers/names. Unknowns remain visible coverage gaps. */
@@ -194,6 +205,6 @@ export function p6MapViewport(scope: P6MapScope) {
   }
   if(scope.level==="region" && scope.alpha3 === "FRA")return franceRegionViewports[scope.regionCode]??{center:[2.2,46.4] as const,zoom:9};
   const country = resolveP6Country(scope.alpha3);
-  if(country?.alpha3==="FRA")return {center:[2.2,46.4] as const,zoom:8.3};
+  if(country?.alpha3==="FRA")return {center:[2.3,46.6] as const,zoom:12.5};
   return country ? { center: country.center, zoom: 5 } : { center: [0, 18] as const, zoom: 1 };
 }

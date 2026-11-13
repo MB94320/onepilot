@@ -25,6 +25,7 @@ import {
   p6GeographicValueState,
   p6MapViewport,
   P6Countries,
+  P6FranceOverseasRegionCodes,
   resolveP6Country,
   type P6GeographicMeasure,
   type P6MapScope,
@@ -139,6 +140,7 @@ export function P6WorldChoropleth({
     if(!feature||value===undefined||!Number.isFinite(value))return [];
     return [{code:region.code,coordinates:geoCentroid(feature as never) as [number,number],label:formatP6MapMarker(value,metricFormat,locale),partial:region.measure?.value===null}];
   }) : [];
+  const overseasRegions=selectedCountry==='FRA'?regionalFeatures.filter(feature=>(P6FranceOverseasRegionCodes as readonly string[]).includes(feature.properties.code)):[];
   const scale = p6QuantitativeScale(showRegions ? activeRegions.map(region => region.measure?.value ?? null) : scopedData.map(item => item.value), {counts:metricFormat.unit==='count'});
   const noMeasure = `var(--p6-map-no-data, ${scale.noData})`;
   const unavailable = 'var(--p6-map-unavailable, #94a3b8)';
@@ -316,9 +318,10 @@ export function P6WorldChoropleth({
             </ComposableMap>
           </div>
         )}
+        {selectedCountry==='FRA'&&!selectedRegion&&overseasRegions.length>0&&<nav data-p6-overseas-regions aria-label={copy.overseasRegions} className="flex flex-wrap items-center gap-1.5 text-xs"><span className="font-semibold text-slate-700 dark:text-slate-200">{copy.overseasRegions}:</span>{overseasRegions.map(feature=><P6Button key={feature.properties.code} variant="ghost" title={`${copy.openRegion} — ${feature.properties.nom}`} onClick={()=>drillRegion(feature)}>{feature.properties.nom}</P6Button>)}</nav>}
         {!data.countries.length && <p role="status" className="text-xs font-medium">{copy.mapEmpty}</p>}
         {country && <p data-p6-map-national-total className="text-sm font-medium">{copy.countryTotal} · {describeMeasure(nationalName, nationalMeasure)}</p>}
-        {country && <P6GeographyReconciliation language={language==='EN'?'EN':'FR'} national={nationalMeasure?.count ?? null} regional={regions.mappedCount} unknown={regions.unmatchedCount} />}
+        {country && <P6GeographyReconciliation language={language==='EN'?'EN':'FR'} national={nationalMeasure??null} regional={regions.mappedMeasure} unknown={regions.unmatchedMeasure} metricFormat={metricFormat} />}
         <p aria-live="polite" className="min-h-4 text-xs">{focused?.startsWith("region:") ? describeRegion(focused.slice(7)) : focused && !regionalScope ? describe(focused) : regionalScope ? showRegions ? regionalSummary : regionalQuery.isFetching ? copy.regionalLoading : copy.regionalUnavailable : copy.mapKeyboard}</p>
         <div data-p6-copy-legend className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]" aria-label={`${copy.legend} — ${metricLabel}`}>
           <span className="flex items-center gap-1"><i className="h-3 w-3 border border-slate-500" style={{backgroundColor:noMeasure}} aria-hidden/>{copy.noData}</span>
