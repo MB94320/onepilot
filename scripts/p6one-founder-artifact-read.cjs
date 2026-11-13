@@ -13,6 +13,7 @@ function artifactType(file, root) {
   const relative = path.relative(root, path.resolve(file)).replaceAll('\\', '/');
   if (/^server\/(?:app\/.+_client-reference-manifest\.js|(?:.+\/)?[\w-]+manifest\.json)$/.test(relative)
     || /^[\w-]+manifest\.json$/.test(relative)) return 'manifest';
+  if (relative === 'server/next-font-manifest.js') return 'manifest';
   if (/^static\/development\/_(?:build|ssg)Manifest\.js$/.test(relative)) return 'manifest';
   if (/^static\/chunks\/.+\.js$/.test(relative)) return 'chunk';
 }

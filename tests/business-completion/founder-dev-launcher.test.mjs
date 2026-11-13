@@ -129,13 +129,13 @@ test('refresh rejects a target outside the specified repository or a directory',
  try{await assert.rejects(()=>refreshDevRouteDiscovery(dir,path.join(dir,'..','not-authorized.ts')),/OUTSIDE_REPO/);await assert.rejects(()=>refreshDevRouteDiscovery(dir,dir),/OUTSIDE_REPO/);await assert.rejects(()=>refreshDevRouteDiscovery(path.dirname(dir),dir),/REGULAR_FILE/);}finally{await cleanupFixture(dir);}
 });
 
-test("Windows Founder recovers only the two Webpack development manifests",()=>{
+test("Windows Founder recovers the exact known Webpack development manifests",()=>{
  const root=path.resolve('.next-founder-dev/dev');
  const transient=Object.assign(new Error('file busy'),{code:'UNKNOWN'});
- for (const name of ['_ssgManifest.js','_buildManifest.js']) {
+ for (const name of ['static/development/_ssgManifest.js','static/development/_buildManifest.js','server/next-font-manifest.js']) {
   let attempts=0;
   const read=artifactReads.protectArtifactReads(()=>{if (++attempts===1) throw transient;return Buffer.from("ready");},root,()=>{});
-  assert.equal(read(path.join(root,'static/development',name)).toString(),'ready');
+  assert.equal(read(path.join(root,name)).toString(),'ready');
   assert.equal(attempts,2);
  }
  const read=artifactReads.protectArtifactReads(()=>{throw transient;},root,()=>assert.fail('unexpected retry'));
