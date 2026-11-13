@@ -10,12 +10,14 @@ export function projectDocumentCatalogueHref(organization: string) {
   return `/${encodeURIComponent(organization)}/documents/bibliotheque?${query}`;
 }
 
-/** Return from a GED catalogue search to the active P6ONE Pulse document
- * intention. Only the display query is carried; no document data or right is. */
+/** Return to the Pulse search, requesting a fresh read of the same valid query. */
 export function documentPulseSearchHref(organization:string,query:string) {
  const search=new URLSearchParams({assistant_domain:'ged',assistant_intent:'ged-find'});
  const normalized=query.trim();
- if(normalized&&normalized.length<=120&&!/[\u0000-\u001f]/.test(normalized))search.set('assistant_document',normalized);
+ if(normalized&&normalized.length<=120&&!/[\u0000-\u001f]/.test(query)){
+  search.set('assistant_document',normalized);
+  search.set('assistant_document_search','open');
+ }
  return `/${encodeURIComponent(organization)}/documents/automatisations?${search.toString()}`;
 }
 

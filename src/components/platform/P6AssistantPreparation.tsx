@@ -18,7 +18,7 @@ import { P6DateInput } from '@/components/p6/P6DateInput';
 import { HrSectionCard } from "@/components/hr/HrReferenceUi";
 import {P6PulseIcon} from '@/components/branding/P6PulseIcon';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
-const pulseWorkspaceDefaults={...assistantWorkspaceDefaults,assistant_review:''};
+const pulseWorkspaceDefaults={...assistantWorkspaceDefaults,assistant_review:'',assistant_document_search:''};
 
 const preparationCopy = {
  FR: {
@@ -158,8 +158,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
     return result.facts;
    },
   });
-  const [documentSearchRequest,setDocumentSearchRequest]=useState<{key:string;query:string}|null>(null);
-  const requestedDocumentQuery=documentSearchRequest?.key===contextKey&&documentSearchRequest.query===documentQuery?documentQuery:null;
+  const requestedDocumentQuery=workspace.assistant_document_search==='open'&&documentQuery&&!invalidDocumentQuery?documentQuery:null;
   const documentSearch=useQuery<{rows:AssistantDocumentSearchEntry[];total:number}>({
    queryKey:['assistant-document-search',orgId,requestedDocumentQuery],enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent?.read==='catalogue',retry:false,staleTime:0,gcTime:0,
    queryFn:async({signal})=>{
@@ -191,8 +190,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
       <div className="grid gap-3 sm:grid-cols-2" aria-label={copy.preparation}>
         <label className="block text-sm">{copy.domain}
           <select className={goldenInputClassName+' mt-1 w-full'} value={domain?.id??''} onChange={event=>{
-            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:'',assistant_review:''});
-            setRequest(null);setProjectDraft(null);setQuestionDraft(null);setDocumentSearchRequest(null);
+            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:'',assistant_review:'',assistant_document_search:''});
+            setRequest(null);setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseDomain}</option>
             {domains.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.domains,item.id,item.label)}</option>)}
@@ -200,7 +199,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:''});setRequest(null);setQuestionDraft(null);setDocumentSearchRequest(null);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_document_search:''});setRequest(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -229,7 +228,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </div>}
         {documentContext&&<label className="block text-sm">{copy.documentQuery}
           <input className={goldenInputClassName+' mt-1 w-full'} value={workspace.assistant_document} maxLength={121} placeholder={copy.documentQueryPlaceholder}
-            onChange={event=>updateWorkspace({assistant_document:event.target.value})}/>
+            onChange={event=>updateWorkspace({assistant_document:event.target.value,assistant_document_search:''})}/>
           {invalidDocumentQuery&&<span role="alert" className="mt-1 block">{copy.invalidDocumentQuery}</span>}
         </label>}
         <label className="block text-sm">{copy.workQuestion}
@@ -280,7 +279,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         <p className="text-sm text-slate-600 dark:text-slate-300">{copy.searchDescription}</p>
         <P6Button variant="secondary" disabled={!documentQuery||invalidDocumentQuery||documentSearch.isFetching} onClick={()=>{
           if(!documentQuery||invalidDocumentQuery)return;
-          if(requestedDocumentQuery===documentQuery)void documentSearch.refetch();else setDocumentSearchRequest({key:contextKey,query:documentQuery});
+          if(requestedDocumentQuery===documentQuery)void documentSearch.refetch();
+          else updateWorkspace({assistant_document:documentQuery,assistant_document_search:'open'});
         }}>{copy.searchCatalogue}</P6Button>
         {requestedDocumentQuery&&(documentSearch.isPending||documentSearch.isFetching?<p role="status" className="text-sm">{copy.searchingCatalogue}</p>:documentSearch.isError?<div className="space-y-2"><p role="alert" className="text-sm">{searchErrorLabel(documentSearch.error,copy)}</p><P6Button variant="ghost" onClick={()=>void documentSearch.refetch()}>{language==='EN'?'Retry':'Réessayer'}</P6Button></div>:documentSearch.data&&<div className="space-y-2 text-sm">
           <p role="status">{documentSearch.data.total===0?copy.searchEmpty:copy.searchCount(documentSearch.data.total)}</p>

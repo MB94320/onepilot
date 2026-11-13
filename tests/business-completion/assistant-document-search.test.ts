@@ -4,6 +4,8 @@ import {test} from 'node:test';
 
 import {assistantDocumentSearch} from '../../src/lib/business/assistantDocumentSearch.ts';
 import {assistantSelection} from '../../src/lib/business/assistantTopics.ts';
+import {documentPulseSearchHref} from '../../src/lib/business/documentContextLinks.ts';
+import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
 const first='f5700000-0000-4000-8000-000000000042';
 const second='f5700000-0000-4000-8000-000000000043';
@@ -29,10 +31,23 @@ test('GED find keeps tenant scope and sends the bounded query to the active cata
 test('Pulse reads the guarded catalogue on demand and links canonical fiches',()=>{
  const source=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
  assert.match(source,/queryKey:\['assistant-document-search',orgId,requestedDocumentQuery\]/);
+ assert.match(source,/enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent\?\.read==='catalogue'/);
+ assert.match(source,/requestedDocumentQuery=workspace\.assistant_document_search==='open'&&documentQuery&&!invalidDocumentQuery\?documentQuery:null/);
+ assert.match(source,/onChange=\{event=>updateWorkspace\(\{assistant_document:event\.target\.value,assistant_document_search:''\}\)\}/);
+ assert.match(source,/updateWorkspace\(\{assistant_document:documentQuery,assistant_document_search:'open'\}\)/);
  assert.match(source,/\/documents\/catalog',\{cache:'no-store',credentials:'same-origin',signal\}/);
  assert.match(source,/assistantDocumentSearch\(result\.rows,requestedDocumentQuery\?\?''\)/);
  assert.match(source,/documentCataloguePath\(orgId,entry\.id,requestedDocumentQuery\)/);
  assert.match(source,/documentStatusLabel\(entry\.status,locale\)/);
  assert.match(source,/entry\.owner\?\?copy\.unassigned/);
  for(const label of ['Rechercher dans le catalogue','Aucune fiche accessible ne correspond à cette recherche.','Search catalogue','No accessible record matches this search.'])assert.ok(source.includes(label),label);
+});
+
+test('a submitted search survives a fresh URL read and editing clears the trigger',()=>{
+ const defaults={assistant_document:'',assistant_document_search:''};
+ const returnParams=new URL(documentPulseSearchHref('orion-freelance','PROC-42'),'http://localhost').searchParams;
+ assert.deepEqual(readWorkspaceQuery(returnParams,defaults),{assistant_document:'PROC-42',assistant_document_search:'open'});
+ const edited=new URLSearchParams(mergeWorkspaceQuery(returnParams,defaults,{assistant_document:'PROC-43',assistant_document_search:''}));
+ assert.deepEqual(readWorkspaceQuery(edited,defaults),{assistant_document:'PROC-43',assistant_document_search:''});
+ assert.equal(edited.get('assistant_intent'),'ged-find');
 });

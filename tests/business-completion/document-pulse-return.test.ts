@@ -10,8 +10,13 @@ const documentId='f5700000-0000-4000-8000-000000000042';
 
 test('Pulse return URL restores the exact GED search intention',()=>{
  assert.equal(documentPulseSearchHref('asteria-industries',' PROC-42 '),
-  '/asteria-industries/documents/automatisations?assistant_domain=ged&assistant_intent=ged-find&assistant_document=PROC-42');
+  '/asteria-industries/documents/automatisations?assistant_domain=ged&assistant_intent=ged-find&assistant_document=PROC-42&assistant_document_search=open');
  assert.equal(new URL(documentPulseSearchHref('nexa conseil','x'.repeat(121)),'http://localhost').searchParams.has('assistant_document'),false);
+ for(const invalid of ['', '\nPROC-42','PROC-42\t']){
+  const url=new URL(documentPulseSearchHref('nexa conseil',invalid),'http://localhost');
+  assert.equal(url.searchParams.has('assistant_document'),false);
+  assert.equal(url.searchParams.has('assistant_document_search'),false);
+ }
 });
 
 test('catalogue fiche, exact version and search survive F5 while closing preserves results',()=>{
