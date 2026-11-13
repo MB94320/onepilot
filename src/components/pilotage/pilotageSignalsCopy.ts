@@ -26,6 +26,11 @@ const fr = {
   axes: {performance:'Performance', commerce:'Commerce', projects:'Projets', hr:'Ressources humaines', quality:'Qualité', finance:'Finance'},
   close: 'Fermer', blockedObjectives: 'Objectifs bloqués', blockedObjectivesDetail: 'Revoyez la trajectoire et convenez d’un responsable et d’une prochaine décision.',
   overdueObjectives: 'Objectifs à arbitrer', overdueObjectivesDetail: 'Objectifs échus avec une progression mesurée inférieure à 100 %.',
+  missingObjectives: 'Objectifs échus à compléter', missingObjectivesDetail: 'Renseignez la mesure, la référence initiale ou la cible pour qualifier l’écart.',
+  objectiveView: 'Vue des objectifs', allObjectives: 'Tous les objectifs', attentionObjectives: 'À traiter',
+  noAttention: 'Aucun objectif à traiter dans ce périmètre', noAttentionDetail: 'Les objectifs visibles ne sont ni bloqués ni échus avec un écart ou une mesure manquante.',
+  source: 'Source de la mesure', targetSource: 'Source de la cible', datedMeasure: 'Mesure datée',
+  backToExecutive: 'Retour au tableau de bord exécutif',
   statuses: {open: 'Ouvert', in_progress: 'En cours', blocked: 'Bloqué', completed: 'Terminé', cancelled: 'Annulé'},
 };
 const en: typeof fr = {
@@ -54,6 +59,11 @@ const en: typeof fr = {
   axes: {performance:'Performance', commerce:'Sales', projects:'Projects', hr:'Human resources', quality:'Quality', finance:'Finance'},
   close: 'Close', blockedObjectives: 'Blocked objectives', blockedObjectivesDetail: 'Review the trajectory and agree who will make the next decision.',
   overdueObjectives: 'Objectives requiring a decision', overdueObjectivesDetail: 'Past-due objectives with measured progress below 100%.',
+  missingObjectives: 'Past-due objectives with missing inputs', missingObjectivesDetail: 'Record the measurement, baseline or target to assess the variance.',
+  objectiveView: 'Objective view', allObjectives: 'All objectives', attentionObjectives: 'Needs attention',
+  noAttention: 'No objectives require attention in this scope', noAttentionDetail: 'The visible objectives have no blockers, past-due variances or missing measurements on past-due objectives.',
+  source: 'Measurement source', targetSource: 'Target source', datedMeasure: 'Dated measurement',
+  backToExecutive: 'Back to the executive dashboard',
   statuses: {open: 'Open', in_progress: 'In progress', blocked: 'Blocked', completed: 'Completed', cancelled: 'Cancelled'},
 };
 

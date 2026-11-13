@@ -111,7 +111,7 @@ export default async function PilotagePage({params, searchParams}: {
     const rows: ExecutiveObjectiveMeasurement[] = [];
     for (let offset = 0; offset < groups.length; offset += 4) {
       const results = await Promise.all(groups.slice(offset, offset + 4).map(group =>
-        readSource((from, to) => db.from('pilotage_objective_measurements').select('id,objective_id,measured_on,measured_value', {count: 'exact'})
+        readSource((from, to) => db.from('pilotage_objective_measurements').select('id,objective_id,measured_on,measured_value,target_value', {count: 'exact'})
           .eq('organization_id', authority.organizationId).in('objective_id', group.map(objective => objective.id))
           .lte('measured_on', today).order('measured_on').order('id').range(from, to)),
       ));
@@ -130,6 +130,6 @@ export default async function PilotagePage({params, searchParams}: {
     signals={{commerce, staffing, quality}} objectives={{
       state: objectives.state, measurementState: measurements.state,
       rows: objectives.state === 'complete' ? executiveObjectives(objectives.rows, measurements.rows ?? null, scope.projectId, scope.year, today) : [],
-    }} today={today}
+    }}
     summary={executiveDashboard(projects, periods, scope, today)}/>;
 }

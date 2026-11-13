@@ -45,6 +45,7 @@ import {P6DateInput} from "@/components/p6/P6DateInput";
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {P6ViewSwitcher} from "@/components/p6/P6ViewSwitcher";
 import {executiveObjectiveRequest} from '@/lib/pilotage/executiveSignals';
+import {executiveScopeHref, readExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
 import {P6WorkflowSelector} from "@/components/p6/P6LocalSectionSelect";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
@@ -219,6 +220,11 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const requestedObjective = executiveObjectiveRequest(objectiveValuesFromUrl);
   const objectiveCreateFromUrl = mode === 'objectives' && searchParams.getAll('pilotage_create').length === 1 && searchParams.get('pilotage_create') === '1';
   const objectiveCopy = getPilotageSignalsCopy(language);
+  const requestedReturnYear = searchParams.getAll('pilotage_year');
+  const executiveReturnScope = searchParams.get('pilotage_origin') === 'executive'
+    ? readExecutiveScope({pilotage_project:searchParams.getAll('pilotage_project').length?searchParams.getAll('pilotage_project'):undefined,
+      pilotage_year:requestedReturnYear.length===0?undefined:requestedReturnYear.length===1?requestedReturnYear[0]:requestedReturnYear})
+    : null;
   const allowedOrganizationId = allowedModules.includes("projects") ? active?.id ?? null : null;
   const focus = projectScope ? { scope: projectScope, mode, allowedOrganizationId } : undefined;
   const pilotageQueryKey = ["pilotage-v13", orgId];
@@ -553,6 +559,9 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     {mode==='objectives' && objectiveValuesFromUrl.length>0 && !selectedInScope && !canShowForm && <P6EmptyState title={objectiveCopy.objectiveNotFound}
       action={<P6Button onClick={closeDetail}>{objectiveCopy.close}</P6Button>}/>}
     {mode==='objectives' && selectedInScope && !canShowForm && <P6Drawer title={String(selectedInScope.title)} subtitle={String(selectedInScope.code)} onClose={closeDetail}>
+      {executiveReturnScope?.valid && <Link href={executiveScopeHref(orgId,executiveReturnScope)} className="mb-3 inline-flex text-sm text-indigo-700 underline dark:text-indigo-300">
+        {objectiveCopy.backToExecutive}
+      </Link>}
       <div className="grid gap-3 sm:grid-cols-2">
         <HrInfo label={objectiveCopy.actual} value={formatP6Number(p6MeasuredNumber(selectedInScope.current_value),{locale:language==='EN'?'en':'fr'})}/>
         <HrInfo label={objectiveCopy.target} value={formatP6Number(p6MeasuredNumber(selectedInScope.target_value),{locale:language==='EN'?'en':'fr'})}/>

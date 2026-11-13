@@ -16,9 +16,10 @@ export type ExecutiveObjective = {
   baseline_value: number | null; current_value: number | null; target_value: number | null;
   improvement_direction: string; unit: string;
 };
-export type ExecutiveObjectiveMeasurement = {id: string; objective_id: string; measured_on: string; measured_value: number | null};
+export type ExecutiveObjectiveMeasurement = {id: string; objective_id: string; measured_on: string; measured_value: number | null; target_value?: number | null};
 export type ExecutiveObjectiveReading = Pick<ExecutiveObjective, 'id' | 'code' | 'title' | 'status' | 'owner_name' | 'target_date' | 'unit'> & {
   current: number | null; target: number | null; progress: number | null; gap: number | null; measuredOn: string | null; fromRegister: boolean;
+  targetFromMeasurement: boolean; attention: 'blocked' | 'overdue' | 'missing' | null;
 };
 
 export function executiveSignal(state: SignalState, value: number | null = null): ExecutiveSignal {
@@ -58,10 +59,12 @@ export function executiveQualitySignal(rows: Record<string, unknown>[], today: s
   return executiveSignal('complete', overdue);
 }
 
-export function executiveObjectiveHref(orgId: string, projectId?: string | null, objectiveId?: string, create = false) {
+export function executiveObjectiveHref(orgId: string, projectId?: string | null, objectiveId?: string, create = false, year?: string | null) {
   const search = new URLSearchParams();
   if (projectId) search.set('pilotage_project', projectId);
   if (objectiveId) search.set('pilotage_objective', objectiveId);
+  if (objectiveId && year) search.set('pilotage_year', year);
+  if (objectiveId && year !== undefined) search.set('pilotage_origin', 'executive');
   if (create && !projectId && !objectiveId) search.set('pilotage_create', '1');
   const query = search.toString();
   return '/' + encodeURIComponent(orgId) + '/pilotage/objectifs' + (query ? '?' + query : '');
@@ -92,11 +95,19 @@ export function executiveObjectives(
   return scoped.map(row => {
     const measurement = latest.get(row.id);
     const current = p6MeasuredNumber(measurement ? measurement.measured_value : row.current_value);
-    const target = p6MeasuredNumber(row.target_value);
+    const recordedTarget = p6MeasuredNumber(measurement?.target_value);
+    const target = recordedTarget ?? p6MeasuredNumber(row.target_value);
+    const progress = pilotageObjectiveProgress({...row, current_value: current, target_value: target});
+    const open = ['open', 'in_progress'].includes(row.status);
+    const overdue = validDay(row.target_date) && row.target_date < today;
+    const attention = row.status === 'blocked' ? 'blocked'
+      : open && overdue && progress === null ? 'missing'
+      : open && overdue && progress !== null && progress < 100 ? 'overdue'
+      : null;
     return {id: row.id, code: row.code, title: row.title, status: row.status, owner_name: row.owner_name,
       target_date: row.target_date, unit: row.unit, current, target,
       gap: current !== null && target !== null ? current - target : null,
-      progress: pilotageObjectiveProgress({...row, current_value: current}),
+      progress, attention, targetFromMeasurement: recordedTarget !== null,
       measuredOn: measurement?.measured_on ?? null, fromRegister: !measurement,
     };
   });

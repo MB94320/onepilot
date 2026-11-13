@@ -4,7 +4,7 @@ import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {useQuery} from '@tanstack/react-query';
 import {Activity, CircleDollarSign, FolderKanban, TrendingUp} from 'lucide-react';
-import {Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer} from 'recharts';
+import {Bar, BarChart, CartesianGrid, Legend, Line, LineChart} from 'recharts';
 import {GoldenBlock, goldenInputClassName, goldenPrimaryButtonClassName, goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {P6Accordion, P6Button, P6CoverageNotice, P6EmptyState, P6KpiCard, P6KpiGrid, P6PageHeader, P6PageShell, P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {P6ChartCard} from '@/components/p6/P6ChartCard';
@@ -12,18 +12,24 @@ import {P6ChartXAxis, P6ChartYAxis, P6ChartTooltip} from '@/components/p6/P6Char
 import {P6ChartGrid} from '@/components/p6/P6ChartGrid';
 import {P6BusinessAlert} from '@/components/p6/P6BusinessAlert';
 import {P6DataTable} from '@/components/p6/P6DataTable';
+import {P6ViewSwitcher} from '@/components/p6/P6ViewSwitcher';
+import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import PageHelp from '@/components/ui/PageHelp';
 import {formatP6Currency, formatP6Date, formatP6Month, formatP6Number, formatP6Percent} from '@/lib/p6-ui/formatters';
 import {p6ChartMotion} from '@/lib/p6-ui/chartStyle';
-import {requestPilotageAuthority} from '@/lib/pilotage/authorization';
+import {requestPilotageAuthority, type PilotageAuthorityScope} from '@/lib/pilotage/authorization';
 import {executiveProjectStatus, executiveScopeHref, type executiveDashboard, type ExecutiveProject, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
 import {executiveObjectiveHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
 import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
 import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
 import {PilotageDecisionWorkspace} from './PilotageDecisionWorkspace';
+import {PilotageMeasuredPlot} from './PilotageMeasuredPlot';
+import type {GoldenColumn} from '@/components/golden/GoldenTable';
+
+const objectiveViewDefaults = {pilotage_objectives_view:'all'} as {pilotage_objectives_view:'all'|'attention'};
 
 type DashboardProps = {
   orgId: string;
@@ -35,7 +41,6 @@ type DashboardProps = {
   summary: ReturnType<typeof executiveDashboard>;
   signals: ExecutiveSignals;
   objectives: {state: ExecutiveRead<never>['state']; measurementState: ExecutiveRead<never>['state']; rows: ExecutiveObjectiveReading[]};
-  today: string;
 };
 
 export function PilotageExecutiveDashboard(props: DashboardProps | {failure: 'denied' | 'unavailable'}) {
@@ -51,12 +56,13 @@ export function PilotageExecutiveDashboard(props: DashboardProps | {failure: 'de
   return <ExecutiveWorkspace {...props}/>;
 }
 
-function ExecutiveWorkspace({orgId, organization, scope, projects, financeState, canReadFinance, summary, signals, objectives, today}: DashboardProps) {
+function ExecutiveWorkspace({orgId, organization, scope, projects, financeState, canReadFinance, summary, signals, objectives}: DashboardProps) {
   const language = useP6SelectorLanguage();
   const copy = getPilotageExecutiveCopy(language);
   const signalsCopy = getPilotageSignalsCopy(language);
   const locale = language === 'EN' ? 'en' : 'fr';
   const router = useRouter();
+  const [objectiveView, setObjectiveView] = useWorkspaceQuery(objectiveViewDefaults);
   const readAuthority = useQuery({
     queryKey: ['pilotage-authority', orgId, 'dashboard', 'read'],
     queryFn: () => requestPilotageAuthority(orgId, 'dashboard', 'read'),
@@ -69,6 +75,12 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
   });
   const canCopy = readAuthority.data?.canRead === true && !readAuthority.isError;
   const canExport = exportAuthority.data?.canExport === true && !exportAuthority.isError;
+  const objectiveExport = useQuery({
+    queryKey: ['pilotage-authority', orgId, 'objectives', 'export'],
+    queryFn: () => requestPilotageAuthority(orgId, 'objectives', 'export'),
+    enabled: summary.validScope && objectives.state === 'complete' && objectives.rows.length > 0,
+    retry: false,
+  });
   const objectiveWrite = useQuery({
     queryKey: ['pilotage-authority', orgId, 'objectives', 'write'],
     queryFn: () => requestPilotageAuthority(orgId, 'objectives', 'write'),
@@ -76,10 +88,10 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
     retry: false,
   });
   const canCreateObjective = !scope.projectId && objectiveWrite.data?.canWrite === true && !objectiveWrite.isError;
-  const policy = (modules: readonly string[]) => {
+  const policy = (modules: readonly string[], authorityScope: PilotageAuthorityScope = 'dashboard') => {
     const authorize = async (action: 'read' | 'export') => {
       const [decision, response] = await Promise.all([
-        requestPilotageAuthority(orgId, 'dashboard', action),
+        requestPilotageAuthority(orgId, authorityScope, action),
         fetch('/api/ui-context?reference=' + encodeURIComponent(orgId), {cache: 'no-store', credentials: 'same-origin'}),
       ]);
       if (action === 'export' && !decision.canExport) throw new Error(copy.denied);
@@ -88,7 +100,8 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
       const allowed = context.allowedModules;
       if (!Array.isArray(allowed) || !modules.every(module => allowed.includes(module))) throw new Error(copy.denied);
     };
-    return {allowed: canExport, authorize: () => authorize('export'), copy: {allowed: canCopy, authorize: () => authorize('read')}};
+    const allowed = authorityScope === 'objectives' ? objectiveExport.data?.canExport === true && !objectiveExport.isError : canExport;
+    return {allowed, authorize: () => authorize('export'), copy: {allowed: canCopy, authorize: () => authorize('read')}};
   };
   const number = (value: number | null) => formatP6Number(value, {locale, fallback: copy.notAvailable});
   const money = (value: number | null) => formatP6Currency(value, {locale, precision: 2, fallback: copy.notAvailable});
@@ -122,11 +135,33 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
       href: root + '/qualite/actions?view=pilotage' + projectQuery, link: signalsCopy.qualityLink, state: signals.quality.state},
   ];
   const objectivesHref = executiveObjectiveHref(orgId, selected?.id);
-  const blockedObjectives = objectives.rows.filter(row => row.status === 'blocked');
-  const overdueObjectives = objectives.rows.filter(row => row.status !== 'blocked' && row.status !== 'completed' && row.status !== 'cancelled' &&
-    row.target_date && row.target_date < today && row.progress !== null && row.progress < 100);
+  const blockedObjectives = objectives.rows.filter(row => row.attention === 'blocked');
+  const overdueObjectives = objectives.rows.filter(row => row.attention === 'overdue');
+  const missingObjectives = objectives.rows.filter(row => row.attention === 'missing');
+  const attentionView = objectiveView.pilotage_objectives_view === 'attention';
+  const visibleObjectives = attentionView ? objectives.rows.filter(row => row.attention !== null) : objectives.rows;
   const objectiveValue = (value: number | null, unit: string) => value === null ? copy.notAvailable
     : unit === '%' ? percent(value) : unit === 'EUR' || unit === '€' ? money(value) : formatP6Number(value, {locale, precision: 2}) + (unit ? ' ' + unit : '');
+  const objectiveHref = (id:string) => executiveObjectiveHref(orgId, selected?.id, id, false, scope.year);
+  const objectiveStatus = (row: ExecutiveObjectiveReading) => Object.hasOwn(signalsCopy.statuses,row.status)
+    ? signalsCopy.statuses[row.status as keyof typeof signalsCopy.statuses] : copy.statuses.unknown;
+  const objectiveColumns: GoldenColumn<ExecutiveObjectiveReading>[] = [
+    {key:'code', label:signalsCopy.columns.code, value:row=>row.code},
+    {key:'title', label:signalsCopy.objective, value:row=>row.title, filter:{kind:'text'},
+      render:row=><Link className="underline" href={objectiveHref(row.id)}>{row.title}</Link>},
+    {key:'status', label:copy.status, value:objectiveStatus, filter:{kind:'status'},
+      render:row=><P6SemanticBadge semanticValue={row.status} label={objectiveStatus(row)}/>},
+    {key:'owner', label:signalsCopy.columns.owner, value:row=>row.owner_name, filter:{kind:'text'}},
+    {key:'actual', label:signalsCopy.actual, value:row=>row.current, displayValue:row=>objectiveValue(row.current,row.unit)},
+    {key:'target', label:signalsCopy.target, value:row=>row.target, displayValue:row=>objectiveValue(row.target,row.unit)},
+    {key:'gap', label:signalsCopy.gap, value:row=>row.gap, displayValue:row=>objectiveValue(row.gap,row.unit)},
+    {key:'progress', label:signalsCopy.progress, value:row=>row.progress, displayValue:row=>percent(row.progress)},
+    {key:'measuredOn', label:signalsCopy.measurementDate, value:row=>row.measuredOn, displayValue:row=>date(row.measuredOn)},
+    {key:'source', label:signalsCopy.source, value:row=>row.fromRegister?signalsCopy.registerValue:signalsCopy.datedMeasure},
+    {key:'targetSource', label:signalsCopy.targetSource, value:row=>row.targetFromMeasurement?signalsCopy.datedMeasure:signalsCopy.registerValue},
+    {key:'due', label:signalsCopy.due, value:row=>row.target_date, displayValue:row=>date(row.target_date)},
+  ];
+  const objectivePolicy = policy(selected ? ['projects'] : [], 'objectives');
   return <P6PageShell composition={{
     header: <P6PageHeader title={copy.title} context={organization} description={copy.description}
       helpAction={<PageHelp title={copy.title} content={copy.help}/>}
@@ -143,7 +178,9 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
       <form key={String(scope.projectId) + '/' + String(scope.year)} className="flex flex-wrap items-end gap-3" onSubmit={event => {
         event.preventDefault();
         const values = new FormData(event.currentTarget);
-        router.push(executiveScopeHref(orgId, {projectId: String(values.get('project') ?? '') || null, year: String(values.get('year') ?? '') || null}));
+        const href = executiveScopeHref(orgId, {projectId: String(values.get('project') ?? '') || null, year: String(values.get('year') ?? '') || null});
+        const view = attentionView ? 'pilotage_objectives_view=attention' : '';
+        router.push(view ? href + (href.includes('?') ? '&' : '?') + view : href);
       }}>
         <label className="min-w-0 space-y-1 text-sm"><span>{copy.project}</span><select name="project" defaultValue={selected?.id ?? ''} className={goldenInputClassName} disabled={projects.state !== 'complete'}>
           <option value="">{copy.allProjects}</option>
@@ -177,19 +214,19 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
       <P6ExportPolicyProvider value={policy(['projects'])}>
         <P6ChartCard title={copy.portfolioChart} description={copy.portfolioChartDetail} canCopy={canCopy} canExport={canExport}
           exportConfig={{type: 'bar', data: projectData, nameKey: 'status', columnLabels: {status: copy.status}, series: [{key: 'count', label: copy.projects, color: '#4f46e5'}]}}>
-          <ResponsiveContainer width="100%" height="100%"><BarChart data={projectData}>
+          <PilotageMeasuredPlot><BarChart data={projectData} accessibilityLayer>
             <CartesianGrid vertical={false} stroke="var(--p6-table-border)"/><P6ChartXAxis dataKey="status"/><P6ChartYAxis allowDecimals={false}/><P6ChartTooltip/>
             <Bar dataKey="count" name={copy.projects} fill="#4f46e5" {...p6ChartMotion}/>
-          </BarChart></ResponsiveContainer>
+          </BarChart></PilotageMeasuredPlot>
         </P6ChartCard>
       </P6ExportPolicyProvider>
       <P6ExportPolicyProvider value={policy(['projects', 'finance'])}>
         <P6ChartCard title={copy.financeChart} description={copy.financeChartDetail} canCopy={canCopy} canExport={canExport}
           exportConfig={{type: 'line', data: financeData, nameKey: 'month', unit: '€', columnLabels: {month: copy.month}, series: financeSeries}}>
-          <ResponsiveContainer width="100%" height="100%"><LineChart data={financeData}>
+          <PilotageMeasuredPlot><LineChart data={financeData} accessibilityLayer>
             <CartesianGrid vertical={false} stroke="var(--p6-table-border)"/><P6ChartXAxis dataKey="month"/><P6ChartYAxis width={90}/><P6ChartTooltip/><Legend/>
-            {financeSeries.map(series => <Line key={series.key} dataKey={series.key} name={series.label} stroke={series.color} strokeWidth={2} {...p6ChartMotion}/>)}
-          </LineChart></ResponsiveContainer>
+            {financeSeries.map(series => <Line key={series.key} dataKey={series.key} name={series.label} stroke={series.color} strokeWidth={2} dot={{r:3}} {...p6ChartMotion}/>)}
+          </LineChart></PilotageMeasuredPlot>
         </P6ChartCard>
       </P6ExportPolicyProvider>
     </P6ChartGrid>
@@ -202,26 +239,22 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
         : <div className="space-y-3">
           {objectives.measurementState !== 'complete' && <P6CoverageNotice title={copy.coverage} tone="warning">{signalsCopy.measurementsUnavailable}</P6CoverageNotice>}
           {([{rows: blockedObjectives, title: signalsCopy.blockedObjectives, description: signalsCopy.blockedObjectivesDetail},
-            {rows: overdueObjectives, title: signalsCopy.overdueObjectives, description: signalsCopy.overdueObjectivesDetail}]).map(alert =>
+            {rows: overdueObjectives, title: signalsCopy.overdueObjectives, description: signalsCopy.overdueObjectivesDetail},
+            {rows: missingObjectives, title: signalsCopy.missingObjectives, description: signalsCopy.missingObjectivesDetail}]).map(alert =>
             alert.rows.length > 0 && <P6BusinessAlert key={alert.title} title={alert.title + ' · ' + number(alert.rows.length)} tone="warning"
               recommendation={alert.description} observed={<ul className="max-h-40 list-disc space-y-1 overflow-y-auto ps-4">{alert.rows.map(row => <li key={row.id}>
-                <Link className="underline" href={executiveObjectiveHref(orgId, selected?.id, row.id)}>{row.code} · {row.title}</Link>
+                <Link className="underline" href={objectiveHref(row.id)}>{row.code} · {row.title}</Link>
                 {row.owner_name ? ' · ' + row.owner_name : ''}{row.target_date ? ' · ' + date(row.target_date) : ''}
               </li>)}</ul>}/>)}
-          <P6ExportPolicyProvider value={policy(selected ? ['projects'] : [])}>
-            <P6DataTable label={signalsCopy.objectives} rows={objectives.rows} canCopy={canCopy} canExport={canExport} minWidthClassName="min-w-[780px]"
-              columns={[
-                {key: 'title', label: signalsCopy.objective, value: row => row.title, filter: {kind: 'text'}, render: row => <Link className="underline"
-                  href={executiveObjectiveHref(orgId, selected?.id, row.id)}>{row.code} · {row.title}</Link>},
-                {key: 'status', label: copy.status, value: row => Object.hasOwn(signalsCopy.statuses, row.status) ? signalsCopy.statuses[row.status as keyof typeof signalsCopy.statuses] : copy.statuses.unknown,
-                  render: row => <P6SemanticBadge semanticValue={row.status} label={Object.hasOwn(signalsCopy.statuses, row.status) ? signalsCopy.statuses[row.status as keyof typeof signalsCopy.statuses] : copy.statuses.unknown}/>},
-                {key: 'actual', label: signalsCopy.actual, value: row => row.current, displayValue: row => objectiveValue(row.current, row.unit)},
-                {key: 'target', label: signalsCopy.target, value: row => row.target, displayValue: row => objectiveValue(row.target, row.unit)},
-                {key: 'gap', label: signalsCopy.gap, value: row => row.gap, displayValue: row => objectiveValue(row.gap, row.unit)},
-                {key: 'progress', label: signalsCopy.progress, value: row => row.progress, displayValue: row => percent(row.progress)},
-                {key: 'measuredOn', label: signalsCopy.measurementDate, value: row => row.measuredOn, displayValue: row => row.fromRegister ? signalsCopy.registerValue : date(row.measuredOn)},
-                {key: 'due', label: signalsCopy.due, value: row => row.target_date, displayValue: row => date(row.target_date)},
-              ]}/>
+          <P6ViewSwitcher label={signalsCopy.objectiveView} value={attentionView?'attention':'all'}
+            items={[{key:'all',label:signalsCopy.allObjectives},{key:'attention',label:signalsCopy.attentionObjectives}]}
+            onChange={pilotage_objectives_view=>setObjectiveView({pilotage_objectives_view})}/>
+          <P6ExportPolicyProvider value={objectivePolicy}>
+            <P6DataTable label={signalsCopy.objectives} rows={visibleObjectives} copyMode="data" canCopy={canCopy} canExport={objectivePolicy.allowed}
+              columns={objectiveColumns} minWidthClassName="min-w-[1020px]" emptyTitle={signalsCopy.noAttention} emptyDescription={signalsCopy.noAttentionDetail}
+              exportConfig={{fileName:'p6one-objectives',sheetName:signalsCopy.objectives,columns:objectiveColumns.map(column=>({
+                key:column.key,label:column.label,value:column.displayValue??column.value,
+              }))}}/>
           </P6ExportPolicyProvider>
         </div>}
     </GoldenBlock>}

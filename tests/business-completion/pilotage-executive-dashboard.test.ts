@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import {test} from 'node:test';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import ts from 'typescript';
 import {executiveCollectionsHref, executiveDashboard, executiveFinancialDecisions, executiveScopeHref, readExecutiveScope, type ExecutivePeriod, type ExecutiveProject, type ExecutiveRead} from '../../src/lib/pilotage/executiveDashboard.ts';
 import {getPilotageExecutiveCopy} from '../../src/components/pilotage/pilotageExecutiveCopy.ts';
 import {executiveCommerceSignal, executiveObjectiveHref, executiveObjectiveRequest, executiveObjectives, executiveQualitySignal, executiveStaffingSignal, type ExecutiveObjective} from '../../src/lib/pilotage/executiveSignals.ts';
@@ -93,13 +97,37 @@ test('Executive Golden composition and source-specific copy/export guards are wi
   assert.equal(ui.match(/<P6KpiCard\b/g)?.length, 4);
   const grid = ui.slice(ui.indexOf('<P6ChartGrid>'), ui.indexOf('</P6ChartGrid>'));
   assert.equal(grid.match(/<P6ChartCard\b/g)?.length, 2);
-  assert.match(ui, /requestPilotageAuthority\(orgId, 'dashboard', action\)/);
+  assert.match(ui, /requestPilotageAuthority\(orgId, authorityScope, action\)/);
   assert.match(ui, /cache: 'no-store', credentials: 'same-origin'/);
   assert.match(ui, /modules.every\(module => allowed.includes\(module\)\)/);
   assert.match(ui, /policy\(\['projects', 'finance'\]\)/);
   assert.match(ui, /executiveScopeHref\(orgId, scope, 'finance'\)/);
   assert.match(reports, /<P6ViewSwitcher value=\{view\} onChange=\{setView\}/);
   assert.match(reports, /setWorkspace\(\{pilotage_layout\}\)/);
+});
+
+test('the two executive charts mount only after real positive frame dimensions', () => {
+  const ui = readFileSync('src/components/pilotage/PilotageExecutiveDashboard.tsx', 'utf8');
+  const plot = readFileSync('src/components/pilotage/PilotageMeasuredPlot.tsx', 'utf8');
+  assert.equal(ui.match(/<PilotageMeasuredPlot>/g)?.length, 2);
+  assert.doesNotMatch(ui, /<ResponsiveContainer/);
+  assert.match(plot, /element\.getBoundingClientRect\(\)/);
+  assert.match(plot, /measuredWidth > 0 && measuredHeight > 0/);
+  assert.match(plot, /size && cloneElement\(children, size\)/);
+  assert.match(plot, /resize\.disconnect\(\)/);
+  const require = createRequire(import.meta.url);
+  const exports: Record<string, unknown> = {};
+  const source = ts.transpileModule(plot,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+  new Function('require','exports',source)(require,exports);
+  const Frame = exports.PilotageMeasuredPlot as React.ComponentType<{children:React.ReactElement}>;
+  const size = exports.pilotagePlotSize as (width:number,height:number)=>{width:number;height:number}|null;
+  assert.equal(size(-1,-1),null);
+  assert.equal(size(390,0),null);
+  assert.equal(size(390,Infinity),null);
+  assert.deepEqual(size(352.8,298.3),{width:352,height:298});
+  const html = renderToStaticMarkup(React.createElement(Frame,{children:React.createElement('svg',{'aria-label':'Measured plot'})}));
+  assert.match(html,/data-pilotage-plot="measuring"/);
+  assert.doesNotMatch(html,/<svg/);
 });
 
 test('Commerce, Staffing and Quality signal contracts distinguish a proven zero from gaps', () => {
@@ -155,6 +183,33 @@ test('objective links preserve tenant and project and open only an authorized vi
   assert.match(ui, /objectiveWrite\.data\?\.canWrite === true/);
   assert.match(ui, /<P6BusinessAlert/);
   assert.deepEqual(Object.keys(getPilotageSignalsCopy('FR')), Object.keys(getPilotageSignalsCopy('EN')));
+});
+
+test('objective attention uses the dated target and separates missing past-due measurements', () => {
+  const objective: ExecutiveObjective = {id:atlas,code:'OBJ-1',title:'Reduce defects',status:'open',owner_name:null,
+    target_date:'2026-11-01',source_entity_id:atlas,source_module:'projects',baseline_value:10,current_value:6,target_value:3,
+    improvement_direction:'decrease',unit:'%'};
+  const [measured] = executiveObjectives([objective], [{id:'x',objective_id:atlas,measured_on:'2026-10-10',measured_value:4,target_value:0}],
+    atlas,'2026','2026-11-13');
+  assert.deepEqual([measured.current,measured.target,measured.gap,measured.progress,measured.targetFromMeasurement,measured.attention],
+    [4,0,4,60,true,'overdue']);
+  const [missing] = executiveObjectives([{...objective,current_value:null}],null,atlas,null,'2026-11-13');
+  assert.equal(missing.attention,'missing');
+  assert.equal(missing.gap,null);
+  assert.equal(executiveObjectives([{...objective,status:'completed',current_value:null}],null,atlas,null,'2026-11-13')[0].attention,null);
+  const url = executiveObjectiveHref('tenant a',atlas,other,false,'2026');
+  assert.equal(url,'/tenant%20a/pilotage/objectifs?pilotage_project='+atlas+'&pilotage_objective='+other+'&pilotage_year=2026&pilotage_origin=executive');
+});
+
+test('objective attention view exports only its displayed localized rows and uses independent authority', () => {
+  const ui = readFileSync('src/components/pilotage/PilotageExecutiveDashboard.tsx', 'utf8');
+  const register = readFileSync('src/components/pilotage/PilotageModulePage.tsx', 'utf8');
+  assert.match(ui, /requestPilotageAuthority\(orgId, 'objectives', 'export'\)/);
+  assert.match(ui, /policy\(selected \? \['projects'\] : \[\], 'objectives'\)/);
+  assert.match(ui, /rows=\{visibleObjectives\} copyMode="data" canCopy=\{canCopy\} canExport=\{objectivePolicy\.allowed\}/);
+  assert.match(ui, /value:column\.displayValue\?\?column\.value/);
+  assert.match(ui, /<P6ViewSwitcher label=\{signalsCopy\.objectiveView\}/);
+  assert.match(register, /executiveReturnScope\?\.valid && <Link href=\{executiveScopeHref\(orgId,executiveReturnScope\)\}/);
 });
 
 test('project reconciliation uses canonical costs and does not offset loss alerts against another project', () => {
