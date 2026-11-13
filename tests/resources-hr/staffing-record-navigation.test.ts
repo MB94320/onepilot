@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {staffingNeedHref,staffingRecordId,staffingScopeSelection,staffingViewSelection,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
+import {staffingNeedHref,staffingRecordId,staffingRecordUnavailable,staffingScopeSelection,staffingViewSelection,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
 
 const id='7414c12d-a00e-4450-821f-7f09455b868e';
 const projectId='02d20988-fdcc-457a-9b75-7a564d143ce9';
@@ -13,6 +13,14 @@ test('staffing URL details accept only canonical record identifiers',()=>{
  assert.equal(staffingRecordId('NEED-2026-001'),null);
  assert.equal(staffingRecordId(''),null);
  assert.equal(staffingRecordId(null),null);
+});
+
+test('a staffing deep link is unavailable only after a successful authorized register read',()=>{
+ assert.equal(staffingRecordUnavailable(id,false,undefined),false);
+ assert.equal(staffingRecordUnavailable(id,true,undefined),true);
+ assert.equal(staffingRecordUnavailable('NEED-1',true,undefined),true);
+ assert.equal(staffingRecordUnavailable(id,true,need),false);
+ assert.equal(staffingRecordUnavailable('',true,undefined),false);
 });
 
 test('a staffing need opens scoped assignments, returns to its detail and keeps capacity in the same project and period',()=>{
@@ -67,6 +75,8 @@ test('the mounted staffing need register restores and clears its tenant-scoped r
  assert.match(source,/onView=\{\(\)=>\{setSelected\(undefined\);setReadOnly\(true\);updateWorkspace\(\{staffingNeedId:r\.id\}\);\}\}/);
  assert.match(source,/closeSelection=\(\)=>\{setSelected\(undefined\);updateWorkspace\(\{staffingNeedId:''\}\);\}/);
  assert.match(source,/readOnly&&assignmentsHref&&<Link href=\{assignmentsHref\}/);
+ assert.match(source,/staffingRecordUnavailable\(workspace.staffingNeedId,query.isSuccess,activeSelection\)&&<P6EmptyState/);
+ assert.match(source,/openCreateOnMount&&cap.canWrite&&!workspace.staffingNeedId/);
 });
 
 test('the mounted assignment register restores the same canonical assignment without another read',()=>{
@@ -84,4 +94,6 @@ test('the mounted assignment register restores the same canonical assignment wit
  assert.match(source,/data\?\.rows\.find\(row=>row\.id\.toLowerCase\(\)===requestedAssignmentId\)/);
  assert.match(source,/onView=\{\(\)=>\{setSelection\(undefined\);setReadOnly\(true\);updateWorkspace\(\{staffingAssignmentId:row\.id\}\);\}\}/);
  assert.match(source,/closeSelection=\(\)=>\{setSelection\(undefined\);updateWorkspace\(\{staffingAssignmentId:''\}\);\}/);
+ assert.match(source,/scopeAvailable&&staffingRecordUnavailable\(workspace.staffingAssignmentId,query.isSuccess,activeSelection\)&&<P6EmptyState/);
+ assert.match(source,/openCreateOnMount&&capabilities.canWrite&&!scopeRequested&&!workspace.staffingAssignmentId/);
 });

@@ -7,7 +7,7 @@ import {P6DateInput} from '@/components/p6/P6DateInput';
 import {useQuery} from '@tanstack/react-query';
 import {createClient} from '@/lib/supabase/client';
 import {ResourceDataTable as P6DataTable} from './ResourceDataTable';
-import {P6ActionMenu,P6Button,P6PageActions,P6SemanticBadge} from '@/components/p6/P6Primitives';
+import {P6ActionMenu,P6Button,P6EmptyState,P6PageActions,P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {P6ViewSwitcher} from '@/components/p6/P6ViewSwitcher';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {useResourceCapabilities} from './ResourceCapabilities';
@@ -19,7 +19,7 @@ import {staffingQuantityStep} from '@/lib/hr/resourceStaffing';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
-import {staffingNeedHref,staffingRecordId} from '@/lib/hr/staffingRecordNavigation';
+import {staffingNeedHref,staffingRecordId,staffingRecordUnavailable} from '@/lib/hr/staffingRecordNavigation';
 type Need={id:string;project_id:string;code:string;title:string;description:string|null;requested_function_id:string|null;start_date:string;end_date:string;requested_hours:number;staffing_status:string;priority:string;decision_comment:string|null;updated_at:string};
 type NeedSkill={staffing_need_id:string;canonical_skill_id:string|null;skill_id:string|null;required_level:number};
 type Reference={id:string;name:string};
@@ -31,10 +31,11 @@ const priorities:Record<string,string>={low:'Basse',normal:'Normale',high:'Haute
 const rows=<T,>(r:{data:unknown;error:unknown}):T[]=>{if(r.error||!Array.isArray(r.data)||r.data.length>=1000)throw Error('Les besoins ou leurs références ne sont pas tous accessibles. Réduisez le périmètre ou réessayez.');return r.data as T[];};
 export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,openCreateOnMount=false}:{orgId:string;organizationId:string;projectId?:string;onChanged:()=>void;openCreateOnMount?:boolean}){
  const cap=useResourceCapabilities();
+ const english=useP6SelectorLanguage()==='EN';
  const search=useSearchParams();
  const [workspace,updateWorkspace]=useWorkspaceQuery({staffingNeedId:''});
  const requestedNeedId=staffingRecordId(workspace.staffingNeedId);
- const [selected,setSelected]=useState<Need|null|undefined>(()=>openCreateOnMount&&cap.canWrite&&!requestedNeedId?null:undefined);
+ const [selected,setSelected]=useState<Need|null|undefined>(()=>openCreateOnMount&&cap.canWrite&&!workspace.staffingNeedId?null:undefined);
  const [readOnly,setReadOnly]=useState(false);
  const query=useQuery({queryKey:['rh-staffing-needs','skill-picker-v2',organizationId,projectId],queryFn:async()=>{
   let request=db.from('project_staffing_needs').select('*').eq('organization_id',organizationId).order('start_date').limit(1001);
@@ -60,6 +61,7 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
   : canonicalSkillRequirementsUnavailable;
  const closeSelection=()=>{setSelected(undefined);updateWorkspace({staffingNeedId:''});};
  return <section className="space-y-4"><header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-semibold">Besoins de staffing</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Besoin, fonction, période, volume et compétences requises. Sans exigences, le matching reste non calculable.</p></div><P6PageActions><P6Button variant="primary" disabled={!canWrite} disabledReason={createDisabledReason} onClick={()=>{updateWorkspace({staffingNeedId:''});setReadOnly(false);setSelected(null);}}>Nouveau besoin</P6Button></P6PageActions></header>
+  {staffingRecordUnavailable(workspace.staffingNeedId,query.isSuccess,activeSelection)&&<P6EmptyState title={english?'Staffing need unavailable':'Besoin de staffing indisponible'} description={english?'The requested record is unavailable in the current scope.':'La fiche demandée est indisponible dans le périmètre actuel.'} action={<P6Button onClick={closeSelection}>{english?'Back to the register':'Revenir au registre'}</P6Button>}/>}
   {data?.canonicalRequirementsAvailable===false&&<p role="status" className="text-sm text-amber-800 dark:text-amber-200">{canonicalSkillRequirementsUnavailable}</p>}
   <P6DataTable label="Registre des besoins" rows={data?.needs??[]} loading={query.isLoading} error={query.error?.message} onRetry={()=>void query.refetch()} canCopy={cap.canExport} canExport={cap.canExport} contextKey="rh-staffing-needs" columns={[
    {key:'title',label:'Besoin',value:r=>r.title,filter:{kind:'text'}},

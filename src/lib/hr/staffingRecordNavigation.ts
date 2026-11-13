@@ -4,6 +4,10 @@ export function staffingRecordId(value:unknown){
  return typeof value==='string'&&canonicalId.test(value)?value.toLowerCase():null;
 }
 
+export function staffingRecordUnavailable(reference:string,readSucceeded:boolean,visibleRecord:unknown){
+ return Boolean(reference&&readSucceeded&&!visibleRecord);
+}
+
 type StaffingNeedReference={id:string;project_id:string};
 const emptyStaffingSelection={staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''};
 

@@ -8,7 +8,7 @@ import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {createClient} from '@/lib/supabase/client';
 import {ResourceDataTable as P6DataTable} from './ResourceDataTable';
 import {P6DateInput} from '@/components/p6/P6DateInput';
-import {P6ActionMenu,P6Button,P6PageActions,P6SemanticBadge} from '@/components/p6/P6Primitives';
+import {P6ActionMenu,P6Button,P6EmptyState,P6PageActions,P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {semanticEntry} from '@/lib/business/taxonomies';
 import {hrInputClassName,hrSelectClassName} from './HrReferenceUi';
 import {useResourceCapabilities} from './ResourceCapabilities';
@@ -17,7 +17,7 @@ import {staffingAllocationPercent,staffingQuantityStep} from '@/lib/hr/resourceS
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
-import {staffingNeedHref,staffingRecordId,visibleStaffingNeed} from '@/lib/hr/staffingRecordNavigation';
+import {staffingNeedHref,staffingRecordId,staffingRecordUnavailable,visibleStaffingNeed} from '@/lib/hr/staffingRecordNavigation';
 
 type Person={id:string;full_name:string;employee_number:string;is_active:boolean;employment_status:string};
 type Project={id:string;name:string;code:string};
@@ -37,7 +37,7 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
  const [workspace,updateWorkspace]=useWorkspaceQuery({staffingAssignmentId:'',staffingNeedScope:''});
  const requestedAssignmentId=staffingRecordId(workspace.staffingAssignmentId);
  const scopeRequested=Boolean(workspace.staffingNeedScope);
- const [selection,setSelection]=useState<Assignment|null|undefined>(()=>openCreateOnMount&&capabilities.canWrite&&!scopeRequested&&!requestedAssignmentId?null:undefined);
+ const [selection,setSelection]=useState<Assignment|null|undefined>(()=>openCreateOnMount&&capabilities.canWrite&&!scopeRequested&&!workspace.staffingAssignmentId?null:undefined);
  const [readOnly,setReadOnly]=useState(false);
  const needScopeId=staffingRecordId(workspace.staffingNeedScope);
  const projectScopeId=staffingRecordId(projectId);
@@ -78,6 +78,7 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
  return <section className="space-y-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-semibold">Affectations canoniques</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Projet, ressource, fonction, période et engagement. La charge affectée n’est pas du temps réalisé.</p></div><P6PageActions><P6Button variant="primary" disabled={!capabilities.canWrite||!data||!canCreateInScope} disabledReason={createDisabledReason} onClick={()=>{updateWorkspace({staffingAssignmentId:''});setReadOnly(false);setSelection(null);}}>Nouvelle affectation</P6Button></P6PageActions></div>
   {scopedNeed&&<div className="flex flex-wrap items-center gap-3"><p className="text-sm">{english?'Staffing need':'Besoin de staffing'} · <strong>{scopedNeed.title}</strong></p>{returnHref&&<Link href={returnHref} className={goldenSecondaryButtonClassName}>{english?'Return to staffing need':'Revenir au besoin de staffing'}</Link>}{capacityHref&&<Link href={capacityHref} className={goldenSecondaryButtonClassName}>{english?'View resources and capacity':'Voir les ressources et la capacité'}</Link>}</div>}
   {scopeRequested&&!query.isLoading&&!query.isError&&<div className="flex flex-wrap items-center gap-3">{!scopeAvailable&&<p role="status" className="text-sm">{scopeUnavailable}</p>}<P6Button onClick={()=>{setSelection(undefined);updateWorkspace({staffingNeedScope:'',staffingAssignmentId:''});}}>{english?'Clear need filter':'Retirer le filtre de besoin'}</P6Button></div>}
+  {scopeAvailable&&staffingRecordUnavailable(workspace.staffingAssignmentId,query.isSuccess,activeSelection)&&<P6EmptyState title={english?'Staffing assignment unavailable':'Affectation de staffing indisponible'} description={english?'The requested record is unavailable in the current scope.':'La fiche demandée est indisponible dans le périmètre actuel.'} action={<P6Button onClick={closeSelection}>{english?'Back to the register':'Revenir au registre'}</P6Button>}/>}
   {(scopeAvailable||query.isLoading||query.isError)&&<P6DataTable label="Registre des affectations" rows={scopeAvailable?data?.rows??[]:[]} loading={query.isLoading} error={query.error?.message} onRetry={()=>void query.refetch()} canCopy={scopeAvailable&&capabilities.canExport} canExport={scopeAvailable&&capabilities.canExport} contextKey={scopedNeed?'rh-need-assignments':'rh-assignments'} legend="Affectations canoniques Ressources et références Projet contextuelles. Copie/export exigent la décision EXPORT du domaine ; READ seul ne les autorise jamais." columns={[
    {key:'person',label:'Ressource',value:r=>personName(r.employee_id),filter:{kind:'text'}},
    {key:'project',label:'Projet',value:r=>projectName(r.project_id),filter:{kind:'text'}},
