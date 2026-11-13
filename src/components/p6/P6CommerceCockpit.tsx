@@ -19,6 +19,7 @@ import {formatP6Currency,formatP6Date,formatP6Percent,formatP6Month,formatP6Numb
 import {getP6CommerceCockpitCopy} from '@/lib/p6-ui/commerceCockpitCopy';
 import {getP6CommerceAnalysisCopy,p6CommerceAnalysisStage} from '@/lib/p6-ui/commerceAnalysisCopy';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
+import {commerceAlertIssue,commerceAlertRows} from '@/components/commerce/commerceAlertScope';
 const cockpitContext={view:'summary',search:'',issue:''};
 
 export function P6CommerceCockpitUnavailable({reason,orgId,header}:{reason:'denied'|'organization'|'source';orgId:string;header?:ReactNode}) {
@@ -63,17 +64,14 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
  const money=(value:unknown)=>typeof value==='number'?euro(value):copy.unavailable;
  const percent=(value:unknown)=>typeof value==='number'?percentage(value):copy.unavailable;
  const alerts=Object.values(metrics.alerts).reduce((sum,count)=>sum+count,0);
- const issue=['missingDate','missingClient','missingRevenue','missingProbability'].includes(context.issue)?context.issue:'';
- const issueRows=model.rows.filter(row=>{
-  const missingDate=!row.target_date,missingClient=!row.third_party_id||!organizationNames.has(row.third_party_id),missingRevenue=row.amount===null,missingProbability=row.probability_percent===null;
-  return issue==='missingDate'?missingDate:issue==='missingClient'?missingClient:issue==='missingRevenue'?missingRevenue:issue==='missingProbability'?missingProbability:missingDate||missingClient||missingRevenue||missingProbability;
- });
+ const issue=commerceAlertIssue(context.issue);
+ const issueRows=commerceAlertRows(model.rows,organizationNames,issue);
  const opportunityTitle=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id,{view:tab,search,issue});return href?<Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={href}>{row.title}</Link>:row.title;};
  const alertDefinitions=([
-  {key:'missingDate',title:copy.missingDate,count:metrics.alerts.missingDate,recommendation:copy.missingDateHelp},
-  {key:'missingClient',title:copy.missingOrganisation,count:metrics.alerts.missingClient,recommendation:copy.missingOrganisationHelp},
-  {key:'missingRevenue',title:copy.missingAmount,count:metrics.alerts.missingRevenue,recommendation:copy.missingAmountHelp},
-  {key:'missingProbability',title:copy.missingProbability,count:metrics.alerts.missingProbability,recommendation:copy.missingProbabilityHelp},
+  {key:'missingDate',title:copy.missingDate,count:metrics.alerts.missingDate,recommendation:copy.missingDateHelp,actionLabel:copy.reviewMissingDates},
+  {key:'missingClient',title:copy.missingOrganisation,count:metrics.alerts.missingClient,recommendation:copy.missingOrganisationHelp,actionLabel:copy.reviewAlert},
+  {key:'missingRevenue',title:copy.missingAmount,count:metrics.alerts.missingRevenue,recommendation:copy.missingAmountHelp,actionLabel:copy.reviewAlert},
+  {key:'missingProbability',title:copy.missingProbability,count:metrics.alerts.missingProbability,recommendation:copy.missingProbabilityHelp,actionLabel:copy.reviewAlert},
  ] as const);
  return <P6PageShell composition={{header,
   kpis:<P6KpiGrid>
@@ -146,21 +144,20 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
      scopeLabel={`${organizationLabel} · ${number(metrics.openCount)} ${copy.openOpportunities}${search.trim()?` · ${copy.search} : ${search.trim()}`:""}${truncated?` · ${copy.partial}`:""}`}/>
   </div>}
   {tab==='alerts'&&<div className="space-y-4"><div className="grid gap-4 xl:grid-cols-2">{alertDefinitions.map(alert=>{
-   const incomplete=truncated||historical;
-   return <P6BusinessAlert key={alert.key} tone={alert.count?'warning':incomplete?'info':'resolved'} title={alert.title}
-    observed={alert.count?`${number(alert.count)} ${copy.openOpportunities}`:incomplete?copy.alertNoneReturned:copy.alertNoneObserved}
-    cause={alert.count?copy.alertCause:undefined} impact={alert.count?copy.alertImpact:undefined} source={copy.alertSource}
+   return <P6BusinessAlert key={alert.key} tone={alert.count?'warning':truncated?'info':'resolved'} title={alert.title}
+    observed={alert.count?`${truncated?`${copy.atLeast} `:''}${number(alert.count)} ${copy.openOpportunities}${truncated?` · ${copy.returnedScope}`:''}`:truncated?copy.alertNoneReturned:copy.alertNoneObserved}
+    cause={alert.count?copy.alertCause:undefined} impact={alert.count?copy.alertImpact:undefined} source={truncated?copy.alertPartialSource:copy.alertSource}
     recommendation={alert.count?alert.recommendation:undefined}
-    action={alert.count?<P6Button variant="secondary" aria-pressed={issue===alert.key} onClick={()=>updateContext({issue:issue===alert.key?'':alert.key})}>{issue===alert.key?copy.clearAlert:copy.reviewAlert}</P6Button>:undefined}/>;
+    action={alert.count?<P6Button variant="secondary" aria-controls="commerce-alert-register" aria-pressed={issue===alert.key} onClick={()=>updateContext({issue:issue===alert.key?'':alert.key})}>{issue===alert.key?copy.clearAlert:alert.actionLabel}</P6Button>:undefined}/>;
   })}</div>
    <div className="flex justify-end"><P6Button variant="ghost" disabled={!issue} onClick={()=>updateContext({issue:''})}>{copy.clearAlert}</P6Button></div>
-   <P6DataTable label={issue?alertDefinitions.find(alert=>alert.key===issue)?.title??copy.alerts:copy.alertRegister} rows={issueRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-alerts" exportConfig={{fileName:'p6one-alertes-commerce'}} emptyTitle={copy.noAlerts} emptyDescription={truncated||historical?copy.alertNoneReturned:copy.noAlertsDetail} columns={[
+   <div id="commerce-alert-register"><P6DataTable label={issue?alertDefinitions.find(alert=>alert.key===issue)?.title??copy.alerts:copy.alertRegister} rows={issueRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-alerts" exportConfig={{fileName:'p6one-alertes-commerce'}} emptyTitle={copy.noAlerts} emptyDescription={truncated?copy.alertNoneReturned:copy.noAlertsDetail} columns={[
     {key:'title',label:copy.opportunity,value:r=>r.title,render:opportunityTitle,filter:{kind:'text'}},
     {key:'stage',label:copy.stage,value:r=>p6CommerceAnalysisStage(commercialStageLabel(r.stage),language),filter:{kind:'text'}},
     {key:'amount',label:copy.amount,value:r=>r.amount,render:r=>euro(r.amount),filter:{kind:'number'}},
     {key:'probability',label:copy.probability,value:r=>r.probability_percent,render:r=>percentage(r.probability_percent),filter:{kind:'number'}},
     {key:'targetDate',label:copy.targetDate,value:r=>r.target_date,render:r=>formatP6Date(r.target_date,{locale,fallback:copy.unavailable}),filter:{kind:'date'}},
-   ]}/>
+   ]}/></div>
    <P6CommerceOverdue orgId={orgId} metrics={metrics} canExport={canExport} returnContext={{view:tab,search,issue}}/>
   </div>}
  </div></P6PageShell>;

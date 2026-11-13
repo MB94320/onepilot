@@ -18,11 +18,13 @@ test('active opportunity drawer binds every visible workflow label to a typed FR
 });
 
 test('Commerce alert register defaults to affected opportunities and its active filter toggles safely',()=>{
- assert.match(cockpit,/missingDate\|\|missingClient\|\|missingRevenue\|\|missingProbability/);
+  assert.match(cockpit,/commerceAlertRows\(model\.rows,organizationNames,issue\)/);
  assert.match(cockpit,/issue===alert\.key\?'':alert\.key/);
- assert.match(cockpit,/issue===alert\.key\?copy\.clearAlert:copy\.reviewAlert/);
+  assert.match(cockpit,/issue===alert\.key\?copy\.clearAlert:alert\.actionLabel/);
+  assert.match(cockpit,/actionLabel:copy\.reviewMissingDates/);
  assert.match(cockpit,/copy\.alertRegister/);
- assert.match(cockpit,/emptyDescription=\{truncated\|\|historical\?copy\.alertNoneReturned:copy\.noAlertsDetail\}/);
+  assert.match(cockpit,/emptyDescription=\{truncated\?copy\.alertNoneReturned:copy\.noAlertsDetail\}/);
+  assert.doesNotMatch(cockpit,/truncated\|\|historical\?copy\.alertNoneReturned/);
  const fr=getP6CommerceCockpitCopy('FR'),en=getP6CommerceCockpitCopy('EN');
  assert.equal(fr.alertRegister,'Opportunités avec points à qualifier');
  assert.equal(en.alertRegister,'Opportunities with items to qualify');
