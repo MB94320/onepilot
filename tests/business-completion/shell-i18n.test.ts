@@ -59,6 +59,7 @@ test("local navigation labels change language without changing route values", ()
   assert.equal(getShellRouteLabel(fr, "/avant-vente", "fallback"), "Offres & devis");
   assert.equal(getShellRouteLabel(en, "/avant-vente", "fallback"), "Offers & quotes");
   assert.equal(getShellRouteLabel(en, "/documents/modeles", "fallback"), "Templates");
+  assert.equal(getShellRouteLabel(en, "/documents/bibliotheque", "fallback"), "Library & PDF");
   assert.equal(getShellRouteLabel(en, "/not-registered", "fallback"), "fallback");
   assert.equal(getShellModuleLabel(en, "unknown", "fallback"), "fallback");
 });
@@ -103,6 +104,23 @@ test("tenant switcher status, labels and access failure are localized", () => {
   assert.equal(en.inaccessibleOrganization, "This organization is not accessible.");
 });
 
+test("the Founder home shares shell locale and keeps the guarded organization projection", () => {
+  const page = source("src/app/platform/page.tsx");
+  const home = source("src/components/platform/PlatformHome.tsx");
+  const fr = getShellCopy("FR").platformHome;
+  const en = getShellCopy("EN").platformHome;
+
+  assert.deepEqual(Object.keys(fr), Object.keys(en));
+  for (const key of Object.keys(fr) as (keyof typeof fr)[]) {
+    assert.ok(fr[key].length > 0 && en[key].length > 0);
+    assert.notEqual(fr[key], en[key]);
+  }
+  assert.match(home, /getShellCopy\(useShellLanguage\(\)\)/);
+  assert.match(home, /tenantId=\{tenant.id\}/);
+  assert.match(page, /if \(!context.isFounder\) redirect/);
+  assert.match(page, /context.tenants.map\(\(\{ id, name \}\) => \(\{ id, name \}\)\)/);
+});
+
 test("shell consumers keep their existing authorization and routing guards", () => {
   const sidebar = source("src/components/layout/Sidebar.tsx");
   const topbar = source("src/components/layout/Topbar.tsx");
@@ -119,6 +137,7 @@ test("shell consumers keep their existing authorization and routing guards", () 
   assert.match(sidebar, /navigationSectionsForPersona/);
   assert.match(topbar, /tenantContext\.allowedModules\.includes/);
   assert.match(topbar, /canOpenAdministration = tenantContext\.canAdmin/);
+  assert.equal(topbar.match(/getShellRouteLabel\(shellCopy, chapter\.href,/g)?.length, 2);
   assert.match(localNavigation, /ctx\.allowedModules\.includes/);
   assert.match(localNavigation, /links\.some/);
   assert.match(localNavigation, /router\.push/);
