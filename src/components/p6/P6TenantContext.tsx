@@ -40,8 +40,11 @@ export function P6TenantProvider({ children }: { children: ReactNode }) {
   const organization = active ? { ...active, type: active.type ?? "", owner_user_id: active.owner_user_id ?? null } : null;
   return <TenantContext.Provider value={{ isFounder: query.data?.isFounder === true, canAdmin:query.data?.canAdmin===true, tenants, allowedModules: query.data?.allowedModules ?? [], active, loading: query.isPending, error: query.isError, switching, switchTo }}><AuthOrganizationScope organization={organization}>{switching ? <div role="status" className="p-8">{copy.tenantSwitcher.switchingContext}</div> : reference && query.isPending ? <div role="status" className="p-8">{copy.tenantSwitcher.loadingOrganizationContext}</div> : reference && !active ? <div role="alert" className="p-8">{copy.tenantSwitcher.inaccessibleOrganization} <Link href="/">{copy.tenantSwitcher.backToMySpace}</Link></div> : children}</AuthOrganizationScope></TenantContext.Provider>;
 }
+export function useOptionalP6Tenant() {
+  return useContext(TenantContext);
+}
 export function useP6Tenant() {
-  const context = useContext(TenantContext);
+  const context = useOptionalP6Tenant();
   if (!context) throw new Error("P6TenantProvider requis.");
   return context;
 }

@@ -6,7 +6,7 @@ import {getP6SurfaceCopy} from '@/lib/p6-ui/surfaceCopy';
 import {p6CalendarDisplay,p6ProgressValue} from '@/lib/p6-ui/cellPresentation';
 import { Children, createContext, useContext, useId, useState, type ButtonHTMLAttributes, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { BarChart3, CircleHelp, LoaderCircle, Layers, Clock3, CheckCircle2, ListChecks, RefreshCw, FileQuestion, AlertTriangle, FolderKanban, Info, CircleAlert } from "lucide-react";
+import { BarChart3, CircleHelp, LoaderCircle, Layers, Clock3, CheckCircle2, ListChecks, RefreshCw, FileQuestion, AlertTriangle, FolderKanban, Info, CircleAlert, type LucideIcon } from "lucide-react";
 import { goldenPanelClassName, GoldenDrawer, GoldenFilterBlock, GoldenHeader, GoldenKpi, GoldenSectionCard, GoldenTabs, goldenButtonClassName, goldenInputClassName, goldenPrimaryButtonClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import ActionMenu from "@/components/ui/ActionMenu";
 import Modal from "@/components/ui/Modal";
@@ -155,8 +155,8 @@ export function P6CoverageNotice({title, children, tone = "info", action}: {titl
 export function P6EmptyState({ title, description, action }: { title: ReactNode; description?: string; action?: ReactNode }) {
   return <div data-p6-empty-state className="px-4 py-4 text-center"><h3 className={p6Typography.cardTitle}>{title}</h3>{description && <p className={`mt-2 ${p6Typography.metadata}`}>{description}</p>}{action && <div className="mt-3">{action}</div>}</div>;
 }
-export function P6Accordion({ title, children, defaultOpen = false,open,onOpenChange }: { title: string; children: ReactNode; defaultOpen?: boolean;open?:boolean;onOpenChange?:(open:boolean)=>void }) {
-  return <details data-p6-accordion open={open??defaultOpen} onToggle={onOpenChange?event=>onOpenChange(event.currentTarget.open):undefined} className="group rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900"><summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-slate-900 marker:hidden focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-slate-100">{title}<span aria-hidden className="float-right text-slate-400 transition-transform group-open:rotate-180">⌄</span></summary><div className="border-t border-slate-200 p-4 dark:border-slate-700">{children}</div></details>;
+export function P6Accordion({ title, children, defaultOpen = false,open,onOpenChange,id,icon:Icon }: { title: string; children: ReactNode; defaultOpen?: boolean;open?:boolean;onOpenChange?:(open:boolean)=>void;id?:string;icon?:LucideIcon }) {
+  return <details id={id} data-p6-accordion open={open??defaultOpen} onToggle={onOpenChange?event=>onOpenChange(event.currentTarget.open):undefined} className="group rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900"><summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-slate-900 marker:hidden focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-slate-100"><span className="flex min-w-0 items-center gap-2">{Icon && <Icon aria-hidden className="size-4 shrink-0 text-indigo-600 dark:text-indigo-300"/>}<span className="min-w-0 flex-1">{title}</span><span aria-hidden className="shrink-0 text-slate-400 transition-transform group-open:rotate-180">⌄</span></span></summary><div className="border-t border-slate-200 p-4 dark:border-slate-700">{children}</div></details>;
 }
 export function P6Loading({ label: customLabel, rows = 5 }: { label?: string; rows?: number }) {
   const copy = getP6SurfaceCopy(useP6SelectorLanguage());
@@ -171,8 +171,8 @@ export function P6HelpAction({ onClick, expanded = false }: { onClick: () => voi
 export function P6InlineGuidance({title,summary,children}:{title:string;summary:string;children?:ReactNode}){
  return <aside data-p6-inline-guidance aria-label={title} className={`min-w-0 space-y-1 ${p6Typography.metadata}`}><p>{summary}</p>{children&&<details className="group"><summary className="w-fit cursor-pointer rounded-sm text-xs font-medium text-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-indigo-300">Repères métier</summary><P6ListViewport label={title} className="mt-2 space-y-3">{children}</P6ListViewport></details>}</aside>;
 }
-export function P6HeaderHelp({title,children}:{title:string;children:ReactNode}) {
- const [open,setOpen]=useState(false);
+export function P6HeaderHelp({title,children,defaultOpen=false}:{title:string;children:ReactNode;defaultOpen?:boolean}) {
+ const [open,setOpen]=useState(defaultOpen);
  return <><P6HelpAction expanded={open} onClick={()=>setOpen(true)}/>{open&&<P6Drawer title={title} onClose={()=>setOpen(false)}><div className="space-y-4 text-sm">{children}</div></P6Drawer>}</>;
 }
 export function P6Help({ entry, page, presentation="inline" }: { entry?: HelpEntry; page?: string; presentation?:"inline"|"header" }) {

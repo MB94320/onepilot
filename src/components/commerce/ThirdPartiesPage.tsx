@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import ThirdPartiesWorkspace from "@/components/commerce/ThirdPartiesWorkspace";
 import {canonicalOrganizationWorkspace,type CanonicalBusinessOrganization,type CanonicalBusinessContact} from "@/lib/business/organizations";
-import PageHelp from "@/components/ui/PageHelp";
+import PageHelp, { type PageHelpContent } from "@/components/ui/PageHelp";
 import PageHeader from "@/components/ui/PageHeader";
 import { P6Button, P6PageShell } from "@/components/p6/P6Primitives";
 import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
@@ -249,30 +249,60 @@ export default function ThirdPartiesPage({ params, searchParams, canExport }: Re
     queryFn: ({signal}) => loadThirdParties(orgId,signal),
   });
 
+  const pageTitle = english ? "Organizations & contacts" : "Organisations & contacts";
+  const helpContent: PageHelpContent = english ? {
+    objective: "Maintain one identity for each external organization and its contacts, across business roles.",
+    audience: ["Sales and presales", "Purchasing and Finance", "Project managers", "Quality and management"],
+    whenToUse: ["Before creating an opportunity, order or project", "When a role, status or main contact changes", "When reviewing matches from historical records"],
+    requiredInputs: ["Legal and trading names", "Business role and status", "Country, sector and contact details", "Main contact when known"],
+    whyItMatters: "A single directory prevents duplicate customers and suppliers and keeps module links and tenant-level analysis traceable.",
+    howToRead: ["KPIs summarize the records loaded in the current scope", "Roles describe relationships on the same organization", "Review required marks an ambiguous historical record"],
+    howToAnalyze: ["Filter by role to assess customer or supplier coverage", "Compare location and sector to identify incomplete segments", "Open a row to check contacts and available details"],
+    howToFill: ["Start with legal identity and roles", "Add location and sector", "Link a verified main contact"],
+    recommendedActions: ["Complete identifiers before financial work", "Assign a main contact", "Resolve records flagged for review before relying on them"],
+    expectedDecision: ["Check whether the organization is ready for an opportunity, order or project", "Decide whether matching or qualification is required"],
+    expectedAction: ["Complete required information", "Link contacts", "Resolve confirmed duplicates"],
+    otherModuleImpact: ["Presales reuses the customer and contacts", "Projects keeps the same customer identity", "Finance reuses identifiers and payment terms"],
+    crossModuleLinks: [{ label: "Presales", href: `/${encodeURIComponent(orgId)}/avant-vente` }, { label: "Projects", href: `/${encodeURIComponent(orgId)}/projects` }, { label: "Finance", href: `/${encodeURIComponent(orgId)}/finance` }],
+    commonMistakes: ["Creating another record when only the business relationship changes", "Confusing a contact with an organization", "Treating a historical bridge record as a canonical save"],
+    bestPractices: ["Look up the organization first", "Keep one record per legal identity", "Flag missing information for review"],
+    practicalExample: "Asteria can be both a customer and a partner. Keep one organization, two active roles and a main contact for the relationship.",
+    glossary: { Organization: "External organization recorded in P6ONE SaaS.", Role: "Active business relationship such as customer or supplier.", "Main contact": "Point of contact for a particular relationship." },
+    workflow: [
+      { title: "Find", description: "Search for the legal name and check the existing roles." },
+      { title: "Qualify", description: "Open the record and check the main contact and any missing details." },
+      { title: "Reuse", description: "Select the same organization in a presales file or project." },
+    ],
+  } : {
+    objective: "Maintenir une identité unique pour chaque organisation externe et ses contacts, quel que soit son rôle commercial.",
+    audience: ["Commerce et avant-vente", "Achats et finance", "Chefs de projet", "Qualité et direction"],
+    whenToUse: ["Avant de créer une opportunité, une commande ou un projet", "Quand un tiers change de rôle, de statut ou de contact principal", "Pour qualifier les rapprochements issus des tables legacy"],
+    requiredInputs: ["Raison sociale et nom commercial", "Rôle métier et statut", "Pays, secteur et coordonnées utiles", "Contact principal lorsque connu"],
+    whyItMatters: "Un référentiel unique évite les doublons client/fournisseur, sécurise les liens inter-modules et rend les analyses tenant-scopées explicables.",
+    howToRead: ["Les KPI résument le périmètre réellement chargé", "Les rôles décrivent la relation, pas une copie du tiers", "Le statut Revue requise signale une donnée legacy ambiguë"],
+    howToAnalyze: ["Filtrer par rôle pour contrôler la couverture clients ou fournisseurs", "Croiser localisation et secteur pour repérer les segments incomplets", "Ouvrir la ligne pour vérifier contacts et informations disponibles"],
+    howToFill: ["Renseigner d’abord l’identité légale et les rôles", "Ajouter la localisation et le secteur", "Rattacher un contact principal vérifié"],
+    recommendedActions: ["Compléter les identifiants avant toute écriture financière", "Nommer un contact principal", "Résoudre les éléments À vérifier avant utilisation opérationnelle"],
+    expectedDecision: ["Valider si le tiers peut être utilisé dans une opportunité, une commande ou un projet", "Décider si un rapprochement ou une qualification est nécessaire"],
+    expectedAction: ["Compléter les données obligatoires", "Rattacher les contacts", "Corriger les doublons confirmés"],
+    otherModuleImpact: ["Avant-vente réutilise le client et ses contacts", "Projets conserve la même identité client", "Finance réutilise les identifiants et conditions de paiement"],
+    crossModuleLinks: [{ label: "Avant-vente", href: `/${encodeURIComponent(orgId)}/avant-vente` }, { label: "Projets", href: `/${encodeURIComponent(orgId)}/projects` }, { label: "Finance", href: `/${encodeURIComponent(orgId)}/finance` }],
+    commonMistakes: ["Créer un second tiers lorsque seule la relation métier change", "Confondre personne contact et organisation", "Considérer le mode bridge comme une persistance canonique"],
+    bestPractices: ["Vérifier l’existence du tiers avant création", "Conserver une seule fiche par identité légale", "Tracer les informations à compléter plutôt que les inventer"],
+    practicalExample: "Asteria peut être à la fois cliente et partenaire. On conserve une seule organisation, deux rôles actifs et un contact principal contextualisé.",
+    glossary: { Organisation: "Organisation externe reliée à P6ONE SaaS.", Rôle: "Relation métier active : client, fournisseur, partenaire, etc.", "Contact principal": "Personne de référence pour une relation donnée." },
+    workflow: [
+      { title: "Rechercher", description: "Recherchez la raison sociale et vérifiez les rôles existants." },
+      { title: "Qualifier", description: "Ouvrez la fiche, contrôlez le contact principal et les champs à compléter." },
+      { title: "Réutiliser", description: "Sélectionnez le même tiers dans l’avant-vente ou le projet." },
+    ],
+  };
+
   const header = (
       <PageHeader
-        title="Organisations & contacts"
-        subtitle="Un référentiel unique pour prospects, clients, fournisseurs, partenaires, sous-traitants, prestataires et leurs contacts."
-        helpAction={<PageHelp title="Organisations & contacts" content={{
-          objective: "Maintenir une identité unique pour chaque organisation externe et ses contacts, quel que soit son rôle commercial.",
-          audience: ["Commerce et avant-vente", "Achats et finance", "Chefs de projet", "Qualité et direction"],
-          whenToUse: ["Avant de créer une opportunité, une commande ou un projet", "Quand un tiers change de rôle, de statut ou de contact principal", "Pour qualifier les rapprochements issus des tables legacy"],
-          requiredInputs: ["Raison sociale et nom commercial", "Rôle métier et statut", "Pays, secteur et coordonnées utiles", "Contact principal lorsque connu"],
-          whyItMatters: "Un référentiel unique évite les doublons client/fournisseur, sécurise les liens inter-modules et rend les analyses tenant-scopées explicables.",
-          howToRead: ["Les KPI résument le périmètre réellement chargé", "Les rôles décrivent la relation, pas une copie du tiers", "Le statut Revue requise signale une donnée legacy ambiguë"],
-          howToAnalyze: ["Filtrer par rôle pour contrôler la couverture clients ou fournisseurs", "Croiser localisation et secteur pour repérer les segments incomplets", "Ouvrir la ligne pour vérifier contacts et informations disponibles"],
-          howToFill: ["Renseigner d’abord l’identité légale et les rôles", "Ajouter la localisation et le secteur", "Rattacher un contact principal vérifié"],
-          recommendedActions: ["Compléter les identifiants avant toute écriture financière", "Nommer un contact principal", "Résoudre les éléments À vérifier avant utilisation opérationnelle"],
-          expectedDecision: ["Valider si le tiers peut être utilisé dans une opportunité, une commande ou un projet", "Décider si un rapprochement ou une qualification est nécessaire"],
-          expectedAction: ["Compléter les données obligatoires", "Rattacher les contacts", "Corriger les doublons confirmés"],
-          otherModuleImpact: ["Avant-vente réutilise le client et ses contacts", "Projets conserve la même identité client", "Finance réutilise les identifiants et conditions de paiement"],
-          crossModuleLinks: [{ label: "Avant-vente", href: `/${encodeURIComponent(orgId)}/avant-vente` }, { label: "Projets", href: `/${encodeURIComponent(orgId)}/projects` }, { label: "Finance", href: `/${encodeURIComponent(orgId)}/finance` }],
-          commonMistakes: ["Créer un second tiers lorsque seule la relation métier change", "Confondre personne contact et organisation", "Considérer le mode bridge comme une persistance canonique"],
-          bestPractices: ["Vérifier l’existence du tiers avant création", "Conserver une seule fiche par identité légale", "Tracer les informations à compléter plutôt que les inventer"],
-          practicalExample: "Asteria peut être à la fois cliente et partenaire. On conserve une seule organisation, deux rôles actifs et un contact principal contextualisé.",
-          glossary: { Organisation: "Organisation externe reliée à P6ONE SaaS.", Rôle: "Relation métier active : client, fournisseur, partenaire, etc.", "Contact principal": "Personne de référence pour une relation donnée." },
-          futureImageSupport: ["Repère du bloc de filtres", "Exemple de fiche tiers complète", "Lecture des rôles et du contact principal"],
-        }} />}
+        title={pageTitle}
+        subtitle={english ? "One directory for prospects, customers, suppliers, partners, subcontractors, service providers and their contacts." : "Un référentiel unique pour prospects, clients, fournisseurs, partenaires, sous-traitants, prestataires et leurs contacts."}
+        helpAction={<PageHelp title={pageTitle} content={helpContent} />}
         flush
       />
   );

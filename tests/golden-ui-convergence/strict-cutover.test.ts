@@ -9,19 +9,16 @@ test('shared contextual help uses the canonical drawer and collapsed chapters', 
   assert.match(page, /icon\?: LucideIcon/);
   assert.match(page, /\{Icon && <span/);
   const help = read('src/components/ui/PageHelp.tsx');
-  assert.match(help, /<P6HeaderHelp title=\{title\}>/);
-  assert.match(help, /aria-label=\{labels.contentsLabel\}/);
-  for (const [key, fr, en] of [
-    ['gettingStarted', 'Prise en main', 'Getting started'],
-    ['readingEditing', 'Lecture et saisie', 'Reading and editing'],
-    ['analysisDecisions', 'Analyse et décisions', 'Analysis and decisions'],
-    ['linksChecks', 'Liens métier et points de vigilance', 'Business links and checks'],
-  ]) {
-    assert.ok(help.includes('<P6Accordion title={labels.' + key + '}>'), key);
-    assert.ok(help.includes(key + ': "' + fr + '"'), fr);
-    assert.ok(help.includes(key + ': "' + en + '"'), en);
-  }
+  assert.match(help, /<P6HeaderHelp title=\{title\}/);
+  assert.match(help, /<nav aria-label=\{labels.contentsLabel\}/);
+  assert.match(help, /details.open = true/);
+  assert.match(help, /querySelector\("summary"\)\?\.focus/);
+  assert.match(help, /<P6Accordion key=\{key\} id=\{id\+"-"\+key\} title=\{title\}/);
+  assert.match(help, /tenant.allowedModules.includes\(moduleKey\)/);
   assert.doesNotMatch(help, /<P6Accordion[^>]*\b(?:open|defaultOpen)\b/);
+  const tutorial = read('src/components/ui/PageTutorial.tsx');
+  assert.match(tutorial, /<PageHelp title=\{title\} content=\{content\}/);
+  assert.doesNotMatch(tutorial, /P6Drawer|<details/);
   assert.match(read('src/components/p6/P6Primitives.tsx'), /function P6Accordion\(\{[^}]*\bdefaultOpen\s*=\s*false\b/);
   assert.doesNotMatch(help, /font-(?:bold|black|extrabold)|bg-gradient/);
 });
