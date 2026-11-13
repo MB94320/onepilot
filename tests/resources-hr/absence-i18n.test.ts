@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 import {
   getHrAbsenceCopy,
   hrAbsenceDecisionError,
@@ -67,4 +68,20 @@ test('page and canonical form consume the shared language without changing workf
   assert.match(form,/status:mode/);
   assert.match(form,/submitValue="submitted"/);
   assert.match(form,/value="draft"/);
+});
+
+test('an exact absence detail survives F5 in consultation and preserves register filters',()=>{
+  const page=readFileSync(new URL('../../src/components/hr/HrAbsencesPage.tsx',import.meta.url),'utf8');
+  const form=readFileSync(new URL('../../src/components/hr/HrCanonicalAbsenceForm.tsx',import.meta.url),'utf8');
+  const initial=new URLSearchParams('absence_view=approvals&absence_search=Test&resource=resource-a&absence_from=2026-11-01');
+  const defaults={absence_request:''};
+  const opened=new URLSearchParams(mergeWorkspaceQuery(initial,defaults,{absence_request:'request-a'}));
+  assert.equal(opened.get('absence_request'),'request-a');
+  assert.equal(mergeWorkspaceQuery(opened,defaults,{absence_request:''}),initial.toString());
+  assert.match(page,/rows\.find\(row=>row.id===workspace\.absence_request\)/);
+  assert.match(page,/onView=\{\(\)=>setWorkspace\(\{absence_request:row.id\}\)\}/);
+  assert.match(page,/request=\{selectedRequest\} consultation onClose=\{clearRequest\}/);
+  assert.match(page,/onReset=\{\(\)=>setWorkspace\(filterDefaults\)\}/);
+  assert.match(form,/const readonly=consultation\|\|!cap.canWrite/);
+  assert.equal(getHrAbsenceCopy('EN').requestSelection.unavailable,'Absence request unavailable');
 });

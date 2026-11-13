@@ -1,6 +1,7 @@
 import type { LanguageCode } from '@/config/translations';
 
 const fr = {
+  requestSelection: { unavailable:'Demande d’absence indisponible', detail:'Cette demande n’est pas accessible dans le périmètre actuel.', back:'Revenir au registre' },
   loading: 'Chargement des absences…', unavailable: 'Données indisponibles.', retry: 'Réessayer', notProvided: 'Non renseigné',
   loadOrganizationError: 'Organisation inaccessible.', loadDataError: 'Les demandes ou leurs références ne sont pas accessibles. Réessayez ou vérifiez votre périmètre.',
   header: { title: 'Absences & disponibilité', subtitle: 'Demandes opérationnelles, décisions indépendantes et impact sur la capacité canonique', primary: 'Nouvelle demande', writeRequired: 'L’autorisation d’écriture Ressources est requise.' },
@@ -37,6 +38,7 @@ const fr = {
 } as const;
 
 const en = {
+  requestSelection: { unavailable:'Absence request unavailable', detail:'This request is unavailable in the current scope.', back:'Back to the register' },
   loading: 'Loading absences…', unavailable: 'Data unavailable.', retry: 'Try again', notProvided: 'Not provided',
   loadOrganizationError: 'Organization unavailable.', loadDataError: 'Requests or their references are unavailable. Try again or check your scope.',
   header: { title: 'Absences & availability', subtitle: 'Operational requests, independent decisions, and impact on canonical capacity', primary: 'New request', writeRequired: 'Resources write permission is required.' },

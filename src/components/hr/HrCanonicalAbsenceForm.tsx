@@ -11,13 +11,13 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {getHrAbsenceCopy,hrAbsenceSaveError,hrAbsenceText,hrAbsenceTypeLabel} from './HrAbsenceCopy';
 type Row=Record<string,unknown>&{id:string};
 const db=createClient();
-export default function HrCanonicalAbsenceForm({organizationId,employees,types,balances,request,onClose,onSaved}:{organizationId:string;employees:Row[];types:Row[];balances:Row[];request:Row|null;onClose:()=>void;onSaved:()=>void|Promise<void>}){
+export default function HrCanonicalAbsenceForm({organizationId,employees,types,balances,request,onClose,onSaved,consultation=false}:{organizationId:string;employees:Row[];types:Row[];balances:Row[];request:Row|null;onClose:()=>void;onSaved:()=>void|Promise<void>;consultation?:boolean}){
  const language=useP6SelectorLanguage(),copy=getHrAbsenceCopy(language),cap=useResourceCapabilities(),[id]=useState(request?.id??crypto.randomUUID());
  const [employee,setEmployee]=useState(String(request?.employee_id??'')),[kind,setKind]=useState(String(request?.absence_type_id??'')),[manager,setManager]=useState(String(request?.manager_employee_id??'')),[balance,setBalance]=useState(String(request?.balance_id??''));
  const [from,setFrom]=useState(String(request?.start_date??'')),[to,setTo]=useState(String(request?.end_date??'')),[first,setFirst]=useState(String(request?.start_period??'full_day')),[last,setLast]=useState(String(request?.end_period??'full_day'));
  const [reason,setReason]=useState(String(request?.reason??'')),[comment,setComment]=useState(String(request?.employee_comment??'')),[document,setDocument]=useState(String(request?.document_url??'')),[documentName,setDocumentName]=useState(String(request?.document_name??''));
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[pendingMode,setPendingMode]=useState<string|null>(null);
- const readonly=!cap.canWrite||!!request&&request.status!=='draft',select=hrSelectClassName+' w-full',input=hrInputClassName+' w-full';
+ const readonly=consultation||!cap.canWrite||!!request&&(request.status!=='draft'||Boolean(request.is_archived)),select=hrSelectClassName+' w-full',input=hrInputClassName+' w-full';
  const selectedType=types.find(t=>t.id===kind),hour=selectedType?.unit==='hour',validPeriod=!!employee&&!!from&&!!to&&to>=from;
  const eligibleBalances=resourceEligibleAbsenceBalances(balances,{employee,kind,from,to});
  const balanceApplies=eligibleBalances.some(row=>row.id===balance);
