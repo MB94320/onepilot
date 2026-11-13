@@ -1,3 +1,5 @@
+import {readProjectRiskMatrixCell} from './projectRiskMatrixSelection.ts';
+
 export const projectDetailViews=['cockpit','planning','team','quality','finance','access','architecture'] as const;
 export type ProjectDetailView=typeof projectDetailViews[number];
 export const projectQualityRecordTables=['project_risks','project_nonconformities','project_actions'] as const;
@@ -12,6 +14,7 @@ export function readProjectDetailContext(search:Pick<URLSearchParams,'get'>,fall
   search:search.get('q')??'',status:search.get('scopeStatus')??'',from:search.get('scopeFrom')??'',to:search.get('scopeTo')??'',
   skillChapter:search.get('skillChapter')??'',skillSubchapter:search.get('skillSubchapter')??'',skillResource:search.get('skillResource')??'',skillLevel:search.get('skillLevel')??'',skillImportance:search.get('skillImportance')??'',
   qualityTable,qualityRecord,qualityAction:qualityRecord?search.get('qualityAction')??'':'',
+  riskMatrixCell:readProjectRiskMatrixCell(search.get('riskExposure'),search.get('riskCell')),
  };
 }
 /** Preserve unrelated object links and context. No authentication or redirects. */

@@ -36,6 +36,7 @@ import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
 import {readProjectDetailContext,projectDetailQuery} from '@/lib/projects/projectDetailNavigation';
+import {projectRiskMatchesMatrixCell,type ProjectRiskMatrixCell} from '@/lib/projects/projectRiskMatrixSelection';
 import {projectPortfolioHref} from '@/lib/projects/projectPortfolioNavigation';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
 import { p6ChartColors as colors } from "@/lib/p6-ui/chartStyle";
@@ -1017,6 +1018,13 @@ export default function ProjectDetailPage({
   const scopedMilestones = data.milestones.filter(matchesScope);
   const scopedDeliverables = data.deliverables.filter(matchesScope);
   const scopedRisks = data.risks.filter(matchesScope);
+  const riskCell=context.riskMatrixCell;
+  const riskRegisterRows=riskCell?scopedRisks.filter((row:AnyRow)=>projectRiskMatchesMatrixCell(row,riskCell)):scopedRisks;
+  const clearRiskCell=()=>replaceContext({riskExposure:'',riskCell:''});
+  function selectRiskCell(cell:ProjectRiskMatrixCell){
+    replaceContext({view:'quality',riskExposure:cell.exposure,riskCell:`${cell.probability}-${cell.impact}`});
+    document.getElementById('project-risk-register')?.focus({preventScroll:false});
+  }
   const scopedNonconformities = data.nonconformities.filter(matchesScope);
   const visibleObjectCount = [
     scopedTasks,
@@ -1915,6 +1923,9 @@ export default function ProjectDetailPage({
             <ProjectRequirementsPanel key={requestedRequirementId} orgId={data.organization.id} projectId={id} initialRequirementId={requestedRequirementId}/>
             <ProjectRiskMatrix
               risks={scopedRisks}
+              selectedCell={riskCell}
+              onSelectCell={selectRiskCell}
+              onExposureChange={clearRiskCell}
               description="Probabilité × impact, exposition brute et plans de réduction par projet."
             />
             <ProjectTable
@@ -1970,6 +1981,11 @@ export default function ProjectDetailPage({
                 {label:'Preuve du livrable',value:row=>row.evidence_url||'Non renseignée'},
               ]}
             />
+            <section id="project-risk-register" tabIndex={-1} className="scroll-mt-4" aria-label={english?'Project risk register':'Registre des risques du projet'}>
+            {riskCell&&<div className="mb-3 flex flex-wrap items-center gap-3">
+              <p role="status" className="text-sm">{english?'Matrix filter':'Filtre de la matrice'} · {riskCell.exposure==='residual'?(english?'Residual':'Résiduel'):(english?'Gross':'Brut')} · {riskCell.probability} × {riskCell.impact} · {riskRegisterRows.length}</p>
+              <P6Button onClick={clearRiskCell}>{english?'Clear matrix filter':'Retirer le filtre de la matrice'}</P6Button>
+            </div>}
             <ProjectTable
               title="Registre des risques"
               onView={row=>openQualityRecord('project_risks',row)}
@@ -1979,7 +1995,7 @@ export default function ProjectDetailPage({
               onRestore={canArchive ? row=>void archiveEntity("project_risks",row,false) : undefined}
               description="Criticité, impact financier valorisé, stratégie et plan d’action synchronisé."
               icon={AlertTriangle}
-              rows={scopedRisks}
+              rows={riskRegisterRows}
               columns={[
                 {
                   label: "Référence",
@@ -2042,6 +2058,7 @@ export default function ProjectDetailPage({
                 },
               ]}
             />
+            </section>
             <ProjectTable
               title="Non-conformités et actions correctives"
               onView={row=>openQualityRecord('project_nonconformities',row)}
