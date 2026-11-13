@@ -61,11 +61,13 @@ test("all three current access surfaces wire canonical modify suspend and reacti
 
 test("the canonical shell uses document scroll and semantic cells own dark fullscreen colors", () => {
   const layout = read("src/app/[orgId]/layout.tsx");
+  const shell = read("src/components/layout/AppShell.tsx");
   const globals = read("src/app/globals.css");
   const cells = read("src/components/golden/GoldenCells.tsx");
-  assert.match(layout, /data-onepilot-scroll-shell className="flex min-h-dvh/);
-  assert.match(layout, /data-page-content className="min-w-0 flex-1/);
-  assert.doesNotMatch(layout, /data-page-(?:scroll-owner|content)[^>]*overflow-y-auto/);
+  assert.match(layout, /<AuthGuard><AppShell[^>]*>\{children\}<\/AppShell><\/AuthGuard>/);
+  assert.match(shell, /data-onepilot-scroll-shell className="min-h-screen/);
+  assert.match(shell, /data-page-content className="min-w-0 flex-1/);
+  assert.doesNotMatch(shell, /data-(?:onepilot-scroll-shell|page-(?:scroll-owner|content))[^>]*overflow-y-auto/);
   assert.doesNotMatch(globals, /body:has\(\[data-onepilot-scroll-shell\]\)[\s\S]{0,180}overflow:\s*hidden/);
   assert.match(cells, /data-golden-semantic-cell data-tone=\{semantic\.tone\}/);
   for (const tone of ["emerald", "amber", "rose", "sky", "slate"]) {
