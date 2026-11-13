@@ -35,6 +35,7 @@ function renderSelectors(language: LanguageCode) {
   const View = load('P6ViewSwitcher.tsx', {
     '@/components/golden/GoldenPage': golden,
     './p6SelectorLanguage': locale,
+    './P6FormDraftContext': { P6FormDraftContext: React.createContext(null) },
   }).P6ViewSwitcher as React.ComponentType<Record<string, unknown>>;
   const Workflow = load('P6LocalSectionSelect.tsx', {
     '@/components/golden/GoldenPage': golden,
@@ -130,4 +131,45 @@ test('the selector listens to the same preference event and relevant storage upd
   assert.equal(updates, 3);
   unsubscribe?.();
   assert.equal(listeners.size, 0);
+});
+
+test('representation and workflow changes both honor the form scope before switching', async () => {
+  let allow = false;
+  let checks = 0;
+  const changes: string[] = [];
+  const dependencies = {
+    react: { useContext: () => ({ canChangeSection: async () => { checks++; return allow; } }) },
+    '@/components/golden/GoldenPage': golden,
+    '@/lib/p6-ui/cellPresentation': { p6WorkflowLabel },
+    './p6SelectorLanguage': { p6SelectorLabel: (label: string) => label, useP6SelectorLanguage: () => 'FR' },
+    './P6FormDraftContext': { P6FormDraftContext: React.createContext(null) },
+    './P6Primitives': { P6Button: 'button' },
+  };
+  type Element = React.ReactElement<{ children?: React.ReactNode; onChange?: (event: {currentTarget: {value: string}; target: {value: string}}) => void }>;
+  function findSelect(node: React.ReactNode): Element | undefined {
+    if (!React.isValidElement(node)) return undefined;
+    const element = node as Element;
+    if (element.type === 'select') return element;
+    return React.Children.toArray(element.props.children).map(findSelect).find(Boolean);
+  }
+  const props = { value: 'table', items: [{key:'table',label:'Tableau'},{key:'cards',label:'Cartes'}], onChange:(value:string)=>changes.push(value) };
+  for (const [file, name] of [['P6ViewSwitcher.tsx','P6ViewSwitcher'],['P6LocalSectionSelect.tsx','P6WorkflowSelector']] as const) {
+    const selector=load(file,dependencies)[name] as (props:object)=>React.ReactNode;
+    const onChange=findSelect(selector(props))?.props.onChange;
+    assert.ok(onChange);
+    const change=(value:string)=>onChange({target:{value},currentTarget:{value}});
+    allow=false;
+    const before=changes.length;
+    change('cards');
+    await Promise.resolve();
+    assert.equal(changes.length,before);
+    change('forged');
+    await Promise.resolve();
+    assert.equal(changes.length,before);
+    allow=true;
+    change('cards');
+    await Promise.resolve();
+    assert.equal(changes.length,before+1);
+  }
+  assert.equal(checks,4);
 });
