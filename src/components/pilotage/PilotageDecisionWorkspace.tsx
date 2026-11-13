@@ -1,0 +1,102 @@
+'use client';
+
+import Link from 'next/link';
+import {GoldenBlock, goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
+import {P6BusinessAlert} from '@/components/p6/P6BusinessAlert';
+import {P6CoverageNotice, P6EmptyState, P6SemanticBadge} from '@/components/p6/P6Primitives';
+import {P6DataTable} from '@/components/p6/P6DataTable';
+import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
+import type {GoldenColumn} from '@/components/golden/GoldenTable';
+import type {P6ExportPolicy} from '@/lib/p6-ui/exportAuthorization';
+import {formatP6Currency, formatP6Date, formatP6Number} from '@/lib/p6-ui/formatters';
+import {executiveCollectionsHref, executiveFinancialDecisions, executiveProjectStatus, executiveScopeHref,
+  type executiveDashboard, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
+import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
+import {getPilotageDecisionCopy} from './pilotageDecisionCopy';
+import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
+
+type Summary = ReturnType<typeof executiveDashboard>;
+type FinanceRow = Summary['projectFinance'][number];
+
+export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, canReadFinance, language, exportPolicy}: {
+  orgId: string; scope: ExecutiveScope; summary: Summary; financeState: ExecutiveRead<never>['state'];
+  canReadFinance: boolean; language: string; exportPolicy: P6ExportPolicy;
+}) {
+  if (!summary.validScope) return null;
+  const copy = getPilotageDecisionCopy(language);
+  const shared = getPilotageExecutiveCopy(language);
+  const locale = language === 'EN' ? 'en' : 'fr';
+  const number = (value: number | null) => formatP6Number(value, {locale});
+  const money = (value: number | null) => formatP6Currency(value, {locale, precision: 2, fallback: shared.notAvailable});
+  const date = (value: string | null) => formatP6Date(value, {locale, fallback: shared.notAvailable});
+  const decisions = executiveFinancialDecisions(summary.projectFinance);
+  const complete = summary.portfolio !== null && financeState === 'complete' && !summary.currencyGap && !decisions.partial.length;
+  const hasDecisions = summary.blocked.length > 0 || decisions.margin.length > 0 || decisions.overdue.length > 0 || decisions.undated.length > 0;
+  const projectScope = (id: string) => ({projectId: id, year: scope.year});
+  const projectName = (row: Pick<FinanceRow, 'code' | 'name'>) => [row.code, row.name].filter(Boolean).join(' · ');
+  const projectLink = (row: Pick<FinanceRow, 'id' | 'code' | 'name'>) => {
+    const href = pilotageProjectDetailHref(orgId, row.id);
+    return href ? <Link className="underline" href={href} aria-label={copy.project + ' · ' + projectName(row)}>{projectName(row)}</Link> : projectName(row);
+  };
+  const financialGroups = [
+    {key:'margin', title:copy.deficit, impact:copy.deficitImpact, recommendation:copy.deficitAction, rows:decisions.margin,
+      measure:(row:FinanceRow) => money(row.margin), href:(id:string) => executiveScopeHref(orgId, projectScope(id), 'finance'), link:copy.finance},
+    {key:'overdue', title:copy.overdue, impact:copy.overdueImpact, recommendation:copy.overdueAction, rows:decisions.overdue,
+      measure:(row:FinanceRow) => [money(row.overdue), row.earliestDueDate && date(row.earliestDueDate)].filter(Boolean).join(' · '),
+      href:(id:string) => executiveCollectionsHref(orgId, projectScope(id), 'overdue'), link:copy.collections},
+    {key:'undated', title:copy.undated, impact:copy.undatedImpact, recommendation:copy.undatedAction, rows:decisions.undated,
+      measure:(row:FinanceRow) => money(row.undated), href:(id:string) => executiveCollectionsHref(orgId, projectScope(id), 'undated'), link:copy.collections},
+  ];
+  const financeMeasurement = (value: number | null, state: FinanceRow['marginState']) =>
+    value !== null ? money(value) : state === 'empty' ? copy.noPeriod : state === 'partial' ? copy.partial : copy.noFinance;
+  const displayStatus = (row: FinanceRow) => shared.statuses[executiveProjectStatus(row.status)];
+  const columns: GoldenColumn<FinanceRow>[] = [
+    {key:'name', label:shared.project, value:projectName, render:row => <div>{projectLink(row)}
+      {row.project_manager_name && <p className="text-xs text-slate-600 dark:text-slate-300">{row.project_manager_name}</p>}</div>},
+    {key:'status', label:shared.status, value:displayStatus, render:row => <P6SemanticBadge label={displayStatus(row)} semanticValue={row.status}/>},
+    {key:'currency', label:copy.currency, value:row => row.currency, displayValue:row => row.currency ?? copy.unknownCurrency},
+    {key:'periodCount', label:copy.periodCount, value:row => financeState === 'complete' ? row.periodCount : null,
+      displayValue:row => financeState === 'complete' ? number(row.periodCount) : copy.noFinance},
+    {key:'production', label:shared.production, value:row => row.production, displayValue:row => financeMeasurement(row.production, row.marginState)},
+    {key:'cost', label:shared.cost, value:row => row.cost, displayValue:row => financeMeasurement(row.cost, row.marginState)},
+    {key:'margin', label:shared.margin, value:row => row.margin, displayValue:row => financeMeasurement(row.margin, row.marginState)},
+    {key:'overdue', label:copy.overdue, value:row => row.overdue, displayValue:row => financeMeasurement(row.overdue, row.receivableState)},
+    {key:'undated', label:copy.undated, value:row => row.undated, displayValue:row => financeMeasurement(row.undated, row.receivableState)},
+    {key:'financeSource', label:copy.financeSource, value:row => row.periodCount > 0 ? copy.finance : copy.noPeriod,
+      render:row => <Link href={executiveScopeHref(orgId, projectScope(row.id), 'finance')}
+        aria-label={copy.finance + ' · ' + projectName(row)} className={goldenSecondaryButtonClassName}>{copy.finance}</Link>},
+  ];
+  return <>
+    <GoldenBlock title={copy.title} subtitle={copy.subtitle} semantic="alert">
+      <div className="space-y-3">
+        {!complete && <P6CoverageNotice title={copy.incomplete} tone="warning">{copy.incompleteDetail}</P6CoverageNotice>}
+        {complete && !hasDecisions && <P6EmptyState title={copy.empty} description={copy.emptyDetail}/>}
+        {summary.blocked.length > 0 && <P6BusinessAlert title={shared.alertProject + ' · ' + number(summary.blocked.length)} tone="warning" impact={copy.blockedImpact}
+          source={copy.projectSource} recommendation={shared.alertProjectDetail}
+          observed={<ul className="max-h-52 list-disc space-y-1 overflow-y-auto ps-4">{summary.blocked.map(project => <li key={project.id}>
+            {projectLink(project)}{project.project_manager_name ? ' · ' + project.project_manager_name : ''}
+          </li>)}</ul>}/>}
+        {canReadFinance && financialGroups.map(group => group.rows.length > 0 && <P6BusinessAlert key={group.key}
+          title={group.title + ' · ' + number(group.rows.length)} tone={group.key === 'undated' ? 'warning' : 'risk'}
+          impact={group.impact} source={copy.financeSource} recommendation={group.recommendation}
+          observed={<ul className="max-h-52 space-y-2 overflow-y-auto">{group.rows.map(row => <li key={row.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>{projectName(row)} · {group.measure(row)}</span>
+            <Link href={group.href(row.id)} aria-label={group.link + ' · ' + projectName(row)}
+              className="text-sm font-semibold text-indigo-700 underline dark:text-indigo-300">{group.link}</Link>
+          </li>)}</ul>}/>)}
+      </div>
+    </GoldenBlock>
+    {summary.portfolio !== null && canReadFinance && <GoldenBlock title={copy.reconciliation} subtitle={copy.reconciliationDetail} semantic="finance">
+      <P6ExportPolicyProvider value={exportPolicy}>
+        <P6DataTable label={copy.reconciliation} rows={summary.projectFinance} columns={columns}
+          canCopy={exportPolicy.copy?.allowed === true} canExport={exportPolicy.allowed}
+          emptyTitle={shared.noRows} minWidthClassName="min-w-[920px]"
+          legend={summary.currencyGap || decisions.partial.some(row => row.currency !== 'EUR') ? copy.currencyCaveat : undefined}
+          exportConfig={{fileName:'p6one-pilotage-reconciliation', sheetName:copy.reconciliation,
+            columns:columns.filter(column => column.key !== 'financeSource').map(column => ({
+              key:column.key, label:column.label, value:column.displayValue ?? column.value,
+            }))}}/>
+      </P6ExportPolicyProvider>
+    </GoldenBlock>}
+  </>;
+}

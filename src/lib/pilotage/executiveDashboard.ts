@@ -1,4 +1,4 @@
-import {summarizeFinancePeriods, type FinancePeriod} from '../business/financePeriods.ts';
+import {financeReceivable, financeReceivableAlertMatches, summarizeFinancePeriods, type FinancePeriod} from '../business/financePeriods.ts';
 import {dateDay} from '../business/calendar.ts';
 import {readPilotageProjectScope} from './projectScope.ts';
 
@@ -35,6 +35,12 @@ export function executiveScopeHref(orgId: string, scope: Pick<ExecutiveScope, 'p
   return '/' + encodeURIComponent(orgId) + '/' + destination + (query ? '?' + query : '');
 }
 
+export function executiveCollectionsHref(orgId: string, scope: Pick<ExecutiveScope, 'projectId' | 'year'>, alert: 'overdue' | 'undated') {
+  const financeHref = executiveScopeHref(orgId, scope, 'finance');
+  return financeHref.replace(/\/finance(?=\?|$)/, '/finance/recouvrement')
+    + (financeHref.includes('?') ? '&' : '?') + 'finance_alert=' + alert;
+}
+
 const statuses = {
   draft: 'draft', planned: 'planned', open: 'open', active: 'active', in_progress: 'active',
   on_hold: 'on_hold', blocked: 'blocked', completed: 'closed', closed: 'closed',
@@ -49,6 +55,7 @@ export function executiveDashboard(
   projects: ExecutiveRead<ExecutiveProject>,
   periods: ExecutiveRead<ExecutivePeriod>,
   scope: ExecutiveScope,
+  today = new Date().toISOString().slice(0, 10),
 ) {
   const selected = scope.projectId && projects.state === 'complete'
     ? projects.rows.find(project => project.id === scope.projectId)
@@ -75,14 +82,54 @@ export function executiveDashboard(
     })
     : [];
   const currencyGap = periodRows.some(period => comparable.get(period.project_id) !== 'EUR');
-  const finance = summarizeFinancePeriods(currencyGap ? [] : periodRows);
+  const finance = summarizeFinancePeriods(currencyGap ? [] : periodRows, today);
+  const periodsByProject = new Map<string, ExecutivePeriod[]>();
+  for (const row of periodRows) {
+    const group = periodsByProject.get(row.project_id);
+    if (group) group.push(row);
+    else periodsByProject.set(row.project_id, [row]);
+  }
+  const projectFinance = visible.map(project => {
+    const rows = periodsByProject.get(project.id) ?? [];
+    const comparableCurrency = comparable.get(project.id) === 'EUR';
+    const totals = summarizeFinancePeriods(comparableCurrency ? rows : [], today);
+    const receivables = comparableCurrency ? rows.map(financeReceivable) : [];
+    const overdueRows = receivables.filter(row => financeReceivableAlertMatches(row, 'overdue', today));
+    const undatedRows = receivables.filter(row => financeReceivableAlertMatches(row, 'undated', today));
+    const marginState = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
+      : !comparableCurrency || totals.margin === null ? 'partial' : 'complete';
+    const receivableState = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
+      : !comparableCurrency || receivables.some(row => row.outstanding === null) ? 'partial' : 'complete';
+    return {
+      ...project, currency: comparable.get(project.id) ?? null, periodCount: rows.length,
+      production: totals.totals.production, cost: totals.totals.costs, margin: totals.margin, marginState, receivableState,
+      overdue: receivableState === 'complete' ? totals.totals.overdue : null,
+      undated: receivableState === 'complete' ? totals.totals.undated : null,
+      overdueCount: receivableState === 'complete' ? overdueRows.length : null,
+      undatedCount: receivableState === 'complete' ? undatedRows.length : null,
+      earliestDueDate: receivableState === 'complete' ? overdueRows.flatMap(row => row.dueDate ? [row.dueDate] : []).sort()[0] ?? null : null,
+    };
+  });
   return {
     validScope, selected, visible, portfolio, currencyGap,
     production: finance.totals.production, cost: finance.totals.costs, margin: finance.margin,
     months: finance.months.map(({key, production, costs}) => ({key, production, costs})),
     statuses: [...statusCounts].map(([key, count]) => ({key, count})),
     blocked: visible.filter(project => ['blocked', 'on_hold'].includes(executiveProjectStatus(project.status))),
+    projectFinance,
     undatedPeriodCount: finance.undatedPeriodCount,
     missingAmounts: periodRows.length > 0 && !currencyGap && (finance.totals.production === null || finance.totals.costs === null),
+  };
+}
+
+export function executiveFinancialDecisions(rows: ReturnType<typeof executiveDashboard>['projectFinance']) {
+  return {
+    margin: rows.filter(row => row.marginState === 'complete' && row.margin !== null && row.margin < 0)
+      .sort((left, right) => left.margin! - right.margin!),
+    overdue: rows.filter(row => row.receivableState === 'complete' && row.overdueCount !== null && row.overdueCount > 0)
+      .sort((left, right) => (left.earliestDueDate ?? '').localeCompare(right.earliestDueDate ?? '')),
+    undated: rows.filter(row => row.receivableState === 'complete' && row.undatedCount !== null && row.undatedCount > 0)
+      .sort((left, right) => right.undatedCount! - left.undatedCount!),
+    partial: rows.filter(row => row.marginState === 'partial' || row.receivableState === 'partial'),
   };
 }

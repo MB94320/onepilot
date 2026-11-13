@@ -23,6 +23,7 @@ import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
 import {executiveObjectiveHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
 import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
 import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
+import {PilotageDecisionWorkspace} from './PilotageDecisionWorkspace';
 
 type DashboardProps = {
   orgId: string;
@@ -170,22 +171,8 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
         </div>)}
       </dl>
     </GoldenBlock>}
-    {(summary.blocked.length > 0 || (summary.margin !== null && summary.margin < 0)) && <GoldenBlock title={copy.alerts} semantic="alert">
-      <div className="space-y-3">
-        {summary.blocked.length > 0 && <P6CoverageNotice title={copy.alertProject + ' · ' + number(summary.blocked.length)} tone="warning">
-          <p>{copy.alertProjectDetail}</p>
-          <ul className="mt-1 max-h-40 list-disc space-y-1 overflow-y-auto ps-4">{summary.blocked.map(project => {
-            const href = pilotageProjectDetailHref(orgId, project.id);
-            return <li key={project.id}>{href ? <Link className="underline" href={href}>{project.code} · {project.name}</Link> : project.name}
-              {project.project_manager_name ? ' · ' + project.project_manager_name : ''}</li>;
-          })}</ul>
-        </P6CoverageNotice>}
-        {summary.margin !== null && summary.margin < 0 && <P6BusinessAlert title={copy.alertFinance} tone="risk"
-          observed={money(summary.margin)} cause={signalsCopy.negativeMarginCause} impact={signalsCopy.negativeMarginImpact}
-          recommendation={copy.alertFinanceDetail}
-          action={financeHref ? <Link className={goldenSecondaryButtonClassName} href={financeHref}>{copy.finance}</Link> : undefined}/>}
-      </div>
-    </GoldenBlock>}
+    <PilotageDecisionWorkspace orgId={orgId} scope={scope} summary={summary} financeState={financeState}
+      canReadFinance={canReadFinance} language={language} exportPolicy={policy(['projects', 'finance'])}/>
     <P6ChartGrid>
       <P6ExportPolicyProvider value={policy(['projects'])}>
         <P6ChartCard title={copy.portfolioChart} description={copy.portfolioChartDetail} canCopy={canCopy} canExport={canExport}
@@ -238,7 +225,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
           </P6ExportPolicyProvider>
         </div>}
     </GoldenBlock>}
-    {projects.state === 'complete' && summary.validScope && <P6ExportPolicyProvider value={policy(['projects'])}>
+    {projects.state === 'complete' && summary.validScope && !canReadFinance && <P6ExportPolicyProvider value={policy(['projects'])}>
       <P6DataTable label={copy.portfolio} rows={summary.visible} canCopy={canCopy} canExport={canExport} emptyTitle={copy.noRows}
         columns={[
           {key: 'code', label: copy.code, value: row => row.code, filter: {kind: 'text'}},

@@ -26,8 +26,6 @@ const fr = {
   axes: {performance:'Performance', commerce:'Commerce', projects:'Projets', hr:'Ressources humaines', quality:'Qualité', finance:'Finance'},
   close: 'Fermer', blockedObjectives: 'Objectifs bloqués', blockedObjectivesDetail: 'Revoyez la trajectoire et convenez d’un responsable et d’une prochaine décision.',
   overdueObjectives: 'Objectifs à arbitrer', overdueObjectivesDetail: 'Objectifs échus avec une progression mesurée inférieure à 100 %.',
-  negativeMarginCause: 'Les coûts réels dépassent la production enregistrée.',
-  negativeMarginImpact: 'Le projet ou portefeuille présente une marge négative sur le périmètre.',
   statuses: {open: 'Ouvert', in_progress: 'En cours', blocked: 'Bloqué', completed: 'Terminé', cancelled: 'Annulé'},
 };
 const en: typeof fr = {
@@ -56,8 +54,6 @@ const en: typeof fr = {
   axes: {performance:'Performance', commerce:'Sales', projects:'Projects', hr:'Human resources', quality:'Quality', finance:'Finance'},
   close: 'Close', blockedObjectives: 'Blocked objectives', blockedObjectivesDetail: 'Review the trajectory and agree who will make the next decision.',
   overdueObjectives: 'Objectives requiring a decision', overdueObjectivesDetail: 'Past-due objectives with measured progress below 100%.',
-  negativeMarginCause: 'Actual costs exceed recorded production.',
-  negativeMarginImpact: 'The project or portfolio has a negative margin within this scope.',
   statuses: {open: 'Open', in_progress: 'In progress', blocked: 'Blocked', completed: 'Completed', cancelled: 'Cancelled'},
 };
 

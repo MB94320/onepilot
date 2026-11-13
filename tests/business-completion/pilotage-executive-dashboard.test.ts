@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {executiveDashboard, executiveScopeHref, readExecutiveScope, type ExecutivePeriod, type ExecutiveProject, type ExecutiveRead} from '../../src/lib/pilotage/executiveDashboard.ts';
+import {executiveCollectionsHref, executiveDashboard, executiveFinancialDecisions, executiveScopeHref, readExecutiveScope, type ExecutivePeriod, type ExecutiveProject, type ExecutiveRead} from '../../src/lib/pilotage/executiveDashboard.ts';
 import {getPilotageExecutiveCopy} from '../../src/components/pilotage/pilotageExecutiveCopy.ts';
 import {executiveCommerceSignal, executiveObjectiveHref, executiveObjectiveRequest, executiveObjectives, executiveQualitySignal, executiveStaffingSignal, type ExecutiveObjective} from '../../src/lib/pilotage/executiveSignals.ts';
 import {getPilotageSignalsCopy} from '../../src/components/pilotage/pilotageSignalsCopy.ts';
+import {getPilotageDecisionCopy} from '../../src/components/pilotage/pilotageDecisionCopy.ts';
 
 const atlas = '11111111-1111-4111-8111-111111111111';
 const other = '22222222-2222-4222-8222-222222222222';
@@ -154,4 +155,49 @@ test('objective links preserve tenant and project and open only an authorized vi
   assert.match(ui, /objectiveWrite\.data\?\.canWrite === true/);
   assert.match(ui, /<P6BusinessAlert/);
   assert.deepEqual(Object.keys(getPilotageSignalsCopy('FR')), Object.keys(getPilotageSignalsCopy('EN')));
+});
+
+test('project reconciliation uses canonical costs and does not offset loss alerts against another project', () => {
+  const scope = readExecutiveScope({pilotage_year:'2026'});
+  const result = executiveDashboard(complete(projects), complete(periods), scope, '2026-12-01');
+  const decision = executiveFinancialDecisions(result.projectFinance);
+  assert.equal(result.margin, 25_900);
+  const atlasRow = result.projectFinance.find(row => row.id === atlas);
+  assert.deepEqual([atlasRow?.periodCount,atlasRow?.production,atlasRow?.cost,atlasRow?.margin], [1,124_000,98_000,26_000]);
+  assert.deepEqual(decision.margin.map(row => [row.id,row.margin]), [[other,-100]]);
+  assert.equal(executiveFinancialDecisions(executiveDashboard(complete(projects),{state:'denied'},scope).projectFinance).margin.length, 0);
+});
+
+test('collections decisions exclude paid balances and separate overdue, undated and unmeasured records', () => {
+  const scope = readExecutiveScope({pilotage_year:'2026'});
+  const source = [
+    {...atlasPeriod, outstanding_amount:125, invoice_due_date:'2026-10-01', collection_status:'due'},
+    {...atlasPeriod, outstanding_amount:300, invoice_due_date:'2026-11-01', collection_status:'collected'},
+    {...atlasPeriod, outstanding_amount:200, invoice_due_date:null, collection_status:'not_due'},
+    {...atlasPeriod, outstanding_amount:100, invoice_due_date:'2026-12-01', collection_status:'not_due'},
+    {...atlasPeriod, project_id:other, outstanding_amount:null, invoice_due_date:'2026-10-01'},
+  ];
+  const result = executiveDashboard(complete(projects), complete(source), scope, '2026-12-01');
+  const decision = executiveFinancialDecisions(result.projectFinance);
+  assert.deepEqual(decision.overdue.map(row => [row.id,row.overdue,row.overdueCount,row.earliestDueDate]), [[atlas,125,1,'2026-10-01']]);
+  assert.deepEqual(decision.undated.map(row => [row.id,row.undated,row.undatedCount]), [[atlas,200,1]]);
+  assert.equal(result.projectFinance.find(row => row.id === other)?.overdue, null);
+  assert.deepEqual(decision.partial.map(row => row.id), [other]);
+  assert.equal(executiveCollectionsHref('tenant a',{projectId:atlas,year:'2026'},'overdue'),
+    '/tenant%20a/finance/recouvrement?finance_project='+atlas+'&finance_year=2026&finance_alert=overdue');
+  assert.equal(executiveCollectionsHref('tenant a',{projectId:null,year:null},'undated'), '/tenant%20a/finance/recouvrement?finance_alert=undated');
+});
+
+test('decisions and reconciliation render the active finance links with source coverage and independent authority', () => {
+  const ui = readFileSync('src/components/pilotage/PilotageDecisionWorkspace.tsx', 'utf8');
+  const dashboard = readFileSync('src/components/pilotage/PilotageExecutiveDashboard.tsx', 'utf8');
+  const finance = readFileSync('src/components/finance/FinanceOperationsPage.tsx', 'utf8');
+  assert.match(dashboard, /<PilotageDecisionWorkspace[\s\S]*?exportPolicy=\{policy\(\['projects', 'finance'\]\)\}/);
+  assert.match(ui, /complete && !hasDecisions && <P6EmptyState/);
+  assert.match(ui, /!complete && <P6CoverageNotice/);
+  assert.match(ui, /canReadFinance && financialGroups\.map/);
+  assert.match(ui, /pilotageProjectDetailHref\(orgId, row\.id\)/);
+  assert.match(ui, /executiveScopeHref\(orgId, projectScope\(row\.id\), 'finance'\)/);
+  assert.match(finance, /financeReceivableAlert\(workspace\.finance_alert\)/);
+  assert.deepEqual(Object.keys(getPilotageDecisionCopy('EN')),Object.keys(getPilotageDecisionCopy('FR')));
 });
