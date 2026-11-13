@@ -35,12 +35,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
-import {readProjectDetailContext,projectDetailQuery} from '@/lib/projects/projectDetailNavigation';
+import {readProjectDetailContext,projectDetailQuery,projectPlanningTaskId} from '@/lib/projects/projectDetailNavigation';
 import {projectRiskMatchesMatrixCell,type ProjectRiskMatrixCell} from '@/lib/projects/projectRiskMatrixSelection';
 import {projectPortfolioHref} from '@/lib/projects/projectPortfolioNavigation';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
 import { p6ChartColors as colors } from "@/lib/p6-ui/chartStyle";
-import { P6Info as HrInfo, P6PropertyGrid, P6Accordion, P6KpiCard, P6PageHeader, P6PageShell, P6SectionCard, P6Button, P6EmptyState, P6SemanticBadge } from "@/components/p6/P6Primitives";
+import { P6Info as HrInfo, P6PropertyGrid, P6Accordion, P6KpiCard, P6PageHeader, P6PageShell, P6SectionCard, P6Button, P6Drawer, P6EmptyState, P6SemanticBadge } from "@/components/p6/P6Primitives";
 import { CanonicalQualityRecordForm } from "@/components/quality/CanonicalQualityRecordForm";
 import { CanonicalQualitySummary } from "@/components/quality/CanonicalQualitySummary";
 import {requirementKpis,requirementConformities,type ProjectRequirement} from '@/lib/business/projectRequirements';
@@ -1015,6 +1015,14 @@ export default function ProjectDetailPage({
     );
   };
   const scopedTasks = data.tasks.filter(matchesScope);
+  const planningTaskRequested=tab==='planning'&&Boolean(context.planningTask);
+  const planningTaskId=projectPlanningTaskId(context.planningTask);
+  const planningTask=planningTaskRequested&&planningTaskId?scopedTasks.find((task:AnyRow)=>projectPlanningTaskId(task.id)===planningTaskId):null;
+  const closePlanningTask=()=>replaceContext({planningTask:''});
+  const openPlanningTask=(task:AnyRow)=>{
+    const planningTask=projectPlanningTaskId(task.id);
+    if(planningTask)replaceContext({view:'planning',planningTask});
+  };
   const scopedActions = data.actions.filter(matchesScope);
   const scopedMilestones = data.milestones.filter(matchesScope);
   const scopedDeliverables = data.deliverables.filter(matchesScope);
@@ -1270,7 +1278,7 @@ export default function ProjectDetailPage({
     }
     void query.refetch();
   }
-  const hasOpenForm = skillsEditing || qualityRecordRequested || Boolean(canManage && (
+  const hasOpenForm = skillsEditing || qualityRecordRequested || planningTaskRequested || Boolean(canManage && (
     entityEditing || satisfactionEditing || taskEditing || (tab === "quality" && deliverableCreating)
   ));
   return (
@@ -1318,6 +1326,17 @@ export default function ProjectDetailPage({
            )}
         />,
         form: hasOpenForm && <>
+          {planningTaskRequested&&!taskEditing&&<P6Drawer title={planningTask?String(planningTask.name):(english?'Task details':'Détail de la tâche')} subtitle={planningTask?String(planningTask.code??planningTask.wbs_code??''):undefined} onClose={closePlanningTask} size="large"
+            actions={planningTask&&canManage&&<P6Button onClick={()=>setTaskEditing(planningTask)}>{english?'Edit task':'Modifier la tâche'}</P6Button>}>
+            {planningTask?<div className="space-y-3"><P6PropertyGrid columns={2} items={[
+              {label:english?'Start':'Début',value:formatP6Date(planningTask.start_date??planningTask.planned_start_date,{locale:english?'en':'fr'})},
+              {label:english?'Due date':'Échéance',value:formatP6Date(planningTask.due_date??planningTask.end_date??planningTask.planned_end_date,{locale:english?'en':'fr'})},
+              {label:english?'Progress':'Avancement',value:formatP6Percent(measuredNumber(planningTask.progress_percent),{locale:english?'en':'fr',precision:1})},
+              {label:english?'Deliverable reference':'Référence du livrable',value:planningTask.deliverable_reference??'—'},
+            ]}/><p className="whitespace-pre-wrap text-sm">{planningTask.description|| (english?'No description':'Description non renseignée')}</p></div>:<P6EmptyState
+              title={english?'Task unavailable':'Tâche indisponible'} description={english?'The requested task is unavailable in the current project scope.':'La tâche demandée est indisponible dans le périmètre actuel du projet.'}
+              action={<P6Button onClick={closePlanningTask}>{english?'Back to planning':'Revenir au planning'}</P6Button>}/>}
+          </P6Drawer>}
           {qualityViewing&&<CanonicalQualityRecordForm key={`view-${context.qualityTable}-${String(qualityViewing.id)}`} initialMode="view" table={context.qualityTable as QualityRecordTable} row={qualityViewing} orgId={orgId} projectId={id} selectedActionId={context.qualityAction} onSelectedActionIdChange={setQualityAction} onClose={closeQualityRecord} onSaved={()=>void query.refetch()}/>}
           {qualityRecordRequested&&!qualityViewing&&<P6SectionCard title="Objet Qualité non accessible" description="La fiche demandée n’est pas présente dans la lecture canonique autorisée de ce projet. Aucune donnée en cache n’est affichée."><p role="alert" className="text-sm">Vérifiez le périmètre Projet/Qualité ou revenez au registre.</p><P6Button className="mt-3" onClick={closeQualityRecord}>Retour au registre Qualité</P6Button></P6SectionCard>}
           {canManage && entityEditing && (isQualityRecordTable(entityEditing.table) ? <CanonicalQualityRecordForm key={String(entityEditing.row.id??entityEditing.table)} table={entityEditing.table} row={entityEditing.row} orgId={orgId} projectId={id} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} /> : <ProjectEntityForm table={entityEditing.table} row={entityEditing.row} organizationId={data.organization.id} projectId={id} canSave={canManage} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} />)}
@@ -1730,6 +1749,7 @@ export default function ProjectDetailPage({
             tasks={scopedTasks}
             dependencies={data.dependencies}
             employeeMap={data.employeeMap}
+            onViewTask={openPlanningTask}
             onEditTask={canManage ? setTaskEditing : undefined}
           />
         )}

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readProjectDetailContext,projectDetailQuery,projectDetailViews} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {readProjectDetailContext,projectDetailQuery,projectDetailViews,projectPlanningTaskId} from '../../src/lib/projects/projectDetailNavigation.ts';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 test('all Project 360 views restore their context from the URL without a Home fallback',()=>{
@@ -65,4 +65,22 @@ test('Project 360 opens the nonconformities register in the current project scop
  assert.match(registry, /qualityContextAliases=\{search:'q',project:'projectId'\}/);
  assert.match(registry, /const allowedQualityViews:Tab\[\]=\['summary','pilotage'/);
  assert.match(registry, /\(!project \|\| row.project_id === project\)/);
+});
+
+test('Project 360 opens a scoped Gantt task in READ and restores planning on close and F5',()=>{
+ const task='7414c12d-a00e-4450-821f-7f09455b868e';
+ const start=new URLSearchParams('view=planning&q=Integration&scopeStatus=active&ganttScale=month&ganttCritical=yes');
+ const selected=new URLSearchParams(projectDetailQuery(start,{view:'planning',planningTask:task}));
+ assert.equal(projectPlanningTaskId(readProjectDetailContext(selected).planningTask),task);
+ assert.equal(projectPlanningTaskId(task.toUpperCase()),task);
+ assert.equal(projectPlanningTaskId('T-1001'),null);
+ assert.equal(projectDetailQuery(selected,{planningTask:''}),start.toString());
+ const detail=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
+ const gantt=readFileSync('src/components/projects/ProjectGanttBoard.tsx','utf8');
+ assert.match(detail,/scopedTasks\.find\(\(task:AnyRow\)=>projectPlanningTaskId\(task.id\)===planningTaskId\)/);
+ assert.match(detail,/onViewTask=\{openPlanningTask\}\s+onEditTask=\{canManage \? setTaskEditing : undefined\}/);
+ assert.match(detail,/actions=\{planningTask&&canManage&&<P6Button/);
+ assert.match(detail,/Task unavailable/);
+ assert.match(gantt,/const openTask=onViewTask\?\?onEditTask/);
+ assert.match(gantt,/onClick=\{\(\) => openTask\(item.source\)\}/);
 });

@@ -4,6 +4,9 @@ export const projectDetailViews=['cockpit','planning','team','quality','finance'
 export type ProjectDetailView=typeof projectDetailViews[number];
 export const projectQualityRecordTables=['project_risks','project_nonconformities','project_actions'] as const;
 export type ProjectQualityRecordTable=typeof projectQualityRecordTables[number];
+export function projectPlanningTaskId(value:unknown){
+ return typeof value==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)?value.toLowerCase():null;
+}
 export function readProjectDetailContext(search:Pick<URLSearchParams,'get'>,fallback:ProjectDetailView='cockpit'){
  const requested=search.get('view');
  const requestedQualityTable=search.get('qualityTable');
@@ -15,6 +18,7 @@ export function readProjectDetailContext(search:Pick<URLSearchParams,'get'>,fall
   skillChapter:search.get('skillChapter')??'',skillSubchapter:search.get('skillSubchapter')??'',skillResource:search.get('skillResource')??'',skillLevel:search.get('skillLevel')??'',skillImportance:search.get('skillImportance')??'',
   qualityTable,qualityRecord,qualityAction:qualityRecord?search.get('qualityAction')??'':'',
   riskMatrixCell:readProjectRiskMatrixCell(search.get('riskExposure'),search.get('riskCell')),
+  planningTask:search.get('planningTask')??'',
  };
 }
 /** Preserve unrelated object links and context. No authentication or redirects. */

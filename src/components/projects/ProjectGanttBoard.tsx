@@ -34,6 +34,7 @@ export type ProjectGanttBoardProps = {
   tasks: AnyRow[];
   dependencies?: AnyRow[];
   employeeMap?: Map<string, AnyRow | string> | Record<string, AnyRow | string>;
+  onViewTask?: (task: AnyRow) => void;
   onEditTask?: (task: AnyRow) => void;
   onArchiveTask?: (task: AnyRow) => void;
   onRestoreTask?: (task: AnyRow) => void;
@@ -263,11 +264,13 @@ export default function ProjectGanttBoard({
   tasks,
   dependencies = [],
   employeeMap,
+  onViewTask,
   onEditTask,
   onArchiveTask,
   onRestoreTask,
 }: ProjectGanttBoardProps) {
   const [context,updateContext]=useWorkspaceQuery({ganttScale:'week',ganttView:'tasks',ganttDetails:'yes',ganttCritical:'no'});
+  const openTask=onViewTask??onEditTask;
   const scale:Scale=(['day','week','month','quarter','year'] as const).find(value=>value===context.ganttScale)??'week';
   const view:View=context.ganttView==='projects'?'projects':'tasks';
   const details=context.ganttDetails!=='no',criticalMode=context.ganttCritical==='yes';
@@ -664,7 +667,7 @@ export default function ProjectGanttBoard({
                 <div
                   key={item.id}
                   onDoubleClick={() =>
-                    view === "tasks" && onEditTask?.(item.source)
+                    view === "tasks" && openTask?.(item.source)
                   }
                   className="absolute left-0 grid border-b border-slate-100 text-sm text-slate-700 hover:bg-indigo-50/30 dark:border-slate-700 dark:text-slate-200"
                   style={{
@@ -686,9 +689,9 @@ export default function ProjectGanttBoard({
                     <span className="truncate px-2 font-semibold text-indigo-700 dark:text-indigo-300">
                       {item.project}
                     </span>
-                    {view === "tasks" && onEditTask ? <P6Button
+                    {view === "tasks" && openTask ? <P6Button
                       type="button"
-                      onClick={() => onEditTask(item.source)}
+                      onClick={() => openTask(item.source)}
                       variant="ghost" className="truncate text-left"
                       title={`${item.code} · ${item.name}`}
                     >
@@ -754,15 +757,15 @@ export default function ProjectGanttBoard({
                           onClick={(event) => event.stopPropagation()}
                         >
                           {view === "tasks" &&
-                            (onEditTask || onArchiveTask || onRestoreTask) && (
+                            (openTask || onArchiveTask || onRestoreTask) && (
                               <ActionMenu
                                 label={String(
                                   item.name || item.code || "la tâche",
                                 )}
                                 archived={archived}
                                 onView={
-                                  onEditTask
-                                    ? () => onEditTask(item.source)
+                                  openTask
+                                    ? () => openTask(item.source)
                                     : undefined
                                 }
                                 onEdit={
