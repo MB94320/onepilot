@@ -15,7 +15,7 @@ test('preferences reject cross-user keys, unknown enums, malformed types and tim
 });
 test('Profile groups capabilities in five wrapping tabs and has explicit edit/cancel',()=>{
  const ui=source('src/components/profile/ProfileWorkspace.tsx');const sections=ui.match(/const sections=\[(.*?)\] as const/)?.[1] ?? '';
- assert.equal((sections.match(/id:/g)||[]).length,5);assert.ok(ui.includes('ariaLabel="Sections du profil" wrap'));assert.ok(ui.includes('setEditing(true)'));assert.ok(ui.includes('setForm(model.personal)'));assert.ok(ui.includes('profile_preferences'));
+ assert.equal((sections.match(/id:/g)||[]).length,5);assert.ok(ui.includes('ariaLabel={copy.sections} wrap'));assert.ok(ui.includes('setEditing(true)'));assert.ok(ui.includes('setForm(model.personal)'));assert.ok(ui.includes('profile_preferences'));
 });
 test('Profile personal data and preferences share guarded Golden form actions',()=>{
  const ui=source('src/components/profile/ProfileWorkspace.tsx');

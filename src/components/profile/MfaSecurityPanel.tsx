@@ -7,10 +7,10 @@ import type { User } from "@supabase/supabase-js";
 import { KeyRound, Laptop, LockKeyhole, ShieldCheck, Trash2 } from "lucide-react";
 
 import { GoldenBlock, goldenInputClassName, goldenPrimaryButtonClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
-import {P6Button,P6CoverageNotice} from "@/components/p6/P6Primitives";
+import {P6Button,P6CoverageNotice,P6EmptyState,P6KpiCard,P6KpiGrid,P6Loading} from "@/components/p6/P6Primitives";
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {formatP6Date} from "@/lib/p6-ui/formatters";
-import {ownMfaOverviewKey} from "@/lib/profile/settingsSecurity";
+import {ownMfaOverviewKey,securityPresentation} from "@/lib/profile/settingsSecurity";
 import {getMfaSecurityCopy,localizedMfaFailure} from "./mfaSecurityCopy";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -24,7 +24,9 @@ import {
   type TotpEnrollment,
 } from "@/lib/auth/mfaFlow";
 
-export default function MfaSecurityPanel({ rawUser, refreshUser, showSummary = true }: Readonly<{ rawUser: User | null; refreshUser: () => Promise<void>; showSummary?: boolean }>) {
+export default function MfaSecurityPanel({ rawUser, refreshUser, showSummary = true, isLoadingAuth = false }: Readonly<{
+  rawUser: User | null; refreshUser: () => Promise<void>; showSummary?: boolean; isLoadingAuth?: boolean;
+}>) {
   const language=useP6SelectorLanguage();
   const locale=language==="EN"?"en":"fr";
   const copy=getMfaSecurityCopy(language);
@@ -32,7 +34,7 @@ export default function MfaSecurityPanel({ rawUser, refreshUser, showSummary = t
   const mfaApi = supabase.auth.mfa as MfaApi;
   const queryClient = useQueryClient();
   const queryKey = ownMfaOverviewKey(rawUser?.id);
-  const mfa = useQuery({ queryKey, enabled: Boolean(rawUser), queryFn: () => loadMfaOverview(mfaApi), retry:false, refetchOnMount:false });
+  const mfa = useQuery({ queryKey, enabled: Boolean(rawUser) && !isLoadingAuth, queryFn: () => loadMfaOverview(mfaApi), retry:false, refetchOnMount:false });
   const [enrollment, setEnrollment] = useState<TotpEnrollment | null>(null);
   const [code, setCode] = useState("");
   const [busyAction, setBusyAction] = useState<"enroll" | "verify" | "challenge" | "remove" | null>(null);
@@ -96,14 +98,17 @@ export default function MfaSecurityPanel({ rawUser, refreshUser, showSummary = t
   const unverified = mfa.isError ? [] : mfa.data?.unverifiedFactors ?? [];
   const currentLevel = mfa.isError ? null : mfa.data?.currentLevel;
   const assurance = currentLevel === "aal2" ? copy.aal2 : currentLevel === "aal1" ? copy.aal1 : copy.unavailable;
+  const reading=securityPresentation({signedIn:Boolean(rawUser),loading:isLoadingAuth||Boolean(rawUser)&&mfa.isPending,failed:mfa.isError,overview:mfa.data});
+  if(reading.state==='loading') return <P6Loading label={copy.checking}/>;
+  if(reading.state==='signIn') return <P6EmptyState title={copy.signedOut}/>;
 
   return <>
-    {showSummary && <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <GoldenBlock icon={ShieldCheck} title={copy.email}><p className="text-sm font-black text-slate-950 dark:text-white">{rawUser ? rawUser.email_confirmed_at ? copy.yes : copy.verifyEmail : copy.unavailable}</p></GoldenBlock>
-      <GoldenBlock icon={LockKeyhole} title={copy.mfa}><p className="text-sm font-black text-slate-950 dark:text-white">{mfa.isPending ? copy.checking : mfa.error ? copy.unavailable : verified.length > 0 ? copy.active : copy.none}</p></GoldenBlock>
-      <GoldenBlock icon={KeyRound} title={copy.level}><p className="text-sm font-black text-slate-950 dark:text-white">{mfa.isPending ? copy.checking : assurance}</p></GoldenBlock>
-      <GoldenBlock icon={Laptop} title={copy.sessions}><p className="text-sm font-black text-slate-950 dark:text-white">{copy.currentSession}</p></GoldenBlock>
-    </section>}
+    {showSummary && <P6KpiGrid>
+      <P6KpiCard icon={ShieldCheck} label={copy.email} value={rawUser?.email_confirmed_at?copy.yes:copy.verifyEmail} tone={rawUser?.email_confirmed_at?'success':'warning'}/>
+      <P6KpiCard icon={LockKeyhole} label={copy.mfa} value={reading.mfa==='verified'?copy.active:reading.mfa==='unconfigured'?copy.none:copy.unavailable}/>
+      <P6KpiCard icon={KeyRound} label={copy.level} value={reading.assurance==='AAL2'?copy.aal2:reading.assurance==='AAL1'?copy.aal1:copy.unavailable}/>
+      <P6KpiCard icon={Laptop} label={copy.sessions} value={reading.assurance?copy.currentSession:copy.unavailable}/>
+    </P6KpiGrid>}
 
     <GoldenBlock icon={LockKeyhole} title={copy.title} subtitle={copy.subtitle}>
       <div className="space-y-4">

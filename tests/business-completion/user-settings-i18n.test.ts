@@ -11,6 +11,7 @@ import {
 import { readSettingsPreferences, settingsPreferencesChange } from "../../src/lib/profile/settingsPreferences.ts";
 import { ownMfaOverviewKey, securityPresentation } from "../../src/lib/profile/settingsSecurity.ts";
 import { getMfaSecurityCopy, localizedMfaFailure } from "../../src/components/profile/mfaSecurityCopy.ts";
+import { getProfileSecurityCopy } from "../../src/components/profile/profileSecurityCopy.ts";
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
@@ -131,4 +132,25 @@ test("security route shares MFA refresh, renders an accessible retry and localiz
   assert.equal(getMfaSecurityCopy('EN').configure,'Set up multi-factor authentication');
   assert.deepEqual(Object.keys(getMfaSecurityCopy('FR')),Object.keys(getMfaSecurityCopy('EN')));
   assert.equal(localizedMfaFailure(Error('JWT expired'),'EN'),getMfaSecurityCopy('EN').errors.expired);
+});
+
+test("direct profile reads confirmed current assurance from the shared MFA panel and translates its security history", () => {
+  const route=read("src/app/profile/page.tsx");
+  const workspace=read("src/components/profile/ProfileWorkspace.tsx");
+  const panel=read("src/components/profile/MfaSecurityPanel.tsx");
+  const fr=getProfileSecurityCopy('FR');
+  const en=getProfileSecurityCopy('EN');
+  assert.match(route,/<ProfileWorkspace model=\{model\}/);
+  assert.match(workspace,/section==="security"&&<MfaSecurityPanel key=\{rawUser\?\.id\} rawUser=\{rawUser\} refreshUser=\{refreshUser\} isLoadingAuth=\{isLoadingAuth\}/);
+  assert.doesNotMatch(workspace,/model\.security\.(?:aal|methods)/);
+  assert.match(workspace,/section==="security"&&rawUser&&!isLoadingAuth&&<GoldenBlock title=\{copy\.sessions\}/);
+  assert.match(workspace,/formatP6DateTime\(row\.created_at,\{locale,fallback:copy\.unknown\}\)/);
+  assert.match(panel,/const reading=securityPresentation\(/);
+  assert.match(panel,/if\(reading\.state==='loading'\) return <P6Loading/);
+  assert.match(panel,/if\(reading\.state==='signIn'\) return <P6EmptyState/);
+  assert.match(panel,/reading\.assurance\?copy\.currentSession:copy\.unavailable/);
+  assert.equal(fr.tabs.security,'Sécurité');
+  assert.equal(en.tabs.security,'Security');
+  assert.equal(en.unavailable,'Session history unavailable');
+  assert.deepEqual(Object.keys(fr.help),Object.keys(en.help));
 });
