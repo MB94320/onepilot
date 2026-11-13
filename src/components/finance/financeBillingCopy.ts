@@ -69,4 +69,3 @@ const billingCopy: Record<'fr'|'en', BillingCopy> = {
 export function getFinanceBillingCopy(locale: 'fr'|'en') {
   return billingCopy[locale];
 }
-
