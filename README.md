@@ -1,36 +1,32 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# P6ONE SaaS
 
-## Getting Started
+## Démarrer le serveur Founder depuis VS Code
 
-First, run the development server:
+Dans un terminal PowerShell ouvert dans le dépôt, avec Node.js, les dépendances npm et le fichier `.env.local` Founder déjà en place :
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```powershell
+Set-Location -LiteralPath 'C:\projets\onepilot'
+npm run dev:founder -- --webpack
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Si la stratégie PowerShell de votre poste bloque le lanceur `npm.ps1`, utilisez la même commande via `npm.cmd`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Après `Ready`, ouvrez [P6ONE sur localhost:3000](http://localhost:3000/login) dans Chrome. Gardez le terminal ouvert. Pour arrêter le serveur, appuyez sur **Ctrl+C** dans ce terminal. Pour le redémarrer, relancez la même commande après l’arrêt.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Vérifier le serveur
 
-## Learn More
+Exécutez ces contrôles dans un deuxième terminal PowerShell.
 
-To learn more about Next.js, take a look at the following resources:
+```powershell
+curl.exe --noproxy localhost --silent --show-error --max-time 30 --output NUL --write-out "HTTP %{http_code}\n" http://localhost:3000/login
+Get-NetTCPConnection -State Listen -LocalPort 3000 -ErrorAction SilentlyContinue |
+  Select-Object LocalAddress, LocalPort, OwningProcess
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`/login` doit répondre **HTTP 200**. Les entrées IPv4 et IPv6 peuvent partager le même PID. Si le port est déjà occupé, arrêtez l’instance Founder depuis son terminal avant de relancer. Si vous ne reconnaissez pas le PID, identifiez son propriétaire avant toute action.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Le lanceur réserve le port 3000 et conserve la découverte des routes V18. Les artefacts Founder se trouvent dans `.next-founder-dev/dev` et le cache de compilation Webpack est en mémoire. Les builds ordinaires utilisent `.next`, tandis que les profils QA utilisent leurs propres répertoires. Le premier chargement après un démarrage peut prendre plus d’une minute si plusieurs routes doivent être compilées.
 
-## Deploy on Vercel
+Lancez `npm run typecheck:founder` depuis un autre terminal pour vérifier les sources, les tests et les types du serveur Founder. Cette commande ignore les validateurs d’anciens builds et ne génère aucun fichier dans les sorties Founder.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+En cas de HTTP 500 après une modification, relevez l’URL, l’heure et le chemin d’artefact dans le terminal ou dans `.next-founder-dev/dev/logs/next-development.log`. Un arrêt et redémarrage depuis le terminal propriétaire conserve les caches locaux et les sources.

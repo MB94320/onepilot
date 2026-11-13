@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
+import { FounderArtifactPublisher } from "./scripts/p6one-founder-artifact-read.cjs";
 
 const nextConfig = (phase: string): NextConfig => ({
   // Dedicated local E2E instance: do not share the running product's dev cache.
@@ -16,6 +17,10 @@ const nextConfig = (phase: string): NextConfig => ({
         webpack(config) {
           // The Windows Founder journal showed invalid blocks while restoring Webpack packs.
           config.cache = { type: "memory" };
+          if (process.platform === "win32") {
+            config.plugins.push(new FounderArtifactPublisher());
+            config.output.compareBeforeEmit = false;
+          }
           return config;
         },
       } : {}),

@@ -1,5 +1,4 @@
 // Windows can briefly refuse reads of Webpack output during recompilation.
-// Scope recovery to the Founder worker and its generated JS/manifest files.
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
@@ -7,6 +6,7 @@ const { syncBuiltinESMExports } = require('node:module');
 
 const delays = [25, 75, 200, 500];
 const transient = new Set(['UNKNOWN', 'EBUSY', 'EPERM']);
+const root = path.join(__dirname, '..', '.next-founder-dev', 'dev');
 
 function artifactType(file, root) {
   if (typeof file !== 'string') return;
@@ -61,12 +61,25 @@ function publishArtifactWrites(write, rename, remove, root, wait) {
   };
 }
 
+class FounderArtifactPublisher {
+  apply(compiler) {
+    const original = compiler.outputFileSystem;
+    const output = Object.create(original);
+    output.writeFile = publishArtifactWrites(
+      original.writeFile.bind(original),
+      fs.rename,
+      fs.unlink,
+      root,
+      setTimeout,
+    );
+    compiler.outputFileSystem = output;
+  }
+}
+
 if (process.platform === 'win32' && process.env.P6ONE_FOUNDER_DEV === '1') {
   const waitCell = new Int32Array(new SharedArrayBuffer(4));
-  const root = path.join(__dirname, '..', '.next-founder-dev', 'dev');
   fs.readFileSync = protectArtifactReads(fs.readFileSync, root, ms => Atomics.wait(waitCell, 0, 0, ms));
-  fs.writeFile = publishArtifactWrites(fs.writeFile, fs.rename, fs.unlink, root, setTimeout);
   syncBuiltinESMExports();
 }
 
-module.exports = {protectArtifactReads,publishArtifactWrites};
+module.exports = {protectArtifactReads,publishArtifactWrites,FounderArtifactPublisher};

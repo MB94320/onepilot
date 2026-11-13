@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "node --import ./scripts/p6one-dev-port.mjs ./node_modules/next/dist/bin/next dev",
     "dev:founder": "node ./scripts/p6one-founder-dev.mjs",
+    "typecheck:founder": "tsc --noEmit -p tsconfig.founder-check.json",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

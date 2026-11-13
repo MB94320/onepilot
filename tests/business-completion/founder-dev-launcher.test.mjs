@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,lstat,rm} from 'node:fs/promises';
 import * as fs from 'node:fs';
 import os from 'node:os';import path from 'node:path';
-import {founderNextDevArgs,validateFounderDevEnvironment,refreshDevRouteDiscovery,founderDevEnvironment} from '../../scripts/p6one-founder-dev.mjs';
+import {founderNextDevArgs,validateFounderDevEnvironment,refreshDevRouteDiscovery,founderDevEnvironment,founderNeedsSignalForwarding} from '../../scripts/p6one-founder-dev.mjs';
 import artifactReads from '../../scripts/p6one-founder-artifact-read.cjs';
 import {spawnSync} from 'node:child_process';
 async function cleanupFixture(dir){
@@ -67,6 +67,12 @@ test('Founder tags only the dev child and preserves caller options', () => {
  assert.match(child.NODE_OPTIONS, /--no-warnings --require="[^"]+P6ONE SaaS\/scripts\/p6one-founder-artifact-read\.cjs"/);
  assert.deepEqual(source, {NODE_OPTIONS:'--no-warnings'});
  assert.equal(founderDevEnvironment(source, '/work', 'linux').NODE_OPTIONS, source.NODE_OPTIONS);
+});
+test('Windows foreground Ctrl+C is delivered by the terminal and Next can clean up', () => {
+ assert.equal(founderNeedsSignalForwarding('SIGINT', 'win32', true), false);
+ assert.equal(founderNeedsSignalForwarding('SIGINT', 'win32', false), true);
+ assert.equal(founderNeedsSignalForwarding('SIGTERM', 'win32', true), true);
+ assert.equal(founderNeedsSignalForwarding('SIGINT', 'linux', true), true);
 });
 test('Windows recovery retries a busy or empty generated manifest and leaves other reads alone', () => {
  const root = path.resolve('.next-founder-dev/dev');

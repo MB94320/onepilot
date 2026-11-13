@@ -39,6 +39,13 @@ export async function refreshDevRouteDiscovery(repo,target,now=new Date()){
 async function requirePortAvailable(){
  await new Promise((resolve,reject)=>{const server=createServer();server.once('error',reject);server.listen(3000,{host:'::',ipv6Only:false},()=>server.close(error=>error?reject(error):resolve()));});
 }
+
+export function founderNeedsSignalForwarding(signal, platform, terminal) {
+ // Windows delivers Ctrl+C to every process sharing the foreground console.
+ // Sending it again through child.kill() would terminate Next before its cleanup.
+ return signal !== 'SIGINT' || platform !== 'win32' || !terminal;
+}
+
 async function start(){
  validateFounderDevEnvironment(process.env);
  const nextArgs=founderNextDevArgs(process.argv.slice(2));
@@ -54,8 +61,21 @@ async function start(){
    refreshTimer=setTimeout(()=>{void refreshDevRouteDiscovery(repo,target).then(result=>process.stdout.write(JSON.stringify(result)+'\n')).catch(error=>{process.stderr.write('Route discovery refresh failed: '+error.message+'\n');});},5000);
   }
  });
- for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>{if(refreshTimer)clearTimeout(refreshTimer);child.kill(signal);});
+ let stopping = false;
+ for (const signal of ['SIGINT','SIGTERM']) {
+  process.once(signal, () => {
+   stopping = true;
+   if (refreshTimer) clearTimeout(refreshTimer);
+   if (founderNeedsSignalForwarding(signal, process.platform, process.stdin.isTTY)) child.kill(signal);
+  });
+ }
  child.once('error',error=>{process.stderr.write('Founder dev start failed: '+error.message+'\n');process.exitCode=1;});
- child.once('exit',(code,signal)=>{if(refreshTimer)clearTimeout(refreshTimer);if(signal)process.exitCode=1;else process.exitCode=code??1;});
+ child.once('exit',(code,signal)=>{if(refreshTimer)clearTimeout(refreshTimer);process.exitCode=stopping?0:signal?1:code??1;});
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href)start().catch(error=>{process.stderr.write(error.message+'\n');process.exitCode=1;});
+if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href)start().catch(error=>{
+ const message = error.code === 'EADDRINUSE'
+  ? 'Le port Founder 3000 est déjà occupé. Arrêtez le serveur depuis son terminal propriétaire (Ctrl+C), puis relancez npm run dev:founder -- --webpack.'
+  : error.message;
+ process.stderr.write(message+'\n');
+ process.exitCode=1;
+});
