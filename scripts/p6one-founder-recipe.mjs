@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { founderNeedsSignalForwarding } from './p6one-founder-dev.mjs';
+import { founderDevEnvironment, founderNeedsSignalForwarding } from './p6one-founder-dev.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const host = '127.0.0.1';
@@ -71,7 +71,7 @@ async function run() {
     const child = spawn(process.execPath, [
       path.join(repo, 'node_modules/next/dist/bin/next'),
       'dev', '--webpack', '--hostname', host, '--port', String(port),
-    ], { cwd: snapshot, env, stdio: 'inherit', windowsHide: true });
+    ], { cwd: snapshot, env: founderDevEnvironment(env, snapshot), stdio: 'inherit', windowsHide: true });
 
     let stopping = false;
     const forward = signal => {

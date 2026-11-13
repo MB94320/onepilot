@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,lstat,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,copyFile,writeFile,readFile,lstat,rm} from 'node:fs/promises';
 import * as fs from 'node:fs';
 import os from 'node:os';import path from 'node:path';
 import {founderNextDevArgs,validateFounderDevEnvironment,refreshDevRouteDiscovery,founderDevEnvironment,founderNeedsSignalForwarding} from '../../scripts/p6one-founder-dev.mjs';
@@ -149,7 +149,7 @@ test('refresh rejects a target outside the specified repository or a directory',
 test("Windows Founder recovers the exact known Webpack development manifests",()=>{
  const root=path.resolve('.next-founder-dev/dev');
  const transient=Object.assign(new Error('file busy'),{code:'UNKNOWN'});
- for (const name of ['static/development/_ssgManifest.js','static/development/_buildManifest.js','server/next-font-manifest.js']) {
+ for (const name of ['static/development/_ssgManifest.js','static/development/_buildManifest.js','server/next-font-manifest.js','react-loadable-manifest.json']) {
   let attempts=0;
   const read=artifactReads.protectArtifactReads(()=>{if (++attempts===1) throw transient;return Buffer.from("ready");},root,()=>{});
   assert.equal(read(path.join(root,name)).toString(),'ready');
@@ -158,4 +158,26 @@ test("Windows Founder recovers the exact known Webpack development manifests",()
  const read=artifactReads.protectArtifactReads(()=>{throw transient;},root,()=>assert.fail('unexpected retry'));
  assert.throws(()=>read(path.join(root,'static/development','unrelated.js')),error=>error===transient);
  assert.throws(()=>read(path.resolve('.next-business-qa/dev/static/development/_ssgManifest.js')),error=>error===transient);
+});
+
+test('isolated recipe starts Next with the same Windows artifact protection rooted in the snapshot', async () => {
+ const launcher=await readFile(new URL('../../scripts/p6one-founder-recipe.mjs',import.meta.url),'utf8');
+ assert.match(launcher,/cwd: snapshot, env: founderDevEnvironment\(env, snapshot\)/);
+ const snapshot=await mkdtemp(path.join(os.tmpdir(),'p6one-founder-recipe-test-'));
+ try {
+  const scriptDirectory=path.join(snapshot,'scripts');
+  await mkdir(scriptDirectory);
+  await copyFile(new URL('../../scripts/p6one-founder-artifact-read.cjs',import.meta.url),path.join(scriptDirectory,'p6one-founder-artifact-read.cjs'));
+  const dev=path.join(snapshot,'.next-founder-dev','dev');
+  await mkdir(dev,{recursive:true});
+  const manifest=path.join(dev,'react-loadable-manifest.json');
+  await writeFile(manifest,'{}');
+  const child=spawnSync(process.execPath,['-e','console.log(require("node:fs").readFileSync(process.argv[1],"utf8"))',manifest],{
+   env:founderDevEnvironment(process.env,snapshot),cwd:snapshot,encoding:'utf8',
+  });
+  assert.equal(child.status,0,child.stderr);
+  assert.equal(child.stdout.trim(),'{}');
+ } finally {
+  await cleanupFixture(snapshot);
+ }
 });
