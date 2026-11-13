@@ -1,3 +1,4 @@
+import {p6SearchableSelectCopy} from '../../src/config/translations.ts';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import {planCodes,priceLabel,trialEnd,seatAccounting,planChangeRule,eligibilityPricing,educationProposal,assertCommercialScope} from '../../src/lib/subscription/foundation.ts';
 import {timezoneOptions,timezoneOption,normalizeSearch,timezoneGroups} from '../../src/lib/p6-ui/timezones.ts';
@@ -10,3 +11,11 @@ test('Education expiration never removes functional access and draft rate is not
 test('Founder authority and tenant display scope separate, SELF never bypassed',()=>{assertCommercialScope('platform',null,[],true);assertCommercialScope('tenant','A',[],true);assert.throws(()=>assertCommercialScope('self','B',['A'],true));for(const [a,b] of [['A','B'],['A','C'],['B','A'],['B','C'],['C','A'],['C','B']])assert.throws(()=>assertCommercialScope('tenant',b,[a],false));});
 test('timezone catalogue international, IANA persisted, readable grouped and accent-insensitive search',()=>{const rows=timezoneOptions('Europe/Paris');assert.ok(rows.length>400);assert.deepEqual(new Set(rows.map(r=>r.group)),new Set(timezoneGroups));for(const query of ['Paris','France','Europe/Paris'])assert.ok(normalizeSearch(timezoneOption('Europe/Paris').keywords).includes(normalizeSearch(query)));assert.match(timezoneOption('America/Montreal').label,/Montréal.*Canada/);assert.equal(timezoneOption('Asia/Dubai').group,'Moyen-Orient');assert.equal(timezoneOption('UTC').value,'UTC');});
 test('searchable select shared dialog restores focus via Golden drawer and does not replace RPC persistence',()=>{const c=fs.readFileSync('src/components/p6/P6SearchableSelect.tsx','utf8');assert.match(c,/P6Drawer/);assert.match(c,/aria-expanded/);assert.match(c,/ArrowDown/);const p=fs.readFileSync('src/components/profile/ProfileWorkspace.tsx','utf8');assert.match(p,/P6SearchableSelect label="Fuseau horaire"/);assert.match(p,/kind:"profile_preferences"/);});
+test('shared searchable select localizes query, empty state and count without changing canonical options',()=>{
+ const en=p6SearchableSelectCopy.EN,fr=p6SearchableSelectCopy.FR;
+ assert.equal(en.dialog('Project'),'Select Project');assert.equal(en.searchLabel('Project'),'Search Project');
+ assert.equal(en.results(0),'0 results');assert.equal(en.results(1),'1 result');
+ assert.equal(fr.results(2),'2 résultats');assert.notEqual(en.unresolved,fr.unresolved);
+ const component=fs.readFileSync('src/components/p6/P6SearchableSelect.tsx','utf8');
+ assert.match(component,/p6SearchableSelectCopy\[locale\]/);assert.match(component,/onChange\(option.value\)/);
+});

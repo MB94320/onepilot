@@ -9,6 +9,43 @@ export const LANGUAGE_STORAGE_KEY =
 export const LANGUAGE_CHANGE_EVENT =
   "onepilot-language-change";
 
+type SearchableSelectCopy = {
+  options: string;
+  loading: string;
+  unresolved: string;
+  choose: string;
+  dialog: (label: string) => string;
+  description: string;
+  search: string;
+  searchLabel: (label: string) => string;
+  results: (count: number) => string;
+  empty: string;
+};
+
+export const p6SearchableSelectCopy = {
+  FR: {
+    options: "Options", loading: "Chargement…", unresolved: "Référence conservée — libellé indisponible", choose: "Choisir…",
+    dialog: label => "Choisir " + label, description: "Recherchez par libellé ou identifiant.",
+    search: "Rechercher", searchLabel: label => "Rechercher " + label,
+    results: count => new Intl.NumberFormat("fr-FR").format(count) + (count > 1 ? " résultats" : " résultat"),
+    empty: "Aucun résultat. Essayez un autre nom ou identifiant.",
+  },
+  EN: {
+    options: "Options", loading: "Loading…", unresolved: "Reference kept — label unavailable", choose: "Select…",
+    dialog: label => "Select " + label, description: "Search by label or identifier.",
+    search: "Search", searchLabel: label => "Search " + label,
+    results: count => new Intl.NumberFormat("en-GB").format(count) + (count === 1 ? " result" : " results"),
+    empty: "No results. Try another name or identifier.",
+  },
+  ES: {
+    options: "Opciones", loading: "Cargando…", unresolved: "Referencia conservada — etiqueta no disponible", choose: "Seleccionar…",
+    dialog: label => "Seleccionar " + label, description: "Busque por etiqueta o identificador.",
+    search: "Buscar", searchLabel: label => "Buscar " + label,
+    results: count => new Intl.NumberFormat("es-ES").format(count) + (count === 1 ? " resultado" : " resultados"),
+    empty: "No hay resultados. Pruebe otro nombre o identificador.",
+  },
+} satisfies Record<LanguageCode, SearchableSelectCopy>;
+
 type TranslationDictionary = {
   sidebar: {
     searchPlaceholder: string;

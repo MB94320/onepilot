@@ -56,3 +56,10 @@ test('unknown category does not acquire an invented colour and an explicit tone 
  assert.doesNotMatch(unknown,/data-p6-badge-category=/);
  assert.match(render({label:'Attention',tone:'warning','aria-live':'polite'}),/data-p6-badge-tone="warning"/);
 });
+
+test('presentation state color is consumed by Golden and never forwarded to the DOM',()=>{
+ const markup=render({label:'Actif',tone:'success',badgeColor:'active','aria-label':'Client actif'});
+ assert.match(markup,/data-p6-badge-state="active"/);
+ assert.doesNotMatch(markup,/\bbadgecolor=/i);
+ assert.match(markup,/aria-label="Client actif"/);
+});

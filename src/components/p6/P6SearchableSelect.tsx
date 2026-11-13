@@ -4,6 +4,8 @@ import {ChevronDown, Check} from 'lucide-react';
 import {goldenInputClassName} from '@/components/golden/GoldenPage';
 import {P6Drawer} from './P6Primitives';
 import {normalizeSearch} from '@/lib/p6-ui/search';
+import {useP6SelectorLanguage} from './p6SelectorLanguage';
+import {p6SearchableSelectCopy} from '@/config/translations';
 
 export type SearchableOption={value:string;label:string;group?:string;keywords?:string;reference?:string};
 
@@ -16,6 +18,8 @@ export function P6SearchableSelect({label,value,options,onChange,disabled=false,
  disabled?:boolean;
  loading?:boolean;
 }) {
+ const locale=useP6SelectorLanguage();
+ const copy=p6SearchableSelectCopy[locale];
  const id=useId();
  const [open,setOpen]=useState(false);
  const [query,setQuery]=useState('');
@@ -25,7 +29,7 @@ export function P6SearchableSelect({label,value,options,onChange,disabled=false,
  const groups=new Map<string,SearchableOption[]>();
  for(const option of options){
   if(!normalizeSearch(option.label+' '+option.value+' '+(option.keywords??'')).includes(search))continue;
-  const key=option.group??'Options';
+  const key=option.group??copy.options;
   const group=groups.get(key)??[];
   group.push(option);
   groups.set(key,group);
@@ -47,19 +51,19 @@ export function P6SearchableSelect({label,value,options,onChange,disabled=false,
    onClick={openChoices} onKeyDown={event=>{
     if(event.key==='ArrowDown'&&!open){event.preventDefault();openChoices();}
    }}>
-   <span className="min-w-0 truncate">{loading?'Chargement…':selected?.label??(value?'Référence conservée — libellé indisponible':'Choisir…')}</span>
+   <span className="min-w-0 truncate">{loading?copy.loading:selected?.label??(value?copy.unresolved:copy.choose)}</span>
    <ChevronDown aria-hidden className="h-4 w-4 shrink-0"/>
   </button>
-  {open&&<P6Drawer id={dialogId} initialFocus={searchInput} title={'Choisir : '+label}
-   subtitle="Recherchez par libellé ou identifiant." onClose={()=>setOpen(false)}>
+  {open&&<P6Drawer id={dialogId} initialFocus={searchInput} title={copy.dialog(label)}
+   subtitle={copy.description} onClose={()=>setOpen(false)}>
    <label className="block space-y-1 text-sm">
-    <span>Rechercher</span>
-    <input ref={searchInput} type="search" aria-label={'Rechercher '+label} className={goldenInputClassName}
+    <span>{copy.search}</span>
+    <input ref={searchInput} type="search" aria-label={copy.searchLabel(label)} className={goldenInputClassName}
      value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{
       if(event.key==='ArrowDown'&&visible.length){event.preventDefault();focus(0);}
      }}/>
    </label>
-   <p role="status" className="text-xs text-slate-600 dark:text-slate-300">{visible.length} résultat(s)</p>
+   <p role="status" className="text-xs text-slate-600 dark:text-slate-300">{copy.results(visible.length)}</p>
    <div role="listbox" aria-label={label} className="space-y-3">
     {[...groups].map(([group,entries])=><div role="group" aria-label={group} key={group}>
      <h3 className="sticky top-0 bg-slate-100 px-2 py-1 text-xs font-semibold dark:bg-slate-800">{group}</h3>
@@ -80,7 +84,7 @@ export function P6SearchableSelect({label,value,options,onChange,disabled=false,
      </button>)}
     </div>)}
    </div>
-   {!visible.length&&<p className="text-sm">Aucun résultat. Essayez un autre nom ou identifiant.</p>}
+   {!visible.length&&<p className="text-sm">{copy.empty}</p>}
   </P6Drawer>}
  </div>;
 }
