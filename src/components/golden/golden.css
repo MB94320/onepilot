@@ -1,5 +1,10 @@
 .golden-page, .project-module { --golden-surface: #fff; --golden-border: #e2e8f0; --golden-text: #0f172a; --golden-muted: #64748b; --golden-chart-height: 360px; color: var(--golden-text); }
 .dark .golden-page { --golden-surface: #0f172a; --golden-border: #334155; --golden-text: #e2e8f0; --golden-muted: #94a3b8; }
+
+.dark .p6-golden-button-secondary { color: #e2e8f0; background-color: #172033; border-color: #475569; }
+.dark .p6-golden-button-secondary:hover { color: #eef2ff; background-color: #25234c; border-color: #818cf8; }
+.dark .p6-golden-button-primary { color: #e0e7ff; background-color: #25234c; border-color: #818cf8; }
+.dark .p6-golden-button-primary:hover { color: #eef2ff; background-color: #37306e; border-color: #a5b4fc; }
 .golden-page .recharts-text { fill: var(--golden-muted); }
 
 [data-golden-kpi] {

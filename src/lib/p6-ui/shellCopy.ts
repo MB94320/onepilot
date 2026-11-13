@@ -18,6 +18,7 @@ export type ShellLanguage = Extract<LanguageCode, "FR" | "EN">;
 
 export const SHELL_LOCAL_ROUTE_KEYS = [
   "/dashboard",
+  "/pilotage",
   "/pilotage/rapports",
   "/pilotage/objectifs",
   "/pilotage/acces-partage",
@@ -245,6 +246,7 @@ const fr = {
     resourceWorkflows: "Sous-workflows Ressources",
     routeLabels: {
       "/dashboard": "Tableau de bord",
+      "/pilotage": "Tableau de bord",
       "/pilotage/rapports": "Rapports",
       "/pilotage/objectifs": "Objectifs",
       "/pilotage/acces-partage": "Accès & partage",
@@ -408,6 +410,7 @@ const en = {
     resourceWorkflows: "Resource workflows",
     routeLabels: {
       "/dashboard": "Dashboard",
+      "/pilotage": "Dashboard",
       "/pilotage/rapports": "Reports",
       "/pilotage/objectifs": "Objectives",
       "/pilotage/acces-partage": "Access & sharing",
