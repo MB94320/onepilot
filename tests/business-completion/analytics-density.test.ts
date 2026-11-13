@@ -24,7 +24,7 @@ test('intrinsic grid has one/two tracks only, minimum 25rem and standard singlet
 test('Pilotage objectives history stays in a standard chart track on desktop',()=>{
  const pilotage=readFileSync('src/components/pilotage/PilotageModulePage.tsx','utf8');
  assert.match(pilotage,/\bmode\s*===\s*["']objectives["']\s*&&\s*<P6ChartGrid>\s*<ObjectiveHistoryChart\b/);
- const historyCard=pilotage.match(/<HrChartCard\b[^>]*\btitle=["']Trajectoire mensuelle des objectifs["'][^>]*>/);
+ const historyCard=pilotage.match(/<HrChartCard\b[^>]*\btitle=\{copy\.title\}[^>]*\bnameKey:\s*"month"[^>]*>/);
  assert.ok(historyCard);
  assert.doesNotMatch(historyCard[0],/\bwidth\s*=\s*["']full["']/);
 });

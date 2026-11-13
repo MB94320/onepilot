@@ -4,7 +4,7 @@ import {pilotageEditorPayload,pilotagePercentInput,requirePilotageSavedRow} from
 import {P6BusinessForm} from "@/components/p6/P6BusinessForm";
 import {pilotageFinancialSummary} from "@/lib/pilotage/financialSummary";
 import {financeSeriesCoverage} from "@/lib/business/financePeriods";
-import {formatP6Number,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
+import {formatP6Month,formatP6Number,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
 import {pilotageMonthlyObjectiveMeasurements, pilotageObjectiveProgress} from "@/lib/pilotage/objectiveMeasurements";
 import {qualityPlanKpis} from "@/lib/business/qualityRecords";
 import {resourceStaffingDemandCoverage} from "@/lib/hr/resourceStaffing";
@@ -85,11 +85,12 @@ function statusTone(value: unknown) {
 }
 
 function ObjectiveHistoryChart({ objectives, measurements, complete }: { objectives: AnyRow[]; measurements: AnyRow[]; complete: boolean }) {
-  const title = "Trajectoire mensuelle des objectifs";
-  const description = "Dernière mesure enregistrée de chaque mois pour les objectifs affichés.";
+  const language = useP6SelectorLanguage();
+  const locale = language === 'EN' ? 'en' : 'fr';
+  const copy = getPilotageSignalsCopy(language).historyChart;
   if (!complete) {
-    return <HrSectionCard icon={Target} title={title} description={description}>
-      <P6EmptyState title="Historique non disponible" description="La lecture des objectifs ou de leurs mesures est indisponible ou incomplète." />
+    return <HrSectionCard icon={Target} title={copy.title} description={copy.description}>
+      <P6EmptyState title={copy.unavailable} description={copy.unavailableDetail} />
     </HrSectionCard>;
   }
   const colors = ["#4f46e5", "#0ea5e9", "#10b981", "#f59e0b", "#fb7185", "#8b5cf8", "#14b8a6", "#64748b"];
@@ -97,16 +98,19 @@ function ObjectiveHistoryChart({ objectives, measurements, complete }: { objecti
   const series = chartObjectives.map((row, index) => ({ key: row.code, label: row.title, color: colors[index] }));
   const codes = new Map<string,string>(chartObjectives.map(row => [String(row.id), row.code]));
   const data = pilotageMonthlyObjectiveMeasurements(codes, measurements).map(({key, values}) => ({
-    ...values, key, mois: month(`${key}-01`),
+    ...values, key, month: formatP6Month(key + '-01', {locale}),
   }));
   if (!financeSeriesCoverage(data, series.map(item => item.key)).hasValues) {
-    return <HrSectionCard icon={Target} title={title} description={description}>
-      <P6EmptyState title="Aucune mesure exploitable" description="Les objectifs affichés ne contiennent aucune mesure datée et chiffrée." />
+    return <HrSectionCard icon={Target} title={copy.title} description={copy.description}>
+      <P6EmptyState title={copy.empty} description={copy.emptyDetail} />
     </HrSectionCard>;
   }
-  return <HrChartCard title="Trajectoire mensuelle des objectifs" description={description} exportConfig={{ type: "line", data, nameKey: "mois", series }}>
+  const measurement = new Intl.NumberFormat(locale, {maximumFractionDigits: 4});
+  return <HrChartCard title={copy.title} description={copy.description} exportConfig={{type: "line", data, nameKey: "month", series, columnLabels: {month: copy.period, key: copy.periodKey}}}>
     <PilotageMeasuredPlot><LineChart data={data}>
-      <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="mois" interval={0} /><YAxis /><Tooltip /><Legend />
+      <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="month" interval={0} />
+      <YAxis tickFormatter={value => measurement.format(value)} />
+      <Tooltip formatter={value => typeof value === 'number' ? measurement.format(value) : '—'} /><Legend />
       {series.map(item => <Line key={item.key} dataKey={item.key} name={item.label} stroke={item.color} strokeWidth={2.5} dot={{ r: 3 }} />)}
     </LineChart></PilotageMeasuredPlot>
   </HrChartCard>;

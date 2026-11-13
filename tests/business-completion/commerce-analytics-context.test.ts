@@ -39,7 +39,8 @@ test('active Project and business workspaces preserve meaningful views without s
  assert.match(business,/updateWorkspace\(\{section:value\}\)/);
  const businessDefaults={section:'entities',avvOpportunityId:'',opportunityId:''};
  const record='11111111-1111-4111-8111-111111111111';
- const businessUrl=mergeWorkspaceQuery(new URLSearchParams('project=existing'),businessDefaults,{section:'reviews',opportunityId:record,canWrite:'true',draft:'not for the URL'} as typeof businessDefaults);
+ const businessUpdates={section:'reviews',opportunityId:record,canWrite:'true',draft:'not for the URL'};
+ const businessUrl=mergeWorkspaceQuery(new URLSearchParams('project=existing'),businessDefaults,businessUpdates);
  assert.deepEqual(readWorkspaceQuery(new URLSearchParams(businessUrl),businessDefaults),{section:'reviews',avvOpportunityId:'',opportunityId:record});
  assert.equal(businessUrl,'project=existing&section=reviews&opportunityId='+record);
  assert.doesNotMatch(business,/useState<'entities'/);

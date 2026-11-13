@@ -31,6 +31,13 @@ const fr = {
   noAttention: 'Aucun objectif à traiter dans ce périmètre', noAttentionDetail: 'Les objectifs visibles ne sont ni bloqués ni échus avec un écart ou une mesure manquante.',
   source: 'Source de la mesure', targetSource: 'Source de la cible', datedMeasure: 'Mesure datée',
   backToExecutive: 'Retour au tableau de bord exécutif',
+  historyChart: {
+    title: 'Trajectoire mensuelle des objectifs',
+    description: 'Dernier relevé mensuel par objectif. Le graphique couvre au maximum huit objectifs du registre.',
+    unavailable: 'Historique non disponible', unavailableDetail: 'La lecture des objectifs ou de leurs mesures est indisponible ou incomplète.',
+    empty: 'Aucune mesure exploitable', emptyDetail: 'Les objectifs affichés ne contiennent aucun relevé daté et chiffré.',
+    period: 'Mois de mesure', periodKey: 'Période ISO',
+  },
   statuses: {open: 'Ouvert', in_progress: 'En cours', blocked: 'Bloqué', completed: 'Terminé', cancelled: 'Annulé'},
 };
 const en: typeof fr = {
@@ -64,6 +71,13 @@ const en: typeof fr = {
   noAttention: 'No objectives require attention in this scope', noAttentionDetail: 'The visible objectives have no blockers, past-due variances or missing measurements on past-due objectives.',
   source: 'Measurement source', targetSource: 'Target source', datedMeasure: 'Dated measurement',
   backToExecutive: 'Back to the executive dashboard',
+  historyChart: {
+    title: 'Monthly objective history',
+    description: 'Latest monthly measurement for each objective. The chart covers up to eight objectives from the register.',
+    unavailable: 'History unavailable', unavailableDetail: 'The objective or measurement data is unavailable or incomplete.',
+    empty: 'No usable measurements', emptyDetail: 'The objectives shown have no dated numeric measurements.',
+    period: 'Measurement month', periodKey: 'ISO period',
+  },
   statuses: {open: 'Open', in_progress: 'In progress', blocked: 'Blocked', completed: 'Completed', cancelled: 'Cancelled'},
 };
 

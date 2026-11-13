@@ -3,6 +3,7 @@ import {test} from "node:test";
 import {readFileSync} from "node:fs";
 import {pilotageMonthlyObjectiveMeasurements, pilotageObjectiveProgress} from "../../src/lib/pilotage/objectiveMeasurements.ts";
 import {objectiveMeasurementHistory} from "../../src/lib/pilotage/objectiveMeasurementHistory.ts";
+import {getPilotageSignalsCopy} from "../../src/components/pilotage/pilotageSignalsCopy.ts";
 
 test("la trajectoire conserve la mesure la plus récente de chaque objectif et mois dans les deux ordres de lecture", () => {
   const objectives = new Map([["A", "OBJ-A"], ["B", "OBJ-B"]]);
@@ -85,4 +86,18 @@ test("la fiche monte un historique en lecture seule filtré par objectif, organi
   assert.match(panel, /Measurement history/);
   assert.match(register, /<ObjectiveMeasurementHistory orgId=\{orgId\} objectiveId=\{selectedInScope\.id\} projectId=\{projectScope\?\.projectId/);
   assert.match(register, /<PilotageMeasuredPlot><LineChart data=\{data\}>/);
+});
+
+test("le graphique mensuel localise le titre, les états, l’axe et les colonnes exportées", () => {
+  const fr = getPilotageSignalsCopy('FR').historyChart;
+  const en = getPilotageSignalsCopy('EN').historyChart;
+  assert.equal(fr.title, 'Trajectoire mensuelle des objectifs');
+  assert.equal(en.title, 'Monthly objective history');
+  assert.deepEqual(Object.keys(fr), Object.keys(en));
+  assert.ok(Object.values(en).every(Boolean));
+  const register = readFileSync("src/components/pilotage/PilotageModulePage.tsx", "utf8");
+  assert.match(register, /formatP6Month\(key \+ '-01', \{locale\}\)/);
+  assert.match(register, /columnLabels: \{month: copy\.period, key: copy\.periodKey\}/);
+  assert.match(register, /<YAxis tickFormatter=\{value => measurement\.format\(value\)\}/);
+  assert.match(register, /<Tooltip formatter=\{value => typeof value === 'number' \? measurement\.format\(value\)/);
 });
