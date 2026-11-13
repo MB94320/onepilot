@@ -38,6 +38,7 @@ import {pilotageProjectRegisterHref} from '@/lib/pilotage/projectScope';
 import {financeBillingCollectionsRecordHref,financeCollectionsBillingRecordHref} from '@/lib/finance/billingCollectionsNavigation';
 import {financeValuationProjectHref} from '@/lib/finance/valuationProjectNavigation';
 import {financeValuationCopy} from '@/components/finance/financeValuationCopy';
+import {financeMeasuredDraftPatch,financeMeasuredDraftValue,type FinancePeriodMeasuredField} from '@/lib/finance/financePeriodMeasuredPatch';
 
 type FinanceProject = Tables<"project_projects"> & { title?: string | null };
 type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
@@ -231,7 +232,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const [expenseSaveNeedsReview, setExpenseSaveNeedsReview] = useState(false);
   const editingExpense = useRef<{ id: string; organizationId: string; updatedAt: string; items: ReadonlyMap<string, string> } | null>(null);
   const [formBaseline, setFormBaseline] = useState("");
-  const editingPeriod = useRef<{id:string;organizationId:string;projectId:string;periodStart:string;updatedAt:string} | null>(null);
+  const editingPeriod = useRef<{id:string;organizationId:string;projectId:string;periodStart:string;updatedAt:string;amounts:Partial<Record<FinancePeriodMeasuredField,unknown>>;forecastToComplete:string} | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const tableRef = useRef<HTMLElement | null>(null);
@@ -352,8 +353,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   function editFinance(row?: FinancialPeriod) {
     if(!canWrite)return;
     const project = row ? projectMap.get(row.project_id) : focusedProject ?? projects[0];
-    const draft = { id: row?.id, project_id: row?.project_id || project?.id || "", period: monthKey(row?.period_start) || new Date().toISOString().slice(0, 7), baseline_budget: String(row?.baseline_budget ?? project?.baseline_budget ?? project?.ordered_budget ?? project?.budget_amount ?? 0), production_amount: String(row?.production_amount ?? 0), actual_cost: String(row?.actual_cost ?? 0), purchase_amount: String(row?.purchase_amount ?? 0), expense_amount: String(row?.expense_amount ?? 0), forecast_production_amount: String(row?.forecast_production_amount ?? 0), forecast_cost_amount: String(row?.forecast_cost_amount ?? 0), forecast_to_complete: row?String(row.forecast_to_complete ?? ""):"", invoiced_amount: String(row?.invoiced_amount ?? 0), collected_amount: String(row?.collected_amount ?? 0), forecast_invoice_amount: String(row?.forecast_invoice_amount ?? 0), payment_terms_days: String(row?.payment_terms_days ?? 30), invoice_reference: row?.invoice_reference || "", invoice_date: row?.invoice_date || "", invoice_due_date: row?.invoice_due_date || "", collection_status: row?.collection_status || "not_due", next_reminder_date: row?.next_reminder_date || "", collection_owner_name: row?.collection_owner_name || "", comment: row?.comment || row?.dispute_reason || "" };
-    editingPeriod.current = row ? {id:row.id, organizationId:row.organization_id, projectId:row.project_id, periodStart:row.period_start, updatedAt:row.updated_at} : null;
+    const amountDraft=(value:unknown)=>financeMeasuredDraftValue(row?value:value??0);
+    const draft = { id: row?.id, project_id: row?.project_id || project?.id || "", period: monthKey(row?.period_start) || new Date().toISOString().slice(0, 7), baseline_budget: amountDraft(row?row.baseline_budget:project?.baseline_budget ?? project?.ordered_budget ?? project?.budget_amount), production_amount: amountDraft(row?.production_amount), actual_cost: amountDraft(row?.actual_cost), purchase_amount: amountDraft(row?.purchase_amount), expense_amount: amountDraft(row?.expense_amount), forecast_production_amount: amountDraft(row?.forecast_production_amount), forecast_cost_amount: amountDraft(row?.forecast_cost_amount), forecast_to_complete: row?String(row.forecast_to_complete ?? ""):"", invoiced_amount: amountDraft(row?.invoiced_amount), collected_amount: amountDraft(row?.collected_amount), forecast_invoice_amount: amountDraft(row?.forecast_invoice_amount), payment_terms_days: String(row?.payment_terms_days ?? 30), invoice_reference: row?.invoice_reference || "", invoice_date: row?.invoice_date || "", invoice_due_date: row?.invoice_due_date || "", collection_status: row?.collection_status || "not_due", next_reminder_date: row?.next_reminder_date || "", collection_owner_name: row?.collection_owner_name || "", comment: row?.comment || row?.dispute_reason || "" };
+    editingPeriod.current = row ? {id:row.id, organizationId:row.organization_id, projectId:row.project_id, periodStart:row.period_start, updatedAt:row.updated_at, amounts:draft, forecastToComplete:draft.forecast_to_complete} : null;
     setFormBaseline(JSON.stringify(draft));
     setFinanceForm(draft);
     setSaveError("");
@@ -390,15 +392,19 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     const original = editingPeriod.current;
     if (!projectId || (!original && !projectMap.has(projectId)) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return setSaveError(localizedRegister?collectionsCopy.errors.required:"Le projet et le mois sont obligatoires.");
     const forecastToComplete=p6MeasuredNumber(financeForm.forecast_to_complete);
-    if(forecastToComplete===null||forecastToComplete<0)return setSaveError(localizedRegister?collectionsCopy.errors.etc:"Le reste à dépenser (ETC) est obligatoire et ne peut pas être négatif, y compris lorsqu’il vaut zéro.");
+    if((!original||original.forecastToComplete!==financeForm.forecast_to_complete)&&(forecastToComplete===null||forecastToComplete<0))return setSaveError(localizedRegister?collectionsCopy.errors.etc:"Le reste à dépenser (ETC) est obligatoire et ne peut pas être négatif, y compris lorsqu’il vaut zéro.");
     if (original && (original.organizationId !== organizationId || original.projectId !== projectId || monthKey(original.periodStart) !== period || !original.updatedAt)) {
       return setSaveError(localizedRegister?collectionsCopy.errors.immutable:"Le projet et la période d’une ligne existante sont fixes. Rouvrez la ligne pour continuer.");
     }
     if (!original && financialMonthAlreadyRegistered(data.periods,projectId,period)) {
       return setSaveError(localizedRegister?collectionsCopy.errors.duplicate:"Une période existe déjà pour ce projet et ce mois. Ouvrez-la depuis le registre.");
     }
+    const {patch:measuredAmounts,invalid}=financeMeasuredDraftPatch(financeForm,original?.amounts);
+    if(invalid)return setSaveError(language==='EN'
+      ?'Enter a valid amount for each changed financial measure. Use zero only when it is measured.'
+      :'Renseignez un montant valide pour chaque mesure financière modifiée. Saisissez zéro uniquement si cette valeur est mesurée.');
     setSaving(true); setSaveError("");
-    const values = { baseline_budget: num(financeForm.baseline_budget), production_amount: num(financeForm.production_amount), earned_value: num(financeForm.production_amount), actual_cost: num(financeForm.actual_cost), purchase_amount: num(financeForm.purchase_amount), expense_amount: num(financeForm.expense_amount), forecast_production_amount: num(financeForm.forecast_production_amount), forecast_cost_amount: num(financeForm.forecast_cost_amount), forecast_to_complete:forecastToComplete, invoiced_amount: num(financeForm.invoiced_amount), collected_amount: num(financeForm.collected_amount), forecast_invoice_amount: num(financeForm.forecast_invoice_amount), payment_terms_days: num(financeForm.payment_terms_days), invoice_reference: financeForm.invoice_reference || null, invoice_date: financeForm.invoice_date || null, invoice_due_date: financeForm.invoice_due_date || null, collection_status: financeForm.collection_status, next_reminder_date: financeForm.next_reminder_date || null, collection_owner_name: financeForm.collection_owner_name || null, dispute_reason: financeForm.comment || null, comment: financeForm.comment || null };
+    const values = { ...measuredAmounts, ...(!original&&measuredAmounts.production_amount!==undefined?{earned_value:measuredAmounts.production_amount}:{}), ...(!original||original.forecastToComplete!==financeForm.forecast_to_complete?{forecast_to_complete:forecastToComplete}:{}), payment_terms_days: num(financeForm.payment_terms_days), invoice_reference: financeForm.invoice_reference || null, invoice_date: financeForm.invoice_date || null, invoice_due_date: financeForm.invoice_due_date || null, collection_status: financeForm.collection_status, next_reminder_date: financeForm.next_reminder_date || null, collection_owner_name: financeForm.collection_owner_name || null, dispute_reason: financeForm.comment || null, comment: financeForm.comment || null };
     try {
       if(!await readFinanceWrite(organizationId)) { setSaveError(localizedRegister?collectionsCopy.errors.revoked:"Vous n’avez plus le droit d’enregistrer cette période."); return; }
       const table = supabase.from("project_financial_periods");
