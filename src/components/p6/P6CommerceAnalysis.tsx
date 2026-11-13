@@ -13,6 +13,8 @@ import {getP6CommerceAnalysisCopy,p6CommerceAnalysisStage} from '@/lib/p6-ui/com
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 import {formatP6Currency,formatP6Date,formatP6Percent,formatP6Month,formatP6Number} from '@/lib/p6-ui/formatters';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
+import {getP6GeographyCopy} from '@/lib/p6-ui/geographyCopy';
+import {p6CountryLabel,p6GeographicValueState,resolveP6Country} from '@/lib/p6-ui/worldGeography';
 type Metrics=ReturnType<typeof commerceMetrics>;
 function AnalysisChart({title,description,data,nameKey,valueKey,label,unit,canExport}:{title:string;description:string;data:Record<string,string|number>[];nameKey:string;valueKey:string;label:string;unit:'currency'|'count';canExport:boolean}){
  const language=useP6SelectorLanguage(),locale=language==='EN'?'en':'fr',copy=getP6CommerceAnalysisCopy(language);
@@ -47,11 +49,28 @@ export function P6CommerceCharts({metrics,canExport,leading}:{metrics:Metrics;ca
 
 export function P6CommerceAnalysis({metrics,scopeLabel,partialSource=false,canExport}:{metrics:Metrics;scopeLabel?:string;partialSource?:boolean;canExport:boolean}){
  const language=useP6SelectorLanguage(),locale=language==='EN'?'en':'fr',copy=getP6CommerceAnalysisCopy(language);
+ const geographyCopy=getP6GeographyCopy(language);
  const number=(value:number)=>formatP6Number(value,{locale});
+ const amount=(value:number|null|undefined)=>formatP6Currency(value,{locale,fallback:geographyCopy.unavailable});
+ const measurementStatus=(row:Metrics['geography'][number])=>{
+  const state=p6GeographicValueState({value:row.amount,knownValue:row.knownAmount});
+  return state==='partial'?geographyCopy.partial:state==='unavailable'?geographyCopy.unavailable:row.amount===0?geographyCopy.measuredZero:geographyCopy.measured;
+ };
  return <section aria-label={copy.geography} className="space-y-4">
   <P6CommerceChoropleth measures={metrics.geography} scopeLabel={scopeLabel} unlocated={metrics.unlocated} partialSource={partialSource} canExport={canExport}/>
-  <p className="text-xs">{number(metrics.unlocated)} {copy.unlocated}</p>
-  <details data-p6-geography-table className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900"><summary className="cursor-pointer text-sm font-semibold">{copy.geography} · {number(metrics.geography.length)}</summary><div className="mt-3"><P6DataTable label={copy.geography} rows={metrics.geography} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-geography" exportConfig={{fileName:'p6one-geographie-pipeline'}} emptyTitle={copy.noGeography} emptyDescription={copy.geographyHelp} columns={[{key:'country',label:copy.country,value:r=>r.country,filter:{kind:'text'}},{key:'region',label:copy.region,value:r=>r.region==='Région non renseignée'?copy.noRegion:r.region,filter:{kind:'text'}},{key:'count',label:copy.opportunities,value:r=>r.count},{key:'amount',label:copy.pipeline,value:r=>r.amount,render:r=>formatP6Currency(r.amount,{locale})}]}/></div></details>
+  <p className="text-xs">{geographyCopy.coverage} · {number(metrics.unlocated)} {geographyCopy.unmatched}</p>
+  <details data-p6-geography-table className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+   <summary className="cursor-pointer text-sm font-semibold">{copy.geography} · {number(metrics.geography.length)}</summary>
+   <div className="mt-3"><P6DataTable label={copy.geography} rows={metrics.geography} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-geography"
+    exportConfig={{fileName:language==='EN'?'p6one-geographic-pipeline':'p6one-geographie-pipeline'}} emptyTitle={copy.noGeography} emptyDescription={copy.geographyHelp} columns={[
+     {key:'country',label:copy.country,value:r=>{const country=resolveP6Country(r.country);return country?p6CountryLabel(country,language):r.country;},filter:{kind:'text'}},
+     {key:'region',label:copy.region,value:r=>r.region==='Région non renseignée'?copy.noRegion:r.region,filter:{kind:'text'}},
+     {key:'count',label:copy.opportunities,value:r=>r.count},
+     {key:'amount',label:copy.pipeline,value:r=>r.amount,render:r=>amount(r.amount)},
+     {key:'measurement',label:geographyCopy.status,value:measurementStatus},
+     {key:'knownAmount',label:geographyCopy.knownSubtotal,value:r=>r.amount===null?r.knownAmount??null:null,render:r=>r.amount===null&&r.knownAmount!==undefined?amount(r.knownAmount):'—'},
+    ]}/></div>
+  </details>
  </section>;
 }
 

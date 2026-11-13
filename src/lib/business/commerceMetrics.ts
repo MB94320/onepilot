@@ -1,3 +1,5 @@
+import {resolveP6Country} from '../p6-ui/worldGeography.ts';
+
 export type CommercialOpportunityMetric={id:string;title:string;stage:string;commercial_outcome?:string|null;status:string;third_party_id:string|null;estimated_revenue:number|string|null;estimated_cost?:number|string|null;currency?:string;probability_percent:number|null;target_date:string|null;created_at:string};
 export type CommercialOrganizationMetric={id:string;legal_name:string;roles:string[];address:Record<string,unknown>|null;status:string};
 // Canonical LOT1 fixtures use French stages; new commands use registry English keys.
@@ -26,7 +28,22 @@ export function commerceMetrics(opportunities:readonly CommercialOpportunityMetr
  for(const row of rows)if(/^\d{4}-\d{2}-\d{2}/.test(row.created_at)){const month=row.created_at.slice(0,7),item=trend.get(month)??{month,volume:0,amount:0};item.volume++;item.amount+=value(row)??0;trend.set(month,item);}
  const locations=new Map(organizations.map(row=>[row.id,row.address]));
  const geography=new Map<string,{id:string;country:string;region:string;count:number;amount:number|null;knownAmount?:number}>();let unlocated=0;
- for(const row of open){const address=row.third_party_id?locations.get(row.third_party_id):null;const country=typeof address?.country_code==='string'?address.country_code.trim().toUpperCase():typeof address?.country==='string'?address.country.trim().toUpperCase():'';const region=typeof address?.region==='string'?address.region.trim():'';if(!country){unlocated++;continue;}const id=country+'|'+region,item=geography.get(id)??{id,country,region:region||'Région non renseignée',count:0,amount:0};const revenue=value(row);const previous=item.count>0?item.amount??item.knownAmount:undefined;item.count++;item.amount=item.amount===null||revenue===null?null:item.amount+revenue;if(item.amount===null&&(previous!==undefined||revenue!==null))item.knownAmount=(previous??0)+(revenue??0);geography.set(id,item);}
+ for(const row of open){
+  const address=row.third_party_id?locations.get(row.third_party_id):null;
+  const countryCode=typeof address?.country_code==='string'?address.country_code:null;
+  const countryName=typeof address?.country==='string'?address.country:null;
+  const country=(resolveP6Country(countryCode)??resolveP6Country(countryName))?.alpha2;
+  if(!country){unlocated++;continue;}
+  const region=typeof address?.region==='string'?address.region.trim():'';
+  const id=country+'|'+region;
+  const item=geography.get(id)??{id,country,region:region||'Région non renseignée',count:0,amount:0};
+  const revenue=value(row);
+  const previous=item.count>0?item.amount??item.knownAmount:undefined;
+  item.count++;
+  item.amount=item.amount===null||revenue===null?null:item.amount+revenue;
+  if(item.amount===null&&(previous!==undefined||revenue!==null))item.knownAmount=(previous??0)+(revenue??0);
+  geography.set(id,item);
+ }
  const margins=rows.flatMap(row=>{const sale=value(row),cost=row.estimated_cost==null?null:Number(row.estimated_cost);return sale!==null&&sale>0&&cost!==null&&Number.isFinite(cost)&&cost>=0?[{id:row.id,title:row.title,stage:commercialStageLabel(row.stage),sale,cost,margin:sale-cost,marginPercent:(sale-cost)/sale*100}]:[];});
  const closedAmounts=[{stage:'Gagnées',volume:won,amount:rows.filter(r=>commercialOutcome(r)==='won').reduce((sum,r)=>sum+(value(r)??0),0)},{stage:'Perdues',volume:lost,amount:rows.filter(r=>commercialOutcome(r)==='lost').reduce((sum,r)=>sum+(value(r)??0),0)}];
  const orderedStages=['discovery','qualification','proposal','negotiation'];
