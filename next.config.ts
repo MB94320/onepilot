@@ -11,7 +11,14 @@ const nextConfig = (phase: string): NextConfig => ({
     ? { distDir: ".next-business-final" }
     : process.env.P6ONE_LOCAL_QA === "1" ? { distDir: ".next-business-qa" }
     : phase === PHASE_DEVELOPMENT_SERVER && process.env.P6ONE_FOUNDER_DEV === "1"
-    ? { distDir: ".next-founder-dev" } : {}),
+    ? {
+        distDir: ".next-founder-dev",
+        webpack(config) {
+          // The Windows Founder journal showed invalid blocks while restoring Webpack packs.
+          config.cache = { type: "memory" };
+          return config;
+        },
+      } : {}),
   // Local QA sessions stay separate from the real Founder session on localhost.
   allowedDevOrigins: ["127.0.0.1"],
 });
