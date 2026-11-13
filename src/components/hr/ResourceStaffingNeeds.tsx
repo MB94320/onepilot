@@ -18,10 +18,11 @@ import {hrInputClassName,hrSelectClassName} from './HrReferenceUi';
 import {staffingQuantityStep} from '@/lib/hr/resourceStaffing';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {staffingNeedHref,staffingRecordId,staffingRecordUnavailable} from '@/lib/hr/staffingRecordNavigation';
 import {staffingNeedCopy} from '@/lib/hr/staffingNeedCopy';
-import {staffingNeedsSkillScope} from '@/lib/hr/staffingSkillNavigation';
+import {staffingNeedsSkillScope,staffingSkillCatalogueHref} from '@/lib/hr/staffingSkillNavigation';
 type Need={id:string;project_id:string;code:string;title:string;description:string|null;requested_function_id:string|null;start_date:string;end_date:string;requested_hours:number;staffing_status:string;priority:string;decision_comment:string|null;updated_at:string};
 type NeedSkill={staffing_need_id:string;canonical_skill_id:string|null;skill_id:string|null;required_level:number};
 type Reference={id:string;name:string};
@@ -31,6 +32,7 @@ const db=createClient();
 const rows=<T,>(r:{data:unknown;error:unknown}):T[]=>{if(r.error||!Array.isArray(r.data)||r.data.length>=1000)throw Error('STAFFING_NEEDS_READ_INCOMPLETE');return r.data as T[];};
 export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,openCreateOnMount=false}:{orgId:string;organizationId:string;projectId?:string;onChanged:()=>void;openCreateOnMount?:boolean}){
  const cap=useResourceCapabilities();
+ const {active,allowedModules}=useP6Tenant();
  const language=useP6SelectorLanguage(),copy=staffingNeedCopy(language),locale=language==='EN'?'en':'fr';
  const statuses:Record<string,string>=copy.statuses,priorities:Record<string,string>=copy.priorities;
  const search=useSearchParams();
@@ -54,7 +56,9 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
   return {needs:rows<Need>(needs),links:rows<NeedSkill>(links.result),canonicalRequirementsAvailable:!links.historical,projects:rows<Project>(projects),functions:rows<Reference>(functions),skills};
  }});
  const data=query.data;
- const skillScope=staffingNeedsSkillScope(data?.needs??[],data?.links??[],data?.skills??[],workspace.staffingSkillId);
+ const skillScope=staffingNeedsSkillScope(data?.needs??[],data?.links??[],data?.skills??[],workspace.staffingSkillId,data?.canonicalRequirementsAvailable===true);
+ const skillCatalogueHref=skillScope.skill&&active?.id===organizationId&&allowedModules.includes('resources')
+  ?staffingSkillCatalogueHref(orgId,skillScope.skill.id):null;
  const activeSelection=selected===undefined&&requestedNeedId?skillScope.rows.find(row=>row.id.toLowerCase()===requestedNeedId):selected;
  const assignmentsHref=activeSelection?staffingNeedHref(orgId,activeSelection,'assignments',new URLSearchParams(search.toString())):null;
  const canWrite=cap.canWrite && data?.canonicalRequirementsAvailable===true;
@@ -67,8 +71,15 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
   {saved&&<p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.saved}</p>}
   {staffingRecordUnavailable(workspace.staffingNeedId,query.isSuccess,activeSelection)&&<P6EmptyState title={copy.recordUnavailable} description={copy.recordUnavailableDetail} action={<P6Button onClick={closeSelection}>{copy.back}</P6Button>}/>}
   {data?.canonicalRequirementsAvailable===false&&<P6CoverageNotice title={copy.requirementsCoverage} tone="warning">{copy.canonicalUnavailable}</P6CoverageNotice>}
-  {workspace.staffingSkillId&&query.isSuccess&&(skillScope.unavailable?<P6EmptyState title={copy.skillScopeUnavailable} description={copy.skillScopeUnavailableDetail} action={<P6Button onClick={()=>updateWorkspace({staffingSkillId:'',staffingNeedId:''})}>{copy.clearSkillScope}</P6Button>}/>:skillScope.skill&&<div className="flex flex-wrap items-center gap-3" role="status"><p className="text-sm">{copy.skillScope} · <strong>{skillScope.skill.name}</strong></p><P6Button onClick={()=>updateWorkspace({staffingSkillId:'',staffingNeedId:''})}>{copy.clearSkillScope}</P6Button></div>)}
-  <P6DataTable label={copy.register} rows={skillScope.rows} loading={query.isLoading} error={query.isError?copy.unavailable:undefined} onRetry={()=>void query.refetch()} canCopy={cap.canExport} canExport={cap.canExport} contextKey="rh-staffing-needs" emptyTitle={skillScope.skill?copy.noSkillNeeds:undefined} columns={[
+  {workspace.staffingSkillId&&query.isSuccess&&<div className="flex flex-wrap items-center gap-3">
+   <p role="status" className="text-sm">{skillScope.skill?<>{copy.skillScope} · <strong>{skillScope.skill.name}</strong></>:copy.skillScopeUnavailable}</p>
+   {skillCatalogueHref&&<Link className={goldenSecondaryButtonClassName} href={skillCatalogueHref}>{copy.openSkill}</Link>}
+   <P6Button onClick={()=>updateWorkspace({staffingSkillId:'',staffingNeedId:''})}>{copy.clearSkillScope}</P6Button>
+  </div>}
+  {workspace.staffingSkillId&&query.isSuccess&&skillScope.unavailable?<P6EmptyState
+   title={skillScope.skill?copy.skillScopeIncomplete:copy.skillScopeUnavailable}
+   description={skillScope.skill?copy.skillScopeIncompleteDetail:copy.skillScopeUnavailableDetail}/>
+  :<P6DataTable label={copy.register} rows={skillScope.rows} loading={query.isLoading} error={query.isError?copy.unavailable:undefined} onRetry={()=>void query.refetch()} canCopy={cap.canExport} canExport={cap.canExport} contextKey="rh-staffing-needs" emptyTitle={skillScope.skill?copy.noSkillNeeds:undefined} columns={[
    {key:'title',label:copy.name,value:r=>r.title,filter:{kind:'text'}},
    {key:'project',label:copy.project,value:r=>data?.projects.find(p=>p.id===r.project_id)?.name??copy.projectUnavailable,filter:{kind:'text'}},
    {key:'function',label:copy.role,value:r=>data?.functions.find(p=>p.id===r.requested_function_id)?.name??copy.missing},
@@ -77,7 +88,7 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
    {key:'status',label:copy.status,value:r=>statuses[r.staffing_status]??copy.unknown,render:r=><P6SemanticBadge semanticValue={r.staffing_status} label={statuses[r.staffing_status]??copy.unknown}/>},
    {key:'priority',label:copy.priority,value:r=>priorities[r.priority]??copy.unknown,secondary:true},
    {key:'requirements',label:copy.requirements,value:r=>data?.links.filter(l=>l.staffing_need_id===r.id).map(l=>`${data.skills.find(s=>s.id===l.canonical_skill_id)?.name??copy.historical} · ${copy.level} ${l.required_level}`).join(' ; ')||(data?.canonicalRequirementsAvailable===false?copy.canonicalUnavailable:copy.emptyRequirements),secondary:true},
-  ]} actions={r=><P6ActionMenu label={r.title} onView={()=>{setSelected(undefined);setReadOnly(true);updateWorkspace({staffingNeedId:r.id});}} onEdit={canWrite?()=>{setReadOnly(false);setSelected(r);updateWorkspace({staffingNeedId:r.id});}:undefined}/>}/>
+  ]} actions={r=><P6ActionMenu label={r.title} onView={()=>{setSelected(undefined);setReadOnly(true);updateWorkspace({staffingNeedId:r.id});}} onEdit={canWrite?()=>{setReadOnly(false);setSelected(r);updateWorkspace({staffingNeedId:r.id});}:undefined}/>}/>}
   {activeSelection===null&&!canWrite&&<p role="status">{createDisabledReason}</p>}
   {activeSelection!==undefined&&data&&(activeSelection!==null||canWrite)&&<NeedForm key={activeSelection?.id??'new'} organizationId={organizationId} initialProjectId={projectId} row={activeSelection} assignmentsHref={assignmentsHref} data={data} readOnly={readOnly||Boolean(requestedNeedId&&selected===undefined)||!canWrite} onClose={closeSelection} onSaved={async id=>{
     const refreshed=await query.refetch();

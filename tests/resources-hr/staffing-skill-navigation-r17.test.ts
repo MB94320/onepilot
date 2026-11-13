@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {staffingNeedsSkillScope,staffingSkillNeedsHref} from '../../src/lib/hr/staffingSkillNavigation.ts';
+import {staffingNeedsSkillScope,staffingSkillCatalogueHref,staffingSkillNeedsHref} from '../../src/lib/hr/staffingSkillNavigation.ts';
 
 const skillA='11111111-1111-4111-8111-111111111111';
 const skillB='22222222-2222-4222-8222-222222222222';
@@ -16,6 +16,18 @@ test('a canonical skill opens the active staffing need register with an exact UR
  assert.equal(url.searchParams.get('charge_view'),'needs');
  assert.equal(url.searchParams.get('staffingSkillId'),skillA);
  assert.equal(staffingSkillNeedsHref('asteria-industries','skill-name'),null);
+});
+
+test('a filtered staffing register returns to the exact skill in the same tenant catalogue',()=>{
+ const href=staffingSkillCatalogueHref('asteria-industries',skillA);
+ assert.ok(href);
+ const url=new URL(href,'https://p6one.test');
+ assert.equal(url.pathname,'/asteria-industries/rh/competences');
+ assert.equal(url.searchParams.get('tab'),'library');
+ assert.equal(url.searchParams.get('library_view'),'catalog');
+ assert.equal(url.searchParams.get('library_skill'),skillA);
+ assert.equal(staffingSkillCatalogueHref('asteria-industries','skill-name'),null);
+ assert.equal(staffingSkillCatalogueHref('',skillA),null);
 });
 
 test('need filtering follows canonical links and never a skill label',()=>{
@@ -40,12 +52,24 @@ test('forged or inaccessible skills expose no staffing need subset',()=>{
  assert.deepEqual(staffingNeedsSkillScope(needs,links,[],skillA),{skill:null,rows:[],unavailable:true});
 });
 
+test('missing canonical requirement coverage is distinct from a verified empty need set',()=>{
+ const needs=[{id:needA}];
+ const skills=[{id:skillA}];
+ const links=[{staffing_need_id:needA,canonical_skill_id:null}];
+ assert.deepEqual(staffingNeedsSkillScope(needs,links,skills,skillA,false),{skill:skills[0],rows:[],unavailable:true});
+ assert.deepEqual(staffingNeedsSkillScope(needs,links,skills,skillA,true),{skill:skills[0],rows:[],unavailable:false});
+ assert.deepEqual(staffingNeedsSkillScope(needs,links,skills,'',false),{skill:null,rows:needs,unavailable:false});
+});
+
 test('the skill action and staffing filter retain tenant and source gates',()=>{
  const library=readFileSync(new URL('../../src/components/hr/ResourceSkillLibraryWorkspace.tsx',import.meta.url),'utf8');
  const needs=readFileSync(new URL('../../src/components/hr/ResourceStaffingNeeds.tsx',import.meta.url),'utf8');
  assert.match(library,/requirementsAvailable&&active\?\.id===organizationId&&allowedModules\.includes\('resources'\)/);
  assert.match(library,/staffingSkillNeedsHref\(active\.slug\|\|active\.id,selected\.id\)/);
  assert.match(needs,/useWorkspaceQuery\(\{staffingNeedId:'',staffingSkillId:''\}\)/);
- assert.match(needs,/staffingNeedsSkillScope\(data\?\.needs\?\?\[\],data\?\.links\?\?\[\],data\?\.skills\?\?\[\],workspace\.staffingSkillId\)/);
+ assert.match(needs,/staffingNeedsSkillScope\(data\?\.needs\?\?\[\],data\?\.links\?\?\[\],data\?\.skills\?\?\[\],workspace\.staffingSkillId,data\?\.canonicalRequirementsAvailable===true\)/);
+ assert.match(needs,/skillScope\.skill&&active\?\.id===organizationId&&allowedModules\.includes\('resources'\)/);
+ assert.match(needs,/staffingSkillCatalogueHref\(orgId,skillScope\.skill\.id\)/);
+ assert.match(needs,/skillScope\.skill\?copy\.skillScopeIncomplete:copy\.skillScopeUnavailable/);
  assert.match(needs,/updateWorkspace\(\{staffingSkillId:'',staffingNeedId:''\}\)/);
 });
