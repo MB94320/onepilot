@@ -57,6 +57,7 @@ import {resourceComparableWorkload} from '@/lib/hr/resourceComparableWorkload';
 import {resourceAnalysisPeriod,resourceMoveCustomPeriod,resourcePeriodModes,type ResourcePeriodMode} from '@/lib/hr/resourceAnalysisPeriod';
 import {ResourceChartCard} from '@/components/hr/ResourceChartCard';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
+import {staffingScopeSelection,staffingViewSelection} from '@/lib/hr/staffingRecordNavigation';
 import { addDays } from "@/lib/projects/resourceWorkloadEngine";
 
 
@@ -203,7 +204,7 @@ const initialFilters: ScopeFilters = {
   granularity: "week",
 };
 
-const chargeWorkspaceDefaults={...initialFilters,tab:'overview',projectView:'table',offset:'0',periodMode:'legacy',periodFrom:'',periodTo:'',unit:'hours'};
+const chargeWorkspaceDefaults={...initialFilters,tab:'overview',projectView:'table',offset:'0',periodMode:'legacy',periodFrom:'',periodTo:'',unit:'hours',staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''};
 const chargeWorkspaceAliases={capacityState:'charge_capacity_source',search:'charge_search',clientId:'charge_client',projectId:'projectId',employeeId:'charge_resource',projectStatus:'charge_status',site:'charge_site',department:'charge_department',periodWeeks:'charge_horizon',granularity:'charge_scale',tab:'charge_view',projectView:'charge_project_view',offset:'charge_offset',periodMode:'charge_period',periodFrom:'charge_from',periodTo:'charge_to',unit:'charge_unit'};
 
 const selectClassName = goldenDatasetSelectClassName;
@@ -914,12 +915,15 @@ export default function StaffingCapacityPage({
   // A presentation-only URL change (legend, curve, workspace view) must not
   // invalidate all dated capacity calculations for the complete workforce.
   const filters=useMemo<ScopeFilters>(()=>({capacityState:workspace.capacityState==='known'?'known':workspace.capacityState==='unknown'?'unknown':'all',search:workspace.search,clientId:workspace.clientId,projectId:workspace.projectId,employeeId:workspace.employeeId,projectStatus:workspace.projectStatus,site:workspace.site,department:workspace.department,periodWeeks:['4','8','12','26','52'].includes(workspace.periodWeeks)?workspace.periodWeeks as PeriodValue:'12',granularity:['day','week','month','quarter','year'].includes(workspace.granularity)?workspace.granularity as WorkloadGranularity:'week'}),[workspace.capacityState,workspace.search,workspace.clientId,workspace.projectId,workspace.employeeId,workspace.projectStatus,workspace.site,workspace.department,workspace.periodWeeks,workspace.granularity]);
-  const setFilters=(next:ScopeFilters)=>setWorkspace(next);
   const activeTab=(['overview','employees','projects','skills','alerts','assignments','needs'].includes(workspace.tab)?workspace.tab:'overview') as StaffingTab;
   const resourceCapabilities=useResourceCapabilities();
   const [createRequest,setCreateRequest]=useState<"needs"|"assignments"|null>(null);
-  const setActiveTab=(tab:StaffingTab)=>{setCreateRequest(null);setWorkspace({tab});};
-  const requestCreate=(tab:"needs"|"assignments")=>{setCreateRequest(tab);setWorkspace({tab});};
+  const setFilters=(next:ScopeFilters)=>{
+    if(next.projectId!==filters.projectId||next.employeeId!==filters.employeeId)setCreateRequest(null);
+    setWorkspace({...next,...staffingScopeSelection(filters,next)});
+  };
+  const setActiveTab=(tab:StaffingTab)=>{setCreateRequest(null);setWorkspace({tab,...staffingViewSelection(activeTab,tab,workspace.staffingNeedScope)});};
+  const requestCreate=(tab:"needs"|"assignments")=>{setCreateRequest(tab);setWorkspace({tab,...staffingViewSelection(activeTab,tab,'')});};
 
   const rawOffset=Number(workspace.offset);
   const periodOffset=Number.isInteger(rawOffset)&&Math.abs(rawOffset)<=52?rawOffset:0;
@@ -1488,9 +1492,9 @@ export default function StaffingCapacityPage({
       {consolidatedOpen&&<P6Drawer title="Staffing · données consolidées" subtitle="Sources Ressources, Projets et compétences ; le périmètre et les unités sont conservés." onClose={()=>setConsolidatedOpen(false)} size="xl" expandable><ResourceDataTable<ExportRow & {id:string}> label="Données consolidées Staffing" rows={exportRows.map((row,index)=>({...row,id:row.type+'-'+index}))} columns={exportColumns.map(column=>({...column,value:row=>{const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:`staffing_capacite_${data.organization.slug}`,sheetName:"Staffing capacité",columns:exportColumns}} contextKey="rh-staffing-consolidated"/></P6Drawer>}
 
       {data.sourceNotices.map(notice => <p key={notice} role="status" className="rounded-lg border border-amber-300 p-3 text-sm text-amber-800 dark:border-amber-900 dark:text-amber-200">{notice}</p>)}
-      {activeTab==='needs'&&<ResourceStaffingNeeds openCreateOnMount={createRequest==="needs"} orgId={orgId} organizationId={data.organization.id} projectId={filters.projectId} onChanged={()=>void refetchStaffing()}/>}
+      {activeTab==='needs'&&<ResourceStaffingNeeds key={filters.projectId} openCreateOnMount={createRequest==="needs"} orgId={orgId} organizationId={data.organization.id} projectId={filters.projectId} onChanged={()=>void refetchStaffing()}/>}
 
-      {activeTab==='assignments'&&<ResourceStaffingAssignments openCreateOnMount={createRequest==="assignments"} orgId={orgId} organizationId={data.organization.id} employeeId={filters.employeeId} projectId={filters.projectId} onChanged={()=>void refetchStaffing()}/>}
+      {activeTab==='assignments'&&<ResourceStaffingAssignments key={`${filters.projectId}/${filters.employeeId}`} openCreateOnMount={createRequest==="assignments"} orgId={orgId} organizationId={data.organization.id} employeeId={filters.employeeId} projectId={filters.projectId} onChanged={()=>void refetchStaffing()}/>}
       {activeTab === "overview" && (
         <div className="space-y-5">
           <CanonicalWorkloadChartPanel projectScoped={projectScope!==null}

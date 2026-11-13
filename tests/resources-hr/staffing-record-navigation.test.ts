@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {staffingNeedHref,staffingRecordId,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
+import {staffingNeedHref,staffingRecordId,staffingScopeSelection,staffingViewSelection,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
 
 const id='7414c12d-a00e-4450-821f-7f09455b868e';
 const projectId='02d20988-fdcc-457a-9b75-7a564d143ce9';
@@ -43,6 +43,20 @@ test('scoped assignments require a canonical need visible in the same project',(
  assert.equal(visibleStaffingNeed([need],id,null),undefined);
 });
 
+test('switching to the needs view restores the contextual need and closes the assignment',()=>{
+ assert.deepEqual(staffingViewSelection('assignments','needs',id),{staffingNeedId:id,staffingNeedScope:'',staffingAssignmentId:''});
+ assert.deepEqual(staffingViewSelection('assignments','employees',id),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''});
+ assert.deepEqual(staffingViewSelection('assignments','needs','not-an-id'),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''});
+ assert.deepEqual(staffingViewSelection('assignments','assignments',id),{});
+});
+
+test('a different project invalidates all records while a different employee clears only the assignment',()=>{
+ const current={projectId,employeeId:'all'};
+ assert.deepEqual(staffingScopeSelection(current,{...current,projectId:'all'}),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''});
+ assert.deepEqual(staffingScopeSelection(current,{...current,employeeId:id}),{staffingAssignmentId:''});
+ assert.deepEqual(staffingScopeSelection(current,current),{});
+});
+
 test('the mounted staffing need register restores and clears its tenant-scoped record',()=>{
  const page=read('src/app/[orgId]/(protected)/rh/charge/page.tsx');
  const source=read('src/components/hr/ResourceStaffingNeeds.tsx');
@@ -59,6 +73,8 @@ test('the mounted assignment register restores the same canonical assignment wit
  const page=read('src/app/[orgId]/(protected)/rh/charge/page.tsx');
  const source=read('src/components/hr/ResourceStaffingAssignments.tsx');
  assert.match(page,/activeTab==='assignments'&&<ResourceStaffingAssignments/);
+ assert.match(page,/staffingScopeSelection\(filters,next\)/);
+ assert.match(page,/staffingViewSelection\(activeTab,tab,workspace\.staffingNeedScope\)/);
  assert.match(source,/project_staffing_assignments'\)\.select\('\*'\)\.eq\('organization_id',organizationId\)/);
  assert.match(source,/useWorkspaceQuery\(\{staffingAssignmentId:'',staffingNeedScope:''\}\)/);
  assert.match(source,/assignments\.eq\('staffing_need_id',needScopeId\)/);

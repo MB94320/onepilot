@@ -5,6 +5,17 @@ export function staffingRecordId(value:unknown){
 }
 
 type StaffingNeedReference={id:string;project_id:string};
+const emptyStaffingSelection={staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''};
+
+export function staffingScopeSelection(previous:{projectId:string;employeeId:string},next:{projectId:string;employeeId:string}){
+ if(previous.projectId!==next.projectId)return emptyStaffingSelection;
+ return previous.employeeId!==next.employeeId?{staffingAssignmentId:''}:{};
+}
+
+export function staffingViewSelection(currentView:string,nextView:string,needScope:string){
+ if(currentView===nextView)return {};
+ return {...emptyStaffingSelection,staffingNeedId:currentView==='assignments'&&nextView==='needs'?staffingRecordId(needScope)??'':''};
+}
 
 export function staffingNeedHref(orgId:string,need:StaffingNeedReference,view:'needs'|'assignments'|'employees',search:URLSearchParams){
  const needId=staffingRecordId(need.id);
