@@ -94,8 +94,10 @@ test('Project PDF action is confined to the populated portfolio scope and its ex
   assert.doesNotMatch(read('src/components/projects/ProjectDetailPage.tsx'), /<OnepilotPdfButton/);
   assert.doesNotMatch(read('src/components/golden/GoldenProjectPage.tsx'), /<OnepilotPdfButton/);
 });
-test('strict planning only presents an edit control when its callback exists', () => {
-  assert.match(read('src/components/projects/ProjectGanttBoard.tsx'), /view === "tasks" && onEditTask \? <P6Button/);
+test('strict planning requires a task callback and prioritizes consultation when available', () => {
+  const gantt=read('src/components/projects/ProjectGanttBoard.tsx');
+  assert.match(gantt, /const openTask=onViewTask\?\?onEditTask/);
+  assert.match(gantt, /view === "tasks" && openTask \? <P6Button/);
 });
 
 test('canonical table roles also apply in portaled editable grids', () => {

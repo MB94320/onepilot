@@ -5,6 +5,7 @@ import { formatP6Metric } from "@/lib/p6-ui/formatters";
 import { goldenSectionTitleClassName } from "@/components/golden/GoldenPage";
 
 import { useEffect, useId, useMemo, useRef } from "react";
+import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {
   CalendarDays,
@@ -271,6 +272,7 @@ export default function ProjectGanttBoard({
 }: ProjectGanttBoardProps) {
   const [context,updateContext]=useWorkspaceQuery({ganttScale:'week',ganttView:'tasks',ganttDetails:'yes',ganttCritical:'no'});
   const openTask=onViewTask??onEditTask;
+  const english = useP6SelectorLanguage() === "EN";
   const scale:Scale=(['day','week','month','quarter','year'] as const).find(value=>value===context.ganttScale)??'week';
   const view:View=context.ganttView==='projects'?'projects':'tasks';
   const details=context.ganttDetails!=='no',criticalMode=context.ganttCritical==='yes';
@@ -296,6 +298,10 @@ export default function ProjectGanttBoard({
         ),
     [calculated, employeeMap, tasks],
   );
+  const undated = useMemo(() => {
+    const plotted = new Set(normalized.map(task => task.id));
+    return tasks.filter(task => text(task.id) && !plotted.has(text(task.id)));
+  }, [normalized, tasks]);
   const items = useMemo(() => {
     const parentIds=new Set(tasks.map(t=>String(t.parent_task_id??"")));
     const scoped = view==="tasks"?normalized:normalized.filter(t=>!parentIds.has(t.id));
@@ -883,12 +889,28 @@ export default function ProjectGanttBoard({
             )}
             {!items.length && (
               <p className="p-10 text-center text-sm font-semibold text-slate-500">
-                Aucune tâche datée à afficher.
+                {english ? "No dated task to display." : "Aucune tâche datée à afficher."}
               </p>
             )}
           </div>
         </div>
       </div>
+      {view === "tasks" && undated.length > 0 && (
+        <details className="border-t border-[var(--p6-table-border)] px-4 py-3">
+          <summary className="cursor-pointer text-sm font-semibold">
+            {english ? "Tasks without a schedule" : "Tâches sans dates"} · {undated.length}
+          </summary>
+          <ul className="mt-2 max-h-64 divide-y divide-[var(--p6-table-border)] overflow-y-auto">
+            {undated.map(task => {
+              const label = [task.code || task.wbs_code, task.name || task.title].filter(Boolean).join(" · ")
+                || (english ? "Unnamed task" : "Tâche sans intitulé");
+              return <li key={text(task.id)} className="py-1 text-sm">
+                {openTask ? <P6Button variant="ghost" onClick={() => openTask(task)}>{label}</P6Button> : label}
+              </li>;
+            })}
+          </ul>
+        </details>
+      )}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[var(--p6-table-border)] px-4 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">
         <span className="inline-flex items-center gap-1.5">
           <i className="h-2.5 w-5 rounded bg-indigo-200" />
@@ -910,9 +932,11 @@ export default function ProjectGanttBoard({
           <i className="h-3 w-3 rotate-45 bg-emerald-500" />
           Jalon
         </span>
-        <span className="ml-auto">
-          Double-cliquer une tâche pour la modifier
-        </span>
+        {openTask && view === "tasks" && <span className="ml-auto">
+          {onViewTask
+            ? (english ? "Select a task to view its details" : "Sélectionnez une tâche pour consulter sa fiche")
+            : (english ? "Select a task to edit it" : "Sélectionnez une tâche pour la modifier")}
+        </span>}
       </div>
     </section>
   );

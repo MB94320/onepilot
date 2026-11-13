@@ -84,3 +84,13 @@ test('Project 360 opens a scoped Gantt task in READ and restores planning on clo
  assert.match(gantt,/const openTask=onViewTask\?\?onEditTask/);
  assert.match(gantt,/onClick=\{\(\) => openTask\(item.source\)\}/);
 });
+
+
+test('Gantt lists unscheduled tasks outside the timeline with the same consult action',()=>{
+ const gantt=readFileSync('src/components/projects/ProjectGanttBoard.tsx','utf8');
+ assert.match(gantt,/const plotted = new Set\(normalized\.map\(task => task\.id\)\)/);
+ assert.match(gantt,/!plotted\.has\(text\(task\.id\)\)/);
+ assert.match(gantt,/undated\.map\(task =>[\s\S]*?onClick=\{\(\) => openTask\(task\)\}/);
+ assert.match(gantt,/Select a task to view its details/);
+ assert.doesNotMatch(gantt,/Double-cliquer une tâche pour la modifier/);
+});
