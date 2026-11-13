@@ -6,7 +6,10 @@ import { Boxes, KeyRound, LockKeyhole, PauseCircle, RotateCcw, ShieldCheck, User
 import { goldenInputClassName } from "@/components/golden/GoldenPage";
 import { P6ActionMenu, P6Button, P6Modal } from "@/components/p6/P6Primitives";
 import { P6ReasonField } from "@/components/p6/P6ReasonField";
+import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
 import { validAuditReason as reasonValid } from "@/lib/p6-ui/reason";
+import { adminInvitationCopy, invitationCommandError, invitationValueLabel } from "@/lib/admin/adminInvitationWorkspaceCopy";
+import { domainLabel } from "@/lib/p6-ui/domainLabels";
 import type { AdminContext } from "@/lib/admin/adminContext";
 import type { AdminCommand } from "@/lib/admin/adminCommand";
 import type { AdminProductOptions, AdminRow } from "@/lib/server/admin/readModelCore";
@@ -15,10 +18,13 @@ type Membership=AdminProductOptions["accounts"][number]["memberships"][number];
 type Operation=AdminCommand|null;
 
 function endpoint(context:AdminContext){return context.scope === "platform" ? "/api/platform/admin/commands" : `/api/organizations/${encodeURIComponent(context.tenantReference!)}/admin/commands`;}
+class AdminCommandError extends Error {
+ constructor(readonly code:unknown,message:string){super(message);}
+}
 async function runCommand(context:AdminContext,input:{action:AdminCommand;targetId:string;tenantId:string;reason:string;payload:Record<string,unknown>}){
  const response=await fetch(endpoint(context),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
- const result=await response.json() as {verified?:boolean;message?:string;result?:Record<string,unknown>};
- if(!response.ok || !result.verified)throw new Error(result.message ?? "La seconde lecture n’a pas confirmé l’action.");
+ const result=await response.json() as {verified?:boolean;error?:unknown;message?:string;result?:Record<string,unknown>};
+ if(!response.ok || !result.verified)throw new AdminCommandError(result.error,result.message ?? "La seconde lecture n’a pas confirmé l’action.");
  return result;
 }
 
@@ -86,26 +92,43 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
 
 export function AdminInvitationCreateAction({context,options}:{context:AdminContext;options:AdminProductOptions}){
  const router=useRouter();const firstTenant=context.activeTenantId ?? options.organizations[0]?.id ?? "";
- const [open,setOpen]=useState(false);const [tenantId,setTenantId]=useState(firstTenant);const [email,setEmail]=useState("");const [firstName,setFirstName]=useState("");const [lastName,setLastName]=useState("");const [role,setRole]=useState("member");const [modules,setModules]=useState<string[]>(["profile"]);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
- async function submit(){setLoading(true);setError("");try{await runCommand(context,{action:"create_invitation",targetId:crypto.randomUUID(),tenantId,reason,payload:{email:email.trim().toLowerCase(),first_name:firstName.trim(),last_name:lastName.trim(),role,module_keys:modules}});setOpen(false);setNotice("Invitation préparée : prête à envoyer. Aucun e-mail n’a été envoyé car le service d’envoi n’est pas configuré.");router.refresh();}catch(cause){setError(cause instanceof Error?cause.message:"Le service est indisponible.");}finally{setLoading(false);}}
- const valid=Boolean(tenantId)&&/^\S+@\S+\.\S+$/.test(email)&&reasonValid(reason);
- return <div className="flex flex-wrap items-center gap-2"><P6Button variant="primary" onClick={()=>{setOpen(true);setError("");}}>Préparer une invitation</P6Button><span className="text-xs text-slate-600 dark:text-slate-300">Service d’envoi non configuré : aucun état Envoyé ne sera simulé.</span>{notice&&<span role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{notice}</span>}
-  <P6Modal title="Préparer une invitation" open={open} onClose={()=>setOpen(false)} loading={loading} onConfirm={valid?submit:undefined}>
-   <label className="block text-sm">Organisation<select className={goldenInputClassName} value={tenantId} disabled={context.scope==="tenant"} onChange={event=>setTenantId(event.target.value)}>{options.organizations.map(org=><option key={org.id} value={org.id}>{org.name}</option>)}</select></label>
-   <label className="block text-sm">Adresse e-mail<input type="email" autoComplete="off" className={goldenInputClassName} value={email} onChange={event=>setEmail(event.target.value)}/></label>
-   <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">Prénom<input className={goldenInputClassName} value={firstName} maxLength={100} onChange={event=>setFirstName(event.target.value)}/></label><label className="block text-sm">Nom<input className={goldenInputClassName} value={lastName} maxLength={100} onChange={event=>setLastName(event.target.value)}/></label></div>
-   <label className="block text-sm">Rôle<select className={goldenInputClassName} value={role} onChange={event=>setRole(event.target.value)}>{context.authoritySource!=="tenant_admin"&&<option value="admin">Tenant Admin</option>}<option value="manager">Manager</option><option value="member">Member</option></select></label>
-   <fieldset className="space-y-2"><legend className="text-sm font-semibold">Modules préparés</legend>{options.modules.map(module=><label key={module.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={modules.includes(module.key)} onChange={event=>setModules(current=>event.target.checked?[...new Set([...current,module.key])]:current.filter(key=>key!==module.key))}/>{module.label}</label>)}</fieldset>
-   <P6ReasonField value={reason} onChange={setReason} disabled={loading}/>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+ const language=useP6SelectorLanguage()==='EN'?'EN':'FR';
+ const copy=adminInvitationCopy[language];
+ const [open,setOpen]=useState(false);const [tenantId,setTenantId]=useState(firstTenant);const [email,setEmail]=useState("");const [firstName,setFirstName]=useState("");const [lastName,setLastName]=useState("");const [role,setRole]=useState("member");const [modules,setModules]=useState<string[]>(["profile"]);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState<string|null>(null);const [notice,setNotice]=useState(false);
+ async function submit(){
+  setLoading(true);setError(null);
+  try{
+   await runCommand(context,{action:"create_invitation",targetId:crypto.randomUUID(),tenantId,reason,payload:{email:email.trim().toLowerCase(),first_name:firstName.trim(),last_name:lastName.trim(),role,module_keys:modules}});
+   setOpen(false);setNotice(true);setEmail("");setFirstName("");setLastName("");setRole("member");setModules(["profile"]);setReason("");
+   router.refresh();
+  }catch(cause){setError(cause instanceof AdminCommandError&&typeof cause.code==='string'?cause.code:'UNKNOWN');}
+  finally{setLoading(false);}
+ }
+ const valid=Boolean(tenantId)&&/^\S+@\S+\.\S+$/.test(email.trim())&&reasonValid(reason);
+ return <div className="flex flex-wrap items-center gap-2"><P6Button variant="primary" onClick={()=>{setOpen(true);setNotice(false);setError(null);}}>{copy.prepare}</P6Button><span className="text-xs text-slate-600 dark:text-slate-300">{copy.deliveryNotice}</span>{notice&&<span role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{copy.prepared}</span>}
+  <P6Modal title={copy.prepare} open={open} onClose={()=>setOpen(false)} loading={loading} onConfirm={valid?submit:undefined}>
+   <label className="block text-sm">{copy.organization}<select className={goldenInputClassName} value={tenantId} disabled={context.scope==="tenant"||loading} onChange={event=>setTenantId(event.target.value)}>{options.organizations.map(org=><option key={org.id} value={org.id}>{org.name}</option>)}</select></label>
+   <label className="block text-sm">{copy.email}<input type="email" required autoComplete="off" className={goldenInputClassName} value={email} disabled={loading} onChange={event=>setEmail(event.target.value)}/></label>
+   <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm">{copy.firstName}<input className={goldenInputClassName} value={firstName} maxLength={100} disabled={loading} onChange={event=>setFirstName(event.target.value)}/></label><label className="block text-sm">{copy.lastName}<input className={goldenInputClassName} value={lastName} maxLength={100} disabled={loading} onChange={event=>setLastName(event.target.value)}/></label></div>
+   <label className="block text-sm">{copy.role}<select className={goldenInputClassName} value={role} disabled={loading} onChange={event=>setRole(event.target.value)}>{(context.authoritySource==='tenant_admin'?['manager','member']:['admin','manager','member']).map(value=><option key={value} value={value}>{invitationValueLabel('roleLabels',value,language)}</option>)}</select></label>
+   <fieldset className="space-y-2" disabled={loading}><legend className="text-sm font-semibold">{copy.modules}</legend>{options.modules.map(module=><label key={module.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={modules.includes(module.key)} onChange={event=>{const checked=event.target.checked;setModules(current=>checked?[...new Set([...current,module.key])]:current.filter(key=>key!==module.key));}}/>{language==='EN'?domainLabel(module.key,'en'):module.label}</label>)}</fieldset>
+   <P6ReasonField value={reason} onChange={setReason} disabled={loading}/>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{invitationCommandError(error,language)}</p>}
   </P6Modal>
  </div>;
 }
 
 export function AdminInvitationRowActions({context,row,onView}:{context:AdminContext;row:AdminRow;onView:()=>void}){
- const router=useRouter();const [open,setOpen]=useState(false);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");
+ const router=useRouter();const [open,setOpen]=useState(false);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState<string|null>(null);
+ const language=useP6SelectorLanguage()==='EN'?'EN':'FR';
+ const copy=adminInvitationCopy[language];
  const canCancel=["pending","sent"].includes(String(row.status)) && !row.revoked_at && !(context.authoritySource==="tenant_admin" && ["owner","admin"].includes(String(row.intended_role)));
- async function submit(){setLoading(true);setError("");try{await runCommand(context,{action:"cancel_invitation",targetId:row.id,tenantId:String(row.organization_id),reason,payload:{}});setOpen(false);router.refresh();}catch(cause){setError(cause instanceof Error?cause.message:"Le service est indisponible.");}finally{setLoading(false);}}
- return <><P6ActionMenu label="invitation" onView={onView} extraItems={canCancel?[{label:"Annuler l’invitation",icon:PauseCircle,onSelect:()=>setOpen(true),tone:"rose"}]:[]}/><P6Modal title="Annuler l’invitation" open={open} onClose={()=>setOpen(false)} destructive loading={loading} onConfirm={reasonValid(reason)?submit:undefined}><p className="text-sm">Le siège réservé sera recalculé. L’historique restera visible dans l’audit.</p><P6ReasonField value={reason} onChange={setReason} disabled={loading}/>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}</P6Modal></>;
+ async function submit(){
+  setLoading(true);setError(null);
+  try{await runCommand(context,{action:"cancel_invitation",targetId:row.id,tenantId:String(row.organization_id),reason,payload:{}});setOpen(false);setReason("");router.refresh();}
+  catch(cause){setError(cause instanceof AdminCommandError&&typeof cause.code==='string'?cause.code:'UNKNOWN');}
+  finally{setLoading(false);}
+ }
+ return <><P6ActionMenu label={copy.menu} onView={onView} extraItems={canCancel?[{label:copy.cancel,icon:PauseCircle,onSelect:()=>{setOpen(true);setReason("");setError(null);},tone:"rose"}]:[]}/><P6Modal title={copy.cancel} open={open} onClose={()=>setOpen(false)} destructive loading={loading} onConfirm={reasonValid(reason)?submit:undefined}><p className="text-sm">{copy.cancellation}</p><P6ReasonField value={reason} onChange={setReason} disabled={loading}/>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{invitationCommandError(error,language)}</p>}</P6Modal></>;
 }
 
 export function AdminIdentityActions({context,row,options,onView}:{context:AdminContext;row:AdminRow;options:AdminProductOptions;onView:()=>void}){

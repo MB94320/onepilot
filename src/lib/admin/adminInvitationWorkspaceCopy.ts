@@ -1,0 +1,105 @@
+import type { AdminSection } from './adminContext';
+
+export const adminSectionLabelsEn = {
+  overview: 'Administration', analytics: 'Analytics', organizations: 'Organizations', users: 'Users & access',
+  identities: 'Identities & resources', invitations: 'Invitations', subscriptions: 'Subscriptions', plans: 'Plans & pricing',
+  seats: 'User licences', security: 'Security', sessions: 'Sessions', alerts: 'Alerts', audit: 'Audit', privacy: 'Privacy',
+  settings: 'Settings', integrations: 'Integrations', help: 'Help',
+} as const satisfies Record<AdminSection, string>;
+
+export const adminInvitationCopy = {
+  FR: {
+    details: 'Détail de l’invitation', missing: 'Invitation indisponible',
+    missingDescription: 'Cette invitation ne figure pas dans le lot autorisé actuellement chargé.', back: 'Retour aux invitations',
+    navigation: 'Navigation administration', platform: 'Administration plateforme', platformView: 'Vue plateforme',
+    platformAuthority: 'Autorité Platform Superadmin', tenantOwner: 'Tenant Owner', tenantAdmin: 'Tenant Admin',
+    organization: 'Organisation', email: 'Adresse e-mail', role: 'Rôle', modules: 'Modules préparés',
+    status: 'État', delivery: 'Envoi', created: 'Création', firstName: 'Prénom', lastName: 'Nom',
+    unavailable: 'Non renseigné', noModules: 'Aucun module préparé',
+    noRows: 'Aucune invitation', noRowsDescription: 'Aucune invitation ne figure dans ce lot du périmètre autorisé.',
+    sourceUnavailable: 'Source non disponible', sourceError: 'Actualisez ou contactez votre administrateur si le registre ne se charge pas.',
+    prepare: 'Préparer une invitation', cancel: 'Annuler l’invitation', menu: 'Invitation',
+    deliveryNotice: 'L’envoi d’e-mails n’est pas configuré.',
+    prepared: 'Invitation préparée et confirmée. Elle est prête à envoyer. Aucun e-mail n’a été envoyé.',
+    cancellation: 'Le siège réservé sera recalculé. L’historique restera visible dans l’audit.',
+    help: {
+      why: 'Préparer et suivre les invitations dans le périmètre administratif autorisé.',
+      contains: 'Le registre affiche l’adresse, le rôle, les modules préparés, la date et les états du cycle et d’envoi. La recherche, les filtres et l’export portent sur le lot chargé.',
+      tenantAudience: 'Fondateur dans cette organisation, Tenant Owner et Tenant Admin autorisés. Le serveur contrôle le rôle, l’organisation et la hiérarchie pour chaque commande.',
+      platformAudience: 'Platform Founder / Superadmin uniquement. Sélectionnez l’organisation cible avant de préparer une invitation.',
+      actions: 'Renseignez l’e-mail, le rôle, les modules et le motif pour préparer une invitation. Ouvrez une ligne pour lire la fiche. Pour une invitation admissible, indiquez le motif et confirmez l’annulation. L’envoi d’e-mails n’est pas configuré.',
+      relations: 'Une invitation peut réserver un siège. Vérifiez la capacité dans Licences utilisateurs et le résultat de chaque commande dans Audit. Après un résultat non confirmé, actualisez le registre avant de réessayer.',
+    },
+    statusLabels: {pending:'En attente', sent:'Envoyée', accepted:'Acceptée', expired:'Expirée', revoked:'Révoquée', failed:'Échec'},
+    deliveryLabels: {READY_TO_SEND:'Prête à envoyer', SENT:'Envoyée', CANCELLED:'Annulée', UNAVAILABLE:'Envoi non confirmé'},
+    roleLabels: {owner:'Tenant Owner', tenant_owner:'Tenant Owner', admin:'Tenant Admin', tenant_admin:'Tenant Admin', manager:'Manager', member:'Membre', external:'Externe'},
+    errors: {
+      TENANT_DENIED:'Cette organisation n’est pas autorisée.', ROLE_DENIED:'Votre rôle ne permet pas cette action.',
+      ENTITLEMENT_DENIED:'Cette action n’est pas autorisée par votre abonnement.', VALIDATION_ERROR:'Vérifiez l’adresse, le rôle, les modules et le motif.',
+      NOT_FOUND:'L’invitation n’existe plus dans ce périmètre.', CONFLICT:'L’état de l’invitation a changé. Actualisez avant de réessayer.',
+      SEAT_LIMIT_EXCEEDED:'Aucun siège n’est disponible pour cette invitation.', MFA_REQUIRED:'La vérification en deux étapes est requise.',
+      SESSION_REVOKED:'Votre session a été révoquée. Reconnectez-vous.', SESSION_REQUIRED:'Connectez-vous pour continuer.', FORBIDDEN:'Accès refusé.',
+      ADMIN_CUTOVER_REQUIRED:'Le service d’administration des invitations est indisponible.',
+      SOURCE_OF_TRUTH_UNAVAILABLE:'Le service d’administration des invitations est indisponible.',
+      MUTATION_VERIFICATION_PENDING:'L’action a pu être enregistrée. Actualisez le registre pour vérifier son résultat avant de réessayer.',
+      UNKNOWN:'L’action n’a pas été confirmée. Actualisez le registre et réessayez si nécessaire.',
+    },
+  },
+  EN: {
+    details: 'Invitation details', missing: 'Invitation unavailable',
+    missingDescription: 'This invitation is not in the currently loaded authorised results.', back: 'Back to invitations',
+    navigation: 'Administration navigation', platform: 'Platform administration', platformView: 'Platform view',
+    platformAuthority: 'Platform Superadmin authority', tenantOwner: 'Tenant Owner', tenantAdmin: 'Tenant Admin',
+    organization: 'Organization', email: 'Email address', role: 'Role', modules: 'Prepared modules',
+    status: 'Status', delivery: 'Delivery', created: 'Created', firstName: 'First name', lastName: 'Last name',
+    unavailable: 'Not provided', noModules: 'No prepared modules',
+    noRows: 'No invitations', noRowsDescription: 'This page contains no invitations in the authorised scope.',
+    sourceUnavailable: 'Source unavailable', sourceError: 'Refresh or contact your administrator if the register fails to load.',
+    prepare: 'Prepare an invitation', cancel: 'Cancel invitation', menu: 'Invitation',
+    deliveryNotice: 'Email delivery is not configured.',
+    prepared: 'Invitation prepared and verified. It is ready to send. No email was sent.',
+    cancellation: 'The reserved seat will be recalculated. The audit trail will retain the history.',
+    help: {
+      why: 'Prepare and track invitations within the authorised administrative scope.',
+      contains: 'The register shows the address, role, prepared modules, date, lifecycle and delivery states. Search, filters and exports apply to the loaded server page.',
+      tenantAudience: 'Founder within this organization, Tenant Owner and authorised Tenant Admin. The server checks role, organization and hierarchy on every command.',
+      platformAudience: 'Platform Founder / Superadmin only. Select the target organization before preparing an invitation.',
+      actions: 'Enter the email address, role, modules and reason to prepare an invitation. Open a row to view its details. For an eligible invitation, provide a reason and confirm cancellation. Email delivery is not configured.',
+      relations: 'An invitation can reserve a seat. Check capacity under User licences and look up command results in Audit. Refresh the register after an unconfirmed result before trying again.',
+    },
+    statusLabels: {pending:'Pending', sent:'Sent', accepted:'Accepted', expired:'Expired', revoked:'Revoked', failed:'Failed'},
+    deliveryLabels: {READY_TO_SEND:'Ready to send', SENT:'Sent', CANCELLED:'Cancelled', UNAVAILABLE:'Delivery unconfirmed'},
+    roleLabels: {owner:'Tenant Owner', tenant_owner:'Tenant Owner', admin:'Tenant Admin', tenant_admin:'Tenant Admin', manager:'Manager', member:'Member', external:'External'},
+    errors: {
+      TENANT_DENIED:'This organization is not authorised.', ROLE_DENIED:'Your role does not permit this action.',
+      ENTITLEMENT_DENIED:'Your subscription does not allow this action.', VALIDATION_ERROR:'Check the address, role, modules and reason.',
+      NOT_FOUND:'The invitation no longer exists in this scope.', CONFLICT:'The invitation state changed. Refresh before trying again.',
+      SEAT_LIMIT_EXCEEDED:'No seats are available for this invitation.', MFA_REQUIRED:'Two-step verification is required.',
+      SESSION_REVOKED:'Your session was revoked. Sign in again.', SESSION_REQUIRED:'Sign in to continue.', FORBIDDEN:'Access denied.',
+      ADMIN_CUTOVER_REQUIRED:'The invitation administration service is unavailable.',
+      SOURCE_OF_TRUTH_UNAVAILABLE:'The invitation administration service is unavailable.',
+      MUTATION_VERIFICATION_PENDING:'The action may have been recorded. Refresh the register to verify the outcome before trying again.',
+      UNKNOWN:'The action was not confirmed. Refresh the register and try again if needed.',
+    },
+  },
+} as const;
+
+type Language = keyof typeof adminInvitationCopy;
+type Delivery = keyof (typeof adminInvitationCopy)['FR']['deliveryLabels'];
+
+export function invitationDelivery(status: unknown, delivery: unknown): Delivery {
+  if (delivery === 'SENT' || delivery === 'CANCELLED') return delivery;
+  if (status === 'pending' && delivery === 'READY_TO_SEND') return 'READY_TO_SEND';
+  return 'UNAVAILABLE';
+}
+
+export function invitationValueLabel(kind: 'statusLabels' | 'roleLabels', value: unknown, language: Language) {
+  const copy = adminInvitationCopy[language];
+  const labels: Record<string, string> = copy[kind];
+  return typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : copy.unavailable;
+}
+
+export function invitationCommandError(value: unknown, language: Language) {
+  const labels: Record<string, string> = adminInvitationCopy[language].errors;
+  return typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : labels.UNKNOWN;
+}

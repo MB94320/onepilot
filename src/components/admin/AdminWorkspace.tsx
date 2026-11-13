@@ -4,22 +4,24 @@ import {useSearchParams} from "next/navigation";
 import { useState } from "react";
 import { Activity, Building2, ShieldCheck, Users } from "lucide-react";
 import { P6DataTable } from "@/components/p6/P6DataTable";
-import { P6Button, P6ActionMenu, P6CoverageNotice, P6Drawer, P6EmptyState, P6KpiCard, P6PageHeader, P6StatusBadge } from "@/components/p6/P6Primitives";
+import { P6Button, P6ActionMenu, P6CoverageNotice, P6Drawer, P6EmptyState, P6KpiCard, P6PageHeader, P6SemanticBadge, P6StatusBadge } from "@/components/p6/P6Primitives";
 import { useWorkspaceQuery } from "@/components/p6/useWorkspaceQuery";
 import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
 import { P6Domains } from "@/components/p6/P6Domains";
 import { adminSections, type AdminContext, type AdminSection } from "@/lib/admin/adminContext";
-import {adminServerPageHref,adminUserSelection,adminUsersWorkspaceDefaults} from "@/lib/admin/adminUsersWorkspace";
+import {adminInvitationSelection,adminInvitationsWorkspaceDefaults,adminServerPageHref,adminUserSelection,adminUsersWorkspaceDefaults} from "@/lib/admin/adminUsersWorkspace";
 import type { AdminRow, readAdminSection } from "@/lib/server/admin/readModel";
 import type { ColumnFilter } from "@/lib/p6-ui/columnFilters";
 import { AdminSubscriptionActions } from "./AdminSubscriptionActions";
 import { AdminIdentityActions, AdminInvitationCreateAction, AdminInvitationRowActions, AdminPrivacyRowActions, AdminUserProductActions } from "./AdminProductActions";
 import { adminDisplay } from "@/lib/admin/adminPresentation";
 import { CurrentSubscription } from "./CurrentSubscription";
-import { formatP6Date } from "@/lib/p6-ui/formatters";
+import { formatP6Date, formatP6Number } from "@/lib/p6-ui/formatters";
 import { priceLabel } from "@/lib/subscription/foundation";
 import { CommercialCatalogue } from './CommercialCatalogue';
 import {adminInvitationExplanation} from '@/lib/admin/adminInvitationGovernance';
+import {adminInvitationCopy,adminSectionLabelsEn,invitationDelivery,invitationValueLabel} from '@/lib/admin/adminInvitationWorkspaceCopy';
+import {domainLabel} from '@/lib/p6-ui/domainLabels';
 
 type ReadModel=Awaited<ReturnType<typeof readAdminSection>>;
 const fields:Partial<Record<AdminSection,Array<[string,string,ColumnFilter["kind"]?]>>>={
@@ -29,7 +31,6 @@ const fields:Partial<Record<AdminSection,Array<[string,string,ColumnFilter["kind
  security:[["full_name","Compte","text"],["role","Autorité","role"],["status","État","status"],["mfa","Facteur MFA vérifié","status"],["last_activity","Dernière activité","date"]],
  alerts:[["full_name","Compte","text"],["attention","Point d’attention","text"],["priority","Priorité","status"],["status","État","status"]],
  identities:[["first_name","Prénom","text"],["last_name","Nom","text"],["professional_email","E-mail","text"],["employee_number","Matricule","text"],["employment_status","État","status"]],
- invitations:[["email","E-mail","text"],["intended_role","Rôle","role"],["module_keys","Modules préparés","text"],["status","État","status"],["delivery_state","Envoi","status"],["created_at","Création","date"]],
  subscriptions:[["plan_name","Plan actuel","plan"],["plan_version","Version","number"],["billing_cycle","Cycle","status"],["status","État","status"],["starts_at","Début","date"],["ends_at","Échéance","date"]],
  seats:[["plan_code","Plan","plan"],["seats_limit","Limite technique","number"],["seats_reserved","Licences réservées","number"],["seats_used","Licences utilisées","number"]],
  plans:[["plan_name","Plan","plan"],["version","Version","number"],["price_monthly","Mensuel","number"],["price_annual","Annuel","number"],["recommended","Recommandé","status"],["benefits","Bénéfices métier","text"],["included_seats","Limite technique","number"],["trial_days","Essai (jours)","number"],["effective_to","Fin de version","date"]],
@@ -51,58 +52,110 @@ const usersCopy={
  EN:{details:"User details",unavailable:"User unavailable",description:"This user is not in the currently loaded authorised results.",back:"Back to users"},
 } as const;
 const paginationCopy={
- FR:{label:"Pagination serveur",previous:"Précédent",next:"Suivant",page:(total:number,lot:number)=>total+" lignes source · lot serveur "+lot+". Filtres et export limités au lot chargé."},
- EN:{label:"Server pagination",previous:"Previous",next:"Next",page:(total:number,lot:number)=>total+" source rows · server page "+lot+". Filters and export apply to the current page."},
+ FR:{label:"Pagination serveur",previous:"Précédent",next:"Suivant",page:(total:number,lot:number)=>`${formatP6Number(total,{locale:'fr'})} lignes source · lot serveur ${formatP6Number(lot,{locale:'fr'})}. Filtres et export limités au lot chargé.`},
+ EN:{label:"Server pagination",previous:"Previous",next:"Next",page:(total:number,lot:number)=>`${formatP6Number(total,{locale:'en'})} source rows · server page ${formatP6Number(lot,{locale:'en'})}. Filters and export apply to the current page.`},
 } as const;
+const invitationStatusTones={pending:'warning',sent:'info',accepted:'success',expired:'neutral',revoked:'danger',failed:'danger'} as const;
+const invitationDeliveryTones={READY_TO_SEND:'warning',SENT:'success',CANCELLED:'danger',UNAVAILABLE:'neutral'} as const;
+const moduleKeys=(value:unknown):string[]=>Array.isArray(value)?value.filter((key):key is string=>typeof key==='string'):String(value??'').split(/,\s*/).filter(Boolean);
 
 export function AdminWorkspace({context,section,model}: {context:AdminContext;section:AdminSection;model:ReadModel}) {
  const [localDetail,setLocalDetail]=useState<AdminRow|null>(null);
  const [workspace,updateWorkspace]=useWorkspaceQuery(subscriptionWorkspaceDefaults);
  const [,updateUsersWorkspace]=useWorkspaceQuery(adminUsersWorkspaceDefaults);
+ const [,updateInvitationsWorkspace]=useWorkspaceQuery(adminInvitationsWorkspaceDefaults);
  const search=useSearchParams();
  const language=useP6SelectorLanguage()==='EN'?'EN':'FR';
  const copy=subscriptionCopy[language];
  const userCopy=usersCopy[language];
+ const invitationCopy=adminInvitationCopy[language];
+ const locale=language==='EN'?'en':'fr';
  const pagination=paginationCopy[language];
  if(model.scope !== context.scope || model.activeTenantId !== context.activeTenantId)throw new Error("TENANT_DENIED");
  const isSubscription=section==='subscriptions';
  const isUsers=section==='users';
+ const isInvitation=section==='invitations';
  const userValues=isUsers?search.getAll('admin_user'):[];
  const selectedUser=isUsers?adminUserSelection(model.rows,userValues):null;
+ const invitationValues=isInvitation?search.getAll('admin_invitation'):[];
+ const selectedInvitation=isInvitation?adminInvitationSelection(model.rows,invitationValues):null;
  const compareOpen=isSubscription&&workspace.admin_compare==='1';
  const selectedSubscription=isSubscription&&subscriptionIdPattern.test(workspace.admin_subscription)
   ?model.rows.find(row=>row.id===workspace.admin_subscription.toLowerCase())??null:null;
- const detail=isSubscription?selectedSubscription:isUsers?selectedUser:localDetail;
+ const detail=isSubscription?selectedSubscription:isUsers?selectedUser:isInvitation?selectedInvitation:localDetail;
  const invitationExplanation=section==='invitations'&&detail?adminInvitationExplanation(context.authoritySource,{
   status:detail.status,intended_role:detail.intended_role,revoked_at:detail.revoked_at,delivery_state:detail.delivery_state,
  },language):null;
  const setDetail=(row:AdminRow|null)=>{
   if(isSubscription)updateWorkspace({admin_subscription:row?.id??""});
   else if(isUsers)updateUsersWorkspace({admin_user:row?.id??""});
+  else if(isInvitation)updateInvitationsWorkspace({admin_invitation:row?.id??""});
   else setLocalDetail(row);
  };
  const base=context.scope === "platform" ? "/platform/admin" : `/${encodeURIComponent(context.tenantReference!)}/admin`;
  const sections=adminSections(context.scope);
  const sectionHref=(key:AdminSection)=>key==="overview"?base:base+"/"+(context.scope==="tenant"&&key==="users"?"utilisateurs":key);
  const current=sections.find(s=>s.key === section)!;
- const tableLabel=section === "overview" ? context.scope === "platform" ? "Organisations & licences utilisateurs" : "Licences utilisateurs & utilisation" : current.label;
- const contextLabel=context.scope === "platform" ? "Administration plateforme" : `Administration · ${context.tenantName}`;
- const entries=section === "analytics" ? [] : [...(context.scope === "platform" && !["plans","organizations"].includes(section) ? [["organization","Organisation","organization"] as [string,string,ColumnFilter["kind"]]] : []),...(fields[section === "overview" ? "seats" : section] ?? [])];
+ const localizedSectionLabel=(key:AdminSection,label:string)=>language==='EN'?adminSectionLabelsEn[key]:label;
+ const tableLabel=section === "overview" ? context.scope === "platform" ? "Organisations & licences utilisateurs" : "Licences utilisateurs & utilisation" : localizedSectionLabel(section,current.label);
+ const contextLabel=context.scope === "platform" ? invitationCopy.platform : `Administration · ${context.tenantName}`;
+ const invitationFields:NonNullable<(typeof fields)[AdminSection]>=[
+  ['email',invitationCopy.email,'text'],['intended_role',invitationCopy.role,'role'],['module_keys',invitationCopy.modules,'text'],
+  ['status',invitationCopy.status,'status'],['delivery_state',invitationCopy.delivery,'status'],['created_at',invitationCopy.created,'date'],
+ ];
+ const entries=section === "analytics" ? [] : [...(context.scope === "platform" && !["plans","organizations"].includes(section) ? [["organization",invitationCopy.organization,"organization"] as [string,string,ColumnFilter["kind"]]] : []),...(isInvitation?invitationFields:fields[section === "overview" ? "seats" : section] ?? [])];
  const presentation=(key:string,row:AdminRow)=>key === "benefits" ? row.effective_to ? "Version historique — bénéfices conservés" : Array.isArray(row.benefits) ? row.benefits.map(String).join(" · ") : "Non renseigné" : row.quote_only && key.startsWith("price_") ? "Sur devis" : adminDisplay(key,row[key]) ?? "Non renseigné";
- const columns=entries.map(([key,label,kind])=>({key,label,cellClassName:key === "modules" || key === "module_keys" ? "min-w-[160px]" : undefined,value:(row:AdminRow)=>scalar(kind === "date" || kind === "number" ? row[key] : presentation(key,row)),filter:kind ? {kind} : undefined,render:(row:AdminRow)=>key === "modules" || key === "module_keys" ? <P6Domains domains={Array.isArray(row[key]) ? row[key] as string[] : String(row[key] ?? "").split(/,\s*/).filter(Boolean)}/> : key === "status" && canonicalStatus(row[key]) ? <P6StatusBadge status={canonicalStatus(row[key])}/> : <span>{presentation(key,row)}</span>}));
+ const displayValue=(key:string,row:AdminRow)=>{
+  if(!isInvitation)return presentation(key,row);
+  if(key==='module_keys')return moduleKeys(row[key]).map(module=>domainLabel(module,locale)).join(' · ')||invitationCopy.noModules;
+  if(key==='status')return invitationValueLabel('statusLabels',row[key],language);
+  if(key==='delivery_state')return invitationCopy.deliveryLabels[invitationDelivery(row.status,row[key])];
+  if(key==='intended_role')return invitationValueLabel('roleLabels',row[key],language);
+  if(key==='created_at')return formatP6Date(String(row[key]??''),{locale,fallback:invitationCopy.unavailable});
+  return typeof row[key]==='string'&&row[key]!==''?String(row[key]):invitationCopy.unavailable;
+ };
+ const filterValue=(key:string,row:AdminRow)=>{
+  if(key==='delivery_state')return invitationDelivery(row.status,row.delivery_state);
+  const labels:Record<string,string>=key==='status'?invitationCopy.statusLabels:invitationCopy.roleLabels;
+  const value=String(row[key]??'');
+  return Object.hasOwn(labels,value)?value:'unknown';
+ };
+ const columns=entries.map(([key,label,kind])=>{
+  const invitationFacet=isInvitation&&['status','delivery_state','intended_role'].includes(key);
+  const options=invitationFacet?[...new Map(model.rows.map(row=>[filterValue(key,row),{value:filterValue(key,row),label:String(displayValue(key,row))}])).values()]:undefined;
+  return {key,label,cellClassName:key === "modules" || key === "module_keys" ? "min-w-[160px]" : undefined,
+   value:(row:AdminRow)=>scalar(invitationFacet?filterValue(key,row):kind==='date'||kind==='number'?row[key]:displayValue(key,row)),
+   displayValue:isInvitation?(row:AdminRow)=>displayValue(key,row):undefined,
+   filter:kind?{kind,options}:undefined,render:(row:AdminRow)=>{
+  if(key==='modules'||key==='module_keys')return <P6Domains domains={moduleKeys(row[key])}/>;
+  if(isInvitation&&(key==='status'||key==='delivery_state')){
+   const delivery=invitationDelivery(row.status,row.delivery_state);
+   const status=String(row.status??'');
+   const knownStatus=Object.hasOwn(invitationStatusTones,status);
+   const tone=key==='delivery_state'?invitationDeliveryTones[delivery]:knownStatus?invitationStatusTones[status as keyof typeof invitationStatusTones]:'neutral';
+   return <P6SemanticBadge label={String(displayValue(key,row))} semanticValue={key==='delivery_state'?delivery:knownStatus?status:'unknown'} tone={tone}/>;
+  }
+  return key==='status'&&canonicalStatus(row[key])?<P6StatusBadge status={canonicalStatus(row[key])}/>:<span>{displayValue(key,row)}</span>;
+  }};
+ });
  const productOptions="productOptions" in model ? model.productOptions : null;
  const actionHelp=section === "users" ? "Voir les identités, modifier le nom affiché, les modules, le rôle et les accès projet ciblés, créer une demande de confidentialité, suspendre ou réactiver une appartenance. Un motif est obligatoire ; le dernier Owner, l’acteur courant et l’autorité Founder sont protégés." : section === "identities" ? "Comparer puis rattacher manuellement une ressource à un compte vérifié du même tenant. L’e-mail doit correspondre exactement ; aucun rapprochement automatique par nom." : section === "invitations" ? "Préparer puis annuler une invitation. Sans service d’envoi configuré, elle reste Prête à envoyer et aucun faux état Envoyé n’est produit." : section === "subscriptions" ? "Consulter le plan actuel. En administration plateforme, changer le plan interne ou son cycle après confirmation : les limites sont contrôlées, l’historique et l’audit sont conservés. Aucun paiement n’est déclenché." : section === "sessions" ? "Consulter les sessions et leur niveau d’authentification. Révocation non exposée : aucun contrat de révocation audité n’est installé. Les sessions ne se modifient ni ne s’archivent." : section === "audit" ? "Consulter, rechercher, trier et exporter les événements autorisés. L’audit est immutable : aucune modification, suppression ou action d’archivage." : section === "privacy" ? "Consulter et annuler les demandes soumises. La création s’effectue depuis Utilisateurs & accès. Aucun effacement ni traitement automatique n’est déclenché." : section === "alerts" ? "Examiner les comptes désactivés et les comptes privilégiés sans MFA vérifié. Une alerte exprime un point d’attention, pas un événement d’audit." : section === "security" ? "Consulter les états Auth/appartenance, autorités, facteurs MFA vérifiés et dernière activité. Les sessions sont détaillées dans Sessions ; les points nécessitant une action sont dans Alertes." : "Rechercher, trier, filtrer depuis les en-têtes, exporter le périmètre affiché et consulter les détails. Les actions sans contrat serveur réel restent absentes.";
  const help={why:`Administrer ${context.scope === "platform" ? "P6ONE SaaS globalement" : context.tenantName} sans mélanger les périmètres.`,contains:`${current.label} · ${context.scope === "platform" ? "données autorisées de la plateforme" : "données de cette organisation uniquement"}. Les limites du lot chargé sont explicites.`,audience:context.scope === "platform" ? "Platform Founder / Superadmin uniquement." : "Founder dans le contexte de cette organisation, Tenant Owner et Tenant Admin autorisés. Manager et Member n’ont pas accès à cet espace.",actions:actionHelp,relations:"Utilisateurs & accès → appartenance et rôle ; Abonnements → capacités et licences ; Sécurité → posture ; Sessions → accès authentifiés ; Audit → trace immutable ; Confidentialité → demandes. Membership ≠ grant ; plan ≠ rôle."};
+ const headerHelp=isInvitation?{...invitationCopy.help,audience:context.scope==='platform'?invitationCopy.help.platformAudience:invitationCopy.help.tenantAudience}:help;
+ const title=section==='overview'&&context.scope==='platform'?'Control Plane':localizedSectionLabel(section,current.label);
+ const description=`${context.actorPlatformRole?invitationCopy.platformAuthority:context.authoritySource==='tenant_owner'?invitationCopy.tenantOwner:invitationCopy.tenantAdmin} · ${context.scope==='platform'?invitationCopy.platformView:context.tenantName}`;
  return <div className="golden-page space-y-4" data-admin-scope={context.scope} data-admin-tenant={context.activeTenantId ?? undefined}>
-  <P6PageHeader title={section === "overview" && context.scope === "platform" ? "Control Plane" : current.label} context={contextLabel} description={`${context.actorPlatformRole ? "Autorité Platform Superadmin" : context.authoritySource === "tenant_owner" ? "Tenant Owner" : "Tenant Admin"} · ${context.scope === "platform" ? "Vue plateforme" : context.tenantName}`} help={{...help,page:`admin-${section}`}}/>
-  <nav aria-label="Navigation administration" className="flex flex-wrap gap-2">{sections.map(s=><Link key={s.key} href={sectionHref(s.key)} aria-current={s.key === section ? "page" : undefined} className={`rounded-lg border px-3 py-2 text-xs focus-visible:outline-2 focus-visible:outline-indigo-500 ${s.key === section ? "border-indigo-400 bg-indigo-50 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200" : "border-slate-300 dark:border-slate-600"}`}>{s.key === "overview" && context.scope === "platform" ? "Control Plane" : s.label}</Link>)}</nav>
+  <P6PageHeader title={title} context={contextLabel} description={description} help={{...headerHelp,page:`admin-${section}`}}/>
+  <nav aria-label={invitationCopy.navigation} className="flex flex-wrap gap-2">{sections.map(s=><Link key={s.key} href={sectionHref(s.key)} aria-current={s.key === section ? "page" : undefined} className={`rounded-lg border px-3 py-2 text-xs focus-visible:outline-2 focus-visible:outline-indigo-500 ${s.key === section ? "border-indigo-400 bg-indigo-50 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200" : "border-slate-300 dark:border-slate-600"}`}>{s.key === "overview" && context.scope === "platform" ? "Control Plane" : localizedSectionLabel(s.key,s.label)}</Link>)}</nav>
   {"metrics" in model && model.metrics && <><section aria-label="Indicateurs administratifs" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{("organizations" in model.metrics ? [{label:"Organisations",value:model.metrics.organizations,icon:Building2,tone:"info" as const},{label:"Memberships actifs",value:model.metrics.activeMembers,icon:Users,tone:"success" as const},{label:"Abonnements actifs",value:model.metrics.subscriptions,icon:Activity,tone:"info" as const},{label:"Grants enregistrés",value:model.metrics.grants,icon:ShieldCheck,tone:"neutral" as const}] : [{label:"Membres actifs",value:model.metrics.activeMembers,icon:Users,tone:"success" as const},{label:"Licences utilisées",value:model.metrics.seatsUsed,icon:Activity,tone:"info" as const},{label:"Invitations en attente",value:model.metrics.pendingInvitations,icon:Users,tone:"warning" as const},{label:"Alertes sécurité",value:model.metrics.securityAlerts,icon:ShieldCheck,tone:"neutral" as const}]).map(k=><P6KpiCard key={k.label} {...k} value={k.value ?? "Non disponible"} description="Source canonique · périmètre actif"/>)}</section>{section !== "overview" && <P6EmptyState title={section === "security" ? "Posture de sécurité — sources partielles" : section === "alerts" ? "Alertes — source à consolider" : "Sources canoniques"} description="Sessions administrables, alertes critiques et activité consolidée nécessitent un read-model sécurisé spécifique. Aucun zéro ou KPI inventé ne remplace une source absente."/>}</>}
-  {model.unavailable ? <P6EmptyState title="Source non disponible" description={model.unavailable}/> : columns.length ? <>
+  {model.unavailable ? <P6EmptyState title={isInvitation?invitationCopy.sourceUnavailable:"Source non disponible"} description={isInvitation?invitationCopy.sourceError:model.unavailable}/> : columns.length ? <>
    {isSubscription&&<><CurrentSubscription rows={model.rows} licenses={model.licenseRows} guarantees={model.priceGuarantees}/><P6Button aria-expanded={compareOpen} onClick={()=>updateWorkspace({admin_compare:compareOpen?'':'1'})}>{compareOpen?copy.closeComparison:copy.compare}</P6Button></>}
    {isSubscription&&workspace.admin_subscription&&!selectedSubscription&&<P6CoverageNotice title={copy.unavailable} tone="warning"
      action={<P6Button onClick={()=>setDetail(null)}>{copy.back}</P6Button>}>{copy.unavailableDescription}</P6CoverageNotice>}
    {isUsers&&userValues.length>0&&!selectedUser&&<P6CoverageNotice title={userCopy.unavailable} tone="warning"
      action={<P6Button onClick={()=>setDetail(null)}>{userCopy.back}</P6Button>}>{userCopy.description}</P6CoverageNotice>}
+   {isInvitation&&invitationValues.length>0&&!selectedInvitation&&<P6CoverageNotice title={invitationCopy.missing} tone="warning"
+     action={<P6Button onClick={()=>setDetail(null)}>{invitationCopy.back}</P6Button>}>{invitationCopy.missingDescription}</P6CoverageNotice>}
    {(section==='plans'||(section==='subscriptions'&&compareOpen))&&(model.commercial&&model.commercialState!=='UNAVAILABLE'?<CommercialCatalogue catalogue={model.commercial} state={model.commercialState}/>:<P6EmptyState title="Catalogue commercial non disponible" description="La source commerciale ne peut pas être consultée. Les tarifs souscrits restent inchangés."/>)}
    {(section==='plans'||section==='subscriptions')&&model.commercialState==='LIVE'&&<>
     <P6DataTable label="Éligibilités Education" rows={model.commercialEligibilities} exportConfig={{fileName:'p6one-education'}} emptyTitle="Aucune éligibilité Education enregistrée" emptyDescription="Une remise Education dépend d’une vérification datée. Aucun justificatif n’est conservé automatiquement, aucun tarif étudiant n’est activé par défaut." columns={[
@@ -119,7 +172,8 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
    </>}
    {section === "plans" && <p className="text-sm">Prix annuels : 12 mois pour le prix de 10. Les anciennes versions restent conservées.</p>}
    {section === "invitations" && productOptions && <AdminInvitationCreateAction context={context} options={productOptions}/>}
-   <P6DataTable contextKey={`admin-${section}`} label={tableLabel} rows={model.rows} columns={columns} exportConfig={{fileName:`p6one-admin-${section}`}} onSelect={setDetail} actions={row=>section === "users" && productOptions ? <AdminUserProductActions context={context} row={row} options={productOptions} onView={()=>setDetail(row)}/> : section === "identities"&&productOptions ? <AdminIdentityActions context={context} row={row} options={productOptions} onView={()=>setDetail(row)}/> : section === "invitations" ? <AdminInvitationRowActions context={context} row={row} onView={()=>setDetail(row)}/> : section === "privacy" ? <AdminPrivacyRowActions context={context} row={row} onView={()=>setDetail(row)}/> : section === "subscriptions" && "planChoices" in model ? <AdminSubscriptionActions context={context} row={row} choices={model.planChoices} onView={()=>setDetail(row)}/> : <P6ActionMenu label={String(row.full_name ?? row.name ?? "ligne")} onView={()=>setDetail(row)}/>}/>
+   <P6DataTable<AdminRow> contextKey={`admin-${section}`} label={tableLabel} rows={model.rows} columns={columns} selectedId={selectedInvitation?.id} emptyTitle={isInvitation?invitationCopy.noRows:undefined} emptyDescription={isInvitation?invitationCopy.noRowsDescription:undefined}
+    exportConfig={{fileName:`p6one-admin-${section}`,columns:isInvitation?entries.map(([key,label])=>({key,label,value:row=>displayValue(key,row)})):undefined}} onSelect={setDetail} actions={row=>section === "users" && productOptions ? <AdminUserProductActions context={context} row={row} options={productOptions} onView={()=>setDetail(row)}/> : section === "identities"&&productOptions ? <AdminIdentityActions context={context} row={row} options={productOptions} onView={()=>setDetail(row)}/> : section === "invitations" ? <AdminInvitationRowActions context={context} row={row} onView={()=>setDetail(row)}/> : section === "privacy" ? <AdminPrivacyRowActions context={context} row={row} onView={()=>setDetail(row)}/> : section === "subscriptions" && "planChoices" in model ? <AdminSubscriptionActions context={context} row={row} choices={model.planChoices} onView={()=>setDetail(row)}/> : <P6ActionMenu label={String(row.full_name ?? row.name ?? "ligne")} onView={()=>setDetail(row)}/>}/>
    {(model.limited||model.page>0) && <nav aria-label={pagination.label} className="flex flex-wrap items-center justify-between gap-2 text-xs">
      <p>{pagination.page(model.total,model.page+1)}</p>
      {model.page>0 && <Link href={adminServerPageHref(sectionHref(section),search,model.page-1)}>{pagination.previous}</Link>}
@@ -127,6 +181,6 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
    </nav>}
   </> : section === "help" ? <P6EmptyState title="Aide administration" description={help.actions}/> : null}
   {section === "analytics" && <P6EmptyState title="MRR / ARR / churn : non disponible" description="Source de facturation non connectée. Les indicateurs administratifs ci-dessus reposent sur les données canoniques du périmètre actif."/>}
-  {detail && <P6Drawer title={isSubscription?copy.details:isUsers?userCopy.details:"Détail"} onClose={()=>setDetail(null)}><p className="mb-4 text-sm font-bold">{contextLabel}</p>{invitationExplanation&&<div className="mb-4"><P6CoverageNotice title={invitationExplanation.title} tone={invitationExplanation.tone}>{invitationExplanation.description}</P6CoverageNotice></div>}<dl className="space-y-3">{entries.map(([key,label])=><div key={key}><dt className="text-xs font-semibold">{label}</dt><dd className="break-words text-sm text-slate-600 dark:text-slate-300">{key==='module_keys'?<P6Domains domains={Array.isArray(detail[key])?detail[key] as string[]:String(detail[key]??'').split(/,\s*/).filter(Boolean)}/>:presentation(key,detail)}</dd></div>)}</dl>{(isSubscription||isUsers)&&<P6Button className="mt-4" onClick={()=>setDetail(null)}>{isSubscription?copy.back:userCopy.back}</P6Button>}</P6Drawer>}
+  {detail && <P6Drawer title={isSubscription?copy.details:isUsers?userCopy.details:isInvitation?invitationCopy.details:"Détail"} onClose={()=>setDetail(null)}><p className="mb-4 text-sm font-bold">{contextLabel}</p>{invitationExplanation&&<div className="mb-4"><P6CoverageNotice title={invitationExplanation.title} tone={invitationExplanation.tone}>{invitationExplanation.description}</P6CoverageNotice></div>}<dl className="space-y-3">{entries.map(([key,label])=><div key={key}><dt className="text-xs font-semibold">{label}</dt><dd className="break-words text-sm text-slate-600 dark:text-slate-300">{key==='module_keys'?<P6Domains domains={moduleKeys(detail[key])}/>:displayValue(key,detail)}</dd></div>)}</dl>{(isSubscription||isUsers||isInvitation)&&<P6Button className="mt-4" onClick={()=>setDetail(null)}>{isSubscription?copy.back:isUsers?userCopy.back:invitationCopy.back}</P6Button>}</P6Drawer>}
  </div>;
 }
