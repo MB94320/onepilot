@@ -11,7 +11,7 @@ export const p6Typography = {
   label: "text-xs font-medium leading-4 text-slate-700 dark:text-slate-200",
   helper: "text-[11px] font-normal text-slate-500 dark:text-slate-400",
   control: "text-xs font-semibold leading-4",
-  kpiValue: "break-words text-xl font-bold leading-tight tracking-tight tabular-nums text-slate-950 dark:text-white",
+  kpiValue: "break-words text-xl font-semibold leading-tight tracking-tight tabular-nums text-slate-950 dark:text-white",
   kpiLabel: "text-xs font-semibold leading-4 text-slate-800 dark:text-slate-100",
   data: "font-normal",
   diagramValue: "text-xs font-normal",
