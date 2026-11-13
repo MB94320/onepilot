@@ -1,0 +1,103 @@
+import {dateDay} from '../business/calendar.ts';
+import {commercialForecast} from '../business/commercialForecast.ts';
+import {commercialOutcome, type CommercialOpportunityMetric} from '../business/commerceMetrics.ts';
+import {qualityActionDueDate, qualityActionIsOpen} from '../business/qualityRecords.ts';
+import {resourceStaffingDemandCoverage} from '../hr/resourceStaffing.ts';
+import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
+import {pilotageObjectiveProgress} from './objectiveMeasurements.ts';
+import {pilotageRowsForProject} from './projectScope.ts';
+
+export type SignalState = 'complete' | 'empty' | 'partial' | 'unavailable' | 'denied' | 'notApplicable';
+export type ExecutiveSignal = {value: number | null; state: SignalState};
+export type ExecutiveSignals = {commerce: ExecutiveSignal; staffing: ExecutiveSignal; quality: ExecutiveSignal};
+export type ExecutiveObjective = {
+  id: string; code: string; title: string; status: string; owner_name: string | null;
+  target_date: string | null; source_entity_id: string | null; source_module: string | null;
+  baseline_value: number | null; current_value: number | null; target_value: number | null;
+  improvement_direction: string; unit: string;
+};
+export type ExecutiveObjectiveMeasurement = {id: string; objective_id: string; measured_on: string; measured_value: number | null};
+export type ExecutiveObjectiveReading = Pick<ExecutiveObjective, 'id' | 'code' | 'title' | 'status' | 'owner_name' | 'target_date' | 'unit'> & {
+  current: number | null; target: number | null; progress: number | null; gap: number | null; measuredOn: string | null; fromRegister: boolean;
+};
+
+export function executiveSignal(state: SignalState, value: number | null = null): ExecutiveSignal {
+  return {state, value};
+}
+
+export function executiveCommerceSignal(rows: readonly CommercialOpportunityMetric[], truncated: boolean) {
+  if (truncated) return executiveSignal('partial');
+  const open = rows.filter(row => !['archived', 'cancelled'].includes(row.status.toLowerCase()) && commercialOutcome(row) === null);
+  if (open.some(row => !row.currency?.trim())) return executiveSignal('partial');
+  const forecast = commercialForecast(open, []);
+  if (forecast.hasMissingAmounts) return executiveSignal('partial');
+  return forecast.rows.length ? executiveSignal('complete', forecast.weighted) : executiveSignal('empty');
+}
+
+export function executiveStaffingSignal(
+  rows: readonly {staffing_need_count: number | null; requested_hours: number | null; assigned_hours: number | null; remaining_to_staff_hours: number | null}[],
+) {
+  if (rows.some(row => row.staffing_need_count === null)) return executiveSignal('partial');
+  const demand = rows.filter(row => (row.staffing_need_count ?? 0) > 0);
+  if (!demand.length) return executiveSignal('empty');
+  if (demand.some(row => row.requested_hours === null || row.assigned_hours === null)) return executiveSignal('partial');
+  const summary = resourceStaffingDemandCoverage(demand.map(row => ({...row, staffing_need_count: row.staffing_need_count ?? 0})));
+  return summary.coverage === null ? executiveSignal('empty') : executiveSignal('complete', 100 * summary.coverage);
+}
+
+function validDay(date: unknown): date is string {
+  if (typeof date !== 'string') return false;
+  try { dateDay(date); return true; } catch { return false; }
+}
+
+export function executiveQualitySignal(rows: Record<string, unknown>[], today: string) {
+  const open = rows.filter(qualityActionIsOpen);
+  const dueDates = open.map(qualityActionDueDate);
+  if (dueDates.some(date => !validDay(date))) return executiveSignal('partial');
+  const overdue = dueDates.filter(date => date !== null && date < today).length;
+  return executiveSignal('complete', overdue);
+}
+
+export function executiveObjectiveHref(orgId: string, projectId?: string | null, objectiveId?: string, create = false) {
+  const search = new URLSearchParams();
+  if (projectId) search.set('pilotage_project', projectId);
+  if (objectiveId) search.set('pilotage_objective', objectiveId);
+  if (create && !projectId && !objectiveId) search.set('pilotage_create', '1');
+  const query = search.toString();
+  return '/' + encodeURIComponent(orgId) + '/pilotage/objectifs' + (query ? '?' + query : '');
+}
+
+export function executiveObjectiveRequest(values: string[]) {
+  const value = values.length === 1 ? values[0] : undefined;
+  return value && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value) ? value.toLowerCase() : null;
+}
+
+export function executiveObjectives(
+  rows: readonly ExecutiveObjective[],
+  history: readonly ExecutiveObjectiveMeasurement[] | null,
+  projectId: string | null,
+  year: string | null,
+  today: string,
+): ExecutiveObjectiveReading[] {
+  const projectRows = projectId ? pilotageRowsForProject(rows, 'objectives', projectId) : rows;
+  const scoped = projectRows.filter(row => !year || (validDay(row.target_date) && row.target_date.startsWith(year + '-')));
+  const objectiveIds = new Set(scoped.map(row => row.id));
+  const latest = new Map<string, ExecutiveObjectiveMeasurement>();
+  for (const item of history ?? []) {
+    if (!objectiveIds.has(item.objective_id) || !validDay(item.measured_on) || item.measured_on > today) continue;
+    const previous = latest.get(item.objective_id);
+    if (!previous || item.measured_on > previous.measured_on ||
+        (item.measured_on === previous.measured_on && item.id > previous.id)) latest.set(item.objective_id, item);
+  }
+  return scoped.map(row => {
+    const measurement = latest.get(row.id);
+    const current = p6MeasuredNumber(measurement ? measurement.measured_value : row.current_value);
+    const target = p6MeasuredNumber(row.target_value);
+    return {id: row.id, code: row.code, title: row.title, status: row.status, owner_name: row.owner_name,
+      target_date: row.target_date, unit: row.unit, current, target,
+      gap: current !== null && target !== null ? current - target : null,
+      progress: pilotageObjectiveProgress({...row, current_value: current}),
+      measuredOn: measurement?.measured_on ?? null, fromRegister: !measurement,
+    };
+  });
+}

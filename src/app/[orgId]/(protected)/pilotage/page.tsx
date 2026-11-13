@@ -5,6 +5,10 @@ import {createClient} from '@/lib/supabase/server';
 import {pilotageReadAuthority} from '@/lib/pilotage/authorization';
 import {executiveDashboard, readExecutiveScope, type ExecutivePeriod, type ExecutiveProject, type ExecutiveRead} from '@/lib/pilotage/executiveDashboard';
 import {resourcePagedCollection, type ResourcePage} from '@/lib/hr/resourcePagedCollection';
+import {readAuthorizedCommerceReporting} from '@/lib/business/commerceReportingRead';
+import type {CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
+import {executiveCommerceSignal, executiveObjectives, executiveQualitySignal, executiveSignal, executiveStaffingSignal, type ExecutiveObjective, type ExecutiveObjectiveMeasurement} from '@/lib/pilotage/executiveSignals';
+import {pilotageProjectSourceModules} from '@/lib/pilotage/projectScope';
 
 async function readSource<Row extends {id: string}>(
   read: (from: number, to: number) => PromiseLike<ResourcePage<Row>>,
@@ -36,14 +40,26 @@ export default async function PilotagePage({params, searchParams}: {
   const db = await createClient();
   const canReadProjects = context.allowedModules.includes('projects');
   const canReadFinance = context.allowedModules.includes('finance');
+  const canReadCommerce = context.allowedModules.includes('commerce');
+  const canReadStaffing = canReadProjects && context.allowedModules.includes('resources');
+  const canReadQuality = context.allowedModules.includes('quality');
+  const today = new Date().toISOString().slice(0, 10);
+  const commerceRead = !canReadCommerce ? Promise.resolve(executiveSignal('denied'))
+    : !scope.valid || scope.projectId ? Promise.resolve(executiveSignal('notApplicable'))
+    : readAuthorizedCommerceReporting(orgId, {
+      context: async () => context,
+      read: input => db.from('commercial_opportunities').select(input.columns, {count: 'exact'})
+        .eq('organization_id', input.organizationId).neq('status', input.excludeStatus).order(input.order, {ascending: false})
+        .limit(input.limit) as unknown as PromiseLike<{data: CommercialOpportunityMetric[] | null; error: {code?: string; message: string} | null; count: number | null}>,
+    }).then(result => executiveCommerceSignal(result.rows, result.truncated), () => executiveSignal('unavailable'));
   const projects: ExecutiveRead<ExecutiveProject> = !canReadProjects ? {state: 'denied'} : await readSource((from, to) =>
     db.from('project_projects').select('id,code,name,status,currency,project_manager_name', {count: 'exact'})
       .eq('organization_id', authority.organizationId).is('archived_at', null).order('code').order('id').range(from, to),
   );
   const canReadScope = scope.valid && (!scope.projectId || projects.rows?.some(project => project.id === scope.projectId));
-  const periods: ExecutiveRead<ExecutivePeriod> = !canReadFinance || !canReadProjects ? {state: 'denied'}
-    : !canReadScope || projects.state !== 'complete' ? {state: 'unavailable'}
-    : await readSource((from, to) => {
+  const periodsRead: Promise<ExecutiveRead<ExecutivePeriod>> = !canReadFinance || !canReadProjects ? Promise.resolve({state: 'denied'})
+    : !canReadScope || projects.state !== 'complete' ? Promise.resolve({state: 'unavailable'})
+    : readSource((from, to) => {
       let query = db.from('project_financial_periods')
         .select('id,project_id,period_start,production_amount,actual_cost', {count: 'exact'})
         .eq('organization_id', authority.organizationId).is('archived_at', null);
@@ -51,7 +67,69 @@ export default async function PilotagePage({params, searchParams}: {
       if (scope.year) query = query.gte('period_start', scope.year + '-01-01').lte('period_start', scope.year + '-12-31');
       return query.order('period_start').order('id').range(from, to);
     });
+  const staffingRead = !canReadStaffing ? Promise.resolve(executiveSignal('denied'))
+    : !canReadScope || projects.state !== 'complete' ? Promise.resolve(executiveSignal('notApplicable'))
+    : readSource((from, to) => {
+      let query = db.from('project_staffing_project_overview')
+        .select('project_id,staffing_need_count,requested_hours,assigned_hours,remaining_to_staff_hours', {count: 'exact'})
+        .eq('organization_id', authority.organizationId);
+      if (scope.projectId) query = query.eq('project_id', scope.projectId);
+      return query.order('project_id').range(from, to).then(result => ({
+        ...result, data: result.data?.map(row => ({...row, id: row.project_id ?? ''})) ?? null,
+      }));
+    }).then(result => {
+      if (result.state !== 'complete') return executiveSignal(result.state);
+      const visibleIds = new Set(projects.rows.filter(project => !scope.projectId || project.id === scope.projectId).map(project => project.id));
+      const visibleRows = result.rows.filter(row => visibleIds.has(row.id));
+      return visibleRows.length === visibleIds.size ? executiveStaffingSignal(visibleRows) : executiveSignal('partial');
+    });
+  const qualityRead = !canReadQuality ? Promise.resolve(executiveSignal('denied'))
+    : !canReadScope ? Promise.resolve(executiveSignal('notApplicable'))
+    : readSource((from, to) => {
+      let query = db.from('project_actions').select(
+        'id,status,priority,closure_validated,closure_validated_at,closure_validated_by,closed_at,proof_reference,evidence_url,due_date,replanned_due_date',
+        {count: 'exact'},
+      ).eq('organization_id', authority.organizationId).is('archived_at', null);
+      if (scope.projectId) query = query.eq('project_id', scope.projectId);
+      return query.order('id').range(from, to);
+    }).then(result => result.state === 'complete' ? executiveQualitySignal(result.rows, today) : executiveSignal(result.state));
+  const objectivesRead: Promise<ExecutiveRead<ExecutiveObjective>> = !canReadScope ? Promise.resolve({state: 'unavailable'})
+    : readSource((from, to) => {
+      let query = db.from('pilotage_objectives').select(
+        'id,code,title,status,owner_name,target_date,source_entity_id,source_module,baseline_value,current_value,target_value,improvement_direction,unit',
+        {count: 'exact'},
+      ).eq('organization_id', authority.organizationId).is('archived_at', null);
+      if (scope.projectId) query = query.eq('source_entity_id', scope.projectId).in('source_module', [...pilotageProjectSourceModules]);
+      if (scope.year) query = query.gte('target_date', scope.year + '-01-01').lte('target_date', scope.year + '-12-31');
+      return query.order('target_date').order('id').range(from, to);
+    });
+  const measurementsRead: Promise<ExecutiveRead<ExecutiveObjectiveMeasurement>> = objectivesRead.then(async objectives => {
+    if (objectives.state !== 'complete') return {state: 'unavailable'};
+    if (!objectives.rows.length) return {state: 'complete', rows: []};
+    const groups: ExecutiveObjective[][] = [];
+    for (let offset = 0; offset < objectives.rows.length; offset += 80) groups.push(objectives.rows.slice(offset, offset + 80));
+    const rows: ExecutiveObjectiveMeasurement[] = [];
+    for (let offset = 0; offset < groups.length; offset += 4) {
+      const results = await Promise.all(groups.slice(offset, offset + 4).map(group =>
+        readSource((from, to) => db.from('pilotage_objective_measurements').select('id,objective_id,measured_on,measured_value', {count: 'exact'})
+          .eq('organization_id', authority.organizationId).in('objective_id', group.map(objective => objective.id))
+          .lte('measured_on', today).order('measured_on').order('id').range(from, to)),
+      ));
+      for (const result of results) {
+        if (result.state !== 'complete') return {state: 'unavailable'};
+        rows.push(...result.rows);
+      }
+    }
+    return {state: 'complete', rows};
+  });
+  const [periods, commerce, staffing, quality, objectives, measurements] = await Promise.all([
+    periodsRead, commerceRead, staffingRead, qualityRead, objectivesRead, measurementsRead,
+  ]);
   return <PilotageExecutiveDashboard orgId={tenant.slug || tenant.id} organization={tenant.name} scope={scope}
     projects={projects} financeState={periods.state} canReadFinance={canReadFinance && canReadProjects}
+    signals={{commerce, staffing, quality}} objectives={{
+      state: objectives.state, measurementState: measurements.state,
+      rows: objectives.state === 'complete' ? executiveObjectives(objectives.rows, measurements.rows ?? null, scope.projectId, scope.year, today) : [],
+    }} today={today}
     summary={executiveDashboard(projects, periods, scope)}/>;
 }

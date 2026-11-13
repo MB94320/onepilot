@@ -4,8 +4,8 @@ import type {ExecutiveProjectStatus} from '@/lib/pilotage/executiveDashboard';
 const fr = {
   title: 'Tableau de bord exécutif',
   description: 'Rapprochez la production et les coûts réels des projets. Ouvrez les sources pour préparer vos arbitrages.',
-  navigation: 'Navigation Pilotage', reports: 'Rapports', objectives: 'Objectifs', finance: 'Ouvrir la synthèse Finance',
-  scope: 'Périmètre d’analyse', scopeHelp: 'L’année filtre les périodes financières. Le portefeuille présente l’état actuel des projets visibles.',
+  finance: 'Ouvrir la synthèse Finance',
+  scope: 'Périmètre d’analyse', scopeHelp: 'L’année filtre les périodes financières et les échéances des objectifs. Le portefeuille présente le statut actuel des projets visibles.',
   project: 'Projet', allProjects: 'Tous les projets visibles', period: 'Année financière', allYears: 'Toutes les années',
   apply: 'Appliquer', reset: 'Réinitialiser', retry: 'Réessayer', code: 'Code', owner: 'Responsable projet',
   status: 'Statut', projects: 'Projets', month: 'Mois', notAvailable: 'Non disponible', noRows: 'Aucun projet dans ce périmètre',
@@ -49,8 +49,8 @@ const fr = {
 const en: typeof fr = {
   title: 'Executive dashboard',
   description: 'Reconcile production and actual costs for your projects. Open the source registers to prepare decisions.',
-  navigation: 'Management reporting navigation', reports: 'Reports', objectives: 'Objectives', finance: 'Open Finance overview',
-  scope: 'Analysis scope', scopeHelp: 'The year filters financial periods. The portfolio shows the current status of visible projects.',
+  finance: 'Open Finance overview',
+  scope: 'Analysis scope', scopeHelp: 'The year filters financial periods and objective due dates. The portfolio shows the current status of visible projects.',
   project: 'Project', allProjects: 'All visible projects', period: 'Financial year', allYears: 'All years',
   apply: 'Apply', reset: 'Reset', retry: 'Retry', code: 'Code', owner: 'Project manager',
   status: 'Status', projects: 'Projects', month: 'Month', notAvailable: 'Unavailable', noRows: 'No projects in this scope',

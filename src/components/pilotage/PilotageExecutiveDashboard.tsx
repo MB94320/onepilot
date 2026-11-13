@@ -10,16 +10,19 @@ import {P6Accordion, P6Button, P6CoverageNotice, P6EmptyState, P6KpiCard, P6KpiG
 import {P6ChartCard} from '@/components/p6/P6ChartCard';
 import {P6ChartXAxis, P6ChartYAxis, P6ChartTooltip} from '@/components/p6/P6ChartFormatting';
 import {P6ChartGrid} from '@/components/p6/P6ChartGrid';
+import {P6BusinessAlert} from '@/components/p6/P6BusinessAlert';
 import {P6DataTable} from '@/components/p6/P6DataTable';
 import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import PageHelp from '@/components/ui/PageHelp';
-import {formatP6Currency, formatP6Month, formatP6Number} from '@/lib/p6-ui/formatters';
+import {formatP6Currency, formatP6Date, formatP6Month, formatP6Number, formatP6Percent} from '@/lib/p6-ui/formatters';
 import {p6ChartMotion} from '@/lib/p6-ui/chartStyle';
 import {requestPilotageAuthority} from '@/lib/pilotage/authorization';
 import {executiveProjectStatus, executiveScopeHref, type executiveDashboard, type ExecutiveProject, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
-import {pilotageProjectDetailHref, pilotageProjectRegisterHref} from '@/lib/pilotage/projectScope';
+import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
+import {executiveObjectiveHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
 import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
+import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
 
 type DashboardProps = {
   orgId: string;
@@ -29,6 +32,9 @@ type DashboardProps = {
   financeState: ExecutiveRead<never>['state'];
   canReadFinance: boolean;
   summary: ReturnType<typeof executiveDashboard>;
+  signals: ExecutiveSignals;
+  objectives: {state: ExecutiveRead<never>['state']; measurementState: ExecutiveRead<never>['state']; rows: ExecutiveObjectiveReading[]};
+  today: string;
 };
 
 export function PilotageExecutiveDashboard(props: DashboardProps | {failure: 'denied' | 'unavailable'}) {
@@ -44,9 +50,10 @@ export function PilotageExecutiveDashboard(props: DashboardProps | {failure: 'de
   return <ExecutiveWorkspace {...props}/>;
 }
 
-function ExecutiveWorkspace({orgId, organization, scope, projects, financeState, canReadFinance, summary}: DashboardProps) {
+function ExecutiveWorkspace({orgId, organization, scope, projects, financeState, canReadFinance, summary, signals, objectives, today}: DashboardProps) {
   const language = useP6SelectorLanguage();
   const copy = getPilotageExecutiveCopy(language);
+  const signalsCopy = getPilotageSignalsCopy(language);
   const locale = language === 'EN' ? 'en' : 'fr';
   const router = useRouter();
   const readAuthority = useQuery({
@@ -61,6 +68,13 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
   });
   const canCopy = readAuthority.data?.canRead === true && !readAuthority.isError;
   const canExport = exportAuthority.data?.canExport === true && !exportAuthority.isError;
+  const objectiveWrite = useQuery({
+    queryKey: ['pilotage-authority', orgId, 'objectives', 'write'],
+    queryFn: () => requestPilotageAuthority(orgId, 'objectives', 'write'),
+    enabled: summary.validScope && !scope.projectId && objectives.state === 'complete' && objectives.rows.length === 0,
+    retry: false,
+  });
+  const canCreateObjective = !scope.projectId && objectiveWrite.data?.canWrite === true && !objectiveWrite.isError;
   const policy = (modules: readonly string[]) => {
     const authorize = async (action: 'read' | 'export') => {
       const [decision, response] = await Promise.all([
@@ -77,15 +91,10 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
   };
   const number = (value: number | null) => formatP6Number(value, {locale, fallback: copy.notAvailable});
   const money = (value: number | null) => formatP6Currency(value, {locale, precision: 2, fallback: copy.notAvailable});
+  const percent = (value: number | null) => formatP6Percent(value, {locale, precision: 1, fallback: copy.notAvailable});
+  const date = (value: string | null) => formatP6Date(value, {locale, fallback: copy.notAvailable});
   const selected = summary.selected;
   const financeHref = canReadFinance && summary.validScope ? executiveScopeHref(orgId, scope, 'finance') : null;
-  const registerHref = (register: 'reports' | 'objectives') => {
-    if (!summary.validScope) return null;
-    return selected ? pilotageProjectRegisterHref(orgId, register, selected.id)
-      : '/' + encodeURIComponent(orgId) + '/pilotage/' + (register === 'reports' ? 'rapports' : 'objectifs');
-  };
-  const reportsHref = registerHref('reports');
-  const objectivesHref = registerHref('objectives');
   const coverage = [
     !summary.validScope && copy.invalidScope,
     projects.state === 'denied' && copy.projectReadDenied,
@@ -101,11 +110,23 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
   const financeSeries = [{key: 'production', label: copy.production, color: '#4f46e5'}, {key: 'costs', label: copy.cost, color: '#0d9488'}];
   const yearLabel = scope.year ?? copy.allYears;
   const projectLabel = selected ? selected.code + ' · ' + selected.name : summary.validScope ? copy.allProjects : copy.notAvailable;
+  const root = '/' + encodeURIComponent(orgId);
+  const projectQuery = selected ? '&projectId=' + encodeURIComponent(selected.id) : '';
+  const domainSignals = [
+    {key: 'commerce', label: signalsCopy.commerce, description: signalsCopy.commerceDetail, value: money(signals.commerce.value),
+      href: root + '/commerce/previsions', link: signalsCopy.commerceLink, state: signals.commerce.state},
+    {key: 'staffing', label: signalsCopy.staffing, description: signalsCopy.staffingDetail, value: percent(signals.staffing.value),
+      href: root + '/rh/charge?charge_view=needs' + projectQuery, link: signalsCopy.staffingLink, state: signals.staffing.state},
+    {key: 'quality', label: signalsCopy.quality, description: signalsCopy.qualityDetail, value: number(signals.quality.value),
+      href: root + '/qualite/actions?view=pilotage' + projectQuery, link: signalsCopy.qualityLink, state: signals.quality.state},
+  ];
+  const objectivesHref = executiveObjectiveHref(orgId, selected?.id);
+  const blockedObjectives = objectives.rows.filter(row => row.status === 'blocked');
+  const overdueObjectives = objectives.rows.filter(row => row.status !== 'blocked' && row.status !== 'completed' && row.status !== 'cancelled' &&
+    row.target_date && row.target_date < today && row.progress !== null && row.progress < 100);
+  const objectiveValue = (value: number | null, unit: string) => value === null ? copy.notAvailable
+    : unit === '%' ? percent(value) : unit === 'EUR' || unit === '€' ? money(value) : formatP6Number(value, {locale, precision: 2}) + (unit ? ' ' + unit : '');
   return <P6PageShell composition={{
-    navigation: <nav aria-label={copy.navigation} className="flex flex-wrap gap-2">
-      {reportsHref && <Link href={reportsHref} className={goldenSecondaryButtonClassName}>{copy.reports}</Link>}
-      {objectivesHref && <Link href={objectivesHref} className={goldenSecondaryButtonClassName}>{copy.objectives}</Link>}
-    </nav>,
     header: <P6PageHeader title={copy.title} context={organization} description={copy.description}
       helpAction={<PageHelp title={copy.title} content={copy.help}/>}
       primaryAction={financeHref ? <Link href={financeHref} className={goldenPrimaryButtonClassName}>{copy.finance}</Link> : undefined}/>,
@@ -138,6 +159,17 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
       action={projects.state === 'unavailable' || (financeState === 'unavailable' && summary.validScope) ? <P6Button onClick={() => router.refresh()}>{copy.retry}</P6Button> : undefined}>
       <ul className="list-disc space-y-1 ps-4">{coverage.map(message => <li key={message}>{message}</li>)}</ul>
     </P6CoverageNotice>}
+    {summary.validScope && <GoldenBlock title={signalsCopy.title} subtitle={signalsCopy.subtitle}>
+      <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {domainSignals.map(signal => <div key={signal.key} className="min-w-0 space-y-1 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <dt className="text-sm font-semibold">{signal.label}</dt>
+          <dd className="text-sm">{signal.state === 'complete' ? signal.value : signalsCopy.states[signal.state]}</dd>
+          <dd className="text-xs text-slate-600 dark:text-slate-300">{signal.description}</dd>
+          {signal.state !== 'denied' && signal.state !== 'notApplicable' &&
+            <dd><Link className="text-xs font-semibold text-indigo-700 underline dark:text-indigo-300" href={signal.href}>{signal.link}</Link></dd>}
+        </div>)}
+      </dl>
+    </GoldenBlock>}
     {(summary.blocked.length > 0 || (summary.margin !== null && summary.margin < 0)) && <GoldenBlock title={copy.alerts} semantic="alert">
       <div className="space-y-3">
         {summary.blocked.length > 0 && <P6CoverageNotice title={copy.alertProject + ' · ' + number(summary.blocked.length)} tone="warning">
@@ -148,10 +180,10 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
               {project.project_manager_name ? ' · ' + project.project_manager_name : ''}</li>;
           })}</ul>
         </P6CoverageNotice>}
-        {summary.margin !== null && summary.margin < 0 && <P6CoverageNotice title={copy.alertFinance + ' · ' + money(summary.margin)} tone="warning"
-          action={financeHref ? <Link className={goldenSecondaryButtonClassName} href={financeHref}>{copy.finance}</Link> : undefined}>
-          {copy.alertFinanceDetail}
-        </P6CoverageNotice>}
+        {summary.margin !== null && summary.margin < 0 && <P6BusinessAlert title={copy.alertFinance} tone="risk"
+          observed={money(summary.margin)} cause={signalsCopy.negativeMarginCause} impact={signalsCopy.negativeMarginImpact}
+          recommendation={copy.alertFinanceDetail}
+          action={financeHref ? <Link className={goldenSecondaryButtonClassName} href={financeHref}>{copy.finance}</Link> : undefined}/>}
       </div>
     </GoldenBlock>}
     <P6ChartGrid>
@@ -174,6 +206,38 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
         </P6ChartCard>
       </P6ExportPolicyProvider>
     </P6ChartGrid>
+    {summary.validScope && <GoldenBlock title={signalsCopy.objectives} subtitle={signalsCopy.objectivesSubtitle} semantic="operational">
+      {objectives.state !== 'complete' ? <P6CoverageNotice title={copy.coverage} tone="warning">{signalsCopy.objectiveUnavailable}</P6CoverageNotice>
+        : objectives.rows.length === 0 ? <P6EmptyState title={signalsCopy.objectiveEmpty} description={signalsCopy.objectiveEmptyDetail}
+          action={canCreateObjective
+            ? <Link href={executiveObjectiveHref(orgId, null, undefined, true)} className={goldenPrimaryButtonClassName}>{signalsCopy.objectiveCreate}</Link>
+            : <Link href={objectivesHref} className={goldenSecondaryButtonClassName}>{signalsCopy.objectiveRegister}</Link>}/>
+        : <div className="space-y-3">
+          {objectives.measurementState !== 'complete' && <P6CoverageNotice title={copy.coverage} tone="warning">{signalsCopy.measurementsUnavailable}</P6CoverageNotice>}
+          {([{rows: blockedObjectives, title: signalsCopy.blockedObjectives, description: signalsCopy.blockedObjectivesDetail},
+            {rows: overdueObjectives, title: signalsCopy.overdueObjectives, description: signalsCopy.overdueObjectivesDetail}]).map(alert =>
+            alert.rows.length > 0 && <P6BusinessAlert key={alert.title} title={alert.title + ' · ' + number(alert.rows.length)} tone="warning"
+              recommendation={alert.description} observed={<ul className="max-h-40 list-disc space-y-1 overflow-y-auto ps-4">{alert.rows.map(row => <li key={row.id}>
+                <Link className="underline" href={executiveObjectiveHref(orgId, selected?.id, row.id)}>{row.code} · {row.title}</Link>
+                {row.owner_name ? ' · ' + row.owner_name : ''}{row.target_date ? ' · ' + date(row.target_date) : ''}
+              </li>)}</ul>}/>)}
+          <P6ExportPolicyProvider value={policy(selected ? ['projects'] : [])}>
+            <P6DataTable label={signalsCopy.objectives} rows={objectives.rows} canCopy={canCopy} canExport={canExport} minWidthClassName="min-w-[780px]"
+              columns={[
+                {key: 'title', label: signalsCopy.objective, value: row => row.title, filter: {kind: 'text'}, render: row => <Link className="underline"
+                  href={executiveObjectiveHref(orgId, selected?.id, row.id)}>{row.code} · {row.title}</Link>},
+                {key: 'status', label: copy.status, value: row => Object.hasOwn(signalsCopy.statuses, row.status) ? signalsCopy.statuses[row.status as keyof typeof signalsCopy.statuses] : copy.statuses.unknown,
+                  render: row => <P6SemanticBadge semanticValue={row.status} label={Object.hasOwn(signalsCopy.statuses, row.status) ? signalsCopy.statuses[row.status as keyof typeof signalsCopy.statuses] : copy.statuses.unknown}/>},
+                {key: 'actual', label: signalsCopy.actual, value: row => row.current, displayValue: row => objectiveValue(row.current, row.unit)},
+                {key: 'target', label: signalsCopy.target, value: row => row.target, displayValue: row => objectiveValue(row.target, row.unit)},
+                {key: 'gap', label: signalsCopy.gap, value: row => row.gap, displayValue: row => objectiveValue(row.gap, row.unit)},
+                {key: 'progress', label: signalsCopy.progress, value: row => row.progress, displayValue: row => percent(row.progress)},
+                {key: 'measuredOn', label: signalsCopy.measurementDate, value: row => row.measuredOn, displayValue: row => row.fromRegister ? signalsCopy.registerValue : date(row.measuredOn)},
+                {key: 'due', label: signalsCopy.due, value: row => row.target_date, displayValue: row => date(row.target_date)},
+              ]}/>
+          </P6ExportPolicyProvider>
+        </div>}
+    </GoldenBlock>}
     {projects.state === 'complete' && summary.validScope && <P6ExportPolicyProvider value={policy(['projects'])}>
       <P6DataTable label={copy.portfolio} rows={summary.visible} canCopy={canCopy} canExport={canExport} emptyTitle={copy.noRows}
         columns={[

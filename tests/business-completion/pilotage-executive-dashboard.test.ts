@@ -3,6 +3,8 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {executiveDashboard, executiveScopeHref, readExecutiveScope, type ExecutivePeriod, type ExecutiveProject, type ExecutiveRead} from '../../src/lib/pilotage/executiveDashboard.ts';
 import {getPilotageExecutiveCopy} from '../../src/components/pilotage/pilotageExecutiveCopy.ts';
+import {executiveCommerceSignal, executiveObjectiveHref, executiveObjectiveRequest, executiveObjectives, executiveQualitySignal, executiveStaffingSignal, type ExecutiveObjective} from '../../src/lib/pilotage/executiveSignals.ts';
+import {getPilotageSignalsCopy} from '../../src/components/pilotage/pilotageSignalsCopy.ts';
 
 const atlas = '11111111-1111-4111-8111-111111111111';
 const other = '22222222-2222-4222-8222-222222222222';
@@ -68,9 +70,13 @@ test('Executive route authorizes the tenant and each source before reading scope
   assert.match(boundary, /P6ModuleBoundary[^>]*moduleKey="pilotage"/);
   assert.ok(route.indexOf('pilotageReadAuthority(orgId') < route.indexOf('const db = await createClient()'));
   assert.match(route, /!canReadProjects \? \{state: 'denied'\}/);
-  assert.match(route, /!canReadFinance \|\| !canReadProjects \? \{state: 'denied'\}/);
+  assert.match(route, /!canReadFinance \|\| !canReadProjects \? Promise\.resolve\(\{state: 'denied'\}\)/);
   assert.match(route, /!canReadScope \|\| projects\.state !== 'complete'/);
-  assert.equal(route.match(/\.eq\('organization_id', authority\.organizationId\)/g)?.length, 2);
+  assert.equal(route.match(/\.eq\('organization_id', authority\.organizationId\)/g)?.length, 6);
+  assert.match(route, /!canReadCommerce \? Promise\.resolve\(executiveSignal\('denied'\)\)/);
+  assert.match(route, /!canReadStaffing \? Promise\.resolve\(executiveSignal\('denied'\)\)/);
+  assert.match(route, /!canReadQuality \? Promise\.resolve\(executiveSignal\('denied'\)\)/);
+  assert.match(route, /\.in\('objective_id', group\.map\(objective => objective\.id\)\)/);
   assert.match(route, /\.eq\('project_id', scope\.projectId\)/);
   assert.match(route, /\.gte\('period_start', scope\.year \+ '-01-01'\)\.lte\('period_start', scope\.year \+ '-12-31'\)/);
   assert.match(route, /resourcePagedCollection\(read, row => row.id\)/);
@@ -93,4 +99,59 @@ test('Executive Golden composition and source-specific copy/export guards are wi
   assert.match(ui, /executiveScopeHref\(orgId, scope, 'finance'\)/);
   assert.match(reports, /<P6ViewSwitcher value=\{view\} onChange=\{setView\}/);
   assert.match(reports, /setWorkspace\(\{pilotage_layout\}\)/);
+});
+
+test('Commerce, Staffing and Quality signal contracts distinguish a proven zero from gaps', () => {
+  const opportunity = {id: atlas, title: 'Atlas', stage: 'proposal', status: 'active', third_party_id: null, currency: 'EUR', estimated_revenue: 1200,
+    probability_percent: 25, target_date: null, created_at: '2026-01-01'};
+  assert.deepEqual(executiveCommerceSignal([opportunity], false), {state: 'complete', value: 300});
+  assert.equal(executiveCommerceSignal([opportunity], true).state, 'partial');
+  assert.equal(executiveCommerceSignal([{...opportunity, currency: undefined}], false).state, 'partial');
+  assert.equal(executiveCommerceSignal([{...opportunity, probability_percent: null}], false).state, 'partial');
+  assert.equal(executiveCommerceSignal([{...opportunity, currency: 'USD'}], false).state, 'empty');
+  const need = {staffing_need_count: 2, requested_hours: 100, assigned_hours: 0, remaining_to_staff_hours: 100};
+  assert.deepEqual(executiveStaffingSignal([need]), {state: 'complete', value: 0});
+  assert.equal(executiveStaffingSignal([{...need, assigned_hours: null}]).state, 'partial');
+  assert.equal(executiveStaffingSignal([]).state, 'empty');
+  const today = '2026-11-13';
+  assert.deepEqual(executiveQualitySignal([], today), {state: 'complete', value: 0});
+  assert.deepEqual(executiveQualitySignal([{status:'done', priority:'critical', due_date:'2026-10-01'}], today), {state: 'complete', value: 1});
+  assert.deepEqual(executiveQualitySignal([{status:'open', due_date:'2026-10-01', replanned_due_date:'2026-12-01'}], today), {state: 'complete', value: 0});
+  assert.equal(executiveQualitySignal([{status:'open', due_date: null}], today).state, 'partial');
+});
+
+test('strategic objectives use the visible project, due year and latest valid measurement', () => {
+  const objective: ExecutiveObjective = {id: atlas, code:'OBJ-1', title:'Resolve faster', status:'open', owner_name:null,
+    target_date:'2026-11-01', source_entity_id:atlas, source_module:'projects', baseline_value:100, current_value:60, target_value:20,
+    improvement_direction:'decrease', unit:'h'};
+  const history = [
+    {id:'a', objective_id:atlas, measured_on:'2026-10-01', measured_value:40},
+    {id:'b', objective_id:atlas, measured_on:'2026-09-01', measured_value:55},
+    {id:'c', objective_id:atlas, measured_on:'2027-01-01', measured_value:0},
+    {id:'d', objective_id:other, measured_on:'2026-10-02', measured_value:12},
+  ];
+  const result = executiveObjectives([objective, {...objective, id: other, source_module:'commerce'}], history, atlas, '2026', '2026-11-13');
+  assert.equal(result.length, 1);
+  assert.deepEqual([result[0].current,result[0].target,result[0].progress,result[0].gap,result[0].measuredOn], [40,20,75,20,'2026-10-01']);
+  assert.equal(executiveObjectives([objective], history, atlas, '2025', '2026-11-13').length, 0);
+  assert.equal(executiveObjectives([objective], null, atlas, null, '2026-11-13')[0].fromRegister, true);
+  assert.equal(executiveObjectives([objective], [...history,{id:'e',objective_id:atlas,measured_on:'2026-11-01',measured_value:null}], atlas, null, '2026-11-13')[0].current, null);
+});
+
+test('objective links preserve tenant and project and open only an authorized visible record', () => {
+  assert.equal(executiveObjectiveHref('tenant a', atlas, other), '/tenant%20a/pilotage/objectifs?pilotage_project='+atlas+'&pilotage_objective='+other);
+  assert.equal(executiveObjectiveHref('tenant a', null, undefined, true), '/tenant%20a/pilotage/objectifs?pilotage_create=1');
+  assert.equal(executiveObjectiveHref('tenant a', atlas, undefined, true), '/tenant%20a/pilotage/objectifs?pilotage_project='+atlas);
+  assert.equal(executiveObjectiveRequest([atlas, other]), null);
+  assert.equal(executiveObjectiveRequest(['../objectifs']), null);
+  assert.equal(executiveObjectiveRequest([atlas]), atlas);
+  const page = readFileSync('src/components/pilotage/PilotageModulePage.tsx', 'utf8');
+  assert.match(page, /rows\.find\(row => row\.id === \(selected\?\.id \?\? requestedObjective\)\)/);
+  assert.match(page, /directCreate = objectiveCreateFromUrl && canWrite && !focus/);
+  assert.match(page, /setWorkspace\(\{pilotage_create:""\}\)/);
+  const ui = readFileSync('src/components/pilotage/PilotageExecutiveDashboard.tsx', 'utf8');
+  assert.doesNotMatch(ui, /reportsHref|registerHref|navigation: <nav/);
+  assert.match(ui, /objectiveWrite\.data\?\.canWrite === true/);
+  assert.match(ui, /<P6BusinessAlert/);
+  assert.deepEqual(Object.keys(getPilotageSignalsCopy('FR')), Object.keys(getPilotageSignalsCopy('EN')));
 });
