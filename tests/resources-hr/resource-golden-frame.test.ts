@@ -122,7 +122,7 @@ test('Staffing direct creation mounts the same guarded form as its own register'
   const declaration=source.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text===name);
   assert.ok(declaration);
   const js=ts.transpileModule(declaration.getText(source),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
-  const render=(canWrite:boolean,openCreateOnMount:boolean,canonicalRequirementsAvailable=true,language='FR')=>{
+  const render=(canWrite:boolean,openCreateOnMount:boolean,canonicalRequirementsAvailable=true,language='FR',period?:{from:string;to:string;error:string|null})=>{
    const exports:Record<string,unknown>={};
    const dependencies={
     useState:React.useState,
@@ -135,11 +135,12 @@ test('Staffing direct creation mounts the same guarded form as its own register'
     staffingNeedCopy,staffingAssignmentCopy,staffingRecordId,staffingRecordUnavailable,visibleStaffingNeed,staffingNeedsSkillScope,
     P6PageActions:({children}:{children:React.ReactNode})=>children,
     P6Button:button,P6DataTable:()=>null,
+    P6EmptyState:({title,action}:{title:string;action:React.ReactNode})=>React.createElement('div',{role:'status'},title,action),
     P6CoverageNotice:({title,children}:{title:string;children:React.ReactNode})=>React.createElement('div',{role:'status'},title,children),
     [form]:dialog,
    };
    new Function('require','exports',...Object.keys(dependencies),js)(createRequire(import.meta.url),exports,...Object.values(dependencies));
-   return renderToStaticMarkup(React.createElement(exports[name] as React.ComponentType<Record<string,unknown>>,{organizationId:'qa',openCreateOnMount}));
+   return renderToStaticMarkup(React.createElement(exports[name] as React.ComponentType<Record<string,unknown>>,{organizationId:'qa',openCreateOnMount,period,onClearPeriod:()=>{}}));
   };
   assert.match(render(true,true),/role="dialog"/);
   assert.doesNotMatch(render(true,false),/role="dialog"/);
@@ -149,6 +150,12 @@ test('Staffing direct creation mounts the same guarded form as its own register'
    assert.doesNotMatch(render(true,true,false),/role="dialog"/);
    assert.match(render(true,true,false),/role="status"[^>]*>[^<]*Les exigences canoniques sont indisponibles/);
    assert.match(render(true,true,false,'EN'),/role="status"[^>]*>[^<]*Canonical requirements are unavailable/);
+  }else{
+   const invalid={from:'',to:'',error:'invalid'};
+   const denied=render(true,true,true,'EN',invalid);
+   assert.match(denied,/Invalid assignment period/);
+   assert.match(denied,/Clear period filter/);
+   assert.doesNotMatch(denied,/role="dialog"|New assignment/);
   }
  }
 });

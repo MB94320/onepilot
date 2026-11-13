@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {staffingAssignmentCapacityHref,staffingAssignmentTimeHref,staffingCapacityReturnHref,staffingNeedHref,staffingRecordId,staffingRecordUnavailable,staffingScopeSelection,staffingTimeContext,staffingViewSelection,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
+import {staffingAssignmentCopy} from '../../src/lib/hr/staffingAssignmentCopy.ts';
 
 const id='7414c12d-a00e-4450-821f-7f09455b868e';
 const projectId='02d20988-fdcc-457a-9b75-7a564d143ce9';
@@ -142,4 +143,18 @@ test('the mounted assignment register restores the same canonical assignment wit
  assert.match(source,/closeSelection=\(\)=>\{setSelection\(undefined\);updateWorkspace\(\{staffingAssignmentId:''\}\);\}/);
  assert.match(source,/scopeAvailable&&staffingRecordUnavailable\(workspace.staffingAssignmentId,query.isSuccess,activeSelection\)&&<P6EmptyState/);
  assert.match(source,/openCreateOnMount&&capabilities.canWrite&&!scopeRequested&&!workspace.staffingAssignmentId/);
+});
+
+test('the mounted assignment register filters by inclusive date overlap without hiding the related need',()=>{
+ const page=read('src/app/[orgId]/(protected)/rh/charge/page.tsx');
+ const source=read('src/components/hr/ResourceStaffingAssignments.tsx');
+ assert.match(page,/<ResourceStaffingAssignments[^>]*period=\{selectedPeriod\}/);
+ assert.match(page,/onClearPeriod=\{\(\)=>setWorkspace\(\{periodMode:'legacy',periodFrom:'',periodTo:'',offset:'0'\}\)\}/);
+ assert.match(source,/queryKey:\['resource-assignment-register',organizationId,employeeId,projectId,needScopeId,period\?\.from,period\?\.to\]/);
+ assert.match(source,/enabled:!periodUnavailable&&\(!scopeRequested\|\|Boolean\(needScopeId&&projectScopeId\)\)/);
+ assert.match(source,/if\(period\)assignments=assignments\.lte\('start_date',period\.to\)\.gte\('end_date',period\.from\)/);
+ assert.match(source,/const returnHref=scopedNeed\?staffingNeedHref\(orgId,scopedNeed,'needs',params\):null/);
+ assert.match(source,/if\(periodUnavailable\)return <P6EmptyState title=\{copy\.invalidPeriod\}/);
+ assert.equal(staffingAssignmentCopy('FR').clearPeriod,'Retirer le filtre de période');
+ assert.equal(staffingAssignmentCopy('EN').clearPeriod,'Clear period filter');
 });

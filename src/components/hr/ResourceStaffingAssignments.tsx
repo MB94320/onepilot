@@ -25,12 +25,13 @@ type Project={id:string;name:string;code:string};
 type Role={id:string;name:string};
 type Need={id:string;title:string;project_id:string;staffing_status:string;start_date:string;end_date:string};
 type Assignment={id:string;employee_id:string;project_id:string;staffing_need_id:string|null;function_id:string|null;start_date:string;end_date:string;planned_hours:number;allocation_percent:number;assignment_status:string;assignment_reason:string|null;updated_at:string};
+type AssignmentPeriod={from:string;to:string;error:string|null};
 const db=createClient();
 const entityRows=<T,>(result:{error:unknown;data:unknown}):T[]=>{if(result.error||!Array.isArray(result.data)||result.data.length>=1000)throw Error('STAFFING_ASSIGNMENTS_READ_INCOMPLETE');return result.data as T[];};
 
 /** Writes the existing canonical assignment master; no staffing copy in RH.
  * Resource and Project immediately consume the same persisted assignment id. */
-export function ResourceStaffingAssignments({orgId,organizationId,employeeId,projectId,onChanged,openCreateOnMount=false}:{orgId:string;organizationId:string;employeeId?:string;projectId?:string;onChanged:()=>void;openCreateOnMount?:boolean}){
+export function ResourceStaffingAssignments({orgId,organizationId,employeeId,projectId,period,onClearPeriod,onChanged,openCreateOnMount=false}:{orgId:string;organizationId:string;employeeId?:string;projectId?:string;period?:AssignmentPeriod|null;onClearPeriod?:()=>void;onChanged:()=>void;openCreateOnMount?:boolean}){
  const capabilities=useResourceCapabilities();
  const language=useP6SelectorLanguage();
  const copy=staffingAssignmentCopy(language),locale=language==='EN'?'en':'fr';
@@ -43,11 +44,13 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
  const [saved,setSaved]=useState(false);
  const needScopeId=staffingRecordId(workspace.staffingNeedScope);
  const projectScopeId=staffingRecordId(projectId);
- const query=useQuery({queryKey:['resource-assignment-register',organizationId,employeeId,projectId,needScopeId],enabled:!scopeRequested||Boolean(needScopeId&&projectScopeId),queryFn:async()=>{
+ const periodUnavailable=Boolean(period?.error);
+ const query=useQuery({queryKey:['resource-assignment-register',organizationId,employeeId,projectId,needScopeId,period?.from,period?.to],enabled:!periodUnavailable&&(!scopeRequested||Boolean(needScopeId&&projectScopeId)),queryFn:async()=>{
   let assignments=db.from('project_staffing_assignments').select('*').eq('organization_id',organizationId).order('start_date',{ascending:false}).limit(1001);
   if(employeeId&&employeeId!=='all')assignments=assignments.eq('employee_id',employeeId);
   if(projectId&&projectId!=='all')assignments=assignments.eq('project_id',projectId);
   if(needScopeId)assignments=assignments.eq('staffing_need_id',needScopeId);
+  if(period)assignments=assignments.lte('start_date',period.to).gte('end_date',period.from);
   const [rows,people,projects,roles,needs]=await Promise.all([
    assignments,
    db.from('hr_employee_overview').select('id,full_name,employee_number,is_active,employment_status').eq('organization_id',organizationId).limit(1001),
@@ -73,7 +76,7 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
  const detailTimeHref=activeSelection&&detailCapacityHref&&staffingTimeEligibleStatuses.some(status=>status===activeSelection.assignment_status)
   ?staffingAssignmentTimeHref(orgId,activeSelection):null;
  const scopedProjectAvailable=!scopedNeed||data?.projects.some(project=>project.id===scopedNeed.project_id);
- const canCreateInScope=!scopeRequested||Boolean(scopedNeed&&scopedProjectAvailable&&['open','partially_staffed'].includes(scopedNeed.staffing_status));
+ const canCreateInScope=!periodUnavailable&&(!scopeRequested||Boolean(scopedNeed&&scopedProjectAvailable&&['open','partially_staffed'].includes(scopedNeed.staffing_status)));
  const createDisabledReason = !capabilities.canWrite ? copy.writeRequired
   : query.isLoading ? copy.loading
   : !scopeAvailable ? copy.scopeUnavailable
@@ -85,7 +88,9 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
  const roleName=(id:string|null)=>data?.roles.find(r=>r.id===id)?.name??copy.unknown;
  const statusLabel=(status:string)=>Object.hasOwn(copy.statuses,status)?copy.statuses[status as keyof typeof copy.statuses]:copy.unknown;
  const closeSelection=()=>{setSelection(undefined);updateWorkspace({staffingAssignmentId:''});};
+ if(periodUnavailable)return <P6EmptyState title={copy.invalidPeriod} description={copy.invalidPeriodDescription} action={onClearPeriod&&<P6Button onClick={onClearPeriod}>{copy.clearPeriod}</P6Button>}/>;
  return <section className="space-y-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-semibold">{copy.title}</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{copy.description}</p></div><P6PageActions><P6Button variant="primary" disabled={!capabilities.canWrite||!data||!canCreateInScope} disabledReason={createDisabledReason} onClick={()=>{updateWorkspace({staffingAssignmentId:''});setReadOnly(false);setSelection(null);}}>{copy.create}</P6Button></P6PageActions></div>
+  {period&&<div className="flex flex-wrap items-center gap-3"><p role="status" className="text-sm">{copy.filteredPeriod} · {formatP6Date(period.from,{locale})} → {formatP6Date(period.to,{locale})}</p>{onClearPeriod&&<P6Button onClick={onClearPeriod}>{copy.clearPeriod}</P6Button>}</div>}
   {saved&&<p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.saved}</p>}
   {scopedNeed&&<div className="flex flex-wrap items-center gap-3"><p className="text-sm">{copy.scopeLabel} · <strong>{scopedNeed.title}</strong></p>{returnHref&&<Link href={returnHref} className={goldenSecondaryButtonClassName}>{copy.returnToNeed}</Link>}{capacityHref&&<Link href={capacityHref} className={goldenSecondaryButtonClassName}>{copy.openCapacity}</Link>}</div>}
   {scopeRequested&&!query.isLoading&&!query.isError&&<div className="flex flex-wrap items-center gap-3">{!scopeAvailable&&<p role="status" className="text-sm">{copy.scopeUnavailable}</p>}<P6Button onClick={()=>{setSelection(undefined);updateWorkspace({staffingNeedScope:'',staffingAssignmentId:''});}}>{copy.clearNeed}</P6Button></div>}

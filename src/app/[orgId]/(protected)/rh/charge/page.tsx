@@ -1429,7 +1429,7 @@ export default function StaffingCapacityPage({
       </P6CoverageNotice>}
       {activeTab==='needs'&&<ResourceStaffingNeeds key={filters.projectId} openCreateOnMount={createRequest==="needs"} orgId={orgId} organizationId={data.organization.id} projectId={filters.projectId} onChanged={()=>void refetchStaffing()}/>}
 
-      {activeTab==='assignments'&&<ResourceStaffingAssignments key={`${filters.projectId}/${filters.employeeId}`} openCreateOnMount={createRequest==="assignments"} orgId={orgId} organizationId={data.organization.id} employeeId={filters.employeeId} projectId={filters.projectId} onChanged={()=>void refetchStaffing()}/>}
+      {activeTab==='assignments'&&<ResourceStaffingAssignments key={`${filters.projectId}/${filters.employeeId}/${selectedPeriod?.from??''}/${selectedPeriod?.to??''}`} openCreateOnMount={createRequest==="assignments"} orgId={orgId} organizationId={data.organization.id} employeeId={filters.employeeId} projectId={filters.projectId} period={selectedPeriod} onClearPeriod={()=>setWorkspace({periodMode:'legacy',periodFrom:'',periodTo:'',offset:'0'})} onChanged={()=>void refetchStaffing()}/>}
       {activeTab === "overview" && (
         <div className="space-y-5">
           <CanonicalWorkloadChartPanel projectScoped={projectScope!==null}
