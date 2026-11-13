@@ -18,11 +18,11 @@ test("collections search covers the canonical recovery fields", () => {
 
 test("collections has a dedicated read-only operational register", () => {
   const collections = page.match(/mode === "collections" \? \[[\s\S]*?\] : mode === "billing" \? \[/)?.[0] ?? "";
-  assert.match(collections, /label: "À encaisser"/);
-  assert.match(collections, /label: "Échéance"/);
-  assert.match(collections, /label: "Statut"/);
-  assert.match(collections, /label: "Responsable"/);
-  assert.match(collections, /label: "Prochaine relance"/);
+  assert.match(collections, /label: collectionsCopy\.columns\.outstanding/);
+  assert.match(collections, /label: collectionsCopy\.columns\.due/);
+  assert.match(collections, /label: collectionsCopy\.columns\.status/);
+  assert.match(collections, /label: collectionsCopy\.columns\.owner/);
+  assert.match(collections, /label: collectionsCopy\.columns\.reminder/);
   assert.match(collections, /collection_owner_name/);
   assert.match(collections, /next_reminder_date/);
   assert.doesNotMatch(collections, /forecast_invoice_amount/);

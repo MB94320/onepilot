@@ -4,7 +4,7 @@ import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {confirmFinanceExpenseWrite, financeExpenseLineValues, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
 import {resourcePagedCollection, type ResourcePage} from "@/lib/hr/resourcePagedCollection";
 import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, readFinanceProjectScope, financeReceivable, financePeriodCashOutflow, financePeriodEconomics, financePeriodForecast} from "@/lib/business/financePeriods";
-import {formatP6Date, p6MeasuredNumber} from "@/lib/p6-ui/formatters";
+import {formatP6Currency,formatP6Date,formatP6Month,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
 import {financialMarginRate} from "@/lib/business/financialMargin";
 import { use, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -31,6 +31,8 @@ import type { Tables } from "@/lib/supabase/database.types";
 import {P6MonthInput} from '@/components/p6/P6MonthInput';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {ResourceFormShell} from '@/components/hr/ResourceFormShell';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {getFinanceCollectionsCopy} from '@/components/finance/financeCollectionsCopy';
 
 type FinanceProject = Tables<"project_projects"> & { title?: string | null };
 type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
@@ -104,9 +106,9 @@ const config: Record<FinanceOperationsMode, { title: string; subtitle: string; s
 const collectionLabels: Record<string, string> = { not_due: "Non échue", due: "Échue", reminded: "Relancée", promise_received: "Promesse reçue", disputed: "Litige", collected: "Encaissée", written_off: "Irrécouvrable" };
 const expenseLabels: Record<string, string> = { draft: "Brouillon", submitted: "Envoyée au manager", manager_approved: "Validée manager", finance_approved: "Validée Finance", rejected: "Rejetée", paid: "Remboursée", archived: "Archivée" };
 const receiptLabels: Record<string, string> = { missing: "Manquant", received: "Fourni", verified: "Vérifié", rejected: "Refusé" };
-const tone = (status: string) => /^(Brouillon|Non échue|Non calculable|Statut non renseigné|Marge non calculable|Flux non calculable)$/.test(status) ? "planned"
- : /encaiss|rembours|validée|maîtrisé|excédentaire|équilibré/i.test(status) ? "completed"
- : /échue|litige|rejet|critique|irrécouvrable|déficitaire/i.test(status) ? "blocked" : "in_progress";
+const tone = (status: string) => /^(Brouillon|Non échue|Non calculable|Statut non renseigné|Marge non calculable|Flux non calculable|Not due|Status not provided)$/.test(status) ? "planned"
+ : /encaiss|rembours|validée|maîtrisé|excédentaire|équilibré|collected/i.test(status) ? "completed"
+ : /échue|litige|rejet|critique|irrécouvrable|déficitaire|^due$|disputed|written off/i.test(status) ? "blocked" : "in_progress";
 
 async function resolveOrganization(orgId: string) {
   const request = supabase.from("organizations").select("id,name,slug");
@@ -186,7 +188,16 @@ function financeHelp(mode: FinanceOperationsMode): PageHelpContent {
 
 export default function FinanceOperationsPage({ params, mode }: { params: Promise<{ orgId: string }>; mode: FinanceOperationsMode }) {
   const { orgId } = use(params);
-  const page = config[mode];
+  const language=useP6SelectorLanguage();
+  const collectionsCopy=getFinanceCollectionsCopy(language==='EN'?'EN':'FR');
+  const collectionsLocale=language==='EN'?'en':'fr';
+  const collectionMode=mode==='collections';
+  const basePage=config[mode];
+  const page=collectionMode?collectionsCopy.page:basePage;
+  const collectionMoney=(value:unknown)=>formatP6Currency(p6MeasuredNumber(value),{locale:collectionsLocale,precision:2,fallback:collectionsCopy.values.unavailable});
+  const collectionMonth=(value:unknown)=>formatP6Month(txt(value),{locale:collectionsLocale,fallback:'—'});
+  const collectionDate=(value:unknown)=>formatP6Date(txt(value),{locale:collectionsLocale,fallback:'—'});
+  const collectionStatusLabels=collectionMode?collectionsCopy.statuses:collectionLabels;
   const expensesOnly = mode === "expenses";
   const query = useQuery({ queryKey: ["finance-operations", orgId, expensesOnly], queryFn: () => loadFinance(orgId, expensesOnly) });
   const [workspace,setWorkspace]=useWorkspaceQuery(financeWorkspaceDefaults);
@@ -236,7 +247,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     const cashOutflow=financePeriodCashOutflow(row);
     const netCash=delta(row.collected_amount,cashOutflow);
     const {outstanding,dueDate:receivableDueDate} = financeReceivable(row);
-    const status = mode === "billing" || mode === "collections" ? collectionLabels[row.collection_status] ?? "Statut non renseigné"
+    const status = mode === "billing" || mode === "collections" ? collectionStatusLabels[row.collection_status] ?? (collectionMode&&language==='EN'?"Status not provided":"Statut non renseigné")
      : mode === "cash" ? netCash===null?"Flux non calculable":netCash<0?"Déficitaire":netCash>0?"Excédentaire":"Équilibré"
        : economics.marginRate===null ? "Marge non calculable" : economics.marginRate < 10 ? "Critique" : economics.marginRate < 20 ? "À surveiller" : "Maîtrisé";
     return {
@@ -245,7 +256,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       displayDate: row.period_start, displayStatus: status,
       period: { ...row, totalCost:economics.costs, cashOutflow, marginAmount:economics.margin, marginRate:economics.marginRate, outstanding, receivableDueDate, netCash, etc:forecast.etc, eac:forecast.eac },
     };
-  }), [data?.periods, mode, projectMap]);
+  }), [collectionMode,collectionStatusLabels,data?.periods,language,mode,projectMap]);
   const expenses = useMemo<RegisterRow[]>(() => (data?.reports ?? []).map(row => ({
     kind: "expense", id: row.id, project_id: row.project_id,
     displayCode: row.report_number, displayName: row.employee_name, displayDate: row.expense_month,
@@ -270,13 +281,13 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const columns: Array<{ key: string; label: string; value: (row: RegisterRow) => string | number }> = mode === "expenses" ? [
     { key: "code", label: "N° note", value: row => row.expense?.report_number || "—" }, { key: "employee", label: "Ressource", value: row => row.expense?.employee_name || "—" }, { key: "period", label: "Mois", value: row => month(row.expense?.expense_month) }, { key: "project", label: "Projet", value: row => row.expense?.projectCode ?? "—" }, { key: "lines", label: "Dépenses", value: row => row.expense?.itemCount ?? "—" }, { key: "amount", label: "Total TTC", value: row => euro(row.expense?.total_amount) }, { key: "status", label: "Statut", value: row => row.displayStatus },
   ] : mode === "collections" ? [
-    { key: "project", label: "Projet", value: row => row.displayCode },
-    { key: "invoice", label: "Facture", value: row => row.period?.invoice_reference || "À émettre" },
-    { key: "outstanding", label: "À encaisser", value: row => euro(row.period?.outstanding) },
-    { key: "due", label: "Échéance", value: row => row.period?.receivableDueDate ? formatP6Date(row.period.receivableDueDate) : "—" },
-    { key: "status", label: "Statut", value: row => row.displayStatus },
-    { key: "owner", label: "Responsable", value: row => row.period?.collection_owner_name || "—" },
-    { key: "reminder", label: "Prochaine relance", value: row => row.period?.next_reminder_date ? formatP6Date(row.period.next_reminder_date) : "—" },
+    { key: "project", label: collectionsCopy.columns.project, value: row => row.displayCode },
+    { key: "invoice", label: collectionsCopy.columns.invoice, value: row => row.period?.invoice_reference || collectionsCopy.values.invoicePending },
+    { key: "outstanding", label: collectionsCopy.columns.outstanding, value: row => collectionMoney(row.period?.outstanding) },
+    { key: "due", label: collectionsCopy.columns.due, value: row => collectionDate(row.period?.receivableDueDate) },
+    { key: "status", label: collectionsCopy.columns.status, value: row => row.displayStatus },
+    { key: "owner", label: collectionsCopy.columns.owner, value: row => row.period?.collection_owner_name || "—" },
+    { key: "reminder", label: collectionsCopy.columns.reminder, value: row => collectionDate(row.period?.next_reminder_date) },
   ] : mode === "billing" ? [
     { key: "project", label: "Projet", value: row => row.displayCode }, { key: "period", label: "Période", value: row => month(row.period?.period_start) },
     { key: "forecast", label: "Facturation prévue (€)", value: row => row.period?.forecast_invoice_amount==null?"Non renseignée":euro(row.period?.forecast_invoice_amount) },
@@ -456,19 +467,19 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     }
   }
 
-  if (query.isLoading) return <div className="rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500">Chargement de la Finance…</div>;
-  if (query.error) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm font-semibold text-rose-700">Impossible de charger la Finance : {(query.error as Error).message}</div>;
+  if (query.isLoading) return <div className="rounded-2xl border border-slate-200 bg-white p-8 text-sm text-slate-500">{collectionMode?collectionsCopy.states.loading:'Chargement de la Finance…'}</div>;
+  if (query.error) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm font-semibold text-rose-700">{collectionMode?collectionsCopy.states.loadError:'Impossible de charger la Finance'} : {(query.error as Error).message}</div>;
   const helpAction = <PageHelp title={page.title} content={financeHelp(mode)}/>;
   if (requestedProject && !focusedProject) return <P6PageShell composition={{
     header:<P6PageHeader title={page.title} description={page.subtitle} helpAction={helpAction}/>,
   }}>
-    <P6EmptyState title="Projet indisponible" description="Le projet demandé ne figure pas dans le périmètre Finance accessible."
-      action={<P6Button variant="secondary" onClick={resetFilters}>Afficher le registre de l’organisation</P6Button>}/>
+    <P6EmptyState title={collectionMode?collectionsCopy.states.projectUnavailable:'Projet indisponible'} description={collectionMode?collectionsCopy.states.projectUnavailableDescription:'Le projet demandé ne figure pas dans le périmètre Finance accessible.'}
+      action={<P6Button variant="secondary" onClick={resetFilters}>{collectionMode?collectionsCopy.states.showRegister:'Afficher le registre de l’organisation'}</P6Button>}/>
   </P6PageShell>;
   const returnToProject = focusedProject && active?.id===organizationId && allowedModules.includes("projects")
-    ? <Link className={goldenSecondaryButtonClassName} href={`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(focusedProject.id)}?view=finance`}>Revenir au projet</Link>
+    ? <Link className={goldenSecondaryButtonClassName} href={`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(focusedProject.id)}?view=finance`}>{collectionMode?collectionsCopy.actions.returnProject:'Revenir au projet'}</Link>
     : null;
-  const createButton = !canWrite ? null : <P6Button variant="primary" onClick={() => mode === "expenses" ? editExpense() : editFinance()}><Plus className="h-4 w-4" aria-hidden/>{mode === "expenses" ? "Nouvelle note de frais" : mode === "margins" ? "Nouvelle valorisation" : "Nouvelle période"}</P6Button>;
+  const createButton = !canWrite ? null : <P6Button variant="primary" onClick={() => mode === "expenses" ? editExpense() : editFinance()}><Plus className="h-4 w-4" aria-hidden/>{collectionMode?collectionsCopy.actions.newPeriod:mode === "expenses" ? "Nouvelle note de frais" : mode === "margins" ? "Nouvelle valorisation" : "Nouvelle période"}</P6Button>;
   const isBilling = mode === "billing";
   const isCollection = mode === "collections";
   const isCash = mode === "cash";
@@ -497,21 +508,25 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {icon:WalletCards,label:"Encaissé",value:euro(totals.collected),description:"Règlements associés aux périodes."},
     {icon:AlertTriangle,label:"À encaisser",value:euro(totals.outstanding),description:"Solde après encaissements."},
   ] : isCollection ? [
-    {icon:CircleDollarSign,label:"À encaisser",value:euro(totals.outstanding),description:"Solde des périodes filtrées."},
-    {icon:AlertTriangle,label:"Créances échues",value:euro(totals.overdue),description:"Soldes recouvrables dont la date d’échéance est passée."},
-    {icon:ReceiptText,label:"Sans échéance",value:euro(totals.undated),description:"Soldes recouvrables sans échéance exploitable."},
-    {icon:WalletCards,label:"Encaissé",value:euro(totals.collected),description:"Règlements associés aux périodes."},
+    {icon:CircleDollarSign,label:collectionsCopy.kpis.outstanding,value:collectionMoney(totals.outstanding),description:collectionsCopy.kpis.outstandingDescription},
+    {icon:AlertTriangle,label:collectionsCopy.kpis.overdue,value:collectionMoney(totals.overdue),description:collectionsCopy.kpis.overdueDescription},
+    {icon:ReceiptText,label:collectionsCopy.kpis.undated,value:collectionMoney(totals.undated),description:collectionsCopy.kpis.undatedDescription},
+    {icon:WalletCards,label:collectionsCopy.kpis.collected,value:collectionMoney(totals.collected),description:collectionsCopy.kpis.collectedDescription},
   ] : [
     {icon:TrendingUp,label:"Production",value:euro(totals.production),description:"Valeur produite sur le périmètre filtré."},
     {icon:CircleDollarSign,label:"Marge",value:euro(totalMargin)+" · "+pct(marginRate),description:"Production moins coûts."},
     {icon:ReceiptText,label:"À facturer",value:euro(totals.unbilled),description:"Production non facturée."},
     {icon:AlertTriangle,label:"À encaisser",value:euro(totals.outstanding),description:"Factures non encaissées."},
   ];
+  const registerActionLabels=collectionMode?collectionsCopy.actions:{
+    view:`Voir ${basePage.singular}`,edit:`Modifier ${basePage.singular}`,
+    archive:`Archiver ${basePage.singular}`,restore:`Réactiver ${basePage.singular}`,
+  };
 
   return <P6PageShell composition={{
     header: <P6PageHeader title={page.title} description={page.subtitle} context={focusedProject ? focusedProject.code : undefined} actions={returnToProject} primaryAction={createButton} helpAction={helpAction}/>,
 
-    form: financeForm ? <ResourceFormShell title={`${financeForm.id ? "Modifier" : "Créer"} ${page.singular}`}
+    form: financeForm ? <ResourceFormShell title={`${financeForm.id ? "Modifier" : "Créer"} ${basePage.singular}`}
       description={financeForm.id?"Projet et mois de la ligne existante. Modifiez ses données financières ci-dessous.":"Choisissez un projet et un mois pour créer la période."} dirty={JSON.stringify(financeForm)!==formBaseline}
       busy={saving} valid={Boolean(financeForm.project_id&&financeForm.period)} disabledReason="Le projet et la période sont obligatoires."
       submitLabel="Enregistrer" onClose={()=>setFinanceForm(null)} onSubmit={event=>{event.preventDefault();return saveFinance();}}>
@@ -548,12 +563,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       {amountMetrics.map(metric => <HrMetricCard key={metric.label} {...metric} accent="indigo" />)}
     </section>,
     scope: <P6FilterBar search={search} onSearch={updateSearch} active={filtersActive} onReset={resetFilters} resultCount={visible.length} totalCount={sourceRows.length}>
-      <div className="mt-4 grid gap-3 md:grid-cols-3"><select aria-label="Projet Finance" className={hrSelectClassName} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">Tous les projets</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select><select aria-label="Année Finance" className={hrSelectClassName} value={yearFilter} onChange={(event) => setYearFilter(event.target.value)}><option value="">Toutes les années</option>{years.map((year) => <option key={year}>{year}</option>)}</select><select aria-label="Statut Finance" className={hrSelectClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">Tous les statuts</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select></div>
+      <div className="mt-4 grid gap-3 md:grid-cols-3"><select aria-label={collectionMode?collectionsCopy.filters.project:'Projet Finance'} className={hrSelectClassName} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">{collectionMode?collectionsCopy.filters.allProjects:'Tous les projets'}</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select><select aria-label={collectionMode?collectionsCopy.filters.year:'Année Finance'} className={hrSelectClassName} value={yearFilter} onChange={(event) => setYearFilter(event.target.value)}><option value="">{collectionMode?collectionsCopy.filters.allYears:'Toutes les années'}</option>{years.map((year) => <option key={year}>{year}</option>)}</select><select aria-label={collectionMode?collectionsCopy.filters.status:'Statut Finance'} className={hrSelectClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">{collectionMode?collectionsCopy.filters.allStatuses:'Tous les statuts'}</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select></div>
     </P6FilterBar>,
-    selector: <P6WorkflowSelector<Tab> label="Espace Finance" value={tab} onChange={finance_view=>setWorkspace({finance_view})} items={[{key:"pilotage",label:"Pilotage"},{key:"analyses",label:"Analyses"},{key:"alerts",label:"Alertes"}]}/>,
+    selector: <P6WorkflowSelector<Tab> label={collectionMode?collectionsCopy.workspace.label:'Espace Finance'} value={tab} onChange={finance_view=>setWorkspace({finance_view})} items={[{key:"pilotage",label:collectionMode?collectionsCopy.workspace.pilotage:'Pilotage'},{key:"analyses",label:collectionMode?collectionsCopy.workspace.analyses:'Analyses'},{key:"alerts",label:collectionMode?collectionsCopy.workspace.alerts:'Alertes'}]}/>,
   }}>
-    {tab === "pilotage" && <HrSectionCard icon={mode === "expenses" ? ReceiptText : WalletCards} title={`${page.title} — détail opérationnel`} description="Cartes et tableau partagent le même périmètre ; tous les outils sont sur la ligne du titre." right={<div className="flex flex-wrap items-center justify-end gap-2"><P6ViewSwitcher<"cards"|"table"> label="Vue du registre Finance" value={view} onChange={finance_layout=>setWorkspace({finance_layout})} items={[{key:"cards",label:"Cartes"},{key:"table",label:"Tableau"}]}/><DataExportMenu data={visible} columns={exportColumns} fileName={`onepilot-finance-${mode}`} sheetName={page.title} disabled={!visible.length} />{view === "table" && <ProjectVisualActions targetRef={tableRef} fileName={`finance-${mode}`} label={page.title} />}</div>}>
-      {!visible.length ? <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-sm text-slate-500">Aucune donnée dans ce périmètre.</div> : view === "cards" ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visible.map(row => <article key={row.id} onClick={() => setSelected(row)} className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"><div className="flex items-start justify-between gap-3"><div><div className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{row.displayCode}</div><h3 className="mt-1 text-sm font-bold text-slate-950">{row.displayName}</h3></div><HrActionMenu labels={{ view: `Voir ${page.singular}`, edit: `Modifier ${page.singular}`, archive: `Archiver ${page.singular}`, restore: `Réactiver ${page.singular}` }} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></div><div className="mt-4 grid grid-cols-2 gap-3 text-xs text-slate-500"><div>Période<br /><strong className="font-semibold text-slate-900">{month(row.displayDate)}</strong></div><div>{mode==="expenses"?"Total TTC":isCash?"Flux net":isBilling?"Facturé":isCollection?"À encaisser":"Production"}<br /><strong className="font-semibold text-emerald-700">{euro(row.kind==="expense"?row.expense.total_amount:isCash?row.period.netCash:isBilling?row.period.invoiced_amount:isCollection?row.period.outstanding:row.period.production_amount)}</strong></div></div><div className="mt-4"><HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /></div></article>)}</div> : <section ref={tableRef} className="overflow-hidden rounded-2xl border border-slate-200 bg-white"><div className="max-h-[540px] overflow-auto"><table className={hrTableClassName}><thead className={hrTableHeaderClassName}><tr>{columns.map((column, index) => <th key={column.key} className={`${index === 0 ? "sticky left-0 z-30 bg-sky-50" : ""} min-w-36 px-4 py-3 text-left`}><span className="flex items-center justify-between gap-2">{column.label}<HrColumnFilterMenu label={column.label} values={[...new Set(sourceRows.map(row => txt(column.value(row))))].sort((a, b) => a.localeCompare(b, "fr"))} selected={columnFilters[column.key] || []} onChange={(values) => setColumnFilters((current) => ({ ...current, [column.key]: values }))} /></span></th>)}<th className="sticky right-0 z-30 min-w-32 bg-sky-50 px-4 py-3 text-left">Actions</th></tr></thead><tbody>{visible.map(row => <tr key={row.id} onDoubleClick={() => setSelected(row)} className="border-t border-slate-100 hover:bg-sky-50/35">{columns.map((column, index) => <td key={column.key} className={`${index === 0 ? "sticky left-0 z-10 bg-white font-bold text-indigo-700" : "font-normal text-slate-700"} whitespace-nowrap px-4 py-3 text-xs`}>{column.key === "status" ? <HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /> : txt(column.value(row))}</td>)}<td className="sticky right-0 z-10 bg-white px-4 py-3"><HrActionMenu labels={{ view: `Voir ${page.singular}`, edit: `Modifier ${page.singular}`, archive: `Archiver ${page.singular}`, restore: `Réactiver ${page.singular}` }} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></td></tr>)}</tbody></table></div></section>}
+    {tab === "pilotage" && <HrSectionCard icon={mode === "expenses" ? ReceiptText : WalletCards} title={collectionMode?collectionsCopy.register.title:`${page.title} — détail opérationnel`} description={collectionMode?collectionsCopy.register.description:"Cartes et tableau partagent le même périmètre ; tous les outils sont sur la ligne du titre."} right={<div className="flex flex-wrap items-center justify-end gap-2"><P6ViewSwitcher<"cards"|"table"> label={collectionMode?collectionsCopy.register.viewLabel:"Vue du registre Finance"} value={view} onChange={finance_layout=>setWorkspace({finance_layout})} items={[{key:"cards",label:collectionMode?collectionsCopy.register.cards:"Cartes"},{key:"table",label:collectionMode?collectionsCopy.register.table:"Tableau"}]}/><DataExportMenu data={visible} columns={exportColumns} fileName={`onepilot-finance-${mode}`} sheetName={page.title} disabled={!visible.length} />{view === "table" && <ProjectVisualActions targetRef={tableRef} fileName={`finance-${mode}`} label={page.title} />}</div>}>
+      {!visible.length ? <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-sm text-slate-500">{collectionMode?collectionsCopy.register.empty:'Aucune donnée dans ce périmètre.'}</div> : view === "cards" ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visible.map(row => <article key={row.id} onClick={() => setSelected(row)} className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"><div className="flex items-start justify-between gap-3"><div><div className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{row.displayCode}</div><h3 className="mt-1 text-sm font-bold text-slate-950">{row.displayName}</h3></div><HrActionMenu labels={registerActionLabels} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></div><div className="mt-4 grid grid-cols-2 gap-3 text-xs text-slate-500"><div>{collectionMode?collectionsCopy.register.period:'Période'}<br /><strong className="font-semibold text-slate-900">{collectionMode?collectionMonth(row.displayDate):month(row.displayDate)}</strong></div><div>{collectionMode?collectionsCopy.register.amount:mode==="expenses"?"Total TTC":isCash?"Flux net":isBilling?"Facturé":"Production"}<br /><strong className="font-semibold text-emerald-700">{collectionMode&&row.kind==='period'?collectionMoney(row.period.outstanding):euro(row.kind==="expense"?row.expense.total_amount:isCash?row.period.netCash:isBilling?row.period.invoiced_amount:row.period.production_amount)}</strong></div></div><div className="mt-4"><HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /></div></article>)}</div> : <section ref={tableRef} className="overflow-hidden rounded-2xl border border-slate-200 bg-white"><div className="max-h-[540px] overflow-auto"><table className={hrTableClassName}><thead className={hrTableHeaderClassName}><tr>{columns.map((column, index) => <th key={column.key} className={`${index === 0 ? "sticky left-0 z-30 bg-sky-50" : ""} min-w-36 px-4 py-3 text-left`}><span className="flex items-center justify-between gap-2">{column.label}<HrColumnFilterMenu label={column.label} values={[...new Set(sourceRows.map(row => txt(column.value(row))))].sort((a, b) => a.localeCompare(b, collectionsLocale))} selected={columnFilters[column.key] || []} onChange={(values) => setColumnFilters((current) => ({ ...current, [column.key]: values }))} /></span></th>)}<th className="sticky right-0 z-30 min-w-32 bg-sky-50 px-4 py-3 text-left">{collectionMode?collectionsCopy.register.actions:'Actions'}</th></tr></thead><tbody>{visible.map(row => <tr key={row.id} onDoubleClick={() => setSelected(row)} className="border-t border-slate-100 hover:bg-sky-50/35">{columns.map((column, index) => <td key={column.key} className={`${index === 0 ? "sticky left-0 z-10 bg-white font-bold text-indigo-700" : "font-normal text-slate-700"} whitespace-nowrap px-4 py-3 text-xs`}>{column.key === "status" ? <HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /> : txt(column.value(row))}</td>)}<td className="sticky right-0 z-10 bg-white px-4 py-3"><HrActionMenu labels={registerActionLabels} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></td></tr>)}</tbody></table></div></section>}
     </HrSectionCard>}
 
     {tab === "analyses" && expenseSummary && <ExpenseCharts rows={expenseSummary.months} />}
