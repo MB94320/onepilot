@@ -15,9 +15,9 @@ test('catalogue deep links never broaden the tenant-scoped result when a fiche i
 
 test('the active GED catalogue explains inaccessible fiches and clears only navigation context',()=>{
  const source=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
- assert.match(source,/documentCatalogueSelectionState\(workspace\.ged_document,rows,catalogueReady\)/);
+ assert.match(source,/documentCatalogueSelectionState\(requestedDocumentId,rows,catalogueReady\)/);
  assert.match(source,/selectionState==='unavailable'&&<P6CoverageNotice/);
- assert.match(source,/setWorkspace\(\{ged_document:'',ged_version:''\}\)/);
+ assert.match(source,/setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:""\}\)/);
  for(const label of [
   'Fiche inaccessible','Retour au catalogue accessible',
   'Record inaccessible','Return to the accessible catalogue',

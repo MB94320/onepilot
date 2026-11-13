@@ -87,7 +87,12 @@ export function qualityDocumentGaps(row: QualityDocument): string[] {
 }
 
 export const documentCatalogueScopeDefaults={ged_q:"",ged_module:"",ged_phase:"",ged_format:""};
-export const documentCatalogueWorkspaceDefaults={ged_view:"pilotage",ged_layout:"cards",ged_document:"",ged_version:"",...documentCatalogueScopeDefaults};
+export const documentCatalogueWorkspaceDefaults={ged_view:"pilotage",ged_layout:"cards",ged_document:"",ged_version:"",ged_origin:"",ged_pulse_q:"",...documentCatalogueScopeDefaults};
+
+export function normalizedDocumentSearchQuery(query:string) {
+ const normalized=query.trim();
+ return normalized&&normalized.length<=120&&!/[\u0000-\u001f]/.test(query)?normalized:null;
+}
 
 /** Canonical deep link to a catalogue fiche. It carries the tenant and fiche id,
  * never a storage URL or a claim that the referenced file is published. */
@@ -96,7 +101,11 @@ export function documentCataloguePath(organization:string,documentId?:string|nul
  const query=new URLSearchParams();
  if(documentId)query.set('ged_document',documentId);
  if(search)query.set('ged_q',search);
- if(origin&&search&&documentId)query.set('ged_origin',origin);
+ const pulseQuery=origin&&search&&documentId?normalizedDocumentSearchQuery(search):null;
+ if(origin&&pulseQuery){
+  query.set('ged_origin',origin);
+  query.set('ged_pulse_q',pulseQuery);
+ }
  return query.size?base+'?'+query.toString():base;
 }
 

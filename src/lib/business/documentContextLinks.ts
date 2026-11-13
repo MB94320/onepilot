@@ -1,3 +1,5 @@
+import {normalizedDocumentSearchQuery} from './documentReferences.ts';
+
 /**
  * Open the canonical document catalogue for Project references.
  *
@@ -13,8 +15,8 @@ export function projectDocumentCatalogueHref(organization: string) {
 /** Return to the Pulse search, requesting a fresh read of the same valid query. */
 export function documentPulseSearchHref(organization:string,query:string) {
  const search=new URLSearchParams({assistant_domain:'ged',assistant_intent:'ged-find'});
- const normalized=query.trim();
- if(normalized&&normalized.length<=120&&!/[\u0000-\u001f]/.test(query)){
+ const normalized=normalizedDocumentSearchQuery(query);
+ if(normalized){
   search.set('assistant_document',normalized);
   search.set('assistant_document_search','open');
  }
@@ -23,8 +25,16 @@ export function documentPulseSearchHref(organization:string,query:string) {
 
 export function documentPulseCatalogueReturnHref(organization:string,origin:string,isReview:boolean,search:string) {
  if(origin==='pulse-review'&&isReview)return documentPulseReviewHref(organization);
- if(origin==='pulse-search'&&!isReview&&search.trim())return documentPulseSearchHref(organization,search);
+ if(origin==='pulse-search'&&!isReview&&normalizedDocumentSearchQuery(search))return documentPulseSearchHref(organization,search);
  return null;
+}
+
+export function readDocumentPulseReturn(organization:string,search:Pick<URLSearchParams,'getAll'>,isReview:boolean) {
+ const [origin]=search.getAll('ged_origin');
+ const dedicated=search.getAll('ged_pulse_q');
+ const current=search.getAll('ged_q');
+ if(search.getAll('ged_origin').length!==1||dedicated.length>1||!dedicated.length&&current.length>1)return null;
+ return documentPulseCatalogueReturnHref(organization,origin,isReview,dedicated[0]??current[0]??'');
 }
 
 export function documentReviewFromPulseHref(organization:string,documentId:string) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
-import {documentPulseCatalogueReturnHref,documentPulseReviewHref,documentPulseSearchHref,documentReviewFromPulseHref} from '../../src/lib/business/documentContextLinks.ts';
+import {documentPulseCatalogueReturnHref,documentPulseReviewHref,documentPulseSearchHref,documentReviewFromPulseHref,readDocumentPulseReturn} from '../../src/lib/business/documentContextLinks.ts';
 import {documentCataloguePath,documentCatalogueWorkspaceDefaults} from '../../src/lib/business/documentReferences.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
@@ -56,21 +56,42 @@ test('Pulse review returns to the same tenant and reopened review intention afte
  const pulse=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
  assert.equal(documentPulseCatalogueReturnHref('nexa conseil','pulse-review',true,'PROC-42'),documentPulseReviewHref('nexa conseil'));
  assert.equal(documentPulseCatalogueReturnHref('nexa conseil','pulse-review',false,'PROC-42'),null);
- assert.match(page,/documentPulseCatalogueReturnHref\(orgId,workspace\.ged_origin,isReview,search\)/);
+ assert.match(page,/readDocumentPulseReturn\(orgId,searchParams,isReview\)/);
  assert.match(pulse,/reviewOpen=workspace\.assistant_review==='open'&&intent\?\.read==="review"/);
  assert.match(pulse,/enabled:reviewOpen&&canReadDocuments/);
 });
 
 test('GED fiche exposes contextual return, version history and inaccessible-source recovery',()=>{
  const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
- assert.match(page,/rows\.find\(row=>row\.id===workspace\.ged_document\)\?\?null/);
+ assert.match(page,/catalogueReady\?rows\.find\(row=>row\.id===requestedDocumentId\)\?\?null/);
  assert.match(page,/P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\} selectedVersionId=\{workspace\.ged_version\|\|null\} onSelectVersion=\{ged_version=>setWorkspace\(\{ged_version\}\)\}/);
  assert.match(page,/const backToList=isReview\?reviewCopy\.back:detailCopy\.backToResults/);
  assert.match(page,/onClick=\{\(\)=>setSelected\(null\)\}>\{backToList\}/);
- assert.match(page,/documentPulseCatalogueReturnHref\(orgId,workspace\.ged_origin,isReview,search\)/);
- assert.match(page,/workspace\.ged_document&&!selected&&<P6EmptyState[^>]+title=\{copy\.states\.unavailableDocument\}/);
+ assert.match(page,/readDocumentPulseReturn\(orgId,searchParams,isReview\)/);
+ assert.match(page,/selectionState==='unavailable'&&<P6CoverageNotice/);
+ assert.doesNotMatch(page,/workspace\.ged_document&&!selected&&<P6EmptyState/);
  assert.ok(page.includes('Back to P6ONE Pulse search'));
  assert.ok(page.includes('Retour à la recherche P6ONE Pulse'));
+});
+
+test('Pulse return preserves its original search while library filters and fiche selection change',()=>{
+ const source=new URL(documentCataloguePath('nexa-conseil',documentId,'PROC-42','pulse-search'),'http://localhost').searchParams;
+ assert.equal(source.get('ged_pulse_q'),'PROC-42');
+ const changed=new URLSearchParams(mergeWorkspaceQuery(source,documentCatalogueWorkspaceDefaults,{ged_q:'Other search',ged_document:'',ged_version:''}));
+ assert.equal(changed.get('ged_q'),'Other search');
+ assert.equal(changed.has('ged_document'),false);
+ assert.equal(readDocumentPulseReturn('nexa-conseil',changed,false),documentPulseSearchHref('nexa-conseil','PROC-42'));
+ changed.delete('ged_q');
+ assert.equal(readDocumentPulseReturn('nexa-conseil',changed,false),documentPulseSearchHref('nexa-conseil','PROC-42'));
+ assert.equal(readDocumentPulseReturn('nexa-conseil',new URLSearchParams('ged_origin=pulse-search&ged_q=legacy'),false),documentPulseSearchHref('nexa-conseil','legacy'));
+ changed.append('ged_pulse_q','AMBIGUOUS');
+ assert.equal(readDocumentPulseReturn('nexa-conseil',changed,false),null);
+ assert.equal(readDocumentPulseReturn('nexa-conseil',new URLSearchParams('ged_origin=pulse-review&ged_origin=pulse-review'),true),null);
+ const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
+ assert.match(page,/actions=\{pulseReturn&&<Link/);
+ assert.match(page,/setWorkspace\(\{\.\.\.pulseOrigin\(\),ged_q\}\)/);
+ assert.match(page,/setWorkspace\(\{\.\.\.pulseOrigin\(\),\.\.\.documentCatalogueScopeDefaults/);
+ assert.match(page,/catalogueReady&&requestedDocumentValues\.length>1\?'unavailable'/);
 });
 
 test('only a fiche opened from a confirmed Pulse search offers a Pulse return',()=>{
