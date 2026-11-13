@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { documentStatusLabel, documentCategoryLabel, documentPhaseLabel, qualityDocumentProjection, qualityDocumentGaps } from '../../src/lib/business/documentReferences.ts';
+import { qualityDocumentReviewLabels, scopedQualityDocuments } from '../../src/lib/business/qualityDocumentScope.ts';
+import { getQualityDocumentsCopy } from '../../src/components/quality/qualityDocumentsCopy.ts';
 
 const row = { id: 'doc-1', organization_id: 'a', module_key: 'quality', code: 'PRO-001', title: 'Procédure', status: 'approved', category: 'procedure', version: '1', owner_name: 'Qualité', is_mandatory: true, source_reference: 'CONFIDENTIEL', download_url: '/private/file' };
 test('document projection preserves canonical identity and excludes other tenants, modules and archives', () => {
@@ -27,4 +29,14 @@ test('recorded quality category and historical phase aliases have canonical Fren
  assert.equal(documentPhaseLabel('AVV & Delivery'),'Avant-vente et réalisation');
  assert.equal(documentPhaseLabel('AVV et Delivery'),'Avant-vente et réalisation');
  assert.equal(documentPhaseLabel('future_phase'),'Phase non référencée');
+});
+
+test('Quality scope combines search with canonical filters and uses translated statuses and gaps',()=>{
+ const documents=qualityDocumentProjection([row,{...row,id:'doc-2',code:'PRO-002',title:'Livrable',owner_name:'Ops',status:'published',download_url:null}],'a');
+ const empty={q:'',owner:'',status:'',category:''};
+ assert.deepEqual(scopedQualityDocuments(documents,{...empty,q:' approved '},'en').map(item=>item.id),['doc-1']);
+ assert.deepEqual(scopedQualityDocuments(documents,{...empty,q:'publication without',owner:'Ops',category:'procedure'},'en').map(item=>item.id),['doc-2']);
+ assert.deepEqual(scopedQualityDocuments(documents,{...empty,q:'publication without',status:'approved'},'en'),[]);
+ assert.deepEqual(qualityDocumentReviewLabels(documents[1],'en'),['Publication without a referenced file']);
+ assert.deepEqual(Object.keys(getQualityDocumentsCopy('FR')),Object.keys(getQualityDocumentsCopy('EN')));
 });
