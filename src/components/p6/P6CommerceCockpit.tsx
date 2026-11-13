@@ -144,14 +144,15 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
      scopeLabel={`${organizationLabel} · ${number(metrics.openCount)} ${copy.openOpportunities}${search.trim()?` · ${copy.search} : ${search.trim()}`:""}${truncated?` · ${copy.partial}`:""}`}/>
   </div>}
   {tab==='alerts'&&<div className="space-y-4"><div className="grid gap-4 xl:grid-cols-2">{alertDefinitions.map(alert=>{
-   return <P6BusinessAlert key={alert.key} tone={alert.count?'warning':truncated?'info':'resolved'} title={alert.title}
-    observed={alert.count?`${truncated?`${copy.atLeast} `:''}${number(alert.count)} ${copy.openOpportunities}${truncated?` · ${copy.returnedScope}`:''}`:truncated?copy.alertNoneReturned:copy.alertNoneObserved}
+   const incomplete=truncated||historical;
+   return <P6BusinessAlert key={alert.key} tone={alert.count?'warning':incomplete?'info':'resolved'} title={alert.title}
+    observed={alert.count?`${truncated?`${copy.atLeast} `:''}${number(alert.count)} ${copy.openOpportunities}${truncated?` · ${copy.returnedScope}`:''}`:incomplete?copy.alertNoneReturned:copy.alertNoneObserved}
     cause={alert.count?copy.alertCause:undefined} impact={alert.count?copy.alertImpact:undefined} source={truncated?copy.alertPartialSource:copy.alertSource}
     recommendation={alert.count?alert.recommendation:undefined}
     action={alert.count?<P6Button variant="secondary" aria-controls="commerce-alert-register" aria-pressed={issue===alert.key} onClick={()=>updateContext({issue:issue===alert.key?'':alert.key})}>{issue===alert.key?copy.clearAlert:alert.actionLabel}</P6Button>:undefined}/>;
   })}</div>
    <div className="flex justify-end"><P6Button variant="ghost" disabled={!issue} onClick={()=>updateContext({issue:''})}>{copy.clearAlert}</P6Button></div>
-   <div id="commerce-alert-register"><P6DataTable label={issue?alertDefinitions.find(alert=>alert.key===issue)?.title??copy.alerts:copy.alertRegister} rows={issueRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-alerts" exportConfig={{fileName:'p6one-alertes-commerce'}} emptyTitle={copy.noAlerts} emptyDescription={truncated?copy.alertNoneReturned:copy.noAlertsDetail} columns={[
+   <div id="commerce-alert-register"><P6DataTable label={issue?alertDefinitions.find(alert=>alert.key===issue)?.title??copy.alerts:copy.alertRegister} rows={issueRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-alerts" exportConfig={{fileName:'p6one-alertes-commerce'}} emptyTitle={copy.noAlerts} emptyDescription={truncated||historical?copy.alertNoneReturned:copy.noAlertsDetail} columns={[
     {key:'title',label:copy.opportunity,value:r=>r.title,render:opportunityTitle,filter:{kind:'text'}},
     {key:'stage',label:copy.stage,value:r=>p6CommerceAnalysisStage(commercialStageLabel(r.stage),language),filter:{kind:'text'}},
     {key:'amount',label:copy.amount,value:r=>r.amount,render:r=>euro(r.amount),filter:{kind:'number'}},

@@ -42,9 +42,9 @@ test('partial coverage never presents zero or a positive alert as exhaustive',()
  assert.match(fr.alertPartialSource,/couverture partielle/);
  assert.match(en.alertPartialSource,/coverage is partial/);
  assert.match(cockpit,/truncated\?`\$\{copy\.atLeast\}/);
- assert.match(cockpit,/truncated\?copy\.alertNoneReturned:copy\.alertNoneObserved/);
+ assert.match(cockpit,/incomplete\?copy\.alertNoneReturned:copy\.alertNoneObserved/);
  assert.match(cockpit,/source=\{truncated\?copy\.alertPartialSource:copy\.alertSource\}/);
- assert.doesNotMatch(cockpit,/const incomplete=truncated\|\|historical/);
+ assert.match(cockpit,/const incomplete=truncated\|\|historical/);
 });
 
 test('Commerce exports remain independently re-authorized at the user action',()=>{
