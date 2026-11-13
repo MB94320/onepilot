@@ -27,7 +27,10 @@ export function p6ChartCategoryColor(domain:ChartPaletteDomain,key:string){
 }
 export function p6ChartExactValue(value:unknown,unit?:string,language='FR'){
  if(typeof value!=='number'||!Number.isFinite(value))return typeof value==='string'&&value.trim()?value:getP6AnalyticsCopy(language).missing;
- return `${new Intl.NumberFormat(language==='EN'?'en-GB':'fr-FR',{maximumFractionDigits:20}).format(value)}${unit?.trim()?` ${unit.trim()}`:''}`;
+ const locale=language==='EN'?'en-GB':'fr-FR';
+ const symbol=unit?.trim();
+ if(symbol==='€')return new Intl.NumberFormat(locale,{style:'currency',currency:'EUR',minimumFractionDigits:0,maximumFractionDigits:20}).format(value);
+ return `${new Intl.NumberFormat(locale,{maximumFractionDigits:20}).format(value)}${symbol?` ${symbol}`:''}`;
 }
 /** Preserve a measured zero; unavailable or invalid metrics are not zero observations. */
 export function p6ChartMetric(value:unknown):number|null{

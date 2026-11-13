@@ -57,5 +57,5 @@ test('mixed-unit Pareto declares each series unit and the actual shared readout 
  new Function('require','exports',compiledReadout)((name:string)=>Object.hasOwn(dependencies,name)?dependencies[name]:require(name),exports);
  const readout=exports.P6ChartReadout as (props:{config:unknown})=>React.ReactElement;
  const markup=renderToStaticMarkup(readout({config}));
- assert.match(markup,/Exact values/);assert.match(markup,/125 €/);assert.match(markup,/80 %/);assert.doesNotMatch(markup,/€ \/ %/);
+ assert.match(markup,/Exact values/);assert.match(markup,/€125/);assert.match(markup,/80 %/);assert.doesNotMatch(markup,/€ \/ %/);
 });

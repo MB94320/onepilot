@@ -13,6 +13,8 @@ test('polar readout keeps exact counts, measured zeros and percentages; absent i
  assert.equal(p6ChartExactValue(null),'Non renseigné');assert.equal(p6ChartExactValue(37.375,'%'),'37,375 %');
  assert.equal(p6ChartExactValue(null,'EUR','EN'),'Not provided');
  assert.equal(p6ChartExactValue(1000.25,'EUR','EN'),'1,000.25 EUR');
+ assert.equal(p6ChartExactValue(1000.25,'€','EN'),'€1,000.25');
+ assert.equal(p6ChartExactValue(1000.25,'€','FR').replace(/\s/g,' '),'1 000,25 €');
  assert.equal(p6RadarComplete([{axis:'A',team:null,need:3}],['team','need']),false);
  assert.equal(p6RadarComplete([{axis:'A',team:0,need:3}],['team','need']),true);
  assert.equal(p6ChartMetric(0),0);assert.equal(p6ChartMetric(undefined),null);assert.equal(p6ChartMetric(null),null);assert.equal(p6ChartMetric(NaN),null);assert.equal(p6ChartMetric('0'),null);

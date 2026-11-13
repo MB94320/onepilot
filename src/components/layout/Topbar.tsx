@@ -854,10 +854,7 @@ function getHref(path: string) {
                   : getSectionLabel(section.id, section.label),
 
               chapterLabel:
-                getChapterLabel(
-                  chapter.id,
-                  chapter.label,
-                ),
+                getShellRouteLabel(shellCopy, chapter.href, getChapterLabel(chapter.id, chapter.label)),
             };
           }
         }
@@ -905,10 +902,7 @@ function getHref(path: string) {
           section.chapters.forEach(
             (chapter) => {
               const translatedChapter =
-                getChapterLabel(
-                  chapter.id,
-                  chapter.label,
-                );
+                getShellRouteLabel(shellCopy, chapter.href, getChapterLabel(chapter.id, chapter.label));
 
               const searchableText = [
                 translatedSection,
