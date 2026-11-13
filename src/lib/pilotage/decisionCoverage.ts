@@ -1,5 +1,5 @@
-type DecisionState='complete'|'empty'|'partial'|'unavailable'|'denied';
-type DecisionCoverageRow={marginState:DecisionState;receivableState:DecisionState};
+import type { ExecutiveFinanceCoverage } from './executiveDashboard.ts';
+type DecisionCoverageRow={marginState:ExecutiveFinanceCoverage;receivableState:ExecutiveFinanceCoverage};
 
 /** Classify every visible project once from the canonical Finance read states. */
 export function pilotageDecisionCoverage(rows:readonly DecisionCoverageRow[]){

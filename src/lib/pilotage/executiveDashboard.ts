@@ -12,6 +12,7 @@ export type ExecutiveProject = {
 };
 export type ExecutivePeriod = FinancePeriod & {project_id: string; period_start: string};
 export type ExecutiveScope = {projectId: string | null; year: string | null; valid: boolean};
+export type ExecutiveFinanceCoverage = 'complete' | 'empty' | 'partial' | 'unavailable' | 'denied';
 export type ExecutiveRead<Row> = {state: 'complete'; rows: Row[]} | {state: 'unavailable' | 'denied'; rows?: never};
 
 type Search = Record<string, string | string[] | undefined>;
@@ -101,9 +102,9 @@ export function executiveDashboard(
     const receivables = comparableCurrency ? rows.map(financeReceivable) : [];
     const overdueRows = receivables.filter(row => financeReceivableAlertMatches(row, 'overdue', today));
     const undatedRows = receivables.filter(row => financeReceivableAlertMatches(row, 'undated', today));
-    const marginState = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
+    const marginState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
       : !comparableCurrency || totals.margin === null ? 'partial' : 'complete';
-    const receivableState = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
+    const receivableState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
       : !comparableCurrency || receivables.some(row => row.outstanding === null) ? 'partial' : 'complete';
     return {
       ...project, currency: comparable.get(project.id) ?? null, periodCount: rows.length,
