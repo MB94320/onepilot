@@ -97,15 +97,15 @@ test("lockdown makes every Admin and account access column filterable with a sem
 test("Preferences and Security expose four Golden KPIs, four real context filters and supported actions", () => {
   const settings = read("src/components/profile/UserSettingsPage.tsx");
   const copy = read("src/components/profile/UserSettingsCopy.ts");
-  assert.equal((settings.match(/<GoldenKpi/g) || []).length, 8);
+  assert.equal((settings.match(/<GoldenKpi/g) || []).length, 4);
+  assert.equal((settings.match(/<P6KpiCard/g) || []).length, 4);
   assert.equal((settings.match(/<GoldenFilterBlock/g) || []).length, 2);
   for (const binding of ["copy.common.organization", "copy.common.accountType", "copy.security.mfaStatus", "copy.security.sessionLevel", "copy.preferences.language", "copy.preferences.theme"]) {
     assert.match(settings, new RegExp(binding.replaceAll(".", "\\.")));
   }
   for (const label of ["Modifier", "Annuler", "Enregistrer", "Edit", "Cancel", "Save"]) assert.match(copy, new RegExp(label));
   assert.match(settings, /copy\.common\.edit/);
-  assert.match(settings, /copy\.common\.cancel/);
-  assert.match(settings, /copy\.common\.save/);
+  assert.match(settings, /<P6FormFooter[^\n]*onCancel=/);
   assert.match(settings, /signOut\(\{ scope: "others" \}\)/);
   assert.match(settings, /MfaSecurityPanel[\s\S]*showSummary=\{false\}/);
 });

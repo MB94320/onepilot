@@ -1,9 +1,9 @@
 "use client";
 
-import { use, useMemo, useState } from "react";
+import { use, useId, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Building2, Globe2, KeyRound, Languages, Laptop, MapPin, Moon, Pencil, Save, Search, ShieldCheck, Sun, UserRound, X } from "lucide-react";
+import { Building2, Globe2, KeyRound, Languages, Laptop, MapPin, Moon, Pencil, Search, ShieldCheck, Sun, UserRound } from "lucide-react";
 
 import AccountSectionTabs from "@/components/profile/AccountSectionTabs";
 import {
@@ -13,42 +13,37 @@ import {
   GoldenHeader,
   GoldenKpi,
   goldenInputClassName,
-  goldenPrimaryButtonClassName,
   goldenSecondaryButtonClassName,
 } from "@/components/golden/GoldenPage";
 import MfaSecurityPanel from "@/components/profile/MfaSecurityPanel";
+import { P6Button, P6EmptyState, P6KpiCard, P6KpiGrid, P6PageHeader, P6PageShell, P6PropertyGrid } from "@/components/p6/P6Primitives";
+import { P6FormFooter } from "@/components/p6/P6FormFooter";
+import { useP6CanonicalDirtyGuard } from "@/components/p6/useP6DirtyGuard";
 import PageHelp from "@/components/ui/PageHelp";
+import { LANGUAGE_CHANGE_EVENT, LANGUAGE_STORAGE_KEY } from "@/config/translations";
 import { useAuth } from "@/lib/AuthContext";
 import { createClient } from "@/lib/supabase/client";
 import { useThemePreference } from "@/lib/useThemePreference";
 import {useShellLanguage} from '@/lib/p6-ui/shellCopy';
-import {getUserSettingsCopy,userSettingsLocale,userSettingsThemeLabel} from './UserSettingsCopy';
+import { readSettingsPreferences, settingsPreferencesChange, type SettingsPreferences } from "@/lib/profile/settingsPreferences";
+import {getUserSettingsCopy,userSettingsLanguageLabel,userSettingsLocale,userSettingsThemeLabel} from './UserSettingsCopy';
 
 type SettingsMode = "preferences" | "security";
 
 export default function UserSettingsPage({ params, mode }: Readonly<{ params: Promise<{ orgId: string }>; mode: SettingsMode }>) {
   const { orgId } = use(params);
   const shellLanguage=useShellLanguage(),copy=getUserSettingsCopy(shellLanguage),locale=userSettingsLocale(shellLanguage);
-  const { rawUser, refreshUser, organization } = useAuth();
-  const [theme, setTheme] = useThemePreference();
+  const { rawUser, refreshUser, organization, isLoadingAuth } = useAuth();
+  const [theme, setTheme, themeMode] = useThemePreference();
   const metadata = rawUser?.user_metadata ?? {};
-  const savedLanguage = typeof metadata.language === "string" ? metadata.language : "fr-FR";
-  const savedTimezone = typeof metadata.timezone === "string" ? metadata.timezone : "Europe/Paris";
-  const savedDateFormat = typeof metadata.date_format === "string" ? metadata.date_format : "dd/MM/yyyy";
-  const savedNumberFormat = typeof metadata.number_format === "string" ? metadata.number_format : "fr-FR";
-  const savedNotificationsApp = typeof metadata.notifications_app === "boolean" ? metadata.notifications_app : true;
-  const savedNotificationsEmail = typeof metadata.notifications_email === "boolean" ? metadata.notifications_email : false;
-  const [language, setLanguage] = useState(savedLanguage);
-  const [timezone, setTimezone] = useState(savedTimezone);
-  const [dateFormat, setDateFormat] = useState(savedDateFormat);
-  const [numberFormat, setNumberFormat] = useState(savedNumberFormat);
-  const [notificationsApp, setNotificationsApp] = useState(savedNotificationsApp);
-  const [notificationsEmail, setNotificationsEmail] = useState(savedNotificationsEmail);
-  const [draftTheme, setDraftTheme] = useState<typeof theme | null>(null);
-  const selectedTheme = draftTheme ?? theme;
+  const saved = readSettingsPreferences(metadata, themeMode);
+  const [preferencesEdit, setPreferencesEdit] = useState<{ saved: SettingsPreferences; draft: SettingsPreferences } | null>(null);
+  const [preferenceResult, setPreferenceResult] = useState<"saved" | "savedWithoutLocalLanguage" | "failed" | "session" | null>(null);
+  const preferenceFormId = useId();
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
-  const [editing, setEditing] = useState(false);
+  const change = preferencesEdit && settingsPreferencesChange(preferencesEdit.saved, preferencesEdit.draft);
+  const { canDiscard, confirmation } = useP6CanonicalDirtyGuard(mode === "preferences" && Boolean(change?.dirty), mode === "preferences" && saving);
   const [search, setSearch] = useState("");
   const [context, setContext] = useState({ organization: "", accountType: "", primary: "", secondary: "" });
   const supabase = useMemo(() => createClient(), []);
@@ -63,7 +58,7 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
   const resetFilters = () => { setSearch(""); setContext({ organization: "", accountType: "", primary: "", secondary: "" }); };
   const commonMatches = (!context.organization || context.organization === organizationName) && (!context.accountType || context.accountType === accountType);
   const matchesSearch = (...values: unknown[]) => !search.trim() || values.some((value) => String(value || "").toLocaleLowerCase(locale).includes(search.trim().toLocaleLowerCase(locale)));
-  const contextSelect = (label: string, key: keyof typeof context, option: string) => <label className="space-y-1"><span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{label}</span><select aria-label={label} className={goldenInputClassName} value={context[key]} onChange={(event) => setContext((current) => ({ ...current, [key]: event.target.value }))}><option value="">{copy.common.all}</option><option>{option}</option></select></label>;
+  const contextSelect = (label: string, key: keyof typeof context, option: string, optionLabel = option) => <label className="space-y-1"><span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{label}</span><select aria-label={label} className={goldenInputClassName} value={context[key]} onChange={(event) => setContext((current) => ({ ...current, [key]: event.target.value }))}><option value="">{copy.common.all}</option><option value={option}>{optionLabel}</option></select></label>;
 
   const preferencesHelp = copy.preferencesHelp;
   const securityHelp = copy.securityHelp;
@@ -105,78 +100,153 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
     </div>;
   }
 
-  const cancel = () => {
-    setLanguage(savedLanguage);
-    setTimezone(savedTimezone);
-    setDateFormat(savedDateFormat);
-    setNumberFormat(savedNumberFormat);
-    setNotificationsApp(savedNotificationsApp);
-    setNotificationsEmail(savedNotificationsEmail);
-    setDraftTheme(null);
-    setFeedback("");
-    setEditing(false);
+  const details = copy.preferenceDetails;
+  const languageLabel = userSettingsLanguageLabel(saved.language, shellLanguage);
+  const themeLabel = userSettingsThemeLabel(saved.theme, shellLanguage);
+  const numberFormatLabel = saved.numberFormat === "en-US" ? copy.preferences.englishNumber : copy.preferences.frenchNumber;
+  const matches = matchesSearch(organizationName, accountType, languageLabel, saved.timezone, details.dateFormats[saved.dateFormat], numberFormatLabel, themeLabel,
+    saved.notificationsApp ? copy.preferences.applicationNotifications : copy.common.inactive, copy.preferences.title) &&
+    commonMatches && (!context.primary || context.primary === saved.language) && (!context.secondary || context.secondary === saved.theme);
+
+  const editPreferences = () => {
+    setPreferenceResult(null);
+    setPreferencesEdit({ saved, draft: saved });
+  };
+  const updateDraft = (patch: Partial<SettingsPreferences>) => {
+    setPreferenceResult(null);
+    setPreferencesEdit((current) => current && { ...current, draft: { ...current.draft, ...patch } });
+  };
+  const cancel = async () => {
+    if (!await canDiscard()) return;
+    setPreferenceResult(null);
+    setPreferencesEdit(null);
   };
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (saving || !rawUser || !preferencesEdit || !change?.dirty || !change.valid) return;
     setSaving(true);
-    setFeedback("");
-    const response = await fetch("/api/account/profile", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ kind: "preferences", language, timezone, dateFormat, numberFormat, notificationsApp, notificationsEmail }),
-    });
-    if (response.ok) {
-      setTheme(selectedTheme);
-      setDraftTheme(null);
-      await refreshUser();
-      setFeedback(copy.preferences.saved);
-      setEditing(false);
-    } else {
-      setFeedback(copy.preferences.saveFailed);
+    setPreferenceResult(null);
+    try {
+      if (change.account) {
+        const response = await fetch("/api/account/profile", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(change.account),
+        });
+        if (response.status === 401) {
+          setPreferenceResult("session");
+          return;
+        }
+        const result: unknown = await response.json().catch(() => null);
+        if (!response.ok || !result || typeof result !== "object" || !("updated" in result) || result.updated !== true) {
+          setPreferenceResult("failed");
+          return;
+        }
+        await refreshUser();
+      }
+      if (preferencesEdit.draft.theme !== preferencesEdit.saved.theme) setTheme(preferencesEdit.draft.theme);
+      if (change.account?.language) {
+        const nextLanguage = change.account.language === "en-US" ? "EN" : "FR";
+        try {
+          localStorage.setItem(LANGUAGE_STORAGE_KEY, nextLanguage);
+        } catch {
+          setPreferenceResult("savedWithoutLocalLanguage");
+          setPreferencesEdit(null);
+          return;
+        }
+        document.documentElement.lang = nextLanguage.toLowerCase();
+        window.dispatchEvent(new CustomEvent(LANGUAGE_CHANGE_EVENT, { detail: nextLanguage }));
+      }
+      setPreferenceResult("saved");
+      setPreferencesEdit(null);
+    } catch {
+      setPreferenceResult("failed");
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
-  const matches = matchesSearch(organizationName, accountType, savedLanguage, savedTimezone, savedDateFormat, savedNumberFormat, theme, savedNotificationsApp ? copy.preferences.applicationNotifications : copy.common.inactive, copy.preferences.title) && commonMatches && (!context.primary || context.primary === savedLanguage) && (!context.secondary || context.secondary === theme);
-  return <div className="space-y-4">
-    <GoldenHeader title={copy.preferences.title} subtitle={copy.preferences.subtitle} helpAction={<> {<PageHelp title={copy.preferences.title} content={preferencesHelp} />} </>}  />
-    <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <GoldenKpi icon={Languages} label={copy.preferences.language} value={savedLanguage} description={copy.preferences.authPreference} tone="indigo" />
-      <GoldenKpi icon={MapPin} label={copy.preferences.timezone} value={savedTimezone} description={copy.preferences.authPreference} tone="emerald" />
-      <GoldenKpi icon={theme === "dark" ? Moon : Sun} label={copy.preferences.theme} value={userSettingsThemeLabel(theme,shellLanguage)} description={copy.preferences.localPreference} tone="amber" />
-      <GoldenKpi icon={Building2} label={copy.preferences.notifications} value={savedNotificationsApp || savedNotificationsEmail ? copy.common.active : copy.common.inactive} description={`${savedNotificationsApp ? copy.preferences.channels.application : ""}${savedNotificationsApp && savedNotificationsEmail ? " + " : ""}${savedNotificationsEmail ? copy.preferences.channels.email : ""}` || copy.preferences.channels.none} tone="rose" />
-    </section>
-    <GoldenFilterBlock resultCount={matches ? 1 : 0} totalCount={1} active={filtersActive} onReset={resetFilters} subtitle={copy.preferences.filterSubtitle}>
-      <label className="relative block"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-500" /><input aria-label={copy.preferences.searchAria} className={`${goldenInputClassName} pl-10`} placeholder={copy.preferences.searchPlaceholder} value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+  const draft = preferencesEdit?.draft;
+  const failure = preferenceResult === "session" ? details.sessionExpired : preferenceResult === "failed" ? copy.preferences.saveFailed : null;
+  const canView = Boolean(rawUser) && !isLoadingAuth;
+  return <P6PageShell composition={{
+    navigation: <AccountSectionTabs orgId={orgId} beforeNavigate={canDiscard} />,
+    header: <P6PageHeader title={copy.preferences.title} description={copy.preferences.subtitle}
+      helpAction={<PageHelp title={copy.preferences.title} content={preferencesHelp} />}
+      primaryAction={canView && !draft ? <P6Button variant="primary" onClick={editPreferences}><Pencil aria-hidden className="h-4 w-4" />{copy.common.edit}</P6Button> : undefined} />,
+    form: canView && draft && change ? <GoldenBlock icon={Languages} title={copy.common.edit}>
+      <form id={preferenceFormId} onSubmit={save} aria-busy={saving} data-p6-form data-p6-form-dirty={change.dirty} className="space-y-4">
+        <fieldset disabled={saving} className="space-y-4">
+          <GoldenFormSection title={copy.preferences.regionalization}>
+            <label className="block space-y-1 text-sm">{copy.preferences.language}
+              <select value={draft.language} onChange={(event) => updateDraft({ language: event.target.value as SettingsPreferences["language"] })} className={goldenInputClassName}>
+                {preferencesEdit?.saved.language === "es" && <option value="es">{details.legacyLanguage}</option>}
+                <option value="fr-FR">{details.french}</option><option value="en-US">{details.english}</option>
+              </select>
+            </label>
+            <label className="block space-y-1 text-sm">{copy.preferences.timezone}
+              <input required maxLength={80} value={draft.timezone} onChange={(event) => updateDraft({ timezone: event.target.value })} className={goldenInputClassName}
+                aria-invalid={!change.valid || undefined} aria-describedby={!change.valid ? `${preferenceFormId}-timezone` : undefined} />
+              {!change.valid && <span id={`${preferenceFormId}-timezone`} className="block text-xs text-rose-700 dark:text-rose-300">{details.invalidTimezone}</span>}
+            </label>
+            <label className="block space-y-1 text-sm">{copy.preferences.dateFormat}
+              <select value={draft.dateFormat} onChange={(event) => updateDraft({ dateFormat: event.target.value as SettingsPreferences["dateFormat"] })} className={goldenInputClassName}>
+                {Object.entries(details.dateFormats).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label className="block space-y-1 text-sm">{copy.preferences.numberFormat}
+              <select value={draft.numberFormat} onChange={(event) => updateDraft({ numberFormat: event.target.value as SettingsPreferences["numberFormat"] })} className={goldenInputClassName}>
+                <option value="fr-FR">{copy.preferences.frenchNumber}</option><option value="en-US">{copy.preferences.englishNumber}</option>
+              </select>
+            </label>
+          </GoldenFormSection>
+          <GoldenFormSection title={copy.preferences.appearance}>
+            <label className="block space-y-1 text-sm">{copy.preferences.theme}
+              <select value={draft.theme} onChange={(event) => updateDraft({ theme: event.target.value as SettingsPreferences["theme"] })} className={goldenInputClassName}>
+                <option value="system">{details.system}</option><option value="light">{copy.preferences.light}</option><option value="dark">{copy.preferences.dark}</option>
+              </select>
+            </label>
+          </GoldenFormSection>
+          <GoldenFormSection title={copy.preferences.notifications} description={copy.preferences.notificationsDescription}>
+            <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={draft.notificationsApp} onChange={(event) => updateDraft({ notificationsApp: event.target.checked })} />{copy.preferences.inApp}</label>
+            <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={draft.notificationsEmail} onChange={(event) => updateDraft({ notificationsEmail: event.target.checked })} />{copy.preferences.byEmail}</label>
+          </GoldenFormSection>
+        </fieldset>
+        {failure && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{failure}</p>}
+        <P6FormFooter formId={preferenceFormId} onCancel={() => { void cancel(); }} busy={saving} disabled={!change.dirty || !change.valid} disabledReason={!change.valid ? details.invalidTimezone : undefined} />
+      </form>
+    </GoldenBlock> : undefined,
+    kpis: canView ? <P6KpiGrid>
+      <P6KpiCard icon={Languages} label={copy.preferences.language} value={languageLabel} description={copy.preferences.authPreference} accent="indigo" />
+      <P6KpiCard icon={MapPin} label={copy.preferences.timezone} value={saved.timezone} description={copy.preferences.authPreference} tone="success" />
+      <P6KpiCard icon={theme === "dark" ? Moon : Sun} label={copy.preferences.theme} value={themeLabel} description={copy.preferences.localPreference} accent="amber" />
+      <P6KpiCard icon={Building2} label={copy.preferences.notifications} value={saved.notificationsApp || saved.notificationsEmail ? copy.common.active : copy.common.inactive}
+        description={[saved.notificationsApp && copy.preferences.channels.application, saved.notificationsEmail && copy.preferences.channels.email].filter(Boolean).join(" + ") || copy.preferences.channels.none} accent="rose" />
+    </P6KpiGrid> : undefined,
+    scope: canView ? <GoldenFilterBlock resultCount={matches ? 1 : 0} totalCount={1} active={filtersActive} onReset={resetFilters} subtitle={copy.preferences.filterSubtitle}>
+      <label className="relative block"><Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-500" /><input type="search" aria-label={copy.preferences.searchAria} className={`${goldenInputClassName} pl-10`} placeholder={copy.preferences.searchPlaceholder} value={search} onChange={(event) => setSearch(event.target.value)} /></label>
       {contextSelect(copy.common.organization, "organization", organizationName)}
       {contextSelect(copy.common.accountType, "accountType", accountType)}
-      {contextSelect(copy.preferences.language, "primary", savedLanguage)}
-      {contextSelect(copy.preferences.theme, "secondary", theme)}
-    </GoldenFilterBlock>
-    <AccountSectionTabs orgId={orgId} />
-    {matches && !editing && <GoldenBlock icon={Languages} title={copy.preferences.activeTitle} subtitle={copy.preferences.activeSubtitle} right={<button type="button" onClick={() => setEditing(true)} className={goldenSecondaryButtonClassName}><Pencil className="h-4 w-4" />{copy.common.edit}</button>}><dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><dt className="text-xs font-bold text-slate-500">{copy.preferences.language}</dt><dd className="mt-1 font-semibold dark:text-white">{savedLanguage}</dd></div><div><dt className="text-xs font-bold text-slate-500">{copy.preferences.timezoneShort}</dt><dd className="mt-1 font-semibold dark:text-white">{savedTimezone}</dd></div><div><dt className="text-xs font-bold text-slate-500">{copy.preferences.dateFormat}</dt><dd className="mt-1 font-semibold dark:text-white">{savedDateFormat}</dd></div><div><dt className="text-xs font-bold text-slate-500">{copy.preferences.numberFormat}</dt><dd className="mt-1 font-semibold dark:text-white">{savedNumberFormat}</dd></div><div><dt className="text-xs font-bold text-slate-500">{copy.preferences.theme}</dt><dd className="mt-1 font-semibold dark:text-white">{userSettingsThemeLabel(theme,shellLanguage)}</dd></div><div><dt className="text-xs font-bold text-slate-500">{copy.preferences.applicationNotifications}</dt><dd className="mt-1 font-semibold dark:text-white">{savedNotificationsApp ? copy.common.active : copy.common.inactive}</dd></div><div><dt className="text-xs font-bold text-slate-500">{copy.preferences.emailNotifications}</dt><dd className="mt-1 font-semibold dark:text-white">{savedNotificationsEmail ? copy.common.active : copy.common.inactive}</dd></div></dl>{feedback && <p role="status" className="mt-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">{feedback}</p>}</GoldenBlock>}
-    {matches && editing && <form onSubmit={save} className="space-y-4">
-      <GoldenFormSection title={copy.preferences.regionalization}>
-        <label className="space-y-1.5"><span className="flex items-center gap-2 text-xs font-black text-slate-700 dark:text-slate-200"><Languages className="h-4 w-4" />{copy.preferences.language}</span><select value={language} onChange={(event) => setLanguage(event.target.value)} className={goldenInputClassName}><option value="fr-FR">Français</option><option value="en-US">English</option></select></label>
-        <label className="space-y-1.5"><span className="flex items-center gap-2 text-xs font-black text-slate-700 dark:text-slate-200"><MapPin className="h-4 w-4" />{copy.preferences.timezone}</span><input value={timezone} onChange={(event) => setTimezone(event.target.value)} className={goldenInputClassName} /></label>
-        <label className="space-y-1.5"><span className="text-xs font-black text-slate-700 dark:text-slate-200">{copy.preferences.dateFormat}</span><select value={dateFormat} onChange={(event) => setDateFormat(event.target.value)} className={goldenInputClassName}><option value="dd/MM/yyyy">DD/MM/YYYY</option><option value="MM/dd/yyyy">MM/DD/YYYY</option><option value="yyyy-MM-dd">YYYY-MM-DD</option></select></label>
-        <label className="space-y-1.5"><span className="text-xs font-black text-slate-700 dark:text-slate-200">{copy.preferences.numberFormat}</span><select value={numberFormat} onChange={(event) => setNumberFormat(event.target.value)} className={goldenInputClassName}><option value="fr-FR">{copy.preferences.frenchNumber}</option><option value="en-US">{copy.preferences.englishNumber}</option></select></label>
-      </GoldenFormSection>
-      <GoldenFormSection title={copy.preferences.appearance}>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" aria-pressed={selectedTheme === "light"} onClick={() => setDraftTheme("light")} className={selectedTheme === "light" ? goldenPrimaryButtonClassName : goldenSecondaryButtonClassName}><Sun className="h-4 w-4" />{copy.preferences.light}</button>
-          <button type="button" aria-pressed={selectedTheme === "dark"} onClick={() => setDraftTheme("dark")} className={selectedTheme === "dark" ? goldenPrimaryButtonClassName : goldenSecondaryButtonClassName}><Moon className="h-4 w-4" />{copy.preferences.dark}</button>
-        </div>
-      </GoldenFormSection>
-      <GoldenFormSection title={copy.preferences.notifications} description={copy.preferences.notificationsDescription}>
-        <label className="flex items-center gap-3 text-sm font-semibold text-slate-700 dark:text-slate-200"><input type="checkbox" checked={notificationsApp} onChange={(event) => setNotificationsApp(event.target.checked)} />{copy.preferences.inApp}</label>
-        <label className="flex items-center gap-3 text-sm font-semibold text-slate-700 dark:text-slate-200"><input type="checkbox" checked={notificationsEmail} onChange={(event) => setNotificationsEmail(event.target.checked)} />{copy.preferences.byEmail}</label>
-      </GoldenFormSection>
-      {feedback && <p role="status" className="text-xs font-bold text-indigo-700 dark:text-indigo-300">{feedback}</p>}
-      <footer className="flex justify-end gap-2">
-        <button type="button" onClick={cancel} className={goldenSecondaryButtonClassName}><X className="h-4 w-4" />{copy.common.cancel}</button>
-        <button type="submit" disabled={saving} className={goldenPrimaryButtonClassName}><Save className="h-4 w-4" />{saving ? copy.common.saving : copy.common.save}</button>
-      </footer>
-    </form>}
-  </div>;
+      {contextSelect(copy.preferences.language, "primary", saved.language, languageLabel)}
+      {contextSelect(copy.preferences.theme, "secondary", saved.theme, themeLabel)}
+    </GoldenFilterBlock> : undefined,
+  }}>
+    {confirmation}
+    {isLoadingAuth ? <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{details.loading}</p>
+      : !rawUser ? <P6EmptyState title={details.unavailable} description={details.unavailableDetail} />
+      : matches ? <GoldenBlock icon={Languages} title={copy.preferences.activeTitle} subtitle={copy.preferences.activeSubtitle}>
+          <P6PropertyGrid items={[
+            { label: copy.preferences.language, value: languageLabel },
+            { label: copy.preferences.timezone, value: saved.timezone },
+            { label: copy.preferences.dateFormat, value: details.dateFormats[saved.dateFormat] },
+            { label: copy.preferences.numberFormat, value: numberFormatLabel },
+            { label: copy.preferences.theme, value: themeLabel },
+            { label: copy.preferences.applicationNotifications, value: saved.notificationsApp ? copy.common.active : copy.common.inactive },
+            { label: copy.preferences.emailNotifications, value: saved.notificationsEmail ? copy.common.active : copy.common.inactive },
+          ]} />
+        </GoldenBlock>
+      : <P6EmptyState title={details.noMatches} description={details.noMatchesDetail} />}
+    {preferenceResult === "saved" && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.preferences.saved}</p>}
+    {preferenceResult === "savedWithoutLocalLanguage" && <p role="status" className="text-sm text-amber-700 dark:text-amber-200">{details.savedWithoutLocalLanguage}</p>}
+  </P6PageShell>;
 }

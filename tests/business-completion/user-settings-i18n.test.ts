@@ -4,9 +4,11 @@ import test from "node:test";
 
 import {
   getUserSettingsCopy,
+  userSettingsLanguageLabel,
   userSettingsLocale,
   userSettingsThemeLabel,
 } from "../../src/components/profile/UserSettingsCopy.ts";
+import { readSettingsPreferences, settingsPreferencesChange } from "../../src/lib/profile/settingsPreferences.ts";
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
@@ -31,27 +33,61 @@ test("settings format helpers keep locale and theme labels deterministic", () =>
   assert.equal(userSettingsLocale("EN"), "en-GB");
   assert.equal(userSettingsThemeLabel("dark", "FR"), "Sombre");
   assert.equal(userSettingsThemeLabel("light", "EN"), "Light");
+  assert.equal(userSettingsThemeLabel("system", "EN"), "System");
+  assert.equal(userSettingsLanguageLabel("en-US", "FR"), "Anglais");
+  assert.equal(userSettingsLanguageLabel("fr-FR", "EN"), "French");
+  assert.equal(getUserSettingsCopy("FR").preferenceDetails.dateFormats["MM/dd/yyyy"], "MM/JJ/AAAA");
+  assert.equal(getUserSettingsCopy("EN").preferenceDetails.dateFormats["MM/dd/yyyy"], "MM/DD/YYYY");
 });
 
 test("preferences preserve persisted technical values and profile API contract", () => {
   const settings = read("src/components/profile/UserSettingsPage.tsx");
+  const route = read("src/app/[orgId]/(protected)/preferences/page.tsx");
+  const helper = read("src/lib/profile/settingsPreferences.ts");
 
   for (const token of [
-    'kind: "preferences"',
-    "language, timezone, dateFormat, numberFormat, notificationsApp, notificationsEmail",
     'value="fr-FR"',
     'value="en-US"',
-    'setDraftTheme("light")',
-    'setDraftTheme("dark")',
+    'value="light"',
+    'value="dark"',
+    'value="system"',
   ]) assert.ok(settings.includes(token), `missing ${token}`);
+  assert.match(route, /<UserSettingsPage params=\{params\} mode="preferences"/);
+  assert.match(helper, /kind: "preferences"/);
   assert.match(settings, /fetch\("\/api\/account\/profile"/);
   assert.match(settings, /method: "POST"/);
+  assert.match(settings, /result.updated !== true/);
+  assert.match(settings, /finally \{\s+setSaving\(false\)/);
+  assert.match(settings, /setPreferencesEdit\(\{ saved, draft: saved \}\)/);
   assert.match(settings, /useShellLanguage\(\)/);
   assert.match(settings, /getUserSettingsCopy\(shellLanguage\)/);
+  assert.match(settings, /localStorage\.setItem\(LANGUAGE_STORAGE_KEY, nextLanguage\)/);
+  assert.match(settings, /new CustomEvent\(LANGUAGE_CHANGE_EVENT/);
+  assert.match(settings, /<P6PageShell composition=\{\{[\s\S]*navigation:[\s\S]*header:[\s\S]*form:[\s\S]*kpis:[\s\S]*scope:/);
+  assert.match(settings, /beforeNavigate=\{canDiscard\}/);
+  assert.match(settings, /<P6FormFooter/);
   assert.equal((settings.match(/<GoldenFilterBlock/g) || []).length, 2);
   assert.equal((settings.match(/contextSelect\(/g) || []).length, 8);
   assert.match(settings, /copy\.preferences\.searchPlaceholder/);
   assert.match(settings, /copy\.security\.searchPlaceholder/);
+});
+
+test("preferences load legacy values safely and produce no write for unchanged or theme-only edits", () => {
+  const saved = readSettingsPreferences({ language: "en", timezone: "America/Toronto", date_format: "MM/dd/yyyy", notifications_app: false }, "system");
+  assert.equal(saved.language, "en-US");
+  assert.equal(saved.timezone, "America/Toronto");
+  assert.equal(saved.notificationsApp, false);
+  assert.deepEqual(settingsPreferencesChange(saved, saved), { valid: true, dirty: false, account: null });
+  assert.deepEqual(settingsPreferencesChange(saved, { ...saved, theme: "dark" }), { valid: true, dirty: true, account: null });
+  assert.equal(settingsPreferencesChange(saved, { ...saved, timezone: "invalid" }).valid, false);
+  const changed = settingsPreferencesChange(saved, { ...saved, timezone: " UTC ", notificationsEmail: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(changed.account)), {
+    kind: "preferences", timezone: "UTC", dateFormat: "MM/dd/yyyy", numberFormat: "fr-FR", notificationsApp: false, notificationsEmail: true,
+  });
+  const legacy = readSettingsPreferences({ language: "es-ES" }, "system");
+  assert.equal(legacy.language, "es");
+  assert.equal(settingsPreferencesChange(legacy, { ...legacy, notificationsEmail: true }).account?.language, undefined);
+  assert.equal(settingsPreferencesChange(legacy, { ...legacy, language: "fr-FR" }).account?.language, "fr-FR");
 });
 
 test("security actions preserve canonical Supabase authority and account routing", () => {
@@ -63,5 +99,6 @@ test("security actions preserve canonical Supabase authority and account routing
   assert.match(settings, /supabase\.auth\.mfa\.listFactors\(\)/);
   assert.match(settings, /supabase\.auth\.mfa\.getAuthenticatorAssuranceLevel\(\)/);
   assert.match(tabs, /router\.push\(`\/\$\{encodeURIComponent\(orgId\)\}\/\$\{path\}`\)/);
+  assert.match(tabs, /beforeNavigate && !await beforeNavigate\(\)/);
   assert.match(tabs, /ariaLabel=\{copy\.tabs\.aria\}/);
 });
