@@ -13,6 +13,7 @@ import {resourceSourceUnavailable} from '@/lib/hr/resourceSourceAvailability';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {staffingTimeContext,staffingTimeEligibleStatuses} from '@/lib/hr/staffingRecordNavigation';
+import {resourceTimeAlerts,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
 import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
 import {resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation} from '@/lib/hr/resourceTimeProjects';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
@@ -24,6 +25,7 @@ import {formatConvertedMoney,groupSourceMoney,type MoneyValuationContext} from '
 import {p6CurrencyOptions} from '@/lib/p6-ui/currencyOptions';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {P6Drawer,P6Button,P6EmptyState,P6FilterBar,P6PropertyGrid,P6ActionMenu,P6Accordion,P6PageShell,P6PageHeader} from '@/components/p6/P6Primitives';
+import {P6BusinessAlert} from '@/components/p6/P6BusinessAlert';
 import {P6FormFooter} from '@/components/p6/P6FormFooter';
 import {GoldenAlertsShell} from '@/components/golden/GoldenAlertsShell';
 import {GoldenBlock,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
@@ -215,7 +217,7 @@ const emptyFilters: Filters = {
   currency:"all",valuation:"all",coverage:"all",
 };
 const emptyAssignmentContext={timeAssignmentId:'',timeAssignmentFrom:'',timeAssignmentTo:''};
-const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',...emptyAssignmentContext};
+const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',timeAlert:'',...emptyAssignmentContext};
 const chartColors = {
   indigo: "#818cf8",
   emerald: "#6ee7b7",
@@ -2392,25 +2394,20 @@ function GraphsPanel({
   );
 }
 
-function AlertInsight({
-  title,
-  description,
-  tone,
-}: {
-  title: string;
-  description: string;
-  tone: "success" | "warning" | "danger" | "info";
-}) {
-  return (
-    <article className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-      <P6SemanticBadge label={title} tone={tone} />
-      <p className="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">{description}</p>
-    </article>
-  );
-}
+const timeAlertLabel={
+ en:{submitted:'Submitted for approval',draft:'Drafts to complete','missing-cost':'Missing labour cost references'},
+ fr:{submitted:'Soumis à validation',draft:'Brouillons à compléter','missing-cost':'Références de coût de travail manquantes'},
+};
 
-function AlertsPanel({ entries }: { entries: TimeEntry[] }) {
-  const totals = entries.reduce(
+function AlertsPanel({ entries,onOpen }: { entries: TimeEntry[];onOpen:(kind:TimeAlertKind)=>void }) {
+  const english=useP6SelectorLanguage()==='EN';
+  const locale=english?'en-GB':'fr-FR';
+  const alerts=resourceTimeAlerts(entries,getHours,getRate);
+  const {rows,active,worked}=alerts;
+  const format=(value:number)=>new Intl.NumberFormat(locale).format(value);
+  const hours=(value:number)=>active.length?`${format(value)} h`:'—';
+  const open=(kind:TimeAlertKind,label:string)=>rows[kind].length>0&&<P6Button onClick={()=>onOpen(kind)}>{label}</P6Button>;
+  const totals = active.reduce(
     (acc, row) => {
       acc.avv += Number(row.avv_hours || 0);
       acc.management += Number(row.management_hours || 0);
@@ -2418,15 +2415,6 @@ function AlertsPanel({ entries }: { entries: TimeEntry[] }) {
       acc.rework += Number(row.rework_hours || 0);
       acc.training += Number(row.training_hours || 0);
       acc.ic += Number(row.intercontract_hours || 0);
-      acc.purchase += Number(row.purchase_cost || 0);
-      acc.expense += Number(row.expense_cost || 0);
-      if (
-        ["submitted", "draft"].includes(
-          String(row.validation_manager_status || row.status),
-        )
-      )
-        acc.pending += 1;
-      if (getHours(row) > 0 && (!Number.isFinite(getRate(row))||!row.cost_currency)) acc.missingCost += 1;
       return acc;
     },
     {
@@ -2436,61 +2424,57 @@ function AlertsPanel({ entries }: { entries: TimeEntry[] }) {
       rework: 0,
       training: 0,
       ic: 0,
-      purchase: 0,
-      expense: 0,
-      pending: 0,
-      missingCost: 0,
     },
   );
   return (
     <HrSectionCard
       icon={Bell}
-      title="Alertes qualité"
-      description="Synthèse, alertes et recommandations pour sécuriser les clôtures, validations, coûts, absences et capacité."
+      title={english?'Time alerts':'Alertes Temps'}
+      description={english?'Review submitted entries, drafts and missing cost references in the current scope.':'Contrôlez les pointages soumis, les brouillons et les références de coût du périmètre.'}
     >
       <GoldenAlertsShell>
-        <GoldenBlock className="h-full" semantic="alert-summary" icon={Gauge} title="Synthèse">
+        <GoldenBlock className="h-full" semantic="alert-summary" icon={Gauge} title={english?'Summary':'Synthèse'}>
           <div className="space-y-2">
-            <AlertInsight
-              title="Heures exploitables"
-              description={`${formatHours(entries.reduce((sum, row) => sum + getHours(row), 0))} sont consolidées sur le périmètre.`}
+            <P6BusinessAlert
+              title={english?'Entered hours':'Heures saisies'}
+              observed={active.length?`${format(active.reduce((sum,row)=>sum+getHours(row),0))} h`:(english?'No active time entries in this scope.':'Aucun pointage actif dans ce périmètre.')}
               tone="info"
             />
-            <AlertInsight
-              title="Coûts fiables"
-              description={
-                totals.missingCost === 0
-                  ? "Tous les coûts horaires nécessaires sont renseignés dans Ressources."
-                  : `${totals.missingCost} ligne(s) ont un coût incomplet.`
-              }
-              tone={totals.missingCost === 0 ? "success" : "danger"}
+            <P6BusinessAlert
+              title={english?'Labour cost coverage':'Couverture des coûts de travail'}
+              observed={worked.length?`${format(worked.length-rows['missing-cost'].length)} / ${format(worked.length)} ${english?'entries with hours have a rate and currency.':'pointages avec heures disposent d’un tarif et d’une devise.'}`:(english?'No entry with hours can be assessed.':'Aucun pointage avec des heures à évaluer.')}
+              tone={rows['missing-cost'].length?'risk':worked.length?'resolved':'info'}
+              source={english?'Canonical time entries':'Pointages canoniques'}
+              action={open('missing-cost',english?'View missing cost references':'Voir les références de coût manquantes')}
             />
           </div>
         </GoldenBlock>
-        <GoldenBlock className="h-full" semantic="alert" icon={AlertTriangle} title="Alertes">
+        <GoldenBlock className="h-full" semantic="alert" icon={AlertTriangle} title={english?'Alerts':'Alertes'}>
           <div className="space-y-2">
-            <AlertInsight
-              title="Validations N+1"
-              description={`${totals.pending} ligne(s) restent à valider ou à corriger.`}
-              tone={totals.pending ? "warning" : "success"}
+            <P6BusinessAlert
+              title={timeAlertLabel[english?'en':'fr'].submitted}
+              observed={`${format(rows.submitted.length)} ${english?'entries submitted to the manager.':'pointages soumis au responsable.'}`}
+              tone={rows.submitted.length?'warning':'info'}
+              action={open('submitted',english?'View submitted entries':'Voir les pointages soumis')}
             />
-            <AlertInsight
-              title="Absences et jours fériés"
-              description="Les lignes concernées sont neutralisées dans le formulaire et affichées dans le détail projet."
+            <P6BusinessAlert
+              title={timeAlertLabel[english?'en':'fr'].draft}
+              observed={`${format(rows.draft.length)} ${english?'entries awaiting completion and submission.':'pointages à compléter et à soumettre.'}`}
               tone="info"
+              action={open('draft',english?'View drafts':'Voir les brouillons')}
             />
           </div>
         </GoldenBlock>
-        <GoldenBlock className="h-full" semantic="recommendation" icon={Lightbulb} title="Recommandations">
+        <GoldenBlock className="h-full" semantic="recommendation" icon={Lightbulb} title={english?'Recommendations':'Recommandations'}>
           <div className="space-y-2">
-            <AlertInsight
-              title="Clôture hebdomadaire"
-              description="Rappeler la saisie chaque fin de semaine et la finalisation au dernier jour du mois."
-              tone="success"
+            <P6BusinessAlert
+              title={english?'Weekly close':'Clôture hebdomadaire'}
+              observed={english?'Complete and submit drafts before starting manager approval.':'Complétez et soumettez les brouillons avant de lancer la validation du responsable.'}
+              tone="info"
             />
-            <AlertInsight
-              title="Pilotage de la capacité"
-              description="Analyser IC, reprises, formation et écarts de coûts avant arbitrage staffing."
+            <P6BusinessAlert
+              title={english?'Missing costs':'Coûts manquants'}
+              observed={english?'Check the resource contract and rate currency before reconciling time with Finance.':'Vérifiez le contrat et la devise du tarif avant de rapprocher Temps et Finance.'}
               tone="info"
             />
           </div>
@@ -2499,58 +2483,58 @@ function AlertsPanel({ entries }: { entries: TimeEntry[] }) {
       <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <HrMetricCard meaning="context"
           icon={BriefcaseBusiness}
-          label="AVV"
-          value={formatHours(totals.avv)}
-          description="Avant-vente déclarée."
+          label={english?'Presales':'AVV'}
+          value={hours(totals.avv)}
+          description={english?'Recorded presales hours.':'Avant-vente déclarée.'}
           accent="amber"
         />
         <HrMetricCard
           icon={Users}
           label="Management"
-          value={formatHours(totals.management)}
-          description="Pilotage et coordination."
+          value={hours(totals.management)}
+          description={english?'Management and coordination.':'Pilotage et coordination.'}
           accent="indigo"
         />
         <HrMetricCard
           icon={CheckCircle2}
           label="Production"
-          value={formatHours(totals.production)}
-          description="Production projet réalisée."
+          value={hours(totals.production)}
+          description={english?'Recorded project production hours.':'Heures de production projet saisies.'}
           accent="emerald"
         />
         <HrMetricCard
           icon={AlertTriangle}
-          label="Reprise"
-          value={formatHours(totals.rework)}
-          description="Reprises à analyser qualité/marge."
+          label={english?'Rework':'Reprise'}
+          value={hours(totals.rework)}
+          description={english?'Review rework for quality and margin.':'Reprises à analyser pour la qualité et la marge.'}
           accent="rose"
         />
         <HrMetricCard
           icon={GraduationCap}
-          label="Formation"
-          value={formatHours(totals.training)}
-          description="Formation et développement."
+          label={english?'Training':'Formation'}
+          value={hours(totals.training)}
+          description={english?'Training and development.':'Formation et développement.'}
           accent="sky"
         />
         <HrMetricCard
           icon={Clock3}
-          label="IC"
-          value={formatHours(totals.ic)}
-          description="Intercontrat annuel."
+          label={english?'Unassigned':'Intercontrat'}
+          value={hours(totals.ic)}
+          description={english?'Unassigned hours in this scope.':'Heures d’intercontrat du périmètre.'}
           accent="slate"
         />
         <HrMetricCard
           icon={Archive}
-          label="Achats"
-          value={<TimeMoneyValue entries={entries} kind="purchase"/>}
-          description="Achats déclarés sur projets."
+          label={english?'Purchases':'Achats'}
+          value={active.length?<TimeMoneyValue entries={active} kind="purchase"/>:'—'}
+          description={english?'Purchases recorded against projects.':'Achats déclarés sur projets.'}
           accent="indigo"
         />
         <HrMetricCard
           icon={Gauge}
-          label="Frais"
-          value={<TimeMoneyValue entries={entries} kind="expense"/>}
-          description="Frais professionnels déclarés."
+          label={english?'Expenses':'Frais'}
+          value={active.length?<TimeMoneyValue entries={active} kind="expense"/>:'—'}
+          description={english?'Recorded business expenses.':'Frais professionnels déclarés.'}
           accent="amber"
         />
       </div>
@@ -2850,7 +2834,8 @@ export default function HrTimeActivitiesPage({
   const filters:Filters=workspace;
   const setFilters=(next:Filters)=>setWorkspace({...next,...(next.resource!==filters.resource||next.project!==filters.project||next.period!==filters.period?emptyAssignmentContext:{})});
   const activeTab=(['entries','validations','graphs','alerts','summaries'].includes(workspace.tab)?workspace.tab:'entries') as TabKey;
-  const setActiveTab=(tab:TabKey)=>setWorkspace({tab});
+  const setActiveTab=(tab:TabKey)=>setWorkspace({tab,timeAlert:''});
+  const selectedAlert=activeTab==='alerts'?timeAlertKind(workspace.timeAlert):null;
 
   const [detailOpen,setDetailOpen]=useState(false);
   const [weeklyOpen, setWeeklyOpen] = useState(false);
@@ -2926,6 +2911,7 @@ export default function HrTimeActivitiesPage({
    {key:'valuation_coverage',label:'Couverture valorisation (%)',value:row=>{const value=valueTimeScope([row],reporting).coverage;return value===null?null:value*100;}},
    {key:'valuation_missing',label:'Montants incomplets',value:row=>valueTimeScope([row],reporting).missing_count},
   ];
+  const alertEntries=selectedAlert?resourceTimeAlerts(entries,getHours,getRate).rows[selectedAlert]:null;
   const timePeople=resourceTimeProjectPopulation(entries,[],null).enteredCount;
   const approvedActuals=resourceTimeEntries(entries);
   const actualHours=approvedActuals.length?approvedActuals.reduce((sum,row)=>sum+row.hours,0):NaN;
@@ -3088,7 +3074,17 @@ export default function HrTimeActivitiesPage({
       {activeTab === "graphs" && (
         <GraphsPanel entries={entries} summaries={summaries} />
       )}
-      {activeTab === "alerts" && <AlertsPanel entries={entries} />}
+      {activeTab === "alerts" && <AlertsPanel entries={entries} onOpen={timeAlert=>setWorkspace({timeAlert})}/>}
+      {selectedAlert&&alertEntries&&<P6Drawer title={timeAlertLabel[english?'en':'fr'][selectedAlert]} onClose={()=>setWorkspace({timeAlert:''})} size="xl" expandable>
+        <ResourceDataTable label={timeAlertLabel[english?'en':'fr'][selectedAlert]} rows={alertEntries} canCopy={false} canExport={false} columns={[
+          {key:'date',label:'Date',value:row=>row.activity_date,render:row=>formatP6Date(row.activity_date,{locale:english?'en':'fr'})},
+          {key:'employee',label:english?'Resource':'Ressource',value:row=>row.full_name},
+          {key:'project',label:english?'Project':'Projet',value:row=>row.project_designation||row.project_number},
+          {key:'hours',label:english?'Hours':'Heures',value:getHours},
+          {key:'currency',label:english?'Cost currency':'Devise de coût',value:row=>row.cost_currency??null},
+        ]} emptyTitle={english?'No matching entries':'Aucun pointage correspondant'}/>
+        <P6Button onClick={()=>setWorkspace({timeAlert:''})}>{english?'Back to alerts':'Revenir aux alertes'}</P6Button>
+      </P6Drawer>}
       {activeTab === "summaries" && <><TimeMoneySourceTable entries={entries}/><TimeSummariesPanel entries={entries} /></>}
       {drawer && (
         <ProjectDrawer

@@ -2,7 +2,29 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {resourceTimeEntries,resourceTimeProjectKey,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeDecisionConfirmed,resourceTimeVersionFilter,resourceTimeRestorableStatus,resourceTimeCanRestore} from '../../src/lib/hr/resourceTime.ts';
 import {resourceActualLoad} from '../../src/lib/projects/resourceWorkloadEngine.ts';
+import {resourceTimeAlerts,timeAlertKind} from '../../src/lib/hr/resourceTimeAlerts.ts';
 const base={employee_id:'resource',activity_date:'2026-10-23',total_hours:0,validation_manager_status:'approved',manager_validated_at:'2026-10-23T12:00:00Z'};
+test('Time alerts distinguish actual submitted entries, drafts and missing cost evidence',()=>{
+ const row={...base,status:'active',cost_currency:'EUR',total_hours:2,rate:0};
+ const entries=[
+  {...row,id:'submitted',validation_manager_status:'submitted'},
+  {...row,id:'draft',validation_manager_status:'draft',cost_currency:'  '},
+  {...row,id:'legacy-draft',validation_manager_status:null,status:'draft',total_hours:0},
+  {...row,id:'rate',rate:NaN},
+  {...row,id:'availability',is_availability_row:true,validation_manager_status:'submitted'},
+  {...row,id:'archived',archived_at:'2026-10-24',validation_manager_status:'submitted'},
+ ];
+ const project=(rows:typeof entries)=>resourceTimeAlerts(rows,entry=>entry.total_hours,entry=>entry.rate);
+ const result=project(entries);
+ assert.deepEqual(result.active.map(entry=>entry.id),['submitted','draft','legacy-draft','rate']);
+ assert.equal(result.worked.length,3);
+ assert.deepEqual(result.rows.submitted.map(entry=>entry.id),['submitted']);
+ assert.deepEqual(result.rows.draft.map(entry=>entry.id),['draft','legacy-draft']);
+ assert.deepEqual(result.rows['missing-cost'].map(entry=>entry.id),['draft','rate']);
+ assert.equal(project([]).worked.length,0);
+ assert.equal(timeAlertKind('submitted'),'submitted');
+ assert.equal(timeAlertKind('outside-scope'),null);
+});
 test('weekly editor rejects ambiguous legacy days without selecting or crashing',()=>{
  const row={...base,id:'one',canonical_project_id:null,activity_type:'intercontract'};
  assert.deepEqual(resourceTimeEditorMatch([row,{...row,id:'two'}],'resource',null,row.activity_date),{entry:undefined,ambiguous:true});
