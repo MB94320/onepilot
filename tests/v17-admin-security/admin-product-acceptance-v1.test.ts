@@ -9,6 +9,7 @@ const account = readFileSync(join(root, "src/components/profile/AccountSubscript
 const admin = readFileSync(join(root, "src/components/admin/AdminSaasControlPlane.tsx"), "utf8");
 const users = readFileSync(join(root, "src/components/admin/AdminUsersPage.tsx"), "utf8");
 const privacy = readFileSync(join(root, "src/components/profile/AccountPrivacyPage.tsx"), "utf8");
+const privacyCopy = readFileSync(join(root, "src/components/profile/accountPrivacyCopy.ts"), "utf8");
 const pricingForwardFix = readFileSync(join(root, "supabase/migrations/20260925000140_admin_pricing_experience_forward_fix.sql"), "utf8");
 
 test("commercial catalogue is canonical, versioned and excludes QA fixtures", () => {
@@ -116,8 +117,10 @@ test("security posture is distinct from alerts and immutable audit", () => {
 test("privacy workflow exposes retention policy without automatic purge", () => {
   assert.match(sql, /privacy_retention_policies/);
   assert.match(sql, /no automatic purge is performed/i);
-  assert.match(privacy, /Politique de conservation/);
-  assert.match(privacy, /Aucune suppression automatique/);
+  assert.match(privacy, /title=\{copy.retention\}/);
+  assert.match(privacy, /copy.submitted/);
+  assert.match(privacyCopy, /Politique de conservation/);
+  assert.match(privacyCopy, /Aucune suppression automatique/);
   assert.match(admin, /Politiques de conservation/);
   assert.match(admin, /manage_privacy_retention_policy/);
   assert.match(admin, /Ajouter une politique/);

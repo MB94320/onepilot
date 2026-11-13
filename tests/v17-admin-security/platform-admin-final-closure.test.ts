@@ -91,10 +91,12 @@ test("Golden access selection persists modules, scopes and permissions without f
 test("privacy foundation is non-destructive, audited and reads the real handled timestamp", () => {
   const migration = read("supabase/migrations/20260920000100_admin_saas_control_plane_v1.sql");
   const privacy = read("src/components/profile/AccountPrivacyPage.tsx");
+  const privacyCopy = read("src/components/profile/accountPrivacyCopy.ts");
   assert.match(migration, /privacy_request_submitted/);
   assert.match(migration, /ACTIVE_MEMBERSHIP_REQUIRED/);
   assert.match(privacy, /submit_account_privacy_request/);
   assert.match(privacy, /handled_at/);
   assert.doesNotMatch(privacy, /completed_at/);
-  assert.match(privacy, /Aucune suppression automatique/);
+  assert.match(privacy, /hasPrivacySubmissionReceipt/);
+  assert.match(privacyCopy, /Aucune suppression automatique/);
 });

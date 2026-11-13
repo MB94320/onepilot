@@ -1,0 +1,50 @@
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { getAccountPrivacyCopy } from "../../src/components/profile/accountPrivacyCopy.ts";
+import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, privacyRequestTypes, validPrivacyReason } from "../../src/lib/profile/privacyRequest.ts";
+
+test("privacy request availability is scoped to active membership in the current tenant", () => {
+  const now = Date.parse("2026-11-13T10:00:00Z");
+  const active = { organization_id: "ASTERIA", status: "active", starts_at: "2026-11-01T00:00:00Z" };
+  assert.equal(canSubmitPrivacyRequest("ASTERIA", [active], now), true);
+  assert.equal(canSubmitPrivacyRequest("ORION", [active], now), false);
+  assert.equal(canSubmitPrivacyRequest("ASTERIA", [], now), false);
+  assert.equal(canSubmitPrivacyRequest("ASTERIA", [{ ...active, suspended_at: "2026-11-09T00:00:00Z" }], now), false);
+  assert.equal(canSubmitPrivacyRequest("ASTERIA", [{ ...active, revoked_at: "2026-11-09T00:00:00Z" }], now), false);
+  assert.equal(canSubmitPrivacyRequest("ASTERIA", [{ ...active, starts_at: "2026-11-14T00:00:00Z" }], now), false);
+  assert.equal(canSubmitPrivacyRequest("ASTERIA", [{ ...active, ends_at: "2026-11-13T10:00:00Z" }], now), false);
+});
+
+test("privacy request validates the reason and requires a matching audited submission receipt", () => {
+  assert.equal(validPrivacyReason("    sept    "), false);
+  assert.equal(validPrivacyReason("   reason text   "), true);
+  assert.equal(validPrivacyReason("x".repeat(2001)), false);
+  const receipt = { request_id: "6b065c1d-c3ba-4954-9c78-29888a21511d", status: "submitted", request_type: "erasure" };
+  assert.equal(hasPrivacySubmissionReceipt(receipt, "erasure"), true);
+  assert.equal(hasPrivacySubmissionReceipt(receipt, "rectification"), false);
+  assert.equal(hasPrivacySubmissionReceipt({ ...receipt, status: "completed" }, "erasure"), false);
+  assert.equal(hasPrivacySubmissionReceipt({ ...receipt, request_id: "invalid" }, "erasure"), false);
+  assert.equal(hasPrivacySubmissionReceipt(null, "erasure"), false);
+});
+
+test("active privacy route preserves the self-service RPC, localized receipts and partial data states", () => {
+  const route = readFileSync("src/app/[orgId]/(protected)/account/privacy/page.tsx", "utf8");
+  const page = readFileSync("src/components/profile/AccountPrivacyPage.tsx", "utf8");
+  const fr = getAccountPrivacyCopy("FR");
+  const en = getAccountPrivacyCopy("EN");
+  assert.deepEqual(Object.keys(fr), Object.keys(en));
+  assert.deepEqual(Object.keys(fr.types), privacyRequestTypes);
+  assert.deepEqual(Object.keys(en.statuses), Object.keys(fr.statuses));
+  assert.equal(en.statuses.in_review, "Under review");
+  assert.match(en.submitted, /recorded and audited/);
+  assert.match(route, /<AccountPrivacyPage params=\{params\}/);
+  assert.match(page, /<P6PageShell composition=/);
+  assert.match(page, /\.eq\("organization_id", tenantId\)\.eq\("user_id", rawUser.id\)/);
+  assert.match(page, /partial: requests.count !== requests.data.length/);
+  assert.match(page, /list_my_applicable_retention_policies/);
+  assert.match(page, /submit_account_privacy_request/);
+  assert.match(page, /!hasPrivacySubmissionReceipt\(data, requestType\)/);
+  assert.match(page, /useP6CanonicalDirtyGuard/);
+  assert.doesNotMatch(page, /\.delete\(|error\.message/);
+});
