@@ -85,3 +85,13 @@ test('both mounted Admin routes use the URL-selected invitation with fresh row a
  assert.match(actions,/setReason\(""\);router\.refresh\(\)/);
  assert.match(actions,/if\(!response\.ok \|\| !result\.verified\)throw new AdminCommandError/);
 });
+
+test('the invitation register permits consultation copy only on READ and has no enabled export',()=>{
+ const workspace=readFileSync('src/components/admin/AdminWorkspace.tsx','utf8');
+ const context=readFileSync('src/lib/admin/adminContext.ts','utf8');
+ assert.match(context,/permissions: \["READ", "ADMIN"\]/);
+ assert.match(workspace,/canExport=\{!isInvitation\} canCopy=\{!isInvitation\|\|context\.permissions\.includes\('READ'\)\} copyMode=\{isInvitation\?'data':'visual'\}/);
+ assert.match(workspace,/legend=\{isInvitation\?invitationCopy\.consultationScope:undefined\}/);
+ assert.match(adminInvitationCopy.FR.consultationScope,/copie.*lot chargé.*export du registre est indisponible/);
+ assert.match(adminInvitationCopy.EN.consultationScope,/Copy.*loaded server page.*export is unavailable/);
+});

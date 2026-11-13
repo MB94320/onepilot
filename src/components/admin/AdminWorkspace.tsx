@@ -52,8 +52,8 @@ const usersCopy={
  EN:{details:"User details",unavailable:"User unavailable",description:"This user is not in the currently loaded authorised results.",back:"Back to users"},
 } as const;
 const paginationCopy={
- FR:{label:"Pagination serveur",previous:"Précédent",next:"Suivant",page:(total:number,lot:number)=>`${formatP6Number(total,{locale:'fr'})} lignes source · lot serveur ${formatP6Number(lot,{locale:'fr'})}. Filtres et export limités au lot chargé.`},
- EN:{label:"Server pagination",previous:"Previous",next:"Next",page:(total:number,lot:number)=>`${formatP6Number(total,{locale:'en'})} source rows · server page ${formatP6Number(lot,{locale:'en'})}. Filters and export apply to the current page.`},
+ FR:{label:"Pagination serveur",previous:"Précédent",next:"Suivant",page:(total:number,lot:number)=>`${formatP6Number(total,{locale:'fr'})} lignes source · lot serveur ${formatP6Number(lot,{locale:'fr'})}.`,scope:'Filtres et export limités au lot chargé.'},
+ EN:{label:"Server pagination",previous:"Previous",next:"Next",page:(total:number,lot:number)=>`${formatP6Number(total,{locale:'en'})} source rows · server page ${formatP6Number(lot,{locale:'en'})}.`,scope:'Filters and export apply to the current page.'},
 } as const;
 const invitationStatusTones={pending:'warning',sent:'info',accepted:'success',expired:'neutral',revoked:'danger',failed:'danger'} as const;
 const invitationDeliveryTones={READY_TO_SEND:'warning',SENT:'success',CANCELLED:'danger',UNAVAILABLE:'neutral'} as const;
@@ -173,9 +173,10 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
    {section === "plans" && <p className="text-sm">Prix annuels : 12 mois pour le prix de 10. Les anciennes versions restent conservées.</p>}
    {section === "invitations" && productOptions && <AdminInvitationCreateAction context={context} options={productOptions}/>}
    <P6DataTable<AdminRow> contextKey={`admin-${section}`} label={tableLabel} rows={model.rows} columns={columns} selectedId={selectedInvitation?.id} emptyTitle={isInvitation?invitationCopy.noRows:undefined} emptyDescription={isInvitation?invitationCopy.noRowsDescription:undefined}
+    canExport={!isInvitation} canCopy={!isInvitation||context.permissions.includes('READ')} copyMode={isInvitation?'data':'visual'} legend={isInvitation?invitationCopy.consultationScope:undefined}
     exportConfig={{fileName:`p6one-admin-${section}`,columns:isInvitation?entries.map(([key,label])=>({key,label,value:row=>displayValue(key,row)})):undefined}} onSelect={setDetail} actions={row=>section === "users" && productOptions ? <AdminUserProductActions context={context} row={row} options={productOptions} onView={()=>setDetail(row)}/> : section === "identities"&&productOptions ? <AdminIdentityActions context={context} row={row} options={productOptions} onView={()=>setDetail(row)}/> : section === "invitations" ? <AdminInvitationRowActions context={context} row={row} onView={()=>setDetail(row)}/> : section === "privacy" ? <AdminPrivacyRowActions context={context} row={row} onView={()=>setDetail(row)}/> : section === "subscriptions" && "planChoices" in model ? <AdminSubscriptionActions context={context} row={row} choices={model.planChoices} onView={()=>setDetail(row)}/> : <P6ActionMenu label={String(row.full_name ?? row.name ?? "ligne")} onView={()=>setDetail(row)}/>}/>
    {(model.limited||model.page>0) && <nav aria-label={pagination.label} className="flex flex-wrap items-center justify-between gap-2 text-xs">
-     <p>{pagination.page(model.total,model.page+1)}</p>
+     <p>{pagination.page(model.total,model.page+1)} {!isInvitation&&pagination.scope}</p>
      {model.page>0 && <Link href={adminServerPageHref(sectionHref(section),search,model.page-1)}>{pagination.previous}</Link>}
      {(model.page+1)*model.pageSize<model.total && <Link href={adminServerPageHref(sectionHref(section),search,model.page+1)}>{pagination.next}</Link>}
    </nav>}

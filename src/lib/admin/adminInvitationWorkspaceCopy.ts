@@ -22,9 +22,10 @@ export const adminInvitationCopy = {
     deliveryNotice: 'L’envoi d’e-mails n’est pas configuré.',
     prepared: 'Invitation préparée et confirmée. Elle est prête à envoyer. Aucun e-mail n’a été envoyé.',
     cancellation: 'Le siège réservé sera recalculé. L’historique restera visible dans l’audit.',
+    consultationScope: 'La copie porte sur le lot chargé après filtrage. L’export du registre est indisponible.',
     help: {
       why: 'Préparer et suivre les invitations dans le périmètre administratif autorisé.',
-      contains: 'Le registre affiche l’adresse, le rôle, les modules préparés, la date et les états du cycle et d’envoi. La recherche, les filtres et l’export portent sur le lot chargé.',
+      contains: 'Le registre affiche l’adresse, le rôle, les modules préparés, la date et les états du cycle et d’envoi. La recherche, les filtres et la copie portent sur le lot chargé. L’export du registre est indisponible.',
       tenantAudience: 'Fondateur dans cette organisation, Tenant Owner et Tenant Admin autorisés. Le serveur contrôle le rôle, l’organisation et la hiérarchie pour chaque commande.',
       platformAudience: 'Platform Founder / Superadmin uniquement. Sélectionnez l’organisation cible avant de préparer une invitation.',
       actions: 'Renseignez l’e-mail, le rôle, les modules et le motif pour préparer une invitation. Ouvrez une ligne pour lire la fiche. Pour une invitation admissible, indiquez le motif et confirmez l’annulation. L’envoi d’e-mails n’est pas configuré.',
@@ -59,9 +60,10 @@ export const adminInvitationCopy = {
     deliveryNotice: 'Email delivery is not configured.',
     prepared: 'Invitation prepared and verified. It is ready to send. No email was sent.',
     cancellation: 'The reserved seat will be recalculated. The audit trail will retain the history.',
+    consultationScope: 'Copy applies to the loaded server page after filtering. Register export is unavailable.',
     help: {
       why: 'Prepare and track invitations within the authorised administrative scope.',
-      contains: 'The register shows the address, role, prepared modules, date, lifecycle and delivery states. Search, filters and exports apply to the loaded server page.',
+      contains: 'The register shows the address, role, prepared modules, date, lifecycle and delivery states. Search, filters and copy apply to the loaded server page. Register export is unavailable.',
       tenantAudience: 'Founder within this organization, Tenant Owner and authorised Tenant Admin. The server checks role, organization and hierarchy on every command.',
       platformAudience: 'Platform Founder / Superadmin only. Select the target organization before preparing an invitation.',
       actions: 'Enter the email address, role, modules and reason to prepare an invitation. Open a row to view its details. For an eligible invitation, provide a reason and confirm cancellation. Email delivery is not configured.',
