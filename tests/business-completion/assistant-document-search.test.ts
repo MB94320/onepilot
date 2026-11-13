@@ -31,7 +31,7 @@ test('Pulse reads the guarded catalogue on demand and links canonical fiches',()
  assert.match(source,/queryKey:\['assistant-document-search',orgId,requestedDocumentQuery\]/);
  assert.match(source,/\/documents\/catalog',\{cache:'no-store',credentials:'same-origin',signal\}/);
  assert.match(source,/assistantDocumentSearch\(result\.rows,requestedDocumentQuery\?\?''\)/);
- assert.match(source,/documentCataloguePath\(orgId,entry\.id\)/);
+ assert.match(source,/documentCataloguePath\(orgId,entry\.id,requestedDocumentQuery\)/);
  assert.match(source,/documentStatusLabel\(entry\.status,locale\)/);
  assert.match(source,/entry\.owner\?\?copy\.unassigned/);
  for(const label of ['Rechercher dans le catalogue','Aucune fiche accessible ne correspond à cette recherche.','Search catalogue','No accessible record matches this search.'])assert.ok(source.includes(label),label);

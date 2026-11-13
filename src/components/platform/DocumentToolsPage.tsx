@@ -36,7 +36,7 @@ import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {domainLabel} from '@/lib/p6-ui/domainLabels';
 import { createClient } from "@/lib/supabase/client";
 import {documentCatalogueScopeDefaults,documentCatalogueWorkspaceDefaults,documentCatalogueStatus,documentCatalogueTone,documentStatusLabel,documentStatusTone,documentCategoryLabel,documentPhaseLabel} from '@/lib/business/documentReferences';
-import {documentCatalogueSelectionState,documentPulseSearchHref} from '@/lib/business/documentContextLinks';
+import {documentCatalogueSelectionState,documentPulseReviewHref,documentPulseSearchHref} from '@/lib/business/documentContextLinks';
 import {readWorkspaceSelections} from '@/lib/p6-ui/workspaceQuery';
 import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {catalogueColumnFilterValue, matchesCatalogueColumnFilter} from './documentCatalogueFilters';
@@ -44,7 +44,7 @@ import {catalogueColumnFilterValue, matchesCatalogueColumnFilter} from './docume
 type AnyRow = Record<string, any>;
 export type {DocumentToolsMode} from '@/components/platform/documentToolsCopy';
 type Tab = "pilotage" | "review" | "analyses" | "alerts";
-const catalogueWorkspaceDefaults={...documentCatalogueWorkspaceDefaults,ged_columns:''};
+const catalogueWorkspaceDefaults={...documentCatalogueWorkspaceDefaults,ged_columns:'',ged_origin:''};
 
 const supabase = createClient();
 const modeBehavior: Record<DocumentToolsMode, { category?: string[]; agents?: boolean }> = {
@@ -147,6 +147,10 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const statusLabel=(row:AnyRow)=>config.agents?localizedStatus(row.status):documentCatalogueStatus(text(row.status),row.fileReferenced===true,locale);
   const catalogueTone=(row:AnyRow)=>config.agents?statusTone(row.status):documentCatalogueTone(text(row.status),row.fileReferenced===true);
   const {ged_q:search,ged_module:moduleKey,ged_phase:phase,ged_format:format}=workspace;
+  const pulseReviewOrigin=isReview&&workspace.ged_origin==='pulse-review';
+  const pulseReturn=pulseReviewOrigin
+    ?{href:documentPulseReviewHref(orgId),label:language==='EN'?'Back to P6ONE Pulse review':'Retour à la revue P6ONE Pulse'}
+    :!isReview&&search?{href:documentPulseSearchHref(orgId,search),label:detailCopy.backToPulse}:null;
   const setSearch=(ged_q:string)=>setWorkspace({ged_q});
   const setModuleKey=(ged_module:string)=>setWorkspace({ged_module});
   const setPhase=(ged_phase:string)=>setWorkspace({ged_phase});
@@ -189,6 +193,20 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
         if(response.status===401||response.status===403)queryClient.setQueryData(authorityKey,false);
         if(response.status===401)queryClient.setQueryData(['document-read-authority',orgId],false);
         setDownloadError(response.status===401?'auth':response.status===403?'denied':response.status===404?'missing':'failed');
+        return;
+      }
+      if(response.headers.get('content-type')==='application/octet-stream'){
+        const disposition=response.headers.get('content-disposition')??'';
+        const filename=/^attachment; filename="([A-Za-z0-9][A-Za-z0-9._-]{0,127})"$/.exec(disposition)?.[1];
+        if(!filename)throw Error('DOCUMENT_MASTER_REFERENCE_INVALID');
+        const file=await response.blob();
+        if(request.signal.aborted)return;
+        const url=URL.createObjectURL(file);
+        const link=document.createElement('a');
+        link.download=filename;
+        link.href=url;
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
         return;
       }
       const body=await response.json();
@@ -308,7 +326,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     {!catalogueReady&&<P6EmptyState title={query.isPending?copy.states.loadingRegister:copy.states.unavailableRegister} description={query.isPending?copy.states.loadingDescription:copy.states.unavailableDescription} action={!query.isPending&&<P6Button onClick={()=>void query.refetch()}>{copy.actions.retry}</P6Button>}/>}
     {catalogueReady&&<>
     {selectionState==='unavailable'&&<P6CoverageNotice title={detailCopy.requestedUnavailable} tone="warning" action={<P6Button variant="secondary" onClick={()=>setWorkspace({ged_document:'',ged_version:''})}>{isReview?reviewCopy.back:detailCopy.clearRequested}</P6Button>}>{detailCopy.requestedUnavailableDescription}</P6CoverageNotice>}
-    {!agents&&workspace.ged_document&&!selected&&<P6EmptyState title={copy.states.unavailableDocument} description={copy.states.unavailableDocumentDescription} action={<div className="flex flex-wrap justify-center gap-2"><P6Button onClick={()=>setSelected(null)}>{isReview?reviewCopy.back:copy.actions.backToRegister}</P6Button>{!isReview&&search&&<Link className={goldenSecondaryButtonClassName} href={documentPulseSearchHref(orgId,search)}>{detailCopy.backToPulse}</Link>}</div>}/>}
+    {!agents&&workspace.ged_document&&!selected&&<P6EmptyState title={copy.states.unavailableDocument} description={copy.states.unavailableDocumentDescription} action={<div className="flex flex-wrap justify-center gap-2"><P6Button onClick={()=>setSelected(null)}>{isReview?reviewCopy.back:copy.actions.backToRegister}</P6Button>{pulseReturn&&<Link className={goldenSecondaryButtonClassName} href={pulseReturn.href}>{pulseReturn.label}</Link>}</div>}/>}
 
     {tab === "pilotage" && <section ref={tableRef} className="min-w-0"><HrSectionCard icon={config.agents ? Bot : FileText} title={config.title} description="" right={<div className="flex min-w-0 flex-wrap items-center gap-2"><ProjectVisualActions canCopy={filteredRows.length>0} targetRef={tableRef} fileName={`onepilot_${mode}`} label={config.title} betweenActions={<DataExportMenu data={filteredRows} columns={exportColumns} fileName={`onepilot_${mode}`} sheetName={config.title} disabled={!filteredRows.length}/>}/><P6ViewSwitcher value={view} onChange={setView} items={[{key:'table',label:copy.navigation.layouts.table},{key:'cards',label:copy.navigation.layouts.cards}]}/></div>}>
       {!filteredRows.length ? <P6EmptyState title={copy.states.noResult} description={copy.states.noResultDescription}/>
@@ -418,7 +436,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   {label:detailCopy.publication,value:text(selected.status).toLowerCase()==='published'?detailCopy.published:detailCopy.notPublished},
   {label:detailCopy.downloadRight,value:exportAuthority.isPending?detailCopy.checking:exportAuthority.isError?masterCopy.authorityUnavailable:exportAuthority.data===true?detailCopy.allowed:detailCopy.denied},
  ]),
- ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{!isReview&&search&&<Link className={goldenSecondaryButtonClassName} href={documentPulseSearchHref(orgId,search)}>{detailCopy.backToPulse}</Link>}</div>}{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <><P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={workspace.ged_version||null} onSelectVersion={ged_version=>setWorkspace({ged_version})}/>{workspace.ged_version&&<P6CoverageNotice title={copy.drawer.catalogueVersion}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}{selected.fileReferenced ? <div className="space-y-2">
+ ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{pulseReturn&&<Link className={goldenSecondaryButtonClassName} href={pulseReturn.href}>{pulseReturn.label}</Link>}</div>}{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <><P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={workspace.ged_version||null} onSelectVersion={ged_version=>setWorkspace({ged_version})}/>{workspace.ged_version&&<P6CoverageNotice title={copy.drawer.catalogueVersion}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}{selected.fileReferenced ? <div className="space-y-2">
   <P6Button variant="primary" disabled={exportAuthority.data!==true||downloading} disabledReason={detailCopy.disabled} onClick={()=>void downloadMaster(String(selected.id))}><Download className="h-4 w-4" aria-hidden />{downloading?detailCopy.checkingDownload:masterCopy.label}</P6Button>
   {externalMaster?.documentId===String(selected.id)&&exportAuthority.data===true&&<a href={externalMaster.href} target="_blank" rel="noopener noreferrer" className={goldenSecondaryButtonClassName} onClick={()=>setExternalMaster(null)}>{masterCopy.openExternal}</a>}
   {downloadError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{masterCopy[downloadError]}</p>}

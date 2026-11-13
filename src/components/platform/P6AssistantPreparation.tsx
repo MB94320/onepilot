@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import {useMutation,useQuery} from "@tanstack/react-query";
 import {documentCataloguePath,documentStatusLabel,type DocumentReviewEntry} from "@/lib/business/documentReferences";
+import {documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
 import {assistantSelection,assistantWorkspaceDefaults} from "@/lib/business/assistantTopics";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
@@ -17,6 +18,7 @@ import { P6DateInput } from '@/components/p6/P6DateInput';
 import { HrSectionCard } from "@/components/hr/HrReferenceUi";
 import {P6PulseIcon} from '@/components/branding/P6PulseIcon';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+const pulseWorkspaceDefaults={...assistantWorkspaceDefaults,assistant_review:''};
 
 const preparationCopy = {
  FR: {
@@ -134,7 +136,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const tenant=active&&(active.slug===orgId||active.id===orgId)?active:null;
   const canReadDocuments=Boolean(tenant)&&allowedModules.includes("documents");
   const modules=canReadDocuments?[...allowedModules,...(canAdmin?["admin"]:[])]:[];
-  const [workspace,updateWorkspace]=useWorkspaceQuery(assistantWorkspaceDefaults);
+  const [workspace,updateWorkspace]=useWorkspaceQuery(pulseWorkspaceDefaults);
   const {domains,domain,intent,links,missingSources,sourceCoverage,resource,invalidResource,absenceContext,absenceFrom,absenceTo,invalidAbsencePeriod,documentContext,documentQuery,invalidDocumentQuery}=assistantSelection(workspace.assistant_domain,workspace.assistant_intent,orgId,modules,workspace);
   const contextKey=[orgId,domain?.id,intent?.id,workspace.assistant_project,workspace.assistant_document].join("/");
   const seedProject=assistantProjectReference(workspace.assistant_project)??"";
@@ -168,8 +170,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
     return assistantDocumentSearch(result.rows,requestedDocumentQuery??'');
    },
   });
-  const [reviewRequested,setReviewRequested]=useState(false);
-  const reviewOpen=reviewRequested&&intent?.read==="review";
+  const reviewOpen=workspace.assistant_review==='open'&&intent?.read==="review";
   const review=useQuery<DocumentReviewEntry[]>({
    queryKey:['assistant-document-review',orgId],enabled:reviewOpen&&canReadDocuments,retry:false,staleTime:0,gcTime:0,
    queryFn:async({signal})=>{
@@ -190,8 +191,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
       <div className="grid gap-3 sm:grid-cols-2" aria-label={copy.preparation}>
         <label className="block text-sm">{copy.domain}
           <select className={goldenInputClassName+' mt-1 w-full'} value={domain?.id??''} onChange={event=>{
-            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:''});
-            setRequest(null);setProjectDraft(null);setQuestionDraft(null);setReviewRequested(false);setDocumentSearchRequest(null);
+            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:'',assistant_review:''});
+            setRequest(null);setProjectDraft(null);setQuestionDraft(null);setDocumentSearchRequest(null);
           }}>
             <option value="">{copy.chooseDomain}</option>
             {domains.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.domains,item.id,item.label)}</option>)}
@@ -199,7 +200,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value,assistant_document:''});setRequest(null);setQuestionDraft(null);setReviewRequested(false);setDocumentSearchRequest(null);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:''});setRequest(null);setQuestionDraft(null);setDocumentSearchRequest(null);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -291,7 +292,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </div>)}
       </section>}
       {canReadDocuments&&intent?.read==="review"&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.directCatalogue}>
-        <P6Button variant="secondary" aria-expanded={reviewOpen} onClick={()=>setReviewRequested(value=>!value)}>
+        <P6Button variant="secondary" aria-expanded={reviewOpen} onClick={()=>updateWorkspace({assistant_review:reviewOpen?'':'open'})}>
           {reviewOpen?copy.hideReview:copy.showReview}
         </P6Button>
         {reviewOpen&&<div className="space-y-2 text-sm">
@@ -300,7 +301,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
            <p role="status">{copy.catalogueEmpty}</p>:
            <ul className="space-y-1">{entries.map(entry=><li key={entry.id}>
             <Link className="font-medium underline underline-offset-4"
-             href={documentCataloguePath(orgId,entry.id)}>
+             href={documentReviewFromPulseHref(orgId,entry.id)}>
              {entry.code} · {entry.title}
             </Link>
             <span> · {documentStatusLabel(entry.status,locale)}</span>

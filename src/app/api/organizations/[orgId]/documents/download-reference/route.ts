@@ -7,6 +7,7 @@ import {createClient} from '@/lib/supabase/server';
 const headers={'Cache-Control':'private, no-store','Vary':'Cookie'};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const externalHostSetting='P6ONE_DOCUMENT_DOWNLOAD_ALLOWED_HOSTS';
+const privateBucketSetting='P6ONE_DOCUMENT_PRIVATE_BUCKET';
 
 function configuredExternalHosts(value=process.env[externalHostSetting]??'') {
  return new Set(value.split(',').map(host=>host.trim().toLowerCase()).filter(Boolean));
@@ -27,6 +28,22 @@ function documentDownloadErrorStatus(error:unknown) {
  return code==='AUTH_REQUIRED'||denied===401?401:code==='DOCUMENT_READ_DENIED'||denied===403||denied===404?403:503;
 }
 
+/** The catalogue supplies the reference. The client cannot choose a bucket or object. */
+function privateMasterReference(reference:string,organizationId:string,documentId:string) {
+ const bucket=process.env[privateBucketSetting]?.trim();
+ const match=/^storage:\/\/([a-z0-9][a-z0-9-]{0,62})\/([^/]+)\/([^/]+)\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/.exec(reference);
+ if(!bucket||!match||match[1]!==bucket||match[2]!==organizationId||match[3]!==documentId)throw Error('DOCUMENT_PRIVATE_REFERENCE_INVALID');
+ return {bucket,path:[organizationId,documentId,match[4]].join('/'),filename:match[4]};
+}
+
+function storageFailure(error:{status?:number;statusCode?:string}) {
+ if(error.status===401||error.statusCode==='InvalidJWT')return 401;
+ if(error.status===403||error.statusCode==='AccessDenied')return 403;
+ if(error.statusCode==='NoSuchBucket')return 503;
+ if(error.status===404||error.statusCode==='NoSuchKey')return 404;
+ return 503;
+}
+
 export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}) {
  const query=new URL(request.url).searchParams;
  const documentIds=query.getAll('documentId');
@@ -40,8 +57,20 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   const {data,error}=await db.from('platform_document_catalog').select('download_url')
    .eq('organization_id',organizationId).eq('id',documentId).is('archived_at',null).maybeSingle();
   if(error)throw error;
-  if(!data?.download_url?.trim())return NextResponse.json({message:'Aucun fichier accessible pour cette référence.'},{status:404,headers});
-  return NextResponse.json({href:documentDownloadHref(data.download_url,request.url)},{headers});
+  const reference=data?.download_url?.trim();
+  if(!reference)return NextResponse.json({message:'Aucun fichier accessible pour cette référence.'},{status:404,headers});
+  if(!reference.startsWith('storage://'))return NextResponse.json({href:documentDownloadHref(reference,request.url)},{headers});
+  const {bucket,path,filename}=privateMasterReference(reference,organizationId,documentId.toLowerCase());
+  const stored=await db.storage.from(bucket).download(path,undefined,{cache:'no-store',signal:request.signal}).asStream();
+  if(stored.error||!stored.data){
+   return NextResponse.json({message:'Aucun fichier maître accessible pour cette référence.'},{status:stored.error?storageFailure(stored.error):503,headers});
+  }
+  return new Response(stored.data,{headers:{
+   ...headers,
+   'Content-Type':'application/octet-stream',
+   'Content-Disposition':'attachment; filename="'+filename+'"',
+   'X-Content-Type-Options':'nosniff',
+  }});
  }catch(error){
   const status=documentDownloadErrorStatus(error);
   return NextResponse.json({message:status===401?'Connexion requise.':status===403?'Téléchargement non autorisé dans ce périmètre.':'Le fichier est temporairement indisponible.'},{status,headers});

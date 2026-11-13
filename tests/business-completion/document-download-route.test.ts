@@ -14,6 +14,7 @@ class AuthorizationError extends Error {
 
 function routeHelpers(options:{
  readError?:Error;exportError?:Error;data?:{download_url:string|null}|null;dbError?:Error;calls?:unknown[];
+ bucket?:string;organizationId?:string;storageBody?:string;storageError?:{status?:number;statusCode?:string};
 }={}){
  const instrumented=source
   .replace('function documentDownloadHref(','export function documentDownloadHref(')
@@ -32,16 +33,25 @@ function routeHelpers(options:{
   if(id.includes('documentExportAuthority'))return {documentReadAuthority:async(reference:string)=>{
    calls.push(['READ',reference]);
    if(options.readError)throw options.readError;
-   return {organizationId:'tenant-a'};
+   return {organizationId:options.organizationId??'tenant-a'};
   }};
   if(id.includes('requireOrganizationAccess'))return {OrganizationAuthorizationError:AuthorizationError,requireOrganizationAccess:async(context:unknown)=>{
    calls.push(['EXPORT',context]);
    if(options.exportError)throw options.exportError;
   }};
-  if(id.includes('supabase/server'))return {createClient:async()=>({from(table:string){calls.push(['from',table]);return dbQuery;}})};
+  if(id.includes('supabase/server'))return {createClient:async()=>({
+   from(table:string){calls.push(['from',table]);return dbQuery;},
+   storage:{from(bucket:string){
+    calls.push(['storage',bucket]);
+    return {download(path:string,_transform:undefined,parameters:{signal:AbortSignal;cache:string}){
+     calls.push(['download',path,parameters.cache,parameters.signal]);
+     return {asStream:async()=>({data:options.storageBody===undefined?null:new Response(options.storageBody).body,error:options.storageError??null})};
+    }};
+   }},
+  })};
   return new Proxy({}, {get:()=>async()=>null});
  };
- runInNewContext(javascript,{module:sandboxModule,exports:sandboxModule.exports,require:requireStub,process:{env:{}},URL,Set,Error});
+ runInNewContext(javascript,{module:sandboxModule,exports:sandboxModule.exports,require:requireStub,process:{env:{P6ONE_DOCUMENT_PRIVATE_BUCKET:options.bucket}},URL,Set,Error,Response});
  return sandboxModule.exports as {
   GET:(request:Request,context:{params:Promise<{orgId:string}>})=>Promise<Response>;
   documentDownloadHref:(reference:string,requestUrl:string,hosts?:Set<string>)=>string;
@@ -143,4 +153,60 @@ test('les erreurs d’autorité restent mappées en 401, 403 et les pannes en 50
  assert.equal(documentDownloadErrorStatus(Error('DOCUMENT_READ_DENIED')),403);
  assert.equal(documentDownloadErrorStatus(Error('DOCUMENT_FILE_HOST_DENIED')),503);
  assert.equal(documentDownloadErrorStatus(Error('backend unavailable')),503);
+});
+
+const privateBucket='private-ged';
+const tenant='f5600000-0000-4000-8000-000000000042';
+const masterPath=tenant+'/'+documentId+'/atlas-master.pdf';
+const privateReference='storage://'+privateBucket+'/'+masterPath;
+
+test('un maître privé est diffusé en pièce jointe par la session, sans URL Storage',async()=>{
+ const calls:unknown[][]=[];
+ const {GET}=routeHelpers({organizationId:tenant,bucket:privateBucket,calls,data:{download_url:privateReference},storageBody:'controlled storage bytes'});
+ const request=downloadRequest();
+ const response=await GET(request,params);
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('content-disposition'),'attachment; filename="atlas-master.pdf"');
+ assert.equal(response.headers.get('content-type'),'application/octet-stream');
+ assert.equal(response.headers.get('x-content-type-options'),'nosniff');
+ assert.equal(response.headers.get('cache-control'),'private, no-store');
+ assert.equal(response.headers.has('location'),false);
+ assert.equal(await response.text(),'controlled storage bytes');
+ assert.deepEqual(calls.slice(7),[['storage',privateBucket],['download',masterPath,'no-store',request.signal]]);
+});
+
+test('aucun maître privé ne sort des périmètres de bucket, tenant et fiche',async()=>{
+ for(const [reference,bucket] of [
+  [privateReference,undefined],
+  [privateReference,'different-bucket'],
+  [privateReference.replace(tenant,documentId),privateBucket],
+  [privateReference.replace(documentId,tenant),privateBucket],
+  [privateReference.replace('atlas-master.pdf','../atlas-master.pdf'),privateBucket],
+  [privateReference.replace('atlas-master.pdf','%2e%2e%2fatlas-master.pdf'),privateBucket],
+  [privateReference+'?token=arbitrary',privateBucket],
+  [privateReference.replace('atlas-master.pdf','nested/atlas-master.pdf'),privateBucket],
+ ] as const){
+  const calls:unknown[][]=[];
+  const {GET}=routeHelpers({organizationId:tenant,bucket,calls,data:{download_url:reference}});
+  const response=await GET(downloadRequest(),params);
+  assert.equal(response.status,503);
+  assert.equal(calls.some(([action])=>action==='storage'),false);
+  assert.doesNotMatch(await response.text(),/storage:\/\/|atlas-master|private-ged/);
+ }
+});
+
+test('Storage reste une autorité indépendante et ne divulgue pas ses erreurs internes',async()=>{
+ for(const [storageError,status] of [
+  [{status:401,statusCode:'InvalidJWT'},401],
+  [{status:400,statusCode:'AccessDenied'},403],
+  [{status:404,statusCode:'NoSuchKey'},404],
+  [{status:404,statusCode:'NoSuchBucket'},503],
+  [{status:502,statusCode:'InternalError'},503],
+ ] as const){
+  const {GET}=routeHelpers({organizationId:tenant,bucket:privateBucket,storageError,data:{download_url:privateReference}});
+  const response=await GET(downloadRequest(),params);
+  assert.equal(response.status,status);
+  assert.equal('href' in await response.json(),false);
+  assert.equal(response.headers.has('content-disposition'),false);
+ }
 });

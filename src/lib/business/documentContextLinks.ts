@@ -19,6 +19,15 @@ export function documentPulseSearchHref(organization:string,query:string) {
  return `/${encodeURIComponent(organization)}/documents/automatisations?${search.toString()}`;
 }
 
+export function documentReviewFromPulseHref(organization:string,documentId:string) {
+ const query=new URLSearchParams({ged_view:'review',ged_document:documentId,ged_origin:'pulse-review'});
+ return '/'+encodeURIComponent(organization)+'/documents/bibliotheque?'+query.toString();
+}
+
+export function documentPulseReviewHref(organization:string) {
+ return '/'+encodeURIComponent(organization)+'/documents/automatisations?assistant_domain=ged&assistant_intent=ged-review&assistant_review=open';
+}
+
 export type DocumentCatalogueSelectionState='none'|'loading'|'accessible'|'unavailable';
 
 /** A deep-linked fiche is accessible only when it is present in the current

@@ -39,6 +39,13 @@ async function recipeEnvironment() {
     if (!config[key]) throw new Error('Variable publique manquante dans .env.local : ' + key);
     env[key] = config[key];
   }
+  const privateDocumentBucket = config.P6ONE_DOCUMENT_PRIVATE_BUCKET?.trim();
+  if (privateDocumentBucket) {
+    if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(privateDocumentBucket)) {
+      throw new Error('Nom de bucket GED privé invalide dans .env.local.');
+    }
+    env.P6ONE_DOCUMENT_PRIVATE_BUCKET = privateDocumentBucket;
+  }
   return { ...env, NEXT_TELEMETRY_DISABLED: '1' };
 }
 

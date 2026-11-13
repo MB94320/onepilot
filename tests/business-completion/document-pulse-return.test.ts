@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
-import {documentPulseSearchHref} from '../../src/lib/business/documentContextLinks.ts';
+import {documentPulseReviewHref,documentPulseSearchHref,documentReviewFromPulseHref} from '../../src/lib/business/documentContextLinks.ts';
 import {documentCataloguePath,documentCatalogueWorkspaceDefaults} from '../../src/lib/business/documentReferences.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
@@ -37,6 +37,22 @@ test('review keeps the workflow, catalogue filters and fiche context across sele
  assert.equal(versionOpen.get('ged_document'),documentId);
  const back=new URLSearchParams(mergeWorkspaceQuery(versionOpen,documentCatalogueWorkspaceDefaults,{ged_document:'',ged_version:''}));
  assert.deepEqual([...back],[...original]);
+});
+
+test('Pulse review returns to the same tenant and reopened review intention after GED',()=>{
+ const path=documentReviewFromPulseHref('nexa conseil',documentId);
+ const url=new URL(path,'http://localhost');
+ assert.equal(url.pathname,'/nexa%20conseil/documents/bibliotheque');
+ assert.equal(url.searchParams.get('ged_document'),documentId);
+ assert.equal(url.searchParams.get('ged_view'),'review');
+ assert.equal(url.searchParams.get('ged_origin'),'pulse-review');
+ assert.equal(documentPulseReviewHref('nexa conseil'),'/nexa%20conseil/documents/automatisations?assistant_domain=ged&assistant_intent=ged-review&assistant_review=open');
+ const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
+ const pulse=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
+ assert.match(page,/pulseReviewOrigin=isReview&&workspace\.ged_origin==='pulse-review'/);
+ assert.match(page,/href:documentPulseReviewHref\(orgId\)/);
+ assert.match(pulse,/reviewOpen=workspace\.assistant_review==='open'&&intent\?\.read==="review"/);
+ assert.match(pulse,/enabled:reviewOpen&&canReadDocuments/);
 });
 
 test('GED fiche exposes contextual return, version history and inaccessible-source recovery',()=>{

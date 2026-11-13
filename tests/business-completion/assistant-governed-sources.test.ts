@@ -28,9 +28,9 @@ test('GED intentions retain complete coverage on the governed tenant route',()=>
  }]);
 });
 
-test('Pulse review entries use the canonical catalogue fiche path',()=>{
+test('Pulse review entries use the canonical catalogue fiche within the review workflow',()=>{
  const source=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
- assert.match(source,/documentCataloguePath\(orgId,entry\.id\)/);
+ assert.match(source,/documentReviewFromPulseHref\(orgId,entry\.id\)/);
  assert.doesNotMatch(source,/documents\/bibliotheque\?ged_document='\+encodeURIComponent\(entry\.id\)/);
 });
 
