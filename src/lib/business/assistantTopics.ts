@@ -81,16 +81,17 @@ export const assistantWorkspaceDefaults={
  assistant_resource:'',
  assistant_absence_from:'',
  assistant_absence_to:'',
+ assistant_document:'',
 };
 
-type AssistantRhContext=Partial<Pick<typeof assistantWorkspaceDefaults,'assistant_resource'|'assistant_absence_from'|'assistant_absence_to'>>;
+type AssistantContext=Partial<Pick<typeof assistantWorkspaceDefaults,'assistant_resource'|'assistant_absence_from'|'assistant_absence_to'|'assistant_document'>>;
 const assistantResourcePattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 function assistantDate(value:string) {
  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? parseP6DateInput(value.replaceAll('-','/'),'en')??'' : '';
 }
 
-export function assistantSelection(domainId:string,intentId:string,orgId:string,allowedModules:readonly string[],context:AssistantRhContext={}) {
+export function assistantSelection(domainId:string,intentId:string,orgId:string,allowedModules:readonly string[],context:AssistantContext={}) {
  const domains=orgId?assistantDomains.filter(domain=>allowedModules.includes(domain.module)):[];
  const domain=domains.find(item=>item.id===domainId);
  const intent=domain?.intents.find(item=>item.id===intentId);
@@ -105,13 +106,18 @@ export function assistantSelection(domainId:string,intentId:string,orgId:string,
   (context.assistant_absence_from&&!absenceFrom)||(context.assistant_absence_to&&!absenceTo)
   ||(absenceFrom&&absenceTo&&absenceFrom>absenceTo)
  );
+ const documentContext=intent?.id==='ged-find';
+ const rawDocumentQuery=documentContext?context.assistant_document??'':'';
+ const documentQuery=rawDocumentQuery.trim().length<=120&&!/[\u0000-\u001f]/.test(rawDocumentQuery)?rawDocumentQuery.trim():'';
+ const invalidDocumentQuery=documentContext&&Boolean(rawDocumentQuery.trim()&&!documentQuery);
  const sourceSelections=(intent?.sourceIds??[]).map(id=>{
   const source=sources[id];
   if(!allowedModules.includes(source.module))return {id,label:source.label,module:source.module,reason:'module' as const,href:null};
-  if((id==='absences'&&invalidAbsencePeriod)||(source.module==='resources'&&invalidResource))
+  if((id==='absences'&&invalidAbsencePeriod)||(source.module==='resources'&&invalidResource)||(id==='documents'&&invalidDocumentQuery))
    return {id,label:source.label,module:source.module,reason:'context' as const,href:null};
   const params=new URLSearchParams();
   if(id==='documents'&&intent?.read==='review')params.set('ged_view','review');
+  if(id==='documents'&&documentContext&&documentQuery)params.set('ged_q',documentQuery);
   if(resource&&id==='staffing'){
    params.set('charge_view','employees');
    params.set('charge_resource',resource);
@@ -127,5 +133,5 @@ export function assistantSelection(domainId:string,intentId:string,orgId:string,
   id:source.id,label:source.label,module:source.module,reason:source.reason,
  }]);
  const sourceCoverage:AssistantSourceCoverage|null=!intent?null:missingSources.length===0?'complete':links.length>0?'partial':'unavailable';
- return {domains,domain,intent,links,missingSources,sourceCoverage,resource,invalidResource,absenceContext,absenceFrom,absenceTo,invalidAbsencePeriod};
+ return {domains,domain,intent,links,missingSources,sourceCoverage,resource,invalidResource,absenceContext,absenceFrom,absenceTo,invalidAbsencePeriod,documentContext,documentQuery,invalidDocumentQuery};
 }

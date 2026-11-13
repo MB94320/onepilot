@@ -63,11 +63,13 @@ test('Pulse preparation localizes visible controls without translating technical
   'It proves neither data availability nor completeness','P6ONE Pulse does not read their content from this screen.',
   'No analysis will be presented as complete while these routes remain unavailable.',
   'Reading Project sources…','No accessible record is under review or pending.',
+  'Document search','Reference, title or owner',
  ])assert.ok(source.includes(label),label);
  assert.match(source,/value=\{domain\?\.id\?\?''\}/);
  assert.match(source,/value=\{intent\?\.id\?\?''\}/);
  assert.match(source,/assistant_domain:event\.target\.value/);
  assert.match(source,/assistant_intent:event\.target\.value/);
+ assert.match(source,/assistant_document:event\.target\.value/);
  assert.match(source,/queryKey:\['assistant-project-facts',orgId,requestedProject\]/);
  assert.match(source,/queryKey:\['assistant-document-review',orgId\]/);
  assert.match(source,/credentials:'same-origin'/);

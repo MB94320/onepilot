@@ -78,3 +78,19 @@ test('invalid RH context does not turn a targeted request into an unfiltered RH 
   assert.deepEqual(result.links.map(link=>link.href),['/qa-rh-a/rh/temps-activites']);
  }
 });
+
+test('GED find forwards a bounded document query to the real catalogue filter',()=>{
+ const workspace=readWorkspaceQuery(new URLSearchParams({
+  assistant_domain:'ged',assistant_intent:'ged-find',assistant_document:'  PROC-42 owner  ',
+ }),assistantWorkspaceDefaults);
+ const selection=assistantSelection('ged','ged-find','asteria',['documents'],workspace);
+ assert.equal(selection.documentQuery,'PROC-42 owner');
+ assert.equal(selection.invalidDocumentQuery,false);
+ assert.deepEqual(selection.links,[{
+  label:'Bibliothèque documentaire',href:'/asteria/documents/bibliotheque?ged_q=PROC-42+owner',
+ }]);
+ const invalid=assistantSelection('ged','ged-find','asteria',['documents'],{assistant_document:'x'.repeat(121)});
+ assert.equal(invalid.invalidDocumentQuery,true);
+ assert.deepEqual(invalid.links,[]);
+ assert.deepEqual(invalid.missingSources.map(source=>source.reason),['context']);
+});

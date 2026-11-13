@@ -23,6 +23,7 @@ const preparationCopy = {
   contextSources:'Contexte et routes sources',organization:'Organisation',sourceCoverage:'Couverture des routes sources',complete:'Toutes attendues autorisées',partial:'Certaines autorisées',unavailable:'Aucune autorisée',coverageBasis:'Méthode de couverture',authorizationOnly:'Autorisations et contexte uniquement',
   invalidResource:'Le filtre ressource est invalide.',resourceForwarded:'Filtre ressource transmis aux pages RH. Chaque page vérifie l’accès à la ressource.',removeResource:'Retirer le filtre ressource',
   absencePeriod:'Période de consultation des absences',from:'Du',to:'Au',invalidAbsencePeriod:'Corrigez les dates pour ouvrir les absences de cette période.',
+  documentQuery:'Document recherché',documentQueryPlaceholder:'Référence, titre ou propriétaire',invalidDocumentQuery:'La recherche documentaire doit contenir au plus 120 caractères sans caractère de contrôle.',
   workQuestion:'Question de travail',draftNotice:'Le brouillon reste dans cette page. L’envoi attend le raccordement d’un service d’inférence autorisé.',
   accessibleSources:'Routes métier autorisées',noSource:'Aucune route source autorisée pour cette intention dans votre périmètre.',unusableSources:'Routes sources non utilisables par P6ONE Pulse pour cette intention :',
   moduleDenied:'module non autorisé',contextInvalid:'contexte à corriger',coverageLimit:'Cette couverture confirme les routes attendues autorisées et le contexte local. Elle ne prouve ni la disponibilité ni la complétude des données ; P6ONE Pulse ne lit pas leur contenu depuis cet écran.',incompleteGuard:'Aucune analyse ne sera présentée comme complète tant que ces routes restent indisponibles.',
@@ -41,6 +42,7 @@ const preparationCopy = {
   contextSources:'Context and source routes',organization:'Organization',sourceCoverage:'Source route coverage',complete:'All expected routes authorized',partial:'Some routes authorized',unavailable:'No route authorized',coverageBasis:'Coverage method',authorizationOnly:'Authorization and context only',
   invalidResource:'The resource filter is invalid.',resourceForwarded:'The resource filter is passed to HR pages. Each page verifies access to the resource.',removeResource:'Remove resource filter',
   absencePeriod:'Leave review period',from:'From',to:'To',invalidAbsencePeriod:'Correct the dates to open leave records for this period.',
+  documentQuery:'Document search',documentQueryPlaceholder:'Reference, title or owner',invalidDocumentQuery:'Document search must contain no more than 120 characters and no control character.',
   workQuestion:'Working question',draftNotice:'The draft stays on this page. Sending awaits an authorized inference service connection.',
   accessibleSources:'Authorized business source routes',noSource:'No source route is authorized for this intent within your scope.',unusableSources:'Source routes P6ONE Pulse cannot use for this intent:',
   moduleDenied:'module not authorized',contextInvalid:'context must be corrected',coverageLimit:'This coverage confirms expected authorized routes and local context only. It proves neither data availability nor completeness; P6ONE Pulse does not read their content from this screen.',incompleteGuard:'No analysis will be presented as complete while these routes remain unavailable.',
@@ -75,8 +77,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const canReadDocuments=Boolean(tenant)&&allowedModules.includes("documents");
   const modules=canReadDocuments?[...allowedModules,...(canAdmin?["admin"]:[])]:[];
   const [workspace,updateWorkspace]=useWorkspaceQuery(assistantWorkspaceDefaults);
-  const {domains,domain,intent,links,missingSources,sourceCoverage,resource,invalidResource,absenceContext,absenceFrom,absenceTo,invalidAbsencePeriod}=assistantSelection(workspace.assistant_domain,workspace.assistant_intent,orgId,modules,workspace);
-  const contextKey=[orgId,domain?.id,intent?.id,workspace.assistant_project].join("/");
+  const {domains,domain,intent,links,missingSources,sourceCoverage,resource,invalidResource,absenceContext,absenceFrom,absenceTo,invalidAbsencePeriod,documentContext,invalidDocumentQuery}=assistantSelection(workspace.assistant_domain,workspace.assistant_intent,orgId,modules,workspace);
+  const contextKey=[orgId,domain?.id,intent?.id,workspace.assistant_project,workspace.assistant_document].join("/");
   const seedProject=assistantProjectReference(workspace.assistant_project)??"";
   const [projectDraft,setProjectDraft]=useState<{key:string;value:string}|null>(null);
   const projectReference=projectDraft?.key===contextKey?projectDraft.value:seedProject;
@@ -118,7 +120,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
       <div className="grid gap-3 sm:grid-cols-2" aria-label={copy.preparation}>
         <label className="block text-sm">{copy.domain}
           <select className={goldenInputClassName+' mt-1 w-full'} value={domain?.id??''} onChange={event=>{
-            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:''});
+            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:''});
             setRequest(null);setProjectDraft(null);setQuestionDraft(null);setReviewRequested(false);
           }}>
             <option value="">{copy.chooseDomain}</option>
@@ -127,7 +129,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value});setRequest(null);setQuestionDraft(null);setReviewRequested(false);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:''});setRequest(null);setQuestionDraft(null);setReviewRequested(false);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -154,6 +156,11 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           </div>
           {invalidAbsencePeriod&&<p role="alert" className="text-sm">{copy.invalidAbsencePeriod}</p>}
         </div>}
+        {documentContext&&<label className="block text-sm">{copy.documentQuery}
+          <input className={goldenInputClassName+' mt-1 w-full'} value={workspace.assistant_document} maxLength={121} placeholder={copy.documentQueryPlaceholder}
+            onChange={event=>updateWorkspace({assistant_document:event.target.value})}/>
+          {invalidDocumentQuery&&<span role="alert" className="mt-1 block">{copy.invalidDocumentQuery}</span>}
+        </label>}
         <label className="block text-sm">{copy.workQuestion}
           <textarea className={goldenInputClassName+' mt-1 min-h-20 w-full'} value={question} maxLength={2000}
             onChange={event=>setQuestionDraft({key:contextKey,value:event.target.value})} aria-describedby="assistant-local-question"/>
