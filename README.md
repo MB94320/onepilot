@@ -31,6 +31,22 @@ Lancez `npm run typecheck:founder` depuis un autre terminal pour vérifier les s
 
 En cas de HTTP 500 après une modification, relevez l’URL, l’heure et le chemin d’artefact dans le terminal ou dans `.next-founder-dev/dev/logs/next-development.log`. Un arrêt et redémarrage depuis le terminal propriétaire conserve les caches locaux et les sources.
 
+## Recette locale isolée
+
+Si localhost:3000 renvoie HTTP 500 après une recompilation, ouvrez un second terminal dans le dépôt et lancez :
+
+```powershell
+npm run recipe:founder
+```
+
+Ouvrez [la recette sur 127.0.0.1:3014](http://127.0.0.1:3014/login). Utilisez la connexion normale pour les parcours protégés. Cette adresse possède sa propre session navigateur. Respectez les autorisations de l’environnement connecté.
+
+Le lanceur prend un instantané temporaire des sources et ressources suivies par Git, à partir des fichiers présents sur disque. Il utilise les dépendances déjà installées et les trois variables publiques Supabase de `.env.local`. Next.js écrit les types et artefacts dans l’instantané, avec les réglages Webpack standard. Pour intégrer un changement de source, arrêtez la recette avec **Ctrl+C**, puis relancez la commande. L’instance VS Code sur 3000 reste disponible indépendamment.
+
+```powershell
+curl.exe --noproxy 127.0.0.1 --silent --show-error --max-time 90 --output NUL --write-out "HTTP %{http_code}\n" http://127.0.0.1:3014/login
+```
+
 ## Analyse Projet dans P6ONE Pulse
 
 Le connecteur est désactivé par défaut. Pour le raccorder sur un poste de recette, configurez une instance Ollama locale avec un modèle déjà installé, le port 11434 en boucle locale et le mode cloud désactivé (`OLLAMA_NO_CLOUD=1` côté Ollama). Définissez ensuite `P6ONE_PULSE_LOCAL_ENABLED=1` et `P6ONE_PULSE_LOCAL_MODEL=<modèle>:<tag>` dans la configuration serveur de P6ONE, puis redémarrez le lanceur Founder.
