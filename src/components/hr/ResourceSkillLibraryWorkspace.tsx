@@ -16,9 +16,11 @@ import {getHrSkillsCopy,hrSkillCatalogStatusLabel,hrSkillCriticalityLabel} from 
 
 type Person=Parameters<typeof ResourceSkillMatrix>[0]['people'][number];
 export function ResourceSkillLibraryWorkspace({organizationId,catalog,allCatalog,rows,people,needs,links,view,requirementsAvailable,onSaved,onEditingChange}:{organizationId:string;view:'resource'|'matrix'|'catalog';requirementsAvailable:boolean;catalog:ResourceSkillCatalogRecord[];allCatalog:ResourceSkillCatalogRecord[];rows:ResourceSkillMatrixAssessment[];people:Person[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];onSaved:()=>Promise<void>;onEditingChange?:(editing:boolean)=>void}){
- const language=useP6SelectorLanguage(),copy=getHrSkillsCopy(language),cap=useResourceCapabilities(),[workspace,setWorkspace]=useWorkspaceQuery({library_status:'active'});
+ const language=useP6SelectorLanguage(),copy=getHrSkillsCopy(language),cap=useResourceCapabilities(),[workspace,setWorkspace]=useWorkspaceQuery({library_status:'active',library_skill:''});
  const status=['active','inactive','all'].includes(workspace.library_status)?workspace.library_status:'active';
- const [selected,setSelected]=useState<ResourceSkillCatalogRecord|null>(null),[editor,setEditor]=useState<ResourceSkillCatalogRecord|'new'|null>(null);
+ const selected=allCatalog.find(skill=>skill.id===workspace.library_skill)??null;
+ const setSelected=(skill:ResourceSkillCatalogRecord|null)=>setWorkspace({library_skill:skill?.id??''});
+ const [editor,setEditor]=useState<ResourceSkillCatalogRecord|'new'|null>(null);
  const visible=catalog.filter(skill=>status==='all'||resourceSkillCatalogStatus(skill)===status);
  const statusControl=<label className="text-xs text-slate-600 dark:text-slate-300">{copy.filter.label}<select className={goldenDatasetSelectClassName+' ml-2'} aria-label={copy.filter.label} value={status} onChange={e=>setWorkspace({library_status:e.target.value})}><option value="active">{copy.filter.active}</option><option value="inactive">{copy.filter.inactive}</option><option value="all">{copy.filter.all}</option></select></label>;
  return <div className="space-y-3">
