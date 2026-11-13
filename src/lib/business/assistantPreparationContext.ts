@@ -31,3 +31,20 @@ export function pulseProjectReadFailure(status: number) {
     : status === 404 ? 'PROJECT_NOT_FOUND'
     : 'PROJECT_SOURCES_UNAVAILABLE';
 }
+
+const pulseProjectId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+export type PulseProjectContextLink={id:'project'|'finance';module:'projects'|'finance';href:string};
+
+/** Build only local routes backed by the resolved project UUID and current entitlements. */
+export function pulseProjectContextLinks(orgId:string,projectId:string,allowedModules:readonly string[]):PulseProjectContextLink[]{
+ const organization=orgId.trim();
+ if(!organization||!pulseProjectId.test(projectId))return [];
+ const project=projectId.toLowerCase(),base='/'+encodeURIComponent(organization);
+ const links:PulseProjectContextLink[]=[];
+ if(allowedModules.includes('projects'))links.push({id:'project',module:'projects',href:`${base}/projects/${project}?view=finance`});
+ if(allowedModules.includes('finance')){
+  const query=new URLSearchParams({finance_project:project});
+  links.push({id:'finance',module:'finance',href:`${base}/finance/marges?${query.toString()}`});
+ }
+ return links;
+}
