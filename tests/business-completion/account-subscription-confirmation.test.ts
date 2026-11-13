@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import {normalizeCanonicalSubscription} from '../../src/lib/subscription/canonicalSubscription.ts';
 import {accountSubscriptionConfirmed,accountSubscriptionReceipt} from '../../src/lib/subscription/accountSubscriptionConfirmation.ts';
 import {accountCatalogCycle,accountCatalogQueryDefaults,getAccountCatalogCopy} from '../../src/components/profile/accountCatalogCopy.ts';
+import {accountSeatUsagePresentation,getAccountSeatUsageCopy} from '../../src/components/profile/accountSeatUsageCopy.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
 const receipt={subscription_id:'new-contract',operation:'CHANGE_PLAN',plan_key:'team',billing_cycle:'annual',status:'active'};
@@ -65,4 +66,36 @@ test('Account restores the annual comparison after reload and preserves the sele
  assert.match(page,/accountCatalogCycle\(searchParams\.getAll\('account\.catalogue\.cycle'\)\)/);
  assert.match(page,/<P6ViewSwitcher value=\{catalogCycle\} onChange=\{setCatalogCycle\}/);
  assert.match(page,/const selectedPrice = catalogCycle === "annual" \? item\.price_annual : item\.price_monthly/);
+});
+
+test('seat usage distinguishes confirmed zero from unavailable, restricted and missing measures',()=>{
+ const input={contextLoading:false,contextFailed:false,usageLoading:false,usageFailed:false,
+  subscription:{seatsLimit:50,seatsUsed:null,seatsReserved:0,seatsAvailable:null}};
+ const visible=(presentation:ReturnType<typeof accountSeatUsagePresentation>)=>presentation.measures.map(item=>item.value);
+ const denied=accountSeatUsagePresentation({...input,usage:{state:'forbidden'}});
+ assert.equal(denied.state,'forbidden');
+ assert.deepEqual(visible(denied),[50,null,0,null]);
+ assert.equal(accountSeatUsagePresentation({...input,usageLoading:true}).state,'loading');
+ assert.equal(accountSeatUsagePresentation({...input,usage:{state:'missing'}}).state,'missing');
+ const verified={state:'available',seatsLimit:50,seatsUsed:5,seatsReserved:0,seatsAvailable:45} as const;
+ const ready=accountSeatUsagePresentation({...input,usage:verified});
+ assert.equal(ready.state,'ready');
+ assert.deepEqual(visible(ready),[50,5,0,45]);
+ assert.deepEqual(visible(accountSeatUsagePresentation({...input,usage:verified,contextFailed:true})),[null,null,null,null]);
+ assert.deepEqual(visible(accountSeatUsagePresentation({...input,usage:verified,usageFailed:true})),[50,null,0,null]);
+ assert.deepEqual(visible(accountSeatUsagePresentation({...input,subscription:{seatsLimit:-1,seatsUsed:2.5,seatsReserved:0,seatsAvailable:null}})),[null,null,0,null]);
+});
+
+test('the active seat usage workflow renders Golden KPIs and localized state with guarded retry and return',()=>{
+ const page=readFileSync('src/components/profile/AccountSubscriptionPage.tsx','utf8');
+ const panel=readFileSync('src/components/profile/AccountSeatUsagePanel.tsx','utf8');
+ assert.match(page,/subscriptionPanel==='usage'&&<AccountSeatUsagePanel/);
+ assert.match(page,/enabled:canReadSeatComplement,[\s\S]*queryFn:\(\)=>fetchCanonicalSeatUsage/);
+ assert.match(page,/if\(canonicalSubscriptionQuery\.isError\|\|!canReadSeatComplement\)\{void canonicalSubscriptionQuery\.refetch\(\);return;\}/);
+ assert.match(page,/adminHref=\{canManageAccess\?/);
+ assert.match(page,/onViewSubscription=\{\(\)=>setSubscriptionPanel\('subscription'\)\}/);
+ assert.match(panel,/<P6KpiGrid>\{presentation\.measures\.map/);
+ assert.match(panel,/value===null\?copy\.unavailableValue:formatP6Number\(value,\{locale\}\)/);
+ assert.equal(getAccountSeatUsageCopy('FR').measures.seatsReserved.label,'Invitations réservées');
+ assert.equal(getAccountSeatUsageCopy('EN').measures.seatsReserved.label,'Seats reserved');
 });
