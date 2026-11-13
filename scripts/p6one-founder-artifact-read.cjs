@@ -35,11 +35,11 @@ function protectArtifactReads(read, root, wait) {
   };
 }
 
-// Webpack's callback-based emitter normally rewrites assets in place. Publish
-// complete bytes instead so request and HMR readers never open a truncated file.
+// Publish generated manifests as complete bytes. Browser chunks stay on
+// Webpack's native emitter: Windows readers can allow writes and deny rename.
 function publishArtifactWrites(write, rename, remove, root, wait) {
   return function writeArtifact(file, data, ...args) {
-    if (!artifactType(file, root) || args.length !== 1 || !Buffer.isBuffer(data)) {
+    if (artifactType(file, root) !== 'manifest' || args.length !== 1 || !Buffer.isBuffer(data)) {
       return write(file, data, ...args);
     }
     const [callback] = args;

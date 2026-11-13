@@ -95,10 +95,10 @@ test('Windows recovery retries a busy or empty generated manifest and leaves oth
  const optional = artifactReads.protectArtifactReads(() => {throw missing;},root,()=>assert.fail('optional manifests must not delay'));
  assert.throws(() => optional(manifest), error => error === missing);
 });
-test('Webpack publication preserves the previous chunk until complete bytes are ready', async () => {
+test('Webpack publication preserves the previous manifest until complete bytes are ready', async () => {
  const dir = await mkdtemp(path.join(os.tmpdir(), 'p6one-founder-emit-'));
  try {
-  const file = path.join(dir, 'static/chunks/webpack.js');
+  const file = path.join(dir, 'static/development/_buildManifest.js');
   await mkdir(path.dirname(file), {recursive:true});
   await writeFile(file, 'old chunk');
   let attempts = 0;
@@ -112,11 +112,28 @@ test('Webpack publication preserves the previous chunk until complete bytes are 
   await new Promise((resolve, reject) => emit(file, Buffer.from('new chunk'), error => error ? reject(error) : resolve()));
   assert.equal(attempts, 2);
   assert.equal(await readFile(file, 'utf8'), 'new chunk');
-  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['webpack.js']);
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['_buildManifest.js']);
  } finally {
   await cleanupFixture(dir);
  }
 });
+test('static browser chunks use native Webpack writes without a Windows rename', async () => {
+ const dir = await mkdtemp(path.join(os.tmpdir(), 'p6one-founder-emit-'));
+ try {
+  const file = path.join(dir, 'static/chunks/app/layout.js');
+  await mkdir(path.dirname(file), {recursive:true});
+  await writeFile(file, 'previous bundle');
+  const emit = artifactReads.publishArtifactWrites(
+   fs.writeFile, () => assert.fail('chunk replacement attempted'), fs.unlink, dir, setTimeout,
+  );
+  await new Promise((resolve, reject) => emit(file, Buffer.from('next bundle'), error => error ? reject(error) : resolve()));
+  assert.equal(await readFile(file, 'utf8'), 'next bundle');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['layout.js']);
+ } finally {
+  await cleanupFixture(dir);
+ }
+});
+
 test('watcher refresh preserves source bytes and only updates the named source metadata',async()=>{
  const dir=await mkdtemp(path.join(os.tmpdir(),'p6one-founder-launcher-'));
  try{const file=path.join(dir,'route.ts'),other=path.join(dir,'keep.txt');const content='export function GET(){return Response.json({ok:true});}\r\n';await writeFile(file,content);await writeFile(other,'unchanged');
