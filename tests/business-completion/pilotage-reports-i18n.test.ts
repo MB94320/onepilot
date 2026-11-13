@@ -10,6 +10,7 @@ import {
   pilotageReportStatusLabel,
   pilotageReportTypeLabel,
 } from "../../src/components/pilotage/pilotageReportsCopy.ts";
+import {getPilotageSignalsCopy} from "../../src/components/pilotage/pilotageSignalsCopy.ts";
 
 test("Rapports Pilotage has a complete FR/EN visible contract without changing technical values", () => {
   const fr = getPilotageReportsCopy("FR");
@@ -52,8 +53,8 @@ test("report type, frequency, status, dates and measured percentages are localiz
 test("Pilotage Reports consumes the typed dictionary across the reported browser gaps", () => {
   const source = readFileSync("src/components/pilotage/PilotageModulePage.tsx", "utf8");
   assert.match(source, /const language=useP6SelectorLanguage\(\)/);
-  assert.match(source, /mode === "reports" \? reportCopy\.page : config\[mode\]/);
-  assert.match(source, /reportCopy\.tutorial\.description/);
+  assert.match(source, /mode === "reports" \? reportCopy\.page : mode === "objectives" \? objectiveCopy\.objectivePage/);
+  assert.match(source, /const tutorial = mode === "objectives" \? objectiveCopy\.objectiveTutorial : reportCopy\.tutorial/);
   assert.match(source, /reportCopy\.kpis\.activeObjectives/);
   assert.match(source, /reportCopy\.form\.executiveSummary/);
   assert.match(source, /reportCopy\.sources\.pipeline/);
@@ -65,5 +66,37 @@ test("Pilotage Reports consumes the typed dictionary across the reported browser
   assert.doesNotMatch(source, /className="p6-analytics-grid"/);
   assert.match(source, /pilotageReportStatusLabel\(row\.status,language\)/);
   assert.match(source, /formatPilotageReportPercent\(row\.reliability_percent,language\)/);
+  assert.match(source, /selectedInScope && !canShowForm && <P6Drawer/);
+  assert.match(source, /reportCopy\.form\.decisions.*reportCopy\.form\.recommendedActions/);
+});
+
+test("Objectifs connects localised actions, filters, form, cards, alerts and source links", () => {
+  const fr = getPilotageSignalsCopy("FR");
+  const en = getPilotageSignalsCopy("EN");
+  assert.equal(en.objectivePage.title, "Strategic objectives");
+  assert.equal(en.objectiveRegisterUi.view, "View objective");
+  assert.equal(en.fields.unit, "Measurement unit");
+  assert.equal(en.objectiveFinality.title, "Tracking objectives");
+  assert.deepEqual(Object.keys(fr.axes), Object.keys(en.axes));
+  assert.deepEqual(Object.keys(fr.statuses), Object.keys(en.statuses));
+  assert.equal(pilotageReportFormError("L’échéance doit suivre le début de l’objectif.", "EN", en.objectiveValidation), en.objectiveValidation.dateOrder);
+  assert.equal(pilotageReportFormError("Renseignez une valeur numérique pour chaque mesure.", "EN", en.objectiveValidation), en.objectiveValidation.measure);
+  assert.equal(pilotageReportFormError("PILOTAGE_WRITE_DENIED", "EN"), getPilotageReportsCopy("EN").form.validation.denied);
+  assert.doesNotMatch(pilotageReportFormError("internal schema error", "EN"), /schema/);
+  const source = readFileSync("src/components/pilotage/PilotageModulePage.tsx", "utf8");
+  const route = readFileSync("src/app/[orgId]/(protected)/pilotage/objectifs/page.tsx", "utf8");
+  assert.match(route, /mode="objectives"/);
+  assert.match(source, /objectiveCopy\.objectiveRegisterUi\.title/);
+  assert.match(source, /objectiveCopy\.statuses\[value as keyof/);
+  assert.match(source, /objectiveCopy\.fields\.unit/);
+  assert.match(source, /String\(row\.baseline_value \?\? ""\)/);
+  assert.match(source, /<P6ColumnFilter/);
+  assert.match(source, /<P6CardGrid/);
+  assert.match(source, /<P6EntityCard/);
+  assert.match(source, /<P6BusinessAlert/);
+  assert.match(source, /active\?\.id===data\.organization\.id && allowedModules\.includes\(item\.module\)/);
+  const kpis = source.split('kpis: !focus && <P6KpiGrid>')[1]?.split('</P6KpiGrid>')[0];
+  assert.equal(kpis?.match(/<P6KpiCard/g)?.length, 4);
+  assert.doesNotMatch(source, /<ResponsiveContainer/);
 });
 

@@ -17,10 +17,10 @@ test('Pilotage uses one latest Finance forecast per project and fails closed on 
 
 test('Pilotage labels ETC/EAC as latest-period portfolio forecasts without changing the margin contract',()=>{
  const source=readFileSync('src/components/pilotage/PilotageModulePage.tsx','utf8');
- assert.match(source,/reportCopy\.analysis\.etc:"ETC portefeuille"/);
- assert.match(source,/reportMoney\(portfolioEtc\):euro\(portfolioEtc\)/);
- assert.match(source,/reportCopy\.analysis\.eac:"EAC portefeuille"/);
- assert.match(source,/reportMoney\(portfolioEac\):euro\(portfolioEac\)/);
- assert.match(source,/uniquement la dernière période datée de chaque projet/);
+ const copy=readFileSync('src/components/pilotage/pilotageReportsCopy.ts','utf8');
+ assert.match(copy,/uniquement la dernière période datée de chaque projet/);
+ assert.match(source,/reportCopy\.analysis\.financeForecastRule/);
+ assert.match(source,/label=\{reportCopy\.analysis\.etc\} value=\{reportMoney\(portfolioEtc\)\}/);
+ assert.match(source,/label=\{reportCopy\.analysis\.eac\} value=\{reportMoney\(portfolioEac\)\}/);
  assert.match(source,/margin:marginRate,etc:portfolioEtc,eac:portfolioEac/);
 });

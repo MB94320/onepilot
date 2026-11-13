@@ -23,7 +23,7 @@ type Copy = Readonly<{
   form: Readonly<{
     create: string; edit: string; title: string; type: string; frequency: string; periodStart: string; periodEnd: string;
     owner: string; reliability: string; executiveSummary: string; decisions: string; recommendedActions: string; status: string; save: string;
-    validation: Readonly<{ title: string; date: string; percentage: string; periodOrder: string; check: string }>;
+    validation: Readonly<{ title: string; date: string; percentage: string; periodOrder: string; check: string; save: string; denied: string }>;
     reportTypes: Readonly<Record<ReportType, string>>;
     frequencies: Readonly<Record<Frequency, string>>;
     statuses: Readonly<Record<Status, string>>;
@@ -43,6 +43,7 @@ type Copy = Readonly<{
   states: Readonly<{
     readOnly: string; limitedProject: string; limitedGlobal: string; noFilteredResult: string; noProjectReport: string;
     projectScope: string; projectBack: string; projectUnavailable: string; showOrganization: string;
+    loading: string; loadError: string; retry: string; archiveError: string; coverage: string;
   }>;
   register: Readonly<{
     title: string; description: string; cards: string; table: string; actions: string; owner: string; reliability: string; dueDate: string; status: string;
@@ -63,6 +64,7 @@ type Copy = Readonly<{
   }>;
   alerts: Readonly<{
     title: string; description: string; unavailableTitle: string; unavailableDescription: string;
+    empty: string; sourceAction: string;
     risks: Readonly<{ label: string; impact: string; action: string }>;
     deliverables: Readonly<{ label: string; impact: string; action: string }>;
     nonconformities: Readonly<{ label: string; impact: string; action: string }>;
@@ -83,7 +85,7 @@ const fr: Copy = {
   },
   form: {
     create: "Créer le rapport", edit: "Modifier le rapport", title: "Titre", type: "Type", frequency: "Fréquence", periodStart: "Début de période", periodEnd: "Fin de période", owner: "Responsable", reliability: "Fiabilité (%)", executiveSummary: "Synthèse exécutive", decisions: "Décisions", recommendedActions: "Actions recommandées", status: "Statut", save: "Enregistrer",
-    validation: { title: "Renseignez le titre.", date: "Saisissez une date valide.", percentage: "Saisissez un pourcentage entre 0 et 100.", periodOrder: "La fin de période doit suivre son début.", check: "Vérifiez les champs du formulaire." },
+    validation: { title: "Renseignez le titre.", date: "Saisissez une date valide.", percentage: "Saisissez un pourcentage entre 0 et 100.", periodOrder: "La fin de période doit suivre son début.", check: "Vérifiez les champs du formulaire.", save: "Enregistrement non confirmé. Relisez le registre avant de réessayer.", denied: "L’autorisation de modifier cet élément n’a pas pu être confirmée." },
     reportTypes: { executive: "Exécutif", portfolio: "Portefeuille", commercial: "Commercial", quality: "Qualité", finance: "Finance", hr: "Ressources humaines" },
     frequencies: { weekly: "Hebdomadaire", monthly: "Mensuelle", quarterly: "Trimestrielle", annual: "Annuelle", on_demand: "À la demande" },
     statuses: { planned: "Planifié", in_progress: "En cours", review: "En revue", approved: "Validé", published: "Publié" },
@@ -97,7 +99,7 @@ const fr: Copy = {
   filters: { status: "Statut Pilotage", allStatuses: "Tous les statuts", owner: "Responsable Pilotage", allOwners: "Tous les responsables", axis: "Axe Pilotage", allAxes: "Tous les axes", dueDate: "Échéance Pilotage" },
   navigation: { label: "Espace Pilotage", pilotage: "Pilotage", analyses: "Analyses", alerts: "Alertes" },
   sources: { aria: "Sources des indicateurs", pipeline: "Source du pipeline · Commerce", audits: "Source des audits · Qualité" },
-  states: { readOnly: "Les actions Pilotage sont en lecture seule car la vérification des droits est indisponible.", limitedProject: "La lecture de ce périmètre Projet est indisponible ou incomplète.", limitedGlobal: "Pilotage en préversion : certaines sources sont indisponibles ou limitées. Les indicateurs transverses restent à qualifier avant utilisation en démonstration.", noFilteredResult: "Aucun résultat pour ces filtres", noProjectReport: "Aucun rapport rattaché à ce projet", projectScope: "Périmètre Projet", projectBack: "Retour au projet 360", projectUnavailable: "Projet demandé indisponible dans ce périmètre.", showOrganization: "Afficher le registre de l’organisation" },
+  states: { readOnly: "Les actions Pilotage sont en lecture seule car la vérification des droits est indisponible.", limitedProject: "La lecture de ce périmètre Projet est indisponible ou incomplète.", limitedGlobal: "Certaines sources sont indisponibles ou incomplètes. Les indicateurs concernés restent indisponibles si la couverture est insuffisante.", noFilteredResult: "Aucun résultat pour ces filtres", noProjectReport: "Aucun rapport rattaché à ce projet", projectScope: "Périmètre Projet", projectBack: "Retour au projet 360", projectUnavailable: "Projet demandé indisponible dans ce périmètre.", showOrganization: "Afficher le registre de l’organisation", loading: "Chargement du Pilotage…", loadError: "Impossible de charger le Pilotage", retry: "Réessayer", archiveError: "L’archivage n’a pas pu être confirmé. Relisez le registre.", coverage: "Couverture du Pilotage" },
   register: { title: "Pilotage des rapports & tableaux de bord", description: "Même source, même périmètre et mêmes règles de lecture dans les cartes et le tableau.", cards: "Cartes", table: "Tableau", actions: "Actions", owner: "Responsable", reliability: "Fiabilité", dueDate: "Échéance", status: "Statut", view: "Voir le rapport", edit: "Modifier le rapport", archive: "Archiver le rapport", restore: "Réactiver le rapport", visualLabel: "le tableau Rapports & tableaux de bord" },
   finality: { title: "Finalité métier des rapports", description: "Un rapport est un instantané daté et traçable destiné à une revue de décision, pas une nouvelle source de saisie.", collect: "Collecter", collectValue: "Données Commerce, Projets, RH, Qualité et Finance", consolidate: "Consolider", consolidateValue: "Périmètre, période et fiabilité", decide: "Décider", decideValue: "Arbitrages et actions responsables", publish: "Publier", publishValue: "Version validée et partageable" },
   analysis: {
@@ -109,6 +111,7 @@ const fr: Copy = {
   },
   alerts: {
     title: "Alertes de pilotage", description: "Sources : risques, livrables, non-conformités et objectifs accessibles.", unavailableTitle: "Synthèse des alertes non calculable", unavailableDescription: "Au moins une source est indisponible ou incomplète. Consultez les registres métier pour instruire les alertes connues.",
+    empty: "Aucun élément ne requiert d’action dans les sources contrôlées.", sourceAction: "Consulter le registre",
     risks: { label: "Risques inacceptables", impact: "Exposition forte sur les objectifs, la marge ou les délais.", action: "Arbitrer le plan de réduction, le responsable et l’échéance." }, deliverables: { label: "Livrables en retard", impact: "Risque contractuel, satisfaction client et décalage de facturation.", action: "Replanifier avec accord, traiter la cause et sécuriser l’acceptation." }, nonconformities: { label: "NC échues", impact: "Écarts non maîtrisés et risque de récurrence.", action: "Finaliser 8D, preuves et contrôle d’efficacité." }, objectives: { label: "Objectifs bloqués", impact: "Trajectoire stratégique compromise sans décision.", action: "Décider d’un levier, d’un responsable et d’une nouvelle prévision." },
   },
   detail: { close: "Fermer", linkedProjects: "Projets rattachés" },
@@ -126,7 +129,7 @@ const en: Copy = {
   },
   form: {
     create: "Create report", edit: "Edit report", title: "Title", type: "Type", frequency: "Frequency", periodStart: "Period start", periodEnd: "Period end", owner: "Owner", reliability: "Reliability (%)", executiveSummary: "Executive summary", decisions: "Decisions", recommendedActions: "Recommended actions", status: "Status", save: "Save",
-    validation: { title: "Enter a title.", date: "Enter a valid date.", percentage: "Enter a percentage from 0 to 100.", periodOrder: "The period end must be after its start.", check: "Check the form fields." },
+    validation: { title: "Enter a title.", date: "Enter a valid date.", percentage: "Enter a percentage from 0 to 100.", periodOrder: "The period end must be after its start.", check: "Check the form fields.", save: "The save could not be confirmed. Check the register before retrying.", denied: "Permission to change this record could not be confirmed." },
     reportTypes: { executive: "Executive", portfolio: "Portfolio", commercial: "Commercial", quality: "Quality", finance: "Finance", hr: "Human resources" },
     frequencies: { weekly: "Weekly", monthly: "Monthly", quarterly: "Quarterly", annual: "Annual", on_demand: "On demand" },
     statuses: { planned: "Planned", in_progress: "In progress", review: "In review", approved: "Approved", published: "Published" },
@@ -140,7 +143,7 @@ const en: Copy = {
   filters: { status: "Pilotage status", allStatuses: "All statuses", owner: "Pilotage owner", allOwners: "All owners", axis: "Pilotage axis", allAxes: "All axes", dueDate: "Pilotage due date" },
   navigation: { label: "Pilotage workspace", pilotage: "Pilotage", analyses: "Charts", alerts: "Alerts" },
   sources: { aria: "Indicator sources", pipeline: "Pipeline source · Commerce", audits: "Audit source · Quality" },
-  states: { readOnly: "Pilotage actions are read-only because authorization could not be verified.", limitedProject: "This Project scope is unavailable or incomplete.", limitedGlobal: "Pilotage preview: some sources are unavailable or limited. Cross-functional indicators must still be qualified before demonstration use.", noFilteredResult: "No results match these filters", noProjectReport: "No report is linked to this project", projectScope: "Project scope", projectBack: "Back to Project 360", projectUnavailable: "The requested project is unavailable in this scope.", showOrganization: "Show the organization register" },
+  states: { readOnly: "Pilotage actions are read-only because authorization could not be verified.", limitedProject: "This project scope is unavailable or incomplete.", limitedGlobal: "Some sources are unavailable or incomplete. Affected indicators remain unavailable when coverage is insufficient.", noFilteredResult: "No results match these filters", noProjectReport: "No report is linked to this project", projectScope: "Project scope", projectBack: "Back to Project 360", projectUnavailable: "The requested project is unavailable in this scope.", showOrganization: "Show the organisation register", loading: "Loading executive management…", loadError: "Executive management could not be loaded", retry: "Try again", archiveError: "Archiving could not be confirmed. Check the register.", coverage: "Management reporting coverage" },
   register: { title: "Reports & dashboards register", description: "Cards and table use the same source, scope and reading rules.", cards: "Cards", table: "Table", actions: "Actions", owner: "Owner", reliability: "Reliability", dueDate: "Due date", status: "Status", view: "View report", edit: "Edit report", archive: "Archive report", restore: "Restore report", visualLabel: "the Reports & dashboards table" },
   finality: { title: "Business purpose of reports", description: "A report is a dated, traceable snapshot for a decision review, not a new data-entry source.", collect: "Collect", collectValue: "Commerce, Projects, HR, Quality and Finance data", consolidate: "Consolidate", consolidateValue: "Scope, period and reliability", decide: "Decide", decideValue: "Decisions and accountable actions", publish: "Publish", publishValue: "Validated, shareable version" },
   analysis: {
@@ -152,6 +155,7 @@ const en: Copy = {
   },
   alerts: {
     title: "Pilotage alerts", description: "Sources: accessible risks, deliverables, nonconformities and objectives.", unavailableTitle: "Alert summary unavailable", unavailableDescription: "At least one source is unavailable or incomplete. Review business registers to investigate known alerts.",
+    empty: "No items require action in the sources reviewed.", sourceAction: "Open register",
     risks: { label: "Unacceptable risks", impact: "High exposure affecting objectives, margin or deadlines.", action: "Decide the mitigation plan, owner and due date." }, deliverables: { label: "Overdue deliverables", impact: "Contractual risk, customer satisfaction and delayed billing.", action: "Replan with approval, address the cause and secure acceptance." }, nonconformities: { label: "Overdue nonconformities", impact: "Uncontrolled variance and recurrence risk.", action: "Complete 8D, evidence and effectiveness checks." }, objectives: { label: "Blocked objectives", impact: "The strategic trajectory is at risk without a decision.", action: "Decide a lever, owner and revised forecast." },
   },
   detail: { close: "Close", linkedProjects: "Linked projects" },
@@ -197,7 +201,7 @@ export function formatPilotageReportMonth(value: unknown, language: LanguageCode
   return Number.isNaN(parsed.getTime()) ? "—" : new Intl.DateTimeFormat(language === "EN" ? "en-US" : "fr-FR", { month: "short", year: "2-digit" }).format(parsed);
 }
 
-export function pilotageReportFormError(message: unknown, language: LanguageCode) {
+export function pilotageReportFormError(message: unknown, language: LanguageCode, objective?: {dateOrder: string; measure: string}) {
   const copy = getPilotageReportsCopy(language).form.validation;
   const normalized = String(message ?? "");
   const known: Readonly<Record<string, string>> = {
@@ -206,7 +210,11 @@ export function pilotageReportFormError(message: unknown, language: LanguageCode
     "Saisissez un pourcentage entre 0 et 100.": copy.percentage,
     "La fin de période doit suivre son début.": copy.periodOrder,
     "Vérifiez les champs du formulaire.": copy.check,
+    "L’échéance doit suivre le début de l’objectif.": objective?.dateOrder ?? copy.date,
+    "Renseignez une valeur numérique pour chaque mesure.": objective?.measure ?? copy.check,
+    PILOTAGE_WRITE_DENIED: copy.denied,
+    "Modification non confirmée. Relisez le registre avant de réessayer.": copy.save,
   };
-  return known[normalized] ?? (normalized || copy.check);
+  return Object.hasOwn(known, normalized) ? known[normalized] : copy.save;
 }
 

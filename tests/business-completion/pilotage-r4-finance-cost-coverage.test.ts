@@ -24,7 +24,8 @@ test('le consommateur Pilotage utilise la couverture coût complet pour KPI et a
  assert.match(source,/pilotageFinanceCostCoverage\(financialSource,data\?\.financials \?\? \[\]\)/);
  assert.match(source,/pilotageFinancialSummary\(data\?\.financials \?\? \[\], financialCostCoverage\.state\)/);
  assert.match(source,/item\.code==="KPI-FIN"\?financialCostCoverage\.state/);
- assert.match(source,/coût total canonique est rapproché de sa ventilation achats \+ notes de frais/);
- assert.match(source,/reportCopy\.analysis\.costs:"Coût total cumulé"/);
- assert.match(source,/reportMoney\(totalCost\):euro\(totalCost\)/);
+ const copy=readFileSync('src/components/pilotage/pilotageReportsCopy.ts','utf8');
+ assert.match(copy,/coût total canonique est rapproché de sa ventilation achats \+ notes de frais/);
+ assert.match(source,/reportCopy\.analysis\.financeCostRule/);
+ assert.match(source,/label=\{reportCopy\.analysis\.costs\} value=\{reportMoney\(totalCost\)\}/);
 });
