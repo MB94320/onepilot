@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {comparePublicCapabilities,publicCapabilityCell,type PublicCapability} from '../../src/lib/subscription/capabilityComparison.ts';
 import {featureCell} from '../../src/lib/subscription/commercial.ts';
+import {getSubscriptionCapabilityCopy, subscriptionCapabilityCellLabel, subscriptionCapabilityRowLabel} from '../../src/components/profile/subscriptionCapabilityCopy.ts';
 const feature:PublicCapability={feature_key:'reporting.advanced',category:'Reporting',fr_label:'Rapports avancés',description:'Rapports',entitlement_key:'feature.advanced_reporting',availability:'AVAILABLE',display_order:10,scope_note:'Selon droits',allocation_recorded:true,enabled:true,commercial_included:false,allocation_availability:null,execution_enabled:null};
 test('canonical enabled allocation supplies advanced reports without reading benefit text',()=>assert.deepEqual(publicCapabilityCell(feature),{label:'Inclus',state:'included',executable:true}));
 test('planned AI is allocated commercially, never presented as operational',()=>{
@@ -34,4 +36,41 @@ test('duplicate or conflicting definitions fail closed rather than merging unrel
 test('four unique offer versions share definitions while retaining their own allocations',()=>{
  const offers=['solo','pro','business-360','enterprise'].map((code,i)=>({plan_id:code,plan_version_id:'version-'+i,code,name:code,capabilities:[{...feature,enabled:i>0}]}));
  const result=comparePublicCapabilities(offers);assert.deepEqual(result.issues,[]);assert.equal(Object.keys(result.rows[0].cells).length,4);assert.equal(result.rows[0].cells.solo.state,'excluded');assert.equal(result.rows[0].cells.enterprise.state,'included');
+});
+
+test('English comparison covers the source catalogue and preserves unknown source labels', () => {
+ const catalogue = readFileSync('docs/p6one-v18/candidates/P6ONE_V18_LOT5_SUBSCRIPTION_CANDIDATE.sql', 'utf8');
+ const entries = [...catalogue.matchAll(/^\s+\('([a-z_]+\.[a-z_]+)','([^']+)','([^']+)',.*?'(?:AVAILABLE|PLANNED|CONTRACT)',\d+\),?;?$/gm)];
+ assert.ok(entries.length >= 30);
+ for (const [, id, category, label] of entries) {
+  const row = {id, category, label, description: '', cells: {}};
+  assert.equal(subscriptionCapabilityRowLabel(row, 'EN').usesSourceLanguage, false, id);
+  assert.deepEqual(subscriptionCapabilityRowLabel(row, 'FR'), {label, category, usesSourceLanguage: false}, id);
+ }
+ assert.deepEqual(subscriptionCapabilityRowLabel({id: 'new.feature', category: 'Nouveau', label: 'Nouvelle capacité', description: '', cells: {}}, 'EN'),
+  {label: 'Nouvelle capacité', category: 'Nouveau', usesSourceLanguage: true});
+});
+
+test('localized table and exports retain distinct contract, planned, absent and undocumented states', () => {
+ const cases = [
+  [publicCapabilityCell(feature), 'Included'],
+  [publicCapabilityCell({...feature, allocation_recorded: false}), 'Not included'],
+  [publicCapabilityCell({...feature, availability: 'PLANNED'}), 'Planned · unavailable'],
+  [publicCapabilityCell({...feature, availability: 'CONTRACT'}), 'Quote and contract required'],
+  [publicCapabilityCell({...feature, execution_enabled: false}), 'Included · activation to be confirmed'],
+  [{state: 'unknown', label: 'Attribution non documentée', executable: false} as const, 'Undocumented allocation'],
+ ] as const;
+ for (const [cell, expected] of cases) {
+  assert.equal(subscriptionCapabilityCellLabel(cell, 'EN'), expected);
+  assert.equal(subscriptionCapabilityCellLabel(cell, 'FR'), cell.label);
+ }
+ assert.deepEqual(Object.keys(getSubscriptionCapabilityCopy('EN')), Object.keys(getSubscriptionCapabilityCopy('FR')));
+ const route = readFileSync('src/app/[orgId]/(protected)/account/page.tsx', 'utf8');
+ const page = readFileSync('src/components/profile/AccountSubscriptionPage.tsx', 'utf8');
+ const comparison = readFileSync('src/components/profile/SubscriptionCapabilityComparison.tsx', 'utf8');
+ assert.match(route, /<AccountSubscriptionPage\b/);
+ assert.match(page, /<P6ExportPolicyProvider value=\{exportAccessPolicy\}><SubscriptionCapabilityComparison/);
+ assert.match(comparison, /comparison\.issues\.length > 0 && <P6CoverageNotice\b/);
+ assert.match(comparison, /<DataExportMenu data=\{rows\} columns=\{\[[\s\S]+?\.\.\.planColumns,/);
+ assert.match(comparison, /<GoldenTable rows=\{rows\} columns=\{\[featureColumn, \.\.\.planColumns\]\}/);
 });
