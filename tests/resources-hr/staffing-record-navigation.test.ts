@@ -116,8 +116,8 @@ test('the mounted staffing need register restores and clears its tenant-scoped r
  const source=read('src/components/hr/ResourceStaffingNeeds.tsx');
  assert.match(page,/activeTab==='needs'&&<ResourceStaffingNeeds/);
  assert.match(source,/project_staffing_needs'\)\.select\('\*'\)\.eq\('organization_id',organizationId\)/);
- assert.match(source,/useWorkspaceQuery\(\{staffingNeedId:''\}\)/);
- assert.match(source,/data\?\.needs\.find\(row=>row\.id\.toLowerCase\(\)===requestedNeedId\)/);
+ assert.match(source,/useWorkspaceQuery\(\{staffingNeedId:'',staffingSkillId:''\}\)/);
+ assert.match(source,/skillScope\.rows\.find\(row=>row\.id\.toLowerCase\(\)===requestedNeedId\)/);
  assert.match(source,/onView=\{\(\)=>\{setSelected\(undefined\);setReadOnly\(true\);updateWorkspace\(\{staffingNeedId:r\.id\}\);\}\}/);
  assert.match(source,/closeSelection=\(\)=>\{setSelected\(undefined\);updateWorkspace\(\{staffingNeedId:''\}\);\}/);
  assert.match(source,/readOnly&&assignmentsHref&&<Link href=\{assignmentsHref\}/);
