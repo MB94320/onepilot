@@ -219,7 +219,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const [search, setSearch] = useState("");
   const searchParams = useSearchParams();
   const requestedProject = readFinanceProjectScope(searchParams);
-  const requestedInvoice = collectionMode||mode==='cash'||mode==='billing' ? readFinanceInvoiceScope(searchParams) : null;
+  const requestedInvoice = collectionMode||mode==='cash'||mode==='billing'||mode==='margins' ? readFinanceInvoiceScope(searchParams) : null;
   const projectFilter = requestedProject?.id ?? "";
   const setProjectFilter = (finance_project:string) => setWorkspace({finance_project});
   const {active, allowedModules} = useP6Tenant();

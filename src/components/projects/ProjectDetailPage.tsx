@@ -28,7 +28,7 @@ import {
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { financePeriodActualCost, financeProjectHref, summarizeFinancePeriods } from "@/lib/business/financePeriods";
+import { financePeriodActualCost, financePeriodSourceHref, financeProjectHref, summarizeFinancePeriods } from "@/lib/business/financePeriods";
 import {projectAuditResponseHref} from '@/lib/projects/auditWorkspaceNavigation';
 import { projectDocumentCatalogueHref } from "@/lib/business/documentContextLinks";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -182,14 +182,14 @@ function percent(value?: number | null) {
   return formatP6Percent(measuredNumber(value), { precision: 1 });
 }
 
-function ProjectManagementForecastCards({organizationId,projectId,periodStart,locale}: {
-  organizationId: string; projectId: string; periodStart: string; locale: 'fr' | 'en';
+function ProjectManagementForecastCards({orgId,organizationId,projectId,periodStart,locale}: {
+  orgId: string; organizationId: string; projectId: string; periodStart: string; locale: 'fr' | 'en';
 }) {
   const query = useQuery({
     queryKey: ['project-management-forecast', organizationId, projectId, periodStart],
     queryFn: async ({signal}) => {
       const {data,error} = await supabase.from('project_financial_periods')
-        .select('period_start,actual_cost,forecast_to_complete')
+        .select('id,period_start,actual_cost,forecast_to_complete')
         .eq('organization_id', organizationId).eq('project_id', projectId)
         .eq('period_start', periodStart).is('archived_at', null).abortSignal(signal).maybeSingle();
       if (error) throw error;
@@ -200,13 +200,20 @@ function ProjectManagementForecastCards({organizationId,projectId,periodStart,lo
     gcTime: 0,
   });
   const english = locale === 'en';
-  const forecast = projectManagementForecast(periodStart, query.isSuccess && query.data ? [query.data] : null);
+  const period = query.isSuccess ? query.data : null;
+  const forecast = projectManagementForecast(periodStart, period ? [period] : null);
+  const valuationHref = period ? financePeriodSourceHref(orgId, 'marges', projectId, period.id, periodStart) : null;
   const show = (value: number | null) => query.isPending
     ? (english ? 'Loading…' : 'Chargement…')
     : formatP6Currency(value, {locale});
   return <>
     <HrInfo label={english?'ETC · Finance forecast':'ETC · prévision de gestion'} value={show(forecast.etc)} accent="sky"/>
     <HrInfo label={english?'EAC · Finance forecast':'EAC · prévision de gestion'} value={show(forecast.eac)} accent="amber"/>
+    {valuationHref && <div className="flex items-center">
+      <Link href={valuationHref} prefetch={false} className={goldenSecondaryButtonClassName}>
+        {english?'Return to this valuation':'Revenir à cette valorisation'}
+      </Link>
+    </div>}
   </>;
 }
 
@@ -2654,7 +2661,7 @@ export default function ProjectDetailPage({
               <HrInfo label={english?'Schedule variance = EV − PV':'Écart délai = VA − VP'} value={financeMoney(earnedValue.scheduleVariance)}/>
               <HrInfo label={english?'Accrued revenue':'FAE'} value={financeMoney(earnedValue.fae)} accent="sky"/>
               <HrInfo label={english?'Deferred revenue':'PCA'} value={financeMoney(earnedValue.pca)} accent="amber"/>
-              {scopedFinanceHref && <ProjectManagementForecastCards organizationId={data.organization.id}
+              {scopedFinanceHref && <ProjectManagementForecastCards orgId={orgId} organizationId={data.organization.id}
                 projectId={id} periodStart={earnedValue.periodStart} locale={financeLocale} />}
             </div>
           </P6SectionCard>

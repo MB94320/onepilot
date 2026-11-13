@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import {financeValuationCopy} from '../../src/components/finance/financeValuationCopy.ts';
 import {financeValuationProjectHref} from '../../src/lib/finance/valuationProjectNavigation.ts';
 import {readProjectDetailContext} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {financePeriodSourceHref,financeInvoiceScopeMatches,readFinanceInvoiceScope,readFinanceRecordRequest} from '../../src/lib/business/financePeriods.ts';
 
 const project='11111111-1111-4111-8111-111111111111';
 
@@ -34,4 +35,22 @@ test('the active valuation drawer binds the Project link to tenant, entitlement 
  assert.match(page,/href=\{selectedValuationProjectHref\}>\{valuationCopy\.openProjectPeriod\}/);
  assert.equal(financeValuationCopy.FR.openProjectPeriod,'Ouvrir cette période dans Projet 360');
  assert.equal(financeValuationCopy.EN.openProjectPeriod,'Open this period in Project 360');
+});
+
+
+test('Project 360 returns to the exact authorized valuation period and opens that record',()=>{
+ const periodId='22222222-2222-4222-8222-222222222222';
+ const url=new URL(financePeriodSourceHref('Asteria Industries','marges',project,periodId,'2026-09-01')!,'http://localhost');
+ assert.equal(url.pathname,'/Asteria%20Industries/finance/marges');
+ assert.equal(readFinanceRecordRequest(url.searchParams)?.id,periodId);
+ const scope=readFinanceInvoiceScope(url.searchParams)!;
+ const row={id:periodId,projectId:project,periodStart:'2026-09-01',reference:null};
+ assert.equal(financeInvoiceScopeMatches(scope,row),true);
+ assert.equal(financeInvoiceScopeMatches(scope,{...row,id:project}),false);
+ assert.equal(financeInvoiceScopeMatches(scope,{...row,periodStart:'2025-09-01'}),false);
+ const detail=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
+ assert.match(detail,/financePeriodSourceHref\(orgId, 'marges', projectId, period\.id, periodStart\)/);
+ const register=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
+ assert.match(register,/mode==='margins' \? readFinanceInvoiceScope\(searchParams\)/);
+ assert.match(register,/scopedSourceRows\.find\(row=>row\.id===recordRequest\?\.id\)/);
 });

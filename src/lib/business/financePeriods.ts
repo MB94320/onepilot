@@ -245,13 +245,13 @@ export function readFinancePeriodOrigin(search: Pick<URLSearchParams,'getAll'>) 
  return values.length===1&&values[0]==='cash-reconciliation';
 }
 
-export function financePeriodSourceHref(organization:string,destination:'facturation'|'tresorerie',projectId:string,periodId:string,periodStart:string,fromReconciliation=false) {
+export function financePeriodSourceHref(organization:string,destination:'facturation'|'tresorerie'|'marges',projectId:string,periodId:string,periodStart:string,fromReconciliation=false) {
  const query=financePeriodScopeParams(organization,projectId,periodId,periodStart);
  if(!query)return null;
  query.set('finance_record',periodId.toLowerCase());
  if(fromReconciliation){
   if(destination==='facturation')query.set('finance_origin','cash-reconciliation');
-  else query.set('finance_cash_check',financeCashReconciliation);
+  else if(destination==='tresorerie')query.set('finance_cash_check',financeCashReconciliation);
  }
  return '/'+encodeURIComponent(organization)+'/finance/'+destination+'?'+query;
 }
