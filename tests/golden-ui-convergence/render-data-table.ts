@@ -10,6 +10,7 @@ import { p6TableMatchesSearch } from '../../src/lib/p6-ui/tableSearch.ts';
 import { getP6AnalyticsCopy } from '../../src/lib/p6-ui/analyticsCopy.ts';
 import { getP6SurfaceCopy } from '../../src/lib/p6-ui/surfaceCopy.ts';
 import { formatP6Number } from '../../src/lib/p6-ui/formatters.ts';
+import { authorizeP6Export } from '../../src/lib/p6-ui/exportAuthorization.ts';
 
 type Row = { id: string; name: string };
 
@@ -61,6 +62,8 @@ export function renderTable(props: Record<string, unknown>, actions: TableAction
     './P6ColumnFilter': {},
     '@/lib/p6-ui/columnFilters': columnFilters,
     '@/lib/p6-ui/dataPagination': { p6PaginationWindow },
+    '@/lib/p6-ui/exportAuthorization': { authorizeP6Export },
+    './P6ExportPolicy': { useP6ExportPolicy: () => null },
     '@/lib/p6-ui/exportDisplay': { p6ExportDisplayValue: (value: string) => value },
     '@/lib/p6-ui/copyData': {},
     '@/lib/p6-ui/tableSearch': { p6TableMatchesSearch },
