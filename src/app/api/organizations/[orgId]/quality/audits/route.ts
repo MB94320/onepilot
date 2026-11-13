@@ -23,7 +23,13 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   const result:Row[]=[];
   for(let offset=0;offset<10000;offset+=500){
    const page=await db.from(table as never).select(columns).eq('organization_id',tenant!.id).is('archived_at',null).order('id').range(offset,offset+499);
-   if(page.error){console.error('[quality-audit-read]',{stage:'source',source:table,code:page.error.code});throw Error(page.error.code==='42703'||page.error.code==='PGRST204'?'SOURCE_SCHEMA_UNAVAILABLE':'SOURCE_UNAVAILABLE');}
+   if (page.error) {
+    const schemaUnavailable = page.error.code === '42703' || page.error.code === 'PGRST204';
+    const column = schemaUnavailable && [...columns.split(','), 'archived_at', 'organization_id', 'id']
+      .find(name => name !== '*' && new RegExp('\\b' + name + '\\b').test(page.error.message));
+    console.error('[quality-audit-read] source=%s code=%s column=%s', table, page.error.code, column || 'unknown');
+    throw Error(schemaUnavailable ? 'SOURCE_SCHEMA_UNAVAILABLE' : 'SOURCE_UNAVAILABLE');
+   }
    const data=page.data as unknown as Row[];result.push(...data);if(data.length<500)return result;
   }
   throw Error('SCOPE_TOO_LARGE'); // Never present a truncated aggregate as exhaustive.
