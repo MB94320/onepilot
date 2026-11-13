@@ -22,8 +22,13 @@ export function selectedPrivacyRequest<T extends {id:string}>(id:string,requests
   return requests.find(request=>request.id===id.toLowerCase())??null;
 }
 
+export function privacySubmissionRequestId(data: unknown, requestType: PrivacyRequestType) {
+  if(!data||typeof data!=="object"||!("request_id" in data)||typeof data.request_id!=="string"||
+    !privacyRequestIdPattern.test(data.request_id)||!("status" in data)||data.status!=="submitted"||
+    !("request_type" in data)||data.request_type!==requestType)return null;
+  return data.request_id.toLowerCase();
+}
+
 export function hasPrivacySubmissionReceipt(data: unknown, requestType: PrivacyRequestType) {
-  return Boolean(data && typeof data === "object" && "request_id" in data && typeof data.request_id === "string" &&
-    privacyRequestIdPattern.test(data.request_id) &&
-    "status" in data && data.status === "submitted" && "request_type" in data && data.request_type === requestType);
+  return privacySubmissionRequestId(data,requestType)!==null;
 }

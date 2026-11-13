@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useRef, useState, type FormEvent } from "react";
+import { use, useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clock3, FileArchive, FileLock2, PencilLine, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { GoldenBlock, GoldenFilterBlock, GoldenFormSection, goldenInputClassName } from "@/components/golden/GoldenPage";
@@ -14,7 +14,7 @@ import PageHelp from "@/components/ui/PageHelp";
 import { useAuth } from "@/lib/AuthContext";
 import { formatP6DateTime, formatP6Number } from "@/lib/p6-ui/formatters";
 import { useShellLanguage } from "@/lib/p6-ui/shellCopy";
-import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, privacyRequestTypes, selectedPrivacyRequest, validPrivacyReason, type PrivacyRequestType } from "@/lib/profile/privacyRequest";
+import { canSubmitPrivacyRequest, privacySubmissionRequestId, privacyRequestTypes, selectedPrivacyRequest, validPrivacyReason, type PrivacyRequestType } from "@/lib/profile/privacyRequest";
 import { createClient } from "@/lib/supabase/client";
 import { getAccountPrivacyCopy } from "./accountPrivacyCopy";
 
@@ -35,13 +35,23 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   const [requestType, setRequestType] = useState<PrivacyRequestType | null>(null);
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
-  const [feedback, setFeedback] = useState<"submitted" | "failed" | "denied" | null>(null);
+  const [feedback, setFeedback] = useState<"failed" | "denied" | null>(null);
+  const [receipt,setReceipt]=useState<{requestId:string;tenantId:string;userId:string}|null>(null);
+  const [following,setFollowing]=useState(false);
+  const [followFailure,setFollowFailure]=useState(false);
   const [search, setSearch] = useState("");
   const reasonInput = useRef<HTMLTextAreaElement>(null);
   const submitting = useRef(false);
+  const receiptScope=useRef("");
   const canSubmit = Boolean(rawUser && organization && canSubmitPrivacyRequest(organization.id, memberships));
   const { canDiscard, confirmation } = useP6CanonicalDirtyGuard(Boolean(requestType && reason), pending);
   const tenantId = organization?.id;
+  const scopeKey=(tenantId??"")+":"+(rawUser?.id??"");
+  useEffect(()=>{
+    receiptScope.current=scopeKey;
+    return ()=>{receiptScope.current="";};
+  },[scopeKey]);
+  const visibleReceipt=receipt?.tenantId===tenantId&&receipt?.userId===rawUser?.id?receipt:null;
   const queryKey = ["account-privacy", tenantId, rawUser?.id] as const;
   const query = useQuery({
     queryKey,
@@ -82,9 +92,25 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   ];
 
   const clearDraft = () => { setRequestType(null); setReason(""); setFeedback(null); };
+  async function followReceipt() {
+    if(!visibleReceipt||following)return;
+    setFollowing(true);
+    setFollowFailure(false);
+    try{
+      const {data,isError}=await query.refetch();
+      if(receiptScope.current!==scopeKey)return;
+      if(!isError&&selectedPrivacyRequest(visibleReceipt.requestId,data?.requests??[])){
+        updateScope({privacyRequest:visibleReceipt.requestId});
+      }else setFollowFailure(true);
+    }catch{
+      if(receiptScope.current===scopeKey)setFollowFailure(true);
+    }finally{
+      setFollowing(false);
+    }
+  }
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!requestType || !tenantId || !canSubmit || submitting.current || !validPrivacyReason(reason)) return;
+    if (!requestType || !tenantId || !rawUser || !canSubmit || submitting.current || !validPrivacyReason(reason)) return;
     submitting.current = true;
     setPending(true);
     setFeedback(null);
@@ -92,15 +118,18 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
       const { data, error } = await createClient().rpc("submit_account_privacy_request", {
         p_organization_id: tenantId, p_request_type: requestType, p_reason: reason.trim(),
       });
-      if (error || !hasPrivacySubmissionReceipt(data, requestType)) {
+      if(receiptScope.current!==scopeKey)return;
+      const requestId=privacySubmissionRequestId(data,requestType);
+      if (error || !requestId) {
         setFeedback(error?.code === "42501" ? "denied" : "failed");
         return;
       }
       clearDraft();
-      setFeedback("submitted");
+      setReceipt({requestId,tenantId,userId:rawUser.id});
+      setFollowFailure(false);
       void queryClient.invalidateQueries({ queryKey, exact: true });
     } catch {
-      setFeedback("failed");
+      if(receiptScope.current===scopeKey)setFeedback("failed");
     } finally {
       submitting.current = false;
       setPending(false);
@@ -118,7 +147,7 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
               className={`${goldenInputClassName} min-h-28 py-3`} value={reason} onChange={event => setReason(event.target.value)} />
           </label>
         </GoldenFormSection>
-        {feedback && feedback !== "submitted" && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{copy[feedback]}</p>}
+        {feedback && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{copy[feedback]}</p>}
         <P6FormFooter onCancel={() => { void canDiscard().then(allowed => { if (allowed) clearDraft(); }); }} busy={pending}
           disabled={!canSubmit || !validPrivacyReason(reason)} disabledReason={canSubmit ? copy.reasonHelp : copy.membership} saveLabel={copy.save} />
       </form>
@@ -143,7 +172,11 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
     </GoldenFilterBlock> : undefined,
   }}>
     {confirmation}
-    {feedback === "submitted" && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.submitted}</p>}
+    {visibleReceipt&&<div className="flex flex-wrap items-center gap-3">
+      <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.submitted}</p>
+      <P6Button onClick={()=>void followReceipt()} loading={following} disabled={Boolean(requestType)}>{following?copy.followPending:copy.follow}</P6Button>
+      {followFailure&&<p role="alert" className="text-sm text-amber-800 dark:text-amber-200">{copy.followUnavailable}</p>}
+    </div>}
     {scope.privacyRequest&&query.isSuccess&&!selected&&<P6CoverageNotice title={copy.requestUnavailable} tone="warning"
       action={<P6Button onClick={closeRequest}>{copy.backToHistory}</P6Button>}>{copy.requestUnavailableDetail}</P6CoverageNotice>}
     {selected&&!requestType&&<P6Drawer title={copy.detail} subtitle={requestLabel(selected.request_type)} onClose={closeRequest}>
@@ -163,7 +196,7 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
       {!canSubmit && <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">{copy.membership}</p>}
       <div className="flex flex-wrap gap-2">{privacyRequestTypes.map(type => {
         const Icon = icons[type];
-        return <P6Button key={type} onClick={() => { setRequestType(type); setReason(""); setFeedback(null); }} disabled={!canSubmit || Boolean(requestType)} disabledReason={copy.membership}>
+        return <P6Button key={type} onClick={() => { setRequestType(type); setReason(""); setFeedback(null); setReceipt(null); setFollowFailure(false); }} disabled={!canSubmit || Boolean(requestType)||following} disabledReason={canSubmit?undefined:copy.membership}>
           <Icon aria-hidden className="h-4 w-4" />{copy.types[type]}
         </P6Button>;
       })}</div>

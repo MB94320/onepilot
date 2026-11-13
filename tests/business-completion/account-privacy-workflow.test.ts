@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getAccountPrivacyCopy } from "../../src/components/profile/accountPrivacyCopy.ts";
-import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, privacyRequestTypes, selectedPrivacyRequest, validPrivacyReason } from "../../src/lib/profile/privacyRequest.ts";
+import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, privacySubmissionRequestId, privacyRequestTypes, selectedPrivacyRequest, validPrivacyReason } from "../../src/lib/profile/privacyRequest.ts";
 import {mergeWorkspaceQuery,readWorkspaceQuery} from "../../src/lib/p6-ui/workspaceQuery.ts";
 
 test("privacy request availability is scoped to active membership in the current tenant", () => {
@@ -50,9 +50,21 @@ test("active privacy route preserves the self-service RPC, localized receipts an
   assert.match(en.partial, /search and filters.*requests that were loaded/);
   assert.match(page, /list_my_applicable_retention_policies/);
   assert.match(page, /submit_account_privacy_request/);
-  assert.match(page, /!hasPrivacySubmissionReceipt\(data, requestType\)/);
+  assert.match(page, /const requestId=privacySubmissionRequestId\(data,requestType\)/);
   assert.match(page, /useP6CanonicalDirtyGuard/);
   assert.doesNotMatch(page, /\.delete\(|error\.message/);
+});
+
+test("a submission receipt links the exact request only after a successful scoped read",()=>{
+ const receipt={request_id:'6B065C1D-C3BA-4954-9C78-29888A21511D',status:'submitted',request_type:'rectification'};
+ assert.equal(privacySubmissionRequestId(receipt,'rectification'),receipt.request_id.toLowerCase());
+ assert.equal(privacySubmissionRequestId(receipt,'export'),null);
+ const page=readFileSync('src/components/profile/AccountPrivacyPage.tsx','utf8');
+ assert.match(page,/visibleReceipt=receipt\?\.tenantId===tenantId&&receipt\?\.userId===rawUser\?\.id/);
+ assert.match(page,/const \{data,isError\}=await query\.refetch\(\);[\s\S]*?if\(receiptScope\.current!==scopeKey\)return;[\s\S]*?selectedPrivacyRequest\(visibleReceipt\.requestId,data\?\.requests\?\?\[\]\)/);
+ assert.match(page,/updateScope\(\{privacyRequest:visibleReceipt\.requestId\}\)/);
+ assert.equal(getAccountPrivacyCopy('EN').follow,'Track this request');
+ assert.equal(getAccountPrivacyCopy('FR').follow,'Suivre cette demande');
 });
 
 test("history details restore only a request present in the signed-in account history",()=>{
