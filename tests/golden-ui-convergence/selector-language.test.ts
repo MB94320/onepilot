@@ -69,6 +69,8 @@ test('English selector labels match on mobile and desktop, with stable option va
   assert.match(view, /<option value="table" selected="">Table<\/option>/);
   assert.match(view, /data-view="table" aria-pressed="true"[^>]*>[\s\S]*?<\/svg>Table<\/button>/);
   assert.match(view, /<option value="cards">Cards<\/option>/);
+  assert.match(view, /grid-flow-col auto-cols-fr/);
+  assert.match(view, /data-view="cards" aria-pressed="false" class="[^"]*border-transparent/);
   assert.match(view, /<option value="business">Dossier technique<\/option>/);
 });
 

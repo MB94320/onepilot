@@ -74,7 +74,7 @@ type ExpenseDraft = { id?: string; billable_to_client: boolean } & Record<
 >;
 const emptyProjects: FinanceProject[] = [];
 type Tab = "pilotage" | "analyses" | "alerts";
-const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:""};
+const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_year:""};
 export type FinanceOperationsMode = "overview" | "margins" | "billing" | "cash" | "collections" | "expenses";
 type ExpenseLine = { editorKey: string; id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
 
@@ -212,7 +212,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const projectFilter = requestedProject?.id ?? "";
   const setProjectFilter = (finance_project:string) => setWorkspace({finance_project});
   const {active, allowedModules} = useP6Tenant();
-  const [yearFilter, setYearFilter] = useState("");
+  const yearFilter = /^\d{4}$/.test(workspace.finance_year) ? workspace.finance_year : "";
   const [statusFilter, setStatusFilter] = useState("");
   const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({});
   const [selected, setSelected] = useState<RegisterRow | null>(null);
@@ -324,7 +324,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     setSearch(value);
     if(workspace.finance_invoice)setWorkspace({finance_invoice:""});
   }
-  function resetFilters() { setSearch(""); setWorkspace({finance_project:"",finance_invoice:""}); setYearFilter(""); setStatusFilter(""); setColumnFilters({}); }
+  function resetFilters() { setSearch(""); setWorkspace({finance_project:"",finance_invoice:"",finance_year:""}); setStatusFilter(""); setColumnFilters({}); }
   function editFinance(row?: FinancialPeriod) {
     if(!canWrite)return;
     const project = row ? projectMap.get(row.project_id) : focusedProject ?? projects[0];
@@ -585,7 +585,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       {amountMetrics.map(metric => <HrMetricCard key={metric.label} {...metric} accent="indigo" />)}
     </section>,
     scope: <P6FilterBar search={search} onSearch={updateSearch} active={filtersActive} onReset={resetFilters} resultCount={visible.length} totalCount={sourceRows.length}>
-      <div className="mt-4 grid gap-3 md:grid-cols-3"><select aria-label={collectionMode?collectionsCopy.filters.project:'Projet Finance'} className={hrSelectClassName} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">{collectionMode?collectionsCopy.filters.allProjects:'Tous les projets'}</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select><select aria-label={collectionMode?collectionsCopy.filters.year:'Année Finance'} className={hrSelectClassName} value={yearFilter} onChange={(event) => setYearFilter(event.target.value)}><option value="">{collectionMode?collectionsCopy.filters.allYears:'Toutes les années'}</option>{years.map((year) => <option key={year}>{year}</option>)}</select><select aria-label={collectionMode?collectionsCopy.filters.status:'Statut Finance'} className={hrSelectClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">{collectionMode?collectionsCopy.filters.allStatuses:'Tous les statuts'}</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select></div>
+      <div className="mt-4 grid gap-3 md:grid-cols-3"><select aria-label={collectionMode?collectionsCopy.filters.project:'Projet Finance'} className={hrSelectClassName} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">{collectionMode?collectionsCopy.filters.allProjects:'Tous les projets'}</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select><select aria-label={collectionMode?collectionsCopy.filters.year:'Année Finance'} className={hrSelectClassName} value={yearFilter} onChange={(event) => setWorkspace({finance_year:event.target.value})}><option value="">{collectionMode?collectionsCopy.filters.allYears:'Toutes les années'}</option>{years.map((year) => <option key={year}>{year}</option>)}</select><select aria-label={collectionMode?collectionsCopy.filters.status:'Statut Finance'} className={hrSelectClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">{collectionMode?collectionsCopy.filters.allStatuses:'Tous les statuts'}</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select></div>
     </P6FilterBar>,
     selector: <P6WorkflowSelector<Tab> label={collectionMode?collectionsCopy.workspace.label:'Espace Finance'} value={tab} onChange={finance_view=>setWorkspace({finance_view})} items={[{key:"pilotage",label:collectionMode?collectionsCopy.workspace.pilotage:'Pilotage'},{key:"analyses",label:collectionMode?collectionsCopy.workspace.analyses:'Analyses'},{key:"alerts",label:collectionMode?collectionsCopy.workspace.alerts:'Alertes'}]}/>,
   }}>

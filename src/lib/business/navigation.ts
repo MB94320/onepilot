@@ -2,7 +2,7 @@ import {businessLabel} from './labels.ts';
 /** Compact shell destinations. This registry never grants an entitlement or permission. */
 export const BusinessNavigationRegistry=[
  {key:'home',label:'Accueil',module:'pilotage',href:'/dashboard',local:['Vue personnelle']},
- {key:'pilotage',label:'Pilotage',module:'pilotage',href:'/pilotage/rapports',local:['Synthèse','Performance','Alertes','Rapports']},
+ {key:'pilotage',label:'Pilotage',module:'pilotage',href:'/pilotage',local:['Synthèse','Performance','Alertes','Rapports']},
  {key:'commerce',label:'Commerce',module:'commerce',href:'/commerce',local:['Organisations & contacts','Opportunités','Offres & devis','Commandes & contrats','Prévisions']},
  {key:'projects',label:'Projets',module:'projects',href:'/projects',local:['Portefeuille','Planning','Performance','Projet 360']},
  {key:'resources',label:'Ressources',module:'resources',href:'/rh',local:['Annuaire','Cycle RH','Compétences','Staffing','Temps & absences']},

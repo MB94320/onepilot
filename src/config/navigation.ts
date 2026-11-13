@@ -74,7 +74,7 @@ const navigationSectionsBase: NavigationSection[] = [
       {
         id: "dashboard",
         label: "Tableau de bord",
-        href: "/dashboard",
+        href: "/pilotage",
         icon: ChartNoAxesCombined,
         exact: true,
         keywords: [
