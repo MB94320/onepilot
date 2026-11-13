@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { analyzePulseProject, localPulseModel, pulseBoundedJson, pulseProjectInput } from '../../src/lib/server/pulseProjectAnalysis.ts';
+
+const input = { reference: 'TEST-1', question: 'Explain my project', language: 'EN' as const };
+const facts = { projectId: 'fixture', code: 'TEST-1', name: 'Fixture',
+ startDate: null, endDate: null, tasks: 0, risks: null, actions: null, qualityReadable: false, coverage: 'dossier' as const };
+
+test('Pulse configuration is explicitly opt-in and refuses cloud or remote model references', () => {
+ assert.equal(localPulseModel(undefined, 'llama3.2:3b'), null);
+ assert.equal(localPulseModel('1', 'model:cloud'), null);
+ assert.equal(localPulseModel('1', 'https://example.org/model'), null);
+ assert.equal(localPulseModel('1', 'llama3.2:3b'), 'llama3.2:3b');
+});
+
+test('Pulse accepts only a bounded question, project reference and supported locale', async () => {
+ assert.deepEqual(pulseProjectInput(input), input);
+ assert.equal(pulseProjectInput({ ...input, facts }), null);
+ assert.equal(pulseProjectInput({ ...input, reference: '../another-project' }), null);
+ assert.equal(pulseProjectInput({ ...input, question: 'x'.repeat(2001) }), null);
+ await assert.rejects(pulseBoundedJson(new Response('x'.repeat(20)).body, 10), /BODY_TOO_LARGE/);
+});
+
+test('Pulse sends only factual data to loopback, with no tools, and validates the structured response', async () => {
+ const output = { analysis: 'Fixture answer', recommendations: [], proposedActions: ['Review the source'] };
+ const fixture = async (url: unknown, options?: RequestInit) => {
+  assert.equal(url, 'http://127.0.0.1:11434/api/chat');
+  assert.equal(options?.redirect, 'error');
+  const body = JSON.parse(String(options?.body));
+  assert.equal(body.tools, undefined);
+  assert.equal(body.stream, false);
+  const payload = JSON.parse(body.messages[1].content);
+  assert.equal(payload.facts.tasks, 0);
+  assert.equal(payload.facts.risks, null);
+  assert.equal(payload.facts.projectId, undefined);
+  return Response.json({ done: true, message: { content: JSON.stringify(output) } });
+ };
+ assert.deepEqual(await analyzePulseProject('model:1', input, facts, new AbortController().signal, fixture), output);
+ await assert.rejects(analyzePulseProject('model:1', input, facts, new AbortController().signal,
+  async () => Response.json({ done: true, message: { content: '{"analysis":"x","recommendations":[],"proposedActions":[123]}' } })),
+  /PULSE_ENGINE_RESPONSE/);
+});
+
+test('route resolves tenant, entitlements and the canonical project projection before inference', () => {
+ const route = readFileSync('src/app/api/organizations/[orgId]/documents/assistant-project/route.ts', 'utf8');
+ assert.match(route, /getUiContext\(orgId\)/);
+ assert.match(route, /allowedModules.includes\('projects'\).*allowedModules.includes\('documents'\)/);
+ assert.match(route, /eq\('organization_id',tenant.id\)/);
+ const post = route.slice(route.indexOf('export async function POST'));
+ assert.ok(post.indexOf('sameOriginBusinessRequest(request)') < post.indexOf('await GET('));
+ assert.ok(post.indexOf('if (!source.ok)') < post.indexOf('await analyzePulseProject('));
+ assert.doesNotMatch(route, /service_role|p6_business_command/);
+});

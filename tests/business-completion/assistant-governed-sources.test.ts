@@ -43,7 +43,7 @@ test('invalid RH context distinguishes unavailable context from denied modules',
  assert.deepEqual(selection.missingSources.map(source=>source.reason),['context','context']);
 });
 
-test('Pulse preparation renders governed coverage and does not add an inference provider',()=>{
+test('Pulse preparation renders governed coverage and does not invoke inference for source discovery',()=>{
  const source=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
  assert.match(source,/Couverture des routes sources/);
  assert.match(source,/Routes sources non utilisables par P6ONE Pulse/);

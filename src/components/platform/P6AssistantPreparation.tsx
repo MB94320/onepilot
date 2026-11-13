@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import {useQuery} from "@tanstack/react-query";
+import {useMutation,useQuery} from "@tanstack/react-query";
 import {documentCataloguePath,documentStatusLabel,type DocumentReviewEntry} from "@/lib/business/documentReferences";
 import {assistantSelection,assistantWorkspaceDefaults} from "@/lib/business/assistantTopics";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
@@ -10,6 +10,7 @@ import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
 import {assistantDocumentSearch,type AssistantDocumentSearchEntry} from '@/lib/business/assistantDocumentSearch';
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
+import type {PulseProjectAnalysis} from '@/lib/server/pulseProjectAnalysis';
 import {formatP6Date} from "@/lib/p6-ui/formatters";
 import { P6Button,P6PropertyGrid } from "@/components/p6/P6Primitives";
 import { P6DateInput } from '@/components/p6/P6DateInput';
@@ -26,9 +27,14 @@ const preparationCopy = {
   absencePeriod:'Période de consultation des absences',from:'Du',to:'Au',invalidAbsencePeriod:'Corrigez les dates pour ouvrir les absences de cette période.',
   documentQuery:'Document recherché',documentQueryPlaceholder:'Référence, titre ou propriétaire',invalidDocumentQuery:'La recherche documentaire doit contenir au plus 120 caractères sans caractère de contrôle.',
   searchCatalogue:'Rechercher dans le catalogue',searchDescription:'Lecture directe des métadonnées autorisées : référence, titre, propriétaire et statut.',searchingCatalogue:'Recherche dans le catalogue…',searchEmpty:'Aucune fiche accessible ne correspond à cette recherche.',searchResults:'Résultats documentaires',searchCount:(count:number)=>`${count} fiche(s) accessible(s) trouvée(s).`,searchLimited:(count:number)=>`Les 20 premières fiches sont affichées sur ${count}. Affinez la recherche.`,documentOwner:'Propriétaire',unassigned:'Non renseigné',searchUnavailable:'La recherche dans le catalogue est indisponible.',
-  workQuestion:'Question de travail',draftNotice:'Le brouillon reste dans cette page. L’envoi attend le raccordement d’un service d’inférence autorisé.',
+  workQuestion:'Question de travail',draftNotice:'Le brouillon reste dans cette page jusqu’à l’envoi pour analyse.',
   accessibleSources:'Routes métier autorisées',noSource:'Aucune route source autorisée pour cette intention dans votre périmètre.',unusableSources:'Routes sources non utilisables par P6ONE Pulse pour cette intention :',
   moduleDenied:'module non autorisé',contextInvalid:'contexte à corriger',coverageLimit:'Cette couverture confirme les routes attendues autorisées et le contexte local. Elle ne prouve ni la disponibilité ni la complétude des données ; P6ONE Pulse ne lit pas leur contenu depuis cet écran.',incompleteGuard:'Aucune analyse ne sera présentée comme complète tant que ces routes restent indisponibles.',
+  analyze:'Analyser le projet',analyzing:'Analyse du projet…',analysis:'Analyse Pulse',
+  recommendations:'Recommandations',proposedActions:'Actions proposées',analysisSource:'Source consultée',
+  engineSetup:'Le moteur local Pulse est désactivé ou aucun modèle local n’est configuré.',
+  engineBusy:'Une analyse est déjà en cours. Réessayez dans un instant.',
+  engineUnavailable:'Le moteur local ne peut pas fournir l’analyse. Réessayez ou vérifiez sa configuration.',
   projectSources:'Sources du dossier Projet',projectReference:'Référence projet',readProject:'Consulter le dossier',projectLoading:'Lecture des sources Projet…',projectUnavailable:'Les sources du dossier Projet sont indisponibles.',
   directoryCoverage:'La fiche du portefeuille est disponible. Le registre détaillé du projet est indisponible, donc les compteurs restent non renseignés.',
   projectPeriod:'Période du projet',projectTasks:'Tâches du dossier',projectRisks:'Risques référencés',projectActions:'Actions référencées',notAvailable:'Non disponible',qualityRequired:'Accès Qualité requis',
@@ -46,9 +52,14 @@ const preparationCopy = {
   absencePeriod:'Leave review period',from:'From',to:'To',invalidAbsencePeriod:'Correct the dates to open leave records for this period.',
   documentQuery:'Document search',documentQueryPlaceholder:'Reference, title or owner',invalidDocumentQuery:'Document search must contain no more than 120 characters and no control character.',
   searchCatalogue:'Search catalogue',searchDescription:'Direct read of authorized metadata: reference, title, owner and status.',searchingCatalogue:'Searching catalogue…',searchEmpty:'No accessible record matches this search.',searchResults:'Document results',searchCount:(count:number)=>`${count} accessible record(s) found.`,searchLimited:(count:number)=>`The first 20 records are displayed out of ${count}. Refine the search.`,documentOwner:'Owner',unassigned:'Not provided',searchUnavailable:'Catalogue search is unavailable.',
-  workQuestion:'Working question',draftNotice:'The draft stays on this page. Sending awaits an authorized inference service connection.',
+  workQuestion:'Working question',draftNotice:'The draft stays on this page until you request analysis.',
   accessibleSources:'Authorized business source routes',noSource:'No source route is authorized for this intent within your scope.',unusableSources:'Source routes P6ONE Pulse cannot use for this intent:',
   moduleDenied:'module not authorized',contextInvalid:'context must be corrected',coverageLimit:'This coverage confirms expected authorized routes and local context only. It proves neither data availability nor completeness; P6ONE Pulse does not read their content from this screen.',incompleteGuard:'No analysis will be presented as complete while these routes remain unavailable.',
+  analyze:'Analyze project',analyzing:'Analyzing project…',analysis:'Pulse analysis',
+  recommendations:'Recommendations',proposedActions:'Proposed actions',analysisSource:'Source reviewed',
+  engineSetup:'The local Pulse engine is disabled or no local model is configured.',
+  engineBusy:'An analysis is already running. Try again shortly.',
+  engineUnavailable:'The local engine could not provide an analysis. Retry or check its configuration.',
   projectSources:'Project file sources',projectReference:'Project reference',readProject:'Open project file',projectLoading:'Reading Project sources…',projectUnavailable:'The Project file sources are unavailable.',
   directoryCoverage:'The portfolio record is available. The detailed project register is unavailable, so the counters remain unreported.',
   projectPeriod:'Project period',projectTasks:'File tasks',projectRisks:'Referenced risks',projectActions:'Referenced actions',notAvailable:'Not available',qualityRequired:'Quality access required',
@@ -75,6 +86,44 @@ function searchErrorLabel(error:Error,copy:{catalogueForbidden:string;catalogueA
  if(error.message==='CATALOGUE_AUTH')return copy.catalogueAuth;
  if(error.message==='CATALOGUE_INCOMPLETE')return copy.catalogueIncomplete;
  return copy.searchUnavailable;
+}
+
+type ProjectAnalysisResult = {
+ result: PulseProjectAnalysis;
+ source: Pick<AssistantProjectFacts,'projectId'|'code'|'coverage'>;
+};
+
+function ProjectPulseAnalysis({orgId,reference,question,language,copy}:{
+ orgId:string; reference:string; question:string; language:'FR'|'EN'; copy:typeof preparationCopy.FR|typeof preparationCopy.EN;
+}) {
+ const request=useMutation<ProjectAnalysisResult,Error>({
+  gcTime:0,
+  mutationFn:async()=>{
+   const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/assistant-project',{
+    method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({reference,question,language}),
+   });
+   const payload=await response.json();
+   if(!response.ok)throw Error(payload?.error??'PULSE_ENGINE_UNAVAILABLE');
+   return payload;
+  },
+ });
+ const error=request.error?.message;
+ const failure=error==='PULSE_NOT_CONFIGURED'?copy.engineSetup:
+  error==='PULSE_BUSY'?copy.engineBusy:error==='PROJECT_SOURCE_UNAVAILABLE'?copy.projectUnavailable:copy.engineUnavailable;
+ const output=request.data?.result;
+ const source=request.data?.source;
+ return <section className="space-y-3 border-t border-slate-200 pt-3 dark:border-slate-700" aria-label={copy.analysis}>
+  <P6Button onClick={()=>request.mutate()} disabled={!question.trim()||request.isPending}>{request.isPending?copy.analyzing:copy.analyze}</P6Button>
+  {request.isError&&<p role="alert" className="text-sm">{failure}</p>}
+  {output&&source&&<div className="space-y-3 text-sm" aria-live="polite">
+   <div><h4 className="font-semibold">{copy.analysis}</h4><p className="whitespace-pre-line">{output.analysis}</p></div>
+   {[{title:copy.recommendations,items:output.recommendations},{title:copy.proposedActions,items:output.proposedActions}].map(({title,items})=>items.length>0&&
+    <div key={title}><h4 className="font-semibold">{title}</h4><ul className="list-disc space-y-1 pl-5">{items.map((item,index)=><li key={index}>{item}</li>)}</ul></div>)}
+   <p>{copy.analysisSource} · <Link className="underline underline-offset-4" href={'/'+encodeURIComponent(orgId)+'/projects/'+encodeURIComponent(source.projectId)}>{source.code}</Link></p>
+   {source.coverage==='directory'&&<p>{copy.directoryCoverage}</p>}
+  </div>}
+ </section>;
 }
 
 export function P6AssistantPreparation({orgId}:{orgId:string}) {
@@ -223,6 +272,9 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
             ]}/>
           </div>)}
       </section>}
+      {canReadProjectFacts&&requestedProject&&projectFacts.isSuccess&&
+        <ProjectPulseAnalysis key={JSON.stringify([contextKey,requestedProject,question,language])}
+          orgId={orgId} reference={requestedProject} question={question} language={language==='EN'?'EN':'FR'} copy={copy}/>}
       {canReadDocuments&&intent?.read==='catalogue'&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.searchResults}>
         <p className="text-sm text-slate-600 dark:text-slate-300">{copy.searchDescription}</p>
         <P6Button variant="secondary" disabled={!documentQuery||invalidDocumentQuery||documentSearch.isFetching} onClick={()=>{

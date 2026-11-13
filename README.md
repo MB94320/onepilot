@@ -30,3 +30,9 @@ Le lanceur réserve le port 3000 et conserve la découverte des routes V18. Les 
 Lancez `npm run typecheck:founder` depuis un autre terminal pour vérifier les sources, les tests et les types du serveur Founder. Cette commande ignore les validateurs d’anciens builds et ne génère aucun fichier dans les sorties Founder.
 
 En cas de HTTP 500 après une modification, relevez l’URL, l’heure et le chemin d’artefact dans le terminal ou dans `.next-founder-dev/dev/logs/next-development.log`. Un arrêt et redémarrage depuis le terminal propriétaire conserve les caches locaux et les sources.
+
+## Analyse Projet dans P6ONE Pulse
+
+Le connecteur est désactivé par défaut. Pour le raccorder sur un poste de recette, configurez une instance Ollama locale avec un modèle déjà installé, le port 11434 en boucle locale et le mode cloud désactivé (`OLLAMA_NO_CLOUD=1` côté Ollama). Définissez ensuite `P6ONE_PULSE_LOCAL_ENABLED=1` et `P6ONE_PULSE_LOCAL_MODEL=<modèle>:<tag>` dans la configuration serveur de P6ONE, puis redémarrez le lanceur Founder.
+
+Dans **Documents → Automatisations → P6ONE Pulse**, choisissez une intention Projet, saisissez une référence, ouvrez la source puis lancez l’analyse. Le serveur relit les données avec les droits de la session. Le moteur reçoit la question et des faits Projet limités. Les actions proposées restent du texte. En cas de source ou de moteur indisponible, Pulse affiche l’erreur correspondante.

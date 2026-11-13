@@ -1,8 +1,11 @@
 import {NextResponse} from 'next/server';
 import {getUiContext} from '@/lib/server/auth/uiContext';
 import {createClient} from '@/lib/supabase/server';
-import {assistantProjectDirectoryFacts,assistantProjectFacts,assistantProjectReference} from '@/lib/business/assistantProjectFacts';
+import {assistantProjectDirectoryFacts,assistantProjectFacts,assistantProjectReference,type AssistantProjectFacts} from '@/lib/business/assistantProjectFacts';
 import {qualityProjectProjectionFailure} from '@/lib/business/qualityRecords';
+
+import {sameOriginBusinessRequest} from '@/lib/business/requestSecurity';
+import {analyzePulseProject,localPulseModel,pulseBoundedJson,pulseProjectInput} from '@/lib/server/pulseProjectAnalysis';
 
 const headers={'Cache-Control':'private, no-store','Vary':'Cookie'};
 const response=(status:number,message:string)=>NextResponse.json({message},{status,headers});
@@ -35,5 +38,34 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
  }catch(error){
   if(error instanceof Error&&error.message==='TENANT_DENIED')return response(403,'Organisation inaccessible.');
   return response(503,'Les sources du dossier Projet sont indisponibles.');
+ }
+}
+
+let analysisInProgress = false;
+
+export async function POST(request: Request, context: { params: Promise<{ orgId: string }> }) {
+ const failure = (status: number, error: string) => NextResponse.json({error},{status,headers});
+ if (!sameOriginBusinessRequest(request)) return failure(403, 'ORIGIN_DENIED');
+ const input = await pulseBoundedJson(request.body, 12_288).then(pulseProjectInput, () => null);
+ if (!input) return failure(400, 'INVALID_REQUEST');
+
+ const sourceUrl = new URL(request.url);
+ sourceUrl.searchParams.set('reference', input.reference);
+ const source = await GET(new Request(sourceUrl), context);
+ if (!source.ok) return failure(source.status, 'PROJECT_SOURCE_UNAVAILABLE');
+ const { facts } = await source.json() as { facts: AssistantProjectFacts };
+
+ const model = localPulseModel(process.env.P6ONE_PULSE_LOCAL_ENABLED, process.env.P6ONE_PULSE_LOCAL_MODEL);
+ if (!model) return failure(503, 'PULSE_NOT_CONFIGURED');
+ if (analysisInProgress) return failure(429, 'PULSE_BUSY');
+
+ analysisInProgress = true;
+ try {
+  const result = await analyzePulseProject(model, input, facts, request.signal);
+  return NextResponse.json({ result, source: { projectId: facts.projectId, code: facts.code, coverage: facts.coverage } },{headers});
+ } catch {
+  return failure(503, 'PULSE_ENGINE_UNAVAILABLE');
+ } finally {
+  analysisInProgress = false;
  }
 }
