@@ -18,7 +18,9 @@ import {p6CopyDataText} from '@/lib/p6-ui/copyData';
 import {p6TableMatchesSearch} from '@/lib/p6-ui/tableSearch';
 import {useWorkspaceQuery} from './useWorkspaceQuery';
 import {readWorkspaceColumnFilters} from '@/lib/p6-ui/workspaceQuery';
-import {getP6AnalyticsCopy} from '@/lib/p6-ui/analyticsCopy';
+import {getP6AnalyticsCopy,p6ExportFailure} from '@/lib/p6-ui/analyticsCopy';
+import {authorizeP6Export} from '@/lib/p6-ui/exportAuthorization';
+import {useP6ExportPolicy} from './P6ExportPolicy';
 import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {getP6SurfaceCopy} from '@/lib/p6-ui/surfaceCopy';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
@@ -29,13 +31,17 @@ export function P6DataTable<T extends { id?: string }>({ label, rows, columns, a
   contextKey?:string;
   /** Optional controlled search; non-opted-in tables retain their local behavior. */
   searchControl?: {value:string;onChange:(value:string)=>void;rowsAlreadyFiltered?:boolean};
-  label: string; rows: T[]; columns: (GoldenColumn<T> & {filter?:ColumnFilter})[]; actions?: (row: T) => ReactNode; onSelect?: (row: T) => void; selectedId?: string; loading?: boolean; error?: string; onRetry?: () => void; onExport?: () => void; exportConfig?: {fileName: string; sheetName?: string; columns?: ExportColumn<T>[]}; canExport?: boolean; canCopy?:boolean; copyMode?:'visual'|'data'; initialDensity?:'comfortable'|'compact'; cardGridClassName?:string; legend?:ReactNode; toolbarActions?: ReactNode; renderCard?: (row: T) => ReactNode; renderBoard?: (rows: T[]) => ReactNode; emptyTitle?: string; emptyDescription?: string; filters?: ReactNode; filtersActive?: boolean; onResetFilters?: () => void; pageSize?: number; serverPagination?: P6ServerPagination; stickyFirst?: boolean; stickyActions?: boolean; minWidthClassName?: string; heightMode?: 'bounded'|'content';
+  label: string; rows: T[]; columns: (GoldenColumn<T> & {filter?:ColumnFilter})[]; actions?: (row: T) => ReactNode; onSelect?: (row: T) => void; selectedId?: string; loading?: boolean; error?: string; onRetry?: () => void; onExport?: () => void | Promise<void>; exportConfig?: {fileName: string; sheetName?: string; columns?: ExportColumn<T>[]}; canExport?: boolean; canCopy?:boolean; copyMode?:'visual'|'data'; initialDensity?:'comfortable'|'compact'; cardGridClassName?:string; legend?:ReactNode; toolbarActions?: ReactNode; renderCard?: (row: T) => ReactNode; renderBoard?: (rows: T[]) => ReactNode; emptyTitle?: string; emptyDescription?: string; filters?: ReactNode; filtersActive?: boolean; onResetFilters?: () => void; pageSize?: number; serverPagination?: P6ServerPagination; stickyFirst?: boolean; stickyActions?: boolean; minWidthClassName?: string; heightMode?: 'bounded'|'content';
 }) {
   const language = useP6SelectorLanguage() === 'EN' ? 'EN' : 'FR';
   const locale = language === 'EN' ? 'en' : 'fr';
   const copy = getP6SurfaceCopy(language);
   const analyticsCopy = getP6AnalyticsCopy(language);
   const target = useRef<HTMLElement>(null);
+  const exportPolicy=useP6ExportPolicy();
+  const [customExportFailure,setCustomExportFailure]=useState<string|null>(null);
+  const customExportInFlight=useRef(false);
+  const [customExportPending,setCustomExportPending]=useState(false);
   const aliases=useMemo(()=>Object.fromEntries(Object.keys(tableContextDefaults).map(key=>[key,`table.${contextKey??'local'}.${key}`])),[contextKey]);
   const [context,updateContext]=useWorkspaceQuery(tableContextDefaults,aliases);
   const [localSearch, setLocalSearch] = useState("");
@@ -70,6 +76,22 @@ export function P6DataTable<T extends { id?: string }>({ label, rows, columns, a
   const ready = !loading && !error && !serverPageOutOfRange;
   const canCopyRows = ready && canCopy && visible.length > 0;
   const pendingActionsReason = ready ? undefined : copy.actionsPending;
+  const customExportAllowed=ready&&canExport&&(!exportPolicy||exportPolicy.allowed);
+  async function runCustomExport(){
+    if(!onExport||!customExportAllowed||customExportInFlight.current)return;
+    customExportInFlight.current=true;
+    setCustomExportPending(true);
+    setCustomExportFailure(null);
+    try{
+      await authorizeP6Export(exportPolicy);
+      await onExport();
+    }catch(cause){
+      setCustomExportFailure(p6ExportFailure(cause,language));
+    }finally{
+      customExportInFlight.current=false;
+      setCustomExportPending(false);
+    }
+  }
   const resultCount = serverPagination
     ? formatGoldenResultCount(total, undefined, locale) + " " + (serverPagination.totalScopeLabel ?? copy.paginatedScope)
     : formatGoldenResultCount(visible.length, visible.length === rows.length ? undefined : rows.length, locale);
@@ -86,7 +108,8 @@ export function P6DataTable<T extends { id?: string }>({ label, rows, columns, a
   const displayColumns=searchableColumns;
   return <P6FullscreenSurface surfaceRef={target} data-p6-table data-density={density} data-height-mode={heightMode} className={`p6-data-table p-4 ${goldenPanelClassName}`}>
 
-    <P6TableToolbar showFilters={!scopeManaged} filtersActive={Boolean(search || filtersActive || activeHeaderFilters)} title={label} summary={summary} controls={<><label><span className="sr-only">{copy.density}</span><select aria-label={copy.density} value={density} onChange={e => setDensity(e.target.value)} className={goldenDatasetSelectClassName}><option value="comfortable">{copy.comfortable}</option><option value="compact">{copy.compact}</option></select></label>{scopeManaged&&!searchControl&&search&&<P6Button onClick={()=>setSearch('')} title={search}>{copy.clearSearch}</P6Button>}{scopeManaged&&activeHeaderFilters&&<P6Button onClick={()=>{setColumnFilters({});setPage(0);}}>{copy.clearColumns}</P6Button>}</>} search={<P6SearchField value={search} onChange={value => {setSearch(value);setPage(0);}} />} filters={<>{filters}{(search || filtersActive || activeHeaderFilters) && <P6Button onClick={() => {setSearch("");setColumnFilters({});setPage(0);onResetFilters?.();}}>{copy.reset}</P6Button>}</>} actions={<><ProjectVisualActions canCopy={canCopyRows} copyDisabledReason={pendingActionsReason??(!visible.length ? analyticsCopy.noCopyData : analyticsCopy.copyDenied)} copyData={copyMode==='data'&&canCopyRows?p6CopyDataText(visible,exportColumns):undefined} targetRef={target} label={label} fileName={exportConfig?.fileName ?? "p6-table"} betweenActions={!exportConfig&&onExport?<P6Button disabled={!ready||!canExport} disabledReason={pendingActionsReason??analyticsCopy.exportDenied} onClick={onExport}>{analyticsCopy.export}</P6Button>:<DataExportMenu data={visible} columns={exportColumns} fileName={exportConfig?.fileName??defaultExportConfig.fileName} sheetName={exportConfig?.sheetName??defaultExportConfig.sheetName} disabled={!ready||!canExport||!visible.length} disabledReason={pendingActionsReason??analyticsCopy.exportDenied}/>} />{toolbarActions}{renderBoard ? <P6ViewSwitcher value={view} onChange={setView} items={[{key:"table",label:"Tableau"},...(renderCard?[{key:"cards" as const,label:"Cartes"}]:[]),{key:"kanban",label:"Kanban"}]} /> : renderCard && <P6ViewToggle value={view==="cards"?"cards":"table"} onChange={setView} />}</>} />
+    <P6TableToolbar showFilters={!scopeManaged} filtersActive={Boolean(search || filtersActive || activeHeaderFilters)} title={label} summary={summary} controls={<><label><span className="sr-only">{copy.density}</span><select aria-label={copy.density} value={density} onChange={e => setDensity(e.target.value)} className={goldenDatasetSelectClassName}><option value="comfortable">{copy.comfortable}</option><option value="compact">{copy.compact}</option></select></label>{scopeManaged&&!searchControl&&search&&<P6Button onClick={()=>setSearch('')} title={search}>{copy.clearSearch}</P6Button>}{scopeManaged&&activeHeaderFilters&&<P6Button onClick={()=>{setColumnFilters({});setPage(0);}}>{copy.clearColumns}</P6Button>}</>} search={<P6SearchField value={search} onChange={value => {setSearch(value);setPage(0);}} />} filters={<>{filters}{(search || filtersActive || activeHeaderFilters) && <P6Button onClick={() => {setSearch("");setColumnFilters({});setPage(0);onResetFilters?.();}}>{copy.reset}</P6Button>}</>} actions={<><ProjectVisualActions canCopy={canCopyRows} copyDisabledReason={pendingActionsReason??(!visible.length ? analyticsCopy.noCopyData : analyticsCopy.copyDenied)} copyData={copyMode==='data'&&canCopyRows?p6CopyDataText(visible,exportColumns):undefined} targetRef={target} label={label} fileName={exportConfig?.fileName ?? "p6-table"} betweenActions={!exportConfig&&onExport?<P6Button disabled={!customExportAllowed} loading={customExportPending} disabledReason={pendingActionsReason??analyticsCopy.exportDenied} onClick={runCustomExport}>{analyticsCopy.export}</P6Button>:<DataExportMenu data={visible} columns={exportColumns} fileName={exportConfig?.fileName??defaultExportConfig.fileName} sheetName={exportConfig?.sheetName??defaultExportConfig.sheetName} disabled={!ready||!canExport||!visible.length} disabledReason={pendingActionsReason??analyticsCopy.exportDenied}/>} />{toolbarActions}{renderBoard ? <P6ViewSwitcher value={view} onChange={setView} items={[{key:"table",label:"Tableau"},...(renderCard?[{key:"cards" as const,label:"Cartes"}]:[]),{key:"kanban",label:"Kanban"}]} /> : renderCard && <P6ViewToggle value={view==="cards"?"cards":"table"} onChange={setView} />}</>} />
+    {customExportFailure&&<p role="alert" className="mb-2 text-xs text-rose-700 dark:text-rose-300">{customExportFailure}</p>}
     {ready && serverPagination && serverPagination.total > serverPagination.pageSize && canExport && visible.length > 0 && (!onExport || exportConfig) &&
       <p className="mb-2 text-xs text-slate-600 dark:text-slate-300">{copy.pageExport}</p>}
     {ready && otherPagesAvailable && (pageSearchActive || activeHeaderFilters || pageSortActive) && <p role="status" className="mb-2 text-xs text-slate-600 dark:text-slate-300">

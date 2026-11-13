@@ -110,8 +110,9 @@ export function P6WorldChoropleth({
   const regionalGeometry = selectedCountry === "FRA" ? franceRegions : regionalQuery.data;
   const regionalFeatures = useMemo(() => selectedCountry === "FRA" ? franceRegionFeatures : regionalQuery.data?.features ?? [], [selectedCountry, regionalQuery.data]);
   const featureByCode = useMemo(() => new Map(regionalFeatures.map(feature => [feature.properties.code, feature])), [regionalFeatures]);
-  const selectedRegion = featureByCode.has(geoRegion) ? geoRegion : '';
-  const regionName = regionalFeatures.find(feature=>feature.properties.code===selectedRegion)?.properties.nom ?? '';
+  const selectedBoundary = featureByCode.get(geoRegion);
+  const selectedRegion = selectedBoundary?.properties.code ?? '';
+  const regionName = selectedBoundary?.properties.nom ?? '';
   // Restore only canonical ISO countries and loaded boundary codes. Names are
   // resolved from the existing references, never accepted from URL text.
   const scope: P6MapScope = country
