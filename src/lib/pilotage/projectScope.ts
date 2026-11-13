@@ -14,6 +14,11 @@ function asRecord(value: unknown): Record<string, unknown> {
     ? value as Record<string, unknown> : {};
 }
 
+export function readPilotageReportSelection(search:Pick<URLSearchParams,"getAll">) {
+  const values=search.getAll("pilotage_report");
+  return {requested:values.length>0,id:values.length===1?projectId(values[0]):null};
+}
+
 /** A supplied but invalid value still requests a scope. */
 export function readPilotageProjectScope(search: Pick<URLSearchParams, "getAll">): PilotageProjectScope | null {
   const requested = search.getAll(projectQueryParameter);

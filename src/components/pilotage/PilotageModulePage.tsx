@@ -12,7 +12,7 @@ import {deliveryIsOverdue} from "@/lib/business/deliveryDate";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
-import { pilotageProjectDetailHref, pilotageProjectSourceModules, readPilotageProjectScope, pilotageRecordProjectIds, pilotageRowsForProject, type PilotageProjectScope } from "@/lib/pilotage/projectScope";
+import { pilotageProjectDetailHref, pilotageProjectSourceModules, readPilotageProjectScope, pilotageRecordProjectIds, readPilotageReportSelection, pilotageRowsForProject, type PilotageProjectScope } from "@/lib/pilotage/projectScope";
 import {commerceMetrics,commercialOutcome,commercialStageLabel,type CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
 import {readCompatibleAuditSummary} from '@/lib/projects/auditSummaryCompatibility';
 
@@ -227,6 +227,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const projectScope = readPilotageProjectScope(searchParams);
   const objectiveValuesFromUrl = mode === 'objectives' ? searchParams.getAll('pilotage_objective') : [];
   const requestedObjective = executiveObjectiveRequest(objectiveValuesFromUrl);
+  const reportSelection = mode === 'reports' ? readPilotageReportSelection(searchParams) : null;
   const objectiveCreateFromUrl = mode === 'objectives' && searchParams.getAll('pilotage_create').length === 1 && searchParams.get('pilotage_create') === '1';
   const objectiveNavigation = mode === 'objectives' ? readExecutiveObjectiveNavigation(searchParams) : null;
   const invalidObjectiveScope = objectiveNavigation?.scope.valid === false;
@@ -251,12 +252,12 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const authorizeWrite=async()=>{await requestPilotageAuthority(orgId,mode,'write').catch(()=>{throw Error('PILOTAGE_WRITE_DENIED');});};
   const authorizeExport=async()=>{await requestPilotageAuthority(orgId,mode,'export');};
   const authorizeRead=async()=>{await requestPilotageAuthority(orgId,mode,'read');};
-  const [workspace,setWorkspace]=useWorkspaceQuery({pilotage_view:"pilotage",pilotage_project:"",pilotage_layout:"cards",pilotage_objective:"",pilotage_create:"",pilotage_year:"",pilotage_origin:"",pilotage_objectives_view:""});
+  const [workspace,setWorkspace]=useWorkspaceQuery({pilotage_view:"pilotage",pilotage_project:"",pilotage_layout:"cards",pilotage_objective:"",pilotage_report:"",pilotage_create:"",pilotage_year:"",pilotage_origin:"",pilotage_objectives_view:""});
   const tab:Tab=!focus&&(workspace.pilotage_view==="analyses"||workspace.pilotage_view==="alerts")?workspace.pilotage_view:"pilotage";
   const view=workspace.pilotage_layout==="table"?"table":"cards";
   const setView=(pilotage_layout:"cards" | "table")=>setWorkspace({pilotage_layout});
   const [search, setSearch] = useState(""); const [status, setStatus] = useState(""); const [owner, setOwner] = useState(""); const [axis, setAxis] = useState(""); const [end, setEnd] = useState("");
-  const [columnFilters, setColumnFilters] = useState<Record<string, ColumnFilterValue>>({}); const [selected, setSelected] = useState<AnyRow | null>(null); const [editing, setEditing] = useState<AnyRow | null>(null); const [formOpen, setFormOpen] = useState(false);
+  const [columnFilters, setColumnFilters] = useState<Record<string, ColumnFilterValue>>({}); const [editing, setEditing] = useState<AnyRow | null>(null); const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<AnyRow>(mode === "reports" ? emptyReport : emptyObjective); const [initialForm,setInitialForm]=useState<AnyRow>(form); const tableRef = useRef<HTMLElement | null>(null);
   const data = query.data;
   const financialSource = pilotageSourceState(data, [financialPeriodSource]);
@@ -325,15 +326,15 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const projectsVisible = allowedOrganizationId && allowedOrganizationId === data?.organization.id ? data.projects : [];
   const focusedProject = focus ? projectsVisible[0] : undefined;
   const focusedProjectHref = focusedProject ? pilotageProjectDetailHref(orgId, focusedProject.id) : null;
-  const selectedId = mode === 'objectives' ? requestedObjective : selected?.id;
+  const selectedId = mode === 'objectives' ? requestedObjective : reportSelection?.id;
   const selectedInScope = selectedId ? rows.find(row => row.id === selectedId) : undefined;
   const openDetail=(row:AnyRow)=>{
     if(mode === 'objectives')setWorkspace({pilotage_objective:String(row.id)});
-    else setSelected(row);
+    else if(mode === 'reports')setWorkspace({pilotage_report:String(row.id)});
   };
   const closeDetail=()=>{
     if(mode === 'objectives')setWorkspace({pilotage_objective:""});
-    else setSelected(null);
+    else if(mode === 'reports')setWorkspace({pilotage_report:""});
   };
   const selectedProjectIds = selectedInScope && mode !== "dashboard" ? pilotageRecordProjectIds(mode, selectedInScope) : [];
   const selectedProjects = projectsVisible.filter((project) => selectedProjectIds.includes(project.id));
@@ -541,7 +542,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     {(objectiveYear || executiveReturnHref) && <nav aria-label={objectiveCopy.objectiveScope} className="flex flex-wrap items-center gap-3 text-sm">
       {objectiveYear && <>
         <span className="font-semibold">{objectiveCopy.objectiveNavigation.yearScope} · {objectiveYear}</span>
-        <P6Button onClick={()=>{closeForm();setSelected(null);setWorkspace({pilotage_year:"",pilotage_objective:"",pilotage_create:""});}}>
+        <P6Button onClick={()=>{closeForm();setWorkspace({pilotage_year:"",pilotage_objective:"",pilotage_create:""});}}>
           {objectiveCopy.objectiveNavigation.clearYear}
         </P6Button>
       </>}
@@ -553,7 +554,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       {focusedProject && focusedProjectHref
         ? <><p className="font-semibold">{language==="EN"?"Project":"Projet"} {focusedProject.code} · {focusedProject.name}</p><Link href={focusedProjectHref} className="text-indigo-700 underline dark:text-indigo-300">{reportCopy.states.projectBack}</Link></>
         : <p role="status">{reportCopy.states.projectUnavailable}</p>}
-      <P6Button onClick={() => { closeForm(); setSelected(null); resetFilters(); setWorkspace({pilotage_project:"",pilotage_view:"pilotage",pilotage_objective:""}); }}>{reportCopy.states.showOrganization}</P6Button>
+      <P6Button onClick={() => { closeForm(); resetFilters(); setWorkspace({pilotage_project:"",pilotage_view:"pilotage",pilotage_objective:"",pilotage_report:""}); }}>{reportCopy.states.showOrganization}</P6Button>
     </section>}
     {!focus && <nav aria-label={reportCopy.sources.aria} className="flex flex-wrap gap-3 text-xs"><Link className="text-indigo-700 underline dark:text-indigo-300" href={`/${encodeURIComponent(orgId)}/commerce`}>{reportCopy.sources.pipeline}</Link><Link className="text-indigo-700 underline dark:text-indigo-300" href={`/${encodeURIComponent(orgId)}/qualite`}>{reportCopy.sources.audits}</Link></nav>}
 
@@ -615,11 +616,15 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       <ObjectiveMeasurementHistory orgId={orgId} objectiveId={selectedInScope.id} projectId={projectScope?.projectId ?? undefined}
         canExport={canExport} canCopy={authority.data?.canRead===true&&!authority.error}/>
     </P6Drawer>}
-    {mode!=='objectives' && selectedInScope && !canShowForm && <P6Drawer title={String(selectedInScope.title)} subtitle={String(selectedInScope.code)} onClose={closeDetail}>
+    {mode==='reports' && reportSelection?.requested && !selectedInScope && !canShowForm && <P6EmptyState
+      title={reportCopy.recordSelection.unavailable} description={reportCopy.recordSelection.description}
+      action={<P6Button onClick={closeDetail}>{reportCopy.recordSelection.back}</P6Button>}/>}
+    {mode==='reports' && selectedInScope && !canShowForm && <P6Drawer title={String(selectedInScope.title)} subtitle={String(selectedInScope.code)}
+      size="large" expandable onClose={closeDetail} actions={<P6Button onClick={closeDetail}>{reportCopy.recordSelection.back}</P6Button>}>
       {selectedProjects.length > 0 && <nav aria-label={reportCopy.detail.linkedProjects} className="mt-4 flex flex-wrap gap-3 text-sm">
         {selectedProjects.map((project) => {
           const href = pilotageProjectDetailHref(orgId, project.id);
-          return href && <Link key={project.id} href={href} className="text-indigo-700 underline dark:text-indigo-300">{language==="EN"?"Project 360":"Projet 360"} · {project.code}</Link>;
+          return href && <Link key={project.id} href={href} className={goldenSecondaryButtonClassName} prefetch={false}>{language==="EN"?"Project 360":"Projet 360"} · {project.code}</Link>;
         })}
       </nav>}
       <div className="mt-5 grid gap-3 sm:grid-cols-2">{columns.map((column) => <HrInfo key={column.key} label={column.label} value={column.value(selectedInScope)} />)}</div>

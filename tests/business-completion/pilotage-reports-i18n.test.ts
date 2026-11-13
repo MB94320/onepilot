@@ -10,6 +10,7 @@ import {
   pilotageReportStatusLabel,
   pilotageReportTypeLabel,
 } from "../../src/components/pilotage/pilotageReportsCopy.ts";
+import {readPilotageReportSelection} from "../../src/lib/pilotage/projectScope.ts";
 import {getPilotageSignalsCopy} from "../../src/components/pilotage/pilotageSignalsCopy.ts";
 
 test("Rapports Pilotage has a complete FR/EN visible contract without changing technical values", () => {
@@ -32,6 +33,19 @@ test("Rapports Pilotage has a complete FR/EN visible contract without changing t
   assert.deepEqual(Object.keys(fr.form.reportTypes), Object.keys(en.form.reportTypes));
   assert.deepEqual(Object.keys(fr.form.frequencies), Object.keys(en.form.frequencies));
   assert.deepEqual(Object.keys(fr.form.statuses), Object.keys(en.form.statuses));
+});
+
+test("report details restore only an unambiguous report ID from the current scoped rows",()=>{
+ const id="f5100000-0000-4000-8000-000000000001";
+ assert.deepEqual(readPilotageReportSelection(new URLSearchParams()),{requested:false,id:null});
+ assert.deepEqual(readPilotageReportSelection(new URLSearchParams("pilotage_report="+id.toUpperCase())),{requested:true,id});
+ assert.deepEqual(readPilotageReportSelection(new URLSearchParams("pilotage_report="+id+"&pilotage_report="+id)),{requested:true,id:null});
+ assert.deepEqual(readPilotageReportSelection(new URLSearchParams("pilotage_report=external")), {requested:true,id:null});
+ const source=readFileSync("src/components/pilotage/PilotageModulePage.tsx","utf8");
+ assert.match(source,/rows\.find\(row => row\.id === selectedId\)/);
+ assert.match(source,/setWorkspace\(\{pilotage_report:""\}\)/);
+ assert.match(source,/reportSelection\?\.requested && !selectedInScope/);
+ assert.equal(getPilotageReportsCopy("EN").recordSelection.back,"Back to the reports register");
 });
 
 test("report type, frequency, status, dates and measured percentages are localized", () => {

@@ -221,7 +221,7 @@ test('objective links preserve tenant and project and open only an authorized vi
   assert.equal(executiveObjectiveRequest(['../objectifs']), null);
   assert.equal(executiveObjectiveRequest([atlas]), atlas);
   const page = readFileSync('src/components/pilotage/PilotageModulePage.tsx', 'utf8');
-  assert.match(page, /const selectedId = mode === 'objectives' \? requestedObjective : selected\?\.id/);
+  assert.match(page, /const selectedId = mode === 'objectives' \? requestedObjective : reportSelection\?\.id/);
   assert.match(page, /rows\.find\(row => row\.id === selectedId\)/);
   assert.match(page, /directCreate = objectiveCreateFromUrl && canWrite && !focus/);
   assert.match(page, /setWorkspace\(\{pilotage_create:""\}\)/);
@@ -295,7 +295,7 @@ test('executive objectives register and record links keep the due year and resto
 
 test('opening and closing a record in the register changes only the exact objective context',()=>{
   const source=readFileSync('src/components/pilotage/PilotageModulePage.tsx','utf8');
-  assert.match(source,/const selectedId = mode === 'objectives' \? requestedObjective : selected\?\.id/);
+  assert.match(source,/const selectedId = mode === 'objectives' \? requestedObjective : reportSelection\?\.id/);
   assert.match(source,/rows\.find\(row => row\.id === selectedId\)/);
   assert.match(source,/if\(mode === 'objectives'\)setWorkspace\(\{pilotage_objective:String\(row\.id\)\}\)/);
   assert.match(source,/if\(mode === 'objectives'\)setWorkspace\(\{pilotage_objective:""\}\)/);
