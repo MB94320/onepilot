@@ -1,0 +1,6 @@
+[
+  {"country":"FRA","region":"11","count":1,"value":0},
+  {"country":"FR","region":"Guadeloupe","count":2,"value":null,"knownValue":120},
+  {"country":"FRA","region":"Région inexistante","count":1,"value":50},
+  {"country":"DEU","region":"11","count":3,"value":900}
+]

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "producer": "IGN",
+  "product": "ADMIN EXPRESS",
+  "layer": "LIMITES_ADMINISTRATIVES_EXPRESS.LATEST:region",
+  "sourceUrl": "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=LIMITES_ADMINISTRATIVES_EXPRESS.LATEST%3Aregion&OUTPUTFORMAT=application%2Fjson&SRSNAME=EPSG%3A4326",
+  "license": "Licence Ouverte 2.0",
+  "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+  "retrievedAt": "2026-11-13",
+  "crs": "EPSG:4326",
+  "featureCount": 18,
+  "sourceBytes": 87906415,
+  "optimizedBytes": 67645,
+  "sourcePositions": 3465222,
+  "optimizedPositions": 3777,
+  "sourceSha256": "3aa9a78ef94697f2902fdd08f0c4fcb847cd997b4639c13519bc3d72888fd278",
+  "optimizedSha256": "24335d187093b3071083bff999cf1d443a213df13fde086f76a1eb9fb32a5d36",
+  "simplification": {
+    "algorithm": "radial-distance",
+    "toleranceDegrees": 0.05,
+    "coordinatePrecision": 4,
+    "minimumPolygonAreaSquareDegrees": 0.003
+  }
+}

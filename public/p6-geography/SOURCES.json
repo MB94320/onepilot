@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "admin0": {
+    "producer": "Natural Earth",
+    "product": "Admin 0 - Countries, 1:110m",
+    "officialPage": "https://www.naturalearthdata.com/downloads/110m-cultural-vectors/110m-admin-0-countries/",
+    "terms": "https://www.naturalearthdata.com/about/terms-of-use/",
+    "license": "Public domain",
+    "runtimeAsset": "world-atlas@2.0.2/countries-110m.json",
+    "runtimeLicense": "ISC",
+    "bytes": 107761,
+    "sha256": "2516c915867c7baf18ddec727aec46c315541a07cfb3d79a6559b05d5e94eee8"
+  },
+  "admin1": {
+    "producer": "Natural Earth",
+    "product": "Admin 1 - States and Provinces, 1:10m",
+    "officialPage": "https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-1-states-provinces/",
+    "terms": "https://www.naturalearthdata.com/about/terms-of-use/",
+    "license": "Public domain",
+    "runtimeDirectory": "public/p6-geography/admin1",
+    "sourceSha256": "22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5",
+    "countryAssets": 199,
+    "bytes": 28183582
+  },
+  "france": {
+    "producer": "IGN",
+    "product": "ADMIN EXPRESS",
+    "layer": "LIMITES_ADMINISTRATIVES_EXPRESS.LATEST:region",
+    "officialDataset": "https://www.data.gouv.fr/datasets/admin-express-admin-express-cog-admin-express-cog-carto-admin-express-cog-carto-pe-admin-express-cog-carto-plus-pe",
+    "officialWfs": "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=LIMITES_ADMINISTRATIVES_EXPRESS.LATEST%3Aregion&OUTPUTFORMAT=application%2Fjson&SRSNAME=EPSG%3A4326",
+    "license": "Licence Ouverte 2.0",
+    "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+    "runtimeAsset": "src/lib/p6-ui/data/france-regions-simplified.json",
+    "metadata": "src/lib/p6-ui/data/france-regions-admin-express.meta.json"
+  },
+  "businessDataPolicy": "Geometries contain boundaries only. Regional business measures are supplied at runtime; synthetic regional measures are restricted to test fixtures.",
+  "boundaryPolicy": {
+    "admin0": "Default Natural Earth de facto boundaries. Geometry is for visualisation only and does not alter canonical ISO keys or imply recognition.",
+    "admin1": "The selected country's Natural Earth Admin-1 boundaries are loaded on demand. France uses the official IGN COG region layer, including DROM.",
+    "source": "https://www.naturalearthdata.com/downloads/110m-cultural-vectors/110m-admin-0-countries/"
+  }
+}

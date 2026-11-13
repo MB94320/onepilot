@@ -131,7 +131,7 @@ export function P6WorldChoropleth({
   const scale = p6QuantitativeScale(showRegions ? activeRegions.map(region => region.measure?.value ?? null) : scopedData.map(item => item.value), {counts:metricFormat.unit==='count'});
   const noMeasure = `var(--p6-map-no-data, ${scale.noData})`;
   const unavailable = 'var(--p6-map-unavailable, #94a3b8)';
-  const boundaryViewport = useMemo(() => selectedCountry && selectedCountry !== "FRA" ? p6RegionViewport(regionalFeatures.filter(feature => !selectedRegion || feature.properties.code === selectedRegion).map(feature => feature.geometry)) : null, [selectedCountry, selectedRegion, regionalFeatures]);
+  const boundaryViewport = useMemo(() => selectedCountry && (selectedCountry !== "FRA" || selectedRegion) ? p6RegionViewport(regionalFeatures.filter(feature => !selectedRegion || feature.properties.code === selectedRegion).map(feature => feature.geometry)) : null, [selectedCountry, selectedRegion, regionalFeatures]);
   const viewport = boundaryViewport ?? p6MapViewport(scope);
   const viewportKey = [scope.level,selectedContinent,selectedCountry,selectedRegion,boundaryViewport?.zoom].join(':');
   const currentView = useRef<{key:string;center:[number,number];zoom:number} | null>(null);
