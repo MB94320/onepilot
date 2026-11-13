@@ -8,9 +8,20 @@ export function adminUserSelection<Row extends {id: string}>(rows: readonly Row[
   return id ? rows.find(row => row.id === id) ?? null : null;
 }
 
-// Detail URLs resolve a UUID against the already authorized, current server page.
+// Invitation details use the same UUID contract as user details.
 export const adminInvitationSelection = adminUserSelection;
-export const adminAuditSelection = adminUserSelection;
+
+const auditDecimalIdPattern = /^[1-9][0-9]{0,18}$/;
+const maxAuditDecimalId = '9223372036854775807';
+
+/** Canonical audit events have bigint identities. Keep the exact decimal text. */
+export function adminAuditSelection<Row extends {id: string}>(rows: readonly Row[], values: readonly string[]) {
+  if (values.length !== 1) return null;
+  const [id] = values;
+  if (userIdPattern.test(id)) return adminUserSelection(rows, values);
+  if (!auditDecimalIdPattern.test(id) || (id.length === maxAuditDecimalId.length && id > maxAuditDecimalId)) return null;
+  return rows.find(row => row.id === id) ?? null;
+}
 
 export function adminServerPage(value: string | string[] | undefined) {
   const page = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : 0;

@@ -5,7 +5,7 @@ import {adminAuditDisplay} from '../../src/lib/admin/adminAuditWorkspaceCopy.ts'
 import {adminAuditSelection,adminAuditWorkspaceDefaults,adminServerPageHref} from '../../src/lib/admin/adminUsersWorkspace.ts';
 import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
-const id='6b065c1d-c3ba-4954-9c78-29888a21511d';
+const id='419';
 
 test('an audit event restores on its authorized server page and close preserves the filters',()=>{
  const initial=new URLSearchParams('page=2&table.admin-audit.search=access');
@@ -25,6 +25,21 @@ test('an audit event restores on its authorized server page and close preserves 
  assert.equal(next.searchParams.has('admin_audit'),false);
 });
 
+test('the Audit selector accepts exact bigint text and compatible UUIDs, independently of other registers',()=>{
+ const lower={id:'9007199254740992'};
+ const higher={id:'9007199254740993'};
+ const max={id:'9223372036854775807'};
+ const uuid={id:'6b065c1d-c3ba-4954-9c78-29888a21511d'};
+ const rows=[lower,higher,max,uuid];
+ assert.equal(adminAuditSelection(rows,[higher.id]),higher);
+ assert.equal(adminAuditSelection(rows,[max.id]),max);
+ assert.equal(adminAuditSelection(rows,[uuid.id.toUpperCase()]),uuid);
+ assert.equal(adminAuditSelection([lower],[higher.id]),null);
+ for(const value of ['0419','-419','419.0','4.19e2',' 419','419\n','0','9223372036854775808']){
+  assert.equal(adminAuditSelection([{id:value}],[value]),null);
+ }
+});
+
 test('the audit display localizes states, timestamps and known events while retaining source text for the reason',()=>{
  assert.equal(adminAuditDisplay('result','deny','EN'),'Denied');
  assert.equal(adminAuditDisplay('action_key','admin.cancel_invitation','EN'),'Invitation cancelled');
@@ -40,8 +55,10 @@ test('the audit display localizes states, timestamps and known events while reta
 test('the mounted Admin journal shows the event and target IDs from its read-only projection',()=>{
  const workspace=readFileSync('src/components/admin/AdminWorkspace.tsx','utf8');
  const read=readFileSync('src/lib/server/admin/readModelCore.ts','utf8');
+ const schema=readFileSync('supabase/migrations/20260930000200_p6one_v18_lot1_canonical_core.sql','utf8');
  for(const route of ['src/app/[orgId]/(protected)/admin/[section]/page.tsx','src/app/platform/admin/[section]/page.tsx'])assert.match(readFileSync(route,'utf8'),/<AdminRoute[^>]+section=\{section\}/);
  assert.match(read,/audit:\{table:"canonical_audit_events",select:"id,actor_user_id,organization_id,action_key,target_type,target_id,result,occurred_at/);
+ assert.match(schema,/CREATE TABLE public\.canonical_audit_events \(\s+id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY/);
  assert.match(workspace,/isAudit&&!model\.unavailable\?adminAuditSelection\(model\.rows,auditValues\):null/);
  assert.match(workspace,/updateAuditWorkspace\(\{admin_audit:row\?\.id\?\?""\}\)/);
  assert.match(workspace,/\['id',auditCopy\.eventId\],\['target_id',auditCopy\.targetId\]/);
