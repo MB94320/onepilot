@@ -21,7 +21,7 @@ test("collections dictionary covers the active Golden register in FR and EN", ()
 
 test("collections binds locale to header, actions, filters, KPI, register and drawer columns", () => {
   assert.match(page, /useP6SelectorLanguage\(\)/);
-  assert.match(page, /collectionMode\?collectionsCopy\.page:basePage/);
+  assert.match(page, /collectionMode\?collectionsCopy\.page:isBilling\?billingCopy\.page:basePage/);
   assert.match(page, /collectionsCopy\.actions\.returnProject/);
   assert.match(page, /collectionsCopy\.filters\.allProjects/);
   assert.match(page, /collectionsCopy\.workspace\.label/);
@@ -48,5 +48,5 @@ test("collections uses locale-aware currency, month and date and binds its remai
   assert.match(page, /formatP6Month\(txt\(value\),\{locale:collectionsLocale/);
   assert.match(page, /formatP6Date\(txt\(value\),\{locale:collectionsLocale/);
   assert.match(page, /collectionMode\?\(financeForm\.id\?collectionsCopy\.form\.editTitle:collectionsCopy\.form\.createTitle\)/);
-  assert.match(page, /collectionMode\?collectionsCopy\.help:financeHelp\(mode\)/);
+  assert.match(page, /collectionMode\?collectionsCopy\.help:isBilling\?billingCopy\.help:financeHelp\(mode\)/);
 });

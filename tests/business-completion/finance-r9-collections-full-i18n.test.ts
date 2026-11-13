@@ -31,10 +31,10 @@ test("collections analysis localizes series, units, missing-data states and tool
 test("collections alerts are actionable and do not reuse margin or billing advice", () => {
   const copy = getFinanceCollectionsCopy("EN");
   assert.equal(copy.alerts.title, "Collections alerts and recommendations");
-  assert.match(page, /collectionMode && <HrSectionCard[^>]+title=\{collectionsCopy\.alerts\.title\}/);
+  assert.match(page, /\(collectionMode \|\| isBilling\) && <HrSectionCard[^>]+title=\{isBilling\?billingCopy\.alertsTitle:collectionsCopy\.alerts\.title\}/);
   assert.equal(copy.alerts.items.overdue.title,"Overdue receivables");
   assert.equal(copy.alerts.items.undated.title,"Missing due dates");
   assert.match(page, /const measured=totals\[alert\]/);
   assert.match(page, /<P6BusinessAlert[\s\S]*?observed=\{collectionMoney\(measured\)\}/);
-  assert.match(page, /!collectionMode && !isCash && <HrSectionCard[^>]+title="Alertes et recommandations financières"/);
+  assert.match(page, /!collectionMode && !isCash && !isBilling && <HrSectionCard[^>]+title="Alertes et recommandations financières"/);
 });
