@@ -3,6 +3,21 @@ export type ResourceSkillCatalogDraft={code:string;name:string;description:strin
 export function resourceSkillCatalogStatus(row:{is_active?:boolean|null;archived_at?:string|null}):'active'|'inactive'|'unknown'{
  return row.is_active===false||row.archived_at?'inactive':row.is_active===true?'active':'unknown';
 }
+
+export function resourceSkillRepresentedChapterCount(rows:readonly Pick<ResourceSkillCatalogRecord,'chapter_code'|'family'>[]){
+ const codes=new Set<string>(),codedLabels=new Set<string>(),historicalLabels=new Set<string>();
+ for(const row of rows){
+  const code=row.chapter_code?.trim().toLowerCase();
+  const label=row.family?.trim().replace(/\s+/g,' ').normalize('NFC').toLocaleLowerCase('fr');
+  if(code){
+   codes.add(code);
+   if(label)codedLabels.add(label);
+  }else if(label){
+   historicalLabels.add(label);
+  }
+ }
+ return codes.size+[...historicalLabels].filter(label=>!codedLabels.has(label)).length;
+}
 export function resourceSkillClassification(row:ResourceSkillCatalogRecord){return row.chapter_code&&row.subchapter_code?JSON.stringify([row.chapter_code,row.subchapter_code]):'';}
 export function resourceSkillCatalogDraft(row?:ResourceSkillCatalogRecord):ResourceSkillCatalogDraft {
  return {code:row?.code??'',name:row?.name??'',description:row?.description??'',criticality:row?.criticality??'standard',is_active:row?.is_active??true,classification:row?resourceSkillClassification(row):'',expectations:Object.fromEntries([0,1,2,3,4].map(n=>[String(n),row?.level_expectations?.[String(n)]??''])),evidence:Object.fromEntries([0,1,2,3,4].map(n=>[String(n),row?.level_evidence?.[String(n)]??'']))};

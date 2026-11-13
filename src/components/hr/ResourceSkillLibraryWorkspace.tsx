@@ -36,7 +36,7 @@ export function ResourceSkillLibraryWorkspace({organizationId,catalog,allCatalog
   {view==='resource'?<ResourceSkillAssessmentWorkspace organizationId={organizationId} catalog={catalog.filter(s=>resourceSkillCatalogStatus(s)==='active')} people={people} needs={needs} links={links} onSkill={id=>setSelected(allCatalog.find(skill=>skill.id===id)??null)} onSaved={onSaved} onEditingChange={onEditingChange} requirementsAvailable={requirementsAvailable}/>:view==='matrix'?<div className="space-y-3">{statusControl}<ResourceSkillMatrix organizationId={organizationId} catalog={visible} assessments={rows} people={people} needs={needs} links={links} requirementsAvailable={requirementsAvailable} onSkill={id=>setSelected(allCatalog.find(skill=>skill.id===id)??null)}/></div>:<ResourceDataTable<ResourceSkillCatalogRecord>
    label={copy.catalog.title} rows={visible} contextKey="rh-skill-catalog" onSelect={setSelected} canCopy={cap.canExport} canExport={cap.canExport}
    toolbarActions={cap.canWrite?<P6Button onClick={()=>setEditor('new')}>{copy.catalog.create}</P6Button>:undefined}
-   legend={<div className="space-y-2">{statusControl}<p>{copy.catalog.legend}</p></div>}
+   filters={statusControl} filtersActive={status!=='active'} onResetFilters={()=>setWorkspace({library_status:'active'})} legend={copy.catalog.legend}
    columns={[
     {key:'code',label:copy.catalog.code,value:s=>s.code??null,filter:{kind:'text'}},
     {key:'name',label:copy.catalog.skill,value:s=>s.name,filter:{kind:'text'}},

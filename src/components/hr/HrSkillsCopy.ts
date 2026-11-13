@@ -29,3 +29,38 @@ export function hrSkillCatalogStatusLabel(status:ReturnType<typeof resourceSkill
 }
 export function hrSkillCriticalityLabel(value:unknown,language:LanguageCode){const copy=getHrSkillsCopy(language).catalog;return value==='critical'?copy.critical:value==='important'?copy.important:value==='standard'?copy.standard:null;}
 export function hrSkillCatalogError(code:string,language:LanguageCode){const errors=getHrSkillsCopy(language).errors;if(code==='STALE')return errors.stale;if(code==='DUPLICATE')return errors.duplicate;if(code==='DENIED')return errors.denied;const known:Record<string,string>={'Renseignez un code et un libellé valides.':errors.invalidIdentity,'Choisissez une criticité du référentiel.':errors.invalidCriticality,'Le classement a changé. Rechargez le catalogue.':errors.staleClassification,'Un attendu ou une preuve dépasse 4 000 caractères.':errors.definitionTooLong};return known[code]??errors.fallback;}
+
+export function getHrSkillsPageCopy(language:LanguageCode){
+ if(language==='EN')return {
+  title:'Skills',subtitle:'Skills library, assessments, gaps and expertise for staffing and projects.',loading:'Loading skills…',unavailable:'Skills are unavailable',retry:'Retry',
+  scope:'Catalog scope',workspace:'Skills workspace',start:'Record an assessment',history:'Assessment events in the visible scope.',finishEditing:'Save or close the current assessment.',writeRequired:'Resources write permission is required.',
+  tabs:{main:'Resources',graphs:'Charts',assessments:'Assessments',alerts:'Alerts',resource:'Assessment by resource',matrix:'Team / project matrix',catalog:'Catalog and expectations'},
+  kpis:{active:['Active skills','Active entries matching the catalog search.'],people:['Accessible resources','People visible in the organization. Assessments load on demand.'],critical:['Active critical skills','Active entries classified as critical in the filtered catalog.'],chapters:['Chapters represented','Distinct chapters among active search results, including historical chapter labels without a code.']},
+  help:{title:'Manage skills',description:'Maintain the shared skills catalog and compare assessments with project requirements when available.',
+   objectives:['Maintain skill definitions and criteria.', 'Support training and staffing decisions with traceable assessments.'],
+   steps:[
+    {title:'Set the scope',description:'Search by code, name, chapter or subchapter. The cards count active results, accessible resources, critical entries and represented chapters. The catalog status filter applies to the register.'},
+    {title:'Read the criteria',description:'Open Catalog and expectations, then a skill. The details show the code, classification, status, N0–N4 expectations, expected evidence and audit history. Empty criteria are not provided.'},
+    {title:'Assess a resource',description:'Open Assessment by resource, choose a person and expand the relevant chapter and subchapter. Save declared levels or discard changes to reload the recorded values. N0 is a recorded level.'},
+    {title:'Compare sources',description:'The matrix compares visible resources. Use Charts to read declared, validated and required levels. Staffing comparisons require accessible project requirements. Missing evidence leaves coverage incomplete.'},
+    {title:'Check permissions and history',description:'Writing, validating and exporting require separate permissions. The skill details show audit history. The linked needs action appears when the project requirements are accessible.'},
+   ],analyses:[{title:'Example',description:'Before a project review, open the N3 expectation in the catalog. Record N2 for a resource and check the declaration in the assessment. The validation decision and its author appear in HR history.'}],
+   recommendations:['Review criteria as project requirements evolve.', 'Use recorded gaps to plan training and staffing.']},
+ };
+ return {
+  title:'Compétences',subtitle:'Bibliothèque, évaluations, écarts et expertise pour le staffing et les projets.',loading:'Chargement des compétences…',unavailable:'Compétences indisponibles',retry:'Réessayer',
+  scope:'Périmètre du catalogue',workspace:'Espace Compétences',start:'Renseigner le bilan',history:'Événements des évaluations dans le périmètre visible.',finishEditing:'Enregistrez ou fermez le bilan en cours.',writeRequired:'L’autorisation d’écriture Ressources est requise.',
+  tabs:{main:'Ressources',graphs:'Graphiques',assessments:'Évaluations',alerts:'Alertes',resource:'Bilan par ressource',matrix:'Matrice équipe / projet',catalog:'Catalogue et attendus'},
+  kpis:{active:['Compétences actives','Entrées actives correspondant à la recherche du catalogue.'],people:['Ressources accessibles','Collaborateurs visibles dans l’organisation. Les bilans sont chargés à la demande.'],critical:['Compétences critiques actives','Entrées actives classées Critique dans le catalogue filtré.'],chapters:['Chapitres représentés','Chapitres distincts des entrées actives trouvées, y compris les libellés historiques sans code.']},
+  help:{title:'Piloter les compétences',description:'Maintenir le catalogue partagé et comparer les évaluations aux exigences projet disponibles.',
+   objectives:['Maintenir les définitions et les critères de compétences.', 'Fonder les décisions de formation et de staffing sur des évaluations traçables.'],
+   steps:[
+    {title:'Définir le périmètre',description:'Recherchez par code, libellé, chapitre ou sous-chapitre. Les cartes comptent les entrées actives trouvées, les ressources accessibles, les entrées critiques et les chapitres représentés. Le filtre de statut s’applique au registre.'},
+    {title:'Lire les critères',description:'Ouvrez Catalogue et attendus, puis une compétence. La fiche présente le code, le classement, le statut, les attendus N0 à N4, les preuves et l’historique. Les critères vides restent non renseignés.'},
+    {title:'Évaluer une ressource',description:'Ouvrez Bilan par ressource, choisissez une personne et dépliez le chapitre puis le sous-chapitre. Enregistrez les niveaux déclarés ou abandonnez les changements pour relire les valeurs enregistrées. N0 correspond à un niveau renseigné.'},
+    {title:'Comparer les sources',description:'La matrice compare les ressources visibles. Graphiques présente les niveaux déclarés, validés et requis. La comparaison Staffing nécessite des exigences projet accessibles. Une preuve manquante laisse la couverture incomplète.'},
+    {title:'Vérifier les droits et l’historique',description:'La saisie, la validation et l’export ont des droits distincts. La fiche de compétence affiche l’historique. Le lien vers les besoins apparaît quand les exigences projet sont accessibles.'},
+   ],analyses:[{title:'Exemple',description:'Avant une revue de projet, ouvrez l’attendu N3 dans le catalogue. Renseignez N2 pour une ressource, puis vérifiez la déclaration dans son bilan. La décision de validation et son auteur figurent dans Historique RH.'}],
+   recommendations:['Réviser les critères quand les exigences projet évoluent.', 'Utiliser les écarts renseignés pour préparer formation et staffing.']},
+ };
+}

@@ -12,7 +12,9 @@ import {ResourceSkillDecision} from './ResourceSkillDecision';
 import {ResourceSkillLibraryWorkspace} from './ResourceSkillLibraryWorkspace';
 import {ResourceSkillRadarPanel} from './ResourceSkillRadarPanel';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
-import {resourceSkillCatalogStatus} from '@/lib/hr/resourceSkillCatalog';
+import {resourceSkillCatalogStatus,resourceSkillRepresentedChapterCount} from '@/lib/hr/resourceSkillCatalog';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {getHrSkillsPageCopy} from './HrSkillsCopy';
 import type {ResourceSkillNeed,ResourceSkillNeedLink} from '@/lib/hr/resourceSkillMatrixPresentation';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {ResourceHistoryAction} from './ResourceAuditPanel';
@@ -124,11 +126,7 @@ const emptyFilters: FilterValue = {
 };
 const talentWorkspaceDefaults={...emptyFilters,tab:'main',library_view:'resource',skill_resource:'',skill_scope:'applicable',skill_project:'all',skill_page:'0',library_search:''};
 const skillsWorkspaceDefaults={...talentWorkspaceDefaults,tab:'library'};
-const skillLibraryViews=[
-  {key:'resource',label:'Bilan par ressource'},
-  {key:'matrix',label:'Matrice équipe / projet'},
-  {key:'catalog',label:'Catalogue et attendus'},
-] as const;
+const skillLibraryViews=['resource','matrix','catalog'] as const;
 
 const selectClassName = goldenDatasetSelectClassName;
 
@@ -894,6 +892,8 @@ function buildMetrics(moduleKey: HrTalentModuleKey, rows: AnyRow[], catalog: Ski
 
 function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; moduleKey: 'skills'|'reviews' }) {
   const capabilities=useResourceCapabilities();
+  const skillCopy=getHrSkillsPageCopy(useP6SelectorLanguage());
+  const skills=moduleKey==='skills';
   const { orgId } = use(params);
   const [workspace,setWorkspace]=useWorkspaceQuery(moduleKey==='skills'?skillsWorkspaceDefaults:talentWorkspaceDefaults);
   const openSkillWorkspace=(employeeId='')=>setWorkspace({tab:'library',library_view:'resource',skill_resource:employeeId,skill_scope:'catalog',skill_project:'all',skill_page:'0',library_search:''});
@@ -906,6 +906,8 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
   const [selectedReview, setSelectedReview] = useState<AnyRow | null>(null);
   const [skillsEditing,setSkillsEditing]=useState(false);
   const config = getConfig(moduleKey);
+  const title=skills?skillCopy.title:config.title;
+  const subtitle=skills?skillCopy.subtitle:config.subtitle;
   const deferredSkills=moduleKey==='skills'&&activeTab==='library';
   const assessmentScope=deferredSkills?'deferred':moduleKey==='skills'&&filters.resource!=='all'?filters.resource:'all';
   const query = useQuery({ queryKey: ["hr-talent-module", moduleKey, orgId,assessmentScope], queryFn: () => loadData(orgId, moduleKey,assessmentScope) });
@@ -938,9 +940,9 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hr-talent-module"] }),
   });
 
-  if (query.isLoading) return <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm font-semibold text-slate-500 shadow-sm dark:border-slate-600 dark:bg-slate-700/70">Chargement...</div>;
-  if (query.error) return <P6PageShell composition={{header:<P6PageHeader title={config.title} description={config.subtitle}/>}}>
-    <P6EmptyState title="Lecture RH indisponible" description={query.error.message} action={<P6Button onClick={() => void query.refetch()}>Réessayer</P6Button>}/>
+  if (query.isLoading) return <div role="status" className="rounded-2xl border border-slate-200 bg-white p-6 text-sm font-semibold text-slate-500 shadow-sm dark:border-slate-600 dark:bg-slate-700/70">{skills?skillCopy.loading:'Chargement…'}</div>;
+  if (query.error) return <P6PageShell composition={{header:<P6PageHeader title={title} description={subtitle}/>}}>
+    <P6EmptyState title={skills?skillCopy.unavailable:'Lecture RH indisponible'} description={skills?undefined:query.error.message} action={<P6Button onClick={() => void query.refetch()}>{skills?skillCopy.retry:'Réessayer'}</P6Button>}/>
   </P6PageShell>;
 
   const data = query.data as ModuleData;
@@ -950,56 +952,48 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
   const visibleLibraryCatalog=queryText?data.catalog.filter(skill=>[skill.code,skill.name,skill.family,skill.category].some(value=>value?.toLocaleLowerCase('fr').includes(queryText))):data.catalog;
   const activeLibraryCatalog=visibleLibraryCatalog.filter(skill=>resourceSkillCatalogStatus(skill)==='active');
   const metrics = deferredSkills ? [
-    {meaning:'context' as const,label:'Compétences actives',value:activeLibraryCatalog.length,description:'Compétences actives correspondant à la recherche du catalogue.',icon:BookOpen,accent:'emerald' as const},
-    {meaning:'context' as const,label:'Ressources accessibles',value:data.employees.length,description:'Ressources accessibles dans l’organisation. Les bilans sont chargés à la demande.',icon:Users,accent:'indigo' as const},
-    {meaning:'context' as const,label:'Compétences critiques actives',value:activeLibraryCatalog.filter(skill=>skill.criticality==='critical').length,description:'Entrées actives classées Critique dans le catalogue filtré.',icon:AlertTriangle,accent:'amber' as const},
-    {meaning:'context' as const,label:'Chapitres représentés',value:new Set(activeLibraryCatalog.flatMap(skill=>skill.chapter_code?[skill.chapter_code]:[])).size,description:'Chapitres canoniques distincts des compétences actives filtrées.',icon:ListChecks,accent:'sky' as const},
+    {meaning:'context' as const,label:skillCopy.kpis.active[0],value:activeLibraryCatalog.length,description:skillCopy.kpis.active[1],icon:BookOpen,accent:'emerald' as const},
+    {meaning:'context' as const,label:skillCopy.kpis.people[0],value:data.employees.length,description:skillCopy.kpis.people[1],icon:Users,accent:'indigo' as const},
+    {meaning:'context' as const,label:skillCopy.kpis.critical[0],value:activeLibraryCatalog.filter(skill=>skill.criticality==='critical').length,description:skillCopy.kpis.critical[1],icon:AlertTriangle,accent:'amber' as const},
+    {meaning:'context' as const,label:skillCopy.kpis.chapters[0],value:resourceSkillRepresentedChapterCount(activeLibraryCatalog),description:skillCopy.kpis.chapters[1],icon:ListChecks,accent:'sky' as const},
   ] : buildMetrics(moduleKey, filteredRows, data.catalog);
   const matchedIds=new Set(filteredRows.map(row=>row.employee_id));
   const assessmentFiltered=['status','level','need','module','submodule'].some(key=>filters[key as keyof FilterValue]!=='all');
   const skillPeople=data.employees.filter(person=>(filters.resource==='all'||person.id===filters.resource)&&(filters.department==='all'||getEmployeeDepartment(person)===filters.department)&&(!assessmentFiltered||matchedIds.has(person.id))&&(!filters.search||[fullName(person),person.employee_number,getEmployeeDepartment(person),getEmployeeJob(person)].join(' ').toLocaleLowerCase().includes(filters.search.toLocaleLowerCase())||matchedIds.has(person.id)));
   const tabs = [
-    { key: "main" as TabKey, label: config.primaryTab, icon: moduleKey === "skills" ? Users : config.icon, accent: "indigo" },
-    { key: "graphs" as TabKey, label: "Graphiques", icon: BarChart3, accent: "emerald" },
-    ...(moduleKey === "skills" ? [{key:"assessments" as TabKey,label:"Évaluations",icon:GraduationCap,accent:"slate"}] : []),
-    { key: "alerts" as TabKey, label: "Alertes", icon: Bell, accent: moduleKey === "skills" ? "rose" : "amber" },
+    { key: "main" as TabKey, label: skills?skillCopy.tabs.main:config.primaryTab, icon: skills?Users:config.icon, accent: "indigo" },
+    { key: "graphs" as TabKey, label: skills?skillCopy.tabs.graphs:'Graphiques', icon: BarChart3, accent: "emerald" },
+    ...(skills ? [{key:"assessments" as TabKey,label:skillCopy.tabs.assessments,icon:GraduationCap,accent:"slate"}] : []),
+    { key: "alerts" as TabKey, label: skills?skillCopy.tabs.alerts:'Alertes', icon: Bell, accent: skills?"rose":"amber" },
   ];
 
-  const libraryView=skillLibraryViews.find(view=>view.key===workspace.library_view)?.key??'resource';
-  const skillTabs=[...tabs,...skillLibraryViews.map(view=>({key:'library:'+view.key,label:view.label}))];
+  const libraryView=skillLibraryViews.find(view=>view===workspace.library_view)??'resource';
+  const skillTabs=[...tabs,...skillLibraryViews.map(view=>({key:'library:'+view,label:skillCopy.tabs[view]}))];
   function changeSkillView(value:string){
-    const library=skillLibraryViews.find(view=>'library:'+view.key===value);
-    if(library)setWorkspace({tab:'library',library_view:library.key});
+    const library=skillLibraryViews.find(view=>'library:'+view===value);
+    if(library)setWorkspace({tab:'library',library_view:library});
     else setActiveTab(value as TabKey);
   }
   return (
     <P6PageShell composition={{
       header: <P6PageHeader
-        title={config.title}
-        subtitle={config.subtitle}
-        helpAction={<> <PageTutorial
+        title={title}
+        subtitle={subtitle}
+        helpAction={skills?<PageTutorial compact {...skillCopy.help}/>:<PageTutorial
         compact
         title={config.guideTitle}
         description={config.guideDescription}
         objectives={["Fiabiliser les données RH et managériales.", "Outiller les décisions formation, staffing, charge, intégration et performance.", "Produire un reporting exploitable sans ressaisie."]}
-        steps={moduleKey==='skills'?[
-          {title:"Définir le périmètre",description:"Dans la bibliothèque, Périmètre du catalogue recherche par code, libellé, chapitre ou catégorie. Compétences actives compte les entrées actives trouvées. Ressources accessibles compte les collaborateurs visibles dans l’organisation. Dans Évaluations et Analyses, utilisez le périmètre propre à la vue avant de lire ses résultats."},
-          {title:"Renseigner un bilan",description:"Ouvrez Renseigner le bilan, choisissez une ressource puis dépliez un chapitre et son sous-chapitre. Renseignez les niveaux N0 à N4. Enregistrer les modifications affiche le nombre de compétences modifiées. Abandonner et relire restaure les valeurs serveur. Une déclaration enregistrée reste distincte d’un niveau validé."},
-          {title:"Lire la matrice et les évaluations",description:"Le sélecteur Espace Compétences ouvre le bilan, la matrice, le catalogue, les évaluations ou les analyses. La matrice compare les ressources affichées sur la page. Catalogue et attendus détaille les critères par niveau. Une case non renseignée indique une absence de mesure. N0 correspond à un niveau évalué."},
-          {title:"Comparer les sources",description:"Dans Analyses, lisez la couverture à partir des niveaux validés et encore valides. Un écart est prouvé quand le niveau validé peut être comparé à une cible ou à une exigence connue. Quand les liens Staffing manquent, la comparaison projet est signalée comme indisponible."},
-          {title:"Explorer le radar global",description:"Dans Graphiques, choisissez le service ou la ressource dans le périmètre d’analyse. Dans Réglages du graphique, passez des chapitres aux sous-chapitres puis aux compétences. Séparez les niveaux déclarés des validations. La couverture mesure les paires prouvées sur les paires attendues. Consultez les données détaillées pour connaître le nombre de paires comparables."},
-          {title:"Traiter un refus",description:"La saisie, la validation et l’export ont des droits distincts. Si les exigences des projets sont indisponibles, la comparaison Staffing reste indisponible. Les bilans et leurs décisions restent soumis à leurs droits propres. Utilisez Historique RH pour retrouver les décisions."},
-        ]:[
+        steps={[
           {title:"Filtrer",description:"Choisissez une ressource, un état et la période dans le périmètre d’analyse."},
           {title:"Examiner",description:"Comparez les indicateurs et le registre, puis ouvrez la fiche concernée."},
           {title:"Agir",description:"Les actions du formulaire et les décisions dépendent de l’état de la fiche et de vos droits."},
         ]}
-        analyses={moduleKey==='skills'?[{title:"Exemple",description:"Pour préparer une revue de projet, ouvrez le bilan d’un collaborateur, déclarez N2 sur une compétence attendue à N3 puis enregistrez. Vérifiez la déclaration dans le bilan et la décision dans Évaluations. Consultez Historique RH pour identifier l’auteur et la date des actions."}]:[]}
         recommendations={["Mettre à jour les compétences au moins une fois par an et en sortie de projet.", "Relier les écarts aux entretiens, formations, staffing et projets.", "Archiver uniquement après validation RH/manager et contrôle qualité."]}
-      /> </>} actions={<>
-            <ResourceHistoryAction organizationId={data.organization.id} employeeId={(deferredSkills?workspace.skill_resource:filters.resource)==="all"?undefined:(deferredSkills?workspace.skill_resource:filters.resource)||undefined} entityTypes={moduleKey==="skills"?["skill_assessment"]:["review","review_cycle"]} subtitle={moduleKey==="skills"?"Événements des évaluations dans le périmètre visible.":"Événements des entretiens et campagnes dans le périmètre visible."}/>
+      />} actions={<>
+            <ResourceHistoryAction organizationId={data.organization.id} employeeId={(deferredSkills?workspace.skill_resource:filters.resource)==="all"?undefined:(deferredSkills?workspace.skill_resource:filters.resource)||undefined} entityTypes={skills?["skill_assessment"]:["review","review_cycle"]} subtitle={skills?skillCopy.history:"Événements des entretiens et campagnes dans le périmètre visible."}/>
 
-            <P6Button variant="primary" disabled={!capabilities.canWrite||skillsEditing} disabledReason={skillsEditing ? "Terminez ou fermez le bilan en cours." : "L’autorisation d’écriture Ressources est requise."} onClick={() => { if(capabilities.canWrite){if(moduleKey==='skills')openSkillWorkspace(filters.resource==='all'?'':filters.resource);else{setSelectedReview(null);setShowCreateModal(true);}} }}><Plus className="h-4 w-4" />{moduleKey==='skills'?'Renseigner le bilan':config.newLabel}</P6Button>
+            <P6Button variant="primary" disabled={!capabilities.canWrite||skillsEditing} disabledReason={skills?skillsEditing?skillCopy.finishEditing:skillCopy.writeRequired:'L’autorisation d’écriture Ressources est requise.'} onClick={() => { if(capabilities.canWrite){if(skills)openSkillWorkspace(filters.resource==='all'?'':filters.resource);else{setSelectedReview(null);setShowCreateModal(true);}} }}><Plus className="h-4 w-4" />{skills?skillCopy.start:config.newLabel}</P6Button>
 
           </>}
       />,
@@ -1009,10 +1003,10 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
       </>,
       kpis: <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{metrics.map((metric) => <MetricCard key={metric.label} {...metric} />)}</section>,
       scope: deferredSkills
-        ? <P6FilterBar title="Périmètre du catalogue" search={catalogSearch} onSearch={library_search=>setWorkspace({library_search})} active={Boolean(queryText)} onReset={()=>setWorkspace({library_search:''})} resultCount={visibleLibraryCatalog.length} totalCount={data.catalog.length}/>
+        ? <P6FilterBar title={skillCopy.scope} search={catalogSearch} onSearch={library_search=>setWorkspace({library_search})} active={Boolean(queryText)} onReset={()=>setWorkspace({library_search:''})} resultCount={visibleLibraryCatalog.length} totalCount={data.catalog.length}/>
         : <FiltersPanel moduleKey={moduleKey} rows={data.rows} catalog={data.catalog} employees={data.employees} value={filters} onChange={setFilters} resultCount={filteredRows.length} />,
       selector: moduleKey==='skills'
-        ? <P6WorkflowSelector disabled={skillsEditing} label="Espace Compétences" items={skillTabs} value={activeTab==='library'?'library:'+libraryView:activeTab} onChange={changeSkillView}/>
+        ? <P6WorkflowSelector disabled={skillsEditing} label={skillCopy.workspace} items={skillTabs} value={activeTab==='library'?'library:'+libraryView:activeTab} onChange={changeSkillView}/>
         : <div className="space-y-3"><BusinessWorkflowNav/><P6WorkflowSelector label="Espace RH" items={tabs} value={activeTab} onChange={setActiveTab}/></div>,
     }}>
 
