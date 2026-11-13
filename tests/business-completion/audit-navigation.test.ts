@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {auditRunQuestions,auditRunStep,auditRunSummaryTheme,auditThemeQuestionId,orderedAuditQuestions,readAuditCursor} from '../../src/lib/projects/auditNavigation.ts';
+import {auditNavigationState,confirmAuditNavigation,auditRunQuestions,auditRunStep,auditRunSummaryTheme,auditThemeQuestionId,orderedAuditQuestions,readAuditCursor} from '../../src/lib/projects/auditNavigation.ts';
 import {groupBusinessFormFields} from '../../src/lib/p6-ui/formSections.ts';
 import {readFileSync} from 'node:fs';
 test('full audit follows theme/question order without mutating input or answering anything',()=>{
@@ -63,4 +63,40 @@ test('mobile theme selection gets a full row instead of a narrow select between 
  const panel=readFileSync('src/components/quality/QualityTargetAuditPanel.tsx','utf8');
  assert.match(panel,/data-p6-audit-theme-navigation/);
  assert.match(panel,/order-first min-w-0 basis-full sm:order-none sm:flex-1 sm:basis-auto/);
+});
+
+const auditForm=(dirty:boolean,busy=false)=>({dataset:{p6FormDirty:String(dirty)},getAttribute:(name:string)=>name==='aria-busy'?String(busy):null});
+
+test('audit navigation blocks a save even when a different form already has an unsaved draft',()=>{
+ assert.equal(auditNavigationState([]),'ready');
+ assert.equal(auditNavigationState([auditForm(false),auditForm(true)]),'draft');
+ assert.equal(auditNavigationState([auditForm(true),auditForm(false,true)]),'busy');
+});
+
+test('audit navigation keeps a draft on cancellation, resets after confirmation and rechecks busy before leaving',async()=>{
+ const transitions:boolean[]=[];
+ let state:ReturnType<typeof auditNavigationState>='draft';
+ const read=()=>state;
+ const navigate=(discard:boolean)=>transitions.push(discard);
+ await confirmAuditNavigation(read,async()=>false,navigate);
+ assert.deepEqual(transitions,[]);
+ await confirmAuditNavigation(read,async()=>true,navigate);
+ assert.deepEqual(transitions,[true]);
+ await confirmAuditNavigation(read,async()=>{state='busy';return true;},navigate);
+ await confirmAuditNavigation(read,async()=>{assert.fail('Busy forms must not prompt');},navigate);
+ assert.deepEqual(transitions,[true]);
+ state='ready';
+ await confirmAuditNavigation(read,async()=>{assert.fail('Clean forms must not prompt');},navigate);
+ assert.deepEqual(transitions,[true,false]);
+});
+
+test('the mounted Audit workspace guards both portal and inline drafts before changing scope, view or question',()=>{
+ const workspace=readFileSync('src/components/quality/QualityTargetWorkspace.tsx','utf8');
+ const panel=readFileSync('src/components/quality/QualityTargetAuditPanel.tsx','utf8');
+ assert.match(workspace,/\[data-p6-audit-workspace\] \[data-p6-form\], \[data-p6-drawer\] \[data-p6-form\]/);
+ assert.match(workspace,/guardNavigation\(\(\)=>replaceContext\(auditScopeChange\(key,value\)\)\)/);
+ assert.match(workspace,/if\(next!==pageView\)guardNavigation\(\(\)=>navigate\(next\)\)/);
+ assert.match(workspace,/key=\{`\$\{selected.id\}:\$\{formRevision\}`\}/);
+ assert.match(workspace,/guardNavigation=\{guardNavigation\}/);
+ assert.match(panel,/navigate=\(next:AuditCursor\)=>guardNavigation\(\(\)=>commit\(next\)\)/);
 });

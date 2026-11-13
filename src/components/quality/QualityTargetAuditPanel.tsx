@@ -1,5 +1,5 @@
 'use client';
-import {useRef,useState} from 'react';
+import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {P6Button,P6Drawer,P6SectionCard,P6EmptyState,P6KpiCard,P6KpiGroup,P6SemanticBadge,P6Accordion,P6PropertyGrid,P6PageActions} from '@/components/p6/P6Primitives';
@@ -8,7 +8,7 @@ import {P6DataTable} from '@/components/p6/P6DataTable';
 import {P6GovernedBadge} from '@/components/p6/P6BusinessBadge';
 import {P6WorkflowSelector} from '@/components/p6/P6LocalSectionSelect';
 import {P6SearchableSelect} from '@/components/p6/P6SearchableSelect';
-import {goldenInputClassName,useGoldenDiscardChanges} from '@/components/golden/GoldenPage';
+import {goldenInputClassName} from '@/components/golden/GoldenPage';
 import {AuditMetadataForm,type AuditMetadataValues} from './AuditMetadataForm';
 import {CanonicalQualityRecordForm} from './CanonicalQualityRecordForm';
 import {AuditComplianceArrow} from './AuditComplianceBoard';
@@ -60,11 +60,10 @@ export function ProjectQualityAudits({orgId,projectId,projectLabel,onSaved,onOpe
  </>;
 }
 
-export function QualityTargetAuditPanel({organizationId,audit,onSaved,initialThemeId,initialQuestionId,initialView,onContextChange,qualitySection}:{organizationId:string;audit:Row;onSaved?:()=>void;initialThemeId?:string;initialQuestionId?:string;initialView?:string;onContextChange?:(themeId:string,questionId?:string,view?:AuditWorkspaceView)=>void;qualitySection?:'audit'|'analyses'|'charts'|'actions'|'history'}){
+export function QualityTargetAuditPanel({organizationId,audit,onSaved,initialThemeId,initialQuestionId,initialView,onContextChange,qualitySection,guardNavigation}:{organizationId:string;audit:Row;onSaved?:()=>void;initialThemeId?:string;initialQuestionId?:string;initialView?:string;onContextChange?:(themeId:string,questionId?:string,view?:AuditWorkspaceView)=>void;qualitySection?:'audit'|'analyses'|'charts'|'actions'|'history';guardNavigation:(navigate:()=>void)=>void}){
  const projectId=String(audit.project_id),url=base(organizationId,projectId),client=useQueryClient();
  const query=useQuery<AuditData>({queryKey:['quality-target-audit',organizationId,projectId,audit.id],queryFn:({signal})=>readAudit(`${url}?auditId=${encodeURIComponent(String(audit.id))}`,signal),retry:false});
  const [localCursor,setLocalCursor]=useState<AuditCursor|null>(null),[blockingAction,setBlockingAction]=useState<Row|null>(null),[selectedNc,setSelectedNc]=useState<Row|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const workspace=useRef<HTMLDivElement>(null),discard=useGoldenDiscardChanges();
  const current=query.data?.audit??audit,snapshot=snapshotFor(current);
  const savedNavigation=useAuditCursor(query.data?.viewerId?`p6one:audit-nav:v1:${query.data.viewerId}:${organizationId}:${audit.id}:${snapshot?.id}:${snapshot?.version}`:null);
  const cursor=localCursor??savedNavigation.cursor;
@@ -80,7 +79,7 @@ export function QualityTargetAuditPanel({organizationId,audit,onSaved,initialThe
  const themeReviewed=Boolean((current.theme_reviews as Row|undefined)?.[active?.id??'']);
  const displayedQuestion=view==='theme'?requestedQuestion:undefined;
  const commit=(next:AuditCursor)=>{setLocalCursor(next);savedNavigation.save(next);onContextChange?.(next.themeId??active?.id??'',next.questionId,next.view);};
- async function navigate(next:AuditCursor){const forms=[...workspace.current?.querySelectorAll<HTMLFormElement>('[data-p6-form]')??[]];if(forms.some(f=>f.getAttribute('aria-busy')==='true'))return;if(forms.some(f=>f.dataset.p6FormDirty==='true')&&!await discard.request())return;commit(next);}
+ const navigate=(next:AuditCursor)=>guardNavigation(()=>commit(next));
  const selectTheme=(id:string)=>void navigate({version:1,...cursor,view:'theme',themeId:id,questionId:undefined});
  const selectQuestion=(q:Row)=>void navigate({version:1,...cursor,view:'theme',themeId:String(q.theme_id),questionId:String(q.id)});
  const selectRunQuestion=(q:Row|undefined)=>{if(q)void navigate({version:1,...cursor,view:'run',themeId:String(q.theme_id),questionId:String(q.id),runQuestionId:String(q.id),runSummaryThemeId:undefined});};
@@ -104,7 +103,7 @@ export function QualityTargetAuditPanel({organizationId,audit,onSaved,initialThe
  const auditNcs=query.data.nonconformities.filter(n=>auditNcIds.has(n.id));
  const history=model.responses.flatMap(response=>[...(Array.isArray(response.assessment_history)?response.assessment_history:[]),response].map((row:Row,index:number)=>({id:`${response.id}-${index}`,question:model.questions.find(q=>q.id===response.question_id),revision:Number(row.revision??0),answer:answerLabels[String(row.answer)]??'À traiter',finding:String(row.finding??''),evidence:String(row.evidence_reference??''),comment:String(row.comment??''),author:query.data!.actorNames?.[String(row.auditor_user_id)]??'Identité non accessible',date:String(row.reviewed_at??row.updated_at??'')})));
  const domainMetrics=(domain:string)=>auditThemeProjection({...current,template_snapshot:{...snapshot,themes:model.themes.filter(t=>t.audit_scope===domain),questions:model.questions.filter(q=>model.themes.some(t=>t.audit_scope===domain&&t.id===q.theme_id))}},[],[],model.responses,query.data!.actions,query.data!.nonconformities).metrics;
- return <div ref={workspace} data-p6-audit-workspace className="min-w-0 space-y-4">
+ return <div data-p6-audit-workspace className="min-w-0 space-y-4">
   {qualitySection?<div className="flex justify-end"><P6Button disabled={!runQuestions.length} disabledReason="Aucune question applicable accessible ; utilisez le registre pour revoir les NA." onClick={startRun}>Continuer l’audit complet</P6Button></div>:<P6PageActions><P6Button variant="primary" disabled={!runQuestions.length} disabledReason="Aucune question applicable accessible ; utilisez le registre pour revoir les NA." onClick={startRun}>Continuer l’audit complet</P6Button></P6PageActions>}
   {historicalResult}
   {model.resultCapturedAt&&<p role="status" className="text-xs text-slate-500 dark:text-slate-400">Résultat figé à la validation du {formatP6DateTime(model.resultCapturedAt)}. Les objets liés restent consultables dans leur état courant, distinct du résultat signé.</p>}
@@ -169,7 +168,6 @@ export function QualityTargetAuditPanel({organizationId,audit,onSaved,initialThe
   {displayedQuestion&&<AuditQuestionForm key={String(displayedQuestion.id)} question={displayedQuestion} data={query.data} organizationId={organizationId} projectId={projectId} locked={locked} onClose={()=>commit({version:1,...cursor,view:'theme',themeId:String(displayedQuestion.theme_id),questionId:undefined})} onSaved={()=>{void refresh();commit({version:1,...cursor,view:'theme',themeId:String(displayedQuestion.theme_id),questionId:undefined});}}/>}
   {blockingAction&&<CanonicalQualityRecordForm orgId={organizationId} projectId={projectId} table="project_actions" initialMode="view" row={blockingAction} onClose={()=>setBlockingAction(null)} onSaved={()=>{setBlockingAction(null);void refresh();}}/>}
   {selectedNc&&<CanonicalQualityRecordForm orgId={organizationId} projectId={projectId} table="project_nonconformities" initialMode="view" row={selectedNc} onClose={()=>setSelectedNc(null)} onSaved={()=>{setSelectedNc(null);void refresh();}}/>}
-  {discard.confirmation}
  </div>;
 }
 

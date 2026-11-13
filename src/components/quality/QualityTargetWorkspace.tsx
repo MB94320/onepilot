@@ -9,7 +9,7 @@ import {P6DataTable} from '@/components/p6/P6DataTable';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {P6WorkflowSelector} from '@/components/p6/P6LocalSectionSelect';
 import {HelpRegistry} from '@/lib/v18-core';
-import {GoldenFilterPanel,goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
+import {GoldenFilterPanel,goldenInputClassName,goldenSecondaryButtonClassName,useGoldenDiscardChanges} from '@/components/golden/GoldenPage';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {QualityTargetAuditPanel} from './QualityTargetAuditPanel';
@@ -17,6 +17,7 @@ import {AuditRegistryRecordDrawer} from './AuditRegistryRecordDrawer';
 import {AuditComplianceArrow} from './AuditComplianceBoard';
 import {auditRegistryViews,auditRegistrySummary,auditRegistryThemeAnalysis,type AuditRegistryView,type AuditRegistryEntry} from '@/lib/projects/auditRegistry';
 import {auditAssessmentLabels} from '@/lib/projects/auditAssessment';
+import {auditNavigationState,confirmAuditNavigation} from '@/lib/projects/auditNavigation';
 import {qualityReferenceLabel,qualityReferenceOptions,operationalStatusEntry} from '@/lib/business/taxonomies';
 import {formatP6Date,formatP6DateTime,formatP6Percent} from '@/lib/p6-ui/formatters';
 import {readAuditScope,auditScopeChange,clearAuditScope,auditWorkspaceQuery,auditProjectHref,auditActionsHref,auditNonconformitiesHref,auditEvidenceRegisterHref} from '@/lib/projects/auditWorkspaceNavigation';
@@ -27,12 +28,25 @@ export default function QualityTargetWorkspace({params}:{params:Promise<{orgId:s
  const {orgId}=use(params),search=useSearchParams(),router=useRouter(),auditId=search.get('auditId');
  const {active:activeTenant,allowedModules}=useP6Tenant();
  const english=useP6SelectorLanguage()==='EN';
+ const discard=useGoldenDiscardChanges();
  const scope=readAuditScope(search);
  const [creating,setCreating]=useState(false),[editing,setEditing]=useState<AuditRegistryEntry|null>(null);
+ const [formRevision,setFormRevision]=useState(0);
  const pageView:AuditRegistryView=auditRegistryViews.find(v=>v.key===search.get('pageView'))?.key??(auditId?'audit':'summary');
  const registerHref=`/${encodeURIComponent(orgId)}/qualite/audit?${auditWorkspaceQuery(search,{pageView:'register'})}`;
  const contextUrl=(values:Record<string,string>)=>`/${encodeURIComponent(orgId)}/qualite/audit?${auditWorkspaceQuery(new URLSearchParams(window.location.search),values)}`;
  const replaceContext=(values:Record<string,string>)=>window.history.replaceState(null,'',contextUrl(values));
+ const formState=()=>auditNavigationState(document.querySelectorAll<HTMLFormElement>('[data-p6-audit-workspace] [data-p6-form], [data-p6-drawer] [data-p6-form]'));
+ const guardNavigation=(navigate:()=>void)=>{
+  void confirmAuditNavigation(formState,discard.request,discardDraft=>{
+   if(discardDraft){
+    setCreating(false);
+    setEditing(null);
+    setFormRevision(revision=>revision+1);
+   }
+   navigate();
+  });
+ };
  const query=useQuery<Registry>({queryKey:['quality-target-workspace',orgId],retry:false,queryFn:async({signal})=>{
   const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/quality/audits?view=registry`,{signal,cache:'no-store'}),value=await response.json();
   if(!response.ok)throw Error(value.message??'Périmètre Audit indisponible.');return value;
@@ -45,9 +59,10 @@ export default function QualityTargetWorkspace({params}:{params:Promise<{orgId:s
   ?auditEvidenceRegisterHref(orgId,{auditId:selected.id,projectId:selected.projectId,search})
   :null;
  const canOpenProjects=tenantActive&&allowedModules.includes('projects');
- const active=Object.values(scope).some(Boolean),change=(key:keyof typeof scope,value:string)=>replaceContext(auditScopeChange(key,value));
+ const active=Object.values(scope).some(Boolean),change=(key:keyof typeof scope,value:string)=>guardNavigation(()=>replaceContext(auditScopeChange(key,value)));
  const navigate=(view:AuditRegistryView,id?:string)=>replaceContext({pageView:view,...((id??auditId)?{auditId:id??auditId!}:{})});
- const open=(row:AuditRegistryEntry)=>window.history.pushState(null,'',contextUrl({pageView:'audit',auditId:row.id,view:'',themeId:'',questionId:''}));
+ const open=(row:AuditRegistryEntry)=>guardNavigation(()=>window.history.pushState(null,'',contextUrl({pageView:'audit',auditId:row.id,view:'',themeId:'',questionId:''})));
+ const openTheme=(id:string,themeId:string)=>guardNavigation(()=>router.replace(contextUrl({pageView:'audit',auditId:id,view:'theme',themeId}),{scroll:false}));
  const allowedEdit=(row:AuditRegistryEntry)=>Boolean(query.data?.projects.find(p=>p.id===row.projectId)?.canWrite)&&!['validated','closed'].includes(row.stage);
  const recordTable=(label='Registre des audits')=><P6DataTable contextKey="audit-register" label={label} rows={rows} exportConfig={{fileName:'p6one-registre-audits'}} onSelect={open} columns={[
   {key:'number',label:'N° audit',value:a=>a.number,filter:{kind:'text'},cellClassName:'min-w-44 whitespace-nowrap'},
@@ -66,7 +81,7 @@ export default function QualityTargetWorkspace({params}:{params:Promise<{orgId:s
  return <P6PageShell composition={{
   header: <P6PageHeader title="Audits · Quality Target" description="Piloter les audits du périmètre, traiter les constats et réévaluer sur preuves." help={HelpRegistry.get('quality')} primaryAction={<P6Button variant="primary" disabled={!query.data?.projects.some(p=>p.canWrite)} disabledReason={query.isPending?'Lecture des droits en cours.':query.error?'Périmètre indisponible : réessayez la lecture avant de créer un audit.':'Droits d’écriture Projet et Qualité requis dans un projet accessible.'} onClick={()=>setCreating(true)}>Créer un audit</P6Button>}/>,
   kpis: query.data&&!query.error&&<P6KpiGroup><P6KpiCard meaning="volume" label="Audits suivis" value={summary.total} description={`${summary.completed} terminés / validés`}/><P6KpiCard meaning="in_progress" label="En cours" value={summary.inProgress} tone={summary.inProgress?'warning':'neutral'} description={`${summary.incomplete} évaluations incomplètes`}/><P6KpiCard meaning="open_actions" label="Actions ouvertes" value={summary.actions} description={`${summary.ncs} NC ouvertes · objets uniques`}/><P6KpiCard meaning="review" label="Réévaluations attendues" value={summary.reevaluations} tone={summary.reevaluations?'warning':'neutral'} description={`${summary.unknown} résultats historiques / non évalués`}/></P6KpiGroup>,
-  scope: query.data&&!query.error&&<GoldenFilterPanel title="Périmètre Qualité" summary={`${rows.length} résultat(s) sur ${query.data?.audits.length??0}`} active={active} onReset={()=>replaceContext(clearAuditScope())}><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+  scope: query.data&&!query.error&&<GoldenFilterPanel title="Périmètre Qualité" summary={`${rows.length} résultat(s) sur ${query.data?.audits.length??0}`} active={active} onReset={()=>guardNavigation(()=>replaceContext(clearAuditScope()))}><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
     <label className="text-sm sm:col-span-2">Rechercher<input className={goldenInputClassName} value={scope.search} onChange={e=>change('search',e.target.value)} placeholder="Audit, projet, auditeur…"/></label>
     <label className="text-sm">Projet<select className={goldenInputClassName} value={scope.project} onChange={e=>change('project',e.target.value)}><option value="">Tous les projets</option>{query.data?.projects.map(p=><option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></label>
     <label className="text-sm">Statut audit<select className={goldenInputClassName} value={scope.status} onChange={e=>change('status',e.target.value)}><option value="">Tous les statuts</option>{[...new Set(query.data?.audits.map(a=>a.status))].map(status=><option key={status} value={status}>{operationalStatusEntry(status,'project_audits').label}</option>)}</select></label>
@@ -77,14 +92,14 @@ export default function QualityTargetWorkspace({params}:{params:Promise<{orgId:s
     <label className="text-sm">Version<select className={goldenInputClassName} value={scope.version} onChange={e=>change('version',e.target.value)}><option value="">Toutes les versions</option>{[...new Set(query.data?.audits.map(a=>a.version))].map(v=><option key={v}>{v}</option>)}</select></label>
     <label className="text-sm sm:col-span-2">Thème<select className={goldenInputClassName} value={scope.theme} onChange={e=>change('theme',e.target.value)}><option value="">Tous les thèmes</option>{[...new Set(query.data?.audits.flatMap(a=>a.themes.map(t=>t.name)))].map(t=><option key={t}>{t}</option>)}</select></label>
    </div></GoldenFilterPanel>,
-  selector: <P6WorkflowSelector label="Vue Qualité" value={pageView} items={auditRegistryViews} onChange={next=>navigate(next)}/>,
+  selector: <P6WorkflowSelector label="Vue Qualité" value={pageView} items={auditRegistryViews} onChange={next=>{if(next!==pageView)guardNavigation(()=>navigate(next));}}/>,
  }}>
   {query.isPending?<P6EmptyState title="Chargement du périmètre" description="Lecture des audits et des droits ; aucun total provisoire n’est présenté."/>:query.error?<P6EmptyState title="Audit indisponible" description={query.error.message} action={<P6Button onClick={()=>void query.refetch()}>Réessayer</P6Button>}/>:<>
    {auditId&&!query.data?.audits.some(a=>a.id===auditId)&&<p role="alert" className="text-sm">L’audit demandé n’est pas accessible dans cette organisation.</p>}
    {auditId&&query.data?.audits.some(a=>a.id===auditId)&&!selected&&<p role="status" className="text-sm">L’audit ouvert est hors des filtres actifs. Réinitialisez le périmètre ou choisissez une ligne du registre.</p>}
    {pageView==='summary'&&<>
-    {selected?.themes.length?<AuditComplianceArrow context={<span className="block text-xs leading-4 text-slate-500 dark:text-slate-400">{selected.number} · {selected.projectLabel} · évaluation identifiée, pas une moyenne portefeuille</span>} themeLabels={Object.fromEntries(selected.themes.map(t=>[t.arrowKey,t.name]))} scores={Object.fromEntries(selected.themes.map(t=>[t.arrowKey,t.metrics.score]))} assessments={Object.fromEntries(selected.themes.map(t=>[t.arrowKey,t.metrics]))} onThemeSelect={key=>{const theme=selected.themes.find(t=>t.arrowKey===key);if(theme)router.replace(contextUrl({pageView:'audit',auditId:selected.id,view:'theme',themeId:theme.id}),{scroll:false});}}/>:<P6EmptyState title="Chaîne non évaluée dans ce périmètre" description="Aucun référentiel capturé accessible ne permet d’afficher une chaîne. Aucun historique n’est reconstitué."/>}
-    <P6SectionCard title="Synthèse du périmètre"><P6PropertyGrid items={[{label:'Conformes',value:summary.conform},{label:'Partiellement conformes',value:summary.partial},{label:'Non conformes',value:summary.nonconform},{label:'Incomplets',value:summary.incomplete}]}/><p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Aucun score moyen entre référentiels incompatibles. Les résultats historiques restent distincts des évaluations courantes.</p><div className="mt-3"><P6Button onClick={()=>navigate('register')}>Ouvrir le registre multi-projets</P6Button></div></P6SectionCard>
+    {selected?.themes.length?<AuditComplianceArrow context={<span className="block text-xs leading-4 text-slate-500 dark:text-slate-400">{selected.number} · {selected.projectLabel} · évaluation identifiée, pas une moyenne portefeuille</span>} themeLabels={Object.fromEntries(selected.themes.map(t=>[t.arrowKey,t.name]))} scores={Object.fromEntries(selected.themes.map(t=>[t.arrowKey,t.metrics.score]))} assessments={Object.fromEntries(selected.themes.map(t=>[t.arrowKey,t.metrics]))} onThemeSelect={key=>{const theme=selected.themes.find(t=>t.arrowKey===key);if(theme)openTheme(selected.id,theme.id);}}/>:<P6EmptyState title="Chaîne non évaluée dans ce périmètre" description="Aucun référentiel capturé accessible ne permet d’afficher une chaîne. Aucun historique n’est reconstitué."/>}
+    <P6SectionCard title="Synthèse du périmètre"><P6PropertyGrid items={[{label:'Conformes',value:summary.conform},{label:'Partiellement conformes',value:summary.partial},{label:'Non conformes',value:summary.nonconform},{label:'Incomplets',value:summary.incomplete}]}/><p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Aucun score moyen entre référentiels incompatibles. Les résultats historiques restent distincts des évaluations courantes.</p><div className="mt-3"><P6Button onClick={()=>guardNavigation(()=>navigate('register'))}>Ouvrir le registre multi-projets</P6Button></div></P6SectionCard>
    </>}
    {pageView==='register'&&recordTable()}
    {pageView==='analyses'&&<><p className="text-sm text-slate-500 dark:text-slate-400">Comparaison des thèmes capturés, par audit et version. Aucun score moyen entre référentiels. {rows.filter(a=>a.historical).length} audit(s) historique(s) sans résultat capturé, exclus de cette comparaison.</p><P6DataTable label="Analyse de conformité par thème" rows={auditRegistryThemeAnalysis(rows)} exportConfig={{fileName:'p6one-analyse-themes-audits'}} columns={[
@@ -96,9 +111,10 @@ export default function QualityTargetWorkspace({params}:{params:Promise<{orgId:s
     {key:'remaining',label:'Questions restantes',value:r=>r.metrics.unanswered},
     {key:'blockers',label:'Points bloquants',value:r=>Object.values(r.metrics.blockers).reduce((sum,ids)=>sum+ids.length,0)},
     {key:'reevaluations',label:'À réévaluer',value:r=>r.metrics.reevaluations},
-   ]} actions={r=><P6Button onClick={()=>router.replace(contextUrl({pageView:'audit',auditId:r.auditId,view:'theme',themeId:r.themeId}),{scroll:false})}>Ouvrir le thème</P6Button>}/></>}
-   {!['summary','register','analyses'].includes(pageView)&&<><nav aria-label="Navigation de l’audit" className="flex flex-wrap items-center gap-2"><Link href={registerHref} prefetch={false} className={goldenSecondaryButtonClassName}><ArrowLeft size={16} aria-hidden/> Retour au registre</Link>{selected&&canOpenProjects&&<Link href={auditProjectHref(orgId,selected.projectId)} prefetch={false} className={goldenSecondaryButtonClassName}>Audit du projet {selected.projectCode}</Link>}{selected&&canOpenQuality&&<Link href={auditNonconformitiesHref(orgId,selected.projectId)} prefetch={false} className={goldenSecondaryButtonClassName}>NC du projet ({selected.openNcIds.length})</Link>}{selected&&canOpenQuality&&<Link href={auditActionsHref(orgId,selected.projectId)} prefetch={false} className={goldenSecondaryButtonClassName}>Actions du projet ({selected.openActionIds.length})</Link>}{evidenceHref&&<Link href={evidenceHref} prefetch={false} className={goldenSecondaryButtonClassName}>{english?'Procedures & evidence':'Procédures & preuves Qualité'}</Link>}{selected&&<p className="text-sm">{selected.number} · {selected.projectLabel}</p>}</nav>{selected?<QualityTargetAuditPanel key={selected.id} organizationId={orgId} audit={{id:selected.id,project_id:selected.projectId,audit_number:selected.number}} qualitySection={pageView==='summary'||pageView==='register'?'audit':pageView} initialView={search.get('view')??undefined} initialThemeId={search.get('themeId')??undefined} initialQuestionId={search.get('questionId')??undefined} onSaved={()=>void query.refetch()} onContextChange={(themeId,questionId,view)=>router.replace(contextUrl({pageView:['charts','actions','history','analyses'].includes(view??'')?view!:'audit',auditId:selected.id,view:view??'theme',themeId,questionId:questionId??''}),{scroll:false})}/>:<P6EmptyState title="Aucun audit dans ce périmètre" description="Ouvrez un audit depuis le registre ou ajustez les filtres. Aucun questionnaire n’est recréé."/>}</>}
+   ]} actions={r=><P6Button onClick={()=>openTheme(r.auditId,r.themeId)}>Ouvrir le thème</P6Button>}/></>}
+   {!['summary','register','analyses'].includes(pageView)&&<><nav aria-label="Navigation de l’audit" className="flex flex-wrap items-center gap-2"><Link href={registerHref} prefetch={false} className={goldenSecondaryButtonClassName}><ArrowLeft size={16} aria-hidden/> Retour au registre</Link>{selected&&canOpenProjects&&<Link href={auditProjectHref(orgId,selected.projectId)} prefetch={false} className={goldenSecondaryButtonClassName}>Audit du projet {selected.projectCode}</Link>}{selected&&canOpenQuality&&<Link href={auditNonconformitiesHref(orgId,selected.projectId)} prefetch={false} className={goldenSecondaryButtonClassName}>NC du projet ({selected.openNcIds.length})</Link>}{selected&&canOpenQuality&&<Link href={auditActionsHref(orgId,selected.projectId)} prefetch={false} className={goldenSecondaryButtonClassName}>Actions du projet ({selected.openActionIds.length})</Link>}{evidenceHref&&<Link href={evidenceHref} prefetch={false} className={goldenSecondaryButtonClassName}>{english?'Procedures & evidence':'Procédures & preuves Qualité'}</Link>}{selected&&<p className="text-sm">{selected.number} · {selected.projectLabel}</p>}</nav>{selected?<QualityTargetAuditPanel key={`${selected.id}:${formRevision}`} organizationId={orgId} audit={{id:selected.id,project_id:selected.projectId,audit_number:selected.number}} qualitySection={pageView==='summary'||pageView==='register'?'audit':pageView} initialView={search.get('view')??undefined} initialThemeId={search.get('themeId')??undefined} initialQuestionId={search.get('questionId')??undefined} guardNavigation={guardNavigation} onSaved={()=>void query.refetch()} onContextChange={(themeId,questionId,view)=>router.replace(contextUrl({pageView:['charts','actions','history','analyses'].includes(view??'')?view!:'audit',auditId:selected.id,view:view??'theme',themeId,questionId:questionId??''}),{scroll:false})}/>:<P6EmptyState title="Aucun audit dans ce périmètre" description="Ouvrez un audit depuis le registre ou ajustez les filtres. Aucun questionnaire n’est recréé."/>}</>}
   </>}
   {(creating||editing)&&query.data&&<AuditRegistryRecordDrawer key={editing?.id??'new'} orgId={orgId} projects={query.data.projects} editing={editing??undefined} onClose={()=>{setCreating(false);setEditing(null);}} onSaved={id=>{setCreating(false);setEditing(null);void query.refetch();if(id)navigate('audit',id);}}/>}
+  {discard.confirmation}
  </P6PageShell>;
 }

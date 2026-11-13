@@ -2,6 +2,21 @@ type Row=Record<string,unknown>;
 export const auditWorkspaceViews=[{key:'summary',label:'Synthèse'},{key:'theme',label:'Auditer un thème'},{key:'run',label:'Audit complet'},{key:'register',label:'Questions / registre'},{key:'analyses',label:'Comparaison des thèmes'},{key:'charts',label:'Graphiques'},{key:'actions',label:'Actions & NC'},{key:'history',label:'Historique'}] as const;
 export type AuditWorkspaceView=typeof auditWorkspaceViews[number]['key'];
 export type AuditCursor={version:1;view:AuditWorkspaceView;themeId?:string;questionId?:string;runQuestionId?:string;runSummaryThemeId?:string};
+
+export function auditNavigationState(forms:Iterable<Pick<HTMLFormElement,'dataset'|'getAttribute'>>){
+ let hasDraft=false;
+ for(const form of forms){
+  if(form.getAttribute('aria-busy')==='true')return 'busy';
+  if(form.dataset.p6FormDirty==='true')hasDraft=true;
+ }
+ return hasDraft?'draft':'ready';
+}
+
+export async function confirmAuditNavigation(read:()=>ReturnType<typeof auditNavigationState>,confirm:()=>Promise<boolean>,navigate:(discardDraft:boolean)=>void){
+ const state=read();
+ if(state==='ready')navigate(false);
+ if(state==='draft'&&await confirm()&&read()!=='busy')navigate(true);
+}
 /** A theme deep link opens its workspace, not a question remembered from a
  * different visit/run. Explicit question links and bare-link resume still work. */
 export function auditThemeQuestionId(cursor:AuditCursor|null,questionId?:string,themeId?:string){
