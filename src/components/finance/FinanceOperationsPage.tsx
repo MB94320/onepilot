@@ -17,7 +17,7 @@ import {
 } from "@/components/hr/HrReferenceUi";
 import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
 import DataExportMenu, { type ExportColumn } from "@/components/ui/DataExportMenu";
-import {P6Button,P6Drawer,P6EmptyState,P6FilterBar,P6PageHeader,P6PageShell} from "@/components/p6/P6Primitives";
+import {P6Button,P6CoverageNotice,P6Drawer,P6EmptyState,P6FilterBar,P6PageHeader,P6PageShell} from "@/components/p6/P6Primitives";
 import {P6ViewSwitcher} from '@/components/p6/P6ViewSwitcher';
 import {P6WorkflowSelector} from "@/components/p6/P6LocalSectionSelect";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
@@ -595,12 +595,14 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
 
     {tab === "analyses" && expenseSummary && <ExpenseCharts rows={expenseSummary.months} />}
     {tab === "analyses" && !expenseSummary && <div className="space-y-3">
-      {financeSummary.undatedPeriodCount > 0 && <p role="status" className="text-sm text-amber-700 dark:text-amber-300">
-        {collectionMode?collectionsCopy.analysis.undated(financeSummary.undatedPeriodCount):<>Périodes hors graphique pour date absente ou invalide : {financeSummary.undatedPeriodCount}. Leurs montants renseignés restent inclus dans les totaux.</>}
-      </p>}
-      {(financeChartCoverage.hasGaps || financeTrendCoverage.hasGaps) && <p className="text-sm text-slate-600 dark:text-slate-300">
-        {collectionMode?collectionsCopy.analysis.gaps:'Les montants non renseignés apparaissent comme des valeurs manquantes.'}
-      </p>}
+      {(financeSummary.undatedPeriodCount>0||financeChartCoverage.hasGaps||financeTrendCoverage.hasGaps)&&
+        <P6CoverageNotice title={language==='EN'?'Financial chart coverage':'Couverture des graphiques financiers'} tone={financeSummary.undatedPeriodCount>0?'warning':'info'}>
+          {financeSummary.undatedPeriodCount>0&&<p>{collectionMode?collectionsCopy.analysis.undated(financeSummary.undatedPeriodCount):
+            language==='EN'? `${financeSummary.undatedPeriodCount} periods have missing or invalid dates and are excluded from the chart. Recorded amounts still contribute to totals.`:
+              `${financeSummary.undatedPeriodCount} périodes sans date valide sont exclues du graphique. Leurs montants renseignés restent inclus dans les totaux.`}</p>}
+          {(financeChartCoverage.hasGaps||financeTrendCoverage.hasGaps)&&<p>{collectionMode?collectionsCopy.analysis.gaps:
+            language==='EN'?'Unrecorded amounts appear as missing values.':'Les montants non renseignés apparaissent comme des valeurs manquantes.'}</p>}
+        </P6CoverageNotice>}
       <P6ChartGrid>
         {financeChartCoverage.hasValues ? <HrChartCard title={chartTitle} description={collectionMode?collectionsCopy.analysis.description:"Montants en EUR, regroupés par période financière dans le périmètre filtré."}
           exportConfig={{type:"bar", data:monthly, nameKey:"month", series:chartSeries}}>

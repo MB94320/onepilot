@@ -12,6 +12,7 @@ import { P6OpportunityStageBadge } from "@/components/p6/P6BusinessBadge";
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
 import {
   P6CardGrid,
+  P6CoverageNotice,
   P6EmptyState,
   P6EntityCard,
   P6FilterBar,
@@ -113,8 +114,10 @@ export default function CommercialForecastPage({ orgId, opportunities, organizat
       <div data-p6-chart-theme data-p6-business-surface="commercial-forecast" className="space-y-4">
         <p className="text-xs text-slate-600 dark:text-slate-300">{copy.sources} {number(excluded)} {copy.excluded}</p>
         {legacy && <p role="status" className="text-xs text-slate-600 dark:text-slate-300">{copy.legacy}</p>}
-        {truncated && <p role="status" className="text-xs text-amber-700 dark:text-amber-200">{copy.partialSource}</p>}
-        {model.hasMissingAmounts && <p role="status" className="text-xs text-amber-700 dark:text-amber-200">{copy.partialMeasures}</p>}
+        {(truncated || model.hasMissingAmounts) && <P6CoverageNotice title={copy.coverage} tone="warning">
+          {truncated && <p>{copy.partialSource}</p>}
+          {model.hasMissingAmounts && <p>{copy.partialMeasures}</p>}
+        </P6CoverageNotice>}
 
         {section === "summary" && <P6DataTable contextKey="commercial-forecast" label={copy.openOpportunities} rows={rows}
           canExport={canExport} canCopy={canExport} exportConfig={{ fileName: "p6one-previsions" }}

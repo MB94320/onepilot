@@ -7,7 +7,7 @@ import {P6DateInput} from '@/components/p6/P6DateInput';
 import {useQuery} from '@tanstack/react-query';
 import {createClient} from '@/lib/supabase/client';
 import {ResourceDataTable as P6DataTable} from './ResourceDataTable';
-import {P6ActionMenu,P6Button,P6EmptyState,P6PageActions,P6SemanticBadge} from '@/components/p6/P6Primitives';
+import {P6ActionMenu,P6Button,P6CoverageNotice,P6EmptyState,P6PageActions,P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {P6ViewSwitcher} from '@/components/p6/P6ViewSwitcher';
 import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
 import {useResourceCapabilities} from './ResourceCapabilities';
@@ -64,7 +64,7 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
  return <section className="space-y-4"><header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-semibold">{copy.title}</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{copy.description}</p></div><P6PageActions><P6Button variant="primary" disabled={!canWrite} disabledReason={createDisabledReason} onClick={()=>{updateWorkspace({staffingNeedId:''});setReadOnly(false);setSelected(null);}}>{copy.create}</P6Button></P6PageActions></header>
   {saved&&<p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.saved}</p>}
   {staffingRecordUnavailable(workspace.staffingNeedId,query.isSuccess,activeSelection)&&<P6EmptyState title={copy.recordUnavailable} description={copy.recordUnavailableDetail} action={<P6Button onClick={closeSelection}>{copy.back}</P6Button>}/>}
-  {data?.canonicalRequirementsAvailable===false&&<p role="status" className="text-sm text-amber-800 dark:text-amber-200">{copy.canonicalUnavailable}</p>}
+  {data?.canonicalRequirementsAvailable===false&&<P6CoverageNotice title={copy.requirementsCoverage} tone="warning">{copy.canonicalUnavailable}</P6CoverageNotice>}
   <P6DataTable label={copy.register} rows={data?.needs??[]} loading={query.isLoading} error={query.isError?copy.unavailable:undefined} onRetry={()=>void query.refetch()} canCopy={cap.canExport} canExport={cap.canExport} contextKey="rh-staffing-needs" columns={[
    {key:'title',label:copy.name,value:r=>r.title,filter:{kind:'text'}},
    {key:'project',label:copy.project,value:r=>data?.projects.find(p=>p.id===r.project_id)?.name??copy.projectUnavailable,filter:{kind:'text'}},

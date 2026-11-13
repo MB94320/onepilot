@@ -5,6 +5,7 @@ const fr = {
   create:"Nouveau besoin", register:"Registre des besoins", write:"L’autorisation d’écriture Ressources est requise.",
   loading:"Chargement des références de staffing.", unavailable:"Les besoins ou leurs références sont indisponibles. Ajustez le périmètre ou réessayez.",
   canonicalUnavailable:"Les exigences canoniques sont indisponibles. Le besoin reste consultable.",
+  requirementsCoverage:"Couverture des compétences requises",
   recordUnavailable:"Besoin de staffing indisponible", recordUnavailableDetail:"La fiche demandée est indisponible dans le périmètre actuel.", back:"Revenir au registre",
   name:"Besoin", project:"Projet", projectUnavailable:"Projet non accessible", role:"Fonction requise", missing:"Non renseignée",
   from:"Début", to:"Fin", hours:"Demandé (h)", status:"Statut", priority:"Priorité", requirements:"Exigences",
@@ -30,6 +31,7 @@ const en:typeof fr = {
   create:"New staffing need", register:"Staffing need register", write:"The Resources write permission is required.",
   loading:"Loading staffing references.", unavailable:"Could not load the needs or their references. Adjust the scope or try again.",
   canonicalUnavailable:"Canonical requirements are unavailable. The need can still be viewed.",
+  requirementsCoverage:"Required skills coverage",
   recordUnavailable:"Staffing need unavailable", recordUnavailableDetail:"The requested record is unavailable in the current scope.", back:"Back to the register",
   name:"Staffing need", project:"Project", projectUnavailable:"Project unavailable", role:"Required role", missing:"Not provided",
   from:"Start", to:"End", hours:"Requested (h)", status:"Status", priority:"Priority", requirements:"Requirements",
@@ -77,3 +79,19 @@ const helpEn:PageHelpContent={
  practicalExample:'For a need from 3 to 15 November, open the assignment and check the person’s capacity over those dates.',
 };
 export const staffingWorkflowHelp=(language:string)=>language==='EN'?helpEn:helpFr;
+
+const coverageFr = {
+  sources:'Couverture des sources Staffing',
+  missingAbsences:'Les absences applicables sont indisponibles. La capacité nette et les écarts associés restent non calculables.',
+  historicalTime:'Les temps approuvés restent consultables par ressource. Leur rattachement aux projets est indisponible.',
+  partialComparison:'Comparaison partielle',
+  comparison:(coverage:string)=>`${coverage} ressources calculables selon la période. Les trois unités comparent les mêmes populations. Consultez les références manquantes et les totaux complets dans « Couverture du plan et du réel ».`,
+};
+const coverageEn:typeof coverageFr = {
+  sources:'Staffing source coverage',
+  missingAbsences:'Applicable absence data is unavailable. Net capacity and related variances cannot be calculated.',
+  historicalTime:'Approved time remains available by resource. Links to projects are unavailable.',
+  partialComparison:'Partial comparison',
+  comparison:(coverage:string)=>`${coverage} resources could be measured, depending on the period. All three units compare the same resource groups. See missing references and full totals in Plan and actual coverage.`,
+};
+export const staffingCoverageCopy=(language:string)=>language==='EN'?coverageEn:coverageFr;

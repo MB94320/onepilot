@@ -1,5 +1,5 @@
 import {resourceSourceUnavailable} from './resourceSourceAvailability';
-import {capacityAbsencesUnavailable,missingResourceCapacityRpc,readResourceColumns} from './resourceSourceCompatibility';
+import {missingResourceCapacityRpc,readResourceColumns} from './resourceSourceCompatibility';
 import {createClient} from '@/lib/supabase/client';
 import {assertResourceCollectionComplete} from './resourceCollection';
 import {resourceTimeEntries} from './resourceTime';
@@ -190,7 +190,7 @@ export type SkillMatch = {
 export type StaffingData = {
   taskPlans:ResourceTaskPlanSource;
   actualSourceAvailable:boolean;
-  sourceNotices:string[];
+  sourceNotices:('missingAbsences'|'historicalTime')[];
   capacitySources:ResourceSources;
   resourcePeople:ResourcePerson[];
   organization: Organization;
@@ -359,8 +359,8 @@ export async function loadStaffingData(
     taskPlans:taskPlansResult.error?{available:false,rows:[],reason:'Planning Projet inaccessible ou au-delà du périmètre complet chargé ; aucune somme partielle.'}:{available:true,rows:taskPlansResult.data,reason:null},
     actualSourceAvailable:!!period,
     sourceNotices:[
-      ...(missingAbsences ? [capacityAbsencesUnavailable] : []),
-      ...(historicalTimeProjection ? ['Les temps approuvés restent lisibles par ressource. Leur rattachement aux projets ne peut pas être établi sur ce schéma.'] : []),
+      ...(missingAbsences ? ['missingAbsences' as const] : []),
+      ...(historicalTimeProjection ? ['historicalTime' as const] : []),
     ],
     capacitySources:{absencesAvailable:!missingAbsences,contracts:contractsResult.data??[],schedules:schedulesResult.data??[],calendars:calendarsResult.data??[],holidays:holidaysResult.data??[],absences:capacityAbsencesResult.data??[]},
     resourcePeople:peopleResult.data??[],

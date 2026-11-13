@@ -7,6 +7,9 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import {p6ExportDisplayValue} from '../../src/lib/p6-ui/exportDisplay.ts';
 import {getP6AnalyticsCopy} from '../../src/lib/p6-ui/analyticsCopy.ts';
+import {staffingAssignmentCopy} from '../../src/lib/hr/staffingAssignmentCopy.ts';
+import {staffingNeedCopy} from '../../src/lib/hr/staffingNeedCopy.ts';
+import {staffingRecordId,staffingRecordUnavailable,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
 
 function load(path:string,dependencies:Record<string,unknown>){
  const require=createRequire(import.meta.url),exports:Record<string,unknown>={};
@@ -118,9 +121,21 @@ test('Staffing direct creation mounts the same guarded form as its own register'
   const declaration=source.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text===name);
   assert.ok(declaration);
   const js=ts.transpileModule(declaration.getText(source),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
-  const render=(canWrite:boolean,openCreateOnMount:boolean,canonicalRequirementsAvailable=true)=>{
+  const render=(canWrite:boolean,openCreateOnMount:boolean,canonicalRequirementsAvailable=true,language='FR')=>{
    const exports:Record<string,unknown>={};
-   const dependencies={useState:React.useState,useResourceCapabilities:()=>({canWrite}),useQuery:()=>({data:{needs:[],rows:[],canonicalRequirementsAvailable}}),P6PageActions:({children}:{children:React.ReactNode})=>children,P6Button:button,P6DataTable:()=>null,canonicalSkillRequirementsUnavailable:'Référence indisponible',[form]:dialog};
+   const dependencies={
+    useState:React.useState,
+    useResourceCapabilities:()=>({canWrite}),
+    useQuery:()=>({data:{needs:[],rows:[],canonicalRequirementsAvailable}}),
+    useP6SelectorLanguage:()=>language,
+    useSearchParams:()=>new URLSearchParams(),
+    useWorkspaceQuery:(initial:Record<string,string>)=>[initial,()=>{}],
+    staffingNeedCopy,staffingAssignmentCopy,staffingRecordId,staffingRecordUnavailable,visibleStaffingNeed,
+    P6PageActions:({children}:{children:React.ReactNode})=>children,
+    P6Button:button,P6DataTable:()=>null,
+    P6CoverageNotice:({title,children}:{title:string;children:React.ReactNode})=>React.createElement('div',{role:'status'},title,children),
+    [form]:dialog,
+   };
    new Function('require','exports',...Object.keys(dependencies),js)(createRequire(import.meta.url),exports,...Object.values(dependencies));
    return renderToStaticMarkup(React.createElement(exports[name] as React.ComponentType<Record<string,unknown>>,{organizationId:'qa',openCreateOnMount}));
   };
@@ -130,7 +145,8 @@ test('Staffing direct creation mounts the same guarded form as its own register'
   assert.match(render(false,true),/<button disabled="">/);
   if(kind==="Needs"){
    assert.doesNotMatch(render(true,true,false),/role="dialog"/);
-   assert.match(render(true,true,false),/Référence indisponible/);
+   assert.match(render(true,true,false),/role="status"[^>]*>[^<]*Les exigences canoniques sont indisponibles/);
+   assert.match(render(true,true,false,'EN'),/role="status"[^>]*>[^<]*Canonical requirements are unavailable/);
   }
  }
 });

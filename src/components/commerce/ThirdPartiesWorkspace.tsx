@@ -9,7 +9,7 @@ import { Building2, ContactRound, Globe2, Handshake, Pencil, Plus } from "lucide
 
 import { P6DataTable } from "@/components/p6/P6DataTable";
 import { GoldenFilterPanel, goldenDatasetSelectClassName, goldenSectionTitleClassName, goldenSecondaryButtonClassName } from '@/components/golden/GoldenPage';
-import { P6ActionMenu, P6Button, P6Drawer, P6EmptyState, P6PageActions, P6PageShell, P6EntityCard, P6PropertyGrid, P6SearchField, P6SemanticBadge, P6KpiCard, P6KpiGroup } from "@/components/p6/P6Primitives";
+import { P6ActionMenu, P6Button, P6CoverageNotice, P6Drawer, P6EmptyState, P6PageActions, P6PageShell, P6EntityCard, P6PropertyGrid, P6SearchField, P6SemanticBadge, P6KpiCard, P6KpiGroup } from "@/components/p6/P6Primitives";
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
 import { P6OverflowList } from "@/components/p6/P6OverflowList";
 import { EXTERNAL_ORGANIZATION_ROLES, type ExternalOrganizationRole } from "@/lib/canonical/models";
@@ -180,7 +180,10 @@ export default function ThirdPartiesWorkspace({header,readStatus,mode,orgId,onCh
   {readStatus}
   <P6PageActions>{canWrite&&<P6Button variant="primary" onClick={()=>entityTab==="organizations"?setFormParty(null):setFormContact(null)}><Plus aria-hidden className="h-4 w-4"/>{entityTab==="organizations"?"Nouvelle organisation":"Nouveau contact"}</P6Button>}</P6PageActions>
   {mode==="canonical"&&capabilities.error&&<p role="status" className="text-xs text-slate-600 dark:text-slate-300">Référentiel consultable. Service d’écriture non activé ; aucune sauvegarde simulée.</p>}
-  {(reviewCount+excludedCount>0 || mode==="legacy-bridge")&&<p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/25 dark:text-amber-200">{mode==="legacy-bridge"?"Lecture contrôlée du référentiel existant. ":""}{reviewCount+excludedCount} élément(s) nécessitent une qualification. Aucune fusion automatique.</p>}
+  {(reviewCount+excludedCount>0 || mode==="legacy-bridge")&&<P6CoverageNotice title={english?"Directory coverage":"Couverture du référentiel"} tone={reviewCount+excludedCount>0?"warning":"info"}>
+    {mode==="legacy-bridge"&&<p>{english?"The historical directory is available in read-only mode.":"Le référentiel historique est consultable en lecture seule."}</p>}
+    {reviewCount+excludedCount>0&&<p>{english?`${reviewCount+excludedCount} records need review. Records are never merged automatically.`:`${reviewCount+excludedCount} fiche(s) à vérifier. Les fiches ne sont jamais fusionnées automatiquement.`}</p>}
+  </P6CoverageNotice>}
   {entityTab==="organizations"?<P6DataTable contextKey="organizations" key="organizations" label="Organisations" rows={[...visibleParties]} canCopy={canExport} canExport={canExport} searchControl={searchControl} exportConfig={{fileName:"p6one-organisations"}} onSelect={setSelectedParty} selectedId={selectedParty?.id} renderCard={partyCard} emptyTitle="Aucune organisation dans ce périmètre" emptyDescription="Vérifiez le type sélectionné ou qualifiez une nouvelle organisation." columns={[
    {key:"name",label:"Organisation",value:p=>p.name,filter:{kind:"text"}},
    {key:"roles",label:"Type",value:roles,render:p=><P6OverflowList title="Types d’organisation" items={p.roles.map(item=>({id:item,label:roleLabels[item]}))}/>,filter:{kind:"text"}},

@@ -46,10 +46,10 @@ import {
   type ExportColumn,
 } from "@/components/hr/ResourceDataExportMenu";
 import {ResourceDataTable} from "@/components/hr/ResourceDataTable";
-import {P6Drawer,P6Button,P6SemanticBadge,P6FilterBar,P6PageHeader,P6PageShell} from "@/components/p6/P6Primitives";
+import {P6CoverageNotice,P6Drawer,P6Button,P6SemanticBadge,P6FilterBar,P6PageHeader,P6PageShell} from "@/components/p6/P6Primitives";
 import {projectStatusSemantic} from "@/lib/projects/projectSemantics";
 import PageHelp from "@/components/ui/PageHelp";
-import {staffingWorkflowHelp} from '@/lib/hr/staffingNeedCopy';
+import {staffingCoverageCopy,staffingWorkflowHelp} from '@/lib/hr/staffingNeedCopy';
 
 import {resourceActualLoad,resourceAssignedLoad,resourceWorkload,resourceCapacity} from '@/lib/projects/resourceWorkloadEngine';
 import {resourceWorkloadUnitLabels,type ResourceWorkloadUnit} from '@/lib/hr/resourceWorkloadUnits';
@@ -824,6 +824,7 @@ function CanonicalWorkloadChartPanel({data,projectScoped=false,granularity,displ
  periodControls:ReactNode;periodDetails?:ReactNode;expanded:boolean;onExpandedChange:(expanded:boolean)=>void;
  onPreviousPeriod:()=>void;onNextPeriod:()=>void;onReset:()=>void;
 }) {
+ const coverageCopy=staffingCoverageCopy(useP6SelectorLanguage());
  const [chart,setChart]=useWorkspaceQuery({hidden:'',focus:'deltas',scenario:'both',approved:'0'},{hidden:'charge_series',focus:'charge_focus',scenario:'charge_scenario',approved:'charge_approved'});
  const [coverageOpen,setCoverageOpen]=useState(false);
  const finite=(value:number)=>Number.isFinite(value)?value:null;
@@ -845,7 +846,7 @@ function CanonicalWorkloadChartPanel({data,projectScoped=false,granularity,displ
  const displayValue=(value:unknown,unit:string=unitLabel)=>typeof value==='number'&&Number.isFinite(value)?new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3}).format(value)+' '+(unit==='ETP de référence'?'ETP':unit==='j contractuels'?'j.h':unit):'Mesure non disponible';
  const config={type:'line' as const,data:rows,nameKey:'name',unit:unitLabel,series};
  const controls=<div className="space-y-2" data-p6-workload-controls>
-  {partial&&<p role="status" className="text-xs font-medium text-amber-800 dark:text-amber-200">Comparaison partielle : {coverage} ressources calculables selon la période, mêmes populations dans les trois unités. Références manquantes et totaux complets dans « Couverture ».</p>}
+  {partial&&<P6CoverageNotice title={coverageCopy.partialComparison} tone="warning">{coverageCopy.comparison(coverage)}</P6CoverageNotice>}
   {chart.focus==='deltas'&&<p className="text-xs text-slate-600 dark:text-slate-300">Hachures : écart charge/capacité du périmètre affiché. La disponibilité tient aussi compte des autres engagements.</p>}
 
  </div>;
@@ -914,6 +915,7 @@ export default function StaffingCapacityPage({
   const searchParams=useSearchParams();
   const language=useP6SelectorLanguage();
   const english=language==='EN';
+  const coverageCopy=staffingCoverageCopy(language);
   const staffingTitle=english?'Staffing and capacity':'Staffing & capacité';
   const [consolidatedOpen,setConsolidatedOpen]=useState(false);
   const [workloadExpanded,setWorkloadExpanded]=useState(false);
@@ -1422,7 +1424,9 @@ export default function StaffingCapacityPage({
     }}>
       {consolidatedOpen&&<P6Drawer title="Staffing · données consolidées" subtitle="Sources Ressources, Projets et compétences ; le périmètre et les unités sont conservés." onClose={()=>setConsolidatedOpen(false)} size="xl" expandable><ResourceDataTable<ExportRow & {id:string}> label="Données consolidées Staffing" rows={exportRows.map((row,index)=>({...row,id:row.type+'-'+index}))} columns={exportColumns.map(column=>({...column,value:row=>{const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:`staffing_capacite_${data.organization.slug}`,sheetName:"Staffing capacité",columns:exportColumns}} contextKey="rh-staffing-consolidated"/></P6Drawer>}
 
-      {data.sourceNotices.map(notice => <p key={notice} role="status" className="rounded-lg border border-amber-300 p-3 text-sm text-amber-800 dark:border-amber-900 dark:text-amber-200">{notice}</p>)}
+      {data.sourceNotices.length>0&&<P6CoverageNotice title={coverageCopy.sources} tone="warning">
+        {data.sourceNotices.map(notice=><p key={notice}>{coverageCopy[notice]}</p>)}
+      </P6CoverageNotice>}
       {activeTab==='needs'&&<ResourceStaffingNeeds key={filters.projectId} openCreateOnMount={createRequest==="needs"} orgId={orgId} organizationId={data.organization.id} projectId={filters.projectId} onChanged={()=>void refetchStaffing()}/>}
 
       {activeTab==='assignments'&&<ResourceStaffingAssignments key={`${filters.projectId}/${filters.employeeId}`} openCreateOnMount={createRequest==="assignments"} orgId={orgId} organizationId={data.organization.id} employeeId={filters.employeeId} projectId={filters.projectId} onChanged={()=>void refetchStaffing()}/>}

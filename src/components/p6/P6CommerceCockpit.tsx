@@ -8,7 +8,7 @@ import {p6ChartAxis,p6ChartGrid,p6ChartTooltip,p6ChartMargins,p6ChartMotion,p6Ch
 import {BellRing,Gauge,Target,TrendingUp} from 'lucide-react';
 import {Bar,BarChart,CartesianGrid,ComposedChart,Legend,Line,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import {commercialStageLabel,type CommercialOpportunityMetric,type CommercialOrganizationMetric} from '@/lib/business/commerceMetrics';
-import {P6EmptyState,P6FilterBar,P6KpiCard,P6KpiGrid,P6PageShell,P6PageHeader,P6CardGrid,P6EntityCard,P6SemanticBadge} from './P6Primitives';
+import {P6CoverageNotice,P6EmptyState,P6FilterBar,P6KpiCard,P6KpiGrid,P6PageShell,P6PageHeader,P6CardGrid,P6EntityCard,P6SemanticBadge} from './P6Primitives';
 import {P6WorkflowSelector} from './P6LocalSectionSelect';
 import {P6DataTable} from './P6DataTable';
 import {P6CommerceAnalysis} from './P6CommerceAnalysis';
@@ -68,8 +68,10 @@ export function P6CommerceCockpit({header,opportunities,organizations,truncated,
  }}><div data-p6-chart-theme data-p6-business-surface="commerce-cockpit" className="space-y-4">
   <p className="text-xs text-slate-600 dark:text-slate-300">{copy.sources} {number(opportunities.filter(r=>(r.currency??'EUR')!=='EUR').length)} {copy.excluded} {copy.appliesToAll}</p>
   {historical&&<p role="status" className="text-xs text-slate-500 dark:text-slate-400">{copy.historical}</p>}
-  {truncated&&<p role="status" className="text-xs text-amber-700 dark:text-amber-200">{copy.partialDetails}</p>}
-  {model.hasMissingAmounts&&<p role="status" className="text-xs text-amber-700 dark:text-amber-200">{copy.partialMeasures}</p>}
+  {(truncated||model.hasMissingAmounts)&&<P6CoverageNotice title={copy.coverageTitle} tone="warning">
+    {truncated&&<p>{copy.partialDetails}</p>}
+    {model.hasMissingAmounts&&<p>{copy.partialMeasures}</p>}
+  </P6CoverageNotice>}
   {tab==='summary'&&<P6ChartGrid>
    <ProjectChartPanel title={copy.pipelineByStage} description={copy.pipelineByStageHelp} canExport={canExport} canCopy={canExport}
      exportConfig={{type:'bar',data:chartData,nameKey:'stage',series:[{key:'amount',label:copy.pipeline,color:p6ChartSeries.primary}],unit:' €',columnLabels:{stage:analyticsCopy.stage}}}>

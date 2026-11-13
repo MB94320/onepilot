@@ -27,7 +27,7 @@ import PageHelp from "@/components/ui/PageHelp";
 import {formatAssistantMeasuredSuccessRate,getDocumentToolsCopy, type DocumentToolsMode} from '@/components/platform/documentToolsCopy';
 import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import {requestDocumentExportAuthority,requestDocumentReadAuthority,exportDeniedMessage} from '@/lib/p6-ui/exportAuthorization';
-import {P6KpiGrid,P6Button,P6Drawer,P6PropertyGrid,P6FilterBar,P6EmptyState,P6PageShell,P6PageHeader} from '@/components/p6/P6Primitives';
+import {P6KpiGrid,P6Button,P6CoverageNotice,P6Drawer,P6PropertyGrid,P6FilterBar,P6EmptyState,P6PageShell,P6PageHeader} from '@/components/p6/P6Primitives';
 import {P6WorkflowSelector} from '@/components/p6/P6LocalSectionSelect';
 import {P6ChartGrid} from '@/components/p6/P6ChartGrid';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
@@ -322,7 +322,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    }finally{setDownloading(false);}
   }}><Download className="h-4 w-4" aria-hidden />{downloading?detailCopy.checkingDownload:copy.actions.download}</P6Button>
   {downloadError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{downloadError}</p>}
- </div> : <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-bold text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">{detailCopy.missingMaster}</p>}</>}</div></P6Drawer>}
+ </div> : <P6CoverageNotice title={detailCopy.physicalFile} tone="warning">{detailCopy.missingMaster}</P6CoverageNotice>}</>}</div></P6Drawer>}
     </>}
   </P6PageShell></P6ExportPolicyProvider>;
 }
