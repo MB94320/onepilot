@@ -7,16 +7,19 @@ import {P6Button,P6Drawer,P6EmptyState,P6PropertyGrid,P6SectionCard} from '@/com
 import {P6SearchableSelect} from '@/components/p6/P6SearchableSelect';
 import {P6RecordStatusBadge,P6SemanticBadge} from '@/components/p6/P6BusinessBadge';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import ProjectEntityForm from '@/components/projects/ProjectEntityForm';
 import {ProjectDeliverableCreateForm} from '@/components/projects/ProjectDeliverableCreateForm';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {projectFieldOptions} from '@/lib/projects/projectFieldReferences';
+import {projectDeliverablePlanningSource} from '@/lib/projects/projectDetailNavigation';
 
 type Row=Record<string,unknown>;
-type Staffing={canWrite:boolean;people:{id:string;name:string}[];tasks:{id:string;name:string;dueDate:string|null;responsibleId?:string|null}[]};
+type Staffing={project:{id:string};canWrite:boolean;people:{id:string;name:string}[];tasks:{id:string;name:string;dueDate:string|null;responsibleId?:string|null}[]};
 
 /** Quality is a contextual entry point, not another deliverable model or delivery workflow. */
 export function QualityDeliverableContext({orgId,organizationId,projects,row,initialMode,canWrite,onClose,onSaved}:{orgId:string;organizationId:string;projects:{id:string;code:string;name:string}[];row?:Row;initialMode:'view'|'edit'|'create';canWrite:boolean;onClose:()=>void;onSaved:()=>void}){
+ const english=useP6SelectorLanguage()==='EN';
  const [projectId,setProjectId]=useState(String(row?.project_id??''));
  const [mode,setMode]=useState(initialMode);
  const query=useQuery({queryKey:['quality-deliverable-context',orgId,projectId,row?.id],enabled:Boolean(projectId),retry:false,queryFn:async({signal})=>{
@@ -42,10 +45,18 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
  if(mode==='create'&&editable)return <ProjectDeliverableCreateForm orgId={organizationId} projectId={projectId} tasks={data.staffing.tasks.map(t=>({id:t.id,name:t.name,due_date:t.dueDate??undefined,assignee_employee_id:t.responsibleId??undefined}))} milestones={data.milestones} people={data.staffing.people} onClose={onClose} onSaved={onSaved}/>;
  if(mode==='edit'&&editable&&record)return <ProjectEntityForm table="project_deliverables" row={record} organizationId={String(record.organization_id)} projectId={projectId} canSave={editable} onClose={onClose} onSaved={onSaved}/>;
  const label=(field:string)=>String(record?.[field]??'Non renseigné');
+ const planningSource=record?projectDeliverablePlanningSource(orgId,{project_id:record.project_id,task_id:record.task_id},data.staffing):null;
+ const planningCopy=english?{title:'Schedule and source links',planned:'Planned date',replanned:'Rescheduled date',task:'WBS / task',milestone:'Milestone',open:'Open task in Project Planning',notLinked:'No task linked',unavailable:'Linked task unavailable under current permissions',milestoneUnavailable:'Milestone unavailable or not linked'}:{title:'Planning et liens sources',planned:'Date planifiée',replanned:'Date replanifiée',task:'WBS / tâche',milestone:'Jalon',open:'Ouvrir la tâche dans le planning Projet',notLinked:'Aucune tâche liée',unavailable:'Tâche liée indisponible sous les droits courants',milestoneUnavailable:'Jalon indisponible ou non lié'};
+ const dateOptions={locale:english?'en':'fr'} as const;
  return <P6Drawer size="large" expandable title={record?label('name'):'Créer un livrable'} subtitle={record?label('code'):undefined} onClose={onClose} footer={<><P6Button onClick={onClose}>Fermer</P6Button>{record&&<P6Button disabled={!editable} disabledReason="Droits Qualité et édition de ce Projet requis ; les contrôles serveur restent autoritaires." onClick={()=>setMode('edit')}>Modifier</P6Button>}</>}>
   {!editable&&<p className="text-sm">Consultation sous les droits courants. L’écriture requiert les autorisations Qualité et Projet existantes.</p>}
   {record&&<><P6SectionCard title="Identification et pilotage"><P6PropertyGrid items={[{label:'Statut de production',value:<P6RecordStatusBadge status={String(record.status??'')}/>},{label:'Type',value:projectFieldOptions('project_deliverables','deliverable_type')?.find(t=>t.value===record.deliverable_type)?.label??'Valeur historique à requalifier'},{label:'Responsable',value:record.owner_name?label('owner_name'):data.staffing.people.find(p=>p.id===record.owner_employee_id)?.name??'Non affecté'},{label:'Description',value:label('description')}]}/></P6SectionCard>
-  <P6SectionCard title="Planning et liens"><P6PropertyGrid items={[{label:'Date planifiée',value:formatP6Date(record.planned_date as string)},{label:'Date replanifiée',value:formatP6Date(record.replanned_date as string)},{label:'WBS / tâche',value:data.staffing.tasks.find(t=>t.id===record.task_id)?.name??'Lien non renseigné ou non accessible'},{label:'Jalon',value:data.milestones.find(m=>m.id===record.milestone_id)?.name??'Lien non renseigné ou non accessible'}]}/></P6SectionCard>
+  <P6SectionCard title={planningCopy.title}><P6PropertyGrid items={[
+   {label:planningCopy.planned,value:formatP6Date(record.planned_date as string,dateOptions)},
+   {label:planningCopy.replanned,value:formatP6Date(record.replanned_date as string,dateOptions)},
+   {label:planningCopy.task,value:planningSource?.kind==='linked'?planningSource.name:planningSource?.kind==='unavailable'?planningCopy.unavailable:planningCopy.notLinked},
+   {label:planningCopy.milestone,value:data.milestones.find(m=>m.id===record.milestone_id)?.name??planningCopy.milestoneUnavailable},
+  ]}/>{planningSource?.kind==='linked'&&<Link className={`${goldenSecondaryButtonClassName} mt-3`} href={planningSource.href}>{planningCopy.open}</Link>}</P6SectionCard>
   <P6SectionCard title="Critères, contrôles et décision client"><p className="whitespace-pre-wrap text-sm">{label('acceptance_criteria')}</p><P6PropertyGrid items={[{label:'Validation interne',value:<P6SemanticBadge label={internalControlLabel} tone={control?.internalChecksComplete===true?'success':control?.internalChecksComplete===false?'warning':'neutral'}/>},{label:'Transmission constatée',value:formatP6Date(record.actual_delivery_date as string)},{label:'Décision client',value:<P6SemanticBadge label={record.acceptance_decision==='accepted'?'CLIENT_ACCEPTED':record.acceptance_decision==='rejected'?'CLIENT_REJECTED':'Non reçue'}/>},{label:'Date décision client',value:formatP6Date(record.accepted_date as string)},{label:'Décideur client',value:label('approver_name')},{label:'Preuve',value:label('evidence_url')},{label:'Commentaire / réserves',value:label('acceptance_comment')},{label:'Motif de rejet',value:label('rejection_reason')}]}/><p className="mt-3 text-sm">Validation interne, transmission et décision client restent trois étapes distinctes, avec leurs preuves et décisions historisées.</p><Link className={`${goldenSecondaryButtonClassName} mt-3`} href={`/${encodeURIComponent(orgId)}/projects/workflow?section=deliveries`}>Ouvrir les contrôles et décisions canoniques</Link></P6SectionCard></>}
  </P6Drawer>;
 }

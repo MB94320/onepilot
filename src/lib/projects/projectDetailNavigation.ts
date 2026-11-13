@@ -4,8 +4,20 @@ export const projectDetailViews=['cockpit','planning','team','quality','finance'
 export type ProjectDetailView=typeof projectDetailViews[number];
 export const projectQualityRecordTables=['project_risks','project_nonconformities','project_actions'] as const;
 export type ProjectQualityRecordTable=typeof projectQualityRecordTables[number];
+const projectRecordIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function projectPlanningTaskId(value:unknown){
- return typeof value==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)?value.toLowerCase():null;
+ return typeof value==='string'&&projectRecordIdPattern.test(value)?value.toLowerCase():null;
+}
+
+export function projectDeliverablePlanningSource(orgId:string,deliverable:{project_id?:unknown;task_id?:unknown},scope:{project?:{id:string};tasks:readonly {id:string;name:string}[]}){
+ if(deliverable.task_id==null||deliverable.task_id==='')return {kind:'not-linked'} as const;
+ const projectId=typeof deliverable.project_id==='string'&&projectRecordIdPattern.test(deliverable.project_id)?deliverable.project_id.toLowerCase():null;
+ const taskId=projectPlanningTaskId(deliverable.task_id);
+ if(!projectId||projectId!==scope.project?.id||!taskId)return {kind:'unavailable'} as const;
+ const task=scope.tasks.find(candidate=>candidate.id===taskId);
+ if(!task)return {kind:'unavailable'} as const;
+ const search=new URLSearchParams({view:'planning',planningTask:taskId});
+ return {kind:'linked',name:task.name,href:`/${encodeURIComponent(orgId)}/projects/${projectId}?${search}`} as const;
 }
 export function readProjectDetailContext(search:Pick<URLSearchParams,'get'>,fallback:ProjectDetailView='cockpit'){
  const requested=search.get('view');
