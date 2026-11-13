@@ -64,8 +64,9 @@ test('clôture NC interdit Done sans efficacité / preuve',()=>{
  d.team=[{employeeId:a,role:'leader'}];d.capitalization='Capitalisation QA';d.effectiveness={expected:'Pas de récidive simulée',criterion:'Deux contrôles QA',reviewDate:'2026-10-13',verifierId:b,result:'Deux contrôles simulés conformes',effective:true,comment:'Pas de validation industrielle réelle'};
  const row={eight_d:d,five_whys:{version:1,nodes:[{...node(c),validated:true,evidence:'preuve QA'}]}};
  const action={action_category:'corrective',status:'done',effectiveness_status:'pending',proof_reference:'preuve QA'};
- assert.ok(qualityClosureFailures(row,[action]).length>0);assert.deepEqual(qualityClosureFailures(row,[{...action,effectiveness_status:'effective'}]),[]);
- d.effectiveness.effective=false;assert.ok(qualityClosureFailures(row,[{...action,effectiveness_status:'effective'}]).length>0);
+ const verified={...action,status:'closed',closure_validated:true,effectiveness_status:'effective',effectiveness_review_date:'2026-10-13',actual_result:'Deux contrôles conformes'};
+ assert.ok(qualityClosureFailures(row,[action]).length>0);assert.deepEqual(qualityClosureFailures(row,[verified]),[]);
+ d.effectiveness.effective=false;assert.ok(qualityClosureFailures(row,[verified]).length>0);
 });
 test('scope et attribution restent hors patch utilisateur',()=>{
  assert.throws(()=>parseQualityPatch('project_actions',{organization_id:a}),/FIELD_DENIED/);assert.throws(()=>parseQualityPatch('project_actions',{closure_validated_by:a}),/FIELD_DENIED/);

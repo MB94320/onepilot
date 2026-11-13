@@ -1,21 +1,28 @@
 type Row=Record<string,unknown>;
 
 const terminalActionStatuses=new Set(['done','completed','closed']);
-const governedActionSources=new Set(['risk','nonconformity','audit','capa','gate','review','requirement','project']);
+const governedActionSources=new Set(['risk','nonconformity','audit','audit_response','capa','gate','review','requirement','project']);
+const linkedActionSources=new Set(['gate','review','requirement','project']);
+const correctiveActionTypes=new Set(['corrective','recurrence_prevention']);
+
+export type QualityActionWorkflowFailure='proof_required'|'effectiveness_required';
+
+function nonEmptyText(value:unknown){return typeof value==='string'&&value.trim()?value.trim():'';}
 
 /** Mirrors the local, user-visible preconditions enforced by the canonical
  * Quality command. The server remains authoritative for permissions, scope,
  * concurrency and closure signatures. */
-export function qualityActionWorkflowFailures(row:Row){
- const failures:string[]=[];
+export function qualityActionWorkflowFailures(row:Row):QualityActionWorkflowFailure[]{
+ const failures:QualityActionWorkflowFailure[]=[];
  const status=String(row.status??'');
- const sourceType=String(row.source_entity_type??row.origin_type??'manual');
- const sourceId=row.source_entity_id??row.origin_id;
- const governed=governedActionSources.has(sourceType)&&(sourceType!=='gate'&&sourceType!=='review'&&sourceType!=='requirement'&&sourceType!=='project'||Boolean(sourceId));
- const proof=String(row.proof_reference??'').trim()||String(row.evidence_url??'').trim();
- if(terminalActionStatuses.has(status)&&governed&&!proof)failures.push('Ajoutez une preuve avant de terminer l’action liée.');
- if(status==='closed'&&sourceType==='nonconformity'&&['corrective','recurrence_prevention'].includes(String(row.action_category))){
-  if(row.effectiveness_status!=='effective'||!String(row.effectiveness_review_date??'').match(/^\d{4}-\d{2}-\d{2}$/)||!String(row.actual_result??'').trim())failures.push('Vérifiez l’efficacité, sa date et le résultat obtenu avant la clôture corrective.');
+ const sourceType=nonEmptyText(row.source_entity_type)||nonEmptyText(row.origin_type)||'manual';
+ const sourceId=nonEmptyText(row.source_entity_id)||nonEmptyText(row.origin_id);
+ const governed=governedActionSources.has(sourceType)&&(!linkedActionSources.has(sourceType)||Boolean(sourceId));
+ const proof=nonEmptyText(row.proof_reference)||nonEmptyText(row.evidence_url);
+ if(terminalActionStatuses.has(status)&&governed&&!proof)failures.push('proof_required');
+ const actionType=nonEmptyText(row.action_category)||nonEmptyText(row.action_type);
+ if(status==='closed'&&['nonconformity','audit_response'].includes(sourceType)&&correctiveActionTypes.has(actionType)){
+  if(row.effectiveness_status!=='effective'||!nonEmptyText(row.effectiveness_review_date).match(/^\d{4}-\d{2}-\d{2}$/)||!nonEmptyText(row.actual_result))failures.push('effectiveness_required');
  }
  return failures;
 }

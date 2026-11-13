@@ -101,9 +101,9 @@ export function qualityClosureFailures(row:Record<string,unknown>,actions:Record
   if(efficacy.effective!==true||!efficacy.expected.trim()||!efficacy.criterion.trim()||!efficacy.result.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(efficacy.reviewDate)||!efficacy.verifierId||!eightD.steps.d6.evidence.trim())failures.push('L’efficacité doit être vérifiée, datée et attribuée.');
   if(!eightD.capitalization.trim())failures.push('La capitalisation est requise.');
  }
- const corrective=actions.filter(action=>['corrective','recurrence_prevention'].includes(String(action.action_category??action.action_type))&&!action.archived_at);
+ const corrective=actions.filter(action=>['corrective','recurrence_prevention'].includes(String(action.action_category??'').trim()||String(action.action_type??'').trim())&&!action.archived_at);
  if(!corrective.length)failures.push('Une action corrective canonique est requise.');
- if(corrective.some(action=>!['done','completed','closed'].includes(String(action.status))||action.effectiveness_status!=='effective'||!(String(action.proof_reference??'').trim()||String(action.evidence_url??'').trim())))failures.push('Les corrections doivent être terminées, prouvées et efficaces.');
+ if(corrective.some(action=>action.status!=='closed'||action.closure_validated!==true||action.effectiveness_status!=='effective'||!/^\d{4}-\d{2}-\d{2}$/.test(String(action.effectiveness_review_date??''))||!String(action.actual_result??'').trim()||!(String(action.proof_reference??'').trim()||String(action.evidence_url??'').trim())))failures.push('Les corrections doivent être clôturées, validées, prouvées et efficaces.');
  return failures;
 }
 export function isQualityRecordTable(value:unknown):value is QualityRecordTable{return qualityRecordTables.includes(value as QualityRecordTable);}
