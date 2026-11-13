@@ -48,7 +48,7 @@ import {measuredIndex,measuredVariance,measuredNumber,assessedHealthStatus} from
 import { financialMarginRate } from '@/lib/business/financialMargin';
 import {projectStaffingHref} from '@/lib/business/projectStaffingNavigation';
 import {p6SumMeasuredNumbers} from '@/lib/p6-ui/formatters';
-import { isQualityRecordTable, canonicalNcProjection, qualityLinkedActions, actionBlocksCloseout } from "@/lib/business/qualityRecords";
+import { isQualityRecordTable, canonicalNcProjection, qualityLinkedActions, actionBlocksCloseout, type QualityRecordTable } from "@/lib/business/qualityRecords";
 import { P6RecordStatusBadge as HrStatusBadge,P6GovernedBadge } from "@/components/p6/P6BusinessBadge";
 import { P6DataTable } from "@/components/p6/P6DataTable";
 import {
@@ -400,10 +400,11 @@ export function ProjectTable({
   columns,
   rows,
   right,
-  onEdit, onArchive, onRestore,
+  onView, onEdit, onArchive, onRestore,
   suppressExtraction = false,
 }: {
   suppressExtraction?: boolean;
+  onView?: (row: AnyRow) => void;
   onEdit?: (row: AnyRow) => void;
   onArchive?: (row: AnyRow) => void;
   onRestore?: (row: AnyRow) => void;
@@ -491,9 +492,9 @@ export function ProjectTable({
         exportConfig={{ fileName: `onepilot_${title || "detail_projet"}`, sheetName: title || "Détail projet" }}
         filtersActive={hasColumnFilters}
         onResetFilters={() => setColumnFilters({})}
-        onSelect={setSelected}
-        selectedId={selected?.id}
-        actions={(row) => <ActionMenu label={title || "Détail"} onView={() => setSelected(row)} archived={Boolean(row.archived_at)} onEdit={onEdit ? () => onEdit(row) : undefined} onArchive={onArchive ? () => onArchive(row) : undefined} onReactivate={onRestore ? () => onRestore(row) : undefined} />}
+        onSelect={row => onView ? onView(row) : setSelected(row)}
+        selectedId={onView ? undefined : selected?.id}
+        actions={(row) => <ActionMenu label={title || "Détail"} onView={() => onView ? onView(row) : setSelected(row)} archived={Boolean(row.archived_at)} onEdit={onEdit ? () => onEdit(row) : undefined} onArchive={onArchive ? () => onArchive(row) : undefined} onReactivate={onRestore ? () => onRestore(row) : undefined} />}
       />
       {selected && (
         <GoldenDrawer
@@ -923,6 +924,7 @@ export default function ProjectDetailPage({
   const [skillsEditing, setSkillsEditing] = useState(false);
   const [deliverableCreating,setDeliverableCreating] = useState(false);
   const [entityEditing, setEntityEditing] = useState<{ table: ProjectEditableTable; row: AnyRow } | null>(null);
+  const [qualityViewing,setQualityViewing]=useState<{table:QualityRecordTable;row:AnyRow}|null>(null);
   const {skillChapter,skillSubchapter,skillResource,skillLevel,skillImportance}=context;
   const scopeSearch=context.search,scopeStatus=context.status,scopeStart=context.from,scopeEnd=context.to;
   const setSkillChapter=(value:string)=>replaceContext({skillChapter:value});
@@ -1248,7 +1250,7 @@ export default function ProjectDetailPage({
     }
     void query.refetch();
   }
-  const hasOpenForm = skillsEditing || Boolean(canManage && (
+  const hasOpenForm = skillsEditing || Boolean(qualityViewing) || Boolean(canManage && (
     entityEditing || satisfactionEditing || taskEditing || (tab === "quality" && deliverableCreating)
   ));
   return (
@@ -1296,6 +1298,7 @@ export default function ProjectDetailPage({
            )}
         />,
         form: hasOpenForm && <>
+          {qualityViewing&&<CanonicalQualityRecordForm key={`view-${qualityViewing.table}-${String(qualityViewing.row.id)}`} initialMode="view" table={qualityViewing.table} row={qualityViewing.row} orgId={orgId} projectId={id} onClose={()=>setQualityViewing(null)} onSaved={()=>void query.refetch()}/>}
           {canManage && entityEditing && (isQualityRecordTable(entityEditing.table) ? <CanonicalQualityRecordForm key={String(entityEditing.row.id??entityEditing.table)} table={entityEditing.table} row={entityEditing.row} orgId={orgId} projectId={id} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} /> : <ProjectEntityForm table={entityEditing.table} row={entityEditing.row} organizationId={data.organization.id} projectId={id} canSave={canManage} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} />)}
           {canManage && satisfactionEditing && <SatisfactionForm organizationId={data.organization.id} projects={[project]} row={satisfactionEditing} onClose={()=>setSatisfactionEditing(null)} onSaved={()=>void query.refetch()} />}
           {canManage && taskEditing && (
@@ -1959,6 +1962,7 @@ export default function ProjectDetailPage({
             />
             <ProjectTable
               title="Registre des risques"
+              onView={row=>setQualityViewing({table:'project_risks',row})}
               right={canManage?<P6Button onClick={()=>setEntityEditing({table:'project_risks',row:{}})}>Créer un risque</P6Button>:undefined}
               onEdit={canManage ? row=>setEntityEditing({table:"project_risks",row}) : undefined}
               onArchive={canArchive ? row=>void archiveEntity("project_risks",row,true) : undefined}
@@ -2030,6 +2034,7 @@ export default function ProjectDetailPage({
             />
             <ProjectTable
               title="Non-conformités et actions correctives"
+              onView={row=>setQualityViewing({table:'project_nonconformities',row})}
               right={canManage?<P6Button onClick={()=>setEntityEditing({table:'project_nonconformities',row:{}})}>Créer une NC</P6Button>:undefined}
               onEdit={canManage ? row=>setEntityEditing({table:"project_nonconformities",row}) : undefined}
               onArchive={canArchive ? row=>void archiveEntity("project_nonconformities",row,true) : undefined}
@@ -2074,6 +2079,7 @@ export default function ProjectDetailPage({
             />
             <ProjectTable
               title="Qualité et efficacité"
+              onView={row=>setQualityViewing({table:'project_actions',row})}
               right={canManage?<P6Button onClick={()=>setEntityEditing({table:'project_actions',row:{}})}>Créer une action</P6Button>:undefined}
               onEdit={canManage ? row=>setEntityEditing({table:"project_actions",row}) : undefined}
               onArchive={canArchive ? row=>void archiveEntity("project_actions",row,true) : undefined}
