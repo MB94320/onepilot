@@ -6,8 +6,17 @@ import {staffingAssignmentCopy,staffingAssignmentError} from '../../src/lib/hr/s
 const source=readFileSync('src/components/hr/ResourceStaffingAssignments.tsx','utf8');
 
 test('assignment workflow reads the need status and offers only actionable needs for the selected project',()=>{
- assert.match(source,/select\('id,title,project_id,staffing_status'\)/);
+ assert.match(source,/select\('id,title,project_id,staffing_status,start_date,end_date'\)/);
  assert.match(source,/n\.project_id===form\.project&&\(n\.id===row\?\.staffing_need_id\|\|\['open','partially_staffed'\]\.includes\(n\.staffing_status\)\)/);
+});
+
+test('a linked need provides initial dates and a saved assignment reopens its authorized detail',()=>{
+ assert.match(source,/need\.id===initialNeedId&&need\.project_id===initialProjectId/);
+ assert.match(source,/start:row\?\.start_date\?\?initialNeed\?\.start_date/);
+ assert.match(source,/end:row\?\.end_date\?\?initialNeed\?\.end_date/);
+ assert.match(source,/await onSaved\(result\.data\[0\]\.id\)/);
+ assert.match(source,/!refreshed\.isError&&refreshed\.data\?\.rows\.find\(row=>row\.id===id\)/);
+ assert.match(source,/readOnly&&detailCapacityHref&&<Link href=\{detailCapacityHref\}/);
 });
 
 test('changing project cannot retain a staffing need from another project',()=>{

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {staffingNeedHref,staffingRecordId,staffingRecordUnavailable,staffingScopeSelection,staffingViewSelection,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
+import {staffingAssignmentCapacityHref,staffingCapacityReturnHref,staffingNeedHref,staffingRecordId,staffingRecordUnavailable,staffingScopeSelection,staffingViewSelection,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
 
 const id='7414c12d-a00e-4450-821f-7f09455b868e';
 const projectId='02d20988-fdcc-457a-9b75-7a564d143ce9';
@@ -52,17 +52,37 @@ test('scoped assignments require a canonical need visible in the same project',(
 });
 
 test('switching to the needs view restores the contextual need and closes the assignment',()=>{
- assert.deepEqual(staffingViewSelection('assignments','needs',id),{staffingNeedId:id,staffingNeedScope:'',staffingAssignmentId:''});
- assert.deepEqual(staffingViewSelection('assignments','employees',id),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''});
- assert.deepEqual(staffingViewSelection('assignments','needs','not-an-id'),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''});
+ assert.deepEqual(staffingViewSelection('assignments','needs',id),{staffingNeedId:id,staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:''});
+ assert.deepEqual(staffingViewSelection('assignments','employees',id),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:''});
+ assert.deepEqual(staffingViewSelection('assignments','needs','not-an-id'),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:''});
  assert.deepEqual(staffingViewSelection('assignments','assignments',id),{});
 });
 
 test('a different project invalidates all records while a different employee clears only the assignment',()=>{
  const current={projectId,employeeId:'all'};
- assert.deepEqual(staffingScopeSelection(current,{...current,projectId:'all'}),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''});
- assert.deepEqual(staffingScopeSelection(current,{...current,employeeId:id}),{staffingAssignmentId:''});
+ assert.deepEqual(staffingScopeSelection(current,{...current,projectId:'all'}),{staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:''});
+ assert.deepEqual(staffingScopeSelection(current,{...current,employeeId:id}),{staffingAssignmentId:'',capacityAssignmentId:''});
  assert.deepEqual(staffingScopeSelection(current,current),{});
+});
+
+test('assignment detail links to the exact resource and assignment dates and restores only that visible detail',()=>{
+ const employee='7105d9c8-e226-49ec-93c4-2e75625d7512';
+ const assignment={id,project_id:projectId,employee_id:employee,start_date:'2026-11-03',end_date:'2026-12-01'};
+ const original=new URLSearchParams({staffingNeedScope:id,charge_site:'Lyon',charge_search:'another employee',charge_offset:'3'});
+ const capacity=new URL(staffingAssignmentCapacityHref('nexa',assignment,original)!,'http://localhost');
+ assert.equal(capacity.pathname,'/nexa/rh/charge');
+ assert.deepEqual(Object.fromEntries(capacity.searchParams),{
+   charge_view:'employees',projectId,charge_resource:employee,charge_period:'custom',
+   charge_from:'2026-11-03',charge_to:'2026-12-01',charge_offset:'0',charge_scale:'week',capacityAssignmentId:id,
+ });
+ const detail=new URL(staffingCapacityReturnHref('nexa',assignment,capacity.searchParams)!,'http://localhost');
+ assert.equal(detail.searchParams.get('staffingAssignmentId'),id);
+ assert.equal(detail.searchParams.get('charge_view'),'assignments');
+ assert.equal(detail.searchParams.has('capacityAssignmentId'),false);
+ capacity.searchParams.set('charge_resource',id);
+ assert.equal(staffingCapacityReturnHref('nexa',assignment,capacity.searchParams),null);
+ assert.equal(staffingAssignmentCapacityHref('nexa',{...assignment,end_date:'2026-11-31'},original),null);
+ assert.equal(staffingAssignmentCapacityHref('nexa',{...assignment,end_date:'2030-11-01'},original),null);
 });
 
 test('the mounted staffing need register restores and clears its tenant-scoped record',()=>{

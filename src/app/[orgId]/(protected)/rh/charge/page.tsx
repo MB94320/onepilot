@@ -46,10 +46,10 @@ import {
   type ExportColumn,
 } from "@/components/hr/ResourceDataExportMenu";
 import {ResourceDataTable} from "@/components/hr/ResourceDataTable";
-import {P6Drawer,P6Button,P6SemanticBadge,P6FilterBar,P6PageShell} from "@/components/p6/P6Primitives";
+import {P6Drawer,P6Button,P6SemanticBadge,P6FilterBar,P6PageHeader,P6PageShell} from "@/components/p6/P6Primitives";
 import {projectStatusSemantic} from "@/lib/projects/projectSemantics";
-import PageHeader from "@/components/ui/PageHeader";
-import PageTutorial from "@/components/ui/PageTutorial";
+import PageHelp from "@/components/ui/PageHelp";
+import {staffingWorkflowHelp} from '@/lib/hr/staffingNeedCopy';
 
 import {resourceActualLoad,resourceAssignedLoad,resourceWorkload,resourceCapacity} from '@/lib/projects/resourceWorkloadEngine';
 import {resourceWorkloadUnitLabels,type ResourceWorkloadUnit} from '@/lib/hr/resourceWorkloadUnits';
@@ -57,7 +57,9 @@ import {resourceComparableWorkload} from '@/lib/hr/resourceComparableWorkload';
 import {resourceAnalysisPeriod,resourceMoveCustomPeriod,resourcePeriodModes,type ResourcePeriodMode} from '@/lib/hr/resourceAnalysisPeriod';
 import {ResourceChartCard} from '@/components/hr/ResourceChartCard';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
-import {staffingScopeSelection,staffingViewSelection} from '@/lib/hr/staffingRecordNavigation';
+import {staffingCapacityReturnHref,staffingRecordId,staffingScopeSelection,staffingViewSelection} from '@/lib/hr/staffingRecordNavigation';
+import {useSearchParams} from 'next/navigation';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import { addDays } from "@/lib/projects/resourceWorkloadEngine";
 
 
@@ -204,7 +206,7 @@ const initialFilters: ScopeFilters = {
   granularity: "week",
 };
 
-const chargeWorkspaceDefaults={...initialFilters,tab:'overview',projectView:'table',offset:'0',periodMode:'legacy',periodFrom:'',periodTo:'',unit:'hours',staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''};
+const chargeWorkspaceDefaults={...initialFilters,tab:'overview',projectView:'table',offset:'0',periodMode:'legacy',periodFrom:'',periodTo:'',unit:'hours',staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:''};
 const chargeWorkspaceAliases={capacityState:'charge_capacity_source',search:'charge_search',clientId:'charge_client',projectId:'projectId',employeeId:'charge_resource',projectStatus:'charge_status',site:'charge_site',department:'charge_department',periodWeeks:'charge_horizon',granularity:'charge_scale',tab:'charge_view',projectView:'charge_project_view',offset:'charge_offset',periodMode:'charge_period',periodFrom:'charge_from',periodTo:'charge_to',unit:'charge_unit'};
 
 const selectClassName = goldenDatasetSelectClassName;
@@ -909,6 +911,10 @@ export default function StaffingCapacityPage({
   searchParams: Promise<{projectId?:string}>;
 }) {
   const { orgId } = use(params);
+  const searchParams=useSearchParams();
+  const language=useP6SelectorLanguage();
+  const english=language==='EN';
+  const staffingTitle=english?'Staffing and capacity':'Staffing & capacité';
   const [consolidatedOpen,setConsolidatedOpen]=useState(false);
   const [workloadExpanded,setWorkloadExpanded]=useState(false);
   const [workspace,setWorkspace]=useWorkspaceQuery(chargeWorkspaceDefaults,chargeWorkspaceAliases);
@@ -953,6 +959,11 @@ export default function StaffingCapacityPage({
     queryFn: () => loadStaffingData(orgId,resourceFrom&&resourceTo?{from:resourceFrom,to:resourceTo}:undefined),
     enabled: Boolean(orgId),
   });
+  const capacityAssignmentId=activeTab==='employees'?staffingRecordId(workspace.capacityAssignmentId):null;
+  const capacityAssignment=capacityAssignmentId?data?.assignments.find(row=>staffingRecordId(row.id)===capacityAssignmentId):undefined;
+  const assignmentReturnHref=capacityAssignment&&periodOffset===0
+    ?staffingCapacityReturnHref(orgId,capacityAssignment,new URLSearchParams(searchParams.toString())):null;
+  const assignedCapacityEmployeeId=assignmentReturnHref?capacityAssignment?.employee_id:undefined;
 
   const filteredProjects = useMemo(() => {
     if (!data) {
@@ -1031,7 +1042,7 @@ export default function StaffingCapacityPage({
   const projectScope=useMemo(()=>data&&resourceFrom&&resourceTo&&(filters.projectId!=='all'||filters.clientId!=='all'||filters.projectStatus!=='all')?resourceProjectWorkloadScope({projectIds:[...filteredProjectIds],startDate:resourceFrom,endDate:resourceTo,measurementDate:analysisToday,people:data.resourcePeople,sources:data.capacitySources,assignments:data.assignments,timeEntries:data.timeEntries,taskPlans:data.taskPlans}):null,[data,resourceFrom,resourceTo,filters.projectId,filters.clientId,filters.projectStatus,filteredProjectIds,analysisToday]);
   const scopedEntries=useMemo(()=>projectScope?.entries??data?.timeEntries??[],[projectScope,data]);
   const scopedTaskPlans=projectScope?.taskPlans??data?.taskPlans;
-  const filteredEmployeeIds=useMemo(()=>{const ids=new Set(projectScope?projectScope.people.map(person=>person.id):data?.employeeOverview.map(person=>person.employee_id)??[]);return filters.employeeId==='all'?ids:new Set(ids.has(filters.employeeId)?[filters.employeeId]:[]);},[data,projectScope,filters.employeeId]);
+  const filteredEmployeeIds=useMemo(()=>{const ids=new Set(projectScope?projectScope.people.map(person=>person.id):data?.employeeOverview.map(person=>person.employee_id)??[]);if(assignedCapacityEmployeeId)ids.add(assignedCapacityEmployeeId);return filters.employeeId==='all'?ids:new Set(ids.has(filters.employeeId)?[filters.employeeId]:[]);},[data,projectScope,filters.employeeId,assignedCapacityEmployeeId]);
 
   const filteredEmployees = useMemo(() => {
     if (!data) {
@@ -1304,11 +1315,7 @@ export default function StaffingCapacityPage({
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <PageHeader
-          title="Staffing & capacité"
-          subtitle="Chargement du plan de charge, des ressources, des projets et des recommandations."
-          flush
-        />
+        <P6PageHeader title={staffingTitle} />
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {Array.from({ length: 4 }).map((_, index) => (
@@ -1323,7 +1330,7 @@ export default function StaffingCapacityPage({
           <div className="text-center">
             <Loader2 className="mx-auto h-7 w-7 animate-spin text-indigo-600" />
             <p className="mt-3 text-sm font-bold text-slate-700 dark:text-slate-300">
-              Chargement du staffing...
+              {english?'Loading staffing…':'Chargement du staffing…'}
             </p>
           </div>
         </div>
@@ -1334,17 +1341,11 @@ export default function StaffingCapacityPage({
   if (error || !data) {
     return (
       <div className="space-y-6">
-        <PageHeader
-          title="Staffing & capacité"
-          subtitle="Plan de charge, capacité, compétences et arbitrages."
-          flush
-        />
+        <P6PageHeader title={staffingTitle} />
 
         <div className="rounded-2xl border border-red-200 bg-red-50 p-5 dark:border-red-900/60 dark:bg-red-950/30">
           <p className="text-sm font-bold text-red-700 dark:text-red-300">
-            {error instanceof Error
-              ? error.message
-              : "Une erreur inconnue est survenue."}
+            {english?'Could not load the staffing sources for this organisation.':'Les sources Staffing n’ont pas pu être chargées pour cette organisation.'}
           </p>
         </div>
       </div>
@@ -1353,91 +1354,13 @@ export default function StaffingCapacityPage({
 
   return (
     <P6PageShell composition={{
-      header: <PageHeader
-        title="Staffing & capacité"
-        subtitle={`Plan de charge, disponibilité, compétences, coûts, prix et arbitrages de ${data.organization.name}.`}
-        flush
-        helpAction={<> <PageTutorial
-        compact
-        title="Piloter la capacité, la charge et les arbitrages"
-        description="Cette page relie les ressources RH, les projets, les besoins de staffing, les compétences, les coûts et la performance. Elle sert à décider qui affecter, quand, sur quel projet et avec quel impact marge / capacité."
-        objectives={[
-          "Visualiser le plan de charge par semaine avec charge prévisionnelle, réel validé et capacité disponible.",
-          "Identifier les surcharges, sous-charges, besoins non staffés et arbitrages prioritaires.",
-          "Comparer les ressources selon site, service, métier, disponibilité, compétences et coût chargé.",
-          "Donner au directeur projet, RH, commercial et DAF une vision commune avant décision.",
-          "Conserver les écarts prévu/réel pour argumenter les décalages clients et les pics de charge subis.",
-        ]}
-        steps={[
-          {
-            title: "Définir le périmètre",
-            description:
-              "Filtre par client, projet, ressource, statut, site, service et horizon de charge.",
-          },
-          {
-            title: "Créer un besoin ou affecter une ressource",
-            description: "Depuis Synthèse & charge ou Besoins, utilisez Nouveau besoin pour définir le projet, les dates, les heures et les exigences. Depuis Synthèse & charge ou Affectations, Nouvelle affectation relie le projet à une ressource et indique la charge et l’allocation. Consultez les conflits avant d’enregistrer. Une action indisponible indique le droit ou la référence à vérifier.",
-          },
-          {
-            title: "Analyser le plan de charge",
-            description:
-              "Consultez la légende pour distinguer les barres de charge prévisionnelle et affectée, les courbes de capacité et le temps approuvé. Les hachures signalent les écarts comparables.",
-          },
-          {
-            title: "Naviguer dans le temps",
-            description:
-              "Les flèches déplacent la fenêtre d’analyse d’une semaine ; le bouton central recentre sur aujourd’hui.",
-          },
-          {
-            title: "Lire les tableaux",
-            description:
-              "Ressources & capacité détaille les disponibilités par personne. Couverture projets présente les besoins et les affectations par projet.",
-          },
-          {
-            title: "Lire les mesures et l’historique",
-            description: "Les cartes de capacité, d’occupation et de surcharge affichent les couples ressource × période calculables. L’écart affecté/réel compare uniquement les couples connus jusqu’à aujourd’hui. Couverture projets utilise les périodes complètes des besoins. Historique RH consulte les événements serveur de Staffing.",
-          },
-          {
-            title: "Exploiter les recommandations",
-            description:
-              "L’onglet Compétences combine matching compétences, besoin projet et coût chargé.",
-          },
-        ]}
-        analyses={[
-          {
-            title: "Plan de charge",
-            description:
-              "Le graphique distingue la charge planifiée des tâches Projet, les affectations et le Temps approuvé. Les cartes cumulent des heures sur l’horizon. Le graphique présente les mesures par période dans l’unité sélectionnée. Les ETP de périodes différentes ne s’additionnent pas.",
-          },
-          {
-            title: "Couverture staffing",
-            description:
-              "Heures affectées divisées par heures demandées sur les besoins projet.",
-          },
-          {
-            title: "Écart affecté / réel",
-            description:
-              "Heures affectées moins heures approuvées, sur les mêmes ressources et périodes jusqu’à aujourd’hui. Consultez la couverture avant de conclure à une dérive.",
-          },
-          {
-            title: "Matching compétences",
-            description:
-              "Comparaison entre compétences requises par le besoin et compétences validées du collaborateur.",
-          },
-        ]}
-        recommendations={[
-          "Arbitrer en priorité les projets critiques avec reste à staffer élevé.",
-          "Comparer la charge affectée à la capacité nette sur les mêmes couples ressource × période. En filtre Projet, la surcharge et la disponibilité tiennent compte de tous les engagements.",
-          "Utiliser les sous-charges pour renforcer les projets actifs avant de recruter.",
-          "Croiser compétence, disponibilité et coût chargé avant d’affecter un profil.",
-          "Exemple : dans Besoins, filtrez sur un projet actif, puis comparez sa demande et ses affectations dans Couverture projets.",
-          "Si la capacité nette ou les compétences restent indisponibles, vérifiez les sources signalées. Une valeur inconnue ne compte pas comme zéro.",
-          "La création et la modification de besoins dépendent des droits et de la disponibilité des références canoniques.",
-        ]}
-      /> </>} primaryAction={activeTab==="overview"&&resourceCapabilities.canWrite&&<P6Button variant="primary" onClick={()=>requestCreate("assignments")}><Plus aria-hidden className="h-4 w-4"/>Nouvelle affectation</P6Button>} actions={<>
-<P6Button onClick={()=>setConsolidatedOpen(true)}>Données consolidées</P6Button>
+      header: <P6PageHeader title={staffingTitle}
+        description={english?`Workload, capacity and staffing decisions for ${data.organization.name}.`:`Plan de charge, capacité et arbitrages pour ${data.organization.name}.`}
+        helpAction={<PageHelp title={staffingTitle} content={staffingWorkflowHelp(language)}/>}
+        primaryAction={activeTab==="overview"&&resourceCapabilities.canWrite&&<P6Button variant="primary" onClick={()=>requestCreate("assignments")}><Plus aria-hidden className="h-4 w-4"/>{english?'New assignment':'Nouvelle affectation'}</P6Button>} actions={<>
+<P6Button onClick={()=>setConsolidatedOpen(true)}>{english?'Consolidated data':'Données consolidées'}</P6Button>
 {(activeTab==="overview"||activeTab==="needs"||activeTab==="assignments")&&<ResourceHistoryAction organizationId={data.organization.id} employeeId={activeTab==="assignments"&&filters.employeeId!=="all"?filters.employeeId:undefined} entityTypes={activeTab==="needs"?["staffing_need","staffing_need_skill"]:activeTab==="assignments"?["assignment"]:["staffing_need","staffing_need_skill","assignment"]} subtitle="Événements de Staffing accessibles dans l’organisation."/>}
-{activeTab==="overview"&&resourceCapabilities.canWrite&&<P6Button onClick={()=>requestCreate("needs")}><Plus aria-hidden className="h-4 w-4"/>Nouveau besoin</P6Button>}
+{activeTab==="overview"&&resourceCapabilities.canWrite&&<P6Button onClick={()=>requestCreate("needs")}><Plus aria-hidden className="h-4 w-4"/>{english?'New staffing need':'Nouveau besoin'}</P6Button>}
 </>}
       />,
       kpis: <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -1487,7 +1410,15 @@ export default function StaffingCapacityPage({
         resultCount={filteredProjectOverview.length + filteredEmployees.length}
         totalCount={data.projectOverview.length + data.employeeOverview.length}
       />,
-      selector: <P6WorkflowSelector<StaffingTab> label="Espace Staffing" value={activeTab} onChange={setActiveTab} items={[{key:"overview",label:"Synthèse & charge"},{key:"needs",label:"Besoins"},{key:"assignments",label:"Affectations"},{key:"employees",label:"Ressources & capacité"},{key:"projects",label:"Couverture projets"},{key:"skills",label:"Compétences & candidats"},{key:"alerts",label:"Alertes"}]}/>,
+      selector: <P6WorkflowSelector<StaffingTab> label={english?"Staffing workspace":"Espace Staffing"} value={activeTab} onChange={setActiveTab} items={[
+        {key:"overview",label:english?"Overview and workload":"Synthèse & charge"},
+        {key:"needs",label:english?"Staffing needs":"Besoins"},
+        {key:"assignments",label:english?"Assignments":"Affectations"},
+        {key:"employees",label:english?"Resources and capacity":"Ressources & capacité"},
+        {key:"projects",label:english?"Project coverage":"Couverture projets"},
+        {key:"skills",label:english?"Skills and candidates":"Compétences & candidats"},
+        {key:"alerts",label:english?"Alerts":"Alertes"},
+      ]}/>,
     }}>
       {consolidatedOpen&&<P6Drawer title="Staffing · données consolidées" subtitle="Sources Ressources, Projets et compétences ; le périmètre et les unités sont conservés." onClose={()=>setConsolidatedOpen(false)} size="xl" expandable><ResourceDataTable<ExportRow & {id:string}> label="Données consolidées Staffing" rows={exportRows.map((row,index)=>({...row,id:row.type+'-'+index}))} columns={exportColumns.map(column=>({...column,value:row=>{const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:`staffing_capacite_${data.organization.slug}`,sheetName:"Staffing capacité",columns:exportColumns}} contextKey="rh-staffing-consolidated"/></P6Drawer>}
 
@@ -1551,7 +1482,7 @@ export default function StaffingCapacityPage({
       )}
 
       {activeTab === "employees" && (
-        <ResourceCapacityPanel rows={workforceRows} from={resourceFrom} to={resourceTo} organizationReference={data.organization.slug??data.organization.id}/>
+        <ResourceCapacityPanel rows={workforceRows} from={resourceFrom} to={resourceTo} organizationReference={data.organization.slug??data.organization.id} assignmentReturnHref={assignmentReturnHref}/>
       )}
 
       {activeTab === "projects" && <ProjectTable projects={filteredProjectOverview} resourcesByProjectId={resourcesByProjectId}/>}

@@ -18,12 +18,12 @@ import {staffingAssignmentCopy,staffingAssignmentError} from '@/lib/hr/staffingA
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
-import {staffingNeedHref,staffingRecordId,staffingRecordUnavailable,visibleStaffingNeed} from '@/lib/hr/staffingRecordNavigation';
+import {staffingAssignmentCapacityHref,staffingNeedHref,staffingRecordId,staffingRecordUnavailable,visibleStaffingNeed} from '@/lib/hr/staffingRecordNavigation';
 
 type Person={id:string;full_name:string;employee_number:string;is_active:boolean;employment_status:string};
 type Project={id:string;name:string;code:string};
 type Role={id:string;name:string};
-type Need={id:string;title:string;project_id:string;staffing_status:string};
+type Need={id:string;title:string;project_id:string;staffing_status:string;start_date:string;end_date:string};
 type Assignment={id:string;employee_id:string;project_id:string;staffing_need_id:string|null;function_id:string|null;start_date:string;end_date:string;planned_hours:number;allocation_percent:number;assignment_status:string;assignment_reason:string|null;updated_at:string};
 const db=createClient();
 const entityRows=<T,>(result:{error:unknown;data:unknown}):T[]=>{if(result.error||!Array.isArray(result.data)||result.data.length>=1000)throw Error('STAFFING_ASSIGNMENTS_READ_INCOMPLETE');return result.data as T[];};
@@ -40,6 +40,7 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
  const scopeRequested=Boolean(workspace.staffingNeedScope);
  const [selection,setSelection]=useState<Assignment|null|undefined>(()=>openCreateOnMount&&capabilities.canWrite&&!scopeRequested&&!workspace.staffingAssignmentId?null:undefined);
  const [readOnly,setReadOnly]=useState(false);
+ const [saved,setSaved]=useState(false);
  const needScopeId=staffingRecordId(workspace.staffingNeedScope);
  const projectScopeId=staffingRecordId(projectId);
  const query=useQuery({queryKey:['resource-assignment-register',organizationId,employeeId,projectId,needScopeId],enabled:!scopeRequested||Boolean(needScopeId&&projectScopeId),queryFn:async()=>{
@@ -52,7 +53,7 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
    db.from('hr_employee_overview').select('id,full_name,employee_number,is_active,employment_status').eq('organization_id',organizationId).limit(1001),
    db.from('project_projects').select('id,name,code').eq('organization_id',organizationId).limit(1001),
    db.from('hr_functions').select('id,name').eq('organization_id',organizationId).eq('is_active',true).limit(1001),
-   db.from('project_staffing_needs').select('id,title,project_id,staffing_status').eq('organization_id',organizationId).limit(1001),
+   db.from('project_staffing_needs').select('id,title,project_id,staffing_status,start_date,end_date').eq('organization_id',organizationId).limit(1001),
   ]);
   return {rows:entityRows<Assignment>(rows),people:entityRows<Person>(people),projects:entityRows<Project>(projects),roles:entityRows<Role>(roles),needs:entityRows<Need>(needs)};
  }});
@@ -67,6 +68,8 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
  const needForAssignment=(row:Assignment)=>visibleStaffingNeed(data?.needs??[],staffingRecordId(row.staffing_need_id),staffingRecordId(row.project_id));
  const detailNeed=activeSelection?needForAssignment(activeSelection):undefined;
  const detailNeedHref=detailNeed?staffingNeedHref(orgId,detailNeed,'needs',params):null;
+ const detailCapacityHref=activeSelection&&data?.people.some(person=>person.id===activeSelection.employee_id)&&data.projects.some(project=>project.id===activeSelection.project_id)
+  ?staffingAssignmentCapacityHref(orgId,activeSelection,params):null;
  const scopedProjectAvailable=!scopedNeed||data?.projects.some(project=>project.id===scopedNeed.project_id);
  const canCreateInScope=!scopeRequested||Boolean(scopedNeed&&scopedProjectAvailable&&['open','partially_staffed'].includes(scopedNeed.staffing_status));
  const createDisabledReason = !capabilities.canWrite ? copy.writeRequired
@@ -81,6 +84,7 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
  const statusLabel=(status:string)=>Object.hasOwn(copy.statuses,status)?copy.statuses[status as keyof typeof copy.statuses]:copy.unknown;
  const closeSelection=()=>{setSelection(undefined);updateWorkspace({staffingAssignmentId:''});};
  return <section className="space-y-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-semibold">{copy.title}</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{copy.description}</p></div><P6PageActions><P6Button variant="primary" disabled={!capabilities.canWrite||!data||!canCreateInScope} disabledReason={createDisabledReason} onClick={()=>{updateWorkspace({staffingAssignmentId:''});setReadOnly(false);setSelection(null);}}>{copy.create}</P6Button></P6PageActions></div>
+  {saved&&<p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.saved}</p>}
   {scopedNeed&&<div className="flex flex-wrap items-center gap-3"><p className="text-sm">{copy.scopeLabel} · <strong>{scopedNeed.title}</strong></p>{returnHref&&<Link href={returnHref} className={goldenSecondaryButtonClassName}>{copy.returnToNeed}</Link>}{capacityHref&&<Link href={capacityHref} className={goldenSecondaryButtonClassName}>{copy.openCapacity}</Link>}</div>}
   {scopeRequested&&!query.isLoading&&!query.isError&&<div className="flex flex-wrap items-center gap-3">{!scopeAvailable&&<p role="status" className="text-sm">{copy.scopeUnavailable}</p>}<P6Button onClick={()=>{setSelection(undefined);updateWorkspace({staffingNeedScope:'',staffingAssignmentId:''});}}>{copy.clearNeed}</P6Button></div>}
   {scopeAvailable&&staffingRecordUnavailable(workspace.staffingAssignmentId,query.isSuccess,activeSelection)&&<P6EmptyState title={copy.recordUnavailable} description={copy.recordUnavailableDescription} action={<P6Button onClick={closeSelection}>{copy.back}</P6Button>}/>}
@@ -95,15 +99,23 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
    {key:'status',label:copy.status,value:r=>statusLabel(r.assignment_status),render:r=><P6SemanticBadge semanticValue={r.assignment_status} label={statusLabel(r.assignment_status)} tone={semanticEntry(r.assignment_status)?.tone??'neutral'}/>},
   ]} actions={row=><P6ActionMenu label={personName(row.employee_id)+' · '+projectName(row.project_id)} onView={()=>{setSelection(undefined);setReadOnly(true);updateWorkspace({staffingAssignmentId:row.id});}} onEdit={capabilities.canWrite?()=>{setReadOnly(false);setSelection(row);updateWorkspace({staffingAssignmentId:row.id});}:undefined}/> }/>}
   {activeSelection===null&&(!capabilities.canWrite||!data||!canCreateInScope)&&<p role="status">{createDisabledReason}</p>}
-  {activeSelection!==undefined&&data&&(activeSelection!==null||(capabilities.canWrite&&canCreateInScope))&&<AssignmentForm key={activeSelection?.id??scopedNeed?.id??'new'} organizationId={organizationId} initialEmployeeId={employeeId} initialProjectId={projectId} initialNeedId={scopedNeed?.id} row={activeSelection} data={data} copy={copy} detailNeedHref={detailNeedHref} readOnly={readOnly||Boolean(requestedAssignmentId&&selection===undefined)||!capabilities.canWrite} onClose={closeSelection} onSaved={()=>{closeSelection();void query.refetch();onChanged();}}/>}
+  {activeSelection!==undefined&&data&&(activeSelection!==null||(capabilities.canWrite&&canCreateInScope))&&<AssignmentForm key={activeSelection?.id??scopedNeed?.id??'new'} organizationId={organizationId} initialEmployeeId={employeeId} initialProjectId={projectId} initialNeedId={scopedNeed?.id} row={activeSelection} data={data} copy={copy} detailNeedHref={detailNeedHref} detailCapacityHref={detailCapacityHref} readOnly={readOnly||Boolean(requestedAssignmentId&&selection===undefined)||!capabilities.canWrite} onClose={closeSelection} onSaved={async id=>{
+    const refreshed=await query.refetch();
+    const persisted=!refreshed.isError&&refreshed.data?.rows.find(row=>row.id===id);
+    setSaved(true);
+    if(persisted){setSelection(persisted);setReadOnly(true);updateWorkspace({staffingAssignmentId:id});}
+    else closeSelection();
+    onChanged();
+  }}/>}
  </section>;
 }
 
-function AssignmentForm({organizationId,initialEmployeeId,initialProjectId,initialNeedId,row,data,copy,detailNeedHref,readOnly,onClose,onSaved}:{organizationId:string;initialEmployeeId?:string;initialProjectId?:string;initialNeedId?:string;row:Assignment|null;data:{people:Person[];projects:Project[];roles:Role[];needs:Need[]};copy:ReturnType<typeof staffingAssignmentCopy>;detailNeedHref:string|null;readOnly:boolean;onClose:()=>void;onSaved:()=>void}){
+function AssignmentForm({organizationId,initialEmployeeId,initialProjectId,initialNeedId,row,data,copy,detailNeedHref,detailCapacityHref,readOnly,onClose,onSaved}:{organizationId:string;initialEmployeeId?:string;initialProjectId?:string;initialNeedId?:string;row:Assignment|null;data:{people:Person[];projects:Project[];roles:Role[];needs:Need[]};copy:ReturnType<typeof staffingAssignmentCopy>;detailNeedHref:string|null;detailCapacityHref:string|null;readOnly:boolean;onClose:()=>void;onSaved:(id:string)=>Promise<void>}){
  const capabilities=useResourceCapabilities();
  const cache=useQueryClient();
  const fixedNeed=Boolean(!row&&initialNeedId);
- const [form,setForm]=useState({employee:row?.employee_id??(initialEmployeeId!=='all'?initialEmployeeId:'')??'',project:row?.project_id??(data.projects.some(project=>project.id===initialProjectId)?initialProjectId!:''),need:row?.staffing_need_id??initialNeedId??'',role:row?.function_id??'',start:row?.start_date??'',end:row?.end_date??'',hours:row?String(row.planned_hours):'',percent:row?String(staffingAllocationPercent(row.allocation_percent)):'',status:row?.assignment_status??'planned',reason:row?.assignment_reason??''});
+ const initialNeed=data.needs.find(need=>need.id===initialNeedId&&need.project_id===initialProjectId);
+ const [form,setForm]=useState({employee:row?.employee_id??(initialEmployeeId!=='all'?initialEmployeeId:'')??'',project:row?.project_id??(data.projects.some(project=>project.id===initialProjectId)?initialProjectId!:''),need:row?.staffing_need_id??initialNeedId??'',role:row?.function_id??'',start:row?.start_date??initialNeed?.start_date??'',end:row?.end_date??initialNeed?.end_date??'',hours:row?String(row.planned_hours):'',percent:row?String(staffingAllocationPercent(row.allocation_percent)):'',status:row?.assignment_status??'planned',reason:row?.assignment_reason??''});
  const [initialForm]=useState(()=>JSON.stringify(form));
  const dirty=JSON.stringify(form)!==initialForm;
  const [saving,setSaving]=useState(false),[error,setError]=useState('');
@@ -124,11 +136,11 @@ function AssignmentForm({organizationId,initialEmployeeId,initialProjectId,initi
    if(result.error){setError(staffingAssignmentError(copy,result.error));return;}
    if(result.data?.length!==1){setError(copy.stale);return;}
    void cache.invalidateQueries({queryKey:['resource-server-audit',organizationId]});
-   onSaved();
+   await onSaved(result.data[0].id);
   }catch{setError(copy.saveFailed);}finally{setSaving(false);}
  }
  const field=(key:keyof typeof form,label:string,type='text')=><label className="space-y-1 text-sm"><span>{label}</span>{type==='date'?<P6DateInput aria-label={label} required disabled={readOnly||saving} value={form[key]} onValueChange={value=>set(key,value)}/>:<input className={`${hrInputClassName} w-full`} type={type} step={type==='number'?staffingQuantityStep:undefined} min={type==='number'?0:undefined} value={form[key]} onChange={e=>set(key,e.target.value)} required/>}</label>;
- return <ResourceFormShell title={readOnly?copy.view:row?copy.edit:copy.create} description={copy.formDescription} onClose={onClose} onSubmit={save} dirty={dirty} busy={saving} valid={dirty&&!readOnly&&!validationIssue} disabledReason={validationIssue??copy.unchanged} readOnly={readOnly} submitLabel={copy.save} afterForm={row&&<>{readOnly&&detailNeedHref&&<Link href={detailNeedHref} className={goldenSecondaryButtonClassName}>{copy.openNeed}</Link>}<ResourceAuditPanel organizationId={organizationId} entityId={row.id}/></>}><div className="grid gap-4 sm:grid-cols-2">
+ return <ResourceFormShell title={readOnly?copy.view:row?copy.edit:copy.create} description={copy.formDescription} onClose={onClose} onSubmit={save} dirty={dirty} busy={saving} valid={dirty&&!readOnly&&!validationIssue} disabledReason={validationIssue??copy.unchanged} readOnly={readOnly} submitLabel={copy.save} afterForm={row&&<>{readOnly&&detailNeedHref&&<Link href={detailNeedHref} className={goldenSecondaryButtonClassName}>{copy.openNeed}</Link>}{readOnly&&detailCapacityHref&&<Link href={detailCapacityHref} className={goldenSecondaryButtonClassName}>{copy.openAssignedCapacity}</Link>}<ResourceAuditPanel organizationId={organizationId} entityId={row.id}/></>}><div className="grid gap-4 sm:grid-cols-2">
   <label className="space-y-1 text-sm"><span>{copy.resource}</span><select required className={`${hrSelectClassName} w-full`} value={form.employee} disabled={!!row} onChange={e=>set('employee',e.target.value)}><option value="">{copy.chooseResource}</option>{data.people.map(p=><option key={p.id} value={p.id} disabled={!p.is_active||!['active','probation','preboarding','notice_period'].includes(p.employment_status)}>{p.full_name} · {p.employee_number}{!p.is_active?` · ${copy.inactive}`:''}</option>)}</select></label>
   <label className="space-y-1 text-sm"><span>{copy.project}</span><select required className={`${hrSelectClassName} w-full`} value={form.project} disabled={Boolean(row)||fixedNeed} onChange={e=>setForm(current=>({...current,project:e.target.value,need:data.needs.some(need=>need.id===current.need&&need.project_id===e.target.value)?current.need:''}))}><option value="">{copy.chooseProject}</option>{data.projects.map(p=><option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></label>
   <label className="space-y-1 text-sm"><span>{copy.role}</span><select required className={`${hrSelectClassName} w-full`} value={form.role} onChange={e=>set('role',e.target.value)}><option value="">{copy.chooseRole}</option>{data.roles.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
