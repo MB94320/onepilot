@@ -8,6 +8,12 @@ export function assistantProjectReference(value:string|null) {
  return reference&&/^[0-9a-z][0-9a-z._-]{0,79}$/i.test(reference)?reference:null;
 }
 
+/** Restore only a user-confirmed reference. The caller still performs a fresh read. */
+export function assistantRequestedProject(confirmed:string, savedReference:string, currentReference:string) {
+ const saved=assistantProjectReference(savedReference);
+ return confirmed==='open'&&saved&&saved===assistantProjectReference(currentReference)?saved:null;
+}
+
 /** Allowlisted, factual read model. Never disclose snapshots, people, or draft contents. */
 export function assistantProjectFacts(detail:unknown,expected:{id:string;code:string},qualityReadable:boolean) {
  const data=record(detail),snapshot=record(data?.currentSnapshot),project=record(snapshot?.project);

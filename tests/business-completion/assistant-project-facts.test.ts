@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {assistantProjectDirectoryFacts,assistantProjectFacts,assistantProjectReference} from '../../src/lib/business/assistantProjectFacts.ts';
+import {assistantProjectDirectoryFacts,assistantProjectFacts,assistantProjectReference,assistantRequestedProject} from '../../src/lib/business/assistantProjectFacts.ts';
 
 const target={id:'synthetic-project',code:'PRJ-2026-000003'};
 const detail={projectRecordsV1:true,people:[{name:'Private'}],versions:[{draft:'Private'}],actions:[{id:'a'}],currentSnapshot:{
@@ -28,4 +28,11 @@ test('the facts projection keeps missing counts and restricted quality distinct 
 test('a readable directory entry preserves identity and dates while detailed counters stay unknown',()=>{
  const facts=assistantProjectDirectoryFacts({...target,name:'Projet synthétique',start_date:'2026-11-01',end_date:null},true);
  assert.deepEqual(facts,{projectId:target.id,code:target.code,name:'Projet synthétique',startDate:'2026-11-01',endDate:null,tasks:null,risks:null,actions:null,qualityReadable:true,coverage:'directory'});
+});
+
+test('the confirmed project reference survives reload without authorizing another draft',()=>{
+ assert.equal(assistantRequestedProject('open',target.code,target.code),target.code);
+ assert.equal(assistantRequestedProject('',target.code,target.code),null);
+ assert.equal(assistantRequestedProject('open',target.code,'PRJ-OTHER'),null);
+ assert.equal(assistantRequestedProject('open','/other','/other'),null);
 });

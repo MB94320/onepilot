@@ -8,7 +8,7 @@ import {documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
 import {assistantSelection,assistantWorkspaceDefaults} from "@/lib/business/assistantTopics";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
-import {assistantProjectReference,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
+import {assistantProjectReference,assistantRequestedProject,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
 import {assistantDocumentSearch,type AssistantDocumentSearchEntry} from '@/lib/business/assistantDocumentSearch';
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import type {PulseProjectAnalysis} from '@/lib/server/pulseProjectAnalysis';
@@ -18,7 +18,7 @@ import { P6DateInput } from '@/components/p6/P6DateInput';
 import { HrSectionCard } from "@/components/hr/HrReferenceUi";
 import {P6PulseIcon} from '@/components/branding/P6PulseIcon';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
-const pulseWorkspaceDefaults={...assistantWorkspaceDefaults,assistant_review:'',assistant_document_search:''};
+const pulseWorkspaceDefaults={...assistantWorkspaceDefaults,assistant_review:'',assistant_document_search:'',assistant_project_read:''};
 
 const preparationCopy = {
  FR: {
@@ -143,8 +143,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const [projectDraft,setProjectDraft]=useState<{key:string;value:string}|null>(null);
   const projectReference=projectDraft?.key===contextKey?projectDraft.value:seedProject;
   const validProjectReference=assistantProjectReference(projectReference);
-  const [request,setRequest]=useState<{key:string;code:string}|null>(null);
-  const requestedProject=request?.key===contextKey&&request.code===validProjectReference?request.code:null;
+  const requestedProject=assistantRequestedProject(workspace.assistant_project_read,workspace.assistant_project,projectReference);
   const [questionDraft,setQuestionDraft]=useState<{key:string;value:string}|null>(null);
   const intentLabel=intent?localizedLabel(copy.intents,intent.id,intent.question):"";
   const question=questionDraft?.key===contextKey?questionDraft.value:intentLabel;
@@ -190,8 +189,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
       <div className="grid gap-3 sm:grid-cols-2" aria-label={copy.preparation}>
         <label className="block text-sm">{copy.domain}
           <select className={goldenInputClassName+' mt-1 w-full'} value={domain?.id??''} onChange={event=>{
-            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:'',assistant_review:'',assistant_document_search:''});
-            setRequest(null);setProjectDraft(null);setQuestionDraft(null);
+            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:'',assistant_review:'',assistant_document_search:'',assistant_project_read:''});
+            setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseDomain}</option>
             {domains.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.domains,item.id,item.label)}</option>)}
@@ -199,7 +198,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_document_search:''});setRequest(null);setQuestionDraft(null);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_document_search:'',assistant_project_read:''});setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -252,7 +251,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </div>
       </section>}
       {canReadProjectFacts&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.projectSources}>
-        <form className="flex flex-wrap items-end gap-2" onSubmit={event=>{event.preventDefault();if(!validProjectReference)return;if(requestedProject===validProjectReference)void projectFacts.refetch();else setRequest({key:contextKey,code:validProjectReference});}}>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={event=>{event.preventDefault();if(!validProjectReference)return;if(requestedProject===validProjectReference)void projectFacts.refetch();else updateWorkspace({assistant_project:validProjectReference,assistant_project_read:'open'});}}>
           <label className="block text-sm">{copy.projectReference}
             <input className={goldenInputClassName+' mt-1 w-full'} value={projectReference} onChange={event=>setProjectDraft({key:contextKey,value:event.target.value})} autoComplete="off" maxLength={80} />
           </label>
@@ -286,7 +285,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           <p role="status">{documentSearch.data.total===0?copy.searchEmpty:copy.searchCount(documentSearch.data.total)}</p>
           {documentSearch.data.total>20&&<p>{copy.searchLimited(documentSearch.data.total)}</p>}
           {documentSearch.data.rows.length>0&&<ul className="space-y-2">{documentSearch.data.rows.map(entry=><li key={entry.id} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-            <Link className="font-medium underline underline-offset-4" href={documentCataloguePath(orgId,entry.id,requestedDocumentQuery)}>{entry.code} · {entry.title}</Link>
+            <Link className="font-medium underline underline-offset-4" href={documentCataloguePath(orgId,entry.id,requestedDocumentQuery,'pulse-search')}>{entry.code} · {entry.title}</Link>
             <span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">{documentStatusLabel(entry.status,locale)} · {copy.documentOwner}: {entry.owner??copy.unassigned}</span>
           </li>)}</ul>}
         </div>)}

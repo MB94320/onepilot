@@ -21,6 +21,12 @@ export function documentPulseSearchHref(organization:string,query:string) {
  return `/${encodeURIComponent(organization)}/documents/automatisations?${search.toString()}`;
 }
 
+export function documentPulseCatalogueReturnHref(organization:string,origin:string,isReview:boolean,search:string) {
+ if(origin==='pulse-review'&&isReview)return documentPulseReviewHref(organization);
+ if(origin==='pulse-search'&&!isReview&&search.trim())return documentPulseSearchHref(organization,search);
+ return null;
+}
+
 export function documentReviewFromPulseHref(organization:string,documentId:string) {
  const query=new URLSearchParams({ged_view:'review',ged_document:documentId,ged_origin:'pulse-review'});
  return '/'+encodeURIComponent(organization)+'/documents/bibliotheque?'+query.toString();

@@ -36,7 +36,7 @@ import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {domainLabel} from '@/lib/p6-ui/domainLabels';
 import { createClient } from "@/lib/supabase/client";
 import {documentCatalogueScopeDefaults,documentCatalogueWorkspaceDefaults,documentCatalogueStatus,documentCatalogueTone,documentStatusLabel,documentStatusTone,documentCategoryLabel,documentPhaseLabel} from '@/lib/business/documentReferences';
-import {documentCatalogueSelectionState,documentPulseReviewHref,documentPulseSearchHref} from '@/lib/business/documentContextLinks';
+import {documentCatalogueSelectionState,documentPulseCatalogueReturnHref} from '@/lib/business/documentContextLinks';
 import {readWorkspaceSelections} from '@/lib/p6-ui/workspaceQuery';
 import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {catalogueColumnFilterValue, matchesCatalogueColumnFilter} from './documentCatalogueFilters';
@@ -147,10 +147,10 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const statusLabel=(row:AnyRow)=>config.agents?localizedStatus(row.status):documentCatalogueStatus(text(row.status),row.fileReferenced===true,locale);
   const catalogueTone=(row:AnyRow)=>config.agents?statusTone(row.status):documentCatalogueTone(text(row.status),row.fileReferenced===true);
   const {ged_q:search,ged_module:moduleKey,ged_phase:phase,ged_format:format}=workspace;
-  const pulseReviewOrigin=isReview&&workspace.ged_origin==='pulse-review';
-  const pulseReturn=pulseReviewOrigin
-    ?{href:documentPulseReviewHref(orgId),label:language==='EN'?'Back to P6ONE Pulse review':'Retour à la revue P6ONE Pulse'}
-    :!isReview&&search?{href:documentPulseSearchHref(orgId,search),label:detailCopy.backToPulse}:null;
+  const pulseReturnHref=documentPulseCatalogueReturnHref(orgId,workspace.ged_origin,isReview,search);
+  const pulseReturn=pulseReturnHref?{href:pulseReturnHref,label:isReview
+    ?language==='EN'?'Back to P6ONE Pulse review':'Retour à la revue P6ONE Pulse'
+    :detailCopy.backToPulse}:null;
   const setSearch=(ged_q:string)=>setWorkspace({ged_q});
   const setModuleKey=(ged_module:string)=>setWorkspace({ged_module});
   const setPhase=(ged_phase:string)=>setWorkspace({ged_phase});
@@ -175,7 +175,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    setDownloadError(null);
    setExternalMaster(null);
    if(agents)setSelectedAgent(row);
-   else setWorkspace({ged_document:row?String(row.id):"",ged_version:""});
+   else setWorkspace({ged_document:row?String(row.id):"",ged_version:"",ged_origin:""});
   }
   async function downloadMaster(documentId:string) {
     if(downloadRequest.current&&!downloadRequest.current.signal.aborted)return;

@@ -91,11 +91,12 @@ export const documentCatalogueWorkspaceDefaults={ged_view:"pilotage",ged_layout:
 
 /** Canonical deep link to a catalogue fiche. It carries the tenant and fiche id,
  * never a storage URL or a claim that the referenced file is published. */
-export function documentCataloguePath(organization:string,documentId?:string|null,search?:string) {
+export function documentCataloguePath(organization:string,documentId?:string|null,search?:string,origin?:'pulse-search') {
  const base='/'+encodeURIComponent(organization)+'/documents/bibliotheque';
  const query=new URLSearchParams();
  if(documentId)query.set('ged_document',documentId);
  if(search)query.set('ged_q',search);
+ if(origin&&search&&documentId)query.set('ged_origin',origin);
  return query.size?base+'?'+query.toString():base;
 }
 

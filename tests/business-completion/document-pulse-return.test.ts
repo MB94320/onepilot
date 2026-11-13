@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
-import {documentPulseReviewHref,documentPulseSearchHref,documentReviewFromPulseHref} from '../../src/lib/business/documentContextLinks.ts';
+import {documentPulseCatalogueReturnHref,documentPulseReviewHref,documentPulseSearchHref,documentReviewFromPulseHref} from '../../src/lib/business/documentContextLinks.ts';
 import {documentCataloguePath,documentCatalogueWorkspaceDefaults} from '../../src/lib/business/documentReferences.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
@@ -54,8 +54,9 @@ test('Pulse review returns to the same tenant and reopened review intention afte
  assert.equal(documentPulseReviewHref('nexa conseil'),'/nexa%20conseil/documents/automatisations?assistant_domain=ged&assistant_intent=ged-review&assistant_review=open');
  const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
  const pulse=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
- assert.match(page,/pulseReviewOrigin=isReview&&workspace\.ged_origin==='pulse-review'/);
- assert.match(page,/href:documentPulseReviewHref\(orgId\)/);
+ assert.equal(documentPulseCatalogueReturnHref('nexa conseil','pulse-review',true,'PROC-42'),documentPulseReviewHref('nexa conseil'));
+ assert.equal(documentPulseCatalogueReturnHref('nexa conseil','pulse-review',false,'PROC-42'),null);
+ assert.match(page,/documentPulseCatalogueReturnHref\(orgId,workspace\.ged_origin,isReview,search\)/);
  assert.match(pulse,/reviewOpen=workspace\.assistant_review==='open'&&intent\?\.read==="review"/);
  assert.match(pulse,/enabled:reviewOpen&&canReadDocuments/);
 });
@@ -66,8 +67,16 @@ test('GED fiche exposes contextual return, version history and inaccessible-sour
  assert.match(page,/P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\} selectedVersionId=\{workspace\.ged_version\|\|null\} onSelectVersion=\{ged_version=>setWorkspace\(\{ged_version\}\)\}/);
  assert.match(page,/const backToList=isReview\?reviewCopy\.back:detailCopy\.backToResults/);
  assert.match(page,/onClick=\{\(\)=>setSelected\(null\)\}>\{backToList\}/);
- assert.match(page,/documentPulseSearchHref\(orgId,search\)/);
+ assert.match(page,/documentPulseCatalogueReturnHref\(orgId,workspace\.ged_origin,isReview,search\)/);
  assert.match(page,/workspace\.ged_document&&!selected&&<P6EmptyState[^>]+title=\{copy\.states\.unavailableDocument\}/);
  assert.ok(page.includes('Back to P6ONE Pulse search'));
  assert.ok(page.includes('Retour à la recherche P6ONE Pulse'));
+});
+
+test('only a fiche opened from a confirmed Pulse search offers a Pulse return',()=>{
+ const query='PROC-42';
+ const origin = new URL(documentCataloguePath('nexa-conseil',documentId,query,'pulse-search'),'http://localhost').searchParams;
+ assert.equal(documentPulseCatalogueReturnHref('nexa-conseil',origin.get('ged_origin')??'',false,query),documentPulseSearchHref('nexa-conseil',query));
+ assert.equal(documentPulseCatalogueReturnHref('nexa-conseil','',false,query),null);
+ assert.equal(documentPulseCatalogueReturnHref('nexa-conseil','pulse-search',true,query),null);
 });
