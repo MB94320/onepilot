@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { getCommercialForecastCopy } from "../../src/components/commerce/commercialForecastCopy.ts";
 import { commercialForecast, type ForecastOpportunity } from "../../src/lib/business/commercialForecast.ts";
 import { p6CommerceAnalysisStage } from "../../src/lib/p6-ui/commerceAnalysisCopy.ts";
+import { commerceForecastOpportunityHref, commerceForecastReturnHref } from "../../src/lib/business/commerceContinuity.ts";
 import { getP6CommerceCockpitCopy } from "../../src/lib/p6-ui/commerceCockpitCopy.ts";
 import { commerceExportAuthority, requestCommerceExportAuthority } from "../../src/lib/business/commerceExportAuthority.ts";
 import { authorizeP6Copy, authorizeP6Export } from "../../src/lib/p6-ui/exportAuthorization.ts";
@@ -169,4 +170,22 @@ test("Commerce authority route wires an uncached session decision and emits no b
   assert.match(route, /NextResponse.json\(\{ canExport: false \}, \{ status, headers \}\)/);
   assert.doesNotMatch(route, /\.from\(|export async function POST/);
   assert.match(provider, /P6ExportPolicyProvider value=\{\{ allowed, authorize: \(\) => requestCommerceExportAuthority\(orgId\) \}\}/);
+});
+
+test("forecast alerts open the affected register and a validated same-tenant opportunity return", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const href = commerceForecastOpportunityHref("nexa-conseil", id, "Atelier & Nord", "missingDate");
+  assert.ok(href);
+  const url = new URL(href, "http://local.invalid");
+  assert.equal(url.pathname, "/nexa-conseil/commerce/workflow");
+  assert.equal(url.searchParams.get("opportunityId"), id);
+  const back = commerceForecastReturnHref("nexa-conseil", url.searchParams);
+  assert.equal(back, "/nexa-conseil/commerce/previsions?forecastSearch=Atelier+%26+Nord&forecastIssue=missingDate");
+  assert.equal(commerceForecastOpportunityHref("nexa-conseil", "legacy-row", "", "missingDate"), null);
+  assert.equal(commerceForecastReturnHref("nexa-conseil", new URLSearchParams("forecastIssue=missingDate")), null);
+  assert.equal(commerceForecastReturnHref("nexa-conseil", new URLSearchParams("forecastOrigin=1&forecastIssue=admin&return=https://example.com")), "/nexa-conseil/commerce/previsions");
+  const page = readFileSync("src/components/commerce/CommercialForecastPage.tsx", "utf8");
+  assert.match(page, /commerceAlertRows\(rows, organizationNames, issue\)/);
+  assert.match(page, /updateContext\(\{ view: "summary", forecastIssue: key \}\)/);
+  assert.match(page, /rows=\{registerRows\}/);
 });

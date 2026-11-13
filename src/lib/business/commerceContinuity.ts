@@ -45,6 +45,26 @@ export function commerceCockpitHref(orgId:string,context:CommerceCockpitReturnCo
  return `/${encodeURIComponent(orgId)}/commerce${query.size?`?${query.toString()}`:''}`;
 }
 
+export function commerceForecastOpportunityHref(orgId:string,opportunityId:unknown,search:string,issue:string) {
+ const href=commerceOpportunityHref(orgId,opportunityId);
+ if(!href)return null;
+ const context=commerceCockpitContext({search,issue});
+ const query=new URLSearchParams({forecastOrigin:'1'});
+ if(context.search)query.set('forecastSearch',context.search);
+ if(context.issue)query.set('forecastIssue',context.issue);
+ return href+'&'+query.toString();
+}
+
+export function commerceForecastReturnHref(orgId:string,params:Pick<URLSearchParams,'get'>) {
+ if(!orgId||params.get('forecastOrigin')!=='1')return null;
+ const context=commerceCockpitContext({search:params.get('forecastSearch'),issue:params.get('forecastIssue')});
+ const query=new URLSearchParams();
+ if(context.search)query.set('forecastSearch',context.search);
+ if(context.issue)query.set('forecastIssue',context.issue);
+ const suffix=query.toString();
+ return '/'+encodeURIComponent(orgId)+'/commerce/previsions'+(suffix?'?'+suffix:'');
+}
+
 export function commerceAvvHref(orgId:string,opportunityId:unknown){
  const id=commerceRecordId(opportunityId);
  return orgId&&id?`/${encodeURIComponent(orgId)}/commerce/workflow?avvOpportunityId=${id}`:null;
