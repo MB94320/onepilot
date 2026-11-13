@@ -1,0 +1,4 @@
+# These local reconstruction inputs are verified byte-for-byte by the Demo360 tooling.
+docs/p6one-v18/candidates/P6ONE_V18_ATLAS_QUALITY_READ_PROJECTIONS_DRY_RUN.sql -text
+docs/p6one-v18/candidates/P6ONE_V18_LOT6B_CANDIDATE.sql -text
+supabase-canonical/supabase/migrations/20260701000000_canonical_public_baseline.sql -text
