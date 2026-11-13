@@ -11,6 +11,7 @@
     "tests/**/*.tsx",
     "tests/**/*.mts",
     "next.config.ts",
-    ".next-founder-dev/dev/types/**/*.ts"
+    ".next-founder-dev/dev/types/*.d.ts",
+    ".next-founder-dev/dev/types/validator.ts"
   ]
 }
