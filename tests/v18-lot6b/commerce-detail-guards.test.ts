@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {commerceDetailResourceBelongs} from '../../src/lib/server/authorization/commerceDetailResource.ts';
 import {createOrganizationAccessGuard, OrganizationAuthorizationError, type AuthorizationPort} from '../../src/lib/server/authorization/requireOrganizationAccessCore.ts';
 import {PILOT_ROUTE_POLICIES} from '../../src/lib/server/authorization/pilotRoutes.ts';
+import {commerceOrderQuoteHref,commerceOrderVersionOffset,commerceQuoteOrderReturnHref} from '../../src/lib/business/commerceContinuity.ts';
 
 for (const [name,type,kind,legacy] of [['presaleDetail','presale_offer','quote','offres'],['orderDetail','order','order','commandes']] as const) {
  test(`${name}: canonical tenant identity retains edit, role denial and cross-tenant denial`,async()=>{
@@ -50,7 +51,7 @@ test('the project handover order opens the guarded order sheet independently of 
  assert.match(project,/commerce\/workflow\?section=documents&type=order&orderSheetId=\$\{encodeURIComponent\(handoverOrderId\)\}/);
  assert.match(documents,/requested==='order'&&documentIdPattern.test\(context.orderSheetId\)/);
  assert.match(documents,/orderId=\{linkedOrderId\} command=\{command\} onClose=\{closeOrderSheet\}/);
- assert.match(documents,/updateContext\(\{orderSheetId:''\}\)/);
+ assert.match(documents,/updateContext\(\{orderSheetId:'',orderVersionId:'',orderVersionOffset:''\}\)/);
  assert.match(sheet,/module=commerce&orderDocument=\$\{orderId\}/);
  assert.match(route,/db\.rpc\('p6_order_detail' as never,\{p_tenant:tenant\.id,p_order:orderId/);
 });
@@ -72,5 +73,24 @@ test('a guarded order links to its exact source opportunity and selected version
  assert.match(api,/\.eq\('id',orderId\)\.eq\('document_type','order'\)/);
  assert.match(api,/sourceOpportunityId:source.error\?null:source.data\?\.opportunity_id\?\?null/);
  assert.match(sheet,/avvOpportunityId=\$\{encodeURIComponent\(data.sourceOpportunityId\)\}/);
- assert.match(sheet,/type=quote&costingQuoteId=\$\{encodeURIComponent\(selected.quote_id\)\}/);
+ assert.match(sheet,/commerceOrderQuoteHref\(orgId,selected\.quote_id,orderId,selected\.id,offset\)/);
+});
+
+test('the exact source quote returns to the same authorized order selection on a version page',()=>{
+ const order='11111111-1111-4111-8111-111111111111',version='22222222-2222-4222-8222-222222222222',quote='33333333-3333-4333-8333-333333333333';
+ const href=commerceOrderQuoteHref('nexa-conseil',quote,order,version,20);
+ assert.ok(href);
+ const destination=new URL(href,'http://localhost');
+ assert.equal(destination.pathname,'/nexa-conseil/commerce/workflow');
+ assert.equal(destination.searchParams.get('costingQuoteId'),quote);
+ const back=commerceQuoteOrderReturnHref('nexa-conseil',destination.searchParams);
+ assert.equal(back,`/nexa-conseil/commerce/workflow?section=documents&type=order&orderSheetId=${order}&orderVersionId=${version}&orderVersionOffset=20`);
+ assert.equal(commerceOrderQuoteHref('nexa-conseil','QUOTE-1',order,version,0),null);
+ assert.equal(commerceQuoteOrderReturnHref('nexa-conseil',new URLSearchParams('quoteOrigin=order&sourceOrderId=https://example.test&sourceOrderVersion='+version)),null);
+ assert.equal(commerceOrderVersionOffset('12'),0);
+ assert.equal(commerceOrderVersionOffset('-10'),0);
+ assert.equal(commerceOrderVersionOffset('2147483650'),0);
+ const sheet=readFileSync('src/components/p6/P6CostingSheet.tsx','utf8');
+ assert.match(sheet,/!editing&&!line&&!publishing\?commerceQuoteOrderReturnHref\(orgId,searchParams\):null/);
+ assert.match(sheet,/href=\{orderReturnHref\}/);
 });

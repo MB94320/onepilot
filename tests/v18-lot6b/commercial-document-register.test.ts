@@ -86,7 +86,7 @@ test('orders use the tenant-authorized RPC and retain URL search, page and sheet
  assert.match(rpc,/FROM public.commercial_documents c WHERE c.organization_id=p_tenant ORDER BY c.created_at DESC,c.id LIMIT 50 OFFSET p_offset/);
  assert.match(ui,/documentSearch:value.slice\(0,commercialDocumentSearchLimit\),documentOffset:''/);
  assert.match(ui,/searchControl=\{searchControl\} serverPagination=\{pagination\}/);
- assert.match(ui,/updateContext\(\{orderSheetId:''\}\)/);
+ assert.match(ui,/updateContext\(\{orderSheetId:'',orderVersionId:'',orderVersionOffset:''\}\)/);
  assert.match(ui,/Référence ou titre sur tout le registre autorisé/);
 });
 
@@ -98,7 +98,7 @@ test('opening and closing a sheet round-trips its ID without replacing the regis
  assert.equal(readWorkspaceQuery(reopened,defaults).orderSheetId,id);
  assert.equal(mergeWorkspaceQuery(reopened,defaults,{orderSheetId:''}),original.toString());
  const ui=readFileSync('src/components/p6/P6CommercialDocuments.tsx','utf8');
- assert.match(ui,/openOrderSheet=\(orderSheetId:string\)=>updateContext\(\{orderSheetId\}\)/);
+ assert.match(ui,/openOrderSheet=\(orderSheetId:string\)=>updateContext\(\{orderSheetId,orderVersionId:'',orderVersionOffset:''\}\)/);
  assert.match(ui,/onSelect:\(\)=>openOrderSheet\(row.id\)/);
  assert.match(ui,/linkedQuoteId&&<P6CostingSheet key=\{linkedQuoteId\}/);
  assert.match(ui,/new Set\(visible.map\(r=>r.status\)\)/);

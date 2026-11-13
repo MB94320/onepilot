@@ -91,3 +91,26 @@ export function avvProjectHref(orgId:string,projectId:unknown,activeTenant:Tenan
  if(!orgId||!activeTenant||(activeTenant.id!==orgId&&activeTenant.slug!==orgId)||!allowedModules.includes('projects')||typeof projectId!=='string'||!canonicalId.test(projectId))return null;
  return `/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId.toLowerCase())}`;
 }
+
+export function commerceOrderVersionOffset(value:unknown){
+ const offset=typeof value==='string'&&/^\d+$/.test(value)?Number(value):0;
+ return Number.isInteger(offset)&&offset<=2_147_483_647&&offset%10===0?offset:0;
+}
+
+export function commerceOrderQuoteHref(orgId:string,quoteId:unknown,orderId:unknown,orderVersion:unknown,orderOffset:number){
+ const quote=commerceRecordId(quoteId),order=commerceRecordId(orderId),version=commerceRecordId(orderVersion);
+ if(!orgId||!quote||!order||!version)return null;
+ const query=new URLSearchParams({section:'documents',type:'quote',costingQuoteId:quote,quoteOrigin:'order',sourceOrderId:order,sourceOrderVersion:version});
+ const offset=commerceOrderVersionOffset(String(orderOffset));
+ if(offset)query.set('sourceOrderOffset',String(offset));
+ return `/${encodeURIComponent(orgId)}/commerce/workflow?${query}`;
+}
+
+export function commerceQuoteOrderReturnHref(orgId:string,params:Pick<URLSearchParams,'get'>){
+ const order=commerceRecordId(params.get('sourceOrderId')),version=commerceRecordId(params.get('sourceOrderVersion'));
+ if(!orgId||params.get('quoteOrigin')!=='order'||!order||!version)return null;
+ const query=new URLSearchParams({section:'documents',type:'order',orderSheetId:order,orderVersionId:version});
+ const offset=commerceOrderVersionOffset(params.get('sourceOrderOffset'));
+ if(offset)query.set('orderVersionOffset',String(offset));
+ return `/${encodeURIComponent(orgId)}/commerce/workflow?${query}`;
+}

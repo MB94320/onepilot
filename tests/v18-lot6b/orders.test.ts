@@ -10,7 +10,7 @@ test('order UI uses server persistence, version publication, refetch and shared 
 test('saving from an older order page reloads recent versions and keeps the returned id',()=>{
  const ui=readFileSync('src/components/p6/P6OrderSheet.tsx','utf8');
  assert.match(ui,/queryKey:\[\.\.\.orderQueryKey,offset\]/);
- assert.match(ui,/async function saveVersion\(\)\{[\s\S]*?await command\('CREATE_ORDER_VERSION'[\s\S]*?invalidateQueries\(\{queryKey:orderQueryKey,refetchType:'none'\}\);\s*setOffset\(0\);\s*setVersionId\(saved\.id\);\s*setEditing\(false\);\s*if\(offset===0\)await query\.refetch\(\);/);
- assert.match(ui,/selected=versionId\?data\?\.versions\.find\(v=>v\.id===versionId\):data\?\.versions\[0\]/);
+ assert.match(ui,/async function saveVersion\(\)\{[\s\S]*?await command\('CREATE_ORDER_VERSION'[\s\S]*?invalidateQueries\(\{queryKey:orderQueryKey,refetchType:'none'\}\);\s*onOrderVersionChange\(saved\.id,0\);\s*setEditing\(false\);\s*if\(offset===0\)await query\.refetch\(\);/);
+ assert.match(ui,/selected=orderVersionId\?data\?\.versions\.find\(v=>v\.id===versionId\):data\?\.versions\[0\]/);
  assert.match(ui,/onSave=\{saveVersion\}/);
 });
