@@ -31,7 +31,7 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
  const orderQueryKey=['p6-order',orgId,orderId] as const;
  const query=useQuery<Detail>({queryKey:[...orderQueryKey,offset],queryFn:async({signal})=>{const r=await fetch(`${endpoint}?module=commerce&orderDocument=${orderId}&offset=${offset}`,{signal,cache:'no-store'});const data=await r.json();if(!r.ok)throw new Error(data.message);return data;}});
  const data=query.data,selected=orderVersionId?data?.versions.find(v=>v.id===versionId):data?.versions[0],choice=data?.quoteOptions.find(c=>c.id===costingId),currency=selected?.totals.currency??choice?.currency??'EUR';
- const sourceQuoteHref=selected?commerceOrderQuoteHref(orgId,selected.quote_id,orderId,selected.id,offset):null;
+ const sourceQuoteHref=selected?commerceOrderQuoteHref(orgId,selected.quote_id,orderId,selected.id,offset,selected.costing_version_id):null;
  const commerceWorkflow=`/${encodeURIComponent(orgId)}/commerce/workflow`;
  const quoteQuery=useQuery<{versions:Costing[]}>({queryKey:['p6-costing',orgId,choice?.quote_id,0],enabled:editing&&Boolean(choice),queryFn:async({signal})=>{const r=await fetch(`${endpoint}?module=commerce&costingQuote=${choice!.quote_id}&offset=0`,{signal,cache:'no-store'});const j=await r.json();if(!r.ok)throw new Error(j.message);return j;}});
  const referenceCosting=quoteQuery.data?.versions.find(v=>v.id===costingId);

@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {commerceDetailResourceBelongs} from '../../src/lib/server/authorization/commerceDetailResource.ts';
 import {createOrganizationAccessGuard, OrganizationAuthorizationError, type AuthorizationPort} from '../../src/lib/server/authorization/requireOrganizationAccessCore.ts';
 import {PILOT_ROUTE_POLICIES} from '../../src/lib/server/authorization/pilotRoutes.ts';
-import {commerceOrderQuoteHref,commerceOrderVersionOffset,commerceQuoteOrderReturnHref} from '../../src/lib/business/commerceContinuity.ts';
+import {commerceOrderQuoteHref,commerceOrderVersionOffset,commerceQuoteOrderReturnHref,readCommerceCostingReference} from '../../src/lib/business/commerceContinuity.ts';
 
 for (const [name,type,kind,legacy] of [['presaleDetail','presale_offer','quote','offres'],['orderDetail','order','order','commandes']] as const) {
  test(`${name}: canonical tenant identity retains edit, role denial and cross-tenant denial`,async()=>{
@@ -73,19 +73,21 @@ test('a guarded order links to its exact source opportunity and selected version
  assert.match(api,/\.eq\('id',orderId\)\.eq\('document_type','order'\)/);
  assert.match(api,/sourceOpportunityId:source.error\?null:source.data\?\.opportunity_id\?\?null/);
  assert.match(sheet,/avvOpportunityId=\$\{encodeURIComponent\(data.sourceOpportunityId\)\}/);
- assert.match(sheet,/commerceOrderQuoteHref\(orgId,selected\.quote_id,orderId,selected\.id,offset\)/);
+ assert.match(sheet,/commerceOrderQuoteHref\(orgId,selected\.quote_id,orderId,selected\.id,offset,selected\.costing_version_id\)/);
 });
 
 test('the exact source quote returns to the same authorized order selection on a version page',()=>{
  const order='11111111-1111-4111-8111-111111111111',version='22222222-2222-4222-8222-222222222222',quote='33333333-3333-4333-8333-333333333333';
- const href=commerceOrderQuoteHref('nexa-conseil',quote,order,version,20);
+ const costing='44444444-4444-4444-8444-444444444444';
+ const href=commerceOrderQuoteHref('nexa-conseil',quote,order,version,20,costing);
  assert.ok(href);
  const destination=new URL(href,'http://localhost');
  assert.equal(destination.pathname,'/nexa-conseil/commerce/workflow');
  assert.equal(destination.searchParams.get('costingQuoteId'),quote);
+ assert.equal(destination.searchParams.get('costingVersionId'),costing);
  const back=commerceQuoteOrderReturnHref('nexa-conseil',destination.searchParams);
  assert.equal(back,`/nexa-conseil/commerce/workflow?section=documents&type=order&orderSheetId=${order}&orderVersionId=${version}&orderVersionOffset=20`);
- assert.equal(commerceOrderQuoteHref('nexa-conseil','QUOTE-1',order,version,0),null);
+ assert.equal(commerceOrderQuoteHref('nexa-conseil','QUOTE-1',order,version,0,costing),null);
  assert.equal(commerceQuoteOrderReturnHref('nexa-conseil',new URLSearchParams('quoteOrigin=order&sourceOrderId=https://example.test&sourceOrderVersion='+version)),null);
  assert.equal(commerceOrderVersionOffset('12'),0);
  assert.equal(commerceOrderVersionOffset('-10'),0);
@@ -93,4 +95,23 @@ test('the exact source quote returns to the same authorized order selection on a
  const sheet=readFileSync('src/components/p6/P6CostingSheet.tsx','utf8');
  assert.match(sheet,/!editing&&!line&&!publishing\?commerceQuoteOrderReturnHref\(orgId,searchParams\):null/);
  assert.match(sheet,/href=\{orderReturnHref\}/);
+});
+
+test('the source costing resolves an older exact version from bounded authorized pages',async()=>{
+ const quoteId='33333333-3333-4333-8333-333333333333';
+ const source='44444444-4444-4444-8444-444444444444';
+ const page=(offset:number)=>({quote:{id:quoteId},versionsTotal:11,versions:offset===10?[{id:source,quote_id:quoteId}]:Array.from({length:10},(_,index)=>({id:String(index),quote_id:quoteId}))});
+ const offsets:number[]=[];
+ const readPage=async(offset:number)=>{offsets.push(offset);return page(offset);};
+ const signal=new AbortController().signal;
+ assert.deepEqual(await readCommerceCostingReference(quoteId,source,readPage,signal),page(10));
+ assert.deepEqual(offsets,[0,10]);
+ assert.equal(await readCommerceCostingReference(quoteId,'55555555-5555-4555-8555-555555555555',readPage,signal),null);
+ await assert.rejects(readCommerceCostingReference(quoteId,source,async(offset)=>({...page(offset),quote:{id:'other-quote'}}),signal),/COSTING_SCOPE_UNAVAILABLE/);
+ await assert.rejects(readCommerceCostingReference(quoteId,source,async(offset)=>({...page(offset),versionsTotal:offset?12:11}),signal),/COSTING_SCOPE_UNAVAILABLE/);
+ const abort=new AbortController();
+ await assert.rejects(readCommerceCostingReference(quoteId,source,async(offset)=>{abort.abort();return page(offset);},abort.signal),{name:'AbortError'});
+ const sheet=readFileSync('src/components/p6/P6CostingSheet.tsx','utf8');
+ assert.match(sheet,/sourceQuery\.isSuccess&&!sourceQuery\.isFetching\?sourceQuery\.data:null/);
+ assert.match(sheet,/rows=\{sourceVersion.lines\} canCopy=\{false\} canExport=\{false\}/);
 });

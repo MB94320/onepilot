@@ -97,10 +97,10 @@ export function commerceOrderVersionOffset(value:unknown){
  return Number.isInteger(offset)&&offset<=2_147_483_647&&offset%10===0?offset:0;
 }
 
-export function commerceOrderQuoteHref(orgId:string,quoteId:unknown,orderId:unknown,orderVersion:unknown,orderOffset:number){
- const quote=commerceRecordId(quoteId),order=commerceRecordId(orderId),version=commerceRecordId(orderVersion);
- if(!orgId||!quote||!order||!version)return null;
- const query=new URLSearchParams({section:'documents',type:'quote',costingQuoteId:quote,quoteOrigin:'order',sourceOrderId:order,sourceOrderVersion:version});
+export function commerceOrderQuoteHref(orgId:string,quoteId:unknown,orderId:unknown,orderVersion:unknown,orderOffset:number,costingVersion:unknown){
+ const quote=commerceRecordId(quoteId),order=commerceRecordId(orderId),version=commerceRecordId(orderVersion),costing=commerceRecordId(costingVersion);
+ if(!orgId||!quote||!order||!version||!costing)return null;
+ const query=new URLSearchParams({section:'documents',type:'quote',costingQuoteId:quote,costingVersionId:costing,quoteOrigin:'order',sourceOrderId:order,sourceOrderVersion:version});
  const offset=commerceOrderVersionOffset(String(orderOffset));
  if(offset)query.set('sourceOrderOffset',String(offset));
  return `/${encodeURIComponent(orgId)}/commerce/workflow?${query}`;
@@ -113,4 +113,24 @@ export function commerceQuoteOrderReturnHref(orgId:string,params:Pick<URLSearchP
  const offset=commerceOrderVersionOffset(params.get('sourceOrderOffset'));
  if(offset)query.set('orderVersionOffset',String(offset));
  return `/${encodeURIComponent(orgId)}/commerce/workflow?${query}`;
+}
+
+/** Resolve a known source version only from the authorized quote pages. */
+export async function readCommerceCostingReference<T extends {
+ quote:{id:string};versions:readonly {id:string;quote_id:string}[];versionsTotal:number;
+}>(quoteId:string,requestedVersionId:string,readPage:(offset:number)=>Promise<T>,signal:AbortSignal){
+ const target=commerceRecordId(requestedVersionId);
+ if(!target)return null;
+ let firstTotal:number|undefined;
+ for(let offset=0;offset<500;offset+=10){
+  signal.throwIfAborted();
+  const page=await readPage(offset);
+  signal.throwIfAborted();
+  if(page.quote.id!==quoteId||!Number.isSafeInteger(page.versionsTotal)||page.versionsTotal<0||page.versions.some(version=>version.quote_id!==quoteId))throw Error('COSTING_SCOPE_UNAVAILABLE');
+  firstTotal??=page.versionsTotal;
+  if(firstTotal!==page.versionsTotal||page.versions.length!==Math.min(10,Math.max(0,page.versionsTotal-offset)))throw Error('COSTING_SCOPE_UNAVAILABLE');
+  if(page.versions.some(version=>version.id===target))return page;
+  if(offset+10>=page.versionsTotal)return null;
+ }
+ return null;
 }

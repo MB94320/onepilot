@@ -14,7 +14,7 @@ import {P6MarginPolicyEditor} from './P6MarginPolicyEditor';
 import {P6CommercialTerms} from './P6CommercialTerms';
 import {P6GeneratedDocumentButton} from './P6GeneratedDocumentButton';
 import type {CommercialTerms} from '@/lib/business/orders';
-import {commerceQuoteOrderReturnHref} from '@/lib/business/commerceContinuity';
+import {commerceQuoteOrderReturnHref,commerceRecordId,readCommerceCostingReference} from '@/lib/business/commerceContinuity';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 type Version={id:string;organization_id:string;quote_id:string;version:number;quote_version:number;currency:string;lines:CostingLine[];scope:string;planning:string;assumptions:string[];risks:string[];commercial_terms:CommercialTerms;status:'DRAFT'|'PUBLISHED';margin_policy:MarginPolicy;totals:ReturnType<typeof totalCosting>;canPublish:boolean;canGenerate:boolean};
 type Detail={quote:{id:string;reference:string;title:string;amount:number};currency:string;versions:Version[];versionsTotal:number;vendors:{id:string;label:string}[];canCreate:boolean;marginPolicy:MarginPolicy;canConfigureMargin:boolean;canGenerateClient:boolean;canGenerateInternal:boolean;generatedDocuments:{id:string;kind:string;costingVersionId:string;generatedAt:string;classification:string}[]};
@@ -24,18 +24,30 @@ const input=goldenInputClassName+' mt-1';
 const money=(minor:number,currency:string)=>formatP6Currency(minor/100,{currency,precision:2});
 const list=(value:string)=>value.split('\n').map(v=>v.trim()).filter(Boolean);
 function source(v:Version):CostingVersion{return {id:v.id,tenantId:v.organization_id,quoteId:v.quote_id,version:v.version,currency:v.currency,lines:v.lines,scope:v.scope,planning:v.planning,assumptions:v.assumptions,risks:v.risks};}
-export function P6CostingSheet({orgId,quoteId,command,onClose}:{orgId:string;quoteId:string;onClose:()=>void;command:(operation:string,targetId:string|null,payload:Record<string,unknown>,reason:string)=>Promise<unknown>}){
+export function P6CostingSheet({orgId,quoteId,command,onClose,sourceVersionId,onClearSourceVersion}:{orgId:string;quoteId:string;onClose:()=>void;sourceVersionId:string;onClearSourceVersion:()=>void;command:(operation:string,targetId:string|null,payload:Record<string,unknown>,reason:string)=>Promise<unknown>}){
  const searchParams=useSearchParams();
  const english=useP6SelectorLanguage()==='EN';
  const [terms,setTerms]=useState<CommercialTerms>({});
  const [offset,setOffset]=useState(0),[versionId,setVersionId]=useState(''),[editing,setEditing]=useState(false),[lines,setLines]=useState<CostingLine[]>([]),[metadata,setMetadata]=useState(emptyMetadata),[reason,setReason]=useState(''),[line,setLine]=useState<CostingLine|null>(null),[lineInitial,setLineInitial]=useState<CostingLine|null>(null),[publishing,setPublishing]=useState<Version|null>(null);
  const queryClient=useQueryClient();
  const costingQueryKey=['p6-costing',orgId,quoteId] as const;
- const query=useQuery<Detail>({queryKey:[...costingQueryKey,offset],queryFn:async({signal})=>{const r=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=commerce&costingQuote=${encodeURIComponent(quoteId)}&offset=${offset}`,{signal,cache:'no-store'});const data=await r.json();if(!r.ok)throw new Error(data.message);return data;}});
+ const sourceRequested=Boolean(sourceVersionId);
+ async function readPage(pageOffset:number,signal:AbortSignal):Promise<Detail>{
+  const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=commerce&costingQuote=${encodeURIComponent(quoteId)}&offset=${pageOffset}`,{signal,cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok)throw Error(data?.message);
+  return data;
+ }
+ const sourceQuery=useQuery({queryKey:[...costingQueryKey,'source',sourceVersionId],enabled:sourceRequested,retry:false,staleTime:0,gcTime:0,queryFn:({signal})=>{
+  const deadline=AbortSignal.any([signal,AbortSignal.timeout(12_000)]);
+  return readCommerceCostingReference(quoteId,sourceVersionId,pageOffset=>readPage(pageOffset,deadline),deadline);
+ }});
+ const query=useQuery<Detail>({queryKey:[...costingQueryKey,offset],enabled:!sourceRequested,queryFn:({signal})=>readPage(offset,signal)});
  const data=query.data,selected=versionId?data?.versions.find(v=>v.id===versionId):data?.versions[0],currency=selected?.currency??data?.currency??'EUR';
  const displayed=editing?lines:selected?.lines??[];let totals:ReturnType<typeof totalCosting>|null=null;let calculationError='';try{totals=totalCosting(displayed,currency);}catch{calculationError='Vérifiez les quantités (6 décimales maximum) et les montants (2 décimales maximum).';}
  const dirty=editing&&(lines.length>0||Object.values(metadata).some(Boolean)||Boolean(reason));
  const orderReturnHref=!editing&&!line&&!publishing?commerceQuoteOrderReturnHref(orgId,searchParams):null;
+ const returnAction=orderReturnHref&&<Link href={orderReturnHref} className={goldenSecondaryButtonClassName} prefetch={false}>{english?'Return to the order version':'Revenir à la version de commande'}</Link>;
  function begin(){setLines(selected?.lines.map(l=>({...l}))??[]);setTerms(selected?.commercial_terms??{});setMetadata(selected?{scope:selected.scope,planning:selected.planning,assumptions:selected.assumptions.join('\n'),risks:selected.risks.join('\n')}:emptyMetadata);setReason('');setEditing(true);}
  function editLine(current?:CostingLine){const next=current?{...current}:{id:crypto.randomUUID(),lot:'',designation:'',description:'',costType:'PRESTATION' as const,unit:'',quantity:'1',unitCost:'0.00',unitSalePrice:'0.00'};setLine(next);setLineInitial(current??null);}
  function close(){onClose();} // GoldenDrawer checks every active dirty form before closing.
@@ -50,7 +62,23 @@ export function P6CostingSheet({orgId,quoteId,command,onClose}:{orgId:string;quo
  const sibling=selected&&data?.versions.find(v=>v.version===selected.version-1);const comparison=selected&&sibling?compareCostingVersions(source(sibling),source(selected)):null;
  const vendor=(id?:string)=>id?data?.vendors.find(v=>v.id===id)?.label??'Organisation indisponible':'Non renseigné';
  const generated=data?.generatedDocuments.filter(d=>d.costingVersionId===selected?.id)??[];
- return <P6Drawer title={line?'Ligne de chiffrage':publishing?'Publier le chiffrage':'Fiche technique · Chiffrage'} subtitle={data?.quote.reference} onClose={close} actions={orderReturnHref&&<Link href={orderReturnHref} className={goldenSecondaryButtonClassName} prefetch={false}>{english?'Return to the order version':'Revenir à la version de commande'}</Link>}>
+ if(sourceRequested){
+  const sourceData=sourceQuery.isSuccess&&!sourceQuery.isFetching?sourceQuery.data:null;
+  const sourceVersion=sourceData?.versions.find(version=>version.id===commerceRecordId(sourceVersionId));
+  return <P6Drawer title={english?'Source costing':'Chiffrage de référence'} subtitle={sourceData?.quote.reference} onClose={close} actions={returnAction}>
+   {sourceQuery.isPending||sourceQuery.isFetching?<p role="status">{english?'Reading the source version…':'Lecture de la version de référence…'}</p>:sourceVersion?<section className="space-y-3">
+    <h3 className="font-semibold">{english?'Costing version':'Version de chiffrage'} V{sourceVersion.version} · {english?'Quote version':'Version de devis'} V{sourceVersion.quote_version}</h3>
+    <p className="whitespace-pre-wrap text-sm">{sourceVersion.scope}</p>
+    <P6DataTable label={english?'Source costing lines':'Lignes du chiffrage de référence'} rows={sourceVersion.lines} canCopy={false} canExport={false} columns={[
+     {key:'designation',label:english?'Description':'Désignation',value:row=>row.designation},
+     {key:'quantity',label:english?'Quantity':'Quantité',value:row=>row.quantity},
+     {key:'price',label:english?'Unit sale price':'Prix de vente unitaire',value:row=>row.unitSalePrice},
+    ]}/>
+   </section>:<P6EmptyState title={english?'Source version unavailable':'Version de référence indisponible'} description={english?'This version could not be confirmed in the accessible quote history.':'Cette version n’a pas pu être confirmée dans l’historique autorisé du devis.'} action={sourceQuery.isError?<P6Button onClick={()=>void sourceQuery.refetch()}>{english?'Retry':'Réessayer'}</P6Button>:undefined}/>}
+   <P6Button onClick={onClearSourceVersion}>{english?'Browse quote versions':'Consulter les versions du devis'}</P6Button>
+  </P6Drawer>;
+ }
+ return <P6Drawer title={line?'Ligne de chiffrage':publishing?'Publier le chiffrage':'Fiche technique · Chiffrage'} subtitle={data?.quote.reference} onClose={close} actions={returnAction}>
  {query.error?<P6EmptyState title="Chiffrage indisponible" description={query.error.message} action={<P6Button onClick={()=>void query.refetch()}>Réessayer</P6Button>}/>:query.isPending||(query.isFetching&&versionId&&!selected)?<p role="status">Chargement du dossier économique…</p>:versionId&&!selected?<P6EmptyState title="Version de chiffrage indisponible" description="La version sélectionnée n’apparaît pas dans la page rechargée." action={<P6Button onClick={()=>{setVersionId('');void query.refetch();}}>Voir les versions disponibles</P6Button>}/>:line?<P6BusinessForm dirty={!lineInitial||JSON.stringify(line)!==JSON.stringify(lineInitial)} valid={(()=>{try{costingLineAmounts(line);return true;}catch{return false;}})()} onCancel={()=>setLine(null)} onSave={async()=>{setLines(current=>current.some(l=>l.id===line.id)?current.map(l=>l.id===line.id?line:l):[...current,line]);setLine(null);}}>
  <div className="grid gap-3 sm:grid-cols-2">{(['lot','subLot','designation','description','reference','unit','quantity','unitCost','unitSalePrice','comment'] as const).map(key=><label className="text-sm" key={key}>{({lot:'Lot',subLot:'Sous-lot',designation:'Désignation',description:'Description',reference:'Référence',unit:'Unité',quantity:'Quantité',unitCost:`Coût unitaire (${currency})`,unitSalePrice:`Prix de vente unitaire (${currency})`,comment:'Commentaire'})[key]}{['lot','designation','unit','quantity','unitCost','unitSalePrice'].includes(key)&&<span className="text-rose-600 dark:text-rose-400"> *</span>}<input required={['lot','designation','unit','quantity','unitCost','unitSalePrice'].includes(key)} inputMode={['quantity','unitCost','unitSalePrice'].includes(key)?'decimal':undefined} className={input} value={line[key]??''} onChange={e=>setLine({...line,[key]:e.target.value})}/></label>)}<label className="text-sm">Type de coût <span className="text-rose-600">*</span><select className={input} value={line.costType} onChange={e=>setLine({...line,costType:e.target.value as CostingLine['costType']})}>{Object.entries(CostTypes).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label><label className="text-sm">Fournisseur / prestataire<select className={input} value={line.vendorId??''} onChange={e=>setLine({...line,vendorId:e.target.value||undefined})}><option value="">Non renseigné</option>{data?.vendors.map(v=><option key={v.id} value={v.id}>{v.label}</option>)}</select></label></div><p className="text-xs">Quantités à 6 décimales maximum, prix unitaires à 2 décimales. La marge est calculée sur le prix de vente, pas sur le coût.</p>
  </P6BusinessForm>:publishing?<P6BusinessForm dirty={Boolean(reason.trim())} valid={Boolean(reason.trim())} onCancel={()=>setPublishing(null)} onSave={async()=>{await command('PUBLISH_COSTING_VERSION',publishing.id,{},reason);await query.refetch();setPublishing(null);setReason('');}}><p className="text-sm">Publier la version {publishing.version} fige ses lignes et son dossier économique. Le serveur vérifie la dernière version du devis et la concordance du montant.</p><label className="block text-sm">Motif <span className="text-rose-600">*</span><input required className={input} value={reason} onChange={e=>setReason(e.target.value)}/></label></P6BusinessForm>:<>
