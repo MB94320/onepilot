@@ -113,7 +113,6 @@ test('the two executive charts mount only after real positive frame dimensions',
   assert.doesNotMatch(ui, /<ResponsiveContainer/);
   assert.match(plot, /element\.getBoundingClientRect\(\)/);
   assert.match(plot, /measuredWidth > 0 && measuredHeight > 0/);
-  assert.match(plot, /size && cloneElement\(children, size\)/);
   assert.match(plot, /resize\.disconnect\(\)/);
   const require = createRequire(import.meta.url);
   const exports: Record<string, unknown> = {};
@@ -128,6 +127,53 @@ test('the two executive charts mount only after real positive frame dimensions',
   const html = renderToStaticMarkup(React.createElement(Frame,{children:React.createElement('svg',{'aria-label':'Measured plot'})}));
   assert.match(html,/data-pilotage-plot="measuring"/);
   assert.doesNotMatch(html,/<svg/);
+});
+
+test('Golden chart composition renders measured Pilotage bar and line plots with real Recharts imports', () => {
+  const require = createRequire(import.meta.url);
+  function load(path: string, dependencies: Record<string, unknown>) {
+    const exports: Record<string, unknown> = {};
+    const source = ts.transpileModule(readFileSync(path, 'utf8'), {
+      compilerOptions: {module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX},
+    }).outputText;
+    new Function('require', 'exports', source)(
+      (name: string) => Object.hasOwn(dependencies, name) ? dependencies[name] : require(name),
+      exports,
+    );
+    return exports;
+  }
+  // Supply the ResizeObserver result through the plot's state only. React's
+  // actual child mapping and cloning and the actual Golden/Recharts rendering
+  // remain in the path, which used to pass a children array to cloneElement.
+  const Frame = load('src/components/pilotage/PilotageMeasuredPlot.tsx', {
+    react: {...React, useState: () => [{width:352,height:298}, () => {}]},
+  }).PilotageMeasuredPlot as React.ComponentType<React.PropsWithChildren>;
+  const GoldenPlot = load('src/components/p6/P6ChartPlot.tsx', {
+    './p6SelectorLanguage': {useP6SelectorLanguage: () => 'EN'},
+    '@/lib/p6-ui/chartPresentation': {p6ChartExactValue: String},
+  }).P6ChartPlot as React.ComponentType<React.PropsWithChildren<{config: Record<string, unknown>}>>;
+  const charts = require('recharts') as typeof import('recharts');
+  const data = [{name:'Atlas', value:26_000}];
+  const series = [{key:'value', label:'Margin', color:'#4f46e5'}];
+  const bar = React.createElement(charts.BarChart, {data, accessibilityLayer:true},
+    React.createElement(charts.CartesianGrid),
+    React.createElement(charts.XAxis, {dataKey:'name'}),
+    React.createElement(charts.YAxis, {allowDecimals:false}),
+    React.createElement(charts.Tooltip),
+    React.createElement(charts.Bar, {dataKey:'value', isAnimationActive:false}));
+  const line = React.createElement(charts.LineChart, {data, accessibilityLayer:true},
+    React.createElement(charts.CartesianGrid),
+    React.createElement(charts.XAxis, {dataKey:'name'}),
+    React.createElement(charts.YAxis),
+    React.createElement(charts.Tooltip),
+    React.createElement(charts.Legend),
+    React.createElement(charts.Line, {dataKey:'value', isAnimationActive:false}));
+  for (const [type, chart] of [['bar', bar], ['line', line]] as const) {
+    const html = renderToStaticMarkup(React.createElement(GoldenPlot, {config:{type,data,series,nameKey:'name'}},
+      React.createElement(Frame, null, chart)));
+    assert.match(html, /data-pilotage-plot="ready"/);
+    assert.match(html, /width="352" height="298" class="recharts-wrapper"/);
+  }
 });
 
 test('Commerce, Staffing and Quality signal contracts distinguish a proven zero from gaps', () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import {cloneElement, useEffect, useRef, useState, type ReactElement} from 'react';
+import {Children, cloneElement, isValidElement, useEffect, useRef, useState, type ReactNode} from 'react';
 
 export function pilotagePlotSize(width: number, height: number) {
   const measuredWidth = Math.floor(width);
@@ -11,7 +11,7 @@ export function pilotagePlotSize(width: number, height: number) {
 
 /** Recharts' responsive wrapper initially uses -1 dimensions. The frame is
  * already sized by Golden, so mount the chart only after measuring that frame. */
-export function PilotageMeasuredPlot({children}: {children: ReactElement<{width?: number; height?: number}>}) {
+export function PilotageMeasuredPlot({children}: {children: ReactNode}) {
   const frame = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState<ReturnType<typeof pilotagePlotSize>>(null);
   useEffect(() => {
@@ -28,6 +28,6 @@ export function PilotageMeasuredPlot({children}: {children: ReactElement<{width?
     return () => resize.disconnect();
   }, []);
   return <div ref={frame} data-pilotage-plot={size ? 'ready' : 'measuring'} className="h-full min-h-0 w-full min-w-0">
-    {size && cloneElement(children, size)}
+    {size && Children.map(children, chart => isValidElement<{width?: number; height?: number}>(chart) ? cloneElement(chart, size) : null)}
   </div>;
 }
