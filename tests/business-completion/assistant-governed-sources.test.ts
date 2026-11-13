@@ -47,8 +47,8 @@ test('Pulse preparation renders governed coverage and does not invoke inference 
  const source=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
  assert.match(source,/Couverture des routes sources/);
  assert.match(source,/Routes sources non utilisables par P6ONE Pulse/);
- assert.match(source,/Elle ne prouve ni la disponibilité ni la complétude des données/);
- assert.match(source,/P6ONE Pulse ne lit pas leur contenu depuis cet écran/);
+ assert.match(source,/La disponibilité et la complétude sont vérifiées à la lecture/);
+ assert.match(source,/La lecture détaillée intervient dans les sections Sources ci-dessous/);
  assert.match(source,/Aucune analyse ne sera présentée comme complète/);
  assert.doesNotMatch(source,/generateText|streamText|useChat|OPENAI_API_KEY|ANTHROPIC_API_KEY/);
 });
@@ -60,7 +60,7 @@ test('Pulse preparation localizes visible controls without translating technical
   'Request preparation','Choose a domain','Question or intent','Source route coverage',
   'Authorized business source routes','Authorization and context only',
   'Source routes P6ONE Pulse cannot use for this intent:','module not authorized',
-  'It proves neither data availability nor completeness','P6ONE Pulse does not read their content from this screen.',
+  'Availability and completeness are checked when reading','Source details are read in the sections below.',
   'No analysis will be presented as complete while these routes remain unavailable.',
   'Reading Project sources…','No accessible record is under review or pending.',
   'Document search','Reference, title or owner',
