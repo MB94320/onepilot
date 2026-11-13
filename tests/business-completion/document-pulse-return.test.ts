@@ -64,7 +64,7 @@ test('Pulse review returns to the same tenant and reopened review intention afte
 test('GED fiche exposes contextual return, version history and inaccessible-source recovery',()=>{
  const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
  assert.match(page,/catalogueReady\?rows\.find\(row=>row\.id===requestedDocumentId\)\?\?null/);
- assert.match(page,/P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\} selectedVersionId=\{workspace\.ged_version\|\|null\} onSelectVersion=\{ged_version=>setWorkspace\(\{ged_version\}\)\}/);
+ assert.match(page,/P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\} selectedVersionId=\{requestedVersion\.id\} onSelectVersion=\{ged_version=>setWorkspace\(\{ged_version\}\)\}/);
  assert.match(page,/const backToList=isReview\?reviewCopy\.back:detailCopy\.backToResults/);
  assert.match(page,/onClick=\{\(\)=>setSelected\(null\)\}>\{backToList\}/);
  assert.match(page,/readDocumentPulseReturn\(orgId,searchParams,isReview\)/);

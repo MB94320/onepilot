@@ -60,3 +60,11 @@ export function documentCatalogueSelectionState(
  if(!catalogueReady)return 'loading';
  return rows.some(row=>String(row.id??'')===id)?'accessible':'unavailable';
 }
+
+/** Never let repeated URL values choose an arbitrary document version after refresh. */
+export function readDocumentCatalogueVersion(search:Pick<URLSearchParams,'getAll'>){
+ const values=search.getAll('ged_version');
+ if(values.length>1)return {id:null,ambiguous:true} as const;
+ const id=values[0]?.trim()??'';
+ return {id:id||null,ambiguous:false} as const;
+}
