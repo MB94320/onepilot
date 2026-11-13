@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {projectFinanceOverview,projectScopedEarnedValue} from '../../src/lib/projects/projectFinanceOverview.ts';
+import {projectFinanceOverview,projectManagementForecast,projectScopedEarnedValue} from '../../src/lib/projects/projectFinanceOverview.ts';
 import {financialMarginRate} from '../../src/lib/business/financialMargin.ts';
 import {p6MeasuredNumber} from '../../src/lib/p6-ui/formatters.ts';
 import {financePeriodActualCost, summarizeFinancePeriods} from '../../src/lib/business/financePeriods.ts';
@@ -97,4 +97,21 @@ test('Project 360 earned value follows the selected periods and never substitute
  assert.match(page,/projectScopedEarnedValue\(scopedFinancials\)/);
  assert.match(page,/tab === "finance" && earnedValue\.periodStart/);
  assert.match(page,/financeMoney\(earnedValue\.eac\)/);
+});
+
+
+test('Atlas management forecast comes from the exact canonical period independently of EVM', () => {
+ const september = {period_start:'2026-09-01',actual_cost:98000,forecast_to_complete:515000};
+ const october = {period_start:'2026-10-01',actual_cost:200000,forecast_to_complete:500000};
+ const evm = projectScopedEarnedValue([{period_start:'2026-09-01',estimate_at_completion:541370.97}]);
+ const page = readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
+ assert.match(page,/scopedFinanceHref && <ProjectManagementForecastCards/);
+ assert.match(page,/\.eq\('organization_id', organizationId\)\.eq\('project_id', projectId\)\s*\.eq\('period_start', periodStart\)\.is\('archived_at', null\)/);
+ assert.match(page,/EAC · projection EVM/);
+ assert.equal(evm.eac,541370.97);
+ assert.deepEqual(projectManagementForecast(evm.periodStart,[october,september]),{etc:515000,eac:613000});
+ assert.deepEqual(projectManagementForecast(evm.periodStart,[october]),{etc:null,eac:null});
+ assert.deepEqual(projectManagementForecast(evm.periodStart,[september,september]),{etc:null,eac:null});
+ assert.deepEqual(projectManagementForecast(evm.periodStart,null),{etc:null,eac:null});
+ assert.deepEqual(projectManagementForecast(evm.periodStart,[{...september,forecast_to_complete:0}]),{etc:0,eac:98000});
 });

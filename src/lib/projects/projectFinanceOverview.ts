@@ -1,5 +1,6 @@
 import {p6MeasuredNumber,p6SumMeasuredNumbers} from '../p6-ui/formatters.ts';
 import {measuredIndex,measuredVariance} from './projectHealthProjection.ts';
+import {financePeriodForecast,type FinancePeriod} from '../business/financePeriods.ts';
 
 type Period={project_id?:string|null;forecast_production_amount?:number|null;forecast_cost_amount?:number|null};
 /** Read-only adapter of Finance periods. Never use legacy project defaults as actuals. */
@@ -31,4 +32,14 @@ export function projectScopedEarnedValue(periods: readonly Record<string, unknow
   fae: p6MeasuredNumber(latest?.fae),
   pca: p6MeasuredNumber(latest?.pca),
  };
+}
+
+/** Use the canonical monthly record. The EVM forecast is a separate estimate. */
+export function projectManagementForecast(
+ periodStart: string | null,
+ canonicalPeriods: readonly FinancePeriod[] | null,
+) {
+ if (!periodStart || !canonicalPeriods) return financePeriodForecast({});
+ const matching = canonicalPeriods.filter(row => row.period_start === periodStart);
+ return financePeriodForecast(matching.length === 1 ? matching[0] : {});
 }

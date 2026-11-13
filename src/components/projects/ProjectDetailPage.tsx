@@ -50,7 +50,7 @@ import {measuredNumber,assessedHealthStatus} from '@/lib/projects/projectHealthP
 import { financialMarginRate } from '@/lib/business/financialMargin';
 import {projectStaffingHref} from '@/lib/business/projectStaffingNavigation';
 import {projectFinanceCoverage,projectFinanceCoverageDescription} from '@/lib/projects/projectFinanceCoverage';
-import {projectScopedEarnedValue} from '@/lib/projects/projectFinanceOverview';
+import {projectManagementForecast,projectScopedEarnedValue} from '@/lib/projects/projectFinanceOverview';
 import {P6CoverageNotice} from '@/components/p6/P6Primitives';
 import {p6SumMeasuredNumbers} from '@/lib/p6-ui/formatters';
 import { isQualityRecordTable, canonicalNcProjection, qualityLinkedActions, actionBlocksCloseout, type QualityRecordTable } from "@/lib/business/qualityRecords";
@@ -180,6 +180,34 @@ function money(value?: number | null) {
 
 function percent(value?: number | null) {
   return formatP6Percent(measuredNumber(value), { precision: 1 });
+}
+
+function ProjectManagementForecastCards({organizationId,projectId,periodStart,locale}: {
+  organizationId: string; projectId: string; periodStart: string; locale: 'fr' | 'en';
+}) {
+  const query = useQuery({
+    queryKey: ['project-management-forecast', organizationId, projectId, periodStart],
+    queryFn: async ({signal}) => {
+      const {data,error} = await supabase.from('project_financial_periods')
+        .select('period_start,actual_cost,forecast_to_complete')
+        .eq('organization_id', organizationId).eq('project_id', projectId)
+        .eq('period_start', periodStart).is('archived_at', null).abortSignal(signal).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const english = locale === 'en';
+  const forecast = projectManagementForecast(periodStart, query.isSuccess && query.data ? [query.data] : null);
+  const show = (value: number | null) => query.isPending
+    ? (english ? 'Loading…' : 'Chargement…')
+    : formatP6Currency(value, {locale});
+  return <>
+    <HrInfo label={english?'ETC · Finance forecast':'ETC · prévision de gestion'} value={show(forecast.etc)} accent="sky"/>
+    <HrInfo label={english?'EAC · Finance forecast':'EAC · prévision de gestion'} value={show(forecast.eac)} accent="amber"/>
+  </>;
 }
 
 function employeeName(row?: AnyRow | null, recordedName?:unknown) {
@@ -2621,11 +2649,13 @@ export default function ProjectDetailPage({
                 accent={earnedValue.cpi===null?'slate':earnedValue.cpi>=1?'emerald':'rose'}/>
               <HrInfo label={english?'SPI = EV / PV':'SPI = VA / VP'} value={evmIndex(earnedValue.spi,3)}
                 accent={earnedValue.spi===null?'slate':earnedValue.spi>=1?'emerald':'rose'}/>
-              <HrInfo label="EAC" value={financeMoney(earnedValue.eac)} accent="amber"/>
+              <HrInfo label={english?"EAC · earned value projection":"EAC · projection EVM"} value={financeMoney(earnedValue.eac)} accent="amber"/>
               <HrInfo label={english?'Cost variance = EV − AC':'Écart coût = VA − CR'} value={financeMoney(earnedValue.costVariance)}/>
               <HrInfo label={english?'Schedule variance = EV − PV':'Écart délai = VA − VP'} value={financeMoney(earnedValue.scheduleVariance)}/>
               <HrInfo label={english?'Accrued revenue':'FAE'} value={financeMoney(earnedValue.fae)} accent="sky"/>
               <HrInfo label={english?'Deferred revenue':'PCA'} value={financeMoney(earnedValue.pca)} accent="amber"/>
+              {scopedFinanceHref && <ProjectManagementForecastCards organizationId={data.organization.id}
+                projectId={id} periodStart={earnedValue.periodStart} locale={financeLocale} />}
             </div>
           </P6SectionCard>
         )}

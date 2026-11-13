@@ -15,7 +15,7 @@ test('a valuation row opens Project 360 Finance on the exact represented period'
  assert.deepEqual(readProjectDetailContext(url.searchParams),{
   view:'finance',search:'',status:'',from:'2026-09-01',to:'2026-09-30',
   skillChapter:'',skillSubchapter:'',skillResource:'',skillLevel:'',skillImportance:'',
-  qualityTable:'',qualityRecord:'',qualityAction:'',riskMatrixCell:null,
+  qualityTable:'',qualityRecord:'',qualityAction:'',riskMatrixCell:null,planningTask:'',
  });
 });
 
