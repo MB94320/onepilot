@@ -11,6 +11,28 @@ export function staffingRecordUnavailable(reference:string,readSucceeded:boolean
 
 type StaffingNeedReference={id:string;project_id:string};
 type StaffingAssignmentReference=StaffingNeedReference&{employee_id:string;start_date:string;end_date:string};
+type TimeAssignmentReference={id?:string|null;project_id:string;employee_id:string;start_date?:string|null;end_date?:string|null};
+export const staffingTimeEligibleStatuses=['planned','confirmed','active'] as const;
+
+export function staffingAssignmentTimeHref(orgId:string,assignment:StaffingAssignmentReference){
+ const id=staffingRecordId(assignment.id),project=staffingRecordId(assignment.project_id),resource=staffingRecordId(assignment.employee_id);
+ if(!id||!project||!resource||resourceAnalysisPeriod({mode:'custom',today:assignment.start_date,offset:0,scale:'week',from:assignment.start_date,to:assignment.end_date}).error)return null;
+ const query=new URLSearchParams({tab:'entries',resource,project:`project:${project}`,timeAssignmentId:id,timeAssignmentFrom:assignment.start_date,timeAssignmentTo:assignment.end_date});
+ return `/${encodeURIComponent(orgId)}/rh/temps-activites?${query}`;
+}
+
+export function staffingTimeContext(orgId:string,filters:{resource:string;project:string;timeAssignmentId:string;timeAssignmentFrom:string;timeAssignmentTo:string},assignments:readonly TimeAssignmentReference[]){
+ const id=staffingRecordId(filters.timeAssignmentId);
+ const employeeId=staffingRecordId(filters.resource);
+ const projectId=filters.project.startsWith('project:')?staffingRecordId(filters.project.slice(8)):null;
+ if(!id||!employeeId||!projectId)return null;
+ const assignment=assignments.find(row=>row.id===id&&row.employee_id===employeeId&&row.project_id===projectId&&row.start_date===filters.timeAssignmentFrom&&row.end_date===filters.timeAssignmentTo);
+ if(!assignment?.start_date||!assignment.end_date)return null;
+ const {start_date:from,end_date:to}=assignment;
+ if(resourceAnalysisPeriod({mode:'custom',today:from,offset:0,scale:'week',from,to}).error)return null;
+ const params=new URLSearchParams({charge_view:'assignments',projectId,charge_resource:employeeId,charge_period:'custom',charge_from:from,charge_to:to,staffingAssignmentId:id});
+ return {from,to,returnHref:`/${encodeURIComponent(orgId)}/rh/charge?${params}`};
+}
 const emptyStaffingSelection={staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''};
 
 export function staffingScopeSelection(previous:{projectId:string;employeeId:string},next:{projectId:string;employeeId:string}){

@@ -1,4 +1,5 @@
 const fr={
+ openTime:'Voir les pointages de l’affectation',
  title:'Affectations canoniques',description:'Projet, ressource, fonction, période et engagement. La charge affectée est distincte du temps réalisé.',
  register:'Registre des affectations',exportLegend:'La copie et l’export nécessitent l’autorisation EXPORT Ressources.',
  create:'Nouvelle affectation',view:'Détail de l’affectation',edit:'Modifier l’affectation',save:'Enregistrer l’affectation',
@@ -19,6 +20,7 @@ const fr={
 };
 
 const en:typeof fr={
+ openTime:'View time entries for this assignment',
  title:'Staffing assignments',description:'Project, resource, role, dates and commitment. Assigned hours are separate from time worked.',
  register:'Assignment register',exportLegend:'Copying and exporting require the Resources EXPORT permission.',
  create:'New assignment',view:'Assignment details',edit:'Edit assignment',save:'Save assignment',

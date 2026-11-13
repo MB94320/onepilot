@@ -1,5 +1,6 @@
 "use client";
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
+import Link from 'next/link';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {optionalTimeRows} from '@/lib/hr/resourceTimeRead';
@@ -10,6 +11,8 @@ import {ResourceCapabilitiesProvider,useResourceCapabilities} from './ResourceCa
 import {capacityAbsencesUnavailable,missingResourceCapacityRpc,readResourceColumns} from '@/lib/hr/resourceSourceCompatibility';
 import {resourceSourceUnavailable} from '@/lib/hr/resourceSourceAvailability';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {staffingTimeContext,staffingTimeEligibleStatuses} from '@/lib/hr/staffingRecordNavigation';
 import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
 import {resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation} from '@/lib/hr/resourceTimeProjects';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
@@ -19,10 +22,11 @@ import {TimeMoneyProvider,TimeMoneyValue,useTimeMoney,timeMoneyNumeric} from './
 import {valueTimeScope,unconfiguredMoneyContext,timeMoneySources} from '@/lib/hr/resourceTimeValuation';
 import {formatConvertedMoney,groupSourceMoney,type MoneyValuationContext} from '@/lib/business/money';
 import {p6CurrencyOptions} from '@/lib/p6-ui/currencyOptions';
+import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {P6Drawer,P6Button,P6EmptyState,P6FilterBar,P6PropertyGrid,P6ActionMenu,P6Accordion,P6PageShell,P6PageHeader} from '@/components/p6/P6Primitives';
 import {P6FormFooter} from '@/components/p6/P6FormFooter';
 import {GoldenAlertsShell} from '@/components/golden/GoldenAlertsShell';
-import {GoldenBlock} from '@/components/golden/GoldenPage';
+import {GoldenBlock,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {P6SemanticBadge} from '@/components/p6/P6SemanticBadge';
 import {useP6CanonicalDirtyGuard} from '@/components/p6/useP6DirtyGuard';
 import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
@@ -115,6 +119,7 @@ type Project = {
   end_date?: string | null;
 };
 type Assignment = {
+  id?:string;
   employee_id: string;
   project_id: string;
   assignment_status?: string | null;
@@ -209,7 +214,8 @@ const emptyFilters: Filters = {
   period: "all",
   currency:"all",valuation:"all",coverage:"all",
 };
-const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards'};
+const emptyAssignmentContext={timeAssignmentId:'',timeAssignmentFrom:'',timeAssignmentTo:''};
+const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',...emptyAssignmentContext};
 const chartColors = {
   indigo: "#818cf8",
   emerald: "#6ee7b7",
@@ -411,10 +417,10 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
       .limit(1000),
     (supabase.from("project_staffing_assignments" as never) as any)
       .select(
-        "employee_id, project_id, assignment_status, start_date, end_date",
+        "id, employee_id, project_id, assignment_status, start_date, end_date",
       )
       .eq("organization_id", organization.id)
-      .in("assignment_status", ["planned", "confirmed", "active"])
+      .in("assignment_status", [...staffingTimeEligibleStatuses])
       .limit(5000),
     supabase.rpc('p6one_hr_capacity_absences' as never,{p_organization_id:organization.id} as never)
       .limit(5000),
@@ -2837,11 +2843,12 @@ export default function HrTimeActivitiesPage({
   params: Promise<PageParams>;
 }) {
   const capabilities=useResourceCapabilities();
+  const english=useP6SelectorLanguage()==='EN';
   const { orgId } = use(params);
   const queryClient = useQueryClient();
   const [workspace,setWorkspace]=useWorkspaceQuery(timeWorkspaceDefaults);
   const filters:Filters=workspace;
-  const setFilters=(filters:Filters)=>setWorkspace(filters);
+  const setFilters=(next:Filters)=>setWorkspace({...next,...(next.resource!==filters.resource||next.project!==filters.project||next.period!==filters.period?emptyAssignmentContext:{})});
   const activeTab=(['entries','validations','graphs','alerts','summaries'].includes(workspace.tab)?workspace.tab:'entries') as TabKey;
   const setActiveTab=(tab:TabKey)=>setWorkspace({tab});
 
@@ -2906,9 +2913,11 @@ export default function HrTimeActivitiesPage({
   const data = query.data as TimeData;
   const readOnly = data.compatibilityNotices.length > 0;
   const viewCapabilities = readOnly ? {...capabilities,canWrite:false,canValidate:false,canApprove:false} : capabilities;
-  const canOpenWeek=capabilities.canWrite&&data.weeklyAvailable;
   const reporting={...data.moneyContext,source_currency_filter:filters.currency==='all'?null:filters.currency};
-  const entries = filterEntries(data.entries, filters,reporting);
+  const assignmentRequested=Object.keys(emptyAssignmentContext).some(key=>Boolean(workspace[key as keyof typeof emptyAssignmentContext]));
+  const assignmentContext=assignmentRequested&&capabilities.canRead&&data.assignmentsAvailable?staffingTimeContext(orgId,workspace,data.assignments):null;
+  const canOpenWeek=capabilities.canWrite&&data.weeklyAvailable;
+  const entries = filterEntries(data.entries, filters,reporting).filter(row=>!assignmentRequested||Boolean(assignmentContext&&row.activity_date>=assignmentContext.from&&row.activity_date<=assignmentContext.to));
   const summaries = buildSummaries(entries, data.projects, data.assignmentsAvailable?data.assignments:null);
   const valuation=valueTimeScope(entries,reporting);
   const detailColumns:ExportColumn<TimeEntry>[]=[...exportColumns,
@@ -3003,6 +3012,7 @@ export default function HrTimeActivitiesPage({
               Historique RH
             </P6Button>
             <P6Button onClick={()=>setDetailOpen(true)}>Données détaillées</P6Button>
+            {assignmentContext&&<Link className={goldenSecondaryButtonClassName} href={assignmentContext.returnHref} prefetch={false}>{english?'Return to staffing assignment':'Revenir à l’affectation'}</Link>}
           </>} primaryAction={<P6Button variant="primary" onClick={() => setWeeklyOpen(true)} disabled={!canOpenWeek} disabledReason={!data.weeklyAvailable ? "Les contrats, calendriers, absences ou affectations nécessaires à la semaine sont indisponibles." : "L’autorisation Ressources/WRITE est requise."}>
               <Plus className="h-4 w-4" />
               Saisir ma semaine
@@ -3041,6 +3051,10 @@ export default function HrTimeActivitiesPage({
       />,
       selector:<><BusinessWorkflowNav/><P6WorkflowSelector label="Espace Temps" items={tabs} value={activeTab} onChange={setActiveTab}/></>,
     }}>
+      {assignmentRequested&&<div className="flex flex-wrap items-center gap-2 text-sm" role="status">
+        <span>{assignmentContext?(english?'Assignment period':'Période de l’affectation')+` · ${formatP6Date(assignmentContext.from,{locale:english?'en':'fr'})} – ${formatP6Date(assignmentContext.to,{locale:english?'en':'fr'})}`:(english?'The assignment context could not be verified.':'Le contexte de l’affectation n’a pas pu être vérifié.')}</span>
+        <P6Button onClick={()=>setWorkspace(emptyAssignmentContext)}>{english?'Clear assignment period':'Retirer la période d’affectation'}</P6Button>
+      </div>}
       {bulkStatusMutation.isError&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{bulkStatusMutation.error instanceof Error?bulkStatusMutation.error.message:'Décision non confirmée. Relisez les pointages avant de réessayer.'}</p>}
       {readOnly && <p role="status" className="rounded-lg border border-amber-300 p-3 text-sm text-amber-800 dark:border-amber-900 dark:text-amber-200">Certaines actions et mesures exigent des sources supplémentaires. <details className="mt-1"><summary>Détail des sources</summary>{data.compatibilityNotices.join(" ")}</details></p>}
       {detailOpen&&<P6Drawer title="Temps · données détaillées" subtitle="Saisies canoniques du périmètre filtré. Le statut distingue saisi et réel approuvé." onClose={()=>setDetailOpen(false)} size="xl" expandable><ResourceDataTable<TimeEntry> label="Toutes les rubriques Temps" rows={entries} columns={detailColumns.map(column=>({...column,value:row=>{const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:"rh_temps_activites_detail",sheetName:"Temps et activités",columns:detailColumns}} contextKey="rh-time-all-data"/></P6Drawer>}

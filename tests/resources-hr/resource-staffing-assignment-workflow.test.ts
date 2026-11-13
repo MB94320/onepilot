@@ -16,7 +16,7 @@ test('a linked need provides initial dates and a saved assignment reopens its au
  assert.match(source,/end:row\?\.end_date\?\?initialNeed\?\.end_date/);
  assert.match(source,/await onSaved\(result\.data\[0\]\.id\)/);
  assert.match(source,/!refreshed\.isError&&refreshed\.data\?\.rows\.find\(row=>row\.id===id\)/);
- assert.match(source,/readOnly&&detailCapacityHref&&<Link href=\{detailCapacityHref\}/);
+ assert.match(source,/readOnly&&<div[^\n]+detailCapacityHref&&<Link href=\{detailCapacityHref\}/);
 });
 
 test('changing project cannot retain a staffing need from another project',()=>{
@@ -32,7 +32,7 @@ test('assignment writes remain tenant-scoped and concurrency guarded',()=>{
 test('assignment detail returns to a linked need only when that need is visible in the same project',()=>{
  assert.match(source,/needForAssignment=\(row:Assignment\)=>visibleStaffingNeed\(data\?\.needs\?\?\[\],staffingRecordId\(row\.staffing_need_id\),staffingRecordId\(row\.project_id\)\)/);
  assert.match(source,/detailNeedHref=detailNeed\?staffingNeedHref\(orgId,detailNeed,'needs',params\):null/);
- assert.match(source,/readOnly&&detailNeedHref&&<Link href=\{detailNeedHref\}/);
+ assert.match(source,/readOnly&&<div[^>]+>\{detailNeedHref&&<Link href=\{detailNeedHref\}/);
  assert.match(source,/r\.staffing_need_id\?needForAssignment\(r\)\?\.title\?\?copy\.needUnavailable:copy\.unlinked/);
 });
 

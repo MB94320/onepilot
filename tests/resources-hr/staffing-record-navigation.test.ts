@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {staffingAssignmentCapacityHref,staffingCapacityReturnHref,staffingNeedHref,staffingRecordId,staffingRecordUnavailable,staffingScopeSelection,staffingViewSelection,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
+import {staffingAssignmentCapacityHref,staffingAssignmentTimeHref,staffingCapacityReturnHref,staffingNeedHref,staffingRecordId,staffingRecordUnavailable,staffingScopeSelection,staffingTimeContext,staffingViewSelection,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
 
 const id='7414c12d-a00e-4450-821f-7f09455b868e';
 const projectId='02d20988-fdcc-457a-9b75-7a564d143ce9';
@@ -83,6 +83,32 @@ test('assignment detail links to the exact resource and assignment dates and res
  assert.equal(staffingCapacityReturnHref('nexa',assignment,capacity.searchParams),null);
  assert.equal(staffingAssignmentCapacityHref('nexa',{...assignment,end_date:'2026-11-31'},original),null);
  assert.equal(staffingAssignmentCapacityHref('nexa',{...assignment,end_date:'2030-11-01'},original),null);
+});
+
+test('assignment time link preserves its resource, canonical project and dated perimeter through the return',()=>{
+ const employee='7105d9c8-e226-49ec-93c4-2e75625d7512';
+ const assignment={id,project_id:projectId,employee_id:employee,start_date:'2026-11-03',end_date:'2026-12-01'};
+ const url=new URL(staffingAssignmentTimeHref('nexa',assignment)!,'http://localhost');
+ assert.equal(url.pathname,'/nexa/rh/temps-activites');
+ const filters={resource:employee,project:`project:${projectId}`,timeAssignmentId:id,timeAssignmentFrom:assignment.start_date,timeAssignmentTo:assignment.end_date};
+ assert.deepEqual(Object.fromEntries(url.searchParams),{tab:'entries',...filters});
+ const context=staffingTimeContext('nexa',filters,[assignment]);
+ assert.ok(context);
+ assert.equal(context.from,assignment.start_date);
+ assert.equal(context.to,assignment.end_date);
+ const back=new URL(context.returnHref,'http://localhost');
+ assert.equal(back.pathname,'/nexa/rh/charge');
+ assert.equal(back.searchParams.get('staffingAssignmentId'),id);
+ assert.equal(back.searchParams.get('charge_resource'),employee);
+ assert.equal(back.searchParams.get('projectId'),projectId);
+ assert.equal(staffingTimeContext('nexa',{...filters,project:`legacy:${projectId}`},[assignment]),null);
+ assert.equal(staffingTimeContext('nexa',{...filters,timeAssignmentTo:'2026-12-02'},[assignment]),null);
+ assert.equal(staffingTimeContext('nexa',filters,[]),null);
+ assert.equal(staffingAssignmentTimeHref('nexa',{...assignment,end_date:'2026-02-30'}),null);
+ const time=read('src/components/hr/HrTimeActivitiesPage.tsx');
+ assert.match(time,/assignmentRequested&&capabilities.canRead&&data.assignmentsAvailable\?staffingTimeContext/);
+ assert.match(time,/row.activity_date>=assignmentContext.from&&row.activity_date<=assignmentContext.to/);
+ assert.match(time,/href=\{assignmentContext.returnHref\}/);
 });
 
 test('the mounted staffing need register restores and clears its tenant-scoped record',()=>{
