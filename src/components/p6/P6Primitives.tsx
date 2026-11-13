@@ -23,9 +23,10 @@ import {kpiSemantics,type KpiMeaning} from '@/lib/p6-ui/kpiSemantics';
 export type P6Tone = "neutral" | "success" | "warning" | "danger" | "info";
 const tones: Record<P6Tone, string> = ColorRegistry;
 export function P6StatusBadge({ status, detail }: { status: keyof typeof StatusRegistry; detail?: string }) {
-  const entry = StatusRegistry[status];
   const language = useP6SelectorLanguage();
-  return <P6SemanticBadge label={language === 'EN' ? entry.en : entry.fr} tone={entry.color} detail={detail} />;
+  const entry = Object.hasOwn(StatusRegistry,status) ? StatusRegistry[status] : undefined;
+  if(!entry)return <P6SemanticBadge label={language==='EN'?'Unknown status':'Statut inconnu'} semanticValue="unknown" tone="neutral" detail={detail}/>;
+  return <P6SemanticBadge label={language === 'EN' ? entry.en : entry.fr} semanticValue={status} tone={entry.color} detail={detail} />;
 }
 export function P6Button({ variant = "secondary", loading = false, disabledReason, disabled, children, className = "", type = "button", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "success" | "warning" | "danger" | "ghost" | "icon"; loading?: boolean; disabledReason?: string }) {
   const classes = variant === "primary" ? goldenPrimaryButtonClassName : variant === "secondary" ? goldenSecondaryButtonClassName : ["success", "warning", "danger"].includes(variant) ? `${goldenButtonClassName} border ${tones[variant as P6Tone]}` : `${goldenButtonClassName} text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 ${variant === "icon" ? "w-9 p-0" : ""}`;

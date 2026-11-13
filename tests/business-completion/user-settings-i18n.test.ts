@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import test from "node:test";
+import React from "react";
+import {renderToStaticMarkup} from "react-dom/server";
+import ts from "typescript";
 
 import {
   getUserSettingsCopy,
@@ -12,6 +16,8 @@ import { readSettingsPreferences, settingsPreferencesChange } from "../../src/li
 import { ownMfaOverviewKey, securityPresentation } from "../../src/lib/profile/settingsSecurity.ts";
 import { getMfaSecurityCopy, localizedMfaFailure } from "../../src/components/profile/mfaSecurityCopy.ts";
 import { getProfileSecurityCopy } from "../../src/components/profile/profileSecurityCopy.ts";
+import { profileSectionDefaults, readProfileSection } from "../../src/lib/profile/profileWorkspaceSection.ts";
+import { mergeWorkspaceQuery } from "../../src/lib/p6-ui/workspaceQuery.ts";
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
@@ -153,4 +159,41 @@ test("direct profile reads confirmed current assurance from the shared MFA panel
   assert.equal(en.tabs.security,'Security');
   assert.equal(en.unavailable,'Session history unavailable');
   assert.deepEqual(Object.keys(fr.help),Object.keys(en.help));
+});
+
+test("direct profile restores the selected section after a fresh URL read",()=>{
+  const query=new URLSearchParams(mergeWorkspaceQuery(new URLSearchParams('locale=en'),profileSectionDefaults,{profile_section:'security'}));
+  assert.equal(query.get('locale'),'en');
+  assert.equal(readProfileSection(query.getAll('profile_section')),'security');
+  for(const section of [[],['unknown'],['security','security'],['security','privacy']])assert.equal(readProfileSection(section),'personal');
+  const workspace=read("src/components/profile/ProfileWorkspace.tsx");
+  assert.match(workspace,/useSearchParams\(\)\.getAll\('profile_section'\)/);
+  assert.match(workspace,/onChange=\{value=>setWorkspace\(\{profile_section:value==='personal'\?'':value\}\)\}/);
+  assert.match(workspace,/invalidSection&&<P6CoverageNotice/);
+});
+
+test("the real canonical badge render preserves FR and EN labels on Profile and Admin",()=>{
+  const primitives=read("src/components/p6/P6Primitives.tsx");
+  const badge=read("src/components/p6/P6SemanticBadge.tsx");
+  const slice=(source:string,start:string,end:string)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
+  const registry=slice(read("src/lib/v18-core/index.ts"),'export const StatusRegistry','export const PermissionRegistry').replace('export ','');
+  const implementation=slice(primitives,'export function P6StatusBadge','export function P6Button');
+  const semantic=badge.slice(badge.indexOf('export function P6SemanticBadge')).replace('export ','');
+  const script=ts.transpileModule(registry+semantic+implementation,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
+  const require=createRequire(import.meta.url);
+  const load=new Function('require','exports','useP6SelectorLanguage','semanticEntry','badgeCategory','categoryBadgeColor','ColorRegistry','BadgeStateColors','BadgeCategoryColors',script);
+  const render=(language:string,status:string)=>{
+    const exports:{P6StatusBadge?:React.ComponentType<{status:string}>}={};
+    load(require,exports,()=>language,(key:string)=>['active','ACTIVE'].includes(key)?{label:'Actif',tone:'success',badgeColor:'active'}:undefined,
+      ()=>null,()=>null,{success:'success',neutral:'neutral'},{active:'active'},{});
+    assert.ok(exports.P6StatusBadge);
+    return renderToStaticMarkup(React.createElement(exports.P6StatusBadge,{status}));
+  };
+  assert.match(render('FR','ACTIVE'),/data-p6-badge-value="ACTIVE"[^>]*>Actif<\/span>/);
+  assert.match(render('EN','ACTIVE'),/data-p6-badge-value="ACTIVE"[^>]*>Active<\/span>/);
+  assert.match(render('EN','PENDING'),/>Pending<\/span>/);
+  assert.match(render('EN','not-a-status'),/data-p6-badge-tone="neutral"[^>]*>Unknown status<\/span>/);
+  assert.match(render('FR','__proto__'),/>Statut inconnu<\/span>/);
+  assert.match(read("src/components/profile/ProfileWorkspace.tsx"),/<P6StatusBadge status=\{status\(model\.account\.status\)\}/);
+  assert.match(read("src/components/admin/AdminWorkspace.tsx"),/<P6StatusBadge status=\{canonicalStatus\(row\[key\]\)\}/);
 });

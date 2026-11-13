@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {parseProfilePreferences,normalizePreferences} from '../../src/lib/profile/preferences.ts';
+import {profileSections} from '../../src/lib/profile/profileWorkspaceSection.ts';
 const source=(path:string)=>readFileSync(path,'utf8');
 const prefs={kind:'profile_preferences',language:'es',theme:'system',dateFormat:'yyyy-MM-dd',timezone:'Asia/Tokyo'};
 test('canonical preferences accept three languages, themes, date formats and IANA zones',()=>{
@@ -14,8 +15,8 @@ test('preferences reject cross-user keys, unknown enums, malformed types and tim
  for(const delta of [{language:'de'},{language:['fr']},{theme:'white'},{dateFormat:'today'},{timezone:'Invalid/Zone'}])assert.throws(()=>parseProfilePreferences({...prefs,...delta}));
 });
 test('Profile groups capabilities in five wrapping tabs and has explicit edit/cancel',()=>{
- const ui=source('src/components/profile/ProfileWorkspace.tsx');const sections=ui.match(/const sections=\[(.*?)\] as const/)?.[1] ?? '';
- assert.equal((sections.match(/id:/g)||[]).length,5);assert.ok(ui.includes('ariaLabel={copy.sections} wrap'));assert.ok(ui.includes('setEditing(true)'));assert.ok(ui.includes('setForm(model.personal)'));assert.ok(ui.includes('profile_preferences'));
+ const ui=source('src/components/profile/ProfileWorkspace.tsx');
+ assert.equal(profileSections.length,5);assert.ok(ui.includes('profileSections.map'));assert.ok(ui.includes('ariaLabel={copy.sections} wrap'));assert.ok(ui.includes('setEditing(true)'));assert.ok(ui.includes('setForm(model.personal)'));assert.ok(ui.includes('profile_preferences'));
 });
 test('Profile personal data and preferences share guarded Golden form actions',()=>{
  const ui=source('src/components/profile/ProfileWorkspace.tsx');
