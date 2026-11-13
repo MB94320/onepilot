@@ -12,6 +12,7 @@ import {formatP6Currency, formatP6Date, formatP6Number} from '@/lib/p6-ui/format
 import {executiveCollectionsHref, executiveFinancialDecisions, executiveMarginSourceHref, executiveProjectStatus, executiveScopeHref,
   type executiveDashboard, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
+import {pilotageDecisionCoverage} from '@/lib/pilotage/decisionCoverage';
 import {getPilotageDecisionCopy} from './pilotageDecisionCopy';
 import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
 
@@ -30,6 +31,7 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   const money = (value: number | null) => formatP6Currency(value, {locale, precision: 2, fallback: shared.notAvailable});
   const date = (value: string | null) => formatP6Date(value, {locale, fallback: shared.notAvailable});
   const decisions = executiveFinancialDecisions(summary.projectFinance);
+  const coverage = pilotageDecisionCoverage(summary.projectFinance);
   const complete = summary.portfolio !== null && financeState === 'complete' && !summary.currencyGap && !decisions.partial.length;
   const hasDecisions = summary.blocked.length > 0 || decisions.margin.length > 0 || decisions.overdue.length > 0 || decisions.undated.length > 0;
   const projectScope = (id: string) => ({projectId: id, year: scope.year});
@@ -69,7 +71,7 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   return <>
     <GoldenBlock title={copy.title} subtitle={copy.subtitle} semantic="alert">
       <div className="space-y-3">
-        {!complete && <P6CoverageNotice title={copy.incomplete} tone="warning">{copy.incompleteDetail}</P6CoverageNotice>}
+        {!complete && <P6CoverageNotice title={copy.incomplete} tone="warning"><p>{copy.incompleteDetail}</p><p>{copy.coverageCounts(coverage.measured,coverage.empty,coverage.partial,coverage.unavailable)}</p></P6CoverageNotice>}
         {complete && !hasDecisions && <P6EmptyState title={copy.empty} description={copy.emptyDetail}/>}
         {summary.blocked.length > 0 && <P6BusinessAlert title={shared.alertProject + ' · ' + number(summary.blocked.length)} tone="warning" impact={copy.blockedImpact}
           source={copy.projectSource} recommendation={shared.alertProjectDetail}
