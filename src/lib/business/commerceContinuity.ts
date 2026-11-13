@@ -65,6 +65,14 @@ export function commerceForecastReturnHref(orgId:string,params:Pick<URLSearchPar
  return '/'+encodeURIComponent(orgId)+'/commerce/previsions'+(suffix?'?'+suffix:'');
 }
 
+export function commerceOpportunityReturn(orgId:string,params:Pick<URLSearchParams,'get'>) {
+ const forecast=commerceForecastReturnHref(orgId,params);
+ if(forecast)return {href:forecast,source:'forecast'} as const;
+ const context=commerceCockpitContext({view:params.get('cockpitView'),search:params.get('cockpitSearch'),issue:params.get('cockpitIssue')});
+ const cockpit=commerceCockpitHref(orgId,context);
+ return cockpit&&(context.view||context.search||context.issue)?{href:cockpit,source:'cockpit'} as const:null;
+}
+
 export function commerceAvvHref(orgId:string,opportunityId:unknown){
  const id=commerceRecordId(opportunityId);
  return orgId&&id?`/${encodeURIComponent(orgId)}/commerce/workflow?avvOpportunityId=${id}`:null;

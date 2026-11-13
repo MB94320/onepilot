@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import {test} from 'node:test';
-import {commerceCockpitHref,commerceOpportunityHref} from '../../src/lib/business/commerceContinuity.ts';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import ts from 'typescript';
+import * as continuity from '../../src/lib/business/commerceContinuity.ts';
 import {getCommerceOpportunityDrawerCopy} from '../../src/components/commerce/commerceOpportunityDrawerCopy.ts';
 
+const {commerceCockpitHref,commerceOpportunityHref,commerceOpportunityReturn}=continuity;
 const id='7464f718-ace7-4090-93f0-8a5abd97699f';
 const drawer=readFileSync('src/components/commerce/CommerceOpportunityDrawer.tsx','utf8');
 const cockpit=readFileSync('src/components/p6/P6CommerceCockpit.tsx','utf8');
@@ -22,11 +27,63 @@ test('cockpit opportunity links carry only validated return context and restore 
  assert.equal(href,`/nexa-conseil/commerce/workflow?opportunityId=${id}&cockpitView=alerts&cockpitSearch=Atlas+%26+NEXA&cockpitIssue=missingDate`);
  assert.equal(commerceCockpitHref('nexa-conseil',context),'/nexa-conseil/commerce?view=alerts&search=Atlas+%26+NEXA&issue=missingDate');
  assert.match(cockpit,/commerceOpportunityHref\(orgId,row\.id,\{view:tab,search,issue\}\)/);
- assert.match(drawer,/>\{copy\.returnCockpit\}<\/Link>/);
+ assert.match(drawer,/origin\.source==='forecast'\?copy\.returnForecast:copy\.returnCockpit/);
 });
 
 test('return contract rejects arbitrary paths, unknown views, issues and control characters',()=>{
  assert.equal(commerceCockpitHref('NEXA',{view:'https://evil.test',search:'ok\nno',issue:'admin'}),'/NEXA/commerce');
  assert.equal(commerceOpportunityHref('NEXA',id,{view:'summary',search:'client'}),`/NEXA/commerce/workflow?opportunityId=${id}&cockpitView=summary&cockpitSearch=client`);
  assert.equal(commerceOpportunityHref('NEXA','legacy-id',{view:'summary'}),null);
+});
+
+test('origin is explicit and validated without accepting arbitrary return paths',()=>{
+ assert.deepEqual(commerceOpportunityReturn('nexa-conseil',new URLSearchParams('forecastOrigin=1&forecastSearch=Atlas+%26+NEXA&forecastIssue=missingDate&cockpitView=alerts')),{
+  source:'forecast',href:'/nexa-conseil/commerce/previsions?forecastSearch=Atlas+%26+NEXA&forecastIssue=missingDate',
+ });
+ assert.deepEqual(commerceOpportunityReturn('nexa-conseil',new URLSearchParams('cockpitView=alerts&cockpitIssue=missingDate')),{
+  source:'cockpit',href:'/nexa-conseil/commerce?view=alerts&issue=missingDate',
+ });
+ assert.equal(commerceOpportunityReturn('nexa-conseil',new URLSearchParams('returnTo=https://evil.test&cockpitView=admin')),null);
+});
+
+test('a refused exact read keeps the localized forecast return without exposing record actions',async()=>{
+ const source=ts.transpileModule(drawer,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
+ const exports:Record<string,unknown>={};
+ type QueryOptions={queryFn:(options:{signal:AbortSignal})=>Promise<unknown>};
+ let request:QueryOptions['queryFn']|undefined;
+ let error:Error|null=null;
+ const dependencies:Record<string,unknown>={
+  'next/link':{default:({children,href}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children)},
+  'next/navigation':{useSearchParams:()=>new URLSearchParams('forecastOrigin=1&forecastSearch=Atlas&forecastIssue=missingDate')},
+  '@tanstack/react-query':{useQuery:({queryFn}:QueryOptions)=>{request=queryFn;return {isError:Boolean(error),isPending:!error,error};}},
+  '@/components/golden/GoldenPage':{goldenSecondaryButtonClassName:''},
+  '@/components/p6/P6Primitives':{
+   P6Drawer:({children}:React.PropsWithChildren)=>React.createElement('section',null,children),
+   P6Button:({children}:React.PropsWithChildren)=>React.createElement('button',null,children),
+   P6EmptyState:({description,action}:{description:string;action:React.ReactNode})=>React.createElement('div',null,description,action),
+  },
+  '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=> 'EN'},
+  '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:'nexa-id',slug:'nexa-conseil'},allowedModules:['commerce','projects']})},
+  '@/lib/business/commerceContinuity':continuity,
+  './commerceOpportunityDrawerCopy':{getCommerceOpportunityDrawerCopy},
+ };
+ const require=createRequire(import.meta.url);
+ new Function('require','exports','fetch',source)((name:string)=>dependencies[name]??require(name),exports,async(url:string)=>{
+  assert.match(url,new RegExp('opportunityDetail='+id+'$'));
+  return new Response(null,{status:403});
+ });
+ const render=()=>renderToStaticMarkup(React.createElement(exports.CommerceOpportunityDrawer as React.ComponentType<Record<string,unknown>>,{
+  orgId:'nexa-conseil',opportunityId:id,canOpenAvv:true,onClose:()=>{},
+ }));
+ assert.match(render(),/Loading the opportunity/);
+ assert.ok(request);
+ await assert.rejects(request({signal:AbortSignal.timeout(1000)}),cause=>{
+  assert.ok(cause instanceof Error);
+  error=cause;
+  return cause.message==='OPPORTUNITY_DETAIL_OUT_OF_SCOPE';
+ });
+ const html=render();
+ assert.match(html,/href="\/nexa-conseil\/commerce\/previsions\?forecastSearch=Atlas&amp;forecastIssue=missingDate">Return to forecasts/);
+ assert.match(html,/This opportunity is unavailable in the active organization/);
+ assert.doesNotMatch(html,/Retry|Open organization|Open presales dossier|Open linked project/);
 });
