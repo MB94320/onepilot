@@ -22,7 +22,7 @@ import {p6ChartMotion} from '@/lib/p6-ui/chartStyle';
 import {requestPilotageAuthority, type PilotageAuthorityScope} from '@/lib/pilotage/authorization';
 import {executiveProjectStatus, executiveScopeHref, type executiveDashboard, type ExecutiveProject, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
-import {executiveMilestoneHref, executiveObjectiveHref, executiveObjectiveSourceHref, executiveQualityActionHref, executiveStaffingHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
+import {executiveMilestoneHref, executiveObjectiveHref, executiveObjectiveSourceHref, executiveQualityActionHref, executiveRiskHref, executiveStaffingHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
 import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
 import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
 import {PilotageDecisionWorkspace} from './PilotageDecisionWorkspace';
@@ -155,6 +155,8 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
       href: root + '/documents?ged_view=review', link: signalsCopy.documentsLink, state: signals.documents.state},
     {key: 'quality', label: signalsCopy.quality, description: signalsCopy.qualityDetail, value: number(signals.quality.value),
       href: root + '/qualite/actions?view=pilotage' + projectQuery, link: signalsCopy.qualityLink, state: signals.quality.state},
+    {key: 'risks', label: signalsCopy.risks, description: signalsCopy.risksDetail, value: number(signals.risks.value),
+      href: root + '/qualite/risques?view=pilotage' + projectQuery, link: signalsCopy.risksLink, state: signals.risks.state},
   ];
   const milestoneEvidence = signals.milestones.state === 'complete' || signals.milestones.state === 'partial'
     ? signals.milestones.evidence : undefined;
@@ -162,6 +164,9 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
   const qualityEvidence = signals.quality.state === 'complete' || signals.quality.state === 'partial'
     ? signals.quality.evidence : undefined;
   const qualityCopy = signalsCopy.qualityEvidence;
+  const riskEvidence = signals.risks.state === 'complete' || signals.risks.state === 'partial'
+    ? signals.risks.evidence : undefined;
+  const riskCopy = signalsCopy.riskEvidence;
   const blockedObjectives = objectives.rows.filter(row => row.attention === 'blocked');
   const overdueObjectives = objectives.rows.filter(row => row.attention === 'overdue');
   const missingObjectives = objectives.rows.filter(row => row.attention === 'missing');
@@ -274,6 +279,23 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
         </div>}
         action={<P6Button onClick={() => router.refresh()}>{qualityCopy.retry}</P6Button>}
       />}
+    {summary.validScope && riskEvidence && (riskEvidence.confirmedCount > 0 || riskEvidence.unqualifiedCount > 0) &&
+      <P6BusinessAlert tone="risk" title={riskCopy.title} source={riskCopy.source} recommendation={riskCopy.recommendation}
+        observed={<div className="space-y-2">
+          <p>{riskEvidence.confirmedCount > 0 && <>{riskCopy.confirmed} · {number(riskEvidence.confirmedCount)}</>}
+            {riskEvidence.confirmedCount > 0 && riskEvidence.unqualifiedCount > 0 && <> · </>}
+            {riskEvidence.unqualifiedCount > 0 && <>{riskCopy.unqualified} · {number(riskEvidence.unqualifiedCount)}</>}</p>
+          {riskEvidence.risks.length < riskEvidence.confirmedCount && <p>{riskCopy.shown} · {number(riskEvidence.risks.length)} / {number(riskEvidence.confirmedCount)}</p>}
+          {riskEvidence.risks.length > 0 && <ul className="list-disc space-y-1 ps-4">
+            {riskEvidence.risks.map(risk => {
+              const href = executiveRiskHref(orgId, risk);
+              const label = risk.code + ' · ' + risk.title;
+              return <li key={risk.id}>{href ? <Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{label}</Link> : label}
+                {' · ' + riskCopy.score + ' ' + number(risk.score) + '/16'}</li>;
+            })}
+          </ul>}
+        </div>}/>
+    }
     <PilotageDecisionWorkspace orgId={orgId} scope={scope} summary={summary} financeState={financeState}
       objectives={objectives} canReadFinance={canReadFinance} language={language} exportPolicy={policy(['projects', 'finance'])}/>
     <P6ChartGrid>

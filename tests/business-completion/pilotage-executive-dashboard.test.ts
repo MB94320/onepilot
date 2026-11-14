@@ -118,7 +118,7 @@ test('Executive route authorizes the tenant and each source before reading scope
   assert.match(route, /!canReadProjects \? \{state: 'denied'\}/);
   assert.match(route, /!canReadFinance \|\| !canReadProjects \? Promise\.resolve\(\{state: 'denied'\}\)/);
   assert.match(route, /!canReadScope \|\| projects\.state !== 'complete'/);
-  assert.equal(route.match(/\.eq\('organization_id', authority\.organizationId\)/g)?.length, 9);
+  assert.equal(route.match(/\.eq\('organization_id', authority\.organizationId\)/g)?.length, 10);
   assert.match(route, /!canReadCommerce \? Promise\.resolve\(executiveSignal\('denied'\)\)/);
   assert.match(route, /!canReadStaffing \? Promise\.resolve\(executiveSignal\('denied'\)\)/);
   assert.match(route, /!canReadProjects \? Promise\.resolve\(executiveMilestoneSourceSignal\(\{state:'denied'\}/);

@@ -3,6 +3,7 @@ import {commercialForecast} from '../business/commercialForecast.ts';
 import {commercialOutcome, type CommercialOpportunityMetric} from '../business/commerceMetrics.ts';
 import type {DocumentReviewEntry} from '../business/documentReferences.ts';
 import {qualityActionDueDate, qualityActionIsOpen} from '../business/qualityRecords.ts';
+import {riskScore} from '../business/taxonomies.ts';
 import {resourceStaffingDemandCoverage} from '../hr/resourceStaffing.ts';
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import {pilotageObjectiveProgress} from './objectiveMeasurements.ts';
@@ -13,6 +14,12 @@ export type SignalState = 'complete' | 'empty' | 'partial' | 'unavailable' | 'de
 export type ExecutiveSignal = {value: number | null; state: SignalState};
 export type ExecutiveQualityAction = {id: string; code: string; title: string; projectId: string | null; owner: string | null; due: string};
 export type ExecutiveQualityEvidence = {actions: ExecutiveQualityAction[]; confirmedCount: number; undatedCount: number};
+export type ExecutiveRisk = {
+  id: string; code: string; title: string; project_id: string; status: string;
+  probability: number | null; impact: number | null;
+};
+export type ExecutiveRiskEvidenceItem = {id:string; code:string; title:string; projectId:string; score:number};
+export type ExecutiveRiskEvidence = {risks:ExecutiveRiskEvidenceItem[]; confirmedCount:number; unqualifiedCount:number};
 export type ExecutiveStaffingNeed = {
   id: string; project_id: string; staffing_status: string; start_date: string; end_date: string; requested_hours: number | null;
 };
@@ -31,6 +38,7 @@ export type ExecutiveSignals = {
   milestones: ExecutiveSignal & {evidence?: ExecutiveMilestoneEvidence};
   documents: ExecutiveSignal;
   quality: ExecutiveSignal & {evidence?: ExecutiveQualityEvidence};
+  risks: ExecutiveSignal & {evidence?: ExecutiveRiskEvidence};
 };
 export type ExecutiveObjective = {
   id: string; code: string; title: string; status: string; owner_name: string | null;
@@ -236,6 +244,42 @@ export function executiveQualityActionHref(orgId: string, action: Pick<Executive
   const search = new URLSearchParams({view:'pilotage', recordId:id});
   if (project) search.set('projectId', project);
   return '/' + encodeURIComponent(orgId) + '/qualite/actions?' + search;
+}
+
+const activeRiskStatuses = new Set(['open', 'in_progress', 'mitigating', 'monitoring']);
+const terminalRiskStatuses = new Set(['accepted', 'closed']);
+
+/** Mirrors the critical-open KPI of the canonical Quality plan. */
+export function executiveRiskWithEvidence(rows: readonly ExecutiveRisk[]) {
+  const critical: ExecutiveRiskEvidenceItem[] = [];
+  let unqualifiedCount = 0;
+  for (const row of rows) {
+    const status = typeof row.status === 'string' ? row.status.trim().toLowerCase() : '';
+    if (terminalRiskStatuses.has(status)) continue;
+    const id = canonicalExecutiveId(row.id);
+    const projectId = canonicalExecutiveId(row.project_id);
+    const code = typeof row.code === 'string' ? row.code.trim() : '';
+    const title = typeof row.title === 'string' ? row.title.trim() : '';
+    const score = riskScore(row.probability, row.impact);
+    if (!activeRiskStatuses.has(status) || !id || !projectId || !code || !title || score === null) {
+      unqualifiedCount += 1;
+      continue;
+    }
+    if (score >= 8) critical.push({id, projectId, code, title, score});
+  }
+  critical.sort((first, second) => second.score - first.score || first.code.localeCompare(second.code) || first.id.localeCompare(second.id));
+  return {
+    ...executiveSignal(unqualifiedCount > 0 ? 'partial' : 'complete', unqualifiedCount > 0 ? null : critical.length),
+    evidence:{risks:critical.slice(0, 8), confirmedCount:critical.length, unqualifiedCount},
+  };
+}
+
+export function executiveRiskHref(orgId:string, risk:Pick<ExecutiveRiskEvidenceItem,'id'|'projectId'>) {
+  const id = canonicalExecutiveId(risk.id);
+  const projectId = canonicalExecutiveId(risk.projectId);
+  if (!orgId || !id || !projectId) return null;
+  const search = new URLSearchParams({view:'pilotage', projectId, riskRecord:id});
+  return '/' + encodeURIComponent(orgId) + '/qualite/risques?' + search;
 }
 
 export function executiveObjectiveHref(orgId: string, projectId?: string | null, objectiveId?: string, create = false, year?: string | null, attention = false) {

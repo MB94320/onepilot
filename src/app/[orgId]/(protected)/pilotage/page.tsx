@@ -9,7 +9,7 @@ import {readAuthorizedCommerceReporting} from '@/lib/business/commerceReportingR
 import {documentReadAuthority} from '@/lib/business/documentExportAuthority';
 import {documentReviewProjection, documentReviewStatuses} from '@/lib/business/documentReferences';
 import type {CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
-import {executiveCommerceSignal, executiveDocumentReviewSourceSignal, executiveMilestoneSourceSignal, executiveObjectives, executiveQualityWithEvidence, executiveSignal, executiveStaffingAssignmentStatusValues, executiveStaffingNeedStatusValues, executiveStaffingPeriodSignal, executiveStaffingSignal, type ExecutiveMilestone, type ExecutiveObjective, type ExecutiveObjectiveMeasurement, type ExecutiveStaffingAssignment, type ExecutiveStaffingNeed} from '@/lib/pilotage/executiveSignals';
+import {executiveCommerceSignal, executiveDocumentReviewSourceSignal, executiveMilestoneSourceSignal, executiveObjectives, executiveQualityWithEvidence, executiveRiskWithEvidence, executiveSignal, executiveStaffingAssignmentStatusValues, executiveStaffingNeedStatusValues, executiveStaffingPeriodSignal, executiveStaffingSignal, type ExecutiveMilestone, type ExecutiveObjective, type ExecutiveObjectiveMeasurement, type ExecutiveRisk, type ExecutiveStaffingAssignment, type ExecutiveStaffingNeed} from '@/lib/pilotage/executiveSignals';
 import {pilotageProjectSourceModules} from '@/lib/pilotage/projectScope';
 
 type ExecutiveDocumentReviewRow = {id:string} & Record<string, unknown>;
@@ -146,6 +146,20 @@ export default async function PilotagePage({params, searchParams}: {
       if (scope.projectId) query = query.eq('project_id', scope.projectId);
       return query.order('id').range(from, to);
     }).then(result => result.state === 'complete' ? executiveQualityWithEvidence(result.rows, today) : executiveSignal(result.state));
+  const riskRead = !canReadQuality ? Promise.resolve(executiveSignal('denied'))
+    : !canReadScope ? Promise.resolve(executiveSignal('notApplicable'))
+    : projects.state !== 'complete' ? Promise.resolve(executiveSignal('unavailable'))
+    : readSource<ExecutiveRisk>((from, to) => {
+      let query = db.from('project_risks').select(
+        'id,code,title,project_id,status,probability,impact', {count:'exact'},
+      ).eq('organization_id', authority.organizationId).is('archived_at', null);
+      if (scope.projectId) query = query.eq('project_id', scope.projectId);
+      return query.order('id').range(from, to);
+    }).then(result => {
+      if (result.state !== 'complete') return executiveSignal(result.state);
+      const visibleIds = new Set(projects.rows.filter(project => !scope.projectId || project.id === scope.projectId).map(project => project.id));
+      return executiveRiskWithEvidence(result.rows.filter(row => visibleIds.has(row.project_id)));
+    });
   const objectivesRead: Promise<ExecutiveRead<ExecutiveObjective>> = !canReadScope ? Promise.resolve({state: 'unavailable'})
     : readSource((from, to) => {
       let query = db.from('pilotage_objectives').select(
@@ -175,12 +189,12 @@ export default async function PilotagePage({params, searchParams}: {
     }
     return {state: 'complete', rows};
   });
-  const [periods, commerce, staffing, milestones, documents, quality, objectives, measurements] = await Promise.all([
-    periodsRead, commerceRead, staffingRead, milestoneRead, documentReviewRead, qualityRead, objectivesRead, measurementsRead,
+  const [periods, commerce, staffing, milestones, documents, quality, risks, objectives, measurements] = await Promise.all([
+    periodsRead, commerceRead, staffingRead, milestoneRead, documentReviewRead, qualityRead, riskRead, objectivesRead, measurementsRead,
   ]);
   return <PilotageExecutiveDashboard orgId={tenant.slug || tenant.id} organization={tenant.name} scope={scope}
     projects={projects} financeState={periods.state} canReadFinance={canReadFinance && canReadProjects}
-    signals={{commerce, staffing, milestones, documents, quality}} objectives={{
+    signals={{commerce, staffing, milestones, documents, quality, risks}} objectives={{
       state: objectives.state, measurementState: measurements.state,
       rows: objectives.state === 'complete' ? executiveObjectives(objectives.rows, measurements.rows ?? null, scope.projectId, scope.year, today) : [],
     }}

@@ -39,7 +39,7 @@ test('the active executive route uses the existing GED READ contract and an orga
   assert.match(block,/\.eq\('organization_id', organizationId\)\.is\('archived_at', null\)\.in\('status', documentReviewStatuses\)/);
   assert.match(block,/unqualifiedCount:result\.rows\.length - rows\.length/);
   assert.doesNotMatch(block,/scope\.projectId|scope\.year|period_start/);
-  assert.match(route,/signals=\{\{commerce, staffing, milestones, documents, quality\}\}/);
+  assert.match(route,/signals=\{\{commerce, staffing, milestones, documents, quality, risks\}\}/);
 });
 
 test('the GED signal is bilingual, opens the real review queue and leaves the four main KPIs unchanged',()=>{
