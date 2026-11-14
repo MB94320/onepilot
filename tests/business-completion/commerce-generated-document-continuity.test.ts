@@ -99,12 +99,47 @@ test('the active source drawer renders localized PDF links and precise absent, d
  assert.match(placeholder,/Source version unavailable/);
  assert.doesNotMatch(placeholder,/QU-135|ged_document=|Return to the order version/);
  const ged=read('src/components/platform/DocumentToolsPage.tsx');
- assert.match(ged,/commerceReturnHref=mode==='library'&&!isReview&&selected&&catalogueSelectionReady/);
+ assert.match(ged,/commerceReturnCandidate=mode==='library'&&!isReview&&selected&&catalogueSelectionReady&&allowedModules.includes\('commerce'\)&&allowedModules.includes\('documents'\)/);
+ assert.match(ged,/queryFn:\(\{signal\}\)=>confirmCommerceGeneratedCatalogueReturn\(orgId,commerceReturnCandidate\?\?'',signal\)/);
+ assert.match(ged,/commerceReturnHref=commerceReturnCandidate&&commerceReturnQuery.isSuccess&&!commerceReturnQuery.isFetching&&!commerceReturnQuery.isPlaceholderData/);
  assert.match(ged,/\{commerceReturn\}.*\{pulseSourceHref&&/);
  const registry=read('src/components/p6/P6CommercialDocuments.tsx');
  assert.match(registry,/openCostingSheet=.*updateContext\(\{costingQuoteId,costingVersionId:'',costingDocumentId:''/);
  assert.match(registry,/closeCostingSheet=.*updateContext\(\{costingQuoteId:'',costingVersionId:'',costingDocumentId:''/);
  assert.match(registry,/onClearSourceVersion=\{\(\)=>updateContext\(\{costingVersionId:'',costingDocumentId:''\}\)\}/);
+});
+
+test('GED offers the return to a stored costing PDF only after the authorized quote projection confirms its exact source',async()=>{
+ const fromOrder=continuity.commerceOrderQuoteHref(org,quote,order,orderVersion,20,version);
+ assert.ok(fromOrder);
+ const outgoing=documents.commerceGeneratedCatalogueHref(org,documentId,quote,version,new URL(fromOrder,'http://localhost').searchParams);
+ assert.ok(outgoing);
+ const reloaded=new URL(outgoing,'http://localhost');
+ const href=documents.commerceGeneratedCatalogueReturnHref(org,{id:documentId,module_key:'commerce',category:'lot6b_generated'},new URL(reloaded.href).searchParams);
+ assert.ok(href);
+ const controller=new AbortController();
+ const exact={quote:{id:quote},generatedDocuments:[row],versions:[{id:otherVersion}]};
+ assert.equal(await documents.confirmCommerceGeneratedCatalogueReturn(org,href,controller.signal,async(info,init)=>{
+  const url=new URL(String(info),'http://localhost');
+  assert.equal(url.pathname,`/api/organizations/${org}/business`);
+  assert.deepEqual(Object.fromEntries(url.searchParams),{module:'commerce',costingQuote:quote,offset:'0'});
+  assert.equal(init?.cache,'no-store');
+  assert.equal(init?.credentials,'same-origin');
+  assert.ok(init?.signal);
+  return Response.json(exact);
+ }),`${fromOrder}&costingDocumentId=${documentId}`);
+ for(const result of [
+  {...exact,quote:{id:order}},
+  {...exact,generatedDocuments:[]},
+  {...exact,generatedDocuments:[{...row,costingVersionId:otherVersion}]},
+  {...exact,generatedDocuments:[{...row,classification:'INTERNAL'}]},
+  {...exact,generatedDocuments:[row,row]},
+ ])await assert.rejects(documents.confirmCommerceGeneratedCatalogueReturn(org,href,controller.signal,async()=>Response.json(result)),/COSTING_DOCUMENT_SOURCE_UNAVAILABLE/);
+ await assert.rejects(documents.confirmCommerceGeneratedCatalogueReturn(org,href,controller.signal,async()=>new Response(null,{status:403})),/COSTING_DOCUMENT_SOURCE_UNAVAILABLE/);
+ await assert.rejects(documents.confirmCommerceGeneratedCatalogueReturn('other-organization',href,controller.signal,async()=>assert.fail('Wrong tenant cannot be read')),/COSTING_DOCUMENT_SOURCE_UNAVAILABLE/);
+ await assert.rejects(documents.confirmCommerceGeneratedCatalogueReturn(org,href,controller.signal,async()=>{
+  controller.abort();return Response.json(exact);
+ }),{name:'AbortError'});
 });
 
 const pdf=(id=documentId)=>new Response('%PDF-1.7',{headers:{'Content-Type':'application/pdf','X-Document-Id':id}});

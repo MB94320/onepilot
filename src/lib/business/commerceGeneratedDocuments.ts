@@ -63,6 +63,28 @@ export function commerceGeneratedCatalogueReturnHref(orgId:string,row:{id:string
  return `/${encodeURIComponent(orgId)}/commerce/workflow?${target}`;
 }
 
+/** Use the protected quote read's generated-document projection, which spans all costing versions. */
+export async function confirmCommerceGeneratedCatalogueReturn(orgId:string,href:string,signal:AbortSignal,fetcher:typeof fetch=fetch){
+ const base=`/${encodeURIComponent(orgId)}/commerce/workflow?`;
+ if(!orgId||!href.startsWith(base))throw Error('COSTING_DOCUMENT_SOURCE_UNAVAILABLE');
+ const params=new URLSearchParams(href.slice(base.length));
+ const document=commerceRecordId(uniqueValue(params,'costingDocumentId'));
+ const quote=commerceRecordId(uniqueValue(params,'costingQuoteId'));
+ const version=commerceRecordId(uniqueValue(params,'costingVersionId'));
+ if(!document||!quote||!version)throw Error('COSTING_DOCUMENT_SOURCE_UNAVAILABLE');
+ const request=new URLSearchParams({module:'commerce',costingQuote:quote,offset:'0'});
+ const deadline=AbortSignal.any([signal,AbortSignal.timeout(12_000)]);
+ deadline.throwIfAborted();
+ const response=await fetcher(`/api/organizations/${encodeURIComponent(orgId)}/business?${request}`,{signal:deadline,cache:'no-store',credentials:'same-origin'});
+ if(!response.ok)throw Error('COSTING_DOCUMENT_SOURCE_UNAVAILABLE');
+ const data=await response.json() as {quote?:{id?:string};generatedDocuments?:GeneratedDocument[]}|null;
+ deadline.throwIfAborted();
+ if(data?.quote?.id!==quote||!Array.isArray(data.generatedDocuments)||!costingGeneratedDocuments(data.generatedDocuments,version).some(row=>row.id===document)){
+  throw Error('COSTING_DOCUMENT_SOURCE_UNAVAILABLE');
+ }
+ return href;
+}
+
 const fr={
  title:'Documents conservés dans le catalogue',empty:'Aucun document généré accessible pour cette version de chiffrage.',
  internal:'Interne',client:'Client',unknownDate:'Date indisponible',catalogue:'Ouvrir la fiche dans la GED',back:'Retour au chiffrage source',

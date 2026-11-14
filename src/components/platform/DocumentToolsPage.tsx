@@ -42,7 +42,7 @@ import {readWorkspaceSelections} from '@/lib/p6-ui/workspaceQuery';
 import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {normalizeSearch} from '@/lib/p6-ui/search';
 import {financeDocumentContextRows,getFinanceDocumentContextCopy,unscopedDocumentLibraryHref} from '@/lib/finance/documentNavigation';
-import {commerceGeneratedCatalogueReturnHref,commerceGeneratedDocumentsCopy} from '@/lib/business/commerceGeneratedDocuments';
+import {commerceGeneratedCatalogueReturnHref,commerceGeneratedDocumentsCopy,confirmCommerceGeneratedCatalogueReturn} from '@/lib/business/commerceGeneratedDocuments';
 import {confirmPtfCatalogueReturn,ptfCatalogueReturnHref,ptfDocumentCopy} from '@/lib/business/ptfDocumentNavigation';
 import {documentPulseVersionContinuation,documentVersionPulseCopy,documentVersionPulseHref} from '@/lib/business/documentVersionPulseNavigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
@@ -272,8 +272,12 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const qualityReturnHref=mode==='library'&&selected?.module_key==='quality'
     &&active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('quality')
     ? readQualityEvidenceReturn(orgId,String(selected.id),searchParams) : null;
-  const commerceReturnHref=mode==='library'&&!isReview&&selected&&catalogueSelectionReady&&active&&allowedModules.includes('commerce')
+  const commerceReturnCandidate=mode==='library'&&!isReview&&selected&&catalogueSelectionReady&&allowedModules.includes('commerce')&&allowedModules.includes('documents')
     ?commerceGeneratedCatalogueReturnHref(orgId,selected,searchParams):null;
+  const commerceReturnQuery=useQuery({queryKey:['ged-costing-return',active?.id,commerceReturnCandidate],enabled:Boolean(commerceReturnCandidate),retry:false,staleTime:0,gcTime:0,
+    queryFn:({signal})=>confirmCommerceGeneratedCatalogueReturn(orgId,commerceReturnCandidate??'',signal)});
+  const commerceReturnHref=commerceReturnCandidate&&commerceReturnQuery.isSuccess&&!commerceReturnQuery.isFetching&&!commerceReturnQuery.isPlaceholderData
+    ?commerceReturnQuery.data:null;
   const commerceReturn=commerceReturnHref&&<Link className={goldenSecondaryButtonClassName} href={commerceReturnHref} prefetch={false}>
     <ArrowLeft aria-hidden size={16}/>{commerceGeneratedDocumentsCopy(language).back}</Link>;
   const ptfReturnCandidate=mode==='library'&&!isReview&&selected&&catalogueSelectionReady&&allowedModules.includes('commerce')&&allowedModules.includes('documents')
