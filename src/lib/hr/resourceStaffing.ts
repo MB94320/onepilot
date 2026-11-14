@@ -1,3 +1,6 @@
+import {staffingRecordId} from './staffingRecordNavigation.ts';
+import {resourceAnalysisPeriod} from './resourceAnalysisPeriod.ts';
+
 export type StaffingDemandProjection={requested_hours:number|null;assigned_hours:number|null;remaining_to_staff_hours:number|null};
 /** A missing demand is not a zero-hour project. Aggregates cannot conceal it. */
 // Staffing hours are stored to hundredths. Allocations are stored as ratios
@@ -40,6 +43,56 @@ export function staffingAssignmentPeriodIssue(start:string,end:string,status:str
  if(needFrom===null||needTo===null||from<needFrom||to>needTo)return 'needPeriodMismatch';
  if(staffingAllocationStatuses.has(status)&&!['open','partially_staffed','staffed'].includes(need.staffing_status))return 'needNotOngoing';
  return undefined;
+}
+
+export type StaffingAssignmentReceipt={
+ id:string;employee_id:string;project_id:string;staffing_need_id:string|null;start_date:string;end_date:string;
+};
+
+export type StaffingAssignmentWrite=Omit<StaffingAssignmentReceipt,'id'>&{
+ organization_id:string;function_id:string;planned_hours:number;allocation_percent:number;assignment_status:string;assignment_reason:string;
+};
+export type StaffingAssignmentAttempt=Readonly<{id:string;values:StaffingAssignmentWrite}>;
+
+export function staffingAssignmentWriteMatches(expected:StaffingAssignmentWrite,actual:Omit<StaffingAssignmentWrite,'function_id'|'assignment_reason'>&{function_id:string|null;assignment_reason:string|null}){
+ return expected.organization_id===actual.organization_id&&expected.employee_id===actual.employee_id&&
+  expected.project_id===actual.project_id&&expected.staffing_need_id===actual.staffing_need_id&&
+  expected.function_id===actual.function_id&&expected.start_date===actual.start_date&&expected.end_date===actual.end_date&&
+  expected.planned_hours===actual.planned_hours&&expected.allocation_percent===actual.allocation_percent&&
+  expected.assignment_status===actual.assignment_status&&expected.assignment_reason===actual.assignment_reason;
+}
+
+/** A confirmed write supplies identity and dates; the destination still requires canonical READ. */
+export function staffingAssignmentReceiptHref(orgId:string,receipt:StaffingAssignmentReceipt,search:URLSearchParams){
+ const id=staffingRecordId(receipt.id);
+ const employee=staffingRecordId(receipt.employee_id);
+ const project=staffingRecordId(receipt.project_id);
+ const need=staffingRecordId(receipt.staffing_need_id);
+ if(!orgId||!id||!employee||!project||(receipt.staffing_need_id!==null&&!need)||
+  staffingAssignmentPeriodIssue(receipt.start_date,receipt.end_date,'planned'))return null;
+ const next=new URLSearchParams();
+ for(const key of ['charge_scale','charge_horizon']){
+  const values=search.getAll(key);
+  if(values.length===1&&values[0])next.set(key,values[0]);
+ }
+ next.set('charge_view','assignments');
+ next.set('projectId',project);
+ next.set('charge_resource',employee);
+ const preferred=next.get('charge_scale');
+ const scale=(['day','week','month','quarter','year'] as const).find(value=>value===preferred)??'week';
+ const window={mode:'custom' as const,today:receipt.start_date,from:receipt.start_date,to:receipt.end_date,offset:0};
+ const effectiveScale=resourceAnalysisPeriod({...window,scale}).error?'week':scale;
+ if(!resourceAnalysisPeriod({...window,scale:effectiveScale}).error){
+  next.set('charge_period','custom');
+  next.set('charge_from',receipt.start_date);
+  next.set('charge_to',receipt.end_date);
+  next.set('charge_offset','0');
+  if(effectiveScale!==scale)next.set('charge_scale',effectiveScale);
+ }
+ next.set('staffingAssignmentId',id);
+ if(need)next.set('staffingNeedScope',need);
+ else next.delete('staffingNeedScope');
+ return `/${encodeURIComponent(orgId)}/rh/charge?${next}`;
 }
 
 export function resourceStaffingTotals(projects:readonly StaffingDemandProjection[]){
