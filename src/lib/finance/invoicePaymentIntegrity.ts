@@ -4,6 +4,7 @@ import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 export type FinanceInvoicePaymentIntegrityError=
  |'payment_invoice_reference'
  |'payment_invoice_amount'
+ |'payment_amount_negative'
  |'invoice_date_invalid'
  |'invoice_due_before_invoice';
 
@@ -29,6 +30,7 @@ export function financeInvoicePaymentIntegrityError(
  if(invoiceDate&&invoiceDay===null||invoiceDueDate&&dueDay===null)return 'invoice_date_invalid';
  if(invoiceDay!==null&&dueDay!==null&&dueDay<invoiceDay)return 'invoice_due_before_invoice';
  const collected=p6MeasuredNumber(draft.collected);
+ if(collected!==null&&collected<0)return 'payment_amount_negative';
  if(collected===null||collected<=0)return null;
  if(!text(draft.invoiceReference))return 'payment_invoice_reference';
  const invoiced=p6MeasuredNumber(draft.invoiced);
