@@ -16,6 +16,7 @@ import {P6OpportunityPostMortem} from './P6OpportunityPostMortem';
 import type {OpportunityPostMortem,PostMortemAction} from '@/lib/business/opportunityPostMortem';
 import {P6AvvDossier} from './P6AvvDossier';
 import {CommerceOpportunityDrawer} from '@/components/commerce/CommerceOpportunityDrawer';
+import {CommerceProjectConversion} from '@/components/commerce/CommerceProjectConversion';
 import {commerceRecordId} from '@/lib/business/commerceContinuity';
 import {P6Accordion,P6ActionMenu,P6Button,P6Drawer,P6EmptyState,P6PageHeader,P6PageShell,P6EntityCard,P6PropertyGrid} from './P6Primitives';
 import {P6BusinessForm} from './P6BusinessForm';
@@ -87,7 +88,6 @@ function BusinessWorkspaceContent({orgId,module,document,canExport}:{orgId:strin
  const reviewText=(fr:string,en:string)=>workflowEnglish?en:fr;
  const [offset,setOffset]=useState(0);const [edit,setEdit]=useState<Row|null|undefined>(undefined);const [selectedOverride,setSelectedOverride]=useState<Review|null>(null);const [requestedReviewDismissed,setRequestedReviewDismissed]=useState(false);
  const [fields,setFields]=useState<Fields>(empty);const [initial,setInitial]=useState<Fields>(empty);const [reason,setReason]=useState('');const [actionError,setActionError]=useState('');const [busy,setBusy]=useState(false);const [conversion,setConversion]=useState<Row|null>(null);
- const [converted,setConverted]=useState<{id:string;number:string;alreadyCreated:boolean}|null>(null);
  const [reviewTarget,setReviewTarget]=useState('');const [reviewKind,setReviewKind]=useState('');const [reviewCosting,setReviewCosting]=useState('');const [reviewOrder,setReviewOrder]=useState('');
  const [configure,setConfigure]=useState(false);
  const [entityDetail,setEntityDetail]=useState<Row|null>(null);
@@ -159,7 +159,7 @@ function BusinessWorkspaceContent({orgId,module,document,canExport}:{orgId:strin
  }
  if(fields.startDate&&fields.endDate&&fields.startDate>fields.endDate)fieldErrors.endDate='La fin doit suivre le début.';
  function field(key:keyof Fields,label:string,type='text',required=false){return <label className="block text-sm">{label}{required&&<span className="text-rose-600 dark:text-rose-400"> *</span>}{type==='date'?<P6DateInput required={required} aria-label={label} value={fields[key]} onValueChange={value=>setFields({...fields,[key]:value})}/>:<input type={type} step={type==='number'&&(key==='amount'||key==='estimatedCost')?'any':undefined} required={required} value={fields[key]} onChange={e=>setFields({...fields,[key]:e.target.value})} aria-invalid={Boolean(fieldErrors[key])} aria-describedby={fieldErrors[key]?`business-${key}-error`:undefined} className={input}/>} {fieldErrors[key]&&<span id={`business-${key}-error`} className="text-xs text-rose-700 dark:text-rose-300">{fieldErrors[key]}</span>}</label>;}
- const contextualForm = (postMortem || activeAvvOpportunityId || requestedOpportunityId || entityDetail || edit !== undefined || outcomeRow || conversion || converted || (configure && m?.configuration) || selected) && <>
+ const contextualForm = (postMortem || activeAvvOpportunityId || requestedOpportunityId || entityDetail || edit !== undefined || outcomeRow || conversion || (configure && m?.configuration) || selected) && <>
  {postMortem&&<P6OpportunityPostMortem title={postMortem.title} record={postMortem.postMortem??null} actions={postMortem.postMortemActions??null} owners={m?.postMortemOwners??[]} canWrite={Boolean(postMortem.canPostMortem)} canWriteActions={Boolean(postMortem.canWritePostMortemActions)} onClose={closePostMortem} onSave={async(payload,why)=>{await command('UPDATE_OPPORTUNITY',postMortem.id,payload,why);closePostMortem();}}/>}
  {activeAvvOpportunityId&&<P6AvvDossier key={activeAvvOpportunityId} orgId={orgId} opportunityId={activeAvvOpportunityId} command={command} onClose={closeAvvDossier} returnsToOpportunity={returnsToOpportunity}/>}
  {requestedOpportunityId&&<CommerceOpportunityDrawer orgId={orgId} opportunityId={requestedOpportunityId} canOpenAvv={m?.avvV1===true&&!query.error} onClose={()=>updateWorkspace({opportunityId:''})}/>}
@@ -178,22 +178,12 @@ function BusinessWorkspaceContent({orgId,module,document,canExport}:{orgId:strin
  </P6BusinessForm></P6Drawer>}
  {outcomeRow&&<P6Drawer title="Enregistrer l’issue commerciale" subtitle={outcomeRow.title} onClose={()=>setOutcomeRow(null)}><P6OpportunityOutcomeForm onCancel={()=>setOutcomeRow(null)} onSave={async(payload,why)=>{await command('UPDATE_OPPORTUNITY',outcomeRow.id,payload,why);setOutcomeRow(null);}}/></P6Drawer>}
 
- {conversion&&<P6Drawer title="Créer le projet issu de l’avant-vente" onClose={()=>setConversion(null)}>
-  <p className="mb-4 text-sm">Le projet reprend le dossier de {conversion.title}, le prix de la commande revue GO et le coût du chiffrage approuvé. Le devis accepté et les revues AVV et de transfert valides sont requis. Une conversion déjà effectuée retourne le projet existant.</p>
-  <P6BusinessForm dirty={Boolean(reason)} valid={Boolean(reason.trim())} onCancel={()=>setConversion(null)} onSave={async()=>{
-   const result=await command('CONVERT_OPPORTUNITY',conversion.id,{});
-   if(typeof result?.id!=='string'||typeof result.number!=='string')throw new Error('Réponse de transfert incomplète. Vérifiez le portefeuille avant de recommencer.');
-   setConversion(null);
-   setConverted({id:result.id,number:result.number,alreadyCreated:result.alreadyCreated===true});
-  }}>
-   <label>Motif <span className="text-rose-600">*</span><input required value={reason} onChange={e=>setReason(e.target.value)} className={input}/></label>
-  </P6BusinessForm>
- </P6Drawer>}
- {converted&&<P6Drawer title="Transfert vers Projet" subtitle={converted.number} onClose={()=>setConverted(null)}>
-  <p role="status" className="text-sm">{converted.alreadyCreated?'Ce dossier est déjà rattaché au projet':'Le transfert a créé le projet'} <strong>{converted.number}</strong>.</p>
-  {tenantContext.allowedModules.includes('projects')&&<Link className="text-sm font-semibold underline underline-offset-4"
-   href={'/'+encodeURIComponent(orgId)+'/projects/'+encodeURIComponent(converted.id)}>Ouvrir le projet</Link>}
- </P6Drawer>}
+ {conversion&&module==='commerce'&&<CommerceProjectConversion key={`${orgId}:${conversion.id}`} orgId={orgId} opportunityId={conversion.id} title={conversion.title}
+  canReadProject={!tenantContext.loading&&!tenantContext.switching&&!tenantContext.error&&(tenantContext.active?.id===orgId||tenantContext.active?.slug===orgId)&&
+   tenantContext.allowedModules.includes('commerce')&&tenantContext.allowedModules.includes('projects')}
+  canSubmit={deliveryReviewFresh&&tenantContext.allowedModules.includes('commerce')&&tenantContext.allowedModules.includes('projects')&&
+   m?.rows.some(row=>row.id===conversion.id&&row.canConvert===true)===true}
+  onSubmit={why=>command('CONVERT_OPPORTUNITY',conversion.id,{},why)} onClose={()=>setConversion(null)}/>}
  {configure&&m?.configuration&&<P6BusinessConfiguration configuration={m.configuration} templates={m.templates} command={command} onClose={()=>setConfigure(false)}/>}
  {selected&&<P6Drawer title={reviewText('Revue métier','Business review')} subtitle={reviewDossier(selected)} onClose={()=>setSelected(null)}>
  {selected.decision&&<section aria-label="Décision enregistrée" className="mb-4 space-y-2"><p>Décision enregistrée : <P6SemanticBadge label={gateDecisionLabel(selected.kind,selected.decision)} tone={selected.decision==='NO_GO'?'danger':selected.decision==='CONDITIONAL_GO'?'warning':'success'}/></p><p className="text-xs text-slate-600 dark:text-slate-300">Revue {selected.id}. La décision et sa checklist sont historisées en lecture seule. Pour réévaluer le dossier, démarrez une nouvelle revue sur les données courantes ; cette version ne sera pas écrasée.</p></section>}
