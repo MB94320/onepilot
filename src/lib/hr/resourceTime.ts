@@ -159,6 +159,29 @@ export function resourceTimeWeeklyDraftReadback(
  });
 }
 
+type TimeArchiveEntry=TimeValidationEntry&{organization_id:string;finalized_at?:string|null;manager_validated_at?:string|null};
+
+export function resourceTimeCanArchive(organizationId:string,rows:readonly TimeArchiveEntry[]){
+ if(!rows.length||rows.length>timeValidationBatchLimit||new Set(rows.map(row=>row.id.toLowerCase())).size!==rows.length)return false;
+ return rows.every(row=>{
+  if(row.organization_id!==organizationId||!row.employee_id||row.is_availability_row||row.archived_at||row.finalized_at||row.manager_validated_at||
+   !['draft','submitted','rejected'].includes(row.status??'')||row.status!==row.validation_manager_status)return false;
+  try{resourceTimeVersionFilter(row);return true;}catch{return false;}
+ });
+}
+
+export function resourceTimeArchiveConfirmed(organizationId:string,rows:readonly TimeArchiveEntry[],archivedAt:string,current:readonly TimeArchiveEntry[]){
+ if(!resourceTimeCanArchive(organizationId,rows))return false;
+ return rows.every(row=>{
+  const matches=current.filter(entry=>entry.id===row.id);
+  if(matches.length!==1)return false;
+  const [entry]=matches;
+  return entry.organization_id===organizationId&&entry.employee_id===row.employee_id&&entry.activity_date===row.activity_date&&
+   !!entry.updated_at&&entry.updated_at!==row.updated_at&&entry.status==='archived'&&entry.validation_manager_status===row.validation_manager_status&&
+   !!entry.archived_at&&Date.parse(entry.archived_at)===Date.parse(archivedAt);
+ });
+}
+
 export function resourceTimeRestorableStatus(row:TimeValidationEntry):'draft'|'submitted'|'rejected'|null {
  if(!(row.archived_at||row.status==='archived') || row.is_availability_row || !row.employee_id || !row.updated_at)return null;
  const status=row.validation_manager_status;

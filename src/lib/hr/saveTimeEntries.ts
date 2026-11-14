@@ -1,5 +1,5 @@
 import {createClient} from '../supabase/client';
-import {resourceTimeSaveError, resourceTimeDecisionConfirmed, resourceTimeVersionFilter, resourceTimeRestorableStatus, resourceTimeCanRestore, resourceTimeSubmissionIssue, timeValidationBatchLimit, type TimeSubmissionEntry, type TimeValidationDecision, type TimeValidationEntry} from './resourceTime';
+import {resourceTimeSaveError, resourceTimeDecisionConfirmed, resourceTimeVersionFilter, resourceTimeRestorableStatus, resourceTimeCanRestore, resourceTimeCanArchive, resourceTimeSubmissionIssue, timeValidationBatchLimit, type TimeSubmissionEntry, type TimeValidationDecision, type TimeValidationEntry} from './resourceTime';
 export type TimeSaveCommand={id:string;expected_updated_at:string|null;values:Record<string,unknown>};
 function sendTimeEntries(organizationId:string,commands:TimeSaveCommand[]){
  return createClient().rpc('p6one_hr_save_time_entries' as never,{p_organization_id:organizationId,p_entries:commands} as never);
@@ -59,6 +59,22 @@ export async function decideTimeEntries(organizationId:string,rows:readonly Time
  if(!resourceTimeDecisionConfirmed(ids,confirmed)) {
   throw Error('Décision non confirmée pour toutes les lignes. Relisez les états avant de réessayer.');
  }
+}
+
+export async function archiveTimeEntries(organizationId:string,rows:Parameters<typeof resourceTimeCanArchive>[1],archivedAt:string){
+ if(!resourceTimeCanArchive(organizationId,rows)||!Number.isFinite(Date.parse(archivedAt)))return 'refused';
+ const commands=rows.map(row=>({
+  id:row.id,expected_updated_at:row.updated_at!,values:{status:'archived',archived_at:archivedAt},
+ }));
+ try{
+  const result=await sendTimeEntries(organizationId,commands);
+  if(result.error){
+   if(result.error.message==='RH_TIME_CONCURRENT_UPDATE')return 'conflict';
+   if(result.status>=400&&result.status<500&&result.status!==408)return 'refused';
+   return 'unconfirmed';
+  }
+  return resourceTimeDecisionConfirmed(commands.map(row=>row.id),result.data)?'acknowledged':'unconfirmed';
+ }catch{return 'unconfirmed';}
 }
 
 export async function restoreTimeEntries(organizationId:string,rows:readonly TimeValidationEntry[]) {

@@ -6,7 +6,7 @@ import {P6DateInput} from '@/components/p6/P6DateInput';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {optionalTimeRows} from '@/lib/hr/resourceTimeRead';
 import {BusinessWorkflowNav} from '@/components/layout/BusinessLocalNav';
-import {decideTimeEntries,restoreTimeEntries,saveTimeEntries,submitOwnTimeEntry,type TimeSaveCommand} from '@/lib/hr/saveTimeEntries';
+import {archiveTimeEntries,decideTimeEntries,restoreTimeEntries,saveTimeEntries,submitOwnTimeEntry,type TimeSaveCommand} from '@/lib/hr/saveTimeEntries';
 import {GovernedResourceChartCard as HrChartCard} from './ResourceChartCard';
 import {ResourceCapabilitiesProvider,useResourceCapabilities} from './ResourceCapabilities';
 import {capacityAbsencesUnavailable,missingResourceCapacityRpc,readResourceColumns} from '@/lib/hr/resourceSourceCompatibility';
@@ -17,7 +17,7 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {projectStaffingTimeOriginKey,staffingTimeContext,staffingTimeEligibleStatuses,staffingOwnTimeScope,staffingOwnTimeScopeMatches,staffingOwnTimeInitialWeek,staffingOwnTimeWeekAllowed,staffingOwnTimeIncludesDay,type StaffingOwnTimeScope} from '@/lib/hr/staffingRecordNavigation';
 import {resource360TimeContext,resource360TimeCopy,resource360TimeDefaults} from '@/lib/hr/resource360TimeNavigation';
 import {resourceTimeAlertEntry,resourceTimeAlerts,submittedTimeAlertSelection,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
-import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeSameDecisionRows,resourceTimeRejectionRemainder,resourceTimeSubmissionIssue,resourceTimeSubmissionReadback,resourceTimeWeeklyDraftAllowed,resourceTimeWeeklySaveState,resourceTimeWeeklyDraftReadback,resourceTimeDecisionConfirmed,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
+import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeSameDecisionRows,resourceTimeRejectionRemainder,resourceTimeSubmissionIssue,resourceTimeSubmissionReadback,resourceTimeWeeklyDraftAllowed,resourceTimeWeeklySaveState,resourceTimeWeeklyDraftReadback,resourceTimeDecisionConfirmed,resourceTimeCanArchive,resourceTimeArchiveConfirmed,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
 import {readTimeProjectDetail,resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref,resourceTimeScopeIncludes,type ResourceTimeAvailabilityScope} from '@/lib/hr/resourceTimeProjects';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
 import {ResourceDataTable} from './ResourceDataTable';
@@ -907,8 +907,8 @@ function ProjectsTable({summaries,onView,onEdit,onArchive,onRestore}:{summaries:
  {key:'valuation-coverage',label:'Couverture valorisation (%)',value:row=>row.valuation.coverage===null?null:row.valuation.coverage*100,secondary:true,filter:{kind:'number'},badge:false},
  {key:'status',label:'Validation',value:row=>statusLabel(row.detailRows.every(isArchived)?'archived':row.validation_manager_status||row.status),render:row=>{const status=row.detailRows.every(isArchived)?'archived':row.validation_manager_status||row.status;return <HrStatusBadge status={status} label={statusLabel(status)}/>;}}
  ]}
- actions={row=><HrActionMenu labels={{view:'Voir le détail',edit:'Modifier les pointages',archive:'Archiver les pointages',restore:'Réactiver les pointages'}} onView={()=>onView(row)} onEdit={onEdit?()=>onEdit(row):undefined} onArchive={onArchive?()=>onArchive(row):undefined} onRestore={onRestore?()=>onRestore(row):undefined} canRestore={resourceTimeCanRestore(row.detailRows)}/>}
- renderCard={row=><ProjectCard summary={row} onView={()=>onView(row)} onEdit={onEdit?()=>onEdit(row):undefined} onArchive={onArchive?()=>onArchive(row):undefined} onRestore={onRestore?()=>onRestore(row):undefined}/>}
+ actions={row=><HrActionMenu labels={{view:'Voir le détail',edit:'Modifier les pointages',archive:'Archiver les pointages',restore:'Réactiver les pointages'}} onView={()=>onView(row)} onEdit={onEdit?()=>onEdit(row):undefined} onArchive={onArchive&&resourceTimeCanArchive(row.organization_id,row.detailRows)?()=>onArchive(row):undefined} onRestore={onRestore?()=>onRestore(row):undefined} canRestore={resourceTimeCanRestore(row.detailRows)}/>}
+ renderCard={row=><ProjectCard summary={row} onView={()=>onView(row)} onEdit={onEdit?()=>onEdit(row):undefined} onArchive={onArchive&&resourceTimeCanArchive(row.organization_id,row.detailRows)?()=>onArchive(row):undefined} onRestore={onRestore?()=>onRestore(row):undefined}/>}
  legend="Ressources Temps : personnes ayant pointé. Ressources liées : pool historique du projet."
  />;
 }
@@ -2972,6 +2972,10 @@ export default function HrTimeActivitiesPage({
 
   const [detailOpen,setDetailOpen]=useState(false);
   const [rejection,setRejection]=useState<TimeRejectionDraft|null>(null);
+  const archivePending=useRef(false);
+  const [archive,setArchive]=useState<{summary:ProjectSummary; scope:string; stamp?:string; state:'review'|'pending'|'unconfirmed'|'conflict'|'refused'}|null>(null);
+  const [archiveDismissed,setArchiveDismissed]=useState(false);
+  const [archiveReceipt,setArchiveReceipt]=useState<{organizationId:string;count:number}|null>(null);
   const submissionPending=useRef(false);
   const [submission,setSubmission]=useState<{row:TimeEntry;submittedAt:string;state:'pending'|'unconfirmed'|'confirmed'|'unchanged';rejected:boolean}|null>(null);
   const [weeklyDraft,setWeeklyDraft]=useState<{organizationId:string;assignment:StaffingOwnTimeScope|null}|null>(null);
@@ -3001,7 +3005,7 @@ export default function HrTimeActivitiesPage({
       comment,
     }: {
       summary: ProjectSummary;
-      status: "approved"|"rejected"|"archived"|"restore";
+      status: "approved"|"rejected"|"restore";
       comment?: string;
     }) => {
       if(!query.data||query.data.compatibilityNotices.length||!capabilities.canWrite) throw Error('Autorisation d’écriture Temps requise.');
@@ -3015,19 +3019,7 @@ export default function HrTimeActivitiesPage({
         await decideTimeEntries(query.data.organization.id,rows,status,comment);
         return;
       }
-      if(status==="restore") {
-        await restoreTimeEntries(query.data.organization.id,summary.detailRows);
-        return;
-      }
-      const ids=summary.detailRows.filter(row=>!isArchived(row)).map(row=>row.id);
-      if(!ids.length) throw Error('Aucun pointage actif à archiver.');
-      const {data: changed,error}=await supabase.from('hr_time_activity_entries')
-        .update({status:'archived',archived_at:new Date().toISOString()})
-        .eq('organization_id',query.data.organization.id)
-        .is('archived_at',null)
-        .in('id',ids)
-        .select('id');
-      if(error||changed?.length!==ids.length) throw Error('Archivage non confirmé pour toutes les lignes. Relisez les états avant de réessayer.');
+      await restoreTimeEntries(query.data.organization.id,summary.detailRows);
     },
     onSettled:()=>queryClient.invalidateQueries({queryKey:['hr-time-activities',orgId]}),
   });
@@ -3042,7 +3034,8 @@ export default function HrTimeActivitiesPage({
   const alertSubmission=canVerifySubmission&&selectedAlert==='draft'&&timeAlertEntryValues.length===1&&submission?.row.id===timeAlertEntryValues[0]&&
     submission.row.organization_id===query.data?.organization.id?submission:null;
   const recoveringSubmission=Boolean(alertSubmission&&(alertSubmission.state==='pending'||alertSubmission.state==='unconfirmed'));
-  if (!query.data||query.error&&!(rejection&&activeTab==='validations'&&rejection.summary.organization_id===query.data.organization.id)&&!recoveringSubmission) return <div className="space-y-4">
+  const recoveringArchive=Boolean(canVerifySubmission&&archive&&archive.summary.organization_id===query.data?.organization.id&&activeTab==='entries'&&(archive.state==='pending'||archive.state==='unconfirmed'));
+  if (!query.data||query.error&&!(rejection&&activeTab==='validations'&&rejection.summary.organization_id===query.data.organization.id)&&!recoveringSubmission&&!recoveringArchive) return <div className="space-y-4">
     <PageHeader title={english?'Time & activities':'Temps & activités'} subtitle={english?'Time entries and approvals in the Resources scope.':'Pointages et validations du périmètre Ressources.'}/>
     <P6EmptyState title={english?'Time entries unavailable':'Lecture des pointages indisponible'} description={english?'Reload the time entries to check their current status.':'Rechargez les pointages pour vérifier leur état actuel.'} action={<P6Button onClick={() => void query.refetch()}>{english?'Retry':'Réessayer'}</P6Button>}/>
   </div>;
@@ -3080,6 +3073,53 @@ export default function HrTimeActivitiesPage({
    .filter(row=>!assignmentRequested||Boolean(assignmentContext&&row.activity_date>=assignmentContext.from&&row.activity_date<=assignmentContext.to))
    .filter(row=>!resourceContextRequested||Boolean(resourceContext&&row.employee_id===resourceContext.employeeId&&row.activity_date>=resourceContext.from&&row.activity_date<=resourceContext.to));
   const summaries = buildSummaries(entries, data.projects, data.assignmentsAvailable?data.assignments:null);
+  const archiveScope=search.toString();
+  const visibleArchive=canVerifySubmission&&archive&&archive.summary.organization_id===data.organization.id&&activeTab==='entries'&&(archive.scope===archiveScope||archive.state==='pending'||archive.state==='unconfirmed')?archive:null;
+  const canArchiveTime=canVerifySubmission&&viewCapabilities.canWrite&&!query.isFetching&&!query.isPlaceholderData&&filters.status!=='archived'&&!bulkStatusMutation.isPending;
+  const liveArchive=visibleArchive?summaries.find(summary=>summary.id===visibleArchive.summary.id):null;
+  const canConfirmArchive=Boolean(canArchiveTime&&liveArchive&&visibleArchive&&
+   resourceTimeCanArchive(data.organization.id,liveArchive.detailRows)&&resourceTimeSameDecisionRows(visibleArchive.summary.detailRows,liveArchive.detailRows));
+
+  async function verifyArchive(attempt:NonNullable<typeof archive>,stamp:string){
+   const refreshed=await query.refetch();
+   if(!refreshed.isSuccess||refreshed.data?.organization.id!==attempt.summary.organization_id)return false;
+   if(!resourceTimeArchiveConfirmed(attempt.summary.organization_id,attempt.summary.detailRows,stamp,refreshed.data.entries))return false;
+   setArchive(null);
+   setArchiveReceipt({organizationId:attempt.summary.organization_id,count:attempt.summary.detailRows.length});
+   return true;
+  }
+
+  async function submitArchive(){
+   if(!visibleArchive||visibleArchive.state!=='review'||!canConfirmArchive||archivePending.current)return;
+   archivePending.current=true;
+   const stamp=new Date().toISOString();
+   const attempt={...visibleArchive,stamp};
+   setArchive({...attempt,state:'pending'});
+   try{
+    const result=await archiveTimeEntries(data.organization.id,attempt.summary.detailRows,stamp);
+    if(result==='conflict'||result==='refused'){
+     setArchive({...attempt,state:result});
+     await query.refetch();
+    }else if(!(await verifyArchive(attempt,stamp)))setArchive({...attempt,state:'unconfirmed'});
+   }catch{setArchive(prev=>prev?.state==='pending'?{...attempt,state:'unconfirmed'}:prev);}
+   finally{archivePending.current=false;}
+  }
+
+  function closeArchive(){
+   if(archivePending.current)return;
+   if(visibleArchive?.state==='unconfirmed')setArchiveDismissed(true);
+   else setArchive(null);
+  }
+
+  async function verifyArchiveOnly(){
+   if(!visibleArchive||visibleArchive.state!=='unconfirmed'||!visibleArchive.stamp||query.isFetching||archivePending.current)return;
+   archivePending.current=true;
+   const {stamp}=visibleArchive;
+   setArchive({...visibleArchive,state:'pending'});
+   try{if(!(await verifyArchive(visibleArchive,stamp)))setArchive(visibleArchive);}
+   catch{setArchive(visibleArchive);}
+   finally{archivePending.current=false;}
+  }
   const projectDetailRequested=activeTab==='entries'&&projectDetailValues.length>0;
   const selectedTimeProject=projectDetailRequested&&capabilities.canRead?readTimeProjectDetail(summaries,projectDetailValues):null;
   const closeTimeProject=()=>setWorkspace({timeProjectDetail:''});
@@ -3300,8 +3340,29 @@ export default function HrTimeActivitiesPage({
       )}
 
       <p className="text-xs text-slate-600 dark:text-slate-300">{summaries.length} projet(s) ou activité(s) · {timePeople??'Non renseigné'} ressource(s) ayant pointé.</p>
-      {activeTab === "entries" && <ProjectsTable summaries={summaries} onView={summary=>setWorkspace({timeProjectDetail:summary.id})} onEdit={viewCapabilities.canWrite?summary=>{closeTimeProject();setDrawer({summary,mode:'edit'});}:undefined} onArchive={viewCapabilities.canWrite&&filters.status!=='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'archived'}):undefined} onRestore={viewCapabilities.canWrite&&filters.status==='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'restore'}):undefined}/>}
-      {!drawer&&selectedTimeProject&&<ProjectDrawer key={selectedTimeProject.id} summary={selectedTimeProject} data={data} availabilityScope={availabilityScope} mode="view" projectHref={timeProjectHref} onClose={closeTimeProject} onSaved={refresh}/>}
+      {canVerifySubmission&&activeTab==='entries'&&archiveReceipt?.organizationId===data.organization.id&&<p role="status" className="text-sm">
+       {english?'Archived time entries':'Pointages archivés'} ({formatP6Number(archiveReceipt.count,{locale:english?'en':'fr'})})
+      </p>}
+      {visibleArchive&&archiveDismissed&&<div className="flex flex-wrap items-center gap-2" role="status">
+       <span>{english?'Archive status is pending verification.':'L’état de l’archivage reste à vérifier.'}</span>
+       <P6Button onClick={()=>{setDrawer(null);setArchiveDismissed(false);}}>{english?'Open archive status':'Ouvrir l’état de l’archivage'}</P6Button>
+      </div>}
+      {visibleArchive&&!archiveDismissed&&<P6Drawer title={english?'Archive time entries':'Archiver les pointages'} subtitle={visibleArchive.summary.project_designation} size="small"
+       onClose={closeArchive}
+       footer={<div className="flex flex-wrap justify-end gap-2">
+        <P6Button disabled={visibleArchive.state==='pending'} onClick={closeArchive}>{visibleArchive.state==='review'?(english?'Cancel':'Annuler'):(english?'Close':'Fermer')}</P6Button>
+        {visibleArchive.state==='review'&&<P6Button variant="primary" disabled={!canConfirmArchive} onClick={()=>void submitArchive()}>{english?'Confirm archive':'Confirmer l’archivage'}</P6Button>}
+        {visibleArchive.state==='unconfirmed'&&<P6Button disabled={query.isFetching} onClick={()=>void verifyArchiveOnly()}>{english?'Check status':'Vérifier l’état'}</P6Button>}
+       </div>}>
+       <p className="text-sm">{english?'Time entries in this selection':'Pointages dans cette sélection'} ({formatP6Number(visibleArchive.summary.detailRows.length,{locale:english?'en':'fr'})})</p>
+       {visibleArchive.state==='review'&&!canConfirmArchive&&<p role="alert" className="text-sm">{english?'The selection has changed or could not be verified. Reopen the current group.':'La sélection a changé ou n’a pas pu être vérifiée. Rouvrez le groupe actuel.'}</p>}
+       {visibleArchive.state==='pending'&&<p role="status" className="text-sm">{english?'Checking the saved status…':'Vérification de l’état enregistré…'}</p>}
+       {visibleArchive.state==='unconfirmed'&&<p role="alert" className="text-sm">{english?'Archive status could not be confirmed. Check the saved status before trying again.':'Archivage non confirmé. Vérifiez l’état enregistré avant de réessayer.'}</p>}
+       {visibleArchive.state==='conflict'&&<p role="alert" className="text-sm">{english?'At least one entry has changed. Reopen the register and review the current entries.':'Au moins un pointage a changé. Rouvrez le registre et contrôlez les lignes actuelles.'}</p>}
+       {visibleArchive.state==='refused'&&<p role="alert" className="text-sm">{english?'The archive was refused. Check the entries and your permissions.':'L’archivage a été refusé. Vérifiez les pointages et vos autorisations.'}</p>}
+      </P6Drawer>}
+      {activeTab === "entries" && <ProjectsTable summaries={summaries} onView={summary=>setWorkspace({timeProjectDetail:summary.id})} onEdit={viewCapabilities.canWrite?summary=>{closeTimeProject();setDrawer({summary,mode:'edit'});}:undefined} onArchive={canArchiveTime&&!visibleArchive&&!archivePending.current?summary=>{setArchiveReceipt(null);setArchiveDismissed(false);setArchive({summary,scope:archiveScope,state:'review'});}:undefined} onRestore={viewCapabilities.canWrite&&filters.status==='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'restore'}):undefined}/>}
+      {(!visibleArchive||archiveDismissed)&&!drawer&&selectedTimeProject&&<ProjectDrawer key={selectedTimeProject.id} summary={selectedTimeProject} data={data} availabilityScope={availabilityScope} mode="view" projectHref={timeProjectHref} onClose={closeTimeProject} onSaved={refresh}/>}
       {!drawer&&projectDetailRequested&&!selectedTimeProject&&!assignmentContextChecking&&!resourceContextChecking&&<P6EmptyState title={english?'Time entry group unavailable':'Groupe de pointages indisponible'} description={english?'This group could not be found in the current time register scope.':'Ce groupe est introuvable dans le périmètre actuel des pointages.'} action={<P6Button onClick={closeTimeProject}>{english?'Back to the time register':'Revenir au registre des pointages'}</P6Button>}/>}
       {activeTab === "validations" && (
         <ValidationsPanel
