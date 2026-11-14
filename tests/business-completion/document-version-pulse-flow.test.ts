@@ -155,7 +155,7 @@ test('foreign tenant, unloaded catalogue and ambiguous selections cannot request
  }
  const page=read('src/components/platform/DocumentToolsPage.tsx');
  assert.match(page,/canOpenVersionInPulse=mode==='library'&&!isReview&&catalogueSelectionReady/);
- assert.match(page,/renderVerifiedSelection=\{canOpenVersionInPulse&&pulseSourceQuery\?version=>/);
+ assert.match(page,/renderVerifiedSelection=\{version=>\{[\s\S]*const pulseHref=canOpenVersionInPulse&&pulseSourceQuery\?/);
  assert.match(page,/documentVersionPulseHref\(orgId,pulseSourceQuery,String\(selected.id\),version.id\)/);
  assert.match(page,/documentPulseVersionContinuation\(pulseReturnHref,searchParams,String\(selected.id\),version.id\)/);
  assert.match(page,/\{contextReturn&&\(!versionAddressPresent\|\|!pulseReturn\)&&<Link/);

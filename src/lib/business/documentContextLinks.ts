@@ -119,6 +119,19 @@ export function qualityEvidenceDocumentHref(
  return documentCataloguePath(organization,document)+'&'+query;
 }
 
+/** Propose one freshly verified GED version to the Quality evidence reader.
+ * This is navigation only: Quality must re-read the document and version with
+ * its own tenant/module authorities before presenting them as evidence. */
+export function documentQualityEvidenceCandidateHref(
+ organization:string,documentId:string,versionId:string,
+){
+ const document=normalizeDocumentIdentifier(documentId);
+ const version=normalizeDocumentIdentifier(versionId);
+ if(!organization.trim()||!document||!version)return null;
+ const query=new URLSearchParams({view:'register',ged_document:document,quality_version:version});
+ return '/'+encodeURIComponent(organization)+'/qualite/documents?'+query;
+}
+
 export function readQualityEvidenceReturn(
  organization:string,documentId:string,search:Pick<URLSearchParams,'getAll'>,
 ){

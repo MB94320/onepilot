@@ -37,7 +37,7 @@ import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {domainLabel} from '@/lib/p6-ui/domainLabels';
 import { createClient } from "@/lib/supabase/client";
 import {documentCatalogueScopeDefaults,documentCatalogueWorkspaceDefaults,documentCatalogueStatus,documentCatalogueTone,type DocumentReviewEntry,documentStatusLabel,documentStatusTone,documentCategoryLabel,documentPhaseLabel,normalizeDocumentIdentifier,normalizedDocumentSearchQuery} from '@/lib/business/documentReferences';
-import {documentCatalogueSelectionState,documentPulseSearchHref,readDocumentCatalogueVersion,readDocumentPulseReturn,readQualityEvidenceReturn} from '@/lib/business/documentContextLinks';
+import {documentCatalogueSelectionState,documentPulseSearchHref,documentQualityEvidenceCandidateHref,readDocumentCatalogueVersion,readDocumentPulseReturn,readQualityEvidenceReturn} from '@/lib/business/documentContextLinks';
 import {readWorkspaceSelections} from '@/lib/p6-ui/workspaceQuery';
 import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {normalizeSearch} from '@/lib/p6-ui/search';
@@ -273,6 +273,8 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const qualityReturnHref=mode==='library'&&selected?.module_key==='quality'
     &&active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('quality')
     ? readQualityEvidenceReturn(orgId,String(selected.id),searchParams) : null;
+  const canCandidateQualityEvidence=mode==='library'&&!isReview&&catalogueSelectionReady&&selected?.module_key==='quality'
+    &&Boolean(active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('documents')&&allowedModules.includes('quality'));
   const commerceReturnCandidate=mode==='library'&&!isReview&&selected&&catalogueSelectionReady&&allowedModules.includes('commerce')&&allowedModules.includes('documents')
     ?commerceGeneratedCatalogueReturnHref(orgId,selected,searchParams):null;
   const commerceReturnQuery=useQuery({queryKey:['ged-costing-return',active?.id,commerceReturnCandidate],enabled:Boolean(commerceReturnCandidate),retry:false,staleTime:0,gcTime:0,
@@ -687,14 +689,16 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
  ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{qualityReturnHref&&<Link className={goldenSecondaryButtonClassName} href={qualityReturnHref} prefetch={false}><ArrowLeft aria-hidden size={16}/>{copy.actions.backToQualityEvidence}</Link>}{commerceReturn}{ptfReturn}{contextReturn&&(!versionAddressPresent||!pulseReturn)&&<Link className={goldenSecondaryButtonClassName} href={contextReturn.href}>{contextReturn.label}</Link>}{pulseSourceHref&&<Link className={goldenSecondaryButtonClassName} href={pulseSourceHref} prefetch={false}><Bot aria-hidden size={16}/>{detailCopy.openInPulse}</Link>}</div>}
  {mode==='sharing'&&!isReview&&catalogueSelectionReady&&!versionAddressPresent&&<DocumentRecordShareAction orgId={orgId} documentId={String(selected.id)}/>}
 {config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={selectDocumentVersion} onClearVersion={clearVersionAddress} comparisonVersionId={comparisonVersion.id} invalidComparison={comparisonVersion.ambiguous||("invalid" in comparisonVersion&&comparisonVersion.invalid)} onSelectComparison={selectDocumentComparison}
- renderVerifiedSelection={canOpenVersionInPulse&&pulseSourceQuery?version=>{
-   const continuation=documentPulseVersionContinuation(pulseReturnHref,searchParams,String(selected.id),version.id);
-   const href=continuation??documentVersionPulseHref(orgId,pulseSourceQuery,String(selected.id),version.id);
+ renderVerifiedSelection={version=>{
+   const continuation=canOpenVersionInPulse&&pulseSourceQuery?documentPulseVersionContinuation(pulseReturnHref,searchParams,String(selected.id),version.id):null;
+   const pulseHref=canOpenVersionInPulse&&pulseSourceQuery?(continuation??documentVersionPulseHref(orgId,pulseSourceQuery,String(selected.id),version.id)):null;
    const versionCopy=documentVersionPulseCopy(language);
-   const pulseAction=href?<Link className={goldenSecondaryButtonClassName} href={href} prefetch={false}><Bot aria-hidden size={16}/>{continuation?versionCopy.resume:versionCopy.open}</Link>:null;
+   const pulseAction=pulseHref?<Link className={goldenSecondaryButtonClassName} href={pulseHref} prefetch={false}><Bot aria-hidden size={16}/>{continuation?versionCopy.resume:versionCopy.open}</Link>:null;
+   const qualityCandidateHref=canCandidateQualityEvidence?documentQualityEvidenceCandidateHref(orgId,String(selected.id),version.id):null;
+   const qualityCandidateAction=qualityCandidateHref?<Link className={goldenSecondaryButtonClassName} href={qualityCandidateHref} prefetch={false}><ShieldCheck aria-hidden size={16}/>{language==='EN'?'Review this version as Quality evidence':'Examiner cette version comme preuve Qualité'}</Link>:null;
    const masterAction=renderMasterDownloadActions(versionRecoveryCopy.downloadMaster,version.id);
-   return pulseAction||masterAction?<div className="flex flex-wrap items-start gap-2">{pulseAction}{masterAction}</div>:null;
- }:version=>renderMasterDownloadActions(versionRecoveryCopy.downloadMaster,version.id)} verifiedSelectionNotice={<P6CoverageNotice title={versionRecoveryCopy.selected} action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.history}</P6Button>}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>
+   return pulseAction||qualityCandidateAction||masterAction?<div className="flex flex-wrap items-start gap-2">{pulseAction}{qualityCandidateAction}{masterAction}</div>:null;
+ }} verifiedSelectionNotice={<P6CoverageNotice title={versionRecoveryCopy.selected} action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.history}</P6Button>}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>
  {versionAddressPresent?<P6CoverageNotice title={versionRecoveryCopy.masterTitle}
   action={selected.fileReferenced&&<P6Button variant="secondary" onClick={clearVersionAddress}>{versionRecoveryCopy.master}</P6Button>}>
   {selected.fileReferenced?versionRecoveryCopy.masterDetail:versionRecoveryCopy.noMasterDetail}

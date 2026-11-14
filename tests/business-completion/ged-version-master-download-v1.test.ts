@@ -8,9 +8,10 @@ const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
 const route=readFileSync('src/app/api/organizations/[orgId]/documents/download-reference/route.ts','utf8');
 
 test('a confirmed version exposes only the governed current-master download',()=>{
- assert.match(page,/renderVerifiedSelection=\{canOpenVersionInPulse&&pulseSourceQuery\?version=>\{/);
- assert.match(page,/:version=>renderMasterDownloadActions\(versionRecoveryCopy\.downloadMaster,version\.id\)/);
+ assert.match(page,/renderVerifiedSelection=\{version=>\{/);
+ assert.match(page,/const pulseHref=canOpenVersionInPulse&&pulseSourceQuery\?/);
  assert.match(page,/renderMasterDownloadActions\(versionRecoveryCopy\.downloadMaster,version\.id\)/);
+ assert.match(page,/return pulseAction\|\|qualityCandidateAction\|\|masterAction\?<div[^>]*>\{pulseAction\}\{qualityCandidateAction\}\{masterAction\}<\/div>:null/);
  assert.match(page,/const verifiedVersionContext=!versionAddressPresent\|\|Boolean\(verifiedVersionId&&requestedVersion\.id===verifiedVersionId\)/);
  assert.match(page,/download-reference\?documentId='\+encodeURIComponent\(documentId\)/);
  assert.doesNotMatch(page,/download-reference\?[^'"`\n]*versionId/);
