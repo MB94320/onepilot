@@ -69,7 +69,7 @@ test('the active route crosses Finance then Documents guards and exposes a bilin
  assert.match(catalogue,/contextReturn=pulseReturn\?\?/);
  assert.match(catalogue,/financeContextCopy\.description/);
  assert.match(catalogue,/selectionRows=financeContext\?financeDocumentContextRows\(rows\):rows/);
- assert.match(catalogue,/documentCatalogueSelectionState\(requestedDocumentId,selectionRows,catalogueReady\)/);
+ assert.match(catalogue,/documentCatalogueSelectionState\(requestedDocumentId,selectionRows,catalogueSelectionReady\)/);
  assert.equal(getFinanceDocumentContextCopy('FR').back,'Retour à Finance');
  assert.equal(getFinanceDocumentContextCopy('EN').back,'Back to Finance');
 });
