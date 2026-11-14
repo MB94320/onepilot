@@ -40,6 +40,6 @@ test('Home Quality alert destinations stay within their source project and requi
  const recordId='20000000-0000-4000-8000-000000000002';
  assert.equal(homeQualityAlertHref('nexa',{kind:'risk',projectId,recordId}),'/nexa/qualite/risques?view=pilotage&projectId='+projectId+'&riskRecord='+recordId);
  assert.equal(homeQualityAlertHref('nexa',{kind:'action',projectId,recordId}),'/nexa/projects/'+projectId+'?view=quality&qualityTable=project_actions&qualityRecord='+recordId);
- assert.equal(homeQualityAlertHref('nexa',{kind:'deliverable',projectId,recordId}),'/nexa/qualite/livrables?projectId='+projectId);
+ assert.equal(homeQualityAlertHref('nexa',{kind:'deliverable',projectId,recordId}),'/nexa/qualite/livrables?view=pilotage&projectId='+projectId+'&recordId='+recordId);
  assert.equal(homeQualityAlertHref('nexa',{kind:'risk',projectId,recordId:'unexpected'}),null);
 });

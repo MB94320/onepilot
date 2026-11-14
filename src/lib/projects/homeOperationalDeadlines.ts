@@ -57,7 +57,7 @@ export function homeQualityAlertHref(orgId:string,alert:Pick<GoldenAlert,'projec
  const projectId=commerceRecordId(alert.projectId),recordId=commerceRecordId(alert.recordId);
  if(!orgId||!projectId||!recordId)return null;
  const tenant='/'+encodeURIComponent(orgId);
- if(alert.kind==='deliverable')return tenant+'/qualite/livrables?'+new URLSearchParams({projectId});
+ if(alert.kind==='deliverable')return tenant+'/qualite/livrables?'+new URLSearchParams({view:'pilotage',projectId,recordId});
  if(alert.kind==='risk')return tenant+'/qualite/risques?'+new URLSearchParams({view:'pilotage',projectId,riskRecord:recordId});
  const query=new URLSearchParams({view:'quality',qualityTable:'project_actions',qualityRecord:recordId});
  return tenant+'/projects/'+projectId+'?'+query;
