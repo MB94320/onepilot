@@ -63,6 +63,34 @@ function publishArtifactWrites(write, rename, remove, root, wait) {
   };
 }
 
+// Next can generate route types more than once as the watcher settles. Each
+// write must publish a whole file so concurrent writers cannot mix their bytes.
+function publishFounderTypeWrites(write, rename, remove, root, wait) {
+  return async function writeTypeArtifact(file, data, ...options) {
+    const relative = typeof file === 'string' ? path.relative(root, path.resolve(file)).replaceAll('\\', '/') : '';
+    if (!/^types\/(?:routes\.d\.ts|validator\.ts|link\.d\.ts)$/.test(relative)) {
+      return write(file, data, ...options);
+    }
+
+    const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
+    try {
+      await write(temporary, data, ...options);
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await rename(temporary, file);
+          return;
+        } catch (error) {
+          if (attempt === delays.length || !transient.has(error?.code)) throw error;
+          await wait(delays[attempt]);
+        }
+      }
+    } catch (error) {
+      await remove(temporary).catch(() => {});
+      throw error;
+    }
+  };
+}
+
 class FounderArtifactPublisher {
   apply(compiler) {
     const original = compiler.outputFileSystem;
@@ -81,7 +109,12 @@ class FounderArtifactPublisher {
 if (process.platform === 'win32' && process.env.P6ONE_FOUNDER_DEV === '1') {
   const waitCell = new Int32Array(new SharedArrayBuffer(4));
   fs.readFileSync = protectArtifactReads(fs.readFileSync, root, ms => Atomics.wait(waitCell, 0, 0, ms));
+  const promises = fs.promises;
+  promises.writeFile = publishFounderTypeWrites(
+    promises.writeFile, promises.rename, promises.unlink, root,
+    milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
+  );
   syncBuiltinESMExports();
 }
 
-module.exports = {protectArtifactReads,publishArtifactWrites,FounderArtifactPublisher};
+module.exports = {protectArtifactReads,publishArtifactWrites,publishFounderTypeWrites,FounderArtifactPublisher};

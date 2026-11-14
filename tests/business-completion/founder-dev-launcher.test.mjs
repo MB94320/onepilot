@@ -217,3 +217,47 @@ test('isolated Pulse recipe requires a separate opt-in and forwards only the dec
  assert.deepEqual(recipeNextCommands(['--pulse-local']),recipeNextCommands(['--dev']));
  assert.throws(()=>recipeNextCommands(['--compiled','--pulse-local']),/port reste 3014/);
 });
+
+test('concurrent Founder route type writes always publish one complete file', async () => {
+ const {rename,unlink}=await import('node:fs/promises');
+ const dir=await mkdtemp(path.join(os.tmpdir(),'p6one-founder-type-publish-'));
+ try {
+  const root=path.join(dir,'.next-founder-dev','dev');
+  const types=path.join(root,'types');
+  await mkdir(types,{recursive:true});
+  const route=path.join(types,'routes.d.ts');
+  const outside=path.join(dir,'validator.ts');
+  await writeFile(route,'previous complete route');
+  const publications=[];
+  const partialWrites=[];
+  let unblock;
+  const bothWritten=new Promise(resolve=>{unblock=resolve;});
+  const publish=artifactReads.publishFounderTypeWrites(async (file,data,...options)=>{
+   if(file===outside)return writeFile(file,data,...options);
+   assert.notEqual(file,route);
+   const midpoint=Math.floor(data.length/2);
+   await writeFile(file,data.slice(0,midpoint));
+   assert.equal(await readFile(route,'utf8'),'previous complete route');
+   partialWrites.push(file);
+   if(partialWrites.length===2)unblock();
+   await bothWritten;
+   await writeFile(file,data,...options);
+  },async (source,target)=>{
+   const complete=await readFile(source,'utf8');
+   await rename(source,target);
+   publications.push(complete);
+  },unlink,root,()=>{});
+  const first='route definitions for revision A';
+  const second='route definitions for revision B, longer';
+  await Promise.all([publish(route,first,'utf8'),publish(route,second,'utf8')]);
+  assert.equal(partialWrites.length,2);
+  assert.notEqual(partialWrites[0],partialWrites[1]);
+  assert.deepEqual(publications.sort(),[first,second].sort());
+  assert.ok([first,second].includes(await readFile(route,'utf8')));
+  await publish(outside,'outside');
+  assert.equal(await readFile(outside,'utf8'),'outside');
+  assert.equal(publications.length,2);
+ } finally {
+  await cleanupFixture(dir);
+ }
+});
