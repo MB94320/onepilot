@@ -65,7 +65,40 @@ const copy = {
   },
 };
 
-export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sourceProjectId, measurementSelection, financePeriods, canNavigateFinance, canWrite, canExport, canCopy}: {
+export type ObjectiveMeasurementSubmissionScope = Readonly<{
+  organization: string;
+  pathname: string;
+  objectiveId: string;
+  selectedMeasurement: string;
+}>;
+
+type ObjectiveMeasurementLocation = Pick<Location, 'pathname' | 'search'>;
+
+export function objectiveMeasurementSubmissionScope(
+  location: ObjectiveMeasurementLocation, organization: string, objectiveId: string,
+): ObjectiveMeasurementSubmissionScope | null {
+  const search = new URLSearchParams(location.search);
+  const objectives = search.getAll('pilotage_objective');
+  const measurements = search.getAll(objectiveMeasurementParameter);
+  if (objectives.length !== 1 || objectives[0] !== objectiveId || measurements.length > 1) return null;
+  return {organization, pathname: location.pathname, objectiveId, selectedMeasurement: measurements[0] ?? ''};
+}
+
+export function objectiveMeasurementSubmissionScopeIsCurrent(
+  scope: ObjectiveMeasurementSubmissionScope,
+  location: ObjectiveMeasurementLocation,
+  organization: string,
+  objectiveId: string,
+) {
+  const current = objectiveMeasurementSubmissionScope(location, organization, objectiveId);
+  return current !== null
+    && current.organization === scope.organization
+    && current.pathname === scope.pathname
+    && current.objectiveId === scope.objectiveId
+    && current.selectedMeasurement === scope.selectedMeasurement;
+}
+
+export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sourceProjectId, measurementSelection, financePeriods, canNavigateFinance, canWrite, canExport, canCopy, onRecordedMeasurement}: {
   orgId: string;
   objectiveId: string;
   projectId?: string;
@@ -76,6 +109,7 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
   canWrite: boolean;
   canExport: boolean;
   canCopy: boolean;
+  onRecordedMeasurement?: (measurementId: string) => void;
 }) {
   const language = useP6SelectorLanguage() === 'EN' ? 'EN' : 'FR';
   const locale = language === 'EN' ? 'en' : 'fr';
@@ -85,6 +119,7 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
   const [draft,setDraft]=useState({date:'',value:'',confidence:'',reference:'',comment:''});
   const requestId=useRef<string|null>(null);
   const submitPending=useRef(false);
+  const submissionScope=useRef<ObjectiveMeasurementSubmissionScope|null>(null);
   const updateDraft=(field:keyof typeof draft,value:string)=>{requestId.current=null;setDraft(current=>({...current,[field]:value}));};
   const commandAvailability=useQuery({queryKey:['pilotage-objective-measurement-command',orgId,objectiveId],
     queryFn:()=>objectiveMeasurementCommandAvailable(orgId,objectiveId),enabled:canWrite,staleTime:60_000});
@@ -161,17 +196,20 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
     const result=await requestObjectiveMeasurementCommand(orgId,objectiveId,command);
     if(!result.ok)throw Error(result.error);
     return result;
-  },onSuccess:async()=>{
+  },onSuccess:async result=>{
+    const scope=submissionScope.current;
     requestId.current=null;setDraft({date:'',value:'',confidence:'',reference:'',comment:''});setRecordOpen(false);
     await Promise.all([history.refetch(),queryClient.invalidateQueries({queryKey:['pilotage-v13',orgId]})]);
+    if(scope&&objectiveMeasurementSubmissionScopeIsCurrent(scope,window.location,orgId,objectiveId))onRecordedMeasurement?.(result.id);
   }});
   const recordError=record.error?.message==='PILOTAGE_MEASUREMENT_INVALID'?labels.invalid
     :record.error?.message==='PILOTAGE_MEASUREMENT_DENIED'?labels.deniedWrite
       :record.error?.message==='PILOTAGE_MEASUREMENT_CONFLICT'?labels.conflict:record.error?labels.unavailableWrite:null;
   const submitRecord=()=>{
     if(submitPending.current||!recordAvailable)return;
+    submissionScope.current=objectiveMeasurementSubmissionScope(window.location,orgId,objectiveId);
     submitPending.current=true;
-    record.mutate(undefined,{onSettled:()=>{submitPending.current=false;}});
+    record.mutate(undefined,{onSettled:()=>{submitPending.current=false;submissionScope.current=null;}});
   };
   return <section aria-label={labels.title} className="mt-5 space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">{labels.title}</h3>

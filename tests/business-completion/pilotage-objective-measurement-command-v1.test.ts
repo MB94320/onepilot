@@ -91,7 +91,7 @@ test('the objective record exposes the governed form, variance and refreshes his
  assert.match(history,/goldenInputClassName/);
  assert.match(history,/requestPilotageAuthority\(orgId,'objectives','write'\)/);
  assert.match(history,/requestObjectiveMeasurementCommand\(orgId,objectiveId,command\)/);
- assert.match(history,/history\.refetch\(\),queryClient\.invalidateQueries\(\{queryKey:\['pilotage-v13',orgId\]\}\)/);
+ assert.match(history,/history\.refetch\(\),queryClient\.invalidateQueries\(\{queryKey:\['pilotage-v13',orgId\]\}\)[\s\S]*objectiveMeasurementSubmissionScopeIsCurrent\(scope,window\.location,orgId,objectiveId\)[\s\S]*onRecordedMeasurement\?\.\(result\.id\)/);
  assert.match(history,/key: 'gap'.*row\.observed-row\.target/);
  assert.match(page,/canWrite=\{canWrite\} canExport=\{canExport\}/);
 });

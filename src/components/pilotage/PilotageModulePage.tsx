@@ -696,7 +696,8 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
         sourceProjectId={selectedProjectIds[0]}
         measurementSelection={measurementSelection}
         financePeriods={data?.financials ?? []} canNavigateFinance={allowedModules.includes('finance') && financialSource === 'complete'}
-        canWrite={canWrite} canExport={canExport} canCopy={authority.data?.canRead===true&&!authority.error}/>
+        canWrite={canWrite} canExport={canExport} canCopy={authority.data?.canRead===true&&!authority.error}
+        onRecordedMeasurement={pilotage_measurement=>setWorkspace({pilotage_measurement})}/>
     </P6Drawer>}
     {mode==='reports' && reportSelection?.requested && !selectedInScope && !canShowForm && <P6EmptyState
       title={reportCopy.recordSelection.unavailable} description={reportCopy.recordSelection.description}
