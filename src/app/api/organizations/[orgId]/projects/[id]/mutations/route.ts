@@ -16,6 +16,7 @@ import {convertedProjectLockedFields} from "@/lib/projects/portfolioEditPatch";
 import {parsePlanningRecord} from "@/lib/projects/planningRecord";
 import {validTaskDependencies,taskDependencyBaseline} from '@/lib/projects/taskDependencies';
 import {sameOriginBusinessRequest} from "@/lib/business/requestSecurity";
+import {isNewerDeliverableVersion} from "@/lib/projects/projectMutations";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Explicit table allowlist bridges generated Supabase types.
 type DynamicQuery = any;
@@ -70,6 +71,11 @@ export async function PATCH(
     ? sanitizeProjectMutationPatch(body.table, body.patch)
     : { ok: true as const, patch: {} };
   if (!patchResult.ok) return responseError(patchResult.code, 400);
+  const editingDeliverable = body.table === 'project_deliverables' && body.operation === 'modify';
+  const deliverableVersion = editingDeliverable && typeof body.expectedUpdatedAt === 'string'
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(body.expectedUpdatedAt)
+    && Number.isFinite(Date.parse(body.expectedUpdatedAt)) ? body.expectedUpdatedAt : null;
+  if (editingDeliverable && !deliverableVersion) return responseError('DELIVERABLE_VERSION_REQUIRED', 400);
   const dependencies = body.dependencies;
   if (dependencies !== undefined && (
     body.table !== "project_tasks" || body.operation !== "modify" || !validTaskDependencies(dependencies,body.recordId)
@@ -93,6 +99,7 @@ export async function PATCH(
       .eq("organization_id", access.organizationId);
     if (table !== "project_projects") lookup = lookup.eq("project_id", projectId);
     else lookup = lookup.eq("id", projectId);
+    if (editingDeliverable) lookup = lookup.is('archived_at', null);
     const existing = await lookup.maybeSingle();
     if (existing.error) return responseError("PROJECT_MUTATION_LOOKUP_FAILED", 503);
     if (!existing.data) return responseError("PROJECT_MUTATION_RESOURCE_NOT_FOUND", 404);
@@ -133,7 +140,9 @@ export async function PATCH(
       return NextResponse.json({ok:true,operation:body.operation,recordId},{headers:{'Cache-Control':'private, no-store'}});
     }
 
-    const now = new Date().toISOString();
+    const now = new Date(deliverableVersion
+      ? Math.max(Date.now(), Date.parse(deliverableVersion) + 1)
+      : Date.now()).toISOString();
     const updatePatch: Record<string, unknown> = body.operation === "modify"
       ? { ...patchResult.patch, updated_at: now }
       : { archived_at: body.operation === "archive" ? now : null, updated_at: now };
@@ -148,7 +157,15 @@ export async function PATCH(
       .eq("organization_id", access.organizationId);
     if (table !== "project_projects") mutation = mutation.eq("project_id", projectId);
     else mutation = mutation.eq("id", projectId);
-    const result = await mutation.select("id").maybeSingle();
+    if (deliverableVersion) mutation = mutation.eq('updated_at', deliverableVersion).is('archived_at', null);
+    const result = await mutation.select(deliverableVersion ? "id,updated_at" : "id").maybeSingle();
+    if (deliverableVersion && !result.error) {
+      if (result.data?.id !== recordId) return responseError('DELIVERABLE_VERSION_CONFLICT', 409);
+      // The historical BEFORE UPDATE trigger can replace the requested timestamp.
+      // The row may already have changed, so this response must not invite a second write.
+      if (!isNewerDeliverableVersion(result.data.updated_at, deliverableVersion))
+        return responseError('DELIVERABLE_UPDATE_UNCONFIRMED', 503);
+    }
     if(result.error?.message?.includes('PROJECT_CLOSEOUT_NOT_AUTHORIZED'))return responseError('PROJECT_CLOSEOUT_NOT_AUTHORIZED',409);
     if (result.error || !result.data) return responseError("PROJECT_MUTATION_RLS_OR_DATABASE_DENIED", 403);
     return NextResponse.json(

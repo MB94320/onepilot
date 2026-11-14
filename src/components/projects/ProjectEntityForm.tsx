@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from 'next/link';
-import { mutateProjectRecord } from "@/lib/projects/projectMutations";
+import { UnconfirmedDeliverableMutation, deliverableMutationMatches, mutateProjectRecord } from "@/lib/projects/projectMutations";
+import {P6Button} from '@/components/p6/P6Primitives';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {DELIVERY_WORKFLOW_FIELDS} from '@/lib/projects/projectMutationContract';
 import { GoldenDrawer, goldenInputClassName } from "@/components/golden/GoldenPage";
 import { GoldenFormActions, GoldenFormError } from "@/components/golden/GoldenForms";
@@ -39,9 +41,18 @@ export type ProjectEditableTable = keyof typeof projectEditableFields;
 function governedField(table:ProjectEditableTable,item:Field,current:unknown):Field {const reference=qualityFieldReferences[table]?.[item.key],projectOptions=projectFieldOptions(table,item.key,current);return reference?{...item,reference,options:qualityReferenceOptions(reference).map(option=>option.value)}:projectOptions?{...item,options:projectOptions.map(option=>option.value)}:item;}
 
 /** Only declared business columns are mutable. Tenant, project and object identity are immutable. */
-export default function ProjectEntityForm({table,row,organizationId,projectId,canSave,onClose,onSaved}: Readonly<{table:ProjectEditableTable;row:Record<string,unknown>;organizationId:string;projectId:string;canSave:boolean;onClose:()=>void;onSaved:()=>void}>) {
+export default function ProjectEntityForm({table,row,organizationId,projectId,canSave,onClose,onSaved,onVerifiedDeliverable}: Readonly<{
+ table:ProjectEditableTable;row:Record<string,unknown>;organizationId:string;projectId:string;canSave:boolean;onClose:()=>void;onSaved:()=>void;
+ onVerifiedDeliverable?:(row:Record<string,unknown>)=>void;
+}>) {
+ const english=useP6SelectorLanguage()==='EN';
+ const text=(fr:string,en:string)=>english?en:fr;
  const [changes,setChanges]=useState<Record<string,string>>({});
  const [error,setError]=useState(""); const [saving,setSaving]=useState(false);
+ const inFlight=useRef(false);
+ const [unconfirmed,setUnconfirmed]=useState<Parameters<typeof deliverableMutationMatches>[0]|null>(null);
+ const cannotVerify=text('La mise à jour du livrable n’a pas pu être vérifiée. Relisez cette fiche avant toute nouvelle modification.','The deliverable update could not be verified. Check the stored record before making further changes.');
+ const fieldsLocked=saving||Boolean(unconfirmed);
  const deliveryControlled=new Set<string>(DELIVERY_WORKFLOW_FIELDS);
  const fields:Field[]=projectEditableFields[table].map(item=>{const governed=governedField(table,item,changes[item.key]??row[item.key]);return table==='project_deliverables'&&deliveryControlled.has(item.key)?{...governed,...(item.key==='quality_status'?{label:'Ancien statut qualité (historique)'}:{}),readonly:item.key==='quality_status'?'Valeur historique, distincte des contrôles internes courants. Consultez Livrables · contrôles pour l’état réel.':'Piloté par les contrôles, la transmission et la décision client historisée. Utilisez Livrables · contrôles.'}:governed;});
  const governedOwner=['project_risks','project_milestones','project_deliverables'].includes(table);
@@ -58,39 +69,88 @@ export default function ProjectEntityForm({table,row,organizationId,projectId,ca
  const riskType=changes.risk_type??String(row.risk_type??'threat');
  const dirty=fields.some(item=>item.key in changes && changes[item.key]!==String(row[item.key]??""))||['owner_employee_id',...(table==='project_deliverables'?['task_id','milestone_id']:[])].some(key=>key in changes&&changes[key]!==String(row[key]??''));
  const {canDiscard,confirmation}=useP6CanonicalDirtyGuard(dirty,saving);
- const cancel=()=>{void canDiscard().then(allowed=>{if(allowed)onClose();});};
+ const cancel=()=>{if(!inFlight.current)void canDiscard().then(allowed=>{if(allowed&&!inFlight.current)onClose();});};
+ async function verifyDeliverable(attempt:Parameters<typeof deliverableMutationMatches>[0]){
+  const {data:stored,error}=await createClient().from('project_deliverables').select('*')
+   .eq('organization_id',organizationId).eq('project_id',projectId).eq('id',attempt.recordId).is('archived_at',null).maybeSingle();
+  if(error||!stored||!deliverableMutationMatches(attempt,stored)){
+   setUnconfirmed(attempt);
+   setError(cannotVerify);
+   return;
+  }
+  onVerifiedDeliverable?.(stored);
+  onSaved();
+  onClose();
+ }
+ async function retryVerification(){
+  if(!unconfirmed||!canSave||inFlight.current)return;
+  inFlight.current=true;
+  setSaving(true);
+  try{await verifyDeliverable(unconfirmed);}
+  catch{setError(cannotVerify);}
+  finally{inFlight.current=false;setSaving(false);}
+ }
  async function save(){
-  if(!canSave || !row.id || row.organization_id!==organizationId || row.project_id!==projectId){setError("Action non autorisée pour ce projet.");return;}
+  if(inFlight.current||unconfirmed)return;
+  if(!canSave || !row.id || row.organization_id!==organizationId || row.project_id!==projectId){setError(text("Action non autorisée pour ce projet.","This action is not allowed for this project."));return;}
+  if(table==='project_deliverables'&&(row.archived_at!=null||typeof row.updated_at!=='string'||!Number.isFinite(Date.parse(row.updated_at)))){
+   setError(text('Rechargez le livrable pour vérifier sa version avant de le modifier.','Reload the deliverable to verify its version before editing.'));
+   return;
+  }
   const patch:Record<string,string|number|null>={};
-  for(const item of fields){if(!(item.key in changes))continue;const value=changes[item.key];
+  for(const item of fields){if(!(item.key in changes)||changes[item.key]===String(row[item.key]??''))continue;const value=changes[item.key];
    if(item.readonly||item.key==='owner_name'&&governedOwner)continue;
    if(value===''&&['residual_probability','residual_impact','response_strategy','effectiveness_status'].includes(item.key)){patch[item.key]=null;continue;}
    if(item.type==="number" && value!==""){const number=Number(value);if(!Number.isFinite(number)||(item.min!=null&&number<item.min)||(item.max!=null&&number>item.max)){setError(`Valeur invalide : ${item.label}.`);return;}patch[item.key]=number;}
    else if(item.options && !item.options.includes(value)){setError(`Valeur invalide : ${item.label}.`);return;}
    else patch[item.key]=value || null;
   }
-  if(governedOwner&&'owner_employee_id' in changes){patch.owner_employee_id=changes.owner_employee_id||null;patch.owner_name=people.data?.people.find(person=>person.id===changes.owner_employee_id)?.name??null;}
+  if(governedOwner&&'owner_employee_id' in changes&&changes.owner_employee_id!==String(row.owner_employee_id??'')){
+   const owner=people.data?.people.find(person=>person.id===changes.owner_employee_id);
+   if(changes.owner_employee_id&&(!owner||people.isFetching||people.isError)){
+    setError(text('Choisissez un responsable accessible dans ce projet.','Choose an accessible owner for this project.'));
+    return;
+   }
+   patch.owner_employee_id=changes.owner_employee_id||null;
+   patch.owner_name=owner?.name??null;
+  }
   if(table==='project_deliverables')for(const key of ['task_id','milestone_id'] as const){
-   if(!(key in changes))continue;
+   if(!(key in changes)||changes[key]===String(row[key]??''))continue;
    const value=changes[key],choices=key==='task_id'?planningLinks.data?.tasks:planningLinks.data?.milestones;
-   if(!choices||value&&!choices.some(choice=>choice.id===value)||!value&&key==='task_id'){setError('Choisissez une tâche et un jalon autorisés dans ce projet.');return;}
+   if(!choices||planningLinks.isFetching||planningLinks.isError||value&&!choices.some(choice=>choice.id===value)||!value&&key==='task_id'){
+    setError(text('Choisissez une tâche et, si nécessaire, un jalon autorisés dans ce projet.','Choose an authorized task and, if needed, a milestone in this project.'));
+    return;
+   }
    patch[key]=value||null;
   }
   if(!Object.keys(patch).length){onClose();return;}
+  inFlight.current=true;
   setSaving(true);setError("");
-  try{await mutateProjectRecord({orgId:organizationId,projectId,recordId:String(row.id),table,operation:"modify",patch});onSaved();onClose();}
-  catch(cause){setError(cause instanceof Error?cause.message:"Enregistrement impossible.");}finally{setSaving(false);}
+  const attempt={organizationId,projectId,recordId:String(row.id),previousUpdatedAt:row.updated_at,patch};
+  try{
+   try{await mutateProjectRecord({orgId:organizationId,projectId,recordId:String(row.id),table,operation:"modify",patch,
+    ...(table==='project_deliverables'&&typeof row.updated_at==='string'?{expectedUpdatedAt:row.updated_at}:{})});}
+   catch(cause){if(!(cause instanceof UnconfirmedDeliverableMutation))throw cause;}
+   if(table==='project_deliverables'){
+    setUnconfirmed(attempt);
+    try{await verifyDeliverable(attempt);}
+    catch{setError(cannotVerify);}
+   }else{onSaved();onClose();}
+  }catch(cause){
+   setError(cause instanceof Error&&!english?cause.message:text('Enregistrement refusé. Vérifiez les champs et vos droits.','The update was refused. Check the fields and your permissions.'));
+  }finally{inFlight.current=false;setSaving(false);}
  }
  if(table==='project_audit_responses')return <GoldenDrawer size="large" expandable title="Évaluation d’audit" onClose={cancel}><p className="text-sm">Les réponses, preuves et réévaluations se traitent dans le questionnaire canonique, avec révision, historique et autorité de validation. Aucun score ne se modifie indépendamment.</p>{typeof row.audit_id==='string'?<Link className="mt-4 inline-flex text-sm font-semibold text-indigo-700 underline dark:text-indigo-300" href={`/${encodeURIComponent(organizationId)}/qualite/audit?${new URLSearchParams({auditId:row.audit_id,...(typeof row.question_id==='string'?{questionId:row.question_id}:{})})}`}>Ouvrir l’évaluation d’audit</Link>:<p className="mt-3 text-sm">Audit source non renseigné : consultez le registre Audit avant de poursuivre.</p>}</GoldenDrawer>;
- return <GoldenDrawer size="large" expandable title={`Modifier · ${String(row.code || row.resource_name || row.question_code || "Objet du projet")}`} onClose={cancel} footer={<GoldenFormActions onCancel={cancel} onSave={()=>void save()} saving={saving} disabled={!canSave||!dirty} disabledReason={!canSave?'Droit de modification de ce Projet requis.':!dirty?'Aucune modification à enregistrer.':undefined} />}>
+ return <GoldenDrawer size="large" expandable title={`Modifier · ${String(row.code || row.resource_name || row.question_code || "Objet du projet")}`} onClose={cancel} footer={<GoldenFormActions onCancel={cancel} onSave={()=>void save()} saving={saving} disabled={!canSave||!dirty||Boolean(unconfirmed)} saveLabel={text('Enregistrer','Save')} disabledReason={unconfirmed?cannotVerify:!canSave?text('Droit de modification de ce Projet requis.','Project write permission is required.'):!dirty?text('Aucune modification à enregistrer.','No changes to save.'):undefined}
+ secondaryActions={unconfirmed&&<P6Button onClick={()=>void retryVerification()} disabled={!canSave||saving}>{text('Vérifier le livrable enregistré','Verify the stored deliverable')}</P6Button>}/>}>
   <p className="text-xs text-slate-500">L’identité et le projet restent conservés. Seuls les champs modifiés sont enregistrés ; les changements ne réécrivent pas la baseline validée.</p>
   {error && <GoldenFormError>{error}</GoldenFormError>}
   {table==='project_deliverables'&&<GoldenFormSection title="Liens WBS et jalon">
-   {(['task_id','milestone_id'] as const).map(key=>{const choices=key==='task_id'?planningLinks.data?.tasks:planningLinks.data?.milestones;return <P6SearchableSelect key={key} label={key==='task_id'?'Tâche WBS source':'Jalon lié'} value={changes[key]??String(row[key]??'')} options={[...(key==='milestone_id'?[{value:'',label:'Aucun jalon lié'}]:[]),...(choices??[]).map(choice=>({value:choice.id,label:choice.name}))]} disabled={!canSave||saving||planningLinks.isPending||Boolean(planningLinks.error)} onChange={value=>setChanges(current=>({...current,[key]:value}))}/>;})}
+   {(['task_id','milestone_id'] as const).map(key=>{const choices=key==='task_id'?planningLinks.data?.tasks:planningLinks.data?.milestones;return <P6SearchableSelect key={key} label={key==='task_id'?'Tâche WBS source':'Jalon lié'} value={changes[key]??String(row[key]??'')} options={[...(key==='milestone_id'?[{value:'',label:'Aucun jalon lié'}]:[]),...(choices??[]).map(choice=>({value:choice.id,label:choice.name}))]} disabled={!canSave||saving||planningLinks.isPending||Boolean(planningLinks.error)||fieldsLocked} onChange={value=>setChanges(current=>({...current,[key]:value}))}/>;})}
    {planningLinks.error&&<p role="alert" className="text-sm">{planningLinks.error.message}</p>}
    <p className="text-xs text-slate-500">Références existantes du même projet uniquement. Aucun livrable, jalon ou lot n’est recopié.</p>
   </GoldenFormSection>}
   {table==='project_risks'&&<div className="grid gap-3 sm:grid-cols-2">{[['Risque brut — avant traitement','probability','impact'],['Risque résiduel — après traitement','residual_probability','residual_impact']].map(([title,p,i])=>{const score=riskScore(changes[p]??row[p],changes[i]??row[i]);const criticality=riskCriticalityEntry(score);return <section key={title}><h3 className="mb-2 text-sm font-semibold">{title}</h3><P6SemanticBadge label={`${criticality.label}${score==null?'':` · ${score}/16`}`} tone={criticality.tone}/><p className="mt-1 text-xs text-slate-500">{score==null?'Évaluation non renseignée ; aucune valeur faible présumée.':'Criticité calculée depuis probabilité × impact.'}</p></section>;})}</div>}
-{groupBusinessFormFields(fields).map(group=><GoldenFormSection key={group.key} title={group.title}>{group.fields.map(item=>{const value=changes[item.key]??String(row[item.key]??"");const options=item.key==='response_strategy'?riskStrategyOptions(riskType).map(option=>option.value):item.options;const props={value,disabled:!canSave||saving||Boolean(item.readonly),onChange:(event:React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>)=>setChanges(current=>({...current,[item.key]:event.target.value})),className:goldenInputClassName};if(item.key==='owner_name'&&governedOwner)return <div key={item.key}><P6SearchableSelect label={table==='project_risks'?'Propriétaire du risque':'Responsable'} value={changes.owner_employee_id??String(row.owner_employee_id??'')} disabled={!canSave||saving||people.isPending||Boolean(people.error)} options={[{value:'',label:'Non affecté'},...(people.data?.people??[]).map(person=>({value:person.id,label:person.name}))]} onChange={owner_employee_id=>setChanges(current=>({...current,owner_employee_id}))}/>{!row.owner_employee_id&&Boolean(row.owner_name)&&<p className="text-xs">Propriétaire historique : {String(row.owner_name)}</p>}{people.error&&<p role="alert" className="text-xs">{people.error.message}</p>}</div>;return <label key={item.key} className="space-y-1 text-sm text-slate-700 dark:text-slate-200"><span>{item.label}</span>{options?<select {...props}>{(!options.includes(value)||item.key.startsWith('residual_'))&&<option value={options.includes(value)?'':value}>{!value?'Non renseigné':item.reference?qualityReferenceLabel(item.reference,value):'Valeur historique à requalifier'}</option>}{options.map(option=><option key={option} value={option}>{item.reference?qualityReferenceLabel(item.reference,option):projectFieldOptions(table,item.key,value)?.find(choice=>choice.value===option)?.label??(({yes:"Conforme",no:"Non conforme",na:"Non applicable",low:"Faible",normal:"Moyenne",high:"Haute",critical:"Critique"} as Record<string,string>)[option]||'Valeur à requalifier')}</option>)}</select>:item.readonly&&['quality_status','acceptance_decision'].includes(item.key)?<p>{businessReadonlyLabel(item.key,value)}</p>:item.type==="date"?<P6DateInput aria-label={item.label} value={value.slice(0,10)} disabled={!canSave||saving||Boolean(item.readonly)} onValueChange={date=>setChanges(current=>({...current,[item.key]:date}))}/>:item.type==="textarea"?<textarea {...props} className={goldenInputClassName+" min-h-24 py-2"}/>:<input {...props} type={item.type||"text"} min={item.min} max={item.max} step="any"/>}{item.readonly&&<p className="text-xs">{item.readonly}</p>}</label>;})}</GoldenFormSection>)}
+{groupBusinessFormFields(fields).map(group=><GoldenFormSection key={group.key} title={group.title}>{group.fields.map(item=>{const value=changes[item.key]??String(row[item.key]??"");const options=item.key==='response_strategy'?riskStrategyOptions(riskType).map(option=>option.value):item.options;const props={value,disabled:!canSave||fieldsLocked||Boolean(item.readonly),onChange:(event:React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>)=>setChanges(current=>({...current,[item.key]:event.target.value})),className:goldenInputClassName};if(item.key==='owner_name'&&governedOwner)return <div key={item.key}><P6SearchableSelect label={table==='project_risks'?'Propriétaire du risque':'Responsable'} value={changes.owner_employee_id??String(row.owner_employee_id??'')} disabled={!canSave||fieldsLocked||people.isPending||Boolean(people.error)} options={[{value:'',label:'Non affecté'},...(people.data?.people??[]).map(person=>({value:person.id,label:person.name}))]} onChange={owner_employee_id=>setChanges(current=>({...current,owner_employee_id}))}/>{!row.owner_employee_id&&Boolean(row.owner_name)&&<p className="text-xs">Propriétaire historique : {String(row.owner_name)}</p>}{people.error&&<p role="alert" className="text-xs">{people.error.message}</p>}</div>;return <label key={item.key} className="space-y-1 text-sm text-slate-700 dark:text-slate-200"><span>{item.label}</span>{options?<select {...props}>{(!options.includes(value)||item.key.startsWith('residual_'))&&<option value={options.includes(value)?'':value}>{!value?'Non renseigné':item.reference?qualityReferenceLabel(item.reference,value):'Valeur historique à requalifier'}</option>}{options.map(option=><option key={option} value={option}>{item.reference?qualityReferenceLabel(item.reference,option):projectFieldOptions(table,item.key,value)?.find(choice=>choice.value===option)?.label??(({yes:"Conforme",no:"Non conforme",na:"Non applicable",low:"Faible",normal:"Moyenne",high:"Haute",critical:"Critique"} as Record<string,string>)[option]||'Valeur à requalifier')}</option>)}</select>:item.readonly&&['quality_status','acceptance_decision'].includes(item.key)?<p>{businessReadonlyLabel(item.key,value)}</p>:item.type==="date"?<P6DateInput aria-label={item.label} value={value.slice(0,10)} disabled={!canSave||fieldsLocked||Boolean(item.readonly)} onValueChange={date=>setChanges(current=>({...current,[item.key]:date}))}/>:item.type==="textarea"?<textarea {...props} className={goldenInputClassName+" min-h-24 py-2"}/>:<input {...props} type={item.type||"text"} min={item.min} max={item.max} step="any"/>}{item.readonly&&<p className="text-xs">{item.readonly}</p>}</label>;})}</GoldenFormSection>)}
  {confirmation}</GoldenDrawer>;
 }

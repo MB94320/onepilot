@@ -6,6 +6,42 @@ import type {
 } from "./projectMutationContract";
 import type {TaskDependencyInput,TaskDependencyBaseline} from './taskDependencies';
 
+type DeliveryMutationVersion = Readonly<{
+  organizationId: string;
+  projectId: string;
+  recordId: string;
+  previousUpdatedAt: unknown;
+  patch: Record<string, ProjectMutationScalar>;
+}>;
+
+export class UnconfirmedDeliverableMutation extends Error {
+  constructor() {
+    super('DELIVERABLE_UPDATE_UNCONFIRMED');
+  }
+}
+
+function mutationVersion(value: unknown) {
+  if (typeof value !== 'string') return null;
+  const instant = Date.parse(value);
+  if (!Number.isFinite(instant)) return null;
+  // Preserve PostgreSQL's microseconds after Date.parse truncates to milliseconds.
+  const fraction = value.match(/\.(\d+)(?:Z|[+-]\d{2}:?\d{2})$/)?.[1] ?? '';
+  return BigInt(instant) * BigInt(1000) + BigInt(fraction.padEnd(6,'0').slice(3,6));
+}
+
+export function isNewerDeliverableVersion(updatedAt: unknown, previousUpdatedAt: unknown) {
+  const current = mutationVersion(updatedAt);
+  const previous = mutationVersion(previousUpdatedAt);
+  return current !== null && previous !== null && current > previous;
+}
+
+export function deliverableMutationMatches(attempt: DeliveryMutationVersion, row: Record<string, unknown> | null) {
+  if (!row || row.id !== attempt.recordId || row.organization_id !== attempt.organizationId || row.project_id !== attempt.projectId
+    || row.archived_at !== null || !Object.keys(attempt.patch).length) return false;
+  return isNewerDeliverableVersion(row.updated_at, attempt.previousUpdatedAt)
+    && Object.entries(attempt.patch).every(([key, value]) => row[key] === value);
+}
+
 export async function mutateProjectRecord(input: {
   orgId: string;
   projectId: string;
@@ -18,6 +54,7 @@ export async function mutateProjectRecord(input: {
   expectedDependencies?:TaskDependencyBaseline[];
   expectedUpdatedAt?:string;
 }) {
+  const verifyDelivery = input.table === 'project_deliverables' && input.operation === 'modify';
   const response = await fetch(
     `/api/organizations/${encodeURIComponent(input.orgId)}/projects/${encodeURIComponent(input.projectId)}/mutations`,
     {
@@ -35,8 +72,15 @@ export async function mutateProjectRecord(input: {
         expectedUpdatedAt:input.expectedUpdatedAt,
       }),
     },
-  );
-  const body = await response.json().catch(() => null) as { error?: string } | null;
+  ).catch((cause: unknown) => {
+    if (verifyDelivery) throw new UnconfirmedDeliverableMutation();
+    throw cause;
+  });
+  const body = await response.json().catch(() => null) as { error?: string; ok?: unknown; operation?: unknown; recordId?: unknown } | null;
+  if (verifyDelivery && (!response.ok && (response.status >= 500 || response.status === 408)
+    || response.ok && (body?.ok !== true || body.operation !== input.operation || body.recordId !== input.recordId))) {
+    throw new UnconfirmedDeliverableMutation();
+  }
   if (!response.ok) {
     const messages: Record<string,string> = {
       WBS_VERSION_CONFLICT:'Cette tâche a changé depuis son ouverture. Rechargez-la avant de réappliquer vos modifications ; aucune sauvegarde partielle.',
@@ -49,6 +93,8 @@ export async function mutateProjectRecord(input: {
       PROJECT_CLOSEOUT_NOT_AUTHORIZED:'Clôture refusée : une revue GO courante, les réserves canoniques levées et un RETEX validé sont requis. Consultez Exigences, Actions, Risques et NC.',
       APPROVED_PROJECT_SOURCE_IMMUTABLE:'La source commerciale approuvée est figée. Utilisez une révision gouvernée pour modifier cet engagement.',
       GRANT_DENIED:'Vous ne disposez pas du droit de modification sur ce projet.',
+      DELIVERABLE_VERSION_REQUIRED:'Rechargez le livrable pour vérifier sa version avant de le modifier.',
+      DELIVERABLE_VERSION_CONFLICT:'Le livrable a changé ou n’est plus accessible en modification. Fermez puis rouvrez la fiche avant de réappliquer vos changements.',
       DELIVERY_WORKFLOW_REQUIRED:'Utilisez Livrables · contrôles pour la validation interne, la transmission ou la décision client. Le formulaire général ne remplace pas ces décisions historisées.',
       AUDIT_WORKFLOW_REQUIRED:'Utilisez le questionnaire Audit pour modifier une réponse, sa preuve ou sa réévaluation. Le formulaire général ne remplace pas ce workflow historisé.',
       BUSINESS_REFERENCE_IMMUTABLE:'La référence déjà attribuée est immuable. Aucune référence historique n’a été renumérotée.',

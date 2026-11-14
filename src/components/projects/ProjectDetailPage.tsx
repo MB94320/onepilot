@@ -26,7 +26,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { financePeriodActualCost, financePeriodSourceHref, financeProjectHref, summarizeFinancePeriods } from "@/lib/business/financePeriods";
 import {projectAuditResponseHref} from '@/lib/projects/auditWorkspaceNavigation';
@@ -971,7 +971,8 @@ export default function ProjectDetailPage({
 }) {
   const { orgId, id } = use(params);
   const router = useRouter();
-  const { active, allowedModules } = useP6Tenant();
+  const { active, allowedModules, loading:tenantLoading, switching:tenantSwitching, error:tenantError } = useP6Tenant();
+  const queryClient=useQueryClient();
   const english=useP6SelectorLanguage()==='EN';
   const [, setPdfScopes] = useState<ProjectPdfScopes>({});
   const searchParams=useSearchParams();
@@ -1130,6 +1131,23 @@ export default function ProjectDetailPage({
     const recordId=projectPlanningTaskId(row.id);
     if(!recordId||!resolveProjectDeliverable<AnyRow>(data.organization.id,id,recordId,scopedDeliverables))return false as const;
     replaceContext({view,...clearProjectQualitySelection,projectDeliverable:recordId});
+  };
+  const deliveryEditorCanSave=canManage&&!tenantLoading&&!tenantSwitching&&!tenantError&&active?.id===data.organization.id
+    &&(active?.id===orgId||active?.slug===orgId)&&allowedModules.includes('projects');
+  const openProjectDeliverableEditor=(row:AnyRow)=>{
+    if(!deliveryEditorCanSave||!resolveProjectDeliverable<AnyRow>(data.organization.id,id,projectPlanningTaskId(row.id),deliveryRegister)
+      ||(fromPlanning&&projectDeliverable?.id!==row.id))return;
+    if(!fromPlanning)openProjectDeliverable(row,tab==='cockpit'?'cockpit':'quality');
+    setEntityEditing({table:'project_deliverables',row});
+  };
+  const acceptVerifiedDeliverable=(stored:Record<string,unknown>)=>{
+    const row=resolveProjectDeliverable(data.organization.id,id,projectPlanningTaskId(stored.id),[stored]);
+    if(!row||!deliveryEditorCanSave)return;
+    queryClient.setQueryData<Awaited<ReturnType<typeof loadProject>>>(['project-detail',orgId,id],current=>current&&({
+      ...current,deliverables:current.deliverables.map((item:AnyRow)=>item.id===row.id
+        ? {...row,owner_name:row.owner_name||employeeName(typeof row.owner_employee_id==='string'?current.employeeMap.get(row.owner_employee_id):undefined)}
+        : item),
+    }));
   };
   const qualityDeliverableHref=projectDeliverable&&canReadPlanningDeliverables?projectDeliverableQualityHref(orgId,projectDeliverable,searchParams,tab==='cockpit'||tab==='planning'||tab==='architecture'?tab:'quality'):null;
   const scopedRisks = data.risks.filter(matchesScope);
@@ -1470,14 +1488,17 @@ export default function ProjectDetailPage({
           </P6Drawer>)}
           {projectDeliverableRequested&&!entityEditing&&!deliverableCreating&&(projectDeliverable
             ?<ProjectDeliverableReadDrawer row={projectDeliverable} onClose={closeProjectDeliverable} qualityHref={qualityDeliverableHref}
-              onEdit={canManage?()=>setEntityEditing({table:'project_deliverables',row:projectDeliverable}):undefined}/>
+              onEdit={deliveryEditorCanSave?()=>openProjectDeliverableEditor(projectDeliverable):undefined}/>
             :<P6Drawer title={english?'Deliverable details':'Fiche livrable'} onClose={closeProjectDeliverable}>
-              {query.isFetching?<p role="status">{english?'Reading the deliverable…':'Lecture du livrable…'}</p>:<P6EmptyState title={english?'Deliverable unavailable':'Livrable indisponible'} description={english?'The requested deliverable is unavailable in the current project scope.':'Le livrable demandé est indisponible dans le périmètre actuel du projet.'}
+              {query.isFetching?<p role="status">{english?'Reading the deliverable…':'Lecture du livrable…'}</p>:<P6EmptyState title={english?'Deliverable unavailable':'Livrable indisponible'} description={english?'The deliverable may have left the current filters or its planning link may have changed. Return to the register to review the current scope.':'Le livrable peut être sorti des filtres courants ou son lien de planning peut avoir changé. Revenez au registre pour consulter le périmètre actuel.'}
                 action={<P6Button onClick={closeProjectDeliverable}>{fromPlanning?(english?'Back to the planning record':'Retour à l’objet du planning'):(english?'Back to deliverables':'Retour aux livrables')}</P6Button>}/>}
             </P6Drawer>)}
           {qualityViewing&&<CanonicalQualityRecordForm key={`view-${context.qualityTable}-${String(qualityViewing.id)}`} initialMode="view" table={context.qualityTable as QualityRecordTable} row={qualityViewing} orgId={orgId} projectId={id} selectedActionId={context.qualityAction} onSelectedActionIdChange={setQualityAction} onClose={closeQualityRecord} onSaved={()=>void query.refetch()}/>}
           {qualityRecordRequested&&!qualityViewing&&<P6EmptyState title={english?'Quality record unavailable':'Objet Qualité non accessible'} description={english?'The requested record is unavailable in the current Project and Quality scope.':'La fiche demandée est indisponible dans le périmètre Projet et Qualité courant.'} action={<P6Button onClick={closeQualityRecord}>{english?'Back to the Quality register':'Retour au registre Qualité'}</P6Button>}/>}
-          {canManage && entityEditing && (isQualityRecordTable(entityEditing.table) ? <CanonicalQualityRecordForm key={String(entityEditing.row.id??entityEditing.table)} table={entityEditing.table} row={entityEditing.row} orgId={orgId} projectId={id} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} /> : <ProjectEntityForm table={entityEditing.table} row={entityEditing.row} organizationId={data.organization.id} projectId={id} canSave={canManage} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} />)}
+          {canManage && entityEditing && (isQualityRecordTable(entityEditing.table) ? <CanonicalQualityRecordForm key={String(entityEditing.row.id??entityEditing.table)} table={entityEditing.table} row={entityEditing.row} orgId={orgId} projectId={id} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} /> : <ProjectEntityForm key={String(entityEditing.row.id)} table={entityEditing.table} row={entityEditing.row} organizationId={data.organization.id} projectId={id}
+            canSave={entityEditing.table==='project_deliverables'?deliveryEditorCanSave:canManage} onClose={()=>setEntityEditing(null)}
+            onVerifiedDeliverable={entityEditing.table==='project_deliverables'?acceptVerifiedDeliverable:undefined}
+            onSaved={entityEditing.table==='project_deliverables'?()=>{}:()=>void query.refetch()} />)}
           {canManage && satisfactionEditing && <SatisfactionForm organizationId={data.organization.id} projects={[project]} row={satisfactionEditing} onClose={()=>setSatisfactionEditing(null)} onSaved={()=>void query.refetch()} />}
           {canEditTask && taskEditing && (
             <ProjectTaskEditDrawer
@@ -2098,7 +2119,7 @@ export default function ProjectDetailPage({
               title="Livrables et critères d’acceptation"
               onView={openProjectDeliverable}
               right={canManage?<P6Button onClick={()=>setDeliverableCreating({})}>Créer un livrable</P6Button>:undefined}
-              onEdit={canManage ? row=>setEntityEditing({table:"project_deliverables",row}) : undefined}
+              onEdit={deliveryEditorCanSave?openProjectDeliverableEditor:undefined}
               onArchive={canArchive ? row=>void archiveEntity("project_deliverables",row,true) : undefined}
               onRestore={canArchive ? row=>void archiveEntity("project_deliverables",row,false) : undefined}
               description="Baseline, replanification, livraison, acceptation, preuve et bon du premier coup."
