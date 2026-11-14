@@ -9,7 +9,7 @@ import { useWorkspaceQuery } from "@/components/p6/useWorkspaceQuery";
 import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
 import { P6Domains } from "@/components/p6/P6Domains";
 import { adminSections, type AdminContext, type AdminSection } from "@/lib/admin/adminContext";
-import {adminAuditSelection,adminAuditWorkspaceDefaults,adminInvitationSelection,adminInvitationsWorkspaceDefaults,adminServerPageHref,adminUserSelection,adminUsersWorkspaceDefaults} from "@/lib/admin/adminUsersWorkspace";
+import {adminAuditSelection,adminAuditWorkspaceDefaults,adminInvitationSelection,adminInvitationsWorkspaceDefaults,adminServerPageHref,adminUserDetailFilters,adminUserSelection,adminUsersWorkspaceDefaults} from "@/lib/admin/adminUsersWorkspace";
 import {adminAuditDisplay,adminAuditWorkspaceCopy} from "@/lib/admin/adminAuditWorkspaceCopy";
 import {adminSessionSelection,adminSessionsCopy,adminSessionsWorkspaceDefaults,adminSessionValue} from "@/lib/admin/adminSessionsWorkspace";
 import {adminUsersCopy,adminUserValue} from "@/lib/admin/adminUsersCopy";
@@ -101,7 +101,7 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
  },language):null;
  const setDetail=(row:AdminRow|null)=>{
   if(isSubscription)updateWorkspace({admin_subscription:row?.id??""});
-  else if(isUsers)updateUsersWorkspace({admin_user:row?.id??""});
+  else if(isUsers)updateUsersWorkspace({admin_user:row?.id??"",...adminUserDetailFilters});
   else if(isInvitation)updateInvitationsWorkspace({admin_invitation:row?.id??""});
   else if(isAudit)updateAuditWorkspace({admin_audit:row?.id??""});
   else if(isSessions)updateSessionsWorkspace({admin_session:row?.id??""});

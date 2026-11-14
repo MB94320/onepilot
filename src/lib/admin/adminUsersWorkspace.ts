@@ -1,4 +1,5 @@
-export const adminUsersWorkspaceDefaults = {admin_user: ''};
+export const adminUserDetailFilters = {admin_user_org:'',admin_user_rule:''};
+export const adminUsersWorkspaceDefaults = {admin_user: '',...adminUserDetailFilters};
 export const adminInvitationsWorkspaceDefaults = {admin_invitation: ''};
 export const adminAuditWorkspaceDefaults = {admin_audit: ''};
 const userIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -6,6 +7,20 @@ const userIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 export function adminUserSelection<Row extends {id: string}>(rows: readonly Row[], values: readonly string[]) {
   const id = values.length === 1 && userIdPattern.test(values[0]) ? values[0].toLowerCase() : null;
   return id ? rows.find(row => row.id === id) ?? null : null;
+}
+
+export function adminUserDetailFilterSelection(
+  search:Pick<URLSearchParams,'getAll'>,
+  organizations:ReadonlySet<string>,
+){
+  const orgValues=search.getAll('admin_user_org'),ruleValues=search.getAll('admin_user_rule');
+  const organization=orgValues.length===1&&userIdPattern.test(orgValues[0])
+    &&organizations.has(orgValues[0].toLowerCase())?orgValues[0].toLowerCase():null;
+  const effect=ruleValues.length===1&&(ruleValues[0]==='allow'||ruleValues[0]==='deny')?ruleValues[0]:null;
+  return {
+    organization,effect,
+    invalid:Boolean((orgValues.length&&!organization)||(ruleValues.length&&!effect)),
+  };
 }
 
 // Invitation details use the same UUID contract as user details.
@@ -31,6 +46,8 @@ export function adminServerPage(value: string | string[] | undefined) {
 export function adminServerPageHref(path: string, search: Pick<URLSearchParams, 'toString'>, page: number) {
   const query = new URLSearchParams(search.toString());
   query.delete('admin_user');
+  query.delete('admin_user_org');
+  query.delete('admin_user_rule');
   query.delete('admin_invitation');
   query.delete('admin_audit');
   query.delete('admin_session');
