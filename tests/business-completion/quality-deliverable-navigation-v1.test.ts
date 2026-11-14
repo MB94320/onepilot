@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {qualityDeliverableSelection,resolveQualityDeliverable} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
+import {qualityDeliverableSelection,qualityDeliveryControlHref,qualityDeliveryControlReturnHref,readProjectDeliveryControlSelection,resolveProjectDeliveryControl,resolveQualityDeliverable} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
 const projectId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -49,4 +49,75 @@ test('the active Quality route opens the existing protected drawer from the filt
  assert.match(page,/mode==='deliverables'\)\{setQualityDelivery\(null\);updateContext\(\{view:'pilotage',\.\.\.qualityDeliverableSelection\(row\)\}\)/);
  assert.match(page,/selectedDeliverable&&<QualityDeliverableContext[^>]+row=\{selectedDeliverable\} initialMode="view" canWrite=\{query\.data\.canWrite\}/);
  assert.match(page,/deliverableRequested&&!selectedDeliverable&&<P6EmptyState title=\{english\?'Deliverable unavailable'/);
+});
+
+test('the Quality drawer opens its exact Project controls after reload and returns to the same filtered record',()=>{
+ const origin=new URLSearchParams(`view=pilotage&projectId=${projectId}&recordId=${recordId}&q=design&status=open&returnTo=https%3A%2F%2Fexample.invalid`);
+ const href=qualityDeliveryControlHref('asteria-industries',record,[record],origin);
+ assert.ok(href);
+ const {pathname,searchParams}=new URL(href,'http://localhost:3000');
+ assert.equal(pathname,'/asteria-industries/projects/workflow');
+ assert.equal(searchParams.get('section'),'deliveries');
+ const selection=readProjectDeliveryControlSelection(searchParams);
+ assert.ok(selection);
+ assert.equal(resolveProjectDeliveryControl(selection,[{...record,project_id:otherProject},record]),record);
+ assert.equal(resolveProjectDeliveryControl(selection,[{...record,project_id:otherProject}]),null);
+ assert.equal(resolveProjectDeliveryControl(selection,[{...record,archived_at:'2026-11-14'}]),null);
+ const back=qualityDeliveryControlReturnHref('asteria-industries',searchParams);
+ assert.ok(back);
+ const restored=new URL(back,'http://localhost:3000');
+ assert.equal(restored.pathname,'/asteria-industries/qualite/livrables');
+ assert.equal(restored.searchParams.get('q'),'design');
+ assert.equal(restored.searchParams.get('status'),'open');
+ assert.equal(restored.searchParams.has('returnTo'),false);
+ assert.equal(resolveQualityDeliverable(readWorkspaceQuery(restored.searchParams,defaults,aliases),[record]),record);
+ assert.equal(qualityDeliveryControlHref('asteria-industries',record,[],origin),null);
+ assert.equal(qualityDeliveryControlHref('asteria-industries',record,[{...record,project_id:otherProject}],origin),null);
+ assert.equal(qualityDeliveryControlReturnHref('asteria-industries',new URLSearchParams('deliveryOrigin=quality&deliveryId=bad')),null);
+});
+
+test('a Quality all-projects origin stays unfiltered after the round trip',()=>{
+ const href=qualityDeliveryControlHref('nexa-conseil',record,[record],new URLSearchParams(`recordId=${recordId}&recordProjectId=${projectId}&q=design`));
+ assert.ok(href);
+ const back=qualityDeliveryControlReturnHref('nexa-conseil',new URL(href,'http://localhost:3000').searchParams);
+ assert.ok(back);
+ assert.equal(back,`/nexa-conseil/qualite/livrables?view=pilotage&recordId=${recordId}&recordProjectId=${projectId}&q=design`);
+});
+
+test('duplicate selection keys block the requested drawer and its return while ambiguous scope is discarded',()=>{
+ const valid=new URLSearchParams({deliveryId:recordId,deliveryProjectId:projectId,deliveryOrigin:'quality'});
+ for(const key of ['deliveryId','deliveryProjectId','deliveryOrigin']){
+  const duplicate=new URLSearchParams(valid);
+  duplicate.append(key,valid.get(key)!);
+  assert.equal(readProjectDeliveryControlSelection(duplicate),null);
+  assert.equal(qualityDeliveryControlReturnHref('nexa-conseil',duplicate),null);
+ }
+ const scope=new URLSearchParams({projectId,q:'design',status:'open'});
+ scope.append('projectId',otherProject);
+ scope.append('q','other');
+ valid.set('deliveryOriginScope',scope.toString());
+ const back=qualityDeliveryControlReturnHref('nexa-conseil',valid);
+ assert.ok(back);
+ const restored=new URL(back,'http://localhost:3000').searchParams;
+ assert.equal(restored.get('projectId'),null);
+ assert.equal(restored.get('q'),null);
+ assert.equal(restored.get('status'),'open');
+ valid.append('deliveryOriginScope','q=also-ignored');
+ const withoutScope=qualityDeliveryControlReturnHref('nexa-conseil',valid);
+ assert.ok(withoutScope);
+ assert.equal(new URL(withoutScope,'http://localhost:3000').searchParams.get('status'),null);
+});
+
+test('Project uses the selected row of its existing projection and exposes a read-only return',()=>{
+ const component=readFileSync('src/components/p6/P6DeliveryControls.tsx','utf8');
+ const workspace=readFileSync('src/components/p6/P6BusinessWorkspace.tsx','utf8');
+ assert.match(workspace,/view==='deliveries'\?<P6DeliveryControls rows=\{m\?\.deliveries\?\?\[\]\}/);
+ assert.match(component,/const selection=readProjectDeliveryControlSelection\(search\)/);
+ assert.match(component,/const detail=!pending&&selection\?resolveProjectDeliveryControl\(selection,rows\):null/);
+ assert.match(component,/const canReturnToQuality=!tenant\.loading&&!tenant\.error&&!tenant\.switching&&\(tenant\.active\?\.id===orgId\|\|tenant\.active\?\.slug===orgId\)&&tenant\.allowedModules\.includes\('quality'\)/);
+ assert.match(component,/const returnHref=detail&&canReturnToQuality\?qualityDeliveryControlReturnHref/);
+ assert.match(component,/useIsFetching\(\{queryKey:\['p6-business',orgId,'projects'\],exact:false\}\)/);
+ assert.match(workspace,/queryKey:\['p6-business',orgId,module,offset\]/);
+ assert.match(component,/requested&&!detail&&!pending&&<P6EmptyState/);
+ assert.match(component,/footer=\{returnHref&&<Link href=\{returnHref\}/);
 });

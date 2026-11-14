@@ -103,8 +103,9 @@ test('Quality delegates deliverable creation and editing to the canonical Projec
  assert.match(source,/<ProjectEntityForm table="project_deliverables"/);
  assert.match(source,/canWrite&&staffing\?\.canWrite===true&&milestones!==null/);
  assert.match(source,/eq\('organization_id',organizationId\)/);
- assert.match(source,/projects\/workflow\?section=deliveries/);
- assert.match(source,/\{control&&<Link[^>]+href=\{`[^`]+projects\/workflow\?section=deliveries/);
+ assert.match(source,/qualityDeliveryControlHref\(orgId,record,\[control\],searchParams\)/);
+ assert.match(source,/\{controlHref&&<Link[^>]+href=\{controlHref\}/);
+ assert.match(source,/staffing&&controls\.isFetchedAfterMount&&!controls\.error\?controls\.data\?\.deliveries\.find/);
  assert.match(source,/projectDeliverablePlanningSource\(orgId,\{project_id:record\.project_id,task_id:record\.task_id\},staffing\?\?\{tasks:\[\]\},searchParams\)/);
  assert.match(source,/!query\.isFetchedAfterMount\|\|query\.error/);
  assert.match(source,/planningSource\?\.kind==='linked'&&<Link[^>]+href=\{planningSource.href\}/);

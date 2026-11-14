@@ -15,12 +15,15 @@ import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {projectFieldOptions} from '@/lib/projects/projectFieldReferences';
 import {projectDeliverablePlanningSource} from '@/lib/projects/projectDetailNavigation';
 import {QualityDeliverableReadError,readQualityDeliverableContext} from '@/lib/projects/qualityDeliverableRead';
+import {qualityDeliveryControlHref} from '@/lib/projects/qualityDeliverableNavigation';
 
 type Row=Record<string,unknown>;
+const deliverableTypesEn:Record<string,string>={document:'Document',report:'Report',software:'Software',hardware:'Hardware',service:'Service',other:'Other'};
 
 /** Quality is a contextual entry point, not another deliverable model or delivery workflow. */
 export function QualityDeliverableContext({orgId,organizationId,projects,row,initialMode,canWrite,onClose,onSaved}:{orgId:string;organizationId:string;projects:{id:string;code:string;name:string}[];row?:Row;initialMode:'view'|'edit'|'create';canWrite:boolean;onClose:()=>void;onSaved:()=>void}){
  const english=useP6SelectorLanguage()==='EN';
+ const text=(fr:string,en:string)=>english?en:fr;
  const searchParams=useSearchParams();
  const copy=english?{
   deliverable:'Deliverable',create:'Create a deliverable',project:'Project *',chooseProject:'Choose an existing project',loading:'Loading the deliverable',unavailable:'Deliverable unavailable',retry:'Retry',
@@ -51,7 +54,7 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
    },
   });
  }});
- const controls=useQuery<{deliveries:{id:string;project_id:string;internalChecksComplete?:boolean;policyConfigured:boolean}[]}>({queryKey:['p6-business',orgId,'projects',0],enabled:Boolean(query.isFetchedAfterMount&&!query.error&&query.data?.record&&query.data.staffing),retry:false,queryFn:async({signal})=>{
+ const controls=useQuery<{deliveries:{id:string;project_id:string;internalChecksComplete?:boolean;policyConfigured:boolean}[]}>({queryKey:['p6-business',orgId,'projects',0],enabled:Boolean(query.isFetchedAfterMount&&!query.error&&query.data?.record&&query.data.staffing),refetchOnMount:'always',retry:false,queryFn:async({signal})=>{
   const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=projects&offset=0`,{signal,cache:'no-store'});
   if(!response.ok)throw Error('Contrôles de diffusion non accessibles sous les droits courants.');const result=await response.json();if(!Array.isArray(result.deliveries))throw Error('Projection des contrôles indisponible.');return result;
  }});
@@ -61,23 +64,39 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
  if(query.isPending||!query.isFetchedAfterMount||query.error||!query.data)return <P6Drawer title={copy.deliverable} onClose={onClose}><P6EmptyState title={query.error?copy.unavailable:copy.loading} description={query.error instanceof QualityDeliverableReadError?copy[query.error.reason]:query.error?copy.projectUnavailable:undefined} action={query.error?<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>:undefined}/></P6Drawer>;
  const {record,staffing,milestones}=query.data;
  const editable=canWrite&&staffing?.canWrite===true&&milestones!==null;
- const control=staffing&&!controls.error?controls.data?.deliveries.find(d=>d.id===record?.id&&d.project_id===projectId):undefined;
- const internalControlLabel=!staffing||controls.error?copy.controlsUnavailable:controls.isPending?(english?'Loading controls…':'Lecture des contrôles…'):!control?copy.controlsUnavailable:typeof control.internalChecksComplete!=='boolean'?(english?'Internal controls not assessed':'Contrôles internes non évalués'):control.internalChecksComplete?(english?'Internal controls approved':'Contrôles internes validés'):control.policyConfigured?(english?'Internal controls pending':'Contrôles internes à compléter'):(english?'Control policy required':'Politique de contrôle à configurer');
+ const control=staffing&&controls.isFetchedAfterMount&&!controls.error?controls.data?.deliveries.find(d=>d.id===record?.id&&d.project_id===projectId):undefined;
+ const controlHref=control&&record?qualityDeliveryControlHref(orgId,record,[control],searchParams):null;
+ const internalControlLabel=!staffing||controls.error?copy.controlsUnavailable:controls.isPending||!controls.isFetchedAfterMount?(english?'Loading controls…':'Lecture des contrôles…'):!control?copy.controlsUnavailable:typeof control.internalChecksComplete!=='boolean'?(english?'Internal controls not assessed':'Contrôles internes non évalués'):control.internalChecksComplete?(english?'Internal controls approved':'Contrôles internes validés'):control.policyConfigured?(english?'Internal controls pending':'Contrôles internes à compléter'):(english?'Control policy required':'Politique de contrôle à configurer');
  if(mode==='create'&&editable&&staffing&&milestones)return <ProjectDeliverableCreateForm orgId={organizationId} projectId={projectId} tasks={staffing.tasks.map(t=>({id:t.id,name:t.name,due_date:t.dueDate??undefined,assignee_employee_id:t.responsibleId??undefined}))} milestones={milestones} people={staffing.people} onClose={onClose} onSaved={onSaved}/>;
  if(mode==='edit'&&editable&&record)return <ProjectEntityForm table="project_deliverables" row={record} organizationId={organizationId} projectId={projectId} canSave={editable} onClose={onClose} onSaved={onSaved}/>;
- const label=(field:string)=>String(record?.[field]??'Non renseigné');
+ const missing=text('Non renseigné','Not provided');
+ const label=(field:string)=>String(record?.[field]??missing);
  const planningSource=record?projectDeliverablePlanningSource(orgId,{project_id:record.project_id,task_id:record.task_id},staffing??{tasks:[]},searchParams):null;
  const planningCopy=english?{title:'Schedule and source links',planned:'Planned date',replanned:'Rescheduled date',task:'WBS / task',milestone:'Milestone',open:'Open task in Project Planning',notLinked:'No task linked',unavailable:'Linked task unavailable in the current project scope',unverified:'Linked task could not be verified',milestoneUnavailable:'Milestone unavailable or not linked'}:{title:'Planning et liens sources',planned:'Date planifiée',replanned:'Date replanifiée',task:'WBS / tâche',milestone:'Jalon',open:'Ouvrir la tâche dans le planning Projet',notLinked:'Aucune tâche liée',unavailable:'Tâche liée indisponible dans le périmètre du projet',unverified:'Tâche liée non vérifiable',milestoneUnavailable:'Jalon indisponible ou non lié'};
- const dateOptions={locale:english?'en':'fr'} as const;
+ const dateOptions={locale:english?'en':'fr',fallback:missing} as const;
  return <P6Drawer size="large" expandable title={record?label('name'):copy.create} subtitle={record?label('code'):undefined} onClose={onClose} footer={<><P6Button onClick={onClose}>{copy.close}</P6Button>{record&&<P6Button disabled={!editable} disabledReason={copy.readOnly} onClick={()=>setMode('edit')}>{copy.edit}</P6Button>}</>}>
   {!staffing||!milestones?<P6CoverageNotice title={copy.partial} tone="warning" action={<P6Button loading={query.isFetching} onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}>{!staffing?copy.staffingPartial:copy.milestonesPartial}</P6CoverageNotice>:!editable&&<p className="text-sm">{copy.readOnly}</p>}
-  {record&&<><P6SectionCard title="Identification et pilotage"><P6PropertyGrid items={[{label:'Statut de production',value:<P6RecordStatusBadge status={String(record.status??'')}/>},{label:'Type',value:projectFieldOptions('project_deliverables','deliverable_type')?.find(t=>t.value===record.deliverable_type)?.label??'Valeur historique à requalifier'},{label:'Responsable',value:record.owner_name?label('owner_name'):record.owner_employee_id?staffing?.people.find(p=>p.id===record.owner_employee_id)?.name??copy.ownerUnavailable:(english?'Unassigned':'Non affecté')},{label:'Description',value:label('description')}]}/></P6SectionCard>
+  {record&&<><P6SectionCard title={text('Identification et pilotage','Identification and ownership')}><P6PropertyGrid items={[{label:text('Statut de production','Production status'),value:<P6RecordStatusBadge status={String(record.status??'')}/>},{label:'Type',value:(english?deliverableTypesEn[String(record.deliverable_type)]:projectFieldOptions('project_deliverables','deliverable_type')?.find(t=>t.value===record.deliverable_type)?.label)??text('Valeur historique à requalifier','Legacy value to review')},{label:text('Responsable','Owner'),value:record.owner_name?label('owner_name'):record.owner_employee_id?staffing?.people.find(p=>p.id===record.owner_employee_id)?.name??copy.ownerUnavailable:text('Non affecté','Unassigned')},{label:'Description',value:label('description')}]}/></P6SectionCard>
   <P6SectionCard title={planningCopy.title}><P6PropertyGrid items={[
    {label:planningCopy.planned,value:formatP6Date(record.planned_date as string,dateOptions)},
    {label:planningCopy.replanned,value:formatP6Date(record.replanned_date as string,dateOptions)},
    {label:planningCopy.task,value:planningSource?.kind==='linked'?planningSource.name:planningSource?.kind==='unavailable'?(staffing?planningCopy.unavailable:planningCopy.unverified):planningCopy.notLinked},
    {label:planningCopy.milestone,value:milestones?.find(m=>m.id===record.milestone_id)?.name??planningCopy.milestoneUnavailable},
   ]}/>{planningSource?.kind==='linked'&&<Link className={`${goldenSecondaryButtonClassName} mt-3`} href={planningSource.href} prefetch={false}>{planningSource.fromPlanning?(english?'Back to the source task':'Revenir à la tâche source'):planningCopy.open}</Link>}</P6SectionCard>
-  <P6SectionCard title="Critères, contrôles et décision client"><p className="whitespace-pre-wrap text-sm">{label('acceptance_criteria')}</p><P6PropertyGrid items={[{label:'Validation interne',value:<P6SemanticBadge label={internalControlLabel} tone={control?.internalChecksComplete===true?'success':control?.internalChecksComplete===false?'warning':'neutral'}/>},{label:'Transmission constatée',value:formatP6Date(record.actual_delivery_date as string,dateOptions)},{label:'Décision client',value:<P6SemanticBadge label={record.acceptance_decision==='accepted'?'CLIENT_ACCEPTED':record.acceptance_decision==='rejected'?'CLIENT_REJECTED':'Non reçue'}/>},{label:'Date décision client',value:formatP6Date(record.accepted_date as string,dateOptions)},{label:'Décideur client',value:label('approver_name')},{label:'Preuve',value:label('evidence_url')},{label:'Commentaire / réserves',value:label('acceptance_comment')},{label:'Motif de rejet',value:label('rejection_reason')}]}/><p className="mt-3 text-sm">Validation interne, transmission et décision client restent trois étapes distinctes, avec leurs preuves et décisions historisées.</p>{control&&<Link className={`${goldenSecondaryButtonClassName} mt-3`} href={`/${encodeURIComponent(orgId)}/projects/workflow?section=deliveries`}>{english?'Open delivery controls and decisions':'Ouvrir les contrôles et décisions canoniques'}</Link>}</P6SectionCard></>}
+  <P6SectionCard title={text('Critères, contrôles et décision client','Criteria, checks and client decision')}>
+   <p className="whitespace-pre-wrap text-sm">{label('acceptance_criteria')}</p>
+   <P6PropertyGrid items={[
+    {label:text('Validation interne','Internal approval'),value:<P6SemanticBadge label={internalControlLabel} tone={control?.internalChecksComplete===true?'success':control?.internalChecksComplete===false?'warning':'neutral'}/>},
+    {label:text('Transmission constatée','Recorded delivery'),value:formatP6Date(record.actual_delivery_date as string,dateOptions)},
+    {label:text('Décision client','Client decision'),value:record.acceptance_decision==='accepted'?<P6SemanticBadge label={text('Accepté par le client','Accepted by the client')} tone="success"/>:record.acceptance_decision==='rejected'?<P6SemanticBadge label={text('Refusé par le client','Rejected by the client')} tone="danger"/>:<P6SemanticBadge label={text('Non reçue','Not received')}/>},
+    {label:text('Date décision client','Client decision date'),value:formatP6Date(record.accepted_date as string,dateOptions)},
+    {label:text('Décideur client','Client decision maker'),value:label('approver_name')},
+    {label:text('Preuve','Evidence'),value:label('evidence_url')},
+    {label:text('Commentaire / réserves','Comments / reservations'),value:label('acceptance_comment')},
+    {label:text('Motif de rejet','Rejection reason'),value:label('rejection_reason')},
+   ]}/>
+   <p className="mt-3 text-sm">{text('Validation interne, transmission et décision client sont trois étapes distinctes, avec leurs preuves et décisions historisées.','Internal approval, delivery and the client decision are tracked separately with their own evidence and history.')}</p>
+   {controlHref&&<Link className={`${goldenSecondaryButtonClassName} mt-3`} href={controlHref} prefetch={false}>{text('Ouvrir les contrôles de ce livrable','Open controls for this deliverable')}</Link>}
+  </P6SectionCard></>}
  </P6Drawer>;
 }
