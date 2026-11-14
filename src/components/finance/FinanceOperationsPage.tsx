@@ -44,6 +44,7 @@ import {financeValuationCopy} from '@/components/finance/financeValuationCopy';
 import {financeMeasuredDraftPatch,financeMeasuredDraftValue} from '@/lib/finance/financePeriodMeasuredPatch';
 import {requestFinanceArtifactAuthority,type FinanceAuthorityScope} from '@/lib/finance/authorization';
 import {financeCollectionFollowUpReason,financeCollectionFollowUpSummary} from '@/lib/finance/collectionFollowUp';
+import {financeCollectionPromiseReason,financeCollectionPromiseSummary} from '@/lib/finance/collectionPromise';
 import {financeReceivableNeedsReconciliation,financeReceivableReconciliation,financeReceivableReconciliationSummary,financeReceivableRegisterAlertMatches,readFinanceReceivableAlert,type FinanceReceivableAlert} from '@/lib/finance/receivableReconciliation';
 import {getFinanceExpenseCopy} from '@/components/finance/financeExpenseCopy';
 import {financeCashReceiptBillingHref,financeCashReceiptCheck,financeCashReceiptReturnHref,readFinanceCashReceiptOrigin} from '@/lib/finance/cashReceiptNavigation';
@@ -94,7 +95,7 @@ type ExpenseDraft = { id?: string; billable_to_client: boolean } & Record<
 const emptyProjects: FinanceProject[] = [];
 type Tab = "pilotage" | "analyses" | "alerts";
 const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_record:"",finance_cash_check:"",finance_report_origin:"",finance_report_project:""};
-const collectionAlerts = ['outstanding','overdue','undated','followup','reconcile'] as const;
+const collectionAlerts = ['outstanding','overdue','undated','followup','promise','reconcile'] as const;
 export type FinanceOperationsMode = FinanceAuthorityScope;
 type ExpenseLine = { editorKey: string; id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
 
@@ -321,6 +322,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const collectionAlertRow=(row:RegisterRow)=>row.kind==='period'?{
     outstanding:row.period.outstanding,dueDate:row.period.receivableDueDate,
     owner:row.period.collection_owner_name,nextReminder:row.period.next_reminder_date,
+    forecastCollectionDate:row.period.forecast_collection_date,
     status:row.period.collection_status,
     outstandingAmount:row.period.outstanding_amount,invoiced:row.period.invoiced_amount,collected:row.period.collected_amount,
   }:null;
@@ -353,6 +355,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     { key: "invoice", label: collectionsCopy.columns.invoice, value: row => row.period?.invoice_reference || collectionsCopy.values.invoicePending },
     { key: "outstanding", label: collectionsCopy.columns.outstanding, value: row => collectionMoney(row.period?.outstanding) },
     { key: "due", label: collectionsCopy.columns.due, value: row => collectionDate(row.period?.receivableDueDate) },
+    { key: "expectedCollection", label: collectionsCopy.columns.expectedCollection, value: row => collectionDate(row.period?.forecast_collection_date) },
     { key: "dueState", label: collectionsCopy.dueState.column, value: row => row.period?collectionsCopy.dueState[row.period.receivableDueState]:"—" },
     { key: "status", label: collectionsCopy.columns.status, value: row => row.displayStatus },
     { key: "owner", label: collectionsCopy.columns.owner, value: row => row.period?.collection_owner_name || "—" },
@@ -367,6 +370,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     { key: "collected", label: collectionsCopy.kpis.collected, value: row => collectionMoney(row.period?.collected_amount) },
     { key: "outstanding", label: collectionsCopy.columns.outstanding, value: row => collectionMoney(row.period?.outstanding) },
     { key: "due", label: collectionsCopy.columns.due, value: row => collectionDate(row.period?.receivableDueDate) },
+    { key: "expectedCollection", label: collectionsCopy.columns.expectedCollection, value: row => collectionDate(row.period?.forecast_collection_date) },
     { key: "dueState", label: collectionsCopy.dueState.column, value: row => row.period?collectionsCopy.dueState[row.period.receivableDueState]:"—" },
     { key: "status", label: collectionsCopy.columns.status, value: row => row.displayStatus },
   ] : mode === "cash" ? [
@@ -385,6 +389,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     return Boolean(source&&financeReceivableRegisterAlertMatches(source,alert,asOf));
   };
   const followUpSummary=financeCollectionFollowUpSummary(scopedRows.flatMap(row=>{
+    const source=collectionAlertRow(row);return source?[source]:[];
+  }),asOf);
+  const promiseSummary=financeCollectionPromiseSummary(scopedRows.flatMap(row=>{
     const source=collectionAlertRow(row);return source?[source]:[];
   }),asOf);
   const reconciliationSummary=financeReceivableReconciliationSummary(scopedRows.flatMap(row=>{
@@ -646,6 +653,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     : null;
   const selectedReceivable=selected&&(collectionMode||isBilling||isCash)?collectionAlertRow(selected):null;
   const selectedFollowUpReason=selectedReceivable&&collectionAlert==='followup'?financeCollectionFollowUpReason(selectedReceivable,asOf):null;
+  const selectedPromiseReason=selectedReceivable&&collectionAlert==='promise'?financeCollectionPromiseReason(selectedReceivable,asOf):null;
   const selectedReconciliation=selectedReceivable?financeReceivableReconciliation(selectedReceivable):null;
   const selectedReceiptNeedsReconciliation=Boolean(selectedReceivable&&financeReceivableNeedsReconciliation(selectedReceivable));
   const returnToCashReceipts=mode==='billing'&&selected?.kind==='period'
@@ -825,11 +833,11 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       <div className="grid gap-4 xl:grid-cols-3">
         {collectionAlerts.map(alert=>{
           const item=collectionsCopy.alerts.items[alert];
-          const measured=alert==='followup'?followUpSummary.amount:alert==='reconcile'?reconciliationSummary.amount:totals[alert];
+          const measured=alert==='followup'?followUpSummary.amount:alert==='promise'?null:alert==='reconcile'?reconciliationSummary.amount:totals[alert];
           const hasRows=scopedRows.some(row=>matchesCollectionAlert(row,alert));
-          return <P6BusinessAlert key={alert} title={item.title} observed={alert==='followup'?collectionsCopy.alerts.followupObserved(followUpSummary.count,collectionMoney(measured)):alert==='reconcile'?(reconciliationSummary.measured?collectionsCopy.alerts.reconcileObserved(reconciliationSummary.count,collectionMoney(measured)):collectionsCopy.reconciliation.unavailable):collectionMoney(measured)}
+          return <P6BusinessAlert key={alert} title={item.title} observed={alert==='followup'?collectionsCopy.alerts.followupObserved(followUpSummary.count,collectionMoney(measured)):alert==='promise'?collectionsCopy.alerts.promiseObserved(promiseSummary.count,promiseSummary.measured,promiseSummary.unavailable,promiseSummary.total):alert==='reconcile'?(reconciliationSummary.measured?collectionsCopy.alerts.reconcileObserved(reconciliationSummary.count,collectionMoney(measured)):collectionsCopy.reconciliation.unavailable):collectionMoney(measured)}
             tone={alert==='outstanding'||!hasRows?'info':alert==='reconcile'?'critical':alert==='overdue'?'risk':'warning'}
-            source={alert==='reconcile'?collectionsCopy.alerts.source+' · '+collectionsCopy.reconciliation.coverage(reconciliationSummary.measured,reconciliationSummary.measured+reconciliationSummary.unavailable):collectionsCopy.alerts.source} recommendation={item.recommendation}
+            source={alert==='promise'?collectionsCopy.alerts.promiseSource(promiseSummary.measured,promiseSummary.total):alert==='reconcile'?collectionsCopy.alerts.source+' · '+collectionsCopy.reconciliation.coverage(reconciliationSummary.measured,reconciliationSummary.measured+reconciliationSummary.unavailable):collectionsCopy.alerts.source} recommendation={item.recommendation}
             action={hasRows&&<P6Button aria-label={collectionsCopy.alerts.open+' · '+item.title} onClick={()=>setWorkspace({finance_view:'pilotage',finance_alert:alert})}>{collectionsCopy.alerts.open}</P6Button>}/>;
         })}
       </div>
@@ -856,6 +864,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     </P6CoverageNotice>}
     {selectedFollowUpReason&&<P6CoverageNotice title={collectionsCopy.alerts.followupDecision} tone="warning">
       {collectionsCopy.alerts.followupReasons[selectedFollowUpReason]}
+    </P6CoverageNotice>}
+    {selectedPromiseReason&&<P6CoverageNotice title={collectionsCopy.alerts.promiseDecision} tone="warning">
+      {collectionsCopy.alerts.promiseReasons[selectedPromiseReason]}
     </P6CoverageNotice>}
     <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">{columns.map((column) => <div key={column.key} className="rounded-xl border border-slate-200 bg-slate-50 p-4"><div className="text-[10px] font-black uppercase tracking-wide text-slate-500">{column.label}</div><div className="mt-2 text-sm font-semibold text-slate-900">{txt(column.value(selected))}</div></div>)}</div>{selectedProjectSource?.state==='unavailable'&&<div className="px-5 pb-5"><P6CoverageNotice title={billingCopy.projectSource.unavailableTitle} tone="info">{billingCopy.projectSource.unavailableDescription}</P6CoverageNotice></div>}{selectedPeriodSourceHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedPeriodSourceHref}>{mode==='cash'?collectionsCopy.periodSource.billing:returnToCashReconciliation?cashCopy.returnToReconciliation:collectionsCopy.periodSource.cash}</Link></div>}{reportReturnHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={reportReturnHref} prefetch={false}>{language==='EN'?'Back to the source report':'Revenir au rapport source'}</Link></div>}{selectedValuationProjectHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedValuationProjectHref}>{valuationCopy.openProjectPeriod}</Link></div>}{selectedInvoiceCollectionsHref&&selectedInvoiceCollectionsLabel&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedInvoiceCollectionsHref} prefetch={false}>{selectedInvoiceCollectionsLabel}</Link></div>}{selectedBillingHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedBillingHref} prefetch={false}>{collectionsCopy.invoiceScope.backToBilling}</Link></div>}{selectedBillingPeriodHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedBillingPeriodHref} prefetch={false}>{collectionsCopy.periodSource.billing}</Link></div>}{selectedProjectCollectionsHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedProjectCollectionsHref}>{collectionsCopy.actions.openProjectCollections}</Link></div>}{selectedProjectSource?.state==='available'&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedProjectSource.href}>{billingCopy.projectSource.open}</Link></div>}{selectedPilotageHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedPilotageHref}>{collectionsCopy.actions.openProjectReports}</Link></div>}{selected.kind === "expense" && <div className="px-5 pb-5"><h3 className="mb-3 text-sm font-black text-slate-950">Dépenses de la note</h3><div className="overflow-auto rounded-2xl border border-slate-200"><table className={hrTableClassName}><thead className={hrTableHeaderClassName}><tr><th className="px-4 py-3 text-left">Date</th><th className="px-4 py-3 text-left">Nature</th><th className="px-4 py-3 text-left">Justification</th><th className="px-4 py-3 text-left">TTC</th><th className="px-4 py-3 text-left">Justificatif</th></tr></thead><tbody>{(itemMap.get(selected.id) || []).map(line => <tr key={line.id} className="border-t border-slate-100"><td className="px-4 py-3">{new Intl.DateTimeFormat("fr-FR").format(new Date(`${line.expense_date}T12:00:00`))}</td><td className="px-4 py-3">{line.nature}</td><td className="px-4 py-3">{line.justification || "—"}</td><td className="px-4 py-3 font-semibold text-emerald-700">{euro(line.amount_including_tax)}</td><td className="px-4 py-3">{receiptLabels[line.receipt_status] || line.receipt_status}</td></tr>)}</tbody></table></div></div>}</P6Drawer>}
 

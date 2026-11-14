@@ -1,10 +1,11 @@
 import {dateDay} from '../business/calendar.ts';
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import {financeReceivableAlert,financeReceivableAlertMatches,type FinanceReceivableAlert} from '../business/financePeriods.ts';
+import {financeCollectionPromiseReason} from './collectionPromise.ts';
 
-export type FinanceCollectionsAlert=FinanceReceivableAlert|'followup';
+export type FinanceCollectionsAlert=FinanceReceivableAlert|'followup'|'promise';
 export type FinanceCollectionFollowUpRow={
- outstanding:unknown;dueDate:unknown;owner:unknown;nextReminder:unknown;status?:unknown;
+ outstanding:unknown;dueDate:unknown;owner:unknown;nextReminder:unknown;status?:unknown;forecastCollectionDate?:unknown;
 };
 export type FinanceCollectionFollowUpReason='missing_owner'|'missing_reminder'|'reminder_due';
 
@@ -14,7 +15,7 @@ function date(value:unknown){
 }
 
 export function readFinanceCollectionsAlert(value:unknown):FinanceCollectionsAlert|null{
- return value==='followup'?'followup':financeReceivableAlert(typeof value==='string'?value:'');
+ return value==='followup'||value==='promise'?value:financeReceivableAlert(typeof value==='string'?value:'');
 }
 
 /** Returns the first operational decision needed for an overdue measured
@@ -35,6 +36,7 @@ export function financeCollectionNeedsFollowUp(row:FinanceCollectionFollowUpRow,
 
 export function financeCollectionsAlertMatches(row:FinanceCollectionFollowUpRow,alert:FinanceCollectionsAlert,today:string){
  return alert==='followup'?financeCollectionNeedsFollowUp(row,today)
+  :alert==='promise'?financeCollectionPromiseReason(row,today)!==null
   :financeReceivableAlertMatches({outstanding:p6MeasuredNumber(row.outstanding),dueDate:date(row.dueDate)},alert,today);
 }
 

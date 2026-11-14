@@ -32,10 +32,12 @@ test("collections alerts are actionable and do not reuse margin or billing advic
   const copy = getFinanceCollectionsCopy("EN");
   assert.equal(copy.alerts.title, "Collections alerts and recommendations");
   assert.match(page, /\(collectionMode \|\| isBilling\) && <HrSectionCard[^>]+title=\{isBilling\?billingCopy\.alertsTitle:collectionsCopy\.alerts\.title\}/);
-  assert.equal(copy.alerts.items.overdue.title,"Overdue receivables");
-  assert.equal(copy.alerts.items.undated.title,"Missing due dates");
-  assert.match(page, /const measured=alert==='followup'\?followUpSummary\.amount:alert==='reconcile'\?reconciliationSummary\.amount:totals\[alert\]/);
-  assert.match(page, /<P6BusinessAlert[\s\S]*?observed=\{alert==='followup'\?collectionsCopy\.alerts\.followupObserved\(followUpSummary\.count,collectionMoney\(measured\)\):alert==='reconcile'\?[^\n]+:collectionMoney\(measured\)\}/);
+  for(const alert of ['outstanding','overdue','undated','followup','promise','reconcile'] as const){
+    assert.ok(copy.alerts.items[alert].title,alert);
+    assert.ok(copy.alerts.items[alert].recommendation,alert);
+  }
+  assert.match(page, /const measured=alert==='followup'\?followUpSummary\.amount:alert==='promise'\?null:alert==='reconcile'\?reconciliationSummary\.amount:totals\[alert\]/);
+  assert.match(page, /<P6BusinessAlert[\s\S]*?observed=\{alert==='followup'\?collectionsCopy\.alerts\.followupObserved\(followUpSummary\.count,collectionMoney\(measured\)\):alert==='promise'\?collectionsCopy\.alerts\.promiseObserved\(promiseSummary\.count,promiseSummary\.measured,promiseSummary\.unavailable,promiseSummary\.total\):alert==='reconcile'\?[^\n]+:collectionMoney\(measured\)\}/);
   assert.match(page, /setWorkspace\(\{finance_view:'pilotage',finance_alert:alert\}\)/);
   assert.match(page, /!collectionMode && !isCash && !isBilling && <HrSectionCard[^>]+title="Alertes et recommandations financières"/);
 });
