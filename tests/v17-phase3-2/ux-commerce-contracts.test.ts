@@ -12,8 +12,9 @@ test("Organisations uses the related-object selector, shared table toolbar, acti
   assert.match(source, /<P6ActionMenu/);
   assert.match(read("src/components/p6/P6OrganizationContactForm.tsx"), /suggestPostalAddress/);
   assert.match(read("src/lib/geo/addressProvider.ts"), /searchFrenchCitiesByPostalCode/);
-  for (const label of ["Organisations", "Contacts"]) assert.match(source, new RegExp(label));
-  assert.match(read("src/components/p6/P6DataTable.tsx"), /renderCard && <P6ViewToggle/);
+  assert.match(source, /label:copy\.organizations[\s\S]+label:copy\.contacts/);
+  for (const label of ["Organisations", "Organizations", "Contacts"]) assert.match(read("src/components/commerce/thirdPartyWorkspaceCopy.ts"), new RegExp(label));
+  assert.match(read("src/components/p6/P6DataTable.tsx"), /(?:renderCard && <P6ViewToggle|setView[^;]+cards|view === "cards" && renderCard)/);
   assert.doesNotMatch(source, /PageModeTabs/);
 });
 

@@ -59,7 +59,10 @@ test('Tiers composes its Golden scope before the workflow and retains the direct
   assert.match(page,/<ThirdPartiesWorkspace header=\{header\}/);
   const composition=workspace.slice(workspace.indexOf('return <P6PageShell composition='),workspace.indexOf('data-p6-business-surface='));
   assert.match(composition,/header,\s+form:[\s\S]*kpis:<P6KpiGroup>[\s\S]*scope:<GoldenFilterPanel[\s\S]*selector:<P6WorkflowSelector/);
-  assert.match(composition,/aria-label="Type d’organisation" value=\{role\}/);
+  assert.match(composition,/aria-label=\{copy\.organizationType\} value=\{role\}/);
+  const copy=read('src/components/commerce/thirdPartyWorkspaceCopy.ts');
+  assert.match(copy,/organizationType:'Type d’organisation'/);
+  assert.match(copy,/organizationType:'Organization type'/);
   assert.match(workspace,/workspaceSearch.get\('entityView'\)\?\?initialTab/);
   assert.match(workspace,/workspaceSearch.get\('partyRole'\)\?\?initialRole/);
   assert.match(workspace,/`table\.\$\{entityTab\}\.search`/);

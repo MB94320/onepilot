@@ -17,7 +17,10 @@ test('all five existing audit schema types use governed French labels',()=>{
 });
 test('organisation and contact edit preserve a visibly archived current state',()=>{
  const source=readFileSync(new URL('../../src/components/p6/P6OrganizationContactForm.tsx',import.meta.url),'utf8');
- assert.match(source,/\['ARCHIVED','Archivé'\]/);
+ const copy=readFileSync(new URL('../../src/components/commerce/thirdPartyWorkspaceCopy.ts',import.meta.url),'utf8');
+ assert.match(source,/Object\.entries\(copy\.form\.statuses\)/);
+ assert.match(copy,/ARCHIVED:'Archivé'/);
+ assert.match(copy,/ARCHIVED:'Archived'/);
 });
 
 test('a numbering race returns a precise French immutable-reference reason, not an unavailable-service error',()=>{
