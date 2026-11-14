@@ -23,11 +23,13 @@ async function boundedCopyStep<T>(operation: Promise<T>, stage: string, millisec
   }
 }
 
-function downloadCanvas(canvas: HTMLCanvasElement, fileName: string) {
+function downloadPng(blob: Blob, fileName: string) {
   const link = document.createElement("a");
   link.download = `${fileName}.png`;
-  link.href = canvas.toDataURL("image/png", 1);
-  link.click();
+  const url = URL.createObjectURL(blob);
+  link.href = url;
+  try { link.click(); }
+  finally { setTimeout(() => URL.revokeObjectURL(url), 30_000); }
 }
 
 function canvasContext(width: number, height: number) {
@@ -565,8 +567,8 @@ export default function ProjectVisualActions({ targetRef, fileName, label,betwee
         clipboardWrite = navigator.clipboard.write([new ClipboardItem({ "image/png": encoded })]).then(() => true, () => false);
       } catch { /* Unsupported promise-backed items retain the explicit PNG fallback. */ }
     }
-    let canvas: HTMLCanvasElement;
-    try { [canvas] = await Promise.all([rendered, encoded]); }
+    let blob: Blob;
+    try { blob = await encoded; }
     catch { if(targetIsCurrent())updateStatus("error",6000);else updateStatus("idle"); return; }
     updateStatus("clipboard");
     try {
@@ -577,7 +579,7 @@ export default function ProjectVisualActions({ targetRef, fileName, label,betwee
     } catch { /* A denied or unanswered request must not leave the action busy. */ }
     if (!targetIsCurrent()) { updateStatus("idle"); return; }
     try {
-      downloadCanvas(canvas, fileName);
+      downloadPng(blob, fileName);
       updateStatus("downloaded",6000);
     } catch { updateStatus("error",6000); }
   }

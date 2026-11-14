@@ -54,7 +54,7 @@ function copyHarness(options:{effectiveCanCopy?:boolean;policy?:P6ExportPolicy;c
    writeText:async()=>{calls.push('text');},
    write:async(items:Item[])=>{await items[0].content['image/png'];if(options.rejectClipboard)throw Error('Presse-papiers bloqué');calls.push('png');},
   }},
-  downloadCanvas:()=>{calls.push('download');},
+  downloadPng:(blob:Blob)=>{assert.equal(blob.type,'image/png');calls.push('download');},
  });
  return {run,calls,targetRef};
 }
@@ -63,7 +63,7 @@ test('Project requirement and staffing projections offer neither export nor a co
  for(const name of ['ProjectRequirementsPanel','ProjectStaffingPanel']){
   const panel=source(`src/components/projects/${name}.tsx`);
   assert.match(panel,/canExport=\{false\} canCopy=\{false\}/);
-  assert.doesNotMatch(panel,/DataExportMenu|OnepilotPdf|useProjectPdfScope|exportCSV|downloadCanvas/);
+  assert.doesNotMatch(panel,/DataExportMenu|OnepilotPdf|useProjectPdfScope|exportCSV|downloadPng/);
  }
  const table=source('src/components/p6/P6DataTable.tsx');
  assert.match(table,/const canCopyRows = ready && canCopy && visible.length > 0/);

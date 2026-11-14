@@ -14,8 +14,8 @@ test("canonical ActionMenu exposes semantic lifecycle states", () => {
 
 test("Golden table remains decision focused and drawer retains detail", () => {
   const page = read("src", "components", "golden", "GoldenProjectPage.tsx") + read("src", "components", "golden", "GoldenProjectCard.tsx");
-  for (const label of ["Budget consommé", "Risques ouverts", "Actions ouvertes", "Livrables ouverts", "NC ouvertes", "Dernier audit", "Échéance importante"]) assert.ok(page.includes(label), label);
-  for (const token of ["progress_percent", "overall_score", "executive_comment", "reporting_comment"]) assert.ok(page.includes(token), token);
+  for (const label of ["CA prévu", "Coûts prévus", "Risques ouverts", "Actions ouvertes", "Livrables ouverts", "NC ouvertes", "Dernier audit", "Fin / échéance"]) assert.ok(page.includes(label), label);
+  for (const token of ["forecast_revenue", "forecast_cost", "progress_percent", "overall_score", "executive_comment", "reporting_comment"]) assert.ok(page.includes(token), token);
 });
 
 test("semantic block system is stable in light and dark", () => {
@@ -27,7 +27,8 @@ test("semantic block system is stable in light and dark", () => {
 
 test("Golden and Project analyses start with four real decision signals", () => {
   const golden = read("src", "components", "golden", "GoldenProjectPage.tsx");
-  for (const label of ["Projets à surveiller", "Budgets dépassés", "Jalons en retard", "Risques critiques ouverts"]) assert.ok(golden.includes(label), label);
+  for (const label of ["Projets à surveiller", "Prévisions à compléter", "Jalons en retard", "Risques critiques ouverts"]) assert.ok(golden.includes(label), label);
+  assert.ok(golden.includes('row.forecast_revenue==null||row.forecast_cost==null'));
   const project = read("src", "components", "projects", "ProjectAnalyticsPanel.tsx");
   assert.match(project, /data-decision-indicators="portfolio"/);
   for (const label of ["Projets à surveiller", "Budgets dépassés", "Jalons en retard", "Risques critiques ouverts"]) assert.ok(project.includes(label), label);
@@ -36,8 +37,9 @@ test("Golden and Project analyses start with four real decision signals", () => 
 test("chart actions resize, copy or provide explicit fallback feedback", () => {
   const component = read("src", "components", "projects", "ProjectVisualActions.tsx");
   assert.match(component, /useP6FullscreenSurface\(targetRef/);
-  const actions = component + read("src", "components", "p6", "P6FullscreenSurface.tsx");
-  for (const token of ["navigator.clipboard?.write", "ClipboardItem", "downloadCanvas", "Presse-papiers bloqué", "Copie impossible", "requestFullscreen", "exitFullscreen", 'new Event("resize")']) assert.ok(actions.includes(token), token);
+  const actions = component + read("src", "components", "p6", "P6FullscreenSurface.tsx") + read("src", "lib", "p6-ui", "analyticsCopy.ts");
+  for (const token of ["navigator.clipboard?.write", "ClipboardItem", "downloadPng", "Presse-papiers bloqué", "Copie impossible", "project-visual-expanded", "p6:fullscreen-exit", 'new Event("resize")']) assert.ok(actions.includes(token), token);
+  assert.ok(!actions.includes('.requestFullscreen(') && !actions.includes('.exitFullscreen('));
   const charts = read("src", "components", "golden", "GoldenProjectCharts.tsx");
   for (const kind of ["BarChart", "LineChart", "PieChart", "ProjectRiskMatrixGrid"]) assert.ok(charts.includes(kind), kind);
 });
