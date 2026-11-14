@@ -99,6 +99,14 @@ test("Table tokens exist for both themes, with distinct hover/selected/focus", (
   assert.match(read("src/app/layout.tsx"), /p6\/p6.css/);
 });
 
+test('shared bounded tables fit short registers and scroll long registers', () => {
+  const css = read('src/components/p6/p6.css');
+  assert.match(css, /\.p6-data-table \[data-golden-table-viewport\] \{ height: auto; max-height: var\(--p6-table-height\); \}/);
+  assert.match(css, /\[data-height-mode="content"\][^{]+\{ max-height: none; \}/);
+  assert.match(css, /\.p6-data-table\.project-visual-expanded \[data-golden-table-viewport\][^{]*\{[^}]*max-height: none;[^}]*overflow: auto;/);
+  assert.match(read('src/components/golden/GoldenTable.tsx'), /<div data-golden-table-viewport[^>]*overflow-auto/);
+});
+
 test("Actions are non-sticky by default and require an explicit opt-in", () => {
   const table = read("src/components/golden/GoldenTable.tsx");
   assert.match(table, /stickyActions = false/);

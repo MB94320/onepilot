@@ -34,8 +34,8 @@
 .p6-data-table:not(.project-visual-expanded) [data-p6-secondary-column='true'] { display:none; }
 .p6-auth { background: linear-gradient(rgb(248 250 252 / .72),rgb(248 250 252 / .82)), url('/brand/p6one-saas/wallpaper-light.png') center / cover no-repeat; }
 .dark .p6-auth { background: linear-gradient(rgb(2 6 23 / .35),rgb(2 6 23 / .6)), url('/brand/p6one-saas/wallpaper-dark.png') center / cover no-repeat; }
-.p6-data-table [data-golden-table-viewport] { height: var(--p6-table-height); }
-.p6-data-table[data-height-mode="content"]:not(:fullscreen):not(.project-visual-expanded) [data-golden-table-viewport] { height: auto; }
+.p6-data-table [data-golden-table-viewport] { height: auto; max-height: var(--p6-table-height); }
+.p6-data-table[data-height-mode="content"]:not(:fullscreen):not(.project-visual-expanded) [data-golden-table-viewport] { max-height: none; }
 .p6-data-table:fullscreen, .p6-data-table.project-visual-expanded { display: flex; flex-direction: column; height: 100dvh; padding: 1rem; background: var(--surface); color: var(--text-primary); overflow: hidden; }
 .p6-data-table.project-visual-expanded { height: 100dvh; }
 .p6-data-table:fullscreen [data-golden-table-viewport], .p6-data-table.project-visual-expanded [data-golden-table-viewport] { height: auto; min-height: 0; max-height: none; flex: 1 1 0; overflow: auto; }
