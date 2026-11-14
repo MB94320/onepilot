@@ -18,5 +18,10 @@ test('existing canonical create entrypoints flow through the bridged RPC without
   'src/app/api/organizations/[orgId]/projects/[id]/quality/route.ts',
   'src/components/projects/ProjectDeliverableCreateForm.tsx',
  ])assert.match(read(path),/rpc\('next_project_code'/);
- assert.match(read('src/components/projects/ProjectDeliverableCreateForm.tsx'),/if\(!reference\)/);
+ const form=read('src/components/projects/ProjectDeliverableCreateForm.tsx');
+ assert.match(form,/const code=useRef\(''\)/);
+ assert.match(form,/if\(!code\.current\)\{\s*const result=await createClient\(\)\.rpc\('next_project_code',\{target_organization_id:orgId,[^\n]+code_prefix:'DEL'\}\);[\s\S]+?code\.current=result\.data;\s*\}/);
+ assert.match(form,/patch:\{\.\.\.draft,name:draft\.name\.trim\(\),code:code\.current,/);
+ assert.equal((form.match(/code\.current=/g)??[]).length,1);
+ assert.doesNotMatch(form,/onChange=\{[^}\n]*?(?:setCode|code\.current)/);
 });
