@@ -649,6 +649,8 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       {selectedInScope.management_comment && <p className="mt-3 text-sm">{selectedInScope.management_comment}</p>}
       {selectedProjects.map(project => {const href=pilotageProjectDetailHref(orgId,project.id);return href&&<Link key={project.id} href={href} className="text-sm text-indigo-700 underline dark:text-indigo-300">{project.code} · {project.name}</Link>;})}
       <ObjectiveMeasurementHistory orgId={orgId} objectiveId={selectedInScope.id} projectId={projectScope?.projectId ?? undefined}
+        sourceProjectId={selectedProjectIds[0]}
+        financePeriods={data?.financials ?? []} canNavigateFinance={allowedModules.includes('finance') && financialSource === 'complete'}
         canExport={canExport} canCopy={authority.data?.canRead===true&&!authority.error}/>
     </P6Drawer>}
     {mode==='reports' && reportSelection?.requested && !selectedInScope && !canShowForm && <P6EmptyState

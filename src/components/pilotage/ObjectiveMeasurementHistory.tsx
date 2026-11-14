@@ -9,6 +9,8 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {formatP6Date, formatP6Month, formatP6Number, formatP6Percent} from '@/lib/p6-ui/formatters';
 import type {ObjectiveMeasurementHistory as History, ObjectiveMeasurementHistoryRow} from '@/lib/pilotage/objectiveMeasurementHistory';
 import {requestPilotageAuthority} from '@/lib/pilotage/authorization';
+import {objectiveMeasurementFinanceHref} from '@/lib/pilotage/objectiveMeasurementSources';
+import Link from 'next/link';
 
 const copy = {
   FR: {
@@ -21,6 +23,7 @@ const copy = {
     denied: 'La lecture des mesures n’est pas autorisée dans ce périmètre.',
     missing: 'Cet objectif est introuvable dans le périmètre autorisé.',
     incomplete: 'Historique partiel',
+    openSource: 'Consulter la période Finance',
     coverage: (shown: string, total: string | null) => total ? shown + ' relevés affichés sur ' + total + '.' : shown + ' relevés affichés. Total indisponible.',
     modules: {commerce: 'Commerce', projects: 'Projet', resources: 'RH', quality: 'Qualité', finance: 'Finance', documents: 'GED', pilotage: 'Pilotage'},
   },
@@ -34,15 +37,19 @@ const copy = {
     denied: 'You do not have permission to read measurements in this scope.',
     missing: 'This objective could not be found in the permitted scope.',
     incomplete: 'Partial history',
+    openSource: 'Open Finance period',
     coverage: (shown: string, total: string | null) => total ? shown + ' of ' + total + ' entries displayed.' : shown + ' entries displayed. Total unavailable.',
     modules: {commerce: 'Commerce', projects: 'Project', resources: 'HR', quality: 'Quality', finance: 'Finance', documents: 'Documents', pilotage: 'Executive management'},
   },
 };
 
-export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, canExport, canCopy}: {
+export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sourceProjectId, financePeriods, canNavigateFinance, canExport, canCopy}: {
   orgId: string;
   objectiveId: string;
   projectId?: string;
+  sourceProjectId?: string;
+  financePeriods: readonly unknown[];
+  canNavigateFinance: boolean;
   canExport: boolean;
   canCopy: boolean;
 }) {
@@ -68,7 +75,13 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, canE
     {key: 'target', label: labels.target, value: row => row.target, displayValue: row => number(row.target)},
     {key: 'unit', label: labels.unit, value: row => row.unit},
     {key: 'confidence', label: labels.confidence, value: row => row.confidence, displayValue: row => formatP6Percent(row.confidence, {locale, precision: 2, fallback: '—'})},
-    {key: 'source', label: labels.source, value: row => row.source ? labels.modules[row.source] : null},
+    {key: 'source', label: labels.source, value: row => row.source ? labels.modules[row.source] : null,
+      render: row => {
+        const label = row.source ? labels.modules[row.source] : null;
+        const href = objectiveMeasurementFinanceHref(orgId, sourceProjectId, row, financePeriods, canNavigateFinance);
+        return href ? <Link href={href} prefetch={false} className="font-semibold text-indigo-700 underline dark:text-indigo-300"
+          aria-label={`${labels.openSource} · ${row.sourcePeriod ?? ''}`}>{label}</Link> : label;
+      }},
     {key: 'period', label: labels.period, value: row => row.sourcePeriod, displayValue: row => row.sourcePeriod ? formatP6Month(row.sourcePeriod + '-01', {locale}) : '—'},
     {key: 'comment', label: labels.comment, value: row => row.comment, sortable: false},
   ];
