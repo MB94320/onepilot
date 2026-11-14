@@ -51,8 +51,8 @@ test('shared responsive plots defer Recharts until the frame reports positive di
  new Function('require','exports','ResizeObserver',compiled)((name:string)=>Object.hasOwn(dependencies,name)?dependencies[name]:require(name),exports,ResizeObserver);
  const Plot=exports.P6ChartPlot as React.ComponentType<React.PropsWithChildren<{config:unknown}>>;
  const data=[{name:'ORION',value:17}];
- const chart=React.createElement(ResponsiveContainer,{width:'100%',height:'100%',onResize:()=>{}},
-  React.createElement(LineChart,{data},React.createElement(Line,{dataKey:'value',isAnimationActive:false})));
+ const line=React.createElement(LineChart,{data},React.createElement(Line,{dataKey:'value',isAnimationActive:false}));
+ const chart=React.createElement(ResponsiveContainer,{width:'100%',height:'100%',onResize:()=>{},children:line});
  const config={type:'line',data,series:[{key:'value'}]};
  const render=()=>renderToStaticMarkup(React.createElement(Plot,{config},chart));
  const measuring=render();
