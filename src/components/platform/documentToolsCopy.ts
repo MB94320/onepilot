@@ -408,6 +408,16 @@ function buildModes(seed: CopySeed): DocumentToolsCopy["modes"] {
   })) as DocumentToolsCopy["modes"];
 }
 
+export function getDocumentVersionRecoveryCopy(language:LanguageCode){
+ return language==='EN'?{
+  orphan:'Version link has no accessible record',orphanDescription:'Open a record in the catalogue before selecting its version history.',
+  clearAddress:'Clear version link',history:'Back to version history',selected:'Selected version details',
+ }:{
+  orphan:'Lien de version sans fiche accessible',orphanDescription:'Ouvrez une fiche dans le catalogue avant de sélectionner une version de son historique.',
+  clearAddress:'Retirer le lien de version',history:'Retour à l’historique des versions',selected:'Détail de la version sélectionnée',
+ };
+}
+
 export function getDocumentToolsCopy(language: LanguageCode): DocumentToolsCopy {
   const seed = seeds[resolveDocumentToolsLanguage(language)];
   return {

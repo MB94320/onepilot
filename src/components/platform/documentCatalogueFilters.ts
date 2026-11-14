@@ -3,6 +3,11 @@ import {normalizeSearch} from '../../lib/p6-ui/search.ts';
 import {measuredAssistantSuccessRate} from './documentToolsCopy.ts';
 
 export const documentReviewScopeDefaults={ged_review_q:'',ged_review_status:''};
+export const documentVersionScopeDefaults={ged_version:'',ged_compare_version:''};
+
+export function documentVersionAddressPresent(search:Pick<URLSearchParams,'has'>){
+ return Object.keys(documentVersionScopeDefaults).some(key=>search.has(key));
+}
 
 export function documentReviewQueueScope(rows:readonly DocumentReviewEntry[],search:string,status:string){
  const statusFilter=documentReviewStatuses.find(value=>value===status)??'';
