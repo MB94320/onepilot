@@ -1,11 +1,46 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import ts from 'typescript';
 import {BusinessLocalNavigation,localNavigationForPath} from '../../src/lib/business/navigation.ts';
 import {canonicalOrganizationWorkspace} from '../../src/lib/business/organizations.ts';
 import {commerceMetrics} from '../../src/lib/business/commerceMetrics.ts';
 import {renderTable} from '../golden-ui-convergence/render-data-table.ts';
+import {getThirdPartyWorkspaceCopy} from '../../src/components/commerce/thirdPartyWorkspaceCopy.ts';
+import {p6WorkflowLabel} from '../../src/lib/p6-ui/cellPresentation.ts';
+import {LANGUAGE_CHANGE_EVENT,LANGUAGE_STORAGE_KEY,type LanguageCode} from '../../src/config/translations.ts';
 const read=(path:string)=>readFileSync(new URL('../../'+path,import.meta.url),'utf8');
+const fallback=createRequire(import.meta.url);
+function loadSelectorModule(file:string,dependencies:Record<string,unknown>){
+ const javascript=ts.transpileModule(read(`src/components/p6/${file}`),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022},
+ }).outputText;
+ const exported:Record<string,unknown>={};
+ new Function('require','exports',javascript)((id:string)=>dependencies[id]??fallback(id),exported);
+ return exported;
+}
+function renderWorkflow(language:LanguageCode,label:string,items:{key:string;label:string}[],selected:string){
+ const locale=loadSelectorModule('p6SelectorLanguage.ts',{
+  react:{useSyncExternalStore:(_subscribe:unknown,snapshot:()=>LanguageCode)=>snapshot()},
+  '@/config/translations':{getStoredLanguage:()=>language,LANGUAGE_CHANGE_EVENT,LANGUAGE_STORAGE_KEY},
+ });
+ const {P6WorkflowSelector}=loadSelectorModule('P6LocalSectionSelect.tsx',{
+  './p6SelectorLanguage':locale,
+  './P6FormDraftContext':{P6FormDraftContext:React.createContext(null)},
+  './P6Primitives':{P6Button:'button'},
+  '@/components/golden/GoldenPage':{goldenDatasetSelectClassName:'golden-select',goldenPanelClassName:'golden-panel'},
+  '@/lib/p6-ui/cellPresentation':{p6WorkflowLabel},
+ });
+ const html=renderToStaticMarkup(React.createElement(P6WorkflowSelector as React.ComponentType<Record<string,unknown>>,{
+  label,items,value:selected,onChange:()=>{},
+ }));
+ assert.match(html,/<select[^>]+aria-label=/);
+ assert.match(html,new RegExp(`<option value="${selected}" selected="">`));
+ return {html,options:[...html.matchAll(/<option value="([^"]+)"(?: selected="")?>([^<]+)<\/option>/g)].map(([,key,name])=>[key,name])};
+}
 test('P6 row menus remain actionable above Golden drawers without changing legacy layering',()=>{const menu=read('src/components/ui/ActionMenu.tsx');assert.match(menu,/menuLayer = 400/);assert.match(menu,/zIndex: menuLayer/);assert.match(read('src/components/p6/P6Primitives.tsx'),/menuLayer=\{600\}/);});
 test('commercial status filters localize presentation without translating stored values',()=>{
  const register=read('src/components/p6/P6CommercialDocuments.tsx');
@@ -20,19 +55,52 @@ test('redirected canonical documents retain their local navigation and breadcrum
  assert.equal(localNavigationForPath('/commerce/workflow','commerce')?.label,'Opportunités & AVV');
  assert.match(read('src/app/[orgId]/(protected)/commerce/workflow/page.tsx'),/key=\{`\$\{search.section/);
 });
-test('organization surface has exactly two related-object tabs and shared table views',()=>{const s=read('src/components/commerce/ThirdPartiesWorkspace.tsx');assert.doesNotMatch(s,/PageModeTabs|mainTab|FoundationTable|FilterBlock/);assert.match(s,/P6DataTable/);assert.match(s,/label:"Organisations"/);assert.match(s,/label:"Contacts"/);assert.match(s,/P6OverflowList/);assert.match(s,/P6Drawer/);});
+test('organization surface has exactly two related-object options and shared table views in FR and EN',()=>{
+ const route=read('src/app/[orgId]/(protected)/commerce/tiers/page.tsx');
+ const page=read('src/components/commerce/ThirdPartiesPage.tsx');
+ const workspace=read('src/components/commerce/ThirdPartiesWorkspace.tsx');
+ assert.match(route,/<ThirdPartiesPage\b/);
+ assert.match(page,/<ThirdPartiesWorkspace\b/);
+ assert.doesNotMatch(workspace,/PageModeTabs|mainTab|FoundationTable|FilterBlock/);
+ assert.match(workspace,/<P6WorkflowSelector label=\{copy\.workflow\}[^>]+value=\{entityTab\} onChange=\{setEntityTab\} items=\{\[\{key:'organizations',label:copy\.organizations\},\{key:'contacts',label:copy\.contacts\}\]\}/);
+ for(const key of ['organizations','contacts'])assert.match(workspace,new RegExp(`<P6DataTable contextKey="${key}"[^>]+renderCard=`));
+ assert.match(workspace,/P6OverflowList/);
+ assert.match(workspace,/P6Drawer/);
+ for(const [language,label,organization] of [['FR','Section du workflow','Organisations'],['EN','Workflow section','Organizations']] as const){
+  const copy=getThirdPartyWorkspaceCopy(language==='EN');
+  const items=[{key:'organizations',label:copy.organizations},{key:'contacts',label:copy.contacts}];
+  for(const selected of ['organizations','contacts']){
+   const rendered=renderWorkflow(language,copy.workflow,items,selected);
+   assert.ok(rendered.html.includes(`aria-label="${label}"`));
+   assert.deepEqual(rendered.options,[['organizations',organization],['contacts','Contacts']]);
+  }
+ }
+});
 test('canonical identities link by UUID, never by equal names',()=>{const organizations=[{id:'a',legal_name:'Identical name',trade_name:null,roles:[],address:null,status:'active'},{id:'b',legal_name:'Identical name',trade_name:null,roles:[],address:null,status:'active'}];const result=canonicalOrganizationWorkspace(organizations,[{id:'c',external_organization_id:'a',display_name:'Synthetic contact',job_title:null,email:null,phone:null,status:'active'}]);assert.equal(result.contacts.length,1);assert.equal(result.contacts[0].externalOrganizationId,'a');assert.deepEqual(result.parties.map(p=>p.contactCount),[1,0]);assert.doesNotMatch(read('src/components/commerce/ThirdPartiesWorkspace.tsx'),/organizationName === party.name/);});
 test('canonical readers use actual roles/address/contact FK model, without a second registry',()=>{const s=read('src/components/commerce/ThirdPartiesPage.tsx');assert.match(s,/legal_name,trade_name,roles,address,status/);assert.match(s,/external_organization_id,display_name,job_title/);assert.doesNotMatch(s,/from.*external_organization_roles|from.*contact_external_organization_links/);});
 test('module navigation collapses to a native select on smaller screens; destinations stay guarded',()=>{const s=read('src/components/layout/BusinessLocalNav.tsx');assert.match(s,/xl:hidden/);assert.match(s,/hidden flex-wrap gap-1 xl:flex/);assert.match(s,/ctx.allowedModules.includes/);assert.match(s,/links.some/);});
 test('Project keeps all planning views in the workflow and filters collapsed',()=>{
+ const route=read('src/app/[orgId]/(protected)/projects/gantt/page.tsx');
  const page=read('src/components/projects/ProjectManagementPage.tsx');
- assert.match(page,/mode === "gantt" && <P6WorkflowSelector label="Vue Projet" items=\{tabs\} value=\{tab\}/);
- for(const key of ['wbs','gantt','critical','alerts'])assert.match(page,new RegExp('key: "'+key+'"'));
+ assert.match(route,/<ProjectManagementPage [^>]+mode="gantt"/);
+ const heading=page.match(/mode === "gantt" && <P6WorkflowSelector label=\{english\?"([^"]+)":"([^"]+)"\} items=\{tabs\} value=\{tab\} onChange=\{setTab\}/);
+ assert.ok(heading);
+ const definitions=page.match(/const tabs:[\s\S]+?mode === "gantt"\s*\? \[([\s\S]+?)\]\s*:\s*mode === "actions"/)?.[1];
+ assert.ok(definitions);
+ const options=[...definitions.matchAll(/key: "([^"]+)",\s+label: (?:english\?"([^"]+)":)?"([^"]+)"/g)];
+ assert.deepEqual(options.map(([,key])=>key),['wbs','gantt','critical','alerts']);
+ for(const [language,index,label,critical,alerts] of [['FR',2,'Vue Projet','Chemin critique','Alertes'],['EN',1,'Planning view','Critical path','Alerts']] as const){
+  const items=options.map(([,key,english,french])=>({key,label:language==='EN'&&english?english:french}));
+  const rendered=renderWorkflow(language,heading[index],items,'gantt');
+  assert.ok(rendered.html.includes(`aria-label="${label}"`));
+  assert.deepEqual(rendered.options,[['wbs','WBS'],['gantt','Gantt'],['critical',critical],['alerts',alerts]]);
+ }
  assert.match(page,/scope: <Filters/);
  assert.match(page,/function Filters\([\s\S]*?<GoldenFilterBlock/);
  const golden=read('src/components/golden/GoldenPage.tsx');
  assert.match(golden,/function GoldenFilterPanel\(\{[^\n]*defaultOpen = false/);
  assert.match(golden,/function GoldenFilterBlock\([\s\S]*?<GoldenFilterPanel/);
+ assert.match(read('src/app/[orgId]/(protected)/projects/[id]/page.tsx'),/<ProjectDetailPage\b/);
  const detail=read('src/components/projects/ProjectDetailPage.tsx');
  assert.match(detail,/P6WorkflowSelector label="Section du workflow"/);
  assert.match(detail,/"Exécution"/);
