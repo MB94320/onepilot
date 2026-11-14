@@ -94,7 +94,7 @@ type ExpenseDraft = { id?: string; billable_to_client: boolean } & Record<
 >;
 const emptyProjects: FinanceProject[] = [];
 type Tab = "pilotage" | "analyses" | "alerts";
-const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_record:"",finance_cash_check:"",finance_report_origin:"",finance_report_project:""};
+const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_search:"",finance_alert:"",finance_record:"",finance_cash_check:"",finance_report_origin:"",finance_report_project:""};
 const collectionAlerts = ['outstanding','overdue','undated','followup','promise','reconcile'] as const;
 export type FinanceOperationsMode = FinanceAuthorityScope;
 type ExpenseLine = { editorKey: string; id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
@@ -231,7 +231,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const tab:Tab=workspace.finance_view==="analyses"||workspace.finance_view==="alerts"?workspace.finance_view:"pilotage";
   const collectionAlert=(collectionMode||isBilling)&&tab==='pilotage'?readFinanceReceivableAlert(workspace.finance_alert):null;
   const view:"cards"|"table"=workspace.finance_layout==="cards"?"cards":"table";
-  const [search, setSearch] = useState("");
+  const [localSearch, setLocalSearch] = useState("");
+  const search=localizedRegister?workspace.finance_search:localSearch;
+  const setSearch=(value:string)=>localizedRegister?setWorkspace({finance_search:value}):setLocalSearch(value);
   const searchParams = useSearchParams();
   const requestedProject = readFinanceProjectScope(searchParams);
   const requestedInvoice = collectionMode||mode==='cash'||mode==='billing'||mode==='margins' ? readFinanceInvoiceScope(searchParams) : null;
@@ -418,7 +420,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const monthly = financeSummary.months.map(row => ({...row, month: localizedRegister?collectionMonth(row.key+"-01"):month(row.key + "-01")}));
   const filtersActive = Boolean(search || requestedInvoice || projectFilter || yearFilter || statusFilter || Object.values(columnFilters).some((values) => values.length));
 
-  function resetFilters() { setSearch(""); setWorkspace({finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_report_origin:"",finance_report_project:""}); setStatusFilter(""); setColumnFilters({}); }
+  function resetFilters() { setLocalSearch(""); setWorkspace({finance_search:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_report_origin:"",finance_report_project:""}); setStatusFilter(""); setColumnFilters({}); }
   function editFinance(row?: FinancialPeriod) {
     if(!canWrite)return;
     const project = row ? projectMap.get(row.project_id) : focusedProject ?? projects[0];
