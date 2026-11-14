@@ -972,7 +972,7 @@ export default function ProjectDetailPage({
   const [requestedRequirementId,setRequestedRequirementId]=useState('');
   const [mutationError, setMutationError] = useState("");
   const [skillsEditing, setSkillsEditing] = useState(false);
-  const [deliverableCreating,setDeliverableCreating] = useState(false);
+  const [deliverableCreating,setDeliverableCreating] = useState<{taskId?:string;milestoneId?:string}|null>(null);
   const [entityEditing, setEntityEditing] = useState<{ table: ProjectEditableTable; row: AnyRow } | null>(null);
   const {skillChapter,skillSubchapter,skillResource,skillLevel,skillImportance}=context;
   const scopeSearch=context.search,scopeStatus=context.status,scopeStart=context.from,scopeEnd=context.to;
@@ -1085,15 +1085,35 @@ export default function ProjectDetailPage({
   const milestoneDeliverables=planningMilestone&&canReadPlanningDeliverables?projectMilestoneDeliverables(data.organization.id,id,String(planningMilestone.id),data.deliverables):[];
   const scopedDeliverables = data.deliverables.filter(matchesScope);
   const deliverableSelection=readProjectDeliverableSelection(searchParams);
-  const projectDeliverableRequested=(tab==='quality'||tab==='cockpit')&&deliverableSelection.requested;
-  const projectDeliverable=projectDeliverableRequested?resolveProjectDeliverable<AnyRow>(data.organization.id,id,deliverableSelection.id,scopedDeliverables):null;
+  const projectDeliverableRequested=(tab==='quality'||tab==='cockpit'||tab==='planning'||tab==='architecture')&&deliverableSelection.requested;
+  const fromPlanning=tab==='planning'||tab==='architecture';
+  const deliveryRegister=fromPlanning?data.deliverables:scopedDeliverables;
+  const selectedDeliverable=projectDeliverableRequested?resolveProjectDeliverable<AnyRow>(data.organization.id,id,deliverableSelection.id,deliveryRegister):null;
+  const projectDeliverable=selectedDeliverable&&(!fromPlanning||
+    (planningTask&&selectedDeliverable.task_id===planningTask.id)||(planningMilestone&&selectedDeliverable.milestone_id===planningMilestone.id))?selectedDeliverable:null;
+  const canCreatePlanningDeliverable=canManage&&(tab==='planning'||tab==='architecture');
+  const planningChoices=(rows:AnyRow[])=>rows.flatMap(row=>{
+    const choiceId=projectPlanningTaskId(row.id);
+    if(!choiceId||row.organization_id!==data.organization.id||row.project_id!==id||row.archived_at)return [];
+    return [{id:choiceId,name:String(row.name||row.code||choiceId),
+      due_date:typeof row.due_date==='string'?row.due_date:null,
+      planned_date:typeof row.planned_date==='string'?row.planned_date:null,
+      forecast_date:typeof row.forecast_date==='string'?row.forecast_date:null,
+      assignee_employee_id:projectPlanningTaskId(row.assignee_employee_id),
+    }];
+  });
+  const createdDeliverable=(recordId:string)=>{
+    if(!projectPlanningTaskId(recordId))return;
+    replaceContext({view:tab,...clearProjectQualitySelection,projectDeliverable:recordId});
+    void query.refetch();
+  };
   const closeProjectDeliverable=()=>replaceContext({projectDeliverable:''});
   const openProjectDeliverable=(row:AnyRow,view:'quality'|'cockpit'='quality')=>{
     const recordId=projectPlanningTaskId(row.id);
     if(!recordId||!resolveProjectDeliverable<AnyRow>(data.organization.id,id,recordId,scopedDeliverables))return false as const;
     replaceContext({view,...clearProjectQualitySelection,projectDeliverable:recordId});
   };
-  const qualityDeliverableHref=projectDeliverable&&canReadPlanningDeliverables?projectDeliverableQualityHref(orgId,projectDeliverable,searchParams,tab==='cockpit'?'cockpit':'quality'):null;
+  const qualityDeliverableHref=projectDeliverable&&canReadPlanningDeliverables?projectDeliverableQualityHref(orgId,projectDeliverable,searchParams,tab==='cockpit'||tab==='planning'||tab==='architecture'?tab:'quality'):null;
   const scopedRisks = data.risks.filter(matchesScope);
   const riskCell=context.riskMatrixCell;
   const riskRegisterRows=riskCell?scopedRisks.filter((row:AnyRow)=>projectRiskMatchesMatrixCell(row,riskCell)):scopedRisks;
@@ -1350,7 +1370,7 @@ export default function ProjectDetailPage({
     void query.refetch();
   }
   const hasOpenForm = skillsEditing || qualityRecordRequested || projectDeliverableRequested || planningTaskRequested || planningMilestoneRequested || Boolean(canManage && (
-    entityEditing || satisfactionEditing || taskEditing || (tab === "quality" && deliverableCreating)
+    entityEditing || satisfactionEditing || taskEditing || deliverableCreating
   ));
   return (
     <ProjectCapabilityContext.Provider value={{ canExport }}><ProjectPdfScopeContext.Provider value={setPdfScopes}>
@@ -1397,8 +1417,8 @@ export default function ProjectDetailPage({
            )}
         />,
         form: hasOpenForm && <>
-          {planningTaskRequested&&!taskEditing&&<P6Drawer title={planningTask?String(planningTask.name):(english?'Task details':'Détail de la tâche')} subtitle={planningTask?String(planningTask.code??planningTask.wbs_code??''):undefined} onClose={closePlanningTask} size="large"
-            actions={planningTask&&canManage&&<P6Button onClick={()=>setTaskEditing(planningTask)}>{english?'Edit task':'Modifier la tâche'}</P6Button>}>
+          {planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&<P6Drawer title={planningTask?String(planningTask.name):(english?'Task details':'Détail de la tâche')} subtitle={planningTask?String(planningTask.code??planningTask.wbs_code??''):undefined} onClose={closePlanningTask} size="large"
+            actions={planningTask&&canManage&&<><P6Button onClick={()=>setTaskEditing(planningTask)}>{english?'Edit task':'Modifier la tâche'}</P6Button>{canCreatePlanningDeliverable&&!planningTask.archived_at&&<P6Button onClick={()=>setDeliverableCreating({taskId:String(planningTask.id)})}>{english?'Create linked deliverable':'Créer un livrable lié'}</P6Button>}</>}>
             {planningTask?<div className="space-y-3"><P6PropertyGrid columns={2} items={[
               {label:english?'Start':'Début',value:formatP6Date(planningTask.start_date??planningTask.planned_start_date,{locale:english?'en':'fr'})},
               {label:english?'Due date':'Échéance',value:formatP6Date(planningTask.due_date??planningTask.end_date??planningTask.planned_end_date,{locale:english?'en':'fr'})},
@@ -1417,8 +1437,9 @@ export default function ProjectDetailPage({
               title={english?'Task unavailable':'Tâche indisponible'} description={english?'The requested task is unavailable in the current project scope.':'La tâche demandée est indisponible dans le périmètre actuel du projet.'}
               action={<P6Button onClick={closePlanningTask}>{taskView==='architecture'?(english?'Back to WBS':'Revenir à la WBS'):(english?'Back to planning':'Revenir au planning')}</P6Button>}/>}
           </P6Drawer>}
-          {planningMilestoneRequested&&!entityEditing&&(planningMilestone?<ProjectTimelineMilestoneDrawer row={planningMilestone} onClose={closePlanningMilestone}
+          {planningMilestoneRequested&&!entityEditing&&!deliverableCreating&&!projectDeliverableRequested&&(planningMilestone?<ProjectTimelineMilestoneDrawer row={planningMilestone} onClose={closePlanningMilestone}
             onEdit={canManage?()=>setEntityEditing({table:'project_milestones',row:planningMilestone}):undefined} backLabel={english?'Back to planning':'Revenir au planning'}>
+            {canCreatePlanningDeliverable&&!planningMilestone.archived_at&&<P6Button onClick={()=>setDeliverableCreating({milestoneId:String(planningMilestone.id)})}>{english?'Create linked deliverable':'Créer un livrable lié'}</P6Button>}
             {canReadPlanningDeliverables&&<P6SectionCard title={english?'Linked deliverables':'Livrables liés'}>
               {milestoneDeliverables.length?<ul className="flex flex-wrap gap-2">{milestoneDeliverables.map(deliverable=>{
                 const href=projectMilestoneDeliverableHref(orgId,deliverable,searchParams);
@@ -1432,8 +1453,8 @@ export default function ProjectDetailPage({
             ?<ProjectDeliverableReadDrawer row={projectDeliverable} onClose={closeProjectDeliverable} qualityHref={qualityDeliverableHref}
               onEdit={canManage?()=>setEntityEditing({table:'project_deliverables',row:projectDeliverable}):undefined}/>
             :<P6Drawer title={english?'Deliverable details':'Fiche livrable'} onClose={closeProjectDeliverable}>
-              <P6EmptyState title={english?'Deliverable unavailable':'Livrable indisponible'} description={english?'The requested deliverable is unavailable in the current project scope.':'Le livrable demandé est indisponible dans le périmètre actuel du projet.'}
-                action={<P6Button onClick={closeProjectDeliverable}>{english?'Back to deliverables':'Retour aux livrables'}</P6Button>}/>
+              {query.isFetching?<p role="status">{english?'Reading the deliverable…':'Lecture du livrable…'}</p>:<P6EmptyState title={english?'Deliverable unavailable':'Livrable indisponible'} description={english?'The requested deliverable is unavailable in the current project scope.':'Le livrable demandé est indisponible dans le périmètre actuel du projet.'}
+                action={<P6Button onClick={closeProjectDeliverable}>{fromPlanning?(english?'Back to the planning record':'Retour à l’objet du planning'):(english?'Back to deliverables':'Retour aux livrables')}</P6Button>}/>}
             </P6Drawer>)}
           {qualityViewing&&<CanonicalQualityRecordForm key={`view-${context.qualityTable}-${String(qualityViewing.id)}`} initialMode="view" table={context.qualityTable as QualityRecordTable} row={qualityViewing} orgId={orgId} projectId={id} selectedActionId={context.qualityAction} onSelectedActionIdChange={setQualityAction} onClose={closeQualityRecord} onSaved={()=>void query.refetch()}/>}
           {qualityRecordRequested&&!qualityViewing&&<P6EmptyState title={english?'Quality record unavailable':'Objet Qualité non accessible'} description={english?'The requested record is unavailable in the current Project and Quality scope.':'La fiche demandée est indisponible dans le périmètre Projet et Qualité courant.'} action={<P6Button onClick={closeQualityRecord}>{english?'Back to the Quality register':'Retour au registre Qualité'}</P6Button>}/>}
@@ -1461,7 +1482,7 @@ export default function ProjectDetailPage({
               onSaved={() => void query.refetch()}
             />
           )}
-          {tab === "quality" && canManage && deliverableCreating && <ProjectDeliverableCreateForm orgId={data.organization.id} projectId={id} tasks={data.tasks} milestones={data.milestones} people={[...data.employeeMap.values()].map((person:AnyRow)=>({id:String(person.id),name:employeeName(person)}))} onClose={()=>setDeliverableCreating(false)} onSaved={()=>void query.refetch()}/>}
+          {(tab==='quality'||canCreatePlanningDeliverable)&&canManage&&deliverableCreating&&<ProjectDeliverableCreateForm orgId={data.organization.id} projectId={id} initialTaskId={deliverableCreating.taskId} initialMilestoneId={deliverableCreating.milestoneId} canSave={canManage} tasks={planningChoices(data.tasks)} milestones={planningChoices(data.milestones)} people={[...data.employeeMap.values()].map((person:AnyRow)=>({id:String(person.id),name:employeeName(person)}))} onClose={()=>setDeliverableCreating(null)} onSaved={createdDeliverable}/>}
         </>,
         kpis: <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <P6KpiCard
@@ -2054,7 +2075,7 @@ export default function ProjectDetailPage({
             <ProjectTable
               title="Livrables et critères d’acceptation"
               onView={openProjectDeliverable}
-              right={canManage?<P6Button onClick={()=>setDeliverableCreating(true)}>Créer un livrable</P6Button>:undefined}
+              right={canManage?<P6Button onClick={()=>setDeliverableCreating({})}>Créer un livrable</P6Button>:undefined}
               onEdit={canManage ? row=>setEntityEditing({table:"project_deliverables",row}) : undefined}
               onArchive={canArchive ? row=>void archiveEntity("project_deliverables",row,true) : undefined}
               onRestore={canArchive ? row=>void archiveEntity("project_deliverables",row,false) : undefined}

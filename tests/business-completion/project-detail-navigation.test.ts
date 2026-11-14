@@ -44,7 +44,7 @@ test('Project 360 assigns the active workflow and existing editors to Golden she
  for (const name of ['CanonicalQualityRecordForm', 'ProjectEntityForm', 'SatisfactionForm', 'ProjectTaskEditDrawer', 'ProjectSkillRequirementsForm', 'ProjectDeliverableCreateForm']) {
   assert.ok(form.includes('<' + name), name + ' must render through the form slot');
  }
- assert.match(form, /tab === "quality" && canManage && deliverableCreating/);
+ assert.match(form, /\(tab==='quality'\|\|canCreatePlanningDeliverable\)&&canManage&&deliverableCreating/);
  assert.match(form, /canSave=\{canManage\}/);
 });
 
@@ -78,8 +78,8 @@ test('Project 360 opens a scoped Gantt task in READ and restores planning on clo
  const gantt=readFileSync('src/components/projects/ProjectGanttBoard.tsx','utf8');
  assert.match(detail,/scopedTasks\.find\(\(task:AnyRow\)=>projectPlanningTaskId\(task.id\)===planningTaskId\)/);
  assert.match(detail,/onViewTask=\{openPlanningTask\}\s+onEditTask=\{canManage \? setTaskEditing : undefined\}/);
- assert.match(detail,/actions=\{planningTask&&canManage&&<P6Button/);
- assert.match(detail,/planningTaskRequested&&!taskEditing&&<P6Drawer/);
+ assert.match(detail,/actions=\{planningTask&&canManage&&<><P6Button/);
+ assert.match(detail,/planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&<P6Drawer/);
  assert.match(detail,/canManage && taskEditing && \(\s*<ProjectTaskEditDrawer/);
  assert.match(detail,/onClose=\{\(\) => setTaskEditing\(null\)\}/);
  assert.match(detail,/Task unavailable/);
@@ -133,7 +133,7 @@ test('Project Planning opens the selected milestone, restores it after F5 and re
  assert.deepEqual(readProjectPlanningMilestone(params),{requested:true,id:null});
  const page=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
  assert.match(page,/scopedMilestones\.find\(\(row:AnyRow\)=>projectPlanningTaskId\(row\.id\)===milestoneSelection\.id\)/);
- assert.match(page,/planningMilestoneRequested&&!entityEditing&&\(planningMilestone\?<ProjectTimelineMilestoneDrawer/);
+ assert.match(page,/planningMilestoneRequested&&!entityEditing&&!deliverableCreating&&!projectDeliverableRequested&&\(planningMilestone\?<ProjectTimelineMilestoneDrawer/);
  assert.match(page,/onEdit=\{canManage\?\(\)=>setEntityEditing\(\{table:'project_milestones',row:planningMilestone\}\):undefined\}/);
  assert.match(page,/onView=\{row=>row\.sourceTable==='project_milestones'\?openPlanningMilestone\(row\):openProjectDeliverable\(row,'cockpit'\)\}/);
  assert.match(page,/if\(!onView\|\|onView\(row\)===false\)setSelected\(row\)/);

@@ -62,14 +62,21 @@ export function resolveProjectDeliverable<T extends ProjectPlanningDeliverable>(
  return found.length===1?found[0]:null;
 }
 
-export function projectDeliverableQualityHref(orgId:string,row:ProjectPlanningDeliverable,origin?:SearchContext,view:'quality'|'cockpit'='quality'){
+export function projectDeliverableQualityHref(orgId:string,row:ProjectPlanningDeliverable,origin?:SearchContext,view:'quality'|'cockpit'|ProjectTaskView='quality'){
  const projectId=projectPlanningTaskId(row.project_id),recordId=projectPlanningTaskId(row.id);
  if(!orgId||!projectId||!recordId||row.archived_at)return null;
  const query=new URLSearchParams({view:'pilotage',projectId,recordId});
  if(origin){
   query.set('sourceProjectDeliverable',recordId);
-  const scope=projectPlanningReturnQuery(origin);
-  if(view==='cockpit')scope.set('view',view);
+  const planning=view==='planning'||view==='architecture';
+  const scope=projectPlanningReturnQuery(origin,planning?view:undefined);
+  if(view!=='quality')scope.set('view',view);
+  if(planning){
+   const task=projectPlanningTaskId(singleTaskSourceValue(origin,'planningTask'));
+   const milestone=projectPlanningTaskId(singleTaskSourceValue(origin,'planningMilestone'));
+   if(task&&task===projectPlanningTaskId(row.task_id))scope.set('planningTask',task);
+   if(view==='planning'&&milestone&&milestone===projectPlanningTaskId(row.milestone_id))scope.set('planningMilestone',milestone);
+  }
   const encoded=scope.toString();
   if(encoded&&encoded.length<=1800)query.set('sourceProjectDeliverableScope',encoded);
  }
@@ -88,8 +95,16 @@ export function projectDeliverableReturnHref(orgId:string,organizationId:string,
  const scope=singleTaskSourceValue(origin,'sourceProjectDeliverableScope');
  if(scope&&scope.length<=1800){
   const params=new URLSearchParams(scope);
-  if(singleTaskSourceValue(params,'view')==='cockpit')query.set('view','cockpit');
-  for(const [key,value] of projectPlanningReturnQuery(params))query.set(key,value);
+  const view=singleTaskSourceValue(params,'view');
+  const task=projectPlanningTaskId(singleTaskSourceValue(params,'planningTask'));
+  const milestone=projectPlanningTaskId(singleTaskSourceValue(params,'planningMilestone'));
+  const sameTask=task&&task===projectPlanningTaskId(record.task_id);
+  const sameMilestone=view==='planning'&&milestone&&milestone===projectPlanningTaskId(record.milestone_id);
+  const planning=(view==='planning'||view==='architecture')&&(sameTask||sameMilestone)?view:undefined;
+  if(view==='cockpit'||planning)query.set('view',planning??'cockpit');
+  if(planning&&sameTask)query.set('planningTask',task);
+  if(planning&&sameMilestone)query.set('planningMilestone',milestone);
+  for(const [key,value] of projectPlanningReturnQuery(params,planning))query.set(key,value);
  }
  return `/${encodeURIComponent(orgId)}/projects/${projectId}?${query}`;
 }

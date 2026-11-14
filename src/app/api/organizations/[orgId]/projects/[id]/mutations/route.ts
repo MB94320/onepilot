@@ -35,12 +35,17 @@ export async function POST(request:Request,{params}:{params:Promise<{orgId:strin
   if(project.error||!project.data)return responseError('PROJECT_NOT_FOUND',404);
   if((project.data.start_date&&String(input.patch.planned_date)<project.data.start_date)||(project.data.end_date&&String(input.patch.planned_date)>project.data.end_date))return responseError('PLANNING_DATE_OUTSIDE_PROJECT',400);
   if(input.patch.owner_employee_id){const owner=await db.from('hr_employees').select('id').eq('id',String(input.patch.owner_employee_id)).eq('organization_id',access.organizationId).eq('is_active',true).maybeSingle();if(owner.error||!owner.data)return responseError('PLANNING_OWNER_SCOPE_MISMATCH',400);}
-  for(const [field,tableName] of [['task_id','project_tasks'],['milestone_id','project_milestones']] as const){if(input.patch[field]){const linked=await db.from(tableName).select('id').eq('id',String(input.patch[field])).eq('organization_id',access.organizationId).eq('project_id',id).maybeSingle();if(linked.error||!linked.data)return responseError('PLANNING_REFERENCE_SCOPE_MISMATCH',400);}}
+  for(const [field,tableName] of [['task_id','project_tasks'],['milestone_id','project_milestones']] as const){if(input.patch[field]){const linked=await db.from(tableName).select('id').eq('id',String(input.patch[field])).eq('organization_id',access.organizationId).eq('project_id',id).is('archived_at',null).maybeSingle();if(linked.error||!linked.data)return responseError('PLANNING_REFERENCE_SCOPE_MISMATCH',400);}}
   const table=db.from(input.table as never) as DynamicQuery;
   const existing=await table.select('*').eq('id',input.recordId).eq('organization_id',access.organizationId).eq('project_id',id).maybeSingle();
   if(existing.error)return responseError('PLANNING_LOOKUP_FAILED',503);
-  if(existing.data){if(Object.entries(input.patch).every(([key,value])=>existing.data[key]===value))return NextResponse.json({ok:true,recordId:input.recordId});return responseError('PLANNING_IDEMPOTENCY_CONFLICT',409);}
+  if(existing.data){if(Object.entries(input.patch).every(([key,value])=>existing.data[key]===value))return NextResponse.json({ok:true,recordId:input.recordId},{headers:{'Cache-Control':'private, no-store'}});return responseError('PLANNING_IDEMPOTENCY_CONFLICT',409);}
   const result=await table.insert({...input.patch,id:input.recordId,organization_id:access.organizationId,project_id:id,status:'planned'}).select('id').single();
+  if(result.error?.code==='23505'){
+   const retry=await table.select('*').eq('id',input.recordId).eq('organization_id',access.organizationId).eq('project_id',id).maybeSingle();
+   if(!retry.error&&retry.data&&Object.entries(input.patch).every(([key,value])=>retry.data[key]===value))return NextResponse.json({ok:true,recordId:input.recordId},{headers:{'Cache-Control':'private, no-store'}});
+   return responseError('PLANNING_IDEMPOTENCY_CONFLICT',409);
+  }
   if(result.error)return responseError('PLANNING_CREATE_DENIED',403);
   return NextResponse.json({ok:true,recordId:result.data.id},{headers:{'Cache-Control':'private, no-store'}});
  }catch(error){if(error instanceof OrganizationAuthorizationError)return responseError(error.code,error.status);return responseError(error instanceof Error&&/^(INVALID_PLANNING_|ACCEPTANCE_CRITERIA_REQUIRED)/.test(error.message)?error.message:'PLANNING_CREATE_DENIED',400);}

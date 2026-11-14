@@ -1,32 +1,68 @@
 'use client';
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {createClient} from '@/lib/supabase/client';
 import {P6Drawer} from '@/components/p6/P6Primitives';
 import {P6BusinessForm} from '@/components/p6/P6BusinessForm';
 import {P6SearchableSelect} from '@/components/p6/P6SearchableSelect';
 import {P6DateInput} from '@/components/p6/P6DateInput';
+import {useP6CanonicalDirtyGuard} from '@/components/p6/useP6DirtyGuard';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {goldenInputClassName} from '@/components/golden/GoldenPage';
-import {createPlanningRecord,parsePlanningRecord} from '@/lib/projects/planningRecord';
+import {createPlanningRecord,PlanningRecordError,parsePlanningRecord,planningDeliverableDraft,planningDeliverableDraftIssue,planningRecordError,type PlanningDeliverableChoice,type PlanningDeliverableDraft} from '@/lib/projects/planningRecord';
 import {projectFieldOptions} from '@/lib/projects/projectFieldReferences';
-type Choice={id:string;name:string};
-export function ProjectDeliverableCreateForm({orgId,projectId,tasks,milestones,people,onClose,onSaved}:{orgId:string;projectId:string;tasks:(Choice&{due_date?:string;assignee_employee_id?:string})[];milestones:Choice[];people:Choice[];onClose:()=>void;onSaved:()=>void}){
- const [id]=useState(()=>crypto.randomUUID());const [code,setCode]=useState('');
- const initialDraft={name:'',description:'',planned_date:'',task_id:'',milestone_id:'',owner_employee_id:'',acceptance_criteria:'',deliverable_type:'document'};
- const [draft,setDraft]=useState(initialDraft);const [initial]=useState(()=>JSON.stringify(initialDraft));
- const change=(patch:Partial<typeof draft>)=>setDraft(old=>({...old,...patch}));
+
+const enTypes:Record<string,string>={document:'Document',report:'Report',software:'Software',hardware:'Hardware',service:'Service',other:'Other'};
+
+export function ProjectDeliverableCreateForm({orgId,projectId,tasks,milestones,people,initialTaskId,initialMilestoneId,canSave=true,onClose,onSaved}:{
+ orgId:string;projectId:string;tasks:PlanningDeliverableChoice[];milestones:PlanningDeliverableChoice[];people:PlanningDeliverableChoice[];
+ initialTaskId?:string;initialMilestoneId?:string;canSave?:boolean;onClose:()=>void;onSaved:(id:string)=>void;
+}){
+ const english=useP6SelectorLanguage()==='EN';
+ const text=(fr:string,en:string)=>english?en:fr;
+ const [id]=useState(()=>crypto.randomUUID());
+ const code=useRef('');
+ const submissionInFlight=useRef(false);
+ const [initial]=useState(()=>planningDeliverableDraft(tasks,milestones,people,initialTaskId,initialMilestoneId));
+ const [draft,setDraft]=useState(initial);
+ const [saving,setSaving]=useState(false);
+ const dirty=JSON.stringify(draft)!==JSON.stringify(initial);
+ const {canDiscard,confirmation}=useP6CanonicalDirtyGuard(dirty,saving);
+ const change=(patch:Partial<PlanningDeliverableDraft>)=>setDraft(old=>({...old,...patch}));
+ const issue=planningDeliverableDraftIssue(draft,{tasks,milestones,people,initialTaskId,initialMilestoneId,canSave});
+ const issueLabel=issue?planningRecordError(issue,english):undefined;
  async function save(){
-  let reference=code;
-  if(!reference){const result=await createClient().rpc('next_project_code',{target_organization_id:orgId,target_year:new Date().getFullYear(),code_prefix:'DEL'});if(result.error||typeof result.data!=='string')throw Error('Référence de livrable indisponible.');reference=result.data;setCode(reference);}
-  await createPlanningRecord(orgId,projectId,parsePlanningRecord({table:'project_deliverables',recordId:id,patch:{...draft,code:reference,milestone_id:draft.milestone_id||null,owner_employee_id:draft.owner_employee_id||null}}));onSaved();onClose();
+  if(issue||submissionInFlight.current)return;
+  submissionInFlight.current=true;
+  setSaving(true);
+  try{
+   if(!code.current){
+    const result=await createClient().rpc('next_project_code',{target_organization_id:orgId,target_year:new Date().getFullYear(),code_prefix:'DEL'});
+    if(result.error||typeof result.data!=='string'||!result.data.trim())throw Error('PLANNING_REFERENCE_UNAVAILABLE');
+    code.current=result.data;
+   }
+   const record=await createPlanningRecord(orgId,projectId,parsePlanningRecord({table:'project_deliverables',recordId:id,
+    patch:{...draft,name:draft.name.trim(),code:code.current,milestone_id:draft.milestone_id||null,owner_employee_id:draft.owner_employee_id||null}}));
+   onSaved(record.recordId);
+   onClose();
+  }catch(error){
+   throw Error(planningRecordError(error instanceof PlanningRecordError?error.code:error instanceof Error?error.message:'PLANNING_CREATE_UNCONFIRMED',english));
+  }finally{submissionInFlight.current=false;setSaving(false);}
  }
- return <P6Drawer size="large" expandable title="Créer un livrable" subtitle="Planification ; les contrôles internes, l’envoi et l’acceptation restent des étapes distinctes" onClose={onClose}><P6BusinessForm dirty={JSON.stringify(draft)!==initial} valid={Boolean(draft.name.trim()&&draft.task_id&&draft.planned_date&&draft.acceptance_criteria.trim())} onCancel={onClose} onSave={save}>
-  <P6SearchableSelect label="Tâche source *" value={draft.task_id} options={[{value:'',label:'Choisir une tâche'},...tasks.map(t=>({value:t.id,label:t.name}))]} onChange={task_id=>{const task=tasks.find(t=>t.id===task_id);change({task_id,planned_date:task?.due_date??'',owner_employee_id:task?.assignee_employee_id??''});}}/>
-  <label className="block text-sm">Livrable *<input required value={draft.name} onChange={event=>change({name:event.target.value})} className={goldenInputClassName}/></label>
-  <P6SearchableSelect label="Type de livrable" value={draft.deliverable_type} options={projectFieldOptions('project_deliverables','deliverable_type')??[]} onChange={deliverable_type=>change({deliverable_type})}/>
+ return <P6Drawer size="large" expandable title={text('Créer un livrable','Create a deliverable')}
+  subtitle={text('Les contrôles internes, l’envoi et la décision client suivent leur propre circuit.','Internal controls, submission and the customer decision have their own workflow.')}
+  onClose={()=>void canDiscard().then(result=>{if(result)onClose();})}>
+  <P6BusinessForm dirty={dirty} valid={!issue} disabledReason={issueLabel} onCancel={onClose} onSave={save}>
+  <P6SearchableSelect label={text('Tâche source *','Source task *')} value={draft.task_id} disabled={Boolean(initialTaskId)||saving} options={[{value:'',label:text('Choisir une tâche','Select a task')},...tasks.map(t=>({value:t.id,label:t.name}))]} onChange={task_id=>{
+   const defaults=planningDeliverableDraft(tasks,milestones,people,task_id,draft.milestone_id);
+   change({task_id,planned_date:defaults.planned_date,owner_employee_id:defaults.owner_employee_id});
+  }}/>
+  <label className="block text-sm">{text('Livrable *','Deliverable *')}<input required maxLength={300} value={draft.name} onChange={event=>change({name:event.target.value})} className={goldenInputClassName}/></label>
+  <P6SearchableSelect label={text('Type de livrable','Deliverable type')} value={draft.deliverable_type} options={(projectFieldOptions('project_deliverables','deliverable_type')??[]).map(item=>({...item,label:english?enTypes[item.value]??item.value:item.label}))} onChange={deliverable_type=>change({deliverable_type})}/>
   <label className="block text-sm">Description<textarea value={draft.description} onChange={event=>change({description:event.target.value})} className={goldenInputClassName}/></label>
-  <P6SearchableSelect label="Responsable" value={draft.owner_employee_id} options={[{value:'',label:'Non renseigné'},...people.map(p=>({value:p.id,label:p.name}))]} onChange={owner_employee_id=>change({owner_employee_id})}/>
-  <label className="block text-sm">Date planifiée *<P6DateInput aria-label="Date planifiée du livrable" value={draft.planned_date} onValueChange={planned_date=>change({planned_date})}/></label>
-  <P6SearchableSelect label="Jalon lié" value={draft.milestone_id} options={[{value:'',label:'Aucun jalon lié'},...milestones.map(m=>({value:m.id,label:m.name}))]} onChange={milestone_id=>change({milestone_id})}/>
-  <label className="block text-sm">Critères d’acceptation *<textarea required rows={4} value={draft.acceptance_criteria} onChange={event=>change({acceptance_criteria:event.target.value})} className={goldenInputClassName}/></label>
- </P6BusinessForm></P6Drawer>;
+  <P6SearchableSelect label={text('Responsable','Owner')} value={draft.owner_employee_id} options={[{value:'',label:text('Non renseigné','Not provided')},...people.map(p=>({value:p.id,label:p.name}))]} onChange={owner_employee_id=>change({owner_employee_id})}/>
+  <label className="block text-sm">{text('Date planifiée *','Planned date *')}<P6DateInput aria-label={text('Date planifiée du livrable','Deliverable planned date')} value={draft.planned_date} onValueChange={planned_date=>change({planned_date})}/></label>
+  <P6SearchableSelect label={text('Jalon lié','Linked milestone')} value={draft.milestone_id} disabled={Boolean(initialMilestoneId)||saving} options={[{value:'',label:text('Aucun jalon lié','No linked milestone')},...milestones.map(m=>({value:m.id,label:m.name}))]} onChange={milestone_id=>change({milestone_id})}/>
+  <label className="block text-sm">{text('Critères d’acceptation *','Acceptance criteria *')}<textarea required rows={4} value={draft.acceptance_criteria} onChange={event=>change({acceptance_criteria:event.target.value})} className={goldenInputClassName}/></label>
+  </P6BusinessForm>{confirmation}
+ </P6Drawer>;
 }

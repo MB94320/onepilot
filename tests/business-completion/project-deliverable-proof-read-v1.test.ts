@@ -130,7 +130,7 @@ test('a cockpit delivery opens the canonical drawer and returns in the cockpit w
   assert.equal(new URL(untrusted,'http://localhost:3000').searchParams.get('view'),'quality');
  }
  const page=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
- assert.match(page,/projectDeliverableRequested=\(tab==='quality'\|\|tab==='cockpit'\)&&deliverableSelection.requested/);
+ assert.match(page,/projectDeliverableRequested=\(tab==='quality'\|\|tab==='cockpit'\|\|tab==='planning'\|\|tab==='architecture'\)&&deliverableSelection.requested/);
  assert.match(page,/title="Prochains jalons et livrables"\s+onView=\{row=>row.sourceTable==='project_milestones'\?openPlanningMilestone\(row\):openProjectDeliverable\(row,'cockpit'\)\}/);
- assert.match(page,/projectDeliverableQualityHref\(orgId,projectDeliverable,searchParams,tab==='cockpit'\?'cockpit':'quality'\)/);
+ assert.match(page,/projectDeliverableQualityHref\(orgId,projectDeliverable,searchParams,tab==='cockpit'\|\|tab==='planning'\|\|tab==='architecture'\?tab:'quality'\)/);
 });
