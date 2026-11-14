@@ -40,7 +40,7 @@ test('the mounted tenant users route reads the verified lot and restores its own
  assert.match(workspace,/context\.scope==="tenant"&&key==="users"\?"utilisateurs":key/);
  assert.match(workspace,/adminUserSelection\(model\.rows,userValues\)/);
  assert.match(workspace,/updateUsersWorkspace\(\{admin_user:row\?\.id\?\?"",\.\.\.adminUserDetailFilters\}\)/);
- assert.match(workspace,/const paginationSearch=isOrganizations\?adminOrganizationPaginationSearch\(search\):isPrivacy\?privacyPaginationSearch:search/);
+ assert.match(workspace,/const paginationSearch=.*:isOrganizations\?adminOrganizationPaginationSearch\(search\):isPrivacy\?privacyPaginationSearch:search/);
  assert.match(workspace,/adminServerPageHref\(sectionHref\(section\),paginationSearch,model\.page\+1\)/);
  assert.match(workspace,/isUsers&&userValues\.length>0&&!selectedUser/);
  assert.equal(adminUsersCopy.EN.unavailable,'User unavailable');
