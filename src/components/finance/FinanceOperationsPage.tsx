@@ -2,7 +2,7 @@
 
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {P6BusinessAlert} from "@/components/p6/P6BusinessAlert";
-import {confirmFinanceExpenseWrite, financeExpenseLineValues, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
+import {confirmFinanceExpenseWrite, financeExpenseLineValues, financeExpenseReconciliation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
 import {resourcePagedCollection, type ResourcePage} from "@/lib/hr/resourcePagedCollection";
 import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, readFinanceProjectScope, financePeriodSourceHref, financeCashReconciliation, readFinanceRecordRequest, readFinancePeriodOrigin, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodNetCash, financeCashOutflowNeedsReconciliation, financePeriodEconomics, financePeriodForecast} from "@/lib/business/financePeriods";
 import {formatP6Currency,formatP6Date,formatP6Month,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
@@ -45,6 +45,7 @@ import {financeMeasuredDraftPatch,financeMeasuredDraftValue,type FinancePeriodMe
 import {requestFinanceArtifactAuthority,type FinanceAuthorityScope} from '@/lib/finance/authorization';
 import {financeCollectionFollowUpSummary} from '@/lib/finance/collectionFollowUp';
 import {financeReceivableReconciliation,financeReceivableReconciliationSummary,financeReceivableRegisterAlertMatches,readFinanceReceivableAlert,type FinanceReceivableAlert} from '@/lib/finance/receivableReconciliation';
+import {getFinanceExpenseCopy} from '@/components/finance/financeExpenseCopy';
 
 type FinanceProject = Tables<"project_projects"> & { title?: string | null };
 type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
@@ -62,7 +63,7 @@ type ProjectedPeriod = FinancialPeriod & {
   etc: number | null;
   eac: number | null;
 };
-type ProjectedExpense = ExpenseReport & { projectCode: string; itemCount: number };
+type ProjectedExpense = ExpenseReport & { projectCode: string; itemCount: number; reconciliation: ReturnType<typeof financeExpenseReconciliation> };
 type RegisterRow = {
   id: string;
   project_id: string | null;
@@ -209,6 +210,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const billingCopy=getFinanceBillingCopy(collectionsLocale);
   const isCash=mode==='cash';
   const cashCopy=financeCashCopy[language==='EN'?'EN':'FR'];
+  const expenseCopy=getFinanceExpenseCopy(language==='EN'?'EN':'FR');
   const valuationCopy=financeValuationCopy[language==='EN'?'EN':'FR'];
   const localizedRegister=collectionMode||isCash||isBilling;
   const asOf=new Date().toISOString().slice(0,10);
@@ -302,7 +304,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     kind: "expense", id: row.id, project_id: row.project_id,
     displayCode: row.report_number, displayName: row.employee_name, displayDate: row.expense_month,
     displayStatus: expenseLabels[row.status] || row.status,
-    expense: { ...row, projectCode: projectMap.get(row.project_id ?? "")?.code || "Transverse", itemCount: itemMap.get(row.id)?.length || 0 },
+    expense: { ...row, projectCode: projectMap.get(row.project_id ?? "")?.code || "Transverse", itemCount: itemMap.get(row.id)?.length || 0,
+      reconciliation:financeExpenseReconciliation(row,itemMap.get(row.id) ?? []) },
   })), [data?.reports, itemMap, projectMap]);
   const sourceRows = mode === "expenses" ? expenses : periods;
   const matchesRequestedInvoice=(row:RegisterRow)=>!requestedInvoice||row.kind==='period'&&financeInvoiceScopeMatches(requestedInvoice,{
@@ -326,7 +329,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   });
 
   const columns: Array<{ key: string; label: string; value: (row: RegisterRow) => string | number }> = mode === "expenses" ? [
-    { key: "code", label: "N° note", value: row => row.expense?.report_number || "—" }, { key: "employee", label: "Ressource", value: row => row.expense?.employee_name || "—" }, { key: "period", label: "Mois", value: row => month(row.expense?.expense_month) }, { key: "project", label: "Projet", value: row => row.expense?.projectCode ?? "—" }, { key: "lines", label: "Dépenses", value: row => row.expense?.itemCount ?? "—" }, { key: "amount", label: "Total TTC", value: row => euro(row.expense?.total_amount) }, { key: "status", label: "Statut", value: row => row.displayStatus },
+    { key: "code", label: "N° note", value: row => row.expense?.report_number || "—" }, { key: "employee", label: "Ressource", value: row => row.expense?.employee_name || "—" }, { key: "period", label: "Mois", value: row => month(row.expense?.expense_month) }, { key: "project", label: "Projet", value: row => row.expense?.projectCode ?? "—" }, { key: "lines", label: "Dépenses", value: row => row.expense?.itemCount ?? "—" }, { key: "amount", label: "Total TTC", value: row => euro(row.expense?.total_amount) }, { key:"control",label:expenseCopy.control,value:row=>row.expense?expenseCopy.states[row.expense.reconciliation.state]:"—" }, { key: "status", label: "Statut", value: row => row.displayStatus },
   ] : mode === "collections" ? [
     { key: "project", label: collectionsCopy.columns.project, value: row => row.displayCode },
     { key: "invoice", label: collectionsCopy.columns.invoice, value: row => row.period?.invoice_reference || collectionsCopy.values.invoicePending },
@@ -381,6 +384,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     month: monthKey(row.expense.expense_month), status: txt(row.expense.status),
     total: row.expense.total_amount, reimbursable: row.expense.reimbursable_amount,
   }] : [])) : null;
+  const expenseReviewRows=mode==='expenses'?visible.filter(row=>row.kind==='expense'&&row.expense.reconciliation.state!=='reconciled'):[];
+  const expenseReconciliationSummary=mode==='expenses'?summarizeFinanceExpenseReconciliations(visible.flatMap(row=>row.kind==='expense'?[row.expense.reconciliation]:[])):null;
   const exportColumns: ExportColumn<RegisterRow>[] = columns.map((column) => ({ key: column.key, label: column.label, value: column.value }));
   const financeSummary = summarizeFinancePeriods(visible.flatMap(row => row.kind === "period" ? [row.period] : []),asOf);
   const totals = financeSummary.totals;
@@ -749,7 +754,11 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         </HrSectionCard>}
       </P6ChartGrid>
     </div>}
-    {tab === "alerts" && expenseSummary && <HrSectionCard icon={Bell} title="Suivi des notes de frais" description="Les statuts reflètent les notes du périmètre filtré."><dl className="grid gap-3 text-sm sm:grid-cols-3"><div><dt>À instruire</dt><dd>{expenseSummary.inReview}</dd></div><div><dt>Validées Finance, à rembourser</dt><dd>{expenseSummary.approved}</dd></div><div><dt>Rejetées</dt><dd>{expenseSummary.rejected}</dd></div></dl></HrSectionCard>}
+    {tab === "alerts" && expenseSummary && expenseReconciliationSummary && <HrSectionCard icon={Bell} title="Suivi des notes de frais" description="Les statuts reflètent les notes du périmètre filtré."><div className="space-y-4"><dl className="grid gap-3 text-sm sm:grid-cols-3"><div><dt>À instruire</dt><dd>{expenseSummary.inReview}</dd></div><div><dt>Validées Finance, à rembourser</dt><dd>{expenseSummary.approved}</dd></div><div><dt>Rejetées</dt><dd>{expenseSummary.rejected}</dd></div></dl><P6BusinessAlert
+      tone={expenseReconciliationSummary.total===0?'info':expenseReviewRows.length?'warning':'resolved'} title={expenseCopy.alertTitle}
+      observed={expenseReconciliationSummary.total===0?expenseCopy.emptyObserved:expenseCopy.observed(expenseReviewRows.length,expenseReconciliationSummary.total)}
+      source={expenseCopy.coverage(expenseReconciliationSummary.measuredLines,expenseReconciliationSummary.lines)} recommendation={`${expenseCopy.alertDescription} ${expenseCopy.fxLimit}`}
+      action={expenseReviewRows[0]&&<P6Button onClick={()=>setSelected(expenseReviewRows[0])}>{expenseCopy.open}</P6Button>}/></div></HrSectionCard>}
     {tab === "alerts" && (collectionMode || isBilling) && <HrSectionCard icon={Bell} title={isBilling?billingCopy.alertsTitle:collectionsCopy.alerts.title} description={isBilling?billingCopy.alertsDescription:collectionsCopy.alerts.description}>
       <div className="grid gap-4 xl:grid-cols-3">
         {collectionAlerts.map(alert=>{
@@ -771,6 +780,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {tab === "alerts" && !expenseSummary && !collectionMode && !isCash && !isBilling && <HrSectionCard icon={Bell} title="Alertes et recommandations financières" description="Lecture guidée des principaux leviers d’amélioration."><div className="grid gap-4 xl:grid-cols-3"><div className="rounded-2xl border border-rose-100 bg-rose-50/60 p-5"><h3 className="text-sm font-black text-rose-950">Créances</h3><div className="mt-2 text-xs leading-5 text-rose-800">{euro(totals.outstanding)} restent à encaisser. Affectez un responsable et une prochaine relance à chaque facture échue.</div></div><div className="rounded-2xl border border-amber-100 bg-amber-50/60 p-5"><h3 className="text-sm font-black text-amber-950">Facturation</h3><div className="mt-2 text-xs leading-5 text-amber-800">{euro(totals.unbilled)} de production ne sont pas facturés et {euro(totals.pca)} sont facturés d’avance. Vérifiez les jalons contractuels.</div></div><div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5"><h3 className="text-sm font-black text-emerald-950">Marge</h3><div className="mt-2 text-xs leading-5 text-emerald-800">Marge consolidée : {pct(marginRate)}. Sécurisez le reste à faire, les achats et les temps non valorisés.</div></div></div></HrSectionCard>}
 
     {selected && <P6Drawer title={selected.displayName} subtitle={selected.displayCode} onClose={()=>setSelected(null)} size="large">
+    {selected.kind==='expense'&&<div className="px-5 pt-5"><P6CoverageNotice title={`${expenseCopy.drawerTitle} · ${expenseCopy.states[selected.expense.reconciliation.state]}`} tone={selected.expense.reconciliation.state==='reconciled'?'info':'warning'}>
+      <p>{expenseCopy.coverage(selected.expense.reconciliation.measuredLines,selected.expense.reconciliation.lines)}</p>
+      <p>{expenseCopy.declared} {collectionMoney(selected.expense.reconciliation.declaredTotal)} · {expenseCopy.calculated} {collectionMoney(selected.expense.reconciliation.lineTotal)} · {expenseCopy.variance} {collectionMoney(selected.expense.reconciliation.totalVariance)}</p>
+      <p>{expenseCopy.receipts(selected.expense.reconciliation.receipts.available,selected.expense.reconciliation.receipts.missing,selected.expense.reconciliation.receipts.rejected)}</p>
+      {(selected.expense.reconciliation.foreignCurrencyLines>0||selected.expense.reconciliation.unknownCurrencyLines>0||selected.expense.reconciliation.unknownComplianceLines>0)&&<p>{expenseCopy.fxLimit}</p>}
+    </P6CoverageNotice></div>}
     {selectedReceivable&&selectedReconciliation&&(selectedReconciliation.state==='overcollected'||selectedReconciliation.state==='outstanding_mismatch')&&<P6CoverageNotice title={collectionsCopy.reconciliation.label} tone="warning">
       {collectionsCopy.reconciliation[selectedReconciliation.state]} · {collectionMoney(selectedReconciliation.amount)}. {collectionsCopy.reconciliation.recorded} {collectionMoney(selectedReceivable.outstandingAmount)}. {collectionsCopy.reconciliation.expected} {collectionMoney(selectedReconciliation.expected)}.
     </P6CoverageNotice>}

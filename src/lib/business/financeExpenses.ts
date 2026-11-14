@@ -1,9 +1,61 @@
 type ExpenseSummaryInput={month:string;status:string;total:unknown;reimbursable:unknown};
 type ExpenseBucket={month:string;count:number;inReview:number;approved:number;rejected:number;total:number|null;paid:number|null};
 
+type ExpenseReconciliationReport={total_amount?:unknown;reimbursable_amount?:unknown};
+type ExpenseReconciliationLine={amount_eur?:unknown;amount_including_tax?:unknown;currency?:unknown;exchange_rate?:unknown;is_compliant?:unknown;receipt_status?:unknown};
+export type FinanceExpenseReconciliationState='empty'|'incomplete'|'mismatch'|'receipt_gap'|'reconciled';
+
 const emptyBucket=(month:string):ExpenseBucket=>({month,count:0,inReview:0,approved:0,rejected:0,total:0,paid:0});
 const amount=(value:unknown)=>typeof value==="number"&&Number.isFinite(value)?value:typeof value==="string"&&value.trim()&&Number.isFinite(Number(value))?Number(value):null;
 const add=(left:number|null,right:number|null)=>left===null||right===null?null:left+right;
+const rounded=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
+
+function expenseLineAmount(line:ExpenseReconciliationLine){
+ // FINANCE_FX_CANONICAL_CONTRACT is not closed: amount_eur is currently copied
+ // by the editor and exchange_rate defaults to 1. Neither proves a conversion.
+ // Only an explicitly EUR-denominated source amount is measurable here.
+ if(line.currency!=='EUR')return null;
+ const includingTax=amount(line.amount_including_tax);
+ return includingTax===null?null:rounded(includingTax);
+}
+
+export function financeExpenseReconciliation(report:ExpenseReconciliationReport,lines:readonly ExpenseReconciliationLine[]){
+ const declaredTotal=amount(report.total_amount),declaredReimbursable=amount(report.reimbursable_amount);
+ const measured=lines.map(expenseLineAmount);
+ const measuredLines=measured.filter((value):value is number=>value!==null).length;
+ const partialLineTotal=rounded(measured.reduce<number>((sum,value)=>sum+(value??0),0));
+ const lineTotal=lines.length>0&&measuredLines===lines.length?partialLineTotal:null;
+ const unknownComplianceLines=lines.filter(line=>typeof line.is_compliant!=='boolean').length;
+ const reimbursableTotal=lineTotal===null||unknownComplianceLines>0?null:rounded(measured.reduce<number>((sum,value,index)=>
+  sum+(lines[index].is_compliant===true?value??0:0),0));
+ const totalVariance=declaredTotal===null||lineTotal===null?null:rounded(declaredTotal-lineTotal);
+ const reimbursableVariance=declaredReimbursable===null||reimbursableTotal===null?null:rounded(declaredReimbursable-reimbursableTotal);
+ const receipts=lines.reduce((coverage,line)=>{
+  const status=typeof line.receipt_status==='string'?line.receipt_status:'';
+  if(status==='verified'||status==='received')coverage.available++;
+  else if(status==='rejected')coverage.rejected++;
+  else coverage.missing++;
+  return coverage;
+ },{available:0,missing:0,rejected:0});
+ const state:FinanceExpenseReconciliationState=!lines.length?'empty'
+  :lineTotal===null||reimbursableTotal===null||declaredTotal===null||declaredReimbursable===null?'incomplete'
+  :totalVariance!==0||reimbursableVariance!==0?'mismatch'
+  :receipts.missing>0||receipts.rejected>0?'receipt_gap':'reconciled';
+ const foreignCurrencyLines=lines.filter(line=>typeof line.currency==='string'&&line.currency!=='EUR').length;
+ const unknownCurrencyLines=lines.filter(line=>line.currency!=='EUR'&&!(typeof line.currency==='string'&&line.currency!=='EUR')).length;
+ return {state,lines:lines.length,measuredLines,declaredTotal,lineTotal,partialLineTotal,totalVariance,
+  declaredReimbursable,reimbursableTotal,reimbursableVariance,receipts,foreignCurrencyLines,unknownCurrencyLines,unknownComplianceLines};
+}
+
+export function summarizeFinanceExpenseReconciliations(reconciliations:readonly ReturnType<typeof financeExpenseReconciliation>[]){
+ return reconciliations.reduce((summary,item)=>{
+  summary[item.state]++;
+  summary.total++;
+  summary.measuredLines+=item.measuredLines;
+  summary.lines+=item.lines;
+  return summary;
+ },{total:0,empty:0,incomplete:0,mismatch:0,receipt_gap:0,reconciled:0,measuredLines:0,lines:0});
+}
 
 export function summarizeFinanceExpenses(rows:readonly ExpenseSummaryInput[]){
  const totals=emptyBucket("");

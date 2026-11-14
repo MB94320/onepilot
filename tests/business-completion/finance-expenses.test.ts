@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {confirmFinanceExpenseWrite, financeExpenseLineValues, summarizeFinanceExpenses} from '../../src/lib/business/financeExpenses.ts';
+import {confirmFinanceExpenseWrite, financeExpenseLineValues, financeExpenseReconciliation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from '../../src/lib/business/financeExpenses.ts';
 test('les montants et volumes des frais proviennent des notes du périmètre',()=>{
  const result=summarizeFinanceExpenses([
   {month:'2026-10',status:'paid',total:120,reimbursable:115},
@@ -39,4 +39,20 @@ test('la confirmation exige exactement les lignes attendues, même sans erreur s
     assert.throws(() => confirmFinanceExpenseWrite(['a', 'b'], { data, error: null }), /FINANCE_EXPENSE_WRITE_UNCONFIRMED/);
   }
   assert.throws(() => confirmFinanceExpenseWrite(['a'], { data: [], error: { message: 'permission denied' } }), /permission denied/);
+});
+
+test('le rapprochement distingue zéro mesuré, mesure manquante, écart et justificatifs',()=>{
+ const reconciled=financeExpenseReconciliation({total_amount:30,reimbursable_amount:20},[
+  {amount_eur:10,amount_including_tax:10,currency:'EUR',exchange_rate:1,is_compliant:false,receipt_status:'verified'},
+  {amount_eur:20,amount_including_tax:20,currency:'EUR',exchange_rate:1,is_compliant:true,receipt_status:'received'},
+ ]);
+ assert.equal(reconciled.state,'reconciled');
+ assert.equal(reconciled.totalVariance,0);assert.equal(reconciled.reimbursableVariance,0);
+ assert.deepEqual(reconciled.receipts,{available:2,missing:0,rejected:0});
+ assert.equal(financeExpenseReconciliation({total_amount:0,reimbursable_amount:0},[]).state,'empty');
+ assert.equal(financeExpenseReconciliation({total_amount:10,reimbursable_amount:10},[{amount_eur:null,amount_including_tax:null,currency:'EUR',exchange_rate:null,is_compliant:true,receipt_status:'missing'}]).state,'incomplete');
+ assert.equal(financeExpenseReconciliation({total_amount:12,reimbursable_amount:12},[{amount_eur:10,amount_including_tax:10,currency:'EUR',is_compliant:true,receipt_status:'verified'}]).state,'mismatch');
+ assert.equal(financeExpenseReconciliation({total_amount:10,reimbursable_amount:10},[{amount_eur:10,amount_including_tax:10,currency:'EUR',is_compliant:true,receipt_status:'missing'}]).state,'receipt_gap');
+ const coverage=summarizeFinanceExpenseReconciliations([reconciled,financeExpenseReconciliation({total_amount:0,reimbursable_amount:0},[])]);
+ assert.deepEqual(coverage,{total:2,empty:1,incomplete:0,mismatch:0,receipt_gap:0,reconciled:1,measuredLines:2,lines:2});
 });
