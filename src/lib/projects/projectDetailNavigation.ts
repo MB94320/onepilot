@@ -62,14 +62,16 @@ export function resolveProjectDeliverable<T extends ProjectPlanningDeliverable>(
  return found.length===1?found[0]:null;
 }
 
-export function projectDeliverableQualityHref(orgId:string,row:ProjectPlanningDeliverable,origin?:SearchContext){
+export function projectDeliverableQualityHref(orgId:string,row:ProjectPlanningDeliverable,origin?:SearchContext,view:'quality'|'cockpit'='quality'){
  const projectId=projectPlanningTaskId(row.project_id),recordId=projectPlanningTaskId(row.id);
  if(!orgId||!projectId||!recordId||row.archived_at)return null;
  const query=new URLSearchParams({view:'pilotage',projectId,recordId});
  if(origin){
   query.set('sourceProjectDeliverable',recordId);
-  const scope=projectPlanningReturnQuery(origin).toString();
-  if(scope&&scope.length<=1800)query.set('sourceProjectDeliverableScope',scope);
+  const scope=projectPlanningReturnQuery(origin);
+  if(view==='cockpit')scope.set('view',view);
+  const encoded=scope.toString();
+  if(encoded&&encoded.length<=1800)query.set('sourceProjectDeliverableScope',encoded);
  }
  return `/${encodeURIComponent(orgId)}/qualite/livrables?${query}`;
 }
@@ -84,7 +86,11 @@ export function projectDeliverableReturnHref(orgId:string,organizationId:string,
  if(projectSelections.length>1||(projectSelections.length===1&&projectPlanningTaskId(projectSelections[0])!==projectId))return null;
  const query=new URLSearchParams({view:'quality',projectDeliverable:recordId});
  const scope=singleTaskSourceValue(origin,'sourceProjectDeliverableScope');
- if(scope&&scope.length<=1800)for(const [key,value] of projectPlanningReturnQuery(new URLSearchParams(scope)))query.set(key,value);
+ if(scope&&scope.length<=1800){
+  const params=new URLSearchParams(scope);
+  if(singleTaskSourceValue(params,'view')==='cockpit')query.set('view','cockpit');
+  for(const [key,value] of projectPlanningReturnQuery(params))query.set(key,value);
+ }
  return `/${encodeURIComponent(orgId)}/projects/${projectId}?${query}`;
 }
 

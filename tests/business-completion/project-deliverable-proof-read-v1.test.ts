@@ -109,3 +109,28 @@ test('the read drawer separates evidence, first-pass result and client decision 
  assert.match(fr,/Accepté avec réserves/);
  assert.doesNotMatch(fr,/Ouvrir la fiche Qualité|Modifier le livrable/);
 });
+
+test('a cockpit delivery opens the canonical drawer and returns in the cockpit with the same filters',()=>{
+ const start=new URLSearchParams('view=cockpit&q=dossier&scopeStatus=delivered');
+ const opened=new URLSearchParams(projectDetailQuery(start,{projectDeliverable:id}));
+ const loaded=new URLSearchParams(opened.toString());
+ assert.equal(resolveProjectDeliverable(tenant,project,readProjectDeliverableSelection(loaded).id,[row]),row);
+ const href=projectDeliverableQualityHref(org,row,loaded,'cockpit');
+ assert.ok(href);
+ const quality=new URL(href,'http://localhost:3000');
+ const restored=projectDeliverableReturnHref(org,tenant,row,{id:project},new URLSearchParams(quality.search));
+ assert.ok(restored);
+ const params=new URL(restored,'http://localhost:3000').searchParams;
+ assert.deepEqual(Object.fromEntries(params),{view:'cockpit',projectDeliverable:id,q:'dossier',scopeStatus:'delivered'});
+ assert.equal(projectDetailQuery(params,{projectDeliverable:''}),start.toString());
+ for(const raw of ['view=finance','view=cockpit&view=finance','view=https://other.invalid']){
+  quality.searchParams.set('sourceProjectDeliverableScope',raw);
+  const untrusted=projectDeliverableReturnHref(org,tenant,row,{id:project},quality.searchParams);
+  assert.ok(untrusted);
+  assert.equal(new URL(untrusted,'http://localhost:3000').searchParams.get('view'),'quality');
+ }
+ const page=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
+ assert.match(page,/projectDeliverableRequested=\(tab==='quality'\|\|tab==='cockpit'\)&&deliverableSelection.requested/);
+ assert.match(page,/title="Prochains jalons et livrables"\s+onView=\{row=>row.sourceTable==='project_milestones'\?openPlanningMilestone\(row\):openProjectDeliverable\(row,'cockpit'\)\}/);
+ assert.match(page,/projectDeliverableQualityHref\(orgId,projectDeliverable,searchParams,tab==='cockpit'\?'cockpit':'quality'\)/);
+});

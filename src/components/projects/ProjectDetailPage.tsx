@@ -1085,15 +1085,15 @@ export default function ProjectDetailPage({
   const milestoneDeliverables=planningMilestone&&canReadPlanningDeliverables?projectMilestoneDeliverables(data.organization.id,id,String(planningMilestone.id),data.deliverables):[];
   const scopedDeliverables = data.deliverables.filter(matchesScope);
   const deliverableSelection=readProjectDeliverableSelection(searchParams);
-  const projectDeliverableRequested=tab==='quality'&&deliverableSelection.requested;
+  const projectDeliverableRequested=(tab==='quality'||tab==='cockpit')&&deliverableSelection.requested;
   const projectDeliverable=projectDeliverableRequested?resolveProjectDeliverable<AnyRow>(data.organization.id,id,deliverableSelection.id,scopedDeliverables):null;
   const closeProjectDeliverable=()=>replaceContext({projectDeliverable:''});
-  const openProjectDeliverable=(row:AnyRow)=>{
+  const openProjectDeliverable=(row:AnyRow,view:'quality'|'cockpit'='quality')=>{
     const recordId=projectPlanningTaskId(row.id);
     if(!recordId||!resolveProjectDeliverable<AnyRow>(data.organization.id,id,recordId,scopedDeliverables))return false as const;
-    replaceContext({view:'quality',...clearProjectQualitySelection,projectDeliverable:recordId});
+    replaceContext({view,...clearProjectQualitySelection,projectDeliverable:recordId});
   };
-  const qualityDeliverableHref=projectDeliverable&&canReadPlanningDeliverables?projectDeliverableQualityHref(orgId,projectDeliverable,searchParams):null;
+  const qualityDeliverableHref=projectDeliverable&&canReadPlanningDeliverables?projectDeliverableQualityHref(orgId,projectDeliverable,searchParams,tab==='cockpit'?'cockpit':'quality'):null;
   const scopedRisks = data.risks.filter(matchesScope);
   const riskCell=context.riskMatrixCell;
   const riskRegisterRows=riskCell?scopedRisks.filter((row:AnyRow)=>projectRiskMatchesMatrixCell(row,riskCell)):scopedRisks;
@@ -1770,13 +1770,14 @@ export default function ProjectDetailPage({
             />
             <ProjectTable
               title="Prochains jalons et livrables"
-              onView={row=>scopedMilestones.some((item:AnyRow)=>item.id===row.id)?openPlanningMilestone(row):false}
-              onEdit={canManage ? row=>setEntityEditing({table:data.milestones.some((item:AnyRow)=>item.id===row.id)?"project_milestones":"project_deliverables",row}) : undefined}
-              onArchive={canArchive ? row=>void archiveEntity(data.milestones.some((item:AnyRow)=>item.id===row.id)?"project_milestones":"project_deliverables",row,true) : undefined}
-              onRestore={canArchive ? row=>void archiveEntity(data.milestones.some((item:AnyRow)=>item.id===row.id)?"project_milestones":"project_deliverables",row,false) : undefined}
+              onView={row=>row.sourceTable==='project_milestones'?openPlanningMilestone(row):openProjectDeliverable(row,'cockpit')}
+              onEdit={canManage ? row=>setEntityEditing({table:row.sourceTable,row}) : undefined}
+              onArchive={canArchive ? row=>void archiveEntity(row.sourceTable,row,true) : undefined}
+              onRestore={canArchive ? row=>void archiveEntity(row.sourceTable,row,false) : undefined}
               description="Échéances contractuelles et qualité à sécuriser dans les prochaines semaines."
               icon={FileCheck2}
-              rows={[...scopedMilestones, ...scopedDeliverables]
+              rows={[...scopedMilestones.map((row:AnyRow)=>({...row,sourceTable:'project_milestones'})),
+                ...scopedDeliverables.map((row:AnyRow)=>({...row,sourceTable:'project_deliverables'}))]
                 .sort((a: AnyRow, b: AnyRow) =>
                   String(
                     a.forecast_date || a.replanned_date || a.planned_date,

@@ -162,7 +162,7 @@ test('a milestone origin survives the optional controls round trip',()=>{
 test('Project deliverable origin also survives the optional controls round trip',()=>{
  const tenant='asteria-industries',organizationId='organization-a';
  const exact={...record,organization_id:organizationId};
- const link=projectDeliverableQualityHref(tenant,exact,new URLSearchParams('q=specification&scopeStatus=active'));
+ const link=projectDeliverableQualityHref(tenant,exact,new URLSearchParams('q=specification&scopeStatus=active'),'cockpit');
  assert.ok(link);
  const quality=new URL(link,'http://localhost:3000');
  const controlsHref=qualityDeliveryControlHref(tenant,exact,[exact],quality.searchParams);
@@ -173,7 +173,7 @@ test('Project deliverable origin also survives the optional controls round trip'
  const qualityReturn=new URL(qualityReturnHref,'http://localhost:3000');
  const back=projectDeliverableReturnHref(tenant,organizationId,exact,{id:projectId},qualityReturn.searchParams);
  assert.ok(back);
- assert.deepEqual(Object.fromEntries(new URL(back,'http://localhost:3000').searchParams),{view:'quality',projectDeliverable:recordId,q:'specification',scopeStatus:'active'});
+ assert.deepEqual(Object.fromEntries(new URL(back,'http://localhost:3000').searchParams),{view:'cockpit',projectDeliverable:recordId,q:'specification',scopeStatus:'active'});
 });
 
 test('Project uses the selected row of its existing projection and exposes a read-only return',()=>{
