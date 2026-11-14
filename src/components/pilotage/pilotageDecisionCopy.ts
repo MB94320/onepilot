@@ -24,6 +24,10 @@ const fr = {
   undated: 'Créances sans échéance', undatedImpact: 'Le retard ne peut pas être établi sans échéance exploitable.',
   undatedAction: 'Vérifiez l’échéance et la référence de facture dans Recouvrement.',
   blockedImpact: 'Le blocage ou la suspension appelle une revue de projet.',
+  objectiveAttention: 'Objectifs à décider', objectiveImpact: 'La trajectoire, l’échéance ou la mesure requiert une décision explicite.',
+  objectiveAction: 'Ouvrez l’objectif exact, qualifiez la mesure et consignez le responsable de la décision.', objectiveSource: 'Objectifs du périmètre et de l’exercice sélectionnés',
+  openObjective: 'Ouvrir l’objectif', objectiveUnavailable: 'Couverture Objectifs indisponible', objectiveUnavailableDetail: 'La source Objectifs ou ses mesures datées n’est pas complètement accessible. L’absence de point à décider ne peut pas être affirmée.',
+  objectiveReasons: {blocked:'Bloqué',overdue:'Échu',missing:'Mesure manquante'},
   currencyCaveat: 'Le total portefeuille exclut les devises inconnues ou mélangées. Chaque ligne projet mesurable reste affichée dans sa devise attestée.',
 };
 
@@ -53,6 +57,10 @@ const en: typeof fr = {
   undated: 'Receivables without a due date', undatedImpact: 'An overdue balance cannot be confirmed without a valid due date.',
   undatedAction: 'Check the due date and invoice reference in Collections.',
   blockedImpact: 'A blocker or hold calls for a project review.',
+  objectiveAttention: 'Objectives requiring a decision', objectiveImpact: 'The trajectory, due date or measurement requires an explicit decision.',
+  objectiveAction: 'Open the exact objective, qualify its measurement and record the person accountable for the decision.', objectiveSource: 'Objectives in the selected scope and financial year',
+  openObjective: 'Open objective', objectiveUnavailable: 'Objective coverage unavailable', objectiveUnavailableDetail: 'The Objective source or its dated measurements are not fully accessible. The absence of a decision item cannot be asserted.',
+  objectiveReasons: {blocked:'Blocked',overdue:'Overdue',missing:'Missing measurement'},
   currencyCaveat: 'Portfolio totals exclude unknown or mixed currencies. Each measurable project row remains displayed in its attested currency.',
 };
 

@@ -11,6 +11,7 @@ import type {P6ExportPolicy} from '@/lib/p6-ui/exportAuthorization';
 import {formatP6Currency, formatP6Date, formatP6Number} from '@/lib/p6-ui/formatters';
 import {executiveCollectionsHref, executiveFinancialDecisions, executiveMarginSourceHref, executiveProjectStatus, executiveScopeHref,
   type executiveDashboard, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
+import {executiveObjectiveHref,executiveObjectiveSourceHref,type ExecutiveObjectiveReading} from '@/lib/pilotage/executiveSignals';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
 import {pilotageDecisionCoverage,pilotageDecisionState} from '@/lib/pilotage/decisionCoverage';
 import {getPilotageDecisionCopy} from './pilotageDecisionCopy';
@@ -19,8 +20,9 @@ import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
 type Summary = ReturnType<typeof executiveDashboard>;
 type FinanceRow = Summary['projectFinance'][number];
 
-export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, canReadFinance, language, exportPolicy}: {
+export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, objectives, canReadFinance, language, exportPolicy}: {
   orgId: string; scope: ExecutiveScope; summary: Summary; financeState: ExecutiveRead<never>['state'];
+  objectives:{state:ExecutiveRead<never>['state'];measurementState:ExecutiveRead<never>['state'];rows:readonly ExecutiveObjectiveReading[]};
   canReadFinance: boolean; language: string; exportPolicy: P6ExportPolicy;
 }) {
   if (!summary.validScope) return null;
@@ -36,13 +38,17 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   const coverage = pilotageDecisionCoverage(summary.projectFinance);
   const decisionState=pilotageDecisionState(summary.portfolio,financeState,summary.currencyGap,coverage);
   const complete = decisionState==='complete';
-  const hasDecisions = summary.blocked.length > 0 || decisions.margin.length > 0 || decisions.overdue.length > 0 || decisions.undated.length > 0;
+  const objectiveCoverageComplete=objectives.state==='complete'&&objectives.measurementState==='complete';
+  const objectiveAttention=objectives.state==='complete'?objectives.rows.filter(row=>row.attention!==null):[];
+  const hasDecisions = summary.blocked.length > 0 || decisions.margin.length > 0 || decisions.overdue.length > 0 || decisions.undated.length > 0 || objectiveAttention.length > 0;
   const projectScope = (id: string) => ({projectId: id, year: scope.year});
   const projectName = (row: Pick<FinanceRow, 'code' | 'name'>) => [row.code, row.name].filter(Boolean).join(' · ');
   const projectLink = (row: Pick<FinanceRow, 'id' | 'code' | 'name'>) => {
     const href = pilotageProjectDetailHref(orgId, row.id);
     return href ? <Link className={goldenSecondaryButtonClassName} href={href} aria-label={copy.project + ' · ' + projectName(row)}>{projectName(row)}</Link> : projectName(row);
   };
+  const objectiveHref=(row:ExecutiveObjectiveReading)=>executiveObjectiveSourceHref(orgId,row,scope,true)
+    ?? executiveObjectiveHref(orgId,scope.projectId,row.id,false,scope.year,true);
   const financialGroups = [
     {key:'margin', title:copy.deficit, impact:copy.deficitImpact, recommendation:copy.deficitAction, rows:decisions.margin,
       measure:(row:FinanceRow) => money(row.margin,row.currency), href:(id:string) => executiveMarginSourceHref(orgId, projectScope(id)), link:copy.marginSource},
@@ -76,7 +82,8 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
       <div className="space-y-3">
         {decisionState==='empty'&&<P6EmptyState title={copy.noPortfolio} description={copy.noPortfolioDetail}/>}
         {(decisionState==='partial'||decisionState==='unavailable') && <P6CoverageNotice title={copy.incomplete} tone="warning"><p>{copy.incompleteDetail}</p><p>{copy.coverageCounts(coverage.measured,coverage.empty,coverage.partial,coverage.unavailable)}</p></P6CoverageNotice>}
-        {complete && !hasDecisions && <P6EmptyState title={copy.empty} description={copy.emptyDetail}/>}
+        {!objectiveCoverageComplete&&<P6CoverageNotice title={copy.objectiveUnavailable} tone="warning">{copy.objectiveUnavailableDetail}</P6CoverageNotice>}
+        {complete && objectiveCoverageComplete && !hasDecisions && <P6EmptyState title={copy.empty} description={copy.emptyDetail}/>}
         {summary.blocked.length > 0 && <P6BusinessAlert title={shared.alertProject + ' · ' + number(summary.blocked.length)} tone="warning" impact={copy.blockedImpact}
           source={copy.projectSource} recommendation={shared.alertProjectDetail}
           observed={<ul className="max-h-52 list-disc space-y-1 overflow-y-auto ps-4">{summary.blocked.map(project => <li key={project.id}>
@@ -90,6 +97,12 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
             <Link href={group.href(row.id)} aria-label={group.link + ' · ' + projectName(row)}
               className={goldenSecondaryButtonClassName}>{group.link}</Link>
           </li>)}</ul>}/>)}
+        {objectiveAttention.length>0&&<P6BusinessAlert title={copy.objectiveAttention+' · '+number(objectiveAttention.length)} tone="warning"
+          impact={copy.objectiveImpact} source={copy.objectiveSource} recommendation={copy.objectiveAction}
+          observed={<ul className="max-h-52 space-y-2 overflow-y-auto">{objectiveAttention.map(row=><li key={row.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>{row.code} · {row.title} · {row.attention?copy.objectiveReasons[row.attention]:''}{row.owner_name?' · '+row.owner_name:''}{row.target_date?' · '+date(row.target_date):''}</span>
+            <Link href={objectiveHref(row)} aria-label={copy.openObjective+' · '+row.code+' · '+row.title} className={goldenSecondaryButtonClassName}>{copy.openObjective}</Link>
+          </li>)}</ul>}/>}
       </div>
     </GoldenBlock>
     {summary.portfolio !== null && summary.portfolio > 0 && canReadFinance && <GoldenBlock title={copy.reconciliation} subtitle={copy.reconciliationDetail} semantic="finance">

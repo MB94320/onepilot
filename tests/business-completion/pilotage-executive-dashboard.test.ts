@@ -466,8 +466,14 @@ test('decisions and reconciliation render the active finance links with source c
   const ui = readFileSync('src/components/pilotage/PilotageDecisionWorkspace.tsx', 'utf8');
   const dashboard = readFileSync('src/components/pilotage/PilotageExecutiveDashboard.tsx', 'utf8');
   const finance = readFileSync('src/components/finance/FinanceOperationsPage.tsx', 'utf8');
-  assert.match(dashboard, /<PilotageDecisionWorkspace[\s\S]*?exportPolicy=\{policy\(\['projects', 'finance'\]\)\}/);
-  assert.match(ui, /complete && !hasDecisions && <P6EmptyState/);
+  assert.match(dashboard, /<PilotageDecisionWorkspace[\s\S]*?objectives=\{objectives\}[\s\S]*?exportPolicy=\{policy\(\['projects', 'finance'\]\)\}/);
+  assert.match(ui, /const objectiveCoverageComplete=objectives\.state==='complete'&&objectives\.measurementState==='complete'/);
+  assert.match(ui, /const objectiveAttention=objectives\.state==='complete'\?objectives\.rows\.filter\(row=>row\.attention!==null\):\[\]/);
+  assert.match(ui, /hasDecisions = [^\n]+objectiveAttention\.length > 0/);
+  assert.match(ui, /complete && objectiveCoverageComplete && !hasDecisions && <P6EmptyState/);
+  assert.match(ui, /!objectiveCoverageComplete&&<P6CoverageNotice title=\{copy\.objectiveUnavailable\}/);
+  assert.match(ui, /objectiveAttention\.length>0&&<P6BusinessAlert title=\{copy\.objectiveAttention/);
+  assert.match(ui, /executiveObjectiveSourceHref\(orgId,row,scope,true\)[\s\S]*?executiveObjectiveHref\(orgId,scope\.projectId,row\.id,false,scope\.year,true\)/);
   assert.match(ui, /decisionState==='partial'\|\|decisionState==='unavailable'/);
   assert.match(ui, /canReadFinance && financialGroups\.map/);
   assert.match(ui, /pilotageProjectDetailHref\(orgId, row\.id\)/);
@@ -477,4 +483,6 @@ test('decisions and reconciliation render the active finance links with source c
   assert.match(ui, /summary\.currencyGap \|\| decisions\.partial\.some\(row => row\.currency === null\)/);
   assert.match(finance, /readFinanceReceivableAlert\(workspace\.finance_alert\)/);
   assert.deepEqual(Object.keys(getPilotageDecisionCopy('EN')),Object.keys(getPilotageDecisionCopy('FR')));
+  assert.match(getPilotageDecisionCopy('FR').objectiveUnavailableDetail,/ne peut pas être affirmée/);
+  assert.match(getPilotageDecisionCopy('EN').objectiveUnavailableDetail,/cannot be asserted/);
 });

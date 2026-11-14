@@ -237,7 +237,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
         action={<P6Button onClick={() => router.refresh()}>{qualityCopy.retry}</P6Button>}
       />}
     <PilotageDecisionWorkspace orgId={orgId} scope={scope} summary={summary} financeState={financeState}
-      canReadFinance={canReadFinance} language={language} exportPolicy={policy(['projects', 'finance'])}/>
+      objectives={objectives} canReadFinance={canReadFinance} language={language} exportPolicy={policy(['projects', 'finance'])}/>
     <P6ChartGrid>
       <P6ExportPolicyProvider value={policy(['projects'])}>
         <P6ChartCard title={copy.portfolioChart} description={copy.portfolioChartDetail} canCopy={canCopy} canExport={canExport}
