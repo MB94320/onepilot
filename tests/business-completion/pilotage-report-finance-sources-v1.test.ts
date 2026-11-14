@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {getPilotageReportsCopy} from '../../src/components/pilotage/pilotageReportsCopy.ts';
-import {pilotageReportFinanceReturnHref,pilotageReportFinanceSources,pilotageReportUsesFinance} from '../../src/lib/pilotage/reportFinanceSources.ts';
+import {pilotageReportFinanceReturnHref,pilotageReportFinanceSourceCoverage,pilotageReportFinanceSources,pilotageReportUsesFinance} from '../../src/lib/pilotage/reportFinanceSources.ts';
 
 const project='11111111-1111-4111-8111-111111111111';
 const otherProject='22222222-2222-4222-8222-222222222222';
@@ -61,6 +61,19 @@ test('invalid report periods, malformed records and unrelated projects never pro
  assert.deepEqual(pilotageReportFinanceSources('asteria',{...report,source_modules:['projects']},[project],[validRow]),[]);
 });
 
+test('Finance provenance distinguishes missing scope, invalid periods, incomplete reads and empty overlap',()=>{
+ const report={id:reportId,period_start:'2026-01-01',period_end:'2026-01-31',source_modules:['finance']};
+ const period={id:january,project_id:project,period_start:'2026-01-01',period_end:'2026-01-31'};
+ assert.equal(pilotageReportFinanceSourceCoverage('asteria',{...report,source_modules:['projects']},[project],[period],true).state,'not_declared');
+ assert.equal(pilotageReportFinanceSourceCoverage('asteria',report,[project],[period],false).state,'unavailable');
+ assert.equal(pilotageReportFinanceSourceCoverage('asteria',report,[],[period],true).state,'missing_project');
+ assert.equal(pilotageReportFinanceSourceCoverage('asteria',{...report,period_end:'bad'},[project],[period],true).state,'invalid_period');
+ assert.equal(pilotageReportFinanceSourceCoverage('asteria',report,[project],[],true).state,'empty');
+ const available=pilotageReportFinanceSourceCoverage('asteria',report,[project],[period],true);
+ assert.equal(available.state,'available');
+ assert.deepEqual(available.items.map(item=>item.id),[january]);
+});
+
 test('the report drawer distinguishes Finance permission, coverage and empty overlap in both locales',()=>{
  const page=readFileSync('src/components/pilotage/PilotageModulePage.tsx','utf8');
  assert.match(page,/allowedModules\.includes\('finance'\)/);
@@ -68,13 +81,14 @@ test('the report drawer distinguishes Finance permission, coverage and empty ove
  assert.match(page,/const pilotageEntitlementKey=\[\.\.\.allowedModules\]\.sort\(\)\.join\('\|'\)\|\|'none'/);
  assert.match(page,/"entitlements",pilotageEntitlementKey,"finance-authority", allowedFinanceOrganizationId\?\?"denied"/);
  assert.match(page,/read\(financialPeriodSource,\{archived:true,order:'period_start',projectId\}\)/);
- assert.match(page,/financialSource!==['"]complete['"]/);
- assert.match(page,/selectedReportUsesFinance/);
- assert.match(page,/selectedReportFinanceSources\.length===0/);
+ assert.match(page,/pilotageReportFinanceSourceCoverage\(orgId,selectedInScope,selectedProjects\.map\(project=>project\.id\),data\?\.financials\?\?\[\],financialSource==='complete'\)/);
+ assert.match(page,/selectedReportFinanceCoverage\.state==='missing_project'/);
+ assert.match(page,/selectedReportFinanceCoverage\.state==='invalid_period'/);
+ assert.match(page,/selectedReportFinanceCoverage\.state==='empty'/);
  assert.match(page,/source\.href/);
  for(const language of ['FR','EN'] as const){
   const detail=getPilotageReportsCopy(language).detail;
-  assert.ok(detail.financeSources&&detail.financeSourceAction&&detail.financeDenied&&detail.financeUnavailable&&detail.financeEmpty);
+  assert.ok(detail.financeSources&&detail.financeSourceAction&&detail.financeDenied&&detail.financeUnavailable&&detail.financeMissingProject&&detail.financeInvalidPeriod&&detail.financeEmpty);
  }
 });
 

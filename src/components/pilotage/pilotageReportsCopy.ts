@@ -80,7 +80,7 @@ type Copy = Readonly<{
   }>;
   detail: Readonly<{
     close:string;linkedProjects:string;financeSources:string;financeSourceAction:string;
-    financeDenied:string;financeUnavailable:string;financeEmpty:string;
+    financeDenied:string;financeUnavailable:string;financeMissingProject:string;financeInvalidPeriod:string;financeEmpty:string;
     objectiveSources:string;objectiveSourceAction:string;objectiveUnavailable:string;
     objectiveInvalidPeriod:string;objectiveEmpty:string;objectiveMeasuredOn:string;backToSourceReport:string;
   }>;
@@ -134,6 +134,8 @@ const fr: Copy = {
     close:"Fermer",linkedProjects:"Projets rattachés",financeSources:"Périodes Finance rattachées",
     financeSourceAction:"Ouvrir Valorisation et marges",financeDenied:"Le module Finance n’est pas disponible dans votre périmètre.",
     financeUnavailable:"La lecture complète des périodes Finance n’a pas pu être confirmée.",
+    financeMissingProject:"Ce rapport déclare Finance comme source, mais aucun projet rattaché et autorisé ne permet d’identifier ses périodes.",
+    financeInvalidPeriod:"La période de ce rapport n’est pas exploitable pour rapprocher les périodes Finance.",
     financeEmpty:"Aucune période Finance accessible ne recouvre la période de ce rapport.",
     objectiveSources:"Objectifs mesurés sur la période",objectiveSourceAction:"Ouvrir l’objectif",
     objectiveUnavailable:"La projection autorisée des objectifs et de leurs mesures n’a pas pu être lue sans plafonnement. Les données hors de vos droits ne sont pas évaluées.",
@@ -191,6 +193,8 @@ const en: Copy = {
     close:"Close",linkedProjects:"Linked projects",financeSources:"Linked Finance periods",
     financeSourceAction:"Open Valuation and margins",financeDenied:"The Finance module is not available in your scope.",
     financeUnavailable:"A complete read of Finance periods could not be confirmed.",
+    financeMissingProject:"This report declares Finance as a source, but no linked and authorised project identifies its periods.",
+    financeInvalidPeriod:"This report period cannot be used to reconcile Finance periods.",
     financeEmpty:"No accessible Finance period overlaps this report period.",
     objectiveSources:"Objectives measured in the period",objectiveSourceAction:"Open objective",
     objectiveUnavailable:"The authorised objectives and measurements projection could not be read without a cap. Data outside your permissions is not assessed.",

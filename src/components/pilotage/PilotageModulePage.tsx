@@ -56,7 +56,7 @@ import {requestPilotageAuthority} from "@/lib/pilotage/authorization";
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {formatPilotageReportDate,formatPilotageReportMonth,formatPilotageReportPercent,getPilotageReportsCopy,pilotageReportFormError,pilotageReportFrequencyLabel,pilotageReportStatusLabel,pilotageReportTypeLabel} from "@/components/pilotage/pilotageReportsCopy";
 import {pilotageReportDraftCoverage,pilotageReportEmptyState} from '@/lib/pilotage/reportDraftCoverage';
-import {pilotageReportFinanceSources,pilotageReportUsesFinance} from '@/lib/pilotage/reportFinanceSources';
+import {pilotageReportFinanceSourceCoverage} from '@/lib/pilotage/reportFinanceSources';
 import {pilotageObjectiveReportReturnHref,pilotageReportObjectiveSources,readPilotageObjectiveReportOrigin} from '@/lib/pilotage/reportObjectiveSources';
 import {objectiveMeasurementSelection} from '@/lib/pilotage/objectiveMeasurementHistory';
 import {emptyPilotageRegisterFilters,pilotageRegisterWorkspaceDefaults} from '@/lib/pilotage/registerContext';
@@ -369,9 +369,9 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   };
   const selectedProjectIds = selectedInScope && mode !== "dashboard" ? pilotageRecordProjectIds(mode, selectedInScope) : [];
   const selectedProjects = projectsVisible.filter((project) => selectedProjectIds.includes(project.id));
-  const selectedReportUsesFinance=selectedInScope&&mode==='reports'&&pilotageReportUsesFinance(selectedInScope);
-  const selectedReportFinanceSources=selectedInScope&&mode==='reports'
-    ?pilotageReportFinanceSources(orgId,selectedInScope,selectedProjectIds,data?.financials??[]):[];
+  const selectedReportFinanceCoverage=selectedInScope&&mode==='reports'
+    ?pilotageReportFinanceSourceCoverage(orgId,selectedInScope,selectedProjects.map(project=>project.id),data?.financials??[],financialSource==='complete')
+    :{state:'not_declared' as const,items:[] as const};
   const selectedReportObjectiveSources=selectedInScope&&mode==='reports'
     ?pilotageReportObjectiveSources(orgId,selectedInScope,data?.objectives??[],data?.objectiveMeasurements??[],objectiveHistoryCoverage.complete,searchParams)
     :{state:'not_declared' as const,items:[] as const};
@@ -689,12 +689,14 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
           return href && <Link key={project.id} href={href} className={goldenSecondaryButtonClassName} prefetch={false}>{language==="EN"?"Project 360":"Projet 360"} · {project.code}</Link>;
         })}
       </nav>}
-      {selectedProjects.length>0&&selectedReportUsesFinance&&<section aria-label={reportCopy.detail.financeSources} className="mt-4 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+      {selectedReportFinanceCoverage.state!=='not_declared'&&<section aria-label={reportCopy.detail.financeSources} className="mt-4 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
         <h3 className="text-sm font-semibold">{reportCopy.detail.financeSources}</h3>
         {!allowedModules.includes('finance')?<p className="mt-2 text-sm">{reportCopy.detail.financeDenied}</p>
-          :financialSource!=='complete'?<p className="mt-2 text-sm">{reportCopy.detail.financeUnavailable}</p>
-          :selectedReportFinanceSources.length===0?<p className="mt-2 text-sm">{reportCopy.detail.financeEmpty}</p>
-          :<nav className="mt-3 flex flex-wrap gap-3">{selectedReportFinanceSources.map(source=>{
+          :selectedReportFinanceCoverage.state==='unavailable'?<p className="mt-2 text-sm">{reportCopy.detail.financeUnavailable}</p>
+          :selectedReportFinanceCoverage.state==='missing_project'?<p className="mt-2 text-sm">{reportCopy.detail.financeMissingProject}</p>
+          :selectedReportFinanceCoverage.state==='invalid_period'?<p className="mt-2 text-sm">{reportCopy.detail.financeInvalidPeriod}</p>
+          :selectedReportFinanceCoverage.state==='empty'?<p className="mt-2 text-sm">{reportCopy.detail.financeEmpty}</p>
+          :<nav className="mt-3 flex flex-wrap gap-3">{selectedReportFinanceCoverage.items.map(source=>{
             const project=selectedProjects.find(item=>item.id===source.projectId);
             return <Link key={source.id} href={source.href} className={goldenSecondaryButtonClassName} prefetch={false}>
               {reportCopy.detail.financeSourceAction} · {project?.code??reportCopy.common.unavailable} · {formatPilotageReportMonth(source.periodStart,language)}

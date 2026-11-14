@@ -4,6 +4,10 @@ export type PilotageReportFinanceSource={
  id:string;projectId:string;periodStart:string;periodEnd:string;href:string;
 };
 
+export type PilotageReportFinanceCoverage=
+ |{state:'not_declared'|'unavailable'|'missing_project'|'invalid_period'|'empty';items:readonly []}
+ |{state:'available';items:readonly PilotageReportFinanceSource[]};
+
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 function date(value:unknown){
@@ -61,6 +65,25 @@ export function pilotageReportFinanceSources(
   result.push({id:periodId,projectId,periodStart,periodEnd,href:url.pathname+url.search});
  }
  return result.sort((left,right)=>left.periodStart.localeCompare(right.periodStart)||left.projectId.localeCompare(right.projectId)||left.id.localeCompare(right.id));
+}
+
+/** Qualifies Finance provenance without turning a missing project, an invalid
+ * report period or an incomplete authorised read into an empty result. */
+export function pilotageReportFinanceSourceCoverage(
+ organization:string,
+ report:unknown,
+ authorizedProjectIds:readonly string[],
+ periods:readonly unknown[],
+ complete:boolean,
+):PilotageReportFinanceCoverage{
+ if(!pilotageReportUsesFinance(report))return {state:'not_declared',items:[]};
+ if(!complete)return {state:'unavailable',items:[]};
+ const row=record(report),start=date(row.period_start),end=date(row.period_end);
+ if(!organization.trim()||!start||!end||start>end)return {state:'invalid_period',items:[]};
+ const projects=authorizedProjectIds.filter(value=>uuid.test(value));
+ if(!projects.length)return {state:'missing_project',items:[]};
+ const items=pilotageReportFinanceSources(organization,row,projects,periods);
+ return items.length?{state:'available',items}:{state:'empty',items:[]};
 }
 
 /** Return to the exact persisted report only from the Finance row carried by
