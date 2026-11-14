@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import {getFinanceBillingCopy} from '../../src/components/finance/financeBillingCopy.ts';
 import {financeReceivableAlertMatches} from '../../src/lib/business/financePeriods.ts';
 import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+import {financeArtifactAuthority,financeAuthoritySubmodules,requestFinanceArtifactAuthority} from '../../src/lib/finance/authorization.ts';
 
 const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
 const defaults={finance_view:'pilotage',finance_alert:'',finance_project:'',finance_year:''};
@@ -41,13 +42,76 @@ test('billing supplies its own localized variance, workflow help, action and ret
  assert.match(page,/isBilling\?billingCopy\.alertsTitle:collectionsCopy\.alerts\.title/);
 });
 
-test('finance table and chart artifacts require tenant-bound fresh permissions',()=>{
+test('finance artifact authority intersects independent canonical and exact effective grants',async()=>{
+ const canonical:string[]=[];
+ const guarded:string[]=[];
+ const decision=await financeArtifactAuthority('asteria','billing',{
+  context:async()=>({tenants:[{id:'tenant-a',slug:'asteria'}],allowedModules:['finance']}),
+  decide:async(organizationId,permission)=>{canonical.push(`${organizationId}:${permission}`);return {data:true,error:null};},
+  guard:async(organizationId,submodule,action)=>{guarded.push(`${organizationId}:${submodule}:${action}`);return {data:action==='view',error:null};},
+ });
+ assert.deepEqual(decision,{canRead:true,canExport:false});
+ assert.deepEqual(canonical,['tenant-a:READ','tenant-a:EXPORT']);
+ assert.deepEqual(guarded,['tenant-a:finance.billing:view','tenant-a:finance.billing:export']);
+ assert.deepEqual(financeAuthoritySubmodules,{
+  overview:'finance.overview',margins:'finance.margins',billing:'finance.billing',
+  cash:'finance.cash',collections:'finance.collections',expenses:'finance.expenses',
+ });
+ await assert.rejects(()=>financeArtifactAuthority('asteria','cash',{
+  context:async()=>({tenants:[{id:'tenant-a',slug:'asteria'}],allowedModules:['finance']}),
+  decide:async()=>({data:true,error:null}),
+  guard:async()=>({data:false,error:new Error('guard unavailable')}),
+ },'export'),/FINANCE_AUTHORITY_UNAVAILABLE/);
+});
+
+test('finance read action never queries export and projection preserves acquired read on export outage',async()=>{
+ const readCalls:string[]=[];
+ const deps={
+  context:async()=>({tenants:[{id:'tenant-a',slug:'asteria'}],allowedModules:['finance']}),
+  decide:async(_organizationId:string,permission:'READ'|'EXPORT')=>{readCalls.push(permission);return permission==='READ'?{data:true,error:null}:{data:false,error:new Error('export unavailable')};},
+  guard:async(_organizationId:string,_submodule:string,action:'view'|'export')=>{readCalls.push(action);return action==='view'?{data:true,error:null}:{data:false,error:new Error('export guard unavailable')};},
+ };
+ assert.deepEqual(await financeArtifactAuthority('asteria','overview',deps,'read'),{canRead:true,canExport:false});
+ assert.deepEqual(readCalls,['READ','view']);
+ readCalls.length=0;
+ assert.deepEqual(await financeArtifactAuthority('asteria','overview',deps),{canRead:true,canExport:false});
+ assert.deepEqual(readCalls,['READ','view','EXPORT','export']);
+});
+
+test('finance authority client requests fresh no-store action decisions and fails closed',async()=>{
+ let observed:Parameters<typeof fetch>|undefined;
+ const allowed=await requestFinanceArtifactAuthority('asteria sud','collections','export',async(...args)=>{
+  observed=args;
+  return new Response(JSON.stringify({canRead:true,canExport:true}),{status:200,headers:{'content-type':'application/json'}});
+ });
+ assert.deepEqual(allowed,{canRead:true,canExport:true});
+ assert.equal(observed?.[0],'/api/organizations/asteria%20sud/finance/authority?scope=collections&action=export');
+ assert.deepEqual(observed?.[1],{cache:'no-store',credentials:'same-origin'});
+ await assert.rejects(()=>requestFinanceArtifactAuthority('asteria','billing','export',async()=>new Response('{}',{status:403})),/non autorisée/);
+ await assert.rejects(()=>requestFinanceArtifactAuthority('asteria','billing',undefined,async()=>new Response('{}',{status:200,headers:{'content-type':'application/json'}})),/indisponible/);
+});
+
+test('finance table and chart artifacts require tenant-bound fresh server permissions',()=>{
  const wrapper=page.slice(page.indexOf('return <P6ExportPolicyProvider'));
  assert.match(page,/active\?\.id===organizationId && allowedModules\.includes\("finance"\)/);
- assert.match(page,/!await readFinancePermission\(organizationId,"READ"\)/);
- assert.match(page,/permission==="EXPORT" && !await readFinancePermission\(organizationId,"EXPORT"\)/);
- assert.match(wrapper,/authorize:\(\)=>authorizeArtifact\("EXPORT"\)/);
- assert.match(wrapper,/copy:\{allowed:[^\n]+authorize:\(\)=>authorizeArtifact\("READ"\)/);
+ assert.match(page,/requestFinanceArtifactAuthority\(orgId,mode\)/);
+ assert.match(page,/requestFinanceArtifactAuthority\(orgId,mode,action\)/);
+ assert.match(wrapper,/authorize:\(\)=>authorizeArtifact\("export"\)/);
+ assert.match(wrapper,/copy:\{allowed:[^\n]+authorize:\(\)=>authorizeArtifact\("read"\)/);
  assert.match(wrapper,/<DataExportMenu data=\{visible\}/);
  assert.match(wrapper,/<HrChartCard title=\{chartTitle\}/);
+});
+
+test('finance authority route combines canonical RPC and exact effective guards without inherited roles',()=>{
+ const route=readFileSync('src/app/api/organizations/[orgId]/finance/authority/route.ts','utf8');
+ assert.match(route,/p_module_key:'finance',p_permission_key:permission/);
+ assert.match(route,/financeAuthoritySubmodules/);
+ assert.match(route,/module:'finance',submodule,action:guardAction,authorizeMembershipRoles:false/);
+ assert.match(route,/error\.status===403\|\|error\.status===404/);
+ assert.match(route,/action==='read'&&!decision\.canRead/);
+ assert.match(route,/action==='export'&&!decision\.canExport/);
+ assert.match(route,/scopeValues\.length!==1\|\|!scope\|\|!scopes\.includes\(scope\)/);
+ assert.match(route,/actionValues\.length>1\|\|\(actionValues\.length===1&&\(!action\|\|!actions\.includes\(action\)\)\)/);
+ assert.match(route,/'Cache-Control':'private, no-store'/);
+ assert.doesNotMatch(route,/service_role/i);
 });

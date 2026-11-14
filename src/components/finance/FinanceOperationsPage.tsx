@@ -41,6 +41,7 @@ import {financeBillingCollectionsRecordHref,financeCollectionsBillingRecordHref}
 import {financeValuationProjectHref} from '@/lib/finance/valuationProjectNavigation';
 import {financeValuationCopy} from '@/components/finance/financeValuationCopy';
 import {financeMeasuredDraftPatch,financeMeasuredDraftValue,type FinancePeriodMeasuredField} from '@/lib/finance/financePeriodMeasuredPatch';
+import {requestFinanceArtifactAuthority,type FinanceAuthorityScope} from '@/lib/finance/authorization';
 
 type FinanceProject = Tables<"project_projects"> & { title?: string | null };
 type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
@@ -84,7 +85,7 @@ const emptyProjects: FinanceProject[] = [];
 type Tab = "pilotage" | "analyses" | "alerts";
 const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_record:"",finance_cash_check:""};
 const collectionAlerts = ['outstanding','overdue','undated'] as const;
-export type FinanceOperationsMode = "overview" | "margins" | "billing" | "cash" | "collections" | "expenses";
+export type FinanceOperationsMode = FinanceAuthorityScope;
 type ExpenseLine = { editorKey: string; id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
 
 const supabase = createClient();
@@ -157,21 +158,16 @@ async function loadFinance(orgId: string, expensesOnly: boolean) {
 
 // This canonical RPC is installed separately from the generated table types.
 type FinanceAuthorization = (name: "p6one_authorize", args: {
- p_organization_id: string; p_module_key: "finance"; p_permission_key: "READ" | "WRITE" | "EXPORT";
+ p_organization_id: string; p_module_key: "finance"; p_permission_key: "WRITE";
 }) => PromiseLike<{data: unknown; error: unknown}>;
 const financeAuthorization = supabase.rpc.bind(supabase) as unknown as FinanceAuthorization;
 
-async function readFinancePermission(organizationId:string, permission:"READ"|"WRITE"|"EXPORT") {
+async function readFinanceWrite(organizationId:string) {
  const decision = await financeAuthorization("p6one_authorize",{
-  p_organization_id:organizationId,p_module_key:"finance",p_permission_key:permission,
+  p_organization_id:organizationId,p_module_key:"finance",p_permission_key:"WRITE",
  });
  if(decision.error)throw new Error("FINANCE_AUTHORITY_UNAVAILABLE");
  return decision.data === true;
-}
-
-
-function readFinanceWrite(organizationId:string) {
- return readFinancePermission(organizationId,"WRITE");
 }
 
 const financeHelpDetails: Record<FinanceOperationsMode, {read: string; example: string}> = {
@@ -254,18 +250,19 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   });
   const activeFinanceScope=Boolean(organizationId && active?.id===organizationId && allowedModules.includes("finance"));
   const exportAuthority=useQuery({
-    queryKey:["finance-artifact-authority",organizationId],
-    queryFn:async()=>{
-      const [read,exportAllowed]=await Promise.allSettled([readFinancePermission(organizationId,"READ"),readFinancePermission(organizationId,"EXPORT")]);
-      return {read:read.status==="fulfilled"&&read.value,exportAllowed:exportAllowed.status==="fulfilled"&&exportAllowed.value};
-    },
+    queryKey:["finance-artifact-authority",organizationId,mode],
+    queryFn:()=>requestFinanceArtifactAuthority(orgId,mode),
     enabled:activeFinanceScope,retry:false,staleTime:0,
   });
-  async function authorizeArtifact(permission:"READ"|"EXPORT") {
-    if (!activeFinanceScope || !await readFinancePermission(organizationId,"READ")
-      || (permission==="EXPORT" && !await readFinancePermission(organizationId,"EXPORT"))) {
+  async function authorizeArtifact(action:"read"|"export") {
+   try{
+    const decision=activeFinanceScope?await requestFinanceArtifactAuthority(orgId,mode,action):null;
+    if (!decision || !decision.canRead || (action==="export"&&!decision.canExport)) {
       throw new Error(language==="EN"?"This action is not allowed in the current Finance scope.":"Cette action est interdite sur ce périmètre Finance.");
     }
+   }catch{
+    throw new Error(language==="EN"?"Finance permissions could not authorize this action in the current scope.":"Les droits Finance n’ont pas permis d’autoriser cette action dans le périmètre courant.");
+   }
   }
   const canWrite=mode!=="overview"&&writePermission.data===true&&(mode!=="expenses"||!expenseSaveNeedsReview);
   const projects: FinanceProject[] = data?.projects ?? emptyProjects;
@@ -629,9 +626,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   };
 
   return <P6ExportPolicyProvider value={{
-    allowed:activeFinanceScope&&exportAuthority.data?.read===true&&exportAuthority.data?.exportAllowed===true,
-    authorize:()=>authorizeArtifact("EXPORT"),
-    copy:{allowed:activeFinanceScope&&exportAuthority.data?.read===true,authorize:()=>authorizeArtifact("READ")},
+    allowed:activeFinanceScope&&exportAuthority.data?.canRead===true&&exportAuthority.data?.canExport===true,
+    authorize:()=>authorizeArtifact("export"),
+    copy:{allowed:activeFinanceScope&&exportAuthority.data?.canRead===true,authorize:()=>authorizeArtifact("read")},
   }}><P6PageShell composition={{
     header: <P6PageHeader title={page.title} description={page.subtitle} context={focusedProject ? focusedProject.code : undefined} actions={returnToProject} primaryAction={createButton} helpAction={helpAction}/>,
 
