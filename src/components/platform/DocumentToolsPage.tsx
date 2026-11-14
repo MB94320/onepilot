@@ -41,6 +41,8 @@ import {documentCatalogueSelectionState,readDocumentCatalogueVersion,readDocumen
 import {readWorkspaceSelections} from '@/lib/p6-ui/workspaceQuery';
 import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {normalizeSearch} from '@/lib/p6-ui/search';
+import {financeDocumentContextRows,getFinanceDocumentContextCopy} from '@/lib/finance/documentNavigation';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {catalogueColumnFilterValue, matchesCatalogueColumnFilter} from './documentCatalogueFilters';
 
 type AnyRow = Record<string, any>;
@@ -109,6 +111,7 @@ type MasterDownloadError = 'auth'|'denied'|'storageDenied'|'missing'|'failed'|'p
 export default function DocumentToolsPage({ params, mode }: { params: Promise<{ orgId: string }>; mode: DocumentToolsMode }) {
   const { orgId } = use(params);
   const language=useP6SelectorLanguage();
+  const {active,allowedModules}=useP6Tenant();
   const masterCopy=masterDownloadCopy[language==='EN'?'EN':'FR'];
   const locale=language==='EN'?'en':'fr';
   const formatCount=(value:number)=>formatP6Number(value,{locale});
@@ -164,6 +167,11 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const pulseReturn=pulseReturnHref?{href:pulseReturnHref,label:isReview
     ?language==='EN'?'Back to P6ONE Pulse review':'Retour à la revue P6ONE Pulse'
     :detailCopy.backToPulse}:null;
+  const financeOrigin=searchParams.getAll('ged_origin');
+  const financeContext=mode==='library'&&!agents&&financeOrigin.length===1&&financeOrigin[0]==='finance-documents'
+    &&Boolean(active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('finance'));
+  const financeContextCopy=getFinanceDocumentContextCopy(language==='EN'?'EN':'FR');
+  const contextReturn=pulseReturn??(financeContext?{href:`/${encodeURIComponent(orgId)}/finance`,label:financeContextCopy.back}:null);
   const pulseOrigin=()=>workspace.ged_origin==='pulse-search'&&!workspace.ged_pulse_q&&pulseReturnHref?{ged_pulse_q:search}:{};
   const setSearch=(ged_q:string)=>setWorkspace({...pulseOrigin(),ged_q});
   const searchNeedle=normalizeSearch(search);
@@ -180,10 +188,11 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const [selectedAgent, setSelectedAgent] = useState<AnyRow | null>(null);
   const baseRows=query.data?.rows??[];
   const rows=baseRows.filter(row=>!config.category||config.category.includes(text(row.category).toLowerCase()));
+  const selectionRows=financeContext?financeDocumentContextRows(rows):rows;
   const catalogueReady=Boolean(query.data)&&!query.isError;
   const requestedDocumentValues=searchParams.getAll('ged_document');
   const requestedDocumentId=requestedDocumentValues.length===1?requestedDocumentValues[0].trim():'';
-  const selected=agents ? selectedAgent : catalogueReady?rows.find(row=>row.id===requestedDocumentId)??null:null;
+  const selected=agents ? selectedAgent : catalogueReady?selectionRows.find(row=>row.id===requestedDocumentId)??null:null;
   const selectedId=selected?.id;
   const selectedScope=selectedId?JSON.stringify([orgId,selectedId]):null;
   const downloading=Boolean(selectedScope&&downloadingScope===selectedScope);
@@ -192,7 +201,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    if(downloadRequest.current?.scope===selectedScope)downloadRequest.current?.controller.abort();
   },[selectedScope]);
   const selectionState=agents?'none':catalogueReady&&requestedDocumentValues.length>1?'unavailable'
-    :documentCatalogueSelectionState(requestedDocumentId,rows,catalogueReady);
+    :documentCatalogueSelectionState(requestedDocumentId,selectionRows,catalogueReady);
   function setSelected(row:AnyRow|null) {
    if(!row&&tab==='pilotage')returnFocus.current={id:String(selectedId??requestedDocumentId)};
    downloadRequest.current?.controller.abort();
@@ -384,7 +393,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
 
   return <P6ExportPolicyProvider value={{allowed:exportAuthority.data===true,authorize,copy:{allowed:readAuthority.data===true,authorize:authorizeCopy}}}><P6PageShell className="onepilot-business-page" composition={{
     header: <P6PageHeader title={config.title} description={config.subtitle} helpAction={<PageHelp title={config.title} content={config.help}/>}
-      actions={pulseReturn&&<Link className={goldenSecondaryButtonClassName} href={pulseReturn.href}>{pulseReturn.label}</Link>}/>,
+      actions={contextReturn&&<Link className={goldenSecondaryButtonClassName} href={contextReturn.href}>{contextReturn.label}</Link>}/>,
     kpis: catalogueReady && <P6KpiGrid><HrMetricCard icon={FolderKanban} label={config.agents ? copy.kpis.assistants.referenced : copy.kpis.documents.referenced} value={formatCount(filteredRows.length)} description={config.agents?copy.kpis.assistants.filteredScope:copy.kpis.documents.filteredScope} accent="indigo" /><HrMetricCard icon={CheckCircle2} label={config.agents?copy.kpis.assistants.active:copy.kpis.documents.files} value={formatCount(catalogueCoverage)} description={config.agents?copy.kpis.assistants.catalogueStatus:copy.kpis.documents.fileReference} accent="emerald" />{!config.agents&&<HrMetricCard icon={ShieldCheck} label={copy.kpis.documents.mandatory} value={formatCount(mandatory)} description={copy.kpis.documents.expectedControls} accent="amber" />}<HrMetricCard icon={Sparkles} label={config.agents?copy.kpis.assistants.autonomy:copy.kpis.documents.aiCompatible} value={formatCount(aiReady)} description={config.agents?copy.kpis.assistants.declaredAutonomy:copy.kpis.documents.declaredCompatibility} accent="sky" /></P6KpiGrid>,
     scope: catalogueReady && tab!=='review' && <div ref={catalogueScopeRef}><P6FilterBar search={search} onSearch={setSearch} resultCount={filteredRows.length} totalCount={rows.length} active={filtersActive} onReset={resetFilters}>
       <label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.module}</span><select aria-label={copy.filters.module} value={moduleKey} onChange={event=>setModuleKey(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allModules}</option>{modules.map(item=><option key={item} value={item}>{localizedModule(item)}</option>)}</select></label>
@@ -396,6 +405,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     {config.agents && (!catalogueReady||tab === "pilotage") && <P6AssistantPreparation key={orgId} orgId={orgId} />}
     {!catalogueReady&&<P6EmptyState title={query.isPending?copy.states.loadingRegister:copy.states.unavailableRegister} description={query.isPending?copy.states.loadingDescription:copy.states.unavailableDescription} action={!query.isPending&&<P6Button onClick={()=>void query.refetch()}>{copy.actions.retry}</P6Button>}/>}
     {catalogueReady&&<>
+    {financeContext&&<P6CoverageNotice title={financeContextCopy.title}>{financeContextCopy.description}</P6CoverageNotice>}
     {selectionState==='unavailable'&&<P6CoverageNotice title={detailCopy.requestedUnavailable} tone="warning" action={<P6Button variant="secondary" onClick={()=>setSelected(null)}>{isReview?reviewCopy.back:detailCopy.clearRequested}</P6Button>}>{detailCopy.requestedUnavailableDescription}</P6CoverageNotice>}
 
     {tab === "pilotage" && <section ref={tableRef} tabIndex={-1} aria-label={config.title} className="min-w-0"><HrSectionCard icon={config.agents ? Bot : FileText} title={config.title} description="" right={<div className="flex min-w-0 flex-wrap items-center gap-2"><ProjectVisualActions canCopy={filteredRows.length>0} targetRef={tableRef} fileName={`onepilot_${mode}`} label={config.title} betweenActions={<DataExportMenu data={filteredRows} columns={exportColumns} fileName={`onepilot_${mode}`} sheetName={config.title} disabled={!filteredRows.length}/>}/><P6ViewSwitcher value={view} onChange={setView} items={[{key:'table',label:copy.navigation.layouts.table},{key:'cards',label:copy.navigation.layouts.cards}]}/></div>}>
@@ -506,7 +516,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   {label:detailCopy.publication,value:text(selected.status).toLowerCase()==='published'?detailCopy.published:detailCopy.notPublished},
   {label:detailCopy.downloadRight,value:exportAuthority.isPending?detailCopy.checking:exportAuthority.isError?masterCopy.authorityUnavailable:exportAuthority.data===true?detailCopy.allowed:detailCopy.denied},
  ]),
- ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{pulseReturn&&<Link className={goldenSecondaryButtonClassName} href={pulseReturn.href}>{pulseReturn.label}</Link>}</div>}{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={()=>setWorkspace({ged_version:""})}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={()=>setWorkspace({ged_version:""})}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={ged_version=>setWorkspace({ged_version})} onClearVersion={()=>setWorkspace({ged_version:""})} verifiedSelectionNotice={<P6CoverageNotice title={copy.drawer.catalogueVersion}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>{selected.fileReferenced ? <div className="space-y-2">
+ ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{contextReturn&&<Link className={goldenSecondaryButtonClassName} href={contextReturn.href}>{contextReturn.label}</Link>}</div>}{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={()=>setWorkspace({ged_version:""})}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={()=>setWorkspace({ged_version:""})}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={ged_version=>setWorkspace({ged_version})} onClearVersion={()=>setWorkspace({ged_version:""})} verifiedSelectionNotice={<P6CoverageNotice title={copy.drawer.catalogueVersion}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>{selected.fileReferenced ? <div className="space-y-2">
   <P6Button variant="primary" disabled={exportAuthority.data!==true||downloading} disabledReason={detailCopy.disabled} onClick={()=>void downloadMaster(String(selected.id))}><Download className="h-4 w-4" aria-hidden />{downloading?detailCopy.checkingDownload:masterCopy.label}</P6Button>
   {selectedScope&&externalMasterScope===selectedScope&&exportAuthority.data===true&&<P6Button disabled={downloading} onClick={()=>void downloadMaster(String(selected.id),true)}>{masterCopy.openExternal}</P6Button>}
   {downloadError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{masterCopy[downloadError]}</p>}
