@@ -2,11 +2,13 @@ import {dateDay} from '../business/calendar.ts';
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import {pilotageRecordProjectIds} from './projectScope.ts';
 import {pilotageRegisterFilterDate} from './registerDateFilter.ts';
+import {objectiveMeasurementParameter} from './objectiveMeasurementHistory.ts';
 
 type Row=Record<string,unknown>;
 
 export type PilotageReportObjectiveSource=Readonly<{
   id:string;
+  measurementId:string;
   code:string;
   title:string;
   measuredOn:string;
@@ -55,7 +57,7 @@ export function pilotageReportUsesObjectives(report:unknown){
   });
 }
 
-function preserveReportFilters(target:URLSearchParams,search:Pick<URLSearchParams,'getAll'>|undefined){
+function preserveReportFilters(target:URLSearchParams,search:Pick<URLSearchParams,'getAll'>|undefined,reportProjects:readonly string[]){
   if(!search)return;
   for(const key of returnFilterKeys){
     const values=search.getAll(key);
@@ -66,6 +68,11 @@ function preserveReportFilters(target:URLSearchParams,search:Pick<URLSearchParam
   const dates=search.getAll('pilotage_end');
   const end=dates.length===1?pilotageRegisterFilterDate(dates[0]):null;
   if(end)target.set('pilotage_end',end);
+  const layouts=search.getAll('pilotage_layout');
+  if(layouts.length===1&&layouts[0]==='table')target.set('pilotage_layout','table');
+  const scope=search.getAll('pilotage_project');
+  const project=scope.length===1?id(scope[0]):null;
+  if(project&&reportProjects.includes(project))target.set('pilotage_project',project);
 }
 
 /** Returns only objective measurements that are both uniquely attributable and
@@ -121,12 +128,13 @@ export function pilotageReportObjectiveSources(
     const measurement=latest[0];
     const objective=uniqueObjectives.get(objectiveId);
     if(!objective)return [];
-    const query=new URLSearchParams({pilotage_objective:objectiveId,pilotage_origin:'report',pilotage_report:reportId});
+    const query=new URLSearchParams({pilotage_objective:objectiveId,pilotage_origin:'report',pilotage_report:reportId,[objectiveMeasurementParameter]:measurement.id});
     const filters=new URLSearchParams();
-    preserveReportFilters(filters,filterContext);
+    preserveReportFilters(filters,filterContext,[...reportProjects]);
     if(filters.size)query.set('pilotage_report_filters',filters.toString());
     return [{
       id:objectiveId,
+      measurementId:measurement.id,
       code:String(objective.code??'').trim(),
       title:String(objective.title??'').trim(),
       measuredOn:measurement.measuredOn,
@@ -151,9 +159,9 @@ export function pilotageObjectiveReportReturnHref(organization:string,search:Pic
   const reportRow=record(report);
   if(!organization.trim()||!reportId||id(reportRow.id)!==reportId)return null;
   const query=new URLSearchParams({pilotage_report:reportId});
-  const filters=search.getAll('pilotage_report_filters');
-  if(filters.length===1&&filters[0].length<=4096)preserveReportFilters(query,new URLSearchParams(filters[0]));
   const projects=pilotageRecordProjectIds('reports',reportRow);
-  if(projects.length===1)query.set('pilotage_project',projects[0]);
+  const filters=search.getAll('pilotage_report_filters');
+  if(filters.length===1&&filters[0].length<=4096)preserveReportFilters(query,new URLSearchParams(filters[0]),projects);
+  if(!search.getAll(objectiveMeasurementParameter).length&&projects.length===1)query.set('pilotage_project',projects[0]);
   return `/${encodeURIComponent(organization)}/pilotage/rapports?${query}`;
 }

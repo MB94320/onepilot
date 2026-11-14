@@ -347,8 +347,8 @@ test('opening and closing a record in the register changes only the exact object
   const source=readFileSync('src/components/pilotage/PilotageModulePage.tsx','utf8');
   assert.match(source,/const selectedId = mode === 'objectives' \? requestedObjective : reportSelection\?\.id/);
   assert.match(source,/rows\.find\(row => row\.id === selectedId\)/);
-  assert.match(source,/if\(mode === 'objectives'\)setWorkspace\(\{pilotage_objective:String\(row\.id\)\}\)/);
-  assert.match(source,/if\(mode === 'objectives'\)setWorkspace\(\{pilotage_objective:""\}\)/);
+  assert.match(source,/if\(mode === 'objectives'\)setWorkspace\(\{pilotage_objective:String\(row\.id\),pilotage_measurement:''\}\)/);
+  assert.match(source,/if\(mode === 'objectives'\)setWorkspace\(\{pilotage_objective:"",pilotage_measurement:""\}\)/);
   assert.equal(source.match(/onView=\{\(\)\s*=>\s*openDetail\(row\)\}/g)?.length,3);
   assert.match(source,/executiveReturnHref && <Link href=\{executiveReturnHref\} className=\{goldenSecondaryButtonClassName\}/);
   assert.match(source,/objectiveCopy\.objectiveNavigation\.backToRegister/);

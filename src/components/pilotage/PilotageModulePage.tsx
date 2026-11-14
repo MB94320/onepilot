@@ -58,6 +58,7 @@ import {formatPilotageReportDate,formatPilotageReportMonth,formatPilotageReportP
 import {pilotageReportDraftCoverage,pilotageReportEmptyState} from '@/lib/pilotage/reportDraftCoverage';
 import {pilotageReportFinanceSources,pilotageReportUsesFinance} from '@/lib/pilotage/reportFinanceSources';
 import {pilotageObjectiveReportReturnHref,pilotageReportObjectiveSources,readPilotageObjectiveReportOrigin} from '@/lib/pilotage/reportObjectiveSources';
+import {objectiveMeasurementSelection} from '@/lib/pilotage/objectiveMeasurementHistory';
 import {emptyPilotageRegisterFilters,pilotageRegisterWorkspaceDefaults} from '@/lib/pilotage/registerContext';
 import {pilotageRecordMatchesEndDate,pilotageRegisterFilterDate} from '@/lib/pilotage/registerDateFilter';
 
@@ -244,6 +245,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const searchParams = useSearchParams();
   const projectScope = readPilotageProjectScope(searchParams);
   const objectiveValuesFromUrl = mode === 'objectives' ? searchParams.getAll('pilotage_objective') : [];
+  const measurementSelection=objectiveMeasurementSelection(searchParams);
   const requestedObjective = executiveObjectiveRequest(objectiveValuesFromUrl);
   const reportSelection = mode === 'reports' ? readPilotageReportSelection(searchParams) : null;
   const objectiveCreateFromUrl = mode === 'objectives' && searchParams.getAll('pilotage_create').length === 1 && searchParams.get('pilotage_create') === '1';
@@ -358,11 +360,11 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const selectedId = mode === 'objectives' ? requestedObjective : reportSelection?.id;
   const selectedInScope = selectedId ? rows.find(row => row.id === selectedId) : undefined;
   const openDetail=(row:AnyRow)=>{
-    if(mode === 'objectives')setWorkspace({pilotage_objective:String(row.id)});
+    if(mode === 'objectives')setWorkspace({pilotage_objective:String(row.id),pilotage_measurement:''});
     else if(mode === 'reports')setWorkspace({pilotage_report:String(row.id)});
   };
   const closeDetail=()=>{
-    if(mode === 'objectives')setWorkspace({pilotage_objective:""});
+    if(mode === 'objectives')setWorkspace({pilotage_objective:"",pilotage_measurement:""});
     else if(mode === 'reports')setWorkspace({pilotage_report:""});
   };
   const selectedProjectIds = selectedInScope && mode !== "dashboard" ? pilotageRecordProjectIds(mode, selectedInScope) : [];
@@ -533,7 +535,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
 
   if (invalidObjectiveScope) return <P6PageShell composition={{header:<P6PageHeader title={page.title} description={page.subtitle}/>}}>
     <P6EmptyState title={objectiveCopy.objectiveNavigation.invalidScope} action={<P6Button onClick={()=>setWorkspace({
-      pilotage_year:"",pilotage_project:"",pilotage_objective:"",pilotage_origin:"",pilotage_objectives_view:"",pilotage_create:"",
+      pilotage_year:"",pilotage_project:"",pilotage_objective:"",pilotage_measurement:"",pilotage_origin:"",pilotage_objectives_view:"",pilotage_create:"",
     })}>{reportCopy.states.showOrganization}</P6Button>}/>
   </P6PageShell>;
   if (query.isLoading) return <P6Loading label={reportCopy.states.loading}/>;
@@ -593,7 +595,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     {(objectiveYear || executiveReturnHref) && <nav aria-label={objectiveCopy.objectiveScope} className="flex flex-wrap items-center gap-3 text-sm">
       {objectiveYear && <>
         <span className="font-semibold">{objectiveCopy.objectiveNavigation.yearScope} · {objectiveYear}</span>
-        <P6Button onClick={()=>{closeForm();setWorkspace({pilotage_year:"",pilotage_objective:"",pilotage_create:""});}}>
+        <P6Button onClick={()=>{closeForm();setWorkspace({pilotage_year:"",pilotage_objective:"",pilotage_create:"",pilotage_measurement:""});}}>
           {objectiveCopy.objectiveNavigation.clearYear}
         </P6Button>
       </>}
@@ -605,7 +607,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       {focusedProject && focusedProjectHref
         ? <><p className="font-semibold">{language==="EN"?"Project":"Projet"} {focusedProject.code} · {focusedProject.name}</p><Link href={focusedProjectHref} className="text-indigo-700 underline dark:text-indigo-300">{reportCopy.states.projectBack}</Link></>
         : <p role="status">{reportCopy.states.projectUnavailable}</p>}
-      <P6Button onClick={() => { closeForm(); resetFilters(); setWorkspace({pilotage_project:"",pilotage_view:"pilotage",pilotage_objective:"",pilotage_report:""}); }}>{reportCopy.states.showOrganization}</P6Button>
+      <P6Button onClick={() => { closeForm(); resetFilters(); setWorkspace({pilotage_project:"",pilotage_view:"pilotage",pilotage_objective:"",pilotage_measurement:"",pilotage_report:""}); }}>{reportCopy.states.showOrganization}</P6Button>
     </section>}
     {!focus && <nav aria-label={reportCopy.sources.aria} className="flex flex-wrap gap-3 text-xs"><Link className="text-indigo-700 underline dark:text-indigo-300" href={`/${encodeURIComponent(orgId)}/commerce`}>{reportCopy.sources.pipeline}</Link><Link className="text-indigo-700 underline dark:text-indigo-300" href={`/${encodeURIComponent(orgId)}/qualite`}>{reportCopy.sources.audits}</Link></nav>}
 
@@ -672,6 +674,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       {selectedProjects.map(project => {const href=pilotageProjectDetailHref(orgId,project.id);return href&&<Link key={project.id} href={href} className="text-sm text-indigo-700 underline dark:text-indigo-300">{project.code} · {project.name}</Link>;})}
       <ObjectiveMeasurementHistory orgId={orgId} objectiveId={selectedInScope.id} projectId={projectScope?.projectId ?? undefined}
         sourceProjectId={selectedProjectIds[0]}
+        measurementSelection={measurementSelection}
         financePeriods={data?.financials ?? []} canNavigateFinance={allowedModules.includes('finance') && financialSource === 'complete'}
         canExport={canExport} canCopy={authority.data?.canRead===true&&!authority.error}/>
     </P6Drawer>}

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
+import ts from 'typescript';
 import {getPilotageReportsCopy} from '../../src/components/pilotage/pilotageReportsCopy.ts';
+import * as history from '../../src/lib/pilotage/objectiveMeasurementHistory.ts';
+import * as projectScope from '../../src/lib/pilotage/projectScope.ts';
 import {
   pilotageObjectiveReportReturnHref,
   pilotageReportObjectiveSources,
@@ -14,6 +17,7 @@ const objectiveId='22222222-2222-4222-8222-222222222222';
 const otherObjectiveId='33333333-3333-4333-8333-333333333333';
 const projectId='44444444-4444-4444-8444-444444444444';
 const otherProjectId='55555555-5555-4555-8555-555555555555';
+const measurementId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3';
 
 const report={
   id:reportId,period_start:'2026-10-01',period_end:'2026-10-31',source_modules:['objectives'],
@@ -36,7 +40,10 @@ test('a report opens the latest attributable measured objective in its exact per
   if(result.state!=='available')return;
   assert.deepEqual(result.items.map(item=>[item.id,item.measuredOn,item.measuredValue]),[[objectiveId,'2026-10-21',9.5]]);
   assert.equal(result.items[0].unit,'%');
-  assert.equal(result.items[0].href,`/ASTERIA/pilotage/objectifs?pilotage_objective=${objectiveId}&pilotage_origin=report&pilotage_report=${reportId}`);
+  assert.equal(result.items[0].measurementId,measurementId);
+  assert.equal(result.items[0].href,`/ASTERIA/pilotage/objectifs?pilotage_objective=${objectiveId}&pilotage_origin=report&pilotage_report=${reportId}&pilotage_measurement=${measurementId}`);
+  assert.equal(pilotageObjectiveReportReturnHref('ASTERIA',new URL(result.items[0].href,'http://localhost').searchParams,report),
+    `/ASTERIA/pilotage/rapports?pilotage_report=${reportId}`);
 });
 
 test('source declaration, complete coverage and a valid period are mandatory',()=>{
@@ -80,7 +87,7 @@ test('the objective returns only to the exact report origin carried by a single 
 
 test('the governed round trip preserves only unambiguous report filters',()=>{
   const context=new URLSearchParams({
-    pilotage_search:'margin review',pilotage_owner:'Finance',pilotage_end:'2026-10-31',returnTo:'https://example.com',
+    pilotage_search:'margin review',pilotage_owner:'Finance',pilotage_end:'2026-10-31',pilotage_layout:'table',pilotage_project:projectId,returnTo:'https://example.com',
   });
   context.append('pilotage_status','published');
   context.append('pilotage_status','review');
@@ -93,6 +100,8 @@ test('the governed round trip preserves only unambiguous report filters',()=>{
   assert.equal(sourceFilters.get('pilotage_search'),'margin review');
   assert.equal(sourceFilters.get('pilotage_owner'),'Finance');
   assert.equal(sourceFilters.get('pilotage_end'),'2026-10-31');
+  assert.equal(sourceFilters.get('pilotage_layout'),'table');
+  assert.equal(sourceFilters.get('pilotage_project'),projectId);
   assert.equal(sourceFilters.has('pilotage_status'),false);
   assert.equal(sourceFilters.has('returnTo'),false);
   assert.equal(objectiveUrl.searchParams.has('pilotage_search'),false);
@@ -104,7 +113,73 @@ test('the governed round trip preserves only unambiguous report filters',()=>{
   assert.equal(reportUrl.searchParams.get('pilotage_search'),'margin review');
   assert.equal(reportUrl.searchParams.get('pilotage_owner'),'Finance');
   assert.equal(reportUrl.searchParams.get('pilotage_end'),'2026-10-31');
+  assert.equal(reportUrl.searchParams.get('pilotage_layout'),'table');
   assert.equal(reportUrl.searchParams.has('returnTo'),false);
+  sourceFilters.set('pilotage_project',otherProjectId);
+  returning.set('pilotage_report_filters',sourceFilters.toString());
+  const wrongScopeReturn=new URL(pilotageObjectiveReportReturnHref('ASTERIA',returning,report)!,'http://localhost');
+  assert.equal(wrongScopeReturn.searchParams.has('pilotage_project'),false);
+});
+
+test('the requested measurement selects only one exact canonical read result',()=>{
+  const {objectiveMeasurementSelection,objectiveMeasurementHistory,objectiveMeasurementSourceRow}=history;
+  const selection=(query:string)=>objectiveMeasurementSelection(new URLSearchParams(query));
+  assert.deepEqual(selection(''),{requested:false,id:null});
+  assert.deepEqual(selection('pilotage_measurement=bad'),{requested:true,id:null});
+  assert.deepEqual(selection(`pilotage_measurement=${measurementId}&pilotage_measurement=${measurementId}`),{requested:true,id:null});
+  assert.deepEqual(selection(`pilotage_measurement=${measurementId.toUpperCase()}`),{requested:true,id:measurementId});
+  const row={id:measurementId,measured_on:'2026-10-21',measured_value:0};
+  const archive=objectiveMeasurementHistory([row],1);
+  assert.equal(objectiveMeasurementSourceRow(archive,measurementId)?.observed,0);
+  assert.equal(objectiveMeasurementSourceRow(archive,otherObjectiveId),null);
+  assert.equal(objectiveMeasurementSourceRow({...archive,complete:false},measurementId),null);
+  assert.equal(objectiveMeasurementSourceRow({...archive,items:[...archive.items,...archive.items]},measurementId),null);
+});
+
+test('the GET serves an exact authorized measurement independently of the bounded history',async()=>{
+  const routePath='src/app/api/organizations/[orgId]/pilotage/objectives/[objectiveId]/measurements/route.ts';
+  const javascript=ts.transpileModule(readFileSync(routePath,'utf8'),{
+    compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+  }).outputText;
+  const reads:Array<{table:string;filters:Record<string,string|null>;limit?:number}>=[];
+  let allowed=true;
+  const makeQuery=(table:string)=>{
+    const read:{table:string;filters:Record<string,string|null>;limit?:number}={table,filters:{}};
+    reads.push(read);
+    const query={
+      select:()=>query,eq:(key:string,value:string)=>{read.filters[key]=value;return query;},
+      is:(key:string,value:null)=>{read.filters[key]=value;return query;},order:()=>query,
+      limit:(limit:number)=>{read.limit=limit;return Promise.resolve({data:[],count:101,error:null});},
+      maybeSingle:async()=>({data:table==='project_projects'?{id:projectId}:table==='pilotage_objectives'?objective:
+        read.filters.id===measurementId?{id:measurementId,measured_on:'2025-05-10',measured_value:0}:null,error:null}),
+    };
+    return query;
+  };
+  const dependencies:Record<string,unknown>={
+    'next/server':{NextResponse:{json:Response.json}},
+    '@/lib/pilotage/authorization':{pilotageReadAuthority:async()=>{if(!allowed)throw Error('PILOTAGE_READ_DENIED');return {organizationId:'tenant-a'};}},
+    '@/lib/pilotage/objectiveMeasurementHistory':history,
+    '@/lib/pilotage/projectScope':projectScope,
+    '@/lib/server/auth/uiContext':{getUiContext:async()=>({allowedModules:['projects']})},
+    '@/lib/supabase/server':{createClient:async()=>({from:makeQuery})},
+  };
+  const route={} as {GET:(request:Request,context:{params:Promise<{orgId:string;objectiveId:string}>})=>Promise<Response>};
+  new Function('require','exports',javascript)((key:string)=>dependencies[key],route);
+  const run=(query='')=>route.GET(new Request('http://localhost/measurements?'+query),{params:Promise.resolve({orgId:'asteria',objectiveId})});
+  const standard=await run();
+  assert.equal((await standard.json()).total,101);
+  assert.equal(reads.at(-1)?.limit,100);
+  const linked=await run(`pilotage_project=${projectId}&pilotage_measurement=${measurementId}`);
+  assert.equal(linked.status,200);
+  assert.equal(linked.headers.get('cache-control'),'private, no-store');
+  assert.equal(history.objectiveMeasurementSourceRow(await linked.json(),measurementId)?.date,'2025-05-10');
+  assert.deepEqual(reads.at(-1),{table:'pilotage_objective_measurements',filters:{organization_id:'tenant-a',objective_id:objectiveId,id:measurementId}});
+  assert.equal((await run('pilotage_measurement='+otherObjectiveId)).status,404);
+  const count=reads.length;
+  assert.equal((await run(`pilotage_measurement=${measurementId}&pilotage_measurement=${measurementId}`)).status,400);
+  allowed=false;
+  assert.equal((await run('pilotage_measurement='+measurementId)).status,403);
+  assert.equal(reads.length,count);
 });
 
 test('the Reports and Objectives drawers expose the governed round trip in FR and EN',()=>{

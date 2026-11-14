@@ -3,6 +3,7 @@ export type PilotageRegisterWorkspace = {
   pilotage_project: string;
   pilotage_layout: string;
   pilotage_objective: string;
+  pilotage_measurement: string;
   pilotage_report: string;
   pilotage_create: string;
   pilotage_year: string;
@@ -22,6 +23,7 @@ export const pilotageRegisterWorkspaceDefaults: PilotageRegisterWorkspace = {
   pilotage_project: "",
   pilotage_layout: "cards",
   pilotage_objective: "",
+  pilotage_measurement: "",
   pilotage_report: "",
   pilotage_create: "",
   pilotage_year: "",

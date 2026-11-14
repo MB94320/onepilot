@@ -3,6 +3,15 @@ import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 
 export const objectiveMeasurementHistoryLimit = 100;
 export const objectiveMeasurementIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+export const objectiveMeasurementParameter = 'pilotage_measurement';
+
+export function objectiveMeasurementSelection(search:Pick<URLSearchParams,'getAll'>) {
+  const values=search.getAll(objectiveMeasurementParameter);
+  return {
+    requested:values.length>0,
+    id:values.length===1&&objectiveMeasurementIdPattern.test(values[0])?values[0].toLowerCase():null,
+  };
+}
 
 export const objectiveMeasurementSources = ['commerce', 'projects', 'resources', 'quality', 'finance', 'documents', 'pilotage'] as const;
 type MeasurementSource = (typeof objectiveMeasurementSources)[number];
@@ -71,3 +80,9 @@ export function objectiveMeasurementHistory(rows: readonly MeasurementRow[], tot
 }
 
 export type ObjectiveMeasurementHistory = ReturnType<typeof objectiveMeasurementHistory>;
+
+export function objectiveMeasurementSourceRow(history:ObjectiveMeasurementHistory,id:string) {
+  if(history.complete!==true||history.total!==1||!Array.isArray(history.items)||history.items.length!==1) return null;
+  const row=history.items[0];
+  return typeof row?.id==='string'&&row.id.toLowerCase()===id?row:null;
+}
