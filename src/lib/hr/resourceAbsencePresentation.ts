@@ -1,6 +1,7 @@
 import type {BusinessTone} from '../business/semantics.ts';
 import {normalizeSearch} from '../p6-ui/search.ts';
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
+import {staffingNeedVersionAdvanced} from './staffingNeedReceipt.ts';
 /** Display the stored unit, never infer days from a missing/unknown value. */
 export function resourceAbsenceUnit(value:unknown,compact=false){
  const units:Readonly<Record<string,readonly [string,string]>>={hour:['Heures','h'],day:['Jours','j'],half_day:['Demi-journées','demi-j']};
@@ -48,6 +49,63 @@ export function resourceAbsenceBalanceIndicators(rows:readonly Record<string,unk
   types:types.size,
   pending:pending.some(amount=>amount===null)?null:pending.filter(amount=>amount!==null&&amount>0).length,
  };
+}
+
+const absenceDecisionStates={
+ manager_approve:'manager_approved',hr_approve:'approved',reject:'rejected',cancel:'cancelled',reopen:'draft',
+ archive:null,restore:null,
+} as const;
+export type ResourceAbsenceDecisionAction=keyof typeof absenceDecisionStates;
+type AbsenceDecisionScope={
+ id:string;organization_id?:unknown;employee_id?:unknown;updated_at?:unknown;status?:unknown;is_archived?:unknown;
+ hr_comment?:unknown;manager_comment?:unknown;
+};
+export type AbsenceDecisionAttempt=Readonly<{row:AbsenceDecisionScope;action:ResourceAbsenceDecisionAction;comment:string}>;
+
+export function resourceAbsenceDecisionAllowed(row:AbsenceDecisionScope,action:ResourceAbsenceDecisionAction,organizationId:string,
+ capabilities:{canWrite:boolean;canValidate?:boolean;canApprove?:boolean},fresh:boolean){
+ if(!fresh||!capabilities.canWrite||row.organization_id!==organizationId||!row.employee_id||typeof row.updated_at!=='string'
+  ||!Number.isFinite(Date.parse(row.updated_at))||typeof row.is_archived!=='boolean')return false;
+ if(action==='archive'||action==='restore')return capabilities.canApprove===true&&row.is_archived===(action==='restore');
+ if(row.is_archived)return false;
+ if(action==='manager_approve')return capabilities.canValidate===true&&row.status==='submitted';
+ if(action==='hr_approve'||action==='reject')return (action==='hr_approve'?capabilities.canApprove:capabilities.canValidate)===true
+  &&(row.status==='submitted'||row.status==='manager_approved');
+ if(action==='reopen')return row.status==='rejected';
+ return ['draft','submitted','manager_approved','approved'].includes(String(row.status))
+  &&(row.status!=='approved'||capabilities.canApprove===true);
+}
+
+export function resourceAbsenceDecisionOutcome(rowId:string,response:{data:unknown;error:{message:string}|null;status:number}){
+ if(response.error&&response.status>=400&&response.status<500&&response.status!==408)
+  return {state:'refused',message:response.error.message} as const;
+ return !response.error&&response.data===rowId?{state:'acknowledged'} as const:{state:'uncertain'} as const;
+}
+
+export function resourceAbsenceDecisionReadback<T extends AbsenceDecisionScope>(attempt:AbsenceDecisionAttempt,rows:readonly T[]){
+ const matches=rows.filter(row=>row.id===attempt.row.id);
+ if(matches.length!==1)return null;
+ const [current]=matches;
+ const before=attempt.row;
+ if(current.organization_id!==before.organization_id||current.employee_id!==before.employee_id
+  ||typeof before.updated_at!=='string'||typeof current.updated_at!=='string'
+  ||!staffingNeedVersionAdvanced(before.updated_at,current.updated_at))return null;
+ const expected=absenceDecisionStates[attempt.action];
+ if(expected===null){
+  const archived=attempt.action==='archive';
+  return current.is_archived===archived&&current.status===before.status?current:null;
+ }
+ if(current.is_archived!==false||current.status!==expected)return null;
+ if((attempt.action==='reject'||attempt.action==='hr_approve')&&current.hr_comment!==attempt.comment
+  ||attempt.action==='manager_approve'&&current.manager_comment!==attempt.comment)return null;
+ return current;
+}
+
+/** The approval queue cannot retain a decided row. Move to the exact visible request and keep unrelated scope. */
+export function resourceAbsenceDecisionSelection(row:{id:string;status?:unknown;is_archived?:unknown},statusFilter:string){
+ const nextStatus=row.is_archived===true?'archived':typeof row.status==='string'?row.status:'all';
+ return {absence_view:'requests',absence_request:row.id,
+  ...(nextStatus==='archived'||statusFilter!=='all'&&statusFilter!==nextStatus?{absence_status:nextStatus}:{})};
 }
 
 type BalanceScope={resource:string;from:string;to:string;search:string};
