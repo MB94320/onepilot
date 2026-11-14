@@ -25,7 +25,7 @@ const sources={
  security:{module:'admin',path:'/admin/securite',label:'Sécurité du tenant'},
 } satisfies Record<string,Source>;
 
-type Intent={id:string;question:string;sourceIds:readonly (keyof typeof sources)[];read?:'project'|'project-context'|'review'|'catalogue'|'commerce'|'audit'};
+type Intent={id:string;question:string;sourceIds:readonly (keyof typeof sources)[];read?:'project'|'project-context'|'review'|'catalogue'|'commerce'|'audit'|'quality-risk'};
 type Domain={id:string;label:string;module:string;intents:readonly Intent[]};
 export type AssistantSourceCoverage='complete'|'partial'|'unavailable';
 export type AssistantMissingSource={id:keyof typeof sources;label:string;module:string;reason:'module'|'context'};
@@ -51,7 +51,7 @@ export const assistantDomains:readonly Domain[]=[
   {id:'skill-matching',question:'Comparer les besoins et les ressources',sourceIds:['skills','staffing','portfolio']},
  ]},
  {id:'quality',label:'Qualité',module:'quality',intents:[
-  {id:'quality-risks',question:'Analyser les risques',sourceIds:['risks','actions','portfolio']},
+  {id:'quality-risks',question:'Analyser les risques',sourceIds:['risks','actions','portfolio'],read:'quality-risk'},
   {id:'quality-audit',question:'Préparer une revue d’audit',sourceIds:['audits','actions','documents'],read:'audit'},
   {id:'quality-actions',question:'Identifier les actions à suivre',sourceIds:['actions','risks','reports']},
  ]},
