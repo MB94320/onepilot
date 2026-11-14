@@ -4,7 +4,7 @@ Statut **candidat hors migrations actives**. Le lot R16 livre la consultation de
 
 ## Contrat observé
 
-Le schéma versionné contient une clé étrangère composite organisation–objectif et une unicité par organisation, objectif et date. La migration historique accorde directement à authenticated les quatre opérations avec une RLS fondée sur l’appartenance à l’organisation. Le code actuel ne contient aucun RPC de saisie de mesure et le déclencheur de la table met à jour updated_at. Il n’enregistre pas d’événement métier. Vérifier les droits, les politiques et les dépendances effectifs sur le clone avant toute évolution.
+Le schéma versionné contient une clé étrangère composite organisation–objectif et une unicité par organisation, objectif et date. La migration historique accorde directement à authenticated les quatre opérations avec une RLS fondée sur l’appartenance à l’organisation. Les migrations actives ne contiennent pas le RPC de saisie de mesure et le déclencheur de la table met à jour updated_at. Il n’enregistre pas d’événement métier. Vérifier les droits, les politiques et les dépendances effectifs sur le clone avant toute évolution.
 
 ## Contrat candidat
 
@@ -12,6 +12,10 @@ Le schéma versionné contient une clé étrangère composite organisation–obj
 - Exiger une date valide et non future en UTC, une valeur représentable en numeric(18,4), une confiance explicite entre 0 et 100 et une référence de provenance textuelle bornée. Le schéma historique rend la confiance obligatoire. Préserver les zéros. Le serveur compose l’instantané de saisie avec la référence métier, la cible, l’unité et l’identité de l’auteur. Le navigateur ne choisit ni le tenant canonique, ni l’auteur, ni la cible enregistrée. Valider le jour de référence avant tout raccordement si un calendrier tenant canonique devient disponible.
 - Insérer une ligne et son événement dans canonical_audit_events dans la même transaction. L’événement conserve l’auteur, l’organisation, l’identifiant de la mesure et un identifiant de demande stable. Une répétition exacte de cette demande renvoie son reçu initial. Une autre demande pour la même date renvoie un conflit explicite. Ne pas remplacer un historique par upsert. Le registre courant et son objectif restent distincts de l’historique.
 - Fermer les écritures directes authentifiées de cette seule table dans le candidat, après inventaire des consommateurs effectifs. Conserver les lectures permises. Le RPC exécute uniquement la commande autorisée avec un rôle dédié au minimum nécessaire, search_path fixé, noms qualifiés et EXECUTE limité au rôle applicatif. Le maintien d’anciens accès d’administration nécessite une décision explicite.
+
+## Raccord applicatif et activation
+
+La fiche Objectifs appelle la commande via sa route de mesure. Le contrôle `P6ONE_PILOTAGE_MEASUREMENT_COMMAND_ENABLED` reste désactivé par défaut. Le formulaire reste indisponible tant que ce contrôle est désactivé. Avant toute activation sur une cible autorisée, valider l’identité de la cible, l’installation exacte du candidat, les autorisations effectives et le rollback. Pour revenir en lecture seule, désactiver le contrôle avant tout retrait de la fonction. La commande produit ensemble la mesure et son audit, puis l’application rafraîchit l’historique et invalide le cockpit concerné.
 
 ## Recette transactionnelle et rollback
 

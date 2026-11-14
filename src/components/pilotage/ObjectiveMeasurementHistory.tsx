@@ -1,22 +1,26 @@
 'use client';
 
-import {useQuery} from '@tanstack/react-query';
+import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import type {GoldenColumn} from '@/components/golden/GoldenTable';
 import {P6DataTable} from '@/components/p6/P6DataTable';
 import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import {P6Button,P6CoverageNotice,P6PropertyGrid} from '@/components/p6/P6Primitives';
+import {P6DateInput} from '@/components/p6/P6DateInput';
+import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {formatP6Date, formatP6Month, formatP6Number, formatP6Percent} from '@/lib/p6-ui/formatters';
 import {objectiveMeasurementParameter,objectiveMeasurementSourceRow,type ObjectiveMeasurementHistory as History,type ObjectiveMeasurementHistoryRow,type objectiveMeasurementSelection} from '@/lib/pilotage/objectiveMeasurementHistory';
+import {objectiveMeasurementCommandAvailable,parseObjectiveMeasurementCommand,requestObjectiveMeasurementCommand} from '@/lib/pilotage/objectiveMeasurementCommand';
 import {requestPilotageAuthority} from '@/lib/pilotage/authorization';
 import {objectiveMeasurementFinanceHref} from '@/lib/pilotage/objectiveMeasurementSources';
 import Link from 'next/link';
+import {useRef,useState} from 'react';
 
 const copy = {
   FR: {
     title: 'Historique des mesures',
     description: 'Dernières mesures datées de cet objectif, toutes périodes. La cible et l’unité correspondent aux informations conservées avec chaque relevé.',
-    date: 'Date de mesure', observed: 'Valeur mesurée', target: 'Cible au relevé', confidence: 'Confiance', source: 'Source', period: 'Période source', unit: 'Unité', comment: 'Commentaire',
+    date: 'Date de mesure', observed: 'Valeur mesurée', target: 'Cible au relevé', gap: 'Écart', confidence: 'Confiance', source: 'Source', period: 'Période source', unit: 'Unité', comment: 'Commentaire',
     emptyTitle: 'Aucune mesure datée', emptyDescription: 'Aucun relevé daté n’est enregistré pour cet objectif.',
     error: 'Impossible de charger les mesures datées. Réessayez.',
     auth: 'Reconnectez-vous pour lire les mesures datées.',
@@ -28,6 +32,10 @@ const copy = {
     linkedMissing: 'La mesure liée est introuvable dans l’historique autorisé de cet objectif.',
     linkedInvalid: 'Le lien ne désigne pas une mesure unique.',
     retry: 'Réessayer',
+    record: 'Enregistrer une mesure', cancel: 'Annuler', save: 'Confirmer la mesure', saving: 'Enregistrement…',
+    value: 'Valeur mesurée', confidenceInput: 'Confiance (%)', reference: 'Référence de source', commentInput: 'Commentaire',
+    invalid: 'Renseignez une date non future, une valeur, une confiance de 0 à 100 et une référence de source.',
+    deniedWrite: 'Vous n’avez plus le droit d’enregistrer une mesure.', conflict: 'Une mesure existe déjà pour cette date ou cette requête.', unavailableWrite: 'La commande de mesure est indisponible. Le brouillon est conservé.',
     openSource: 'Consulter la période Finance',
     coverage: (shown: string, total: string | null) => total ? shown + ' relevés affichés sur ' + total + '.' : shown + ' relevés affichés. Total indisponible.',
     modules: {commerce: 'Commerce', projects: 'Projet', resources: 'RH', quality: 'Qualité', finance: 'Finance', documents: 'GED', pilotage: 'Pilotage'},
@@ -35,7 +43,7 @@ const copy = {
   EN: {
     title: 'Measurement history',
     description: 'Latest dated measurements for this objective across all periods. Each entry shows the target and unit recorded at the time.',
-    date: 'Measurement date', observed: 'Measured value', target: 'Recorded target', confidence: 'Confidence', source: 'Source', period: 'Source period', unit: 'Unit', comment: 'Comment',
+    date: 'Measurement date', observed: 'Measured value', target: 'Recorded target', gap: 'Variance', confidence: 'Confidence', source: 'Source', period: 'Source period', unit: 'Unit', comment: 'Comment',
     emptyTitle: 'No dated measurements', emptyDescription: 'No dated measurements have been recorded for this objective.',
     error: 'Dated measurements could not be loaded. Try again.',
     auth: 'Sign in again to read dated measurements.',
@@ -47,13 +55,17 @@ const copy = {
     linkedMissing: 'The linked measurement could not be found in the authorized history of this objective.',
     linkedInvalid: 'The link does not identify a single measurement.',
     retry: 'Try again',
+    record: 'Record measurement', cancel: 'Cancel', save: 'Confirm measurement', saving: 'Recording…',
+    value: 'Measured value', confidenceInput: 'Confidence (%)', reference: 'Source reference', commentInput: 'Comment',
+    invalid: 'Enter a non-future date, a value, confidence from 0 to 100, and a source reference.',
+    deniedWrite: 'You no longer have permission to record a measurement.', conflict: 'A measurement already exists for this date or request.', unavailableWrite: 'The measurement command is unavailable. The draft has been kept.',
     openSource: 'Open Finance period',
     coverage: (shown: string, total: string | null) => total ? shown + ' of ' + total + ' entries displayed.' : shown + ' entries displayed. Total unavailable.',
     modules: {commerce: 'Commerce', projects: 'Project', resources: 'HR', quality: 'Quality', finance: 'Finance', documents: 'Documents', pilotage: 'Executive management'},
   },
 };
 
-export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sourceProjectId, measurementSelection, financePeriods, canNavigateFinance, canExport, canCopy}: {
+export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sourceProjectId, measurementSelection, financePeriods, canNavigateFinance, canWrite, canExport, canCopy}: {
   orgId: string;
   objectiveId: string;
   projectId?: string;
@@ -61,12 +73,21 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
   measurementSelection?: ReturnType<typeof objectiveMeasurementSelection>;
   financePeriods: readonly unknown[];
   canNavigateFinance: boolean;
+  canWrite: boolean;
   canExport: boolean;
   canCopy: boolean;
 }) {
   const language = useP6SelectorLanguage() === 'EN' ? 'EN' : 'FR';
   const locale = language === 'EN' ? 'en' : 'fr';
   const labels = copy[language];
+  const queryClient=useQueryClient();
+  const [recordOpen,setRecordOpen]=useState(false);
+  const [draft,setDraft]=useState({date:'',value:'',confidence:'',reference:'',comment:''});
+  const requestId=useRef<string|null>(null);
+  const submitPending=useRef(false);
+  const updateDraft=(field:keyof typeof draft,value:string)=>{requestId.current=null;setDraft(current=>({...current,[field]:value}));};
+  const commandAvailability=useQuery({queryKey:['pilotage-objective-measurement-command',orgId,objectiveId],
+    queryFn:()=>objectiveMeasurementCommandAvailable(orgId,objectiveId),enabled:canWrite,staleTime:60_000});
   const readHistory = async (signal:AbortSignal, measurementId?:string) => {
     const search=new URLSearchParams();
     if(projectId)search.set('pilotage_project',projectId);
@@ -99,13 +120,14 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
     {key: 'date', label: labels.date, value: row => row.date, displayValue: row => formatP6Date(row.date, {locale})},
     {key: 'observed', label: labels.observed, value: row => row.observed, displayValue: row => number(row.observed)},
     {key: 'target', label: labels.target, value: row => row.target, displayValue: row => number(row.target)},
+    {key: 'gap', label: labels.gap, value: row => row.observed===null||row.target===null?null:row.observed-row.target, displayValue: row => number(row.observed===null||row.target===null?null:row.observed-row.target)},
     {key: 'unit', label: labels.unit, value: row => row.unit},
     {key: 'confidence', label: labels.confidence, value: row => row.confidence, displayValue: row => formatP6Percent(row.confidence, {locale, precision: 2, fallback: '—'})},
     {key: 'source', label: labels.source, value: row => row.source ? labels.modules[row.source] : null,
       render: row => {
         const label = row.source ? labels.modules[row.source] : null;
         const href = objectiveMeasurementFinanceHref(orgId, sourceProjectId, row, financePeriods, canNavigateFinance);
-        return href ? <Link href={href} prefetch={false} className="font-semibold text-indigo-700 underline dark:text-indigo-300"
+        return href ? <Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}
           aria-label={`${labels.openSource} · ${row.sourcePeriod ?? ''}`}>{label}</Link> : label;
       }},
     {key: 'period', label: labels.period, value: row => row.sourcePeriod, displayValue: row => row.sourcePeriod ? formatP6Month(row.sourcePeriod + '-01', {locale}) : '—'},
@@ -125,9 +147,45 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
     await requireCurrentHistory();
     await requestPilotageAuthority(orgId, 'objectives', 'export').catch(() => { throw Error(labels.denied); });
   };
+  const recordAvailable=canWrite&&commandAvailability.data===true&&!commandAvailability.isError;
+  const record=useMutation({mutationFn:async()=>{
+    const id=requestId.current??crypto.randomUUID();requestId.current=id;
+    let command;
+    try{command=parseObjectiveMeasurementCommand({
+      requestId:id,measuredOn:draft.date,measuredValue:draft.value.trim()===''?Number.NaN:Number(draft.value),
+      confidencePercent:draft.confidence.trim()===''?Number.NaN:Number(draft.confidence),
+      sourceReference:draft.reference,comment:draft.comment,
+    });}catch{throw Error('PILOTAGE_MEASUREMENT_INVALID');}
+    const authority=await requestPilotageAuthority(orgId,'objectives','write').catch(()=>null);
+    if(authority?.canWrite!==true)throw Error('PILOTAGE_MEASUREMENT_DENIED');
+    const result=await requestObjectiveMeasurementCommand(orgId,objectiveId,command);
+    if(!result.ok)throw Error(result.error);
+    return result;
+  },onSuccess:async()=>{
+    requestId.current=null;setDraft({date:'',value:'',confidence:'',reference:'',comment:''});setRecordOpen(false);
+    await Promise.all([history.refetch(),queryClient.invalidateQueries({queryKey:['pilotage-v13',orgId]})]);
+  }});
+  const recordError=record.error?.message==='PILOTAGE_MEASUREMENT_INVALID'?labels.invalid
+    :record.error?.message==='PILOTAGE_MEASUREMENT_DENIED'?labels.deniedWrite
+      :record.error?.message==='PILOTAGE_MEASUREMENT_CONFLICT'?labels.conflict:record.error?labels.unavailableWrite:null;
+  const submitRecord=()=>{
+    if(submitPending.current||!recordAvailable)return;
+    submitPending.current=true;
+    record.mutate(undefined,{onSettled:()=>{submitPending.current=false;}});
+  };
   return <section aria-label={labels.title} className="mt-5 space-y-3">
-    <h3 className="text-sm font-semibold">{labels.title}</h3>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">{labels.title}</h3>
+      {recordAvailable&&!recordOpen&&<P6Button onClick={()=>setRecordOpen(true)}>{labels.record}</P6Button>}</div>
     <p className="text-xs text-slate-600 dark:text-slate-300">{labels.description}</p>
+    {recordOpen&&<form className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700 sm:grid-cols-2" onSubmit={event=>{event.preventDefault();submitRecord();}}>
+      <label className="text-xs font-semibold">{labels.date}<P6DateInput aria-label={labels.date} max={new Date().toISOString().slice(0,10)} value={draft.date} disabled={record.isPending} onValueChange={value=>updateDraft('date',value)} className="mt-1"/></label>
+      <label className="text-xs font-semibold">{labels.value}<input type="number" step="0.0001" value={draft.value} disabled={record.isPending} onChange={event=>updateDraft('value',event.target.value)} className={`${goldenInputClassName} mt-1`}/></label>
+      <label className="text-xs font-semibold">{labels.confidenceInput}<input type="number" min="0" max="100" step="0.01" value={draft.confidence} disabled={record.isPending} onChange={event=>updateDraft('confidence',event.target.value)} className={`${goldenInputClassName} mt-1`}/></label>
+      <label className="text-xs font-semibold">{labels.reference}<input type="text" maxLength={200} value={draft.reference} disabled={record.isPending} onChange={event=>updateDraft('reference',event.target.value)} className={`${goldenInputClassName} mt-1`}/></label>
+      <label className="text-xs font-semibold sm:col-span-2">{labels.commentInput}<textarea maxLength={2000} value={draft.comment} disabled={record.isPending} onChange={event=>updateDraft('comment',event.target.value)} className={`${goldenInputClassName} mt-1 min-h-20`}/></label>
+      {recordError&&<P6CoverageNotice title={labels.record} tone="warning">{recordError}</P6CoverageNotice>}
+      <div className="flex justify-end gap-2 sm:col-span-2"><P6Button variant="ghost" disabled={record.isPending} onClick={()=>{requestId.current=null;record.reset();setRecordOpen(false);}}>{labels.cancel}</P6Button><P6Button type="submit" disabled={record.isPending||!recordAvailable}>{record.isPending?labels.saving:labels.save}</P6Button></div>
+    </form>}
     {measurementSelection?.requested&&(!selectedId?<P6CoverageNotice title={labels.linked} tone="warning">{labels.linkedInvalid}</P6CoverageNotice>
       :linked.isPending||linked.isFetching?<p className="text-sm" role="status">{labels.linkedLoading}</p>
       :linked.isError?<P6CoverageNotice title={labels.linked} tone="warning"
