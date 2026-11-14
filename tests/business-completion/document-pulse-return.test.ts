@@ -63,7 +63,8 @@ test('Pulse review returns to the same tenant and reopened review intention afte
 
 test('GED fiche exposes contextual return, version history and inaccessible-source recovery',()=>{
  const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
- assert.match(page,/catalogueReady\?rows\.find\(row=>row\.id===requestedDocumentId\)\?\?null/);
+ assert.match(page,/const selectionRows=financeContext\?financeDocumentContextRows\(rows\):rows/);
+ assert.match(page,/catalogueReady\?selectionRows\.find\(row=>row\.id===requestedDocumentId\)\?\?null/);
  assert.match(page,/P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\} selectedVersionId=\{requestedVersion\.id\} onSelectVersion=\{ged_version=>setWorkspace\(\{ged_version\}\)\}/);
  assert.match(page,/const backToList=isReview\?reviewCopy\.back:detailCopy\.backToResults/);
  assert.match(page,/onClick=\{\(\)=>setSelected\(null\)\}>\{backToList\}/);
@@ -88,7 +89,8 @@ test('Pulse return preserves its original search while library filters and fiche
  assert.equal(readDocumentPulseReturn('nexa-conseil',changed,false),null);
  assert.equal(readDocumentPulseReturn('nexa-conseil',new URLSearchParams('ged_origin=pulse-review&ged_origin=pulse-review'),true),null);
  const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
- assert.match(page,/actions=\{pulseReturn&&<Link/);
+ assert.match(page,/const contextReturn=pulseReturn\?\?/);
+ assert.match(page,/actions=\{contextReturn&&<Link[^\n]*href=\{contextReturn\.href\}/);
  assert.match(page,/setWorkspace\(\{\.\.\.pulseOrigin\(\),ged_q\}\)/);
  assert.match(page,/setWorkspace\(\{\.\.\.pulseOrigin\(\),\.\.\.documentCatalogueScopeDefaults/);
  assert.match(page,/catalogueReady&&requestedDocumentValues\.length>1\?'unavailable'/);
