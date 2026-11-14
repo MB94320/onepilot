@@ -140,5 +140,7 @@ test('the active endpoint uses the caller session, canonical WRITE and RLS-scope
  assert.match(canonical,/CREATE TRIGGER set_project_financial_periods_updated_at BEFORE UPDATE ON project_financial_periods FOR EACH ROW EXECUTE FUNCTION set_updated_at\(\)/);
  const save=page.slice(page.indexOf('async function saveFinance'),page.indexOf('async function saveExpense'));
  assert.match(save,/requestFinancePeriodCommand\(orgId/);
+ assert.match(save,/const pending=\{kind:'receipt' as const,command,receipt:result\};[\s\S]*const refreshed=await query\.refetch\(\);[\s\S]*financePeriodCommandReadback\(pending\.command,pending\.receipt,organizationId,refreshed\.data\?\.periods\?\?\[\]\)/);
+ assert.ok(save.indexOf('financePeriodCommandReadback(pending.command,pending.receipt')<save.indexOf('setFinanceForm(null)'));
  assert.doesNotMatch(save,/supabase\.from\("project_financial_periods"\)|table\.update|table\.insert/);
 });

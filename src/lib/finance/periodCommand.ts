@@ -148,6 +148,34 @@ export type FinancePeriodCommandResponse=
  |{ok:true;recordId:string;updatedAt:string|null}
  |{ok:false;status:number;error:string};
 
+export function financePeriodCommandOutcomeUncertain(result:FinancePeriodCommandResponse){
+ return !result.ok&&(result.status>=500||result.status===408||result.error==='FINANCE_PERIOD_COMMAND_UNAVAILABLE');
+}
+
+export type FinancePeriodReadbackRow=Readonly<{
+ id:unknown;organization_id:unknown;project_id:unknown;period_start:unknown;updated_at:unknown;
+}>;
+
+/** A successful HTTP receipt is not enough to close an operational draft.
+ * The caller must re-read the RLS-scoped register and find the exact saved row
+ * at the database timestamp returned by the command. */
+export function financePeriodCommandReadback(
+ command:FinancePeriodCommand,
+ receipt:Extract<FinancePeriodCommandResponse,{ok:true}>,
+ organizationId:string,
+ rows:readonly FinancePeriodReadbackRow[],
+):FinancePeriodReadbackRow|null{
+ if(!uuid.test(receipt.recordId)||typeof receipt.updatedAt!=='string'||!Number.isFinite(Date.parse(receipt.updatedAt)))return null;
+ if(command.operation==='update'&&receipt.recordId!==command.recordId)return null;
+ const expectedPeriodStart=command.operation==='update'?command.periodStart:financePeriodCommandBounds(command.period).start;
+ const normalized=(value:unknown)=>typeof value==='string'?value.toLowerCase():'';
+ return rows.find(row=>normalized(row.id)===receipt.recordId.toLowerCase()
+  &&normalized(row.organization_id)===organizationId.toLowerCase()
+  &&normalized(row.project_id)===command.projectId.toLowerCase()
+  &&row.period_start===expectedPeriodStart
+  &&row.updated_at===receipt.updatedAt)??null;
+}
+
 export async function requestFinancePeriodCommand(
  reference:string,command:FinancePeriodCommand,request:typeof fetch=fetch,
 ):Promise<FinancePeriodCommandResponse>{
@@ -157,7 +185,7 @@ export async function requestFinancePeriodCommand(
   });
   const body=await response.json().catch(()=>null) as Record<string,unknown>|null;
   if(!response.ok)return {ok:false,status:response.status,error:typeof body?.error==='string'?body.error:'FINANCE_PERIOD_COMMAND_UNAVAILABLE'};
-  if(body?.ok!==true||typeof body.recordId!=='string')return {ok:false,status:503,error:'FINANCE_PERIOD_COMMAND_UNAVAILABLE'};
-  return {ok:true,recordId:body.recordId,updatedAt:typeof body.updatedAt==='string'?body.updatedAt:null};
+  if(body?.ok!==true||typeof body.recordId!=='string'||!uuid.test(body.recordId)||typeof body.updatedAt!=='string'||!Number.isFinite(Date.parse(body.updatedAt)))return {ok:false,status:503,error:'FINANCE_PERIOD_COMMAND_UNAVAILABLE'};
+  return {ok:true,recordId:body.recordId,updatedAt:body.updatedAt};
  }catch{return {ok:false,status:503,error:'FINANCE_PERIOD_COMMAND_UNAVAILABLE'};}
 }

@@ -34,6 +34,7 @@ import {P6DateInput} from '@/components/p6/P6DateInput';
 import {ResourceFormShell} from '@/components/hr/ResourceFormShell';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
+import {useP6CanonicalDirtyGuard} from '@/components/p6/useP6DirtyGuard';
 import {getFinanceBillingCopy} from '@/components/finance/financeBillingCopy';
 import {financeCashCopy,getFinanceCollectionsCopy} from '@/components/finance/financeCollectionsCopy';
 import {pilotageReportFinanceReturnHref} from '@/lib/pilotage/reportFinanceSources';
@@ -51,7 +52,7 @@ import {financeCashReceiptBillingHref,financeCashReceiptCheck,financeCashReceipt
 import {financeInvoiceCollectionState} from '@/lib/finance/invoiceCollectionWorkflow';
 import {financeCollectionClosureError,financeCollectionClosureReason} from '@/lib/finance/collectionClosure';
 import {financeInvoicePaymentIntegrityError} from '@/lib/finance/invoicePaymentIntegrity';
-import {requestFinancePeriodCommand} from '@/lib/finance/periodCommand';
+import {financePeriodCommandOutcomeUncertain,financePeriodCommandReadback,requestFinancePeriodCommand,type FinancePeriodCommand,type FinancePeriodCommandResponse} from '@/lib/finance/periodCommand';
 import {financePeriodProjectSource} from '@/lib/finance/invoiceProjectNavigation';
 import {financeCollectionCurrencyCode,financeCollectionCurrencyCoverage,type FinanceCollectionCurrencyCoverage} from '@/lib/finance/collectionCurrencyCoverage';
 
@@ -101,6 +102,9 @@ const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",f
 const collectionAlerts = ['outstanding','overdue','undated','followup','promise','reconcile','closure'] as const;
 export type FinanceOperationsMode = FinanceAuthorityScope;
 type ExpenseLine = { editorKey: string; id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
+type PendingFinanceConfirmation=
+ |{kind:'receipt';command:FinancePeriodCommand;receipt:Extract<FinancePeriodCommandResponse,{ok:true}>}
+ |{kind:'ambiguous';command:FinancePeriodCommand};
 
 const supabase = createClient();
 const txt = (value: unknown) => String(value ?? "").trim();
@@ -260,6 +264,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const editingPeriod = useRef<{id:string;organizationId:string;projectId:string;periodStart:string;updatedAt:string;amounts:Partial<PeriodDraft>;forecastToComplete:string} | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [pendingFinanceConfirmation,setPendingFinanceConfirmation]=useState<PendingFinanceConfirmation|null>(null);
+  const pendingFinanceDiscard=useP6CanonicalDirtyGuard(Boolean(financeForm&&pendingFinanceConfirmation),saving);
   const tableRef = useRef<HTMLElement | null>(null);
   const data = query.data;
   const organizationId = String(data?.organization.id??"");
@@ -453,7 +459,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
 
   function resetFilters() { setLocalSearch(""); setLocalStatusFilter(""); setWorkspace({finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""}); setColumnFilters({}); }
   function editFinance(row?: FinancialPeriod) {
-    if(!canWrite)return;
+    if(!canWrite||pendingFinanceConfirmation)return;
     const project = row ? projectMap.get(row.project_id) : focusedProject ?? projects[0];
     const amountDraft=(value:unknown)=>financeMeasuredDraftValue(row?value:value??0);
     const draft = { id: row?.id, project_id: row?.project_id || project?.id || "", period: monthKey(row?.period_start) || new Date().toISOString().slice(0, 7), baseline_budget: amountDraft(row?row.baseline_budget:project?.baseline_budget ?? project?.ordered_budget ?? project?.budget_amount), production_amount: amountDraft(row?.production_amount), actual_cost: amountDraft(row?.actual_cost), purchase_amount: amountDraft(row?.purchase_amount), expense_amount: amountDraft(row?.expense_amount), forecast_production_amount: amountDraft(row?.forecast_production_amount), forecast_cost_amount: amountDraft(row?.forecast_cost_amount), forecast_to_complete: row?String(row.forecast_to_complete ?? ""):"", invoiced_amount: amountDraft(row?.invoiced_amount), collected_amount: amountDraft(row?.collected_amount), forecast_invoice_amount: amountDraft(row?.forecast_invoice_amount), payment_terms_days: String(row?.payment_terms_days ?? 30), invoice_reference: row?.invoice_reference || "", invoice_date: row?.invoice_date || "", invoice_due_date: row?.invoice_due_date || "", collection_status: row?.collection_status || "not_due", next_reminder_date: row?.next_reminder_date || "", collection_owner_name: row?.collection_owner_name || "", comment: row?.comment || row?.dispute_reason || "" };
@@ -488,7 +494,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     if (expenseSaveNeedsReview && (await query.refetch()).isSuccess) setExpenseSaveNeedsReview(false);
   }
   async function saveFinance() {
-    if (saving || !financeForm || !data) return;
+    if (saving || pendingFinanceConfirmation || !financeForm || !data) return;
     const organizationId = data.organization.id;
     const {project_id: projectId, period} = financeForm;
     const original = editingPeriod.current;
@@ -531,9 +537,15 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     if(paymentIntegrityError)return setSaveError(collectionsCopy.errors.paymentIntegrity[paymentIntegrityError]);
     setSaving(true); setSaveError("");
     try {
-      const result=await requestFinancePeriodCommand(orgId,{operation:original?'update':'create',recordId:original?.id??null,projectId,period,
-        periodStart:original?.periodStart??null,expectedUpdatedAt:original?.updatedAt??null,values});
+      const command:FinancePeriodCommand={operation:original?'update':'create',recordId:original?.id??null,projectId,period,
+        periodStart:original?.periodStart??null,expectedUpdatedAt:original?.updatedAt??null,values};
+      const result=await requestFinancePeriodCommand(orgId,command);
       if (!result.ok) {
+        if(financePeriodCommandOutcomeUncertain(result)){
+          setPendingFinanceConfirmation({kind:'ambiguous',command});
+          setSaveError(language==='EN'?'The command outcome is uncertain. Do not submit it again; re-read the register or close this draft to review it.':'Le résultat de la commande est incertain. Ne la renvoyez pas ; relisez le registre ou fermez ce brouillon pour le contrôler.');
+          return;
+        }
         const localizedFailure=result.status===401||result.status===403?localizedRegister?collectionsCopy.errors.revoked:"Vous n’avez plus le droit d’enregistrer cette période.":
           result.error==='FINANCE_PERIOD_DUPLICATE'?localizedRegister?collectionsCopy.errors.duplicate:"Une période existe déjà pour ce projet et ce mois.":
           result.status===409||result.error==='FINANCE_PERIOD_NOT_FOUND'?localizedRegister?collectionsCopy.errors.conflict:"La période a changé ou n’est plus accessible. Rouvrez-la depuis le registre.":
@@ -541,13 +553,53 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
           localizedRegister?collectionsCopy.errors.unconfirmed:"L’enregistrement n’a pas pu être confirmé. Rechargez le registre avant de réessayer.";
         setSaveError(localizedFailure);return;
       }
+      const pending={kind:'receipt' as const,command,receipt:result};
+      setPendingFinanceConfirmation(pending);
+      const refreshed=await query.refetch();
+      const confirmed=refreshed.isSuccess
+        ?financePeriodCommandReadback(pending.command,pending.receipt,organizationId,refreshed.data?.periods??[])
+        :null;
+      if(!confirmed){
+        setSaveError(localizedRegister?collectionsCopy.errors.unconfirmed:"L’enregistrement n’a pas pu être confirmé. Rechargez le registre avant de réessayer.");
+        return;
+      }
+      setPendingFinanceConfirmation(null);
       setFinanceForm(null);
-      await query.refetch();
     } catch {
       setSaveError(localizedRegister?collectionsCopy.errors.unconfirmed:"L’enregistrement n’a pas pu être confirmé. Rechargez le registre avant de réessayer.");
     } finally {
       setSaving(false);
     }
+  }
+  async function verifyFinanceConfirmation(){
+    if(saving||!pendingFinanceConfirmation)return;
+    setSaving(true);setSaveError("");
+    try{
+      const refreshed=await query.refetch();
+      if(pendingFinanceConfirmation.kind==='ambiguous'){
+        setSaveError(refreshed.isSuccess
+          ?language==='EN'?'The register was re-read, but this command cannot be attributed without an exact receipt. Close the draft and review the register.':'Le registre a été relu, mais cette commande ne peut pas être attribuée sans reçu exact. Fermez le brouillon et contrôlez le registre.'
+          :language==='EN'?'The register could not be re-read. The uncertain draft remains locked.':'Le registre n’a pas pu être relu. Le brouillon incertain reste verrouillé.');
+        return;
+      }
+      const confirmed=refreshed.isSuccess
+        ?financePeriodCommandReadback(pendingFinanceConfirmation.command,pendingFinanceConfirmation.receipt,organizationId,refreshed.data?.periods??[])
+        :null;
+      if(!confirmed){
+        setSaveError(language==='EN'?'The saved revision is still unavailable. The draft and receipt have been kept.':'La révision enregistrée reste indisponible. Le brouillon et le reçu sont conservés.');
+        return;
+      }
+      setPendingFinanceConfirmation(null);setFinanceForm(null);
+    }catch{
+      setSaveError(pendingFinanceConfirmation.kind==='receipt'
+        ?language==='EN'?'The saved revision could not be checked. The draft and receipt have been kept.':'La révision enregistrée n’a pas pu être vérifiée. Le brouillon et le reçu sont conservés.'
+        :language==='EN'?'The register could not be re-read. The uncertain draft remains locked.':'Le registre n’a pas pu être relu. Le brouillon incertain reste verrouillé.');
+    }finally{setSaving(false);}
+  }
+  async function closePendingFinanceDraft(){
+    if(!pendingFinanceConfirmation||!await pendingFinanceDiscard.canDiscard())return;
+    setPendingFinanceConfirmation(null);setSaveError("");setFinanceForm(null);
+    void query.refetch();
   }
   const expenseValidation=expenseSaveNeedsReview
     ? "Vérifiez la note et ses lignes dans le registre avant de recommencer."
@@ -772,8 +824,16 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
 
     form: financeForm ? <ResourceFormShell title={isCash?(financeForm.id?cashCopy.edit:collectionsCopy.actions.newPeriod):collectionMode?(financeForm.id?collectionsCopy.form.editTitle:collectionsCopy.form.createTitle):isBilling?(financeForm.id?billingCopy.actions.edit:billingCopy.create):`${financeForm.id ? "Modifier" : "Créer"} ${basePage.singular}`}
       description={localizedRegister?(financeForm.id?collectionsCopy.form.editDescription:collectionsCopy.form.createDescription):financeForm.id?"Projet et mois de la ligne existante. Modifiez ses données financières ci-dessous.":"Choisissez un projet et un mois pour créer la période."} dirty={JSON.stringify(financeForm)!==formBaseline}
-      busy={saving} valid={Boolean(financeForm.project_id&&financeForm.period)} disabledReason={localizedRegister?collectionsCopy.form.required:"Le projet et la période sont obligatoires."}
-      submitLabel={localizedRegister?collectionsCopy.form.save:"Enregistrer"} onClose={()=>setFinanceForm(null)} onSubmit={event=>{event.preventDefault();return saveFinance();}}>
+      busy={saving} readOnly={Boolean(pendingFinanceConfirmation)} valid={Boolean(financeForm.project_id&&financeForm.period)} disabledReason={localizedRegister?collectionsCopy.form.required:"Le projet et la période sont obligatoires."}
+      submitLabel={localizedRegister?collectionsCopy.form.save:"Enregistrer"} onClose={()=>{if(pendingFinanceConfirmation)void closePendingFinanceDraft();else setFinanceForm(null);}} onSubmit={event=>{event.preventDefault();return saveFinance();}}
+      afterForm={pendingFinanceConfirmation&&<div className="p-5"><P6CoverageNotice
+        title={pendingFinanceConfirmation.kind==='receipt'?(language==='EN'?'Saved revision awaiting verification':'Révision enregistrée à vérifier'):(language==='EN'?'Command outcome uncertain':'Résultat de commande incertain')} tone="warning"
+        action={<div className="flex flex-wrap gap-2"><P6Button disabled={saving} onClick={()=>void verifyFinanceConfirmation()}>{language==='EN'?'Re-read without resubmitting':'Relire sans renvoyer'}</P6Button>
+          <P6Button variant="ghost" disabled={saving} onClick={()=>void closePendingFinanceDraft()}>{language==='EN'?'Close draft and review register':'Fermer le brouillon et revoir le registre'}</P6Button></div>}>
+        {pendingFinanceConfirmation.kind==='receipt'
+          ?language==='EN'?'The server accepted the command, but the exact revision is no longer visible in the permitted register. The draft and receipt remain locked until you re-read or explicitly close it.':'Le serveur a accepté la commande, mais la révision exacte n’est plus visible dans le registre autorisé. Le brouillon et le reçu restent verrouillés jusqu’à une relecture ou une fermeture explicite.'
+          :language==='EN'?'The transport response does not prove whether the command was applied. Nothing is reported as saved and the command cannot be submitted again from this draft.':'La réponse de transport ne prouve pas si la commande a été appliquée. Aucun succès n’est annoncé et la commande ne peut pas être renvoyée depuis ce brouillon.'}
+      </P6CoverageNotice></div>}>
       <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-3"><label className="text-xs font-bold text-slate-700">{localizedRegister?collectionsCopy.form.project:'Projet'}<select className={`${hrSelectClassName} mt-1 w-full`} value={financeForm.project_id} disabled={Boolean(financeForm.id)} onChange={(event) => setFinanceForm({ ...financeForm, project_id: event.target.value })}><option value="">{localizedRegister?collectionsCopy.form.select:'Sélectionner'}</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select></label>
 <label className="text-xs font-bold text-slate-700">{localizedRegister?collectionsCopy.form.period:'Période'}<P6MonthInput label={localizedRegister?collectionsCopy.form.period:'Période'} disabled={Boolean(financeForm.id)} value={financeForm.period} onValueChange={period=>setFinanceForm(current=>current?{...current,period}:current)}/></label>
 <label className="text-xs font-bold text-slate-700">{localizedRegister?collectionsCopy.form.paymentTerms:'Conditions de paiement'}<select className={`${hrSelectClassName} mt-1 w-full`} value={financeForm.payment_terms_days} onChange={(event) => setFinanceForm({ ...financeForm, payment_terms_days: event.target.value })}>{[0,30,45,60,90].map((days) => <option key={days} value={days}>{days === 0 ? localizedRegister?collectionsCopy.form.cash:"Comptant" : `${days} ${localizedRegister?collectionsCopy.form.days:'jours'}`}</option>)}</select></label>{([{ key: "baseline_budget", label: "Budget de référence" }, { key: "production_amount", label: "Production de la période" }, { key: "actual_cost", label: "Coût total réel de la période" }, { key: "purchase_amount", label: "Achats" }, { key: "expense_amount", label: "Notes de frais" }, { key: "forecast_production_amount", label: "Production prévue" }, { key: "forecast_cost_amount", label: "Coûts prévus sur la période" }, { key: "forecast_to_complete", label: "ETC · reste à dépenser" }, { key: "invoiced_amount", label: "Facturé" }, { key: "collected_amount", label: "Encaissé" }, { key: "forecast_invoice_amount", label: "Facturation prévue" }] as const).map((field) => <label key={field.key} className="text-xs font-bold text-slate-700">{localizedRegister?collectionsCopy.form.fields[field.key]:field.label}{field.key === "actual_cost" && <span className="mt-1 block font-normal">{localizedRegister?collectionsCopy.form.actualCostHint:'Incluez les achats et les frais déjà comptabilisés dans ce total.'}</span>}{field.key === "forecast_to_complete" && <span className="mt-1 block font-normal">{localizedRegister?collectionsCopy.form.etcHint:'L’EAC est calculé : coût total réel + ETC.'}</span>}<input type="number" min={field.key==="forecast_to_complete"?0:undefined} step="any" className={`${hrInputClassName} mt-1 w-full`} value={financeForm[field.key]} onChange={(event) => setFinanceForm({ ...financeForm, [field.key]: event.target.value })} /></label>)}<label className="text-xs font-bold text-slate-700">{localizedRegister?collectionsCopy.form.invoiceNumber:'N° facture'}<input className={`${hrInputClassName} mt-1 w-full`} value={financeForm.invoice_reference} onChange={(event) => setFinanceForm({ ...financeForm, invoice_reference: event.target.value })} /></label>
@@ -930,7 +990,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     </P6CoverageNotice>}
     <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">{columns.map((column) => <div key={column.key} className="rounded-xl border border-slate-200 bg-slate-50 p-4"><div className="text-[10px] font-black uppercase tracking-wide text-slate-500">{column.label}</div><div className="mt-2 text-sm font-semibold text-slate-900">{txt(column.value(selected))}</div></div>)}</div>{selectedProjectSource?.state==='unavailable'&&<div className="px-5 pb-5"><P6CoverageNotice title={billingCopy.projectSource.unavailableTitle} tone="info">{billingCopy.projectSource.unavailableDescription}</P6CoverageNotice></div>}{selectedPeriodSourceHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedPeriodSourceHref}>{mode==='cash'?collectionsCopy.periodSource.billing:returnToCashReconciliation?cashCopy.returnToReconciliation:collectionsCopy.periodSource.cash}</Link></div>}{reportReturnHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={reportReturnHref} prefetch={false}>{language==='EN'?'Back to the source report':'Revenir au rapport source'}</Link></div>}{selectedValuationProjectHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedValuationProjectHref}>{valuationCopy.openProjectPeriod}</Link></div>}{selectedInvoiceCollectionsHref&&selectedInvoiceCollectionsLabel&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedInvoiceCollectionsHref} prefetch={false}>{selectedInvoiceCollectionsLabel}</Link></div>}{selectedBillingHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedBillingHref} prefetch={false}>{collectionsCopy.invoiceScope.backToBilling}</Link></div>}{selectedBillingPeriodHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedBillingPeriodHref} prefetch={false}>{collectionsCopy.periodSource.billing}</Link></div>}{selectedProjectCollectionsHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedProjectCollectionsHref}>{collectionsCopy.actions.openProjectCollections}</Link></div>}{selectedProjectSource?.state==='available'&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedProjectSource.href}>{billingCopy.projectSource.open}</Link></div>}{selectedPilotageHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedPilotageHref}>{collectionsCopy.actions.openProjectReports}</Link></div>}{selected.kind === "expense" && <div className="px-5 pb-5"><h3 className="mb-3 text-sm font-black text-slate-950">Dépenses de la note</h3><div className="overflow-auto rounded-2xl border border-slate-200"><table className={hrTableClassName}><thead className={hrTableHeaderClassName}><tr><th className="px-4 py-3 text-left">Date</th><th className="px-4 py-3 text-left">Nature</th><th className="px-4 py-3 text-left">Justification</th><th className="px-4 py-3 text-left">TTC</th><th className="px-4 py-3 text-left">Justificatif</th></tr></thead><tbody>{(itemMap.get(selected.id) || []).map(line => <tr key={line.id} className="border-t border-slate-100"><td className="px-4 py-3">{new Intl.DateTimeFormat("fr-FR").format(new Date(`${line.expense_date}T12:00:00`))}</td><td className="px-4 py-3">{line.nature}</td><td className="px-4 py-3">{line.justification || "—"}</td><td className="px-4 py-3 font-semibold text-emerald-700">{euro(line.amount_including_tax)}</td><td className="px-4 py-3">{receiptLabels[line.receipt_status] || line.receipt_status}</td></tr>)}</tbody></table></div></div>}</P6Drawer>}
 
-  </P6PageShell></P6ExportPolicyProvider>;
+  </P6PageShell>{pendingFinanceDiscard.confirmation}</P6ExportPolicyProvider>;
 }
 
 const expenseAmountSeries = [
