@@ -43,7 +43,8 @@ test('GED and Finance place notices in the affected branches of their real route
  const versionNotice=fileBranch.match(/\{versionAddressPresent\s*\?\s*<P6CoverageNotice[\s\S]*?<\/P6CoverageNotice>/)?.[0]??'';
  assert.match(versionNotice,/versionRecoveryCopy\.noMasterDetail/);
  assert.doesNotMatch(versionNotice,/downloadMaster/);
- assert.match(fileBranch,/<\/P6CoverageNotice>\s*:\s*selected\.fileReferenced\s*\?\s*<div[\s\S]*?<\/div>\s*:\s*<P6CoverageNotice[^>]*>\{detailCopy\.missingMaster\}/);
+ assert.match(fileBranch,/<\/P6CoverageNotice>\s*:\s*selected\.fileReferenced\s*\?\s*renderMasterDownloadActions\(masterCopy\.label\)\s*:\s*<P6CoverageNotice[^>]*>\{detailCopy\.missingMaster\}/);
+ assert.match(documents,/function renderMasterDownloadActions[\s\S]*?if\(!selected\?\.fileReferenced\)return null;[\s\S]*?<P6Button[^>]+disabled=\{!masterExportReady\|\|downloading\}/);
  for(const path of ['finance','finance/facturation','finance/recouvrement','finance/tresorerie']){
   assert.match(route(path),/FinanceOperationsPage/);
  }

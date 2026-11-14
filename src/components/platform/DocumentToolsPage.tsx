@@ -289,7 +289,8 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const ptfReturn=ptfReturnHref&&<Link className={goldenSecondaryButtonClassName} href={ptfReturnHref} prefetch={false}>
     <ArrowLeft aria-hidden size={16}/>{ptfDocumentCopy(language).back}</Link>;
   const selectedId=selected?.id;
-  const selectedScope=selectedId&&!versionAddressPresent?JSON.stringify([orgId,selectedId]):null;
+  const selectedScope=selectedId&&(!versionAddressPresent||requestedVersion.id)
+    ?JSON.stringify([orgId,selectedId,requestedVersion.id??'master']):null;
   const masterExportReady=exportAuthority.isSuccess&&!exportAuthority.isFetching&&!exportAuthority.isPlaceholderData&&exportAuthority.data===true;
   const downloading=Boolean(selectedScope&&downloadingScope===selectedScope);
   const downloadError=downloadFeedback&&downloadFeedback.scope===selectedScope?downloadFeedback.error:null;
@@ -320,8 +321,9 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    resetMasterDownload();
    setWorkspace({ged_compare_version});
   };
-  async function downloadMaster(documentId:string,openExternal=false) {
-    if(!selectedScope||String(selectedId)!==documentId||!masterExportReady||downloading)return;
+  async function downloadMaster(documentId:string,openExternal=false,verifiedVersionId?:string) {
+    const verifiedVersionContext=!versionAddressPresent||Boolean(verifiedVersionId&&requestedVersion.id===verifiedVersionId);
+    if(!selectedScope||!verifiedVersionContext||String(selectedId)!==documentId||!masterExportReady||downloading)return;
     if(downloadRequest.current&&!downloadRequest.current.controller.signal.aborted)return;
     const report=(error:MasterDownloadError)=>setDownloadFeedback({scope:selectedScope,error});
     const popup=openExternal?window.open('about:blank','_blank'):null;
@@ -397,6 +399,14 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
         setDownloadingScope(null);
       }
     }
+  }
+  function renderMasterDownloadActions(label:string,verifiedVersionId?:string) {
+    if(!selected?.fileReferenced)return null;
+    return <div className="space-y-2">
+      <P6Button variant="primary" disabled={!masterExportReady||downloading} disabledReason={detailCopy.disabled} onClick={()=>void downloadMaster(String(selected.id),false,verifiedVersionId)}><Download className="h-4 w-4" aria-hidden />{downloading?detailCopy.checkingDownload:label}</P6Button>
+      {selectedScope&&externalMasterScope===selectedScope&&masterExportReady&&<P6Button disabled={downloading} onClick={()=>void downloadMaster(String(selected.id),true,verifiedVersionId)}>{masterCopy.openExternal}</P6Button>}
+      {downloadError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{masterCopy[downloadError]}</p>}
+    </div>;
   }
   function openReviewRecord(row:DocumentReviewEntry) {
    if(reviewSelectionLoading){setReviewOpenError(reviewRecordLabels.waiting);return;}
@@ -673,16 +683,14 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    const continuation=documentPulseVersionContinuation(pulseReturnHref,searchParams,String(selected.id),version.id);
    const href=continuation??documentVersionPulseHref(orgId,pulseSourceQuery,String(selected.id),version.id);
    const versionCopy=documentVersionPulseCopy(language);
-   return href?<Link className={goldenSecondaryButtonClassName} href={href} prefetch={false}><Bot aria-hidden size={16}/>{continuation?versionCopy.resume:versionCopy.open}</Link>:null;
- }:undefined} verifiedSelectionNotice={<P6CoverageNotice title={versionRecoveryCopy.selected} action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.history}</P6Button>}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>
+   const pulseAction=href?<Link className={goldenSecondaryButtonClassName} href={href} prefetch={false}><Bot aria-hidden size={16}/>{continuation?versionCopy.resume:versionCopy.open}</Link>:null;
+   const masterAction=renderMasterDownloadActions(versionRecoveryCopy.downloadMaster,version.id);
+   return pulseAction||masterAction?<div className="flex flex-wrap items-start gap-2">{pulseAction}{masterAction}</div>:null;
+ }:version=>renderMasterDownloadActions(versionRecoveryCopy.downloadMaster,version.id)} verifiedSelectionNotice={<P6CoverageNotice title={versionRecoveryCopy.selected} action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.history}</P6Button>}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>
  {versionAddressPresent?<P6CoverageNotice title={versionRecoveryCopy.masterTitle}
   action={selected.fileReferenced&&<P6Button variant="secondary" onClick={clearVersionAddress}>{versionRecoveryCopy.master}</P6Button>}>
   {selected.fileReferenced?versionRecoveryCopy.masterDetail:versionRecoveryCopy.noMasterDetail}
- </P6CoverageNotice>:selected.fileReferenced ? <div className="space-y-2">
-  <P6Button variant="primary" disabled={!masterExportReady||downloading} disabledReason={detailCopy.disabled} onClick={()=>void downloadMaster(String(selected.id))}><Download className="h-4 w-4" aria-hidden />{downloading?detailCopy.checkingDownload:masterCopy.label}</P6Button>
-  {selectedScope&&externalMasterScope===selectedScope&&masterExportReady&&<P6Button disabled={downloading} onClick={()=>void downloadMaster(String(selected.id),true)}>{masterCopy.openExternal}</P6Button>}
-  {downloadError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{masterCopy[downloadError]}</p>}
- </div> : <P6CoverageNotice title={detailCopy.physicalFile} tone="warning">{detailCopy.missingMaster}</P6CoverageNotice>}</>}</div></P6Drawer>}
+ </P6CoverageNotice>:selected.fileReferenced ? renderMasterDownloadActions(masterCopy.label) : <P6CoverageNotice title={detailCopy.physicalFile} tone="warning">{detailCopy.missingMaster}</P6CoverageNotice>}</>}</div></P6Drawer>}
     </>}
   </P6PageShell></P6ExportPolicyProvider>;
 }

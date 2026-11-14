@@ -49,20 +49,20 @@ test('selecting a version does not misrepresent the current master download as t
  assert.match(source,/response\.status===401\|\|\(response\.status===403&&!storageDenied\)\)queryClient\.setQueryData\(authorityKey,false\)/);
  assert.match(source,/response\.status===401\?'auth':response\.status===403\?\(storageDenied\?'storageDenied':'denied'\):response\.status===404\?'missing':'failed'/);
  assert.match(source,/link\.download=''/);
- assert.match(source,/externalMasterScope===selectedScope&&masterExportReady&&<P6Button[^\n]+downloadMaster\(String\(selected\.id\),true\)/);
+ assert.match(source,/externalMasterScope===selectedScope&&masterExportReady&&<P6Button[^\n]+downloadMaster\(String\(selected\.id\),true,verifiedVersionId\)/);
  assert.doesNotMatch(source,/externalMaster\.href/);
 });
 
-test('the master transfer is unavailable in every version context, and switching retains the fiche and its filters',async()=>{
+test('invalid version contexts cannot transfer the master, while an exact verified version keeps the current-master boundary',async()=>{
  const version='a5800000-0000-4000-8000-000000000042';
  for(const versionQuery of [
-  `ged_version=${version}`, 'ged_version=bad', 'ged_version=', `ged_version=${version}&ged_version=${version}`,
+  'ged_version=bad', 'ged_version=', `ged_version=${version}&ged_version=${version}`,
   `ged_compare_version=${version}`,
  ]){
   const search=new URLSearchParams('ged_document=record-a&ged_view=review&ged_review_q=Procedure&ged_origin=pulse-review&'+versionQuery);
   const address=documentVersionAddressPresent(search);
   assert.equal(address,true);
-  const download=downloadHarness([],true,address);
+  const download=downloadHarness([],true,address,null);
   await download.run('record-a');
   await download.run('record-a',true);
   assert.equal(download.requests.length,0);
@@ -74,13 +74,23 @@ test('the master transfer is unavailable in every version context, and switching
   assert.equal(master.get('ged_review_q'),'Procedure');
   assert.equal(master.get('ged_origin'),'pulse-review');
  }
- assert.match(source,/selectedScope=selectedId&&!versionAddressPresent\?JSON\.stringify/);
+ const exact=downloadHarness([Response.json({href:'http://localhost:3000/files/current-master.pdf'})],true,true,version);
+ await exact.run('record-a',false,version);
+ assert.equal(exact.requests.length,1);
+ assert.equal(exact.requests[0].href,'/api/organizations/tenant-a/documents/download-reference?documentId=record-a');
+ assert.doesNotMatch(exact.requests[0].href,/versionId/);
+ await exact.run('record-a',false,'a5800000-0000-4000-8000-000000000099');
+ assert.equal(exact.requests.length,1);
+ assert.match(source,/selectedScope=selectedId&&\(!versionAddressPresent\|\|requestedVersion\.id\)/);
  assert.match(source,/versionAddressPresent\?<P6CoverageNotice title=\{versionRecoveryCopy\.masterTitle\}/);
  assert.match(source,/onClick=\{clearVersionAddress\}>\{versionRecoveryCopy\.master\}/);
+ assert.match(source,/renderMasterDownloadActions\(versionRecoveryCopy\.downloadMaster,version\.id\)/);
  assert.match(source,/const selectDocumentVersion=\(ged_version:string\)=>\{\s*resetMasterDownload\(\);/);
  assert.match(source,/const selectDocumentComparison=\(ged_compare_version:string\)=>\{\s*resetMasterDownload\(\);/);
  assert.equal(getDocumentVersionRecoveryCopy('FR').master,'Passer au fichier maître');
  assert.equal(getDocumentVersionRecoveryCopy('EN').master,'Switch to the master file');
+ assert.equal(getDocumentVersionRecoveryCopy('FR').downloadMaster,'Télécharger le fichier maître courant');
+ assert.equal(getDocumentVersionRecoveryCopy('EN').downloadMaster,'Download the current master file');
 });
 
 test('switching to the master preserves the exact Pulse review and Quality evidence returns',()=>{
@@ -106,11 +116,11 @@ test('catalogue results use accent-insensitive search and restore the row or car
  assert.match(source,/requestAnimationFrame\(\(\)=>\{[\s\S]{0,850}target\?\.focus\(\)/);
 });
 
-function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true, versionAddress=false){
- const slice=source.slice(source.indexOf('  async function downloadMaster('),source.indexOf('  function openReviewRecord('));
+function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true, versionAddress=false,versionId:string|null=null){
+ const slice=source.slice(source.indexOf('  async function downloadMaster('),source.indexOf('  function renderMasterDownloadActions('));
  const javascript=ts.transpileModule(slice,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const requests:{href:string;init:RequestInit}[]=[];
- const scope=JSON.stringify(['tenant-a','record-a']);
+ const scope=JSON.stringify(['tenant-a','record-a',versionId??'master']);
  const scopes:(string|null)[]=[];
  const navigations:{href:string;rel:string;referrerPolicy:string}[]=[];
  const feedback:unknown[]=[];
@@ -122,14 +132,15 @@ function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true,
  let opened=0;
  const authorityKey=['document-export-authority','tenant-a'];
  const ports={
-  selectedScope:versionAddress?null:scope,selectedId:'record-a',masterExportReady:allowed,downloading:false,downloadRequest:{current:null},
+  selectedScope:versionAddress&&!versionId?null:scope,selectedId:'record-a',requestedVersion:{id:versionId},versionAddressPresent:versionAddress,
+  masterExportReady:allowed,downloading:false,downloadRequest:{current:null},
   window:{location:{origin:'http://localhost:3000'},open(){opened++;return popup;}},
   setDownloadFeedback:(value:unknown)=>feedback.push(value),setDownloadingScope:()=>{},
   setExternalMasterScope:(value:string|null)=>scopes.push(value),orgId:'tenant-a',
   fetch:async(href:string,init:RequestInit)=>{requests.push({href,init});return responses.shift();},
   queryClient:{setQueryData:(key:unknown,value:unknown)=>permissions.push({key,value})},authorityKey,
  };
- const run=new Function(...Object.keys(ports),`${javascript}\nreturn downloadMaster;`)(...Object.values(ports)) as (id:string,openExternal?:boolean)=>Promise<void>;
+ const run=new Function(...Object.keys(ports),`${javascript}\nreturn downloadMaster;`)(...Object.values(ports)) as (id:string,openExternal?:boolean,verifiedVersionId?:string)=>Promise<void>;
  return {run,scope,scopes,requests,navigations,feedback,permissions,popup,opened:()=>opened,
   changeScope:()=>{(ports.downloadRequest.current as {controller:AbortController}|null)?.controller.abort();},
  };
