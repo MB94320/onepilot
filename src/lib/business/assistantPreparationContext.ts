@@ -49,7 +49,7 @@ export function pulseProjectReturnHref(orgId:string,projectId:string,origin:stri
  if(!orgId||!id||assistantProjectId(origin)!==id||!projectDetailViews.includes(view as ProjectDetailView))return null;
  return '/'+encodeURIComponent(orgId)+'/projects/'+id+'?'+new URLSearchParams({view}).toString();
 }
-export type PulseProjectContextLink={id:'project'|'finance'|'quality';module:'projects'|'finance'|'quality';href:string};
+export type PulseProjectContextLink={id:'project'|'finance'|'collections'|'quality';module:'projects'|'finance'|'quality';href:string};
 type PulseProjectIntent='project-summary'|'project-deviation'|'project-milestones'|'project-report';
 
 const projectIntentView:Record<PulseProjectIntent,ProjectDetailView>={
@@ -79,7 +79,8 @@ export function pulseProjectContextLinks(orgId:string,projectId:string,allowedMo
  if(allowedModules.includes('projects'))links.push({id:'project',module:'projects',href:`${base}/projects/${project}?view=${pulseProjectIntentView(intent)}`});
  if(allowedModules.includes('finance')){
   const query=new URLSearchParams({finance_project:project});
-  links.push({id:'finance',module:'finance',href:`${base}/finance/marges?${query.toString()}`});
+  const collections=intent==='finance-collection';
+  links.push({id:collections?'collections':'finance',module:'finance',href:`${base}/finance/${collections?'recouvrement':'marges'}?${query.toString()}`});
  }
  if(allowedModules.includes('quality')){
   const query=new URLSearchParams({projectId:project});

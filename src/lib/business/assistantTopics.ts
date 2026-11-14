@@ -25,7 +25,7 @@ const sources={
  security:{module:'admin',path:'/admin/securite',label:'Sécurité du tenant'},
 } satisfies Record<string,Source>;
 
-type Intent={id:string;question:string;sourceIds:readonly (keyof typeof sources)[];read?:'project'|'review'|'catalogue'|'commerce'};
+type Intent={id:string;question:string;sourceIds:readonly (keyof typeof sources)[];read?:'project'|'project-context'|'review'|'catalogue'|'commerce'};
 type Domain={id:string;label:string;module:string;intents:readonly Intent[]};
 export type AssistantSourceCoverage='complete'|'partial'|'unavailable';
 export type AssistantMissingSource={id:keyof typeof sources;label:string;module:string;reason:'module'|'context'};
@@ -56,9 +56,9 @@ export const assistantDomains:readonly Domain[]=[
   {id:'quality-actions',question:'Identifier les actions à suivre',sourceIds:['actions','risks','reports']},
  ]},
  {id:'finance',label:'Finance',module:'finance',intents:[
-  {id:'finance-margin',question:'Expliquer la marge',sourceIds:['margin','portfolio']},
-  {id:'finance-costs',question:'Analyser les coûts',sourceIds:['margin','expenses','time']},
-  {id:'finance-collection',question:'Identifier les échéances de recouvrement',sourceIds:['collection','cash']},
+  {id:'finance-margin',question:'Expliquer la marge',sourceIds:['margin','portfolio'],read:'project-context'},
+  {id:'finance-costs',question:'Analyser les coûts',sourceIds:['margin','expenses','time'],read:'project-context'},
+  {id:'finance-collection',question:'Identifier les échéances de recouvrement',sourceIds:['collection','cash'],read:'project-context'},
  ]},
  {id:'ged',label:'GED',module:'documents',intents:[
   {id:'ged-find',question:'Trouver un document',sourceIds:['documents'],read:'catalogue'},

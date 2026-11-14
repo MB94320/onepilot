@@ -72,7 +72,7 @@ const preparationCopy = {
   engineBusy:'Une analyse est déjà en cours. Réessayez dans un instant.',
   engineUnavailable:'Le moteur local ne peut pas fournir l’analyse. Réessayez ou vérifiez sa configuration.',
   projectSources:'Sources du dossier Projet',projectReference:'Référence projet',readProject:'Consulter le dossier',projectLoading:'Lecture des sources Projet…',projectUnavailable:'Les sources du dossier Projet sont indisponibles.',
-  projectContext:'Routes contextualisées autorisées',openProject:'Ouvrir Projet 360',returnToProject:'Revenir à la section d’origine',openProjectFinance:'Ouvrir la marge de ce projet',openProjectQuality:'Ouvrir les actions Qualité du projet',
+  projectContext:'Routes contextualisées autorisées',openProject:'Ouvrir Projet 360',returnToProject:'Revenir à la section d’origine',openProjectFinance:'Ouvrir la marge de ce projet',openProjectCollection:'Ouvrir le recouvrement de ce projet',openProjectQuality:'Ouvrir les actions Qualité du projet',
   projectDenied:'L’accès à ce projet n’est pas autorisé dans le périmètre actuel.',projectAuth:'Reconnectez-vous pour consulter ce projet.',projectNotFound:'Aucun projet accessible ne correspond à cette référence.',
   ambiguousContext:'Le lien contient plusieurs valeurs pour le même paramètre Pulse. Effacez le contexte avant de poursuivre.',resetContext:'Effacer le contexte Pulse',
   directoryCoverage:'La fiche du portefeuille est disponible. Le registre détaillé du projet est indisponible, donc les compteurs restent non renseignés.',
@@ -104,7 +104,7 @@ const preparationCopy = {
   engineBusy:'An analysis is already running. Try again shortly.',
   engineUnavailable:'The local engine could not provide an analysis. Retry or check its configuration.',
   projectSources:'Project file sources',projectReference:'Project reference',readProject:'Open project file',projectLoading:'Reading Project sources…',projectUnavailable:'The Project file sources are unavailable.',
-  projectContext:'Authorized contextual routes',openProject:'Open Project 360',returnToProject:'Return to the original section',openProjectFinance:'Open this project margin',openProjectQuality:'Open this project Quality actions',
+  projectContext:'Authorized contextual routes',openProject:'Open Project 360',returnToProject:'Return to the original section',openProjectFinance:'Open this project margin',openProjectCollection:'Open this project collections',openProjectQuality:'Open this project Quality actions',
   projectDenied:'You do not have access to this project in the current scope.',projectAuth:'Sign in again to read this project.',projectNotFound:'No accessible project matches this reference.',
   ambiguousContext:'The link contains more than one value for a Pulse parameter. Clear the context to continue.',resetContext:'Clear Pulse context',
   directoryCoverage:'The portfolio record is available. The detailed project register is unavailable, so the counters remain unreported.',
@@ -148,7 +148,7 @@ type ProjectAnalysisResult = {
 type ProjectSourceResult = {facts:AssistantProjectFacts;engineConfigured:boolean|null};
 
 function projectContextLinkLabel(link:PulseProjectContextLink,copy:typeof preparationCopy.FR|typeof preparationCopy.EN){
- return link.id==='finance'?copy.openProjectFinance:link.id==='quality'?copy.openProjectQuality:copy.openProject;
+ return link.id==='finance'?copy.openProjectFinance:link.id==='collections'?copy.openProjectCollection:link.id==='quality'?copy.openProjectQuality:copy.openProject;
 }
 
 function ProjectPulseAnalysis({orgId,reference,question,language,copy,expectedSource,contextLinks,onCheckEngine}:{
@@ -220,7 +220,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const [questionDraft,setQuestionDraft]=useState<{key:string;value:string}|null>(null);
   const intentLabel=intent?localizedLabel(copy.intents,intent.id,intent.question):"";
   const question=questionDraft?.key===contextKey?questionDraft.value:intentLabel;
-  const canReadProjectFacts=canReadDocuments&&modules.includes("projects")&&intent?.read==="project";
+  const canReadProjectFacts=canReadDocuments&&modules.includes("projects")&&(intent?.read==="project"||intent?.read==='project-context');
   const projectFacts=useQuery<ProjectSourceResult>({
    queryKey:['assistant-project-facts',tenant?.id,requestedProject],enabled:requestedProject!==null&&canReadProjectFacts,retry:false,staleTime:0,gcTime:0,
    queryFn:async({signal})=>{
@@ -378,7 +378,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
             ]}/>
           </div>)}
       </section>}
-      {canReadProjectFacts&&requestedProject&&projectFacts.isSuccess&&!projectFacts.isFetching&&projectSource&&(
+      {intent?.read==='project'&&canReadProjectFacts&&requestedProject&&projectFacts.isSuccess&&!projectFacts.isFetching&&projectSource&&(
         engineConfigured===true?<ProjectPulseAnalysis key={JSON.stringify([contextKey,requestedProject,projectSource.projectId,question,language])}
           orgId={orgId} reference={requestedProject} question={question} language={language==='EN'?'EN':'FR'} copy={copy}
           expectedSource={{projectId:projectSource.projectId,code:projectSource.code}} contextLinks={projectContextLinks} onCheckEngine={checkEngine}/>:<P6CoverageNotice
