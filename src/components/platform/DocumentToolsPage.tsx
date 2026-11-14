@@ -44,7 +44,7 @@ import {normalizeSearch} from '@/lib/p6-ui/search';
 import {financeDocumentContextRows,getFinanceDocumentContextCopy,unscopedDocumentLibraryHref} from '@/lib/finance/documentNavigation';
 import {commerceGeneratedCatalogueReturnHref,commerceGeneratedDocumentsCopy,confirmCommerceGeneratedCatalogueReturn} from '@/lib/business/commerceGeneratedDocuments';
 import {confirmPtfCatalogueReturn,ptfCatalogueReturnHref,ptfDocumentCopy} from '@/lib/business/ptfDocumentNavigation';
-import {documentPulseVersionContinuation,documentVersionPulseCopy,documentVersionPulseHref} from '@/lib/business/documentVersionPulseNavigation';
+import {documentPulseVersionSearchLink,documentVersionPulseCopy,documentVersionPulseHref} from '@/lib/business/documentVersionPulseNavigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {catalogueColumnFilterValue,documentCatalogueSelectionReady,documentVersionAddressPresent,documentVersionScopeDefaults,documentReviewQueueScope,documentReviewCatalogueRecord,documentReviewScopeDefaults,matchesCatalogueColumnFilter} from './documentCatalogueFilters';
 
@@ -697,10 +697,10 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
  {mode==='sharing'&&!isReview&&catalogueSelectionReady&&!versionAddressPresent&&<DocumentRecordShareAction orgId={orgId} documentId={String(selected.id)}/>}
 {config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={selectDocumentVersion} onClearVersion={clearVersionAddress} comparisonVersionId={comparisonVersion.id} invalidComparison={comparisonVersion.ambiguous||("invalid" in comparisonVersion&&comparisonVersion.invalid)} onSelectComparison={selectDocumentComparison}
  renderVerifiedSelection={version=>{
-   const continuation=canOpenVersionInPulse&&pulseSourceQuery?documentPulseVersionContinuation(pulseReturnHref,searchParams,String(selected.id),version.id):null;
-   const pulseHref=canOpenVersionInPulse&&pulseSourceQuery?(continuation??documentVersionPulseHref(orgId,pulseSourceQuery,String(selected.id),version.id)):null;
+   const searchLink=canOpenVersionInPulse?documentPulseVersionSearchLink(pulseReturnHref,searchParams,String(selected.id),version.id):null;
+   const pulseHref=canOpenVersionInPulse&&pulseSourceQuery?(searchLink?.href??documentVersionPulseHref(orgId,pulseSourceQuery,String(selected.id),version.id)):null;
    const versionCopy=documentVersionPulseCopy(language);
-   const pulseAction=pulseHref?<Link className={goldenSecondaryButtonClassName} href={pulseHref} prefetch={false}><Bot aria-hidden size={16}/>{continuation?versionCopy.resume:versionCopy.open}</Link>:null;
+   const pulseAction=pulseHref?<Link className={goldenSecondaryButtonClassName} href={pulseHref} prefetch={false}><Bot aria-hidden size={16}/>{searchLink?.resume?versionCopy.resume:versionCopy.open}</Link>:null;
    const qualityCandidateHref=canCandidateQualityEvidence?documentQualityEvidenceCandidateHref(orgId,String(selected.id),version.id):null;
    const qualityCandidateAction=qualityCandidateHref?<Link className={goldenSecondaryButtonClassName} href={qualityCandidateHref} prefetch={false}><ShieldCheck aria-hidden size={16}/>{language==='EN'?'Review this version as Quality evidence':'Examiner cette version comme preuve Qualité'}</Link>:null;
    const versionMaster=renderMasterDownloadActions(versionRecoveryCopy.downloadMaster,version.id);

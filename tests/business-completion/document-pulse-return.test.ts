@@ -6,7 +6,7 @@ import {documentPulseCatalogueReturnHref,documentPulseReviewHref,documentPulseRe
 import {documentCataloguePath,documentCatalogueWorkspaceDefaults} from '../../src/lib/business/documentReferences.ts';
 import {ambiguousPulseParameters,pulseWorkspaceDefaults} from '../../src/lib/business/assistantPreparationContext.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
-import {documentPulseVersionContinuation,pulseDocumentVersionReturnHref} from '../../src/lib/business/documentVersionPulseNavigation.ts';
+import {documentPulseVersionContinuation,documentPulseVersionSearchLink,pulseDocumentVersionReturnHref} from '../../src/lib/business/documentVersionPulseNavigation.ts';
 
 const documentId='f5700000-0000-4000-8000-000000000042';
 
@@ -34,6 +34,33 @@ test('the Pulse version return preserves its original search and page only while
  }
  const closed=new URLSearchParams(mergeWorkspaceQuery(source,documentCatalogueWorkspaceDefaults,{ged_version:'',ged_document:''}));
  assert.equal(readDocumentPulseReturn(tenant,closed,false),documentPulseSearchHref(tenant,'PROC-42',3,documentId));
+});
+
+test('a freshly confirmed version of the same GED record can open in the same Pulse search and page',()=>{
+ const tenant='asteria-industries';
+ const original='f5800000-0000-4000-8000-000000000042',selected='f5800000-0000-4000-8000-000000000043';
+ const href=pulseDocumentVersionReturnHref(tenant,documentId,original,'ORIGINAL-QUERY',3);
+ assert.ok(href);
+ const source=new URL(href,'https://p6one.invalid').searchParams;
+ source.set('ged_version',selected);
+ source.set('ged_q','Unrelated catalogue search');
+ const read=(query:URLSearchParams,verified=selected)=>documentPulseVersionSearchLink(readDocumentPulseReturn(tenant,query,false),query,documentId,verified);
+ const expected=documentPulseSearchHref(tenant,'ORIGINAL-QUERY',3,documentId)+`&assistant_search_version=${selected}`;
+ assert.deepEqual(read(source),{href:expected,resume:false});
+ const fromRecord=new URLSearchParams(source);
+ fromRecord.delete('ged_pulse_version');
+ assert.deepEqual(read(fromRecord),{href:expected,resume:false});
+ assert.equal(read(source,original),null);
+ for(const [param,value] of [['ged_document',selected],['ged_pulse_search_document',selected],['ged_pulse_version','bad-version'],['ged_pulse_review_document',documentId]]){
+  const changed=new URLSearchParams(source);
+  changed.set(param,value);
+  assert.equal(read(changed),null,param);
+ }
+ for(const key of ['ged_pulse_q','ged_pulse_page','ged_document','ged_version','ged_pulse_search_document','ged_pulse_version']){
+  const duplicate=new URLSearchParams(source);
+  duplicate.append(key,source.get(key)??'');
+  assert.equal(read(duplicate),null,key);
+ }
 });
 
 test('Pulse return URL restores the exact GED search intention',()=>{

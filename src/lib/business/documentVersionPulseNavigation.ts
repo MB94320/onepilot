@@ -14,7 +14,7 @@ export function pulseDocumentVersionReturnHref(orgId:string,documentId:string,ve
  return `${catalogue}&${new URLSearchParams({ged_version:version,ged_pulse_version:version})}`;
 }
 
-export function documentPulseVersionContinuation(pulseReturnHref:string|null,search:Pick<URLSearchParams,'getAll'>,documentId:string,verifiedVersionId:string) {
+export function documentPulseVersionSearchLink(pulseReturnHref:string|null,search:Pick<URLSearchParams,'getAll'>,documentId:string,verifiedVersionId:string) {
  const document=normalizeDocumentIdentifier(documentId),version=normalizeDocumentIdentifier(verifiedVersionId);
  const [origin,...origins]=search.getAll('ged_pulse_search_document');
  const [opened,...openedIds]=search.getAll('ged_document');
@@ -23,9 +23,15 @@ export function documentPulseVersionContinuation(pulseReturnHref:string|null,sea
  if(!pulseReturnHref||!document||!version||origins.length||openedIds.length||originalVersions.length||openedVersions.length)return null;
  const intent=search.getAll('ged_origin');
  if(intent.length!==1||intent[0]!=='pulse-search'||search.getAll('ged_pulse_review_document').length)return null;
+ const previousVersion=normalizeDocumentIdentifier(originalVersion);
  if(normalizeDocumentIdentifier(origin)!==document||normalizeDocumentIdentifier(opened)!==document||
-    normalizeDocumentIdentifier(originalVersion)!==version||normalizeDocumentIdentifier(openedVersion)!==version)return null;
- return `${pulseReturnHref}&assistant_search_version=${version}`;
+    normalizeDocumentIdentifier(openedVersion)!==version||(originalVersion!==undefined&&!previousVersion))return null;
+ return {href:`${pulseReturnHref}&assistant_search_version=${version}`,resume:previousVersion===version};
+}
+
+export function documentPulseVersionContinuation(pulseReturnHref:string|null,search:Pick<URLSearchParams,'getAll'>,documentId:string,verifiedVersionId:string) {
+ const link=documentPulseVersionSearchLink(pulseReturnHref,search,documentId,verifiedVersionId);
+ return link?.resume?link.href:null;
 }
 
 const fr={

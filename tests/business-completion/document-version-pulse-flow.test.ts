@@ -172,6 +172,17 @@ test('a renamed source survives a fresh paginated search without appearing in th
  const backParams=new URL(back,'https://test.invalid').searchParams;
  const backToPulse=links.readDocumentPulseReturn(orgId,backParams,false);
  assert.equal(versionNavigation.documentPulseVersionContinuation(backToPulse,backParams,document,version),pagedHref);
+ backParams.set('ged_version',sibling);
+ const changedVersion=versionNavigation.documentPulseVersionSearchLink(backToPulse,backParams,document,sibling);
+ assert.ok(changedVersion);
+ assert.equal(changedVersion.resume,false);
+ const changed=renderPulse(changedVersion.href,'FR',{catalogue,fetch:fetcher});
+ assert.match(changed.html,/Cette fiche accessible ne correspond plus à la recherche courante/);
+ assert.match(changed.html,/>Version 3<\/span>/);
+ assert.doesNotMatch(changed.html,/>Version 4<\/span>/);
+ assert.equal(changed.pagination?.page,1);
+ const siblingBack=versionNavigation.pulseDocumentVersionReturnHref(orgId,document,sibling,'Q-42',2);
+ assert.ok(siblingBack&&changed.html.includes(siblingBack.replaceAll('&','&amp;')));
  const denied=renderPulse(pagedHref,'FR',{catalogue,versions:{isError:true,error:new Error('forbidden')}});
  assert.match(denied.html,/Cette fiche accessible ne correspond plus à la recherche courante/);
  assert.match(denied.html,/Renamed approved quote/);
@@ -206,7 +217,8 @@ test('foreign tenant, unloaded catalogue and ambiguous selections cannot request
  assert.match(page,/canOpenVersionInPulse=mode==='library'&&!isReview&&catalogueSelectionReady/);
  assert.match(page,/renderVerifiedSelection=\{version=>\{[\s\S]*const pulseHref=canOpenVersionInPulse&&pulseSourceQuery\?/);
  assert.match(page,/documentVersionPulseHref\(orgId,pulseSourceQuery,String\(selected.id\),version.id\)/);
- assert.match(page,/documentPulseVersionContinuation\(pulseReturnHref,searchParams,String\(selected.id\),version.id\)/);
+ assert.match(page,/documentPulseVersionSearchLink\(pulseReturnHref,searchParams,String\(selected.id\),version.id\)/);
+ assert.match(page,/searchLink\?\.resume\?versionCopy\.resume:versionCopy\.open/);
  assert.match(page,/\{contextReturn&&\(!versionAddressPresent\|\|!pulseReturn\)&&<Link/);
 });
 

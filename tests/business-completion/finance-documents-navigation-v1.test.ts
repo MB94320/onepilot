@@ -12,7 +12,7 @@ import * as versionPulseNavigation from '../../src/lib/business/documentVersionP
 import * as catalogueFilters from '../../src/components/platform/documentCatalogueFilters.ts';
 import * as toolsCopy from '../../src/components/platform/documentToolsCopy.ts';
 import * as workspaceQuery from '../../src/lib/p6-ui/workspaceQuery.ts';
-import {formatP6Number} from '../../src/lib/p6-ui/formatters.ts';
+import * as formats from '../../src/lib/p6-ui/formatters.ts';
 import {normalizeSearch} from '../../src/lib/p6-ui/search.ts';
 const {financeDocumentContextRows,financeDocumentLibraryHref,getFinanceDocumentContextCopy}=documentNavigation;
 
@@ -121,10 +121,12 @@ test('the Finance alias sends the governed redirect and fails closed before any 
  assert.deepEqual(references,['asteria','asteria','nexa','asteria','nexa','asteria']);
 });
 
-test('the mounted library keeps Finance selection, counts, cards, review and export aligned after resetting filters',()=>{
+test('the mounted library keeps Finance selection, counts, cards, review and export aligned after resetting filters',async(t)=>{
  const filename='src/components/platform/DocumentToolsPage.tsx';
  const source=readFileSync(filename,'utf8');
  const javascript=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
+ const historyModule=ts.transpileModule(readFileSync('src/components/p6/P6DocumentVersionHistory.tsx','utf8'),
+  {compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
  const fallback=createRequire(import.meta.url);
  const organization='asteria';
  const records=[
@@ -134,15 +136,19 @@ test('the mounted library keeps Finance selection, counts, cards, review and exp
  const section=({children}:{children?:React.ReactNode})=>React.createElement('section',null,children);
  const text=({title,description,action,children}:{title?:string;description?:string;action?:React.ReactNode;children?:React.ReactNode})=>React.createElement('section',null,title,description,action,children);
  const link=({href,children}:{href:string;children:React.ReactNode})=>React.createElement('a',{href},children);
- function render(url:string,language:'FR'|'EN'='EN',financeAllowed=true,catalogueError=false){
+ type VersionRead={data?:documentReferences.DocumentVersionRead[];isSuccess?:boolean;isError?:boolean;error?:Error};
+ type VersionHistoryProps={documentId:string;onSelectVersion?:(version:string)=>void};
+ function render(url:string,language:'FR'|'EN'='EN',financeAllowed=true,catalogueError=false,versionRead?:VersionRead){
   const search=new URL(url,'http://localhost').searchParams;
   const state={exportIds:[] as string[],counts:[] as number[],tableIds:[] as string[],reset:null as Partial<typeof documentReferences.documentCatalogueWorkspaceDefaults>|null};
   let reset:(()=>void)|undefined;
+  let selectVersion:VersionHistoryProps['onSelectVersion'];
   const aliases:Record<string,unknown>={
    react:{...React,use:()=>({orgId:organization})},
    '@tanstack/react-query':{useQueryClient:()=>({}),useQuery:({queryKey:[name]}:{queryKey:string[]})=>{
     if(name==='document-tools')return catalogueError?{isError:true}:{data:{rows:records},isSuccess:true};
     if(name==='document-review-queue')return {data:records,isSuccess:true};
+    if(name==='document-versions')return versionRead??{};
     return {isSuccess:true,data:true};
    }},
    'next/link':link,'next/navigation':{useSearchParams:()=>search},recharts:{},
@@ -165,19 +171,26 @@ test('the mounted library keeps Finance selection, counts, cards, review and exp
     }},
    '@/components/p6/P6ColumnFilter':{P6ColumnFilter:section},'@/components/p6/P6ViewSwitcher':{P6ViewSwitcher:section},
    '@/components/p6/P6LocalSectionSelect':{P6WorkflowSelector:section},'@/components/p6/P6SemanticBadge':{P6SemanticBadge:section},
-   '@/components/p6/P6DocumentVersionHistory':{P6DocumentVersionHistory:({documentId}:{documentId:string})=>React.createElement('div',{'data-version-history':documentId})},
+   '@/components/p6/P6DocumentVersionHistory':{P6DocumentVersionHistory:(props:VersionHistoryProps)=>{
+    selectVersion=props.onSelectVersion;
+    return versionRead?React.createElement(versions.P6DocumentVersionHistory,props):
+     React.createElement('div',{'data-version-history':props.documentId});
+   }},
    '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:(defaults:Record<string,string>)=>[workspaceQuery.readWorkspaceQuery(search,defaults), (update:Partial<typeof documentReferences.documentCatalogueWorkspaceDefaults>)=>{state.reset=update;}]},
    '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
    '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:'tenant-a',slug:organization},allowedModules:financeAllowed?['documents','finance']:['documents']})},
    '@/lib/supabase/client':{createClient:()=>({})},'@/lib/p6-ui/domainLabels':{domainLabel:(value:string)=>value},
-   '@/lib/finance/documentNavigation':documentNavigation,'@/lib/p6-ui/workspaceQuery':workspaceQuery,'@/lib/p6-ui/search':{normalizeSearch},'@/lib/p6-ui/formatters':{formatP6Number},
+   '@/lib/finance/documentNavigation':documentNavigation,'@/lib/p6-ui/workspaceQuery':workspaceQuery,'@/lib/p6-ui/search':{normalizeSearch},'@/lib/p6-ui/formatters':formats,
    '@/lib/business/documentReferences':documentReferences,'@/lib/business/documentContextLinks':contextLinks,'@/lib/business/documentVersionPulseNavigation':versionPulseNavigation,
    './documentCatalogueFilters':catalogueFilters,'@/components/platform/documentToolsCopy':toolsCopy,
   };
   const exported={} as {default:React.ComponentType<{params:Promise<{orgId:string}>;mode:string}>};
-  new Function('require','exports',javascript)((id:string)=>aliases[id]??(id.startsWith('@/')||id.startsWith('.')?{}:fallback(id)),exported);
+  const resolve=(id:string)=>aliases[id]??(id.startsWith('@/')||id.startsWith('.')?{}:fallback(id));
+  const versions={} as {P6DocumentVersionHistory:React.ComponentType<VersionHistoryProps>};
+  if(versionRead)new Function('require','exports',historyModule)(resolve,versions);
+  new Function('require','exports',javascript)(resolve,exported);
   const html=renderToStaticMarkup(React.createElement(exported.default,{params:Promise.resolve({orgId:organization}),mode:'library'}));
-  return {html,state,reset};
+  return {html,state,reset,selectVersion};
  }
  const href=financeDocumentLibraryHref(organization,new URLSearchParams({ged_layout:'table',ged_q:'Atlas',ged_document:documentId}));
  const selected=render(href);
@@ -206,4 +219,30 @@ test('the mounted library keeps Finance selection, counts, cards, review and exp
  assert.match(render(`${href}&ged_view=review`,'EN',true,true).html,/Review queue unavailable/);
  assert.doesNotMatch(render(href,'EN',false).html,/Back to Finance/);
  assert.match(render('/asteria/documents/bibliotheque').html,/Rapport Pavo/);
+
+ await t.test('selecting another confirmed version keeps the exact Pulse record, original search and page after a reload',()=>{
+  const selectedVersion='33333333-3333-4333-8333-333333333333';
+  const read:VersionRead={isSuccess:true,data:[
+   {id:versionId,number:2,status:'ACTIVE',createdAt:'2026-11-01T11:00:00Z'},
+   {id:selectedVersion,number:1,status:'ACTIVE',createdAt:'2026-10-23T11:00:00Z'},
+  ]};
+  const origin=versionPulseNavigation.pulseDocumentVersionReturnHref(organization,documentId,versionId,'ancienne facture',2);
+  assert.ok(origin);
+  const initial=render(origin,'EN',true,false,read);
+  assert.match(initial.html,/Back to this version in P6ONE Pulse/);
+  assert.match(initial.html,/aria-label="Open exact version 1" aria-pressed="false"/);
+  assert.ok(initial.selectVersion);
+  initial.selectVersion(selectedVersion);
+  assert.deepEqual(initial.state.reset,{ged_version:selectedVersion,ged_compare_version:''});
+  const address=new URL(origin,'https://test.invalid');
+  const selectedQuery=workspaceQuery.mergeWorkspaceQuery(address.searchParams,documentReferences.documentCatalogueWorkspaceDefaults,initial.state.reset);
+  const href='?'+selectedQuery;
+  const actual=render(href,'FR',true,false,read);
+  const target=contextLinks.documentPulseSearchHref(organization,'ancienne facture',2,documentId)+`&assistant_search_version=${selectedVersion}`;
+  assert.ok(actual.html.includes(target.replaceAll('&','&amp;')));
+  assert.match(actual.html,/Consulter cette version dans P6ONE Pulse/);
+  assert.doesNotMatch(actual.html,/Revenir à cette version dans P6ONE Pulse/);
+  assert.doesNotMatch(render(href,'EN',true,false,{isError:true,error:Error('forbidden')}).html,/assistant_search_version=|Review this version in P6ONE Pulse/);
+  assert.doesNotMatch(render(href,'EN',true,true,read).html,/assistant_search_version=|Review this version in P6ONE Pulse/);
+ });
 });
