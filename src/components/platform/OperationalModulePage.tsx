@@ -7,7 +7,7 @@ import {riskResidualDistribution,riskReviewDistribution} from '@/lib/projects/ri
 import {useDeliveryMetricSources} from '@/components/projects/useDeliveryMetricSources';
 import {DeliveryMetricReferences} from '@/components/projects/DeliveryMetricReferences';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
-import {qualityRiskSelection,resolveQualityRisk} from '@/lib/projects/qualityRiskNavigation';
+import {qualityRiskId,qualityRiskSelection,resolveQualityRisk} from '@/lib/projects/qualityRiskNavigation';
 import {qualityDeliverableSelection,resolveQualityDeliverable} from '@/lib/projects/qualityDeliverableNavigation';
 import {qualityNcActionParent,qualityNcSelection,readQualityNcSelection,resolveQualityNc} from '@/lib/projects/qualityNcNavigation';
 import {qualityNcCopy,qualityNcLabel} from '@/components/quality/qualityNcCopy';
@@ -76,6 +76,15 @@ const isFinance = (mode: OperationalMode) => ["finance", "margins", "billing", "
 const isQuality = (mode: OperationalMode) => ['quality','risks','deliverables','nonconformities','audits'].includes(mode);
 const qualityContextDefaults={view:'summary',search:'',project:'',status:'',riskRecord:'',riskAction:'',recordId:'',recordProjectId:'',...qualityNcSelection()};
 const qualityContextAliases={search:'q',project:'projectId'};
+
+function readRiskRegisterCursor(search:Pick<URLSearchParams,'getAll'>){
+ const records=search.getAll('riskRecord'),actions=search.getAll('riskAction');
+ const requested=records.length>0||actions.length>0;
+ const record=records.length===1?qualityRiskId(records[0]):null;
+ const action=actions.length===1?qualityRiskId(actions[0]):null;
+ const valid=Boolean(record)&&(actions.length===0||Boolean(action));
+ return {requested,record:valid?record:null,action:valid?action??'':''};
+}
 const configs: Record<OperationalMode, { title: string; subtitle: string; singular: string; table?: string; prefix?: string }> = {
   quality: { title: "Qualité & risques", subtitle: "Pilotez les risques, livrables, non-conformités et audits dans un registre transverse unique.", singular: "élément qualité" },
   risks: { title: "Registre des risques", subtitle: "Identifiez, valorisez et traitez les menaces et opportunités projet ou transverses.", singular: "risque", table: "project_risks", prefix: "RIS" },
@@ -309,8 +318,9 @@ export default function OperationalModulePage({ params, mode }: { params: Promis
     const haystack = columns.map((column) => [valueFor(row, column),column.kind==='date'?date(String(column.raw(row)??'')):''].join(' ')).join(" ").toLocaleLowerCase('fr');
     return (!search.trim() || haystack.includes(search.trim().toLocaleLowerCase('fr'))) && (!project || row.project_id === project) && (!status || columns.find(c=>c.key==='status')?.raw(row) === status) && columns.every((column) => !columnFilters[column.key]?.length || columnFilters[column.key].includes(valueFor(row, column)));
   });
-  const riskRecordRequested=mode==='risks'&&tab==='pilotage'&&Boolean(context.riskRecord);
-  const selectedRisk=riskRecordRequested?resolveQualityRisk(context.riskRecord,filteredRows):null;
+  const riskCursor=readRiskRegisterCursor(searchParams);
+  const riskRecordRequested=mode==='risks'&&tab==='pilotage'&&riskCursor.requested;
+  const selectedRisk=riskRecordRequested&&riskCursor.record?resolveQualityRisk(riskCursor.record,filteredRows):null;
   const deliverableRequested=mode==='deliverables'&&tab==='pilotage'&&Boolean(context.recordId);
   const selectedDeliverable=deliverableRequested?resolveQualityDeliverable(context,filteredRows):null;
   const closeDeliverable=()=>updateContext({view:'pilotage',...qualityDeliverableSelection()});
@@ -461,7 +471,7 @@ export default function OperationalModulePage({ params, mode }: { params: Promis
     {!qualityDelivery&&deliverableRequested&&!selectedDeliverable&&<P6EmptyState title={english?'Deliverable unavailable':'Livrable indisponible'} description={english?'The requested deliverable is unavailable in the visible Quality register for this project.':'Le livrable demandé est indisponible dans le registre Qualité visible pour ce projet.'} action={<P6Button onClick={closeDeliverable}>{english?'Back to the deliverables register':'Retour au registre des livrables'}</P6Button>}/>}
     {qualityEditing&&<CanonicalQualityContextForm orgId={orgId} table={qualityEditing.table} row={qualityEditing.row} projects={query.data.projects.map(project=>({id:String(project.id),code:String(project.code),name:String(project.name)}))} onClose={()=>setQualityEditing(null)} onSaved={()=>{setQualityEditing(null);void queryClient.invalidateQueries({queryKey:["operational-module",orgId,mode]});}}/>}
     {selected&&qualityDetailTable&&<CanonicalQualityContextForm initialMode="view" orgId={orgId} table={qualityDetailTable} row={selected} projects={query.data.projects.map(p=>({id:String(p.id),code:String(p.code),name:String(p.name)}))} onClose={()=>setSelected(null)} onSaved={()=>{setSelected(null);void query.refetch();}}/>}
-    {selectedRisk&&<CanonicalQualityContextForm key={String(selectedRisk.id)} initialMode="view" orgId={orgId} table="project_risks" row={selectedRisk} projects={[]} selectedActionId={context.riskAction} onSelectedActionIdChange={riskAction=>updateContext({riskAction})} onClose={closeRiskRecord} onSaved={()=>void query.refetch()}/>}
+    {selectedRisk&&<CanonicalQualityContextForm key={String(selectedRisk.id)} initialMode="view" orgId={orgId} table="project_risks" row={selectedRisk} projects={[]} selectedActionId={riskCursor.action} onSelectedActionIdChange={riskAction=>updateContext({riskAction})} onClose={closeRiskRecord} onSaved={()=>void query.refetch()}/>}
     {riskRecordRequested&&!selectedRisk&&<P6EmptyState title={english?'Risk unavailable':'Risque indisponible'} description={english?'The requested risk is outside the visible Quality register scope.':'Le risque demandé est indisponible dans le périmètre visible du registre Qualité.'} action={<P6Button onClick={closeRiskRecord}>{english?'Back to the risk register':'Retour au registre des risques'}</P6Button>}/>}
     {selectedNc&&ncSelection.state==='ready'&&<CanonicalQualityContextForm key={String(selectedNc.id)} initialMode="view" orgId={orgId} table="project_nonconformities" row={selectedNc} projects={[]} selectedActionId={ncSelection.ncAction} onSelectedActionIdChange={ncAction=>updateContext({ncAction})} onClose={closeNc} onSaved={()=>void query.refetch()}/>}
     {ncRecordRequested&&!selectedNc&&<P6CoverageNotice title={english?'Nonconformity unavailable':'Non-conformité indisponible'} tone="warning" action={<P6Button onClick={closeNc}>{english?'Back to the current list':'Retour à la liste courante'}</P6Button>}>{english?'The requested record is outside the visible nonconformity scope for this project.':'La fiche demandée ne figure pas dans le périmètre des non-conformités visibles de ce projet.'}</P6CoverageNotice>}
