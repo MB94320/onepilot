@@ -8,6 +8,7 @@ import {documentCataloguePath,documentStatusLabel,type DocumentReviewEntry} from
 import {documentPulseReviewSelection,documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
 import {assistantSelection} from "@/lib/business/assistantTopics";
 import {pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from "@/lib/business/assistantCommerceSource";
+import {pulseAuditRead,pulseAuditReadFailure,pulseAuditSource} from "@/lib/business/assistantAuditSource";
 import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
@@ -48,6 +49,22 @@ const commerceSourceCopy={
   outsideEur:'Opportunities excluded from the amount, outside EUR',missing:'Unknown amounts, probabilities or currencies prevent a complete total.',
   monthly:'Monthly weighted forecast', forecastMonth:'Open month in forecasts', undated:'EUR opportunities without a target date', noForecast:'No dated EUR opportunities in the scope read.',
   excerpt:'Latest open opportunities in the excerpt',target:'Target date',calculation:'Sum of open EUR amounts weighted by their probability. Other currencies are not converted.',
+ },
+} as const;
+const auditSourceCopy={
+ FR:{
+  title:'Sources de la revue d’audit',show:'Lire les audits autorisés',hide:'Replier les sources d’audit',loading:'Lecture du registre des audits…',
+  auth:'Reconnectez-vous pour lire les audits.',forbidden:'La lecture de ce registre d’audit n’est pas autorisée.',
+  unavailable:'Le registre des audits est indisponible dans ce périmètre.',empty:'Aucun audit accessible dans le registre.',
+  count:(shown:string,total:string)=>`${shown} audit(s) affiché(s) sur ${total} accessible(s).`,
+  description:'Aperçu des premiers résultats du registre. Ouvrez la fiche d’audit pour consulter ses faits, procédures et preuves.',
+ },
+ EN:{
+  title:'Audit review sources',show:'Read authorized audits',hide:'Collapse audit sources',loading:'Reading the audit register…',
+  auth:'Sign in again to read audits.',forbidden:'You do not have permission to read this audit register.',
+  unavailable:'The audit register is unavailable in this scope.',empty:'No accessible audit in the register.',
+  count:(shown:string,total:string)=>`${shown} of ${total} accessible audit records displayed.`,
+  description:'Preview of the first register results. Open an audit record to review its findings, procedures and evidence.',
  },
 } as const;
 
@@ -287,6 +304,23 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const commerceSource=commerce.isSuccess&&!commerce.isFetching&&!commerce.isPlaceholderData?commerce.data:null;
   const commerceError=commerce.error?.message==='COMMERCE_AUTH'?commerceCopy.auth
     :commerce.error?.message==='COMMERCE_FORBIDDEN'?commerceCopy.forbidden:commerceCopy.unavailable;
+  const auditCopy=auditSourceCopy[language==='EN'?'EN':'FR'];
+  const auditOpen=pulseAuditRead(canReadDocuments,modules,intent?.read,workspace.assistant_audit_read);
+  const audit=useQuery({
+    queryKey:['assistant-audit-source',tenant?.id],enabled:auditOpen,retry:false,staleTime:0,gcTime:0,
+    queryFn:async({signal})=>{
+      const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/quality/audits?view=registry',{
+        cache:'no-store',credentials:'same-origin',signal,
+      });
+      if(!response.ok)throw Error(pulseAuditReadFailure(response.status));
+      const source=pulseAuditSource(await response.json(),tenant?.id??'',orgId);
+      if(!source)throw Error('AUDIT_UNAVAILABLE');
+      return source;
+    },
+  });
+  const auditSource=audit.isSuccess&&!audit.isFetching&&!audit.isPlaceholderData?audit.data:null;
+  const auditError=audit.error?.message==='AUDIT_AUTH'?auditCopy.auth
+    :audit.error?.message==='AUDIT_FORBIDDEN'?auditCopy.forbidden:auditCopy.unavailable;
   return (
     <HrSectionCard icon={P6PulseIcon} title="P6ONE Pulse"
       description={copy.description}>
@@ -306,7 +340,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_search_document:'',assistant_project_read:'',assistant_commerce_read:''});setProjectDraft(null);setQuestionDraft(null);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_search_document:'',assistant_project_read:'',assistant_commerce_read:'',assistant_audit_read:''});setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -421,6 +455,23 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
                 <span>{commerceCopy.target} · {formatP6Date(entry.target,{locale})}</span>
               </li>)}
             </ul>}
+          </div>)}
+      </section>}
+      {canReadDocuments&&intent?.read==='audit'&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={auditCopy.title}>
+        <p className="text-sm">{auditCopy.description}</p>
+        <P6Button variant="secondary" aria-expanded={auditOpen} onClick={()=>updateWorkspace({assistant_audit_read:auditOpen?'':'open'})}>
+          {auditOpen?auditCopy.hide:auditCopy.show}
+        </P6Button>
+        {auditOpen&&(audit.isFetching||audit.isPending?<p role="status" className="text-sm">{auditCopy.loading}</p>
+          :audit.isError?<P6CoverageNotice title={auditCopy.title} tone="warning"
+            action={<P6Button variant="ghost" onClick={()=>void audit.refetch()}>{copy.retry}</P6Button>}>{auditError}</P6CoverageNotice>
+          :auditSource&&<div className="space-y-2 text-sm">
+            <p role="status">{auditSource.count===0?auditCopy.empty:auditCopy.count(formatP6Number(auditSource.entries.length,{locale}),formatP6Number(auditSource.count,{locale}))}</p>
+            {auditSource.entries.length>0&&<ul className="space-y-2">{auditSource.entries.map(entry=><li key={entry.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full whitespace-normal text-left [overflow-wrap:anywhere]'} href={entry.href}>
+                {[entry.number,entry.title].filter(Boolean).join(' · ')||copy.notAvailable}</Link>
+              <span className="[overflow-wrap:anywhere]">{[entry.projectCode,entry.projectName,formatP6Date(entry.date,{locale})].filter(Boolean).join(' · ')}</span>
+            </li>)}</ul>}
           </div>)}
       </section>}
       {canReadDocuments&&intent?.read==='catalogue'&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.searchResults}>
