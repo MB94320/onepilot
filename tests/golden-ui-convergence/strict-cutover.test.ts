@@ -215,7 +215,14 @@ test('import uses five explicit steps and retains the file hash and confirmation
   assert.match(imports,/Associer les colonnes.*Vérifier l’aperçu.*Valider côté serveur.*Confirmer l’import/);
   assert.match(imports,/const file=selectedFile/);
   assert.match(imports,/j.sourceHash!==parsed.sourceHash/);
-  assert.match(imports,/!validated\|\|!reason.trim\(\)\|\|!window.confirm/);
+  assert.match(imports,/validated&&validated\.rowsAccepted>0&&reason\.trim\(\)&&!result/);
+  assert.match(imports,/valid!==true\|\|!Number\.isSafeInteger\(rowsTotal\)\|\|rowsAccepted!==rowsTotal[\s\S]*?rowsRejected!==0/);
+  assert.match(imports,/if\(phase==='confirm'&&\(!confirming\|\|!canConfirmBatch\)\)return/);
+  assert.match(imports,/onClose=\{\(\)=>setConfirming\(false\)\}/);
+  assert.match(imports,/disabled=\{busy\|\|!canConfirmBatch\} onClick=\{\(\)=>void submit\('confirm'\)\}/);
+  assert.match(imports,/busy\|\|submitting\.current/);
+  assert.match(imports,/try\{await onConfirmed\?\.\(\);\}catch\{setRefreshFailed\(true\);\}/);
+  assert.doesNotMatch(imports,/window\.confirm/);
   assert.match(imports,/token!==request.current/);
   assert.match(imports,/formatP6Number\(selectedFile.size\/1024/);
 });
