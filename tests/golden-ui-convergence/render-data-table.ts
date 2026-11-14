@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { p6PaginationWindow } from '../../src/lib/p6-ui/dataPagination.ts';
+import { p6PaginationWindow, p6RequestedPage } from '../../src/lib/p6-ui/dataPagination.ts';
 import { createRequire } from 'node:module';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -18,7 +18,7 @@ import { readWorkspaceColumnFilters } from '../../src/lib/p6-ui/workspaceQuery.t
 
 type Row = { id: string; name: string };
 
-export type TableActions = { canCopy?: boolean; copyText?:string; exportDisabled?: boolean; exportRows?:unknown[][]; returnToPage?: () => void };
+export type TableActions = { canCopy?: boolean; copyText?:string; exportDisabled?: boolean; exportRows?:unknown[][]; returnToPage?: () => void; navigatePage?: (page: number) => void; workspaceUpdates?: Record<string,string>[] };
 
 export function renderTable(props: Record<string, unknown>, actions: TableActions = {}, language = 'FR', workspace:Record<string,string>={}) {
   const read = (file: string) => readFileSync(file, 'utf8');
@@ -51,7 +51,10 @@ export function renderTable(props: Record<string, unknown>, actions: TableAction
     './P6TableToolbar': {
       P6TableToolbar: ({ summary, actions }: { summary: React.ReactNode; actions: React.ReactNode }) =>
         React.createElement(React.Fragment, null, React.createElement('header', null, summary), React.createElement('nav', null, actions)),
-      P6Pagination: ({ count, pages }: { count: number; pages: number }) => React.createElement('footer', { 'data-total': count, 'data-pages': pages }),
+      P6Pagination: ({ count, pages, onPage }: { count: number; pages: number; onPage: (page:number)=>void }) => {
+        actions.navigatePage=onPage;
+        return React.createElement('footer', { 'data-total': count, 'data-pages': pages });
+      },
     },
     '@/lib/projects/goldenModel': {sortGoldenRows},
     './P6Primitives': {
@@ -67,13 +70,13 @@ export function renderTable(props: Record<string, unknown>, actions: TableAction
     './P6ViewSwitcher': {},
     './P6ColumnFilter': {},
     '@/lib/p6-ui/columnFilters': columnFilters,
-    '@/lib/p6-ui/dataPagination': { p6PaginationWindow },
+    '@/lib/p6-ui/dataPagination': { p6PaginationWindow, p6RequestedPage },
     '@/lib/p6-ui/exportAuthorization': { authorizeP6Export },
     './P6ExportPolicy': { useP6ExportPolicy: () => null },
     '@/lib/p6-ui/exportDisplay': { p6ExportDisplayValue },
     '@/lib/p6-ui/copyData': {p6CopyDataText},
     '@/lib/p6-ui/tableSearch': { p6TableMatchesSearch },
-    './useWorkspaceQuery': { useWorkspaceQuery: (defaults: Record<string,string>) => [{...defaults,...workspace}, empty] },
+    './useWorkspaceQuery': { useWorkspaceQuery: (defaults: Record<string,string>) => [{...defaults,...workspace}, (change:Record<string,string>)=>actions.workspaceUpdates?.push(change)] },
     '@/lib/p6-ui/workspaceQuery': {readWorkspaceColumnFilters},
     '@/lib/p6-ui/analyticsCopy': { getP6AnalyticsCopy },
     '@/lib/p6-ui/surfaceCopy': { getP6SurfaceCopy },

@@ -128,3 +128,29 @@ test('a successfully loaded page retains independent copy and export permissions
   assert.equal(actions.canCopy, false);
   assert.equal(actions.exportDisabled, false);
 });
+
+test('client page survives a fresh render, still exporting the complete filtered set', () => {
+  const actions: TableActions={workspaceUpdates:[]};
+  const rows=Array.from({length:17},(_,i)=>({id:String(i),name:'Record '+(i+1)}));
+  const props={rows,contextKey:'commerce-map-opportunities'};
+  renderTable(props,actions,'EN');
+  actions.navigatePage?.(1);
+  assert.deepEqual(actions.workspaceUpdates,[{page:'1'}]);
+  const html=renderTable(props,actions,'EN',actions.workspaceUpdates![0]);
+  assert.match(html,/<li>Record 11<[/]li>/);
+  assert.doesNotMatch(html,/<li>Record 10<[/]li>/);
+  assert.equal(actions.exportRows?.length,17);
+  actions.navigatePage?.(0);
+  assert.deepEqual(actions.workspaceUpdates?.at(-1),{page:''});
+  assert.match(renderTable(props,{},'EN',{page:'-2'}),/<li>Record 1<[/]li>/);
+  assert.match(renderTable(props,{},'EN',{page:'99'}),/<li>Record 11<[/]li>/);
+});
+
+test('an opted-in server register keeps its authoritative page callback', () => {
+  const actions: TableActions={workspaceUpdates:[]};
+  const visited:number[]=[];
+  renderTable({contextKey:'commercial-documents',serverPagination:{...page,onPageChange:(value:number)=>visited.push(value)}},actions,'EN',{page:'7'});
+  actions.navigatePage?.(2);
+  assert.deepEqual(visited,[2]);
+  assert.deepEqual(actions.workspaceUpdates,[]);
+});

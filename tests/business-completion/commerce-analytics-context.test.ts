@@ -126,14 +126,14 @@ test('geographic detail matches the map aggregation without assigning unknown re
 
 test('returning from the geographic opportunity preserves the original cockpit scope and indicator',()=>{
  const tenant='nexa-conseil',id='f5c00000-0000-4000-8000-000000000001';
- const href=commerceOpportunityHref(tenant,id,{view:'analysis',search:'projet',from:'2026-01-01',through:'2026-10-31',geoCountry:'France',geoContinent:'Europe',geoCountrySearch:'FR',geoCountrySort:'value',geoRegion:'11',geoMetric:'opportunities',geoAssignment:'assigned',geoTable:'search=robot&sort=amount&direction=desc&ignored=1'});
+ const href=commerceOpportunityHref(tenant,id,{view:'analysis',search:'projet',from:'2026-01-01',through:'2026-10-31',geoCountry:'France',geoContinent:'Europe',geoCountrySearch:'FR',geoCountrySort:'value',geoRegion:'11',geoMetric:'opportunities',geoAssignment:'assigned',geoTable:'search=robot&sort=amount&direction=desc&page=1&ignored=1'});
  const detail=new URL(href!,'http://localhost');
  assert.equal(detail.searchParams.get('opportunityId'),id);
  const origin=commerceOpportunityReturn(tenant,detail.searchParams);
  assert.equal(origin?.source,'cockpit');
  const back=new URL(origin!.href,'http://localhost');
  assert.equal(back.pathname,'/nexa-conseil/commerce');
- assert.deepEqual(Object.fromEntries(back.searchParams),{view:'analysis',search:'projet',from:'2026-01-01',through:'2026-10-31',geoCountry:'FRA',geoRegion:'11',geoMetric:'opportunities',geoAssignment:'assigned','table.commerce-map-opportunities.search':'robot','table.commerce-map-opportunities.sort':'amount','table.commerce-map-opportunities.direction':'desc',geoContinent:'Europe',geoCountrySearch:'FR',geoCountrySort:'value'});
+ assert.deepEqual(Object.fromEntries(back.searchParams),{view:'analysis',search:'projet',from:'2026-01-01',through:'2026-10-31',geoCountry:'FRA',geoRegion:'11',geoMetric:'opportunities',geoAssignment:'assigned','table.commerce-map-opportunities.search':'robot','table.commerce-map-opportunities.sort':'amount','table.commerce-map-opportunities.direction':'desc','table.commerce-map-opportunities.page':'1',geoContinent:'Europe',geoCountrySearch:'FR',geoCountrySort:'value'});
 });
 
 test('the country drilldown round trip restores only known assignment filters',()=>{

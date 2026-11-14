@@ -12,7 +12,7 @@ import { P6Button, P6EmptyState, P6SearchField, P6Loading } from "./P6Primitives
 import { P6ViewSwitcher } from "./P6ViewSwitcher";
 import { P6ColumnFilter } from "./P6ColumnFilter";
 import { isColumnFilterActive, matchesColumnFilter, type ColumnFilter, type ColumnFilterValue } from "@/lib/p6-ui/columnFilters";
-import { p6PaginationWindow, type P6ServerPagination } from "@/lib/p6-ui/dataPagination";
+import { p6PaginationWindow, p6RequestedPage, type P6ServerPagination } from "@/lib/p6-ui/dataPagination";
 import { p6ExportDisplayValue } from '@/lib/p6-ui/exportDisplay';
 import {p6CopyDataText} from '@/lib/p6-ui/copyData';
 import {p6TableMatchesSearch} from '@/lib/p6-ui/tableSearch';
@@ -24,7 +24,7 @@ import {useP6ExportPolicy} from './P6ExportPolicy';
 import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {getP6SurfaceCopy} from '@/lib/p6-ui/surfaceCopy';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
-const tableContextDefaults={search:'',view:'table',filters:'',sort:'',direction:'asc'};
+const tableContextDefaults={search:'',view:'table',filters:'',sort:'',direction:'asc',page:''};
 
 export function P6DataTable<T extends { id?: string }>({ label, rows, columns, actions, onSelect, selectedId, loading, error, onRetry, onExport, exportConfig, canExport = true, canCopy = true, copyMode = 'visual', initialDensity = 'comfortable', cardGridClassName = 'grid gap-4 md:grid-cols-2 xl:grid-cols-3', legend, toolbarActions, renderCard, renderBoard, emptyTitle, emptyDescription, filters, filtersActive = false, onResetFilters, pageSize = 10, serverPagination, stickyFirst = true, stickyActions = false, minWidthClassName, heightMode = 'bounded', searchControl, contextKey }: {
   /** Explicit stable namespace for page tables whose context must survive F5. */
@@ -47,7 +47,10 @@ export function P6DataTable<T extends { id?: string }>({ label, rows, columns, a
   const [localSearch, setLocalSearch] = useState("");
   const search = searchControl?.value ?? (contextKey?context.search:localSearch);
   const setSearch = (value: string) => searchControl ? searchControl.onChange(value) : contextKey?updateContext({search:value}):setLocalSearch(value);
-  const [page, setPage] = useState(0);
+  const [localPage, setLocalPage] = useState(0);
+  const persistPage = Boolean(contextKey && !serverPagination);
+  const page = persistPage ? p6RequestedPage(context.page) : localPage;
+  const setPage = (value: number) => persistPage ? updateContext({page:value > 0 ? String(value) : ""}) : setLocalPage(value);
   const [density, setDensity] = useState<string>(initialDensity);
   const [localView, setLocalView] = useState<"cards" | "table" | "kanban">("table");
   const requestedView=contextKey?context.view:localView;

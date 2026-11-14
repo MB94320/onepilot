@@ -8,6 +8,10 @@ export type P6ServerPagination = {
   onPageChange: (page: number) => void;
 };
 
+export function p6RequestedPage(value: string) {
+  return /^[0-9]{1,9}$/.test(value) ? Number(value) : 0;
+}
+
 export function p6PaginationWindow(count: number, page: number, pageSize: number, server?: Pick<P6ServerPagination, 'page' | 'pageSize' | 'total'>) {
   const size = Math.max(1, Math.floor(server?.pageSize ?? pageSize));
   const total = Math.max(0, server?.total ?? count);
