@@ -1,6 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import ts from 'typescript';
+import * as formatters from '../../src/lib/p6-ui/formatters.ts';
+import {projectPlanningDependencyMessage} from '../../src/lib/projects/projectCriticalPath.ts';
 import {
   projectTaskDependencies,
   projectTaskDependencySelection,
@@ -73,9 +79,49 @@ test('the active Project 360 READ drawer mounts the dependency card outside the 
   assert.match(route,/architecture: "architecture",[\s\S]*?planning: "planning"/);
   assert.match(route,/<ProjectDetailPage key=\{resolved\.section\}/);
   assert.match(page,/const planningDependencies=planningTask&&data\.dependenciesAvailable\?projectTaskDependencies\(data\.organization\.id,id,planningTask\.id,scopedTasks,data\.dependencies,readProjectDependencyFrom\(searchParams\)\)/);
-  assert.match(page,/planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&<P6Drawer[\s\S]*?actions=\{planningTask&&canManage&&<>\{canEditTask&&<P6Button[\s\S]*?planningDependencies&&<ProjectTaskDependencyRead/);
-  assert.match(page,/!data\.dependenciesAvailable&&<p role="status"[^>]+>\{projectPlanningDependencyMessage\(english\)\}/);
+  const drawer=page.match(/\{(planningTaskRequested&&[^<]*<P6Drawer[\s\S]*?<\/P6Drawer>)\}/)?.[1];
+  assert.ok(drawer,'Active task drawer exists');
+  const compilerOptions={module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022};
+  const require=createRequire(import.meta.url);
+  const exports:Record<string,unknown>={};
+  const button=({children}:React.PropsWithChildren)=>React.createElement('button',null,children);
+  const section=({children,title}:React.PropsWithChildren<{title:string}>)=>React.createElement('section',null,title,children);
+  const readCard=ts.transpileModule(card,{compilerOptions}).outputText;
+  new Function('require','exports',readCard)((name:string)=>{
+    if(name==='@/components/p6/P6Primitives')return {P6Button:button,P6SectionCard:section};
+    if(name==='@/lib/p6-ui/formatters')return formatters;
+    return require(name);
+  },exports);
+  const drawerCode=ts.transpileModule(`const content=(${drawer});`,{compilerOptions}).outputText;
+  const render=(english:boolean,dependenciesAvailable:boolean,milestoneCreating=false,canManage=false)=>{
+    const values={
+      planningTaskRequested:true,taskEditing:false,deliverableCreating:false,projectDeliverableRequested:false,milestoneCreating,
+      planningTask:row(task),english,canManage,canEditTask:canManage,canCreatePlanningDeliverable:false,closePlanningTask:()=>{},
+      P6Drawer:({children,actions}:React.PropsWithChildren<{actions:React.ReactNode}>)=>React.createElement('section',null,actions,children),
+      P6PropertyGrid:()=>null,P6Button:button,canReadPlanningDeliverables:false,
+      formatP6Date:formatters.formatP6Date,formatP6Percent:formatters.formatP6Percent,measuredNumber:()=>null,
+      data:{dependenciesAvailable},projectPlanningDependencyMessage,ProjectTaskDependencyRead:exports.ProjectTaskDependencyRead,
+      planningDependencies:dependenciesAvailable?projectTaskDependencies(org,project,task,tasks,links,parent):null,
+    };
+    const build=new Function('require','exports',...Object.keys(values),`${drawerCode}\nreturn content;`);
+    return renderToStaticMarkup(build(require,{},...Object.values(values)));
+  };
+  const readOnly=render(true,true);
+  assert.match(readOnly,/Predecessors/);
+  assert.match(readOnly,/Successors/);
+  assert.match(readOnly,/Back to the previous task/);
+  assert.match(readOnly,/Lag in days -2/);
+  assert.doesNotMatch(readOnly,/Edit task/);
+  assert.match(render(true,true,false,true),/Edit task/);
+  assert.equal(render(true,true,true),'');
+  const availableFrench=render(false,true);
+  for(const label of ['Prédécesseurs','Successeurs','Revenir à la tâche précédente'])assert.ok(availableFrench.includes(label),label);
+  assert.doesNotMatch(availableFrench,/Modifier la tâche/);
+  for(const english of [true,false]){
+    const unavailable=render(english,false);
+    assert.ok(unavailable.includes(projectPlanningDependencyMessage(english)));
+    assert.doesNotMatch(unavailable,/Predecessors|Prédécesseurs|Successors|Successeurs/);
+  }
   assert.match(page,/onOpenTask=\{taskId=>replaceContext\(projectTaskDependencySelection\(taskId,planningTask\.id\)\)\}/);
   assert.match(page,/onReturnTask=\{taskId=>replaceContext\(projectTaskDependencySelection\(taskId\)\)\}/);
-  for (const label of ['Predecessors','Prédécesseurs','Successors','Successeurs','Back to the previous task','Revenir à la tâche précédente']) assert.ok(card.includes(label),label);
 });
