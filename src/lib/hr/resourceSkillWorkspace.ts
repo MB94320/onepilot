@@ -4,10 +4,10 @@ export type ResourceSkillObservation={id:string;employee_id:string;canonical_ski
 export type ResourceSkillEdit={id:string;expected_updated_at:string|null;skillId:string;initial?:number;self?:number;target?:number|null;evidence?:string};
 export type SkillTreeRow={id:string;kind:'chapter'|'subchapter'|'skill';label:string;chapter:string;subchapter?:string;skill?:ResourceSkillCatalogRecord;count:number};
 
-export function resourceSkillHistorySource(assessmentId:string,employeeId:string|undefined,index:ReadonlyMap<string,ResourceSkillObservation|null>){
- if(!assessmentId||!employeeId)return null;
- for(const row of index.values())if(row?.id===assessmentId&&row.employee_id===employeeId)return row;
- return null;
+export function resourceSkillHistorySource(selection:readonly string[],employeeId:string|undefined,index:ReadonlyMap<string,ResourceSkillObservation|null>){
+ if(selection.length!==1||!selection[0]||!employeeId)return null;
+ const matches=[...index.values()].filter(row=>row?.id===selection[0]&&row.employee_id===employeeId);
+ return matches.length===1?matches[0]:null;
 }
 function groupSet(value:string){try{const parsed:unknown=JSON.parse(value);return new Set(Array.isArray(parsed)?parsed.filter((s):s is string=>typeof s==='string'):[]);}catch{return new Set<string>();}}
 /** Store all-open as '*' and only closed exceptions after it. Expanding the

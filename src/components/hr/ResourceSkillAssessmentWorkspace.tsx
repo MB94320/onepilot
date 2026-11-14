@@ -1,12 +1,12 @@
 'use client';
 import {useEffect,useMemo,useRef,useState,type KeyboardEvent} from 'react';
 import Link from 'next/link';
-import {useRouter} from 'next/navigation';
+import {useRouter,useSearchParams} from 'next/navigation';
 import {useQuery} from '@tanstack/react-query';
 import {ArrowLeft,ChevronDown,ChevronRight,CheckCircle2,History} from 'lucide-react';
 import {GoldenTable,type GoldenColumn} from '@/components/golden/GoldenTable';
 import {GoldenFilterPanel,goldenPanelClassName,goldenDatasetSelectClassName,goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
-import {P6ActionMenu,P6Button,P6Drawer,P6EmptyState,P6SemanticBadge} from '@/components/p6/P6Primitives';
+import {P6ActionMenu,P6Button,P6Drawer,P6EmptyState,P6PropertyGrid,P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {P6FullscreenSurface} from '@/components/p6/P6FullscreenSurface';
 import {P6Pagination,P6TableToolbar} from '@/components/p6/P6TableToolbar';
 import ProjectVisualActions from '@/components/projects/ProjectVisualActions';
@@ -26,6 +26,7 @@ import {useResourceCapabilities} from './ResourceCapabilities';
 import {ResourceFormShell} from './ResourceFormShell';
 import {ResourceSkillDecision} from './ResourceSkillDecision';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
+import {resourceSkillAssessmentHistoryCopy,resourceSkillAssessmentHistoryItems} from './resourceSkillAssessmentHistoryCopy';
 
 type Person={id:string;full_name?:string|null;employee_number?:string|null;job_id?:string|null;job_name?:string|null};
 type Phase='idle'|'saving'|'uncertain'|'committed';
@@ -39,7 +40,8 @@ export function ResourceSkillAssessmentWorkspace({organizationId,catalog,people,
  const cap=useResourceCapabilities(),target=useRef<HTMLElement>(null),pending=useRef(false);
  const english=useP6SelectorLanguage()==='EN';
  const router=useRouter(),resourceCopy=resource360SkillsCopy(english);
- const historyCopy=english?{title:'Assessment history',source:'Canonical skill',pending:'Checking the selected assessment…',unavailable:'Assessment unavailable',detail:'The assessment is unavailable for this resource.',back:'Back to assessments'}:{title:'Historique de l’évaluation',source:'Compétence canonique',pending:'Vérification de l’évaluation sélectionnée…',unavailable:'Évaluation indisponible',detail:'L’évaluation n’est pas disponible pour cette ressource.',back:'Revenir aux évaluations'};
+ const historyLocale=english?'en':'fr',historyCopy=resourceSkillAssessmentHistoryCopy(historyLocale);
+ const historySelection=useSearchParams().getAll('skill_history');
  const [scope,setScope]=useWorkspaceQuery({skill_resource:'',skill_scope:'applicable',skill_project:'all',skill_chapter:'all',skill_search:'',skill_open_chapters:'[]',skill_open_subchapters:'[]',skill_page:'0',skill_sort:'name',skill_direction:'asc',skill_history:'',...resource360SkillsDefaults});
  const person=people.find(p=>p.id===scope.skill_resource),[edits,setEdits]=useState<Record<string,ResourceSkillEdit>>({}),[phase,setPhase]=useState<Phase>('idle'),[message,setMessage]=useState(''),[evidenceSkill,setEvidenceSkill]=useState<ResourceSkillCatalogRecord|null>(null),[decision,setDecision]=useState<ResourceSkillObservation|null>(null);
  const dirty=Object.keys(edits).length>0,busy=phase==='saving',{canDiscard,confirmation}=useP6CanonicalDirtyGuard(dirty,busy);
@@ -53,7 +55,7 @@ export function ResourceSkillAssessmentWorkspace({organizationId,catalog,people,
  const index=useMemo(()=>resourceSkillAssessmentIndex(query.data??[]),[query.data]);
  const rowFor=(id:string)=>index.get(JSON.stringify([person?.id,id]));
  const historyPending=!!person&&cap.canRead&&!query.error&&(query.isFetching||!query.isFetchedAfterMount);
- const historyRow=cap.canRead&&query.isSuccess&&!historyPending?resourceSkillHistorySource(scope.skill_history,person?.id,index):null;
+ const historyRow=cap.canRead&&query.isSuccess&&!historyPending?resourceSkillHistorySource(historySelection,person?.id,index):null;
  const closeHistory=()=>setScope({skill_history:''});
  const cellIssues=new Map(Object.values(edits).map(edit=>[edit.skillId,resourceSkillBatchIssues(edit,rowFor(edit.skillId))]));
  const hasCellIssues=[...cellIssues.values()].some(issues=>Object.keys(issues).length>0);
@@ -159,8 +161,11 @@ export function ResourceSkillAssessmentWorkspace({organizationId,catalog,people,
  </P6FullscreenSurface>
  {evidenceSkill&&<SkillDeclarationEvidence skill={evidenceSkill} initial={edits[evidenceSkill.id]?.evidence??rowFor(evidenceSkill.id)?.self_assessment_evidence??''} onClose={()=>setEvidenceSkill(null)} onApply={value=>{edit(evidenceSkill.id,{evidence:value});setEvidenceSkill(null);}}/>}
  {decision&&<ResourceSkillDecision organizationId={organizationId} row={{...decision,current_level:decision.current_level??null,skill_name:catalog.find(s=>s.id===decision.canonical_skill_id)?.name}} onClose={()=>setDecision(null)} onSaved={async()=>{const result=await query.refetch();if(result.error)throw Error('RH_SKILL_REFRESH_FAILED');await onSaved();}}/>}
- {scope.skill_history&&<P6Drawer title={historyCopy.title} subtitle={historyRow?catalog.find(s=>s.id===historyRow.canonical_skill_id)?.name??historyCopy.source:undefined} onClose={closeHistory} size="large" expandable>
-  {historyPending?<p role="status">{historyCopy.pending}</p>:historyRow?<ResourceAuditPanel organizationId={organizationId} employeeId={historyRow.employee_id} entityId={historyRow.id} entityTypes={['skill_assessment']}/>:<P6EmptyState title={historyCopy.unavailable} description={historyCopy.detail} action={<P6Button onClick={closeHistory}>{historyCopy.back}</P6Button>}/>}
+ {historySelection.length>0&&<P6Drawer title={historyCopy.title} subtitle={historyRow?catalog.find(s=>s.id===historyRow.canonical_skill_id)?.name??historyCopy.source:undefined} onClose={closeHistory} size="large" expandable footer={<P6Button onClick={closeHistory}>{historyCopy.back}</P6Button>}>
+  {historyPending?<p role="status">{historyCopy.pending}</p>:historyRow?<div className="space-y-4">
+   <P6PropertyGrid columns={2} items={resourceSkillAssessmentHistoryItems(historyRow,historyLocale)}/>
+   <ResourceAuditPanel organizationId={organizationId} employeeId={historyRow.employee_id} entityId={historyRow.id} entityTypes={['skill_assessment']}/>
+  </div>:<P6EmptyState title={historyCopy.unavailable} description={historyCopy.detail}/>}
  </P6Drawer>}
  </>;
 }
