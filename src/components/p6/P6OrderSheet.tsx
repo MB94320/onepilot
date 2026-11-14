@@ -1,5 +1,5 @@
 'use client';
-import {useRef,useState} from 'react';
+import {useLayoutEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import type {CostingLine} from '@/lib/business/costing';
@@ -68,8 +68,13 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
    },deadline);
   },
  });
- const referenceCosting=quoteQuery.data?.versions.find(v=>v.id===costingId);
- const chosenCostingUnavailable=Boolean(costingId&&(!choice||quoteQuery.isError||quoteQuery.isSuccess&&!referenceCosting));
+ const matchingCostings=choice&&quoteQuery.isSuccess&&!quoteQuery.isFetching&&!quoteQuery.isPlaceholderData&&quoteQuery.data?.quote.id===choice.quote_id
+  ?quoteQuery.data.versions.filter(v=>v.id===choice.id&&v.quote_id===choice.quote_id):undefined;
+ const referenceCosting=matchingCostings?.length===1?matchingCostings[0]:null;
+ const referenceLoading=Boolean(choice&&(quoteQuery.isPending||quoteQuery.isFetching||quoteQuery.isPlaceholderData));
+ const chosenCostingUnavailable=Boolean(costingId&&!referenceLoading&&!referenceCosting);
+ const copyScope=useRef<Costing|null>(null);
+ useLayoutEffect(()=>{copyScope.current=referenceCosting;return ()=>{copyScope.current=null;};},[referenceCosting,orgId,orderId]);
  const displayed=editing?lines:selected?.lines??[];
  const orderAmount=data?.order.amount;
  const orderAmountMinor=orderAmount==null||!Number.isFinite(Number(orderAmount))?null:Math.round(Number(orderAmount)*100);
@@ -85,14 +90,17 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
   });
  }
  async function fromQuote(){
-  if(!referenceCosting||quoteQuery.isFetching||quoteQuery.isError||lines.length>0)return;
+  if(!referenceCosting||copyScope.current!==referenceCosting||lines.length>0)return;
   await confirmOrderDraftReplacement(referenceReplacementPending,referenceDataEntered(),confirmCopy,()=>{
+   if(copyScope.current!==referenceCosting)return;
    setLines(orderLinesFromCosting(referenceCosting.lines,referenceCosting.commercial_terms??{}));
    setScope(referenceCosting.scope);setTerms({...referenceCosting.commercial_terms});setTermsRevision(value=>value+1);
   });
  }
  function editLine(current?:OrderLine){setLine(current?{...current}:{id:crypto.randomUUID(),lot:'',designation:'',quantity:'1',unitPrice:'0.00',dueDate:terms.deliveryDate??'',deliverable:'',status:'PENDING'});setLineInitial(current??null);}
+ const versionValid=Boolean(data?.canCreate&&referenceCosting&&total!==null&&total===orderAmountMinor&&scope.trim()&&reason.trim());
  async function saveVersion(){
+  if(!versionValid||copyScope.current!==referenceCosting||referenceReplacementPending.current)throw Error(copy.missingQuote);
   const saved=await command('CREATE_ORDER_VERSION',orderId,{costingVersionId:costingId,lines,scope:scope.trim(),commercialTerms:terms},reason) as {id:string};
   await queryClient.invalidateQueries({queryKey:orderQueryKey,refetchType:'none'});
   onOrderVersionChange(saved.id,0);
@@ -110,14 +118,14 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
   {sourceQuoteHref&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={sourceQuoteHref}>{copy.openQuote}</Link>}
  </nav>}
  {!editing&&<><label className="block text-sm">{copy.version}<select className={goldenInputClassName} value={selected?.id??''} onChange={e=>onOrderVersionChange(e.target.value,offset)}>{data?.versions.map(v=><option key={v.id} value={v.id}>V{v.version} · {v.status==='PUBLISHED'?copy.published:copy.draft} · {v.quote_reference} {copy.costing} V{v.costing_version}</option>)}</select></label><div className="my-3 flex flex-wrap justify-end gap-2"><span className="text-xs">{copy.versionCount(formatP6Number(data?.versionsTotal??0,{locale}),data?.versionsTotal===1)}</span><P6Button disabled={!offset} onClick={()=>onOrderVersionChange('',Math.max(0,offset-orderVersionPageSize))}>{copy.newer}</P6Button><P6Button disabled={offset+orderVersionPageSize>=(data?.versionsTotal??0)} onClick={()=>onOrderVersionChange('',offset+orderVersionPageSize)}>{copy.older}</P6Button>{selected?.canPublish&&<P6Button onClick={()=>{setPublishing(selected);setReason('');}}>{copy.publish}</P6Button>}</div>{!selected&&<P6EmptyState title={copy.empty} description={data?.canCreate&&!data.quoteOptions.length?copy.noEligible:copy.emptyBody}/>}</>}
- {editing&&<div className="my-3 space-y-3"><label className="block text-sm">{copy.referenceOffer} <span className="text-rose-600 dark:text-rose-400">*</span><select required className={goldenInputClassName} value={costingId} onChange={e=>void changeCosting(e.target.value)}><option value="">{copy.chooseOffer}</option>{data?.quoteOptions.map(c=><option key={c.id} value={c.id}>{c.reference} · {c.title} · {copy.costing} V{c.version}</option>)}</select><span className="text-xs">{copy.choiceScope}</span></label>{choice&&quoteQuery.isFetching&&<p role="status">{copy.readingQuote}</p>}{chosenCostingUnavailable&&<div role="alert" className="flex flex-wrap items-center gap-2 text-sm"><p>{copy.missingQuote}</p>{choice&&<P6Button onClick={()=>void quoteQuery.refetch()}>{copy.retry}</P6Button>}</div>}<div className="flex flex-wrap gap-2"><P6Button disabled={!referenceCosting||quoteQuery.isFetching||quoteQuery.isError||lines.length>0} onClick={()=>void fromQuote()}>{copy.copyLines}</P6Button><P6Button disabled={!referenceCosting||lines.length>=200} onClick={()=>editLine()}>{copy.addLine}</P6Button></div></div>}
+ {editing&&<div className="my-3 space-y-3"><label className="block text-sm">{copy.referenceOffer} <span className="text-rose-600 dark:text-rose-400">*</span><select required className={goldenInputClassName} value={costingId} onChange={e=>void changeCosting(e.target.value)}><option value="">{copy.chooseOffer}</option>{data?.quoteOptions.map(c=><option key={c.id} value={c.id}>{c.reference} · {c.title} · {copy.costing} V{c.version}</option>)}</select><span className="text-xs">{copy.choiceScope}</span></label>{referenceLoading&&<p role="status">{copy.readingQuote}</p>}{chosenCostingUnavailable&&<div role="alert" className="flex flex-wrap items-center gap-2 text-sm"><p>{copy.missingQuote}</p>{choice&&<P6Button onClick={()=>void quoteQuery.refetch()}>{copy.retry}</P6Button>}</div>}<div className="flex flex-wrap gap-2"><P6Button disabled={!referenceCosting||lines.length>0} onClick={()=>void fromQuote()}>{copy.copyLines}</P6Button><P6Button disabled={!referenceCosting||lines.length>=200} onClick={()=>editLine()}>{copy.addLine}</P6Button></div></div>}
  <P6DataTable label={copy.orderLines} rows={displayed} exportConfig={{fileName:`p6one-commande-${data?.order.reference??'commande'}`}} emptyTitle={copy.noLines} emptyDescription={copy.noLinesBody} columns={[
  {key:'lot',label:copy.fields.lot,value:l=>l.lot,filter:{kind:'text'}},{key:'designation',label:copy.fields.designation,value:l=>l.designation,filter:{kind:'text'}},{key:'reference',label:copy.fields.reference,value:l=>l.reference??'',filter:{kind:'text'}},{key:'quantity',label:copy.fields.quantity,value:l=>Number(l.quantity),filter:{kind:'number'}},{key:'price',label:copy.fields.unitPrice,value:l=>Number(l.unitPrice),render:l=>money(Math.round(Number(l.unitPrice)*100),currency),filter:{kind:'number'}},{key:'total',label:copy.total,value:l=>orderLineTotal(l)/100,render:l=>money(orderLineTotal(l),currency),filter:{kind:'number'}},{key:'dueDate',label:copy.fields.dueDate,value:l=>l.dueDate,render:l=>formatP6Date(l.dueDate,{locale}),filter:{kind:'date'}},{key:'deliverable',label:copy.fields.deliverable,value:l=>l.deliverable,filter:{kind:'text'}},{key:'milestone',label:copy.fields.milestone,value:l=>l.milestone??'',filter:{kind:'text'}},{key:'status',label:copy.fields.status,value:l=>l.status,render:l=><P6SemanticBadge label={copy.statuses[l.status]} tone={l.status==='DELIVERED'?'success':l.status==='CANCELLED'?'neutral':l.status==='ACTIVE'?'info':'warning'}/>,filter:{kind:'status',options:[...new Set(displayed.map(l=>l.status))].sort().map(value=>({value,label:copy.statuses[value]}))}},{key:'comment',label:copy.fields.comment,value:l=>l.comment??'',filter:{kind:'text'}}
  ]} actions={editing?l=><P6ActionMenu label={l.designation} onEdit={()=>editLine(l)} onDelete={()=>setLines(current=>current.filter(v=>v.id!==l.id))}/>:undefined}/>
  <p className="my-3 text-sm">{copy.totalLines} · {total===null?copy.notAvailable:money(total,currency)} · {copy.orderAmount} · {orderAmountMinor===null?copy.notAvailable:money(orderAmountMinor,orderCurrency)}</p>
  {!editing&&selected&&<p className="my-2 break-words text-xs">{selected.ptf_version_id&&selected.ptf_client_event_id?copy.ptf(selected.ptf_version_id,selected.ptf_client_event_id):copy.noPtf}</p>}
  {!editing&&selected&&<section className="my-4 space-y-3"><h3 className="text-sm font-semibold">{copy.reconcile}</h3><P6SemanticBadge label={varianceLabel(selected.variance.status)} tone={varianceTone(selected.variance.status)}/><p className="text-xs">{copy.varianceHelp}</p><P6DataTable label={copy.variances} rows={selected.variance.items.map((item,i)=>({...item,id:String(i)}))} emptyTitle={copy.noVariance} emptyDescription={copy.noVarianceBody} columns={[{key:'field',label:copy.comparison,value:item=>termLabel(item.field)},{key:'status',label:copy.variance,value:item=>varianceLabel(item.status),render:item=><P6SemanticBadge label={varianceLabel(item.status)} tone={varianceTone(item.status)}/>},{key:'quoted',label:copy.quote,value:item=>item.quoted??copy.lineDetails},{key:'ordered',label:copy.order,value:item=>item.ordered??copy.lineDetails},{key:'reason',label:copy.details,value:item=>item.reason??copy.lineChange}]}/></section>}
- {editing?<P6BusinessForm dirty={dirty} valid={Boolean(referenceCosting&&total!==null&&total===orderAmountMinor&&scope.trim()&&reason.trim())} onCancel={()=>setEditing(false)} onSave={saveVersion}><label className="block text-sm">{copy.editScope} <span className="text-rose-600 dark:text-rose-400">*</span><textarea required className={goldenInputClassName} value={scope} onChange={e=>setScope(e.target.value)}/></label><div ref={termsRef}><P6CommercialTerms key={termsRevision} value={terms} onChange={setTerms}/></div><label className="block text-sm">{copy.reason} <span className="text-rose-600 dark:text-rose-400">*</span><input required className={goldenInputClassName} value={reason} onChange={e=>setReason(e.target.value)}/></label><p className="text-xs">{copy.saveHelp}</p></P6BusinessForm>:selected&&<><h3 className="mt-4 font-semibold">{copy.orderScope}</h3><p className="mb-4 whitespace-pre-wrap text-sm">{selected.scope}</p><P6CommercialTerms value={selected.commercial_terms}/></>}
+ {editing?<P6BusinessForm dirty={dirty} valid={versionValid} onCancel={()=>setEditing(false)} onSave={saveVersion}><label className="block text-sm">{copy.editScope} <span className="text-rose-600 dark:text-rose-400">*</span><textarea required className={goldenInputClassName} value={scope} onChange={e=>setScope(e.target.value)}/></label><div ref={termsRef}><P6CommercialTerms key={termsRevision} value={terms} onChange={setTerms}/></div><label className="block text-sm">{copy.reason} <span className="text-rose-600 dark:text-rose-400">*</span><input required className={goldenInputClassName} value={reason} onChange={e=>setReason(e.target.value)}/></label><p className="text-xs">{copy.saveHelp}</p></P6BusinessForm>:selected&&<><h3 className="mt-4 font-semibold">{copy.orderScope}</h3><p className="mb-4 whitespace-pre-wrap text-sm">{selected.scope}</p><P6CommercialTerms value={selected.commercial_terms}/></>}
  </>}
  {confirmation}{copyConfirmation}</P6Drawer>;
 }

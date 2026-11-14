@@ -9,6 +9,7 @@ import * as continuity from '../../src/lib/business/commerceContinuity.ts';
 import * as versionRead from '../../src/lib/business/orderVersionRead.ts';
 import * as orders from '../../src/lib/business/orders.ts';
 import * as formatters from '../../src/lib/p6-ui/formatters.ts';
+import * as draftOperations from '../../src/lib/business/orderVersionDraft.ts';
 
 const org='asteria-industries';
 const order='11111111-1111-4111-8111-111111111111';
@@ -19,8 +20,9 @@ const versions=Array.from({length:21},(_,index)=>({id:`55555555-5555-4555-8555-$
  order_id:order,version:21-index,costing_version_id:costing,quote_id:quote,quote_reference:'QU-001',costing_version:3,
  lines:[],scope:`Scope ${21-index}`,commercial_terms:{},totals:{saleMinor:0,currency:'EUR'},variance:{status:'MATCH',items:[]},status:'PUBLISHED',canPublish:false}));
 const oldVersion=versions[10];
+const choice={id:costing,quote_id:quote,reference:'QU-001',title:'Quote',version:3,currency:'EUR'};
 const page=(offset:number)=>({order:{id:order,title:'Test order',reference:'ORD-001',amount:0,currency:'EUR'},versionsTotal:versions.length,
- versions:versions.slice(offset,offset+10),quoteOptions:[],canCreate:false});
+ versions:versions.slice(offset,offset+10),quoteOptions:[] as typeof choice[],canCreate:false});
 
 const compile=(path:string)=>ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
 const sheet=compile('src/components/p6/P6OrderSheet.tsx');
@@ -30,31 +32,43 @@ const fallback=createRequire(import.meta.url);
 type Query={queryKey:readonly unknown[];queryFn:(input:{signal:AbortSignal})=>Promise<unknown>};
 type Result={data?:Awaited<ReturnType<typeof versionRead.readOrderVersionPage<ReturnType<typeof page>>>>;isSuccess?:boolean;error?:Error;isFetching?:boolean;isPlaceholderData?:boolean;isPending?:boolean};
 
-function mount(restored:URL,language:'EN'|'FR',result:Result,fetcher?:typeof fetch){
+type CostingRow={id:string;quote_id:string;lines:unknown[];scope:string;commercial_terms:object};
+type QuoteResult={data?:{quote:{id:string};versions:CostingRow[]};isSuccess?:boolean;isError?:boolean;isPending?:boolean;isFetching?:boolean;isPlaceholderData?:boolean};
+function mount(restored:URL,language:'EN'|'FR',result:Result,fetcher?:typeof fetch,editing?:{
+ quoteResult:QuoteResult;react:object;confirm?:()=>Promise<boolean>;command:(...args:unknown[])=>Promise<{id:string}>;
+}){
  const callbacks:Query[]=[];
  const changes:[string,number][]=[];
+ const buttons=new Map<string,{click:()=>unknown;disabled?:boolean}>();
+ let form:{valid:boolean;onSave:()=>Promise<void>}|null=null;
  const copyExports:Record<string,unknown>={};
  new Function('require','exports',copyCode)((id:string)=>id==='@/lib/business/orders'?orders:fallback(id),copyExports);
  const dependencies:Record<string,unknown>={
   'next/link':{default:({children,href}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children)},
-  '@tanstack/react-query':{useQuery:(input:Query)=>{callbacks.push(input);return input.queryKey[3]==='reference-costing'?{}:result;},useQueryClient:()=>({})},
-  '@/components/golden/GoldenPage':{useGoldenDiscardChanges:()=>({request:()=>{},confirmation:null})},
+  react:editing?{...React,...editing.react}:React,
+  '@tanstack/react-query':{useQuery:(input:Query)=>{callbacks.push(input);return input.queryKey[3]==='reference-costing'?editing?.quoteResult??{}:{refetch:()=>{},...result};},useQueryClient:()=>({invalidateQueries:async()=>{}})},
+  '@/components/golden/GoldenPage':{useGoldenDiscardChanges:()=>({request:editing?.confirm??(()=>{}),confirmation:null})},
   '@/lib/business/orders':orders,'@/lib/p6-ui/formatters':formatters,'@/lib/business/commerceContinuity':continuity,'@/lib/business/orderVersionRead':versionRead,
+  '@/lib/business/orderVersionDraft':draftOperations,
   './p6OrderSheetCopy':copyExports,'./p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
   './P6DataTable':{P6DataTable:()=>null},'./P6CommercialTerms':{P6CommercialTerms:()=>null},'./P6BusinessBadge':{P6SemanticBadge:()=>null},
   './P6Primitives':{
-   P6Button:({children,disabled}:React.PropsWithChildren<{disabled?:boolean}>)=>React.createElement('button',{disabled},children),
+   P6Button:({children,disabled,onClick}:React.PropsWithChildren<{disabled?:boolean;onClick?:()=>unknown}>)=>{
+    if(typeof children==='string'&&onClick)buttons.set(children,{click:onClick,disabled});
+    return React.createElement('button',{disabled},children);
+   },
    P6Drawer:({children,subtitle}:React.PropsWithChildren<{subtitle?:string}>)=>React.createElement('section',null,subtitle,children),
    P6EmptyState:({title,description,action}:{title:string;description:string;action:React.ReactNode})=>React.createElement('section',null,title,description,action),
   },
+  './P6BusinessForm':{P6BusinessForm:({children,...value}:React.PropsWithChildren<{valid:boolean;onSave:()=>Promise<void>}>)=>{form=value;return React.createElement('form',null,children);}},
  };
  const exported:Record<string,React.ComponentType<Record<string,unknown>>>={};
  new Function('require','exports','fetch',sheet)((id:string)=>dependencies[id]??(id.startsWith('.')||id.startsWith('@/')?{}:fallback(id)),exported,fetcher);
  const html=renderToStaticMarkup(React.createElement(exported.P6OrderSheet,{orgId:org,orderId:order,
   orderVersionId:restored.searchParams.get('orderVersionId')??'',orderVersionOffset:restored.searchParams.get('orderVersionOffset')??'',
-  onOrderVersionChange:(id:string,offset:number)=>changes.push([id,offset]),onClose:()=>{},command:async()=>assert.fail('read-only test'),
+  onOrderVersionChange:(id:string,offset:number)=>changes.push([id,offset]),onClose:()=>{},command:editing?.command??(async()=>assert.fail('read-only test')),
  }));
- return {html,query:callbacks[0],changes};
+ return {html,query:callbacks[0],changes,buttons,form:form as {valid:boolean;onSave:()=>Promise<void>}|null};
 }
 
 test('the order mounted from an older quote link recovers the exact displaced version after F5',async()=>{
@@ -85,6 +99,64 @@ test('the order mounted from an older quote link recovers the exact displaced ve
  assert.match(mounted.html,new RegExp(`value="${oldVersion.id}" selected=""`));
  assert.match(mounted.html,/sourceOrderOffset=10/);
  assert.doesNotMatch(mounted.html,/Scope 21/);
+});
+
+test('the order draft does not copy or save a costing after freshness or write eligibility is lost',async()=>{
+ const address=new URL('https://onepilot.invalid/');
+ const states:unknown[]=[true,costing,[],'Keep this draft scope',{},'Reason for an audited version'];
+ const refs:{current:unknown}[]=[];
+ const effects:{cleanup:()=>void;dependencies:unknown[]}[]=[];
+ const commands:unknown[][]=[];
+ const source:CostingRow={id:costing,quote_id:quote,lines:[],scope:'Canonical source scope',commercial_terms:{}};
+ const quoteReady={isSuccess:true,data:{quote:{id:quote},versions:[source]}};
+ let resolve:(answer:boolean)=>void=()=>assert.fail('Confirmation not opened');
+ const selectedPage={...page(0),canCreate:true,quoteOptions:[choice]};
+ function render(quoteResult:QuoteResult,lang:'EN'|'FR'='EN',canCreate=true){
+  let stateIndex=0,refIndex=0,effectIndex=0;
+  return mount(address,lang,{isSuccess:true,data:{page:{...selectedPage,canCreate},offset:0}},undefined,{
+   quoteResult,command:async(...args)=>{commands.push(args);return {id:oldVersion.id};},
+   confirm:()=>new Promise(r=>{resolve=r;}),
+   react:{useState:(initial:unknown)=>{const i=stateIndex++;if(!(i in states))states[i]=initial;
+    return [states[i],(next:unknown)=>{states[i]=typeof next==='function'?next(states[i]):next;}];},
+   useRef:(value:unknown)=>{const i=refIndex++;return refs[i]??(refs[i]={current:value});},
+   useLayoutEffect:(effect:()=>()=>void,dependencies:unknown[])=>{
+    const i=effectIndex++;
+    if(effects[i]?.dependencies.every((value,index)=>value===dependencies[index]))return;
+    effects[i]?.cleanup();effects[i]={cleanup:effect(),dependencies};
+   }},
+  });
+ }
+ const ready=render(quoteReady);
+ assert.equal(ready.form?.valid,false);
+ assert.equal(ready.buttons.get('Copy quote lines')?.disabled,false);
+ ready.buttons.get('Copy quote lines')?.click();
+ const revalidating=render({...quoteReady,isFetching:true});
+ assert.match(revalidating.html,/Reading the selected costing/);
+ assert.equal(revalidating.buttons.get('Add an order line')?.disabled,true);
+ assert.equal(revalidating.form?.valid,false);
+ resolve(true);
+ await new Promise<void>(done=>setImmediate(done));
+ assert.equal(states[3],'Keep this draft scope');
+ const line={id:'line-1',lot:'Lot 1',designation:'Free deliverable',quantity:'1',unitPrice:'0.00',dueDate:'2027-01-01',deliverable:'Delivery',status:'PENDING'};
+ states[2]=[line];
+ const beforeRevocation=render(quoteReady);
+ assert.ok(beforeRevocation.form?.valid);
+ render({...quoteReady,isFetching:true});
+ await assert.rejects(beforeRevocation.form.onSave(),/could not be verified/);
+ assert.equal(commands.length,0);
+ for(const stale of [{...quoteReady,isPlaceholderData:true},{...quoteReady,isSuccess:false,isError:true},{...quoteReady,data:{quote:{id:missing},versions:[source]}},
+  {...quoteReady,data:{quote:{id:quote},versions:[source,source]}}]){
+  const blocked=render(stale,'FR');
+  assert.equal(blocked.form?.valid,false);
+  assert.equal(blocked.buttons.get('Reprendre les lignes de l’offre')?.disabled,true);
+ }
+ assert.match(render({...quoteReady,isSuccess:false,isError:true},'FR').html,/Le chiffrage sélectionné ne peut pas être confirmé/);
+ assert.equal(render(quoteReady,'EN',false).form?.valid,false);
+ const valid=render(quoteReady);
+ assert.ok(valid.form?.valid);
+ await valid.form.onSave();
+ assert.deepEqual(commands,[['CREATE_ORDER_VERSION',order,{costingVersionId:costing,lines:[line],scope:'Keep this draft scope',commercialTerms:{}},'Reason for an audited version']]);
+ assert.deepEqual(valid.changes,[[oldVersion.id,0]]);
 });
 
 test('historical and stale responses never substitute a neighbouring version',async()=>{
