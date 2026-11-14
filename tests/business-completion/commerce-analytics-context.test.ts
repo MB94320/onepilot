@@ -153,3 +153,19 @@ test('the geographic return drops a conflicting continent and normalizes country
  assert.equal(back.searchParams.get('geoCountrySearch'),'france');
  assert.equal(back.searchParams.get('geoCountrySort'),null);
 });
+
+test('the active CRM form offers the same French regions as the Commerce drill-down',()=>{
+ const form=readFileSync('src/components/p6/P6OrganizationContactForm.tsx','utf8');
+ const copy=readFileSync('src/components/commerce/thirdPartyWorkspaceCopy.ts','utf8');
+ const map=readFileSync('src/components/p6/P6WorldChoropleth.tsx','utf8');
+ const reference='@/lib/p6-ui/data/france-regions-simplified.json';
+ assert.ok(form.includes(reference)&&map.includes(reference));
+ assert.match(form,/historicalCountry\?\.alpha3==='FRA'/);
+ assert.match(form,/useFrenchRegions\?<P6SearchableSelect label=\{copy\.region\} value=\{fields\.region\}/);
+ assert.match(form,/region\.code===recognizedRegionCode\?fields\.region:region\.name/);
+ assert.match(form,/fields\.region&&!recognizedRegionCode/);
+ assert.match(form,/region:sameCountry\?current\.region:''/);
+ assert.match(form,/region:fields\.region,country_code:fields\.country/);
+ assert.match(copy,/choisissez une région du référentiel IGN/);
+ assert.match(copy,/select an IGN region/);
+});
