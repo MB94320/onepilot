@@ -57,6 +57,7 @@ import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {formatPilotageReportDate,formatPilotageReportMonth,formatPilotageReportPercent,getPilotageReportsCopy,pilotageReportFormError,pilotageReportFrequencyLabel,pilotageReportStatusLabel,pilotageReportTypeLabel} from "@/components/pilotage/pilotageReportsCopy";
 import {pilotageReportDraftCoverage,pilotageReportEmptyState} from '@/lib/pilotage/reportDraftCoverage';
 import {pilotageReportFinanceSourceCoverage} from '@/lib/pilotage/reportFinanceSources';
+import {pilotageReportFinanceCollection} from '@/lib/pilotage/reportFinanceCollection';
 import {pilotageObjectiveReportReturnHref,pilotageReportObjectiveSources,readPilotageObjectiveReportOrigin} from '@/lib/pilotage/reportObjectiveSources';
 import {pilotageAlertSourceHref,type PilotageAlertSource} from '@/lib/pilotage/alertSourceNavigation';
 import {objectiveMeasurementSelection} from '@/lib/pilotage/objectiveMeasurementHistory';
@@ -191,7 +192,7 @@ async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope;
   if (focus) {
     let project: AnyRow | null = null;
     if (focus.mode !== "dashboard" && focus.scope.projectId && focus.allowedOrganizationId === organization.id) {
-      const result = await supabase.from("project_projects").select("id,code,name")
+      const result = await supabase.from("project_projects").select("id,code,name,currency")
         .eq("organization_id", organization.id).eq("id", focus.scope.projectId).maybeSingle();
       if (result.error) unavailableSources.push("project_projects");
       else project = result.data;
@@ -389,6 +390,9 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const selectedReportFinanceCoverage=selectedInScope&&mode==='reports'
     ?pilotageReportFinanceSourceCoverage(orgId,selectedInScope,selectedProjects.map(project=>project.id),data?.financials??[],financialSource==='complete',searchParams)
     :{state:'not_declared' as const,items:[] as const};
+  const selectedReportFinanceCollection=selectedInScope&&mode==='reports'
+    ?pilotageReportFinanceCollection(selectedInScope,selectedReportFinanceCoverage,data?.financials??[],selectedProjects)
+    :null;
   const selectedReportObjectiveSources=selectedInScope&&mode==='reports'
     ?pilotageReportObjectiveSources(orgId,selectedInScope,data?.objectives??[],data?.objectiveMeasurements??[],objectiveHistoryCoverage.complete,searchParams)
     :{state:'not_declared' as const,items:[] as const};
@@ -717,12 +721,30 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
           :selectedReportFinanceCoverage.state==='missing_project'?<p className="mt-2 text-sm">{reportCopy.detail.financeMissingProject}</p>
           :selectedReportFinanceCoverage.state==='invalid_period'?<p className="mt-2 text-sm">{reportCopy.detail.financeInvalidPeriod}</p>
           :selectedReportFinanceCoverage.state==='empty'?<p className="mt-2 text-sm">{reportCopy.detail.financeEmpty}</p>
-          :<nav className="mt-3 flex flex-wrap gap-3">{selectedReportFinanceCoverage.items.map(source=>{
+          :<><nav className="mt-3 flex flex-wrap gap-3">{selectedReportFinanceCoverage.items.map(source=>{
             const project=selectedProjects.find(item=>item.id===source.projectId);
             return <Link key={source.id} href={source.href} className={goldenSecondaryButtonClassName} prefetch={false}>
               {reportCopy.detail.financeSourceAction} · {project?.code??reportCopy.common.unavailable} · {formatPilotageReportMonth(source.periodStart,language)}
             </Link>;
-          })}</nav>}
+          })}</nav>
+          {selectedReportFinanceCollection&&<div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-700">
+            <h4 className="text-sm font-semibold">{reportCopy.detail.financeCollectionTitle}</h4>
+            <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{reportCopy.detail.financeCollectionDescription}</p>
+            {selectedReportFinanceCollection.state==='available'?<>
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <HrInfo label={reportCopy.detail.financeCollectionInvoiced} value={formatP6Currency(selectedReportFinanceCollection.invoiced,{locale,currency:selectedReportFinanceCollection.currency??undefined,precision:2,fallback:reportCopy.common.unavailable})}/>
+                <HrInfo label={reportCopy.detail.financeCollectionCollected} value={formatP6Currency(selectedReportFinanceCollection.collected,{locale,currency:selectedReportFinanceCollection.currency??undefined,precision:2,fallback:reportCopy.common.unavailable})}/>
+                <HrInfo label={reportCopy.detail.financeCollectionRate} value={selectedReportFinanceCollection.collectionRate===null?reportCopy.common.unavailable:`${formatP6Number(selectedReportFinanceCollection.collectionRate,{locale,precision:2})} %`}/>
+              </div>
+              <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{reportCopy.detail.financeCollectionCoverage(selectedReportFinanceCollection.measuredPeriodCount,selectedReportFinanceCollection.periodCount)}</p>
+            </>:<P6CoverageNotice title={reportCopy.detail.financeCollectionTitle} tone="warning">
+              {selectedReportFinanceCollection.state==='mixed_currency'
+                ?reportCopy.detail.financeCollectionMixed(selectedReportFinanceCollection.currencies)
+                :selectedReportFinanceCollection.state==='non_aligned'
+                  ?reportCopy.detail.financeCollectionNonAligned
+                  :reportCopy.detail.financeCollectionPartial}
+            </P6CoverageNotice>}
+          </div>}</>}
       </section>}
       {selectedReportObjectiveSources.state!=='not_declared'&&<section aria-label={reportCopy.detail.objectiveSources} className="mt-4 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
         <h3 className="text-sm font-semibold">{reportCopy.detail.objectiveSources}</h3>

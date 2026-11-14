@@ -81,6 +81,9 @@ type Copy = Readonly<{
   detail: Readonly<{
     close:string;linkedProjects:string;financeSources:string;financeSourceAction:string;
     financeDenied:string;financeUnavailable:string;financeMissingProject:string;financeInvalidPeriod:string;financeEmpty:string;
+    financeCollectionTitle:string;financeCollectionDescription:string;financeCollectionInvoiced:string;financeCollectionCollected:string;
+    financeCollectionRate:string;financeCollectionCoverage:(measured:number,total:number)=>string;
+    financeCollectionPartial:string;financeCollectionMixed:(currencies:readonly string[])=>string;financeCollectionNonAligned:string;
     objectiveSources:string;objectiveSourceAction:string;objectiveUnavailable:string;
     objectiveInvalidPeriod:string;objectiveEmpty:string;objectiveMeasuredOn:string;backToSourceReport:string;
   }>;
@@ -137,6 +140,13 @@ const fr: Copy = {
     financeMissingProject:"Ce rapport déclare Finance comme source, mais aucun projet rattaché et autorisé ne permet d’identifier ses périodes.",
     financeInvalidPeriod:"La période de ce rapport n’est pas exploitable pour rapprocher les périodes Finance.",
     financeEmpty:"Aucune période Finance accessible ne recouvre la période de ce rapport.",
+    financeCollectionTitle:"Rapprochement facturation et encaissement",
+    financeCollectionDescription:"Comparaison des montants canoniques des périodes Finance entièrement comprises dans la période du rapport, sans conversion de devise.",
+    financeCollectionInvoiced:"Facturé",financeCollectionCollected:"Encaissé",financeCollectionRate:"Taux d’encaissement",
+    financeCollectionCoverage:(measured,total)=>`${measured} période(s) mesurée(s) sur ${total}.`,
+    financeCollectionPartial:"Comparaison indisponible : au moins une période, une devise ou un montant facturé/encaissé n’est pas mesurable.",
+    financeCollectionMixed:currencies=>`Comparaison indisponible : plusieurs devises sont présentes (${currencies.join(", ")}) et aucun taux de conversion canonique n’est appliqué.`,
+    financeCollectionNonAligned:"Comparaison indisponible : au moins une période Finance ne se trouve pas entièrement dans la période du rapport ; aucun prorata n’est inventé.",
     objectiveSources:"Objectifs mesurés sur la période",objectiveSourceAction:"Ouvrir l’objectif",
     objectiveUnavailable:"La projection autorisée des objectifs et de leurs mesures n’a pas pu être lue sans plafonnement. Les données hors de vos droits ne sont pas évaluées.",
     objectiveInvalidPeriod:"La période de ce rapport n’est pas exploitable pour rapprocher les mesures d’objectifs.",
@@ -196,6 +206,13 @@ const en: Copy = {
     financeMissingProject:"This report declares Finance as a source, but no linked and authorised project identifies its periods.",
     financeInvalidPeriod:"This report period cannot be used to reconcile Finance periods.",
     financeEmpty:"No accessible Finance period overlaps this report period.",
+    financeCollectionTitle:"Billing and collection reconciliation",
+    financeCollectionDescription:"Comparison of canonical amounts from Finance periods fully contained in the report period, without currency conversion.",
+    financeCollectionInvoiced:"Billed",financeCollectionCollected:"Collected",financeCollectionRate:"Collection rate",
+    financeCollectionCoverage:(measured,total)=>`${measured} measured period(s) out of ${total}.`,
+    financeCollectionPartial:"Comparison unavailable: at least one period, currency, billed amount or collected amount is not measurable.",
+    financeCollectionMixed:currencies=>`Comparison unavailable: multiple currencies are present (${currencies.join(", ")}) and no canonical exchange rate is applied.`,
+    financeCollectionNonAligned:"Comparison unavailable: at least one Finance period is not fully contained in the report period; no proration is inferred.",
     objectiveSources:"Objectives measured in the period",objectiveSourceAction:"Open objective",
     objectiveUnavailable:"The authorised objectives and measurements projection could not be read without a cap. Data outside your permissions is not assessed.",
     objectiveInvalidPeriod:"This report period cannot be used to reconcile objective measurements.",
