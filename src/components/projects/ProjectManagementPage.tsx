@@ -2492,7 +2492,8 @@ export default function ProjectManagementPage({
   const searchParams = useSearchParams();
   const pathname = usePathname();
   const queryClient = useQueryClient();
-  const page = config[mode];
+  const page = mode === "timeline" && english ? {...config.timeline,title:"Project timeline",
+    subtitle:"Track projects, milestones and key dates together, then open the authorized source.",entity:"milestone"} : config[mode];
   const planningWorkspace = readPlanningWorkspace(searchParams,initialProjectId);
   const actionDefaults=useMemo(()=>({view:'pilotage',...readPlanningWorkspace(new URLSearchParams(),initialProjectId).filters}),[initialProjectId]);
   const [actionContext,updateActionContext]=useWorkspaceQuery(actionDefaults,actionContextAliases);
@@ -3207,8 +3208,8 @@ export default function ProjectManagementPage({
           {mode === "timeline" ? (
             <HrSectionCard
               icon={Route}
-              title="Timeline décisionnelle"
-              description="Trajectoire commune des projets et jalons majeurs, avec avancement, retards, criticité, replanifications et accès au cockpit projet."
+              title={english?"Portfolio timeline":"Timeline décisionnelle"}
+              description={english?"Review projects and key milestones, with progress, delays, revised dates and links to project records.":"Trajectoire commune des projets et jalons majeurs, avec avancement, retards, criticité, replanifications et accès au cockpit projet."}
             >
               <ProjectTimelineBoard
                 projects={projectScope}
