@@ -77,7 +77,7 @@ test('a verified Quality record returns to its exact Project deliverable and its
  const consumer=readFileSync('src/components/quality/QualityDeliverableContext.tsx','utf8');
  assert.match(consumer,/tenant\.active\?\.id===organizationId/);
  assert.match(consumer,/tenant\.allowedModules\.includes\('projects'\)&&tenant\.allowedModules\.includes\('quality'\)/);
- assert.match(consumer,/record&&staffing&&canReturnToProject\?projectDeliverableReturnHref/);
+ assert.match(consumer,/record&&canReturnToProject&&!query\.isFetching\?projectDeliverableReturnHref\(orgId,organizationId,record,staffing\?\.project\?\?verifiedProject,searchParams\)/);
  assert.match(consumer,/Back to the Project deliverable/);
 });
 

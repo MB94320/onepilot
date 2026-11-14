@@ -2,7 +2,8 @@ import {NextResponse} from 'next/server';
 import {getUiContext} from '@/lib/server/auth/uiContext';
 import {createClient} from '@/lib/supabase/server';
 import {requireProjectEditAccess} from '@/lib/server/authorization/projectEditAccess';
-import {OrganizationAuthorizationError} from '@/lib/server/authorization/requireOrganizationAccess';
+import {OrganizationAuthorizationError,requireOrganizationAccess} from '@/lib/server/authorization/requireOrganizationAccess';
+import {PILOT_ROUTE_POLICIES} from '@/lib/server/authorization/pilotRoutes';
 import {sameOriginBusinessRequest} from '@/lib/business/requestSecurity';
 import {validStaffingInput,staffingSafeColumns} from '@/lib/projects/staffingContract';
 import {readProjectResourceProjection} from '@/lib/server/projects/resourceProjection';
@@ -38,6 +39,23 @@ function failure(error:unknown){
  return NextResponse.json({error:'STAFFING_DENIED',message:error instanceof Error?error.message:'Affectation non confirmée.'},{status:400,headers});
 }
 export async function GET(request:Request,context:Context){try{
+ const search=new URL(request.url).searchParams;
+ if(search.getAll('view').length===1&&search.get('view')==='project-reference'){
+  const {orgId,id}=await context.params;
+  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))return NextResponse.json({error:'INVALID_PROJECT_REFERENCE'},{status:400,headers});
+  const access=await requireOrganizationAccess({orgId,...PILOT_ROUTE_POLICIES.projectDetail,resource:{type:'project',id}});
+  const db=await createClient();
+  const decision=await db.rpc('p6one_authorize' as never,{
+   p_organization_id:access.organizationId,p_module_key:'projects',p_permission_key:'READ',p_scope_key:'project',p_scope_id:id,
+  } as never);
+  if(decision.error)throw new OrganizationAuthorizationError('AUTHORIZATION_BACKEND_ERROR',503);
+  if(decision.data!==true)throw new OrganizationAuthorizationError('GRANT_DENIED',403);
+  const result=await db.from('project_projects').select('id,organization_id')
+   .eq('organization_id',access.organizationId).eq('id',id).is('archived_at',null).maybeSingle();
+  if(result.error)throw new StaffingSourceError('project');
+  if(!result.data)throw new StaffingSourceError('missing');
+  return NextResponse.json({project:result.data},{headers});
+ }
  const s=await scoped(context);
  let canWrite=false;try{await requireProjectEditAccess(s.orgId,s.id);canWrite=true;}catch{/* Optional WRITE capability fails closed; the canonical READ guard above already succeeded. POST still requires WRITE independently. */}
  const referencesOnly=new URL(request.url).searchParams.get('view')==='references';

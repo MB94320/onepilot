@@ -171,3 +171,26 @@ test('the Quality drawer calls the exact Project references view without Staffin
  assert.match(source,/projects\/\$\{encodeURIComponent\(projectId\)\}\/staffing\?view=references/);
  assert.match(source,/signal,cache:'no-store'/);
 });
+
+test('a confirmed minimal Project read restores navigation during a Staffing outage without granting edit',async()=>{
+ const readStaffing=async()=>Response.json({error:'STAFFING_PROJECT_SOURCE_UNAVAILABLE'},{status:503});
+ const readProjectReference=async()=>Response.json({project:{id:projectId,organization_id:organizationId}});
+ const degraded=await readQualityDeliverableContext({...readOptions,readStaffing,readProjectReference});
+ assert.deepEqual(degraded,{record,staffing:null,milestones:null,verifiedProject:{id:projectId}});
+ const wrongTenant=await readQualityDeliverableContext({...readOptions,readStaffing,
+  readProjectReference:async()=>Response.json({project:{id:projectId,organization_id:'tenant-2'}}),
+ });
+ assert.deepEqual(wrongTenant,{record,staffing:null,milestones:null});
+ await assert.rejects(readQualityDeliverableContext({...readOptions,readStaffing,readProjectReference:async()=>new Response(null,{status:403})}),rejectsFor('projectDenied'));
+ await assert.rejects(readQualityDeliverableContext({...readOptions,readStaffing:async()=>new Response(null,{status:403}),
+  readProjectReference:async()=>assert.fail('No fallback after explicit denial'),
+ }),rejectsFor('projectDenied'));
+});
+
+test('the fallback verifies the same exact project READ before returning the minimal reference',()=>{
+ const api=readFileSync('src/app/api/organizations/[orgId]/projects/[id]/staffing/route.ts','utf8');
+ const section=api.slice(api.indexOf("search.get('view')==='project-reference'"),api.indexOf('const s=await scoped(context)'));
+ assert.match(section,/PILOT_ROUTE_POLICIES.projectDetail,resource:\{type:'project',id\}/);
+ assert.match(section,/p_permission_key:'READ',p_scope_key:'project',p_scope_id:id/);
+ assert.match(section,/\.select\('id,organization_id'\)[\s\S]*?\.eq\('organization_id',access\.organizationId\)\.eq\('id',id\)\.is\('archived_at',null\)/);
+});

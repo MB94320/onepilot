@@ -23,12 +23,13 @@ type ReadOptions = {
   recordId:string|null;
   readDeliverable:()=>PromiseLike<Row|null>;
   readStaffing:()=>Promise<Response>;
+  readProjectReference?:()=>Promise<Response>;
   readMilestones:()=>PromiseLike<Milestone[]>;
 };
 
 /** Optional Project reads never replace a fresh, scoped read of the canonical deliverable. */
 export async function readQualityDeliverableContext(options: ReadOptions) {
-  const {organizationId,projectId,recordId,readDeliverable,readStaffing,readMilestones}=options;
+  const {organizationId,projectId,recordId,readDeliverable,readStaffing,readProjectReference,readMilestones}=options;
   const [recordRead,staffingRead]=await Promise.allSettled([
     recordId ? readDeliverable() : Promise.resolve(null),
     readStaffing(),
@@ -43,7 +44,16 @@ export async function readQualityDeliverableContext(options: ReadOptions) {
   if(!response.ok) {
     const failure=await response.json().catch(()=>null) as {error?:unknown}|null;
     if(failure?.error==='AUTHORIZATION_BACKEND_ERROR')throw new QualityDeliverableReadError('projectUnavailable');
-    if(record&&[400,503].includes(response.status))return {record,staffing:null,milestones:null};
+    if(record&&[400,503].includes(response.status)){
+      if(failure?.error==='STAFFING_PROJECT_SOURCE_UNAVAILABLE'&&readProjectReference){
+        const reference=await readProjectReference().catch(()=>null);
+        if(reference&&[401,403,404].includes(reference.status))throw new QualityDeliverableReadError('projectDenied');
+        const payload=reference?.ok?await reference.json().catch(()=>null) as {project?:{id?:unknown;organization_id?:unknown}}|null:null;
+        if(payload?.project?.id===projectId&&payload.project.organization_id===organizationId)
+          return {record,staffing:null,milestones:null,verifiedProject:{id:projectId}};
+      }
+      return {record,staffing:null,milestones:null};
+    }
     throw new QualityDeliverableReadError('projectUnavailable');
   }
 

@@ -46,6 +46,7 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
   const db=createClient();
   return readQualityDeliverableContext({organizationId,projectId,recordId,
    readStaffing:()=>fetch(`/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/staffing?view=references`,{signal,cache:'no-store'}),
+   readProjectReference:()=>fetch("/api/organizations/"+encodeURIComponent(orgId)+"/projects/"+encodeURIComponent(projectId)+"/staffing?view=project-reference",{signal,cache:'no-store'}),
    readDeliverable:async()=>{
     const result=await db.from('project_deliverables').select('*').eq('organization_id',organizationId).eq('project_id',projectId).eq('id',recordId??'').is('archived_at',null).abortSignal(signal).maybeSingle();
     return result.error?null:result.data;
@@ -65,7 +66,7 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
   ? <P6Drawer title={copy.deliverable} onClose={onClose}><P6EmptyState title={copy.unavailable} description={copy.recordUnavailable}/></P6Drawer>
   : <P6Drawer title={copy.create} onClose={onClose}><P6SearchableSelect label={copy.project} value={projectId} options={[{value:'',label:copy.chooseProject},...projects.map(p=>({value:p.id,label:`${p.code} · ${p.name}`}))]} onChange={setProjectId}/></P6Drawer>;
  if(query.isPending||!query.isFetchedAfterMount||query.error||!query.data)return <P6Drawer title={copy.deliverable} onClose={onClose}><P6EmptyState title={query.error?copy.unavailable:copy.loading} description={query.error instanceof QualityDeliverableReadError?copy[query.error.reason]:query.error?copy.projectUnavailable:undefined} action={query.error?<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>:undefined}/></P6Drawer>;
- const {record,staffing,milestones}=query.data;
+ const {record,staffing,milestones,verifiedProject}=query.data;
  const editable=canWrite&&staffing?.canWrite===true&&milestones!==null;
  const control=staffing&&controls.isFetchedAfterMount&&!controls.error?controls.data?.deliveries.find(d=>d.id===record?.id&&d.project_id===projectId):undefined;
  const controlHref=control&&record?qualityDeliveryControlHref(orgId,record,[control],searchParams):null;
@@ -78,7 +79,7 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
  const milestoneSource=record?projectDeliverableMilestoneSource(orgId,record,staffing?.project,milestones,searchParams):null;
  const canReturnToProject=!tenant.loading&&!tenant.error&&!tenant.switching&&tenant.active?.id===organizationId&&
   (tenant.active.id===orgId||tenant.active.slug===orgId)&&tenant.allowedModules.includes('projects')&&tenant.allowedModules.includes('quality');
- const projectReturnHref=record&&staffing&&canReturnToProject?projectDeliverableReturnHref(orgId,organizationId,record,staffing.project,searchParams):null;
+ const projectReturnHref=record&&canReturnToProject&&!query.isFetching?projectDeliverableReturnHref(orgId,organizationId,record,staffing?.project??verifiedProject,searchParams):null;
  const planningCopy=english?{title:'Schedule and source links',planned:'Planned date',replanned:'Rescheduled date',task:'WBS / task',milestone:'Milestone',open:'Open task in Project Planning',notLinked:'No task linked',unavailable:'Linked task unavailable in the current project scope',unverified:'Linked task could not be verified',milestoneUnavailable:'Milestone unavailable or not linked'}:{title:'Planning et liens sources',planned:'Date planifiée',replanned:'Date replanifiée',task:'WBS / tâche',milestone:'Jalon',open:'Ouvrir la tâche dans le planning Projet',notLinked:'Aucune tâche liée',unavailable:'Tâche liée indisponible dans le périmètre du projet',unverified:'Tâche liée non vérifiable',milestoneUnavailable:'Jalon indisponible ou non lié'};
  const dateOptions={locale:english?'en':'fr',fallback:missing} as const;
  return <P6Drawer size="large" expandable title={record?label('name'):copy.create} subtitle={record?label('code'):undefined} onClose={onClose} footer={<><P6Button onClick={onClose}>{copy.close}</P6Button>{projectReturnHref&&<Link href={projectReturnHref} className={goldenSecondaryButtonClassName} prefetch={false}><ArrowLeft size={16} aria-hidden/>{text('Revenir au livrable Projet','Back to the Project deliverable')}</Link>}{record&&<P6Button disabled={!editable} disabledReason={copy.readOnly} onClick={()=>setMode('edit')}>{copy.edit}</P6Button>}</>}>
