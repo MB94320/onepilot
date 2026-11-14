@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {resourceSkillRadar,resourceSkillRadarDefaultSeries} from '../../src/lib/hr/resourceSkillRadar.ts';
+import {resourceSkillRadar,resourceSkillRadarDefaultSeries,resourceSkillRadarDrillDown,resourceSkillRadarProjectScope} from '../../src/lib/hr/resourceSkillRadar.ts';
+import {resourceSkillRadarCopy} from '../../src/components/hr/resourceSkillRadarCopy.ts';
+import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 const catalog=[{id:'a',family:'Engineering',category:'Automation'},{id:'b',family:'Delivery',category:'Quality'},{id:'same-name-other-id',family:'Other'}];
 const needs=[{id:'need',project_id:'project',title:'Need',staffing_status:'open',end_date:'2027-03-31'}];
 const links=[{staffing_need_id:'need',canonical_skill_id:'a',required_level:3}];
@@ -45,4 +47,42 @@ test('only detailed skill axes carry the exact catalogue identifier into the act
  const axes=resourceSkillRadar({catalog,rows:[attested],needs,links,dimension:'skill',includeCatalog:true});
  assert.equal(axes.find(axis=>axis.id==='a')?.id,attested.canonical_skill_id);
  assert.match(radar,/actions=\{dimension==='skill'&&onOpenSkill\?row=><P6Button onClick=\{\(\)=>onOpenSkill\(row.id\)\}/);
+});
+
+test('radar chapter and subchapter drill-down are URL-backed and retain the existing project and people scope',()=>{
+ const defaults={radar_dimension:'family',radar_chapter:'all',radar_subchapter:'all',radar_page:'0',radar_detail:'0'};
+ const start=new URLSearchParams('radar_project=project&resource=person&radar_page=2');
+ const intoChapter=resourceSkillRadarDrillDown('family','Engineering','all');
+ assert.ok(intoChapter);
+ const chapter=new URLSearchParams(mergeWorkspaceQuery(start,defaults,intoChapter));
+ assert.equal(chapter.get('radar_dimension'),'category');
+ assert.equal(chapter.get('radar_chapter'),'Engineering');
+ assert.equal(chapter.get('radar_page'),'0');
+ const intoSubchapter=resourceSkillRadarDrillDown('category','Automation','Engineering');
+ assert.ok(intoSubchapter);
+ const skill=new URLSearchParams(mergeWorkspaceQuery(chapter,defaults,intoSubchapter));
+ assert.equal(skill.get('radar_dimension'),'skill');
+ assert.equal(skill.get('radar_chapter'),'Engineering');
+ assert.equal(skill.get('radar_subchapter'),'Automation');
+ assert.equal(skill.get('radar_detail'),'1');
+ assert.equal(skill.get('resource'),'person');
+ assert.equal(skill.get('radar_project'),'project');
+ assert.equal(resourceSkillRadarDrillDown('skill','a','Engineering'),null);
+ assert.equal(resourceSkillRadarDrillDown('category','Automation','all'),null);
+});
+
+test('a project with no readable open needs never falls back to all projects implicitly',()=>{
+ const closed={...needs[0],project_id:'closed',staffing_status:'closed'};
+ assert.deepEqual(resourceSkillRadarProjectScope('project',[...needs,closed],true),{projects:['project'],available:true});
+ for(const project of ['closed','foreign'])assert.equal(resourceSkillRadarProjectScope(project,[...needs,closed],true).available,false);
+ assert.deepEqual(resourceSkillRadarProjectScope('project',needs,false),{projects:[],available:false});
+ assert.deepEqual(resourceSkillRadarProjectScope('all',needs,false),{projects:[],available:true});
+ const panel=readFileSync('src/components/hr/ResourceSkillRadarPanel.tsx','utf8');
+ assert.match(panel,/projectAvailable\?resourceSkillRadar/);
+ assert.match(panel,/!projectAvailable&&<P6CoverageNotice/);
+ assert.match(panel,/onClick=\{\(\)=>openAxis\(row\.id\)\}/);
+ assert.match(panel,/<P6ChartCard[^>]+width="full"[^>]+canExport=\{cap\.canExport\}/);
+ assert.equal(resourceSkillRadarCopy(true).series.required,'Staffing requirement');
+ assert.equal(resourceSkillRadarCopy(false).columns.coverage,'Couverture prouvée (%)');
+ assert.deepEqual(Object.keys(resourceSkillRadarCopy(true)),Object.keys(resourceSkillRadarCopy(false)));
 });

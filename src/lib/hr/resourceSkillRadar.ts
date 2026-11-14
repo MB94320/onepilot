@@ -1,6 +1,18 @@
 import {resourceSkillAssessmentIndex,resourceSkillGap,resourceSkillLevel,resourceSkillValidation} from './resourceSkills.ts';
 import {resourceSkillRequirementDate,resourceSkillRequirementLevels,type ResourceSkillMatrixAssessment,type ResourceSkillNeed,type ResourceSkillNeedLink} from './resourceSkillMatrixPresentation.ts';
 type Skill={id:string;name?:string;code?:string|null;family?:string|null;category?:string|null};
+export type ResourceSkillRadarDimension='family'|'category'|'skill';
+
+export function resourceSkillRadarProjectScope(projectId:string,needs:readonly ResourceSkillNeed[],requirementsAvailable:boolean){
+ const projects=requirementsAvailable?[...new Set(needs.filter(need=>!['cancelled','closed','archived'].includes(need.staffing_status)&&need.project_id).map(need=>need.project_id))]:[];
+ return {projects,available:projectId==='all'||projects.includes(projectId)};
+}
+
+export function resourceSkillRadarDrillDown(dimension:ResourceSkillRadarDimension,axis:string,chapter:string){
+ if(!axis||dimension==='skill'||(dimension==='category'&&chapter==='all'))return null;
+ return dimension==='family'?{radar_dimension:'category',radar_chapter:axis,radar_subchapter:'all',radar_page:'0',radar_detail:'1'}:
+  {radar_dimension:'skill',radar_chapter:chapter,radar_subchapter:axis,radar_page:'0',radar_detail:'1'};
+}
 type Bucket={label:string;declared:number[];gap:number[];covered:number;current:number[];recorded:number[];target:number[];required:number[];observations:number;conflicts:number;unvalidated:number;unknownRequirements:number};
 const mean=(values:readonly number[])=>values.length?Math.round(values.reduce((a,b)=>a+b,0)/values.length*100)/100:null;
 
