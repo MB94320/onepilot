@@ -43,7 +43,7 @@ import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {normalizeSearch} from '@/lib/p6-ui/search';
 import {financeDocumentContextRows,getFinanceDocumentContextCopy} from '@/lib/finance/documentNavigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
-import {catalogueColumnFilterValue,documentVersionAddressPresent,documentVersionScopeDefaults,documentReviewQueueScope,documentReviewScopeDefaults,matchesCatalogueColumnFilter} from './documentCatalogueFilters';
+import {catalogueColumnFilterValue,documentVersionAddressPresent,documentVersionScopeDefaults,documentReviewQueueScope,documentReviewCatalogueRecord,documentReviewScopeDefaults,matchesCatalogueColumnFilter} from './documentCatalogueFilters';
 
 type DocumentToolsRow = {
   id:string;
@@ -129,6 +129,19 @@ const masterDownloadCopy = {
 } as const;
 type MasterDownloadError = 'auth'|'denied'|'storageDenied'|'missing'|'failed'|'popup';
 
+const reviewRecordCopy={
+ FR:{
+  waiting:'Vérification de la fiche et de son statut de revue…',
+  missing:'La fiche ne figure plus dans la file de revue ou son statut diverge du catalogue.',
+  unavailable:'Impossible de confirmer la fiche dans la file de revue et le catalogue autorisés.',
+ },
+ EN:{
+  waiting:'Checking the record and its review status…',
+  missing:'The record is no longer in the review queue, or its status differs from the catalogue.',
+  unavailable:'The record could not be confirmed in both the authorized review queue and catalogue.',
+ },
+};
+
 export default function DocumentToolsPage({ params, mode }: { params: Promise<{ orgId: string }>; mode: DocumentToolsMode }) {
   const { orgId } = use(params);
   const language=useP6SelectorLanguage();
@@ -144,10 +157,11 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const versionRecoveryCopy=getDocumentVersionRecoveryCopy(language);
   const config={...modeBehavior[mode],...copy.modes[mode]};
   const reviewCopy=language==='EN'?{
-    title:'Document review queue',description:'Records declared under review or pending in the accessible catalogue.',loading:'Loading review queue',loadingDescription:'Accessible records are being read.',unavailable:'Review queue unavailable',unavailableDescription:'The review queue could not be read in this scope.',unauthorized:'Sign in again to read the document review queue.',forbidden:'You do not have permission to read the document review queue.',empty:'No pending record',emptyDescription:'No accessible record is declared under review or pending in this scope.',reference:'Reference',document:'Document',status:'Declared status',actions:'Actions',open:'Open record',back:'Back to review queue',catalogueLoading:'The authorized catalogue is still loading. Retry opening this record in a moment.',catalogueUnavailable:'The authorized catalogue is unavailable. Retry the catalogue read before opening this record.',missingRecord:'This record is no longer present in the authorized catalogue. Refresh the queue before retrying.',refreshSources:'Refresh review sources',allStatuses:'All review statuses',filteredEmpty:'No records match these filters',filteredDescription:'Clear the search or change the declared status.',queueTotal:'Records in scope',inReview:'Under review',pending:'Pending',scopeDescription:'Accessible records matching the review filters.',inReviewDescription:'Records whose declared status is under review.',pendingDescription:'Records whose declared status is pending.',notice:'This queue reports a declared status. It is neither an approval decision nor evidence of publication.',
+    title:'Document review queue',description:'Records declared under review or pending in the accessible catalogue.',loading:'Loading review queue',loadingDescription:'Accessible records are being read.',unavailable:'Review queue unavailable',unavailableDescription:'The review queue could not be read in this scope.',unauthorized:'Sign in again to read the document review queue.',forbidden:'You do not have permission to read the document review queue.',empty:'No pending record',emptyDescription:'No accessible record is declared under review or pending in this scope.',reference:'Reference',document:'Document',status:'Declared status',actions:'Actions',open:'Open record',back:'Back to review queue',refreshSources:'Refresh review sources',allStatuses:'All review statuses',filteredEmpty:'No records match these filters',filteredDescription:'Clear the search or change the declared status.',queueTotal:'Records in scope',inReview:'Under review',pending:'Pending',scopeDescription:'Accessible records matching the review filters.',inReviewDescription:'Records whose declared status is under review.',pendingDescription:'Records whose declared status is pending.',notice:'This queue reports a declared status. It is neither an approval decision nor evidence of publication.',
   }:{
-    title:'File de revue documentaire',description:'Fiches déclarées en revue ou en attente dans le catalogue accessible.',loading:'Chargement de la file de revue',loadingDescription:'Les fiches accessibles sont en cours de lecture.',unavailable:'File de revue indisponible',unavailableDescription:'La file de revue ne peut pas être lue dans ce périmètre.',unauthorized:'Reconnectez-vous pour lire la file de revue documentaire.',forbidden:'Vous n’avez pas le droit de lire la file de revue documentaire.',empty:'Aucune fiche en attente',emptyDescription:'Aucune fiche accessible n’est déclarée en revue ou en attente dans ce périmètre.',reference:'Référence',document:'Document',status:'Statut déclaré',actions:'Actions',open:'Ouvrir la fiche',back:'Retour à la file de revue',catalogueLoading:'Le catalogue autorisé est encore en cours de chargement. Réessayez d’ouvrir cette fiche dans un instant.',catalogueUnavailable:'Le catalogue autorisé est indisponible. Relancez sa lecture avant d’ouvrir cette fiche.',missingRecord:'Cette fiche n’est plus présente dans le catalogue autorisé. Actualisez la file avant de réessayer.',refreshSources:'Actualiser les sources de revue',allStatuses:'Tous les statuts de revue',filteredEmpty:'Aucune fiche ne correspond aux filtres',filteredDescription:'Effacez la recherche ou changez le statut déclaré.',queueTotal:'Fiches du périmètre',inReview:'En revue',pending:'En attente',scopeDescription:'Fiches accessibles correspondant aux filtres de revue.',inReviewDescription:'Fiches dont le statut déclaré est en revue.',pendingDescription:'Fiches dont le statut déclaré est en attente.',notice:'Cette file restitue un statut déclaré. Elle ne constitue ni une décision de validation ni une preuve de publication.',
+    title:'File de revue documentaire',description:'Fiches déclarées en revue ou en attente dans le catalogue accessible.',loading:'Chargement de la file de revue',loadingDescription:'Les fiches accessibles sont en cours de lecture.',unavailable:'File de revue indisponible',unavailableDescription:'La file de revue ne peut pas être lue dans ce périmètre.',unauthorized:'Reconnectez-vous pour lire la file de revue documentaire.',forbidden:'Vous n’avez pas le droit de lire la file de revue documentaire.',empty:'Aucune fiche en attente',emptyDescription:'Aucune fiche accessible n’est déclarée en revue ou en attente dans ce périmètre.',reference:'Référence',document:'Document',status:'Statut déclaré',actions:'Actions',open:'Ouvrir la fiche',back:'Retour à la file de revue',refreshSources:'Actualiser les sources de revue',allStatuses:'Tous les statuts de revue',filteredEmpty:'Aucune fiche ne correspond aux filtres',filteredDescription:'Effacez la recherche ou changez le statut déclaré.',queueTotal:'Fiches du périmètre',inReview:'En revue',pending:'En attente',scopeDescription:'Fiches accessibles correspondant aux filtres de revue.',inReviewDescription:'Fiches dont le statut déclaré est en revue.',pendingDescription:'Fiches dont le statut déclaré est en attente.',notice:'Cette file restitue un statut déclaré. Elle ne constitue ni une décision de validation ni une preuve de publication.',
   };
+
   const detailCopy=language==='EN'?{physicalFile:'Physical file',referenced:'Referenced; content not verified',notReferenced:'Not referenced',publication:'Publication',published:'Declared in catalogue; not verified',notPublished:'No publication declared',downloadRight:'Download permission',checking:'Checking',allowed:'Allowed',denied:'Not allowed',disabled:'Download requires export permission.',unavailable:'File unavailable.',checkingDownload:'Checking…',missingMaster:'No master file is referenced in this record. Check version and publication with its owner.',backToResults:'Back to catalogue results',backToPulse:'Back to P6ONE Pulse search',requestedUnavailable:'Record inaccessible',requestedUnavailableDescription:'The requested record is not present in the authorized catalogue. It may have been archived, removed, or be outside your current permissions.',clearRequested:'Return to the accessible catalogue',versionAmbiguous:'Ambiguous version link',versionAmbiguousDescription:'The address contains more than one requested version. No version was selected.',clearVersion:'Back to version history',selectedVersionEvidence:'The selected version is proven only by its accessible register metadata. The download remains the current master reference and does not prove a file for that exact version.'}:{physicalFile:'Fichier physique',referenced:'Référencé, contenu non vérifié',notReferenced:'Non référencé',publication:'Publication',published:'Déclarée dans le catalogue, non vérifiée',notPublished:'Aucune publication déclarée',downloadRight:'Droit de téléchargement',checking:'Vérification en cours',allowed:'Autorisé',denied:'Non autorisé',disabled:'Le téléchargement nécessite une autorisation d’export.',unavailable:'Le fichier est indisponible.',checkingDownload:'Vérification…',missingMaster:'Aucun fichier maître n’est référencé dans cette fiche. Vérifiez la version et la publication avec son propriétaire.',backToResults:'Retour aux résultats du catalogue',backToPulse:'Retour à la recherche P6ONE Pulse',requestedUnavailable:'Fiche inaccessible',requestedUnavailableDescription:'La fiche demandée n’est pas présente dans le catalogue autorisé. Elle peut être archivée, supprimée ou hors de vos droits actuels.',clearRequested:'Retour au catalogue accessible',versionAmbiguous:'Lien de version ambigu',versionAmbiguousDescription:'L’adresse contient plusieurs versions demandées. Aucune version n’a été sélectionnée.',clearVersion:'Retour à l’historique des versions',selectedVersionEvidence:'La version sélectionnée est prouvée uniquement par ses métadonnées accessibles dans le registre. Le téléchargement reste la référence maître courante et ne prouve pas le fichier de cette version exacte.'};
   const versionLinkCopy=language==='EN'?{
     invalid:'Invalid version link',invalidDescription:'The requested version identifier is not valid. No version was selected.',
@@ -183,8 +197,9 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const isReview=tab==='review';
   const backToList=isReview?reviewCopy.back:detailCopy.backToResults;
   const reviewQuery=useQuery({queryKey:['document-review-queue',orgId],queryFn:({signal})=>loadDocumentReviewQueue(orgId,signal),enabled:tab==='review'});
-  const reviewRows=reviewQuery.data??[];
-  const reviewReady=reviewQuery.isSuccess;
+  const reviewReady=reviewQuery.isSuccess&&!reviewQuery.isFetching&&!reviewQuery.isPlaceholderData;
+  const reviewRows=reviewReady?reviewQuery.data??[]:[];
+  const reviewRecordLabels=reviewRecordCopy[language==='EN'?'EN':'FR'];
   const reviewScope=documentReviewQueueScope(reviewRows,workspace.ged_review_q,workspace.ged_review_status);
   const reviewFiltersActive=Boolean(workspace.ged_review_q||reviewScope.status);
   const resetReviewFilters=()=>setWorkspace(documentReviewScopeDefaults);
@@ -224,7 +239,10 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const catalogueReady=Boolean(query.data)&&!query.isError;
   const requestedDocumentValues=searchParams.getAll('ged_document');
   const requestedDocumentId=requestedDocumentValues.length===1?requestedDocumentValues[0].trim():'';
-  const selected=agents ? selectedAgent : catalogueReady?selectionRows.find(row=>row.id===requestedDocumentId)??null:null;
+  const reviewSelectionLoading=reviewQuery.isFetching||query.isFetching||reviewQuery.isPending||query.isPending;
+  const reviewSelectionReady=reviewReady&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData;
+  const reviewSelected=reviewSelectionReady?documentReviewCatalogueRecord(requestedDocumentId,reviewRows,selectionRows):null;
+  const selected=agents ? selectedAgent : isReview?reviewSelected:catalogueReady?selectionRows.find(row=>row.id===requestedDocumentId)??null:null;
   const qualityReturnHref=mode==='library'&&selected?.module_key==='quality'
     &&active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('quality')
     ? readQualityEvidenceReturn(orgId,String(selected.id),searchParams) : null;
@@ -235,7 +253,8 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   useEffect(()=>()=>{
    if(downloadRequest.current?.scope===selectedScope)downloadRequest.current?.controller.abort();
   },[selectedScope]);
-  const selectionState=agents?'none':catalogueReady&&requestedDocumentValues.length>1?'unavailable'
+  const reviewSelectionRequested=isReview&&requestedDocumentValues.length>0;
+  const selectionState=agents||isReview?'none':catalogueReady&&requestedDocumentValues.length>1?'unavailable'
     :documentCatalogueSelectionState(requestedDocumentId,selectionRows,catalogueReady);
   function setSelected(row:DocumentToolsRow|null) {
    if(!row&&(tab==='pilotage'||tab==='review'))returnFocus.current={id:String(selectedId??requestedDocumentId)};
@@ -326,10 +345,10 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     }
   }
   function openReviewRecord(row:DocumentReviewEntry) {
-   if(query.isPending){setReviewOpenError(reviewCopy.catalogueLoading);return;}
-   if(query.isError||!query.data){setReviewOpenError(reviewCopy.catalogueUnavailable);return;}
-   const document=baseRows.find(item=>item.id===row.id);
-   if(!document){setReviewOpenError(reviewCopy.missingRecord);return;}
+   if(reviewSelectionLoading){setReviewOpenError(reviewRecordLabels.waiting);return;}
+   if(!reviewSelectionReady){setReviewOpenError(reviewRecordLabels.unavailable);return;}
+   const document=documentReviewCatalogueRecord(row.id,reviewRows,selectionRows);
+   if(!document){setReviewOpenError(reviewRecordLabels.missing);return;}
    setReviewOpenError('');
    setSelected(document);
   }
@@ -458,7 +477,13 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     {(catalogueReady||isReview)&&<>
     {financeContext&&<P6CoverageNotice title={financeContextCopy.title}>{financeContextCopy.description}</P6CoverageNotice>}
     {selectionState==='unavailable'&&<P6CoverageNotice title={detailCopy.requestedUnavailable} tone="warning" action={<P6Button variant="secondary" onClick={()=>setSelected(null)}>{isReview?reviewCopy.back:detailCopy.clearRequested}</P6Button>}>{detailCopy.requestedUnavailableDescription}</P6CoverageNotice>}
-    {!agents&&catalogueReady&&selectionState==='none'&&versionAddressPresent&&<P6CoverageNotice title={versionRecoveryCopy.orphan} tone="warning" action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.clearAddress}</P6Button>}>{versionRecoveryCopy.orphanDescription}</P6CoverageNotice>}
+    {reviewSelectionRequested&&!selected&&(requestedDocumentValues.length===1&&reviewSelectionLoading
+      ?<p role="status" className="text-sm">{reviewRecordLabels.waiting}</p>
+      :<P6CoverageNotice title={detailCopy.requestedUnavailable} tone="warning" action={<>
+        <P6Button variant="secondary" onClick={()=>setSelected(null)}>{reviewCopy.back}</P6Button>
+        {requestedDocumentValues.length===1&&<P6Button variant="ghost" onClick={()=>void refreshReviewSources()}>{reviewCopy.refreshSources}</P6Button>}
+      </>}>{requestedDocumentValues.length!==1?detailCopy.requestedUnavailableDescription:reviewSelectionReady?reviewRecordLabels.missing:reviewRecordLabels.unavailable}</P6CoverageNotice>)}
+    {!agents&&catalogueReady&&selectionState==='none'&&versionAddressPresent&&(!isReview||!reviewSelectionRequested)&&<P6CoverageNotice title={versionRecoveryCopy.orphan} tone="warning" action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.clearAddress}</P6Button>}>{versionRecoveryCopy.orphanDescription}</P6CoverageNotice>}
 
     {tab === "pilotage" && <section ref={tableRef} tabIndex={-1} aria-label={config.title} className="min-w-0"><HrSectionCard icon={config.agents ? Bot : FileText} title={config.title} description="" right={<div className="flex min-w-0 flex-wrap items-center gap-2"><ProjectVisualActions canCopy={filteredRows.length>0} targetRef={tableRef} fileName={`onepilot_${mode}`} label={config.title} betweenActions={<DataExportMenu data={filteredRows} columns={exportColumns} fileName={`onepilot_${mode}`} sheetName={config.title} disabled={!filteredRows.length}/>}/><P6ViewSwitcher value={view} onChange={setView} items={[{key:'table',label:copy.navigation.layouts.table},{key:'cards',label:copy.navigation.layouts.cards}]}/></div>}>
       {!filteredRows.length ? <P6EmptyState title={copy.states.noResult} description={copy.states.noResultDescription}/>
@@ -481,7 +506,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     </HrSectionCard></section>}
     {isReview && <section ref={reviewTableRef} tabIndex={-1} aria-label={reviewCopy.title} className="min-w-0">
     <HrSectionCard icon={ShieldCheck} title={reviewCopy.title} description={reviewCopy.description}>
-      {reviewQuery.isPending ? <P6EmptyState title={reviewCopy.loading} description={reviewCopy.loadingDescription}/>
+      {reviewQuery.isPending||reviewQuery.isFetching||reviewQuery.isPlaceholderData ? <P6EmptyState title={reviewCopy.loading} description={reviewCopy.loadingDescription}/>
         : reviewQuery.isError ? <P6EmptyState title={reviewCopy.unavailable} description={reviewQuery.error instanceof DocumentReviewQueueError&&reviewQuery.error.status===401?reviewCopy.unauthorized:reviewQuery.error instanceof DocumentReviewQueueError&&reviewQuery.error.status===403?reviewCopy.forbidden:reviewCopy.unavailableDescription} action={<P6Button onClick={()=>void reviewQuery.refetch()}>{copy.actions.retry}</P6Button>}/>
         : !reviewRows.length ? <P6EmptyState title={reviewCopy.empty} description={reviewCopy.emptyDescription}/>
         : !reviewScope.rows.length ? <P6EmptyState title={reviewCopy.filteredEmpty} description={reviewCopy.filteredDescription}

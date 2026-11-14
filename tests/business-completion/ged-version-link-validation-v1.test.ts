@@ -39,7 +39,7 @@ test('an orphan comparison can be cleared after reload without removing review a
  assert.equal(getDocumentVersionRecoveryCopy('FR').clearAddress,'Retirer le lien de version');
  assert.equal(getDocumentVersionRecoveryCopy('EN').clearAddress,'Clear version link');
  const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
- assert.match(page,/!agents&&catalogueReady&&selectionState==='none'&&versionAddressPresent&&<P6CoverageNotice[^>]+action=\{<P6Button onClick=\{clearVersionAddress\}/);
+ assert.match(page,/!agents&&catalogueReady&&selectionState==='none'&&versionAddressPresent&&\(!isReview\|\|!reviewSelectionRequested\)&&<P6CoverageNotice[^>]+action=\{<P6Button onClick=\{clearVersionAddress\}/);
 });
 
 test('the GED fiche refuses the malformed selection and explains recovery in both languages',()=>{

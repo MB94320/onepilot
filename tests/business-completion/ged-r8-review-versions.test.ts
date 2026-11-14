@@ -7,8 +7,8 @@ const history = readFileSync("src/components/p6/P6DocumentVersionHistory.tsx", "
 const route = readFileSync("src/app/api/organizations/[orgId]/documents/versions/route.ts", "utf8");
 
 test("review reopens the authorized catalogue record before requesting versions", () => {
-  assert.match(tools, /const document=baseRows\.find\(item=>item\.id===row\.id\)/);
-  assert.match(tools, /if\(!document\)\{setReviewOpenError\(reviewCopy\.missingRecord\);return;\}/);
+  assert.match(tools, /const document=documentReviewCatalogueRecord\(row\.id,reviewRows,selectionRows\)/);
+  assert.match(tools, /if\(!document\)\{setReviewOpenError\(reviewRecordLabels\.missing\);return;\}/);
   assert.match(tools, /setSelected\(document\)/);
   assert.match(tools, /setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:"",ged_compare_version:""\}\)/);
   assert.match(tools, /<P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\}/);

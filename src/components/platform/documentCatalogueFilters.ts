@@ -21,6 +21,18 @@ export function documentReviewQueueScope(rows:readonly DocumentReviewEntry[],sea
  };
 }
 
+/** Review membership is established by the current queue and catalogue, not by
+ * the URL or the currently applied filters. Both projections must agree. */
+export function documentReviewCatalogueRecord<T extends {id:string;status?:string|null}>(
+ id:string,queue:readonly DocumentReviewEntry[],catalogue:readonly T[],
+):T|null {
+ if(!id)return null;
+ const queued=queue.filter(row=>row.id===id);
+ const records=catalogue.filter(row=>row.id===id);
+ return queued.length===1&&records.length===1&&documentReviewStatuses.some(status=>status===queued[0].status)
+  &&records[0].status===queued[0].status?records[0]:null;
+}
+
 const rowFields:Readonly<Record<string,string>>={
  code:'code',title:'title',name:'name',module:'module_key',domain:'domain',phase:'phase',
  category:'category',format:'file_format',version:'version',owner:'owner_name',status:'status',

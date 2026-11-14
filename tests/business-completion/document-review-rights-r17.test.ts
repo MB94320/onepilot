@@ -18,11 +18,12 @@ test('review queue failures retain authentication, authorization and availabilit
 
 test('opening a review record waits for the separately authorized catalogue read',()=>{
  const open=page.match(/function openReviewRecord\(row:DocumentReviewEntry\) \{[\s\S]*?\n  \}/)?.[0]??'';
- assert.match(open,/if\(query\.isPending\)\{setReviewOpenError\(reviewCopy\.catalogueLoading\);return;\}/);
- assert.match(open,/if\(query\.isError\|\|!query\.data\)\{setReviewOpenError\(reviewCopy\.catalogueUnavailable\);return;\}/);
- assert.match(open,/const document=baseRows\.find\(item=>item\.id===row\.id\)/);
- assert.match(open,/if\(!document\)\{setReviewOpenError\(reviewCopy\.missingRecord\);return;\}/);
- assert.ok(open.indexOf('query.isPending')<open.indexOf('baseRows.find'));
+ assert.match(page,/const reviewSelectionLoading=reviewQuery\.isFetching\|\|query\.isFetching\|\|reviewQuery\.isPending\|\|query\.isPending/);
+ assert.match(open,/if\(reviewSelectionLoading\)\{setReviewOpenError\(reviewRecordLabels\.waiting\);return;\}/);
+ assert.match(open,/if\(!reviewSelectionReady\)\{setReviewOpenError\(reviewRecordLabels\.unavailable\);return;\}/);
+ assert.match(open,/const document=documentReviewCatalogueRecord\(row\.id,reviewRows,selectionRows\)/);
+ assert.match(open,/if\(!document\)\{setReviewOpenError\(reviewRecordLabels\.missing\);return;\}/);
+ assert.ok(open.indexOf('if(!reviewSelectionReady)')<open.indexOf('documentReviewCatalogueRecord'));
 });
 
 test('the server route keeps canonical tenant READ and no-store without a write fallback',()=>{
