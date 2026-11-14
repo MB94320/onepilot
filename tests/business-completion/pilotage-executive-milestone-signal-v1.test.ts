@@ -66,7 +66,7 @@ test('the active executive route reads milestones only with Projects READ and ke
   assert.match(route,/db\.from\('project_milestones'\)[\s\S]*?\.eq\('organization_id', authority\.organizationId\)\.is\('archived_at', null\)/);
   assert.match(route,/if \(scope\.projectId\) query = query\.eq\('project_id', scope\.projectId\)/);
   assert.match(route,/rows:result\.rows\.filter\(row => visibleIds\.has\(row\.project_id\)\)/);
-  assert.match(route,/signals=\{\{commerce, staffing, milestones, quality\}\}/);
+  assert.match(route,/signals=\{\{commerce, staffing, milestones, documents, quality\}\}/);
   assert.match(ui,/signal\.state === 'complete' \? signal\.value : signalsCopy\.states\[signal\.state\]/);
   assert.match(ui,/executiveMilestoneHref\(orgId, milestone\)/);
   assert.match(ui,/milestoneEvidence\.unqualifiedCount > 0/);
