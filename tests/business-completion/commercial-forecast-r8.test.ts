@@ -258,3 +258,36 @@ test("invalid probabilities never inflate a forecast and missing estimates never
  ]);
  assert.deepEqual(model.metrics.margins,[]);
 });
+
+test("monthly forecast drill-down intersects the month with the original dates and preserves it through AVV", () => {
+  const org = "nexa-conseil";
+  const id = "11111111-1111-4111-8111-111111111111";
+  const period = { forecastMonth: "2026-11", forecastFrom: "2026-11-12", forecastTo: "2026-12-10" };
+  const scope = commercialForecastDateScope(period);
+  for (const value of ["2026-11-12", "2026-11-30"]) assert.ok(commercialForecastDateMatches(value, scope));
+  for (const value of ["2026-11-11", "2026-12-01", null]) assert.equal(commercialForecastDateMatches(value, scope), false);
+
+  const detailHref = commerceForecastOpportunityHref(org, id, "Nord", "", period);
+  assert.ok(detailHref);
+  const detail = new URL(detailHref, "http://local.invalid");
+  const avvHref = commerceOpportunityAvvHref(org, id, detail.searchParams);
+  assert.ok(avvHref);
+  for (const url of [detail, new URL(avvHref, "http://local.invalid")]) {
+    const back = commerceForecastReturnHref(org, url.searchParams);
+    assert.ok(back);
+    const returned = new URL(back, "http://local.invalid");
+    assert.equal(returned.pathname, "/nexa-conseil/commerce/previsions");
+    assert.equal(returned.searchParams.get("forecastSearch"), "Nord");
+    assert.equal(returned.searchParams.get("forecastMonth"), "2026-11");
+    assert.equal(returned.searchParams.get("forecastFrom"), "2026-11-12");
+    assert.equal(returned.searchParams.get("forecastTo"), "2026-12-10");
+  }
+  for (const forecastMonth of ["2026-13", "2026-1", "2026-11-01"]) {
+    assert.ok(commercialForecastDateScope({ forecastMonth }).invalid);
+  }
+  assert.equal(commercialForecastDateScope({ forecastDateMode: "undated", forecastMonth: "2026-11" }).month, "");
+  const page = readFileSync("src/components/commerce/CommercialForecastPage.tsx", "utf8");
+  assert.ok(page.includes('view: "summary", forecastMonth: row.month, forecastIssue: ""'));
+  assert.ok(page.includes('updateContext({ forecastMonth: "" })'));
+  assert.ok(page.includes('<P6ChartReadout config={chartConfig}'));
+});

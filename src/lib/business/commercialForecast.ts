@@ -4,7 +4,7 @@ import { dateDay } from "./calendar.ts";
 
 export type ForecastOpportunity = CommercialOpportunityMetric & { code: string };
 
-export type ForecastDateQuery = { forecastFrom?: string | null; forecastTo?: string | null; forecastDateMode?: string | null };
+export type ForecastDateQuery = { forecastFrom?: string | null; forecastTo?: string | null; forecastDateMode?: string | null; forecastMonth?: string | null };
 
 function forecastDay(value: string | null | undefined) {
   if (!value) return "";
@@ -17,11 +17,12 @@ function forecastDay(value: string | null | undefined) {
 }
 
 export function commercialForecastDateScope(query: ForecastDateQuery = {}) {
-  if (query.forecastDateMode === "undated") return { from: "", to: "", undated: true, active: true, invalid: false };
+  if (query.forecastDateMode === "undated") return { from: "", to: "", month: "", undated: true, active: true, invalid: false };
   const from = forecastDay(query.forecastFrom);
   const to = forecastDay(query.forecastTo);
-  const invalid = Boolean((query.forecastFrom && !from) || (query.forecastTo && !to) || (from && to && from > to));
-  return { from, to, undated: false, active: Boolean(from || to || invalid), invalid };
+  const month = query.forecastMonth && /^\d{4}-\d{2}$/.test(query.forecastMonth) && forecastDay(query.forecastMonth+"-01") ? query.forecastMonth : "";
+  const invalid = Boolean((query.forecastMonth && !month) || (query.forecastFrom && !from) || (query.forecastTo && !to) || (from && to && from > to));
+  return { from, to, month, undated: false, active: Boolean(from || to || month || invalid), invalid };
 }
 
 export function commercialForecastDateMatches(targetDate: string | null, scope: ReturnType<typeof commercialForecastDateScope>) {
@@ -29,7 +30,7 @@ export function commercialForecastDateMatches(targetDate: string | null, scope: 
   if (!scope.active) return true;
   const date = forecastDay(targetDate);
   if (scope.undated) return !date;
-  return Boolean(date && (!scope.from || date >= scope.from) && (!scope.to || date <= scope.to));
+  return Boolean(date && (!scope.month || date.startsWith(scope.month+"-")) && (!scope.from || date >= scope.from) && (!scope.to || date <= scope.to));
 }
 
 /** Use the Commerce aggregation and preserve its missing measurements in the forecast presentation. */

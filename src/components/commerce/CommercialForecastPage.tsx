@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BellRing, CalendarClock, Target, TrendingUp } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer } from "recharts";
 import { goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
+import { P6ChartReadout } from "@/components/p6/P6ChartComposition";
 import { P6ChartGrid } from "@/components/p6/P6ChartGrid";
 import { P6ChartTooltip, P6ChartXAxis, P6ChartYAxis } from "@/components/p6/P6ChartFormatting";
 import { P6DataTable } from "@/components/p6/P6DataTable";
@@ -37,7 +38,7 @@ import { commerceForecastOpportunityHref } from "@/lib/business/commerceContinui
 import { commerceAlertIssue, commerceAlertRows } from "./commerceAlertScope";
 import { getCommercialForecastCopy } from "./commercialForecastCopy";
 
-const forecastContext = { view: "summary", forecastSearch: "", forecastIssue: "", forecastFrom: "", forecastTo: "", forecastDateMode: "" };
+const forecastContext = { view: "summary", forecastSearch: "", forecastIssue: "", forecastFrom: "", forecastTo: "", forecastDateMode: "", forecastMonth: "" };
 const forecastSections = ["summary", "analysis", "alerts"] as const;
 
 export function CommercialForecastUnavailable({ reason, orgId }: { reason: "denied" | "tenant" | "source"; orgId: string }) {
@@ -71,8 +72,8 @@ export default function CommercialForecastPage({ orgId, opportunities, organizat
   const section = forecastSections.find((candidate) => candidate === context.view) ?? "summary";
   const organizationNames = useMemo(() => new Map(organizations.map((row) => [row.id, row.legal_name])), [organizations]);
   const search = context.forecastSearch.trim().toLocaleLowerCase(locale);
-  const { forecastFrom, forecastTo, forecastDateMode } = context;
-  const dateScope = useMemo(() => commercialForecastDateScope({ forecastFrom, forecastTo, forecastDateMode }), [forecastFrom, forecastTo, forecastDateMode]);
+  const { forecastFrom, forecastTo, forecastDateMode, forecastMonth } = context;
+  const dateScope = useMemo(() => commercialForecastDateScope({ forecastFrom, forecastTo, forecastDateMode, forecastMonth }), [forecastFrom, forecastTo, forecastDateMode, forecastMonth]);
   const visible = useMemo(() => search || dateScope.active ? opportunities.filter((row) =>
     commercialForecastDateMatches(row.target_date, dateScope) && (!search ||
       [row.code, row.title, row.third_party_id ? organizationNames.get(row.third_party_id) : undefined]
@@ -106,7 +107,7 @@ export default function CommercialForecastPage({ orgId, opportunities, organizat
   const emptyPartialScope = incomplete && rows.length === 0;
   const scoped = Boolean(search || dateScope.active);
   const resetScope = () => {
-    updateContext({ forecastSearch: "", forecastIssue: "", forecastFrom: "", forecastTo: "", forecastDateMode: "" });
+    updateContext({ forecastSearch: "", forecastIssue: "", forecastFrom: "", forecastTo: "", forecastDateMode: "", forecastMonth: "" });
     setDateResetKey((key) => key + 1);
   };
   const stageOptions = [...new Set(registerRows.map((row) => row.stageKey))].map((value) => ({ value, label: stageLabel(value) }));
@@ -116,6 +117,7 @@ export default function CommercialForecastPage({ orgId, opportunities, organizat
   ];
   const hasMonthlyValues = forecast.some((row) => row.gross !== null || row.weighted !== null);
   const chartRows = forecast.map((row) => ({ ...row, month: monthLabel(row.month) }));
+  const chartConfig = { type: "bar" as const, data: chartRows, nameKey: "month", series, unit: "€", columnLabels: { month: copy.month } };
   const registerHref = `/${encodeURIComponent(orgId)}/commerce/workflow`;
 
   return (
@@ -138,7 +140,7 @@ export default function CommercialForecastPage({ orgId, opportunities, organizat
           <P6DateInput aria-label={copy.targetTo} value={dateScope.to} resetKey={dateResetKey} min={dateScope.from || undefined} onValueChange={(forecastTo) => updateContext({ forecastTo, forecastIssue: "" })} />
         </label>}
         <label className="flex items-center gap-2 text-xs font-medium">
-          <input type="checkbox" checked={dateScope.undated} onChange={(event) => updateContext({ forecastDateMode: event.target.checked ? "undated" : "", forecastFrom: "", forecastTo: "", forecastIssue: "" })} />
+          <input type="checkbox" checked={dateScope.undated} onChange={(event) => updateContext({ forecastDateMode: event.target.checked ? "undated" : "", forecastFrom: "", forecastTo: "", forecastIssue: "", forecastMonth: "" })} />
           {copy.undatedOnly}
         </label>
       </P6FilterBar>,
@@ -152,6 +154,11 @@ export default function CommercialForecastPage({ orgId, opportunities, organizat
         {(truncated || model.hasMissingAmounts) && <P6CoverageNotice title={copy.coverage} tone="warning">
           {truncated && <p>{copy.partialSource}</p>}
           {model.hasMissingAmounts && <p>{copy.partialMeasures}</p>}
+        </P6CoverageNotice>}
+
+        {dateScope.month && !dateScope.invalid && <P6CoverageNotice title={copy.monthScope(monthLabel(dateScope.month))} tone="info"
+          action={<P6Button onClick={() => updateContext({ forecastMonth: "" })}>{copy.clearMonth}</P6Button>}>
+          <p>{copy.monthScopeDetail}</p>
         </P6CoverageNotice>}
 
         {!dateScope.invalid && section === "summary" && <P6DataTable contextKey="commercial-forecast" label={alerts.find(alert => alert.key === issue)?.title ?? copy.openOpportunities} rows={registerRows}
@@ -188,7 +195,16 @@ export default function CommercialForecastPage({ orgId, opportunities, organizat
         {!dateScope.invalid && section === "analysis" && <P6ChartGrid>
           {hasMonthlyValues
             ? <ProjectChartPanel title={copy.chart} description={copy.chartDetail} canExport={canExport} canCopy={canExport}
-                exportConfig={{ type: "bar", data: chartRows, nameKey: "month", series, unit: "€", columnLabels: { month: copy.month } }}>
+                exportConfig={chartConfig} readoutContent={<>
+                  <P6ChartReadout config={chartConfig} />
+                  <div className="flex flex-wrap gap-2 border-t border-slate-200 px-4 py-3 dark:border-slate-700">
+                    {forecast.filter((row) => row.gross !== null || row.weighted !== null).map((row) => (
+                      <P6Button key={row.month} onClick={() => updateContext({ view: "summary", forecastMonth: row.month, forecastIssue: "" })}>
+                        {copy.openMonth(monthLabel(row.month))}
+                      </P6Button>
+                    ))}
+                  </div>
+                </>}>
                 <ResponsiveContainer width="100%" height="100%" minWidth={1}>
                   <BarChart margin={p6ChartMargins} data={chartRows}>
                     <CartesianGrid {...p6ChartGrid} />

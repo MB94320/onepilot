@@ -66,7 +66,7 @@ export function commerceCockpitHref(orgId:string,context:CommerceCockpitReturnCo
 }
 
 function forecastDateQuery(params:Pick<URLSearchParams,'get'>):ForecastDateQuery {
- return {forecastFrom:params.get('forecastFrom'),forecastTo:params.get('forecastTo'),forecastDateMode:params.get('forecastDateMode')};
+ return {forecastFrom:params.get('forecastFrom'),forecastTo:params.get('forecastTo'),forecastDateMode:params.get('forecastDateMode'),forecastMonth:params.get('forecastMonth')};
 }
 
 function appendForecastScope(query:URLSearchParams,search:unknown,issue:unknown,period:ForecastDateQuery){
@@ -78,6 +78,7 @@ function appendForecastScope(query:URLSearchParams,search:unknown,issue:unknown,
  if(scope.from)query.set('forecastFrom',scope.from);
  if(scope.to)query.set('forecastTo',scope.to);
  if(scope.undated)query.set('forecastDateMode','undated');
+ if(scope.month)query.set('forecastMonth',scope.month);
 }
 
 export function commerceForecastOpportunityHref(orgId:string,opportunityId:unknown,search:string,issue:string,period:ForecastDateQuery={}) {
