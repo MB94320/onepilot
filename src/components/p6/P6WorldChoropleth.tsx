@@ -118,6 +118,7 @@ export function P6WorldChoropleth({
   const regionalFeatures = selectedCountry === "FRA" ? franceRegionFeatures : regionalQuery.data?.features ?? noRegionalFeatures;
   const featureByCode = useMemo(() => new Map(regionalFeatures.map(feature => [feature.properties.code, feature])), [regionalFeatures]);
   const selectedBoundary = featureByCode.get(geoRegion);
+  const unresolvedRegion = Boolean(country && geoRegion && !selectedBoundary);
   const selectedRegion = selectedBoundary?.properties.code ?? '';
   const regionName = selectedBoundary?.properties.nom ?? '';
   // Restore only canonical ISO countries and loaded boundary codes. Names are
@@ -356,6 +357,12 @@ export function P6WorldChoropleth({
         <p className="text-[10px] text-slate-600 dark:text-slate-300">{copy.sources}</p>
       </div>
     </ProjectChartPanel>
-    {renderSelection?.(scope,boundaries)}
+    {unresolvedRegion && !regionalQuery.isFetching && (
+      <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm dark:border-slate-700 dark:bg-slate-900">
+        <p>{copy.selectedRegionUnavailable}</p>
+        <P6Button onClick={() => updateContext({geoRegion:''})}>{copy.allRegions}</P6Button>
+      </div>
+    )}
+    {!unresolvedRegion && renderSelection?.(scope,boundaries)}
   </>;
 }

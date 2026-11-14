@@ -81,7 +81,7 @@ test('partial monetary reconciliation keeps missing amounts unavailable and expo
  assert.doesNotMatch(html,/>0,00[^<]*€</);
 });
 
-function loadActiveWorldChoropleth(geoCountry='FRA', regionalFetching=false, geoRegion='') {
+function loadActiveWorldChoropleth(geoCountry='FRA', regionalFetching=false, geoRegion='', language='FR') {
  const source=readFileSync('src/components/p6/P6WorldChoropleth.tsx','utf8');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
  const exports:Record<string,unknown>={};
@@ -130,7 +130,7 @@ function loadActiveWorldChoropleth(geoCountry='FRA', regionalFetching=false, geo
   '@/lib/p6-ui/chartStyle':{p6ChartSeries},
   '@/lib/p6-ui/regionViewport':{p6RegionViewport},
   './useWorkspaceQuery':{useWorkspaceQuery:()=>[{geoContinent:'',geoCountry,geoRegion},()=>{}]},
-  './p6SelectorLanguage':{useP6SelectorLanguage:()=>'FR'},
+  './p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
   '@/lib/p6-ui/search':{normalizeSearch},
   '@/lib/p6-ui/geographyCopy':{getP6GeographyCopy},
   '@/lib/p6-ui/geographyLabels':{formatP6MapMarker},
@@ -191,6 +191,22 @@ test('the React map retains the country total without claiming regional coverage
  }
 });
 
+
+test('the world renderer does not substitute country contributors for an unverified region',()=>{
+ const measures:P6GeographicMeasure[]=[{country:'FRA',region:'84',count:2,value:2}];
+ const props={title:'Opportunities',description:'Fixture',measures,metricLabel:'Opportunities',metricFormat:{unit:'count'},
+  renderSelection:(scope:{level:string})=>createElement('section',{'data-contributors':scope.level})};
+ const ready=renderToStaticMarkup(createElement(loadActiveWorldChoropleth('FRA',false,'84'),props));
+ assert.match(ready,/data-contributors="region"/);
+ const invalid=renderToStaticMarkup(createElement(loadActiveWorldChoropleth('FRA',false,'unknown','EN'),props));
+ assert.match(invalid,/data-p6-map-national-total/);
+ assert.match(invalid,/The requested region could not be verified/);
+ assert.match(invalid,/>All regions<\/button>/);
+ assert.doesNotMatch(invalid,/data-contributors/);
+ const pending=renderToStaticMarkup(createElement(loadActiveWorldChoropleth('USA',true,'US-CA'),props));
+ assert.match(pending,/Chargement des régions/);
+ assert.doesNotMatch(pending,/data-contributors|La région demandée ne peut pas être vérifiée/);
+});
 
 test('drilling into a measured region preserves the country-wide color and legend',()=>{
  const measures:P6GeographicMeasure[]=[
