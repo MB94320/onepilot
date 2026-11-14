@@ -26,9 +26,12 @@ test('RoleSimulationBanner retains bounded server validation and reversible sess
  assert.match(source,/getRoleSimulationCopy\(language\)/);
  assert.match(source,/ROLE_SIMULATION_PERSONAS\.find/);
  assert.match(source,/persona\.canonicalRole/);
- assert.match(source,/method: "POST"/);
- assert.match(source,/method: "DELETE"/);
- assert.match(source,/publishStatus\(value\)/);
+ assert.match(source,/update\("POST",JSON\.stringify\(/);
+ assert.match(source,/update\("DELETE"\)/);
+ assert.match(source,/if\(updating\.current\)return/);
+ assert.match(source,/if\(!response\.ok\)[\s\S]*?return;[\s\S]*?onStatusChange/);
+ assert.match(source,/if\(next\.active!==\(method==="POST"\)\)throw/);
+ assert.match(source,/onStatusChange\(\{\.\.\.next,available:true\}\)/);
  assert.match(source,/router\.refresh\(\)/);
  assert.doesNotMatch(source,/service_role|impersonat/i);
 });

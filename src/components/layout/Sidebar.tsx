@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef} from 'react';
 import Link from 'next/link';
 import {useParams,usePathname} from 'next/navigation';
 import {BarChart3,BriefcaseBusiness,FileText,FolderKanban,House,LifeBuoy,PanelLeftClose,PanelLeftOpen,Palette,ShieldCheck,Sparkles,UserRound,Users,WalletCards,X} from 'lucide-react';
@@ -8,17 +8,16 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {useAuth} from '@/lib/AuthContext';
 import {BusinessNavigationRegistry,navigationEntryForPath} from '@/lib/business/navigation';
 import {activeAdminMembership,adminRole,type AdminMembership} from '@/lib/admin/adminContext';
-import {navigationSectionsForPersona,ROLE_SIMULATION_CHANGE_EVENT} from '@/lib/admin/adminDirectory';
+import {navigationSectionsForPersona} from '@/lib/admin/adminDirectory';
+import type {RoleSimulationStatus} from '@/components/authorization/RoleSimulationBanner';
 import {sidebarPresentation} from '@/lib/ui/sidebarPresentation';
 import {getShellCopy,getShellModuleLabel,useShellLanguage} from '@/lib/p6-ui/shellCopy';
-type Props={isOpen:boolean;onToggle:()=>void;mobileOpen:boolean;onMobileClose:()=>void};
+type Props={simulation:RoleSimulationStatus|null;isOpen:boolean;onToggle:()=>void;mobileOpen:boolean;onMobileClose:()=>void};
 const icons={home:House,pilotage:BarChart3,commerce:BriefcaseBusiness,projects:FolderKanban,resources:Users,quality:ShieldCheck,finance:WalletCards,documents:FileText,ai:Sparkles};
-export default function Sidebar({isOpen,onToggle,mobileOpen,onMobileClose}:Props){
+export default function Sidebar({simulation,isOpen,onToggle,mobileOpen,onMobileClose}:Props){
  const path=usePathname();const params=useParams();const orgId=typeof params.orgId==='string'?params.orgId:'';
  const context=useP6Tenant();const auth=useAuth();const panel=useRef<HTMLElement>(null);const close=useRef(onMobileClose);
  const language=useShellLanguage();const copy=getShellCopy(language);
- const [simulation,setSimulation]=useState<{active:boolean;personaId?:string}>({active:false});
- useEffect(()=>{let live=true;const update=(v:{active?:boolean;personaId?:string})=>{if(live)setSimulation({active:v.active===true,personaId:v.personaId});};void fetch('/api/role-simulation',{cache:'no-store'}).then(r=>r.json()).then(update).catch(()=>update({active:false}));const change=(e:Event)=>update((e as CustomEvent).detail??{});window.addEventListener(ROLE_SIMULATION_CHANGE_EVENT,change);return()=>{live=false;window.removeEventListener(ROLE_SIMULATION_CHANGE_EVENT,change);};},[]);
  useEffect(()=>{close.current=onMobileClose;},[onMobileClose]);
  useEffect(()=>{
   if(!mobileOpen)return;const previous=document.activeElement as HTMLElement|null;const overflow=document.body.style.overflow;
@@ -30,9 +29,9 @@ export default function Sidebar({isOpen,onToggle,mobileOpen,onMobileClose}:Props
  },[mobileOpen]);
  const expanded=isOpen||mobileOpen;const base=orgId?`/${encodeURIComponent(orgId)}`:'';const relative=base&&path.startsWith(base)?path.slice(base.length):path;const active=navigationEntryForPath(relative);
  const membership=auth.memberships.find(m=>m.organization_id===context.active?.id);
- const canAdmin=!simulation.active&&context.canAdmin&&(context.isFounder||Boolean(membership&&activeAdminMembership(membership as AdminMembership)&&adminRole(membership.role)));
- const simulated=navigationSectionsForPersona(simulation.personaId);const aliases:Record<string,string>={home:'pilotage',resources:'hr',documents:'workspace'};
- const visible=orgId?BusinessNavigationRegistry.filter(e=>context.allowedModules.includes(e.module)&&(!simulation.active||simulated.includes(aliases[e.key]??e.key))):[];
+ const canAdmin=!simulation?.active&&context.canAdmin&&(context.isFounder||Boolean(membership&&activeAdminMembership(membership as AdminMembership)&&adminRole(membership.role)));
+ const simulated=navigationSectionsForPersona(simulation?.personaId);const aliases:Record<string,string>={home:'pilotage',resources:'hr',documents:'workspace'};
+ const visible=orgId?BusinessNavigationRegistry.filter(e=>context.allowedModules.includes(e.module)&&(!simulation?.active||simulated.includes(aliases[e.key]??e.key))):[];
  const itemClass='flex min-h-11 items-center rounded-xl px-3 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-indigo-500 hover:bg-slate-100 dark:hover:bg-slate-800';
  function link(label:string,href:string,Icon:typeof House,selected=false,accessibleLabel=label){return <Link key={label} href={href} onClick={onMobileClose} aria-label={accessibleLabel} title={!expanded||accessibleLabel!==label?accessibleLabel:undefined} aria-current={selected?'page':undefined} className={`${itemClass} ${expanded?'gap-3':'justify-center'} ${selected?'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-200':'text-slate-600 dark:text-slate-300'}`}><Icon className="h-5 w-5 shrink-0" aria-hidden/>{expanded&&<span className="whitespace-nowrap">{label}</span>}</Link>;}
  return <>{mobileOpen&&<button type="button" aria-label={copy.sidebar.closeNavigation} onClick={onMobileClose} className="fixed inset-0 z-[80] bg-slate-950/45 lg:hidden"/>}<aside ref={panel} tabIndex={mobileOpen?-1:undefined} role={mobileOpen?'dialog':undefined} aria-modal={mobileOpen?true:undefined} aria-label={copy.sidebar.mainNavigation} data-p6-sidebar={expanded?'expanded':'collapsed'} className={`fixed inset-y-0 left-0 z-[90] flex h-dvh ${sidebarPresentation.widthClassName} shrink-0 flex-col border-r border-slate-200 bg-white transition-transform lg:visible lg:sticky lg:top-0 lg:z-auto lg:translate-x-0 dark:border-slate-800 dark:bg-slate-950 ${mobileOpen?'visible translate-x-0':'invisible -translate-x-full'} ${isOpen?sidebarPresentation.desktopExpandedWidthClassName:'lg:w-[76px]'}`}>

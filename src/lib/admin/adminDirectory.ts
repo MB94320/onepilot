@@ -195,7 +195,6 @@ export type AdminDirectoryFilters = {
 };
 
 const unavailable = "Non disponible";
-export const ROLE_SIMULATION_CHANGE_EVENT = "onepilot:role-simulation-change";
 
 export function isActiveAccess(row: AdminAccessRow, now = Date.now()) {
   return (

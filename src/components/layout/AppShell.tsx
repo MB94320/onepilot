@@ -7,9 +7,10 @@ import Sidebar from "@/components/layout/Sidebar";
 import Topbar from "@/components/layout/Topbar";
 import { BusinessLocalNav } from "@/components/layout/BusinessLocalNav";
 import { useParams, usePathname } from "next/navigation";
-import RoleSimulationBanner from "@/components/authorization/RoleSimulationBanner";
+import RoleSimulationBanner, { type RoleSimulationStatus } from "@/components/authorization/RoleSimulationBanner";
 import { P6TenantProvider } from "@/components/p6/P6TenantContext";
 import { P6NavigationHistory } from "@/components/p6/P6NavigationHistory";
+import { useAuth } from "@/lib/AuthContext";
 import { sidebarPresentation } from "@/lib/ui/sidebarPresentation";
 import { hasLocalDemoContext } from "@/lib/ui/demoEnvironment";
 
@@ -29,6 +30,19 @@ export default function AppShell(props: AppShellProps) {
 
 function ShellBody({ children }: AppShellProps) {
   const pathname=usePathname();
+  const { rawUser } = useAuth();
+  const actorId=rawUser?.id;
+  const [simulationState,setSimulationState]=useState<{actorId:string;status:RoleSimulationStatus|null}|null>(null);
+  const simulation=simulationState?.actorId===actorId?simulationState?.status??null:null;
+  useEffect(()=>{
+    if (!actorId) return;
+    const controller=new AbortController();
+    void fetch("/api/role-simulation",{cache:"no-store",signal:controller.signal})
+      .then(async response=>response.ok?await response.json() as RoleSimulationStatus:null)
+      .then(status=>{if(!controller.signal.aborted)setSimulationState({actorId,status});})
+      .catch(()=>{if(!controller.signal.aborted)setSimulationState({actorId,status:null});});
+    return ()=>controller.abort();
+  },[actorId]);
   const params = useParams();
   const [
     isSidebarOpen,
@@ -93,6 +107,7 @@ function ShellBody({ children }: AppShellProps) {
       <div className="flex min-h-screen w-full min-w-0">
         <Sidebar
           isOpen={isSidebarOpen}
+          simulation={simulation}
           onToggle={toggleSidebar}
           mobileOpen={isMobileSidebarOpen}
           onMobileClose={() => setIsMobileSidebarOpen(false)}
@@ -109,7 +124,7 @@ function ShellBody({ children }: AppShellProps) {
             <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs font-semibold text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
               DEMO LOCAL
             </div>}
-          {params.orgId && <RoleSimulationBanner />}
+          {params.orgId && actorId && <RoleSimulationBanner key={actorId} status={simulation} onStatusChange={status=>setSimulationState({actorId,status})} />}
           <BusinessLocalNav />
           <main data-page-content className="min-w-0 flex-1 p-4 sm:p-5 lg:p-6">
             <P6NavigationHistory />

@@ -57,10 +57,16 @@ test("Voir comme carries a server-validated persona and changes navigation witho
   assert.match(api, /httpOnly:\s*true/);
   assert.match(api, /resolve_platform_role_simulation/);
   assert.match(api, /personaId/);
-  assert.match(banner, /ROLE_SIMULATION_CHANGE_EVENT/);
+  const shell = read("src/components/layout/AppShell.tsx");
+  assert.match(shell, /fetch\("\/api\/role-simulation",\{cache:"no-store",signal:controller\.signal\}\)/);
+  assert.match(shell, /return \(\)=>controller\.abort\(\)/);
+  assert.match(shell, /simulation=\{simulation\}/);
+  assert.match(shell, /simulationState\?\.actorId===actorId/);
+  assert.match(shell, /<RoleSimulationBanner key=\{actorId\} status=\{simulation\} onStatusChange=\{status=>setSimulationState\(\{actorId,status\}\)\}/);
+  assert.match(banner, /onStatusChange\(\{\.\.\.next,available:true\}\)/);
   assert.match(banner, /router\.refresh/);
   assert.match(sidebar, /navigationSectionsForPersona/);
-  assert.match(sidebar, /ROLE_SIMULATION_CHANGE_EVENT/);
+  assert.doesNotMatch(sidebar, /fetch\(['"]\/api\/role-simulation/);
   assert.doesNotMatch(api, /service_role|hardcoded.*email/i);
 });
 
