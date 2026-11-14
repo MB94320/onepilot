@@ -57,7 +57,9 @@ test('shared frame renders centered polar plot and bottom exact readout inside t
  assert.match(card,/showMatrixReadout=false/);assert.match(card,/exportConfig.type!=='matrix'\|\|showMatrixReadout/);
  const map=readFileSync('src/components/p6/P6WorldChoropleth.tsx','utf8');assert.match(map,/data-p6-map-readout/);assert.match(map,/key: "count", label: copy.volume, color: p6ChartSeries.secondary, unit: ""/);
  const capture=readFileSync('src/components/projects/ProjectVisualActions.tsx','utf8');assert.match(capture,/target.matches\('\[data-p6-chart-card\]'\)/);assert.match(capture,/\[data-p6-copy-legend\] > span/);assert.match(capture,/\[data-p6-chart-readout\] dl > div/);assert.match(capture,/header p/);assert.match(capture,/result.context.drawImage\(image,24,headerHeight,width,height\)/);
- const geography=readFileSync('src/components/p6/P6CommerceChoropleth.tsx','utf8');assert.match(geography,/period=\{copy.accessibleDates\}/);assert.match(geography,/scopeLabel/);
+ const geography=readFileSync('src/components/p6/P6CommerceChoropleth.tsx','utf8');assert.match(geography,/period=\{periodLabel\?\?copy\.accessibleDates\}/);assert.match(geography,/scopeLabel/);
+ const commerce=readFileSync('src/components/p6/P6CommerceCockpit.tsx','utf8');
+ assert.match(commerce,/periodLabel=\{periodActive\?copy\.creationPeriod\+' '\+periodLabel:undefined\}/);
  assert.match(plot,/cx="50%" cy="50%"/);assert.doesNotMatch(plot,/align="right"|layout="vertical"|<Legend/);
  assert.match(plot,/data-p6-surface-legend data-p6-chart-readout/);assert.match(plot,/p6ChartExactValue\(row\[series.key\]/);
  assert.match(plot,/typeof row\[series.key\]==='number'&&Number.isFinite\(row\[series.key\]\)\?series.color:'#64748b'/);
