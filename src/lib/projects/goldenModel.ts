@@ -34,21 +34,21 @@ export function filterGoldenProjects(rows: readonly GoldenProject[], filters: Pr
     (!filters.end || Boolean(row.end_date && row.end_date <= filters.end)));
 }
 
-export type GoldenAlert = { id: string; projectId: string; severity: "Critique" | "Élevée"; title: string; message: string; action: string; owner: string; due: string | null; kind: "risk" | "action" | "deliverable" };
+export type GoldenAlert = { id: string; projectId: string; severity: "Critique" | "Élevée"; title: string; message: string; action: string; owner: string; due: string | null; kind: "risk" | "action" | "deliverable"; recordId?: string; grossScore?: number };
 const closedStatuses = new Set(["closed", "completed", "done", "cancelled", "archived"]);
 export function buildGoldenAlerts(projectIds: ReadonlySet<string>, risks: readonly GoldenRisk[], actions: readonly GoldenAction[], deliverables: readonly GoldenDeliverable[], date: string): GoldenAlert[] {
   const result: GoldenAlert[] = [];
   for (const row of risks) {
     const score = riskScore(row.probability,row.impact);
-    if (projectIds.has(row.project_id) && !row.archived_at && !row.closed_at && !closedStatuses.has(row.status) && row.status!=='accepted' && score!==null && score >= 8) result.push({ id: `risk-${row.id}`, projectId: row.project_id, severity: "Critique", kind: "risk", title: row.title, message: `Score brut enregistré : ${score}/16. Le résiduel reste évalué séparément.`, action: row.mitigation_plan || "Compléter le plan de réduction en revue de risques.", owner: row.owner_name || "Non renseigné", due: row.review_date });
+    if (projectIds.has(row.project_id) && !row.archived_at && !row.closed_at && !closedStatuses.has(row.status) && row.status!=='accepted' && score!==null && score >= 8) result.push({ id: `risk-${row.id}`, projectId: row.project_id, severity: "Critique", kind: "risk", recordId: row.id, grossScore:score, title: row.title, message: `Score brut enregistré : ${score}/16. Le résiduel reste évalué séparément.`, action: row.mitigation_plan || "Compléter le plan de réduction en revue de risques.", owner: row.owner_name || "Non renseigné", due: row.review_date });
   }
   for (const row of actions) {
     const due = row.replanned_due_date || row.due_date;
-    if (row.project_id && projectIds.has(row.project_id) && (actionBlocksCloseout(row)||!row.archived_at && !row.closed_at && !row.actual_completion_date && !closedStatuses.has(row.status) && due&&due<date)) result.push({ id: `action-${row.id}`, projectId: row.project_id, severity: row.priority==='critical'?'Critique':"Élevée", kind: "action", title: row.title, message: row.priority==='critical'?'Action critique non clôturée et validée — bloque la clôture, même avant l’échéance.':"Action ouverte après son échéance enregistrée.", action: row.expected_result ? `Sécuriser le résultat attendu : ${row.expected_result}` : "Confirmer le responsable et replanifier avec justification.", owner: row.owner_name || "Non renseigné", due });
+    if (row.project_id && projectIds.has(row.project_id) && (actionBlocksCloseout(row)||!row.archived_at && !row.closed_at && !row.actual_completion_date && !closedStatuses.has(row.status) && due&&due<date)) result.push({ id: `action-${row.id}`, projectId: row.project_id, severity: row.priority==='critical'?'Critique':"Élevée", kind: "action", recordId: row.id, title: row.title, message: row.priority==='critical'?'Action critique non clôturée et validée — bloque la clôture, même avant l’échéance.':"Action ouverte après son échéance enregistrée.", action: row.expected_result ? `Sécuriser le résultat attendu : ${row.expected_result}` : "Confirmer le responsable et replanifier avec justification.", owner: row.owner_name || "Non renseigné", due });
   }
   for (const row of deliverables) {
     const due = row.replanned_date || row.planned_date;
-    if (projectIds.has(row.project_id) && !row.archived_at && !row.actual_delivery_date && !row.accepted_date && !closedStatuses.has(row.status) && !["accepted", "delivered"].includes(row.status) && due && due < date) result.push({ id: `deliverable-${row.id}`, projectId: row.project_id, severity: "Élevée", kind: "deliverable", title: row.name, message: "Livrable non livré après son échéance enregistrée.", action: "Enregistrer la preuve de livraison ou justifier la replanification.", owner: row.owner_name || "Non renseigné", due });
+    if (projectIds.has(row.project_id) && !row.archived_at && !row.actual_delivery_date && !row.accepted_date && !closedStatuses.has(row.status) && !["accepted", "delivered"].includes(row.status) && due && due < date) result.push({ id: `deliverable-${row.id}`, projectId: row.project_id, severity: "Élevée", kind: "deliverable", recordId: row.id, title: row.name, message: "Livrable non livré après son échéance enregistrée.", action: "Enregistrer la preuve de livraison ou justifier la replanification.", owner: row.owner_name || "Non renseigné", due });
   }
   return result;
 }

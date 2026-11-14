@@ -28,7 +28,7 @@ test('Home keeps its layout and uses only official welcome artwork and semantic 
   assert.match(home, /BrandWelcomeAccent/);
   assert.match(home, /title=\{copy\.sections\.history\.title\} headerTone="neutral"/);
   assert.match(home, /title=\{copy\.sections\.resume\.title\} headerTone="primary"/);
-  assert.match(home, /item.severity === "danger"/);
+  assert.match(home, /item.tone === "critical"/);
   const brand = read('src/components/branding/BrandWelcomeAccent.tsx');
   assert.match(brand, /\/brand\/p6one-saas\/wallpaper-light.png/);
   assert.match(brand, /\/brand\/p6one-saas\/wallpaper-dark.png/);

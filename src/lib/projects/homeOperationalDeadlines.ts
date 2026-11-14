@@ -1,6 +1,7 @@
 import {dateDay} from '../business/calendar.ts';
 import {commerceRecordId,commerceOpportunityHref} from '../business/commerceContinuity.ts';
 import {commercialOutcome} from '../business/commerceMetrics.ts';
+import type {GoldenAlert} from './goldenModel.ts';
 import {projectRecordSelectionQuery} from './planningWorkspaceNavigation.ts';
 
 export type HomeDeadlineModule='commerce'|'projects';
@@ -50,4 +51,14 @@ export function homeMilestoneHref(orgId:string,project:unknown,milestone:unknown
  if(!orgId||!projectId||!recordId)return null;
  const query=projectRecordSelectionQuery(new URLSearchParams({projectId}),recordId);
  return '/'+encodeURIComponent(orgId)+'/projects/timeline?'+query;
+}
+
+export function homeQualityAlertHref(orgId:string,alert:Pick<GoldenAlert,'projectId'|'recordId'|'kind'>){
+ const projectId=commerceRecordId(alert.projectId),recordId=commerceRecordId(alert.recordId);
+ if(!orgId||!projectId||!recordId)return null;
+ const tenant='/'+encodeURIComponent(orgId);
+ if(alert.kind==='deliverable')return tenant+'/qualite/livrables?'+new URLSearchParams({projectId});
+ if(alert.kind==='risk')return tenant+'/qualite/risques?'+new URLSearchParams({view:'pilotage',projectId,riskRecord:recordId});
+ const query=new URLSearchParams({view:'quality',qualityTable:'project_actions',qualityRecord:recordId});
+ return tenant+'/projects/'+projectId+'?'+query;
 }

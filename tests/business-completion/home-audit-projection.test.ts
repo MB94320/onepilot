@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {homeMilestoneHref,homeOperationalDeadlines} from '../../src/lib/projects/homeOperationalDeadlines.ts';
+import {homeMilestoneHref,homeOperationalDeadlines,homeQualityAlertHref} from '../../src/lib/projects/homeOperationalDeadlines.ts';
 import {homeAuditTasks} from '../../src/lib/projects/homeAuditProjection.ts';
 test('Home shows accessible active audits without inventing a green or due date',()=>{
  const tasks=homeAuditTasks([{id:'a',project_id:'p',audit_number:'AUD1',status:'in_progress',assessment:{unanswered:171}}],new Set(['p']),true,'/tenant');
@@ -33,4 +33,13 @@ test('Home ranks exact authorized deadlines and excludes archived, won and inval
  assert.deepEqual(result.upcoming.map(row=>row.href),['/nexa/projects/'+project]);
  assert.equal(homeMilestoneHref('nexa',project,other),'/nexa/projects/timeline?projectId='+project+'&recordId='+other);
  assert.equal(homeMilestoneHref('nexa',project,'foreign'),null);
+});
+
+test('Home Quality alert destinations stay within their source project and require canonical identifiers',()=>{
+ const projectId='20000000-0000-4000-8000-000000000001';
+ const recordId='20000000-0000-4000-8000-000000000002';
+ assert.equal(homeQualityAlertHref('nexa',{kind:'risk',projectId,recordId}),'/nexa/qualite/risques?view=pilotage&projectId='+projectId+'&riskRecord='+recordId);
+ assert.equal(homeQualityAlertHref('nexa',{kind:'action',projectId,recordId}),'/nexa/projects/'+projectId+'?view=quality&qualityTable=project_actions&qualityRecord='+recordId);
+ assert.equal(homeQualityAlertHref('nexa',{kind:'deliverable',projectId,recordId}),'/nexa/qualite/livrables?projectId='+projectId);
+ assert.equal(homeQualityAlertHref('nexa',{kind:'risk',projectId,recordId:'unexpected'}),null);
 });
