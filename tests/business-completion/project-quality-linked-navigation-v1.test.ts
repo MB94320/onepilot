@@ -41,9 +41,10 @@ test('a risk opens only inside the selected risk register and closes when leavin
 test('Project resolves the URL selection from the authorized canonical read and fails closed',()=>{
  const page=readFileSync(new URL('../../src/components/projects/ProjectDetailPage.tsx',import.meta.url),'utf8');
  assert.match(page,/const qualityRows=context\.qualityTable==='project_nonconformities'\?data\.nonconformities:[\s\S]*?data\.actions:\[\]/);
- assert.match(page,/projectQualityDetailSelection<AnyRow>\(context,qualityRows,riskRegisterRows\)/);
+ assert.match(page,/const qualityContext=projectDeliverableRequested\?\{\.\.\.context,qualityRecord:''\}:context/);
+ assert.match(page,/projectQualityDetailSelection<AnyRow>\(qualityContext,qualityRows,riskRegisterRows\)/);
  assert.match(page,/const setTab=\(view:TabKey\)=>replaceContext\(projectDetailViewUpdate\(view\)\)/);
- assert.match(page,/replaceContext\(\{view:'quality',qualityTable:table,qualityRecord:String\(row\.id\),qualityAction:''\}\)/);
+ assert.match(page,/replaceContext\(\{view:'quality',qualityTable:table,qualityRecord:String\(row\.id\),qualityAction:'',projectDeliverable:''\}\)/);
  assert.match(page,/selectedActionId=\{context\.qualityAction\}/);
  assert.match(page,/Objet Qualité non accessible/);
  assert.doesNotMatch(page,/setQualityViewing/);

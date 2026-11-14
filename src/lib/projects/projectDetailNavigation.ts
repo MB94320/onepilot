@@ -50,6 +50,24 @@ export function projectPlanningDeliverableHref(orgId:string,row:ProjectPlanningD
  return `/${encodeURIComponent(orgId)}/qualite/livrables?${query}`;
 }
 
+export function readProjectDeliverableSelection(search:SearchContext){
+ const values=search.getAll('projectDeliverable');
+ return {requested:values.length>0,id:values.length===1?projectPlanningTaskId(values[0]):null};
+}
+
+export function resolveProjectDeliverable<T extends ProjectPlanningDeliverable>(organizationId:string,projectId:string,recordId:string|null,rows:readonly T[]){
+ const project=projectPlanningTaskId(projectId);
+ if(!organizationId||!project||!recordId)return null;
+ const found=rows.filter(row=>row.organization_id===organizationId&&projectPlanningTaskId(row.project_id)===project&&projectPlanningTaskId(row.id)===recordId&&!row.archived_at);
+ return found.length===1?found[0]:null;
+}
+
+export function projectDeliverableQualityHref(orgId:string,row:ProjectPlanningDeliverable){
+ const projectId=projectPlanningTaskId(row.project_id),recordId=projectPlanningTaskId(row.id);
+ if(!orgId||!projectId||!recordId||row.archived_at)return null;
+ return `/${encodeURIComponent(orgId)}/qualite/livrables?${new URLSearchParams({view:'pilotage',projectId,recordId})}`;
+}
+
 export function readProjectPlanningMilestone(search:SearchContext){
  const values=search.getAll('planningMilestone');
  return {requested:values.length>0,id:values.length===1?projectPlanningTaskId(values[0]):null};
@@ -111,7 +129,7 @@ export function readProjectDetailContext(search:Pick<URLSearchParams,'get'|'getA
 }
 
 export function projectDetailViewUpdate(view:ProjectDetailView):Record<string,string>{
- return {view,...(view==='quality'?{}:clearProjectQualitySelection),...(view==='planning'||view==='architecture'?{}:{planningTask:''}),...(view==='planning'?{}:{planningMilestone:''})};
+ return {view,...(view==='quality'?{}:clearProjectQualitySelection),...(view==='planning'||view==='architecture'?{}:{planningTask:''}),...(view==='planning'?{}:{planningMilestone:''}),...(view==='quality'?{}:{projectDeliverable:''})};
 }
 
 /** A project risk cursor can only reopen a row in the same displayed risk register. */

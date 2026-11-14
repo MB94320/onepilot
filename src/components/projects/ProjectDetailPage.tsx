@@ -35,9 +35,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
-import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref,readProjectPlanningMilestone,projectMilestoneDeliverables,projectMilestoneDeliverableHref} from '@/lib/projects/projectDetailNavigation';
+import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref,readProjectPlanningMilestone,projectMilestoneDeliverables,projectMilestoneDeliverableHref,readProjectDeliverableSelection,resolveProjectDeliverable,projectDeliverableQualityHref} from '@/lib/projects/projectDetailNavigation';
 import {ProjectTimelineMilestoneDrawer} from './ProjectTimelineMilestoneDrawer';
 import {ProjectExecutionDeliveryMetrics} from './ProjectExecutionDeliveryMetrics';
+import {ProjectDeliverableReadDrawer} from './ProjectDeliverableReadDrawer';
 import {qualityRiskActions} from '@/lib/projects/qualityRiskNavigation';
 import {projectRiskMatchesMatrixCell,type ProjectRiskMatrixCell} from '@/lib/projects/projectRiskMatrixSelection';
 import {projectPortfolioHref} from '@/lib/projects/projectPortfolioNavigation';
@@ -1000,7 +1001,7 @@ export default function ProjectDetailPage({
   const data = query.data;
   const project = data.project;
   const portfolioHref=projectPortfolioHref(orgId,id,searchParams);
-  const openQualityRecord=(table:QualityRecordTable,row:AnyRow)=>replaceContext({view:'quality',qualityTable:table,qualityRecord:String(row.id),qualityAction:''});
+  const openQualityRecord=(table:QualityRecordTable,row:AnyRow)=>replaceContext({view:'quality',qualityTable:table,qualityRecord:String(row.id),qualityAction:'',projectDeliverable:''});
   const closeQualityRecord=()=>replaceContext(clearProjectQualitySelection);
   const setQualityAction=(qualityAction:string)=>replaceContext({qualityAction});
   const projectDocumentsHref = active?.id === data.organization.id
@@ -1078,11 +1079,22 @@ export default function ProjectDetailPage({
   const closePlanningMilestone=()=>replaceContext({planningMilestone:''});
   const milestoneDeliverables=planningMilestone&&canReadPlanningDeliverables?projectMilestoneDeliverables(data.organization.id,id,String(planningMilestone.id),data.deliverables):[];
   const scopedDeliverables = data.deliverables.filter(matchesScope);
+  const deliverableSelection=readProjectDeliverableSelection(searchParams);
+  const projectDeliverableRequested=tab==='quality'&&deliverableSelection.requested;
+  const projectDeliverable=projectDeliverableRequested?resolveProjectDeliverable<AnyRow>(data.organization.id,id,deliverableSelection.id,scopedDeliverables):null;
+  const closeProjectDeliverable=()=>replaceContext({projectDeliverable:''});
+  const openProjectDeliverable=(row:AnyRow)=>{
+    const recordId=projectPlanningTaskId(row.id);
+    if(!recordId||!resolveProjectDeliverable<AnyRow>(data.organization.id,id,recordId,scopedDeliverables))return false as const;
+    replaceContext({view:'quality',...clearProjectQualitySelection,projectDeliverable:recordId});
+  };
+  const qualityDeliverableHref=projectDeliverable&&canReadPlanningDeliverables?projectDeliverableQualityHref(orgId,projectDeliverable):null;
   const scopedRisks = data.risks.filter(matchesScope);
   const riskCell=context.riskMatrixCell;
   const riskRegisterRows=riskCell?scopedRisks.filter((row:AnyRow)=>projectRiskMatchesMatrixCell(row,riskCell)):scopedRisks;
   const qualityRows=context.qualityTable==='project_nonconformities'?data.nonconformities:context.qualityTable==='project_actions'?data.actions:[];
-  const {requested:qualityRecordRequested,row:qualityViewing}=projectQualityDetailSelection<AnyRow>(context,qualityRows,riskRegisterRows);
+  const qualityContext=projectDeliverableRequested?{...context,qualityRecord:''}:context;
+  const {requested:qualityRecordRequested,row:qualityViewing}=projectQualityDetailSelection<AnyRow>(qualityContext,qualityRows,riskRegisterRows);
   const clearRiskCell=()=>replaceContext({riskExposure:'',riskCell:''});
   function selectRiskCell(cell:ProjectRiskMatrixCell){
     replaceContext({view:'quality',riskExposure:cell.exposure,riskCell:`${cell.probability}-${cell.impact}`});
@@ -1332,7 +1344,7 @@ export default function ProjectDetailPage({
     }
     void query.refetch();
   }
-  const hasOpenForm = skillsEditing || qualityRecordRequested || planningTaskRequested || planningMilestoneRequested || Boolean(canManage && (
+  const hasOpenForm = skillsEditing || qualityRecordRequested || projectDeliverableRequested || planningTaskRequested || planningMilestoneRequested || Boolean(canManage && (
     entityEditing || satisfactionEditing || taskEditing || (tab === "quality" && deliverableCreating)
   ));
   return (
@@ -1408,6 +1420,13 @@ export default function ProjectDetailPage({
           </ProjectTimelineMilestoneDrawer>:<P6Drawer title={english?'Milestone details':'Détail du jalon'} onClose={closePlanningMilestone}>
             <P6EmptyState title={english?'Milestone unavailable':'Jalon indisponible'} description={english?'The requested milestone is unavailable in the current project scope.':'Le jalon demandé est indisponible dans le périmètre actuel du projet.'} action={<P6Button onClick={closePlanningMilestone}>{english?'Back to planning':'Revenir au planning'}</P6Button>}/>
           </P6Drawer>)}
+          {projectDeliverableRequested&&!entityEditing&&!deliverableCreating&&(projectDeliverable
+            ?<ProjectDeliverableReadDrawer row={projectDeliverable} onClose={closeProjectDeliverable} qualityHref={qualityDeliverableHref}
+              onEdit={canManage?()=>setEntityEditing({table:'project_deliverables',row:projectDeliverable}):undefined}/>
+            :<P6Drawer title={english?'Deliverable details':'Fiche livrable'} onClose={closeProjectDeliverable}>
+              <P6EmptyState title={english?'Deliverable unavailable':'Livrable indisponible'} description={english?'The requested deliverable is unavailable in the current project scope.':'Le livrable demandé est indisponible dans le périmètre actuel du projet.'}
+                action={<P6Button onClick={closeProjectDeliverable}>{english?'Back to deliverables':'Retour aux livrables'}</P6Button>}/>
+            </P6Drawer>)}
           {qualityViewing&&<CanonicalQualityRecordForm key={`view-${context.qualityTable}-${String(qualityViewing.id)}`} initialMode="view" table={context.qualityTable as QualityRecordTable} row={qualityViewing} orgId={orgId} projectId={id} selectedActionId={context.qualityAction} onSelectedActionIdChange={setQualityAction} onClose={closeQualityRecord} onSaved={()=>void query.refetch()}/>}
           {qualityRecordRequested&&!qualityViewing&&<P6EmptyState title={english?'Quality record unavailable':'Objet Qualité non accessible'} description={english?'The requested record is unavailable in the current Project and Quality scope.':'La fiche demandée est indisponible dans le périmètre Projet et Qualité courant.'} action={<P6Button onClick={closeQualityRecord}>{english?'Back to the Quality register':'Retour au registre Qualité'}</P6Button>}/>}
           {canManage && entityEditing && (isQualityRecordTable(entityEditing.table) ? <CanonicalQualityRecordForm key={String(entityEditing.row.id??entityEditing.table)} table={entityEditing.table} row={entityEditing.row} orgId={orgId} projectId={id} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} /> : <ProjectEntityForm table={entityEditing.table} row={entityEditing.row} organizationId={data.organization.id} projectId={id} canSave={canManage} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} />)}
@@ -2025,6 +2044,7 @@ export default function ProjectDetailPage({
             />
             <ProjectTable
               title="Livrables et critères d’acceptation"
+              onView={openProjectDeliverable}
               right={canManage?<P6Button onClick={()=>setDeliverableCreating(true)}>Créer un livrable</P6Button>:undefined}
               onEdit={canManage ? row=>setEntityEditing({table:"project_deliverables",row}) : undefined}
               onArchive={canArchive ? row=>void archiveEntity("project_deliverables",row,true) : undefined}
