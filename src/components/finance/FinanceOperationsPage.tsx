@@ -38,7 +38,7 @@ import {getFinanceBillingCopy} from '@/components/finance/financeBillingCopy';
 import {financeCashCopy,getFinanceCollectionsCopy} from '@/components/finance/financeCollectionsCopy';
 import {pilotageReportFinanceReturnHref} from '@/lib/pilotage/reportFinanceSources';
 import {pilotageProjectRegisterHref} from '@/lib/pilotage/projectScope';
-import {financeBillingCollectionsRecordHref,financeCollectionsBillingRecordHref,financeProjectCollectionsBillingReturnHref,financeProjectCollectionsFromBillingHref,financeReceivableAlertHref} from '@/lib/finance/billingCollectionsNavigation';
+import {financeBillingCollectionsRecordHref,financeCollectionsBillingRecordHref,financeProjectCollectionsBillingReturnHref,financeProjectCollectionsFromBillingHref,financeProjectScopeTransition,financeReceivableAlertHref} from '@/lib/finance/billingCollectionsNavigation';
 import {financeValuationProjectHref} from '@/lib/finance/valuationProjectNavigation';
 import {financeValuationCopy} from '@/components/finance/financeValuationCopy';
 import {financeMeasuredDraftPatch,financeMeasuredDraftValue} from '@/lib/finance/financePeriodMeasuredPatch';
@@ -97,7 +97,7 @@ type ExpenseDraft = { id?: string; billable_to_client: boolean } & Record<
 >;
 const emptyProjects: FinanceProject[] = [];
 type Tab = "pilotage" | "analyses" | "alerts";
-const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_search:"",finance_alert:"",finance_status:"",finance_record:"",finance_cash_check:"",finance_report_origin:"",finance_report_project:"",finance_billing_period:"",finance_billing_filters:""};
+const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_search:"",finance_alert:"",finance_status:"",finance_record:"",finance_cash_check:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""};
 const collectionAlerts = ['outstanding','overdue','undated','followup','promise','reconcile'] as const;
 export type FinanceOperationsMode = FinanceAuthorityScope;
 type ExpenseLine = { editorKey: string; id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
@@ -244,7 +244,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const requestedProject = readFinanceProjectScope(searchParams);
   const requestedInvoice = collectionMode||mode==='cash'||mode==='billing'||mode==='margins' ? readFinanceInvoiceScope(searchParams) : null;
   const projectFilter = requestedProject?.id ?? "";
-  const setProjectFilter = (finance_project:string) => setWorkspace({finance_project,finance_billing_period:"",finance_billing_filters:""});
+  const setProjectFilter = (finance_project:string) => setWorkspace(financeProjectScopeTransition(finance_project));
   const {active, allowedModules} = useP6Tenant();
   const yearFilter = /^\d{4}$/.test(workspace.finance_year) ? workspace.finance_year : "";
   const [localStatusFilter, setLocalStatusFilter] = useState("");
@@ -450,7 +450,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const monthly = financeSummary.months.map(row => ({...row, month: localizedRegister?collectionMonth(row.key+"-01"):month(row.key + "-01")}));
   const filtersActive = Boolean(search || requestedInvoice || projectFilter || yearFilter || statusFilter || Object.values(columnFilters).some((values) => values.length));
 
-  function resetFilters() { setLocalSearch(""); setLocalStatusFilter(""); setWorkspace({finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_report_origin:"",finance_report_project:"",finance_billing_period:"",finance_billing_filters:""}); setColumnFilters({}); }
+  function resetFilters() { setLocalSearch(""); setLocalStatusFilter(""); setWorkspace({finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""}); setColumnFilters({}); }
   function editFinance(row?: FinancialPeriod) {
     if(!canWrite)return;
     const project = row ? projectMap.get(row.project_id) : focusedProject ?? projects[0];
@@ -807,7 +807,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   }}>
     {requestedInvoice && <P6CoverageNotice title={collectionMode?collectionsCopy.invoiceScope.title:collectionsCopy.periodSource.title}
       tone={scopedSourceRows.length?'info':'warning'}
-      action={<P6Button onClick={() => setWorkspace({finance_period:"",finance_invoice:"",finance_record:"",finance_report_origin:"",finance_report_project:"",finance_billing_period:"",finance_billing_filters:""})}>{collectionsCopy.invoiceScope.clear}</P6Button>}>
+      action={<P6Button onClick={() => setWorkspace({finance_period:"",finance_invoice:"",finance_record:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""})}>{collectionsCopy.invoiceScope.clear}</P6Button>}>
       {!scopedSourceRows.length?collectionsCopy.periodSource.unavailable:collectionMode?collectionsCopy.invoiceScope.description:collectionsCopy.periodSource.description}
     </P6CoverageNotice>}
     {recordUnavailable&&<P6CoverageNotice title={collectionsCopy.recordUnavailable.title} tone="warning"

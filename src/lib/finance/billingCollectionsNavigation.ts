@@ -4,6 +4,17 @@ import {readFinanceReceivableAlert} from './receivableReconciliation.ts';
 const billingFilterParameter='finance_billing_filters';
 const billingTextFilters=['finance_search','finance_status'] as const;
 
+/** Changing the Finance project exits every exact row/origin context while
+ * retaining independent register filters such as year, status and alert. */
+export function financeProjectScopeTransition(projectId:string){
+ const normalized=projectId===''?'':readFinanceProjectScope(new URLSearchParams({finance_project:projectId}))?.id??'';
+ return {
+  finance_project:normalized,finance_invoice:'',finance_period:'',finance_record:'',finance_origin:'',
+  finance_report_origin:'',finance_report_project:'',finance_report_filters:'',
+  finance_billing_period:'',finance_billing_filters:'',
+ } as const;
+}
+
 function preserveBillingFilters(target:URLSearchParams,source:Pick<URLSearchParams,'getAll'>|undefined){
  if(!source)return;
  for(const key of billingTextFilters){
