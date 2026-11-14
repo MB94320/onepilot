@@ -29,3 +29,22 @@ test('invalid oversized record context fails closed and the active page derives 
  assert.match(page,/L’objet demandé n’est pas accessible dans le périmètre Projet filtré/);
  assert.doesNotMatch(page,/const \[selected, setSelected\] = useState/);
 });
+
+test('the active Timeline opens the exact visible milestone and uses the same filtered URL selection after F5',()=>{
+ const route=readFileSync(new URL('../../src/app/[orgId]/(protected)/projects/timeline/page.tsx',import.meta.url),'utf8');
+ const board=readFileSync(new URL('../../src/components/projects/ProjectTimelineBoard.tsx',import.meta.url),'utf8');
+ const drawer=readFileSync(new URL('../../src/components/projects/ProjectTimelineMilestoneDrawer.tsx',import.meta.url),'utf8');
+ const page=readFileSync(new URL('../../src/components/projects/ProjectManagementPage.tsx',import.meta.url),'utf8');
+ assert.match(route,/mode="timeline"/);
+ assert.match(board,/milestones\.filter\(\(row\) => !row\.archived_at\)/);
+ assert.match(board,/milestonesByProject\.get\(String\(project\.id\)\)/);
+ assert.match(board,/aria-label=\{`\$\{english\?'Open milestone':'Ouvrir le jalon'\}[^`]*`\} onClick=\{\(\)=>onOpenMilestone\(nextMilestone\)\}/);
+ assert.match(page,/<ProjectTimelineBoard\s+projects=\{projectScope\}\s+milestones=\{rows\}\s+onOpenMilestone=\{openRow\}/);
+ assert.match(page,/selected && \(mode==='timeline'\?<ProjectTimelineMilestoneDrawer row=\{selected\} onClose=\{\(\)=>setSelected\(null\)\} onEdit=\{canManage\?/);
+ assert.match(drawer,/label:copy\.planned,value:timelineDate\(row\.planned_date,english\)/);
+ assert.match(drawer,/label:copy\.actual,value:timelineDate\(row\.actual_date,english\)/);
+ const filters=new URLSearchParams('view=pilotage&projectId=atlas&status=active');
+ const deepLink=new URLSearchParams(projectRecordSelectionQuery(filters,'milestone-atlas'));
+ assert.equal(readProjectRecordSelection(deepLink),'milestone-atlas');
+ assert.equal(projectRecordSelectionQuery(deepLink,''),filters.toString());
+});

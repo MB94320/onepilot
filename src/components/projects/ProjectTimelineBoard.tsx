@@ -8,38 +8,43 @@ import { AlertTriangle, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, D
 import { P6RecordStatusBadge } from "@/components/p6/P6BusinessBadge";
 import { P6Button, P6EntityCard, P6SemanticBadge, P6EmptyState } from "@/components/p6/P6Primitives";
 import { P6FullscreenSurface } from "@/components/p6/P6FullscreenSurface";
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import { ProgressCell } from "@/components/golden/GoldenCells";
 import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
 import { formatP6Date } from "@/lib/p6-ui/formatters";
 
 type TimelineRow = Record<string, unknown>;
 
-function date(value: unknown) {
+export function timelineDate(value: unknown, english=false) {
   const supported = typeof value === "string" || typeof value === "number" || value instanceof Date
     ? value
     : null;
-  return formatP6Date(supported, { fallback: "À définir" });
+  return formatP6Date(supported, { locale:english?'en':'fr', fallback:english?'Not set':'À définir' });
 }
 
-function text(value: unknown, fallback: string) {
+export function timelineText(value: unknown, fallback: string) {
   return typeof value === "string" && value.trim() ? value : fallback;
 }
 
-function status(value: unknown) {
-  const key = String(value || "planned").toLowerCase();
-  return ({ planned: "Ouvert", open: "Ouvert", active: "En cours", in_progress: "En cours", completed: "Clos", closed: "Clos", blocked: "Bloqué", cancelled: "Annulé", on_hold: "En attente" } as Record<string, string>)[key] || "Ouvert";
+export function timelineStatus(value: unknown, english=false) {
+  const key = String(value??'').toLowerCase();
+  const labels:Record<string,string>=english
+    ?{planned:'Planned',open:'Open',active:'In progress',in_progress:'In progress',completed:'Completed',closed:'Closed',blocked:'Blocked',cancelled:'Cancelled',on_hold:'On hold',archived:'Archived'}
+    :{planned:'Planifié',open:'Ouvert',active:'En cours',in_progress:'En cours',completed:'Terminé',closed:'Clos',blocked:'Bloqué',cancelled:'Annulé',on_hold:'En attente',archived:'Archivé'};
+  return labels[key]??(english?'Not provided':'Non renseigné');
 }
 
-function statusTone(value: unknown) {
+export function timelineStatusTone(value: unknown) {
   const key = String(value || "planned").toLowerCase();
   if (["completed", "closed"].includes(key)) return "completed";
   if (["active", "in_progress", "on_hold"].includes(key)) return "in_progress";
   if (key === "blocked") return "blocked";
-  if (key === "cancelled") return "archived";
+  if (["cancelled","archived"].includes(key)) return "archived";
   return "planned";
 }
 
-export default function ProjectTimelineBoard({ projects, milestones, onOpenProject }: { projects: TimelineRow[]; milestones: TimelineRow[]; onOpenProject?: (project: TimelineRow) => void }) {
+export default function ProjectTimelineBoard({ projects, milestones, onOpenProject, onOpenMilestone }: { projects: TimelineRow[]; milestones: TimelineRow[]; onOpenProject?: (project: TimelineRow) => void; onOpenMilestone?: (milestone: TimelineRow) => void }) {
+  const english=useP6SelectorLanguage()==='EN';
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const captureRef = useRef<HTMLElement | null>(null);
   const rows = useMemo(() => projects.slice().sort((a, b) => String(a.end_date || "9999-12-31").localeCompare(String(b.end_date || "9999-12-31")) || String(a.code || "").localeCompare(String(b.code || ""), "fr", { numeric: true })), [projects]);
@@ -72,9 +77,11 @@ export default function ProjectTimelineBoard({ projects, milestones, onOpenProje
           const nextMilestone=projectMilestones.find(row=>!row.actual_date)||projectMilestones[0];
           const late=project.end_date&&new Date(String(project.end_date)+"T12:00:00")<new Date()&&Number(project.progress_percent||0)<100;
           return <div key={String(project.id??index)} data-p6-timeline-card data-position={above?'above':'below'} className="absolute flex flex-col" style={{left:80+index*300,top:above?12:292,width:280,height:228,justifyContent:above?'flex-end':'flex-start'}}>
-            <P6EntityCard density="compact" title={text(project.name,"Projet sans nom")} reference={text(project.code,"Sans référence")} description={text(project.client_name,"Client non renseigné")} onView={onOpenProject?()=>onOpenProject(project):undefined} badges={<><P6RecordStatusBadge status={statusTone(project.status)} label={status(project.status)} /><P6SemanticBadge tone={late?"danger":"neutral"} label={late?"En retard":date(project.end_date)} /></>}>
+            <P6EntityCard density="compact" title={timelineText(project.name,english?'Unnamed project':'Projet sans nom')} reference={timelineText(project.code,english?'No reference':'Sans référence')} description={timelineText(project.client_name,english?'Client not provided':'Client non renseigné')} onView={onOpenProject?()=>onOpenProject(project):undefined} badges={<><P6RecordStatusBadge status={timelineStatusTone(project.status)} label={timelineStatus(project.status,english)} /><P6SemanticBadge tone={late?"danger":"neutral"} label={late?(english?'Late':'En retard'):timelineDate(project.end_date,english)} /></>}>
               <ProgressCell value={Number(project.progress_percent||0)} />
-              <p className="mt-2 truncate text-xs text-slate-500 dark:text-slate-400" title={nextMilestone?text(nextMilestone.code,"Jalon")+" · "+date(nextMilestone.forecast_date||nextMilestone.planned_date):undefined}>{nextMilestone?"Jalon : "+date(nextMilestone.forecast_date||nextMilestone.planned_date):"Fin : "+date(project.end_date)}</p>
+              {nextMilestone&&typeof nextMilestone.id==='string'&&nextMilestone.id&&onOpenMilestone
+                ?<P6Button variant="ghost" className="mt-1 max-w-full" aria-label={`${english?'Open milestone':'Ouvrir le jalon'} · ${timelineText(nextMilestone.name,timelineText(nextMilestone.code,english?'Milestone':'Jalon'))}`} onClick={()=>onOpenMilestone(nextMilestone)}><span className="truncate">{english?'Milestone':'Jalon'} · {timelineDate(nextMilestone.forecast_date||nextMilestone.planned_date,english)}</span></P6Button>
+                :<p className="mt-2 truncate text-xs text-slate-500 dark:text-slate-400">{nextMilestone?`${english?'Milestone':'Jalon'} · ${timelineDate(nextMilestone.forecast_date||nextMilestone.planned_date,english)}`:`${english?'End':'Fin'} · ${timelineDate(project.end_date,english)}`}</p>}
             </P6EntityCard>
             <span aria-hidden className={"absolute left-1/2 w-px -translate-x-1/2 "+(late?"bg-rose-400":"bg-indigo-300")} style={above?{top:228,height:20}:{top:-32,height:32}} />
             <span aria-hidden className={"absolute left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 "+(late?"bg-rose-400":"bg-indigo-400")} style={{top:above?242:-38}} />

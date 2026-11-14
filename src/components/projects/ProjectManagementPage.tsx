@@ -92,6 +92,7 @@ import ProjectGanttBoard from "@/components/projects/ProjectGanttBoard";
 import ProjectPertGroup from "@/components/projects/ProjectPertGroup";
 import ProjectTaskEditDrawer from "@/components/projects/ProjectTaskEditDrawer";
 import ProjectTimelineBoard from "@/components/projects/ProjectTimelineBoard";
+import {ProjectTimelineMilestoneDrawer} from "@/components/projects/ProjectTimelineMilestoneDrawer";
 import ProjectWbsBoard from "@/components/projects/ProjectWbsBoard";
 import {
   ProjectAlertsPanel,
@@ -3200,6 +3201,7 @@ export default function ProjectManagementPage({
               <ProjectTimelineBoard
                 projects={projectScope}
                 milestones={rows}
+                onOpenMilestone={openRow}
                 onOpenProject={(row) =>
                   router.push(
                     `/${encodeURIComponent(orgId)}/projects/${row.id}`,
@@ -3377,7 +3379,7 @@ export default function ProjectManagementPage({
           <P6Button variant="secondary" onClick={()=>setSelected(null)}>Fermer ce contexte</P6Button>
         </GoldenPanel>
       )}
-      {selected && (
+      {selected && (mode==='timeline'?<ProjectTimelineMilestoneDrawer row={selected} onClose={()=>setSelected(null)} onEdit={canManage?()=>{setEditing(selected);setSelected(null);}:undefined}/>:
         <Drawer
           mode={mode}
           row={selected}
