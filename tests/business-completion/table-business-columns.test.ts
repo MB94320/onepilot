@@ -1,6 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+import {qualityDeliverablesCopy,qualityDeliverableStatusLabel} from '../../src/components/quality/qualityDeliverablesCopy.ts';
+import {formatP6Date} from '../../src/lib/p6-ui/formatters.ts';
+import {operationalStatusEntry} from '../../src/lib/business/taxonomies.ts';
 import {renderTable,type TableActions} from '../golden-ui-convergence/render-data-table.ts';
 const source=(file:string)=>readFileSync(new URL(`../../${file}`,import.meta.url),'utf8');
 
@@ -28,10 +32,27 @@ test('Project summaries and action projections no longer concatenate identity an
 });
 test('existing Quality and Commerce registries retain separate reference and title accessors',()=>{
  const quality=source('src/components/platform/OperationalModulePage.tsx');
- for(const label of ['N° risque','N° non-conformité','N° livrable','N° audit'])assert.ok(quality.includes(`label: "${label}"`));
+ for(const label of ['N° risque','N° non-conformité','N° audit'])assert.ok(quality.includes(`label: "${label}"`));
  assert.match(quality,/key: "title", label: "Risque", value: \(row\) => row.title/);
  assert.match(quality,/key: "title", label: "Non-conformité", value: \(row\) => row.title/);
- assert.match(quality,/key: "name", label: "Livrable", value: \(row\) => row.name/);
+ const parsed=ts.createSourceFile('OperationalModulePage.tsx',quality,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const columnsFor=parsed.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='columnsFor');
+ assert.ok(columnsFor);
+ const compiled=ts.transpileModule(columnsFor.getText(parsed),{compilerOptions:{jsx:ts.JsxEmit.React}}).outputText;
+ const columns=new Function('qualityDeliverablesCopy','qualityDeliverableStatusLabel','formatP6Date','operationalStatusEntry',
+  'configs',compiled+'; return columnsFor;')(qualityDeliverablesCopy,qualityDeliverableStatusLabel,formatP6Date,operationalStatusEntry,
+  {deliverables:{table:'project_deliverables'}}) as (mode:'deliverables',english:boolean)=>{key:string;label:string;raw:(row:unknown)=>unknown;value:(row:unknown)=>unknown}[];
+ const deliverable={code:'AST-LIV-005',name:'Dossier de conception détaillée'};
+ for(const english of [false,true]){
+  const fields=columns('deliverables',english);
+  const reference=fields.find(column=>column.key==='code'),title=fields.find(column=>column.key==='name');
+  assert.equal(reference?.label,english?'Deliverable no.':'N° livrable');
+  assert.equal(title?.label,english?'Deliverable':'Livrable');
+  assert.equal(reference?.raw(deliverable),deliverable.code);
+  assert.equal(reference?.value(deliverable),deliverable.code);
+  assert.equal(title?.raw(deliverable),deliverable.name);
+  assert.equal(title?.value(deliverable),deliverable.name);
+ }
  const commerce=source('src/components/commerce/CommerceEntityPage.tsx');
  for(const field of ['number','title','owner','date'])assert.ok(commerce.includes(`column("${field}"`));
  const requirements=source('src/components/projects/ProjectRequirementsPanel.tsx');

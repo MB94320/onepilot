@@ -107,7 +107,18 @@ test('an unreadable actions source is not a verified empty risk action register'
  assert.deepEqual(await readQualityRiskActions(async()=>[action]),{actions:[action],available:true});
  assert.deepEqual(await readQualityRiskActions(async()=>{throw Error('source unavailable');}),{actions:[],available:false});
  const page=readFileSync('src/components/platform/OperationalModulePage.tsx','utf8');
- assert.match(page,/mode==='risks'&&!query.data.actionsAvailable\?\(english\?'Unavailable':'Indisponible'\):scopedActions.filter/);
+ const summary=page.split('\n').find(line=>line.includes('Actions du périmètre en retard'));
+ assert.ok(summary);
+ const marker=',value:';
+ const value=summary.slice(summary.indexOf(marker)+marker.length,summary.lastIndexOf('},'));
+ const compiled=ts.transpileModule('function actionCount(){return '+value+';}',{}).outputText;
+ const render=new Function('mode','query','deliveryCopy','english','scopedActions','qualityActionIsOpen','qualityActionDueDate',compiled+'; return actionCount();');
+ const count=(available:boolean,english:boolean,actions:unknown[])=>render('risks',{data:{actionsAvailable:available}},null,english,actions,
+  (row:{status:string})=>row.status==='open',(row:{due:string})=>row.due);
+ assert.equal(count(false,false,[]),'Indisponible');
+ assert.equal(count(false,true,[]),'Unavailable');
+ assert.equal(count(true,true,[]),0);
+ assert.equal(count(true,true,[{status:'open',due:'2000-01-01'},{status:'closed',due:'2000-01-01'}]),1);
  assert.match(page,/mode==='risks'&&tab==='actions'&&!query.data.actionsAvailable&&<P6CoverageNotice/);
  assert.match(page,/mode==='risks'&&tab==='actions'&&query.data.actionsAvailable&&<P6DataTable/);
 });

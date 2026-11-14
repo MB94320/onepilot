@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {documentCatalogueScopeDefaults,documentCatalogueWorkspaceDefaults} from '../../src/lib/business/documentReferences.ts';
+import {qualityDeliverableStatusMatches} from '../../src/components/quality/qualityDeliverablesCopy.ts';
 import {readWorkspaceQuery,mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 test('Quality page view and scope survive URL reconstruction without local authority or object mutation',()=>{
  const defaults={view:'summary',search:'',project:'',status:''},aliases={search:'q',project:'projectId'};
@@ -12,6 +13,19 @@ test('Quality page view and scope survive URL reconstruction without local autho
  const reset=new URLSearchParams(mergeWorkspaceQuery(next,defaults,{search:'',project:'',status:''},aliases));assert.equal(reset.get('view'),'matrix');assert.equal(reset.get('q'),null);
  assert.equal(mergeWorkspaceQuery(reset,defaults,{unknown:'ignored'} as never,aliases),reset.toString());
 });
+test('the Deliverables URL keeps its original status, search and project across a locale change',()=>{
+ const defaults={view:'summary',search:'',project:'',status:''},aliases={search:'q',project:'projectId'};
+ const authored=new URLSearchParams('view=pilotage&projectId=atlas&status=Planifi%C3%A9&q=2026-11-14');
+ const context=readWorkspaceQuery(new URLSearchParams(authored.toString()),defaults,aliases);
+ assert.deepEqual(context,{view:'pilotage',search:'2026-11-14',project:'atlas',status:'Planifié'});
+ assert.equal(qualityDeliverableStatusMatches('planned',context.status),true);
+ assert.equal(qualityDeliverableStatusMatches('completed',context.status),false);
+ const next=new URLSearchParams(mergeWorkspaceQuery(authored,defaults,{view:'charts'},aliases));
+ assert.equal(next.get('q'),context.search);
+ assert.equal(next.get('projectId'),context.project);
+ assert.equal(next.get('status'),context.status);
+});
+
 test('document view, category and owner remain separate, and an explicit all-project filter is not lost',()=>{
  const defaults={view:'summary',category:'',owner:'',status:''};
  assert.deepEqual(readWorkspaceQuery(new URLSearchParams('view=alerts&category=procedure&owner=QA&status=approved'),defaults),{view:'alerts',category:'procedure',owner:'QA',status:'approved'});
@@ -21,7 +35,9 @@ test('active page workspaces use URL context while Planning retains its acquired
  const operational=readFileSync('src/components/platform/OperationalModulePage.tsx','utf8'),documents=readFileSync('src/components/quality/QualityDocumentsWorkspace.tsx','utf8'),actions=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');
  assert.match(operational,/useWorkspaceQuery\(qualityContextDefaults,qualityContextAliases\)/);
  assert.match(operational,/isQuality\(mode\)\?updateContext/);
- assert.match(operational,/column.kind==='date'\?date\(String\(column.raw\(row\)\?\?''\)\)/);
+ assert.match(operational,/\[valueFor\(row,column\),column\.kind==='date'\?\(column\.displayValue\?\.\(row\)\?\?date\(String\(column\.raw\(row\)\?\?''\)\)\):''\]/);
+ assert.match(operational,/haystack\.includes\(search\.trim\(\)\.toLocaleLowerCase\(locale\)\)\) && \(!project \|\| row\.project_id === project\) && statusMatches/);
+ assert.match(operational,/deliveryCopy\?qualityDeliverableStatusMatches\(row.status,status\)/);
  assert.match(documents,/useWorkspaceQuery\(defaultContext\)/);
  assert.match(actions,/else updateActionContext\(\{view:next\}\)/);
  assert.match(actions,/if\(mode==='gantt'\)replacePlanningContext/);
