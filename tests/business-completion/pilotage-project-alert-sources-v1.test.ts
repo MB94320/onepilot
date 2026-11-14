@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {pilotageAlertSourceHref} from '../../src/lib/pilotage/alertSourceNavigation.ts';
+import {pilotageRegisterWorkspaceDefaults} from '../../src/lib/pilotage/registerContext.ts';
+import {readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
 const project='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
@@ -9,7 +11,8 @@ test('project alert drill-downs preserve the exact scope expected by each govern
  assert.equal(pilotageAlertSourceHref('Asteria Industries','risks',project),`/Asteria%20Industries/qualite/risques?projectId=${project}`);
  assert.equal(pilotageAlertSourceHref('asteria','deliverables',project),`/asteria/qualite/livrables?projectId=${project}`);
  assert.equal(pilotageAlertSourceHref('asteria','nonconformities',project),`/asteria/qualite/non-conformite?projectId=${project}`);
- assert.equal(pilotageAlertSourceHref('asteria','objectives',project),`/asteria/pilotage/objectifs?pilotage_project=${project}`);
+ assert.equal(pilotageAlertSourceHref('asteria','objectives',project),`/asteria/pilotage/objectifs?pilotage_project=${project}&pilotage_status=blocked`);
+ assert.equal(pilotageAlertSourceHref('asteria','objectives',null),'/asteria/pilotage/objectifs?pilotage_status=blocked');
  assert.equal(pilotageAlertSourceHref('asteria','risks',null),'/asteria/qualite/risques');
 });
 
@@ -18,6 +21,21 @@ test('malformed or ambiguous project identities never widen an alert link',()=>{
   assert.equal(pilotageAlertSourceHref('asteria','risks',value),null);
  }
  assert.equal(pilotageAlertSourceHref('','risks',project),null);
+});
+
+test('the blocked-objective alert opens the mounted register and survives a refresh with its exact filter',()=>{
+ const href=pilotageAlertSourceHref('asteria','objectives',project)!;
+ const url=new URL(href,'http://localhost');
+ const restored=readWorkspaceQuery(url.searchParams,pilotageRegisterWorkspaceDefaults);
+ assert.equal(url.pathname,'/asteria/pilotage/objectifs');
+ assert.equal(restored.pilotage_project,project);
+ assert.equal(restored.pilotage_status,'blocked');
+ assert.equal(restored.pilotage_view,'pilotage');
+ const route=readFileSync('src/app/[orgId]/(protected)/pilotage/objectifs/page.tsx','utf8');
+ assert.match(route,/PilotageModulePage params=\{params\} mode="objectives"/);
+ const page=readFileSync('src/components/pilotage/PilotageModulePage.tsx','utf8');
+ assert.match(page,/status=workspace\.pilotage_status/);
+ assert.match(page,/!status \|\| row\.status === status/);
 });
 
 test('focused Pilotage reads the same project sources used by alert counts and renders governed links',()=>{

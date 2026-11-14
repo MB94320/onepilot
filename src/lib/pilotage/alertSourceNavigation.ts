@@ -17,5 +17,6 @@ export function pilotageAlertSourceHref(organization:string,source:PilotageAlert
  const query=new URLSearchParams();
  if(project!==null&&project!==undefined&&!projectId)return null;
  if(projectId)query.set(source==='objectives'?'pilotage_project':'projectId',projectId);
+ if(source==='objectives')query.set('pilotage_status','blocked');
  return `/${encodeURIComponent(organization)}${routes[source]}${query.size?'?'+query.toString():''}`;
 }
