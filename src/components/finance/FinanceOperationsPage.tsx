@@ -44,8 +44,9 @@ import {financeValuationCopy} from '@/components/finance/financeValuationCopy';
 import {financeMeasuredDraftPatch,financeMeasuredDraftValue,type FinancePeriodMeasuredField} from '@/lib/finance/financePeriodMeasuredPatch';
 import {requestFinanceArtifactAuthority,type FinanceAuthorityScope} from '@/lib/finance/authorization';
 import {financeCollectionFollowUpSummary} from '@/lib/finance/collectionFollowUp';
-import {financeReceivableReconciliation,financeReceivableReconciliationSummary,financeReceivableRegisterAlertMatches,readFinanceReceivableAlert,type FinanceReceivableAlert} from '@/lib/finance/receivableReconciliation';
+import {financeReceivableNeedsReconciliation,financeReceivableReconciliation,financeReceivableReconciliationSummary,financeReceivableRegisterAlertMatches,readFinanceReceivableAlert,type FinanceReceivableAlert} from '@/lib/finance/receivableReconciliation';
 import {getFinanceExpenseCopy} from '@/components/finance/financeExpenseCopy';
+import {financeCashReceiptBillingHref,financeCashReceiptCheck,financeCashReceiptReturnHref,readFinanceCashReceiptOrigin} from '@/lib/finance/cashReceiptNavigation';
 
 type FinanceProject = Tables<"project_projects"> & { title?: string | null };
 type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
@@ -313,9 +314,21 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   });
   const scopedSourceRows=sourceRows.filter(row=>matchesRequestedInvoice(row)&&(!requestedProject||row.project_id===requestedProject.id)
     &&(!yearFilter||txt(row.displayDate).startsWith(yearFilter)));
+  const collectionAlertRow=(row:RegisterRow)=>row.kind==='period'?{
+    outstanding:row.period.outstanding,dueDate:row.period.receivableDueDate,
+    owner:row.period.collection_owner_name,nextReminder:row.period.next_reminder_date,
+    outstandingAmount:row.period.outstanding_amount,invoiced:row.period.invoiced_amount,collected:row.period.collected_amount,
+  }:null;
   const recordRequest=readFinanceRecordRequest(searchParams);
-  const selected=scopedSourceRows.find(row=>row.id===recordRequest?.id)??null;
-  const recordUnavailable=Boolean(recordRequest&&!selected);
+  const requestedSelected=scopedSourceRows.find(row=>row.id===recordRequest?.id)??null;
+  const cashReceiptRequestActive=isCash&&tab==='pilotage'&&workspace.finance_cash_check===financeCashReceiptCheck;
+  const requestedSelectedReceivable=requestedSelected?collectionAlertRow(requestedSelected):null;
+  const requestedSelectedReconciliation=requestedSelectedReceivable?financeReceivableReconciliation(requestedSelectedReceivable):null;
+  const cashReceiptExitState=cashReceiptRequestActive&&requestedSelectedReconciliation
+    ?requestedSelectedReconciliation.state==='complete'?'aligned':requestedSelectedReconciliation.state==='partial'?'unverifiable':null:null;
+  const recordOutsideCashReceiptSlice=Boolean(cashReceiptExitState);
+  const selected=recordOutsideCashReceiptSlice?null:requestedSelected;
+  const recordUnavailable=Boolean(recordRequest&&!selected&&!recordOutsideCashReceiptSlice);
   const setSelected=(row:RegisterRow|null)=>setWorkspace({finance_record:row?.id??""});
   const years: string[] = [...new Set<string>(sourceRows.map(row => txt(row.displayDate).slice(0, 4)).filter(Boolean))].sort().reverse();
   const statuses: string[] = [...new Set<string>(sourceRows.map(row => txt(row.displayStatus)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
@@ -362,11 +375,6 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     { key: "project", label: "Projet", value: row => row.displayCode }, { key: "period", label: "Période", value: row => month(row.period?.period_start) }, { key: "production", label: "Production", value: row => euro(row.period?.production_amount) }, { key: "costs", label: "Coût total", value: row => euro(row.period?.totalCost) }, { key: "margin", label: "Marge", value: row => euro(row.period?.marginAmount) }, { key: "rate", label: "Marge %", value: row => pct(row.period?.marginRate) }, { key: "etc", label: "ETC · reste à dépenser", value: row => euro(row.period?.etc) }, { key: "eac", label: "EAC · coût à terminaison", value: row => euro(row.period?.eac) }, { key: "status", label: "Statut", value: row => row.displayStatus },
   ];
   const scopedRows = filtered.filter(row => columns.every((column) => !columnFilters[column.key]?.length || columnFilters[column.key].includes(txt(column.value(row)))));
-  const collectionAlertRow=(row:RegisterRow)=>row.kind==='period'?{
-    outstanding:row.period.outstanding,dueDate:row.period.receivableDueDate,
-    owner:row.period.collection_owner_name,nextReminder:row.period.next_reminder_date,
-    outstandingAmount:row.period.outstanding_amount,invoiced:row.period.invoiced_amount,collected:row.period.collected_amount,
-  }:null;
   const matchesCollectionAlert = (row:RegisterRow,alert:FinanceReceivableAlert) => {
     const source=collectionAlertRow(row);
     return Boolean(source&&financeReceivableRegisterAlertMatches(source,alert,asOf));
@@ -378,8 +386,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     const source=collectionAlertRow(row);return source?[source]:[];
   }));
   const cashCheckActive=isCash&&tab==="pilotage"&&workspace.finance_cash_check===financeCashReconciliation;
+  const cashReceiptCheckActive=cashReceiptRequestActive;
   const cashReconciliationRows=isCash?scopedRows.filter(row=>row.kind==="period"&&financeCashOutflowNeedsReconciliation(row.period)):[];
-  const visible = cashCheckActive?cashReconciliationRows:collectionAlert?scopedRows.filter(row=>matchesCollectionAlert(row,collectionAlert)):scopedRows;
+  const cashReceiptReconciliationRows=isCash?scopedRows.filter(row=>{
+    const source=collectionAlertRow(row);return Boolean(source&&financeReceivableNeedsReconciliation(source));
+  }):[];
+  const visible = cashCheckActive?cashReconciliationRows:cashReceiptCheckActive?cashReceiptReconciliationRows:collectionAlert?scopedRows.filter(row=>matchesCollectionAlert(row,collectionAlert)):scopedRows;
   const expenseSummary = mode === "expenses" ? summarizeFinanceExpenses(visible.flatMap(row => row.kind === "expense" ? [{
     month: monthKey(row.expense.expense_month), status: txt(row.expense.status),
     total: row.expense.total_amount, reimbursable: row.expense.reimbursable_amount,
@@ -593,14 +605,19 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     && active?.id === organizationId && allowedModules.includes('finance')
     ? financeReceivableAlertHref(financeCollectionsBillingRecordHref(orgId,selected.project_id,selected.id,selected.period.period_start),collectionAlert)
     : null;
-  const selectedReceivable=selected&&(collectionMode||isBilling)?collectionAlertRow(selected):null;
+  const selectedReceivable=selected&&(collectionMode||isBilling||isCash)?collectionAlertRow(selected):null;
   const selectedReconciliation=selectedReceivable?financeReceivableReconciliation(selectedReceivable):null;
-  const returnToCashReconciliation=mode==='billing'&&selected?.kind==='period'
+  const selectedReceiptNeedsReconciliation=Boolean(selectedReceivable&&financeReceivableNeedsReconciliation(selectedReceivable));
+  const returnToCashReceipts=mode==='billing'&&selected?.kind==='period'
+    && requestedInvoice?.id===selected.id&&readFinanceCashReceiptOrigin(searchParams);
+  const returnToCashReconciliation=returnToCashReceipts||mode==='billing'&&selected?.kind==='period'
     && requestedInvoice?.id===selected.id&&readFinancePeriodOrigin(searchParams)
     && financeCashOutflowNeedsReconciliation(selected.period);
   const selectedPeriodSourceHref=(mode==='cash'||mode==='billing')&&selected?.kind==='period'&&selected.project_id
     &&active?.id===organizationId&&allowedModules.includes('finance')
-    ?financePeriodSourceHref(orgId,mode==='cash'?'facturation':'tresorerie',selected.project_id,selected.id,selected.period.period_start,cashCheckActive||returnToCashReconciliation)
+    ?cashReceiptCheckActive?financeCashReceiptBillingHref(orgId,selected.project_id,selected.id,selected.period.period_start)
+      :returnToCashReceipts?financeCashReceiptReturnHref(orgId,selected.project_id,selected.id,selected.period.period_start,selectedReceiptNeedsReconciliation)
+      :financePeriodSourceHref(orgId,mode==='cash'?'facturation':'tresorerie',selected.project_id,selected.id,selected.period.period_start,cashCheckActive||returnToCashReconciliation)
     :null;
   const reportReturnHref=mode==='margins'&&selected?.kind==='period'&&selected.project_id
     &&activeFinanceScope&&allowedModules.includes('projects')&&allowedModules.includes('pilotage')
@@ -710,8 +727,13 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       action={<P6Button variant="secondary" onClick={()=>setSelected(null)}>{collectionsCopy.recordUnavailable.clear}</P6Button>}>
       {collectionsCopy.recordUnavailable.description}
     </P6CoverageNotice>}
+    {cashReceiptExitState&&<P6CoverageNotice title={cashCopy.receiptsExit[cashReceiptExitState].title} tone="info"
+      action={<P6Button variant="secondary" onClick={()=>setSelected(null)}>{cashCopy.back}</P6Button>}>
+      {cashCopy.receiptsExit[cashReceiptExitState].description}
+    </P6CoverageNotice>}
     {isCash&&<P6CoverageNotice title={cashCopy.provenance} tone="info">{cashCopy.method} {cashCopy.impact}</P6CoverageNotice>}
     {cashCheckActive&&<P6CoverageNotice title={cashCopy.reconcile} action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_view:"alerts",finance_cash_check:""})}>{cashCopy.back}</P6Button>}>{cashCopy.flagged(cashReconciliationRows.length)}</P6CoverageNotice>}
+    {cashReceiptCheckActive&&<P6CoverageNotice title={cashCopy.receiptsReconcile} action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_view:"alerts",finance_cash_check:""})}>{cashCopy.back}</P6Button>}>{cashCopy.receiptsFlagged(cashReceiptReconciliationRows.length,reconciliationSummary.measured,reconciliationSummary.unavailable)}</P6CoverageNotice>}
     {collectionAlert&&<P6CoverageNotice title={collectionsCopy.alerts.items[collectionAlert].title} action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_view:'alerts',finance_alert:''})}>{collectionsCopy.alerts.back}</P6Button>}>{collectionsCopy.alerts.items[collectionAlert].recommendation}</P6CoverageNotice>}
     {tab === "pilotage" && <HrSectionCard icon={mode === "expenses" ? ReceiptText : WalletCards} title={isCash?cashCopy.detail:collectionMode?collectionsCopy.register.title:`${page.title} — détail opérationnel`} description={localizedRegister?collectionsCopy.register.description:"Cartes et tableau partagent le même périmètre ; tous les outils sont sur la ligne du titre."} right={<div className="flex flex-wrap items-center justify-end gap-2"><P6ViewSwitcher<"cards"|"table"> label={localizedRegister?collectionsCopy.register.viewLabel:"Vue du registre Finance"} value={view} onChange={finance_layout=>setWorkspace({finance_layout})} items={[{key:"cards",label:localizedRegister?collectionsCopy.register.cards:"Cartes"},{key:"table",label:localizedRegister?collectionsCopy.register.table:"Tableau"}]}/><DataExportMenu data={visible} columns={exportColumns} fileName={`onepilot-finance-${mode}`} sheetName={page.title} disabled={!visible.length} />{view === "table" && <ProjectVisualActions targetRef={tableRef} fileName={`finance-${mode}`} label={page.title} />}</div>}>
       {!visible.length ? <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-sm text-slate-500">{localizedRegister?collectionsCopy.register.empty:'Aucune donnée dans ce périmètre.'}</div> : view === "cards" ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visible.map(row => <article key={row.id} onClick={() => setSelected(row)} className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"><div className="flex items-start justify-between gap-3"><div><div className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{row.displayCode}</div><h3 className="mt-1 text-sm font-bold text-slate-950">{row.displayName}</h3></div><HrActionMenu labels={registerActionLabels} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></div><div className="mt-4 grid grid-cols-2 gap-3 text-xs text-slate-500"><div>{localizedRegister?collectionsCopy.register.period:'Période'}<br /><strong className="font-semibold text-slate-900">{localizedRegister?collectionMonth(row.displayDate):month(row.displayDate)}</strong></div><div>{collectionMode?collectionsCopy.register.amount:mode==="expenses"?"Total TTC":isCash?cashCopy.net:isBilling?collectionsCopy.analysis.invoiced:"Production"}<br /><strong className="font-semibold text-emerald-700">{row.kind==="period"&&isCash?collectionMoney(row.period.netCash):collectionMode&&row.kind==='period'?collectionMoney(row.period.outstanding):isBilling&&row.kind==='period'?collectionMoney(row.period.invoiced_amount):euro(row.kind==="expense"?row.expense.total_amount:isCash?row.period.netCash:isBilling?row.period.invoiced_amount:row.period.production_amount)}</strong></div></div><div className="mt-4"><HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /></div></article>)}</div> : <section ref={tableRef} className="overflow-hidden rounded-2xl border border-slate-200 bg-white"><div className="max-h-[540px] overflow-auto"><table className={hrTableClassName}><thead className={hrTableHeaderClassName}><tr>{columns.map((column, index) => <th key={column.key} className={`${index === 0 ? "sticky left-0 z-30 bg-sky-50" : ""} min-w-36 px-4 py-3 text-left`}><span className="flex items-center justify-between gap-2">{column.label}<HrColumnFilterMenu label={column.label} values={[...new Set(scopedSourceRows.map(row => txt(column.value(row))))].sort((a, b) => a.localeCompare(b, collectionsLocale))} selected={columnFilters[column.key] || []} onChange={(values) => setColumnFilters((current) => ({ ...current, [column.key]: values }))} /></span></th>)}<th className="sticky right-0 z-30 min-w-32 bg-sky-50 px-4 py-3 text-left">{localizedRegister?collectionsCopy.register.actions:'Actions'}</th></tr></thead><tbody>{visible.map(row => <tr key={row.id} onDoubleClick={() => setSelected(row)} className="border-t border-slate-100 hover:bg-sky-50/35">{columns.map((column, index) => <td key={column.key} className={`${index === 0 ? "sticky left-0 z-10 bg-white font-bold text-indigo-700" : "font-normal text-slate-700"} whitespace-nowrap px-4 py-3 text-xs`}>{column.key === "status" ? <HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /> : txt(column.value(row))}</td>)}<td className="sticky right-0 z-10 bg-white px-4 py-3"><HrActionMenu labels={registerActionLabels} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></td></tr>)}</tbody></table></div></section>}
@@ -773,9 +795,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       </div>
     </HrSectionCard>}
     {tab==="alerts"&&isCash&&<HrSectionCard icon={Bell} title={cashCopy.alerts} description={cashCopy.impact}>
-      <P6BusinessAlert tone={cashReconciliationRows.length?"warning":"info"} title={cashCopy.reconcile}
+      <div className="grid gap-4 xl:grid-cols-2"><P6BusinessAlert tone={cashReconciliationRows.length?"warning":"info"} title={cashCopy.reconcile}
         observed={cashCopy.flagged(cashReconciliationRows.length)} source={cashCopy.provenance} cause={cashCopy.method} recommendation={cashCopy.impact}
         action={cashReconciliationRows.length>0&&<P6Button onClick={()=>setWorkspace({finance_view:"pilotage",finance_cash_check:financeCashReconciliation,finance_record:""})}>{cashCopy.review}</P6Button>}/>
+      <P6BusinessAlert tone={cashReceiptReconciliationRows.length?"warning":reconciliationSummary.measured>0&&!reconciliationSummary.unavailable?"resolved":"info"} title={cashCopy.receiptsReconcile}
+        observed={cashCopy.receiptsFlagged(cashReceiptReconciliationRows.length,reconciliationSummary.measured,reconciliationSummary.unavailable)} source={cashCopy.receiptsSource} cause={cashCopy.receiptsCause} recommendation={cashCopy.receiptsImpact}
+        action={cashReceiptReconciliationRows.length>0&&<P6Button onClick={()=>setWorkspace({finance_view:"pilotage",finance_cash_check:financeCashReceiptCheck,finance_record:""})}>{cashCopy.reviewReceipts}</P6Button>}/></div>
     </HrSectionCard>}
     {tab === "alerts" && !expenseSummary && !collectionMode && !isCash && !isBilling && <HrSectionCard icon={Bell} title="Alertes et recommandations financières" description="Lecture guidée des principaux leviers d’amélioration."><div className="grid gap-4 xl:grid-cols-3"><div className="rounded-2xl border border-rose-100 bg-rose-50/60 p-5"><h3 className="text-sm font-black text-rose-950">Créances</h3><div className="mt-2 text-xs leading-5 text-rose-800">{euro(totals.outstanding)} restent à encaisser. Affectez un responsable et une prochaine relance à chaque facture échue.</div></div><div className="rounded-2xl border border-amber-100 bg-amber-50/60 p-5"><h3 className="text-sm font-black text-amber-950">Facturation</h3><div className="mt-2 text-xs leading-5 text-amber-800">{euro(totals.unbilled)} de production ne sont pas facturés et {euro(totals.pca)} sont facturés d’avance. Vérifiez les jalons contractuels.</div></div><div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5"><h3 className="text-sm font-black text-emerald-950">Marge</h3><div className="mt-2 text-xs leading-5 text-emerald-800">Marge consolidée : {pct(marginRate)}. Sécurisez le reste à faire, les achats et les temps non valorisés.</div></div></div></HrSectionCard>}
 
