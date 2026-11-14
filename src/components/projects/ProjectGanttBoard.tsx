@@ -23,7 +23,7 @@ import DataExportMenu, {
   type ExportColumn,
 } from "@/components/ui/DataExportMenu";
 import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
-import {groupProjectPlanningRows,planningDependencyIds,projectPlanningNetworks} from "@/lib/projects/projectCriticalPath";
+import {groupProjectPlanningRows,isProjectPlanningSummary,planningDependencyIds,projectPlanningNetworks,projectPlanningSummaryGroups} from "@/lib/projects/projectCriticalPath";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Dynamic Project rows bridge legacy and canonical schemas.
 type DynamicValue = any;
@@ -315,9 +315,9 @@ export default function ProjectGanttBoard({
     return tasks.filter(task => text(task.id) && !plotted.has(text(task.id)));
   }, [normalized, tasks]);
   const items = useMemo(() => {
-    const parentIds=new Set(tasks.map(t=>String(t.parent_task_id??"")));
-    const scoped = view==="tasks"?normalized:normalized.filter(t=>!parentIds.has(t.id));
-    if (view === "tasks") return scoped;
+    if (view === "tasks") return normalized;
+    const summaries=projectPlanningSummaryGroups(tasks);
+    const scoped=normalized.filter(item=>!isProjectPlanningSummary(item.source,summaries));
     const groups=groupProjectPlanningRows(scoped.map(item=>({id:item.id,project_id:item.source.project_id,item})));
     return [...groups.entries()].map(([projectKey, entries])=>{
       const rows=entries.map(entry=>entry.item);
@@ -492,7 +492,7 @@ export default function ProjectGanttBoard({
       data-project-planning
       className={`${goldenPanelClassName} fullscreen:overflow-auto`}
     >
-      {networks.filter(n=>n.network.error).map(n=><p key={n.key} role="alert" className="border-b border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">Chemin critique indisponible : {n.network.error}</p>)}
+      {networks.filter(n=>n.network.error).map(n=><p key={n.key} role="alert" className="border-b border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">{english?'Critical path unavailable in the current scope.':`Chemin critique indisponible : ${n.network.error}`}</p>)}
       <div className="border-b border-slate-200/70 px-4 py-3 dark:border-slate-700/50">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -503,8 +503,9 @@ export default function ProjectGanttBoard({
               </h3>
             </div>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">
-              Projets, tâches, ressources, dépendances, avancement, jalons,
-              risques et chemin critique.
+              {view==='projects'
+                ?(english?'Figures reflect visible activities in the current scope. WBS summaries are excluded.':'Les agrégats portent sur les activités visibles du périmètre courant. Les lots récapitulatifs WBS sont exclus.')
+                :(english?'Projects, tasks, resources, dependencies, progress, milestones, risks and critical path.':'Projets, tâches, ressources, dépendances, avancement, jalons, risques et chemin critique.')}
             </p>
           </div>
           <div className="flex items-center gap-2">

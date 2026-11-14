@@ -1,4 +1,4 @@
-import {calculatePlanningNetwork,type PlanningDependency,type PlanningTask} from '../business/projectPlanning.ts';
+import {calculatePlanningNetwork,planningSummaryTaskIds,type PlanningDependency,type PlanningTask} from '../business/projectPlanning.ts';
 
 type ScopedTask = PlanningTask & {project_id?: unknown};
 type ProjectDependencyId = {from:string;to:string};
@@ -18,6 +18,15 @@ export function groupProjectPlanningRows<T extends ScopedTask>(rows:readonly T[]
  });
  return groups;
 }
+export function projectPlanningSummaryGroups(tasks:readonly ScopedTask[]){
+ return new Map([...groupProjectPlanningRows(tasks)].map(([key,rows])=>[key,planningSummaryTaskIds(rows)]));
+}
+
+export function isProjectPlanningSummary(task:ScopedTask,groups:ReadonlyMap<string,ReadonlySet<string>>){
+ const project=typeof task.project_id==='string'&&task.project_id.trim()?task.project_id:`task:${String(task.id)}`;
+ return groups.get(project)?.has(String(task.id))??false;
+}
+
 type ScopedDependency = PlanningDependency & {project_id?: unknown};
 
 /** Keep the PERT chart and its drawer on the same already-authorized project scope. */

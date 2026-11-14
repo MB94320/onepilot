@@ -18,10 +18,16 @@ export function canonicalDuration(task: PlanningTask): number|null {
  let days=0;for(let t=start;t<=end;t+=86400000){const weekday=new Date(t).getUTCDay();if(weekday!==0&&weekday!==6)days++;}
  return days>0?days:null;
 }
+export function planningSummaryTaskIds(tasks:readonly PlanningTask[]){
+ const parentIds=new Set(tasks.map(task=>String(task.parent_task_id??'')).filter(Boolean));
+ return new Set(tasks.filter(task=>task.id&&(String(task.task_kind??'').trim().toLowerCase()==='summary'||
+  parentIds.has(String(task.id)))).map(task=>String(task.id)));
+}
+
 export function calculatePlanningNetwork(tasks: readonly PlanningTask[], dependencies: readonly PlanningDependency[]): PlanningNetwork {
  const active=tasks.filter(t=>!t.archived_at&&!['cancelled','archived'].includes(String(t.status).toLowerCase()));
  const allIds=new Set(tasks.map(t=>String(t.id))),activeIds=new Set(active.map(t=>String(t.id)));
- const summaries=new Set(active.map(t=>String(t.parent_task_id??'')).filter(id=>activeIds.has(id)));
+ const summaries=new Set([...planningSummaryTaskIds(tasks)].filter(id=>activeIds.has(id)));
  const leaves=active.filter(t=>!summaries.has(String(t.id)));
  const fail=(error:string):PlanningNetwork=>({nodes:[],links:[],projectDuration:null,error,excludedSummaries:summaries.size});
  if(activeIds.size!==active.length||active.some(t=>!t.id))return fail('Références de tâches absentes ou dupliquées.');

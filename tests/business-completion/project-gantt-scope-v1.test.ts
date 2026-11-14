@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {escapeP6CsvValue} from '../../src/lib/p6-ui/csvExport.ts';
 import {p6WorksheetRows} from '../../src/lib/p6-ui/exportDisplay.ts';
-import {groupProjectPlanningRows,planningDependencyIds,projectCriticalPathScope,projectPlanningNetworks} from '../../src/lib/projects/projectCriticalPath.ts';
+import {groupProjectPlanningRows,isProjectPlanningSummary,planningDependencyIds,projectCriticalPathScope,projectPlanningNetworks,projectPlanningSummaryGroups} from '../../src/lib/projects/projectCriticalPath.ts';
 
 const source=readFileSync('src/components/projects/ProjectGanttBoard.tsx','utf8');
 const row=(id:string,project_id:string|null,start_date='2026-11-09',due_date='2026-11-10')=>({id,project_id,project_code:'DUPLICATE',start_date,due_date,status:'active'});
@@ -63,4 +63,24 @@ test('Gantt export uses the displayed view and preserves missing versus measured
  assert.deepEqual(p6WorksheetRows([{duration:null},{duration:0}],[{label:'Duration',value:row=>row.duration}]).values,[['Duration'],[null],[0]]);
  const serializer=readFileSync('src/components/ui/DataExportMenu.tsx','utf8');
  assert.match(serializer,/p6WorksheetRows\(data,columns\)/);
+});
+
+test('project Gantt aggregates only activity dates and workload in its current scope',()=>{
+ const summary={...row('package','project-a','2026-11-02','2026-11-27'),task_kind:'summary'};
+ const task=row('activity','project-a');
+ const sameIdOtherProject=row('package','project-b');
+ const legacyParent=row('legacy','project-b');
+ const legacyChild={...row('child','project-b'),parent_task_id:'legacy'};
+ const groups=projectPlanningSummaryGroups([summary,task,sameIdOtherProject,legacyParent,legacyChild]);
+ assert.equal(isProjectPlanningSummary(summary,groups),true);
+ assert.equal(isProjectPlanningSummary(task,groups),false);
+ assert.equal(isProjectPlanningSummary(sameIdOtherProject,groups),false);
+ assert.equal(isProjectPlanningSummary(legacyParent,groups),true);
+ assert.equal(isProjectPlanningSummary(legacyChild,groups),false);
+ assert.equal(projectPlanningNetworks([summary,task],[])[0].network.projectDuration,2);
+ assert.equal(projectPlanningNetworks([summary],[])[0].network.projectDuration,null);
+ assert.match(source,/if \(view === "tasks"\) return normalized/);
+ assert.match(source,/normalized\.filter\(item=>!isProjectPlanningSummary\(item\.source,summaries\)\)/);
+ assert.match(source,/Figures reflect visible activities in the current scope/);
+ assert.match(source,/agrégats portent sur les activités visibles du périmètre courant/);
 });
