@@ -30,7 +30,6 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   const { orgId } = use(params);
   const { rawUser, organization, memberships, isLoadingAuth } = useAuth();
   const searchParams=useSearchParams();
-  const profileReturnHref=privacyProfileReturnHref(searchParams.getAll('privacyOrigin'));
   const requestSelections=searchParams.getAll('privacyRequest');
   const language = useShellLanguage();
   const copy = getAccountPrivacyCopy(language);
@@ -48,9 +47,10 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   const reasonInput = useRef<HTMLTextAreaElement>(null);
   const submitting = useRef(false);
   const receiptScope=useRef("");
-  const canSubmit = Boolean(rawUser && organization && canSubmitPrivacyRequest(organization.id, memberships));
+  const organizationMatchesRoute=Boolean(organization&&(organization.id===orgId||organization.slug===orgId));
+  const canSubmit = Boolean(rawUser && organization && organizationMatchesRoute && canSubmitPrivacyRequest(organization.id, memberships));
   const { canDiscard, confirmation } = useP6CanonicalDirtyGuard(Boolean(requestType && reason), pending);
-  const tenantId = organization?.id;
+  const tenantId = organizationMatchesRoute ? organization?.id : undefined;
   const scopeKey=(tenantId??"")+":"+(rawUser?.id??"");
   useEffect(()=>{
     receiptScope.current=scopeKey;
@@ -81,7 +81,9 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   const date = (value: string | null) => formatP6DateTime(value, { locale, fallback: copy.unknown });
   const number = (value: number) => formatP6Number(value, { locale });
   const requests = query.data?.requests ?? [];
-  const selected=query.isSuccess&&requestSelections.length===1?selectedPrivacyRequest(scope.privacyRequest,requests):null;
+  const selected=query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&requestSelections.length===1
+    ?selectedPrivacyRequest(scope.privacyRequest,requests):null;
+  const profileReturnHref=privacyProfileReturnHref(searchParams.getAll('privacyOrigin'),selected?.id);
   const closeRequest=()=>updateScope({privacyRequest:""});
   const policies = query.data?.policies;
   const queryText = search.trim().toLocaleLowerCase(locale);

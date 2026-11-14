@@ -41,6 +41,8 @@ test("active privacy route preserves the self-service RPC, localized receipts an
   assert.match(en.submitted, /recorded and audited/);
   assert.match(route, /<AccountPrivacyPage params=\{params\}/);
   assert.match(page, /<P6PageShell composition=/);
+  assert.match(page, /const organizationMatchesRoute=Boolean\(organization&&\(organization\.id===orgId\|\|organization\.slug===orgId\)\)/);
+  assert.match(page, /const tenantId = organizationMatchesRoute \? organization\?\.id : undefined/);
   assert.match(page, /\.eq\("organization_id", tenantId\)\.eq\("user_id", rawUser.id\)/);
   assert.match(page, /partial: requests.count !== requests.data.length/);
   assert.match(page, /query\.data\.partial && <P6CoverageNotice title=\{copy\.partialTitle\} tone="warning">\{copy\.partial\}<\/P6CoverageNotice>/);
@@ -81,7 +83,7 @@ test("history details restore only a request present in the signed-in account hi
   assert.equal(closed.get('privacyStatus'),'submitted');
   assert.equal(closed.has('privacyRequest'),false);
   const page=readFileSync('src/components/profile/AccountPrivacyPage.tsx','utf8');
-  assert.match(page,/query\.isSuccess&&requestSelections\.length===1\?selectedPrivacyRequest\(scope\.privacyRequest,requests\):null/);
+  assert.match(page,/query\.isSuccess&&!query\.isFetching&&!query\.isPlaceholderData&&requestSelections\.length===1\s*\?selectedPrivacyRequest\(scope\.privacyRequest,requests\):null/);
   assert.match(page,/onSelect=\{row=>updateScope\(\{privacyRequest:row\.id\}\)\}/);
   assert.match(page,/selected\.reason\|\|copy\.unknown/);
 });
@@ -124,6 +126,8 @@ test('a first privacy request can be prepared from Profile only in a loaded orga
  assert.equal(organizationPrivacyFromProfileHref(a.id),`/${a.id}/account/privacy?privacyOrigin=profile#privacy-rights`);
  assert.equal(organizationPrivacyFromProfileHref(a.id,b.id),`/${a.id}/account/privacy?privacyOrigin=profile&privacyRequest=${b.id}`);
  assert.equal(privacyProfileReturnHref(['profile']),'/profile?profile_section=privacy');
+ assert.equal(privacyProfileReturnHref(['profile'],b.id.toUpperCase()),`/profile?profile_section=privacy&profile_privacy_request=${b.id}`);
+ assert.equal(privacyProfileReturnHref(['profile'],'foreign'),'/profile?profile_section=privacy');
  assert.equal(privacyProfileReturnHref(['profile','profile']),null);
  assert.equal(privacyProfileReturnHref(['https://external.invalid']),null);
  const profile=readFileSync('src/components/profile/ProfilePrivacyHistory.tsx','utf8');
@@ -131,6 +135,7 @@ test('a first privacy request can be prepared from Profile only in a loaded orga
  assert.match(profile,/profilePrivacyOrganizations\(model\.organizations,memberships\)/);
  assert.match(profile,/organizationPrivacyFromProfileHref\(tenant\.id\)/);
  assert.match(account,/id="privacy-rights"/);
+ assert.match(account,/privacyProfileReturnHref\(searchParams\.getAll\('privacyOrigin'\),selected\?\.id\)/);
  assert.match(account,/profileReturnHref&&<Link prefetch=\{false\}/);
  assert.match(account,/useP6CanonicalDirtyGuard\(Boolean\(requestType && reason\), pending\)/);
  assert.equal(getAccountPrivacyCopy('EN').profile.back,'Back to profile privacy');
