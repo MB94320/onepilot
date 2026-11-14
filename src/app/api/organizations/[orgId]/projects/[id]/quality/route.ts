@@ -3,8 +3,7 @@ import {createClient} from '@/lib/supabase/server';
 import {getUiContext} from '@/lib/server/auth/uiContext';
 import {requireProjectEditAccess} from '@/lib/server/authorization/projectEditAccess';
 import {sameOriginBusinessRequest} from '@/lib/business/requestSecurity';
-import {isQualityRecordTable,qualityProjectProjectionFailure,qualityProjectionPeople,qualityProjectionReferences,parseQualityPatch,validateQualityRecord,qualityClosureFailures,validateWhyTree,type QualityRecordTable} from '@/lib/business/qualityRecords';
-import {riskScore} from '@/lib/business/taxonomies';
+import {isQualityRecordTable,qualityProjectProjectionFailure,qualityProjectionPeople,qualityProjectionReferences,parseQualityPatch,validateQualityRecord,qualityClosureFailures,validateWhyTree,qualityRiskNeedsApproval,type QualityRecordTable} from '@/lib/business/qualityRecords';
 import {OrganizationAuthorizationError} from '@/lib/server/authorization/requireOrganizationAccess';
 
 type Context={params:Promise<{orgId:string;id:string}>};
@@ -88,7 +87,8 @@ export async function POST(request:Request,context:Context){try{
    const user=await s.db.auth.getUser();patch.closure_validated=true;patch.closure_validated_by=user.data.user!.id;patch.closure_validated_at=new Date().toISOString();patch.closed_at=new Date().toISOString().slice(0,10);
   }
  }
- if(input.table==='project_risks'&&(patch.status==='accepted'||patch.response_strategy==='accept')&&(riskScore(row.probability,row.impact)??0)>=8&&!await s.authorize('APPROVE'))throw Error('QUALITY_RISK_ACCEPTANCE_APPROVE_DENIED');
+ if(input.table==='project_risks'&&qualityRiskNeedsApproval(row)&&!await s.authorize('APPROVE'))
+  throw Error('QUALITY_RISK_ACCEPTANCE_APPROVE_DENIED');
  if(input.table==='project_nonconformities'){
   if(validateWhyTree(patch.five_whys)){const oldTree=existing.data?.five_whys;const oldNodes=validateWhyTree(oldTree)?oldTree.nodes:[];if(patch.five_whys.nodes.some(node=>node.validated&&!oldNodes.some(old=>old.id===node.id&&JSON.stringify(old)===JSON.stringify(node)))&&!await s.authorize('APPROVE'))throw Error('QUALITY_CAUSE_APPROVE_DENIED');}
   if(patch.eight_d){const value=patch.eight_d as {team:{employeeId:string}[];effectiveness:{verifierId:string;effective:boolean|null}};if(value.team.some(member=>!s.people.some(person=>person.id===member.employeeId))||value.effectiveness.verifierId&&!s.people.some(person=>person.id===value.effectiveness.verifierId))throw Error('QUALITY_TEAM_SCOPE_DENIED');const oldEffect=(existing.data?.eight_d as {effectiveness?:unknown}|undefined)?.effectiveness;if(value.effectiveness.effective!==null&&JSON.stringify(value.effectiveness)!==JSON.stringify(oldEffect)&&!await s.authorize('APPROVE'))throw Error('QUALITY_EFFECTIVENESS_APPROVE_DENIED');}

@@ -81,13 +81,33 @@ export function parseQualityPatch(table:QualityRecordTable,value:unknown):Record
  }
  return patch;
 }
+export function qualityRiskHasAcceptance(row:Record<string,unknown>){
+ return row.response_strategy==='accept'||row.status==='accepted';
+}
+
+export function qualityRiskNeedsApproval(row:Record<string,unknown>){
+ const score=riskScore(row.probability,row.impact);
+ return qualityRiskHasAcceptance(row)&&score!==null&&score>=8;
+}
+
+export function qualityRiskFailures(row:Record<string,unknown>){
+ const issues:('QUALITY_RISK_SCALE_REQUIRED'|'QUALITY_RESIDUAL_PAIR_REQUIRED'|'QUALITY_RESIDUAL_SCALE_INVALID'
+  |'QUALITY_STRATEGY_MISMATCH'|'QUALITY_ACCEPTANCE_JUSTIFICATION_REQUIRED')[]=[];
+ if(riskScore(row.probability,row.impact)===null)issues.push('QUALITY_RISK_SCALE_REQUIRED');
+ if((row.residual_probability==null)!==(row.residual_impact==null))issues.push('QUALITY_RESIDUAL_PAIR_REQUIRED');
+ else if(row.residual_probability!=null&&riskScore(row.residual_probability,row.residual_impact)===null)
+  issues.push('QUALITY_RESIDUAL_SCALE_INVALID');
+ if(row.response_strategy&&!riskStrategyOptions(row.risk_type).some(option=>option.value===row.response_strategy))
+  issues.push('QUALITY_STRATEGY_MISMATCH');
+ if(qualityRiskHasAcceptance(row)&&!String(row.mitigation_plan??'').trim())issues.push('QUALITY_ACCEPTANCE_JUSTIFICATION_REQUIRED');
+ return issues;
+}
+
 export function validateQualityRecord(table:QualityRecordTable,row:Record<string,unknown>){
  if(!String(row.title??'').trim())throw Error('QUALITY_TITLE_REQUIRED');
  if(table==='project_risks'){
-  if(riskScore(row.probability,row.impact)===null)throw Error('QUALITY_RISK_SCALE_REQUIRED');
-  if((row.residual_probability==null)!==(row.residual_impact==null))throw Error('QUALITY_RESIDUAL_PAIR_REQUIRED');
-  if(row.response_strategy&&!riskStrategyOptions(row.risk_type).some(option=>option.value===row.response_strategy))throw Error('QUALITY_STRATEGY_MISMATCH');
-  if((row.response_strategy==='accept'||row.status==='accepted')&&!String(row.mitigation_plan??'').trim())throw Error('QUALITY_ACCEPTANCE_JUSTIFICATION_REQUIRED');
+  const [issue]=qualityRiskFailures(row);
+  if(issue)throw Error(issue);
  }
 }
 /** Done is implementation, not effectiveness. Closure must be evidence-based. */

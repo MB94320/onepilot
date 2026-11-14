@@ -12,7 +12,7 @@ import {P6SemanticBadge,P6RecordStatusBadge} from '@/components/p6/P6BusinessBad
 import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {projectEditableFields} from '@/components/projects/ProjectEntityForm';
 import {qualityFieldReferences,qualitySelectOptions,qualityReferenceLabel,riskStrategyOptions,riskScore,riskCriticalityEntry} from '@/lib/business/taxonomies';
-import {emptyEightD,eightDSteps,validateEightD,validateWhyTree,qualityClosureFailures,qualityLinkedActions,type QualityRecordTable,type EightD,type EightDKey,type WhyTree} from '@/lib/business/qualityRecords';
+import {emptyEightD,eightDSteps,validateEightD,validateWhyTree,qualityClosureFailures,qualityLinkedActions,qualityRiskFailures,qualityRiskHasAcceptance,qualityRiskNeedsApproval,type QualityRecordTable,type EightD,type EightDKey,type WhyTree} from '@/lib/business/qualityRecords';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {requirementGateLabel} from '@/lib/business/projectRequirements';
 import {QualityRecordDetail} from './QualityRecordDetail';
@@ -36,6 +36,20 @@ const actionWorkflowCopy:Record<'FR'|'EN',Record<QualityActionWorkflowFailure,st
  FR:{proof_required:'Ajoutez une preuve avant de terminer l’action liée.',effectiveness_required:'Vérifiez l’efficacité, sa date et le résultat obtenu avant la clôture corrective.'},
  EN:{proof_required:'Add evidence before completing the linked action.',effectiveness_required:'Verify effectiveness, its review date and the actual result before corrective closure.'},
 };
+const riskWorkflowCopy={
+ FR:{QUALITY_RISK_SCALE_REQUIRED:'Évaluez la probabilité et l’impact bruts de 1 à 4.',
+  QUALITY_RESIDUAL_PAIR_REQUIRED:'Renseignez les deux dimensions résiduelles ou laissez-les toutes deux non évaluées.',
+  QUALITY_RESIDUAL_SCALE_INVALID:'Évaluez la probabilité et l’impact résiduels de 1 à 4.',
+  QUALITY_STRATEGY_MISMATCH:'Choisissez une stratégie compatible avec le type de risque.',
+  QUALITY_ACCEPTANCE_JUSTIFICATION_REQUIRED:'Justifiez explicitement l’acceptation du risque.',
+  QUALITY_RISK_ACCEPTANCE_APPROVE_DENIED:'L’acceptation d’un risque de score brut ≥ 8 requiert le droit Qualité APPROVE.'},
+ EN:{QUALITY_RISK_SCALE_REQUIRED:'Rate both inherent likelihood and impact from 1 to 4.',
+  QUALITY_RESIDUAL_PAIR_REQUIRED:'Rate both residual dimensions or leave both unassessed.',
+  QUALITY_RESIDUAL_SCALE_INVALID:'Rate residual likelihood and impact from 1 to 4.',
+  QUALITY_STRATEGY_MISMATCH:'Choose a response strategy that applies to this risk type.',
+  QUALITY_ACCEPTANCE_JUSTIFICATION_REQUIRED:'Provide a reason for accepting the risk.',
+  QUALITY_RISK_ACCEPTANCE_APPROVE_DENIED:'Accepting a risk with an inherent score of 8 or more requires Quality APPROVE permission.'},
+} as const;
 const eightDDraftCopy={
  FR:{invalid_eight_d:'Vérifiez le résumé des étapes terminées et sélectionnez une ressource pour chaque membre ajouté en D1.',invalid_cause_tree:'Renseignez chaque cause en D4 et la preuve de toute cause validée, ou retirez les nouvelles branches incomplètes.',removeMember:'Retirer le membre ajouté',removeBranch:'Retirer la nouvelle branche et ses sous-causes'},
  EN:{invalid_eight_d:'Check the summary for completed steps and select a resource for every team member added in D1.',invalid_cause_tree:'Complete each cause in D4 and provide evidence for each validated cause, or remove incomplete new branches.',removeMember:'Remove the added team member',removeBranch:'Remove the new branch and its sub-causes'},
@@ -73,7 +87,12 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
   :qualityLinkedActions(linkedParent,'nonconformity',query.data?.actions??[]);
  const isEightD=table==='project_nonconformities';
  const draftFailures=isEightD?qualityEightDDraftFailures(eightD,tree).map(failure=>draftCopy[failure]):[];
- const workflowFailures=table==='project_actions'?qualityActionWorkflowFailures(draft).map(failure=>workflowCopy[failure]):isEightD&&qualityNcClosing(row,draft)?qualityClosureFailures({...draft,eight_d:eightD,five_whys:tree},linkedActions):[];
+ const riskFailures=table==='project_risks'?[
+  ...qualityRiskFailures(draft).map(code=>riskWorkflowCopy[languageKey][code]),
+  ...(qualityRiskNeedsApproval(draft)&&query.data?.canApprove!==true
+   ?[riskWorkflowCopy[languageKey].QUALITY_RISK_ACCEPTANCE_APPROVE_DENIED]:[]),
+ ]:[];
+ const workflowFailures=table==='project_risks'?riskFailures:table==='project_actions'?qualityActionWorkflowFailures(draft).map(failure=>workflowCopy[failure]):isEightD&&qualityNcClosing(row,draft)?qualityClosureFailures({...draft,eight_d:eightD,five_whys:tree},linkedActions):[];
  const parentClosed=isEightD&&['closed','completed'].includes(String(row.status));
  const actionExtraFields=projectEditableFields.project_actions.filter(field=>!['title','description','code','owner_name','status','priority','action_category','origin_type','origin_reference','due_date','progress_percent','expected_result','actual_result','proof_reference','effectiveness_status','effectiveness_review_date','effectiveness_comment','closure_comment','comments'].includes(field.key));
  const sourceType=String(draft.source_entity_type??draft.origin_type??'manual');const sourceId=draft.source_entity_id??draft.origin_id;
@@ -86,6 +105,7 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
  };
  const closeAction=()=>{setActionEditor(null);onSelectedActionIdChange?.('');};
  async function save(){
+  if(table==='project_risks'&&riskFailures.length)throw Error(riskFailures[0]);
   const patch:Row={};
   for(const field of projectEditableFields[table]){
    if(['code','owner_name','origin_type','origin_reference','analysis_method'].includes(field.key))continue;
@@ -96,7 +116,12 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
   if(isEightD){patch.analysis_method='8D + 5 pourquoi';patch.eight_d=eightD;patch.five_whys=tree;}
   if(table==='project_actions'&&!row.id){for(const key of ['source_entity_type','source_entity_id','source_reference','origin_type','origin_id','origin_reference'])if(draft[key]!==undefined)patch[key]=draft[key];}
   const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({table,id,operation:row.id?'update':'create',updatedAt:row.updated_at,patch})});
-  const result=await response.json().catch(()=>null);if(!response.ok||!result)throw Error(errors[result?.error]??'Enregistrement refusé par le contrôle de gouvernance. Vérifiez les droits, la version et les preuves. Aucune modification n’est confirmée.');
+  const result=await response.json().catch(()=>null);
+  if(!response.ok||!result){
+   const riskCopy=riskWorkflowCopy[languageKey];
+   const reason=typeof result?.error==='string'&&Object.hasOwn(riskCopy,result.error)?riskCopy[result.error as keyof typeof riskCopy]:undefined;
+   throw Error(reason??errors[result?.error]??'Enregistrement refusé par le contrôle de gouvernance. Vérifiez les droits, la version et les preuves. Aucune modification n’est confirmée.');
+  }
   await Promise.all([query.refetch(),queryClient.invalidateQueries({predicate:query=>['project-detail','project-governance'].includes(String(query.queryKey[0]))&&query.queryKey[2]===projectId})]);onSaved(id);onClose();
  }
  const input=(key:string,label:string)=>{
@@ -138,7 +163,7 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
  return <P6Drawer size={isEightD?"xl":"large"} expandable title={drawerTitle} subtitle={String(row.code??'Objet canonique Qualité — contexte Projet')} onClose={onClose}>
   <P6BusinessForm dirty={dirty||!row.id} valid={Boolean(String(draft.title??'').trim())&&Boolean(query.data?.canWrite)&&draftFailures.length===0&&workflowFailures.length===0} disabledReason={query.data&&!query.data.canWrite?'Les droits d’écriture Qualité et Projet sont requis sur le projet sélectionné.':isEightD&&query.data&&!query.data.ncEnabled?'La capacité Qualité avancée n’est pas disponible.':draftFailures[0]??workflowFailures[0]} onSave={save} onCancel={onClose}>
    <P6SectionCard title="Informations générales"><div className="grid gap-3 sm:grid-cols-2">{input('title','Titre *')}{input('status','Statut')}{table==='project_risks'&&<>{input('risk_type','Type')}{input('category','Catégorie')}</>}{isEightD&&<>{input('nonconformity_type','Type')}{input('severity','Criticité')}{input('detected_at','Date de détection')}{input('due_date','Échéance')}</>}{table==='project_actions'&&<>{input('action_category','Nature de l’action')}{input('priority','Priorité')}{input('due_date','Échéance')}{input('progress_percent','Avancement (%)')}</>}</div>{input('description','Description / contexte')}<P6SearchableSelect label={table==='project_risks'?'Propriétaire du risque':'Responsable'} value={String(draft.owner_employee_id??'')} options={[{value:'',label:'Non affecté'},...(query.data?.people??[]).map(person=>({value:person.id,label:person.name}))]} onChange={value=>change('owner_employee_id',value||null)}/>{Boolean(row.owner_name)&&!row.owner_employee_id&&<p className="text-xs">Responsable historique conservé : {String(row.owner_name)}</p>}</P6SectionCard>
-   {table==='project_risks'&&<>{scoreBlock('Risque brut — avant traitement','probability','impact')}{scoreBlock('Risque résiduel — après traitement','residual_probability','residual_impact')}<P6SectionCard title="Stratégie et suivi"><div className="grid gap-3 sm:grid-cols-2">{input('response_strategy','Stratégie')}{input('review_date','Prochaine revue')}</div>{input('mitigation_plan',draft.response_strategy==='accept'?'Justification d’acceptation *':'Plan de traitement')}{input('trigger_condition','Déclencheur / signal d’alerte')}{input('contingency_plan','Plan de contingence (facultatif)')}</P6SectionCard><P6Accordion title="Impacts financiers et délai"><div className="grid gap-3 sm:grid-cols-2">{input('revenue_impact_amount','Impact chiffre d’affaires (€)')}{input('cost_impact_amount','Impact coûts (€)')}{input('schedule_impact_days','Impact délai (j)')}</div></P6Accordion>{actionSection}</>}
+   {table==='project_risks'&&<>{scoreBlock('Risque brut — avant traitement','probability','impact')}{scoreBlock('Risque résiduel — après traitement','residual_probability','residual_impact')}<P6SectionCard title="Stratégie et suivi"><div className="grid gap-3 sm:grid-cols-2">{input('response_strategy','Stratégie')}{input('review_date','Prochaine revue')}</div>{input('mitigation_plan',qualityRiskHasAcceptance(draft)?(languageKey==='EN'?'Acceptance rationale *':'Justification d’acceptation *'):(languageKey==='EN'?'Response plan':'Plan de traitement'))}{input('trigger_condition','Déclencheur / signal d’alerte')}{input('contingency_plan','Plan de contingence (facultatif)')}</P6SectionCard><P6Accordion title="Impacts financiers et délai"><div className="grid gap-3 sm:grid-cols-2">{input('revenue_impact_amount','Impact chiffre d’affaires (€)')}{input('cost_impact_amount','Impact coûts (€)')}{input('schedule_impact_days','Impact délai (j)')}</div></P6Accordion>{actionSection}</>}
 {table==='project_actions'&&<>
  {!row.id&&!source&&<P6SearchableSelect label="Objet source" value={sourceId?`${sourceType}:${sourceId}`:'manual'} options={actionSources} onChange={value=>{const [type,id]=value.split(':');const label=actionSources.find(option=>option.value===value)?.label??'Action manuelle';setDraft(previous=>({...previous,source_entity_type:type,origin_type:type,source_entity_id:id??null,origin_id:id??null,source_reference:label,origin_reference:label}));}}/>}
  <p className="text-sm">Origine : {qualityReferenceLabel('action_origin',draft.source_entity_type??draft.origin_type??'manual')} · {String(draft.source_reference??draft.origin_reference??'Action manuelle')}</p>

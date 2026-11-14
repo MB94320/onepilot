@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {qualityProjectProjectionFailure,qualityProjectionPeople,qualityProjectionReferences,emptyEightD,eightDSteps,validateEightD,validateWhyTree,parseQualityPatch,validateQualityRecord,qualityClosureFailures,canonicalNcProjection,qualityLinkedActions,qualityPlanKpis,type WhyNode} from '../../src/lib/business/qualityRecords.ts';
+import {qualityProjectProjectionFailure,qualityProjectionPeople,qualityProjectionReferences,emptyEightD,eightDSteps,validateEightD,validateWhyTree,parseQualityPatch,validateQualityRecord,qualityRiskFailures,qualityRiskNeedsApproval,qualityClosureFailures,canonicalNcProjection,qualityLinkedActions,qualityPlanKpis,type WhyNode} from '../../src/lib/business/qualityRecords.ts';
 import {qualityEightDEffectiveness} from '../../src/components/quality/qualityEightDEffectiveness.ts';
 
 test('an 8D verification decision needs its recorded D6 evidence and a real date',()=>{
@@ -62,6 +62,13 @@ test('4×4 borné, résiduel non évalué et paire obligatoire',()=>{
 test('acceptation risque justifiée et stratégie cohérente',()=>{
  assert.throws(()=>validateQualityRecord('project_risks',{title:'QA',probability:4,impact:4,status:'accepted'}),/JUSTIFICATION/);
  assert.throws(()=>validateQualityRecord('project_risks',{title:'QA',probability:2,impact:2,risk_type:'threat',response_strategy:'exploit'}),/MISMATCH/);
+ const accepted={title:'QA',probability:2,impact:4,status:'accepted',mitigation_plan:'Decision evidence'};
+ assert.deepEqual(qualityRiskFailures(accepted),[]);
+ assert.equal(qualityRiskNeedsApproval(accepted),true);
+ assert.equal(qualityRiskNeedsApproval({...accepted,status:'open',response_strategy:'accept'}),true);
+ assert.equal(qualityRiskNeedsApproval({...accepted,impact:3}),false);
+ assert.equal(qualityRiskNeedsApproval({...accepted,status:'open'}),false);
+ assert.throws(()=>validateQualityRecord('project_risks',{...accepted,residual_probability:2,residual_impact:5}),/QUALITY_RESIDUAL_SCALE_INVALID/);
 });
 test('5 Pourquoi variable avec branches occurrence / non-détection',()=>{
  const nodes=[node(a),node(b,a),{...node(c,a),nature:'escape' as const}];assert.ok(validateWhyTree({version:1,nodes}));
