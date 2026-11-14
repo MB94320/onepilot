@@ -131,6 +131,6 @@ test('Commerce workflow exports require tenant READ and the existing fresh EXPOR
  assert.match(route,/p_organization_id:tenant.id,p_module_key:'commerce',p_permission_key:'EXPORT'/);
  assert.match(route,/!decision.error&&decision.data===true/);
  assert.match(route,/<CommerceExportPolicy orgId=\{tenant.id\} allowed=\{canExport\}>/);
- assert.match(workspace,/const exportProps=\{canCopy:canExport,canExport\}/);
- assert.match(workspace,/P6ProcessFlow actionPolicy=\{canExport===undefined\?undefined:\{canCopy:canExport,canExport\}\}/);
+ assert.match(workspace,/const exportProps=\{canCopy:canExport===true,canExport:canExport===true\}/);
+ assert.match(workspace,/P6ProcessFlow actionPolicy=\{exportProps\}/);
 });
