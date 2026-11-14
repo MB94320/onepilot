@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import {test} from 'node:test';
+import React from 'react';
 import ts from 'typescript';
 import * as contract from '../../src/lib/projects/projectMutationContract.ts';
-import {planningDateOutsideProject,parsePlanningRecord,planningMilestoneDraftIssue,planningMilestoneCreation,planningMilestoneReceipt,isPlanningMilestoneCode,createPlanningRecord,PlanningRecordError,type PlanningMilestoneDraft} from '../../src/lib/projects/planningRecord.ts';
+import {isPlanningDate,planningDateOutsideProject,parsePlanningRecord,planningMilestoneDraftIssue,planningMilestoneCreation,planningMilestoneReceipt,isPlanningMilestoneCode,createPlanningRecord,PlanningRecordError,type PlanningMilestoneDraft} from '../../src/lib/projects/planningRecord.ts';
 import {isNewerPlanningVersion,planningMutationMatches,mutateProjectRecord,UnconfirmedPlanningMutation} from '../../src/lib/projects/projectMutations.ts';
 import {sameOriginBusinessRequest} from '../../src/lib/business/requestSecurity.ts';
 
@@ -311,6 +313,181 @@ test('the active Planning route mounts scoped milestone creation, opens its read
  assert.match(form,/if\(!row\|\|!readAuthority\.current\)return false/);
  assert.match(form,/Verify the saved milestone/);
  assert.match(form,/Vérifier le jalon enregistré/);
+});
+
+
+type MilestoneNode=React.ReactElement<{
+ children?:React.ReactNode;label?:string;required?:boolean;valid?:boolean;disabled?:boolean;
+ onClose?:()=>void;onClick?:()=>void;onSave?:()=>Promise<void>;onChange?:(event:{target:{value:string}})=>void;onValueChange?:(value:string)=>void;
+}>;
+
+function milestoneFormHarness(language:'EN'|'FR'){
+ const source='src/components/projects/ProjectMilestoneCreateForm.tsx';
+ const compilerOptions={module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022};
+ const {outputText}=ts.transpileModule(readFileSync(source,'utf8'),{fileName:source,compilerOptions});
+ const states:unknown[]=[],refs:{current:unknown}[]=[];
+ let stateIndex=0,refIndex=0;
+ let confirmations=0,closed=0,read=true,write=true;
+ let confirmClose=false;
+ let resolveVerification:(row:Record<string,unknown>|null)=>void=()=>assert.fail('No pending verification');
+ const calls:ReturnType<typeof planningMilestoneCreation>[]=[],saved:Record<string,unknown>[]=[];
+ const responses:(string|PlanningRecordError)[]=[];
+ let deferRead=false;
+ const local={Drawer:()=>null,Button:()=>null,Form:()=>null,Date:()=>null,Select:()=>null};
+ const readRow=async()=>{
+  if(!deferRead)return null;
+  return new Promise<Record<string,unknown>|null>(resolve=>{resolveVerification=resolve;});
+ };
+ const deps:Record<string,unknown>={
+  react:{
+   useState:(initial:unknown)=>{
+    const index=stateIndex++;
+    if(!(index in states))states[index]=typeof initial==='function'?initial():initial;
+    return [states[index],(next:unknown)=>{states[index]=typeof next==='function'?next(states[index]):next;}];
+   },
+   useRef:(current:unknown)=>{const index=refIndex++;return refs[index]??(refs[index]={current});},
+   useEffect:(effect:()=>void)=>effect(),
+  },
+  '@/lib/supabase/client':{createClient:()=>({
+   from(table:string){
+    assert.equal(table,'project_milestones');
+    const filters:Record<string,unknown>={};
+    const query={
+     select:()=>query,eq:(field:string,value:string)=>{filters[field]=value;return query;},
+     is:(field:string,value:null)=>{filters[field]=value;return query;},
+     maybeSingle:async()=>{
+      assert.deepEqual(filters,{id:record,organization_id:tenant,project_id:project,archived_at:null});
+      return {data:await readRow(),error:null};
+     },
+    };
+    return query;
+   },
+  })},
+  '@/components/p6/P6Primitives':{P6Button:local.Button,P6Drawer:local.Drawer},
+  '@/components/p6/P6BusinessForm':{P6BusinessForm:local.Form},
+  '@/components/p6/P6SearchableSelect':{P6SearchableSelect:local.Select},
+  '@/components/p6/P6DateInput':{P6DateInput:local.Date},
+  '@/components/p6/useP6DirtyGuard':{useP6CanonicalDirtyGuard:()=>({confirmation:null})},
+  '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
+  '@/components/golden/GoldenPage':{useGoldenDiscardChanges:()=>({
+   confirmation:null,request:async()=>{confirmations++;return confirmClose;},
+  })},
+  '@/lib/projects/planningRecord':{
+   isPlanningDate,planningMilestoneDraftIssue,planningMilestoneCreation,planningMilestoneReceipt,PlanningRecordError,
+   createPlanningRecord:async(org:string,prj:string,command:ReturnType<typeof planningMilestoneCreation>)=>{
+    assert.equal(org,tenant);assert.equal(prj,project);
+    calls.push(command);
+    const result=responses.shift();
+    if(result instanceof Error)throw result;
+    assert.ok(result);
+    return {recordId:command.recordId,code:result};
+   },
+  },
+ };
+ const require=createRequire(import.meta.url);
+ const component={} as typeof import('../../src/components/projects/ProjectMilestoneCreateForm');
+ new Function('require','exports','crypto',outputText)((id:string)=>deps[id]??require(id),component,{randomUUID:()=>record});
+ function controls(){
+  stateIndex=0;refIndex=0;
+  const drawer=component.ProjectMilestoneCreateForm({organizationId:tenant,projectId:project,project:window,owners:[],
+   canRead:read,canSave:write,onClose:()=>{closed++;},onSaved:row=>saved.push(row),
+  }) as MilestoneNode;
+  const nodes:MilestoneNode[]=[];
+  const visit=(node:React.ReactNode)=>{
+   if(!React.isValidElement<MilestoneNode['props']>(node))return;
+   nodes.push(node);
+   React.Children.forEach(node.props.children,visit);
+  };
+  visit(drawer);
+  const byText=(label:string)=>nodes.find(node=>node.props.children===label);
+  const required=nodes.find(node=>node.type===local.Date&&node.props.required);
+  const input=nodes.find(node=>node.type==='input'&&node.props.required);
+  return {drawer,byText,input,required,form:nodes.find(node=>node.type===local.Form),fields:nodes.find(node=>node.type==='fieldset')};
+ }
+ function fill(){
+  controls().input?.props.onChange?.({target:{value:'Release gate'}});
+  controls().required?.props.onValueChange?.('2026-11-21');
+  assert.equal(controls().form?.props.valid,false);
+  controls().required?.props.onValueChange?.('2026-11-14');
+  assert.equal(controls().form?.props.valid,true);
+ }
+ return {controls,fill,calls,saved,responses,resolveVerification:(row:Record<string,unknown>|null)=>resolveVerification(row),
+  onRead:()=>{deferRead=true;},allowClose:()=>{confirmClose=true;},
+  setAccess:(canRead:boolean,canWrite:boolean)=>{read=canRead;write=canWrite;},
+  get closed(){return closed;},get confirmations(){return confirmations;},
+ };
+}
+
+test('the creation form keeps one close guard and permits retry only for an unconfirmed attempt',async()=>{
+ const draft=milestoneFormHarness('FR');
+ draft.fill();
+ draft.controls().drawer.props.onClose?.();
+ assert.equal(draft.closed,1);
+ assert.equal(draft.confirmations,0);
+ const form=milestoneFormHarness('FR');
+ form.fill();
+ form.responses.push(new PlanningRecordError('PLANNING_CREATE_UNCONFIRMED',true));
+ await form.controls().form?.props.onSave?.();
+ assert.equal(form.controls().form,undefined);
+ assert.equal(form.controls().fields?.props.disabled,true);
+ const verify='Vérifier le jalon enregistré',retry='Rejouer cette création';
+ assert.equal(form.controls().byText(retry)?.props.disabled,false);
+ form.controls().drawer.props.onClose?.();
+ await Promise.resolve();
+ assert.equal(form.closed,0);
+ assert.equal(form.confirmations,1);
+ form.onRead();
+ form.controls().byText(verify)?.props.onClick?.();
+ assert.equal(form.controls().byText(verify)?.props.disabled,true);
+ assert.equal(form.controls().byText(retry)?.props.disabled,true);
+ form.controls().byText(retry)?.props.onClick?.();
+ form.controls().drawer.props.onClose?.();
+ assert.equal(form.confirmations,1);
+ assert.equal(form.calls.length,1);
+ form.resolveVerification(null);
+ await new Promise<void>(resolve=>setImmediate(resolve));
+ form.responses.push(new PlanningRecordError('PLANNING_IDEMPOTENCY_CONFLICT'));
+ form.controls().byText(retry)?.props.onClick?.();
+ await Promise.resolve();
+ form.resolveVerification(null);
+ await new Promise<void>(resolve=>setImmediate(resolve));
+ assert.deepEqual(form.calls[1],form.calls[0]);
+ assert.equal(form.controls().byText(retry),undefined);
+ assert.ok(form.controls().byText('Le jalon enregistré ne correspond pas à cette saisie. Vérifiez le registre.'));
+ form.allowClose();
+ form.controls().drawer.props.onClose?.();
+ await Promise.resolve();
+ assert.equal(form.closed,1);
+ assert.equal(form.confirmations,2);
+});
+
+test('a received reference keeps verification read-only and checks the exact stored code',async()=>{
+ const form=milestoneFormHarness('EN');
+ form.fill();
+ const code='J-2026-0012';
+ form.responses.push(code);
+ await form.controls().form?.props.onSave?.();
+ assert.ok(form.controls().byText(code));
+ const verify='Verify the saved milestone';
+ assert.equal(form.controls().byText('Retry this creation'),undefined);
+ form.setAccess(false,false);
+ assert.equal(form.controls().byText(verify)?.props.disabled,true);
+ assert.ok(form.controls().byText('Read access to this project is required to verify the milestone.'));
+ form.setAccess(true,false);
+ assert.equal(form.controls().byText(verify)?.props.disabled,false);
+ const candidate={...form.calls[0].patch,code,id:record,organization_id:tenant,project_id:project,archived_at:null,status:'planned'};
+ form.onRead();
+ form.controls().byText(verify)?.props.onClick?.();
+ form.resolveVerification({...candidate,code:'J-2026-0013'});
+ await new Promise<void>(resolve=>setImmediate(resolve));
+ assert.deepEqual(form.saved,[]);
+ assert.equal(form.closed,0);
+ form.controls().byText(verify)?.props.onClick?.();
+ form.resolveVerification(candidate);
+ await new Promise<void>(resolve=>setImmediate(resolve));
+ assert.deepEqual(form.saved,[candidate]);
+ assert.equal(form.closed,1);
+ assert.equal(form.calls.length,1);
 });
 
 test('Project 360 mounts the same governed date contract in the milestone edit form',()=>{
