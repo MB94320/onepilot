@@ -41,13 +41,26 @@ test('the active Timeline opens the exact visible milestone and uses the same fi
  assert.match(board,/milestonesByProject\.get\(String\(project\.id\)\)/);
  assert.match(board,/aria-label=\{`\$\{english\?'Open milestone':'Ouvrir le jalon'\}[^`]*`\} onClick=\{\(\)=>onOpenMilestone\(nextMilestone\)\}/);
  assert.match(page,/<ProjectTimelineBoard\s+projects=\{projectScope\}\s+milestones=\{rows\}\s+onOpenMilestone=\{openRow\}/);
- assert.match(page,/selected && \(mode==='timeline'\?<ProjectTimelineMilestoneDrawer row=\{selected\} onClose=\{\(\)=>setSelected\(null\)\} onEdit=\{canManage\?/);
+ assert.match(page,/selected && \(mode==='timeline'\?\(!editing&&<ProjectTimelineMilestoneDrawer row=\{selected\} onClose=\{\(\)=>setSelected\(null\)\}\s+onEdit=\{timelineEditingAllowed&&selected\.archived_at===null\?/);
  assert.match(drawer,/label:copy\.planned,value:timelineDate\(row\.planned_date,english\)/);
  assert.match(drawer,/label:copy\.actual,value:timelineDate\(row\.actual_date,english\)/);
  const filters=new URLSearchParams('view=pilotage&projectId=atlas&status=active');
  const deepLink=new URLSearchParams(projectRecordSelectionQuery(filters,'milestone-atlas'));
  assert.equal(readProjectRecordSelection(deepLink),'milestone-atlas');
  assert.equal(projectRecordSelectionQuery(deepLink,''),filters.toString());
+});
+
+test('Timeline edits the exact milestone through the shared versioned form and reloads the same detail',()=>{
+ const page=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');
+ const form=readFileSync('src/components/projects/ProjectEntityForm.tsx','utf8');
+ assert.match(page,/mode==='timeline'&&editing \? \(\s*timelineEditProject&&<ProjectEntityForm[^>]+table="project_milestones"/);
+ assert.match(page,/timelineEditingAllowed=Boolean\(canManage&&!tenant\.loading&&!tenant\.switching&&!tenant\.error&&\s*tenant\.active\?\.id===data\.organization\.id/);
+ assert.match(page,/stored\.id!==editing\.id\|\|stored\.project_id!==editing\.project_id\|\|\s*stored\.organization_id!==data\.organization\.id\|\|stored\.archived_at!==null/);
+ assert.match(page,/milestones:current\.milestones\.map\(item=>item\.id===stored\.id&&item\.project_id===stored\.project_id\?stored:item\)/);
+ assert.match(page,/setSelected\(stored\)/);
+ assert.match(page,/if \(row && mode === 'timeline'\) return;.*\n\s+if \(row && mode !== "performance"\)/);
+ assert.match(form,/versioned&&typeof row\.updated_at==='string'\?\{expectedUpdatedAt:row\.updated_at\}/);
+ assert.match(form,/if\(table==='project_milestones'\)onVerifiedMilestone\?\.\(stored\)/);
 });
 
 test('Timeline defaults retain a scheduled milestone, including when no forecast date is recorded',()=>{

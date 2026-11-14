@@ -1149,6 +1149,15 @@ export default function ProjectDetailPage({
         : item),
     }));
   };
+  const acceptVerifiedMilestone=(stored:Record<string,unknown>)=>{
+    const recordId=projectPlanningTaskId(stored.id);
+    if(!recordId||!deliveryEditorCanSave||stored.organization_id!==data.organization.id||stored.project_id!==id||stored.archived_at!==null)return;
+    queryClient.setQueryData<Awaited<ReturnType<typeof loadProject>>>(['project-detail',orgId,id],current=>current&&({
+      ...current,milestones:current.milestones.map((item:AnyRow)=>item.id===recordId
+        ? {...stored,owner_name:employeeName(typeof stored.owner_employee_id==='string'?current.employeeMap.get(stored.owner_employee_id):undefined,typeof stored.owner_name==='string'?stored.owner_name:undefined)}
+        : item),
+    }));
+  };
   const qualityDeliverableHref=projectDeliverable&&canReadPlanningDeliverables?projectDeliverableQualityHref(orgId,projectDeliverable,searchParams,tab==='cockpit'||tab==='planning'||tab==='architecture'?tab:'quality'):null;
   const scopedRisks = data.risks.filter(matchesScope);
   const riskCell=context.riskMatrixCell;
@@ -1475,7 +1484,7 @@ export default function ProjectDetailPage({
               action={<P6Button onClick={closePlanningTask}>{taskView==='architecture'?(english?'Back to WBS':'Revenir à la WBS'):(english?'Back to planning':'Revenir au planning')}</P6Button>}/>}
           </P6Drawer>}
           {planningMilestoneRequested&&!entityEditing&&!deliverableCreating&&!projectDeliverableRequested&&(planningMilestone?<ProjectTimelineMilestoneDrawer row={planningMilestone} onClose={closePlanningMilestone}
-            onEdit={canManage?()=>setEntityEditing({table:'project_milestones',row:planningMilestone}):undefined} backLabel={english?'Back to planning':'Revenir au planning'}>
+            onEdit={deliveryEditorCanSave?()=>setEntityEditing({table:'project_milestones',row:planningMilestone}):undefined} backLabel={english?'Back to planning':'Revenir au planning'}>
             {canCreatePlanningDeliverable&&!planningMilestone.archived_at&&<P6Button onClick={()=>setDeliverableCreating({milestoneId:String(planningMilestone.id)})}>{english?'Create linked deliverable':'Créer un livrable lié'}</P6Button>}
             {canReadPlanningDeliverables&&<P6SectionCard title={english?'Linked deliverables':'Livrables liés'}>
               {milestoneDeliverables.length?<ul className="flex flex-wrap gap-2">{milestoneDeliverables.map(deliverable=>{
@@ -1497,8 +1506,9 @@ export default function ProjectDetailPage({
           {qualityRecordRequested&&!qualityViewing&&<P6EmptyState title={english?'Quality record unavailable':'Objet Qualité non accessible'} description={english?'The requested record is unavailable in the current Project and Quality scope.':'La fiche demandée est indisponible dans le périmètre Projet et Qualité courant.'} action={<P6Button onClick={closeQualityRecord}>{english?'Back to the Quality register':'Retour au registre Qualité'}</P6Button>}/>}
           {canManage && entityEditing && (isQualityRecordTable(entityEditing.table) ? <CanonicalQualityRecordForm key={String(entityEditing.row.id??entityEditing.table)} table={entityEditing.table} row={entityEditing.row} orgId={orgId} projectId={id} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} /> : <ProjectEntityForm key={String(entityEditing.row.id)} table={entityEditing.table} row={entityEditing.row} organizationId={data.organization.id} projectId={id}
             projectWindow={entityEditing.table==='project_milestones'?{start_date:project.start_date,end_date:project.end_date}:undefined}
-            canSave={entityEditing.table==='project_deliverables'?deliveryEditorCanSave:canManage} onClose={()=>setEntityEditing(null)}
+            canSave={entityEditing.table==='project_deliverables'||entityEditing.table==='project_milestones'?deliveryEditorCanSave:canManage} onClose={()=>setEntityEditing(null)}
             onVerifiedDeliverable={entityEditing.table==='project_deliverables'?acceptVerifiedDeliverable:undefined}
+            onVerifiedMilestone={entityEditing.table==='project_milestones'?acceptVerifiedMilestone:undefined}
             onSaved={entityEditing.table==='project_deliverables'?()=>{}:()=>void query.refetch()} />)}
           {canManage && satisfactionEditing && <SatisfactionForm organizationId={data.organization.id} projects={[project]} row={satisfactionEditing} onClose={()=>setSatisfactionEditing(null)} onSaved={()=>void query.refetch()} />}
           {canEditTask && taskEditing && (

@@ -6,7 +6,7 @@ import type {
 } from "./projectMutationContract";
 import type {TaskDependencyInput,TaskDependencyBaseline} from './taskDependencies';
 
-type DeliveryMutationVersion = Readonly<{
+type PlanningMutationVersion = Readonly<{
   organizationId: string;
   projectId: string;
   recordId: string;
@@ -14,9 +14,15 @@ type DeliveryMutationVersion = Readonly<{
   patch: Record<string, ProjectMutationScalar>;
 }>;
 
-export class UnconfirmedDeliverableMutation extends Error {
+export class UnconfirmedPlanningMutation extends Error {
+  constructor(record: 'deliverable'|'milestone') {
+    super(record==='deliverable'?'DELIVERABLE_UPDATE_UNCONFIRMED':'MILESTONE_UPDATE_UNCONFIRMED');
+  }
+}
+
+export class UnconfirmedDeliverableMutation extends UnconfirmedPlanningMutation {
   constructor() {
-    super('DELIVERABLE_UPDATE_UNCONFIRMED');
+    super('deliverable');
   }
 }
 
@@ -29,18 +35,22 @@ function mutationVersion(value: unknown) {
   return BigInt(instant) * BigInt(1000) + BigInt(fraction.padEnd(6,'0').slice(3,6));
 }
 
-export function isNewerDeliverableVersion(updatedAt: unknown, previousUpdatedAt: unknown) {
+export function isNewerPlanningVersion(updatedAt: unknown, previousUpdatedAt: unknown) {
   const current = mutationVersion(updatedAt);
   const previous = mutationVersion(previousUpdatedAt);
   return current !== null && previous !== null && current > previous;
 }
 
-export function deliverableMutationMatches(attempt: DeliveryMutationVersion, row: Record<string, unknown> | null) {
+export const isNewerDeliverableVersion=isNewerPlanningVersion;
+
+export function planningMutationMatches(attempt: PlanningMutationVersion, row: Record<string, unknown> | null) {
   if (!row || row.id !== attempt.recordId || row.organization_id !== attempt.organizationId || row.project_id !== attempt.projectId
     || row.archived_at !== null || !Object.keys(attempt.patch).length) return false;
-  return isNewerDeliverableVersion(row.updated_at, attempt.previousUpdatedAt)
+  return isNewerPlanningVersion(row.updated_at, attempt.previousUpdatedAt)
     && Object.entries(attempt.patch).every(([key, value]) => row[key] === value);
 }
+
+export const deliverableMutationMatches=planningMutationMatches;
 
 export async function mutateProjectRecord(input: {
   orgId: string;
@@ -54,7 +64,8 @@ export async function mutateProjectRecord(input: {
   expectedDependencies?:TaskDependencyBaseline[];
   expectedUpdatedAt?:string;
 }) {
-  const verifyDelivery = input.table === 'project_deliverables' && input.operation === 'modify';
+  const verifyPlanning = input.operation==='modify'&&(input.table==='project_deliverables'||input.table==='project_milestones');
+  const unconfirmed=()=>input.table==='project_deliverables'?new UnconfirmedDeliverableMutation():new UnconfirmedPlanningMutation('milestone');
   const response = await fetch(
     `/api/organizations/${encodeURIComponent(input.orgId)}/projects/${encodeURIComponent(input.projectId)}/mutations`,
     {
@@ -73,13 +84,13 @@ export async function mutateProjectRecord(input: {
       }),
     },
   ).catch((cause: unknown) => {
-    if (verifyDelivery) throw new UnconfirmedDeliverableMutation();
+    if (verifyPlanning) throw unconfirmed();
     throw cause;
   });
   const body = await response.json().catch(() => null) as { error?: string; ok?: unknown; operation?: unknown; recordId?: unknown } | null;
-  if (verifyDelivery && (!response.ok && (response.status >= 500 || response.status === 408)
+  if (verifyPlanning && (!response.ok && (response.status >= 500 || response.status === 408)
     || response.ok && (body?.ok !== true || body.operation !== input.operation || body.recordId !== input.recordId))) {
-    throw new UnconfirmedDeliverableMutation();
+    throw unconfirmed();
   }
   if (!response.ok) {
     const messages: Record<string,string> = {
@@ -107,6 +118,8 @@ export async function mutateProjectRecord(input: {
       INVALID_CLIENT_REFERENCE:'Sélectionnez un tiers Commerce existant dans le référentiel de l’organisation.',
       CLIENT_REFERENCE_SCOPE_MISMATCH:'Le client doit être un tiers actif et accessible de cette organisation. Aucune correspondance historique n’est créée automatiquement.',
     };
-    throw new Error(messages[body?.error??'']??'Enregistrement refusé. Vérifiez les champs, les droits et l’état du projet ; aucune modification n’a été confirmée.');
+    const code=body?.error??'';
+    if(code==='MILESTONE_VERSION_CONFLICT'||code==='MILESTONE_VERSION_REQUIRED')throw new Error(code);
+    throw new Error(messages[code]??'Enregistrement refusé. Vérifiez les champs, les droits et l’état du projet ; aucune modification n’a été confirmée.');
   }
 }

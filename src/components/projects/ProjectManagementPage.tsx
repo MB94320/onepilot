@@ -16,6 +16,7 @@ import {p6TableMatchesSearch} from '@/lib/p6-ui/tableSearch';
 import {sortGoldenRows} from '@/lib/projects/goldenModel';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
 import {readPlanningWorkspace,planningWorkspaceQuery,readProjectRecordSelection,readProjectRecordDependencyFrom,projectRecordSelectionQuery,resolveProjectRecordSelection,projectRecordDependencies,timelineMilestoneMatches,timelineProjectMatches,timelineProjectSearchText,type PlanningWorkspaceView,type PlanningFilterKey} from '@/lib/projects/planningWorkspaceNavigation';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import { P6Info as HrInfo, P6EntityCard, P6PropertyGrid, P6ActionMenu, P6KpiCard as HrMetricCard, P6KpiGroup, P6PageHeader, P6PageShell, P6SectionCard as HrSectionCard, P6SemanticBadge, P6Button, P6EmptyState } from "@/components/p6/P6Primitives";
 import { P6RecordStatusBadge as HrStatusBadge } from "@/components/p6/P6BusinessBadge";
@@ -96,6 +97,7 @@ import {ProjectPlanningTaskDrawer} from "@/components/projects/ProjectPlanningTa
 import {projectPlanningDependencyMessage,projectPlanningNetworks,ProjectPlanningTasksUnavailable,readProjectPlanningCollection} from "@/lib/projects/projectCriticalPath";
 import ProjectTaskEditDrawer from "@/components/projects/ProjectTaskEditDrawer";
 import ProjectTimelineBoard from "@/components/projects/ProjectTimelineBoard";
+import ProjectEntityForm from './ProjectEntityForm';
 import {ProjectTimelineMilestoneDrawer} from "@/components/projects/ProjectTimelineMilestoneDrawer";
 import ProjectWbsBoard from "@/components/projects/ProjectWbsBoard";
 import {
@@ -1721,6 +1723,7 @@ export function Form({
         };
       }
       const query = supabase.from(table as never) as unknown as DynamicValue;
+      if (row && mode === 'timeline') return; // Existing milestones use ProjectEntityForm.
       if (row && mode !== "performance") {
         const patch = mode === "portfolio" ? portfolioEditPatch(payload,initialValues,values) : { ...payload };
         if(mode==='gantt') {
@@ -2483,6 +2486,7 @@ export default function ProjectManagementPage({
   qualityCreateAuthority?: "allowed"|"denied"|"unavailable";
 }) {
   const { orgId } = use(params);
+  const tenant=useP6Tenant();
   const english=useP6SelectorLanguage()==='EN';
   const qualityActions=qualityContext&&mode==="actions";
   const canCreate=qualityActions?qualityCreateAuthority==="allowed":canManage||mode==="portfolio";
@@ -2669,6 +2673,18 @@ export default function ProjectManagementPage({
     );
   });
   const selected=resolveProjectRecordSelection(rows,selectedRecordId);
+  const timelineEditingAllowed=Boolean(canManage&&!tenant.loading&&!tenant.switching&&!tenant.error&&
+    tenant.active?.id===data.organization.id&&(tenant.active?.id===orgId||tenant.active?.slug===orgId)&&tenant.allowedModules.includes('projects'));
+  const timelineEditProject=mode==='timeline'&&editing&&editing.organization_id===data.organization.id&&editing.archived_at===null
+    ?projectMap.get(String(editing.project_id)):undefined;
+  const acceptVerifiedTimelineMilestone=(stored:Record<string,unknown>)=>{
+    if(!timelineEditingAllowed||!editing||stored.id!==editing.id||stored.project_id!==editing.project_id||
+     stored.organization_id!==data.organization.id||stored.archived_at!==null)return;
+    queryClient.setQueryData<ProjectData>(['project-management-v2',orgId],current=>current&&({
+      ...current,milestones:current.milestones.map(item=>item.id===stored.id&&item.project_id===stored.project_id?stored:item),
+    }));
+    setSelected(stored);
+  };
   const canEditTask=canManage&&data.dependenciesAvailable;
   const planningDependencies=data.dependenciesAvailable?data.dependencies:null;
   const planningNetworks=tab==='critical'?projectPlanningNetworks(rows,planningDependencies,rawRows):[];
@@ -2991,6 +3007,12 @@ export default function ProjectManagementPage({
           />
         ) : mode === "actions" ? (
           <CanonicalQualityContextForm orgId={orgId} table="project_actions" row={editing??(filters.project!=="all"?{project_id:filters.project}:{})} projects={projectCreationChoices(enriched.projects).map(project=>({id:String(project.id),code:String(project.code),name:String(project.name)}))} onClose={()=>setEditing(undefined)} onSaved={refresh}/>
+        ) : mode==='timeline'&&editing ? (
+          timelineEditProject&&<ProjectEntityForm key={String(editing.id)} table="project_milestones" row={editing}
+            organizationId={data.organization.id} projectId={String(timelineEditProject.id)}
+            projectWindow={{start_date:timelineEditProject.start_date,end_date:timelineEditProject.end_date}}
+            canSave={timelineEditingAllowed} onClose={()=>setEditing(undefined)} onSaved={refresh}
+            onVerifiedMilestone={acceptVerifiedTimelineMilestone}/>
         ) : (
           <Form
             canSave={canManage}
@@ -3385,7 +3407,8 @@ export default function ProjectManagementPage({
           <P6Button variant="secondary" onClick={()=>setSelected(null)}>{english?"Close this context":"Fermer ce contexte"}</P6Button>
         </GoldenPanel>
       )}
-      {selected && (mode==='timeline'?<ProjectTimelineMilestoneDrawer row={selected} onClose={()=>setSelected(null)} onEdit={canManage?()=>{setEditing(selected);setSelected(null);}:undefined}/>:
+      {selected && (mode==='timeline'?(!editing&&<ProjectTimelineMilestoneDrawer row={selected} onClose={()=>setSelected(null)}
+        onEdit={timelineEditingAllowed&&selected.archived_at===null?()=>setEditing(selected):undefined}/>):
         mode==='gantt'?(!taskEditing&&<ProjectPlanningTaskDrawer row={selected} onClose={()=>setSelected(null)}
           network={selectedPlanningNetwork}
           dependencyTargets={dependencyTargets}

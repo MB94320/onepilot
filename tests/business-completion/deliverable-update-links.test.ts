@@ -167,11 +167,12 @@ test('the deliverable is verified only when the current tenant/project row conta
   assert.equal(deliverableMutationMatches(attempt,row),false);
  }
  const form=readFileSync('src/components/projects/ProjectEntityForm.tsx','utf8');
- assert.match(form,/from\('project_deliverables'\)\.select\('\*'\)\s+\.eq\('organization_id',organizationId\)\.eq\('project_id',projectId\)\.eq\('id',attempt\.recordId\)\.is\('archived_at',null\)\.maybeSingle\(\)/);
- assert.match(form,/async function retryVerification\(\)\{[^]*?try\{await verifyDeliverable\(unconfirmed\);\}/);
+ assert.match(form,/if\(table!=='project_deliverables'&&table!=='project_milestones'\)return;/);
+ assert.match(form,/from\(table\)\.select\('\*'\)\s+\.eq\('organization_id',organizationId\)\.eq\('project_id',projectId\)\.eq\('id',attempt\.recordId\)\.is\('archived_at',null\)\.maybeSingle\(\)/);
+ assert.match(form,/async function retryVerification\(\)\{[^]*?try\{await verifyPlanningRecord\(unconfirmed\);\}/);
  assert.doesNotMatch(form.slice(form.indexOf('async function retryVerification()'),form.indexOf('async function save()')),/mutateProjectRecord/);
  assert.match(form,/if\(error\|\|!stored\|\|!deliverableMutationMatches\(attempt,stored\)\)/);
- assert.match(form,/onVerifiedDeliverable\?\.\(stored\);\s*onSaved\(\);\s*onClose\(\)/);
+ assert.match(form,/else onVerifiedDeliverable\?\.\(stored\);\s*onSaved\(\);\s*onClose\(\)/);
  const page=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
  assert.match(page,/deliveryEditorCanSave=canManage&&!tenantLoading&&!tenantSwitching&&!tenantError&&active\?\.id===data\.organization\.id/);
  assert.match(page,/queryClient\.setQueryData<Awaited<ReturnType<typeof loadProject>>>\(\['project-detail',orgId,id\]/);

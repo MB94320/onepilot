@@ -135,7 +135,7 @@ test('Project Planning opens the selected milestone, restores it after F5 and re
  const page=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
  assert.match(page,/scopedMilestones\.find\(\(row:AnyRow\)=>projectPlanningTaskId\(row\.id\)===milestoneSelection\.id\)/);
  assert.match(page,/planningMilestoneRequested&&!entityEditing&&!deliverableCreating&&!projectDeliverableRequested&&\(planningMilestone\?<ProjectTimelineMilestoneDrawer/);
- assert.match(page,/onEdit=\{canManage\?\(\)=>setEntityEditing\(\{table:'project_milestones',row:planningMilestone\}\):undefined\}/);
+ assert.match(page,/onEdit=\{deliveryEditorCanSave\?\(\)=>setEntityEditing\(\{table:'project_milestones',row:planningMilestone\}\):undefined\}/);
  assert.match(page,/onView=\{row=>row\.sourceTable==='project_milestones'\?openPlanningMilestone\(row\):openProjectDeliverable\(row,'cockpit'\)\}/);
  assert.match(page,/if\(!onView\|\|onView\(row\)===false\)setSelected\(row\)/);
 });

@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from 'next/link';
-import { UnconfirmedDeliverableMutation, deliverableMutationMatches, mutateProjectRecord } from "@/lib/projects/projectMutations";
+import { UnconfirmedPlanningMutation, deliverableMutationMatches, mutateProjectRecord } from "@/lib/projects/projectMutations";
 import {P6Button} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {DELIVERY_WORKFLOW_FIELDS} from '@/lib/projects/projectMutationContract';
@@ -42,19 +42,24 @@ export type ProjectEditableTable = keyof typeof projectEditableFields;
 function governedField(table:ProjectEditableTable,item:Field,current:unknown):Field {const reference=qualityFieldReferences[table]?.[item.key],projectOptions=projectFieldOptions(table,item.key,current);return reference?{...item,reference,options:qualityReferenceOptions(reference).map(option=>option.value)}:projectOptions?{...item,options:projectOptions.map(option=>option.value)}:item;}
 
 /** Only declared business columns are mutable. Tenant, project and object identity are immutable. */
-export default function ProjectEntityForm({table,row,organizationId,projectId,projectWindow,canSave,onClose,onSaved,onVerifiedDeliverable}: Readonly<{
+export default function ProjectEntityForm({table,row,organizationId,projectId,projectWindow,canSave,onClose,onSaved,onVerifiedDeliverable,onVerifiedMilestone}: Readonly<{
  table:ProjectEditableTable;row:Record<string,unknown>;organizationId:string;projectId:string;canSave:boolean;onClose:()=>void;onSaved:()=>void;
  projectWindow?:{start_date?:unknown;end_date?:unknown};
  onVerifiedDeliverable?:(row:Record<string,unknown>)=>void;
+ onVerifiedMilestone?:(row:Record<string,unknown>)=>void;
 }>) {
  const english=useP6SelectorLanguage()==='EN';
  const text=(fr:string,en:string)=>english?en:fr;
  const [changes,setChanges]=useState<Record<string,string>>({});
  const [error,setError]=useState(""); const [saving,setSaving]=useState(false);
  const inFlight=useRef(false);
+ const [versionConflict,setVersionConflict]=useState(false);
  const [unconfirmed,setUnconfirmed]=useState<Parameters<typeof deliverableMutationMatches>[0]|null>(null);
- const cannotVerify=text('La mise à jour du livrable n’a pas pu être vérifiée. Relisez cette fiche avant toute nouvelle modification.','The deliverable update could not be verified. Check the stored record before making further changes.');
- const fieldsLocked=saving||Boolean(unconfirmed);
+ const versioned=table==='project_deliverables'||table==='project_milestones';
+ const cannotVerify=table==='project_milestones'
+  ?text('La mise à jour du jalon n’a pas pu être vérifiée. Relisez cette fiche avant toute nouvelle modification.','The milestone update could not be verified. Check the stored record before making further changes.')
+  :text('La mise à jour du livrable n’a pas pu être vérifiée. Relisez cette fiche avant toute nouvelle modification.','The deliverable update could not be verified. Check the stored record before making further changes.');
+ const fieldsLocked=saving||Boolean(unconfirmed)||versionConflict;
  const deliveryControlled=new Set<string>(DELIVERY_WORKFLOW_FIELDS);
  const fields:Field[]=projectEditableFields[table].map(item=>{const governed=governedField(table,item,changes[item.key]??row[item.key]);return table==='project_deliverables'&&deliveryControlled.has(item.key)?{...governed,...(item.key==='quality_status'?{label:'Ancien statut qualité (historique)'}:{}),readonly:item.key==='quality_status'?'Valeur historique, distincte des contrôles internes courants. Consultez Livrables · contrôles pour l’état réel.':'Piloté par les contrôles, la transmission et la décision client historisée. Utilisez Livrables · contrôles.'}:governed;});
  const governedOwner=['project_risks','project_milestones','project_deliverables'].includes(table);
@@ -72,15 +77,17 @@ export default function ProjectEntityForm({table,row,organizationId,projectId,pr
  const dirty=fields.some(item=>item.key in changes && changes[item.key]!==String(row[item.key]??""))||['owner_employee_id',...(table==='project_deliverables'?['task_id','milestone_id']:[])].some(key=>key in changes&&changes[key]!==String(row[key]??''));
  const {canDiscard,confirmation}=useP6CanonicalDirtyGuard(dirty,saving);
  const cancel=()=>{if(!inFlight.current)void canDiscard().then(allowed=>{if(allowed&&!inFlight.current)onClose();});};
- async function verifyDeliverable(attempt:Parameters<typeof deliverableMutationMatches>[0]){
-  const {data:stored,error}=await createClient().from('project_deliverables').select('*')
+ async function verifyPlanningRecord(attempt:Parameters<typeof deliverableMutationMatches>[0]){
+  if(table!=='project_deliverables'&&table!=='project_milestones')return;
+  const {data:stored,error}=await createClient().from(table).select('*')
    .eq('organization_id',organizationId).eq('project_id',projectId).eq('id',attempt.recordId).is('archived_at',null).maybeSingle();
   if(error||!stored||!deliverableMutationMatches(attempt,stored)){
    setUnconfirmed(attempt);
    setError(cannotVerify);
    return;
   }
-  onVerifiedDeliverable?.(stored);
+  if(table==='project_milestones')onVerifiedMilestone?.(stored);
+  else onVerifiedDeliverable?.(stored);
   onSaved();
   onClose();
  }
@@ -88,15 +95,17 @@ export default function ProjectEntityForm({table,row,organizationId,projectId,pr
   if(!unconfirmed||!canSave||inFlight.current)return;
   inFlight.current=true;
   setSaving(true);
-  try{await verifyDeliverable(unconfirmed);}
+  try{await verifyPlanningRecord(unconfirmed);}
   catch{setError(cannotVerify);}
   finally{inFlight.current=false;setSaving(false);}
  }
  async function save(){
-  if(inFlight.current||unconfirmed)return;
+  if(inFlight.current||unconfirmed||versionConflict)return;
   if(!canSave || !row.id || row.organization_id!==organizationId || row.project_id!==projectId){setError(text("Action non autorisée pour ce projet.","This action is not allowed for this project."));return;}
-  if(table==='project_deliverables'&&(row.archived_at!=null||typeof row.updated_at!=='string'||!Number.isFinite(Date.parse(row.updated_at)))){
-   setError(text('Rechargez le livrable pour vérifier sa version avant de le modifier.','Reload the deliverable to verify its version before editing.'));
+  if(versioned&&(row.archived_at!=null||typeof row.updated_at!=='string'||!Number.isFinite(Date.parse(row.updated_at)))){
+   setError(table==='project_milestones'
+    ?text('Rechargez le jalon pour vérifier sa version avant de le modifier.','Reload the milestone to verify its version before editing.')
+    :text('Rechargez le livrable pour vérifier sa version avant de le modifier.','Reload the deliverable to verify its version before editing.'));
    return;
   }
   const patch:Record<string,string|number|null>={};
@@ -144,20 +153,24 @@ export default function ProjectEntityForm({table,row,organizationId,projectId,pr
   const attempt={organizationId,projectId,recordId:String(row.id),previousUpdatedAt:row.updated_at,patch};
   try{
    try{await mutateProjectRecord({orgId:organizationId,projectId,recordId:String(row.id),table,operation:"modify",patch,
-    ...(table==='project_deliverables'&&typeof row.updated_at==='string'?{expectedUpdatedAt:row.updated_at}:{})});}
-   catch(cause){if(!(cause instanceof UnconfirmedDeliverableMutation))throw cause;}
-   if(table==='project_deliverables'){
+    ...(versioned&&typeof row.updated_at==='string'?{expectedUpdatedAt:row.updated_at}:{})});}
+   catch(cause){if(!(cause instanceof UnconfirmedPlanningMutation))throw cause;}
+   if(versioned){
     setUnconfirmed(attempt);
-    try{await verifyDeliverable(attempt);}
+    try{await verifyPlanningRecord(attempt);}
     catch{setError(cannotVerify);}
    }else{onSaved();onClose();}
   }catch(cause){
-   setError(cause instanceof Error&&!english?cause.message:text('Enregistrement refusé. Vérifiez les champs et vos droits.','The update was refused. Check the fields and your permissions.'));
+   const code=cause instanceof Error?cause.message:'';
+   const milestoneVersionError=code==='MILESTONE_VERSION_CONFLICT'||code==='MILESTONE_VERSION_REQUIRED';
+   if(milestoneVersionError)setVersionConflict(true);
+   setError(milestoneVersionError?text('Le jalon a changé ou sa version n’est plus vérifiable. Fermez puis rouvrez la fiche avant de modifier à nouveau.','The milestone has changed or its version is no longer verifiable. Close and reopen it before editing again.'):
+    code&&!english?code:text('Enregistrement refusé. Vérifiez les champs et vos droits.','The update was refused. Check the fields and your permissions.'));
   }finally{inFlight.current=false;setSaving(false);}
  }
  if(table==='project_audit_responses')return <GoldenDrawer size="large" expandable title="Évaluation d’audit" onClose={cancel}><p className="text-sm">Les réponses, preuves et réévaluations se traitent dans le questionnaire canonique, avec révision, historique et autorité de validation. Aucun score ne se modifie indépendamment.</p>{typeof row.audit_id==='string'?<Link className="mt-4 inline-flex text-sm font-semibold text-indigo-700 underline dark:text-indigo-300" href={`/${encodeURIComponent(organizationId)}/qualite/audit?${new URLSearchParams({auditId:row.audit_id,...(typeof row.question_id==='string'?{questionId:row.question_id}:{})})}`}>Ouvrir l’évaluation d’audit</Link>:<p className="mt-3 text-sm">Audit source non renseigné : consultez le registre Audit avant de poursuivre.</p>}</GoldenDrawer>;
- return <GoldenDrawer size="large" expandable title={`Modifier · ${String(row.code || row.resource_name || row.question_code || "Objet du projet")}`} onClose={cancel} footer={<GoldenFormActions onCancel={cancel} onSave={()=>void save()} saving={saving} disabled={!canSave||!dirty||Boolean(unconfirmed)} saveLabel={text('Enregistrer','Save')} disabledReason={unconfirmed?cannotVerify:!canSave?text('Droit de modification de ce Projet requis.','Project write permission is required.'):!dirty?text('Aucune modification à enregistrer.','No changes to save.'):undefined}
- secondaryActions={unconfirmed&&<P6Button onClick={()=>void retryVerification()} disabled={!canSave||saving}>{text('Vérifier le livrable enregistré','Verify the stored deliverable')}</P6Button>}/>}>
+ return <GoldenDrawer size="large" expandable title={`Modifier · ${String(row.code || row.resource_name || row.question_code || "Objet du projet")}`} onClose={cancel} footer={<GoldenFormActions onCancel={cancel} onSave={()=>void save()} saving={saving} disabled={!canSave||!dirty||Boolean(unconfirmed)||versionConflict} saveLabel={text('Enregistrer','Save')} disabledReason={unconfirmed?cannotVerify:versionConflict?error:!canSave?text('Droit de modification de ce Projet requis.','Project write permission is required.'):!dirty?text('Aucune modification à enregistrer.','No changes to save.'):undefined}
+ secondaryActions={unconfirmed&&<P6Button onClick={()=>void retryVerification()} disabled={!canSave||saving}>{table==='project_milestones'?text('Vérifier le jalon enregistré','Verify the stored milestone'):text('Vérifier le livrable enregistré','Verify the stored deliverable')}</P6Button>}/>}>
   <p className="text-xs text-slate-500">L’identité et le projet restent conservés. Seuls les champs modifiés sont enregistrés ; les changements ne réécrivent pas la baseline validée.</p>
   {table==='project_milestones'&&<p className="text-xs">{text('La date planifiée est obligatoire et doit rester dans la période du projet. Les dates prévisionnelle et réelle peuvent la dépasser.','The planned date is required and must fall within the project dates. Forecast and actual dates may fall outside that period.')}</p>}
   {error && <GoldenFormError>{error}</GoldenFormError>}
