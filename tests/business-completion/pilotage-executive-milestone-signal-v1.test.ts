@@ -80,6 +80,8 @@ test('Project milestone signal labels and source qualification are bilingual', (
   assert.equal(en.milestones,'Overdue Project milestones');
   assert.match(fr.milestoneEvidence.source,/Registre canonique/);
   assert.match(en.milestoneEvidence.source,/Canonical Project/);
-  assert.match(fr.subtitle,/indépendamment du filtre d’exercice/);
-  assert.match(en.subtitle,/independently of the year filter/);
+  assert.match(fr.subtitle,/Jalons et Qualité décrivent la situation actuelle/);
+  assert.match(en.subtitle,/Milestones and Quality reflect the current position/);
+  assert.match(fr.subtitle,/Staffing.+l’exercice/);
+  assert.match(en.subtitle,/Staffing.+financial year/);
 });

@@ -2,9 +2,10 @@ import type {SignalState} from '@/lib/pilotage/executiveSignals';
 
 const fr = {
   title: 'Signaux opérationnels',
-  subtitle: 'Commerce et GED couvrent l’organisation. Jalons, Staffing et Qualité suivent le périmètre Projet sélectionné. Ces signaux décrivent la situation actuelle, indépendamment du filtre d’exercice.',
+  subtitle: 'Commerce et GED couvrent l’organisation. Jalons et Qualité décrivent la situation actuelle. Staffing suit le projet sélectionné et, lorsqu’il est renseigné, l’exercice.',
   commerce: 'Pipeline pondéré EUR', commerceDetail: 'Somme des montants EUR des opportunités ouvertes, pondérés par leur probabilité.',
-  staffing: 'Couverture des besoins Staffing', staffingDetail: 'Heures affectées / heures demandées pour les projets comparables.',
+  staffing: 'Couverture des besoins Staffing', staffingDetail: 'Instantané actuel : heures affectées / heures demandées pour les projets comparables.',
+  staffingPeriodDetail: (year:string) => `Exercice ${year} : heures des besoins et affectations entièrement compris dans l’exercice. Un engagement à cheval sur deux exercices rend la couverture partielle.`,
   milestones: 'Jalons Projet en retard', milestonesDetail: 'Jalons actifs dont la date prévisionnelle, ou à défaut planifiée, est passée.',
   documents: 'Documents en revue', documentsDetail: 'Fiches GED déclarées en revue ou en attente dans le catalogue accessible de l’organisation.',
   quality: 'Actions Qualité en retard', qualityDetail: 'Actions ouvertes dont l’échéance effective est passée.',
@@ -83,9 +84,10 @@ const fr = {
 };
 const en: typeof fr = {
   title: 'Operational signals',
-  subtitle: 'Sales and Documents cover the organisation. Milestones, Staffing and Quality follow the selected Project scope. These signals reflect the current position independently of the year filter.',
+  subtitle: 'Sales and Documents cover the organisation. Milestones and Quality reflect the current position. Staffing follows the selected Project and, when provided, the financial year.',
   commerce: 'Weighted EUR pipeline', commerceDetail: 'Sum of open EUR opportunities weighted by their probability.',
-  staffing: 'Staffing demand coverage', staffingDetail: 'Assigned hours divided by requested hours for comparable projects.',
+  staffing: 'Staffing demand coverage', staffingDetail: 'Current snapshot: assigned hours divided by requested hours for comparable projects.',
+  staffingPeriodDetail: (year:string) => `Financial year ${year}: hours from needs and assignments fully contained in the year. A commitment spanning two years makes coverage partial.`,
   milestones: 'Overdue Project milestones', milestonesDetail: 'Active milestones past their forecast date, or planned date when no forecast is recorded.',
   documents: 'Documents under review', documentsDetail: 'Document records declared under review or pending in the organisation’s accessible catalogue.',
   quality: 'Overdue Quality actions', qualityDetail: 'Open actions past their effective due date.',

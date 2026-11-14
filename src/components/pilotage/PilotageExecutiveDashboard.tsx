@@ -22,7 +22,7 @@ import {p6ChartMotion} from '@/lib/p6-ui/chartStyle';
 import {requestPilotageAuthority, type PilotageAuthorityScope} from '@/lib/pilotage/authorization';
 import {executiveProjectStatus, executiveScopeHref, type executiveDashboard, type ExecutiveProject, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
-import {executiveMilestoneHref, executiveObjectiveHref, executiveObjectiveSourceHref, executiveQualityActionHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
+import {executiveMilestoneHref, executiveObjectiveHref, executiveObjectiveSourceHref, executiveQualityActionHref, executiveStaffingHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
 import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
 import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
 import {PilotageDecisionWorkspace} from './PilotageDecisionWorkspace';
@@ -147,8 +147,8 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
   const domainSignals = [
     {key: 'commerce', label: signalsCopy.commerce, description: signalsCopy.commerceDetail, value: money(signals.commerce.value),
       href: root + '/commerce/previsions', link: signalsCopy.commerceLink, state: signals.commerce.state},
-    {key: 'staffing', label: signalsCopy.staffing, description: signalsCopy.staffingDetail, value: percent(signals.staffing.value),
-      href: root + '/rh/charge?charge_view=needs' + projectQuery, link: signalsCopy.staffingLink, state: signals.staffing.state},
+    {key: 'staffing', label: signalsCopy.staffing, description: scope.year ? signalsCopy.staffingPeriodDetail(scope.year) : signalsCopy.staffingDetail, value: percent(signals.staffing.value),
+      href: executiveStaffingHref(orgId, scope) ?? root + '/rh/charge?charge_view=needs', link: signalsCopy.staffingLink, state: signals.staffing.state},
     {key: 'milestones', label: signalsCopy.milestones, description: signalsCopy.milestonesDetail, value: number(signals.milestones.value),
       href: selected ? root + '/projects/' + selected.id + '?view=planning' : root + '/projects/timeline', link: signalsCopy.milestonesLink, state: signals.milestones.state},
     {key: 'documents', label: signalsCopy.documents, description: signalsCopy.documentsDetail, value: number(signals.documents.value),

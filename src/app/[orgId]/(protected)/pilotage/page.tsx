@@ -9,7 +9,7 @@ import {readAuthorizedCommerceReporting} from '@/lib/business/commerceReportingR
 import {documentReadAuthority} from '@/lib/business/documentExportAuthority';
 import {documentReviewProjection, documentReviewStatuses} from '@/lib/business/documentReferences';
 import type {CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
-import {executiveCommerceSignal, executiveDocumentReviewSourceSignal, executiveMilestoneSourceSignal, executiveObjectives, executiveQualityWithEvidence, executiveSignal, executiveStaffingSignal, type ExecutiveMilestone, type ExecutiveObjective, type ExecutiveObjectiveMeasurement} from '@/lib/pilotage/executiveSignals';
+import {executiveCommerceSignal, executiveDocumentReviewSourceSignal, executiveMilestoneSourceSignal, executiveObjectives, executiveQualityWithEvidence, executiveSignal, executiveStaffingAssignmentStatusValues, executiveStaffingNeedStatusValues, executiveStaffingPeriodSignal, executiveStaffingSignal, type ExecutiveMilestone, type ExecutiveObjective, type ExecutiveObjectiveMeasurement, type ExecutiveStaffingAssignment, type ExecutiveStaffingNeed} from '@/lib/pilotage/executiveSignals';
 import {pilotageProjectSourceModules} from '@/lib/pilotage/projectScope';
 
 type ExecutiveDocumentReviewRow = {id:string} & Record<string, unknown>;
@@ -74,7 +74,28 @@ export default async function PilotagePage({params, searchParams}: {
     });
   const staffingRead = !canReadStaffing ? Promise.resolve(executiveSignal('denied'))
     : !canReadScope || projects.state !== 'complete' ? Promise.resolve(executiveSignal('notApplicable'))
-    : readSource((from, to) => {
+    : scope.year ? Promise.all([
+      readSource<ExecutiveStaffingNeed>((from, to) => {
+        let query = db.from('project_staffing_needs')
+          .select('id,project_id,staffing_status,start_date,end_date,requested_hours', {count:'exact'})
+          .eq('organization_id', authority.organizationId).in('staffing_status', [...executiveStaffingNeedStatusValues])
+          .lte('start_date', scope.year + '-12-31').gte('end_date', scope.year + '-01-01');
+        if (scope.projectId) query = query.eq('project_id', scope.projectId);
+        return query.order('id').range(from, to);
+      }),
+      readSource<ExecutiveStaffingAssignment>((from, to) => {
+        let query = db.from('project_staffing_assignments')
+          .select('id,project_id,assignment_status,start_date,end_date,planned_hours', {count:'exact'})
+          .eq('organization_id', authority.organizationId).in('assignment_status', [...executiveStaffingAssignmentStatusValues])
+          .lte('start_date', scope.year + '-12-31').gte('end_date', scope.year + '-01-01');
+        if (scope.projectId) query = query.eq('project_id', scope.projectId);
+        return query.order('id').range(from, to);
+      }),
+    ]).then(([needs, assignments]) => {
+      if (needs.state !== 'complete' || assignments.state !== 'complete') return executiveSignal('unavailable');
+      const visibleIds = new Set(projects.rows.filter(project => !scope.projectId || project.id === scope.projectId).map(project => project.id));
+      return executiveStaffingPeriodSignal(needs.rows, assignments.rows, visibleIds, scope.year + '-01-01', scope.year + '-12-31');
+    }) : readSource((from, to) => {
       let query = db.from('project_staffing_project_overview')
         .select('project_id,staffing_need_count,requested_hours,assigned_hours,remaining_to_staff_hours', {count: 'exact'})
         .eq('organization_id', authority.organizationId);

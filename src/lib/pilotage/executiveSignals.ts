@@ -13,6 +13,12 @@ export type SignalState = 'complete' | 'empty' | 'partial' | 'unavailable' | 'de
 export type ExecutiveSignal = {value: number | null; state: SignalState};
 export type ExecutiveQualityAction = {id: string; code: string; title: string; projectId: string | null; owner: string | null; due: string};
 export type ExecutiveQualityEvidence = {actions: ExecutiveQualityAction[]; confirmedCount: number; undatedCount: number};
+export type ExecutiveStaffingNeed = {
+  id: string; project_id: string; staffing_status: string; start_date: string; end_date: string; requested_hours: number | null;
+};
+export type ExecutiveStaffingAssignment = {
+  id: string; project_id: string; assignment_status: string; start_date: string; end_date: string; planned_hours: number | null;
+};
 export type ExecutiveMilestone = {
   id: string; code: string; name: string; project_id: string; status: string;
   planned_date: string | null; forecast_date: string | null; actual_date: string | null;
@@ -61,6 +67,70 @@ export function executiveStaffingSignal(
   if (demand.some(row => row.requested_hours === null || row.assigned_hours === null)) return executiveSignal('partial');
   const summary = resourceStaffingDemandCoverage(demand.map(row => ({...row, staffing_need_count: row.staffing_need_count ?? 0})));
   return summary.coverage === null ? executiveSignal('empty') : executiveSignal('complete', 100 * summary.coverage);
+}
+
+export const executiveStaffingNeedStatusValues = ['open', 'partially_staffed', 'staffed'] as const;
+export const executiveStaffingAssignmentStatusValues = ['planned', 'confirmed', 'active'] as const;
+const executiveStaffingNeedStatuses = new Set<string>(executiveStaffingNeedStatusValues);
+const executiveStaffingAssignmentStatuses = new Set<string>(executiveStaffingAssignmentStatusValues);
+
+/**
+ * Builds an exact exercise reading from the dated Staffing masters. Hours are
+ * totals for their whole record period: a record crossing an exercise boundary
+ * cannot be prorated without an attested allocation rule, so coverage is partial.
+ */
+export function executiveStaffingPeriodSignal(
+  needs: readonly ExecutiveStaffingNeed[],
+  assignments: readonly ExecutiveStaffingAssignment[],
+  visibleProjectIds: ReadonlySet<string>,
+  from: string,
+  to: string,
+) {
+  if (!validDay(from) || !validDay(to) || from > to) return executiveSignal('unavailable');
+  const overlaps = (row: {start_date:string; end_date:string}) => validDay(row.start_date) && validDay(row.end_date)
+    && row.start_date <= to && row.end_date >= from;
+  const candidateNeeds = needs.filter(row => visibleProjectIds.has(row.project_id) && executiveStaffingNeedStatuses.has(row.staffing_status));
+  const scopedNeeds = candidateNeeds.filter(overlaps);
+  const demandProjectIds = new Set(scopedNeeds.map(row => row.project_id));
+  const candidateAssignments = assignments.filter(row => demandProjectIds.has(row.project_id)
+    && executiveStaffingAssignmentStatuses.has(row.assignment_status));
+  const scopedAssignments = candidateAssignments.filter(overlaps);
+  const malformed = [...candidateNeeds, ...candidateAssignments].some(row => !validDay(row.start_date)
+    || !validDay(row.end_date) || row.start_date > row.end_date);
+  const crossesBoundary = [...scopedNeeds, ...scopedAssignments].some(row => row.start_date < from || row.end_date > to);
+  if (malformed || crossesBoundary || scopedNeeds.some(row => p6MeasuredNumber(row.requested_hours) === null)
+      || scopedAssignments.some(row => p6MeasuredNumber(row.planned_hours) === null)) return executiveSignal('partial');
+  if (!scopedNeeds.length) return executiveSignal('empty');
+
+  const byProject = new Map<string, {staffing_need_count:number; requested_hours:number; assigned_hours:number; remaining_to_staff_hours:number}>();
+  for (const need of scopedNeeds) {
+    const current = byProject.get(need.project_id) ?? {staffing_need_count:0, requested_hours:0, assigned_hours:0, remaining_to_staff_hours:0};
+    current.staffing_need_count += 1;
+    current.requested_hours += p6MeasuredNumber(need.requested_hours)!;
+    byProject.set(need.project_id, current);
+  }
+  for (const assignment of scopedAssignments) {
+    const current = byProject.get(assignment.project_id);
+    if (current) current.assigned_hours += p6MeasuredNumber(assignment.planned_hours)!;
+  }
+  for (const current of byProject.values()) current.remaining_to_staff_hours = Math.max(current.requested_hours - current.assigned_hours, 0);
+  return executiveStaffingSignal([...byProject.values()]);
+}
+
+export function executiveStaffingHref(orgId: string, scope: ExecutiveScope) {
+  if (!orgId || !scope.valid || scope.year && !/^(?:19|20|21)\d{2}$/.test(scope.year)) return null;
+  const projectId = canonicalExecutiveId(scope.projectId);
+  if (scope.projectId && !projectId) return null;
+  const search = new URLSearchParams({charge_view:'needs'});
+  if (projectId) search.set('projectId', projectId);
+  if (scope.year) {
+    search.set('charge_period', 'custom');
+    search.set('charge_from', scope.year + '-01-01');
+    search.set('charge_to', scope.year + '-12-31');
+    search.set('charge_scale', 'month');
+    search.set('charge_offset', '0');
+  }
+  return '/' + encodeURIComponent(orgId) + '/rh/charge?' + search;
 }
 
 function validDay(date: unknown): date is string {

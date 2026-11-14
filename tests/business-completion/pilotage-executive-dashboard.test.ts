@@ -7,7 +7,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import {executiveCollectionsHref, executiveDashboard, executiveFinancialDecisions, executiveScopeHref, readExecutiveScope, type ExecutivePeriod, type ExecutiveProject, type ExecutiveRead} from '../../src/lib/pilotage/executiveDashboard.ts';
 import {getPilotageExecutiveCopy} from '../../src/components/pilotage/pilotageExecutiveCopy.ts';
-import {executiveCommerceSignal, executiveObjectiveHref, executiveObjectiveRequest, executiveObjectiveReturnHref, executiveObjectiveSourceHref, executiveObjectives, executiveQualityActionHref, executiveQualitySignal, executiveQualityWithEvidence, executiveStaffingSignal, objectiveMatchesDueYear, readExecutiveObjectiveNavigation, readExecutiveObjectiveReturnScope, type ExecutiveObjective} from '../../src/lib/pilotage/executiveSignals.ts';
+import {executiveCommerceSignal, executiveObjectiveHref, executiveObjectiveRequest, executiveObjectiveReturnHref, executiveObjectiveSourceHref, executiveObjectives, executiveQualityActionHref, executiveQualitySignal, executiveQualityWithEvidence, executiveStaffingHref, executiveStaffingPeriodSignal, executiveStaffingSignal, objectiveMatchesDueYear, readExecutiveObjectiveNavigation, readExecutiveObjectiveReturnScope, type ExecutiveObjective} from '../../src/lib/pilotage/executiveSignals.ts';
 import {getPilotageSignalsCopy} from '../../src/components/pilotage/pilotageSignalsCopy.ts';
 import {getPilotageDecisionCopy} from '../../src/components/pilotage/pilotageDecisionCopy.ts';
 import {readProjectRecordSelection, resolveProjectRecordSelection} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
@@ -118,7 +118,7 @@ test('Executive route authorizes the tenant and each source before reading scope
   assert.match(route, /!canReadProjects \? \{state: 'denied'\}/);
   assert.match(route, /!canReadFinance \|\| !canReadProjects \? Promise\.resolve\(\{state: 'denied'\}\)/);
   assert.match(route, /!canReadScope \|\| projects\.state !== 'complete'/);
-  assert.equal(route.match(/\.eq\('organization_id', authority\.organizationId\)/g)?.length, 7);
+  assert.equal(route.match(/\.eq\('organization_id', authority\.organizationId\)/g)?.length, 9);
   assert.match(route, /!canReadCommerce \? Promise\.resolve\(executiveSignal\('denied'\)\)/);
   assert.match(route, /!canReadStaffing \? Promise\.resolve\(executiveSignal\('denied'\)\)/);
   assert.match(route, /!canReadProjects \? Promise\.resolve\(executiveMilestoneSourceSignal\(\{state:'denied'\}/);
@@ -128,6 +128,8 @@ test('Executive route authorizes the tenant and each source before reading scope
   assert.match(route, /\.in\('objective_id', group\.map\(objective => objective\.id\)\)/);
   assert.match(route, /\.eq\('project_id', scope\.projectId\)/);
   assert.match(route, /\.gte\('period_start', scope\.year \+ '-01-01'\)\.lte\('period_start', scope\.year \+ '-12-31'\)/);
+  assert.match(route, /from\('project_staffing_needs'\)[\s\S]*\.in\('staffing_status', \[\.\.\.executiveStaffingNeedStatusValues\]\)[\s\S]*\.lte\('start_date', scope\.year \+ '-12-31'\)\.gte\('end_date', scope\.year \+ '-01-01'\)/);
+  assert.match(route, /from\('project_staffing_assignments'\)[\s\S]*\.in\('assignment_status', \[\.\.\.executiveStaffingAssignmentStatusValues\]\)[\s\S]*\.lte\('start_date', scope\.year \+ '-12-31'\)\.gte\('end_date', scope\.year \+ '-01-01'\)/);
   assert.match(route, /resourcePagedCollection\(read, row => row.id\)/);
   assert.doesNotMatch(route, /service_role|\.insert\(|\.update\(|\.delete\(/);
 });
@@ -243,6 +245,27 @@ test('Commerce, Staffing and Quality signal contracts distinguish a proven zero 
   assert.deepEqual(executiveQualitySignal([{status:'done', priority:'critical', due_date:'2026-10-01'}], today), {state: 'complete', value: 1});
   assert.deepEqual(executiveQualitySignal([{status:'open', due_date:'2026-10-01', replanned_due_date:'2026-12-01'}], today), {state: 'complete', value: 0});
   assert.equal(executiveQualitySignal([{status:'open', due_date: null}], today).state, 'partial');
+});
+
+test('the executive Staffing signal is exact for one exercise and keeps the same RH scope on drill-down', () => {
+  const need = {id:'n-1',project_id:atlas,staffing_status:'open',start_date:'2026-01-01',end_date:'2026-12-31',requested_hours:100};
+  const assignment = {id:'a-1',project_id:atlas,assignment_status:'active',start_date:'2026-02-01',end_date:'2026-11-30',planned_hours:40};
+  const visible = new Set([atlas]);
+  assert.deepEqual(executiveStaffingPeriodSignal([need],[assignment],visible,'2026-01-01','2026-12-31'),{state:'complete',value:40});
+  assert.deepEqual(executiveStaffingPeriodSignal([],[],visible,'2026-01-01','2026-12-31'),{state:'empty',value:null});
+  assert.equal(executiveStaffingPeriodSignal([{...need,end_date:'2027-01-10'}],[assignment],visible,'2026-01-01','2026-12-31').state,'partial');
+  assert.equal(executiveStaffingPeriodSignal([need],[{...assignment,planned_hours:null}],visible,'2026-01-01','2026-12-31').state,'partial');
+  assert.deepEqual(executiveStaffingPeriodSignal([{...need,project_id:other}],[],visible,'2026-01-01','2026-12-31'),{state:'empty',value:null});
+
+  assert.equal(executiveStaffingHref('asteria',{projectId:atlas,year:'2026',valid:true}),
+    '/asteria/rh/charge?charge_view=needs&projectId='+atlas+'&charge_period=custom&charge_from=2026-01-01&charge_to=2026-12-31&charge_scale=month&charge_offset=0');
+  assert.equal(executiveStaffingHref('asteria',{projectId:null,year:null,valid:true}),'/asteria/rh/charge?charge_view=needs');
+  assert.equal(executiveStaffingHref('asteria',{projectId:'invalid',year:'2026',valid:true}),null);
+  assert.equal(getPilotageSignalsCopy('FR').staffingPeriodDetail('2026').includes('à cheval'),true);
+  assert.equal(getPilotageSignalsCopy('EN').staffingPeriodDetail('2026').includes('spanning'),true);
+  const ui = readFileSync('src/components/pilotage/PilotageExecutiveDashboard.tsx','utf8');
+  assert.match(ui,/href: executiveStaffingHref\(orgId, scope\)/);
+  assert.match(ui,/scope\.year \? signalsCopy\.staffingPeriodDetail\(scope\.year\) : signalsCopy\.staffingDetail/);
 });
 
 test('the overdue Quality signal preserves verified records when another action has no usable date', () => {
