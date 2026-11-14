@@ -35,8 +35,12 @@ test('the commerce table and map share ISO grouping, unmatched coverage and part
  assert.equal(p6GeographicValueState(map.countries.find(country=>country.alpha2==='FR')),'partial');
  assert.equal(p6GeographicValueState(map.countries.find(country=>country.alpha2==='BE')),'measured');
  const view=readFileSync(new URL('../../src/components/p6/P6CommerceAnalysis.tsx',import.meta.url),'utf8');
- assert.match(view,/geographyCopy\.unmatched/);
- assert.match(view,/geographyCopy\.knownSubtotal/);
- assert.match(view,/p6GeographicValueState\(\{value:row\.amount,knownValue:row\.knownAmount\}\)/);
+ const mapView=readFileSync(new URL('../../src/components/p6/P6WorldChoropleth.tsx',import.meta.url),'utf8');
+ const adapter=readFileSync(new URL('../../src/components/p6/P6CommerceChoropleth.tsx',import.meta.url),'utf8');
+ assert.match(view,/<P6CommerceChoropleth measures=\{metrics\.geography\}[\s\S]*unlocated=\{metrics\.unlocated\}/);
+ assert.match(adapter,/knownValue:volume\?undefined:measure\.knownAmount/);
+ assert.match(mapView,/formatCount\(data\.unmatchedCount \+ unlocated\)\} \$\{copy\.unmatched\}/);
+ assert.match(mapView,/copy\.knownSubtotal/);
+ assert.match(mapView,/p6GeographicValueState\(measure\)/);
 });
 test('new analytics retain shared chart skin, full-height content, exports and honest labels',()=>{const s=readFileSync(new URL('../../src/components/p6/P6CommerceAnalysis.tsx',import.meta.url),'utf8'),cockpit=readFileSync(new URL('../../src/components/p6/P6CommerceCockpit.tsx',import.meta.url),'utf8');assert.match(s,/height="100%"/);assert.match(s,/domain=\{\[0,'auto'\]\}/);assert.match(s,/exportConfig/);assert.match(s,/copy.marginRate/);assert.match(s,/copy.cohort/);assert.match(cockpit,/P6CommerceAnalysis metrics/);assert.doesNotMatch(cockpit,/height=\{280\}|height=\{300\}/);assert.match(cockpit,/copy.excluded/);const copy=readFileSync(new URL('../../src/lib/p6-ui/commerceCockpitCopy.ts',import.meta.url),'utf8');assert.match(copy,/sans conversion implicite/);assert.match(copy,/No currency conversion was applied/);});

@@ -104,7 +104,7 @@ export function commerceMapTableContext(search:Pick<URLSearchParams,'getAll'>,pr
   const value=values.length===1?values[0]:'';
   if(!value||value.length>limit||/[\u0000-\u001f\u007f]/.test(value))continue;
   if(key==='direction'&&value!=='asc'&&value!=='desc')continue;
-  if(key==='sort'&&value!=='title'&&value!=='amount')continue;
+  if(key==='sort'&&!['title','amount','source','region'].includes(value))continue;
   context.set(key,value);
  }
  return context;

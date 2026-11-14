@@ -37,11 +37,13 @@ export function commerceMetrics(opportunities:readonly CommercialOpportunityMetr
  const won=rows.filter(row=>commercialOutcome(row)==='won').length,lost=rows.filter(row=>commercialOutcome(row)==='lost').length;
  const trend=new Map<string,{month:string;volume:number;amount:number|null;measured:number}>();
  for(const row of rows)if(/^\d{4}-\d{2}-\d{2}/.test(row.created_at)){const month=row.created_at.slice(0,7),item=trend.get(month)??{month,volume:0,amount:null,measured:0};const amount=value(row);item.volume++;if(amount!==null){item.amount=(item.amount??0)+amount;item.measured++;}trend.set(month,item);}
- const locations=new Map(organizations.map(row=>[row.id,row.address]));
- const locatedOpportunities:{id:string;title:string;country:string;region:string;amount:number|null}[]=[];
+ const locations=new Map(organizations.map(row=>[row.id,row]));
+ const locatedOpportunities:{id:string;title:string;country:string;region:string;amount:number|null;organization:{id:string;name:string}}[]=[];
  const geography=new Map<string,{id:string;country:string;region:string;count:number;amount:number|null;knownAmount?:number}>();let unlocated=0;
  for(const row of open){
-  const address=row.third_party_id?locations.get(row.third_party_id):null;
+  const organization=row.third_party_id?locations.get(row.third_party_id):null;
+  if(!organization){unlocated++;continue;}
+  const address=organization.address;
   const countryCode=typeof address?.country_code==='string'?address.country_code:null;
   const countryName=typeof address?.country==='string'?address.country:null;
   const country=(resolveP6Country(countryCode)??resolveP6Country(countryName))?.alpha2;
@@ -50,7 +52,7 @@ export function commerceMetrics(opportunities:readonly CommercialOpportunityMetr
   const id=country+'|'+region;
   const item=geography.get(id)??{id,country,region:region||'Région non renseignée',count:0,amount:0};
   const revenue=value(row);
-  locatedOpportunities.push({id:row.id,title:row.title,country,region,amount:revenue});
+  locatedOpportunities.push({id:row.id,title:row.title,country,region,amount:revenue,organization:{id:organization.id,name:organization.legal_name}});
   const previous=item.count>0?item.amount??item.knownAmount:undefined;
   item.count++;
   item.amount=item.amount===null||revenue===null?null:item.amount+revenue;

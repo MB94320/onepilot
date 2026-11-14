@@ -1,4 +1,5 @@
-import {commerceOpportunityHref,commerceOpportunityReturn} from '../../src/lib/business/commerceContinuity.ts';
+import {commerceMetrics} from '../../src/lib/business/commerceMetrics.ts';
+import {commerceOpportunityHref,commerceOpportunityReturn,commercePartyHref} from '../../src/lib/business/commerceContinuity.ts';
 import {commerceOpportunitiesInMapScope} from '../../src/lib/business/commerceGeography.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -168,4 +169,27 @@ test('the active CRM form offers the same French regions as the Commerce drill-d
  assert.match(form,/region:fields\.region,country_code:fields\.country/);
  assert.match(copy,/choisissez une région du référentiel IGN/);
  assert.match(copy,/select an IGN region/);
+});
+
+test('the map contributor keeps only the visible source organization and preserves a regional sort on return',()=>{
+ const tenant='asteria-industries';
+ const sourceId='11111111-1111-4111-8111-111111111111';
+ const opportunityId='22222222-2222-4222-8222-222222222222';
+ const row={id:opportunityId,title:'Atlas',stage:'proposal',status:'active',third_party_id:sourceId,
+  estimated_revenue:500,probability_percent:25,target_date:null,created_at:'2026-10-01'};
+ const organization={id:sourceId,legal_name:'Source A',roles:['client'],address:{country:'FR',region:'11',street:'Private address'},status:'active'};
+ const metrics=commerceMetrics([row],[organization]);
+ assert.deepEqual(metrics.locatedOpportunities,[{id:opportunityId,title:'Atlas',country:'FR',region:'11',amount:500,organization:{id:sourceId,name:'Source A'}}]);
+ assert.deepEqual(commerceMetrics([row],[]).locatedOpportunities,[]);
+ assert.equal(commercePartyHref(tenant,metrics.locatedOpportunities[0].organization.id),'/asteria-industries/commerce/tiers?entityView=organizations&partyId='+sourceId);
+ for(const sort of ['source','region']){
+  const detail=new URL(commerceOpportunityHref(tenant,opportunityId,{view:'analysis',geoCountry:'FRA',geoRegion:'11',geoTable:'sort='+sort})!,'http://localhost');
+  const back=new URL(commerceOpportunityReturn(tenant,detail.searchParams)!.href,'http://localhost');
+  assert.equal(back.searchParams.get('table.commerce-map-opportunities.sort'),sort);
+  assert.equal(back.searchParams.get('geoRegion'),'11');
+ }
+ const view=readFileSync('src/components/p6/P6CommerceAnalysis.tsx','utf8');
+ assert.match(view,/commercePartyHref\(orgId,row\.organization\.id\)/);
+ assert.match(view,/p6RegionResolver\(scope\.alpha3,boundaries\)/);
+ assert.match(view,/regionMissing[\s\S]*regionNotVerified/);
 });

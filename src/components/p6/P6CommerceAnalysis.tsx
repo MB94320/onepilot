@@ -13,12 +13,12 @@ import {P6CommerceChoropleth} from './P6CommerceChoropleth';
 import {getP6CommerceAnalysisCopy,p6CommerceAnalysisStage} from '@/lib/p6-ui/commerceAnalysisCopy';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 import {formatP6Currency,formatP6Date,formatP6Percent,formatP6Month,formatP6Number} from '@/lib/p6-ui/formatters';
-import {commerceMapTableContext,commerceOpportunityHref,type CommerceCockpitReturnContext} from '@/lib/business/commerceContinuity';
+import {commerceMapTableContext,commerceOpportunityHref,commercePartyHref,type CommerceCockpitReturnContext} from '@/lib/business/commerceContinuity';
 import {commerceMapAssignment,commerceOpportunitiesInMapScope} from '@/lib/business/commerceGeography';
 import {goldenDatasetSelectClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {useWorkspaceQuery} from './useWorkspaceQuery';
 import {getP6GeographyCopy} from '@/lib/p6-ui/geographyCopy';
-import {p6CountryLabel,resolveP6Country} from '@/lib/p6-ui/worldGeography';
+import {p6CountryLabel,p6RegionResolver,resolveP6Country} from '@/lib/p6-ui/worldGeography';
 type Metrics=ReturnType<typeof commerceMetrics>;
 const mapContext={geoMetric:'pipeline',geoAssignment:''};
 function AnalysisChart({title,description,data,nameKey,valueKey,label,unit,canExport}:{title:string;description:string;data:Record<string,string|number|null>[];nameKey:string;valueKey:string;label:string;unit:'currency'|'count';canExport:boolean}){
@@ -67,7 +67,13 @@ export function P6CommerceAnalysis({metrics,orgId,returnContext,scopeLabel,perio
      const area=scope.level==='region'?scope.regionName:country?p6CountryLabel(country,language):scope.alpha3;
      const canFilterAssignment=scope.level==='country'&&boundaries.length>0;
      const assignment=canFilterAssignment?commerceMapAssignment(geoAssignment):'';
-     const rows=commerceOpportunitiesInMapScope(metrics.locatedOpportunities,scope,boundaries,assignment);
+     const resolveRegion=p6RegionResolver(scope.alpha3,boundaries);
+     const regionNames=new Map(boundaries.map(({code,name})=>[code,name]));
+     const rows=commerceOpportunitiesInMapScope(metrics.locatedOpportunities,scope,boundaries,assignment).map(row=>({
+      ...row,regionLabel:boundaries.length
+       ?regionNames.get(resolveRegion(row.region)??'')??(row.region?geographyCopy.regionUnrecognised:geographyCopy.regionMissing)
+       :geographyCopy.regionNotVerified,
+     }));
      const context={
       ...returnContext,view:'analysis',geoCountry:scope.alpha3,geoContinent:scope.continent,
       geoRegion:scope.level==='region'?scope.regionCode:'',geoMetric,geoAssignment,
@@ -90,6 +96,11 @@ export function P6CommerceAnalysis({metrics,orgId,returnContext,scopeLabel,perio
          const href=commerceOpportunityHref(orgId,row.id,context);
          return href?<Link prefetch={false} href={href} className={goldenSecondaryButtonClassName}>{row.title}</Link>:row.title;
         },filter:{kind:'text'}},
+        {key:'source',label:geographyCopy.locationSource,value:row=>row.organization.name,render:row=>{
+         const href=commercePartyHref(orgId,row.organization.id);
+         return href?<Link prefetch={false} href={href} className={goldenSecondaryButtonClassName}>{row.organization.name}</Link>:row.organization.name;
+        },filter:{kind:'text'}},
+        {key:'region',label:geographyCopy.region,value:row=>row.regionLabel,filter:{kind:'text'}},
         {key:'amount',label:copy.pipeline,value:row=>row.amount,render:row=>amount(row.amount),filter:{kind:'number'}},
        ]}/>;
     }}/>
