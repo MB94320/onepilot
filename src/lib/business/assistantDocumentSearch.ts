@@ -1,11 +1,25 @@
 import {normalizeSearch} from '../p6-ui/search.ts';
-import {normalizeDocumentIdentifier,normalizeDocumentSearchPage,normalizedDocumentSearchQuery} from './documentReferences.ts';
+import {normalizeDocumentIdentifier,normalizeDocumentSearchPage,normalizedDocumentSearchQuery,type DocumentReviewEntry} from './documentReferences.ts';
 
 export const assistantDocumentPageSize=20;
 
 export type AssistantDocumentSearchEntry={
  id:string;code:string;title:string;owner:string|null;status:string|null;
 };
+
+export function assistantDocumentReviewEntries(value:unknown):DocumentReviewEntry[]{
+ if(!Array.isArray(value))throw Error('CATALOGUE_INCOMPLETE');
+ const seen=new Set<string>();
+ return value.map((entry:unknown)=>{
+  if(!entry||typeof entry!=='object'||Array.isArray(entry))throw Error('CATALOGUE_INCOMPLETE');
+  const {id,code,title,status}=entry as Record<string,unknown>;
+  const documentId=normalizeDocumentIdentifier(id);
+  if(!documentId||seen.has(documentId)||typeof code!=='string'||!code.trim()||typeof title!=='string'||!title.trim()
+   ||(status!=='review'&&status!=='pending'))throw Error('CATALOGUE_INCOMPLETE');
+  seen.add(documentId);
+  return {id:documentId,code,title,status};
+ });
+}
 
 export function assistantDocumentPage(rows:readonly AssistantDocumentSearchEntry[],pageValue:string,sourceValue:string){
  const pageCount=Math.max(1,Math.ceil(rows.length/assistantDocumentPageSize));

@@ -14,7 +14,7 @@ import {ambiguousPulseParameters,pulseDocumentSourceState,pulseDraftContextKey,p
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,assistantRequestedProject,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
-import {assistantDocumentPage,assistantDocumentSearch,type AssistantDocumentSearchEntry} from '@/lib/business/assistantDocumentSearch';
+import {assistantDocumentPage,assistantDocumentReviewEntries,assistantDocumentSearch,type AssistantDocumentSearchEntry} from '@/lib/business/assistantDocumentSearch';
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import type {PulseProjectAnalysis} from '@/lib/server/pulseProjectAnalysis';
 import {formatP6Currency,formatP6Date,formatP6Month,formatP6Number} from "@/lib/p6-ui/formatters";
@@ -319,13 +319,13 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
     if(!response.ok)throw Error(response.status===403?'CATALOGUE_FORBIDDEN':
      response.status===401?'CATALOGUE_AUTH':'CATALOGUE_UNAVAILABLE');
     const result=await response.json();
-    if(!Array.isArray(result?.documents))throw Error('CATALOGUE_INCOMPLETE');
-    return result.documents;
+    return assistantDocumentReviewEntries(result?.documents);
    },
   });
   const reviewSelectionReady=reviewOpen&&canReadDocuments&&review.isSuccess&&!review.isFetching&&!review.isPlaceholderData;
   const entries=reviewSelectionReady?review.data??[]:[];
   const reviewSelection=reviewSelectionReady?documentPulseReviewSelection(entries,workspace.assistant_review_document):null;
+  const remainingReviewEntries=reviewSelection?entries.filter(entry=>entry.id!==reviewSelection.id):entries;
   const commerceCopy=commerceSourceCopy[language==='EN'?'EN':'FR'];
   const commerceOpen=pulseCommerceRead({canReadPulse:canReadDocuments,modules,read:intent?.read,requested:workspace.assistant_commerce_read});
   const requestedOpportunity=workspace.assistant_commerce_opportunity;
@@ -584,9 +584,9 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
             action={<P6Button onClick={()=>updateWorkspace({assistant_review_document:''})}>{copy.clearReviewSource}</P6Button>}>
             {copy.reviewSourceMissing}
           </P6CoverageNotice>}
-          {review.isPending||review.isFetching?<p role="status">{copy.catalogueLoading}</p>:review.isError?<div className="space-y-2"><p role="alert">{reviewErrorLabel(review.error,copy)}</p><P6Button variant="ghost" onClick={()=>void review.refetch()}>{copy.retry}</P6Button></div>:entries.length===0?
+          {review.isPending||review.isFetching||review.isPlaceholderData?<p role="status">{copy.catalogueLoading}</p>:review.isError?<div className="space-y-2"><p role="alert">{reviewErrorLabel(review.error,copy)}</p><P6Button variant="ghost" onClick={()=>void review.refetch()}>{copy.retry}</P6Button></div>:entries.length===0?
            <p role="status">{copy.catalogueEmpty}</p>:
-           <ul className="space-y-1">{entries.map(entry=><li key={entry.id}>
+           remainingReviewEntries.length>0&&<ul className="space-y-1">{remainingReviewEntries.map(entry=><li key={entry.id}>
             <Link className={goldenSecondaryButtonClassName+' max-w-full text-left'} prefetch={false}
              href={documentReviewFromPulseHref(orgId,entry.id)}>
              {entry.code} · {entry.title}
