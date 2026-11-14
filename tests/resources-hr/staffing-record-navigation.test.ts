@@ -182,8 +182,9 @@ test('assignment to capacity and back restores its original filter state after F
 test('capacity still reads legacy assignment projections but never fabricates a linked need',async()=>{
  const loader=read('src/lib/hr/resourceStaffingData.ts');
  const page=read('src/app/[orgId]/(protected)/rh/charge/page.tsx');
- assert.match(loader,/readAssignments=.+supabase\.from\("project_staffing_assignments"\)\.select\(columns\)\.eq\("organization_id",organization.id\)/);
- assert.match(loader,/readAssignments\(\x60\$\{assignmentColumns\}, staffing_need_id\x60\),[\s\S]*readAssignments\(assignmentColumns\),\s*'staffing_need_id'/);
+ assert.match(loader,/readAssignments=.+supabase\.from\("project_staffing_assignments"\)\s*\.select\([^\r\n]+\{count:'exact'\}\)\s*\.eq\("organization_id",organization.id\)\.order\('id'\)\.range\(from,to\)/);
+ assert.match(loader,/staffingAssignmentCollection\(readAssignments\)/);
+ assert.match(loader,/assignments:\s*assignmentsResult\.data \?\? \[\]/);
  assert.match(page,/capacityContextReady=Boolean\(data&&!error&&!isFetching&&!isPlaceholderData&&resourceCapabilities\.canRead\)/);
  assert.match(page,/assignmentReturnHref=capacityContextReady&&capacityAssignment&&data&&periodOffset===0&&!selectedPeriod\?\.error/);
  assert.match(page,/needReturnHref=capacityContextReady&&activeTab==='employees'&&workspace.capacityNeedId&&data/);

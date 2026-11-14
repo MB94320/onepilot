@@ -5,6 +5,7 @@ import {assertResourceCollectionComplete} from './resourceCollection';
 import {resourceTimeEntries} from './resourceTime';
 import type {ResourceTaskPlanSource,ResourceTaskPlan} from './resourceTaskPlans';
 import {resourcePagedCollection} from './resourcePagedCollection';
+import {staffingAssignmentCollection} from './staffingAssignmentCollection';
 import {resourcePeriodDates,type ResourceSources,type ResourcePerson} from '@/lib/projects/resourceWorkloadEngine';
 import type {CanonicalTimeActivity} from './resourceTime';
 const supabase=createClient();
@@ -242,7 +243,10 @@ export async function loadStaffingData(
   if(period)resourcePeriodDates(period.from,period.to);
   const organization = await resolveOrganization(slugOrId);
   const assignmentColumns="id, project_id, employee_id, assignment_status, start_date, end_date, allocation_percent, planned_hours, planned_hourly_cost, planned_daily_cost, planned_daily_rate, billable, margin_rate";
-  const readAssignments=<Columns extends string>(columns:Columns)=>supabase.from("project_staffing_assignments").select(columns).eq("organization_id",organization.id);
+  const readAssignments=(from:number,to:number,withNeed:boolean)=>supabase.from("project_staffing_assignments")
+    .select(withNeed?`${assignmentColumns}, staffing_need_id`:assignmentColumns,{count:'exact'})
+    .eq("organization_id",organization.id).order('id').range(from,to)
+    .overrideTypes<StaffingAssignment[],{merge:false}>();
 
   let historicalTimeProjection = false;
   const [
@@ -252,7 +256,7 @@ export async function loadStaffingData(
     projectOverviewResult,
     employeeOverviewResult,
     contractsResult,
-    {result:assignmentsResult},
+    assignmentsResult,
     needsResult,
     timeEntriesResult,
     skillMatchesResult,
@@ -291,11 +295,8 @@ export async function loadStaffingData(
       .select("*")
       .eq("organization_id", organization.id),
 
-    readResourceColumns(
-      () => readAssignments(`${assignmentColumns}, staffing_need_id`),
-      () => readAssignments(assignmentColumns),
-      'staffing_need_id',
-    ),
+    staffingAssignmentCollection(readAssignments)
+      .then(data=>({data,error:null})).catch(error=>({data:null,error})),
 
     supabase.from("project_staffing_needs" as never)
       .select(
@@ -353,9 +354,8 @@ export async function loadStaffingData(
     {source:'Absences applicables à la capacité',error:missingAbsences ? null : capacityAbsencesResult.error},
   ]);
   if (sourceError) throw sourceError;
-  // Matching is verified page-by-page above; its complete result may exceed
-  // the default REST page cap without being truncated.
-  for(const result of [clientsResult,projectsResult,projectOverviewResult,employeeOverviewResult,contractsResult,assignmentsResult,needsResult,peopleResult,schedulesResult,calendarsResult,holidaysResult])assertResourceCollectionComplete(result.data);
+  // Paginated collections have already verified their exact counts.
+  for(const result of [clientsResult,projectsResult,projectOverviewResult,employeeOverviewResult,contractsResult,needsResult,peopleResult,schedulesResult,calendarsResult,holidaysResult])assertResourceCollectionComplete(result.data);
   if (!missingAbsences) assertResourceCollectionComplete(capacityAbsencesResult.data);
 
   return {
@@ -375,7 +375,7 @@ export async function loadStaffingData(
     employeeOverview: (employeeOverviewResult.data ?? []) as EmployeeOverview[],
     contracts: (contractsResult.data ?? []) as EmployeeContract[],
     absences: [],
-    assignments: (assignmentsResult.data ?? []) as StaffingAssignment[],
+    assignments: assignmentsResult.data ?? [],
     needs: (needsResult.data ?? []) as StaffingNeed[],
     timeEntries: resourceTimeEntries(timeEntriesResult.data ?? []) as TimeEntry[],
     skillMatches: (skillMatchesResult.data ?? []) as SkillMatch[],
