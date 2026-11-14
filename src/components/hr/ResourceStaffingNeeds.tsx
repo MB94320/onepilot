@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
 import {ResourceFormShell} from './ResourceFormShell';
-import {useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {useQuery} from '@tanstack/react-query';
 import {createClient} from '@/lib/supabase/client';
@@ -22,6 +22,7 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {staffingNeedHref,staffingRecordId,staffingRecordUnavailable} from '@/lib/hr/staffingRecordNavigation';
 import {staffingNeedCopy} from '@/lib/hr/staffingNeedCopy';
+import {staffingNeedAttemptMatches,staffingNeedReceiptLocation,type StaffingNeedAttempt} from '@/lib/hr/staffingNeedReceipt';
 import {staffingNeedsSkillScope,staffingSkillCatalogueHref,staffingSkillProjectContext,staffingNeedSkillCatalogueHref,staffingSkillSourceDefaults} from '@/lib/hr/staffingSkillNavigation';
 type Need={id:string;project_id:string;code:string;title:string;description:string|null;requested_function_id:string|null;start_date:string;end_date:string;requested_hours:number;staffing_status:string;priority:string;decision_comment:string|null;updated_at:string};
 type NeedSkill={staffing_need_id:string;canonical_skill_id:string|null;skill_id:string|null;required_level:number};
@@ -32,7 +33,7 @@ const db=createClient();
 const rows=<T,>(r:{data:unknown;error:unknown}):T[]=>{if(r.error||!Array.isArray(r.data)||r.data.length>=1000)throw Error('STAFFING_NEEDS_READ_INCOMPLETE');return r.data as T[];};
 export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,openCreateOnMount=false}:{orgId:string;organizationId:string;projectId?:string;onChanged:()=>void;openCreateOnMount?:boolean}){
  const cap=useResourceCapabilities();
- const {active,allowedModules,loading:tenantLoading,error:tenantError}=useP6Tenant();
+ const {active,allowedModules,loading:tenantLoading,error:tenantError,switching:tenantSwitching}=useP6Tenant();
  const language=useP6SelectorLanguage(),copy=staffingNeedCopy(language),locale=language==='EN'?'en':'fr';
  const statuses:Record<string,string>=copy.statuses,priorities:Record<string,string>=copy.priorities;
  const search=useSearchParams();
@@ -40,7 +41,9 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
  const requestedNeedId=staffingRecordId(workspace.staffingNeedId);
  const [selected,setSelected]=useState<Need|null|undefined>(()=>openCreateOnMount&&cap.canWrite&&!workspace.staffingNeedId?null:undefined);
  const [readOnly,setReadOnly]=useState(false);
- const [saved,setSaved]=useState(false);
+ const [receipt,setReceipt]=useState<{attempt:StaffingNeedAttempt;href:string|null;pending:boolean}|null>(null);
+ const receiptBusy=useRef(false);
+ const [checkingReceipt,setCheckingReceipt]=useState(false);
  const query=useQuery({queryKey:['rh-staffing-needs','skill-picker-v2',organizationId,projectId],queryFn:async()=>{
   let request=db.from('project_staffing_needs').select('*').eq('organization_id',organizationId).order('start_date').limit(1001);
   if(projectId&&projectId!=='all')request=request.eq('project_id',projectId);
@@ -75,14 +78,61 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
   ?(skillId:string)=>data.links.some(link=>link.staffing_need_id===activeNeed.id&&link.canonical_skill_id===skillId)&&data.skills.some(skill=>skill.id===skillId)
    ?staffingNeedSkillCatalogueHref(orgId,skillId,activeNeed,new URLSearchParams(search.toString())):null
   :undefined;
+ const canReadReceipt=cap.canRead&&!tenantLoading&&!tenantSwitching&&!tenantError&&active?.id===organizationId&&
+  (orgId===active.id||orgId===active.slug)&&allowedModules.includes('resources');
+ const receiptContext=useRef({canRead:canReadReceipt,organizationId});
+ useEffect(()=>{
+  receiptContext.current={canRead:canReadReceipt,organizationId};
+  return ()=>{receiptContext.current={canRead:false,organizationId};};
+ },[canReadReceipt,organizationId]);
  const canWrite=cap.canWrite && data?.canonicalRequirementsAvailable===true;
  const createDisabledReason = !cap.canWrite ? copy.write
   : query.isLoading ? copy.loading
   : !data ? copy.unavailable
   : copy.canonicalUnavailable;
  const closeSelection=()=>{setSelected(undefined);updateWorkspace({staffingNeedId:''});};
+
+ async function reopenSavedNeed(attempt:StaffingNeedAttempt){
+  if(attempt.organizationId!==organizationId||receiptBusy.current)return;
+  setReceipt({attempt,href:null,pending:true});
+  if(!receiptContext.current.canRead)return;
+  receiptBusy.current=true;setCheckingReceipt(true);
+  try{
+   const refreshed=await query.refetch();
+   const result=refreshed.isSuccess?refreshed.data:null;
+   if(!receiptContext.current.canRead||receiptContext.current.organizationId!==attempt.organizationId)return;
+   if(result){
+    const params=new URLSearchParams(window.location.search);
+    const skillValues=params.getAll('staffingSkillId');
+    const skill=skillValues.length===1?skillValues[0]:skillValues.length?'invalid':'';
+    const visible=staffingNeedsSkillScope(result.needs,result.links,result.skills,skill,result.canonicalRequirementsAvailable);
+    const location=staffingNeedReceiptLocation(orgId,attempt,result.needs,visible.rows,params);
+    if(location.state==='visible'){
+     setReceipt({attempt,href:null,pending:false});
+     setSelected(undefined);
+     setReadOnly(true);
+     updateWorkspace({staffingNeedId:location.row.id});
+     return;
+    }
+    if(location.state==='outside-filter'){
+     setReceipt({attempt,href:location.href,pending:false});
+     closeSelection();
+     return;
+    }
+   }
+   setReceipt({attempt,href:null,pending:true});
+   closeSelection();
+  }catch{
+   setReceipt({attempt,href:null,pending:true});
+   closeSelection();
+  }finally{receiptBusy.current=false;setCheckingReceipt(false);}
+ }
  return <section className="space-y-4"><header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-semibold">{copy.title}</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{copy.description}</p></div><P6PageActions><P6Button variant="primary" disabled={!canWrite} disabledReason={createDisabledReason} onClick={()=>{updateWorkspace({staffingNeedId:''});setReadOnly(false);setSelected(null);}}>{copy.create}</P6Button></P6PageActions></header>
-  {saved&&<p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.saved}</p>}
+  {receipt?.attempt.organizationId===organizationId&&<div className="flex flex-wrap items-center gap-3">
+   <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.saved}</p>
+   {receipt.pending&&<><p className="text-sm">{copy.receiptPending}</p>{canReadReceipt&&<P6Button loading={checkingReceipt} onClick={()=>void reopenSavedNeed(receipt.attempt)}>{copy.verifySave}</P6Button>}</>}
+   {receipt.href&&canReadReceipt&&<Link href={receipt.href} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.openSaved}</Link>}
+  </div>}
   {staffingRecordUnavailable(workspace.staffingNeedId,query.isSuccess,activeSelection)&&<P6EmptyState title={copy.recordUnavailable} description={copy.recordUnavailableDetail} action={<P6Button onClick={closeSelection}>{copy.back}</P6Button>}/>}
   {data?.canonicalRequirementsAvailable===false&&<P6CoverageNotice title={copy.requirementsCoverage} tone="warning">{copy.canonicalUnavailable}</P6CoverageNotice>}
   {requestedSkill&&query.isSuccess&&<div className="flex flex-wrap items-center gap-3">
@@ -105,18 +155,17 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
    {key:'requirements',label:copy.requirements,value:r=>data?.links.filter(l=>l.staffing_need_id===r.id).map(l=>`${data.skills.find(s=>s.id===l.canonical_skill_id)?.name??copy.historical} · ${copy.level} ${l.required_level}`).join(' ; ')||(data?.canonicalRequirementsAvailable===false?copy.canonicalUnavailable:copy.emptyRequirements),secondary:true},
   ]} actions={r=><P6ActionMenu label={r.title} onView={()=>{setSelected(undefined);setReadOnly(true);updateWorkspace({staffingNeedId:r.id});}} onEdit={canWrite?()=>{setReadOnly(false);setSelected(r);updateWorkspace({staffingNeedId:r.id});}:undefined}/>}/>}
   {activeSelection===null&&!canWrite&&<p role="status">{createDisabledReason}</p>}
-  {activeSelection!==undefined&&data&&(activeSelection!==null||canWrite)&&<NeedForm key={activeSelection?.id??'new'} organizationId={organizationId} initialProjectId={projectId} row={activeSelection} assignmentsHref={assignmentsHref} skillSourceHref={skillSourceHref} data={data} readOnly={readOnly||Boolean(requestedNeedId&&selected===undefined)||!canWrite} onClose={closeSelection} onSaved={async id=>{
-    const refreshed=await query.refetch();
-    const persisted=!refreshed.isError&&refreshed.data?.needs.find(row=>row.id===id);
-    setSaved(true);
-    if(persisted){setSelected(persisted);setReadOnly(true);updateWorkspace({staffingNeedId:id});}
-    else closeSelection();
+  {activeSelection!==undefined&&data&&(activeSelection!==null||canWrite)&&<NeedForm key={activeSelection?activeSelection.id+':'+activeSelection.updated_at+':'+(readOnly?'view':'edit'):'new'} organizationId={organizationId} initialProjectId={projectId} row={activeSelection} assignmentsHref={assignmentsHref} skillSourceHref={skillSourceHref} data={data} readOnly={readOnly||Boolean(requestedNeedId&&selected===undefined)||!canWrite} canReadReceipt={canReadReceipt} onClose={closeSelection} onSaved={async attempt=>{
+    await reopenSavedNeed(attempt);
     onChanged();
   }}/>}
  </section>;
 }
-function NeedForm({organizationId,initialProjectId,row,assignmentsHref,skillSourceHref,data,readOnly,onClose,onSaved}:{organizationId:string;initialProjectId?:string;row:Need|null;assignmentsHref:string|null;skillSourceHref?:(skillId:string)=>string|null;data:{links:NeedSkill[];projects:Project[];functions:Reference[];skills:SkillReference[]};readOnly:boolean;onClose:()=>void;onSaved:(id:string)=>Promise<void>}){
- const cap=useResourceCapabilities(),[id]=useState(row?.id??crypto.randomUUID());
+function NeedForm({organizationId,initialProjectId,row,assignmentsHref,skillSourceHref,data,readOnly,canReadReceipt,onClose,onSaved}:{organizationId:string;initialProjectId?:string;row:Need|null;assignmentsHref:string|null;skillSourceHref?:(skillId:string)=>string|null;data:{links:NeedSkill[];projects:Project[];functions:Reference[];skills:SkillReference[]};readOnly:boolean;canReadReceipt:boolean;onClose:()=>void;onSaved:(attempt:StaffingNeedAttempt)=>Promise<void>}){
+ const cap=useResourceCapabilities(),[id]=useState(()=>row?.id??crypto.randomUUID());
+ const pending=useRef(false);
+ const [unconfirmed,setUnconfirmed]=useState<StaffingNeedAttempt|null>(null);
+ const [committed,setCommitted]=useState(false);
  const language=useP6SelectorLanguage(),copy=staffingNeedCopy(language),locale=language==='EN'?'en':'fr';
  const statuses:Record<string,string>=copy.statuses,priorities:Record<string,string>=copy.priorities;
  const [originalForm]=useState({project_id:row?.project_id??(data.projects.some(project=>project.id===initialProjectId)?initialProjectId!:''),title:row?.title??'',description:row?.description??'',requested_function_id:row?.requested_function_id??'',start_date:row?.start_date??'',end_date:row?.end_date??'',requested_hours:row?String(row.requested_hours):'',staffing_status:row?.staffing_status??'open',priority:row?.priority??'normal',decision_comment:row?.decision_comment??''});
@@ -142,21 +191,60 @@ function NeedForm({organizationId,initialProjectId,row,assignmentsHref,skillSour
   : undefined;
  async function save(event:React.FormEvent){
   event.preventDefault();
-  if(readOnly||saving||!dirty||validationIssue)return;
-  setSaving(true);setError('');
-  const uncertainSave = copy.uncertain;
+  if(readOnly||pending.current||committed||unconfirmed||!dirty||validationIssue)return;
+  const attempt:StaffingNeedAttempt={id,organizationId,expectedVersion:row?.updated_at??null,
+   values:{...form,title:form.title.trim(),requested_function_id:form.requested_function_id||null,requested_hours:Number(form.requested_hours)},
+   skills:Object.entries(requirements).map(([canonical_skill_id,level])=>({canonical_skill_id,required_level:Number(level)}))};
+  pending.current=true;setSaving(true);setError('');
   try {
-    const result=await db.rpc('p6one_hr_save_staffing_need' as never,{p_organization_id:organizationId,p_id:id,p_expected_updated_at:row?.updated_at??null,p_values:{...form,title:form.title.trim(),requested_function_id:form.requested_function_id||null,requested_hours:Number(form.requested_hours)},p_skills:Object.entries(requirements).map(([canonical_skill_id,level])=>({canonical_skill_id,required_level:Number(level)}))} as never);
-    if(result.error||result.data!==id){
-      setError(result.error?.message==='RH_NEED_CONCURRENT_UPDATE'?copy.conflict:uncertainSave);
+    const result=await db.rpc('p6one_hr_save_staffing_need' as never,{p_organization_id:organizationId,p_id:id,p_expected_updated_at:attempt.expectedVersion,p_values:attempt.values,p_skills:attempt.skills} as never);
+    if(result.error&&(result.error.message==='RH_NEED_CONCURRENT_UPDATE'||result.error.code==='42501')){
+      setError(result.error.code==='42501'?copy.write:copy.conflict);
       return;
     }
-    await onSaved(id);
-  } catch {
-    setError(uncertainSave);
+    if(result.error&&result.status>=400&&result.status<500&&result.status!==408){
+      setError(copy.rejected);
+      return;
+    }
+    if(result.error||result.data!==id){
+      setUnconfirmed(attempt);
+      setError(copy.uncertain);
+      return;
+    }
+    setCommitted(true);
+    await onSaved(attempt);
+  }catch{
+    setUnconfirmed(attempt);
+    setError(copy.uncertain);
+  }finally{
+    pending.current=false;setSaving(false);
+  }
+ }
+ async function verifySave(){
+  if(!canReadReceipt||!unconfirmed||pending.current||committed)return;
+  const attempt=unconfirmed;
+  pending.current=true;setSaving(true);setError('');
+  try{
+   const project=attempt.values.project_id;
+   const persisted=await db.from('project_staffing_needs')
+    .select('id,organization_id,project_id,updated_at,title,description,requested_function_id,start_date,end_date,requested_hours,staffing_status,priority,decision_comment').eq('organization_id',organizationId)
+    .eq('project_id',project).eq('id',attempt.id).maybeSingle();
+   if(persisted.error||!persisted.data){setError(copy.uncertain);return;}
+   const skills=await db.from('project_staffing_need_skills').select('staffing_need_id,canonical_skill_id,required_level',{count:'exact'})
+    .eq('organization_id',organizationId).eq('staffing_need_id',attempt.id).not('canonical_skill_id','is',null).limit(101);
+   const recheck=await db.from('project_staffing_needs').select('updated_at').eq('organization_id',organizationId)
+    .eq('project_id',project).eq('id',attempt.id).maybeSingle();
+   if(skills.error||skills.count!==skills.data?.length||!skills.data||recheck.error||recheck.data?.updated_at!==persisted.data.updated_at||
+      !staffingNeedAttemptMatches(attempt,persisted.data,skills.data)){
+    setError(copy.uncertain);
     return;
-  } finally {
-    setSaving(false);
+   }
+   setCommitted(true);
+   await onSaved(attempt);
+  }catch{
+   setError(copy.uncertain);
+  }finally{
+   pending.current=false;setSaving(false);
   }
  }
  const field=(key:keyof typeof form,label:string,type='text')=><label className="space-y-1 text-sm"><span>{label}</span>{type==='date'?<P6DateInput aria-label={label} required disabled={readOnly||saving} value={form[key]} onValueChange={value=>set(key,value)}/>:<input className={`${hrInputClassName} w-full`} type={type} value={form[key]} onChange={e=>set(key,e.target.value)} required step={type==='number'?staffingQuantityStep:undefined} min={type==='number'?0:undefined}/>}</label>;
@@ -179,9 +267,9 @@ function NeedForm({organizationId,initialProjectId,row,assignmentsHref,skillSour
  return <ResourceFormShell
   title={readOnly?copy.detail:row?copy.edit:copy.create}
   description={copy.formDescription}
-  onClose={onClose} onSubmit={save} dirty={dirty} busy={saving} valid={dirty&&!validationIssue}
+  onClose={onClose} onSubmit={save} dirty={dirty||!!unconfirmed} busy={saving} valid={dirty&&!validationIssue&&!unconfirmed&&!committed}
   readOnly={readOnly} submitLabel={copy.save}
-  disabledReason={validationIssue??copy.unchanged}
+  disabledReason={unconfirmed?copy.uncertain:validationIssue??copy.unchanged}
   afterForm={<>{readOnly&&assignmentsHref&&<Link href={assignmentsHref} className={goldenSecondaryButtonClassName}>{copy.openAssignments}</Link>}{readOnly&&skillsSection}{history}</>}
  >
   <div className="grid gap-4 sm:grid-cols-2">
@@ -195,6 +283,8 @@ function NeedForm({organizationId,initialProjectId,row,assignmentsHref,skillSour
   <label className="space-y-1 text-sm sm:col-span-2"><span>{copy.reason}</span><textarea required className={`${hrInputClassName} w-full`} value={form.decision_comment} onChange={e=>set('decision_comment',e.target.value)}/></label>
   </div>
   {!readOnly&&skillsSection}
+  {unconfirmed&&!committed&&canReadReceipt&&<P6Button loading={saving} onClick={()=>void verifySave()}>{copy.verifySave}</P6Button>}
+  {committed&&<p role="status" className="mt-4 text-sm">{copy.saved}</p>}
   {error&&<p role="alert" className="mt-4 rounded border border-rose-400 p-3 text-sm">{error}</p>}
  </ResourceFormShell>;
 }
