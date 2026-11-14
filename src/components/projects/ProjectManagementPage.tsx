@@ -82,6 +82,7 @@ import { createClient } from "@/lib/supabase/client";
 import { projectPrioritySemantic, projectStatusSemantic, projectValueLabel } from "@/lib/projects/projectSemantics";
 import { formatP6Number, formatP6Currency, formatP6Date, formatP6Percent, p6MeasuredNumber,p6SumMeasuredNumbers } from "@/lib/p6-ui/formatters";
 import { mutateProjectRecord } from "@/lib/projects/projectMutations";
+import {projectDetailFromPortfolioHref} from '@/lib/projects/projectPortfolioNavigation';
 import {managementAmountDefault,portfolioEditPatch} from "@/lib/projects/portfolioEditPatch";
 import {projectClientResolver,projectClientFilterKey,projectClientFilterOptions} from '@/lib/projects/projectClientReference';
 import {P6SearchableSelect} from '@/components/p6/P6SearchableSelect';
@@ -2705,10 +2706,11 @@ export default function ProjectManagementPage({
         )
       : router.push(`/${encodeURIComponent(orgId)}/avant-vente`),
   );
-  const openRow = (row: AnyRow) =>
-    mode === "portfolio"
-      ? router.push(`/${encodeURIComponent(orgId)}/projects/${row.id}`)
-      : setSelected(row);
+  const openRow = (row: AnyRow) => {
+    if(mode!=='portfolio'){setSelected(row);return;}
+    const href=projectDetailFromPortfolioHref(orgId,String(row.id),searchParams);
+    if(href)router.push(href);
+  };
   const analyticsData = {
     projects: projectScope,
     tasks: data.tasks,

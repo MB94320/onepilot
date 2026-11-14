@@ -61,6 +61,7 @@ import { P6DataTable } from "@/components/p6/P6DataTable";
 import {
   Activity,
   AlertTriangle,
+  ArrowLeft,
   BarChart3,
   BriefcaseBusiness,
   CalendarDays,
@@ -997,6 +998,7 @@ export default function ProjectDetailPage({
     );
   const data = query.data;
   const project = data.project;
+  const portfolioHref=projectPortfolioHref(orgId,id,searchParams);
   const openQualityRecord=(table:QualityRecordTable,row:AnyRow)=>replaceContext({view:'quality',qualityTable:table,qualityRecord:String(row.id),qualityAction:''});
   const closeQualityRecord=()=>replaceContext(clearProjectQualitySelection);
   const setQualityAction=(qualityAction:string)=>replaceContext({qualityAction});
@@ -1369,7 +1371,7 @@ export default function ProjectDetailPage({
                   practicalExample:
                     "Un SPI inférieur à 1 déclenche une revue du chemin critique et de la charge.",
                 }}
-              />} </>} primaryAction={tab === "team" && (
+              />} </>} actions={<Link href={portfolioHref} className={goldenSecondaryButtonClassName} prefetch={false}><ArrowLeft size={16} aria-hidden/>{english?'Back to the portfolio':'Retour au portefeuille'}</Link>} primaryAction={tab === "team" && (
              <P6Button variant="primary" onClick={() => setSkillsEditing(true)}>
                <Plus className="h-4 w-4" aria-hidden/>
                Définir les besoins de compétences
@@ -1577,7 +1579,7 @@ export default function ProjectDetailPage({
         >
           <P6Accordion title="Ouvrir un objet lié"><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
             {[
-              [projectPortfolioHref(orgId,id), "Portefeuille", BriefcaseBusiness],
+              [portfolioHref, "Portefeuille", BriefcaseBusiness],
               [`/${encodeURIComponent(orgId)}/pilotage/acces-partage?project=${encodeURIComponent(id)}`, "Gérer les accès", ShieldAlert],
               [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/planning`, "Planning", CalendarDays],
               [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/ressources`, "Ressources du projet", Users],
