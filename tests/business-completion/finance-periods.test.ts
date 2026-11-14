@@ -26,7 +26,7 @@ test('unknown finance totals, zero and collection exclusions have different mean
  assert.equal(unknown.net,null);
  const amounts=summarizeFinancePeriods([
   {period_start:'2026-10-01',outstanding:25,collection_status:'due',invoice_due_date:null},
-  {period_start:'2026-10-01',outstanding:30,collection_status:'written_off',invoice_due_date:'2026-09-01'},
+  {period_start:'2026-10-01',outstanding:30,collection_status:'written_off',invoice_reference:'INV-WO-30',invoiced_amount:100,collected_amount:70,comment:'Solde abandonné et attesté',invoice_due_date:'2026-09-01'},
  ],'2026-11-11');
  assert.equal(amounts.totals.undated,25);
  assert.equal(amounts.totals.overdue,0);
@@ -102,19 +102,21 @@ test('Finance project scope persists without widening invalid or ambiguous reque
  }
 });
 
-test('recouvrement exclut les périodes encaissées ou irrécouvrables dans le registre, les KPI et le graphique', () => {
+test('recouvrement exclut seulement les clôtures encaissées ou irrécouvrables attestées', () => {
  const period_start = '2026-11-01';
- const writtenOff = {period_start, outstanding_amount:300, collection_status:'written_off', invoice_due_date:'2026-11-01'};
- const collected = {period_start, outstanding_amount:50, collection_status:'collected', invoice_due_date:null};
+ const writtenOff = {period_start, outstanding_amount:300, collection_status:'written_off', invoice_reference:'INV-WO',invoiced_amount:500,collected_amount:200,comment:'Client liquidé',invoice_due_date:'2026-11-01'};
+ const collected = {period_start, outstanding_amount:50, collection_status:'collected', invoice_reference:'INV-OK',invoiced_amount:100,collected_amount:100,invoice_due_date:null};
+ const unsupportedCollected = {period_start, outstanding_amount:50, collection_status:'collected', invoice_reference:'INV-GAP',invoiced_amount:100,collected_amount:50,invoice_due_date:null};
  const open = {period_start, invoiced_amount:220, collected_amount:100, collection_status:'disputed', invoice_due_date:'2026-11-10'};
  assert.equal(financeReceivable(writtenOff).outstanding,0);
  assert.equal(financeReceivable(collected).outstanding,0);
+ assert.equal(financeReceivable(unsupportedCollected).outstanding,50);
  assert.equal(financeReceivable(open).outstanding,120);
- const result = summarizeFinancePeriods([writtenOff,collected,open],'2026-11-11');
- assert.equal(result.totals.outstanding,120);
+ const result = summarizeFinancePeriods([writtenOff,collected,unsupportedCollected,open],'2026-11-11');
+ assert.equal(result.totals.outstanding,170);
  assert.equal(result.totals.overdue,120);
- assert.equal(result.totals.undated,0);
- assert.equal(result.months[0].outstanding,120);
+ assert.equal(result.totals.undated,50);
+ assert.equal(result.months[0].outstanding,170);
 });
 
 test('recouvrement distingue les dates invalides, le jour d’échéance, le montant nul et le montant inconnu', () => {
@@ -158,7 +160,7 @@ test('statut de workflow et échéance sont indépendants et la borne du jour es
  }
  for(const state of ['collected','written_off'] as const){
   const value=financeReceivable({outstanding_amount:100,collection_status:state});
-  assert.deepEqual(financeReceivableStatus(value,state,today),{status:state,dueState:'no_balance'});
+  assert.deepEqual(financeReceivableStatus(value,state,today),{status:'undated',dueState:'undated'});
  }
  assert.equal(financeReceivableStatus({outstanding:0,dueDate:null},'not_due',today).status,'no_balance');
  assert.equal(financeReceivableStatus({outstanding:null,dueDate:null},'not_due',today).status,'unknown_balance');

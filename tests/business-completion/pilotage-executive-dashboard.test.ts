@@ -401,7 +401,7 @@ test('collections decisions exclude paid balances and separate overdue, undated 
   const scope = readExecutiveScope({pilotage_year:'2026'});
   const source = [
     {...atlasPeriod, outstanding_amount:125, invoice_due_date:'2026-10-01', collection_status:'due'},
-    {...atlasPeriod, outstanding_amount:300, invoice_due_date:'2026-11-01', collection_status:'collected'},
+    {...atlasPeriod, outstanding_amount:300, invoice_reference:'INV-PAID', invoiced_amount:300, collected_amount:300, invoice_due_date:'2026-11-01', collection_status:'collected'},
     {...atlasPeriod, outstanding_amount:200, invoice_due_date:null, collection_status:'not_due'},
     {...atlasPeriod, outstanding_amount:100, invoice_due_date:'2026-12-01', collection_status:'not_due'},
     {...atlasPeriod, project_id:other, outstanding_amount:null, invoice_due_date:'2026-10-01'},

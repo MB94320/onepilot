@@ -1,4 +1,5 @@
 import {p6MeasuredNumber as asAmount} from '../p6-ui/formatters.ts';
+import {financeCollectionClosureError} from '../finance/collectionClosure.ts';
 import {dateDay} from './calendar.ts';
 
 const amountFields = {
@@ -13,7 +14,10 @@ export type FinancePeriod = Partial<Record<(typeof amountFields)[keyof typeof am
  outstanding_amount?: unknown;
  outstanding?: unknown;
  invoice_due_date?: unknown;
+ invoice_reference?: unknown;
  collection_status?: unknown;
+ comment?: unknown;
+ dispute_reason?: unknown;
 };
 
 /** The period stores the total separately from the recorded breakdown. */
@@ -98,7 +102,13 @@ export function financeCashOutflowNeedsReconciliation(row: FinancePeriod) {
 
 export function financeReceivable(row: FinancePeriod) {
  const dueDate = financeDate(row.invoice_due_date);
- if (row.collection_status === 'collected' || row.collection_status === 'written_off') return {outstanding:0,dueDate};
+ const collectionStatus=typeof row.collection_status==='string'?row.collection_status.trim().toLowerCase():'';
+ const terminal=collectionStatus==='collected'||collectionStatus==='written_off';
+ const closureError=terminal?financeCollectionClosureError({
+  status:collectionStatus,invoiceReference:row.invoice_reference,invoiced:row.invoiced_amount,
+  collected:row.collected_amount,reason:row.comment??row.dispute_reason,
+ }):null;
+ if (terminal&&closureError===null) return {outstanding:0,dueDate};
  const balance = asAmount(row.outstanding_amount) ?? asAmount(row.outstanding);
  const differenceFromAmounts = difference(asAmount(row.invoiced_amount),asAmount(row.collected_amount));
  const outstanding = balance ?? (differenceFromAmounts === null ? null : Math.max(0,differenceFromAmounts));
@@ -122,8 +132,10 @@ function receivableDueState(dueDate:Receivable['dueDate'],today:string):FinanceR
 export function financeReceivableStatus(row:Receivable,declared:unknown,today:string) {
  const dueState:FinanceReceivableDueState|'unknown_balance'|'no_balance'=row.outstanding===null?'unknown_balance'
   :row.outstanding<=0?'no_balance':receivableDueState(row.dueDate,today);
- const workflow=declared==='reminded'||declared==='promise_received'||declared==='disputed'||
+ const declaredWorkflow=declared==='reminded'||declared==='promise_received'||declared==='disputed'||
   declared==='collected'||declared==='written_off'?declared:null;
+ const terminal=declaredWorkflow==='collected'||declaredWorkflow==='written_off';
+ const workflow=terminal&&dueState!=='no_balance'?null:declaredWorkflow;
  return {status:workflow??dueState,dueState};
 }
 
