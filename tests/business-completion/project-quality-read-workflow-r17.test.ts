@@ -38,14 +38,14 @@ test('read-only Project users can mount the governed Quality detail without writ
  assert.doesNotMatch(project,/canManage\s*&&\s*qualityViewing/);
  assert.match(canonical,/if\(initialMode==='view'&&row\.id\)/);
  assert.match(canonical,/const fresh=\(table==='project_risks'\?query\.data\.risks:[^\n]+\.find\(item=>item\.id===row\.id\)/);
- assert.match(canonical,/if\(!fresh\)return <P6Drawer title="Objet non accessible"/);
+ assert.match(canonical,/if\(!fresh\)return <P6Drawer title=\{languageKey==='EN'\?'Record unavailable':'Objet non accessible'\}/);
  assert.match(canonical,/canWrite=\{query\.data\.canWrite\}/);
  assert.match(detail,/canWrite\?<P6Button onClick=\{onEdit\}>/);
 });
 
 test('the canonical detail exposes source, linked actions, 8D and evidence from the same guarded read',()=>{
  assert.match(canonical,/QualityRecordSourceLinks/);
- assert.match(canonical,/actions=\{linkedActions\}/);
+ assert.match(canonical,/actions=\{isEightD\?linkedActions\.filter\(action=>resolveQualityNcAction\(String\(action\.id\),fresh,linkedActions\)!==null\):linkedActions\}/);
  assert.match(detail,/Plan d’actions canonique/);
  assert.match(detail,/Démarche 8D et efficacité/);
  assert.match(detail,/Preuves, commentaires et traçabilité/);

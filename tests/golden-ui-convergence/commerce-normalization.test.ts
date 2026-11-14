@@ -25,8 +25,8 @@ test('source contract: opportunity financial fields identify the current currenc
 test('source contract: pipeline and weighted forecast KPI match their chart series identity',()=>{
   const cockpit=read('src/components/p6/P6CommerceCockpit.tsx');
   assert.match(cockpit,/kpis:<P6KpiGrid>/);
-  assert.match(cockpit,/label=\{copy.openPipeline\} value=\{euro\(model.pipeline\)\}[^>]+accent="indigo"/);
-  assert.match(cockpit,/label=\{copy.weightedPipeline\} value=\{euro\(model.weighted\)\}[^>]+tone="info"/);
+  assert.match(cockpit,/label=\{copy.openPipeline\} value=\{euro\(invalidPeriod\?null:model.pipeline\)\}[^>]+accent="indigo"/);
+  assert.match(cockpit,/label=\{copy.weightedPipeline\} value=\{euro\(invalidPeriod\?null:model.weighted\)\}[^>]+tone="info"/);
   const forecast=read('src/components/commerce/CommercialForecastPage.tsx');
   assert.match(forecast,/label=\{copy.pipeline\} value=\{euro\(model.pipeline\)\}[^>]+accent="indigo"/);
   assert.match(forecast,/label=\{copy.weightedForecast\} value=\{euro\(model.weighted\)\}[^>]+tone="info"/);
@@ -69,7 +69,7 @@ test('Tiers composes its Golden scope before the workflow and retains the direct
 
 test('source contract: forecast cards and stages use common primitives',()=>{
   const forecast=read('src/components/commerce/CommercialForecastPage.tsx');
-  assert.match(forecast,/renderCard=\{\(row\) => <P6EntityCard/);
+  assert.match(forecast,/renderCard=\{\(row\) => \{[^}]*return <P6EntityCard/);
   assert.doesNotMatch(forecast,/renderCard=\{\(row\) => <article/);
   assert.match(forecast,/render: \(row\) => <P6OpportunityStageBadge/);
   assert.match(forecast,/render: \(row\) => percent\(row.probability_percent\)/);
@@ -87,7 +87,9 @@ test('source contract: weighted series, money, percent and dates share presentat
   assert.match(forecast,/formatP6Percent\(value, \{ locale/);
   assert.match(forecast,/formatP6Date\(value, \{ locale/);
   const analysis=read('src/components/p6/P6CommerceAnalysis.tsx');
-  for(const field of ['sale','cost','margin','amount']) assert.match(analysis,new RegExp('render:r=>formatP6Currency\\(r\\.'+field+',\\{locale\\}\\)'));
+  for(const field of ['sale','cost','margin']) assert.match(analysis,new RegExp('render:r=>formatP6Currency\\(r\\.'+field+',\\{locale\\}\\)'));
+  assert.match(analysis,/const amount=\(value:number\|null\|undefined\)=>formatP6Currency\(value,\{locale,fallback:geographyCopy\.unavailable\}\)/);
+  assert.match(analysis,/render:r=>amount\(r\.amount\)/);
   assert.match(analysis,/render:r=>formatP6Date\(r.date,\{locale\}\)/);
   assert.match(analysis,/render:r=>formatP6Percent\(r.marginPercent/);
 });

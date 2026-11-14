@@ -34,8 +34,8 @@ test("collections alerts are actionable and do not reuse margin or billing advic
   assert.match(page, /\(collectionMode \|\| isBilling\) && <HrSectionCard[^>]+title=\{isBilling\?billingCopy\.alertsTitle:collectionsCopy\.alerts\.title\}/);
   assert.equal(copy.alerts.items.overdue.title,"Overdue receivables");
   assert.equal(copy.alerts.items.undated.title,"Missing due dates");
-  assert.match(page, /const measured=alert==='followup'\?followUpSummary\.amount:totals\[alert\]/);
-  assert.match(page, /<P6BusinessAlert[\s\S]*?observed=\{alert==='followup'\?collectionsCopy\.alerts\.followupObserved\(followUpSummary\.count,collectionMoney\(measured\)\):collectionMoney\(measured\)\}/);
+  assert.match(page, /const measured=alert==='followup'\?followUpSummary\.amount:alert==='reconcile'\?reconciliationSummary\.amount:totals\[alert\]/);
+  assert.match(page, /<P6BusinessAlert[\s\S]*?observed=\{alert==='followup'\?collectionsCopy\.alerts\.followupObserved\(followUpSummary\.count,collectionMoney\(measured\)\):alert==='reconcile'\?[^\n]+:collectionMoney\(measured\)\}/);
   assert.match(page, /setWorkspace\(\{finance_view:'pilotage',finance_alert:alert\}\)/);
   assert.match(page, /!collectionMode && !isCash && !isBilling && <HrSectionCard[^>]+title="Alertes et recommandations financières"/);
 });

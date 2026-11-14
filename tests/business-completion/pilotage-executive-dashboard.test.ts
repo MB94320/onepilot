@@ -348,6 +348,6 @@ test('decisions and reconciliation render the active finance links with source c
   assert.match(ui, /canReadFinance && financialGroups\.map/);
   assert.match(ui, /pilotageProjectDetailHref\(orgId, row\.id\)/);
   assert.match(ui, /executiveScopeHref\(orgId, projectScope\(row\.id\), 'finance'\)/);
-  assert.match(finance, /readFinanceCollectionsAlert\(workspace\.finance_alert\)/);
+  assert.match(finance, /readFinanceReceivableAlert\(workspace\.finance_alert\)/);
   assert.deepEqual(Object.keys(getPilotageDecisionCopy('EN')),Object.keys(getPilotageDecisionCopy('FR')));
 });
