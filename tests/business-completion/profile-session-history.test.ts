@@ -76,9 +76,9 @@ test('the profile alias sends a private HTTP redirect after the same visible ten
  const script=ts.transpileModule(readFileSync(aliasRoute,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const getContext=(result:unknown)=>async()=>{if(result instanceof Error)throw result;return result;};
  let getUiContext=getContext(null);
- class NextResponse extends Response {
-  static redirect(url:URL|string,init:ResponseInit={}){const headers=new Headers(init.headers);headers.set('Location',String(url));return new NextResponse(null,{...init,headers});}
- }
+ const NextResponse=Object.assign(function(body:BodyInit|null,init:ResponseInit){return new Response(body,init);},{
+  redirect(url:URL|string,init:ResponseInit={}){const headers=new Headers(init.headers);headers.set('Location',String(url));return new Response(null,{...init,headers});},
+ });
  const modules:Record<string,unknown>={
   'next/server':{NextResponse},'@/lib/profile/profileWorkspaceSection':profileWorkspaceSection,
   '@/lib/server/auth/uiContext':{getUiContext:()=>getUiContext()},
