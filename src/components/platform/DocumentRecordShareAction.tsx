@@ -9,14 +9,17 @@ import {DocumentLinkError,documentSharingCopy,requestDocumentInternalLink} from 
 
 type Feedback={kind:'copied'}|{kind:'error';reason:DocumentLinkError['reason']}|{kind:'manual';link:string};
 
-export function DocumentRecordShareAction({orgId,documentId}:{orgId:string;documentId:string}){
+type ShareTarget={orgId:string;documentId:string;versionId?:string};
+
+export function DocumentRecordShareAction({orgId,documentId,versionId}:ShareTarget){
  const {active,allowedModules,loading,switching,error}=useP6Tenant();
  if(!active||loading||switching||error||(active.id!==orgId&&active.slug!==orgId)||!allowedModules.includes('documents'))return null;
- return <DocumentRecordShareButton key={`${active.id}:${documentId}`} orgId={orgId} documentId={documentId}/>;
+ return <DocumentRecordShareButton key={`${active.id}:${documentId}:${versionId??''}`} orgId={orgId} documentId={documentId} versionId={versionId}/>;
 }
 
-function DocumentRecordShareButton({orgId,documentId}:{orgId:string;documentId:string}){
+function DocumentRecordShareButton({orgId,documentId,versionId}:ShareTarget){
  const copy=documentSharingCopy(useP6SelectorLanguage());
+ const label=versionId?copy.copyVersion:copy.copy;
  const [busy,setBusy]=useState(false);
  const [feedback,setFeedback]=useState<Feedback|null>(null);
  const request=useRef<AbortController|null>(null);
@@ -29,7 +32,7 @@ function DocumentRecordShareButton({orgId,documentId}:{orgId:string;documentId:s
   setBusy(true);
   setFeedback(null);
   try{
-   const href=await requestDocumentInternalLink(orgId,documentId,controller.signal);
+   const href=await requestDocumentInternalLink(orgId,versionId?{documentId,versionId}:documentId,controller.signal);
    if(controller.signal.aborted)return;
    const link=new URL(href,window.location.origin).href;
    try{
@@ -46,11 +49,11 @@ function DocumentRecordShareButton({orgId,documentId}:{orgId:string;documentId:s
   }
  }
 
- return <section className="min-w-0 space-y-2" aria-label={copy.copy}>
-  <p className="text-sm">{copy.description} {copy.scope}</p>
-  <P6Button loading={busy} onClick={copyLink}>{copy.copy}</P6Button>
+ return <section className="min-w-0 space-y-2" aria-label={label}>
+  <p className="text-sm">{versionId?`${copy.versionDescription} ${copy.versionScope}`:`${copy.description} ${copy.scope}`}</p>
+  <P6Button loading={busy} onClick={copyLink}>{label}</P6Button>
   {feedback?.kind==='copied'&&<p role="status" className="text-sm">{copy.copied}</p>}
-  {feedback?.kind==='error'&&<p role="alert" className="text-sm">{copy[feedback.reason]}</p>}
+  {feedback?.kind==='error'&&<p role="alert" className="text-sm">{versionId&&feedback.reason==='missing'?copy.versionMissing:copy[feedback.reason]}</p>}
   {feedback?.kind==='manual'&&<div className="space-y-1"><p role="status" className="text-sm">{copy.manual}</p>
    <input readOnly aria-label={copy.link} value={feedback.link} onFocus={event=>event.currentTarget.select()} className={goldenInputClassName+' w-full'}/>
   </div>}

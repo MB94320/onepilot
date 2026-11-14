@@ -705,7 +705,9 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    const qualityCandidateAction=qualityCandidateHref?<Link className={goldenSecondaryButtonClassName} href={qualityCandidateHref} prefetch={false}><ShieldCheck aria-hidden size={16}/>{language==='EN'?'Review this version as Quality evidence':'Examiner cette version comme preuve Qualité'}</Link>:null;
    const versionMaster=renderMasterDownloadActions(versionRecoveryCopy.downloadMaster,version.id);
    const masterAction=versionMaster&&selectedScope?<VerifiedVersionMasterActions scope={selectedScope} onLeave={abortMasterDownload}>{versionMaster}</VerifiedVersionMasterActions>:null;
-   return pulseAction||qualityCandidateAction||masterAction?<div className="flex flex-wrap items-start gap-2">{pulseAction}{qualityCandidateAction}{masterAction}</div>:null;
+   const shareAction=mode==='sharing'&&!isReview&&catalogueSelectionReady
+    ?<DocumentRecordShareAction orgId={orgId} documentId={String(selected.id)} versionId={version.id}/>:null;
+   return pulseAction||qualityCandidateAction||masterAction||shareAction?<div className="flex flex-wrap items-start gap-2">{pulseAction}{qualityCandidateAction}{masterAction}{shareAction}</div>:null;
  }} verifiedSelectionNotice={<P6CoverageNotice title={versionRecoveryCopy.selected} action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.history}</P6Button>}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>
  {versionAddressPresent?<P6CoverageNotice title={versionRecoveryCopy.masterTitle}
   action={selected.fileReferenced&&<P6Button variant="secondary" onClick={clearVersionAddress}>{versionRecoveryCopy.master}</P6Button>}>

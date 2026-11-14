@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';
 import {documentReadAuthority} from '@/lib/business/documentExportAuthority';
-import {documentCataloguePath,normalizeDocumentIdentifier} from '@/lib/business/documentReferences';
+import {normalizeDocumentIdentifier} from '@/lib/business/documentReferences';
+import {documentInternalShareHref} from '@/lib/business/documentSharing';
 import {getUiContext} from '@/lib/server/auth/uiContext';
 import {requireOrganizationAccess,OrganizationAuthorizationError} from '@/lib/server/authorization/requireOrganizationAccess';
 import {createClient} from '@/lib/supabase/server';
@@ -15,7 +16,11 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
  const query=new URL(request.url).searchParams;
  const documentIds=query.getAll('documentId');
  const documentId=documentIds.length===1?normalizeDocumentIdentifier(documentIds[0]):null;
- if(!documentId||query.size!==1)return NextResponse.json({code:'INVALID_DOCUMENT'},{status:400,headers});
+ const versionIds=query.getAll('versionId');
+ const versionId=versionIds.length===1?normalizeDocumentIdentifier(versionIds[0]):null;
+ if(!documentId||query.size!==documentIds.length+versionIds.length||(versionIds.length&&!versionId)){
+  return NextResponse.json({code:'INVALID_DOCUMENT'},{status:400,headers});
+ }
 
  try{
   const {orgId}=await params;
@@ -26,7 +31,15 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
    .eq('organization_id',organizationId).eq('id',documentId).is('archived_at',null).maybeSingle();
   if(error)throw error;
   if(data?.id!==documentId)return NextResponse.json({code:'DOCUMENT_UNAVAILABLE'},{status:404,headers});
-  return NextResponse.json({href:documentCataloguePath(orgId,documentId)},{headers});
+  if(versionId){
+   const version=await db.from('document_versions').select('id,organization_id,document_id')
+    .eq('id',versionId).eq('organization_id',organizationId).eq('document_id',documentId).abortSignal(request.signal).maybeSingle();
+   if(version.error)throw version.error;
+   if(version.data?.id!==versionId||version.data.organization_id!==organizationId||version.data.document_id!==documentId){
+    return NextResponse.json({code:'DOCUMENT_UNAVAILABLE'},{status:404,headers});
+   }
+  }
+  return NextResponse.json({href:documentInternalShareHref(orgId,documentId,versionId??undefined)},{headers});
  }catch(error){
   const authority=error instanceof OrganizationAuthorizationError?error.status:null;
   const code=error instanceof Error?error.message:'';
