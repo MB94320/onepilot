@@ -1,43 +1,84 @@
 'use client';
+import Link from 'next/link';
 import {useMemo} from 'react';
+import {useSearchParams} from 'next/navigation';
 import {ResourceDataTable as P6DataTable} from './ResourceDataTable';
 import {useResourceCapabilities} from './ResourceCapabilities';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {P6SemanticBadge} from '@/components/p6/P6Primitives';
+import {formatP6Date,formatP6Metric,formatP6Number} from '@/lib/p6-ui/formatters';
+import {staffingCandidateDecision,staffingCandidateNeedHref,type staffingCandidateScope,type CandidateSkillMatch} from '@/lib/hr/resourceStaffingCandidates';
 import {resourceWorkforceForNeed,type WorkforcePerson} from '@/lib/hr/resourceWorkforce';
 import type {ResourceSources,ResourceAssignment,ResourceTimeEntry} from '@/lib/projects/resourceWorkloadEngine';
 
-type Match={staffing_need_id:string;staffing_need_title:string;employee_id:string;full_name:string;start_date:string;end_date:string;requested_hours:number;skill_match_rate:number|null;matched_skill_count:number;required_skill_count:number};
-const hours=(n:number|null)=>n===null||!Number.isFinite(n)?'Non renseigné':`${n.toLocaleString('fr-FR',{maximumFractionDigits:2})} h`;
-/** Skill coverage is not availability. Measure the exact need period using the
- * same canonical engine and ALL commitments, never only this project's load. */
-export function ResourceStaffingCandidates({matches,people,sources,assignments,actual}:{matches:Match[];people:WorkforcePerson[];sources:ResourceSources;assignments:ResourceAssignment[];actual:ResourceTimeEntry[]}){
+type Match=CandidateSkillMatch&{staffing_need_title:string;employee_id:string;full_name:string;qualification:ReturnType<typeof staffingCandidateScope>};
+
+const candidatesCopy={
+ fr:{title:'Candidats Staffing',resource:'Ressource',need:'Besoin',from:'Début',to:'Fin',demand:'Besoin (h)',capacity:'Capacité nette (h)',assigned:'Affecté (h)',available:'Mobilisable (h)',skills:'Compétences validées',diagnostic:'Compatibilité',unknown:'Non renseigné',needLink:'Ouvrir le besoin',assignments:'Consulter les affectations du besoin',
+  legend:'La disponibilité est calculée sur la période du besoin, tous projets confondus. Comparez ensuite le rythme par jour. Seules les compétences validées encore valides à la fin du besoin couvrent une exigence.',
+  demandUnknown:'Volume du besoin non vérifiable',capacityUnknown:'Disponibilité non calculable',notEligible:'Ressource non mobilisable',capacityGap:'Volume disponible inférieur au besoin',capacityCovered:'Volume disponible suffisant',noRequirements:'Aucune exigence de compétence renseignée',skillUnknown:'Couverture des compétences non vérifiable',skillGap:'Compétences validées insuffisantes',skillCovered:'Compétences validées suffisantes'},
+ en:{title:'Staffing candidates',resource:'Resource',need:'Staffing need',from:'Start',to:'End',demand:'Demand (h)',capacity:'Net capacity (h)',assigned:'Assigned (h)',available:'Available (h)',skills:'Validated skills',diagnostic:'Fit',unknown:'Not provided',needLink:'Open staffing need',assignments:'View assignments for this need',
+  legend:'Availability is measured over the need period across all projects. Review the daily workload separately. Only validated skills that remain valid through the end of the need count towards its requirements.',
+  demandUnknown:'Demand hours could not be verified',capacityUnknown:'Availability could not be calculated',notEligible:'Resource is not eligible for staffing',capacityGap:'Available hours are below demand',capacityCovered:'Available hours meet demand',noRequirements:'No skill requirements recorded',skillUnknown:'Skill coverage could not be verified',skillGap:'Validated skills fall short of requirements',skillCovered:'Validated skills meet requirements'},
+} as const;
+
+/** Measure the exact need period using all authorized commitments. */
+export function ResourceStaffingCandidates({matches,people,sources,assignments,actual,orgId,organizationId,contextReady}:{
+ matches:readonly Match[];people:readonly WorkforcePerson[];sources:ResourceSources;
+ assignments:readonly ResourceAssignment[];actual:readonly ResourceTimeEntry[];orgId:string;organizationId:string;contextReady:boolean;
+}){
  const cap=useResourceCapabilities();
+ const search=useSearchParams();
+ const tenant=useP6Tenant();
+ const locale=useP6SelectorLanguage()==='EN'?'en':'fr';
+ const copy=candidatesCopy[locale];
+ const readScoped=contextReady&&cap.canRead&&!tenant.loading&&!tenant.switching&&!tenant.error&&tenant.active?.id===organizationId
+  &&(tenant.active?.id===orgId||tenant.active?.slug===orgId)&&tenant.allowedModules.includes('resources');
  const rows=useMemo(()=>{
-  const persons=new Map(people.map(p=>[p.id,p]));
+  const persons=new Map(people.map(person=>[person.id,person]));
   const cache=new Map<string,ReturnType<typeof resourceWorkforceForNeed>>();
-  return matches.map(match=>{
-   const person=persons.get(match.employee_id),key=`${match.employee_id}:${match.start_date}:${match.end_date}`;
-   let measured=cache.get(key);
-   if(person&&!cache.has(key)){measured=resourceWorkforceForNeed(person,match.start_date,match.end_date,sources,assignments,actual);cache.set(key,measured);}
-   const reasons=[!person?'Ressource non accessible':measured&&!measured.eligible?'Statut non mobilisable':null,
-    !measured||measured.mobilisable===null?measured?.reason??'Période ou disponibilité non calculable':measured.mobilisable<match.requested_hours?'Volume disponible inférieur au besoin':null,
-    match.required_skill_count===0?'Exigences de compétence non renseignées':match.skill_match_rate===null?'Couverture de compétence non calculable':match.skill_match_rate<1?'Compétences validées insuffisantes':null].filter(Boolean);
-   return {...match,id:`${match.staffing_need_id}:${match.employee_id}`,measured,diagnostic:reasons.length?reasons.join(' · '):'Volume et compétences couverts · vérifier le rythme du besoin'};
+  return matches.filter(match=>match.organization_id===organizationId).map(match=>{
+   const person=persons.get(match.employee_id);
+   const key=JSON.stringify([match.employee_id,match.start_date,match.end_date]);
+   if(person&&!cache.has(key))cache.set(key,resourceWorkforceForNeed(person,match.start_date,match.end_date,sources,assignments,actual));
+   const measured=cache.get(key)??null;
+   const decision=staffingCandidateDecision(match.qualification,measured);
+   return {...match,id:`${match.staffing_need_id}:${match.employee_id}`,measured,decision};
   });
- },[matches,people,sources,assignments,actual]);
- return <P6DataTable label="Candidats Staffing" rows={rows} contextKey="staffing-candidates" canCopy={cap.canExport} canExport={cap.canExport}
-  legend="Disponibilité calculée sur la période exacte du besoin, tous projets confondus. Un volume compatible ne prouve pas la compatibilité de chaque journée. Une déclaration non validée ne couvre pas une exigence."
-  columns={[
-   {key:'resource',label:'Ressource',value:r=>r.full_name,filter:{kind:'text'}},
-   {key:'need',label:'Besoin',value:r=>r.staffing_need_title,filter:{kind:'text'}},
-   {key:'from',label:'Début',value:r=>r.start_date,secondary:true},{key:'to',label:'Fin',value:r=>r.end_date,secondary:true},
-   {key:'demand',label:'Besoin (h)',value:r=>r.requested_hours,render:r=>hours(r.requested_hours)},
-   {key:'capacity',label:'Capacité nette (h)',value:r=>r.measured?.capacity??null,render:r=>hours(r.measured?.capacity??null),secondary:true},
-   {key:'assigned',label:'Affecté (h)',value:r=>r.measured?.assigned??null,render:r=>hours(r.measured?.assigned??null),secondary:true},
-   {key:'available',label:'Mobilisable (h)',value:r=>r.measured?.mobilisable??null,render:r=>hours(r.measured?.mobilisable??null)},
-   {key:'skills',label:'Compétences validées',value:r=>r.required_skill_count?`${r.matched_skill_count}/${r.required_skill_count}`:'Non renseignées'},
-   {key:'diagnostic',label:'Compatibilité',value:r=>r.diagnostic,render:r=><P6SemanticBadge label={r.diagnostic} tone="neutral"/>,filter:{kind:'text'}},
+ },[matches,people,sources,assignments,actual,organizationId]);
+ const diagnostic=(row:typeof rows[number])=>`${copy[row.decision.capacity]} · ${copy[row.decision.skill]}`;
+ const hours=(value:number|null)=>formatP6Metric(value,{unit:'hours',locale,precision:2});
+ const date=(value:string)=>formatP6Date(value,{locale});
+ const activity=(row:typeof rows[number])=>{
+  if(!row.decision.scope||!readScoped)return null;
+  const href=staffingCandidateNeedHref(orgId,row.decision.scope,'needs',new URLSearchParams(search.toString()));
+  const assignmentsHref=staffingCandidateNeedHref(orgId,row.decision.scope,'assignments',new URLSearchParams(search.toString()));
+  return <div className="flex flex-wrap gap-2">
+   {href&&<Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.needLink}</Link>}
+   {assignmentsHref&&<Link href={assignmentsHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.assignments}</Link>}
+  </div>;
+ };
+ return <P6DataTable label={copy.title} rows={rows} contextKey="staffing-candidates" canCopy={cap.canExport} canExport={cap.canExport}
+  legend={copy.legend} actions={activity} columns={[
+   {key:'resource',label:copy.resource,value:r=>r.full_name,filter:{kind:'text'}},
+   {key:'need',label:copy.need,value:r=>r.staffing_need_title,filter:{kind:'text'}},
+   {key:'from',label:copy.from,value:r=>r.start_date,render:r=>date(r.start_date),secondary:true},
+   {key:'to',label:copy.to,value:r=>r.end_date,render:r=>date(r.end_date),secondary:true},
+   {key:'demand',label:copy.demand,value:r=>r.decision.demand,render:r=>hours(r.decision.demand)},
+   {key:'capacity',label:copy.capacity,value:r=>r.measured?.capacity??null,render:r=>hours(r.measured?.capacity??null),secondary:true},
+   {key:'assigned',label:copy.assigned,value:r=>r.measured?.assigned??null,render:r=>hours(r.measured?.assigned??null),secondary:true},
+   {key:'available',label:copy.available,value:r=>r.measured?.mobilisable??null,render:r=>hours(r.measured?.mobilisable??null)},
+   {key:'skills',label:copy.skills,value:r=>r.decision.required&&r.decision.matched!==null
+    ?`${formatP6Number(r.decision.matched,{locale})}/${formatP6Number(r.decision.required,{locale})}`:copy.unknown},
+   {key:'diagnostic',label:copy.diagnostic,value:diagnostic,render:r=><P6SemanticBadge label={diagnostic(r)} tone="neutral"/>,filter:{kind:'text'}},
   ]}
-  renderCard={r=><article className="space-y-3 rounded-lg border p-4"><h3 className="font-semibold">{r.full_name}</h3><p className="text-sm">{r.staffing_need_title} · {r.start_date} → {r.end_date}</p><p className="text-sm">Besoin {hours(r.requested_hours)} · mobilisable {hours(r.measured?.mobilisable??null)}</p><p className="text-sm">{r.diagnostic}</p></article>}
+  renderCard={r=><article className="space-y-3 rounded-lg border p-4"><h3 className="font-semibold">{r.full_name}</h3>
+   <p className="text-sm">{r.staffing_need_title} · {date(r.start_date)} → {date(r.end_date)}</p>
+   <p className="text-sm">{copy.demand} {hours(r.decision.demand)} · {copy.available} {hours(r.measured?.mobilisable??null)}</p>
+   <p className="text-sm">{diagnostic(r)}</p>
+   {activity(r)}
+  </article>}
  />;
 }

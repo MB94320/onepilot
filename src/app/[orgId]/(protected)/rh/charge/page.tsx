@@ -18,6 +18,7 @@ import {goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
 import {ResourceStaffingAssignments} from '@/components/hr/ResourceStaffingAssignments';
 import {ResourceStaffingNeeds} from '@/components/hr/ResourceStaffingNeeds';
 import {ResourceStaffingCandidates} from '@/components/hr/ResourceStaffingCandidates';
+import {staffingCandidateMatches,type staffingCandidateScope} from '@/lib/hr/resourceStaffingCandidates';
 import {ResourceWorkforceAlerts} from '@/components/hr/ResourceWorkforceAlerts';
 import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
 import {ResourceHistoryAction} from "@/components/hr/ResourceAuditPanel";
@@ -883,16 +884,17 @@ function ProjectTable({projects,resourcesByProjectId}:{projects:ProjectOverview[
  />;
 }
 
-function SkillMatchPanel({matches,currency}:{matches:SkillMatch[];currency:string|null}){
+function SkillMatchPanel({matches,currency}:{matches:(SkillMatch&{qualification:ReturnType<typeof staffingCandidateScope>})[];currency:string|null}){
  return <ResourceDataTable label="Compétences et coûts de référence" contextKey="rh-staffing-reference-costs" rows={matches.map(match=>({...match,id:match.staffing_need_id+':'+match.employee_id}))} columns={[
  {key:'resource',label:'Ressource',value:row=>row.full_name,filter:{kind:'text'}},
  {key:'number',label:'Matricule',value:row=>row.employee_number,secondary:true},
  {key:'need',label:'Besoin',value:row=>row.staffing_need_title,filter:{kind:'text'}},
  {key:'function',label:'Fonction / métier',value:row=>row.function_name||row.job_name||'Non renseigné'},
  {key:'department',label:'Service',value:row=>row.department_name,secondary:true},
- {key:'skills',label:'Compétences validées',value:row=>row.required_skill_count?row.matched_skill_count+'/'+row.required_skill_count:'Exigences non renseignées'},
- {key:'coverage',label:'Couverture compétences',value:row=>row.required_skill_count?row.skill_match_rate:null,render:row=>row.required_skill_count?formatPercent(row.skill_match_rate):'Non calculable'},
- {key:'hours',label:'Volume du besoin (h)',value:row=>row.requested_hours,filter:{kind:'number'}},
+ {key:'skills',label:'Compétences validées',value:row=>row.qualification.required&&row.qualification.matched!==null
+  ?row.qualification.matched+'/'+row.qualification.required:'Exigences non renseignées'},
+ {key:'coverage',label:'Couverture compétences',value:row=>row.qualification.rate,render:row=>row.qualification.rate===null?'Non calculable':formatPercent(row.qualification.rate)},
+ {key:'hours',label:'Volume du besoin (h)',value:row=>row.qualification.demand,filter:{kind:'number'}},
  {key:'hourCost',label:'Coût horaire chargé',value:row=>row.loaded_hourly_cost,render:row=>formatCurrency(row.loaded_hourly_cost,currency),secondary:true},
  {key:'dayCost',label:'Coût journalier chargé',value:row=>row.loaded_daily_cost,render:row=>formatCurrency(row.loaded_daily_cost,currency)}
  ]}
@@ -1120,7 +1122,7 @@ export default function StaffingCapacityPage({
       return [];
     }
 
-    return data.skillMatches.filter((match) => {
+    return staffingCandidateMatches(data.skillMatches.filter((match) => {
       const matchesProject =
         filteredProjectIds.has(match.project_id);
 
@@ -1129,7 +1131,7 @@ export default function StaffingCapacityPage({
         match.employee_id === filters.employeeId;
 
       return matchesProject && matchesEmployee;
-    });
+    }),data.needs,data.organization.id);
   }, [data, filteredProjectIds, filters.employeeId]);
 
   const resourcesByProjectId=useMemo(()=>data?resourceProjectParticipants(filteredAssignments,data.employeeOverview):new Map<string,ProjectResourceSummary>(),[data,filteredAssignments]);
@@ -1302,13 +1304,14 @@ export default function StaffingCapacityPage({
       site: "—",
       department: match.department_name ?? "—",
       job: match.function_name || match.job_name || "—",
-      plannedHours: `${formatNumber(match.requested_hours)} h`,
+      plannedHours: match.qualification.demand===null?'—':`${formatNumber(match.qualification.demand)} h`,
       actualHours: "—",
       remainingHours: "—",
-      capacityOrCoverage: `${match.matched_skill_count}/${match.required_skill_count}`,
+      capacityOrCoverage: match.qualification.required&&match.qualification.matched!==null
+        ?`${match.qualification.matched}/${match.qualification.required}`:'—',
       loadedHourlyCost: formatCurrency(match.loaded_hourly_cost,data.settings?.default_currency),
       loadedDailyCost: formatCurrency(match.loaded_daily_cost,data.settings?.default_currency),
-      marginOrMatch: formatPercent(match.skill_match_rate),
+      marginOrMatch: match.qualification.rate===null?'—':formatPercent(match.qualification.rate),
     }));
 
     return [...projectRows, ...employeeRows, ...skillRows];
@@ -1498,7 +1501,7 @@ export default function StaffingCapacityPage({
       {activeTab === "projects" && <ProjectTable projects={filteredProjectOverview} resourcesByProjectId={resourcesByProjectId}/>}
 
       {activeTab === "skills" && (
-<div className="space-y-5"><ResourceStaffingCandidates matches={filteredSkillMatches} people={data.employeeOverview.map(employee=>({...data.resourcePeople.find(row=>row.id===employee.employee_id),id:employee.employee_id,is_active:employee.is_active,employment_status:employee.employment_status}))} sources={data.capacitySources} assignments={data.assignments} actual={data.timeEntries}/><SkillMatchPanel matches={filteredSkillMatches} currency={data.settings?.default_currency??null}/></div>
+<div className="space-y-5"><ResourceStaffingCandidates matches={filteredSkillMatches} orgId={orgId} organizationId={data.organization.id} contextReady={capacityContextReady} people={data.employeeOverview.map(employee=>({...data.resourcePeople.find(row=>row.id===employee.employee_id),id:employee.employee_id,is_active:employee.is_active,employment_status:employee.employment_status}))} sources={data.capacitySources} assignments={data.assignments} actual={data.timeEntries}/><SkillMatchPanel matches={filteredSkillMatches} currency={data.settings?.default_currency??null}/></div>
       )}
 
       {activeTab === "alerts" && (
