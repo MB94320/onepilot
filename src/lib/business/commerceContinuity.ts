@@ -104,7 +104,7 @@ export function commerceMapTableContext(search:Pick<URLSearchParams,'getAll'>,pr
   const value=values.length===1?values[0]:'';
   if(!value||value.length>limit||/[\u0000-\u001f\u007f]/.test(value))continue;
   if(key==='direction'&&value!=='asc'&&value!=='desc')continue;
-  if(key==='sort'&&!['title','amount','source','region'].includes(value))continue;
+  if(key==='sort'&&!['title','amount','source','region','contribution'].includes(value))continue;
   context.set(key,value);
  }
  return context;
@@ -167,6 +167,33 @@ export function commerceCockpitHref(orgId:string,context:CommerceCockpitReturnCo
  if(safe.geoCountrySearch)query.set('geoCountrySearch',safe.geoCountrySearch);
  if(safe.geoCountrySort)query.set('geoCountrySort',safe.geoCountrySort);
  return `/${encodeURIComponent(orgId)}/commerce${query.size?`?${query.toString()}`:''}`;
+}
+
+/** Only carry geography for the exact organization that supplied the map data. */
+export function commerceMapPartyHref(orgId:string,partyId:unknown,context:CommerceCockpitReturnContext){
+ const id=commerceRecordId(partyId);
+ const href=commercePartyHref(orgId,id);
+ const scope=commerceCockpitContext(context);
+ if(!id||!href||!scope.geoCountry)return href;
+ const cockpit=commerceCockpitHref(orgId,scope);
+ return cockpit?href+'&'+new URLSearchParams({mapParty:id,mapScope:cockpit.slice(cockpit.indexOf('?')+1)}):href;
+}
+
+export function commerceMapPartyReturnHref(orgId:string,visiblePartyId:unknown,search:PartySearch){
+ const party=commerceRecordId(visiblePartyId);
+ if(!party||commerceRecordId(singlePartyContextValue(search,'partyId'))!==party
+    ||commerceRecordId(singlePartyContextValue(search,'mapParty'))!==party)return null;
+ const raw=singlePartyContextValue(search,'mapScope');
+ if(!raw||raw.length>8000)return null;
+ const params=new URLSearchParams(raw);
+ const value=(key:string)=>singlePartyContextValue(params,key);
+ const context=commerceCockpitContext({
+  view:value('view'),search:value('search'),issue:value('issue'),from:value('from'),through:value('through'),
+  geoCountry:value('geoCountry'),geoRegion:value('geoRegion'),geoMetric:value('geoMetric'),geoAssignment:value('geoAssignment'),
+  geoContinent:value('geoContinent'),geoCountrySearch:value('geoCountrySearch'),geoCountrySort:value('geoCountrySort'),
+  geoTable:commerceMapTableContext(params).toString(),
+ });
+ return context.geoCountry?commerceCockpitHref(orgId,context):null;
 }
 
 function forecastDateQuery(params:Pick<URLSearchParams,'get'>):ForecastDateQuery {

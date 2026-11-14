@@ -1,6 +1,6 @@
 const fr={
  organizations:'Organisations',organization:'Organisation',contacts:'Contacts',contact:'Contact',
- organizationDetails:'Détail de l’organisation',contactDetails:'Détail du contact',back:'Retour au registre',
+ organizationDetails:'Détail de l’organisation',contactDetails:'Détail du contact',back:'Retour au registre',mapBack:'Retour à la carte Commerce',
  contactBack:'Retour au contact',openOrganization:'Ouvrir l’organisation',unavailable:'Contact indisponible',
  unavailableDetail:'Le contact demandé ne figure pas dans le référentiel autorisé.',
  organizationUnavailable:'L’organisation rattachée n’est pas disponible dans le référentiel autorisé.',
@@ -31,7 +31,7 @@ const fr={
 };
 const en:typeof fr={
  organizations:'Organizations',organization:'Organization',contacts:'Contacts',contact:'Contact',
- organizationDetails:'Organization details',contactDetails:'Contact details',back:'Back to the directory',
+ organizationDetails:'Organization details',contactDetails:'Contact details',back:'Back to the directory',mapBack:'Back to the Sales map',
  contactBack:'Back to contact',openOrganization:'Open organization',unavailable:'Contact unavailable',
  unavailableDetail:'The requested contact is not in the authorized directory.',
  organizationUnavailable:'The linked organization is unavailable in the authorized directory.',

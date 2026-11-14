@@ -1,5 +1,5 @@
 import {commerceMetrics} from '../../src/lib/business/commerceMetrics.ts';
-import {commerceOpportunityHref,commerceOpportunityReturn,commercePartyHref} from '../../src/lib/business/commerceContinuity.ts';
+import {commerceMapPartyHref,commerceMapPartyReturnHref,commerceOpportunityHref,commerceOpportunityReturn,commercePartyHref} from '../../src/lib/business/commerceContinuity.ts';
 import {commerceOpportunitiesInMapScope} from '../../src/lib/business/commerceGeography.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -189,7 +189,39 @@ test('the map contributor keeps only the visible source organization and preserv
   assert.equal(back.searchParams.get('geoRegion'),'11');
  }
  const view=readFileSync('src/components/p6/P6CommerceAnalysis.tsx','utf8');
- assert.match(view,/commercePartyHref\(orgId,row\.organization\.id\)/);
+ assert.match(view,/commerceMapPartyHref\(orgId,row\.organization\.id,context\)/);
  assert.match(view,/p6RegionResolver\(scope\.alpha3,boundaries\)/);
  assert.match(view,/regionMissing[\s\S]*regionNotVerified/);
+});
+
+test('the map source organization restores the exact geographic contribution scope from a fresh address',()=>{
+ const org='asteria-industries', party='d3a00000-0000-4000-8000-000000000001';
+ const context={view:'analysis',geoCountry:'France',geoContinent:'Europe',geoRegion:'11',geoMetric:'opportunities',
+  from:'2026-01-01',through:'2026-10-31',geoCountrySearch:'fr',geoCountrySort:'value',
+  geoTable:'sort=contribution&direction=desc&search=Atlas'};
+ const detail=new URL(commerceMapPartyHref(org,party,context)!,'http://localhost');
+ assert.equal(detail.pathname,'/asteria-industries/commerce/tiers');
+ assert.equal(detail.searchParams.get('partyId'),party);
+ const back=new URL(commerceMapPartyReturnHref(org,party,detail.searchParams)!,'http://localhost');
+ assert.equal(back.pathname,'/asteria-industries/commerce');
+ assert.deepEqual(Object.fromEntries(back.searchParams),{view:'analysis',from:'2026-01-01',through:'2026-10-31',geoCountry:'FRA',geoRegion:'11',
+  geoMetric:'opportunities','table.commerce-map-opportunities.search':'Atlas','table.commerce-map-opportunities.sort':'contribution',
+  'table.commerce-map-opportunities.direction':'desc',geoContinent:'Europe',geoCountrySearch:'fr',geoCountrySort:'value'});
+ assert.equal(commerceMapPartyReturnHref(org,'f5c00000-0000-4000-8000-000000000001',detail.searchParams),null);
+ detail.searchParams.append('mapParty',party);
+ assert.equal(commerceMapPartyReturnHref(org,party,detail.searchParams),null);
+ detail.searchParams.set('mapParty',party);
+ detail.searchParams.set('mapScope','view=analysis&geoCountry=FRA&geoCountry=USA&next=https://example.invalid');
+ assert.equal(commerceMapPartyReturnHref(org,party,detail.searchParams),null);
+});
+
+test('the live contribution register and Tiers detail mount the selected measure and governed return',()=>{
+ const source=readFileSync('src/components/p6/P6CommerceAnalysis.tsx','utf8');
+ const tiers=readFileSync('src/components/commerce/ThirdPartiesWorkspace.tsx','utf8');
+ assert.match(source,/const byVolume=geoMetric==='opportunities'/);
+ assert.match(source,/key:'contribution',label:geographyCopy\.opportunityVolume,value:\(\)=>1/);
+ assert.match(source,/key:'amount',label:copy\.pipeline,value:row=>row\.amount/);
+ assert.match(source,/commerceMapPartyHref\(orgId,row\.organization\.id,context\)/);
+ assert.match(tiers,/mode==='canonical'&&selectedParty\?commerceMapPartyReturnHref\(orgId,selectedParty\.id,workspaceSearch\)/);
+ assert.match(tiers,/returnMap&&<Link href=\{returnMap\}/);
 });

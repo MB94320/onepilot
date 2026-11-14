@@ -5,7 +5,7 @@ import {useSearchParams} from 'next/navigation';
 import Link from 'next/link';
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {P6OrganizationContactForm} from "@/components/p6/P6OrganizationContactForm";
-import { Building2, ContactRound, Globe2, Handshake, Pencil, Plus } from "lucide-react";
+import { ArrowLeft, Building2, ContactRound, Globe2, Handshake, Pencil, Plus } from "lucide-react";
 
 import { P6DataTable } from "@/components/p6/P6DataTable";
 import { GoldenFilterPanel, goldenDatasetSelectClassName, goldenSectionTitleClassName, goldenSecondaryButtonClassName } from '@/components/golden/GoldenPage';
@@ -14,7 +14,7 @@ import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
 import { P6OverflowList } from "@/components/p6/P6OverflowList";
 import { EXTERNAL_ORGANIZATION_ROLES, type ExternalOrganizationRole } from "@/lib/canonical/models";
 import {thirdPartyStatus,thirdPartyIsActive,contactStatus} from "@/lib/business/thirdPartyPresentation";
-import {commercePartyOpportunityHref,commerceRecordId,type CommercePartyOpportunity} from '@/lib/business/commerceContinuity';
+import {commerceMapPartyReturnHref,commercePartyOpportunityHref,commerceRecordId,type CommercePartyOpportunity} from '@/lib/business/commerceContinuity';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceContactParty,commerceContactSelection,commercePartyOriginContact} from '@/lib/business/commerceContactNavigation';
 import {getThirdPartyWorkspaceCopy,type ThirdPartyWorkspaceCopy} from './thirdPartyWorkspaceCopy';
@@ -85,13 +85,16 @@ function PartyOpportunities({orgId,partyId,role}:{orgId:string;partyId:string;ro
   </section>;
 }
 
-function PartyDetail({party,contacts,onClose,onEdit,orgId,canOpenOpportunities,role,copy,english,returnContact}:Readonly<{
+function PartyDetail({party,contacts,onClose,onEdit,orgId,canOpenOpportunities,role,copy,english,returnContact,returnMap}:Readonly<{
  party:ThirdPartyWorkspaceParty;contacts:readonly ThirdPartyWorkspaceContact[];onClose:()=>void;onEdit?:()=>void;
- orgId:string;canOpenOpportunities:boolean;role:string;copy:ThirdPartyWorkspaceCopy;english:boolean;returnContact?:()=>void;
+ orgId:string;canOpenOpportunities:boolean;role:string;copy:ThirdPartyWorkspaceCopy;english:boolean;returnContact?:()=>void;returnMap?:string|null;
 }>) {
   const linkedContacts = contacts.filter((contact) => contact.externalOrganizationId === party.id);
   return <P6Drawer size="large" expandable title={party.name} subtitle={copy.organizationDetails} onClose={onClose}
-    footer={<P6Button onClick={returnContact??onClose}>{returnContact?copy.contactBack:copy.back}</P6Button>}>
+    footer={<>
+      {returnMap&&<Link href={returnMap} prefetch={false} className={goldenSecondaryButtonClassName}><ArrowLeft aria-hidden size={16}/>{copy.mapBack}</Link>}
+      <P6Button onClick={returnContact??onClose}>{returnContact?copy.contactBack:copy.back}</P6Button>
+    </>}>
     <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap gap-2">{party.roles.length
       ?party.roles.map(role=><P6SemanticBadge key={role} label={copy.roles[role]} tone="info"/>)
       :<span className="text-xs font-semibold text-amber-600">{copy.pendingRole}</span>}</div>
@@ -140,7 +143,7 @@ export default function ThirdPartiesWorkspace({header,readStatus,mode,orgId,onCh
   window.history.replaceState(null,'',`${window.location.pathname}${query?`?${query}`:''}${window.location.hash}`);
  };
  const setEntityTab=(value:'organizations'|'contacts')=>{
-  setLegacyParty(null);setLegacyContact(null);changeWorkspace({entityView:value,partyId:'',contactId:'',contactOrigin:''});
+  setLegacyParty(null);setLegacyContact(null);changeWorkspace({entityView:value,partyId:'',contactId:'',contactOrigin:'',mapParty:'',mapScope:''});
  };
  const setRole=(value:ExternalOrganizationRole|'all')=>changeWorkspace({partyRole:value});
  const searchKey=`table.${entityTab}.search`;
@@ -153,9 +156,10 @@ export default function ThirdPartiesWorkspace({header,readStatus,mode,orgId,onCh
  const requestedPartyId=workspaceSearch.getAll('partyId').length===1?commerceRecordId(requestedParty):null;
  const selectedParty=entityTab==='organizations'?(mode==='canonical'?parties.find(party=>party.id===requestedPartyId)??null:legacyParty):null;
  const setSelectedParty=(party:ThirdPartyWorkspaceParty|null)=>{
-  if(mode==='canonical')changeWorkspace({partyId:party?.id??'',contactOrigin:''});
+  if(mode==='canonical')changeWorkspace({partyId:party?.id??'',contactOrigin:'',mapParty:'',mapScope:''});
   else setLegacyParty(party);
  };
+ const returnMap=mode==='canonical'&&selectedParty?commerceMapPartyReturnHref(orgId,selectedParty.id,workspaceSearch):null;
  const [legacyContact,setLegacyContact]=useState<ThirdPartyWorkspaceContact|null>(null);
  const contactSelection=commerceContactSelection(workspaceSearch,mode==='canonical'?contacts:[]);
  const selectedContact=entityTab==='contacts'?(mode==='canonical'?contactSelection.contact:legacyContact):null;
@@ -246,11 +250,11 @@ export default function ThirdPartiesWorkspace({header,readStatus,mode,orgId,onCh
    {key:'phone',label:copy.phone,value:c=>c.phone||'',filter:{kind:'text'}},
    {key:'relationship',label:copy.relationship,value:c=>c.relationship,displayValue:relationship,filter:{kind:'role',options:[...new Map(contacts.map(c=>[c.relationship,relationship(c)]))].map(([value,label])=>({value,label}))}},
   ]} actions={contact=><P6ActionMenu label={contact.displayName} onView={()=>setSelectedContact(contact)} onEdit={canWrite?()=>setFormContact(contact):undefined}/> }/>}
-  {entityTab==='organizations'&&requestedParty&&!selectedParty&&<P6EmptyState title={english?'Organization unavailable':'Organisation indisponible'} description={english?'The requested organization is unavailable in this directory.':'L’organisation demandée est indisponible dans ce référentiel.'} action={<P6Button onClick={()=>changeWorkspace({partyId:''})}>{english?'Back to the directory':'Revenir au référentiel'}</P6Button>}/>}
+  {entityTab==='organizations'&&requestedParty&&!selectedParty&&<P6EmptyState title={english?'Organization unavailable':'Organisation indisponible'} description={english?'The requested organization is unavailable in this directory.':'L’organisation demandée est indisponible dans ce référentiel.'} action={<P6Button onClick={()=>changeWorkspace({partyId:'',mapParty:'',mapScope:''})}>{english?'Back to the directory':'Revenir au référentiel'}</P6Button>}/>}
   {entityTab==='contacts'&&contactSelection.requested&&!selectedContact&&<P6EmptyState title={copy.unavailable} description={copy.unavailableDetail}
     action={<P6Button onClick={()=>setSelectedContact(null)}>{copy.back}</P6Button>}/>}
   {selectedParty&&<PartyDetail party={selectedParty} contacts={contacts} orgId={orgId} canOpenOpportunities={mode==='canonical'} role={role} copy={copy} english={english}
-    onClose={()=>setSelectedParty(null)} returnContact={returnToContact}
+    onClose={()=>setSelectedParty(null)} returnContact={returnToContact} returnMap={returnMap}
     onEdit={canWrite?()=>{setFormParty(selectedParty);setSelectedParty(null);}:undefined}/>}
   {selectedContact&&<P6Drawer size="large" expandable title={selectedContact.displayName} subtitle={copy.contactDetails} onClose={()=>setSelectedContact(null)}
     footer={<P6Button onClick={()=>setSelectedContact(null)}>{copy.back}</P6Button>}>

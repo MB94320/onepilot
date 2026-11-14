@@ -13,7 +13,7 @@ import {P6CommerceChoropleth} from './P6CommerceChoropleth';
 import {getP6CommerceAnalysisCopy,p6CommerceAnalysisStage} from '@/lib/p6-ui/commerceAnalysisCopy';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 import {formatP6Currency,formatP6Date,formatP6Percent,formatP6Month,formatP6Number} from '@/lib/p6-ui/formatters';
-import {commerceMapTableContext,commerceOpportunityHref,commercePartyHref,type CommerceCockpitReturnContext} from '@/lib/business/commerceContinuity';
+import {commerceMapTableContext,commerceOpportunityHref,commerceMapPartyHref,type CommerceCockpitReturnContext} from '@/lib/business/commerceContinuity';
 import {commerceMapAssignment,commerceOpportunitiesInMapScope} from '@/lib/business/commerceGeography';
 import {goldenDatasetSelectClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {useWorkspaceQuery} from './useWorkspaceQuery';
@@ -58,6 +58,7 @@ export function P6CommerceAnalysis({metrics,orgId,returnContext,scopeLabel,perio
  const geographyCopy=getP6GeographyCopy(language);
  const [{geoMetric,geoAssignment},updateMapContext]=useWorkspaceQuery(mapContext);
  const searchParams=useSearchParams();
+ const byVolume=geoMetric==='opportunities';
  const amount=(value:number|null|undefined)=>formatP6Currency(value,{locale,fallback:geographyCopy.unavailable});
  return <section aria-label={copy.geography} className="space-y-4">
   <P6CommerceChoropleth measures={metrics.geography} scopeLabel={scopeLabel} periodLabel={periodLabel} unlocated={metrics.unlocated} partialSource={partialSource} canExport={canExport}
@@ -97,11 +98,13 @@ export function P6CommerceAnalysis({metrics,orgId,returnContext,scopeLabel,perio
          return href?<Link prefetch={false} href={href} className={goldenSecondaryButtonClassName}>{row.title}</Link>:row.title;
         },filter:{kind:'text'}},
         {key:'source',label:geographyCopy.locationSource,value:row=>row.organization.name,render:row=>{
-         const href=commercePartyHref(orgId,row.organization.id);
+         const href=commerceMapPartyHref(orgId,row.organization.id,context);
          return href?<Link prefetch={false} href={href} className={goldenSecondaryButtonClassName}>{row.organization.name}</Link>:row.organization.name;
         },filter:{kind:'text'}},
         {key:'region',label:geographyCopy.region,value:row=>row.regionLabel,filter:{kind:'text'}},
-        {key:'amount',label:copy.pipeline,value:row=>row.amount,render:row=>amount(row.amount),filter:{kind:'number'}},
+        byVolume
+         ?{key:'contribution',label:geographyCopy.opportunityVolume,value:()=>1,displayValue:()=>formatP6Number(1,{locale}),filter:{kind:'number'}}
+         :{key:'amount',label:copy.pipeline,value:row=>row.amount,render:row=>amount(row.amount),filter:{kind:'number'}},
        ]}/>;
     }}/>
 
