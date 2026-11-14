@@ -1,4 +1,5 @@
-import {documentCataloguePath,normalizeDocumentSearchPage,normalizedDocumentSearchQuery,type DocumentVersionRead} from './documentReferences.ts';
+import {documentCataloguePath,normalizeDocumentIdentifier,normalizeDocumentSearchPage,normalizedDocumentSearchQuery,type DocumentVersionRead} from './documentReferences.ts';
+export {normalizeDocumentIdentifier} from './documentReferences.ts';
 import {auditEvidenceReturnHref} from '../projects/auditWorkspaceNavigation.ts';
 
 /**
@@ -14,20 +15,22 @@ export function projectDocumentCatalogueHref(organization: string) {
 }
 
 /** Return to the Pulse search, requesting a fresh read of the same valid query. */
-export function documentPulseSearchHref(organization:string,query:string,page=1) {
+export function documentPulseSearchHref(organization:string,query:string,page=1,documentId?:string) {
  const search=new URLSearchParams({assistant_domain:'ged',assistant_intent:'ged-find'});
  const normalized=normalizedDocumentSearchQuery(query);
  if(normalized){
   search.set('assistant_document',normalized);
   search.set('assistant_document_search','open');
   if(Number.isSafeInteger(page)&&page>1&&page<=999999)search.set('assistant_document_page',String(page));
+  const source=normalizeDocumentIdentifier(documentId);
+  if(source)search.set('assistant_search_document',source);
  }
  return `/${encodeURIComponent(organization)}/documents/automatisations?${search.toString()}`;
 }
 
-export function documentPulseCatalogueReturnHref(organization:string,origin:string,isReview:boolean,search:string,page=1) {
+export function documentPulseCatalogueReturnHref(organization:string,origin:string,isReview:boolean,search:string,page=1,documentId?:string) {
  if(origin==='pulse-review'&&isReview)return documentPulseReviewHref(organization);
- if(origin==='pulse-search'&&!isReview&&normalizedDocumentSearchQuery(search))return documentPulseSearchHref(organization,search,page);
+ if(origin==='pulse-search'&&!isReview&&normalizedDocumentSearchQuery(search))return documentPulseSearchHref(organization,search,page,documentId);
  return null;
 }
 
@@ -37,16 +40,20 @@ export function readDocumentPulseReturn(organization:string,search:Pick<URLSearc
  const current=search.getAll('ged_q');
  const pages=search.getAll('ged_pulse_page');
  if(search.getAll('ged_origin').length!==1||dedicated.length>1||pages.length>1||!dedicated.length&&current.length>1)return null;
- if(origin==='pulse-review'&&isReview){
-  const source=search.getAll('ged_pulse_review_document');
+ const isReviewOrigin=origin==='pulse-review'&&isReview;
+ const isSearchOrigin=origin==='pulse-search'&&!isReview;
+ if(isReviewOrigin||isSearchOrigin){
+  const source=search.getAll(isReviewOrigin?'ged_pulse_review_document':'ged_pulse_search_document');
   const opened=search.getAll('ged_document');
   if(source.length>1||opened.length>1)return null;
   const id=source.length===1?normalizeDocumentIdentifier(source[0]):null;
   const openedId=opened.length===1?normalizeDocumentIdentifier(opened[0]):null;
   if(source.length===1&&!id)return null;
-  return documentPulseReviewHref(organization,id&&(!opened.length||openedId===id)?id:undefined);
+  const exact=id&&(!opened.length||openedId===id)?id:undefined;
+  return isReviewOrigin?documentPulseReviewHref(organization,exact):
+   documentPulseCatalogueReturnHref(organization,origin,isReview,dedicated[0]??current[0]??'',normalizeDocumentSearchPage(pages[0]??''),exact);
  }
- return documentPulseCatalogueReturnHref(organization,origin,isReview,dedicated[0]??current[0]??'',normalizeDocumentSearchPage(pages[0]??''));
+ return null;
 }
 
 export function documentReviewFromPulseHref(organization:string,documentId:string) {
@@ -77,13 +84,6 @@ const qualityEvidenceFields = [
  'table.quality-documents.sort','table.quality-documents.direction',
 ] as const;
 const qualityEvidenceContextLimit = 9000;
-const documentIdentifier = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-
-function normalizeDocumentIdentifier(value:string){
- const trimmed=value.trim();
- return documentIdentifier.test(trimmed)?trimmed.toLowerCase():null;
-}
-
 function qualityEvidenceContext(
  organization:string,documentId:string,search:Pick<URLSearchParams,'getAll'>,versionId:string|null,
 ){

@@ -125,9 +125,9 @@ test('Pulse return preserves its original search while library filters and fiche
  const changed=new URLSearchParams(mergeWorkspaceQuery(source,documentCatalogueWorkspaceDefaults,{ged_q:'Other search',ged_document:'',ged_version:''}));
  assert.equal(changed.get('ged_q'),'Other search');
  assert.equal(changed.has('ged_document'),false);
- assert.equal(readDocumentPulseReturn('nexa-conseil',changed,false),documentPulseSearchHref('nexa-conseil','PROC-42'));
+ assert.equal(readDocumentPulseReturn('nexa-conseil',changed,false),documentPulseSearchHref('nexa-conseil','PROC-42',1,documentId));
  changed.delete('ged_q');
- assert.equal(readDocumentPulseReturn('nexa-conseil',changed,false),documentPulseSearchHref('nexa-conseil','PROC-42'));
+ assert.equal(readDocumentPulseReturn('nexa-conseil',changed,false),documentPulseSearchHref('nexa-conseil','PROC-42',1,documentId));
  assert.equal(readDocumentPulseReturn('nexa-conseil',new URLSearchParams('ged_origin=pulse-search&ged_q=legacy'),false),documentPulseSearchHref('nexa-conseil','legacy'));
  changed.append('ged_pulse_q','AMBIGUOUS');
  assert.equal(readDocumentPulseReturn('nexa-conseil',changed,false),null);
@@ -138,6 +138,24 @@ test('Pulse return preserves its original search while library filters and fiche
  assert.match(page,/setWorkspace\(\{\.\.\.pulseOrigin\(\),ged_q\}\)/);
  assert.match(page,/setWorkspace\(\{\.\.\.pulseOrigin\(\),\.\.\.documentCatalogueScopeDefaults/);
  assert.match(page,/catalogueReady&&requestedDocumentValues\.length>1\?'unavailable'/);
+});
+
+test('Pulse search return keeps the exact original fiche through version history and rejects an unrelated cursor',()=>{
+ const org='orion-freelance',version='a5800000-0000-4000-8000-000000000042';
+ const address=new URL(documentCataloguePath(org,documentId,'PROC-42','pulse-search',2),'http://localhost').searchParams;
+ assert.equal(address.get('ged_pulse_search_document'),documentId);
+ address.set('ged_version',version);
+ const restored=new URLSearchParams(address.toString());
+ const result=readDocumentPulseReturn(org,restored,false);
+ assert.equal(result,documentPulseSearchHref(org,'PROC-42',2,documentId));
+ const pulse=new URL(result!,'http://localhost').searchParams;
+ assert.equal(pulse.get('assistant_search_document'),documentId);
+ pulse.append('assistant_search_document',documentId);
+ assert.deepEqual(ambiguousPulseParameters(pulse),['assistant_search_document']);
+ restored.set('ged_document','f5700000-0000-4000-8000-000000000043');
+ assert.equal(readDocumentPulseReturn(org,restored,false),documentPulseSearchHref(org,'PROC-42',2));
+ restored.append('ged_pulse_search_document',documentId);
+ assert.equal(readDocumentPulseReturn(org,restored,false),null);
 });
 
 test('only a fiche opened from a confirmed Pulse search offers a Pulse return',()=>{

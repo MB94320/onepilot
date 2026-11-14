@@ -88,6 +88,12 @@ export function qualityDocumentGaps(row: QualityDocument): string[] {
 
 export const documentCatalogueScopeDefaults={ged_q:"",ged_module:"",ged_phase:"",ged_format:""};
 export const documentCatalogueWorkspaceDefaults={ged_view:"pilotage",ged_layout:"cards",ged_document:"",ged_version:"",ged_compare_version:"",ged_origin:"",ged_pulse_q:"",ged_pulse_page:"",...documentCatalogueScopeDefaults};
+const documentIdentifier=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+export function normalizeDocumentIdentifier(value:unknown){
+ const trimmed=typeof value==='string'?value.trim():'';
+ return documentIdentifier.test(trimmed)?trimmed.toLowerCase():null;
+}
 
 export function normalizedDocumentSearchQuery(query:string) {
  const normalized=query.trim();
@@ -110,6 +116,8 @@ export function documentCataloguePath(organization:string,documentId?:string|nul
  if(origin&&pulseQuery){
   query.set('ged_origin',origin);
   query.set('ged_pulse_q',pulseQuery);
+  const source=normalizeDocumentIdentifier(documentId);
+  if(source)query.set('ged_pulse_search_document',source);
   if(Number.isSafeInteger(page)&&page>1&&page<=999999)query.set('ged_pulse_page',String(page));
  }
  return query.size?base+'?'+query.toString():base;

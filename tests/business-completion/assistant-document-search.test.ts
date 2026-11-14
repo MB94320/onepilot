@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
-import {assistantDocumentPageSize,assistantDocumentSearch} from '../../src/lib/business/assistantDocumentSearch.ts';
+import {assistantDocumentPage,assistantDocumentPageSize,assistantDocumentSearch} from '../../src/lib/business/assistantDocumentSearch.ts';
 import {assistantSelection} from '../../src/lib/business/assistantTopics.ts';
 import {documentPulseSearchHref,readDocumentPulseReturn} from '../../src/lib/business/documentContextLinks.ts';
 import {documentCataloguePath,normalizeDocumentSearchPage} from '../../src/lib/business/documentReferences.ts';
@@ -34,8 +34,8 @@ test('Pulse reads the guarded catalogue on demand and links canonical fiches',()
  assert.match(source,/queryKey:\['assistant-document-search',tenant\?\.id,requestedDocumentQuery\]/);
  assert.match(source,/enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent\?\.read==='catalogue'/);
  assert.match(source,/requestedDocumentQuery=workspace\.assistant_document_search==='open'&&documentQuery&&!invalidDocumentQuery\?documentQuery:null/);
- assert.match(source,/onChange=\{event=>updateWorkspace\(\{assistant_document:event\.target\.value,assistant_document_search:'',assistant_document_page:''\}\)\}/);
- assert.match(source,/updateWorkspace\(\{assistant_document:documentQuery,assistant_document_search:'open',assistant_document_page:''\}\)/);
+ assert.match(source,/onChange=\{event=>updateWorkspace\(\{assistant_document:event\.target\.value,assistant_document_search:'',assistant_document_page:'',assistant_search_document:''\}\)\}/);
+ assert.match(source,/updateWorkspace\(\{assistant_document:documentQuery,assistant_document_search:'open',assistant_document_page:'',assistant_search_document:''\}\)/);
  assert.match(source,/\/documents\/catalog',\{cache:'no-store',credentials:'same-origin',signal\}/);
  assert.match(source,/assistantDocumentSearch\(result\.rows,requestedDocumentQuery\?\?''\)/);
  assert.match(source,/documentCataloguePath\(orgId,entry\.id,requestedDocumentQuery,'pulse-search',documentPage\+1\)/);
@@ -73,10 +73,32 @@ test('the exact results page survives Pulse to GED, an edited library search and
  assert.equal(returned.pathname,'/orion-freelance/documents/automatisations');
  assert.equal(returned.searchParams.get('assistant_document'),'Projet');
  assert.equal(returned.searchParams.get('assistant_document_page'),'3');
+ assert.equal(returned.searchParams.get('assistant_search_document'),first);
  for(const value of ['', '0','-2','2e6','2.5','2000000'])assert.equal(normalizeDocumentSearchPage(value),1);
  fiche.searchParams.append('ged_pulse_page','4');
  assert.equal(readDocumentPulseReturn('orion-freelance',fiche.searchParams,false),null);
  const page=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
- assert.match(page,/documentResults=documentSearch\.data\?\.rows\.slice\(documentPageStart,documentPageStart\+assistantDocumentPageSize\)/);
+ assert.match(page,/assistantDocumentPage\(documentSearch\.data\?\.rows\?\?\[\],workspace\.assistant_document_page,workspace\.assistant_search_document\)/);
  assert.match(page,/<P6Pagination count=\{documentResultCount\} page=\{documentPage\} pages=\{documentPages\}/);
+});
+
+test('a reopened source follows its exact position after fresh results and cannot select duplicates',()=>{
+ const rows=Array.from({length:43},(_,i)=>({
+  id:'f5700000-0000-4000-8000-'+String(i+1).padStart(12,'0'),code:'DOC-'+i,title:'Plan de projet',
+ }));
+ const result=assistantDocumentSearch(rows.slice().reverse(),'projet');
+ const selection=assistantDocumentPage(result.rows,'3',rows[39].id);
+ assert.equal(selection.page,0);
+ assert.equal(selection.selected?.id,rows[39].id);
+ assert.ok(selection.results.includes(selection.selected!));
+ const missing=assistantDocumentPage(result.rows,'3','ffffffff-ffff-ffff-ffff-ffffffffffff');
+ assert.equal(missing.page,2);
+ assert.equal(missing.selected,null);
+ const duplicates=assistantDocumentSearch([...rows,{...rows[39],title:'Other title'}],'projet');
+ assert.equal(duplicates.total,42);
+ assert.equal(assistantDocumentPage(duplicates.rows,'3',rows[39].id).selected,null);
+ const page=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
+ assert.match(page,/entry\.id===searchSource\?\.id&&<span/);
+ assert.match(page,/workspace\.assistant_search_document&&!searchSource&&<P6CoverageNotice/);
+ assert.match(page,/documentSearch\.data&&!documentSearch\.isPlaceholderData/);
 });

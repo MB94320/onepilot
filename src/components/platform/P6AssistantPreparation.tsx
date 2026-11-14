@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import {useMutation,useQuery} from "@tanstack/react-query";
-import {documentCataloguePath,documentStatusLabel,normalizeDocumentSearchPage,type DocumentReviewEntry} from "@/lib/business/documentReferences";
+import {documentCataloguePath,documentStatusLabel,type DocumentReviewEntry} from "@/lib/business/documentReferences";
 import {documentPulseReviewSelection,documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
 import {assistantSelection} from "@/lib/business/assistantTopics";
 import {pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from "@/lib/business/assistantCommerceSource";
@@ -12,7 +12,7 @@ import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectAnalysisSource
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,assistantRequestedProject,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
-import {assistantDocumentPageSize,assistantDocumentSearch,type AssistantDocumentSearchEntry} from '@/lib/business/assistantDocumentSearch';
+import {assistantDocumentPage,assistantDocumentSearch,type AssistantDocumentSearchEntry} from '@/lib/business/assistantDocumentSearch';
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import type {PulseProjectAnalysis} from '@/lib/server/pulseProjectAnalysis';
 import {formatP6Currency,formatP6Date,formatP6Month,formatP6Number} from "@/lib/p6-ui/formatters";
@@ -79,6 +79,7 @@ const preparationCopy = {
   projectPeriod:'Période du projet',projectTasks:'Tâches du dossier',projectRisks:'Risques référencés',projectActions:'Actions référencées',notAvailable:'Non disponible',qualityRequired:'Accès Qualité requis',
   directCatalogue:'Lecture directe du catalogue',hideReview:'Masquer les pièces en revue',showReview:'Consulter les pièces en revue',retry:'Réessayer',catalogueDescription:'Lecture directe du catalogue de cette organisation. Les statuts reflètent les fiches documentaires.',
   reviewSource:'Fiche de retour',reviewSourceMissing:'La fiche d’origine ne figure plus dans la file de revue accessible.',clearReviewSource:'Effacer la sélection de revue',
+  searchSource:'Fiche consultée',searchSourceMissing:'La fiche d’origine ne figure plus dans les résultats accessibles.',clearSearchSource:'Retirer la fiche d’origine',
   catalogueLoading:'Lecture du catalogue…',catalogueEmpty:'Aucune fiche accessible n’est en revue ni en attente.',catalogueForbidden:'Vous n’avez pas accès au catalogue documentaire.',catalogueAuth:'Reconnectez-vous pour consulter le catalogue.',catalogueUnavailable:'La file de revue est indisponible.',catalogueIncomplete:'La réponse du catalogue est incomplète.',
   domains:{commerce:'Commerce',project:'Projet',hr:'RH',skills:'Compétences',quality:'Qualité',finance:'Finance',ged:'GED',pilotage:'Pilotage',admin:'Administration'},
   intents:{pipeline:'Analyser mon pipeline',forecast:'Analyser les prévisions','commercial-review':'Préparer une revue commerciale','project-summary':'Résumer mon projet','project-deviation':'Identifier les dérives du projet','project-milestones':'Analyser les jalons','project-report':'Préparer un compte rendu','hr-capacity':'Analyser la charge, la capacité et les surcharges','hr-absence':'Analyser les absences','skill-gaps':'Analyser les écarts de compétences','skill-matching':'Comparer les besoins et les ressources','quality-risks':'Analyser les risques','quality-audit':'Préparer une revue d’audit','quality-actions':'Identifier les actions à suivre','finance-margin':'Expliquer la marge','finance-costs':'Analyser les coûts','finance-collection':'Identifier les échéances de recouvrement','ged-find':'Trouver un document','ged-review':'Consulter les pièces en revue','executive-summary':'Préparer une synthèse exécutive','executive-priority':'Identifier les priorités','executive-recommendations':'Préparer des recommandations d’action','admin-access':'Examiner les accès du tenant'},
@@ -111,6 +112,7 @@ const preparationCopy = {
   projectPeriod:'Project period',projectTasks:'File tasks',projectRisks:'Referenced risks',projectActions:'Referenced actions',notAvailable:'Not available',qualityRequired:'Quality access required',
   directCatalogue:'Direct catalogue access',hideReview:'Hide documents under review',showReview:'View documents under review',retry:'Retry',catalogueDescription:'Direct read of this organization’s catalogue. Statuses reflect the document records.',
   reviewSource:'Returning from this record',reviewSourceMissing:'The original record is no longer in the accessible review queue.',clearReviewSource:'Clear review selection',
+  searchSource:'Previously opened record',searchSourceMissing:'The original record is no longer in the accessible results.',clearSearchSource:'Clear original record',
   catalogueLoading:'Reading catalogue…',catalogueEmpty:'No accessible record is under review or pending.',catalogueForbidden:'You do not have access to the document catalogue.',catalogueAuth:'Sign in again to view the catalogue.',catalogueUnavailable:'The review queue is unavailable.',catalogueIncomplete:'The catalogue response is incomplete.',
   domains:{commerce:'Sales',project:'Projects',hr:'HR',skills:'Skills',quality:'Quality',finance:'Finance',ged:'Documents',pilotage:'Management',admin:'Administration'},
   intents:{pipeline:'Analyze my pipeline',forecast:'Analyze forecasts','commercial-review':'Prepare a sales review','project-summary':'Summarize my project','project-deviation':'Identify project variances','project-milestones':'Analyze milestones','project-report':'Prepare a report','hr-capacity':'Analyze workload, capacity and overloads','hr-absence':'Analyze leave','skill-gaps':'Analyze skill gaps','skill-matching':'Compare needs and resources','quality-risks':'Analyze risks','quality-audit':'Prepare an audit review','quality-actions':'Identify actions to monitor','finance-margin':'Explain margin','finance-costs':'Analyze costs','finance-collection':'Identify collection due dates','ged-find':'Find a document','ged-review':'View documents under review','executive-summary':'Prepare an executive summary','executive-priority':'Identify priorities','executive-recommendations':'Prepare action recommendations','admin-access':'Review tenant access'},
@@ -249,10 +251,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
    },
   });
   const documentResultCount=documentSearch.data?.total??0;
-  const documentPages=Math.max(1,Math.ceil(documentResultCount/assistantDocumentPageSize));
-  const documentPage=Math.min(normalizeDocumentSearchPage(workspace.assistant_document_page),documentPages)-1;
-  const documentPageStart=documentPage*assistantDocumentPageSize;
-  const documentResults=documentSearch.data?.rows.slice(documentPageStart,documentPageStart+assistantDocumentPageSize)??[];
+  const {page:documentPage,pageCount:documentPages,results:documentResults,selected:searchSource}=
+   assistantDocumentPage(documentSearch.data?.rows??[],workspace.assistant_document_page,workspace.assistant_search_document);
   const reviewOpen=workspace.assistant_review==='open'&&intent?.read==="review";
   const review=useQuery<DocumentReviewEntry[]>({
    queryKey:['assistant-document-review',tenant?.id],enabled:reviewOpen&&canReadDocuments,retry:false,staleTime:0,gcTime:0,
@@ -306,7 +306,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_project_read:'',assistant_commerce_read:''});setProjectDraft(null);setQuestionDraft(null);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_search_document:'',assistant_project_read:'',assistant_commerce_read:''});setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -335,7 +335,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </div>}
         {documentContext&&<label className="block text-sm">{copy.documentQuery}
           <input className={goldenInputClassName+' mt-1 w-full'} value={workspace.assistant_document} maxLength={121} placeholder={copy.documentQueryPlaceholder}
-            onChange={event=>updateWorkspace({assistant_document:event.target.value,assistant_document_search:'',assistant_document_page:''})}/>
+            onChange={event=>updateWorkspace({assistant_document:event.target.value,assistant_document_search:'',assistant_document_page:'',assistant_search_document:''})}/>
           {invalidDocumentQuery&&<span role="alert" className="mt-1 block">{copy.invalidDocumentQuery}</span>}
         </label>}
         <label className="block text-sm">{copy.workQuestion}
@@ -428,16 +428,19 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         <P6Button variant="secondary" disabled={!documentQuery||invalidDocumentQuery||documentSearch.isFetching} onClick={()=>{
           if(!documentQuery||invalidDocumentQuery)return;
           if(requestedDocumentQuery===documentQuery)void documentSearch.refetch();
-          else updateWorkspace({assistant_document:documentQuery,assistant_document_search:'open',assistant_document_page:''});
+          else updateWorkspace({assistant_document:documentQuery,assistant_document_search:'open',assistant_document_page:'',assistant_search_document:''});
         }}>{copy.searchCatalogue}</P6Button>
-        {requestedDocumentQuery&&(documentSearch.isPending||documentSearch.isFetching?<p role="status" className="text-sm">{copy.searchingCatalogue}</p>:documentSearch.isError?<div className="space-y-2"><p role="alert" className="text-sm">{searchErrorLabel(documentSearch.error,copy)}</p><P6Button variant="ghost" onClick={()=>void documentSearch.refetch()}>{copy.retry}</P6Button></div>:documentSearch.data&&<div className="space-y-2 text-sm">
+        {requestedDocumentQuery&&(documentSearch.isPending||documentSearch.isFetching?<p role="status" className="text-sm">{copy.searchingCatalogue}</p>:documentSearch.isError?<div className="space-y-2"><p role="alert" className="text-sm">{searchErrorLabel(documentSearch.error,copy)}</p><P6Button variant="ghost" onClick={()=>void documentSearch.refetch()}>{copy.retry}</P6Button></div>:documentSearch.data&&!documentSearch.isPlaceholderData&&<div className="space-y-2 text-sm">
           <p role="status">{documentSearch.data.total===0?copy.searchEmpty:copy.searchCount(documentSearch.data.total)}</p>
+          {workspace.assistant_search_document&&!searchSource&&<P6CoverageNotice title={copy.searchSource} tone="warning"
+            action={<P6Button onClick={()=>updateWorkspace({assistant_search_document:''})}>{copy.clearSearchSource}</P6Button>}>{copy.searchSourceMissing}</P6CoverageNotice>}
           {documentResults.length>0&&<ul className="grid gap-2 sm:grid-cols-2">{documentResults.map(entry=><li key={entry.id} className="min-w-0 space-y-1 rounded-lg border border-slate-200 p-3 [overflow-wrap:anywhere] dark:border-slate-700">
             <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full text-left'} href={documentCataloguePath(orgId,entry.id,requestedDocumentQuery,'pulse-search',documentPage+1)}>{entry.code} · {entry.title}</Link>
+            {entry.id===searchSource?.id&&<span className="block text-xs font-semibold">{copy.searchSource}</span>}
             <span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">{documentStatusLabel(entry.status,locale)} · {copy.documentOwner}: {entry.owner??copy.unassigned}</span>
           </li>)}</ul>}
           <P6Pagination count={documentResultCount} page={documentPage} pages={documentPages}
-            onPage={page=>updateWorkspace({assistant_document_page:page>0?String(page+1):''})}/>
+            onPage={page=>updateWorkspace({assistant_document_page:page>0?String(page+1):'',assistant_search_document:''})}/>
         </div>)}
       </section>}
       {canReadDocuments&&intent?.read==="review"&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.directCatalogue}>
