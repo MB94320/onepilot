@@ -87,7 +87,8 @@ test('orders use the tenant-authorized RPC and retain URL search, page and sheet
  assert.match(ui,/documentSearch:value.slice\(0,commercialDocumentSearchLimit\),documentOffset:''/);
  assert.match(ui,/searchControl=\{searchControl\} serverPagination=\{pagination\}/);
  assert.match(ui,/updateContext\(\{orderSheetId:'',orderVersionId:'',orderVersionOffset:''\}\)/);
- assert.match(ui,/Référence ou titre sur tout le registre autorisé/);
+ assert.match(ui,/legend=\{registerType\?copy\.fullSearch:copy\.localSearch\}/);
+ assert.match(readFileSync('src/components/p6/p6CommercialDocumentsCopy.ts','utf8'),/Référence ou titre sur tout le registre autorisé/);
 });
 
 test('opening and closing a sheet round-trips its ID without replacing the register context',()=>{

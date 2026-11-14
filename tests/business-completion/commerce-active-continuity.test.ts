@@ -37,7 +37,7 @@ test('returning from presales restores the same opportunity and only recognized 
 test('commercial documents reuse the canonical projected opportunity without another data read',()=>{
  const documents=read('src/components/p6/P6CommercialDocuments.tsx');
  assert.match(documents,/detailAvvHref=detail\?commerceAvvHref\(orgId,detail\.opportunity_id\):null/);
- assert.match(documents,/href=\{detailAvvHref\}[^>]*>Ouvrir le dossier AVV lié/);
+ assert.match(documents,/href=\{detailAvvHref\}[^>]*>\{copy\.openAvv\}/);
  assert.doesNotMatch(documents,/from\(['"](?:commercial_opportunities|project_projects)['"]\)/);
 });
 

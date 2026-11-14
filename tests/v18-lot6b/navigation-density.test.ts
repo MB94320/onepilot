@@ -7,10 +7,11 @@ import {commerceMetrics} from '../../src/lib/business/commerceMetrics.ts';
 import {renderTable} from '../golden-ui-convergence/render-data-table.ts';
 const read=(path:string)=>readFileSync(new URL('../../'+path,import.meta.url),'utf8');
 test('P6 row menus remain actionable above Golden drawers without changing legacy layering',()=>{const menu=read('src/components/ui/ActionMenu.tsx');assert.match(menu,/menuLayer = 400/);assert.match(menu,/zIndex: menuLayer/);assert.match(read('src/components/p6/P6Primitives.tsx'),/menuLayer=\{600\}/);});
-test('commercial status filters use French labels without translating stored values',()=>{
- for(const file of ['src/components/p6/P6CommercialDocuments.tsx','src/components/p6/P6OrderSheet.tsx']){
-  const source=read(file);assert.match(source,/semanticEntry\(value\)\?\.label\?\?value/);assert.match(source,/\(\{value,label:/);
- }
+test('commercial status filters localize presentation without translating stored values',()=>{
+ const register=read('src/components/p6/P6CommercialDocuments.tsx');
+ assert.match(register,/\(\{value,label:statusLabel\(value\)\}\)/);
+ const sheet=read('src/components/p6/P6OrderSheet.tsx');
+ assert.match(sheet,/\(\{value,label:copy\.statuses\[value\]\}\)/);
 });
 test('Commerce has six business destinations, not representations or analysis tabs',()=>{assert.deepEqual(BusinessLocalNavigation.commerce.map(row=>row.label),['Cockpit','Organisations & contacts','Opportunités & AVV','Offres & devis','Commandes & contrats','Prévisions']);});
 test('redirected canonical documents retain their local navigation and breadcrumb identity',()=>{

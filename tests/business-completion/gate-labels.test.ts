@@ -45,5 +45,6 @@ test('new UI contract is backend-gated and no longer promises a structured PTF e
  const workspace=read('src/components/p6/P6BusinessWorkspace.tsx');
  assert.match(workspace,/disabled=\{Boolean\(edit&&!m\?\.opportunityUpdateV2\)\}/);
  assert.match(workspace,/opportunityWorkflowPatch/);assert.match(workspace,/<P6OpportunityHistory/);
- assert.match(read('src/components/p6/P6CommercialDocuments.tsx'),/PTF structurée en onze chapitres n’est pas encore disponible/);
+ assert.match(read('src/components/p6/P6CommercialDocuments.tsx'),/ptfEnabled\?copy\.ptfEnabled:copy\.ptfDisabled/);
+ assert.match(read('src/components/p6/p6CommercialDocumentsCopy.ts'),/PTF structurée en onze chapitres n’est pas encore disponible/);
 });
