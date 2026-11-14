@@ -5,6 +5,7 @@ import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import type {QualityRecordTable} from '@/lib/business/qualityRecords';
 import {auditRecordHref} from '@/lib/projects/auditWorkspaceNavigation';
 import {qualityActionRiskSource} from '@/lib/projects/qualityRiskNavigation';
+import {qualityNcActionParent} from '@/lib/projects/qualityNcNavigation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 type Row=Record<string,unknown>;
 export function QualityRecordSourceLinks({orgId,projectId,table,row,risks,ncs,audits=[],onRecord}:{orgId:string;projectId:string;table:QualityRecordTable;row:Row;risks:Row[];ncs:Row[];audits?:{auditId:string;auditNumber:string;questionId:string;questionCode:string;ncId:string|null}[];onRecord:(table:QualityRecordTable,row:Row)=>void}){
@@ -12,9 +13,10 @@ export function QualityRecordSourceLinks({orgId,projectId,table,row,risks,ncs,au
  const type=String(row.source_entity_type??row.origin_type??''),sourceId=row.source_entity_id??row.origin_id;
  const actionHasRiskSource=table==='project_actions'&&(row.source_entity_type==='risk'||row.origin_type==='risk');
  const riskSource=actionHasRiskSource?qualityActionRiskSource(row,projectId,risks):type==='risk'?risks.find(r=>r.id===sourceId):undefined;
- const ncSource=type==='nonconformity'?ncs.find(r=>r.id===sourceId):undefined;
+ const actionHasNcSource=table==='project_actions'&&(row.source_entity_type==='nonconformity'||row.origin_type==='nonconformity');
+ const ncSource=actionHasNcSource?qualityNcActionParent(row,ncs,projectId):null;
  const riskSourceUnavailable=(actionHasRiskSource||type==='risk'&&Boolean(sourceId))&&!riskSource;
- const ncSourceUnavailable=type==='nonconformity'&&Boolean(sourceId)&&!ncSource;
+ const ncSourceUnavailable=actionHasNcSource&&!ncSource;
  const auditId=type==='audit_response'?row.origin_id:type==='audit'?sourceId:null;
  const related=table==='project_nonconformities'?audits.filter(a=>a.ncId===row.id):[];
  return <div className="flex flex-wrap gap-2">

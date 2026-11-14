@@ -23,7 +23,7 @@ export function resolveQualityNc<T extends Row>(selection:NcSelection,rows:reado
  return matches.length===1?matches[0]:null;
 }
 
-export function qualityNcActionParent<T extends Row>(action:Row,rows:readonly T[]) {
+export function qualityNcActionParent<T extends Row>(action:Row,rows:readonly T[],expectedProject?:string) {
  if(action.archived_at||!projectPlanningTaskId(action.id))return null;
  const project=projectPlanningTaskId(action.project_id);
  const sources=[
@@ -31,7 +31,8 @@ export function qualityNcActionParent<T extends Row>(action:Row,rows:readonly T[
   ...(action.origin_type==='nonconformity'?[projectPlanningTaskId(action.origin_id)]:[]),
  ];
  const [id]=sources;
- if(!id||sources.some(source=>source!==id)||!project||typeof action.organization_id!=='string')return null;
+ if(!id||sources.some(source=>source!==id)||!project||typeof action.organization_id!=='string'||!action.organization_id||
+    (expectedProject!==undefined&&projectPlanningTaskId(expectedProject)!==project))return null;
  return resolveQualityNc({ncRecord:id,ncProject:project,ncAction:''},rows,action.organization_id);
 }
 

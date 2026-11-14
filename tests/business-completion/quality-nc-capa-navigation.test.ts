@@ -39,6 +39,29 @@ test('NC and CAPA resolution rejects stale, foreign, archived, mismatched and du
  assert.equal(qualityNcActionParent(action,[source,{...source,id:other}]),source);
 });
 
+test('a standalone corrective action opens its unique canonical NC in the current project',()=>{
+ const legacy={id:actionId,organization_id:tenant,project_id:project,origin_type:'nonconformity',origin_id:nc};
+ for(const row of [action,{...legacy,source_entity_type:'audit',source_entity_id:other},legacy]){
+  assert.equal(qualityNcActionParent(row,[source,{...source,id:other}],project),source);
+ }
+ for(const invalid of [
+  {...action,origin_type:'nonconformity',origin_id:other},
+  {...action,origin_type:'nonconformity',origin_id:null},
+  {...action,organization_id:''},
+  {...action,project_id:other},
+  {...action,archived_at:'2026-11-09'},
+ ])assert.equal(qualityNcActionParent(invalid,[source],project),null);
+ for(const rows of [[source,source],[{...source,organization_id:'another-tenant'}],[{...source,project_id:other}],[{...source,archived_at:'2026-11-09'}],[]]){
+  assert.equal(qualityNcActionParent(action,rows,project),null);
+ }
+ assert.equal(qualityNcActionParent(action,[source],other),null);
+ const detail=readFileSync('src/components/quality/QualityRecordSourceLinks.tsx','utf8');
+ assert.match(detail,/ncSource=actionHasNcSource\?qualityNcActionParent\(row,ncs,projectId\):null/);
+ assert.match(detail,/ncSource&&<P6Button onClick=\{\(\)=>onRecord\('project_nonconformities',ncSource\)\}/);
+ assert.match(detail,/ncSourceUnavailable=actionHasNcSource&&!ncSource/);
+ assert.match(detail,/The source could not be confirmed in the current scope/);
+});
+
 test('Project CAPA opens as the only detail and its NC source returns to the same filtered parent',()=>{
  const filters=new URLSearchParams('view=quality&q=atlas&scopeStatus=open&scopeFrom=2026-11-01');
  const ncContext=new URLSearchParams(projectDetailQuery(filters,{qualityTable:'project_nonconformities',qualityRecord:nc}));
