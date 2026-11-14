@@ -8,6 +8,7 @@ const drawer = read("src/components/admin/AccessGrantOperatorDrawer.tsx");
 const cells = read("src/components/golden/GoldenCells.tsx");
 const settings = read("src/components/profile/UserSettingsPage.tsx");
 const profileApi = read("src/app/api/account/profile/route.ts");
+const profilePreferences = read("src/lib/profile/settingsPreferences.ts");
 
 test("variable access lists stay dense and keyboard-expandable", () => {
   assert.match(cells, /function CompactListCell/);
@@ -52,7 +53,9 @@ test("preferences persist regional formats and supported notification channels",
   for (const token of ["dateFormat", "numberFormat", "notificationsApp", "notificationsEmail"]) {
     assert.ok(settings.includes(token), `missing ${token}`);
   }
-  assert.match(profileApi, /allowedDateFormats/);
+  assert.match(profileApi, /parseSettingsPreferencesMutation\(body\)/);
+  assert.match(profilePreferences, /row\.dateFormat !== "dd\/MM\/yyyy"/);
+  assert.match(profilePreferences, /validTimezone\(timezone\)/);
   assert.match(profileApi, /INVALID_PREFERENCES/);
   assert.match(profileApi, /notifications_app/);
   assert.match(profileApi, /notifications_email/);

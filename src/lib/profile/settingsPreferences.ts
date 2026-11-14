@@ -40,6 +40,59 @@ export type SettingsPreferences = {
   theme: SettingsTheme;
 };
 
+export type SettingsPreferencesMutation = {
+  kind: "preferences";
+  language?: Exclude<SettingsLanguage, "es">;
+  timezone: string;
+  dateFormat: DateFormat;
+  numberFormat: NumberFormat;
+  notificationsApp: boolean;
+  notificationsEmail: boolean;
+};
+
+const settingsPreferenceKeys = new Set([
+  "kind", "language", "timezone", "dateFormat", "numberFormat", "notificationsApp", "notificationsEmail",
+]);
+
+/** Validate the organization preference form again at the self-scoped server boundary.
+ * A missing language preserves a legacy ES value; it never grants permission to set ES. */
+export function parseSettingsPreferencesMutation(body: unknown): SettingsPreferencesMutation {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw Error("VALIDATION_ERROR");
+  const row = body as Record<string, unknown>;
+  if (Object.keys(row).some((key) => !settingsPreferenceKeys.has(key))) throw Error("SELF_SCOPE_DENIED");
+  const timezone = typeof row.timezone === "string" ? row.timezone.trim() : "";
+  const language = row.language;
+  if (
+    row.kind !== "preferences" ||
+    (language !== undefined && language !== "fr-FR" && language !== "en-US") ||
+    !timezone || timezone.length > 80 || !validTimezone(timezone) ||
+    (row.dateFormat !== "dd/MM/yyyy" && row.dateFormat !== "MM/dd/yyyy" && row.dateFormat !== "yyyy-MM-dd") ||
+    (row.numberFormat !== "fr-FR" && row.numberFormat !== "en-US") ||
+    typeof row.notificationsApp !== "boolean" || typeof row.notificationsEmail !== "boolean"
+  ) throw Error("VALIDATION_ERROR");
+  return {
+    kind: "preferences",
+    ...(language ? { language: language as Exclude<SettingsLanguage, "es"> } : {}),
+    timezone,
+    dateFormat: row.dateFormat,
+    numberFormat: row.numberFormat,
+    notificationsApp: row.notificationsApp,
+    notificationsEmail: row.notificationsEmail,
+  };
+}
+
+export function settingsPreferencesMutationVerified(
+  metadata: Record<string, unknown> | null | undefined,
+  mutation: SettingsPreferencesMutation,
+) {
+  if (!metadata) return false;
+  return (mutation.language === undefined || metadata.language === mutation.language) &&
+    metadata.timezone === mutation.timezone && metadata.date_format === mutation.dateFormat &&
+    metadata.number_format === mutation.numberFormat &&
+    metadata.notifications_app === mutation.notificationsApp &&
+    metadata.notifications_email === mutation.notificationsEmail;
+}
+
 export function readSettingsPreferences(metadata: Record<string, unknown>, theme: string): SettingsPreferences {
   const language = typeof metadata.language === "string" ? metadata.language.toLowerCase().split("-")[0] : "";
   return {
