@@ -12,7 +12,7 @@ import {goldenInputClassName} from '@/components/golden/GoldenPage';
 import {isPlanningDate,planningMilestoneDraftIssue,planningMilestoneCreation,planningMilestoneReceipt,createPlanningRecord,PlanningRecordError,type PlanningMilestoneDraft} from '@/lib/projects/planningRecord';
 
 const blankMilestone={name:'',description:'',planned_date:'',forecast_date:'',owner_employee_id:'',critical:false} satisfies PlanningMilestoneDraft;
-type Attempt=Readonly<{record:ReturnType<typeof planningMilestoneCreation>;canRetry:boolean}>;
+type Attempt=Readonly<{record:ReturnType<typeof planningMilestoneCreation>;canRetry:boolean;code?:string}>;
 
 export function ProjectMilestoneCreateForm({organizationId,projectId,project,owners,canRead,canSave,onClose,onSaved}:{
  organizationId:string;projectId:string;project:{start_date?:unknown;end_date?:unknown};owners:{id:string;name:string}[];
@@ -24,7 +24,6 @@ export function ProjectMilestoneCreateForm({organizationId,projectId,project,own
  const [saving,setSaving]=useState(false);
  const [attempt,setAttempt]=useState<Attempt|null>(null);
  const [verificationError,setVerificationError]=useState(false);
- const reference=useRef('');
  const inFlight=useRef(false);
  const readAuthority=useRef(false);
  useEffect(()=>{readAuthority.current=canRead;return ()=>{readAuthority.current=false;};},[canRead,organizationId,projectId]);
@@ -45,10 +44,10 @@ export function ProjectMilestoneCreateForm({organizationId,projectId,project,own
  const cannotVerify=text('Création non confirmée. Vérifiez ce jalon avant toute nouvelle création.','Creation is unconfirmed. Check this milestone before creating another.');
  const change=(patch:Partial<PlanningMilestoneDraft>)=>setDraft(current=>({...current,...patch}));
 
- async function verify(record:Attempt['record']){
+ async function verify({record,code}:Attempt){
   const result=await createClient().from('project_milestones').select('*')
    .eq('id',record.recordId).eq('organization_id',organizationId).eq('project_id',projectId).is('archived_at',null).maybeSingle();
-  const row=result.error?null:planningMilestoneReceipt(organizationId,projectId,record,result.data);
+  const row=result.error?null:planningMilestoneReceipt(organizationId,projectId,record,result.data,code);
   if(!row||!readAuthority.current)return false;
   onSaved(row);
   onClose();
@@ -58,7 +57,7 @@ export function ProjectMilestoneCreateForm({organizationId,projectId,project,own
  async function verifyOnly(){
   if(!attempt||!canRead||inFlight.current)return;
   inFlight.current=true;setSaving(true);setVerificationError(false);
-  try{if(!(await verify(attempt.record)))setVerificationError(true);}
+  try{if(!(await verify(attempt)))setVerificationError(true);}
   catch{setVerificationError(true);}
   finally{inFlight.current=false;setSaving(false);}
  }
@@ -67,23 +66,18 @@ export function ProjectMilestoneCreateForm({organizationId,projectId,project,own
   if(disabledReason||!readAuthority.current||inFlight.current||attempt&&!attempt.canRetry)return;
   inFlight.current=true;setSaving(true);setVerificationError(false);
   try{
-   if(!reference.current){
-    const result=await createClient().rpc('next_project_code',{
-     target_organization_id:organizationId,target_year:new Date().getFullYear(),code_prefix:'J',
-    });
-    if(result.error||typeof result.data!=='string'||!result.data.trim())throw Error('PLANNING_REFERENCE_UNAVAILABLE');
-    reference.current=result.data;
-   }
-   const record=attempt?.record??planningMilestoneCreation(id,reference.current,draft);
-   let canRetry=false;
-   try{await createPlanningRecord(organizationId,projectId,record);}
-   catch(error){
-    if(error instanceof PlanningRecordError&&error.uncertain)canRetry=true;
+   const record=attempt?.record??planningMilestoneCreation(id,draft);
+   let nextAttempt:Attempt={record,canRetry:false};
+   try{
+    const receipt=await createPlanningRecord(organizationId,projectId,record);
+    nextAttempt={...nextAttempt,code:receipt.code};
+   }catch(error){
+    if(error instanceof PlanningRecordError&&error.uncertain)nextAttempt={record,canRetry:true};
     else if(!attempt)throw error;
    }
-   setAttempt({record,canRetry});
+   setAttempt(nextAttempt);
    let confirmed=false;
-   try{confirmed=await verify(record);}catch{confirmed=false;}
+   try{confirmed=await verify(nextAttempt);}catch{confirmed=false;}
    if(!confirmed)setVerificationError(true);
   }catch(error){
    const code=error instanceof PlanningRecordError?error.code:error instanceof Error?error.message:'';

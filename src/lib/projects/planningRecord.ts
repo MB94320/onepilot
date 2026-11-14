@@ -27,7 +27,9 @@ export function parsePlanningRecord(value:unknown){
  const patch=body.patch as Record<string,unknown>;
  const table=body.table as 'project_milestones'|'project_deliverables';
  const allowed=['code','name','description','planned_date','owner_employee_id',...(table==='project_milestones'?['forecast_date','milestone_type','critical']:['deliverable_type','acceptance_criteria','task_id','milestone_id'])];
- if(Object.keys(patch).some(key=>!allowed.includes(key))||!isPlanningDate(patch.planned_date)||typeof patch.code!=='string'||!patch.code.trim()||patch.code.length>100||typeof patch.name!=='string'||!patch.name.trim()||patch.name.length>300)throw Error('INVALID_PLANNING_RECORD');
+ const validCode=typeof patch.code==='string'&&Boolean(patch.code.trim())&&patch.code.length<=100;
+ const willAllocate=table==='project_milestones'&&!Object.hasOwn(patch,'code');
+ if(Object.keys(patch).some(key=>!allowed.includes(key))||!isPlanningDate(patch.planned_date)||(!validCode&&!willAllocate)||typeof patch.name!=='string'||!patch.name.trim()||patch.name.length>300)throw Error('INVALID_PLANNING_RECORD');
  if(patch.owner_employee_id!=null&&!uuid.test(String(patch.owner_employee_id)))throw Error('INVALID_PLANNING_OWNER');
  for(const key of ['task_id','milestone_id'])if(patch[key]!=null&&!uuid.test(String(patch[key])))throw Error('INVALID_PLANNING_REFERENCE');
  if(patch.forecast_date!=null&&!isPlanningDate(patch.forecast_date))throw Error('INVALID_PLANNING_DATE');
@@ -50,16 +52,21 @@ export function planningMilestoneDraftIssue(draft:PlanningMilestoneDraft,project
  if(draft.owner_employee_id&&owners.filter(owner=>owner.id===draft.owner_employee_id).length!==1)return 'PLANNING_OWNER_SCOPE_MISMATCH';
 }
 
-export function planningMilestoneCreation(recordId:string,code:string,draft:PlanningMilestoneDraft){
+export function isPlanningMilestoneCode(value:unknown):value is string{
+ return typeof value==='string'&&/^J-\d{4}-\d{4,}$/.test(value);
+}
+
+export function planningMilestoneCreation(recordId:string,draft:PlanningMilestoneDraft){
  return parsePlanningRecord({table:'project_milestones',recordId,patch:{
-  ...draft,code,name:draft.name.trim(),description:draft.description.trim()||null,
+  ...draft,name:draft.name.trim(),description:draft.description.trim()||null,
   owner_employee_id:draft.owner_employee_id||null,forecast_date:draft.forecast_date||null,milestone_type:'delivery',
  }});
 }
 
-export function planningMilestoneReceipt(organizationId:string,projectId:string,attempt:ReturnType<typeof planningMilestoneCreation>,row:Record<string,unknown>|null){
+export function planningMilestoneReceipt(organizationId:string,projectId:string,attempt:ReturnType<typeof planningMilestoneCreation>,row:Record<string,unknown>|null,expectedCode?:string){
  return row&&attempt.table==='project_milestones'&&row.id===attempt.recordId&&row.organization_id===organizationId&&
   row.project_id===projectId&&row.archived_at===null&&row.status==='planned'&&
+  isPlanningMilestoneCode(row.code)&&(!expectedCode||row.code===expectedCode)&&
   Object.entries(attempt.patch).every(([key,value])=>row[key]===value)?row:null;
 }
 
@@ -141,5 +148,9 @@ export async function createPlanningRecord(orgId:string,projectId:string,body:Re
  const data=result&&typeof result==='object'?result as Record<string,unknown>:{};
  if(!response.ok)throw new PlanningRecordError(typeof data.error==='string'?data.error:'PLANNING_CREATE_UNCONFIRMED',response.status===0||response.status===408||response.status>=500);
  if(data.ok!==true||data.recordId!==body.recordId)throw new PlanningRecordError('PLANNING_CREATE_UNCONFIRMED',true);
+ if(body.table==='project_milestones'&&!Object.hasOwn(body.patch,'code')){
+  if(!isPlanningMilestoneCode(data.code))throw new PlanningRecordError('PLANNING_CREATE_UNCONFIRMED',true);
+  return {recordId:body.recordId,code:data.code};
+ }
  return {recordId:body.recordId};
 }

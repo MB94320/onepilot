@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import ts from 'typescript';
 import * as contract from '../../src/lib/projects/projectMutationContract.ts';
-import {planningDateOutsideProject,parsePlanningRecord,planningMilestoneDraftIssue,planningMilestoneCreation,planningMilestoneReceipt,createPlanningRecord,PlanningRecordError,type PlanningMilestoneDraft} from '../../src/lib/projects/planningRecord.ts';
+import {planningDateOutsideProject,parsePlanningRecord,planningMilestoneDraftIssue,planningMilestoneCreation,planningMilestoneReceipt,isPlanningMilestoneCode,createPlanningRecord,PlanningRecordError,type PlanningMilestoneDraft} from '../../src/lib/projects/planningRecord.ts';
 import {isNewerPlanningVersion,planningMutationMatches,mutateProjectRecord,UnconfirmedPlanningMutation} from '../../src/lib/projects/projectMutations.ts';
 import {sameOriginBusinessRequest} from '../../src/lib/business/requestSecurity.ts';
 
@@ -147,12 +147,17 @@ test('Project 360 milestone creation bounds the draft and confirms only the exac
  assert.equal(planningMilestoneDraftIssue({...draft,planned_date:'2026-11-21'},window,[],true),'PLANNING_DATE_OUTSIDE_PROJECT');
  assert.equal(planningMilestoneDraftIssue({...draft,forecast_date:'2026-11-31'},window,[],true),'INVALID_PLANNING_DATE');
  assert.equal(planningMilestoneDraftIssue({...draft,owner_employee_id:tenant},window,[{id:tenant},{id:tenant}],true),'PLANNING_OWNER_SCOPE_MISMATCH');
- const command=planningMilestoneCreation(record,'J-2026-0012',draft);
- assert.deepEqual(command.patch,{...draft,name:'Release gate',owner_employee_id:null,milestone_type:'delivery',code:'J-2026-0012'});
- const stored={...command.patch,id:record,organization_id:tenant,project_id:project,status:'planned',archived_at:null};
+ const command=planningMilestoneCreation(record,draft);
+ const code='J-2026-0012';
+ assert.deepEqual(command.patch,{...draft,name:'Release gate',owner_employee_id:null,milestone_type:'delivery'});
+ assert.throws(()=>parsePlanningRecord({...command,patch:{...command.patch,code:null}}),{message:'INVALID_PLANNING_RECORD'});
+ assert.throws(()=>parsePlanningRecord({...command,table:'project_deliverables',patch:{name:draft.name,planned_date:draft.planned_date,acceptance_criteria:'Evidence'}}),{message:'INVALID_PLANNING_RECORD'});
+ const stored={...command.patch,id:record,code,organization_id:tenant,project_id:project,status:'planned',archived_at:null};
  assert.equal(planningMilestoneReceipt(tenant,project,command,stored),stored);
+ assert.equal(planningMilestoneReceipt(tenant,project,command,stored,code),stored);
+ assert.equal(planningMilestoneReceipt(tenant,project,command,{...stored,code:'J-2026-0013'},code),null);
  for(const row of [null,{...stored,id:tenant},{...stored,organization_id:project},{...stored,project_id:tenant},
-  {...stored,archived_at:'2026-11-14'},{...stored,planned_date:'2026-11-17'},{...stored,critical:false}]){
+  {...stored,archived_at:'2026-11-14'},{...stored,planned_date:'2026-11-17'},{...stored,critical:false},{...stored,code:'Other code'},{...stored,code:null}]){
   assert.equal(planningMilestoneReceipt(tenant,project,command,row),null);
  }
  const calls:{url:string;body:unknown}[]=[];
@@ -160,41 +165,64 @@ test('Project 360 milestone creation bounds the draft and confirms only the exac
  const request:typeof fetch=async(url,options)=>{
   calls.push({url:String(url),body:JSON.parse(String(options?.body))});
   if(shouldTimeout){shouldTimeout=false;throw Error('response lost');}
-  return Response.json({ok:true,recordId:record});
+  return Response.json({ok:true,recordId:record,code});
  };
  await assert.rejects(createPlanningRecord(tenant,project,command,request),error=>error instanceof PlanningRecordError&&error.uncertain);
- assert.deepEqual(await createPlanningRecord(tenant,project,command,request),{recordId:record});
+ assert.deepEqual(await createPlanningRecord(tenant,project,command,request),{recordId:record,code});
+ await assert.rejects(createPlanningRecord(tenant,project,command,async()=>Response.json({ok:true,recordId:record})),{code:'PLANNING_CREATE_UNCONFIRMED',uncertain:true});
  assert.deepEqual(calls[1],calls[0]);
  await assert.rejects(createPlanningRecord(tenant,project,command,async()=>new Response(null,{status:408})),error=>error instanceof PlanningRecordError&&error.uncertain);
 });
 
 test('the active planning POST reserves one stored identity and rejects Project violations before writing',async()=>{
  const draft:PlanningMilestoneDraft={name:'Release gate',description:'',owner_employee_id:'',planned_date:'2026-11-14',forecast_date:'',critical:false};
- const command=planningMilestoneCreation(record,'J-2026-0012',draft);
- const stored={...command.patch,id:record,organization_id:tenant,project_id:project,status:'planned',archived_at:null};
+ const command=planningMilestoneCreation(record,draft);
+ const code=`J-${new Date().getFullYear()}-0012`;
  const writes:unknown[]=[];
+ const steps:string[]=[];
  let live:Record<string,unknown>|null=null;
+ let archivedProject=false;
+ let badReference=false;
+ let wrongReceipt=false;
+ let lostInsertReply=false;
  class AuthorizationError extends Error{code='GRANT_DENIED';status=403;}
  const deps:Record<string,unknown>={
   'next/server':{NextResponse:Response},
-  '@/lib/projects/planningRecord':{parsePlanningRecord,planningDateOutsideProject},
+  '@/lib/projects/planningRecord':{parsePlanningRecord,planningDateOutsideProject,planningMilestoneReceipt,isPlanningMilestoneCode},
   '@/lib/business/requestSecurity':{sameOriginBusinessRequest},
   '@/lib/server/authorization/requireOrganizationAccess':{OrganizationAuthorizationError:AuthorizationError},
   '@/lib/server/authorization/projectEditAccess':{requireProjectEditAccess:async(org:string,id:string)=>{
+   steps.push('authority');
    if(org!=='asteria'||id!==project)throw new AuthorizationError();return {organizationId:tenant};
   }},
-  '@/lib/supabase/server':{createClient:async()=>({from(table:string){
+  '@/lib/supabase/server':{createClient:async()=>({
+  rpc(name:string,args:unknown){
+   steps.push('allocate');
+   assert.equal(name,'next_project_code');
+   assert.deepEqual(args,{target_organization_id:tenant,target_year:new Date().getFullYear(),code_prefix:'J'});
+   return {data:badReference?'Other code':code,error:null};
+  },
+  from(table:string){
    const scope:Record<string,unknown>={};
    const query={
     select(){return query;},eq(field:string,value:unknown){scope[field]=value;return query;},
     async maybeSingle(){
      assert.equal(scope.organization_id,tenant);
-     if(table==='project_projects'){assert.equal(scope.id,project);return {data:{...window,id:project},error:null};}
-     assert.equal(table,'project_milestones');assert.equal(scope.project_id,project);assert.equal(scope.id,record);
+     if(table==='project_projects'){
+      steps.push('project');assert.equal(scope.id,project);
+      return {data:{...window,id:project,archived_at:archivedProject?'2026-11-14':null},error:null};
+     }
+     if(table==='hr_employees'){
+      steps.push('owner');assert.equal(scope.id,tenant);assert.equal(scope.is_active,true);
+      return {data:null,error:null};
+     }
+     steps.push('existing');assert.equal(table,'project_milestones');assert.equal(scope.project_id,project);assert.equal(scope.id,record);
      return {data:live,error:null};
     },
-    insert(payload:Record<string,unknown>){writes.push(payload);live=stored;return query;},
-    async single(){return {data:{id:record},error:null};},
+    insert(payload:Record<string,unknown>){steps.push('insert');writes.push(payload);live={...payload,archived_at:null};return query;},
+    async single(){return lostInsertReply
+     ?{data:null,error:{code:''},status:0}
+     :{data:{id:record,code:wrongReceipt?'J-2026-9999':live?.code},error:null};},
    };
    return query;
   }})},
@@ -207,12 +235,61 @@ test('the active planning POST reserves one stored identity and rejects Project 
  }),{params:Promise.resolve({orgId,id:project})});
  assert.equal((await run(command,'outside')).status,403);
  assert.equal((await run({...command,patch:{...command.patch,planned_date:'2026-11-21'}})).status,400);
+ assert.equal((await run({...command,patch:{...command.patch,owner_employee_id:tenant}})).status,400);
+ archivedProject=true;
+ assert.equal((await run(command)).status,404);
+ archivedProject=false;
+ live={...command.patch,id:record,code,organization_id:tenant,project_id:project,status:'planned',archived_at:'2026-11-14'};
+ assert.equal((await run(command)).status,409);
+ assert.ok(!steps.includes('allocate'));
  assert.equal(writes.length,0);
- assert.equal((await run(command)).status,200);
- assert.deepEqual(writes,[{...command.patch,id:record,organization_id:tenant,project_id:project,status:'planned'}]);
- assert.equal((await run(command)).status,200);
+ live=null;
+ badReference=true;
+ const noCode=await run(command);
+ assert.equal(noCode.status,503);
+ assert.deepEqual(await noCode.json(),{error:'PLANNING_REFERENCE_UNAVAILABLE'});
+ assert.equal(writes.length,0);
+ badReference=false;
+ steps.length=0;
+ const loseAck:typeof fetch=async(_url,options)=>{
+  const response=await run(JSON.parse(String(options?.body)));
+  assert.deepEqual(await response.json(),{ok:true,recordId:record,code});
+  throw Error('response lost after persistence');
+ };
+ await assert.rejects(createPlanningRecord('asteria',project,command,loseAck),{code:'PLANNING_CREATE_UNCONFIRMED',uncertain:true});
+ assert.deepEqual(steps,['authority','project','existing','allocate','insert']);
+ assert.deepEqual(writes,[{...command.patch,id:record,code,organization_id:tenant,project_id:project,status:'planned'}]);
+ assert.equal(planningMilestoneReceipt(tenant,project,command,live),live);
+ const replay=await run(command);
+ assert.equal(replay.status,200);
+ assert.deepEqual(await replay.json(),{ok:true,recordId:record,code});
  assert.equal((await run({...command,patch:{...command.patch,name:'Changed'}})).status,409);
+ assert.equal(steps.filter(step=>step==='allocate').length,1);
  assert.equal(writes.length,1);
+ live=null;
+ const supplied={...command,patch:{...command.patch,code:'LEGACY-J-12'}};
+ const legacy=await run(supplied);
+ assert.deepEqual(await legacy.json(),{ok:true,recordId:record});
+ assert.equal(writes.length,2);
+ assert.equal(live?.['code'],'LEGACY-J-12');
+ assert.equal(steps.filter(step=>step==='allocate').length,1);
+ live=null;
+ wrongReceipt=true;
+ const uncertain=await run(command);
+ assert.equal(uncertain.status,503);
+ assert.deepEqual(await uncertain.json(),{error:'PLANNING_CREATE_UNCONFIRMED'});
+ assert.deepEqual(await (await run(command)).json(),{ok:true,recordId:record,code});
+ assert.equal(writes.length,3);
+ assert.equal(steps.filter(step=>step==='allocate').length,2);
+ live=null;
+ wrongReceipt=false;
+ lostInsertReply=true;
+ const backendUncertain=await run(command);
+ assert.equal(backendUncertain.status,503);
+ assert.deepEqual(await backendUncertain.json(),{error:'PLANNING_CREATE_UNCONFIRMED'});
+ assert.deepEqual(await (await run(command)).json(),{ok:true,recordId:record,code});
+ assert.equal(writes.length,4);
+ assert.equal(steps.filter(step=>step==='allocate').length,3);
 });
 
 test('the active Planning route mounts scoped milestone creation, opens its readback and preserves the current filters by default',()=>{
@@ -226,8 +303,9 @@ test('the active Planning route mounts scoped milestone creation, opens its read
  assert.match(detail,/if\(matchesScope\(stored\)\)[^\n]+planningMilestone:String\(stored.id\)/);
  assert.match(detail,/Clear filters and open this milestone/);
  assert.match(form,/inFlight.current=true;setSaving\(true\)/);
- assert.match(form,/rpc\('next_project_code'/);
- assert.match(form,/attempt\?\.record\?\?planningMilestoneCreation\(id,reference.current,draft\)/);
+ assert.doesNotMatch(form,/rpc\('next_project_code'/);
+ assert.match(form,/attempt\?\.record\?\?planningMilestoneCreation\(id,draft\)/);
+ assert.match(form,/planningMilestoneReceipt\(organizationId,projectId,record,result.data,code\)/);
  assert.match(form,/disabled=\{saving\|\|Boolean\(attempt\)\}/);
  assert.match(form,/\.eq\('id',record\.recordId\)\.eq\('organization_id',organizationId\)\.eq\('project_id',projectId\)\.is\('archived_at',null\)/);
  assert.match(form,/if\(!row\|\|!readAuthority\.current\)return false/);

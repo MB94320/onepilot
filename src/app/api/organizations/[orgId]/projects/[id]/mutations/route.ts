@@ -13,7 +13,7 @@ import { requireProjectEditAccess } from "@/lib/server/authorization/projectEdit
 import { PILOT_ROUTE_POLICIES } from "@/lib/server/authorization/pilotRoutes";
 import { createClient } from "@/lib/supabase/server";
 import {convertedProjectLockedFields} from "@/lib/projects/portfolioEditPatch";
-import {parsePlanningRecord,planningDateOutsideProject} from "@/lib/projects/planningRecord";
+import {isPlanningMilestoneCode,parsePlanningRecord,planningDateOutsideProject,planningMilestoneReceipt} from "@/lib/projects/planningRecord";
 import {introducesTaskDependencyCycle,validTaskDependencies,taskDependencyBaseline} from '@/lib/projects/taskDependencies';
 import {sameOriginBusinessRequest} from "@/lib/business/requestSecurity";
 import {readProjectPlanningCollection} from "@/lib/projects/projectCriticalPath";
@@ -33,23 +33,46 @@ export async function POST(request:Request,{params}:{params:Promise<{orgId:strin
   if(Number(request.headers.get('content-length')??0)>30000)return responseError('INVALID_PLANNING_RECORD',400);
   const input=parsePlanningRecord(await request.json());const {orgId,id}=await params;
   const access=await requireProjectEditAccess(orgId,id);const db=await createClient();
-  const project=await db.from('project_projects').select('id,start_date,end_date').eq('id',id).eq('organization_id',access.organizationId).maybeSingle();
-  if(project.error||!project.data)return responseError('PROJECT_NOT_FOUND',404);
+  const allocateMilestoneCode=input.table==='project_milestones'&&!Object.hasOwn(input.patch,'code');
+  const project=await db.from('project_projects').select('id,start_date,end_date,archived_at').eq('id',id).eq('organization_id',access.organizationId).maybeSingle();
+  if(project.error||!project.data||allocateMilestoneCode&&project.data.archived_at!=null)return responseError('PROJECT_NOT_FOUND',404);
   if(planningDateOutsideProject(String(input.patch.planned_date),project.data))return responseError('PLANNING_DATE_OUTSIDE_PROJECT',400);
   if(input.patch.owner_employee_id){const owner=await db.from('hr_employees').select('id').eq('id',String(input.patch.owner_employee_id)).eq('organization_id',access.organizationId).eq('is_active',true).maybeSingle();if(owner.error||!owner.data)return responseError('PLANNING_OWNER_SCOPE_MISMATCH',400);}
   for(const [field,tableName] of [['task_id','project_tasks'],['milestone_id','project_milestones']] as const){if(input.patch[field]){const linked=await db.from(tableName).select('id').eq('id',String(input.patch[field])).eq('organization_id',access.organizationId).eq('project_id',id).is('archived_at',null).maybeSingle();if(linked.error||!linked.data)return responseError('PLANNING_REFERENCE_SCOPE_MISMATCH',400);}}
   const table=db.from(input.table as never) as DynamicQuery;
-  const existing=await table.select('*').eq('id',input.recordId).eq('organization_id',access.organizationId).eq('project_id',id).maybeSingle();
+  const readExisting=()=>table.select('*').eq('id',input.recordId).eq('organization_id',access.organizationId).eq('project_id',id).maybeSingle();
+  const success=(recordId:string,code?:string)=>NextResponse.json({ok:true,recordId,...(code?{code}:{})},{headers:{'Cache-Control':'private, no-store'}});
+  const verifyReplay=(row:Record<string,unknown>)=>{
+   if(allocateMilestoneCode){
+    return planningMilestoneReceipt(access.organizationId,id,input,row)&&isPlanningMilestoneCode(row.code)
+     ?success(input.recordId,row.code):responseError('PLANNING_IDEMPOTENCY_CONFLICT',409);
+   }
+   return Object.entries(input.patch).every(([key,value])=>row[key]===value)
+    ?success(input.recordId):responseError('PLANNING_IDEMPOTENCY_CONFLICT',409);
+  };
+  const existing=await readExisting();
   if(existing.error)return responseError('PLANNING_LOOKUP_FAILED',503);
-  if(existing.data){if(Object.entries(input.patch).every(([key,value])=>existing.data[key]===value))return NextResponse.json({ok:true,recordId:input.recordId},{headers:{'Cache-Control':'private, no-store'}});return responseError('PLANNING_IDEMPOTENCY_CONFLICT',409);}
-  const result=await table.insert({...input.patch,id:input.recordId,organization_id:access.organizationId,project_id:id,status:'planned'}).select('id').single();
+  if(existing.data)return verifyReplay(existing.data);
+  let code: string|undefined;
+  if(allocateMilestoneCode){
+   const year=new Date().getFullYear();
+   const reserved=await db.rpc('next_project_code',{target_organization_id:access.organizationId,target_year:year,code_prefix:'J'});
+   if(reserved.error||!isPlanningMilestoneCode(reserved.data)||!reserved.data.startsWith(`J-${year}-`))return responseError('PLANNING_REFERENCE_UNAVAILABLE',503);
+   code=reserved.data;
+  }
+  const result=await table.insert({...input.patch,...(code?{code}:{}),id:input.recordId,organization_id:access.organizationId,project_id:id,status:'planned'}).select(code?'id,code':'id').single();
   if(result.error?.code==='23505'){
-   const retry=await table.select('*').eq('id',input.recordId).eq('organization_id',access.organizationId).eq('project_id',id).maybeSingle();
-   if(!retry.error&&retry.data&&Object.entries(input.patch).every(([key,value])=>retry.data[key]===value))return NextResponse.json({ok:true,recordId:input.recordId},{headers:{'Cache-Control':'private, no-store'}});
+   const retry=await readExisting();
+   if(retry.error&&allocateMilestoneCode)return responseError('PLANNING_LOOKUP_FAILED',503);
+   if(!retry.error&&retry.data)return verifyReplay(retry.data);
    return responseError('PLANNING_IDEMPOTENCY_CONFLICT',409);
   }
-  if(result.error)return responseError('PLANNING_CREATE_DENIED',403);
-  return NextResponse.json({ok:true,recordId:result.data.id},{headers:{'Cache-Control':'private, no-store'}});
+  if(result.error){
+   if(code&&(result.status===0||result.status>=500))return responseError('PLANNING_CREATE_UNCONFIRMED',503);
+   return responseError('PLANNING_CREATE_DENIED',403);
+  }
+  if(code&&(result.data?.id!==input.recordId||result.data.code!==code))return responseError('PLANNING_CREATE_UNCONFIRMED',503);
+  return success(result.data.id,code);
  }catch(error){if(error instanceof OrganizationAuthorizationError)return responseError(error.code,error.status);return responseError(error instanceof Error&&/^(INVALID_PLANNING_|ACCEPTANCE_CRITERIA_REQUIRED)/.test(error.message)?error.message:'PLANNING_CREATE_DENIED',400);}
 }
 
