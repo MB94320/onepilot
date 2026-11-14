@@ -8,6 +8,7 @@ export const pulseWorkspaceDefaults = {
   assistant_project_origin: '', assistant_project_view: '', assistant_search_document: '', assistant_search_version: '',
   assistant_resource_origin: '', assistant_resource_from: '', assistant_resource_to: '', assistant_resource_section: '',
   assistant_commerce_read: '', assistant_commerce_opportunity: '', assistant_audit_read: '',
+  assistant_audit_search: '', assistant_audit_page: '',
 };
 
 export type PulseDocumentSourceState='ready'|'loading'|'unavailable'|'forbidden'|'ambiguous';

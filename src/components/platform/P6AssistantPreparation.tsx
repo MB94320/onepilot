@@ -10,7 +10,7 @@ import {assistantSelection} from "@/lib/business/assistantTopics";
 import {pulseCommerceOpportunitySelection,pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from "@/lib/business/assistantCommerceSource";
 import {readPulseQualitySource} from '@/lib/business/assistantQualitySource';
 import {readPulseCollectionSource} from '@/lib/business/assistantFinanceCollections';
-import {pulseAuditRead,pulseAuditReadFailure,pulseAuditSource} from "@/lib/business/assistantAuditSource";
+import {pulseAuditPage,pulseAuditRead,pulseAuditReadFailure,pulseAuditSearchLimit,pulseAuditSource} from "@/lib/business/assistantAuditSource";
 import {ambiguousPulseParameters,pulseDocumentSourceState,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseRequestedDocumentRead,pulseResourceReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
@@ -73,14 +73,20 @@ const auditSourceCopy={
   auth:'Reconnectez-vous pour lire les audits.',forbidden:'La lecture de ce registre d’audit n’est pas autorisée.',
   unavailable:'Le registre des audits est indisponible dans ce périmètre.',empty:'Aucun audit accessible dans le registre.',
   count:(shown:string,total:string)=>`${shown} audit(s) affiché(s) sur ${total} accessible(s).`,
-  description:'Aperçu des premiers résultats du registre. Ouvrez la fiche d’audit pour consulter ses faits, procédures et preuves.',
+  description:'Recherchez par référence, titre ou projet. Ouvrez la fiche d’audit pour consulter les constats, procédures et preuves.',
+  search:'Rechercher dans le registre des audits',clear:'Effacer la recherche',noMatches:'Aucun audit accessible ne correspond à cette recherche.',
+  invalidSearch:'La recherche est invalide. Effacez-la pour retrouver les audits accessibles.',
+  filtered:(total:string,count:string)=>`${total} audit(s) accessible(s), ${count} résultat(s) pour la recherche.`,
  },
  EN:{
   title:'Audit review sources',show:'Read authorized audits',hide:'Collapse audit sources',loading:'Reading the audit register…',
   auth:'Sign in again to read audits.',forbidden:'You do not have permission to read this audit register.',
   unavailable:'The audit register is unavailable in this scope.',empty:'No accessible audit in the register.',
   count:(shown:string,total:string)=>`${shown} of ${total} accessible audit records displayed.`,
-  description:'Preview of the first register results. Open an audit record to review its findings, procedures and evidence.',
+  description:'Search by reference, title or project. Open an audit record to review its findings, procedures and evidence.',
+  search:'Search the audit register',clear:'Clear search',noMatches:'No accessible audit matches this search.',
+  invalidSearch:'The search is invalid. Clear it to see the accessible audits.',
+  filtered:(total:string,count:string)=>`${total} accessible audit records, ${count} search results.`,
  },
 } as const;
 
@@ -386,7 +392,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
       return source;
     },
   });
-  const auditSource=audit.isSuccess&&!audit.isFetching&&!audit.isPlaceholderData?audit.data:null;
+  const auditSource=auditOpen&&audit.isSuccess&&!audit.isFetching&&!audit.isPlaceholderData?audit.data:null;
+  const auditPage=auditSource?pulseAuditPage(auditSource,workspace.assistant_audit_search,workspace.assistant_audit_page):null;
   const auditError=audit.error?.message==='AUDIT_AUTH'?auditCopy.auth
     :audit.error?.message==='AUDIT_FORBIDDEN'?auditCopy.forbidden:auditCopy.unavailable;
   return (
@@ -408,7 +415,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_search_document:'',assistant_search_version:'',assistant_project_read:'',assistant_commerce_read:'',assistant_commerce_opportunity:'',assistant_audit_read:''});setProjectDraft(null);setQuestionDraft(null);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_search_document:'',assistant_search_version:'',assistant_project_read:'',assistant_commerce_read:'',assistant_commerce_opportunity:'',assistant_audit_read:'',assistant_audit_search:'',assistant_audit_page:''});setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -579,13 +586,24 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         {auditOpen&&(audit.isFetching||audit.isPending?<p role="status" className="text-sm">{auditCopy.loading}</p>
           :audit.isError?<P6CoverageNotice title={auditCopy.title} tone="warning"
             action={<P6Button variant="ghost" onClick={()=>void audit.refetch()}>{copy.retry}</P6Button>}>{auditError}</P6CoverageNotice>
-          :auditSource&&<div className="space-y-2 text-sm">
-            <p role="status">{auditSource.count===0?auditCopy.empty:auditCopy.count(formatP6Number(auditSource.entries.length,{locale}),formatP6Number(auditSource.count,{locale}))}</p>
-            {auditSource.entries.length>0&&<ul className="space-y-2">{auditSource.entries.map(entry=><li key={entry.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          :auditSource&&auditPage&&<div className="space-y-2 text-sm">
+            {auditSource.count>0&&<div className="flex flex-wrap items-end gap-2">
+              <label className="block min-w-0 grow">{auditCopy.search}
+                <input type="search" className={goldenInputClassName+' mt-1 w-full'} value={workspace.assistant_audit_search} maxLength={pulseAuditSearchLimit}
+                  onChange={event=>updateWorkspace({assistant_audit_search:event.target.value,assistant_audit_page:''})}/>
+              </label>
+              {workspace.assistant_audit_search&&<P6Button onClick={()=>updateWorkspace({assistant_audit_search:'',assistant_audit_page:''})}>{auditCopy.clear}</P6Button>}
+            </div>}
+            <p role="status">{auditSource.count===0?auditCopy.empty:auditPage.invalidSearch?auditCopy.invalidSearch:auditPage.count===0?auditCopy.noMatches:
+              workspace.assistant_audit_search.trim()?auditCopy.filtered(formatP6Number(auditSource.count,{locale}),formatP6Number(auditPage.count,{locale})):
+                auditCopy.count(formatP6Number(auditPage.entries.length,{locale}),formatP6Number(auditSource.count,{locale}))}</p>
+            {auditPage.entries.length>0&&<ul className="space-y-2">{auditPage.entries.map(entry=><li key={entry.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full whitespace-normal text-left [overflow-wrap:anywhere]'} href={entry.href}>
                 {[entry.number,entry.title].filter(Boolean).join(' · ')||copy.notAvailable}</Link>
               <span className="[overflow-wrap:anywhere]">{[entry.projectCode,entry.projectName,formatP6Date(entry.date,{locale})].filter(Boolean).join(' · ')}</span>
             </li>)}</ul>}
+            <P6Pagination count={auditPage.count} page={auditPage.page} pages={auditPage.pages}
+              onPage={page=>updateWorkspace({assistant_audit_page:page===0?'':String(page+1)})}/>
           </div>)}
       </section>}
       {canReadDocuments&&intent?.read==='catalogue'&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.searchResults}>

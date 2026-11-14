@@ -1,8 +1,10 @@
 import {auditProjectId,auditRecordHref} from '../projects/auditWorkspaceNavigation.ts';
+import {normalizeSearch} from '../p6-ui/search.ts';
 import {dateDay} from './calendar.ts';
 
 type AuditItem={id:string;number:string;title:string;projectCode:string;projectName:string;date:string|null;href:string};
-const excerptLimit=6;
+const pageSize=6;
+export const pulseAuditSearchLimit=120;
 
 function record(value:unknown):value is Record<string,unknown>{
  return Boolean(value&&typeof value==='object'&&!Array.isArray(value));
@@ -43,5 +45,16 @@ export function pulseAuditSource(value:unknown,organizationId:string,orgId:strin
   entries.push({id,number:audit.number,title:audit.title,projectCode:project.code,projectName:project.name,
    date:auditDay(audit.date),href:auditRecordHref(orgId,id,undefined,undefined,projectId)});
  }
- return {count:entries.length,entries:entries.slice(0,excerptLimit)};
+ return {count:entries.length,entries};
+}
+
+export function pulseAuditPage(source:NonNullable<ReturnType<typeof pulseAuditSource>>,search:string,requestedPage:string){
+ const invalidSearch=search.length>pulseAuditSearchLimit||/[\u0000-\u001f]/.test(search);
+ const term=normalizeSearch(search);
+ const rows=invalidSearch?[]:source.entries.filter(entry=>!term||[entry.number,entry.title,entry.projectCode,entry.projectName]
+  .some(field=>normalizeSearch(field).includes(term)));
+ const pages=Math.max(1,Math.ceil(rows.length/pageSize));
+ const requested=/^[1-9]\d{0,5}$/.test(requestedPage)?Number(requestedPage)-1:0;
+ const page=Math.min(requested,pages-1);
+ return {entries:rows.slice(page*pageSize,(page+1)*pageSize),count:rows.length,page,pages,invalidSearch};
 }
