@@ -20,6 +20,7 @@ import OnepilotPdfButton from "@/components/projects/OnepilotPdfButton";
 import * as XLSX from "xlsx";
 import { goldenExcelButtonClassName } from "@/components/golden/GoldenPage";
 import {escapeP6CsvValue as escapeCsvValue} from '@/lib/p6-ui/csvExport';
+import {p6WorksheetRows} from '@/lib/p6-ui/exportDisplay';
 import {getP6AnalyticsCopy, p6ExportFailure, p6ExportRows} from '@/lib/p6-ui/analyticsCopy';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 
@@ -189,34 +190,6 @@ export default function DataExportMenu<T>({
     };
   }, []);
 
-  function buildRows() {
-    return data.map((row) => {
-      const exportRow: Record<
-        string,
-        | string
-        | number
-        | boolean
-        | null
-      > = {};
-
-      columns.forEach(
-        (column) => {
-          const value =
-            column.value(row);
-
-          exportRow[
-            column.label
-          ] =
-            value === undefined
-              ? null
-              : value;
-        },
-      );
-
-      return exportRow;
-    });
-  }
-
   async function exportExcel() {
     try {
       setFailure(null);
@@ -224,13 +197,8 @@ export default function DataExportMenu<T>({
       setIsOpen(false);
       await authorizeP6Export(exportPolicy);
 
-      const rows =
-        buildRows();
-
-      const worksheet =
-        XLSX.utils.json_to_sheet(
-          rows,
-        );
+      const {values,widths}=p6WorksheetRows(data,columns);
+      const worksheet=XLSX.utils.aoa_to_sheet(values);
 
       const workbook =
         XLSX.utils.book_new();
@@ -240,7 +208,7 @@ export default function DataExportMenu<T>({
           .trim()
           .replace(/[\\/?*\[\]:]/g, "-")
           .slice(0, 31) ||
-        "Données";
+        copy.data;
 
       XLSX.utils.book_append_sheet(
         workbook,
@@ -248,48 +216,7 @@ export default function DataExportMenu<T>({
         safeSheetName,
       );
 
-      const columnWidths =
-        columns.map(
-          (column) => {
-            const longestValue =
-              Math.max(
-                column.label
-                  .length,
-
-                ...data.map(
-                  (row) => {
-                    const value =
-                      column.value(
-                        row,
-                      );
-
-                    return value ===
-                      null ||
-                      value ===
-                        undefined
-                      ? 0
-                      : String(
-                          value,
-                        ).length;
-                  },
-                ),
-              );
-
-            return {
-              wch: Math.min(
-                Math.max(
-                  longestValue +
-                    2,
-                  12,
-                ),
-                45,
-              ),
-            };
-          },
-        );
-
-      worksheet["!cols"] =
-        columnWidths;
+      worksheet["!cols"]=widths;
 
       worksheet[
         "!autofilter"

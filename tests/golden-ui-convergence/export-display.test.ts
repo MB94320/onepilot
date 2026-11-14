@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {p6ExportDisplayValue} from '../../src/lib/p6-ui/exportDisplay.ts';
+import * as XLSX from "xlsx";
+import {p6ExportDisplayValue,p6WorksheetRows} from '../../src/lib/p6-ui/exportDisplay.ts';
 import {p6ChartMotion} from '../../src/lib/p6-ui/chartStyle.ts';
 import {p6ExportFailure,p6ExportRows} from '../../src/lib/p6-ui/analyticsCopy.ts';
 import {exportDeniedMessage} from '../../src/lib/p6-ui/exportAuthorization.ts';
@@ -27,4 +28,29 @@ test('user exports use declared taxonomy labels, preserving zero and unmapped va
 });
 test('quantitative charts have one stable reduced-motion policy',()=>{
   assert.equal(p6ChartMotion.isAnimationActive,false);
+});
+
+test('XLSX round-trip preserves duplicate localized headings and every declared column',()=>{
+ const rows=[{invoiced:0,collected:-12.5,confirmed:false,notes:'=Example',unused:'private'}];
+ const columns=[
+  {label:'EUR',value:(row:typeof rows[number])=>row.invoiced},
+  {label:'EUR',value:(row:typeof rows[number])=>row.collected},
+  {label:'Vérifié',value:(row:typeof rows[number])=>row.confirmed},
+  {label:'Note',value:(row:typeof rows[number])=>row.notes},
+  {label:'Absent',value:()=>undefined},
+ ];
+ const {values,widths}=p6WorksheetRows(rows,columns);
+ const sheet=XLSX.utils.aoa_to_sheet(values);
+ sheet['!cols']=widths;
+ const workbook=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(workbook,sheet,'Écritures');
+ const output=XLSX.read(XLSX.write(workbook,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});
+ const restored=output.Sheets['Écritures'];
+ assert.deepEqual(XLSX.utils.sheet_to_json(restored,{header:1,defval:null}),[
+  ['EUR','EUR','Vérifié','Note','Absent'],
+  [0,-12.5,false,'=Example',null],
+ ]);
+ assert.equal(restored.D2.t,'s');
+ assert.equal(restored.D2.f,undefined);
+ assert.equal(widths.length,columns.length);
 });

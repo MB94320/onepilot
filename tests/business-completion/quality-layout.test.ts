@@ -1,3 +1,4 @@
+import {p6WorksheetRows} from '../../src/lib/p6-ui/exportDisplay.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -72,7 +73,7 @@ test('disabled shared export explains empty data independently from capability d
   };
   let language='FR';
   const dependencies={'@/components/p6/P6ExportPolicy':{useP6ExportPolicy:()=>null},'@/lib/p6-ui/exportAuthorization':{authorizeP6Export},
-    '@/components/golden/GoldenPage':{},'@/lib/p6-ui/csvExport':{escapeP6CsvValue},'@/lib/p6-ui/analyticsCopy':analyticsCopy,
+    '@/components/golden/GoldenPage':{},'@/lib/p6-ui/csvExport':{escapeP6CsvValue},'@/lib/p6-ui/analyticsCopy':analyticsCopy,'@/lib/p6-ui/exportDisplay':{p6WorksheetRows},
     '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language}};
   const pdf=load('src/components/projects/OnepilotPdfButton.tsx',dependencies);
   const Menu=load('src/components/ui/DataExportMenu.tsx',{...dependencies,'@/components/projects/OnepilotPdfButton':{default:pdf,__esModule:true}});
