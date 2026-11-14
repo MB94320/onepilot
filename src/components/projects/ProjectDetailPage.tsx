@@ -29,7 +29,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { financePeriodActualCost, financePeriodSourceHref, financeProjectHref, summarizeFinancePeriods } from "@/lib/business/financePeriods";
-import {projectAuditResponseHref} from '@/lib/projects/auditWorkspaceNavigation';
+import {projectAuditRegisterHref,projectAuditResponseHref} from '@/lib/projects/auditWorkspaceNavigation';
 import { projectDocumentCatalogueHref } from "@/lib/business/documentContextLinks";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
@@ -1048,8 +1048,10 @@ export default function ProjectDetailPage({
     && allowedModules.includes("projects") && allowedModules.includes("finance")
     ? financeProjectHref(orgId,id) : null;
   const canReadProjectAudit = active?.id === data.organization.id
+    && Boolean(active&&(active.id===orgId||active.slug===orgId))
     && allowedModules.includes('projects') && allowedModules.includes('quality');
-  const canReadPlanningDeliverables=canReadProjectAudit&&Boolean(active&&(active.id===orgId||active.slug===orgId));
+  const canReadPlanningDeliverables=canReadProjectAudit;
+  const auditRegisterHref=canReadProjectAudit?projectAuditRegisterHref(orgId,project.id,{view:tab,search:searchParams}):null;
   const staffingNeedsHref = active?.id === data.organization.id
     && allowedModules.includes("projects") && allowedModules.includes("resources")
     ? projectStaffingHref(orgId,id,"needs") : null;
@@ -1722,9 +1724,11 @@ export default function ProjectDetailPage({
               [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/risks`, "Risques", AlertTriangle],
               [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/deliverables`, "Livrables", FileCheck2],
               [`/${encodeURIComponent(orgId)}/qualite/non-conformite?projectId=${encodeURIComponent(id)}&view=pilotage`, "NC", ShieldAlert],
-              [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/quality`, "Audit", ClipboardCheck],
               [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/objectives`, "Objectifs", Target],
             ].map(([href, label, Icon]) => { const ShortcutIcon = Icon as LucideIcon; return <button key={String(label)} type="button" onClick={() => router.push(String(href))} className={goldenSecondaryButtonClassName}><ShortcutIcon className="h-4 w-4" />{String(label)}</button>; })}
+            {auditRegisterHref&&<Link className={goldenSecondaryButtonClassName} href={auditRegisterHref} prefetch={false}>
+              <ClipboardCheck className="h-4 w-4" aria-hidden />{english?'Project audit register':'Registre des audits du projet'}
+            </Link>}
             {resourceProjectionHref&&<Link className={goldenSecondaryButtonClassName} href={resourceProjectionHref} prefetch={false}>
               <Users className="h-4 w-4" aria-hidden />{english?'Project resources':'Ressources du projet'}
             </Link>}

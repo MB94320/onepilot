@@ -33,10 +33,14 @@ function projectPlanningReturnQuery(search:SearchContext,view?:ProjectTaskView){
  return query;
 }
 
+export function projectDetailReturnScope(search:SearchContext,view:ProjectDetailView){
+ return projectPlanningReturnQuery(search,view==='planning'||view==='architecture'?view:undefined);
+}
+
 export function projectResourceProjectionHref(orgId:string,projectId:string,view:ProjectDetailView,search:SearchContext){
  const project=projectPlanningTaskId(projectId);
  if(!orgId||!project)return null;
- const scope=projectPlanningReturnQuery(search,view==='planning'||view==='architecture'?view:undefined);
+ const scope=projectDetailReturnScope(search,view);
  scope.set('returnView',view);
  return `/${encodeURIComponent(orgId)}/projects/${project}/ressources?${scope}`;
 }
@@ -46,7 +50,7 @@ export function projectResourceProjectionReturnHref(orgId:string,projectId:strin
  if(!orgId||!project)return null;
  const origin=singleTaskSourceValue(search,'returnView');
  const view=projectDetailViews.find(candidate=>candidate===origin);
- const scope=view?projectPlanningReturnQuery(search,view==='planning'||view==='architecture'?view:undefined):new URLSearchParams();
+ const scope=view?projectDetailReturnScope(search,view):new URLSearchParams();
  scope.set('view',view??'team');
  return `/${encodeURIComponent(orgId)}/projects/${project}?${scope}`;
 }

@@ -1,8 +1,14 @@
+import {projectDetailReturnScope,projectDetailViews,type ProjectDetailView} from './projectDetailNavigation.ts';
+
 const scopeParameters={project:'projectId',status:'scopeStatus',type:'scopeType',auditor:'scopeAuditor',from:'scopeFrom',to:'scopeTo',conformity:'scopeConformity',version:'scopeVersion',theme:'scopeTheme',search:'scopeSearch'} as const;
 export type AuditScopeKey=keyof typeof scopeParameters;
 type Search={get:(key:string)=>string|null;toString:()=>string};
 const canonicalId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function auditProjectId(value:unknown){return typeof value==='string'&&canonicalId.test(value)?value.toLowerCase():null;}
+export function auditProjectOrigin(origin:readonly string[],scope:readonly string[]){
+ if(origin.length>1||scope.length>1)return null;
+ return auditProjectId(origin[0]??scope[0]);
+}
 export function auditReturnProjectId(organizationReference:string,requestedProject:unknown,authorizedProjectId:string|null,active:{id:string;slug:string|null}|null,allowedModules:readonly string[]){
  const requested=auditProjectId(requestedProject);
  if(!requested||requested!==authorizedProjectId||!active||(active.id!==organizationReference&&active.slug!==organizationReference)||!allowedModules.includes('projects'))return null;
@@ -34,12 +40,30 @@ export function projectAuditResponseHref(orgId:string,project:unknown,response:R
 export function auditRegisterHref(orgId:string,search:Search){
  return `/${encodeURIComponent(orgId)}/qualite/audit?${auditWorkspaceQuery(search,{pageView:'register'})}`;
 }
-export function projectAuditRegisterHref(orgId:string,projectId:string){
+const projectOriginScopeLimit=1800;
+
+export function projectAuditRegisterHref(orgId:string,projectId:string,origin?:{view:ProjectDetailView;search:Pick<URLSearchParams,'getAll'>}){
  const id=auditProjectId(projectId);
- return id?auditRegisterHref(orgId,new URLSearchParams({projectId:id,originProjectId:id})):null;
+ if(!orgId||!id)return null;
+ const query=new URLSearchParams({projectId:id,originProjectId:id});
+ if(origin){
+  query.set('originProjectView',origin.view);
+  const scope=projectDetailReturnScope(origin.search,origin.view).toString();
+  if(scope&&scope.length<=projectOriginScopeLimit)query.set('originProjectScope',scope);
+ }
+ return auditRegisterHref(orgId,query);
 }
-export function auditProjectHref(orgId:string,projectId:string){
- return `/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/quality`;
+export function auditProjectHref(orgId:string,projectId:string,origin?:Pick<URLSearchParams,'getAll'>){
+ const path=`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}`;
+ const ids=origin?.getAll('originProjectId')??[],views=origin?.getAll('originProjectView')??[];
+ const view=views.length===1?projectDetailViews.find(value=>value===views[0]):undefined;
+ if(ids.length!==1||auditProjectId(ids[0])!==projectId||!view)return path+'/quality';
+ const scopes=origin?.getAll('originProjectScope')??[];
+ const scope=scopes.length===1&&scopes[0].length<=projectOriginScopeLimit
+  ?projectDetailReturnScope(new URLSearchParams(scopes[0]),view)
+  :new URLSearchParams();
+ scope.set('view',view);
+ return path+'?'+scope;
 }
 export function auditActionsHref(orgId:string,projectId:string){
  const query=new URLSearchParams({projectId});
@@ -51,7 +75,7 @@ export function auditNonconformitiesHref(orgId:string,projectId:string){
 }
 const auditDetailPages = ['audit','charts','actions','history'] as const;
 const auditContextParameters = [
- 'view','themeId','questionId',
+ 'view','themeId','questionId','originProjectView','originProjectScope',
  ...Object.values(scopeParameters).filter(key=>key!=='projectId'),
  'table.audit-register.view','table.audit-register.search','table.audit-register.filters',
  'table.audit-register.sort','table.audit-register.direction',

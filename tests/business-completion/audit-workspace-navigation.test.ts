@@ -1,7 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {readAuditScope,auditScopeChange,auditWorkspaceQuery,clearAuditScope,auditRecordHref,auditProjectHref,auditActionsHref,auditNonconformitiesHref,auditEvidenceRegisterHref,auditEvidenceReturnHref,auditRegisterHref,auditReturnProjectId,auditUnavailableRegistryDetail,projectAuditRegisterHref,projectAuditResponseHref} from '../../src/lib/projects/auditWorkspaceNavigation.ts';
+import {createRequire} from 'node:module';
+import type {ReactElement} from 'react';
+import ts from 'typescript';
+import {readAuditScope,auditScopeChange,auditWorkspaceQuery,clearAuditScope,auditProjectOrigin,auditRecordHref,auditProjectHref,auditActionsHref,auditNonconformitiesHref,auditEvidenceRegisterHref,auditEvidenceReturnHref,auditRegisterHref,auditReturnProjectId,auditUnavailableRegistryDetail,projectAuditRegisterHref,projectAuditResponseHref} from '../../src/lib/projects/auditWorkspaceNavigation.ts';
 test('Audit scope survives view/cursor changes and complete URL reconstruction',()=>{
  let query=new URLSearchParams('pageView=register&auditId=a1&themeId=t1&questionId=q1&projectId=p1');
  for(const [key,value] of Object.entries({status:'in_progress',type:'project',auditor:'QA',from:'2026-10-01',to:'2026-10-31',conformity:'incomplete',version:'V1',theme:'Exigences',search:'contrôle'}))query=new URLSearchParams(auditWorkspaceQuery(query,auditScopeChange(key as keyof ReturnType<typeof readAuditScope>,value)));
@@ -77,6 +80,125 @@ test('Project origin survives register, active scope changes and the evidence ro
  assert.equal(back.searchParams.get('originProjectId'),sourceProject);
  assert.equal(back.searchParams.get('projectId'),otherProject);
  assert.equal(back.searchParams.get('scopeStatus'),'open');
+});
+
+
+test('Project 360 opens the exact Audit register and return retains its Planning scope after F5',()=>{
+ const orgId='asteria-industries',projectId='03f579f7-7552-43da-89d7-cb9f02382298';
+ const active={id:'tenant-a',slug:orgId};
+ const origin=new URLSearchParams('q=ATLAS&ganttScale=month&scopeStatus=open&planningTask=discard&foreign=discard');
+ const href=projectAuditRegisterHref(orgId,projectId,{view:'planning',search:origin});
+ assert.ok(href);
+ const opened=new URL(href,'http://local-test');
+ assert.equal(opened.pathname,'/'+orgId+'/qualite/audit');
+ assert.equal(opened.searchParams.get('pageView'),'register');
+ assert.equal(opened.searchParams.get('projectId'),projectId);
+ assert.equal(opened.searchParams.get('originProjectId'),projectId);
+ const switched=new URL(auditRegisterHref(orgId,new URLSearchParams(auditWorkspaceQuery(opened.searchParams,{scopeStatus:'in_progress'}))),'http://local-test');
+ const reloaded=new URL(switched.href);
+ const requested=auditProjectOrigin(reloaded.searchParams.getAll('originProjectId'),reloaded.searchParams.getAll('projectId'));
+ assert.equal(requested,projectId);
+ const verified=auditReturnProjectId(orgId,requested,projectId,active,['projects','quality']);
+ assert.equal(verified,projectId);
+ assert.equal(auditReturnProjectId(orgId,requested,null,active,['projects','quality']),null);
+ assert.equal(auditReturnProjectId(orgId,requested,projectId,{id:'tenant-b',slug:'nexa'},['projects','quality']),null);
+ const destination=new URL(auditProjectHref(orgId,verified!,reloaded.searchParams),'http://local-test');
+ assert.equal(destination.pathname,'/'+orgId+'/projects/'+projectId);
+ assert.deepEqual(Object.fromEntries(destination.searchParams),{q:'ATLAS',scopeStatus:'open',ganttScale:'month',view:'planning'});
+ const evidence=auditEvidenceRegisterHref(orgId,{projectId,auditId:'03f579f7-7552-43da-89d7-cb9f02382299',search:reloaded.searchParams});
+ const auditContext=new URL(evidence,'http://local-test').searchParams.get('auditContext');
+ const afterEvidence=new URL(auditEvidenceReturnHref(orgId,auditContext)!,'http://local-test');
+ assert.equal(auditProjectHref(orgId,verified!,afterEvidence.searchParams),destination.pathname+destination.search);
+ for(const ambiguous of [[projectId,projectId],['https://example.test']]){
+  assert.equal(auditProjectOrigin(ambiguous,[projectId]),null);
+ }
+ assert.equal(auditProjectOrigin([projectId],[projectId,projectId]),null);
+ const untrusted=new URLSearchParams({originProjectId:projectId,originProjectView:'https://invalid.test',originProjectScope:'view=access&planningTask=offscope'});
+ assert.equal(auditProjectHref(orgId,projectId,untrusted),'/'+orgId+'/projects/'+projectId+'/quality');
+ const emptyView=new URLSearchParams({originProjectId:projectId,originProjectView:'planning',originProjectScope:'view=access&planningTask=offscope&q=kept&ganttScale=day&ganttScale=week'});
+ assert.equal(auditProjectHref(orgId,projectId,emptyView),'/'+orgId+'/projects/'+projectId+'?q=kept&view=planning');
+ const project=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
+ assert.match(project,/canReadProjectAudit = active\?\.id === data\.organization\.id[\s\S]*?allowedModules\.includes\('projects'\) && allowedModules\.includes\('quality'\)/);
+ assert.match(project,/auditRegisterHref=canReadProjectAudit\?projectAuditRegisterHref\(orgId,project\.id,\{view:tab,search:searchParams\}\):null/);
+ assert.match(project,/auditRegisterHref&&<Link[^>]+href=\{auditRegisterHref\}/);
+});
+
+test('Audit registry READ and audit feature READ are independent of the exact Project return',async()=>{
+ const orgId='asteria-industries',tenant='tenant-a',projectId='03f579f7-7552-43da-89d7-cb9f02382298';
+ let qualityRead=false,featureRead=true,readScopes=0;
+ const calls:Record<string,unknown>[]=[];
+ const params=Promise.resolve({orgId});
+ const portal=readFileSync('src/app/[orgId]/(protected)/qualite/layout.tsx','utf8');
+ assert.match(portal,/moduleKey="quality"/);
+ function compile(path:string,deps:Record<string,unknown>){
+  const compilerOptions={module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022};
+  const {outputText}=ts.transpileModule(readFileSync(path,'utf8'),{fileName:path,compilerOptions});
+  const output:Record<string,unknown>={};
+  const require=createRequire(import.meta.url);
+  new Function('require','exports','console',outputText)((id:string)=>deps[id]??(id.startsWith('react')?require(id):{}),output,{error(){}});
+  return output;
+ }
+ let projectAllowed=true;
+ const route=compile('src/app/[orgId]/(protected)/qualite/audit/page.tsx',{
+  '@/components/quality/QualityTargetWorkspace':{default:()=>null},'@/components/p6/P6Primitives':{P6Loading:()=>null},
+  '@/lib/projects/auditWorkspaceNavigation':{auditProjectOrigin},
+  '@/lib/server/authorization/pilotRoutes':{PILOT_ROUTE_POLICIES:{projectDetail:{module:'projects',action:'view'}}},
+  '@/lib/server/authorization/requireOrganizationAccess':{requireOrganizationAccess:async(request:Record<string,unknown>)=>{
+   calls.push(request);if(!projectAllowed)throw Error('GRANT_DENIED');
+  }},
+ });
+ type ReadRequest={params:Promise<{orgId:string}>;searchParams:Promise<{originProjectId?:string|string[];projectId?:string|string[]}>};
+ const page=route.default as (props:ReadRequest)=>Promise<ReactElement<{children:ReactElement<{authorizedProjectId:string|null}>}>>;
+ const readProject=async(search:Awaited<ReadRequest['searchParams']>)=>(await page({params,searchParams:Promise.resolve(search)})).props.children.props.authorizedProjectId;
+ assert.equal(await readProject({originProjectId:projectId,projectId}),projectId);
+ assert.deepEqual(calls,[{orgId,module:'projects',action:'view',resource:{type:'project',id:projectId}}]);
+ projectAllowed=false;
+ assert.equal(await readProject({originProjectId:projectId,projectId}),null);
+ assert.equal(await readProject({originProjectId:projectId,projectId:[projectId,projectId]}),null);
+ assert.equal(calls.length,2);
+ const api=compile('src/app/api/organizations/[orgId]/quality/audits/route.ts',{
+  'next/server':{NextResponse:Response},
+  '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:tenant,slug:orgId}]})},
+  '@/lib/projects/auditPublicReadModel':{auditSummaryColumns:'id',auditThemeColumns:'id',auditQuestionColumns:'id'},
+  '@/lib/supabase/server':{createClient:async()=>({
+   rpc:async(name:string,args:Record<string,unknown>)=>{
+    if(name==='p6_feature_authorized'){
+     assert.deepEqual(args,{p_tenant:tenant,p_feature:'quality.capa',p_permission:'READ'});
+     return {data:featureRead,error:null};
+    }
+    assert.equal(name,'p6one_authorize');
+    assert.equal(args.p_module_key,'quality');
+    assert.equal(args.p_organization_id,tenant);
+    return {data:args.p_permission_key==='READ'&&qualityRead,error:null};
+   },
+   from(table:string){
+    readScopes++;
+    const query={select:()=>query,eq:()=>query,is:()=>query,order:()=>query,range:async()=>table==='project_audits'
+     ?{error:{code:'42703',message:'missing template_snapshot'},data:null}:{error:null,data:[]}};
+    return query;
+   },
+  })},
+ });
+ const get=api.GET as (request:Request,context:{params:Promise<{orgId:string}>})=>Promise<Response>;
+ const load=()=>get(new Request('http://local-test/api/organizations/'+orgId+'/quality/audits?view=registry'),{params});
+ assert.equal((await load()).status,403);
+ qualityRead=true;featureRead=false;
+ assert.equal((await load()).status,403);
+ assert.equal(readScopes,0);
+ featureRead=true;
+ const failed=await load();
+ assert.equal(failed.status,503);
+ const error=await failed.json();
+ assert.equal(error.code,'SOURCE_SCHEMA_UNAVAILABLE');
+ assert.deepEqual(Object.keys(error).sort(),['code','message']);
+ assert.equal(failed.headers.get('Cache-Control'),'private, no-store');
+ assert.doesNotMatch(String(error.message),/42703|template_snapshot/);
+ assert.ok(readScopes>0);
+ const workspace=readFileSync('src/components/quality/QualityTargetWorkspace.tsx','utf8');
+ assert.match(workspace,/const authorizedReturn=canOpenScopedEvidence\s*\?auditReturnProjectId/);
+ assert.match(workspace,/query\.error\.status===503&&query\.error\.code==='SOURCE_SCHEMA_UNAVAILABLE'/);
+ assert.match(workspace,/The audit schema does not support the structured workflow/);
+ assert.match(workspace,/Le schéma des audits est incompatible avec le workflow structuré/);
 });
 
 test('return to project requires a canonical server-approved identity in the active tenant',()=>{
@@ -180,7 +302,8 @@ test('visible navigation binds to authorized project records and keeps historica
  assert.match(project,/english\?'Open audit':'Ouvrir l’audit'\}<ArrowRight size=\{16\} aria-hidden/);
  assert.match(workspace,/tenantActive=Boolean\(activeTenant&&query\.data&&activeTenant\.id===query\.data\.organizationId\)/);
  assert.match(workspace,/canOpenProjects=tenantActive&&allowedModules\.includes\('projects'\)/);
- assert.match(workspace,/returnProjectId&&<Link href=\{auditProjectHref\(orgId,returnProjectId\)\}/);
+ assert.match(workspace,/projectReturnHref=returnProjectId\?auditProjectHref\(orgId,returnProjectId,search\):null/);
+ assert.match(workspace,/projectReturnHref&&<Link href=\{projectReturnHref\}/);
  assert.match(workspace,/header: <P6PageHeader[^\n]+actions=\{returnActions\}/);
  assert.match(workspace,/canOpenQuality&&<Link href=\{auditNonconformitiesHref\(orgId,selected\.projectId\)\}/);
  assert.match(workspace,/canOpenQuality&&<Link href=\{auditActionsHref\(orgId,selected\.projectId\)\}/);
@@ -237,7 +360,7 @@ test('Project 360 audit responses open the exact question in the same project an
 test('audit return links apply the same dirty-form guard as the workflow selector',()=>{
  const workspace=readFileSync('src/components/quality/QualityTargetWorkspace.tsx','utf8');
  assert.match(workspace,/href=\{registerHref\}[^>]*?onClick=\{event=>guardReturn\(event,registerHref\)\}/);
- assert.match(workspace,/onClick=\{event=>guardReturn\(event,auditProjectHref\(orgId,returnProjectId\)\)\}/);
+ assert.match(workspace,/href=\{projectReturnHref\}[^>]*?onClick=\{event=>guardReturn\(event,projectReturnHref\)\}/);
  assert.match(workspace,/event\.preventDefault\(\);\s*guardNavigation\(\(\)=>router\.push\(href\)\)/);
  assert.match(workspace,/event\.metaKey\|\|event\.ctrlKey\|\|event\.shiftKey\|\|event\.altKey/);
 });

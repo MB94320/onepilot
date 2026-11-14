@@ -20,9 +20,9 @@ import {auditAssessmentLabels} from '@/lib/projects/auditAssessment';
 import {auditNavigationState,confirmAuditNavigation} from '@/lib/projects/auditNavigation';
 import {qualityReferenceLabel,qualityReferenceOptions,operationalStatusEntry} from '@/lib/business/taxonomies';
 import {formatP6Date,formatP6DateTime,formatP6Percent} from '@/lib/p6-ui/formatters';
-import {readAuditScope,auditScopeChange,clearAuditScope,auditWorkspaceQuery,auditReturnProjectId,auditUnavailableRegistryDetail,auditProjectHref,auditRegisterHref,auditActionsHref,auditNonconformitiesHref,auditEvidenceRegisterHref} from '@/lib/projects/auditWorkspaceNavigation';
+import {readAuditScope,auditScopeChange,clearAuditScope,auditWorkspaceQuery,auditProjectOrigin,auditReturnProjectId,auditUnavailableRegistryDetail,auditProjectHref,auditRegisterHref,auditActionsHref,auditNonconformitiesHref,auditEvidenceRegisterHref} from '@/lib/projects/auditWorkspaceNavigation';
 type Registry={organizationId:string;projects:{id:string;code:string;name:string;canWrite:boolean}[];audits:AuditRegistryEntry[]};
-class AuditRegistryReadError extends Error {constructor(readonly status:number,message:string){super(message);}}
+class AuditRegistryReadError extends Error {constructor(readonly status:number,message:string,readonly code?:string){super(message);}}
 
 const tone=(state:string)=>state==='conform'?'success':state==='partial'?'warning':['blocked','nonconform'].includes(state)?'danger':'neutral';
 export default function QualityTargetWorkspace({params,authorizedProjectId}:{params:Promise<{orgId:string}>;authorizedProjectId:string|null}){
@@ -55,7 +55,7 @@ export default function QualityTargetWorkspace({params,authorizedProjectId}:{par
  };
  const query=useQuery<Registry>({queryKey:['quality-target-workspace',orgId],retry:false,queryFn:async({signal})=>{
   const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/quality/audits?view=registry`,{signal,cache:'no-store'}),value=await response.json();
-  if(!response.ok)throw new AuditRegistryReadError(response.status,value.message??'Périmètre Audit indisponible.');return value;
+  if(!response.ok)throw new AuditRegistryReadError(response.status,value?.message??'Périmètre Audit indisponible.',value?.code);return value;
  }});
  const rows=useMemo(()=>(query.data?.audits??[]).filter(a=>(!scope.project||a.projectId===scope.project)&&(!scope.status||a.status===scope.status)&&(!scope.type||a.type===scope.type)&&(!scope.auditor||a.auditor===scope.auditor)&&(!scope.version||a.version===scope.version)&&(!scope.conformity||a.metrics.state===scope.conformity)&&(!scope.from||a.date>=scope.from)&&(!scope.to||a.date<=scope.to)&&(!scope.theme||a.themes.some(t=>t.name===scope.theme))&&(!scope.search||`${a.number} ${a.title} ${a.projectLabel} ${a.auditor}`.toLocaleLowerCase('fr').includes(scope.search.toLocaleLowerCase('fr')))),[query.data,scope]);
  const selected=auditId?rows.find(a=>a.id===auditId):rows.find(a=>a.themes.length>0)??rows[0],summary=auditRegistrySummary(rows);
@@ -66,17 +66,22 @@ export default function QualityTargetWorkspace({params,authorizedProjectId}:{par
   :null;
  const canOpenProjects=tenantActive&&allowedModules.includes('projects');
  const detailPage=!['summary','register','analyses'].includes(pageView);
- const originProject=search.get('originProjectId')??search.get('projectId');
- const authorizedReturn=auditReturnProjectId(orgId,originProject,authorizedProjectId,activeTenant,allowedModules);
- const returnProjectId=originProject?authorizedReturn:detailPage&&canOpenProjects?selected?.projectId:null;
  const canOpenScopedEvidence=Boolean(activeTenant&&(activeTenant.id===orgId||activeTenant.slug===orgId)&&allowedModules.includes('quality'));
+ const origins=search.getAll('originProjectId'),projects=search.getAll('projectId');
+ const authorizedReturn=canOpenScopedEvidence
+  ?auditReturnProjectId(orgId,auditProjectOrigin(origins,projects),authorizedProjectId,activeTenant,allowedModules)
+  :null;
+ const knownProject=selected&&canOpenQuality&&canOpenProjects&&query.data?.projects.some(project=>project.id===selected.projectId);
+ const returnProjectId=origins.length||projects.length?authorizedReturn:detailPage&&knownProject?selected.projectId:null;
+ const projectReturnHref=returnProjectId?auditProjectHref(orgId,returnProjectId,search):null;
+ const schemaUnavailable=query.error instanceof AuditRegistryReadError&&query.error.status===503&&query.error.code==='SOURCE_SCHEMA_UNAVAILABLE';
  const scopedDetail=detailPage?auditUnavailableRegistryDetail(query.error instanceof AuditRegistryReadError?query.error.status:undefined,auditId,scope.project,authorizedReturn,canOpenScopedEvidence):null;
  const scopedEvidenceHref=scopedDetail&&search.getAll('auditId').length===1&&search.getAll('projectId').length===1
   ?auditEvidenceRegisterHref(orgId,{...scopedDetail,search})
   :null;
- const returnActions=(detailPage||returnProjectId)&&<nav aria-label={english?'Audit navigation':'Navigation de l’audit'} className="flex flex-wrap items-center gap-2">
+ const returnActions=(detailPage||projectReturnHref)&&<nav aria-label={english?'Audit navigation':'Navigation de l’audit'} className="flex flex-wrap items-center gap-2">
   {detailPage&&<Link href={registerHref} prefetch={false} onClick={event=>guardReturn(event,registerHref)} className={goldenSecondaryButtonClassName}><ArrowLeft size={16} aria-hidden/>{english?'Back to audit register':'Retour au registre'}</Link>}
-  {returnProjectId&&<Link href={auditProjectHref(orgId,returnProjectId)} prefetch={false} onClick={event=>guardReturn(event,auditProjectHref(orgId,returnProjectId))} className={goldenSecondaryButtonClassName}><ArrowLeft size={16} aria-hidden/>{english?'Back to project':'Retour au projet'}</Link>}
+  {projectReturnHref&&<Link href={projectReturnHref} prefetch={false} onClick={event=>guardReturn(event,projectReturnHref)} className={goldenSecondaryButtonClassName}><ArrowLeft size={16} aria-hidden/>{english?'Back to project':'Retour au projet'}</Link>}
  </nav>;
  const active=Object.values(scope).some(Boolean),change=(key:keyof typeof scope,value:string)=>guardNavigation(()=>replaceContext(auditScopeChange(key,value)));
  const navigate=(view:AuditRegistryView,id?:string)=>replaceContext({pageView:view,...((id??auditId)?{auditId:id??auditId!}:{})});
@@ -115,7 +120,7 @@ export default function QualityTargetWorkspace({params,authorizedProjectId}:{par
   selector: <P6WorkflowSelector label="Vue Qualité" value={pageView} items={auditRegistryViews} onChange={next=>{if(next!==pageView)guardNavigation(()=>navigate(next));}}/>,
  }}>
   {query.isPending?<P6EmptyState title={english?'Loading audit register':'Chargement du registre Audit'} description={english?'Reading audits and permissions.':'Lecture des audits et des autorisations.'}/>:query.error?<>
-   <P6EmptyState title={english?'Audit register unavailable':'Registre Audit indisponible'} description={scopedDetail?(english?'The project audit can be consulted separately if available.':'Le dossier du projet peut être consulté séparément s’il est disponible.'):(english?'The register could not be read in this scope.':'Le registre n’a pas pu être lu dans ce périmètre.')} action={<P6Button onClick={()=>void query.refetch()}>{english?'Retry register':'Réessayer le registre'}</P6Button>}/>
+   <P6EmptyState title={english?'Audit register unavailable':'Registre Audit indisponible'} description={schemaUnavailable?(english?'The audit schema does not support the structured workflow. Historical summaries remain available in the Quality overview.':'Le schéma des audits est incompatible avec le workflow structuré. Les résumés historiques restent consultables dans la vue d’ensemble Qualité.'):scopedDetail?(english?'The project audit can be consulted separately if available.':'Le dossier du projet peut être consulté séparément s’il est disponible.'):(english?'The register could not be read in this scope.':'Le registre n’a pas pu être lu dans ce périmètre.')} action={<P6Button onClick={()=>void query.refetch()}>{english?'Retry register':'Réessayer le registre'}</P6Button>}/>
    {query.error instanceof AuditRegistryReadError&&query.error.status===503&&activeTenant&&(activeTenant.id===orgId||activeTenant.slug===orgId)&&allowedModules.includes('quality')&&<AuditComplianceArrow scores={{}} referenceOnly/>}
    {scopedEvidenceHref&&<Link href={scopedEvidenceHref} prefetch={false} onClick={event=>guardReturn(event,scopedEvidenceHref)} className={goldenSecondaryButtonClassName}>{english?'Browse the procedures and evidence register':'Consulter le registre des procédures et preuves'}</Link>}
    {scopedDetail&&showAuditDetail(scopedDetail.auditId,scopedDetail.projectId,undefined,true)}
