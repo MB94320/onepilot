@@ -1,6 +1,7 @@
 import {inspectGoldenHelpSource} from './golden-help-placement.mjs';
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import ts from "typescript";
 
 export const goldenTargets = {
   "help-placement": ["src"],
@@ -29,6 +30,84 @@ const parallelPrimitives = [
 
 const lightLeaks = /\bbg-white\b(?![^\n]*(?:dark:bg-|dark:from-|dark:via-|dark:to-))/g;
 
+function jsxTag(node) {
+  if (ts.isJsxElement(node)) return node.openingElement.tagName.getText();
+  if (ts.isJsxSelfClosingElement(node)) return node.tagName.getText();
+  return undefined;
+}
+
+function renderedChildren(node) {
+  return node.children.filter(child => ts.isJsxText(child) ? child.getText().trim() : !ts.isJsxExpression(child) || child.expression);
+}
+
+function jsxAttribute(node, name) {
+  const opening = ts.isJsxElement(node) ? node.openingElement : node;
+  return opening.attributes.properties.find(property => ts.isJsxAttribute(property) && property.name.getText() === name)?.initializer;
+}
+
+function visit(node, callback) {
+  callback(node);
+  ts.forEachChild(node, child => visit(child, callback));
+}
+
+function jsxClassNames(node) {
+  const initializer = jsxAttribute(node, "className");
+  if (!initializer) return new Set();
+  const value = ts.isJsxExpression(initializer) ? initializer.expression : initializer;
+  if (!value) return new Set();
+  if (ts.isIdentifier(value)) return new Set([value.text]);
+  if (ts.isStringLiteralLike(value)) return new Set(value.text.split(/\s+/));
+  if (!ts.isTemplateExpression(value)) return new Set();
+  return new Set([value.head.text, ...value.templateSpans.flatMap(span => [
+    ts.isIdentifier(span.expression) ? span.expression.text : "", span.literal.text,
+  ])].flatMap(text => text.split(/\s+/)));
+}
+
+function hasFullWidthSearch(node) {
+  if (!node || jsxTag(node) !== "label") return false;
+  const search = renderedChildren(node).find(child => jsxTag(child) === "input");
+  if (!search || !jsxAttribute(search, "aria-label")) return false;
+  const type = jsxAttribute(search, "type");
+  if (type && (!ts.isStringLiteral(type) || type.text !== "search")) return false;
+  const labelClasses = jsxClassNames(node);
+  if (["inline", "inline-block", "inline-flex", "w-fit"].some(name => labelClasses.has(name))) return false;
+  const inputClasses = jsxClassNames(search);
+  const fillsLabel = inputClasses.has("w-full") || inputClasses.has("goldenInputClassName");
+  return (labelClasses.has("block") && fillsLabel) ||
+    (labelClasses.has("flex") && labelClasses.has("w-full") && (fillsLabel || inputClasses.has("flex-1")));
+}
+
+function hasColumnFilter(tree) {
+  let found = false;
+  visit(tree, node => {
+    if (!ts.isPropertyAssignment(node) || node.name.getText() !== "headerAddon") return;
+    let initializer = node.initializer;
+    while (ts.isParenthesizedExpression(initializer)) initializer = initializer.expression;
+    const tag = jsxTag(initializer);
+    if ((tag === "GoldenColumnFilter" || tag === "P6ColumnFilter") && jsxAttribute(initializer, "onChange")) found = true;
+  });
+  return found;
+}
+
+function countAccountControls(filters, tree) {
+  const factories = new Set();
+  visit(tree, node => {
+    if (!ts.isVariableDeclaration(node) || !ts.isIdentifier(node.name) || !node.initializer || !ts.isArrowFunction(node.initializer)) return;
+    let body = node.initializer.body;
+    while (ts.isParenthesizedExpression(body)) body = body.expression;
+    const controls = jsxTag(body) === "label" ? renderedChildren(body) : [body];
+    if (controls.some(child => jsxTag(child) === "select" && jsxAttribute(child, "onChange"))) factories.add(node.name.text);
+  });
+  return filters.filter(filter => {
+    if (ts.isJsxExpression(filter) && filter.expression && ts.isCallExpression(filter.expression)) {
+      const target = filter.expression.expression;
+      return ts.isIdentifier(target) && factories.has(target.text);
+    }
+    const controls = jsxTag(filter) === "label" ? renderedChildren(filter) : [filter];
+    return controls.some(child => jsxTag(child) === "select" && jsxAttribute(child, "onChange"));
+  }).length;
+}
+
 export function inspectGoldenSource(source, path) {
   const errors = [...inspectGoldenHelpSource(source,path).errors];
   for (const pattern of parallelPrimitives) {
@@ -43,24 +122,28 @@ export function inspectGoldenSource(source, path) {
   const actionCount = (source.match(/<GoldenTable\b[^>]*\bactions=\{/g) || []).length;
   const exportCount = (source.match(/<DataExportMenu\b/g) || []).length;
   const visualActionCount = (source.match(/<ProjectVisualActions\b/g) || []).length;
+  const account = /src\/components\/profile\//.test(path);
+  const tree = tableCount || account ? ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX) : null;
   if (tableCount && actionCount < tableCount) errors.push(`${path}: table opérationnelle sans ActionMenu`);
   if (tableCount && exportCount < tableCount) errors.push(`${path}: toolbar Golden sans Exporter pour chaque table`);
   if (tableCount && visualActionCount < tableCount) errors.push(`${path}: toolbar Golden sans Copier/Agrandir pour chaque table`);
   if (tableCount && !/\bcounter=\{/.test(source)) errors.push(`${path}: compteur local Golden absent`);
-  if (tableCount && !/<GoldenColumnFilter\b/.test(source)) errors.push(`${path}: filtres de colonnes Golden absents`);
+  if (tableCount && !hasColumnFilter(tree)) errors.push(`${path}: filtres de colonnes Golden absents`);
   if (tableCount && !/(?:PersonCell|ProjectNumberCell|PrimaryLabelCell)\b/.test(source)) errors.push(`${path}: renderer sémantique de première colonne absent`);
   if (/src\/components\/profile\//.test(path) && /className=["'`][^"'`]*(?:h-screen|min-h-screen|max-h-screen|overflow-y-auto|overflow-auto|100vh)/.test(source)) {
     errors.push(`${path}: conteneur Account avec scroll ou hauteur de page imbriqué`);
   }
-  if (/src\/components\/profile\//.test(path)) {
-    for (const block of source.match(/<GoldenFilterBlock\b[\s\S]*?<\/GoldenFilterBlock>/g) || []) {
-      if (!/subtitle="[^"]*">\s*<label className="relative block"><Search\b/.test(block)) {
+  if (account) {
+    visit(tree, block => {
+      if (!ts.isJsxElement(block) || jsxTag(block) !== "GoldenFilterBlock") return;
+      const [search,...filters] = renderedChildren(block);
+      if (!hasFullWidthSearch(search)) {
         errors.push(`${path}: GoldenFilterBlock sans recherche pleine largeur en premier contrôle`);
       }
-      if (/(?:AccountSubscriptionPage|UserSettingsPage)\.tsx$/.test(path) && (block.match(/(?:<select\b|contextSelect\()/g) || []).length < 4) {
+      if (/(?:AccountSubscriptionPage|UserSettingsPage)\.tsx$/.test(path) && countAccountControls(filters, tree) < 4) {
         errors.push(`${path}: GoldenFilterBlock Account avec moins de quatre filtres réels`);
       }
-    }
+    });
   }
   return errors;
 }

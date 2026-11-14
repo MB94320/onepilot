@@ -28,6 +28,7 @@ import { notificationPreferencesReturnHref, readSettingsPreferences, settingsPre
 import {ownMfaOverviewKey,securityPresentation} from "@/lib/profile/settingsSecurity";
 import {loadMfaOverview,type MfaApi} from "@/lib/auth/mfaFlow";
 import {formatP6DateTime} from "@/lib/p6-ui/formatters";
+import {normalizeSearch} from '@/lib/p6-ui/search';
 import {getUserSettingsCopy,userSettingsLanguageLabel,userSettingsLocale,userSettingsThemeLabel} from './UserSettingsCopy';
 
 type SettingsMode = "preferences" | "security";
@@ -73,7 +74,8 @@ function UserSettingsWorkspace({orgId,mode,auth}:{orgId:string;mode:SettingsMode
   const filtersActive = Boolean(search || Object.values(context).some(Boolean));
   const resetFilters = () => { setSearch(""); setContext({ organization: "", accountType: "", primary: "", secondary: "" }); };
   const commonMatches = (!context.organization || context.organization === organizationName) && (!context.accountType || context.accountType === accountType);
-  const matchesSearch = (...values: unknown[]) => !search.trim() || values.some((value) => String(value || "").toLocaleLowerCase(locale).includes(search.trim().toLocaleLowerCase(locale)));
+  const searchTerm=normalizeSearch(search);
+  const matchesSearch = (...values: string[]) => !searchTerm || values.some(value=>normalizeSearch(value).includes(searchTerm));
   const contextSelect = (label: string, key: keyof typeof context, option: string, optionLabel = option) => <label className="space-y-1"><span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{label}</span><select aria-label={label} className={goldenInputClassName} value={context[key]} onChange={(event) => setContext((current) => ({ ...current, [key]: event.target.value }))}><option value="">{copy.common.all}</option><option value={option}>{optionLabel}</option></select></label>;
 
   const preferencesHelp = copy.preferencesHelp;
@@ -83,7 +85,11 @@ function UserSettingsWorkspace({orgId,mode,auth}:{orgId:string;mode:SettingsMode
     const reading=securityPresentation({signedIn:Boolean(rawUser),loading:isLoadingAuth||Boolean(rawUser)&&security.isPending,failed:security.isError,overview:security.data});
     const mfaLabel=reading.mfa==='verified'?copy.security.mfaActive:reading.mfa==='unconfigured'?copy.security.mfaConfigure:copy.common.unavailable;
     const sessionLabel=reading.assurance??copy.common.unavailable;
-    const matches = matchesSearch(organizationName, accountType, mfaLabel, sessionLabel, copy.security.title, copy.security.sessionAssurance) && commonMatches && (!context.primary || context.primary === reading.mfa) && (!context.secondary || context.secondary === (reading.assurance??'unknown'));
+    const emailStatus=rawUser?.email_confirmed_at?copy.security.verifiedEmail:copy.security.verifyEmail;
+    const lastSignIn=rawUser?.last_sign_in_at?formatP6DateTime(rawUser.last_sign_in_at,{locale:locale==='en-GB'?'en':'fr'}):null;
+    const matches = matchesSearch(organizationName,accountType,mfaLabel,sessionLabel,emailStatus,copy.security.title,copy.security.sessionAssurance,
+      copy.security.mfaStatus,copy.security.accountStatus,copy.security.changePassword,copy.security.revoke,copy.security.lastSignIn,lastSignIn??'') &&
+      commonMatches&&(!context.primary||context.primary===reading.mfa)&&(!context.secondary||context.secondary===(reading.assurance??'unknown'));
     const revokeOtherSessions = async () => {
       if (!rawUser) return;
       setSaving(true);
@@ -101,13 +107,13 @@ function UserSettingsWorkspace({orgId,mode,auth}:{orgId:string;mode:SettingsMode
       navigation:<AccountSectionTabs orgId={orgId}/>,
       header:<P6PageHeader title={copy.security.title} description={copy.security.subtitle} helpAction={<PageHelp title={copy.security.helpTitle} content={securityHelp}/>}/>,
       kpis:rawUser&&!isLoadingAuth&&<P6KpiGrid>
-        <P6KpiCard icon={ShieldCheck} label={copy.security.accountStatus} value={rawUser.email_confirmed_at ? copy.security.verifiedEmail : copy.security.verifyEmail} description={copy.security.authIdentity} tone={rawUser.email_confirmed_at?'success':'warning'} />
+        <P6KpiCard icon={ShieldCheck} label={copy.security.accountStatus} value={emailStatus} description={copy.security.authIdentity} tone={rawUser.email_confirmed_at?'success':'warning'} />
         <P6KpiCard icon={KeyRound} label={copy.security.mfa} value={mfaLabel} description={copy.security.mfaDescription} tone={reading.mfa==='verified'?'success':'neutral'} />
         <P6KpiCard icon={Laptop} label={copy.security.sessionAssurance} value={sessionLabel} description={copy.security.currentLevel} tone="neutral" />
         <P6KpiCard icon={UserRound} label={copy.common.accountType} value={accountType} description={organizationName} tone="neutral" />
       </P6KpiGrid>,
       scope:reading.state==='ready'&&<GoldenFilterBlock resultCount={matches ? 1 : 0} totalCount={1} active={filtersActive} onReset={resetFilters} subtitle={copy.security.filterSubtitle}>
-        <label className="relative block"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-500" /><input aria-label={copy.security.searchAria} className={`${goldenInputClassName} pl-10`} placeholder={copy.security.searchPlaceholder} value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+        <label className="relative block"><Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-500" /><input type="search" aria-label={copy.security.searchAria} className={`${goldenInputClassName} pl-10`} placeholder={copy.security.searchPlaceholder} value={search} onChange={(event) => setSearch(event.target.value)} /></label>
         {contextSelect(copy.common.organization, "organization", organizationName)}
         {contextSelect(copy.common.accountType, "accountType", accountType)}
         {contextSelect(copy.security.mfaStatus, "primary", reading.mfa, mfaLabel)}
@@ -123,7 +129,7 @@ function UserSettingsWorkspace({orgId,mode,auth}:{orgId:string;mode:SettingsMode
       {rawUser&&reading.state==='ready'&&matches&&
       <GoldenBlock icon={Globe2} title={copy.security.actions} subtitle={copy.security.actionsSubtitle}>
         <div className="flex flex-wrap gap-2"><Link href="/forgot-password" className={goldenSecondaryButtonClassName}>{copy.security.changePassword}</Link><button type="button" disabled={saving} onClick={() => void revokeOtherSessions()} className={goldenSecondaryButtonClassName}><Laptop className="h-4 w-4" />{saving ? copy.security.revoking : copy.security.revoke}</button></div>
-        {rawUser.last_sign_in_at && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{copy.security.lastSignIn} · {formatP6DateTime(rawUser.last_sign_in_at,{locale:shellLanguage==='EN'?'en':'fr'})}</p>}
+        {lastSignIn&&<p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{copy.security.lastSignIn} · {lastSignIn}</p>}
         {feedback && <p role="status" className="mt-3 text-xs font-bold text-indigo-700 dark:text-indigo-300">{feedback}</p>}
       </GoldenBlock>}
     </P6PageShell>;
@@ -133,8 +139,11 @@ function UserSettingsWorkspace({orgId,mode,auth}:{orgId:string;mode:SettingsMode
   const languageLabel = userSettingsLanguageLabel(saved.language, shellLanguage);
   const themeLabel = userSettingsThemeLabel(saved.theme, shellLanguage);
   const numberFormatLabel = saved.numberFormat === "en-US" ? copy.preferences.englishNumber : copy.preferences.frenchNumber;
-  const matches = matchesSearch(organizationName, accountType, languageLabel, saved.timezone, details.dateFormats[saved.dateFormat], numberFormatLabel, themeLabel,
-    saved.notificationsApp ? copy.preferences.applicationNotifications : copy.common.inactive, copy.preferences.title) &&
+  const notificationAppLabel=saved.notificationsApp?copy.common.active:copy.common.inactive;
+  const notificationEmailLabel=saved.notificationsEmail?copy.common.active:copy.common.inactive;
+  const matches = matchesSearch(organizationName,accountType,languageLabel,saved.timezone,details.dateFormats[saved.dateFormat],numberFormatLabel,themeLabel,
+    copy.preferences.title,copy.preferences.language,copy.preferences.timezone,copy.preferences.dateFormat,copy.preferences.numberFormat,copy.preferences.theme,
+    copy.preferences.applicationNotifications,copy.preferences.emailNotifications,notificationAppLabel,notificationEmailLabel) &&
     commonMatches && (!context.primary || context.primary === saved.language) && (!context.secondary || context.secondary === saved.theme);
 
   const editPreferences = () => {
@@ -310,8 +319,8 @@ function UserSettingsWorkspace({orgId,mode,auth}:{orgId:string;mode:SettingsMode
             { label: copy.preferences.dateFormat, value: details.dateFormats[saved.dateFormat] },
             { label: copy.preferences.numberFormat, value: numberFormatLabel },
             { label: copy.preferences.theme, value: themeLabel },
-            { label: copy.preferences.applicationNotifications, value: saved.notificationsApp ? copy.common.active : copy.common.inactive },
-            { label: copy.preferences.emailNotifications, value: saved.notificationsEmail ? copy.common.active : copy.common.inactive },
+            { label: copy.preferences.applicationNotifications, value: notificationAppLabel },
+            { label: copy.preferences.emailNotifications, value: notificationEmailLabel },
           ]} />
         </GoldenBlock></section>
       : <P6EmptyState title={details.noMatches} description={details.noMatchesDetail} />}

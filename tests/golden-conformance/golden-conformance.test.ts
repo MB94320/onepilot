@@ -50,6 +50,32 @@ test("Account conformance rejects nested page scroll and non-search-first filter
   assert.ok(errors.some((error) => error.includes("recherche pleine largeur")));
 });
 
+test("Account conformance recognizes a translated search and four live controls, not similarly named JSX or inert helpers", () => {
+  const path="src/components/profile/AccountSubscriptionPage.tsx";
+  const search='<label className="relative block"><Search /><input type="search" aria-label={copy.search} onChange={updateSearch} className={`${goldenInputClassName} pl-10`}/></label>';
+  const controls='{control("org")}{control("type")}{control("status")}{control("expiry")}';
+  const helper='const control=(key)=><select aria-label={key} onChange={updateFilter}/>;';
+  const block=(first:string,rest=controls,prepare=helper)=>`${prepare}\n<GoldenFilterBlock subtitle={copy.subtitle}>{/* translated */}${first}${rest}</GoldenFilterBlock>`;
+  assert.deepEqual(inspectGoldenSource(block(search),path),[]);
+  assert.deepEqual(inspectGoldenSource(block(search.replace('relative block','flex w-full').replace('`${goldenInputClassName} pl-10`','"flex-1"')),path),[]);
+  for(const invalid of [block('<p>Before search</p>'+search),block(search.replace('type="search"','type="checkbox"')),block('<label><Search /></label>'),
+    block(search.replace('relative block','inline-block')),block(search.replace('`${goldenInputClassName} pl-10`','"w-fit"'))]){
+    assert.ok(inspectGoldenSource(invalid,path).some(error=>error.includes('premier contrôle')));
+  }
+  for(const invalid of [block(search,'{control("org")}{control("type")}{control("status")}'),block(search,controls,helper.replace(' onChange={updateFilter}',''))]){
+    assert.ok(inspectGoldenSource(invalid,path).some(error=>error.includes('quatre filtres réels')));
+  }
+});
+
+test("a live shared column filter is accepted in the header but rejected when disconnected from that header", () => {
+  const check=(source:string)=>inspectGoldenSource(source,'columns.tsx').some(error=>error.includes('filtres de colonnes'));
+  const filter='<P6ColumnFilter label="Status" onChange={update} />';
+  const source=(columns:string,extra='')=>`${extra}\nconst cols=[${columns}];\n<GoldenTable rows={[]} columns={cols} />`;
+  assert.equal(check(source(`{headerAddon:${filter}}`)),false);
+  assert.equal(check(source('{}',`const unused=${filter};`)),true);
+  assert.equal(check(source(`{headerAddon:${filter.replace(' onChange={update}','')}}`)),true);
+});
+
 test("future module targets resolve directories into source files", () => {
   const errors = checkGoldenConformance(["commerce"]);
   assert.ok(errors.every((error) => !error.includes("EISDIR")), errors.join("\n"));

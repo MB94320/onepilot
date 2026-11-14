@@ -34,6 +34,7 @@ import { GoldenBlock, GoldenDrawer, GoldenFilterBlock, GoldenFormSection, Golden
 import { GoldenTable, type GoldenColumn } from "@/components/golden/GoldenTable";
 import { P6ColumnFilter } from "@/components/p6/P6ColumnFilter";
 import {isColumnFilterActive,matchesColumnFilter,type ColumnFilter,type ColumnFilterValue} from "@/lib/p6-ui/columnFilters";
+import {normalizeSearch} from '@/lib/p6-ui/search';
 import { decodeGoldenAccessSelection, GOLDEN_ACCESS_GROUPS } from "@/components/golden/GoldenAccessSelector";
 import { PersonCell, SecondaryLabelCell, StatusCell } from "@/components/golden/GoldenCells";
 import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
@@ -283,7 +284,16 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
     updateAccountWorkspace({...accountAccessFilters,'account.view':'access','account.access':'',
       'account.access.expiration':'soon','account.access.origin':'analytics'});
   }
-  const visibleRows = rows.filter((row) => (!search || Object.values(row).join(" ").toLocaleLowerCase("fr").includes(search.toLocaleLowerCase("fr"))) && (!organizationFilter || row.organization === organizationFilter) && (!accessType || row.accessType === accessType) && (!status || row.status === status) && (!expirationFilter || expiration(row) === expirationFilter) && (!moduleFilter || row.modules === moduleFilter) && (!offerFilter || row.offer === offerFilter) && Object.entries(columnFilters).every(([key, selected]) => matchesColumnFilter(columnFilterSource(row,key),columnFilterDefinition(key),selected)));
+  const searchTerm=normalizeSearch(search);
+  const visibleRows = rows.filter(row => (!searchTerm||Object.keys(accessCopy.columns).some(key=>normalizeSearch(accessDisplayValue(row,key)).includes(searchTerm))) &&
+    (!organizationFilter||row.organization===organizationFilter)&&(!accessType||row.accessType===accessType)&&(!status||row.status===status)&&
+    (!expirationFilter||expiration(row)===expirationFilter)&&(!moduleFilter||row.modules===moduleFilter)&&(!offerFilter||row.offer===offerFilter)&&
+    Object.entries(columnFilters).every(([key,selected])=>matchesColumnFilter(columnFilterSource(row,key),columnFilterDefinition(key),selected)));
+  const contextSelect=(key:keyof typeof accountAccessFilters,label:string,empty:string,options:string[],format:(value:string)=>string)=><select
+   aria-label={label} className={goldenInputClassName} value={accountWorkspace[key]} onChange={event=>updateAccountWorkspace({[key]:event.target.value})}>
+    <option value="">{empty}</option>
+    {[...new Set(options)].map(value=><option key={value} value={value}>{format(value)}</option>)}
+  </select>;
   const exportColumns: ExportColumn<AccessRow>[] = Object.entries(accessCopy.columns).map(([key,label])=>({
     key,label,value:row=>accessDisplayValue(row,key),
   }));
@@ -418,8 +428,8 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
         active={Boolean(search||organizationFilter||accessType||status||expirationFilter||moduleFilter||offerFilter||Object.values(columnFilters).some(isColumnFilterActive))}
         onReset={()=>{updateAccountWorkspace({...accountAccessFilters,'account.access.origin':''});setSearch('');setOrganizationFilter('');setColumnFilters({});}}>
         <label className="relative block">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-500" />
-          <input aria-label={accessCopy.search} className={`${goldenInputClassName} pl-10`} placeholder={accessCopy.placeholder} value={search}
+          <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-500" />
+          <input type="search" aria-label={accessCopy.search} className={`${goldenInputClassName} pl-10`} placeholder={accessCopy.placeholder} value={search}
             onChange={event=>setSearch(event.target.value)}/>
         </label>
         <select aria-label={accessCopy.columns.organization} className={goldenInputClassName} value={organizationFilter}
@@ -427,17 +437,11 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
           <option value="">{accessCopy.allOrganizations}</option>
           {[...new Set(rows.map(row=>row.organization))].map(value=><option key={value} value={value}>{value}</option>)}
         </select>
-        {([
-          {key:'account.access.type',label:accessCopy.columns.accessType,empty:accessCopy.allTypes,value:accessType,options:rows.map(row=>row.accessType),format:typeLabel},
-          {key:'account.access.status',label:accessCopy.columns.status,empty:accessCopy.allStatuses,value:status,options:rows.map(row=>row.status),format:statusLabel},
-          {key:'account.access.expiration',label:accessCopy.expiration,empty:accessCopy.allExpirations,value:expirationFilter,options:rows.map(expiration),format:(value:string)=>accessCopy.expiry[value as keyof typeof accessCopy.expiry]},
-          {key:'account.access.module',label:accessCopy.columns.modules,empty:accessCopy.allModules,value:moduleFilter,options:rows.map(row=>row.modules),format:moduleLabel},
-          {key:'account.access.offer',label:accessCopy.columns.offer,empty:accessCopy.allPlans,value:offerFilter,options:rows.map(row=>row.offer),format:(value:string)=>value===unavailable?accessCopy.missingPlan:value},
-        ] as const).map(filter=><select key={filter.key} aria-label={filter.label} className={goldenInputClassName}
-          value={filter.value} onChange={event=>updateAccountWorkspace({[filter.key]:event.target.value})}>
-          <option value="">{filter.empty}</option>
-          {[...new Set(filter.options)].map(value=><option key={value} value={value}>{filter.format(value)}</option>)}
-        </select>)}
+        {contextSelect('account.access.type',accessCopy.columns.accessType,accessCopy.allTypes,rows.map(row=>row.accessType),typeLabel)}
+        {contextSelect('account.access.status',accessCopy.columns.status,accessCopy.allStatuses,rows.map(row=>row.status),statusLabel)}
+        {contextSelect('account.access.expiration',accessCopy.expiration,accessCopy.allExpirations,rows.map(expiration),value=>accessCopy.expiry[value as keyof typeof accessCopy.expiry])}
+        {contextSelect('account.access.module',accessCopy.columns.modules,accessCopy.allModules,rows.map(row=>row.modules),moduleLabel)}
+        {contextSelect('account.access.offer',accessCopy.columns.offer,accessCopy.allPlans,rows.map(row=>row.offer),value=>value===unavailable?accessCopy.missingPlan:value)}
       </GoldenFilterBlock>
       {query.isError?<P6CoverageNotice title={accessCopy.current} tone="warning" action={<P6Button onClick={()=>void query.refetch()}>{accessCopy.retry}</P6Button>}>{accessCopy.sourceError}</P6CoverageNotice>
         :!accessReadReady?<p role="status" className="text-sm">{accessCopy.loading}</p>

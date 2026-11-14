@@ -47,7 +47,7 @@ test('the live account route binds read results to its user and keeps localized 
   assert.match(page,/platform_access_grants[^\n]+\.eq\("organization_id", organization\.data\.id\)\.eq\("user_id", rawUser!\.id\)/);
   assert.match(page,/accessReadReady=Boolean\(rawUser\?\.id\)&&query\.isSuccess&&!query\.isFetching&&!query\.isPlaceholderData/);
   assert.match(page,/selected=subscriptionPanel==='access'\?accessSelection\.row:null/);
-  assert.match(page,/value=\{filter\.value\}/);
+  assert.match(page,/value=\{accountWorkspace\[key\]\} onChange=\{event=>updateAccountWorkspace\(\{\[key\]:event\.target\.value\}\)\}/);
   assert.match(page,/onView=\{\(\)=>setSelected\(row\)\}/);
   assert.match(page,/canManageAccess\?<div className="flex flex-wrap gap-2">/);
   assert.match(page,/await query\.refetch\(\)/);
