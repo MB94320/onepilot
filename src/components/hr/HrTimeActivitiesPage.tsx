@@ -14,7 +14,7 @@ import {resourceSourceUnavailable} from '@/lib/hr/resourceSourceAvailability';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
-import {staffingTimeContext,staffingTimeEligibleStatuses} from '@/lib/hr/staffingRecordNavigation';
+import {projectStaffingTimeOriginKey,staffingTimeContext,staffingTimeEligibleStatuses} from '@/lib/hr/staffingRecordNavigation';
 import {resource360TimeContext,resource360TimeCopy,resource360TimeDefaults} from '@/lib/hr/resource360TimeNavigation';
 import {resourceTimeAlerts,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
 import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
@@ -206,7 +206,7 @@ const emptyFilters: Filters = {
   period: "all",
   currency:"all",valuation:"all",coverage:"all",
 };
-const emptyAssignmentContext={timeAssignmentId:'',timeAssignmentFrom:'',timeAssignmentTo:'',timeAssignmentOrigin:''};
+const emptyAssignmentContext={timeAssignmentId:'',timeAssignmentFrom:'',timeAssignmentTo:'',timeAssignmentOrigin:'',[projectStaffingTimeOriginKey]:''};
 const emptyTimeDetails={timeAlert:'',timeAlertEntry:'',timeResourceSummary:'',timeProjectDetail:''};
 const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',...emptyTimeDetails,...emptyAssignmentContext,...resource360TimeDefaults};
 const chartColors = {
@@ -2805,7 +2805,7 @@ export default function HrTimeActivitiesPage({
   const english=useP6SelectorLanguage()==='EN';
   const resourceContextCopy=resource360TimeCopy(english);
   const { orgId } = use(params);
-  const {active,allowedModules,loading:tenantLoading,error:tenantError}=useP6Tenant();
+  const {active,allowedModules,loading:tenantLoading,error:tenantError,switching:tenantSwitching}=useP6Tenant();
   const search=useSearchParams();
   const projectDetailValues=search.getAll('timeProjectDetail');
   const queryClient = useQueryClient();
@@ -2921,6 +2921,7 @@ export default function HrTimeActivitiesPage({
   const alertEntries=selectedAlert?resourceTimeAlerts(entries,getHours,getRate).rows[selectedAlert]:null;
   const selectedAlertEntry=alertEntries?.find(row=>row.id===workspace.timeAlertEntry)??null;
   const canOpenProjectSource=!tenantLoading&&!tenantError&&capabilities.canRead&&active?.id===data.organization.id&&(orgId===active.id||orgId===active.slug)&&allowedModules.includes('projects');
+  const assignmentReturnHref=assignmentContext&&(assignmentContext.returnModule!=='projects'||(!tenantSwitching&&canOpenProjectSource))?assignmentContext.returnHref:null;
   const timeProjectHref=selectedTimeProject&&canOpenProjectSource
     ?resourceTimeProjectSourceHref(orgId,data.organization.id,selectedTimeProject,data.projects):null;
   const alertProjectHref=selectedAlertEntry&&canOpenProjectSource
@@ -3012,7 +3013,9 @@ export default function HrTimeActivitiesPage({
               Historique RH
             </P6Button>
             <P6Button onClick={()=>setDetailOpen(true)}>Données détaillées</P6Button>
-            {assignmentContext&&<Link className={goldenSecondaryButtonClassName} href={assignmentContext.returnHref} prefetch={false}>{english?'Return to staffing assignment':'Revenir à l’affectation'}</Link>}
+            {assignmentReturnHref&&<Link className={goldenSecondaryButtonClassName} href={assignmentReturnHref} prefetch={false}>
+             {assignmentContext?.returnModule==='projects'?(english?'Return to the Project assignment':'Revenir à l’affectation Projet'):(english?'Return to staffing assignment':'Revenir à l’affectation')}
+            </Link>}
             {resourceContext&&<Link className={goldenSecondaryButtonClassName} href={resourceContext.returnHref} prefetch={false}>{resourceContextCopy.back}</Link>}
           </>} primaryAction={<P6Button variant="primary" onClick={() => setWeeklyOpen(true)} disabled={!canOpenWeek} disabledReason={!data.weeklyAvailable ? "Les contrats, calendriers, absences ou affectations nécessaires à la semaine sont indisponibles." : "L’autorisation Ressources/WRITE est requise."}>
               <Plus className="h-4 w-4" />

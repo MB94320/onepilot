@@ -220,7 +220,8 @@ test('assignment time link preserves its resource, canonical project and dated p
  const time=read('src/components/hr/HrTimeActivitiesPage.tsx');
  assert.match(time,/assignmentRequested&&capabilities\.canRead&&data\.assignmentsAvailable[^?]+(?:\?\.id[^?]+)\?staffingTimeContext/);
  assert.match(time,/row.activity_date>=assignmentContext.from&&row.activity_date<=assignmentContext.to/);
- assert.match(time,/href=\{assignmentContext.returnHref\}/);
+ assert.match(time,/href=\{assignmentReturnHref\}/);
+ assert.match(time,/assignmentContext\.returnModule!=='projects'\|\|\(!tenantSwitching&&canOpenProjectSource\)/);
 });
 
 test('the mounted staffing need register restores and clears its tenant-scoped record',()=>{
