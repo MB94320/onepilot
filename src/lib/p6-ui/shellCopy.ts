@@ -537,6 +537,14 @@ export function getShellRouteLabel(
     : fallback;
 }
 
+export function getShellRecentRouteLabel(copy: ShellCopy, path: string, fallback: string): string {
+  const exact = getShellRouteLabel(copy, path, '');
+  if (exact) return exact;
+  const nearest = SHELL_LOCAL_ROUTE_KEYS.filter(route => path.startsWith(route + '/'))
+    .sort((first, second) => second.length - first.length)[0];
+  return nearest ? getShellRouteLabel(copy, nearest, fallback) : fallback;
+}
+
 export function getResourcePrimaryLabel(
   copy: ShellCopy,
   href: string,

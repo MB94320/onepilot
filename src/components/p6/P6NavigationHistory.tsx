@@ -4,13 +4,14 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/AuthContext";
 import { navigationEntryForPath } from "@/lib/business/navigation";
+import { getShellCopy, getShellModuleLabel, getShellRecentRouteLabel, useShellLanguage } from "@/lib/p6-ui/shellCopy";
 import { useP6Tenant } from "./P6TenantContext";
 
-type Visit = { href: string; label: string; visitedAt: string };
+type Visit = { href: string; visitedAt: string };
 const changeEvent = "p6-navigation-history";
 function read(key: string) { try { return localStorage.getItem(key) ?? "[]"; } catch { return "[]"; } }
 function visits(raw: string): Visit[] {
-  try { const value: unknown = JSON.parse(raw); return Array.isArray(value) ? value.filter((item): item is Visit => Boolean(item && typeof item === "object" && typeof item.href === "string" && typeof item.label === "string" && typeof item.visitedAt === "string")) : []; } catch { return []; }
+  try { const value: unknown = JSON.parse(raw); return Array.isArray(value) ? value.filter((item): item is Visit => Boolean(item && typeof item === "object" && typeof item.href === "string" && typeof item.visitedAt === "string")) : []; } catch { return []; }
 }
 function useHistoryKey() {
   const { user } = useAuth(); const { active } = useP6Tenant();
@@ -27,25 +28,29 @@ export function P6NavigationHistory() {
     if (!base) return;
     const entry = navigationEntryForPath(path.slice(base.length));
     if (!entry || entry.key === "home" || !tenant.allowedModules.includes(entry.module)) return;
-    const record = () => {
-      const label = document.querySelector("[data-p6-page-header] h1")?.textContent?.trim() || entry.label;
-      const visit = { href: path, label, visitedAt: new Date().toISOString() };
-      try { localStorage.setItem(key, JSON.stringify([visit, ...visits(read(key)).filter(item => item.href !== path)].slice(0, 12))); window.dispatchEvent(new Event(changeEvent)); } catch { /* History is optional, never a prerequisite to navigation. */ }
-    };
-    record();
+    const visit = { href: path, visitedAt: new Date().toISOString() };
+    try {
+      const history = visits(read(key)).filter(item => item.href !== path).map(({href,visitedAt})=>({href,visitedAt}));
+      localStorage.setItem(key, JSON.stringify([visit, ...history].slice(0, 12)));
+      window.dispatchEvent(new Event(changeEvent));
+    } catch { /* History is optional, never a prerequisite to navigation. */ }
   }, [key, path, tenant.active, tenant.allowedModules]);
   return null;
 }
 export function useP6RecentVisits() {
   const key = useHistoryKey(); const tenant = useP6Tenant();
+  const copy = getShellCopy(useShellLanguage());
   const subscribe = useCallback((notify: () => void) => { window.addEventListener(changeEvent, notify); window.addEventListener("storage", notify); return () => { window.removeEventListener(changeEvent, notify); window.removeEventListener("storage", notify); }; }, []);
   const snapshot = useCallback(() => key ? read(key) : "[]", [key]);
   const raw = useSyncExternalStore(subscribe, snapshot, () => "[]");
   const bases = tenant.active ? [`/${encodeURIComponent(tenant.active.slug || tenant.active.id)}/`, `/${tenant.active.id}/`] : [];
-  return visits(raw).filter(item => {
+  return visits(raw).flatMap(item => {
     const base = bases.find(prefix => item.href.startsWith(prefix));
-    if (!base) return false;
-    const entry = navigationEntryForPath(item.href.slice(base.length - 1));
-    return Boolean(entry && entry.key !== "home" && tenant.allowedModules.includes(entry.module));
+    if (!base) return [];
+    const path = item.href.slice(base.length - 1);
+    const entry = navigationEntryForPath(path);
+    if (!entry || entry.key === "home" || !tenant.allowedModules.includes(entry.module)) return [];
+    const moduleLabel = getShellModuleLabel(copy, entry.module, entry.label);
+    return [{href:item.href,visitedAt:item.visitedAt,moduleLabel,label:getShellRecentRouteLabel(copy,path,moduleLabel)}];
   });
 }

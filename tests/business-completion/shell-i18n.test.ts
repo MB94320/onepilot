@@ -28,6 +28,7 @@ const {
   getShellCopy,
   getShellModuleLabel,
   getShellRouteLabel,
+  getShellRecentRouteLabel,
   resolveShellLanguage,
 } = shellExports as unknown as ShellModule;
 
@@ -183,4 +184,18 @@ test('search key events select only an open permitted result and cycle from the 
  press('Enter',-1,true,[]);
  press('Enter',0,true,items,true);
  assert.deepEqual(events,['prevent','open:true','option:a','prevent','open:true','option:b','prevent','open:true','option:c','prevent','selected:b']);
+});
+
+test("actual visit destinations use current-locale labels without retaining recorded page text",()=>{
+ const fr=getShellCopy("FR"),en=getShellCopy("EN");
+ assert.equal(getShellRecentRouteLabel(fr,"/commandes","Commerce"),"Commandes & contrats");
+ assert.equal(getShellRecentRouteLabel(en,"/commandes/history","Sales"),"Orders & contracts");
+ assert.equal(getShellRecentRouteLabel(fr,"/documents/bibliotheque","Documents"),"Bibliothèque & PDF");
+ assert.equal(getShellRecentRouteLabel(en,"/documents/bibliotheque","Documents"),"Library & PDF");
+ assert.equal(getShellRecentRouteLabel(en,"/projects/unknown","Projects"),"Portfolio");
+ const history=source("src/components/p6/P6NavigationHistory.tsx");
+ assert.match(history,/getShellCopy\(useShellLanguage\(\)\)/);
+ assert.match(history,/const visit = \{ href: path, visitedAt:/);
+ assert.match(history,/allowedModules\.includes\(entry\.module\)/);
+ assert.doesNotMatch(history,/querySelector|item\.label/);
 });
