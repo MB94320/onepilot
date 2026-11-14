@@ -10,6 +10,7 @@ import {getPilotageExecutiveCopy} from '../../src/components/pilotage/pilotageEx
 import {executiveCommerceSignal, executiveObjectiveHref, executiveObjectiveRequest, executiveObjectiveReturnHref, executiveObjectiveSourceHref, executiveObjectives, executiveQualityActionHref, executiveQualitySignal, executiveQualityWithEvidence, executiveStaffingSignal, objectiveMatchesDueYear, readExecutiveObjectiveNavigation, readExecutiveObjectiveReturnScope, type ExecutiveObjective} from '../../src/lib/pilotage/executiveSignals.ts';
 import {getPilotageSignalsCopy} from '../../src/components/pilotage/pilotageSignalsCopy.ts';
 import {getPilotageDecisionCopy} from '../../src/components/pilotage/pilotageDecisionCopy.ts';
+import {readProjectRecordSelection, resolveProjectRecordSelection} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
 
 const atlas = '11111111-1111-4111-8111-111111111111';
 const other = '22222222-2222-4222-8222-222222222222';
@@ -286,7 +287,21 @@ test('the active cockpit reads Quality evidence only with its granted tenant sco
   assert.match(ui,/qualityEvidence.actions.length < qualityEvidence.confirmedCount/);
   assert.match(ui,/executiveQualityActionHref\(orgId, action\)[\s\S]*?<Link href=\{href\} prefetch=\{false\}/);
   assert.match(actions,/const selectedRecordId=readProjectRecordSelection\(searchParams\)/);
-  assert.match(actions,/selectedRecordId\?rows.find\(row=>String\(row.id\)===selectedRecordId\)\?\?null:null/);
+  assert.match(actions,/const rows = rawRows\.filter\(/);
+  assert.match(actions,/const selected=resolveProjectRecordSelection\(rows,selectedRecordId\)/);
+
+  const action={id:other,projectId:atlas};
+  const href=executiveQualityActionHref('asteria',action);
+  assert.ok(href);
+  const search=new URL(href,'http://localhost').searchParams;
+  assert.equal(search.get('projectId'),atlas);
+  const visible={id:action.id,project_id:atlas,organization_id:'asteria'};
+  const otherAction={...visible,id:atlas};
+  assert.equal(resolveProjectRecordSelection([otherAction,visible],readProjectRecordSelection(search)),visible);
+  assert.equal(resolveProjectRecordSelection([otherAction],readProjectRecordSelection(search)),null);
+  assert.equal(resolveProjectRecordSelection([visible,{...visible,project_id:other}],readProjectRecordSelection(search)),null);
+  search.append('recordId',atlas);
+  assert.equal(resolveProjectRecordSelection([otherAction,visible],readProjectRecordSelection(search)),null);
   assert.equal(getPilotageSignalsCopy('FR').qualityEvidence.shown,'Fiches affichées');
   assert.equal(getPilotageSignalsCopy('EN').qualityEvidence.confirmed,'Confirmed overdue actions');
 });
