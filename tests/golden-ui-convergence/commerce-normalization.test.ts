@@ -28,8 +28,8 @@ test('source contract: pipeline and weighted forecast KPI match their chart seri
   assert.match(cockpit,/label=\{copy.openPipeline\} value=\{euro\(invalidPeriod\?null:model.pipeline\)\}[^>]+accent="indigo"/);
   assert.match(cockpit,/label=\{copy.weightedPipeline\} value=\{euro\(invalidPeriod\?null:model.weighted\)\}[^>]+tone="info"/);
   const forecast=read('src/components/commerce/CommercialForecastPage.tsx');
-  assert.match(forecast,/label=\{copy.pipeline\} value=\{euro\(model.pipeline\)\}[^>]+accent="indigo"/);
-  assert.match(forecast,/label=\{copy.weightedForecast\} value=\{euro\(model.weighted\)\}[^>]+tone="info"/);
+  assert.match(forecast,/label=\{copy.pipeline\} value=\{euro\(emptyPartialScope \? null : model.pipeline\)\}[^>]+accent="indigo"/);
+  assert.match(forecast,/label=\{copy.weightedForecast\} value=\{euro\(emptyPartialScope \? null : model.weighted\)\}[^>]+tone="info"/);
 });
 
 test('source contract: one compact neutral KPI engine handles the semantic palette',()=>{
