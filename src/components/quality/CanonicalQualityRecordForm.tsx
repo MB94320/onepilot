@@ -12,7 +12,7 @@ import {P6SemanticBadge,P6RecordStatusBadge} from '@/components/p6/P6BusinessBad
 import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {projectEditableFields} from '@/components/projects/ProjectEntityForm';
 import {qualityFieldReferences,qualitySelectOptions,qualityReferenceLabel,riskStrategyOptions,riskScore,riskCriticalityEntry} from '@/lib/business/taxonomies';
-import {emptyEightD,eightDSteps,validateEightD,validateWhyTree,qualityClosureFailures,type QualityRecordTable,type EightD,type EightDKey,type WhyTree} from '@/lib/business/qualityRecords';
+import {emptyEightD,eightDSteps,validateEightD,validateWhyTree,qualityClosureFailures,qualityLinkedActions,type QualityRecordTable,type EightD,type EightDKey,type WhyTree} from '@/lib/business/qualityRecords';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {requirementGateLabel} from '@/lib/business/projectRequirements';
 import {QualityRecordDetail} from './QualityRecordDetail';
@@ -58,7 +58,8 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
  const query=useQuery<QualityData>({queryKey:['project-quality',orgId,projectId],retry:false,queryFn:async({signal})=>{const response=await fetch(url,{signal,cache:'no-store'});const value=await response.json().catch(()=>null) as (QualityData&{error?:unknown})|null;if(!response.ok)throw Error(qualityReadErrorCode(response.status,value?.error));if(!value||!Array.isArray(value.people)||!Array.isArray(value.risks)||!Array.isArray(value.actions)||!Array.isArray(value.nonconformities)||typeof value.canWrite!=='boolean')throw Error('QUALITY_RESPONSE_INCOMPLETE');return value;}});
  const change=(key:string,value:unknown)=>setDraft(previous=>({...previous,[key]:value}));
  const dirty=JSON.stringify(draft)!==initial||JSON.stringify(eightD)!==initialD||JSON.stringify(tree)!==initialTree;
- const linkedActions=(query.data?.actions??[]).filter(action=>(action.source_entity_id===id&&action.source_entity_type===(table==='project_risks'?'risk':'nonconformity'))||(action.origin_id===id&&action.origin_type===(table==='project_risks'?'risk':'nonconformity')));
+ const linkedParent=(table==='project_risks'?query.data?.risks:query.data?.nonconformities)?.find(item=>item.id===id);
+ const linkedActions=table==='project_actions'||!linkedParent?[]:qualityLinkedActions(linkedParent,table==='project_risks'?'risk':'nonconformity',query.data?.actions??[]);
  const isEightD=table==='project_nonconformities';
  const workflowFailures=table==='project_actions'?qualityActionWorkflowFailures(draft).map(failure=>workflowCopy[failure]):isEightD&&qualityNcClosing(row,draft)?qualityClosureFailures({...draft,eight_d:eightD,five_whys:tree},linkedActions):[];
  const parentClosed=isEightD&&['closed','completed'].includes(String(row.status));
@@ -67,7 +68,10 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
  const sourceRow=sourceType==='risk'?query.data?.risks.find(item=>item.id===sourceId):sourceType==='nonconformity'?query.data?.nonconformities.find(item=>item.id===sourceId):undefined;
  const actionSources=[{value:'manual',label:'Action manuelle'},...['risk','nonconformity'].flatMap(type=>(type==='risk'?query.data?.risks:query.data?.nonconformities)?.map(item=>({value:`${type}:${item.id}`,label:`${qualityReferenceLabel('action_origin',type)} · ${item.code} · ${item.title}`}))??[]),...(query.data?.sources?.gates??[]).map(item=>({value:`gate:${item.id}`,label:`Revue · ${requirementGateLabel(item.label)}`})),...(query.data?.sources?.requirements??[]).map(item=>({value:`requirement:${item.id}`,label:`Exigence · ${item.code} · ${item.title}`})),{value:`project:${projectId}`,label:'Projet courant'}];
  const updateStep=(patch:Partial<EightD['steps'][EightDKey]>)=>setEightD(previous=>({...previous,steps:{...previous.steps,[step]:{...previous.steps[step],...patch}}}));
- const openAction=(action:Row)=>{setActionEditor(action);if(action.id)onSelectedActionIdChange?.(String(action.id));};
+ const openAction=(action:Row)=>{
+  if(action.id&&onSelectedActionIdChange){onSelectedActionIdChange(String(action.id));return;}
+  setActionEditor(action);
+ };
  const closeAction=()=>{setActionEditor(null);onSelectedActionIdChange?.('');};
  async function save(){
   const patch:Row={};
@@ -108,9 +112,12 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
  if(initialMode==='view'&&row.id){
   const fresh=(table==='project_risks'?query.data.risks:table==='project_nonconformities'?query.data.nonconformities:query.data.actions).find(item=>item.id===row.id);
   if(!fresh)return <P6Drawer title="Objet non accessible" onClose={onClose}><p className="text-sm">La lecture de cet objet ne peut pas être confirmée sous les droits courants. Aucune version en cache n’est présentée comme actuelle.</p></P6Drawer>;
-  const selectedAction=selectedActionId?linkedActions.find(action=>String(action.id)===selectedActionId):null;
-  const activeAction=actionEditor??selectedAction;
-  return <><QualityRecordDetail sourceLinks={<QualityRecordSourceLinks orgId={orgId} projectId={projectId} table={table} row={fresh} risks={query.data.risks} ncs={query.data.nonconformities} audits={query.data.sources?.audits} onRecord={(sourceTable,sourceRow)=>setSourceEditor({table:sourceTable,row:sourceRow})}/>} table={table} row={{...fresh,project_code:row.project_code,project_name:row.project_name}} people={query.data.people} actions={linkedActions} canWrite={query.data.canWrite} onEdit={()=>setDetailEditRow(fresh)} onClose={onClose} onAction={openAction}/>{sourceEditor&&<CanonicalQualityRecordForm initialMode="view" orgId={orgId} projectId={projectId} table={sourceEditor.table} row={sourceEditor.row} onClose={()=>setSourceEditor(null)} onSaved={()=>{void query.refetch();onSaved();}}/>}{selectedActionId&&!selectedAction&&!actionEditor&&<P6Drawer title="Action liée non accessible" onClose={closeAction}><p role="alert" className="text-sm">Cette action n’est plus présente dans la lecture Qualité autorisée du projet. Aucune donnée en cache n’est affichée.</p></P6Drawer>}{activeAction&&<CanonicalQualityRecordForm orgId={orgId} projectId={projectId} table="project_actions" initialMode={activeAction.id?'view':'edit'} row={activeAction} source={{type:table==='project_risks'?'risk':'nonconformity',id,reference:String(fresh.code??''),actionType:isEightD?'corrective':'preventive'}} onClose={closeAction} onSaved={()=>{closeAction();void query.refetch();onSaved();}}/>}</>;
+  const requestedActionId=selectedActionId||String(actionEditor?.id??'');
+  const selectedAction=requestedActionId?linkedActions.find(action=>String(action.id)===requestedActionId):null;
+  const activeAction=actionEditor&&!actionEditor.id?actionEditor:selectedAction;
+  return <><QualityRecordDetail sourceLinks={<QualityRecordSourceLinks orgId={orgId} projectId={projectId} table={table} row={fresh} risks={query.data.risks} ncs={query.data.nonconformities} audits={query.data.sources?.audits} onRecord={(sourceTable,sourceRow)=>setSourceEditor({table:sourceTable,row:sourceRow})}/>} table={table} row={{...fresh,project_code:row.project_code,project_name:row.project_name}} people={query.data.people} actions={linkedActions} canWrite={query.data.canWrite} onEdit={()=>setDetailEditRow(fresh)} onClose={onClose} onAction={openAction}/>{sourceEditor&&<CanonicalQualityRecordForm initialMode="view" orgId={orgId} projectId={projectId} table={sourceEditor.table} row={sourceEditor.row} onClose={()=>setSourceEditor(null)} onSaved={()=>{void query.refetch();onSaved();}}/>}
+   {selectedActionId&&!activeAction&&<P6Drawer title={languageKey==='EN'?'Linked action unavailable':'Action liée non accessible'} onClose={closeAction}><p role="alert" className="text-sm">{languageKey==='EN'?'This action is unavailable in the authorized Quality read for this project. Cached records are not displayed.':'Cette action n’est plus présente dans la lecture Qualité autorisée du projet. Aucune donnée en cache n’est affichée.'}</p></P6Drawer>}
+   {activeAction&&<CanonicalQualityRecordForm key={String(activeAction.id??'new')} orgId={orgId} projectId={projectId} table="project_actions" initialMode={activeAction.id?'view':'edit'} row={activeAction} source={{type:table==='project_risks'?'risk':'nonconformity',id,reference:String(fresh.code??''),actionType:isEightD?'corrective':'preventive'}} onClose={closeAction} onSaved={()=>{closeAction();void query.refetch();onSaved();}}/>}</>;
  }
  return <P6Drawer size={isEightD?"xl":"large"} expandable title={drawerTitle} subtitle={String(row.code??'Objet canonique Qualité — contexte Projet')} onClose={onClose}>
   <P6BusinessForm dirty={dirty||!row.id} valid={Boolean(String(draft.title??'').trim())&&Boolean(query.data?.canWrite)&&workflowFailures.length===0} disabledReason={query.data&&!query.data.canWrite?'Les droits d’écriture Qualité et Projet sont requis sur le projet sélectionné.':isEightD&&query.data&&!query.data.ncEnabled?'La capacité Qualité avancée n’est pas disponible.':workflowFailures[0]} onSave={save} onCancel={onClose}>
@@ -143,9 +150,9 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
 }
 
 /** Select a governed existing project in the transverse master; never create a parallel dossier. */
-export function CanonicalQualityContextForm({orgId,table,row,projects,onClose,onSaved,initialMode='edit'}:{orgId:string;table:QualityRecordTable;row:Row;projects:{id:string;code:string;name:string}[];onClose:()=>void;onSaved:()=>void;initialMode?:'view'|'edit'}){
+export function CanonicalQualityContextForm({orgId,table,row,projects,onClose,onSaved,initialMode='edit',selectedActionId,onSelectedActionIdChange}:{orgId:string;table:QualityRecordTable;row:Row;projects:{id:string;code:string;name:string}[];onClose:()=>void;onSaved:()=>void;initialMode?:'view'|'edit';selectedActionId?:string;onSelectedActionIdChange?:(id:string)=>void}){
  const [projectId,setProjectId]=useState(String(row.project_id??''));
  if(table==='project_actions'&&!row.project_id&&(row.source_entity_type??row.origin_type)==='avv'&&(row.source_entity_id??row.origin_id))return <P6Drawer title="Action liée au post-mortem AVV" onClose={onClose}><p className="text-sm">Cette action canonique est rattachée à une opportunité, sans projet. Son responsable, son échéance, son statut et sa preuve se modifient dans le post-mortem du dossier d’origine, avec les mêmes droits Qualité.</p><Link className={goldenSecondaryButtonClassName} href={`/${encodeURIComponent(orgId)}/commerce/workflow?postMortemId=${encodeURIComponent(String(row.source_entity_id??row.origin_id))}`}>Ouvrir le post-mortem et l’action</Link></P6Drawer>;
- if(projectId)return <CanonicalQualityRecordForm initialMode={initialMode} key={projectId} orgId={orgId} projectId={projectId} table={table} row={row} onClose={onClose} onSaved={onSaved}/>;
+ if(projectId)return <CanonicalQualityRecordForm initialMode={initialMode} key={projectId} orgId={orgId} projectId={projectId} table={table} row={row} selectedActionId={selectedActionId} onSelectedActionIdChange={onSelectedActionIdChange} onClose={onClose} onSaved={onSaved}/>;
  return <P6Drawer title={`Créer · ${titles[table]}`} onClose={onClose}><p className="mb-3 text-sm">Choisissez le projet existant auquel rattacher l’objet canonique.</p><P6SearchableSelect label="Projet / dossier" value={projectId} onChange={setProjectId} options={projects.map(project=>({value:project.id,label:`${project.code} · ${project.name}`}))}/></P6Drawer>;
 }

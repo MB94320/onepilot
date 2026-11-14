@@ -31,8 +31,8 @@ test('Project resolves the URL selection from the authorized canonical read and 
 
 test('linked action navigation uses the authorized Quality query and returns to its parent record',()=>{
  const form=readFileSync(new URL('../../src/components/quality/CanonicalQualityRecordForm.tsx',import.meta.url),'utf8');
- assert.match(form,/linkedActions\.find\(action=>String\(action\.id\)===selectedActionId\)/);
- assert.match(form,/const openAction=\(action:Row\)=>\{setActionEditor\(action\);if\(action\.id\)onSelectedActionIdChange\?\.\(String\(action\.id\)\);\}/);
+ assert.match(form,/linkedActions\.find\(action=>String\(action\.id\)===requestedActionId\)/);
+ assert.match(form,/const openAction=\(action:Row\)=>\{\s*if\(action\.id&&onSelectedActionIdChange\)\{onSelectedActionIdChange\(String\(action\.id\)\);return;\}\s*setActionEditor\(action\);/);
  assert.match(form,/const closeAction=\(\)=>\{setActionEditor\(null\);onSelectedActionIdChange\?\.\(''\);\}/);
  assert.match(form,/Action liée non accessible/);
  assert.match(form,/Aucune donnée en cache n’est affichée/);
