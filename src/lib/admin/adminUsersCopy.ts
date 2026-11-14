@@ -1,0 +1,40 @@
+import {formatP6DateTime} from '../p6-ui/formatters.ts';
+
+const fr={
+ details:'Détail de l’utilisateur',unavailable:'Utilisateur indisponible',description:'Cet utilisateur ne figure pas dans le lot autorisé actuellement chargé.',back:'Retour aux utilisateurs',
+ name:'Identité',email:'E-mail',role:'Rôle',status:'État',modules:'Modules',activity:'Dernière activité',mfa:'MFA',
+ unknown:'Non renseigné',verified:'Vérifiée',notVerified:'Non vérifiée',noUsers:'Aucun utilisateur dans ce lot',sourceUnavailable:'Annuaire indisponible',sourceDescription:'Actualisez la lecture ou contactez votre administrateur.',
+ memberships:'Appartenances par organisation',noMemberships:'Aucune appartenance dans le périmètre chargé.',organization:'Organisation',
+ projectRules:'Règles de lecture Projet',noRules:'Aucune règle Projet non révoquée dans le lot chargé.',noRuleSource:'Les règles Projet sont indisponibles.',projectUnknown:'Projet non renseigné',allow:'Autorisation',deny:'Refus',
+ rulesCoverage:'Règles enregistrées dans le lot chargé. Le droit effectif est évalué pour chaque action.',
+ help:{why:'Consulter les identités, appartenances et règles Projet du périmètre autorisé.',contains:'Identité, e-mail, rôles, état, modules, dernière activité et présence d’un facteur MFA vérifié.',audience:'Administrateurs autorisés dans le périmètre actif.',actions:'Recherchez et filtrez le lot chargé, puis ouvrez la fiche. Fermez la fiche pour revenir au même lot et à ses filtres. Les actions proposées sont soumises à une vérification serveur.',relations:'Une règle Projet enregistrée peut autoriser ou refuser la lecture. Le serveur évalue aussi la portée et la hiérarchie des rôles.'},
+ roles:{owner:'Propriétaire',tenant_owner:'Propriétaire',admin:'Administrateur',tenant_admin:'Administrateur',manager:'Responsable',member:'Membre',external:'Externe','Platform Superadmin':'Platform Superadmin','Sans appartenance':'Sans appartenance'},
+ statuses:{active:'Actif',pending:'En attente',suspended:'Suspendu',revoked:'Révoqué',archived:'Archivé',invited:'Invité'},
+};
+const en:typeof fr={
+ details:'User details',unavailable:'User unavailable',description:'This user is not in the currently loaded authorized results.',back:'Back to users',
+ name:'Identity',email:'Email',role:'Role',status:'Status',modules:'Modules',activity:'Last activity',mfa:'MFA',
+ unknown:'Not provided',verified:'Verified',notVerified:'Not verified',noUsers:'No users in this server page',sourceUnavailable:'Directory unavailable',sourceDescription:'Refresh the data or contact your administrator.',
+ memberships:'Memberships by organization',noMemberships:'No memberships in the loaded scope.',organization:'Organization',
+ projectRules:'Project read rules',noRules:'No unrevoked Project rules in the loaded results.',noRuleSource:'Project rules are unavailable.',projectUnknown:'Project not provided',allow:'Allow',deny:'Deny',
+ rulesCoverage:'The list covers the loaded rules. Effective permissions are evaluated for each action.',
+ help:{why:'Review identities, memberships and Project rules in the authorized scope.',contains:'Identity, email, roles, status, modules, last activity and presence of a verified MFA factor.',audience:'Administrators authorized in the active scope.',actions:'Search and filter the loaded results, then open a user. Close the details to return to the same page and filters. The server checks any available action.',relations:'A recorded Project rule can allow or deny read access. The server also evaluates scope and role hierarchy.'},
+ roles:{owner:'Owner',tenant_owner:'Owner',admin:'Administrator',tenant_admin:'Administrator',manager:'Manager',member:'Member',external:'External','Platform Superadmin':'Platform Superadmin','Sans appartenance':'No membership'},
+ statuses:{active:'Active',pending:'Pending',suspended:'Suspended',revoked:'Revoked',archived:'Archived',invited:'Invited'},
+};
+export const adminUsersCopy={FR:fr,EN:en};
+
+export function adminUserValue(key:string,value:unknown,language:keyof typeof adminUsersCopy){
+ const copy=adminUsersCopy[language];
+ if(key==='mfa')return value===true?copy.verified:value===false?copy.notVerified:copy.unknown;
+ if(typeof value!=='string'||!value.trim()||value==='Non renseigné')return copy.unknown;
+ if(key==='last_activity')return formatP6DateTime(value,{locale:language==='EN'?'en':'fr',fallback:copy.unknown});
+ if(key==='role')return [...new Set(value.split(/,\s*/).map(role=>Object.hasOwn(copy.roles,role)?copy.roles[role as keyof typeof copy.roles]:copy.unknown))].join(', ');
+ if(key==='status')return Object.hasOwn(copy.statuses,value)?copy.statuses[value as keyof typeof copy.statuses]:copy.unknown;
+ if(key==='organization'&&value==='Vue plateforme')return language==='EN'?'Platform view':value;
+ return value;
+}
+
+export function adminUserScopedRows<T extends {organization_id:string}>(rows:readonly T[],scope:'tenant'|'platform',tenantId:string|null) {
+ return rows.filter(row=>scope==='platform'||(tenantId!==null&&row.organization_id===tenantId));
+}
