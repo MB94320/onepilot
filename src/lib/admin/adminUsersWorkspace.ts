@@ -33,6 +33,7 @@ export function adminServerPageHref(path: string, search: Pick<URLSearchParams, 
   query.delete('admin_user');
   query.delete('admin_invitation');
   query.delete('admin_audit');
+  query.delete('admin_session');
   if (page > 0) query.set('page', String(page));
   else query.delete('page');
   const suffix = query.toString();

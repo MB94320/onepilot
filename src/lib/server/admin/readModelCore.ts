@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { createClient } from "../../supabase/server";
 import type { AdminContext, AdminSection } from "../../admin/adminContext";
 import type { CommercialCatalogue } from "../../subscription/commercial";
@@ -113,10 +114,17 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
   assertTenantProjection(context,payload.rows);
   if(section === "sessions"){
    const people=await db.rpc("p6_admin_people" as never,{p_scope:context.scope,p_tenant:context.activeTenantId,p_offset:0} as never);
-   const identities=people.data as unknown as {rows?:AdminRow[]}|null;
-   if(identities?.rows)assertTenantProjection(context,identities.rows);
-   const accounts=new Map((identities?.rows ?? []).map(row=>[row.id,String(row.full_name)]));
-   return {...base,rows:payload.rows.map<AdminRow>(row=>({...row,account_name:accounts.get(String(row.user_id)) ?? "Compte autorisé — identité non disponible dans ce lot"})),total:payload.total ?? payload.rows.length,limited:(payload.total ?? 0)>pageSize};
+   const identities=people.error?null:people.data as unknown as {rows?:AdminRow[]}|null;
+   const identityRows=Array.isArray(identities?.rows)?identities.rows:[];
+   assertTenantProjection(context,identityRows);
+   const accounts=new Map(identityRows.map(row=>[row.id,typeof row.full_name==='string'?row.full_name:null]));
+   const rows=payload.rows.map<AdminRow>(row=>({
+    id:createHash('sha256').update(JSON.stringify(['admin-session',context.scope,context.activeTenantId,row.id])).digest('hex'),
+    organization_id:row.organization_id,organization:row.organization,
+    account_name:accounts.get(String(row.user_id))??null,
+    created_at:row.created_at,updated_at:row.updated_at,aal:row.aal,
+   }));
+   return {...base,rows,total:payload.total ?? rows.length,limited:(payload.total ?? 0)>pageSize};
   }
   if(section === "alerts"){
    const rows=payload.rows.filter(row=>["suspended","revoked"].includes(String(row.status)) || /(^|, )(owner|admin|tenant_owner|tenant_admin|Platform Superadmin)(,|$)/.test(String(row.role)) && row.mfa===false).map<AdminRow>(row=>({...row,attention:["suspended","revoked"].includes(String(row.status)) ? "Appartenance ou compte désactivé — vérifier les accès attendus" : "Compte privilégié sans facteur MFA vérifié",priority:["suspended","revoked"].includes(String(row.status)) ? "À examiner" : "Sécurité renforcée recommandée"}));
