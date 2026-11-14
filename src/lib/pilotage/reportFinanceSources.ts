@@ -1,0 +1,82 @@
+import {financePeriodSourceHref} from '../business/financePeriods.ts';
+
+export type PilotageReportFinanceSource={
+ id:string;projectId:string;periodStart:string;periodEnd:string;href:string;
+};
+
+const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+function date(value:unknown){
+ const candidate=typeof value==='string'?value.slice(0,10):'';
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(candidate))return null;
+ const parsed=new Date(candidate+'T00:00:00Z');
+ return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===candidate?candidate:null;
+}
+
+function record(value:unknown):Record<string,unknown>{
+ return value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
+}
+
+function id(value:unknown){
+ return typeof value==='string'&&uuid.test(value)?value.toLowerCase():null;
+}
+
+export function pilotageReportUsesFinance(report:unknown){
+ const modules=record(report).source_modules;
+ return Array.isArray(modules)&&modules.some(module=>typeof module==='string'&&module.trim().toLowerCase()==='finance');
+}
+
+/** Exact Finance records supporting a project-scoped report period. Invalid,
+ * unlinked and non-overlapping records are never inferred into the result. */
+export function pilotageReportFinanceSources(
+ organization:string,
+ report:unknown,
+ linkedProjectIds:readonly string[],
+ periods:readonly unknown[],
+):PilotageReportFinanceSource[]{
+ const reportRecord=record(report);
+ const reportId=id(reportRecord.id);
+ const reportStart=date(reportRecord.period_start),reportEnd=date(reportRecord.period_end);
+ if(!pilotageReportUsesFinance(reportRecord)||!organization.trim()||!reportStart||!reportEnd||reportStart>reportEnd)return [];
+ const projects=new Set(linkedProjectIds.filter(id=>uuid.test(id)).map(id=>id.toLowerCase()));
+ if(!projects.size)return [];
+ const seen=new Set<string>();
+ const result:PilotageReportFinanceSource[]=[];
+ for(const value of periods){
+  const row=record(value);
+  if(row.archived_at!==null&&row.archived_at!==undefined&&row.archived_at!=='')continue;
+  const periodId=id(row.id);
+  const projectId=id(row.project_id);
+  const periodStart=date(row.period_start),periodEnd=date(row.period_end);
+  if(!periodId||seen.has(periodId)||!projectId||!projects.has(projectId)||!periodStart||!periodEnd||periodStart>periodEnd)continue;
+  if(periodEnd<reportStart||periodStart>reportEnd)continue;
+  const baseHref=financePeriodSourceHref(organization,'marges',projectId,periodId,periodStart);
+  if(!baseHref)continue;
+  const url=new URL(baseHref,'http://p6one.local');
+  if(reportId){
+   url.searchParams.set('finance_report_origin',reportId);
+   url.searchParams.set('finance_report_project',projectId);
+  }
+  seen.add(periodId);
+  result.push({id:periodId,projectId,periodStart,periodEnd,href:url.pathname+url.search});
+ }
+ return result.sort((left,right)=>left.periodStart.localeCompare(right.periodStart)||left.projectId.localeCompare(right.projectId)||left.id.localeCompare(right.id));
+}
+
+/** Return to the exact persisted report only from the Finance row carried by
+ * the outbound link. Repeated, malformed or mismatched context fails closed. */
+export function pilotageReportFinanceReturnHref(
+ organization:string,
+ search:Pick<URLSearchParams,'getAll'>,
+ selectedRow:unknown,
+):string|null{
+ const values=(key:string)=>search.getAll(key);
+ const origins=values('finance_report_origin'),projects=values('finance_report_project');
+ const periods=values('finance_period'),records=values('finance_record');
+ if(origins.length!==1||projects.length!==1||periods.length!==1||records.length!==1)return null;
+ const reportId=id(origins[0]),projectId=id(projects[0]),periodId=id(periods[0]),recordId=id(records[0]);
+ const selected=record(selectedRow),selectedId=id(selected.id),selectedProject=id(selected.project_id);
+ if(!organization.trim()||!reportId||!projectId||!periodId||recordId!==periodId||selectedId!==periodId||selectedProject!==projectId)return null;
+ const query=new URLSearchParams({pilotage_project:projectId,pilotage_report:reportId});
+ return `/${encodeURIComponent(organization)}/pilotage/rapports?${query}`;
+}

@@ -78,7 +78,10 @@ type Copy = Readonly<{
     nonconformities: Readonly<{ label: string; impact: string; action: string }>;
     objectives: Readonly<{ label: string; impact: string; action: string }>;
   }>;
-  detail: Readonly<{ close: string; linkedProjects: string }>;
+  detail: Readonly<{
+    close:string;linkedProjects:string;financeSources:string;financeSourceAction:string;
+    financeDenied:string;financeUnavailable:string;financeEmpty:string;
+  }>;
 }>;
 
 const fr: Copy = {
@@ -125,7 +128,12 @@ const fr: Copy = {
     empty: "Aucun élément ne requiert d’action dans les sources contrôlées.", sourceAction: "Consulter le registre",
     risks: { label: "Risques inacceptables", impact: "Exposition forte sur les objectifs, la marge ou les délais.", action: "Arbitrer le plan de réduction, le responsable et l’échéance." }, deliverables: { label: "Livrables en retard", impact: "Risque contractuel, satisfaction client et décalage de facturation.", action: "Replanifier avec accord, traiter la cause et sécuriser l’acceptation." }, nonconformities: { label: "NC échues", impact: "Écarts non maîtrisés et risque de récurrence.", action: "Finaliser 8D, preuves et contrôle d’efficacité." }, objectives: { label: "Objectifs bloqués", impact: "Trajectoire stratégique compromise sans décision.", action: "Décider d’un levier, d’un responsable et d’une nouvelle prévision." },
   },
-  detail: { close: "Fermer", linkedProjects: "Projets rattachés" },
+  detail: {
+    close:"Fermer",linkedProjects:"Projets rattachés",financeSources:"Périodes Finance rattachées",
+    financeSourceAction:"Ouvrir Valorisation et marges",financeDenied:"Le module Finance n’est pas disponible dans votre périmètre.",
+    financeUnavailable:"La lecture complète des périodes Finance n’a pas pu être confirmée.",
+    financeEmpty:"Aucune période Finance accessible ne recouvre la période de ce rapport.",
+  },
 };
 
 const en: Copy = {
@@ -172,7 +180,12 @@ const en: Copy = {
     empty: "No items require action in the sources reviewed.", sourceAction: "Open register",
     risks: { label: "Unacceptable risks", impact: "High exposure affecting objectives, margin or deadlines.", action: "Decide the mitigation plan, owner and due date." }, deliverables: { label: "Overdue deliverables", impact: "Contractual risk, customer satisfaction and delayed billing.", action: "Replan with approval, address the cause and secure acceptance." }, nonconformities: { label: "Overdue nonconformities", impact: "Uncontrolled variance and recurrence risk.", action: "Complete 8D, evidence and effectiveness checks." }, objectives: { label: "Blocked objectives", impact: "The strategic trajectory is at risk without a decision.", action: "Decide a lever, owner and revised forecast." },
   },
-  detail: { close: "Close", linkedProjects: "Linked projects" },
+  detail: {
+    close:"Close",linkedProjects:"Linked projects",financeSources:"Linked Finance periods",
+    financeSourceAction:"Open Valuation and margins",financeDenied:"The Finance module is not available in your scope.",
+    financeUnavailable:"A complete read of Finance periods could not be confirmed.",
+    financeEmpty:"No accessible Finance period overlaps this report period.",
+  },
 };
 
 const copies: Readonly<Record<PilotageReportsLanguage, Copy>> = { FR: fr, EN: en };

@@ -56,6 +56,7 @@ import {requestPilotageAuthority} from "@/lib/pilotage/authorization";
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {formatPilotageReportDate,formatPilotageReportMonth,formatPilotageReportPercent,getPilotageReportsCopy,pilotageReportFormError,pilotageReportFrequencyLabel,pilotageReportStatusLabel,pilotageReportTypeLabel} from "@/components/pilotage/pilotageReportsCopy";
 import {pilotageReportDraftCoverage,pilotageReportEmptyState} from '@/lib/pilotage/reportDraftCoverage';
+import {pilotageReportFinanceSources,pilotageReportUsesFinance} from '@/lib/pilotage/reportFinanceSources';
 
 type AnyRow = Record<string, any>;
 type Mode = "dashboard" | "reports" | "objectives";
@@ -141,11 +142,12 @@ const incompleteSourceMessage = {
   unavailable: "La source est indisponible.",
 };
 
-async function loadPilotage(orgId: string, focus?: { scope: PilotageProjectScope; mode: Mode; allowedOrganizationId: string | null }) {
+async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope; mode: Mode; allowedOrganizationId: string | null }|undefined, allowedFinanceOrganizationId:string|null) {
   const organization = await resolveOrganization(orgId);
   const unavailableSources:string[]=[];
   const cappedSources:string[]=[];
-  const read = async (table: string, options: { archived?: boolean; order?: string; objectiveProjectId?: string } = {}) => {
+  const financeAllowed=allowedFinanceOrganizationId===organization.id;
+  const read = async (table: string, options: { archived?: boolean; order?: string; objectiveProjectId?: string; projectId?: string } = {}) => {
     const readPage = (withArchiveFilter: boolean) => {
       const request = (columns: string) => {
         let base = (supabase.from(table as never) as any)
@@ -154,6 +156,7 @@ async function loadPilotage(orgId: string, focus?: { scope: PilotageProjectScope
         if (options.objectiveProjectId) {
           base = base.eq("source_entity_id", options.objectiveProjectId).in("source_module", [...pilotageProjectSourceModules]);
         }
+        if(options.projectId)base=base.eq('project_id',options.projectId);
         return (withArchiveFilter ? base.is("archived_at", null) : base).limit(1500);
       };
       return table === "project_audits" ? readCompatibleAuditSummary<AnyRow>(request) : request("*");
@@ -167,6 +170,10 @@ async function loadPilotage(orgId: string, focus?: { scope: PilotageProjectScope
     const rows: AnyRow[] = result.error ? [] : (result.data || []);
     return options.order ? rows.sort((left, right) => String(right[options.order!] || "").localeCompare(String(left[options.order!] || ""), "fr", { numeric: true })) : rows;
   };
+  const readFinancials=(projectId?:string)=>{
+    if(!financeAllowed){unavailableSources.push(financialPeriodSource);return Promise.resolve([] as AnyRow[]);}
+    return read(financialPeriodSource,{archived:true,order:'period_start',projectId});
+  };
   if (focus) {
     let project: AnyRow | null = null;
     if (focus.mode !== "dashboard" && focus.scope.projectId && focus.allowedOrganizationId === organization.id) {
@@ -175,15 +182,16 @@ async function loadPilotage(orgId: string, focus?: { scope: PilotageProjectScope
       if (result.error) unavailableSources.push("project_projects");
       else project = result.data;
     }
-    const objectives = project && focus.mode === "objectives"
-      ? await read("pilotage_objectives", { order: "target_date", objectiveProjectId: project.id }) : [];
-    const reports = project && focus.mode === "reports"
-      ? await read("pilotage_reports", { order: "period_end" }) : [];
+    const [objectives,reports,financials]=await Promise.all([
+      project&&focus.mode==='objectives'?read('pilotage_objectives',{order:'target_date',objectiveProjectId:project.id}):Promise.resolve([]),
+      project&&focus.mode==='reports'?read('pilotage_reports',{order:'period_end'}):Promise.resolve([]),
+      project&&focus.mode==='reports'?readFinancials(project.id):Promise.resolve([]),
+    ]);
     return {
       organization, projects: project ? [project] : [], unavailableSources, cappedSources,
       objectives: pilotageRowsForProject(objectives, "objectives", project?.id),
       reports: pilotageRowsForProject(reports, "reports", project?.id),
-      objectiveMeasurements: [], financials: [], risks: [], nonconformities: [], deliverables: [],
+      objectiveMeasurements: [], financials, risks: [], nonconformities: [], deliverables: [],
       prospects: [], staffing: [], actions: [], employees: [], absences: [], audits: [],
       satisfaction: [], offers: [], orders: [],
     };
@@ -201,7 +209,7 @@ async function loadPilotage(orgId: string, focus?: { scope: PilotageProjectScope
   const [objectives, reports, objectiveMeasurements, projects, financials, risks, nonconformities, deliverables, prospects, staffing, actions, employees, absences, audits, satisfaction, offers, orders] = await Promise.all([
     read("pilotage_objectives", { order: "target_date" }), read("pilotage_reports", { order: "period_end" }),
     read("pilotage_objective_measurements", { archived: false, order: "measured_on" }),
-    read("project_projects", { order: "code" }), read(financialPeriodSource, { order: "period_start" }),
+    read("project_projects", { order: "code" }), readFinancials(),
     read("project_risks", { order: "review_date" }), read("project_nonconformities", { order: "due_date" }),
     read("project_deliverables", { order: "planned_date" }), readCommercialReporting(),
     read(staffingSource, { archived: false }), read("project_actions", { order: "due_date" }),
@@ -236,11 +244,13 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const executiveReturnHref = objectiveNavigation?.fromExecutive
     ? executiveObjectiveReturnHref(orgId, objectiveNavigation.scope, objectiveNavigation.attention) : null;
   const allowedOrganizationId = allowedModules.includes("projects") ? active?.id ?? null : null;
+  const allowedFinanceOrganizationId=allowedModules.includes('finance')?active?.id??null:null;
+  const pilotageEntitlementKey=[...allowedModules].sort().join('|')||'none';
   const focus = projectScope ? { scope: projectScope, mode, allowedOrganizationId } : undefined;
-  const pilotageQueryKey = ["pilotage-v13", orgId];
+  const pilotageQueryKey = ["pilotage-v13", orgId, "entitlements",pilotageEntitlementKey,"finance-authority", allowedFinanceOrganizationId??"denied"];
   const query = useQuery({
     queryKey: focus ? [...pilotageQueryKey, "project", focus] : pilotageQueryKey,
-    queryFn: () => loadPilotage(orgId, focus),
+    queryFn: () => loadPilotage(orgId, focus, allowedFinanceOrganizationId),
     enabled: !invalidObjectiveScope,
   });
   const authority=useQuery({
@@ -339,6 +349,9 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   };
   const selectedProjectIds = selectedInScope && mode !== "dashboard" ? pilotageRecordProjectIds(mode, selectedInScope) : [];
   const selectedProjects = projectsVisible.filter((project) => selectedProjectIds.includes(project.id));
+  const selectedReportUsesFinance=selectedInScope&&mode==='reports'&&pilotageReportUsesFinance(selectedInScope);
+  const selectedReportFinanceSources=selectedInScope&&mode==='reports'
+    ?pilotageReportFinanceSources(orgId,selectedInScope,selectedProjectIds,data?.financials??[]):[];
   const directCreate = objectiveCreateFromUrl && canWrite && !focus;
   const canShowForm = (formOpen || directCreate) && canWrite && (mode !== "reports" || reportsSource === "complete") && (!focus || Boolean(editing && rows.some((row) => row.id === editing.id)));
 
@@ -642,6 +655,18 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
           return href && <Link key={project.id} href={href} className={goldenSecondaryButtonClassName} prefetch={false}>{language==="EN"?"Project 360":"Projet 360"} · {project.code}</Link>;
         })}
       </nav>}
+      {selectedProjects.length>0&&selectedReportUsesFinance&&<section aria-label={reportCopy.detail.financeSources} className="mt-4 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+        <h3 className="text-sm font-semibold">{reportCopy.detail.financeSources}</h3>
+        {!allowedModules.includes('finance')?<p className="mt-2 text-sm">{reportCopy.detail.financeDenied}</p>
+          :financialSource!=='complete'?<p className="mt-2 text-sm">{reportCopy.detail.financeUnavailable}</p>
+          :selectedReportFinanceSources.length===0?<p className="mt-2 text-sm">{reportCopy.detail.financeEmpty}</p>
+          :<nav className="mt-3 flex flex-wrap gap-3">{selectedReportFinanceSources.map(source=>{
+            const project=selectedProjects.find(item=>item.id===source.projectId);
+            return <Link key={source.id} href={source.href} className={goldenSecondaryButtonClassName} prefetch={false}>
+              {reportCopy.detail.financeSourceAction} · {project?.code??reportCopy.common.unavailable} · {formatPilotageReportMonth(source.periodStart,language)}
+            </Link>;
+          })}</nav>}
+      </section>}
       <div className="mt-5 grid gap-3 sm:grid-cols-2">{columns.map((column) => <HrInfo key={column.key} label={column.label} value={column.value(selectedInScope)} />)}</div>
       {[["executive_summary",reportCopy.form.executiveSummary],["decisions",reportCopy.form.decisions],["recommended_actions",reportCopy.form.recommendedActions]].map(([key,label]) =>
         selectedInScope[key] && <section key={key} className="mt-4 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
