@@ -186,6 +186,6 @@ test('Project uses the selected row of its existing projection and exposes a rea
  assert.match(component,/const returnHref=detail&&canReturnToQuality\?qualityDeliveryControlReturnHref/);
  assert.match(component,/useIsFetching\(\{queryKey:\['p6-business',orgId,'projects'\],exact:false\}\)/);
  assert.match(workspace,/queryKey:\['p6-business',orgId,module,offset\]/);
- assert.match(component,/requested&&!detail&&!pending&&<P6EmptyState/);
+ assert.match(component,/requested&&!detail&&!pending&&!readFailed&&<P6EmptyState/);
  assert.match(component,/footer=\{returnHref&&<Link href=\{returnHref\}/);
 });
