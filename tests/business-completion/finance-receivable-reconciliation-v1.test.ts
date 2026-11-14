@@ -15,7 +15,9 @@ test('invoice and collection reconciliation reports only fully measured canonica
  assert.deepEqual(financeReceivableReconciliation({outstandingAmount:79.99,invoiced:100,collected:20}),{state:'outstanding_mismatch',amount:0.01,expected:80});
  assert.deepEqual(financeReceivableReconciliation({outstandingAmount:null,invoiced:100,collected:20}),{state:'partial',amount:null,expected:null});
  assert.deepEqual(financeReceivableReconciliation({outstandingAmount:0,invoiced:0,collected:0}),{state:'complete',amount:0,expected:0});
- assert.deepEqual(financeReceivableReconciliationSummary([complete,overcollected,mismatch,{outstandingAmount:null,invoiced:100,collected:20}]),{count:2,amount:30});
+ assert.deepEqual(financeReceivableReconciliationSummary([complete,overcollected,mismatch,{outstandingAmount:null,invoiced:100,collected:20}]),{count:2,amount:30,measured:3,unavailable:1});
+ assert.deepEqual(financeReceivableReconciliationSummary([{outstandingAmount:null,invoiced:100,collected:20}]),{count:0,amount:null,measured:0,unavailable:1});
+ assert.deepEqual(financeReceivableReconciliationSummary([complete]),{count:0,amount:0,measured:1,unavailable:0});
 });
 
 test('reconciliation is an exact fail-closed register slice and leaves existing collection alerts intact',()=>{
@@ -36,6 +38,9 @@ test('the active Finance alert persists the reconciliation slice and explains it
  assert.match(page,/financeReceivableReconciliationSummary\(scopedRows/);
  assert.match(page,/setWorkspace\(\{finance_view:'pilotage',finance_alert:alert\}\)/);
  assert.match(page,/alert==='reconcile'\?'critical'/);
+ assert.match(page,/collectionsCopy\.reconciliation\.unavailable/);
+ assert.match(page,/collectionMoney\(selectedReconciliation\.expected\)/);
+ assert.match(page,/collectionMoney\(selectedReceivable\.outstandingAmount\)/);
  for(const language of ['FR','EN'] as const){
   const copy=getFinanceCollectionsCopy(language).alerts;
   assert.ok(copy.items.reconcile.title&&copy.items.reconcile.recommendation);

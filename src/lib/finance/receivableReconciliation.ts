@@ -33,8 +33,11 @@ export function financeReceivableNeedsReconciliation(row:FinanceReceivableReconc
 }
 
 export function financeReceivableReconciliationSummary(rows:readonly FinanceReceivableReconciliationRow[]) {
- const issues=rows.map(financeReceivableReconciliation).filter(result=>result.state==='overcollected'||result.state==='outstanding_mismatch');
- return {count:issues.length,amount:issues.reduce((sum,result)=>sum+(result.amount??0),0)};
+ const results=rows.map(financeReceivableReconciliation);
+ const issues=results.filter(result=>result.state==='overcollected'||result.state==='outstanding_mismatch');
+ const measured=results.filter(result=>result.state!=='partial').length;
+ const amount=measured?issues.reduce((sum,result)=>sum+Math.round(result.amount*100),0)/100:null;
+ return {count:issues.length,amount,measured,unavailable:rows.length-measured};
 }
 
 export function readFinanceReceivableAlert(value:unknown):FinanceReceivableAlert|null {
