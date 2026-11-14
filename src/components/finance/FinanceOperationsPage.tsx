@@ -661,17 +661,17 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const selectedInvoiceCollectionsHref = mode === 'billing' && selected?.kind === 'period' && selected.project_id
     && selectedInvoiceCollectionState
     && active?.id === organizationId && allowedModules.includes('finance')
-    ? financeReceivableAlertHref(financeBillingCollectionsRecordHref(orgId, selected.project_id, selected.id, selected.period.period_start),collectionAlert)
+    ? financeReceivableAlertHref(financeBillingCollectionsRecordHref(orgId, selected.project_id, selected.id, selected.period.period_start,searchParams),collectionAlert)
     : null;
   const selectedBillingHref = collectionMode && selected?.kind === 'period' && selected.project_id
     && selectedInvoiceCollectionState
     && active?.id === organizationId && allowedModules.includes('finance')
-    ? financeReceivableAlertHref(financeCollectionsBillingRecordHref(orgId,selected.project_id,selected.id,selected.period.period_start),collectionAlert)
+    ? financeReceivableAlertHref(financeCollectionsBillingRecordHref(orgId,selected.project_id,selected.id,selected.period.period_start,searchParams),collectionAlert)
     : null;
   const selectedBillingPeriodHref = collectionMode && selected?.kind === 'period' && selected.project_id
     && !selectedInvoiceCollectionState
     && active?.id === organizationId && allowedModules.includes('finance')
-    ? financeCollectionsBillingRecordHref(orgId,selected.project_id,selected.id,selected.period.period_start)
+    ? financeCollectionsBillingRecordHref(orgId,selected.project_id,selected.id,selected.period.period_start,searchParams)
     : null;
   const selectedReceivable=selected&&(collectionMode||isBilling||isCash)?collectionAlertRow(selected):null;
   const selectedFollowUpReason=selectedReceivable&&collectionAlert==='followup'?financeCollectionFollowUpReason(selectedReceivable,asOf):null;

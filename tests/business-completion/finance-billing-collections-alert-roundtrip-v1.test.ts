@@ -40,7 +40,7 @@ test('the round trip drops untrusted alert values instead of propagating a raw q
 
 test('the active drawer passes only its parsed alert context in both directions',()=>{
  const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
- assert.match(page,/financeReceivableAlertHref\(financeBillingCollectionsRecordHref\(orgId, selected\.project_id, selected\.id, selected\.period\.period_start\),collectionAlert\)/);
- assert.match(page,/financeReceivableAlertHref\(financeCollectionsBillingRecordHref\(orgId,selected\.project_id,selected\.id,selected\.period\.period_start\),collectionAlert\)/);
+ assert.match(page,/financeReceivableAlertHref\(financeBillingCollectionsRecordHref\(orgId, selected\.project_id, selected\.id, selected\.period\.period_start,searchParams\),collectionAlert\)/);
+ assert.match(page,/financeReceivableAlertHref\(financeCollectionsBillingRecordHref\(orgId,selected\.project_id,selected\.id,selected\.period\.period_start,searchParams\),collectionAlert\)/);
  assert.match(page,/const collectionAlert=.*readFinanceReceivableAlert\(workspace\.finance_alert\)/);
 });
