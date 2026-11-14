@@ -17,7 +17,9 @@ test('date ordering and filtering use ISO chronology across month/year boundarie
 test('linked Quality actions expose their canonical code and use governed status badges',()=>{
  const form=source('src/components/quality/CanonicalQualityRecordForm.tsx');
  assert.match(form,/key:'code',label:'N° action'/);
- for(const path of ['QualityRecordDetail','QualityTargetAuditPanel'])assert.match(source(`src/components/quality/${path}.tsx`),/<P6GovernedBadge reference="action_status"/);
+ const detail=source('src/components/quality/QualityRecordDetail.tsx');
+ assert.match(detail,/<P6SemanticBadge label=\{label\('action_status',a\.status\)\} semanticValue=\{String\(a\.status\?\?''\)\} tone=\{operationalStatusEntry\(a\.status,'project_actions'\)\.tone\}/);
+ assert.match(source('src/components/quality/QualityTargetAuditPanel.tsx'),/<P6GovernedBadge reference="action_status"/);
  assert.match(source('src/components/quality/QualityTargetAuditPanel.tsx'),/<P6GovernedBadge reference="nc_severity"/);
 });
 test('Audit workspace persists scope through view navigation and reset without local duplicate state',()=>{
