@@ -92,6 +92,7 @@ const preparationCopy = {
   engineBusy:'Une analyse est déjà en cours. Réessayez dans un instant.',
   engineUnavailable:'Le moteur local ne peut pas fournir l’analyse. Réessayez ou vérifiez sa configuration.',
   projectSources:'Sources du dossier Projet',projectReference:'Référence projet',readProject:'Consulter le dossier',projectLoading:'Lecture des sources Projet…',projectUnavailable:'Les sources du dossier Projet sont indisponibles.',
+  projectChanged:'La référence du dossier a changé. Consultez à nouveau le dossier avant de lancer une analyse.',
   projectContext:'Routes contextualisées autorisées',openProject:'Ouvrir Projet 360',returnToProject:'Revenir à la section d’origine',openProjectFinance:'Ouvrir la marge de ce projet',openProjectCollection:'Ouvrir le recouvrement de ce projet',openProjectQuality:'Ouvrir les actions Qualité du projet',
   projectDenied:'L’accès à ce projet n’est pas autorisé dans le périmètre actuel.',projectAuth:'Reconnectez-vous pour consulter ce projet.',projectNotFound:'Aucun projet accessible ne correspond à cette référence.',
   ambiguousContext:'Le lien contient plusieurs valeurs pour le même paramètre Pulse. Effacez le contexte avant de poursuivre.',resetContext:'Effacer le contexte Pulse',
@@ -126,6 +127,7 @@ const preparationCopy = {
   engineBusy:'An analysis is already running. Try again shortly.',
   engineUnavailable:'The local engine could not provide an analysis. Retry or check its configuration.',
   projectSources:'Project file sources',projectReference:'Project reference',readProject:'Open project file',projectLoading:'Reading Project sources…',projectUnavailable:'The Project file sources are unavailable.',
+  projectChanged:'The project reference changed. Open the project file again before running an analysis.',
   projectContext:'Authorized contextual routes',openProject:'Open Project 360',returnToProject:'Return to the original section',openProjectFinance:'Open this project margin',openProjectCollection:'Open this project collections',openProjectQuality:'Open this project Quality actions',
   projectDenied:'You do not have access to this project in the current scope.',projectAuth:'Sign in again to read this project.',projectNotFound:'No accessible project matches this reference.',
   ambiguousContext:'The link contains more than one value for a Pulse parameter. Clear the context to continue.',resetContext:'Clear Pulse context',
@@ -161,6 +163,7 @@ function projectErrorLabel(error:string|undefined,copy:typeof preparationCopy.FR
  if(error==='PROJECT_AUTH')return copy.projectAuth;
  if(error==='PROJECT_DENIED')return copy.projectDenied;
  if(error==='PROJECT_NOT_FOUND')return copy.projectNotFound;
+ if(error==='PROJECT_SOURCE_MISMATCH')return copy.projectChanged;
  return copy.projectUnavailable;
 }
 
@@ -174,8 +177,8 @@ function projectContextLinkLabel(link:PulseProjectContextLink,copy:typeof prepar
  return link.id==='finance'?copy.openProjectFinance:link.id==='collections'?copy.openProjectCollection:link.id==='quality'?copy.openProjectQuality:copy.openProject;
 }
 
-function ProjectPulseAnalysis({orgId,reference,question,language,copy,expectedSource,contextLinks,onCheckEngine}:{
- orgId:string; reference:string; question:string; language:'FR'|'EN'; copy:typeof preparationCopy.FR|typeof preparationCopy.EN;
+function ProjectPulseAnalysis({orgId,question,language,copy,expectedSource,contextLinks,onCheckEngine}:{
+ orgId:string; question:string; language:'FR'|'EN'; copy:typeof preparationCopy.FR|typeof preparationCopy.EN;
  expectedSource:Pick<AssistantProjectFacts,'projectId'|'code'>;contextLinks:readonly PulseProjectContextLink[];
  onCheckEngine:()=>void;
 }) {
@@ -184,7 +187,7 @@ function ProjectPulseAnalysis({orgId,reference,question,language,copy,expectedSo
   mutationFn:async()=>{
    const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/assistant-project',{
     method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({reference,question,language}),
+    body:JSON.stringify({projectId:expectedSource.projectId,expectedCode:expectedSource.code,question,language}),
    });
    if(response.status===401||response.status===403||response.status===404)throw Error(pulseProjectReadFailure(response.status));
    const payload=await response.json() as ProjectAnalysisResult&{error?:string};
@@ -202,7 +205,7 @@ function ProjectPulseAnalysis({orgId,reference,question,language,copy,expectedSo
  return <section className="space-y-3 border-t border-slate-200 pt-3 dark:border-slate-700" aria-label={copy.analysis}>
   {error==='PULSE_NOT_CONFIGURED'?<P6CoverageNotice title={copy.analysisUnavailable} tone="warning"
    action={<P6Button onClick={onCheckEngine}>{copy.checkEngine}</P6Button>}>{copy.engineSetup}</P6CoverageNotice>:<>
-    <P6Button onClick={()=>request.mutate()} disabled={!question.trim()||request.isPending}>{request.isPending?copy.analyzing:copy.analyze}</P6Button>
+    <P6Button onClick={()=>request.mutate()} disabled={!question.trim()||request.isPending||error==='PROJECT_SOURCE_MISMATCH'}>{request.isPending?copy.analyzing:copy.analyze}</P6Button>
     {request.isError&&<p role="alert" className="text-sm">{failure}</p>}
   </>}
   {output&&source&&<div className="space-y-3 text-sm" aria-live="polite">
@@ -433,8 +436,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           </div>)}
       </section>}
       {intent?.read==='project'&&canReadProjectFacts&&requestedProject&&projectFacts.isSuccess&&!projectFacts.isFetching&&projectSource&&(
-        engineConfigured===true?<ProjectPulseAnalysis key={JSON.stringify([contextKey,requestedProject,projectSource.projectId,question,language])}
-          orgId={orgId} reference={requestedProject} question={question} language={language==='EN'?'EN':'FR'} copy={copy}
+        engineConfigured===true?<ProjectPulseAnalysis key={JSON.stringify([contextKey,requestedProject,projectSource.projectId,projectSource.code,question,language])}
+          orgId={orgId} question={question} language={language==='EN'?'EN':'FR'} copy={copy}
           expectedSource={{projectId:projectSource.projectId,code:projectSource.code}} contextLinks={projectContextLinks} onCheckEngine={checkEngine}/>:<P6CoverageNotice
           title={copy.analysisUnavailable} tone="warning" action={<P6Button onClick={checkEngine}>{copy.checkEngine}</P6Button>}>
           {engineConfigured===false?copy.engineSetup:copy.engineStatusUnknown}

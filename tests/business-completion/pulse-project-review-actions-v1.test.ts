@@ -27,6 +27,10 @@ test('an analysis response is usable only for the exact freshly-read project sou
 test('Pulse exposes read-only human review links only after a source-bound analysis result',()=>{
  const page=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
  assert.match(page,/pulseProjectAnalysisSourceMatches\(payload\?\.source,expectedSource\)/);
+ assert.match(page,/projectId:expectedSource\.projectId,expectedCode:expectedSource\.code,question,language/);
+ assert.match(page,/if\(error==='PROJECT_SOURCE_MISMATCH'\)return copy\.projectChanged/);
+ assert.match(page,/projectChanged:'La référence du dossier a changé/);
+ assert.match(page,/projectChanged:'The project reference changed/);
  assert.match(page,/hasFollowUp&&contextLinks\.length>0/);
  assert.match(page,/Aucune action n’a été créée ni exécutée par P6ONE Pulse\./);
  assert.match(page,/P6ONE Pulse has not created or executed any action\./);

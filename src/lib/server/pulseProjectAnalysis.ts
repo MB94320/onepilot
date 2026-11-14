@@ -1,6 +1,6 @@
-import type { AssistantProjectFacts } from '../business/assistantProjectFacts.ts';
+import { assistantProjectId, type AssistantProjectFacts } from '../business/assistantProjectFacts.ts';
 
-type PulseProjectInput = { question: string; reference: string; language: 'FR' | 'EN' };
+type PulseProjectInput = { question: string; projectId: string; expectedCode: string; language: 'FR' | 'EN' };
 export type PulseProjectAnalysis = {
  analysis: string;
  recommendations: string[];
@@ -40,11 +40,12 @@ export async function pulseBoundedJson(body: ReadableStream<Uint8Array> | null, 
 
 export function pulseProjectInput(body: unknown): PulseProjectInput | null {
  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
- const { question, reference, language } = body as Record<string, unknown>;
- if (Object.keys(body).length !== 3 || typeof question !== 'string' || !question.trim() ||
-  question.length > 2000 || typeof reference !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(reference) ||
+ const { question, projectId, expectedCode, language } = body as Record<string, unknown>;
+ const id = typeof projectId === 'string' ? assistantProjectId(projectId) : null;
+ if (Object.keys(body).length !== 4 || typeof question !== 'string' || !question.trim() ||
+  question.length > 2000 || !id || typeof expectedCode !== 'string' || !expectedCode.trim() ||
   (language !== 'FR' && language !== 'EN')) return null;
- return { question: question.trim(), reference, language };
+ return { question: question.trim(), projectId: id, expectedCode, language };
 }
 
 const shortList = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 4 &&

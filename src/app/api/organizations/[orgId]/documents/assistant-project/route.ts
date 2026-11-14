@@ -54,10 +54,11 @@ export async function POST(request: Request, context: { params: Promise<{ orgId:
  if (!input) return failure(400, 'INVALID_REQUEST');
 
  const sourceUrl = new URL(request.url);
- sourceUrl.searchParams.set('reference', input.reference);
+ sourceUrl.searchParams.set('reference', input.projectId);
  const source = await GET(new Request(sourceUrl), context);
  if (!source.ok) return failure(source.status, 'PROJECT_SOURCE_UNAVAILABLE');
  const { facts } = await source.json() as { facts: AssistantProjectFacts };
+ if (facts.projectId !== input.projectId || facts.code !== input.expectedCode) return failure(409, 'PROJECT_SOURCE_MISMATCH');
 
  const model = configuredPulseModel();
  if (!model) return failure(503, 'PULSE_NOT_CONFIGURED');

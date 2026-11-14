@@ -6,8 +6,9 @@ import { analyzePulseProject, localPulseModel, pulseBoundedJson, pulseProjectInp
 import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectReadFailure} from '../../src/lib/business/assistantPreparationContext.ts';
 import * as projectFacts from '../../src/lib/business/assistantProjectFacts.ts';
 
-const input = { reference: 'TEST-1', question: 'Explain my project', language: 'EN' as const };
-const facts = { projectId: 'fixture', code: 'TEST-1', name: 'Fixture',
+const projectId = 'a1111111-1111-4111-8111-111111111111';
+const input = { projectId, expectedCode: 'TEST-1', question: 'Explain my project', language: 'EN' as const };
+const facts = { projectId, code: 'TEST-1', name: 'Fixture',
  startDate: null, endDate: null, tasks: 0, risks: null, actions: null, qualityReadable: false, coverage: 'dossier' as const };
 
 test('Pulse configuration is explicitly opt-in and refuses cloud or remote model references', () => {
@@ -17,10 +18,13 @@ test('Pulse configuration is explicitly opt-in and refuses cloud or remote model
  assert.equal(localPulseModel('1', 'llama3.2:3b'), 'llama3.2:3b');
 });
 
-test('Pulse accepts only a bounded question, project reference and supported locale', async () => {
+test('Pulse accepts only a bounded question, confirmed project identity and supported locale', async () => {
  assert.deepEqual(pulseProjectInput(input), input);
+ assert.deepEqual(pulseProjectInput({...input,projectId:projectId.toUpperCase()}),input);
  assert.equal(pulseProjectInput({ ...input, facts }), null);
- assert.equal(pulseProjectInput({ ...input, reference: '../another-project' }), null);
+ assert.equal(pulseProjectInput({ ...input, projectId: '../another-project' }), null);
+ assert.equal(pulseProjectInput({ ...input, projectId: 'TEST-1' }), null);
+ assert.equal(pulseProjectInput({ ...input, expectedCode: ' ' }), null);
  assert.equal(pulseProjectInput({ ...input, question: 'x'.repeat(2001) }), null);
  await assert.rejects(pulseBoundedJson(new Response('x'.repeat(20)).body, 10), /BODY_TOO_LARGE/);
 });
@@ -37,6 +41,7 @@ test('Pulse sends only factual data to loopback, with no tools, and validates th
   assert.equal(payload.facts.tasks, 0);
   assert.equal(payload.facts.risks, null);
   assert.equal(payload.facts.projectId, undefined);
+  assert.equal(payload.expectedCode, undefined);
   return Response.json({ done: true, message: { content: JSON.stringify(output) } });
  };
  assert.deepEqual(await analyzePulseProject('model:1', input, facts, new AbortController().signal, fixture), output);
@@ -137,4 +142,66 @@ test('Pulse keeps authorized sources available while a missing or unknown engine
  assert.match(page,/analysisUnavailable:'Analyse Pulse indisponible'/);
  assert.match(page,/analysisUnavailable:'Pulse analysis unavailable'/);
  assert.match(page,/const projectContextLinks=projectSource\?pulseProjectContextLinks/);
+});
+
+test('project inference rereads the confirmed UUID and refuses reassignment or loss of READ before calling the engine',async()=>{
+ const route=readFileSync('src/app/api/organizations/[orgId]/documents/assistant-project/route.ts','utf8');
+ const javascript=ts.transpileModule(route,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const tenant={id:'id-a',slug:'tenant-a'};
+ const other={id:'b2222222-2222-4222-8222-222222222222',code:'TEST-2',name:'Second fixture',start_date:null,end_date:null,organization_id:tenant.id,archived_at:null};
+ const selected={...other,id:projectId,code:input.expectedCode,name:'Confirmed fixture'};
+ let userContext={tenants:[tenant],allowedModules:['documents','projects']};
+ let projectReadable=true;
+ let engineCalls=0;
+ const output={analysis:'From confirmed fixture',recommendations:[],proposedActions:[]};
+ const dependencies:Record<string,unknown>={
+  'next/server':{NextResponse:Response},
+  '@/lib/server/auth/uiContext':{getUiContext:async()=>userContext},
+  '@/lib/supabase/server':{createClient:async()=>({from:(table:string)=>{
+   assert.equal(table,'project_projects');
+   const filters:[string,unknown][]=[];
+   const query={select:()=>query,eq:(key:string,value:unknown)=>{filters.push([key,value]);return query;},
+    is:(key:string,value:unknown)=>query.eq(key,value),maybeSingle:async()=>({data:[selected,other]
+     .find(row=>filters.every(([key,value])=>row[key as keyof typeof row]===value))??null,error:null})};
+   return query;
+  },rpc:async()=>({data:null,error:null})})},
+  '@/lib/business/assistantProjectFacts':projectFacts,
+  '@/lib/business/qualityRecords':{qualityProjectProjectionFailure:()=>projectReadable?'QUALITY_PROJECT_PROJECTION_MISSING':'QUALITY_PROJECT_DENIED'},
+  '@/lib/business/requestSecurity':{sameOriginBusinessRequest:()=>true},
+  '@/lib/server/pulseProjectAnalysis':{localPulseModel,pulseBoundedJson,pulseProjectInput,analyzePulseProject:(_model:string,_input:unknown,source:typeof facts)=>{
+   engineCalls++;
+   assert.equal(source.projectId,projectId);
+   assert.equal(source.code,input.expectedCode);
+   return output;
+  }},
+ };
+ const handlers={} as Record<'GET'|'POST',(request:Request,context:{params:Promise<{orgId:string}>})=>Promise<Response>>;
+ new Function('require','exports','process',javascript)((id:string)=>dependencies[id],handlers,{env:{P6ONE_PULSE_LOCAL_ENABLED:'1',P6ONE_PULSE_LOCAL_MODEL:'fixture:local'}});
+ const context=(orgId=tenant.slug)=>({params:Promise.resolve({orgId})});
+ const url='http://localhost/documents/assistant-project?reference=TEST-1';
+ const open=()=>handlers.GET(new Request(url),context());
+ const analyze=(body:unknown=input,orgId=tenant.slug)=>handlers.POST(new Request(url,{method:'POST',body:JSON.stringify(body)}),context(orgId));
+ assert.equal((await (await open()).json()).facts.projectId,projectId);
+ const success=await analyze();
+ assert.equal(success.status,200);
+ assert.deepEqual(await success.json(),{result:output,source:{projectId,code:input.expectedCode,coverage:'directory'}});
+ assert.equal((await analyze({question:input.question,reference:input.expectedCode,language:input.language})).status,400);
+ assert.equal((await analyze({...input,projectId:'invalid'})).status,400);
+ assert.equal((await analyze(input,'foreign')).status,403);
+ projectReadable=false;
+ assert.equal((await analyze()).status,403);
+ projectReadable=true;
+ userContext={...userContext,allowedModules:['documents']};
+ assert.equal((await analyze()).status,403);
+ userContext={...userContext,allowedModules:['documents','projects']};
+ selected.code='RENAMED';
+ other.code=input.expectedCode;
+ assert.equal((await (await open()).json()).facts.projectId,other.id);
+ const changed=await analyze();
+ assert.equal(changed.status,409);
+ assert.equal(changed.headers.get('cache-control'),'private, no-store');
+ assert.deepEqual(await changed.json(),{error:'PROJECT_SOURCE_MISMATCH'});
+ selected.organization_id='id-b';
+ assert.equal((await analyze()).status,404);
+ assert.equal(engineCalls,1);
 });
