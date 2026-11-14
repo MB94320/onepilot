@@ -93,10 +93,12 @@ test("lockdown makes every Admin and account access column filterable with a sem
   assert.match(users, /accessExportColumns\.map[\s\S]*GoldenColumnFilter/);
   assert.match(users, /column\.key === "user"[\s\S]*PersonCell/);
   assert.match(users, /column\.key === "identity"[\s\S]*PersonCell/);
-  assert.match(access, /exportColumns\.map[\s\S]*headerAddon: <P6ColumnFilter[\s\S]*columnFilterDefinition\(column.key\)/);
-  assert.match(access, /index === 0[\s\S]*PersonCell/);
-  for (const label of ["Organisation", "Type d’accès", "Statut d’accès", "Expiration", "Module", "Offre"]) {
-    assert.ok(access.includes(`aria-label="${label}"`), label);
+  assert.match(access, /exportColumns\.map[\s\S]*headerAddon:\s*<P6ColumnFilter[^\n]*columnFilterDefinition\(column\.key\)/);
+  assert.match(access, /render:\s*index\s*===\s*0\s*\?\s*row\s*=>\s*<PersonCell/);
+  assert.match(access, /<select aria-label=\{accessCopy\.columns\.organization\}/);
+  assert.match(access, /\.map\(filter=><select[^\n]*aria-label=\{filter\.label\}/);
+  for (const [key,label] of [['type','columns.accessType'],['status','columns.status'],['expiration','expiration'],['module','columns.modules'],['offer','columns.offer']]) {
+    assert.ok(access.includes(`key:'account.access.${key}',label:accessCopy.${label}`),key);
   }
 });
 
@@ -121,15 +123,19 @@ test("every Account filter block is search-first and keeps at least four real fi
   const settings = read("src/components/profile/UserSettingsPage.tsx");
   const subscriptionBlock = subscription.match(/<GoldenFilterBlock\b[\s\S]*?<\/GoldenFilterBlock>/)?.[0] || "";
   const settingsBlocks = settings.match(/<GoldenFilterBlock\b[\s\S]*?<\/GoldenFilterBlock>/g) || [];
-  assert.match(subscriptionBlock, /subtitle="[^"]*"/);
-  assert.match(subscriptionBlock, /<label className="relative block"><Search\b[\s\S]*?<input[^>]*aria-label="Rechercher dans les accès"[\s\S]*?<select\b/);
-  assert.equal((subscriptionBlock.match(/<select\b/g) || []).length, 6);
+  assert.match(subscriptionBlock, /subtitle=\{accessCopy\.filter\}/);
+  assert.match(subscriptionBlock, /<label className="relative block">\s*<Search\b[\s\S]*?<input[^>]*aria-label=\{accessCopy\.search\}[^>]*placeholder=\{accessCopy\.placeholder\}[\s\S]*?<select\b/);
+  const options=subscriptionBlock.match(/\{\(\[([\s\S]*?)\] as const\)\.map\(filter=><select/)?.[1]??'';
+  assert.equal((options.match(/key:'account\.access\./g)||[]).length,5);
+  assert.equal((subscriptionBlock.match(/<select aria-label=\{accessCopy\.columns\.organization\}/g)||[]).length,1);
   assert.equal(settingsBlocks.length, 2);
   for (const block of settingsBlocks) {
     assert.match(block, /subtitle=\{copy\.(?:preferences|security)\.filterSubtitle\}>\s*<label className="relative block"><Search\b/);
     assert.equal((block.match(/contextSelect\(/g) || []).length, 4);
   }
-  assert.match(subscriptionBlock, /Utilisateur, offre, accès, organisation\.\.\./);
+  const accessCopy=read("src/components/profile/accountAccessCopy.ts");
+  assert.match(accessCopy, /search:'Rechercher dans les accès',placeholder:'Utilisateur, offre, accès, organisation…'/);
+  assert.match(accessCopy, /search:'Search account access',placeholder:'User, plan, access, organization…'/);
   const copy = read("src/components/profile/UserSettingsCopy.ts");
   assert.match(settings, /copy\.preferences\.searchPlaceholder/);
   assert.match(settings, /copy\.security\.searchPlaceholder/);
