@@ -5,12 +5,15 @@ import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/worksp
 import {p6ExportDisplayValue} from '../../src/lib/p6-ui/exportDisplay.ts';
 import {
   getHrAbsenceCopy,
+  hrAbsenceAmount,
+  hrAbsenceDate,
   hrAbsenceDecisionError,
   hrAbsenceSaveError,
   hrAbsenceStatusLabel,
   hrAbsenceText,
   hrAbsenceTypeLabel,
   hrAbsenceUnitLabel,
+  selectedHrAbsence,
 } from '../../src/components/hr/HrAbsenceCopy.ts';
 
 test('Absences exposes complete French and English journey labels', () => {
@@ -79,12 +82,44 @@ test('an exact absence detail survives F5 in consultation and preserves register
   const opened=new URLSearchParams(mergeWorkspaceQuery(initial,defaults,{absence_request:'request-a'}));
   assert.equal(opened.get('absence_request'),'request-a');
   assert.equal(mergeWorkspaceQuery(opened,defaults,{absence_request:''}),initial.toString());
-  assert.match(page,/rows\.find\(row=>row.id===workspace\.absence_request\)/);
+  assert.match(page,/useSearchParams\(\).getAll\('absence_request'\)/);
+  assert.match(page,/requestsView\?selectedHrAbsence\(rows,requestSelections\):null/);
+  const row={id:'request-a'};
+  assert.equal(selectedHrAbsence([row],opened.getAll('absence_request')),row);
+  assert.equal(selectedHrAbsence([],opened.getAll('absence_request')),null);
+  assert.equal(selectedHrAbsence([row,row],opened.getAll('absence_request')),null);
+  opened.append('absence_request','request-b');
+  assert.equal(selectedHrAbsence([row],opened.getAll('absence_request')),null);
   assert.match(page,/onView=\{\(\)=>setWorkspace\(\{absence_request:row.id\}\)\}/);
   assert.match(page,/request=\{selectedRequest\} consultation onClose=\{clearRequest\}/);
   assert.match(page,/onReset=\{\(\)=>setWorkspace\(filterDefaults\)\}/);
   assert.match(form,/const readonly=consultation\|\|!cap.canWrite/);
   assert.equal(getHrAbsenceCopy('EN').requestSelection.unavailable,'Absence request unavailable');
+});
+
+test('absence dates, quantities and authoritative decision transitions are displayed in FR and EN',()=>{
+  const page=readFileSync(new URL('../../src/components/hr/HrAbsencesPage.tsx',import.meta.url),'utf8');
+  const form=readFileSync(new URL('../../src/components/hr/HrCanonicalAbsenceForm.tsx',import.meta.url),'utf8');
+  assert.equal(hrAbsenceDate('2026-11-14','FR'),'14/11/2026');
+  assert.equal(hrAbsenceDate('2026-11-14','EN'),'2026/11/14');
+  assert.equal(hrAbsenceDate('2026-11-14T12:34:56Z','EN',true),'2026/11/14 · 12:34');
+  assert.equal(hrAbsenceDate('broken','EN',true),'Not provided');
+  assert.equal(hrAbsenceAmount(0,'EN'),'0.00');
+  assert.equal(hrAbsenceAmount(1.5,'FR'),'1,50');
+  assert.equal(hrAbsenceAmount(1.5,'EN'),'1.50');
+  assert.equal(hrAbsenceAmount(null,'EN'),'Not provided');
+  assert.equal(getHrAbsenceCopy('FR').form.before,'État avant');
+  assert.equal(getHrAbsenceCopy('EN').form.after,'New status');
+  assert.equal(getHrAbsenceCopy('EN').audit.reopen,'Return to preparation');
+  assert.match(page,/displayValue:r=>hrAbsenceDate\(r.start_date,language\)/);
+  assert.match(page,/displayValue:r=>hrAbsenceAmount\(r.requested_amount,language\)/);
+  assert.match(page,/hrAbsenceDate\(decision.row.start_date,language\)/);
+  assert.match(page,/searchControl=\{\{value:workspace.absence_search,onChange:setRequestSearch,rowsAlreadyFiltered:true\}\}/);
+  assert.match(form,/displayValue:row=>hrAbsenceDate\(row.created_at,language,true\)/);
+  assert.match(form,/hrAbsenceStatusLabel\(row.previous_status,language\)/);
+  assert.match(form,/hrAbsenceStatusLabel\(row.next_status,language\)/);
+  assert.match(form,/contextKey="rh-absence-history" canCopy=\{false\} canExport=\{false\}/);
+  assert.match(form,/hrAbsenceUnitLabel\(readonly\?request\?\.absence_unit:selectedType\?\.unit,language\)/);
 });
 
 test('mounted balance view shares a bilingual scope between KPI, canonical table, copy and export',()=>{

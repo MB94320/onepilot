@@ -1,4 +1,5 @@
 import type { LanguageCode } from '@/config/translations';
+import {formatP6Date,formatP6DateTime,formatP6Number,p6MeasuredNumber} from '../../lib/p6-ui/formatters.ts';
 
 const fr = {
   requestSelection: { unavailable:'Demande d’absence indisponible', detail:'Cette demande n’est pas accessible dans le périmètre actuel.', back:'Revenir au registre' },
@@ -31,10 +32,10 @@ const fr = {
     titleNew: 'Nouvelle demande d’absence', titleEdit: 'Demande d’absence', description: 'Choisissez la ressource, le type d’absence et sa période. La quantité suit le contrat et le calendrier applicables.', readOnly: 'Demande en lecture seule. Toute décision utilise le circuit serveur ; une demande refusée doit d’abord être remise en préparation.',
     resourcePeriod: 'Ressource et période', resource: 'Ressource', resourceAria: 'Ressource de l’absence', select: 'Sélectionner', type: 'Type', typeAria: 'Type d’absence', from: 'Début', fromAria: 'Début de l’absence', to: 'Fin', toAria: 'Fin de l’absence', startPeriod: 'Période de début', startPeriodAria: 'Période de début de l’absence', endPeriod: 'Période de fin', endPeriodAria: 'Période de fin de l’absence', fullDay: 'Journée entière', morning: 'Matin', afternoon: 'Après-midi', manager: 'Responsable', managerAria: 'Responsable de l’absence', balance: 'Solde canonique', balanceAria: 'Solde de l’absence', noBalance: 'Non renseigné · aucune acquisition supposée', historicalBalance: 'Solde historique hors période', balanceOutside: 'Le solde choisi ne couvre plus cette période.',
     calculating: 'Calcul de la période…', unavailable: 'Mesure non disponible', calculated: 'calendrier et contrat daté renseignés', requestContext: 'Contexte de la demande', reason: 'Motif', reasonAria: 'Motif de l’absence', comment: 'Commentaire', commentAria: 'Commentaire de l’absence', documentReference: 'Référence document autorisé', documentReferenceAria: 'Référence document de l’absence', documentName: 'Intitulé du document', documentNameAria: 'Intitulé document de l’absence', managerValidation: 'Validation manager', finalApproval: 'Approbation finale', recorded: 'enregistrée', notRecorded: 'non enregistrée',
-    send: 'Envoyer à validation', saveDraft: 'Enregistrer le brouillon', history: 'Historique de la demande', historyLegend: '30 dernières opérations de la demande, selon vos droits de consultation.', date: 'Date', action: 'Action', actor: 'Acteur', historyUnavailable: 'Historique non accessible dans votre périmètre.',
+    send: 'Envoyer à validation', saveDraft: 'Enregistrer le brouillon', history: 'Historique de la demande', historyLegend: '30 dernières opérations de la demande, selon vos droits de consultation.', date: 'Date (UTC)', action: 'Action', actor: 'Acteur', before: 'État avant', after: 'État après', historyUnavailable: 'Historique non accessible dans votre périmètre.',
     documentRequired: 'Ajoutez la référence du document autorisé pour envoyer la demande. Le brouillon peut être enregistré.', chooseResourceType: 'Choisissez une ressource et un type d’absence.', validPeriod: 'Renseignez une période valide.', calculatingAmount: 'Calcul de la quantité en cours.', positiveAmount: 'La quantité doit être calculable et positive selon le contrat et le calendrier.', invalidCanonicalAmount: 'Renseignez une ressource, un type et une période disposant d’un calcul canonique positif.', saveRetry: 'La sauvegarde n’est pas confirmée. Rechargez la demande avant de réessayer.'
   },
-  audit: { created: 'Création', updated: 'Modification', submitted: 'Soumission', manager_approve: 'Validation manager', hr_approve: 'Approbation finale', reject: 'Refus', cancel: 'Annulation', archive: 'Archivage', restore: 'Réactivation' },
+  audit: { created: 'Création', updated: 'Modification', submitted: 'Soumission', manager_approve: 'Validation manager', hr_approve: 'Approbation finale', reject: 'Refus', cancel: 'Annulation', archive: 'Archivage', restore: 'Réactivation', reopen: 'Retour en préparation' },
   units: { hour: 'Heures', day: 'Jours', half_day: 'Demi-journées', unknown: 'Unité non renseignée', hoursInline: 'heures', daysInline: 'jours' },
 } as const;
 
@@ -68,10 +69,10 @@ const en = {
     titleNew: 'New absence request', titleEdit: 'Absence request', description: 'Select the resource, absence type, and period. The amount follows the applicable contract and calendar.', readOnly: 'Read-only request. Every decision uses the server workflow; a rejected request must first be returned to preparation.',
     resourcePeriod: 'Resource and period', resource: 'Resource', resourceAria: 'Absence resource', select: 'Select', type: 'Type', typeAria: 'Absence type', from: 'Start', fromAria: 'Absence start', to: 'End', toAria: 'Absence end', startPeriod: 'Start period', startPeriodAria: 'Absence start period', endPeriod: 'End period', endPeriodAria: 'Absence end period', fullDay: 'Full day', morning: 'Morning', afternoon: 'Afternoon', manager: 'Manager', managerAria: 'Absence manager', balance: 'Canonical balance', balanceAria: 'Absence balance', noBalance: 'Not provided · no accrual assumed', historicalBalance: 'Historical balance outside period', balanceOutside: 'The selected balance no longer covers this period.',
     calculating: 'Calculating period…', unavailable: 'Measure unavailable', calculated: 'dated calendar and contract provided', requestContext: 'Request context', reason: 'Reason', reasonAria: 'Absence reason', comment: 'Comment', commentAria: 'Absence comment', documentReference: 'Authorized document reference', documentReferenceAria: 'Absence document reference', documentName: 'Document title', documentNameAria: 'Absence document title', managerValidation: 'Manager approval', finalApproval: 'Final approval', recorded: 'recorded', notRecorded: 'not recorded',
-    send: 'Send for approval', saveDraft: 'Save draft', history: 'Request history', historyLegend: 'Last 30 request operations, according to your read permissions.', date: 'Date', action: 'Action', actor: 'Actor', historyUnavailable: 'History is unavailable in your scope.',
+    send: 'Send for approval', saveDraft: 'Save draft', history: 'Request history', historyLegend: 'Last 30 request operations, according to your read permissions.', date: 'Date (UTC)', action: 'Action', actor: 'Actor', before: 'Previous status', after: 'New status', historyUnavailable: 'History is unavailable in your scope.',
     documentRequired: 'Add the authorized document reference to send the request. The draft can still be saved.', chooseResourceType: 'Select a resource and an absence type.', validPeriod: 'Enter a valid period.', calculatingAmount: 'Calculating amount.', positiveAmount: 'The amount must be calculable and positive according to the contract and calendar.', invalidCanonicalAmount: 'Enter a resource, type, and period with a positive canonical calculation.', saveRetry: 'The save was not confirmed. Reload the request before trying again.'
   },
-  audit: { created: 'Created', updated: 'Updated', submitted: 'Submitted', manager_approve: 'Manager approval', hr_approve: 'Final approval', reject: 'Rejection', cancel: 'Cancellation', archive: 'Archive', restore: 'Restore' },
+  audit: { created: 'Created', updated: 'Updated', submitted: 'Submitted', manager_approve: 'Manager approval', hr_approve: 'Final approval', reject: 'Rejection', cancel: 'Cancellation', archive: 'Archive', restore: 'Restore', reopen: 'Return to preparation' },
   units: { hour: 'Hours', day: 'Days', half_day: 'Half-days', unknown: 'Unit not provided', hoursInline: 'hours', daysInline: 'days' },
 };
 
@@ -79,6 +80,22 @@ export type HrAbsenceCopy = typeof fr | typeof en;
 
 export function getHrAbsenceCopy(language: LanguageCode): HrAbsenceCopy {
   return language === 'EN' ? en : fr;
+}
+
+export function hrAbsenceDate(value:unknown,language:LanguageCode,withTime=false) {
+  const date=typeof value==='string'?value:null;
+  const format=withTime?formatP6DateTime:formatP6Date;
+  return format(date,{locale:language==='EN'?'en':'fr',timeZone:'UTC',fallback:getHrAbsenceCopy(language).notProvided});
+}
+
+export function hrAbsenceAmount(value:unknown,language:LanguageCode) {
+  return formatP6Number(p6MeasuredNumber(value),{locale:language==='EN'?'en':'fr',precision:2,fallback:getHrAbsenceCopy(language).notProvided});
+}
+
+export function selectedHrAbsence<Row extends {id:string}>(rows:readonly Row[],values:readonly string[]) {
+  if(values.length!==1||!values[0])return null;
+  const matches=rows.filter(row=>row.id===values[0]);
+  return matches.length===1?matches[0]:null;
 }
 
 export function hrAbsenceText(value: unknown, language: LanguageCode) {
