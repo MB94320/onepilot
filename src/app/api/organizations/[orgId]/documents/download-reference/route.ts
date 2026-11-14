@@ -5,6 +5,7 @@ import {requireOrganizationAccess,OrganizationAuthorizationError} from '@/lib/se
 import {createClient} from '@/lib/supabase/server';
 
 const headers={'Cache-Control':'private, no-store','Vary':'Cookie'};
+const methodHeaders={...headers,Allow:'GET, OPTIONS'};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const externalHostSetting='P6ONE_DOCUMENT_DOWNLOAD_ALLOWED_HOSTS';
 const privateBucketSetting='P6ONE_DOCUMENT_PRIVATE_BUCKET';
@@ -42,6 +43,15 @@ function storageFailure(error:{status?:number;statusCode?:string}) {
  if(error.statusCode==='NoSuchBucket')return 503;
  if(error.status===404||error.statusCode==='NoSuchKey')return 404;
  return 503;
+}
+
+// Next.js otherwise runs GET for HEAD, including its audit and private Storage read.
+export function HEAD() {
+ return new Response(null,{status:405,headers:methodHeaders});
+}
+
+export function OPTIONS() {
+ return new Response(null,{status:204,headers:methodHeaders});
 }
 
 export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}) {

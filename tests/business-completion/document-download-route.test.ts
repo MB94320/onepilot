@@ -6,6 +6,10 @@ import assert from 'node:assert/strict';
 import ts from 'typescript';
 import {createClient} from '@supabase/supabase-js';
 import {PDFDocument} from 'pdf-lib';
+import * as documentAuthority from '../../src/lib/business/documentExportAuthority.ts';
+import * as documentReferences from '../../src/lib/business/documentReferences.ts';
+import * as paging from '../../src/lib/hr/resourcePagedCollection.ts';
+import {createOrganizationAccessGuard,OrganizationAuthorizationError,type AuthorizationAuditEvent} from '../../src/lib/server/authorization/requireOrganizationAccessCore.ts';
 
 const routePath='src/app/api/organizations/[orgId]/documents/download-reference/route.ts';
 const source=readFileSync(routePath,'utf8');
@@ -251,4 +255,160 @@ test('Storage reste une autorité indépendante et ne divulgue pas ses erreurs i
   assert.equal(result.code,status===403?'DOCUMENT_MASTER_STORAGE_DENIED':undefined);
   assert.equal(response.headers.has('content-disposition'),false);
  }
+});
+
+const routeJavascript=(file:string)=>ts.transpileModule(readFileSync(file,'utf8'),{
+ compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+}).outputText;
+const documentsApi='src/app/api/organizations/[orgId]/documents';
+const catalogJavascript=routeJavascript(`${documentsApi}/catalog/route.ts`);
+const authorityJavascript=routeJavascript(`${documentsApi}/export-authority/route.ts`);
+const downloadJavascript=routeJavascript(routePath);
+type Handler=(request:Request,context:{params:Promise<{orgId:string}>})=>Response|Promise<Response>;
+
+function masterWorkflow() {
+ const fixture=readFileSync(pdfFixture);
+ const actor='00000000-0000-4000-8000-000000000001';
+ const calls:{path:string;authorization:string|null}[]=[];
+ const decisions:AuthorizationAuditEvent[]=[];
+ const grants={session:true,read:true,export:true,storage:true,archived:false};
+ let readChecks=0;
+ const client=createClient('https://fixture-storage.invalid','fixture-publishable-key',{
+  accessToken:async()=> 'synthetic-session-token',
+  global:{fetch:async(input,init)=>{
+   const url=new URL(String(input));
+   calls.push({path:url.pathname,authorization:new Headers(init?.headers).get('authorization')});
+   if(url.pathname==='/rest/v1/platform_document_catalog'){
+    assert.equal(url.searchParams.get('organization_id'),`eq.${tenant}`);
+    assert.equal(url.searchParams.get('archived_at'),'is.null');
+    const record={id:documentId,organization_id:tenant,code:'MASTER-42',title:'Dossier maître synthétique',download_url:privateReference};
+    if(url.searchParams.get('select')==='download_url'){
+     assert.equal(url.searchParams.get('id'),`eq.${documentId}`);
+     return Response.json(grants.archived?[]:[{download_url:record.download_url}]);
+    }
+    return Response.json(grants.archived?[]:[record],{headers:{'Content-Range':grants.archived?'*/0':'0-0/1'}});
+   }
+   assert.equal(url.pathname,`/storage/v1/object/${privateBucket}/${masterPath}`);
+   if(!grants.storage)return Response.json({code:'AccessDenied',message:'private metadata'}, {status:403});
+   const stream=new ReadableStream<Uint8Array>({start(controller){
+    controller.enqueue(fixture.subarray(0,4096));controller.enqueue(fixture.subarray(4096));controller.close();
+   }});
+   return new Response(stream,{headers:{'Content-Type':'application/pdf'}});
+  }},
+ });
+ const requireOrganizationAccess=createOrganizationAccessGuard({
+  getVerifiedUser:async()=>grants.session?{id:actor}:null,
+  resolveOrganizationId:async reference=>reference===tenant?tenant:null,
+  getMembership:async()=>({role:'reader',status:'active'}),
+  getPlatformSuperadmin:async()=>null,
+  getGrants:async()=>grants.export?[{moduleKey:'documents',submoduleKeys:['catalogue'],canExport:true}]:[],
+  resourceBelongsToOrganization:async()=>assert.fail('Unexpected additional resource permission check'),
+  audit:async event=>{decisions.push(event);},
+ });
+ const dependencies:Record<string,unknown>={
+  'next/server':{NextResponse:{json:Response.json}},
+  '@/lib/business/documentExportAuthority':documentAuthority,
+  '@/lib/business/documentReferences':documentReferences,
+  '@/lib/hr/resourcePagedCollection':paging,
+  '@/lib/supabase/server':{createClient:async()=>client},
+  '@/lib/server/auth/uiContext':{getUiContext:async()=>{
+   readChecks++;
+   return grants.session?{tenants:[{id:tenant,slug:'asteria'}],allowedModules:grants.read?['documents']:[]}:null;
+  }},
+  '@/lib/server/authorization/requireOrganizationAccess':{requireOrganizationAccess,OrganizationAuthorizationError},
+ };
+ function handlers(javascript:string){
+  const exported:Record<string,Handler>={};
+  new Function('require','exports','process',javascript)((id:string)=>{
+   assert.ok(Object.hasOwn(dependencies,id),`Unexpected dependency ${id}`);
+   return dependencies[id];
+  },exported,{env:{P6ONE_DOCUMENT_PRIVATE_BUCKET:privateBucket}});
+  return exported;
+ }
+ const catalog=handlers(catalogJavascript),authority=handlers(authorityJavascript),download=handlers(downloadJavascript);
+ const run=(handler:Handler,path:string,reference='asteria',method='GET')=>handler(
+  new Request(`https://app.invalid/api/organizations/${reference}/documents/${path}`,{method}),{params:Promise.resolve({orgId:reference})},
+ );
+ return {fixture,actor,calls,decisions,grants,readChecks:()=>readChecks,
+  catalog:()=>run(catalog.GET,'catalog'),
+  authority:()=>run(authority.GET,'export-authority?action=export'),
+  download:(reference='asteria',query='documentId='+documentId)=>run(download.GET,`download-reference?${query}`,reference),
+  head:()=>run(download.HEAD,`download-reference?documentId=${documentId}`,'asteria','HEAD'),
+  options:()=>run(download.OPTIONS,'download-reference','asteria','OPTIONS'),
+ };
+}
+
+test('la fiche READ, l’autorité EXPORT et les octets privés relus passent par les handlers réels',async()=>{
+ const flow=masterWorkflow();
+ const read=await flow.catalog();
+ assert.equal(read.status,200);
+ const {rows}=await read.json();
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].id,documentId);
+ assert.equal(rows[0].fileReferenced,true);
+ assert.doesNotMatch(JSON.stringify(rows),/download_url|storage:\/\/|private-ged/);
+ const preflight=await flow.authority();
+ assert.deepEqual(await preflight.json(),{canRead:true,canExport:true});
+ flow.grants.export=false;
+ const revoked=await flow.download();
+ assert.equal(revoked.status,403);
+ assert.equal(revoked.headers.has('content-disposition'),false);
+ assert.equal(flow.calls.length,1,'after revocation the catalogue reference and bytes are untouched');
+ flow.grants.export=true;
+ const allowed=await flow.download();
+ assert.equal(allowed.status,200);
+ assert.equal(allowed.headers.get('content-disposition'),'attachment; filename="atlas-master.pdf"');
+ assert.equal(allowed.headers.get('cache-control'),'private, no-store');
+ assert.equal(allowed.headers.get('vary'),'Cookie');
+ assert.equal(allowed.headers.has('location'),false);
+ const bytes=Buffer.from(await allowed.arrayBuffer());
+ assert.deepEqual(bytes,flow.fixture);
+ assert.equal(createHash('sha256').update(bytes).digest('hex'),'69d75480c1f05299fd9f48ad8a304dbe070e2f4f1744ce5d4630dcd752679146');
+ assert.equal((await PDFDocument.load(bytes)).getPageCount(),5);
+ assert.deepEqual(flow.calls.map(call=>call.path),['/rest/v1/platform_document_catalog','/rest/v1/platform_document_catalog',`/storage/v1/object/${privateBucket}/${masterPath}`]);
+ assert.ok(flow.calls.every(call=>call.authorization==='Bearer synthetic-session-token'));
+ assert.deepEqual(flow.decisions.map(({userId,organizationId,module,submodule,action,decision,reason})=>[userId,organizationId,module,submodule,action,decision,reason]),[
+  [flow.actor,tenant,'documents','catalogue','export','allow','ALLOWED'],
+  [flow.actor,tenant,'documents','catalogue','export','deny','GRANT_DENIED'],
+  [flow.actor,tenant,'documents','catalogue','export','allow','ALLOWED'],
+ ]);
+ assert.doesNotMatch(JSON.stringify(flow.decisions),/private-ged|atlas-master|synthetic-session-token/);
+});
+
+test('HEAD, OPTIONS, la session absente, le tenant voisin et une version ne lancent aucun transfert maître',async()=>{
+ const flow=masterWorkflow();
+ const head=await flow.head(),options=await flow.options();
+ assert.equal(head.status,405);
+ assert.equal(options.status,204);
+ assert.equal(head.headers.get('allow'),'GET, OPTIONS');
+ assert.equal(options.headers.get('allow'),head.headers.get('allow'));
+ assert.equal(head.body,null);
+ assert.equal(options.body,null);
+ assert.equal(flow.readChecks(),0);
+ assert.equal((await flow.download('nexa')).status,403);
+ assert.equal((await flow.download('asteria',`documentId=${documentId}&versionId=${documentId}`)).status,400);
+ flow.grants.read=false;
+ assert.equal((await flow.catalog()).status,403);
+ assert.equal((await flow.download()).status,403);
+ flow.grants.session=false;
+ assert.equal((await flow.download()).status,401);
+ assert.deepEqual(flow.calls,[]);
+ assert.deepEqual(flow.decisions,[]);
+});
+
+test('l’audit EXPORT autorisé précède Storage et ne prétend pas livrer les octets après un refus',async()=>{
+ const flow=masterWorkflow();
+ flow.grants.archived=true;
+ assert.equal((await flow.download()).status,404);
+ assert.equal(flow.calls.filter(call=>call.path.startsWith('/storage/')).length,0);
+ flow.grants.archived=false;
+ flow.grants.storage=false;
+ const response=await flow.download();
+ assert.equal(response.status,403);
+ assert.equal(response.headers.has('content-disposition'),false);
+ const body=await response.json();
+ assert.equal(body.code,'DOCUMENT_MASTER_STORAGE_DENIED');
+ assert.equal('href' in body,false);
+ assert.doesNotMatch(JSON.stringify(body),/private metadata|private-ged|atlas-master/);
+ assert.deepEqual(flow.decisions.map(({decision,action})=>[decision,action]),[['allow','export'],['allow','export']]);
 });
