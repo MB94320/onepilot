@@ -19,20 +19,30 @@ test("Organisations uses the related-object selector, shared table toolbar, acti
 });
 
 test("Commercial analysis lives in the canonical cockpit, without frontend mock rows", () => {
+  const route = read("src/app/[orgId]/(protected)/commerce/page.tsx");
   const source = read("src/components/p6/P6CommerceCockpit.tsx");
-  for(const title of ['Pipeline par étape','Prévision par mois cible','Concentration du pipeline','Alertes'])assert.match(source,new RegExp(title));
-  assert.doesNotMatch(source, /mockData|fakeData|sampleParties/);
+  const copy = read("src/lib/p6-ui/commerceCockpitCopy.ts");
+  assert.match(route, /<P6CommerceCockpit header=\{header\}/);
+  assert.match(route, /from\("commercial_opportunities"\)[\s\S]*?\.eq\('organization_id',organization\.id\)/);
+  for(const key of ['pipelineByStage','forecast','pareto'])assert.ok(source.includes('title={copy.'+key+'}'),key);
+  assert.match(source,/key:'alerts',label:copy\.alerts/);
+  for(const title of ['Pipeline par étape','Prévision par mois cible','Concentration du pipeline','Alertes'])assert.ok(copy.includes(title),title);
+  assert.doesNotMatch(source+route, /mockData|fakeData|sampleParties/);
 });
 
-test("AVV exposes contextual views; choropleth belongs to analysis, not another toolbar pill", () => {
-  const source = read("src/components/commerce/CommerceEntityPage.tsx");
-  for (const label of ["Cartes", "Tableau", "Kanban"]) assert.match(source, new RegExp(label));
-  assert.match(source, /tab === "analyses" && mode === "offers" && <P6CommerceChoropleth/);
-  assert.match(read("src/components/p6/P6CommerceChoropleth.tsx"), /choroplèthe mondiale/);
-  assert.doesNotMatch(source, /view === "map"/);
-  assert.doesNotMatch(source, /FranceCommercialMap|inferFrenchRegion/);
-  assert.match(source, /P6ViewSwitcher/);
-  assert.match(source, /Données|Aucun élément/);
+test("the mounted presales workflow keeps its contextual views and the cockpit hosts the choropleth", () => {
+  const route=read("src/app/[orgId]/(protected)/commerce/workflow/page.tsx");
+  const workspace=read("src/components/p6/P6BusinessWorkspace.tsx");
+  const cockpit=read("src/components/p6/P6CommerceCockpit.tsx");
+  const analysis=read("src/components/p6/P6CommerceAnalysis.tsx");
+  assert.match(route,/<P6BusinessWorkspace[^>]* module="commerce"/);
+  assert.match(workspace,/activeAvvOpportunityId=m\?\.avvV1\?requestedAvvOpportunityId:null/);
+  assert.match(workspace,/<P6AvvDossier key=\{activeAvvOpportunityId\} orgId=\{orgId\} opportunityId=\{activeAvvOpportunityId\}/);
+  assert.match(workspace,/<P6DataTable[\s\S]*?renderCard=\{entityCard\} renderBoard=\{module==='commerce'\?rows=><P6Kanban/);
+  assert.match(cockpit,/tab==='analysis'[\s\S]*?<P6CommerceAnalysis metrics=\{metrics\}/);
+  assert.match(analysis,/<P6CommerceChoropleth measures=\{metrics\.geography\}/);
+  assert.match(read("src/components/p6/P6CommerceChoropleth.tsx"), /<P6WorldChoropleth/);
+  assert.doesNotMatch(workspace,/P6CommerceChoropleth|FranceCommercialMap|inferFrenchRegion/);
 });
 
 test("numbering candidate is tenant-scoped, concurrent and audited", () => {

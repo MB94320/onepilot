@@ -23,7 +23,8 @@ test('order reconciliation reads the selected authorized costing version and rep
  assert.match(ui,/disabled=\{!data\.quoteOptions\.length\} disabledReason=\{copy\.noEligible\}/);
  assert.match(ui,/orderAmountMinor===null\?copy\.notAvailable/);
  assert.match(ui,/total===orderAmountMinor/);
- assert.match(ui,/Object\.values\(terms\)\.some\(Boolean\).*confirmChange/);
+ assert.match(ui,/orderDraftHasReferenceData\(lines,scope,terms,/);
+ assert.match(ui,/confirmOrderDraftReplacement\(referenceReplacementPending,referenceDataEntered\(\),confirmChange,/);
 });
 
 test('the active order drawer, line actions and shared commercial terms use a bilingual contract',()=>{

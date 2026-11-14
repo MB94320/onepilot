@@ -35,7 +35,8 @@ const fr={
  saveHelp:'Enregistrer crée une nouvelle version et invalide l’ancien GO. Le serveur recalcule les écarts et les totaux.',
  noPtf:'Aucune acceptation PTF versionnée n’est reliée à cette version de commande.',
  ptf:(version:string,event:string)=>`Version PTF ${version} · événement client ${event}. Consultez son historique pour connaître la provenance de cet événement.`,
- discardTitle:'Changer d’offre ?',discardBody:'Le changement efface les lignes et conditions non enregistrées.',discardConfirm:'Changer d’offre',
+ discardTitle:'Changer d’offre ?',discardBody:'Le changement efface les lignes, le périmètre et les conditions de la commande en préparation.',discardConfirm:'Changer d’offre',
+ copyConfirmTitle:'Copier le contenu du devis ?',copyConfirmBody:'La copie remplace le périmètre et les conditions saisis. Elle ajoute les lignes du devis à la commande en préparation.',
 };
 const en:typeof fr={
  drawer:'Order · Lines and reconciliation',line:'Order line',publish:'Publish order',retry:'Retry',
@@ -65,6 +66,7 @@ const en:typeof fr={
  saveHelp:'Saving creates a new version and invalidates the previous approval. The server recalculates variances and totals.',
  noPtf:'No acceptance of a versioned technical and financial proposal is linked to this order version.',
  ptf:(version,event)=>`Proposal version ${version} · client event ${event}. See its history for the provenance of this event.`,
- discardTitle:'Change quote?',discardBody:'Changing the quote clears unsaved lines and terms.',discardConfirm:'Change quote',
+ discardTitle:'Change quote?',discardBody:'Changing the quote clears the lines, scope and terms in the order draft.',discardConfirm:'Change quote',
+ copyConfirmTitle:'Copy the quote content?',copyConfirmBody:'Copying replaces the entered scope and terms. It adds the quote lines to the order draft.',
 };
 export const orderSheetCopy={FR:fr,EN:en};
