@@ -48,6 +48,7 @@ import {financeReceivableNeedsReconciliation,financeReceivableReconciliation,fin
 import {getFinanceExpenseCopy} from '@/components/finance/financeExpenseCopy';
 import {financeCashReceiptBillingHref,financeCashReceiptCheck,financeCashReceiptReturnHref,readFinanceCashReceiptOrigin} from '@/lib/finance/cashReceiptNavigation';
 import {financeInvoiceCollectionState} from '@/lib/finance/invoiceCollectionWorkflow';
+import {financeCollectionClosureError} from '@/lib/finance/collectionClosure';
 
 type FinanceProject = Tables<"project_projects"> & { title?: string | null };
 type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
@@ -462,6 +463,11 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     if(invalid)return setSaveError(language==='EN'
       ?'Enter a valid amount for each changed financial measure. Use zero only when it is measured.'
       :'Renseignez un montant valide pour chaque mesure financière modifiée. Saisissez zéro uniquement si cette valeur est mesurée.');
+    const closureError=financeCollectionClosureError({
+      status:financeForm.collection_status,invoiceReference:financeForm.invoice_reference,
+      invoiced:financeForm.invoiced_amount,collected:financeForm.collected_amount,reason:financeForm.comment,
+    });
+    if(closureError)return setSaveError(collectionsCopy.errors.closure[closureError]);
     setSaving(true); setSaveError("");
     const values = { ...measuredAmounts, ...(!original&&measuredAmounts.production_amount!==undefined?{earned_value:measuredAmounts.production_amount}:{}), ...(!original||original.forecastToComplete!==financeForm.forecast_to_complete?{forecast_to_complete:forecastToComplete}:{}), payment_terms_days: num(financeForm.payment_terms_days), invoice_reference: financeForm.invoice_reference || null, invoice_date: financeForm.invoice_date || null, invoice_due_date: financeForm.invoice_due_date || null, collection_status: financeForm.collection_status, next_reminder_date: financeForm.next_reminder_date || null, collection_owner_name: financeForm.collection_owner_name || null, dispute_reason: financeForm.comment || null, comment: financeForm.comment || null };
     try {

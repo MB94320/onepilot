@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import {getFinanceCollectionsCopy} from '../../src/components/finance/financeCollectionsCopy.ts';
+import {financeCollectionClosureError} from '../../src/lib/finance/collectionClosure.ts';
+
+const draft={status:'collected',invoiceReference:'INV-2026-42',invoiced:100,collected:100,reason:''};
+
+test('non-terminal collection workflows never claim or require closure evidence',()=>{
+  for(const status of ['not_due','due','reminded','promise_received','disputed','']){
+    assert.equal(financeCollectionClosureError({...draft,status,invoiceReference:'',invoiced:null,collected:null}),null);
+  }
+});
+
+test('Collected requires an attested invoice and measured coverage of its amount',()=>{
+  assert.equal(financeCollectionClosureError(draft),null);
+  assert.equal(financeCollectionClosureError({...draft,collected:120}),null,'overcollection remains visible to the separate reconciliation control');
+  assert.equal(financeCollectionClosureError({...draft,invoiceReference:''}),'invoice_reference');
+  assert.equal(financeCollectionClosureError({...draft,invoiced:null}),'invoice_amount');
+  assert.equal(financeCollectionClosureError({...draft,invoiced:0}),'invoice_amount');
+  assert.equal(financeCollectionClosureError({...draft,collected:null}),'collected_amount');
+  assert.equal(financeCollectionClosureError({...draft,collected:-1}),'collected_amount');
+  assert.equal(financeCollectionClosureError({...draft,collected:99.99}),'collected_shortfall');
+});
+
+test('Written off requires a remaining measured balance and an explicit reason',()=>{
+  const writtenOff={...draft,status:'written_off',collected:40,reason:'Client liquidé'};
+  assert.equal(financeCollectionClosureError(writtenOff),null);
+  assert.equal(financeCollectionClosureError({...writtenOff,collected:100}),'writeoff_balance');
+  assert.equal(financeCollectionClosureError({...writtenOff,collected:120}),'writeoff_balance');
+  assert.equal(financeCollectionClosureError({...writtenOff,reason:'  '}),'writeoff_reason');
+});
+
+test('the active editor blocks unsupported closure before authorization or persistence in FR and EN',()=>{
+  const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
+  const validationIndex=page.indexOf('const closureError=financeCollectionClosureError');
+  assert.ok(validationIndex>0);
+  assert.ok(validationIndex<page.indexOf('setSaving(true)',validationIndex));
+  assert.ok(validationIndex<page.indexOf('readFinanceWrite(organizationId)',validationIndex));
+  assert.match(page,/collectionsCopy\.errors\.closure\[closureError\]/);
+  const fr=getFinanceCollectionsCopy('FR').errors.closure,en=getFinanceCollectionsCopy('EN').errors.closure;
+  assert.match(fr.collected_shortfall,/Encaissée/);
+  assert.match(en.collected_shortfall,/Collected status/);
+  assert.match(fr.writeoff_reason,/Justifiez/);
+  assert.match(en.writeoff_reason,/Explain the write-off/);
+});
