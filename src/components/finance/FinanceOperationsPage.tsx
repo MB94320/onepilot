@@ -78,6 +78,7 @@ type RegisterRow = {
   displayName: string;
   displayDate: string;
   displayStatus: string;
+  displayStatusKey: string;
 } & (
   { kind: "period"; period: ProjectedPeriod; expense?: never } |
   { kind: "expense"; expense: ProjectedExpense; period?: never }
@@ -94,7 +95,7 @@ type ExpenseDraft = { id?: string; billable_to_client: boolean } & Record<
 >;
 const emptyProjects: FinanceProject[] = [];
 type Tab = "pilotage" | "analyses" | "alerts";
-const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_search:"",finance_alert:"",finance_record:"",finance_cash_check:"",finance_report_origin:"",finance_report_project:""};
+const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_search:"",finance_alert:"",finance_status:"",finance_record:"",finance_cash_check:"",finance_report_origin:"",finance_report_project:""};
 const collectionAlerts = ['outstanding','overdue','undated','followup','promise','reconcile'] as const;
 export type FinanceOperationsMode = FinanceAuthorityScope;
 type ExpenseLine = { editorKey: string; id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
@@ -241,7 +242,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const setProjectFilter = (finance_project:string) => setWorkspace({finance_project});
   const {active, allowedModules} = useP6Tenant();
   const yearFilter = /^\d{4}$/.test(workspace.finance_year) ? workspace.finance_year : "";
-  const [statusFilter, setStatusFilter] = useState("");
+  const [localStatusFilter, setLocalStatusFilter] = useState("");
+  const requestedStatusFilter=localizedRegister?workspace.finance_status:localStatusFilter;
+  const setStatusFilter=(value:string)=>localizedRegister?setWorkspace({finance_status:value}):setLocalStatusFilter(value);
   const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({});
   const [financeForm, setFinanceForm] = useState<PeriodDraft | null>(null);
   const [expenseForm, setExpenseForm] = useState<ExpenseDraft | null>(null);
@@ -297,6 +300,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     const {outstanding,dueDate:receivableDueDate}=receivable;
     const {status:receivableStatus,dueState:receivableDueState}=financeReceivableStatus(receivable,row.collection_status,asOf);
     const receivableLabels=getFinanceCollectionsCopy(language==='EN'?'EN':'FR');
+    const statusKey = mode === "billing" || mode === "collections"
+      ? receivableStatus===receivableDueState?receivableDueState:receivableStatus
+      : mode === "cash" ? netCash===null?"unavailable":netCash<0?"deficit":netCash>0?"surplus":"balanced"
+        : economics.marginRate===null?"margin_unavailable":economics.marginRate<10?"critical":economics.marginRate<20?"watch":"controlled";
     const status = mode === "billing" || mode === "collections"
      ? receivableStatus===receivableDueState?receivableLabels.dueState[receivableDueState]:receivableLabels.statuses[receivableStatus]
      : mode === "cash" ? cashCopy.status[netCash===null?"unavailable":netCash<0?"deficit":netCash>0?"surplus":"balanced"]
@@ -304,14 +311,14 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     return {
       kind: "period", id: row.id, project_id: row.project_id,
       displayCode: project?.code || "Projet", displayName: project?.name || project?.title || "Projet",
-      displayDate: row.period_start, displayStatus: status,
+      displayDate: row.period_start, displayStatus: status, displayStatusKey:statusKey,
       period: { ...row, totalCost:economics.costs, cashOutflow, marginAmount:economics.margin, marginRate:economics.marginRate, outstanding, receivableDueDate, receivableDueState, netCash, etc:forecast.etc, eac:forecast.eac },
     };
   }), [asOf,cashCopy,data?.periods,language,mode,projectMap]);
   const expenses = useMemo<RegisterRow[]>(() => (data?.reports ?? []).map(row => ({
     kind: "expense", id: row.id, project_id: row.project_id,
     displayCode: row.report_number, displayName: row.employee_name, displayDate: row.expense_month,
-    displayStatus: expenseLabels[row.status] || row.status,
+    displayStatus: expenseLabels[row.status] || row.status, displayStatusKey:row.status,
     expense: { ...row, projectCode: projectMap.get(row.project_id ?? "")?.code || "Transverse", itemCount: itemMap.get(row.id)?.length || 0,
       reconciliation:financeExpenseReconciliation(row,itemMap.get(row.id) ?? []) },
   })), [data?.reports, itemMap, projectMap]);
@@ -340,14 +347,20 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const recordUnavailable=Boolean(recordRequest&&!selected&&!recordOutsideCashReceiptSlice);
   const setSelected=(row:RegisterRow|null)=>setWorkspace({finance_record:row?.id??""});
   const years: string[] = [...new Set<string>(sourceRows.map(row => txt(row.displayDate).slice(0, 4)).filter(Boolean))].sort().reverse();
-  const statuses: string[] = [...new Set<string>(sourceRows.map(row => txt(row.displayStatus)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  const statuses=[...new Map(sourceRows.flatMap(row=>row.displayStatusKey&&row.displayStatus?[[row.displayStatusKey,row.displayStatus] as const]:[])).entries()]
+    .map(([key,label])=>({key,label})).sort((a,b)=>a.label.localeCompare(b.label,collectionsLocale));
+  const requestedStatusKnown=isCash?Object.hasOwn(cashCopy.status,requestedStatusFilter)
+    :(collectionMode||isBilling)?Object.hasOwn(collectionsCopy.statuses,requestedStatusFilter)
+      ||requestedStatusFilter!=='column'&&Object.hasOwn(collectionsCopy.dueState,requestedStatusFilter)
+      :statuses.some(status=>status.key===requestedStatusFilter);
+  const statusFilter=requestedStatusKnown?requestedStatusFilter:"";
   const filtered = scopedSourceRows.filter(row => {
     const searchText = [
       row.displayCode,row.displayName,row.displayStatus,row.expense?.client_name,row.period?.client_name,
       row.period?.invoice_reference,row.period?.collection_owner_name,row.period?.next_reminder_date,
       row.period?.dispute_reason,row.period?.comment,
     ].map(txt).join(" ").toLocaleLowerCase("fr");
-    return (!search || searchText.includes(search.toLocaleLowerCase("fr")))&&(!statusFilter||row.displayStatus===statusFilter);
+    return (!search || searchText.includes(search.toLocaleLowerCase("fr")))&&(!statusFilter||row.displayStatusKey===statusFilter);
   });
 
   const columns: Array<{ key: string; label: string; value: (row: RegisterRow) => string | number }> = mode === "expenses" ? [
@@ -420,7 +433,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const monthly = financeSummary.months.map(row => ({...row, month: localizedRegister?collectionMonth(row.key+"-01"):month(row.key + "-01")}));
   const filtersActive = Boolean(search || requestedInvoice || projectFilter || yearFilter || statusFilter || Object.values(columnFilters).some((values) => values.length));
 
-  function resetFilters() { setLocalSearch(""); setWorkspace({finance_search:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_report_origin:"",finance_report_project:""}); setStatusFilter(""); setColumnFilters({}); }
+  function resetFilters() { setLocalSearch(""); setLocalStatusFilter(""); setWorkspace({finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_report_origin:"",finance_report_project:""}); setColumnFilters({}); }
   function editFinance(row?: FinancialPeriod) {
     if(!canWrite)return;
     const project = row ? projectMap.get(row.project_id) : focusedProject ?? projects[0];
@@ -764,7 +777,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       {amountMetrics.map(metric => <HrMetricCard key={metric.label} {...metric} accent="indigo" />)}
     </section>,
     scope: <P6FilterBar search={search} onSearch={setSearch} active={filtersActive} onReset={resetFilters} resultCount={visible.length} totalCount={requestedInvoice?scopedSourceRows.length:sourceRows.length}>
-      <div className="mt-4 grid gap-3 md:grid-cols-3"><select aria-label={localizedRegister?collectionsCopy.filters.project:'Projet Finance'} className={hrSelectClassName} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">{localizedRegister?collectionsCopy.filters.allProjects:'Tous les projets'}</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select><select aria-label={localizedRegister?collectionsCopy.filters.year:'Année Finance'} className={hrSelectClassName} value={yearFilter} onChange={(event) => setWorkspace({finance_year:event.target.value})}><option value="">{localizedRegister?collectionsCopy.filters.allYears:'Toutes les années'}</option>{years.map((year) => <option key={year}>{year}</option>)}</select><select aria-label={localizedRegister?collectionsCopy.filters.status:'Statut Finance'} className={hrSelectClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">{localizedRegister?collectionsCopy.filters.allStatuses:'Tous les statuts'}</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select></div>
+      <div className="mt-4 grid gap-3 md:grid-cols-3"><select aria-label={localizedRegister?collectionsCopy.filters.project:'Projet Finance'} className={hrSelectClassName} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">{localizedRegister?collectionsCopy.filters.allProjects:'Tous les projets'}</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select><select aria-label={localizedRegister?collectionsCopy.filters.year:'Année Finance'} className={hrSelectClassName} value={yearFilter} onChange={(event) => setWorkspace({finance_year:event.target.value})}><option value="">{localizedRegister?collectionsCopy.filters.allYears:'Toutes les années'}</option>{years.map((year) => <option key={year}>{year}</option>)}</select><select aria-label={localizedRegister?collectionsCopy.filters.status:'Statut Finance'} className={hrSelectClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">{localizedRegister?collectionsCopy.filters.allStatuses:'Tous les statuts'}</option>{statuses.map((status) => <option key={status.key} value={status.key}>{status.label}</option>)}</select></div>
     </P6FilterBar>,
     selector: <P6WorkflowSelector<Tab> label={localizedRegister?collectionsCopy.workspace.label:'Espace Finance'} value={tab} onChange={finance_view=>setWorkspace({finance_view,finance_alert:'',finance_cash_check:''})} items={[{key:"pilotage",label:localizedRegister?collectionsCopy.workspace.pilotage:'Pilotage'},{key:"analyses",label:localizedRegister?collectionsCopy.workspace.analyses:'Analyses'},{key:"alerts",label:localizedRegister?collectionsCopy.workspace.alerts:'Alertes'}]}/>,
   }}>

@@ -15,7 +15,7 @@ test('the active receivables registers persist their text search in the allowlis
   assert.match(page,/const search=localizedRegister\?workspace\.finance_search:localSearch/);
   assert.match(page,/const setSearch=\(value:string\)=>localizedRegister\?setWorkspace\(\{finance_search:value\}\):setLocalSearch\(value\)/);
   assert.match(page,/<P6FilterBar search=\{search\} onSearch=\{setSearch\}/);
-  assert.match(page,/function resetFilters\(\) \{ setLocalSearch\(""\); setWorkspace\(\{finance_search:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",/);
+  assert.match(page,/function resetFilters\(\) \{ setLocalSearch\(""\); setLocalStatusFilter\(""\); setWorkspace\(\{finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",/);
 });
 
 test('an F5 restores search together with the exact tenant-scoped receivable context',()=>{
