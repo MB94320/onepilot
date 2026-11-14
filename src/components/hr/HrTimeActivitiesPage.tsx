@@ -18,7 +18,7 @@ import {staffingTimeContext,staffingTimeEligibleStatuses} from '@/lib/hr/staffin
 import {resource360TimeContext,resource360TimeCopy,resource360TimeDefaults} from '@/lib/hr/resource360TimeNavigation';
 import {resourceTimeAlerts,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
 import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
-import {readTimeProjectDetail,resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref} from '@/lib/hr/resourceTimeProjects';
+import {readTimeProjectDetail,resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref,resourceTimeScopeIncludes,type ResourceTimeAvailabilityScope} from '@/lib/hr/resourceTimeProjects';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
 import {ResourceDataTable} from './ResourceDataTable';
 import {resourceTimeMoney,resourceTimeMoneyParts,resourceMoneySummary,formatResourceMoney,type ResourceMoneyPart} from '@/lib/hr/resourceMoney';
@@ -589,8 +589,10 @@ function projectTotals(summary: ProjectSummary) {
   return {...values,money,purchaseMoney,expenseMoney,cost:money.single?.amount??NaN,purchase:purchaseMoney.single?.amount??NaN,expense:expenseMoney.single?.amount??NaN,missingCosts:money.unknown};
 }
 
-function availabilityRows(summary: ProjectSummary, data: TimeData) {
+function availabilityRows(summary: ProjectSummary, data: TimeData, scope:ResourceTimeAvailabilityScope) {
+  const now=new Date();
   const employees = summary.assignedEmployeeIds
+    .filter(id=>scope.resource==='all'||id===scope.resource)
     .map((id) => data.employees.find((employee) => employee.id === id))
     .filter((employee): employee is Employee => Boolean(employee));
   const rows: TimeEntry[] = [];
@@ -601,8 +603,10 @@ function availabilityRows(summary: ProjectSummary, data: TimeData) {
     );
     const candidateDates = new Set<string>();
     employeeAbsences.forEach((absence) => {
-      const cursor = dateAtNoon(absence.start_date);
-      const end = dateAtNoon(absence.end_date);
+      const start=scope.from&&scope.from>absence.start_date?scope.from:absence.start_date;
+      const stop=scope.to&&scope.to<absence.end_date?scope.to:absence.end_date;
+      const cursor = dateAtNoon(start);
+      const end = dateAtNoon(stop);
       while (cursor <= end) {
         candidateDates.add(toIsoDate(cursor));
         cursor.setDate(cursor.getDate() + 1);
@@ -616,6 +620,7 @@ function availabilityRows(summary: ProjectSummary, data: TimeData) {
         candidateDates.add(holiday.holiday_date);
     });
     candidateDates.forEach((date) => {
+      if(!resourceTimeScopeIncludes(scope,employee.id,date,now))return;
       const holiday = data.holidays.find(
         (item) =>
           item.holiday_date === date &&
@@ -686,38 +691,9 @@ function filterEntries(entries: TimeEntry[], filters: Filters,money:MoneyValuati
       (isArchived(entry) ? "archived" : String(entry.validation_manager_status || entry.status)) !== filters.status
     )
       return false;
-    if (filters.resource !== "all" && entry.employee_id !== filters.resource)
-      return false;
     if (filters.project !== "all" && resourceTimeProjectKey(entry) !== filters.project)
       return false;
-    if (filters.period !== "all") {
-      const date = dateAtNoon(entry.activity_date);
-      if (
-        filters.period === "current_month" &&
-        (date.getFullYear() !== now.getFullYear() ||
-          date.getMonth() !== now.getMonth())
-      )
-        return false;
-      if (filters.period === "previous_month") {
-        const previous = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-        if (
-          date.getFullYear() !== previous.getFullYear() ||
-          date.getMonth() !== previous.getMonth()
-        )
-          return false;
-      }
-      if (
-        filters.period === "current_year" &&
-        date.getFullYear() !== now.getFullYear()
-      )
-        return false;
-      if (filters.period === "last_12_months") {
-        const threshold = new Date(now);
-        threshold.setMonth(now.getMonth() - 12);
-        if (date < threshold) return false;
-      }
-    }
-    return true;
+    return resourceTimeScopeIncludes(filters,entry.employee_id,entry.activity_date,now);
   });
 }
 
@@ -941,6 +917,7 @@ function ProjectDrawer({
   data,
   mode,
   projectHref,
+  availabilityScope,
   onClose,
   onSaved,
 }: {
@@ -948,6 +925,7 @@ function ProjectDrawer({
   data: TimeData;
   mode: DrawerMode;
   projectHref?:string|null;
+  availabilityScope:ResourceTimeAvailabilityScope;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -975,7 +953,7 @@ function ProjectDrawer({
   const [rejectionComment, setRejectionComment] = useState("");
   const projectLink=mode==='view'&&projectHref&&!rejectingRow&&validatingId===null
    ? <Link className={goldenSecondaryButtonClassName} href={projectHref} prefetch={false}>{english?'Open source project':'Ouvrir le projet source'}</Link> : null;
-  const availability = availabilityRows(summary, data);
+  const availability = availabilityRows(summary,data,availabilityScope);
   const rows = [
     ...summary.detailRows.map((row) => draftRows[row.id] || row),
     ...availability,
@@ -2909,6 +2887,10 @@ export default function HrTimeActivitiesPage({
   const resourceContext=resourceContextRequested&&!resourceContextChecking&&!assignmentRequested&&capabilities.canRead&&active?.id===data.organization.id&&
     (orgId===active.id||orgId===active.slug)&&!tenantError&&allowedModules.includes('resources')
     ?resource360TimeContext(orgId,search,data.employees):null;
+  const availabilityScope={
+    resource:filters.resource,period:filters.period,
+    from:assignmentContext?.from??resourceContext?.from,to:assignmentContext?.to??resourceContext?.to,
+  };
   const canOpenWeek=capabilities.canWrite&&data.weeklyAvailable;
   const entries = filterEntries(data.entries, filters,reporting)
    .filter(row=>!assignmentRequested||Boolean(assignmentContext&&row.activity_date>=assignmentContext.from&&row.activity_date<=assignmentContext.to))
@@ -3080,7 +3062,7 @@ export default function HrTimeActivitiesPage({
 
       <p className="text-xs text-slate-600 dark:text-slate-300">{summaries.length} projet(s) ou activité(s) · {timePeople??'Non renseigné'} ressource(s) ayant pointé.</p>
       {activeTab === "entries" && <ProjectsTable summaries={summaries} onView={summary=>setWorkspace({timeProjectDetail:summary.id})} onEdit={viewCapabilities.canWrite?summary=>{closeTimeProject();setDrawer({summary,mode:'edit'});}:undefined} onArchive={viewCapabilities.canWrite&&filters.status!=='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'archived'}):undefined} onRestore={viewCapabilities.canWrite&&filters.status==='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'restore'}):undefined}/>}
-      {!drawer&&selectedTimeProject&&<ProjectDrawer key={selectedTimeProject.id} summary={selectedTimeProject} data={data} mode="view" projectHref={timeProjectHref} onClose={closeTimeProject} onSaved={refresh}/>}
+      {!drawer&&selectedTimeProject&&<ProjectDrawer key={selectedTimeProject.id} summary={selectedTimeProject} data={data} availabilityScope={availabilityScope} mode="view" projectHref={timeProjectHref} onClose={closeTimeProject} onSaved={refresh}/>}
       {!drawer&&projectDetailRequested&&!selectedTimeProject&&<P6EmptyState title={english?'Time entry group unavailable':'Groupe de pointages indisponible'} description={english?'This group could not be found in the current time register scope.':'Ce groupe est introuvable dans le périmètre actuel des pointages.'} action={<P6Button onClick={closeTimeProject}>{english?'Back to the time register':'Revenir au registre des pointages'}</P6Button>}/>}
       {activeTab === "validations" && (
         <ValidationsPanel
@@ -3132,6 +3114,7 @@ export default function HrTimeActivitiesPage({
           summary={drawer.summary}
           data={data}
           mode={drawer.mode}
+          availabilityScope={availabilityScope}
           onClose={() => setDrawer(null)}
           onSaved={refresh}
         />

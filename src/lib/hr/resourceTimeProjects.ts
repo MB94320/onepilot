@@ -10,6 +10,36 @@ export function readTimeProjectDetail<T extends {id:string}>(summaries:readonly 
  return matches.length===1?matches[0]:null;
 }
 
+export type ResourceTimeAvailabilityScope = Readonly<{
+ resource:string;
+ period:string;
+ from?:string;
+ to?:string;
+}>;
+
+function resourceTimeMatchesPeriod(day:string,period:string,now=new Date()){
+ const date=new Date(`${day}T12:00:00`);
+ if(period==='current_month')return date.getFullYear()===now.getFullYear()&&date.getMonth()===now.getMonth();
+ if(period==='previous_month'){
+  const previous=new Date(now.getFullYear(),now.getMonth()-1,1);
+  return date.getFullYear()===previous.getFullYear()&&date.getMonth()===previous.getMonth();
+ }
+ if(period==='current_year')return date.getFullYear()===now.getFullYear();
+ if(period==='last_12_months'){
+  const threshold=new Date(now);
+  threshold.setMonth(now.getMonth()-12);
+  return !(date<threshold);
+ }
+ return true;
+}
+
+/** Calendar annotations use the same resource and date scope as the Time detail. */
+export function resourceTimeScopeIncludes(scope:ResourceTimeAvailabilityScope,employeeId:string|null|undefined,day:string,now=new Date()){
+ return (scope.resource==='all'||scope.resource===employeeId)&&
+  (!scope.from||day>=scope.from)&&(!scope.to||day<=scope.to)&&
+  resourceTimeMatchesPeriod(day,scope.period,now);
+}
+
 /** Resolve the exact project from the same RLS-visible catalogue as the Time register. */
 export function resourceTimeProjectSourceHref(orgId:string,organizationId:string,entry:{organization_id:string;canonical_project_id?:string|null},projects:readonly ResourceTimeProject[]){
  const projectId=entry.canonical_project_id;
