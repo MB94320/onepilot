@@ -37,7 +37,7 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
  const query=useQuery({queryKey:['quality-deliverable-context',orgId,organizationId,projectId,recordId],enabled:Boolean(projectId),refetchOnMount:'always',retry:false,queryFn:({signal})=>{
   const db=createClient();
   return readQualityDeliverableContext({organizationId,projectId,recordId,
-   readStaffing:()=>fetch(`/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/staffing`,{signal,cache:'no-store'}),
+   readStaffing:()=>fetch(`/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/staffing?view=references`,{signal,cache:'no-store'}),
    readDeliverable:async()=>{
     const result=await db.from('project_deliverables').select('*').eq('organization_id',organizationId).eq('project_id',projectId).eq('id',recordId??'').is('archived_at',null).abortSignal(signal).maybeSingle();
     return result.error?null:result.data;

@@ -6,39 +6,65 @@ import {OrganizationAuthorizationError} from '@/lib/server/authorization/require
 import {sameOriginBusinessRequest} from '@/lib/business/requestSecurity';
 import {validStaffingInput,staffingSafeColumns} from '@/lib/projects/staffingContract';
 import {readProjectResourceProjection} from '@/lib/server/projects/resourceProjection';
-import {readProjectResourceScope} from '@/lib/projects/projectResourceScope';
+import {projectStaffingReferences,readProjectResourceScope,readProjectStaffingView} from '@/lib/projects/projectResourceScope';
 import {readProjectResourceSkills} from '@/lib/server/projects/resourceSkillsProjection';
 const headers={'Cache-Control':'private, no-store'};
 type Context={params:Promise<{orgId:string;id:string}>};
+const sourceErrors={
+ project:{error:'STAFFING_PROJECT_SOURCE_UNAVAILABLE',message:'Les références Projet sont indisponibles.',status:503},
+ assignments:{error:'STAFFING_ASSIGNMENTS_SOURCE_UNAVAILABLE',message:'Les affectations du projet sont indisponibles.',status:503},
+ needs:{error:'STAFFING_NEEDS_SOURCE_UNAVAILABLE',message:'Les besoins du projet sont indisponibles.',status:503},
+ missing:{error:'RESOURCE_NOT_FOUND',message:'Ce projet est introuvable.',status:404},
+} as const;
+class StaffingSourceError extends Error {
+ readonly source:keyof typeof sourceErrors;
+ constructor(source:keyof typeof sourceErrors){super(source);this.source=source;}
+}
 async function scoped(context:Context){
  const {orgId,id}=await context.params;let ctx:Awaited<ReturnType<typeof getUiContext>>;try{ctx=await getUiContext(orgId);}catch(error){throw new OrganizationAuthorizationError(error instanceof Error&&error.message==='TENANT_DENIED'?'GRANT_DENIED':'AUTHORIZATION_BACKEND_ERROR',error instanceof Error&&error.message==='TENANT_DENIED'?403:503);}const tenant=ctx?.tenants.find(t=>t.id===orgId||t.slug===orgId);
  if(!ctx||!tenant||!ctx.allowedModules.includes('projects'))throw new OrganizationAuthorizationError('GRANT_DENIED',403);
  const db=await createClient();
  // Reuse the exact project READ guard and its safe Resource/WBS projection. No private HR fields.
  const projected=await readProjectResourceScope((name,args)=>db.rpc(name as never,args as never),tenant.id,id);
- if(projected.error){if(projected.error.code==='42501')throw new OrganizationAuthorizationError('GRANT_DENIED',403);throw Error(projected.error.message);}
- return {db,orgId,id,tenant,detail:projected.data as unknown as {people:{id:string;name:string}[];currentSnapshot:{project:{id:string;code:string};tasks:{id:string;name:string;plannedHours:number;startDate:string;dueDate:string}[]}}};
+ const scope=projectStaffingReferences(projected,id.toLowerCase());
+ if(scope.kind==='denied')throw new OrganizationAuthorizationError('GRANT_DENIED',403);
+ if(scope.kind==='not-found')throw new StaffingSourceError('missing');
+ if(scope.kind!=='available')throw new StaffingSourceError('project');
+ return {db,orgId,id,tenant,references:scope.references};
 }
-function failure(error:unknown){return NextResponse.json({error:error instanceof OrganizationAuthorizationError?error.code:'STAFFING_DENIED',message:error instanceof OrganizationAuthorizationError?'Cette action n’est pas autorisée.':error instanceof Error?error.message:'Affectation non confirmée.'},{status:error instanceof OrganizationAuthorizationError?error.status:400,headers});}
-export async function GET(_request:Request,context:Context){try{
+function failure(error:unknown){
+ if(error instanceof StaffingSourceError){const {status,...body}=sourceErrors[error.source];return NextResponse.json(body,{status,headers});}
+ if(error instanceof OrganizationAuthorizationError)return NextResponse.json({error:error.code,message:error.status===503?'La vérification des droits est indisponible.':'Cette action n’est pas autorisée.'},{status:error.status,headers});
+ return NextResponse.json({error:'STAFFING_DENIED',message:error instanceof Error?error.message:'Affectation non confirmée.'},{status:400,headers});
+}
+export async function GET(request:Request,context:Context){try{
  const s=await scoped(context);
- const [assignments,needs]=await Promise.all([
-  s.db.from('project_staffing_assignments').select(staffingSafeColumns).eq('organization_id',s.tenant.id).eq('project_id',s.id).order('start_date'),
-  s.db.from('project_staffing_needs').select('id,project_id,code,title,requested_hours,start_date,end_date,staffing_status').eq('organization_id',s.tenant.id).eq('project_id',s.id),
- ]);if(assignments.error||needs.error)throw Error('Lecture des affectations indisponible.');
  let canWrite=false;try{await requireProjectEditAccess(s.orgId,s.id);canWrite=true;}catch{/* Optional WRITE capability fails closed; the canonical READ guard above already succeeded. POST still requires WRITE independently. */}
- let workload=null;let workloadWarning:string|null=null;
- try{workload=await readProjectResourceProjection(s.db,s.tenant.id,s.id,s.detail.currentSnapshot.tasks,s.detail.people);}catch(error){workloadWarning=error instanceof Error?error.message:'RESOURCE_SOURCE_UNAVAILABLE';}
- let skills=null;let skillsWarning:string|null=null;try{skills=await readProjectResourceSkills(s.db,s.tenant.id,s.id,assignments.data??[],s.detail.people,needs.data??[]);}catch{skillsWarning='RESOURCE_SKILLS_UNAVAILABLE';}
- return NextResponse.json({project:s.detail.currentSnapshot.project,assignments:assignments.data,needs:needs.data,people:s.detail.people,tasks:s.detail.currentSnapshot.tasks,canWrite,workload,workloadWarning,skills,skillsWarning},{headers});
-}catch(error){return failure(error);}}
+ const referencesOnly=new URL(request.url).searchParams.get('view')==='references';
+ const result=await readProjectStaffingView(referencesOnly,s.references,canWrite,async()=>{
+  const [assignments,needs]=await Promise.allSettled([
+   s.db.from('project_staffing_assignments').select(staffingSafeColumns).eq('organization_id',s.tenant.id).eq('project_id',s.id).order('start_date'),
+   s.db.from('project_staffing_needs').select('id,project_id,code,title,requested_hours,start_date,end_date,staffing_status').eq('organization_id',s.tenant.id).eq('project_id',s.id),
+  ]);
+  if(assignments.status==='rejected'||assignments.value.error)throw new StaffingSourceError('assignments');
+  if(needs.status==='rejected'||needs.value.error)throw new StaffingSourceError('needs');
+  const assignmentRows=assignments.value.data,needRows=needs.value.data;
+  const {tasks,people}=s.references;
+  let workload=null;let workloadWarning:string|null=null;
+  try{workload=await readProjectResourceProjection(s.db,s.tenant.id,s.id,tasks,people);}catch(error){workloadWarning=error instanceof Error&&['RESOURCE_READ_DENIED','RESOURCE_HORIZON_UNAVAILABLE','RESOURCE_STAFFING_INELIGIBLE','RESOURCE_PROJECTION_INCOMPLETE','RESOURCE_ACTUAL_UNAVAILABLE'].includes(error.message)?error.message:'RESOURCE_SOURCE_UNAVAILABLE';}
+  let skills=null;let skillsWarning:string|null=null;
+  try{skills=await readProjectResourceSkills(s.db,s.tenant.id,s.id,assignmentRows??[],people,needRows??[]);}catch{skillsWarning='RESOURCE_SKILLS_UNAVAILABLE';}
+  return {assignments:assignmentRows,needs:needRows,workload,workloadWarning,skills,skillsWarning};
+ });
+ return NextResponse.json(result,{headers});
+}catch(error){return failure(error instanceof StaffingSourceError||error instanceof OrganizationAuthorizationError?error:new StaffingSourceError('project'));}}
 export async function POST(request:Request,context:Context){try{
  if(!sameOriginBusinessRequest(request))throw new OrganizationAuthorizationError('INVALID_REQUEST',403);
  const input=await request.json();if(!validStaffingInput(input))throw Error('Vérifiez les références, dates, heures, allocation et motif.');
  const s=await scoped(context);await requireProjectEditAccess(s.orgId,s.id);
- const task=s.detail.currentSnapshot.tasks.find(t=>t.id===input.taskId);
- if(!task||!s.detail.people.some(p=>p.id===input.employeeId))throw Error('Ressource ou tâche hors périmètre.');
- if(input.startDate<task.startDate||input.endDate>task.dueDate)throw Error('Les dates doivent rester dans la période de la tâche.');
+ const task=s.references.tasks.find(t=>t.id===input.taskId);
+ if(!task||!s.references.people.some(p=>p.id===input.employeeId))throw Error('Ressource ou tâche hors périmètre.');
+ if(!task.startDate||!task.dueDate||input.startDate<task.startDate||input.endDate>task.dueDate)throw Error('Les dates doivent rester dans la période de la tâche.');
  if(input.needId){const need=await s.db.from('project_staffing_needs').select('id').eq('id',input.needId).eq('organization_id',s.tenant.id).eq('project_id',s.id).maybeSingle();if(need.error||!need.data)throw Error('Besoin de staffing hors périmètre.');}
  const existing=await s.db.from('project_staffing_assignments').select(staffingSafeColumns).eq('id',input.id).eq('organization_id',s.tenant.id).eq('project_id',s.id).maybeSingle();if(existing.error)throw Error('Lecture avant modification impossible.');
  const patch={task_id:input.taskId,employee_id:input.employeeId,staffing_need_id:input.needId||null,start_date:input.startDate,end_date:input.endDate,planned_hours:input.plannedHours,allocation_percent:input.allocationPercent,assignment_reason:input.reason.trim()};

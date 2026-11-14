@@ -91,3 +91,9 @@ test('direct editing cannot replace delivery controls, transmission or client de
  assert.match(source,/deliveryControlled\.has\(item\.key\)/);
  assert.match(source,/if\(item\.readonly\|\|/);
 });
+
+test('the Quality drawer calls the exact Project references view without Staffing registers',()=>{
+ const source=readFileSync('src/components/quality/QualityDeliverableContext.tsx','utf8');
+ assert.match(source,/projects\/\$\{encodeURIComponent\(projectId\)\}\/staffing\?view=references/);
+ assert.match(source,/signal,cache:'no-store'/);
+});
