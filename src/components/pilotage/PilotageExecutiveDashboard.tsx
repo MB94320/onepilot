@@ -122,12 +122,23 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
     financeState === 'unavailable' && projects.state === 'complete' && summary.validScope && copy.financeReadUnavailable,
     summary.currencyGap && copy.currencyGap,
     summary.missingAmounts && copy.amountGap,
+    summary.missingBillingAmounts && copy.billingGap,
     summary.unmatchedPeriodCount !== null && summary.unmatchedPeriodCount > 0 && copy.financeProjectGap(summary.unmatchedPeriodCount),
     summary.undatedPeriodCount > 0 && copy.dateGap,
   ].filter((value): value is string => typeof value === 'string');
   const projectData = summary.statuses.map(({key, count}) => ({status: copy.statuses[key], count}));
-  const financeData = summary.months.map(({key, production, costs}) => ({month: formatP6Month(key + '-01', {locale}), production, costs}));
-  const financeSeries = [{key: 'production', label: copy.production, color: '#4f46e5'}, {key: 'costs', label: copy.cost, color: '#0d9488'}];
+  const billingByMonth = new Map(summary.billingMonths.map(row => [row.key, row]));
+  const financeData = summary.months.map(({key, production, costs}) => ({
+    month: formatP6Month(key + '-01', {locale}), production, costs,
+    invoiced: billingByMonth.get(key)?.invoiced ?? null,
+    collected: billingByMonth.get(key)?.collected ?? null,
+  }));
+  const financeSeries = [
+    {key: 'production', label: copy.production, color: '#4f46e5'},
+    {key: 'costs', label: copy.cost, color: '#0d9488'},
+    {key: 'invoiced', label: copy.invoiced, color: '#f59e0b'},
+    {key: 'collected', label: copy.collected, color: '#10b981'},
+  ];
   const financeExportSeries = financeSeries.map(series => ({...series, label: summary.currency ? `${series.label} (${summary.currency})` : series.label}));
   const yearLabel = scope.year ?? copy.allYears;
   const projectLabel = selected ? selected.code + ' · ' + selected.name : summary.validScope ? copy.allProjects : copy.notAvailable;

@@ -131,11 +131,15 @@ export function executiveDashboard(
     const undatedRows = receivables.filter(row => financeReceivableAlertMatches(row.receivable, 'undated', today));
     const marginState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
       : !comparableCurrency || totals.margin === null ? 'partial' : 'complete';
+    const billingState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
+      : !comparableCurrency || totals.totals.invoiced === null || totals.totals.collected === null ? 'partial' : 'complete';
     const receivableState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
       : !comparableCurrency || receivables.some(row => row.receivable.outstanding === null) ? 'partial' : 'complete';
     return {
       ...project, currency: projectCurrency, periodCount: rows.length,
-      production: totals.totals.production, cost: totals.totals.costs, margin: totals.margin, marginState, receivableState,
+      production: totals.totals.production, cost: totals.totals.costs, margin: totals.margin, marginState,
+      invoiced: totals.totals.invoiced, collected: totals.totals.collected, billingState,
+      outstanding: receivableState === 'complete' ? totals.totals.outstanding : null, receivableState,
       overdue: receivableState === 'complete' ? totals.totals.overdue : null,
       undated: receivableState === 'complete' ? totals.totals.undated : null,
       overdueCount: receivableState === 'complete' ? overdueRows.length : null,
@@ -145,16 +149,25 @@ export function executiveDashboard(
       earliestDueDate: receivableState === 'complete' ? overdueRows.flatMap(row => row.receivable.dueDate ? [row.receivable.dueDate] : []).sort()[0] ?? null : null,
     };
   });
+  const billingState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state
+    : projects.state !== 'complete' ? projects.state : periodRows.length === 0 ? 'empty'
+      : currencyGap || (unmatchedPeriodCount ?? 0) > 0 || finance.totals.invoiced === null
+        || finance.totals.collected === null || finance.totals.outstanding === null ? 'partial' : 'complete';
   return {
     validScope, selected, visible, portfolio, currency, currencyGap,
     production: finance.totals.production, cost: finance.totals.costs, margin: finance.margin,
+    invoiced: finance.totals.invoiced, collected: finance.totals.collected,
+    outstanding: finance.totals.outstanding, billingState,
     months: finance.months.map(({key, production, costs}) => ({key, production, costs})),
+    billingMonths: finance.months.map(({key, invoiced, collected}) => ({key, invoiced, collected})),
     statuses: [...statusCounts].map(([key, count]) => ({key, count})),
     blocked: visible.filter(project => ['blocked', 'on_hold'].includes(executiveProjectStatus(project.status))),
     projectFinance,
     unmatchedPeriodCount,
     undatedPeriodCount: finance.undatedPeriodCount,
     missingAmounts: periodRows.length > 0 && !currencyGap && (finance.totals.production === null || finance.totals.costs === null),
+    missingBillingAmounts: periodRows.length > 0 && !currencyGap
+      && (finance.totals.invoiced === null || finance.totals.collected === null || finance.totals.outstanding === null),
   };
 }
 
