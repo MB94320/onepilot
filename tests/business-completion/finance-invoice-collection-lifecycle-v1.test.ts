@@ -43,7 +43,7 @@ test('the active drawer distinguishes invoice and financial-period navigation wi
   assert.match(page,/selectedInvoiceCollectionState\s*&&\s*active\?\.id === organizationId && allowedModules\.includes\('finance'\)/);
   assert.match(page,/!selectedInvoiceCollectionState\s*&&\s*active\?\.id === organizationId/);
   assert.match(page,/billingCopy\.collectionActions\[selectedInvoiceCollectionState\]/);
-  assert.match(page,/selectedBillingPeriodHref.*collectionsCopy\.periodSource\.billing/s);
+  assert.match(page,/selectedBillingPeriodHref[\s\S]*?collectionsCopy\.periodSource\.billing/);
   assert.match(page,/const selectedInvoiceCollectionsHref[\s\S]*?&& selectedInvoiceCollectionState[\s\S]*?financeBillingCollectionsRecordHref/);
   const fr=getFinanceBillingCopy('fr'),en=getFinanceBillingCopy('en');
   assert.equal(fr.collectionActions.settled,'Consulter la facture encaissée');

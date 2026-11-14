@@ -18,6 +18,6 @@ test('the project fallback is bilingual and the exact invoice route remains sepa
  assert.match(copy,/openProjectCollections:'Consulter le recouvrement du projet'/);
  assert.match(copy,/openProjectCollections:'View project collections'/);
  assert.match(page,/financeBillingCollectionsRecordHref\(orgId, selected\.project_id, selected\.id, selected\.period\.period_start\)/);
- assert.match(page,/selectedInvoiceCollectionsHref&&<div/);
+ assert.match(page,/selectedInvoiceCollectionsHref&&selectedInvoiceCollectionsLabel&&<div/);
  assert.match(page,/collectionsCopy\.actions\.openProjectCollections/);
 });
