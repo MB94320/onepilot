@@ -80,7 +80,22 @@ export function P6PageActions({children}: {children: ReactNode}) {
   return target ? createPortal(children, target) : hasShell ? null : <>{children}</>;
 }
 export function P6PropertyGrid({items, columns = 4}: {items: readonly {label: string; value: ReactNode}[]; columns?: 2 | 4}) {
-  return <dl data-p6-property-grid className={`grid gap-x-6 gap-y-4 sm:grid-cols-2 ${columns === 4 ? "xl:grid-cols-4" : ""}`}>{items.map(({label,value}) => <div key={label} className="min-w-0"><dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt><dd className={`mt-1 break-words ${p6Typography.body}`}>{(typeof value==='string'||typeof value==='number')&&p6ProgressValue({key:label,label},value)!==undefined?<P6Progress value={p6ProgressValue({key:label,label},value)} label={label}/>:(typeof value==='string'||typeof value==='number')&&p6CalendarDisplay(value)?p6CalendarDisplay(value):(typeof value==='string'||typeof value==='number')&&businessBadgeMetadata({key:label,label})?<P6SemanticBadge label={String(value)} category={businessBadgeMetadata({key:label,label})?.kind==='category'?businessBadgeMetadata({key:label,label})?.namespace??label:undefined}/>:value ?? "Non renseigné"}</dd></div>)}</dl>;
+  const language=useP6SelectorLanguage();
+  const locale=language==='EN'?'en':'fr';
+  const missing=getP6SurfaceCopy(language).missing;
+  return <dl data-p6-property-grid className={`grid gap-x-6 gap-y-4 sm:grid-cols-2 ${columns === 4 ? "xl:grid-cols-4" : ""}`}>
+    {items.map(({label,value})=>{
+      const field={key:label,label};
+      const scalar=typeof value==='string'||typeof value==='number';
+      const progress=scalar?p6ProgressValue(field,value):undefined;
+      const date=scalar?p6CalendarDisplay(value,locale):null;
+      const badge=scalar?businessBadgeMetadata(field):undefined;
+      const content=progress!==undefined?<P6Progress value={progress} label={label}/>:date
+        ??(badge?<P6SemanticBadge label={String(value)} category={badge.kind==='category'?badge.namespace??label:undefined}/>:value??missing);
+      return <div key={label} className="min-w-0"><dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt>
+        <dd className={`mt-1 break-words ${p6Typography.body}`}>{content}</dd></div>;
+    })}
+  </dl>;
 }
 export function P6Info({label,value}: {label: string; value: ReactNode; accent?: string}) {return <P6PropertyGrid columns={2} items={[{label,value}]}/>;}
 export function P6EntityCard({title, reference, description, badges, actions, children, onView, density = 'standard'}: {title: string; reference?: string; description?: string; badges?: ReactNode; actions?: ReactNode; children?: ReactNode; onView?: () => void; density?: 'standard' | 'compact'}) {

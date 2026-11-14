@@ -10,10 +10,13 @@ import { sortGoldenRows, type SortDirection } from "@/lib/projects/goldenModel";
 import "./golden.css";
 import { nextColumnSort, type ColumnFilter } from "@/lib/p6-ui/columnFilters";
 import {tableFocusScrollDelta} from '@/lib/p6-ui/tableFocus';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 
 export type GoldenColumn<T> = { key: string; label: string; value: (row: T) => string | number | null | undefined; displayValue?: (row: T) => string | number | null | undefined; render?: (row: T) => ReactNode; headerAddon?: ReactNode; cellClassName?: string; headerClassName?: string; sortable?: boolean; sticky?: boolean; secondary?: boolean; badge?: BusinessBadgeMetadata | false; filter?:ColumnFilter };
 // Historical contract marker: className="golden-table remains the scoped engine selector below.
 export function GoldenTable<T extends { id?: string }>({ rows, columns, label, selectedId, onSelect, actions, onSortChange, sortState, allowSortReset = false, stickyActions = false, minWidthClassName = "min-w-[1020px]", emptyMessage = "Aucun résultat pour ce périmètre. Aucune donnée de démonstration." }: Readonly<{ rows: T[]; columns: GoldenColumn<T>[]; label: string; selectedId?: string; onSelect?: (row: T) => void; actions?: (row: T) => ReactNode; onSortChange?: (sort: { key: string; direction: SortDirection }) => void; sortState?: {key:string;direction:SortDirection}; allowSortReset?: boolean; stickyActions?: boolean; minWidthClassName?: string; emptyMessage?: string }>) {
+  const language=useP6SelectorLanguage();
+  const locale=language==="EN"?"en":"fr";
   const firstSortable = columns.find(item => item.sortable !== false);
   const [internalSort, setSort] = useState<{ key: string; direction: SortDirection }>({ key: allowSortReset ? "" : firstSortable?.key || "", direction: "asc" });
   const sort = sortState ?? internalSort;
@@ -55,7 +58,7 @@ export function GoldenTable<T extends { id?: string }>({ rows, columns, label, s
         const rendered=item.render?item.render(row):displayValue??'—',metadata=businessBadgeMetadata(item);
         const scalar=typeof rendered==='string'||typeof rendered==='number';
         const progress=p6ProgressValue(item,value);
-        const date=scalar?p6CalendarDisplay(rendered):null;
+        const date=scalar?p6CalendarDisplay(rendered,locale):null;
         const content=scalar&&progress!==undefined?<P6Progress value={progress} label={item.label}/>:date??(metadata&&scalar?<P6SemanticBadge label={String(rendered)} category={metadata.kind==='category'?metadata.namespace??item.key:undefined} categoryValue={String(value??'')}/>:rendered);
         return <td key={item.key} data-p6-secondary-column={item.secondary||undefined} data-sticky-column={sticky} className={`border-b border-slate-100 px-3 py-3 dark:border-slate-800 ${sticky ? "sticky left-0 z-10 bg-inherit font-bold" : ""} ${item.cellClassName || ""}`} title={typeof displayValue === "string" ? displayValue : undefined}>{typeof content==='string'||typeof content==='number'?<span data-golden-cell-text>{content}</span>:content}</td>;
       })}{actions && <td data-golden-actions data-sticky-actions={stickyActions} className="border-b px-3 py-2 text-right" onClick={event => event.stopPropagation()} onKeyDown={event => { if (["Enter", " "].includes(event.key) && event.currentTarget.contains(event.target as Node)) event.stopPropagation(); }}>{actions(row)}</td>}</tr>)}{!rows.length && <tr><td colSpan={columns.length + Number(Boolean(actions))} className="p-8 text-left text-slate-500 dark:text-slate-400"><span className="sticky left-8 inline-block max-w-60 whitespace-normal">{emptyMessage}</span></td></tr>}</tbody>
