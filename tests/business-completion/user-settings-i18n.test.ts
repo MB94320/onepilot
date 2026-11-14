@@ -16,11 +16,97 @@ import { notificationPreferencesReturnHref, profileNotificationDestinations, rea
 import { ownMfaOverviewKey, securityPresentation } from "../../src/lib/profile/settingsSecurity.ts";
 import { getMfaSecurityCopy, localizedMfaFailure } from "../../src/components/profile/mfaSecurityCopy.ts";
 import { getProfileSecurityCopy } from "../../src/components/profile/profileSecurityCopy.ts";
+import { getProfilePersonalCopy } from "../../src/components/profile/profilePersonalCopy.ts";
 import { profileSectionDefaults, readProfileSection } from "../../src/lib/profile/profileWorkspaceSection.ts";
 import { mergeWorkspaceQuery } from "../../src/lib/p6-ui/workspaceQuery.ts";
 import { visibleTenants } from "../../src/lib/p6-ui/contracts.ts";
+import { formatP6DateTime } from "../../src/lib/p6-ui/formatters.ts";
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+
+test("the mounted personal profile renders structured Golden help in FR and EN", () => {
+  const fallback=createRequire(import.meta.url);
+  const compiled=ts.transpileModule(read("src/components/ui/PageHelp.tsx"),{
+    compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
+  }).outputText;
+  for(const [language,heading,field] of [
+    ["FR","Objectif et prérequis","Nom affiché"],
+    ["EN","Purpose and prerequisites","Display name"],
+  ] as const){
+    const exports:{default?:React.ComponentType<Record<string,unknown>>}={};
+    const dependencies:Record<string,unknown>={
+      "next/link":{default:"a"},
+      "@/components/golden/GoldenPage":{},
+      "@/components/p6/P6TenantContext":{useOptionalP6Tenant:()=>null},
+      "@/lib/p6-ui/shellCopy":{},
+      "@/components/p6/P6Primitives":{
+        P6HeaderHelp:({title,children}:React.PropsWithChildren<{title:string}>)=>React.createElement("section",{"aria-label":title},children),
+        P6Accordion:({id,title,children}:React.PropsWithChildren<{id:string;title:string}>)=>React.createElement("details",{id},React.createElement("summary",null,title),children),
+      },
+      "@/components/p6/p6SelectorLanguage":{useP6SelectorLanguage:()=>language},
+      "@/lib/p6-ui/typography":{p6Typography:{}},
+    };
+    new Function("require","exports",compiled)((id:string)=>Object.hasOwn(dependencies,id)?dependencies[id]:fallback(id),exports);
+    const copy=getProfilePersonalCopy(language);
+    assert.equal(copy.fields.displayName,field);
+    assert.ok(exports.default);
+    const help=renderToStaticMarkup(React.createElement(exports.default,{title:copy.title,content:copy.help}));
+    assert.ok(help.includes(heading));
+    assert.ok(help.includes(copy.help.objective));
+    assert.ok(help.includes(copy.help.practicalExample));
+    assert.ok(help.includes(copy.help.recommendedActions[0]));
+    assert.doesNotMatch(help,/<details[^>]*\bopen=/);
+    if(language==="EN")assert.doesNotMatch(help,/Informations personnelles|Sommaire|Lorsque|Enregistrer/);
+  }
+  const page=read("src/app/profile/page.tsx");
+  const workspace=read("src/components/profile/ProfileWorkspace.tsx");
+  assert.match(page,/<ProfileWorkspace model=\{model\}/);
+  assert.match(workspace,/helpAction=\{section==='personal'\?<PageHelp title=\{personalCopy.title\} content=\{personalCopy.help\}/);
+  assert.match(workspace,/valid=\{model.canSave&&Boolean\(form.displayName.trim\(\)\)\}/);
+  assert.match(workspace,/formatP6DateTime\(value,\{locale,timeZone:'UTC',fallback:personalCopy.unknown\}\)/);
+  assert.match(workspace,/!response\?\.ok \|\| result\?\.verified!==true\)throw new Error\(personalCopy.saveFailure\)/);
+});
+
+test("personal profile fields and account dates render in the active locale",()=>{
+  const fallback=createRequire(import.meta.url);
+  const compiled=ts.transpileModule(read("src/components/profile/ProfileWorkspace.tsx"),{
+    compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
+  }).outputText;
+  for(const [language,title,date] of [["FR","Informations personnelles","14/11/2026"],["EN","Personal information","2026/11/14"]] as const){
+    const exports:{ProfileWorkspace?:React.ComponentType<Record<string,unknown>>}={};
+    const empty=()=>null;
+    const wrapper=({title,children}:React.PropsWithChildren<{title?:string}>)=>React.createElement("section",null,title&&React.createElement("h2",null,title),children);
+    const dependencies:Record<string,unknown>={
+      "next/link":{default:"a"},"next/navigation":{useRouter:()=>null,useSearchParams:()=>new URLSearchParams()},
+      "@/components/golden/GoldenPage":{GoldenBlock:wrapper,useGoldenDiscardChanges:()=>({request:empty,confirmation:null})},
+      "@/components/p6/P6Primitives":{P6PageHeader:empty,P6Tabs:empty,P6StatusBadge:empty,P6CoverageNotice:wrapper,P6Button:"button"},
+      "@/components/p6/P6BusinessForm":{},"@/components/p6/P6Domains":{},"@/components/p6/P6DataTable":{},
+      "@/components/p6/P6TenantContext":{useP6Tenant:()=>({})},
+      "@/components/p6/P6SearchableSelect":{},"@/components/p6/useWorkspaceQuery":{useWorkspaceQuery:()=>[{},empty]},
+      "@/components/p6/p6SelectorLanguage":{useP6SelectorLanguage:()=>language},
+      "@/components/ui/PageHelp":{default:empty},"@/lib/p6-ui/domainLabels":{},
+      "@/lib/AuthContext":{useAuth:()=>({})},"@/lib/auth/useAccountAvatar":{useAccountAvatar:()=>({})},
+      "@/lib/useThemePreference":{useThemePreference:()=>[null,empty]},"@/lib/p6-ui/formatters":{formatP6DateTime},
+      "@/lib/profile/preferences":{validTimezone:()=>true},"@/lib/profile/settingsPreferences":{profileNotificationDestinations:()=>({destinations:[]})},
+      "@/lib/p6-ui/timezones":{timezoneOptions:()=>[]},"@/config/translations":{},
+      "@/lib/profile/profileWorkspaceSection":{profileSections:[],profileSectionDefaults,readProfileSection},
+      "./ProfileAvatarEditor":{ProfileAvatarEditor:empty},"./MfaSecurityPanel":{},"./ProfilePrivacyHistory":{},"./ProfileSessionHistory":{},
+      "./profileSecurityCopy":{getProfileSecurityCopy},"./UserSettingsCopy":{getUserSettingsCopy},"./profilePersonalCopy":{getProfilePersonalCopy},
+      "./accountPrivacyCopy":{},"./profileOrganizationCopy":{},
+    };
+    new Function("require","exports",compiled)((id:string)=>Object.hasOwn(dependencies,id)?dependencies[id]:fallback(id),exports);
+    assert.ok(exports.ProfileWorkspace);
+    const html=renderToStaticMarkup(React.createElement(exports.ProfileWorkspace,{model:{
+      personal:{firstName:"Alex",lastName:"Sample",displayName:"Alex Sample",phone:""},
+      account:{email:"alex@example.test",status:"active",createdAt:"2026-11-14T12:34:56Z",lastSignIn:null},
+      preferences:{theme:"system",language:"fr",dateFormat:"dd/MM/yyyy",timezone:"UTC"},
+      unavailable:["Informations canoniques"],canSave:true,
+    }}));
+    const copy=getProfilePersonalCopy(language);
+    for(const phrase of [title,date,copy.fields.displayName,copy.edit,copy.partial,copy.unknown])assert.ok(html.includes(phrase),phrase);
+    if(language==="EN")assert.doesNotMatch(html,/Informations personnelles|Informations canoniques|Nom affiché|Non renseigné/);
+  }
+});
 
 test("profile preference and security copy covers FR and EN", () => {
   const fr = getUserSettingsCopy("FR");
@@ -178,7 +264,7 @@ test("direct profile restores the selected section after a fresh URL read",()=>{
 
 test('the direct Profile applies the saved locale only after the server verifies the preference',async()=>{
  const source=read('src/components/profile/ProfileWorkspace.tsx');
- const script=source.slice(source.indexOf(' function applyPreferenceLanguage('),source.indexOf(' const help='));
+ const script=source.slice(source.indexOf(' function applyPreferenceLanguage('),source.indexOf(' const profileHelp='));
  const code=ts.transpileModule(script,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const values={language:'en',theme:'dark',dateFormat:'yyyy-MM-dd',timezone:'UTC'};
  const effects:string[]=[];

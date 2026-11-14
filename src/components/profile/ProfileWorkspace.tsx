@@ -14,7 +14,8 @@ import { domainLabel, scopeLabel } from "@/lib/p6-ui/domainLabels";
 import { useAuth } from "@/lib/AuthContext";
 import { useAccountAvatar } from "@/lib/auth/useAccountAvatar";
 import { useThemePreference } from "@/lib/useThemePreference";
-import { adminDisplay } from "@/lib/admin/adminPresentation";
+import { formatP6DateTime } from "@/lib/p6-ui/formatters";
+import PageHelp from "@/components/ui/PageHelp";
 import { ProfileAvatarEditor } from "./ProfileAvatarEditor";
 import { validTimezone, type ProfilePreferences } from "@/lib/profile/preferences";
 import { profileNotificationDestinations } from '@/lib/profile/settingsPreferences';
@@ -29,11 +30,10 @@ import {getUserSettingsCopy,userSettingsThemeLabel} from "./UserSettingsCopy";
 import {getAccountPrivacyCopy} from "./accountPrivacyCopy";
 import {ProfilePrivacyHistory} from "./ProfilePrivacyHistory";
 import {ProfileSessionHistory} from "./ProfileSessionHistory";
+import {getProfilePersonalCopy} from "./profilePersonalCopy";
 import {getProfileOrganizationCopy,profileOrganizationGrants,profileOrganizationLabel,profileOrganizationQueryDefaults,readProfileOrganization} from "./profileOrganizationCopy";
 import type { PersonalProfile, ProfileModel } from "@/lib/profile/profileContract";
 function GoldenBlock(props:Omit<ComponentProps<typeof GoldenBlockBase>,"icon">){return <GoldenBlockBase {...props} icon={UserRound}/>;}
-const date=(value:string|null)=>value?new Date(value).toLocaleString("fr-FR"):"Non disponible";
-const label=(key:string,value:unknown)=>String(adminDisplay(key,value) ?? "Non renseigné");
 const status=(value:string)=>({active:"ACTIVE",pending:"PENDING",suspended:"SUSPENDED",revoked:"REVOKED",archived:"ARCHIVED"} as const)[value as "active"];
 
 function ProfileOrganizations({model,language}:{model:ProfileModel;language:string}){
@@ -87,6 +87,8 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
  const router=useRouter();const {rawUser,refreshUser,isLoadingAuth}=useAuth();const avatar=useAccountAvatar(rawUser);
  const tenantContext=useP6Tenant();
  const language=useP6SelectorLanguage(),copy=getProfileSecurityCopy(language),locale=language==='EN'?'en':'fr';
+ const personalCopy=getProfilePersonalCopy(language);
+ const personalDate=(value:string|null)=>formatP6DateTime(value,{locale,timeZone:'UTC',fallback:personalCopy.unknown});
  const settingsCopy=getUserSettingsCopy(language),preferenceCopy=settingsCopy.profilePreference;
  const sectionValues=useSearchParams().getAll('profile_section');
  const section=readProfileSection(sectionValues);
@@ -146,9 +148,9 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
   setWorkspace({profile_section:next==='personal'?'':next});
  }
  async function save(){
-  const response=await fetch("/api/account/profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(form)});
-  const result=await response.json();
-  if(!response.ok || !result.verified)throw new Error("L’enregistrement n’a pas été confirmé.");
+  const response=await fetch("/api/account/profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(form)}).catch(()=>null);
+  const result=await response?.json().catch(()=>null);
+  if(!response?.ok || result?.verified!==true)throw new Error(personalCopy.saveFailure);
   await refreshUser();setEditing(false);router.refresh();
  }
  function applyPreferenceLanguage(value:ProfilePreferences['language']){
@@ -178,25 +180,28 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
    setPreferenceSaving(false);
   }
  }
- const help={page:`profile-${section}`,why:"Consulter et gérer votre propre compte et comprendre vos accès.",contains:copy.tabs[section]+" de votre identité uniquement.",audience:"Tout utilisateur authentifié. L’autorité Founder reste distincte des appartenances aux organisations.",actions:section==="personal"?"Le nom affiché est obligatoire. Enregistrer devient disponible après une modification valide. Annuler demande de confirmer l’abandon du brouillon modifié. L’identité canonique et la trace d’audit sont confirmées par une seconde lecture.":section==="organizations"?"Consulter vos organisations, rôles, modules et périmètres. Cliquez sur +N pour voir tous les modules. Les droits sont gérés dans Administration.":section==="security"?"Vérifier le niveau de session et gérer les facteurs MFA avec le workflow sécurisé existant. Une application d’authentification produit les codes TOTP.":section==="preferences"?"Langue, thème, format de date et fuseau horaire sont enregistrés dans votre compte après confirmation. Annuler demande de confirmer l’abandon du brouillon modifié. La traduction anglaise/espagnole n’est pas complète. Aucun réglage de notification sans moteur.":section==="privacy"?"Consulter les demandes enregistrées. Aucune suppression automatique n’est déclenchée.":"Consulter les informations réellement disponibles. Les capacités non connectées sont expliquées.",relations:"Compte → Auth ; organisations → IAM ; sessions → sécurité ; demandes → confidentialité ; aucun changement de profil n’accorde de permission."};
- const profileHelp=section==='security'?{page:'profile-security',...copy.help}:section==='organizations'?{page:'profile-organizations',...getProfileOrganizationCopy(language).help}:section==='privacy'?{page:'profile-privacy',...getAccountPrivacyCopy(language).profile.help}:section==='preferences'?{page:'profile-preferences',...preferenceCopy.help}:help;
- return <div className="golden-page space-y-4" data-profile-self="true"><P6PageHeader title={copy.title} description={copy.description} help={profileHelp}/>
+ const profileHelp=section==='security'?{page:'profile-security',...copy.help}:section==='organizations'?{page:'profile-organizations',...getProfileOrganizationCopy(language).help}:section==='privacy'?{page:'profile-privacy',...getAccountPrivacyCopy(language).profile.help}:section==='preferences'?{page:'profile-preferences',...preferenceCopy.help}:undefined;
+ return <div className="golden-page space-y-4" data-profile-self="true"><P6PageHeader title={copy.title} description={copy.description} help={profileHelp} helpAction={section==='personal'?<PageHelp title={personalCopy.title} content={personalCopy.help}/>:undefined}/>
   <GoldenBlock title={model.personal.displayName || copy.account}><div className="flex flex-wrap items-center gap-3"><ProfileAvatarEditor url={avatar.avatarUrl} name={model.personal.displayName} onRefresh={async()=>{await refreshUser();await avatar.refetch();}}/><div><p className="break-all text-sm">{model.account.email}</p><p className="mt-1 text-xs">{model.account.founder?"Founder / Platform Superadmin":copy.user}</p></div>{status(model.account.status)&&<P6StatusBadge status={status(model.account.status)}/>}</div></GoldenBlock>
   <div ref={tabsRef}><P6Tabs items={profileSections.map(key=>({key,label:copy.tabs[key],icon:UserRound}))} value={section}
     onChange={value=>{void changeSection(value);}} ariaLabel={copy.sections} wrap/></div>
   {preferenceDiscard}
   {invalidSection&&<P6CoverageNotice title={copy.invalidSection} tone="warning"
     action={<P6Button onClick={()=>{void changeSection('personal');}}>{copy.tabs.personal}</P6Button>}>{copy.title}</P6CoverageNotice>}
-  {section==='personal'&&model.unavailable.length>0&&<p role="status" className="text-sm text-amber-800 dark:text-amber-200">Sources momentanément indisponibles : {model.unavailable.join(", ")}.</p>}
-  {section==="personal"&&<GoldenBlock title="Informations personnelles" subtitle="Le nom affiché provient du profil canonique. Les autres champs disponibles complètent votre identité.">{editing?<P6BusinessForm
+  {section==='personal'&&model.unavailable.length>0&&<P6CoverageNotice title={personalCopy.partial} tone="warning">{personalCopy.partialDetail}</P6CoverageNotice>}
+  {section==="personal"&&<GoldenBlock title={personalCopy.title} subtitle={personalCopy.subtitle}>{editing?<P6BusinessForm
     key={JSON.stringify(model.personal)}
     dirty={dirty}
     valid={model.canSave&&Boolean(form.displayName.trim())}
-    disabledReason={model.canSave?undefined:"Enregistrement en attente d’activation du socle Profile."}
+    disabledReason={model.canSave?undefined:personalCopy.saveUnavailable}
     onCancel={()=>{setForm(model.personal);setEditing(false);}}
     onSave={save}
-   ><div className="grid gap-3 sm:grid-cols-2">{([["firstName","Prénom"],["lastName","Nom"],["displayName","Nom affiché"],["phone","Téléphone"]] as const).map(([key,title])=><label key={key} className="block space-y-1 text-sm"><span>{title}{key==="displayName"&&<span aria-hidden className="text-rose-600 dark:text-rose-400"> *</span>}</span><input className={goldenInputClassName} required={key==="displayName"} aria-required={key==="displayName"} autoComplete={key==="firstName"?"given-name":key==="lastName"?"family-name":key==="phone"?"tel":"nickname"} maxLength={key==="displayName"?160:key==="phone"?50:100} value={form[key]} onChange={event=>setForm(current=>({...current,[key]:event.target.value}))}/></label>)}</div></P6BusinessForm>:<><dl className="grid gap-3 sm:grid-cols-2">{Object.entries(model.personal).map(([key,value])=><div key={key}><dt className="text-xs text-slate-500 dark:text-slate-400">{{firstName:"Prénom",lastName:"Nom",displayName:"Nom affiché",phone:"Téléphone"}[key]}</dt><dd className="text-sm">{value||"Non renseigné"}</dd></div>)}</dl><P6Button className="mt-4" onClick={()=>setEditing(true)}>Modifier</P6Button></>}</GoldenBlock>}
-  {section==="personal"&&<GoldenBlock title="Compte"><dl className="grid gap-4 sm:grid-cols-2">{[["E-mail",model.account.email],["Statut",label("status",model.account.status)],["Création",date(model.account.createdAt)],["Dernière connexion",date(model.account.lastSignIn)]].map(([key,value])=><div key={key}><dt className="text-xs text-slate-500 dark:text-slate-400">{key}</dt><dd className="break-words text-sm">{value}</dd></div>)}</dl></GoldenBlock>}
+   ><div className="grid gap-3 sm:grid-cols-2">{(Object.keys(personalCopy.fields) as Array<keyof PersonalProfile>).map(key=><label key={key} className="block space-y-1 text-sm"><span>{personalCopy.fields[key]}{key==="displayName"&&<span aria-hidden className="text-rose-600 dark:text-rose-400"> *</span>}</span><input className={goldenInputClassName} required={key==="displayName"} aria-required={key==="displayName"} autoComplete={key==="firstName"?"given-name":key==="lastName"?"family-name":key==="phone"?"tel":"nickname"} maxLength={key==="displayName"?160:key==="phone"?50:100} value={form[key]} onChange={event=>setForm(current=>({...current,[key]:event.target.value}))}/></label>)}</div></P6BusinessForm>:<><dl className="grid gap-3 sm:grid-cols-2">{Object.entries(model.personal).map(([key,value])=><div key={key}><dt className="text-xs text-slate-500 dark:text-slate-400">{personalCopy.fields[key as keyof PersonalProfile]}</dt><dd className="text-sm">{value||personalCopy.unknown}</dd></div>)}</dl><P6Button className="mt-4" onClick={()=>setEditing(true)}>{personalCopy.edit}</P6Button></>}</GoldenBlock>}
+  {section==="personal"&&<GoldenBlock title={personalCopy.account}><dl className="grid gap-4 sm:grid-cols-2">
+   <div><dt className="text-xs text-slate-500 dark:text-slate-400">{personalCopy.email}</dt><dd className="break-words text-sm">{model.account.email||personalCopy.unknown}</dd></div>
+   <div><dt className="text-xs text-slate-500 dark:text-slate-400">{personalCopy.status}</dt><dd className="text-sm">{status(model.account.status)?<P6StatusBadge status={status(model.account.status)}/>:personalCopy.unknown}</dd></div>
+   {[[personalCopy.created,personalDate(model.account.createdAt)],[personalCopy.signedIn,personalDate(model.account.lastSignIn)]].map(([key,value])=><div key={key}><dt className="text-xs text-slate-500 dark:text-slate-400">{key}</dt><dd className="text-sm">{value}</dd></div>)}
+  </dl></GoldenBlock>}
   {section==="security"&&<MfaSecurityPanel key={rawUser?.id} rawUser={rawUser} refreshUser={refreshUser} isLoadingAuth={isLoadingAuth}/>}
   {section==="preferences"&&<GoldenBlock title={settingsCopy.preferences.title} subtitle={preferenceCopy.subtitle}>
    <dl className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[[settingsCopy.preferences.language,languages[savedPreferences.language]],[settingsCopy.preferences.theme,userSettingsThemeLabel(savedPreferences.theme,language)],[settingsCopy.preferences.dateFormat,settingsCopy.preferenceDetails.dateFormats[savedPreferences.dateFormat]],[settingsCopy.preferences.timezone,savedPreferences.timezone]].map(([label,value])=><div key={label}><dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt><dd className="text-sm font-semibold">{value}</dd></div>)}</dl>
