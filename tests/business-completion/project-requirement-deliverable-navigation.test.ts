@@ -10,7 +10,7 @@ const deliverable={id:record,project_id:project,organization_id:tenant};
 
 test('exact requirement and linked deliverable restore after a reload with the original filtered Project or Quality view',()=>{
  for(const source of ['project','quality'] as const){
-  const filters=source==='project'?{q:'Design',scopeStatus:'open',scopeFrom:'2026-10-01'}:{q:'Design',status:'open'};
+  const filters:Record<string,string>=source==='project'?{q:'Design',scopeStatus:'open',scopeFrom:'2026-10-01'}:{q:'Design',status:'open'};
   const query=new URLSearchParams({...filters,redirect:'https://outside.invalid',projectId:other});
   const href=requirementDeliverableHref(org,project,requirement,[deliverable],source,query);
   assert.ok(href);
