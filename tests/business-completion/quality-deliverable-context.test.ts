@@ -2,11 +2,53 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {projectDeliverablePlanningSource,readProjectDetailContext} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {QualityDeliverableReadError,readQualityDeliverableContext} from '../../src/lib/projects/qualityDeliverableRead.ts';
 
 const projectId='c2900f0c-84a2-41c4-93c2-a968d220a9cc';
 const taskId='ae9ab7ec-bd32-4c98-8a56-4457d9eb9b8a';
 const otherProjectId='f191e2fc-2a5a-4de9-999d-000000000001';
 const scope={project:{id:projectId},tasks:[{id:taskId,name:'Revue de la procédure'}]};
+const organizationId='tenant-1';
+const record={id:'deliverable-1',organization_id:organizationId,project_id:projectId,archived_at:null,task_id:taskId};
+const staffing={...scope,canWrite:true,people:[]};
+const readOptions={organizationId,projectId,recordId:record.id,readDeliverable:async()=>record,readStaffing:async()=>Response.json(staffing),readMilestones:async()=>[]};
+const rejectsFor=(reason:string)=>(error:unknown)=>error instanceof QualityDeliverableReadError&&error.reason===reason;
+
+test('a Staffing 400 still returns the freshly authorized deliverable without Project enrichment',async()=>{
+ let deliverableReads=0;
+ const context=await readQualityDeliverableContext({...readOptions,
+  readDeliverable:async()=>{deliverableReads++;return record;},
+  readStaffing:async()=>Response.json({error:'STAFFING_DENIED',message:'Lecture des affectations indisponible.'},{status:400}),
+  readMilestones:async()=>assert.fail('Do not read milestones without a confirmed Project context'),
+ });
+ assert.equal(deliverableReads,1);
+ assert.deepEqual(context,{record,staffing:null,milestones:null});
+ assert.equal(projectDeliverablePlanningSource('asteria-industries',record,context.staffing??{tasks:[]}).kind,'unavailable');
+ const unavailable=await readQualityDeliverableContext({...readOptions,readStaffing:async()=>new Response(null,{status:503})});
+ assert.deepEqual(unavailable,context);
+});
+
+test('no fiche or enrichment is returned on Project denial, hidden project, scope mismatch, or unconfirmed authorization',async()=>{
+ for(const status of [401,403,404]) {
+  await assert.rejects(readQualityDeliverableContext({...readOptions,readStaffing:async()=>new Response(null,{status})}),rejectsFor('projectDenied'));
+ }
+ await assert.rejects(readQualityDeliverableContext({...readOptions,readStaffing:async()=>Response.json({...staffing,project:{id:otherProjectId}})}),rejectsFor('projectDenied'));
+ await assert.rejects(readQualityDeliverableContext({...readOptions,readStaffing:async()=>Response.json({error:'AUTHORIZATION_BACKEND_ERROR'},{status:503})}),rejectsFor('projectUnavailable'));
+});
+
+test('a missing, archived or cross-scope deliverable cannot fall back to the registry row',async()=>{
+ for(const candidate of [null,{...record,id:'different'},{...record,organization_id:'tenant-2'},{...record,project_id:otherProjectId},{...record,archived_at:'2026-01-01'}]) {
+  await assert.rejects(readQualityDeliverableContext({...readOptions,readDeliverable:async()=>candidate,readStaffing:async()=>new Response(null,{status:400})}),rejectsFor('recordUnavailable'));
+ }
+});
+
+test('milestone failure keeps a confirmed WBS context for a reader, but creation still requires a full context',async()=>{
+ const options={...readOptions,readMilestones:async()=>{throw Error('unavailable');}};
+ const context=await readQualityDeliverableContext(options);
+ assert.deepEqual(context,{record,staffing,milestones:null});
+ await assert.rejects(readQualityDeliverableContext({...options,recordId:null}),rejectsFor('milestonesUnavailable'));
+ await assert.rejects(readQualityDeliverableContext({...readOptions,recordId:null,readStaffing:async()=>new Response(null,{status:400})}),rejectsFor('projectUnavailable'));
+});
 
 test('the deliverable source opens the exact WBS task in the same tenant Project Planning view',()=>{
  const source=projectDeliverablePlanningSource('asteria-industries',{project_id:projectId,task_id:taskId},scope);
@@ -33,10 +75,12 @@ test('Quality delegates deliverable creation and editing to the canonical Projec
  const source=readFileSync('src/components/quality/QualityDeliverableContext.tsx','utf8');
  assert.match(source,/<ProjectDeliverableCreateForm orgId=\{organizationId\}/);
  assert.match(source,/<ProjectEntityForm table="project_deliverables"/);
- assert.match(source,/canWrite&&data\.staffing\.canWrite/);
+ assert.match(source,/canWrite&&staffing\?\.canWrite===true&&milestones!==null/);
  assert.match(source,/eq\('organization_id',organizationId\)/);
  assert.match(source,/projects\/workflow\?section=deliveries/);
- assert.match(source,/projectDeliverablePlanningSource\(orgId,\{project_id:record\.project_id,task_id:record\.task_id\},data\.staffing\)/);
+ assert.match(source,/\{control&&<Link[^>]+href=\{`[^`]+projects\/workflow\?section=deliveries/);
+ assert.match(source,/projectDeliverablePlanningSource\(orgId,\{project_id:record\.project_id,task_id:record\.task_id\},staffing\?\?\{tasks:\[\]\}\)/);
+ assert.match(source,/!query\.isFetchedAfterMount\|\|query\.error/);
  assert.match(source,/planningSource\?\.kind==='linked'&&<Link[^>]+href=\{planningSource.href\}/);
  assert.doesNotMatch(source,/\.insert\(|\.update\(|\.delete\(|\.upsert\(/);
 });
