@@ -271,7 +271,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
   const columnFilterDefinition=(key:string):ColumnFilter=>({kind:["start","end","updated"].includes(key)?"date":"text"});
   const columnFilterSource=(row:AccessRow,key:string)=>key==="start"?row.startsAt:key==="end"?row.endsAt:key==="updated"?row.updatedAt:columnValue(row,key);
   const loadedAt=query.data?.loadedAt??NaN;
-  const accessDates=(row:AccessRow)=>({...row,suspendedAt:row.grant.suspendedAt});
+  const accessDates=(row:AccessRow)=>({status:row.grant.status??'',startsAt:row.startsAt,endsAt:row.endsAt,suspendedAt:row.grant.suspendedAt,effect:row.effect});
   const expiration=(row:AccessRow)=>accountAccessExpiration(accessDates(row),loadedAt);
   const expiryFromAnalytics=subscriptionPanel==='access'&&expirationFilter==='soon'&&
     searchParams.getAll('account.access.origin').length===1&&searchParams.get('account.access.origin')==='analytics';
@@ -395,7 +395,6 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
       setSubscriptionOperation(null); setSubscriptionReason(""); setCatalogOpen(false); setCatalogReturnPlan(null);
     },
   });
-  const help = { objective: "Consultez votre contrat, comparez les offres et vérifiez vos accès.", audience: ["Utilisateur", "Propriétaire de l’organisation", "Responsable de facturation", "Administrateur plateforme"], whenToUse: ["Vérifier le tarif souscrit et l’échéance", "Comparer les offres mensuelles ou annuelles", "Consulter les licences et les accès personnels"], requiredInputs: ["Organisation sélectionnée", "Contrat d’abonnement"], whyItMatters: "Les fonctionnalités de l’offre et vos droits individuels sont distincts.", howToRead: ["Votre contrat conserve le tarif et la version souscrits", "Le catalogue présente les offres actuellement proposées", "Une fonction prévue n’est pas encore disponible", "Les licences contractuelles restent distinctes du plafond technique"], recommendedActions: ["Comparer les offres", "Faire confirmer tout changement de contrat par une personne habilitée", "Consulter l’administration pour corriger un accès"], commonMistakes: ["Confondre offre recommandée et contrat actif", "Interpréter un accès comme un paiement", "Confondre limite technique et licences achetées"], practicalExample: "Un contrat existant peut conserver son ancien prix alors que le catalogue présente un nouveau tarif.", glossary: { "Résiliation à l’échéance": "Le contrat reste actif jusqu’à sa date de fin programmée.", "Siège réservé": "Licence réservée par une invitation en attente." } } as const;
 
   const confirmationPlan=subscriptionOperation?.plan;
   const confirmationCycle=subscriptionOperation?.cycle;
@@ -404,7 +403,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
   const proposedAmount=confirmationPlan?.quote_only?catalogCopy.quote:confirmationPrice?.amount==null?catalogCopy.unknown:
     `${formatP6Currency(confirmationPrice.amount,{currency:confirmationPrice.currency,locale:catalogLocale,precision:2})} / ${confirmationPrice.cycle==='annual'?catalogCopy.perYear:catalogCopy.perMonth}`;
   return <div className="space-y-4">
-    <GoldenHeader title={usageCopy.accountTitle} subtitle={usageCopy.accountDescription} helpAction={<PageHelp title={usageCopy.accountTitle} content={subscriptionPanel==='usage'?usageCopy.help:subscriptionPanel==='subscription'?subscriptionCopy.help:subscriptionPanel==='access'?accessCopy.help:help}/>}/>
+    <GoldenHeader title={usageCopy.accountTitle} subtitle={usageCopy.accountDescription} helpAction={<PageHelp title={usageCopy.accountTitle} content={subscriptionPanel==='usage'?usageCopy.help:subscriptionPanel==='subscription'?subscriptionCopy.help:accessCopy.help}/>}/>
     <AccountSectionTabs orgId={orgId} actions={<P6WorkflowSelector compact label={usageCopy.selector} value={subscriptionPanel} onChange={setSubscriptionPanel} items={[{key:"subscription",label:usageCopy.views.subscription},{key:"access",label:usageCopy.views.access},{key:"usage",label:usageCopy.views.usage},{key:"analytics",label:usageCopy.views.analytics}]} />} />
     {(subscriptionPanel==='access'||subscriptionPanel==='analytics')&&canonicalSubscriptionQuery.isLoading && <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{accessCopy.loadSubscription}</p>}
     {(subscriptionPanel==='access'||subscriptionPanel==='analytics')&&canonicalSubscriptionQuery.error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{accessCopy.subscriptionError}</p>}
