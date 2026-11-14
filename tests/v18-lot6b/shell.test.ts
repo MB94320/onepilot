@@ -15,7 +15,11 @@ test('Commerce cockpit reads canonical sources and never disguises read errors a
  assert.match(page, /commercial_opportunities/);
  assert.match(page, /external_organizations/);
  assert.match(page, /commerceReadCoverage\(opportunitiesResult\),commerceReadCoverage\(organizationsResult\)/);
- assert.match(page, /if\(coverage\.includes\('unavailable'\)\)return <P6PageShell[\s\S]*?<P6EmptyState/);
+ assert.match(page, /if\(coverage\.includes\('unavailable'\)\)return <P6CommerceCockpitUnavailable reason="source"/);
+ const unavailable=read('src/components/p6/P6CommerceCockpit.tsx').split('export function P6CommerceCockpit(')[0];
+ assert.match(unavailable, /<P6PageShell[\s\S]*?role="alert"[\s\S]*?<P6EmptyState/);
+ assert.match(unavailable, /reason==='source'&&<P6Button loading=\{retrying\} onClick=\{\(\)=>retry\(\(\)=>router\.refresh\(\)\)\}/);
+ assert.doesNotMatch(unavailable, /<P6Kpi(?:Card|Grid)/);
  assert.match(page, /truncated=\{coverage\.includes\('partial'\)\}/);
  assert.doesNotMatch(page, /from\("(?:prospects|offres|commandes|clients)"\)/);
  assert.equal(commerceReadCoverage({data: [], count: 0, error: new Error('Read failed')}), 'unavailable');

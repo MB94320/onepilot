@@ -1,6 +1,7 @@
 "use client";
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
-import {useMemo,type ReactNode} from 'react';
+import {useMemo,useTransition,type ReactNode} from 'react';
+import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import {commercialForecast} from '@/lib/business/commercialForecast';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
@@ -9,6 +10,7 @@ import {p6ChartAxis,p6ChartGrid,p6ChartTooltip,p6ChartMargins,p6ChartMotion,p6Ch
 import {BellRing,Gauge,Target,TrendingUp} from 'lucide-react';
 import {Bar,BarChart,CartesianGrid,ComposedChart,Legend,Line,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import {commercialStageLabel,type CommercialOpportunityMetric,type CommercialOrganizationMetric} from '@/lib/business/commerceMetrics';
+import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {P6Button,P6CoverageNotice,P6EmptyState,P6FilterBar,P6KpiCard,P6KpiGrid,P6PageShell,P6PageHeader} from './P6Primitives';
 import {P6WorkflowSelector} from './P6LocalSectionSelect';
 import {P6DataTable} from './P6DataTable';
@@ -24,10 +26,12 @@ const cockpitContext={view:'summary',search:'',issue:''};
 
 export function P6CommerceCockpitUnavailable({reason,orgId,header}:{reason:'denied'|'organization'|'source';orgId:string;header?:ReactNode}) {
  const copy=getP6CommerceCockpitCopy(useP6SelectorLanguage());
+ const router=useRouter();
+ const [retrying,retry]=useTransition();
  const title=reason==='denied'?copy.accessDenied:reason==='organization'?copy.organizationUnavailable:copy.sourceUnavailable;
  const description=reason==='denied'?copy.accessDeniedDetail:reason==='organization'?copy.organizationUnavailableDetail:copy.sourceUnavailableDetail;
  return <P6PageShell composition={{header:header??<P6PageHeader title={copy.title}/>}}><div role="alert">
-  <P6EmptyState title={title} description={description} action={<Link href={`/${encodeURIComponent(orgId)}/dashboard`} className="font-medium text-indigo-700 underline dark:text-indigo-300">{copy.home}</Link>}/>
+  <P6EmptyState title={title} description={description} action={<div className="flex flex-wrap justify-center gap-2">{reason==='source'&&<P6Button loading={retrying} onClick={()=>retry(()=>router.refresh())}>{copy.retrySource}</P6Button>}<Link href={`/${encodeURIComponent(orgId)}/dashboard`} className={goldenSecondaryButtonClassName}>{copy.home}</Link></div>}/>
  </div></P6PageShell>;
 }
 
