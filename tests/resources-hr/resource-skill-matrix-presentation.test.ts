@@ -1,8 +1,44 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {resourceSkillMatrixCell as cell,resourceSkillRequirementLevels as levels} from '../../src/lib/hr/resourceSkillMatrixPresentation.ts';
+import {readFileSync} from 'node:fs';
+import {resourceSkillMatrixCell as cell,resourceSkillMatrixScope,resourceSkillRequirementLevels as levels} from '../../src/lib/hr/resourceSkillMatrixPresentation.ts';
+import {resourceSkillMatrixCopy} from '../../src/components/hr/resourceSkillMatrixCopy.ts';
 test('all matrix dimensions preserve initial/current/target and explicit zero',()=>{
  const row={initial_level:0,current_level:2,target_level:4,validation_status:'declared'};
  assert.equal(cell(row,'initial',3).label,'N0');assert.equal(cell(row,'current',3).label,'N2 · déclaré');assert.equal(cell(row,'target',3).label,'N4');assert.equal(cell(row,'required',3).label,'N3 requis');assert.equal(cell(row,'gap',3).gap,null);assert.equal(cell(undefined,'initial',3).label,'Non renseigné');
+});
+test('localized matrix labels and tones preserve the canonical distinctions at the requirement horizon',()=>{
+ const declared={current_level:0,validation_status:'declared'};
+ const validated={...declared,validation_status:'manager_validated',validated_at:'2026-10-24',validated_by_employee_id:'reviewer',valid_until:'2026-11-14'};
+ assert.equal(cell(declared,'current',1,false,'2026-11-14','en').label,'N0 · declared');
+ assert.equal(cell(validated,'current',1,false,'2026-11-14','en').label,'N0 · validated');
+ assert.equal(cell(validated,'gap',1,false,'2026-11-14','en').label,'1 level short');
+ assert.equal(cell(validated,'gap',1,false,'2026-11-15','en').label,'Coverage unproven');
+ assert.equal(cell(validated,'current',1,false,'2026-11-15','en').label,'N0 · expired');
+ assert.equal(cell({...validated,valid_until:'bad'},'current',1,false,'2026-11-14','en').label,'N0 · validation unproven');
+ assert.equal(cell(undefined,'current',0,false,undefined,'en').label,'Not provided');
+ assert.equal(cell(undefined,'required',0,false,undefined,'en').label,'N0 required');
+ assert.equal(cell(declared,'gap',0,true,undefined,'en').label,'Conflicting assessments');
+ assert.deepEqual(Object.keys(resourceSkillMatrixCopy('fr').dimensions),Object.keys(resourceSkillMatrixCopy('en').dimensions));
+});
+test('matrix scopes reject unavailable sources or closed project filters without substituting all projects',()=>{
+ const defaultScope={matrix_project:'all',matrix_dimension:'current',matrix_gaps:'all'};
+ const open={id:'open',project_id:'project-open',title:'Authorized open project',staffing_status:'open'};
+ const closed={...open,id:'archived',project_id:'project-closed',staffing_status:'archived'};
+ assert.deepEqual(resourceSkillMatrixScope(defaultScope,[open,closed],true),{state:'ready',projects:['project-open'],openNeeds:[open]});
+ for(const stateScope of [{...defaultScope,matrix_dimension:'gap'},{...defaultScope,matrix_gaps:'unknown'},{...defaultScope,matrix_project:'project-open'}]){
+  assert.deepEqual(resourceSkillMatrixScope(stateScope,[open],false),{state:'source-unavailable',projects:[],openNeeds:[]});
+ }
+ assert.equal(resourceSkillMatrixScope({...defaultScope,matrix_project:'project-closed'},[open,closed],true).state,'project-unavailable');
+ assert.deepEqual(resourceSkillMatrixScope(defaultScope,[open],false),{state:'ready',projects:[],openNeeds:[]});
+ const route=readFileSync('src/app/[orgId]/(protected)/rh/competences/page.tsx','utf8');
+ const library=readFileSync('src/components/hr/ResourceSkillLibraryWorkspace.tsx','utf8');
+ const matrix=readFileSync('src/components/hr/ResourceSkillMatrix.tsx','utf8');
+ assert.match(route,/<HrTalentModulePage params=\{params\} moduleKey="skills"/);
+ assert.match(library,/<ResourceSkillMatrix organizationId=\{organizationId\}/);
+ assert.match(matrix,/enabled:!!organizationId&&state==='ready'/);
+ assert.match(matrix,/result.count!==result.data\?\.length/);
+ assert.match(matrix,/if\(state!=='ready'\)return[\s\S]*P6CoverageNotice[\s\S]*<ResourceDataTable/);
+ assert.match(matrix,/resourceSkillRequirementLevels\(openNeeds,links,projectScope\)/);
 });
 test('a staffing gap requires independent current validation; expired and ambiguous evidence cannot cover',()=>{
  const row={current_level:0,validation_status:'manager_validated',validated_at:'2026-10-24',validated_by_employee_id:'reviewer'};
