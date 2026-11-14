@@ -37,6 +37,7 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
 import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref,readProjectPlanningMilestone,projectMilestoneDeliverables,projectMilestoneDeliverableHref} from '@/lib/projects/projectDetailNavigation';
 import {ProjectTimelineMilestoneDrawer} from './ProjectTimelineMilestoneDrawer';
+import {ProjectExecutionDeliveryMetrics} from './ProjectExecutionDeliveryMetrics';
 import {qualityRiskActions} from '@/lib/projects/qualityRiskNavigation';
 import {projectRiskMatchesMatrixCell,type ProjectRiskMatrixCell} from '@/lib/projects/projectRiskMatrixSelection';
 import {projectPortfolioHref} from '@/lib/projects/projectPortfolioNavigation';
@@ -1814,7 +1815,8 @@ export default function ProjectDetailPage({
         ]} columns={[
           {key:'reference',label:'Référence',value:row=>row.code,filter:{kind:'text'}},{key:'title',label:'Intitulé',value:row=>row.title,filter:{kind:'text'}},{key:'criticality',label:'Criticité',value:row=>row.criticality,render:row=><P6SemanticBadge label={row.criticality} tone="danger"/>},{key:'owner',label:'Responsable',value:row=>row.owner,filter:{kind:'text'}},{key:'due',label:'Échéance',value:row=>row.due,filter:{kind:'date'},render:row=>formatDate(row.due)},{key:'status',label:'État',value:row=>row.status,render:row=><P6SemanticBadge label={row.status} tone="warning"/>},{key:'origin',label:'Origine',value:row=>row.origin,secondary:true},{key:'source',label:'Référence source',value:row=>row.source,secondary:true},{key:'linkedActions',label:'Actions liées',value:row=>row.linkedActions,secondary:true},{key:'proof',label:'Preuve',value:row=>row.proof,secondary:true},{key:'comment',label:'Commentaire',value:row=>row.comment,secondary:true},{key:'closed',label:'Date de levée',value:row=>row.closed,filter:{kind:'date'},render:row=>formatDate(row.closed),secondary:true},
         ]} actions={row=><P6Button onClick={()=>{if(row.type==='requirement'){setRequestedRequirementId(row.id);setTab('quality');}else{const action=data.actions.find((item:AnyRow)=>item.id===row.id);if(action)setEntityEditing({table:'project_actions',row:action});}}}>Ouvrir</P6Button>}/>}
-        {tab === "planning" && (
+        {tab === "planning" && <>
+          <ProjectExecutionDeliveryMetrics orgId={orgId} organizationId={data.organization.id} deliverables={scopedDeliverables} asOf={new Date().toISOString().slice(0,10)} />
           <ProjectGanttBoard
             tasks={scopedTasks}
             dependencies={data.dependencies}
@@ -1822,7 +1824,7 @@ export default function ProjectDetailPage({
             onViewTask={openPlanningTask}
             onEditTask={canManage ? setTaskEditing : undefined}
           />
-        )}
+        </>}
         {tab === "team" && (
           <GoldenFilterPanel
             title="Périmètre du radar de compétences"
@@ -2740,11 +2742,6 @@ export default function ProjectDetailPage({
                 label="EAC"
                 value="Prévision du coût total à terminaison"
                 accent="sky"
-              />
-              <HrInfo
-                label="OTD / OQD / DoD"
-                value="Ponctualité, qualité au premier passage, profondeur de retard"
-                accent="emerald"
               />
               <HrInfo
                 label="TACE"
