@@ -152,6 +152,10 @@ test('the real P6WorldChoropleth renders regional paths, intensities, zero, abse
  const markup=renderToStaticMarkup(createElement(Choropleth,{title:'Opportunités régionales',description:'Fixture rendue',measures,metricLabel:'Opportunités',metricFormat:{unit:'count'},period:'Test',canExport:false}));
  const paths=(markup.match(/<path(?=[^>]*data-region-code=)[^>]*>/g)??[]);
  assert.equal(paths.length,18);
+ const countryOutlines=(markup.match(/<path(?=[^>]*data-country-context="regional")[^>]*>/g)??[]);
+ assert.ok(countryOutlines.length>0);
+ assert.ok(countryOutlines.every(path=>path.includes('aria-hidden="true"')&&!path.includes('tabindex=')));
+ assert.ok(paths.every(path=>path.includes('role="button"')&&path.includes('aria-label=')));
  assert.ok(paths.every(item=>/ d="[^"]{20,}"/.test(item)),'real IGN features produce non-empty d3 paths');
  const fills=['11','84','93'].map(code=>regionPath(markup,code).match(/ fill="([^"]+)"/)?.[1]);
  assert.equal(new Set(fills).size,3);
