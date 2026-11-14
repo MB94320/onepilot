@@ -67,7 +67,7 @@ test("active privacy route preserves the self-service RPC, localized receipts an
   assert.doesNotMatch(page, /\.delete\(|error\.message/);
 });
 
-test('retention policies load and recover independently from the signed-in tenant history',async()=>{
+function mountPrivacyFixture(){
  const source=readFileSync('src/components/profile/AccountPrivacyPage.tsx','utf8');
  const script=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true},reportDiagnostics:true});
  assert.equal(script.diagnostics?.length,0);
@@ -79,8 +79,14 @@ test('retention policies load and recover independently from the signed-in tenan
  let historyReads=0;
  let rejectRetention=false;
  let rejectHistory=false;
+ let detailRead:((signal:AbortSignal)=>Promise<unknown>)|undefined;
  const builder={select:()=>builder,eq:(key:string,value:string)=>{checkedFilters.push([key,value]);return builder;},order:()=>builder,limit:()=>builder,
-  abortSignal:async(signal:AbortSignal)=>{assert.ok(signal);return rejectHistory?{data:null,error:true}:{data:history.requests,count:1};}};
+  abortSignal:(signal:AbortSignal)=>{
+   assert.ok(signal);
+   return Object.assign(Promise.resolve(rejectHistory?{data:null,error:true}:{data:history.requests,count:1}),{maybeSingle:()=>{
+    assert.ok(detailRead);return detailRead(signal);
+   }});
+  }};
  const client={from:(table:string)=>{assert.equal(table,'account_privacy_requests');historyReads++;return builder;},rpc:(procedure:string)=>{
   assert.equal(procedure,'list_my_applicable_retention_policies');rpcCalls++;
   return {abortSignal:async(signal:AbortSignal)=>{assert.ok(signal);return rejectRetention?{data:null,error:true}:{data:policies,error:null};}};
@@ -89,13 +95,14 @@ test('retention policies load and recover independently from the signed-in tenan
   React.createElement('section',null,title,subtitle,children,action);
  type Query={queryKey:unknown[];enabled?:boolean;queryFn:(args:{signal:AbortSignal})=>Promise<unknown>};
  type Result={data?:unknown;isSuccess?:boolean;isPending?:boolean;isError?:boolean;isFetching?:boolean;isPlaceholderData?:boolean};
- type Scenario={history?:Result;policies?:Result;organization?:string;loading?:boolean;language?:'FR'|'EN'};
+ type Scenario={history?:Result;policies?:Result;organization?:string;loading?:boolean;language?:'FR'|'EN';search?:URLSearchParams;react?:unknown};
  function render(scenario:Scenario={}){
   const queries:Query[]=[];
   const retry:string[]=[];
   const actions=new Map<string,()=>void>();
+  const updates:Record<string,string>[]=[];
   const aliases:Record<string,unknown>={
-   react:{...React,use:()=>({orgId:'active-route'})},'next/link':()=>null,'next/navigation':{useSearchParams:()=>new URLSearchParams()},
+   react:{...React,use:()=>({orgId:'active-route'}),...scenario.react as object},'next/link':()=>null,'next/navigation':{useSearchParams:()=>scenario.search??new URLSearchParams()},
    '@tanstack/react-query':{useQueryClient:()=>({}),useQuery:(query:Query)=>{
     queries.push(query);
     const name=String(query.queryKey[0]);
@@ -103,7 +110,10 @@ test('retention policies load and recover independently from the signed-in tenan
     return {...result,refetch:()=>retry.push(name)};
    }},
    '@/components/golden/GoldenPage':{GoldenBlock:block,GoldenFilterBlock:block},
-   '@/components/golden/GoldenTable':{GoldenTable:({rows}:{rows:{id:string}[]})=>React.createElement('p',null,rows.map(row=>row.id).join(' '))},
+   '@/components/golden/GoldenTable':{GoldenTable:({rows,onSelect}:{rows:{id:string}[];onSelect:(row:{id:string})=>void})=>{
+    for(const row of rows)actions.set(row.id,()=>onSelect(row));
+    return React.createElement('p',null,rows.map(row=>row.id).join(' '));
+   }},
    '@/components/p6/P6Primitives':{
     P6PageShell:({composition,children}:React.PropsWithChildren<{composition:Record<string,React.ReactNode>}>)=>React.createElement('main',null,...Object.values(composition),children),
     P6PageHeader:block,P6CoverageNotice:block,P6EntityCard:block,P6CardGrid:block,P6EmptyState:block,P6KpiGrid:block,P6KpiCard:block,P6SemanticBadge:block,P6PropertyGrid:block,
@@ -113,7 +123,7 @@ test('retention policies load and recover independently from the signed-in tenan
     },
    },
    '@/components/p6/useP6DirtyGuard':{useP6CanonicalDirtyGuard:()=>({})},
-   '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:(defaults:Record<string,string>)=>[defaults,()=>{}]},
+   '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:(defaults:Record<string,string>)=>[defaults,(update:Record<string,string>)=>updates.push(update)]},
    '@/components/profile/AccountSectionTabs':()=>null,'@/components/ui/PageHelp':()=>null,
    '@/lib/AuthContext':{useAuth:()=>({rawUser:{id:'user-a'},organization:{id:scenario.organization??'tenant-a',slug:scenario.organization?'foreign-route':'active-route'},memberships:[],isLoadingAuth:scenario.loading??false})},
    '@/lib/p6-ui/formatters':formatters,'@/lib/p6-ui/shellCopy':{useShellLanguage:()=>scenario.language??'EN'},
@@ -123,8 +133,14 @@ test('retention policies load and recover independently from the signed-in tenan
   const exported={} as {default:React.ComponentType<{params:Promise<{orgId:string}>}>};
   new Function('require','exports',script.outputText)((id:string)=>aliases[id]??(id.startsWith('@/')?{}:fallback(id)),exported);
   const html=renderToStaticMarkup(React.createElement(exported.default,{params:Promise.resolve({orgId:'active-route'})}));
-  return {html,queries,retry,actions};
+  return {html,queries,retry,actions,updates};
  }
+ return {render,history,policies,checkedFilters,rejectHistory:()=>{rejectHistory=true;},rejectRetention:()=>{rejectRetention=true;},
+  setDetailRead:(reading:(signal:AbortSignal)=>Promise<unknown>)=>{detailRead=reading;},readCounts:()=>({rpcCalls,historyReads})};
+}
+
+test('retention policies load and recover independently from the signed-in tenant history',async()=>{
+ const {render,history,policies,checkedFilters,rejectHistory,rejectRetention,readCounts}=mountPrivacyFixture();
  const failedHistory=render({history:{isError:true},policies:{isSuccess:true,data:policies}});
  assert.match(failedHistory.html,/History unavailable/);
  assert.match(failedHistory.html,/Synthetic retention rule/);
@@ -133,14 +149,14 @@ test('retention policies load and recover independently from the signed-in tenan
  assert.deepEqual(policyQuery.queryKey,['account-retention-policies','tenant-a','user-a']);
  assert.ok(historyQuery.enabled&&policyQuery.enabled);
  const signal=new AbortController().signal;
- rejectHistory=true;
+ rejectHistory();
  await assert.rejects(historyQuery.queryFn({signal}),/PRIVACY_HISTORY_UNAVAILABLE/);
- assert.equal(rpcCalls,0);
+ assert.equal(readCounts().rpcCalls,0);
  assert.deepEqual(checkedFilters,[['organization_id','tenant-a'],['user_id','user-a']]);
  assert.deepEqual(await policyQuery.queryFn({signal}),policies);
- rejectRetention=true;
+ rejectRetention();
  await assert.rejects(policyQuery.queryFn({signal}),/PRIVACY_RETENTION_UNAVAILABLE/);
- assert.equal(historyReads,1);
+ assert.equal(readCounts().historyReads,1);
  const failedPolicies=render({history:{isSuccess:true,data:history},policies:{isError:true,data:policies},language:'FR'});
  assert.match(failedPolicies.html,/record-1/);
  assert.match(failedPolicies.html,/Politiques de conservation indisponibles/);
@@ -158,13 +174,89 @@ test('retention policies load and recover independently from the signed-in tenan
  assert.match(stale.html,/Reading retention policies/);
 });
 
+test('a delayed receipt read never replaces a newer history selection, return or unmount',async()=>{
+ const {render,history,checkedFilters,setDetailRead}=mountPrivacyFixture();
+ const id='6b065c1d-c3ba-4954-9c78-29888a21511d';
+ const states:unknown[]=[];
+ const refs:{current:unknown}[]=[];
+ const effects:{dependencies:unknown[];clean:()=>void}[]=[];
+ let stateIndex=0;
+ let refIndex=0;
+ let effectIndex=0;
+ const receipt={requestId:id,tenantId:'tenant-a',userId:'user-a'};
+ const page=(search?:URLSearchParams)=>{
+  stateIndex=0;refIndex=0;effectIndex=0;
+  return render({history:{isSuccess:true,data:history},search,react:{
+   useState:(initial:unknown)=>{const i=stateIndex++;if(!(i in states))states[i]=i===4?receipt:initial;
+    return [states[i],(next:unknown)=>{states[i]=typeof next==='function'?next(states[i]):next;}];},
+   useRef:(current:unknown)=>{const i=refIndex++;return refs[i]??(refs[i]={current});},
+   useLayoutEffect:(effect:()=>()=>void,dependencies:unknown[])=>{
+    const i=effectIndex++;
+    if(effects[i]&&effects[i].dependencies.every((value,index)=>value===dependencies[index]))return;
+    effects[i]?.clean();effects[i]={dependencies,clean:effect()};
+   },
+  }});
+ };
+ let reads=0;
+ let signal:AbortSignal|undefined;
+ let respond:(value:unknown)=>void=()=>assert.fail('No pending request');
+ setDetailRead(current=>{
+  reads++;
+  signal=current;
+  return new Promise(resolve=>{respond=resolve;});
+ });
+ const settle=()=>new Promise<void>(resolve=>setImmediate(resolve));
+ const start=page();
+ const follow=start.actions.get('Track this request');
+ assert.ok(follow);
+ follow();follow();
+ assert.equal(reads,1);
+ assert.deepEqual(checkedFilters,[['organization_id','tenant-a'],['user_id','user-a'],['id',id]]);
+ const choose=start.actions.get('record-1');
+ assert.ok(choose);
+ choose();
+ assert.equal(signal?.aborted,true);
+ respond({data:{id},error:null});
+ await settle();
+ assert.deepEqual(start.updates,[{privacyRequest:'record-1'}]);
+
+ const retryPage=page(new URLSearchParams('privacyRequest=record-1'));
+ retryPage.actions.get('Track this request')?.();
+ respond({data:null,error:{code:'42501'}});
+ await settle();
+ assert.deepEqual(retryPage.updates,[]);
+ const failed=page(new URLSearchParams('privacyRequest=record-1'));
+ assert.match(failed.html,/The receipt is confirmed/);
+ const retryFollow=failed.actions.get('Track this request');
+ assert.ok(retryFollow);
+ retryFollow();
+ respond({data:{id},error:null});
+ await settle();
+ assert.deepEqual(failed.updates,[{privacyRequest:id}]);
+
+ const returning=page(new URLSearchParams('privacyRequest='+id));
+ returning.actions.get('Track this request')?.();
+ page();
+ assert.equal(signal?.aborted,true);
+ respond({data:{id},error:null});
+ await settle();
+ assert.deepEqual(returning.updates,[]);
+ const leaving=page();
+ leaving.actions.get('Track this request')?.();
+ for(const effect of effects)effect.clean();
+ assert.equal(signal?.aborted,true);
+ respond({data:{id},error:null});
+ await settle();
+ assert.deepEqual(leaving.updates,[]);
+});
+
 test("a submission receipt links the exact request only after a successful scoped read",()=>{
  const receipt={request_id:'6B065C1D-C3BA-4954-9C78-29888A21511D',status:'submitted',request_type:'rectification'};
  assert.equal(privacySubmissionRequestId(receipt,'rectification'),receipt.request_id.toLowerCase());
  assert.equal(privacySubmissionRequestId(receipt,'export'),null);
  const page=readFileSync('src/components/profile/AccountPrivacyPage.tsx','utf8');
- assert.match(page,/visibleReceipt=receipt\?\.tenantId===tenantId&&receipt\?\.userId===rawUser\?\.id/);
- assert.match(page,/queryClient\.fetchQuery\(\{[\s\S]*?readPrivacyRequestDetail\(createClient\(\),visibleReceipt\.tenantId,visibleReceipt\.userId,visibleReceipt\.requestId,signal\)[\s\S]*?if\(receiptScope\.current!==scopeKey\)return;/);
+ assert.match(page,/visibleReceipt=!isLoadingAuth&&receipt\?\.tenantId===tenantId&&receipt\?\.userId===rawUser\?\.id/);
+ assert.match(page,/readPrivacyRequestDetail\(createClient\(\),visibleReceipt\.tenantId,visibleReceipt\.userId,visibleReceipt\.requestId,controller\.signal\)[\s\S]*?if\(controller\.signal\.aborted\|\|receiptScope\.current!==scopeKey\)return;/);
  assert.match(page,/updateScope\(\{privacyRequest:visibleReceipt\.requestId\}\)/);
  assert.equal(getAccountPrivacyCopy('EN').follow,'Track this request');
  assert.equal(getAccountPrivacyCopy('FR').follow,'Suivre cette demande');
@@ -186,7 +278,7 @@ test("history details restore only a request present in the signed-in account hi
   const page=readFileSync('src/components/profile/AccountPrivacyPage.tsx','utf8');
   assert.match(page,/requestedPrivacyRequestId\(requestSelections\)/);
   assert.match(page,/tenantId&&userId&&!isLoadingAuth&&requestedId&&detail\.isSuccess&&!detail\.isFetching&&!detail\.isPlaceholderData\s*\?detail\.data:null/);
-  assert.match(page,/onSelect=\{row=>updateScope\(\{privacyRequest:row\.id\}\)\}/);
+  assert.match(page,/onSelect=\{row=>selectRequest\(row\.id\)\}/);
   assert.match(page,/selected\.reason\|\|copy\.unknown/);
 });
 

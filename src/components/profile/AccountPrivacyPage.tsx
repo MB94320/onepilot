@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useRef, useState, type FormEvent } from "react";
+import { use, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,22 +43,26 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<"failed" | "denied" | null>(null);
   const [receipt,setReceipt]=useState<{requestId:string;tenantId:string;userId:string}|null>(null);
-  const [following,setFollowing]=useState(false);
-  const [followFailure,setFollowFailure]=useState(false);
+  const [followActivity,setFollowActivity]=useState<{scope:string;pending:boolean}|null>(null);
   const [search, setSearch] = useState("");
   const reasonInput = useRef<HTMLTextAreaElement>(null);
   const submitting = useRef(false);
   const receiptScope=useRef("");
+  const followRequest=useRef<AbortController|null>(null);
   const organizationMatchesRoute=Boolean(organization&&(organization.id===orgId||organization.slug===orgId));
   const canSubmit = Boolean(rawUser && organization && organizationMatchesRoute && canSubmitPrivacyRequest(organization.id, memberships));
   const { canDiscard, confirmation } = useP6CanonicalDirtyGuard(Boolean(requestType && reason), pending);
   const tenantId = organizationMatchesRoute ? organization?.id : undefined;
-  const scopeKey=(tenantId??"")+":"+(rawUser?.id??"");
-  useEffect(()=>{
+  const scopeKey=JSON.stringify([tenantId,rawUser?.id,isLoadingAuth]);
+  useLayoutEffect(()=>{
     receiptScope.current=scopeKey;
     return ()=>{receiptScope.current="";};
   },[scopeKey]);
-  const visibleReceipt=receipt?.tenantId===tenantId&&receipt?.userId===rawUser?.id?receipt:null;
+  const visibleReceipt=!isLoadingAuth&&receipt?.tenantId===tenantId&&receipt?.userId===rawUser?.id?receipt:null;
+  const followScope=JSON.stringify([scopeKey,visibleReceipt?.requestId,requestSelections]);
+  const following=followActivity?.scope===followScope&&followActivity.pending;
+  const followFailure=followActivity?.scope===followScope&&!followActivity.pending;
+  useLayoutEffect(()=>()=>followRequest.current?.abort(),[followScope]);
   const queryKey = ["account-privacy", tenantId, rawUser?.id] as const;
   const query = useQuery({
     queryKey,
@@ -106,7 +110,12 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   const selected=tenantId&&userId&&!isLoadingAuth&&requestedId&&detail.isSuccess&&!detail.isFetching&&!detail.isPlaceholderData
     ?detail.data:null;
   const profileReturnHref=privacyProfileReturnHref(searchParams.getAll('privacyOrigin'),selected?.id);
-  const closeRequest=()=>updateScope({privacyRequest:""});
+  function selectRequest(id:string) {
+    followRequest.current?.abort();
+    setFollowActivity(null);
+    updateScope({privacyRequest:id});
+  }
+  const closeRequest=()=>selectRequest("");
   const policies = canReadPrivacy && retentionQuery.isSuccess && !retentionQuery.isFetching && !retentionQuery.isPlaceholderData ? retentionQuery.data : null;
   const queryText = search.trim().toLocaleLowerCase(locale);
   const status = Object.hasOwn(copy.statuses, scope.privacyStatus) && scope.privacyStatus !== "active" ? scope.privacyStatus : "";
@@ -122,24 +131,23 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
 
   const clearDraft = () => { setRequestType(null); setReason(""); setFeedback(null); };
   async function followReceipt() {
-    if(!visibleReceipt||following)return;
-    setFollowing(true);
-    setFollowFailure(false);
+    if(!visibleReceipt||requestType||(followRequest.current&&!followRequest.current.signal.aborted))return;
+    const controller=new AbortController();
+    followRequest.current=controller;
+    const reading={scope:followScope,pending:true};
+    setFollowActivity(reading);
     try{
-      const data=await queryClient.fetchQuery({
-        queryKey:privacyRequestDetailKey(visibleReceipt.tenantId,visibleReceipt.userId,visibleReceipt.requestId),
-        queryFn:({signal})=>readPrivacyRequestDetail(createClient(),visibleReceipt.tenantId,visibleReceipt.userId,visibleReceipt.requestId,signal),
-        retry:false,
-        staleTime:0,
-      });
-      if(receiptScope.current!==scopeKey)return;
+      const data=await readPrivacyRequestDetail(createClient(),visibleReceipt.tenantId,visibleReceipt.userId,visibleReceipt.requestId,controller.signal);
+      if(controller.signal.aborted||receiptScope.current!==scopeKey)return;
       if(data){
+        setFollowActivity(null);
         updateScope({privacyRequest:visibleReceipt.requestId});
-      }else setFollowFailure(true);
+      }else setFollowActivity({scope:followScope,pending:false});
     }catch{
-      if(receiptScope.current===scopeKey)setFollowFailure(true);
+      if(!controller.signal.aborted&&receiptScope.current===scopeKey)setFollowActivity({scope:followScope,pending:false});
     }finally{
-      setFollowing(false);
+      if(followRequest.current===controller)followRequest.current=null;
+      if(controller.signal.aborted)setFollowActivity(current=>current===reading?null:current);
     }
   }
   async function submit(event: FormEvent) {
@@ -160,7 +168,7 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
       }
       clearDraft();
       setReceipt({requestId,tenantId,userId:rawUser.id});
-      setFollowFailure(false);
+      setFollowActivity(null);
       void queryClient.invalidateQueries({ queryKey, exact: true });
     } catch {
       if(receiptScope.current===scopeKey)setFeedback("failed");
@@ -234,7 +242,7 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
       {!canSubmit && <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">{copy.membership}</p>}
       <div className="flex flex-wrap gap-2">{privacyRequestTypes.map(type => {
         const Icon = icons[type];
-        return <P6Button key={type} onClick={() => { setRequestType(type); setReason(""); setFeedback(null); setReceipt(null); setFollowFailure(false); }} disabled={!canSubmit || Boolean(requestType)||following} disabledReason={canSubmit?undefined:copy.membership}>
+        return <P6Button key={type} onClick={() => { setRequestType(type); setReason(""); setFeedback(null); setReceipt(null); setFollowActivity(null); }} disabled={!canSubmit || Boolean(requestType)||following} disabledReason={canSubmit?undefined:copy.membership}>
           <Icon aria-hidden className="h-4 w-4" />{copy.types[type]}
         </P6Button>;
       })}</div>
@@ -246,7 +254,7 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
         : <div className="space-y-3">
           {query.data.partial && <P6CoverageNotice title={copy.partialTitle} tone="warning">{copy.partial}</P6CoverageNotice>}
           <GoldenTable rows={visible} columns={columns} label={copy.register} emptyMessage={requests.length ? copy.noMatches : copy.empty} minWidthClassName="min-w-[580px]"
-            selectedId={selected?.id} onSelect={row=>updateScope({privacyRequest:row.id})}/>
+            selectedId={selected?.id} onSelect={row=>selectRequest(row.id)}/>
         </div>}
     </GoldenBlock>
     <GoldenBlock icon={ShieldCheck} title={copy.retention} subtitle={copy.retentionDetail}>
