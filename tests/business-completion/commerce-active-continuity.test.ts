@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {avvProjectHref,commerceAvvHref,commerceOpportunityAvvHref,commerceOpportunityHref,commercePartyHref} from '../../src/lib/business/commerceContinuity.ts';
+import {avvProjectHref,commerceAvvHref,commerceDocumentOpportunityHref,commerceOpportunityAvvHref,commerceOpportunityHref,commerceOpportunityReturn,commercePartyHref} from '../../src/lib/business/commerceContinuity.ts';
 import {avvDossierCopy,avvDossierSaveMessage} from '../../src/lib/business/avvDossierCopy.ts';
 import {avvErrors} from '../../src/lib/business/avv.ts';
 
@@ -36,9 +36,32 @@ test('returning from presales restores the same opportunity and only recognized 
 
 test('commercial documents reuse the canonical projected opportunity without another data read',()=>{
  const documents=read('src/components/p6/P6CommercialDocuments.tsx');
- assert.match(documents,/detailAvvHref=detail\?commerceAvvHref\(orgId,detail\.opportunity_id\):null/);
- assert.match(documents,/href=\{detailAvvHref\}[^>]*>\{copy\.openAvv\}/);
+ assert.match(documents,/detailOpportunityHref=detail\?commerceDocumentOpportunityHref\(orgId,detail,/);
+ assert.match(documents,/href=\{detailOpportunityHref\}[^>]*>\{copy\.openOpportunity\}/);
+ assert.match(documents,/missingDetail&&<P6EmptyState title=\{copy\.detailUnavailable\}/);
  assert.doesNotMatch(documents,/from\(['"](?:commercial_opportunities|project_projects)['"]\)/);
+});
+
+test('a filtered order or contract returns from the exact opportunity and AVV to its original authorized register',()=>{
+ const document={id:project,opportunity_id:opportunity,document_type:'contract'};
+ const href=commerceDocumentOpportunityHref('asteria-industries',document,{type:'order',kind:'contract',search:'Atlas & Co',offset:100});
+ assert.ok(href);
+ const origin=new URL(href,'https://p6one.test');
+ assert.equal(origin.searchParams.get('opportunityId'),opportunity);
+ assert.equal(origin.searchParams.has('avvOpportunityId'),false);
+ const avv=new URL(commerceOpportunityAvvHref('asteria-industries',opportunity,origin.searchParams)!,'https://p6one.test');
+ assert.equal(avv.searchParams.get('avvOpportunityId'),opportunity);
+ avv.searchParams.delete('avvOpportunityId');
+ const expected={source:'document',href:`/asteria-industries/commerce/workflow?section=documents&type=order&documentId=${project}&documentKind=contract&documentSearch=Atlas+%26+Co&documentOffset=100`};
+ assert.deepEqual(commerceOpportunityReturn('asteria-industries',origin.searchParams),expected);
+ assert.deepEqual(commerceOpportunityReturn('asteria-industries',avv.searchParams),expected);
+ assert.equal(commerceDocumentOpportunityHref('asteria-industries',{...document,opportunity_id:null},{type:'order',kind:'contract',search:'',offset:0}),null);
+ origin.searchParams.set('sourceDocumentOffset','51');
+ origin.searchParams.set('sourceDocumentSearch','invalid\nsearch');
+ origin.searchParams.set('returnUrl','https://other.test');
+ assert.deepEqual(commerceOpportunityReturn('asteria-industries',origin.searchParams),{...expected,href:expected.href.split('&documentSearch')[0]});
+ origin.searchParams.set('sourceDocumentType','invalid');
+ assert.equal(commerceOpportunityReturn('asteria-industries',origin.searchParams),null);
 });
 
 test('AVV opens only the project authorized by the server in the active tenant',()=>{

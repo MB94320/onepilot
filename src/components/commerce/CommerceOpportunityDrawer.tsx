@@ -28,6 +28,7 @@ export function CommerceOpportunityDrawer({orgId,opportunityId,canOpenAvv,onClos
  const avvHref=canOpenAvv?commerceOpportunityAvvHref(orgId,data?.id,searchParams):null;
  const projectHref=avvProjectHref(orgId,data?.linkedProjectId,active,allowedModules);
  const origin=commerceOpportunityReturn(orgId,searchParams);
+ const returnLabels={forecast:copy.returnForecast,cockpit:copy.returnCockpit,document:copy.returnDocument};
  return <P6Drawer title={data?.title??copy.title} subtitle={data?.code} onClose={onClose} size="large" expandable>
   {query.isPending&&<p role="status">{copy.loading}</p>}
   {query.isError&&<P6EmptyState title={copy.unavailable}
@@ -35,7 +36,7 @@ export function CommerceOpportunityDrawer({orgId,opportunityId,canOpenAvv,onClos
    action={!accessUnavailable&&<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}/>}
   {data&&<P6PropertyGrid items={[{label:copy.reference,value:data.code},{label:copy.description,value:data.description?.trim()?data.description:copy.missing}]}/>}
   {(origin||partyHref||avvHref||projectHref)&&<nav aria-label={copy.relatedActions} className="flex flex-wrap gap-2">
-    {origin&&<Link href={origin.href} className={goldenSecondaryButtonClassName} prefetch={false}>{origin.source==='forecast'?copy.returnForecast:copy.returnCockpit}</Link>}
+    {origin&&<Link href={origin.href} className={goldenSecondaryButtonClassName} prefetch={false}>{returnLabels[origin.source]}</Link>}
     {partyHref&&<Link href={partyHref} className={goldenSecondaryButtonClassName} prefetch={false}>{copy.openOrganization}</Link>}
     {avvHref&&<Link href={avvHref} className={goldenSecondaryButtonClassName} prefetch={false}>{copy.openAvv}</Link>}
     {projectHref&&<Link href={projectHref} className={goldenSecondaryButtonClassName} prefetch={false}>{copy.openProject}</Link>}

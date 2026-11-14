@@ -1,4 +1,5 @@
 import {dateDay} from './calendar.ts';
+import {commercialDocumentPageSize,commercialDocumentSearchLimit} from './commercialDocumentRegister.ts';
 
 const canonicalId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -88,11 +89,46 @@ function cockpitOriginContext(params:Pick<URLSearchParams,'get'>){
 }
 
 export function commerceOpportunityReturn(orgId:string,params:Pick<URLSearchParams,'get'>) {
+ const document=commerceDocumentReturnContext(params);
+ if(orgId&&document){
+  const query=new URLSearchParams({section:'documents',type:document.type,documentId:document.id});
+  if(document.kind)query.set('documentKind',document.kind);
+  if(document.search)query.set('documentSearch',document.search);
+  if(document.offset)query.set('documentOffset',document.offset);
+  return {href:`/${encodeURIComponent(orgId)}/commerce/workflow?${query}`,source:'document'} as const;
+ }
  const forecast=commerceForecastReturnHref(orgId,params);
  if(forecast)return {href:forecast,source:'forecast'} as const;
  const context=cockpitOriginContext(params);
  const cockpit=commerceCockpitHref(orgId,context);
  return cockpit&&(context.view||context.search||context.issue||context.from||context.through)?{href:cockpit,source:'cockpit'} as const:null;
+}
+
+function commerceDocumentReturnContext(params:Pick<URLSearchParams,'get'>){
+ const id=commerceRecordId(params.get('sourceDocumentId')),type=params.get('sourceDocumentType');
+ if(!id||(type!=='quote'&&type!=='order'&&type!=='contract'))return null;
+ const selectedKind=params.get('sourceDocumentKind');
+ const kind=selectedKind===type||type==='order'&&selectedKind==='contract'?selectedKind:'';
+ const rawSearch=params.get('sourceDocumentSearch')??'';
+ const search=rawSearch.length<=commercialDocumentSearchLimit&&!/[\u0000-\u001f]/.test(rawSearch)?rawSearch:'';
+ const rawOffset=params.get('sourceDocumentOffset')??'',offset=Number(rawOffset);
+ return {id,type,kind,search,offset:/^\d+$/.test(rawOffset)&&Number.isSafeInteger(offset)&&offset<=2_147_483_647&&offset%commercialDocumentPageSize===0&&offset>0?String(offset):''};
+}
+
+function commerceDocumentOriginParams(context:NonNullable<ReturnType<typeof commerceDocumentReturnContext>>){
+ const query=new URLSearchParams({sourceDocumentId:context.id,sourceDocumentType:context.type});
+ if(context.kind)query.set('sourceDocumentKind',context.kind);
+ if(context.search)query.set('sourceDocumentSearch',context.search);
+ if(context.offset)query.set('sourceDocumentOffset',context.offset);
+ return query;
+}
+
+export function commerceDocumentOpportunityHref(orgId:string,document:{id:string;opportunity_id?:string|null;document_type:string},scope:{type:string;kind:string;search:string;offset:number}){
+ const opportunityHref=commerceOpportunityHref(orgId,document.opportunity_id);
+ if(!opportunityHref)return null;
+ const type=scope.type==='order'&&document.document_type==='contract'?'order':document.document_type;
+ const context=commerceDocumentReturnContext(new URLSearchParams({sourceDocumentId:document.id,sourceDocumentType:type,sourceDocumentKind:scope.kind,sourceDocumentSearch:scope.search,sourceDocumentOffset:String(scope.offset)}));
+ return context?`${opportunityHref}&${commerceDocumentOriginParams(context)}`:null;
 }
 
 export function commerceAvvHref(orgId:string,opportunityId:unknown){
@@ -106,7 +142,8 @@ export function commerceOpportunityAvvHref(orgId:string,opportunityId:unknown,pa
  const opportunityHref=params.get('forecastOrigin')==='1'
   ?commerceForecastOpportunityHref(orgId,opportunityId,params.get('forecastSearch')??'',params.get('forecastIssue')??'')
   :commerceOpportunityHref(orgId,opportunityId,cockpitOriginContext(params));
- return opportunityHref?avvHref+'&'+opportunityHref.slice(opportunityHref.indexOf('?')+1):null;
+ const document=commerceDocumentReturnContext(params);
+ return opportunityHref?avvHref+'&'+opportunityHref.slice(opportunityHref.indexOf('?')+1)+(document?'&'+commerceDocumentOriginParams(document):''):null;
 }
 
 export function avvProjectHref(orgId:string,projectId:unknown,activeTenant:TenantReference|null,allowedModules:readonly string[]){
