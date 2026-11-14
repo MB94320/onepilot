@@ -127,8 +127,8 @@ async function loadDocumentReviewQueue(orgId:string,signal:AbortSignal) {
 }
 
 const masterDownloadCopy = {
-  FR:{label:'Télécharger le fichier maître',openExternal:'Ouvrir le fichier maître dans un nouvel onglet',auth:'Reconnectez-vous pour télécharger le fichier maître.',denied:'Le téléchargement n’est plus autorisé dans ce périmètre.',storageDenied:'Vous n’avez pas accès au fichier maître de cette fiche.',missing:'Aucun fichier maître accessible pour cette fiche.',failed:'Le fichier maître est temporairement indisponible.',popup:'Autorisez l’ouverture d’un nouvel onglet puis réessayez.',authorityUnavailable:'Autorisation indisponible'},
-  EN:{label:'Download the master file',openExternal:'Open the master file in a new tab',auth:'Sign in again to download the master file.',denied:'Download is no longer authorized in this scope.',storageDenied:'You cannot access the master file for this record.',missing:'No accessible master file for this record.',failed:'The master file is temporarily unavailable.',popup:'Allow a new tab to open and try again.',authorityUnavailable:'Permission unavailable'},
+  FR:{label:'Télécharger le fichier maître',openExternal:'Ouvrir le fichier maître dans un nouvel onglet',auth:'Reconnectez-vous pour télécharger le fichier maître.',denied:'Le téléchargement n’est plus autorisé dans ce périmètre.',storageDenied:'Vous n’avez pas accès au fichier maître de cette fiche.',missing:'Aucun fichier maître accessible pour cette fiche.',failed:'Le fichier maître est temporairement indisponible.',popup:'Autorisez l’ouverture d’un nouvel onglet puis réessayez.',authorityUnavailable:'Autorisation indisponible',started:'Téléchargement lancé',bytes:'o'},
+  EN:{label:'Download the master file',openExternal:'Open the master file in a new tab',auth:'Sign in again to download the master file.',denied:'Download is no longer authorized in this scope.',storageDenied:'You cannot access the master file for this record.',missing:'No accessible master file for this record.',failed:'The master file is temporarily unavailable.',popup:'Allow a new tab to open and try again.',authorityUnavailable:'Permission unavailable',started:'Download started',bytes:'B'},
 } as const;
 type MasterDownloadError = 'auth'|'denied'|'storageDenied'|'missing'|'failed'|'popup';
 
@@ -244,6 +244,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const setFormat=(ged_format:string)=>setWorkspace({ged_format});
   const [downloadFeedback,setDownloadFeedback]=useState<{scope:string;error:MasterDownloadError}|null>(null);
   const [externalMasterScope,setExternalMasterScope]=useState<string|null>(null);
+  const [masterDownloadReceipt,setMasterDownloadReceipt]=useState<{scope:string;filename:string;size:number}|null>(null);
   const [reviewOpenError,setReviewOpenError]=useState('');
   const downloadRequest=useRef<{scope:string;controller:AbortController}|null>(null);
   const [downloadingScope,setDownloadingScope]=useState<string|null>(null);
@@ -302,6 +303,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    downloadRequest.current=null;
    setDownloadingScope(null);
    setDownloadFeedback(null);
+   setMasterDownloadReceipt(null);
    setExternalMasterScope(null);
   }
   const reviewSelectionRequested=isReview&&requestedDocumentValues.length>0;
@@ -335,6 +337,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     downloadRequest.current=request;
     setDownloadingScope(selectedScope);
     setDownloadFeedback(null);
+    setMasterDownloadReceipt(null);
     if(!openExternal)setExternalMasterScope(null);
     try {
       const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/download-reference?documentId='+encodeURIComponent(documentId),{
@@ -356,6 +359,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
         if(!filename)throw Error('DOCUMENT_MASTER_REFERENCE_INVALID');
         const file=await response.blob();
         if(controller.signal.aborted)return;
+        if(file.size===0){report('missing');return;}
         const url=URL.createObjectURL(file);
         const link=document.createElement('a');
         link.download=filename;
@@ -363,6 +367,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
         link.click();
         setExternalMasterScope(null);
         setTimeout(()=>URL.revokeObjectURL(url),1000);
+        setMasterDownloadReceipt({scope:selectedScope,filename,size:file.size});
         return;
       }
       const body=await response.json();
@@ -406,6 +411,9 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
       <P6Button variant="primary" disabled={!masterExportReady||downloading} disabledReason={detailCopy.disabled} onClick={()=>void downloadMaster(String(selected.id),false,verifiedVersionId)}><Download className="h-4 w-4" aria-hidden />{downloading?detailCopy.checkingDownload:label}</P6Button>
       {selectedScope&&externalMasterScope===selectedScope&&masterExportReady&&<P6Button disabled={downloading} onClick={()=>void downloadMaster(String(selected.id),true,verifiedVersionId)}>{masterCopy.openExternal}</P6Button>}
       {downloadError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{masterCopy[downloadError]}</p>}
+      {masterExportReady&&masterDownloadReceipt?.scope===selectedScope&&<p role="status" className="break-all text-sm text-slate-700 dark:text-slate-200">
+        {masterCopy.started} · {masterDownloadReceipt.filename} · {formatCount(masterDownloadReceipt.size)} {masterCopy.bytes}
+      </p>}
     </div>;
   }
   function openReviewRecord(row:DocumentReviewEntry) {

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {PDFDocument} from 'pdf-lib';
 import {test} from 'node:test';
 import ts from 'typescript';
 
@@ -124,6 +126,10 @@ function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true,
  const scopes:(string|null)[]=[];
  const navigations:{href:string;rel:string;referrerPolicy:string}[]=[];
  const feedback:unknown[]=[];
+ const receipts:unknown[]=[];
+ const savedFiles:{name:string;href:string}[]=[];
+ const objectUrls:Blob[]=[];
+ const revoked:string[]=[];
  const permissions:unknown[]=[];
  const popup={closed:false,opener:{} as unknown,close(){this.closed=true;},document:{
   createElement(){return {href:'',rel:'',referrerPolicy:'',click(){navigations.push({href:this.href,rel:this.rel,referrerPolicy:this.referrerPolicy});}};},
@@ -136,12 +142,16 @@ function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true,
   masterExportReady:allowed,downloading:false,downloadRequest:{current:null},
   window:{location:{origin:'http://localhost:3000'},open(){opened++;return popup;}},
   setDownloadFeedback:(value:unknown)=>feedback.push(value),setDownloadingScope:()=>{},
+  setMasterDownloadReceipt:(value:unknown)=>receipts.push(value),
+  document:{createElement(){return {href:'',download:'',click(){savedFiles.push({name:this.download,href:this.href});}};}},
+  URL:class extends URL{static createObjectURL(file:Blob){objectUrls.push(file);return 'blob:master';}static revokeObjectURL(value:string){revoked.push(value);}},
+  setTimeout:(task:()=>void)=>task(),
   setExternalMasterScope:(value:string|null)=>scopes.push(value),orgId:'tenant-a',
   fetch:async(href:string,init:RequestInit)=>{requests.push({href,init});return responses.shift();},
   queryClient:{setQueryData:(key:unknown,value:unknown)=>permissions.push({key,value})},authorityKey,
  };
  const run=new Function(...Object.keys(ports),`${javascript}\nreturn downloadMaster;`)(...Object.values(ports)) as (id:string,openExternal?:boolean,verifiedVersionId?:string)=>Promise<void>;
- return {run,scope,scopes,requests,navigations,feedback,permissions,popup,opened:()=>opened,
+ return {run,scope,scopes,requests,navigations,feedback,permissions,popup,receipts,savedFiles,objectUrls,revoked,opened:()=>opened,
   changeScope:()=>{(ports.downloadRequest.current as {controller:AbortController}|null)?.controller.abort();},
  };
 }
@@ -194,4 +204,42 @@ test('a pending master response is ignored after leaving the document or tenant'
  assert.equal(download.requests.at(-1)?.init.signal?.aborted,true);
  assert.deepEqual(download.navigations,[]);
  assert.equal(download.popup.closed,true);
+});
+
+test('a verified version downloads the private PDF bytes, records size and keeps its original filename',async()=>{
+ const pdf=await PDFDocument.create();
+ pdf.addPage();
+ const bytes=Buffer.from(await pdf.save());
+ const hash=(body:ArrayBuffer|Uint8Array)=>createHash('sha256').update(Buffer.from(new Uint8Array(body))).digest('hex');
+ const response=new Response(bytes,{headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="qa-master.pdf"'}});
+ const download=downloadHarness([response],true,true,'version-a');
+ await download.run('record-a',false,'other-version');
+ assert.equal(download.requests.length,0);
+ await download.run('record-a',false,'version-a');
+ assert.equal(download.requests[0].href,'/api/organizations/tenant-a/documents/download-reference?documentId=record-a');
+ assert.deepEqual(download.savedFiles,[{name:'qa-master.pdf',href:'blob:master'}]);
+ assert.equal(hash(await download.objectUrls[0].arrayBuffer()),hash(bytes));
+ assert.deepEqual(download.revoked,['blob:master']);
+ assert.deepEqual(download.receipts,[null,{scope:download.scope,filename:'qa-master.pdf',size:bytes.length}]);
+});
+
+test('zero-byte or interrupted private transfers produce neither a download nor a receipt',async()=>{
+ const headers={'content-type':'application/octet-stream','content-disposition':'attachment; filename="qa-master.pdf"'};
+ const empty=downloadHarness([new Response(null,{headers})]);
+ await empty.run('record-a');
+ assert.deepEqual(empty.savedFiles,[]);
+ assert.deepEqual(empty.receipts,[null]);
+ assert.deepEqual(empty.feedback.at(-1),{scope:empty.scope,error:'missing'});
+
+ let stream!:ReadableStreamDefaultController<Uint8Array>;
+ const response=new Response(new ReadableStream<Uint8Array>({start(controller){stream=controller;}}),{headers});
+ const interrupted=downloadHarness([response]);
+ const pending=interrupted.run('record-a');
+ await Promise.resolve();
+ interrupted.changeScope();
+ stream.enqueue(Uint8Array.of(1));
+ stream.close();
+ await pending;
+ assert.deepEqual(interrupted.savedFiles,[]);
+ assert.deepEqual(interrupted.receipts,[null]);
 });
