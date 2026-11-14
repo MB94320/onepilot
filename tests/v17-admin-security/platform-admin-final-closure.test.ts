@@ -72,7 +72,10 @@ test("SaaS plan, subscription and account summary use bounded canonical operator
   assert.match(founderUi, /Abonnement tenant enregistré, capacité synchronisée et auditée/);
   assert.match(accountUi, /fetchCanonicalSubscription/);
   assert.match(canonicalSubscription, /get_account_subscription_summary/);
-  assert.match(accountUi, /Facturation non connectée/);
+  assert.match(accountUi, /subscriptionCopy\.paymentUnavailable/);
+  const billingCopy = read("src/components/profile/accountSubscriptionSummaryCopy.ts");
+  assert.match(billingCopy, /Paiement en ligne et factures non disponibles/);
+  assert.match(billingCopy, /Online payments and invoices are unavailable/);
 });
 
 test("Golden access selection persists modules, scopes and permissions without free text", () => {
@@ -97,6 +100,8 @@ test("privacy foundation is non-destructive, audited and reads the real handled 
   assert.match(privacy, /submit_account_privacy_request/);
   assert.match(privacy, /handled_at/);
   assert.doesNotMatch(privacy, /completed_at/);
-  assert.match(privacy, /hasPrivacySubmissionReceipt/);
+  assert.match(privacy, /const requestId=privacySubmissionRequestId\(data,requestType\)/);
+  assert.match(privacy, /if \(error \|\| !requestId\)[\s\S]*?return;[\s\S]*?setReceipt\(\{requestId,tenantId,userId:rawUser.id\}\)/);
+  assert.match(read("src/lib/profile/privacyRequestDetail.ts"), /created_at,updated_at,handled_at/);
   assert.match(privacyCopy, /Aucune suppression automatique/);
 });
