@@ -10,7 +10,7 @@ export type FinanceReceivableReconciliationRow={
 export type FinanceReceivableClosureRow={invoiceReference:unknown;comment:unknown;disputeReason:unknown};
 export type FinanceReceivableRegisterRow=FinanceCollectionFollowUpRow&FinanceReceivableReconciliationRow&FinanceReceivableClosureRow;
 export type FinanceReceivableAlert=FinanceCollectionsAlert|'reconcile'|'closure';
-export type FinanceReceivableReconciliationState='complete'|'partial'|'overcollected'|'outstanding_mismatch';
+export type FinanceReceivableReconciliationState='complete'|'partial'|'invalid_amount'|'overcollected'|'outstanding_mismatch';
 
 const cents=(value:unknown)=>{
  const measured=p6MeasuredNumber(value);
@@ -22,6 +22,7 @@ const cents=(value:unknown)=>{
 export function financeReceivableReconciliation(row:FinanceReceivableReconciliationRow) {
  const outstanding=cents(row.outstandingAmount),invoiced=cents(row.invoiced),collected=cents(row.collected);
  if(outstanding===null||invoiced===null||collected===null)return {state:'partial' as const,amount:null,expected:null};
+ if(outstanding<0||invoiced<0||collected<0)return {state:'invalid_amount' as const,amount:null,expected:null};
  const expected=Math.max(invoiced-collected,0);
  if(collected>invoiced)return {state:'overcollected' as const,amount:(collected-invoiced)/100,expected:expected/100};
  const gap=outstanding-expected;
@@ -31,15 +32,16 @@ export function financeReceivableReconciliation(row:FinanceReceivableReconciliat
 
 export function financeReceivableNeedsReconciliation(row:FinanceReceivableReconciliationRow) {
  const state=financeReceivableReconciliation(row).state;
- return state==='overcollected'||state==='outstanding_mismatch';
+ return state==='invalid_amount'||state==='overcollected'||state==='outstanding_mismatch';
 }
 
 export function financeReceivableReconciliationSummary(rows:readonly FinanceReceivableReconciliationRow[]) {
  const results=rows.map(financeReceivableReconciliation);
  const issues=results.filter(result=>result.state==='overcollected'||result.state==='outstanding_mismatch');
- const measured=results.filter(result=>result.state!=='partial').length;
- const amount=measured?issues.reduce((sum,result)=>sum+Math.round(result.amount*100),0)/100:null;
- return {count:issues.length,amount,measured,unavailable:rows.length-measured};
+ const invalid=results.filter(result=>result.state==='invalid_amount');
+ const measured=results.filter(result=>result.state!=='partial'&&result.state!=='invalid_amount').length;
+ const amount=measured&&!invalid.length?issues.reduce((sum,result)=>sum+Math.round(result.amount*100),0)/100:null;
+ return {count:issues.length+invalid.length,amount,measured,unavailable:rows.length-measured};
 }
 
 export function financeReceivableClosureIssue(row:FinanceReceivableRegisterRow) {

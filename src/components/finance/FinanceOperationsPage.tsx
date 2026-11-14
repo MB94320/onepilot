@@ -979,6 +979,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {selectedClosureError&&<P6CoverageNotice title={collectionsCopy.closureNotice.title} tone="warning">
       {collectionsCopy.errors.closure[selectedClosureError]} {collectionsCopy.closureNotice.impact}
     </P6CoverageNotice>}
+    {selectedReceivable&&selectedReconciliation?.state==='invalid_amount'&&<P6CoverageNotice title={collectionsCopy.reconciliation.label} tone="warning">
+      {collectionsCopy.reconciliation.invalid_amount}
+    </P6CoverageNotice>}
     {selectedReceivable&&selectedReconciliation&&(selectedReconciliation.state==='overcollected'||selectedReconciliation.state==='outstanding_mismatch')&&<P6CoverageNotice title={collectionsCopy.reconciliation.label} tone="warning">
       {collectionsCopy.reconciliation[selectedReconciliation.state]} · {collectionMoney(selectedReconciliation.amount,selected.currency)}. {collectionsCopy.reconciliation.recorded} {collectionMoney(selectedReceivable.outstandingAmount,selected.currency)}. {collectionsCopy.reconciliation.expected} {collectionMoney(selectedReconciliation.expected,selected.currency)}.
     </P6CoverageNotice>}
