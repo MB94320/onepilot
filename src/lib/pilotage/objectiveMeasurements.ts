@@ -27,7 +27,9 @@ type ObjectiveMeasurement = {objective_id?: unknown; measured_on?: unknown; meas
 export function pilotageMonthlyObjectiveMeasurements(
   objectiveCodes: ReadonlyMap<string, string>,
   measurements: readonly ObjectiveMeasurement[],
+  asOf = new Date().toISOString().slice(0, 10),
 ) {
+  const asOfDay = dateDay(asOf);
   const months = new Map<string, Map<string, {day: number; value: number | null}>>();
   for (const measurement of measurements) {
     if (typeof measurement.objective_id !== "string" || typeof measurement.measured_on !== "string") continue;
@@ -36,6 +38,7 @@ export function pilotageMonthlyObjectiveMeasurements(
 
     let day: number;
     try { day = dateDay(measurement.measured_on); } catch { continue; }
+    if (day > asOfDay) continue;
     const key = measurement.measured_on.slice(0, 7);
     const values = months.get(key) ?? new Map();
     const previous = values.get(code);

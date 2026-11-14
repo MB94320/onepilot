@@ -19,15 +19,29 @@ test("la trajectoire conserve la mesure la plus récente de chaque objectif et m
     {key:"2026-10",values:{"OBJ-A":14}},
     {key:"2026-11",values:{"OBJ-A":0,"OBJ-B":21.5}},
   ];
-  assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives, measurements), expected);
-  assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives, measurements.slice().reverse()), expected);
+  assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives, measurements, "2026-12-31"), expected);
+  assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives, measurements.slice().reverse(), "2026-12-31"), expected);
+});
+
+test("la trajectoire as-of exclut les mesures futures sans perdre le zéro daté à la borne", () => {
+  const objectives = new Map([["A", "OBJ-A"]]);
+  const measurements = [
+    {objective_id:"A",measured_on:"2026-11-13",measured_value:12},
+    {objective_id:"A",measured_on:"2026-11-14",measured_value:0},
+    {objective_id:"A",measured_on:"2026-11-15",measured_value:99},
+    {objective_id:"A",measured_on:"2026-12-01",measured_value:120},
+  ];
+  const expected=[{key:"2026-11",values:{"OBJ-A":0}}];
+  assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,measurements,"2026-11-14"),expected);
+  assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,measurements.slice().reverse(),"2026-11-14"),expected);
+  assert.throws(()=>pilotageMonthlyObjectiveMeasurements(objectives,measurements,"2026-02-30"),/Date métier invalide/);
 });
 
 test("une mesure récente non renseignée ne devient ni zéro ni une mesure plus ancienne", () => {
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(new Map([["A", "OBJ-A"]]), [
     {objective_id:"A",measured_on:"2026-11-02",measured_value:30},
     {objective_id:"A",measured_on:"2026-11-22",measured_value:null},
-  ]), [{key:"2026-11",values:{"OBJ-A":null}}]);
+  ], "2026-11-30"), [{key:"2026-11",values:{"OBJ-A":null}}]);
 });
 
 test("la progression distingue zéro, valeur inconnue, réduction et cible égale au niveau initial", () => {
