@@ -37,6 +37,7 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
 import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref,readProjectPlanningMilestone,projectMilestoneDeliverables,projectMilestoneDeliverableHref} from '@/lib/projects/projectDetailNavigation';
 import {ProjectTimelineMilestoneDrawer} from './ProjectTimelineMilestoneDrawer';
+import {qualityRiskActions} from '@/lib/projects/qualityRiskNavigation';
 import {projectRiskMatchesMatrixCell,type ProjectRiskMatrixCell} from '@/lib/projects/projectRiskMatrixSelection';
 import {projectPortfolioHref} from '@/lib/projects/projectPortfolioNavigation';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
@@ -54,7 +55,7 @@ import {projectFinanceCoverage,projectFinanceCoverageDescription} from '@/lib/pr
 import {projectManagementForecast,projectScopedEarnedValue} from '@/lib/projects/projectFinanceOverview';
 import {P6CoverageNotice} from '@/components/p6/P6Primitives';
 import {p6SumMeasuredNumbers} from '@/lib/p6-ui/formatters';
-import { isQualityRecordTable, canonicalNcProjection, qualityLinkedActions, actionBlocksCloseout, type QualityRecordTable } from "@/lib/business/qualityRecords";
+import { isQualityRecordTable, canonicalNcProjection, actionBlocksCloseout, type QualityRecordTable } from "@/lib/business/qualityRecords";
 import { P6RecordStatusBadge as HrStatusBadge,P6GovernedBadge } from "@/components/p6/P6BusinessBadge";
 import { P6DataTable } from "@/components/p6/P6DataTable";
 import {
@@ -2138,12 +2139,15 @@ export default function ProjectDetailPage({
                 },
                 { label: "Plan", value: (row) => row.mitigation_plan || "—" },
                 {
-                  label: "Statut de l’action",
+                  label: english?'Linked actions':'Actions liées',
                   value: (row) => {
-                    const linked=qualityLinkedActions(row,'risk',data.actions);
-                    if(!linked.length)return "Aucune action liée";
-                    const open=linked.filter(item=>!["closed","completed","done","cancelled"].includes(String(item.status))).length;
-                    return <HrStatusBadge status={open?"in_progress":"completed"} label={`${open} ouverte(s) / ${linked.length} liée(s)`}/>;
+                    const linked=qualityRiskActions(row,data.actions);
+                    if(!linked.length)return english?'No linked actions':'Aucune action liée';
+                    return <ul className="space-y-1">{linked.map(action=><li key={String(action.id)}>
+                      <P6Button type="button" variant="ghost" onClick={event=>{event.stopPropagation();replaceContext({view:'quality',qualityTable:'project_risks',qualityRecord:String(row.id),qualityAction:String(action.id)});}}>
+                        {english?'Open linked action':'Ouvrir l’action liée'} · {String(action.code??action.title??action.id)}
+                      </P6Button>
+                    </li>)}</ul>;
                   },
                 },
               ]}
