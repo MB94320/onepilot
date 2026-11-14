@@ -36,7 +36,8 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   const date = (value: string | null) => formatP6Date(value, {locale, fallback: shared.notAvailable});
   const decisions = executiveFinancialDecisions(summary.projectFinance);
   const coverage = pilotageDecisionCoverage(summary.projectFinance);
-  const decisionState=pilotageDecisionState(summary.portfolio,financeState,summary.currencyGap,coverage);
+  const decisionState=pilotageDecisionState(summary.portfolio,financeState,
+    summary.currencyGap || (summary.unmatchedPeriodCount ?? 0) > 0,coverage);
   const complete = decisionState==='complete';
   const objectiveCoverageComplete=objectives.state==='complete'&&objectives.measurementState==='complete'
     &&objectives.rows.every(row=>!row.measurementAmbiguous);

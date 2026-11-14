@@ -75,8 +75,9 @@ export function executiveDashboard(
     statusCounts.set(status, (statusCounts.get(status) ?? 0) + 1);
   }
   const portfolio = validScope && projects.state === 'complete' ? visible.length : null;
+  const visibleProjectIds = new Set(visible.map(project => project.id));
   const comparable = new Map(visible.map(project => [project.id, financeCollectionCurrencyCode(project.currency)]));
-  const periodRows = validScope && periods.state === 'complete' && projects.state === 'complete'
+  const scopedPeriodRows = validScope && periods.state === 'complete' && projects.state === 'complete'
     ? periods.rows.filter(period => {
       if (scope.projectId && period.project_id !== scope.projectId) return false;
       if (!scope.year) return true;
@@ -88,6 +89,10 @@ export function executiveDashboard(
       }
     })
     : [];
+  const unmatchedPeriodCount = validScope && periods.state === 'complete' && projects.state === 'complete'
+    ? scopedPeriodRows.filter(period => !visibleProjectIds.has(period.project_id)).length
+    : null;
+  const periodRows = scopedPeriodRows.filter(period => visibleProjectIds.has(period.project_id));
   const currencyCoverage = financeCollectionCurrencyCoverage(periodRows.map(period => comparable.get(period.project_id)));
   const currencyGap = periodRows.length > 0 && currencyCoverage.state !== 'single';
   const currency = currencyCoverage.state === 'single' ? currencyCoverage.currency : null;
@@ -127,6 +132,7 @@ export function executiveDashboard(
     statuses: [...statusCounts].map(([key, count]) => ({key, count})),
     blocked: visible.filter(project => ['blocked', 'on_hold'].includes(executiveProjectStatus(project.status))),
     projectFinance,
+    unmatchedPeriodCount,
     undatedPeriodCount: finance.undatedPeriodCount,
     missingAmounts: periodRows.length > 0 && !currencyGap && (finance.totals.production === null || finance.totals.costs === null),
   };

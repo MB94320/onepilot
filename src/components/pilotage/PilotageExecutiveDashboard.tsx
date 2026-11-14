@@ -122,6 +122,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
     financeState === 'unavailable' && projects.state === 'complete' && summary.validScope && copy.financeReadUnavailable,
     summary.currencyGap && copy.currencyGap,
     summary.missingAmounts && copy.amountGap,
+    summary.unmatchedPeriodCount !== null && summary.unmatchedPeriodCount > 0 && copy.financeProjectGap(summary.unmatchedPeriodCount),
     summary.undatedPeriodCount > 0 && copy.dateGap,
   ].filter((value): value is string => typeof value === 'string');
   const projectData = summary.statuses.map(({key, count}) => ({status: copy.statuses[key], count}));

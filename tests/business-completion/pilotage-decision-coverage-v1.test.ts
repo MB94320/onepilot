@@ -33,7 +33,7 @@ test('decision state never treats no project or a project without periods as a v
 test('the cockpit partial notice exposes the real project coverage in FR and EN',()=>{
  const source=readFileSync('src/components/pilotage/PilotageDecisionWorkspace.tsx','utf8');
  assert.match(source,/const coverage = pilotageDecisionCoverage\(summary\.projectFinance\)/);
- assert.match(source,/pilotageDecisionState\(summary\.portfolio,financeState,summary\.currencyGap,coverage\)/);
+ assert.match(source,/pilotageDecisionState\(summary\.portfolio,financeState,[\s\S]*?summary\.currencyGap \|\| \(summary\.unmatchedPeriodCount \?\? 0\) > 0,coverage\)/);
  assert.match(source,/decisionState==='empty'&&<P6EmptyState title=\{copy\.noPortfolio\}/);
  assert.match(source,/summary\.portfolio > 0 && canReadFinance/);
  assert.match(source,/copy\.coverageCounts\(coverage\.measured,coverage\.empty,coverage\.partial,coverage\.unavailable\)/);

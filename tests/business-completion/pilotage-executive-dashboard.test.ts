@@ -85,6 +85,30 @@ test('one attested project currency propagates from Finance periods to executive
   assert.deepEqual(usd.projectFinance.map(row=>[row.id,row.currency,row.margin,row.overdue]),[[atlas,'USD',26_000,26_000]]);
 });
 
+test('executive Finance totals exclude periods outside the visible Project projection and expose the coverage gap', () => {
+  const scope = readExecutiveScope({pilotage_year:'2026'});
+  const summary = executiveDashboard(complete([projects[0]]), complete([
+    atlasPeriod,
+    {...periods[2], production_amount:999_999, actual_cost:1, invoice_due_date:'2026-01-01'},
+    {...periods[2], project_id:'orphan', production_amount:888_888, actual_cost:2},
+    {...periods[2], period_start:'invalid', production_amount:777_777, actual_cost:3},
+  ]), scope, '2026-12-01');
+  assert.deepEqual([summary.production,summary.cost,summary.margin],[124_000,98_000,26_000]);
+  assert.deepEqual(summary.months,[{key:'2026-03',production:124_000,costs:98_000}]);
+  assert.equal(summary.unmatchedPeriodCount,2);
+  assert.deepEqual(summary.projectFinance.map(row=>[row.id,row.periodCount]),[[atlas,1]]);
+  assert.equal(summary.currencyGap,false);
+
+  const exact = executiveDashboard(complete(projects), complete(periods),
+    readExecutiveScope({pilotage_project:atlas,pilotage_year:'2026'}));
+  assert.equal(exact.unmatchedPeriodCount,0);
+  assert.equal(exact.projectFinance[0].periodCount,1);
+  assert.equal(executiveDashboard({state:'unavailable'},complete(periods),scope).unmatchedPeriodCount,null);
+  assert.equal(executiveDashboard(complete(projects),{state:'denied'},scope).unmatchedPeriodCount,null);
+  const decisions = readFileSync('src/components/pilotage/PilotageDecisionWorkspace.tsx','utf8');
+  assert.match(decisions,/summary\.currencyGap \|\| \(summary\.unmatchedPeriodCount \?\? 0\) > 0/);
+});
+
 test('Executive route authorizes the tenant and each source before reading scoped projections', () => {
   const route = readFileSync('src/app/[orgId]/(protected)/pilotage/page.tsx', 'utf8');
   const boundary = readFileSync('src/app/[orgId]/(protected)/pilotage/layout.tsx', 'utf8');
@@ -122,6 +146,7 @@ test('Executive Golden composition and source-specific copy/export guards are wi
   assert.match(ui, /financeChartDetailForCurrency\(summary\.currency\)/);
   assert.match(ui, /unit: summary\.currency\?\?undefined/);
   assert.match(ui, /series: financeExportSeries/);
+  assert.match(ui, /summary\.unmatchedPeriodCount !== null && summary\.unmatchedPeriodCount > 0 && copy\.financeProjectGap/);
   assert.match(ui, /<P6ChartTooltip formatter=\{\(value,name\)=>\[financeChartValue\(value\),name\]\}/);
   assert.match(reports, /<P6ViewSwitcher value=\{view\} onChange=\{setView\}/);
   assert.match(reports, /setWorkspace\(\{pilotage_layout\}\)/);
