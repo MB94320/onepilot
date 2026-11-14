@@ -166,6 +166,8 @@ PILOTAGE_AUDIT_UNKNOWN_AS_ZERO | MAJOR | CLOSED_SCOPED_UNKNOWN_DISPLAY_CHROME. Z
 PILOTAGE_GLOBAL_SCOPE_AND_EXPORT | MAJOR | OPEN. LesfiltreslegacyrapportsciblentlaregistremaisKPItransversestenantrestentglobaux;harmonisationdepérimètre/drilldown/permissionExportetsourcesincomplètesrequiseavantgate. Ne pascertifierPilotagecomplet.
 
 LOCAL3000_DEV_ROUTE_DISCOVERY | BLOCKER | MITIGATED_SCOPED_RESTART_PROVEN. Sourcesprésentesmais404sanscompilationroute;simpleévénementmtimehashinchangérétablitAPI/Pilotage. Lanceurdédiéoptionneltesté3cas/lint0/0etunrestartlive,F5session/559500conservés;pasframeworkglobalfixcertifié. Aucunecachesuppression/Auth/droitchangement. Reçu route-discovery20261103.
+
+LOCAL3000_DEV_LAYOUT_OPEN | BLOCKER | OPEN_SCOPED. Session DEV Webpack existante : 172 erreurs UNKNOWN open sur .next-founder-dev/dev/static/chunks/app/layout.js. Lecture indépendante du fichier et GET du chunk réussis. /login et /api/ui-context renvoient 500 dans ce processus. Cause Windows précise à déterminer. La recette locale utilise par défaut le mode compilé sur 3014 (f967756). Le même symptôme est documenté dans [Next.js #60185](https://github.com/vercel/next.js/discussions/60185). Cette discussion ne confirme pas la cause du défaut local.
 PILOTAGE_DASHBOARD_NAVIGATION_TARGET | MAJOR | OPEN_INVENTORY. MenuPilotageTableaudebordpointeAccueil/dashboard;aucunpagerootPilotageexécutifidentifiée,modeDashboardlegacyexistedanscomposantmaisnonexposéetnoncertifié. Ne pasactivermaquetteouindicateurstronquésparurgence. ÀraccorderauseinPhaseAP0/BGolden/DPilotageseloncontrats.
 
 ### Reprise du 3 novembre — écarts qualifiés
