@@ -101,6 +101,28 @@ test('only an unavailable registry permits a verified project audit read in isol
  assert.match(workspace,/readOnly=\{readOnly\}/);
  assert.match(panel,/if\(readOnly\)\{\s*if\(query.data.audit\?\.id!==audit.id\|\|query.data.audit\?\.project_id!==projectId\)/);
 });
+test('an independently authorized audit keeps the procedures register reachable when the global read returns 503',()=>{
+ const auditId='03f579f7-7552-43da-89d7-cb9f02382298',projectId='28b02325-b080-4fe4-acd6-1bfb53dcd19c';
+ const search=new URLSearchParams({auditId,projectId,originProjectId:projectId,pageView:'history',view:'theme',scopeStatus:'open'});
+ const scoped=auditUnavailableRegistryDetail(503,auditId,projectId,projectId,true);
+ assert.ok(scoped);
+ const href=auditEvidenceRegisterHref('orion',{...scoped,search});
+ const register=new URL(href,'http://localhost');
+ assert.equal(register.pathname,'/orion/qualite/documents');
+ assert.equal(register.searchParams.get('view'),'register');
+ assert.equal(register.searchParams.has('projectId'),false);
+ assert.equal(register.searchParams.has('ged_document'),false);
+ const back=auditEvidenceReturnHref('orion',new URLSearchParams(register.search).get('auditContext'));
+ assert.ok(back);
+ assert.deepEqual(Object.fromEntries(new URL(back,'http://localhost').searchParams),Object.fromEntries(search));
+ const workspace=readFileSync('src/components/quality/QualityTargetWorkspace.tsx','utf8');
+ assert.match(workspace,/canOpenScopedEvidence=Boolean\(activeTenant&&\(activeTenant\.id===orgId\|\|activeTenant\.slug===orgId\)&&allowedModules\.includes\('quality'\)\)/);
+ assert.match(workspace,/auditUnavailableRegistryDetail\([^\n]+authorizedReturn,canOpenScopedEvidence\)/);
+ assert.match(workspace,/scopedEvidenceHref=scopedDetail&&search\.getAll\('auditId'\)\.length===1&&search\.getAll\('projectId'\)\.length===1/);
+ assert.match(workspace,/scopedEvidenceHref&&<Link href=\{scopedEvidenceHref\} prefetch=\{false\} onClick=\{event=>guardReturn\(event,scopedEvidenceHref\)\}/);
+ assert.match(workspace,/Browse the procedures and evidence register/);
+ assert.match(workspace,/Consulter le registre des procédures et preuves/);
+});
 test('Audit → evidence → Audit survives reload and preserves the authorized audit cursor',()=>{
  const auditId='03f579f7-7552-43da-89d7-cb9f02382298',projectId='28b02325-b080-4fe4-acd6-1bfb53dcd19c';
  const search=new URLSearchParams({
@@ -130,6 +152,12 @@ test('Evidence return reconstructs a local same-tenant route and rejects an inva
  assert.equal(back.pathname,'/org%20%2F%20one/qualite/audit');
  assert.deepEqual(Object.fromEntries(back.searchParams),{auditId,projectId,pageView:'audit'});
  assert.equal(auditEvidenceReturnHref('nexa','auditId=unknown&projectId=unknown'),null);
+ for(const key of ['auditId','projectId','originProjectId']){
+  const ambiguous=new URLSearchParams(query);
+  ambiguous.append(key,projectId);
+  ambiguous.append(key,projectId);
+  assert.equal(auditEvidenceReturnHref('nexa',ambiguous.toString()),null);
+ }
  assert.equal(auditEvidenceReturnHref('nexa',query.toString()+'&scopeSearch='+'x'.repeat(6000)),null);
  const fromLargeScope=new URL(auditEvidenceRegisterHref('nexa',{auditId,projectId,search:new URLSearchParams({scopeSearch:'x'.repeat(6000),scopeStatus:'open'})}),'http://localhost');
  assert.ok(auditEvidenceReturnHref('nexa',fromLargeScope.searchParams.get('auditContext'))?.includes('scopeStatus=open'));
@@ -159,7 +187,9 @@ test('visible navigation binds to authorized project records and keeps historica
  const route=readFileSync('src/app/[orgId]/(protected)/qualite/audit/page.tsx','utf8');
  assert.match(route,/requireOrganizationAccess\(\{orgId,\.\.\.PILOT_ROUTE_POLICIES.projectDetail,resource:\{type:'project',id:projectId\}\}\)/);
  assert.match(workspace,/evidenceHref=selected&&canOpenQuality\s*\?auditEvidenceRegisterHref\(orgId,\{auditId:selected\.id,projectId:selected\.projectId,search\}\)/);
- assert.match(workspace,/evidenceHref&&<Link href=\{evidenceHref\}/);
+ assert.match(workspace,/evidenceHref&&<Link href=\{evidenceHref\} prefetch=\{false\} onClick=\{event=>guardReturn\(event,evidenceHref\)\}/);
+ assert.match(workspace,/guardReturn\(event,auditNonconformitiesHref\(orgId,selected\.projectId\)\)/);
+ assert.match(workspace,/guardReturn\(event,auditActionsHref\(orgId,selected\.projectId\)\)/);
  assert.match(workspace,/Procédures & preuves Qualité/);
  assert.match(workspace,/key:'historicalScore'[^\n]*value:a=>a\.historicalScore/);
  assert.match(panel,/if\(!snapshot&&!model\.questions\.length&&historicalResult\)return historicalResult;/);

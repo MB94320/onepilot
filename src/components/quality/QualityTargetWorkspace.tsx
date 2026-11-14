@@ -69,7 +69,11 @@ export default function QualityTargetWorkspace({params,authorizedProjectId}:{par
  const originProject=search.get('originProjectId')??search.get('projectId');
  const authorizedReturn=auditReturnProjectId(orgId,originProject,authorizedProjectId,activeTenant,allowedModules);
  const returnProjectId=originProject?authorizedReturn:detailPage&&canOpenProjects?selected?.projectId:null;
- const scopedDetail=detailPage?auditUnavailableRegistryDetail(query.error instanceof AuditRegistryReadError?query.error.status:undefined,auditId,scope.project,authorizedReturn,allowedModules.includes('quality')):null;
+ const canOpenScopedEvidence=Boolean(activeTenant&&(activeTenant.id===orgId||activeTenant.slug===orgId)&&allowedModules.includes('quality'));
+ const scopedDetail=detailPage?auditUnavailableRegistryDetail(query.error instanceof AuditRegistryReadError?query.error.status:undefined,auditId,scope.project,authorizedReturn,canOpenScopedEvidence):null;
+ const scopedEvidenceHref=scopedDetail&&search.getAll('auditId').length===1&&search.getAll('projectId').length===1
+  ?auditEvidenceRegisterHref(orgId,{...scopedDetail,search})
+  :null;
  const returnActions=(detailPage||returnProjectId)&&<nav aria-label={english?'Audit navigation':'Navigation de l’audit'} className="flex flex-wrap items-center gap-2">
   {detailPage&&<Link href={registerHref} prefetch={false} onClick={event=>guardReturn(event,registerHref)} className={goldenSecondaryButtonClassName}><ArrowLeft size={16} aria-hidden/>{english?'Back to audit register':'Retour au registre'}</Link>}
   {returnProjectId&&<Link href={auditProjectHref(orgId,returnProjectId)} prefetch={false} onClick={event=>guardReturn(event,auditProjectHref(orgId,returnProjectId))} className={goldenSecondaryButtonClassName}><ArrowLeft size={16} aria-hidden/>{english?'Back to project':'Retour au projet'}</Link>}
@@ -113,6 +117,7 @@ export default function QualityTargetWorkspace({params,authorizedProjectId}:{par
   {query.isPending?<P6EmptyState title={english?'Loading audit register':'Chargement du registre Audit'} description={english?'Reading audits and permissions.':'Lecture des audits et des autorisations.'}/>:query.error?<>
    <P6EmptyState title={english?'Audit register unavailable':'Registre Audit indisponible'} description={scopedDetail?(english?'The project audit can be consulted separately if available.':'Le dossier du projet peut être consulté séparément s’il est disponible.'):(english?'The register could not be read in this scope.':'Le registre n’a pas pu être lu dans ce périmètre.')} action={<P6Button onClick={()=>void query.refetch()}>{english?'Retry register':'Réessayer le registre'}</P6Button>}/>
    {query.error instanceof AuditRegistryReadError&&query.error.status===503&&activeTenant&&(activeTenant.id===orgId||activeTenant.slug===orgId)&&allowedModules.includes('quality')&&<AuditComplianceArrow scores={{}} referenceOnly/>}
+   {scopedEvidenceHref&&<Link href={scopedEvidenceHref} prefetch={false} onClick={event=>guardReturn(event,scopedEvidenceHref)} className={goldenSecondaryButtonClassName}>{english?'Browse the procedures and evidence register':'Consulter le registre des procédures et preuves'}</Link>}
    {scopedDetail&&showAuditDetail(scopedDetail.auditId,scopedDetail.projectId,undefined,true)}
   </>:<>
    {auditId&&!query.data?.audits.some(a=>a.id===auditId)&&<p role="alert" className="text-sm">L’audit demandé n’est pas accessible dans cette organisation.</p>}
@@ -135,9 +140,9 @@ export default function QualityTargetWorkspace({params,authorizedProjectId}:{par
    {detailPage&&<>
     {selected?<>
      <nav aria-label={english?'Related audit records':'Objets liés à l’audit'} className="flex flex-wrap items-center gap-2">
-      {canOpenQuality&&<Link href={auditNonconformitiesHref(orgId,selected.projectId)} prefetch={false} className={goldenSecondaryButtonClassName}>{english?'Project non-conformities':'NC du projet'} ({selected.openNcIds.length})</Link>}
-      {canOpenQuality&&<Link href={auditActionsHref(orgId,selected.projectId)} prefetch={false} className={goldenSecondaryButtonClassName}>{english?'Project actions':'Actions du projet'} ({selected.openActionIds.length})</Link>}
-      {evidenceHref&&<Link href={evidenceHref} prefetch={false} className={goldenSecondaryButtonClassName}>{english?'Procedures & evidence':'Procédures & preuves Qualité'}</Link>}
+      {canOpenQuality&&<Link href={auditNonconformitiesHref(orgId,selected.projectId)} prefetch={false} onClick={event=>guardReturn(event,auditNonconformitiesHref(orgId,selected.projectId))} className={goldenSecondaryButtonClassName}>{english?'Project non-conformities':'NC du projet'} ({selected.openNcIds.length})</Link>}
+      {canOpenQuality&&<Link href={auditActionsHref(orgId,selected.projectId)} prefetch={false} onClick={event=>guardReturn(event,auditActionsHref(orgId,selected.projectId))} className={goldenSecondaryButtonClassName}>{english?'Project actions':'Actions du projet'} ({selected.openActionIds.length})</Link>}
+      {evidenceHref&&<Link href={evidenceHref} prefetch={false} onClick={event=>guardReturn(event,evidenceHref)} className={goldenSecondaryButtonClassName}>{english?'Procedures & evidence':'Procédures & preuves Qualité'}</Link>}
       <p className="text-sm">{selected.number} · {selected.projectLabel}</p>
      </nav>
      {showAuditDetail(selected.id,selected.projectId,selected.number)}

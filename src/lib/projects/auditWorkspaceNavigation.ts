@@ -85,6 +85,7 @@ export function auditEvidenceRegisterHref(orgId:string,source?:{auditId:string;p
 export function auditEvidenceReturnHref(orgId:string,context:string|null){
  if(!context||context.length>auditContextMaxLength)return null;
  const search=new URLSearchParams(context);
+ if(['auditId','projectId','originProjectId'].some(key=>search.getAll(key).length>1))return null;
  const query=auditEvidenceContext(search,search.get('auditId')??'',search.get('projectId')??'');
  return query?`/${encodeURIComponent(orgId)}/qualite/audit?${query}`:null;
 }
