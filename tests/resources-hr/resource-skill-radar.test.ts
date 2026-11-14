@@ -80,6 +80,7 @@ test('a project with no readable open needs never falls back to all projects imp
  const panel=readFileSync('src/components/hr/ResourceSkillRadarPanel.tsx','utf8');
  assert.match(panel,/projectAvailable\?resourceSkillRadar/);
  assert.match(panel,/!projectAvailable&&<P6CoverageNotice/);
+ assert.ok(panel.includes('onSelect={selectAxis?row=>selectAxis(row.id):undefined}'));
  assert.ok(panel.includes('plotData.length>=3&&p6RadarComplete'));
  assert.ok(panel.includes("view==='radar'&&!radarComplete?<P6EmptyState"));
  assert.match(panel,/onClick=\{\(\)=>openAxis\(row\.id\)\}/);
