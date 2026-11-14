@@ -57,6 +57,7 @@ import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {formatPilotageReportDate,formatPilotageReportMonth,formatPilotageReportPercent,getPilotageReportsCopy,pilotageReportFormError,pilotageReportFrequencyLabel,pilotageReportStatusLabel,pilotageReportTypeLabel} from "@/components/pilotage/pilotageReportsCopy";
 import {pilotageReportDraftCoverage,pilotageReportEmptyState} from '@/lib/pilotage/reportDraftCoverage';
 import {pilotageReportFinanceSources,pilotageReportUsesFinance} from '@/lib/pilotage/reportFinanceSources';
+import {emptyPilotageRegisterFilters,pilotageRegisterWorkspaceDefaults} from '@/lib/pilotage/registerContext';
 
 type AnyRow = Record<string, any>;
 type Mode = "dashboard" | "reports" | "objectives";
@@ -263,11 +264,17 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const authorizeWrite=async()=>{await requestPilotageAuthority(orgId,mode,'write').catch(()=>{throw Error('PILOTAGE_WRITE_DENIED');});};
   const authorizeExport=async()=>{await requestPilotageAuthority(orgId,mode,'export');};
   const authorizeRead=async()=>{await requestPilotageAuthority(orgId,mode,'read');};
-  const [workspace,setWorkspace]=useWorkspaceQuery({pilotage_view:"pilotage",pilotage_project:"",pilotage_layout:"cards",pilotage_objective:"",pilotage_report:"",pilotage_create:"",pilotage_year:"",pilotage_origin:"",pilotage_objectives_view:""});
+  const [workspace,setWorkspace]=useWorkspaceQuery(pilotageRegisterWorkspaceDefaults);
   const tab:Tab=!focus&&(workspace.pilotage_view==="analyses"||workspace.pilotage_view==="alerts")?workspace.pilotage_view:"pilotage";
   const view=workspace.pilotage_layout==="table"?"table":"cards";
   const setView=(pilotage_layout:"cards" | "table")=>setWorkspace({pilotage_layout});
-  const [search, setSearch] = useState(""); const [status, setStatus] = useState(""); const [owner, setOwner] = useState(""); const [axis, setAxis] = useState(""); const [end, setEnd] = useState("");
+  const search=workspace.pilotage_search, status=workspace.pilotage_status, owner=workspace.pilotage_owner,
+    axis=workspace.pilotage_axis, end=workspace.pilotage_end;
+  const setSearch=(pilotage_search:string)=>setWorkspace({pilotage_search});
+  const setStatus=(pilotage_status:string)=>setWorkspace({pilotage_status});
+  const setOwner=(pilotage_owner:string)=>setWorkspace({pilotage_owner});
+  const setAxis=(pilotage_axis:string)=>setWorkspace({pilotage_axis});
+  const setEnd=(pilotage_end:string)=>setWorkspace({pilotage_end});
   const [columnFilters, setColumnFilters] = useState<Record<string, ColumnFilterValue>>({}); const [editing, setEditing] = useState<AnyRow | null>(null); const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<AnyRow>(mode === "reports" ? emptyReport : emptyObjective); const [initialForm,setInitialForm]=useState<AnyRow>(form); const tableRef = useRef<HTMLElement | null>(null);
   const data = query.data;
@@ -397,7 +404,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       quality:data?.risks.length??0,finance:data?.financials.length??0,objectives:data?.objectives.length??0},
   });
   const reportRegisterEmpty=mode==='reports'&&!focus?pilotageReportEmptyState(reportsSource,filtersActive,visibleRows.length):null;
-  const resetFilters = () => { setSearch(""); setStatus(""); setOwner(""); setAxis(""); setEnd(""); setColumnFilters({}); };
+  const resetFilters = () => { setWorkspace(emptyPilotageRegisterFilters); setColumnFilters({}); };
   const exportColumns: ExportColumn<AnyRow>[] = columns.map((column) => ({ key: column.key, label: column.label, value: (row) => valueFor(row, column) }));
 
   const financialSeries = financialSummary.months.map(({key, production, costs, invoiced, collected}) => ({
@@ -552,7 +559,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
         value={qualityCoverage.complete ? criticalRisks + lateDeliverables + overdueNc : reportCopy.common.unavailable}
         description={reportCopy.kpis.criticalAlertsDescription} accent="rose"/>
     </P6KpiGrid>,
-    scope: (!focus || focusedProject) && <P6FilterBar search={search} onSearch={setSearch} active={filtersActive} onReset={resetFilters} resultCount={visibleRows.length} totalCount={rows.length}>
+    scope: tab === "pilotage" && (!focus || focusedProject) && <P6FilterBar search={search} onSearch={setSearch} active={filtersActive} onReset={resetFilters} resultCount={visibleRows.length} totalCount={rows.length}>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"><select aria-label={reportCopy.filters.status} value={status} onChange={(event) => setStatus(event.target.value)} className={hrSelectClassName}><option value="">{reportCopy.filters.allStatuses}</option>{statuses.map((value) => <option key={value} value={value}>{mode==="objectives"?(objectiveCopy.statuses[value as keyof typeof objectiveCopy.statuses]??reportCopy.common.unavailable):pilotageReportStatusLabel(value,language)}</option>)}</select><select aria-label={reportCopy.filters.owner} value={owner} onChange={(event) => setOwner(event.target.value)} className={hrSelectClassName}><option value="">{reportCopy.filters.allOwners}</option>{owners.map((value) => <option key={value}>{value}</option>)}</select><select aria-label={reportCopy.filters.axis} value={axis} onChange={(event) => setAxis(event.target.value)} className={hrSelectClassName}><option value="">{reportCopy.filters.allAxes}</option>{axes.map((value: string) => <option key={value} value={value}>{objectiveCopy.axes[value as keyof typeof objectiveCopy.axes]??reportCopy.common.unavailable}</option>)}</select><P6DateInput aria-label={reportCopy.filters.dueDate} value={end} onValueChange={setEnd}/></div>
     </P6FilterBar>,
     selector: !focus && <P6WorkflowSelector<Tab> label={reportCopy.navigation.label} value={tab} onChange={pilotage_view=>setWorkspace({pilotage_view})} items={[{key:"pilotage",label:reportCopy.navigation.pilotage},{key:"analyses",label:reportCopy.navigation.analyses},{key:"alerts",label:reportCopy.navigation.alerts}]}/>,
