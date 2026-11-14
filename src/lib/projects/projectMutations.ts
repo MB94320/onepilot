@@ -84,6 +84,8 @@ export async function mutateProjectRecord(input: {
   if (!response.ok) {
     const messages: Record<string,string> = {
       WBS_VERSION_CONFLICT:'Cette tâche a changé depuis son ouverture. Rechargez-la avant de réappliquer vos modifications ; aucune sauvegarde partielle.',
+      WBS_DEPENDENCY_CYCLE:'La dépendance créerait un cycle. Retirez le prédécesseur situé en aval puis réessayez.',
+      WBS_DEPENDENCY_SOURCE_UNAVAILABLE:'Le réseau des dépendances est indisponible. Rechargez le planning avant de modifier les liens.',
       WBS_DEPENDENCY_CONFLICT:'Les prédécesseurs ont changé depuis leur lecture. Rechargez la tâche ; aucune modification n’a été enregistrée.',
       WBS_SAVE_DENIED:'La tâche ou son projet n’est pas accessible en écriture. Aucune modification n’a été enregistrée.',
       INVALID_WBS_PATCH:'Vérifiez les valeurs de la tâche. La sauvegarde complète a été annulée.',

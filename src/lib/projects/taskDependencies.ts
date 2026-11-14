@@ -17,6 +17,45 @@ export function validTaskDependencies(value:unknown,taskId:string):value is Task
  }
  return true;
 }
+type TaskDependencyEdge={predecessor_task_id?:unknown;successor_task_id?:unknown};
+
+export function taskDependencyCycleCandidates(taskId:string,edges:readonly TaskDependencyEdge[]){
+ const successors=new Map<string,string[]>();
+ for(const edge of edges){
+  if(typeof edge.predecessor_task_id!=='string'||typeof edge.successor_task_id!=='string')continue;
+  const from=edge.predecessor_task_id.toLowerCase();
+  const to=edge.successor_task_id.toLowerCase();
+  const items=successors.get(from);
+  if(items)items.push(to);
+  else successors.set(from,[to]);
+ }
+ const origin=taskId.toLowerCase();
+ const seen=new Set([origin]);
+ const queue=[origin];
+ for(let index=0;index<queue.length;index++){
+  for(const successor of successors.get(queue[index])??[]){
+   if(seen.has(successor))continue;
+   seen.add(successor);
+   queue.push(successor);
+  }
+ }
+ return seen;
+}
+
+/** Existing edges can be removed or otherwise repaired, even in a historical cycle. */
+export function introducesTaskDependencyCycle(
+ taskId:string,desired:readonly TaskDependencyInput[],edges:readonly TaskDependencyEdge[],
+){
+ const origin=taskId.toLowerCase();
+ const retained=new Set(edges.flatMap(edge=>typeof edge.successor_task_id==='string'&&edge.successor_task_id.toLowerCase()===origin
+  &&typeof edge.predecessor_task_id==='string'?[edge.predecessor_task_id.toLowerCase()]:[]));
+ const rejected=taskDependencyCycleCandidates(taskId,edges);
+ return desired.some(item=>{
+  const from=(typeof item==='string'?item:item.predecessor_task_id).toLowerCase();
+  return !retained.has(from)&&rejected.has(from);
+ });
+}
+
 export function taskDependencyBaseline(rows:readonly TaskDependencyBaseline[]):TaskDependencyBaseline[]{
  return rows.map(row=>({id:row.id,predecessor_task_id:row.predecessor_task_id,dependency_type:row.dependency_type,lag_days:row.lag_days,is_critical:row.is_critical})).sort((a,b)=>a.predecessor_task_id.localeCompare(b.predecessor_task_id));
 }

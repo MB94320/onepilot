@@ -14,8 +14,9 @@ import { PILOT_ROUTE_POLICIES } from "@/lib/server/authorization/pilotRoutes";
 import { createClient } from "@/lib/supabase/server";
 import {convertedProjectLockedFields} from "@/lib/projects/portfolioEditPatch";
 import {parsePlanningRecord,planningDateOutsideProject} from "@/lib/projects/planningRecord";
-import {validTaskDependencies,taskDependencyBaseline} from '@/lib/projects/taskDependencies';
+import {introducesTaskDependencyCycle,validTaskDependencies,taskDependencyBaseline} from '@/lib/projects/taskDependencies';
 import {sameOriginBusinessRequest} from "@/lib/business/requestSecurity";
+import {readProjectPlanningCollection} from "@/lib/projects/projectCriticalPath";
 import {isNewerDeliverableVersion} from "@/lib/projects/projectMutations";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Explicit table allowlist bridges generated Supabase types.
@@ -138,10 +139,13 @@ export async function PATCH(
 
     if(table==='project_tasks'&&body.operation==='modify'){
       let baseline=body.expectedDependencies;
-      if(dependencies!==undefined&&baseline===undefined){
-        const incoming=await supabase.from('project_dependencies').select('id,predecessor_task_id,dependency_type,lag_days,is_critical').eq('organization_id',access.organizationId).eq('project_id',projectId).eq('successor_task_id',recordId);
-        if(incoming.error)return responseError('WBS_TRANSACTION_FAILED',503);
-        baseline=taskDependencyBaseline(incoming.data??[]);
+      if(dependencies!==undefined){
+        const links=await readProjectPlanningCollection((from,to)=>supabase.from('project_dependencies')
+          .select('id,predecessor_task_id,successor_task_id,dependency_type,lag_days,is_critical',{count:'exact'})
+          .eq('organization_id',access.organizationId).eq('project_id',projectId).order('id').range(from,to)).catch(()=>null);
+        if(!links)return responseError('WBS_DEPENDENCY_SOURCE_UNAVAILABLE',503);
+        if(introducesTaskDependencyCycle(recordId,dependencies,links))return responseError('WBS_DEPENDENCY_CYCLE',409);
+        if(baseline===undefined)baseline=taskDependencyBaseline(links.filter(link=>link.successor_task_id===recordId));
       }
       const result=await supabase.rpc('p6_project_record_command' as never,{p_tenant:access.organizationId,p_operation:'wbs_task_save',p_request:crypto.randomUUID(),p_target:recordId,p_payload:{projectId,patch:patchResult.patch,expectedUpdatedAt:typeof body.expectedUpdatedAt==='string'?body.expectedUpdatedAt:existing.data.updated_at,...(dependencies!==undefined?{dependencies,expectedDependencies:baseline}:{})},p_reason:'Modification WBS et prédécesseurs'} as never);
       if(result.error){const code=['WBS_VERSION_CONFLICT','WBS_DEPENDENCY_CONFLICT','BUSINESS_REFERENCE_IMMUTABLE','WBS_SAVE_DENIED','INVALID_WBS_PATCH','INVALID_PROJECT_DEPENDENCIES','PROJECT_DEPENDENCY_SCOPE_MISMATCH','OWNER_SCOPE_MISMATCH'].find(code=>result.error.message.includes(code));return responseError(code??'WBS_TRANSACTION_FAILED',code?.includes('CONFLICT')?409:code==='WBS_SAVE_DENIED'?403:400);}

@@ -2,7 +2,8 @@
 
 import { goldenInputClassName } from "@/components/golden/GoldenPage";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 
 import {
   HrInfo,
@@ -15,7 +16,7 @@ import { GoldenFormActions } from "@/components/golden/GoldenForms";
 import { useP6CanonicalDirtyGuard } from "@/components/p6/useP6DirtyGuard";
 import { P6DateInput } from "@/components/p6/P6DateInput";
 import { taskEditPatch } from '@/lib/projects/taskEditPatch';
-import {taskDependencyBaseline,taskDependencyPatch,taskDependencyTypes,type TaskDependencyParameters} from '@/lib/projects/taskDependencies';
+import {taskDependencyBaseline,taskDependencyCycleCandidates,taskDependencyPatch,taskDependencyTypes,type TaskDependencyParameters} from '@/lib/projects/taskDependencies';
 import { qualitySelectOptions } from '@/lib/business/taxonomies';
 import { projectStatusSemantic } from '@/lib/projects/projectSemantics';
 import { projectFieldOptions } from '@/lib/projects/projectFieldReferences';
@@ -41,7 +42,11 @@ export default function ProjectTaskEditDrawer({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [initialLinks]=useState(()=>taskDependencyBaseline(dependencies.filter(row=>row.successor_task_id===task.id).map(row=>({id:String(row.id),predecessor_task_id:String(row.predecessor_task_id),dependency_type:String(row.dependency_type),lag_days:Number(row.lag_days),is_critical:Boolean(row.is_critical)}))));
+  const english=useP6SelectorLanguage()==='EN';
+  const scopeEdges=useMemo(()=>dependencies.filter(row=>row.organization_id===organizationId&&row.project_id===task.project_id),
+    [dependencies,organizationId,task.project_id]);
+  const cycleCandidates=useMemo(()=>taskDependencyCycleCandidates(String(task.id),scopeEdges),[task.id,scopeEdges]);
+  const [initialLinks]=useState(()=>taskDependencyBaseline(scopeEdges.filter(row=>row.successor_task_id===task.id).map(row=>({id:String(row.id),predecessor_task_id:String(row.predecessor_task_id),dependency_type:String(row.dependency_type),lag_days:Number(row.lag_days),is_critical:Boolean(row.is_critical)}))));
   const [initialUpdatedAt]=useState(()=>String(task.updated_at??''));
   const currentPredecessors=initialLinks.map(link=>link.predecessor_task_id);
   const [linkEdits,setLinkEdits]=useState<Record<string,TaskDependencyParameters>>({});
@@ -70,11 +75,15 @@ export default function ProjectTaskEditDrawer({
   const [initialValues] = useState(values);
   const dependencyPatch=taskDependencyPatch(initialLinks,predecessors,linkEdits);
   const dirty = JSON.stringify(values) !== JSON.stringify(initialValues) || dependencyPatch.dependencies!==undefined;
+  const cycleReason=english?'This task is already downstream. Using it as a predecessor would create a dependency cycle.'
+    :'Cette tâche est déjà en aval. L’ajouter comme prédécesseur créerait un cycle de dépendances.';
+  const createsCycle=predecessors.some(id=>!currentPredecessors.includes(id)&&cycleCandidates.has(id.toLowerCase()));
   const { canDiscard, confirmation } = useP6CanonicalDirtyGuard(dirty, saving);
   const cancel = () => { void canDiscard().then(allowed => { if (allowed) onClose(); }); };
   const set = (key: keyof typeof values, value: string | boolean) =>
     setValues((current) => ({ ...current, [key]: value }));
   async function save() {
+    if(saving||createsCycle)return;
     setSaving(true);
     try {
       const patch = taskEditPatch(initialValues,values);
@@ -101,7 +110,7 @@ export default function ProjectTaskEditDrawer({
     }
   }
   return (
-    <GoldenDrawer size="large" expandable title={`${task.code} · Modifier la tâche`} subtitle="Toute modification est répercutée dans le WBS, le Gantt, le PERT et le cockpit projet." onClose={cancel} footer={<GoldenFormActions onCancel={cancel} onSave={() => void save()} saving={saving} disabled={!dirty || !values.name.trim()} />}>
+    <GoldenDrawer size="large" expandable title={`${task.code} · Modifier la tâche`} subtitle="Toute modification est répercutée dans le WBS, le Gantt, le PERT et le cockpit projet." onClose={cancel} footer={<GoldenFormActions onCancel={cancel} onSave={() => void save()} saving={saving} disabled={!dirty || !values.name.trim()||createsCycle} disabledReason={createsCycle?cycleReason:undefined} />}>
         <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-3">
             <HrInfo
@@ -281,16 +290,19 @@ export default function ProjectTaskEditDrawer({
                     (row) =>
                       row.id !== task.id &&
                       row.project_id === task.project_id &&
+                      row.organization_id === organizationId &&
                       !row.archived_at,
                   )
-                  .map((row) => (
-                    <label
+                  .map((row) => {
+                    const blocked=cycleCandidates.has(String(row.id).toLowerCase())&&!currentPredecessors.includes(String(row.id));
+                    return <label
                       key={row.id}
                       className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold dark:border-slate-600"
                     >
                       <input
                         type="checkbox"
                         checked={predecessors.includes(String(row.id))}
+                        disabled={blocked&&!predecessors.includes(String(row.id))}
                         onChange={(event) =>
                           setPredecessors((current) =>
                             event.target.checked
@@ -301,9 +313,10 @@ export default function ProjectTaskEditDrawer({
                       />
                       <span>
                         {row.code} · {row.name}
+                        {blocked&&<span className="block font-normal">{cycleReason}</span>}
                       </span>
-                    </label>
-                  ))}
+                    </label>;
+                  })}
               </div>
             </label>
             {predecessors.length>0&&<section className="sm:col-span-2 space-y-3" aria-label="Paramètres des prédécesseurs"><h3 className="text-sm font-semibold">Paramètres des liens conservés / ajoutés</h3><p className="text-xs text-slate-500">Les liens inchangés conservent leur identité, leur type, leur décalage et leur historique. La tâche et les liens sont enregistrés dans une seule transaction.</p>{predecessors.map(id=>{
