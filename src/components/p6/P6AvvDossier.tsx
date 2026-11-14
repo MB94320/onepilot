@@ -5,7 +5,7 @@ import {useQuery} from '@tanstack/react-query';
 import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
 import {validateAvvPayload,type AvvOperation} from '@/lib/business/avv';
-import {P6Accordion,P6Button,P6Drawer,P6EmptyState} from './P6Primitives';
+import {P6Accordion,P6Button,P6CoverageNotice,P6Drawer,P6EmptyState} from './P6Primitives';
 import {P6DataTable} from './P6DataTable';
 import {P6DateInput} from './P6DateInput';
 import {P6BusinessForm} from './P6BusinessForm';
@@ -15,11 +15,13 @@ import {avvProjectHref,commerceOpportunityHref,commercePartyHref,commerceRecordI
 import {avvDossierCopy,avvDossierSaveMessage} from '@/lib/business/avvDossierCopy';
 import {CommerceExportPolicy} from '@/components/commerce/CommerceExportPolicy';
 import {requestCommerceExportAuthority} from '@/lib/business/commerceExportAuthority';
+import {avvCommercialDocumentHref,avvCommercialDocumentsSource} from '@/lib/business/avvCommercialDocuments';
+import {commercialDocumentStatus} from './p6CommercialDocumentsCopy';
 type Base={id:string;revision:number};
 type Requirement=Base&{code:string;title:string;description:string;acceptance_criteria:string;source_reference:string};
 type Risk=Base&{code:string;title:string;description:string;probability:number;impact:number;mitigation_plan:string;review_date:string|null};
 type Need=Base&{skill_id:string;skill_name:string;required_level:number;minimum_people:number;planned_hours:number;justification:string};
-type Detail={opportunity:{id:string;reference:string;title:string};canWrite:boolean;linkedProjectId:string|null;linkedPartyId:string|null;requirements:Requirement[];risks:Risk[];needs:Need[];skills:{id:string;label:string}[]};
+type Detail={opportunity:{id:string;reference:string;title:string};commercialSource?:unknown;canWrite:boolean;linkedProjectId:string|null;linkedPartyId:string|null;requirements:Requirement[];risks:Risk[];needs:Need[];skills:{id:string;label:string}[]};
 type Editor={operation:AvvOperation;id?:string;revision?:number;initial:Record<string,string>};
 const input=goldenInputClassName;
 
@@ -30,7 +32,7 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOppor
  const requestedId=commerceRecordId(opportunityId);
  const [editor,setEditor]=useState<Editor|null>(null),[fields,setFields]=useState<Record<string,string>>({}),[reason,setReason]=useState('');
  const query=useQuery<Detail>({queryKey:['p6-avv',orgId,requestedId],enabled:tenantActive&&requestedId!==null,retry:false,staleTime:0,gcTime:0,queryFn:async({signal})=>{
-  const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=commerce&avvOpportunity=${encodeURIComponent(requestedId??'')}`,{signal,cache:'no-store',credentials:'same-origin'});
+  const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=commerce&avvOpportunity=${encodeURIComponent(requestedId??'')}&avvDocuments=1`,{signal,cache:'no-store',credentials:'same-origin'});
   if(response.status===403||response.status===404)throw Error('AVV_OUT_OF_SCOPE');
   if(!response.ok)throw Error('AVV_SOURCE_UNAVAILABLE');
   const data=await response.json();
@@ -38,6 +40,7 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOppor
   return data;
  }});
  const data=tenantActive&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData?query.data:null;
+ const documents=data&&active&&requestedId&&query.isFetchedAfterMount?avvCommercialDocumentsSource(data.commercialSource,active.id,requestedId):null;
  const exportAuthority=useQuery({queryKey:['commerce-avv-export',orgId],enabled:Boolean(data),retry:false,queryFn:async()=>{
   await requestCommerceExportAuthority(orgId);
   return true;
@@ -85,6 +88,21 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOppor
     {linkedPartyHref&&<Link className={goldenSecondaryButtonClassName} href={linkedPartyHref} prefetch={false}>{copy.party}</Link>}
     {linkedProjectHref&&<Link className={goldenSecondaryButtonClassName} href={linkedProjectHref}>{copy.project}</Link>}
    </nav>}
+   <P6Accordion title={copy.documents.title} defaultOpen>
+    {documents===null?<P6CoverageNotice title={copy.documents.unavailable} tone="warning" action={<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}>
+      {copy.documents.unavailableDetail}
+    </P6CoverageNotice>:<P6DataTable label={copy.documents.title} rows={documents} canCopy={false} canExport={false}
+      emptyTitle={copy.documents.empty} emptyDescription={copy.documents.emptyDetail} columns={[
+        {key:'reference',label:copy.reference,value:row=>row.reference,render:row=>{
+          const href=avvCommercialDocumentHref(orgId,row);
+          const reference=row.reference||copy.documents.noReference;
+          return href?<Link className={goldenSecondaryButtonClassName} prefetch={false} href={href} aria-label={`${copy.documents[row.type==='quote'?'openCosting':'openOrder']} · ${reference}`}>{reference}</Link>:reference;
+        }},
+        {key:'title',label:copy.titleField,value:row=>row.title},
+        {key:'kind',label:copy.documents.type,value:row=>copy.documents[row.type]},
+        {key:'status',label:copy.documents.status,value:row=>commercialDocumentStatus(row.status,language)},
+      ]}/>}
+   </P6Accordion>
    <P6Accordion title={copy.requirementList} defaultOpen>
     {data.canWrite&&<P6Button onClick={()=>open('SAVE_AVV_REQUIREMENT')}>{copy.add.SAVE_AVV_REQUIREMENT}</P6Button>}
     <P6DataTable label={copy.requirementList} rows={data.requirements} canCopy={canExport} canExport={canExport} emptyTitle={copy.noRequirement} columns={[{key:'code',label:copy.reference,value:row=>row.code},{key:'title',label:copy.operation.SAVE_AVV_REQUIREMENT,value:row=>row.title},{key:'acceptance',label:copy.acceptance,value:row=>row.acceptance_criteria},{key:'source',label:copy.source,value:row=>row.source_reference}]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_REQUIREMENT',row)}>{copy.edit}</P6Button>:undefined}/>

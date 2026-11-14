@@ -211,7 +211,7 @@ test('the actual AVV drawer links only to an exact authorized opportunity and pr
   '@/components/golden/GoldenPage':{},
   '@/lib/p6-ui/formatters':{},
   '@/lib/business/avv':avv,
-  './P6Primitives':{P6Drawer:content,P6Accordion:content,P6DataTable:()=>null,P6Button:content,
+  './P6Primitives':{P6Drawer:content,P6Accordion:content,P6DataTable:()=>null,P6Button:content,P6CoverageNotice:content,
    P6EmptyState:({description}:{description:string})=>React.createElement('p',null,description)},
   './P6DataTable':{P6DataTable:()=>null},
   './P6DateInput':{},
@@ -220,12 +220,14 @@ test('the actual AVV drawer links only to an exact authorized opportunity and pr
   './p6SelectorLanguage':{useP6SelectorLanguage:()=> 'EN'},
   '@/lib/business/commerceContinuity':continuity,
   '@/lib/business/avvDossierCopy':copy,
+  '@/lib/business/avvCommercialDocuments':{avvCommercialDocumentsSource:()=>null},
+  './p6CommercialDocumentsCopy':{},
   '@/components/commerce/CommerceExportPolicy':{CommerceExportPolicy:content},
   '@/lib/business/commerceExportAuthority':{},
  };
  new Function('require','exports','fetch',script)((name:string)=>dependencies[name]??require(name),ports,
   async(url:string,init:RequestInit)=>{
-   assert.equal(url,`/api/organizations/${orgId}/business?module=commerce&avvOpportunity=${id}`);
+   assert.equal(url,`/api/organizations/${orgId}/business?module=commerce&avvOpportunity=${id}&avvDocuments=1`);
    assert.equal(init.cache,'no-store');
    assert.equal(init.credentials,'same-origin');
    return response;

@@ -14,6 +14,7 @@ import {commerceProbability,type CommercialOpportunityMetric} from '@/lib/busine
 import {moneyCurrency} from '@/lib/business/money';
 import {p6MeasuredNumber} from '@/lib/p6-ui/formatters';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
+import {avvCommercialDocumentProjection} from '@/lib/business/avvCommercialDocuments';
 const headers={'Cache-Control':'private, no-store'};
 async function context(orgId:string){const ctx=await getUiContext(orgId);const tenant=ctx?.tenants.find(t=>t.id===orgId||t.slug===orgId);if(!ctx||!tenant)throw new Error('TENANT_DENIED');return {ctx,tenant,db:await createClient()};}
 async function readLinkedProject({db,tenant,ctx}:Awaited<ReturnType<typeof context>>,opportunityId:string,signal:AbortSignal){
@@ -46,6 +47,18 @@ async function readOrderHandover({db,tenant,ctx}:Awaited<ReturnType<typeof conte
   return !signal.aborted&&!decision.error&&decision.data===true?{projectId:id,versionId}:null;
  }catch{return null;}
 }
+async function readAvvCommercialDocuments({db,tenant}:Awaited<ReturnType<typeof context>>,opportunityId:string,partyId:string,requestSignal:AbortSignal){
+ const signal=AbortSignal.any([requestSignal,AbortSignal.timeout(12_000)]);
+ try{
+  const rows=await resourcePagedCollection((from,to)=>db.from('commercial_documents')
+   .select('id,organization_id,opportunity_id,third_party_id,document_type,reference,title,status',{count:'exact'})
+   .eq('organization_id',tenant.id).eq('opportunity_id',opportunityId).eq('third_party_id',partyId)
+   .in('document_type',['quote','order']).neq('status','ARCHIVED').order('id').range(from,to).abortSignal(signal),row=>row.id,100,1000);
+  signal.throwIfAborted();
+  const documents=avvCommercialDocumentProjection(rows,tenant.id,opportunityId,partyId);
+  return documents?{tenant:tenant.id,opportunity:opportunityId,documents}:null;
+ }catch{return null;}
+}
 function failure(message:string){if(message==='DOCUMENT_REGISTER_UNAVAILABLE')return NextResponse.json({error:message,message:'Le registre a changé pendant la recherche ou la source est indisponible. Relancez la lecture.'},{status:503,headers});const errors={...businessErrors,...ptfBusinessErrors,...ptfClientErrors,...avvErrors,...postMortemErrors};const code=Object.keys(errors).find(k=>message.includes(k));return NextResponse.json({error:code??'BACKEND_UNAVAILABLE',message:code?errors[code]:'Le service métier attendu n’est pas disponible. Aucun enregistrement n’a été confirmé.'},{status:code&&['TENANT_DENIED','ROLE_DENIED','GRANT_DENIED','ENTITLEMENT_DENIED'].includes(code)?403:code?400:503,headers});}
 export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}){
  try{
@@ -57,6 +70,8 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   if((moduleKey!=='commerce'&&moduleKey!=='projects')||!Number.isInteger(offset)||offset<0)throw Error('VALIDATION_ERROR');
   if(!ctx.allowedModules.includes(moduleKey))throw Error('ENTITLEMENT_DENIED');
   const quoteId=searchParams.get('costingQuote'),orderId=searchParams.get('orderDocument'),ptfQuoteId=searchParams.get('ptfQuote'),avvOpportunityId=searchParams.get('avvOpportunity');
+  const avvDocuments=searchParams.getAll('avvDocuments');
+  if(avvDocuments.length&&(avvDocuments.length!==1||avvDocuments[0]!=='1'||searchParams.getAll('avvOpportunity').length!==1||!avvOpportunityId))throw Error('VALIDATION_ERROR');
   if(searchParams.getAll('orderDocument').length>1)throw Error('VALIDATION_ERROR');
   const partyParam=searchParams.get('partyOpportunities'),partyId=commerceRecordId(partyParam);
   const detailParam=searchParams.get('opportunityDetail'),opportunityDetailId=commerceRecordId(detailParam);
@@ -115,11 +130,17 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   const r=avvOpportunityId?await db.rpc('p6_avv_detail' as never,{p_tenant:tenant.id,p_opportunity:avvOpportunityId} as never):ptfQuoteId?await db.rpc('p6_ptf_detail' as never,{p_tenant:tenant.id,p_quote:ptfQuoteId,p_offset:offset} as never):orderId?await db.rpc('p6_order_detail' as never,{p_tenant:tenant.id,p_order:orderId,p_offset:offset} as never):quoteId?await db.rpc('p6_costing_detail' as never,{p_tenant:tenant.id,p_quote:quoteId,p_offset:offset} as never):await db.rpc('p6_business_read' as never,{p_tenant:tenant.id,p_module:moduleKey,p_offset:offset} as never);
   if(r.error)throw Error(r.error.message);
   if(avvOpportunityId&&r.data&&typeof r.data==='object'&&!Array.isArray(r.data)){
+   const includeDocuments=avvDocuments.length===1;
+   const opportunityId=commerceRecordId(avvOpportunityId);
+   if(includeDocuments&&(!opportunityId||!('opportunity' in r.data)||!r.data.opportunity||typeof r.data.opportunity!=='object'||
+      !('id' in r.data.opportunity)||r.data.opportunity.id!==opportunityId))throw Error('BACKEND_UNAVAILABLE');
    const linkedProjectId=await readLinkedProject(scope,avvOpportunityId,request.signal);
    const opportunity=await db.from('commercial_opportunities').select('third_party_id').eq('organization_id',tenant.id).eq('id',avvOpportunityId).abortSignal(request.signal).maybeSingle();
    const partyId=opportunity.error?null:commerceRecordId((opportunity.data as unknown as {third_party_id?:unknown}|null)?.third_party_id);
    const party=partyId?await db.from('external_organizations').select('id').eq('organization_id',tenant.id).eq('id',partyId).neq('status','ARCHIVED').abortSignal(request.signal).maybeSingle():null;
-   return NextResponse.json({...r.data,linkedProjectId,linkedPartyId:party&&!party.error?party.data?.id??null:null},{headers});
+   const commercialSource=includeDocuments&&partyId&&opportunityId?await readAvvCommercialDocuments(scope,opportunityId,partyId,request.signal):null;
+   return NextResponse.json({...r.data,linkedProjectId,linkedPartyId:party&&!party.error?party.data?.id??null:null,
+    ...(includeDocuments?{commercialSource}:{})},{headers});
   }
   if(orderId&&r.data&&typeof r.data==='object'&&!Array.isArray(r.data)){
    // The order RPC authorizes the read first. Expose only the exact canonical relation still visible under RLS.
