@@ -57,7 +57,8 @@ test('the mounted tenant and platform privacy routes keep canonical data, author
  assert.match(workspace,/updatePrivacyWorkspace\(\{admin_privacy:row\?\.id\?\?""\}\)/);
  assert.match(workspace,/privacyValues.length>0&&!selectedPrivacy&&<P6CoverageNotice/);
  assert.match(workspace,/isPrivacy\?\[\.\.\.entries,\['id',privacyCopy.reference\]\]/);
- assert.match(workspace,/isPrivacy\?privacyCopy.help:help/);
+ assert.match(workspace,/const headerHelp=.*isPrivacy\?privacyCopy.help:/);
+ assert.match(workspace,/help=\{\{\.\.\.headerHelp,page:/);
  assert.match(commands,/const canCancel=String\(row.status\)==="submitted";/);
  assert.match(commands,/if\(!canCancel\|\|!reasonValid\(reason\)\|\|loading\)return;/);
  assert.match(commands,/runCommand\(context,\{action:"cancel_privacy_request",targetId:row.id,tenantId:String\(row.organization_id\),reason,payload:\{\}\}\)/);

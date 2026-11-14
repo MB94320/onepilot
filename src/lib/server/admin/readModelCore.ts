@@ -15,7 +15,7 @@ export type AdminProductOptions = {
 type ReadDb = Awaited<ReturnType<typeof createClient>>;
 type Source = {table:string;select:string;tenantColumn?:string};
 const sources: Partial<Record<AdminSection,Source>> = {
- organizations:{table:"organizations",select:"id,name,slug,status,created_at",tenantColumn:"id"},
+ organizations:{table:"organizations",select:"id,name,slug,type,created_at",tenantColumn:"id"},
  identities:{table:"hr_employees",select:"id,organization_id,user_id,employee_number,first_name,last_name,professional_email,employment_status,is_active"},
  invitations:{table:"admin_user_invitations",select:"id,organization_id,email,first_name,last_name,intended_role,module_keys,status,created_at,invited_user_id,sent_at,revoked_at"},
  subscriptions:{table:"platform_subscriptions",select:"id,organization_id,plan_version_id,billing_cycle,status,starts_at,renews_at,ends_at,cancel_at_period_end,is_current,platform_plan_versions(version,currency,price_monthly,price_annual,included_seats,trial_days,benefits,entitlements,quotas,platform_plans(name,code))"},

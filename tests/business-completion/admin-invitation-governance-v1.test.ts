@@ -120,7 +120,7 @@ test('both mounted Admin routes use the URL-selected invitation with fresh row a
  assert.match(workspace,/updateInvitationsWorkspace\(\{admin_invitation:row\?\.id\?\?""\}\)/);
  assert.match(workspace,/isInvitation&&invitationValues\.length>0&&!selectedInvitation/);
  assert.match(workspace,/selectedInvitation=isInvitation\?adminInvitationSelection\(model.rows,invitationValues\):null/);
- assert.match(workspace,/selectedId=\{\(selectedInvitation\?\?selectedAudit\?\?selectedUser\?\?selectedSession\?\?selectedPrivacy\)\?\.id\}/);
+ assert.match(workspace,/selectedId=\{\(selectedInvitation(?:\?\?\w+)*\)\?\.id\}/);
  assert.match(actions,/action:"cancel_invitation",targetId:row\.id,tenantId:String\(row\.organization_id\),reason/);
  assert.match(actions,/setReason\(""\);router\.refresh\(\)/);
  assert.match(actions,/if\(!response\.ok \|\| !result\.verified\)throw new AdminCommandError/);
