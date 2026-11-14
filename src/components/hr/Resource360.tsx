@@ -20,6 +20,7 @@ import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/Hr
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {resource360SkillsCopy,resource360SkillsHref} from '@/lib/hr/resource360SkillsNavigation';
 import {resource360TimeCopy,resource360TimeHref,validResource360Period} from '@/lib/hr/resource360TimeNavigation';
 
 type Skill=ResourceSkillProjectionSource&{evidence:string|null;catalog:{name:string;criticality:string|null}|null};
@@ -38,7 +39,8 @@ const today=()=>{const now=new Date();return `${now.getFullYear()}-${String(now.
  * joins, legacy actual fallback, inferred skill validation or client audit. */
 export function Resource360({organizationId,employeeId}:{organizationId:string;employeeId:string}){
  const {active,allowedModules,loading:tenantLoading,error:tenantError}=useP6Tenant();
- const timeCopy=resource360TimeCopy(useP6SelectorLanguage()==='EN');
+ const english=useP6SelectorLanguage()==='EN';
+ const timeCopy=resource360TimeCopy(english),skillsCopy=resource360SkillsCopy(english);
  const defaults=useMemo(()=>{const date=today();return {from:date.slice(0,8)+'01',to:date,section:'overview'};},[]);
  const [period,setPeriod]=useWorkspaceQuery(defaults,{from:'resource.from',to:'resource.to',section:'resource.section'});
  const section=['overview','assignments','skills','history'].includes(period.section)?period.section:'overview';
@@ -67,9 +69,10 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
  const projectsRoot=active&&active.id===organizationId&&allowedModules.includes('projects')
   ?`/${encodeURIComponent(active.slug||active.id)}/projects`:null;
  const resourceId=query.data?.resourceId;
- const timeHref=valid&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&!tenantLoading&&!tenantError&&active?.id===organizationId&&
-   allowedModules.includes('resources')&&resourceId===employeeId
-  ? resource360TimeHref(active.slug||active.id,resourceId,period.from,period.to,section):null;
+ const resourceOrigin=valid&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&!tenantLoading&&!tenantError&&active?.id===organizationId&&
+   allowedModules.includes('resources')&&resourceId===employeeId?active.slug||active.id:null;
+ const timeHref=resourceOrigin?resource360TimeHref(resourceOrigin,employeeId,period.from,period.to,section):null;
+ const skillsHref=resourceOrigin?resource360SkillsHref(resourceOrigin,employeeId,period.from,period.to,section):null;
  const assistantHref=query.isSuccess&&active&&active.id===organizationId
    &&allowedModules.includes('resources')&&allowedModules.includes('documents')
    &&resourceId&&canonicalResourceId.test(resourceId)
@@ -112,7 +115,7 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
    ]}/>}
    {section==='history'&&<ResourceAuditPanel organizationId={organizationId} employeeId={employeeId}/>}
   </>}
-  <nav aria-label="Actions Ressource 360" className="flex flex-wrap gap-2 text-sm"><Link className={goldenSecondaryButtonClassName} href={`${prefix}/charge?charge_view=employees&charge_resource=${encodeURIComponent(employeeId)}`}>Staffing & capacité</Link><Link className={goldenSecondaryButtonClassName} href={`${prefix}/competences?resource=${encodeURIComponent(employeeId)}`}>Compétences</Link>{timeHref&&<Link className={goldenSecondaryButtonClassName} href={timeHref} prefetch={false}>{timeCopy.open}</Link>}<Link className={goldenSecondaryButtonClassName} href={`${prefix}/onboarding?resource=${encodeURIComponent(employeeId)}`}>Plan d’intégration</Link><Link className={goldenSecondaryButtonClassName} href={`${prefix}/entretiens?resource=${encodeURIComponent(employeeId)}`}>Entretiens</Link>
+  <nav aria-label="Actions Ressource 360" className="flex flex-wrap gap-2 text-sm"><Link className={goldenSecondaryButtonClassName} href={`${prefix}/charge?charge_view=employees&charge_resource=${encodeURIComponent(employeeId)}`}>Staffing & capacité</Link>{skillsHref&&<Link className={goldenSecondaryButtonClassName} href={skillsHref} prefetch={false}>{skillsCopy.open}</Link>}{timeHref&&<Link className={goldenSecondaryButtonClassName} href={timeHref} prefetch={false}>{timeCopy.open}</Link>}<Link className={goldenSecondaryButtonClassName} href={`${prefix}/onboarding?resource=${encodeURIComponent(employeeId)}`}>Plan d’intégration</Link><Link className={goldenSecondaryButtonClassName} href={`${prefix}/entretiens?resource=${encodeURIComponent(employeeId)}`}>Entretiens</Link>
    {assistantHref&&<Link className={goldenSecondaryButtonClassName} href={assistantHref} prefetch={false}><P6PulseIcon className="h-4 w-4" aria-hidden/>Préparer la lecture des absences avec P6ONE Pulse</Link>}
   </nav>
  </section>;

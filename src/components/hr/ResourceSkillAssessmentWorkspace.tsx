@@ -1,9 +1,11 @@
 'use client';
 import {useEffect,useMemo,useRef,useState,type KeyboardEvent} from 'react';
+import Link from 'next/link';
+import {useRouter} from 'next/navigation';
 import {useQuery} from '@tanstack/react-query';
-import {ChevronDown,ChevronRight,CheckCircle2,History} from 'lucide-react';
+import {ArrowLeft,ChevronDown,ChevronRight,CheckCircle2,History} from 'lucide-react';
 import {GoldenTable,type GoldenColumn} from '@/components/golden/GoldenTable';
-import {GoldenFilterPanel,goldenPanelClassName,goldenDatasetSelectClassName,goldenInputClassName} from '@/components/golden/GoldenPage';
+import {GoldenFilterPanel,goldenPanelClassName,goldenDatasetSelectClassName,goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {P6ActionMenu,P6Button,P6Drawer,P6EmptyState,P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {P6FullscreenSurface} from '@/components/p6/P6FullscreenSurface';
 import {P6Pagination,P6TableToolbar} from '@/components/p6/P6TableToolbar';
@@ -14,6 +16,7 @@ import {useP6CanonicalDirtyGuard} from '@/components/p6/useP6DirtyGuard';
 import {createClient} from '@/lib/supabase/client';
 import {p6CopyDataText} from '@/lib/p6-ui/copyData';
 import {sortGoldenRows} from '@/lib/projects/goldenModel';
+import {resource360SkillsCopy,resource360SkillsDefaults} from '@/lib/hr/resource360SkillsNavigation';
 import {resourceSkillAssessmentIndex,resourceSkillLevel,resourceSkillValidation} from '@/lib/hr/resourceSkills';
 import {resourceSkillMatrixCell,resourceSkillRequirementLevels,resourceSkillRequirementDate,type ResourceSkillNeed,type ResourceSkillNeedLink} from '@/lib/hr/resourceSkillMatrixPresentation';
 import {resourceSkillHierarchy,resourceSkillSelfLevel,resourceSkillBatchCommand,resourceSkillBatchIssues,resourceSkillOpenGroups,resourceSkillToggleGroup,resourceSkillHistorySource,type ResourceSkillObservation,type ResourceSkillEdit,type SkillTreeRow} from '@/lib/hr/resourceSkillWorkspace';
@@ -32,11 +35,12 @@ const textLevel=(value:unknown)=>resourceSkillLevel(value)===null?'Non renseign�
 
 /** Hierarchical editing is a projection of the existing catalogue/assessment
  * master. No role, account binding, validation actor or new taxonomy is edited. */
-export function ResourceSkillAssessmentWorkspace({organizationId,catalog,people,needs,links,requirementsAvailable=true,onSkill,onSaved,onEditingChange}:{organizationId:string;requirementsAvailable?:boolean;catalog:ResourceSkillCatalogRecord[];people:Person[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];onSkill:(id:string)=>void;onSaved:()=>Promise<void>;onEditingChange?:(editing:boolean)=>void}){
+export function ResourceSkillAssessmentWorkspace({organizationId,catalog,people,needs,links,requirementsAvailable=true,onSkill,onSaved,onEditingChange,resourceOriginRequested,resourceReturnHref}:{organizationId:string;requirementsAvailable?:boolean;resourceOriginRequested?:boolean;resourceReturnHref?:string|null;catalog:ResourceSkillCatalogRecord[];people:Person[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];onSkill:(id:string)=>void;onSaved:()=>Promise<void>;onEditingChange?:(editing:boolean)=>void}){
  const cap=useResourceCapabilities(),target=useRef<HTMLElement>(null),pending=useRef(false);
  const english=useP6SelectorLanguage()==='EN';
+ const router=useRouter(),resourceCopy=resource360SkillsCopy(english);
  const historyCopy=english?{title:'Assessment history',source:'Canonical skill',pending:'Checking the selected assessment…',unavailable:'Assessment unavailable',detail:'The assessment is unavailable for this resource.',back:'Back to assessments'}:{title:'Historique de l’évaluation',source:'Compétence canonique',pending:'Vérification de l’évaluation sélectionnée…',unavailable:'Évaluation indisponible',detail:'L’évaluation n’est pas disponible pour cette ressource.',back:'Revenir aux évaluations'};
- const [scope,setScope]=useWorkspaceQuery({skill_resource:'',skill_scope:'applicable',skill_project:'all',skill_chapter:'all',skill_search:'',skill_open_chapters:'[]',skill_open_subchapters:'[]',skill_page:'0',skill_sort:'name',skill_direction:'asc',skill_history:''});
+ const [scope,setScope]=useWorkspaceQuery({skill_resource:'',skill_scope:'applicable',skill_project:'all',skill_chapter:'all',skill_search:'',skill_open_chapters:'[]',skill_open_subchapters:'[]',skill_page:'0',skill_sort:'name',skill_direction:'asc',skill_history:'',...resource360SkillsDefaults});
  const person=people.find(p=>p.id===scope.skill_resource),[edits,setEdits]=useState<Record<string,ResourceSkillEdit>>({}),[phase,setPhase]=useState<Phase>('idle'),[message,setMessage]=useState(''),[evidenceSkill,setEvidenceSkill]=useState<ResourceSkillCatalogRecord|null>(null),[decision,setDecision]=useState<ResourceSkillObservation|null>(null);
  const dirty=Object.keys(edits).length>0,busy=phase==='saving',{canDiscard,confirmation}=useP6CanonicalDirtyGuard(dirty,busy);
  useEffect(()=>{onEditingChange?.(dirty||busy);return()=>onEditingChange?.(false);},[dirty,busy,onEditingChange]);
@@ -76,7 +80,7 @@ export function ResourceSkillAssessmentWorkspace({organizationId,catalog,people,
  const progress=selected.filter(s=>resourceSkillSelfLevel(rowFor(s.id))!==null||resourceSkillValidation(rowFor(s.id)??{}).validated).length;
  const disabled=!cap.canWrite||phase!=='idle'||!person||query.isLoading||!!query.error;
  const dataReady=!!person&&!query.isLoading&&!query.error;
- async function changePerson(id:string){if(await canDiscard()){setEdits({});setPhase('idle');setMessage('');setScope({skill_resource:id,skill_page:'0',skill_history:''});}}
+ async function changePerson(id:string){if(await canDiscard()){setEdits({});setPhase('idle');setMessage('');setScope({skill_resource:id,skill_page:'0',skill_history:'',...resource360SkillsDefaults});}}
  function edit(skillId:string,change:Partial<ResourceSkillEdit>){
   if(disabled||rowFor(skillId)===null)return;
   setEdits(previous=>({...previous,[skillId]:{...(previous[skillId]??{id:rowFor(skillId)?.id??crypto.randomUUID(),expected_updated_at:rowFor(skillId)?.updated_at??null,skillId}),...change}}));setMessage('');
@@ -125,7 +129,9 @@ export function ResourceSkillAssessmentWorkspace({organizationId,catalog,people,
   {key:'validity',label:'Validité',sortable:false,value:r=>r.skill?rowFor(r.id)?.valid_until??'Non renseignée':null,render:r=>r.skill?<span className="block whitespace-normal">{rowFor(r.id)?.valid_until??'Non renseignée'}</span>:null},
   {key:'status',label:'Évaluation',sortable:false,value:r=>r.skill?resourceSkillValidation(rowFor(r.id)??{}).label:null,render:r=>{if(!r.skill)return null;const status=resourceSkillValidation(rowFor(r.id)??{});return <P6SemanticBadge label={rowFor(r.id)?status.label:'Non évaluée'} tone={status.tone}/>;}},
  ];
- return <>{confirmation}<P6FullscreenSurface surfaceRef={target} data-p6-table data-density="compact" className={'p6-data-table min-w-0 p-4 '+goldenPanelClassName}>
+ return <>{confirmation}
+ {resourceReturnHref?<Link href={resourceReturnHref} prefetch={false} className={goldenSecondaryButtonClassName} onNavigate={event=>{if(dirty||busy){event.preventDefault();void canDiscard().then(allowed=>{if(allowed)router.push(resourceReturnHref);});}}}><ArrowLeft size={16} aria-hidden/>{resourceCopy.back}</Link>:resourceOriginRequested&&<p role="status" className="text-sm">{resourceCopy.unavailable}</p>}
+ <P6FullscreenSurface surfaceRef={target} data-p6-table data-density="compact" className={'p6-data-table min-w-0 p-4 '+goldenPanelClassName}>
   <P6TableToolbar title="Bilan compétences · saisie groupée" summary={dataReady?`${progress}/${selected.length} compétences évaluées sur le périmètre sélectionné · ${Object.keys(edits).length} modification(s) locale(s)`:'Sélectionnez une ressource ; les niveaux absents restent non renseignés.'} actions={<ProjectVisualActions targetRef={target} label="Bilan compétences" fileName="rh-bilan-competences" canCopy={cap.canExport&&dataReady&&!dirty&&phase==='idle'} copyData={cap.canExport&&dataReady&&!dirty&&phase==='idle'?p6CopyDataText(exportRows,exportColumns):undefined} betweenActions={cap.canExport?<DataExportMenu data={exportRows} columns={exportColumns} fileName="rh-bilan-competences" disabled={!dataReady||dirty||phase!=='idle'} disabledReason={dirty||phase!=='idle'?'Enregistrez ou abandonnez les modifications avant d’exporter les données serveur.':undefined}/>:undefined}/>}/>
   <div data-p6-surface-legend className="mb-3 space-y-3 text-xs">
    <label>Ressource<select aria-label="Ressource du bilan" className={goldenDatasetSelectClassName+' ml-2 max-w-72'} value={person?.id??''} disabled={busy} onChange={e=>void changePerson(e.target.value)}><option value="">Sélectionner une ressource</option>{people.map(p=><option key={p.id} value={p.id}>{p.full_name??p.id} · {p.employee_number}</option>)}</select></label>

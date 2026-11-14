@@ -27,7 +27,7 @@ test('the mounted history drawer only loads the exact authorized evaluation ledg
  const source=readFileSync(new URL('../../src/components/hr/ResourceSkillAssessmentWorkspace.tsx',import.meta.url),'utf8');
  assert.match(source,/cap\.canRead&&query\.isSuccess&&!historyPending\?resourceSkillHistorySource\(scope\.skill_history,person\?\.id,index\)/);
  assert.match(source,/refetchOnMount:'always'/);
- assert.match(source,/setScope\(\{skill_resource:id,skill_page:'0',skill_history:''\}\)/);
+ assert.match(source,/setScope\(\{skill_resource:id,skill_page:'0',skill_history:'',\.\.\.resource360SkillsDefaults\}\)/);
  assert.match(source,/employeeId=\{historyRow\.employee_id\} entityId=\{historyRow\.id\} entityTypes=\{\['skill_assessment'\]\}/);
  assert.match(source,/Assessment unavailable/);
 });

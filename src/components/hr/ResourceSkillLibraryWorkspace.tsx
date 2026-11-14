@@ -8,6 +8,7 @@ import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {resourceSkillCatalogStatus,type ResourceSkillCatalogRecord} from '@/lib/hr/resourceSkillCatalog';
 import {staffingNeedSkillReturnHref,staffingSkillNeedsHref,staffingSkillProjectContext} from '@/lib/hr/staffingSkillNavigation';
+import {resource360SkillsDefaults,resource360SkillsReturnHref} from '@/lib/hr/resource360SkillsNavigation';
 import {staffingRecordId} from '@/lib/hr/staffingRecordNavigation';
 import type {ResourceSkillMatrixAssessment,ResourceSkillNeed,ResourceSkillNeedLink} from '@/lib/hr/resourceSkillMatrixPresentation';
 import {ResourceDataTable} from './ResourceDataTable';
@@ -24,6 +25,9 @@ export function ResourceSkillLibraryWorkspace({organizationId,catalog,allCatalog
  const language=useP6SelectorLanguage(),copy=getHrSkillsCopy(language),cap=useResourceCapabilities(),[workspace,setWorkspace]=useWorkspaceQuery({library_status:'active',library_skill:''});
  const {active,allowedModules,loading:tenantLoading,error:tenantError}=useP6Tenant();
  const search=useSearchParams();
+ const resourceOriginRequested=view==='resource'&&Object.keys(resource360SkillsDefaults).some(key=>search.has(key));
+ const resourceReturnHref=resourceOriginRequested&&cap.canRead&&!tenantLoading&&!tenantError&&active?.id===organizationId&&allowedModules.includes('resources')
+  ?resource360SkillsReturnHref(active.slug||active.id,search,people):null;
  const status=['active','inactive','all'].includes(workspace.library_status)?workspace.library_status:'active';
  const skillValues=search.getAll('library_skill');
  const selectedId=skillValues.length===1?staffingRecordId(skillValues[0]):null;
@@ -47,7 +51,7 @@ export function ResourceSkillLibraryWorkspace({organizationId,catalog,allCatalog
   {!selected&&!editor&&radarReturn}
   {skillValues.length>0&&!selected&&<P6EmptyState title={copy.unavailableSkill.title} description={copy.unavailableSkill.description} action={<P6Button onClick={()=>setSelected(null)}>{copy.unavailableSkill.close}</P6Button>}/>}
   {!requirementsAvailable&&view!=='catalog'&&<p role="status" className="text-sm text-slate-600 dark:text-slate-300">{copy.unavailableComparison}</p>}
-  {view==='resource'?<ResourceSkillAssessmentWorkspace organizationId={organizationId} catalog={catalog.filter(s=>resourceSkillCatalogStatus(s)==='active')} people={people} needs={needs} links={links} onSkill={id=>setSelected(allCatalog.find(skill=>skill.id===id)??null)} onSaved={onSaved} onEditingChange={onEditingChange} requirementsAvailable={requirementsAvailable}/>:view==='matrix'?<div className="space-y-3">{statusControl}<ResourceSkillMatrix organizationId={organizationId} catalog={visible} assessments={rows} people={people} needs={needs} links={links} requirementsAvailable={requirementsAvailable} onSkill={id=>setSelected(allCatalog.find(skill=>skill.id===id)??null)}/></div>:<ResourceDataTable<ResourceSkillCatalogRecord>
+  {view==='resource'?<ResourceSkillAssessmentWorkspace organizationId={organizationId} resourceOriginRequested={resourceOriginRequested} resourceReturnHref={resourceReturnHref} catalog={catalog.filter(s=>resourceSkillCatalogStatus(s)==='active')} people={people} needs={needs} links={links} onSkill={id=>setSelected(allCatalog.find(skill=>skill.id===id)??null)} onSaved={onSaved} onEditingChange={onEditingChange} requirementsAvailable={requirementsAvailable}/>:view==='matrix'?<div className="space-y-3">{statusControl}<ResourceSkillMatrix organizationId={organizationId} catalog={visible} assessments={rows} people={people} needs={needs} links={links} requirementsAvailable={requirementsAvailable} onSkill={id=>setSelected(allCatalog.find(skill=>skill.id===id)??null)}/></div>:<ResourceDataTable<ResourceSkillCatalogRecord>
    label={copy.catalog.title} rows={visible} contextKey="rh-skill-catalog" onSelect={setSelected} canCopy={cap.canExport} canExport={cap.canExport}
    toolbarActions={cap.canWrite?<P6Button onClick={()=>setEditor('new')}>{copy.catalog.create}</P6Button>:undefined}
    filters={statusControl} filtersActive={status!=='active'} onResetFilters={()=>setWorkspace({library_status:'active'})} legend={copy.catalog.legend}
