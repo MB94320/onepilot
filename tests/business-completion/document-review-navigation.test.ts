@@ -5,8 +5,8 @@ import { test } from "node:test";
 const page = readFileSync("src/components/platform/DocumentToolsPage.tsx", "utf8");
 
 test("review records reopen only from the authorized canonical catalogue", () => {
-  const openReviewRecord = page.match(/function openReviewRecord\(row:AnyRow\) \{[\s\S]*?\n  \}/)?.[0] ?? "";
-  assert.match(page, /function openReviewRecord\(row:AnyRow\)/);
+  const openReviewRecord = page.match(/function openReviewRecord\(row:DocumentReviewEntry\) \{[\s\S]*?\n  \}/)?.[0] ?? "";
+  assert.match(page, /function openReviewRecord\(row:DocumentReviewEntry\)/);
   assert.match(openReviewRecord, /const document=baseRows\.find\(item=>item\.id===row\.id\)/);
   assert.match(openReviewRecord, /if\(!document\)\{setReviewOpenError\(reviewCopy\.missingRecord\);return;\}/);
   assert.match(openReviewRecord, /setSelected\(document\)/);
@@ -14,7 +14,7 @@ test("review records reopen only from the authorized canonical catalogue", () =>
 });
 
 test("opening and closing a review record preserves the review URL, search and filters", () => {
-  const selectRecord = page.match(/function setSelected\(row:AnyRow\|null\) \{[\s\S]*?\n  \}/)?.[0] ?? "";
+  const selectRecord = page.match(/function setSelected\(row:DocumentToolsRow\|null\) \{[\s\S]*?\n  \}/)?.[0] ?? "";
   assert.match(selectRecord, /setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:"",ged_compare_version:""\}\)/);
   assert.doesNotMatch(selectRecord, /ged_view|ged_q|setColumnFilters/);
   assert.match(page, /const backToList=isReview\?reviewCopy\.back:detailCopy\.backToResults/);

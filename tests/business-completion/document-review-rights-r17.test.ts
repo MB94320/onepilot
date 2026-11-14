@@ -17,7 +17,7 @@ test('review queue failures retain authentication, authorization and availabilit
 });
 
 test('opening a review record waits for the separately authorized catalogue read',()=>{
- const open=page.match(/function openReviewRecord\(row:AnyRow\) \{[\s\S]*?\n  \}/)?.[0]??'';
+ const open=page.match(/function openReviewRecord\(row:DocumentReviewEntry\) \{[\s\S]*?\n  \}/)?.[0]??'';
  assert.match(open,/if\(query\.isPending\)\{setReviewOpenError\(reviewCopy\.catalogueLoading\);return;\}/);
  assert.match(open,/if\(query\.isError\|\|!query\.data\)\{setReviewOpenError\(reviewCopy\.catalogueUnavailable\);return;\}/);
  assert.match(open,/const document=baseRows\.find\(item=>item\.id===row\.id\)/);

@@ -36,7 +36,7 @@ import {P6SemanticBadge} from '@/components/p6/P6SemanticBadge';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {domainLabel} from '@/lib/p6-ui/domainLabels';
 import { createClient } from "@/lib/supabase/client";
-import {documentCatalogueScopeDefaults,documentCatalogueWorkspaceDefaults,documentCatalogueStatus,documentCatalogueTone,documentStatusLabel,documentStatusTone,documentCategoryLabel,documentPhaseLabel} from '@/lib/business/documentReferences';
+import {documentCatalogueScopeDefaults,documentCatalogueWorkspaceDefaults,documentCatalogueStatus,documentCatalogueTone,type DocumentReviewEntry,documentStatusLabel,documentStatusTone,documentCategoryLabel,documentPhaseLabel} from '@/lib/business/documentReferences';
 import {documentCatalogueSelectionState,readDocumentCatalogueVersion,readDocumentPulseReturn,readQualityEvidenceReturn} from '@/lib/business/documentContextLinks';
 import {readWorkspaceSelections} from '@/lib/p6-ui/workspaceQuery';
 import {formatP6Number} from '@/lib/p6-ui/formatters';
@@ -45,7 +45,28 @@ import {financeDocumentContextRows,getFinanceDocumentContextCopy} from '@/lib/fi
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {catalogueColumnFilterValue, matchesCatalogueColumnFilter} from './documentCatalogueFilters';
 
-type AnyRow = Record<string, any>;
+type DocumentToolsRow = {
+  id:string;
+  code?:string|null;
+  name?:string|null;
+  title?:string|null;
+  description?:string|null;
+  module_key?:string|null;
+  domain?:string|null;
+  phase?:string|null;
+  category?:string|null;
+  file_format?:string|null;
+  version?:string|null;
+  status?:string|null;
+  owner_name?:string|null;
+  trigger_type?:string|null;
+  autonomy_level?:string|null;
+  success_rate_percent?:number|null;
+  last_run_at?:string|null;
+  fileReferenced?:boolean;
+  ai_generation_supported?:boolean|null;
+  is_mandatory?:boolean|null;
+};
 export type {DocumentToolsMode} from '@/components/platform/documentToolsCopy';
 type Tab = "pilotage" | "review" | "analyses" | "alerts";
 const catalogueWorkspaceDefaults={...documentCatalogueWorkspaceDefaults,ged_columns:''};
@@ -71,11 +92,11 @@ const statusTone = (value: unknown) => {
 };
 
 async function resolveOrganization(orgId: string) {
-  const request = (supabase.from("organizations" as never) as any).select("id,name,slug");
+  const request = supabase.from("organizations").select("id,name,slug");
   const result = /^[0-9a-f-]{36}$/i.test(orgId) ? await request.eq("id", orgId).maybeSingle() : await request.eq("slug", orgId).maybeSingle();
   if (result.error) throw new Error(result.error.message);
   if (!result.data?.id) throw new Error("Organisation introuvable.");
-  return result.data as AnyRow;
+  return result.data;
 }
 
 async function loadDocumentTools(orgId: string, agents: boolean, signal:AbortSignal) {
@@ -83,12 +104,12 @@ async function loadDocumentTools(orgId: string, agents: boolean, signal:AbortSig
     const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/catalog',{cache:'no-store',credentials:'same-origin',signal});
     const body=await response.json();
     if(!response.ok||!Array.isArray(body.rows))throw Error(body.message??'Le catalogue documentaire est indisponible.');
-    return {rows:(body.rows as AnyRow[]).sort((first,second)=>text(first.code).localeCompare(text(second.code),'fr'))};
+    return {rows:(body.rows as DocumentToolsRow[]).sort((first,second)=>text(first.code).localeCompare(text(second.code),'fr'))};
   }
   const organization = await resolveOrganization(orgId);
-  const source="platform_ai_agents";
-  const rows=await resourcePagedCollection<AnyRow>((from,to)=>(supabase.from(source as never) as any)
-  .select("*",{count:"exact"}).eq("organization_id",organization.id).is("archived_at",null).order("id").range(from,to),row=>String(row.id??""));
+  const rows=await resourcePagedCollection<DocumentToolsRow>((from,to)=>supabase.from("platform_ai_agents")
+    .select("id,code,name,description,domain,trigger_type,autonomy_level,status,success_rate_percent,last_run_at",{count:"exact"})
+    .eq("organization_id",organization.id).is("archived_at",null).order("id").range(from,to).abortSignal(signal),row=>row.id);
   return {organization,rows:rows.sort((first,second)=>text(first.code).localeCompare(text(second.code),"fr"))};
 }
 
@@ -99,7 +120,7 @@ async function loadDocumentReviewQueue(orgId:string,signal:AbortSignal) {
  const body=await response.json().catch(()=>null);
  if(!response.ok)throw new DocumentReviewQueueError(response.status);
  if(!Array.isArray(body?.documents))throw new DocumentReviewQueueError(503);
- return body.documents as AnyRow[];
+ return body.documents as DocumentReviewEntry[];
 }
 
 const masterDownloadCopy = {
@@ -161,8 +182,8 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const reviewQuery=useQuery({queryKey:['document-review-queue',orgId],queryFn:({signal})=>loadDocumentReviewQueue(orgId,signal),enabled:tab==='review'});
   const view=workspace.ged_layout==='table'?'table':'cards';
   const setView=(ged_layout:'cards'|'table')=>setWorkspace({ged_layout});
-  const statusLabel=(row:AnyRow)=>config.agents?localizedStatus(row.status):documentCatalogueStatus(text(row.status),row.fileReferenced===true,locale);
-  const catalogueTone=(row:AnyRow)=>config.agents?statusTone(row.status):documentCatalogueTone(text(row.status),row.fileReferenced===true);
+  const statusLabel=(row:DocumentToolsRow)=>config.agents?localizedStatus(row.status):documentCatalogueStatus(text(row.status),row.fileReferenced===true,locale);
+  const catalogueTone=(row:DocumentToolsRow)=>config.agents?statusTone(row.status):documentCatalogueTone(text(row.status),row.fileReferenced===true);
   const {ged_q:search,ged_module:moduleKey,ged_phase:phase,ged_format:format}=workspace;
   const pulseReturnHref=!agents?readDocumentPulseReturn(orgId,searchParams,isReview):null;
   const pulseReturn=pulseReturnHref?{href:pulseReturnHref,label:isReview
@@ -186,7 +207,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const [downloadingScope,setDownloadingScope]=useState<string|null>(null);
   const returnFocus=useRef<{id:string}|null>(null);
   const catalogueScopeRef=useRef<HTMLDivElement>(null);
-  const [selectedAgent, setSelectedAgent] = useState<AnyRow | null>(null);
+  const [selectedAgent, setSelectedAgent] = useState<DocumentToolsRow | null>(null);
   const baseRows=query.data?.rows??[];
   const rows=baseRows.filter(row=>!config.category||config.category.includes(text(row.category).toLowerCase()));
   const selectionRows=financeContext?financeDocumentContextRows(rows):rows;
@@ -206,7 +227,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   },[selectedScope]);
   const selectionState=agents?'none':catalogueReady&&requestedDocumentValues.length>1?'unavailable'
     :documentCatalogueSelectionState(requestedDocumentId,selectionRows,catalogueReady);
-  function setSelected(row:AnyRow|null) {
+  function setSelected(row:DocumentToolsRow|null) {
    if(!row&&tab==='pilotage')returnFocus.current={id:String(selectedId??requestedDocumentId)};
    downloadRequest.current?.controller.abort();
    downloadRequest.current=null;
@@ -294,7 +315,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
       }
     }
   }
-  function openReviewRecord(row:AnyRow) {
+  function openReviewRecord(row:DocumentReviewEntry) {
    if(query.isPending){setReviewOpenError(reviewCopy.catalogueLoading);return;}
    if(query.isError||!query.data){setReviewOpenError(reviewCopy.catalogueUnavailable);return;}
    const document=baseRows.find(item=>item.id===row.id);
@@ -323,27 +344,27 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   },[requestedDocumentValues.length,selectedId,tab]);
 
   const columns = config.agents ? [
-    { key: "code", label: copy.columns.assistants.code, value: (row: AnyRow) => row.code || "—" },
-    { key: "name", label: copy.columns.assistants.name, value: (row: AnyRow) => row.name || "—" },
-    { key: "domain", label: copy.columns.assistants.domain, value: (row: AnyRow) => localizedModule(row.domain) },
-    { key: "trigger", label: copy.columns.assistants.trigger, value: (row: AnyRow) => copy.drawer.triggerValues[row.trigger_type as keyof typeof copy.drawer.triggerValues] || row.trigger_type || copy.drawer.triggerValues.manual },
-    { key: "autonomy", label: copy.columns.assistants.autonomy, value: (row: AnyRow) => copy.drawer.autonomyValues[row.autonomy_level as keyof typeof copy.drawer.autonomyValues] || row.autonomy_level || copy.drawer.autonomyValues.assisted },
-    { key: "status", label: copy.columns.assistants.status, value: (row: AnyRow) => statusLabel(row) },
-    { key: "owner", label: copy.columns.assistants.owner, value: (row: AnyRow) => row.owner_name || copy.drawer.unassigned },
-    { key: "successRate", label: copy.columns.assistants.successRate, value: (row: AnyRow) => formatAssistantMeasuredSuccessRate(row.success_rate_percent,row.last_run_at,language) },
+    { key: "code", label: copy.columns.assistants.code, value: (row: DocumentToolsRow) => row.code || "—" },
+    { key: "name", label: copy.columns.assistants.name, value: (row: DocumentToolsRow) => row.name || "—" },
+    { key: "domain", label: copy.columns.assistants.domain, value: (row: DocumentToolsRow) => localizedModule(row.domain) },
+    { key: "trigger", label: copy.columns.assistants.trigger, value: (row: DocumentToolsRow) => copy.drawer.triggerValues[row.trigger_type as keyof typeof copy.drawer.triggerValues] || row.trigger_type || copy.drawer.triggerValues.manual },
+    { key: "autonomy", label: copy.columns.assistants.autonomy, value: (row: DocumentToolsRow) => copy.drawer.autonomyValues[row.autonomy_level as keyof typeof copy.drawer.autonomyValues] || row.autonomy_level || copy.drawer.autonomyValues.assisted },
+    { key: "status", label: copy.columns.assistants.status, value: (row: DocumentToolsRow) => statusLabel(row) },
+    { key: "owner", label: copy.columns.assistants.owner, value: (row: DocumentToolsRow) => row.owner_name || copy.drawer.unassigned },
+    { key: "successRate", label: copy.columns.assistants.successRate, value: (row: DocumentToolsRow) => formatAssistantMeasuredSuccessRate(row.success_rate_percent,row.last_run_at,language) },
   ] : [
-    { key: "code", label: copy.columns.documents.code, value: (row: AnyRow) => row.code || "—" },
-    { key: "title", label: copy.columns.documents.title, value: (row: AnyRow) => row.title || "—" },
-    { key: "module", label: copy.columns.documents.module, value: (row: AnyRow) => localizedModule(row.module_key) },
-    { key: "phase", label: copy.columns.documents.phase, value: (row: AnyRow) => localizedPhase(row.phase) },
-    { key: "category", label: copy.columns.documents.category, value: (row: AnyRow) => localizedCategory(row.category) },
-    { key: "format", label: copy.columns.documents.format, value: (row: AnyRow) => text(row.file_format).toUpperCase() || "—" },
-    { key: "version", label: copy.columns.documents.version, value: (row: AnyRow) => row.version || "—" },
-    { key: "owner", label: copy.columns.documents.owner, value: (row: AnyRow) => row.owner_name || copy.drawer.unassigned },
-    { key: "status", label: copy.columns.documents.status, value: (row: AnyRow) => statusLabel(row) },
-    { key: "download", label: copy.columns.documents.download, value: (row: AnyRow) => row.fileReferenced ? (language==='EN'?'Yes':'Oui') : (language==='EN'?'No':'Non') },
+    { key: "code", label: copy.columns.documents.code, value: (row: DocumentToolsRow) => row.code || "—" },
+    { key: "title", label: copy.columns.documents.title, value: (row: DocumentToolsRow) => row.title || "—" },
+    { key: "module", label: copy.columns.documents.module, value: (row: DocumentToolsRow) => localizedModule(row.module_key) },
+    { key: "phase", label: copy.columns.documents.phase, value: (row: DocumentToolsRow) => localizedPhase(row.phase) },
+    { key: "category", label: copy.columns.documents.category, value: (row: DocumentToolsRow) => localizedCategory(row.category) },
+    { key: "format", label: copy.columns.documents.format, value: (row: DocumentToolsRow) => text(row.file_format).toUpperCase() || "—" },
+    { key: "version", label: copy.columns.documents.version, value: (row: DocumentToolsRow) => row.version || "—" },
+    { key: "owner", label: copy.columns.documents.owner, value: (row: DocumentToolsRow) => row.owner_name || copy.drawer.unassigned },
+    { key: "status", label: copy.columns.documents.status, value: (row: DocumentToolsRow) => statusLabel(row) },
+    { key: "download", label: copy.columns.documents.download, value: (row: DocumentToolsRow) => row.fileReferenced ? (language==='EN'?'Yes':'Oui') : (language==='EN'?'No':'Non') },
   ];
-  const valueFor = (row: AnyRow, column: (typeof columns)[number]) => text(column.value(row)) || "—";
+  const valueFor = (row: DocumentToolsRow, column: (typeof columns)[number]) => text(column.value(row)) || "—";
   const columnFilters=readWorkspaceSelections(workspace.ged_columns,columns.map(column=>column.key));
   const updateColumnFilter=(key:string,values:string[])=>{
     const next={...columnFilters};
@@ -364,25 +385,25 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const formats = [...new Set(rows.map((row) => text(row.file_format).toUpperCase()).filter(Boolean))].sort();
   const filtersActive = Boolean(search || moduleKey || phase || format || Object.values(columnFilters).some(values=>values.length));
   const resetFilters = () => setWorkspace({...pulseOrigin(),...documentCatalogueScopeDefaults,ged_columns:''});
-  const exportColumns: ExportColumn<AnyRow>[] = columns.map((column) => ({ key: column.key, label: column.label, value: (row) => valueFor(row, column) }));
-  const tableColumns:GoldenColumn<AnyRow>[] = columns.map(column=>{
+  const exportColumns: ExportColumn<DocumentToolsRow>[] = columns.map((column) => ({ key: column.key, label: column.label, value: (row) => valueFor(row, column) }));
+  const tableColumns:GoldenColumn<DocumentToolsRow>[] = columns.map(column=>{
     const filterOptions=new Map(rows.map(row=>[catalogueColumnFilterValue(row,column.key),valueFor(row,column)]));
     const options=[...filterOptions].map(([value,label])=>({value,label})).sort((a,b)=>a.label.localeCompare(b.label,locale,{numeric:true}));
     const category=categoryReferences[column.key];
     return {
       ...column, badge:false, sticky:false, cellClassName:'break-words',
       headerAddon:<P6ColumnFilter label={column.label} filter={{kind:'status',options}} value={{values:columnFilters[column.key]}} onChange={filter=>updateColumnFilter(column.key,filter.values??[])}/>,
-      ...(column.key==='code'?{render:(row:AnyRow)=><span data-ged-result={String(row.id)}>{valueFor(row,column)}</span>}:column.key==='status'?{render:(row:AnyRow)=><HrStatusBadge status={catalogueTone(row)} label={statusLabel(row)}/>}:category?{
-        render:(row:AnyRow)=>categoryBadge(valueFor(row,column),catalogueColumnFilterValue(row,column.key),category),
+      ...(column.key==='code'?{render:(row:DocumentToolsRow)=><span data-ged-result={String(row.id)}>{valueFor(row,column)}</span>}:column.key==='status'?{render:(row:DocumentToolsRow)=><HrStatusBadge status={catalogueTone(row)} label={statusLabel(row)}/>}:category?{
+        render:(row:DocumentToolsRow)=>categoryBadge(valueFor(row,column),catalogueColumnFilterValue(row,column.key),category),
       }:{}),
     };
   });
-  const inCatalogueCoverage = (row: AnyRow) => config.agents ? row.status === "active" : Boolean(row.fileReferenced);
+  const inCatalogueCoverage = (row: DocumentToolsRow) => config.agents ? row.status === "active" : Boolean(row.fileReferenced);
   const catalogueCoverage = filteredRows.filter(inCatalogueCoverage).length;
   const catalogueCoverageLabel = config.agents ? copy.kpis.assistants.active : copy.kpis.documents.files;
   const agentErrors = config.agents ? filteredRows.filter(row => row.status === "error").length : 0;
   const mandatory = filteredRows.filter((row) => Boolean(row.is_mandatory)).length;
-  const aiReady = filteredRows.filter((row) => config.agents ? ["supervised","automatic"].includes(row.autonomy_level) : Boolean(row.ai_generation_supported)).length;
+  const aiReady = filteredRows.filter((row) => config.agents ? ["supervised","automatic"].includes(row.autonomy_level??"") : Boolean(row.ai_generation_supported)).length;
   const analysisData = (() => {
     const map = new Map<string, { name: string; total: number; available: number }>();
     filteredRows.forEach((row) => {
@@ -417,7 +438,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
       : view==="cards" ? <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {filteredRows.map(row=><div key={row.id} data-ged-result={String(row.id)} className="min-w-0 [overflow-wrap:anywhere]">
           <P6EntityCard
-            title={row.title||row.name||copy.states.missingTitle} reference={row.code}
+            title={row.title||row.name||copy.states.missingTitle} reference={row.code??undefined}
             description={row.description||copy.states.missingDescription} onView={()=>setSelected(row)}
             badges={<><HrStatusBadge status={catalogueTone(row)} label={statusLabel(row)}/>
               {config.agents?categoryBadge(localizedModule(row.domain),catalogueColumnFilterValue(row,'domain'),'business_domain')
@@ -503,7 +524,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
         </GoldenBlock>
       </>}
     </GoldenAlertsShell>}
-    {selected && <P6Drawer title={selected.title || selected.name || selected.code || copy.states.missingTitle} subtitle={selected.code} size="large" expandable onClose={()=>setSelected(null)}><div className="min-w-0 space-y-5 [overflow-wrap:anywhere]"><p className="text-sm leading-6 text-slate-600 dark:text-slate-300">{selected.description || copy.states.missingDescription}</p><P6PropertyGrid columns={2} items={[
+    {selected && <P6Drawer title={selected.title || selected.name || selected.code || copy.states.missingTitle} subtitle={selected.code??undefined} size="large" expandable onClose={()=>setSelected(null)}><div className="min-w-0 space-y-5 [overflow-wrap:anywhere]"><p className="text-sm leading-6 text-slate-600 dark:text-slate-300">{selected.description || copy.states.missingDescription}</p><P6PropertyGrid columns={2} items={[
  {label:copy.drawer.module,value:localizedModule(selected.module_key||selected.domain)},
  {label:config.agents?copy.drawer.autonomy:copy.drawer.phase,value:config.agents?copy.drawer.autonomyValues[text(selected.autonomy_level) as keyof typeof copy.drawer.autonomyValues]||copy.drawer.unknownFeminine:localizedPhase(selected.phase)},
  {label:config.agents?copy.drawer.trigger:copy.drawer.catalogueVersion,value:config.agents?copy.drawer.triggerValues[text(selected.trigger_type) as keyof typeof copy.drawer.triggerValues]||copy.drawer.unknownMasculine:selected.version||'—'},
