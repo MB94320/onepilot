@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeProjectSourceHref} from '../../src/lib/hr/resourceTimeProjects.ts';
+import {readTimeProjectDetail,resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeProjectSourceHref} from '../../src/lib/hr/resourceTimeProjects.ts';
 
 test('time choices retain every RLS-visible canonical project, prioritizing applicable assignments only',()=>{
  const projects=[{id:'a',code:'A',name:'Projet A'},{id:'b',code:'B',name:'Projet B'},{id:'c',code:'C',name:'Projet C'}];
@@ -32,4 +32,18 @@ test('a Time entry links only to the exact visible project in its organization',
  assert.equal(resourceTimeProjectSourceHref('asteria-industries','org-2',entry,[visible]),null);
  assert.equal(resourceTimeProjectSourceHref('asteria-industries','org-1',{...entry,canonical_project_id:null},[visible]),null);
  assert.equal(resourceTimeProjectSourceHref('asteria-industries','org-1',{...entry,canonical_project_id:'ATLAS'},[visible]),null);
+});
+
+test('register detail resolves one exact visible group and never substitutes a project with the same name',()=>{
+ const first={id:'summary-project:one',name:'Atlas'};
+ const other={id:'summary-project:two',name:'Atlas'};
+ const intercontract={id:'summary-activity:intercontract',name:'Intercontract'};
+ const rows=[first,other,intercontract];
+ assert.equal(readTimeProjectDetail(rows,[other.id]),other);
+ assert.equal(readTimeProjectDetail(rows,[intercontract.id]),intercontract);
+ for(const request of [[],[''],['two'],['summary-project:elsewhere'],[first.id,other.id],[first.id,first.id]]){
+  assert.equal(readTimeProjectDetail(rows,request),null);
+ }
+ assert.equal(readTimeProjectDetail([other],[first.id]),null);
+ assert.equal(readTimeProjectDetail([first,{...first}],[first.id]),null);
 });

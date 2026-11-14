@@ -1,6 +1,7 @@
 "use client";
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import Link from 'next/link';
+import {useSearchParams} from 'next/navigation';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {optionalTimeRows} from '@/lib/hr/resourceTimeRead';
@@ -16,7 +17,7 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {staffingTimeContext,staffingTimeEligibleStatuses} from '@/lib/hr/staffingRecordNavigation';
 import {resourceTimeAlerts,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
 import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
-import {resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref} from '@/lib/hr/resourceTimeProjects';
+import {readTimeProjectDetail,resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref} from '@/lib/hr/resourceTimeProjects';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
 import {ResourceDataTable} from './ResourceDataTable';
 import {resourceTimeMoney,resourceTimeMoneyParts,resourceMoneySummary,formatResourceMoney,type ResourceMoneyPart} from '@/lib/hr/resourceMoney';
@@ -30,7 +31,6 @@ import {P6BusinessAlert} from '@/components/p6/P6BusinessAlert';
 import {P6FormFooter} from '@/components/p6/P6FormFooter';
 import {GoldenAlertsShell} from '@/components/golden/GoldenAlertsShell';
 import {GoldenBlock,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
-import {P6SemanticBadge} from '@/components/p6/P6SemanticBadge';
 import {useP6CanonicalDirtyGuard} from '@/components/p6/useP6DirtyGuard';
 import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
 import {resourceCalendar,resourceCapacity,resourceContractAt,type ResourceSources,type ResourcePerson} from '@/lib/projects/resourceWorkloadEngine';
@@ -82,11 +82,15 @@ import {
 import PageHeader from "@/components/ui/PageHeader";
 import PageTutorial from "@/components/ui/PageTutorial";
 import { createClient } from "@/lib/supabase/client";
+import type {Database} from '@/lib/supabase/database.types';
 
 const supabase = createClient();
 
 type PageParams = { orgId: string };
-type AnyRow = Record<string, any>;
+type TimeEntryRow=Database['public']['Tables']['hr_time_activity_entries']['Row'];
+type EmployeeOverviewRow=Database['public']['Views']['hr_employee_overview']['Row'];
+type EditableTimeNumber='avv_hours'|'management_hours'|'production_hours'|'rework_hours'|'training_hours'|'intercontract_hours'|'purchase_cost'|'expense_cost';
+type TimeEditField=EditableTimeNumber|'comments'|'purchase_currency'|'expense_currency';
 type TabKey =
   | "entries"
   | "validations"
@@ -97,22 +101,7 @@ type TabKey =
 type DrawerMode = "view" | "edit";
 
 type Organization = { id: string; name?: string | null; slug?: string | null };
-type Employee = ResourcePerson & {
-  id: string;
-  full_name?: string | null;
-  employee_number?: string | null;
-  manager_employee_id?: string | null;
-  manager_name?: string | null;
-  department_name?: string | null;
-  department_free_text?: string | null;
-  job_name?: string | null;
-  job_free_text?: string | null;
-  loaded_hourly_cost?: number | null;
-  weekly_hours?: number | null;
-  weekly_pattern?: AnyRow | null;
-  weekly_work_pattern?: AnyRow | null;
-  holiday_calendar_id?: string | null;
-};
+type Employee = ResourcePerson & Partial<Pick<EmployeeOverviewRow,'full_name'|'employee_number'|'manager_name'|'department_name'|'department_free_text'|'loaded_hourly_cost'>>;
 type Project = {
   id?: string | null;
   code: string;
@@ -146,20 +135,16 @@ type Holiday = {
   is_working_day?: boolean | null;
   hours_override?: number | null;
 };
-type TimeEntry = AnyRow & {-readonly [Key in keyof CanonicalTimeActivity]:CanonicalTimeActivity[Key]} & {
-  cost_currency?:string|null;
-  purchase_currency?:string|null;
-  expense_currency?:string|null;
-  id: string;
-  organization_id: string;
-  employee_id: string;
-  activity_date: string;
-  project_number: string;
-  project_designation: string;
+type TimeEntry = Partial<Omit<TimeEntryRow,EditableTimeNumber>> & Partial<Record<EditableTimeNumber,number|string|null>> &
+  {-readonly [Key in keyof CanonicalTimeActivity]:CanonicalTimeActivity[Key]} & Pick<TimeEntryRow,'id'|'organization_id'> & {
   full_name: string;
   employee_number?: string | null;
-  loaded_hourly_rate?: number | null;
+  department_name?: string | null;
+  manager_name?: string | null;
   real_loaded_hourly_cost?: number | null;
+  absence_hours?:number|null;
+  is_availability_row?:boolean;
+  is_holiday?:boolean;
 };
 type TimeData = {
   selfEmployeeId:string|null;
@@ -200,6 +185,8 @@ type WeekLine = {
 };
 
 type ProjectSummary = TimeEntry & {
+  project_number:string;
+  project_designation:string;
   detailRows: TimeEntry[];
   resourcesCount: number|null;
   timeResourcesCount: number|null;
@@ -218,7 +205,7 @@ const emptyFilters: Filters = {
   currency:"all",valuation:"all",coverage:"all",
 };
 const emptyAssignmentContext={timeAssignmentId:'',timeAssignmentFrom:'',timeAssignmentTo:''};
-const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',timeAlert:'',timeAlertEntry:'',timeResourceSummary:'',...emptyAssignmentContext};
+const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',timeAlert:'',timeAlertEntry:'',timeResourceSummary:'',timeProjectDetail:'',...emptyAssignmentContext};
 const chartColors = {
   indigo: "#818cf8",
   emerald: "#6ee7b7",
@@ -260,14 +247,14 @@ function formatHours(value: unknown) {
   return Number.isFinite(number)?`${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(number)} h`:'Non renseigné';
 }
 const formatCurrency=formatResourceMoney;
-function fullName(employee?: Employee | AnyRow | null) {
+function fullName(employee?: Employee | null) {
   return (
     employee?.full_name ||
     employee?.employee_number ||
     "Ressource non renseignée"
   );
 }
-function department(employee?: Employee | AnyRow | null) {
+function department(employee?: Employee | null) {
   return (
     employee?.department_free_text ||
     employee?.department_name ||
@@ -329,21 +316,22 @@ function inRange(date: string, start: string, end: string) {
 }
 
 
-function getHours(row: AnyRow) {
-  return [
+const timeHourFields=[
     "avv_hours",
     "management_hours",
     "production_hours",
     "rework_hours",
     "training_hours",
     "intercontract_hours",
-  ].reduce((sum, key) => sum + Number(row[key] || 0), 0);
+  ] as const satisfies readonly EditableTimeNumber[];
+function getHours(row: TimeEntry) {
+  return timeHourFields.reduce((sum, key) => sum + Number(row[key] || 0), 0);
 }
-function getRate(row: AnyRow) {
+function getRate(row: TimeEntry) {
   const value = row.loaded_hourly_rate;
   return value!==null&&value!==undefined&&Number.isFinite(Number(value))&&Number(value)>=0?Number(value):NaN;
 }
-function rubricCost(row: AnyRow, costKey: string, hourKey: string) {
+function rubricCost(row: TimeEntry, costKey: keyof TimeEntryRow, hourKey: EditableTimeNumber) {
   if(Number(row[hourKey])===0)return 0;
   if(Number(row[hourKey]??0)>0&&!Number.isFinite(getRate(row)))return NaN;
   const stored = Number(row[costKey]);
@@ -357,10 +345,10 @@ function rubricCost(row: AnyRow, costKey: string, hourKey: string) {
   const rate = getRate(row);
   return Number.isFinite(rate) ? Number(row[hourKey] || 0) * rate : NaN;
 }
-function getCost(row: AnyRow) {
+function getCost(row: TimeEntry) {
   return resourceTimeMoney([row]).single?.amount??NaN;
 }
-function isArchived(row: AnyRow) {
+function isArchived(row: TimeEntry) {
   return Boolean(row.archived_at) || row.status === "archived";
 }
 function statusLabel(status?: string | null) {
@@ -382,7 +370,7 @@ function statusLabel(status?: string | null) {
 }
 
 async function resolveOrganization(slugOrId: string) {
-  const query = (supabase.from("organizations" as never) as any).select(
+  const query = supabase.from("organizations").select(
     "id, name, slug",
   );
   const result = isUuid(slugOrId)
@@ -393,7 +381,7 @@ async function resolveOrganization(slugOrId: string) {
       `Impossible d’identifier l’organisation : ${result.error.message}`,
     );
   if (!result.data?.id) throw new Error("Organisation introuvable.");
-  return result.data as Organization;
+  return result.data;
 }
 
 async function loadTimeData(slugOrId: string): Promise<TimeData> {
@@ -407,18 +395,18 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
     holidayResult,
     contractsResult,schedulesResult,calendarsResult,peopleResult,authResult,
   ] = await Promise.all([
-    (supabase.from("hr_employee_overview" as never) as any)
+    supabase.from("hr_employee_overview")
       .select("*")
       .eq("organization_id", organization.id)
       .limit(1000),
-    resourcePagedCollection<AnyRow>((from,to)=>supabase.from("hr_time_activity_entries")
+    resourcePagedCollection<TimeEntryRow>((from,to)=>supabase.from("hr_time_activity_entries")
       .select("*",{count:"exact"}).eq("organization_id",organization.id)
       .order("activity_date",{ascending:false}).order("id").range(from,to),row=>String(row.id??"")),
-    (supabase.from("project_projects" as never) as any)
+    supabase.from("project_projects")
       .select("id, code, name, status, start_date, end_date")
       .eq("organization_id", organization.id)
       .limit(1000),
-    (supabase.from("project_staffing_assignments" as never) as any)
+    supabase.from("project_staffing_assignments")
       .select(
         "id, employee_id, project_id, assignment_status, start_date, end_date",
       )
@@ -427,7 +415,7 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
       .limit(5000),
     supabase.rpc('p6one_hr_capacity_absences' as never,{p_organization_id:organization.id} as never)
       .limit(5000),
-    (supabase.from("hr_holidays" as never) as any)
+    supabase.from("hr_holidays")
       .select(
         "id, calendar_id, holiday_date, name, is_working_day, hours_override",
       )
@@ -458,12 +446,13 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
   const capacityReady=[holidaySource,contractSource,scheduleSource,calendarSource,peopleSource,absenceSource].every(source=>source.available);
   const notices=[employeeSource,projectSource,assignmentSource,holidaySource,contractSource,scheduleSource,calendarSource,peopleSource,...(missingAbsences?[]:[absenceSource])]
    .flatMap(source=>source.notice?[source.notice]:[]);
-  const employees=(employeeSource.rows as Employee[]).map(employee=>({...employee,...peopleSource.rows.find(person=>person.id===employee.id)}));
+  const employees:Employee[]=employeeSource.rows.flatMap(employee=>employee.id
+    ? [{...employee,id:employee.id,...peopleSource.rows.find(person=>person.id===employee.id)}] : []);
   const employeeMap = new Map(
     employees.map((employee) => [employee.id, employee]),
   );
-  const entries = entryRows.map((entry) => {
-    const employee = employeeMap.get(entry.employee_id);
+  const entries = entryRows.map((entry):TimeEntry => {
+    const employee = entry.employee_id===null?undefined:employeeMap.get(entry.employee_id);
     const linkedProject=entry.canonical_project_id?projectSource.rows.find(p=>p.id===entry.canonical_project_id):undefined;
     return {
       ...entry,
@@ -476,7 +465,7 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
       real_loaded_hourly_cost: employee?.loaded_hourly_cost ?? null,
       // Historical actuals must not inherit today's resource cost retroactively.
       loaded_hourly_rate: entry.loaded_hourly_rate ?? null,
-    } as unknown as TimeEntry;
+    };
   });
   return {
     moneyContext:unconfiguredMoneyContext(organization.id),
@@ -528,7 +517,7 @@ function buildSummaries(
         timeResourcesCount: entry.employee_id?1:null,
         firstDate: entry.activity_date,
         lastDate: entry.activity_date,
-        assignedEmployeeIds: [entry.employee_id],
+        assignedEmployeeIds: entry.employee_id?[entry.employee_id]:[],
       });
       return;
     }
@@ -658,7 +647,7 @@ function availabilityRows(summary: ProjectSummary, data: TimeData) {
         is_holiday: Boolean(holiday),
         status: "availability",
         total_hours:null,validation_manager_status:null,manager_validated_at:null,
-      } as TimeEntry);
+      });
     });
   });
   return rows;
@@ -919,7 +908,7 @@ function ProjectCard({
 
 function ProjectsTable({summaries,onView,onEdit,onArchive,onRestore}:{summaries:ProjectSummary[];onView:(summary:ProjectSummary)=>void;onEdit?:(summary:ProjectSummary)=>void;onArchive?:(summary:ProjectSummary)=>void;onRestore?:(summary:ProjectSummary)=>void}){
  const money=useTimeMoney();
- const rows=summaries.map(summary=>({...summary,status:summary.status??null,totals:projectTotals(summary),valuation:valueTimeScope(summary.detailRows,money)}));
+ const rows=summaries.map(summary=>({...summary,totals:projectTotals(summary),valuation:valueTimeScope(summary.detailRows,money)}));
  return <ResourceDataTable label="Pointages consolidés par projet" rows={rows} contextKey="rh-time-projects" onSelect={onView} minWidthClassName="min-w-[1250px]" columns={[
  {key:'project',label:'Projet',value:row=>row.project_designation,filter:{kind:'text'}},
  {key:'code',label:'Code',value:row=>row.project_number,filter:{kind:'text'}},
@@ -949,16 +938,20 @@ function ProjectDrawer({
   summary,
   data,
   mode,
+  projectHref,
   onClose,
   onSaved,
 }: {
   summary: ProjectSummary;
   data: TimeData;
   mode: DrawerMode;
+  projectHref?:string|null;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const capabilities=useResourceCapabilities();
+  const english=useP6SelectorLanguage()==='EN';
+  const locale=english?'en':'fr';
   const currencyListId=useId();
   const [detailSearch,setDetailSearch]=useState("");
   const [year, setYear] = useState("all");
@@ -978,6 +971,8 @@ function ProjectDrawer({
   const closeDrawer=()=>{if(!saving)void canDiscard().then(allowed=>{if(allowed)onClose();});};
   const [rejectingRow, setRejectingRow] = useState<TimeEntry | null>(null);
   const [rejectionComment, setRejectionComment] = useState("");
+  const projectLink=mode==='view'&&projectHref&&!rejectingRow&&validatingId===null
+   ? <Link className={goldenSecondaryButtonClassName} href={projectHref} prefetch={false}>{english?'Open source project':'Ouvrir le projet source'}</Link> : null;
   const availability = availabilityRows(summary, data);
   const rows = [
     ...summary.detailRows.map((row) => draftRows[row.id] || row),
@@ -1092,7 +1087,7 @@ function ProjectDrawer({
       cost: 0,
     },
   );
-  function update(id: string, field: string, value: string) {
+  function update(id: string, field: TimeEditField, value: string) {
     setDraftRows((current) => ({
       ...current,
       [id]: { ...current[id], [field]: value },
@@ -1173,7 +1168,7 @@ function ProjectDrawer({
       setSaving(false);
     }
   }
-  const numberInput = (row: TimeEntry, field: string, disabled = false) =>
+  const numberInput = (row: TimeEntry, field: EditableTimeNumber, disabled = false) =>
     mode === "edit" && capabilities.canWrite && !row.is_availability_row && !['approved','manager_approved','hr_approved'].includes(row.validation_manager_status??row.status??'') ? (
       <input
         type="number"
@@ -1187,32 +1182,32 @@ function ProjectDrawer({
       formatHours(row[field])
     );
   return (
-    <P6Drawer title={(mode==='edit'?'Modifier les pointages':'Détail des pointages')+' · '+summary.project_number} subtitle={summary.project_designation} onClose={closeDrawer} size="xl" expandable>
+    <P6Drawer title={(mode==='edit'?(english?'Edit time entries':'Modifier les pointages'):(english?'Time entry details':'Détail des pointages'))+' · '+summary.project_number} subtitle={summary.project_designation} onClose={closeDrawer} actions={projectLink} size="xl" expandable>
         {discardConfirmation}
         <div className="space-y-5 p-5"><datalist id={currencyListId}>{p6CurrencyOptions('').map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</datalist>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <HrInfo
-              label="N° projet"
+              label={english?'Project code':'N° projet'}
               value={summary.project_number}
               accent="indigo"
             />
             <HrInfo
-              label="Désignation"
+              label={english?'Name':'Désignation'}
               value={summary.project_designation}
               accent="sky"
             />
             <HrInfo
-              label="Début"
-              value={formatDate(summary.project_start_date)}
+              label={english?'Start':'Début'}
+              value={formatP6Date(summary.project_start_date,{locale})}
               accent="emerald"
             />
             <HrInfo
-              label="Fin"
-              value={formatDate(summary.project_end_date)}
+              label={english?'End':'Fin'}
+              value={formatP6Date(summary.project_end_date,{locale})}
               accent="amber"
             />
             <HrInfo
-              label="Statut"
+              label={english?'Status':'Statut'}
               value={statusLabel(summary.projectStatus)}
               accent="rose"
             />
@@ -2001,7 +1996,7 @@ return <><ResourceDataTable label="Validations indépendantes des pointages" row
 
 function aggregateByMonth(entries: TimeEntry[],money:MoneyValuationContext) {
   const buckets=new Map<string,TimeEntry[]>();
-  const map = new Map<string, AnyRow>();
+  const map = new Map<string,{key:string;month:string;avv:number;management:number;production:number;rework:number;training:number;ic:number;purchase:number;expense:number}>();
   entries
     .filter((entry) => !isArchived(entry))
     .forEach((entry) => {
@@ -2547,11 +2542,11 @@ type ResourceProjectSummary = {
   sourceEntries:TimeEntry[];
   moneyParts:ResourceMoneyPart[];purchaseParts:ResourceMoneyPart[];expenseParts:ResourceMoneyPart[];
   key: string;
-  employee_id: string;
+  employee_id: string|null;
   employee_number?: string | null;
   full_name: string;
-  project_number: string;
-  project_designation: string;
+  project_number: TimeEntry['project_number'];
+  project_designation: TimeEntry['project_designation'];
   avv: number;
   management: number;
   production: number;
@@ -2607,7 +2602,7 @@ function buildResourceProjectSummaries(entries: TimeEntry[]) {
   return Array.from(grouped.values()).sort(
     (a, b) =>
       a.full_name.localeCompare(b.full_name, "fr") ||
-      a.project_number.localeCompare(b.project_number, "fr"),
+      (a.project_number??'').localeCompare(b.project_number??'', "fr"),
   );
 }
 
@@ -2679,17 +2674,17 @@ function TimeSummariesPanel({ entries,selectedResourceId,onSelectedResourceIdCha
       current.rows.push(row);
       map.set(row.employee_id, current);
       return map;
-    }, new Map<string, { employee_id: string; full_name: string; employee_number?: string | null; rows: ResourceProjectSummary[] }>())
+    }, new Map<string|null, { employee_id: string|null; full_name: string; employee_number?: string | null; rows: ResourceProjectSummary[] }>())
       .values(),
   );
-const consolidated=resources.map(resource=>({...resource,id:resource.employee_id,totalHours:resource.rows.reduce((sum,row)=>sum+row.totalHours,0),money:resourceMoneySummary(resource.rows.flatMap(row=>row.moneyParts)),sourceEntries:resource.rows.flatMap(row=>row.sourceEntries)}));
+const consolidated=resources.map(resource=>({...resource,id:resource.employee_id??undefined,totalHours:resource.rows.reduce((sum,row)=>sum+row.totalHours,0),money:resourceMoneySummary(resource.rows.flatMap(row=>row.moneyParts)),sourceEntries:resource.rows.flatMap(row=>row.sourceEntries)}));
  const current=consolidated.find(resource=>resource.id===selectedResourceId);
- return <><ResourceDataTable label="Synthèse Temps par ressource" rows={consolidated} contextKey="rh-time-resource-summary" onSelect={row=>onSelectedResourceIdChange(row.id)} columns={[
+ return <><ResourceDataTable label="Synthèse Temps par ressource" rows={consolidated} contextKey="rh-time-resource-summary" onSelect={row=>{if(row.id)onSelectedResourceIdChange(row.id);}} columns={[
  {key:'resource',label:'Ressource',value:row=>row.full_name,filter:{kind:'text'}},{key:'number',label:'Matricule',value:row=>row.employee_number},
  {key:'projects',label:'Projets / activités',value:row=>row.rows.length,filter:{kind:'number'}},{key:'hours',label:'Heures saisies',value:row=>row.totalHours,render:row=>formatHours(row.totalHours),filter:{kind:'number'}},
  {key:'cost',label:'Coût valorisé'+(money.reporting_currency?' ('+money.reporting_currency+')':''),value:row=>timeMoneyNumeric(valueTimeScope(row.sourceEntries,money).total_amount),render:row=><TimeMoneyValue entries={row.sourceEntries}/>,filter:{kind:'number'},cellClassName:'text-right tabular-nums',badge:false}
- ]} actions={row=><P6ActionMenu label={row.full_name} onView={()=>onSelectedResourceIdChange(row.id)}/>}
- renderCard={row=><article className="space-y-3 rounded-lg border p-4"><h3 className="text-sm font-semibold">{row.full_name}</h3><p className="text-xs">{row.employee_number||'Matricule non renseigné'} · {row.rows.length} projets / activités</p><dl className="grid grid-cols-2 gap-3 text-xs"><div><dt>Heures saisies</dt><dd className="mt-1 font-medium">{formatHours(row.totalHours)}</dd></div><div><dt>Coûts de référence</dt><dd className="mt-1 font-medium"><TimeMoneyValue entries={row.sourceEntries}/></dd></div></dl><P6Button onClick={()=>onSelectedResourceIdChange(row.id)}>Voir les projets et rubriques</P6Button></article>}
+ ]} actions={({id,full_name})=>id?<P6ActionMenu label={full_name} onView={()=>onSelectedResourceIdChange(id)}/>:null}
+ renderCard={row=><article className="space-y-3 rounded-lg border p-4"><h3 className="text-sm font-semibold">{row.full_name}</h3><p className="text-xs">{row.employee_number||'Matricule non renseigné'} · {row.rows.length} projets / activités</p><dl className="grid grid-cols-2 gap-3 text-xs"><div><dt>Heures saisies</dt><dd className="mt-1 font-medium">{formatHours(row.totalHours)}</dd></div><div><dt>Coûts de référence</dt><dd className="mt-1 font-medium"><TimeMoneyValue entries={row.sourceEntries}/></dd></div></dl>{row.id&&<P6Button onClick={()=>{if(row.id)onSelectedResourceIdChange(row.id);}}>Voir les projets et rubriques</P6Button>}</article>}
  legend="Consolidation des saisies par identifiants canoniques. Les rubriques et chaque projet restent accessibles dans le détail ; le réel approuvé est une mesure distincte."
  />
  {current&&<P6Drawer title={'Temps · '+current.full_name} subtitle={current.employee_number??'Ressource canonique'} onClose={()=>onSelectedResourceIdChange('')} size="xl" expandable><ResourceDataTable<ResourceProjectSummary & {id:string}> label="Projets et rubriques de la ressource" rows={current.rows.map(row=>({...row,id:row.key}))} columns={resourceSummaryExportColumns.map(column=>({...column,value:row=>{if(['purchase','expense','total_cost'].includes(column.key))return timeMoneyNumeric(valueTimeScope(row.sourceEntries,money,column.key==='purchase'?'purchase':column.key==='expense'?'expense':'total').total_amount);const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:'rh_temps_ressource_projet'}} contextKey="rh-time-resource-projects"/></P6Drawer>}
@@ -2828,13 +2823,14 @@ export default function HrTimeActivitiesPage({
   const capabilities=useResourceCapabilities();
   const english=useP6SelectorLanguage()==='EN';
   const { orgId } = use(params);
-  const {active,allowedModules}=useP6Tenant();
+  const {active,allowedModules,loading:tenantLoading,error:tenantError}=useP6Tenant();
+  const projectDetailValues=useSearchParams().getAll('timeProjectDetail');
   const queryClient = useQueryClient();
   const [workspace,setWorkspace]=useWorkspaceQuery(timeWorkspaceDefaults);
   const filters:Filters=workspace;
   const setFilters=(next:Filters)=>setWorkspace({...next,...(next.resource!==filters.resource||next.project!==filters.project||next.period!==filters.period?emptyAssignmentContext:{})});
   const activeTab=(['entries','validations','graphs','alerts','summaries'].includes(workspace.tab)?workspace.tab:'entries') as TabKey;
-  const setActiveTab=(tab:TabKey)=>setWorkspace({tab,timeAlert:'',timeAlertEntry:''});
+  const setActiveTab=(tab:TabKey)=>setWorkspace({tab,timeAlert:'',timeAlertEntry:'',timeProjectDetail:''});
   const selectedAlert=activeTab==='alerts'?timeAlertKind(workspace.timeAlert):null;
   const closeTimeAlert=()=>setWorkspace({timeAlert:'',timeAlertEntry:''});
 
@@ -2905,6 +2901,9 @@ export default function HrTimeActivitiesPage({
   const canOpenWeek=capabilities.canWrite&&data.weeklyAvailable;
   const entries = filterEntries(data.entries, filters,reporting).filter(row=>!assignmentRequested||Boolean(assignmentContext&&row.activity_date>=assignmentContext.from&&row.activity_date<=assignmentContext.to));
   const summaries = buildSummaries(entries, data.projects, data.assignmentsAvailable?data.assignments:null);
+  const projectDetailRequested=activeTab==='entries'&&projectDetailValues.length>0;
+  const selectedTimeProject=projectDetailRequested&&capabilities.canRead?readTimeProjectDetail(summaries,projectDetailValues):null;
+  const closeTimeProject=()=>setWorkspace({timeProjectDetail:''});
   const valuation=valueTimeScope(entries,reporting);
   const detailColumns:ExportColumn<TimeEntry>[]=[...exportColumns,
    {key:'reporting_cost',label:'Coût valorisé'+(valuation.currency?' ('+valuation.currency+')':''),value:row=>timeMoneyNumeric(valueTimeScope([row],reporting).total_amount)},
@@ -2914,7 +2913,10 @@ export default function HrTimeActivitiesPage({
   ];
   const alertEntries=selectedAlert?resourceTimeAlerts(entries,getHours,getRate).rows[selectedAlert]:null;
   const selectedAlertEntry=alertEntries?.find(row=>row.id===workspace.timeAlertEntry)??null;
-  const alertProjectHref=selectedAlertEntry&&capabilities.canRead&&active?.id===data.organization.id&&(orgId===active.id||orgId===active.slug)&&allowedModules.includes('projects')
+  const canOpenProjectSource=!tenantLoading&&!tenantError&&capabilities.canRead&&active?.id===data.organization.id&&(orgId===active.id||orgId===active.slug)&&allowedModules.includes('projects');
+  const timeProjectHref=selectedTimeProject&&canOpenProjectSource
+    ?resourceTimeProjectSourceHref(orgId,data.organization.id,selectedTimeProject,data.projects):null;
+  const alertProjectHref=selectedAlertEntry&&canOpenProjectSource
     ?resourceTimeProjectSourceHref(orgId,data.organization.id,selectedAlertEntry,data.projects):null;
   const clearTimeAlertEntry=()=>setWorkspace({timeAlertEntry:''});
   const timePeople=resourceTimeProjectPopulation(entries,[],null).enteredCount;
@@ -3056,7 +3058,9 @@ export default function HrTimeActivitiesPage({
       )}
 
       <p className="text-xs text-slate-600 dark:text-slate-300">{summaries.length} projet(s) ou activité(s) · {timePeople??'Non renseigné'} ressource(s) ayant pointé.</p>
-      {activeTab === "entries" && <ProjectsTable summaries={summaries} onView={summary=>setDrawer({summary,mode:'view'})} onEdit={viewCapabilities.canWrite?summary=>setDrawer({summary,mode:'edit'}):undefined} onArchive={viewCapabilities.canWrite&&filters.status!=='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'archived'}):undefined} onRestore={viewCapabilities.canWrite&&filters.status==='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'restore'}):undefined}/>}
+      {activeTab === "entries" && <ProjectsTable summaries={summaries} onView={summary=>setWorkspace({timeProjectDetail:summary.id})} onEdit={viewCapabilities.canWrite?summary=>{closeTimeProject();setDrawer({summary,mode:'edit'});}:undefined} onArchive={viewCapabilities.canWrite&&filters.status!=='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'archived'}):undefined} onRestore={viewCapabilities.canWrite&&filters.status==='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'restore'}):undefined}/>}
+      {!drawer&&selectedTimeProject&&<ProjectDrawer key={selectedTimeProject.id} summary={selectedTimeProject} data={data} mode="view" projectHref={timeProjectHref} onClose={closeTimeProject} onSaved={refresh}/>}
+      {!drawer&&projectDetailRequested&&!selectedTimeProject&&<P6EmptyState title={english?'Time entry group unavailable':'Groupe de pointages indisponible'} description={english?'This group could not be found in the current time register scope.':'Ce groupe est introuvable dans le périmètre actuel des pointages.'} action={<P6Button onClick={closeTimeProject}>{english?'Back to the time register':'Revenir au registre des pointages'}</P6Button>}/>}
       {activeTab === "validations" && (
         <ValidationsPanel
           summaries={summaries}

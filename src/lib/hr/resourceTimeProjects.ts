@@ -3,6 +3,13 @@ export type ResourceTimeAssignment = Readonly<{employee_id:string;project_id:str
 
 const projectIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+/** A URL selection identifies one group already present in the filtered Time register. */
+export function readTimeProjectDetail<T extends {id:string}>(summaries:readonly T[],values:readonly string[]) {
+ if(values.length!==1||!values[0].startsWith('summary-'))return null;
+ const matches=summaries.filter(summary=>summary.id===values[0]);
+ return matches.length===1?matches[0]:null;
+}
+
 /** Resolve the exact project from the same RLS-visible catalogue as the Time register. */
 export function resourceTimeProjectSourceHref(orgId:string,organizationId:string,entry:{organization_id:string;canonical_project_id?:string|null},projects:readonly ResourceTimeProject[]){
  const projectId=entry.canonical_project_id;
