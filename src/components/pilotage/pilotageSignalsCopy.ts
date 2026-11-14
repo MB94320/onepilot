@@ -2,12 +2,13 @@ import type {SignalState} from '@/lib/pilotage/executiveSignals';
 
 const fr = {
   title: 'Signaux opérationnels',
-  subtitle: 'Commerce couvre l’organisation. Jalons, Staffing et Qualité suivent le périmètre Projet sélectionné. Ces signaux décrivent la situation actuelle, indépendamment du filtre d’exercice.',
+  subtitle: 'Commerce et GED couvrent l’organisation. Jalons, Staffing et Qualité suivent le périmètre Projet sélectionné. Ces signaux décrivent la situation actuelle, indépendamment du filtre d’exercice.',
   commerce: 'Pipeline pondéré EUR', commerceDetail: 'Somme des montants EUR des opportunités ouvertes, pondérés par leur probabilité.',
   staffing: 'Couverture des besoins Staffing', staffingDetail: 'Heures affectées / heures demandées pour les projets comparables.',
   milestones: 'Jalons Projet en retard', milestonesDetail: 'Jalons actifs dont la date prévisionnelle, ou à défaut planifiée, est passée.',
+  documents: 'Documents en revue', documentsDetail: 'Fiches GED déclarées en revue ou en attente dans le catalogue accessible de l’organisation.',
   quality: 'Actions Qualité en retard', qualityDetail: 'Actions ouvertes dont l’échéance effective est passée.',
-  commerceLink: 'Ouvrir les prévisions Commerce', staffingLink: 'Ouvrir les besoins Staffing', milestonesLink:'Ouvrir la timeline Projet', qualityLink: 'Ouvrir les actions Qualité',
+  commerceLink: 'Ouvrir les prévisions Commerce', staffingLink: 'Ouvrir les besoins Staffing', milestonesLink:'Ouvrir la timeline Projet', documentsLink:'Ouvrir la file de revue GED', qualityLink: 'Ouvrir les actions Qualité',
   milestoneEvidence: {title:'Jalons Projet à traiter',confirmed:'Retards confirmés',unqualified:'Jalons actifs non qualifiables',
     shown:'Fiches affichées',due:'Échéance effective',source:'Registre canonique des jalons Projet',
     recommendation:'Ouvrez le jalon pour vérifier sa date prévisionnelle et la prochaine décision de pilotage.'},
@@ -82,12 +83,13 @@ const fr = {
 };
 const en: typeof fr = {
   title: 'Operational signals',
-  subtitle: 'Sales covers the organisation. Milestones, Staffing and Quality follow the selected Project scope. These signals reflect the current position independently of the year filter.',
+  subtitle: 'Sales and Documents cover the organisation. Milestones, Staffing and Quality follow the selected Project scope. These signals reflect the current position independently of the year filter.',
   commerce: 'Weighted EUR pipeline', commerceDetail: 'Sum of open EUR opportunities weighted by their probability.',
   staffing: 'Staffing demand coverage', staffingDetail: 'Assigned hours divided by requested hours for comparable projects.',
   milestones: 'Overdue Project milestones', milestonesDetail: 'Active milestones past their forecast date, or planned date when no forecast is recorded.',
+  documents: 'Documents under review', documentsDetail: 'Document records declared under review or pending in the organisation’s accessible catalogue.',
   quality: 'Overdue Quality actions', qualityDetail: 'Open actions past their effective due date.',
-  commerceLink: 'Open Sales forecasts', staffingLink: 'Open staffing needs', milestonesLink:'Open Project timeline', qualityLink: 'Open Quality actions',
+  commerceLink: 'Open Sales forecasts', staffingLink: 'Open staffing needs', milestonesLink:'Open Project timeline', documentsLink:'Open Documents review queue', qualityLink: 'Open Quality actions',
   milestoneEvidence: {title:'Project milestones to review',confirmed:'Confirmed overdue milestones',unqualified:'Active milestones that cannot be qualified',
     shown:'Records shown',due:'Effective due date',source:'Canonical Project milestone register',
     recommendation:'Open the milestone to verify its forecast date and the next management decision.'},

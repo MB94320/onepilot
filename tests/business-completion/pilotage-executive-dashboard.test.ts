@@ -122,6 +122,8 @@ test('Executive route authorizes the tenant and each source before reading scope
   assert.match(route, /!canReadCommerce \? Promise\.resolve\(executiveSignal\('denied'\)\)/);
   assert.match(route, /!canReadStaffing \? Promise\.resolve\(executiveSignal\('denied'\)\)/);
   assert.match(route, /!canReadProjects \? Promise\.resolve\(executiveMilestoneSourceSignal\(\{state:'denied'\}/);
+  assert.match(route, /documentReadAuthority\(orgId, async \(\) => context\)/);
+  assert.match(route, /\.eq\('organization_id', organizationId\)\.is\('archived_at', null\)\.in\('status', documentReviewStatuses\)/);
   assert.match(route, /!canReadQuality \? Promise\.resolve\(executiveSignal\('denied'\)\)/);
   assert.match(route, /\.in\('objective_id', group\.map\(objective => objective\.id\)\)/);
   assert.match(route, /\.eq\('project_id', scope\.projectId\)/);

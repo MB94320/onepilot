@@ -6,9 +6,13 @@ import {pilotageReadAuthority} from '@/lib/pilotage/authorization';
 import {executiveDashboard, readExecutiveScope, type ExecutivePeriod, type ExecutiveProject, type ExecutiveRead} from '@/lib/pilotage/executiveDashboard';
 import {resourcePagedCollection, type ResourcePage} from '@/lib/hr/resourcePagedCollection';
 import {readAuthorizedCommerceReporting} from '@/lib/business/commerceReportingRead';
+import {documentReadAuthority} from '@/lib/business/documentExportAuthority';
+import {documentReviewProjection, documentReviewStatuses} from '@/lib/business/documentReferences';
 import type {CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
-import {executiveCommerceSignal, executiveMilestoneSourceSignal, executiveObjectives, executiveQualityWithEvidence, executiveSignal, executiveStaffingSignal, type ExecutiveMilestone, type ExecutiveObjective, type ExecutiveObjectiveMeasurement} from '@/lib/pilotage/executiveSignals';
+import {executiveCommerceSignal, executiveDocumentReviewSourceSignal, executiveMilestoneSourceSignal, executiveObjectives, executiveQualityWithEvidence, executiveSignal, executiveStaffingSignal, type ExecutiveMilestone, type ExecutiveObjective, type ExecutiveObjectiveMeasurement} from '@/lib/pilotage/executiveSignals';
 import {pilotageProjectSourceModules} from '@/lib/pilotage/projectScope';
+
+type ExecutiveDocumentReviewRow = {id:string} & Record<string, unknown>;
 
 async function readSource<Row extends {id: string}>(
   read: (from: number, to: number) => PromiseLike<ResourcePage<Row>>,
@@ -43,6 +47,7 @@ export default async function PilotagePage({params, searchParams}: {
   const canReadCommerce = context.allowedModules.includes('commerce');
   const canReadStaffing = canReadProjects && context.allowedModules.includes('resources');
   const canReadQuality = context.allowedModules.includes('quality');
+  const canReadDocuments = context.allowedModules.includes('documents');
   const today = new Date().toISOString().slice(0, 10);
   const commerceRead = !canReadCommerce ? Promise.resolve(executiveSignal('denied'))
     : !scope.valid || scope.projectId ? Promise.resolve(executiveSignal('notApplicable'))
@@ -98,6 +103,18 @@ export default async function PilotagePage({params, searchParams}: {
       const visibleIds = new Set(projects.rows.filter(project => !scope.projectId || project.id === scope.projectId).map(project => project.id));
       return executiveMilestoneSourceSignal({state:'complete', rows:result.rows.filter(row => visibleIds.has(row.project_id))}, today);
     });
+  const documentReviewRead = !canReadDocuments ? Promise.resolve(executiveDocumentReviewSourceSignal({state:'denied'}))
+    : documentReadAuthority(orgId, async () => context).then(async ({organizationId}) => {
+      const result = await readSource<ExecutiveDocumentReviewRow>((from, to) => db.from('platform_document_catalog')
+        .select('id,organization_id,code,title,status,archived_at,owner_name', {count:'exact'})
+        .eq('organization_id', organizationId).is('archived_at', null).in('status', documentReviewStatuses)
+        .order('code').order('id').range(from, to) as unknown as PromiseLike<ResourcePage<ExecutiveDocumentReviewRow>>);
+      if (result.state !== 'complete') return executiveDocumentReviewSourceSignal(result);
+      const rows = documentReviewProjection(result.rows, organizationId);
+      return executiveDocumentReviewSourceSignal({state:'complete', rows, unqualifiedCount:result.rows.length - rows.length});
+    }).catch(error => executiveDocumentReviewSourceSignal({
+      state:error instanceof Error && error.message === 'DOCUMENT_READ_DENIED' ? 'denied' : 'unavailable',
+    }));
   const qualityRead = !canReadQuality ? Promise.resolve(executiveSignal('denied'))
     : !canReadScope ? Promise.resolve(executiveSignal('notApplicable'))
     : readSource((from, to) => {
@@ -137,12 +154,12 @@ export default async function PilotagePage({params, searchParams}: {
     }
     return {state: 'complete', rows};
   });
-  const [periods, commerce, staffing, milestones, quality, objectives, measurements] = await Promise.all([
-    periodsRead, commerceRead, staffingRead, milestoneRead, qualityRead, objectivesRead, measurementsRead,
+  const [periods, commerce, staffing, milestones, documents, quality, objectives, measurements] = await Promise.all([
+    periodsRead, commerceRead, staffingRead, milestoneRead, documentReviewRead, qualityRead, objectivesRead, measurementsRead,
   ]);
   return <PilotageExecutiveDashboard orgId={tenant.slug || tenant.id} organization={tenant.name} scope={scope}
     projects={projects} financeState={periods.state} canReadFinance={canReadFinance && canReadProjects}
-    signals={{commerce, staffing, milestones, quality}} objectives={{
+    signals={{commerce, staffing, milestones, documents, quality}} objectives={{
       state: objectives.state, measurementState: measurements.state,
       rows: objectives.state === 'complete' ? executiveObjectives(objectives.rows, measurements.rows ?? null, scope.projectId, scope.year, today) : [],
     }}

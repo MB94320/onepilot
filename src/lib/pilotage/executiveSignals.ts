@@ -1,6 +1,7 @@
 import {dateDay} from '../business/calendar.ts';
 import {commercialForecast} from '../business/commercialForecast.ts';
 import {commercialOutcome, type CommercialOpportunityMetric} from '../business/commerceMetrics.ts';
+import type {DocumentReviewEntry} from '../business/documentReferences.ts';
 import {qualityActionDueDate, qualityActionIsOpen} from '../business/qualityRecords.ts';
 import {resourceStaffingDemandCoverage} from '../hr/resourceStaffing.ts';
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
@@ -22,6 +23,7 @@ export type ExecutiveSignals = {
   commerce: ExecutiveSignal;
   staffing: ExecutiveSignal;
   milestones: ExecutiveSignal & {evidence?: ExecutiveMilestoneEvidence};
+  documents: ExecutiveSignal;
   quality: ExecutiveSignal & {evidence?: ExecutiveQualityEvidence};
 };
 export type ExecutiveObjective = {
@@ -111,6 +113,23 @@ export function executiveMilestoneHref(orgId: string, milestone: Pick<ExecutiveM
   if (!orgId || !id || !projectId) return null;
   const search = new URLSearchParams({view:'planning', planningMilestone:id});
   return '/' + encodeURIComponent(orgId) + '/projects/' + projectId + '?' + search;
+}
+
+export function executiveDocumentReviewSignal(rows: readonly DocumentReviewEntry[], unqualifiedCount = 0) {
+  const ids = new Set<string>();
+  let incompatible = Number.isSafeInteger(unqualifiedCount) && unqualifiedCount >= 0 ? unqualifiedCount : 1;
+  for (const row of rows) {
+    const id = canonicalExecutiveId(row.id);
+    if (!id || ids.has(id) || !['review','pending'].includes(row.status)) incompatible += 1;
+    else ids.add(id);
+  }
+  return executiveSignal(incompatible > 0 ? 'partial' : 'complete', incompatible > 0 ? null : rows.length);
+}
+
+export function executiveDocumentReviewSourceSignal(
+  source: {state:'complete'; rows:readonly DocumentReviewEntry[]; unqualifiedCount?:number} | {state:'unavailable'|'denied'},
+) {
+  return source.state === 'complete' ? executiveDocumentReviewSignal(source.rows, source.unqualifiedCount) : executiveSignal(source.state);
 }
 
 function qualityActionDeadlines(rows: readonly Record<string, unknown>[], today: string) {

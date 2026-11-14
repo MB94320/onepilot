@@ -140,6 +140,8 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
       href: root + '/rh/charge?charge_view=needs' + projectQuery, link: signalsCopy.staffingLink, state: signals.staffing.state},
     {key: 'milestones', label: signalsCopy.milestones, description: signalsCopy.milestonesDetail, value: number(signals.milestones.value),
       href: selected ? root + '/projects/' + selected.id + '?view=planning' : root + '/projects/timeline', link: signalsCopy.milestonesLink, state: signals.milestones.state},
+    {key: 'documents', label: signalsCopy.documents, description: signalsCopy.documentsDetail, value: number(signals.documents.value),
+      href: root + '/documents?ged_view=review', link: signalsCopy.documentsLink, state: signals.documents.state},
     {key: 'quality', label: signalsCopy.quality, description: signalsCopy.qualityDetail, value: number(signals.quality.value),
       href: root + '/qualite/actions?view=pilotage' + projectQuery, link: signalsCopy.qualityLink, state: signals.quality.state},
   ];
