@@ -1,9 +1,11 @@
 "use client";
 
 import { use, useEffect, useRef, useState, type FormEvent } from "react";
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clock3, FileArchive, FileLock2, PencilLine, Search, ShieldCheck, Trash2 } from "lucide-react";
-import { GoldenBlock, GoldenFilterBlock, GoldenFormSection, goldenInputClassName } from "@/components/golden/GoldenPage";
+import { GoldenBlock, GoldenFilterBlock, GoldenFormSection, goldenInputClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import { GoldenTable, type GoldenColumn } from "@/components/golden/GoldenTable";
 import { P6Button, P6CardGrid, P6CoverageNotice, P6Drawer, P6EmptyState, P6EntityCard, P6KpiCard, P6KpiGrid, P6PageHeader, P6PageShell, P6PropertyGrid, P6SemanticBadge } from "@/components/p6/P6Primitives";
 import { P6FormFooter } from "@/components/p6/P6FormFooter";
@@ -14,7 +16,7 @@ import PageHelp from "@/components/ui/PageHelp";
 import { useAuth } from "@/lib/AuthContext";
 import { formatP6DateTime, formatP6Number } from "@/lib/p6-ui/formatters";
 import { useShellLanguage } from "@/lib/p6-ui/shellCopy";
-import { canSubmitPrivacyRequest, privacySubmissionRequestId, privacyRequestTypes, selectedPrivacyRequest, validPrivacyReason, type PrivacyRequestType } from "@/lib/profile/privacyRequest";
+import { canSubmitPrivacyRequest, privacyProfileReturnHref, privacySubmissionRequestId, privacyRequestTypes, selectedPrivacyRequest, validPrivacyReason, type PrivacyRequestType } from "@/lib/profile/privacyRequest";
 import { createClient } from "@/lib/supabase/client";
 import { getAccountPrivacyCopy } from "./accountPrivacyCopy";
 
@@ -27,6 +29,9 @@ type RetentionPolicy = { data_category: string; legal_basis: string; retention_m
 export default function AccountPrivacyPage({ params }: Readonly<{ params: Promise<{ orgId: string }> }>) {
   const { orgId } = use(params);
   const { rawUser, organization, memberships, isLoadingAuth } = useAuth();
+  const searchParams=useSearchParams();
+  const profileReturnHref=privacyProfileReturnHref(searchParams.getAll('privacyOrigin'));
+  const requestSelections=searchParams.getAll('privacyRequest');
   const language = useShellLanguage();
   const copy = getAccountPrivacyCopy(language);
   const locale = language === "EN" ? "en" : "fr";
@@ -76,7 +81,7 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   const date = (value: string | null) => formatP6DateTime(value, { locale, fallback: copy.unknown });
   const number = (value: number) => formatP6Number(value, { locale });
   const requests = query.data?.requests ?? [];
-  const selected=query.isSuccess?selectedPrivacyRequest(scope.privacyRequest,requests):null;
+  const selected=query.isSuccess&&requestSelections.length===1?selectedPrivacyRequest(scope.privacyRequest,requests):null;
   const closeRequest=()=>updateScope({privacyRequest:""});
   const policies = query.data?.policies;
   const queryText = search.trim().toLocaleLowerCase(locale);
@@ -138,7 +143,8 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
 
   return <P6PageShell composition={{
     navigation: <AccountSectionTabs orgId={orgId} beforeNavigate={canDiscard} />,
-    header: <P6PageHeader title={copy.title} description={copy.subtitle} helpAction={<PageHelp title={copy.title} content={copy.help} />} />,
+    header: <P6PageHeader title={copy.title} description={copy.subtitle} helpAction={<PageHelp title={copy.title} content={copy.help} />}
+      actions={profileReturnHref&&<Link prefetch={false} className={goldenSecondaryButtonClassName} href={profileReturnHref}>{copy.profile.back}</Link>} />,
     form: requestType ? <P6Drawer title={copy.types[requestType]} subtitle={copy.draft} initialFocus={reasonInput} onClose={clearDraft}>
       <form onSubmit={submit} aria-busy={pending} data-p6-form data-p6-form-dirty={Boolean(reason)} className="space-y-4">
         <GoldenFormSection title={copy.reason} description={copy.reasonHelp}>
@@ -177,7 +183,7 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
       <P6Button onClick={()=>void followReceipt()} loading={following} disabled={Boolean(requestType)}>{following?copy.followPending:copy.follow}</P6Button>
       {followFailure&&<p role="alert" className="text-sm text-amber-800 dark:text-amber-200">{copy.followUnavailable}</p>}
     </div>}
-    {scope.privacyRequest&&query.isSuccess&&!selected&&<P6CoverageNotice title={copy.requestUnavailable} tone="warning"
+    {requestSelections.length>0&&query.isSuccess&&!selected&&<P6CoverageNotice title={copy.requestUnavailable} tone="warning"
       action={<P6Button onClick={closeRequest}>{copy.backToHistory}</P6Button>}>{copy.requestUnavailableDetail}</P6CoverageNotice>}
     {selected&&!requestType&&<P6Drawer title={copy.detail} subtitle={requestLabel(selected.request_type)} onClose={closeRequest}>
       <P6PropertyGrid columns={2} items={[
@@ -192,7 +198,7 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
       </section>
       <P6Button onClick={closeRequest}>{copy.backToHistory}</P6Button>
     </P6Drawer>}
-    <GoldenBlock icon={FileLock2} title={copy.exercise} subtitle={copy.exerciseDetail} semantic="information">
+    <section id="privacy-rights" tabIndex={-1} aria-label={copy.exercise} className="scroll-mt-24"><GoldenBlock icon={FileLock2} title={copy.exercise} subtitle={copy.exerciseDetail} semantic="information">
       {!canSubmit && <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">{copy.membership}</p>}
       <div className="flex flex-wrap gap-2">{privacyRequestTypes.map(type => {
         const Icon = icons[type];
@@ -200,7 +206,7 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
           <Icon aria-hidden className="h-4 w-4" />{copy.types[type]}
         </P6Button>;
       })}</div>
-    </GoldenBlock>
+    </GoldenBlock></section>
     <GoldenBlock icon={Clock3} title={copy.history} semantic="operational">
       {isLoadingAuth || query.isLoading ? <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{copy.loading}</p>
         : !query.data || query.isError ? <P6EmptyState title={copy.unavailable} description={copy.unavailableDetail}

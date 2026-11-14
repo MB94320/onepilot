@@ -19,7 +19,24 @@ const privacyRequestIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Resolve a deep link only against the signed-in account's loaded history. */
 export function selectedPrivacyRequest<T extends {id:string}>(id:string,requests:readonly T[]):T|null {
   if(!privacyRequestIdPattern.test(id))return null;
-  return requests.find(request=>request.id===id.toLowerCase())??null;
+  const matches=requests.filter(request=>request.id===id.toLowerCase());
+  return matches.length===1?matches[0]:null;
+}
+
+export function profilePrivacyOrganizations<T extends {id:string}>(organizations:readonly T[],memberships:readonly MembershipBoundary[],now=Date.now()){
+ return organizations.filter(organization=>privacyRequestIdPattern.test(organization.id)&&canSubmitPrivacyRequest(organization.id,memberships,now));
+}
+
+export function organizationPrivacyFromProfileHref(organizationId:string,requestId?:string){
+ if(!privacyRequestIdPattern.test(organizationId))return null;
+ const query=new URLSearchParams({privacyOrigin:'profile'});
+ const hasRequest=Boolean(requestId&&privacyRequestIdPattern.test(requestId));
+ if(hasRequest&&requestId)query.set('privacyRequest',requestId.toLowerCase());
+ return `/${encodeURIComponent(organizationId)}/account/privacy?${query}${hasRequest?'':'#privacy-rights'}`;
+}
+
+export function privacyProfileReturnHref(origins:readonly string[]){
+ return origins.length===1&&origins[0]==='profile'?'/profile?profile_section=privacy':null;
 }
 
 export function privacySubmissionRequestId(data: unknown, requestType: PrivacyRequestType) {

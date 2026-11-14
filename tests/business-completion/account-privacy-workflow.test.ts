@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getAccountPrivacyCopy } from "../../src/components/profile/accountPrivacyCopy.ts";
-import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, privacySubmissionRequestId, privacyRequestTypes, selectedPrivacyRequest, validPrivacyReason } from "../../src/lib/profile/privacyRequest.ts";
+import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, organizationPrivacyFromProfileHref, privacyProfileReturnHref, privacySubmissionRequestId, privacyRequestTypes, profilePrivacyOrganizations, selectedPrivacyRequest, validPrivacyReason } from "../../src/lib/profile/privacyRequest.ts";
 import {mergeWorkspaceQuery,readWorkspaceQuery} from "../../src/lib/p6-ui/workspaceQuery.ts";
 
 test("privacy request availability is scoped to active membership in the current tenant", () => {
@@ -75,12 +75,13 @@ test("history details restore only a request present in the signed-in account hi
   assert.equal(selectedPrivacyRequest(readWorkspaceQuery(open,defaults).privacyRequest,[row]),row);
   assert.equal(selectedPrivacyRequest(row.id.toUpperCase(),[row]),row);
   assert.equal(selectedPrivacyRequest(row.id,[]),null);
+  assert.equal(selectedPrivacyRequest(row.id,[row,row]),null);
   assert.equal(selectedPrivacyRequest('malformed',[row]),null);
   const closed=new URLSearchParams(mergeWorkspaceQuery(open,defaults,{privacyRequest:''}));
   assert.equal(closed.get('privacyStatus'),'submitted');
   assert.equal(closed.has('privacyRequest'),false);
   const page=readFileSync('src/components/profile/AccountPrivacyPage.tsx','utf8');
-  assert.match(page,/query\.isSuccess\?selectedPrivacyRequest\(scope\.privacyRequest,requests\):null/);
+  assert.match(page,/query\.isSuccess&&requestSelections\.length===1\?selectedPrivacyRequest\(scope\.privacyRequest,requests\):null/);
   assert.match(page,/onSelect=\{row=>updateScope\(\{privacyRequest:row\.id\}\)\}/);
   assert.match(page,/selected\.reason\|\|copy\.unknown/);
 });
@@ -106,7 +107,32 @@ test('the Profile-wide history distinguishes read failures and restores the sele
  assert.match(history,/model\.unavailable\.includes\('Demandes de confidentialité'\)\?<P6CoverageNotice/);
  assert.match(history,/formatP6DateTime\(value,\{locale,fallback:copy\.unknown\}\)/);
  assert.match(history,/model\.organizations\.find\(row=>row\.id===selected\.organization_id\)/);
- assert.match(history,/organization\?\.status==='active'&&<Link[^\n]*account\/privacy\?privacyRequest=/);
+ assert.match(history,/organization\?\.status==='active'\?organizationPrivacyFromProfileHref\(organization\.id,selected\.id\)/);
  assert.match(getAccountPrivacyCopy('FR').profile.coverage,/50 demandes les plus récentes/);
  assert.match(getAccountPrivacyCopy('EN').profile.coverage,/50 most recent requests/);
+});
+
+test('a first privacy request can be prepared from Profile only in a loaded organization with an active membership',()=>{
+ const a={id:'a1111111-1111-4111-8111-111111111111',name:'A'};
+ const b={id:'b1111111-1111-4111-8111-111111111111',name:'B'};
+ const c={id:'c1111111-1111-4111-8111-111111111111',name:'C'};
+ const now=Date.parse('2026-11-14');
+ const active={status:'active',starts_at:'2026-11-01'};
+ assert.deepEqual(profilePrivacyOrganizations([a,b],[{...active,organization_id:a.id},{...active,organization_id:b.id,ends_at:'2026-11-14'},{...active,organization_id:c.id}],now),[a]);
+ assert.deepEqual(profilePrivacyOrganizations([a],[],now),[]);
+ assert.equal(organizationPrivacyFromProfileHref('../other'),null);
+ assert.equal(organizationPrivacyFromProfileHref(a.id),`/${a.id}/account/privacy?privacyOrigin=profile#privacy-rights`);
+ assert.equal(organizationPrivacyFromProfileHref(a.id,b.id),`/${a.id}/account/privacy?privacyOrigin=profile&privacyRequest=${b.id}`);
+ assert.equal(privacyProfileReturnHref(['profile']),'/profile?profile_section=privacy');
+ assert.equal(privacyProfileReturnHref(['profile','profile']),null);
+ assert.equal(privacyProfileReturnHref(['https://external.invalid']),null);
+ const profile=readFileSync('src/components/profile/ProfilePrivacyHistory.tsx','utf8');
+ const account=readFileSync('src/components/profile/AccountPrivacyPage.tsx','utf8');
+ assert.match(profile,/profilePrivacyOrganizations\(model\.organizations,memberships\)/);
+ assert.match(profile,/organizationPrivacyFromProfileHref\(tenant\.id\)/);
+ assert.match(account,/id="privacy-rights"/);
+ assert.match(account,/profileReturnHref&&<Link prefetch=\{false\}/);
+ assert.match(account,/useP6CanonicalDirtyGuard\(Boolean\(requestType && reason\), pending\)/);
+ assert.equal(getAccountPrivacyCopy('EN').profile.back,'Back to profile privacy');
+ assert.equal(getAccountPrivacyCopy('FR').profile.prepare,'Préparer une demande');
 });
