@@ -38,7 +38,7 @@ import {getFinanceBillingCopy} from '@/components/finance/financeBillingCopy';
 import {financeCashCopy,getFinanceCollectionsCopy} from '@/components/finance/financeCollectionsCopy';
 import {pilotageReportFinanceReturnHref} from '@/lib/pilotage/reportFinanceSources';
 import {pilotageProjectRegisterHref} from '@/lib/pilotage/projectScope';
-import {financeBillingCollectionsRecordHref,financeCollectionsBillingRecordHref,financeReceivableAlertHref} from '@/lib/finance/billingCollectionsNavigation';
+import {financeBillingCollectionsRecordHref,financeCollectionsBillingRecordHref,financeProjectCollectionsBillingReturnHref,financeProjectCollectionsFromBillingHref,financeReceivableAlertHref} from '@/lib/finance/billingCollectionsNavigation';
 import {financeValuationProjectHref} from '@/lib/finance/valuationProjectNavigation';
 import {financeValuationCopy} from '@/components/finance/financeValuationCopy';
 import {financeMeasuredDraftPatch,financeMeasuredDraftValue} from '@/lib/finance/financePeriodMeasuredPatch';
@@ -95,7 +95,7 @@ type ExpenseDraft = { id?: string; billable_to_client: boolean } & Record<
 >;
 const emptyProjects: FinanceProject[] = [];
 type Tab = "pilotage" | "analyses" | "alerts";
-const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_search:"",finance_alert:"",finance_status:"",finance_record:"",finance_cash_check:"",finance_report_origin:"",finance_report_project:""};
+const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_search:"",finance_alert:"",finance_status:"",finance_record:"",finance_cash_check:"",finance_report_origin:"",finance_report_project:"",finance_billing_period:"",finance_billing_filters:""};
 const collectionAlerts = ['outstanding','overdue','undated','followup','promise','reconcile'] as const;
 export type FinanceOperationsMode = FinanceAuthorityScope;
 type ExpenseLine = { editorKey: string; id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
@@ -113,11 +113,6 @@ const pct = (value: unknown) => value==null?"Non calculable": `${new Intl.Number
 const month = (value: unknown) => value ? new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" }).format(new Date(`${txt(value).slice(0, 10)}T12:00:00`)) : "—";
 const monthKey = (value: unknown) => txt(value).slice(0, 7);
 const newLine = (): ExpenseLine => ({ editorKey: crypto.randomUUID(), expense_date: new Date().toISOString().slice(0, 10), nature: "Repas", justification: "", supplier_name: "", project_id: "", amount_excluding_tax: "", vat_amount: "", amount_including_tax: "", receipt_status: "missing" });
-const financeProjectCollectionsHref = (orgId:string,projectId:string) => {
-  const query=new URLSearchParams({finance_view:"pilotage",finance_layout:"table",finance_project:projectId});
-  return `/${encodeURIComponent(orgId)}/finance/recouvrement?${query.toString()}`;
-};
-
 const config: Record<FinanceOperationsMode, { title: string; subtitle: string; singular: string }> = {
   overview: { title: "Vue financière", subtitle: "Synthèse consolidée, sans formulaire ni double saisie, de la production à l’encaissement.", singular: "période" },
   margins: { title: "Valorisation & marges", subtitle: "Production et coûts par période ; marge, PCA et production non facturée calculés.", singular: "valorisation" },
@@ -240,7 +235,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const requestedProject = readFinanceProjectScope(searchParams);
   const requestedInvoice = collectionMode||mode==='cash'||mode==='billing'||mode==='margins' ? readFinanceInvoiceScope(searchParams) : null;
   const projectFilter = requestedProject?.id ?? "";
-  const setProjectFilter = (finance_project:string) => setWorkspace({finance_project});
+  const setProjectFilter = (finance_project:string) => setWorkspace({finance_project,finance_billing_period:"",finance_billing_filters:""});
   const {active, allowedModules} = useP6Tenant();
   const yearFilter = /^\d{4}$/.test(workspace.finance_year) ? workspace.finance_year : "";
   const [localStatusFilter, setLocalStatusFilter] = useState("");
@@ -440,7 +435,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const monthly = financeSummary.months.map(row => ({...row, month: localizedRegister?collectionMonth(row.key+"-01"):month(row.key + "-01")}));
   const filtersActive = Boolean(search || requestedInvoice || projectFilter || yearFilter || statusFilter || Object.values(columnFilters).some((values) => values.length));
 
-  function resetFilters() { setLocalSearch(""); setLocalStatusFilter(""); setWorkspace({finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_report_origin:"",finance_report_project:""}); setColumnFilters({}); }
+  function resetFilters() { setLocalSearch(""); setLocalStatusFilter(""); setWorkspace({finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_report_origin:"",finance_report_project:"",finance_billing_period:"",finance_billing_filters:""}); setColumnFilters({}); }
   function editFinance(row?: FinancialPeriod) {
     if(!canWrite)return;
     const project = row ? projectMap.get(row.project_id) : focusedProject ?? projects[0];
@@ -638,6 +633,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const returnToProject = focusedProject && active?.id===organizationId && allowedModules.includes("projects")
     ? <Link className={goldenSecondaryButtonClassName} href={`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(focusedProject.id)}?view=finance`}>{localizedRegister?collectionsCopy.actions.returnProject:'Revenir au projet'}</Link>
     : null;
+  const billingReturnHref=collectionMode&&focusedProject&&activeFinanceScope
+    ? financeProjectCollectionsBillingReturnHref(orgId,searchParams,data?.periods??[])
+    : null;
   const selectedPilotageHref = collectionMode && selected?.kind === "period" && selected.project_id
     && active?.id === organizationId && allowedModules.includes("projects") && allowedModules.includes("pilotage")
     ? pilotageProjectRegisterHref(orgId, "reports", selected.project_id)
@@ -649,7 +647,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const selectedProjectCollectionsHref = mode === "billing" && selected?.kind === "period" && selected.project_id
     && !txt(selected.period.invoice_reference) && selected.period.outstanding !== null && selected.period.outstanding > 0
     && active?.id === organizationId && allowedModules.includes("finance")
-    ? financeProjectCollectionsHref(orgId,selected.project_id)
+    ? financeProjectCollectionsFromBillingHref(orgId,selected.project_id,selected.id,selected.period.period_start,searchParams)
     : null;
   const selectedInvoiceCollectionState=selected?.kind==='period'?financeInvoiceCollectionState(selected.period):null;
   const selectedInvoiceNeedsFollowUp=selected?.kind==='period'
@@ -745,7 +743,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     authorize:()=>authorizeArtifact("export"),
     copy:{allowed:activeFinanceScope&&exportAuthority.data?.canRead===true,authorize:()=>authorizeArtifact("read")},
   }}><P6PageShell composition={{
-    header: <P6PageHeader title={page.title} description={page.subtitle} context={focusedProject ? focusedProject.code : undefined} actions={returnToProject} primaryAction={createButton} helpAction={helpAction}/>,
+    header: <P6PageHeader title={page.title} description={page.subtitle} context={focusedProject ? focusedProject.code : undefined} actions={<>{returnToProject}{billingReturnHref&&<Link className={goldenSecondaryButtonClassName} href={billingReturnHref} prefetch={false}>{collectionsCopy.periodSource.returnBilling}</Link>}</>} primaryAction={createButton} helpAction={helpAction}/>,
 
     form: financeForm ? <ResourceFormShell title={isCash?(financeForm.id?cashCopy.edit:collectionsCopy.actions.newPeriod):collectionMode?(financeForm.id?collectionsCopy.form.editTitle:collectionsCopy.form.createTitle):isBilling?(financeForm.id?billingCopy.actions.edit:billingCopy.create):`${financeForm.id ? "Modifier" : "Créer"} ${basePage.singular}`}
       description={localizedRegister?(financeForm.id?collectionsCopy.form.editDescription:collectionsCopy.form.createDescription):financeForm.id?"Projet et mois de la ligne existante. Modifiez ses données financières ci-dessous.":"Choisissez un projet et un mois pour créer la période."} dirty={JSON.stringify(financeForm)!==formBaseline}
@@ -790,7 +788,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   }}>
     {requestedInvoice && <P6CoverageNotice title={collectionMode?collectionsCopy.invoiceScope.title:collectionsCopy.periodSource.title}
       tone={scopedSourceRows.length?'info':'warning'}
-      action={<P6Button onClick={() => setWorkspace({finance_period:"",finance_invoice:"",finance_record:"",finance_report_origin:"",finance_report_project:""})}>{collectionsCopy.invoiceScope.clear}</P6Button>}>
+      action={<P6Button onClick={() => setWorkspace({finance_period:"",finance_invoice:"",finance_record:"",finance_report_origin:"",finance_report_project:"",finance_billing_period:"",finance_billing_filters:""})}>{collectionsCopy.invoiceScope.clear}</P6Button>}>
       {!scopedSourceRows.length?collectionsCopy.periodSource.unavailable:collectionMode?collectionsCopy.invoiceScope.description:collectionsCopy.periodSource.description}
     </P6CoverageNotice>}
     {recordUnavailable&&<P6CoverageNotice title={collectionsCopy.recordUnavailable.title} tone="warning"

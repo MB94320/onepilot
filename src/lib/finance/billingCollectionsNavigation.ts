@@ -1,4 +1,4 @@
-import {financeInvoiceCollectionsHref,financePeriodSourceHref} from '../business/financePeriods.ts';
+import {financeInvoiceCollectionsHref,financePeriodSourceHref,readFinanceProjectScope,readFinanceRecordRequest} from '../business/financePeriods.ts';
 import {readFinanceReceivableAlert} from './receivableReconciliation.ts';
 
 const billingFilterParameter='finance_billing_filters';
@@ -53,4 +53,31 @@ export function financeCollectionsBillingRecordHref(
  const filters=filterContext?.getAll(billingFilterParameter)??[];
  if(filters.length===1&&filters[0].length<=4096)preserveBillingFilters(url.searchParams,new URLSearchParams(filters[0]));
  return `${url.pathname}?${url.searchParams.toString()}`;
+}
+
+/** Enter the project register when the source is a period without an invoice reference. */
+export function financeProjectCollectionsFromBillingHref(
+ organization:string,projectId:string,periodId:string,periodStart:string,filterContext:Pick<URLSearchParams,'getAll'>,
+):string|null{
+ const exact=financeBillingCollectionsRecordHref(organization,projectId,periodId,periodStart,filterContext);
+ if(!exact)return null;
+ const url=new URL(exact,'http://p6one.local');
+ url.searchParams.set('finance_billing_period',periodId.toLowerCase());
+ for(const key of ['finance_record','finance_period','finance_year'])url.searchParams.delete(key);
+ return url.pathname+'?'+url.searchParams;
+}
+
+export function financeProjectCollectionsBillingReturnHref(
+ organization:string,
+ search:Pick<URLSearchParams,'getAll'>,
+ rows:readonly {id:string;project_id:string;period_start:string}[],
+):string|null{
+ const project=readFinanceProjectScope(search)?.id;
+ const origin=readFinanceRecordRequest(new URLSearchParams(
+  search.getAll('finance_billing_period').map(value=>['finance_record',value]),
+ ))?.id;
+ if(!project||!origin)return null;
+ const matches=rows.filter(row=>row.id===origin&&row.project_id===project);
+ if(matches.length!==1)return null;
+ return financeCollectionsBillingRecordHref(organization,project,origin,matches[0].period_start,search);
 }

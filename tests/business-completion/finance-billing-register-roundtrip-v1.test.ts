@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {financeBillingCollectionsRecordHref,financeCollectionsBillingRecordHref} from '../../src/lib/finance/billingCollectionsNavigation.ts';
+import {financeBillingCollectionsRecordHref,financeCollectionsBillingRecordHref,financeProjectCollectionsBillingReturnHref,financeProjectCollectionsFromBillingHref} from '../../src/lib/finance/billingCollectionsNavigation.ts';
 import {readFinanceInvoiceScope,readFinanceRecordRequest} from '../../src/lib/business/financePeriods.ts';
 
 const project='11111111-1111-4111-8111-111111111111';
@@ -57,4 +57,24 @@ test('the active Finance drawer carries only the governed Billing context in bot
  const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
  assert.match(page,/financeBillingCollectionsRecordHref\(orgId, selected\.project_id, selected\.id, selected\.period\.period_start,searchParams\)/);
  assert.match(page,/financeCollectionsBillingRecordHref\(orgId,selected\.project_id,selected\.id,selected\.period\.period_start,searchParams\)/);
+});
+
+test('an unreferenced receivable opens the project register and returns only to its authorized source period',()=>{
+ const href=financeProjectCollectionsFromBillingHref('asteria',project,period,start,new URLSearchParams({finance_search:'Atlas'}));
+ const register=new URL(href!,'http://localhost');
+ assert.equal(register.pathname,'/asteria/finance/recouvrement');
+ assert.equal(register.searchParams.get('finance_project'),project);
+ assert.equal(readFinanceRecordRequest(register.searchParams),null);
+ assert.equal(readFinanceInvoiceScope(register.searchParams),null);
+ const row={id:period,project_id:project,period_start:start};
+ const back=new URL(financeProjectCollectionsBillingReturnHref('asteria',register.searchParams,[row])!,'http://localhost');
+ assert.equal(back.pathname,'/asteria/finance/facturation');
+ assert.equal(back.searchParams.get('finance_search'),'Atlas');
+ assert.equal(back.searchParams.get('finance_record'),period);
+ assert.equal(back.searchParams.has('finance_invoice'),false);
+ assert.equal(financeProjectCollectionsBillingReturnHref('asteria',register.searchParams,[]),null);
+ assert.equal(financeProjectCollectionsBillingReturnHref('asteria',register.searchParams,[{...row,project_id:period}]),null);
+ assert.equal(financeProjectCollectionsBillingReturnHref('asteria',register.searchParams,[row,row]),null);
+ register.searchParams.append('finance_billing_period',period);
+ assert.equal(financeProjectCollectionsBillingReturnHref('asteria',register.searchParams,[row]),null);
 });
