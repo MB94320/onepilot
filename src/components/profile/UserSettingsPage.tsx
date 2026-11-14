@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useId, useMemo, useState } from "react";
+import { use, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from "@tanstack/react-query";
@@ -24,7 +24,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { createClient } from "@/lib/supabase/client";
 import { useThemePreference } from "@/lib/useThemePreference";
 import {useShellLanguage} from '@/lib/p6-ui/shellCopy';
-import { notificationPreferencesReturnHref, readSettingsPreferences, settingsPreferencesChange, type SettingsPreferences } from "@/lib/profile/settingsPreferences";
+import { notificationPreferencesReturnHref, readSettingsPreferences, settingsPreferencesChange, settingsPreferencesMutationVerified, type SettingsPreferences, type SettingsPreferencesMutation } from "@/lib/profile/settingsPreferences";
 import {ownMfaOverviewKey,securityPresentation} from "@/lib/profile/settingsSecurity";
 import {loadMfaOverview,type MfaApi} from "@/lib/auth/mfaFlow";
 import {formatP6DateTime} from "@/lib/p6-ui/formatters";
@@ -34,18 +34,32 @@ type SettingsMode = "preferences" | "security";
 
 export default function UserSettingsPage({ params, mode }: Readonly<{ params: Promise<{ orgId: string }>; mode: SettingsMode }>) {
   const { orgId } = use(params);
+  const auth=useAuth();
+  return <UserSettingsWorkspace key={JSON.stringify([mode,orgId,auth.organization?.id,auth.rawUser?.id])} orgId={orgId} mode={mode} auth={auth}/>;
+}
+
+function UserSettingsWorkspace({orgId,mode,auth}:{orgId:string;mode:SettingsMode;auth:ReturnType<typeof useAuth>}){
   const router=useRouter();
   const searchParams=useSearchParams();
   const profileReturnHref=mode==='preferences'?notificationPreferencesReturnHref(searchParams.getAll('preferencesOrigin')):null;
   const shellLanguage=useShellLanguage(),copy=getUserSettingsCopy(shellLanguage),locale=userSettingsLocale(shellLanguage);
-  const { rawUser, refreshUser, organization, isLoadingAuth } = useAuth();
+  const { rawUser, refreshUser, organization, isLoadingAuth } = auth;
   const [theme, setTheme, themeMode] = useThemePreference();
   const metadata = rawUser?.user_metadata ?? {};
-  const saved = readSettingsPreferences(metadata, themeMode);
+  const loaded = readSettingsPreferences(metadata, themeMode);
+  const accountSnapshot=JSON.stringify([loaded.language,loaded.timezone,loaded.dateFormat,loaded.numberFormat,loaded.notificationsApp,loaded.notificationsEmail]);
+  const [confirmed,setConfirmed]=useState<{before:string;value:SettingsPreferences}|null>(null);
+  const saved=confirmed?.before===accountSnapshot?{...confirmed.value,theme:loaded.theme}:loaded;
   const [preferencesEdit, setPreferencesEdit] = useState<{ saved: SettingsPreferences; draft: SettingsPreferences } | null>(null);
-  const [preferenceResult, setPreferenceResult] = useState<"saved" | "savedWithoutLocalLanguage" | "failed" | "session" | null>(null);
+  const [preferenceResult, setPreferenceResult] = useState<"saved" | "savedWithoutLocalLanguage" | "savedWithoutLocalAppearance" | "failed" | "session" | null>(null);
   const preferenceFormId = useId();
   const [saving, setSaving] = useState(false);
+  const [readback,setReadback]=useState<'reading'|'unavailable'|null>(null);
+  const readbackTarget=useRef<SettingsPreferencesMutation|null>(null);
+  const readingPreferences=useRef(false);
+  const preferenceSave=useRef(false);
+  const mounted=useRef(false);
+  useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const [feedback, setFeedback] = useState("");
   const change = preferencesEdit && settingsPreferencesChange(preferencesEdit.saved, preferencesEdit.draft);
   const { canDiscard, confirmation } = useP6CanonicalDirtyGuard(mode === "preferences" && Boolean(change?.dirty), mode === "preferences" && saving);
@@ -141,11 +155,34 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
     setPreferencesEdit(null);
     router.push(profileReturnHref);
   };
+  async function reloadPreferences(){
+    const expected=readbackTarget.current;
+    if(!rawUser||!expected||readingPreferences.current)return;
+    const userId=rawUser.id;
+    readingPreferences.current=true;
+    setReadback('reading');
+    try{
+      const {data,error}=await supabase.auth.getUser();
+      if(!mounted.current)return;
+      if(error||data.user?.id!==userId||!settingsPreferencesMutationVerified(data.user.user_metadata,expected)){
+        setReadback('unavailable');
+      }else{
+        readbackTarget.current=null;
+        setReadback(null);
+      }
+    }catch{
+      if(mounted.current)setReadback('unavailable');
+    }finally{
+      readingPreferences.current=false;
+    }
+  }
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (saving || !rawUser || !preferencesEdit || !change?.dirty || !change.valid) return;
+    if (preferenceSave.current || readingPreferences.current || !rawUser || isLoadingAuth || !preferencesEdit || !change?.dirty || !change.valid) return;
+    preferenceSave.current=true;
     setSaving(true);
     setPreferenceResult(null);
+    let accountSaved=false;
     try {
       if (change.account) {
         const response = await fetch("/api/account/profile", {
@@ -153,16 +190,20 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
           headers: { "content-type": "application/json" },
           body: JSON.stringify(change.account),
         });
+        if(!mounted.current)return;
         if (response.status === 401) {
           setPreferenceResult("session");
           return;
         }
         const result: unknown = await response.json().catch(() => null);
-        if (!response.ok || !result || typeof result !== "object" || !("updated" in result) || result.updated !== true) {
+        if(!mounted.current)return;
+        if (!response.ok || !result || typeof result !== "object" || !("updated" in result) || result.updated !== true || !("verified" in result) || result.verified !== true) {
           setPreferenceResult("failed");
           return;
         }
-        await refreshUser();
+        accountSaved=true;
+        readbackTarget.current=change.account;
+        setConfirmed({before:accountSnapshot,value:{...preferencesEdit.draft,timezone:change.account.timezone}});
       }
       if (preferencesEdit.draft.theme !== preferencesEdit.saved.theme) setTheme(preferencesEdit.draft.theme);
       if (change.account?.language) {
@@ -174,15 +215,22 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
           setPreferencesEdit(null);
           return;
         }
-        document.documentElement.lang = nextLanguage.toLowerCase();
+        document.documentElement.setAttribute('lang',nextLanguage.toLowerCase());
         window.dispatchEvent(new CustomEvent(LANGUAGE_CHANGE_EVENT, { detail: nextLanguage }));
       }
       setPreferenceResult("saved");
       setPreferencesEdit(null);
     } catch {
-      setPreferenceResult("failed");
+      if(mounted.current){
+        setPreferenceResult(accountSaved?"savedWithoutLocalAppearance":"failed");
+        if(accountSaved)setPreferencesEdit(null);
+      }
     } finally {
-      setSaving(false);
+      preferenceSave.current=false;
+      if(mounted.current){
+        setSaving(false);
+        if(accountSaved)void reloadPreferences();
+      }
     }
   };
 
@@ -194,7 +242,7 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
     header: <P6PageHeader title={copy.preferences.title} description={copy.preferences.subtitle}
       helpAction={<PageHelp title={copy.preferences.title} content={preferencesHelp} />}
       actions={profileReturnHref&&<P6Button disabled={saving} onClick={()=>void returnToProfile()}>{copy.profilePreference.notifyBack}</P6Button>}
-      primaryAction={canView && !draft ? <P6Button variant="primary" onClick={editPreferences}><Pencil aria-hidden className="h-4 w-4" />{copy.common.edit}</P6Button> : undefined} />,
+      primaryAction={canView && !draft ? <P6Button variant="primary" disabled={readback==='reading'} onClick={editPreferences}><Pencil aria-hidden className="h-4 w-4" />{copy.common.edit}</P6Button> : undefined} />,
     form: canView && draft && change ? <GoldenBlock icon={Languages} title={copy.common.edit}>
       <form id={preferenceFormId} onSubmit={save} aria-busy={saving} data-p6-form data-p6-form-dirty={change.dirty} className="space-y-4">
         <fieldset disabled={saving} className="space-y-4">
@@ -234,7 +282,7 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
           </GoldenFormSection>
         </fieldset>
         {failure && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{failure}</p>}
-        <P6FormFooter formId={preferenceFormId} onCancel={() => { void cancel(); }} busy={saving} disabled={!change.dirty || !change.valid} disabledReason={!change.valid ? details.invalidTimezone : undefined} />
+        <P6FormFooter formId={preferenceFormId} onCancel={() => { void cancel(); }} busy={saving} disabled={readback==='reading'||!change.dirty||!change.valid} disabledReason={readback==='reading'?details.readbackLoading:!change.valid?details.invalidTimezone:undefined} />
       </form>
     </GoldenBlock> : undefined,
     kpis: canView ? <P6KpiGrid>
@@ -269,5 +317,9 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
       : <P6EmptyState title={details.noMatches} description={details.noMatchesDetail} />}
     {preferenceResult === "saved" && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.preferences.saved}</p>}
     {preferenceResult === "savedWithoutLocalLanguage" && <p role="status" className="text-sm text-amber-700 dark:text-amber-200">{details.savedWithoutLocalLanguage}</p>}
+    {preferenceResult === "savedWithoutLocalAppearance" && <p role="status" className="text-sm text-amber-700 dark:text-amber-200">{details.savedWithoutLocalAppearance}</p>}
+    {readback==='reading'&&<p role="status" className="text-sm text-slate-600 dark:text-slate-300">{details.readbackLoading}</p>}
+    {readback==='unavailable'&&<P6CoverageNotice title={details.readbackUnavailable} tone="warning"
+      action={<P6Button onClick={()=>void reloadPreferences()}>{details.readbackRetry}</P6Button>}>{details.readbackDetail}</P6CoverageNotice>}
   </P6PageShell>;
 }

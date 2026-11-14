@@ -12,7 +12,7 @@ import {
   userSettingsLocale,
   userSettingsThemeLabel,
 } from "../../src/components/profile/UserSettingsCopy.ts";
-import { notificationPreferencesReturnHref, profileNotificationDestinations, readSettingsPreferences, settingsPreferencesChange } from "../../src/lib/profile/settingsPreferences.ts";
+import { notificationPreferencesReturnHref, profileNotificationDestinations, readSettingsPreferences, settingsPreferencesChange, settingsPreferencesMutationVerified } from "../../src/lib/profile/settingsPreferences.ts";
 import { ownMfaOverviewKey, securityPresentation } from "../../src/lib/profile/settingsSecurity.ts";
 import { getMfaSecurityCopy, localizedMfaFailure } from "../../src/components/profile/mfaSecurityCopy.ts";
 import { getProfileSecurityCopy } from "../../src/components/profile/profileSecurityCopy.ts";
@@ -153,7 +153,7 @@ test("preferences preserve persisted technical values and profile API contract",
   assert.match(settings, /fetch\("\/api\/account\/profile"/);
   assert.match(settings, /method: "POST"/);
   assert.match(settings, /result.updated !== true/);
-  assert.match(settings, /finally \{\s+setSaving\(false\)/);
+  assert.match(settings, /finally \{\s+preferenceSave\.current=false;\s+if\(mounted\.current\)\{\s+setSaving\(false\)/);
   assert.match(settings, /setPreferencesEdit\(\{ saved, draft: saved \}\)/);
   assert.match(settings, /useShellLanguage\(\)/);
   assert.match(settings, /getUserSettingsCopy\(shellLanguage\)/);
@@ -184,6 +184,66 @@ test("preferences load legacy values safely and produce no write for unchanged o
   assert.equal(legacy.language, "es");
   assert.equal(settingsPreferencesChange(legacy, { ...legacy, notificationsEmail: true }).account?.language, undefined);
   assert.equal(settingsPreferencesChange(legacy, { ...legacy, language: "fr-FR" }).account?.language, "fr-FR");
+});
+
+test('organization Preferences keeps a verified save visible and retries only the account read',async()=>{
+ const page=read('src/components/profile/UserSettingsPage.tsx');
+ const source=page.slice(page.indexOf('  async function reloadPreferences(){'),page.indexOf('  const draft = preferencesEdit?.draft;'));
+ assert.ok(source.includes('const save = async'));
+ const javascript=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022},reportDiagnostics:true});
+ assert.equal(javascript.diagnostics?.length,0);
+ const saved=readSettingsPreferences({language:'fr-FR',timezone:'Europe/Paris'},'system');
+ const draft={...saved,language:'en-US' as const,timezone:' UTC ',theme:'dark' as const};
+ const change=settingsPreferencesChange(saved,draft);
+ const events:string[]=[];
+ const body:unknown[]=[];
+ const mounted={current:true};
+ const preferenceSave={current:false};
+ let reply=Response.json({updated:true,verified:false});
+ let userResult:unknown={error:{message:'fixture read failed'},data:{user:null}};
+ const ports={rawUser:{id:'user-a'},isLoadingAuth:false,preferencesEdit:{saved,draft},change,preferenceSave,mounted,accountSnapshot:'original',
+  readingPreferences:{current:false},readbackTarget:{current:null},setReadback:(value:string|null)=>events.push(`read:${value}`),
+  supabase:{auth:{getUser:async()=>{events.push('read-account');return userResult;}}},settingsPreferencesMutationVerified,
+  fetch:async(url:string,init:RequestInit)=>{assert.equal(url,'/api/account/profile');assert.equal(init.method,'POST');body.push(JSON.parse(String(init.body)));return reply;},
+  setSaving:(value:boolean)=>events.push(`saving:${value}`),setPreferenceResult:(value:string|null)=>events.push(`result:${value}`),
+  setConfirmed:(value:unknown)=>{assert.deepEqual(value,{before:'original',value:{...draft,timezone:'UTC'}});events.push('confirmed');},
+  setTheme:(value:string)=>events.push(`theme:${value}`),setPreferencesEdit:(value:unknown)=>{assert.equal(value,null);events.push('closed');},
+  LANGUAGE_STORAGE_KEY:'lang',LANGUAGE_CHANGE_EVENT:'language',localStorage:{setItem:(_key:string,value:string)=>events.push(`lang:${value}`)},
+  document:{documentElement:{lang:'fr',setAttribute(key:string,value:string){assert.equal(key,'lang');this.lang=value;}}},window:{dispatchEvent:()=>events.push('language-event')},
+ };
+ const handlers=new Function('ports',`const {${Object.keys(ports).join(',')}}=ports; ${javascript.outputText} return {save,reloadPreferences};`)(ports) as {
+  save:(event:{preventDefault:()=>void})=>Promise<void>;reloadPreferences:()=>Promise<void>;
+ };
+ const event={preventDefault:()=>{}};
+ await handlers.save(event);
+ assert.deepEqual(events,['saving:true','result:null','result:failed','saving:false']);
+ assert.equal(body.length,1);
+ events.length=0;
+ reply=Response.json({updated:true,verified:true});
+ await Promise.all([handlers.save(event),handlers.save(event)]);
+ assert.equal(body.length,2);
+ assert.deepEqual(body[1],JSON.parse(JSON.stringify(change.account)));
+ assert.ok(events.indexOf('confirmed')<events.indexOf('lang:EN'));
+ assert.ok(events.includes('theme:dark'));
+ assert.ok(events.includes('closed'));
+ assert.ok(events.includes('read:unavailable'));
+ assert.ok(!events.includes('result:failed'));
+ assert.equal(ports.document.documentElement.lang,'en');
+ const metadata={language:'en-US',timezone:'UTC',date_format:'dd/MM/yyyy',number_format:'fr-FR',notifications_app:true,notifications_email:false};
+ for(const user of [{id:'user-b',user_metadata:metadata},{id:'user-a',user_metadata:{...metadata,timezone:'Europe/Paris'}}]){
+  userResult={error:null,data:{user}};
+  await handlers.reloadPreferences();
+  assert.equal(events.at(-1),'read:unavailable');
+ }
+ userResult={error:null,data:{user:{id:'user-a',user_metadata:metadata}}};
+ await handlers.reloadPreferences();
+ assert.equal(body.length,2);
+ assert.equal(events.at(-1),'read:null');
+ assert.match(page,/confirmed\?\.before===accountSnapshot/);
+ assert.match(page,/onClick=\{\(\)=>void reloadPreferences\(\)\}/);
+ assert.match(page,/UserSettingsWorkspace key=\{JSON.stringify\(\[mode,orgId,auth\.organization\?\.id,auth\.rawUser\?\.id\]\)\}/);
+ assert.match(getUserSettingsCopy('FR').preferenceDetails.readbackDetail,/L’enregistrement a été confirmé/);
+ assert.match(getUserSettingsCopy('EN').preferenceDetails.readbackDetail,/The save was confirmed/);
 });
 
 test("security actions preserve canonical Supabase authority and account routing", () => {
