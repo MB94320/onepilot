@@ -8,7 +8,7 @@ import ts from "typescript";
 import { getP6AnalyticsCopy, p6ExportFailure } from "../../src/lib/p6-ui/analyticsCopy.ts";
 import { isColumnFilterActive, matchesColumnFilter, nextColumnSort } from "../../src/lib/p6-ui/columnFilters.ts";
 import { p6CopyDataText } from "../../src/lib/p6-ui/copyData.ts";
-import { p6PaginationWindow } from "../../src/lib/p6-ui/dataPagination.ts";
+import { p6PaginationWindow, p6RequestedPage } from "../../src/lib/p6-ui/dataPagination.ts";
 import { authorizeP6Export, type P6ExportPolicy } from "../../src/lib/p6-ui/exportAuthorization.ts";
 import { p6ExportDisplayValue } from "../../src/lib/p6-ui/exportDisplay.ts";
 import { formatP6Number } from "../../src/lib/p6-ui/formatters.ts";
@@ -70,7 +70,7 @@ function loadDataTable(primitiveOverrides:Record<string,unknown>={}, overrides:R
     "./P6ViewSwitcher":{P6ViewSwitcher:noRender},
     "./P6ColumnFilter":{P6ColumnFilter:noRender},
     "./P6ExportPolicy":{useP6ExportPolicy:()=>null},
-    "./useWorkspaceQuery":{useWorkspaceQuery:()=>[{view:'table',sort:'',direction:'asc',filters:'',search:''},()=>{}]},
+    "./useWorkspaceQuery":{useWorkspaceQuery:()=>[{view:'table',sort:'',direction:'asc',filters:'',search:'',page:''},()=>{}]},
     "./p6SelectorLanguage":language,
     "@/lib/p6-ui/surfaceCopy":{getP6SurfaceCopy},
     "@/lib/p6-ui/analyticsCopy":{getP6AnalyticsCopy,p6ExportFailure},
@@ -79,7 +79,7 @@ function loadDataTable(primitiveOverrides:Record<string,unknown>={}, overrides:R
     "@/lib/p6-ui/exportDisplay":{p6ExportDisplayValue},
     "@/lib/p6-ui/tableSearch":{p6TableMatchesSearch},
     "@/lib/p6-ui/workspaceQuery":{readWorkspaceColumnFilters},
-    "@/lib/p6-ui/dataPagination":{p6PaginationWindow},
+    "@/lib/p6-ui/dataPagination":{p6PaginationWindow,p6RequestedPage},
     "@/lib/p6-ui/exportAuthorization":{authorizeP6Export},
     "@/lib/p6-ui/copyData":{p6CopyDataText},
     "@/lib/projects/goldenModel":{sortGoldenRows},

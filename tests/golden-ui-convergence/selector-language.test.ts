@@ -8,7 +8,7 @@ import ts from 'typescript';
 import { LANGUAGE_CHANGE_EVENT, LANGUAGE_STORAGE_KEY, type LanguageCode } from '../../src/config/translations.ts';
 import { p6WorkflowLabel } from '../../src/lib/p6-ui/cellPresentation.ts';
 import { getP6SurfaceCopy } from '../../src/lib/p6-ui/surfaceCopy.ts';
-import { p6PaginationWindow } from '../../src/lib/p6-ui/dataPagination.ts';
+import { p6PaginationWindow, p6RequestedPage } from '../../src/lib/p6-ui/dataPagination.ts';
 
 const fallback = createRequire(import.meta.url);
 const golden = { goldenButtonClassName: '', goldenDatasetSelectClassName: '', goldenSelectedButtonClassName: '', goldenPanelClassName: '' };
@@ -142,7 +142,7 @@ test('the real data table renders localized Table, Cards and Kanban from the sup
     './P6ViewSwitcher': {P6ViewSwitcher:View},
     './P6ColumnFilter': {P6ColumnFilter:()=>null},
     './P6ExportPolicy': {useP6ExportPolicy:()=>null},
-    './useWorkspaceQuery': {useWorkspaceQuery:()=>[{view:savedView,sort:'',direction:'asc',filters:'',search:''},()=>{}]},
+    './useWorkspaceQuery': {useWorkspaceQuery:()=>[{view:savedView,sort:'',direction:'asc',filters:'',search:'',page:''},()=>{}]},
     './p6SelectorLanguage': locale,
     '@/lib/p6-ui/surfaceCopy': {getP6SurfaceCopy},
     '@/lib/p6-ui/analyticsCopy': {getP6AnalyticsCopy:()=>({})},
@@ -151,7 +151,7 @@ test('the real data table renders localized Table, Cards and Kanban from the sup
     '@/lib/p6-ui/exportDisplay': {p6ExportDisplayValue:(value:unknown)=>value},
     '@/lib/p6-ui/tableSearch': {p6TableMatchesSearch:()=>true},
     '@/lib/p6-ui/workspaceQuery': {readWorkspaceColumnFilters:()=>({})},
-    '@/lib/p6-ui/dataPagination': {p6PaginationWindow},
+    '@/lib/p6-ui/dataPagination': {p6PaginationWindow,p6RequestedPage},
     '@/lib/p6-ui/exportAuthorization': {},
     '@/lib/p6-ui/copyData': {},
     '@/lib/projects/goldenModel': {},
