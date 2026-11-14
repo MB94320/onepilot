@@ -43,7 +43,7 @@ test('Project resolves the URL selection from the authorized canonical read and 
  assert.match(page,/const qualityRows=context\.qualityTable==='project_nonconformities'\?data\.nonconformities:[\s\S]*?data\.actions:\[\]/);
  assert.match(page,/const qualityContext=projectDeliverableRequested\?\{\.\.\.context,qualityRecord:''\}:context/);
  assert.match(page,/projectQualityDetailSelection<AnyRow>\(qualityContext,qualityRows,riskRegisterRows\)/);
- assert.match(page,/const setTab=\(view:TabKey\)=>replaceContext\(projectDetailViewUpdate\(view\)\)/);
+ assert.match(page,/const setTab=\(view:TabKey\)=>replaceContext\(\{\.\.\.projectDetailViewUpdate\(view\),\s*\.\.\.\(view==='planning'\|\|view==='architecture'\?\{\}:\{\[projectDependencyFromKey\]:''\}\),\s*\}\)/);
  assert.match(page,/replaceContext\(\{view:'quality',qualityTable:table,qualityRecord:String\(row\.id\),qualityAction:'',projectDeliverable:''\}\)/);
  assert.match(page,/selectedActionId=\{context\.qualityAction\}/);
  assert.match(page,/Objet Qualité non accessible/);

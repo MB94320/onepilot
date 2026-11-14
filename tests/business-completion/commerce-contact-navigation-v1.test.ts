@@ -40,7 +40,7 @@ test('the mounted directory uses fresh read results, retains workspace filters a
  assert.match(page,/commerceContactSelection\(workspaceSearch,mode==='canonical'\?contacts:\[\]\)/);
  assert.match(page,/entityView:'organizations',partyId:selectedContactParty\.id,contactOrigin:selectedContact\.id,contactId:''/);
  assert.match(page,/entityView:'contacts',partyId:'',contactOrigin:'',contactId:originContact\.id/);
- assert.match(page,/footer=\{<P6Button onClick=\{returnContact\?\?onClose\}/);
+ assert.match(page,/footer=\{<>[\s\S]*?<P6Button onClick=\{returnContact\?\?onClose\}>\{returnContact\?copy\.contactBack:copy\.back\}/);
  assert.match(page,/const canWrite=mode==='canonical'&&Boolean\(capabilities\.data\?\.canWrite\)&&!capabilities\.error/);
  assert.match(form,/organizationId:fields\.organizationId\|\|null/);
  assert.match(form,/P6BusinessForm dirty=\{dirty\} valid=\{valid\}/);
