@@ -54,7 +54,7 @@ test('WBS PATCH blocks a cycle or an incomplete graph and preserves the existing
  const path='src/app/api/organizations/[orgId]/projects/[id]/mutations/route.ts';
  const route=ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  class AuthorizationError extends Error {status=403;code='GRANT_DENIED';}
- for(const scenario of ['insert','cycle','incomplete','delete','denied','title'] as const){
+ for(const scenario of ['insert','cycle','concurrent_cycle','incomplete','delete','denied','title'] as const){
   const commands:Record<string,unknown>[]=[];
   const graphs:Record<string,unknown>[]=[];
   const lookup:Record<string,unknown>[]=[];
@@ -71,7 +71,7 @@ test('WBS PATCH blocks a cycle or an incomplete graph and preserves the existing
     };
     return query;
    },
-   async rpc(name:string,body:Record<string,unknown>){assert.equal(name,'p6_project_record_command');commands.push(body);return {data:{ok:true,recordId:task},error:null};},
+   async rpc(name:string,body:Record<string,unknown>){assert.equal(name,'p6_project_record_command');commands.push(body);return scenario==='concurrent_cycle'?{data:null,error:{message:'WBS_DEPENDENCY_CYCLE',code:'23514'}}:{data:{ok:true,recordId:task},error:null};},
   };
   const deps:Record<string,unknown>={
    'next/server':{NextResponse:Response},
@@ -97,12 +97,12 @@ test('WBS PATCH blocks a cycle or an incomplete graph and preserves the existing
    body:JSON.stringify({table:'project_tasks',operation:'modify',recordId:task,patch:{name:'Updated'},expectedUpdatedAt:version,
     ...(scenario==='title'?{}:{dependencies,expectedDependencies:expectedBaselines})}),
   }),{params:Promise.resolve({orgId:'asteria',id:project})});
-  const status={insert:200,cycle:409,incomplete:503,delete:200,denied:403,title:200}[scenario];
+  const status={insert:200,cycle:409,concurrent_cycle:409,incomplete:503,delete:200,denied:403,title:200}[scenario];
   assert.equal(response.status,status,scenario);
-  assert.equal(commands.length,status===200?1:0,scenario);
+  assert.equal(commands.length,status===200||scenario==='concurrent_cycle'?1:0,scenario);
   assert.deepEqual(lookup,scenario==='denied'?[]:[{id:task,organization_id:tenant,project_id:project}]);
   assert.deepEqual(graphs,['denied','title'].includes(scenario)?[]:[{organization_id:tenant,project_id:project,from:0,to:499}]);
-  if(scenario==='cycle')assert.equal((await response.json()).error,'WBS_DEPENDENCY_CYCLE');
+  if(scenario==='cycle'||scenario==='concurrent_cycle')assert.equal((await response.json()).error,'WBS_DEPENDENCY_CYCLE');
   if(scenario==='incomplete')assert.equal((await response.json()).error,'WBS_DEPENDENCY_SOURCE_UNAVAILABLE');
   if(status===200){
    assert.equal(commands[0].p_tenant,tenant);
