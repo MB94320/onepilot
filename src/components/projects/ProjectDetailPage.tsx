@@ -37,6 +37,8 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
 import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref,readProjectPlanningMilestone,projectMilestoneDeliverables,projectMilestoneDeliverableHref,readProjectDeliverableSelection,resolveProjectDeliverable,projectDeliverableQualityHref} from '@/lib/projects/projectDetailNavigation';
 import {ProjectTimelineMilestoneDrawer} from './ProjectTimelineMilestoneDrawer';
+import {ProjectTaskDependencyRead} from './ProjectTaskDependencyRead';
+import {projectDependencyFromKey, projectTaskDependencies, projectTaskDependencySelection, readProjectDependencyFrom} from './projectTaskDependencyScope';
 import {ProjectExecutionDeliveryMetrics} from './ProjectExecutionDeliveryMetrics';
 import {ProjectDeliverableReadDrawer} from './ProjectDeliverableReadDrawer';
 import {qualityRiskActions} from '@/lib/projects/qualityRiskNavigation';
@@ -962,7 +964,9 @@ export default function ProjectDetailPage({
   const searchParams=useSearchParams();
   const context=readProjectDetailContext(searchParams,initialTab),tab:TabKey=context.view;
   const replaceContext=(updates:Record<string,string>)=>{const query=projectDetailQuery(new URLSearchParams(window.location.search),updates);window.history.replaceState(null,'',`${window.location.pathname}${query?`?${query}`:''}`);};
-  const setTab=(view:TabKey)=>replaceContext(projectDetailViewUpdate(view));
+  const setTab=(view:TabKey)=>replaceContext({...projectDetailViewUpdate(view),
+    ...(view==='planning'||view==='architecture'?{}:{[projectDependencyFromKey]:''}),
+  });
   const [taskEditing, setTaskEditing] = useState<AnyRow | null>(null);
   const [satisfactionEditing, setSatisfactionEditing] = useState<AnyRow | null>(null);
   const [requestedRequirementId,setRequestedRequirementId]=useState('');
@@ -1062,10 +1066,11 @@ export default function ProjectDetailPage({
   const planningTaskId=projectPlanningTaskId(context.planningTask);
   const planningTask=planningTaskRequested&&planningTaskId?scopedTasks.find((task:AnyRow)=>projectPlanningTaskId(task.id)===planningTaskId):null;
   const planningDeliverables=planningTask&&canReadPlanningDeliverables?projectPlanningDeliverables(data.organization.id,id,planningTask.id,data.deliverables):[];
-  const closePlanningTask=()=>replaceContext({planningTask:''});
+  const planningDependencies=planningTask?projectTaskDependencies(data.organization.id,id,planningTask.id,scopedTasks,data.dependencies,readProjectDependencyFrom(searchParams)):null;
+  const closePlanningTask=()=>replaceContext(projectTaskDependencySelection(''));
   const openTask=(task:AnyRow,view:'planning'|'architecture')=>{
     const planningTask=projectPlanningTaskId(task.id);
-    if(planningTask)replaceContext({view,planningTask,planningMilestone:''});
+    if(planningTask)replaceContext({view,...projectTaskDependencySelection(planningTask),planningMilestone:''});
   };
   const openPlanningTask=(task:AnyRow)=>openTask(task,'planning');
   const scopedActions = data.actions.filter(matchesScope);
@@ -1074,7 +1079,7 @@ export default function ProjectDetailPage({
   const openPlanningMilestone=(row:AnyRow)=>{
     const milestoneId=projectPlanningTaskId(row.id);
     if(!milestoneId)return false as const;
-    replaceContext({view:'planning',planningTask:'',planningMilestone:milestoneId});
+    replaceContext({view:'planning',...projectTaskDependencySelection(''),planningMilestone:milestoneId});
   };
   const closePlanningMilestone=()=>replaceContext({planningMilestone:''});
   const milestoneDeliverables=planningMilestone&&canReadPlanningDeliverables?projectMilestoneDeliverables(data.organization.id,id,String(planningMilestone.id),data.deliverables):[];
@@ -1400,6 +1405,9 @@ export default function ProjectDetailPage({
               {label:english?'Progress':'Avancement',value:formatP6Percent(measuredNumber(planningTask.progress_percent),{locale:english?'en':'fr',precision:1})},
               {label:english?'Recorded deliverable reference':'Référence de livrable saisie',value:planningTask.deliverable_reference??'—'},
             ]}/><p className="whitespace-pre-wrap text-sm">{planningTask.description|| (english?'No description':'Description non renseignée')}</p>
+            {planningDependencies&&<ProjectTaskDependencyRead data={planningDependencies} locale={english?'en':'fr'}
+              onOpenTask={taskId=>replaceContext(projectTaskDependencySelection(taskId,planningTask.id))}
+              onReturnTask={taskId=>replaceContext(projectTaskDependencySelection(taskId))}/>}
             {canReadPlanningDeliverables&&<P6SectionCard title={english?'Linked deliverables':'Livrables liés'}>
               {planningDeliverables.length?<ul className="flex flex-wrap gap-2">{planningDeliverables.map(deliverable=>{
                 const href=projectPlanningDeliverableHref(orgId,deliverable,searchParams,taskView);
