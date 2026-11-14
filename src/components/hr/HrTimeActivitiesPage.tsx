@@ -26,8 +26,8 @@ import {TimeMoneyProvider,TimeMoneyValue,useTimeMoney,timeMoneyNumeric} from './
 import {valueTimeScope,unconfiguredMoneyContext,timeMoneySources} from '@/lib/hr/resourceTimeValuation';
 import {formatConvertedMoney,groupSourceMoney,type MoneyValuationContext} from '@/lib/business/money';
 import {p6CurrencyOptions} from '@/lib/p6-ui/currencyOptions';
-import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
-import {P6CoverageNotice,P6Drawer,P6Button,P6EmptyState,P6FilterBar,P6PropertyGrid,P6ActionMenu,P6Accordion,P6PageShell,P6PageHeader} from '@/components/p6/P6Primitives';
+import {formatP6Date,formatP6Metric,formatP6Number} from '@/lib/p6-ui/formatters';
+import {P6CoverageNotice,P6Drawer,P6Button,P6EmptyState,P6FilterBar,P6PropertyGrid,P6ActionMenu,P6Accordion,P6PageShell,P6PageHeader,P6KpiGrid} from '@/components/p6/P6Primitives';
 import {P6BusinessAlert} from '@/components/p6/P6BusinessAlert';
 import {P6FormFooter} from '@/components/p6/P6FormFooter';
 import {GoldenAlertsShell} from '@/components/golden/GoldenAlertsShell';
@@ -3253,24 +3253,24 @@ export default function HrTimeActivitiesPage({
           onSaved={async()=>{const result=await query.refetch();if(result.error||!result.data)throw Error('TIME_WEEK_REFRESH_FAILED');return result.data;}}
         />}
       </>,
-      kpis:<section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      kpis:<P6KpiGrid>
         <HrMetricCard
-          label="Heures pointées"
-          value={formatHours(totals.hours)}
-          description="Heures saisies, y compris non approuvées ; distinctes du réel validé."
+          label={english?"Logged hours":"Heures pointées"}
+          value={formatP6Metric(totals.hours,{unit:"hours",precision:2,locale:english?"en":"fr"})}
+          description={english?"Logged hours include time awaiting approval.":"Les heures saisies incluent les pointages en attente de validation."}
           icon={Clock3}
           accent="indigo"
         />
-        <HrMetricCard meaning="context" label="Réel approuvé" value={formatHours(actualHours)} description="Temps approuvé, daté et attesté uniquement. Aucun temps futur ni affectation." icon={CheckCircle2} accent="sky"/>
-        <HrMetricCard label="Coût valorisé" value={formatConvertedMoney(valuation)} description={valuation.status==='REPORTING_NOT_CONFIGURED'?'Devise de reporting non configurée':valuation.currency+' · '+valuation.converted_count+'/'+valuation.total_count+' montants valorisés'} icon={BriefcaseBusiness} accent="amber"/>
+        <HrMetricCard meaning="context" label={english?"Approved actuals":"Réel approuvé"} value={formatP6Metric(actualHours,{unit:"hours",precision:2,locale:english?"en":"fr"})} description={english?"Recorded, dated and approved actuals only.":"Temps réel saisi, daté et approuvé."} icon={CheckCircle2} accent="sky"/>
+        <HrMetricCard label={english?"Valued cost":"Coût valorisé"} value={formatConvertedMoney(valuation,english?'en-GB':'fr-FR')} description={valuation.status==='REPORTING_NOT_CONFIGURED'?(english?'Reporting currency not configured':'Devise de reporting non configurée'):valuation.currency+' · '+valuation.converted_count+'/'+valuation.total_count+(english?' amounts valued':' montants valorisés')} icon={BriefcaseBusiness} accent="amber"/>
         <HrMetricCard meaning="review"
-          label="À valider"
-          value={totals.pending}
-          description="Pointages soumis au contrôle du N+1."
+          label={english?"Awaiting approval":"À valider"}
+          value={formatP6Number(totals.pending,{locale:english?"en":"fr"})}
+          description={english?"Time entries submitted for manager approval.":"Pointages soumis au contrôle du responsable."}
           icon={CalendarClock}
           accent="rose"
         />
-      </section>,
+      </P6KpiGrid>,
       scope:<TimeFilters
         data={data}
         value={filters}
@@ -3342,8 +3342,8 @@ export default function HrTimeActivitiesPage({
           {label:'Date',value:formatP6Date(selectedAlertEntry.activity_date,{locale:english?'en':'fr'})},
           {label:english?'Resource':'Ressource',value:selectedAlertEntry.full_name},
           {label:english?'Project':'Projet',value:selectedAlertEntry.canonical_project_id&&!data.projects.some(project=>project.id===selectedAlertEntry.canonical_project_id)?(english?'Source project unavailable':'Projet source indisponible'):selectedAlertEntry.project_designation||selectedAlertEntry.project_number||(english?'Not provided':'Non renseigné')},
-          {label:english?'Hours':'Heures',value:formatP6Number(getHours(selectedAlertEntry),{locale:english?'en':'fr'})},
-          {label:english?'Hourly rate':'Taux horaire',value:formatP6Number(getRate(selectedAlertEntry),{locale:english?'en':'fr'})},
+          {label:english?'Hours':'Heures',value:formatP6Metric(getHours(selectedAlertEntry),{unit:"hours",precision:2,locale:english?'en':'fr'})},
+          {label:english?'Hourly rate':'Taux horaire',value:formatP6Number(getRate(selectedAlertEntry),{precision:2,locale:english?'en':'fr'})},
           {label:english?'Cost currency':'Devise de coût',value:selectedAlertEntry.cost_currency?.trim()||(english?'Not provided':'Non renseignée')},
          ]}/>:alertSubmission?null:<P6EmptyState title={english?'Time entry unavailable':'Pointage indisponible'} description={english?'The requested time entry is outside the current alert scope.':'Le pointage demandé est indisponible dans le périmètre de cette alerte.'}/>}
          {submissionTarget&&submissionTarget.employee_id===data.selfEmployeeId&&(submissionIssue||unavailableSubmissionProject)&&<p role="status" className="text-sm">

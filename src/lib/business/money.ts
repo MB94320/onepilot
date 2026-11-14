@@ -50,12 +50,12 @@ export function valueMoneyScope(sources:readonly MoneySource[],context:MoneyValu
  return {lines,currency:moneyCurrency(context.reporting_currency),total_amount:lines.length>0&&converted.length===lines.length?subtotal:null,partial_amount:subtotal,total_count:lines.length,converted_count:converted.length,missing_count:lines.length-converted.length,coverage:lines.length?converted.length/lines.length:null,status:!moneyCurrency(context.reporting_currency)||context.configuration_status!=='CONFIGURED'?'REPORTING_NOT_CONFIGURED':!lines.length?'NO_DATA':converted.length===lines.length?'COMPLETE':converted.length?'PARTIAL':'UNAVAILABLE'} as const;
 }
 export const moneyStatusLabel:Record<MoneyStatus,string>={CONVERTED:'Converti',SAME_CURRENCY:'Même devise',REPORTING_NOT_CONFIGURED:'Devise de reporting non configurée',POLICY_MISSING:'Règle de valorisation manquante',SOURCE_AMOUNT_MISSING:'Coût source absent',SOURCE_CURRENCY_UNKNOWN:'Devise source inconnue',INVALID_DATE:'Date de référence invalide',NEGATIVE_NOT_ALLOWED:'Montant négatif non autorisé',RATE_MISSING:'Conversion manquante',RATE_AMBIGUOUS:'Taux ambigus',POLICY_NOT_APPLICABLE:'Règle hors période',HISTORIC_CONVERSION_REQUIRED:'Conversion historique distincte requise'};
-export function formatConvertedMoney(value:{total_amount:string|null;currency:string|null;status:string}){
- if(value.total_amount===null||!value.currency)return value.status==='REPORTING_NOT_CONFIGURED'?'Non configuré':value.status==='NO_DATA'?'—':'Non valorisable';
+export function formatConvertedMoney(value:{total_amount:string|null;currency:string|null;status:string},locale:'fr-FR'|'en-GB'='fr-FR'){
+ if(value.total_amount===null||!value.currency)return value.status==='NO_DATA'?'—':value.status==='REPORTING_NOT_CONFIGURED'?(locale==='en-GB'?'Not configured':'Non configuré'):(locale==='en-GB'?'Cannot be valued':'Non valorisable');
  // Modern Intl uses the exact decimal-string input. No Number conversion or monetary arithmetic in display.
- const defaultDigits=new Intl.NumberFormat('fr-FR',{style:'currency',currency:value.currency}).resolvedOptions().maximumFractionDigits??2;
+ const defaultDigits=new Intl.NumberFormat(locale,{style:'currency',currency:value.currency}).resolvedOptions().maximumFractionDigits??2;
  const meaningfulDecimals=value.total_amount.split('.')[1]?.replace(/0+$/,'').length??0;
- return new Intl.NumberFormat('fr-FR',{style:'currency',currency:value.currency,minimumFractionDigits:defaultDigits,maximumFractionDigits:Math.max(defaultDigits,meaningfulDecimals)}).format(value.total_amount as unknown as number);
+ return new Intl.NumberFormat(locale,{style:'currency',currency:value.currency,minimumFractionDigits:defaultDigits,maximumFractionDigits:Math.max(defaultDigits,meaningfulDecimals)}).format(value.total_amount as unknown as number);
 }
 /** Provider seam: persisted policies/rates must be permission checked before entering this pure service. */
 export interface ExchangeRateProvider{load(context:{organization_id:string;source_currency:string;target_currency:string;applicable_date:string;rate_type:string}):Promise<readonly ExchangeRate[]>;}

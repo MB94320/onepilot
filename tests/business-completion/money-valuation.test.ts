@@ -28,6 +28,8 @@ test('closed monetary snapshots do not reprice when the current rate or policy c
 test('secondary source breakdown is exact, keeps currencies separate and counts missing sources',()=>{
  const d=groupSourceMoney([source({id:'1',amount_decimal:'0.1'}),source({id:'2',amount_decimal:'0.2'}),source({id:'3',currency_code:'CAD',amount_decimal:'0'}),source({id:'4',amount_decimal:null})]);assert.equal(d.groups.find(g=>g.currency==='EUR')?.amount_decimal,'0.3');assert.equal(d.groups.find(g=>g.currency==='CAD')?.amount_decimal,'0');assert.equal(d.unknown,1);
  assert.match(formatConvertedMoney({total_amount:'999999999999999.99',currency:'EUR',status:'COMPLETE'}),/999.*999.*999.*999.*999,99/);
+ assert.match(formatConvertedMoney({total_amount:'999999999999999.99',currency:'EUR',status:'COMPLETE'},'en-GB'),/999,999,999,999,999[.]99/);
+ assert.equal(formatConvertedMoney({total_amount:null,currency:null,status:'REPORTING_NOT_CONFIGURED'},'en-GB'),'Not configured');
 });
 test('source-currency filtering uses the same monetary components, not all currencies on a mixed Time row',()=>{
  const row={id:'t',organization_id:'a',activity_date:'2026-10-20',production_hours:0,avv_hours:0,management_hours:0,rework_hours:0,training_hours:0,intercontract_hours:0,purchase_cost:'3',purchase_currency:'CAD',expense_cost:'4',expense_currency:'EUR'};
