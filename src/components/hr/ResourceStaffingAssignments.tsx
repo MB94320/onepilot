@@ -13,7 +13,7 @@ import {semanticEntry} from '@/lib/business/taxonomies';
 import {hrInputClassName,hrSelectClassName} from './HrReferenceUi';
 import {useResourceCapabilities} from './ResourceCapabilities';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
-import {staffingAllocationPercent,staffingAssignmentPeriodIssue,staffingQuantityStep} from '@/lib/hr/resourceStaffing';
+import {staffingAllocationPercent,staffingAssignmentAuthorityIssue,staffingAssignmentPeriodIssue,staffingAssignmentValidationRequired,staffingQuantityStep} from '@/lib/hr/resourceStaffing';
 import {staffingAssignmentCopy,staffingAssignmentError} from '@/lib/hr/staffingAssignmentCopy';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
@@ -132,6 +132,7 @@ function AssignmentForm({organizationId,initialEmployeeId,initialProjectId,initi
  const set=(key:keyof typeof form,value:string)=>{setError('');setForm(current=>({...current,[key]:value}));};
  const linkedNeed=data.needs.find(need=>need.id===form.need&&need.project_id===form.project);
  const periodIssue=staffingAssignmentPeriodIssue(form.start,form.end,form.status,linkedNeed);
+ const authorityIssue=staffingAssignmentAuthorityIssue(form.status,staffingAllocationPercent(Number(form.percent)/100),capabilities);
  function applyNeedDates(){
   if(!linkedNeed)return;
   setForm(current=>({...current,start:linkedNeed.start_date,end:linkedNeed.end_date}));
@@ -143,6 +144,7 @@ function AssignmentForm({organizationId,initialEmployeeId,initialProjectId,initi
   : periodIssue ? copy[periodIssue]
   : !form.hours.trim() || !form.percent.trim() || !Number.isFinite(Number(form.hours)) || !Number.isFinite(Number(form.percent)) || Number(form.hours)<0 || Number(form.percent)<0 ? copy.quantity
   : !form.reason.trim() ? copy.reasonRequired
+  : authorityIssue ? copy[authorityIssue]
   : undefined);
  async function save(event:React.FormEvent){
   event.preventDefault();
@@ -167,12 +169,12 @@ function AssignmentForm({organizationId,initialEmployeeId,initialProjectId,initi
   <label className="space-y-1 text-sm"><span>{copy.project}</span><select required className={`${hrSelectClassName} w-full`} value={form.project} disabled={Boolean(row)||fixedNeed} onChange={e=>setForm(current=>({...current,project:e.target.value,need:data.needs.some(need=>need.id===current.need&&need.project_id===e.target.value)?current.need:''}))}><option value="">{copy.chooseProject}</option>{data.projects.map(p=><option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></label>
   <label className="space-y-1 text-sm"><span>{copy.role}</span><select required className={`${hrSelectClassName} w-full`} value={form.role} onChange={e=>set('role',e.target.value)}><option value="">{copy.chooseRole}</option>{data.roles.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
   <label className="space-y-1 text-sm"><span>{copy.need}</span><select className={`${hrSelectClassName} w-full`} value={form.need} disabled={fixedNeed} onChange={e=>set('need',e.target.value)}><option value="">{copy.unlinked}</option>{row?.staffing_need_id&&!detailNeedHref&&<option value={row.staffing_need_id} disabled>{copy.needUnavailable}</option>}{data.needs.filter(n=>n.project_id===form.project&&(n.id===row?.staffing_need_id||['open','partially_staffed'].includes(n.staffing_status))).map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select></label>
-  <label className="space-y-1 text-sm"><span>{copy.status}</span><select className={`${hrSelectClassName} w-full`} value={form.status} onChange={e=>set('status',e.target.value)}>{Object.entries(copy.statuses).map(([key,label])=><option key={key} value={key} disabled={['active','confirmed'].includes(key)&&!capabilities.canValidate}>{label}</option>)}</select></label>
+  <label className="space-y-1 text-sm"><span>{copy.status}</span><select className={`${hrSelectClassName} w-full`} value={form.status} onChange={e=>set('status',e.target.value)}>{Object.entries(copy.statuses).map(([key,label])=><option key={key} value={key} disabled={staffingAssignmentValidationRequired(key,0)&&capabilities.canValidate!==true}>{label}</option>)}</select></label>
   {linkedNeed&&<div className="flex flex-wrap items-center gap-2 text-xs sm:col-span-2">
    <p>{copy.needPeriod} · {formatP6Date(linkedNeed.start_date,{locale})} → {formatP6Date(linkedNeed.end_date,{locale})}</p>
    {!readOnly&&<P6Button variant="secondary" onClick={applyNeedDates}>{copy.useNeedDates}</P6Button>}
   </div>}
   {field('start',copy.start,'date')}{field('end',copy.end,'date')}{field('hours',copy.hours,'number')}{field('percent',copy.percent,'number')}
   <label className="space-y-1 text-sm sm:col-span-2"><span>{copy.reason}</span><textarea required className={`${hrInputClassName} min-h-24 w-full`} value={form.reason} onChange={e=>set('reason',e.target.value)}/></label>
- </div>{error&&<p role="alert" className="mt-4 rounded-lg border border-rose-500 p-3 text-sm">{error}</p>}</ResourceFormShell>;
+ </div>{!readOnly&&authorityIssue&&<p role="status" className="mt-4 text-sm text-slate-700 dark:text-slate-200">{copy[authorityIssue]}</p>}{error&&<p role="alert" className="mt-4 rounded-lg border border-rose-500 p-3 text-sm">{error}</p>}</ResourceFormShell>;
 }

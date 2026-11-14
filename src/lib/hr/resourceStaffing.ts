@@ -8,6 +8,21 @@ export function staffingAllocationPercent(ratio:number) {
  return Number((ratio*100).toFixed(2));
 }
 
+const staffingApprovalStatuses = new Set(['confirmed','active']);
+const staffingAllocationStatuses = new Set(['proposed','planned','confirmed','active']);
+
+/** Only the per-assignment threshold is locally decidable. The server also checks concurrent assignments. */
+export function staffingAssignmentValidationRequired(status:string,allocationPercent:number){
+ return staffingApprovalStatuses.has(status) ||
+  staffingAllocationStatuses.has(status)&&Number.isFinite(allocationPercent)&&allocationPercent>100;
+}
+
+export function staffingAssignmentAuthorityIssue(status:string,allocationPercent:number,capabilities:{canWrite?:boolean;canValidate?:boolean}){
+ if(capabilities.canWrite!==true)return 'writeRequired';
+ if(!staffingAssignmentValidationRequired(status,allocationPercent)||capabilities.canValidate===true)return undefined;
+ return capabilities.canValidate===false?'validationRequired':'validationUnavailable';
+}
+
 type StaffingAssignmentNeedPeriod={start_date:string;end_date:string;staffing_status:string};
 
 function staffingCalendarDay(value:string){
@@ -23,7 +38,7 @@ export function staffingAssignmentPeriodIssue(start:string,end:string,status:str
  if(!need)return undefined;
  const needFrom=staffingCalendarDay(need.start_date),needTo=staffingCalendarDay(need.end_date);
  if(needFrom===null||needTo===null||from<needFrom||to>needTo)return 'needPeriodMismatch';
- if(['proposed','planned','confirmed','active'].includes(status)&&!['open','partially_staffed','staffed'].includes(need.staffing_status))return 'needNotOngoing';
+ if(staffingAllocationStatuses.has(status)&&!['open','partially_staffed','staffed'].includes(need.staffing_status))return 'needNotOngoing';
  return undefined;
 }
 

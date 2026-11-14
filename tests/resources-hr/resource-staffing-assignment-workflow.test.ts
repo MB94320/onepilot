@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {staffingAssignmentPeriodIssue} from '../../src/lib/hr/resourceStaffing.ts';
+import {staffingAllocationPercent,staffingAssignmentAuthorityIssue,staffingAssignmentPeriodIssue,staffingAssignmentValidationRequired} from '../../src/lib/hr/resourceStaffing.ts';
 import {staffingAssignmentCopy,staffingAssignmentError} from '../../src/lib/hr/staffingAssignmentCopy.ts';
 
 const source=readFileSync('src/components/hr/ResourceStaffingAssignments.tsx','utf8');
@@ -82,4 +82,46 @@ test('assignment copy preserves canonical status and error codes in both languag
  assert.equal(staffingAssignmentError(en,{message:'internal'}),en.saveFailed);
  assert.match(source,/formatP6Date\(r\.start_date,\{locale\}\)/);
  assert.match(source,/formatP6Number\(p6MeasuredNumber\(r\.planned_hours\),\{precision:2,locale\}\)/);
+});
+
+test('assignment approval preflights server-decidable states and keeps ordinary WRITE available',()=>{
+ const writer={canWrite:true,canValidate:false},validator={canWrite:true,canValidate:true},unknown={canWrite:true};
+ for(const status of ['confirmed','active']){
+  assert.equal(staffingAssignmentValidationRequired(status,0),true);
+  assert.equal(staffingAssignmentAuthorityIssue(status,40,writer),'validationRequired');
+  assert.equal(staffingAssignmentAuthorityIssue(status,40,unknown),'validationUnavailable');
+  assert.equal(staffingAssignmentAuthorityIssue(status,40,validator),undefined);
+ }
+ for(const status of ['proposed','planned']){
+  for(const percent of [0,25.25,100]){
+   assert.equal(staffingAssignmentAuthorityIssue(status,percent,writer),undefined);
+   assert.equal(staffingAssignmentAuthorityIssue(status,percent,unknown),undefined);
+  }
+  assert.equal(staffingAssignmentAuthorityIssue(status,100.01,writer),'validationRequired');
+  assert.equal(staffingAssignmentAuthorityIssue(status,100.01,unknown),'validationUnavailable');
+  assert.equal(staffingAssignmentAuthorityIssue(status,100.01,validator),undefined);
+ }
+ for(const status of ['completed','cancelled']){
+  assert.equal(staffingAssignmentAuthorityIssue(status,120,writer),undefined);
+ }
+ assert.equal(staffingAssignmentAuthorityIssue('planned',20,{}),'writeRequired');
+ assert.equal(staffingAssignmentAuthorityIssue('planned',20,{canWrite:false,canValidate:true}),'writeRequired');
+ assert.equal(staffingAllocationPercent(1.00001),100);
+});
+
+test('the mounted assignment form blocks unauthorized saves and explains the reason in both locales',()=>{
+ const route=readFileSync('src/app/[orgId]/(protected)/rh/charge/page.tsx','utf8');
+ const contract=readFileSync('supabase/migrations/20261023023126_p6one_resources_hr_staffing_boundary.sql','utf8');
+ assert.match(route,/activeTab==='assignments'&&<ResourceStaffingAssignments/);
+ assert.match(contract,/approval_needed:=peak>1 OR NEW.assignment_status IN\('confirmed','active'\);/);
+ assert.match(contract,/resources','VALIDATE'\) THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='RH_STAFFING_VALIDATION_REQUIRED'/);
+ assert.match(source,/staffingAssignmentAuthorityIssue\(form.status,staffingAllocationPercent\(Number\(form.percent\)\/100\),capabilities\)/);
+ assert.match(source,/authorityIssue \? copy\[authorityIssue\]/);
+ assert.match(source,/if\(readOnly\|\|saving\|\|!dirty\|\|validationIssue\)return;\s*setSaving\(true\)/);
+ assert.match(source,/!readOnly&&authorityIssue&&<p role="status"[^>]*>\{copy\[authorityIssue\]\}/);
+ for(const locale of ['FR','EN']){
+  const copy=staffingAssignmentCopy(locale);
+  assert.ok(copy.validationRequired.includes('100'));
+  assert.notEqual(copy.validationRequired,copy.validationUnavailable);
+ }
 });
