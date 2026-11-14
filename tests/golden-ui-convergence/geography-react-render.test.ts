@@ -108,10 +108,11 @@ function loadActiveWorldChoropleth(geoCountry='FRA', regionalFetching=false, geo
   Sphere:({id,...props}:Record<string,unknown>)=>createElement('path',{...props,id,'data-sphere':id,d:'M0,0'}),
   Graticule:(props:Record<string,unknown>)=>createElement('path',{...props,'data-graticule':'true',d:'M0,0L1,1'}),
  };
- const panel=({children,readoutContent,description,exportConfig}:React.PropsWithChildren<{readoutContent?:React.ReactNode;description?:string;exportConfig?:{data:{period:string}[];columnLabels:{period:string}}}>)=>createElement('section',{
+ const panel=({children,readoutContent,description,exportConfig}:React.PropsWithChildren<{readoutContent?:React.ReactNode;description?:string;exportConfig?:{data:{country:string;region?:string;region_code?:string;period:string;value:number|null}[];columnLabels:{period:string}}}>)=>createElement('section',{
   'data-project-chart-panel':'true',
   'data-export-periods':JSON.stringify(exportConfig?.data.map(row=>row.period)),
   'data-export-period-label':exportConfig?.columnLabels.period,
+  'data-export-rows':JSON.stringify(exportConfig?.data),
  },createElement('p',null,description),children,readoutContent);
  const button=(input:React.PropsWithChildren<React.ButtonHTMLAttributes<HTMLButtonElement>&{variant?:string;disabledReason?:string}>)=>{const {children,...props}=input;delete props.variant;delete props.disabledReason;return createElement('button',props,children);};
  const regionManifest=JSON.parse(readFileSync('public/p6-geography/admin1/manifest.json','utf8'));
@@ -206,6 +207,21 @@ test('the world renderer does not substitute country contributors for an unverif
  const pending=renderToStaticMarkup(createElement(loadActiveWorldChoropleth('USA',true,'US-CA'),props));
  assert.match(pending,/Chargement des régions/);
  assert.doesNotMatch(pending,/data-contributors|La région demandée ne peut pas être vérifiée/);
+});
+
+test('country readout and export reconcile recorded regional and unassigned amounts',()=>{
+ const props={title:'Opportunities',description:'Fixture',measures:fixture,metricLabel:'Opportunities',metricFormat:{unit:'count'}};
+ for(const [language,label] of [['FR','Localisation régionale inconnue'],['EN','Unknown regional location']]){
+  const country=renderToStaticMarkup(createElement(loadActiveWorldChoropleth('FRA',false,'',language),props));
+  const region=renderToStaticMarkup(createElement(loadActiveWorldChoropleth('FRA',false,'11',language),props));
+  const exported=country.match(/data-export-rows="([^"]+)"/)?.[1]?.replaceAll('&quot;','"');
+  assert.ok(exported);
+  const rows=JSON.parse(exported) as {region:string;region_code:string;value:number|null}[];
+  assert.deepEqual(rows.filter(row=>!row.region_code).map(({region,value})=>({region,value})),[{region:label,value:1}]);
+  assert.equal(rows.reduce((sum,row)=>sum+(row.value??0),0),19);
+  assert.match(country,new RegExp('<tbody>.*'+label));
+  assert.doesNotMatch(region,new RegExp(label));
+ }
 });
 
 test('drilling into a measured region preserves the country-wide color and legend',()=>{

@@ -214,11 +214,19 @@ export function P6WorldChoropleth({
   const scopeLabel = scope.level === 'world' ? copy.world
     : scope.level === 'continent' ? p6ContinentLabel(scope.continent, language)
     : scope.level === 'region' ? scope.regionName : nationalName;
-  const records = showRegions ? activeRegions.map(region => ({
+  const regionalRecords = activeRegions.map(region => ({
     id: region.code, name: region.name, country: nationalName, iso2: country?.alpha2 ?? '',
     iso3: selectedCountry, continent: p6ContinentLabel(selectedContinent, language),
     region: region.name, region_code: region.code, measure: region.measure,
-  })) : (country && scopedData.length === 0 ? [country] : scopedData).map(item => ({
+  }));
+  if (country && showRegions && !selectedRegion && regions.unmatchedMeasure) {
+    regionalRecords.push({
+      id: 'unassigned', name: copy.unassignedRegion, country: nationalName, iso2: country.alpha2,
+      iso3: selectedCountry, continent: p6ContinentLabel(selectedContinent, language),
+      region: copy.unassignedRegion, region_code: '', measure: regions.unmatchedMeasure,
+    });
+  }
+  const records = showRegions ? regionalRecords : (country && scopedData.length === 0 ? [country] : scopedData).map(item => ({
     id: item.alpha3, name: p6CountryLabel(item, language), country: p6CountryLabel(item, language),
     iso2: item.alpha2, iso3: item.alpha3, continent: p6ContinentLabel(item.continent, language),
     region: '', region_code: '', measure: byNumeric.get(item.numeric),
