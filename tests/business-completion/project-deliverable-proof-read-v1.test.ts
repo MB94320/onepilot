@@ -14,7 +14,8 @@ import * as readDecision from '../../src/lib/projects/deliverableReadDecision.ts
 
 const org='asteria-industries',tenant='11111111-1111-4111-8111-111111111111',project='22222222-2222-4222-8222-222222222222',id='33333333-3333-4333-8333-333333333333';
 const row={id,project_id:project,organization_id:tenant,name:'Dossier final',code:'LIV-42',status:'delivered',planned_date:'2026-11-01',
- replanned_date:'2026-11-10',actual_delivery_date:'2026-11-11',first_time_right:false,acceptance_decision:'accepted_with_reserve',evidence_url:'https://external.invalid/recorded-evidence'};
+ replanned_date:'2026-11-10',actual_delivery_date:'2026-11-11',first_time_right:false,first_time_right_date:'2026-11-11',acceptance_decision:'accepted_with_reserve',
+ acceptance_comment:'Preuve : PV-042\nRéserve sur l’annexe',evidence_url:'https://external.invalid/recorded-evidence'};
 
 test('a scoped Project deliverable opens after reload, then returns without losing the project filters',()=>{
  const scope=new URLSearchParams('view=quality&q=dossier&scopeStatus=delivered');
@@ -105,6 +106,10 @@ test('the read drawer separates evidence, first-pass result and client decision 
  assert.match(en,/First-pass quality \/ No/);
  assert.match(en,/Accepted with reservations/);
  assert.match(en,/Recorded evidence reference/);
+ assert.match(en,/Reference cited in the decision comment \/ <span[^>]+>PV-042/);
+ assert.match(en,/Preuve : PV-042\s+Réserve sur l’annexe/);
+ assert.match(en,/First-pass assessment date/);
+ assert.match(en,/The transmission evidence cannot be verified from this record/);
  assert.match(en,/Open the Quality record/);
  assert.doesNotMatch(en,/href="https:\/\/external\.invalid/);
  language='FR';
@@ -150,6 +155,9 @@ test('Quality shows the same recorded decision and independent first-pass result
  assert.match(fr,/Contrôles de diffusion indisponibles/);
  assert.match(fr,/Revenir au livrable Projet/);
  assert.match(fr,/Référence de preuve enregistrée/);
+ assert.match(fr,/Référence mentionnée dans le commentaire de décision \/ <span[^>]+>PV-042/);
+ assert.match(fr,/Preuve : PV-042\s+Réserve sur l’annexe/);
+ assert.match(fr,/La preuve de transmission ne peut pas être vérifiée/);
  assert.doesNotMatch(fr,/href="https:\/\/external\.invalid/);
  language='EN';
  record={...row,acceptance_decision:'rejected',first_time_right:null};
@@ -163,6 +171,23 @@ test('Quality shows the same recorded decision and independent first-pass result
  assert.match(render(),/Legacy decision to review/);
  assert.match(render(),/First-pass quality \/ Yes/);
  assert.doesNotMatch(render(),/Back to the Project deliverable/);
+});
+
+test('decision evidence qualification does not promote ambiguous notes or generic references',()=>{
+ const ambiguous={acceptance_comment:'Observations\nPreuve : PV-042\nAutre note',actual_delivery_date:'2026-02-30',evidence_url:'file reference'};
+ assert.deepEqual(readDecision.deliverableReadDecision({...ambiguous,acceptance_decision:'accepted'},'en').evidence,{
+  decisionReference:null,recordedReference:'file reference',comment:ambiguous.acceptance_comment,recordedDelivery:false,
+ });
+ for(const acceptance_decision of [null,'legacy-review']){
+  const read=readDecision.deliverableReadDecision({...row,acceptance_decision},'fr');
+  assert.equal(read.evidence.decisionReference,null);
+  assert.equal(read.evidence.comment,row.acceptance_comment);
+ }
+ const malformed={...row,acceptance_decision:'accepted',acceptance_comment:'Preuve : un seul paragraphe non structuré'};
+ assert.equal(readDecision.deliverableReadDecision(malformed,'fr').evidence.decisionReference,null);
+ const explicit={...row,acceptance_decision:'rejected',acceptance_comment:'Preuve : PV-042\r\nRéserve conservée'};
+ assert.equal(readDecision.deliverableReadDecision(explicit,'en').evidence.decisionReference,'PV-042');
+ assert.equal(readDecision.deliverableReadDecision(explicit,'en').evidence.comment,explicit.acceptance_comment);
 });
 
 test('a cockpit delivery opens the canonical drawer and returns in the cockpit with the same filters',()=>{

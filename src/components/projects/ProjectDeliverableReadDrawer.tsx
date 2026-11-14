@@ -16,7 +16,7 @@ export function ProjectDeliverableReadDrawer({row,onClose,onEdit,qualityHref}:{
  const missing=text('Non renseigné','Not provided');
  const value=(field:string)=>{const stored=row[field];return typeof stored==='string'&&stored.trim()?stored:missing;};
  const day=(field:string)=>{const stored=row[field];return formatP6Date(typeof stored==='string'?stored:null,{locale:english?'en':'fr',fallback:missing});};
- const {clientDecision,firstPass}=deliverableReadDecision(row,english?'en':'fr');
+ const {clientDecision,firstPass,evidence}=deliverableReadDecision(row,english?'en':'fr');
  const productionStatus=String(row.status??'');
  const deliveryStatuses:Record<string,string>={draft:'Draft',planned:'Planned',open:'Open',in_progress:'In progress',completed:'Completed',delivered:'Delivered',accepted:'Accepted',cancelled:'Cancelled',archived:'Archived'};
  return <P6Drawer title={String(row.name??text('Livrable','Deliverable'))} subtitle={typeof row.code==='string'?row.code:undefined} size="large" expandable onClose={onClose}
@@ -30,6 +30,7 @@ export function ProjectDeliverableReadDrawer({row,onClose,onEdit,qualityHref}:{
     {label:text('Date replanifiée','Rescheduled date'),value:day('replanned_date')},
     {label:text('Date de remise constatée','Recorded delivery date'),value:day('actual_delivery_date')},
     {label:text('Conforme au premier passage','First-pass quality'),value:firstPass},
+    {label:text('Date du premier passage','First-pass assessment date'),value:day('first_time_right_date')},
    ]}/>
   </P6SectionCard>
   <P6SectionCard title={text('Acceptation et preuve','Acceptance and evidence')}>
@@ -38,10 +39,12 @@ export function ProjectDeliverableReadDrawer({row,onClose,onEdit,qualityHref}:{
     {label:text('Date de décision','Decision date'),value:day('accepted_date')},
     {label:text('Décideur client','Client decision maker'),value:value('approver_name')},
     {label:text('Critères d’acceptation','Acceptance criteria'),value:<span className="whitespace-pre-wrap break-words">{value('acceptance_criteria')}</span>},
-    {label:text('Référence de preuve enregistrée','Recorded evidence reference'),value:<span className="whitespace-pre-wrap break-all">{value('evidence_url')}</span>},
-    {label:text('Commentaire ou réserves','Comments or reservations'),value:<span className="whitespace-pre-wrap break-words">{value('acceptance_comment')}</span>},
+    {label:text('Référence de preuve enregistrée','Recorded evidence reference'),value:<span className="whitespace-pre-wrap break-all">{evidence.recordedReference??missing}</span>},
+    {label:text('Référence mentionnée dans le commentaire de décision','Reference cited in the decision comment'),value:<span className="whitespace-pre-wrap break-all">{evidence.decisionReference??missing}</span>},
+    {label:text('Commentaire ou réserves','Comments or reservations'),value:<span className="whitespace-pre-wrap break-words">{evidence.comment??missing}</span>},
     {label:text('Motif de rejet','Reason for rejection'),value:value('rejection_reason')},
    ]}/>
+   {evidence.recordedDelivery&&<p className="mt-3 text-sm">{text('La date de remise est enregistrée. La preuve de transmission ne peut pas être vérifiée depuis cette fiche.','The delivery date is recorded. The transmission evidence cannot be verified from this record.')}</p>}
   </P6SectionCard>
  </P6Drawer>;
 }

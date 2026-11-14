@@ -85,7 +85,7 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
   : <P6Drawer title={copy.create} onClose={onClose}><P6SearchableSelect label={copy.project} value={projectId} options={[{value:'',label:copy.chooseProject},...projects.map(p=>({value:p.id,label:`${p.code} · ${p.name}`}))]} onChange={setProjectId}/></P6Drawer>;
  if(query.isPending||!query.isFetchedAfterMount||query.error||!query.data)return <P6Drawer title={copy.deliverable} onClose={onClose}><P6EmptyState title={query.error?copy.unavailable:copy.loading} description={query.error instanceof QualityDeliverableReadError?copy[query.error.reason]:query.error?copy.projectUnavailable:undefined} action={query.error?<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>:undefined}/></P6Drawer>;
  const {record,staffing,milestones,verifiedProject}=query.data;
- const {clientDecision,firstPass}=deliverableReadDecision(record,english?'en':'fr');
+ const {clientDecision,firstPass,evidence}=deliverableReadDecision(record,english?'en':'fr');
  const editable=canWrite&&staffing?.canWrite===true&&milestones!==null;
  const control=staffing&&controls.isFetchedAfterMount&&!controls.error?controls.data?.deliveries.find(d=>d.id===record?.id&&d.project_id===projectId):undefined;
  const controlHref=control&&record?qualityDeliveryControlHref(orgId,record,[control],searchParams):null;
@@ -114,14 +114,17 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
     {label:text('Validation interne','Internal approval'),value:<P6SemanticBadge label={internalControlLabel} tone={control?.internalChecksComplete===true?'success':control?.internalChecksComplete===false?'warning':'neutral'}/>},
     {label:text('Transmission constatée','Recorded delivery'),value:formatP6Date(record.actual_delivery_date as string,dateOptions)},
     {label:text('Conforme au premier passage','First-pass quality'),value:firstPass},
+    {label:text('Date du premier passage','First-pass assessment date'),value:formatP6Date(record.first_time_right_date as string,dateOptions)},
     {label:text('Décision client','Client decision'),value:<P6SemanticBadge label={clientDecision.label} tone={clientDecision.tone}/>},
     {label:text('Date décision client','Client decision date'),value:formatP6Date(record.accepted_date as string,dateOptions)},
     {label:text('Décideur client','Client decision maker'),value:label('approver_name')},
-    {label:text('Référence de preuve enregistrée','Recorded evidence reference'),value:<span className="whitespace-pre-wrap break-all">{label('evidence_url')}</span>},
-    {label:text('Commentaire / réserves','Comments / reservations'),value:label('acceptance_comment')},
+    {label:text('Référence de preuve enregistrée','Recorded evidence reference'),value:<span className="whitespace-pre-wrap break-all">{evidence.recordedReference??missing}</span>},
+    {label:text('Référence mentionnée dans le commentaire de décision','Reference cited in the decision comment'),value:<span className="whitespace-pre-wrap break-all">{evidence.decisionReference??missing}</span>},
+    {label:text('Commentaire / réserves','Comments / reservations'),value:<span className="whitespace-pre-wrap break-words">{evidence.comment??missing}</span>},
     {label:text('Motif de rejet','Rejection reason'),value:label('rejection_reason')},
    ]}/>
    <p className="mt-3 text-sm">{text('Validation interne, transmission et décision client sont trois étapes distinctes, avec leurs preuves et décisions historisées.','Internal approval, delivery and the client decision are tracked separately with their own evidence and history.')}</p>
+   {evidence.recordedDelivery&&<p className="mt-2 text-sm">{text('La date de remise est enregistrée. La preuve de transmission ne peut pas être vérifiée depuis cette fiche.','The delivery date is recorded. The transmission evidence cannot be verified from this record.')}</p>}
    {controlHref&&<Link className={`${goldenSecondaryButtonClassName} mt-3`} href={controlHref} prefetch={false}>{text('Ouvrir les contrôles de ce livrable','Open controls for this deliverable')}</Link>}
   </P6SectionCard></>}
  </P6Drawer>;
