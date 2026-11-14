@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
-import {assistantDocumentSearch} from '../../src/lib/business/assistantDocumentSearch.ts';
+import {assistantDocumentPageSize,assistantDocumentSearch} from '../../src/lib/business/assistantDocumentSearch.ts';
 import {assistantSelection} from '../../src/lib/business/assistantTopics.ts';
-import {documentPulseSearchHref} from '../../src/lib/business/documentContextLinks.ts';
+import {documentPulseSearchHref,readDocumentPulseReturn} from '../../src/lib/business/documentContextLinks.ts';
+import {documentCataloguePath,normalizeDocumentSearchPage} from '../../src/lib/business/documentReferences.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
 const first='f5700000-0000-4000-8000-000000000042';
@@ -33,11 +34,11 @@ test('Pulse reads the guarded catalogue on demand and links canonical fiches',()
  assert.match(source,/queryKey:\['assistant-document-search',tenant\?\.id,requestedDocumentQuery\]/);
  assert.match(source,/enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent\?\.read==='catalogue'/);
  assert.match(source,/requestedDocumentQuery=workspace\.assistant_document_search==='open'&&documentQuery&&!invalidDocumentQuery\?documentQuery:null/);
- assert.match(source,/onChange=\{event=>updateWorkspace\(\{assistant_document:event\.target\.value,assistant_document_search:''\}\)\}/);
- assert.match(source,/updateWorkspace\(\{assistant_document:documentQuery,assistant_document_search:'open'\}\)/);
+ assert.match(source,/onChange=\{event=>updateWorkspace\(\{assistant_document:event\.target\.value,assistant_document_search:'',assistant_document_page:''\}\)\}/);
+ assert.match(source,/updateWorkspace\(\{assistant_document:documentQuery,assistant_document_search:'open',assistant_document_page:''\}\)/);
  assert.match(source,/\/documents\/catalog',\{cache:'no-store',credentials:'same-origin',signal\}/);
  assert.match(source,/assistantDocumentSearch\(result\.rows,requestedDocumentQuery\?\?''\)/);
- assert.match(source,/documentCataloguePath\(orgId,entry\.id,requestedDocumentQuery,'pulse-search'\)/);
+ assert.match(source,/documentCataloguePath\(orgId,entry\.id,requestedDocumentQuery,'pulse-search',documentPage\+1\)/);
  assert.match(source,/documentStatusLabel\(entry\.status,locale\)/);
  assert.match(source,/entry\.owner\?\?copy\.unassigned/);
  for(const label of ['Rechercher dans le catalogue','Aucune fiche accessible ne correspond à cette recherche.','Search catalogue','No accessible record matches this search.'])assert.ok(source.includes(label),label);
@@ -50,4 +51,32 @@ test('a submitted search survives a fresh URL read and editing clears the trigge
  const edited=new URLSearchParams(mergeWorkspaceQuery(returnParams,defaults,{assistant_document:'PROC-43',assistant_document_search:''}));
  assert.deepEqual(readWorkspaceQuery(edited,defaults),{assistant_document:'PROC-43',assistant_document_search:''});
  assert.equal(edited.get('assistant_intent'),'ged-find');
+});
+
+
+test('Pulse exposes catalogue matches beyond the first page and rejects control characters',()=>{
+ const rows=Array.from({length:43},(_,i)=>({
+  id:'f5700000-0000-4000-8000-'+String(i+1).padStart(12,'0'),
+  code:'DOC-'+i,title:'Plan de projet',
+ }));
+ const result=assistantDocumentSearch(rows,'projet');
+ assert.equal(result.total,43);
+ assert.deepEqual(result.rows.slice(assistantDocumentPageSize*2).map(row=>row.code),['DOC-40','DOC-41','DOC-42']);
+ assert.throws(()=>assistantDocumentSearch(rows,'\tprojet'),/DOCUMENT_SEARCH_INVALID/);
+});
+
+test('the exact results page survives Pulse to GED, an edited library search and a fresh return',()=>{
+ const fiche=new URL(documentCataloguePath('orion-freelance',first,'Projet','pulse-search',3),'http://localhost');
+ assert.equal(fiche.searchParams.get('ged_pulse_page'),'3');
+ fiche.searchParams.set('ged_q','other filter');
+ const returned=new URL(readDocumentPulseReturn('orion-freelance',fiche.searchParams,false)!,'http://localhost');
+ assert.equal(returned.pathname,'/orion-freelance/documents/automatisations');
+ assert.equal(returned.searchParams.get('assistant_document'),'Projet');
+ assert.equal(returned.searchParams.get('assistant_document_page'),'3');
+ for(const value of ['', '0','-2','2e6','2.5','2000000'])assert.equal(normalizeDocumentSearchPage(value),1);
+ fiche.searchParams.append('ged_pulse_page','4');
+ assert.equal(readDocumentPulseReturn('orion-freelance',fiche.searchParams,false),null);
+ const page=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
+ assert.match(page,/documentResults=documentSearch\.data\?\.rows\.slice\(documentPageStart,documentPageStart\+assistantDocumentPageSize\)/);
+ assert.match(page,/<P6Pagination count=\{documentResultCount\} page=\{documentPage\} pages=\{documentPages\}/);
 });

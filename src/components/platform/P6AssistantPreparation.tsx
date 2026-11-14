@@ -4,19 +4,20 @@ import { useState } from "react";
 import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import {useMutation,useQuery} from "@tanstack/react-query";
-import {documentCataloguePath,documentStatusLabel,type DocumentReviewEntry} from "@/lib/business/documentReferences";
+import {documentCataloguePath,documentStatusLabel,normalizeDocumentSearchPage,type DocumentReviewEntry} from "@/lib/business/documentReferences";
 import {documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
 import {assistantSelection} from "@/lib/business/assistantTopics";
 import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,assistantRequestedProject,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
-import {assistantDocumentSearch,type AssistantDocumentSearchEntry} from '@/lib/business/assistantDocumentSearch';
+import {assistantDocumentPageSize,assistantDocumentSearch,type AssistantDocumentSearchEntry} from '@/lib/business/assistantDocumentSearch';
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import type {PulseProjectAnalysis} from '@/lib/server/pulseProjectAnalysis';
 import {formatP6Date} from "@/lib/p6-ui/formatters";
 import { P6Button,P6CoverageNotice,P6PropertyGrid } from "@/components/p6/P6Primitives";
 import { goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
+import {P6Pagination} from '@/components/p6/P6TableToolbar';
 import { P6DateInput } from '@/components/p6/P6DateInput';
 import { HrSectionCard } from "@/components/hr/HrReferenceUi";
 import {P6PulseIcon} from '@/components/branding/P6PulseIcon';
@@ -30,7 +31,7 @@ const preparationCopy = {
   invalidResource:'Le filtre ressource est invalide.',resourceForwarded:'Filtre ressource transmis aux pages RH. Chaque page vérifie l’accès à la ressource.',removeResource:'Retirer le filtre ressource',
   absencePeriod:'Période de consultation des absences',from:'Du',to:'Au',invalidAbsencePeriod:'Corrigez les dates pour ouvrir les absences de cette période.',
   documentQuery:'Document recherché',documentQueryPlaceholder:'Référence, titre ou propriétaire',invalidDocumentQuery:'La recherche documentaire doit contenir au plus 120 caractères sans caractère de contrôle.',
-  searchCatalogue:'Rechercher dans le catalogue',searchDescription:'Lecture directe des métadonnées autorisées : référence, titre, propriétaire et statut.',searchingCatalogue:'Recherche dans le catalogue…',searchEmpty:'Aucune fiche accessible ne correspond à cette recherche.',searchResults:'Résultats documentaires',searchCount:(count:number)=>`${count} fiche(s) accessible(s) trouvée(s).`,searchLimited:(count:number)=>`Les 20 premières fiches sont affichées sur ${count}. Affinez la recherche.`,documentOwner:'Propriétaire',unassigned:'Non renseigné',searchUnavailable:'La recherche dans le catalogue est indisponible.',
+  searchCatalogue:'Rechercher dans le catalogue',searchDescription:'Lecture directe des métadonnées autorisées : référence, titre, propriétaire et statut.',searchingCatalogue:'Recherche dans le catalogue…',searchEmpty:'Aucune fiche accessible ne correspond à cette recherche.',searchResults:'Résultats documentaires',searchCount:(count:number)=>`${count} fiche(s) accessible(s) trouvée(s).`,documentOwner:'Propriétaire',unassigned:'Non renseigné',searchUnavailable:'La recherche dans le catalogue est indisponible.',
   workQuestion:'Question de travail',draftNotice:'Le brouillon reste dans cette page jusqu’à l’envoi pour analyse.',
   accessibleSources:'Routes métier autorisées',noSource:'Aucune route source autorisée pour cette intention dans votre périmètre.',unusableSources:'Routes sources non utilisables par P6ONE Pulse pour cette intention :',
   moduleDenied:'module non autorisé',contextInvalid:'contexte à corriger',coverageLimit:'Cette couverture confirme les routes attendues autorisées et le contexte local. La disponibilité et la complétude sont vérifiées à la lecture. La lecture détaillée intervient dans les sections Sources ci-dessous.',incompleteGuard:'Aucune analyse ne sera présentée comme complète tant que ces routes restent indisponibles.',
@@ -61,7 +62,7 @@ const preparationCopy = {
   invalidResource:'The resource filter is invalid.',resourceForwarded:'The resource filter is passed to HR pages. Each page verifies access to the resource.',removeResource:'Remove resource filter',
   absencePeriod:'Leave review period',from:'From',to:'To',invalidAbsencePeriod:'Correct the dates to open leave records for this period.',
   documentQuery:'Document search',documentQueryPlaceholder:'Reference, title or owner',invalidDocumentQuery:'Document search must contain no more than 120 characters and no control character.',
-  searchCatalogue:'Search catalogue',searchDescription:'Direct read of authorized metadata: reference, title, owner and status.',searchingCatalogue:'Searching catalogue…',searchEmpty:'No accessible record matches this search.',searchResults:'Document results',searchCount:(count:number)=>`${count} accessible record(s) found.`,searchLimited:(count:number)=>`The first 20 records are displayed out of ${count}. Refine the search.`,documentOwner:'Owner',unassigned:'Not provided',searchUnavailable:'Catalogue search is unavailable.',
+  searchCatalogue:'Search catalogue',searchDescription:'Direct read of authorized metadata: reference, title, owner and status.',searchingCatalogue:'Searching catalogue…',searchEmpty:'No accessible record matches this search.',searchResults:'Document results',searchCount:(count:number)=>`${count} accessible record(s) found.`,documentOwner:'Owner',unassigned:'Not provided',searchUnavailable:'Catalogue search is unavailable.',
   workQuestion:'Working question',draftNotice:'The draft stays on this page until you request analysis.',
   accessibleSources:'Authorized business source routes',noSource:'No source route is authorized for this intent within your scope.',unusableSources:'Source routes P6ONE Pulse cannot use for this intent:',
   moduleDenied:'module not authorized',contextInvalid:'context must be corrected',coverageLimit:'This coverage confirms expected authorized routes and local context only. Availability and completeness are checked when reading. Source details are read in the sections below.',incompleteGuard:'No analysis will be presented as complete while these routes remain unavailable.',
@@ -217,6 +218,11 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
     return assistantDocumentSearch(result.rows,requestedDocumentQuery??'');
    },
   });
+  const documentResultCount=documentSearch.data?.total??0;
+  const documentPages=Math.max(1,Math.ceil(documentResultCount/assistantDocumentPageSize));
+  const documentPage=Math.min(normalizeDocumentSearchPage(workspace.assistant_document_page),documentPages)-1;
+  const documentPageStart=documentPage*assistantDocumentPageSize;
+  const documentResults=documentSearch.data?.rows.slice(documentPageStart,documentPageStart+assistantDocumentPageSize)??[];
   const reviewOpen=workspace.assistant_review==='open'&&intent?.read==="review";
   const review=useQuery<DocumentReviewEntry[]>({
    queryKey:['assistant-document-review',tenant?.id],enabled:reviewOpen&&canReadDocuments,retry:false,staleTime:0,gcTime:0,
@@ -242,7 +248,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
       <div className="grid gap-3 sm:grid-cols-2" aria-label={copy.preparation}>
         <label className="block text-sm">{copy.domain}
           <select className={goldenInputClassName+' mt-1 w-full'} value={domain?.id??''} disabled={ambiguousContext} onChange={event=>{
-            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:'',assistant_review:'',assistant_document_search:'',assistant_project_read:'',assistant_project_origin:'',assistant_project_view:''});
+            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:'',assistant_review:'',assistant_document_search:'',assistant_document_page:'',assistant_project_read:'',assistant_project_origin:'',assistant_project_view:''});
             setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseDomain}</option>
@@ -251,7 +257,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_document_search:'',assistant_project_read:''});setProjectDraft(null);setQuestionDraft(null);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_document_search:'',assistant_document_page:'',assistant_project_read:''});setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -280,7 +286,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </div>}
         {documentContext&&<label className="block text-sm">{copy.documentQuery}
           <input className={goldenInputClassName+' mt-1 w-full'} value={workspace.assistant_document} maxLength={121} placeholder={copy.documentQueryPlaceholder}
-            onChange={event=>updateWorkspace({assistant_document:event.target.value,assistant_document_search:''})}/>
+            onChange={event=>updateWorkspace({assistant_document:event.target.value,assistant_document_search:'',assistant_document_page:''})}/>
           {invalidDocumentQuery&&<span role="alert" className="mt-1 block">{copy.invalidDocumentQuery}</span>}
         </label>}
         <label className="block text-sm">{copy.workQuestion}
@@ -335,15 +341,16 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         <P6Button variant="secondary" disabled={!documentQuery||invalidDocumentQuery||documentSearch.isFetching} onClick={()=>{
           if(!documentQuery||invalidDocumentQuery)return;
           if(requestedDocumentQuery===documentQuery)void documentSearch.refetch();
-          else updateWorkspace({assistant_document:documentQuery,assistant_document_search:'open'});
+          else updateWorkspace({assistant_document:documentQuery,assistant_document_search:'open',assistant_document_page:''});
         }}>{copy.searchCatalogue}</P6Button>
         {requestedDocumentQuery&&(documentSearch.isPending||documentSearch.isFetching?<p role="status" className="text-sm">{copy.searchingCatalogue}</p>:documentSearch.isError?<div className="space-y-2"><p role="alert" className="text-sm">{searchErrorLabel(documentSearch.error,copy)}</p><P6Button variant="ghost" onClick={()=>void documentSearch.refetch()}>{copy.retry}</P6Button></div>:documentSearch.data&&<div className="space-y-2 text-sm">
           <p role="status">{documentSearch.data.total===0?copy.searchEmpty:copy.searchCount(documentSearch.data.total)}</p>
-          {documentSearch.data.total>20&&<p>{copy.searchLimited(documentSearch.data.total)}</p>}
-          {documentSearch.data.rows.length>0&&<ul className="space-y-2">{documentSearch.data.rows.map(entry=><li key={entry.id} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-            <Link className="font-medium underline underline-offset-4" href={documentCataloguePath(orgId,entry.id,requestedDocumentQuery,'pulse-search')}>{entry.code} · {entry.title}</Link>
+          {documentResults.length>0&&<ul className="grid gap-2 sm:grid-cols-2">{documentResults.map(entry=><li key={entry.id} className="min-w-0 space-y-1 rounded-lg border border-slate-200 p-3 [overflow-wrap:anywhere] dark:border-slate-700">
+            <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full text-left'} href={documentCataloguePath(orgId,entry.id,requestedDocumentQuery,'pulse-search',documentPage+1)}>{entry.code} · {entry.title}</Link>
             <span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">{documentStatusLabel(entry.status,locale)} · {copy.documentOwner}: {entry.owner??copy.unassigned}</span>
           </li>)}</ul>}
+          <P6Pagination count={documentResultCount} page={documentPage} pages={documentPages}
+            onPage={page=>updateWorkspace({assistant_document_page:page>0?String(page+1):''})}/>
         </div>)}
       </section>}
       {canReadDocuments&&intent?.read==="review"&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.directCatalogue}>

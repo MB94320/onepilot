@@ -87,7 +87,7 @@ export function qualityDocumentGaps(row: QualityDocument): string[] {
 }
 
 export const documentCatalogueScopeDefaults={ged_q:"",ged_module:"",ged_phase:"",ged_format:""};
-export const documentCatalogueWorkspaceDefaults={ged_view:"pilotage",ged_layout:"cards",ged_document:"",ged_version:"",ged_compare_version:"",ged_origin:"",ged_pulse_q:"",...documentCatalogueScopeDefaults};
+export const documentCatalogueWorkspaceDefaults={ged_view:"pilotage",ged_layout:"cards",ged_document:"",ged_version:"",ged_compare_version:"",ged_origin:"",ged_pulse_q:"",ged_pulse_page:"",...documentCatalogueScopeDefaults};
 
 export function normalizedDocumentSearchQuery(query:string) {
  const normalized=query.trim();
@@ -96,7 +96,12 @@ export function normalizedDocumentSearchQuery(query:string) {
 
 /** Canonical deep link to a catalogue fiche. It carries the tenant and fiche id,
  * never a storage URL or a claim that the referenced file is published. */
-export function documentCataloguePath(organization:string,documentId?:string|null,search?:string,origin?:'pulse-search') {
+export function normalizeDocumentSearchPage(value:string) {
+ if(!/^[1-9]\d{0,5}$/.test(value))return 1;
+ return Number(value);
+}
+
+export function documentCataloguePath(organization:string,documentId?:string|null,search?:string,origin?:'pulse-search',page=1) {
  const base='/'+encodeURIComponent(organization)+'/documents/bibliotheque';
  const query=new URLSearchParams();
  if(documentId)query.set('ged_document',documentId);
@@ -105,6 +110,7 @@ export function documentCataloguePath(organization:string,documentId?:string|nul
  if(origin&&pulseQuery){
   query.set('ged_origin',origin);
   query.set('ged_pulse_q',pulseQuery);
+  if(Number.isSafeInteger(page)&&page>1&&page<=999999)query.set('ged_pulse_page',String(page));
  }
  return query.size?base+'?'+query.toString():base;
 }

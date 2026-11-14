@@ -1,4 +1,4 @@
-import {documentCataloguePath,normalizedDocumentSearchQuery,type DocumentVersionRead} from './documentReferences.ts';
+import {documentCataloguePath,normalizeDocumentSearchPage,normalizedDocumentSearchQuery,type DocumentVersionRead} from './documentReferences.ts';
 import {auditEvidenceReturnHref} from '../projects/auditWorkspaceNavigation.ts';
 
 /**
@@ -14,19 +14,20 @@ export function projectDocumentCatalogueHref(organization: string) {
 }
 
 /** Return to the Pulse search, requesting a fresh read of the same valid query. */
-export function documentPulseSearchHref(organization:string,query:string) {
+export function documentPulseSearchHref(organization:string,query:string,page=1) {
  const search=new URLSearchParams({assistant_domain:'ged',assistant_intent:'ged-find'});
  const normalized=normalizedDocumentSearchQuery(query);
  if(normalized){
   search.set('assistant_document',normalized);
   search.set('assistant_document_search','open');
+  if(Number.isSafeInteger(page)&&page>1&&page<=999999)search.set('assistant_document_page',String(page));
  }
  return `/${encodeURIComponent(organization)}/documents/automatisations?${search.toString()}`;
 }
 
-export function documentPulseCatalogueReturnHref(organization:string,origin:string,isReview:boolean,search:string) {
+export function documentPulseCatalogueReturnHref(organization:string,origin:string,isReview:boolean,search:string,page=1) {
  if(origin==='pulse-review'&&isReview)return documentPulseReviewHref(organization);
- if(origin==='pulse-search'&&!isReview&&normalizedDocumentSearchQuery(search))return documentPulseSearchHref(organization,search);
+ if(origin==='pulse-search'&&!isReview&&normalizedDocumentSearchQuery(search))return documentPulseSearchHref(organization,search,page);
  return null;
 }
 
@@ -34,8 +35,9 @@ export function readDocumentPulseReturn(organization:string,search:Pick<URLSearc
  const [origin]=search.getAll('ged_origin');
  const dedicated=search.getAll('ged_pulse_q');
  const current=search.getAll('ged_q');
- if(search.getAll('ged_origin').length!==1||dedicated.length>1||!dedicated.length&&current.length>1)return null;
- return documentPulseCatalogueReturnHref(organization,origin,isReview,dedicated[0]??current[0]??'');
+ const pages=search.getAll('ged_pulse_page');
+ if(search.getAll('ged_origin').length!==1||dedicated.length>1||pages.length>1||!dedicated.length&&current.length>1)return null;
+ return documentPulseCatalogueReturnHref(organization,origin,isReview,dedicated[0]??current[0]??'',normalizeDocumentSearchPage(pages[0]??''));
 }
 
 export function documentReviewFromPulseHref(organization:string,documentId:string) {
