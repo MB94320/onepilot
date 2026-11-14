@@ -2,7 +2,7 @@
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {use,useState} from 'react';import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useSearchParams} from 'next/navigation';
-import {CalendarDays,Plus,Clock3,CheckCircle2,XCircle,RotateCcw} from 'lucide-react';
+import {CalendarDays,Plus,Clock3,CheckCircle2,XCircle,RotateCcw,Users,Layers} from 'lucide-react';
 import ActionMenu,{type ActionMenuExtraItem} from '@/components/ui/ActionMenu';
 import {Bar,BarChart,CartesianGrid,LabelList,ResponsiveContainer} from 'recharts';
 import {P6ChartTooltip as Tooltip,P6ChartXAxis as XAxis,P6ChartYAxis as YAxis} from '@/components/p6/P6ChartFormatting';
@@ -24,7 +24,7 @@ import HrCanonicalAbsenceForm from './HrCanonicalAbsenceForm';
 import {ResourceFormShell} from './ResourceFormShell';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {p6MeasuredNumber} from '@/lib/p6-ui/formatters';
-import {resourceAbsenceBalanceScope,resourceAbsenceStatusTone} from '@/lib/hr/resourceAbsencePresentation';
+import {resourceAbsenceBalanceIndicators,resourceAbsenceBalanceScope,resourceAbsenceStatusTone} from '@/lib/hr/resourceAbsencePresentation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import type {LanguageCode} from '@/config/translations';
 import {getHrAbsenceCopy,hrAbsenceAmount,hrAbsenceDate,hrAbsenceDecisionError,hrAbsenceStatusLabel,hrAbsenceText,hrAbsenceTypeLabel,hrAbsenceUnitLabel,selectedHrAbsence} from './HrAbsenceCopy';
@@ -59,6 +59,7 @@ export default function HrAbsencesPage({params}:{params:Promise<{orgId:string}>}
   const employee=person.get(String(row.employee_id)),type=absenceType.get(String(row.absence_type_id));
   return [employee?.full_name,employee?.employee_number,type?.name,type?.name?hrAbsenceTypeLabel(type.name,language):null];
  });
+ const balanceKpis=resourceAbsenceBalanceIndicators(balanceScope.rows);
  const setBalanceSearch=(absence_balance_search:string)=>setWorkspace({absence_balance_search});
  const setRequestSearch=(absence_search:string)=>setWorkspace({absence_search});
  const locale=language==='EN'?'en':'fr';
@@ -121,8 +122,18 @@ export default function HrAbsencesPage({params}:{params:Promise<{orgId:string}>}
   {decision&&<ResourceFormShell title={decision.label} description={copy.decision.description} onClose={()=>setDecision(null)} dirty={Boolean(comment)} busy={busy} valid={Boolean(comment.trim())} submitLabel={copy.decision.submit} disabledReason={copy.decision.disabled} size="standard" onSubmit={async e=>{e.preventDefault();if(busy||!comment.trim())return;setBusy(true);setError('');try{const result=await db.rpc('p6one_hr_decide_absence' as never,{p_id:decision.row.id,p_expected_updated_at:decision.row.updated_at,p_action:decision.action,p_comment:comment} as never);if(result.error){setError(hrAbsenceDecisionError(result.error.message,language));return;}await refresh();setDecision(null);}catch{setError(copy.decision.retryError);}finally{setBusy(false);}}}><p className="text-sm">{hrAbsenceText(decision.row.employee_name,language)} · {hrAbsenceDate(decision.row.start_date,language)} → {hrAbsenceDate(decision.row.end_date,language)}</p><label className="block text-sm">{copy.decision.reason}<textarea aria-label={copy.decision.reasonAria} required className={hrInputClassName+' w-full'} value={comment} onChange={e=>setComment(e.target.value)}/></label>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}</ResourceFormShell>}
   </> : undefined,
   kpis: balancesView
-   ? balanceScope.state==='ready'&&<P6KpiGrid><ResourceKpiCard meaning="context" icon={CalendarDays} label={copy.balanceScope.count} value={balanceScope.rows.length} description={copy.balanceScope.countDetail}/></P6KpiGrid>
-   : <P6KpiGrid><ResourceKpiCard meaning="context" icon={CalendarDays} label={copy.kpis.requests} value={requests.length} description={copy.kpis.requestsDescription}/><ResourceKpiCard meaning="review" icon={Clock3} label={copy.kpis.pending} value={requests.filter(r=>['submitted','manager_approved'].includes(String(r.status))).length} description={copy.kpis.pendingDescription}/><ResourceKpiCard meaning="completed" icon={CheckCircle2} label={copy.kpis.approved} value={requests.filter(r=>r.status==='approved'&&r.approved_at).length} description={copy.kpis.approvedDescription}/></P6KpiGrid>,
+   ? balanceScope.state==='ready'&&<P6KpiGrid>
+      <ResourceKpiCard meaning="context" icon={CalendarDays} label={copy.balanceScope.count} value={balanceKpis.records} description={copy.balanceScope.countDetail}/>
+      <ResourceKpiCard meaning="volume" icon={Users} label={copy.balanceScope.employees} value={balanceKpis.employees} description={copy.balanceScope.employeesDetail}/>
+      <ResourceKpiCard meaning="volume" icon={Layers} label={copy.balanceScope.types} value={balanceKpis.types} description={copy.balanceScope.typesDetail}/>
+      <ResourceKpiCard meaning="review" icon={Clock3} label={copy.balanceScope.pending} value={balanceKpis.pending} description={copy.balanceScope.pendingDetail}/>
+    </P6KpiGrid>
+   : <P6KpiGrid>
+      <ResourceKpiCard meaning="context" icon={CalendarDays} label={copy.kpis.requests} value={requests.length} description={copy.kpis.requestsDescription}/>
+      <ResourceKpiCard meaning="review" icon={Clock3} label={copy.kpis.pending} value={requests.filter(r=>['submitted','manager_approved'].includes(String(r.status))).length} description={copy.kpis.pendingDescription}/>
+      <ResourceKpiCard meaning="completed" icon={CheckCircle2} label={copy.kpis.approved} value={requests.filter(r=>r.status==='approved'&&r.approved_at).length} description={copy.kpis.approvedDescription}/>
+      <ResourceKpiCard meaning="in_progress" icon={Layers} label={copy.kpis.drafts} value={requests.filter(r=>r.status==='draft').length} description={copy.kpis.draftsDescription}/>
+    </P6KpiGrid>,
   scope: balancesView
    ? <GoldenFilterBlock title={copy.balanceScope.title} active={Object.entries(balanceFilterDefaults).some(([key,value])=>workspace[key as keyof typeof balanceFilterDefaults]!==value)} onReset={()=>setWorkspace(balanceFilterDefaults)} resultCount={balanceScope.rows.length} totalCount={data.balances.length}>
       <P6SearchField label={copy.balanceScope.search} placeholder={copy.balanceScope.placeholder} value={workspace.absence_balance_search} onChange={setBalanceSearch}/>

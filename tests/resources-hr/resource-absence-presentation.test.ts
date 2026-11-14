@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {resourceEligibleAbsenceBalances,resourceAbsenceUnit,resourceAbsenceStatusTone,resourceAbsenceBalanceScope} from '../../src/lib/hr/resourceAbsencePresentation.ts';
+import {resourceEligibleAbsenceBalances,resourceAbsenceUnit,resourceAbsenceStatusTone,resourceAbsenceBalanceScope,resourceAbsenceBalanceIndicators} from '../../src/lib/hr/resourceAbsencePresentation.ts';
 test('absence unit preserves hours/half-days/days and never guesses a day for unknown data',()=>{
  assert.equal(resourceAbsenceUnit('half_day'),'Demi-journées');assert.equal(resourceAbsenceUnit('hour',true),'h');assert.equal(resourceAbsenceUnit('day',true),'j');
  for(const value of [null,undefined,'',0,'unknown'])assert.equal(resourceAbsenceUnit(value,true),'Unité non renseignée');
@@ -24,6 +24,17 @@ test('un solde d’absence couvre toute la période et appartient au bon type et
  assert.deepEqual(resourceEligibleAbsenceBalances(rows,{...scope,to:'2027-01-01'}),[]);
  assert.deepEqual(resourceEligibleAbsenceBalances(rows,{...scope,from:''}),[]);
  assert.deepEqual(resourceEligibleAbsenceBalances(rows,{...scope,from:'2027-01-01'}),[]);
+});
+
+test('balance indicators count unique resources and types without combining native units',()=>{
+ const rows=[
+  {employee_id:'a',absence_type_id:'hour',pending_amount:0},
+  {employee_id:'a',absence_type_id:'day',pending_amount:'1.5'},
+  {employee_id:'b',absence_type_id:'day',pending_amount:3},
+ ];
+ assert.deepEqual(resourceAbsenceBalanceIndicators(rows),{records:3,employees:2,types:2,pending:2});
+ assert.equal(resourceAbsenceBalanceIndicators([...rows,{employee_id:'b',pending_amount:null}]).pending,null);
+ assert.equal(resourceAbsenceBalanceIndicators([]).pending,0);
 });
 
 test('balance scope matches names, employee numbers and types on inclusive periods without changing measured zero',()=>{

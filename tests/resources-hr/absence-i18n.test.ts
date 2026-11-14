@@ -134,7 +134,7 @@ test('mounted balance view shares a bilingual scope between KPI, canonical table
   assert.equal(p6ExportDisplayValue('2026-03-31',{kind:'date'},'fr'),'31/03/2026');
   assert.equal(p6ExportDisplayValue('2026-03-31',{kind:'date'},'en'),'2026/03/31');
   assert.equal(p6ExportDisplayValue(0,{kind:'number'},'en'),0);
-  assert.match(page,/value=\{balanceScope.rows.length\}/);
+  assert.match(page,/resourceAbsenceBalanceIndicators\(balanceScope\.rows\)/);
   assert.match(page,/totalCount=\{data.balances.length\}/);
   assert.match(page,/invalid-period'[\s\S]*P6CoverageNotice[\s\S]*rows=\{balanceScope.rows\} canCopy=\{cap.canExport\} canExport=\{cap.canExport\}/);
   assert.match(page,/searchControl=\{\{value:workspace.absence_balance_search,onChange:setBalanceSearch,rowsAlreadyFiltered:true\}\}/);

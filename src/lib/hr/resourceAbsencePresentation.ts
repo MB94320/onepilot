@@ -1,5 +1,6 @@
 import type {BusinessTone} from '../business/semantics.ts';
 import {normalizeSearch} from '../p6-ui/search.ts';
+import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 /** Display the stored unit, never infer days from a missing/unknown value. */
 export function resourceAbsenceUnit(value:unknown,compact=false){
  const units:Readonly<Record<string,readonly [string,string]>>={hour:['Heures','h'],day:['Jours','j'],half_day:['Demi-journées','demi-j']};
@@ -30,6 +31,23 @@ export function resourceEligibleAbsenceBalances<T extends {id:string}>(rows:read
   return employee_id===scope.employee&&absence_type_id===scope.kind&&
    typeof period_start==='string'&&typeof period_end==='string'&&period_start<=scope.from&&period_end>=scope.to;
  });
+}
+
+/** Count covered subjects rather than summing balances across different units. */
+export function resourceAbsenceBalanceIndicators(rows:readonly Record<string,unknown>[]){
+ const employees=new Set<string>();
+ const types=new Set<string>();
+ const pending=rows.map(row=>{
+  if(typeof row.employee_id==='string'&&row.employee_id.trim())employees.add(row.employee_id);
+  if(typeof row.absence_type_id==='string'&&row.absence_type_id.trim())types.add(row.absence_type_id);
+  return p6MeasuredNumber(row.pending_amount);
+ });
+ return {
+  records:rows.length,
+  employees:employees.size,
+  types:types.size,
+  pending:pending.some(amount=>amount===null)?null:pending.filter(amount=>amount!==null&&amount>0).length,
+ };
 }
 
 type BalanceScope={resource:string;from:string;to:string;search:string};
