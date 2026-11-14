@@ -9,6 +9,7 @@ test('the GED version projection refuses an ambiguous or malformed history as on
  assert.deepEqual(documentVersionReadProjection([row]),[{id:row.id,number:2,status:'review',createdAt:row.created_at}]);
  for(const rows of [
   [row,{...row,id:'f5800000-0000-4000-8000-000000000043'}],
+  [row,{...row,version_number:1}],
   [{...row,status:'  '}],
   [{...row,created_at:'not-a-date'}],
   [{...row,id:'  '}],
@@ -22,5 +23,6 @@ test('the protected route and active history fail closed with a retry instead of
  assert.match(route,/return NextResponse\.json\(\{message:status===401[\s\S]*?'Le registre des versions est indisponible\.'\},\{status,headers\}\)/);
  assert.match(history,/versions\.isError\?<div className="space-y-2">/);
  assert.match(history,/onClick=\{\(\)=>void versions\.refetch\(\)\}/);
+ assert.match(history,/const confirmed=versions\.isSuccess&&!versions\.isFetching&&!versions\.isPlaceholderData/);
  assert.doesNotMatch(route,/service_role|SUPABASE_SERVICE/);
 });
