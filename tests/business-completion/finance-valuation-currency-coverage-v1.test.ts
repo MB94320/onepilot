@@ -100,7 +100,7 @@ test('valuation opens source periods using the persisted scoped register and off
  assert.match(page,/const storesRegisterFilters=localizedRegister\|\|isValuation/);
  assert.match(page,/storesRegisterFilters\?workspace\.finance_search:localSearch/);
  assert.match(page,/storesRegisterFilters\?workspace\.finance_status:localStatusFilter/);
- assert.match(page,/const valuationPeriods=isValuation\?scopedRows/);
+ assert.match(page,/const valuationPeriods=isValuation\?registerRows/);
  assert.match(page,/valuationPeriods\.filter\(row=>financeValuationAlertStatus\(row\.period,valuationAlert\)===true\)/);
  assert.match(page,/setWorkspace\(\{finance_view:'pilotage',finance_alert:signal,finance_record:''\}\)/);
  assert.match(page,/setWorkspace\(\{finance_view:'alerts',finance_alert:'',finance_record:''\}\)/);

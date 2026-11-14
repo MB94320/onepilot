@@ -435,7 +435,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   ] : [
     { key: "project", label: isValuation?valuationCopy.columns.project:"Projet", value: row => row.displayCode }, { key: "period", label: isValuation?valuationCopy.columns.period:"Période", value: row => isValuation?collectionMonth(row.period?.period_start):month(row.period?.period_start) }, { key: "production", label: isValuation?valuationCopy.columns.production:"Production", value: row => isValuation?collectionMoney(row.period?.production_amount,row.currency):euro(row.period?.production_amount) }, { key: "costs", label: isValuation?valuationCopy.columns.costs:"Coût total", value: row => isValuation?collectionMoney(row.period?.totalCost,row.currency):euro(row.period?.totalCost) }, { key: "margin", label: isValuation?valuationCopy.columns.margin:"Marge", value: row => isValuation?collectionMoney(row.period?.marginAmount,row.currency):euro(row.period?.marginAmount) }, { key: "rate", label: isValuation?valuationCopy.columns.marginRate:"Marge %", value: row => isValuation?valuationPercent(row.period?.marginRate):pct(row.period?.marginRate) }, { key: "etc", label: isValuation?valuationCopy.columns.etc:"ETC · reste à dépenser", value: row => isValuation?collectionMoney(row.period?.etc,row.currency):euro(row.period?.etc) }, { key: "eac", label: isValuation?valuationCopy.columns.eac:"EAC · coût à terminaison", value: row => isValuation?collectionMoney(row.period?.eac,row.currency):euro(row.period?.eac) }, { key: "status", label: isValuation?valuationCopy.columns.status:"Statut", value: row => row.displayStatus },
   ];
-  const scopedRows = filtered.filter(row => columns.every((column) => !columnFilters[column.key]?.length || columnFilters[column.key].includes(txt(column.value(row)))));
+  const registerRows = filtered.filter(row => columns.every((column) => !columnFilters[column.key]?.length || columnFilters[column.key].includes(txt(column.value(row)))));
+  const valuationAlert=isValuation&&tab==='pilotage'?readFinanceValuationAlert(workspace.finance_alert):null;
+  const valuationPeriods=isValuation?registerRows.flatMap(row=>row.kind==='period'?[row]:[]):[];
+  const scopedRows=valuationAlert?valuationPeriods.filter(row=>financeValuationAlertStatus(row.period,valuationAlert)===true):registerRows;
   const matchesCollectionAlert = (row:RegisterRow,alert:FinanceReceivableAlert) => {
     const source=collectionAlertRow(row);
     return Boolean(source&&financeReceivableRegisterAlertMatches(source,alert,asOf));
@@ -455,10 +458,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const cashReceiptReconciliationRows=isCash?scopedRows.filter(row=>{
     const source=collectionAlertRow(row);return Boolean(source&&financeReceivableNeedsReconciliation(source));
   }):[];
-  const valuationAlert=isValuation&&tab==='pilotage'?readFinanceValuationAlert(workspace.finance_alert):null;
-  const valuationPeriods=isValuation?scopedRows.flatMap(row=>row.kind==='period'?[row]:[]):[];
-  const visible = valuationAlert?valuationPeriods.filter(row=>financeValuationAlertStatus(row.period,valuationAlert)===true)
-    :cashCheckActive?cashReconciliationRows:cashReceiptCheckActive?cashReceiptReconciliationRows:collectionAlert?scopedRows.filter(row=>matchesCollectionAlert(row,collectionAlert)):scopedRows;
+  const visible = cashCheckActive?cashReconciliationRows:cashReceiptCheckActive?cashReceiptReconciliationRows:collectionAlert?scopedRows.filter(row=>matchesCollectionAlert(row,collectionAlert)):scopedRows;
   const currencyCoverage=financeCollectionCurrencyCoverage(visible.flatMap(row=>row.kind==='period'?[row.currency]:[]));
   const consolidatedCurrency=currencyCoverage.state==='single'?currencyCoverage.currency:null;
   const consolidatedMoney=(value:unknown)=>collectionMoney(value,consolidatedCurrency);
