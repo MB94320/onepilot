@@ -11,6 +11,7 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {formatP6Date, formatP6Month, formatP6Number, formatP6Percent} from '@/lib/p6-ui/formatters';
 import {objectiveMeasurementParameter,objectiveMeasurementSourceRow,type ObjectiveMeasurementHistory as History,type ObjectiveMeasurementHistoryRow,type objectiveMeasurementSelection} from '@/lib/pilotage/objectiveMeasurementHistory';
 import {objectiveMeasurementCommandAvailable,parseObjectiveMeasurementCommand,requestObjectiveMeasurementCommand} from '@/lib/pilotage/objectiveMeasurementCommand';
+import {emptyObjectiveMeasurementDraft,objectiveMeasurementDraftFromHistory} from '@/lib/pilotage/objectiveMeasurementDraft';
 import {requestPilotageAuthority} from '@/lib/pilotage/authorization';
 import {objectiveMeasurementFinanceHref} from '@/lib/pilotage/objectiveMeasurementSources';
 import Link from 'next/link';
@@ -33,6 +34,7 @@ const copy = {
     linkedInvalid: 'Le lien ne désigne pas une mesure unique.',
     retry: 'Réessayer',
     record: 'Enregistrer une mesure', cancel: 'Annuler', save: 'Confirmer la mesure', saving: 'Enregistrement…',
+    newFromMeasurement: 'Créer un nouveau relevé à partir de cette mesure',
     value: 'Valeur mesurée', confidenceInput: 'Confiance (%)', reference: 'Référence de source', commentInput: 'Commentaire',
     invalid: 'Renseignez une date non future, une valeur, une confiance de 0 à 100 et une référence de source.',
     deniedWrite: 'Vous n’avez plus le droit d’enregistrer une mesure.', conflict: 'Une mesure existe déjà pour cette date ou cette requête.', unavailableWrite: 'La commande de mesure est indisponible. Le brouillon est conservé.',
@@ -56,6 +58,7 @@ const copy = {
     linkedInvalid: 'The link does not identify a single measurement.',
     retry: 'Try again',
     record: 'Record measurement', cancel: 'Cancel', save: 'Confirm measurement', saving: 'Recording…',
+    newFromMeasurement: 'Start a new reading from this measurement',
     value: 'Measured value', confidenceInput: 'Confidence (%)', reference: 'Source reference', commentInput: 'Comment',
     invalid: 'Enter a non-future date, a value, confidence from 0 to 100, and a source reference.',
     deniedWrite: 'You no longer have permission to record a measurement.', conflict: 'A measurement already exists for this date or request.', unavailableWrite: 'The measurement command is unavailable. The draft has been kept.',
@@ -116,7 +119,7 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
   const labels = copy[language];
   const queryClient=useQueryClient();
   const [recordOpen,setRecordOpen]=useState(false);
-  const [draft,setDraft]=useState({date:'',value:'',confidence:'',reference:'',comment:''});
+  const [draft,setDraft]=useState(emptyObjectiveMeasurementDraft);
   const requestId=useRef<string|null>(null);
   const submitPending=useRef(false);
   const submissionScope=useRef<ObjectiveMeasurementSubmissionScope|null>(null);
@@ -198,10 +201,15 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
     return result;
   },onSuccess:async result=>{
     const scope=submissionScope.current;
-    requestId.current=null;setDraft({date:'',value:'',confidence:'',reference:'',comment:''});setRecordOpen(false);
+    requestId.current=null;setDraft(emptyObjectiveMeasurementDraft());setRecordOpen(false);
     await Promise.all([history.refetch(),queryClient.invalidateQueries({queryKey:['pilotage-v13',orgId]})]);
     if(scope&&objectiveMeasurementSubmissionScopeIsCurrent(scope,window.location,orgId,objectiveId))onRecordedMeasurement?.(result.id);
   }});
+  const startFromMeasurement=(row:ObjectiveMeasurementHistoryRow)=>{
+    if(!recordAvailable||record.isPending)return;
+    requestId.current=null;submissionScope.current=null;record.reset();
+    setDraft(objectiveMeasurementDraftFromHistory(row));setRecordOpen(true);
+  };
   const recordError=record.error?.message==='PILOTAGE_MEASUREMENT_INVALID'?labels.invalid
     :record.error?.message==='PILOTAGE_MEASUREMENT_DENIED'?labels.deniedWrite
       :record.error?.message==='PILOTAGE_MEASUREMENT_CONFLICT'?labels.conflict:record.error?labels.unavailableWrite:null;
@@ -229,7 +237,9 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
       :linked.isError?<P6CoverageNotice title={labels.linked} tone="warning"
         action={<P6Button variant="ghost" onClick={()=>void linked.refetch()}>{labels.retry}</P6Button>}>{linkedError}</P6CoverageNotice>
       :linkedRow&&<section aria-label={labels.linked} className="space-y-2">
-        <h4 className="text-sm font-semibold">{labels.linked}</h4>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">{labels.linked}</h4>
+          {recordAvailable&&<P6Button variant="ghost" disabled={record.isPending} onClick={()=>startFromMeasurement(linkedRow)}>{labels.newFromMeasurement}</P6Button>}
+        </div>
         <P6PropertyGrid columns={2} items={columns.map(column=>({
           label:column.label,value:column.render?.(linkedRow)??column.displayValue?.(linkedRow)??String(column.value(linkedRow)??'—'),
         }))}/>
@@ -240,6 +250,7 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
     <P6ExportPolicyProvider value={{allowed: canExport, authorize: authorizeExport, copy: {allowed: canCopy, authorize: requireCurrentHistory}}}>
       <P6DataTable label={labels.title} rows={data?.items ?? []} columns={columns}
         selectedId={linkedRow?.id}
+        onSelect={row=>onRecordedMeasurement?.(row.id)}
         loading={history.isFetching} error={error} onRetry={() => void history.refetch()}
         emptyTitle={labels.emptyTitle} emptyDescription={labels.emptyDescription}
         canExport={canExport && Boolean(data?.complete)} canCopy={canCopy && Boolean(data?.complete)}
