@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {emptyEightD,eightDSteps,qualityClosureFailures} from '../../src/lib/business/qualityRecords.ts';
-import {qualityActionWorkflowFailures,qualityNcClosing} from '../../src/lib/projects/qualityWorkflowValidation.ts';
+import {emptyEightD,eightDSteps,parseQualityPatch,qualityClosureFailures,type WhyNode,type WhyTree} from '../../src/lib/business/qualityRecords.ts';
+import {qualityActionWorkflowFailures,qualityEightDDraftFailures,qualityNcClosing,removeDraftEightDTeamMember,removeDraftWhyBranch} from '../../src/lib/projects/qualityWorkflowValidation.ts';
 
 test('linked action completion requires a proof without treating a draft as completed',()=>{
  const linked={status:'done',source_entity_type:'risk',source_entity_id:'risk-1',proof_reference:'',evidence_url:''};
@@ -38,6 +38,32 @@ test('a complete 8D, proven root cause and effective corrective action satisfy t
  assert.ok(qualityClosureFailures({eight_d:eightD,five_whys},[{...action,closure_validated:false}]).length>0);
 });
 
+test('a new D1 team entry and a D4 branch can be discarded without losing other NC edits or saved causes',()=>{
+ const eightD=emptyEightD();
+ eightD.problem.what='Defect reproduced on review';
+ eightD.team=[{employeeId:'11111111-1111-4111-8111-111111111111',role:'leader'},{employeeId:'',role:'member'}];
+ const cause=(id:string,parentId:string|null,text:string):WhyNode=>({id,parentId,cause:text,nature:'escape',category:'method',validated:false,evidence:''});
+ const saved=cause('11111111-1111-4111-8111-111111111111',null,'Saved root');
+ const added=cause('22222222-2222-4222-8222-222222222222',saved.id,'');
+ const child=cause('33333333-3333-4333-8333-333333333333',added.id,'Working sub-cause');
+ const other=cause('44444444-4444-4444-8444-444444444444',null,'Keep unrelated draft');
+ const tree:WhyTree={version:1,nodes:[saved,added,child,other]};
+ assert.deepEqual(qualityEightDDraftFailures(eightD,tree),['invalid_eight_d','invalid_cause_tree']);
+ assert.throws(()=>parseQualityPatch('project_nonconformities',{eight_d:eightD,five_whys:tree}),/QUALITY_INVALID_8D/);
+ const savedIds=new Set([saved.id]);
+ assert.equal(removeDraftEightDTeamMember(eightD,0,1),eightD);
+ assert.equal(removeDraftWhyBranch(tree,saved.id,savedIds),tree);
+ assert.equal(removeDraftWhyBranch(tree,added.id,new Set([saved.id,child.id])),tree);
+ const repairedEightD=removeDraftEightDTeamMember(eightD,1,1);
+ const repairedTree=removeDraftWhyBranch(tree,added.id,savedIds);
+ assert.deepEqual(repairedEightD.team,[eightD.team[0]]);
+ assert.equal(repairedEightD.problem.what,eightD.problem.what);
+ assert.deepEqual(repairedTree.nodes,[saved,other]);
+ assert.deepEqual(qualityEightDDraftFailures(repairedEightD,repairedTree),[]);
+ assert.deepEqual(parseQualityPatch('project_nonconformities',{eight_d:repairedEightD,five_whys:repairedTree}),{eight_d:repairedEightD,five_whys:repairedTree});
+ assert.throws(()=>parseQualityPatch('project_nonconformities',{eight_d:repairedEightD,five_whys:tree}),/QUALITY_INVALID_CAUSE_TREE/);
+});
+
 test('the Project/Quality form binds the local gate while retaining server-side authorization',()=>{
  const form=readFileSync(new URL('../../src/components/quality/CanonicalQualityRecordForm.tsx',import.meta.url),'utf8');
  const route=readFileSync(new URL('../../src/app/api/organizations/[orgId]/projects/[id]/quality/route.ts',import.meta.url),'utf8');
@@ -45,6 +71,10 @@ test('the Project/Quality form binds the local gate while retaining server-side 
  assert.match(form,/qualityActionWorkflowFailures\(draft\)\.map/);
  assert.match(form,/qualityNcClosing\(row,draft\)\?qualityClosureFailures/);
  assert.match(form,/workflowFailures\.length===0/);
+ assert.match(form,/draftFailures\.length===0&&workflowFailures\.length===0/);
+ assert.match(form,/index>=savedTeamCount&&<P6Button onClick=\{\(\)=>setEightD\(previous=>removeDraftEightDTeamMember/);
+ assert.match(form,/!savedCauseIds\.has\(node\.id\)&&<P6Button onClick=\{\(\)=>setTree\(previous=>removeDraftWhyBranch/);
+ assert.match(form,/Remove the new branch and its sub-causes/);
  assert.match(form,/Contrôles requis avant changement d’état/);
  assert.match(form,/Required checks before changing status/);
  assert.match(form,/Add evidence before completing the linked action/);

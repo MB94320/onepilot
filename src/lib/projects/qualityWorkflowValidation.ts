@@ -1,3 +1,5 @@
+import {validateEightD,validateWhyTree,type EightD,type WhyTree} from '../business/qualityRecords.ts';
+
 type Row=Record<string,unknown>;
 
 const terminalActionStatuses=new Set(['done','completed','closed']);
@@ -6,6 +8,7 @@ const linkedActionSources=new Set(['gate','review','requirement','project']);
 const correctiveActionTypes=new Set(['corrective','recurrence_prevention']);
 
 export type QualityActionWorkflowFailure='proof_required'|'effectiveness_required';
+export type QualityEightDDraftFailure='invalid_eight_d'|'invalid_cause_tree';
 
 function nonEmptyText(value:unknown){return typeof value==='string'&&value.trim()?value.trim():'';}
 
@@ -29,4 +32,27 @@ export function qualityActionWorkflowFailures(row:Row):QualityActionWorkflowFail
 
 export function qualityNcClosing(row:Row,draft:Row){
  return ['closed','completed'].includes(String(draft.status))&&(!row.id||draft.status!==row.status);
+}
+
+export function qualityEightDDraftFailures(eightD:EightD,tree:WhyTree):QualityEightDDraftFailure[]{
+ const failures:QualityEightDDraftFailure[]=[];
+ if(!validateEightD(eightD))failures.push('invalid_eight_d');
+ if(!validateWhyTree(tree))failures.push('invalid_cause_tree');
+ return failures;
+}
+
+export function removeDraftEightDTeamMember(eightD:EightD,index:number,savedCount:number):EightD{
+ if(!Number.isInteger(index)||index<savedCount||index>=eightD.team.length)return eightD;
+ return {...eightD,team:eightD.team.filter((_,memberIndex)=>memberIndex!==index)};
+}
+
+/** Cancel a new branch as a unit without removing or leaving any saved cause orphaned. */
+export function removeDraftWhyBranch(tree:WhyTree,branchId:string,savedIds:ReadonlySet<string>):WhyTree{
+ if(savedIds.has(branchId)||!tree.nodes.some(node=>node.id===branchId))return tree;
+ const removed=new Set([branchId]);
+ for(const id of removed){
+  if(savedIds.has(id))return tree;
+  for(const node of tree.nodes){if(node.parentId===id)removed.add(node.id);}
+ }
+ return {...tree,nodes:tree.nodes.filter(node=>!removed.has(node.id))};
 }
