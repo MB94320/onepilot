@@ -8,6 +8,25 @@ export function staffingAllocationPercent(ratio:number) {
  return Number((ratio*100).toFixed(2));
 }
 
+type StaffingAssignmentNeedPeriod={start_date:string;end_date:string;staffing_status:string};
+
+function staffingCalendarDay(value:string){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
+ const day=Date.parse(value);
+ return Number.isFinite(day)&&new Date(day).toISOString().slice(0,10)===value?day:null;
+}
+
+/** Mirrors the date and linked-need checks of the canonical assignment contract. */
+export function staffingAssignmentPeriodIssue(start:string,end:string,status:string,need?:StaffingAssignmentNeedPeriod){
+ const from=staffingCalendarDay(start),to=staffingCalendarDay(end);
+ if(from===null||to===null||to<from||to-from>3660*86_400_000)return 'dates';
+ if(!need)return undefined;
+ const needFrom=staffingCalendarDay(need.start_date),needTo=staffingCalendarDay(need.end_date);
+ if(needFrom===null||needTo===null||from<needFrom||to>needTo)return 'needPeriodMismatch';
+ if(['proposed','planned','confirmed','active'].includes(status)&&!['open','partially_staffed','staffed'].includes(need.staffing_status))return 'needNotOngoing';
+ return undefined;
+}
+
 export function resourceStaffingTotals(projects:readonly StaffingDemandProjection[]){
  const knownSum=(field:keyof StaffingDemandProjection)=>!projects.length||projects.some(row=>row[field]===null||!Number.isFinite(row[field]))?null:projects.reduce((sum,row)=>sum+row[field]!,0);
  const requested=knownSum('requested_hours'),assigned=knownSum('assigned_hours'),remaining=knownSum('remaining_to_staff_hours');
