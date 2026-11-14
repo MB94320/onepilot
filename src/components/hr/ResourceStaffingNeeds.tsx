@@ -22,7 +22,7 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {staffingNeedHref,staffingRecordId,staffingRecordUnavailable} from '@/lib/hr/staffingRecordNavigation';
 import {staffingNeedCopy} from '@/lib/hr/staffingNeedCopy';
-import {staffingNeedsSkillScope,staffingSkillCatalogueHref} from '@/lib/hr/staffingSkillNavigation';
+import {staffingNeedsSkillScope,staffingSkillCatalogueHref,staffingSkillProjectContext} from '@/lib/hr/staffingSkillNavigation';
 type Need={id:string;project_id:string;code:string;title:string;description:string|null;requested_function_id:string|null;start_date:string;end_date:string;requested_hours:number;staffing_status:string;priority:string;decision_comment:string|null;updated_at:string};
 type NeedSkill={staffing_need_id:string;canonical_skill_id:string|null;skill_id:string|null;required_level:number};
 type Reference={id:string;name:string};
@@ -57,8 +57,11 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
  }});
  const data=query.data;
  const skillScope=staffingNeedsSkillScope(data?.needs??[],data?.links??[],data?.skills??[],workspace.staffingSkillId,data?.canonicalRequirementsAvailable===true);
+ const staffingProject=search.get('staffingSkillProject');
+ const skillReturnContext=query.isSuccess&&skillScope.skill&&!skillScope.unavailable&&staffingProject&&staffingProject===projectId
+  ?staffingSkillProjectContext(search.get('staffingSkillView')??'',staffingProject,skillScope.skill.id,skillScope.rows,data?.links??[],search.get('staffingSkillResource')??undefined):null;
  const skillCatalogueHref=skillScope.skill&&active?.id===organizationId&&allowedModules.includes('resources')
-  ?staffingSkillCatalogueHref(orgId,skillScope.skill.id):null;
+  ?staffingSkillCatalogueHref(orgId,skillScope.skill.id,skillReturnContext??undefined):null;
  const activeSelection=selected===undefined&&requestedNeedId?skillScope.rows.find(row=>row.id.toLowerCase()===requestedNeedId):selected;
  const assignmentsHref=activeSelection?staffingNeedHref(orgId,activeSelection,'assignments',new URLSearchParams(search.toString())):null;
  const canWrite=cap.canWrite && data?.canonicalRequirementsAvailable===true;

@@ -1,12 +1,13 @@
 'use client';
 import {useState} from 'react';
 import Link from 'next/link';
+import {useSearchParams} from 'next/navigation';
 import {P6ActionMenu,P6Button,P6Drawer,P6EmptyState,P6PropertyGrid,P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {goldenDatasetSelectClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {resourceSkillCatalogStatus,type ResourceSkillCatalogRecord} from '@/lib/hr/resourceSkillCatalog';
-import {staffingSkillNeedsHref} from '@/lib/hr/staffingSkillNavigation';
+import {staffingSkillNeedsHref,staffingSkillProjectContext} from '@/lib/hr/staffingSkillNavigation';
 import type {ResourceSkillMatrixAssessment,ResourceSkillNeed,ResourceSkillNeedLink} from '@/lib/hr/resourceSkillMatrixPresentation';
 import {ResourceDataTable} from './ResourceDataTable';
 import {ResourceSkillMatrix} from './ResourceSkillMatrix';
@@ -21,10 +22,15 @@ type Person=Parameters<typeof ResourceSkillMatrix>[0]['people'][number];
 export function ResourceSkillLibraryWorkspace({organizationId,catalog,allCatalog,rows,people,needs,links,view,requirementsAvailable,onSaved,onEditingChange,onReturnToRadar}:{organizationId:string;view:'resource'|'matrix'|'catalog';requirementsAvailable:boolean;catalog:ResourceSkillCatalogRecord[];allCatalog:ResourceSkillCatalogRecord[];rows:ResourceSkillMatrixAssessment[];people:Person[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];onSaved:()=>Promise<void>;onEditingChange?:(editing:boolean)=>void;onReturnToRadar?:()=>void}){
  const language=useP6SelectorLanguage(),copy=getHrSkillsCopy(language),cap=useResourceCapabilities(),[workspace,setWorkspace]=useWorkspaceQuery({library_status:'active',library_skill:''});
  const {active,allowedModules}=useP6Tenant();
+ const search=useSearchParams();
  const status=['active','inactive','all'].includes(workspace.library_status)?workspace.library_status:'active';
  const selected=allCatalog.find(skill=>skill.id===workspace.library_skill)??null;
- const staffingHref=selected&&requirementsAvailable&&active?.id===organizationId&&allowedModules.includes('resources')
-  ?staffingSkillNeedsHref(active.slug||active.id,selected.id):null;
+ const selectedProject=view==='matrix'?search.get('matrix_project'):view==='resource'?search.get('skill_project'):null;
+ const scopedStaffing=selectedProject&&selectedProject!=='all'?selectedProject:null;
+ const assessedPerson=view==='resource'?people.find(person=>person.id===search.get('skill_resource')):null;
+ const staffingContext=selected&&scopedStaffing&&requirementsAvailable?staffingSkillProjectContext(view,scopedStaffing,selected.id,needs,links,assessedPerson?.id):null;
+ const staffingHref=selected&&requirementsAvailable&&active?.id===organizationId&&allowedModules.includes('resources')&&(!scopedStaffing||staffingContext)
+  ?staffingSkillNeedsHref(active.slug||active.id,selected.id,staffingContext??undefined):null;
  const setSelected=(skill:ResourceSkillCatalogRecord|null)=>setWorkspace({library_skill:skill?.id??''});
  const [editor,setEditor]=useState<ResourceSkillCatalogRecord|'new'|null>(null);
  const visible=catalog.filter(skill=>status==='all'||resourceSkillCatalogStatus(skill)===status);
@@ -52,7 +58,7 @@ export function ResourceSkillLibraryWorkspace({organizationId,catalog,allCatalog
    ]}
    actions={skill=><P6ActionMenu label={skill.name} onView={()=>setSelected(skill)} onEdit={cap.canWrite?()=>setEditor(skill):undefined}/>}
   />}
-  {selected&&<P6Drawer title={selected.name} subtitle={[selected.family,selected.category].filter(Boolean).join(' · ')||copy.drawer.classificationMissing} onClose={()=>setSelected(null)} size="large" expandable footer={radarReturn||staffingHref||cap.canWrite?<div className="flex flex-wrap justify-end gap-2">{radarReturn}{staffingHref&&<Link className={goldenSecondaryButtonClassName} href={staffingHref}>{copy.drawer.staffingNeeds}</Link>}{cap.canWrite&&<P6Button onClick={()=>{setEditor(selected);setSelected(null);}}>{copy.drawer.edit}</P6Button>}</div>:undefined}>
+  {selected&&<P6Drawer title={selected.name} subtitle={[selected.family,selected.category].filter(Boolean).join(' · ')||copy.drawer.classificationMissing} onClose={()=>setSelected(null)} size="large" expandable footer={radarReturn||staffingHref||cap.canWrite?<div className="flex flex-wrap justify-end gap-2">{radarReturn}{staffingHref&&<Link className={goldenSecondaryButtonClassName} href={staffingHref} prefetch={false}>{staffingContext?copy.drawer.projectStaffingNeeds:copy.drawer.staffingNeeds}</Link>}{cap.canWrite&&<P6Button onClick={()=>{setEditor(selected);setSelected(null);}}>{copy.drawer.edit}</P6Button>}</div>:undefined}>
    <div className="space-y-4"><P6PropertyGrid items={[{label:copy.catalog.code,value:selected.code},{label:copy.catalog.status,value:statusLabel(selected)},{label:copy.drawer.serverVersion,value:selected.updated_at},{label:copy.drawer.canonicalId,value:selected.id}]}/><p className="text-sm">{selected.description??copy.drawer.descriptionMissing}</p>
     <ResourceDataTable label={copy.drawer.levels} minWidthClassName="min-w-[480px]" rows={[0,1,2,3,4].map(level=>({id:String(level),level:'N'+level,expectation:selected.level_expectations?.[String(level)]??null,evidence:selected.level_evidence?.[String(level)]??null}))} contextKey="rh-skill-definition-levels" columns={[{key:'level',label:copy.drawer.level,value:r=>r.level},{key:'expectation',label:copy.drawer.expectation,value:r=>r.expectation,render:r=><span className="block max-w-80 whitespace-normal break-words">{r.expectation??copy.drawer.notProvided}</span>},{key:'evidence',label:copy.drawer.evidence,value:r=>r.evidence,render:r=><span className="block max-w-80 whitespace-normal break-words">{r.evidence??copy.drawer.notProvidedFeminine}</span>}]}/>
     <ResourceAuditPanel organizationId={organizationId} entityId={selected.id}/>
