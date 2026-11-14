@@ -44,5 +44,5 @@ test("collections alerts are actionable and do not reuse margin or billing advic
   assert.match(page, /alertCurrencyCoverage\.state!=='single'\?collectionsCopy\.currencyCoverage\.amountUnavailable\(matchingRows\.length\)/);
   assert.match(page, /<P6BusinessAlert key=\{alert\} title=\{item\.title\} observed=\{observed\}/);
   assert.match(page, /setWorkspace\(\{finance_view:'pilotage',finance_alert:alert\}\)/);
-  assert.match(page, /!collectionMode && !isCash && !isBilling && <HrSectionCard[^>]+title=\{isValuation\?valuationCopy\.alerts\.title:"Alertes et recommandations financières"\}/);
+  assert.match(page, /!collectionMode && !isCash && !isBilling && !isValuation && <HrSectionCard[^>]+title=\{"Alertes et recommandations financières"\}/);
 });

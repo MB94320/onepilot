@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import {getFinanceCollectionsCopy} from '../../src/components/finance/financeCollectionsCopy.ts';
 import {financeValuationCopy} from '../../src/components/finance/financeValuationCopy.ts';
 import {financeCollectionCurrencyCoverage} from '../../src/lib/finance/collectionCurrencyCoverage.ts';
+import {financeValuationAlertStatus,readFinanceValuationAlert} from '../../src/lib/finance/valuationAlerts.ts';
 import {formatP6Month,formatP6Percent} from '../../src/lib/p6-ui/formatters.ts';
 
 const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
@@ -39,8 +40,6 @@ test('valuation exports, tooltips and warnings expose the attested currency cont
  assert.match(page,/description=\{projectCurrencyMeasures\?collectionsCopy\.analysis\.descriptionForCurrency\(consolidatedCurrency as string\)/);
  assert.match(page,/formatter=\{value=>projectCurrencyMeasures\?consolidatedMoney\(value\):euro\(value\)\}/);
  assert.match(page,/currencyBlocksAggregation&&<p>\{currencyCoverageLabel\}<\/p>/);
- assert.match(page,/\{aggregateMoney\(totals\.outstanding\)\} \{isValuation\?valuationCopy\.alerts\.receivablesAction/);
- assert.match(page,/isValuation\?valuationCopy\.alerts\.marginPrefix:[^}]+\} \{isValuation\?valuationPercent\(aggregateMarginRate\):pct\(aggregateMarginRate\)\}/);
 
  const fr=getFinanceCollectionsCopy('FR');
  const en=getFinanceCollectionsCopy('EN');
@@ -58,8 +57,8 @@ test('valuation copy binds complete FR EN surfaces and locale-aware formats',()=
  assert.equal(en.columns.costs,'Total cost');
  assert.equal(fr.form.save,'Enregistrer');
  assert.equal(en.form.save,'Save');
- assert.match(fr.alerts.marginPrefix,/Marge consolidée/);
- assert.match(en.alerts.marginPrefix,/Consolidated margin/);
+ assert.equal(fr.signal.items['valuation-margin'].title,'Marges critiques');
+ assert.equal(en.signal.items['valuation-margin'].title,'Critical margins');
  assert.equal(formatP6Percent(12.5,{locale:'fr',precision:1}),'12,5 %');
  assert.equal(formatP6Percent(12.5,{locale:'en',precision:1}),'12.5 %');
  assert.notEqual(formatP6Month('2026-09-01',{locale:'fr'}),formatP6Month('2026-09-01',{locale:'en'}));
@@ -78,4 +77,33 @@ test('valuation exports retain the existing fresh Finance READ EXPORT authority 
  assert.match(page,/<DataExportMenu data=\{visible\} columns=\{exportColumns\}/);
  assert.match(page,/financeChartCoverage\.hasValues&&!currencyBlocksAggregation[\s\S]*?exportConfig=\{\{type:"bar"/);
  assert.match(page,/financeTrendCoverage\.hasValues&&!currencyBlocksAggregation[\s\S]*?exportConfig=\{\{type:"line"/);
+});
+
+test('valuation alerts distinguish measured zero, missing facts and actionable periods',()=>{
+ const empty={outstanding:null,unbilled_revenue_amount:null,pca_amount:null,marginAmount:null,marginRate:null};
+ const zero={outstanding:0,unbilled_revenue_amount:0,pca_amount:0,marginAmount:0,marginRate:null};
+ for(const signal of ['valuation-receivables','valuation-billing','valuation-margin'] as const){
+  assert.equal(financeValuationAlertStatus(empty,signal),null);
+  assert.equal(financeValuationAlertStatus(zero,signal),false);
+ }
+ assert.equal(financeValuationAlertStatus({...empty,outstanding:6},'valuation-receivables'),true);
+ assert.equal(financeValuationAlertStatus({...empty,pca_amount:7},'valuation-billing'),true);
+ assert.equal(financeValuationAlertStatus({...empty,unbilled_revenue_amount:0},'valuation-billing'),null);
+ assert.equal(financeValuationAlertStatus({...empty,marginAmount:-1},'valuation-margin'),true);
+ assert.equal(financeValuationAlertStatus({...empty,marginAmount:2,marginRate:8},'valuation-margin'),true);
+ assert.equal(financeValuationAlertStatus({...empty,marginAmount:3,marginRate:18},'valuation-margin'),false);
+ assert.equal(readFinanceValuationAlert('valuation-margin'),'valuation-margin');
+ assert.equal(readFinanceValuationAlert('outstanding'),null);
+});
+
+test('valuation opens source periods using the persisted scoped register and offers a return',()=>{
+ assert.match(page,/const storesRegisterFilters=localizedRegister\|\|isValuation/);
+ assert.match(page,/storesRegisterFilters\?workspace\.finance_search:localSearch/);
+ assert.match(page,/storesRegisterFilters\?workspace\.finance_status:localStatusFilter/);
+ assert.match(page,/const valuationPeriods=isValuation\?scopedRows/);
+ assert.match(page,/valuationPeriods\.filter\(row=>financeValuationAlertStatus\(row\.period,valuationAlert\)===true\)/);
+ assert.match(page,/setWorkspace\(\{finance_view:'pilotage',finance_alert:signal,finance_record:''\}\)/);
+ assert.match(page,/setWorkspace\(\{finance_view:'alerts',finance_alert:'',finance_record:''\}\)/);
+ assert.match(page,/unavailable>0&&valuationCopy\.signal\.partial\(unavailable\)/);
+ assert.match(page,/affected>0&&<P6Button aria-label=\{valuationCopy\.signal\.open/);
 });
