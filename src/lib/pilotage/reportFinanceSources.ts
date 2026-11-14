@@ -44,6 +44,10 @@ function preserveReportFilters(
  if(end)target.set('pilotage_end',end);
  const layouts=search.getAll('pilotage_layout');
  if(layouts.length===1&&layouts[0]==='table')target.set('pilotage_layout','table');
+ const views=search.getAll('pilotage_view');
+ // A project-focused report supports Alerts, but not the organisation-wide
+ // Analyses view. Preserve only that non-default active view.
+ if(views.length===1&&views[0]==='alerts')target.set('pilotage_view','alerts');
  const scopes=search.getAll('pilotage_project');
  const scope=scopes.length===1?id(scopes[0]):null;
  if(scope===projectId)target.set('pilotage_project',scope);

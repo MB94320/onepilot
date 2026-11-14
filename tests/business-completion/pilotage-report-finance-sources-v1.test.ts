@@ -50,7 +50,7 @@ test('Finance returns only from an exact selected period to the persisted projec
 test('Finance round trip restores only the validated report register context',()=>{
  const context=new URLSearchParams({
   pilotage_search:'margin review',pilotage_owner:'Finance',pilotage_axis:'Profitability',
-  pilotage_end:'2026-02-28',pilotage_layout:'table',pilotage_project:project,
+  pilotage_end:'2026-02-28',pilotage_layout:'table',pilotage_view:'alerts',pilotage_project:project,
   returnTo:'/admin',
  });
  context.append('pilotage_status','draft');
@@ -67,6 +67,7 @@ test('Finance round trip restores only the validated report register context',()
  assert.equal(filters.get('pilotage_axis'),'Profitability');
  assert.equal(filters.get('pilotage_end'),'2026-02-28');
  assert.equal(filters.get('pilotage_layout'),'table');
+ assert.equal(filters.get('pilotage_view'),'alerts');
  assert.equal(filters.get('pilotage_project'),project);
  assert.equal(filters.has('pilotage_status'),false);
  assert.equal(filters.has('returnTo'),false);
@@ -79,6 +80,7 @@ test('Finance round trip restores only the validated report register context',()
  assert.equal(returned.searchParams.get('pilotage_axis'),'Profitability');
  assert.equal(returned.searchParams.get('pilotage_end'),'2026-02-28');
  assert.equal(returned.searchParams.get('pilotage_layout'),'table');
+ assert.equal(returned.searchParams.get('pilotage_view'),'alerts');
  assert.equal(returned.searchParams.has('returnTo'),false);
 
  filters.set('pilotage_project',otherProject);
@@ -89,6 +91,25 @@ test('Finance round trip restores only the validated report register context',()
  const repeatedContext=new URL(pilotageReportFinanceReturnHref('asteria',outbound.searchParams,{id:january,project_id:project})!,'http://localhost');
  assert.equal(repeatedContext.searchParams.get('pilotage_search'),null);
  assert.equal(repeatedContext.searchParams.get('pilotage_project'),project);
+
+ const unsupported=new URLSearchParams(context);
+ unsupported.set('pilotage_view','analyses');
+ const unsupportedSource=pilotageReportFinanceSources('asteria',
+  {id:reportId,period_start:'2026-01-01',period_end:'2026-01-31',source_modules:['finance']},[project],[
+   {id:january,project_id:project,period_start:'2026-01-01',period_end:'2026-01-31'},
+  ],unsupported);
+ assert.equal(unsupportedSource.length,1);
+ const unsupportedFilters=new URLSearchParams(new URL(unsupportedSource[0].href,'http://localhost').searchParams.get('finance_report_filters')??'');
+ assert.equal(unsupportedFilters.has('pilotage_view'),false);
+ const repeatedView=new URLSearchParams(context);
+ repeatedView.append('pilotage_view','alerts');
+ const repeatedSource=pilotageReportFinanceSources('asteria',
+  {id:reportId,period_start:'2026-01-01',period_end:'2026-01-31',source_modules:['finance']},[project],[
+   {id:january,project_id:project,period_start:'2026-01-01',period_end:'2026-01-31'},
+  ],repeatedView);
+ assert.equal(repeatedSource.length,1);
+ const repeatedFilters=new URLSearchParams(new URL(repeatedSource[0].href,'http://localhost').searchParams.get('finance_report_filters')??'');
+ assert.equal(repeatedFilters.has('pilotage_view'),false);
 });
 
 test('invalid report periods, malformed records and unrelated projects never produce inferred links',()=>{
