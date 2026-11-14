@@ -8,7 +8,7 @@ test('exact missing capability keeps tenant/project scope on legacy guarded read
  assert.deepEqual(r.data,{guarded:true});assert.deepEqual(calls,[['p6_project_resource_scope',{p_tenant:'tenant',p_project:'project'}],['p6_project_record_detail',{p_tenant:'tenant',p_project:'project'}]]);
 });
 test('denial, timeout and internal missing dependency never select another read path',async()=>{
- for(const error of [{code:'42501',message:'DENIED'},{code:'PGRST202',message:'Could not find the function public.other_dependency(x)'},{code:'42883',message:'missing internal dependency'},{code:'57014',message:'timeout'}]){let count=0;const r=await readProjectResourceScope(async()=>{count++;return {data:null,error};},'tenant','project');assert.equal(count,1);assert.equal(r.error,error);}
+ for(const error of [{code:'42501',message:'DENIED'},{code:'42703',message:'missing internal column'},{code:'PGRST202',message:'Could not find the function public.other_dependency(x)'},{code:'42883',message:'missing internal dependency'},{code:'57014',message:'timeout'}]){let count=0;const r=await readProjectResourceScope(async()=>{count++;return {data:null,error};},'tenant','project');assert.equal(count,1);assert.equal(r.error,error);}
 });
 
 const task={id:'wbs-1',name:'Dossier de conception détaillée',startDate:'2026-10-01',dueDate:'2026-10-28',plannedHours:12,responsibleId:'employee-1'};

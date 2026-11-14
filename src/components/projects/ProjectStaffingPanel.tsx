@@ -12,13 +12,12 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
 import {validStaffingInput,type StaffingInput} from '@/lib/projects/staffingContract';
-import {hasProjectResourceCapacity,type ProjectResourceProjection} from '@/lib/projects/projectResourceProjection';
+import {hasProjectResourceCapacity} from '@/lib/projects/projectResourceProjection';
 import {projectStaffingAssignmentSelection,projectStaffingSelectedAssignment,projectStaffingTimeHref,staffingTimeEligibleStatuses} from '@/lib/hr/staffingRecordNavigation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {P6KpiGrid,P6KpiCard} from '@/components/p6/P6Primitives';
-type Assignment={id:string;task_id:string|null;employee_id:string;staffing_need_id:string|null;assignment_status:string;start_date:string;end_date:string;planned_hours:number;allocation_percent:number;assignment_reason:string|null;updated_at:string};
-type Detail={canWrite:boolean;people:{id:string;name:string}[];tasks:{id:string;name:string;startDate:string;dueDate:string;plannedHours:number}[];needs:{id:string;code:string;title:string}[];assignments:Assignment[];workload:Partial<ProjectResourceProjection>|null;workloadWarning:string|null};
+import {projectStaffingReadCopy,readProjectStaffingResponse,type ProjectStaffingAssignment as Assignment} from '@/lib/projects/projectStaffingRead';
 const canonicalId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function resourceAssignmentHref(resourcesRoot:string,row:Assignment){
@@ -44,7 +43,10 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
   ?active.slug||active.id:null;
  const resourcesRoot=resourcesOrgId?`/${encodeURIComponent(resourcesOrgId)}/rh`:null;
  const url=`/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/staffing`;
- const query=useQuery<Detail>({queryKey:['project-staffing',orgId,projectId],retry:false,refetchOnMount:'always',queryFn:async({signal})=>{const response=await fetch(url,{signal,cache:'no-store'});const result=await response.json();if(!response.ok)throw Error(result.message);return result;}});
+ const query=useQuery({queryKey:['project-staffing',orgId,projectId],retry:false,refetchOnMount:'always',
+  queryFn:async({signal})=>readProjectStaffingResponse(await fetch(url,{signal,cache:'no-store'}),projectId),
+ });
+ const readCopy=projectStaffingReadCopy(query.error,english);
  const [editor,setEditor]=useState<StaffingInput|null>(null);const [initial,setInitial]=useState('');
  const data=query.data;
  const peopleById=new Map(data?.people.map(person=>[person.id,person.name]));
@@ -61,10 +63,13 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
  for(const assignment of data?.assignments??[])if(['planned','confirmed','active'].includes(assignment.assignment_status)&&assignment.task_id)assignedByTask.set(assignment.task_id,(assignedByTask.get(assignment.task_id)??0)+assignment.planned_hours);
  const unstaffed=data?.tasks.filter(task=>task.plannedHours>(assignedByTask.get(task.id)??0)+1e-8)??[];
  function start(row?:Assignment){const value:StaffingInput=row?{id:row.id,updatedAt:row.updated_at,taskId:row.task_id??'',employeeId:row.employee_id,needId:row.staffing_need_id??'',startDate:row.start_date,endDate:row.end_date,plannedHours:row.planned_hours,allocationPercent:row.allocation_percent,reason:row.assignment_reason??''}:{id:crypto.randomUUID(),taskId:'',employeeId:'',needId:'',startDate:'',endDate:'',plannedHours:0,allocationPercent:0,reason:''};setInitial(JSON.stringify(value));setEditor(value);}
- async function save(){const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(editor)});const result=await response.json();if(!response.ok)throw Error(result.message);setEditor(null);await query.refetch();onSaved?.();}
- return <P6SectionCard title="Affectations de staffing" description="Affectations réelles, distinctes des responsables de tâches et de la RACI. Elles alimentent le moteur Ressources de charge/capacité existant.">
-  {query.isPending?<p role="status">Chargement…</p>:query.error?<P6EmptyState title="Staffing indisponible" description={query.error.message}/>:data&&<>
-   {(data.canWrite||resourcesRoot)&&<div className="mb-3 flex flex-wrap gap-2">{data.canWrite&&<P6Button onClick={()=>{selectAssignment('');start();}}>Affecter une ressource</P6Button>}{resourcesRoot&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={`${resourcesRoot}/charge?projectId=${encodeURIComponent(projectId)}`}>Ouvrir Staffing & capacité</Link>}</div>}
+ async function save(){if(!assignmentsReady||!data?.canWrite)throw Error(english?'Project write access could not be confirmed.':'Le droit d’écriture Projet n’a pas pu être confirmé.');const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(editor)});const result=await response.json();if(!response.ok)throw Error(result.message);setEditor(null);await query.refetch();onSaved?.();}
+ return <P6SectionCard title={english?'Staffing assignments':'Affectations de staffing'} description={english?'Staffing assignments feed the Resources workload and capacity calculations.':'Les affectations de staffing alimentent les calculs de charge et de capacité Ressources.'}>
+  {query.error?<P6EmptyState title={readCopy.title} description={readCopy.description} action={<>
+    <P6Button loading={query.isFetching} onClick={()=>void query.refetch()}>{readCopy.retry}</P6Button>
+    {requestedAssignment&&<P6Button onClick={()=>selectAssignment('')}>{readCopy.close}</P6Button>}
+   </>}/>:query.isPending||!query.isFetchedAfterMount?<p role="status">{readCopy.checking}</p>:data&&<>
+   {(data.canWrite||resourcesRoot)&&<div className="mb-3 flex flex-wrap gap-2">{data.canWrite&&<P6Button disabled={!assignmentsReady} onClick={()=>{selectAssignment('');start();}}>Affecter une ressource</P6Button>}{resourcesRoot&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={`${resourcesRoot}/charge?projectId=${encodeURIComponent(projectId)}`}>Ouvrir Staffing & capacité</Link>}</div>}
    <p className="mb-3 text-xs">« Planifiée » ne signifie pas disponibilité vérifiée ni approbation. Les périodes contractuelles, absences et autres projets doivent être contrôlés dans la vue capacité avant le GO.</p>
    {workload?<>
     <p className="mb-3 text-xs">Projection du moteur Ressources du {formatP6Date(workload.startDate)} au {formatP6Date(workload.endDate)}. Disponibilité et surcharge incluent les autres affectations autorisées des mêmes ressources. Les compétences restent évaluées séparément ; aucune heure réelle n’est déduite du planning.</p>
@@ -105,7 +110,7 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
     const canEdit=data.canWrite&&['draft','proposed','planned'].includes(r.assignment_status);
     return <div className="flex flex-wrap items-center gap-2">
      <P6ActionMenu label={peopleById.get(r.employee_id)??(english?'Assignment':'Affectation')} onView={()=>selectAssignment(r.id)}
-      onEdit={canEdit?()=>{selectAssignment('');start(r);}:undefined}/>
+      onEdit={assignmentsReady&&canEdit?()=>{selectAssignment('');start(r);}:undefined}/>
      {href&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={href}>{english?'Open resource':'Ouvrir la ressource'}</Link>}
      {timeHref&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={timeHref}>{english?'Open time entries':'Ouvrir les temps'}</Link>}
     </div>;
@@ -126,7 +131,7 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
      {label:english?'Allocation':'Allocation',value:`${formatP6Number(selectedAssignment.allocation_percent*100,{locale})} %`},
     ]}/>
    </P6Drawer>}
-   {editor&&<P6Drawer title={editor.updatedAt?'Modifier l’affectation':'Affecter une ressource'} subtitle="Plan de charge — pas de validation automatique" onClose={()=>setEditor(null)}><P6BusinessForm dirty={JSON.stringify(editor)!==initial} valid={validStaffingInput(editor)} onSave={save} onCancel={()=>setEditor(null)}>
+   {editor&&data.canWrite&&assignmentsReady&&<P6Drawer title={editor.updatedAt?'Modifier l’affectation':'Affecter une ressource'} subtitle="Plan de charge — pas de validation automatique" onClose={()=>setEditor(null)}><P6BusinessForm dirty={JSON.stringify(editor)!==initial} valid={validStaffingInput(editor)} onSave={save} onCancel={()=>setEditor(null)}>
     <P6SearchableSelect label="Tâche *" value={editor.taskId} options={[{value:'',label:'Choisir une tâche'},...data.tasks.map(t=>({value:t.id,label:t.name}))]} onChange={taskId=>{const task=data.tasks.find(t=>t.id===taskId);change({taskId,startDate:task?.startDate??'',endDate:task?.dueDate??''});}}/>
     <P6SearchableSelect label="Ressource *" value={editor.employeeId} options={[{value:'',label:'Choisir une ressource'},...data.people.map(p=>({value:p.id,label:p.name}))]} onChange={employeeId=>change({employeeId})}/>
     <P6SearchableSelect label="Besoin de staffing source (facultatif)" value={editor.needId} options={[{value:'',label:'Aucun besoin de staffing lié'},...data.needs.map(n=>({value:n.id,label:`${n.code} · ${n.title}`}))]} onChange={needId=>change({needId})}/>
