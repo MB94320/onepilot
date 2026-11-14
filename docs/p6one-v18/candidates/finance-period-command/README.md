@@ -1,12 +1,7 @@
 # Commande serveur des périodes Finance
 
-Candidat conservé hors des sources compilées. Le point de départ applicatif est `5600920`. Le formulaire actif conserve son contrat.
+Le commit `9e2fa17` raccorde le formulaire Finance à la commande serveur. Le serveur relit la période, détermine les champs modifiés et contrôle les sous-modules correspondants ainsi que le droit WRITE canonique.
 
-- `route.ts.candidate` correspond à `src/app/api/organizations/[orgId]/finance/periods/route.ts`.
-- Les contrats `periodCommand*.ts.candidate` correspondent à `src/lib/finance/`.
-- Le test candidat correspond à `tests/business-completion/finance-period-server-command-v1.test.ts`.
-- Le patch conserve les deltas du formulaire et des tests.
+Les fichiers `*.candidate` et le patch conservent la proposition historique issue de `5600920`.
 
-Avant de raccorder la commande, dériver côté serveur les sous-modules requis à partir des champs réellement modifiés. Un sous-module donné par le client ne peut autoriser des champs hors de son périmètre. La garde sans sous-module tient aussi compte des grants ciblés.
-
-Vérifier les droits effectifs par champ, les données historiques, les conflits de révision et la persistance sur une cible autorisée. Une garantie couvrant les écritures directes exige un invariant de base de données.
+Les tests vérifient le contrat de commande, les refus et les conflits de révision. La persistance avec des rôles réels reste à recetter sur une cible d’écriture autorisée. Les écritures hors de cette commande restent régies par les ACL et les politiques RLS existantes.
