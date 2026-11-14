@@ -7,7 +7,7 @@ import {executiveDashboard, readExecutiveScope, type ExecutivePeriod, type Execu
 import {resourcePagedCollection, type ResourcePage} from '@/lib/hr/resourcePagedCollection';
 import {readAuthorizedCommerceReporting} from '@/lib/business/commerceReportingRead';
 import type {CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
-import {executiveCommerceSignal, executiveObjectives, executiveQualitySignal, executiveSignal, executiveStaffingSignal, type ExecutiveObjective, type ExecutiveObjectiveMeasurement} from '@/lib/pilotage/executiveSignals';
+import {executiveCommerceSignal, executiveObjectives, executiveQualityWithEvidence, executiveSignal, executiveStaffingSignal, type ExecutiveObjective, type ExecutiveObjectiveMeasurement} from '@/lib/pilotage/executiveSignals';
 import {pilotageProjectSourceModules} from '@/lib/pilotage/projectScope';
 
 async function readSource<Row extends {id: string}>(
@@ -87,12 +87,12 @@ export default async function PilotagePage({params, searchParams}: {
     : !canReadScope ? Promise.resolve(executiveSignal('notApplicable'))
     : readSource((from, to) => {
       let query = db.from('project_actions').select(
-        'id,status,priority,closure_validated,closure_validated_at,closure_validated_by,closed_at,proof_reference,evidence_url,due_date,replanned_due_date',
+        'id,code,title,project_id,owner_name,status,priority,closure_validated,closure_validated_at,closure_validated_by,closed_at,proof_reference,evidence_url,due_date,replanned_due_date',
         {count: 'exact'},
       ).eq('organization_id', authority.organizationId).is('archived_at', null);
       if (scope.projectId) query = query.eq('project_id', scope.projectId);
       return query.order('id').range(from, to);
-    }).then(result => result.state === 'complete' ? executiveQualitySignal(result.rows, today) : executiveSignal(result.state));
+    }).then(result => result.state === 'complete' ? executiveQualityWithEvidence(result.rows, today) : executiveSignal(result.state));
   const objectivesRead: Promise<ExecutiveRead<ExecutiveObjective>> = !canReadScope ? Promise.resolve({state: 'unavailable'})
     : readSource((from, to) => {
       let query = db.from('pilotage_objectives').select(

@@ -10,7 +10,9 @@ import {executiveScopeHref, readExecutiveScope, type ExecutiveScope} from './exe
 
 export type SignalState = 'complete' | 'empty' | 'partial' | 'unavailable' | 'denied' | 'notApplicable';
 export type ExecutiveSignal = {value: number | null; state: SignalState};
-export type ExecutiveSignals = {commerce: ExecutiveSignal; staffing: ExecutiveSignal; quality: ExecutiveSignal};
+export type ExecutiveQualityAction = {id: string; code: string; title: string; projectId: string | null; owner: string | null; due: string};
+export type ExecutiveQualityEvidence = {actions: ExecutiveQualityAction[]; confirmedCount: number; undatedCount: number};
+export type ExecutiveSignals = {commerce: ExecutiveSignal; staffing: ExecutiveSignal; quality: ExecutiveSignal & {evidence?: ExecutiveQualityEvidence}};
 export type ExecutiveObjective = {
   id: string; code: string; title: string; status: string; owner_name: string | null;
   target_date: string | null; source_entity_id: string | null; source_module: string | null;
@@ -52,12 +54,40 @@ function validDay(date: unknown): date is string {
   try { dateDay(date); return true; } catch { return false; }
 }
 
-export function executiveQualitySignal(rows: Record<string, unknown>[], today: string) {
-  const open = rows.filter(qualityActionIsOpen);
-  const dueDates = open.map(qualityActionDueDate);
-  if (dueDates.some(date => !validDay(date))) return executiveSignal('partial');
-  const overdue = dueDates.filter(date => date !== null && date < today).length;
-  return executiveSignal('complete', overdue);
+function qualityActionDeadlines(rows: readonly Record<string, unknown>[], today: string) {
+  const open = rows.filter(qualityActionIsOpen).map(row => ({row, due: qualityActionDueDate(row)}));
+  const undatedCount = open.filter(entry => !validDay(entry.due)).length;
+  const overdue = open.flatMap(({row, due}) => validDay(due) && due < today ? [{row, due}] : []);
+  return {overdue, undatedCount};
+}
+
+export function executiveQualitySignal(rows: readonly Record<string, unknown>[], today: string) {
+  const {state, value} = executiveQualityWithEvidence(rows, today);
+  return {state, value};
+}
+
+export function executiveQualityWithEvidence(rows: readonly Record<string, unknown>[], today: string) {
+  const {overdue, undatedCount} = qualityActionDeadlines(rows, today);
+  const field = (value:unknown) => typeof value === 'string' && value.trim() ? value.trim() : null;
+  const actions = overdue.flatMap(({row, due}) => {
+    const id = canonicalExecutiveId(row.id);
+    const title = field(row.title);
+    if (!id || !title) return [];
+    return [{id, title, due, code: field(row.code) ?? id, owner: field(row.owner_name), projectId: field(row.project_id)}];
+  }).sort((first, second) => first.due.localeCompare(second.due) || first.id.localeCompare(second.id)).slice(0, 8);
+  return {
+    ...executiveSignal(undatedCount > 0 ? 'partial' : 'complete', undatedCount > 0 ? null : overdue.length),
+    evidence:{actions, confirmedCount:overdue.length, undatedCount},
+  };
+}
+
+export function executiveQualityActionHref(orgId: string, action: Pick<ExecutiveQualityAction,'id'|'projectId'>) {
+  const id = canonicalExecutiveId(action.id);
+  const project = canonicalExecutiveId(action.projectId);
+  if (!orgId || !id || (action.projectId && !project)) return null;
+  const search = new URLSearchParams({view:'pilotage', recordId:id});
+  if (project) search.set('projectId', project);
+  return '/' + encodeURIComponent(orgId) + '/qualite/actions?' + search;
 }
 
 export function executiveObjectiveHref(orgId: string, projectId?: string | null, objectiveId?: string, create = false, year?: string | null, attention = false) {
@@ -91,9 +121,12 @@ export function objectiveMatchesDueYear(due: unknown, year: string | null) {
   return !year || (validDay(due) && due.startsWith(year + '-'));
 }
 
+function canonicalExecutiveId(value:unknown) {
+  return typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value) ? value.toLowerCase() : null;
+}
+
 export function executiveObjectiveRequest(values: string[]) {
-  const value = values.length === 1 ? values[0] : undefined;
-  return value && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value) ? value.toLowerCase() : null;
+  return values.length === 1 ? canonicalExecutiveId(values[0]) : null;
 }
 
 export function executiveObjectives(

@@ -22,7 +22,7 @@ import {p6ChartMotion} from '@/lib/p6-ui/chartStyle';
 import {requestPilotageAuthority, type PilotageAuthorityScope} from '@/lib/pilotage/authorization';
 import {executiveProjectStatus, executiveScopeHref, type executiveDashboard, type ExecutiveProject, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
-import {executiveObjectiveHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
+import {executiveObjectiveHref, executiveQualityActionHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
 import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
 import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
 import {PilotageDecisionWorkspace} from './PilotageDecisionWorkspace';
@@ -134,6 +134,9 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
     {key: 'quality', label: signalsCopy.quality, description: signalsCopy.qualityDetail, value: number(signals.quality.value),
       href: root + '/qualite/actions?view=pilotage' + projectQuery, link: signalsCopy.qualityLink, state: signals.quality.state},
   ];
+  const qualityEvidence = signals.quality.state === 'complete' || signals.quality.state === 'partial'
+    ? signals.quality.evidence : undefined;
+  const qualityCopy = signalsCopy.qualityEvidence;
   const blockedObjectives = objectives.rows.filter(row => row.attention === 'blocked');
   const overdueObjectives = objectives.rows.filter(row => row.attention === 'overdue');
   const missingObjectives = objectives.rows.filter(row => row.attention === 'missing');
@@ -208,6 +211,23 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
         </div>)}
       </dl>
     </GoldenBlock>}
+    {summary.validScope && qualityEvidence && (qualityEvidence.confirmedCount > 0 || qualityEvidence.undatedCount > 0) &&
+      <P6BusinessAlert tone="warning" title={qualityCopy.title} source={qualityCopy.source} recommendation={qualityCopy.recommendation}
+        observed={<div className="space-y-2">
+          <p>{qualityCopy.confirmed} · {number(qualityEvidence.confirmedCount)}{qualityEvidence.undatedCount > 0 && <> · {qualityCopy.undated} · {number(qualityEvidence.undatedCount)}</>}</p>
+          {qualityEvidence.actions.length < qualityEvidence.confirmedCount && <p>{qualityCopy.shown} · {number(qualityEvidence.actions.length)} / {number(qualityEvidence.confirmedCount)}</p>}
+          {qualityEvidence.actions.length > 0 && <ul className="list-disc space-y-1 ps-4">
+            {qualityEvidence.actions.map(action => {
+              const href = executiveQualityActionHref(orgId, action);
+              const label = action.code + ' · ' + action.title;
+              return <li key={action.id}>{href ? <Link href={href} prefetch={false} className="font-semibold underline">{label}</Link> : label}
+                {' · ' + qualityCopy.due + ' ' + date(action.due)}{action.owner ? ' · ' + qualityCopy.owner + ' ' + action.owner : ''}
+              </li>;
+            })}
+          </ul>}
+        </div>}
+        action={<P6Button onClick={() => router.refresh()}>{qualityCopy.retry}</P6Button>}
+      />}
     <PilotageDecisionWorkspace orgId={orgId} scope={scope} summary={summary} financeState={financeState}
       canReadFinance={canReadFinance} language={language} exportPolicy={policy(['projects', 'finance'])}/>
     <P6ChartGrid>

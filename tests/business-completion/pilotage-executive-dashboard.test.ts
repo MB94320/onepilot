@@ -7,7 +7,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import {executiveCollectionsHref, executiveDashboard, executiveFinancialDecisions, executiveScopeHref, readExecutiveScope, type ExecutivePeriod, type ExecutiveProject, type ExecutiveRead} from '../../src/lib/pilotage/executiveDashboard.ts';
 import {getPilotageExecutiveCopy} from '../../src/components/pilotage/pilotageExecutiveCopy.ts';
-import {executiveCommerceSignal, executiveObjectiveHref, executiveObjectiveRequest, executiveObjectiveReturnHref, executiveObjectives, executiveQualitySignal, executiveStaffingSignal, objectiveMatchesDueYear, readExecutiveObjectiveNavigation, type ExecutiveObjective} from '../../src/lib/pilotage/executiveSignals.ts';
+import {executiveCommerceSignal, executiveObjectiveHref, executiveObjectiveRequest, executiveObjectiveReturnHref, executiveObjectives, executiveQualityActionHref, executiveQualitySignal, executiveQualityWithEvidence, executiveStaffingSignal, objectiveMatchesDueYear, readExecutiveObjectiveNavigation, type ExecutiveObjective} from '../../src/lib/pilotage/executiveSignals.ts';
 import {getPilotageSignalsCopy} from '../../src/components/pilotage/pilotageSignalsCopy.ts';
 import {getPilotageDecisionCopy} from '../../src/components/pilotage/pilotageDecisionCopy.ts';
 
@@ -193,6 +193,56 @@ test('Commerce, Staffing and Quality signal contracts distinguish a proven zero 
   assert.deepEqual(executiveQualitySignal([{status:'done', priority:'critical', due_date:'2026-10-01'}], today), {state: 'complete', value: 1});
   assert.deepEqual(executiveQualitySignal([{status:'open', due_date:'2026-10-01', replanned_due_date:'2026-12-01'}], today), {state: 'complete', value: 0});
   assert.equal(executiveQualitySignal([{status:'open', due_date: null}], today).state, 'partial');
+});
+
+test('the overdue Quality signal preserves verified records when another action has no usable date', () => {
+  const action={id:other,code:'ACT-1',title:'Fix issue',project_id:atlas,owner_name:'Owner',status:'done',priority:'critical',due_date:'2026-10-04',replanned_due_date:'2026-10-07'};
+  const today='2026-11-13';
+  const reading=executiveQualityWithEvidence([
+    action,{...action,id:atlas,due_date:null,replanned_due_date:null,status:'open'},
+    {...action,id:'invalid',status:'closed',closure_validated:true,closure_validated_by:atlas,closure_validated_at:'2026-10-06',closed_at:'2026-10-06',proof_reference:'proof'},
+    {...action,id:'same-day',status:'open',replanned_due_date:today},
+  ],today);
+  assert.deepEqual(reading,{state:'partial',value:null,evidence:{confirmedCount:1,undatedCount:1,actions:[
+    {id:other,code:'ACT-1',title:'Fix issue',projectId:atlas,owner:'Owner',due:'2026-10-07'},
+  ]}});
+  const href=executiveQualityActionHref('nexa conseil',reading.evidence.actions[0]);
+  assert.equal(href,'/nexa%20conseil/qualite/actions?view=pilotage&recordId='+other+'&projectId='+atlas);
+  assert.equal(executiveQualityActionHref('nexa',{id:other,projectId:null}),'/nexa/qualite/actions?view=pilotage&recordId='+other);
+  assert.equal(executiveQualityActionHref('nexa',{id:other,projectId:'foreign'}),null);
+  assert.equal(executiveQualityActionHref('nexa',{id:'not-uuid',projectId:atlas}),null);
+});
+
+test('overdue Quality evidence limits displayed records and keeps the measured total', () => {
+  const rows=Array.from({length:12},(_,index)=>({
+    id:`00000000-0000-4000-8000-${String(index).padStart(12,'0')}`,title:'Follow up',code:'ACT-'+index,
+    due_date:index===11?'2025-01-01':'2026-01-01',status:'open',
+  }));
+  const reading=executiveQualityWithEvidence(rows,'2026-11-13');
+  assert.equal(reading.state,'complete');
+  assert.equal(reading.value,12);
+  assert.equal(reading.evidence.actions.length,8);
+  assert.equal(reading.evidence.confirmedCount,12);
+  assert.equal(reading.evidence.actions[0].code,'ACT-11');
+  assert.deepEqual(executiveQualityWithEvidence([],'2026-11-13').evidence,{actions:[],confirmedCount:0,undatedCount:0});
+});
+
+test('the active cockpit reads Quality evidence only with its granted tenant scope and opens exact records',()=>{
+  const route=readFileSync('src/app/[orgId]/(protected)/pilotage/page.tsx','utf8');
+  const ui=readFileSync('src/components/pilotage/PilotageExecutiveDashboard.tsx','utf8');
+  const actions=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');
+  assert.match(route,/canReadQuality = context.allowedModules.includes\('quality'\)/);
+  assert.match(route,/qualityRead = !canReadQuality \? Promise.resolve\(executiveSignal\('denied'\)\)[\s\S]*?!canReadScope \? Promise.resolve\(executiveSignal\('notApplicable'\)\)/);
+  assert.match(route,/db.from\('project_actions'\).select\([\s\S]+?\.eq\('organization_id', authority.organizationId\)\.is\('archived_at', null\)/);
+  assert.match(route,/if \(scope.projectId\) query = query.eq\('project_id', scope.projectId\);\s*return query.order\('id'\).range\(from, to\)/);
+  assert.match(route,/result.state === 'complete' \? executiveQualityWithEvidence\(result.rows, today\) : executiveSignal\(result.state\)/);
+  assert.match(ui,/summary.validScope && qualityEvidence[\s\S]*?<P6BusinessAlert tone="warning" title=\{qualityCopy.title\}/);
+  assert.match(ui,/qualityEvidence.actions.length < qualityEvidence.confirmedCount/);
+  assert.match(ui,/executiveQualityActionHref\(orgId, action\)[\s\S]*?<Link href=\{href\} prefetch=\{false\}/);
+  assert.match(actions,/const selectedRecordId=readProjectRecordSelection\(searchParams\)/);
+  assert.match(actions,/selectedRecordId\?rows.find\(row=>String\(row.id\)===selectedRecordId\)\?\?null:null/);
+  assert.equal(getPilotageSignalsCopy('FR').qualityEvidence.shown,'Fiches affichées');
+  assert.equal(getPilotageSignalsCopy('EN').qualityEvidence.confirmed,'Confirmed overdue actions');
 });
 
 test('strategic objectives use the visible project, due year and latest valid measurement', () => {

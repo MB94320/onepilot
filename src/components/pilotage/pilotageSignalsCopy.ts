@@ -7,6 +7,9 @@ const fr = {
   staffing: 'Couverture des besoins Staffing', staffingDetail: 'Heures affectées / heures demandées pour les projets comparables.',
   quality: 'Actions Qualité en retard', qualityDetail: 'Actions ouvertes dont l’échéance effective est passée.',
   commerceLink: 'Ouvrir les prévisions Commerce', staffingLink: 'Ouvrir les besoins Staffing', qualityLink: 'Ouvrir les actions Qualité',
+  qualityEvidence: {title:'Actions Qualité à traiter',confirmed:'Retards confirmés',undated:'Actions ouvertes sans échéance exploitable',
+    shown:'Fiches affichées',due:'Échéance effective',owner:'Responsable',source:'Registre canonique des actions Qualité',
+    recommendation:'Ouvrez la fiche d’une action pour vérifier son échéance et la suite à donner.',retry:'Actualiser les signaux'},
   states: {
     complete: '', empty: 'Aucune donnée comparable', partial: 'Couverture partielle', unavailable: 'Source indisponible',
     denied: 'Droit de lecture requis', notApplicable: 'Hors périmètre',
@@ -77,6 +80,9 @@ const en: typeof fr = {
   staffing: 'Staffing demand coverage', staffingDetail: 'Assigned hours divided by requested hours for comparable projects.',
   quality: 'Overdue Quality actions', qualityDetail: 'Open actions past their effective due date.',
   commerceLink: 'Open Sales forecasts', staffingLink: 'Open staffing needs', qualityLink: 'Open Quality actions',
+  qualityEvidence: {title:'Quality actions to review',confirmed:'Confirmed overdue actions',undated:'Open actions without a usable due date',
+    shown:'Records shown',due:'Effective due date',owner:'Owner',source:'Canonical Quality action register',
+    recommendation:'Open an action to check its due date and next step.',retry:'Refresh signals'},
   states: {
     complete: '', empty: 'No comparable data', partial: 'Partial coverage', unavailable: 'Source unavailable',
     denied: 'Read permission required', notApplicable: 'Outside scope',
