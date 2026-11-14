@@ -14,7 +14,7 @@ test('affected commerce routes mount their Golden coverage consumers',()=>{
  assert.match(route('commerce/tiers'),/ThirdPartiesPage/);
  assert.match(component('commerce/ThirdPartiesPage'),/<ThirdPartiesWorkspace\b/);
  for(const path of ['p6/P6CommerceCockpit','commerce/CommercialForecastPage']){
-  const notice=component(path).match(/<P6CoverageNotice\b[\s\S]*?<\/P6CoverageNotice>/)?.[0];
+  const notice=[...component(path).matchAll(/<P6CoverageNotice\b[\s\S]*?<\/P6CoverageNotice>/g)].find(match=>match[0].includes('model.hasMissingAmounts'))?.[0];
   assert.ok(notice,path);
   assert.match(notice,/\{\s*truncated\s*&&/);
   assert.match(notice,/\{\s*model\.hasMissingAmounts\s*&&/);

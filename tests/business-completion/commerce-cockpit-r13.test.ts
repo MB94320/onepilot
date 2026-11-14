@@ -9,7 +9,7 @@ const copy=readFileSync('src/lib/p6-ui/commerceCockpitCopy.ts','utf8');
 const geoCopy=readFileSync('src/lib/p6-ui/geographyCopy.ts','utf8');
 
 test('Commerce exposes four exclusive URL-persisted subviews and keeps Pareto in Charts',()=>{
- assert.match(cockpit,/cockpitContext=\{view:'summary',search:'',issue:''\}/);
+ assert.match(cockpit,/cockpitContext=\{view:'summary',search:'',issue:'',from:'',through:''\}/);
  assert.match(cockpit,/\['summary','charts','analysis','alerts'\]\.includes\(context\.view\)/);
  for(const view of ['summary','charts','analysis','alerts'])assert.match(cockpit,new RegExp(`tab==='${view}'&&`));
  const charts=cockpit.indexOf("tab==='charts'"),pareto=cockpit.indexOf('title={copy.pareto}'),analytics=cockpit.indexOf("tab==='analysis'");

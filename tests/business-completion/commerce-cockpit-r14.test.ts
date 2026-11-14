@@ -13,7 +13,8 @@ test('Commerce overview forwards the authorised route context to tenant-scoped o
  assert.equal(commerceOpportunityHref('ASTERIA',id),`/ASTERIA/commerce/workflow?opportunityId=${id}`);
  assert.equal(commerceOpportunityHref('ASTERIA','legacy-17'),null);
  assert.match(route,/<P6CommerceCockpit header=\{header\} orgId=\{orgId\}/);
- assert.match(cockpit,/commerceOpportunityHref\(orgId,row\.id,\{view:tab,search,issue\}\)/);
+ assert.match(cockpit,/const returnContext=\{view:tab,search,issue:context\.issue,from,through\}/);
+ assert.match(cockpit,/commerceOpportunityHref\(orgId,row\.id,returnContext\)/);
  assert.match(cockpit,/render:opportunityTitle/);
  assert.match(cockpit,/<P6CommerceSummaryDetails orgId=\{orgId\}/);
  assert.match(cockpit,/<P6CommerceOverdue orgId=\{orgId\}/);
@@ -23,7 +24,8 @@ test('Commerce overview forwards the authorised route context to tenant-scoped o
 
 test('Commerce global search covers opportunity, localised stage and authorised organisation without converting currencies',()=>{
  assert.match(cockpit,/\[row\.title,p6CommerceAnalysisStage\(commercialStageLabel\(row\.stage\),language\),organization\]/);
- assert.match(cockpit,/if\(\(row\.currency\?\?'EUR'\)!=='EUR'\)return false/);
+ assert.match(cockpit,/if\(\(row\.currency\?\?'EUR'\)!=='EUR'\|\|!commerceCockpitPeriodMatches\(row\.created_at,from,through\)\)return false/);
+ assert.match(cockpit,/normalizeSearch\(value\)\.includes\(query\)/);
  assert.doesNotMatch(cockpit,/exchangeRate|convertCurrency|currencyConversion/);
  const fr=getP6CommerceCockpitCopy('FR'),en=getP6CommerceCockpitCopy('EN');
  assert.match(fr.filterHint,/opportunité, étape ou organisation/);
