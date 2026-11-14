@@ -9,6 +9,7 @@ import {documentPulseReviewSelection,documentReviewFromPulseHref} from "@/lib/bu
 import {assistantSelection} from "@/lib/business/assistantTopics";
 import {pulseCommerceOpportunitySelection,pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from "@/lib/business/assistantCommerceSource";
 import {readPulseQualitySource} from '@/lib/business/assistantQualitySource';
+import {readPulseCollectionSource} from '@/lib/business/assistantFinanceCollections';
 import {pulseAuditRead,pulseAuditReadFailure,pulseAuditSource} from "@/lib/business/assistantAuditSource";
 import {ambiguousPulseParameters,pulseDocumentSourceState,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseRequestedDocumentRead,pulseResourceReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
@@ -238,6 +239,19 @@ function ProjectPulseAnalysis({orgId,question,language,copy,expectedSource,conte
  </section>;
 }
 
+const collectionSourceCopy={
+ FR:{title:'Échéances de recouvrement',loading:'Lecture des périodes de recouvrement…',auth:'Reconnectez-vous pour consulter ces périodes.',
+  denied:'La lecture du recouvrement de ce projet n’est pas autorisée.',error:'Les sources de recouvrement de ce projet sont indisponibles.',
+  empty:'Aucune échéance à suivre dans les périodes accessibles.',partial:'Extrait des périodes accessibles. Ouvrez le registre pour poursuivre la consultation.',
+  asOf:'Situation au',period:'Période du',balance:'Solde à recouvrer',noCurrency:'Devise non renseignée',
+  dueDate:'Échéance',noDate:'Date non renseignée',state:{overdue:'En retard',undated:'Sans échéance',due_today:'À échéance aujourd’hui',not_due:'À venir',unknown_balance:'Solde non disponible',no_balance:'Sans solde'}},
+ EN:{title:'Collection deadlines',loading:'Reading collection periods…',auth:'Sign in again to review these periods.',
+  denied:'You do not have access to collection sources for this project.',error:'Collection sources for this project are unavailable.',
+  empty:'No collection deadlines to follow in the accessible periods.',partial:'Excerpt of accessible periods. Open the register to continue reviewing them.',
+  asOf:'As of',period:'Period starting',balance:'Outstanding balance',noCurrency:'Currency unavailable',
+  dueDate:'Due date',noDate:'Date unavailable',state:{overdue:'Overdue',undated:'No due date',due_today:'Due today',not_due:'Upcoming',unknown_balance:'Balance unavailable',no_balance:'No balance'}},
+};
+
 export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const language=useP6SelectorLanguage();
   const copy=preparationCopy[language==='EN'?'EN':'FR'];
@@ -291,6 +305,13 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const quality=useQuery({queryKey:['assistant-quality-risk-source',tenant?.id,qualityProject,qualityMode],enabled:Boolean(qualityProject&&tenant),retry:false,staleTime:0,gcTime:0,
    queryFn:({signal})=>readPulseQualitySource(orgId,tenant?.id??'',qualityProject??'',signal,qualityMode??'risk')});
   const qualitySource=qualityProject&&quality.isSuccess&&!quality.isFetching&&!quality.isPlaceholderData?quality.data:null;
+  const collectionMode=intent?.id==='finance-collection'&&modules.includes('finance');
+  const collectionCopy=collectionSourceCopy[language==='EN'?'EN':'FR'];
+  const collectionProject=collectionMode&&canReadProjectFacts&&tenant&&requestedProject&&projectFacts.isSuccess&&!projectFacts.isFetching&&!projectFacts.isPlaceholderData
+   ?projectSource?.projectId:undefined;
+  const collection=useQuery({queryKey:['assistant-finance-collection-source',tenant?.id,collectionProject],enabled:Boolean(collectionProject),retry:false,staleTime:0,gcTime:0,
+   queryFn:({signal})=>readPulseCollectionSource(orgId,tenant?.id??'',collectionProject??'',signal)});
+  const collectionSource=collectionProject&&collection.isSuccess&&!collection.isFetching&&!collection.isPlaceholderData?collection.data:null;
   const engineConfigured=projectFacts.data?.engineConfigured;
   const projectContextLinks=projectSource?pulseProjectContextLinks(orgId,projectSource.projectId,modules,intent?.id):[];
   const originHref=projectSource&&modules.includes('projects')
@@ -457,7 +478,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
             <p className="text-sm font-medium">{projectSource.code} · {projectSource.name}</p>
             {projectContextLinks.length>0&&<nav aria-label={copy.projectContext} className="flex flex-wrap gap-3 text-sm">{originHref&&<Link href={originHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.returnToProject}</Link>}{projectContextLinks.map(link=><Link key={link.id} className={goldenSecondaryButtonClassName} href={link.href} prefetch={false}>{projectContextLinkLabel(link,copy)}</Link>)}</nav>}
             {projectSource.coverage==="directory"&&<p role="status" className="text-sm">{copy.directoryCoverage}</p>}
-            {!qualityMode&&<P6PropertyGrid columns={2} items={[
+            {!qualityMode&&!collectionMode&&<P6PropertyGrid columns={2} items={[
               {label:copy.projectPeriod,value:formatP6Date(projectSource.startDate,{locale})+' – '+formatP6Date(projectSource.endDate,{locale})},
               {label:copy.projectTasks,value:projectSource.tasks??copy.notAvailable},
               {label:copy.projectRisks,value:projectSource.qualityReadable?projectSource.risks??copy.notAvailable:copy.qualityRequired},
@@ -480,6 +501,25 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
                `${priorityCopy.dueDate} · ${formatP6Date(row.dueDate,{locale,fallback:priorityCopy.noDueDate})}`}</p>
             </li>)}</ul>:<p className="text-sm">{empty}</p>}
           </section>)}
+      </section>}
+      {collectionProject&&<section className="mt-4 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={collectionCopy.title}>
+        <h3 className="font-semibold">{collectionCopy.title}</h3>
+        {collection.isPending||collection.isFetching||collection.isPlaceholderData?<p role="status">{collectionCopy.loading}</p>
+          :collection.isError?<P6CoverageNotice title={collectionCopy.title} tone="warning" action={<P6Button onClick={()=>void collection.refetch()}>{copy.retry}</P6Button>}>
+            {collection.error.message==='PULSE_COLLECTION_AUTH'?collectionCopy.auth:collection.error.message==='PULSE_COLLECTION_DENIED'?collectionCopy.denied:collectionCopy.error}
+          </P6CoverageNotice>:collectionSource&&<>
+            <p className="text-sm">{collectionCopy.asOf} {formatP6Date(collectionSource.asOf,{locale})}</p>
+            {collectionSource.partial&&<p role="status" className="text-sm">{collectionCopy.partial}</p>}
+            {collectionSource.rows.length>0?<ul className="grid gap-2 sm:grid-cols-2">{collectionSource.rows.map(row=>{
+              const period=`${collectionCopy.period} ${formatP6Date(row.periodStart,{locale})}`;
+              const balance=collectionSource.currency===null?collectionCopy.noCurrency:formatP6Currency(row.balance,{locale,currency:collectionSource.currency,precision:2,fallback:copy.notAvailable});
+              return <li key={row.id}>
+                <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full whitespace-normal text-left [overflow-wrap:anywhere]'} href={row.href}>{row.reference?`${row.reference} · ${period}`:period}</Link>
+                <p className="text-xs">{collectionCopy.state[row.dueState]} · {collectionCopy.dueDate} {formatP6Date(row.dueDate,{locale,fallback:collectionCopy.noDate})}</p>
+                <p className="text-xs">{collectionCopy.balance} · {balance}</p>
+              </li>;
+            })}</ul>:!collectionSource.partial&&<p className="text-sm">{collectionCopy.empty}</p>}
+          </>}
       </section>}
       {intent?.read==='project'&&canReadProjectFacts&&requestedProject&&projectFacts.isSuccess&&!projectFacts.isFetching&&projectSource&&(
         engineConfigured===true?<ProjectPulseAnalysis key={JSON.stringify([contextKey,requestedProject,projectSource.projectId,projectSource.code,question,language])}
