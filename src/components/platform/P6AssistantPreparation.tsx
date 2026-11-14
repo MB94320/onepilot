@@ -62,6 +62,10 @@ const qualityRiskCopy={
  FR:{title:'Risques et actions liés au projet',description:'Vérifiez la référence du projet pour lire un extrait de ses risques et des actions qui leur sont rattachées.',loading:'Lecture des sources Qualité…',forbidden:'Vous n’avez pas accès aux sources Qualité de ce projet.',unavailable:'Les sources Qualité du projet sont indisponibles.',auth:'Reconnectez-vous pour consulter les sources Qualité.',risks:'Risques accessibles dans l’extrait',actions:'Actions rattachées aux risques dans l’extrait',noRisks:'Aucun risque confirmé dans cet extrait.',noActions:'Aucune action rattachée confirmée dans cet extrait.'},
  EN:{title:'Project risks and related actions',description:'Confirm the project reference to read an excerpt of its risks and related actions.',loading:'Reading Quality sources…',forbidden:'You do not have access to this project’s Quality sources.',unavailable:'The project’s Quality sources are unavailable.',auth:'Sign in again to view Quality sources.',risks:'Accessible risks in the excerpt',actions:'Risk actions in the excerpt',noRisks:'No risk was confirmed in this excerpt.',noActions:'No related action was confirmed in this excerpt.'},
 } as const;
+const qualityPriorityCopy={
+ FR:{actionsTitle:'Actions ouvertes du projet',actionsDescription:'Vérifiez la référence du projet pour lire les actions ouvertes par échéance. La date replanifiée est prioritaire.',openActions:'Actions ouvertes dans l’extrait',noOpenActions:'Aucune action ouverte confirmée dans cet extrait.',riskScore:'Score brut (probabilité × impact, sur 16)',unrated:'Non évalué',dueDate:'Échéance',noDueDate:'Échéance indisponible'},
+ EN:{actionsTitle:'Open project actions',actionsDescription:'Confirm the project reference to read its open actions by due date. Any rescheduled date takes precedence.',openActions:'Open actions in the excerpt',noOpenActions:'No open action was confirmed in this excerpt.',riskScore:'Inherent score (probability × impact, out of 16)',unrated:'Not assessed',dueDate:'Due date',noDueDate:'Due date unavailable'},
+} as const;
 const auditSourceCopy={
  FR:{
   title:'Sources de la revue d’audit',show:'Lire les audits autorisés',hide:'Replier les sources d’audit',loading:'Lecture du registre des audits…',
@@ -266,8 +270,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const [questionDraft,setQuestionDraft]=useState<{key:string;value:string}|null>(null);
   const intentLabel=intent?localizedLabel(copy.intents,intent.id,intent.question):"";
   const question=questionDraft?.key===contextKey?questionDraft.value:intentLabel;
-  const qualityRiskIntent=intent?.read==='quality-risk'&&modules.includes('quality');
-  const canReadProjectFacts=canReadDocuments&&modules.includes("projects")&&(intent?.read==="project"||intent?.read==='project-context'||qualityRiskIntent);
+  const qualityMode=modules.includes('quality')?(intent?.read==='quality-risk'?'risk':intent?.read==='quality-actions'?'actions':null):null;
+  const canReadProjectFacts=canReadDocuments&&modules.includes("projects")&&(intent?.read==="project"||intent?.read==='project-context'||Boolean(qualityMode));
   const projectFacts=useQuery<ProjectSourceResult>({
    queryKey:['assistant-project-facts',tenant?.id,requestedProject],enabled:requestedProject!==null&&canReadProjectFacts,retry:false,staleTime:0,gcTime:0,
    queryFn:async({signal})=>{
@@ -280,10 +284,12 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   });
   const projectSource=projectFacts.data?.facts;
   const qualityCopy=qualityRiskCopy[language==='EN'?'EN':'FR'];
-  const qualityProject=qualityRiskIntent&&canReadProjectFacts&&requestedProject&&projectFacts.isSuccess&&!projectFacts.isFetching&&!projectFacts.isPlaceholderData
+  const priorityCopy=qualityPriorityCopy[language==='EN'?'EN':'FR'];
+  const qualityTitle=qualityMode==='actions'?priorityCopy.actionsTitle:qualityCopy.title;
+  const qualityProject=qualityMode&&canReadProjectFacts&&requestedProject&&projectFacts.isSuccess&&!projectFacts.isFetching&&!projectFacts.isPlaceholderData
    ?projectSource?.projectId:undefined;
-  const quality=useQuery({queryKey:['assistant-quality-risk-source',tenant?.id,qualityProject],enabled:Boolean(qualityProject&&tenant),retry:false,staleTime:0,gcTime:0,
-   queryFn:({signal})=>readPulseQualitySource(orgId,tenant?.id??'',qualityProject??'',signal)});
+  const quality=useQuery({queryKey:['assistant-quality-risk-source',tenant?.id,qualityProject,qualityMode],enabled:Boolean(qualityProject&&tenant),retry:false,staleTime:0,gcTime:0,
+   queryFn:({signal})=>readPulseQualitySource(orgId,tenant?.id??'',qualityProject??'',signal,qualityMode??'risk')});
   const qualitySource=qualityProject&&quality.isSuccess&&!quality.isFetching&&!quality.isPlaceholderData?quality.data:null;
   const engineConfigured=projectFacts.data?.engineConfigured;
   const projectContextLinks=projectSource?pulseProjectContextLinks(orgId,projectSource.projectId,modules,intent?.id):[];
@@ -438,8 +444,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           </div>}
         </div>
       </section>}
-      {canReadProjectFacts&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={qualityRiskIntent?qualityCopy.title:copy.projectSources}>
-        {qualityRiskIntent&&<p className="text-sm">{qualityCopy.description}</p>}
+      {canReadProjectFacts&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={qualityMode?qualityTitle:copy.projectSources}>
+        {qualityMode&&<p className="text-sm">{qualityMode==='actions'?priorityCopy.actionsDescription:qualityCopy.description}</p>}
         <form className="flex flex-wrap items-end gap-2" onSubmit={event=>{event.preventDefault();if(!validProjectReference)return;if(requestedProject===validProjectReference)void projectFacts.refetch();else updateWorkspace({assistant_project:validProjectReference,assistant_project_read:'open'});}}>
           <label className="block text-sm">{copy.projectReference}
             <input className={goldenInputClassName+' mt-1 w-full'} value={projectReference} onChange={event=>setProjectDraft({key:contextKey,value:event.target.value})} autoComplete="off" maxLength={80} />
@@ -451,7 +457,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
             <p className="text-sm font-medium">{projectSource.code} · {projectSource.name}</p>
             {projectContextLinks.length>0&&<nav aria-label={copy.projectContext} className="flex flex-wrap gap-3 text-sm">{originHref&&<Link href={originHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.returnToProject}</Link>}{projectContextLinks.map(link=><Link key={link.id} className={goldenSecondaryButtonClassName} href={link.href} prefetch={false}>{projectContextLinkLabel(link,copy)}</Link>)}</nav>}
             {projectSource.coverage==="directory"&&<p role="status" className="text-sm">{copy.directoryCoverage}</p>}
-            {!qualityRiskIntent&&<P6PropertyGrid columns={2} items={[
+            {!qualityMode&&<P6PropertyGrid columns={2} items={[
               {label:copy.projectPeriod,value:formatP6Date(projectSource.startDate,{locale})+' – '+formatP6Date(projectSource.endDate,{locale})},
               {label:copy.projectTasks,value:projectSource.tasks??copy.notAvailable},
               {label:copy.projectRisks,value:projectSource.qualityReadable?projectSource.risks??copy.notAvailable:copy.qualityRequired},
@@ -459,17 +465,19 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
             ]}/>}
           </div>)}
       </section>}
-      {qualityProject&&<section className="mt-4 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={qualityCopy.title}>
+      {qualityProject&&<section className="mt-4 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={qualityTitle}>
         {quality.isPending||quality.isFetching||quality.isPlaceholderData?<p role="status">{qualityCopy.loading}</p>
-          :quality.isError?<P6CoverageNotice title={qualityCopy.title} tone="warning" action={<P6Button onClick={()=>void quality.refetch()}>{copy.retry}</P6Button>}>
+          :quality.isError?<P6CoverageNotice title={qualityTitle} tone="warning" action={<P6Button onClick={()=>void quality.refetch()}>{copy.retry}</P6Button>}>
             {quality.error.message==='QUALITY_AUTH'?qualityCopy.auth:quality.error.message==='QUALITY_FORBIDDEN'?qualityCopy.forbidden:qualityCopy.unavailable}
           </P6CoverageNotice>:qualitySource&&[
-            {title:qualityCopy.risks,empty:qualityCopy.noRisks,rows:qualitySource.risks},
-            {title:qualityCopy.actions,empty:qualityCopy.noActions,rows:qualitySource.actions},
+            ...(qualityMode==='risk'?[{title:qualityCopy.risks,empty:qualityCopy.noRisks,rows:qualitySource.risks}]:[]),
+            {title:qualityMode==='actions'?priorityCopy.openActions:qualityCopy.actions,empty:qualityMode==='actions'?priorityCopy.noOpenActions:qualityCopy.noActions,rows:qualitySource.actions},
           ].map(({title,empty,rows})=><section key={title} aria-label={title} className="space-y-2">
             <h3 className="font-semibold">{title}</h3>
             {rows.length?<ul className="grid gap-2 sm:grid-cols-2">{rows.map(row=><li key={row.id}>
               <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full whitespace-normal text-left [overflow-wrap:anywhere]'} href={row.href}>{row.code} · {row.title}</Link>
+              <p className="text-xs">{'score' in row?`${priorityCopy.riskScore} · ${row.score===null?priorityCopy.unrated:formatP6Number(row.score,{locale})}`:
+               `${priorityCopy.dueDate} · ${formatP6Date(row.dueDate,{locale,fallback:priorityCopy.noDueDate})}`}</p>
             </li>)}</ul>:<p className="text-sm">{empty}</p>}
           </section>)}
       </section>}

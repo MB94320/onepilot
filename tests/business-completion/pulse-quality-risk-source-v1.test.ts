@@ -15,14 +15,14 @@ import {readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const tenant=id(1),project=id(2),riskId=id(3),actionId=id(4),org='asteria';
 const risk={id:riskId,organization_id:tenant,project_id:project,archived_at:null,code:'RIS-3',title:'Supplier delay',description:'Not projected'};
-const action={...risk,id:actionId,code:'ACT-4',title:'Confirm delivery record',source_entity_type:'risk',source_entity_id:riskId};
+const action={...risk,id:actionId,code:'ACT-4',title:'Confirm delivery record',source_entity_type:'risk',source_entity_id:riskId,due_date:'2026-12-12'};
 const data={risks:[risk],actions:[action],people:[{name:'Private person'}]};
 
 test('Pulse projects the exact risk and associated action only within the authorized project scope',async()=>{
  const result=quality.pulseQualitySource(data,tenant,org,project);
  assert.deepEqual(result,{
-  risks:[{id:riskId,code:risk.code,title:risk.title,href:`/${org}/qualite/risques?view=pilotage&projectId=${project}&riskRecord=${riskId}`}],
-  actions:[{id:actionId,code:action.code,title:action.title,href:`/${org}/qualite/risques?view=actions&projectId=${project}&riskRecord=${riskId}&riskAction=${actionId}`}],
+  risks:[{id:riskId,code:risk.code,title:risk.title,href:`/${org}/qualite/risques?view=pilotage&projectId=${project}&riskRecord=${riskId}`,score:null}],
+  actions:[{id:actionId,code:action.code,title:action.title,href:`/${org}/qualite/risques?view=actions&projectId=${project}&riskRecord=${riskId}&riskAction=${actionId}`,dueDate:action.due_date}],
  });
  assert.equal(quality.pulseQualitySource({...data,risks:[risk,risk]},tenant,org,project),null);
  assert.equal(quality.pulseQualitySource({...data,actions:[{...action,project_id:id(6)}]},tenant,org,project),null);
@@ -32,15 +32,29 @@ test('Pulse projects the exact risk and associated action only within the author
  }
  const controller=new AbortController();
  const read=quality.readPulseQualitySource;
- assert.deepEqual(await read(org,tenant,project,controller.signal,async(url,options)=>{
+ assert.deepEqual(await read(org,tenant,project,controller.signal,'risk',async(url,options)=>{
   assert.equal(url,`/api/organizations/${org}/projects/${project}/quality`);
   assert.deepEqual(options,{cache:'no-store',credentials:'same-origin',signal:controller.signal});
   return Response.json(data);
  }),result);
- await assert.rejects(read(org,tenant,project,controller.signal,async()=>new Response(null,{status:403})),/QUALITY_FORBIDDEN/);
- await assert.rejects(read(org,tenant,project,controller.signal,async()=>{
+ await assert.rejects(read(org,tenant,project,controller.signal,'risk',async()=>new Response(null,{status:403})),/QUALITY_FORBIDDEN/);
+ await assert.rejects(read(org,tenant,project,controller.signal,'risk',async()=>{
   controller.abort();return Response.json(data);
  }),{name:'AbortError'});
+});
+
+test('the priority excerpt sorts dated open actions, preserves missing measurements and does not erase unapproved critical closures',()=>{
+ const items=[
+  {...action,id:id(5),code:'ACT-5',source_entity_type:null,source_entity_id:null,replanned_due_date:'2026-11-01'},
+  {...action,id:id(6),code:'ACT-6',status:'closed',priority:'critical',closure_validated:false,due_date:'2026-11-02'},
+  {...action,id:id(7),code:'ACT-7',status:'completed',priority:'low',due_date:'2026-10-01'},
+  {...action,id:id(8),code:'ACT-8',status:'planned',due_date:'2026-11-31'},
+ ];
+ const result=quality.pulseQualitySource({risks:[risk,{...risk,id:id(9),code:'RISK-9',impact:4,probability:3}],actions:[action,...items]},tenant,org,project,'actions');
+ assert.ok(result);
+ assert.deepEqual(result.risks.map(row=>row.score),[12,null]);
+ assert.deepEqual(result.actions.map(row=>[row.code,row.dueDate]),[['ACT-5','2026-11-01'],['ACT-6','2026-11-02'],['ACT-4','2026-12-12'],['ACT-8',null]]);
+ assert.equal(result.actions[0].href,`/${org}/qualite/actions?projectId=${project}&recordId=${id(5)}`);
 });
 
 test('the mounted Quality intention waits for a fresh project read before showing exact bilingual excerpts, without invoking inference',()=>{
@@ -52,15 +66,15 @@ test('the mounted Quality intention waits for a fresh project read before showin
  const link=({href,children}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children);
  const allowed=['documents','projects','quality'];
  const facts={projectId:project,code:'PRJ-2',name:'Project read fixture'};
- function render(options:{language?:string;modules?:string[];projectPending?:boolean;qualityDenied?:boolean;tenantSlug?:string}={}){
+ function render(options:{language?:string;modules?:string[];projectPending?:boolean;qualityDenied?:boolean;tenantSlug?:string;mode?:'risk'|'actions'}={}){
   const enabled=new Map<string,boolean>();
-  const search=new URLSearchParams({assistant_domain:'quality',assistant_intent:'quality-risks',assistant_project:'PRJ-2',assistant_project_read:'open'});
+  const search=new URLSearchParams({assistant_domain:'quality',assistant_intent:options.mode==='actions'?'quality-actions':'quality-risks',assistant_project:'PRJ-2',assistant_project_read:'open'});
   const dependencies:Record<string,unknown>={
    'next/link':{default:link},'next/navigation':{useSearchParams:()=>search},
    '@tanstack/react-query':{useQuery:({queryKey:[key],enabled:active}:{queryKey:string[];enabled:boolean})=>{
     enabled.set(key,Boolean(active));
     if(key==='assistant-project-facts')return {isSuccess:true,isFetching:options.projectPending,data:{facts,engineConfigured:true}};
-    if(key==='assistant-quality-risk-source')return options.qualityDenied?{isError:true,error:Error('QUALITY_FORBIDDEN')}:{isSuccess:true,data:quality.pulseQualitySource(data,tenant,org,project)};
+    if(key==='assistant-quality-risk-source')return options.qualityDenied?{isError:true,error:Error('QUALITY_FORBIDDEN')}:{isSuccess:true,data:quality.pulseQualitySource(data,tenant,org,project,options.mode)};
     return {};
    },useMutation:()=>assert.fail('No inference for the Quality excerpt')},
    '@/components/p6/P6Primitives':{P6Button:'button',P6CoverageNotice:panel,P6PropertyGrid:()=>null},
@@ -88,6 +102,11 @@ test('the mounted Quality intention waits for a fresh project read before showin
  assert.ok(opened.html.includes(`riskRecord=${riskId}&amp;riskAction=${actionId}`));
  assert.doesNotMatch(opened.html,/Private person|Not projected/);
  assert.match(render({language:'FR'}).html,/Actions rattachées aux risques dans l’extrait/);
+ const actionsOnly=render({mode:'actions',language:'EN'});
+ assert.match(actionsOnly.html,/Open actions in the excerpt/);
+ assert.match(actionsOnly.html,/Due date · 2026\/12\/12/);
+ assert.ok(actionsOnly.html.includes(`qualite/actions?projectId=${project}&amp;recordId=${actionId}`));
+ assert.doesNotMatch(actionsOnly.html,/Supplier delay/);
  assert.match(render({qualityDenied:true}).html,/You do not have access to this project’s Quality sources/);
  for(const options of [{projectPending:true},{modules:['documents','quality']},{modules:['documents','projects']},{tenantSlug:'nexa'}]){
   const blocked=render(options);
