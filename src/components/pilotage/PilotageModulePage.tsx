@@ -58,6 +58,7 @@ import {formatPilotageReportDate,formatPilotageReportMonth,formatPilotageReportP
 import {pilotageReportDraftCoverage,pilotageReportEmptyState} from '@/lib/pilotage/reportDraftCoverage';
 import {pilotageReportFinanceSourceCoverage} from '@/lib/pilotage/reportFinanceSources';
 import {pilotageObjectiveReportReturnHref,pilotageReportObjectiveSources,readPilotageObjectiveReportOrigin} from '@/lib/pilotage/reportObjectiveSources';
+import {pilotageAlertSourceHref,type PilotageAlertSource} from '@/lib/pilotage/alertSourceNavigation';
 import {objectiveMeasurementSelection} from '@/lib/pilotage/objectiveMeasurementHistory';
 import {emptyPilotageRegisterFilters,pilotageRegisterWorkspaceDefaults} from '@/lib/pilotage/registerContext';
 import {pilotageRecordMatchesEndDate,pilotageRegisterFilterDate} from '@/lib/pilotage/registerDateFilter';
@@ -146,11 +147,12 @@ const incompleteSourceMessage = {
   unavailable: "La source est indisponible.",
 };
 
-async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope; mode: Mode; allowedOrganizationId: string | null }|undefined, allowedFinanceOrganizationId:string|null) {
+async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope; mode: Mode; allowedOrganizationId: string | null }|undefined, allowedFinanceOrganizationId:string|null, allowedQualityOrganizationId:string|null) {
   const organization = await resolveOrganization(orgId);
   const unavailableSources:string[]=[];
   const cappedSources:string[]=[];
   const financeAllowed=allowedFinanceOrganizationId===organization.id;
+  const qualityAllowed=allowedQualityOrganizationId===organization.id;
   const read = async (table: string, options: { archived?: boolean; order?: string; objectiveProjectId?: string; objectiveIds?: readonly string[]; projectId?: string } = {}) => {
     const readPage = (withArchiveFilter: boolean) => {
       const request = (columns: string) => {
@@ -187,10 +189,14 @@ async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope;
       if (result.error) unavailableSources.push("project_projects");
       else project = result.data;
     }
-    const [objectives,reports,financials]=await Promise.all([
+    if(project&&!qualityAllowed)unavailableSources.push('project_risks','project_nonconformities','project_deliverables');
+    const [objectives,reports,financials,risks,nonconformities,deliverables]=await Promise.all([
       project&&(focus.mode==='objectives'||focus.mode==='reports')?read('pilotage_objectives',{order:'target_date',objectiveProjectId:project.id}):Promise.resolve([]),
       project&&focus.mode==='reports'?read('pilotage_reports',{order:'period_end'}):Promise.resolve([]),
       project&&focus.mode==='reports'?readFinancials(project.id):Promise.resolve([]),
+      project&&qualityAllowed?read('project_risks',{order:'review_date',projectId:project.id}):Promise.resolve([]),
+      project&&qualityAllowed?read('project_nonconformities',{order:'due_date',projectId:project.id}):Promise.resolve([]),
+      project&&qualityAllowed?read('project_deliverables',{order:'planned_date',projectId:project.id}):Promise.resolve([]),
     ]);
     const scopedObjectives=pilotageRowsForProject(objectives,"objectives",project?.id);
     const objectiveIds=scopedObjectives.map(row=>String((row as AnyRow).id)).filter(value=>/^[0-9a-f-]{36}$/i.test(value));
@@ -201,7 +207,7 @@ async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope;
       organization, projects: project ? [project] : [], unavailableSources, cappedSources,
       objectives: scopedObjectives,
       reports: pilotageRowsForProject(reports, "reports", project?.id),
-      objectiveMeasurements, financials, risks: [], nonconformities: [], deliverables: [],
+      objectiveMeasurements, financials, risks, nonconformities, deliverables,
       prospects: [], staffing: [], actions: [], employees: [], absences: [], audits: [],
       satisfaction: [], offers: [], orders: [],
     };
@@ -257,12 +263,13 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const objectiveReportOriginId=mode==='objectives'?readPilotageObjectiveReportOrigin(searchParams):null;
   const allowedOrganizationId = allowedModules.includes("projects") ? active?.id ?? null : null;
   const allowedFinanceOrganizationId=allowedModules.includes('finance')?active?.id??null:null;
+  const allowedQualityOrganizationId=allowedModules.includes('quality')?active?.id??null:null;
   const pilotageEntitlementKey=[...allowedModules].sort().join('|')||'none';
   const focus = projectScope ? { scope: projectScope, mode, allowedOrganizationId } : undefined;
-  const pilotageQueryKey = ["pilotage-v13", orgId, "entitlements",pilotageEntitlementKey,"finance-authority", allowedFinanceOrganizationId??"denied"];
+  const pilotageQueryKey = ["pilotage-v13", orgId, "entitlements",pilotageEntitlementKey,"finance-authority", allowedFinanceOrganizationId??"denied","quality-authority",allowedQualityOrganizationId??"denied"];
   const query = useQuery({
     queryKey: focus ? [...pilotageQueryKey, "project", focus] : pilotageQueryKey,
-    queryFn: () => loadPilotage(orgId, focus, allowedFinanceOrganizationId),
+    queryFn: () => loadPilotage(orgId, focus, allowedFinanceOrganizationId,allowedQualityOrganizationId),
     enabled: !invalidObjectiveScope,
   });
   const authority=useQuery({
@@ -276,7 +283,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const authorizeExport=async()=>{await requestPilotageAuthority(orgId,mode,'export');};
   const authorizeRead=async()=>{await requestPilotageAuthority(orgId,mode,'read');};
   const [workspace,setWorkspace]=useWorkspaceQuery(pilotageRegisterWorkspaceDefaults);
-  const tab:Tab=!focus&&(workspace.pilotage_view==="analyses"||workspace.pilotage_view==="alerts")?workspace.pilotage_view:"pilotage";
+  const tab:Tab=workspace.pilotage_view==="alerts"||!focus&&workspace.pilotage_view==="analyses"?workspace.pilotage_view:"pilotage";
   const view=workspace.pilotage_layout==="table"?"table":"cards";
   const setView=(pilotage_layout:"cards" | "table")=>setWorkspace({pilotage_layout});
   const search=workspace.pilotage_search, status=workspace.pilotage_status, owner=workspace.pilotage_owner,
@@ -547,10 +554,10 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     catch(error){const message=error instanceof Error?error.message:"Vérifiez les champs du formulaire.";formIssue=pilotageReportFormError(message,language,objectiveCopy.objectiveValidation);}
   }
   const alerts = [
-    {...reportCopy.alerts.risks, count: criticalRisks, tone: "critical", module: "quality", href: "/qualite/risques"},
-    {...reportCopy.alerts.deliverables, count: lateDeliverables, tone: "warning", module: "quality", href: "/qualite/livrables"},
-    {...reportCopy.alerts.nonconformities, count: overdueNc, tone: "risk", module: "quality", href: "/qualite/non-conformite"},
-    {...reportCopy.alerts.objectives, count: data.objectives.filter(row => row.status === "blocked").length, tone: "warning", module: "pilotage", href: "/pilotage/objectifs"},
+    {...reportCopy.alerts.risks, count: criticalRisks, tone: "critical", module: "quality", source:"risks"},
+    {...reportCopy.alerts.deliverables, count: lateDeliverables, tone: "warning", module: "quality", source:"deliverables"},
+    {...reportCopy.alerts.nonconformities, count: overdueNc, tone: "risk", module: "quality", source:"nonconformities"},
+    {...reportCopy.alerts.objectives, count: data.objectives.filter(row => row.status === "blocked").length, tone: "warning", module: "pilotage", source:"objectives"},
   ] as const;
   const activeAlerts=alerts.filter(item=>item.count>0);
   const tutorial = mode === "objectives" ? objectiveCopy.objectiveTutorial : reportCopy.tutorial;
@@ -585,7 +592,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     scope: tab === "pilotage" && (!focus || focusedProject) && <P6FilterBar search={search} onSearch={setSearch} active={filtersActive} onReset={resetFilters} resultCount={visibleRows.length} totalCount={rows.length}>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"><select aria-label={reportCopy.filters.status} value={status} onChange={(event) => setStatus(event.target.value)} className={hrSelectClassName}><option value="">{reportCopy.filters.allStatuses}</option>{statuses.map((value) => <option key={value} value={value}>{mode==="objectives"?(objectiveCopy.statuses[value as keyof typeof objectiveCopy.statuses]??reportCopy.common.unavailable):pilotageReportStatusLabel(value,language)}</option>)}</select><select aria-label={reportCopy.filters.owner} value={owner} onChange={(event) => setOwner(event.target.value)} className={hrSelectClassName}><option value="">{reportCopy.filters.allOwners}</option>{owners.map((value) => <option key={value}>{value}</option>)}</select><select aria-label={reportCopy.filters.axis} value={axis} onChange={(event) => setAxis(event.target.value)} className={hrSelectClassName}><option value="">{reportCopy.filters.allAxes}</option>{axes.map((value: string) => <option key={value} value={value}>{objectiveCopy.axes[value as keyof typeof objectiveCopy.axes]??reportCopy.common.unavailable}</option>)}</select><P6DateInput aria-label={mode==='reports'?reportCopy.filters.reportEnd:reportCopy.filters.objectiveDue} value={effectiveEnd??""} onValueChange={setEnd}/></div>
     </P6FilterBar>,
-    selector: !focus && <P6WorkflowSelector<Tab> label={reportCopy.navigation.label} value={tab} onChange={pilotage_view=>setWorkspace({pilotage_view})} items={[{key:"pilotage",label:reportCopy.navigation.pilotage},{key:"analyses",label:reportCopy.navigation.analyses},{key:"alerts",label:reportCopy.navigation.alerts}]}/>,
+    selector: (!focus||focusedProject) && <P6WorkflowSelector<Tab> label={reportCopy.navigation.label} value={tab} onChange={pilotage_view=>setWorkspace({pilotage_view})} items={[{key:"pilotage",label:reportCopy.navigation.pilotage},...(!focus?[{key:"analyses" as const,label:reportCopy.navigation.analyses}]:[]),{key:"alerts",label:reportCopy.navigation.alerts}]}/>,
   }}>
     {(authority.error||archiveMutation.error)&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{archiveMutation.error?reportCopy.states.archiveError:(reportCopy.states.readOnly)}</p>}
     {(data.unavailableSources.length>0||data.cappedSources.length>0)&&
@@ -648,11 +655,14 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     {tab === "alerts" && <HrSectionCard icon={AlertTriangle} title={reportCopy.alerts.title} description={reportCopy.alerts.description}>
       {!alertCoverage.complete ? <P6EmptyState title={reportCopy.alerts.unavailableTitle} description={reportCopy.alerts.unavailableDescription}/>
         : !activeAlerts.length ? <P6EmptyState title={reportCopy.alerts.empty}/>
-        : <div className="grid gap-3 md:grid-cols-2">{activeAlerts.map(item=><P6BusinessAlert key={item.href}
-          tone={item.tone} title={item.label} observed={formatP6Number(item.count,{locale})}
-          impact={item.impact} recommendation={item.action}
-          action={active?.id===data.organization.id && allowedModules.includes(item.module) && <Link
-            href={'/'+encodeURIComponent(orgId)+item.href} className="text-sm font-semibold text-indigo-700 underline dark:text-indigo-300">{reportCopy.alerts.sourceAction}</Link>}/>)}</div>}
+        : <div className="grid gap-3 md:grid-cols-2">{activeAlerts.map(item=>{
+          const href=active?.id===data.organization.id && allowedModules.includes(item.module)
+            ?pilotageAlertSourceHref(orgId,item.source as PilotageAlertSource,focusedProject?.id??null):null;
+          return <P6BusinessAlert key={item.source}
+            tone={item.tone} title={item.label} observed={formatP6Number(item.count,{locale})}
+            impact={item.impact} recommendation={item.action}
+            action={href?<Link href={href} className={goldenSecondaryButtonClassName}>{reportCopy.alerts.sourceAction}</Link>:undefined}/>;
+        })}</div>}
     </HrSectionCard>}
 
     {mode==='objectives' && objectiveValuesFromUrl.length>0 && !selectedInScope && !canShowForm && <P6EmptyState title={objectiveCopy.objectiveNotFound}
