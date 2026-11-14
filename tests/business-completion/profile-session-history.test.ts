@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
 import { getProfileSecurityCopy } from '../../src/components/profile/profileSecurityCopy.ts';
-import { profileSessionInspection, profileSessionQueryDefaults, readProfileSession } from '../../src/lib/profile/profileSessionHistory.ts';
+import { migrateProfileSessionFilters, profileSessionInspection, profileSessionQueryDefaults, profileSessionTableKey, readProfileSession } from '../../src/lib/profile/profileSessionHistory.ts';
 import * as profileWorkspaceSection from '../../src/lib/profile/profileWorkspaceSection.ts';
-import { mergeWorkspaceQuery } from '../../src/lib/p6-ui/workspaceQuery.ts';
+import { mergeWorkspaceQuery, readWorkspaceColumnFilters } from '../../src/lib/p6-ui/workspaceQuery.ts';
+import { matchesColumnFilter } from '../../src/lib/p6-ui/columnFilters.ts';
 import { projectProfileSessions } from '../../src/lib/server/profile/projectProfileSessions.ts';
 
 const session={id:'a1111111-1111-4111-8111-111111111111',created_at:'2026-10-29T14:34:00Z',updated_at:null,aal:'aal2',current:true};
@@ -75,7 +76,8 @@ test('the mounted history uses the guarded session snapshot, Golden detail, refr
  assert.match(profile,/<ProfileSessionHistory history=\{model\.sessionHistory\}/);
  assert.match(view,/profileSessionInspection\(history,selection,refreshing\)/);
  assert.match(view,/startRefresh\(\(\)=>router\.refresh\(\)\)/);
- assert.match(view,/contextKey="profile-sessions"/);
+ assert.equal(profileSessionTableKey,'profile-sessions');
+ assert.match(view,/contextKey=\{profileSessionTableKey\}/);
  assert.match(view,/showDrawer&&<P6Drawer/);
  assert.match(view,/refreshing\?<p role="status" className="text-sm">\{copy\.refreshingSessions\}<\/p>:selected&&<P6PropertyGrid/);
  assert.match(view,/disabled=\{refreshing\} onClick=\{refreshHistory\}>\{copy\.refreshDetail\}/);
@@ -90,6 +92,34 @@ test('the mounted history uses the guarded session snapshot, Golden detail, refr
  assert.equal(fr.refreshDetail,'Actualiser cette session');
  assert.equal(en.refreshDetail,'Refresh this session');
  assert.deepEqual(Object.keys(fr),Object.keys(en));
+});
+
+test('session filter links keep their results across FR/EN and reload, including the old translated values',()=>{
+ const key=`table.${profileSessionTableKey}.filters`;
+ const canonical={current:{values:['current','other']},aal:{text:'unknown'},created_at:{min:'2026-10-01'}};
+ for (const [current,other,unknown] of [['Actuelle','Autre session','Non disponible'],['Current','Other session','Unavailable']]) {
+  const query=new URLSearchParams({profile_section:'security',[key]:JSON.stringify({
+   current:{values:[current,other,'current']},aal:{text:unknown},created_at:{min:'2026-10-01'},
+  })});
+  const serialized=query.get(key)!;
+  const migrated=migrateProfileSessionFilters(serialized);
+  assert.ok(migrated);
+  query.set(key,migrated);
+  const reloaded=new URLSearchParams(query.toString());
+  const filters=readWorkspaceColumnFilters(reloaded.get(key)!,['current','aal','created_at']);
+  assert.deepEqual(filters,canonical);
+  assert.equal(migrateProfileSessionFilters(reloaded.get(key)!),null);
+  assert.equal(matchesColumnFilter('current',{kind:'status'},filters.current),true);
+  assert.equal(matchesColumnFilter('unknown',{kind:'status'},filters.aal),true);
+  assert.equal(matchesColumnFilter('AAL2',{kind:'status'},filters.aal),false);
+  assert.equal(reloaded.get('profile_section'),'security');
+ }
+ assert.equal(migrateProfileSessionFilters('malformed'),null);
+ const view=readFileSync('src/components/profile/ProfileSessionHistory.tsx','utf8');
+ assert.match(view,/params.get\(sessionFilterQueryKey\)!==legacyFilters/);
+ assert.match(view,/value:row=>row.current\?'current':'other',displayValue:sessionLabel/);
+ assert.match(view,/value:row=>row.aal\?\?'unknown',displayValue:assuranceLabel/);
+ assert.match(view,/params.set\(sessionFilterQueryKey,migrated\)/);
 });
 
 test('the profile alias sends a private HTTP redirect after the same visible tenant check as the layout',async()=>{
