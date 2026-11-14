@@ -1,0 +1,46 @@
+import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
+import {financeCollectionsAlertMatches,readFinanceCollectionsAlert,type FinanceCollectionFollowUpRow,type FinanceCollectionsAlert} from './collectionFollowUp.ts';
+
+export type FinanceReceivableReconciliationRow={
+ outstandingAmount:unknown;
+ invoiced:unknown;
+ collected:unknown;
+};
+export type FinanceReceivableRegisterRow=FinanceCollectionFollowUpRow&FinanceReceivableReconciliationRow;
+export type FinanceReceivableAlert=FinanceCollectionsAlert|'reconcile';
+export type FinanceReceivableReconciliationState='complete'|'partial'|'overcollected'|'outstanding_mismatch';
+
+const cents=(value:unknown)=>{
+ const measured=p6MeasuredNumber(value);
+ return measured===null?null:Math.round(measured*100);
+};
+
+/** Reconcile the stored canonical balance against invoicing and collections.
+ * A gap is asserted only when all three measures are present. */
+export function financeReceivableReconciliation(row:FinanceReceivableReconciliationRow) {
+ const outstanding=cents(row.outstandingAmount),invoiced=cents(row.invoiced),collected=cents(row.collected);
+ if(outstanding===null||invoiced===null||collected===null)return {state:'partial' as const,amount:null,expected:null};
+ const expected=Math.max(invoiced-collected,0);
+ if(collected>invoiced)return {state:'overcollected' as const,amount:(collected-invoiced)/100,expected:expected/100};
+ const gap=outstanding-expected;
+ if(gap!==0)return {state:'outstanding_mismatch' as const,amount:Math.abs(gap)/100,expected:expected/100};
+ return {state:'complete' as const,amount:0,expected:expected/100};
+}
+
+export function financeReceivableNeedsReconciliation(row:FinanceReceivableReconciliationRow) {
+ const state=financeReceivableReconciliation(row).state;
+ return state==='overcollected'||state==='outstanding_mismatch';
+}
+
+export function financeReceivableReconciliationSummary(rows:readonly FinanceReceivableReconciliationRow[]) {
+ const issues=rows.map(financeReceivableReconciliation).filter(result=>result.state==='overcollected'||result.state==='outstanding_mismatch');
+ return {count:issues.length,amount:issues.reduce((sum,result)=>sum+(result.amount??0),0)};
+}
+
+export function readFinanceReceivableAlert(value:unknown):FinanceReceivableAlert|null {
+ return value==='reconcile'?'reconcile':readFinanceCollectionsAlert(value);
+}
+
+export function financeReceivableRegisterAlertMatches(row:FinanceReceivableRegisterRow,alert:FinanceReceivableAlert,today:string) {
+ return alert==='reconcile'?financeReceivableNeedsReconciliation(row):financeCollectionsAlertMatches(row,alert,today);
+}

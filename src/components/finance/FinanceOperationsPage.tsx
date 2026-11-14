@@ -43,7 +43,8 @@ import {financeValuationProjectHref} from '@/lib/finance/valuationProjectNavigat
 import {financeValuationCopy} from '@/components/finance/financeValuationCopy';
 import {financeMeasuredDraftPatch,financeMeasuredDraftValue,type FinancePeriodMeasuredField} from '@/lib/finance/financePeriodMeasuredPatch';
 import {requestFinanceArtifactAuthority,type FinanceAuthorityScope} from '@/lib/finance/authorization';
-import {financeCollectionFollowUpSummary,financeCollectionsAlertMatches,readFinanceCollectionsAlert,type FinanceCollectionsAlert} from '@/lib/finance/collectionFollowUp';
+import {financeCollectionFollowUpSummary} from '@/lib/finance/collectionFollowUp';
+import {financeReceivableReconciliationSummary,financeReceivableRegisterAlertMatches,readFinanceReceivableAlert,type FinanceReceivableAlert} from '@/lib/finance/receivableReconciliation';
 
 type FinanceProject = Tables<"project_projects"> & { title?: string | null };
 type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
@@ -86,7 +87,7 @@ type ExpenseDraft = { id?: string; billable_to_client: boolean } & Record<
 const emptyProjects: FinanceProject[] = [];
 type Tab = "pilotage" | "analyses" | "alerts";
 const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_record:"",finance_cash_check:"",finance_report_origin:"",finance_report_project:""};
-const collectionAlerts = ['outstanding','overdue','undated','followup'] as const;
+const collectionAlerts = ['outstanding','overdue','undated','followup','reconcile'] as const;
 export type FinanceOperationsMode = FinanceAuthorityScope;
 type ExpenseLine = { editorKey: string; id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
 
@@ -220,7 +221,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const query = useQuery({ queryKey: ["finance-operations", orgId, expensesOnly], queryFn: () => loadFinance(orgId, expensesOnly) });
   const [workspace,setWorkspace]=useWorkspaceQuery(financeWorkspaceDefaults);
   const tab:Tab=workspace.finance_view==="analyses"||workspace.finance_view==="alerts"?workspace.finance_view:"pilotage";
-  const collectionAlert=(collectionMode||isBilling)&&tab==='pilotage'?readFinanceCollectionsAlert(workspace.finance_alert):null;
+  const collectionAlert=(collectionMode||isBilling)&&tab==='pilotage'?readFinanceReceivableAlert(workspace.finance_alert):null;
   const view:"cards"|"table"=workspace.finance_layout==="cards"?"cards":"table";
   const [search, setSearch] = useState("");
   const searchParams = useSearchParams();
@@ -361,14 +362,18 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const collectionAlertRow=(row:RegisterRow)=>row.kind==='period'?{
     outstanding:row.period.outstanding,dueDate:row.period.receivableDueDate,
     owner:row.period.collection_owner_name,nextReminder:row.period.next_reminder_date,
+    outstandingAmount:row.period.outstanding_amount,invoiced:row.period.invoiced_amount,collected:row.period.collected_amount,
   }:null;
-  const matchesCollectionAlert = (row:RegisterRow,alert:FinanceCollectionsAlert) => {
+  const matchesCollectionAlert = (row:RegisterRow,alert:FinanceReceivableAlert) => {
     const source=collectionAlertRow(row);
-    return Boolean(source&&financeCollectionsAlertMatches(source,alert,asOf));
+    return Boolean(source&&financeReceivableRegisterAlertMatches(source,alert,asOf));
   };
   const followUpSummary=financeCollectionFollowUpSummary(scopedRows.flatMap(row=>{
     const source=collectionAlertRow(row);return source?[source]:[];
   }),asOf);
+  const reconciliationSummary=financeReceivableReconciliationSummary(scopedRows.flatMap(row=>{
+    const source=collectionAlertRow(row);return source?[source]:[];
+  }));
   const cashCheckActive=isCash&&tab==="pilotage"&&workspace.finance_cash_check===financeCashReconciliation;
   const cashReconciliationRows=isCash?scopedRows.filter(row=>row.kind==="period"&&financeCashOutflowNeedsReconciliation(row.period)):[];
   const visible = cashCheckActive?cashReconciliationRows:collectionAlert?scopedRows.filter(row=>matchesCollectionAlert(row,collectionAlert)):scopedRows;
@@ -747,10 +752,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       <div className="grid gap-4 xl:grid-cols-3">
         {collectionAlerts.map(alert=>{
           const item=collectionsCopy.alerts.items[alert];
-          const measured=alert==='followup'?followUpSummary.amount:totals[alert];
+          const measured=alert==='followup'?followUpSummary.amount:alert==='reconcile'?reconciliationSummary.amount:totals[alert];
           const hasRows=scopedRows.some(row=>matchesCollectionAlert(row,alert));
-          return <P6BusinessAlert key={alert} title={item.title} observed={alert==='followup'?collectionsCopy.alerts.followupObserved(followUpSummary.count,collectionMoney(measured)):collectionMoney(measured)}
-            tone={alert==='outstanding'||!hasRows?'info':alert==='overdue'?'risk':'warning'}
+          return <P6BusinessAlert key={alert} title={item.title} observed={alert==='followup'?collectionsCopy.alerts.followupObserved(followUpSummary.count,collectionMoney(measured)):alert==='reconcile'?collectionsCopy.alerts.reconcileObserved(reconciliationSummary.count,collectionMoney(measured)):collectionMoney(measured)}
+            tone={alert==='outstanding'||!hasRows?'info':alert==='reconcile'?'critical':alert==='overdue'?'risk':'warning'}
             source={collectionsCopy.alerts.source} recommendation={item.recommendation}
             action={hasRows&&<P6Button aria-label={collectionsCopy.alerts.open+' · '+item.title} onClick={()=>setWorkspace({finance_view:'pilotage',finance_alert:alert})}>{collectionsCopy.alerts.open}</P6Button>}/>;
         })}
