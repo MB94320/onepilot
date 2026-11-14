@@ -18,6 +18,12 @@ import {p6QuantitativeScale} from '../../src/lib/p6-ui/quantitativeScale.ts';
 import {p6RegionViewport} from '../../src/lib/p6-ui/regionViewport.ts';
 import {getP6GeographyCopy} from '../../src/lib/p6-ui/geographyCopy.ts';
 import {p6ChartSeries} from '../../src/lib/p6-ui/chartStyle.ts';
+import * as commerceRead from '../../src/lib/business/commerceReadCompatibility.ts';
+import * as commerceMetricsModel from '../../src/lib/business/commerceMetrics.ts';
+import * as commerceContinuity from '../../src/lib/business/commerceContinuity.ts';
+import * as commerceGeography from '../../src/lib/business/commerceGeography.ts';
+import * as commerceAnalysisCopy from '../../src/lib/p6-ui/commerceAnalysisCopy.ts';
+import {readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
 type RegionFeature={properties:{code:string;nom:string}};
 const fixture=JSON.parse(readFileSync('tests/fixtures/geography-regional-opportunities.json','utf8')) as P6GeographicMeasure[];
@@ -241,4 +247,133 @@ test('drilling into a measured region preserves the country-wide color and legen
  assert.equal(legend(region),legend(country));
  assert.match(regionPath(region,'84'),/aria-pressed="true"/);
  assert.match(regionPath(region,'11'),/opacity="0\.25"/);
+});
+
+test('one authorized tenant renders three distinct intensities and the exact regional opportunity and party links',async()=>{
+ const org='synthetic-commerce',tenant='11111111-1111-4111-8111-111111111111',foreign='22222222-2222-4222-8222-222222222222';
+ const id=(index:number)=>`f5700000-0000-4000-8000-${String(index).padStart(12,'0')}`;
+ const input=[
+  {key:1,region:'11',amount:120_000,organization_id:tenant},
+  {key:2,region:'84',amount:55_000,organization_id:tenant},
+  {key:3,region:'93',amount:15_000,organization_id:tenant},
+  {key:4,region:null,amount:5_000,organization_id:tenant},
+  {key:5,region:'84',amount:700_000,organization_id:foreign},
+  {key:6,region:'84',amount:900_000,organization_id:tenant},
+ ];
+ const opportunities=input.map(({key,amount,organization_id})=>({id:id(key),organization_id,title:`Opportunity ${key}`,third_party_id:id(100+key),
+  status:key===6?'ARCHIVED':'active',stage:'proposal',estimated_revenue:amount,currency:'EUR',probability_percent:50,
+  target_date:'2026-11-30',created_at:'2026-11-01'}));
+ const organizations=input.map(({key,region,organization_id})=>({id:id(100+key),organization_id,legal_name:`Party ${key}`,roles:['client'],status:'active',
+  address:{country_code:'FR',region}}));
+ const reads:[string,string,string][]=[];
+ const readPort={
+  from(table:string){
+   const rows:Record<string,unknown>[]=table==='organizations'?[{id:tenant,slug:org,name:'Synthetic Commerce'}]:
+    table==='external_organizations'?organizations:opportunities;
+   let visible=rows;
+   return {
+    select(){return this;},
+    eq(key:string,value:string){reads.push([table,key,value]);visible=visible.filter(row=>row[key]===value);return this;},
+    neq(key:string,value:string){visible=visible.filter(row=>row[key]!==value);return this;},
+    order(){return this;},
+    limit:async(limit:number)=>({data:visible.slice(0,limit),count:visible.length,error:null}),
+    maybeSingle:async()=>({data:visible.length===1?visible[0]:null,error:null}),
+   };
+  },
+  rpc:async()=>({data:false,error:null}),
+ };
+ const load=(file:string,dependencies:Record<string,unknown>)=>{
+  const source=readFileSync(file,'utf8');
+  const javascript=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
+  const moduleExports:Record<string,unknown>={};
+  new Function('require','exports',javascript)((key:string)=>dependencies[key]??nativeRequire(key),moduleExports);
+  return moduleExports;
+ };
+ let model:ReturnType<typeof commerceMetricsModel.commerceMetrics>|undefined;
+ const route=load('src/app/[orgId]/(protected)/commerce/page.tsx',{
+  '@/lib/business/commerceReadCompatibility':commerceRead,
+  'next/navigation':{redirect:()=>assert.fail('unexpected redirect')},
+  '@/lib/supabase/server':{createClient:async()=>readPort},
+  '@/lib/server/auth/uiContext':{getUiContext:async(reference:string)=>{
+   assert.equal(reference,org);return {allowedModules:['commerce']};
+  }},
+  '@/components/p6/P6CommerceCockpitHeader':{P6CommerceCockpitHeader:()=>null},
+  '@/components/commerce/CommerceExportPolicy':{CommerceExportPolicy:({children}:React.PropsWithChildren)=>children},
+  '@/components/p6/P6CommerceCockpit':{
+   P6CommerceCockpitUnavailable:()=>assert.fail('authorized fixture is unavailable'),
+   P6CommerceCockpit:(props:{opportunities:typeof opportunities;organizations:typeof organizations;truncated:boolean})=>{
+    assert.deepEqual(props.opportunities.map(row=>row.id),[id(1),id(2),id(3),id(4)]);
+    assert.deepEqual(props.organizations.map(row=>row.id),[id(101),id(102),id(103),id(104),id(106)]);
+    assert.equal(props.truncated,false);
+    model=commerceMetricsModel.commerceMetrics(props.opportunities,props.organizations,'2026-11-30');
+    return null;
+   },
+  },
+ }).default as (props:{params:Promise<{orgId:string}>})=>Promise<React.ReactNode>;
+ renderToStaticMarkup(await route({params:Promise.resolve({orgId:org})}));
+ assert.deepEqual(reads,[['organizations','slug',org],['commercial_opportunities','organization_id',tenant],['external_organizations','organization_id',tenant]]);
+ assert.ok(model);
+ assert.deepEqual(model.locatedOpportunities.map(row=>[row.id,row.region,row.amount]),[[id(1),'11',120_000],[id(2),'84',55_000],[id(3),'93',15_000],[id(4),'',5_000]]);
+
+ function render(region:string){
+  const search=new URLSearchParams({geoCountry:'FRA',geoRegion:region,geoMetric:'pipeline','table.commerce-map-opportunities.search':'Opportunity'});
+  const copy={useP6SelectorLanguage:()=>'EN'};
+  const query={useWorkspaceQuery:(defaults:Record<string,string>)=>[readWorkspaceQuery(search,defaults),()=>{}]};
+  const golden={goldenDatasetSelectClassName:'dataset-select',goldenSecondaryButtonClassName:'secondary'};
+  const {P6CommerceChoropleth}=load('src/components/p6/P6CommerceChoropleth.tsx',{
+   '@/lib/p6-ui/geographyCopy':{getP6GeographyCopy},'./P6WorldChoropleth':{P6WorldChoropleth:loadActiveWorldChoropleth('FRA',false,region,'EN')},
+   './p6SelectorLanguage':copy,'./useWorkspaceQuery':query,'@/components/golden/GoldenPage':golden,
+  });
+  const {P6CommerceAnalysis}=load('src/components/p6/P6CommerceAnalysis.tsx',{
+   'next/link':{default:({href,children}:React.PropsWithChildren<{href:string}>)=>createElement('a',{href},children)},
+   'next/navigation':{useSearchParams:()=>search},recharts:{},
+   '@/components/p6/P6ChartGrid':{},'@/lib/business/commerceMetrics':commerceMetricsModel,'@/lib/p6-ui/chartStyle':{},'@/components/projects/ProjectChartPanel':{},
+   './P6Primitives':{},'./P6CommerceChoropleth':{P6CommerceChoropleth},
+   '@/lib/p6-ui/commerceAnalysisCopy':commerceAnalysisCopy,'./p6SelectorLanguage':copy,'@/lib/p6-ui/formatters':formatters,
+   '@/lib/business/commerceContinuity':commerceContinuity,'@/lib/business/commerceGeography':commerceGeography,
+   '@/components/golden/GoldenPage':golden,'./useWorkspaceQuery':query,'@/lib/p6-ui/geographyCopy':{getP6GeographyCopy},
+   '@/lib/p6-ui/worldGeography':geographyModule,
+   './P6DataTable':{P6DataTable:({rows,columns}: {rows:{id:string}[];columns:{key:string;render?:(row:{id:string})=>React.ReactNode}[]})=>
+    createElement('ul',{'data-commerce-contributors':true},rows.map(row=>createElement('li',{key:row.id,'data-drill-id':row.id},
+     columns.flatMap(column=>column.render?[createElement('span',{key:column.key},column.render(row))]:[]))))},
+  });
+  return renderToStaticMarkup(createElement(P6CommerceAnalysis as React.ComponentType<Record<string,unknown>>,{orgId:org,metrics:model,
+   periodLabel:'November 2026',returnContext:{from:'2026-11-01',through:'2026-11-30'},canExport:false}));
+ }
+ const country=render('');
+ const fills=['11','84','93'].map((code,index)=>{
+  const path=regionPath(country,code);
+  assert.ok(path.includes(`data-region-value="${[120000,55000,15000][index]}"`));
+  const fill=path.match(/ fill="([^"]+)"/)?.[1];
+  assert.ok(fill);
+  return fill;
+ });
+ assert.equal(new Set(fills).size,3);
+ assert.match(country,/data-reconciled="true"/);
+ assert.match(country,/Region not provided or unrecognised/);
+ const countryExport=country.match(/data-export-rows="([^"]+)"/)?.[1]?.replaceAll('&quot;','"');
+ assert.ok(countryExport);
+ const parsed=JSON.parse(countryExport) as {region_code:string;value:number|null}[];
+ assert.deepEqual(parsed.filter(row=>!row.region_code).map(row=>row.value),[5000]);
+ assert.equal(parsed.reduce((sum,row)=>sum+(row.value??0),0),195000);
+ assert.ok(parsed.every(row=>row.value!==700000&&row.value!==900000));
+ assert.match(country,new RegExp(`data-drill-id="${id(4)}"`));
+ assert.deepEqual([...country.matchAll(/data-drill-id="([^"]+)"/g)].map(match=>match[1]).sort(),[id(1),id(2),id(3),id(4)]);
+ const region=render('84');
+ assert.deepEqual([...region.matchAll(/data-drill-id="([^"]+)"/g)].map(match=>match[1]),[id(2)]);
+ const links=[...region.matchAll(/href="([^"]+)"/g)].map(match=>new URL(match[1].replaceAll('&amp;','&'),'https://fixture.invalid'));
+ const opportunity=links.find(link=>link.pathname===`/${org}/commerce/workflow`);
+ const party=links.find(link=>link.pathname===`/${org}/commerce/tiers`);
+ assert.equal(opportunity?.searchParams.get('opportunityId'),id(2));
+ assert.equal(opportunity?.searchParams.get('cockpitGeoRegion'),'84');
+ assert.equal(party?.searchParams.get('partyId'),id(102));
+ assert.ok(party);
+ const back=commerceContinuity.commerceMapPartyReturnHref(org,id(102),party.searchParams);
+ assert.ok(back);
+ const backQuery=new URL(back,'https://fixture.invalid').searchParams;
+ assert.equal(backQuery.get('geoCountry'),'FRA');
+ assert.equal(backQuery.get('geoRegion'),'84');
+ assert.equal(backQuery.get('from'),'2026-11-01');
+ assert.equal(backQuery.get('table.commerce-map-opportunities.search'),'Opportunity');
+ assert.doesNotMatch(country+region,/>Opportunity [56]<|>Party 5</);
 });
