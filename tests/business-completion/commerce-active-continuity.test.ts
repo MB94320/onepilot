@@ -96,7 +96,7 @@ test('the exact opportunity drawer can open independently of the AVV capability 
  assert.match(workflow,/requestedOpportunityId&&<CommerceOpportunityDrawer[^>]+canOpenAvv=\{m\?\.avvV1===true&&!query.error\}/);
  assert.match(detail,/opportunityDetail=\$\{encodeURIComponent\(opportunityId\)\}/);
  assert.match(detail,/canOpenAvv\?commerceOpportunityAvvHref\(orgId,data\?\.id,searchParams\):null/);
- assert.match(detail,/commercePartyHref\(orgId,data\?\.linkedPartyId\)/);
+ assert.match(detail,/commerceOpportunityLinkedPartyHref\(orgId,data\?\.id,data\?\.linkedPartyId,searchParams\)/);
  assert.match(detail,/avvProjectHref\(orgId,data\?\.linkedProjectId,active,allowedModules\)/);
  assert.match(detail,/projectHref&&<Link href=\{projectHref\}/);
  const projectDetail=read('src/components/projects/ProjectDetailPage.tsx');

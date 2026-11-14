@@ -7,14 +7,15 @@ import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {P6Button,P6Drawer,P6EmptyState,P6PropertyGrid} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
-import {avvProjectHref,commerceOpportunityAvvHref,commerceOpportunityReturn,commercePartyHref,commercePartyOpportunityReturnHref,type CommerceOpportunityDetail} from '@/lib/business/commerceContinuity';
+import {avvProjectHref,commerceOpportunityAvvHref,commerceOpportunityLinkedPartyHref,commerceOpportunityReturn,commercePartyOpportunityReturnHref,type CommerceOpportunityDetail} from '@/lib/business/commerceContinuity';
 import {getCommerceOpportunityDrawerCopy} from './commerceOpportunityDrawerCopy';
 
 export function CommerceOpportunityDrawer({orgId,opportunityId,canOpenAvv,onClose}:{orgId:string;opportunityId:string;canOpenAvv:boolean;onClose:()=>void}){
  const copy=getCommerceOpportunityDrawerCopy(useP6SelectorLanguage());
  const searchParams=useSearchParams();
  const {active,allowedModules,loading,switching,error}=useP6Tenant();
- const query=useQuery<CommerceOpportunityDetail>({queryKey:['commerce-opportunity-detail',orgId,opportunityId],retry:false,queryFn:async({signal})=>{
+ const tenantReady=Boolean(active&&(active.id===orgId||active.slug===orgId)&&!loading&&!switching&&!error&&allowedModules.includes('commerce'));
+ const query=useQuery<CommerceOpportunityDetail>({queryKey:['commerce-opportunity-detail',orgId,opportunityId,active?.id],enabled:tenantReady,retry:false,staleTime:0,queryFn:async({signal})=>{
   const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=commerce&opportunityDetail=${encodeURIComponent(opportunityId)}`,{signal,cache:'no-store'});
   if(response.status===403||response.status===404)throw Error('OPPORTUNITY_DETAIL_OUT_OF_SCOPE');
   if(!response.ok)throw Error('OPPORTUNITY_DETAIL_LOAD_FAILED');
@@ -22,9 +23,9 @@ export function CommerceOpportunityDrawer({orgId,opportunityId,canOpenAvv,onClos
   if(data?.id!==opportunityId)throw Error('OPPORTUNITY_DETAIL_UNAVAILABLE');
   return data;
  }});
- const data=query.isSuccess?query.data:null;
+ const data=tenantReady&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&query.data?.id===opportunityId?query.data:null;
  const accessUnavailable=query.error?.message==='OPPORTUNITY_DETAIL_OUT_OF_SCOPE';
- const partyHref=commercePartyHref(orgId,data?.linkedPartyId);
+ const partyHref=commerceOpportunityLinkedPartyHref(orgId,data?.id,data?.linkedPartyId,searchParams);
  const partyReturnHref=commercePartyOpportunityReturnHref(orgId,data?.id,data?.linkedPartyId,searchParams);
  const avvHref=canOpenAvv?commerceOpportunityAvvHref(orgId,data?.id,searchParams):null;
  const projectHref=avvProjectHref(orgId,data?.linkedProjectId,active,allowedModules);
@@ -33,7 +34,7 @@ export function CommerceOpportunityDrawer({orgId,opportunityId,canOpenAvv,onClos
  const origin=requestedOrigin?.source==='pulse'&&!pulseAvailable?null:requestedOrigin;
  const returnLabels={forecast:copy.returnForecast,cockpit:copy.returnCockpit,document:copy.returnDocument,pulse:copy.returnPulse};
  return <P6Drawer title={data?.title??copy.title} subtitle={data?.code} onClose={onClose} size="large" expandable>
-  {query.isPending&&<p role="status">{copy.loading}</p>}
+  {(query.isPending||query.isFetching)&&<p role="status">{copy.loading}</p>}
   {query.isError&&<P6EmptyState title={copy.unavailable}
    description={accessUnavailable?copy.accessUnavailable:query.error.message==='OPPORTUNITY_DETAIL_UNAVAILABLE'?copy.unavailableDetail:copy.loadFailed}
    action={!accessUnavailable&&<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}/>}

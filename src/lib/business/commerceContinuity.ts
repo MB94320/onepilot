@@ -196,6 +196,17 @@ export function commerceMapPartyReturnHref(orgId:string,visiblePartyId:unknown,s
  return context.geoCountry?commerceCockpitHref(orgId,context):null;
 }
 
+export function commerceOpportunityLinkedPartyHref(orgId:string,opportunityId:unknown,partyId:unknown,params:Pick<URLSearchParams,'get'|'getAll'>){
+ const party=commercePartyHref(orgId,partyId);
+ const opportunity=commerceRecordId(opportunityId);
+ if(!party||!opportunity||commerceRecordId(singlePartyContextValue(params,'opportunityId'))!==opportunity)return party;
+ const ambiguous=['View','Search','Issue','From','Through','GeoCountry','GeoRegion','GeoContinent','GeoCountrySearch','GeoCountrySort','GeoMetric','GeoAssignment','GeoTable']
+  .some(key=>params.getAll('cockpit'+key).length>1);
+ if(ambiguous||commerceOpportunityReturn(orgId,params)?.source!=='cockpit')return party;
+ const context=cockpitOriginContext(params);
+ return commerceMapPartyHref(orgId,partyId,context);
+}
+
 function forecastDateQuery(params:Pick<URLSearchParams,'get'>):ForecastDateQuery {
  return {forecastFrom:params.get('forecastFrom'),forecastTo:params.get('forecastTo'),forecastDateMode:params.get('forecastDateMode'),forecastMonth:params.get('forecastMonth')};
 }
