@@ -4,6 +4,7 @@ import { use, useMemo } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import Link from 'next/link';
+import {useSearchParams} from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import PageHelp from '@/components/ui/PageHelp';
 import { GoldenFilterPanel, formatGoldenResultCount, goldenInputClassName, goldenPrimaryButtonClassName, goldenSecondaryButtonClassName } from '@/components/golden/GoldenPage';
@@ -14,7 +15,8 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import { P6DataTable } from '@/components/p6/P6DataTable';
 import { P6ExportPolicyProvider } from '@/components/p6/P6ExportPolicy';
 import { P6Button, P6Drawer, P6EmptyState, P6KpiCard, P6KpiGroup, P6PageHeader, P6PageShell, P6PropertyGrid, P6SearchField, P6SectionCard, P6SemanticBadge } from '@/components/p6/P6Primitives';
-import { documentCataloguePath, documentCategoryLabel, documentPhaseLabel, documentStatusLabel, documentCatalogueStatus, documentCatalogueTone, type QualityDocument } from '@/lib/business/documentReferences';
+import { documentCategoryLabel, documentPhaseLabel, documentStatusLabel, documentCatalogueStatus, documentCatalogueTone, type QualityDocument } from '@/lib/business/documentReferences';
+import {qualityEvidenceDocumentHref} from '@/lib/business/documentContextLinks';
 import { formatP6DateTime, formatP6Number } from '@/lib/p6-ui/formatters';
 import { auditEvidenceReturnHref } from '@/lib/projects/auditWorkspaceNavigation';
 import { exportDeniedMessage, requestDocumentExportAuthority } from '@/lib/p6-ui/exportAuthorization';
@@ -35,6 +37,7 @@ async function loadQualityDocuments(reference:string,signal:AbortSignal):Promise
 
 export default function QualityDocumentsWorkspace({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = use(params);
+  const searchParams=useSearchParams();
   const [scope,updateScope]=useWorkspaceQuery(defaultContext);
   const view:View=views.find(item=>item.key===scope.view)?.key??'summary';
   const setView=(value:View)=>updateScope({view:value});
@@ -61,9 +64,11 @@ export default function QualityDocumentsWorkspace({ params }: { params: Promise<
   const query = useQuery({ queryKey: ['quality-documents', orgId], retry: false, queryFn: ({ signal }) => loadQualityDocuments(orgId, signal) });
   const rows = useMemo(() => scopedQualityDocuments(query.data ?? [], scope, locale), [query.data, scope, locale]);
   const alerts = rows.filter(row => qualityDocumentReviewLabels(row,locale).length > 0);
-  const selected = query.data?.find(row => row.id === scope.ged_document);
-  const selectedGedHref=selected&&canReadGed?documentCataloguePath(orgId,selected.id):null;
-  const selectedGedVersionHref=selectedGedHref&&scope.quality_version?selectedGedHref+'&'+new URLSearchParams({ged_version:scope.quality_version}):null;
+  const selected = query.isSuccess&&searchParams.getAll('ged_document').length===1
+    ? query.data?.find(row => row.id === scope.ged_document) : undefined;
+  const selectedGedHref=selected&&canReturnToAudit&&canReadGed?qualityEvidenceDocumentHref(orgId,selected.id,searchParams):null;
+  const selectedGedVersionHref=selected&&selectedGedHref&&searchParams.getAll('quality_version').length===1&&scope.quality_version
+    ? qualityEvidenceDocumentHref(orgId,selected.id,searchParams,scope.quality_version) : null;
   const changeScope = (key: keyof typeof emptyScope, value: string) => updateScope({[key]:value});
   const searchControl={value:scope.q,onChange:(q:string)=>updateScope({q}),rowsAlreadyFiltered:true};
   const table = (data: QualityDocument[], label: string) => <P6ExportPolicyProvider value={{allowed:canExport,authorize:authorizeDocumentExport}}><P6DataTable contextKey="quality-documents" label={label} rows={data} canCopy={canExport} canExport={canExport} searchControl={searchControl} exportConfig={{ fileName: 'p6one-procedures-preuves' }} onSelect={row => setSelectedId(row.id)} columns={[
@@ -92,7 +97,7 @@ export default function QualityDocumentsWorkspace({ params }: { params: Promise<
         selectedVersionId={scope.quality_version||null} onSelectVersion={quality_version=>updateScope({quality_version})}
         onClearVersion={()=>updateScope({quality_version:''})}
         verifiedSelectionNotice={selectedGedVersionHref&&<Link className={goldenSecondaryButtonClassName} href={selectedGedVersionHref} prefetch={false}>{copy.ficheVersion}</Link>}/>}
-      <P6SectionCard title={copy.evidence}><p className="text-sm">{selected.description ?? copy.noDescription}</p><p className="mt-3 text-sm">{selected.fileReferenced ? copy.referenced : copy.unreferenced}. {copy.evidenceDetail}</p>{selectedGedHref&&<Link className="mt-2 inline-block font-medium underline underline-offset-4" href={selectedGedHref} prefetch={false}>{copy.fiche}</Link>}</P6SectionCard></div>
+      <P6SectionCard title={copy.evidence}><p className="text-sm">{selected.description ?? copy.noDescription}</p><p className="mt-3 text-sm">{selected.fileReferenced ? copy.referenced : copy.unreferenced}. {copy.evidenceDetail}</p>{selectedGedHref&&<Link className={goldenSecondaryButtonClassName} href={selectedGedHref} prefetch={false}>{copy.fiche}</Link>}</P6SectionCard></div>
     </P6Drawer>,
     kpis: ready && <P6KpiGroup>
         <P6KpiCard meaning="volume" label={copy.tracked} value={formatP6Number(rows.length,{locale})} description={copy.trackedDetail} />

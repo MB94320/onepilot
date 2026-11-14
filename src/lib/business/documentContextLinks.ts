@@ -1,4 +1,5 @@
-import {normalizedDocumentSearchQuery,type DocumentVersionRead} from './documentReferences.ts';
+import {documentCataloguePath,normalizedDocumentSearchQuery,type DocumentVersionRead} from './documentReferences.ts';
+import {auditEvidenceReturnHref} from '../projects/auditWorkspaceNavigation.ts';
 
 /**
  * Open the canonical document catalogue for Project references.
@@ -46,6 +47,69 @@ export function documentPulseReviewHref(organization:string) {
  return '/'+encodeURIComponent(organization)+'/documents/automatisations?assistant_domain=ged&assistant_intent=ged-review&assistant_review=open';
 }
 
+const qualityEvidenceFields = [
+ 'view','q','status','category','owner',
+ 'table.quality-documents.search','table.quality-documents.view','table.quality-documents.filters',
+ 'table.quality-documents.sort','table.quality-documents.direction',
+] as const;
+const qualityEvidenceContextLimit = 9000;
+const documentIdentifier = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+function normalizeDocumentIdentifier(value:string){
+ const trimmed=value.trim();
+ return documentIdentifier.test(trimmed)?trimmed.toLowerCase():null;
+}
+
+function qualityEvidenceContext(
+ organization:string,documentId:string,search:Pick<URLSearchParams,'getAll'>,versionId:string|null,
+){
+ const context=new URLSearchParams({ged_document:documentId});
+ if(versionId)context.set('quality_version',versionId);
+ const auditValues=search.getAll('auditContext');
+ const auditHref=auditValues.length===1?auditEvidenceReturnHref(organization,auditValues[0]):null;
+ if(auditHref){
+  context.set('auditContext',auditHref.slice(auditHref.indexOf('?')+1));
+  if(context.toString().length>qualityEvidenceContextLimit)context.delete('auditContext');
+ }
+ for(const key of qualityEvidenceFields){
+  const [value,...duplicates]=search.getAll(key);
+  if(!value||duplicates.length||/[\u0000-\u001f\u007f]/.test(value))continue;
+  context.set(key,value);
+  if(context.toString().length>qualityEvidenceContextLimit)context.delete(key);
+ }
+ return context;
+}
+
+/** Keep the original evidence cursor separate from the editable GED selection. */
+export function qualityEvidenceDocumentHref(
+ organization:string,documentId:string,search:Pick<URLSearchParams,'getAll'>,versionId?:string,
+){
+ const document=normalizeDocumentIdentifier(documentId);
+ const version=versionId?normalizeDocumentIdentifier(versionId):null;
+ if(!document||(versionId&&!version))return null;
+ const query=new URLSearchParams({
+  ged_origin:'quality-evidence',
+  ged_quality_context:qualityEvidenceContext(organization,document,search,version).toString(),
+ });
+ if(version)query.set('ged_version',version);
+ return documentCataloguePath(organization,document)+'&'+query;
+}
+
+export function readQualityEvidenceReturn(
+ organization:string,documentId:string,search:Pick<URLSearchParams,'getAll'>,
+){
+ const origin=search.getAll('ged_origin');
+ const values=search.getAll('ged_quality_context');
+ if(origin.length!==1||origin[0]!=='quality-evidence'||values.length!==1||values[0].length>qualityEvidenceContextLimit)return null;
+ const context=new URLSearchParams(values[0]);
+ const documents=context.getAll('ged_document');
+ const selected=normalizeDocumentIdentifier(documentId);
+ if(!selected||documents.length!==1||documents[0]!==selected)return null;
+ const versions=context.getAll('quality_version');
+ const version=versions.length===1?normalizeDocumentIdentifier(versions[0]):null;
+ return '/'+encodeURIComponent(organization)+'/qualite/documents?'+qualityEvidenceContext(organization,selected,context,version);
+}
+
 export type DocumentCatalogueSelectionState='none'|'loading'|'accessible'|'unavailable';
 
 /** A deep-linked fiche is accessible only when it is present in the current
@@ -66,7 +130,7 @@ export function readDocumentCatalogueVersion(search:Pick<URLSearchParams,'getAll
  const values=search.getAll(key);
  if(values.length>1)return {id:null,ambiguous:true} as const;
  const id=values[0]?.trim()??'';
- if(id&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))return {id:null,ambiguous:false,invalid:true} as const;
+ if(id&&!normalizeDocumentIdentifier(id))return {id:null,ambiguous:false,invalid:true} as const;
  return {id:id.toLowerCase()||null,ambiguous:false} as const;
 }
 

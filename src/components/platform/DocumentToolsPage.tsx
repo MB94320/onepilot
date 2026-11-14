@@ -2,7 +2,7 @@
 
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, CheckCircle2, Download, FileText, FolderKanban, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowLeft, Bot, CheckCircle2, Download, FileText, FolderKanban, ShieldCheck, Sparkles } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import {
@@ -37,7 +37,7 @@ import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {domainLabel} from '@/lib/p6-ui/domainLabels';
 import { createClient } from "@/lib/supabase/client";
 import {documentCatalogueScopeDefaults,documentCatalogueWorkspaceDefaults,documentCatalogueStatus,documentCatalogueTone,documentStatusLabel,documentStatusTone,documentCategoryLabel,documentPhaseLabel} from '@/lib/business/documentReferences';
-import {documentCatalogueSelectionState,readDocumentCatalogueVersion,readDocumentPulseReturn} from '@/lib/business/documentContextLinks';
+import {documentCatalogueSelectionState,readDocumentCatalogueVersion,readDocumentPulseReturn,readQualityEvidenceReturn} from '@/lib/business/documentContextLinks';
 import {readWorkspaceSelections} from '@/lib/p6-ui/workspaceQuery';
 import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {normalizeSearch} from '@/lib/p6-ui/search';
@@ -194,6 +194,9 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const requestedDocumentValues=searchParams.getAll('ged_document');
   const requestedDocumentId=requestedDocumentValues.length===1?requestedDocumentValues[0].trim():'';
   const selected=agents ? selectedAgent : catalogueReady?selectionRows.find(row=>row.id===requestedDocumentId)??null:null;
+  const qualityReturnHref=mode==='library'&&selected?.module_key==='quality'
+    &&active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('quality')
+    ? readQualityEvidenceReturn(orgId,String(selected.id),searchParams) : null;
   const selectedId=selected?.id;
   const selectedScope=selectedId?JSON.stringify([orgId,selectedId]):null;
   const downloading=Boolean(selectedScope&&downloadingScope===selectedScope);
@@ -517,7 +520,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   {label:detailCopy.publication,value:text(selected.status).toLowerCase()==='published'?detailCopy.published:detailCopy.notPublished},
   {label:detailCopy.downloadRight,value:exportAuthority.isPending?detailCopy.checking:exportAuthority.isError?masterCopy.authorityUnavailable:exportAuthority.data===true?detailCopy.allowed:detailCopy.denied},
  ]),
- ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{contextReturn&&<Link className={goldenSecondaryButtonClassName} href={contextReturn.href}>{contextReturn.label}</Link>}</div>}{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={()=>setWorkspace({ged_version:""})}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={()=>setWorkspace({ged_version:""})}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={ged_version=>setWorkspace({ged_version,ged_compare_version:""})} onClearVersion={()=>setWorkspace({ged_version:"",ged_compare_version:""})} comparisonVersionId={comparisonVersion.id} invalidComparison={comparisonVersion.ambiguous||("invalid" in comparisonVersion&&comparisonVersion.invalid)} onSelectComparison={ged_compare_version=>setWorkspace({ged_compare_version})} verifiedSelectionNotice={<P6CoverageNotice title={copy.drawer.catalogueVersion}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>{selected.fileReferenced ? <div className="space-y-2">
+ ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{qualityReturnHref&&<Link className={goldenSecondaryButtonClassName} href={qualityReturnHref} prefetch={false}><ArrowLeft aria-hidden size={16}/>{copy.actions.backToQualityEvidence}</Link>}{contextReturn&&<Link className={goldenSecondaryButtonClassName} href={contextReturn.href}>{contextReturn.label}</Link>}</div>}{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={()=>setWorkspace({ged_version:""})}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={()=>setWorkspace({ged_version:""})}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={ged_version=>setWorkspace({ged_version,ged_compare_version:""})} onClearVersion={()=>setWorkspace({ged_version:"",ged_compare_version:""})} comparisonVersionId={comparisonVersion.id} invalidComparison={comparisonVersion.ambiguous||("invalid" in comparisonVersion&&comparisonVersion.invalid)} onSelectComparison={ged_compare_version=>setWorkspace({ged_compare_version})} verifiedSelectionNotice={<P6CoverageNotice title={copy.drawer.catalogueVersion}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>{selected.fileReferenced ? <div className="space-y-2">
   <P6Button variant="primary" disabled={exportAuthority.data!==true||downloading} disabledReason={detailCopy.disabled} onClick={()=>void downloadMaster(String(selected.id))}><Download className="h-4 w-4" aria-hidden />{downloading?detailCopy.checkingDownload:masterCopy.label}</P6Button>
   {selectedScope&&externalMasterScope===selectedScope&&exportAuthority.data===true&&<P6Button disabled={downloading} onClick={()=>void downloadMaster(String(selected.id),true)}>{masterCopy.openExternal}</P6Button>}
   {downloadError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{masterCopy[downloadError]}</p>}
