@@ -664,7 +664,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const selectedBillingHref = collectionMode && selected?.kind === 'period' && selected.project_id
     && selectedInvoiceCollectionState
     && active?.id === organizationId && allowedModules.includes('finance')
-    ? financeReceivableAlertHref(financeCollectionsBillingRecordHref(orgId,selected.project_id,selected.id,selected.period.period_start,searchParams),collectionAlert)
+    ? financeCollectionsBillingRecordHref(orgId,selected.project_id,selected.id,selected.period.period_start,searchParams)
     : null;
   const selectedBillingPeriodHref = collectionMode && selected?.kind === 'period' && selected.project_id
     && !selectedInvoiceCollectionState

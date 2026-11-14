@@ -18,6 +18,11 @@ function preserveBillingFilters(target:URLSearchParams,source:Pick<URLSearchPara
  if(views.length===1&&['pilotage','analyses','alerts'].includes(views[0]))target.set('finance_view',views[0]);
  const layouts=source.getAll('finance_layout');
  if(layouts.length===1&&['table','cards'].includes(layouts[0]))target.set('finance_layout',layouts[0]);
+ const alerts=source.getAll('finance_alert');
+ if(alerts.length===1){
+  const alert=readFinanceReceivableAlert(alerts[0]);
+  if(alert)target.set('finance_alert',alert);
+ }
 }
 
 export function financeReceivableAlertHref(href:string|null,alert:unknown):string|null{
@@ -39,7 +44,7 @@ export function financeBillingCollectionsRecordHref(
  url.searchParams.set('finance_record',periodId.toLowerCase());
  const filters=new URLSearchParams();
  preserveBillingFilters(filters,filterContext);
- if(filters.size)url.searchParams.set(billingFilterParameter,filters.toString());
+ if(filterContext)url.searchParams.set(billingFilterParameter,filters.toString());
  return `${url.pathname}?${url.searchParams.toString()}`;
 }
 
@@ -51,7 +56,13 @@ export function financeCollectionsBillingRecordHref(
  if(!href)return null;
  const url=new URL(href,'http://p6one.local');
  const filters=filterContext?.getAll(billingFilterParameter)??[];
- if(filters.length===1&&filters[0].length<=4096)preserveBillingFilters(url.searchParams,new URLSearchParams(filters[0]));
+ const hasBillingOrigin=filters.length===1&&filters[0].length<=4096;
+ if(hasBillingOrigin)preserveBillingFilters(url.searchParams,new URLSearchParams(filters[0]));
+ if(filters.length===0){
+  const alerts=filterContext?.getAll('finance_alert')??[];
+  const alert=alerts.length===1?readFinanceReceivableAlert(alerts[0]):null;
+  if(alert)url.searchParams.set('finance_alert',alert);
+ }
  return `${url.pathname}?${url.searchParams.toString()}`;
 }
 

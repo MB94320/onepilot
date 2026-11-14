@@ -18,7 +18,7 @@ test('the exact Billing and Collections round trip preserves every governed rece
   assert.deepEqual(readFinanceInvoiceScope(collections.searchParams),{id:period,project,year:'2026'});
   assert.deepEqual(readFinanceRecordRequest(collections.searchParams),{id:period});
 
-  const billing=new URL(financeReceivableAlertHref(financeCollectionsBillingRecordHref('Asteria Industries',project,period,periodStart),alert)!,'http://localhost');
+  const billing=new URL(financeCollectionsBillingRecordHref('Asteria Industries',project,period,periodStart,collections.searchParams)!,'http://localhost');
   assert.equal(billing.pathname,'/Asteria%20Industries/finance/facturation');
   assert.equal(readFinanceReceivableAlert(billing.searchParams.get('finance_alert')),alert);
   assert.deepEqual(readFinanceInvoiceScope(billing.searchParams),{id:period,project,year:'2026'});
@@ -41,6 +41,7 @@ test('the round trip drops untrusted alert values instead of propagating a raw q
 test('the active drawer passes only its parsed alert context in both directions',()=>{
  const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
  assert.match(page,/financeReceivableAlertHref\(financeBillingCollectionsRecordHref\(orgId, selected\.project_id, selected\.id, selected\.period\.period_start,searchParams\),collectionAlert\)/);
- assert.match(page,/financeReceivableAlertHref\(financeCollectionsBillingRecordHref\(orgId,selected\.project_id,selected\.id,selected\.period\.period_start,searchParams\),collectionAlert\)/);
+ assert.match(page,/const selectedBillingHref = collectionMode[\s\S]*?financeCollectionsBillingRecordHref\(orgId,selected\.project_id,selected\.id,selected\.period\.period_start,searchParams\)/);
+ assert.doesNotMatch(page,/financeReceivableAlertHref\(financeCollectionsBillingRecordHref/);
  assert.match(page,/const collectionAlert=.*readFinanceReceivableAlert\(workspace\.finance_alert\)/);
 });
