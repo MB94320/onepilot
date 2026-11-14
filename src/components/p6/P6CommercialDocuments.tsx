@@ -16,7 +16,8 @@ import {P6SemanticBadge} from './P6BusinessBadge';
 import {semanticEntry} from '@/lib/business/taxonomies';
 import {useWorkspaceQuery} from './useWorkspaceQuery';
 import {commercialDocumentPageSize,commercialDocumentSearchLimit,matchesCommercialDocumentKind,type CommercialDocumentRegister,type CommercialDocumentRow} from '@/lib/business/commercialDocumentRegister';
-import {commerceDocumentOpportunityHref} from '@/lib/business/commerceContinuity';
+import {commerceDocumentOpportunityHref,commerceRecordId} from '@/lib/business/commerceContinuity';
+import {commercialDocumentSelection} from '@/lib/business/commercialDocumentSelection';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 import {commercialDocumentStatus,getCommercialDocumentsCopy} from './p6CommercialDocumentsCopy';
 export type {CommercialDocumentRow} from '@/lib/business/commercialDocumentRegister';
@@ -37,11 +38,12 @@ export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite
  const orderRegister=requested==='order'||requested==='contract';
  const registerType=orderRegister?'orders':requested==='quote'?'quotes':null;
  const defaultKind=requested==='quote'||requested==='contract'?requested:'all';
- const [context,updateContext]=useWorkspaceQuery({documentKind:defaultKind,orderSheetId:'',orderVersionId:'',orderVersionOffset:'',costingQuoteId:'',costingVersionId:'',quoteOrigin:'',sourceOrderId:'',sourceOrderVersion:'',sourceOrderOffset:'',documentSearch:'',documentOffset:''});
+ const [context,updateContext]=useWorkspaceQuery({documentKind:defaultKind,documentId:'',documentDetailId:'',documentDetailClosed:'',orderSheetId:'',orderVersionId:'',orderVersionOffset:'',costingQuoteId:'',costingVersionId:'',quoteOrigin:'',sourceOrderId:'',sourceOrderVersion:'',sourceOrderOffset:'',documentSearch:'',documentOffset:''});
  const linkedOrderId=requested==='order'&&documentIdPattern.test(context.orderSheetId)?context.orderSheetId.toLowerCase():null;
  const linkedQuoteId=requested==='quote'&&documentIdPattern.test(context.costingQuoteId)?context.costingQuoteId.toLowerCase():null;
  const type:'all'|'quote'|'order'|'contract'=allowedTypes.includes(context.documentKind as Fields['type'])?context.documentKind as Fields['type']:defaultKind;
- const setType=(value:typeof type)=>updateContext({documentKind:value===defaultKind?'':value,...(registerType?{documentOffset:''}:{})});
+ const clearDetail={documentId:'',documentDetailId:'',documentDetailClosed:document?.id?'1':''};
+ const setType=(value:typeof type)=>updateContext({...clearDetail,documentKind:value===defaultKind?'':value,...(registerType?{documentOffset:''}:{})});
  const search=context.documentSearch.slice(0,commercialDocumentSearchLimit);
  const searchTerm=search.trim();
  const [debouncedSearch,setDebouncedSearch]=useState(searchTerm);
@@ -57,22 +59,22 @@ export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite
  const register=useQuery<CommercialDocumentRegister>({
   queryKey:['p6-commercial-register',orgId,registerType,type,debouncedSearch,registerOffset],
   enabled:Boolean(registerType)&&sourceReady&&!canReuseSource&&searchTerm===debouncedSearch,
-  retry:false,
+  retry:false,staleTime:0,gcTime:0,
   queryFn:async({signal})=>{
    if(!registerType)throw Error(copy.readFailed);
    const params=new URLSearchParams({module:'commerce',documentRegister:registerType,documentKind:type,documentSearch:debouncedSearch,offset:String(registerOffset)});
-   const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?${params}`,{signal,cache:'no-store'});
+   const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?${params}`,{signal,cache:'no-store',credentials:'same-origin'});
    const result=await response.json();
    if(!response.ok)throw Error(copy.readFailed);
    return result;
   },
  });
- const visible=registerType?(canReuseSource?sourceDocuments:register.data?.documents??[]):type==='all'?rows:rows.filter(r=>r.document_type===type);
+ const visible=registerType?(canReuseSource?sourceDocuments:(register.data?.documents??[]).filter(row=>matchesCommercialDocumentKind(row,registerType,type))):type==='all'?rows:rows.filter(r=>r.document_type===type);
  const pageSize=commercialDocumentPageSize;
  const pagination=registerType
-  ? {page:registerOffset/pageSize,pageSize,total:canReuseSource?sourceDocuments.length:register.data?.total??0,totalScopeLabel:searchTerm||type!==defaultKind?copy.filtered:copy.authorized,onPageChange:(page:number)=>updateContext({documentOffset:page?String(page*pageSize):''})}
-  : {page:offset/pageSize,pageSize,total,totalScopeLabel:copy.allAuthorized,onPageChange:(page:number)=>onOffset(page*pageSize)};
- const searchControl=registerType?{value:search,onChange:(value:string)=>updateContext({documentSearch:value.slice(0,commercialDocumentSearchLimit),documentOffset:''}),rowsAlreadyFiltered:true}:undefined;
+  ? {page:registerOffset/pageSize,pageSize,total:canReuseSource?sourceDocuments.length:register.data?.total??0,totalScopeLabel:searchTerm||type!==defaultKind?copy.filtered:copy.authorized,onPageChange:(page:number)=>updateContext({...clearDetail,documentOffset:page?String(page*pageSize):''})}
+  : {page:offset/pageSize,pageSize,total,totalScopeLabel:copy.allAuthorized,onPageChange:(page:number)=>{updateContext(clearDetail);onOffset(page*pageSize);}};
+ const searchControl=registerType?{value:search,onChange:(value:string)=>updateContext({...clearDetail,documentSearch:value.slice(0,commercialDocumentSearchLimit),documentOffset:''}),rowsAlreadyFiltered:true}:undefined;
  const command:typeof executeCommand=async(...args)=>{
   const result=await executeCommand(...args);
   if(registerType&&!canReuseSource)await register.refetch();
@@ -81,12 +83,19 @@ export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite
  const formCommand:typeof executeCommand=async(...args)=>{
   try{return await command(...args);}catch(error){throw Error(language==='EN'?copy.writeFailed:error instanceof Error?error.message:copy.writeFailed);}
  };
- const [edit,setEdit]=useState<CommercialDocumentRow|null|undefined>(undefined),[selectedDetail,setDetail]=useState<CommercialDocumentRow|null>(null),[accept,setAccept]=useState<CommercialDocumentRow|null>(null);
+ const [edit,setEdit]=useState<CommercialDocumentRow|null|undefined>(undefined),[accept,setAccept]=useState<CommercialDocumentRow|null>(null);
  const [ptfQuote,setPtfQuote]=useState<string|null>(null);
- const [requestedDetailId,setRequestedDetailId]=useState(document?.id??params.get('documentId'));
- const detail=linkedOrderId||linkedQuoteId?null:selectedDetail??visible.find(row=>row.id===requestedDetailId)??rows.find(row=>row.id===requestedDetailId&&allowedTypes.includes(row.document_type))??null;
+ const detailReady=sourceReady&&(!registerType||canReuseSource||register.isSuccess&&!register.isFetching&&!register.isPlaceholderData&&searchTerm===debouncedSearch);
+ const detailSelection=commercialDocumentSelection(params,visible,detailReady,document?.id);
+ const detailVisible=!linkedOrderId&&!linkedQuoteId&&!ptfQuote&&edit===undefined&&!accept;
+ const detail=detailVisible?detailSelection.row:null;
+ const closeDetail=()=>updateContext(clearDetail);
+ const setDetail=(row:CommercialDocumentRow)=>{
+  const id=commerceRecordId(row.id);
+  if(id&&detailReady)updateContext({documentDetailId:id,documentId:'',documentDetailClosed:''});
+ };
  const detailOpportunityHref=detail?commerceDocumentOpportunityHref(orgId,detail,{type:scope,kind:type,search,offset:registerType?registerOffset:offset}):null;
- const missingDetail=requestedDetailId&&!detail&&!linkedOrderId&&!linkedQuoteId&&sourceReady&&(!registerType||canReuseSource||register.isSuccess&&searchTerm===debouncedSearch);
+ const missingDetail=detailVisible&&detailSelection.requested&&!detail&&(!detailSelection.valid||detailReady);
  const [fields,setFields]=useState(blank),[initial,setInitial]=useState(blank),[reason,setReason]=useState(''),[evidence,setEvidence]=useState('');
  const openOrderSheet=(orderSheetId:string)=>updateContext({orderSheetId,orderVersionId:'',orderVersionOffset:''});
  const closeOrderSheet=()=>updateContext({orderSheetId:'',orderVersionId:'',orderVersionOffset:''});
@@ -99,8 +108,9 @@ export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite
  function field(key:'title'|'amount'|'issuedOn'|'validUntil',label:string,type='text',required=false){return <label className="block text-sm">{label}{required&&<span className="text-rose-600 dark:text-rose-400"> *</span>}{type==='date'?<P6DateInput required={required} aria-label={label} value={fields[key]} onValueChange={value=>setFields({...fields,[key]:value})}/>:<input required={required} type={type} min={type==='number'?0:undefined} step={type==='number'?'0.01':undefined} value={fields[key]} onChange={e=>setFields({...fields,[key]:e.target.value})} className={input}/>}</label>;}
  return <section data-p6-commercial-documents className="space-y-3">
   <p className="text-xs text-slate-600 dark:text-slate-300">{requested==='quote'?`${copy.quoteGuidance} ${ptfEnabled?copy.ptfEnabled:copy.ptfDisabled}`:requested==='order'?copy.orderGuidance:copy.genericGuidance}</p><P6PageActions>{canWrite&&<P6Button variant="primary" onClick={()=>open(null)}>{createLabel}</P6Button>}</P6PageActions>
-  <P6DataTable contextKey="commercial-documents" label={contextLabel} rows={visible} searchControl={searchControl} serverPagination={pagination}
-    loading={!sourceReady||(Boolean(registerType)&&!canReuseSource&&(register.isPending||searchTerm!==debouncedSearch))} error={registerType&&!canReuseSource&&register.error?copy.readFailed:undefined} onRetry={()=>void register.refetch()}
+  <P6DataTable contextKey="commercial-documents" label={contextLabel} rows={detailReady?visible:[]} searchControl={searchControl} serverPagination={pagination}
+    onSelect={setDetail} selectedId={detail?.id}
+    loading={!sourceReady||(Boolean(registerType)&&!canReuseSource&&(register.isPending||register.isFetching||searchTerm!==debouncedSearch))} error={registerType&&!canReuseSource&&register.error?copy.readFailed:undefined} onRetry={()=>void register.refetch()}
     legend={registerType?copy.fullSearch:copy.localSearch}
     filtersActive={orderRegister&&type!==defaultKind} onResetFilters={orderRegister?()=>setType(defaultKind):undefined}
     filters={<label className="flex items-center gap-2 text-xs">{copy.documentType}<select aria-label={copy.documentType} value={type} onChange={e=>setType(e.target.value as typeof type)} className={goldenDatasetSelectClassName}>{(allowedTypes.length===3||requested==='order')&&<option value="all">{requested==='order'?copy.registry.order:copy.all}</option>}{allowedTypes.map(value=><option key={value} value={value}>{labels[value]}</option>)}</select></label>}
@@ -112,8 +122,8 @@ export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite
     ]}} emptyTitle={registerType?copy.empty:copy.emptyLocal} emptyDescription={registerType?copy.emptyDetail:copy.emptyLocalDetail} columns={[
    {key:'reference',label:copy.reference,value:r=>r.reference,filter:{kind:'text'}},{key:'type',label:copy.type,value:r=>r.document_type,displayValue:r=>labels[r.document_type],render:r=><P6SemanticBadge label={labels[r.document_type]} category="commercial-document-type" categoryValue={r.document_type}/>,filter:{kind:'status',options:allowedTypes.map(value=>({value,label:labels[value]}))}},{key:'title',label:copy.title,value:r=>r.title,filter:{kind:'text'}},{key:'client',label:copy.organization,value:r=>moduleLabel(r.third_party_id),filter:{kind:'organization'}},{key:'amount',label:copy.amountEur,value:r=>Number(r.amount),render:r=>euro(Number(r.amount)),filter:{kind:'number'}},{key:'issued',label:copy.date,value:r=>r.issued_on,render:r=>date(r.issued_on),filter:{kind:'date'}},{key:'status',label:copy.status,value:r=>r.status,displayValue:r=>statusLabel(r.status),render:r=><P6SemanticBadge label={statusLabel(r.status)} semanticValue={r.status} tone={semanticEntry(r.status)?.tone}/>,filter:{kind:'status',options:[...new Set(visible.map(r=>r.status))].sort().map(value=>({value,label:statusLabel(value)}))}},{key:'acceptance',label:copy.acceptance,value:r=>r.client_accepted_at?'recorded':'unrecorded',displayValue:r=>r.client_accepted_at?copy.accepted:copy.notAccepted,filter:{kind:'status',options:[{value:'recorded',label:copy.accepted},{value:'unrecorded',label:copy.notAccepted}]}},
   ]} actions={row=><P6ActionMenu label={row.title} onView={()=>setDetail(row)} onEdit={row.canWrite?()=>open(row):undefined} extraItems={[...(row.document_type==='quote'?[{label:copy.costing,icon:Calculator,onSelect:()=>openCostingSheet(row.id)},...(ptfEnabled?[{label:copy.ptf,icon:Calculator,onSelect:()=>setPtfQuote(row.id)}]:[])]:[]),...(row.document_type==='order'?[{label:copy.reconcile,icon:Calculator,onSelect:()=>openOrderSheet(row.id)}]:[]),...(row.canAccept?[{label:copy.recordAcceptance,icon:CheckCircle2,onSelect:()=>{setAccept(row);setReason('');setEvidence('');}}]:[])]}/>}/>
-  {missingDetail&&<P6EmptyState title={copy.detailUnavailable} description={copy.detailUnavailableDescription} action={<P6Button onClick={()=>setRequestedDetailId(null)}>{copy.returnRegister}</P6Button>}/>}
-  {detail&&<P6Drawer title={detail.title} subtitle={labels[detail.document_type]} onClose={()=>{setDetail(null);setRequestedDetailId(null);}} actions={<>{detailOpportunityHref&&<Link href={detailOpportunityHref} className={goldenSecondaryButtonClassName} prefetch={false}>{copy.openOpportunity}</Link>}{detail.canWrite&&<P6Button onClick={()=>{open(detail);setDetail(null);setRequestedDetailId(null);}}>{copy.edit}</P6Button>}</>}><dl className="space-y-3 text-sm">{[[copy.reference,detail.reference],[copy.organization,moduleLabel(detail.third_party_id)],[copy.amount,euro(Number(detail.amount))],[copy.issued,date(detail.issued_on)],[copy.validUntil,date(detail.valid_until)],[copy.acceptance,detail.client_accepted_at?copy.acceptedOn(date(detail.client_accepted_at)):copy.notAccepted]].map(([label,value])=><div key={label}><dt className="text-xs text-slate-500 dark:text-slate-300">{label}</dt><dd>{value}</dd></div>)}</dl>{detail.document_type==='quote'&&<p className="mt-4 text-xs">{copy.detail}</p>}</P6Drawer>}
+  {missingDetail&&<P6EmptyState title={copy.detailUnavailable} description={copy.detailUnavailableDescription} action={<P6Button onClick={closeDetail}>{copy.returnRegister}</P6Button>}/>}
+  {detail&&<P6Drawer title={detail.title} subtitle={labels[detail.document_type]} onClose={closeDetail} footer={<P6Button onClick={closeDetail}>{copy.returnRegister}</P6Button>} actions={<>{detailOpportunityHref&&<Link href={detailOpportunityHref} className={goldenSecondaryButtonClassName} prefetch={false}>{copy.openOpportunity}</Link>}{detail.canWrite&&<P6Button onClick={()=>open(detail)}>{copy.edit}</P6Button>}</>}><dl className="space-y-3 text-sm">{[[copy.reference,detail.reference],[copy.organization,moduleLabel(detail.third_party_id)],[copy.amount,euro(Number(detail.amount))],[copy.issued,date(detail.issued_on)],[copy.validUntil,date(detail.valid_until)],[copy.acceptance,detail.client_accepted_at?copy.acceptedOn(date(detail.client_accepted_at)):copy.notAccepted]].map(([label,value])=><div key={label}><dt className="text-xs text-slate-500 dark:text-slate-300">{label}</dt><dd>{value}</dd></div>)}</dl>{detail.document_type==='quote'&&<p className="mt-4 text-xs">{copy.detail}</p>}</P6Drawer>}
   {edit!==undefined&&<P6Drawer title={edit?`${copy.edit} · ${labels[edit.document_type]}`:createLabel} onClose={()=>setEdit(undefined)}><P6BusinessForm dirty={dirty} valid={valid} onCancel={()=>setEdit(undefined)} onSave={async()=>{const payload={...fields,opportunityId:fields.opportunityId||null,amount:Number(fields.amount),validUntil:fields.validUntil||null};await formCommand(edit?'UPDATE_COMMERCIAL_DOCUMENT':'CREATE_COMMERCIAL_DOCUMENT',edit?.id??null,payload,reason);setEdit(undefined);}}>
    <label className="block text-sm">{copy.type} <span className="text-rose-600">*</span><select value={fields.type} disabled={Boolean(edit)||allowedTypes.length===1} onChange={e=>setFields({...fields,type:e.target.value as Fields['type']})} className={input}>{(edit?[edit.document_type]:allowedTypes).map(value=><option key={value} value={value}>{labels[value]}</option>)}</select></label>
    {field('title',copy.title,'text',true)}<label className="block text-sm">{copy.organization} <span className="text-rose-600">*</span><select required disabled={Boolean(edit)} value={fields.clientId} onChange={e=>setFields({...fields,clientId:e.target.value,opportunityId:''})} className={input}><option value="">{copy.selectOrganization}</option>{parties.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>

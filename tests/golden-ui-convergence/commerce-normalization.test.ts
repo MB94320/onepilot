@@ -101,7 +101,8 @@ test('source contract: details expose existing permission-gated editors',()=>{
   assert.match(read('src/components/p6/P6BusinessWorkspace.tsx'),/actions=\{entityDetail.canWrite&&module==='commerce'/);
   const documents=read('src/components/p6/P6CommercialDocuments.tsx');
   assert.match(documents,/actions=\{<>\{detailOpportunityHref&&<Link[^>]+href=\{detailOpportunityHref\}[^>]*>\{copy\.openOpportunity\}<\/Link>\}\{detail.canWrite&&<P6Button/);
-  assert.match(documents,/\{detail.canWrite&&<P6Button onClick=\{\(\)=>\{open\(detail\);setDetail\(null\);setRequestedDetailId\(null\);\}\}>\{copy\.edit\}<\/P6Button>\}/);
+  assert.match(documents,/\{detail.canWrite&&<P6Button onClick=\{\(\)=>open\(detail\)\}>\{copy\.edit\}<\/P6Button>\}/);
+  assert.match(documents,/const detailVisible=!linkedOrderId&&!linkedQuoteId&&!ptfQuote&&edit===undefined&&!accept/);
   assert.doesNotMatch(documents,/detail.canWrite&&[^}]*detailOpportunityHref/);
   const tiers=read('src/components/commerce/ThirdPartiesWorkspace.tsx');
   assert.match(tiers,/onEdit=\{canWrite\?\(\)=>setFormParty/);
