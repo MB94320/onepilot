@@ -18,6 +18,21 @@ export const adminMetricsCopy = {
     coverageTitle:"Indicator coverage",coverageDescription:"The analytics overview does not consolidate sessions or security events."},
 } as const;
 
+export const adminSeatRegistryCopy = {
+  FR:{tenant:"Licences utilisateurs & utilisation",platform:"Organisations & licences utilisateurs",
+    plan:"Plan",limit:"Limite technique",reserved:"Licences réservées",used:"Licences utilisées",available:"Licences disponibles",
+    details:"Détail des licences",back:"Retour aux licences",row:"Licence utilisateur",
+    help:{why:"Suivre les licences dans le périmètre autorisé.",contains:"Le registre présente le plan, la limite technique et les licences réservées, utilisées et disponibles.",
+      actions:"Ouvrez une ligne pour lire ses mesures. Triez, filtrez et exportez le lot affiché selon vos droits.",
+      relations:"Consultez Abonnements pour le plan commercial et Invitations pour les demandes qui réservent une licence."}},
+  EN:{tenant:"User licences and usage",platform:"Organizations and user licences",
+    plan:"Plan",limit:"Technical limit",reserved:"Reserved seats",used:"Seats in use",available:"Available seats",
+    details:"Licence details",back:"Back to user licences",row:"User licence",
+    help:{why:"Monitor user licences within the authorized scope.",contains:"The register shows the plan, technical limit, and reserved, used and available seats.",
+      actions:"Open a row to read its measures. Sort, filter and export the displayed page according to your permissions.",
+      relations:"Open Subscriptions for the commercial plan and Invitations for requests that reserve a seat."}},
+} as const;
+
 export const adminInvitationCopy = {
   FR: {
     details: 'Détail de l’invitation', missing: 'Invitation indisponible',
