@@ -174,9 +174,14 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
    context.scope === "tenant" ? count("admin_user_invitations","pending") : Promise.resolve(null),
    section === "overview" ? readRows(sources.seats!) : Promise.resolve({...base,rows:[] as AdminRow[]}),
   ]);
+  const rawSeatsUsed=section === "overview" && !seats.unavailable && !seats.limited && seats.rows.length === 1
+   ? seats.rows[0].seats_used : null;
+  const parsedSeatsUsed=typeof rawSeatsUsed === "number" || typeof rawSeatsUsed === "string" && /^[0-9]+$/.test(rawSeatsUsed)
+   ? Number(rawSeatsUsed) : NaN;
+  const seatsUsed=Number.isSafeInteger(parsedSeatsUsed) && parsedSeatsUsed >= 0 ? parsedSeatsUsed : null;
   const metrics=context.scope === "platform"
    ? {organizations:orgs.length,activeMembers,subscriptions,grants}
-   : {activeMembers,seatsUsed:section === "overview" && !seats.unavailable ? seats.rows.reduce((sum,r)=>sum+Number(r.seats_used ?? 0),0) : null,pendingInvitations,securityAlerts:null};
+   : {activeMembers,seatsUsed,pendingInvitations,securityAlerts:null};
   return {...seats,metrics};
  }
  if(section === "help")return {...base,rows:[] as AdminRow[]};

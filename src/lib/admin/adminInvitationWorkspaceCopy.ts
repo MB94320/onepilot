@@ -7,6 +7,17 @@ export const adminSectionLabelsEn = {
   settings: 'Settings', integrations: 'Integrations', help: 'Help',
 } as const satisfies Record<AdminSection, string>;
 
+export const adminMetricsCopy = {
+  FR: {organizations:"Organisations",memberships:"Adhésions actives",members:"Membres actifs",subscriptions:"Abonnements actifs",
+    grants:"Règles d’accès enregistrées",usedSeats:"Licences utilisées",pendingInvitations:"Invitations en attente",
+    securityAlerts:"Alertes de sécurité",unavailable:"Indisponible",source:"Registre de référence · périmètre actif",
+    coverageTitle:"Couverture des indicateurs",coverageDescription:"La synthèse analytique ne consolide pas les sessions ni les événements de sécurité."},
+  EN: {organizations:"Organizations",memberships:"Active memberships",members:"Active members",subscriptions:"Active subscriptions",
+    grants:"Recorded access rules",usedSeats:"Seats in use",pendingInvitations:"Pending invitations",
+    securityAlerts:"Security alerts",unavailable:"Unavailable",source:"System of record · active scope",
+    coverageTitle:"Indicator coverage",coverageDescription:"The analytics overview does not consolidate sessions or security events."},
+} as const;
+
 export const adminInvitationCopy = {
   FR: {
     details: 'Détail de l’invitation', missing: 'Invitation indisponible',

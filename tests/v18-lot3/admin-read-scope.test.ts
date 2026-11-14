@@ -8,13 +8,15 @@ import {resolveAdminContext,type AdminContext,type AdminSection} from "../../src
 const tenants=[{id:"A",name:"ASTERIA INDUSTRIES",slug:"asteria-industries",plan:"business-360",used:5,members:3},{id:"B",name:"NEXA CONSEIL",slug:"nexa-conseil",plan:"pro",used:4,members:2},{id:"C",name:"ORION FREELANCE",slug:"orion-freelance",plan:"solo",used:1,members:1}];
 const sections:AdminSection[]=["overview","analytics","security","alerts","seats","subscriptions","identities","invitations","audit","privacy","settings","users","sessions"];
 type Row=Record<string,unknown>;
-function port(rpcLeak=false,auditActors=false){
+function port(rpcLeak=false,auditActors=false,seatValues?:unknown[]){
  const calls:Array<{table:string;filters:Array<[string,unknown]>;head:boolean;select:string}>=[];
  const rpcCalls:Array<{name:string;args:Record<string,unknown>}>=[];
  const data:Record<string,Row[]>={organizations:tenants.map(t=>({id:t.id,name:t.name,slug:t.slug}))};
  for(const table of ["canonical_tenant_seats","platform_subscriptions","hr_employees","admin_user_invitations","canonical_audit_events","account_privacy_requests","canonical_access_grants"]){
   data[table]=tenants.map(t=>({id:table+t.id,organization_id:t.id,status:table === "admin_user_invitations" ? "pending" : "active",plan_code:t.plan,seats_used:t.used,seats_reserved:0,seats_limit:50,seats_available:50-t.used,is_current:true,metadata:{unscoped_old_note:"NEXA CONSEIL"}}));
  }
+ if(seatValues)data.canonical_tenant_seats=[...data.canonical_tenant_seats.filter(row=>row.organization_id!=="A"),
+  ...seatValues.map(seats_used=>({organization_id:"A",plan_code:"business-360",seats_used}))];
  data.organization_members=tenants.flatMap(t=>Array.from({length:t.members},(_,i)=>({organization_id:t.id,id:t.id+i,status:"active"})));
  if(auditActors){data.canonical_audit_events=data.canonical_audit_events.map(row=>({...row,actor_user_id:`actor-${row.organization_id}`}));data.profiles=tenants.map(t=>({id:`actor-${t.id}`,full_name:`Acteur ${t.id}`}));}
  class Query{
@@ -87,4 +89,12 @@ test("audit identity labels use only actor IDs from the already tenant-scoped pa
  const profiles=calls.filter(call=>call.table === "profiles");assert.equal(profiles.length,1);
  assert.equal(profiles[0].select,"id,full_name");assert.deepEqual(profiles[0].filters,[["id",["actor-A"]]]);
  assert.ok(!JSON.stringify(model).includes("actor-B"));assert.ok(!JSON.stringify(model).includes("Acteur C"));
+});
+
+test("tenant overview distinguishes a confirmed zero from missing, invalid or duplicate seat rows",async()=>{
+ for(const [values,expected] of [[["0"],0],[[5],5],[[],null],[[null],null],[[""],null],[[0,5],null]] as const){
+  const {db}=port(false,false,[...values]);
+  const model=await readAdminModel(db,context("A"),"overview");
+  assert.equal(model.metrics?.seatsUsed,expected);
+ }
 });

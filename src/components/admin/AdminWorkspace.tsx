@@ -4,7 +4,7 @@ import {useSearchParams} from "next/navigation";
 import { useState } from "react";
 import { Activity, Building2, ShieldCheck, Users } from "lucide-react";
 import { P6DataTable } from "@/components/p6/P6DataTable";
-import { P6Button, P6ActionMenu, P6CoverageNotice, P6Drawer, P6EmptyState, P6KpiCard, P6PageHeader, P6PropertyGrid, P6SemanticBadge, P6StatusBadge } from "@/components/p6/P6Primitives";
+import { P6Button, P6ActionMenu, P6CoverageNotice, P6Drawer, P6EmptyState, P6KpiCard, P6KpiGrid, P6PageHeader, P6PropertyGrid, P6SemanticBadge, P6StatusBadge } from "@/components/p6/P6Primitives";
 import { useWorkspaceQuery } from "@/components/p6/useWorkspaceQuery";
 import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
 import { P6Domains } from "@/components/p6/P6Domains";
@@ -32,7 +32,7 @@ import { formatP6Date, formatP6Number } from "@/lib/p6-ui/formatters";
 import { priceLabel } from "@/lib/subscription/foundation";
 import { CommercialCatalogue } from './CommercialCatalogue';
 import {adminInvitationExplanation} from '@/lib/admin/adminInvitationGovernance';
-import {adminInvitationCopy,adminSectionLabelsEn,invitationDelivery,invitationValueLabel} from '@/lib/admin/adminInvitationWorkspaceCopy';
+import {adminInvitationCopy,adminMetricsCopy,adminSectionLabelsEn,invitationDelivery,invitationValueLabel} from '@/lib/admin/adminInvitationWorkspaceCopy';
 import {domainLabel} from '@/lib/p6-ui/domainLabels';
 import {adminCataloguePlanSelection,adminSubscriptionComparison,adminSubscriptionComparisonCopy,adminSubscriptionWorkspaceDefaults} from '@/lib/admin/subscriptionComparison';
 
@@ -81,6 +81,7 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
  const alertsCopy=adminAlertCopy(language);
  const locale=language==='EN'?'en':'fr';
  const pagination=paginationCopy[language];
+ const metricsLabels=adminMetricsCopy[language];
  if(model.scope !== context.scope || model.activeTenantId !== context.activeTenantId)throw new Error("TENANT_DENIED");
  const isSubscription=section==='subscriptions';
  const isUsers=section==='users';
@@ -249,7 +250,18 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
  return <div className="golden-page space-y-4" data-admin-scope={context.scope} data-admin-tenant={context.activeTenantId ?? undefined}>
   <P6PageHeader title={title} context={contextLabel} description={description} help={{...headerHelp,page:`admin-${section}`}} helpAction={isAlert?<PageHelp title={alertsCopy.title} content={alertsCopy.help}/>:undefined}/>
   <nav aria-label={invitationCopy.navigation} className="flex flex-wrap gap-2">{sections.map(s=><Link key={s.key} href={sectionHref(s.key)} aria-current={s.key === section ? "page" : undefined} className={`rounded-lg border px-3 py-2 text-xs focus-visible:outline-2 focus-visible:outline-indigo-500 ${s.key === section ? "border-indigo-400 bg-indigo-50 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200" : "border-slate-300 dark:border-slate-600"}`}>{s.key === "overview" && context.scope === "platform" ? "Control Plane" : localizedSectionLabel(s.key,s.label)}</Link>)}</nav>
-  {"metrics" in model && model.metrics && <><section aria-label="Indicateurs administratifs" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{("organizations" in model.metrics ? [{label:"Organisations",value:model.metrics.organizations,icon:Building2,tone:"info" as const},{label:"Memberships actifs",value:model.metrics.activeMembers,icon:Users,tone:"success" as const},{label:"Abonnements actifs",value:model.metrics.subscriptions,icon:Activity,tone:"info" as const},{label:"Grants enregistrés",value:model.metrics.grants,icon:ShieldCheck,tone:"neutral" as const}] : [{label:"Membres actifs",value:model.metrics.activeMembers,icon:Users,tone:"success" as const},{label:"Licences utilisées",value:model.metrics.seatsUsed,icon:Activity,tone:"info" as const},{label:"Invitations en attente",value:model.metrics.pendingInvitations,icon:Users,tone:"warning" as const},{label:"Alertes sécurité",value:model.metrics.securityAlerts,icon:ShieldCheck,tone:"neutral" as const}]).map(k=><P6KpiCard key={k.label} {...k} value={k.value ?? "Non disponible"} description="Source canonique · périmètre actif"/>)}</section>{section !== "overview" && <P6EmptyState title={section === "security" ? "Posture de sécurité — sources partielles" : section === "alerts" ? "Alertes — source à consolider" : "Sources canoniques"} description="Sessions administrables, alertes critiques et activité consolidée nécessitent un read-model sécurisé spécifique. Aucun zéro ou KPI inventé ne remplace une source absente."/>}</>}
+  {"metrics" in model && model.metrics && <><P6KpiGrid>{("organizations" in model.metrics ? [
+    {label:metricsLabels.organizations,value:model.metrics.organizations,icon:Building2,tone:"info" as const},
+    {label:metricsLabels.memberships,value:model.metrics.activeMembers,icon:Users,tone:"success" as const},
+    {label:metricsLabels.subscriptions,value:model.metrics.subscriptions,icon:Activity,tone:"info" as const},
+    {label:metricsLabels.grants,value:model.metrics.grants,icon:ShieldCheck,tone:"neutral" as const},
+  ] : [
+    {label:metricsLabels.members,value:model.metrics.activeMembers,icon:Users,tone:"success" as const},
+    {label:metricsLabels.usedSeats,value:model.metrics.seatsUsed,icon:Activity,tone:"info" as const},
+    {label:metricsLabels.pendingInvitations,value:model.metrics.pendingInvitations,icon:Users,tone:"warning" as const},
+    {label:metricsLabels.securityAlerts,value:model.metrics.securityAlerts,icon:ShieldCheck,tone:"neutral" as const},
+  ]).map(k=><P6KpiCard key={k.label} {...k} value={k.value==null?metricsLabels.unavailable:formatP6Number(k.value,{locale})} description={metricsLabels.source}/>)}</P6KpiGrid>
+  {section !== "overview" && <P6CoverageNotice title={metricsLabels.coverageTitle} tone="info">{metricsLabels.coverageDescription}</P6CoverageNotice>}</>}
   {model.unavailable ? <P6EmptyState title={isInvitation?invitationCopy.sourceUnavailable:isAudit?auditCopy.sourceUnavailable:isUsers?userCopy.sourceUnavailable:isSessions?sessionCopy.sourceUnavailable:isPrivacy?privacyCopy.sourceUnavailable:isOrganizations?organizationCopy.sourceUnavailable:isSecurity?securityCopy.sourceUnavailable:isIdentity?identityCopy.sourceUnavailable:isAlert?alertsCopy.sourceUnavailable:"Source non disponible"} description={isInvitation?invitationCopy.sourceError:isAudit?auditCopy.sourceDetail:isUsers?userCopy.sourceDescription:isSessions?sessionCopy.sourceDetail:isPrivacy?privacyCopy.sourceDetail:isOrganizations?organizationCopy.sourceDetail:isSecurity?securityCopy.sourceDetail:isIdentity?identityCopy.sourceError:isAlert?alertsCopy.sourceDetail:model.unavailable}/> : columns.length ? <>
    {isSubscription&&<><CurrentSubscription rows={model.rows} licenses={model.licenseRows} guarantees={model.priceGuarantees} canonicalEntitlements={context.scope==='tenant'?context.entitlements:null} canonicalPlanVersionId={context.scope==='tenant'?context.entitlementPlanVersionId:null} language={language}/><P6Button aria-expanded={compareOpen} onClick={()=>updateWorkspace({admin_compare:compareOpen?'':'1',admin_plan:''})}>{compareOpen?copy.closeComparison:copy.compare}</P6Button></>}
    {isSubscription&&workspace.admin_subscription&&!selectedSubscription&&<P6CoverageNotice title={copy.unavailable} tone="warning"
