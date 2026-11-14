@@ -17,8 +17,9 @@ import { sortGoldenRows } from '../../src/lib/projects/goldenModel.ts';
 import { readWorkspaceColumnFilters } from '../../src/lib/p6-ui/workspaceQuery.ts';
 
 type Row = { id: string; name: string };
+type DatasetChangeHandler=(event:{target:{value:string}})=>void;
 
-export type TableActions = { canCopy?: boolean; copyText?:string; exportDisabled?: boolean; exportRows?:unknown[][]; returnToPage?: () => void; navigatePage?: (page: number) => void; workspaceUpdates?: Record<string,string>[] };
+export type TableActions = { canCopy?: boolean; copyText?:string; exportDisabled?: boolean; exportRows?:unknown[][]; returnToPage?: () => void; navigatePage?: (page: number) => void; workspaceUpdates?: Record<string,string>[]; controls?:Map<string,DatasetChangeHandler> };
 
 export function renderTable(props: Record<string, unknown>, actions: TableActions = {}, language = 'FR', workspace:Record<string,string>={}) {
   const read = (file: string) => readFileSync(file, 'utf8');
@@ -47,10 +48,18 @@ export function renderTable(props: Record<string, unknown>, actions: TableAction
       actions.exportRows=data.map(row=>columns.map(column=>column.value(row)));
       return null;
     } },
-    './P6FullscreenSurface': { P6FullscreenSurface: ({ children }: { children: React.ReactNode }) => children },
+    './P6FullscreenSurface': { P6FullscreenSurface: ({ children,'data-density':density }: { children: React.ReactNode;'data-density':string }) =>
+      React.createElement('section',{'data-density':density},children) },
     './P6TableToolbar': {
-      P6TableToolbar: ({ summary, actions }: { summary: React.ReactNode; actions: React.ReactNode }) =>
-        React.createElement(React.Fragment, null, React.createElement('header', null, summary), React.createElement('nav', null, actions)),
+      P6TableToolbar: ({ summary, actions:toolbarActions, controls }: { summary: React.ReactNode; actions: React.ReactNode; controls:React.ReactElement<{children:React.ReactNode}> }) => {
+        React.Children.forEach(controls.props.children, child=>{
+          if(!React.isValidElement<{children:React.ReactNode}>(child)||child.type!=='label')return;
+          React.Children.forEach(child.props.children,control=>{
+            if(React.isValidElement<{'aria-label':string;onChange:DatasetChangeHandler}>(control)&&control.type==='select')actions.controls?.set(control.props['aria-label'],control.props.onChange);
+          });
+        });
+        return React.createElement(React.Fragment, null, React.createElement('header', null, summary), React.createElement('nav', null, controls,toolbarActions));
+      },
       P6Pagination: ({ count, pages, onPage }: { count: number; pages: number; onPage: (page:number)=>void }) => {
         actions.navigatePage=onPage;
         return React.createElement('footer', { 'data-total': count, 'data-pages': pages });
@@ -76,7 +85,10 @@ export function renderTable(props: Record<string, unknown>, actions: TableAction
     '@/lib/p6-ui/exportDisplay': { p6ExportDisplayValue },
     '@/lib/p6-ui/copyData': {p6CopyDataText},
     '@/lib/p6-ui/tableSearch': { p6TableMatchesSearch },
-    './useWorkspaceQuery': { useWorkspaceQuery: (defaults: Record<string,string>) => [{...defaults,...workspace}, (change:Record<string,string>)=>actions.workspaceUpdates?.push(change)] },
+    './useWorkspaceQuery': { useWorkspaceQuery: (defaults: Record<string,string>,aliases:Record<string,string>) => [
+      Object.fromEntries(Object.entries(defaults).map(([key,value])=>[key,workspace[aliases[key]]??workspace[key]??value])),
+      (change:Record<string,string>)=>actions.workspaceUpdates?.push(change),
+    ] },
     '@/lib/p6-ui/workspaceQuery': {readWorkspaceColumnFilters},
     '@/lib/p6-ui/analyticsCopy': { getP6AnalyticsCopy },
     '@/lib/p6-ui/surfaceCopy': { getP6SurfaceCopy },

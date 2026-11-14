@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { p6PaginationWindow } from '../../src/lib/p6-ui/dataPagination.ts';
+import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 import { renderTable, type TableActions } from './render-data-table.ts';
 
 test('local tables keep their client pagination', () => {
@@ -153,4 +154,38 @@ test('an opted-in server register keeps its authoritative page callback', () => 
   actions.navigatePage?.(2);
   assert.deepEqual(visited,[2]);
   assert.deepEqual(actions.workspaceUpdates,[]);
+});
+
+test('the Admin table changes density and row count, restores both from its URL, and preserves the filtered export',()=>{
+  const rows=Array.from({length:23},(_,index)=>({id:String(index),name:`Person ${index+1}`}));
+  const props={rows,contextKey:'admin-users',selectablePageSize:true,copyMode:'data'};
+  const actions:TableActions={controls:new Map(),workspaceUpdates:[]};
+  const initial=renderTable(props,actions,'FR',{page:'1'});
+  assert.match(initial,/aria-label="Lignes par page"/);
+  assert.match(initial,/<option value="10" selected="">10 lignes par page<\/option>/);
+  assert.match(initial,/<li>Person 11<\/li>/);
+  assert.equal(actions.controls?.size,2);
+  actions.controls?.get('Lignes par page')?.({target:{value:'15'}});
+  actions.controls?.get('Densité du tableau')?.({target:{value:'compact'}});
+  assert.deepEqual(actions.workspaceUpdates,[{pageSize:'15',page:''},{density:'compact'}]);
+  const params=new URLSearchParams('admin_user=authorised-selection&table.admin-audit.density=compact&table.admin-users.page=1');
+  const merged=actions.workspaceUpdates!.reduce((query,patch)=>new URLSearchParams(mergeWorkspaceQuery(query,
+    {page:'',pageSize:'',density:''},patch,{page:'table.admin-users.page',pageSize:'table.admin-users.pageSize',density:'table.admin-users.density'})),params);
+  assert.equal(merged.get('admin_user'),'authorised-selection');
+  assert.equal(merged.get('table.admin-audit.density'),'compact');
+  assert.equal(merged.has('table.admin-users.page'),false);
+  const afterReload=renderTable(props,actions,'EN',Object.fromEntries(merged));
+  assert.match(afterReload,/data-density="compact"/);
+  assert.match(afterReload,/aria-label="Rows per page"/);
+  assert.match(afterReload,/<option value="15" selected="">15 rows per page<\/option>/);
+  assert.equal((afterReload.match(/<li>/g)??[]).length,15);
+  assert.equal(actions.exportRows?.length,23);
+  assert.match(actions.copyText??'',/Person 23/);
+  const limited=renderTable({...props,serverPagination:page},{},'EN',Object.fromEntries(merged));
+  assert.doesNotMatch(limited,/aria-label="Rows per page"/);
+  assert.equal((limited.match(/<li>/g)??[]).length,rows.length);
+  const invalid=renderTable(props,{},'EN',{'table.admin-users.pageSize':'99','table.admin-users.density':'unknown'});
+  assert.equal((invalid.match(/<li>/g)??[]).length,10);
+  assert.match(invalid,/data-density="comfortable"/);
+  assert.match(readFileSync('src/components/admin/AdminWorkspace.tsx','utf8'),/selectablePageSize=\{!model\.limited&&model\.page===0\}/);
 });
