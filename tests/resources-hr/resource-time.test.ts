@@ -10,16 +10,17 @@ test('Time alerts distinguish actual submitted entries, drafts and missing cost 
   {...row,id:'submitted',validation_manager_status:'submitted'},
   {...row,id:'draft',validation_manager_status:'draft',cost_currency:'  '},
   {...row,id:'legacy-draft',validation_manager_status:null,status:'draft',total_hours:0},
+  {...row,id:'rejected',validation_manager_status:'rejected',status:'rejected'},
   {...row,id:'rate',rate:NaN},
   {...row,id:'availability',is_availability_row:true,validation_manager_status:'submitted'},
   {...row,id:'archived',archived_at:'2026-10-24',validation_manager_status:'submitted'},
  ];
  const project=(rows:typeof entries)=>resourceTimeAlerts(rows,entry=>entry.total_hours,entry=>entry.rate);
  const result=project(entries);
- assert.deepEqual(result.active.map(entry=>entry.id),['submitted','draft','legacy-draft','rate']);
- assert.equal(result.worked.length,3);
+ assert.deepEqual(result.active.map(entry=>entry.id),['submitted','draft','legacy-draft','rejected','rate']);
+ assert.equal(result.worked.length,4);
  assert.deepEqual(result.rows.submitted.map(entry=>entry.id),['submitted']);
- assert.deepEqual(result.rows.draft.map(entry=>entry.id),['draft','legacy-draft']);
+ assert.deepEqual(result.rows.draft.map(entry=>entry.id),['draft','legacy-draft','rejected']);
  assert.deepEqual(result.rows['missing-cost'].map(entry=>entry.id),['draft','rate']);
  assert.equal(project([]).worked.length,0);
  assert.equal(timeAlertKind('submitted'),'submitted');

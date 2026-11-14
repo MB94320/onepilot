@@ -70,6 +70,34 @@ export function resourceTimeRejectionRemainder<T extends TimeValidationEntry>(
  return {rows,unavailable};
 }
 
+export type TimeSubmissionEntry=TimeValidationEntry&{
+ organization_id:string;finalized_at?:string|null;manager_validated_at?:string|null;
+ project_id?:string|null;canonical_project_id?:string|null;activity_type?:string|null;
+ total_hours:number|null;purchase_cost?:number|string|null;expense_cost?:number|string|null;
+};
+
+export function resourceTimeSubmissionIssue(row:TimeSubmissionEntry,organizationId:string,selfEmployeeId:string|null){
+ if(!selfEmployeeId||row.organization_id!==organizationId||row.employee_id!==selfEmployeeId)return 'owner';
+ if(row.archived_at||row.is_availability_row||row.finalized_at||row.manager_validated_at||
+  !['draft','rejected'].includes(row.status??'')||
+  (row.validation_manager_status!==row.status&&!(row.status==='draft'&&row.validation_manager_status==null)))return 'locked';
+ if(row.project_id||(!row.canonical_project_id&&row.activity_type!=='intercontract'))return 'source';
+ if(row.total_hours===null||!Number.isFinite(row.total_hours)||row.total_hours<0||row.total_hours>24||
+  (row.total_hours===0&&!(Number(row.purchase_cost)>0)&&!(Number(row.expense_cost)>0)))return 'empty';
+ try{resourceTimeVersionFilter(row);}catch{return 'version';}
+}
+
+export function resourceTimeSubmissionReadback(row:TimeSubmissionEntry,submittedAt:string,refreshed:readonly (TimeSubmissionEntry&{submitted_at?:string|null})[],rejected=false){
+ const candidates=refreshed.filter(item=>item.id===row.id&&item.organization_id===row.organization_id);
+ if(candidates.length!==1)return 'unknown';
+ const current=candidates[0];
+ if(current.employee_id!==row.employee_id||current.canonical_project_id!==row.canonical_project_id||current.activity_date!==row.activity_date)return 'unknown';
+ if(current.updated_at&&current.updated_at!==row.updated_at&&current.submitted_at&&Date.parse(current.submitted_at)===Date.parse(submittedAt)&&
+  resourceTimeIsSubmitted(current)&&current.status==='submitted')return 'confirmed';
+ if(rejected&&current.updated_at===row.updated_at&&current.status===row.status&&current.validation_manager_status===row.validation_manager_status)return 'unchanged';
+ return 'unknown';
+}
+
 export function resourceTimeDecisionConfirmed(expected:readonly string[],actual:unknown) {
  return expected.length>0 && Array.isArray(actual) && expected.length===actual.length && new Set(actual).size===actual.length &&
   actual.every(id=>expected.includes(id));

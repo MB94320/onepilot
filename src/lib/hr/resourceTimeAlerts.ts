@@ -15,7 +15,7 @@ export function resourceTimeAlerts<T extends TimeValidationEntry&{cost_currency?
   worked,
   rows:{
    submitted:active.filter(resourceTimeIsSubmitted),
-   draft:active.filter(row=>row.validation_manager_status==='draft'||(row.validation_manager_status==null&&row.status==='draft')),
+   draft:active.filter(row=>row.validation_manager_status==='draft'||row.validation_manager_status==='rejected'||(row.validation_manager_status==null&&row.status==='draft')),
    'missing-cost':worked.filter(row=>!Number.isFinite(rate(row))||!row.cost_currency?.trim()),
   },
  };

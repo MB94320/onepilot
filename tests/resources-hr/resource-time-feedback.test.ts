@@ -82,6 +82,53 @@ test('a partial response from the real decision service never authorizes a retry
  assert.equal(calls[1].patch.manager_rejection_reason,'Review the category');
 });
 
+test('personal submission uses one governed RPC and confirms only a fresh matching row',async()=>{
+ const stamp='2026-11-06T17:00:00.000Z';
+ const tenant='10000000-0000-4000-8000-000000000001';
+ const row={id:'20000000-0000-4000-8000-000000000001',organization_id:tenant,employee_id:'self',activity_date:'2026-11-06',
+  canonical_project_id:'project',status:'rejected',validation_manager_status:'rejected',total_hours:4,updated_at:'2026-11-06T15:00:00Z'};
+ type Reply={data:string[]|null;error:{code:string}|null;status:number};
+ let reply:Reply={data:[row.id],error:null,status:200};
+ const calls:{name:string;args:unknown}[]=[];
+ const client={rpc(name:string,args:unknown){calls.push({name,args});return Promise.resolve(reply);}};
+ const compiled=ts.transpileModule(readFileSync('src/lib/hr/saveTimeEntries.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
+ const exports:Record<string,unknown>={};
+ new Function('require','exports',compiled)((name:string)=>name==='./resourceTime'?timeContract:{createClient:()=>client},exports);
+ const submit=exports.submitOwnTimeEntry as typeof import('../../src/lib/hr/saveTimeEntries.ts').submitOwnTimeEntry;
+ for(const entry of [{...row,employee_id:'other'},{...row,organization_id:'other'},{...row,finalized_at:stamp},{...row,manager_validated_at:stamp},
+  {...row,updated_at:null},{...row,status:'submitted'},{...row,archived_at:stamp},{...row,total_hours:0},{...row,project_id:'legacy'}]){
+  await assert.rejects(submit(tenant,'self',entry,stamp),/TIME_SUBMISSION_DENIED/);
+ }
+ assert.equal(calls.length,0);
+ assert.deepEqual(await submit(tenant,'self',row,stamp),{rejected:false});
+ assert.deepEqual(calls,[{name:'p6one_hr_save_time_entries',args:{p_organization_id:tenant,p_entries:[
+  {id:row.id,expected_updated_at:row.updated_at,values:{status:'submitted',validation_manager_status:'submitted',submitted_at:stamp}},
+ ]}}]);
+ const verified={...row,status:'submitted',validation_manager_status:'submitted',submitted_at:stamp,updated_at:'2026-11-06T17:00:01Z'};
+ assert.equal(timeContract.resourceTimeSubmissionReadback(row,stamp,[verified]),'confirmed');
+ assert.equal(timeContract.resourceTimeSubmissionReadback(row,stamp,[verified,verified]),'unknown');
+ assert.equal(timeContract.resourceTimeSubmissionReadback(row,stamp,[{...verified,submitted_at:'2026-11-06T16:00:00Z'}]),'unknown');
+ assert.equal(timeContract.resourceTimeSubmissionReadback(row,stamp,[row]),'unknown');
+ assert.equal(timeContract.resourceTimeSubmissionReadback(row,stamp,[row],true),'unchanged');
+ reply={status:200,data:[],error:null};
+ await assert.rejects(submit(tenant,'self',row,stamp),/TIME_SUBMISSION_UNCONFIRMED/);
+ reply={status:503,data:null,error:{code:'unavailable'}};
+ await assert.rejects(submit(tenant,'self',row,stamp),/TIME_SUBMISSION_UNCONFIRMED/);
+ reply={status:403,data:null,error:{code:'42501'}};
+ assert.deepEqual(await submit(tenant,'self',row,stamp),{rejected:true});
+});
+
+test('the alert action checks tenant authority and uses a readback before updating the outcome',()=>{
+ const source=readFileSync('src/components/hr/HrTimeActivitiesPage.tsx','utf8');
+ assert.match(source,/canSubmitAlert=canVerifySubmission&&!query\.isError&&!query\.isFetching/);
+ assert.match(source,/submissionPending\.current=true/);
+ assert.match(source,/await submitOwnTimeEntry\(data\.organization\.id,data\.selfEmployeeId,row,submittedAt\)/);
+ assert.match(source,/refreshed\.data\.entries,rejected\)/);
+ assert.match(source,/alertSubmission\.state!=='unchanged'/);
+ assert.match(source,/Verify submission/);
+ assert.match(source,/Resubmit for approval/);
+});
+
 test('the mounted rejection waits for confirmation, retains a reason on failure and rechecks the batch after refresh',()=>{
  const source=readFileSync('src/components/hr/HrTimeActivitiesPage.tsx','utf8');
  assert.match(source,/detailRows=resourceTimeDecisionRows\(summary\.detailRows,'rejected',selfEmployeeId\)/);
