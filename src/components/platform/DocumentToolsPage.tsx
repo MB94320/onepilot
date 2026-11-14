@@ -43,7 +43,7 @@ import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {normalizeSearch} from '@/lib/p6-ui/search';
 import {financeDocumentContextRows,getFinanceDocumentContextCopy} from '@/lib/finance/documentNavigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
-import {catalogueColumnFilterValue, matchesCatalogueColumnFilter} from './documentCatalogueFilters';
+import {catalogueColumnFilterValue, documentReviewQueueScope, documentReviewScopeDefaults, matchesCatalogueColumnFilter} from './documentCatalogueFilters';
 
 type DocumentToolsRow = {
   id:string;
@@ -69,7 +69,7 @@ type DocumentToolsRow = {
 };
 export type {DocumentToolsMode} from '@/components/platform/documentToolsCopy';
 type Tab = "pilotage" | "review" | "analyses" | "alerts";
-const catalogueWorkspaceDefaults={...documentCatalogueWorkspaceDefaults,ged_columns:''};
+const catalogueWorkspaceDefaults={...documentCatalogueWorkspaceDefaults,...documentReviewScopeDefaults,ged_columns:''};
 
 const supabase = createClient();
 const modeBehavior: Record<DocumentToolsMode, { category?: string[]; agents?: boolean }> = {
@@ -143,9 +143,9 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const copy=getDocumentToolsCopy(language);
   const config={...modeBehavior[mode],...copy.modes[mode]};
   const reviewCopy=language==='EN'?{
-    title:'Document review queue',description:'Records declared under review or pending in the accessible catalogue.',loading:'Loading review queue',loadingDescription:'Accessible records are being read.',unavailable:'Review queue unavailable',unavailableDescription:'The review queue could not be read in this scope.',unauthorized:'Sign in again to read the document review queue.',forbidden:'You do not have permission to read the document review queue.',empty:'No pending record',emptyDescription:'No accessible record is declared under review or pending in this scope.',reference:'Reference',document:'Document',status:'Declared status',actions:'Actions',open:'Open record',back:'Back to review queue',catalogueLoading:'The authorized catalogue is still loading. Retry opening this record in a moment.',catalogueUnavailable:'The authorized catalogue is unavailable. Retry the catalogue read before opening this record.',missingRecord:'This record is no longer present in the authorized catalogue. Refresh the queue before retrying.',refreshSources:'Refresh review sources',notice:'This queue reports a declared status. It is neither an approval decision nor evidence of publication.',
+    title:'Document review queue',description:'Records declared under review or pending in the accessible catalogue.',loading:'Loading review queue',loadingDescription:'Accessible records are being read.',unavailable:'Review queue unavailable',unavailableDescription:'The review queue could not be read in this scope.',unauthorized:'Sign in again to read the document review queue.',forbidden:'You do not have permission to read the document review queue.',empty:'No pending record',emptyDescription:'No accessible record is declared under review or pending in this scope.',reference:'Reference',document:'Document',status:'Declared status',actions:'Actions',open:'Open record',back:'Back to review queue',catalogueLoading:'The authorized catalogue is still loading. Retry opening this record in a moment.',catalogueUnavailable:'The authorized catalogue is unavailable. Retry the catalogue read before opening this record.',missingRecord:'This record is no longer present in the authorized catalogue. Refresh the queue before retrying.',refreshSources:'Refresh review sources',allStatuses:'All review statuses',filteredEmpty:'No records match these filters',filteredDescription:'Clear the search or change the declared status.',queueTotal:'Records in scope',inReview:'Under review',pending:'Pending',scopeDescription:'Accessible records matching the review filters.',inReviewDescription:'Records whose declared status is under review.',pendingDescription:'Records whose declared status is pending.',notice:'This queue reports a declared status. It is neither an approval decision nor evidence of publication.',
   }:{
-    title:'File de revue documentaire',description:'Fiches déclarées en revue ou en attente dans le catalogue accessible.',loading:'Chargement de la file de revue',loadingDescription:'Les fiches accessibles sont en cours de lecture.',unavailable:'File de revue indisponible',unavailableDescription:'La file de revue ne peut pas être lue dans ce périmètre.',unauthorized:'Reconnectez-vous pour lire la file de revue documentaire.',forbidden:'Vous n’avez pas le droit de lire la file de revue documentaire.',empty:'Aucune fiche en attente',emptyDescription:'Aucune fiche accessible n’est déclarée en revue ou en attente dans ce périmètre.',reference:'Référence',document:'Document',status:'Statut déclaré',actions:'Actions',open:'Ouvrir la fiche',back:'Retour à la file de revue',catalogueLoading:'Le catalogue autorisé est encore en cours de chargement. Réessayez d’ouvrir cette fiche dans un instant.',catalogueUnavailable:'Le catalogue autorisé est indisponible. Relancez sa lecture avant d’ouvrir cette fiche.',missingRecord:'Cette fiche n’est plus présente dans le catalogue autorisé. Actualisez la file avant de réessayer.',refreshSources:'Actualiser les sources de revue',notice:'Cette file restitue un statut déclaré. Elle ne constitue ni une décision de validation ni une preuve de publication.',
+    title:'File de revue documentaire',description:'Fiches déclarées en revue ou en attente dans le catalogue accessible.',loading:'Chargement de la file de revue',loadingDescription:'Les fiches accessibles sont en cours de lecture.',unavailable:'File de revue indisponible',unavailableDescription:'La file de revue ne peut pas être lue dans ce périmètre.',unauthorized:'Reconnectez-vous pour lire la file de revue documentaire.',forbidden:'Vous n’avez pas le droit de lire la file de revue documentaire.',empty:'Aucune fiche en attente',emptyDescription:'Aucune fiche accessible n’est déclarée en revue ou en attente dans ce périmètre.',reference:'Référence',document:'Document',status:'Statut déclaré',actions:'Actions',open:'Ouvrir la fiche',back:'Retour à la file de revue',catalogueLoading:'Le catalogue autorisé est encore en cours de chargement. Réessayez d’ouvrir cette fiche dans un instant.',catalogueUnavailable:'Le catalogue autorisé est indisponible. Relancez sa lecture avant d’ouvrir cette fiche.',missingRecord:'Cette fiche n’est plus présente dans le catalogue autorisé. Actualisez la file avant de réessayer.',refreshSources:'Actualiser les sources de revue',allStatuses:'Tous les statuts de revue',filteredEmpty:'Aucune fiche ne correspond aux filtres',filteredDescription:'Effacez la recherche ou changez le statut déclaré.',queueTotal:'Fiches du périmètre',inReview:'En revue',pending:'En attente',scopeDescription:'Fiches accessibles correspondant aux filtres de revue.',inReviewDescription:'Fiches dont le statut déclaré est en revue.',pendingDescription:'Fiches dont le statut déclaré est en attente.',notice:'Cette file restitue un statut déclaré. Elle ne constitue ni une décision de validation ni une preuve de publication.',
   };
   const detailCopy=language==='EN'?{physicalFile:'Physical file',referenced:'Referenced; content not verified',notReferenced:'Not referenced',publication:'Publication',published:'Declared in catalogue; not verified',notPublished:'No publication declared',downloadRight:'Download permission',checking:'Checking',allowed:'Allowed',denied:'Not allowed',disabled:'Download requires export permission.',unavailable:'File unavailable.',checkingDownload:'Checking…',missingMaster:'No master file is referenced in this record. Check version and publication with its owner.',backToResults:'Back to catalogue results',backToPulse:'Back to P6ONE Pulse search',requestedUnavailable:'Record inaccessible',requestedUnavailableDescription:'The requested record is not present in the authorized catalogue. It may have been archived, removed, or be outside your current permissions.',clearRequested:'Return to the accessible catalogue',versionAmbiguous:'Ambiguous version link',versionAmbiguousDescription:'The address contains more than one requested version. No version was selected.',clearVersion:'Back to version history',selectedVersionEvidence:'The selected version is proven only by its accessible register metadata. The download remains the current master reference and does not prove a file for that exact version.'}:{physicalFile:'Fichier physique',referenced:'Référencé, contenu non vérifié',notReferenced:'Non référencé',publication:'Publication',published:'Déclarée dans le catalogue, non vérifiée',notPublished:'Aucune publication déclarée',downloadRight:'Droit de téléchargement',checking:'Vérification en cours',allowed:'Autorisé',denied:'Non autorisé',disabled:'Le téléchargement nécessite une autorisation d’export.',unavailable:'Le fichier est indisponible.',checkingDownload:'Vérification…',missingMaster:'Aucun fichier maître n’est référencé dans cette fiche. Vérifiez la version et la publication avec son propriétaire.',backToResults:'Retour aux résultats du catalogue',backToPulse:'Retour à la recherche P6ONE Pulse',requestedUnavailable:'Fiche inaccessible',requestedUnavailableDescription:'La fiche demandée n’est pas présente dans le catalogue autorisé. Elle peut être archivée, supprimée ou hors de vos droits actuels.',clearRequested:'Retour au catalogue accessible',versionAmbiguous:'Lien de version ambigu',versionAmbiguousDescription:'L’adresse contient plusieurs versions demandées. Aucune version n’a été sélectionnée.',clearVersion:'Retour à l’historique des versions',selectedVersionEvidence:'La version sélectionnée est prouvée uniquement par ses métadonnées accessibles dans le registre. Le téléchargement reste la référence maître courante et ne prouve pas le fichier de cette version exacte.'};
   const versionLinkCopy=language==='EN'?{
@@ -180,6 +180,11 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const isReview=tab==='review';
   const backToList=isReview?reviewCopy.back:detailCopy.backToResults;
   const reviewQuery=useQuery({queryKey:['document-review-queue',orgId],queryFn:({signal})=>loadDocumentReviewQueue(orgId,signal),enabled:tab==='review'});
+  const reviewRows=reviewQuery.data??[];
+  const reviewReady=reviewQuery.isSuccess;
+  const reviewScope=documentReviewQueueScope(reviewRows,workspace.ged_review_q,workspace.ged_review_status);
+  const reviewFiltersActive=Boolean(workspace.ged_review_q||reviewScope.status);
+  const resetReviewFilters=()=>setWorkspace(documentReviewScopeDefaults);
   const view=workspace.ged_layout==='table'?'table':'cards';
   const setView=(ged_layout:'cards'|'table')=>setWorkspace({ged_layout});
   const statusLabel=(row:DocumentToolsRow)=>config.agents?localizedStatus(row.status):documentCatalogueStatus(text(row.status),row.fileReferenced===true,locale);
@@ -207,6 +212,8 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const [downloadingScope,setDownloadingScope]=useState<string|null>(null);
   const returnFocus=useRef<{id:string}|null>(null);
   const catalogueScopeRef=useRef<HTMLDivElement>(null);
+  const reviewScopeRef=useRef<HTMLDivElement>(null);
+  const reviewTableRef=useRef<HTMLElement>(null);
   const [selectedAgent, setSelectedAgent] = useState<DocumentToolsRow | null>(null);
   const baseRows=query.data?.rows??[];
   const rows=baseRows.filter(row=>!config.category||config.category.includes(text(row.category).toLowerCase()));
@@ -228,7 +235,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const selectionState=agents?'none':catalogueReady&&requestedDocumentValues.length>1?'unavailable'
     :documentCatalogueSelectionState(requestedDocumentId,selectionRows,catalogueReady);
   function setSelected(row:DocumentToolsRow|null) {
-   if(!row&&tab==='pilotage')returnFocus.current={id:String(selectedId??requestedDocumentId)};
+   if(!row&&(tab==='pilotage'||tab==='review'))returnFocus.current={id:String(selectedId??requestedDocumentId)};
    downloadRequest.current?.controller.abort();
    downloadRequest.current=null;
    setDownloadingScope(null);
@@ -330,18 +337,18 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const tableRef = useRef<HTMLElement | null>(null);
   useEffect(()=>{
    const restore=returnFocus.current;
-   if(!restore||selectedId||requestedDocumentValues.length||tab!=='pilotage')return;
+   if(!restore||selectedId||requestedDocumentValues.length||(tab!=='pilotage'&&tab!=='review'))return;
    const frame=requestAnimationFrame(()=>{
     returnFocus.current=null;
-    const catalogue=tableRef.current;
-    const matching=catalogue&&Array.from(catalogue.querySelectorAll<HTMLElement>('[data-ged-result]')).find(result=>result.dataset.gedResult===restore.id);
-    const searchInput=catalogueScopeRef.current?.querySelector<HTMLElement>('input[type="search"]');
+    const catalogue=(isReview?reviewTableRef:tableRef).current;
+    const matching=catalogue&&Array.from(catalogue.querySelectorAll<HTMLElement>('[data-ged-result]')).find(result=>result.dataset.gedResult===restore.id&&result.getClientRects().length>0);
+    const searchInput=(isReview?reviewScopeRef:catalogueScopeRef).current?.querySelector<HTMLElement>('input[type="search"]');
     const target=matching?.closest<HTMLElement>('tr')??matching?.querySelector<HTMLElement>('button')??
       (searchInput?.getClientRects().length?searchInput:catalogue);
     target?.focus();
    });
    return ()=>cancelAnimationFrame(frame);
-  },[requestedDocumentValues.length,selectedId,tab]);
+  },[isReview,requestedDocumentValues.length,selectedId,tab]);
 
   const columns = config.agents ? [
     { key: "code", label: copy.columns.assistants.code, value: (row: DocumentToolsRow) => row.code || "—" },
@@ -419,17 +426,33 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   return <P6ExportPolicyProvider value={{allowed:exportAuthority.data===true,authorize,copy:{allowed:readAuthority.data===true,authorize:authorizeCopy}}}><P6PageShell className="onepilot-business-page" composition={{
     header: <P6PageHeader title={config.title} description={config.subtitle} helpAction={<PageHelp title={config.title} content={config.help}/>}
       actions={contextReturn&&<Link className={goldenSecondaryButtonClassName} href={contextReturn.href}>{contextReturn.label}</Link>}/>,
-    kpis: catalogueReady && <P6KpiGrid><HrMetricCard icon={FolderKanban} label={config.agents ? copy.kpis.assistants.referenced : copy.kpis.documents.referenced} value={formatCount(filteredRows.length)} description={config.agents?copy.kpis.assistants.filteredScope:copy.kpis.documents.filteredScope} accent="indigo" /><HrMetricCard icon={CheckCircle2} label={config.agents?copy.kpis.assistants.active:copy.kpis.documents.files} value={formatCount(catalogueCoverage)} description={config.agents?copy.kpis.assistants.catalogueStatus:copy.kpis.documents.fileReference} accent="emerald" />{!config.agents&&<HrMetricCard icon={ShieldCheck} label={copy.kpis.documents.mandatory} value={formatCount(mandatory)} description={copy.kpis.documents.expectedControls} accent="amber" />}<HrMetricCard icon={Sparkles} label={config.agents?copy.kpis.assistants.autonomy:copy.kpis.documents.aiCompatible} value={formatCount(aiReady)} description={config.agents?copy.kpis.assistants.declaredAutonomy:copy.kpis.documents.declaredCompatibility} accent="sky" /></P6KpiGrid>,
-    scope: catalogueReady && tab!=='review' && <div ref={catalogueScopeRef}><P6FilterBar search={search} onSearch={setSearch} resultCount={filteredRows.length} totalCount={rows.length} active={filtersActive} onReset={resetFilters}>
+    kpis: isReview ? (reviewReady&&<P6KpiGrid>
+      <HrMetricCard icon={FileText} label={reviewCopy.queueTotal} value={formatCount(reviewScope.rows.length)} description={reviewCopy.scopeDescription} accent="indigo"/>
+      <HrMetricCard icon={ShieldCheck} label={reviewCopy.inReview} value={formatCount(reviewScope.inReview)} description={reviewCopy.inReviewDescription} accent="sky"/>
+      <HrMetricCard icon={FolderKanban} label={reviewCopy.pending} value={formatCount(reviewScope.pending)} description={reviewCopy.pendingDescription} accent="amber"/>
+    </P6KpiGrid>) : catalogueReady && <P6KpiGrid><HrMetricCard icon={FolderKanban} label={config.agents ? copy.kpis.assistants.referenced : copy.kpis.documents.referenced} value={formatCount(filteredRows.length)} description={config.agents?copy.kpis.assistants.filteredScope:copy.kpis.documents.filteredScope} accent="indigo" /><HrMetricCard icon={CheckCircle2} label={config.agents?copy.kpis.assistants.active:copy.kpis.documents.files} value={formatCount(catalogueCoverage)} description={config.agents?copy.kpis.assistants.catalogueStatus:copy.kpis.documents.fileReference} accent="emerald" />{!config.agents&&<HrMetricCard icon={ShieldCheck} label={copy.kpis.documents.mandatory} value={formatCount(mandatory)} description={copy.kpis.documents.expectedControls} accent="amber" />}<HrMetricCard icon={Sparkles} label={config.agents?copy.kpis.assistants.autonomy:copy.kpis.documents.aiCompatible} value={formatCount(aiReady)} description={config.agents?copy.kpis.assistants.declaredAutonomy:copy.kpis.documents.declaredCompatibility} accent="sky" /></P6KpiGrid>,
+    scope: isReview ? (reviewReady&&<div ref={reviewScopeRef}>
+      <P6FilterBar search={workspace.ged_review_q} onSearch={ged_review_q=>setWorkspace({ged_review_q})}
+        resultCount={reviewScope.rows.length} totalCount={reviewRows.length} active={reviewFiltersActive} onReset={resetReviewFilters}>
+        <label className="block text-xs font-medium text-slate-700 dark:text-slate-200">
+          <span className="mb-1 block">{reviewCopy.status}</span>
+          <select value={reviewScope.status} onChange={event=>setWorkspace({ged_review_status:event.target.value})} className={hrSelectClassName+' w-full'}>
+            <option value="">{reviewCopy.allStatuses}</option>
+            <option value="review">{localizedStatus('review')}</option>
+            <option value="pending">{localizedStatus('pending')}</option>
+          </select>
+        </label>
+      </P6FilterBar>
+    </div>) : catalogueReady && <div ref={catalogueScopeRef}><P6FilterBar search={search} onSearch={setSearch} resultCount={filteredRows.length} totalCount={rows.length} active={filtersActive} onReset={resetFilters}>
       <label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.module}</span><select aria-label={copy.filters.module} value={moduleKey} onChange={event=>setModuleKey(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allModules}</option>{modules.map(item=><option key={item} value={item}>{localizedModule(item)}</option>)}</select></label>
       {!config.agents&&<label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.phase}</span><select aria-label={copy.filters.phase} value={phase} onChange={event=>setPhase(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allPhases}</option>{phases.map(item=><option key={item} value={item}>{localizedPhase(item)}</option>)}</select></label>}
       {!config.agents&&<label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.format}</span><select aria-label={copy.filters.format} value={format} onChange={event=>setFormat(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allFormats}</option>{formats.map(item=><option key={item} value={item}>{item}</option>)}</select></label>}
     </P6FilterBar></div>,
-    selector: catalogueReady && <P6WorkflowSelector<Tab> label={config.agents?copy.navigation.assistantSelector:copy.navigation.documentSelector} value={tab} onChange={ged_view=>{setReviewOpenError('');setWorkspace({ged_view});}} items={[{key:'pilotage',label:copy.navigation.tabs.pilotage},...(supportsReview?[{key:'review' as const,label:language==='EN'?'Review':'Revue'}]:[]),{key:'analyses',label:copy.navigation.tabs.analyses},{key:'alerts',label:copy.navigation.tabs.alerts}]}/>,
+    selector: (catalogueReady||supportsReview) && <P6WorkflowSelector<Tab> label={config.agents?copy.navigation.assistantSelector:copy.navigation.documentSelector} value={tab} onChange={ged_view=>{setReviewOpenError('');setWorkspace({ged_view});}} items={[{key:'pilotage',label:copy.navigation.tabs.pilotage},...(supportsReview?[{key:'review' as const,label:language==='EN'?'Review':'Revue'}]:[]),{key:'analyses',label:copy.navigation.tabs.analyses},{key:'alerts',label:copy.navigation.tabs.alerts}]}/>,
   }}>
     {config.agents && (!catalogueReady||tab === "pilotage") && <P6AssistantPreparation key={orgId} orgId={orgId} />}
-    {!catalogueReady&&<P6EmptyState title={query.isPending?copy.states.loadingRegister:copy.states.unavailableRegister} description={query.isPending?copy.states.loadingDescription:copy.states.unavailableDescription} action={!query.isPending&&<P6Button onClick={()=>void query.refetch()}>{copy.actions.retry}</P6Button>}/>}
-    {catalogueReady&&<>
+    {!catalogueReady&&!isReview&&<P6EmptyState title={query.isPending?copy.states.loadingRegister:copy.states.unavailableRegister} description={query.isPending?copy.states.loadingDescription:copy.states.unavailableDescription} action={!query.isPending&&<P6Button onClick={()=>void query.refetch()}>{copy.actions.retry}</P6Button>}/>}
+    {(catalogueReady||isReview)&&<>
     {financeContext&&<P6CoverageNotice title={financeContextCopy.title}>{financeContextCopy.description}</P6CoverageNotice>}
     {selectionState==='unavailable'&&<P6CoverageNotice title={detailCopy.requestedUnavailable} tone="warning" action={<P6Button variant="secondary" onClick={()=>setSelected(null)}>{isReview?reviewCopy.back:detailCopy.clearRequested}</P6Button>}>{detailCopy.requestedUnavailableDescription}</P6CoverageNotice>}
 
@@ -452,20 +475,24 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
         selectedId={selected?.id} minWidthClassName="min-w-[920px]"
       />}
     </HrSectionCard></section>}
-    {tab === 'review' && <HrSectionCard icon={ShieldCheck} title={reviewCopy.title} description={reviewCopy.description}>
+    {isReview && <section ref={reviewTableRef} tabIndex={-1} aria-label={reviewCopy.title} className="min-w-0">
+    <HrSectionCard icon={ShieldCheck} title={reviewCopy.title} description={reviewCopy.description}>
       {reviewQuery.isPending ? <P6EmptyState title={reviewCopy.loading} description={reviewCopy.loadingDescription}/>
         : reviewQuery.isError ? <P6EmptyState title={reviewCopy.unavailable} description={reviewQuery.error instanceof DocumentReviewQueueError&&reviewQuery.error.status===401?reviewCopy.unauthorized:reviewQuery.error instanceof DocumentReviewQueueError&&reviewQuery.error.status===403?reviewCopy.forbidden:reviewCopy.unavailableDescription} action={<P6Button onClick={()=>void reviewQuery.refetch()}>{copy.actions.retry}</P6Button>}/>
-        : !reviewQuery.data?.length ? <P6EmptyState title={reviewCopy.empty} description={reviewCopy.emptyDescription}/>
+        : !reviewRows.length ? <P6EmptyState title={reviewCopy.empty} description={reviewCopy.emptyDescription}/>
+        : !reviewScope.rows.length ? <P6EmptyState title={reviewCopy.filteredEmpty} description={reviewCopy.filteredDescription}
+            action={<P6Button onClick={resetReviewFilters}>{copy.filters.reset}</P6Button>}/>
         : <>
           <div className="grid min-w-0 gap-3 [overflow-wrap:anywhere] md:hidden">
-            {reviewQuery.data.map(row=><P6EntityCard key={row.id} title={row.title} reference={row.code}
-              onView={()=>openReviewRecord(row)} badges={<HrStatusBadge status={statusTone(row.status)} label={localizedStatus(row.status)}/>}
-            />)}
+            {reviewScope.rows.map(row=><div key={row.id} data-ged-result={row.id} className="min-w-0">
+              <P6EntityCard title={row.title} reference={row.code} onView={()=>openReviewRecord(row)}
+                badges={<HrStatusBadge status={statusTone(row.status)} label={localizedStatus(row.status)}/>}/>
+            </div>)}
           </div>
           <div className="hidden min-w-0 md:block">
-            <GoldenTable label={reviewCopy.title} rows={reviewQuery.data} minWidthClassName="min-w-[600px]" onSelect={openReviewRecord}
+            <GoldenTable label={reviewCopy.title} rows={reviewScope.rows} minWidthClassName="min-w-[600px]" onSelect={openReviewRecord} selectedId={selectedId}
               columns={[
-                {key:'code',label:reviewCopy.reference,value:row=>row.code,sticky:false},
+                {key:'code',label:reviewCopy.reference,value:row=>row.code,sticky:false,render:row=><span data-ged-result={row.id}>{row.code}</span>},
                 {key:'title',label:reviewCopy.document,value:row=>row.title,cellClassName:'break-words'},
                 {key:'status',label:reviewCopy.status,value:row=>localizedStatus(row.status),render:row=><HrStatusBadge status={statusTone(row.status)} label={localizedStatus(row.status)}/>},
               ]}
@@ -475,7 +502,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
         </>}
       {reviewOpenError&&<div className="mt-3 space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200"><p role="alert">{reviewOpenError}</p><P6Button variant="secondary" onClick={()=>void refreshReviewSources()}>{reviewCopy.refreshSources}</P6Button></div>}
       <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{reviewCopy.notice}</p>
-    </HrSectionCard>}
+    </HrSectionCard></section>}
     {tab === "analyses" && <P6ChartGrid>
       <HrChartCard title={config.agents ? copy.analysis.assistantsTitle : copy.analysis.documentsTitle}
         description={config.agents ? copy.analysis.assistantsDescription : copy.analysis.documentsDescription}

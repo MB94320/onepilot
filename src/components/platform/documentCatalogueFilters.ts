@@ -1,4 +1,20 @@
+import {documentReviewStatuses,type DocumentReviewEntry} from '../../lib/business/documentReferences.ts';
+import {normalizeSearch} from '../../lib/p6-ui/search.ts';
 import {measuredAssistantSuccessRate} from './documentToolsCopy.ts';
+
+export const documentReviewScopeDefaults={ged_review_q:'',ged_review_status:''};
+
+export function documentReviewQueueScope(rows:readonly DocumentReviewEntry[],search:string,status:string){
+ const statusFilter=documentReviewStatuses.find(value=>value===status)??'';
+ const needle=normalizeSearch(search);
+ const filtered=rows.filter(row=>(!statusFilter||row.status===statusFilter)
+  &&(!needle||normalizeSearch(row.code+' '+row.title).includes(needle)));
+ return {
+  rows:filtered,status:statusFilter,
+  inReview:filtered.filter(row=>row.status==='review').length,
+  pending:filtered.filter(row=>row.status==='pending').length,
+ };
+}
 
 const rowFields:Readonly<Record<string,string>>={
  code:'code',title:'title',name:'name',module:'module_key',domain:'domain',phase:'phase',

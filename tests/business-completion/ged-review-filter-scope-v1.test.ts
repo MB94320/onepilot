@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import {documentReviewQueueScope,documentReviewScopeDefaults} from '../../src/components/platform/documentCatalogueFilters.ts';
+import {documentReviewProjection,documentCatalogueWorkspaceDefaults} from '../../src/lib/business/documentReferences.ts';
+import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+
+const queue=documentReviewProjection([
+ {id:'a',organization_id:'asteria',code:'GED-01',title:'Procédure',status:'review'},
+ {id:'b',organization_id:'asteria',code:'GED-02',title:'Procédure',status:'pending'},
+ {id:'c',organization_id:'asteria',code:'GED-03',title:'Plan',status:'review'},
+ {id:'d',organization_id:'orion',code:'GED-04',title:'Procédure',status:'review'},
+ {id:'e',organization_id:'asteria',code:'GED-05',title:'Procédure',status:'published'},
+],'asteria');
+
+test('review cards, table and counts share the same authorized accent-insensitive status scope',()=>{
+ const selected=documentReviewQueueScope(queue,'  procedure ','review');
+ assert.deepEqual(selected.rows.map(row=>row.id),['a']);
+ assert.equal(selected.inReview,1);
+ assert.equal(selected.pending,0);
+ assert.deepEqual(documentReviewQueueScope(queue,'ged-02','').rows.map(row=>row.id),['b']);
+ const unknownFilter=documentReviewQueueScope(queue,'','published');
+ assert.equal(unknownFilter.status,'');
+ assert.equal(unknownFilter.inReview,2);
+ assert.equal(unknownFilter.pending,1);
+ assert.equal(documentReviewQueueScope(queue,'missing','pending').rows.length,0);
+});
+
+test('review search and status survive open, F5 and close without changing catalogue filters',()=>{
+ const defaults={...documentCatalogueWorkspaceDefaults,...documentReviewScopeDefaults};
+ const filters=new URLSearchParams({ged_view:'review',ged_review_q:'Procédure',ged_review_status:'review',ged_q:'budget'});
+ const opened=new URLSearchParams(mergeWorkspaceQuery(filters,defaults,{ged_document:'a',ged_version:'b'}));
+ const reloaded=readWorkspaceQuery(new URLSearchParams(opened.toString()),defaults);
+ assert.equal(reloaded.ged_review_q,'Procédure');
+ assert.equal(reloaded.ged_document,'a');
+ const closed=new URLSearchParams(mergeWorkspaceQuery(opened,defaults,{ged_document:'',ged_version:'',ged_compare_version:''}));
+ assert.deepEqual([...closed],[...filters]);
+ const reset=new URLSearchParams(mergeWorkspaceQuery(closed,defaults,documentReviewScopeDefaults));
+ assert.equal(reset.get('ged_q'),'budget');
+ assert.equal(reset.get('ged_view'),'review');
+ assert.equal(reset.has('ged_review_status'),false);
+});
+
+test('the active GED review uses its independently authorized read and restores a visible row',()=>{
+ const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
+ assert.match(page,/reviewReady=reviewQuery\.isSuccess/);
+ assert.match(page,/scope: isReview \? \(reviewReady&&/);
+ assert.match(page,/catalogueReady\|\|isReview/);
+ assert.match(page,/reviewScope\.rows\.map/);
+ assert.match(page,/rows=\{reviewScope\.rows\}/);
+ assert.match(page,/result\.dataset\.gedResult===restore\.id&&result\.getClientRects\(\)\.length>0/);
+ assert.match(page,/onReset=\{resetReviewFilters\}/);
+});

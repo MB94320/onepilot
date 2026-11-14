@@ -25,7 +25,11 @@ test("opening and closing a review record preserves the review URL, search and f
 });
 
 test("the review queue does not expose unrelated catalogue filters or fail silently", () => {
-  assert.match(page, /scope: catalogueReady && tab!=='review' && <div ref=\{catalogueScopeRef\}><P6FilterBar/);
+  const scope=page.slice(page.indexOf('    scope: isReview'),page.indexOf('    selector:'));
+  const [review,catalogue]=scope.split('</div>) : catalogueReady');
+  assert.match(review,/P6FilterBar search=\{workspace\.ged_review_q\}/);
+  assert.doesNotMatch(review,/catalogueScopeRef|setModuleKey|setPhase|setFormat/);
+  assert.match(catalogue,/<div ref=\{catalogueScopeRef\}><P6FilterBar/);
   assert.match(page, /reviewOpenError&&<div[^>]*>[\s\S]*?<p role="alert">\{reviewOpenError\}<\/p>[\s\S]*?refreshReviewSources/);
   assert.match(page, /This record is no longer present in the authorized catalogue/);
   assert.match(page, /Cette fiche n’est plus présente dans le catalogue autorisé/);
