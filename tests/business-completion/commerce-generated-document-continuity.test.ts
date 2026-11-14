@@ -128,3 +128,97 @@ test('the PDF client uses the requested exact GET or governed POST and closes on
  await assert.rejects(documents.requestCommercialGeneratedPdf({...base,documentId},async()=>pdf(otherDocument)),/requested PDF is unavailable/);
  await assert.rejects(documents.requestCommercialGeneratedPdf({...base,documentId},async()=>new Response('<html/>',{headers:{'Content-Type':'text/html','X-Document-Id':documentId}})),/requested PDF is unavailable/);
 });
+
+test('the mounted Commerce PDF control downloads once in the active scope and drops delayed bytes after leaving it',async()=>{
+ const source=read('src/components/p6/P6GeneratedDocumentButton.tsx');
+ const script=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022},reportDiagnostics:true});
+ assert.equal(script.diagnostics?.length,0);
+ const fallback=createRequire(import.meta.url);
+ type ActionProps={orgId:string;kind:documents.CommercialGeneratedDocumentKind;documentId?:string;costingId?:string};
+ type ButtonProps={loading:boolean;onClick:()=>Promise<void>;children:ReactNode};
+ let signal:AbortSignal|undefined;
+ let complete:(response:Response)=>void=()=>assert.fail('No pending request');
+ let requests=0;
+ const downloadNames:string[]=[];
+ const fetcher:typeof fetch=async(input,options)=>{
+  requests++;
+  signal=options?.signal??undefined;
+  assert.ok(signal);
+  assert.match(String(input),/\/generated-documents\?documentId=00000000-0000-4000-8000-000000000005$/);
+  assert.equal(options?.cache,'no-store');
+  return new Promise(resolve=>{complete=resolve;});
+ };
+ let language:'FR'|'EN'='EN';
+ let layoutCleanup:(()=>void)|undefined;
+ let refIndex=0;
+ let stateIndex=0;
+ let states:unknown[]=[];
+ let refs:{current:unknown}[]=[];
+ const buttonSymbol=Symbol('P6Button');
+ const runtime={
+  useLayoutEffect:(effect:()=>()=>void)=>{layoutCleanup=effect();},
+  useRef:(current:unknown)=>refs[refIndex++]??(refs[refIndex-1]={current}),
+  useState:(initial:unknown)=>{
+   const index=stateIndex++;
+   if(!(index in states))states[index]=initial;
+   return [states[index],(value:unknown)=>{states[index]=value;}];
+  },
+ };
+ const deps:Record<string,unknown>={
+  react:runtime,
+  'next/link':{default:()=>null},
+  '@/lib/business/documentReferences':{documentCataloguePath:()=>'/documents'},
+  '@/lib/business/commerceGeneratedDocuments':{...documents,requestCommercialGeneratedPdf:(options:Parameters<typeof documents.requestCommercialGeneratedPdf>[0])=>documents.requestCommercialGeneratedPdf(options,fetcher)},
+  '@/components/golden/GoldenPage':{},'./P6Primitives':{P6Button:buttonSymbol},
+  './p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
+ };
+ const exported={} as {P6GeneratedDocumentButton:(props:ActionProps)=>React.ReactElement<ActionProps>};
+ const document={createElement:(tag:string)=>{
+  assert.equal(tag,'a');
+  return {href:'',download:'',click(){downloadNames.push(this.download);}};
+ }};
+ new Function('require','exports','document','setTimeout',script.outputText)((id:string)=>deps[id]??fallback(id),exported,document,(cleanup:()=>void)=>cleanup());
+ const props:ActionProps={orgId:org,kind:'CLIENT_PROPOSAL',documentId};
+ const element=exported.P6GeneratedDocumentButton(props);
+ for(const changed of [{orgId:'other-tenant'},{documentId:otherDocument},{kind:'TECHNICAL_SHEET' as const},{costingId:otherVersion}]){
+  assert.notEqual(element.key,exported.P6GeneratedDocumentButton({...props,...changed}).key);
+ }
+ function renderAction(){
+  refIndex=0;
+  stateIndex=0;
+  const action=element.type as (props:ActionProps)=>React.ReactElement<{children:React.ReactElement<ButtonProps>[]}>;
+  return action(element.props).props.children;
+ }
+ const english=renderAction();
+ assert.equal(english[0].type,buttonSymbol);
+ assert.equal(english[0].props.children,'Download · Client proposal PDF');
+ const pending=english[0].props.onClick();
+ await english[0].props.onClick();
+ assert.equal(requests,1);
+ assert.equal(renderAction()[0].props.loading,true);
+ complete(pdf());
+ await pending;
+ assert.deepEqual(downloadNames,[`p6one-client_proposal-${documentId}.pdf`]);
+ assert.equal(renderAction()[0].props.loading,false);
+
+ language='FR';
+ const french=renderAction();
+ assert.equal(french[0].props.children,'Télécharger · Proposition client PDF');
+ const denied=french[0].props.onClick();
+ complete(new Response(null,{status:403}));
+ await denied;
+ assert.equal(renderAction()[2].props.children,'Le document n’est pas autorisé ou la session a expiré.');
+ assert.equal(downloadNames.length,1);
+
+ const leaving=renderAction()[0].props.onClick();
+ assert.equal(signal?.aborted,false);
+ assert.ok(layoutCleanup);
+ layoutCleanup();
+ assert.equal(signal?.aborted,true);
+ complete(pdf());
+ await leaving;
+ assert.equal(downloadNames.length,1);
+ states=[];
+ refs=[];
+ assert.equal(renderAction()[0].props.loading,false);
+});

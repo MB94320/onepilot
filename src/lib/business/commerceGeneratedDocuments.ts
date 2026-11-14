@@ -81,20 +81,25 @@ const en:typeof fr={
 };
 export const commerceGeneratedDocumentsCopy=(language:string)=>language==='EN'?en:fr;
 
-export async function requestCommercialGeneratedPdf(options:{orgId:string;kind:CommercialGeneratedDocumentKind;documentId?:string;costingId?:string;ptfVersionId?:string;requestId?:string;language:string},fetcher:typeof fetch=fetch) {
- const {orgId,kind,documentId,costingId,ptfVersionId,requestId,language}=options;
+export async function requestCommercialGeneratedPdf(options:{orgId:string;kind:CommercialGeneratedDocumentKind;documentId?:string;costingId?:string;ptfVersionId?:string;requestId?:string;language:string;signal?:AbortSignal},fetcher:typeof fetch=fetch) {
+ const {orgId,kind,documentId,costingId,ptfVersionId,requestId,language,signal}=options;
  const copy=commerceGeneratedDocumentsCopy(language);
  const error=documentId?copy.unavailable:copy.createUnavailable;
  const endpoint=`/api/organizations/${encodeURIComponent(orgId)}/generated-documents`;
  const source=kind==='PTF_CLIENT_PROPOSAL'?{ptfVersionId}:{costingId};
  const reason=kind==='PTF_CLIENT_PROPOSAL'?'Génération PTF client depuis sa version approuvée':kind==='TECHNICAL_SHEET'?'Génération fiche technique interne':'Génération proposition client';
- const response=await fetcher(documentId?`${endpoint}?documentId=${encodeURIComponent(documentId)}`:endpoint,documentId?{cache:'no-store'}:{
+ const requestOptions:RequestInit=documentId?{cache:'no-store'}:{
   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...source,kind,requestId,reason}),
- }).catch(()=>{throw Error(error);});
+ };
+ if(signal)requestOptions.signal=signal;
+ signal?.throwIfAborted();
+ const response=await fetcher(documentId?`${endpoint}?documentId=${encodeURIComponent(documentId)}`:endpoint,requestOptions).catch(()=>{signal?.throwIfAborted();throw Error(error);});
+ signal?.throwIfAborted();
  if(response.status===401||response.status===403)throw Error(copy.unauthorized);
  const returned=commerceRecordId(response.headers.get('X-Document-Id'));
  if(!response.ok||response.headers.get('Content-Type')?.split(';')[0]?.trim()!=='application/pdf'||!returned||(documentId&&returned!==commerceRecordId(documentId)))throw Error(error);
- const blob=await response.blob().catch(()=>{throw Error(error);});
+ const blob=await response.blob().catch(()=>{signal?.throwIfAborted();throw Error(error);});
+ signal?.throwIfAborted();
  if(!blob.size)throw Error(error);
  return {blob,fileName:`p6one-${kind.toLowerCase()}-${returned}.pdf`};
 }
