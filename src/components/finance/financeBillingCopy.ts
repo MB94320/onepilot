@@ -13,6 +13,7 @@ type BillingCopy = {
   actions:{view:string; edit:string; archive:string; restore:string};
   metrics:{forecast:string; invoiced:string};
   collectionActions:Record<'issued'|'open'|'settled'|'reconcile'|'closed',string>;
+  projectSource:{open:string; unavailableTitle:string; unavailableDescription:string};
   alertsTitle:string;
   alertsDescription:string;
   help:PageHelpContent;
@@ -27,6 +28,7 @@ const billingCopy: Record<'fr'|'en', BillingCopy> = {
     retry:'Réessayer',create:'Nouvelle période de facturation',actions:{view:'Voir la facture',edit:'Modifier la facturation',archive:'Archiver la facture',restore:'Réactiver la facture'},
     metrics:{forecast:'Prévisions des périodes filtrées.',invoiced:'Montants émis dans le périmètre.'},
     collectionActions:{issued:'Consulter les encaissements',open:'Suivre dans Recouvrement',settled:'Consulter la facture encaissée',reconcile:'Rapprocher le surencaissement',closed:'Consulter la créance clôturée'},
+    projectSource:{open:'Ouvrir le Projet 360',unavailableTitle:'Projet source indisponible',unavailableDescription:'La période reste consultable, mais son projet ne figure pas de façon unique dans le périmètre Projet autorisé.'},
     alertsTitle:'Alertes de facturation',alertsDescription:'Contrôlez les factures ouvertes et les échéances à partir des périodes filtrées.',
     help:{
       objective:'Comparer les prévisions aux factures émises et suivre les règlements par projet et par mois.',
@@ -51,6 +53,7 @@ const billingCopy: Record<'fr'|'en', BillingCopy> = {
     retry:'Retry',create:'New billing period',actions:{view:'View invoice',edit:'Edit billing',archive:'Archive invoice',restore:'Restore invoice'},
     metrics:{forecast:'Forecasts for the filtered periods.',invoiced:'Amounts issued within the selected scope.'},
     collectionActions:{issued:'Review collections',open:'Track in Collections',settled:'Review collected invoice',reconcile:'Reconcile overcollection',closed:'Review closed receivable'},
+    projectSource:{open:'Open Project 360',unavailableTitle:'Source project unavailable',unavailableDescription:'The period remains readable, but its project is not uniquely present in the authorized Project scope.'},
     alertsTitle:'Billing alerts',alertsDescription:'Review open invoices and due dates from the filtered periods.',
     help:{
       objective:'Compare forecasts with issued invoices and track payments by project and month.',
