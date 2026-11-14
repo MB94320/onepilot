@@ -116,6 +116,8 @@ test('need → assignment → capacity → assignment restores the source need a
  const capacity=new URL(staffingAssignmentCapacityHref('nexa',assignment,original)!,'http://localhost');
  assert.equal(capacity.searchParams.get('capacityNeedId'),id);
  assert.equal(capacity.searchParams.has('staffingNeedScope'),false);
+ // Preserve the historical URL behavior when the optional return context is absent.
+ capacity.searchParams.delete('capacityAssignmentOrigin');
  const backHref=staffingCapacityReturnHref('nexa',assignment,capacity.searchParams,[need]);
  assert.ok(backHref);
  const back=new URL(backHref,'http://localhost');
@@ -138,6 +140,43 @@ test('need → assignment → capacity → assignment restores the source need a
  }
  const mismatched=new URL(staffingAssignmentCapacityHref('nexa',{...assignment,staffing_need_id:employee},original)!,'http://localhost');
  assert.equal(mismatched.searchParams.has('capacityNeedId'),false);
+});
+
+test('assignment to capacity and back restores its original filter state after F5',()=>{
+ const employee='7105d9c8-e226-49ec-93c4-2e75625d7512';
+ const assignment={id,project_id:projectId,employee_id:employee,start_date:'2026-11-03',end_date:'2026-12-01'};
+ const origin=new URLSearchParams({charge_view:'assignments',projectId:'all',charge_resource:'all',charge_search:'Équipe A & B',
+  charge_period:'custom',charge_from:'2026-10-12',charge_to:'2026-10-25',charge_scale:'month',charge_offset:'2'});
+ const capacity=new URL(staffingAssignmentCapacityHref('nexa',assignment,origin)!,'http://localhost');
+ assert.equal(capacity.searchParams.get('charge_resource'),employee);
+ assert.equal(capacity.searchParams.get('charge_search'),null);
+ assert.equal(capacity.searchParams.get('charge_from'),assignment.start_date);
+ const reload=new URL(capacity.href);
+ const restored=new URL(staffingCapacityReturnHref('nexa',assignment,reload.searchParams)!,'http://localhost');
+ assert.deepEqual(Object.fromEntries(restored.searchParams),{...Object.fromEntries(origin),staffingAssignmentId:id});
+ const linked={...assignment,id:'9316ab8a-1b40-44c0-9082-a58efb6b2f57',staffing_need_id:id};
+ const needOrigin=new URLSearchParams(origin);
+ needOrigin.set('projectId',projectId);
+ needOrigin.set('staffingNeedScope',id);
+ const needCapacity=new URL(staffingAssignmentCapacityHref('nexa',linked,needOrigin)!,'http://localhost');
+ const needReturn=staffingCapacityReturnHref('nexa',linked,needCapacity.searchParams,[need]);
+ assert.ok(needReturn);
+ assert.deepEqual(Object.fromEntries(new URL(needReturn,'http://localhost').searchParams),{...Object.fromEntries(needOrigin),staffingAssignmentId:linked.id});
+ assert.equal(staffingCapacityReturnHref('nexa',linked,needCapacity.searchParams,[]),null);
+ const invalidScope=new URLSearchParams({projectId:employee,charge_resource:projectId,charge_period:'custom',charge_from:'2025-01-01',
+  charge_to:'2025-01-10',charge_offset:'0',staffingNeedScope:id,returnTo:'https://www.example.com'});
+ reload.searchParams.set('capacityAssignmentOrigin',invalidScope.toString());
+ const validated=new URL(staffingCapacityReturnHref('nexa',assignment,reload.searchParams)!,'http://localhost');
+ assert.equal(validated.searchParams.has('projectId'),false);
+ assert.equal(validated.searchParams.has('charge_resource'),false);
+ assert.equal(validated.searchParams.has('charge_period'),false);
+ assert.equal(validated.searchParams.has('returnTo'),false);
+ assert.equal(validated.searchParams.has('staffingNeedScope'),false);
+ reload.searchParams.append('capacityAssignmentOrigin','charge_resource=all');
+ const compatibility=new URL(staffingCapacityReturnHref('nexa',assignment,reload.searchParams)!,'http://localhost');
+ assert.equal(compatibility.searchParams.get('charge_resource'),employee);
+ assert.equal(compatibility.searchParams.get('charge_from'),assignment.start_date);
+ assert.equal(compatibility.searchParams.has('capacityAssignmentOrigin'),false);
 });
 
 test('capacity still reads legacy assignment projections but never fabricates a linked need',async()=>{
