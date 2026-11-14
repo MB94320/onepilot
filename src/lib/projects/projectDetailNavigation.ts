@@ -9,7 +9,36 @@ export function projectPlanningTaskId(value:unknown){
  return typeof value==='string'&&projectRecordIdPattern.test(value)?value.toLowerCase():null;
 }
 
-export function projectDeliverablePlanningSource(orgId:string,deliverable:{project_id?:unknown;task_id?:unknown},scope:{project?:{id:string};tasks:readonly {id:string;name:string}[]}){
+type ProjectPlanningDeliverable={id?:unknown;organization_id?:unknown;project_id?:unknown;task_id?:unknown;archived_at?:unknown;code?:unknown;name?:unknown};
+const planningReturnKeys=['q','scopeStatus','scopeFrom','scopeTo'] as const;
+type SearchContext=Pick<URLSearchParams,'get'>;
+
+function projectPlanningReturnQuery(search:SearchContext){
+ const query=new URLSearchParams();
+ for(const key of planningReturnKeys){
+  const value=search.get(key);
+  if(value&&value.length<=120&&!/[\u0000-\u001f]/.test(value))query.set(key,value);
+ }
+ return query;
+}
+
+/** Only live deliverables linked by their canonical task FK, in the same tenant and project. */
+export function projectPlanningDeliverables<T extends ProjectPlanningDeliverable>(organizationId:string,projectId:string,task:unknown,deliverables:readonly T[]){
+ const project=projectPlanningTaskId(projectId),taskId=projectPlanningTaskId(task);
+ if(!organizationId||!project||!taskId)return [];
+ return deliverables.filter(row=>row.organization_id===organizationId&&projectPlanningTaskId(row.project_id)===project&&projectPlanningTaskId(row.task_id)===taskId&&projectPlanningTaskId(row.id)&&!row.archived_at);
+}
+
+export function projectPlanningDeliverableHref(orgId:string,row:ProjectPlanningDeliverable,scope:SearchContext){
+ const projectId=projectPlanningTaskId(row.project_id),recordId=projectPlanningTaskId(row.id),taskId=projectPlanningTaskId(row.task_id);
+ if(!orgId||!projectId||!recordId||!taskId||row.archived_at)return null;
+ const query=new URLSearchParams({view:'pilotage',projectId,recordId,sourcePlanningTask:taskId});
+ const returnQuery=projectPlanningReturnQuery(scope).toString();
+ if(returnQuery)query.set('sourcePlanningScope',returnQuery);
+ return `/${encodeURIComponent(orgId)}/qualite/livrables?${query}`;
+}
+
+export function projectDeliverablePlanningSource(orgId:string,deliverable:{project_id?:unknown;task_id?:unknown},scope:{project?:{id:string};tasks:readonly {id:string;name:string}[]},origin?:SearchContext){
  if(deliverable.task_id==null||deliverable.task_id==='')return {kind:'not-linked'} as const;
  const projectId=typeof deliverable.project_id==='string'&&projectRecordIdPattern.test(deliverable.project_id)?deliverable.project_id.toLowerCase():null;
  const taskId=projectPlanningTaskId(deliverable.task_id);
@@ -17,7 +46,10 @@ export function projectDeliverablePlanningSource(orgId:string,deliverable:{proje
  const task=scope.tasks.find(candidate=>candidate.id===taskId);
  if(!task)return {kind:'unavailable'} as const;
  const search=new URLSearchParams({view:'planning',planningTask:taskId});
- return {kind:'linked',name:task.name,href:`/${encodeURIComponent(orgId)}/projects/${projectId}?${search}`} as const;
+ const returnQuery=origin?.get('sourcePlanningScope');
+ const fromPlanning=Boolean(origin&&projectPlanningTaskId(origin.get('sourcePlanningTask'))===taskId);
+ if(fromPlanning&&returnQuery&&returnQuery.length<=1800)for(const [key,value] of projectPlanningReturnQuery(new URLSearchParams(returnQuery)))search.set(key,value);
+ return {kind:'linked',name:task.name,href:`/${encodeURIComponent(orgId)}/projects/${projectId}?${search}`,...(fromPlanning?{fromPlanning:true as const}:{})} as const;
 }
 export function readProjectDetailContext(search:Pick<URLSearchParams,'get'>,fallback:ProjectDetailView='cockpit'){
  const requested=search.get('view');

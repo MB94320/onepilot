@@ -1,6 +1,7 @@
 'use client';
 import {useState} from 'react';
 import Link from 'next/link';
+import {useSearchParams} from 'next/navigation';
 import {useQuery} from '@tanstack/react-query';
 import {createClient} from '@/lib/supabase/client';
 import {P6Button,P6CoverageNotice,P6Drawer,P6EmptyState,P6PropertyGrid,P6SectionCard} from '@/components/p6/P6Primitives';
@@ -20,6 +21,7 @@ type Row=Record<string,unknown>;
 /** Quality is a contextual entry point, not another deliverable model or delivery workflow. */
 export function QualityDeliverableContext({orgId,organizationId,projects,row,initialMode,canWrite,onClose,onSaved}:{orgId:string;organizationId:string;projects:{id:string;code:string;name:string}[];row?:Row;initialMode:'view'|'edit'|'create';canWrite:boolean;onClose:()=>void;onSaved:()=>void}){
  const english=useP6SelectorLanguage()==='EN';
+ const searchParams=useSearchParams();
  const copy=english?{
   deliverable:'Deliverable',create:'Create a deliverable',project:'Project *',chooseProject:'Choose an existing project',loading:'Loading the deliverable',unavailable:'Deliverable unavailable',retry:'Retry',
   recordUnavailable:'This deliverable could not be read in the current organization and project.',projectDenied:'Access to this project could not be confirmed for the current session.',projectUnavailable:'The project context is unavailable.',milestonesUnavailable:'Project milestones are unavailable.',
@@ -64,7 +66,7 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
  if(mode==='create'&&editable&&staffing&&milestones)return <ProjectDeliverableCreateForm orgId={organizationId} projectId={projectId} tasks={staffing.tasks.map(t=>({id:t.id,name:t.name,due_date:t.dueDate??undefined,assignee_employee_id:t.responsibleId??undefined}))} milestones={milestones} people={staffing.people} onClose={onClose} onSaved={onSaved}/>;
  if(mode==='edit'&&editable&&record)return <ProjectEntityForm table="project_deliverables" row={record} organizationId={organizationId} projectId={projectId} canSave={editable} onClose={onClose} onSaved={onSaved}/>;
  const label=(field:string)=>String(record?.[field]??'Non renseigné');
- const planningSource=record?projectDeliverablePlanningSource(orgId,{project_id:record.project_id,task_id:record.task_id},staffing??{tasks:[]}):null;
+ const planningSource=record?projectDeliverablePlanningSource(orgId,{project_id:record.project_id,task_id:record.task_id},staffing??{tasks:[]},searchParams):null;
  const planningCopy=english?{title:'Schedule and source links',planned:'Planned date',replanned:'Rescheduled date',task:'WBS / task',milestone:'Milestone',open:'Open task in Project Planning',notLinked:'No task linked',unavailable:'Linked task unavailable in the current project scope',unverified:'Linked task could not be verified',milestoneUnavailable:'Milestone unavailable or not linked'}:{title:'Planning et liens sources',planned:'Date planifiée',replanned:'Date replanifiée',task:'WBS / tâche',milestone:'Jalon',open:'Ouvrir la tâche dans le planning Projet',notLinked:'Aucune tâche liée',unavailable:'Tâche liée indisponible dans le périmètre du projet',unverified:'Tâche liée non vérifiable',milestoneUnavailable:'Jalon indisponible ou non lié'};
  const dateOptions={locale:english?'en':'fr'} as const;
  return <P6Drawer size="large" expandable title={record?label('name'):copy.create} subtitle={record?label('code'):undefined} onClose={onClose} footer={<><P6Button onClick={onClose}>{copy.close}</P6Button>{record&&<P6Button disabled={!editable} disabledReason={copy.readOnly} onClick={()=>setMode('edit')}>{copy.edit}</P6Button>}</>}>
@@ -75,7 +77,7 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
    {label:planningCopy.replanned,value:formatP6Date(record.replanned_date as string,dateOptions)},
    {label:planningCopy.task,value:planningSource?.kind==='linked'?planningSource.name:planningSource?.kind==='unavailable'?(staffing?planningCopy.unavailable:planningCopy.unverified):planningCopy.notLinked},
    {label:planningCopy.milestone,value:milestones?.find(m=>m.id===record.milestone_id)?.name??planningCopy.milestoneUnavailable},
-  ]}/>{planningSource?.kind==='linked'&&<Link className={`${goldenSecondaryButtonClassName} mt-3`} href={planningSource.href}>{planningCopy.open}</Link>}</P6SectionCard>
+  ]}/>{planningSource?.kind==='linked'&&<Link className={`${goldenSecondaryButtonClassName} mt-3`} href={planningSource.href} prefetch={false}>{planningSource.fromPlanning?(english?'Back to the source task':'Revenir à la tâche source'):planningCopy.open}</Link>}</P6SectionCard>
   <P6SectionCard title="Critères, contrôles et décision client"><p className="whitespace-pre-wrap text-sm">{label('acceptance_criteria')}</p><P6PropertyGrid items={[{label:'Validation interne',value:<P6SemanticBadge label={internalControlLabel} tone={control?.internalChecksComplete===true?'success':control?.internalChecksComplete===false?'warning':'neutral'}/>},{label:'Transmission constatée',value:formatP6Date(record.actual_delivery_date as string,dateOptions)},{label:'Décision client',value:<P6SemanticBadge label={record.acceptance_decision==='accepted'?'CLIENT_ACCEPTED':record.acceptance_decision==='rejected'?'CLIENT_REJECTED':'Non reçue'}/>},{label:'Date décision client',value:formatP6Date(record.accepted_date as string,dateOptions)},{label:'Décideur client',value:label('approver_name')},{label:'Preuve',value:label('evidence_url')},{label:'Commentaire / réserves',value:label('acceptance_comment')},{label:'Motif de rejet',value:label('rejection_reason')}]}/><p className="mt-3 text-sm">Validation interne, transmission et décision client restent trois étapes distinctes, avec leurs preuves et décisions historisées.</p>{control&&<Link className={`${goldenSecondaryButtonClassName} mt-3`} href={`/${encodeURIComponent(orgId)}/projects/workflow?section=deliveries`}>{english?'Open delivery controls and decisions':'Ouvrir les contrôles et décisions canoniques'}</Link>}</P6SectionCard></>}
  </P6Drawer>;
 }

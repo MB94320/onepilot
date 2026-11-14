@@ -35,7 +35,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
-import {readProjectDetailContext,projectDetailQuery,projectPlanningTaskId} from '@/lib/projects/projectDetailNavigation';
+import {readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref} from '@/lib/projects/projectDetailNavigation';
 import {projectRiskMatchesMatrixCell,type ProjectRiskMatrixCell} from '@/lib/projects/projectRiskMatrixSelection';
 import {projectPortfolioHref} from '@/lib/projects/projectPortfolioNavigation';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
@@ -1015,6 +1015,7 @@ export default function ProjectDetailPage({
     ? financeProjectHref(orgId,id) : null;
   const canReadProjectAudit = active?.id === data.organization.id
     && allowedModules.includes('projects') && allowedModules.includes('quality');
+  const canReadPlanningDeliverables=canReadProjectAudit&&Boolean(active&&(active.id===orgId||active.slug===orgId));
   const staffingNeedsHref = active?.id === data.organization.id
     && allowedModules.includes("projects") && allowedModules.includes("resources")
     ? projectStaffingHref(orgId,id,"needs") : null;
@@ -1053,6 +1054,7 @@ export default function ProjectDetailPage({
   const planningTaskRequested=tab==='planning'&&Boolean(context.planningTask);
   const planningTaskId=projectPlanningTaskId(context.planningTask);
   const planningTask=planningTaskRequested&&planningTaskId?scopedTasks.find((task:AnyRow)=>projectPlanningTaskId(task.id)===planningTaskId):null;
+  const planningDeliverables=planningTask&&canReadPlanningDeliverables?projectPlanningDeliverables(data.organization.id,id,planningTask.id,data.deliverables):[];
   const closePlanningTask=()=>replaceContext({planningTask:''});
   const openPlanningTask=(task:AnyRow)=>{
     const planningTask=projectPlanningTaskId(task.id);
@@ -1367,8 +1369,14 @@ export default function ProjectDetailPage({
               {label:english?'Start':'Début',value:formatP6Date(planningTask.start_date??planningTask.planned_start_date,{locale:english?'en':'fr'})},
               {label:english?'Due date':'Échéance',value:formatP6Date(planningTask.due_date??planningTask.end_date??planningTask.planned_end_date,{locale:english?'en':'fr'})},
               {label:english?'Progress':'Avancement',value:formatP6Percent(measuredNumber(planningTask.progress_percent),{locale:english?'en':'fr',precision:1})},
-              {label:english?'Deliverable reference':'Référence du livrable',value:planningTask.deliverable_reference??'—'},
-            ]}/><p className="whitespace-pre-wrap text-sm">{planningTask.description|| (english?'No description':'Description non renseignée')}</p></div>:<P6EmptyState
+              {label:english?'Recorded deliverable reference':'Référence de livrable saisie',value:planningTask.deliverable_reference??'—'},
+            ]}/><p className="whitespace-pre-wrap text-sm">{planningTask.description|| (english?'No description':'Description non renseignée')}</p>
+            {canReadPlanningDeliverables&&<P6SectionCard title={english?'Linked deliverables':'Livrables liés'}>
+              {planningDeliverables.length?<ul className="flex flex-wrap gap-2">{planningDeliverables.map(deliverable=>{
+                const href=projectPlanningDeliverableHref(orgId,deliverable,searchParams);
+                return href&&<li key={String(deliverable.id)}><Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{[deliverable.code,deliverable.name].filter(Boolean).join(' · ')||(english?'Open deliverable':'Ouvrir le livrable')}</Link></li>;
+              })}</ul>:<p className="text-sm">{english?'No accessible deliverable is linked to this task.':'Aucun livrable accessible n’est lié à cette tâche.'}</p>}
+            </P6SectionCard>}</div>:<P6EmptyState
               title={english?'Task unavailable':'Tâche indisponible'} description={english?'The requested task is unavailable in the current project scope.':'La tâche demandée est indisponible dans le périmètre actuel du projet.'}
               action={<P6Button onClick={closePlanningTask}>{english?'Back to planning':'Revenir au planning'}</P6Button>}/>}
           </P6Drawer>}
