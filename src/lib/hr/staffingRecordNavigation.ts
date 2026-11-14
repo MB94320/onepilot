@@ -1,4 +1,5 @@
 import {resourceAnalysisPeriod,resourcePeriodModes,type ResourcePeriodScale} from './resourceAnalysisPeriod.ts';
+import {resourceTimeProjectClosed,resourceTimeWeekContext,type ResourceTimeProject} from './resourceTimeProjects.ts';
 const canonicalId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function staffingRecordId(value:unknown){
@@ -116,6 +117,49 @@ export function staffingTimeContext(orgId:string,filters:{resource:string;projec
  params.set('charge_view','assignments');
  params.set('staffingAssignmentId',id);
  return {from,to,returnHref:`/${encodeURIComponent(orgId)}/rh/charge?${params}`,returnModule:'resources' as const};
+}
+export type StaffingOwnTimeScope=Readonly<{
+ assignmentId:string;
+ employeeId:string;
+ projectId:string;
+ from:string;
+ to:string;
+}>;
+
+/** Resolve prefill only after the caller has verified the active tenant and source. */
+export function staffingOwnTimeScope(
+ context:Pick<NonNullable<ReturnType<typeof staffingTimeContext>>,'from'|'to'>|null,
+ filters:{timeAssignmentId:string;resource:string;project:string},
+ selfEmployeeId:string|null,
+ projects:readonly ResourceTimeProject[],
+):StaffingOwnTimeScope|null{
+ const assignmentId=staffingRecordId(filters.timeAssignmentId);
+ const employeeId=staffingRecordId(filters.resource);
+ const projectId=filters.project.startsWith('project:')?staffingRecordId(filters.project.slice(8)):null;
+ if(!context||!assignmentId||!employeeId||employeeId!==selfEmployeeId||!projectId)return null;
+ const matches=projects.filter(project=>project.id===projectId);
+ if(matches.length!==1||resourceTimeProjectClosed(matches[0]))return null;
+ return {assignmentId,employeeId,projectId,from:context.from,to:context.to};
+}
+
+export function staffingOwnTimeScopeMatches(open:StaffingOwnTimeScope,current:StaffingOwnTimeScope|null){
+ return !!current&&open.assignmentId===current.assignmentId&&open.employeeId===current.employeeId&&
+  open.projectId===current.projectId&&open.from===current.from&&open.to===current.to;
+}
+
+export function staffingOwnTimeWeekAllowed(scope:StaffingOwnTimeScope,monday:string){
+ return !!monday&&resourceTimeWeekContext(monday,'')===monday&&
+  monday>=resourceTimeWeekContext(scope.from,'')&&monday<=resourceTimeWeekContext(scope.to,'');
+}
+
+export function staffingOwnTimeInitialWeek(scope:StaffingOwnTimeScope,today:string){
+ const current=resourceTimeWeekContext(today,'');
+ if(staffingOwnTimeWeekAllowed(scope,current))return current;
+ return resourceTimeWeekContext(current>scope.to?scope.to:scope.from,'');
+}
+
+export function staffingOwnTimeIncludesDay(scope:StaffingOwnTimeScope,date:string){
+ return date>=scope.from&&date<=scope.to;
 }
 const emptyStaffingSelection={staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''};
 const emptyCapacitySelection={capacityAssignmentId:'',capacityNeedId:''};

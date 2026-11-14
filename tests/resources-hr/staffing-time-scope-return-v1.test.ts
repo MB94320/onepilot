@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
-import {staffingAssignmentTimeHref,staffingTimeContext} from '../../src/lib/hr/staffingRecordNavigation.ts';
+import {staffingAssignmentTimeHref,staffingTimeContext,staffingOwnTimeScope,staffingOwnTimeScopeMatches,staffingOwnTimeInitialWeek,staffingOwnTimeWeekAllowed,staffingOwnTimeIncludesDay} from '../../src/lib/hr/staffingRecordNavigation.ts';
 
 const org='nexa-conseil';
 const assignment={id:'11111111-1111-4111-8111-111111111111',project_id:'22222222-2222-4222-8222-222222222222',
@@ -69,6 +69,48 @@ test('a saved Time link cannot reopen an assignment removed from the eligible sc
  assert.match(source,/Checking the assignment period/);
 });
 
+test('weekly entry opened from Staffing pins the verified employee and project and bounds the week',()=>{
+ const time=timeUrl();
+ time.searchParams.set('time_week','2026-08-03');
+ time.searchParams.set('time_project','55555555-5555-4555-8555-555555555555');
+ const filters=timeFilters(time);
+ const verified=staffingTimeContext(org,filters,[assignment],time.searchParams);
+ const projects=[{id:assignment.project_id,code:'NEX-PROJ',name:'Project'},{id:time.searchParams.get('time_project'),code:'OTHER',name:'Other project'}];
+ const scope=staffingOwnTimeScope(verified,filters,assignment.employee_id,projects);
+ assert.deepEqual(scope,{assignmentId:assignment.id,employeeId:assignment.employee_id,projectId:assignment.project_id,from:'2026-11-03',to:'2026-11-27'});
+ assert.ok(scope);
+ assert.equal(staffingOwnTimeInitialWeek(scope,'2026-10-19'),'2026-11-02');
+ assert.equal(staffingOwnTimeInitialWeek(scope,'2026-11-19'),'2026-11-16');
+ assert.equal(staffingOwnTimeInitialWeek(scope,'2026-12-01'),'2026-11-23');
+ assert.equal(staffingOwnTimeWeekAllowed(scope,'2026-10-26'),false);
+ assert.equal(staffingOwnTimeWeekAllowed(scope,'2026-11-02'),true);
+ assert.equal(staffingOwnTimeWeekAllowed(scope,'2026-11-03'),false);
+ assert.equal(staffingOwnTimeWeekAllowed(scope,'2026-11-23'),true);
+ assert.equal(staffingOwnTimeWeekAllowed(scope,'2026-11-30'),false);
+ assert.equal(staffingOwnTimeIncludesDay(scope,'2026-11-02'),false);
+ assert.equal(staffingOwnTimeIncludesDay(scope,'2026-11-03'),true);
+ assert.equal(staffingOwnTimeIncludesDay(scope,'2026-11-27'),true);
+ assert.equal(staffingOwnTimeIncludesDay(scope,'2026-11-28'),false);
+});
+
+test('weekly entry refuses unavailable, other-person, archived or changed assignment scopes',()=>{
+ const time=timeUrl(),filters=timeFilters(time);
+ const verified=staffingTimeContext(org,filters,[assignment],time.searchParams);
+ const project={id:assignment.project_id,code:'NEX-PROJ',name:'Project',status:'active'};
+ assert.equal(staffingOwnTimeScope(null,filters,assignment.employee_id,[project]),null);
+ assert.equal(staffingOwnTimeScope(verified,filters,null,[project]),null);
+ assert.equal(staffingOwnTimeScope(verified,filters,'55555555-5555-4555-8555-555555555555',[project]),null);
+ assert.equal(staffingOwnTimeScope(verified,filters,assignment.employee_id,[]),null);
+ assert.equal(staffingOwnTimeScope(verified,filters,assignment.employee_id,[project,project]),null);
+ assert.equal(staffingOwnTimeScope(verified,filters,assignment.employee_id,[{...project,status:'archived'}]),null);
+ const scope=staffingOwnTimeScope(verified,filters,assignment.employee_id,[project]);
+ assert.ok(scope);
+ assert.equal(staffingOwnTimeScopeMatches(scope,scope),true);
+ assert.equal(staffingOwnTimeScopeMatches(scope,null),false);
+ assert.equal(staffingOwnTimeScopeMatches(scope,{...scope,to:'2026-11-26'}),false);
+ assert.equal(staffingOwnTimeScopeMatches(scope,{...scope,assignmentId:'55555555-5555-4555-8555-555555555555'}),false);
+});
+
 test('clearing the staffing period closes the previous drawer and keeps register filters',()=>{
  const current=timeUrl().searchParams;
  current.set('timeProjectDetail','summary-project:atlas');
@@ -95,4 +137,16 @@ test('the active Time and Staffing consumers carry the verified read scope',()=>
  assert.match(time,/id, employee_id, project_id, staffing_need_id, assignment_status, start_date, end_date/);
  assert.match(time,/active\?\.id===data\.organization\.id&&\s*\(orgId===active\.id\|\|orgId===active\.slug\)&&allowedModules\.includes\('resources'\)\?staffingTimeContext/);
  assert.match(time,/row\.activity_date>=assignmentContext\.from&&row\.activity_date<=assignmentContext\.to/);
+ assert.match(time,/ownAssignment=staffingOwnTimeScope\(tenantSwitching\|\|query\.isError\?null:assignmentContext,/);
+ assert.match(time,/canOpenWeek=canWriteWeek&&\(!assignmentRequested\|\|!!ownAssignment\)/);
+ assert.match(time,/weeklyDraft\.assignment\?staffingOwnTimeScopeMatches\(weeklyDraft\.assignment,ownAssignment\):!assignmentRequested/);
+ const editor=time.slice(time.indexOf('function WeeklyTimeModal('),time.indexOf('function ValidationsPanel('));
+ assert.match(editor,/if\(!canSaveWeek\)\{setSaveError\(scopeUnavailable\);return;\}/);
+ assert.match(editor,/if\(assignment&&!staffingOwnTimeIncludesDay\(assignment,date\)\)return/);
+ assert.match(editor,/for \(const line of lines\) \{\s*if \(dayLock\(line\.date\)\) continue;/);
+ assert.match(editor,/if\(!assignment\)setEntryContext\(\{week:monday,project:effectiveKey\}\)/);
+ assert.match(editor,/initialProject=assignment\?\.projectId\?\?entryContext\.project/);
+ assert.match(editor,/initialWeek=assignment\?staffingOwnTimeInitialWeek\(assignment,today\):resourceTimeWeekContext/);
+ assert.match(editor,/min=\{firstAssignmentWeek\} max=\{assignment\?\.to\}/);
+ assert.match(editor,/secondaryActions=\{canGoNext&&/);
 });

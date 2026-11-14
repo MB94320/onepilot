@@ -14,7 +14,7 @@ import {resourceSourceUnavailable} from '@/lib/hr/resourceSourceAvailability';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
-import {projectStaffingTimeOriginKey,staffingTimeContext,staffingTimeEligibleStatuses} from '@/lib/hr/staffingRecordNavigation';
+import {projectStaffingTimeOriginKey,staffingTimeContext,staffingTimeEligibleStatuses,staffingOwnTimeScope,staffingOwnTimeScopeMatches,staffingOwnTimeInitialWeek,staffingOwnTimeWeekAllowed,staffingOwnTimeIncludesDay,type StaffingOwnTimeScope} from '@/lib/hr/staffingRecordNavigation';
 import {resource360TimeContext,resource360TimeCopy,resource360TimeDefaults} from '@/lib/hr/resource360TimeNavigation';
 import {resourceTimeAlerts,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
 import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
@@ -1509,32 +1509,40 @@ function storedWeekLines(data:TimeData,employeeId:string,projectId:string|null,m
 
 function WeeklyTimeModal({
   data: incomingData,
+  assignment,
+  canSaveWeek,
   onClose,
   onSaved,
 }: {
   data: TimeData;
+  assignment: StaffingOwnTimeScope|null;
+  canSaveWeek: boolean;
   onClose: () => void;
   onSaved: () => Promise<TimeData>;
 }) {
   const data=incomingData;
+  const english=useP6SelectorLanguage()==='EN';
+  const scopeUnavailable=english?'The current entry scope could not be verified.':'Le périmètre de saisie actuel n’a pas pu être vérifié.';
   const formId=useId(),pending=useRef(false),draftIds=useRef(new Map<string,string>());
   const [committed,setCommitted]=useState(false);
-  const firstEmployee = data.selfEmployeeId || "";
+  const firstEmployee = assignment?.employeeId ?? data.selfEmployeeId ?? '';
   const today = toIsoDate(new Date());
   const [employeeId, setEmployeeId] = useState(firstEmployee);
   const [entryContext,setEntryContext]=useWorkspaceQuery({week:'',project:''},{week:'time_week',project:'time_project'});
-  const initialWeek=resourceTimeWeekContext(entryContext.week,getMonday(today));
-  const [projectKey, setProjectKey] = useState(entryContext.project);
+  const initialWeek=assignment?staffingOwnTimeInitialWeek(assignment,today):resourceTimeWeekContext(entryContext.week,getMonday(today));
+  const initialProject=assignment?.projectId??entryContext.project;
+  const [projectKey, setProjectKey] = useState(initialProject);
   const [newMoneyCurrency,setNewMoneyCurrency]=useState('');
   const [costOptionsOpen,setCostOptionsOpen]=useState(false);
   const [weekStart, setWeekStart] = useState(initialWeek);
   const [lines, setLines] = useState<WeekLine[]>(
-    ()=>{const chosen=resourceTimeProjectSelection(timeProjects(data,firstEmployee,initialWeek),entryContext.project);return chosen?storedWeekLines(data,firstEmployee,chosen.id??null,initialWeek):emptyWeekLines(initialWeek);},
+    ()=>{const chosen=resourceTimeProjectSelection(timeProjects(data,firstEmployee,initialWeek),initialProject);return chosen?storedWeekLines(data,firstEmployee,chosen.id??null,initialWeek):emptyWeekLines(initialWeek);},
   );
   const [saving, setSaving] = useState(false);
   const [saveError,setSaveError]=useState('');
   const employee = data.employees.find((item) => item.id === employeeId);
-  const projects = timeProjects(data, employeeId,weekStart);
+  const availableProjects=timeProjects(data,employeeId,weekStart);
+  const projects=assignment?availableProjects.filter(row=>row.id===assignment.projectId):availableProjects;
   const project = resourceTimeProjectSelection(projects,projectKey);
   const effectiveKey = projectKey||(project?.id??'activity:intercontract');
   const isIc = !!project&&!project.id;
@@ -1548,6 +1556,7 @@ function WeeklyTimeModal({
     (absence) => absence.employee_id === employeeId,
   );
   function dayLock(date: string) {
+    if(assignment&&!staffingOwnTimeIncludesDay(assignment,date))return {label:english?'Outside the assignment period':'Hors période d’affectation',type:'outside'};
     if(!project)return {label:'Projet non accessible — choisissez une activité autorisée',type:'unavailable'};
     if(projectClosed)return {label:'Projet clos ou archivé — nouvelle saisie indisponible',type:'closed'};
     if(resourceTimeEditorMatch(data.entries,employeeId,project?.id??null,date).ambiguous)return {label:'Plusieurs saisies existantes · consulter le détail',type:'ambiguous'};
@@ -1581,18 +1590,31 @@ function WeeklyTimeModal({
         : null;
   }
   async function changeEmployee(value: string) {
-    if(!await canDiscard())return;
+    if(assignment||!await canDiscard())return;
     setEmployeeId(value);
     setProjectKey("");
     setLines(storedWeekLines(data,value,timeProjects(data,value,weekStart)[0]?.id??null,weekStart));
   }
-  async function changeWeek(value: string) {
-    if(!value||!await canDiscard())return;
-    const monday = getMonday(value);
+  function adjacentWeek(offset:number){
+    const day=dateAtNoon(weekStart);
+    day.setDate(day.getDate()+offset*7);
+    return toIsoDate(day);
+  }
+  const previousWeek=adjacentWeek(-1);
+  const nextWeek=adjacentWeek(1);
+  const firstAssignmentWeek=assignment?resourceTimeWeekContext(assignment.from,''):undefined;
+  const canGoPrevious=!assignment||staffingOwnTimeWeekAllowed(assignment,previousWeek);
+  const canGoNext=!assignment||staffingOwnTimeWeekAllowed(assignment,nextWeek);
+  function loadWeek(monday:string,source:TimeData){
     setProjectKey(effectiveKey);
     setWeekStart(monday);
-    setEntryContext({week:monday,project:effectiveKey});
-    setLines(project?storedWeekLines(data,employeeId,project.id??null,monday):emptyWeekLines(monday));
+    if(!assignment)setEntryContext({week:monday,project:effectiveKey});
+    setLines(project?storedWeekLines(source,employeeId,project.id??null,monday):emptyWeekLines(monday));
+  }
+  async function changeWeek(value: string) {
+    const monday=resourceTimeWeekContext(value,'');
+    if(!monday||(assignment&&!staffingOwnTimeWeekAllowed(assignment,monday))||!await canDiscard())return;
+    loadWeek(monday,data);
   }
   function updateLine(index: number, field: keyof WeekLine, value: string) {
     setLines((current) =>
@@ -1608,6 +1630,8 @@ function WeeklyTimeModal({
   }
   async function save(closeAfter: boolean) {
     if(pending.current||committed)return;
+    if(!canSaveWeek){setSaveError(scopeUnavailable);return;}
+    if(!closeAfter&&!canGoNext)return;
     if (!employee || !project || projectClosed) {
       setSaveError('Sélectionnez votre ressource et un projet accessible ou une activité hors projet.');
       return;
@@ -1686,9 +1710,8 @@ function WeeklyTimeModal({
       const refreshed=await onSaved();
       if (closeAfter) onClose();
       else {
-        const next = dateAtNoon(weekStart);
-        next.setDate(next.getDate() + 7);
-        const monday=toIsoDate(next);setProjectKey(effectiveKey);setWeekStart(monday);setEntryContext({week:monday,project:effectiveKey});setLines(storedWeekLines(refreshed,employeeId,project?.id??null,monday));setCommitted(false);
+        loadWeek(nextWeek,refreshed);
+        setCommitted(false);
       }
     } catch (error) {
       setCommitted(true);
@@ -1698,21 +1721,25 @@ function WeeklyTimeModal({
     }
   }
   return (
-    <><P6Drawer title="Saisir ma semaine de pointage" subtitle="Projets accessibles ou activité Intercontrat hors projet · saisie transactionnelle" onClose={()=>void canDiscard().then(allowed=>{if(allowed)onClose();})} size="xl" expandable>
+    <><P6Drawer title={english?'Enter my weekly time':'Saisir ma semaine de pointage'} subtitle={assignment
+      ?(english?'Entry restricted to the selected assignment':'Saisie limitée à l’affectation sélectionnée')+` · ${formatP6Date(assignment.from,{locale:english?'en':'fr'})} – ${formatP6Date(assignment.to,{locale:english?'en':'fr'})}`
+      :'Projets accessibles ou activité Intercontrat hors projet · saisie transactionnelle'} onClose={()=>void canDiscard().then(allowed=>{if(allowed)onClose();})} size="xl" expandable>
       <form id={formId} data-p6-form data-p6-form-dirty={dirty} aria-busy={saving} onSubmit={event=>{event.preventDefault();const submitter=(event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null;void save(submitter?.value!=='next');}} className="space-y-4 dark:[color-scheme:dark]">
-       <fieldset disabled={saving||committed} className="min-w-0 space-y-4">
+       {!canSaveWeek&&<p role="status" className="text-sm text-amber-800 dark:text-amber-200">{scopeUnavailable}</p>}
+       <fieldset disabled={saving||committed||!canSaveWeek} className="min-w-0 space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <label>
               <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                Ressource
+                {english?'Employee':'Ressource'}
               </span>
               <select
                 required
+                disabled={Boolean(assignment)}
                 value={employeeId}
                 onChange={(event) => void changeEmployee(event.target.value)}
                 className={`${hrSelectClassName} mt-1 w-full`}
               >
-                <option value="">Sélectionner une ressource</option>
+                <option value="">{english?'Select an employee':'Sélectionner une ressource'}</option>
                 {data.employees.filter(item=>item.id===data.selfEmployeeId).map((item) => (
                   <option key={item.id} value={item.id}>
                     {fullName(item)}
@@ -1722,12 +1749,13 @@ function WeeklyTimeModal({
             </label>
             <label>
               <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                N° projet
+                {english?'Project number':'N° projet'}
               </span>
               <select
-                aria-label="N° projet"
+                aria-label={english?'Project number':'N° projet'}
+                disabled={Boolean(assignment)}
                 value={effectiveKey}
-                onChange={(event) => {const key=event.target.value;void canDiscard().then(allowed=>{if(allowed){setProjectKey(key);setEntryContext({week:weekStart,project:key});setLines(storedWeekLines(data,employeeId,key==='activity:intercontract'?null:key,weekStart));}});}}
+                onChange={(event) => {if(assignment)return;const key=event.target.value;void canDiscard().then(allowed=>{if(allowed){setProjectKey(key);setEntryContext({week:weekStart,project:key});setLines(storedWeekLines(data,employeeId,key==='activity:intercontract'?null:key,weekStart));}});}}
                 className={`${hrSelectClassName} mt-1 w-full`}
               >
                 {!project&&projectKey&&<option value={projectKey} disabled>Projet sélectionné non accessible</option>}
@@ -1740,7 +1768,7 @@ function WeeklyTimeModal({
             </label>
             <label>
               <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                Désignation
+                {english?'Project name':'Désignation'}
               </span>
               <input
                 readOnly
@@ -1749,18 +1777,18 @@ function WeeklyTimeModal({
               />
             </label>
             <div className="min-w-0">
-              <label htmlFor={formId+'-week'} className="text-xs font-bold text-slate-600 dark:text-slate-300">Semaine du</label>
+              <label htmlFor={formId+'-week'} className="text-xs font-bold text-slate-600 dark:text-slate-300">{english?'Week of':'Semaine du'}</label>
               <div className="mt-1 flex min-w-0 items-center gap-1">
-                <P6Button aria-label="Semaine précédente" onClick={()=>{const day=dateAtNoon(weekStart);day.setDate(day.getDate()-7);void changeWeek(toIsoDate(day));}}><ChevronLeft className="h-4 w-4"/></P6Button>
-                <span className="min-w-0 flex-1"><P6DateInput id={formId+'-week'}  aria-label="Semaine du" value={weekStart} onValueChange={value=>void changeWeek(value)} className={`${hrInputClassName} min-w-0 w-full`}/></span>
-                <P6Button aria-label="Semaine suivante" onClick={()=>{const day=dateAtNoon(weekStart);day.setDate(day.getDate()+7);void changeWeek(toIsoDate(day));}}><ChevronRight className="h-4 w-4"/></P6Button>
+                <P6Button aria-label={english?'Previous week':'Semaine précédente'} disabled={!canGoPrevious} onClick={()=>void changeWeek(previousWeek)}><ChevronLeft className="h-4 w-4"/></P6Button>
+                <span className="min-w-0 flex-1"><P6DateInput id={formId+'-week'} aria-label={english?'Week of':'Semaine du'} value={weekStart} min={firstAssignmentWeek} max={assignment?.to} onValueChange={value=>void changeWeek(value)} className={`${hrInputClassName} min-w-0 w-full`}/></span>
+                <P6Button aria-label={english?'Next week':'Semaine suivante'} disabled={!canGoNext} onClick={()=>void changeWeek(nextWeek)}><ChevronRight className="h-4 w-4"/></P6Button>
               </div>
             </div>
             <div className="sm:col-span-2"><P6PropertyGrid columns={4} items={[{label:'Mois de début',value:<span className="whitespace-nowrap">{getFrenchMonth(weekStart)} {weekStart.slice(0,4)}</span>},{label:'Semaine ISO',value:'S'+getWeekNumber(weekStart)},{label:'Unité Temps',value:'Heures'},{label:'Période',value:formatDate(weekStart)+' – '+formatDate(weekDates(weekStart)[6])}]}/></div>
           </div>
           {!isIc&&project&&<P6Accordion title="Options achats et frais" open={costOptionsOpen} onOpenChange={setCostOptionsOpen}><label className="grid gap-2 text-xs sm:grid-cols-[auto_minmax(0,18rem)] sm:items-center">Devise des nouveaux achats/frais<select value={newMoneyCurrency} onChange={event=>setNewMoneyCurrency(event.target.value)} className={hrSelectClassName}><option value="">Non renseignée</option>{p6CurrencyOptions('').map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label><p className="mt-2 text-xs text-slate-500">Les devises déjà enregistrées sont conservées dans le détail. Le coût du travail vient uniquement du contrat daté.</p></P6Accordion>}
           {project&&lines.some(line=>resourceContractAt(employee??{id:''},line.date,data.capacitySources.contracts)?.loaded_hourly_cost==null)&&<p role="status" className="text-xs text-slate-600 dark:text-slate-300">Coût source non renseigné pour toute la période. Les heures restent saisissables ; aucun zéro ne remplace le coût absent.</p>}
-          {!project?<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">Le projet sélectionné n’est plus accessible. Votre choix est conservé ; aucune activité ne le remplace. Choisissez un projet autorisé.</p>:projectClosed?<p role="status" className="text-sm">Ce projet est clos ou archivé. Sa sélection est conservée, mais aucune nouvelle saisie n’est permise.</p>:project.id&&lines.some(line=>unplanned(line.date))&&<p role="status" className="text-xs text-amber-800 dark:text-amber-200">Aucune affectation applicable sur certaines journées : justification requise par journée, puis validation indépendante. Le projet reste sélectionné sans droit supplémentaire.</p>}
+          {!project?<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">Le projet sélectionné n’est plus accessible. Votre choix est conservé ; aucune activité ne le remplace. Choisissez un projet autorisé.</p>:projectClosed?<p role="status" className="text-sm">Ce projet est clos ou archivé. Sa sélection est conservée, mais aucune nouvelle saisie n’est permise.</p>:project.id&&lines.some(line=>(!assignment||staffingOwnTimeIncludesDay(assignment,line.date))&&unplanned(line.date))&&<p role="status" className="text-xs text-amber-800 dark:text-amber-200">Aucune affectation applicable sur certaines journées : justification requise par journée, puis validation indépendante. Le projet reste sélectionné sans droit supplémentaire.</p>}
           <div className="max-h-[360px] overflow-auto rounded-2xl border border-slate-200 dark:border-slate-700">
             <table aria-label="Saisie hebdomadaire en heures" className="min-w-[1200px] w-full border-separate border-spacing-0 bg-white text-xs dark:bg-slate-900">
               <thead className="sticky top-0 z-20 bg-slate-50 uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-200">
@@ -1881,7 +1909,7 @@ function WeeklyTimeModal({
           </div>
           {saveError&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{saveError}</p>}
        </fieldset>
-       <P6FormFooter formId={formId} onCancel={()=>void canDiscard().then(allowed=>{if(allowed)onClose();})} busy={saving} disabled={!employee||!project||projectClosed||committed||!dirty} disabledReason={committed?'Rechargez la période enregistrée.':!dirty?'Aucune modification à enregistrer.':'Sélectionnez une ressource et une activité autorisées.'} saveLabel="Enregistrer et fermer" secondaryActions={<P6Button type="submit" form={formId} name="action" value="next" disabled={saving||committed||!employee||!project||!dirty}>Enregistrer et semaine suivante</P6Button>}/>
+       <P6FormFooter formId={formId} onCancel={()=>void canDiscard().then(allowed=>{if(allowed)onClose();})} busy={saving} disabled={!canSaveWeek||!employee||!project||projectClosed||committed||!dirty} disabledReason={!canSaveWeek?scopeUnavailable:committed?'Rechargez la période enregistrée.':!dirty?'Aucune modification à enregistrer.':'Sélectionnez une ressource et une activité autorisées.'} saveLabel={english?'Save and close':'Enregistrer et fermer'} secondaryActions={canGoNext&&<P6Button type="submit" form={formId} name="action" value="next" disabled={!canSaveWeek||saving||committed||!employee||!project||projectClosed||!dirty}>{english?'Save and open next week':'Enregistrer et semaine suivante'}</P6Button>}/>
       </form>
     </P6Drawer>{confirmation}</>
   );
@@ -2824,7 +2852,7 @@ export default function HrTimeActivitiesPage({
   const closeTimeAlert=()=>setWorkspace({timeAlert:'',timeAlertEntry:''});
 
   const [detailOpen,setDetailOpen]=useState(false);
-  const [weeklyOpen, setWeeklyOpen] = useState(false);
+  const [weeklyDraft,setWeeklyDraft]=useState<{organizationId:string;assignment:StaffingOwnTimeScope|null}|null>(null);
   const [drawer, setDrawer] = useState<{
     summary: ProjectSummary;
     mode: DrawerMode;
@@ -2903,7 +2931,19 @@ export default function HrTimeActivitiesPage({
     resource:filters.resource,period:filters.period,
     from:assignmentContext?.from??resourceContext?.from,to:assignmentContext?.to??resourceContext?.to,
   };
-  const canOpenWeek=capabilities.canWrite&&data.weeklyAvailable;
+  const selfEmployee=data.employees.find(employee=>employee.id===data.selfEmployeeId);
+  const ownAssignment=staffingOwnTimeScope(tenantSwitching||query.isError?null:assignmentContext,workspace,selfEmployee?.id??null,data.projects);
+  const canWriteWeek=capabilities.canWrite&&data.weeklyAvailable;
+  const canOpenWeek=canWriteWeek&&(!assignmentRequested||!!ownAssignment);
+  const canSaveWeek=canWriteWeek&&weeklyDraft?.organizationId===data.organization.id&&
+    (weeklyDraft.assignment?staffingOwnTimeScopeMatches(weeklyDraft.assignment,ownAssignment):!assignmentRequested);
+  const weekDisabledReason=!capabilities.canWrite
+    ?(english?'Resources WRITE permission is required.':'L’autorisation Ressources/WRITE est requise.')
+    :!data.weeklyAvailable
+      ?(english?'The data required for weekly entry is unavailable.':'Les contrats, calendriers, absences ou affectations nécessaires à la semaine sont indisponibles.')
+      :assignmentContextChecking||tenantSwitching
+        ?(english?'Checking the assignment…':'Vérification de l’affectation…')
+        :(english?'Weekly entry requires your own verified assignment on an open project.':'La saisie hebdomadaire exige votre propre affectation vérifiée sur un projet ouvert.');
   const entries = filterEntries(data.entries, filters,reporting)
    .filter(row=>!assignmentRequested||Boolean(assignmentContext&&row.activity_date>=assignmentContext.from&&row.activity_date<=assignmentContext.to))
    .filter(row=>!resourceContextRequested||Boolean(resourceContext&&row.employee_id===resourceContext.employeeId&&row.activity_date>=resourceContext.from&&row.activity_date<=resourceContext.to));
@@ -3017,15 +3057,17 @@ export default function HrTimeActivitiesPage({
              {assignmentContext?.returnModule==='projects'?(english?'Return to the Project assignment':'Revenir à l’affectation Projet'):(english?'Return to staffing assignment':'Revenir à l’affectation')}
             </Link>}
             {resourceContext&&<Link className={goldenSecondaryButtonClassName} href={resourceContext.returnHref} prefetch={false}>{resourceContextCopy.back}</Link>}
-          </>} primaryAction={<P6Button variant="primary" onClick={() => setWeeklyOpen(true)} disabled={!canOpenWeek} disabledReason={!data.weeklyAvailable ? "Les contrats, calendriers, absences ou affectations nécessaires à la semaine sont indisponibles." : "L’autorisation Ressources/WRITE est requise."}>
+          </>} primaryAction={<P6Button variant="primary" onClick={() => {if(canOpenWeek)setWeeklyDraft({organizationId:data.organization.id,assignment:ownAssignment});}} disabled={!canOpenWeek} disabledReason={weekDisabledReason}>
               <Plus className="h-4 w-4" />
-              Saisir ma semaine
+              {english?'Enter my weekly time':'Saisir ma semaine'}
             </P6Button>}
       />,
-      form:weeklyOpen && canOpenWeek && (
+      form:weeklyDraft?.organizationId===data.organization.id && (
         <WeeklyTimeModal
           data={data}
-          onClose={() => setWeeklyOpen(false)}
+          assignment={weeklyDraft.assignment}
+          canSaveWeek={canSaveWeek}
+          onClose={() => setWeeklyDraft(null)}
           onSaved={async()=>{const result=await query.refetch();if(result.error||!result.data)throw Error('RH_TIME_REFRESH_FAILED');return result.data;}}
         />
       ),
