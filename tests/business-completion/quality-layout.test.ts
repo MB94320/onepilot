@@ -76,6 +76,9 @@ test('disabled shared export explains empty data independently from capability d
     '@/components/golden/GoldenPage':{},'@/lib/p6-ui/csvExport':{escapeP6CsvValue},'@/lib/p6-ui/analyticsCopy':analyticsCopy,'@/lib/p6-ui/exportDisplay':{p6WorksheetRows},
     '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language}};
   const pdf=load('src/components/projects/OnepilotPdfButton.tsx',dependencies);
+  const disabledPdf=renderToStaticMarkup(React.createElement(pdf,{config:{},fileName:'scope',disabled:true}));
+  assert.match(disabledPdf,/<button[^>]*disabled=""/);
+  assert.match(disabledPdf,/data-p6-pdf-icon="true"[^>]*bg-red-700[^>]*text-white/);
   const Menu=load('src/components/ui/DataExportMenu.tsx',{...dependencies,'@/components/projects/OnepilotPdfButton':{default:pdf,__esModule:true}});
   const render=(props:Record<string,unknown>)=>renderToStaticMarkup(React.createElement(Menu,{data:[],columns:[],fileName:'table',...props}));
   for(const presentation of ['menu','golden-header']){
