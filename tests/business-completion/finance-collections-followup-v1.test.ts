@@ -33,7 +33,7 @@ test('malformed dates fail closed while a missing or unusable reminder remains a
 
 test('the active alert persists its exact slice and exposes matching bilingual decisions',()=>{
  const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
- assert.match(page,/const collectionAlerts = \['outstanding','overdue','undated','followup','promise','reconcile'\]/);
+ assert.match(page,/const collectionAlerts = \['outstanding','overdue','undated','followup','promise','reconcile','closure'\]/);
  assert.match(page,/readFinanceReceivableAlert\(workspace\.finance_alert\)/);
  assert.match(page,/financeReceivableRegisterAlertMatches\(source,alert,asOf\)/);
  assert.match(page,/setWorkspace\(\{finance_view:'pilotage',finance_alert:alert\}\)/);

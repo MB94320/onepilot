@@ -34,12 +34,13 @@ test("collections alerts are actionable and do not reuse margin or billing advic
   const copy = getFinanceCollectionsCopy("EN");
   assert.equal(copy.alerts.title, "Collections alerts and recommendations");
   assert.match(page, /\(collectionMode \|\| isBilling\) && <HrSectionCard[^>]+title=\{isBilling\?billingCopy\.alertsTitle:collectionsCopy\.alerts\.title\}/);
-  for(const alert of ['outstanding','overdue','undated','followup','promise','reconcile'] as const){
+  for(const alert of ['outstanding','overdue','undated','followup','promise','reconcile','closure'] as const){
     assert.ok(copy.alerts.items[alert].title,alert);
     assert.ok(copy.alerts.items[alert].recommendation,alert);
   }
-  assert.match(page, /const measured=alert==='followup'\?followUpSummary\.amount:alert==='promise'\?null:alert==='reconcile'\?reconciliationSummary\.amount:totals\[alert\]/);
-  assert.match(page, /const observed=alert==='promise'\?collectionsCopy\.alerts\.promiseObserved\(promiseSummary\.count,promiseSummary\.measured,promiseSummary\.unavailable,promiseSummary\.total\)/);
+  assert.match(page, /const measured=alert==='followup'\?followUpSummary\.amount:alert==='promise'\|\|alert==='closure'\?null:alert==='reconcile'\?reconciliationSummary\.amount:totals\[alert\]/);
+  assert.match(page, /const observed=alert==='closure'\?collectionsCopy\.alerts\.closureObserved\(matchingRows\.length\)/);
+  assert.match(page, /:alert==='promise'\?collectionsCopy\.alerts\.promiseObserved\(promiseSummary\.count,promiseSummary\.measured,promiseSummary\.unavailable,promiseSummary\.total\)/);
   assert.match(page, /alertCurrencyCoverage\.state!=='single'\?collectionsCopy\.currencyCoverage\.amountUnavailable\(matchingRows\.length\)/);
   assert.match(page, /<P6BusinessAlert key=\{alert\} title=\{item\.title\} observed=\{observed\}/);
   assert.match(page, /setWorkspace\(\{finance_view:'pilotage',finance_alert:alert\}\)/);

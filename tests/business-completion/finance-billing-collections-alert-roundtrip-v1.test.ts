@@ -8,7 +8,7 @@ import {readFinanceReceivableAlert} from '../../src/lib/finance/receivableReconc
 const project='11111111-1111-4111-8111-111111111111';
 const period='22222222-2222-4222-8222-222222222222';
 const periodStart='2026-09-01';
-const alerts=['outstanding','overdue','undated','followup','reconcile'] as const;
+const alerts=['outstanding','overdue','undated','followup','reconcile','closure'] as const;
 
 test('the exact Billing and Collections round trip preserves every governed receivable alert after F5',()=>{
  for(const alert of alerts){

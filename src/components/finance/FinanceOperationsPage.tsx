@@ -98,7 +98,7 @@ type ExpenseDraft = { id?: string; billable_to_client: boolean } & Record<
 const emptyProjects: FinanceProject[] = [];
 type Tab = "pilotage" | "analyses" | "alerts";
 const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_search:"",finance_alert:"",finance_status:"",finance_record:"",finance_cash_check:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""};
-const collectionAlerts = ['outstanding','overdue','undated','followup','promise','reconcile'] as const;
+const collectionAlerts = ['outstanding','overdue','undated','followup','promise','reconcile','closure'] as const;
 export type FinanceOperationsMode = FinanceAuthorityScope;
 type ExpenseLine = { editorKey: string; id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
 
@@ -341,6 +341,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     forecastCollectionDate:row.period.forecast_collection_date,
     status:row.period.collection_status,
     outstandingAmount:row.period.outstanding_amount,invoiced:row.period.invoiced_amount,collected:row.period.collected_amount,
+    invoiceReference:row.period.invoice_reference,comment:row.period.comment,disputeReason:row.period.dispute_reason,
   }:null;
   const recordRequest=readFinanceRecordRequest(searchParams);
   const requestedSelected=scopedSourceRows.find(row=>row.id===recordRequest?.id)??null;
@@ -878,12 +879,13 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       <div className="grid gap-4 xl:grid-cols-3">
         {collectionAlerts.map(alert=>{
           const item=collectionsCopy.alerts.items[alert];
-          const measured=alert==='followup'?followUpSummary.amount:alert==='promise'?null:alert==='reconcile'?reconciliationSummary.amount:totals[alert];
+          const measured=alert==='followup'?followUpSummary.amount:alert==='promise'||alert==='closure'?null:alert==='reconcile'?reconciliationSummary.amount:totals[alert];
           const matchingRows=scopedRows.filter(row=>matchesCollectionAlert(row,alert));
           const alertCurrencyCoverage=financeCollectionCurrencyCoverage(matchingRows.map(row=>row.currency));
           const hasRows=matchingRows.length>0;
           const alertAmount=alertCurrencyCoverage.state==='single'?collectionMoney(measured,alertCurrencyCoverage.currency):collectionsCopy.values.unavailable;
-          const observed=alert==='promise'?collectionsCopy.alerts.promiseObserved(promiseSummary.count,promiseSummary.measured,promiseSummary.unavailable,promiseSummary.total)
+          const observed=alert==='closure'?collectionsCopy.alerts.closureObserved(matchingRows.length)
+            :alert==='promise'?collectionsCopy.alerts.promiseObserved(promiseSummary.count,promiseSummary.measured,promiseSummary.unavailable,promiseSummary.total)
             :alertCurrencyCoverage.state==='empty'?collectionsCopy.currencyCoverage.empty
               :alertCurrencyCoverage.state!=='single'?collectionsCopy.currencyCoverage.amountUnavailable(matchingRows.length)
                 :alert==='followup'?collectionsCopy.alerts.followupObserved(followUpSummary.count,alertAmount)
@@ -891,8 +893,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
                     :alertAmount;
           const alertCurrencySource=currencyCoverageText(alertCurrencyCoverage);
           return <P6BusinessAlert key={alert} title={item.title} observed={observed}
-            tone={alert==='outstanding'||!hasRows?'info':alert==='reconcile'?'critical':alert==='overdue'?'risk':'warning'}
-            source={alert==='promise'?collectionsCopy.alerts.promiseSource(promiseSummary.measured,promiseSummary.total):alert==='reconcile'?collectionsCopy.alerts.source+' · '+collectionsCopy.reconciliation.coverage(reconciliationSummary.measured,reconciliationSummary.measured+reconciliationSummary.unavailable)+' · '+alertCurrencySource:collectionsCopy.alerts.source+' · '+alertCurrencySource} recommendation={item.recommendation}
+            tone={alert==='outstanding'||!hasRows?'info':alert==='reconcile'||alert==='closure'?'critical':alert==='overdue'?'risk':'warning'}
+            source={alert==='closure'?collectionsCopy.alerts.source+' · '+collectionsCopy.closureNotice.impact:alert==='promise'?collectionsCopy.alerts.promiseSource(promiseSummary.measured,promiseSummary.total):alert==='reconcile'?collectionsCopy.alerts.source+' · '+collectionsCopy.reconciliation.coverage(reconciliationSummary.measured,reconciliationSummary.measured+reconciliationSummary.unavailable)+' · '+alertCurrencySource:collectionsCopy.alerts.source+' · '+alertCurrencySource} recommendation={item.recommendation}
             action={hasRows&&<P6Button aria-label={collectionsCopy.alerts.open+' · '+item.title} onClick={()=>setWorkspace({finance_view:'pilotage',finance_alert:alert})}>{collectionsCopy.alerts.open}</P6Button>}/>;
         })}
       </div>

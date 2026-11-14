@@ -47,7 +47,7 @@ test("collection alerts retain counts and actions without inventing a converted 
   assert.match(page, /const matchingRows=scopedRows\.filter\(row=>matchesCollectionAlert\(row,alert\)\)/);
   assert.match(page, /financeCollectionCurrencyCoverage\(matchingRows\.map\(row=>row\.currency\)\)/);
   assert.match(page, /alertCurrencyCoverage\.state!=='single'\?collectionsCopy\.currencyCoverage\.amountUnavailable\(matchingRows\.length\)/);
-  assert.match(page, /source=\{alert==='promise'\?[\s\S]*?alertCurrencySource/);
+  assert.match(page, /source=\{alert==='closure'\?[\s\S]*?:alert==='promise'\?[\s\S]*?alertCurrencySource/);
   assert.match(page, /action=\{hasRows&&<P6Button/);
 
   const fr = getFinanceCollectionsCopy("FR");

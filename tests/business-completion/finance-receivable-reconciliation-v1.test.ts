@@ -21,8 +21,9 @@ test('invoice and collection reconciliation reports only fully measured canonica
 });
 
 test('reconciliation is an exact fail-closed register slice and leaves existing collection alerts intact',()=>{
- const row={...overcollected,outstanding:0,dueDate:'2026-11-01',owner:'Finance',nextReminder:'2026-11-20'};
+ const row={...overcollected,outstanding:0,dueDate:'2026-11-01',owner:'Finance',nextReminder:'2026-11-20',status:'due',invoiceReference:'INV-42',comment:'',disputeReason:''};
  assert.equal(readFinanceReceivableAlert('reconcile'),'reconcile');
+ assert.equal(readFinanceReceivableAlert('closure'),'closure');
  assert.equal(readFinanceReceivableAlert('overdue'),'overdue');
  assert.equal(readFinanceReceivableAlert('other'),null);
  assert.equal(financeReceivableNeedsReconciliation(row),true);
@@ -37,7 +38,7 @@ test('the active Finance alert persists the reconciliation slice and explains it
  assert.match(page,/financeReceivableRegisterAlertMatches\(source,alert,asOf\)/);
  assert.match(page,/financeReceivableReconciliationSummary\(scopedRows/);
  assert.match(page,/setWorkspace\(\{finance_view:'pilotage',finance_alert:alert\}\)/);
- assert.match(page,/alert==='reconcile'\?'critical'/);
+ assert.match(page,/alert==='reconcile'\|\|alert==='closure'\?'critical'/);
  assert.match(page,/collectionsCopy\.reconciliation\.unavailable/);
  assert.match(page,/collectionMoney\(selectedReconciliation\.expected,selected\.currency\)/);
  assert.match(page,/collectionMoney\(selectedReceivable\.outstandingAmount,selected\.currency\)/);

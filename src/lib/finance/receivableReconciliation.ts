@@ -1,4 +1,5 @@
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
+import {financeCollectionClosureError,financeCollectionClosureReason} from './collectionClosure.ts';
 import {financeCollectionsAlertMatches,readFinanceCollectionsAlert,type FinanceCollectionFollowUpRow,type FinanceCollectionsAlert} from './collectionFollowUp.ts';
 
 export type FinanceReceivableReconciliationRow={
@@ -6,8 +7,9 @@ export type FinanceReceivableReconciliationRow={
  invoiced:unknown;
  collected:unknown;
 };
-export type FinanceReceivableRegisterRow=FinanceCollectionFollowUpRow&FinanceReceivableReconciliationRow;
-export type FinanceReceivableAlert=FinanceCollectionsAlert|'reconcile';
+export type FinanceReceivableClosureRow={invoiceReference:unknown;comment:unknown;disputeReason:unknown};
+export type FinanceReceivableRegisterRow=FinanceCollectionFollowUpRow&FinanceReceivableReconciliationRow&FinanceReceivableClosureRow;
+export type FinanceReceivableAlert=FinanceCollectionsAlert|'reconcile'|'closure';
 export type FinanceReceivableReconciliationState='complete'|'partial'|'overcollected'|'outstanding_mismatch';
 
 const cents=(value:unknown)=>{
@@ -40,10 +42,19 @@ export function financeReceivableReconciliationSummary(rows:readonly FinanceRece
  return {count:issues.length,amount,measured,unavailable:rows.length-measured};
 }
 
+export function financeReceivableClosureIssue(row:FinanceReceivableRegisterRow) {
+ return financeCollectionClosureError({
+  status:row.status,invoiceReference:row.invoiceReference,invoiced:row.invoiced,collected:row.collected,
+  reason:financeCollectionClosureReason(row.comment,row.disputeReason),
+ });
+}
+
 export function readFinanceReceivableAlert(value:unknown):FinanceReceivableAlert|null {
- return value==='reconcile'?'reconcile':readFinanceCollectionsAlert(value);
+ return value==='reconcile'||value==='closure'?value:readFinanceCollectionsAlert(value);
 }
 
 export function financeReceivableRegisterAlertMatches(row:FinanceReceivableRegisterRow,alert:FinanceReceivableAlert,today:string) {
- return alert==='reconcile'?financeReceivableNeedsReconciliation(row):financeCollectionsAlertMatches(row,alert,today);
+ return alert==='reconcile'?financeReceivableNeedsReconciliation(row)
+  :alert==='closure'?financeReceivableClosureIssue(row)!==null
+  :financeCollectionsAlertMatches(row,alert,today);
 }
