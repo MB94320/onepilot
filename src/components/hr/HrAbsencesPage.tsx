@@ -8,7 +8,9 @@ import {P6ChartTooltip as Tooltip,P6ChartXAxis as XAxis,P6ChartYAxis as YAxis} f
 import {BusinessWorkflowNav} from "@/components/layout/BusinessLocalNav";
 import PageTutorial from '@/components/ui/PageTutorial';
 import {ResourceDataTable as P6DataTable} from './ResourceDataTable';
-import {P6KpiGrid,P6Button,P6FilterBar,P6PageShell,P6SemanticBadge,P6PageHeader,P6EmptyState} from '@/components/p6/P6Primitives';
+import {GoldenFilterBlock} from '@/components/golden/GoldenPage';
+import type {GoldenColumn} from '@/components/golden/GoldenTable';
+import {P6KpiGrid,P6Button,P6FilterBar,P6PageShell,P6SemanticBadge,P6PageHeader,P6EmptyState,P6CoverageNotice,P6SearchField} from '@/components/p6/P6Primitives';
 import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {createClient} from '@/lib/supabase/client';
@@ -20,8 +22,8 @@ import {hrInputClassName,hrSelectClassName} from './HrReferenceUi';
 import HrCanonicalAbsenceForm from './HrCanonicalAbsenceForm';
 import {ResourceFormShell} from './ResourceFormShell';
 import {P6DateInput} from '@/components/p6/P6DateInput';
-import {formatP6Date} from '@/lib/p6-ui/formatters';
-import {resourceAbsenceStatusTone} from '@/lib/hr/resourceAbsencePresentation';
+import {formatP6Date,formatP6Number,p6MeasuredNumber} from '@/lib/p6-ui/formatters';
+import {resourceAbsenceBalanceScope,resourceAbsenceStatusTone} from '@/lib/hr/resourceAbsencePresentation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import type {LanguageCode} from '@/config/translations';
 import {getHrAbsenceCopy,hrAbsenceDecisionError,hrAbsenceStatusLabel,hrAbsenceText,hrAbsenceTypeLabel,hrAbsenceUnitLabel} from './HrAbsenceCopy';
@@ -29,7 +31,8 @@ import {getHrAbsenceCopy,hrAbsenceDecisionError,hrAbsenceStatusLabel,hrAbsenceTe
 type Row=Record<string,unknown>&{id:string};
 const db=createClient();
 const filterDefaults={absence_search:'',absence_status:'all',resource:'all',absence_from:'',absence_to:''};
-const defaults={absence_view:'requests',absence_request:'',...filterDefaults};
+const balanceFilterDefaults={absence_balance_search:'',resource:'all',absence_from:'',absence_to:''};
+const defaults={absence_view:'requests',absence_request:'',...filterDefaults,...balanceFilterDefaults};
 async function load(slug:string,language:LanguageCode){
  const copy=getHrAbsenceCopy(language);
  const orgQuery=db.from('organizations').select('id,name');const org=await (/^[0-9a-f-]{36}$/i.test(slug)?orgQuery.eq('id',slug):orgQuery.eq('slug',slug)).single();if(org.error)throw Error(copy.loadOrganizationError);
@@ -46,6 +49,25 @@ export default function HrAbsencesPage({params}:{params:Promise<{orgId:string}>}
  if(query.isPending)return <p role="status" className="p-6 text-sm">{copy.loading}</p>;
  if(query.error||!query.data)return <div className="p-6"><p role="alert">{query.error?.message??copy.unavailable}</p><P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button></div>;
  const data=query.data,person=new Map(data.employees.map(p=>[p.id,p]));
+ const absenceType=new Map(data.types.map(type=>[type.id,type]));
+ const balancesView=workspace.absence_view==='balances';
+ const balanceScope=resourceAbsenceBalanceScope(data.balances,{
+  resource:workspace.resource,from:workspace.absence_from,to:workspace.absence_to,search:workspace.absence_balance_search,
+ },row=>{
+  const employee=person.get(String(row.employee_id)),type=absenceType.get(String(row.absence_type_id));
+  return [employee?.full_name,employee?.employee_number,type?.name,type?.name?hrAbsenceTypeLabel(type.name,language):null];
+ });
+ const setBalanceSearch=(absence_balance_search:string)=>setWorkspace({absence_balance_search});
+ const locale=language==='EN'?'en':'fr';
+ const balanceAmount=(key:string,field:string,label:string,secondary=false):GoldenColumn<Row>=>({
+  key,label,secondary,filter:{kind:'number'},value:row=>p6MeasuredNumber(row[field]),
+  render:row=>formatP6Number(p6MeasuredNumber(row[field]),{locale,precision:2,fallback:copy.notProvided}),
+ });
+ const resourcePeriodFilters=[
+  <label key="resource" className="text-sm">{copy.filters.resource}<select aria-label={copy.filters.resourceAria} className={hrSelectClassName} value={workspace.resource} onChange={e=>setWorkspace({resource:e.target.value})}><option value="all">{copy.filters.allResources}</option>{data.employees.map(p=><option key={p.id} value={p.id}>{hrAbsenceText(p.full_name??p.employee_number,language)}</option>)}</select></label>,
+  <label key="from" className="text-sm">{copy.filters.from}<P6DateInput aria-label={copy.filters.fromAria} value={workspace.absence_from} onValueChange={absence_from=>setWorkspace({absence_from})}/></label>,
+  <label key="to" className="text-sm">{copy.filters.to}<P6DateInput aria-label={copy.filters.toAria} value={workspace.absence_to} onValueChange={absence_to=>setWorkspace({absence_to})}/></label>,
+ ];
  const requests=data.requests.filter(r=>{
   if(workspace.absence_status==='archived'?!r.is_archived:r.is_archived||(workspace.absence_status!=='all'&&r.status!==workspace.absence_status))return false;
   if(workspace.resource!=='all'&&r.employee_id!==workspace.resource)return false;
@@ -69,7 +91,6 @@ export default function HrAbsencesPage({params}:{params:Promise<{orgId:string}>}
   }
   return <ActionMenu label={`${copy.actions.menu} · ${hrAbsenceText(row.employee_name,language)}`} archived={!!row.is_archived} onView={()=>setWorkspace({absence_request:row.id})} onEdit={cap.canWrite&&!row.is_archived&&row.status==='draft'?()=>setForm(row):undefined} onArchive={cap.canWrite&&cap.canApprove?()=>act(row,'archive',copy.actions.archive):undefined} onReactivate={cap.canWrite&&cap.canApprove?()=>act(row,'restore',copy.actions.restore):undefined} extraItems={extraItems}/>;
  };
- const sourceBalances=data.balances.filter(b=>(workspace.resource==='all'||b.employee_id===workspace.resource)&&(!workspace.absence_from||String(b.period_end)>=workspace.absence_from)&&(!workspace.absence_to||String(b.period_start)<=workspace.absence_to));
  return <P6PageShell composition={{
   header: <P6PageHeader title={copy.header.title} subtitle={copy.header.subtitle} helpAction={<> <PageTutorial
   compact
@@ -85,16 +106,43 @@ export default function HrAbsencesPage({params}:{params:Promise<{orgId:string}>}
   {form===undefined&&selectedRequest&&<HrCanonicalAbsenceForm key={selectedRequest.id} organizationId={data.organization.id} employees={data.employees} types={data.types} balances={data.balances} request={selectedRequest} consultation onClose={clearRequest} onSaved={refresh}/>}
   {decision&&<ResourceFormShell title={decision.label} description={copy.decision.description} onClose={()=>setDecision(null)} dirty={Boolean(comment)} busy={busy} valid={Boolean(comment.trim())} submitLabel={copy.decision.submit} disabledReason={copy.decision.disabled} size="standard" onSubmit={async e=>{e.preventDefault();if(busy||!comment.trim())return;setBusy(true);setError('');try{const result=await db.rpc('p6one_hr_decide_absence' as never,{p_id:decision.row.id,p_expected_updated_at:decision.row.updated_at,p_action:decision.action,p_comment:comment} as never);if(result.error){setError(hrAbsenceDecisionError(result.error.message,language));return;}await refresh();setDecision(null);}catch{setError(copy.decision.retryError);}finally{setBusy(false);}}}><p className="text-sm">{hrAbsenceText(decision.row.employee_name,language)} · {formatP6Date(String(decision.row.start_date??''))} → {formatP6Date(String(decision.row.end_date??''))}</p><label className="block text-sm">{copy.decision.reason}<textarea aria-label={copy.decision.reasonAria} required className={hrInputClassName+' w-full'} value={comment} onChange={e=>setComment(e.target.value)}/></label>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}</ResourceFormShell>}
   </> : undefined,
-  kpis: <P6KpiGrid><ResourceKpiCard meaning="context" icon={CalendarDays} label={copy.kpis.requests} value={requests.length} description={copy.kpis.requestsDescription}/><ResourceKpiCard meaning="review" icon={Clock3} label={copy.kpis.pending} value={requests.filter(r=>['submitted','manager_approved'].includes(String(r.status))).length} description={copy.kpis.pendingDescription}/><ResourceKpiCard meaning="completed" icon={CheckCircle2} label={copy.kpis.approved} value={requests.filter(r=>r.status==='approved'&&r.approved_at).length} description={copy.kpis.approvedDescription}/></P6KpiGrid>,
-  scope: <P6FilterBar search={workspace.absence_search} onSearch={absence_search=>setWorkspace({absence_search})} active={Object.keys(filterDefaults).some(key=>workspace[key as keyof typeof filterDefaults]!==filterDefaults[key as keyof typeof filterDefaults])} onReset={()=>setWorkspace(filterDefaults)} resultCount={rows.length} totalCount={data.requests.length}><label className="text-sm">{copy.filters.status}<select aria-label={copy.filters.statusAria} className={hrSelectClassName} value={workspace.absence_status} onChange={e=>setWorkspace({absence_status:e.target.value})}><option value="all">{copy.filters.allExceptArchived}</option>{Object.keys(copy.status).map(value=><option key={value} value={value}>{hrAbsenceStatusLabel(value,language)}</option>)}<option value="archived">{copy.filters.archived}</option></select></label><label className="text-sm">{copy.filters.resource}<select aria-label={copy.filters.resourceAria} className={hrSelectClassName} value={workspace.resource} onChange={e=>setWorkspace({resource:e.target.value})}><option value="all">{copy.filters.allResources}</option>{data.employees.map(p=><option key={p.id} value={p.id}>{hrAbsenceText(p.full_name??p.employee_number,language)}</option>)}</select></label><label className="text-sm">{copy.filters.from}<P6DateInput aria-label={copy.filters.fromAria} value={workspace.absence_from} onValueChange={absence_from=>setWorkspace({absence_from})}/></label><label className="text-sm">{copy.filters.to}<P6DateInput aria-label={copy.filters.toAria} value={workspace.absence_to} onValueChange={absence_to=>setWorkspace({absence_to})}/></label></P6FilterBar>,
+  kpis: balancesView
+   ? balanceScope.state==='ready'&&<P6KpiGrid><ResourceKpiCard meaning="context" icon={CalendarDays} label={copy.balanceScope.count} value={balanceScope.rows.length} description={copy.balanceScope.countDetail}/></P6KpiGrid>
+   : <P6KpiGrid><ResourceKpiCard meaning="context" icon={CalendarDays} label={copy.kpis.requests} value={requests.length} description={copy.kpis.requestsDescription}/><ResourceKpiCard meaning="review" icon={Clock3} label={copy.kpis.pending} value={requests.filter(r=>['submitted','manager_approved'].includes(String(r.status))).length} description={copy.kpis.pendingDescription}/><ResourceKpiCard meaning="completed" icon={CheckCircle2} label={copy.kpis.approved} value={requests.filter(r=>r.status==='approved'&&r.approved_at).length} description={copy.kpis.approvedDescription}/></P6KpiGrid>,
+  scope: balancesView
+   ? <GoldenFilterBlock title={copy.balanceScope.title} active={Object.entries(balanceFilterDefaults).some(([key,value])=>workspace[key as keyof typeof balanceFilterDefaults]!==value)} onReset={()=>setWorkspace(balanceFilterDefaults)} resultCount={balanceScope.rows.length} totalCount={data.balances.length}>
+      <P6SearchField label={copy.balanceScope.search} placeholder={copy.balanceScope.placeholder} value={workspace.absence_balance_search} onChange={setBalanceSearch}/>
+      {resourcePeriodFilters}
+     </GoldenFilterBlock>
+   : <P6FilterBar search={workspace.absence_search} onSearch={absence_search=>setWorkspace({absence_search})} active={Object.entries(filterDefaults).some(([key,value])=>workspace[key as keyof typeof filterDefaults]!==value)} onReset={()=>setWorkspace(filterDefaults)} resultCount={rows.length} totalCount={data.requests.length}>
+      <label className="text-sm">{copy.filters.status}<select aria-label={copy.filters.statusAria} className={hrSelectClassName} value={workspace.absence_status} onChange={e=>setWorkspace({absence_status:e.target.value})}><option value="all">{copy.filters.allExceptArchived}</option>{Object.keys(copy.status).map(value=><option key={value} value={value}>{hrAbsenceStatusLabel(value,language)}</option>)}<option value="archived">{copy.filters.archived}</option></select></label>
+      {resourcePeriodFilters}
+     </P6FilterBar>,
   selector: <><BusinessWorkflowNav/><P6WorkflowSelector label={copy.selector.label} value={workspace.absence_view} onChange={value=>setWorkspace({absence_view:value})} items={[{key:'requests',label:copy.selector.requests},{key:'approvals',label:copy.selector.approvals},{key:'analytics',label:copy.selector.analytics},{key:'balances',label:copy.selector.balances}]}/></>,
  }}>
   {showRequestUnavailable&&<P6EmptyState title={copy.requestSelection.unavailable} description={copy.requestSelection.detail} action={<P6Button onClick={clearRequest}>{copy.requestSelection.back}</P6Button>}/>}
   {['requests','approvals'].includes(workspace.absence_view)&&<P6DataTable<Row> label={workspace.absence_view==='approvals'?copy.requestsTable.approvalsLabel:copy.requestsTable.registerLabel} contextKey="rh-absence-requests" rows={rows} canCopy={cap.canExport} canExport={cap.canExport} legend={copy.requestsTable.legend}
    columns={[{key:'person',label:copy.requestsTable.person,value:r=>hrAbsenceText(r.employee_name,language)},{key:'type',label:copy.requestsTable.type,value:r=>hrAbsenceTypeLabel(r.absence_type_name,language)},{key:'status',label:copy.requestsTable.status,value:r=>hrAbsenceStatusLabel(r.status,language),render:r=><P6SemanticBadge label={hrAbsenceStatusLabel(r.status,language)} tone={resourceAbsenceStatusTone(r.status)}/>},{key:'from',label:copy.requestsTable.from,value:r=>formatP6Date(String(r.start_date??''))},{key:'to',label:copy.requestsTable.to,value:r=>formatP6Date(String(r.end_date??''))},{key:'amount',label:copy.requestsTable.amount,value:r=>r.requested_amount as number|null},{key:'unit',label:copy.requestsTable.unit,value:r=>hrAbsenceUnitLabel(r.absence_unit,language)},{key:'manager',label:copy.requestsTable.manager,value:r=>hrAbsenceText(r.manager_name,language),secondary:true},{key:'calendar',label:copy.requestsTable.calendar,value:r=>hrAbsenceText(r.holiday_calendar_name,language),secondary:true}]} actions={actions}
    renderCard={r=><article className="space-y-3 rounded-lg border p-4"><h3 className="text-sm font-semibold">{hrAbsenceText(r.employee_name,language)}</h3><P6SemanticBadge label={hrAbsenceStatusLabel(r.status,language)} tone={resourceAbsenceStatusTone(r.status)}/><p className="text-sm">{hrAbsenceTypeLabel(r.absence_type_name,language)} · {formatP6Date(String(r.start_date??''))} → {formatP6Date(String(r.end_date??''))}</p><p className="flex items-center gap-2 text-sm">{hrAbsenceText(r.requested_amount,language)} <P6SemanticBadge label={hrAbsenceUnitLabel(r.absence_unit,language)} category="measurement_unit" categoryValue={String(r.absence_unit??'')}/></p>{actions(r)}</article>}/>}
-  {workspace.absence_view==='balances'&&<P6DataTable<Row> label={copy.balancesTable.label} contextKey="rh-absence-balances" rows={sourceBalances} canCopy={cap.canExport} canExport={cap.canExport} legend={copy.balancesTable.legend}
-   columns={[{key:'person',label:copy.balancesTable.person,value:r=>hrAbsenceText(person.get(String(r.employee_id))?.full_name,language)},{key:'type',label:copy.balancesTable.type,value:r=>hrAbsenceTypeLabel(data.types.find(t=>t.id===r.absence_type_id)?.name,language)},{key:'from',label:copy.balancesTable.periodFrom,value:r=>formatP6Date(String(r.period_start??''))},{key:'to',label:copy.balancesTable.periodTo,value:r=>formatP6Date(String(r.period_end??''))},{key:'opening',label:copy.balancesTable.opening,value:r=>r.opening_balance as number|null},{key:'accrued',label:copy.balancesTable.accrued,value:r=>r.accrued_amount as number|null},{key:'consumed',label:copy.balancesTable.consumed,value:r=>r.consumed_amount as number|null},{key:'pending',label:copy.balancesTable.pending,value:r=>r.pending_amount as number|null},{key:'unit',label:copy.balancesTable.unit,value:r=>hrAbsenceUnitLabel(data.types.find(type=>type.id===r.absence_type_id)?.unit,language)},{key:'adjustment',label:copy.balancesTable.adjustment,value:r=>r.adjustment_amount as number|null,secondary:true},{key:'annual',label:copy.balancesTable.annual,value:r=>r.annual_entitlement as number|null,secondary:true},{key:'carried',label:copy.balancesTable.carried,value:r=>r.carried_over_amount as number|null,secondary:true},{key:'calculated',label:copy.balancesTable.calculated,value:r=>formatP6Date(String(r.calculated_at??'')),secondary:true}]}/>}
+  {balancesView&&(balanceScope.state==='invalid-period'
+   ? <P6CoverageNotice title={copy.balanceScope.invalidPeriod} tone="warning">{copy.balanceScope.invalidDetail}</P6CoverageNotice>
+   : <P6DataTable<Row> label={copy.balancesTable.label} contextKey="rh-absence-balances" rows={balanceScope.rows} canCopy={cap.canExport} canExport={cap.canExport} legend={copy.balancesTable.legend} emptyTitle={copy.balanceScope.empty}
+      searchControl={{value:workspace.absence_balance_search,onChange:setBalanceSearch,rowsAlreadyFiltered:true}}
+      columns={[
+       {key:'person',label:copy.balancesTable.person,value:r=>{const employee=person.get(String(r.employee_id));return hrAbsenceText(employee?.full_name??employee?.employee_number,language);}},
+       {key:'type',label:copy.balancesTable.type,value:r=>hrAbsenceTypeLabel(absenceType.get(String(r.absence_type_id))?.name,language)},
+       {key:'from',label:copy.balancesTable.periodFrom,value:r=>typeof r.period_start==='string'?r.period_start:null,filter:{kind:'date'}},
+       {key:'to',label:copy.balancesTable.periodTo,value:r=>typeof r.period_end==='string'?r.period_end:null,filter:{kind:'date'}},
+       balanceAmount('opening','opening_balance',copy.balancesTable.opening),
+       balanceAmount('accrued','accrued_amount',copy.balancesTable.accrued),
+       balanceAmount('consumed','consumed_amount',copy.balancesTable.consumed),
+       balanceAmount('pending','pending_amount',copy.balancesTable.pending),
+       {key:'unit',label:copy.balancesTable.unit,value:r=>hrAbsenceUnitLabel(absenceType.get(String(r.absence_type_id))?.unit,language)},
+       balanceAmount('adjustment','adjustment_amount',copy.balancesTable.adjustment,true),
+       balanceAmount('annual','annual_entitlement',copy.balancesTable.annual,true),
+       balanceAmount('carried','carried_over_amount',copy.balancesTable.carried,true),
+       {key:'calculated',label:copy.balancesTable.calculated,value:r=>typeof r.calculated_at==='string'?r.calculated_at:null,filter:{kind:'date'},secondary:true},
+      ]}/>)}
   {workspace.absence_view==='analytics'&&<P6ChartGrid>{[[copy.analytics.status,requests.map(r=>hrAbsenceStatusLabel(r.status,language))],[copy.analytics.type,requests.map(r=>hrAbsenceTypeLabel(r.absence_type_name,language))],[copy.analytics.site,requests.map(r=>hrAbsenceText(r.site_name,language))],[copy.analytics.department,requests.map(r=>hrAbsenceText(r.department_name,language))]].map(([title,values])=>{const counts=(values as string[]).reduce<Record<string,number>>((all,value)=>({...all,[value]:(all[value]??0)+1}),{});return <GovernedResourceChartCard key={String(title)} title={String(title)} description={copy.analytics.description} exportConfig={{type:'bar',nameKey:'label',series:[{key:'count',label:copy.analytics.series,color:'#0284c7'}],data:Object.entries(counts).map(([label,count])=>({label,count}))}}><ResponsiveContainer width="100%" height="100%"><BarChart data={Object.entries(counts).map(([label,count])=>({label,count}))} margin={{top:24,right:16,left:0,bottom:24}}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="label" interval={0}/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" name={copy.analytics.series} fill="#0284c7"><LabelList dataKey="count" position="top"/></Bar></BarChart></ResponsiveContainer></GovernedResourceChartCard>;})}</P6ChartGrid>}
  </P6PageShell>;
 }

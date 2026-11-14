@@ -1,4 +1,5 @@
 import type {BusinessTone} from '../business/semantics.ts';
+import {normalizeSearch} from '../p6-ui/search.ts';
 /** Display the stored unit, never infer days from a missing/unknown value. */
 export function resourceAbsenceUnit(value:unknown,compact=false){
  const units:Readonly<Record<string,readonly [string,string]>>={hour:['Heures','h'],day:['Jours','j'],half_day:['Demi-journées','demi-j']};
@@ -29,5 +30,20 @@ export function resourceEligibleAbsenceBalances<T extends {id:string}>(rows:read
   return employee_id===scope.employee&&absence_type_id===scope.kind&&
    typeof period_start==='string'&&typeof period_end==='string'&&period_start<=scope.from&&period_end>=scope.to;
  });
+}
+
+type BalanceScope={resource:string;from:string;to:string;search:string};
+const validCalendarDay=(value:unknown):value is string=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+
+export function resourceAbsenceBalanceScope<T extends Record<string,unknown>>(rows:readonly T[],scope:BalanceScope,searchFields:(row:T)=>readonly unknown[]) {
+ const {resource,from,to,search}=scope;
+ if((from&&!validCalendarDay(from))||(to&&!validCalendarDay(to))||(from&&to&&from>to))return {state:'invalid-period' as const,rows:[]};
+ const query=normalizeSearch(search);
+ const matching=rows.filter(row=>{
+  if(resource!=='all'&&row.employee_id!==resource)return false;
+  if((from||to)&&(!validCalendarDay(row.period_start)||!validCalendarDay(row.period_end)||row.period_start>row.period_end||from&&row.period_end<from||to&&row.period_start>to))return false;
+  return !query||normalizeSearch(searchFields(row).filter(value=>typeof value==='string').join(' ')).includes(query);
+ });
+ return {state:'ready' as const,rows:matching};
 }
 

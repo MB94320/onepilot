@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {resourceEligibleAbsenceBalances,resourceAbsenceUnit,resourceAbsenceStatusTone} from '../../src/lib/hr/resourceAbsencePresentation.ts';
+import {resourceEligibleAbsenceBalances,resourceAbsenceUnit,resourceAbsenceStatusTone,resourceAbsenceBalanceScope} from '../../src/lib/hr/resourceAbsencePresentation.ts';
 test('absence unit preserves hours/half-days/days and never guesses a day for unknown data',()=>{
  assert.equal(resourceAbsenceUnit('half_day'),'Demi-journées');assert.equal(resourceAbsenceUnit('hour',true),'h');assert.equal(resourceAbsenceUnit('day',true),'j');
  for(const value of [null,undefined,'',0,'unknown'])assert.equal(resourceAbsenceUnit(value,true),'Unité non renseignée');
@@ -24,4 +24,23 @@ test('un solde d’absence couvre toute la période et appartient au bon type et
  assert.deepEqual(resourceEligibleAbsenceBalances(rows,{...scope,to:'2027-01-01'}),[]);
  assert.deepEqual(resourceEligibleAbsenceBalances(rows,{...scope,from:''}),[]);
  assert.deepEqual(resourceEligibleAbsenceBalances(rows,{...scope,from:'2027-01-01'}),[]);
+});
+
+test('balance scope matches names, employee numbers and types on inclusive periods without changing measured zero',()=>{
+ const balance={id:'overlap',employee_id:'emp',period_start:'2026-01-01',period_end:'2026-03-31',name:'Élodie Martin',number:'M-007',type:'Congés payés',opening_balance:0};
+ const rows=[
+  balance,{...balance,id:'foreign',employee_id:'other'},
+  {...balance,id:'unknown-period',period_end:null},{...balance,id:'invalid-period',period_end:'2026-02-30'},
+  {...balance,id:'wrong-period',period_start:'2025-01-01',period_end:'2025-12-31'},
+ ];
+ const scope={resource:'emp',from:'2026-03-31',to:'2026-04-15',search:''};
+ const fields=(row:typeof rows[number])=>[row.name,row.number,row.type];
+ for(const search of ['','elodie','M-007','conges payes']){
+  assert.deepEqual(resourceAbsenceBalanceScope(rows,{...scope,search},fields),{state:'ready',rows:[balance]});
+ }
+ assert.deepEqual(resourceAbsenceBalanceScope(rows,{...scope,search:'unknown'},fields),{state:'ready',rows:[]});
+ assert.deepEqual(resourceAbsenceBalanceScope(rows,{resource:'all',from:'',to:'',search:''},fields),{state:'ready',rows});
+ for(const from of ['2026-04-16','2026-02-30','31/03/2026']){
+  assert.deepEqual(resourceAbsenceBalanceScope(rows,{...scope,from},fields),{state:'invalid-period',rows:[]});
+ }
 });

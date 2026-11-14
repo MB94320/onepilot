@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+import {p6ExportDisplayValue} from '../../src/lib/p6-ui/exportDisplay.ts';
 import {
   getHrAbsenceCopy,
   hrAbsenceDecisionError,
@@ -84,4 +85,35 @@ test('an exact absence detail survives F5 in consultation and preserves register
   assert.match(page,/onReset=\{\(\)=>setWorkspace\(filterDefaults\)\}/);
   assert.match(form,/const readonly=consultation\|\|!cap.canWrite/);
   assert.equal(getHrAbsenceCopy('EN').requestSelection.unavailable,'Absence request unavailable');
+});
+
+test('mounted balance view shares a bilingual scope between KPI, canonical table, copy and export',()=>{
+  const route=readFileSync(new URL('../../src/app/[orgId]/(protected)/rh/absences/page.tsx',import.meta.url),'utf8');
+  const page=readFileSync(new URL('../../src/components/hr/HrAbsencesPage.tsx',import.meta.url),'utf8');
+  assert.match(route,/export \{default\} from '@\/components\/hr\/HrAbsencesPage'/);
+  const fr=getHrAbsenceCopy('FR'),en=getHrAbsenceCopy('EN');
+  assert.deepEqual(Object.keys(fr.balanceScope),Object.keys(en.balanceScope));
+  assert.equal(fr.balanceScope.search,'Rechercher un solde');
+  assert.equal(en.balanceScope.invalidPeriod,'Invalid balance period');
+  assert.match(en.help.steps[4][1],/export use the filtered rows/);
+  assert.equal(p6ExportDisplayValue('2026-03-31',{kind:'date'},'fr'),'31/03/2026');
+  assert.equal(p6ExportDisplayValue('2026-03-31',{kind:'date'},'en'),'2026/03/31');
+  assert.equal(p6ExportDisplayValue(0,{kind:'number'},'en'),0);
+  assert.match(page,/value=\{balanceScope.rows.length\}/);
+  assert.match(page,/totalCount=\{data.balances.length\}/);
+  assert.match(page,/invalid-period'[\s\S]*P6CoverageNotice[\s\S]*rows=\{balanceScope.rows\} canCopy=\{cap.canExport\} canExport=\{cap.canExport\}/);
+  assert.match(page,/searchControl=\{\{value:workspace.absence_balance_search,onChange:setBalanceSearch,rowsAlreadyFiltered:true\}\}/);
+});
+
+test('reported balances keep their own search after reload and leave the request status and query intact',()=>{
+  const defaults={absence_view:'requests',absence_search:'',absence_status:'all',absence_balance_search:'',resource:'all',absence_from:'',absence_to:''};
+  const register=new URLSearchParams('absence_view=approvals&absence_search=Test&absence_status=submitted&resource=resource-a');
+  const balances=mergeWorkspaceQuery(register,defaults,{absence_view:'balances',absence_balance_search:'Élodie',absence_from:'2026-03-01'});
+  const reloaded=readWorkspaceQuery(new URLSearchParams(balances),defaults);
+  assert.equal(reloaded.absence_view,'balances');
+  assert.equal(reloaded.absence_balance_search,'Élodie');
+  assert.equal(reloaded.resource,'resource-a');
+  assert.equal(reloaded.absence_from,'2026-03-01');
+  const reset=mergeWorkspaceQuery(new URLSearchParams(balances),defaults,{absence_balance_search:'',resource:'all',absence_from:'',absence_to:''});
+  assert.deepEqual(readWorkspaceQuery(new URLSearchParams(reset),defaults),{...defaults,absence_view:'balances',absence_search:'Test',absence_status:'submitted'});
 });
