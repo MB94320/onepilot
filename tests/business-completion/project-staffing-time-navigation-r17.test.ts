@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {readProjectDetailContext} from '../../src/lib/projects/projectDetailNavigation.ts';
 import {projectStaffingSelectedAssignment,projectStaffingTimeHref,projectStaffingTimeOriginKey,staffingAssignmentTimeHref,staffingTimeContext} from '../../src/lib/hr/staffingRecordNavigation.ts';
 
 const source=readFileSync(new URL('../../src/components/projects/ProjectStaffingPanel.tsx',import.meta.url),'utf8');
@@ -44,6 +45,7 @@ test('Project 360 restores the same visible staffing assignment and source filte
  assert.equal(context?.returnModule,'projects');
  const back=new URL(context!.returnHref,'http://localhost');
  assert.equal(back.pathname,`/${org}/projects/${assignment.project_id}`);
+ assert.equal(readProjectDetailContext(back.searchParams).view,'team');
  assert.deepEqual(Object.fromEntries(back.searchParams),{view:'team',q:'Atlas',scopeStatus:'active',scopeFrom:'2026-11-01',projectStaffingAssignment:assignment.id});
  assert.equal(projectStaffingSelectedAssignment([assignment],back.searchParams),assignment);
  assert.equal(projectStaffingSelectedAssignment([],back.searchParams),null);
@@ -53,6 +55,14 @@ test('Project 360 restores the same visible staffing assignment and source filte
  assert.match(source,/assignmentsReady\?projectStaffingSelectedAssignment\(data\?\.assignments\?\?\[\],search\)/);
  assert.match(source,/requestedAssignment&&assignmentsReady&&!selectedAssignment/);
  assert.match(source,/onView=\{\(\)=>selectAssignment\(r\.id\)\}/);
+});
+
+test('the Project detail route mounts the canonical assignment panel in the team view',()=>{
+ const route=readFileSync(new URL('../../src/app/[orgId]/(protected)/projects/[id]/page.tsx',import.meta.url),'utf8');
+ const detail=readFileSync(new URL('../../src/components/projects/ProjectDetailPage.tsx',import.meta.url),'utf8');
+ assert.match(route,/<ProjectDetailPage params=\{params\} \{\.\.\.capabilities\}/);
+ assert.match(detail,/const context=readProjectDetailContext\(searchParams,initialTab\),tab:TabKey=context\.view/);
+ assert.match(detail,/\{tab === "team" && \(\s*<div[^>]*>\s*<ProjectStaffingPanel orgId=\{orgId\} projectId=\{id\}/);
 });
 
 test('Project origin rejects malformed, conflicting and changed references while plain Time links keep the RH return',()=>{
