@@ -104,7 +104,12 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
     return {allowed, authorize: () => authorize('export'), copy: {allowed: canCopy, authorize: () => authorize('read')}};
   };
   const number = (value: number | null) => formatP6Number(value, {locale, fallback: copy.notAvailable});
-  const money = (value: number | null) => formatP6Currency(value, {locale, precision: 2, fallback: copy.notAvailable});
+  const currencyMoney = (value: number | null, currency: string | null) => currency
+    ? formatP6Currency(value, {locale, precision: 2, currency, fallback: copy.notAvailable})
+    : copy.notAvailable;
+  const money = (value: number | null) => currencyMoney(value, 'EUR');
+  const financeMoney = (value: number | null) => currencyMoney(value, summary.currency);
+  const financeChartValue = (value: unknown) => financeMoney(typeof value === 'number' && Number.isFinite(value) ? value : null);
   const percent = (value: number | null) => formatP6Percent(value, {locale, precision: 1, fallback: copy.notAvailable});
   const date = (value: string | null) => formatP6Date(value, {locale, fallback: copy.notAvailable});
   const selected = summary.selected;
@@ -122,6 +127,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
   const projectData = summary.statuses.map(({key, count}) => ({status: copy.statuses[key], count}));
   const financeData = summary.months.map(({key, production, costs}) => ({month: formatP6Month(key + '-01', {locale}), production, costs}));
   const financeSeries = [{key: 'production', label: copy.production, color: '#4f46e5'}, {key: 'costs', label: copy.cost, color: '#0d9488'}];
+  const financeExportSeries = financeSeries.map(series => ({...series, label: summary.currency ? `${series.label} (${summary.currency})` : series.label}));
   const yearLabel = scope.year ?? copy.allYears;
   const projectLabel = selected ? selected.code + ' · ' + selected.name : summary.validScope ? copy.allProjects : copy.notAvailable;
   const root = '/' + encodeURIComponent(orgId);
@@ -173,9 +179,9 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
       primaryAction={financeHref ? <Link href={financeHref} className={goldenPrimaryButtonClassName}>{copy.finance}</Link> : undefined}/>,
     kpis: <P6KpiGrid>
       <P6KpiCard icon={FolderKanban} label={copy.portfolio} value={number(summary.portfolio)} description={copy.portfolioDetail}/>
-      <P6KpiCard icon={Activity} label={copy.production} value={money(summary.production)} description={copy.productionDetail} accent="indigo"/>
-      <P6KpiCard icon={CircleDollarSign} label={copy.cost} value={money(summary.cost)} description={copy.costDetail} accent="sky"/>
-      <P6KpiCard icon={TrendingUp} label={copy.margin} value={money(summary.margin)} description={copy.marginDetail}
+      <P6KpiCard icon={Activity} label={copy.production} value={financeMoney(summary.production)} description={copy.productionDetail} accent="indigo"/>
+      <P6KpiCard icon={CircleDollarSign} label={copy.cost} value={financeMoney(summary.cost)} description={copy.costDetail} accent="sky"/>
+      <P6KpiCard icon={TrendingUp} label={copy.margin} value={financeMoney(summary.margin)} description={copy.marginDetail}
         tone={summary.margin === null ? 'neutral' : summary.margin < 0 ? 'warning' : 'success'}/>
     </P6KpiGrid>,
     scope: <P6Accordion title={copy.scope + ' · ' + projectLabel + ' · ' + yearLabel}>
@@ -243,10 +249,10 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
         </P6ChartCard>
       </P6ExportPolicyProvider>
       <P6ExportPolicyProvider value={policy(['projects', 'finance'])}>
-        <P6ChartCard title={copy.financeChart} description={copy.financeChartDetail} canCopy={canCopy} canExport={canExport}
-          exportConfig={{type: 'line', data: financeData, nameKey: 'month', unit: '€', columnLabels: {month: copy.month}, series: financeSeries}}>
+        <P6ChartCard title={copy.financeChart} description={summary.currency?copy.financeChartDetailForCurrency(summary.currency):copy.financeChartDetail} canCopy={canCopy} canExport={canExport}
+          exportConfig={{type: 'line', data: financeData, nameKey: 'month', unit: summary.currency??undefined, columnLabels: {month: copy.month}, series: financeExportSeries}}>
           <PilotageMeasuredPlot><LineChart data={financeData} accessibilityLayer>
-            <CartesianGrid vertical={false} stroke="var(--p6-table-border)"/><P6ChartXAxis dataKey="month"/><P6ChartYAxis width={90}/><P6ChartTooltip/><Legend/>
+            <CartesianGrid vertical={false} stroke="var(--p6-table-border)"/><P6ChartXAxis dataKey="month"/><P6ChartYAxis width={90} tickFormatter={financeChartValue}/><P6ChartTooltip formatter={(value,name)=>[financeChartValue(value),name]}/><Legend/>
             {financeSeries.map(series => <Line key={series.key} dataKey={series.key} name={series.label} stroke={series.color} strokeWidth={2} dot={{r:3}} {...p6ChartMotion}/>)}
           </LineChart></PilotageMeasuredPlot>
         </P6ChartCard>

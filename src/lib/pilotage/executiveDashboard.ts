@@ -1,5 +1,6 @@
 import {financeReceivable, financeReceivableAlertMatches, summarizeFinancePeriods, type FinancePeriod} from '../business/financePeriods.ts';
 import {dateDay} from '../business/calendar.ts';
+import {financeCollectionCurrencyCode, financeCollectionCurrencyCoverage} from '../finance/collectionCurrencyCoverage.ts';
 import {readPilotageProjectScope} from './projectScope.ts';
 
 export type ExecutiveProject = {
@@ -74,7 +75,7 @@ export function executiveDashboard(
     statusCounts.set(status, (statusCounts.get(status) ?? 0) + 1);
   }
   const portfolio = validScope && projects.state === 'complete' ? visible.length : null;
-  const comparable = new Map(visible.map(project => [project.id, project.currency?.trim().toUpperCase()]));
+  const comparable = new Map(visible.map(project => [project.id, financeCollectionCurrencyCode(project.currency)]));
   const periodRows = validScope && periods.state === 'complete' && projects.state === 'complete'
     ? periods.rows.filter(period => {
       if (scope.projectId && period.project_id !== scope.projectId) return false;
@@ -87,7 +88,9 @@ export function executiveDashboard(
       }
     })
     : [];
-  const currencyGap = periodRows.some(period => comparable.get(period.project_id) !== 'EUR');
+  const currencyCoverage = financeCollectionCurrencyCoverage(periodRows.map(period => comparable.get(period.project_id)));
+  const currencyGap = periodRows.length > 0 && currencyCoverage.state !== 'single';
+  const currency = currencyCoverage.state === 'single' ? currencyCoverage.currency : null;
   const finance = summarizeFinancePeriods(currencyGap ? [] : periodRows, today);
   const periodsByProject = new Map<string, ExecutivePeriod[]>();
   for (const row of periodRows) {
@@ -97,7 +100,8 @@ export function executiveDashboard(
   }
   const projectFinance = visible.map(project => {
     const rows = periodsByProject.get(project.id) ?? [];
-    const comparableCurrency = comparable.get(project.id) === 'EUR';
+    const projectCurrency = comparable.get(project.id) ?? null;
+    const comparableCurrency = projectCurrency !== null;
     const totals = summarizeFinancePeriods(comparableCurrency ? rows : [], today);
     const receivables = comparableCurrency ? rows.map(financeReceivable) : [];
     const overdueRows = receivables.filter(row => financeReceivableAlertMatches(row, 'overdue', today));
@@ -107,7 +111,7 @@ export function executiveDashboard(
     const receivableState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
       : !comparableCurrency || receivables.some(row => row.outstanding === null) ? 'partial' : 'complete';
     return {
-      ...project, currency: comparable.get(project.id) ?? null, periodCount: rows.length,
+      ...project, currency: projectCurrency, periodCount: rows.length,
       production: totals.totals.production, cost: totals.totals.costs, margin: totals.margin, marginState, receivableState,
       overdue: receivableState === 'complete' ? totals.totals.overdue : null,
       undated: receivableState === 'complete' ? totals.totals.undated : null,
@@ -117,7 +121,7 @@ export function executiveDashboard(
     };
   });
   return {
-    validScope, selected, visible, portfolio, currencyGap,
+    validScope, selected, visible, portfolio, currency, currencyGap,
     production: finance.totals.production, cost: finance.totals.costs, margin: finance.margin,
     months: finance.months.map(({key, production, costs}) => ({key, production, costs})),
     statuses: [...statusCounts].map(([key, count]) => ({key, count})),

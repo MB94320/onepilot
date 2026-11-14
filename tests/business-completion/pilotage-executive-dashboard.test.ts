@@ -49,7 +49,7 @@ test('invalid or inaccessible scopes cannot fall back to the tenant portfolio', 
   }
 });
 
-test('portfolio uses current statuses; incomplete, non-EUR and unknown measures cannot become zeros', () => {
+test('portfolio uses current statuses; incomplete, mixed-currency and unknown measures cannot become zeros', () => {
   const scope = readExecutiveScope({});
   const current = executiveDashboard(complete(projects), complete(periods), scope);
   assert.equal(current.portfolio, 2);
@@ -65,8 +65,24 @@ test('portfolio uses current statuses; incomplete, non-EUR and unknown measures 
   assert.equal(missingCost.missingAmounts, true);
   const multiCurrency = executiveDashboard(complete([projects[0], {...projects[1], currency: 'USD'}]), complete(periods), scope);
   assert.equal(multiCurrency.currencyGap, true);
+  assert.equal(multiCurrency.currency, null);
   assert.equal(multiCurrency.production, null);
   assert.deepEqual(multiCurrency.months, []);
+  const unknownCurrency = executiveDashboard(complete([{...projects[0], currency: null}]), complete([atlasPeriod]), scope);
+  assert.equal(unknownCurrency.currencyGap, true);
+  assert.equal(unknownCurrency.production, null);
+});
+
+test('one attested project currency propagates from Finance periods to executive amounts and project decisions', () => {
+  const scope = readExecutiveScope({pilotage_project:atlas,pilotage_year:'2026'});
+  const usd = executiveDashboard(complete([{...projects[0], currency:' usd '}]), complete([{
+    ...atlasPeriod, outstanding_amount:26_000, invoice_due_date:'2026-01-31',
+  }]), scope, '2026-12-01');
+  assert.equal(usd.currencyGap,false);
+  assert.equal(usd.currency,'USD');
+  assert.deepEqual([usd.production,usd.cost,usd.margin],[124_000,98_000,26_000]);
+  assert.deepEqual(usd.months,[{key:'2026-03',production:124_000,costs:98_000}]);
+  assert.deepEqual(usd.projectFinance.map(row=>[row.id,row.currency,row.margin,row.overdue]),[[atlas,'USD',26_000,26_000]]);
 });
 
 test('Executive route authorizes the tenant and each source before reading scoped projections', () => {
@@ -102,6 +118,11 @@ test('Executive Golden composition and source-specific copy/export guards are wi
   assert.match(ui, /modules.every\(module => allowed.includes\(module\)\)/);
   assert.match(ui, /policy\(\['projects', 'finance'\]\)/);
   assert.match(ui, /executiveScopeHref\(orgId, scope, 'finance'\)/);
+  assert.match(ui, /const financeMoney = \(value: number \| null\) => currencyMoney\(value, summary\.currency\)/);
+  assert.match(ui, /financeChartDetailForCurrency\(summary\.currency\)/);
+  assert.match(ui, /unit: summary\.currency\?\?undefined/);
+  assert.match(ui, /series: financeExportSeries/);
+  assert.match(ui, /<P6ChartTooltip formatter=\{\(value,name\)=>\[financeChartValue\(value\),name\]\}/);
   assert.match(reports, /<P6ViewSwitcher value=\{view\} onChange=\{setView\}/);
   assert.match(reports, /setWorkspace\(\{pilotage_layout\}\)/);
 });
@@ -451,6 +472,9 @@ test('decisions and reconciliation render the active finance links with source c
   assert.match(ui, /canReadFinance && financialGroups\.map/);
   assert.match(ui, /pilotageProjectDetailHref\(orgId, row\.id\)/);
   assert.match(ui, /executiveScopeHref\(orgId, projectScope\(row\.id\), 'finance'\)/);
+  assert.match(ui, /money\(row\.margin,row\.currency\)/);
+  assert.match(ui, /financeMeasurement\(row\.production, row\.marginState,row\.currency\)/);
+  assert.match(ui, /summary\.currencyGap \|\| decisions\.partial\.some\(row => row\.currency === null\)/);
   assert.match(finance, /readFinanceReceivableAlert\(workspace\.finance_alert\)/);
   assert.deepEqual(Object.keys(getPilotageDecisionCopy('EN')),Object.keys(getPilotageDecisionCopy('FR')));
 });

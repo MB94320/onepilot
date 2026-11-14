@@ -24,7 +24,7 @@ const fr = {
   undated: 'Créances sans échéance', undatedImpact: 'Le retard ne peut pas être établi sans échéance exploitable.',
   undatedAction: 'Vérifiez l’échéance et la référence de facture dans Recouvrement.',
   blockedImpact: 'Le blocage ou la suspension appelle une revue de projet.',
-  currencyCaveat: 'Les mesures en EUR excluent les projets de devise inconnue ou différente. Les lignes concernées sont signalées.',
+  currencyCaveat: 'Le total portefeuille exclut les devises inconnues ou mélangées. Chaque ligne projet mesurable reste affichée dans sa devise attestée.',
 };
 
 const en: typeof fr = {
@@ -53,7 +53,7 @@ const en: typeof fr = {
   undated: 'Receivables without a due date', undatedImpact: 'An overdue balance cannot be confirmed without a valid due date.',
   undatedAction: 'Check the due date and invoice reference in Collections.',
   blockedImpact: 'A blocker or hold calls for a project review.',
-  currencyCaveat: 'EUR measures exclude projects with an unknown or different currency. The affected rows are flagged.',
+  currencyCaveat: 'Portfolio totals exclude unknown or mixed currencies. Each measurable project row remains displayed in its attested currency.',
 };
 
 export const getPilotageDecisionCopy = (language: string) => language === 'EN' ? en : fr;

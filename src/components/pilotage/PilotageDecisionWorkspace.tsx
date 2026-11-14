@@ -28,7 +28,9 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   const shared = getPilotageExecutiveCopy(language);
   const locale = language === 'EN' ? 'en' : 'fr';
   const number = (value: number | null) => formatP6Number(value, {locale});
-  const money = (value: number | null) => formatP6Currency(value, {locale, precision: 2, fallback: shared.notAvailable});
+  const money = (value: number | null, currency: string | null) => currency
+    ? formatP6Currency(value, {locale, precision: 2, currency, fallback: shared.notAvailable})
+    : shared.notAvailable;
   const date = (value: string | null) => formatP6Date(value, {locale, fallback: shared.notAvailable});
   const decisions = executiveFinancialDecisions(summary.projectFinance);
   const coverage = pilotageDecisionCoverage(summary.projectFinance);
@@ -43,15 +45,15 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   };
   const financialGroups = [
     {key:'margin', title:copy.deficit, impact:copy.deficitImpact, recommendation:copy.deficitAction, rows:decisions.margin,
-      measure:(row:FinanceRow) => money(row.margin), href:(id:string) => executiveMarginSourceHref(orgId, projectScope(id)), link:copy.marginSource},
+      measure:(row:FinanceRow) => money(row.margin,row.currency), href:(id:string) => executiveMarginSourceHref(orgId, projectScope(id)), link:copy.marginSource},
     {key:'overdue', title:copy.overdue, impact:copy.overdueImpact, recommendation:copy.overdueAction, rows:decisions.overdue,
-      measure:(row:FinanceRow) => [money(row.overdue), row.earliestDueDate && date(row.earliestDueDate)].filter(Boolean).join(' · '),
+      measure:(row:FinanceRow) => [money(row.overdue,row.currency), row.earliestDueDate && date(row.earliestDueDate)].filter(Boolean).join(' · '),
       href:(id:string) => executiveCollectionsHref(orgId, projectScope(id), 'overdue'), link:copy.collections},
     {key:'undated', title:copy.undated, impact:copy.undatedImpact, recommendation:copy.undatedAction, rows:decisions.undated,
-      measure:(row:FinanceRow) => money(row.undated), href:(id:string) => executiveCollectionsHref(orgId, projectScope(id), 'undated'), link:copy.collections},
+      measure:(row:FinanceRow) => money(row.undated,row.currency), href:(id:string) => executiveCollectionsHref(orgId, projectScope(id), 'undated'), link:copy.collections},
   ];
-  const financeMeasurement = (value: number | null, state: FinanceRow['marginState']) =>
-    value !== null ? money(value) : state === 'empty' ? copy.noPeriod : state === 'partial' ? copy.partial : copy.noFinance;
+  const financeMeasurement = (value: number | null, state: FinanceRow['marginState'], currency:string|null) =>
+    value !== null ? money(value,currency) : state === 'empty' ? copy.noPeriod : state === 'partial' ? copy.partial : copy.noFinance;
   const displayStatus = (row: FinanceRow) => shared.statuses[executiveProjectStatus(row.status)];
   const columns: GoldenColumn<FinanceRow>[] = [
     {key:'name', label:shared.project, value:projectName, render:row => <div>{projectLink(row)}
@@ -60,11 +62,11 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
     {key:'currency', label:copy.currency, value:row => row.currency, displayValue:row => row.currency ?? copy.unknownCurrency},
     {key:'periodCount', label:copy.periodCount, value:row => financeState === 'complete' ? row.periodCount : null,
       displayValue:row => financeState === 'complete' ? number(row.periodCount) : copy.noFinance},
-    {key:'production', label:shared.production, value:row => row.production, displayValue:row => financeMeasurement(row.production, row.marginState)},
-    {key:'cost', label:shared.cost, value:row => row.cost, displayValue:row => financeMeasurement(row.cost, row.marginState)},
-    {key:'margin', label:shared.margin, value:row => row.margin, displayValue:row => financeMeasurement(row.margin, row.marginState)},
-    {key:'overdue', label:copy.overdue, value:row => row.overdue, displayValue:row => financeMeasurement(row.overdue, row.receivableState)},
-    {key:'undated', label:copy.undated, value:row => row.undated, displayValue:row => financeMeasurement(row.undated, row.receivableState)},
+    {key:'production', label:shared.production, value:row => row.production, displayValue:row => financeMeasurement(row.production, row.marginState,row.currency)},
+    {key:'cost', label:shared.cost, value:row => row.cost, displayValue:row => financeMeasurement(row.cost, row.marginState,row.currency)},
+    {key:'margin', label:shared.margin, value:row => row.margin, displayValue:row => financeMeasurement(row.margin, row.marginState,row.currency)},
+    {key:'overdue', label:copy.overdue, value:row => row.overdue, displayValue:row => financeMeasurement(row.overdue, row.receivableState,row.currency)},
+    {key:'undated', label:copy.undated, value:row => row.undated, displayValue:row => financeMeasurement(row.undated, row.receivableState,row.currency)},
     {key:'financeSource', label:copy.financeSource, value:row => row.periodCount > 0 ? copy.finance : copy.noPeriod,
       render:row => <Link href={executiveScopeHref(orgId, projectScope(row.id), 'finance')}
         aria-label={copy.finance + ' · ' + projectName(row)} className={goldenSecondaryButtonClassName}>{copy.finance}</Link>},
@@ -95,7 +97,7 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
         <P6DataTable label={copy.reconciliation} rows={summary.projectFinance} columns={columns}
           canCopy={exportPolicy.copy?.allowed === true} canExport={exportPolicy.allowed}
           emptyTitle={shared.noRows} minWidthClassName="min-w-[920px]"
-          legend={summary.currencyGap || decisions.partial.some(row => row.currency !== 'EUR') ? copy.currencyCaveat : undefined}
+          legend={summary.currencyGap || decisions.partial.some(row => row.currency === null) ? copy.currencyCaveat : undefined}
           exportConfig={{fileName:'p6one-pilotage-reconciliation', sheetName:copy.reconciliation,
             columns:columns.filter(column => column.key !== 'financeSource').map(column => ({
               key:column.key, label:column.label, value:column.displayValue ?? column.value,
