@@ -1,0 +1,34 @@
+diff --git a/tests/business-completion/finance-invoice-payment-integrity-v1.test.ts b/tests/business-completion/finance-invoice-payment-integrity-v1.test.ts
+index 6789723..9e91d54 100644
+--- a/tests/business-completion/finance-invoice-payment-integrity-v1.test.ts
++++ b/tests/business-completion/finance-invoice-payment-integrity-v1.test.ts
+@@ -34,8 +34,9 @@ test('the active save blocks payment integrity gaps before authority and client
+  const validation=page.indexOf('const paymentIntegrityError=financeInvoicePaymentIntegrityError');
+  assert.ok(validation>page.indexOf('async function saveFinance'));
+  assert.ok(validation<page.indexOf('setSaving(true)',validation));
+- assert.ok(validation<page.indexOf('readFinanceWrite(organizationId)',validation));
+- assert.ok(validation<page.indexOf('table.update(values)',validation));
++ assert.ok(validation<page.indexOf('requestFinancePeriodCommand(orgId',validation));
++ const save=page.slice(page.indexOf('async function saveFinance'),page.indexOf('async function saveExpense'));
++ assert.doesNotMatch(save,/\.from\("project_financial_periods"\)|table\.update|table\.insert/);
+  const fr=getFinanceCollectionsCopy('FR').errors.paymentIntegrity;
+  const en=getFinanceCollectionsCopy('EN').errors.paymentIntegrity;
+  assert.match(fr.payment_invoice_reference,/référence de la facture/);
+diff --git a/tests/business-completion/finance-period-missing-measure-integrity-v1.test.ts b/tests/business-completion/finance-period-missing-measure-integrity-v1.test.ts
+index cefbbdb..cf3dc87 100644
+--- a/tests/business-completion/finance-period-missing-measure-integrity-v1.test.ts
++++ b/tests/business-completion/finance-period-missing-measure-integrity-v1.test.ts
+@@ -28,10 +28,12 @@ test('an unrelated period edit omits missing measures instead of manufacturing z
+ 
+ test('the active Finance editor uses the absence-preserving draft and update patch',()=>{
+  const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
++ const server=readFileSync('src/lib/finance/periodCommandServer.ts','utf8');
+  assert.match(page,/const amountDraft=\(value:unknown\)=>financeMeasuredDraftValue\(row\?value:value\?\?0\)/);
+  assert.match(page,/actual_cost: amountDraft\(row\?\.actual_cost\)/);
+  assert.match(page,/financeMeasuredDraftPatch\(financeForm,original\?\.amounts\)/);
+- assert.match(page,/!original&&measuredAmounts\.production_amount!==undefined\?\{earned_value:measuredAmounts\.production_amount\}:\{\}/);
++ assert.match(server,/typeof command\.values\.production_amount==='number'\?\{earned_value:command\.values\.production_amount\}:\{\}/);
++ assert.doesNotMatch(page,/earned_value:/);
+  assert.doesNotMatch(page,/actual_cost: num\(financeForm\.actual_cost\)/);
+ });
+ 
