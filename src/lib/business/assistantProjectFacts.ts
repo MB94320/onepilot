@@ -3,6 +3,12 @@ const record=(value:unknown):DataRecord|null=>value!==null&&typeof value==='obje
 const nonempty=(value:unknown):value is string=>typeof value==='string'&&value.trim().length>0;
 const count=(value:unknown)=>Array.isArray(value)&&value.every(row=>nonempty(record(row)?.id))?value.length:null;
 
+const projectIdPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+export function assistantProjectId(value:string) {
+ return projectIdPattern.test(value)?value.toLowerCase():null;
+}
+
 export function assistantProjectReference(value:string|null) {
  const reference=value?.trim();
  return reference&&/^[0-9a-z][0-9a-z._-]{0,79}$/i.test(reference)?reference:null;

@@ -1,7 +1,10 @@
 import {assistantWorkspaceDefaults} from './assistantTopics.ts';
+import {assistantProjectId} from './assistantProjectFacts.ts';
+import {projectDetailViews,type ProjectDetailView} from '../projects/projectDetailNavigation.ts';
 
 export const pulseWorkspaceDefaults = {
   ...assistantWorkspaceDefaults, assistant_review: '', assistant_document_search: '', assistant_project_read: '',
+  assistant_project_origin: '', assistant_project_view: '',
 };
 
 export function ambiguousPulseParameters(search: Pick<URLSearchParams, 'getAll'>) {
@@ -32,13 +35,25 @@ export function pulseProjectReadFailure(status: number) {
     : 'PROJECT_SOURCES_UNAVAILABLE';
 }
 
-const pulseProjectId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+export function pulseProjectLaunchHref(orgId:string,projectId:string,view:ProjectDetailView) {
+ const id=assistantProjectId(projectId);
+ if(!orgId||!id||!projectDetailViews.includes(view))return null;
+ const query=new URLSearchParams({assistant_domain:'project',assistant_intent:'project-summary',assistant_project:id,
+  assistant_project_read:'open',assistant_project_origin:id,assistant_project_view:view});
+ return '/'+encodeURIComponent(orgId)+'/documents/automatisations?'+query.toString();
+}
+
+export function pulseProjectReturnHref(orgId:string,projectId:string,origin:string,view:string) {
+ const id=assistantProjectId(projectId);
+ if(!orgId||!id||assistantProjectId(origin)!==id||!projectDetailViews.includes(view as ProjectDetailView))return null;
+ return '/'+encodeURIComponent(orgId)+'/projects/'+id+'?'+new URLSearchParams({view}).toString();
+}
 export type PulseProjectContextLink={id:'project'|'finance'|'quality';module:'projects'|'finance'|'quality';href:string};
 
 export function pulseProjectAnalysisSourceMatches(source:unknown,expected:{projectId:string;code:string}){
- if(!source||typeof source!=='object'||Array.isArray(source)||!pulseProjectId.test(expected.projectId))return false;
+ if(!source||typeof source!=='object'||Array.isArray(source)||!assistantProjectId(expected.projectId))return false;
  const value=source as Record<string,unknown>;
- return typeof value.projectId==='string'&&pulseProjectId.test(value.projectId)&&
+ return typeof value.projectId==='string'&&assistantProjectId(value.projectId)&&
   value.projectId.toLowerCase()===expected.projectId.toLowerCase()&&value.code===expected.code&&
   (value.coverage==='dossier'||value.coverage==='directory');
 }
@@ -46,8 +61,9 @@ export function pulseProjectAnalysisSourceMatches(source:unknown,expected:{proje
 /** Build only local routes backed by the resolved project UUID and current entitlements. */
 export function pulseProjectContextLinks(orgId:string,projectId:string,allowedModules:readonly string[]):PulseProjectContextLink[]{
  const organization=orgId.trim();
- if(!organization||!pulseProjectId.test(projectId))return [];
- const project=projectId.toLowerCase(),base='/'+encodeURIComponent(organization);
+ const project=assistantProjectId(projectId);
+ if(!organization||!project)return [];
+ const base='/'+encodeURIComponent(organization);
  const links:PulseProjectContextLink[]=[];
  if(allowedModules.includes('projects'))links.push({id:'project',module:'projects',href:`${base}/projects/${project}?view=finance`});
  if(allowedModules.includes('finance')){

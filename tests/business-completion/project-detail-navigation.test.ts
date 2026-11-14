@@ -48,12 +48,11 @@ test('Project 360 assigns the active workflow and existing editors to Golden she
  assert.match(form, /canSave=\{canManage\}/);
 });
 
-test('the Project 360 assistant shortcut scopes a canonical project reference to its tenant and both modules', () => {
+test('the Project 360 assistant shortcut scopes the exact dossier to its tenant and both modules', () => {
  const page = readFileSync('src/components/projects/ProjectDetailPage.tsx', 'utf8');
- assert.match(page, /const assistantReference = active\?\.id === data\.organization\.id\s*&& allowedModules\.includes\("projects"\) && allowedModules\.includes\("documents"\)\s*&& typeof project\.code === "string" \? assistantProjectReference\(project\.code\) : null/);
- assert.match(page, /assistantReference && <Link className=\{goldenSecondaryButtonClassName\}/);
- assert.match(page, /\/documents\/automatisations\?assistant_domain=project&assistant_intent=project-summary&assistant_project=\$\{encodeURIComponent\(assistantReference\)\}/);
- assert.match(page, /<P6PulseIcon className="h-4 w-4" aria-hidden \/>\s*Préparer le résumé avec P6ONE Pulse/);
+ assert.match(page, /const assistantHref = active\?\.id === data\.organization\.id\s*&& allowedModules\.includes\("projects"\) && allowedModules\.includes\("documents"\)\s*\? pulseProjectLaunchHref\(orgId,id,tab\) : null/);
+ assert.match(page, /assistantHref && <Link className=\{goldenSecondaryButtonClassName\} href=\{assistantHref\} prefetch=\{false\}/);
+ assert.match(page, /<P6PulseIcon className="h-4 w-4" aria-hidden \/>\s*\{english\?'Prepare a summary with P6ONE Pulse':'Préparer le résumé avec P6ONE Pulse'\}/);
 });
 
 test('Project 360 opens the nonconformities register in the current project scope', () => {

@@ -87,7 +87,8 @@ test('authorized Project GET reports only whether the local engine is configured
  const route=readFileSync('src/app/api/organizations/[orgId]/documents/assistant-project/route.ts','utf8');
  const javascript=ts.transpileModule(route,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const project={id:'a1111111-1111-4111-8111-111111111111',code:'TEST-1',name:'Fixture',start_date:null,end_date:null};
- const query={select:()=>query,eq:()=>query,is:()=>query,maybeSingle:async()=>({data:project,error:null})};
+ const filters:[string,unknown][]=[];
+ const query={select:()=>query,eq:(key:string,value:unknown)=>{filters.push([key,value]);return query;},is:()=>query,maybeSingle:async()=>({data:project,error:null})};
  let userContext:{tenants:{id:string;slug:string}[];allowedModules:string[]}|null=null;
  let failure='QUALITY_PROJECT_PROJECTION_MISSING';
  let dbReads=0;
@@ -103,7 +104,7 @@ test('authorized Project GET reports only whether the local engine is configured
  const env={P6ONE_PULSE_LOCAL_ENABLED:'0',P6ONE_PULSE_LOCAL_MODEL:'fixture:local'};
  const exports={} as {GET:(request:Request,context:{params:Promise<{orgId:string}>})=>Promise<Response>};
  new Function('require','exports','process',javascript)((id:string)=>dependencies[id],exports,{env});
- const run=(orgId='tenant-a')=>exports.GET(new Request('http://localhost/documents/assistant-project?reference=TEST-1'),{params:Promise.resolve({orgId})});
+ const run=(orgId='tenant-a',reference='TEST-1')=>exports.GET(new Request('http://localhost/documents/assistant-project?reference='+reference),{params:Promise.resolve({orgId})});
  assert.equal((await run()).status,401);
  userContext={tenants:[{id:'id-a',slug:'tenant-a'}],allowedModules:['documents','projects']};
  assert.equal((await run('foreign')).status,403);
@@ -116,6 +117,9 @@ test('authorized Project GET reports only whether the local engine is configured
  const disabled=await run();
  assert.equal(disabled.headers.get('cache-control'),'private, no-store');
  assert.equal(disabled.headers.get('vary'),'Cookie');
+ assert.deepEqual(filters.slice(-2),[['organization_id','id-a'],['code','TEST-1']]);
+ assert.equal((await run('tenant-a',project.id.toUpperCase())).status,200);
+ assert.deepEqual(filters.slice(-2),[['organization_id','id-a'],['id',project.id]]);
  assert.deepEqual(await disabled.json(),{facts:projectFacts.assistantProjectDirectoryFacts(project,false),engineConfigured:false});
  env.P6ONE_PULSE_LOCAL_ENABLED='1';
  assert.deepEqual(await (await run()).json(),{facts:projectFacts.assistantProjectDirectoryFacts(project,false),engineConfigured:true});

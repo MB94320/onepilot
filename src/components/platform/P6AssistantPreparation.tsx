@@ -7,7 +7,7 @@ import {useMutation,useQuery} from "@tanstack/react-query";
 import {documentCataloguePath,documentStatusLabel,type DocumentReviewEntry} from "@/lib/business/documentReferences";
 import {documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
 import {assistantSelection} from "@/lib/business/assistantTopics";
-import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
+import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,assistantRequestedProject,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
@@ -43,7 +43,7 @@ const preparationCopy = {
   engineBusy:'Une analyse est déjà en cours. Réessayez dans un instant.',
   engineUnavailable:'Le moteur local ne peut pas fournir l’analyse. Réessayez ou vérifiez sa configuration.',
   projectSources:'Sources du dossier Projet',projectReference:'Référence projet',readProject:'Consulter le dossier',projectLoading:'Lecture des sources Projet…',projectUnavailable:'Les sources du dossier Projet sont indisponibles.',
-  projectContext:'Routes contextualisées autorisées',openProject:'Ouvrir Projet 360',openProjectFinance:'Ouvrir la marge de ce projet',openProjectQuality:'Ouvrir les actions Qualité du projet',
+  projectContext:'Routes contextualisées autorisées',openProject:'Ouvrir Projet 360',returnToProject:'Revenir à la section d’origine',openProjectFinance:'Ouvrir la marge de ce projet',openProjectQuality:'Ouvrir les actions Qualité du projet',
   projectDenied:'L’accès à ce projet n’est pas autorisé dans le périmètre actuel.',projectAuth:'Reconnectez-vous pour consulter ce projet.',projectNotFound:'Aucun projet accessible ne correspond à cette référence.',
   ambiguousContext:'Le lien contient plusieurs valeurs pour le même paramètre Pulse. Effacez le contexte avant de poursuivre.',resetContext:'Effacer le contexte Pulse',
   directoryCoverage:'La fiche du portefeuille est disponible. Le registre détaillé du projet est indisponible, donc les compteurs restent non renseignés.',
@@ -74,7 +74,7 @@ const preparationCopy = {
   engineBusy:'An analysis is already running. Try again shortly.',
   engineUnavailable:'The local engine could not provide an analysis. Retry or check its configuration.',
   projectSources:'Project file sources',projectReference:'Project reference',readProject:'Open project file',projectLoading:'Reading Project sources…',projectUnavailable:'The Project file sources are unavailable.',
-  projectContext:'Authorized contextual routes',openProject:'Open Project 360',openProjectFinance:'Open this project margin',openProjectQuality:'Open this project Quality actions',
+  projectContext:'Authorized contextual routes',openProject:'Open Project 360',returnToProject:'Return to the original section',openProjectFinance:'Open this project margin',openProjectQuality:'Open this project Quality actions',
   projectDenied:'You do not have access to this project in the current scope.',projectAuth:'Sign in again to read this project.',projectNotFound:'No accessible project matches this reference.',
   ambiguousContext:'The link contains more than one value for a Pulse parameter. Clear the context to continue.',resetContext:'Clear Pulse context',
   directoryCoverage:'The portfolio record is available. The detailed project register is unavailable, so the counters remain unreported.',
@@ -203,6 +203,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const projectSource=projectFacts.data?.facts;
   const engineConfigured=projectFacts.data?.engineConfigured;
   const projectContextLinks=projectSource?pulseProjectContextLinks(orgId,projectSource.projectId,modules):[];
+  const originHref=projectSource&&modules.includes('projects')
+   ?pulseProjectReturnHref(orgId,projectSource.projectId,workspace.assistant_project_origin,workspace.assistant_project_view):null;
   const checkEngine=()=>{void projectFacts.refetch();};
   const requestedDocumentQuery=workspace.assistant_document_search==='open'&&documentQuery&&!invalidDocumentQuery?documentQuery:null;
   const documentSearch=useQuery<{rows:AssistantDocumentSearchEntry[];total:number}>({
@@ -240,7 +242,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
       <div className="grid gap-3 sm:grid-cols-2" aria-label={copy.preparation}>
         <label className="block text-sm">{copy.domain}
           <select className={goldenInputClassName+' mt-1 w-full'} value={domain?.id??''} disabled={ambiguousContext} onChange={event=>{
-            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:'',assistant_review:'',assistant_document_search:'',assistant_project_read:''});
+            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:'',assistant_review:'',assistant_document_search:'',assistant_project_read:'',assistant_project_origin:'',assistant_project_view:''});
             setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseDomain}</option>
@@ -311,7 +313,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         {requestedProject&&(projectFacts.isPending||projectFacts.isFetching?<p role="status" className="text-sm">{copy.projectLoading}</p>:projectFacts.isError?<p role="alert" className="text-sm">{projectErrorLabel(projectFacts.error.message,copy)}</p>:projectSource&&
           <div className="space-y-2">
             <p className="text-sm font-medium">{projectSource.code} · {projectSource.name}</p>
-            {projectContextLinks.length>0&&<nav aria-label={copy.projectContext} className="flex flex-wrap gap-3 text-sm">{projectContextLinks.map(link=><Link key={link.id} className={goldenSecondaryButtonClassName} href={link.href} prefetch={false}>{projectContextLinkLabel(link,copy)}</Link>)}</nav>}
+            {projectContextLinks.length>0&&<nav aria-label={copy.projectContext} className="flex flex-wrap gap-3 text-sm">{originHref&&<Link href={originHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.returnToProject}</Link>}{projectContextLinks.map(link=><Link key={link.id} className={goldenSecondaryButtonClassName} href={link.href} prefetch={false}>{projectContextLinkLabel(link,copy)}</Link>)}</nav>}
             {projectSource.coverage==="directory"&&<p role="status" className="text-sm">{copy.directoryCoverage}</p>}
             <P6PropertyGrid columns={2} items={[
               {label:copy.projectPeriod,value:formatP6Date(projectSource.startDate,{locale})+' – '+formatP6Date(projectSource.endDate,{locale})},

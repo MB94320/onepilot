@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {pulseProjectContextLinks} from '../../src/lib/business/assistantPreparationContext.ts';
+import {pulseProjectContextLinks,pulseProjectLaunchHref,pulseProjectReturnHref} from '../../src/lib/business/assistantPreparationContext.ts';
 
 const project='A1111111-1111-4111-8111-111111111111';
 
@@ -30,4 +30,21 @@ test('P6ONE Pulse binds resolved server facts to localized contextual links with
  assert.match(page,/projectContext:'Authorized contextual routes'/);
  const contextual=page.slice(page.indexOf('const projectContextLinks='),page.indexOf('const checkEngine='));
  assert.doesNotMatch(contextual,/analyzePulseProject|P6ONE_PULSE_LOCAL|fetch\(/);
+});
+
+test('launch reads the exact dossier after F5 and a return can open only that same resolved project and a valid view',()=>{
+ const id=project.toLowerCase();
+ const url=new URL(pulseProjectLaunchHref('Asteria Industries',project,'planning')??'', 'http://localhost');
+ assert.equal(url.pathname,'/Asteria%20Industries/documents/automatisations');
+ assert.deepEqual(Object.fromEntries(url.searchParams),{
+  assistant_domain:'project',assistant_intent:'project-summary',assistant_project:id,
+  assistant_project_read:'open',assistant_project_origin:id,assistant_project_view:'planning',
+ });
+ assert.equal(pulseProjectReturnHref('Asteria Industries',id,project,'planning'),'/Asteria%20Industries/projects/'+id+'?view=planning');
+ assert.equal(pulseProjectReturnHref('Asteria Industries',id,'11111111-1111-4111-8111-111111111112','planning'),null);
+ assert.equal(pulseProjectReturnHref('Asteria Industries',id,project,'../admin'),null);
+ assert.equal(pulseProjectLaunchHref('Asteria Industries','bad','planning'),null);
+ const page=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
+ assert.match(page,/const originHref=projectSource&&modules\.includes\('projects'\)/);
+ assert.match(page,/originHref&&<Link href=\{originHref\}/);
 });

@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';
 import {getUiContext} from '@/lib/server/auth/uiContext';
 import {createClient} from '@/lib/supabase/server';
-import {assistantProjectDirectoryFacts,assistantProjectFacts,assistantProjectReference,type AssistantProjectFacts} from '@/lib/business/assistantProjectFacts';
+import {assistantProjectDirectoryFacts,assistantProjectFacts,assistantProjectId,assistantProjectReference,type AssistantProjectFacts} from '@/lib/business/assistantProjectFacts';
 import {qualityProjectProjectionFailure} from '@/lib/business/qualityRecords';
 
 import {sameOriginBusinessRequest} from '@/lib/business/requestSecurity';
@@ -13,8 +13,9 @@ const configuredPulseModel=()=>localPulseModel(process.env.P6ONE_PULSE_LOCAL_ENA
 const projectResponse=(facts:AssistantProjectFacts)=>NextResponse.json({facts,engineConfigured:configuredPulseModel()!==null},{headers});
 
 export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}) {
- const code=assistantProjectReference(new URL(request.url).searchParams.get('reference'));
- if(!code)return response(400,'Indiquez une référence projet valide.');
+ const values=new URL(request.url).searchParams.getAll('reference');
+ const reference=values.length===1?assistantProjectReference(values[0]):null;
+ if(!reference)return response(400,'Indiquez une référence projet valide.');
  try{
   const {orgId}=await params;
   const context=await getUiContext(orgId);
@@ -24,8 +25,9 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
    return response(403,'La lecture de ce projet n’est pas autorisée.');
   }
   const db=await createClient();
+  const projectId=assistantProjectId(reference);
   const {data:project,error}=await db.from('project_projects').select('id,code,name,start_date,end_date').eq('organization_id',tenant.id)
-   .eq('code',code).is('archived_at',null).maybeSingle();
+   .eq(projectId?'id':'code',projectId??reference).is('archived_at',null).maybeSingle();
   if(error)throw error;
   if(!project)return response(404,'Cette référence ne figure pas parmi les projets accessibles de l’organisation.');
   const detail=await db.rpc('p6_project_record_detail' as never,{p_tenant:tenant.id,p_project:project.id} as never);

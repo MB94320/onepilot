@@ -44,7 +44,7 @@ import { P6Info as HrInfo, P6PropertyGrid, P6Accordion, P6KpiCard, P6PageHeader,
 import { CanonicalQualityRecordForm } from "@/components/quality/CanonicalQualityRecordForm";
 import { CanonicalQualitySummary } from "@/components/quality/CanonicalQualitySummary";
 import {requirementKpis,requirementConformities,type ProjectRequirement} from '@/lib/business/projectRequirements';
-import { assistantProjectReference } from "@/lib/business/assistantProjectFacts";
+import {pulseProjectLaunchHref} from '@/lib/business/assistantPreparationContext';
 import {P6PulseIcon} from '@/components/branding/P6PulseIcon';
 import {measuredNumber,assessedHealthStatus} from '@/lib/projects/projectHealthProjection';
 import { financialMarginRate } from '@/lib/business/financialMargin';
@@ -1007,9 +1007,9 @@ export default function ProjectDetailPage({
   const sourceOpportunityId = allowedModules.includes("commerce") ? projectOpportunityId(project) : null;
   const sourceOpportunityHref=active&&(active.id===orgId||active.slug===orgId)?commerceOpportunityHref(orgId,sourceOpportunityId):null;
   const handoverOrderId = allowedModules.includes("commerce") ? projectHandoverOrderId(project) : null;
-  const assistantReference = active?.id === data.organization.id
+  const assistantHref = active?.id === data.organization.id
     && allowedModules.includes("projects") && allowedModules.includes("documents")
-    && typeof project.code === "string" ? assistantProjectReference(project.code) : null;
+    ? pulseProjectLaunchHref(orgId,id,tab) : null;
   const scopedFinanceHref = active?.id === data.organization.id
     && allowedModules.includes("projects") && allowedModules.includes("finance")
     ? financeProjectHref(orgId,id) : null;
@@ -1572,10 +1572,9 @@ export default function ProjectDetailPage({
               <Users className="h-4 w-4" aria-hidden />
               Affectations RH du projet
             </Link>}
-            {assistantReference && <Link className={goldenSecondaryButtonClassName}
-              href={`/${encodeURIComponent(orgId)}/documents/automatisations?assistant_domain=project&assistant_intent=project-summary&assistant_project=${encodeURIComponent(assistantReference)}`}>
+            {assistantHref && <Link className={goldenSecondaryButtonClassName} href={assistantHref} prefetch={false}>
               <P6PulseIcon className="h-4 w-4" aria-hidden />
-              Préparer le résumé avec P6ONE Pulse
+              {english?'Prepare a summary with P6ONE Pulse':'Préparer le résumé avec P6ONE Pulse'}
             </Link>}
           </div></P6Accordion>
         </GoldenBlock>
