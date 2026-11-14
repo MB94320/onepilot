@@ -179,7 +179,7 @@ test('assignment time link preserves its resource, canonical project and dated p
  assert.equal(staffingTimeContext('nexa',filters,[]),null);
  assert.equal(staffingAssignmentTimeHref('nexa',{...assignment,end_date:'2026-02-30'}),null);
  const time=read('src/components/hr/HrTimeActivitiesPage.tsx');
- assert.match(time,/assignmentRequested&&capabilities.canRead&&data.assignmentsAvailable\?staffingTimeContext/);
+ assert.match(time,/assignmentRequested&&capabilities\.canRead&&data\.assignmentsAvailable[^?]+(?:\?\.id[^?]+)\?staffingTimeContext/);
  assert.match(time,/row.activity_date>=assignmentContext.from&&row.activity_date<=assignmentContext.to/);
  assert.match(time,/href=\{assignmentContext.returnHref\}/);
 });

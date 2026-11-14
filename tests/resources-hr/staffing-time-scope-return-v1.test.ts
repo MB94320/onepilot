@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {staffingAssignmentTimeHref,staffingTimeContext} from '../../src/lib/hr/staffingRecordNavigation.ts';
+
+const org='nexa-conseil';
+const assignment={id:'11111111-1111-4111-8111-111111111111',project_id:'22222222-2222-4222-8222-222222222222',
+ employee_id:'33333333-3333-4333-8333-333333333333',staffing_need_id:'44444444-4444-4444-8444-444444444444',
+ start_date:'2026-11-03',end_date:'2026-11-27'};
+const base='http://localhost:3000';
+const timeUrl=(scope?:URLSearchParams)=>new URL(staffingAssignmentTimeHref(org,assignment,scope)!,base);
+const timeFilters=(url:URL)=>Object.fromEntries(url.searchParams) as Parameters<typeof staffingTimeContext>[1];
+
+test('a linked need and the original planning window survive the Staffing to Time round trip',()=>{
+ const origin=new URLSearchParams({
+  charge_view:'assignments',projectId:assignment.project_id,charge_resource:'all',
+  charge_period:'custom',charge_from:'2026-10-26',charge_to:'2026-11-08',charge_scale:'month',charge_offset:'1',
+  staffingNeedScope:assignment.staffing_need_id,charge_search:'Projet & soutien',
+  other:'ignored',staffingAssignmentId:'stale',returnTo:'https://other.invalid/',
+ });
+ const time=timeUrl(origin);
+ assert.equal(time.pathname,'/nexa-conseil/rh/temps-activites');
+ const context=staffingTimeContext(org,timeFilters(time),[assignment],time.searchParams);
+ assert.ok(context);
+ assert.equal(context.from,assignment.start_date);
+ assert.equal(context.to,assignment.end_date);
+ const back=new URL(context.returnHref,base);
+ assert.equal(back.pathname,'/nexa-conseil/rh/charge');
+ assert.deepEqual(Object.fromEntries(back.searchParams),{
+  projectId:assignment.project_id,charge_resource:'all',charge_period:'custom',charge_from:'2026-10-26',charge_to:'2026-11-08',charge_scale:'month',
+  charge_offset:'1',staffingNeedScope:assignment.staffing_need_id,charge_search:'Projet & soutien',charge_view:'assignments',staffingAssignmentId:assignment.id,
+ });
+});
+
+test('unverified need, unrelated filters and invalid ranges are discarded while old links still return',()=>{
+ const time=timeUrl(new URLSearchParams({
+  projectId:'55555555-5555-4555-8555-555555555555',charge_resource:'55555555-5555-4555-8555-555555555555',
+  staffingNeedScope:'55555555-5555-4555-8555-555555555555',charge_period:'custom',charge_from:'2026-10-01',charge_to:'2026-10-04',charge_offset:'0',
+ }));
+ const filters=timeFilters(time);
+ const back=staffingTimeContext(org,filters,[assignment],time.searchParams);
+ assert.ok(back);
+ assert.deepEqual(Object.fromEntries(new URL(back.returnHref,base).searchParams),{charge_view:'assignments',staffingAssignmentId:assignment.id});
+ assert.equal(staffingTimeContext(org,filters,[assignment,assignment],time.searchParams),null);
+ time.searchParams.append('timeAssignmentId',assignment.id);
+ assert.equal(staffingTimeContext(org,filters,[assignment],time.searchParams),null);
+ const old=timeUrl();
+ const oldContext=staffingTimeContext(org,timeFilters(old),[assignment],old.searchParams);
+ assert.ok(oldContext);
+ const oldParams=new URL(oldContext.returnHref,base).searchParams;
+ assert.equal(oldParams.get('charge_resource'),assignment.employee_id);
+ assert.equal(oldParams.get('charge_from'),assignment.start_date);
+});
+
+test('the active Time and Staffing consumers carry the verified read scope',()=>{
+ const time=readFileSync('src/components/hr/HrTimeActivitiesPage.tsx','utf8');
+ const staffing=readFileSync('src/components/hr/ResourceStaffingAssignments.tsx','utf8');
+ assert.match(staffing,/staffingAssignmentTimeHref\(orgId,activeSelection,params\)/);
+ assert.match(time,/id, employee_id, project_id, staffing_need_id, assignment_status, start_date, end_date/);
+ assert.match(time,/active\?\.id===data\.organization\.id&&\s*\(orgId===active\.id\|\|orgId===active\.slug\)&&allowedModules\.includes\('resources'\)\?staffingTimeContext/);
+ assert.match(time,/row\.activity_date>=assignmentContext\.from&&row\.activity_date<=assignmentContext\.to/);
+});

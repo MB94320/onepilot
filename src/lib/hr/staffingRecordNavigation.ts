@@ -1,4 +1,4 @@
-import {resourceAnalysisPeriod} from './resourceAnalysisPeriod.ts';
+import {resourceAnalysisPeriod,resourcePeriodModes,type ResourcePeriodScale} from './resourceAnalysisPeriod.ts';
 const canonicalId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function staffingRecordId(value:unknown){
@@ -11,26 +11,66 @@ export function staffingRecordUnavailable(reference:string,readSucceeded:boolean
 
 type StaffingNeedReference={id:string;project_id:string};
 type StaffingAssignmentReference=StaffingNeedReference&{employee_id:string;start_date:string;end_date:string;staffing_need_id?:string|null};
-type TimeAssignmentReference={id?:string|null;project_id:string;employee_id:string;start_date?:string|null;end_date?:string|null};
+type TimeAssignmentReference={id?:string|null;project_id:string;employee_id:string;start_date?:string|null;end_date?:string|null;staffing_need_id?:string|null};
 export const staffingTimeEligibleStatuses=['planned','confirmed','active'] as const;
 
-export function staffingAssignmentTimeHref(orgId:string,assignment:StaffingAssignmentReference){
+type StaffingTimeSearch=Pick<URLSearchParams,'getAll'>;
+const staffingTimeOriginKey='timeAssignmentOrigin';
+const staffingTimeScopeFields={
+ projectId:36,charge_resource:36,charge_client:120,charge_status:40,charge_site:120,charge_department:120,
+ charge_search:120,charge_period:12,charge_from:10,charge_to:10,charge_offset:3,charge_scale:8,charge_horizon:3,
+ staffingNeedScope:36,
+} as const;
+
+function readStaffingTimeOrigin(query:StaffingTimeSearch,assignment:TimeAssignmentReference){
+ const scope=new URLSearchParams();
+ for(const [key,maxLength] of Object.entries(staffingTimeScopeFields)){
+  const values=query.getAll(key);
+  const value=values[0];
+  if(values.length!==1||!value||value.length>maxLength||/[\u0000-\u001f\u007f]/.test(value))continue;
+  if(key==='projectId'&&value!=='all'&&staffingRecordId(value)!==assignment.project_id)continue;
+  if(key==='charge_resource'&&value!=='all'&&staffingRecordId(value)!==assignment.employee_id)continue;
+  if(key==='staffingNeedScope'&&(!staffingRecordId(value)||staffingRecordId(value)!==staffingRecordId(assignment.staffing_need_id)))continue;
+  if(key==='charge_period'&&!resourcePeriodModes.some(mode=>mode===value))continue;
+  if(key==='charge_scale'&&!['day','week','month','quarter','year'].includes(value))continue;
+  if(key==='charge_offset'&&(!/^-?\d+$/.test(value)||Math.abs(Number(value))>52))continue;
+  if(key==='charge_horizon'&&(!/^\d+$/.test(value)||Number(value)<1||Number(value)>104))continue;
+  scope.set(key,value);
+ }
+ const period=scope.get('charge_period'),from=scope.get('charge_from'),to=scope.get('charge_to');
+ const offset=Number(scope.get('charge_offset')??'0');
+ const scale=(scope.get('charge_scale')??'week') as ResourcePeriodScale;
+ const window=period==='custom'&&from&&to&&assignment.start_date?resourceAnalysisPeriod({mode:'custom',today:assignment.start_date,offset,scale,from,to}):null;
+ if(period==='custom'&&(!window||window.error||!assignment.start_date||!assignment.end_date||window.from>assignment.end_date||window.to<assignment.start_date)){
+  for(const key of ['charge_period','charge_from','charge_to','charge_offset'])scope.delete(key);
+ }
+ return scope;
+}
+
+export function staffingAssignmentTimeHref(orgId:string,assignment:StaffingAssignmentReference,origin?:StaffingTimeSearch){
  const id=staffingRecordId(assignment.id),project=staffingRecordId(assignment.project_id),resource=staffingRecordId(assignment.employee_id);
  if(!id||!project||!resource||resourceAnalysisPeriod({mode:'custom',today:assignment.start_date,offset:0,scale:'week',from:assignment.start_date,to:assignment.end_date}).error)return null;
  const query=new URLSearchParams({tab:'entries',resource,project:`project:${project}`,timeAssignmentId:id,timeAssignmentFrom:assignment.start_date,timeAssignmentTo:assignment.end_date});
+ if(origin)query.set(staffingTimeOriginKey,readStaffingTimeOrigin(origin,assignment).toString());
  return `/${encodeURIComponent(orgId)}/rh/temps-activites?${query}`;
 }
 
-export function staffingTimeContext(orgId:string,filters:{resource:string;project:string;timeAssignmentId:string;timeAssignmentFrom:string;timeAssignmentTo:string},assignments:readonly TimeAssignmentReference[]){
+export function staffingTimeContext(orgId:string,filters:{resource:string;project:string;timeAssignmentId:string;timeAssignmentFrom:string;timeAssignmentTo:string},assignments:readonly TimeAssignmentReference[],search?:StaffingTimeSearch){
+ if(search&&['resource','project','timeAssignmentId','timeAssignmentFrom','timeAssignmentTo'].some(key=>search.getAll(key).length!==1))return null;
  const id=staffingRecordId(filters.timeAssignmentId);
  const employeeId=staffingRecordId(filters.resource);
  const projectId=filters.project.startsWith('project:')?staffingRecordId(filters.project.slice(8)):null;
  if(!id||!employeeId||!projectId)return null;
- const assignment=assignments.find(row=>row.id===id&&row.employee_id===employeeId&&row.project_id===projectId&&row.start_date===filters.timeAssignmentFrom&&row.end_date===filters.timeAssignmentTo);
+ const matches=assignments.filter(row=>row.id===id&&row.employee_id===employeeId&&row.project_id===projectId&&row.start_date===filters.timeAssignmentFrom&&row.end_date===filters.timeAssignmentTo);
+ const assignment=matches.length===1?matches[0]:null;
  if(!assignment?.start_date||!assignment.end_date)return null;
  const {start_date:from,end_date:to}=assignment;
  if(resourceAnalysisPeriod({mode:'custom',today:from,offset:0,scale:'week',from,to}).error)return null;
- const params=new URLSearchParams({charge_view:'assignments',projectId,charge_resource:employeeId,charge_period:'custom',charge_from:from,charge_to:to,staffingAssignmentId:id});
+ const origins=search?.getAll(staffingTimeOriginKey)??[];
+ const params=origins.length===1&&origins[0].length<=1600?readStaffingTimeOrigin(new URLSearchParams(origins[0]),assignment):new URLSearchParams({projectId,charge_resource:employeeId,charge_period:'custom',charge_from:from,charge_to:to});
+ if(params.has('staffingNeedScope'))params.set('projectId',projectId);
+ params.set('charge_view','assignments');
+ params.set('staffingAssignmentId',id);
  return {from,to,returnHref:`/${encodeURIComponent(orgId)}/rh/charge?${params}`};
 }
 const emptyStaffingSelection={staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:''};

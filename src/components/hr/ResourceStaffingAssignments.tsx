@@ -74,7 +74,7 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
  const detailCapacityHref=activeSelection&&data?.people.some(person=>person.id===activeSelection.employee_id)&&data.projects.some(project=>project.id===activeSelection.project_id)
   ?staffingAssignmentCapacityHref(orgId,activeSelection,params):null;
  const detailTimeHref=activeSelection&&detailCapacityHref&&staffingTimeEligibleStatuses.some(status=>status===activeSelection.assignment_status)
-  ?staffingAssignmentTimeHref(orgId,activeSelection):null;
+  ?staffingAssignmentTimeHref(orgId,activeSelection,params):null;
  const scopedProjectAvailable=!scopedNeed||data?.projects.some(project=>project.id===scopedNeed.project_id);
  const canCreateInScope=!periodUnavailable&&(!scopeRequested||Boolean(scopedNeed&&scopedProjectAvailable&&['open','partially_staffed'].includes(scopedNeed.staffing_status)));
  const createDisabledReason = !capabilities.canWrite ? copy.writeRequired

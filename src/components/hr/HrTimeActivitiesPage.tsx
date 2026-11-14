@@ -113,6 +113,7 @@ type Project = {
 };
 type Assignment = {
   id?:string;
+  staffing_need_id?:string | null;
   employee_id: string;
   project_id: string;
   assignment_status?: string | null;
@@ -205,7 +206,7 @@ const emptyFilters: Filters = {
   period: "all",
   currency:"all",valuation:"all",coverage:"all",
 };
-const emptyAssignmentContext={timeAssignmentId:'',timeAssignmentFrom:'',timeAssignmentTo:''};
+const emptyAssignmentContext={timeAssignmentId:'',timeAssignmentFrom:'',timeAssignmentTo:'',timeAssignmentOrigin:''};
 const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',timeAlert:'',timeAlertEntry:'',timeResourceSummary:'',timeProjectDetail:'',...emptyAssignmentContext,...resource360TimeDefaults};
 const chartColors = {
   indigo: "#818cf8",
@@ -409,7 +410,7 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
       .limit(1000),
     supabase.from("project_staffing_assignments")
       .select(
-        "id, employee_id, project_id, assignment_status, start_date, end_date",
+        "id, employee_id, project_id, staffing_need_id, assignment_status, start_date, end_date",
       )
       .eq("organization_id", organization.id)
       .in("assignment_status", [...staffingTimeEligibleStatuses])
@@ -2900,8 +2901,9 @@ export default function HrTimeActivitiesPage({
   const readOnly = data.compatibilityNotices.length > 0;
   const viewCapabilities = readOnly ? {...capabilities,canWrite:false,canValidate:false,canApprove:false} : capabilities;
   const reporting={...data.moneyContext,source_currency_filter:filters.currency==='all'?null:filters.currency};
-  const assignmentRequested=Object.keys(emptyAssignmentContext).some(key=>Boolean(workspace[key as keyof typeof emptyAssignmentContext]));
-  const assignmentContext=assignmentRequested&&capabilities.canRead&&data.assignmentsAvailable?staffingTimeContext(orgId,workspace,data.assignments):null;
+  const assignmentRequested=Object.keys(emptyAssignmentContext).some(key=>search.has(key));
+  const assignmentContext=assignmentRequested&&capabilities.canRead&&data.assignmentsAvailable&&!tenantLoading&&!tenantError&&active?.id===data.organization.id&&
+    (orgId===active.id||orgId===active.slug)&&allowedModules.includes('resources')?staffingTimeContext(orgId,workspace,data.assignments,search):null;
   const resourceContextRequested=Object.keys(resource360TimeDefaults).some(key=>search.has(key));
   const resourceContextChecking=resourceContextRequested&&(tenantLoading||query.isFetching||query.isPlaceholderData);
   const resourceContext=resourceContextRequested&&!resourceContextChecking&&!assignmentRequested&&capabilities.canRead&&active?.id===data.organization.id&&
