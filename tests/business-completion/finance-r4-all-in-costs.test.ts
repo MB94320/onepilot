@@ -41,8 +41,8 @@ test('la page consomme le calcul complet et non les marges partielles stockées'
  const source=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
  assert.match(source,/const economics=financePeriodEconomics\(row\)/);
  assert.match(source,/totalCost:economics\.costs, cashOutflow, marginAmount:economics\.margin, marginRate:economics\.marginRate/);
- assert.match(source,/label: "Coût total"[\s\S]*?row\.period\?\.totalCost/);
- assert.match(source,/label: "Marge"[\s\S]*?row\.period\?\.marginAmount/);
+ assert.match(source,/label: isValuation\?valuationCopy\.columns\.costs:"Coût total"[\s\S]*?row\.period\?\.totalCost/);
+ assert.match(source,/label: isValuation\?valuationCopy\.columns\.margin:"Marge"[\s\S]*?row\.period\?\.marginAmount/);
  assert.doesNotMatch(source,/financialMarginRate\(row\.production_amount,row\.actual_cost/);
  assert.doesNotMatch(source,/value: row => euro\(row\.period\?\.period_margin_amount\)/);
 });

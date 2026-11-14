@@ -36,7 +36,8 @@ test("Finance rows keep their project currency and aggregates fail closed", () =
   assert.match(page, /financeChartCoverage\.hasValues&&!currencyBlocksAggregation/);
   assert.match(page, /collectionMoney\(row\.period\?\.outstanding,row\.currency\)/);
   assert.match(page, /collectionMoney\(selectedReconciliation\.amount,selected\.currency\)/);
-  assert.match(page, /const chartExportSeries=chartSeries\.map\(series=>\(\{\.\.\.series,label:localizedRegister&&consolidatedCurrency\?`\$\{series\.label\} \(\$\{consolidatedCurrency\}\)`/);
+  assert.match(page, /const projectCurrencyMeasures=localizedRegister\|\|isValuation/);
+  assert.match(page, /const chartExportSeries=chartSeries\.map\(series=>\(\{\.\.\.series,label:projectCurrencyMeasures&&consolidatedCurrency\?`\$\{series\.label\} \(\$\{consolidatedCurrency\}\)`/);
   assert.match(page, /series:chartExportSeries/);
   assert.match(page, /series:trendExportSeries/);
   assert.doesNotMatch(page, /collectionMoney\([^,()]+\)/);

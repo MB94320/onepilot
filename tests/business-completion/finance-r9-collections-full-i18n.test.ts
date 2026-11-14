@@ -14,7 +14,7 @@ test("collections help and form expose complete English contracts", () => {
   assert.equal(copy.form.collectionStatus, "Collection status");
   assert.equal(copy.errors.revoked, "You no longer have permission to save this period.");
   assert.match(page, /collectionsCopy\.form\.fields\[field\.key\]/);
-  assert.match(page, /Object\.entries\(localizedRegister\?collectionsCopy\.statuses:collectionLabels\)/);
+  assert.match(page, /Object\.entries\(localizedRegister\|\|isValuation\?collectionsCopy\.statuses:collectionLabels\)/);
   assert.match(page, /localizedRegister\?collectionsCopy\.errors\.revoked/);
 });
 
@@ -26,7 +26,7 @@ test("collections analysis localizes series, units, missing-data states and tool
   assert.equal(copy.analysis.notComputable, "Chart unavailable");
   assert.match(page, /collectionsCopy\.analysis\.trendTitle/);
   assert.match(page, /collectionsCopy\.analysis\.undated\(financeSummary\.undatedPeriodCount\)/);
-  assert.match(page, /localizedRegister\?consolidatedMoney\(value\):euro\(value\)/);
+  assert.match(page, /projectCurrencyMeasures\?consolidatedMoney\(value\):euro\(value\)/);
   assert.match(page, /financeChartCoverage\.hasValues&&!currencyBlocksAggregation/);
 });
 
@@ -44,5 +44,5 @@ test("collections alerts are actionable and do not reuse margin or billing advic
   assert.match(page, /alertCurrencyCoverage\.state!=='single'\?collectionsCopy\.currencyCoverage\.amountUnavailable\(matchingRows\.length\)/);
   assert.match(page, /<P6BusinessAlert key=\{alert\} title=\{item\.title\} observed=\{observed\}/);
   assert.match(page, /setWorkspace\(\{finance_view:'pilotage',finance_alert:alert\}\)/);
-  assert.match(page, /!collectionMode && !isCash && !isBilling && <HrSectionCard[^>]+title="Alertes et recommandations financières"/);
+  assert.match(page, /!collectionMode && !isCash && !isBilling && <HrSectionCard[^>]+title=\{isValuation\?valuationCopy\.alerts\.title:"Alertes et recommandations financières"\}/);
 });

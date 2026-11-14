@@ -27,8 +27,8 @@ test('portfolio forecast uses only the latest dated snapshot of each project',()
 test('Finance exposes and validates the explicit ETC while EAC remains derived',()=>{
  const source=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
  assert.match(source,/financePeriodForecast\(row\)/);
- assert.match(source,/label: "ETC · reste à dépenser"/);
- assert.match(source,/label: "EAC · coût à terminaison"/);
+ assert.match(source,/label: isValuation\?valuationCopy\.columns\.etc:"ETC · reste à dépenser"/);
+ assert.match(source,/label: isValuation\?valuationCopy\.columns\.eac:"EAC · coût à terminaison"/);
  assert.match(source,/forecast_to_complete:forecastToComplete/);
  assert.match(source,/forecastToComplete===null\|\|forecastToComplete<0/);
  assert.match(source,/ETC\) est obligatoire et ne peut pas être négatif, y compris lorsqu’il vaut zéro/);
