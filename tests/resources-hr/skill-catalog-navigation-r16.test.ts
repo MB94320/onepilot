@@ -29,7 +29,8 @@ test('closing the drawer removes only its opt-in URL selection',()=>{
 
 test('the active catalog resolves only an accessible row and keeps permissions unchanged',()=>{
  assert.match(source,/useWorkspaceQuery\(\{library_status:'active',library_skill:''\}\)/);
- assert.match(source,/allCatalog\.find\(skill=>skill\.id===workspace\.library_skill\)\?\?null/);
+ assert.match(source,/selectedId=skillValues.length===1\?staffingRecordId\(skillValues\[0\]\):null/);
+ assert.match(source,/selectedId\?allCatalog\.find\(skill=>skill\.id===selectedId\)\?\?null:null/);
  assert.match(source,/setWorkspace\(\{library_skill:skill\?\.id\?\?''\}\)/);
  assert.match(source,/onClose=\{\(\)=>setSelected\(null\)\}/);
  assert.match(source,/canCopy=\{cap\.canExport\}/);
@@ -46,7 +47,7 @@ test('an unavailable skill uses a localized recovery without removing other work
  assert.equal(reset.get('library_view'),'catalog');
  assert.equal(reset.get('library_status'),'inactive');
  assert.equal(reset.get('library_search'),'plan');
- assert.match(source,/workspace\.library_skill&&!selected&&<P6EmptyState[^>]*title=\{copy\.unavailableSkill\.title\}[^>]*action=\{<P6Button onClick=\{\(\)=>setSelected\(null\)\}>/);
+ assert.match(source,/skillValues\.length>0&&!selected&&<P6EmptyState[^>]*title=\{copy\.unavailableSkill\.title\}[^>]*action=\{<P6Button onClick=\{\(\)=>setSelected\(null\)\}>/);
  assert.match(source,/\{selected&&<P6Drawer/);
  assert.equal(getHrSkillsCopy('FR').unavailableSkill.title,'Compétence indisponible');
  assert.equal(getHrSkillsCopy('EN').unavailableSkill.close,'Clear selection');

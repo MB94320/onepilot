@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {staffingNeedsSkillScope,staffingSkillCatalogueHref,staffingSkillNeedsHref,staffingSkillProjectContext,staffingNeedSkillCatalogueHref,staffingNeedSkillReturnHref} from '../../src/lib/hr/staffingSkillNavigation.ts';
+import {staffingNeedCopy} from '../../src/lib/hr/staffingNeedCopy.ts';
 
 const skillA='11111111-1111-4111-8111-111111111111';
 const skillB='22222222-2222-4222-8222-222222222222';
@@ -127,12 +128,50 @@ test('the skill action and staffing filter retain tenant and source gates',()=>{
  const library=readFileSync(new URL('../../src/components/hr/ResourceSkillLibraryWorkspace.tsx',import.meta.url),'utf8');
  const needs=readFileSync(new URL('../../src/components/hr/ResourceStaffingNeeds.tsx',import.meta.url),'utf8');
  assert.match(library,/requirementsAvailable&&active\?\.id===organizationId&&allowedModules\.includes\('resources'\)/);
- assert.match(library,/staffingSkillNeedsHref\(active\.slug\|\|active\.id,selected\.id,staffingContext\?\?undefined\)/);
- assert.match(needs,/useWorkspaceQuery\(\{staffingNeedId:'',staffingSkillId:''\}\)/);
- assert.match(needs,/staffingNeedsSkillScope\(data\?\.needs\?\?\[\],data\?\.links\?\?\[\],data\?\.skills\?\?\[\],workspace\.staffingSkillId,data\?\.canonicalRequirementsAvailable===true\)/);
- assert.match(needs,/skillScope\.skill&&active\?\.id===organizationId&&allowedModules\.includes\('resources'\)/);
+ assert.match(library,/staffingSkillNeedsHref\(active\.slug\|\|active\.id,selected\.id,staffingContext\?\?undefined,\{view,search:new URLSearchParams\(search.toString\(\)\)\}\)/);
+ assert.match(needs,/useWorkspaceQuery\(\{staffingNeedId:'',staffingSkillId:'',\.\.\.staffingSkillSourceDefaults\}\)/);
+ assert.match(needs,/staffingNeedsSkillScope\(data\?\.needs\?\?\[\],data\?\.links\?\?\[\],data\?\.skills\?\?\[\],requestedSkill,data\?\.canonicalRequirementsAvailable===true\)/);
+ assert.match(needs,/skillScope\.skill&&!skillScope\.unavailable&&active\?\.id===organizationId&&allowedModules\.includes\('resources'\)/);
  assert.match(needs,/staffingProject===projectId/);
- assert.match(needs,/staffingSkillCatalogueHref\(orgId,skillScope\.skill\.id,skillReturnContext\?\?undefined\)/);
+ assert.match(needs,/staffingSkillCatalogueHref\(orgId,skillScope\.skill\.id,skillReturnContext\?\?undefined,returnValues\)/);
  assert.match(needs,/skillScope\.skill\?copy\.skillScopeIncomplete:copy\.skillScopeUnavailable/);
- assert.match(needs,/updateWorkspace\(\{staffingSkillId:'',staffingNeedId:''\}\)/);
+ assert.match(needs,/updateWorkspace\(\{staffingSkillId:'',staffingNeedId:'',\.\.\.staffingSkillSourceDefaults\}\)/);
+ assert.match(needs,/skillReturnReady=query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&cap.canRead/);
+ assert.match(needs,/\(!projectContextRequested\|\|skillReturnContext\)/);
+ assert.equal(staffingNeedCopy('EN').skillReturnUnavailable,'Return to skill unavailable');
+ assert.equal(staffingNeedCopy('FR').skillReturnUnavailable,'Retour à la compétence indisponible');
+});
+
+test('Staffing returns to the source skill and allowlisted display filters in all three skills views',()=>{
+ const scenarios=[
+  {view:'catalog',filters:{library_status:'all','table.rh-skill-catalog.search':'Ingénierie','table.rh-skill-catalog.sort':'code'}},
+  {view:'matrix',filters:{matrix_project:projectA,matrix_dimension:'gap',matrix_page:'2',matrix_columns:'8'}},
+  {view:'resource',filters:{skill_project:projectA,skill_resource:resource,skill_search:'Architecture',skill_sort:'gap',skill_page:'1'}},
+ ] as const;
+ for(const {view,filters} of scenarios){
+  const context=view==='catalog'?undefined:{view,projectId:projectA,...(view==='resource'?{resourceId:resource}:{})};
+  const search=new URLSearchParams({...filters,module:'Informatique',library_skill:skillB,skill_history:'private-cursor',returnUrl:'https://outside.invalid',staffingSkillReturn:'foreign'});
+  const target=new URL(staffingSkillNeedsHref('nexa',skillA,context,{view,search})!,'https://p6one.test');
+  assert.equal(target.searchParams.get('staffingSkillId'),skillA);
+  const params=new URLSearchParams(target.search);
+  const result=staffingSkillCatalogueHref('nexa',skillA,context,params.getAll('staffingSkillReturn'));
+  assert.ok(result);
+  const back=new URL(result,'https://p6one.test');
+  assert.equal(back.pathname,'/nexa/rh/competences');
+  assert.deepEqual(Object.fromEntries(back.searchParams),{tab:'library',library_view:view,library_skill:skillA,...filters,module:'Informatique'});
+ }
+});
+
+test('return rejects ambiguous or changed source project and never trusts a supplied destination',()=>{
+ const matrix={view:'matrix',projectId:projectA} as const;
+ assert.equal(staffingSkillCatalogueHref('nexa',skillA,matrix,['library_view=matrix','library_view=catalog']),null);
+ assert.equal(staffingSkillCatalogueHref('nexa',skillA,matrix,['library_view=catalog']),null);
+ assert.equal(staffingSkillCatalogueHref('nexa',skillA,undefined,[`library_view=matrix&matrix_project=${projectA}`]),null);
+ assert.equal(staffingSkillCatalogueHref('nexa',skillA,matrix,[`library_view=matrix&matrix_project=${projectA}&matrix_project=${projectB}`]),null);
+ assert.equal(staffingSkillCatalogueHref('nexa',skillA,matrix,[`library_view=matrix&matrix_project=${projectB}`]),null);
+ assert.equal(staffingSkillCatalogueHref('nexa',skillA,matrix,['library_view=matrix&matrix_page=1&matrix_page=2']),null);
+ assert.equal(staffingSkillNeedsHref('nexa',skillA,undefined,{view:'catalog',search:new URLSearchParams({library_search:'a'.repeat(513)})}),null);
+ assert.equal(staffingSkillCatalogueHref('nexa',skillA,{view:'resource',projectId:projectA,resourceId:resource},[`library_view=resource&skill_resource=${projectB}`]),null);
+ assert.equal(staffingSkillCatalogueHref('nexa',skillA,undefined,['https://outside.invalid']),null);
+ assert.equal(staffingSkillCatalogueHref('nexa',skillA,undefined,['library_view=constructor']),null);
 });

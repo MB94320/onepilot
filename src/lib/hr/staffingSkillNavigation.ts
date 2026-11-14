@@ -6,7 +6,15 @@ type NeedReference={id:string};
 type NeedSkillReference={staffing_need_id:string;canonical_skill_id:string|null};
 type SkillProjectContext={view:'matrix'|'resource';projectId:string;resourceId?:string};
 type StaffingNeedContext={id:string;project_id:string};
+type SkillSourceView='catalog'|'matrix'|'resource';
 const needReturnKeys=['projectId','charge_search','charge_client','charge_status','charge_resource','charge_site','charge_department','charge_period','charge_from','charge_to','charge_offset','charge_scale','charge_unit','charge_horizon','charge_project_view','staffingSkillId'];
+const sourceViewKeys:Record<SkillSourceView,readonly string[]>={
+ catalog:['library_status','library_search','library_origin','table.rh-skill-catalog.search','table.rh-skill-catalog.sort','table.rh-skill-catalog.direction','table.rh-skill-catalog.filters'],
+ matrix:['matrix_page','matrix_columns','matrix_dimension','matrix_job','matrix_project','matrix_gaps','library_status'],
+ resource:['skill_resource','skill_scope','skill_project','skill_chapter','skill_search','skill_open_chapters','skill_open_subchapters','skill_page','skill_sort','skill_direction'],
+};
+const sourceFilterKeys=['search','status','resource','department','module','submodule','level','need','period','activity'];
+export const staffingSkillSourceDefaults={staffingSkillReturn:'',staffingSkillProject:'',staffingSkillView:'',staffingSkillResource:''};
 
 function staffingSkillNeedQuery(need:StaffingNeedContext,search:URLSearchParams) {
  const needId=staffingRecordId(need.id),projectId=staffingRecordId(need.project_id);
@@ -48,23 +56,63 @@ export function staffingSkillProjectContext(view:string,projectId:string,skillId
  return {view,projectId:project,...(resource?{resourceId:resource}:{})};
 }
 
-export function staffingSkillNeedsHref(orgId:string,skillId:string,context?:SkillProjectContext){
+function staffingSkillSourceQuery(view:SkillSourceView,source:URLSearchParams,context?:SkillProjectContext){
+ const result=new URLSearchParams({library_view:view});
+ for(const key of [...sourceFilterKeys,...sourceViewKeys[view]]){
+  const values=source.getAll(key);
+  if(values.length>1)return null;
+  const [value]=values;
+  if(value){
+   if(value.length>512)return null;
+   result.set(key,value);
+  }
+ }
+ if(view==='resource'&&result.has('skill_resource')){
+  const resource=staffingRecordId(result.get('skill_resource'));
+  if(!resource||(context&&context.resourceId!==resource))return null;
+  result.set('skill_resource',resource);
+ }
+ if(view==='matrix'||view==='resource'){
+  const projectKey=view==='matrix'?'matrix_project':'skill_project';
+  const project=result.get(projectKey);
+  if(project&&project!=='all'&&staffingRecordId(project)!==context?.projectId)return null;
+  if(context)result.set(projectKey,context.projectId);
+ }
+ return result.toString().length<=2200?result:null;
+}
+
+export function staffingSkillNeedsHref(orgId:string,skillId:string,context?:SkillProjectContext,source?:{view:SkillSourceView;search:URLSearchParams}){
  const canonicalSkillId=staffingRecordId(skillId);
  if(!orgId||!canonicalSkillId)return null;
  const query=new URLSearchParams({charge_view:'needs',staffingSkillId:canonicalSkillId});
  const projectId=staffingRecordId(context?.projectId);
  if(projectId&&context){query.set('projectId',projectId);query.set('staffingSkillProject',projectId);query.set('staffingSkillView',context.view);}
  if(projectId&&context?.view==='resource'&&context.resourceId)query.set('staffingSkillResource',context.resourceId);
+ if(source){
+  const sourceQuery=staffingSkillSourceQuery(source.view,source.search,context);
+  if(!sourceQuery)return null;
+  query.set('staffingSkillReturn',sourceQuery.toString());
+ }
  return `/${encodeURIComponent(orgId)}/rh/charge?${query}`;
 }
 
-export function staffingSkillCatalogueHref(orgId:string,skillId:string,context?:SkillProjectContext){
+export function staffingSkillCatalogueHref(orgId:string,skillId:string,context?:SkillProjectContext,returnValues:readonly string[]=[]){
  const canonicalSkillId=staffingRecordId(skillId);
  if(!orgId||!canonicalSkillId)return null;
  const projectId=staffingRecordId(context?.projectId);
  const query=new URLSearchParams({tab:'library',library_view:projectId&&context?context.view:'catalog',library_skill:canonicalSkillId});
  if(projectId&&context)query.set(context.view==='matrix'?'matrix_project':'skill_project',projectId);
  if(projectId&&context?.view==='resource'&&context.resourceId)query.set('skill_resource',context.resourceId);
+ if(returnValues.length){
+  if(returnValues.length!==1||!returnValues[0]||returnValues[0].length>2500)return null;
+  const source=new URLSearchParams(returnValues[0]);
+  const views=source.getAll('library_view');
+  const view=views[0] as SkillSourceView;
+  if(views.length!==1||!Object.hasOwn(sourceViewKeys,view)||(context&&context.view!==view))return null;
+  const sourceQuery=staffingSkillSourceQuery(view,source,context);
+  if(!sourceQuery)return null;
+  sourceQuery.forEach((value,key)=>query.set(key,value));
+ }
  return '/'+encodeURIComponent(orgId)+'/rh/competences?'+query;
 }
 

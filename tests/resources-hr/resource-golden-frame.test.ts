@@ -10,7 +10,7 @@ import {getP6AnalyticsCopy} from '../../src/lib/p6-ui/analyticsCopy.ts';
 import {staffingAssignmentCopy} from '../../src/lib/hr/staffingAssignmentCopy.ts';
 import {staffingNeedCopy} from '../../src/lib/hr/staffingNeedCopy.ts';
 import {staffingRecordId,staffingRecordUnavailable,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
-import {staffingNeedsSkillScope} from '../../src/lib/hr/staffingSkillNavigation.ts';
+import {staffingNeedsSkillScope,staffingSkillSourceDefaults} from '../../src/lib/hr/staffingSkillNavigation.ts';
 
 function load(path:string,dependencies:Record<string,unknown>){
  const require=createRequire(import.meta.url),exports:Record<string,unknown>={};
@@ -132,7 +132,7 @@ test('Staffing direct creation mounts the same guarded form as its own register'
     useP6SelectorLanguage:()=>language,
     useSearchParams:()=>new URLSearchParams(),
     useWorkspaceQuery:(initial:Record<string,string>)=>[initial,()=>{}],
-    staffingNeedCopy,staffingAssignmentCopy,staffingRecordId,staffingRecordUnavailable,visibleStaffingNeed,staffingNeedsSkillScope,
+    staffingNeedCopy,staffingAssignmentCopy,staffingRecordId,staffingRecordUnavailable,visibleStaffingNeed,staffingNeedsSkillScope,staffingSkillSourceDefaults,
     P6PageActions:({children}:{children:React.ReactNode})=>children,
     P6Button:button,P6DataTable:()=>null,
     P6EmptyState:({title,action}:{title:string;action:React.ReactNode})=>React.createElement('div',{role:'status'},title,action),
