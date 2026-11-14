@@ -1,4 +1,5 @@
 const fr = {
+  tableActions: 'Actions',
   actionsFor: (label: string) => `Actions pour ${label}`,
   viewAction: 'Voir', editAction: 'Modifier', archiveAction: 'Archiver', suspendAction: 'Suspendre',
   reactivateAction: 'Réactiver', deleteAction: 'Supprimer',
@@ -36,6 +37,7 @@ const fr = {
   noData: 'Aucune donnée', noDataDescription: 'Aucune donnée n’est disponible dans ce périmètre. Vérifiez l’organisation active ou contactez votre administrateur.',
 };
 const en: typeof fr = {
+  tableActions: 'Actions',
   actionsFor: label => `Actions for ${label}`,
   viewAction: 'View', editAction: 'Edit', archiveAction: 'Archive', suspendAction: 'Suspend',
   reactivateAction: 'Reactivate', deleteAction: 'Delete',

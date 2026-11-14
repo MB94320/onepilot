@@ -36,7 +36,7 @@ const noRender=()=>null;
 const language={useP6SelectorLanguage:()=>"EN"};
 const sortGoldenRows=<T,>(rows:T[])=>rows;
 
-function loadGoldenTable() {
+function loadGoldenTable(overrides: Record<string, unknown> = {}) {
   return loadComponent("src/components/golden/GoldenTable.tsx","GoldenTable",{
     "./golden.css":{},
     "@/components/p6/P6Progress":{P6Progress:noRender},
@@ -48,6 +48,8 @@ function loadGoldenTable() {
     "@/lib/p6-ui/tableFocus":{},
     "@/lib/business/semantics":{businessBadgeMetadata:()=>undefined},
     "@/lib/projects/goldenModel":{sortGoldenRows},
+    "@/lib/p6-ui/surfaceCopy":{getP6SurfaceCopy},
+    ...overrides,
   });
 }
 
@@ -105,6 +107,56 @@ test('shared bounded tables fit short registers and scroll long registers', () =
   assert.match(css, /\[data-height-mode="content"\][^{]+\{ max-height: none; \}/);
   assert.match(css, /\.p6-data-table\.project-visual-expanded \[data-golden-table-viewport\][^{]*\{[^}]*max-height: none;[^}]*overflow: auto;/);
   assert.match(read('src/components/golden/GoldenTable.tsx'), /<div data-golden-table-viewport[^>]*overflow-auto/);
+});
+
+test("Short direct Golden registers fit their content and localize the empty row", () => {
+  for (const [locale, empty] of [["FR", "Aucun résultat"], ["EN", "No results"]]) {
+    const Table = loadGoldenTable({"@/components/p6/p6SelectorLanguage":{useP6SelectorLanguage:()=>locale}});
+    const markup = renderToStaticMarkup(React.createElement(Table,{label:"Register",rows:[],columns:[]}));
+    assert.match(markup, /max-h-\[316px\]/);
+    assert.ok(markup.includes(empty));
+    assert.ok(renderToStaticMarkup(React.createElement(Table,{label:"Register",rows:[],columns:[],emptyMessage:"Custom state"})).includes("Custom state"));
+  }
+});
+
+test("Golden row selection does not intercept nested actions, links or portal events", t => {
+  type RowProps = {onClick?:(event:unknown)=>void; "aria-selected"?:boolean};
+  const rowProps: RowProps[] = [];
+  function jsx(tag:string, props:RowProps) {
+    if(tag==="tr"&&props.onClick)rowProps.push(props);
+    return {tag,props};
+  }
+  const Table = loadGoldenTable({
+    react:{useState:(initial:unknown)=>[initial,()=>{}]},
+    "react/jsx-runtime":{jsx,jsxs:jsx},
+  });
+  const render = Table as (props:Record<string,unknown>)=>unknown;
+  const record = {title:"First"};
+  const selections: unknown[] = [];
+  render({rows:[record],columns:[],label:"Register",onSelect:(item:unknown)=>selections.push(item)});
+  assert.equal(rowProps.length,1);
+  const row = rowProps[0];
+  class MockElement {
+    interactive: boolean;
+    constructor(interactive=false) { this.interactive=interactive; }
+    closest() { return this.interactive ? this : null; }
+  }
+  const elementDescriptor=Object.getOwnPropertyDescriptor(globalThis,"Element");
+  Object.defineProperty(globalThis,"Element",{configurable:true,value:MockElement});
+  t.after(()=>{
+    if(elementDescriptor)Object.defineProperty(globalThis,"Element",elementDescriptor);
+    else Reflect.deleteProperty(globalThis,"Element");
+  });
+  const click=(target:MockElement,contained=true,defaultPrevented=false)=>row.onClick!({
+    target,currentTarget:{contains:()=>contained},defaultPrevented,
+  });
+  assert.equal(row["aria-selected"],undefined);
+  click(new MockElement(true));
+  click(new MockElement(),false);
+  click(new MockElement(),true,true);
+  assert.deepEqual(selections,[]);
+  click(new MockElement());
+  assert.deepEqual(selections,[record]);
 });
 
 test("Actions are non-sticky by default and require an explicit opt-in", () => {

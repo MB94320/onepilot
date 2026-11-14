@@ -11,19 +11,21 @@ import "./golden.css";
 import { nextColumnSort, type ColumnFilter } from "@/lib/p6-ui/columnFilters";
 import {tableFocusScrollDelta} from '@/lib/p6-ui/tableFocus';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {getP6SurfaceCopy} from '@/lib/p6-ui/surfaceCopy';
 
 export type GoldenColumn<T> = { key: string; label: string; value: (row: T) => string | number | null | undefined; displayValue?: (row: T) => string | number | null | undefined; render?: (row: T) => ReactNode; headerAddon?: ReactNode; cellClassName?: string; headerClassName?: string; sortable?: boolean; sticky?: boolean; secondary?: boolean; badge?: BusinessBadgeMetadata | false; filter?:ColumnFilter };
 // Historical contract marker: className="golden-table remains the scoped engine selector below.
-export function GoldenTable<T extends { id?: string }>({ rows, columns, label, selectedId, onSelect, actions, onSortChange, sortState, allowSortReset = false, stickyActions = false, minWidthClassName = "min-w-[1020px]", emptyMessage = "Aucun résultat pour ce périmètre. Aucune donnée de démonstration." }: Readonly<{ rows: T[]; columns: GoldenColumn<T>[]; label: string; selectedId?: string; onSelect?: (row: T) => void; actions?: (row: T) => ReactNode; onSortChange?: (sort: { key: string; direction: SortDirection }) => void; sortState?: {key:string;direction:SortDirection}; allowSortReset?: boolean; stickyActions?: boolean; minWidthClassName?: string; emptyMessage?: string }>) {
+export function GoldenTable<T extends { id?: string }>({ rows, columns, label, selectedId, onSelect, actions, onSortChange, sortState, allowSortReset = false, stickyActions = false, minWidthClassName = "min-w-[1020px]", emptyMessage }: Readonly<{ rows: T[]; columns: GoldenColumn<T>[]; label: string; selectedId?: string; onSelect?: (row: T) => void; actions?: (row: T) => ReactNode; onSortChange?: (sort: { key: string; direction: SortDirection }) => void; sortState?: {key:string;direction:SortDirection}; allowSortReset?: boolean; stickyActions?: boolean; minWidthClassName?: string; emptyMessage?: string }>) {
   const language=useP6SelectorLanguage();
   const locale=language==="EN"?"en":"fr";
+  const copy=getP6SurfaceCopy(language);
   const firstSortable = columns.find(item => item.sortable !== false);
   const [internalSort, setSort] = useState<{ key: string; direction: SortDirection }>({ key: allowSortReset ? "" : firstSortable?.key || "", direction: "asc" });
   const sort = sortState ?? internalSort;
   const column = columns.find(item => item.key === sort.key);
   const sorted = column ? sortGoldenRows(rows, column.value, sort.direction) : rows;
   function changeSort(next: typeof sort) { setSort(next); onSortChange?.(next); }
-  return <div data-golden-table-viewport style={{ scrollPaddingInlineStart: 160, scrollPaddingInlineEnd: stickyActions ? 96 : 0 }} className="h-[316px] overflow-auto" onFocusCapture={event=>{
+  return <div data-golden-table-viewport style={{ scrollPaddingInlineStart: 160, scrollPaddingInlineEnd: stickyActions ? 96 : 0 }} className="max-h-[316px] overflow-auto" onFocusCapture={event=>{
     const viewport=event.currentTarget,target=event.target;
     if(!(target instanceof HTMLElement)||!target.closest('td,th'))return;
     requestAnimationFrame(()=>{
@@ -47,8 +49,13 @@ export function GoldenTable<T extends { id?: string }>({ rows, columns, label, s
         const Icon = sort.key === item.key ? sort.direction === "asc" ? ArrowUp : ArrowDown : ArrowUpDown;
         const sticky = item.sticky ?? index === 0;
         return <th key={item.key} data-p6-secondary-column={item.secondary||undefined} data-sticky-column={sticky} aria-sort={item.sortable === false ? undefined : sort.key === item.key ? sort.direction === "asc" ? "ascending" : "descending" : "none"} className={`whitespace-nowrap border-b border-slate-200 px-3 py-3 font-semibold dark:border-slate-700 ${item.headerClassName || ""} ${sticky ? "sticky left-0 z-30 bg-slate-100 dark:bg-slate-800" : ""}`}><div className="flex items-center gap-2">{item.sortable === false ? <span>{item.label}</span> : <button type="button" className="flex items-center gap-2 rounded text-left focus-visible:outline-2 focus-visible:outline-indigo-500" onClick={() => changeSort(allowSortReset ? nextColumnSort(sort, item.key) : { key: item.key, direction: sort.key === item.key && sort.direction === "asc" ? "desc" : "asc" })}>{item.label}<Icon aria-hidden className="h-3.5 w-3.5 opacity-70" /></button>}{item.headerAddon}</div></th>;
-      })}{actions && <th data-golden-actions data-sticky-actions={stickyActions} className="border-b px-3 py-3 text-right">Actions</th>}</tr></thead>
-      <tbody>{sorted.map((row, rowIndex) => <tr key={row.id || `golden-row-${rowIndex}`} tabIndex={onSelect ? 0 : undefined} aria-selected={selectedId === row.id ? true : undefined} onClick={() => onSelect?.(row)} onKeyDown={event => {
+      })}{actions && <th data-golden-actions data-sticky-actions={stickyActions} scope="col" className="border-b px-3 py-3 text-right">{copy.tableActions}</th>}</tr></thead>
+      <tbody>{sorted.map((row, rowIndex) => <tr key={row.id || `golden-row-${rowIndex}`} tabIndex={onSelect ? 0 : undefined} aria-selected={selectedId !== undefined && selectedId === row.id ? true : undefined} onClick={event => {
+        const target=event.target;
+        if(event.defaultPrevented||!(target instanceof Element)||!event.currentTarget.contains(target))return;
+        if(target.closest('a[href],button,input,select,textarea,label,summary,[contenteditable="true"],[role="button"],[role="link"],[role="checkbox"]'))return;
+        onSelect?.(row);
+      }} onKeyDown={event => {
         if (!onSelect || event.target !== event.currentTarget) return;
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(row); }
         const sibling = event.key === "ArrowDown" ? event.currentTarget.nextElementSibling : event.key === "ArrowUp" ? event.currentTarget.previousElementSibling : event.key === "Home" ? event.currentTarget.parentElement?.firstElementChild : event.key === "End" ? event.currentTarget.parentElement?.lastElementChild : null;
@@ -61,7 +68,7 @@ export function GoldenTable<T extends { id?: string }>({ rows, columns, label, s
         const date=scalar?p6CalendarDisplay(rendered,locale):null;
         const content=scalar&&progress!==undefined?<P6Progress value={progress} label={item.label}/>:date??(metadata&&scalar?<P6SemanticBadge label={String(rendered)} category={metadata.kind==='category'?metadata.namespace??item.key:undefined} categoryValue={String(value??'')}/>:rendered);
         return <td key={item.key} data-p6-secondary-column={item.secondary||undefined} data-sticky-column={sticky} className={`border-b border-slate-100 px-3 py-3 dark:border-slate-800 ${sticky ? "sticky left-0 z-10 bg-inherit font-bold" : ""} ${item.cellClassName || ""}`} title={typeof displayValue === "string" ? displayValue : undefined}>{typeof content==='string'||typeof content==='number'?<span data-golden-cell-text>{content}</span>:content}</td>;
-      })}{actions && <td data-golden-actions data-sticky-actions={stickyActions} className="border-b px-3 py-2 text-right" onClick={event => event.stopPropagation()} onKeyDown={event => { if (["Enter", " "].includes(event.key) && event.currentTarget.contains(event.target as Node)) event.stopPropagation(); }}>{actions(row)}</td>}</tr>)}{!rows.length && <tr><td colSpan={columns.length + Number(Boolean(actions))} className="p-8 text-left text-slate-500 dark:text-slate-400"><span className="sticky left-8 inline-block max-w-60 whitespace-normal">{emptyMessage}</span></td></tr>}</tbody>
+      })}{actions && <td data-golden-actions data-sticky-actions={stickyActions} className="border-b px-3 py-2 text-right" onClick={event => event.stopPropagation()} onKeyDown={event => { if (["Enter", " "].includes(event.key) && event.currentTarget.contains(event.target as Node)) event.stopPropagation(); }}>{actions(row)}</td>}</tr>)}{!rows.length && <tr><td colSpan={columns.length + Number(Boolean(actions))} className="p-8 text-left text-slate-500 dark:text-slate-400"><span className="sticky left-8 inline-block max-w-60 whitespace-normal">{emptyMessage ?? copy.noResults}</span></td></tr>}</tbody>
     </table>
   </div>;
 }
