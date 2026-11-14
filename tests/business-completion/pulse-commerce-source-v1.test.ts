@@ -57,7 +57,7 @@ test('incomplete coverage keeps accessible rows but suppresses a consolidated va
   assert.equal(result.entries[0].id,id(1));
   assert.ok(result.truncated||result.amountIncomplete);
  }
- assert.deepEqual(read([]),{openCount:0,truncated:false,outsideEur:0,amountIncomplete:false,weighted:null,entries:[]});
+ assert.deepEqual(read([]),{openCount:0,forecast:null,truncated:false,outsideEur:0,amountIncomplete:false,weighted:null,entries:[]});
  assert.equal(read([],{count:12})?.truncated,true);
  const preview=read(Array.from({length:10},(_,index)=>opportunity(index+1)));
  assert.equal(preview?.openCount,10);
@@ -83,9 +83,28 @@ test('mounted commerce reader gets a fresh governed response and has localized d
  assert.match(workspace,/<P6AssistantPreparation/);
  assert.match(page,/queryKey:\['assistant-commerce-source',tenant\?\.id,intent\?\.id\],enabled:commerceOpen/);
  assert.match(page,/commerce\/reporting',\{\s*cache:'no-store',credentials:'same-origin',signal/);
- assert.match(page,/pulseCommerceSource\(await response\.json\(\),tenant\?\.id\?\?'',orgId\)/);
+ assert.match(page,/pulseCommerceSource\(await response\.json\(\),tenant\?\.id\?\?'',orgId,intent\?\.id==='forecast'\)/);
  assert.match(page,/commerce\.isSuccess&&!commerce\.isFetching&&!commerce\.isPlaceholderData/);
  for(const label of ['Lire les sources Commerce','Read Sales sources','Opportunités ouvertes dans l’extrait','Open opportunities in the excerpt','Aucune opportunité ouverte','No open opportunities','La lecture des sources Commerce n’est pas autorisée','You do not have permission to read Sales sources']){
   assert.ok(page.includes(label),label);
  }
+});
+
+test('forecast intent separates exact months and unavailable measurements without changing pipeline totals',()=>{
+ const rows=[
+  opportunity(1),opportunity(2,{estimated_revenue:0,target_date:'2026-11-08'}),
+  opportunity(3,{probability_percent:null,target_date:'2026-12-01'}),
+  opportunity(4,{target_date:null}),opportunity(5,{target_date:'2026-02-30'}),
+  opportunity(6,{currency:'USD',target_date:'2026-09-01'}),
+ ];
+ const payload={organizationId,rows,count:rows.length,truncated:false};
+ const result=pulseCommerceSource(payload,organizationId,org,true);
+ assert.equal(result?.forecast?.undated,2);
+ assert.deepEqual(result?.forecast?.months,[
+  {month:'2026-10',weighted:250,href:'/asteria/commerce/previsions?forecastMonth=2026-10'},
+  {month:'2026-11',weighted:0,href:'/asteria/commerce/previsions?forecastMonth=2026-11'},
+  {month:'2026-12',weighted:null,href:'/asteria/commerce/previsions?forecastMonth=2026-12'},
+ ]);
+ assert.equal(pulseCommerceSource({...payload,truncated:true},organizationId,org,true)?.forecast?.months[0].weighted,null);
+ assert.equal(pulseCommerceSource(payload,organizationId,org)?.forecast,null);
 });

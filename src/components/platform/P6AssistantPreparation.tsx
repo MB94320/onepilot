@@ -15,7 +15,7 @@ import {assistantProjectReference,assistantRequestedProject,type AssistantProjec
 import {assistantDocumentPageSize,assistantDocumentSearch,type AssistantDocumentSearchEntry} from '@/lib/business/assistantDocumentSearch';
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import type {PulseProjectAnalysis} from '@/lib/server/pulseProjectAnalysis';
-import {formatP6Currency,formatP6Date,formatP6Number} from "@/lib/p6-ui/formatters";
+import {formatP6Currency,formatP6Date,formatP6Month,formatP6Number} from "@/lib/p6-ui/formatters";
 import { P6Button,P6CoverageNotice,P6PropertyGrid } from "@/components/p6/P6Primitives";
 import { goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import {P6Pagination} from '@/components/p6/P6TableToolbar';
@@ -34,6 +34,7 @@ const commerceSourceCopy={
   count:'Opportunités ouvertes',partialCount:'Opportunités ouvertes dans l’extrait',
   weighted:'Pipeline ouvert pondéré en EUR',partial:'La lecture du registre est plafonnée. Le montant consolidé reste indisponible.',
   outsideEur:'Opportunités exclues du montant, hors EUR',missing:'Des montants, probabilités ou devises inconnus empêchent de calculer un montant complet.',
+  monthly:'Prévisions pondérées par mois', forecastMonth:'Ouvrir le mois dans les prévisions', undated:'Opportunités EUR sans date cible', noForecast:'Aucune opportunité EUR datée dans le périmètre lu.',
   excerpt:'Dernières opportunités ouvertes dans l’extrait',target:'Date cible',calculation:'Somme des montants EUR ouverts multipliés par leur probabilité. Les autres devises ne sont pas converties.',
  },
  EN:{
@@ -45,6 +46,7 @@ const commerceSourceCopy={
   count:'Open opportunities',partialCount:'Open opportunities in the excerpt',
   weighted:'Weighted open pipeline in EUR',partial:'The register read is capped. The consolidated amount remains unavailable.',
   outsideEur:'Opportunities excluded from the amount, outside EUR',missing:'Unknown amounts, probabilities or currencies prevent a complete total.',
+  monthly:'Monthly weighted forecast', forecastMonth:'Open month in forecasts', undated:'EUR opportunities without a target date', noForecast:'No dated EUR opportunities in the scope read.',
   excerpt:'Latest open opportunities in the excerpt',target:'Target date',calculation:'Sum of open EUR amounts weighted by their probability. Other currencies are not converted.',
  },
 } as const;
@@ -277,7 +279,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         cache:'no-store',credentials:'same-origin',signal,
       });
       if(!response.ok)throw Error(pulseCommerceReadFailure(response.status));
-      const source=pulseCommerceSource(await response.json(),tenant?.id??'',orgId);
+      const source=pulseCommerceSource(await response.json(),tenant?.id??'',orgId,intent?.id==='forecast');
       if(!source)throw Error('COMMERCE_UNAVAILABLE');
       return source;
     },
@@ -400,6 +402,19 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
             {commerceSource.truncated&&<P6CoverageNotice title={commerceCopy.title} tone="warning">{commerceCopy.partial}</P6CoverageNotice>}
             {commerceSource.amountIncomplete&&!commerceSource.truncated&&<P6CoverageNotice title={commerceCopy.title} tone="warning">{commerceCopy.missing}</P6CoverageNotice>}
             <p>{commerceCopy.calculation}</p>
+            {commerceSource.forecast&&<section className="space-y-2" aria-label={commerceCopy.monthly}>
+              <h3 className="font-semibold">{commerceCopy.monthly}</h3>
+              {commerceSource.forecast.undated>0&&<p>{commerceCopy.undated} · {formatP6Number(commerceSource.forecast.undated,{locale})}</p>}
+              {commerceSource.forecast.months.length===0?<p>{commerceCopy.noForecast}</p>:<ul className="grid gap-2 sm:grid-cols-2">
+                {commerceSource.forecast.months.map(period=>{
+                  const month=formatP6Month(period.month+'-01',{locale});
+                  return <li key={period.month} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+                    <Link prefetch={false} className={goldenSecondaryButtonClassName} href={period.href} aria-label={commerceCopy.forecastMonth+' · '+month}>{month}</Link>
+                    <span>{formatP6Currency(period.weighted,{locale,currency:'EUR',precision:2})}</span>
+                  </li>;
+                })}
+              </ul>}
+            </section>}
             {commerceSource.entries.length>0&&<ul className="space-y-2" aria-label={commerceCopy.excerpt}>
               {commerceSource.entries.map(entry=><li key={entry.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full whitespace-normal text-left [overflow-wrap:anywhere]'} href={entry.href}>{entry.title}</Link>

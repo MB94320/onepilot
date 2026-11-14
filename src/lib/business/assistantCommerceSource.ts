@@ -24,7 +24,7 @@ export function pulseCommerceReadFailure(status:number) {
 }
 
 /** This is a source excerpt. Suppress aggregate amounts when the source or measures are incomplete. */
-export function pulseCommerceSource(value:unknown,organizationId:string,orgId:string) {
+export function pulseCommerceSource(value:unknown,organizationId:string,orgId:string,withForecast=false) {
  if(!isRecord(value)||!organizationId||value.organizationId!==organizationId||!Array.isArray(value.rows)
   ||typeof value.count!=='number'||!Number.isSafeInteger(value.count)||value.count<value.rows.length
   ||typeof value.truncated!=='boolean'||!value.rows.every(opportunity))return null;
@@ -46,6 +46,7 @@ export function pulseCommerceSource(value:unknown,organizationId:string,orgId:st
  const amountIncomplete=unknownCurrency>0||forecast.hasMissingAmounts;
  return {
   openCount:open.length,
+  forecast:withForecast?pulseCommerceForecast(eurRows,orgId,truncated):null,
   truncated,
   outsideEur,
   amountIncomplete,
@@ -54,5 +55,22 @@ export function pulseCommerceSource(value:unknown,organizationId:string,orgId:st
    const href=links.get(row.id);
    return href?[{id:row.id,title:row.title,href,target:row.target_date}]:[];
   }),
+ };
+}
+
+/** A month links to the same date scope in the canonical Commerce forecast.
+ * Preserve months from an authorized excerpt and report a value only when its coverage is complete.
+ */
+export function pulseCommerceForecast(rows: readonly CommercialOpportunityMetric[], orgId: string, truncated: boolean) {
+ const scope = commercialForecast(rows.filter(row => row.currency === 'EUR'), []);
+ const incompleteMonths = new Set(scope.rows.filter(row => row.target_date && row.weighted === null)
+   .map(row => row.target_date!.slice(0, 7)));
+ return {
+  undated: scope.rows.filter(row => !row.target_date).length,
+  months: scope.forecast.map(period => ({
+   month: period.month,
+   weighted: truncated || incompleteMonths.has(period.month) ? null : period.weighted,
+   href: '/' + encodeURIComponent(orgId) + '/commerce/previsions?' + new URLSearchParams({forecastMonth: period.month}),
+  })),
  };
 }
