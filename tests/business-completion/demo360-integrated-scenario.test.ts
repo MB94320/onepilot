@@ -10,8 +10,12 @@ import {resourceStaffingDemandCoverage,staffingAssignmentPeriodIssue} from '../.
 import {financePeriodEconomics,financeReceivable} from '../../src/lib/business/financePeriods.ts';
 import {financeReceivableReconciliation} from '../../src/lib/finance/receivableReconciliation.ts';
 import {executiveObjectives} from '../../src/lib/pilotage/executiveSignals.ts';
-import {assistantDocumentSearch} from '../../src/lib/business/assistantDocumentSearch.ts';
-import {documentVersionComparison} from '../../src/lib/business/documentContextLinks.ts';
+import {assistantDocumentPage,assistantDocumentSearch} from '../../src/lib/business/assistantDocumentSearch.ts';
+import {documentVersionComparison,readDocumentCatalogueVersion,readDocumentPulseReturn} from '../../src/lib/business/documentContextLinks.ts';
+import {documentCatalogueProjection,documentVersionReadProjection} from '../../src/lib/business/documentReferences.ts';
+import {documentReadAuthority} from '../../src/lib/business/documentExportAuthority.ts';
+import {pulseDocumentSourceState} from '../../src/lib/business/assistantPreparationContext.ts';
+import {documentPulseVersionContinuation,documentVersionPulseHref,pulseDocumentVersionReturnHref} from '../../src/lib/business/documentVersionPulseNavigation.ts';
 
 const regions = [
   {code:'84',name:'Auvergne-Rhône-Alpes'},
@@ -92,15 +96,62 @@ test('project WBS, staffing, invoice, collections and dated executive objective 
   }
 });
 
-test('GED version comparison and Pulse only use provided catalogue projections',()=>{
+test('GED and Pulse reopen the report’s exact authorized evidence version in the same tenant',async()=>{
   for (const s of demo360Scenarios) {
-    const other = demo360Scenarios.find(candidate=>candidate.organization_id!==s.organization_id)!;
-    const versions=s.versions.map(row=>({id:row.id,number:row.version_number,status:row.status,createdAt:'2026-11-30'}));
+    const other=demo360Scenarios.find(candidate=>candidate.organization_id!==s.organization_id)!;
+    const tenant={id:s.organization_id,slug:s.slug};
+    const context=async()=>({tenants:[tenant],allowedModules:['documents']});
+    const authority=await documentReadAuthority(s.slug,context);
+    const active=await context();
+    const sourceState={ambiguous:false,tenantMatches:active.tenants.some(item=>item.id===authority.organizationId),loading:false,switching:false,error:false,documentsAllowed:authority.canRead};
+    assert.equal(pulseDocumentSourceState(sourceState),'ready');
+    assert.equal(pulseDocumentSourceState({...sourceState,switching:true}),'loading');
+    await assert.rejects(documentReadAuthority(other.slug,context),/DOCUMENT_READ_DENIED/);
+    await assert.rejects(documentReadAuthority(s.slug,async()=>({...active,allowedModules:[]})),/DOCUMENT_READ_DENIED/);
+    await assert.rejects(documentReadAuthority(s.slug,async()=>null),/AUTH_REQUIRED/);
+
+    const rows=demo360Scenarios.map(candidate=>({...candidate.document,download_url:'storage://fixture/'+candidate.master.path}));
+    const catalogue=documentCatalogueProjection(rows,authority.organizationId);
+    assert.deepEqual(catalogue.map(row=>[row.id,row.fileReferenced]),[[s.report.document_id,true]]);
+    assert.equal('download_url' in catalogue[0],false);
+    const versions=documentVersionReadProjection(demo360Scenarios.flatMap(candidate=>candidate.versions)
+      .filter(row=>row.organization_id===authority.organizationId&&row.document_id===s.report.document_id)
+      .map(row=>({...row,created_at:'2026-11-30T00:00:00Z'})));
     assert.equal(documentVersionComparison(versions,s.master.version_id,s.versions[0].id)?.selected.number,2);
     assert.equal(documentVersionComparison(versions,s.master.version_id,other.versions[0].id),null);
-    const results=assistantDocumentSearch([{...s.document,download_url:s.master.path}],s.document.code,s.pulse.document);
+    const launch=documentVersionPulseHref(s.slug,s.document.code,s.report.document_id,s.master.version_id);
+    assert.ok(launch);
+    const launched=new URL(launch,'https://p6one.invalid');
+    assert.equal(launched.pathname,`/${s.slug}/documents/automatisations`);
+    const code=launched.searchParams.get('assistant_document')??'';
+    const source=launched.searchParams.get('assistant_search_document')??'';
+    const version=launched.searchParams.get('assistant_search_version');
+    const results=assistantDocumentSearch(catalogue,code,source);
     assert.deepEqual(results.rows.map(row=>row.id),[s.document.id]);
     assert.equal('download_url' in results.rows[0],false);
-    assert.equal(assistantDocumentSearch([s.document],other.document.code,other.document.id).total,0);
+    const {selected,page}=assistantDocumentPage(results.rows,launched.searchParams.get('assistant_document_page')??'',source);
+    assert.equal(selected?.id,s.pulse.document);
+    const verified=versions.find(row=>row.id===version);
+    assert.equal(verified?.id,s.master.version_id);
+    assert.ok(selected&&verified);
+    const back=pulseDocumentVersionReturnHref(s.slug,selected.id,verified.id,code,page+1);
+    assert.ok(back);
+    const history=new URL(back,'https://p6one.invalid');
+    assert.equal(history.pathname,`/${s.slug}/documents/bibliotheque`);
+    assert.equal(history.searchParams.get('ged_document'),s.report.document_id);
+    assert.equal(readDocumentCatalogueVersion(history.searchParams).id,s.master.version_id);
+    const refreshed=new URL(history.href);
+    const pulseReturn=readDocumentPulseReturn(s.slug,refreshed.searchParams,false);
+    const continued=documentPulseVersionContinuation(pulseReturn,refreshed.searchParams,selected.id,verified.id);
+    assert.ok(continued);
+    const reopened=new URL(continued,'https://p6one.invalid');
+    assert.equal(reopened.pathname,launched.pathname);
+    assert.equal(reopened.searchParams.get('assistant_search_document'),s.report.document_id);
+    assert.equal(reopened.searchParams.get('assistant_search_version'),s.master.version_id);
+    assert.equal(reopened.searchParams.get('assistant_document'),s.document.code);
+    assert.equal(Number(reopened.searchParams.get('assistant_document_page')??'1'),page+1);
+    assert.equal(documentPulseVersionContinuation(pulseReturn,refreshed.searchParams,selected.id,other.versions[1].id),null);
+    assert.equal(assistantDocumentSearch(catalogue,other.document.code,other.document.id).total,0);
+    assert.doesNotMatch(`${back} ${continued}`,/storage|\.pdf|download_url/);
   }
 });
