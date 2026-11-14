@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {qualityNcActionParent,qualityNcSelection,readQualityNcSelection,resolveQualityNc,resolveQualityNcAction} from '../../src/lib/projects/qualityNcNavigation.ts';
+import {qualityNcActionParent,qualityNcReturnsToParent,qualityNcSelection,readQualityNcSelection,resolveQualityNc,resolveQualityNcAction} from '../../src/lib/projects/qualityNcNavigation.ts';
 import {qualityNcCopy,qualityNcLabel} from '../../src/components/quality/qualityNcCopy.ts';
 import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+import {projectDetailQuery,projectQualityDetailSelection,readProjectDetailContext} from '../../src/lib/projects/projectDetailNavigation.ts';
 
 const tenant='org-a';
 const project='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -36,6 +37,29 @@ test('NC and CAPA resolution rejects stale, foreign, archived, mismatched and du
  for(const invalid of [[action,action],[{...action,organization_id:'org-b'}],[{...action,project_id:other}],[{...action,source_entity_id:other}],[{...action,archived_at:'2026-01-01'}],[{...action,origin_type:'nonconformity',origin_id:other}],[]])assert.equal(resolveQualityNcAction(actionId,source,invalid),null);
  assert.equal(qualityNcActionParent({id:actionId,organization_id:tenant,project_id:project,origin_type:'nonconformity',origin_id:nc},[source]),source);
  assert.equal(qualityNcActionParent(action,[source,{...source,id:other}]),source);
+});
+
+test('Project CAPA opens as the only detail and its NC source returns to the same filtered parent',()=>{
+ const filters=new URLSearchParams('view=quality&q=atlas&scopeStatus=open&scopeFrom=2026-11-01');
+ const ncContext=new URLSearchParams(projectDetailQuery(filters,{qualityTable:'project_nonconformities',qualityRecord:nc}));
+ const active=new URLSearchParams(projectDetailQuery(ncContext,{qualityAction:actionId}));
+ const context=readProjectDetailContext(active);
+ const parent=projectQualityDetailSelection(context,[source],[]).row;
+ assert.equal(parent,source);
+ assert.equal(resolveQualityNcAction(context.qualityAction,parent!,[action]),action);
+ assert.equal(qualityNcReturnsToParent(action,source,nc),true);
+ assert.equal(qualityNcReturnsToParent({...action,origin_type:'nonconformity',origin_id:other},source,nc),false);
+ assert.equal(qualityNcReturnsToParent({...action,organization_id:'other'},source,nc),false);
+ assert.equal(qualityNcReturnsToParent({...action,project_id:other},source,nc),false);
+ assert.equal(qualityNcReturnsToParent(action,{...source,archived_at:'2026-11-01'},nc),false);
+ assert.equal(qualityNcReturnsToParent(action,source,other),false);
+ assert.equal(projectDetailQuery(active,{qualityAction:''}),ncContext.toString());
+ const detail=readFileSync('src/components/quality/CanonicalQualityRecordForm.tsx','utf8');
+ assert.match(detail,/showNcDetail=!isEightD\|\|!\(activeAction\|\|selectedActionId\)/);
+ assert.match(detail,/showNcDetail&&<>[^\n]*<QualityRecordDetail/);
+ assert.match(detail,/source\?\.type==='nonconformity'&&sourceTable==='project_nonconformities'&&qualityNcReturnsToParent\(fresh,sourceRow,source\.id\)\)onClose\(\)/);
+ assert.match(detail,/closeAction=\(\)=>\{setActionEditor\(null\);onSelectedActionIdChange\?\.\(''\);\}/);
+ assert.match(detail,/Linked action unavailable/);
 });
 
 test('the mounted NC route resolves only the filtered tenant register and the protected detail read',()=>{

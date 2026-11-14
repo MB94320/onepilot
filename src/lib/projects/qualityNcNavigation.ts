@@ -35,6 +35,12 @@ export function qualityNcActionParent<T extends Row>(action:Row,rows:readonly T[
  return resolveQualityNc({ncRecord:id,ncProject:project,ncAction:''},rows,action.organization_id);
 }
 
+/** Return through the already-selected NC only for its verified CAPA. */
+export function qualityNcReturnsToParent(action:Row,parent:Row,expectedParentId:string){
+ const id=projectPlanningTaskId(expectedParentId);
+ return id!==null&&projectPlanningTaskId(parent.id)===id&&qualityNcActionParent(action,[parent])===parent;
+}
+
 export function resolveQualityNcAction<T extends Row>(requestedId:string,source:Row,linkedActions:readonly T[]) {
  const id=projectPlanningTaskId(requestedId);
  if(!id)return null;
