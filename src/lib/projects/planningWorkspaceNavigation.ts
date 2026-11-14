@@ -1,3 +1,5 @@
+import type {PlanningNetwork} from '../business/projectPlanning.ts';
+
 export const planningWorkspaceViews = ['wbs','gantt','critical','alerts'] as const;
 export type PlanningWorkspaceView = typeof planningWorkspaceViews[number];
 const queryKeys = {search:'q',status:'status',project:'projectId',client:'clientId',manager:'managerId',priority:'priority',origin:'origin',effectiveness:'effectiveness',start:'start',end:'end',risk:'risk',critical:'critical'} as const;
@@ -20,18 +22,62 @@ export function planningWorkspaceQuery(search:Search,change:{view?:PlanningWorks
  return next.toString();
 }
 
+const dependencyFromKey='recordDependencyFrom';
+
+function readSingleRecordId(search:Pick<URLSearchParams,'getAll'>,key:string):string{
+ const values=search.getAll(key);
+ const id=values.length===1?values[0].trim():'';
+ return id.length<=128?id:'';
+}
+
 /** A selected planning/business record is navigation context, never authority. */
-export function readProjectRecordSelection(search:Pick<URLSearchParams,'get'>):string{
- const value=(search.get('recordId')??'').trim();
- return value.length<=128?value:'';
+export function readProjectRecordSelection(search:Pick<URLSearchParams,'getAll'>):string{
+ return readSingleRecordId(search,'recordId');
+}
+
+export function readProjectRecordDependencyFrom(search:Pick<URLSearchParams,'getAll'>):string{
+ return readSingleRecordId(search,dependencyFromKey);
 }
 
 /** Preserve the active view and filters while opening or closing a record drawer. */
-export function projectRecordSelectionQuery(search:Search,recordId:string):string{
+export function projectRecordSelectionQuery(search:Search,recordId:string,dependencyFrom=''):string{
  const next=new URLSearchParams(search.toString());
  const value=recordId.trim();
  if(value&&value.length<=128)next.set('recordId',value);else next.delete('recordId');
+ if(next.has('recordId')&&dependencyFrom&&dependencyFrom!==value&&dependencyFrom.length<=128)next.set(dependencyFromKey,dependencyFrom);
+ else next.delete(dependencyFromKey);
  return next.toString();
+}
+
+type ProjectRecord={id?:unknown;project_id?:unknown;organization_id?:unknown;archived_at?:unknown;status?:unknown};
+
+export function resolveProjectRecordSelection<T extends ProjectRecord>(visibleRows:readonly T[],recordId:string):T|null{
+ if(!recordId)return null;
+ const matches=visibleRows.filter(row=>String(row.id)===recordId);
+ return matches.length===1?matches[0]:null;
+}
+
+/** Only directly related, unambiguous tasks from the same visible project and tenant are actionable. */
+export function projectRecordDependencies<T extends ProjectRecord>(
+ selected:T|null,visibleRows:readonly T[],network:PlanningNetwork|undefined,organizationId:string,
+){
+ const targets=new Map<string,T>();
+ if(!selected?.project_id||selected.organization_id!==organizationId||selected.archived_at||selected.status==='archived'||!network||network.error)return targets;
+ const node=network.nodes.find(item=>item.id===selected.id);
+ if(!node)return targets;
+ const ids=new Set([...node.predecessors,...node.successors]);
+ const ambiguous=new Set<string>();
+ for(const row of visibleRows){
+  const id=String(row.id);
+  if(!ids.has(id)||ambiguous.has(id))continue;
+  if(targets.delete(id)){
+   ambiguous.add(id);
+   continue;
+  }
+  if(row.project_id!==selected.project_id||row.organization_id!==organizationId||row.archived_at||row.status==='archived')ambiguous.add(id);
+  else targets.set(id,row);
+ }
+ return targets;
 }
 
 /** Match a milestone against its effective scheduled date and its own critical flag. */

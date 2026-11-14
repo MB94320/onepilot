@@ -21,11 +21,12 @@ test('a planning record drawer survives F5 without dropping view, project or fil
 test('invalid oversized record context fails closed and the active page derives the drawer from filtered rows',()=>{
  const oversized='x'.repeat(129);
  assert.equal(readProjectRecordSelection(new URLSearchParams({recordId:oversized})), '');
+ assert.equal(readProjectRecordSelection(new URLSearchParams('recordId=first&recordId=second')), '');
  assert.equal(new URLSearchParams(projectRecordSelectionQuery(new URLSearchParams('projectId=p1'),oversized)).has('recordId'),false);
  const page=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');
  assert.match(page,/readProjectRecordSelection\(searchParams\)/);
- assert.match(page,/rows\.find\(row=>String\(row\.id\)===selectedRecordId\)/);
- assert.match(page,/projectRecordSelectionQuery\(current,row\?String\(row\.id\):''\)/);
+ assert.match(page,/selected=resolveProjectRecordSelection\(rows,selectedRecordId\)/);
+ assert.match(page,/projectRecordSelectionQuery\(current,row\?String\(row\.id\):'',dependencyFrom\)/);
  assert.match(page,/L’objet demandé n’est pas accessible dans le périmètre Projet filtré/);
  assert.doesNotMatch(page,/const \[selected, setSelected\] = useState/);
 });

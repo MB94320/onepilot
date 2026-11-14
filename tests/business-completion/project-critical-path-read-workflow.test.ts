@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {projectPlanningNetworks,readProjectPlanningCollection} from '../../src/lib/projects/projectCriticalPath.ts';
-import {projectRecordSelectionQuery,readPlanningWorkspace,readProjectRecordSelection} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
+import {projectRecordDependencies,projectRecordSelectionQuery,readPlanningWorkspace,readProjectRecordDependencyFrom,readProjectRecordSelection,resolveProjectRecordSelection} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
 
 const route=readFileSync('src/app/[orgId]/(protected)/projects/gantt/page.tsx','utf8');
 const page=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');
@@ -31,11 +31,49 @@ test('the active critical path opens the exact scoped task and keeps project, fi
  assert.equal(projectPlanningNetworks(tasks.filter(row=>row.project_id==='other'),dependencies,tasks)[0].visibleTasks.some(task=>task.id===id),false);
 
  assert.match(route,/mode="gantt" \{\.\.\.capabilities\}/);
- assert.match(page,/selectedRecordId\?rows\.find\(row=>String\(row\.id\)===selectedRecordId\)/);
+ assert.match(page,/selected=resolveProjectRecordSelection\(rows,selectedRecordId\)/);
  assert.match(page,/selectedTaskId=\{selectedRecordId\} onViewTask=\{openRow\}/);
  assert.match(page,/projectPlanningNetworks\(rows,planningDependencies,rawRows\)/);
  assert.match(page,/network=\{selectedPlanningNetwork\}/);
  assert.match(group,/open \|\| tasks\.some\(task=>String\(task\.id\)===selectedTaskId\)/);
+});
+
+test('critical task dependencies reopen only the exact allowed adjacent task and return after F5',()=>{
+ const task=(id:string)=>({id,project_id:'atlas',organization_id:'tenant',status:'active',code:id,name:id,start_date:'2026-11-09',due_date:'2026-11-10'});
+ const design=task('design'),review=task('review'),publish=task('publish');
+ const third=task('unlinked');
+ const tasks=[design,review,publish,third];
+ const dependencies=[
+  {project_id:'atlas',predecessor_task_id:design.id,successor_task_id:review.id},
+  {project_id:'atlas',predecessor_task_id:review.id,successor_task_id:publish.id},
+ ];
+ const {network}=projectPlanningNetworks(tasks,dependencies,tasks)[0];
+ const initial=new URLSearchParams('view=critical&projectId=atlas&status=active&ganttScale=week&q=kept');
+ const first=new URLSearchParams(projectRecordSelectionQuery(initial,review.id));
+ const initialTargets=projectRecordDependencies(review,tasks,network,'tenant');
+ assert.deepEqual([...initialTargets.keys()],[design.id,publish.id]);
+ const followed=new URLSearchParams(projectRecordSelectionQuery(first,design.id,review.id));
+ const current=resolveProjectRecordSelection(tasks,readProjectRecordSelection(followed));
+ const returnTask=projectRecordDependencies(current,tasks,network,'tenant').get(readProjectRecordDependencyFrom(followed));
+ assert.equal(returnTask,review);
+ assert.equal(projectRecordSelectionQuery(followed,returnTask!.id),first.toString());
+ assert.equal(projectRecordSelectionQuery(followed,''),initial.toString());
+ assert.equal(projectRecordDependencies(current,tasks,network,'tenant').has(third.id),false);
+ assert.equal(projectRecordDependencies(current,tasks,network,'other').size,0);
+ assert.equal(projectRecordDependencies(current,tasks,undefined,'tenant').size,0);
+ assert.equal(projectRecordDependencies(current,tasks,{...network,error:'incomplete'},'tenant').size,0);
+ assert.equal(projectRecordDependencies(current,tasks.filter(row=>row!==review),network,'tenant').size,0);
+ for(const duplicate of [{...review},{...review,project_id:'other'},{...review,organization_id:'other'},{...review,status:'archived'}]){
+  assert.equal(projectRecordDependencies(current,[duplicate,...tasks],network,'tenant').size,0);
+  assert.equal(projectRecordDependencies(current,[...tasks,duplicate],network,'tenant').size,0);
+ }
+ followed.append('recordDependencyFrom','unlinked');
+ assert.equal(readProjectRecordDependencyFrom(followed),'');
+ assert.match(page,/dependencyTargets\.get\(taskId\);if\(task\)setSelected\(task,String\(selected\.id\)\)/);
+ assert.match(page,/dependencyReturn\?[^}]+setSelected\(dependencyReturn\)/);
+ assert.match(drawer,/<P6Button onClick=\{\(\)=>onOpenDependency\(id\)\}/);
+ assert.match(drawer,/Back to the previous task/);
+ assert.match(drawer,/Revenir à la tâche précédente/);
 });
 
 test('a missing dependency endpoint outside the authorized scope invalidates the whole network',()=>{

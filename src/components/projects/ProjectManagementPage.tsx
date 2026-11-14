@@ -15,7 +15,7 @@ import {p6ExportDisplayValue} from '@/lib/p6-ui/exportDisplay';
 import {p6TableMatchesSearch} from '@/lib/p6-ui/tableSearch';
 import {sortGoldenRows} from '@/lib/projects/goldenModel';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
-import {readPlanningWorkspace,planningWorkspaceQuery,readProjectRecordSelection,projectRecordSelectionQuery,timelineMilestoneMatches,timelineProjectMatches,timelineProjectSearchText,type PlanningWorkspaceView,type PlanningFilterKey} from '@/lib/projects/planningWorkspaceNavigation';
+import {readPlanningWorkspace,planningWorkspaceQuery,readProjectRecordSelection,readProjectRecordDependencyFrom,projectRecordSelectionQuery,resolveProjectRecordSelection,projectRecordDependencies,timelineMilestoneMatches,timelineProjectMatches,timelineProjectSearchText,type PlanningWorkspaceView,type PlanningFilterKey} from '@/lib/projects/planningWorkspaceNavigation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import { P6Info as HrInfo, P6EntityCard, P6PropertyGrid, P6ActionMenu, P6KpiCard as HrMetricCard, P6KpiGroup, P6PageHeader, P6PageShell, P6SectionCard as HrSectionCard, P6SemanticBadge, P6Button, P6EmptyState } from "@/components/p6/P6Primitives";
 import { P6RecordStatusBadge as HrStatusBadge } from "@/components/p6/P6BusinessBadge";
@@ -2515,9 +2515,10 @@ export default function ProjectManagementPage({
     else updateActionContext({[key]:value});
   }
   const selectedRecordId=readProjectRecordSelection(searchParams);
-  function setSelected(row:AnyRow|null){
+  function setSelected(row:AnyRow|null,dependencyFrom=''){
     const current=new URLSearchParams(window.location.search);
-    window.history.replaceState(null,'',`${pathname}?${projectRecordSelectionQuery(current,row?String(row.id):'')}${window.location.hash}`);
+    const query=projectRecordSelectionQuery(current,row?String(row.id):'',dependencyFrom);
+    window.history.replaceState(null,'',`${pathname}${query?`?${query}`:''}${window.location.hash}`);
   }
   const [performanceDetails, setPerformanceDetails] = useState<AnyRow | null>(
     null,
@@ -2666,12 +2667,14 @@ export default function ProjectManagementPage({
           : !["high", "critical"].includes(row.priority)))
     );
   });
-  const selected=selectedRecordId?rows.find(row=>String(row.id)===selectedRecordId)??null:null;
+  const selected=resolveProjectRecordSelection(rows,selectedRecordId);
   const canEditTask=canManage&&data.dependenciesAvailable;
   const planningDependencies=data.dependenciesAvailable?data.dependencies:null;
   const planningNetworks=tab==='critical'?projectPlanningNetworks(rows,planningDependencies,rawRows):[];
   const planningNetworkByProject=new Map(planningNetworks.map(item=>[item.key,item]));
   const selectedPlanningNetwork=selected?planningNetworkByProject.get(String(selected.project_id))?.network:undefined;
+  const dependencyTargets=projectRecordDependencies(selected,rows,selectedPlanningNetwork,data.organization.id);
+  const dependencyReturn=dependencyTargets.get(readProjectRecordDependencyFrom(searchParams));
   const visibleProjectIds = new Set(
     rows.map((row) =>
       String(mode === "portfolio" || mode === "performance" ? row.id : row.project_id),
@@ -3375,7 +3378,7 @@ export default function ProjectManagementPage({
         <ProjectAnalyticsPanel orgId={orgId} mode={mode} data={analyticsData} projectActions={{canExport,onView:openRow,onEdit:canManage ? setEditing : undefined,onArchive:canArchive ? row=>archive.mutate({row,restore:false}) : undefined,onReactivate:canArchive ? row=>archive.mutate({row,restore:true}) : undefined}} />
       )}
       {tab === "alerts" && <Alerts data={data} mode={mode} />}
-      {mode!=="portfolio"&&selectedRecordId&&!selected&&(
+      {mode!=="portfolio"&&searchParams.has('recordId')&&!selected&&(
         <GoldenPanel as="div" className="flex flex-wrap items-center justify-between gap-3 border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
           <p>{english?"The requested record is unavailable in the current Project scope. The current filters and permissions still apply.":"L’objet demandé n’est pas accessible dans le périmètre Projet filtré. Les filtres et droits courants restent appliqués."}</p>
           <P6Button variant="secondary" onClick={()=>setSelected(null)}>{english?"Close this context":"Fermer ce contexte"}</P6Button>
@@ -3384,6 +3387,9 @@ export default function ProjectManagementPage({
       {selected && (mode==='timeline'?<ProjectTimelineMilestoneDrawer row={selected} onClose={()=>setSelected(null)} onEdit={canManage?()=>{setEditing(selected);setSelected(null);}:undefined}/>:
         mode==='gantt'?(!taskEditing&&<ProjectPlanningTaskDrawer row={selected} onClose={()=>setSelected(null)}
           network={selectedPlanningNetwork}
+          dependencyTargets={dependencyTargets}
+          onOpenDependency={taskId=>{const task=dependencyTargets.get(taskId);if(task)setSelected(task,String(selected.id));}}
+          onReturnDependency={dependencyReturn?()=>setSelected(dependencyReturn):undefined}
           onEdit={canEditTask?()=>{setTaskEditing(selected);setSelected(null);}:undefined}/>):
         <Drawer
           mode={mode}
