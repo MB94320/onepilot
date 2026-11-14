@@ -2,7 +2,16 @@ import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 import { FounderArtifactPublisher } from "./scripts/p6one-founder-artifact-read.cjs";
 
+import { validatePreviewBackend } from "./src/lib/auth/previewBackend";
+
+validatePreviewBackend(process.env);
+
 const nextConfig = (phase: string): NextConfig => ({
+  ...(process.env.VERCEL_ENV === "preview" ? {
+    async headers() {
+      return [{ source: "/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }];
+    },
+  } : {}),
   // Dedicated local E2E instance: do not share the running product's dev cache.
   ...(process.env.P6ONE_DEMO_LOCAL === "1"
     ? {distDir:".next-demo360-v25", typescript:{tsconfigPath:"tsconfig.demo360.json"}}

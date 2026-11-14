@@ -33,30 +33,15 @@ En cas de HTTP 500 après une modification, relevez l’URL, l’heure et le che
 
 ## Recette locale isolée
 
-Si localhost:3000 renvoie HTTP 500 après une recompilation, ouvrez un second terminal dans le dépôt et lancez :
+Depuis un terminal VS Code ouvert dans ce dépôt, lancez `npm run recipe:founder`.
 
-```powershell
-npm run recipe:founder
-```
+Attendez la ligne `Ready` puis ouvrez [127.0.0.1:3014](http://127.0.0.1:3014/login). Le lanceur indique le commit servi. Il extrait exclusivement ce commit avec Git et tar, puis lance `next build --webpack` et `next start` sur la boucle locale. Les artefacts restent dans l’instantané temporaire. Le port 3014 n’est ouvert qu’après un build réussi. Pour changer de version, commitez le delta, arrêtez le terminal propriétaire avec **Ctrl+C**, puis relancez la commande.
 
-Ouvrez [la recette sur 127.0.0.1:3014](http://127.0.0.1:3014/login). Utilisez la connexion normale pour les parcours protégés. Cette adresse utilise le contexte de session reconnu par le navigateur. Depuis la vue plateforme, ouvrez l’organisation voulue. Respectez les autorisations de l’environnement connecté.
+Le lanceur transmet les variables publiques Supabase de `.env.local` et, si défini, le nom du bucket GED privé. En mode compilé, P6ONE exige l’attestation serveur de récupération MFA de production pour ouvrir les parcours avec session. Le `200` de la page de connexion et les refus attendus sans session vérifient la disponibilité publique. Si l’attestation manque, la recette authentifiée est bloquée. Le mode `--dev` sert au diagnostic de développement et compile à la demande.
 
-Le lanceur extrait les sources et ressources du commit Git courant dans un répertoire temporaire avec Git et tar, disponibles sur Windows. Il utilise les dépendances déjà installées et les trois variables publiques Supabase de `.env.local`. Pour la recette du maître GED, il accepte aussi `P6ONE_DOCUMENT_PRIVATE_BUCKET`, un nom de bucket existant transmis au serveur uniquement. La session authentifiée et les règles Storage de ce bucket restent requises. Next.js écrit les types et les artefacts dans le dossier .next-founder-dev de l’instantané. Le cache Webpack en mémoire et la protection Windows des manifestes s’appliquent à cet instantané. Pour intégrer un changement de source, créez le commit local, arrêtez la recette avec **Ctrl+C**, puis relancez la commande. Le processus VS Code sur 3000 reste indépendant.
+### Preview isolée
 
-Pour servir des pages déjà compilées et éviter la compilation à la demande de la recette, arrêtez l’instance 3014 depuis son terminal et utilisez :
-
-```powershell
-npm run recipe:founder -- --compiled
-```
-
-Le lanceur exécute `next build --webpack` puis `next start`, sur un seul instantané Git. Attendez la fin du build puis `Ready`. Le port 3014 reste fermé si la compilation échoue. Les sorties `.next` de cet instantané sont distinctes de celles du dépôt et du mode recette à la demande.
-
-Le mode précompilé active les contrôles de production de Next.js et de P6ONE. Avec la configuration locale limitée aux variables publiques, vérifiez la compilation, les pages publiques, les ressources statiques et les redirections sans session. Une session authentifiée peut recevoir HTTP 503 si la politique serveur de récupération MFA de production est indisponible. Pour la recette métier locale avec la session Founder, utilisez `npm run recipe:founder` après avoir arrêté 3014 depuis son terminal.
-
-
-```powershell
-curl.exe --noproxy 127.0.0.1 --silent --show-error --max-time 90 --output NUL --write-out "HTTP %{http_code}\n" http://127.0.0.1:3014/login
-```
+Le projet Vercel doit être dédié au SaaS et protégé par Vercel Authentication. Le déploiement Preview utilise un commit exact et l’en-tête `X-Robots-Tag: noindex`. Fournissez dans l’environnement Preview la référence du projet de recette approuvé (`P6ONE_PREVIEW_SUPABASE_PROJECT_REF`) et les variables de ce seul projet. Le build exige son URL canonique Supabase et refuse le projet Founder. La cible doit disposer d’une attestation de session/MFA applicable et prouvée. La procédure d’autorisation figure dans le [contrat des données de recette](docs/p6one-v18/DEMO_360_DATASET_MAP.md).
 
 ## Analyse Projet dans P6ONE Pulse
 

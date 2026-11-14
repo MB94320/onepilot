@@ -120,3 +120,17 @@ Le contrôle local a confirmé la base p6one_demo360_v25 sous PostgreSQL 17.6, s
 Le contrôle renouvelé confirme la base en transaction READ ONLY et l’absence des trois tenants, des comptes Auth et des tables Storage. Le port 3004 reste sans écoute. Le test intégré c47051c raccorde la facture et le règlement à l’objectif, au rapport et à la source Recouvrement Pulse. Un solde nul mesuré est distingué d’une source indisponible et une réponse d’un autre tenant est refusée.
 
 Les tests 5834d74 relient également le signal de jalon au jalon exact dans Projet 360 et le registre GED au document du rapport de chaque scénario. Le refus GED laisse la mesure indisponible. Le banc n’a pas servi à écrire les objets ni à prouver les politiques sous un acteur authentifié.
+
+### Gate Preview et décision unique sur la cible des données
+
+Le 15 novembre 2026, la liste Supabase accessible contient ONEPILOT `eqoddpmvxxfykumnvill` (Founder), Projelys inactif et NORYSCI hors périmètre. Aucune cible hébergée P6ONE isolée n’est qualifiée. Le seul projet Vercel visible correspondant à P6ONE est `p6one-web`, réservé au site public. Le candidat local `p6one_demo360_v25` reste un banc de qualification hors réseau et sans Storage. 3004 reste suspendu.
+
+**Décision à consigner avant mouvement des données.** Désigner un projet Supabase de recette hébergé séparé de Founder par sa référence exacte, ou approuver explicitement sa création et le plafond autorisé. Désigner un projet Vercel SaaS dédié dans la bonne équipe. Une fois la référence connue, autoriser séparément les étapes du même dossier.
+
+1. Qualifier en lecture seule le projet, l’origine Auth, les trois tenants, les quatre rôles Reader/Writer/Approver/Exporter et les administrateurs de recette. Prouver le contrat de récupération MFA et la séparation des clés, des sessions et des droits avec Founder.
+2. Vérifier le schéma et les clés étrangères du lot de 99 objets du registre d’écarts. Si Audit ou Actions exige un delta SQL, obtenir son GO distinct, répéter en rollback sur la cible et garder les changements de droits séparés.
+3. Autoriser le lot de données avec les identifiants, les limites et les relations définis dans le plan R14. Créer les PDF maîtres sous GO Storage dédié, dans un bucket privé qualifié avec préfixe tenant et preuve SHA-256. Le reçu relie fiche, version et objet.
+4. Prouver en session normale les parcours de lecture, d’écriture, de validation et d’export autorisés, les refus croisés et le retrait des seuls UUID du reçu. Retirer d’abord les enfants et contrôler que les références et compteurs initiaux sont restaurés. Atlas et les autres environnements sont exclus du lot.
+5. Publier le commit exact en Preview Vercel protégée, vérifier le refus sans connexion Vercel puis `noindex`, l’Auth applicative et les refus multitenant. Valider la cible avant de fixer l’URL de recette.
+
+Le GO d’environnement reste à décider. La validation du paquet de données ne permet aucune insertion en l’absence d’une cible qualifiée.
