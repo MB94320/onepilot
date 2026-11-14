@@ -159,6 +159,41 @@ test("Golden row selection does not intercept nested actions, links or portal ev
   assert.deepEqual(selections,[record]);
 });
 
+test("Golden business form holds its submission lock before React renders and releases it after a failure",async()=>{
+  const status:unknown[]=[];
+  let handle:((event:{preventDefault:()=>void})=>Promise<void>)|undefined;
+  function jsx(tag:string, props:{onSubmit?:typeof handle}){
+    if(tag==="form")handle=props.onSubmit;
+    return {tag,props};
+  }
+  const Form=loadComponent("src/components/p6/P6BusinessForm.tsx","P6BusinessForm",{
+    react:{useState:(initial:unknown)=>[initial,(value:unknown)=>status.push(value)],useId:()=>"form",useRef:(current:unknown)=>({current})},
+    "react/jsx-runtime":{jsx,jsxs:jsx,Fragment:Symbol()},
+    "./P6FormDraftContext":{P6FormDraftContext:{Provider:noRender},useP6FormDraftScope:()=>({hasInvalidDateDraft:false})},
+    "./P6FormFooter":{P6FormFooter:noRender},
+    "./useP6DirtyGuard":{useP6CanonicalDirtyGuard:()=>({canDiscard:async()=>true})},
+    "./p6SelectorLanguage":language,
+    "@/lib/p6-ui/surfaceCopy":{getP6SurfaceCopy},
+  });
+  let submissions=0,prevented=0;
+  const first=Promise.withResolvers<void>();
+  (Form as (props:Record<string,unknown>)=>unknown)({dirty:true,valid:true,onSave:async()=>{
+    submissions+=1;
+    if(submissions===1)await first.promise;
+  }});
+  assert.ok(handle);
+  const event={preventDefault:()=>{prevented+=1;}};
+  const pending=handle(event);
+  await handle(event);
+  assert.equal(submissions,1);
+  first.reject(Error("Unconfirmed"));
+  await pending;
+  await handle(event);
+  assert.equal(submissions,2);
+  assert.equal(prevented,3);
+  assert.deepEqual(status,[true,"","Unconfirmed",false,true,"",false]);
+});
+
 test("Actions are non-sticky by default and require an explicit opt-in", () => {
   const table = read("src/components/golden/GoldenTable.tsx");
   assert.match(table, /stickyActions = false/);
