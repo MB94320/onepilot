@@ -147,7 +147,7 @@ const incompleteSourceMessage = {
   unavailable: "La source est indisponible.",
 };
 
-async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope; mode: Mode; allowedOrganizationId: string | null }|undefined, allowedFinanceOrganizationId:string|null, allowedQualityOrganizationId:string|null) {
+async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope; mode: Mode; allowedOrganizationId: string | null; objectiveId: string | null }|undefined, allowedFinanceOrganizationId:string|null, allowedQualityOrganizationId:string|null) {
   const organization = await resolveOrganization(orgId);
   const unavailableSources:string[]=[];
   const cappedSources:string[]=[];
@@ -190,15 +190,17 @@ async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope;
       else project = result.data;
     }
     if(project&&!qualityAllowed)unavailableSources.push('project_risks','project_nonconformities','project_deliverables');
-    const [objectives,reports,financials,risks,nonconformities,deliverables]=await Promise.all([
+    const [objectives,reports,reportFinancials,risks,nonconformities,deliverables]=await Promise.all([
       project&&(focus.mode==='objectives'||focus.mode==='reports')?read('pilotage_objectives',{order:'target_date',objectiveProjectId:project.id}):Promise.resolve([]),
       project&&focus.mode==='reports'?read('pilotage_reports',{order:'period_end'}):Promise.resolve([]),
-      project&&focus.mode==='reports'?readFinancials(project.id):Promise.resolve([]),
+      project&&focus.mode==='reports'?readFinancials(project.id):Promise.resolve(null),
       project&&qualityAllowed?read('project_risks',{order:'review_date',projectId:project.id}):Promise.resolve([]),
       project&&qualityAllowed?read('project_nonconformities',{order:'due_date',projectId:project.id}):Promise.resolve([]),
       project&&qualityAllowed?read('project_deliverables',{order:'planned_date',projectId:project.id}):Promise.resolve([]),
     ]);
     const scopedObjectives=pilotageRowsForProject(objectives,"objectives",project?.id);
+    const exactObjectiveSelected=focus.mode==='objectives'&&focus.objectiveId!==null&&scopedObjectives.some(row=>row.id===focus.objectiveId);
+    const financials=reportFinancials??(project&&exactObjectiveSelected?await readFinancials(project.id):[]);
     const objectiveIds=scopedObjectives.map(row=>String((row as AnyRow).id)).filter(value=>/^[0-9a-f-]{36}$/i.test(value));
     const objectiveMeasurements=project&&focus.mode==='reports'&&objectiveIds.length
       ?await read('pilotage_objective_measurements',{archived:false,order:'measured_on',objectiveIds})
@@ -265,7 +267,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const allowedFinanceOrganizationId=allowedModules.includes('finance')?active?.id??null:null;
   const allowedQualityOrganizationId=allowedModules.includes('quality')?active?.id??null:null;
   const pilotageEntitlementKey=[...allowedModules].sort().join('|')||'none';
-  const focus = projectScope ? { scope: projectScope, mode, allowedOrganizationId } : undefined;
+  const focus = projectScope ? { scope: projectScope, mode, allowedOrganizationId, objectiveId: requestedObjective } : undefined;
   const pilotageQueryKey = ["pilotage-v13", orgId, "entitlements",pilotageEntitlementKey,"finance-authority", allowedFinanceOrganizationId??"denied","quality-authority",allowedQualityOrganizationId??"denied"];
   const query = useQuery({
     queryKey: focus ? [...pilotageQueryKey, "project", focus] : pilotageQueryKey,
