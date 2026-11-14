@@ -143,10 +143,14 @@ test('the active Time and Staffing consumers carry the verified read scope',()=>
  const editor=time.slice(time.indexOf('function WeeklyTimeModal('),time.indexOf('function ValidationsPanel('));
  assert.match(editor,/if\(!canSaveWeek\)\{setSaveError\(scopeUnavailable\);return;\}/);
  assert.match(editor,/if\(assignment&&!staffingOwnTimeIncludesDay\(assignment,date\)\)return/);
- assert.match(editor,/for \(const line of lines\) \{\s*if \(dayLock\(line\.date\)\) continue;/);
+ assert.match(editor,/for \(const line of changedLines\) \{\s*if \(dayLock\(line\.date\)\) continue;/);
  assert.match(editor,/if\(!assignment\)setEntryContext\(\{week:monday,project:effectiveKey\}\)/);
  assert.match(editor,/initialProject=assignment\?\.projectId\?\?entryContext\.project/);
  assert.match(editor,/initialWeek=assignment\?staffingOwnTimeInitialWeek\(assignment,today\):resourceTimeWeekContext/);
  assert.match(editor,/min=\{firstAssignmentWeek\} max=\{assignment\?\.to\}/);
- assert.match(editor,/secondaryActions=\{canGoNext&&/);
+ assert.match(editor,/canGoNext&&<P6Button[^>]+value="next"/);
+ assert.match(editor,/ownDraft&&<P6Button type="button"[^>]+/);
+ assert.match(editor,/event\.currentTarget\.form\?\.reportValidity\(\)\)void save\('draft'\)/);
+ assert.match(editor,/changedLines\.some\(line=>dayLock\(line\.date\)\|\|!resourceTimeWeeklyDraftAllowed/);
+ assert.match(editor,/resourceTimeWeeklyDraftReadback\(data\.organization\.id,commands,refreshed\.entries\)[\s\S]*?onDraftSaved\(commands\.length\)/);
 });

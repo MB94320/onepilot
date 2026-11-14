@@ -112,6 +112,53 @@ export function resourceTimeVersionFilter(row:Pick<TimeValidationEntry,'id'|'upd
  return 'and(id.eq.'+row.id+',updated_at.eq."'+version+'")';
 }
 
+export function resourceTimeWeeklyDraftAllowed(
+ organizationId:string,selfEmployeeId:string|null,employeeId:string,entry?:TimeSubmissionEntry,
+){
+ if(!selfEmployeeId||employeeId!==selfEmployeeId)return false;
+ if(!entry)return true;
+ if(entry.organization_id!==organizationId||entry.employee_id!==selfEmployeeId||entry.status!=='draft'||
+  (entry.validation_manager_status!=null&&entry.validation_manager_status!=='draft')||
+  entry.archived_at||entry.is_availability_row||entry.finalized_at||entry.manager_validated_at)return false;
+ try{resourceTimeVersionFilter(entry);return true;}catch{return false;}
+}
+
+export function resourceTimeWeeklySaveState(mode:'draft'|'next'|'submit',submittedAt:string){
+ const status=mode==='draft'?'draft':'submitted';
+ return {status,validation_manager_status:status,submitted_at:mode==='draft'?null:submittedAt};
+}
+
+type WeeklyTimeCommand={id:string;expected_updated_at:string|null;values:Record<string,unknown>};
+const weeklyDraftMeasures=['avv_hours','management_hours','production_hours','rework_hours','training_hours',
+ 'intercontract_hours','total_hours','purchase_cost','expense_cost'] as const;
+type WeeklyDraftReadback=TimeSubmissionEntry&Partial<Record<typeof weeklyDraftMeasures[number],number|string|null>>&{
+ submitted_at?:string|null;
+ comments?:string|null;
+ purchase_currency?:string|null;
+ expense_currency?:string|null;
+};
+
+/** Confirm the exact draft batch after the governed read refresh. */
+export function resourceTimeWeeklyDraftReadback(
+ organizationId:string,commands:readonly WeeklyTimeCommand[],
+ entries:readonly WeeklyDraftReadback[],
+){
+ if(!commands.length||new Set(commands.map(command=>command.id)).size!==commands.length)return false;
+ return commands.every(command=>{
+  const matches=entries.filter(entry=>entry.id===command.id);
+  if(matches.length!==1)return false;
+  const [entry]=matches;
+  const expected=command.values;
+  return entry.status==='draft'&&entry.validation_manager_status==='draft'&&entry.submitted_at===null&&
+   resourceTimeWeeklyDraftAllowed(organizationId,entry.employee_id,String(expected.employee_id),entry)&&
+   entry.updated_at!==command.expected_updated_at&&entry.activity_date===expected.activity_date&&
+   entry.canonical_project_id===expected.canonical_project_id&&entry.activity_type===expected.activity_type&&
+   weeklyDraftMeasures.every(measure=>entry[measure]!=null&&Number(entry[measure])===expected[measure])&&
+   (entry.purchase_currency??null)===expected.purchase_currency&&(entry.expense_currency??null)===expected.expense_currency&&
+   (entry.comments??null)===expected.comments;
+ });
+}
+
 export function resourceTimeRestorableStatus(row:TimeValidationEntry):'draft'|'submitted'|'rejected'|null {
  if(!(row.archived_at||row.status==='archived') || row.is_availability_row || !row.employee_id || !row.updated_at)return null;
  const status=row.validation_manager_status;

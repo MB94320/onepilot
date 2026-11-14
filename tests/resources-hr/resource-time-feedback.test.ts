@@ -118,6 +118,79 @@ test('personal submission uses one governed RPC and confirms only a fresh matchi
  assert.deepEqual(await submit(tenant,'self',row,stamp),{rejected:true});
 });
 
+test('weekly drafting keeps the personal editable state and verifies the entire stored command batch',()=>{
+ const tenant='10000000-0000-4000-8000-000000000001';
+ const stamp='2026-11-06T17:00:00.000Z';
+ const row={id:'20000000-0000-4000-8000-000000000001',organization_id:tenant,employee_id:'self',
+  canonical_project_id:'project',activity_date:'2026-11-06',activity_type:'project_delivery',total_hours:4,
+  updated_at:stamp,purchase_cost:0,expense_cost:0,purchase_currency:null,expense_currency:null,comments:'Design',
+  avv_hours:0,management_hours:0,production_hours:4,rework_hours:0,training_hours:0,intercontract_hours:0};
+ const lifecycle=timeContract.resourceTimeWeeklySaveState('draft',stamp);
+ assert.deepEqual(lifecycle,{status:'draft',validation_manager_status:'draft',submitted_at:null});
+ assert.deepEqual(timeContract.resourceTimeWeeklySaveState('next',stamp),{status:'submitted',validation_manager_status:'submitted',submitted_at:stamp});
+ assert.deepEqual(timeContract.resourceTimeWeeklySaveState('submit',stamp),timeContract.resourceTimeWeeklySaveState('next',stamp));
+ const draft={...row,...lifecycle};
+ assert.equal(timeContract.resourceTimeWeeklyDraftAllowed(tenant,'self','self'),true);
+ assert.equal(timeContract.resourceTimeWeeklyDraftAllowed(tenant,'self','self',draft),true);
+ assert.equal(timeContract.resourceTimeWeeklyDraftAllowed(tenant,'self','other'),false);
+ assert.equal(timeContract.resourceTimeWeeklyDraftAllowed(tenant,null,'self'),false);
+ for(const blocked of [{...draft,organization_id:'other'},{...draft,employee_id:'other'},{...draft,status:'submitted'},
+  {...draft,validation_manager_status:'submitted'},{...draft,validation_manager_status:'rejected'},{...draft,updated_at:null},
+  {...draft,archived_at:stamp},{...draft,finalized_at:stamp},{...draft,manager_validated_at:stamp}]){
+  assert.equal(timeContract.resourceTimeWeeklyDraftAllowed(tenant,'self','self',blocked),false);
+ }
+ const command={id:draft.id,expected_updated_at:null,values:{...draft}};
+ const edit={...command,expected_updated_at:stamp};
+ const newer={...draft,updated_at:'2026-11-06T17:01:00.000Z'};
+ const check=timeContract.resourceTimeWeeklyDraftReadback;
+ assert.equal(check(tenant,[command],[draft]),true);
+ assert.equal(check(tenant,[edit],[newer]),true);
+ assert.equal(check(tenant,[edit],[draft]),false);
+ assert.equal(check(tenant,[command,edit],[draft]),false);
+ assert.equal(check(tenant,[command],[draft,{...draft,organization_id:'other'}]),false);
+ for(const changed of [{...draft,canonical_project_id:'different'},{...draft,activity_date:'2026-11-05'}, {...draft,total_hours:2},
+  {...draft,comments:'Different'},{...draft,production_hours:3,rework_hours:1},{...draft,purchase_cost:null},
+  {...draft,purchase_currency:'USD'},{...draft,expense_currency:'USD'},{...draft,submitted_at:stamp},
+  {...draft,status:'submitted'},{...draft,employee_id:'other'}]){
+  assert.equal(check(tenant,[command],[changed]),false);
+ }
+ const second={...command,id:'20000000-0000-4000-8000-000000000002'};
+ assert.equal(check(tenant,[command,second],[draft]),false);
+ assert.equal(check(tenant,[command,second],[draft,{...draft,id:second.id}]),true);
+});
+
+test('a weekly draft command uses the existing RPC with a stable ID and can be verified after a lost response',async()=>{
+ const tenant='10000000-0000-4000-8000-000000000001';
+ const id='20000000-0000-4000-8000-000000000001';
+ const stamp='2026-11-06T17:00:00.000Z';
+ const values={
+  employee_id:'self',canonical_project_id:null,activity_date:'2026-11-06',activity_type:'intercontract',
+  avv_hours:0,management_hours:0,production_hours:0,rework_hours:0,training_hours:0,intercontract_hours:1,total_hours:1,
+  purchase_cost:0,expense_cost:0,purchase_currency:null,expense_currency:null,comments:'Synthetic fixture',
+  ...timeContract.resourceTimeWeeklySaveState('draft',stamp),
+ };
+ const command={id,expected_updated_at:null,values};
+ const captured:unknown[]=[];
+ const readback:Parameters<typeof timeContract.resourceTimeWeeklyDraftReadback>[2][number][]=[];
+ const client={rpc(name:string,args:unknown){
+  captured.push([name,args]);
+  readback.push({id,organization_id:tenant,updated_at:stamp,...values});
+  return Promise.resolve({data:null,error:{code:'NETWORK'},status:503});
+ }};
+ const compiled=ts.transpileModule(readFileSync('src/lib/hr/saveTimeEntries.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
+ const exports:Record<string,unknown>={};
+ new Function('require','exports',compiled)((name:string)=>name==='./resourceTime'?timeContract:{createClient:()=>client},exports);
+ const save=exports.saveTimeEntries as typeof import('../../src/lib/hr/saveTimeEntries.ts').saveTimeEntries;
+ await assert.rejects(save(tenant,[command]),/non confirmée/);
+ assert.deepEqual(captured,[['p6one_hr_save_time_entries',{p_organization_id:tenant,p_entries:[command]}]]);
+ assert.equal(timeContract.resourceTimeWeeklyDraftReadback(tenant,[command],readback),true);
+ assert.equal(timeContract.resourceTimeWeeklyDraftReadback(tenant,[command],[]),false);
+ const source=readFileSync('src/components/hr/HrTimeActivitiesPage.tsx','utf8');
+ assert.match(source,/if\(mode!=='draft'\)throw error;[\s\S]*?const refreshed=await onSaved\(\)/);
+ assert.match(source,/expected_updated_at:existing\?\.updated_at\?\?null/);
+ assert.match(source,/scopeUnavailable/);
+});
+
 test('the alert action checks tenant authority and uses a readback before updating the outcome',()=>{
  const source=readFileSync('src/components/hr/HrTimeActivitiesPage.tsx','utf8');
  assert.match(source,/canSubmitAlert=canVerifySubmission&&!query\.isError&&!query\.isFetching/);
