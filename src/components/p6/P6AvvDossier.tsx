@@ -11,7 +11,7 @@ import {P6DateInput} from './P6DateInput';
 import {P6BusinessForm} from './P6BusinessForm';
 import {useP6Tenant} from './P6TenantContext';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
-import {avvProjectHref,commercePartyHref} from '@/lib/business/commerceContinuity';
+import {avvProjectHref,commerceOpportunityHref,commercePartyHref,commerceRecordId} from '@/lib/business/commerceContinuity';
 import {avvDossierCopy,avvDossierSaveMessage} from '@/lib/business/avvDossierCopy';
 import {CommerceExportPolicy} from '@/components/commerce/CommerceExportPolicy';
 import {requestCommerceExportAuthority} from '@/lib/business/commerceExportAuthority';
@@ -24,19 +24,25 @@ type Editor={operation:AvvOperation;id?:string;revision?:number;initial:Record<s
 const input=goldenInputClassName;
 
 export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOpportunity}:{orgId:string;opportunityId:string;onClose:()=>void;returnsToOpportunity?:boolean;command:(operation:string,targetId:string|null,payload:Record<string,unknown>,reason:string)=>Promise<unknown>}){
- const {active,allowedModules}=useP6Tenant();
+ const {active,allowedModules,loading,switching,error}=useP6Tenant();
  const language=useP6SelectorLanguage(),copy=avvDossierCopy(language),locale=language==='EN'?'en':'fr';
- const tenantActive=Boolean(active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('commerce'));
+ const tenantActive=Boolean(active&&(active.id===orgId||active.slug===orgId)&&!loading&&!switching&&!error&&allowedModules.includes('commerce'));
+ const requestedId=commerceRecordId(opportunityId);
  const [editor,setEditor]=useState<Editor|null>(null),[fields,setFields]=useState<Record<string,string>>({}),[reason,setReason]=useState('');
- const query=useQuery<Detail>({queryKey:['p6-avv',orgId,opportunityId],retry:false,queryFn:async({signal})=>{
-  const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=commerce&avvOpportunity=${encodeURIComponent(opportunityId)}`,{signal,cache:'no-store'});
-  const data=await response.json();if(!response.ok)throw Error(data.message);return data;
+ const query=useQuery<Detail>({queryKey:['p6-avv',orgId,requestedId],enabled:tenantActive&&requestedId!==null,retry:false,staleTime:0,gcTime:0,queryFn:async({signal})=>{
+  const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=commerce&avvOpportunity=${encodeURIComponent(requestedId??'')}`,{signal,cache:'no-store',credentials:'same-origin'});
+  if(response.status===403||response.status===404)throw Error('AVV_OUT_OF_SCOPE');
+  if(!response.ok)throw Error('AVV_SOURCE_UNAVAILABLE');
+  const data=await response.json();
+  if(commerceRecordId(data?.opportunity?.id)!==requestedId)throw Error('AVV_SOURCE_UNAVAILABLE');
+  return data;
  }});
- const exportAuthority=useQuery({queryKey:['commerce-avv-export',orgId],enabled:tenantActive&&query.isSuccess,retry:false,queryFn:async()=>{
+ const data=tenantActive&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData?query.data:null;
+ const exportAuthority=useQuery({queryKey:['commerce-avv-export',orgId],enabled:Boolean(data),retry:false,queryFn:async()=>{
   await requestCommerceExportAuthority(orgId);
   return true;
  }});
- const canExport=tenantActive&&exportAuthority.data===true&&!exportAuthority.isError;
+ const canExport=Boolean(data)&&exportAuthority.isSuccess&&!exportAuthority.isFetching&&exportAuthority.data===true;
  function open(operation:AvvOperation,row?:Requirement|Risk|Need){
   const initial:Record<string,string>=operation==='SAVE_AVV_REQUIREMENT'?{title:'',description:'',acceptanceCriteria:'',sourceReference:''}:operation==='SAVE_AVV_RISK'?{title:'',description:'',probability:'2',impact:'2',mitigationPlan:'',reviewDate:''}:{skillId:'',requiredLevel:'2',minimumPeople:'1',plannedHours:'',justification:''};
   if(row&&'acceptance_criteria' in row)Object.assign(initial,{title:row.title,description:row.description,acceptanceCriteria:row.acceptance_criteria,sourceReference:row.source_reference});
@@ -49,13 +55,17 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOppor
   for(const key of ['probability','impact','requiredLevel','minimumPeople','plannedHours'])if(key in value)value[key]=Number(value[key]);
   return value;
  }
- const data=query.data,dirty=Boolean(editor)&&(JSON.stringify(fields)!==JSON.stringify(editor?.initial)||Boolean(reason.trim()));
+ const dirty=Boolean(editor)&&(JSON.stringify(fields)!==JSON.stringify(editor?.initial)||Boolean(reason.trim()));
+ const opportunityHref=tenantActive&&!returnsToOpportunity?commerceOpportunityHref(orgId,data?.opportunity.id):null;
  const linkedProjectHref=avvProjectHref(orgId,data?.linkedProjectId,active,allowedModules);
  const linkedPartyHref=tenantActive?commercePartyHref(orgId,data?.linkedPartyId):null;
  let valid=false;if(editor&&reason.trim()&&data?.canWrite){try{validateAvvPayload(editor.operation,payload());valid=true;}catch{/* Keep invalid drafts editable; server remains authoritative. */}}
  function text(key:string,label:string,required=false){return <label className="block text-sm">{label}{required?' *':''}<textarea aria-label={label+(required?' *':'')} required={required} rows={key==='title'?1:3} maxLength={5000} className={`${input} mt-1`} value={fields[key]??''} onChange={event=>setFields(current=>({...current,[key]:event.target.value}))}/></label>;}
  return <P6Drawer title={editor?`${editor.id?copy.edit:copy.create} · ${copy.operation[editor.operation]}`:copy.title} subtitle={data?.opportunity.reference} onClose={onClose} actions={returnsToOpportunity&&!editor?<P6Button onClick={onClose}>{copy.backToOpportunity}</P6Button>:undefined} maxWidthClassName="max-w-4xl">
-  {query.isPending?<p role="status">{copy.loading}</p>:query.error?<P6EmptyState title={copy.unavailable} description={copy.readError} action={<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}/>:editor?<P6BusinessForm submitLabel={copy.save} dirty={dirty} valid={valid} onCancel={()=>setEditor(null)} onSave={async()=>{
+  {loading||switching?<p role="status">{copy.loading}</p>:!tenantActive||!requestedId?<P6EmptyState title={copy.unavailable} description={copy.accessError}/>:query.isError?<P6EmptyState title={copy.unavailable}
+    description={query.error.message==='AVV_OUT_OF_SCOPE'?copy.accessError:copy.readError}
+    action={query.error.message!=='AVV_OUT_OF_SCOPE'&&<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}/>
+    :editor?<P6BusinessForm submitLabel={copy.save} dirty={dirty} valid={valid} onCancel={()=>setEditor(null)} onSave={async()=>{
    try{await command(editor.operation,opportunityId,payload(),reason);}catch(error){throw Error(avvDossierSaveMessage(copy,error));}
    await query.refetch();setEditor(null);setReason('');
   }}>
@@ -67,13 +77,14 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOppor
     {text('justification',copy.justification)}
    </>}
    <label className="block text-sm">{copy.reason} *<input required maxLength={2000} className={`${input} mt-1`} value={reason} onChange={event=>setReason(event.target.value)}/></label>
-  </P6BusinessForm>:data&&<CommerceExportPolicy orgId={orgId} allowed={canExport}>
+  </P6BusinessForm>:!data?<p role="status">{copy.loading}</p>:<CommerceExportPolicy orgId={orgId} allowed={canExport}>
    <p className="mb-3 text-sm">{data.opportunity.title}. {copy.continuity}</p>
    {!data.canWrite&&<p role="note" className="mb-3 text-sm">{copy.readOnly}</p>}
-   {(linkedPartyHref||linkedProjectHref)&&<div className="flex flex-wrap gap-2">
+   {(opportunityHref||linkedPartyHref||linkedProjectHref)&&<nav aria-label={copy.related} className="flex flex-wrap gap-2">
+    {opportunityHref&&<Link className={goldenSecondaryButtonClassName} href={opportunityHref} prefetch={false}>{copy.openOpportunity}</Link>}
     {linkedPartyHref&&<Link className={goldenSecondaryButtonClassName} href={linkedPartyHref} prefetch={false}>{copy.party}</Link>}
     {linkedProjectHref&&<Link className={goldenSecondaryButtonClassName} href={linkedProjectHref}>{copy.project}</Link>}
-   </div>}
+   </nav>}
    <P6Accordion title={copy.requirementList} defaultOpen>
     {data.canWrite&&<P6Button onClick={()=>open('SAVE_AVV_REQUIREMENT')}>{copy.add.SAVE_AVV_REQUIREMENT}</P6Button>}
     <P6DataTable label={copy.requirementList} rows={data.requirements} canCopy={canExport} canExport={canExport} emptyTitle={copy.noRequirement} columns={[{key:'code',label:copy.reference,value:row=>row.code},{key:'title',label:copy.operation.SAVE_AVV_REQUIREMENT,value:row=>row.title},{key:'acceptance',label:copy.acceptance,value:row=>row.acceptance_criteria},{key:'source',label:copy.source,value:row=>row.source_reference}]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_REQUIREMENT',row)}>{copy.edit}</P6Button>:undefined}/>

@@ -2,10 +2,15 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
-import {validateAvvPayload,avvOperations} from '../../src/lib/business/avv.ts';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {createRequire} from 'node:module';
+import * as avv from '../../src/lib/business/avv.ts';
+import * as copy from '../../src/lib/business/avvDossierCopy.ts';
 import {businessCommandModules} from '../../src/lib/business/command.ts';
-import {commerceRecordId} from '../../src/lib/business/commerceContinuity.ts';
+import * as continuity from '../../src/lib/business/commerceContinuity.ts';
 import {resourcePagedCollection} from '../../src/lib/hr/resourcePagedCollection.ts';
+const {validateAvvPayload,avvOperations}=avv,{commerceRecordId}=continuity;
 const id='7464f718-ace7-4090-93f0-8a5abd97699f';
 test('requirements require a verifiable source and acceptance criterion',()=>{
  assert.throws(()=>validateAvvPayload('SAVE_AVV_REQUIREMENT',{title:'Exigence',sourceReference:'',acceptanceCriteria:'Contrôle'}));
@@ -169,4 +174,74 @@ test('Projet 360 opens the scoped AVV detail directly and Commerce keeps a histo
  assert.match(commerce,/opportunityId=\{activeAvvOpportunityId\} command=\{command\} onClose=\{closeAvvDossier\}/);
  assert.match(commerce,/updateWorkspace\(returnsToOpportunity\?\{avvOpportunityId:''\}:\{avvOpportunityId:'',opportunityId:''\}\)/);
  assert.match(commerce,/requestedAvvOpportunityId&&m&&!m.avvV1&&<P6EmptyState title=\{text\('Dossier AVV indisponible','Presales dossier unavailable'\)\}/);
+});
+
+test('the actual AVV drawer links only to an exact authorized opportunity and preserves the existing return when already contextual',async()=>{
+ const source=readFileSync('src/components/p6/P6AvvDossier.tsx','utf8');
+ const script=ts.transpileModule(source,{compilerOptions:{
+  module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,
+ }}).outputText;
+ const ports:Record<string,unknown>={};
+ const require=createRequire(import.meta.url);
+ const orgId='asteria-industries';
+ const dossier={opportunity:{id,title:'Presales evidence',reference:'OPP-041'},canWrite:false,requirements:[],risks:[],needs:[],skills:[]};
+ const content=({children,actions}:{children?:React.ReactNode;actions?:React.ReactNode})=>React.createElement('section',null,actions,children);
+ type QueryOptions={queryKey:unknown[];enabled:boolean;queryFn:(options:{signal:AbortSignal})=>Promise<unknown>};
+ let request:QueryOptions|undefined;
+ let active:{id:string;slug:string}|null={id:tenantId,slug:orgId};
+ let switching=false;
+ let query={isSuccess:true,isFetching:false,isPending:false,isError:false,isPlaceholderData:false,data:dossier,error:null as Error|null};
+ let response=Response.json(dossier);
+ const dependencies:Record<string,unknown>={
+  react:React,
+  'next/link':{default:({href,children}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children)},
+  '@tanstack/react-query':{useQuery:(input:QueryOptions)=>{
+    if(input.queryKey[0]==='p6-avv'){request=input;return query;}
+    return {isSuccess:false};
+  }},
+  '@/components/golden/GoldenPage':{},
+  '@/lib/p6-ui/formatters':{},
+  '@/lib/business/avv':avv,
+  './P6Primitives':{P6Drawer:content,P6Accordion:content,P6DataTable:()=>null,P6Button:content,
+   P6EmptyState:({description}:{description:string})=>React.createElement('p',null,description)},
+  './P6DataTable':{P6DataTable:()=>null},
+  './P6DateInput':{},
+  './P6BusinessForm':{},
+  './P6TenantContext':{useP6Tenant:()=>({active,allowedModules:['commerce'],loading:false,switching,error:false})},
+  './p6SelectorLanguage':{useP6SelectorLanguage:()=> 'EN'},
+  '@/lib/business/commerceContinuity':continuity,
+  '@/lib/business/avvDossierCopy':copy,
+  '@/components/commerce/CommerceExportPolicy':{CommerceExportPolicy:content},
+  '@/lib/business/commerceExportAuthority':{},
+ };
+ new Function('require','exports','fetch',script)((name:string)=>dependencies[name]??require(name),ports,
+  async(url:string,init:RequestInit)=>{
+   assert.equal(url,`/api/organizations/${orgId}/business?module=commerce&avvOpportunity=${id}`);
+   assert.equal(init.cache,'no-store');
+   assert.equal(init.credentials,'same-origin');
+   return response;
+  });
+ const render=(returnsToOpportunity=false)=>renderToStaticMarkup(React.createElement(
+  ports.P6AvvDossier as React.ComponentType<Record<string,unknown>>,
+  {orgId,opportunityId:id,returnsToOpportunity,onClose:()=>{},command:()=>assert.fail('Read-only action must not write')},
+ ));
+ assert.match(render(),new RegExp(`href="/${orgId}/commerce/workflow\\?opportunityId=${id}">Open source opportunity`));
+ assert.equal(request?.enabled,true);
+ assert.match(render(true),/Back to opportunity/);
+ assert.doesNotMatch(render(true),/Open source opportunity/);
+ response=Response.json({...dossier,opportunity:{...dossier.opportunity,id:partyId}});
+ assert.ok(request);
+ await assert.rejects(request.queryFn({signal:AbortSignal.timeout(1000)}),/AVV_SOURCE_UNAVAILABLE/);
+ response=new Response(null,{status:403});
+ await assert.rejects(request.queryFn({signal:AbortSignal.timeout(1000)}),/AVV_OUT_OF_SCOPE/);
+ query={...query,isSuccess:false,isError:true,error:Error('AVV_OUT_OF_SCOPE')};
+ assert.match(render(),/This dossier is unavailable in the active organization/);
+ assert.doesNotMatch(render(),/Open source opportunity/);
+ query={...query,isSuccess:true,isError:false,error:null};
+ switching=true;
+ assert.doesNotMatch(render(),/Open source opportunity/);
+ assert.equal(request.enabled,false);
+ switching=false;active={id:partyId,slug:'other-organization'};
+ assert.doesNotMatch(render(),/Open source opportunity/);
+ assert.equal(request.enabled,false);
 });
