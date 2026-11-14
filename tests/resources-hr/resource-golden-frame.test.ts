@@ -125,7 +125,7 @@ test('Staffing direct creation mounts the same guarded form as its own register'
   const render=(canWrite:boolean,openCreateOnMount:boolean,canonicalRequirementsAvailable=true,language='FR',period?:{from:string;to:string;error:string|null})=>{
    const exports:Record<string,unknown>={};
    const dependencies={
-    useState:React.useState,
+    useState:React.useState,useRef:React.useRef,useEffect:React.useEffect,
     useResourceCapabilities:()=>({canWrite}),
     useP6Tenant:()=>({active:{id:'qa'},allowedModules:['resources']}),
     useQuery:()=>({data:{needs:[],rows:[],canonicalRequirementsAvailable}}),
