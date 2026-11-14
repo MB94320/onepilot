@@ -13,3 +13,20 @@ export function pilotageDecisionCoverage(rows:readonly DecisionCoverageRow[]){
  }
  return {total:rows.length,measured,empty,partial,unavailable};
 }
+
+export type PilotageDecisionState='complete'|'empty'|'partial'|'unavailable';
+
+/** A decision can be described as verified only when every visible project has
+ * comparable Finance measures. An empty portfolio is neutral; a project without
+ * a period is a coverage gap, not evidence that no action is required. */
+export function pilotageDecisionState(
+ portfolio:number|null,
+ financeState:'complete'|'unavailable'|'denied',
+ currencyGap:boolean,
+ coverage:ReturnType<typeof pilotageDecisionCoverage>,
+):PilotageDecisionState{
+ if(portfolio===null||financeState!=='complete')return 'unavailable';
+ if(portfolio===0)return 'empty';
+ if(currencyGap||coverage.total!==portfolio||coverage.empty>0||coverage.partial>0||coverage.unavailable>0)return 'partial';
+ return 'complete';
+}

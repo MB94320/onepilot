@@ -344,7 +344,7 @@ test('decisions and reconciliation render the active finance links with source c
   const finance = readFileSync('src/components/finance/FinanceOperationsPage.tsx', 'utf8');
   assert.match(dashboard, /<PilotageDecisionWorkspace[\s\S]*?exportPolicy=\{policy\(\['projects', 'finance'\]\)\}/);
   assert.match(ui, /complete && !hasDecisions && <P6EmptyState/);
-  assert.match(ui, /!complete && <P6CoverageNotice/);
+  assert.match(ui, /decisionState==='partial'\|\|decisionState==='unavailable'/);
   assert.match(ui, /canReadFinance && financialGroups\.map/);
   assert.match(ui, /pilotageProjectDetailHref\(orgId, row\.id\)/);
   assert.match(ui, /executiveScopeHref\(orgId, projectScope\(row\.id\), 'finance'\)/);
