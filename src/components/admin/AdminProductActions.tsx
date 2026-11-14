@@ -9,6 +9,7 @@ import { P6ReasonField } from "@/components/p6/P6ReasonField";
 import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
 import { validAuditReason as reasonValid } from "@/lib/p6-ui/reason";
 import { adminInvitationCopy, invitationCommandError, invitationValueLabel } from "@/lib/admin/adminInvitationWorkspaceCopy";
+import {adminInvitationCanOfferCancellation} from '@/lib/admin/adminInvitationGovernance';
 import { domainLabel } from "@/lib/p6-ui/domainLabels";
 import type { AdminContext } from "@/lib/admin/adminContext";
 import type { AdminCommand } from "@/lib/admin/adminCommand";
@@ -122,7 +123,7 @@ export function AdminInvitationRowActions({context,row,onView}:{context:AdminCon
  const router=useRouter();const [open,setOpen]=useState(false);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState<string|null>(null);
  const language=useP6SelectorLanguage()==='EN'?'EN':'FR';
  const copy=adminInvitationCopy[language];
- const canCancel=["pending","sent"].includes(String(row.status)) && !row.revoked_at && !(context.authoritySource==="tenant_admin" && ["owner","admin"].includes(String(row.intended_role)));
+ const canCancel=context.permissions.includes('ADMIN')&&adminInvitationCanOfferCancellation(context.authoritySource,row);
  async function submit(){
   setLoading(true);setError(null);
   try{await runCommand(context,{action:"cancel_invitation",targetId:row.id,tenantId:String(row.organization_id),reason,payload:{}});setOpen(false);setReason("");router.refresh();}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {adminInvitationExplanation} from '../../src/lib/admin/adminInvitationGovernance.ts';
+import {adminInvitationCanOfferCancellation,adminInvitationExplanation,adminInvitationTimeline} from '../../src/lib/admin/adminInvitationGovernance.ts';
 import {adminInvitationCopy,invitationCommandError,invitationDelivery,invitationValueLabel} from '../../src/lib/admin/adminInvitationWorkspaceCopy.ts';
 import {adminInvitationSelection,adminInvitationsWorkspaceDefaults,adminServerPageHref} from '../../src/lib/admin/adminUsersWorkspace.ts';
 import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
@@ -29,7 +29,46 @@ test('the authorized invitation detail exposes prepared modules and the governed
  assert.match(workspace,/\['module_keys',invitationCopy\.modules,'text'\]/);
  assert.match(workspace,/adminInvitationExplanation\(context\.authoritySource,\{\s*status:detail\.status,intended_role:detail\.intended_role,revoked_at:detail\.revoked_at,delivery_state:detail\.delivery_state,\s*\},language\)/);
  assert.match(workspace,/key==='module_keys'\?<P6Domains/);
- assert.doesNotMatch(actions,/adminInvitationExplanation|adminInvitationGovernance/);
+ assert.match(actions,/context\.permissions\.includes\('ADMIN'\)&&adminInvitationCanOfferCancellation\(context\.authoritySource,row\)/);
+ assert.doesNotMatch(actions,/adminInvitationExplanation\(/);
+});
+
+test('cancellation display follows lifecycle and protects both canonical and alternate privileged role names',()=>{
+ for(const role of ['owner','tenant_owner','admin','tenant_admin']){
+  assert.equal(adminInvitationCanOfferCancellation('tenant_admin',{status:'pending',intended_role:role}),false);
+ }
+ assert.equal(adminInvitationCanOfferCancellation('tenant_admin',{status:'pending',intended_role:'member'}),true);
+ assert.equal(adminInvitationCanOfferCancellation('tenant_owner',{status:'sent',intended_role:'admin'}),true);
+ for(const row of [{status:'accepted'},{status:'PENDING'},{status:'sent',revoked_at:'2026-11-14'},{status:'pending',delivery_state:'CANCELLED'}]){
+  assert.equal(adminInvitationCanOfferCancellation('tenant_owner',row),false);
+ }
+});
+
+test('the invitation timeline reads only verified timestamps and distinguishes malformed and out-of-order records',()=>{
+ const created='2026-11-14T09:00:00.000Z';
+ const sent='2026-11-14 11:00:00.280001+01';
+ const closed='2026-11-14T12:00:00Z';
+ assert.deepEqual(adminInvitationTimeline({created_at:created,sent_at:sent,revoked_at:closed}),{
+  items:[
+   {id:'created',timestamp:Date.parse(created)},
+   {id:'sent',timestamp:Date.parse('2026-11-14T10:00:00.280Z')},
+   {id:'revoked',timestamp:Date.parse(closed)},
+  ],incomplete:false,conflicting:false,
+ });
+ assert.deepEqual(adminInvitationTimeline({created_at:created,status:'accepted'}).items.slice(1),
+  [{id:'sent',timestamp:null},{id:'revoked',timestamp:null}]);
+ assert.equal(adminInvitationTimeline({created_at:'2026-02-30T09:00:00Z'}).incomplete,true);
+ assert.equal(adminInvitationTimeline({created_at:'2026-11-14T09:00:00'}).incomplete,true);
+ assert.equal(adminInvitationTimeline({created_at:created,sent_at:closed,revoked_at:sent}).conflicting,true);
+ assert.equal(adminInvitationTimeline({created_at:created,sent_at:null,revoked_at:closed}).incomplete,false);
+ const workspace=readFileSync('src/components/admin/AdminWorkspace.tsx','utf8');
+ const timeline=readFileSync('src/components/admin/AdminInvitationTimeline.tsx','utf8');
+ assert.match(workspace,/isInvitation&&<AdminInvitationTimeline row=\{detail\} language=\{language\}/);
+ assert.match(timeline,/formatP6DateTime\(item\.timestamp,\{locale,fallback:copy\.unavailable\}\)/);
+ assert.doesNotMatch(timeline,/fetch\(|mutate\(|runCommand/);
+ assert.equal(adminInvitationCopy.FR.timeline.dates.sent,'Envoi enregistré');
+ assert.equal(adminInvitationCopy.EN.timeline.dates.sent,'Sending recorded');
+ assert.match(adminInvitationCopy.EN.timeline.coverage,/does not confirm receipt/);
 });
 
 test('invitation selection survives reload and follows the refreshed authorized row',()=>{
