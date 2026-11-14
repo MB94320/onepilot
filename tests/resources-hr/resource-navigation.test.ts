@@ -44,7 +44,7 @@ test('Ressources and Architecture compose the shared shell with complete reads a
 
 test('Resource 360 links to absence preparation only from a fresh tenant-scoped read with both modules',()=>{
  const page=readFileSync(new URL('../../src/components/hr/Resource360.tsx',import.meta.url),'utf8');
- assert.match(page,/return \{resourceId:person.data.id,measured/);
+ assert.match(page,/person\.value\.data\?\.id!==employeeId\)throw Error\('RESOURCE_IDENTITY_UNAVAILABLE'\)/); assert.match(page,/resourceId:resource\.id/);
  assert.match(page,/resourceOrigin=valid&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&!tenantLoading&&!tenantError&&active\?\.id===organizationId/);
  assert.match(page,/assistantHref=resourceOrigin&&allowedModules.includes\('documents'\)\s*\?pulseResourceLaunchHref\(resourceOrigin,employeeId,period.from,period.to,section\):null/);
  assert.match(page,/aria-label="Actions Ressource 360"[\s\S]+?assistantHref&&<Link className=\{goldenSecondaryButtonClassName\} href=\{assistantHref\} prefetch=\{false\}/);

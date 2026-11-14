@@ -3,10 +3,11 @@ import {useMemo} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import Link from 'next/link';
 import {createClient} from '@/lib/supabase/client';
-import {resourceWorkload,isEligibleEmployee,type ResourcePerson,type ResourceContract,type ResourceAssignment,type WorkSchedule,type HolidayCalendar,type CalendarException,type AbsenceOverview} from '@/lib/projects/resourceWorkloadEngine';
-import {resourceTimeEntries,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
+import {isEligibleEmployee,type ResourcePerson,type ResourceContract,type ResourceAssignment,type WorkSchedule,type HolidayCalendar,type CalendarException,type AbsenceOverview} from '@/lib/projects/resourceWorkloadEngine';
+import {type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
 import {resourceSkillReadProjection,type ResourceSkillProjectionSource} from '@/lib/hr/resourceSkillProjection';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
+import {resource360Measurements} from '@/lib/hr/resource360Measurements';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {ResourceKpiCard} from './ResourceKpiCard';
@@ -29,9 +30,10 @@ type Assignment=ResourceAssignment&{id:string;allocation_percent:number;assignme
 const db=createClient();
 const canonicalResourceId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const assignmentLabels:Record<string,string>={proposed:'Proposée',planned:'Planifiée',confirmed:'Confirmée',active:'Active',completed:'Terminée',cancelled:'Annulée'};
-const readable=<T,>(result:{data:unknown;error:unknown},limit=1000):T[]=>{
- if(result.error||!Array.isArray(result.data)||result.data.length>=limit)throw Error('Les sources nécessaires ne sont pas toutes disponibles. Réduisez la période ou réessayez.');
- return result.data as T[];
+const readable=<T,>(result:PromiseSettledResult<{data:unknown;error:unknown}>,limit=1000):T[]|null=>{
+ if(result.status!=='fulfilled')return null;
+ const {data,error}=result.value;
+ return !error&&Array.isArray(data)&&data.length<limit?data as T[]:null;
 };
 const hours=(n:number|null)=>n===null||!Number.isFinite(n)?'Non renseigné':`${new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2}).format(n)} h`;
 const today=()=>{const now=new Date();return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;};
@@ -47,7 +49,7 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
  const section=['overview','assignments','skills','history'].includes(period.section)?period.section:'overview';
  const valid=validResource360Period(period.from,period.to);
  const query=useQuery({queryKey:['resource-360','skill-truth-v2',organizationId,employeeId,period.from,period.to],enabled:valid,queryFn:async()=>{
-  const results=await Promise.all([
+  const results=await Promise.allSettled([
    db.from('hr_employees').select('id,is_active,employment_status,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organizationId).eq('id',employeeId).single(),
    db.from('hr_employee_contracts').select('*').eq('organization_id',organizationId).eq('employee_id',employeeId).limit(1000),
    db.from('hr_work_schedules').select('id,monday_hours,tuesday_hours,wednesday_hours,thursday_hours,friday_hours,saturday_hours,sunday_hours').eq('organization_id',organizationId).limit(1000),
@@ -59,11 +61,24 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
    resourcePagedCollection<Skill>(async(from,to)=>{const result=await db.from('hr_employee_skills').select('id,employee_id,canonical_skill_id,initial_level,self_assessed_level,current_level,level,target_level,validation_status,validated_at,validated_by_employee_id,valid_until,archived_at,status,evidence,catalog:hr_skill_catalog(name,criticality)',{count:'exact'}).eq('organization_id',organizationId).eq('employee_id',employeeId).is('archived_at',null).order('id').range(from,to);return {data:result.data as unknown as Skill[]|null,count:result.count,error:result.error};},row=>row.id),
   ]);
   const [person,contracts,schedules,calendars,holidays,absences,assignments,actual,skills]=results;
-  if(person.error||!person.data)throw Error('La fiche n’est pas accessible.');
-  const sources={contracts:readable<ResourceContract>(contracts),schedules:readable<WorkSchedule>(schedules),calendars:readable<HolidayCalendar>(calendars),holidays:readable<CalendarException>(holidays),absences:readable<AbsenceOverview>(absences)};
-  const bookings=readable<Assignment>(assignments),time=resourceTimeEntries(readable<CanonicalTimeActivity>(actual));
-  const measured=resourceWorkload(person.data as unknown as ResourcePerson,period.from,period.to,sources,bookings,time);
-  return {resourceId:person.data.id,measured,eligible:isEligibleEmployee(person.data),bookings,skills};
+  if(person.status!=='fulfilled'||person.value.error||person.value.data?.id!==employeeId)throw Error('RESOURCE_IDENTITY_UNAVAILABLE');
+  const contractRows=readable<ResourceContract>(contracts);
+  const scheduleRows=readable<WorkSchedule>(schedules);
+  const calendarRows=readable<HolidayCalendar>(calendars);
+  const holidayRows=readable<CalendarException>(holidays);
+  const absenceRows=readable<AbsenceOverview>(absences);
+  const bookings=readable<Assignment>(assignments),actualRows=readable<CanonicalTimeActivity>(actual);
+  const scheduleReady=contractRows!==null&&scheduleRows!==null&&calendarRows!==null&&holidayRows!==null;
+  const sources={
+    contracts:scheduleReady?contractRows:[],schedules:scheduleRows??[],calendars:calendarRows??[],
+    holidays:holidayRows??[],absences:absenceRows??[],absencesAvailable:absenceRows!==null,
+  };
+  const resource=person.value.data;
+  return {
+   resourceId:resource.id,eligible:isEligibleEmployee(resource),bookings,skills:skills.status==='fulfilled'?skills.value:null,
+   partial:!scheduleReady||absenceRows===null||bookings===null||actualRows===null||skills.status!=='fulfilled',
+   measured:resource360Measurements(resource as unknown as ResourcePerson,period.from,period.to,sources,scheduleReady,bookings,actualRows),
+  };
  }});
  const skillAsOf=today(),skillRows=resourceSkillReadProjection(query.data?.skills??[],skillAsOf);
  const prefix=`/${organizationId}/rh`;
@@ -80,7 +95,8 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
   <header><h2 className="text-base font-semibold">Ressource 360</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Sources canoniques · période mesurée · aucune affectation ne vaut preuve de temps réel.</p></header>
   <P6WorkflowSelector presentation="segmented" label="Lecture Ressource 360" value={section} onChange={section=>setPeriod({section})} items={[{key:'overview',label:'Synthèse'},{key:'assignments',label:'Affectations'},{key:'skills',label:'Compétences'},{key:'history',label:'Historique'}]}/>
   {(!valid||['overview','assignments'].includes(section))&&<div className="grid grid-cols-2 gap-3"><label className="block space-y-1 text-xs">Du<P6DateInput aria-label="Début de période Ressource 360" className="w-full min-w-0" value={period.from} onValueChange={value=>setPeriod({from:value})}/></label><label className="block space-y-1 text-xs">Au<P6DateInput aria-label="Fin de période Ressource 360" className="w-full min-w-0" value={period.to} onValueChange={value=>setPeriod({to:value})}/></label></div>}
-  {!valid?<p role="alert">Choisissez une période valide de 367 jours maximum.</p>:query.isLoading?<P6Loading label="Chargement des sources RH…"/>:query.error?<P6EmptyState title="Sources Ressource indisponibles" description={query.error.message} action={<P6Button onClick={()=>void query.refetch()}>Réessayer</P6Button>}/>:query.data&&<>
+  {!valid?<p role="alert">Choisissez une période valide de 367 jours maximum.</p>:query.isLoading?<P6Loading label="Chargement des sources RH…"/>:query.error?<P6EmptyState title={english?'Resource unavailable':'Ressource indisponible'} description={english?'The identity of this resource could not be confirmed in the current organization.':'L’identité de cette ressource n’a pas pu être confirmée dans l’organisation active.'} action={<P6Button onClick={()=>void query.refetch()}>{english?'Retry':'Réessayer'}</P6Button>}/>:query.data&&<>
+   {query.data.partial&&<p role="status" className="rounded-lg border p-3 text-sm">{english?'Some sources are unavailable. Unconfirmed measures are shown as unavailable.':'Certaines sources sont indisponibles. Les mesures non confirmées sont signalées.'}</p>}
    {section==='overview'&&<><div className="grid gap-3 sm:grid-cols-2">
     <ResourceKpiCard label="Capacité nette" value={hours(query.data.measured.capacity)} available={query.data.measured.capacity!==null} description="Contrat et calendrier applicables, moins absences approuvées." icon={CalendarClock}/>
     <ResourceKpiCard label="Charge affectée" value={hours(query.data.measured.assigned)} available={query.data.measured.assigned!==null} description="Affectations planifiées, confirmées ou actives." icon={UsersRound}/>
@@ -89,17 +105,16 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
    </div>
    <p className="text-sm text-slate-600 dark:text-slate-300">Charge planifiée par tâche : mesure distincte non disponible dans cette projection. Les besoins de staffing ne sont pas automatiquement une charge nominative.</p>
    {!query.data.eligible&&<p role="alert" className="rounded border border-amber-400 p-3 text-sm">Le statut courant ne permet pas de mobiliser cette ressource. La capacité historique du contrat n’est pas une disponibilité actuelle.</p>}
-   {query.data.measured.reason&&<p role="status" className="rounded-lg border p-3 text-sm">Mesure non disponible : {query.data.measured.reason}. Aucun zéro de substitution.</p>}
    {query.data.measured.overload!==null&&query.data.measured.overload>0&&<p role="alert" className="rounded-lg border border-amber-500 p-3">Surcharge sur la période : {hours(query.data.measured.overload)}. Vérifiez les engagements avant tout nouvel arbitrage.</p>}
    </>}
-   {section==='assignments'&&<P6DataTable label="Affectations de la ressource" rows={query.data.bookings} canCopy={false} canExport={false} contextKey="resource360-assignments" columns={[
+   {section==='assignments'&&(query.data.bookings===null?<P6EmptyState title={english?'Assignments unavailable':'Affectations indisponibles'}/>:<P6DataTable label="Affectations de la ressource" rows={query.data.bookings} canCopy={false} canExport={false} contextKey="resource360-assignments" columns={[
     {key:'project',label:'Projet',value:r=>r.project?[r.project.code,r.project.name].filter(Boolean).join(' · '):'Projet non accessible'},
     {key:'start',label:'Début',value:r=>r.start_date,filter:{kind:'date'},render:r=>formatP6Date(r.start_date)},{key:'end',label:'Fin',value:r=>r.end_date,filter:{kind:'date'},render:r=>formatP6Date(r.end_date)},
     {key:'status',label:'Statut',value:r=>assignmentLabels[r.assignment_status]??'État non renseigné',render:r=><P6SemanticBadge semanticValue={String(r.assignment_status??'')} label={assignmentLabels[r.assignment_status]??'État non renseigné'}/>},
     {key:'hours',label:'Affecté (h)',value:r=>r.planned_hours,render:r=>hours(r.planned_hours)},
     {key:'allocation',label:'Allocation (%)',value:r=>r.allocation_percent*100},
-   ]} actions={projectsRoot?r=>r.project&&canonicalResourceId.test(r.project_id)?<Link className={goldenSecondaryButtonClassName} prefetch={false} href={`${projectsRoot}/${encodeURIComponent(r.project_id)}?view=team`}>Ouvrir le projet</Link>:null:undefined}/>}
-   {section==='skills'&&<P6DataTable label="Compétences de la ressource" rows={skillRows} canCopy={false} canExport={false} contextKey="resource360-skills" legend={'Compétences au '+formatP6Date(skillAsOf)+' · déclaré / enregistré distinct du validé ; l’écart n’est calculé que sur une validation prouvée. La période sélectionnée pour la charge ne date pas rétroactivement ces évaluations.'} columns={[
+   ]} actions={projectsRoot?r=>r.project&&canonicalResourceId.test(r.project_id)?<Link className={goldenSecondaryButtonClassName} prefetch={false} href={`${projectsRoot}/${encodeURIComponent(r.project_id)}?view=team`}>Ouvrir le projet</Link>:null:undefined}/>)}
+   {section==='skills'&&(query.data.skills===null?<P6EmptyState title={english?'Skills unavailable':'Compétences indisponibles'}/>:<P6DataTable label="Compétences de la ressource" rows={skillRows} canCopy={false} canExport={false} contextKey="resource360-skills" legend={'Compétences au '+formatP6Date(skillAsOf)+' · déclaré / enregistré distinct du validé ; l’écart n’est calculé que sur une validation prouvée. La période sélectionnée pour la charge ne date pas rétroactivement ces évaluations.'} columns={[
     {key:'skill',label:'Compétence canonique',value:r=>r.catalog?.name??(r.canonical_skill_id?'Compétence non accessible':'Référence historique non remappée')},
     {key:'initial',label:'Niveau initial',value:r=>r.initialLevel,render:r=>r.initialLevel??'Non renseigné',secondary:true},
     {key:'self',label:'Auto-évaluation',value:r=>r.selfLevel,render:r=>r.selfLevel??'Non renseignée',secondary:true},
@@ -110,7 +125,7 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
     {key:'gap',label:'Écart prouvé',value:r=>r.provenGap,render:r=>r.provenGap??'Non calculable'},
     {key:'validity',label:'Validité',value:r=>r.valid_until??null,filter:{kind:'date'},render:r=>formatP6Date(r.valid_until),secondary:true},
     {key:'evidence',label:'Preuve / commentaire enregistré',value:r=>r.evidence??null,secondary:true},
-   ]}/>}
+   ]}/>)}
    {section==='history'&&<ResourceAuditPanel organizationId={organizationId} employeeId={employeeId}/>}
   </>}
   <nav aria-label="Actions Ressource 360" className="flex flex-wrap gap-2 text-sm"><Link className={goldenSecondaryButtonClassName} href={`${prefix}/charge?charge_view=employees&charge_resource=${encodeURIComponent(employeeId)}`}>Staffing & capacité</Link>{skillsHref&&<Link className={goldenSecondaryButtonClassName} href={skillsHref} prefetch={false}>{skillsCopy.open}</Link>}{timeHref&&<Link className={goldenSecondaryButtonClassName} href={timeHref} prefetch={false}>{timeCopy.open}</Link>}<Link className={goldenSecondaryButtonClassName} href={`${prefix}/onboarding?resource=${encodeURIComponent(employeeId)}`}>Plan d’intégration</Link><Link className={goldenSecondaryButtonClassName} href={`${prefix}/entretiens?resource=${encodeURIComponent(employeeId)}`}>Entretiens</Link>

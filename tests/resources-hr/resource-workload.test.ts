@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {resourceCapacity,resourceWorkload,resourceActualLoad,resourceAssignedLoad,type ResourceSources} from '../../src/lib/projects/resourceWorkloadEngine.ts';
+import {resource360Measurements} from '../../src/lib/hr/resource360Measurements.ts';
 const person={id:'employee',site_id:'site'};
 const pattern=(morning:string,afternoon:string)=>({days:Object.fromEntries(['monday','tuesday','wednesday','thursday','friday','saturday','sunday'].map(d=>[d,{morningHours:morning,afternoonHours:afternoon}]))});
 const sources:ResourceSources={contracts:[{employee_id:'employee',status:'active',is_primary:true,start_date:'2026-01-01',weekly_work_pattern:pattern('2','3')}],schedules:[],calendars:[{id:'cal',site_id:'site',country_code:null,is_default:false,is_active:true}],holidays:[],absences:[]};
@@ -47,4 +48,18 @@ test('unavailable absence source preserves gross hours and leaves net capacity u
  assert.equal(result.gross,5);
  assert.equal(result.absence,null);
  assert.equal(result.capacity,null);
+});
+
+test('Resource 360 keeps independent authoritative measures and never turns an unavailable source into zero',()=>{
+ const day='2026-10-24';
+ const booking={employee_id:person.id,project_id:'project',assignment_status:'active',start_date:day,end_date:day,planned_hours:8};
+ const actual={employee_id:person.id,canonical_project_id:'project',activity_date:day,total_hours:12,validation_manager_status:'approved',manager_validated_at:day+'T09:00:00Z'};
+ const unavailable=resource360Measurements(person,day,day,{...sources,absencesAvailable:false},true,[booking],[actual]);
+ assert.deepEqual(unavailable,{capacity:null,assigned:8,actual:12,availability:null,overload:null});
+ const missingBookings=resource360Measurements(person,day,day,sources,true,null,[actual]);
+ assert.deepEqual(missingBookings,{capacity:5,assigned:null,actual:12,availability:null,overload:null});
+ const unverifiedSchedule=resource360Measurements(person,day,day,{...sources,contracts:[]},false,[booking],null);
+ assert.deepEqual(unverifiedSchedule,{capacity:null,assigned:8,actual:null,availability:null,overload:null});
+ const knownEmpty=resource360Measurements(person,day,day,sources,true,[],[]);
+ assert.deepEqual(knownEmpty,{capacity:5,assigned:0,actual:null,availability:5,overload:0});
 });
