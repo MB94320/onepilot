@@ -43,6 +43,15 @@ Ouvrez [la recette sur 127.0.0.1:3014](http://127.0.0.1:3014/login). Utilisez la
 
 Le lanceur extrait les sources et ressources du commit Git courant dans un répertoire temporaire avec Git et tar, disponibles sur Windows. Il utilise les dépendances déjà installées et les trois variables publiques Supabase de `.env.local`. Pour la recette du maître GED, il accepte aussi `P6ONE_DOCUMENT_PRIVATE_BUCKET`, un nom de bucket existant transmis au serveur uniquement. La session authentifiée et les règles Storage de ce bucket restent requises. Next.js écrit les types et les artefacts dans le dossier .next-founder-dev de l’instantané. Le cache Webpack en mémoire et la protection Windows des manifestes s’appliquent à cet instantané. Pour intégrer un changement de source, créez le commit local, arrêtez la recette avec **Ctrl+C**, puis relancez la commande. Le processus VS Code sur 3000 reste indépendant.
 
+Pour servir des pages déjà compilées et éviter la compilation à la demande de la recette, arrêtez l’instance 3014 depuis son terminal et utilisez :
+
+```powershell
+npm run recipe:founder -- --compiled
+```
+
+Le lanceur exécute `next build --webpack` puis `next start`, sur un seul instantané Git. Attendez la fin du build puis `Ready`. Le port 3014 reste fermé si la compilation échoue. Les sorties `.next` de cet instantané sont distinctes de celles du dépôt et du mode recette à la demande.
+
+
 ```powershell
 curl.exe --noproxy 127.0.0.1 --silent --show-error --max-time 90 --output NUL --write-out "HTTP %{http_code}\n" http://127.0.0.1:3014/login
 ```
