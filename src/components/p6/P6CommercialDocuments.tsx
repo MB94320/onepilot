@@ -7,8 +7,9 @@ import {Calculator,CheckCircle2} from 'lucide-react';
 import {P6CostingSheet} from './P6CostingSheet';
 import {P6OrderSheet} from './P6OrderSheet';
 import {P6PtfSheet} from './P6PtfSheet';
+import {ptfDocumentContext,readPtfDocumentContext} from '@/lib/business/ptfDocumentNavigation';
 import {P6DataTable} from './P6DataTable';
-import {P6ActionMenu,P6Button,P6Drawer,P6EmptyState,P6PageActions} from './P6Primitives';
+import {P6ActionMenu,P6Button,P6CoverageNotice,P6Drawer,P6EmptyState,P6PageActions} from './P6Primitives';
 import {formatP6Currency,formatP6Date} from '@/lib/p6-ui/formatters';
 import {P6BusinessForm} from './P6BusinessForm';
 import {P6DateInput} from './P6DateInput';
@@ -38,7 +39,8 @@ export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite
  const orderRegister=requested==='order'||requested==='contract';
  const registerType=orderRegister?'orders':requested==='quote'?'quotes':null;
  const defaultKind=requested==='quote'||requested==='contract'?requested:'all';
- const [context,updateContext]=useWorkspaceQuery({documentKind:defaultKind,documentId:'',documentDetailId:'',documentDetailClosed:'',orderSheetId:'',orderVersionId:'',orderVersionOffset:'',costingQuoteId:'',costingVersionId:'',costingDocumentId:'',quoteOrigin:'',sourceOrderId:'',sourceOrderVersion:'',sourceOrderOffset:'',documentSearch:'',documentOffset:''});
+ const searchParams=useSearchParams();
+ const [context,updateContext]=useWorkspaceQuery({documentKind:defaultKind,documentId:'',documentDetailId:'',documentDetailClosed:'',orderSheetId:'',orderVersionId:'',orderVersionOffset:'',costingQuoteId:'',costingVersionId:'',costingDocumentId:'',quoteOrigin:'',sourceOrderId:'',sourceOrderVersion:'',sourceOrderOffset:'',documentSearch:'',documentOffset:'',...ptfDocumentContext});
  const linkedOrderId=requested==='order'&&documentIdPattern.test(context.orderSheetId)?context.orderSheetId.toLowerCase():null;
  const linkedQuoteId=requested==='quote'&&documentIdPattern.test(context.costingQuoteId)?context.costingQuoteId.toLowerCase():null;
  const type:'all'|'quote'|'order'|'contract'=allowedTypes.includes(context.documentKind as Fields['type'])?context.documentKind as Fields['type']:defaultKind;
@@ -84,7 +86,9 @@ export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite
   try{return await command(...args);}catch(error){throw Error(language==='EN'?copy.writeFailed:error instanceof Error?error.message:copy.writeFailed);}
  };
  const [edit,setEdit]=useState<CommercialDocumentRow|null|undefined>(undefined),[accept,setAccept]=useState<CommercialDocumentRow|null>(null);
- const [ptfQuote,setPtfQuote]=useState<string|null>(null);
+ const ptfContext=requested==='quote'&&ptfEnabled?readPtfDocumentContext(searchParams):null;
+ const ptfQuote=ptfContext?.source?.quote??null;
+ const setPtfQuote=(quote:string|null)=>updateContext({...ptfDocumentContext,ptfQuoteId:quote??''});
  const detailReady=registerType&&!canReuseSource
    ?register.isSuccess&&!register.isFetching&&!register.isPlaceholderData&&searchTerm===debouncedSearch
    :sourceFresh;
@@ -136,7 +140,8 @@ export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite
   {accept&&<P6Drawer title={copy.recordAcceptance} onClose={()=>setAccept(null)}><p className="mb-4 text-sm">{copy.acceptanceHelp(accept.reference)}</p><P6BusinessForm dirty={Boolean(reason||evidence)} valid={Boolean(reason.trim()&&evidence.trim())} onCancel={()=>setAccept(null)} onSave={async()=>{await formCommand('ACCEPT_QUOTE',accept.id,{evidenceReference:evidence.trim()},reason);setAccept(null);}}><label className="block text-sm">{copy.evidence} <span className="text-rose-600">*</span><input required value={evidence} onChange={e=>setEvidence(e.target.value)} className={input}/><span className="text-xs text-slate-500">{copy.evidenceHelp}</span></label><label className="block text-sm">{copy.reason} <span className="text-rose-600">*</span><input required value={reason} onChange={e=>setReason(e.target.value)} className={input}/></label></P6BusinessForm></P6Drawer>}
  {linkedQuoteId&&<P6CostingSheet key={linkedQuoteId} orgId={orgId} quoteId={linkedQuoteId} sourceVersionId={context.costingVersionId} onClearSourceVersion={()=>updateContext({costingVersionId:'',costingDocumentId:''})} command={command} onClose={closeCostingSheet}/>}
  {linkedOrderId&&<P6OrderSheet key={linkedOrderId} orgId={orgId} orderId={linkedOrderId} command={command} onClose={closeOrderSheet} orderVersionId={context.orderVersionId} orderVersionOffset={context.orderVersionOffset} onOrderVersionChange={(orderVersionId,offset)=>updateContext({orderVersionId,orderVersionOffset:offset?String(offset):''})}/>}
- {ptfQuote&&<P6PtfSheet orgId={orgId} quoteId={ptfQuote} command={command} onClose={()=>setPtfQuote(null)}/>}
+ {ptfContext?.present&&!ptfQuote&&<P6CoverageNotice title={language==='EN'?'Source proposal unavailable':'Proposition source indisponible'} tone="warning" action={<P6Button onClick={()=>setPtfQuote(null)}>{copy.returnRegister}</P6Button>}>{language==='EN'?'Check the quote, version and document references.':'Vérifiez les références du devis, de la version et de la fiche.'}</P6CoverageNotice>}
+ {ptfQuote&&ptfContext?.source&&<P6PtfSheet key={`${ptfQuote}:${ptfContext.source.document??''}:${ptfContext.source.version??''}`} orgId={orgId} quoteId={ptfQuote} source={ptfContext.source} command={command} onClose={()=>setPtfQuote(null)}/>}
  </section>;
 }
 import {goldenInputClassName,goldenDatasetSelectClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
