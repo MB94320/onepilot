@@ -40,6 +40,7 @@ import {documentCatalogueScopeDefaults,documentCatalogueWorkspaceDefaults,docume
 import {documentCatalogueSelectionState,readDocumentCatalogueVersion,readDocumentPulseReturn} from '@/lib/business/documentContextLinks';
 import {readWorkspaceSelections} from '@/lib/p6-ui/workspaceQuery';
 import {formatP6Number} from '@/lib/p6-ui/formatters';
+import {normalizeSearch} from '@/lib/p6-ui/search';
 import {catalogueColumnFilterValue, matchesCatalogueColumnFilter} from './documentCatalogueFilters';
 
 type AnyRow = Record<string, any>;
@@ -100,10 +101,10 @@ async function loadDocumentReviewQueue(orgId:string,signal:AbortSignal) {
 }
 
 const masterDownloadCopy = {
-  FR:{label:'Télécharger le fichier maître',openExternal:'Ouvrir le fichier maître dans un nouvel onglet',auth:'Reconnectez-vous pour télécharger le fichier maître.',denied:'Le téléchargement n’est plus autorisé dans ce périmètre.',storageDenied:'Vous n’avez pas accès au fichier maître de cette fiche.',missing:'Aucun fichier maître accessible pour cette fiche.',failed:'Le fichier maître est temporairement indisponible.',authorityUnavailable:'Autorisation indisponible'},
-  EN:{label:'Download the master file',openExternal:'Open the master file in a new tab',auth:'Sign in again to download the master file.',denied:'Download is no longer authorized in this scope.',storageDenied:'You cannot access the master file for this record.',missing:'No accessible master file for this record.',failed:'The master file is temporarily unavailable.',authorityUnavailable:'Permission unavailable'},
+  FR:{label:'Télécharger le fichier maître',openExternal:'Ouvrir le fichier maître dans un nouvel onglet',auth:'Reconnectez-vous pour télécharger le fichier maître.',denied:'Le téléchargement n’est plus autorisé dans ce périmètre.',storageDenied:'Vous n’avez pas accès au fichier maître de cette fiche.',missing:'Aucun fichier maître accessible pour cette fiche.',failed:'Le fichier maître est temporairement indisponible.',popup:'Autorisez l’ouverture d’un nouvel onglet puis réessayez.',authorityUnavailable:'Autorisation indisponible'},
+  EN:{label:'Download the master file',openExternal:'Open the master file in a new tab',auth:'Sign in again to download the master file.',denied:'Download is no longer authorized in this scope.',storageDenied:'You cannot access the master file for this record.',missing:'No accessible master file for this record.',failed:'The master file is temporarily unavailable.',popup:'Allow a new tab to open and try again.',authorityUnavailable:'Permission unavailable'},
 } as const;
-type MasterDownloadError = 'auth'|'denied'|'storageDenied'|'missing'|'failed';
+type MasterDownloadError = 'auth'|'denied'|'storageDenied'|'missing'|'failed'|'popup';
 
 export default function DocumentToolsPage({ params, mode }: { params: Promise<{ orgId: string }>; mode: DocumentToolsMode }) {
   const { orgId } = use(params);
@@ -165,14 +166,17 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     :detailCopy.backToPulse}:null;
   const pulseOrigin=()=>workspace.ged_origin==='pulse-search'&&!workspace.ged_pulse_q&&pulseReturnHref?{ged_pulse_q:search}:{};
   const setSearch=(ged_q:string)=>setWorkspace({...pulseOrigin(),ged_q});
+  const searchNeedle=normalizeSearch(search);
   const setModuleKey=(ged_module:string)=>setWorkspace({ged_module});
   const setPhase=(ged_phase:string)=>setWorkspace({ged_phase});
   const setFormat=(ged_format:string)=>setWorkspace({ged_format});
-  const [downloadError,setDownloadError]=useState<MasterDownloadError|null>(null);
-  const [externalMaster,setExternalMaster]=useState<{documentId:string;href:string}|null>(null);
+  const [downloadFeedback,setDownloadFeedback]=useState<{scope:string;error:MasterDownloadError}|null>(null);
+  const [externalMasterScope,setExternalMasterScope]=useState<string|null>(null);
   const [reviewOpenError,setReviewOpenError]=useState('');
-  const downloadRequest=useRef<AbortController|null>(null);
-  const [downloading,setDownloading]=useState(false);
+  const downloadRequest=useRef<{scope:string;controller:AbortController}|null>(null);
+  const [downloadingScope,setDownloadingScope]=useState<string|null>(null);
+  const returnFocus=useRef<{id:string}|null>(null);
+  const catalogueScopeRef=useRef<HTMLDivElement>(null);
   const [selectedAgent, setSelectedAgent] = useState<AnyRow | null>(null);
   const baseRows=query.data?.rows??[];
   const rows=baseRows.filter(row=>!config.category||config.category.includes(text(row.category).toLowerCase()));
@@ -181,37 +185,50 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const requestedDocumentId=requestedDocumentValues.length===1?requestedDocumentValues[0].trim():'';
   const selected=agents ? selectedAgent : catalogueReady?rows.find(row=>row.id===requestedDocumentId)??null:null;
   const selectedId=selected?.id;
-  useEffect(()=>()=>downloadRequest.current?.abort(),[orgId,selectedId]);
+  const selectedScope=selectedId?JSON.stringify([orgId,selectedId]):null;
+  const downloading=Boolean(selectedScope&&downloadingScope===selectedScope);
+  const downloadError=downloadFeedback&&downloadFeedback.scope===selectedScope?downloadFeedback.error:null;
+  useEffect(()=>()=>{
+   if(downloadRequest.current?.scope===selectedScope)downloadRequest.current?.controller.abort();
+  },[selectedScope]);
   const selectionState=agents?'none':catalogueReady&&requestedDocumentValues.length>1?'unavailable'
     :documentCatalogueSelectionState(requestedDocumentId,rows,catalogueReady);
   function setSelected(row:AnyRow|null) {
-   downloadRequest.current?.abort();
+   if(!row&&tab==='pilotage')returnFocus.current={id:String(selectedId??requestedDocumentId)};
+   downloadRequest.current?.controller.abort();
    downloadRequest.current=null;
-   setDownloading(false);
-   setDownloadError(null);
-   setExternalMaster(null);
+   setDownloadingScope(null);
+   setDownloadFeedback(null);
+   setExternalMasterScope(null);
    if(agents)setSelectedAgent(row);
    else setWorkspace({ged_document:row?String(row.id):"",ged_version:""});
   }
-  async function downloadMaster(documentId:string) {
-    if(downloadRequest.current&&!downloadRequest.current.signal.aborted)return;
-    const request=new AbortController();
+  async function downloadMaster(documentId:string,openExternal=false) {
+    if(!selectedScope||String(selectedId)!==documentId||exportAuthority.data!==true||downloading)return;
+    if(downloadRequest.current&&!downloadRequest.current.controller.signal.aborted)return;
+    const report=(error:MasterDownloadError)=>setDownloadFeedback({scope:selectedScope,error});
+    const popup=openExternal?window.open('about:blank','_blank'):null;
+    if(openExternal&&!popup){report('popup');return;}
+    if(popup)popup.opener=null;
+    let externalOpened=false;
+    const controller=new AbortController();
+    const request={scope:selectedScope,controller};
     downloadRequest.current=request;
-    setDownloading(true);
-    setDownloadError(null);
-    setExternalMaster(null);
+    setDownloadingScope(selectedScope);
+    setDownloadFeedback(null);
+    if(!openExternal)setExternalMasterScope(null);
     try {
       const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/download-reference?documentId='+encodeURIComponent(documentId),{
-        cache:'no-store',credentials:'same-origin',signal:request.signal,
+        cache:'no-store',credentials:'same-origin',signal:controller.signal,
       });
-      if(request.signal.aborted)return;
+      if(controller.signal.aborted)return;
       if(!response.ok){
         const denial=response.status===403?await response.json().catch(()=>null):null;
-        if(request.signal.aborted)return;
+        if(controller.signal.aborted)return;
         const storageDenied=denial?.code==='DOCUMENT_MASTER_STORAGE_DENIED';
         if(response.status===401||(response.status===403&&!storageDenied))queryClient.setQueryData(authorityKey,false);
         if(response.status===401)queryClient.setQueryData(['document-read-authority',orgId],false);
-        setDownloadError(response.status===401?'auth':response.status===403?(storageDenied?'storageDenied':'denied'):response.status===404?'missing':'failed');
+        report(response.status===401?'auth':response.status===403?(storageDenied?'storageDenied':'denied'):response.status===404?'missing':'failed');
         return;
       }
       if(response.headers.get('content-type')==='application/octet-stream'){
@@ -219,21 +236,33 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
         const filename=/^attachment; filename="([A-Za-z0-9][A-Za-z0-9._-]{0,127})"$/.exec(disposition)?.[1];
         if(!filename)throw Error('DOCUMENT_MASTER_REFERENCE_INVALID');
         const file=await response.blob();
-        if(request.signal.aborted)return;
+        if(controller.signal.aborted)return;
         const url=URL.createObjectURL(file);
         const link=document.createElement('a');
         link.download=filename;
         link.href=url;
         link.click();
+        setExternalMasterScope(null);
         setTimeout(()=>URL.revokeObjectURL(url),1000);
         return;
       }
       const body=await response.json();
-      if(request.signal.aborted)return;
+      if(controller.signal.aborted)return;
       if(typeof body?.href!=='string')throw Error('DOCUMENT_MASTER_REFERENCE_INVALID');
       const href=new URL(body.href);
+      if(!['http:','https:'].includes(href.protocol)||href.username||href.password)throw Error('DOCUMENT_MASTER_REFERENCE_INVALID');
       if(href.origin!==window.location.origin){
-        setExternalMaster({documentId,href:href.href});
+        if(href.protocol!=='https:')throw Error('DOCUMENT_MASTER_REFERENCE_INVALID');
+        if(popup&&!popup.closed){
+          const link=popup.document.createElement('a');
+          link.href=href.href;
+          link.rel='noopener noreferrer';
+          link.referrerPolicy='no-referrer';
+          popup.document.body.append(link);
+          link.click();
+          externalOpened=true;
+          setExternalMasterScope(null);
+        }else setExternalMasterScope(selectedScope);
         return;
       }
       const link=document.createElement('a');
@@ -241,12 +270,14 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
       link.href=href.href;
       link.rel='noopener noreferrer';
       link.click();
+      setExternalMasterScope(null);
     }catch{
-      if(!request.signal.aborted)setDownloadError('failed');
+      if(!controller.signal.aborted)report('failed');
     }finally{
+      if(popup&&!externalOpened)popup.close();
       if(downloadRequest.current===request){
         downloadRequest.current=null;
-        setDownloading(false);
+        setDownloadingScope(null);
       }
     }
   }
@@ -263,6 +294,20 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    await Promise.all([reviewQuery.refetch(),query.refetch()]);
   }
   const tableRef = useRef<HTMLElement | null>(null);
+  useEffect(()=>{
+   const restore=returnFocus.current;
+   if(!restore||selectedId||requestedDocumentValues.length||tab!=='pilotage')return;
+   const frame=requestAnimationFrame(()=>{
+    returnFocus.current=null;
+    const catalogue=tableRef.current;
+    const matching=catalogue&&Array.from(catalogue.querySelectorAll<HTMLElement>('[data-ged-result]')).find(result=>result.dataset.gedResult===restore.id);
+    const searchInput=catalogueScopeRef.current?.querySelector<HTMLElement>('input[type="search"]');
+    const target=matching?.closest<HTMLElement>('tr')??matching?.querySelector<HTMLElement>('button')??
+      (searchInput?.getClientRects().length?searchInput:catalogue);
+    target?.focus();
+   });
+   return ()=>cancelAnimationFrame(frame);
+  },[requestedDocumentValues.length,selectedId,tab]);
 
   const columns = config.agents ? [
     { key: "code", label: copy.columns.assistants.code, value: (row: AnyRow) => row.code || "—" },
@@ -294,8 +339,8 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     setWorkspace({ged_columns:Object.keys(next).length?JSON.stringify(next):''});
   };
   const filteredRows = rows.filter((row) => {
-    const haystack = columns.map(column=>valueFor(row,column)+' '+catalogueColumnFilterValue(row,column.key)).join(" ").toLocaleLowerCase(locale);
-    return (!search.trim() || haystack.includes(search.trim().toLocaleLowerCase(locale)))
+    const haystack = normalizeSearch(columns.map(column=>valueFor(row,column)+' '+catalogueColumnFilterValue(row,column.key)).join(' '));
+    return (!searchNeedle || haystack.includes(searchNeedle))
       && (!moduleKey || row.module_key === moduleKey || row.domain === moduleKey)
       && (!phase || row.phase === phase)
       && (!format || text(row.file_format).toUpperCase() === format)
@@ -314,7 +359,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     return {
       ...column, badge:false, sticky:false, cellClassName:'break-words',
       headerAddon:<P6ColumnFilter label={column.label} filter={{kind:'status',options}} value={{values:columnFilters[column.key]}} onChange={filter=>updateColumnFilter(column.key,filter.values??[])}/>,
-      ...(column.key==='status'?{render:(row:AnyRow)=><HrStatusBadge status={catalogueTone(row)} label={statusLabel(row)}/>}:category?{
+      ...(column.key==='code'?{render:(row:AnyRow)=><span data-ged-result={String(row.id)}>{valueFor(row,column)}</span>}:column.key==='status'?{render:(row:AnyRow)=><HrStatusBadge status={catalogueTone(row)} label={statusLabel(row)}/>}:category?{
         render:(row:AnyRow)=>categoryBadge(valueFor(row,column),catalogueColumnFilterValue(row,column.key),category),
       }:{}),
     };
@@ -341,11 +386,11 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     header: <P6PageHeader title={config.title} description={config.subtitle} helpAction={<PageHelp title={config.title} content={config.help}/>}
       actions={pulseReturn&&<Link className={goldenSecondaryButtonClassName} href={pulseReturn.href}>{pulseReturn.label}</Link>}/>,
     kpis: catalogueReady && <P6KpiGrid><HrMetricCard icon={FolderKanban} label={config.agents ? copy.kpis.assistants.referenced : copy.kpis.documents.referenced} value={formatCount(filteredRows.length)} description={config.agents?copy.kpis.assistants.filteredScope:copy.kpis.documents.filteredScope} accent="indigo" /><HrMetricCard icon={CheckCircle2} label={config.agents?copy.kpis.assistants.active:copy.kpis.documents.files} value={formatCount(catalogueCoverage)} description={config.agents?copy.kpis.assistants.catalogueStatus:copy.kpis.documents.fileReference} accent="emerald" />{!config.agents&&<HrMetricCard icon={ShieldCheck} label={copy.kpis.documents.mandatory} value={formatCount(mandatory)} description={copy.kpis.documents.expectedControls} accent="amber" />}<HrMetricCard icon={Sparkles} label={config.agents?copy.kpis.assistants.autonomy:copy.kpis.documents.aiCompatible} value={formatCount(aiReady)} description={config.agents?copy.kpis.assistants.declaredAutonomy:copy.kpis.documents.declaredCompatibility} accent="sky" /></P6KpiGrid>,
-    scope: catalogueReady && tab!=='review' && <P6FilterBar search={search} onSearch={setSearch} resultCount={filteredRows.length} totalCount={rows.length} active={filtersActive} onReset={resetFilters}>
+    scope: catalogueReady && tab!=='review' && <div ref={catalogueScopeRef}><P6FilterBar search={search} onSearch={setSearch} resultCount={filteredRows.length} totalCount={rows.length} active={filtersActive} onReset={resetFilters}>
       <label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.module}</span><select aria-label={copy.filters.module} value={moduleKey} onChange={event=>setModuleKey(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allModules}</option>{modules.map(item=><option key={item} value={item}>{localizedModule(item)}</option>)}</select></label>
       {!config.agents&&<label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.phase}</span><select aria-label={copy.filters.phase} value={phase} onChange={event=>setPhase(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allPhases}</option>{phases.map(item=><option key={item} value={item}>{localizedPhase(item)}</option>)}</select></label>}
       {!config.agents&&<label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.format}</span><select aria-label={copy.filters.format} value={format} onChange={event=>setFormat(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allFormats}</option>{formats.map(item=><option key={item} value={item}>{item}</option>)}</select></label>}
-    </P6FilterBar>,
+    </P6FilterBar></div>,
     selector: catalogueReady && <P6WorkflowSelector<Tab> label={config.agents?copy.navigation.assistantSelector:copy.navigation.documentSelector} value={tab} onChange={ged_view=>{setReviewOpenError('');setWorkspace({ged_view});}} items={[{key:'pilotage',label:copy.navigation.tabs.pilotage},...(supportsReview?[{key:'review' as const,label:language==='EN'?'Review':'Revue'}]:[]),{key:'analyses',label:copy.navigation.tabs.analyses},{key:'alerts',label:copy.navigation.tabs.alerts}]}/>,
   }}>
     {config.agents && (!catalogueReady||tab === "pilotage") && <P6AssistantPreparation key={orgId} orgId={orgId} />}
@@ -353,10 +398,10 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     {catalogueReady&&<>
     {selectionState==='unavailable'&&<P6CoverageNotice title={detailCopy.requestedUnavailable} tone="warning" action={<P6Button variant="secondary" onClick={()=>setSelected(null)}>{isReview?reviewCopy.back:detailCopy.clearRequested}</P6Button>}>{detailCopy.requestedUnavailableDescription}</P6CoverageNotice>}
 
-    {tab === "pilotage" && <section ref={tableRef} className="min-w-0"><HrSectionCard icon={config.agents ? Bot : FileText} title={config.title} description="" right={<div className="flex min-w-0 flex-wrap items-center gap-2"><ProjectVisualActions canCopy={filteredRows.length>0} targetRef={tableRef} fileName={`onepilot_${mode}`} label={config.title} betweenActions={<DataExportMenu data={filteredRows} columns={exportColumns} fileName={`onepilot_${mode}`} sheetName={config.title} disabled={!filteredRows.length}/>}/><P6ViewSwitcher value={view} onChange={setView} items={[{key:'table',label:copy.navigation.layouts.table},{key:'cards',label:copy.navigation.layouts.cards}]}/></div>}>
+    {tab === "pilotage" && <section ref={tableRef} tabIndex={-1} aria-label={config.title} className="min-w-0"><HrSectionCard icon={config.agents ? Bot : FileText} title={config.title} description="" right={<div className="flex min-w-0 flex-wrap items-center gap-2"><ProjectVisualActions canCopy={filteredRows.length>0} targetRef={tableRef} fileName={`onepilot_${mode}`} label={config.title} betweenActions={<DataExportMenu data={filteredRows} columns={exportColumns} fileName={`onepilot_${mode}`} sheetName={config.title} disabled={!filteredRows.length}/>}/><P6ViewSwitcher value={view} onChange={setView} items={[{key:'table',label:copy.navigation.layouts.table},{key:'cards',label:copy.navigation.layouts.cards}]}/></div>}>
       {!filteredRows.length ? <P6EmptyState title={copy.states.noResult} description={copy.states.noResultDescription}/>
       : view==="cards" ? <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {filteredRows.map(row=><div key={row.id} className="min-w-0 [overflow-wrap:anywhere]">
+        {filteredRows.map(row=><div key={row.id} data-ged-result={String(row.id)} className="min-w-0 [overflow-wrap:anywhere]">
           <P6EntityCard
             title={row.title||row.name||copy.states.missingTitle} reference={row.code}
             description={row.description||copy.states.missingDescription} onView={()=>setSelected(row)}
@@ -463,7 +508,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
  ]),
  ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{pulseReturn&&<Link className={goldenSecondaryButtonClassName} href={pulseReturn.href}>{pulseReturn.label}</Link>}</div>}{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={()=>setWorkspace({ged_version:""})}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={()=>setWorkspace({ged_version:""})}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={ged_version=>setWorkspace({ged_version})} onClearVersion={()=>setWorkspace({ged_version:""})} verifiedSelectionNotice={<P6CoverageNotice title={copy.drawer.catalogueVersion}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>{selected.fileReferenced ? <div className="space-y-2">
   <P6Button variant="primary" disabled={exportAuthority.data!==true||downloading} disabledReason={detailCopy.disabled} onClick={()=>void downloadMaster(String(selected.id))}><Download className="h-4 w-4" aria-hidden />{downloading?detailCopy.checkingDownload:masterCopy.label}</P6Button>
-  {externalMaster?.documentId===String(selected.id)&&exportAuthority.data===true&&<a href={externalMaster.href} target="_blank" rel="noopener noreferrer" className={goldenSecondaryButtonClassName} onClick={()=>setExternalMaster(null)}>{masterCopy.openExternal}</a>}
+  {selectedScope&&externalMasterScope===selectedScope&&exportAuthority.data===true&&<P6Button disabled={downloading} onClick={()=>void downloadMaster(String(selected.id),true)}>{masterCopy.openExternal}</P6Button>}
   {downloadError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{masterCopy[downloadError]}</p>}
  </div> : <P6CoverageNotice title={detailCopy.physicalFile} tone="warning">{detailCopy.missingMaster}</P6CoverageNotice>}</>}</div></P6Drawer>}
     </>}
