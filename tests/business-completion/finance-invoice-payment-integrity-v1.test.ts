@@ -31,11 +31,13 @@ test('invoice dates are valid and the due date never precedes issuance',()=>{
 
 test('the active save blocks payment integrity gaps before authority and client mutation with bilingual guidance',()=>{
  const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
- const validation=page.indexOf('const paymentIntegrityError=financeInvoicePaymentIntegrityError');
+ const validation=page.indexOf('const paymentIntegrityError=paymentRelevant?financeInvoicePaymentIntegrityError');
  assert.ok(validation>page.indexOf('async function saveFinance'));
+ assert.match(page,/const paymentRelevant=\['invoice_reference','invoice_date','invoice_due_date','invoiced_amount','collected_amount'\]\.some\(field=>Object\.hasOwn\(values,field\)\)/);
  assert.ok(validation<page.indexOf('setSaving(true)',validation));
- assert.ok(validation<page.indexOf('readFinanceWrite(organizationId)',validation));
- assert.ok(validation<page.indexOf('table.update(values)',validation));
+ assert.ok(validation<page.indexOf('requestFinancePeriodCommand(orgId',validation));
+ const save=page.slice(page.indexOf('async function saveFinance'),page.indexOf('async function saveExpense'));
+ assert.doesNotMatch(save,/\.from\("project_financial_periods"\)|table\.update|table\.insert/);
  const fr=getFinanceCollectionsCopy('FR').errors.paymentIntegrity;
  const en=getFinanceCollectionsCopy('EN').errors.paymentIntegrity;
  assert.match(fr.payment_invoice_reference,/référence de la facture/);

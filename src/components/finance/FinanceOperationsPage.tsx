@@ -4,7 +4,7 @@ import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {P6BusinessAlert} from "@/components/p6/P6BusinessAlert";
 import {confirmFinanceExpenseWrite, financeExpenseLineValues, financeExpenseReconciliation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
 import {resourcePagedCollection, type ResourcePage} from "@/lib/hr/resourcePagedCollection";
-import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, readFinanceProjectScope, financePeriodSourceHref, financeCashReconciliation, readFinanceRecordRequest, readFinancePeriodOrigin, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodNetCash, financeCashOutflowNeedsReconciliation, financePeriodEconomics, financePeriodForecast} from "@/lib/business/financePeriods";
+import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, readFinanceProjectScope, financePeriodSourceHref, financeCashReconciliation, readFinanceRecordRequest, readFinancePeriodOrigin, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodNetCash, financeCashOutflowNeedsReconciliation, financePeriodEconomics, financePeriodForecast} from "@/lib/business/financePeriods";
 import {formatP6Currency,formatP6Date,formatP6Month,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
 import {financialMarginRate} from "@/lib/business/financialMargin";
 import { use, useMemo, useRef, useState } from "react";
@@ -41,7 +41,7 @@ import {pilotageProjectRegisterHref} from '@/lib/pilotage/projectScope';
 import {financeBillingCollectionsRecordHref,financeCollectionsBillingRecordHref,financeReceivableAlertHref} from '@/lib/finance/billingCollectionsNavigation';
 import {financeValuationProjectHref} from '@/lib/finance/valuationProjectNavigation';
 import {financeValuationCopy} from '@/components/finance/financeValuationCopy';
-import {financeMeasuredDraftPatch,financeMeasuredDraftValue,type FinancePeriodMeasuredField} from '@/lib/finance/financePeriodMeasuredPatch';
+import {financeMeasuredDraftPatch,financeMeasuredDraftValue} from '@/lib/finance/financePeriodMeasuredPatch';
 import {requestFinanceArtifactAuthority,type FinanceAuthorityScope} from '@/lib/finance/authorization';
 import {financeCollectionFollowUpReason,financeCollectionFollowUpSummary} from '@/lib/finance/collectionFollowUp';
 import {financeReceivableNeedsReconciliation,financeReceivableReconciliation,financeReceivableReconciliationSummary,financeReceivableRegisterAlertMatches,readFinanceReceivableAlert,type FinanceReceivableAlert} from '@/lib/finance/receivableReconciliation';
@@ -50,6 +50,7 @@ import {financeCashReceiptBillingHref,financeCashReceiptCheck,financeCashReceipt
 import {financeInvoiceCollectionState} from '@/lib/finance/invoiceCollectionWorkflow';
 import {financeCollectionClosureError} from '@/lib/finance/collectionClosure';
 import {financeInvoicePaymentIntegrityError} from '@/lib/finance/invoicePaymentIntegrity';
+import {requestFinancePeriodCommand} from '@/lib/finance/periodCommand';
 
 type FinanceProject = Tables<"project_projects"> & { title?: string | null };
 type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
@@ -107,7 +108,6 @@ const delta = (left:unknown,right:unknown) => {
 const pct = (value: unknown) => value==null?"Non calculable": `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(num(value))} %`;
 const month = (value: unknown) => value ? new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" }).format(new Date(`${txt(value).slice(0, 10)}T12:00:00`)) : "—";
 const monthKey = (value: unknown) => txt(value).slice(0, 7);
-const endOfMonth = (value: string) => { const [year, currentMonth] = value.split("-").map(Number); return new Date(Date.UTC(year, currentMonth, 0)).toISOString().slice(0, 10); };
 const newLine = (): ExpenseLine => ({ editorKey: crypto.randomUUID(), expense_date: new Date().toISOString().slice(0, 10), nature: "Repas", justification: "", supplier_name: "", project_id: "", amount_excluding_tax: "", vat_amount: "", amount_including_tax: "", receipt_status: "missing" });
 const financeProjectCollectionsHref = (orgId:string,projectId:string) => {
   const query=new URLSearchParams({finance_view:"pilotage",finance_layout:"table",finance_project:projectId});
@@ -245,7 +245,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const [expenseSaveNeedsReview, setExpenseSaveNeedsReview] = useState(false);
   const editingExpense = useRef<{ id: string; organizationId: string; updatedAt: string; items: ReadonlyMap<string, string> } | null>(null);
   const [formBaseline, setFormBaseline] = useState("");
-  const editingPeriod = useRef<{id:string;organizationId:string;projectId:string;periodStart:string;updatedAt:string;amounts:Partial<Record<FinancePeriodMeasuredField,unknown>>;forecastToComplete:string} | null>(null);
+  const editingPeriod = useRef<{id:string;organizationId:string;projectId:string;periodStart:string;updatedAt:string;amounts:Partial<PeriodDraft>;forecastToComplete:string} | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const tableRef = useRef<HTMLElement | null>(null);
@@ -464,32 +464,40 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     if(invalid)return setSaveError(language==='EN'
       ?'Enter a valid amount for each changed financial measure. Use zero only when it is measured.'
       :'Renseignez un montant valide pour chaque mesure financière modifiée. Saisissez zéro uniquement si cette valeur est mesurée.');
-    const closureError=financeCollectionClosureError({
+    const changedDraft=(field:keyof PeriodDraft)=>!original||original.amounts[field]!==financeForm[field];
+    const values = { ...measuredAmounts,
+      ...(!original||original.forecastToComplete!==financeForm.forecast_to_complete?{forecast_to_complete:forecastToComplete}:{}),
+      ...(changedDraft('payment_terms_days')?{payment_terms_days:num(financeForm.payment_terms_days)}:{}),
+      ...(changedDraft('invoice_reference')?{invoice_reference:financeForm.invoice_reference||null}:{}),
+      ...(changedDraft('invoice_date')?{invoice_date:financeForm.invoice_date||null}:{}),
+      ...(changedDraft('invoice_due_date')?{invoice_due_date:financeForm.invoice_due_date||null}:{}),
+      ...(changedDraft('collection_status')?{collection_status:financeForm.collection_status}:{}),
+      ...(changedDraft('next_reminder_date')?{next_reminder_date:financeForm.next_reminder_date||null}:{}),
+      ...(changedDraft('collection_owner_name')?{collection_owner_name:financeForm.collection_owner_name||null}:{}),
+      ...(changedDraft('comment')?{dispute_reason:financeForm.comment||null,comment:financeForm.comment||null}:{}),
+    };
+    const closureRelevant=['collection_status','invoice_reference','invoiced_amount','collected_amount','comment','dispute_reason'].some(field=>Object.hasOwn(values,field));
+    const closureError=closureRelevant?financeCollectionClosureError({
       status:financeForm.collection_status,invoiceReference:financeForm.invoice_reference,
       invoiced:financeForm.invoiced_amount,collected:financeForm.collected_amount,reason:financeForm.comment,
-    });
+    }):null;
     if(closureError)return setSaveError(collectionsCopy.errors.closure[closureError]);
-    const paymentIntegrityError=financeInvoicePaymentIntegrityError({
+    const paymentRelevant=['invoice_reference','invoice_date','invoice_due_date','invoiced_amount','collected_amount'].some(field=>Object.hasOwn(values,field));
+    const paymentIntegrityError=paymentRelevant?financeInvoicePaymentIntegrityError({
       invoiceReference:financeForm.invoice_reference,invoiceDate:financeForm.invoice_date,
       invoiceDueDate:financeForm.invoice_due_date,invoiced:financeForm.invoiced_amount,collected:financeForm.collected_amount,
-    });
+    }):null;
     if(paymentIntegrityError)return setSaveError(collectionsCopy.errors.paymentIntegrity[paymentIntegrityError]);
     setSaving(true); setSaveError("");
-    const values = { ...measuredAmounts, ...(!original&&measuredAmounts.production_amount!==undefined?{earned_value:measuredAmounts.production_amount}:{}), ...(!original||original.forecastToComplete!==financeForm.forecast_to_complete?{forecast_to_complete:forecastToComplete}:{}), payment_terms_days: num(financeForm.payment_terms_days), invoice_reference: financeForm.invoice_reference || null, invoice_date: financeForm.invoice_date || null, invoice_due_date: financeForm.invoice_due_date || null, collection_status: financeForm.collection_status, next_reminder_date: financeForm.next_reminder_date || null, collection_owner_name: financeForm.collection_owner_name || null, dispute_reason: financeForm.comment || null, comment: financeForm.comment || null };
     try {
-      if(!await readFinanceWrite(organizationId)) { setSaveError(localizedRegister?collectionsCopy.errors.revoked:"Vous n’avez plus le droit d’enregistrer cette période."); return; }
-      const table = supabase.from("project_financial_periods");
-      const result = original
-        ? await table.update(values).eq("organization_id",organizationId).eq("id",original.id)
-            .eq("project_id",original.projectId).eq("period_start",original.periodStart)
-            .eq("updated_at",original.updatedAt).is("archived_at",null).select("id").maybeSingle()
-        : await table.insert({...values, organization_id:organizationId, project_id:projectId,
-            period_start:period+"-01", period_end:endOfMonth(period)}).select("id").maybeSingle();
-      const failure = financialPeriodSaveError(Boolean(original), result.error?.code, result.data?.id);
-      if (failure) {
-        const localizedFailure=!localizedRegister?failure:result.error?.code==='23505'?collectionsCopy.errors.duplicate:
-          result.error?.code==='42501'?collectionsCopy.errors.denied:result.error?.code?collectionsCopy.errors.failed:
-          original?collectionsCopy.errors.conflict:collectionsCopy.errors.unconfirmed;
+      const result=await requestFinancePeriodCommand(orgId,{operation:original?'update':'create',recordId:original?.id??null,projectId,period,
+        periodStart:original?.periodStart??null,expectedUpdatedAt:original?.updatedAt??null,values});
+      if (!result.ok) {
+        const localizedFailure=result.status===401||result.status===403?localizedRegister?collectionsCopy.errors.revoked:"Vous n’avez plus le droit d’enregistrer cette période.":
+          result.error==='FINANCE_PERIOD_DUPLICATE'?localizedRegister?collectionsCopy.errors.duplicate:"Une période existe déjà pour ce projet et ce mois.":
+          result.status===409||result.error==='FINANCE_PERIOD_NOT_FOUND'?localizedRegister?collectionsCopy.errors.conflict:"La période a changé ou n’est plus accessible. Rouvrez-la depuis le registre.":
+          result.status===400?localizedRegister?collectionsCopy.errors.failed:"Les données de la période sont invalides.":
+          localizedRegister?collectionsCopy.errors.unconfirmed:"L’enregistrement n’a pas pu être confirmé. Rechargez le registre avant de réessayer.";
         setSaveError(localizedFailure);return;
       }
       setFinanceForm(null);

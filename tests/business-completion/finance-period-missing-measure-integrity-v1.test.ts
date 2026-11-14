@@ -28,10 +28,15 @@ test('an unrelated period edit omits missing measures instead of manufacturing z
 
 test('the active Finance editor uses the absence-preserving draft and update patch',()=>{
  const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
+ const server=readFileSync('src/lib/finance/periodCommandServer.ts','utf8');
  assert.match(page,/const amountDraft=\(value:unknown\)=>financeMeasuredDraftValue\(row\?value:value\?\?0\)/);
  assert.match(page,/actual_cost: amountDraft\(row\?\.actual_cost\)/);
  assert.match(page,/financeMeasuredDraftPatch\(financeForm,original\?\.amounts\)/);
- assert.match(page,/!original&&measuredAmounts\.production_amount!==undefined\?\{earned_value:measuredAmounts\.production_amount\}:\{\}/);
+ assert.match(page,/const changedDraft=\(field:keyof PeriodDraft\)=>!original\|\|original\.amounts\[field\]!==financeForm\[field\]/);
+ assert.match(page,/changedDraft\('collection_status'\)\?\{collection_status:financeForm\.collection_status\}:\{\}/);
+ assert.match(page,/changedDraft\('comment'\)\?\{dispute_reason:financeForm\.comment\|\|null,comment:financeForm\.comment\|\|null\}:\{\}/);
+ assert.match(server,/typeof command\.values\.production_amount==='number'\?\{earned_value:command\.values\.production_amount\}:\{\}/);
+ assert.doesNotMatch(page,/earned_value:/);
  assert.doesNotMatch(page,/actual_cost: num\(financeForm\.actual_cost\)/);
 });
 

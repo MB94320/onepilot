@@ -33,10 +33,11 @@ test('Written off requires a remaining measured balance and an explicit reason',
 
 test('the active editor blocks unsupported closure before authorization or persistence in FR and EN',()=>{
   const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
-  const validationIndex=page.indexOf('const closureError=financeCollectionClosureError');
+  const validationIndex=page.indexOf('const closureError=closureRelevant?financeCollectionClosureError');
   assert.ok(validationIndex>0);
+  assert.match(page,/const closureRelevant=\['collection_status','invoice_reference','invoiced_amount','collected_amount','comment','dispute_reason'\]\.some\(field=>Object\.hasOwn\(values,field\)\)/);
   assert.ok(validationIndex<page.indexOf('setSaving(true)',validationIndex));
-  assert.ok(validationIndex<page.indexOf('readFinanceWrite(organizationId)',validationIndex));
+  assert.ok(validationIndex<page.indexOf('requestFinancePeriodCommand(orgId',validationIndex));
   assert.match(page,/collectionsCopy\.errors\.closure\[closureError\]/);
   const fr=getFinanceCollectionsCopy('FR').errors.closure,en=getFinanceCollectionsCopy('EN').errors.closure;
   assert.match(fr.collected_shortfall,/Encaissée/);
