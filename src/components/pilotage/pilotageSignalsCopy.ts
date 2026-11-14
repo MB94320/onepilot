@@ -69,6 +69,7 @@ const fr = {
   historyChart: {
     title: 'Trajectoire mensuelle des objectifs',
     description: 'Dernier relevé mensuel par objectif. Les relevés contradictoires à la même date ne sont pas tracés. Le graphique couvre au maximum huit objectifs du registre.',
+    ambiguousTitle: 'Couverture des mesures', ambiguous: (count:number) => `${count} point(s) objectif/mois ne sont pas tracés : plusieurs relevés de la même date portent des valeurs ou cibles contradictoires.`,
     unavailable: 'Historique non disponible', unavailableDetail: 'La lecture des objectifs ou de leurs mesures est indisponible ou incomplète.',
     empty: 'Aucune mesure exploitable', emptyDetail: 'Les objectifs affichés ne contiennent aucun relevé daté et chiffré.',
     period: 'Mois de mesure', periodKey: 'Période ISO',
@@ -144,6 +145,7 @@ const en: typeof fr = {
   historyChart: {
     title: 'Monthly objective history',
     description: 'Latest monthly measurement for each objective. Conflicting readings on the same date are not plotted. The chart covers up to eight objectives from the register.',
+    ambiguousTitle: 'Measurement coverage', ambiguous: (count:number) => `${count} objective/month point(s) are not plotted: multiple readings on the same date have conflicting values or targets.`,
     unavailable: 'History unavailable', unavailableDetail: 'The objective or measurement data is unavailable or incomplete.',
     empty: 'No usable measurements', emptyDetail: 'The objectives shown have no dated numeric measurements.',
     period: 'Measurement month', periodKey: 'ISO period',

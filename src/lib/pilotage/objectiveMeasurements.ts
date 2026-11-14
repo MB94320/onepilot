@@ -28,11 +28,14 @@ export function pilotageMonthlyObjectiveMeasurements(
   objectiveCodes: ReadonlyMap<string, string>,
   measurements: readonly ObjectiveMeasurement[],
   asOf = new Date().toISOString().slice(0, 10),
+  year: string | null = null,
 ) {
   const asOfDay = dateDay(asOf);
+  if (year !== null && !/^\d{4}$/.test(year)) throw new TypeError("Année métier invalide.");
   const months = new Map<string, Map<string, {day: number; value: number | null; target: number | null; ambiguous: boolean}>>();
   for (const measurement of measurements) {
     if (typeof measurement.objective_id !== "string" || typeof measurement.measured_on !== "string") continue;
+    if (year && !measurement.measured_on.startsWith(year + "-")) continue;
     const code = objectiveCodes.get(measurement.objective_id);
     if (!code) continue;
 
@@ -55,5 +58,6 @@ export function pilotageMonthlyObjectiveMeasurements(
   return [...months].sort(([a], [b]) => a.localeCompare(b)).map(([key, values]) => ({
     key,
     values: Object.fromEntries([...values].map(([code, measurement]) => [code, measurement.value])),
+    ambiguousCodes: [...values].flatMap(([code, measurement]) => measurement.ambiguous ? [code] : []).sort(),
   }));
 }

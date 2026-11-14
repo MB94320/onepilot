@@ -16,8 +16,8 @@ test("la trajectoire conserve la mesure la plus récente de chaque objectif et m
     {objective_id:"hors-scope",measured_on:"2026-12-01",measured_value:800},
   ];
   const expected = [
-    {key:"2026-10",values:{"OBJ-A":14}},
-    {key:"2026-11",values:{"OBJ-A":0,"OBJ-B":21.5}},
+    {key:"2026-10",values:{"OBJ-A":14},ambiguousCodes:[]},
+    {key:"2026-11",values:{"OBJ-A":0,"OBJ-B":21.5},ambiguousCodes:[]},
   ];
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives, measurements, "2026-12-31"), expected);
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives, measurements.slice().reverse(), "2026-12-31"), expected);
@@ -31,7 +31,7 @@ test("la trajectoire as-of exclut les mesures futures sans perdre le zéro daté
     {objective_id:"A",measured_on:"2026-11-15",measured_value:99},
     {objective_id:"A",measured_on:"2026-12-01",measured_value:120},
   ];
-  const expected=[{key:"2026-11",values:{"OBJ-A":0}}];
+  const expected=[{key:"2026-11",values:{"OBJ-A":0},ambiguousCodes:[]}];
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,measurements,"2026-11-14"),expected);
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,measurements.slice().reverse(),"2026-11-14"),expected);
   assert.throws(()=>pilotageMonthlyObjectiveMeasurements(objectives,measurements,"2026-02-30"),/Date métier invalide/);
@@ -45,31 +45,44 @@ test("la trajectoire consolide les doublons identiques mais neutralise les relev
     {objective_id:"B",measured_on:"2026-11-10",measured_value:0,target_value:10},
     {objective_id:"B",measured_on:"2026-11-10",measured_value:5,target_value:10},
   ];
-  const expected = [{key:"2026-11",values:{"OBJ-A":0,"OBJ-B":null}}];
+  const expected = [{key:"2026-11",values:{"OBJ-A":0,"OBJ-B":null},ambiguousCodes:["OBJ-B"]}];
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,measurements,"2026-11-30"),expected);
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,measurements.slice().reverse(),"2026-11-30"),expected);
 
   const later = measurements.concat({objective_id:"B",measured_on:"2026-11-20",measured_value:7,target_value:10});
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,later,"2026-11-30"),
-    [{key:"2026-11",values:{"OBJ-A":0,"OBJ-B":7}}]);
+    [{key:"2026-11",values:{"OBJ-A":0,"OBJ-B":7},ambiguousCodes:[]}]);
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,later.slice().reverse(),"2026-11-30"),
-    [{key:"2026-11",values:{"OBJ-A":0,"OBJ-B":7}}]);
+    [{key:"2026-11",values:{"OBJ-A":0,"OBJ-B":7},ambiguousCodes:[]}]);
 
   const targetConflict = [
     {objective_id:"A",measured_on:"2026-11-10",measured_value:0,target_value:10},
     {objective_id:"A",measured_on:"2026-11-10",measured_value:0,target_value:11},
   ];
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,targetConflict,"2026-11-30"),
-    [{key:"2026-11",values:{"OBJ-A":null}}]);
+    [{key:"2026-11",values:{"OBJ-A":null},ambiguousCodes:["OBJ-A"]}]);
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,targetConflict.slice().reverse(),"2026-11-30"),
-    [{key:"2026-11",values:{"OBJ-A":null}}]);
+    [{key:"2026-11",values:{"OBJ-A":null},ambiguousCodes:["OBJ-A"]}]);
+});
+
+test("la trajectoire d’une année ignore les conflits hors périmètre et conserve ses mois qualifiés", () => {
+  const objectives = new Map([["A", "OBJ-A"]]);
+  const measurements = [
+    {objective_id:"A",measured_on:"2025-12-10",measured_value:3,target_value:10},
+    {objective_id:"A",measured_on:"2025-12-10",measured_value:4,target_value:10},
+    {objective_id:"A",measured_on:"2026-01-15",measured_value:0,target_value:10},
+  ];
+  assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,measurements,"2026-12-31","2026"),[
+    {key:"2026-01",values:{"OBJ-A":0},ambiguousCodes:[]},
+  ]);
+  assert.throws(()=>pilotageMonthlyObjectiveMeasurements(objectives,measurements,"2026-12-31","26"),/Année métier invalide/);
 });
 
 test("une mesure récente non renseignée ne devient ni zéro ni une mesure plus ancienne", () => {
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(new Map([["A", "OBJ-A"]]), [
     {objective_id:"A",measured_on:"2026-11-02",measured_value:30},
     {objective_id:"A",measured_on:"2026-11-22",measured_value:null},
-  ], "2026-11-30"), [{key:"2026-11",values:{"OBJ-A":null}}]);
+  ], "2026-11-30"), [{key:"2026-11",values:{"OBJ-A":null},ambiguousCodes:[]}]);
 });
 
 test("la progression distingue zéro, valeur inconnue, réduction et cible égale au niveau initial", () => {
@@ -114,6 +127,9 @@ test("la fiche monte un historique en lecture seule filtré par objectif, organi
   const panel = readFileSync("src/components/pilotage/ObjectiveMeasurementHistory.tsx", "utf8");
   const register = readFileSync("src/components/pilotage/PilotageModulePage.tsx", "utf8");
   assert.match(register, /measured_value:row\.measured_value, target_value:row\.target_value/);
+  assert.match(register, /pilotageMonthlyObjectiveMeasurements\(codes, measurementRows, undefined, year\)/);
+  assert.match(register, /year=\{objectiveYear\}/);
+  assert.match(register, /ambiguousMeasurementCount > 0[\s\S]*?<P6CoverageNotice title=\{copy\.ambiguousTitle\}/);
   assert.doesNotMatch(route, /export (?:async )?function (?:POST|PUT|PATCH|DELETE)|\.(?:insert|update|upsert|delete)\(/);
   assert.ok(route.indexOf("await pilotageReadAuthority(") < route.indexOf("await createClient()"));
   assert.match(route, /allowedModules\.includes\('projects'\)/);
@@ -138,6 +154,8 @@ test("le graphique mensuel localise le titre, les états, l’axe et les colonne
   const en = getPilotageSignalsCopy('EN').historyChart;
   assert.equal(fr.title, 'Trajectoire mensuelle des objectifs');
   assert.equal(en.title, 'Monthly objective history');
+  assert.match(fr.ambiguous(1),/valeurs ou cibles contradictoires/);
+  assert.match(en.ambiguous(1),/conflicting values or targets/);
   assert.deepEqual(Object.keys(fr), Object.keys(en));
   assert.ok(Object.values(en).every(Boolean));
   const register = readFileSync("src/components/pilotage/PilotageModulePage.tsx", "utf8");

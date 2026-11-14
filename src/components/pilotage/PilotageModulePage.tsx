@@ -88,7 +88,7 @@ function statusTone(value: unknown) {
   return "planned";
 }
 
-function ObjectiveHistoryChart({ objectives, measurements, complete }: { objectives: AnyRow[]; measurements: AnyRow[]; complete: boolean }) {
+function ObjectiveHistoryChart({ objectives, measurements, complete, year }: { objectives: AnyRow[]; measurements: AnyRow[]; complete: boolean; year: string | null }) {
   const language = useP6SelectorLanguage();
   const locale = language === 'EN' ? 'en' : 'fr';
   const copy = getPilotageSignalsCopy(language).historyChart;
@@ -103,23 +103,28 @@ function ObjectiveHistoryChart({ objectives, measurements, complete }: { objecti
   const codes = new Map<string,string>(chartObjectives.map(row => [String(row.id), row.code]));
   const measurementRows = measurements.map(row => ({objective_id:row.objective_id, measured_on:row.measured_on,
     measured_value:row.measured_value, target_value:row.target_value}));
-  const data = pilotageMonthlyObjectiveMeasurements(codes, measurementRows).map(({key, values}) => ({
+  const monthlyMeasurements = pilotageMonthlyObjectiveMeasurements(codes, measurementRows, undefined, year);
+  const ambiguousMeasurementCount = monthlyMeasurements.reduce((count, row) => count + row.ambiguousCodes.length, 0);
+  const ambiguityNotice = ambiguousMeasurementCount > 0
+    ? <P6CoverageNotice title={copy.ambiguousTitle} tone="warning">{copy.ambiguous(ambiguousMeasurementCount)}</P6CoverageNotice>
+    : null;
+  const data = monthlyMeasurements.map(({key, values}) => ({
     ...values, key, month: formatP6Month(key + '-01', {locale}),
   }));
   if (!financeSeriesCoverage(data, series.map(item => item.key)).hasValues) {
-    return <HrSectionCard icon={Target} title={copy.title} description={copy.description}>
+    return <div className="space-y-3">{ambiguityNotice}<HrSectionCard icon={Target} title={copy.title} description={copy.description}>
       <P6EmptyState title={copy.empty} description={copy.emptyDetail} />
-    </HrSectionCard>;
+    </HrSectionCard></div>;
   }
   const measurement = new Intl.NumberFormat(locale, {maximumFractionDigits: 4});
-  return <HrChartCard title={copy.title} description={copy.description} exportConfig={{type: "line", data, nameKey: "month", series, columnLabels: {month: copy.period, key: copy.periodKey}}}>
+  return <div className="space-y-3">{ambiguityNotice}<HrChartCard title={copy.title} description={copy.description} exportConfig={{type: "line", data, nameKey: "month", series, columnLabels: {month: copy.period, key: copy.periodKey}}}>
     <PilotageMeasuredPlot><LineChart data={data}>
       <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="month" interval={0} />
       <YAxis tickFormatter={value => measurement.format(value)} />
       <Tooltip formatter={value => typeof value === 'number' ? measurement.format(value) : '—'} /><Legend />
       {series.map(item => <Line key={item.key} dataKey={item.key} name={item.label} stroke={item.color} strokeWidth={2.5} dot={{ r: 3 }} />)}
     </LineChart></PilotageMeasuredPlot>
-  </HrChartCard>;
+  </HrChartCard></div>;
 }
 function objectiveValues(row: AnyRow, locale:'fr'|'en') {
   const current = p6MeasuredNumber(row.current_value);
@@ -653,7 +658,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       <HrSectionCard icon={TrendingUp} title={reportCopy.analysis.decisionTitle} description={reportCopy.analysis.decisionDescription}><div className="grid gap-3 sm:grid-cols-2"><HrInfo label={reportCopy.analysis.production} value={reportMoney(totalProduction)} accent="indigo" /><HrInfo label={reportCopy.analysis.costs} value={reportMoney(totalCost)} accent="rose" /><HrInfo label={reportCopy.analysis.etc} value={reportMoney(portfolioEtc)} accent="amber" /><HrInfo label={reportCopy.analysis.eac} value={reportMoney(portfolioEac)} accent="amber" /><HrInfo label={reportCopy.analysis.margin} value={formatPilotageReportPercent(marginRate,language)} accent={marginRate===null?"slate":marginRate >= 20 ? "emerald" : marginRate >= 10 ? "amber" : "rose"} /><HrInfo label={reportCopy.analysis.publishedReports} value={publishedReportCount ?? (reportCopy.common.unavailable)} accent="sky" /></div><p className="mt-4 text-sm leading-5 text-slate-700 dark:text-slate-200">{marginRate===null?(reportCopy.analysis.marginUnavailable):marginRate < 15 ? (reportCopy.analysis.marginArbitration) : (reportCopy.analysis.marginControlled)}</p></HrSectionCard></div>}
     {tab === "analyses" && mode === "dashboard" && <P6ChartGrid>{pilotageAlertCoverage(data,["commercial_opportunities"]).complete?<HrChartCard title="Commerce — opportunités par étape" description="Volume issu des opportunités Commerce canoniques, sans ressaisie dans Pilotage." exportConfig={{ type: "bar", data: commerceSeries, nameKey: "name", series: [{ key: "value", label: "Opportunités", color: "#38bdf8" }] }}><PilotageMeasuredPlot><BarChart data={commerceSeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" name="Opportunités" fill="#38bdf8" radius={[6,6,0,0]} /></BarChart></PilotageMeasuredPlot></HrChartCard>:<P6EmptyState title="Pipeline non consolidable" description="Le registre Commerce est indisponible ou incomplet."/>}<HrChartCard title="Qualité et actions — exposition à traiter" description="Risques, retards, non-conformités et actions ouvertes issus des registres opérationnels." exportConfig={{ type: "bar", data: qualitySeries, nameKey:"name", series: [{ key: "value", label: "Éléments", color: "#fb7185" }] }}><PilotageMeasuredPlot><BarChart data={qualitySeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" name="Éléments" fill="#fb7185" radius={[6,6,0,0]} /></BarChart></PilotageMeasuredPlot></HrChartCard></P6ChartGrid>}
     {tab === "analyses" && mode === "objectives" && <P6ChartGrid><ObjectiveHistoryChart
-      objectives={scopedObjectives} measurements={data.objectiveMeasurements} complete={objectiveHistoryCoverage.complete}
+      objectives={scopedObjectives} measurements={data.objectiveMeasurements} complete={objectiveHistoryCoverage.complete} year={objectiveYear}
     /></P6ChartGrid>}
     {tab === "pilotage" && mode === "reports" && <HrSectionCard icon={ClipboardList} title={reportCopy.finality.title} description={reportCopy.finality.description}><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><HrInfo label={reportCopy.finality.collect} value={reportCopy.finality.collectValue} accent="sky" /><HrInfo label={reportCopy.finality.consolidate} value={reportCopy.finality.consolidateValue} accent="indigo" /><HrInfo label={reportCopy.finality.decide} value={reportCopy.finality.decideValue} accent="amber" /><HrInfo label={reportCopy.finality.publish} value={reportCopy.finality.publishValue} accent="emerald" /></div></HrSectionCard>}
     {tab === "pilotage" && mode === "objectives" && <HrSectionCard icon={Target} title={objectiveFinality.title} description={objectiveFinality.description}><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><HrInfo label={objectiveFinality.baseline} value={objectiveFinality.baselineValue} accent="sky" /><HrInfo label={objectiveFinality.current} value={objectiveFinality.currentValue} accent="indigo" /><HrInfo label={objectiveFinality.target} value={objectiveFinality.targetValue} accent="amber" /><HrInfo label={objectiveFinality.decision} value={objectiveFinality.decisionValue} accent="emerald" /></div></HrSectionCard>}
