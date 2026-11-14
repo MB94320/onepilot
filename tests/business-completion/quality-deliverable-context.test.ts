@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,projectMilestoneDeliverableHref,projectMilestoneDeliverables,projectPlanningDeliverableHref,projectPlanningDeliverables,readProjectDetailContext,readProjectPlanningMilestone} from '../../src/lib/projects/projectDetailNavigation.ts';
-import {QualityDeliverableReadError,readQualityDeliverableContext} from '../../src/lib/projects/qualityDeliverableRead.ts';
+import {projectDeliveryReviewHref,projectDeliveryReviewReturnHref,qualityDeliveryControlHref,qualityDeliveryControlReturnHref} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
+import {QualityDeliverableReadError,qualityDeliverableControlsAvailable,readQualityDeliverableContext,readQualityDeliveryControl} from '../../src/lib/projects/qualityDeliverableRead.ts';
 
 const projectId='c2900f0c-84a2-41c4-93c2-a968d220a9cc';
 const taskId='ae9ab7ec-bd32-4c98-8a56-4457d9eb9b8a';
@@ -147,7 +148,11 @@ test('Quality delegates deliverable creation and editing to the canonical Projec
  assert.match(source,/eq\('organization_id',organizationId\)/);
  assert.match(source,/qualityDeliveryControlHref\(orgId,record,\[control\],searchParams\)/);
  assert.match(source,/\{controlHref&&<Link[^>]+href=\{controlHref\}/);
- assert.match(source,/staffing&&controls\.isFetchedAfterMount&&!controls\.error\?controls\.data\?\.deliveries\.find/);
+ assert.match(source,/canReadControls=canReturnToProject&&query\.isFetchedAfterMount&&!query\.isFetching&&!query\.error/);
+ assert.match(source,/const control=canReadControls&&controls\.isFetchedAfterMount&&!controls\.isFetching&&!controls\.error/);
+ assert.match(source,/queryKey:\['quality-deliverable-controls',orgId,organizationId,projectId,recordId\]/);
+ assert.match(source,/canReadControls&&controls\.error&&<P6Button/);
+ assert.match(source,/controlHref&&control\?\.policyConfigured&&record/);
  assert.match(source,/projectDeliverablePlanningSource\(orgId,\{project_id:record\.project_id,task_id:record\.task_id\},staffing\?\?\{tasks:\[\]\},searchParams\)/);
  assert.match(source,/!query\.isFetchedAfterMount\|\|query\.error/);
  assert.match(source,/planningSource\?\.kind==='linked'&&<Link[^>]+href=\{planningSource.href\}/);
@@ -185,6 +190,47 @@ test('a confirmed minimal Project read restores navigation during a Staffing out
  await assert.rejects(readQualityDeliverableContext({...readOptions,readStaffing:async()=>new Response(null,{status:403}),
   readProjectReference:async()=>assert.fail('No fallback after explicit denial'),
  }),rejectsFor('projectDenied'));
+});
+
+test('an exact alternate Project READ unlocks just the unique governed delivery checks and its review',async()=>{
+ const id='c2920000-0000-4000-8000-000000000005';
+ const liveRecord={...record,id};
+ const readStaffing=async()=>Response.json({error:'STAFFING_PROJECT_SOURCE_UNAVAILABLE'},{status:503});
+ const verified=await readQualityDeliverableContext({...readOptions,recordId:id,readDeliverable:async()=>liveRecord,readStaffing,
+  readProjectReference:async()=>Response.json({project:{id:projectId,organization_id:organizationId}}),
+ });
+ assert.equal(verified.staffing,null);
+ assert.equal(verified.milestones,null);
+ assert.equal(qualityDeliverableControlsAvailable(verified,organizationId,projectId),true);
+ const allowed={id,project_id:projectId,policyConfigured:true,internalChecksComplete:false};
+ const foreign={...allowed,project_id:otherProjectId};
+ assert.deepEqual(readQualityDeliveryControl(verified,organizationId,projectId,{deliveries:[foreign,allowed]}),allowed);
+ assert.equal(readQualityDeliveryControl(verified,'foreign-tenant',projectId,{deliveries:[allowed]}),null);
+ assert.equal(readQualityDeliveryControl(verified,organizationId,otherProjectId,{deliveries:[foreign]}),null);
+ for(const deliveries of [[foreign],[allowed,allowed],[{...allowed,policyConfigured:null}],[{...allowed,archived_at:'2026-11-14'}],[]]){
+  assert.equal(readQualityDeliveryControl(verified,organizationId,projectId,{deliveries}),null);
+ }
+ assert.equal(readQualityDeliveryControl(verified,organizationId,projectId,{deliveries:null}),null);
+ assert.deepEqual(readQualityDeliveryControl(verified,organizationId,projectId,{deliveries:[{...allowed,internalChecksComplete:null}]}),
+  {id,project_id:projectId,policyConfigured:true});
+ const noReference=await readQualityDeliverableContext({...readOptions,recordId:id,readDeliverable:async()=>liveRecord,readStaffing,
+  readProjectReference:async()=>Response.json({project:{id:projectId,organization_id:'another'}}),
+ });
+ assert.equal(qualityDeliverableControlsAvailable(noReference,organizationId,projectId),false);
+ assert.equal(readQualityDeliveryControl(noReference,organizationId,projectId,{deliveries:[allowed]}),null);
+
+ const origin=new URLSearchParams({view:'pilotage',projectId,recordId:id,recordProjectId:projectId,q:'procedure'});
+ const controlsHref=qualityDeliveryControlHref('asteria',liveRecord,[allowed],origin);
+ assert.ok(controlsHref);
+ const controls=new URL(controlsHref,'http://localhost:3000');
+ const reviewHref=projectDeliveryReviewHref('asteria',liveRecord,[allowed],controls.searchParams);
+ assert.ok(reviewHref);
+ const reviews=new URL(reviewHref,'http://localhost:3000');
+ const returned=projectDeliveryReviewReturnHref('asteria',reviews.searchParams);
+ assert.equal(returned,controlsHref);
+ const qualityHref=qualityDeliveryControlReturnHref('asteria',new URL(returned!,'http://localhost:3000').searchParams);
+ assert.ok(qualityHref);
+ assert.deepEqual(Object.fromEntries(new URL(qualityHref,'http://localhost:3000').searchParams),Object.fromEntries(origin));
 });
 
 test('the fallback verifies the same exact project READ before returning the minimal reference',()=>{

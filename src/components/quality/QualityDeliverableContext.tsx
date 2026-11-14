@@ -16,8 +16,8 @@ import {ProjectDeliverableCreateForm} from '@/components/projects/ProjectDeliver
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {projectFieldOptions} from '@/lib/projects/projectFieldReferences';
 import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,projectDeliverableReturnHref} from '@/lib/projects/projectDetailNavigation';
-import {QualityDeliverableReadError,readQualityDeliverableContext} from '@/lib/projects/qualityDeliverableRead';
-import {qualityDeliveryControlHref} from '@/lib/projects/qualityDeliverableNavigation';
+import {QualityDeliverableReadError,qualityDeliverableControlsAvailable,readQualityDeliverableContext,readQualityDeliveryControl} from '@/lib/projects/qualityDeliverableRead';
+import {projectDeliveryReviewHref,qualityDeliveryControlHref} from '@/lib/projects/qualityDeliverableNavigation';
 import {deliverableReadDecision} from '@/lib/projects/deliverableReadDecision';
 import {requirementDeliveryOrigin,requirementDeliveryReturnHref} from '@/lib/projects/projectRequirementNavigation';
 
@@ -76,9 +76,15 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
  const requirementRows=requirement.data?.requirements.filter((row):row is Row=>Boolean(row&&typeof row==='object'&&!Array.isArray(row)))??[];
  const requirementReturnHref=requirement.isFetchedAfterMount&&!requirement.isFetching&&!requirement.error
   ?requirementDeliveryReturnHref(orgId,requirementOrigin,requirementRows):null;
- const controls=useQuery<{deliveries:{id:string;project_id:string;internalChecksComplete?:boolean;policyConfigured:boolean}[]}>({queryKey:['p6-business',orgId,'projects',0],enabled:Boolean(query.isFetchedAfterMount&&!query.error&&query.data?.record&&query.data.staffing),refetchOnMount:'always',retry:false,queryFn:async({signal})=>{
+ const canReadControls=canReturnToProject&&query.isFetchedAfterMount&&!query.isFetching&&!query.error&&
+  qualityDeliverableControlsAvailable(query.data,organizationId,projectId);
+ const controls=useQuery({queryKey:['quality-deliverable-controls',orgId,organizationId,projectId,recordId],
+  enabled:canReadControls,refetchOnMount:'always',retry:false,queryFn:async({signal})=>{
   const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=projects&offset=0`,{signal,cache:'no-store'});
-  if(!response.ok)throw Error('Contrôles de diffusion non accessibles sous les droits courants.');const result=await response.json();if(!Array.isArray(result.deliveries))throw Error('Projection des contrôles indisponible.');return result;
+  if(!response.ok)throw Error('DELIVERY_CONTROLS_UNAVAILABLE');
+  const result:unknown=await response.json();
+  if(!result||typeof result!=='object'||!('deliveries' in result)||!Array.isArray(result.deliveries))throw Error('DELIVERY_CONTROLS_UNAVAILABLE');
+  return readQualityDeliveryControl(query.data,organizationId,projectId,result);
  }});
  if(!projectId)return recordId
   ? <P6Drawer title={copy.deliverable} onClose={onClose}><P6EmptyState title={copy.unavailable} description={copy.recordUnavailable}/></P6Drawer>
@@ -87,9 +93,12 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
  const {record,staffing,milestones,verifiedProject}=query.data;
  const {clientDecision,firstPass,evidence}=deliverableReadDecision(record,english?'en':'fr');
  const editable=canWrite&&staffing?.canWrite===true&&milestones!==null;
- const control=staffing&&controls.isFetchedAfterMount&&!controls.error?controls.data?.deliveries.find(d=>d.id===record?.id&&d.project_id===projectId):undefined;
+ const control=canReadControls&&controls.isFetchedAfterMount&&!controls.isFetching&&!controls.error?
+  controls.data??null:null;
  const controlHref=control&&record?qualityDeliveryControlHref(orgId,record,[control],searchParams):null;
- const internalControlLabel=!staffing||controls.error?copy.controlsUnavailable:controls.isPending||!controls.isFetchedAfterMount?(english?'Loading controls…':'Lecture des contrôles…'):!control?copy.controlsUnavailable:typeof control.internalChecksComplete!=='boolean'?(english?'Internal controls not assessed':'Contrôles internes non évalués'):control.internalChecksComplete?(english?'Internal controls approved':'Contrôles internes validés'):control.policyConfigured?(english?'Internal controls pending':'Contrôles internes à compléter'):(english?'Control policy required':'Politique de contrôle à configurer');
+ const reviewHref=controlHref&&control?.policyConfigured&&record
+  ?projectDeliveryReviewHref(orgId,record,[control],new URLSearchParams(controlHref.split('?')[1])):null;
+ const internalControlLabel=!canReadControls||controls.error?copy.controlsUnavailable:controls.isPending||!controls.isFetchedAfterMount?(english?'Loading controls…':'Lecture des contrôles…'):!control?copy.controlsUnavailable:typeof control.internalChecksComplete!=='boolean'?(english?'Internal controls not assessed':'Contrôles internes non évalués'):control.internalChecksComplete?(english?'Internal controls approved':'Contrôles internes validés'):control.policyConfigured?(english?'Internal controls pending':'Contrôles internes à compléter'):(english?'Control policy required':'Politique de contrôle à configurer');
  if(mode==='create'&&editable&&staffing&&milestones)return <ProjectDeliverableCreateForm orgId={organizationId} projectId={projectId} tasks={staffing.tasks.map(t=>({id:t.id,name:t.name,due_date:t.dueDate??undefined,assignee_employee_id:t.responsibleId??undefined}))} milestones={milestones} people={staffing.people} onClose={onClose} onSaved={onSaved}/>;
  if(mode==='edit'&&editable&&record)return <ProjectEntityForm table="project_deliverables" row={record} organizationId={organizationId} projectId={projectId} canSave={editable} onClose={onClose} onSaved={onSaved}/>;
  const missing=text('Non renseigné','Not provided');
@@ -125,7 +134,11 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
    ]}/>
    <p className="mt-3 text-sm">{text('Validation interne, transmission et décision client sont trois étapes distinctes, avec leurs preuves et décisions historisées.','Internal approval, delivery and the client decision are tracked separately with their own evidence and history.')}</p>
    {evidence.recordedDelivery&&<p className="mt-2 text-sm">{text('La date de remise est enregistrée. La preuve de transmission ne peut pas être vérifiée depuis cette fiche.','The delivery date is recorded. The transmission evidence cannot be verified from this record.')}</p>}
-   {controlHref&&<Link className={`${goldenSecondaryButtonClassName} mt-3`} href={controlHref} prefetch={false}>{text('Ouvrir les contrôles de ce livrable','Open controls for this deliverable')}</Link>}
+   <div className="mt-3 flex flex-wrap gap-2">
+    {controlHref&&<Link className={goldenSecondaryButtonClassName} href={controlHref} prefetch={false}>{text('Ouvrir les contrôles de ce livrable','Open controls for this deliverable')}</Link>}
+    {reviewHref&&<Link className={goldenSecondaryButtonClassName} href={reviewHref} prefetch={false}>{text('Ouvrir les revues de ce livrable','Open reviews for this deliverable')}</Link>}
+    {canReadControls&&controls.error&&<P6Button loading={controls.isFetching} onClick={()=>void controls.refetch()}>{text('Réessayer la lecture des contrôles','Retry reading controls')}</P6Button>}
+   </div>
   </P6SectionCard></>}
  </P6Drawer>;
 }

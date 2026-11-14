@@ -1,3 +1,5 @@
+import {resolveProjectDeliveryControl} from './qualityDeliverableNavigation.ts';
+
 type Row = Record<string, unknown>;
 
 export type DeliverableStaffing = {
@@ -26,6 +28,27 @@ type ReadOptions = {
   readProjectReference?:()=>Promise<Response>;
   readMilestones:()=>PromiseLike<Milestone[]>;
 };
+
+type DeliveryControlRead={id:string;project_id:string;internalChecksComplete?:boolean;policyConfigured:boolean};
+type DeliverableContext=Awaited<ReturnType<typeof readQualityDeliverableContext>>;
+
+export function qualityDeliverableControlsAvailable(context:DeliverableContext|undefined,organizationId:string,projectId:string){
+ const project=context?.staffing?.project??context?.verifiedProject;
+ return Boolean(context?.record?.organization_id===organizationId&&context.record.project_id===projectId&&
+  context.record.archived_at==null&&project?.id===projectId);
+}
+
+export function readQualityDeliveryControl(
+ context:DeliverableContext|undefined,organizationId:string,projectId:string,payload:unknown,
+):DeliveryControlRead|null{
+ if(!qualityDeliverableControlsAvailable(context,organizationId,projectId)||!context?.record||
+  !payload||typeof payload!=='object'||!('deliveries' in payload)||!Array.isArray(payload.deliveries))return null;
+ const rows=payload.deliveries.filter(row=>typeof row==='object'&&row!==null&&!Array.isArray(row));
+ const match=resolveProjectDeliveryControl({deliveryId:String(context.record.id),deliveryProjectId:projectId},rows);
+ if(!match||typeof match.policyConfigured!=='boolean')return null;
+ return {id:match.id,project_id:match.project_id,policyConfigured:match.policyConfigured,
+  ...(typeof match.internalChecksComplete==='boolean'?{internalChecksComplete:match.internalChecksComplete}:{})};
+}
 
 /** Optional Project reads never replace a fresh, scoped read of the canonical deliverable. */
 export async function readQualityDeliverableContext(options: ReadOptions) {

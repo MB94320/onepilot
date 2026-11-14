@@ -10,6 +10,7 @@ import {resolveQualityDeliverable} from '../../src/lib/projects/qualityDeliverab
 import * as formatters from '../../src/lib/p6-ui/formatters.ts';
 import * as detailNavigation from '../../src/lib/projects/projectDetailNavigation.ts';
 import * as qualityNavigation from '../../src/lib/projects/qualityDeliverableNavigation.ts';
+import * as readQuality from '../../src/lib/projects/qualityDeliverableRead.ts';
 import * as readDecision from '../../src/lib/projects/deliverableReadDecision.ts';
 
 const org='asteria-industries',tenant='11111111-1111-4111-8111-111111111111',project='22222222-2222-4222-8222-222222222222',id='33333333-3333-4333-8333-333333333333';
@@ -126,12 +127,13 @@ test('Quality shows the same recorded decision and independent first-pass result
  assert.ok(origin);
  const search=new URL(origin,'https://onepilot.invalid').searchParams;
  let language='FR',record:Record<string,unknown>=row,allowProject=true;
+ let controlRead:unknown;
  const block=({children,title,footer,actions}:React.PropsWithChildren<{title?:string;footer?:React.ReactNode;actions?:React.ReactNode}>)=>React.createElement('section',null,title,children,footer,actions);
  const exports:Record<string,unknown>={};
  const deps:Record<string,unknown>={
   'next/link':{default:({children,href}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children)},
   'next/navigation':{useSearchParams:()=>search},
-  '@tanstack/react-query':{useQuery:({queryKey}:{queryKey:string[]})=>({isFetchedAfterMount:true,isFetching:false,error:null,data:queryKey[0]==='quality-deliverable-context'?{record,verifiedProject:{id:project},staffing:null,milestones:null}:undefined})},
+  '@tanstack/react-query':{useQuery:({queryKey}:{queryKey:string[]})=>({isFetchedAfterMount:true,isFetching:false,error:null,data:queryKey[0]==='quality-deliverable-context'?{record,verifiedProject:{id:project},staffing:null,milestones:null}:queryKey[0]==='quality-deliverable-controls'?controlRead:undefined})},
   '@/components/golden/GoldenPage':{goldenSecondaryButtonClassName:''},
   '@/components/p6/P6Primitives':{P6Drawer:block,P6SectionCard:block,P6CoverageNotice:block,P6Button:block,P6PropertyGrid:({items}:{items:{label:string;value:React.ReactNode}[]})=>items.map(item=>React.createElement('div',{key:item.label},item.label,' / ',item.value))},
   '@/components/p6/P6BusinessBadge':{P6RecordStatusBadge:()=>null,P6SemanticBadge:({label}:{label:string})=>React.createElement('span',null,label)},
@@ -141,6 +143,7 @@ test('Quality shows the same recorded decision and independent first-pass result
   '@/lib/projects/projectDetailNavigation':detailNavigation,
   '@/lib/projects/qualityDeliverableNavigation':qualityNavigation,
   '@/lib/projects/deliverableReadDecision':readDecision,
+  '@/lib/projects/qualityDeliverableRead':readQuality,
   '@/lib/projects/projectRequirementNavigation':{requirementDeliveryOrigin:()=>null,requirementDeliveryReturnHref:()=>null},
   '@/lib/projects/projectFieldReferences':{projectFieldOptions:()=>[]},
  };
@@ -167,7 +170,14 @@ test('Quality shows the same recorded decision and independent first-pass result
  assert.match(render(),/No decision recorded/);
  assert.match(render(),/First-pass quality \/ Not assessed/);
  record={...row,acceptance_decision:'legacy-review',first_time_right:true};
+ controlRead={id,project_id:project,policyConfigured:true,internalChecksComplete:true};
+ const controlled=render();
+ assert.match(controlled,/Internal controls approved/);
+ assert.match(controlled,/section=deliveries[^"]+deliveryOrigin=quality/);
+ assert.match(controlled,/section=reviews[^"]+deliveryReview=yes[^"]+deliveryOrigin=quality/);
+ assert.match(controlled,/Open reviews for this deliverable/);
  allowProject=false;
+ assert.doesNotMatch(render(),/Open reviews for this deliverable|Open controls for this deliverable/);
  assert.match(render(),/Legacy decision to review/);
  assert.match(render(),/First-pass quality \/ Yes/);
  assert.doesNotMatch(render(),/Back to the Project deliverable/);
