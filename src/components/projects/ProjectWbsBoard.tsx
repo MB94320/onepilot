@@ -100,10 +100,10 @@ const exportColumns: ExportColumn<AnyRow>[] = [
 
 function WbsProject({
   project,
-  onEdit,
+  onOpenTask,
 }: {
   project: ProjectGroup;
-  onEdit?: (task: AnyRow) => void;
+  onOpenTask: (task: AnyRow) => void;
 }) {
   const ref = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -200,11 +200,11 @@ function WbsProject({
                   <div className="mx-auto h-6 w-px bg-sky-300" />
                   <div className="space-y-3">
                     {orderedWbs(tasks).map(({task,depth,orphan,cycle}) => {
-                      const TaskNode = onEdit ? "button" : "div";
                       return (
-                      <TaskNode
+                      <button
                         key={task.id}
-                        {...(onEdit ? {type:"button" as const, onClick:()=>onEdit(task)} : {})}
+                        type="button"
+                        onClick={()=>onOpenTask(task)}
                         data-wbs-task
                         data-wbs-depth={depth}
                         style={{marginLeft:depth*16,width:`calc(100% - ${depth*16}px)`}}
@@ -230,7 +230,7 @@ function WbsProject({
                             value={Number(task.progress_percent || 0)}
                           />
                         </span>
-                      </TaskNode>
+                      </button>
                     );})}
                   </div>
                 </div>
@@ -246,12 +246,14 @@ function WbsProject({
 export default function ProjectWbsBoard({
   tasks,
   canExport = false,
+  onView,
   onEdit,
   onArchive,
   onRestore,
 }: {
   tasks: AnyRow[];
   canExport?: boolean;
+  onView?: (task: AnyRow) => void;
   onEdit?: (task: AnyRow) => void;
   onArchive?: (task: AnyRow) => void;
   onRestore?: (task: AnyRow) => void;
@@ -265,6 +267,7 @@ export default function ProjectWbsBoard({
     updateContext({wbsFilters:Object.values(next).some(values=>values.length)?JSON.stringify(next):''});
   };
   const [viewed,setViewed]=useState<AnyRow|null>(null);
+  const viewTask=onView??setViewed;
   const rows = useMemo(
     () =>
       tasks
@@ -318,7 +321,7 @@ export default function ProjectWbsBoard({
       {view === "wbs" ? (
         <div className="space-y-5">
           {projects.map((project) => (
-            <WbsProject key={project.code} project={project} onEdit={onEdit??setViewed} />
+            <WbsProject key={project.code} project={project} onOpenTask={onView??onEdit??setViewed} />
           ))}
           {!projects.length && (
             <P6EmptyState title="Aucune tâche à décomposer." />
@@ -337,12 +340,12 @@ export default function ProjectWbsBoard({
           filtersActive={Object.values(filters).some((values) => values.length > 0)}
           onResetFilters={() => setFilters({})}
           minWidthClassName="min-w-[1100px]"
-          onSelect={setViewed}
+          onSelect={viewTask}
           actions={(row) => (
             <ActionMenu
               label={String(row.name)}
               archived={Boolean(row.archived_at) || row.status === "archived"}
-              onView={() => setViewed(row)}
+              onView={() => viewTask(row)}
               onEdit={onEdit ? () => onEdit(row) : undefined}
               onArchive={onArchive ? () => onArchive(row) : undefined}
               onReactivate={onRestore ? () => onRestore(row) : undefined}

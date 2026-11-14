@@ -12,13 +12,23 @@ export function projectPlanningTaskId(value:unknown){
 
 type ProjectPlanningDeliverable={id?:unknown;organization_id?:unknown;project_id?:unknown;task_id?:unknown;archived_at?:unknown;code?:unknown;name?:unknown};
 const planningReturnKeys=['q','scopeStatus','scopeFrom','scopeTo'] as const;
-type SearchContext=Pick<URLSearchParams,'get'>;
+type ProjectTaskView='planning'|'architecture';
+type SearchContext=Pick<URLSearchParams,'getAll'>;
+const taskReturnKeys={
+ planning:['ganttScale','ganttView','ganttDetails','ganttCritical'],
+ architecture:['wbsView','wbsFilters'],
+} as const;
 
-function projectPlanningReturnQuery(search:SearchContext){
+function singleTaskSourceValue(search:SearchContext,key:string){
+ const values=search.getAll(key);
+ return values.length===1?values[0]:null;
+}
+
+function projectPlanningReturnQuery(search:SearchContext,view:ProjectTaskView){
  const query=new URLSearchParams();
- for(const key of planningReturnKeys){
-  const value=search.get(key);
-  if(value&&value.length<=120&&!/[\u0000-\u001f]/.test(value))query.set(key,value);
+ for(const key of [...planningReturnKeys,...taskReturnKeys[view]]){
+  const value=singleTaskSourceValue(search,key);
+  if(value&&value.length<=(key==='wbsFilters'?1500:120)&&!/[\u0000-\u001f]/.test(value))query.set(key,value);
  }
  return query;
 }
@@ -30,12 +40,13 @@ export function projectPlanningDeliverables<T extends ProjectPlanningDeliverable
  return deliverables.filter(row=>row.organization_id===organizationId&&projectPlanningTaskId(row.project_id)===project&&projectPlanningTaskId(row.task_id)===taskId&&projectPlanningTaskId(row.id)&&!row.archived_at);
 }
 
-export function projectPlanningDeliverableHref(orgId:string,row:ProjectPlanningDeliverable,scope:SearchContext){
+export function projectPlanningDeliverableHref(orgId:string,row:ProjectPlanningDeliverable,scope:SearchContext,view:ProjectTaskView='planning'){
  const projectId=projectPlanningTaskId(row.project_id),recordId=projectPlanningTaskId(row.id),taskId=projectPlanningTaskId(row.task_id);
  if(!orgId||!projectId||!recordId||!taskId||row.archived_at)return null;
  const query=new URLSearchParams({view:'pilotage',projectId,recordId,sourcePlanningTask:taskId});
- const returnQuery=projectPlanningReturnQuery(scope).toString();
- if(returnQuery)query.set('sourcePlanningScope',returnQuery);
+ if(view==='architecture')query.set('sourcePlanningView',view);
+ const returnQuery=projectPlanningReturnQuery(scope,view).toString();
+ if(returnQuery&&returnQuery.length<=1800)query.set('sourcePlanningScope',returnQuery);
  return `/${encodeURIComponent(orgId)}/qualite/livrables?${query}`;
 }
 
@@ -46,13 +57,14 @@ export function projectDeliverablePlanningSource(orgId:string,deliverable:{proje
  if(!projectId||projectId!==scope.project?.id||!taskId)return {kind:'unavailable'} as const;
  const task=scope.tasks.find(candidate=>candidate.id===taskId);
  if(!task)return {kind:'unavailable'} as const;
- const search=new URLSearchParams({view:'planning',planningTask:taskId});
- const returnQuery=origin?.get('sourcePlanningScope');
- const fromPlanning=Boolean(origin&&projectPlanningTaskId(origin.get('sourcePlanningTask'))===taskId);
- if(fromPlanning&&returnQuery&&returnQuery.length<=1800)for(const [key,value] of projectPlanningReturnQuery(new URLSearchParams(returnQuery)))search.set(key,value);
+ const fromPlanning=Boolean(origin&&projectPlanningTaskId(singleTaskSourceValue(origin,'sourcePlanningTask'))===taskId);
+ const view=fromPlanning&&origin&&singleTaskSourceValue(origin,'sourcePlanningView')==='architecture'?'architecture':'planning';
+ const search=new URLSearchParams({view,planningTask:taskId});
+ const returnQuery=origin&&singleTaskSourceValue(origin,'sourcePlanningScope');
+ if(fromPlanning&&returnQuery&&returnQuery.length<=1800)for(const [key,value] of projectPlanningReturnQuery(new URLSearchParams(returnQuery),view))search.set(key,value);
  return {kind:'linked',name:task.name,href:`/${encodeURIComponent(orgId)}/projects/${projectId}?${search}`,...(fromPlanning?{fromPlanning:true as const}:{})} as const;
 }
-export function readProjectDetailContext(search:Pick<URLSearchParams,'get'>,fallback:ProjectDetailView='cockpit'){
+export function readProjectDetailContext(search:Pick<URLSearchParams,'get'|'getAll'>,fallback:ProjectDetailView='cockpit'){
  const requested=search.get('view');
  const requestedQualityTable=search.get('qualityTable');
  const qualityTable=projectQualityRecordTables.includes(requestedQualityTable as ProjectQualityRecordTable)?requestedQualityTable as ProjectQualityRecordTable:'';
@@ -63,12 +75,12 @@ export function readProjectDetailContext(search:Pick<URLSearchParams,'get'>,fall
   skillChapter:search.get('skillChapter')??'',skillSubchapter:search.get('skillSubchapter')??'',skillResource:search.get('skillResource')??'',skillLevel:search.get('skillLevel')??'',skillImportance:search.get('skillImportance')??'',
   qualityTable,qualityRecord,qualityAction:qualityRecord?search.get('qualityAction')??'':'',
   riskMatrixCell:readProjectRiskMatrixCell(search.get('riskExposure'),search.get('riskCell')),
-  planningTask:search.get('planningTask')??'',
+  planningTask:singleTaskSourceValue(search,'planningTask')??'',
  };
 }
 
 export function projectDetailViewUpdate(view:ProjectDetailView):Record<string,string>{
- return view==='quality'?{view}:{view,...clearProjectQualitySelection};
+ return {view,...(view==='quality'?{}:clearProjectQualitySelection),...(view==='planning'||view==='architecture'?{}:{planningTask:''})};
 }
 
 /** A project risk cursor can only reopen a row in the same displayed risk register. */

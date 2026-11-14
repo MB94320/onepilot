@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readProjectDetailContext,projectDetailQuery,projectDetailViews,projectPlanningTaskId} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {readProjectDetailContext,projectDetailQuery,projectDetailViewUpdate,projectDetailViews,projectPlanningTaskId} from '../../src/lib/projects/projectDetailNavigation.ts';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 test('all Project 360 views restore their context from the URL without a Home fallback',()=>{
@@ -79,6 +79,9 @@ test('Project 360 opens a scoped Gantt task in READ and restores planning on clo
  assert.match(detail,/scopedTasks\.find\(\(task:AnyRow\)=>projectPlanningTaskId\(task.id\)===planningTaskId\)/);
  assert.match(detail,/onViewTask=\{openPlanningTask\}\s+onEditTask=\{canManage \? setTaskEditing : undefined\}/);
  assert.match(detail,/actions=\{planningTask&&canManage&&<P6Button/);
+ assert.match(detail,/planningTaskRequested&&!taskEditing&&<P6Drawer/);
+ assert.match(detail,/canManage && taskEditing && \(\s*<ProjectTaskEditDrawer/);
+ assert.match(detail,/onClose=\{\(\) => setTaskEditing\(null\)\}/);
  assert.match(detail,/Task unavailable/);
  assert.match(gantt,/const openTask=onViewTask\?\?onEditTask/);
  assert.match(gantt,/onClick=\{\(\) => openTask\(item.source\)\}/);
@@ -92,4 +95,27 @@ test('Gantt lists unscheduled tasks outside the timeline with the same consult a
  assert.match(gantt,/undated\.map\(task =>[\s\S]*?onClick=\{\(\) => openTask\(task\)\}/);
  assert.match(gantt,/Select a task to view its details/);
  assert.doesNotMatch(gantt,/Double-cliquer une tâche pour la modifier/);
+});
+
+test('both WBS representations use the canonical task consultation and retain a separate write action',()=>{
+ const board=readFileSync('src/components/projects/ProjectWbsBoard.tsx','utf8');
+ const page=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
+ assert.match(board,/onClick=\{\(\)=>onOpenTask\(task\)\}/);
+ assert.match(board,/onOpenTask=\{onView\?\?onEdit\?\?setViewed\}/);
+ assert.match(board,/onSelect=\{viewTask\}/);
+ assert.match(board,/onView=\{\(\) => viewTask\(row\)\}/);
+ assert.match(board,/onEdit=\{onEdit \? \(\) => onEdit\(row\) : undefined\}/);
+ assert.match(page,/<ProjectWbsBoard[^>]+onView=\{task=>openTask\(task,'architecture'\)\}/);
+ assert.match(page,/planningTaskRequested=\(tab==='planning'\|\|tab==='architecture'\)&&Boolean\(context\.planningTask\)/);
+ const task='7414c12d-a00e-4450-821f-7f09455b868e';
+ const url=new URLSearchParams({view:'architecture',planningTask:task,wbsView:'table'});
+ const refreshed=readProjectDetailContext(url);
+ assert.equal(refreshed.view,'architecture');
+ assert.equal(refreshed.planningTask,task);
+ const ambiguous=new URLSearchParams(url);
+ ambiguous.append('planningTask',task);
+ assert.equal(readProjectDetailContext(ambiguous).planningTask,'');
+ const next=new URLSearchParams(projectDetailQuery(url,projectDetailViewUpdate('quality')));
+ assert.equal(next.get('planningTask'),null);
+ assert.equal(next.get('wbsView'),'table');
 });

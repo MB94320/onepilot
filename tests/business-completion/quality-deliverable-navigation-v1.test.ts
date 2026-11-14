@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {qualityDeliverableSelection,qualityDeliveryControlHref,qualityDeliveryControlReturnHref,readProjectDeliveryControlSelection,resolveProjectDeliveryControl,resolveQualityDeliverable} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+import {projectDeliverablePlanningSource,projectPlanningDeliverableHref,readProjectDetailContext} from '../../src/lib/projects/projectDetailNavigation.ts';
 
 const projectId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const otherProject='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -82,6 +83,36 @@ test('a Quality all-projects origin stays unfiltered after the round trip',()=>{
  const back=qualityDeliveryControlReturnHref('nexa-conseil',new URL(href,'http://localhost:3000').searchParams);
  assert.ok(back);
  assert.equal(back,`/nexa-conseil/qualite/livrables?view=pilotage&recordId=${recordId}&recordProjectId=${projectId}&q=design`);
+});
+
+test('the task returns to WBS after consulting a linked deliverable and its Project controls',()=>{
+ const tenant='asteria-industries',taskId='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+ const exact={...record,task_id:taskId};
+ const wbs=new URLSearchParams({view:'architecture',planningTask:taskId,wbsView:'table',wbsFilters:'{"status":["En cours"]}'});
+ const link=projectPlanningDeliverableHref(tenant,exact,wbs,'architecture');
+ assert.ok(link);
+ const quality=new URL(link,'http://localhost:3000');
+ assert.equal(resolveQualityDeliverable(readWorkspaceQuery(quality.searchParams,defaults,aliases),[exact]),exact);
+ const controlsHref=qualityDeliveryControlHref(tenant,exact,[exact],quality.searchParams);
+ assert.ok(controlsHref);
+ const controls=new URL(controlsHref,'http://localhost:3000');
+ const selected=readProjectDeliveryControlSelection(controls.searchParams);
+ assert.ok(selected);
+ assert.equal(resolveProjectDeliveryControl(selected,[exact]),exact);
+ const qualityReturnHref=qualityDeliveryControlReturnHref(tenant,controls.searchParams);
+ assert.ok(qualityReturnHref);
+ const qualityReturn=new URL(qualityReturnHref,'http://localhost:3000');
+ assert.equal(resolveQualityDeliverable(readWorkspaceQuery(qualityReturn.searchParams,defaults,aliases),[exact]),exact);
+ const source=projectDeliverablePlanningSource(tenant,exact,{project:{id:projectId},tasks:[{id:taskId,name:'Review'}]},qualityReturn.searchParams);
+ assert.equal(source.kind,'linked');
+ if(source.kind!=='linked')return;
+ const taskReturn=new URL(source.href,'http://localhost:3000');
+ assert.equal(readProjectDetailContext(taskReturn.searchParams).planningTask,taskId);
+ assert.deepEqual(Object.fromEntries(taskReturn.searchParams),Object.fromEntries(wbs));
+ quality.searchParams.append('sourcePlanningView','architecture');
+ const ambiguous=qualityDeliveryControlHref(tenant,exact,[exact],quality.searchParams);
+ assert.ok(ambiguous);
+ assert.ok(!new URL(ambiguous,'http://localhost:3000').searchParams.get('deliveryOriginScope')?.includes('sourcePlanningView'));
 });
 
 test('duplicate selection keys block the requested drawer and its return while ambiguous scope is discarded',()=>{

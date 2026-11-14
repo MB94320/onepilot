@@ -1048,15 +1048,17 @@ export default function ProjectDetailPage({
     );
   };
   const scopedTasks = data.tasks.filter(matchesScope);
-  const planningTaskRequested=tab==='planning'&&Boolean(context.planningTask);
+  const taskView=tab==='architecture'?'architecture':'planning';
+  const planningTaskRequested=(tab==='planning'||tab==='architecture')&&Boolean(context.planningTask);
   const planningTaskId=projectPlanningTaskId(context.planningTask);
   const planningTask=planningTaskRequested&&planningTaskId?scopedTasks.find((task:AnyRow)=>projectPlanningTaskId(task.id)===planningTaskId):null;
   const planningDeliverables=planningTask&&canReadPlanningDeliverables?projectPlanningDeliverables(data.organization.id,id,planningTask.id,data.deliverables):[];
   const closePlanningTask=()=>replaceContext({planningTask:''});
-  const openPlanningTask=(task:AnyRow)=>{
+  const openTask=(task:AnyRow,view:'planning'|'architecture')=>{
     const planningTask=projectPlanningTaskId(task.id);
-    if(planningTask)replaceContext({view:'planning',planningTask});
+    if(planningTask)replaceContext({view,planningTask});
   };
+  const openPlanningTask=(task:AnyRow)=>openTask(task,'planning');
   const scopedActions = data.actions.filter(matchesScope);
   const scopedMilestones = data.milestones.filter(matchesScope);
   const scopedDeliverables = data.deliverables.filter(matchesScope);
@@ -1372,12 +1374,12 @@ export default function ProjectDetailPage({
             ]}/><p className="whitespace-pre-wrap text-sm">{planningTask.description|| (english?'No description':'Description non renseignée')}</p>
             {canReadPlanningDeliverables&&<P6SectionCard title={english?'Linked deliverables':'Livrables liés'}>
               {planningDeliverables.length?<ul className="flex flex-wrap gap-2">{planningDeliverables.map(deliverable=>{
-                const href=projectPlanningDeliverableHref(orgId,deliverable,searchParams);
+                const href=projectPlanningDeliverableHref(orgId,deliverable,searchParams,taskView);
                 return href&&<li key={String(deliverable.id)}><Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{[deliverable.code,deliverable.name].filter(Boolean).join(' · ')||(english?'Open deliverable':'Ouvrir le livrable')}</Link></li>;
               })}</ul>:<p className="text-sm">{english?'No accessible deliverable is linked to this task.':'Aucun livrable accessible n’est lié à cette tâche.'}</p>}
             </P6SectionCard>}</div>:<P6EmptyState
               title={english?'Task unavailable':'Tâche indisponible'} description={english?'The requested task is unavailable in the current project scope.':'La tâche demandée est indisponible dans le périmètre actuel du projet.'}
-              action={<P6Button onClick={closePlanningTask}>{english?'Back to planning':'Revenir au planning'}</P6Button>}/>}
+              action={<P6Button onClick={closePlanningTask}>{taskView==='architecture'?(english?'Back to WBS':'Revenir à la WBS'):(english?'Back to planning':'Revenir au planning')}</P6Button>}/>}
           </P6Drawer>}
           {qualityViewing&&<CanonicalQualityRecordForm key={`view-${context.qualityTable}-${String(qualityViewing.id)}`} initialMode="view" table={context.qualityTable as QualityRecordTable} row={qualityViewing} orgId={orgId} projectId={id} selectedActionId={context.qualityAction} onSelectedActionIdChange={setQualityAction} onClose={closeQualityRecord} onSaved={()=>void query.refetch()}/>}
           {qualityRecordRequested&&!qualityViewing&&<P6EmptyState title={english?'Quality record unavailable':'Objet Qualité non accessible'} description={english?'The requested record is unavailable in the current Project and Quality scope.':'La fiche demandée est indisponible dans le périmètre Projet et Qualité courant.'} action={<P6Button onClick={closeQualityRecord}>{english?'Back to the Quality register':'Retour au registre Qualité'}</P6Button>}/>}
@@ -2725,6 +2727,7 @@ export default function ProjectDetailPage({
         {tab === "architecture" && (
           <ProjectWbsBoard canExport={canExport}
             tasks={scopedTasks}
+            onView={task=>openTask(task,'architecture')}
             onEdit={canManage ? setTaskEditing : undefined}
             onArchive={canArchive ? row=>void archiveEntity("project_tasks",row,true) : undefined}
             onRestore={canArchive ? row=>void archiveEntity("project_tasks",row,false) : undefined}

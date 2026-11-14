@@ -76,7 +76,7 @@ test('a planning task opens only its live canonical deliverables and receives a 
  const exact={id:recordId,project_id:projectId,task_id:taskId,organization_id:organizationId,archived_at:null};
  const rows=[exact,{...exact,organization_id:'other'},{...exact,project_id:otherProjectId},{...exact,task_id:null},{...exact,archived_at:'2026-01-01'},{...exact,id:'legacy-code'}];
  assert.deepEqual(projectPlanningDeliverables(organizationId,projectId,taskId,rows),[exact]);
- const filters=new URLSearchParams('q=procedure&scopeStatus=open&scopeFrom=2026-01-01&scopeTo=2026-12-31&returnTo=https%3A%2F%2Fexternal.test');
+ const filters=new URLSearchParams('q=procedure&scopeStatus=open&scopeFrom=2026-01-01&scopeTo=2026-12-31&ganttScale=month&ganttCritical=yes&returnTo=https%3A%2F%2Fexternal.test');
  const href=projectPlanningDeliverableHref('asteria-industries',exact,filters);
  assert.ok(href);
  const url=new URL(href,'http://localhost:3000');
@@ -89,12 +89,31 @@ test('a planning task opens only its live canonical deliverables and receives a 
  assert.equal(source.fromPlanning,true);
  const back=new URL(source.href,'http://localhost:3000');
  assert.equal(back.pathname,`/asteria-industries/projects/${projectId}`);
- assert.deepEqual(Object.fromEntries(back.searchParams),{view:'planning',planningTask:taskId,q:'procedure',scopeStatus:'open',scopeFrom:'2026-01-01',scopeTo:'2026-12-31'});
+ assert.deepEqual(Object.fromEntries(back.searchParams),{view:'planning',planningTask:taskId,q:'procedure',scopeStatus:'open',scopeFrom:'2026-01-01',scopeTo:'2026-12-31',ganttScale:'month',ganttCritical:'yes'});
  assert.equal(projectDeliverablePlanningSource('asteria-industries',exact,{tasks:[]},url.searchParams).kind,'unavailable');
  url.searchParams.set('sourcePlanningTask',otherProjectId);
  const untrusted=projectDeliverablePlanningSource('asteria-industries',exact,scope,url.searchParams);
  assert.equal(untrusted.kind,'linked');
  if(untrusted.kind==='linked')assert.equal(new URL(untrusted.href,'http://localhost:3000').searchParams.has('q'),false);
+});
+
+test('a WBS deliverable returns to the exact source task with its representation and table scope',()=>{
+ const exact={id:'c2920000-0000-4000-8000-000000000005',project_id:projectId,task_id:taskId,organization_id:organizationId};
+ const filters=new URLSearchParams({view:'architecture',wbsView:'table',wbsFilters:'{"status":["En cours"]}',scopeStatus:'active',ganttView:'milestones'});
+ const href=projectPlanningDeliverableHref('asteria-industries',exact,filters,'architecture');
+ assert.ok(href);
+ const origin=new URL(href,'http://localhost:3000').searchParams;
+ assert.equal(origin.get('sourcePlanningView'),'architecture');
+ const returned=projectDeliverablePlanningSource('asteria-industries',exact,scope,origin);
+ assert.equal(returned.kind,'linked');
+ if(returned.kind!=='linked')return;
+ const back=new URL(returned.href,'http://localhost:3000');
+ assert.equal(back.pathname,`/asteria-industries/projects/${projectId}`);
+ assert.deepEqual(Object.fromEntries(back.searchParams),{view:'architecture',planningTask:taskId,scopeStatus:'active',wbsView:'table',wbsFilters:'{"status":["En cours"]}'});
+ origin.append('sourcePlanningTask',taskId);
+ const ambiguous=projectDeliverablePlanningSource('asteria-industries',exact,scope,origin);
+ assert.equal(ambiguous.kind,'linked');
+ if(ambiguous.kind==='linked')assert.deepEqual(Object.fromEntries(new URL(ambiguous.href,'http://localhost:3000').searchParams),{view:'planning',planningTask:taskId});
 });
 
 test('Quality delegates deliverable creation and editing to the canonical Project forms',()=>{
@@ -111,7 +130,7 @@ test('Quality delegates deliverable creation and editing to the canonical Projec
  assert.match(source,/planningSource\?\.kind==='linked'&&<Link[^>]+href=\{planningSource.href\}/);
  const project=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
  assert.match(project,/planningTask&&canReadPlanningDeliverables\?projectPlanningDeliverables\(data\.organization\.id,id,planningTask\.id,data\.deliverables\)/);
- assert.match(project,/projectPlanningDeliverableHref\(orgId,deliverable,searchParams\)/);
+ assert.match(project,/projectPlanningDeliverableHref\(orgId,deliverable,searchParams,taskView\)/);
  assert.doesNotMatch(source,/\.insert\(|\.update\(|\.delete\(|\.upsert\(/);
 });
 

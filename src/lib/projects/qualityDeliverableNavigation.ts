@@ -38,6 +38,7 @@ const qualityDeliveryScopeKeys=['q','status','sourcePlanningTask','sourcePlannin
 function qualityDeliveryScope(search:SearchContext,projectId:string) {
  const query=new URLSearchParams();
  if(projectPlanningTaskId(singleDeliveryValue(search,'projectId'))===projectId)query.set('projectId',projectId);
+ if(singleDeliveryValue(search,'sourcePlanningView')==='architecture')query.set('sourcePlanningView','architecture');
  for(const key of qualityDeliveryScopeKeys){
   const value=singleDeliveryValue(search,key);
   if(value&&value.length<=(key==='sourcePlanningScope'?1800:120)&&!/[\u0000-\u001f]/.test(value))query.set(key,value);
