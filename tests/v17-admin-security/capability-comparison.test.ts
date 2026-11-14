@@ -5,6 +5,8 @@ import {comparePublicCapabilities,publicCapabilityCell,type PublicCapability} fr
 import {featureCell} from '../../src/lib/subscription/commercial.ts';
 import {getSubscriptionCapabilityCopy, subscriptionCapabilityCellLabel, subscriptionCapabilityRowLabel} from '../../src/components/profile/subscriptionCapabilityCopy.ts';
 import {accountCatalogAnnualOffer, accountCatalogState, getAccountCatalogCopy} from '../../src/components/profile/accountCatalogCopy.ts';
+import {subscriptionCapabilityScope, subscriptionCapabilityWorkspaceDefaults} from '../../src/components/profile/subscriptionCapabilityWorkspace.ts';
+import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 const feature:PublicCapability={feature_key:'reporting.advanced',category:'Reporting',fr_label:'Rapports avancés',description:'Rapports',entitlement_key:'feature.advanced_reporting',availability:'AVAILABLE',display_order:10,scope_note:'Selon droits',allocation_recorded:true,enabled:true,commercial_included:false,allocation_availability:null,execution_enabled:null};
 test('canonical enabled allocation supplies advanced reports without reading benefit text',()=>assert.deepEqual(publicCapabilityCell(feature),{label:'Inclus',state:'included',executable:true}));
 test('planned AI is allocated commercially, never presented as operational',()=>{
@@ -96,4 +98,47 @@ test('annual price messaging is supported by the canonical published prices', ()
  assert.equal(accountCatalogAnnualOffer(14.9,179), false);
  assert.equal(accountCatalogAnnualOffer(14.9,null), false);
  assert.equal(accountCatalogAnnualOffer(0,0), false);
+});
+
+test('a catalogue capability reopens after reload in the exact category and closes without losing it', () => {
+ const offer={plan_id:'p',plan_version_id:'v5',code:'pro',name:'Pro',capabilities:[feature,{...feature,feature_key:'projects.portfolio',category:'Projets'}]};
+ const {rows}=comparePublicCapabilities([offer]);
+ const expected=rows.find(row=>row.id===feature.feature_key);
+ assert.ok(expected);
+ const initial=new URLSearchParams('account.catalogue=1&account.catalogue.cycle=annual&account.catalogue.category=Reporting');
+ const open=mergeWorkspaceQuery(initial,subscriptionCapabilityWorkspaceDefaults,{'account.catalogue.feature':feature.feature_key});
+ const reloaded=new URLSearchParams(open);
+ assert.deepEqual(subscriptionCapabilityScope(rows,reloaded),{requested:true,unavailableCategory:false,category:'Reporting',feature:expected});
+ assert.equal(mergeWorkspaceQuery(reloaded,subscriptionCapabilityWorkspaceDefaults,{'account.catalogue.feature':''}),initial.toString());
+ const otherCategory=new URLSearchParams(reloaded);
+ otherCategory.set('account.catalogue.category','Projets');
+ assert.equal(subscriptionCapabilityScope(rows,otherCategory).feature,null);
+ const duplicate=new URLSearchParams(reloaded);
+ duplicate.append('account.catalogue.feature',feature.feature_key);
+ assert.equal(subscriptionCapabilityScope(rows,duplicate).feature,null);
+ assert.equal(subscriptionCapabilityScope([expected,expected],reloaded).feature,null);
+ assert.equal(subscriptionCapabilityScope([],reloaded).feature,null);
+ const missingCategory=new URLSearchParams(reloaded);
+ missingCategory.set('account.catalogue.category','Management reporting');
+ assert.equal(subscriptionCapabilityScope(rows,missingCategory).unavailableCategory,true);
+ assert.equal(subscriptionCapabilityScope(rows,missingCategory).feature,null);
+ const duplicateCategory=new URLSearchParams(reloaded);
+ duplicateCategory.append('account.catalogue.category','Reporting');
+ assert.equal(subscriptionCapabilityScope(rows,duplicateCategory).unavailableCategory,true);
+ const closed=new URLSearchParams(mergeWorkspaceQuery(reloaded,subscriptionCapabilityWorkspaceDefaults,subscriptionCapabilityWorkspaceDefaults));
+ assert.equal(closed.get('account.catalogue.cycle'),'annual');
+ assert.equal(closed.has('account.catalogue.category'),false);
+ assert.equal(closed.has('account.catalogue.feature'),false);
+});
+
+test('the active comparison binds record selection and canonical allocations without opening a subscription command', () => {
+ const comparison=readFileSync('src/components/profile/SubscriptionCapabilityComparison.tsx','utf8');
+ const account=readFileSync('src/components/profile/AccountSubscriptionPage.tsx','utf8');
+ assert.match(comparison,/subscriptionCapabilityScope\(comparison.rows, searchParams\)/);
+ assert.match(comparison,/selectedId=\{feature\?\.id\} onSelect=\{row => selectFeature\(row.id\)\}/);
+ assert.match(comparison,/feature && featureLabel && <P6Drawer[\s\S]*footer=.*selectFeature\(''\)/);
+ assert.match(comparison,/subscriptionCapabilityCellLabel\(feature.cells\[offer.plan_id\], language\)/);
+ assert.match(account,/!open\?subscriptionCapabilityWorkspaceDefaults:\{\}/);
+ assert.match(account,/<P6ExportPolicyProvider value=\{exportAccessPolicy\}><SubscriptionCapabilityComparison/);
+ assert.doesNotMatch(comparison,/openSubscriptionOperation|\.rpc\(/);
 });

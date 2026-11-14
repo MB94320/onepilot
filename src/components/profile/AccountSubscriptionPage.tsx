@@ -20,6 +20,7 @@ import { formatP6Currency, formatP6Date, formatP6Number } from "@/lib/p6-ui/form
 import { accountCatalogAnnualOffer, accountCatalogCycle, accountCataloguePrice, accountCatalogQueryDefaults, accountCatalogState, getAccountCatalogCopy } from "./accountCatalogCopy";
 import { P6ExportPolicyProvider } from "@/components/p6/P6ExportPolicy";
 import SubscriptionCapabilityComparison from "@/components/profile/SubscriptionCapabilityComparison";
+import {subscriptionCapabilityWorkspaceDefaults} from './subscriptionCapabilityWorkspace';
 import { fetchCanonicalSeatUsage } from "@/lib/subscription/canonicalSeatUsage";
 import {AccountSeatUsagePanel} from './AccountSeatUsagePanel';
 import {accountSeatUsagePresentation,getAccountSeatUsageCopy} from './accountSeatUsageCopy';
@@ -63,7 +64,7 @@ const subscriptionCommandCopy={
 } as const;
 const knownSubscriptionRejections=new Set(["SUBSCRIPTION_OPERATION_INVALID","REASON_REQUIRED","CURRENT_SUBSCRIPTION_REQUIRED","BILLING_CYCLE_INVALID","PLAN_VERSION_REQUIRED","PLAN_VERSION_NOT_ASSIGNABLE"]);
 const unavailable = "Non configuré";
-const accountWorkspaceDefaults={...accountCatalogQueryDefaults,...accountAccessDefaults};
+const accountWorkspaceDefaults={...accountCatalogQueryDefaults,...accountAccessDefaults,...subscriptionCapabilityWorkspaceDefaults};
 const moduleLabel = (key: string) => GOLDEN_ACCESS_GROUPS.find((group) => group.key === key)?.label || domainLabel(key);
 const catalogDetails = (plan: CatalogPlan) => {
   const access = decodeGoldenAccessSelection(plan.entitlements);
@@ -113,7 +114,10 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
   const moduleFilter=accountWorkspace['account.access.module'];
   const offerFilter=accountWorkspace['account.access.offer'];
   const catalogOpen=accountWorkspace['account.catalogue']==='1';
-  const setCatalogOpen=(open:boolean)=>updateAccountWorkspace({'account.catalogue':open?'1':''});
+  const setCatalogOpen=(open:boolean)=>updateAccountWorkspace({
+    'account.catalogue':open?'1':'',
+    ...(!open?subscriptionCapabilityWorkspaceDefaults:{}),
+  });
   const catalogCycle=accountCatalogCycle(searchParams.getAll('account.catalogue.cycle'));
   const setCatalogCycle=(value:'monthly'|'annual')=>updateAccountWorkspace({'account.catalogue.cycle':value==='annual'?'annual':''});
   const [subscriptionOperation, setSubscriptionOperation] = useState<{ operation: SubscriptionOperation; plan?: CatalogPlan; cycle?: "monthly" | "annual"; tenantId:string; previousId:string } | null>(null);
