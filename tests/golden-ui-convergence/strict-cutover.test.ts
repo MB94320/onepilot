@@ -179,10 +179,13 @@ test('timeline uses compact canonical cards, alternating chronological positions
 test('commercial creation respects quote and order contexts without changing command or permission', () => {
   const documents=read('src/components/p6/P6CommercialDocuments.tsx');
   assert.match(documents,/requested==='quote'\?\['quote'\]:requested==='order'\?\['order','contract'\]/);
-  assert.match(documents,/Nouveau devis/);
+  const copy=read('src/components/p6/p6CommercialDocumentsCopy.ts');
+  assert.match(copy,/create:\{quote:'Nouveau devis'/);
+  assert.match(copy,/create:\{quote:'New quote'/);
+  assert.match(documents,/copy\.create\[/);
   assert.match(documents,/canWrite&&<P6Button/);
   assert.match(documents,/<P6BusinessForm dirty=\{dirty\} valid=\{valid\}/);
-  assert.match(documents,/await command\(edit\?'UPDATE_COMMERCIAL_DOCUMENT':'CREATE_COMMERCIAL_DOCUMENT'/);
+  assert.match(documents,/await formCommand\(edit\?'UPDATE_COMMERCIAL_DOCUMENT':'CREATE_COMMERCIAL_DOCUMENT'/);
   assert.match(documents,/<P6SemanticBadge label=\{labels\[r.document_type\]\} category="commercial-document-type" categoryValue=\{r.document_type\}/);
   const workspace=read('src/components/p6/P6BusinessWorkspace.tsx');
   assert.match(workspace,/BusinessWorkspaceContent key=\{JSON.stringify\(\[pathname,props.orgId,props.module/);
