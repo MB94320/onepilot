@@ -51,7 +51,7 @@ test('the mounted time register restores exact consultation across reload and cl
  assert.equal(readWorkspaceQuery(opened,defaults).timeProjectDetail,'summary-project:atlas');
  assert.equal(mergeWorkspaceQuery(opened,defaults,{timeProjectDetail:''}),original.toString());
  assert.match(route,/<HrTimeActivitiesPage params=\{params\}/);
- assert.match(source,/useSearchParams\(\).getAll\('timeProjectDetail'\)/);
+ assert.match(source,/const search=useSearchParams\(\);\s*const projectDetailValues=search.getAll\('timeProjectDetail'\)/);
  assert.match(source,/projectDetailRequested=activeTab==='entries'&&projectDetailValues.length>0/);
  assert.match(source,/projectDetailRequested&&capabilities\.canRead\?readTimeProjectDetail\(summaries,projectDetailValues\):null/);
  assert.match(source,/onView=\{summary=>setWorkspace\(\{timeProjectDetail:summary.id\}\)\}/);

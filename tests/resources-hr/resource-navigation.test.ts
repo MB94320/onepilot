@@ -1,6 +1,8 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {resourceNavigationSelection,resourceNavigationGroup,resourceWorkspaceNavigation} from '../../src/lib/hr/resourceNavigation.ts';
+import {resource360TimeContext,resource360TimeCopy,resource360TimeDefaults,resource360TimeHref,validResource360Period} from '../../src/lib/hr/resource360TimeNavigation.ts';
+import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 test('RH aliases select their existing canonical workspace without inventing destinations',()=>{
  const links=[{href:'/rh'},{href:'/rh/temps-activites'},{href:'/rh/entretiens'}];
  for(const alias of ['/rh/pointage','/rh/pointages','/rh/temps','/rh/activites','/rh/temps-et-activites'])assert.equal(resourceNavigationSelection(alias,links),'/rh/temps-activites');
@@ -55,7 +57,8 @@ test('assignment tables link the authorized project and resource without dependi
  const directory=readFileSync(new URL('../../src/app/[orgId]/(protected)/rh/ressources/page.tsx',import.meta.url),'utf8');
  assert.match(resource,/projectsRoot=active&&active.id===organizationId&&allowedModules.includes\('projects'\)/);
  assert.match(resource,/actions=\{projectsRoot\?r=>r.project&&canonicalResourceId.test\(r.project_id\)\?<Link[^>]+prefetch=\{false\}[^>]+r.project_id\)\}\?view=team/);
- assert.match(project,/resourcesRoot=active&&\(active.id===orgId\|\|active.slug===orgId\)&&allowedModules.includes\('resources'\)/);
+ assert.match(project,/resourcesOrgId=active&&\(active.id===orgId\|\|active.slug===orgId\)&&allowedModules.includes\('resources'\)/);
+ assert.match(project,/resourcesRoot=resourcesOrgId\?/);
  assert.match(project,/resourcesRoot&&peopleById.has\(r.employee_id\)&&canonicalId.test\(r.employee_id\)\?resourceAssignmentHref/);
  assert.match(project,/new URLSearchParams\(\{resource:row.employee_id,'resource.section':'assignments'\}\)/);
  assert.match(project,/params.set\('resource.from',row.start_date\)/);
@@ -64,4 +67,53 @@ test('assignment tables link the authorized project and resource without dependi
  assert.match(project,/canEdit=data.canWrite&&\['draft','proposed','planned'\].includes\(r.assignment_status\)/);
  assert.match(directory,/useWorkspaceQuery\(\{resource:''\}\)/);
  assert.match(resource,/from:'resource.from',to:'resource.to',section:'resource.section'/);
+});
+
+test('Resource 360 opens the exact Time period and restores its source section after reloading',()=>{
+ const employeeId='7105d9c8-e226-49ec-93c4-2e75625d7512',prefix='https://localhost';
+ const href=resource360TimeHref('asteria-industries',employeeId,'2026-03-24','2026-03-31','assignments');
+ assert.ok(href);
+ const target=new URL(href,prefix);
+ assert.equal(target.pathname,'/asteria-industries/rh/temps-activites');
+ assert.equal(target.searchParams.get('resource'),employeeId);
+ const params=new URLSearchParams(target.search);
+ const context=resource360TimeContext('asteria-industries',params,[{id:employeeId}]);
+ assert.ok(context);
+ assert.deepEqual([context.employeeId,context.from,context.to],[employeeId,'2026-03-24','2026-03-31']);
+ const back=new URL(context.returnHref,prefix);
+ assert.equal(back.pathname,'/asteria-industries/rh/ressources');
+ assert.deepEqual(Object.fromEntries(back.searchParams),{resource:employeeId,'resource.from':'2026-03-24','resource.to':'2026-03-31','resource.section':'assignments'});
+ const cleared=new URLSearchParams(mergeWorkspaceQuery(params,resource360TimeDefaults,resource360TimeDefaults));
+ assert.deepEqual(Object.fromEntries(cleared),{tab:'entries',resource:employeeId});
+ assert.equal(resource360TimeCopy(true).back,'Return to Resource 360');
+ assert.equal(resource360TimeCopy(false).open,'Voir les pointages de cette période');
+});
+
+test('Resource 360 Time rejects missing resource visibility, malformed periods and duplicate scope',()=>{
+ const employeeId='7105d9c8-e226-49ec-93c4-2e75625d7512';
+ const params=new URLSearchParams({resource:employeeId,timeResourceFrom:'2026-03-01',timeResourceTo:'2026-03-31',timeResourceSection:'overview'});
+ assert.equal(resource360TimeContext('nexa',params,[]),null);
+ assert.equal(validResource360Period('2026-02-30','2026-03-31'),false);
+ assert.equal(validResource360Period('2026-03-31','2026-03-01'),false);
+ assert.equal(validResource360Period('2026-03-01','2027-04-01'),false);
+ assert.equal(validResource360Period('2028-02-29','2028-02-29'),true);
+ assert.equal(resource360TimeHref('nexa',employeeId,'2026-03-01','2026-03-31','https://outside.invalid'),null);
+ for (const key of ['resource','timeResourceFrom','timeResourceTo','timeResourceSection']){
+  const duplicate=new URLSearchParams(params);
+  duplicate.append(key,params.get(key)!);
+  assert.equal(resource360TimeContext('nexa',duplicate,[{id:employeeId}]),null);
+ }
+});
+
+test('the Resource 360 Time navigation mounts guarded actions and the dated read-only scope',()=>{
+ const resource=readFileSync(new URL('../../src/components/hr/Resource360.tsx',import.meta.url),'utf8');
+ const time=readFileSync(new URL('../../src/components/hr/HrTimeActivitiesPage.tsx',import.meta.url),'utf8');
+ const timeRoute=readFileSync(new URL('../../src/app/[orgId]/(protected)/rh/temps-activites/page.tsx',import.meta.url),'utf8');
+ assert.match(resource,/query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&!tenantLoading&&!tenantError&&active\?\.id===organizationId/);
+ assert.match(resource,/href=\{timeHref\} prefetch=\{false\}>\{timeCopy.open\}/);
+ assert.match(timeRoute,/<HrTimeActivitiesPage params=\{params\}/);
+ assert.match(time,/resourceContextRequested&&!resourceContextChecking&&!assignmentRequested&&capabilities.canRead&&active\?\.id===data.organization.id/);
+ assert.match(time,/row.employee_id===resourceContext.employeeId&&row.activity_date>=resourceContext.from&&row.activity_date<=resourceContext.to/);
+ assert.match(time,/href=\{resourceContext.returnHref\} prefetch=\{false\}>\{resourceContextCopy.back\}/);
+ assert.match(time,/P6CoverageNotice title=\{resourceContextCopy.unavailable\}/);
 });

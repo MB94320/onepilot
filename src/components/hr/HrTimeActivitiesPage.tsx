@@ -15,6 +15,7 @@ import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {staffingTimeContext,staffingTimeEligibleStatuses} from '@/lib/hr/staffingRecordNavigation';
+import {resource360TimeContext,resource360TimeCopy,resource360TimeDefaults} from '@/lib/hr/resource360TimeNavigation';
 import {resourceTimeAlerts,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
 import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
 import {readTimeProjectDetail,resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref} from '@/lib/hr/resourceTimeProjects';
@@ -26,7 +27,7 @@ import {valueTimeScope,unconfiguredMoneyContext,timeMoneySources} from '@/lib/hr
 import {formatConvertedMoney,groupSourceMoney,type MoneyValuationContext} from '@/lib/business/money';
 import {p6CurrencyOptions} from '@/lib/p6-ui/currencyOptions';
 import {formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
-import {P6Drawer,P6Button,P6EmptyState,P6FilterBar,P6PropertyGrid,P6ActionMenu,P6Accordion,P6PageShell,P6PageHeader} from '@/components/p6/P6Primitives';
+import {P6CoverageNotice,P6Drawer,P6Button,P6EmptyState,P6FilterBar,P6PropertyGrid,P6ActionMenu,P6Accordion,P6PageShell,P6PageHeader} from '@/components/p6/P6Primitives';
 import {P6BusinessAlert} from '@/components/p6/P6BusinessAlert';
 import {P6FormFooter} from '@/components/p6/P6FormFooter';
 import {GoldenAlertsShell} from '@/components/golden/GoldenAlertsShell';
@@ -205,7 +206,7 @@ const emptyFilters: Filters = {
   currency:"all",valuation:"all",coverage:"all",
 };
 const emptyAssignmentContext={timeAssignmentId:'',timeAssignmentFrom:'',timeAssignmentTo:''};
-const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',timeAlert:'',timeAlertEntry:'',timeResourceSummary:'',timeProjectDetail:'',...emptyAssignmentContext};
+const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',timeAlert:'',timeAlertEntry:'',timeResourceSummary:'',timeProjectDetail:'',...emptyAssignmentContext,...resource360TimeDefaults};
 const chartColors = {
   indigo: "#818cf8",
   emerald: "#6ee7b7",
@@ -2822,13 +2823,16 @@ export default function HrTimeActivitiesPage({
 }) {
   const capabilities=useResourceCapabilities();
   const english=useP6SelectorLanguage()==='EN';
+  const resourceContextCopy=resource360TimeCopy(english);
   const { orgId } = use(params);
   const {active,allowedModules,loading:tenantLoading,error:tenantError}=useP6Tenant();
-  const projectDetailValues=useSearchParams().getAll('timeProjectDetail');
+  const search=useSearchParams();
+  const projectDetailValues=search.getAll('timeProjectDetail');
   const queryClient = useQueryClient();
   const [workspace,setWorkspace]=useWorkspaceQuery(timeWorkspaceDefaults);
   const filters:Filters=workspace;
-  const setFilters=(next:Filters)=>setWorkspace({...next,...(next.resource!==filters.resource||next.project!==filters.project||next.period!==filters.period?emptyAssignmentContext:{})});
+  const setFilters=(next:Filters)=>setWorkspace({...next,...(next.resource!==filters.resource||next.project!==filters.project||next.period!==filters.period?emptyAssignmentContext:{}),
+    ...(next.resource!==filters.resource||next.period!==filters.period?resource360TimeDefaults:{})});
   const activeTab=(['entries','validations','graphs','alerts','summaries'].includes(workspace.tab)?workspace.tab:'entries') as TabKey;
   const setActiveTab=(tab:TabKey)=>setWorkspace({tab,timeAlert:'',timeAlertEntry:'',timeProjectDetail:''});
   const selectedAlert=activeTab==='alerts'?timeAlertKind(workspace.timeAlert):null;
@@ -2898,8 +2902,15 @@ export default function HrTimeActivitiesPage({
   const reporting={...data.moneyContext,source_currency_filter:filters.currency==='all'?null:filters.currency};
   const assignmentRequested=Object.keys(emptyAssignmentContext).some(key=>Boolean(workspace[key as keyof typeof emptyAssignmentContext]));
   const assignmentContext=assignmentRequested&&capabilities.canRead&&data.assignmentsAvailable?staffingTimeContext(orgId,workspace,data.assignments):null;
+  const resourceContextRequested=Object.keys(resource360TimeDefaults).some(key=>search.has(key));
+  const resourceContextChecking=resourceContextRequested&&(tenantLoading||query.isFetching||query.isPlaceholderData);
+  const resourceContext=resourceContextRequested&&!resourceContextChecking&&!assignmentRequested&&capabilities.canRead&&active?.id===data.organization.id&&
+    (orgId===active.id||orgId===active.slug)&&!tenantError&&allowedModules.includes('resources')
+    ?resource360TimeContext(orgId,search,data.employees):null;
   const canOpenWeek=capabilities.canWrite&&data.weeklyAvailable;
-  const entries = filterEntries(data.entries, filters,reporting).filter(row=>!assignmentRequested||Boolean(assignmentContext&&row.activity_date>=assignmentContext.from&&row.activity_date<=assignmentContext.to));
+  const entries = filterEntries(data.entries, filters,reporting)
+   .filter(row=>!assignmentRequested||Boolean(assignmentContext&&row.activity_date>=assignmentContext.from&&row.activity_date<=assignmentContext.to))
+   .filter(row=>!resourceContextRequested||Boolean(resourceContext&&row.employee_id===resourceContext.employeeId&&row.activity_date>=resourceContext.from&&row.activity_date<=resourceContext.to));
   const summaries = buildSummaries(entries, data.projects, data.assignmentsAvailable?data.assignments:null);
   const projectDetailRequested=activeTab==='entries'&&projectDetailValues.length>0;
   const selectedTimeProject=projectDetailRequested&&capabilities.canRead?readTimeProjectDetail(summaries,projectDetailValues):null;
@@ -3006,6 +3017,7 @@ export default function HrTimeActivitiesPage({
             </P6Button>
             <P6Button onClick={()=>setDetailOpen(true)}>Données détaillées</P6Button>
             {assignmentContext&&<Link className={goldenSecondaryButtonClassName} href={assignmentContext.returnHref} prefetch={false}>{english?'Return to staffing assignment':'Revenir à l’affectation'}</Link>}
+            {resourceContext&&<Link className={goldenSecondaryButtonClassName} href={resourceContext.returnHref} prefetch={false}>{resourceContextCopy.back}</Link>}
           </>} primaryAction={<P6Button variant="primary" onClick={() => setWeeklyOpen(true)} disabled={!canOpenWeek} disabledReason={!data.weeklyAvailable ? "Les contrats, calendriers, absences ou affectations nécessaires à la semaine sont indisponibles." : "L’autorisation Ressources/WRITE est requise."}>
               <Plus className="h-4 w-4" />
               Saisir ma semaine
@@ -3048,6 +3060,13 @@ export default function HrTimeActivitiesPage({
         <span>{assignmentContext?(english?'Assignment period':'Période de l’affectation')+` · ${formatP6Date(assignmentContext.from,{locale:english?'en':'fr'})} – ${formatP6Date(assignmentContext.to,{locale:english?'en':'fr'})}`:(english?'The assignment context could not be verified.':'Le contexte de l’affectation n’a pas pu être vérifié.')}</span>
         <P6Button onClick={()=>setWorkspace(emptyAssignmentContext)}>{english?'Clear assignment period':'Retirer la période d’affectation'}</P6Button>
       </div>}
+      {resourceContextRequested&&(resourceContextChecking
+       ? <p role="status" className="text-sm">{resourceContextCopy.checking}</p>
+       : resourceContext
+       ? <P6CoverageNotice title={resourceContextCopy.period} action={<P6Button onClick={()=>setWorkspace(resource360TimeDefaults)}>{resourceContextCopy.clear}</P6Button>}>
+          {formatP6Date(resourceContext.from,{locale:english?'en':'fr'})} → {formatP6Date(resourceContext.to,{locale:english?'en':'fr'})}
+         </P6CoverageNotice>
+       : <P6CoverageNotice title={resourceContextCopy.unavailable} tone="warning" action={<P6Button onClick={()=>setWorkspace(resource360TimeDefaults)}>{resourceContextCopy.clear}</P6Button>}>{resourceContextCopy.unavailableDetail}</P6CoverageNotice>)}
       {bulkStatusMutation.isError&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{bulkStatusMutation.error instanceof Error?bulkStatusMutation.error.message:'Décision non confirmée. Relisez les pointages avant de réessayer.'}</p>}
       {readOnly && <p role="status" className="rounded-lg border border-amber-300 p-3 text-sm text-amber-800 dark:border-amber-900 dark:text-amber-200">Certaines actions et mesures exigent des sources supplémentaires. <details className="mt-1"><summary>Détail des sources</summary>{data.compatibilityNotices.join(" ")}</details></p>}
       {detailOpen&&<P6Drawer title="Temps · données détaillées" subtitle="Saisies canoniques du périmètre filtré. Le statut distingue saisi et réel approuvé." onClose={()=>setDetailOpen(false)} size="xl" expandable><ResourceDataTable<TimeEntry> label="Toutes les rubriques Temps" rows={entries} columns={detailColumns.map(column=>({...column,value:row=>{const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:"rh_temps_activites_detail",sheetName:"Temps et activités",columns:detailColumns}} contextKey="rh-time-all-data"/></P6Drawer>}
