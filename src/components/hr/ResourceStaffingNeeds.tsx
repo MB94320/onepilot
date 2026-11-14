@@ -22,7 +22,7 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {staffingNeedHref,staffingRecordId,staffingRecordUnavailable} from '@/lib/hr/staffingRecordNavigation';
 import {staffingNeedCopy} from '@/lib/hr/staffingNeedCopy';
-import {staffingNeedsSkillScope,staffingSkillCatalogueHref,staffingSkillProjectContext} from '@/lib/hr/staffingSkillNavigation';
+import {staffingNeedsSkillScope,staffingSkillCatalogueHref,staffingSkillProjectContext,staffingNeedSkillCatalogueHref} from '@/lib/hr/staffingSkillNavigation';
 type Need={id:string;project_id:string;code:string;title:string;description:string|null;requested_function_id:string|null;start_date:string;end_date:string;requested_hours:number;staffing_status:string;priority:string;decision_comment:string|null;updated_at:string};
 type NeedSkill={staffing_need_id:string;canonical_skill_id:string|null;skill_id:string|null;required_level:number};
 type Reference={id:string;name:string};
@@ -64,6 +64,11 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
   ?staffingSkillCatalogueHref(orgId,skillScope.skill.id,skillReturnContext??undefined):null;
  const activeSelection=selected===undefined&&requestedNeedId?skillScope.rows.find(row=>row.id.toLowerCase()===requestedNeedId):selected;
  const assignmentsHref=activeSelection?staffingNeedHref(orgId,activeSelection,'assignments',new URLSearchParams(search.toString())):null;
+ const activeNeed=activeSelection&&query.isSuccess?skillScope.rows.find(need=>need.id===activeSelection.id):null;
+ const skillSourceHref=activeNeed&&cap.canRead&&data?.canonicalRequirementsAvailable&&active?.id===organizationId&&allowedModules.includes('resources')
+  ?(skillId:string)=>data.links.some(link=>link.staffing_need_id===activeNeed.id&&link.canonical_skill_id===skillId)&&data.skills.some(skill=>skill.id===skillId)
+   ?staffingNeedSkillCatalogueHref(orgId,skillId,activeNeed,new URLSearchParams(search.toString())):null
+  :undefined;
  const canWrite=cap.canWrite && data?.canonicalRequirementsAvailable===true;
  const createDisabledReason = !cap.canWrite ? copy.write
   : query.isLoading ? copy.loading
@@ -93,7 +98,7 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
    {key:'requirements',label:copy.requirements,value:r=>data?.links.filter(l=>l.staffing_need_id===r.id).map(l=>`${data.skills.find(s=>s.id===l.canonical_skill_id)?.name??copy.historical} · ${copy.level} ${l.required_level}`).join(' ; ')||(data?.canonicalRequirementsAvailable===false?copy.canonicalUnavailable:copy.emptyRequirements),secondary:true},
   ]} actions={r=><P6ActionMenu label={r.title} onView={()=>{setSelected(undefined);setReadOnly(true);updateWorkspace({staffingNeedId:r.id});}} onEdit={canWrite?()=>{setReadOnly(false);setSelected(r);updateWorkspace({staffingNeedId:r.id});}:undefined}/>}/>}
   {activeSelection===null&&!canWrite&&<p role="status">{createDisabledReason}</p>}
-  {activeSelection!==undefined&&data&&(activeSelection!==null||canWrite)&&<NeedForm key={activeSelection?.id??'new'} organizationId={organizationId} initialProjectId={projectId} row={activeSelection} assignmentsHref={assignmentsHref} data={data} readOnly={readOnly||Boolean(requestedNeedId&&selected===undefined)||!canWrite} onClose={closeSelection} onSaved={async id=>{
+  {activeSelection!==undefined&&data&&(activeSelection!==null||canWrite)&&<NeedForm key={activeSelection?.id??'new'} organizationId={organizationId} initialProjectId={projectId} row={activeSelection} assignmentsHref={assignmentsHref} skillSourceHref={skillSourceHref} data={data} readOnly={readOnly||Boolean(requestedNeedId&&selected===undefined)||!canWrite} onClose={closeSelection} onSaved={async id=>{
     const refreshed=await query.refetch();
     const persisted=!refreshed.isError&&refreshed.data?.needs.find(row=>row.id===id);
     setSaved(true);
@@ -103,7 +108,7 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
   }}/>}
  </section>;
 }
-function NeedForm({organizationId,initialProjectId,row,assignmentsHref,data,readOnly,onClose,onSaved}:{organizationId:string;initialProjectId?:string;row:Need|null;assignmentsHref:string|null;data:{links:NeedSkill[];projects:Project[];functions:Reference[];skills:SkillReference[]};readOnly:boolean;onClose:()=>void;onSaved:(id:string)=>Promise<void>}){
+function NeedForm({organizationId,initialProjectId,row,assignmentsHref,skillSourceHref,data,readOnly,onClose,onSaved}:{organizationId:string;initialProjectId?:string;row:Need|null;assignmentsHref:string|null;skillSourceHref?:(skillId:string)=>string|null;data:{links:NeedSkill[];projects:Project[];functions:Reference[];skills:SkillReference[]};readOnly:boolean;onClose:()=>void;onSaved:(id:string)=>Promise<void>}){
  const cap=useResourceCapabilities(),[id]=useState(row?.id??crypto.randomUUID());
  const language=useP6SelectorLanguage(),copy=staffingNeedCopy(language),locale=language==='EN'?'en':'fr';
  const statuses:Record<string,string>=copy.statuses,priorities:Record<string,string>=copy.priorities;
@@ -157,7 +162,10 @@ function NeedForm({organizationId,initialProjectId,row,assignmentsHref,data,read
     {key:'code',label:copy.code,value:skill=>skill.code??null,secondary:true},
     {key:'chapter',label:copy.chapter,value:skill=>skill.family??copy.unclassified,secondary:true},
     {key:'subchapter',label:copy.subchapter,value:skill=>skill.category??copy.unclassified,secondary:true},
-   ]}/>
+   ]} actions={readOnly&&skillSourceHref?skill=>{
+    const href=skillSourceHref(skill.id);
+    return href?<Link href={href} className={goldenSecondaryButtonClassName} prefetch={false} aria-label={`${copy.openRequirementSkill} · ${skill.name}`}>{copy.openRequirementSkill}</Link>:null;
+   }:undefined}/>
    {data.links.some(l=>l.staffing_need_id===row?.id&&l.skill_id)&&<p role="note" className="text-xs">{copy.legacyRequirements}</p>}
   </section>;
  const history = row && <div className="mt-5"><ResourceAuditPanel organizationId={organizationId} entityId={row.id}/></div>;

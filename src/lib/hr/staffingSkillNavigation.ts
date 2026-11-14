@@ -5,6 +5,41 @@ type SkillReference={id:string};
 type NeedReference={id:string};
 type NeedSkillReference={staffing_need_id:string;canonical_skill_id:string|null};
 type SkillProjectContext={view:'matrix'|'resource';projectId:string;resourceId?:string};
+type StaffingNeedContext={id:string;project_id:string};
+const needReturnKeys=['projectId','charge_search','charge_client','charge_status','charge_resource','charge_site','charge_department','charge_period','charge_from','charge_to','charge_offset','charge_scale','charge_unit','charge_horizon','charge_project_view','staffingSkillId'];
+
+function staffingSkillNeedQuery(need:StaffingNeedContext,search:URLSearchParams) {
+ const needId=staffingRecordId(need.id),projectId=staffingRecordId(need.project_id);
+ if(!needId||!projectId)return null;
+ const query=new URLSearchParams({charge_view:'needs',staffingNeedId:needId});
+ for(const key of needReturnKeys){
+  const value=search.get(key);
+  if(value&&value.length<=128&&query.toString().length<2100)query.set(key,value);
+ }
+ const scope=query.get('projectId');
+ if(scope&&scope!=='all'&&staffingRecordId(scope)!==projectId)return null;
+ return query;
+}
+
+export function staffingNeedSkillCatalogueHref(orgId:string,skillId:string,need:StaffingNeedContext,search:URLSearchParams){
+ const canonicalSkillId=staffingRecordId(skillId),projectId=staffingRecordId(need.project_id),back=staffingSkillNeedQuery(need,search);
+ if(!orgId||!canonicalSkillId||!projectId||!back)return null;
+ const query=new URLSearchParams({tab:'library',library_view:'catalog',library_skill:canonicalSkillId,skillNeedProject:projectId,skillNeedReturn:back.toString()});
+ return `/${encodeURIComponent(orgId)}/rh/competences?${query}`;
+}
+
+/** Only a currently visible need and its exact canonical requirement can supply the return. */
+export function staffingNeedSkillReturnHref(orgId:string,skillId:string,project:string,back:string,needs:readonly StaffingNeedContext[],links:readonly NeedSkillReference[]) {
+ const projectId=staffingRecordId(project),canonicalSkillId=staffingRecordId(skillId);
+ if(!orgId||!projectId||!canonicalSkillId||!back||back.length>2600)return null;
+ const search=new URLSearchParams(back);
+ if(search.getAll('staffingNeedId').length!==1)return null;
+ const needId=staffingRecordId(search.get('staffingNeedId'));
+ if(!needId||!needs.some(need=>staffingRecordId(need.id)===needId&&staffingRecordId(need.project_id)===projectId))return null;
+ if(!links.some(link=>staffingRecordId(link.staffing_need_id)===needId&&staffingRecordId(link.canonical_skill_id)===canonicalSkillId))return null;
+ const query=staffingSkillNeedQuery({id:needId,project_id:projectId},search);
+ return query?`/${encodeURIComponent(orgId)}/rh/charge?${query}`:null;
+}
 
 export function staffingSkillProjectContext(view:string,projectId:string,skillId:string,needs:readonly ResourceSkillNeed[],links:readonly ResourceSkillNeedLink[],resourceId?:string):SkillProjectContext|null {
  const project=staffingRecordId(projectId),skill=staffingRecordId(skillId);

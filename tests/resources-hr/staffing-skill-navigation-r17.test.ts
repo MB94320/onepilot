@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {staffingNeedsSkillScope,staffingSkillCatalogueHref,staffingSkillNeedsHref,staffingSkillProjectContext} from '../../src/lib/hr/staffingSkillNavigation.ts';
+import {staffingNeedsSkillScope,staffingSkillCatalogueHref,staffingSkillNeedsHref,staffingSkillProjectContext,staffingNeedSkillCatalogueHref,staffingNeedSkillReturnHref} from '../../src/lib/hr/staffingSkillNavigation.ts';
 
 const skillA='11111111-1111-4111-8111-111111111111';
 const skillB='22222222-2222-4222-8222-222222222222';
@@ -10,6 +10,40 @@ const needB='44444444-4444-4444-8444-444444444444';
 const projectA='55555555-5555-4555-8555-555555555555';
 const projectB='66666666-6666-4666-8666-666666666666';
 const resource='77777777-7777-4777-8777-777777777777';
+
+test('a required skill opens its canonical criteria and returns to the exact need with Staffing filters',()=>{
+ const need={id:needA,project_id:projectA};
+ const scope=new URLSearchParams(`charge_view=needs&charge_period=custom&charge_from=2026-11-01&charge_to=2026-11-30&charge_search=atlas&projectId=${projectA}&staffingNeedId=${needA}&staffingAssignmentId=ignored&returnUrl=https%3A%2F%2Fexternal.test`);
+ const href=staffingNeedSkillCatalogueHref('asteria-industries',skillA,need,scope);
+ assert.ok(href);
+ const skill=new URL(href,'https://p6one.test');
+ assert.equal(skill.pathname,'/asteria-industries/rh/competences');
+ assert.equal(skill.searchParams.get('library_skill'),skillA);
+ assert.equal(skill.searchParams.get('library_view'),'catalog');
+ const context=skill.searchParams.get('skillNeedReturn')??'';
+ const project=skill.searchParams.get('skillNeedProject')??'';
+ const relation={staffing_need_id:needA,canonical_skill_id:skillA};
+ const back=new URL(staffingNeedSkillReturnHref('asteria-industries',skillA,project,context,[need],[relation])!,'https://p6one.test');
+ assert.equal(back.pathname,'/asteria-industries/rh/charge');
+ for(const key of ['charge_view','staffingNeedId','projectId','charge_period','charge_from','charge_to','charge_search'])assert.equal(back.searchParams.get(key),scope.get(key));
+ assert.equal(back.searchParams.has('returnUrl'),false);
+ assert.equal(back.searchParams.has('staffingAssignmentId'),false);
+ assert.equal(staffingNeedSkillReturnHref('asteria-industries',skillB,project,context,[need],[relation]),null);
+ assert.equal(staffingNeedSkillReturnHref('asteria-industries',skillA,projectB,context,[need],[relation]),null);
+ assert.equal(staffingNeedSkillReturnHref('asteria-industries',skillA,project,context,[],[relation]),null);
+ assert.equal(staffingNeedSkillReturnHref('asteria-industries',skillA,project,context,[need],[{...relation,canonical_skill_id:null}]),null);
+ assert.equal(staffingNeedSkillReturnHref('asteria-industries',skillA,project,`${context}&staffingNeedId=${needB}`,[need],[relation]),null);
+});
+
+test('need and skill consumers expose the return only through visible canonical data and read access',()=>{
+ const needs=readFileSync(new URL('../../src/components/hr/ResourceStaffingNeeds.tsx',import.meta.url),'utf8');
+ const library=readFileSync(new URL('../../src/components/hr/ResourceSkillLibraryWorkspace.tsx',import.meta.url),'utf8');
+ assert.match(needs,/activeNeed&&cap\.canRead&&data\?\.canonicalRequirementsAvailable&&active\?\.id===organizationId/);
+ assert.match(needs,/link\.staffing_need_id===activeNeed\.id&&link\.canonical_skill_id===skillId/);
+ assert.match(needs,/actions=\{readOnly&&skillSourceHref\?/);
+ assert.match(library,/selected&&cap\.canRead&&requirementsAvailable&&active\?\.id===organizationId/);
+ assert.match(library,/href=\{needReturnHref\} prefetch=\{false\}>\{copy\.drawer\.returnToNeed\}/);
+});
 
 test('matrix and resource assessment keep their exact project through the needs register and its return',()=>{
  const needs=[{id:needA,project_id:projectA,title:'Need A',staffing_status:'open'},{id:needB,project_id:projectB,title:'Need B',staffing_status:'closed'}];
