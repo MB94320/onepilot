@@ -39,7 +39,7 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   const projectName = (row: Pick<FinanceRow, 'code' | 'name'>) => [row.code, row.name].filter(Boolean).join(' · ');
   const projectLink = (row: Pick<FinanceRow, 'id' | 'code' | 'name'>) => {
     const href = pilotageProjectDetailHref(orgId, row.id);
-    return href ? <Link className="underline" href={href} aria-label={copy.project + ' · ' + projectName(row)}>{projectName(row)}</Link> : projectName(row);
+    return href ? <Link className={goldenSecondaryButtonClassName} href={href} aria-label={copy.project + ' · ' + projectName(row)}>{projectName(row)}</Link> : projectName(row);
   };
   const financialGroups = [
     {key:'margin', title:copy.deficit, impact:copy.deficitImpact, recommendation:copy.deficitAction, rows:decisions.margin,
@@ -86,7 +86,7 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
           observed={<ul className="max-h-52 space-y-2 overflow-y-auto">{group.rows.map(row => <li key={row.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>{projectName(row)} · {group.measure(row)}</span>
             <Link href={group.href(row.id)} aria-label={group.link + ' · ' + projectName(row)}
-              className="text-sm font-semibold text-indigo-700 underline dark:text-indigo-300">{group.link}</Link>
+              className={goldenSecondaryButtonClassName}>{group.link}</Link>
           </li>)}</ul>}/>)}
       </div>
     </GoldenBlock>

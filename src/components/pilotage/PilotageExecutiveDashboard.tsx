@@ -151,7 +151,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
   const objectiveColumns: GoldenColumn<ExecutiveObjectiveReading>[] = [
     {key:'code', label:signalsCopy.columns.code, value:row=>row.code},
     {key:'title', label:signalsCopy.objective, value:row=>row.title, filter:{kind:'text'},
-      render:row=><Link className="underline" href={objectiveHref(row.id)}>{row.title}</Link>},
+      render:row=><Link className={goldenSecondaryButtonClassName} href={objectiveHref(row.id)}>{row.title}</Link>},
     {key:'status', label:copy.status, value:objectiveStatus, filter:{kind:'status'},
       render:row=><P6SemanticBadge semanticValue={row.status} label={objectiveStatus(row)}/>},
     {key:'owner', label:signalsCopy.columns.owner, value:row=>row.owner_name, filter:{kind:'text'}},
@@ -207,7 +207,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
           <dd className="text-sm">{signal.state === 'complete' ? signal.value : signalsCopy.states[signal.state]}</dd>
           <dd className="text-xs text-slate-600 dark:text-slate-300">{signal.description}</dd>
           {signal.state !== 'denied' && signal.state !== 'notApplicable' &&
-            <dd><Link className="text-xs font-semibold text-indigo-700 underline dark:text-indigo-300" href={signal.href}>{signal.link}</Link></dd>}
+            <dd><Link className={goldenSecondaryButtonClassName} href={signal.href}>{signal.link}</Link></dd>}
         </div>)}
       </dl>
     </GoldenBlock>}
@@ -220,7 +220,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
             {qualityEvidence.actions.map(action => {
               const href = executiveQualityActionHref(orgId, action);
               const label = action.code + ' · ' + action.title;
-              return <li key={action.id}>{href ? <Link href={href} prefetch={false} className="font-semibold underline">{label}</Link> : label}
+              return <li key={action.id}>{href ? <Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{label}</Link> : label}
                 {' · ' + qualityCopy.due + ' ' + date(action.due)}{action.owner ? ' · ' + qualityCopy.owner + ' ' + action.owner : ''}
               </li>;
             })}
@@ -263,7 +263,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
             {rows: missingObjectives, title: signalsCopy.missingObjectives, description: signalsCopy.missingObjectivesDetail}]).map(alert =>
             alert.rows.length > 0 && <P6BusinessAlert key={alert.title} title={alert.title + ' · ' + number(alert.rows.length)} tone="warning"
               recommendation={alert.description} observed={<ul className="max-h-40 list-disc space-y-1 overflow-y-auto ps-4">{alert.rows.map(row => <li key={row.id}>
-                <Link className="underline" href={objectiveHref(row.id)}>{row.code} · {row.title}</Link>
+                <Link className={goldenSecondaryButtonClassName} href={objectiveHref(row.id)}>{row.code} · {row.title}</Link>
                 {row.owner_name ? ' · ' + row.owner_name : ''}{row.target_date ? ' · ' + date(row.target_date) : ''}
               </li>)}</ul>}/>)}
           <div className="flex flex-wrap items-center gap-3">
@@ -287,7 +287,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
           {key: 'code', label: copy.code, value: row => row.code, filter: {kind: 'text'}},
           {key: 'name', label: copy.project, value: row => row.name, filter: {kind: 'text'}, render: row => {
             const href = pilotageProjectDetailHref(orgId, row.id);
-            return href ? <Link className="underline" href={href} aria-label={copy.viewProject + ' · ' + row.name}>{row.name}</Link> : row.name;
+            return href ? <Link className={goldenSecondaryButtonClassName} href={href} aria-label={copy.viewProject + ' · ' + row.name}>{row.name}</Link> : row.name;
           }},
           {key: 'status', label: copy.status, value: row => copy.statuses[executiveProjectStatus(row.status)], filter: {kind: 'status'},
             render: row => <P6SemanticBadge semanticValue={row.status} label={copy.statuses[executiveProjectStatus(row.status)]}/>},
