@@ -19,7 +19,7 @@ test('the detail resolves against the current authorized server page and rejects
 
 test('server pagination keeps filters and canonical route while clearing the previous user detail',()=>{
  const route='/asteria-industries/admin/utilisateurs';
- const previous=new URLSearchParams('table.admin-users.search=Alice&table.admin-users.filters=checked&page=1&admin_user='+current+'&admin_user_org='+other+'&admin_user_rule=deny');
+ const previous=new URLSearchParams('table.admin-users.search=Alice&table.admin-users.filters=checked&page=1&admin_user='+current+'&admin_user_org='+other+'&admin_user_rule=deny&admin_user_rule_state=expired');
  const next=adminServerPageHref(route,previous,2);
  const url=new URL(next,'http://localhost');
  assert.equal(url.pathname,route);
@@ -28,6 +28,7 @@ test('server pagination keeps filters and canonical route while clearing the pre
  assert.equal(url.searchParams.has('admin_user'),false);
  assert.equal(url.searchParams.has('admin_user_org'),false);
  assert.equal(url.searchParams.has('admin_user_rule'),false);
+ assert.equal(url.searchParams.has('admin_user_rule_state'),false);
  assert.equal(adminServerPage(url.searchParams.get('page')??undefined),2);
  assert.equal(new URL(adminServerPageHref(route,url.searchParams,0),'http://localhost').searchParams.has('page'),false);
  for(const invalid of [undefined,['0','1'],'-1','1.2','999999999999999999999999999'])assert.equal(adminServerPage(invalid),0);
@@ -49,21 +50,23 @@ test('the mounted tenant users route reads the verified lot and restores its own
 
 test('the detail restores scoped organization and rule effect through refresh, and refuses ambiguous filters',()=>{
  const available=new Set([current]);
- const search=new URLSearchParams({admin_user:other,admin_user_org:current,admin_user_rule:'deny','table.admin-users.search':'Owner'});
+ const search=new URLSearchParams({admin_user:other,admin_user_org:current,admin_user_rule:'deny',admin_user_rule_state:'expired','table.admin-users.search':'Owner'});
  const read=(query:URLSearchParams)=>adminUserDetailFilterSelection(query,available);
- assert.deepEqual(read(search),{organization:current,effect:'deny',invalid:false});
+ assert.deepEqual(read(search),{organization:current,effect:'deny',grantState:'expired',invalid:false});
  assert.deepEqual(read(new URLSearchParams(search.toString())),read(search));
  const wrongOrigin=new URLSearchParams({admin_user_org:other});
- assert.deepEqual(read(wrongOrigin),{organization:null,effect:null,invalid:true});
+ assert.deepEqual(read(wrongOrigin),{organization:null,effect:null,grantState:null,invalid:true});
  const wrongEffect=new URLSearchParams({admin_user_rule:'grant'});
  assert.equal(read(wrongEffect).invalid,true);
  const duplicate=new URLSearchParams(search);
  duplicate.append('admin_user_rule','allow');
  assert.equal(read(duplicate).invalid,true);
+ assert.equal(read(new URLSearchParams('admin_user_rule_state=expired&admin_user_rule_state=current')).invalid,true);
+ assert.equal(read(new URLSearchParams('admin_user_rule_state=member')).invalid,true);
  const reset=new URLSearchParams(mergeWorkspaceQuery(search,adminUsersWorkspaceDefaults,adminUserDetailFilters));
  assert.equal(reset.get('admin_user'),other);
  assert.equal(reset.get('table.admin-users.search'),'Owner');
- assert.deepEqual(read(reset),{organization:null,effect:null,invalid:false});
+ assert.deepEqual(read(reset),{organization:null,effect:null,grantState:null,invalid:false});
  assert.equal(adminUsersCopy.FR.ruleEffect,'Effet de la règle');
  assert.equal(adminUsersCopy.EN.ruleEffect,'Rule effect');
  const detail=readFileSync('src/components/admin/AdminUserDetails.tsx','utf8');

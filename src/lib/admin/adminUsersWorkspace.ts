@@ -1,4 +1,5 @@
-export const adminUserDetailFilters = {admin_user_org:'',admin_user_rule:''};
+export const adminUserGrantStates = ['current','scheduled','expired','revoked','invalid'] as const;
+export const adminUserDetailFilters = {admin_user_org:'',admin_user_rule:'',admin_user_rule_state:''};
 export const adminUsersWorkspaceDefaults = {admin_user: '',...adminUserDetailFilters};
 export const adminInvitationsWorkspaceDefaults = {admin_invitation: ''};
 export const adminAuditWorkspaceDefaults = {admin_audit: ''};
@@ -14,12 +15,14 @@ export function adminUserDetailFilterSelection(
   organizations:ReadonlySet<string>,
 ){
   const orgValues=search.getAll('admin_user_org'),ruleValues=search.getAll('admin_user_rule');
+  const stateValues=search.getAll('admin_user_rule_state');
   const organization=orgValues.length===1&&userIdPattern.test(orgValues[0])
     &&organizations.has(orgValues[0].toLowerCase())?orgValues[0].toLowerCase():null;
   const effect=ruleValues.length===1&&(ruleValues[0]==='allow'||ruleValues[0]==='deny')?ruleValues[0]:null;
+  const grantState=stateValues.length===1?adminUserGrantStates.find(state=>state===stateValues[0])??null:null;
   return {
-    organization,effect,
-    invalid:Boolean((orgValues.length&&!organization)||(ruleValues.length&&!effect)),
+    organization,effect,grantState,
+    invalid:Boolean((orgValues.length&&!organization)||(ruleValues.length&&!effect)||(stateValues.length&&!grantState)),
   };
 }
 
@@ -48,6 +51,7 @@ export function adminServerPageHref(path: string, search: Pick<URLSearchParams, 
   query.delete('admin_user');
   query.delete('admin_user_org');
   query.delete('admin_user_rule');
+  query.delete('admin_user_rule_state');
   query.delete('admin_invitation');
   query.delete('admin_audit');
   query.delete('admin_session');
