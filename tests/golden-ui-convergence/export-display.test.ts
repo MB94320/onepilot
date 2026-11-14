@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import * as XLSX from "xlsx";
 import {p6ExportDisplayValue,p6WorksheetRows} from '../../src/lib/p6-ui/exportDisplay.ts';
@@ -53,4 +54,14 @@ test('XLSX round-trip preserves duplicate localized headings and every declared 
  assert.equal(restored.D2.t,'s');
  assert.equal(restored.D2.f,undefined);
  assert.equal(widths.length,columns.length);
+});
+
+test('the shared menu authorizes Excel before loading its encoder and exporting its declared data',()=>{
+ const source=readFileSync(new URL('../../src/components/ui/DataExportMenu.tsx',import.meta.url),'utf8');
+ const excel=source.split('async function exportExcel()')[1]?.split('async function exportCsv()')[0]??'';
+ const authorize=excel.indexOf('await authorizeP6Export(exportPolicy)');
+ const load=excel.indexOf('await import("xlsx")');
+ const assemble=excel.indexOf('p6WorksheetRows(data,columns)');
+ assert.ok(authorize>=0&&load>authorize&&assemble>load);
+ assert.ok(excel.includes('XLSX.utils.aoa_to_sheet(values)'));
 });

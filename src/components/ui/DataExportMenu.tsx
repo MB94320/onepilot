@@ -17,7 +17,6 @@ import { createPortal } from "react-dom";
 import {useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
 import {authorizeP6Export} from '@/lib/p6-ui/exportAuthorization';
 import OnepilotPdfButton from "@/components/projects/OnepilotPdfButton";
-import * as XLSX from "xlsx";
 import { goldenExcelButtonClassName } from "@/components/golden/GoldenPage";
 import {escapeP6CsvValue as escapeCsvValue} from '@/lib/p6-ui/csvExport';
 import {p6WorksheetRows} from '@/lib/p6-ui/exportDisplay';
@@ -197,6 +196,7 @@ export default function DataExportMenu<T>({
       setIsOpen(false);
       await authorizeP6Export(exportPolicy);
 
+      const XLSX=await import("xlsx");
       const {values,widths}=p6WorksheetRows(data,columns);
       const worksheet=XLSX.utils.aoa_to_sheet(values);
 
