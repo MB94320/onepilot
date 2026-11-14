@@ -15,7 +15,8 @@ import {p6ExportDisplayValue} from '@/lib/p6-ui/exportDisplay';
 import {p6TableMatchesSearch} from '@/lib/p6-ui/tableSearch';
 import {sortGoldenRows} from '@/lib/projects/goldenModel';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
-import {readPlanningWorkspace,planningWorkspaceQuery,readProjectRecordSelection,projectRecordSelectionQuery,type PlanningWorkspaceView,type PlanningFilterKey} from '@/lib/projects/planningWorkspaceNavigation';
+import {readPlanningWorkspace,planningWorkspaceQuery,readProjectRecordSelection,projectRecordSelectionQuery,timelineMilestoneMatches,type PlanningWorkspaceView,type PlanningFilterKey} from '@/lib/projects/planningWorkspaceNavigation';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import { P6Info as HrInfo, P6EntityCard, P6PropertyGrid, P6ActionMenu, P6KpiCard as HrMetricCard, P6KpiGroup, P6PageHeader, P6PageShell, P6SectionCard as HrSectionCard, P6SemanticBadge, P6Button } from "@/components/p6/P6Primitives";
 import { P6RecordStatusBadge as HrStatusBadge } from "@/components/p6/P6BusinessBadge";
 import { P6DataTable } from "@/components/p6/P6DataTable";
@@ -591,6 +592,7 @@ function Filters({
   total: number;
   title?: string;
 }) {
+  const english=useP6SelectorLanguage()==='EN';
   const active = Object.values(values).some(
     (value) => value !== "" && value !== "all",
   );
@@ -738,6 +740,21 @@ function Filters({
           <option value="no">Sans risque</option>
         </select>
       )}
+      {mode==='timeline'&&<>
+        <label className="text-xs">{english?'Milestone scheduled from':'Jalons prévus à partir du'}
+          <P6DateInput aria-label={english?'Milestone scheduled from':'Jalons prévus à partir du'} value={values.start} onValueChange={value=>onChange('start',value)}/>
+        </label>
+        <label className="text-xs">{english?'Milestone scheduled until':'Jalons prévus jusqu’au'}
+          <P6DateInput aria-label={english?'Milestone scheduled until':'Jalons prévus jusqu’au'} value={values.end} onValueChange={value=>onChange('end',value)}/>
+        </label>
+        <label className="text-xs">{english?'Milestone criticality':'Criticité du jalon'}
+          <select value={values.critical} onChange={event=>onChange('critical',event.target.value)} className={`${hrSelectClassName} w-full`}>
+            <option value="all">{english?'All milestones':'Tous les jalons'}</option>
+            <option value="yes">{english?'Critical':'Critiques'}</option>
+            <option value="no">{english?'Non-critical':'Non critiques'}</option>
+          </select>
+        </label>
+      </>}
       {(mode === "actions" || mode === "gantt") && (
         <>
           <label>
@@ -2618,28 +2635,15 @@ export default function ProjectManagementPage({
         (filters.effectiveness === "not_reviewed"
           ? !row.effectiveness_status
           : row.effectiveness_status === filters.effectiveness)) &&
-      (!filters.start ||
-        String(
-          row.end_date ||
-            row.replanned_due_date ||
-            row.due_date ||
-            row.forecast_date ||
-            "",
-        ) >= filters.start) &&
-      (!filters.end ||
-        String(
-          row.start_date ||
-            row.opened_at ||
-            row.planned_date ||
-            row.snapshot_date ||
-            "",
-        ) <= filters.end) &&
+      (mode==='timeline'?timelineMilestoneMatches(row,filters):(
+        (!filters.start||String(row.end_date||row.replanned_due_date||row.due_date||row.forecast_date||'')>=filters.start) &&
+        (!filters.end||String(row.start_date||row.opened_at||row.planned_date||row.snapshot_date||'')<=filters.end) &&
+        (filters.critical==='all'||Boolean(row.is_critical)===(filters.critical==='yes'))
+      )) &&
       (filters.risk === "all" ||
         (filters.risk === "yes"
           ? ["high", "critical"].includes(row.priority)
-          : !["high", "critical"].includes(row.priority))) &&
-      (filters.critical === "all" ||
-        Boolean(row.is_critical) === (filters.critical === "yes"))
+          : !["high", "critical"].includes(row.priority)))
     );
   });
   const selected=selectedRecordId?rows.find(row=>String(row.id)===selectedRecordId)??null:null;

@@ -33,3 +33,12 @@ export function projectRecordSelectionQuery(search:Search,recordId:string):strin
  if(value&&value.length<=128)next.set('recordId',value);else next.delete('recordId');
  return next.toString();
 }
+
+/** Match a milestone against its effective scheduled date and its own critical flag. */
+export function timelineMilestoneMatches(row:{planned_date?:unknown;forecast_date?:unknown;critical?:unknown},scope:{start:string;end:string;critical:string}) {
+ const date=row.forecast_date||row.planned_date;
+ if((scope.start||scope.end)&&(typeof date!=='string'||!date))return false;
+ if(typeof date==='string'&&((scope.start&&date<scope.start)||(scope.end&&date>scope.end)))return false;
+ if(scope.critical==='all')return true;
+ return scope.critical==='yes'?row.critical===true:row.critical===false;
+}

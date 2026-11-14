@@ -81,7 +81,7 @@ export default function ProjectTimelineBoard({ projects, milestones, onOpenProje
               <ProgressCell value={Number(project.progress_percent||0)} />
               {nextMilestone&&typeof nextMilestone.id==='string'&&nextMilestone.id&&onOpenMilestone
                 ?<P6Button variant="ghost" className="mt-1 max-w-full" aria-label={`${english?'Open milestone':'Ouvrir le jalon'} · ${timelineText(nextMilestone.name,timelineText(nextMilestone.code,english?'Milestone':'Jalon'))}`} onClick={()=>onOpenMilestone(nextMilestone)}><span className="truncate">{english?'Milestone':'Jalon'} · {timelineDate(nextMilestone.forecast_date||nextMilestone.planned_date,english)}</span></P6Button>
-                :<p className="mt-2 truncate text-xs text-slate-500 dark:text-slate-400">{nextMilestone?`${english?'Milestone':'Jalon'} · ${timelineDate(nextMilestone.forecast_date||nextMilestone.planned_date,english)}`:`${english?'End':'Fin'} · ${timelineDate(project.end_date,english)}`}</p>}
+                :<p className="mt-2 truncate text-xs text-slate-500 dark:text-slate-400">{nextMilestone?`${english?'Milestone':'Jalon'} · ${timelineDate(nextMilestone.forecast_date||nextMilestone.planned_date,english)}`:(english?'No milestone in the current scope':'Aucun jalon dans le périmètre courant')}</p>}
             </P6EntityCard>
             <span aria-hidden className={"absolute left-1/2 w-px -translate-x-1/2 "+(late?"bg-rose-400":"bg-indigo-300")} style={above?{top:228,height:20}:{top:-32,height:32}} />
             <span aria-hidden className={"absolute left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 "+(late?"bg-rose-400":"bg-indigo-400")} style={{top:above?242:-38}} />

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {projectRecordSelectionQuery,readProjectRecordSelection} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
+import {projectRecordSelectionQuery,readPlanningWorkspace,readProjectRecordSelection,timelineMilestoneMatches} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
 
 test('a planning record drawer survives F5 without dropping view, project or filters',()=>{
  const initial=new URLSearchParams('view=critical&projectId=project-1&status=active&q=jalon&foreign=kept');
@@ -47,4 +47,27 @@ test('the active Timeline opens the exact visible milestone and uses the same fi
  const deepLink=new URLSearchParams(projectRecordSelectionQuery(filters,'milestone-atlas'));
  assert.equal(readProjectRecordSelection(deepLink),'milestone-atlas');
  assert.equal(projectRecordSelectionQuery(deepLink,''),filters.toString());
+});
+
+test('Timeline defaults retain a scheduled milestone, including when no forecast date is recorded',()=>{
+ const scope=readPlanningWorkspace(new URLSearchParams()).filters;
+ assert.equal(timelineMilestoneMatches({planned_date:'2026-11-14',forecast_date:null,critical:true},scope),true);
+});
+
+test('Timeline URL date and criticality filters use the same milestone fields for the card and detail',()=>{
+ const scope=readPlanningWorkspace(new URLSearchParams('start=2026-11-13&end=2026-11-14&critical=yes')).filters;
+ const milestone={planned_date:'2026-11-14',forecast_date:null,critical:true};
+ assert.equal(timelineMilestoneMatches(milestone,scope),true);
+ assert.equal(timelineMilestoneMatches({...milestone,forecast_date:'2026-11-15'},scope),false);
+ assert.equal(timelineMilestoneMatches({...milestone,planned_date:'2026-11-12'},scope),false);
+ assert.equal(timelineMilestoneMatches({...milestone,critical:false},scope),false);
+ assert.equal(timelineMilestoneMatches({...milestone,critical:false},{...scope,critical:'no'}),true);
+ assert.equal(timelineMilestoneMatches({...milestone,critical:null},{...scope,critical:'no'}),false);
+ assert.equal(timelineMilestoneMatches({critical:true},scope),false);
+ const page=readFileSync(new URL('../../src/components/projects/ProjectManagementPage.tsx',import.meta.url),'utf8');
+ const board=readFileSync(new URL('../../src/components/projects/ProjectTimelineBoard.tsx',import.meta.url),'utf8');
+ assert.match(page,/mode==='timeline'\?timelineMilestoneMatches\(row,filters\)/);
+ assert.match(page,/onChange\('critical',event\.target\.value\)/);
+ assert.match(page,/Jalons prévus à partir du/);
+ assert.match(board,/No milestone in the current scope/);
 });
