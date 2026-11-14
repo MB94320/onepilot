@@ -11,6 +11,7 @@ import {requireOrganizationAccess} from '@/lib/server/authorization/requireOrgan
 import {PILOT_ROUTE_POLICIES} from '@/lib/server/authorization/pilotRoutes';
 import {commerceCockpitDay,commerceRecordId,type CommercePartyOpportunity,type CommerceOpportunityDetail} from '@/lib/business/commerceContinuity';
 import {commerceProbability,type CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
+import {moneyCurrency} from '@/lib/business/money';
 import {p6MeasuredNumber} from '@/lib/p6-ui/formatters';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 const headers={'Cache-Control':'private, no-store'};
@@ -75,7 +76,7 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
      id:row.id,code:row.code,title:row.title,description:row.description,
      linkedPartyId:party&&!party.error?party.data?.id??null:null,linkedProjectId,
      estimatedRevenue:estimated!==null&&estimated>=0?estimated:null,
-     currency:currency&&/^[A-Z]{3}$/.test(currency)?currency:null,
+     currency:moneyCurrency(row.currency?.trim().toUpperCase()),
      probability:commerceProbability(row.probability_percent),
      targetDate:commerceCockpitDay(row.target_date)||null,
     };

@@ -11,6 +11,7 @@ import {businessCommandModules} from '../../src/lib/business/command.ts';
 import * as continuity from '../../src/lib/business/commerceContinuity.ts';
 import * as formatters from '../../src/lib/p6-ui/formatters.ts';
 import {commerceProbability} from '../../src/lib/business/commerceMetrics.ts';
+import {moneyCurrency} from '../../src/lib/business/money.ts';
 import {resourcePagedCollection} from '../../src/lib/hr/resourcePagedCollection.ts';
 const {validateAvvPayload,avvOperations}=avv;
 const id='7464f718-ace7-4090-93f0-8a5abd97699f';
@@ -82,6 +83,7 @@ async function runAvvRead({entitled=true,readAllowed=true,ambiguous=false,dossie
   '@/lib/business/command':{businessErrors:{GRANT_DENIED:'Denied',TENANT_DENIED:'Denied',VALIDATION_ERROR:'Invalid'}},
   '@/lib/business/commerceContinuity':continuity,
   '@/lib/business/commerceMetrics':{commerceProbability},
+  '@/lib/business/money':{moneyCurrency},
   '@/lib/p6-ui/formatters':formatters,
   '@/lib/hr/resourcePagedCollection':{resourcePagedCollection},
   '@/lib/server/authorization/pilotRoutes':{PILOT_ROUTE_POLICIES:{projectDetail:{module:'projects',action:'view'}}},
@@ -165,7 +167,7 @@ test('exact opportunity details do not require AVV and never open without Commer
  }
  assert.equal((await runAvvRead({readOpportunity:true,partyAllowed:false})).response.status,403);
  assert.equal((await runAvvRead({readOpportunity:true,opportunityVisible:false})).response.status,403);
- const unavailable=await runAvvRead({readOpportunity:true,metrics:{estimated_revenue:' ',currency:'?',probability_percent:105,target_date:'2026-02-30'}});
+ const unavailable=await runAvvRead({readOpportunity:true,metrics:{estimated_revenue:' ',currency:'ZZZ',probability_percent:105,target_date:'2026-02-30'}});
  assert.equal(unavailable.response.status,200);
  for(const property of ['estimatedRevenue','currency','probability','targetDate'])assert.equal(unavailable.body[property],null);
 });
