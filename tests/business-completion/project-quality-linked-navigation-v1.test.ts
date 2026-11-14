@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {projectDetailQuery,readProjectDetailContext} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {projectDetailQuery,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext} from '../../src/lib/projects/projectDetailNavigation.ts';
 
 test('quality record and linked action survive F5 without losing Project filters',()=>{
  const current=new URLSearchParams('view=quality&q=atlas&scopeStatus=open&qualityTable=project_nonconformities&qualityRecord=nc-1&qualityAction=action-1');
@@ -19,10 +19,30 @@ test('an invalid or incomplete quality context cannot reopen a cached record',()
  assert.deepEqual(readProjectDetailContext(new URLSearchParams('qualityAction=action-1')).qualityAction,'');
 });
 
+test('a risk opens only inside the selected risk register and closes when leaving Quality',()=>{
+ const params=new URLSearchParams('view=quality&q=vendor&scopeStatus=open&riskExposure=residual&riskCell=2-3&qualityTable=project_risks&qualityRecord=risk-a&qualityAction=action-a');
+ const context=readProjectDetailContext(params);
+ const risk={id:'risk-a'},other={id:'risk-b'};
+ assert.deepEqual(projectQualityDetailSelection(context,[risk,other],[other]),{requested:true,row:null});
+ assert.deepEqual(projectQualityDetailSelection(context,[],[risk,other]),{requested:true,row:risk});
+ assert.deepEqual(projectQualityDetailSelection({...context,view:'planning'},[],[risk]),{requested:false,row:null});
+ const next=new URLSearchParams(projectDetailQuery(params,projectDetailViewUpdate('planning')));
+ const refreshed=readProjectDetailContext(next);
+ assert.equal(refreshed.view,'planning');
+ assert.equal(refreshed.qualityRecord,'');
+ assert.equal(refreshed.qualityAction,'');
+ assert.equal(refreshed.search,'vendor');
+ assert.equal(refreshed.status,'open');
+ assert.deepEqual(refreshed.riskMatrixCell,{exposure:'residual',probability:2,impact:3});
+ const quality=readProjectDetailContext(new URLSearchParams(projectDetailQuery(next,projectDetailViewUpdate('quality'))));
+ assert.deepEqual(projectQualityDetailSelection(quality,[],[risk]),{requested:false,row:null});
+});
+
 test('Project resolves the URL selection from the authorized canonical read and fails closed',()=>{
  const page=readFileSync(new URL('../../src/components/projects/ProjectDetailPage.tsx',import.meta.url),'utf8');
- assert.match(page,/const qualityRows=context\.qualityTable==='project_risks'\?data\.risks:[\s\S]*?data\.actions:\[\]/);
- assert.match(page,/qualityRows\.find\(\(row:AnyRow\)=>String\(row\.id\)===context\.qualityRecord\)/);
+ assert.match(page,/const qualityRows=context\.qualityTable==='project_nonconformities'\?data\.nonconformities:[\s\S]*?data\.actions:\[\]/);
+ assert.match(page,/projectQualityDetailSelection<AnyRow>\(context,qualityRows,riskRegisterRows\)/);
+ assert.match(page,/const setTab=\(view:TabKey\)=>replaceContext\(projectDetailViewUpdate\(view\)\)/);
  assert.match(page,/replaceContext\(\{view:'quality',qualityTable:table,qualityRecord:String\(row\.id\),qualityAction:''\}\)/);
  assert.match(page,/selectedActionId=\{context\.qualityAction\}/);
  assert.match(page,/Objet Qualité non accessible/);

@@ -35,7 +35,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
-import {readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref} from '@/lib/projects/projectDetailNavigation';
+import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref} from '@/lib/projects/projectDetailNavigation';
 import {projectRiskMatchesMatrixCell,type ProjectRiskMatrixCell} from '@/lib/projects/projectRiskMatrixSelection';
 import {projectPortfolioHref} from '@/lib/projects/projectPortfolioNavigation';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
@@ -956,7 +956,7 @@ export default function ProjectDetailPage({
   const searchParams=useSearchParams();
   const context=readProjectDetailContext(searchParams,initialTab),tab:TabKey=context.view;
   const replaceContext=(updates:Record<string,string>)=>{const query=projectDetailQuery(new URLSearchParams(window.location.search),updates);window.history.replaceState(null,'',`${window.location.pathname}${query?`?${query}`:''}`);};
-  const setTab=(view:TabKey)=>replaceContext({view});
+  const setTab=(view:TabKey)=>replaceContext(projectDetailViewUpdate(view));
   const [taskEditing, setTaskEditing] = useState<AnyRow | null>(null);
   const [satisfactionEditing, setSatisfactionEditing] = useState<AnyRow | null>(null);
   const [requestedRequirementId,setRequestedRequirementId]=useState('');
@@ -994,11 +994,8 @@ export default function ProjectDetailPage({
     );
   const data = query.data;
   const project = data.project;
-  const qualityRows=context.qualityTable==='project_risks'?data.risks:context.qualityTable==='project_nonconformities'?data.nonconformities:context.qualityTable==='project_actions'?data.actions:[];
-  const qualityRecordRequested=Boolean(context.qualityTable&&context.qualityRecord);
-  const qualityViewing=qualityRecordRequested?qualityRows.find((row:AnyRow)=>String(row.id)===context.qualityRecord)??null:null;
   const openQualityRecord=(table:QualityRecordTable,row:AnyRow)=>replaceContext({view:'quality',qualityTable:table,qualityRecord:String(row.id),qualityAction:''});
-  const closeQualityRecord=()=>replaceContext({qualityTable:'',qualityRecord:'',qualityAction:''});
+  const closeQualityRecord=()=>replaceContext(clearProjectQualitySelection);
   const setQualityAction=(qualityAction:string)=>replaceContext({qualityAction});
   const projectDocumentsHref = active?.id === data.organization.id
     && allowedModules.includes("projects") && allowedModules.includes("documents")
@@ -1066,6 +1063,8 @@ export default function ProjectDetailPage({
   const scopedRisks = data.risks.filter(matchesScope);
   const riskCell=context.riskMatrixCell;
   const riskRegisterRows=riskCell?scopedRisks.filter((row:AnyRow)=>projectRiskMatchesMatrixCell(row,riskCell)):scopedRisks;
+  const qualityRows=context.qualityTable==='project_nonconformities'?data.nonconformities:context.qualityTable==='project_actions'?data.actions:[];
+  const {requested:qualityRecordRequested,row:qualityViewing}=projectQualityDetailSelection<AnyRow>(context,qualityRows,riskRegisterRows);
   const clearRiskCell=()=>replaceContext({riskExposure:'',riskCell:''});
   function selectRiskCell(cell:ProjectRiskMatrixCell){
     replaceContext({view:'quality',riskExposure:cell.exposure,riskCell:`${cell.probability}-${cell.impact}`});
@@ -1381,7 +1380,7 @@ export default function ProjectDetailPage({
               action={<P6Button onClick={closePlanningTask}>{english?'Back to planning':'Revenir au planning'}</P6Button>}/>}
           </P6Drawer>}
           {qualityViewing&&<CanonicalQualityRecordForm key={`view-${context.qualityTable}-${String(qualityViewing.id)}`} initialMode="view" table={context.qualityTable as QualityRecordTable} row={qualityViewing} orgId={orgId} projectId={id} selectedActionId={context.qualityAction} onSelectedActionIdChange={setQualityAction} onClose={closeQualityRecord} onSaved={()=>void query.refetch()}/>}
-          {qualityRecordRequested&&!qualityViewing&&<P6SectionCard title="Objet Qualité non accessible" description="La fiche demandée n’est pas présente dans la lecture canonique autorisée de ce projet. Aucune donnée en cache n’est affichée."><p role="alert" className="text-sm">Vérifiez le périmètre Projet/Qualité ou revenez au registre.</p><P6Button className="mt-3" onClick={closeQualityRecord}>Retour au registre Qualité</P6Button></P6SectionCard>}
+          {qualityRecordRequested&&!qualityViewing&&<P6EmptyState title={english?'Quality record unavailable':'Objet Qualité non accessible'} description={english?'The requested record is unavailable in the current Project and Quality scope.':'La fiche demandée est indisponible dans le périmètre Projet et Qualité courant.'} action={<P6Button onClick={closeQualityRecord}>{english?'Back to the Quality register':'Retour au registre Qualité'}</P6Button>}/>}
           {canManage && entityEditing && (isQualityRecordTable(entityEditing.table) ? <CanonicalQualityRecordForm key={String(entityEditing.row.id??entityEditing.table)} table={entityEditing.table} row={entityEditing.row} orgId={orgId} projectId={id} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} /> : <ProjectEntityForm table={entityEditing.table} row={entityEditing.row} organizationId={data.organization.id} projectId={id} canSave={canManage} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} />)}
           {canManage && satisfactionEditing && <SatisfactionForm organizationId={data.organization.id} projects={[project]} row={satisfactionEditing} onClose={()=>setSatisfactionEditing(null)} onSaved={()=>void query.refetch()} />}
           {canManage && taskEditing && (

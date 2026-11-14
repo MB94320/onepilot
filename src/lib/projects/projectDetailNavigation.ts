@@ -4,6 +4,7 @@ export const projectDetailViews=['cockpit','planning','team','quality','finance'
 export type ProjectDetailView=typeof projectDetailViews[number];
 export const projectQualityRecordTables=['project_risks','project_nonconformities','project_actions'] as const;
 export type ProjectQualityRecordTable=typeof projectQualityRecordTables[number];
+export const clearProjectQualitySelection={qualityTable:'',qualityRecord:'',qualityAction:''} as const;
 const projectRecordIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function projectPlanningTaskId(value:unknown){
  return typeof value==='string'&&projectRecordIdPattern.test(value)?value.toLowerCase():null;
@@ -64,6 +65,21 @@ export function readProjectDetailContext(search:Pick<URLSearchParams,'get'>,fall
   riskMatrixCell:readProjectRiskMatrixCell(search.get('riskExposure'),search.get('riskCell')),
   planningTask:search.get('planningTask')??'',
  };
+}
+
+export function projectDetailViewUpdate(view:ProjectDetailView):Record<string,string>{
+ return view==='quality'?{view}:{view,...clearProjectQualitySelection};
+}
+
+/** A project risk cursor can only reopen a row in the same displayed risk register. */
+export function projectQualityDetailSelection<T extends {id?:unknown}>(
+ context:Pick<ReturnType<typeof readProjectDetailContext>,'view'|'qualityTable'|'qualityRecord'>,
+ rows:readonly T[],
+ riskRegister:readonly T[],
+){
+ if(context.view!=='quality'||!context.qualityTable||!context.qualityRecord)return {requested:false,row:null};
+ const source=context.qualityTable==='project_risks'?riskRegister:rows;
+ return {requested:true,row:source.find(row=>String(row.id)===context.qualityRecord)??null};
 }
 /** Preserve unrelated object links and context. No authentication or redirects. */
 export function projectDetailQuery(current:URLSearchParams,updates:Record<string,string>){
