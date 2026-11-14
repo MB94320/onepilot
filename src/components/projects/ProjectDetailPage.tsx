@@ -154,6 +154,7 @@ import type { ProjectMutationTable } from "@/lib/projects/projectMutationContrac
 
 type DynamicValue = ReturnType<typeof JSON.parse>;
 type AnyRow = Record<string, DynamicValue>;
+type UnknownTaskAliases = {id:string;assignee_name?:string|null;planned_start_date?:string|null;end_date?:string|null;planned_end_date?:string|null};
 type Params = { orgId: string; id: string };
 export const ProjectCapabilityContext = createContext({ canExport: false });
 export type ProjectDetailTab =
@@ -364,12 +365,18 @@ async function loadProject(orgId: string, projectId: string) {
     } as AnyRow,
     employees: employees.data || [],
     employeeMap,
-    tasks: tasks.data.map((row) => ({
-      ...row,
-      project_code: project.code,
-      project_name: project.name,
-      assignee_name: employeeName(employeeMap.get(row.assignee_employee_id),row.assignee_name),
-    })),
+    tasks: tasks.data.map((row) => {
+      const legacy:UnknownTaskAliases=row;
+      const assignee=row.assignee_employee_id?employeeMap.get(row.assignee_employee_id):undefined;
+      return {
+        ...row,
+        project_code: project.code,
+        project_name: project.name,
+        start_date:row.start_date??legacy.planned_start_date,
+        due_date:row.due_date??legacy.end_date??legacy.planned_end_date,
+        assignee_name:employeeName(assignee,legacy.assignee_name),
+      };
+    }),
     dependencies: dependencies.data ?? [],
     dependenciesAvailable:dependencies.data!==null,
     milestones: (milestones.data || []).map((row: AnyRow) => ({
@@ -1431,8 +1438,8 @@ export default function ProjectDetailPage({
           {planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&<P6Drawer title={planningTask?String(planningTask.name):(english?'Task details':'Détail de la tâche')} subtitle={planningTask?String(planningTask.code??planningTask.wbs_code??''):undefined} onClose={closePlanningTask} size="large"
             actions={planningTask&&canManage&&<>{canEditTask&&<P6Button onClick={()=>setTaskEditing(planningTask)}>{english?'Edit task':'Modifier la tâche'}</P6Button>}{canCreatePlanningDeliverable&&!planningTask.archived_at&&<P6Button onClick={()=>setDeliverableCreating({taskId:String(planningTask.id)})}>{english?'Create linked deliverable':'Créer un livrable lié'}</P6Button>}</>}>
             {planningTask?<div className="space-y-3"><P6PropertyGrid columns={2} items={[
-              {label:english?'Start':'Début',value:formatP6Date(planningTask.start_date??planningTask.planned_start_date,{locale:english?'en':'fr'})},
-              {label:english?'Due date':'Échéance',value:formatP6Date(planningTask.due_date??planningTask.end_date??planningTask.planned_end_date,{locale:english?'en':'fr'})},
+              {label:english?'Start':'Début',value:formatP6Date(planningTask.start_date,{locale:english?'en':'fr'})},
+              {label:english?'Due date':'Échéance',value:formatP6Date(planningTask.due_date,{locale:english?'en':'fr'})},
               {label:english?'Progress':'Avancement',value:formatP6Percent(measuredNumber(planningTask.progress_percent),{locale:english?'en':'fr',precision:1})},
               {label:english?'Recorded deliverable reference':'Référence de livrable saisie',value:planningTask.deliverable_reference??'—'},
             ]}/><p className="whitespace-pre-wrap text-sm">{planningTask.description|| (english?'No description':'Description non renseignée')}</p>
