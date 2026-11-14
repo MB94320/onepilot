@@ -117,4 +117,6 @@ Les contrôles locaux couvrent les montants géographiques 240 000, 84 000 et 36
 
 Le contrôle local a confirmé la base p6one_demo360_v25 sous PostgreSQL 17.6, socket du conteneur sans réseau ni port publié, transaction en lecture seule. Elle contient les tables objectifs/mesures et versions GED, mais 0 des trois tenants attendus, 0 compte Auth et aucune table storage.buckets/objects.
 
+Le contrôle renouvelé confirme la base en transaction READ ONLY et l’absence des trois tenants, des comptes Auth et des tables Storage. Le port 3004 reste sans écoute. Le test intégré c47051c raccorde la facture et le règlement à l’objectif, au rapport et à la source Recouvrement Pulse. Un solde nul mesuré est distingué d’une source indisponible et une réponse d’un autre tenant est refusée.
+
 Les tests 5834d74 relient également le signal de jalon au jalon exact dans Projet 360 et le registre GED au document du rapport de chaque scénario. Le refus GED laisse la mesure indisponible. Le banc n’a pas servi à écrire les objets ni à prouver les politiques sous un acteur authentifié.
