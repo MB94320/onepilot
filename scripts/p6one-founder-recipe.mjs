@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, symlink, unlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 import { founderDevEnvironment, founderNeedsSignalForwarding } from './p6one-founder-dev.mjs';
 
@@ -49,8 +49,17 @@ async function recipeEnvironment() {
   return { ...env, NEXT_TELEMETRY_DISABLED: '1' };
 }
 
-async function run() {
-  if (process.argv.length !== 2) throw new Error('Ce lanceur utilise uniquement le port de recette 3014.');
+export function recipeNextCommands(args) {
+  const listen = ['--hostname', host, '--port', String(port)];
+  if (!args.length) return { build: null, serve: ['dev', '--webpack', ...listen] };
+  if (args.length === 1 && args[0] === '--compiled') {
+    return { build: ['build', '--webpack'], serve: ['start', ...listen] };
+  }
+  throw new Error('Options de recette valides : aucune ou --compiled. Le port reste 3014.');
+}
+
+async function run(args) {
+  const commands = recipeNextCommands(args);
   await checkPort();
   const env = await recipeEnvironment();
   const tempRoot = path.resolve(tmpdir());
@@ -67,24 +76,44 @@ async function run() {
     await unlink(archive);
     await symlink(path.join(repo, 'node_modules'), path.join(snapshot, 'node_modules'), 'junction');
 
+    const next = path.join(repo, 'node_modules/next/dist/bin/next');
+    const childEnv = commands.build ? env : founderDevEnvironment(env, snapshot);
     console.log('Recette P6ONE — http://' + host + ':' + port + ' — ' + revision.slice(0, 7) + ' — ' + snapshot);
-    const child = spawn(process.execPath, [
-      path.join(repo, 'node_modules/next/dist/bin/next'),
-      'dev', '--webpack', '--hostname', host, '--port', String(port),
-    ], { cwd: snapshot, env: founderDevEnvironment(env, snapshot), stdio: 'inherit', windowsHide: true });
 
     let stopping = false;
+    let child = null;
+    async function runNext(args) {
+      child = spawn(process.execPath, [next, ...args], {
+        cwd: snapshot, env: childEnv, stdio: 'inherit', windowsHide: true,
+      });
+      try {
+        const [code] = await once(child, 'exit');
+        return code ?? 1;
+      } finally {
+        child = null;
+      }
+    }
     const forward = signal => {
       stopping = true;
-      if (founderNeedsSignalForwarding(signal, process.platform, process.stdin.isTTY)) child.kill(signal);
+      if (child && founderNeedsSignalForwarding(signal, process.platform, process.stdin.isTTY)) child.kill(signal);
     };
     const interrupt = () => forward('SIGINT');
     const terminate = () => forward('SIGTERM');
     process.once('SIGINT', interrupt);
     process.once('SIGTERM', terminate);
     try {
-      const [code] = await once(child, 'exit');
-      process.exitCode = stopping ? 0 : code ?? 1;
+      if (commands.build) {
+        const code = await runNext(commands.build);
+        if (stopping || code !== 0) {
+          process.exitCode = stopping ? 0 : code;
+          return;
+        }
+        await checkPort();
+      }
+      if (!stopping) {
+        const code = await runNext(commands.serve);
+        process.exitCode = stopping ? 0 : code;
+      }
     } finally {
       process.removeListener('SIGINT', interrupt);
       process.removeListener('SIGTERM', terminate);
@@ -94,7 +123,7 @@ async function run() {
   }
 }
 
-run().catch(error => {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) run(process.argv.slice(2)).catch(error => {
   console.error(error.code === 'EADDRINUSE' ? 'Le port de recette 3014 est déjà occupé.' : error.message);
   process.exitCode = 1;
 });

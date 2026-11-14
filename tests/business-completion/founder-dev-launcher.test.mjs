@@ -4,6 +4,7 @@ import {mkdtemp,mkdir,copyFile,writeFile,readFile,lstat,rm} from 'node:fs/promis
 import * as fs from 'node:fs';
 import os from 'node:os';import path from 'node:path';
 import {founderNextDevArgs,validateFounderDevEnvironment,refreshDevRouteDiscovery,founderDevEnvironment,founderNeedsSignalForwarding} from '../../scripts/p6one-founder-dev.mjs';
+import {recipeNextCommands} from '../../scripts/p6one-founder-recipe.mjs';
 import artifactReads from '../../scripts/p6one-founder-artifact-read.cjs';
 import {spawnSync} from 'node:child_process';
 async function cleanupFixture(dir){
@@ -162,7 +163,8 @@ test("Windows Founder recovers the exact known Webpack development manifests",()
 
 test('isolated recipe starts Next with the same Windows artifact protection rooted in the snapshot', async () => {
  const launcher=await readFile(new URL('../../scripts/p6one-founder-recipe.mjs',import.meta.url),'utf8');
- assert.match(launcher,/cwd: snapshot, env: founderDevEnvironment\(env, snapshot\)/);
+ assert.match(launcher,/const childEnv = commands\.build \? env : founderDevEnvironment\(env, snapshot\)/);
+ assert.match(launcher,/cwd: snapshot, env: childEnv/);
  const snapshot=await mkdtemp(path.join(os.tmpdir(),'p6one-founder-recipe-test-'));
  try {
   const scriptDirectory=path.join(snapshot,'scripts');
@@ -180,4 +182,21 @@ test('isolated recipe starts Next with the same Windows artifact protection root
  } finally {
   await cleanupFixture(snapshot);
  }
+});
+
+
+test('compiled recipe builds before serving on the fixed loopback port and rejects overrides', async () => {
+ assert.deepEqual(recipeNextCommands(['--compiled']),{
+  build:['build','--webpack'],
+  serve:['start','--hostname','127.0.0.1','--port','3014'],
+ });
+ assert.deepEqual(recipeNextCommands([]),{
+  build:null,
+  serve:['dev','--webpack','--hostname','127.0.0.1','--port','3014'],
+ });
+ for (const args of [['--port','3000'],['--compiled','--port','3015']]) {
+  assert.throws(()=>recipeNextCommands(args),/port reste 3014/);
+ }
+ const launcher=await readFile(new URL('../../scripts/p6one-founder-recipe.mjs',import.meta.url),'utf8');
+ assert.match(launcher,/await runNext\(commands\.build\)[\s\S]+?if \(stopping \|\| code !== 0\)[\s\S]+?return;[\s\S]+?await checkPort\(\);[\s\S]+?await runNext\(commands\.serve\)/);
 });
