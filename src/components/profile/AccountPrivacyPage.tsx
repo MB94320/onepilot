@@ -62,18 +62,26 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   const queryKey = ["account-privacy", tenantId, rawUser?.id] as const;
   const query = useQuery({
     queryKey,
-    enabled: Boolean(tenantId && rawUser?.id),
+    enabled: Boolean(tenantId && rawUser?.id && !isLoadingAuth),
     queryFn: async ({ signal }) => {
       if (!tenantId || !rawUser?.id) throw Error("PRIVACY_SCOPE_UNAVAILABLE");
-      const client = createClient();
-      const [requests, policies] = await Promise.all([
-        client.from("account_privacy_requests").select(privacyRequestFields, { count: "exact" })
-          .eq("organization_id", tenantId).eq("user_id", rawUser.id).order("created_at", { ascending: false }).order("id").limit(500).abortSignal(signal),
-        client.rpc("list_my_applicable_retention_policies").abortSignal(signal),
-      ]);
+      const requests = await createClient().from("account_privacy_requests").select(privacyRequestFields, { count: "exact" })
+        .eq("organization_id", tenantId).eq("user_id", rawUser.id).order("created_at", { ascending: false }).order("id").limit(500).abortSignal(signal);
       if (requests.error || requests.data === null) throw Error("PRIVACY_HISTORY_UNAVAILABLE");
-      return { requests: requests.data as PrivacyRequest[], partial: requests.count !== requests.data.length,
-        policies: policies.error ? null : policies.data as RetentionPolicy[] | null };
+      return { requests: requests.data as PrivacyRequest[], partial: requests.count !== requests.data.length };
+    },
+  });
+  const canReadPrivacy = Boolean(tenantId && rawUser?.id && !isLoadingAuth);
+  const retentionQuery = useQuery({
+    queryKey: ["account-retention-policies", tenantId, rawUser?.id],
+    enabled: canReadPrivacy,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async ({ signal }): Promise<RetentionPolicy[]> => {
+      const result = await createClient().rpc("list_my_applicable_retention_policies").abortSignal(signal);
+      if (result.error || !Array.isArray(result.data)) throw Error("PRIVACY_RETENTION_UNAVAILABLE");
+      return result.data;
     },
   });
 
@@ -82,7 +90,8 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   const badge = (value: string) => <P6SemanticBadge label={statusLabel(value)} tone={["active", "completed", "approved"].includes(value) ? "success" : inProgress.has(value) ? "info" : value === "rejected" ? "danger" : "neutral"} />;
   const date = (value: string | null) => formatP6DateTime(value, { locale, fallback: copy.unknown });
   const number = (value: number) => formatP6Number(value, { locale });
-  const requests = query.data?.requests ?? [];
+  const historyReady = canReadPrivacy && query.isSuccess && !query.isFetching && !query.isPlaceholderData;
+  const requests = historyReady ? query.data?.requests ?? [] : [];
   const userId=rawUser?.id;
   const detail=useQuery({
     queryKey:privacyRequestDetailKey(tenantId,userId,requestedId),
@@ -98,7 +107,7 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
     ?detail.data:null;
   const profileReturnHref=privacyProfileReturnHref(searchParams.getAll('privacyOrigin'),selected?.id);
   const closeRequest=()=>updateScope({privacyRequest:""});
-  const policies = query.data?.policies;
+  const policies = canReadPrivacy && retentionQuery.isSuccess && !retentionQuery.isFetching && !retentionQuery.isPlaceholderData ? retentionQuery.data : null;
   const queryText = search.trim().toLocaleLowerCase(locale);
   const status = Object.hasOwn(copy.statuses, scope.privacyStatus) && scope.privacyStatus !== "active" ? scope.privacyStatus : "";
   const visible = requests.filter(row => (!status || row.status === status) &&
@@ -178,13 +187,13 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
           disabled={!canSubmit || !validPrivacyReason(reason)} disabledReason={canSubmit ? copy.reasonHelp : copy.membership} saveLabel={copy.save} />
       </form>
     </P6Drawer> : undefined,
-    kpis: query.data ? <P6KpiGrid>
+    kpis: historyReady ? <P6KpiGrid>
       <P6KpiCard icon={FileArchive} label={copy.requests} value={number(requests.length)} description={copy.requestsScope} accent="indigo" />
       <P6KpiCard icon={Clock3} label={copy.pending} value={number(requests.filter(row => inProgress.has(row.status)).length)} description={copy.pendingDetail} tone="warning" />
       <P6KpiCard icon={CheckCircle2} label={copy.completed} value={number(requests.filter(row => row.status === "completed").length)} description={copy.completedDetail} tone="success" />
       <P6KpiCard icon={ShieldCheck} label={copy.automatic} value={copy.off} description={copy.manual} />
     </P6KpiGrid> : undefined,
-    scope: query.data ? <GoldenFilterBlock title={copy.scope} subtitle={copy.scopeDetail} resultCount={visible.length} totalCount={requests.length}
+    scope: historyReady ? <GoldenFilterBlock title={copy.scope} subtitle={copy.scopeDetail} resultCount={visible.length} totalCount={requests.length}
       active={Boolean(search || status)} onReset={() => { setSearch(""); updateScope({ privacyStatus: "" }); }}>
       <label className="relative block"><Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-500" />
         <input type="search" aria-label={copy.search} className={`${goldenInputClassName} pl-10`} placeholder={copy.searchPlaceholder} value={search} onChange={event => setSearch(event.target.value)} />
@@ -231,18 +240,21 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
       })}</div>
     </GoldenBlock></section>
     <GoldenBlock icon={Clock3} title={copy.history} semantic="operational">
-      {isLoadingAuth || query.isLoading ? <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{copy.loading}</p>
-        : !query.data || query.isError ? <P6EmptyState title={copy.unavailable} description={copy.unavailableDetail}
-          action={tenantId && rawUser ? <P6Button onClick={() => { void query.refetch(); }}>{copy.retry}</P6Button> : undefined} />
+      {isLoadingAuth || (canReadPrivacy && (query.isPending || query.isFetching || query.isPlaceholderData)) ? <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{copy.loading}</p>
+        : !historyReady || !query.data ? <P6EmptyState title={copy.unavailable} description={copy.unavailableDetail}
+          action={canReadPrivacy ? <P6Button onClick={() => { void query.refetch(); }}>{copy.retry}</P6Button> : undefined} />
         : <div className="space-y-3">
           {query.data.partial && <P6CoverageNotice title={copy.partialTitle} tone="warning">{copy.partial}</P6CoverageNotice>}
           <GoldenTable rows={visible} columns={columns} label={copy.register} emptyMessage={requests.length ? copy.noMatches : copy.empty} minWidthClassName="min-w-[580px]"
             selectedId={selected?.id} onSelect={row=>updateScope({privacyRequest:row.id})}/>
         </div>}
     </GoldenBlock>
-    {query.data && <GoldenBlock icon={ShieldCheck} title={copy.retention} subtitle={copy.retentionDetail}>
-      {policies === null ? <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{copy.retentionUnavailable}</p>
-        : !policies?.length ? <p className="text-sm text-slate-600 dark:text-slate-300">{copy.retentionEmpty}</p>
+    <GoldenBlock icon={ShieldCheck} title={copy.retention} subtitle={copy.retentionDetail}>
+      {isLoadingAuth || (canReadPrivacy && (retentionQuery.isPending || retentionQuery.isFetching || retentionQuery.isPlaceholderData))
+        ? <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{copy.retentionLoading}</p>
+        : !policies ? <P6CoverageNotice title={copy.retentionUnavailable} tone="warning"
+          action={canReadPrivacy ? <P6Button onClick={() => { void retentionQuery.refetch(); }}>{copy.retentionRetry}</P6Button> : undefined}>{copy.retentionUnavailableDetail}</P6CoverageNotice>
+        : !policies.length ? <p className="text-sm text-slate-600 dark:text-slate-300">{copy.retentionEmpty}</p>
         : <P6CardGrid>{policies.map(policy => <P6EntityCard key={`${policy.scope_label}:${policy.data_category}`} title={policy.data_category} badges={badge(policy.status)}>
           <P6PropertyGrid columns={2} items={[
             { label: copy.scopeLabel, value: policy.scope_label === "Plateforme" ? copy.platform : policy.scope_label },
@@ -251,6 +263,6 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
             { label: copy.expiry, value: policy.action_after_expiry === "review" ? copy.policyReview : policy.action_after_expiry === "archive" ? copy.policyArchive : copy.policyOther },
           ]} />
         </P6EntityCard>)}</P6CardGrid>}
-    </GoldenBlock>}
+    </GoldenBlock>
   </P6PageShell>;
 }

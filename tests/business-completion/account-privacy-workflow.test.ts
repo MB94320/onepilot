@@ -1,12 +1,19 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { test } from "node:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "../../src/lib/supabase/database.types.ts";
 import { privacyRequestDetailKey, readPrivacyRequestDetail, requestedPrivacyRequestId } from "../../src/lib/profile/privacyRequestDetail.ts";
 import { getAccountPrivacyCopy } from "../../src/components/profile/accountPrivacyCopy.ts";
 import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, organizationPrivacyFromProfileHref, privacyProfileReturnHref, privacySubmissionRequestId, privacyRequestTypes, profilePrivacyOrganizations, selectedPrivacyRequest, validPrivacyReason } from "../../src/lib/profile/privacyRequest.ts";
 import {mergeWorkspaceQuery,readWorkspaceQuery} from "../../src/lib/p6-ui/workspaceQuery.ts";
+import * as privacyRequest from "../../src/lib/profile/privacyRequest.ts";
+import * as privacyDetail from "../../src/lib/profile/privacyRequestDetail.ts";
+import * as formatters from "../../src/lib/p6-ui/formatters.ts";
 
 test("privacy request availability is scoped to active membership in the current tenant", () => {
   const now = Date.parse("2026-11-13T10:00:00Z");
@@ -58,6 +65,97 @@ test("active privacy route preserves the self-service RPC, localized receipts an
   assert.match(page, /const requestId=privacySubmissionRequestId\(data,requestType\)/);
   assert.match(page, /useP6CanonicalDirtyGuard/);
   assert.doesNotMatch(page, /\.delete\(|error\.message/);
+});
+
+test('retention policies load and recover independently from the signed-in tenant history',async()=>{
+ const source=readFileSync('src/components/profile/AccountPrivacyPage.tsx','utf8');
+ const script=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true},reportDiagnostics:true});
+ assert.equal(script.diagnostics?.length,0);
+ const fallback=createRequire(import.meta.url);
+ const history={requests:[{id:'record-1',status:'submitted',request_type:'rectification',reason:'Synthetic',created_at:'2026-11-01'}],partial:false};
+ const policies=[{data_category:'Synthetic retention rule',legal_basis:'Retention test',retention_months:6,action_after_expiry:'review',status:'active',scope_label:'Plateforme'}];
+ const checkedFilters:[string,string][]=[];
+ let rpcCalls=0;
+ let historyReads=0;
+ let rejectRetention=false;
+ let rejectHistory=false;
+ const builder={select:()=>builder,eq:(key:string,value:string)=>{checkedFilters.push([key,value]);return builder;},order:()=>builder,limit:()=>builder,
+  abortSignal:async(signal:AbortSignal)=>{assert.ok(signal);return rejectHistory?{data:null,error:true}:{data:history.requests,count:1};}};
+ const client={from:(table:string)=>{assert.equal(table,'account_privacy_requests');historyReads++;return builder;},rpc:(procedure:string)=>{
+  assert.equal(procedure,'list_my_applicable_retention_policies');rpcCalls++;
+  return {abortSignal:async(signal:AbortSignal)=>{assert.ok(signal);return rejectRetention?{data:null,error:true}:{data:policies,error:null};}};
+ }};
+ const block=({title,subtitle,children,action}:React.PropsWithChildren<{title:string;subtitle?:string;action?:React.ReactNode}>)=>
+  React.createElement('section',null,title,subtitle,children,action);
+ type Query={queryKey:unknown[];enabled?:boolean;queryFn:(args:{signal:AbortSignal})=>Promise<unknown>};
+ type Result={data?:unknown;isSuccess?:boolean;isPending?:boolean;isError?:boolean;isFetching?:boolean;isPlaceholderData?:boolean};
+ type Scenario={history?:Result;policies?:Result;organization?:string;loading?:boolean;language?:'FR'|'EN'};
+ function render(scenario:Scenario={}){
+  const queries:Query[]=[];
+  const retry:string[]=[];
+  const actions=new Map<string,()=>void>();
+  const aliases:Record<string,unknown>={
+   react:{...React,use:()=>({orgId:'active-route'})},'next/link':()=>null,'next/navigation':{useSearchParams:()=>new URLSearchParams()},
+   '@tanstack/react-query':{useQueryClient:()=>({}),useQuery:(query:Query)=>{
+    queries.push(query);
+    const name=String(query.queryKey[0]);
+    const result=name==='account-privacy'?scenario.history:name==='account-retention-policies'?scenario.policies:undefined;
+    return {...result,refetch:()=>retry.push(name)};
+   }},
+   '@/components/golden/GoldenPage':{GoldenBlock:block,GoldenFilterBlock:block},
+   '@/components/golden/GoldenTable':{GoldenTable:({rows}:{rows:{id:string}[]})=>React.createElement('p',null,rows.map(row=>row.id).join(' '))},
+   '@/components/p6/P6Primitives':{
+    P6PageShell:({composition,children}:React.PropsWithChildren<{composition:Record<string,React.ReactNode>}>)=>React.createElement('main',null,...Object.values(composition),children),
+    P6PageHeader:block,P6CoverageNotice:block,P6EntityCard:block,P6CardGrid:block,P6EmptyState:block,P6KpiGrid:block,P6KpiCard:block,P6SemanticBadge:block,P6PropertyGrid:block,
+    P6Button:({children,onClick}:React.PropsWithChildren<{onClick?:()=>void}>)=>{
+     if(typeof children==='string'&&onClick)actions.set(children,onClick);
+     return React.createElement('button',null,children);
+    },
+   },
+   '@/components/p6/useP6DirtyGuard':{useP6CanonicalDirtyGuard:()=>({})},
+   '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:(defaults:Record<string,string>)=>[defaults,()=>{}]},
+   '@/components/profile/AccountSectionTabs':()=>null,'@/components/ui/PageHelp':()=>null,
+   '@/lib/AuthContext':{useAuth:()=>({rawUser:{id:'user-a'},organization:{id:scenario.organization??'tenant-a',slug:scenario.organization?'foreign-route':'active-route'},memberships:[],isLoadingAuth:scenario.loading??false})},
+   '@/lib/p6-ui/formatters':formatters,'@/lib/p6-ui/shellCopy':{useShellLanguage:()=>scenario.language??'EN'},
+   '@/lib/profile/privacyRequest':privacyRequest,'@/lib/profile/privacyRequestDetail':privacyDetail,'@/lib/supabase/client':{createClient:()=>client},
+   './accountPrivacyCopy':{getAccountPrivacyCopy},
+  };
+  const exported={} as {default:React.ComponentType<{params:Promise<{orgId:string}>}>};
+  new Function('require','exports',script.outputText)((id:string)=>aliases[id]??(id.startsWith('@/')?{}:fallback(id)),exported);
+  const html=renderToStaticMarkup(React.createElement(exported.default,{params:Promise.resolve({orgId:'active-route'})}));
+  return {html,queries,retry,actions};
+ }
+ const failedHistory=render({history:{isError:true},policies:{isSuccess:true,data:policies}});
+ assert.match(failedHistory.html,/History unavailable/);
+ assert.match(failedHistory.html,/Synthetic retention rule/);
+ const [historyQuery,policyQuery]=failedHistory.queries;
+ assert.deepEqual(historyQuery.queryKey,['account-privacy','tenant-a','user-a']);
+ assert.deepEqual(policyQuery.queryKey,['account-retention-policies','tenant-a','user-a']);
+ assert.ok(historyQuery.enabled&&policyQuery.enabled);
+ const signal=new AbortController().signal;
+ rejectHistory=true;
+ await assert.rejects(historyQuery.queryFn({signal}),/PRIVACY_HISTORY_UNAVAILABLE/);
+ assert.equal(rpcCalls,0);
+ assert.deepEqual(checkedFilters,[['organization_id','tenant-a'],['user_id','user-a']]);
+ assert.deepEqual(await policyQuery.queryFn({signal}),policies);
+ rejectRetention=true;
+ await assert.rejects(policyQuery.queryFn({signal}),/PRIVACY_RETENTION_UNAVAILABLE/);
+ assert.equal(historyReads,1);
+ const failedPolicies=render({history:{isSuccess:true,data:history},policies:{isError:true,data:policies},language:'FR'});
+ assert.match(failedPolicies.html,/record-1/);
+ assert.match(failedPolicies.html,/Politiques de conservation indisponibles/);
+ assert.doesNotMatch(failedPolicies.html,/Synthetic retention rule/);
+ const retry=failedPolicies.actions.get('Relire les politiques');
+ assert.ok(retry);
+ retry();
+ assert.deepEqual(failedPolicies.retry,['account-retention-policies']);
+ const foreign=render({organization:'tenant-b',history:{isSuccess:true,data:history},policies:{isSuccess:true,data:policies}});
+ assert.doesNotMatch(foreign.html,/record-1|Synthetic retention rule/);
+ assert.equal(foreign.queries[0].enabled,false);
+ assert.equal(foreign.queries[1].enabled,false);
+ const stale=render({history:{isSuccess:true,isPlaceholderData:true,data:history},policies:{isSuccess:true,isPlaceholderData:true,data:policies}});
+ assert.doesNotMatch(stale.html,/record-1|Synthetic retention rule/);
+ assert.match(stale.html,/Reading retention policies/);
 });
 
 test("a submission receipt links the exact request only after a successful scoped read",()=>{
