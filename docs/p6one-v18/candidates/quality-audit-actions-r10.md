@@ -33,3 +33,5 @@ Statut **candidats à qualifier séparément**. Founder est en lecture seule. Le
 - Une application distante exige un GO spécifique à chacun des deux candidats, l’inventaire exact de la cible et un retour arrière répété sans perte de données métier.
 
 Références · [RLS Supabase](https://supabase.com/docs/guides/database/postgres/row-level-security).
+
+Le prévol a été exécuté en lecture seule sur le banc isolé p6one_demo360_v25. Les deux RPC publiques sont présentes et SECURITY INVOKER. Dix colonnes parmi les 43 contrôlées sont absentes sur ce banc. Le contrat RLS existant a été rejoué en transaction READ ONLY sur QA3002 identifié et a renvoyé QUALITY_R10_PROJECTION_RLS_OK. La photo du catalogue Founder et le delta cible restent à qualifier avant essai de migration.
