@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
-import {createPlanningRecord,parsePlanningRecord,planningDeliverableChangeSource,planningDeliverableDraft,planningDeliverableDraftIssue,PlanningRecordError} from '../../src/lib/projects/planningRecord.ts';
+import {createPlanningRecord,parsePlanningRecord,planningDateOutsideProject,planningDeliverableChangeSource,planningDeliverableDraft,planningDeliverableDraftIssue,PlanningRecordError} from '../../src/lib/projects/planningRecord.ts';
 import {projectDeliverableQualityHref,projectDeliverableReturnHref,projectDetailQuery,readProjectDeliverableSelection,resolveProjectDeliverable} from '../../src/lib/projects/projectDetailNavigation.ts';
 import {qualityDeliveryControlHref,qualityDeliveryControlReturnHref} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
 
@@ -113,7 +113,7 @@ function mockRoute(options:{archivedTask?:boolean;archivedMilestone?:boolean;wro
    return {organizationId:tenant};
   }},
   '@/lib/server/authorization/requireOrganizationAccess':{OrganizationAuthorizationError:AuthorizationError},
-  '@/lib/projects/planningRecord':{parsePlanningRecord},
+  '@/lib/projects/planningRecord':{parsePlanningRecord,planningDateOutsideProject},
   '@/lib/business/requestSecurity':{sameOriginBusinessRequest:()=>true},
  };
  const output:Record<string,unknown>={};

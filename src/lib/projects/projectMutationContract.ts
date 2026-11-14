@@ -1,5 +1,6 @@
 import {qualityFieldReferences,qualityReferenceEntry} from '../business/taxonomies.ts';
 import {projectFieldOptions} from './projectFieldReferences.ts';
+import {milestoneDateIssue} from './planningRecord.ts';
 
 export const PROJECT_MUTATION_FIELDS = {
   project_projects: [
@@ -93,6 +94,7 @@ export function sanitizeProjectMutationPatch(
   }
   if (!Object.keys(patch).length) return { ok: false, code: "EMPTY_MUTATION_PATCH" };
   if(table==='project_projects'&&'client_organization_id' in patch&&patch.client_organization_id!==null&&(typeof patch.client_organization_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(patch.client_organization_id)))return {ok:false,code:'INVALID_CLIENT_REFERENCE'};
+  if (table === "project_milestones" && milestoneDateIssue(patch)) return {ok:false,code:'INVALID_MILESTONE_DATE'};
   if (table === "project_deliverables") {
     if (DELIVERY_WORKFLOW_FIELDS.some(key => key in patch)) return {ok:false,code:"DELIVERY_WORKFLOW_REQUIRED"};
     for (const key of ["task_id", "milestone_id"]) {

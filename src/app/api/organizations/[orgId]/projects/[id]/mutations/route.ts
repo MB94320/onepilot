@@ -13,7 +13,7 @@ import { requireProjectEditAccess } from "@/lib/server/authorization/projectEdit
 import { PILOT_ROUTE_POLICIES } from "@/lib/server/authorization/pilotRoutes";
 import { createClient } from "@/lib/supabase/server";
 import {convertedProjectLockedFields} from "@/lib/projects/portfolioEditPatch";
-import {parsePlanningRecord} from "@/lib/projects/planningRecord";
+import {parsePlanningRecord,planningDateOutsideProject} from "@/lib/projects/planningRecord";
 import {validTaskDependencies,taskDependencyBaseline} from '@/lib/projects/taskDependencies';
 import {sameOriginBusinessRequest} from "@/lib/business/requestSecurity";
 import {isNewerDeliverableVersion} from "@/lib/projects/projectMutations";
@@ -34,7 +34,7 @@ export async function POST(request:Request,{params}:{params:Promise<{orgId:strin
   const access=await requireProjectEditAccess(orgId,id);const db=await createClient();
   const project=await db.from('project_projects').select('id,start_date,end_date').eq('id',id).eq('organization_id',access.organizationId).maybeSingle();
   if(project.error||!project.data)return responseError('PROJECT_NOT_FOUND',404);
-  if((project.data.start_date&&String(input.patch.planned_date)<project.data.start_date)||(project.data.end_date&&String(input.patch.planned_date)>project.data.end_date))return responseError('PLANNING_DATE_OUTSIDE_PROJECT',400);
+  if(planningDateOutsideProject(String(input.patch.planned_date),project.data))return responseError('PLANNING_DATE_OUTSIDE_PROJECT',400);
   if(input.patch.owner_employee_id){const owner=await db.from('hr_employees').select('id').eq('id',String(input.patch.owner_employee_id)).eq('organization_id',access.organizationId).eq('is_active',true).maybeSingle();if(owner.error||!owner.data)return responseError('PLANNING_OWNER_SCOPE_MISMATCH',400);}
   for(const [field,tableName] of [['task_id','project_tasks'],['milestone_id','project_milestones']] as const){if(input.patch[field]){const linked=await db.from(tableName).select('id').eq('id',String(input.patch[field])).eq('organization_id',access.organizationId).eq('project_id',id).is('archived_at',null).maybeSingle();if(linked.error||!linked.data)return responseError('PLANNING_REFERENCE_SCOPE_MISMATCH',400);}}
   const table=db.from(input.table as never) as DynamicQuery;
@@ -103,6 +103,14 @@ export async function PATCH(
     const existing = await lookup.maybeSingle();
     if (existing.error) return responseError("PROJECT_MUTATION_LOOKUP_FAILED", 503);
     if (!existing.data) return responseError("PROJECT_MUTATION_RESOURCE_NOT_FOUND", 404);
+    if (table === 'project_milestones' && body.operation === 'modify' && typeof patchResult.patch.planned_date === 'string') {
+      const project = await supabase.from('project_projects').select('id,start_date,end_date')
+        .eq('id', projectId).eq('organization_id', access.organizationId).maybeSingle();
+      if (project.error) return responseError('PROJECT_MUTATION_LOOKUP_FAILED', 503);
+      if (!project.data) return responseError('PROJECT_NOT_FOUND', 404);
+      if (planningDateOutsideProject(patchResult.patch.planned_date, project.data))
+        return responseError('PLANNING_DATE_OUTSIDE_PROJECT', 400);
+    }
     if (table === "project_deliverables") {
       for (const [field, referenceTable] of [["task_id", "project_tasks"], ["milestone_id", "project_milestones"]] as const) {
         const reference = patchResult.patch[field];

@@ -87,6 +87,8 @@ export async function mutateProjectRecord(input: {
       WBS_DEPENDENCY_CONFLICT:'Les prédécesseurs ont changé depuis leur lecture. Rechargez la tâche ; aucune modification n’a été enregistrée.',
       WBS_SAVE_DENIED:'La tâche ou son projet n’est pas accessible en écriture. Aucune modification n’a été enregistrée.',
       INVALID_WBS_PATCH:'Vérifiez les valeurs de la tâche. La sauvegarde complète a été annulée.',
+      INVALID_MILESTONE_DATE:'Vérifiez les dates du jalon. Une date planifiée valide est requise.',
+      PLANNING_DATE_OUTSIDE_PROJECT:'La date planifiée doit rester dans la période du projet.',
       INVALID_PROJECT_DEPENDENCIES:'Vérifiez les prédécesseurs et leurs paramètres. Aucun changement n’a été enregistré.',
       PROJECT_DEPENDENCY_SCOPE_MISMATCH:'Les prédécesseurs doivent être distincts, différents de la tâche et accessibles dans le même projet.',
       WBS_TRANSACTION_FAILED:'La sauvegarde de la tâche et de ses liens a été annulée intégralement. Vérifiez les paramètres avant de réessayer.',
