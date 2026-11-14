@@ -21,10 +21,11 @@ export function assistantDocumentPage(rows:readonly AssistantDocumentSearchEntry
 
 /** Projects only allowlisted catalogue metadata already returned by the guarded
  * GED route. It never returns file locations, descriptions or internal tags. */
-export function assistantDocumentSearch(rows:readonly unknown[],query:string){
+export function assistantDocumentSearch(rows:readonly unknown[],query:string,sourceValue=''){
  const normalized=normalizedDocumentSearchQuery(query);
  if(!normalized)throw Error('DOCUMENT_SEARCH_INVALID');
  const needle=normalizeSearch(normalized);
+ const sourceId=normalizeDocumentIdentifier(sourceValue);
  const candidates=rows.flatMap(row=>{
   if(!row||typeof row!=='object')return [];
   const value=row as Record<string,unknown>;
@@ -36,6 +37,8 @@ export function assistantDocumentSearch(rows:readonly unknown[],query:string){
  });
  const ids=new Map<string,number>();
  for(const row of candidates)ids.set(row.id,(ids.get(row.id)??0)+1);
- const matches=candidates.filter(row=>ids.get(row.id)===1&&normalizeSearch([row.code,row.title,row.owner??''].join(' ')).includes(needle));
+ const matches=candidates.filter(row=>ids.get(row.id)===1&&(
+  row.id===sourceId||normalizeSearch([row.code,row.title,row.owner??''].join(' ')).includes(needle)
+ ));
  return {rows:matches,total:matches.length};
 }

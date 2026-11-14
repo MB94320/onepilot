@@ -184,6 +184,11 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   },[orgId,queryClient]);
 
   const agents=Boolean(config.agents);
+  const registerEmpty=agents
+    ?language==='EN'
+      ?{title:'No assistant referenced',description:'The assistant register is empty in this authorized scope. This does not describe the P6ONE Pulse source search above.'}
+      :{title:'Aucun assistant référencé',description:'Le registre des assistants est vide dans ce périmètre autorisé. Cet état ne décrit pas la recherche de sources P6ONE Pulse ci-dessus.'}
+    :{title:copy.states.noResult,description:copy.states.noResultDescription};
   const query=useQuery({queryKey:["document-tools",orgId,agents?"agents":"catalog"],queryFn:({signal})=>loadDocumentTools(orgId,agents,signal)});
   const supportsReview=!agents&&['documents','library','sharing'].includes(mode);
   const [workspace,setWorkspace]=useWorkspaceQuery(catalogueWorkspaceDefaults);
@@ -504,7 +509,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     {!agents&&catalogueReady&&selectionState==='none'&&versionAddressPresent&&(!isReview||!reviewSelectionRequested)&&<P6CoverageNotice title={versionRecoveryCopy.orphan} tone="warning" action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.clearAddress}</P6Button>}>{versionRecoveryCopy.orphanDescription}</P6CoverageNotice>}
 
     {tab === "pilotage" && <section ref={tableRef} tabIndex={-1} aria-label={config.title} className="min-w-0"><HrSectionCard icon={config.agents ? Bot : FileText} title={config.title} description="" right={<div className="flex min-w-0 flex-wrap items-center gap-2"><ProjectVisualActions canCopy={filteredRows.length>0} targetRef={tableRef} fileName={`onepilot_${mode}`} label={config.title} betweenActions={<DataExportMenu data={filteredRows} columns={exportColumns} fileName={`onepilot_${mode}`} sheetName={config.title} disabled={!filteredRows.length}/>}/><P6ViewSwitcher value={view} onChange={setView} items={[{key:'table',label:copy.navigation.layouts.table},{key:'cards',label:copy.navigation.layouts.cards}]}/></div>}>
-      {!filteredRows.length ? <P6EmptyState title={copy.states.noResult} description={copy.states.noResultDescription}/>
+      {!filteredRows.length ? <P6EmptyState title={registerEmpty.title} description={registerEmpty.description}/>
       : view==="cards" ? <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {filteredRows.map(row=><div key={row.id} data-ged-result={String(row.id)} className="min-w-0 [overflow-wrap:anywhere]">
           <P6EntityCard

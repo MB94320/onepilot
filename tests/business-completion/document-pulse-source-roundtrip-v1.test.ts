@@ -30,6 +30,9 @@ test('the active GED drawer exposes the Pulse action only for a current authoriz
  assert.match(page,/pulseSourceHref&&<Link[^>]+href=\{pulseSourceHref\}[^>]+prefetch=\{false\}/);
  assert.match(page,/openInPulse:'Read this record in P6ONE Pulse'/);
  assert.match(page,/openInPulse:'Lire cette fiche dans P6ONE Pulse'/);
+ assert.match(page,/title:'No assistant referenced'/);
+ assert.match(page,/title:'Aucun assistant référencé'/);
+ assert.match(page,/title=\{registerEmpty\.title\} description=\{registerEmpty\.description\}/);
  const route=readFileSync('src/app/[orgId]/(protected)/documents/automatisations/page.tsx','utf8');
  assert.match(route,/DocumentToolsPage params=\{params\} mode="automations"/);
 });

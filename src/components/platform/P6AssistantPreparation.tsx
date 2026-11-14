@@ -258,13 +258,13 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const checkEngine=()=>{void projectFacts.refetch();};
   const requestedDocumentQuery=workspace.assistant_document_search==='open'&&documentQuery&&!invalidDocumentQuery?documentQuery:null;
   const documentSearch=useQuery<{rows:AssistantDocumentSearchEntry[];total:number}>({
-   queryKey:['assistant-document-search',tenant?.id,requestedDocumentQuery],enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent?.read==='catalogue',retry:false,staleTime:0,gcTime:0,
+    queryKey:['assistant-document-search',tenant?.id,requestedDocumentQuery,workspace.assistant_search_document],enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent?.read==='catalogue',retry:false,staleTime:0,gcTime:0,
    queryFn:async({signal})=>{
     const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/catalog',{cache:'no-store',credentials:'same-origin',signal});
     if(!response.ok)throw Error(response.status===403?'CATALOGUE_FORBIDDEN':response.status===401?'CATALOGUE_AUTH':'CATALOGUE_UNAVAILABLE');
     const result=await response.json();
     if(!Array.isArray(result?.rows))throw Error('CATALOGUE_INCOMPLETE');
-    return assistantDocumentSearch(result.rows,requestedDocumentQuery??'');
+    return assistantDocumentSearch(result.rows,requestedDocumentQuery??'',workspace.assistant_search_document);
    },
   });
   const documentResultCount=documentSearch.data?.total??0;

@@ -23,6 +23,15 @@ test('Pulse document search projects allowlisted real catalogue metadata only',(
  assert.throws(()=>assistantDocumentSearch([],''),/DOCUMENT_SEARCH_INVALID/);
 });
 
+test('a GED source cursor reconciles one exact authorized record even when its searchable label changed',()=>{
+ const source='b7e00000-0000-4000-8000-000000000003';
+ const row={id:source,code:'ORI-DOC-BRAND',title:'Guide de marque Azur',owner_name:'Camille Roussel',status:'draft'};
+ assert.deepEqual(assistantDocumentSearch([row],'ORI-DOC-BRAND',source).rows.map(item=>item.id),[source]);
+ assert.deepEqual(assistantDocumentSearch([row],'Ancienne référence de marque',source).rows.map(item=>item.id),[source]);
+ assert.equal(assistantDocumentSearch([row],'Ancienne référence de marque','not-a-uuid').total,0);
+ assert.equal(assistantDocumentSearch([row,{...row,title:'Doublon incohérent'}],'ORI-DOC-BRAND',source).total,0);
+});
+
 test('GED find keeps tenant scope and sends the bounded query to the active catalogue',()=>{
  const selection=assistantSelection('ged','ged-find','nexa conseil',['documents'],{assistant_document:'PROC-42'});
  assert.equal(selection.intent?.read,'catalogue');
@@ -31,13 +40,13 @@ test('GED find keeps tenant scope and sends the bounded query to the active cata
 
 test('Pulse reads the guarded catalogue on demand and links canonical fiches',()=>{
  const source=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
- assert.match(source,/queryKey:\['assistant-document-search',tenant\?\.id,requestedDocumentQuery\]/);
+ assert.match(source,/queryKey:\['assistant-document-search',tenant\?\.id,requestedDocumentQuery,workspace\.assistant_search_document\]/);
  assert.match(source,/enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent\?\.read==='catalogue'/);
  assert.match(source,/requestedDocumentQuery=workspace\.assistant_document_search==='open'&&documentQuery&&!invalidDocumentQuery\?documentQuery:null/);
  assert.match(source,/onChange=\{event=>updateWorkspace\(\{assistant_document:event\.target\.value,assistant_document_search:'',assistant_document_page:'',assistant_search_document:''\}\)\}/);
  assert.match(source,/updateWorkspace\(\{assistant_document:documentQuery,assistant_document_search:'open',assistant_document_page:'',assistant_search_document:''\}\)/);
  assert.match(source,/\/documents\/catalog',\{cache:'no-store',credentials:'same-origin',signal\}/);
- assert.match(source,/assistantDocumentSearch\(result\.rows,requestedDocumentQuery\?\?''\)/);
+ assert.match(source,/assistantDocumentSearch\(result\.rows,requestedDocumentQuery\?\?'',workspace\.assistant_search_document\)/);
  assert.match(source,/documentCataloguePath\(orgId,entry\.id,requestedDocumentQuery,'pulse-search',documentPage\+1\)/);
  assert.match(source,/documentStatusLabel\(entry\.status,locale\)/);
  assert.match(source,/entry\.owner\?\?copy\.unassigned/);
