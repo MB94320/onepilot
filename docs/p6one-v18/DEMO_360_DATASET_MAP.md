@@ -99,3 +99,18 @@ Le contexte passe avec deux vraies sessions dans le clone jetable. Le profil de 
 ### V25.4 — Recette Commerce, Projet et période Finance sur clone
 
 Le clone prouve des relations client, contact, opportunité, devis et commande ainsi que les lectures Projet selon le périmètre. Le handover incomplet est refusé. Une période Finance reliée à un projet est enregistrée, modifiée, relue et auditée avec les droits temporaires du clone. Les deux tenants et six comptes durables attendent les contrôles Temps, Finance et GED du préflight et la recette de provisionnement. Aucun des douze scénarios persistants n’a été chargé.
+
+### Suite de recette locale — ASTERIA, NEXA, ORION
+
+Le [plan R14 des 99 objets](./P6ONE_GAP_REGISTER.md#r14--plan-de-données-ciblé-par-tenant-candidat-non-exécuté) reste le contrat d’insertion. Les [fixtures](../../tests/fixtures/demo360Scenario.ts) et [tests transversaux](../../tests/business-completion/demo360-integrated-scenario.test.ts) exécutent sa chaîne sur des projections synthétiques en mémoire. Les UUID de test sont propres au scénario. En recette persistante, les tenants et les parents sont résolus à partir des identifiants réellement attribués par la cible et inscrits dans le reçu. Chaque scénario contient 32 lignes, une référence d’objet privé et une dépendance de planning. La référence d’objet privé décrit le fichier attendu. La preuve de téléchargement exige les octets et la policy Storage de la cible.
+
+| Cible | Identité à contrôler avant tout GO | Usage |
+| --- | --- | --- |
+| 3000 et 3014 | Projet Supabase Founder `eqoddpmvxxfykumnvill` dans le prévol R16 | Lecture seule. 3014 isole le code et ses artefacts. Les données restent celles de Founder. |
+| QA3002 | Base historique `p6one_business_completion_20261012a` identifiée dans le prévol | Lecture seule. |
+| QA3003 | Banc RH `p6one_resources_hr_20261022` du prévol | RH synthétique dans son périmètre autorisé. |
+| Candidat local | `p6one_demo360_v25` sur `p6one_demo360_v25_db`, à requalifier en lecture seule, identité historique du banc | L’inventaire précédent ne confirme ni les trois tenants, ni leurs acteurs Auth, ni Storage. Cible non habilitée pour ce lot. 3004 demeure suspendu. |
+
+Le paquet d’autorisation doit désigner séparément la cible et ses trois organisations existantes, tout delta Audit/Actions, le fichier privé dans le bucket et son préfixe tenant, l’insertion par lot, puis la recette des écritures. Le manifeste du lot reprend les tables, les acteurs Reader/Writer/Approver/Exporter distincts, les relations et l’ordre inverse définis dans le plan R14. Vérifier par lecture normale le module, le tenant, le projet et l’autorité de chaque acteur. Avant insertion, relever les références, compteurs, empreintes et versions, tester la restauration dans la cible autorisée et arrêter sur toute référence occupée. Le reçu contient chaque UUID effectivement créé et, pour le PDF, taille, type et empreinte après génération. Les projections de test se transforment en appels métier qualifiés, étape par étape.
+
+Les contrôles locaux couvrent les montants géographiques 240 000, 84 000 et 36 000 EUR, le rapprochement production/coûts/marge et facture/encaissement, l’objectif daté, les références WBS/Staffing, le refus d’une fiche projet par mauvaise organisation dans le résolveur et la projection minimale GED pour Pulse. La comparaison des trois régions agrégées sert au test isolé de la carte. La recette persistante contrôle chaque tenant séparément, la RLS et les droits réels. Les valeurs historiques Atlas restent hors scénario.
