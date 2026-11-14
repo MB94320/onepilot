@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
+import ts from 'typescript';
 import {financeDocumentContextRows,financeDocumentLibraryHref,getFinanceDocumentContextCopy} from '../../src/lib/finance/documentNavigation.ts';
 
 const documentId='11111111-1111-4111-8111-111111111111';
@@ -71,4 +72,39 @@ test('the active route crosses Finance then Documents guards and exposes a bilin
  assert.match(catalogue,/documentCatalogueSelectionState\(requestedDocumentId,selectionRows,catalogueReady\)/);
  assert.equal(getFinanceDocumentContextCopy('FR').back,'Retour à Finance');
  assert.equal(getFinanceDocumentContextCopy('EN').back,'Back to Finance');
+});
+
+test('the Finance alias sends the governed redirect and fails closed before any GED navigation',async()=>{
+ const route=readFileSync('src/app/[orgId]/(protected)/finance/documents/route.ts','utf8');
+ const script=ts.transpileModule(route,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ let context:unknown=null;
+ const references:string[]=[];
+ const modules:Record<string,unknown>={
+  '@/lib/finance/documentNavigation':{financeDocumentLibraryHref},
+  '@/lib/server/auth/uiContext':{getUiContext:async(reference:string)=>{
+   references.push(reference);
+   if(context instanceof Error)throw context;
+   return context;
+  }},
+ };
+ const exports={} as {GET:(request:{nextUrl:URL},context:{params:Promise<{orgId:string}>})=>Promise<Response>};
+ new Function('require','exports',script)((id:string)=>modules[id],exports);
+ const request=(orgId='asteria',search='')=>exports.GET({nextUrl:new URL('http://localhost/'+orgId+'/finance/documents'+search)},{params:Promise.resolve({orgId})});
+ assert.equal((await request()).headers.get('location'),'/login');
+ const tenants=[{id:'tenant-id',slug:'asteria'}];
+ context={tenants,allowedModules:['documents']};
+ assert.equal((await request()).headers.get('location'),'/access-denied?code=MODULE_DENIED');
+ context={tenants,allowedModules:['finance']};
+ assert.equal((await request('nexa')).headers.get('location'),'/access-denied?code=TENANT_DENIED');
+ const result=await request('asteria','?ged_layout=table&ged_q=Atlas');
+ assert.equal(result.status,307);
+ assert.equal(result.headers.get('location'),'/asteria/documents/bibliotheque?ged_module=finance&ged_origin=finance-documents&ged_layout=table&ged_q=Atlas');
+ assert.equal(result.headers.get('cache-control'),'no-store');
+ context=Error('TENANT_DENIED');
+ assert.equal((await request('nexa')).headers.get('location'),'/access-denied?code=TENANT_DENIED');
+ context=Error('SOURCE_OF_TRUTH_UNAVAILABLE');
+ const unavailable=await request();
+ assert.equal(unavailable.status,503);
+ assert.equal(unavailable.headers.get('location'),null);
+ assert.deepEqual(references,['asteria','asteria','nexa','asteria','nexa','asteria']);
 });
