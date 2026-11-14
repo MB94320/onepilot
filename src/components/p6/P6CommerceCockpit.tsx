@@ -155,7 +155,7 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
    </ProjectChartPanel>}/>
   </div>}
   {!invalidPeriod&&tab==='analysis'&&<div className="space-y-4">
-   <P6CommerceAnalysis metrics={metrics} canExport={canExport} partialSource={truncated}
+   <P6CommerceAnalysis metrics={metrics} orgId={orgId} returnContext={returnContext} canExport={canExport} partialSource={truncated}
      scopeLabel={`${organizationLabel} · ${number(metrics.openCount)} ${copy.openOpportunities}${search.trim()?` · ${copy.search} : ${search.trim()}`:""}${periodActive?` · ${copy.creationPeriod} ${periodLabel}`:""}${truncated?` · ${copy.partial}`:""}`}/>
   </div>}
   {!invalidPeriod&&tab==='alerts'&&<div className="space-y-4"><div className="grid gap-4 xl:grid-cols-2">{alertDefinitions.map(alert=>{

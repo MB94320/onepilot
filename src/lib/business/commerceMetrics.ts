@@ -38,6 +38,7 @@ export function commerceMetrics(opportunities:readonly CommercialOpportunityMetr
  const trend=new Map<string,{month:string;volume:number;amount:number|null;measured:number}>();
  for(const row of rows)if(/^\d{4}-\d{2}-\d{2}/.test(row.created_at)){const month=row.created_at.slice(0,7),item=trend.get(month)??{month,volume:0,amount:null,measured:0};const amount=value(row);item.volume++;if(amount!==null){item.amount=(item.amount??0)+amount;item.measured++;}trend.set(month,item);}
  const locations=new Map(organizations.map(row=>[row.id,row.address]));
+ const locatedOpportunities:{id:string;title:string;country:string;region:string;amount:number|null}[]=[];
  const geography=new Map<string,{id:string;country:string;region:string;count:number;amount:number|null;knownAmount?:number}>();let unlocated=0;
  for(const row of open){
   const address=row.third_party_id?locations.get(row.third_party_id):null;
@@ -49,6 +50,7 @@ export function commerceMetrics(opportunities:readonly CommercialOpportunityMetr
   const id=country+'|'+region;
   const item=geography.get(id)??{id,country,region:region||'Région non renseignée',count:0,amount:0};
   const revenue=value(row);
+  locatedOpportunities.push({id:row.id,title:row.title,country,region,amount:revenue});
   const previous=item.count>0?item.amount??item.knownAmount:undefined;
   item.count++;
   item.amount=item.amount===null||revenue===null?null:item.amount+revenue;
@@ -60,5 +62,5 @@ export function commerceMetrics(opportunities:readonly CommercialOpportunityMetr
  const orderedStages=['discovery','qualification','proposal','negotiation'];
  const distribution=[...sums.entries()].sort((a,b)=>{const rank=(s:string)=>orderedStages.includes(s)?orderedStages.indexOf(s):orderedStages.length;return rank(a[0])-rank(b[0]);}).map(([,r])=>r);
  const overdue=open.filter(r=>r.target_date&&r.target_date<asOf).map(r=>({id:r.id,title:r.title,date:r.target_date!}));
- return {openCount:open.length,pipeline,weighted:open.reduce((sum,row)=>sum+(value(row)??0)*(commerceProbability(row.probability_percent)??0)/100,0),winRate:won+lost?won/(won+lost)*100:null,conversionRate:rows.length?won/rows.length*100:null,totalCount:rows.length,won,lost,closedAmounts,stages:distribution,trend:[...trend.values()].sort((a,b)=>a.month.localeCompare(b.month)),geography:[...geography.values()].sort((a,b)=>(b.amount??-1)-(a.amount??-1)),unlocated,margins,overdue,forecast:[...months.values()].sort((a,b)=>a.month.localeCompare(b.month)),pareto,alerts:{missingDate:open.filter(row=>!row.target_date).length,missingClient:open.filter(row=>!row.third_party_id||!names.has(row.third_party_id)).length,missingRevenue:open.filter(row=>value(row)===null).length,missingProbability:open.filter(row=>commerceProbability(row.probability_percent)===null).length}};
+ return {openCount:open.length,pipeline,weighted:open.reduce((sum,row)=>sum+(value(row)??0)*(commerceProbability(row.probability_percent)??0)/100,0),winRate:won+lost?won/(won+lost)*100:null,conversionRate:rows.length?won/rows.length*100:null,totalCount:rows.length,won,lost,closedAmounts,stages:distribution,trend:[...trend.values()].sort((a,b)=>a.month.localeCompare(b.month)),geography:[...geography.values()].sort((a,b)=>(b.amount??-1)-(a.amount??-1)),unlocated,locatedOpportunities,margins,overdue,forecast:[...months.values()].sort((a,b)=>a.month.localeCompare(b.month)),pareto,alerts:{missingDate:open.filter(row=>!row.target_date).length,missingClient:open.filter(row=>!row.third_party_id||!names.has(row.third_party_id)).length,missingRevenue:open.filter(row=>value(row)===null).length,missingProbability:open.filter(row=>commerceProbability(row.probability_percent)===null).length}};
 }

@@ -12,6 +12,7 @@ import {P6GeographyReconciliation} from '../../src/components/p6/P6GeographyReco
 import {formatP6MapMarker} from '../../src/lib/p6-ui/geographyLabels.ts';
 import {aggregateP6RegionMeasures,aggregateP6WorldMeasures,p6MapViewport,type P6GeographicMeasure} from '../../src/lib/p6-ui/worldGeography.ts';
 import * as geographyModule from '../../src/lib/p6-ui/worldGeography.ts';
+import {normalizeSearch} from '../../src/lib/p6-ui/search.ts';
 import * as formatters from '../../src/lib/p6-ui/formatters.ts';
 import {p6QuantitativeScale} from '../../src/lib/p6-ui/quantitativeScale.ts';
 import {p6RegionViewport} from '../../src/lib/p6-ui/regionViewport.ts';
@@ -126,6 +127,7 @@ function loadActiveWorldChoropleth() {
   '@/lib/p6-ui/regionViewport':{p6RegionViewport},
   './useWorkspaceQuery':{useWorkspaceQuery:()=>[{geoContinent:'Europe',geoCountry:'FRA',geoRegion:''},()=>{}]},
   './p6SelectorLanguage':{useP6SelectorLanguage:()=>'FR'},
+  '@/lib/p6-ui/search':{normalizeSearch},
   '@/lib/p6-ui/geographyCopy':{getP6GeographyCopy},
   '@/lib/p6-ui/geographyLabels':{formatP6MapMarker},
   './P6GeographyReconciliation':{P6GeographyReconciliation},

@@ -29,6 +29,7 @@ import {
   resolveP6Country,
   type P6GeographicMeasure,
   type P6MapScope,
+  type P6RegionBoundary,
 } from "@/lib/p6-ui/worldGeography";
 import {
   formatP6Metric,
@@ -42,11 +43,13 @@ import { p6RegionViewport } from "@/lib/p6-ui/regionViewport";
 import { useWorkspaceQuery } from "./useWorkspaceQuery";
 import { useP6SelectorLanguage } from "./p6SelectorLanguage";
 import { getP6GeographyCopy } from "@/lib/p6-ui/geographyCopy";
+import {normalizeSearch} from '@/lib/p6-ui/search';
 import {formatP6MapMarker} from '@/lib/p6-ui/geographyLabels';
 import {P6GeographyReconciliation} from './P6GeographyReconciliation';
 
 type FranceRegionFeature=Readonly<{type:"Feature";properties:Readonly<{code:string;nom:string}>;geometry:unknown}>;
 const franceRegionFeatures=(franceRegions as Readonly<{features:readonly FranceRegionFeature[]}>).features;
+const noRegionalFeatures:readonly FranceRegionFeature[]=[];
 type RegionalCollection = Readonly<{type:"FeatureCollection";features:readonly FranceRegionFeature[]}>;
 const regionalCountries:Readonly<Record<string,unknown>> = regionManifest.countries;
 const geographicContext = {geoContinent:'',geoCountry:'',geoRegion:''};
@@ -61,6 +64,7 @@ export function P6WorldChoropleth({
   unlocated = 0,
   partialSource = false,
   indicatorControl,
+  renderSelection,
   canExport = true,
 }: Readonly<{
   title: string;
@@ -72,6 +76,7 @@ export function P6WorldChoropleth({
   unlocated?: number;
   partialSource?: boolean;
   indicatorControl?: ReactNode;
+  renderSelection?: (scope:P6MapScope,boundaries:readonly P6RegionBoundary[])=>ReactNode;
   canExport?: boolean;
 }>) {
   const language = useP6SelectorLanguage();
@@ -108,7 +113,7 @@ export function P6WorldChoropleth({
     },
   });
   const regionalGeometry = selectedCountry === "FRA" ? franceRegions : regionalQuery.data;
-  const regionalFeatures = useMemo(() => selectedCountry === "FRA" ? franceRegionFeatures : regionalQuery.data?.features ?? [], [selectedCountry, regionalQuery.data]);
+  const regionalFeatures = selectedCountry === "FRA" ? franceRegionFeatures : regionalQuery.data?.features ?? noRegionalFeatures;
   const featureByCode = useMemo(() => new Map(regionalFeatures.map(feature => [feature.properties.code, feature])), [regionalFeatures]);
   const selectedBoundary = featureByCode.get(geoRegion);
   const selectedRegion = selectedBoundary?.properties.code ?? '';
@@ -132,7 +137,7 @@ export function P6WorldChoropleth({
     .filter(item => !selectedContinent || item.continent === selectedContinent)
     .sort((a, b) => p6CountryLabel(a, language).localeCompare(p6CountryLabel(b, language), locale)), [selectedContinent, language, locale]);
   const countryOptions=useMemo(()=>countriesInContinent
-    .filter(item=>!countrySearch.trim()||[item.name,item.alpha2,item.alpha3,p6CountryLabel(item,language)].join(' ').toLocaleLowerCase(locale).includes(countrySearch.trim().toLocaleLowerCase(locale)))
+    .filter(item=>!countrySearch.trim()||normalizeSearch([item.name,item.alpha2,item.alpha3,p6CountryLabel(item,language)].join(' ')).includes(normalizeSearch(countrySearch)))
     .sort((a,b)=>countrySort==='value'
       ? (byNumeric.get(b.numeric)?.value??byNumeric.get(b.numeric)?.knownValue??Number.NEGATIVE_INFINITY)-(byNumeric.get(a.numeric)?.value??byNumeric.get(a.numeric)?.knownValue??Number.NEGATIVE_INFINITY)||p6CountryLabel(a,language).localeCompare(p6CountryLabel(b,language),locale)
       : p6CountryLabel(a,language).localeCompare(p6CountryLabel(b,language),locale)),[countriesInContinent,countrySearch,countrySort,byNumeric,language,locale]);
@@ -152,7 +157,12 @@ export function P6WorldChoropleth({
   const scale = p6QuantitativeScale(showRegions ? activeRegions.map(region => region.measure?.value ?? null) : scopedData.map(item => item.value), {counts:metricFormat.unit==='count'});
   const noMeasure = `var(--p6-map-no-data, ${scale.noData})`;
   const unavailable = 'var(--p6-map-unavailable, #94a3b8)';
-  const boundaryViewport = useMemo(() => selectedCountry && (selectedCountry !== "FRA" || selectedRegion) ? p6RegionViewport(regionalFeatures.filter(feature => !selectedRegion || feature.properties.code === selectedRegion).map(feature => feature.geometry)) : null, [selectedCountry, selectedRegion, regionalFeatures]);
+  const regionalData=regionalQuery.data;
+  const boundaryViewport = (() => {
+    if(!selectedCountry || (selectedCountry==='FRA'&&!selectedRegion))return null;
+    const features=selectedCountry==='FRA'?franceRegionFeatures:regionalData?.features??noRegionalFeatures;
+    return p6RegionViewport(features.filter(feature=>!selectedRegion||feature.properties.code===selectedRegion).map(feature=>feature.geometry));
+  })();
   const viewport = boundaryViewport ?? p6MapViewport(scope);
   const viewportKey = [scope.level,selectedContinent,selectedCountry,selectedRegion,boundaryViewport?.zoom].join(':');
   const currentView = useRef<{key:string;center:[number,number];zoom:number} | null>(null);
@@ -218,7 +228,7 @@ export function P6WorldChoropleth({
 
   const drillRegion=(feature:FranceRegionFeature)=>setScope({level:"region",continent:resolveP6Country(selectedCountry)?.continent ?? selectedContinent,alpha3:selectedCountry,regionCode:feature.properties.code,regionName:feature.properties.nom});
 
-  return (
+  return <>
     <ProjectChartPanel
       title={title}
       width="full"
@@ -242,16 +252,16 @@ export function P6WorldChoropleth({
         columnLabels: {country: copy.country, iso2: 'ISO 2', iso3: 'ISO 3', continent: copy.continent, region: copy.region, region_code: 'ISO / ID', measurement_status: copy.status, known_subtotal: copy.knownSubtotal, source_coverage:copy.coverage},
         unit: metricFormat.unit === "currency" ? ` ${metricFormat.currency ?? "EUR"}` : "",
       }}
-      readoutContent={<div data-p6-map-readout className="overflow-x-auto border-t border-slate-200 px-4 py-3 dark:border-slate-700">
+      readoutContent={<details className="group border-t border-slate-200 px-4 py-3 dark:border-slate-700"><summary className="cursor-pointer text-sm font-semibold"><span className="group-open:hidden">{copy.showMapData}</span><span className="hidden group-open:inline">{copy.hideMapData}</span></summary><div data-p6-map-readout className="overflow-x-auto border-t border-slate-200 px-4 py-3 dark:border-slate-700">
         <table className="w-full border-collapse text-left text-xs">
           <caption className="pb-2 text-left font-semibold">{copy.table} · {scopeLabel}</caption>
           <thead><tr><th scope="col" className="p-2">{copy.place}</th><th scope="col" className="p-2">{metricLabel}</th>{metricFormat.unit !== "count" && <th scope="col" className="p-2">{copy.volume}</th>}<th scope="col" className="p-2">{copy.status}</th></tr></thead>
           <tbody>{records.map(record => <tr key={record.id} className="border-t border-slate-200 dark:border-slate-700">
             <th scope="row" className="p-2 font-medium">
               {showRegions && !selectedRegion && featureByCode.has(record.id)
-                ? <button type="button" className="underline underline-offset-2" onClick={() => {const feature=featureByCode.get(record.id);if(feature)drillRegion(feature);}}>{record.name}</button>
+                ? <P6Button variant="ghost" onClick={() => {const feature=featureByCode.get(record.id);if(feature)drillRegion(feature);}}>{record.name}</P6Button>
                 : !regionalScope
-                  ? <button type="button" className="underline underline-offset-2" onClick={() => {const item=resolveP6Country(record.iso3);if(item)drill(item.numeric);}}>{record.name}</button>
+                  ? <P6Button variant="ghost" onClick={() => {const item=resolveP6Country(record.iso3);if(item)drill(item.numeric);}}>{record.name}</P6Button>
                   : record.name}
               {' '}<span className="text-slate-500 dark:text-slate-400">({record.id})</span>
             </th>
@@ -260,7 +270,7 @@ export function P6WorldChoropleth({
             <td className="p-2">{statusLabel(record.measure)}</td>
           </tr>)}</tbody>
         </table>
-      </div>}
+      </div></details>}
       contentSizing="intrinsic"
       contentClassName="p6-map-content"
     >
@@ -342,5 +352,6 @@ export function P6WorldChoropleth({
         <p className="text-[10px] text-slate-600 dark:text-slate-300">{copy.sources}</p>
       </div>
     </ProjectChartPanel>
-  );
+    {renderSelection?.(scope,boundaries)}
+  </>;
 }

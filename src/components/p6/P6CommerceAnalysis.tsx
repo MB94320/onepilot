@@ -2,6 +2,7 @@
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import type {ReactNode} from 'react';
 import Link from 'next/link';
+import {useSearchParams} from 'next/navigation';
 import {Bar,BarChart,CartesianGrid,Legend,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import {commerceMetrics} from '@/lib/business/commerceMetrics';
 import {p6ChartAxis,p6ChartGrid,p6ChartMargins,p6ChartMotion,p6ChartTooltip,p6ChartSeries} from '@/lib/p6-ui/chartStyle';
@@ -12,10 +13,14 @@ import {P6CommerceChoropleth} from './P6CommerceChoropleth';
 import {getP6CommerceAnalysisCopy,p6CommerceAnalysisStage} from '@/lib/p6-ui/commerceAnalysisCopy';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 import {formatP6Currency,formatP6Date,formatP6Percent,formatP6Month,formatP6Number} from '@/lib/p6-ui/formatters';
-import {commerceOpportunityHref,type CommerceCockpitReturnContext} from '@/lib/business/commerceContinuity';
+import {commerceMapTableContext,commerceOpportunityHref,type CommerceCockpitReturnContext} from '@/lib/business/commerceContinuity';
+import {commerceOpportunitiesInMapScope} from '@/lib/business/commerceGeography';
+import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
+import {useWorkspaceQuery} from './useWorkspaceQuery';
 import {getP6GeographyCopy} from '@/lib/p6-ui/geographyCopy';
-import {p6CountryLabel,p6GeographicValueState,resolveP6Country} from '@/lib/p6-ui/worldGeography';
+import {p6CountryLabel,resolveP6Country} from '@/lib/p6-ui/worldGeography';
 type Metrics=ReturnType<typeof commerceMetrics>;
+const mapIndicatorContext={geoMetric:'pipeline'};
 function AnalysisChart({title,description,data,nameKey,valueKey,label,unit,canExport}:{title:string;description:string;data:Record<string,string|number|null>[];nameKey:string;valueKey:string;label:string;unit:'currency'|'count';canExport:boolean}){
  const language=useP6SelectorLanguage(),locale=language==='EN'?'en':'fr',copy=getP6CommerceAnalysisCopy(language);
  const display=(value:unknown)=>typeof value==='number' ? (unit==='currency'?formatP6Currency(value,{locale}):formatP6Number(value,{locale})) : copy.unavailable;
@@ -48,30 +53,31 @@ export function P6CommerceCharts({metrics,canExport,leading}:{metrics:Metrics;ca
  </P6ChartGrid>;
 }
 
-export function P6CommerceAnalysis({metrics,scopeLabel,partialSource=false,canExport}:{metrics:Metrics;scopeLabel?:string;partialSource?:boolean;canExport:boolean}){
+export function P6CommerceAnalysis({metrics,orgId,returnContext,scopeLabel,partialSource=false,canExport}:{metrics:Metrics;orgId:string;returnContext:CommerceCockpitReturnContext;scopeLabel?:string;partialSource?:boolean;canExport:boolean}){
  const language=useP6SelectorLanguage(),locale=language==='EN'?'en':'fr',copy=getP6CommerceAnalysisCopy(language);
  const geographyCopy=getP6GeographyCopy(language);
- const number=(value:number)=>formatP6Number(value,{locale});
+ const [{geoMetric}]=useWorkspaceQuery(mapIndicatorContext);
+ const searchParams=useSearchParams();
  const amount=(value:number|null|undefined)=>formatP6Currency(value,{locale,fallback:geographyCopy.unavailable});
- const measurementStatus=(row:Metrics['geography'][number])=>{
-  const state=p6GeographicValueState({value:row.amount,knownValue:row.knownAmount});
-  return state==='partial'?geographyCopy.partial:state==='unavailable'?geographyCopy.unavailable:row.amount===0?geographyCopy.measuredZero:geographyCopy.measured;
- };
  return <section aria-label={copy.geography} className="space-y-4">
-  <P6CommerceChoropleth measures={metrics.geography} scopeLabel={scopeLabel} unlocated={metrics.unlocated} partialSource={partialSource} canExport={canExport}/>
-  <p className="text-xs">{geographyCopy.coverage} · {number(metrics.unlocated)} {geographyCopy.unmatched}</p>
-  <details data-p6-geography-table className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
-   <summary className="cursor-pointer text-sm font-semibold">{copy.geography} · {number(metrics.geography.length)}</summary>
-   <div className="mt-3"><P6DataTable label={copy.geography} rows={metrics.geography} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-geography"
-    exportConfig={{fileName:language==='EN'?'p6one-geographic-pipeline':'p6one-geographie-pipeline'}} emptyTitle={copy.noGeography} emptyDescription={copy.geographyHelp} columns={[
-     {key:'country',label:copy.country,value:r=>{const country=resolveP6Country(r.country);return country?p6CountryLabel(country,language):r.country;},filter:{kind:'text'}},
-     {key:'region',label:copy.region,value:r=>r.region==='Région non renseignée'?copy.noRegion:r.region,filter:{kind:'text'}},
-     {key:'count',label:copy.opportunities,value:r=>r.count},
-     {key:'amount',label:copy.pipeline,value:r=>r.amount,render:r=>amount(r.amount)},
-     {key:'measurement',label:geographyCopy.status,value:measurementStatus},
-     {key:'knownAmount',label:geographyCopy.knownSubtotal,value:r=>r.amount===null?r.knownAmount??null:null,render:r=>r.amount===null&&r.knownAmount!==undefined?amount(r.knownAmount):'—'},
-    ]}/></div>
-  </details>
+  <P6CommerceChoropleth measures={metrics.geography} scopeLabel={scopeLabel} unlocated={metrics.unlocated} partialSource={partialSource} canExport={canExport}
+    renderSelection={(scope,boundaries)=>{
+     if(scope.level!=='country'&&scope.level!=='region')return null;
+     const country=resolveP6Country(scope.alpha3);
+     const area=scope.level==='region'?scope.regionName:country?p6CountryLabel(country,language):scope.alpha3;
+     const rows=commerceOpportunitiesInMapScope(metrics.locatedOpportunities,scope,boundaries);
+     const context={...returnContext,view:'analysis',geoCountry:scope.alpha3,geoRegion:scope.level==='region'?scope.regionCode:'',geoMetric,geoTable:commerceMapTableContext(searchParams).toString()};
+     return <P6DataTable label={geographyCopy.opportunitiesInArea+' · '+area} rows={rows} canExport={canExport} canCopy={canExport}
+       contextKey="commerce-map-opportunities" pageSize={10} exportConfig={{fileName:'p6one-map-opportunities'}}
+       emptyTitle={geographyCopy.noOpportunitiesInArea} emptyDescription={geographyCopy.geographicAssignments} columns={[
+        {key:'title',label:copy.opportunity,value:row=>row.title,render:row=>{
+         const href=commerceOpportunityHref(orgId,row.id,context);
+         return href?<Link prefetch={false} href={href} className={goldenSecondaryButtonClassName}>{row.title}</Link>:row.title;
+        },filter:{kind:'text'}},
+        {key:'amount',label:copy.pipeline,value:row=>row.amount,render:row=>amount(row.amount),filter:{kind:'number'}},
+       ]}/>;
+    }}/>
+
  </section>;
 }
 

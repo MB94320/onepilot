@@ -1,3 +1,5 @@
+import {commerceOpportunityHref,commerceOpportunityReturn} from '../../src/lib/business/commerceContinuity.ts';
+import {commerceOpportunitiesInMapScope} from '../../src/lib/business/commerceGeography.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -90,7 +92,7 @@ test('map drilldown persists only scope identifiers through the common URL mecha
  assert.match(source,/const selectedBoundary = featureByCode.get\(geoRegion\)/);
  assert.match(source,/const selectedRegion = selectedBoundary\?\.properties.code \?\? ''/);
  assert.match(source,/const regionName = selectedBoundary\?\.properties.nom \?\? ''/);
- assert.match(source,/const regionalFeatures = useMemo\(\(\) => selectedCountry === "FRA" \? franceRegionFeatures : regionalQuery.data\?\.features \?\? \[\]/);
+ assert.match(source,/const regionalFeatures = selectedCountry === "FRA" \? franceRegionFeatures : regionalQuery.data\?\.features \?\? noRegionalFeatures/);
  const defaults={geoContinent:'',geoCountry:'',geoRegion:''};
  const query=mergeWorkspaceQuery(new URLSearchParams('view=analysis&search=ligne'),defaults,{geoContinent:'Europe',geoCountry:'FRA',geoRegion:'11'});
  assert.deepEqual(readWorkspaceQuery(new URLSearchParams(query),defaults),{geoContinent:'Europe',geoCountry:'FRA',geoRegion:'11'});
@@ -98,4 +100,30 @@ test('map drilldown persists only scope identifiers through the common URL mecha
  assert.equal(new URLSearchParams(query).get('search'),'ligne');
  const world=mergeWorkspaceQuery(new URLSearchParams(query),defaults,{geoContinent:'',geoCountry:'',geoRegion:''});
  assert.equal(world,'view=analysis&search=ligne');
+});
+
+test('geographic detail matches the map aggregation without assigning unknown regions',()=>{
+ const rows=[
+  {id:'zero',country:'FR',region:'IDF',amount:0},
+  {id:'partial',country:'France',region:'Île-de-France',amount:null},
+  {id:'national',country:'FRA',region:'',amount:42},
+  {id:'other',country:'USA',region:'11',amount:15},
+ ];
+ const boundaries=[{code:'11',name:'Île-de-France'}];
+ const country={level:'country',alpha3:'FRA',continent:'Europe'} as const;
+ assert.deepEqual(commerceOpportunitiesInMapScope(rows,country,boundaries).map(row=>row.id),['zero','partial','national']);
+ assert.deepEqual(commerceOpportunitiesInMapScope(rows,{...country,level:'region',regionCode:'11',regionName:'Île-de-France'},boundaries).map(row=>row.id),['zero','partial']);
+ assert.deepEqual(commerceOpportunitiesInMapScope(rows,{...country,level:'region',regionCode:'11',regionName:'Île-de-France'},[]),[]);
+});
+
+test('returning from the geographic opportunity preserves the original cockpit scope and indicator',()=>{
+ const tenant='nexa-conseil',id='f5c00000-0000-4000-8000-000000000001';
+ const href=commerceOpportunityHref(tenant,id,{view:'analysis',search:'projet',from:'2026-01-01',through:'2026-10-31',geoCountry:'France',geoRegion:'11',geoMetric:'opportunities',geoTable:'search=robot&sort=amount&direction=desc&ignored=1'});
+ const detail=new URL(href!,'http://localhost');
+ assert.equal(detail.searchParams.get('opportunityId'),id);
+ const origin=commerceOpportunityReturn(tenant,detail.searchParams);
+ assert.equal(origin?.source,'cockpit');
+ const back=new URL(origin!.href,'http://localhost');
+ assert.equal(back.pathname,'/nexa-conseil/commerce');
+ assert.deepEqual(Object.fromEntries(back.searchParams),{view:'analysis',search:'projet',from:'2026-01-01',through:'2026-10-31',geoCountry:'FRA',geoRegion:'11',geoMetric:'opportunities','table.commerce-map-opportunities.search':'robot','table.commerce-map-opportunities.sort':'amount','table.commerce-map-opportunities.direction':'desc'});
 });

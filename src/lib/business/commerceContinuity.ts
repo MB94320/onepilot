@@ -1,4 +1,5 @@
 import {EXTERNAL_ORGANIZATION_ROLES,type ExternalOrganizationRole} from '../canonical/models.ts';
+import {resolveP6Country} from '../p6-ui/worldGeography.ts';
 import {dateDay} from './calendar.ts';
 import {commercialDocumentPageSize,commercialDocumentSearchLimit} from './commercialDocumentRegister.ts';
 import {commercialForecastDateScope,type ForecastDateQuery} from './commercialForecast.ts';
@@ -80,7 +81,7 @@ export function commercePartyOpportunityReturnHref(orgId:string,opportunityId:un
 export type CommercePartyOpportunity={id:string;code:string;title:string};
 export type CommerceOpportunityDetail=CommercePartyOpportunity&{description:string|null;linkedPartyId:string|null;linkedProjectId:string|null};
 
-export type CommerceCockpitReturnContext={view?:unknown;search?:unknown;issue?:unknown;from?:unknown;through?:unknown};
+export type CommerceCockpitReturnContext={view?:unknown;search?:unknown;issue?:unknown;from?:unknown;through?:unknown;geoCountry?:unknown;geoRegion?:unknown;geoMetric?:unknown;geoTable?:unknown};
 const commerceCockpitViews=new Set(['summary','charts','analysis','alerts']);
 const commerceCockpitIssues=new Set(['missingDate','missingClient','missingRevenue','missingProbability']);
 export function commerceCockpitDay(value:unknown){
@@ -94,12 +95,31 @@ export function commerceCockpitPeriodMatches(createdAt:string,from:string,throug
  return Boolean(created&&(!from||created>=from)&&(!through||created<=through));
 }
 
+const mapTableFields={search:120,filters:1000,sort:12,direction:4} as const;
+export function commerceMapTableContext(search:Pick<URLSearchParams,'getAll'>,prefix='table.commerce-map-opportunities.'){
+ const context=new URLSearchParams();
+ for(const [key,limit] of Object.entries(mapTableFields)){
+  const values=search.getAll(prefix+key);
+  const value=values.length===1?values[0]:'';
+  if(!value||value.length>limit||/[\u0000-\u001f\u007f]/.test(value))continue;
+  if(key==='direction'&&value!=='asc'&&value!=='desc')continue;
+  if(key==='sort'&&value!=='title'&&value!=='amount')continue;
+  context.set(key,value);
+ }
+ return context;
+}
+
 export function commerceCockpitContext(context:CommerceCockpitReturnContext={}){
  const view=typeof context.view==='string'&&commerceCockpitViews.has(context.view)?context.view:'';
  const search=typeof context.search==='string'&&context.search.length<=120&&!/[\u0000-\u001f]/.test(context.search)?context.search:'';
  const issue=typeof context.issue==='string'&&commerceCockpitIssues.has(context.issue)?context.issue:'';
  const from=commerceCockpitDay(context.from),through=commerceCockpitDay(context.through);
- return {view,search,issue,from,through};
+ const geoCountry=view==='analysis'&&typeof context.geoCountry==='string'?resolveP6Country(context.geoCountry)?.alpha3??'':'';
+ const geoRegion=geoCountry&&typeof context.geoRegion==='string'&&/^[A-Za-z0-9-]{1,20}$/.test(context.geoRegion)?context.geoRegion:'';
+ const geoMetric=view==='analysis'&&context.geoMetric==='opportunities'?'opportunities':'';
+ const geoTable=geoCountry&&typeof context.geoTable==='string'&&context.geoTable.length<=4000
+  ?commerceMapTableContext(new URLSearchParams(context.geoTable),'').toString():'';
+ return {view,search,issue,from,through,...(geoCountry?{geoCountry}:{}),...(geoRegion?{geoRegion}:{}),...(geoMetric?{geoMetric}:{}),...(geoTable?{geoTable}:{})};
 }
 
 export function commerceOpportunityHref(orgId:string,opportunityId:unknown,returnContext:CommerceCockpitReturnContext={}){
@@ -112,6 +132,10 @@ export function commerceOpportunityHref(orgId:string,opportunityId:unknown,retur
  if(context.issue)query.set('cockpitIssue',context.issue);
  if(context.from)query.set('cockpitFrom',context.from);
  if(context.through)query.set('cockpitThrough',context.through);
+ if(context.geoCountry)query.set('cockpitGeoCountry',context.geoCountry);
+ if(context.geoRegion)query.set('cockpitGeoRegion',context.geoRegion);
+ if(context.geoMetric)query.set('cockpitGeoMetric',context.geoMetric);
+ if(context.geoTable)query.set('cockpitGeoTable',context.geoTable);
  return `/${encodeURIComponent(orgId)}/commerce/workflow?${query.toString()}`;
 }
 
@@ -124,6 +148,10 @@ export function commerceCockpitHref(orgId:string,context:CommerceCockpitReturnCo
  if(safe.issue)query.set('issue',safe.issue);
  if(safe.from)query.set('from',safe.from);
  if(safe.through)query.set('through',safe.through);
+ if(safe.geoCountry)query.set('geoCountry',safe.geoCountry);
+ if(safe.geoRegion)query.set('geoRegion',safe.geoRegion);
+ if(safe.geoMetric)query.set('geoMetric',safe.geoMetric);
+ if(safe.geoTable)for(const [key,value] of new URLSearchParams(safe.geoTable))query.set('table.commerce-map-opportunities.'+key,value);
  return `/${encodeURIComponent(orgId)}/commerce${query.size?`?${query.toString()}`:''}`;
 }
 
@@ -160,7 +188,7 @@ export function commerceForecastReturnHref(orgId:string,params:Pick<URLSearchPar
 }
 
 function cockpitOriginContext(params:Pick<URLSearchParams,'get'>){
- return commerceCockpitContext({view:params.get('cockpitView'),search:params.get('cockpitSearch'),issue:params.get('cockpitIssue'),from:params.get('cockpitFrom'),through:params.get('cockpitThrough')});
+ return commerceCockpitContext({view:params.get('cockpitView'),search:params.get('cockpitSearch'),issue:params.get('cockpitIssue'),from:params.get('cockpitFrom'),through:params.get('cockpitThrough'),geoCountry:params.get('cockpitGeoCountry'),geoRegion:params.get('cockpitGeoRegion'),geoMetric:params.get('cockpitGeoMetric'),geoTable:params.get('cockpitGeoTable')});
 }
 
 export function commerceOpportunityReturn(orgId:string,params:Pick<URLSearchParams,'get'>) {

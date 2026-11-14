@@ -109,9 +109,19 @@ function addGeographicMeasure(total: GeographicTotal, measure: P6GeographicMeasu
 export type P6RegionBoundary = Readonly<{code: string; name: string}>;
 export const P6FranceOverseasRegionCodes= ['01','02','03','04','06'] as const;
 const franceRegionAliases: Readonly<Record<string,string>> = {IDF:"11",ILEDEFRANCE:"11",AURA:"84",AUVERGNERHONEALPES:"84",PACA:"93",PROVENCEALPESCOTEDAZUR:"93"};
+export function p6RegionResolver(alpha3:string,boundaries:readonly P6RegionBoundary[]) {
+  const codes = new Set(boundaries.map(region => region.code));
+  const index = new Map(boundaries.flatMap(region => [[normalize(region.code),region.code], [normalize(region.name),region.code]]));
+  return (value:string|undefined) => {
+    const key = normalize(value ?? '');
+    const candidate = index.get(key) ?? (alpha3 === 'FRA' ? franceRegionAliases[key] : undefined);
+    return candidate && codes.has(candidate) ? candidate : null;
+  };
+}
+
 /** Explicit stored region only. Never infer a region from a city, client name or national total. */
 export function aggregateP6RegionMeasures(measures: readonly P6GeographicMeasure[], alpha3: string, boundaries: readonly P6RegionBoundary[]) {
-  const index = new Map(boundaries.flatMap(region => [[normalize(region.code),region.code], [normalize(region.name),region.code]]));
+  const resolveRegion = p6RegionResolver(alpha3,boundaries);
   const sums = new Map<string,GeographicTotal>();
   const mappedTotal:GeographicTotal={count:0,value:0};
   const unmatchedTotal:GeographicTotal={count:0,value:0};
@@ -119,9 +129,8 @@ export function aggregateP6RegionMeasures(measures: readonly P6GeographicMeasure
   for (const measure of measures) {
     if (resolveP6Country(measure.country)?.alpha3 !== alpha3) {outsideCount += Math.max(0,measure.count || 0); continue;}
     if (!Number.isFinite(measure.count) || measure.count < 0) continue;
-    const key = normalize(measure.region ?? "");
-    const code = index.get(key) ?? (alpha3 === "FRA" ? franceRegionAliases[key] : undefined);
-    if (!code || !boundaries.some(region => region.code === code)) {addGeographicMeasure(unmatchedTotal,measure); continue;}
+    const code = resolveRegion(measure.region);
+    if (!code) {addGeographicMeasure(unmatchedTotal,measure); continue;}
     const row = sums.get(code) ?? {count: 0,value: 0};
     addGeographicMeasure(row, measure);
     addGeographicMeasure(mappedTotal,measure);

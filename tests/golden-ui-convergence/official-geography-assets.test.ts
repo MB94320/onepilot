@@ -65,7 +65,7 @@ test('regional business fixture stays test-only and preserves zero, partial, unm
  assert.equal(result.mappedCount,3);
  const production=readFileSync('src/components/p6/P6WorldChoropleth.tsx','utf8');
  assert.doesNotMatch(production,/geography-regional-measures|tests\/fixtures/);
- assert.match(production,/selectedCountry && \(selectedCountry !== "FRA" \|\| selectedRegion\)/);
+ assert.match(production,/!selectedCountry \|\| \(selectedCountry===.FRA.&&!selectedRegion\)/);
 });
 
 test('synthetic opportunities reconcile national and explicit regional totals with distinct intensities',()=>{
