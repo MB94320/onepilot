@@ -18,11 +18,13 @@ export function parsePersonalProfile(body:unknown):PersonalProfile {
  if(!result.displayName)throw new Error("PROFILE_FIELDS_REQUIRED");
  return result;
 }
+export type ProfileSession={id:string;created_at:string|null;updated_at:string|null;aal:'AAL1'|'AAL2'|null;current:boolean};
+export type ProfileSessionHistory={state:'ready';rows:ProfileSession[]}|{state:'mfa-required'|'session-required'|'unavailable';rows:[]};
 export type ProfileModel={
  personal:PersonalProfile;account:{email:string;status:string;createdAt:string;lastSignIn:string|null;founder:boolean};
  organizations:Array<{id:string;name:string;role:string;status:string;domains:string[];scopes:string[]}>;
  grants:Array<{id:string;organization_id:string;module_key:string;scope_key:string;effect:string}>;
  privacy:Array<{id:string;organization_id:string;request_type:string;status:string;created_at:string}>;
  preferences:ProfilePreferences;
- security:{aal:string;methods:string[]};sessions:Array<{id:string;created_at:string;updated_at:string;aal:string;current:boolean}>|null;unavailable:string[];canSave:boolean;
+ security:{aal:string;methods:string[]};sessionHistory:ProfileSessionHistory;unavailable:string[];canSave:boolean;
 };

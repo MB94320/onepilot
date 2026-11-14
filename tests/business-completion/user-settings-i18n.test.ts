@@ -149,8 +149,10 @@ test("direct profile reads confirmed current assurance from the shared MFA panel
   assert.match(route,/<ProfileWorkspace model=\{model\}/);
   assert.match(workspace,/section==="security"&&<MfaSecurityPanel key=\{rawUser\?\.id\} rawUser=\{rawUser\} refreshUser=\{refreshUser\} isLoadingAuth=\{isLoadingAuth\}/);
   assert.doesNotMatch(workspace,/model\.security\.(?:aal|methods)/);
-  assert.match(workspace,/section==="security"&&rawUser&&!isLoadingAuth&&<GoldenBlock title=\{copy\.sessions\}/);
-  assert.match(workspace,/formatP6DateTime\(row\.created_at,\{locale,fallback:copy\.unknown\}\)/);
+  assert.match(workspace,/section==="security"&&rawUser&&!isLoadingAuth&&<ProfileSessionHistory history=\{model\.sessionHistory\}/);
+  const history=read("src/components/profile/ProfileSessionHistory.tsx");
+  assert.match(history,/formatP6DateTime\(value,\{locale,timeZone,fallback:copy\.unknown\}\)/);
+  assert.match(history,/displayValue:row=>format\(row\.created_at\)/);
   assert.match(panel,/const reading=securityPresentation\(/);
   assert.match(panel,/if\(reading\.state==='loading'\) return <P6Loading/);
   assert.match(panel,/if\(reading\.state==='signIn'\) return <P6EmptyState/);

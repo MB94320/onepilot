@@ -41,7 +41,7 @@ test('generic overflow is two values plus exhaustive list only, keyboard and foc
  const modules=source('src/components/p6/P6Domains.tsx');assert.ok(modules.includes('copy.authorizedModules'));assert.ok(modules.includes('P6OverflowList'));
 });
 test('avatar reuses own Storage route and table reuses complete Golden toolbar',()=>{
- const avatar=source('src/components/profile/ProfileAvatarEditor.tsx');assert.ok(avatar.includes('/api/account/avatar'));assert.ok(avatar.includes('Remplacer'));assert.ok(avatar.includes('Supprimer'));
+ const avatar=source('src/components/profile/ProfileAvatarEditor.tsx');assert.ok(avatar.includes('/api/account/avatar'));assert.match(avatar,/getProfileSecurityCopy\(useP6SelectorLanguage\(\)\)\.avatar/);assert.match(avatar,/copy\.replace/);assert.match(avatar,/copy\.remove/);
  const route=source('src/app/api/account/avatar/route.ts');assert.ok(route.includes('account-avatars'));assert.ok(route.includes('ownPath(user.id'));
  const table=source('src/components/p6/P6DataTable.tsx');assert.ok(table.includes('P6TableToolbar'));assert.ok(table.includes('DataExportMenu'));assert.ok(table.includes('ProjectVisualActions'));assert.match(table,/formatGoldenResultCount\(visible\.length, visible\.length === rows\.length \? undefined : rows\.length, locale\)/);
 });

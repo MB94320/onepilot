@@ -2,6 +2,7 @@ import "server-only";
 import { normalizePreferences } from "@/lib/profile/preferences";
 import { createClient } from "@/lib/supabase/server";
 import { profileStatus, type ProfileModel } from "@/lib/profile/profileContract";
+import { projectProfileSessions } from "@/lib/server/profile/projectProfileSessions";
 
 /** No caller-selected user id. Every query is bounded BEFORE execution. */
 export async function readSelfProfile():Promise<ProfileModel|null> {
@@ -35,6 +36,6 @@ export async function readSelfProfile():Promise<ProfileModel|null> {
   security:{aal:aal.error?"unavailable":aal.data?.currentLevel ?? "unavailable",methods:factors.error?[]:(factors.data?.all ?? []).filter(row=>row.status==="verified").map(row=>row.factor_type==="totp"?"Application d’authentification":row.factor_type)},
   unavailable:[...(profile.error?["Informations canoniques"]:[]),...(grants.error?["Accès ciblés"]:[]),...(privacy.error?["Demandes de confidentialité"]:[]),...(aal.error||factors.error?["Sécurité"]:[])],
   canSave:!capability.error && (capability.data as unknown as {save?:boolean})?.save===true,
-  sessions:sessions.error?null:sessions.data as unknown as ProfileModel["sessions"],
+  sessionHistory:projectProfileSessions(sessions.data,sessions.error),
  };
 }

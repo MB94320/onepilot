@@ -19,17 +19,16 @@ import { LANGUAGE_CHANGE_EVENT, LANGUAGE_STORAGE_KEY } from "@/config/translatio
 import { timezoneOptions } from "@/lib/p6-ui/timezones";
 import { P6SearchableSelect } from "@/components/p6/P6SearchableSelect";
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
-import {formatP6DateTime} from "@/lib/p6-ui/formatters";
 import {profileSectionDefaults,profileSections,readProfileSection} from "@/lib/profile/profileWorkspaceSection";
 import MfaSecurityPanel from "./MfaSecurityPanel";
 import {getProfileSecurityCopy} from "./profileSecurityCopy";
 import {getUserSettingsCopy,userSettingsThemeLabel} from "./UserSettingsCopy";
 import {getAccountPrivacyCopy} from "./accountPrivacyCopy";
 import {ProfilePrivacyHistory} from "./ProfilePrivacyHistory";
+import {ProfileSessionHistory} from "./ProfileSessionHistory";
 import {getProfileOrganizationCopy,profileOrganizationGrants,profileOrganizationLabel,profileOrganizationQueryDefaults,readProfileOrganization} from "./profileOrganizationCopy";
 import type { PersonalProfile, ProfileModel } from "@/lib/profile/profileContract";
 function GoldenBlock(props:Omit<ComponentProps<typeof GoldenBlockBase>,"icon">){return <GoldenBlockBase {...props} icon={UserRound}/>;}
-function P6DataTable<T extends {id?:string}>(props:Parameters<typeof P6DataTableBase<T>>[0]){return <P6DataTableBase {...props} exportConfig={{fileName:"p6-profile",sheetName:props.label}} columns={props.columns.map(column=>({...column,filter:column.filter ?? {kind:"text"}}))}/>;}
 const date=(value:string|null)=>value?new Date(value).toLocaleString("fr-FR"):"Non disponible";
 const label=(key:string,value:unknown)=>String(adminDisplay(key,value) ?? "Non renseigné");
 const status=(value:string)=>({active:"ACTIVE",pending:"PENDING",suspended:"SUSPENDED",revoked:"REVOKED",archived:"ARCHIVED"} as const)[value as "active"];
@@ -164,15 +163,8 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
    <P6SearchableSelect label={settingsCopy.preferences.timezone} value={prefs.timezone} options={timezones} onChange={timezone=>setPrefs(current=>({...current,timezone}))}/>
   </div></P6BusinessForm><section className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700"><h3 className="text-sm font-semibold">{settingsCopy.preferences.notifications}</h3><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{preferenceCopy.notifyUnavailable}</p></section></GoldenBlock>}
   {section==='organizations'&&<ProfileOrganizations model={model} language={language}/>}
-  {section==="security"&&rawUser&&!isLoadingAuth&&<GoldenBlock title={copy.sessions}>
-    <p className="mb-3 text-sm">{copy.latest} · {formatP6DateTime(model.account.lastSignIn,{locale,fallback:copy.unknown})}</p>
-    {model.sessions?<P6DataTable label={copy.sessions} rows={model.sessions} emptyTitle={copy.noSessions} columns={[
-      {key:"created_at",label:copy.login,value:row=>row.created_at,displayValue:row=>formatP6DateTime(row.created_at,{locale,fallback:copy.unknown}),filter:{kind:"date"}},
-      {key:"updated_at",label:copy.activity,value:row=>row.updated_at,displayValue:row=>formatP6DateTime(row.updated_at,{locale,fallback:copy.unknown}),filter:{kind:"date"}},
-      {key:"aal",label:copy.assurance,value:row=>row.aal?.toLowerCase()==="aal1"?"AAL1":row.aal?.toLowerCase()==="aal2"?"AAL2":copy.unknown},
-      {key:"current",label:copy.session,value:row=>row.current?copy.current:copy.other},
-    ]}/>:<P6EmptyState title={copy.unavailable} description={copy.unavailableDetail}/>}
-  </GoldenBlock>}
+  {section==="security"&&rawUser&&!isLoadingAuth&&<ProfileSessionHistory history={model.sessionHistory} lastSignIn={model.account.lastSignIn}
+   language={language} timeZone={savedPreferences.timezone}/>}
   {section==='privacy'&&<ProfilePrivacyHistory model={model} language={language}/>}
  </div>;
 }
