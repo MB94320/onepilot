@@ -1,0 +1,36 @@
+import {NextResponse} from 'next/server';
+import {documentReadAuthority} from '@/lib/business/documentExportAuthority';
+import {documentCataloguePath,normalizeDocumentIdentifier} from '@/lib/business/documentReferences';
+import {getUiContext} from '@/lib/server/auth/uiContext';
+import {requireOrganizationAccess,OrganizationAuthorizationError} from '@/lib/server/authorization/requireOrganizationAccess';
+import {createClient} from '@/lib/supabase/server';
+
+const headers={'Cache-Control':'private, no-store','Vary':'Cookie'};
+const methodHeaders={...headers,Allow:'GET, OPTIONS'};
+
+export function HEAD(){return new Response(null,{status:405,headers:methodHeaders});}
+export function OPTIONS(){return new Response(null,{status:204,headers:methodHeaders});}
+
+export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}) {
+ const query=new URL(request.url).searchParams;
+ const documentIds=query.getAll('documentId');
+ const documentId=documentIds.length===1?normalizeDocumentIdentifier(documentIds[0]):null;
+ if(!documentId||query.size!==1)return NextResponse.json({code:'INVALID_DOCUMENT'},{status:400,headers});
+
+ try{
+  const {orgId}=await params;
+  const {organizationId}=await documentReadAuthority(orgId,getUiContext);
+  await requireOrganizationAccess({orgId:organizationId,module:'documents',submodule:'catalogue',action:'share',authorizeMembershipRoles:false});
+  const db=await createClient();
+  const {data,error}=await db.from('platform_document_catalog').select('id')
+   .eq('organization_id',organizationId).eq('id',documentId).is('archived_at',null).maybeSingle();
+  if(error)throw error;
+  if(data?.id!==documentId)return NextResponse.json({code:'DOCUMENT_UNAVAILABLE'},{status:404,headers});
+  return NextResponse.json({href:documentCataloguePath(orgId,documentId)},{headers});
+ }catch(error){
+  const authority=error instanceof OrganizationAuthorizationError?error.status:null;
+  const code=error instanceof Error?error.message:'';
+  const status=authority===401||code==='AUTH_REQUIRED'?401:authority===403||authority===404||code==='DOCUMENT_READ_DENIED'?403:503;
+  return NextResponse.json({code:status===401?'AUTH_REQUIRED':status===403?'DOCUMENT_SHARE_DENIED':'SHARE_LINK_UNAVAILABLE'},{status,headers});
+ }
+}
