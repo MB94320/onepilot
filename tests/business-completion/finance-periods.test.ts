@@ -160,7 +160,7 @@ test('statut de workflow et échéance sont indépendants et la borne du jour es
  }
  for(const state of ['collected','written_off'] as const){
   const value=financeReceivable({outstanding_amount:100,collection_status:state});
-  assert.deepEqual(financeReceivableStatus(value,state,today),{status:'undated',dueState:'undated'});
+  assert.deepEqual(financeReceivableStatus(value,state,today),{status:'unknown_balance',dueState:'unknown_balance'});
  }
  assert.equal(financeReceivableStatus({outstanding:0,dueDate:null},'not_due',today).status,'no_balance');
  assert.equal(financeReceivableStatus({outstanding:null,dueDate:null},'not_due',today).status,'unknown_balance');

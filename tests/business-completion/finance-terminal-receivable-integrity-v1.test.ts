@@ -95,6 +95,27 @@ test('terminal labels never turn unavailable receivable measures into measured z
   assert.deepEqual(financeReceivableStatus(financeReceivable(absent),collection_status,today),{status:'unknown_balance',dueState:'unknown_balance'});
  }
  const preserved={period_start:'2026-11-01',collection_status:'written_off',invoice_reference:'INV-RAW',invoiced_amount:null,collected_amount:null,outstanding_amount:75};
- assert.equal(financeReceivable(preserved).outstanding,75);
- assert.equal(summarizeFinancePeriods([preserved],today).totals.outstanding,75);
+ assert.equal(financeReceivable(preserved).outstanding,null);
+ assert.equal(summarizeFinancePeriods([preserved],today).totals.outstanding,null);
+});
+
+test('a stale stored zero cannot attest an unsupported terminal status',()=>{
+ const staleZero={
+  period_start:'2026-11-01',collection_status:'collected',invoice_reference:'INV-STALE',
+  invoiced_amount:100,collected_amount:40,outstanding_amount:0,invoice_due_date:'2026-11-10',
+ };
+ const positive=financeReceivable(staleZero);
+ assert.deepEqual(positive,{outstanding:60,dueDate:'2026-11-10',terminalAttested:false});
+ assert.deepEqual(financeReceivableStatus(positive,staleZero.collection_status,today),{status:'overdue',dueState:'overdue'});
+ assert.equal(summarizeFinancePeriods([staleZero],today).totals.overdue,60);
+
+ const unavailable=financeReceivable({...staleZero,invoiced_amount:null,collected_amount:null});
+ assert.deepEqual(unavailable,{outstanding:null,dueDate:'2026-11-10',terminalAttested:false});
+ assert.deepEqual(financeReceivableStatus(unavailable,'collected',today),{status:'unknown_balance',dueState:'unknown_balance'});
+
+ const stalePositive=financeReceivable({...staleZero,outstanding_amount:999});
+ assert.equal(stalePositive.outstanding,60);
+
+ const paidButUnattested=financeReceivable({...staleZero,invoice_reference:null,collected_amount:100});
+ assert.deepEqual(financeReceivableStatus(paidButUnattested,'collected',today),{status:'no_balance',dueState:'no_balance'});
 });

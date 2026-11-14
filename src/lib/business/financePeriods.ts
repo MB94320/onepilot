@@ -108,9 +108,12 @@ export function financeReceivable(row: FinancePeriod) {
   status:collectionStatus,invoiceReference:row.invoice_reference,invoiced:row.invoiced_amount,
   collected:row.collected_amount,reason:row.comment??row.dispute_reason,
  }):null;
- if (terminal&&closureError===null) return {outstanding:0,dueDate};
- const balance = asAmount(row.outstanding_amount) ?? asAmount(row.outstanding);
  const differenceFromAmounts = difference(asAmount(row.invoiced_amount),asAmount(row.collected_amount));
+ if (terminal&&closureError===null) return {outstanding:0,dueDate,terminalAttested:true};
+ if (terminal) return {
+  outstanding:differenceFromAmounts===null?null:Math.max(0,differenceFromAmounts),dueDate,terminalAttested:false,
+ };
+ const balance = asAmount(row.outstanding_amount) ?? asAmount(row.outstanding);
  const outstanding = balance ?? (differenceFromAmounts === null ? null : Math.max(0,differenceFromAmounts));
  return {outstanding,dueDate};
 }
@@ -120,7 +123,7 @@ export function financeReceivableAlert(value:string):FinanceReceivableAlert|null
  return value==='outstanding'||value==='overdue'||value==='undated'?value:null;
 }
 
-type Receivable = ReturnType<typeof financeReceivable>;
+type Receivable = {outstanding:number|null;dueDate:string|null;terminalAttested?:boolean};
 type FinanceReceivableDueState = 'overdue'|'undated'|'due_today'|'not_due';
 function receivableDueState(dueDate:Receivable['dueDate'],today:string):FinanceReceivableDueState {
  if(dueDate===null)return 'undated';
@@ -135,7 +138,7 @@ export function financeReceivableStatus(row:Receivable,declared:unknown,today:st
  const declaredWorkflow=declared==='reminded'||declared==='promise_received'||declared==='disputed'||
   declared==='collected'||declared==='written_off'?declared:null;
  const terminal=declaredWorkflow==='collected'||declaredWorkflow==='written_off';
- const workflow=terminal&&dueState!=='no_balance'?null:declaredWorkflow;
+ const workflow=terminal&&(dueState!=='no_balance'||row.terminalAttested===false)?null:declaredWorkflow;
  return {status:workflow??dueState,dueState};
 }
 

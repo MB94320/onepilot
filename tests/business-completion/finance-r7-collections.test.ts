@@ -36,8 +36,8 @@ test("alert drill-down uses real positive receivables and the register due-date 
     {invoice_due_date:'2026-11-12',outstanding_amount:100},
     {invoice_due_date:today,outstanding_amount:150},
     {invoice_due_date:null,outstanding_amount:200},
-    {invoice_due_date:'2026-11-10',outstanding_amount:99,collection_status:'collected'},
-    {invoice_due_date:'2026-11-10',outstanding_amount:55,collection_status:'written_off'},
+    {invoice_due_date:'2026-11-10',outstanding_amount:99,collection_status:'collected',invoice_reference:'INV-PAID',invoiced_amount:99,collected_amount:99},
+    {invoice_due_date:'2026-11-10',outstanding_amount:55,collection_status:'written_off',invoice_reference:'INV-WO',invoiced_amount:100,collected_amount:45,comment:'Solde abandonné et attesté'},
     {invoice_due_date:'2026-11-10',outstanding_amount:null},
     {invoice_due_date:'2026-11-01',outstanding_amount:0},
   ];
