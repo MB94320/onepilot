@@ -12,7 +12,8 @@ import {deliverableReadDecision} from '../../src/lib/projects/deliverableReadDec
 import {resourceStaffingDemandCoverage,staffingAssignmentPeriodIssue} from '../../src/lib/hr/resourceStaffing.ts';
 import {financePeriodEconomics,financeReceivable} from '../../src/lib/business/financePeriods.ts';
 import {financeReceivableReconciliation} from '../../src/lib/finance/receivableReconciliation.ts';
-import {executiveObjectives} from '../../src/lib/pilotage/executiveSignals.ts';
+import {executiveDocumentReviewSourceSignal,executiveMilestoneHref,executiveMilestoneSourceSignal,executiveObjectives} from '../../src/lib/pilotage/executiveSignals.ts';
+import {documentReviewProjection} from '../../src/lib/business/documentReferences.ts';
 import {executiveDashboard,executiveReceivableSourceHref} from '../../src/lib/pilotage/executiveDashboard.ts';
 import {assistantDocumentPage,assistantDocumentSearch} from '../../src/lib/business/assistantDocumentSearch.ts';
 import {documentVersionComparison,readDocumentCatalogueVersion,readDocumentPulseReturn} from '../../src/lib/business/documentContextLinks.ts';
@@ -247,4 +248,24 @@ test('GED and Pulse reopen the report’s exact authorized evidence version in t
     assert.equal(assistantDocumentSearch(catalogue,other.document.code,other.document.id).total,0);
     assert.doesNotMatch(`${back} ${continued}`,/storage|\.pdf|download_url/);
   }
+});
+
+test('the project and GED executive signals reopen the authorized chain from the same DEMO 360 scenario',()=>{
+ for(const [index,scenario] of demo360Scenarios.entries()){
+  const other=demo360Scenarios[(index+1)%demo360Scenarios.length];
+  const milestone={...scenario.milestone,name:scenario.milestone.code,status:'planned',forecast_date:null,actual_date:null};
+  const overdue=executiveMilestoneSourceSignal({state:'complete',rows:[milestone]},'2026-12-01');
+  const evidence='evidence' in overdue ? overdue.evidence : null;
+  assert.ok(evidence);
+  assert.equal(overdue.value,1);
+  const link=new URL(executiveMilestoneHref(scenario.slug,evidence.milestones[0])!,'https://p6one.invalid');
+  assert.equal(link.pathname,'/'+scenario.slug+'/projects/'+scenario.project.id);
+  assert.equal(link.searchParams.get('planningMilestone'),scenario.milestone.id);
+  assert.equal(link.searchParams.get('view'),'planning');
+  const documents=[scenario.document,other.document].map(row=>({...row,status:'review',archived_at:null}));
+  const review=documentReviewProjection(documents,scenario.organization_id);
+  assert.deepEqual(review.map(row=>row.id),[scenario.report.document_id]);
+  assert.equal(executiveDocumentReviewSourceSignal({state:'complete',rows:review}).value,1);
+  assert.equal(executiveDocumentReviewSourceSignal({state:'denied'}).value,null);
+ }
 });
