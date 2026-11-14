@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
+import ts from 'typescript';
+import {pilotageReadAuthority} from '../../src/lib/pilotage/authorization.ts';
+import {sameOriginBusinessRequest} from '../../src/lib/business/requestSecurity.ts';
 import {objectiveMeasurementCommandAvailable,parseObjectiveMeasurementCommand,requestObjectiveMeasurementCommand} from '../../src/lib/pilotage/objectiveMeasurementCommand.ts';
 
 const requestId='11111111-1111-4111-8111-111111111111';
@@ -91,4 +94,55 @@ test('the objective record exposes the governed form, variance and refreshes his
  assert.match(history,/history\.refetch\(\),queryClient\.invalidateQueries\(\{queryKey:\['pilotage-v13',orgId\]\}\)/);
  assert.match(history,/key: 'gap'.*row\.observed-row\.target/);
  assert.match(page,/canWrite=\{canWrite\} canExport=\{canExport\}/);
+});
+
+
+test('record handler returns the exact receipt, invalidates only the tenant cockpit and closes on denial',async()=>{
+ const route=readFileSync('src/app/api/organizations/[orgId]/pilotage/objectives/[objectiveId]/measurements/record/route.ts','utf8');
+ const compiled=ts.transpileModule(route,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const organizationId='33333333-3333-4333-8333-333333333333';
+ const measuredOn='2026-01-01';
+ let allowed=true,simulated=false,wrongReceipt=false;
+ const recorded:unknown[]=[],revalidated:string[]=[];
+ const imports:Record<string,unknown>={
+  'next/server':{NextResponse:Response},
+  'next/cache':{revalidatePath:(path:string)=>revalidated.push(path)},
+  'next/headers':{cookies:async()=>({has:()=>simulated})},
+  '@/lib/business/requestSecurity':{sameOriginBusinessRequest},
+  '@/lib/pilotage/authorization':{pilotageReadAuthority},
+  '@/lib/pilotage/objectiveMeasurementCommand':{parseObjectiveMeasurementCommand},
+  '@/lib/pilotage/objectiveMeasurementHistory':{objectiveMeasurementIdPattern:/^[a-f0-9-]{36}$/},
+  '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:organizationId,slug:'asteria'}],allowedModules:['pilotage']})},
+  '@/lib/server/authorization/requireOrganizationAccess':{OrganizationAuthorizationError:class extends Error{},ROLE_SIMULATION_COOKIE:'fake',requireOrganizationAccess:async()=>({})},
+  '@/lib/supabase/server':{createClient:async()=>({rpc:async(name:string,input:unknown)=>{
+    if(name==='p6one_authorize')return {data:allowed};
+    assert.equal(name,'p6_record_pilotage_objective_measurement');
+    recorded.push(input);
+    return {data:{id:wrongReceipt?organizationId:requestId,objectiveId,date:measuredOn}};
+  }})},
+ };
+ const exports:Record<string,unknown>={};
+ new Function('require','exports','process',compiled)((key:string)=>imports[key],exports,{env:{P6ONE_PILOTAGE_MEASUREMENT_COMMAND_ENABLED:'true'}});
+ const post=exports.POST as (request:Request,context:{params:Promise<{orgId:string;objectiveId:string}>})=>Promise<Response>;
+ const submit=(orgId='asteria',origin='http://localhost')=>post(new Request('http://localhost/measurements/record',{
+  method:'POST',headers:{origin},body:JSON.stringify({...valid,measuredOn}),
+ }),{params:Promise.resolve({orgId,objectiveId})});
+ assert.equal((await submit('foreign')).status,403);
+ assert.equal((await submit('asteria','https://example.invalid')).status,403);
+ simulated=true;
+ assert.equal((await submit()).status,403);
+ simulated=false;
+ allowed=false;
+ assert.equal((await submit()).status,403);
+ assert.deepEqual([recorded,revalidated],[[],[]]);
+ allowed=true;
+ const ok=await submit();
+ assert.equal(ok.status,200);
+ assert.deepEqual(await ok.json(),{ok:true,id:requestId,objectiveId,date:measuredOn});
+ assert.deepEqual(recorded,[{p_organization:organizationId,p_objective:objectiveId,p_request:requestId,
+  p_date:measuredOn,p_value:0,p_confidence:0,p_source_reference:valid.sourceReference,p_comment:null}]);
+ assert.deepEqual(revalidated,['/asteria/pilotage']);
+ wrongReceipt=true;
+ assert.equal((await submit()).status,503);
+ assert.deepEqual(revalidated,['/asteria/pilotage']);
 });
