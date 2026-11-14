@@ -15,6 +15,24 @@ export function qualityRiskSelection(riskId:unknown){
 
 type RiskActionRow=Record<string,unknown>;
 
+function riskActionSourceId(action:RiskActionRow){
+ const sources=[
+  ...(action.source_entity_type==='risk'?[qualityRiskId(action.source_entity_id)]:[]),
+  ...(action.origin_type==='risk'?[qualityRiskId(action.origin_id)]:[]),
+ ];
+ const [id]=sources;
+ return id&&sources.every(source=>source===id)?id:null;
+}
+
+export function qualityActionRiskSource<T extends RiskActionRow>(action:RiskActionRow,projectId:unknown,risks:readonly T[]){
+ const riskId=riskActionSourceId(action);
+ const project=qualityRiskId(projectId);
+ const tenant=action.organization_id;
+ if(!riskId||!project||qualityRiskId(action.project_id)!==project||typeof tenant!=='string'||!tenant||!qualityRiskId(action.id)||action.archived_at)return null;
+ const matches=risks.filter(risk=>qualityRiskId(risk.id)===riskId&&qualityRiskId(risk.project_id)===project&&risk.organization_id===tenant&&!risk.archived_at);
+ return matches.length===1?matches[0]:null;
+}
+
 /** Current actions carry the same risk, tenant and project as the canonical risk read. */
 export function qualityRiskActions<T extends RiskActionRow>(risk:RiskActionRow,actions:readonly T[]){
  const riskId=qualityRiskId(risk.id),projectId=qualityRiskId(risk.project_id);
@@ -22,11 +40,7 @@ export function qualityRiskActions<T extends RiskActionRow>(risk:RiskActionRow,a
  if(!riskId||!projectId||typeof tenant!=='string'||!tenant||risk.archived_at)return [];
  return actions.filter(action=>{
   if(!qualityRiskId(action.id)||qualityRiskId(action.project_id)!==projectId||action.organization_id!==tenant||action.archived_at)return false;
-  const sources=[
-   ...(action.source_entity_type==='risk'?[qualityRiskId(action.source_entity_id)]:[]),
-   ...(action.origin_type==='risk'?[qualityRiskId(action.origin_id)]:[]),
-  ];
-  return sources.length>0&&sources.every(source=>source===riskId);
+  return riskActionSourceId(action)===riskId;
  });
 }
 

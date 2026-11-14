@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {projectDetailQuery,projectQualityDetailSelection,readProjectDetailContext} from '../../src/lib/projects/projectDetailNavigation.ts';
-import {qualityRiskActions,resolveQualityRiskAction} from '../../src/lib/projects/qualityRiskNavigation.ts';
+import {qualityActionRiskSource,qualityRiskActions,resolveQualityRiskAction} from '../../src/lib/projects/qualityRiskNavigation.ts';
 
 const projectId='11111111-1111-4111-8111-111111111111';
 const riskId='22222222-2222-4222-8222-222222222222';
@@ -37,6 +37,29 @@ test('only an unambiguous canonical relationship is selected in the same tenant 
  assert.equal(resolveQualityRiskAction(actionId,risk,[action,{...action}]),null);
  assert.equal(resolveQualityRiskAction(otherId,risk,[legacy]),legacy);
  assert.equal(resolveQualityRiskAction(actionId,{...risk,archived_at:'2026-11-01'},[action]),null);
+});
+
+test('the standalone action opens its same governed risk source, including a legacy origin',()=>{
+ const risks=[risk,{...risk,id:otherId}];
+ const legacy={id:actionId,project_id:projectId,organization_id:'tenant',origin_type:'risk',origin_id:riskId};
+ const matches={...action,origin_type:'risk',origin_id:riskId};
+ for(const row of [action,legacy,matches,{...legacy,source_entity_type:'audit',source_entity_id:otherId}]){
+  assert.equal(qualityActionRiskSource(row,projectId,risks),risk);
+  assert.equal(resolveQualityRiskAction(actionId,risk,[row]),row);
+ }
+ const conflict={...action,origin_type:'risk',origin_id:otherId};
+ for(const row of [conflict,{...action,origin_type:'risk',origin_id:null},{...action,organization_id:'other'},{...action,project_id:otherId},{...action,archived_at:'2026-11-01'}]){
+  assert.equal(qualityActionRiskSource(row,projectId,risks),null);
+ }
+ assert.equal(qualityActionRiskSource(action,otherId,risks),null);
+ assert.equal(qualityActionRiskSource(action,projectId,[risk,{...risk}]),null);
+ assert.equal(qualityActionRiskSource(action,projectId,[{...risk,organization_id:'other'}]),null);
+ assert.equal(qualityActionRiskSource(action,projectId,[{...risk,archived_at:'2026-11-01'}]),null);
+ assert.equal(qualityActionRiskSource(action,projectId,[]),null);
+ const source=readFileSync('src/components/quality/QualityRecordSourceLinks.tsx','utf8');
+ assert.match(source,/actionHasRiskSource\?qualityActionRiskSource\(row,projectId,risks\)/);
+ assert.match(source,/riskSource&&<P6Button onClick=\{\(\)=>onRecord\('project_risks',riskSource\)\}/);
+ assert.match(source,/The source could not be confirmed in the current scope/);
 });
 
 test('active Project and Quality consumers open the scoped action and expose a single risk return',()=>{
