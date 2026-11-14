@@ -51,6 +51,8 @@ npm run recipe:founder -- --compiled
 
 Le lanceur exécute `next build --webpack` puis `next start`, sur un seul instantané Git. Attendez la fin du build puis `Ready`. Le port 3014 reste fermé si la compilation échoue. Les sorties `.next` de cet instantané sont distinctes de celles du dépôt et du mode recette à la demande.
 
+Le mode précompilé active les contrôles de production de Next.js et de P6ONE. Avec la configuration locale limitée aux variables publiques, vérifiez la compilation, les pages publiques, les ressources statiques et les redirections sans session. Une session authentifiée peut recevoir HTTP 503 si la politique serveur de récupération MFA de production est indisponible. Pour la recette métier locale avec la session Founder, utilisez `npm run recipe:founder` après avoir arrêté 3014 depuis son terminal.
+
 
 ```powershell
 curl.exe --noproxy 127.0.0.1 --silent --show-error --max-time 90 --output NUL --write-out "HTTP %{http_code}\n" http://127.0.0.1:3014/login
