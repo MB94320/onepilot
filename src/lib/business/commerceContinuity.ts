@@ -1,3 +1,4 @@
+import {EXTERNAL_ORGANIZATION_ROLES,type ExternalOrganizationRole} from '../canonical/models.ts';
 import {dateDay} from './calendar.ts';
 import {commercialDocumentPageSize,commercialDocumentSearchLimit} from './commercialDocumentRegister.ts';
 import {commercialForecastDateScope,type ForecastDateQuery} from './commercialForecast.ts';
@@ -13,6 +14,67 @@ export function commerceRecordId(value:unknown){
 export function commercePartyHref(orgId:string,partyId:unknown){
  const id=commerceRecordId(partyId);
  return orgId&&id?`/${encodeURIComponent(orgId)}/commerce/tiers?entityView=organizations&partyId=${id}`:null;
+}
+
+const commercePartyScopeFields={
+ partyRole:120,
+ 'table.organizations.search':120,
+ 'table.organizations.view':12,
+ 'table.organizations.filters':2500,
+ 'table.organizations.sort':20,
+ 'table.organizations.direction':4,
+ 'table.party-opportunities.search':120,
+ 'table.party-opportunities.sort':20,
+ 'table.party-opportunities.direction':4,
+} as const;
+type PartySearch=Pick<URLSearchParams,'getAll'>;
+
+function singlePartyContextValue(params:PartySearch,key:string){
+ const values=params.getAll(key);
+ return values.length===1?values[0]:null;
+}
+
+function commercePartyScope(params:PartySearch,role?:string){
+ const scope=new URLSearchParams();
+ for(const [key,limit] of Object.entries(commercePartyScopeFields)){
+  const value=key==='partyRole'&&params.getAll(key).length===0?role:singlePartyContextValue(params,key);
+  if(!value||value.length>limit||/[\u0000-\u001f\u007f]/.test(value))continue;
+  if(key==='partyRole'&&value!=='all'&&!EXTERNAL_ORGANIZATION_ROLES.includes(value as ExternalOrganizationRole))continue;
+  if(key==='table.organizations.view'&&value!=='table'&&value!=='cards')continue;
+  if(key.endsWith('.direction')&&value!=='asc'&&value!=='desc')continue;
+  scope.set(key,value);
+ }
+ return scope;
+}
+
+function commercePartyOrigin(params:PartySearch,opportunityId:unknown){
+ const id=commerceRecordId(singlePartyContextValue(params,'sourcePartyId'));
+ const opportunity=commerceRecordId(singlePartyContextValue(params,'sourcePartyOpportunity'));
+ if(!id||!opportunity||opportunity!==commerceRecordId(opportunityId))return null;
+ const rawScope=singlePartyContextValue(params,'sourcePartyScope');
+ const scope=rawScope&&rawScope.length<=8000?commercePartyScope(new URLSearchParams(rawScope)):new URLSearchParams();
+ return {id,opportunity,scope};
+}
+
+function commercePartyOriginParams(origin:NonNullable<ReturnType<typeof commercePartyOrigin>>){
+ const query=new URLSearchParams({sourcePartyId:origin.id,sourcePartyOpportunity:origin.opportunity});
+ const scope=origin.scope.toString();
+ if(scope&&scope.length<=8000)query.set('sourcePartyScope',scope);
+ return query;
+}
+
+export function commercePartyOpportunityHref(orgId:string,partyId:unknown,opportunityId:unknown,params:PartySearch,role:string){
+ const href=commerceOpportunityHref(orgId,opportunityId);
+ const id=commerceRecordId(partyId),opportunity=commerceRecordId(opportunityId);
+ if(!href||!id||!opportunity)return null;
+ return href+'&'+commercePartyOriginParams({id,opportunity,scope:commercePartyScope(params,role)});
+}
+
+export function commercePartyOpportunityReturnHref(orgId:string,opportunityId:unknown,linkedPartyId:unknown,params:PartySearch){
+ const origin=commercePartyOrigin(params,opportunityId);
+ if(!origin||commerceRecordId(linkedPartyId)!==origin.id)return null;
+ const href=commercePartyHref(orgId,origin.id),scope=origin.scope.toString();
+ return href?(scope?href+'&'+scope:href):null;
 }
 
 export type CommercePartyOpportunity={id:string;code:string;title:string};
@@ -149,14 +211,15 @@ export function commerceAvvHref(orgId:string,opportunityId:unknown){
  return orgId&&id?`/${encodeURIComponent(orgId)}/commerce/workflow?avvOpportunityId=${id}`:null;
 }
 
-export function commerceOpportunityAvvHref(orgId:string,opportunityId:unknown,params:Pick<URLSearchParams,'get'>){
+export function commerceOpportunityAvvHref(orgId:string,opportunityId:unknown,params:Pick<URLSearchParams,'get'|'getAll'>){
  const avvHref=commerceAvvHref(orgId,opportunityId);
  if(!avvHref)return null;
  const opportunityHref=params.get('forecastOrigin')==='1'
   ?commerceForecastOpportunityHref(orgId,opportunityId,params.get('forecastSearch')??'',params.get('forecastIssue')??'',forecastDateQuery(params))
   :commerceOpportunityHref(orgId,opportunityId,cockpitOriginContext(params));
  const document=commerceDocumentReturnContext(params);
- return opportunityHref?avvHref+'&'+opportunityHref.slice(opportunityHref.indexOf('?')+1)+(document?'&'+commerceDocumentOriginParams(document):''):null;
+ const party=commercePartyOrigin(params,opportunityId);
+ return opportunityHref?avvHref+'&'+opportunityHref.slice(opportunityHref.indexOf('?')+1)+(document?'&'+commerceDocumentOriginParams(document):'')+(party?'&'+commercePartyOriginParams(party):''):null;
 }
 
 export function avvProjectHref(orgId:string,projectId:unknown,activeTenant:TenantReference|null,allowedModules:readonly string[]){

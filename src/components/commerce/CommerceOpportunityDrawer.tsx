@@ -7,7 +7,7 @@ import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {P6Button,P6Drawer,P6EmptyState,P6PropertyGrid} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
-import {avvProjectHref,commerceOpportunityAvvHref,commerceOpportunityReturn,commercePartyHref,type CommerceOpportunityDetail} from '@/lib/business/commerceContinuity';
+import {avvProjectHref,commerceOpportunityAvvHref,commerceOpportunityReturn,commercePartyHref,commercePartyOpportunityReturnHref,type CommerceOpportunityDetail} from '@/lib/business/commerceContinuity';
 import {getCommerceOpportunityDrawerCopy} from './commerceOpportunityDrawerCopy';
 
 export function CommerceOpportunityDrawer({orgId,opportunityId,canOpenAvv,onClose}:{orgId:string;opportunityId:string;canOpenAvv:boolean;onClose:()=>void}){
@@ -25,6 +25,7 @@ export function CommerceOpportunityDrawer({orgId,opportunityId,canOpenAvv,onClos
  const data=query.isSuccess?query.data:null;
  const accessUnavailable=query.error?.message==='OPPORTUNITY_DETAIL_OUT_OF_SCOPE';
  const partyHref=commercePartyHref(orgId,data?.linkedPartyId);
+ const partyReturnHref=commercePartyOpportunityReturnHref(orgId,data?.id,data?.linkedPartyId,searchParams);
  const avvHref=canOpenAvv?commerceOpportunityAvvHref(orgId,data?.id,searchParams):null;
  const projectHref=avvProjectHref(orgId,data?.linkedProjectId,active,allowedModules);
  const origin=commerceOpportunityReturn(orgId,searchParams);
@@ -37,7 +38,7 @@ export function CommerceOpportunityDrawer({orgId,opportunityId,canOpenAvv,onClos
   {data&&<P6PropertyGrid items={[{label:copy.reference,value:data.code},{label:copy.description,value:data.description?.trim()?data.description:copy.missing}]}/>}
   {(origin||partyHref||avvHref||projectHref)&&<nav aria-label={copy.relatedActions} className="flex flex-wrap gap-2">
     {origin&&<Link href={origin.href} className={goldenSecondaryButtonClassName} prefetch={false}>{returnLabels[origin.source]}</Link>}
-    {partyHref&&<Link href={partyHref} className={goldenSecondaryButtonClassName} prefetch={false}>{copy.openOrganization}</Link>}
+    {partyReturnHref?<Link href={partyReturnHref} className={goldenSecondaryButtonClassName} prefetch={false}>{copy.returnParty}</Link>:partyHref&&<Link href={partyHref} className={goldenSecondaryButtonClassName} prefetch={false}>{copy.openOrganization}</Link>}
     {avvHref&&<Link href={avvHref} className={goldenSecondaryButtonClassName} prefetch={false}>{copy.openAvv}</Link>}
     {projectHref&&<Link href={projectHref} className={goldenSecondaryButtonClassName} prefetch={false}>{copy.openProject}</Link>}
    </nav>}

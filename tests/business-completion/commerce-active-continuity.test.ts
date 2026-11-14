@@ -81,7 +81,7 @@ test('client directory and AVV keep exact organization identity across navigatio
  const tiers=read('src/components/commerce/ThirdPartiesWorkspace.tsx');
  assert.match(tiers,/requestedParty=workspaceSearch.get\('partyId'\)/);
  assert.match(tiers,/parties.find\(party=>party.id===requestedPartyId\)/);
- assert.match(tiers,/actions=\{row=>\{const href=commerceOpportunityHref\(orgId,row.id\)/);
+ assert.match(tiers,/actions=\{row=>\{const href=commercePartyOpportunityHref\(orgId,partyId,row\.id,origin,role\)/);
  const dossier=read('src/components/p6/P6AvvDossier.tsx');
  assert.match(dossier,/allowedModules.includes\('commerce'\)/);
  assert.match(dossier,/linkedPartyHref=tenantActive\?commercePartyHref\(orgId,data\?\.linkedPartyId\)/);
