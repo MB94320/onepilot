@@ -6,7 +6,7 @@ const read=(path:string)=>readFileSync(path,'utf8');
 
 test('source contract: opportunity export retains currency, locale date and localized status without changing table values',()=>{
   const table=read('src/components/p6/P6DataTable.tsx');
-  assert.match(table,/exportColumns\s*=\s*exportConfig\?\.columns\s*\?\?\s*columns\.map/);
+  assert.match(table,/exportColumns\s*=\s*exportConfig\?\.columns\s*\?\?\s*displayColumns\.map/);
   assert.match(table,/columns=\{exportColumns\}/);
   const business=read('src/components/p6/P6BusinessWorkspace.tsx');
   assert.match(business,/columns:module==='commerce'\?/);

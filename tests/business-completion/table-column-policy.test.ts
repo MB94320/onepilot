@@ -16,6 +16,6 @@ test('essential presentation retains every secondary field and value for expande
 test('secondary columns are hidden only in normal canonical tables, never exports or APP_EXPANDED',()=>{
  assert.match(source('src/components/p6/p6.css'),/\.p6-data-table:not\(\.project-visual-expanded\) \[data-p6-secondary-column='true'\] \{ display:none; \}/);
  assert.equal((source('src/components/golden/GoldenTable.tsx').match(/data-p6-secondary-column=\{item.secondary\|\|undefined\}/g)??[]).length,2);
- assert.match(source('src/components/p6/P6DataTable.tsx'),/exportConfig\?\.columns \?\? columns.map/);
+ assert.match(source('src/components/p6/P6DataTable.tsx'),/exportConfig\?\.columns \?\? displayColumns.map/);
  assert.match(source('src/components/projects/ProjectVisualActions.tsx'),/getComputedStyle\(cell\).display!=='none'/);
 });

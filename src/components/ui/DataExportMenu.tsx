@@ -394,7 +394,10 @@ export default function DataExportMenu<T>({
   }
 
   if (presentation === "golden-header") {
-    return <OnepilotPdfButton disabled={effectiveDisabled} fileName={fileName} config={{title:sheetName,subtitle:copy.exportBusiness,context:"ONEPILOT",filters:{[copy.scope]:copy.filteredData},kpis:[{label:copy.rows,value:data.length}],tables:[{title:sheetName,columns:columns.map(column=>column.label),rows:data.map(row=>columns.map(column=>column.value(row)))}]}} />;
+    return <div title={unavailableReason}>
+      {unavailableReason&&<span id={unavailableId} className="sr-only">{unavailableReason}</span>}
+      <OnepilotPdfButton disabled={isDisabled} describedBy={unavailableReason?unavailableId:undefined} fileName={fileName} config={{title:sheetName,subtitle:copy.exportBusiness,context:"ONEPILOT",filters:{[copy.scope]:copy.filteredData},kpis:[{label:copy.rows,value:data.length}],tables:[{title:sheetName,columns:columns.map(column=>column.label),rows:data.map(row=>columns.map(column=>column.value(row)))}]}} />
+    </div>;
   }
 
   return (

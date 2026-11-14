@@ -65,9 +65,9 @@ export function P6DataTable<T extends { id?: string }>({ label, rows, columns, a
     else setLocalColumnFilters(next);
   };
   const activeHeaderFilters=Object.values(columnFilters).some(isColumnFilterActive);
-  const searchableColumns=columns.map(column=>({...column,displayValue:column.displayValue??((row:T)=>p6ExportDisplayValue(column.value(row),column.filter,locale))}));
+  const displayColumns=columns.map(column=>({...column,displayValue:column.displayValue??((row:T)=>p6ExportDisplayValue(column.value(row),column.filter,locale))}));
   const rowSearch = searchControl?.rowsAlreadyFiltered ? "" : search;
-  const filtered = rows.filter(row => p6TableMatchesSearch(row,searchableColumns,rowSearch) && columns.every(c=>!c.filter || matchesColumnFilter(c.value(row),c.filter,columnFilters[c.key] ?? {})));
+  const filtered = rows.filter(row => p6TableMatchesSearch(row,displayColumns,rowSearch) && columns.every(c=>!c.filter || matchesColumnFilter(c.value(row),c.filter,columnFilters[c.key] ?? {})));
   const sortColumn = columns.find(column => column.key === sort.key);
   const visible = sortColumn ? sortGoldenRows(filtered, sortColumn.value, sort.direction) : filtered;
   const { total, pages, currentPage, start, end } = p6PaginationWindow(visible.length, page, pageSize, serverPagination);
@@ -101,11 +101,9 @@ export function P6DataTable<T extends { id?: string }>({ label, rows, columns, a
   const otherPagesAvailable = Boolean(serverPagination && pages > 1);
   const pageSearchActive = Boolean(rowSearch.trim());
   const pageSortActive = Boolean(sortColumn);
-  const exportColumns = exportConfig?.columns ?? columns.map(column=>({...column,value:(row:T)=>p6ExportDisplayValue(column.value(row),column.filter,locale)}));
+  // Keep the declared extraction projection, or use the same localized values as the table.
+  const exportColumns = exportConfig?.columns ?? displayColumns.map(({key,label,displayValue})=>({key,label,value:displayValue}));
   const defaultExportConfig={fileName:`p6one-${label.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80)||'donnees'}`,sheetName:label};
-  // Preserve raw values for sorting/filters; tooltips use the same user-facing
-  // representation as exports, not a backend enum hidden behind a French badge.
-  const displayColumns=searchableColumns;
   return <P6FullscreenSurface surfaceRef={target} data-p6-table data-density={density} data-height-mode={heightMode} className={`p6-data-table p-4 ${goldenPanelClassName}`}>
 
     <P6TableToolbar showFilters={!scopeManaged} filtersActive={Boolean(search || filtersActive || activeHeaderFilters)} title={label} summary={summary} controls={<><label><span className="sr-only">{copy.density}</span><select aria-label={copy.density} value={density} onChange={e => setDensity(e.target.value)} className={goldenDatasetSelectClassName}><option value="comfortable">{copy.comfortable}</option><option value="compact">{copy.compact}</option></select></label>{scopeManaged&&!searchControl&&search&&<P6Button onClick={()=>setSearch('')} title={search}>{copy.clearSearch}</P6Button>}{scopeManaged&&activeHeaderFilters&&<P6Button onClick={()=>{setColumnFilters({});setPage(0);}}>{copy.clearColumns}</P6Button>}</>} search={<P6SearchField value={search} onChange={value => {setSearch(value);setPage(0);}} />} filters={<>{filters}{(search || filtersActive || activeHeaderFilters) && <P6Button onClick={() => {setSearch("");setColumnFilters({});setPage(0);onResetFilters?.();}}>{copy.reset}</P6Button>}</>} actions={<><ProjectVisualActions canCopy={canCopyRows} copyDisabledReason={pendingActionsReason??(!visible.length ? analyticsCopy.noCopyData : analyticsCopy.copyDenied)} copyData={copyMode==='data'&&canCopyRows?p6CopyDataText(visible,exportColumns):undefined} targetRef={target} label={label} fileName={exportConfig?.fileName ?? "p6-table"} betweenActions={!exportConfig&&onExport?<P6Button disabled={!customExportAllowed} loading={customExportPending} disabledReason={pendingActionsReason??analyticsCopy.exportDenied} onClick={runCustomExport}>{analyticsCopy.export}</P6Button>:<DataExportMenu data={visible} columns={exportColumns} fileName={exportConfig?.fileName??defaultExportConfig.fileName} sheetName={exportConfig?.sheetName??defaultExportConfig.sheetName} disabled={!ready||!canExport||!visible.length} disabledReason={pendingActionsReason??analyticsCopy.exportDenied}/>} />{toolbarActions}{renderBoard ? <P6ViewSwitcher value={view} onChange={setView} items={[{key:"table",label:"Tableau"},...(renderCard?[{key:"cards" as const,label:"Cartes"}]:[]),{key:"kanban",label:"Kanban"}]} /> : renderCard && <P6ViewToggle value={view==="cards"?"cards":"table"} onChange={setView} />}</>} />

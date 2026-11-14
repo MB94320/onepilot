@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {renderTable,type TableActions} from '../golden-ui-convergence/render-data-table.ts';
 const source=(file:string)=>readFileSync(new URL(`../../${file}`,import.meta.url),'utf8');
 
 test('Audit keeps reference, title, type, conformity and numeric score independent for filtering/export',()=>{
@@ -38,8 +39,17 @@ test('existing Quality and Commerce registries retain separate reference and tit
  assert.match(requirements,/key:'title'.*value:row=>row.title/);
 });
 test('canonical table copy and exports stay based on the same independent column definitions',()=>{
- const table=source('src/components/p6/P6DataTable.tsx');
- assert.match(table,/exportConfig\?\.columns \?\? columns.map/);
- assert.match(table,/sortGoldenRows\(filtered, sortColumn.value, sort.direction\)/);
- assert.match(table,/value:\(row:T\)=>p6ExportDisplayValue\(column.value\(row\),column.filter\)/);
+ type Row={id:string;name:string;reference:string;status:string};
+ const rows=[{id:'a',name:'Alpha',reference:'A-1',status:'active'},{id:'b',name:'Bravo',reference:'B-1',status:'archived'}];
+ const columns=[{key:'reference',label:'Reference',value:(row:Row)=>row.reference},{key:'name',label:'Title',value:(row:Row)=>row.name},
+  {key:'status',label:'Status',value:(row:Row)=>row.status,displayValue:(row:Row)=>row.status==='active'?'Active':'Archived'}];
+ const props={rows,columns,copyMode:'data',searchControl:{value:'Bravo',onChange:()=>{}}};
+ const defaults:TableActions={};
+ renderTable(props,defaults,'EN');
+ assert.deepEqual(defaults.exportRows,[['B-1','Bravo','Archived']]);
+ assert.equal(defaults.copyText,'Reference\tTitle\tStatus\nB-1\tBravo\tArchived');
+ const explicit:TableActions={};
+ renderTable({...props,exportConfig:{fileName:'table',columns:[{key:'reference',label:'Ref',value:(row:Row)=>row.reference}]}},explicit,'EN');
+ assert.deepEqual(explicit.exportRows,[['B-1']]);
+ assert.equal(explicit.copyText,'Ref\nB-1');
 });

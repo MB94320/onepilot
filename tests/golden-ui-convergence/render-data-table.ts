@@ -11,12 +11,16 @@ import { getP6AnalyticsCopy } from '../../src/lib/p6-ui/analyticsCopy.ts';
 import { getP6SurfaceCopy } from '../../src/lib/p6-ui/surfaceCopy.ts';
 import { formatP6Number } from '../../src/lib/p6-ui/formatters.ts';
 import { authorizeP6Export } from '../../src/lib/p6-ui/exportAuthorization.ts';
+import { p6ExportDisplayValue } from '../../src/lib/p6-ui/exportDisplay.ts';
+import { p6CopyDataText } from '../../src/lib/p6-ui/copyData.ts';
+import { sortGoldenRows } from '../../src/lib/projects/goldenModel.ts';
+import { readWorkspaceColumnFilters } from '../../src/lib/p6-ui/workspaceQuery.ts';
 
 type Row = { id: string; name: string };
 
-export type TableActions = { canCopy?: boolean; exportDisabled?: boolean; returnToPage?: () => void };
+export type TableActions = { canCopy?: boolean; copyText?:string; exportDisabled?: boolean; exportRows?:unknown[][]; returnToPage?: () => void };
 
-export function renderTable(props: Record<string, unknown>, actions: TableActions = {}, language = 'FR') {
+export function renderTable(props: Record<string, unknown>, actions: TableActions = {}, language = 'FR', workspace:Record<string,string>={}) {
   const read = (file: string) => readFileSync(file, 'utf8');
   const compile = (source: string) => ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
@@ -31,14 +35,16 @@ export function renderTable(props: Record<string, unknown>, actions: TableAction
   const deps: Record<string, unknown> = {
     './P6PageFilterContext': { useP6PageFilterContext: () => undefined },
     '@/components/golden/GoldenPage': goldenExports,
-    '@/components/golden/GoldenTable': { GoldenTable: ({ rows }: { rows: Row[] }) =>
-      React.createElement('ul', null, rows.map(row => React.createElement('li', { key: row.id }, row.name))) },
-    '@/components/projects/ProjectVisualActions': { default: ({ canCopy, betweenActions }: { canCopy: boolean; betweenActions: React.ReactNode }) => {
+    '@/components/golden/GoldenTable': { GoldenTable: ({ rows, columns }: { rows: Row[]; columns:{key:string;displayValue:(row:Row)=>string|number|null|undefined}[] }) =>
+      React.createElement('ul', null, rows.map(row => React.createElement('li', { key: row.id }, row.name,columns.filter(column=>column.key!=='name').map(column=>React.createElement('span',{key:column.key,title:String(column.displayValue(row)??'')}))))) },
+    '@/components/projects/ProjectVisualActions': { default: ({ canCopy, copyData,betweenActions }: { canCopy: boolean;copyData?:string; betweenActions: React.ReactNode }) => {
       actions.canCopy = canCopy;
+      actions.copyText=copyData;
       return betweenActions;
     } },
-    '@/components/ui/DataExportMenu': { default: ({ disabled }: { disabled: boolean }) => {
+    '@/components/ui/DataExportMenu': { default: ({ disabled,data,columns }: { disabled: boolean;data:Row[];columns:{value:(row:Row)=>unknown}[] }) => {
       actions.exportDisabled = disabled;
+      actions.exportRows=data.map(row=>columns.map(column=>column.value(row)));
       return null;
     } },
     './P6FullscreenSurface': { P6FullscreenSurface: ({ children }: { children: React.ReactNode }) => children },
@@ -47,7 +53,7 @@ export function renderTable(props: Record<string, unknown>, actions: TableAction
         React.createElement(React.Fragment, null, React.createElement('header', null, summary), React.createElement('nav', null, actions)),
       P6Pagination: ({ count, pages }: { count: number; pages: number }) => React.createElement('footer', { 'data-total': count, 'data-pages': pages }),
     },
-    '@/lib/projects/goldenModel': {},
+    '@/lib/projects/goldenModel': {sortGoldenRows},
     './P6Primitives': {
       P6Button: ({ children, onClick }: { children: React.ReactNode; onClick: () => void }) => {
         if (Array.isArray(children) && children[0] === getP6SurfaceCopy(language).returnToPage) actions.returnToPage = onClick;
@@ -64,11 +70,11 @@ export function renderTable(props: Record<string, unknown>, actions: TableAction
     '@/lib/p6-ui/dataPagination': { p6PaginationWindow },
     '@/lib/p6-ui/exportAuthorization': { authorizeP6Export },
     './P6ExportPolicy': { useP6ExportPolicy: () => null },
-    '@/lib/p6-ui/exportDisplay': { p6ExportDisplayValue: (value: string) => value },
-    '@/lib/p6-ui/copyData': {},
+    '@/lib/p6-ui/exportDisplay': { p6ExportDisplayValue },
+    '@/lib/p6-ui/copyData': {p6CopyDataText},
     '@/lib/p6-ui/tableSearch': { p6TableMatchesSearch },
-    './useWorkspaceQuery': { useWorkspaceQuery: (defaults: unknown) => [defaults, empty] },
-    '@/lib/p6-ui/workspaceQuery': {},
+    './useWorkspaceQuery': { useWorkspaceQuery: (defaults: Record<string,string>) => [{...defaults,...workspace}, empty] },
+    '@/lib/p6-ui/workspaceQuery': {readWorkspaceColumnFilters},
     '@/lib/p6-ui/analyticsCopy': { getP6AnalyticsCopy },
     '@/lib/p6-ui/surfaceCopy': { getP6SurfaceCopy },
     '@/lib/p6-ui/formatters': { formatP6Number },
