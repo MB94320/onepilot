@@ -127,11 +127,15 @@ export function documentVersionRequestPath(organization:string,documentId:string
 
 /** Public version metadata. Storage locations and internal metadata are excluded. */
 export function documentVersionReadProjection(rows:readonly Record<string,unknown>[]):DocumentVersionRead[] {
+ const numbers=new Set<number>();
  return rows.map(row=>{
   const {id,version_number,status,created_at}=row;
-  if(typeof id!=='string'||typeof version_number!=='number'||!Number.isInteger(version_number)||version_number<1||typeof status!=='string'||typeof created_at!=='string')
+  const recordedAt=typeof created_at==='string'?Date.parse(created_at):Number.NaN;
+  if(typeof id!=='string'||!id.trim()||typeof version_number!=='number'||!Number.isInteger(version_number)||version_number<1
+    ||numbers.has(version_number)||typeof status!=='string'||!status.trim()||typeof created_at!=='string'||!Number.isFinite(recordedAt))
    throw Error('DOCUMENT_VERSION_SOURCE_INCOMPATIBLE');
-  return {id,number:version_number,status,createdAt:created_at};
+  numbers.add(version_number);
+  return {id:id.trim(),number:version_number,status:status.trim(),createdAt:created_at};
  });
 }
 
