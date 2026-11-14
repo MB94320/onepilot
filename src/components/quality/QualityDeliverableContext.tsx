@@ -1,6 +1,7 @@
 'use client';
 import {useState} from 'react';
 import Link from 'next/link';
+import {ArrowLeft} from 'lucide-react';
 import {useSearchParams} from 'next/navigation';
 import {useQuery} from '@tanstack/react-query';
 import {createClient} from '@/lib/supabase/client';
@@ -9,11 +10,12 @@ import {P6SearchableSelect} from '@/components/p6/P6SearchableSelect';
 import {P6RecordStatusBadge,P6SemanticBadge} from '@/components/p6/P6BusinessBadge';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import ProjectEntityForm from '@/components/projects/ProjectEntityForm';
 import {ProjectDeliverableCreateForm} from '@/components/projects/ProjectDeliverableCreateForm';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {projectFieldOptions} from '@/lib/projects/projectFieldReferences';
-import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource} from '@/lib/projects/projectDetailNavigation';
+import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,projectDeliverableReturnHref} from '@/lib/projects/projectDetailNavigation';
 import {QualityDeliverableReadError,readQualityDeliverableContext} from '@/lib/projects/qualityDeliverableRead';
 import {qualityDeliveryControlHref} from '@/lib/projects/qualityDeliverableNavigation';
 
@@ -25,6 +27,7 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
  const english=useP6SelectorLanguage()==='EN';
  const text=(fr:string,en:string)=>english?en:fr;
  const searchParams=useSearchParams();
+ const tenant=useP6Tenant();
  const copy=english?{
   deliverable:'Deliverable',create:'Create a deliverable',project:'Project *',chooseProject:'Choose an existing project',loading:'Loading the deliverable',unavailable:'Deliverable unavailable',retry:'Retry',
   recordUnavailable:'This deliverable could not be read in the current organization and project.',projectDenied:'Access to this project could not be confirmed for the current session.',projectUnavailable:'The project context is unavailable.',milestonesUnavailable:'Project milestones are unavailable.',
@@ -73,9 +76,12 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
  const label=(field:string)=>String(record?.[field]??missing);
  const planningSource=record?projectDeliverablePlanningSource(orgId,{project_id:record.project_id,task_id:record.task_id},staffing??{tasks:[]},searchParams):null;
  const milestoneSource=record?projectDeliverableMilestoneSource(orgId,record,staffing?.project,milestones,searchParams):null;
+ const canReturnToProject=!tenant.loading&&!tenant.error&&!tenant.switching&&tenant.active?.id===organizationId&&
+  (tenant.active.id===orgId||tenant.active.slug===orgId)&&tenant.allowedModules.includes('projects')&&tenant.allowedModules.includes('quality');
+ const projectReturnHref=record&&staffing&&canReturnToProject?projectDeliverableReturnHref(orgId,organizationId,record,staffing.project,searchParams):null;
  const planningCopy=english?{title:'Schedule and source links',planned:'Planned date',replanned:'Rescheduled date',task:'WBS / task',milestone:'Milestone',open:'Open task in Project Planning',notLinked:'No task linked',unavailable:'Linked task unavailable in the current project scope',unverified:'Linked task could not be verified',milestoneUnavailable:'Milestone unavailable or not linked'}:{title:'Planning et liens sources',planned:'Date planifiée',replanned:'Date replanifiée',task:'WBS / tâche',milestone:'Jalon',open:'Ouvrir la tâche dans le planning Projet',notLinked:'Aucune tâche liée',unavailable:'Tâche liée indisponible dans le périmètre du projet',unverified:'Tâche liée non vérifiable',milestoneUnavailable:'Jalon indisponible ou non lié'};
  const dateOptions={locale:english?'en':'fr',fallback:missing} as const;
- return <P6Drawer size="large" expandable title={record?label('name'):copy.create} subtitle={record?label('code'):undefined} onClose={onClose} footer={<><P6Button onClick={onClose}>{copy.close}</P6Button>{record&&<P6Button disabled={!editable} disabledReason={copy.readOnly} onClick={()=>setMode('edit')}>{copy.edit}</P6Button>}</>}>
+ return <P6Drawer size="large" expandable title={record?label('name'):copy.create} subtitle={record?label('code'):undefined} onClose={onClose} footer={<><P6Button onClick={onClose}>{copy.close}</P6Button>{projectReturnHref&&<Link href={projectReturnHref} className={goldenSecondaryButtonClassName} prefetch={false}><ArrowLeft size={16} aria-hidden/>{text('Revenir au livrable Projet','Back to the Project deliverable')}</Link>}{record&&<P6Button disabled={!editable} disabledReason={copy.readOnly} onClick={()=>setMode('edit')}>{copy.edit}</P6Button>}</>}>
   {!staffing||!milestones?<P6CoverageNotice title={copy.partial} tone="warning" action={<P6Button loading={query.isFetching} onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}>{!staffing?copy.staffingPartial:copy.milestonesPartial}</P6CoverageNotice>:!editable&&<p className="text-sm">{copy.readOnly}</p>}
   {record&&<><P6SectionCard title={text('Identification et pilotage','Identification and ownership')}><P6PropertyGrid items={[{label:text('Statut de production','Production status'),value:<P6RecordStatusBadge status={String(record.status??'')}/>},{label:'Type',value:(english?deliverableTypesEn[String(record.deliverable_type)]:projectFieldOptions('project_deliverables','deliverable_type')?.find(t=>t.value===record.deliverable_type)?.label)??text('Valeur historique à requalifier','Legacy value to review')},{label:text('Responsable','Owner'),value:record.owner_name?label('owner_name'):record.owner_employee_id?staffing?.people.find(p=>p.id===record.owner_employee_id)?.name??copy.ownerUnavailable:text('Non affecté','Unassigned')},{label:'Description',value:label('description')}]}/></P6SectionCard>
   <P6SectionCard title={planningCopy.title}><P6PropertyGrid items={[

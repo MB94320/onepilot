@@ -24,9 +24,9 @@ function singleTaskSourceValue(search:SearchContext,key:string){
  return values.length===1?values[0]:null;
 }
 
-function projectPlanningReturnQuery(search:SearchContext,view:ProjectTaskView){
+function projectPlanningReturnQuery(search:SearchContext,view?:ProjectTaskView){
  const query=new URLSearchParams();
- for(const key of [...planningReturnKeys,...taskReturnKeys[view]]){
+ for(const key of [...planningReturnKeys,...(view?taskReturnKeys[view]:[])]){
   const value=singleTaskSourceValue(search,key);
   if(value&&value.length<=(key==='wbsFilters'?1500:120)&&!/[\u0000-\u001f]/.test(value))query.set(key,value);
  }
@@ -62,10 +62,30 @@ export function resolveProjectDeliverable<T extends ProjectPlanningDeliverable>(
  return found.length===1?found[0]:null;
 }
 
-export function projectDeliverableQualityHref(orgId:string,row:ProjectPlanningDeliverable){
+export function projectDeliverableQualityHref(orgId:string,row:ProjectPlanningDeliverable,origin?:SearchContext){
  const projectId=projectPlanningTaskId(row.project_id),recordId=projectPlanningTaskId(row.id);
  if(!orgId||!projectId||!recordId||row.archived_at)return null;
- return `/${encodeURIComponent(orgId)}/qualite/livrables?${new URLSearchParams({view:'pilotage',projectId,recordId})}`;
+ const query=new URLSearchParams({view:'pilotage',projectId,recordId});
+ if(origin){
+  query.set('sourceProjectDeliverable',recordId);
+  const scope=projectPlanningReturnQuery(origin).toString();
+  if(scope&&scope.length<=1800)query.set('sourceProjectDeliverableScope',scope);
+ }
+ return `/${encodeURIComponent(orgId)}/qualite/livrables?${query}`;
+}
+
+export function projectDeliverableReturnHref(orgId:string,organizationId:string,record:ProjectPlanningDeliverable,project:{id:string}|undefined,origin:SearchContext){
+ const projectId=projectPlanningTaskId(record.project_id),recordId=projectPlanningTaskId(record.id);
+ if(!orgId||!organizationId||record.organization_id!==organizationId||record.archived_at||!recordId||!projectId||projectPlanningTaskId(project?.id)!==projectId)return null;
+ if(projectPlanningTaskId(singleTaskSourceValue(origin,'sourceProjectDeliverable'))!==recordId||
+    projectPlanningTaskId(singleTaskSourceValue(origin,'recordId'))!==recordId||
+    projectPlanningTaskId(singleTaskSourceValue(origin,'projectId'))!==projectId)return null;
+ const projectSelections=origin.getAll('recordProjectId');
+ if(projectSelections.length>1||(projectSelections.length===1&&projectPlanningTaskId(projectSelections[0])!==projectId))return null;
+ const query=new URLSearchParams({view:'quality',projectDeliverable:recordId});
+ const scope=singleTaskSourceValue(origin,'sourceProjectDeliverableScope');
+ if(scope&&scope.length<=1800)for(const [key,value] of projectPlanningReturnQuery(new URLSearchParams(scope)))query.set(key,value);
+ return `/${encodeURIComponent(orgId)}/projects/${projectId}?${query}`;
 }
 
 export function readProjectPlanningMilestone(search:SearchContext){

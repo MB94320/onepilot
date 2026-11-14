@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {qualityDeliverableSelection,qualityDeliveryControlHref,qualityDeliveryControlReturnHref,readProjectDeliveryControlSelection,resolveProjectDeliveryControl,resolveQualityDeliverable} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
-import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,projectMilestoneDeliverableHref,projectPlanningDeliverableHref,readProjectDetailContext,readProjectPlanningMilestone} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,projectDeliverableQualityHref,projectDeliverableReturnHref,projectMilestoneDeliverableHref,projectPlanningDeliverableHref,readProjectDetailContext,readProjectPlanningMilestone} from '../../src/lib/projects/projectDetailNavigation.ts';
 
 const projectId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const otherProject='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -157,6 +157,23 @@ test('a milestone origin survives the optional controls round trip',()=>{
  const back=new URL(source.href,'http://localhost:3000').searchParams;
  assert.deepEqual(readProjectPlanningMilestone(back),{requested:true,id:milestoneId});
  assert.equal(back.get('ganttScale'),'month');
+});
+
+test('Project deliverable origin also survives the optional controls round trip',()=>{
+ const tenant='asteria-industries',organizationId='organization-a';
+ const exact={...record,organization_id:organizationId};
+ const link=projectDeliverableQualityHref(tenant,exact,new URLSearchParams('q=specification&scopeStatus=active'));
+ assert.ok(link);
+ const quality=new URL(link,'http://localhost:3000');
+ const controlsHref=qualityDeliveryControlHref(tenant,exact,[exact],quality.searchParams);
+ assert.ok(controlsHref);
+ const controls=new URL(controlsHref,'http://localhost:3000');
+ const qualityReturnHref=qualityDeliveryControlReturnHref(tenant,controls.searchParams);
+ assert.ok(qualityReturnHref);
+ const qualityReturn=new URL(qualityReturnHref,'http://localhost:3000');
+ const back=projectDeliverableReturnHref(tenant,organizationId,exact,{id:projectId},qualityReturn.searchParams);
+ assert.ok(back);
+ assert.deepEqual(Object.fromEntries(new URL(back,'http://localhost:3000').searchParams),{view:'quality',projectDeliverable:recordId,q:'specification',scopeStatus:'active'});
 });
 
 test('Project uses the selected row of its existing projection and exposes a read-only return',()=>{

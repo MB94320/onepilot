@@ -35,9 +35,14 @@ export function readProjectDeliveryControlSelection(search:SearchContext) {
 
 const qualityDeliveryScopeKeys=['q','status','sourcePlanningTask','sourcePlanningScope'] as const;
 
-function qualityDeliveryScope(search:SearchContext,projectId:string) {
+function qualityDeliveryScope(search:SearchContext,projectId:string,recordId:string) {
  const query=new URLSearchParams();
  if(projectPlanningTaskId(singleDeliveryValue(search,'projectId'))===projectId)query.set('projectId',projectId);
+ if(query.has('projectId')&&projectPlanningTaskId(singleDeliveryValue(search,'sourceProjectDeliverable'))===recordId){
+  query.set('sourceProjectDeliverable',recordId);
+  const scope=singleDeliveryValue(search,'sourceProjectDeliverableScope');
+  if(scope&&scope.length<=1800&&!/[\u0000-\u001f\u007f]/.test(scope))query.set('sourceProjectDeliverableScope',scope);
+ }
  const milestoneId=projectPlanningTaskId(singleDeliveryValue(search,'sourcePlanningMilestone'));
  if(milestoneId)query.set('sourcePlanningMilestone',milestoneId);
  if(singleDeliveryValue(search,'sourcePlanningView')==='architecture')query.set('sourcePlanningView','architecture');
@@ -54,7 +59,7 @@ export function qualityDeliveryControlHref(orgId:string,record:DeliverableRow,co
  if(!orgId||!resolveProjectDeliveryControl(selection,controls))return null;
  const query=new URLSearchParams({section:'deliveries',...selection,deliveryOrigin:'quality'});
  if(projectPlanningTaskId(singleDeliveryValue(origin,'recordId'))===recordId){
-  const scope=qualityDeliveryScope(origin,recordProjectId).toString();
+  const scope=qualityDeliveryScope(origin,recordProjectId,recordId).toString();
   if(scope)query.set('deliveryOriginScope',scope);
  }
  return `/${encodeURIComponent(orgId)}/projects/workflow?${query}`;
@@ -67,6 +72,6 @@ export function qualityDeliveryControlReturnHref(orgId:string,search:SearchConte
  const {deliveryId,deliveryProjectId}=selection;
  const query=new URLSearchParams({view:'pilotage',recordId:deliveryId,recordProjectId:deliveryProjectId});
  const rawScope=singleDeliveryValue(search,'deliveryOriginScope');
- if(rawScope&&rawScope.length<=8000)for(const [key,value] of qualityDeliveryScope(new URLSearchParams(rawScope),deliveryProjectId))query.set(key,value);
+ if(rawScope&&rawScope.length<=8000)for(const [key,value] of qualityDeliveryScope(new URLSearchParams(rawScope),deliveryProjectId,deliveryId))query.set(key,value);
  return `/${encodeURIComponent(orgId)}/qualite/livrables?${query}`;
 }

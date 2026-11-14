@@ -1088,7 +1088,7 @@ export default function ProjectDetailPage({
     if(!recordId||!resolveProjectDeliverable<AnyRow>(data.organization.id,id,recordId,scopedDeliverables))return false as const;
     replaceContext({view:'quality',...clearProjectQualitySelection,projectDeliverable:recordId});
   };
-  const qualityDeliverableHref=projectDeliverable&&canReadPlanningDeliverables?projectDeliverableQualityHref(orgId,projectDeliverable):null;
+  const qualityDeliverableHref=projectDeliverable&&canReadPlanningDeliverables?projectDeliverableQualityHref(orgId,projectDeliverable,searchParams):null;
   const scopedRisks = data.risks.filter(matchesScope);
   const riskCell=context.riskMatrixCell;
   const riskRegisterRows=riskCell?scopedRisks.filter((row:AnyRow)=>projectRiskMatchesMatrixCell(row,riskCell)):scopedRisks;

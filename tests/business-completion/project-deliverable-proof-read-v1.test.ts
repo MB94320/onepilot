@@ -5,7 +5,7 @@ import {test} from 'node:test';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
-import {projectDeliverableQualityHref,projectDetailQuery,projectDetailViewUpdate,readProjectDeliverableSelection,resolveProjectDeliverable} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {projectDeliverableQualityHref,projectDeliverableReturnHref,projectDetailQuery,projectDetailViewUpdate,readProjectDeliverableSelection,resolveProjectDeliverable} from '../../src/lib/projects/projectDetailNavigation.ts';
 import {resolveQualityDeliverable} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
 import * as formatters from '../../src/lib/p6-ui/formatters.ts';
 
@@ -43,6 +43,42 @@ test('the Qualité handoff selects the same current deliverable and preserves th
  const page=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
  assert.match(page,/qualityDeliverableHref=projectDeliverable&&canReadPlanningDeliverables\?projectDeliverableQualityHref/);
  assert.match(page,/title="Livrables et critères d’acceptation"\s+onView=\{openProjectDeliverable\}/);
+});
+
+test('a verified Quality record returns to its exact Project deliverable and its original filters after F5',()=>{
+ const href=projectDeliverableQualityHref(org,row,new URLSearchParams('view=quality&q=dossier&scopeStatus=delivered&scopeFrom=2026-11-01&scopeTo=2026-11-30&returnTo=https%3A%2F%2Fexample.invalid'));
+ assert.ok(href);
+ const quality=new URL(href,'http://localhost:3000');
+ const back=projectDeliverableReturnHref(org,tenant,row,{id:project},quality.searchParams);
+ assert.ok(back);
+ const destination=new URL(back,'http://localhost:3000');
+ assert.equal(destination.pathname,'/asteria-industries/projects/'+project);
+ assert.deepEqual(Object.fromEntries(destination.searchParams),{view:'quality',projectDeliverable:id,q:'dossier',scopeStatus:'delivered',scopeFrom:'2026-11-01',scopeTo:'2026-11-30'});
+ assert.equal(resolveProjectDeliverable(tenant,project,readProjectDeliverableSelection(destination.searchParams).id,[row]),row);
+ assert.equal(projectDeliverableReturnHref(org,tenant,row,undefined,quality.searchParams),null);
+ assert.equal(projectDeliverableReturnHref(org,tenant,row,{id:tenant},quality.searchParams),null);
+ assert.equal(projectDeliverableReturnHref(org,'wrong-tenant',row,{id:project},quality.searchParams),null);
+ assert.equal(projectDeliverableReturnHref(org,tenant,{...row,archived_at:'2026-11-11'},{id:project},quality.searchParams),null);
+ const historic=new URL(projectDeliverableQualityHref(org,row)!,'http://localhost:3000');
+ assert.equal(projectDeliverableReturnHref(org,tenant,row,{id:project},historic.searchParams),null);
+ for(const key of ['recordId','projectId','sourceProjectDeliverable']){
+  const duplicate=new URLSearchParams(quality.searchParams);
+  duplicate.append(key,duplicate.get(key)!);
+  assert.equal(projectDeliverableReturnHref(org,tenant,row,{id:project},duplicate),null);
+ }
+ const changedProject=new URLSearchParams(quality.searchParams);
+ changedProject.set('recordProjectId',tenant);
+ assert.equal(projectDeliverableReturnHref(org,tenant,row,{id:project},changedProject),null);
+ const duplicateScope=new URLSearchParams(quality.searchParams);
+ duplicateScope.append('sourceProjectDeliverableScope','q=foreign');
+ const bare=projectDeliverableReturnHref(org,tenant,row,{id:project},duplicateScope);
+ assert.ok(bare);
+ assert.equal(new URL(bare,'http://localhost:3000').searchParams.has('q'),false);
+ const consumer=readFileSync('src/components/quality/QualityDeliverableContext.tsx','utf8');
+ assert.match(consumer,/tenant\.active\?\.id===organizationId/);
+ assert.match(consumer,/tenant\.allowedModules\.includes\('projects'\)&&tenant\.allowedModules\.includes\('quality'\)/);
+ assert.match(consumer,/record&&staffing&&canReturnToProject\?projectDeliverableReturnHref/);
+ assert.match(consumer,/Back to the Project deliverable/);
 });
 
 test('the read drawer separates evidence, first-pass result and client decision in both locales',()=>{
