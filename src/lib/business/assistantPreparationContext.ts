@@ -37,13 +37,15 @@ export function pulseDraftContextKey(input: {
   intent: string | undefined;
   project: string;
   document: string;
+  documentId?: string;
+  documentVersionId?: string;
   resource: string;
   absenceFrom: string;
   absenceTo: string;
   invalid: boolean;
 }) {
   return JSON.stringify([
-    input.tenant, input.domain, input.intent, input.project, input.document, input.resource,
+    input.tenant, input.domain, input.intent, input.project, input.document, input.documentId??'', input.documentVersionId??'', input.resource,
     input.absenceFrom, input.absenceTo, input.invalid,
   ]);
 }

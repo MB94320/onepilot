@@ -4,6 +4,7 @@ import {createRequire} from 'node:module';
 import {test} from 'node:test';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
+import * as jsxRuntime from 'react/jsx-runtime';
 import ts from 'typescript';
 import * as sourceContext from '../../src/lib/business/assistantPreparationContext.ts';
 import * as topics from '../../src/lib/business/assistantTopics.ts';
@@ -20,6 +21,7 @@ import {readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 const document='11111111-1111-4111-8111-111111111111';
 const version='22222222-2222-4222-8222-222222222222';
 const sibling='33333333-3333-4333-8333-333333333333';
+const otherDocument='55555555-5555-4555-8555-555555555555';
 const orgId='one-tenant';
 const tenantId='44444444-4444-4444-8444-444444444444';
 const documents=[{id:document,code:'Q-42',title:'Approved quote',status:'approved'}];
@@ -37,9 +39,12 @@ const container=({title,children,action}:React.PropsWithChildren<{title?:string;
  React.createElement('section',{'aria-label':title},children,action);
 const link=({href,children}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children);
 
-function renderPulse(href:string,language='EN',options:{allowed?:boolean;tenant?:string;catalogue?:Result;versions?:Result;fetch?:typeof fetch}={}){
+type QuestionInput={value:string;onChange:(event:{target:{value:string}})=>void};
+function renderPulse(href:string,language='EN',options:{allowed?:boolean;tenant?:string;catalogue?:Result;versions?:Result;fetch?:typeof fetch;draftState?:unknown[]}={}){
  const address=new URL(href,'https://test.invalid');
  const captured:Query[]=[];
+ let question:QuestionInput|undefined;
+ let stateIndex=0;
  const fallback=createRequire(import.meta.url);
  const deps:Record<string,unknown>={
   'next/link':{default:link},'next/navigation':{useSearchParams:()=>address.searchParams},
@@ -61,6 +66,16 @@ function renderPulse(href:string,language='EN',options:{allowed?:boolean;tenant?
   '@/lib/business/assistantDocumentSearch':search,'@/lib/business/documentVersionPulseNavigation':versionNavigation,
   '@/lib/p6-ui/formatters':numberFormats,
  };
+ const draftState=options.draftState;
+ if(draftState)deps.react={...React,useState:(initial:unknown)=>{
+  const index=stateIndex++;
+  if(!(index in draftState))draftState[index]=initial;
+  return [draftState[index],(value:unknown)=>{draftState[index]=value;}];
+ }};
+ deps['react/jsx-runtime']={...jsxRuntime,jsx:(type:Parameters<typeof jsxRuntime.jsx>[0],props:object,key?:string)=>{
+  if(type==='textarea')question=props as QuestionInput;
+  return jsxRuntime.jsx(type,props,key);
+ }};
  const load=(code:string)=>{
   const componentExports:Record<string,React.ComponentType<Record<string,unknown>>>={};
   new Function('require','exports','fetch',code)((id:string)=>deps[id]??(id.startsWith('@/')?{}:fallback(id)),componentExports,
@@ -70,7 +85,8 @@ function renderPulse(href:string,language='EN',options:{allowed?:boolean;tenant?
  const {P6DocumentVersionHistory}=load(historyCode);
  deps['@/components/p6/P6DocumentVersionHistory']={P6DocumentVersionHistory};
  const {P6AssistantPreparation}=load(pulseCode);
- return {captured,html:renderToStaticMarkup(React.createElement(P6AssistantPreparation,{orgId})),P6DocumentVersionHistory};
+ const html=renderToStaticMarkup(React.createElement(P6AssistantPreparation,{orgId}));
+ return {captured,html,P6DocumentVersionHistory,question};
 }
 
 test('the fresh document and version reads show distinct levels and return to the exact selected version',async()=>{
@@ -143,4 +159,35 @@ test('foreign tenant, unloaded catalogue and ambiguous selections cannot request
  assert.match(page,/documentVersionPulseHref\(orgId,pulseSourceQuery,String\(selected.id\),version.id\)/);
  assert.match(page,/documentPulseVersionContinuation\(pulseReturnHref,searchParams,String\(selected.id\),version.id\)/);
  assert.match(page,/\{contextReturn&&\(!versionAddressPresent\|\|!pulseReturn\)&&<Link/);
+});
+
+test('Pulse keeps a question draft attached to its exact GED record and version through navigation',()=>{
+ const first=versionNavigation.documentVersionPulseHref(orgId,'Q-42',document,version);
+ const anotherVersion=versionNavigation.documentVersionPulseHref(orgId,'Q-42',document,sibling);
+ const anotherDocument=versionNavigation.documentVersionPulseHref(orgId,'Q-42',otherDocument,version);
+ assert.ok(first&&anotherVersion&&anotherDocument);
+ const draft='Which change was approved on this specific version?';
+ const draftState:unknown[]=[];
+ const opened=renderPulse(first,'EN',{draftState});
+ assert.ok(opened.question);
+ assert.match(opened.html,/Your question remains a local draft and is never sent to an analysis engine/);
+ opened.question.onChange({target:{value:draft}});
+ assert.equal(renderPulse(first,'EN',{draftState}).question?.value,draft);
+ const versionChanged=renderPulse(anotherVersion,'EN',{draftState});
+ assert.ok(versionChanged.question);
+ assert.notEqual(versionChanged.question.value,draft);
+ assert.match(versionChanged.html,/>Version 3<\/span>/);
+ const newCatalogue=search.assistantDocumentSearch([...documents,{...documents[0],id:otherDocument}], 'Q-42',otherDocument);
+ const documentChanged=renderPulse(anotherDocument,'FR',{draftState,catalogue:complete(newCatalogue)});
+ assert.ok(documentChanged.question);
+ assert.notEqual(documentChanged.question.value,draft);
+ assert.match(documentChanged.html,/brouillon local et aucun moteur d’analyse ne la reçoit/);
+ assert.equal(renderPulse(first,'EN',{draftState}).question?.value,draft);
+ const reload=renderPulse(first,'EN',{draftState:[]});
+ assert.notEqual(reload.question?.value,draft);
+ assert.match(reload.html,/Confirmed source version|ged_version=/);
+ const denied=renderPulse(first,'EN',{draftState,allowed:false});
+ assert.equal(denied.question,undefined);
+ assert.doesNotMatch(denied.html,/Which change was approved|ged_version=/);
+ assert.equal(denied.captured.some(query=>query.queryKey[0]==='document-versions'),false);
 });

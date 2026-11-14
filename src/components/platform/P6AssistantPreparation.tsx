@@ -81,6 +81,7 @@ const preparationCopy = {
   documentQuery:'Document recherché',documentQueryPlaceholder:'Référence, titre ou propriétaire',invalidDocumentQuery:'La recherche documentaire doit contenir au plus 120 caractères sans caractère de contrôle.',
   searchCatalogue:'Rechercher dans le catalogue',searchDescription:'Lecture directe des métadonnées autorisées : référence, titre, propriétaire et statut.',searchingCatalogue:'Recherche dans le catalogue…',searchEmpty:'Aucune fiche accessible ne correspond à cette recherche.',searchResults:'Résultats documentaires',searchCount:(count:number)=>`${count} fiche(s) accessible(s) trouvée(s).`,documentOwner:'Propriétaire',unassigned:'Non renseigné',searchUnavailable:'La recherche dans le catalogue est indisponible.',
   workQuestion:'Question de travail',draftNotice:'Le brouillon reste dans cette page jusqu’à l’envoi pour analyse.',
+  readOnlyDraftNotice:'Cette vue consulte les sources autorisées. La question reste un brouillon local et aucun moteur d’analyse ne la reçoit.',
   accessibleSources:'Routes métier autorisées',noSource:'Aucune route source autorisée pour cette intention dans votre périmètre.',unusableSources:'Routes sources non utilisables par P6ONE Pulse pour cette intention :',
   moduleDenied:'module non autorisé',contextInvalid:'contexte à corriger',coverageLimit:'Cette couverture confirme les routes attendues autorisées et le contexte local. La disponibilité et la complétude sont vérifiées à la lecture. La lecture détaillée intervient dans les sections Sources ci-dessous.',incompleteGuard:'Aucune analyse ne sera présentée comme complète tant que ces routes restent indisponibles.',
   analyze:'Analyser le projet',analyzing:'Analyse du projet…',analysis:'Analyse Pulse',
@@ -116,6 +117,7 @@ const preparationCopy = {
   documentQuery:'Document search',documentQueryPlaceholder:'Reference, title or owner',invalidDocumentQuery:'Document search must contain no more than 120 characters and no control character.',
   searchCatalogue:'Search catalogue',searchDescription:'Direct read of authorized metadata: reference, title, owner and status.',searchingCatalogue:'Searching catalogue…',searchEmpty:'No accessible record matches this search.',searchResults:'Document results',searchCount:(count:number)=>`${count} accessible record(s) found.`,documentOwner:'Owner',unassigned:'Not provided',searchUnavailable:'Catalogue search is unavailable.',
   workQuestion:'Working question',draftNotice:'The draft stays on this page until you request analysis.',
+  readOnlyDraftNotice:'This view reads authorized sources. Your question remains a local draft and is never sent to an analysis engine.',
   accessibleSources:'Authorized business source routes',noSource:'No source route is authorized for this intent within your scope.',unusableSources:'Source routes P6ONE Pulse cannot use for this intent:',
   moduleDenied:'module not authorized',contextInvalid:'context must be corrected',coverageLimit:'This coverage confirms expected authorized routes and local context only. Availability and completeness are checked when reading. Source details are read in the sections below.',incompleteGuard:'No analysis will be presented as complete while these routes remain unavailable.',
   analyze:'Analyze project',analyzing:'Analyzing project…',analysis:'Pulse analysis',
@@ -243,6 +245,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const contextKey=pulseDraftContextKey({
     tenant:tenant?.id,domain:domain?.id,intent:intent?.id,project:assistantProjectReference(workspace.assistant_project)??'',
     document:documentQuery,resource,absenceFrom,absenceTo,invalid:ambiguousContext||invalidResource||invalidAbsencePeriod||invalidDocumentQuery,
+    documentId:intent?.read==='catalogue'?workspace.assistant_search_document:intent?.read==='review'?workspace.assistant_review_document:'',
+    documentVersionId:intent?.read==='catalogue'?workspace.assistant_search_version:'',
   });
   const seedProject=assistantProjectReference(workspace.assistant_project)??"";
   const [projectDraft,setProjectDraft]=useState<{key:string;value:string}|null>(null);
@@ -399,7 +403,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           <textarea className={goldenInputClassName+' mt-1 min-h-20 w-full'} value={question} maxLength={2000}
             onChange={event=>setQuestionDraft({key:contextKey,value:event.target.value})} aria-describedby="assistant-local-question"/>
         </label>
-        <p id="assistant-local-question" className="text-sm text-slate-600 dark:text-slate-300">{copy.draftNotice}</p>
+        <p id="assistant-local-question" className="text-sm text-slate-600 dark:text-slate-300">{intent.read==='project'?copy.draftNotice:copy.readOnlyDraftNotice}</p>
         <div aria-live="polite" className="text-sm">
           <p className="mb-2 text-slate-600 dark:text-slate-300">{copy.coverageLimit}</p>
           <p className="font-medium">{copy.accessibleSources}</p>
