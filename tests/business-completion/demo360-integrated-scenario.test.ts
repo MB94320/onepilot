@@ -12,7 +12,7 @@ import {deliverableReadDecision} from '../../src/lib/projects/deliverableReadDec
 import {resourceStaffingDemandCoverage,staffingAssignmentPeriodIssue} from '../../src/lib/hr/resourceStaffing.ts';
 import {financePeriodEconomics,financeReceivable} from '../../src/lib/business/financePeriods.ts';
 import {financeReceivableReconciliation} from '../../src/lib/finance/receivableReconciliation.ts';
-import {executiveDocumentReviewSourceSignal,executiveMilestoneHref,executiveMilestoneSourceSignal,executiveObjectives} from '../../src/lib/pilotage/executiveSignals.ts';
+import {executiveDocumentReviewSourceSignal,executiveMilestoneHref,executiveMilestoneWithEvidence,executiveObjectives} from '../../src/lib/pilotage/executiveSignals.ts';
 import {documentReviewProjection} from '../../src/lib/business/documentReferences.ts';
 import {executiveDashboard,executiveReceivableSourceHref} from '../../src/lib/pilotage/executiveDashboard.ts';
 import {assistantDocumentPage,assistantDocumentSearch} from '../../src/lib/business/assistantDocumentSearch.ts';
@@ -254,9 +254,9 @@ test('the project and GED executive signals reopen the authorized chain from the
  for(const [index,scenario] of demo360Scenarios.entries()){
   const other=demo360Scenarios[(index+1)%demo360Scenarios.length];
   const milestone={...scenario.milestone,name:scenario.milestone.code,status:'planned',forecast_date:null,actual_date:null};
-  const overdue=executiveMilestoneSourceSignal({state:'complete',rows:[milestone]},'2026-12-01');
-  const evidence='evidence' in overdue ? overdue.evidence : null;
-  assert.ok(evidence);
+  const overdue=executiveMilestoneWithEvidence([milestone],'2026-12-01');
+  const evidence=overdue.evidence;
+  assert.equal(evidence.confirmedCount,1);
   assert.equal(overdue.value,1);
   const link=new URL(executiveMilestoneHref(scenario.slug,evidence.milestones[0])!,'https://p6one.invalid');
   assert.equal(link.pathname,'/'+scenario.slug+'/projects/'+scenario.project.id);
