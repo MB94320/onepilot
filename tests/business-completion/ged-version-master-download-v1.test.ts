@@ -11,6 +11,7 @@ test('a confirmed version exposes only the governed current-master download',()=
  assert.match(page,/renderVerifiedSelection=\{version=>\{/);
  assert.match(page,/const pulseHref=canOpenVersionInPulse&&pulseSourceQuery\?/);
  assert.match(page,/renderMasterDownloadActions\(versionRecoveryCopy\.downloadMaster,version\.id\)/);
+ assert.match(page,/<VerifiedVersionMasterActions scope=\{selectedScope\} onLeave=\{abortMasterDownload\}>\{versionMaster\}<\/VerifiedVersionMasterActions>/);
  assert.match(page,/return pulseAction\|\|qualityCandidateAction\|\|masterAction\?<div[^>]*>\{pulseAction\}\{qualityCandidateAction\}\{masterAction\}<\/div>:null/);
  assert.match(page,/const verifiedVersionContext=!versionAddressPresent\|\|Boolean\(verifiedVersionId&&requestedVersion\.id===verifiedVersionId\)/);
  assert.match(page,/download-reference\?documentId='\+encodeURIComponent\(documentId\)/);

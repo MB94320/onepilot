@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useCallback, useEffect, useRef, useState } from "react";
+import { use, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Bot, CheckCircle2, Download, FileText, FolderKanban, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -131,6 +131,11 @@ const masterDownloadCopy = {
   EN:{label:'Download the master file',openExternal:'Open the master file in a new tab',auth:'Sign in again to download the master file.',denied:'Download is no longer authorized in this scope.',storageDenied:'You cannot access the master file for this record.',missing:'No accessible master file for this record.',failed:'The master file is temporarily unavailable.',popup:'Allow a new tab to open and try again.',authorityUnavailable:'Permission unavailable',started:'Download started',bytes:'B'},
 } as const;
 type MasterDownloadError = 'auth'|'denied'|'storageDenied'|'missing'|'failed'|'popup';
+
+function VerifiedVersionMasterActions({scope,onLeave,children}:{scope:string;onLeave:(scope:string)=>void;children:ReactNode}){
+ useLayoutEffect(()=>()=>onLeave(scope),[scope,onLeave]);
+ return children;
+}
 
 const reviewRecordCopy={
  FR:{
@@ -297,9 +302,11 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const masterExportReady=exportAuthority.isSuccess&&!exportAuthority.isFetching&&!exportAuthority.isPlaceholderData&&exportAuthority.data===true;
   const downloading=Boolean(selectedScope&&downloadingScope===selectedScope);
   const downloadError=downloadFeedback&&downloadFeedback.scope===selectedScope?downloadFeedback.error:null;
-  useEffect(()=>()=>{
-   if(downloadRequest.current?.scope===selectedScope)downloadRequest.current?.controller.abort();
-  },[selectedScope,masterExportReady]);
+  const abortMasterDownload=useCallback((scope:string|null)=>{
+   const request=downloadRequest.current;
+   if(request?.scope===scope)request.controller.abort();
+  },[]);
+  useLayoutEffect(()=>()=>{abortMasterDownload(selectedScope);},[selectedScope,masterExportReady,abortMasterDownload]);
   function resetMasterDownload(){
    downloadRequest.current?.controller.abort();
    downloadRequest.current=null;
@@ -696,7 +703,8 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    const pulseAction=pulseHref?<Link className={goldenSecondaryButtonClassName} href={pulseHref} prefetch={false}><Bot aria-hidden size={16}/>{continuation?versionCopy.resume:versionCopy.open}</Link>:null;
    const qualityCandidateHref=canCandidateQualityEvidence?documentQualityEvidenceCandidateHref(orgId,String(selected.id),version.id):null;
    const qualityCandidateAction=qualityCandidateHref?<Link className={goldenSecondaryButtonClassName} href={qualityCandidateHref} prefetch={false}><ShieldCheck aria-hidden size={16}/>{language==='EN'?'Review this version as Quality evidence':'Examiner cette version comme preuve Qualité'}</Link>:null;
-   const masterAction=renderMasterDownloadActions(versionRecoveryCopy.downloadMaster,version.id);
+   const versionMaster=renderMasterDownloadActions(versionRecoveryCopy.downloadMaster,version.id);
+   const masterAction=versionMaster&&selectedScope?<VerifiedVersionMasterActions scope={selectedScope} onLeave={abortMasterDownload}>{versionMaster}</VerifiedVersionMasterActions>:null;
    return pulseAction||qualityCandidateAction||masterAction?<div className="flex flex-wrap items-start gap-2">{pulseAction}{qualityCandidateAction}{masterAction}</div>:null;
  }} verifiedSelectionNotice={<P6CoverageNotice title={versionRecoveryCopy.selected} action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.history}</P6Button>}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>
  {versionAddressPresent?<P6CoverageNotice title={versionRecoveryCopy.masterTitle}

@@ -46,7 +46,7 @@ test('selecting a version does not misrepresent the current master download as t
  assert.match(source,/Download the master file/);
  assert.match(source,/masterExportReady=exportAuthority\.isSuccess&&!exportAuthority\.isFetching&&!exportAuthority\.isPlaceholderData&&exportAuthority\.data===true/);
  assert.match(source,/!masterExportReady\|\|downloading/);
- assert.match(source,/\},\[selectedScope,masterExportReady\]\)/);
+ assert.match(source,/useLayoutEffect\(\(\)=>\(\)=>\{abortMasterDownload\(selectedScope\);\},\[selectedScope,masterExportReady,abortMasterDownload\]\)/);
  assert.match(source,/const storageDenied=denial\?\.code==='DOCUMENT_MASTER_STORAGE_DENIED'/);
  assert.match(source,/response\.status===401\|\|\(response\.status===403&&!storageDenied\)\)queryClient\.setQueryData\(authorityKey,false\)/);
  assert.match(source,/response\.status===401\?'auth':response\.status===403\?\(storageDenied\?'storageDenied':'denied'\):response\.status===404\?'missing':'failed'/);
@@ -151,8 +151,11 @@ function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true,
   queryClient:{setQueryData:(key:unknown,value:unknown)=>permissions.push({key,value})},authorityKey,
  };
  const run=new Function(...Object.keys(ports),`${javascript}\nreturn downloadMaster;`)(...Object.values(ports)) as (id:string,openExternal?:boolean,verifiedVersionId?:string)=>Promise<void>;
+ const abortSource=source.slice(source.indexOf('  const abortMasterDownload='),source.indexOf('  useLayoutEffect(()=>()=>{abortMasterDownload'));
+ const abortCode=ts.transpileModule(abortSource,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const abortMasterDownload=new Function('useCallback','downloadRequest',`${abortCode}\n return abortMasterDownload;`)((value:unknown)=>value,ports.downloadRequest) as (scope:string|null)=>void;
  return {run,scope,scopes,requests,navigations,feedback,permissions,popup,receipts,savedFiles,objectUrls,revoked,opened:()=>opened,
-  changeScope:()=>{(ports.downloadRequest.current as {controller:AbortController}|null)?.controller.abort();},
+  changeScope:()=>abortMasterDownload(scope),abortMasterDownload,
  };
 }
 
@@ -242,4 +245,34 @@ test('zero-byte or interrupted private transfers produce neither a download nor 
  await pending;
  assert.deepEqual(interrupted.savedFiles,[]);
  assert.deepEqual(interrupted.receipts,[null]);
+});
+
+test('loss of a verified version aborts a delayed current-master transfer while the fiche remains selected',async()=>{
+ const boundarySource=source.slice(source.indexOf('function VerifiedVersionMasterActions('),source.indexOf('const reviewRecordCopy='));
+ const boundaryCode=ts.transpileModule(boundarySource,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const headers={'content-type':'application/octet-stream','content-disposition':'attachment; filename="qa-master.pdf"'};
+ let release!:ReadableStreamDefaultController<Uint8Array>;
+ const response=new Response(new ReadableStream<Uint8Array>({start(controller){release=controller;}}),{headers});
+ const transfer=downloadHarness([response,new Response(Uint8Array.of(2),{headers})],true,true,'version-a');
+ let cleanup:(()=>void)|undefined;
+ const action=new Function('useLayoutEffect',`${boundaryCode}\nreturn VerifiedVersionMasterActions;`)((effect:()=>()=>void)=>{cleanup=effect();}) as
+  (props:{scope:string;onLeave:(scope:string)=>void;children:string})=>string;
+ assert.equal(action({scope:transfer.scope,onLeave:transfer.abortMasterDownload,children:'Download the current master'}),'Download the current master');
+ const pending=transfer.run('record-a',false,'version-a');
+ await Promise.resolve();
+ const signal=transfer.requests[0].init.signal;
+ assert.ok(signal);
+ transfer.abortMasterDownload('different scope');
+ assert.equal(signal.aborted,false);
+ assert.ok(cleanup);
+ cleanup();
+ assert.equal(signal.aborted,true);
+ release.enqueue(Uint8Array.of(1));
+ release.close();
+ await pending;
+ assert.deepEqual(transfer.savedFiles,[]);
+ assert.deepEqual(transfer.receipts,[null]);
+ action({scope:transfer.scope,onLeave:transfer.abortMasterDownload,children:'Download the current master'});
+ await transfer.run('record-a',false,'version-a');
+ assert.deepEqual(transfer.savedFiles,[{name:'qa-master.pdf',href:'blob:master'}]);
 });
