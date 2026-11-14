@@ -35,7 +35,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
-import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref,readProjectPlanningMilestone,projectMilestoneDeliverables,projectMilestoneDeliverableHref,readProjectDeliverableSelection,resolveProjectDeliverable,projectDeliverableQualityHref} from '@/lib/projects/projectDetailNavigation';
+import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref,readProjectPlanningMilestone,projectMilestoneDeliverables,projectMilestoneDeliverableHref,readProjectDeliverableSelection,resolveProjectDeliverable,projectDeliverableQualityHref,projectResourceProjectionHref} from '@/lib/projects/projectDetailNavigation';
 import {ProjectMilestoneCreateForm} from './ProjectMilestoneCreateForm';
 import {timelineStatus} from './ProjectTimelineBoard';
 import {ProjectTimelineMilestoneDrawer} from './ProjectTimelineMilestoneDrawer';
@@ -1030,6 +1030,7 @@ export default function ProjectDetailPage({
   const data = query.data;
   const project = data.project;
   const portfolioHref=projectPortfolioHref(orgId,id,searchParams);
+  const resourceProjectionHref=projectResourceProjectionHref(orgId,id,tab,searchParams);
   const openQualityRecord=(table:QualityRecordTable,row:AnyRow)=>replaceContext({view:'quality',qualityTable:table,qualityRecord:String(row.id),qualityAction:'',projectDeliverable:''});
   const closeQualityRecord=()=>replaceContext(clearProjectQualitySelection);
   const setQualityAction=(qualityAction:string)=>replaceContext({qualityAction});
@@ -1090,13 +1091,14 @@ export default function ProjectDetailPage({
   const planningMilestoneRequested=tab==='planning'&&milestoneSelection.requested;
   const planningTaskRequested=(tab==='planning'||tab==='architecture')&&Boolean(context.planningTask)&&!planningMilestoneRequested;
   const planningTaskId=projectPlanningTaskId(context.planningTask);
-  const planningTask=planningTaskRequested&&planningTaskId?scopedTasks.find((task:AnyRow)=>projectPlanningTaskId(task.id)===planningTaskId):null;
+  const taskInProject=(task:AnyRow)=>task.organization_id===data.organization.id&&task.project_id===project.id;
+  const planningTask=planningTaskRequested&&planningTaskId?scopedTasks.find((task:AnyRow)=>taskInProject(task)&&projectPlanningTaskId(task.id)===planningTaskId):null;
   const planningDeliverables=planningTask&&canReadPlanningDeliverables?projectPlanningDeliverables(data.organization.id,id,planningTask.id,data.deliverables):[];
   const planningDependencies=planningTask&&data.dependenciesAvailable?projectTaskDependencies(data.organization.id,id,planningTask.id,scopedTasks,data.dependencies,readProjectDependencyFrom(searchParams)):null;
   const closePlanningTask=()=>replaceContext(projectTaskDependencySelection(''));
   const openTask=(task:AnyRow,view:'planning'|'architecture')=>{
     const planningTask=projectPlanningTaskId(task.id);
-    if(planningTask)replaceContext({view,...projectTaskDependencySelection(planningTask),planningMilestone:''});
+    if(planningTask&&taskInProject(task))replaceContext({view,...projectTaskDependencySelection(planningTask),planningMilestone:''});
   };
   const openPlanningTask=(task:AnyRow)=>openTask(task,'planning');
   const scopedActions = data.actions.filter(matchesScope);
@@ -1715,7 +1717,6 @@ export default function ProjectDetailPage({
               [portfolioHref, "Portefeuille", BriefcaseBusiness],
               [`/${encodeURIComponent(orgId)}/pilotage/acces-partage?project=${encodeURIComponent(id)}`, "Gérer les accès", ShieldAlert],
               [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/planning`, "Planning", CalendarDays],
-              [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/ressources`, "Ressources du projet", Users],
               [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/reports`, "Rapports", BarChart3],
               [`/${encodeURIComponent(orgId)}/qualite/actions?projectId=${encodeURIComponent(id)}`, "Actions", ListChecks],
               [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/risks`, "Risques", AlertTriangle],
@@ -1724,6 +1725,9 @@ export default function ProjectDetailPage({
               [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/quality`, "Audit", ClipboardCheck],
               [`/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(id)}/objectives`, "Objectifs", Target],
             ].map(([href, label, Icon]) => { const ShortcutIcon = Icon as LucideIcon; return <button key={String(label)} type="button" onClick={() => router.push(String(href))} className={goldenSecondaryButtonClassName}><ShortcutIcon className="h-4 w-4" />{String(label)}</button>; })}
+            {resourceProjectionHref&&<Link className={goldenSecondaryButtonClassName} href={resourceProjectionHref} prefetch={false}>
+              <Users className="h-4 w-4" aria-hidden />{english?'Project resources':'Ressources du projet'}
+            </Link>}
             {projectDocumentsHref && <Link className={goldenSecondaryButtonClassName} href={projectDocumentsHref}>
               <Files className="h-4 w-4" aria-hidden />
               Bibliothèque documentaire Projet
@@ -1974,6 +1978,7 @@ export default function ProjectDetailPage({
               ]} actions={row=><P6Button onClick={()=>openPlanningMilestone(row)}>{english?'Open milestone':'Ouvrir le jalon'}</P6Button>}/>
           </P6SectionCard>
           <ProjectGanttBoard
+            projectScope={{organizationId:data.organization.id,projectId:project.id,label:[project.code,project.name].filter(Boolean).join(' · ')}}
             tasks={scopedTasks}
             authorizedTasks={data.tasks}
             dependencies={data.dependenciesAvailable?data.dependencies:null}

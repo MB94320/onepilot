@@ -36,6 +36,7 @@ export type ProjectGanttBoardProps = {
   tasks: AnyRow[];
   authorizedTasks: AnyRow[];
   dependencies: AnyRow[]|null;
+  projectScope?: Readonly<{organizationId:string;projectId:string;label:string}>;
   onRetryDependencies:()=>void;
   canExport: boolean;
   employeeMap?: Map<string, AnyRow | string> | Record<string, AnyRow | string>;
@@ -271,9 +272,10 @@ function Control({
 }
 
 export default function ProjectGanttBoard({
-  tasks,
-  authorizedTasks,
-  dependencies,
+  tasks: visibleTasks,
+  authorizedTasks: readableTasks,
+  dependencies: readableDependencies,
+  projectScope,
   onRetryDependencies,
   canExport,
   employeeMap,
@@ -285,6 +287,14 @@ export default function ProjectGanttBoard({
   const [context,updateContext]=useWorkspaceQuery({ganttScale:'week',ganttView:'tasks',ganttDetails:'yes',ganttCritical:'no'});
   const openTask=onViewTask??onEditTask;
   const english = useP6SelectorLanguage() === "EN";
+  const fixedScope=Boolean(projectScope);
+  const scopeTenant=projectScope?.organizationId;
+  const scopeProject=projectScope?.projectId;
+  const {tasks,authorizedTasks,dependencies}=useMemo(()=>{
+    if(!fixedScope)return {tasks:visibleTasks,authorizedTasks:readableTasks,dependencies:readableDependencies};
+    const inScope=(row:AnyRow)=>Boolean(scopeTenant&&scopeProject)&&row.organization_id===scopeTenant&&row.project_id===scopeProject;
+    return {tasks:visibleTasks.filter(inScope),authorizedTasks:readableTasks.filter(inScope),dependencies:readableDependencies?.filter(inScope)??null};
+  },[visibleTasks,readableTasks,readableDependencies,fixedScope,scopeTenant,scopeProject]);
   const scale:Scale=(['day','week','month','quarter','year'] as const).find(value=>value===context.ganttScale)??'week';
   const view:View=context.ganttView==='projects'?'projects':'tasks';
   const details=context.ganttDetails!=='no',criticalMode=context.ganttCritical==='yes';
@@ -436,9 +446,9 @@ export default function ProjectGanttBoard({
       .filter(Boolean)
       .join(", ") || "—";
   const projectCount=groupProjectPlanningRows(tasks).size;
-  const projectLabel=projectCount===1
+  const projectLabel=projectScope?.label||(projectScope?projectScope.projectId:projectCount===1
     ? text(tasks[0].project_code||tasks[0].project_name||tasks[0].project_id)||(english?"Project":"Projet")
-    : english?"All projects":"Tous les projets";
+    : english?"All projects":"Tous les projets");
   const exportRows:GanttExportRow[]=items.map(item=>({
     project:item.project,code:item.code,name:item.name,
     start:item.start.toISOString().slice(0,10),end:item.end.toISOString().slice(0,10),
@@ -493,6 +503,8 @@ export default function ProjectGanttBoard({
     <section
       ref={sectionRef}
       data-project-planning
+      data-visual-kind="gantt"
+      data-project-scope={scopeProject}
       className={`${goldenPanelClassName} fullscreen:overflow-auto`}
     >
       {dependencies===null&&<div role="status" className="flex flex-wrap items-center gap-3 border-b border-amber-300 px-4 py-3 text-sm dark:border-amber-800">
@@ -505,13 +517,15 @@ export default function ProjectGanttBoard({
             <div className="flex items-center gap-2">
               <CalendarDays className="h-4 w-4 text-indigo-600" />
               <h3 className={goldenSectionTitleClassName + " "}>
-                Planification détaillée · {projectLabel}
+                {english?'Detailed schedule':'Planification détaillée'} · {projectLabel}
               </h3>
             </div>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">
               {view==='projects'
                 ?(english?'Figures reflect visible activities in the current scope. WBS summaries are excluded.':'Les agrégats portent sur les activités visibles du périmètre courant. Les lots récapitulatifs WBS sont exclus.')
-                :(english?'Projects, tasks, resources, dependencies, progress, milestones, risks and critical path.':'Projets, tâches, ressources, dépendances, avancement, jalons, risques et chemin critique.')}
+                :projectScope
+                  ?(english?'Tasks, resources, dependencies, progress and critical path for this project.':'Tâches, ressources, dépendances, avancement et chemin critique de ce projet.')
+                  :(english?'Projects, tasks, resources, dependencies, progress, milestones, risks and critical path.':'Projets, tâches, ressources, dépendances, avancement, jalons, risques et chemin critique.')}
             </p>
             {filteredNetwork&&<p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{english?'Criticality, float and network duration use the authorized project network before display filters. Some activities are hidden.':'La criticité, la marge et la durée du réseau sont calculées sur le réseau projet autorisé avant les filtres d’affichage. Certaines activités sont masquées.'}</p>}
           </div>
@@ -535,7 +549,7 @@ export default function ProjectGanttBoard({
             active={!criticalMode}
             onClick={() => setCriticalMode(false)}
           >
-            Planning
+            {english?'Schedule':'Planning'}
           </Control>
           <Control
             active={criticalMode}
@@ -544,7 +558,7 @@ export default function ProjectGanttBoard({
               setCriticalMode(true);
             }}
           >
-            Planning avec chemin critique
+            {english?'Schedule with critical path':'Planning avec chemin critique'}
           </Control>
           <Control
             active={view === "projects"}
@@ -554,18 +568,18 @@ export default function ProjectGanttBoard({
             }}
           >
             <FolderKanban className="h-3.5 w-3.5" />
-            Projets
+            {projectScope?(english?'Project summary':'Synthèse du projet'):(english?'Projects':'Projets')}
           </Control>
           <Control active={view === "tasks"} onClick={() => setView("tasks")}>
             <ListChecks className="h-3.5 w-3.5" />
-            Tâches
+            {english?'Tasks':'Tâches'}
           </Control>
           <Control
             active={details}
             onClick={() => setDetails((value) => !value)}
           >
             <Columns3 className="h-3.5 w-3.5" />
-            {details ? "Masquer les colonnes" : "Afficher les colonnes"}
+            {details?(english?'Hide columns':'Masquer les colonnes'):(english?'Show columns':'Afficher les colonnes')}
           </Control>
           <span className="h-5 w-px bg-slate-200" />
           {(["day", "week", "month", "quarter", "year"] as Scale[]).map(
@@ -575,15 +589,7 @@ export default function ProjectGanttBoard({
                 active={scale === value}
                 onClick={() => setScale(value)}
               >
-                {value === "day"
-                  ? "Jours"
-                  : value === "week"
-                    ? "Semaines"
-                    : value === "month"
-                      ? "Mois"
-                      : value === "quarter"
-                        ? "Trimestres"
-                        : "Années"}
+                {{day:english?'Days':'Jours',week:english?'Weeks':'Semaines',month:english?'Months':'Mois',quarter:english?'Quarters':'Trimestres',year:english?'Years':'Années'}[value]}
               </Control>
             ),
           )}
@@ -593,6 +599,7 @@ export default function ProjectGanttBoard({
               scroller.current?.scrollBy({ left: -600, behavior: "smooth" })
             }
             variant="icon"
+            aria-label={english?'Scroll the schedule left':'Défiler le planning vers la gauche'}
           >
             <ChevronLeft className="h-4 w-4" />
           </P6Button>
@@ -609,7 +616,7 @@ export default function ProjectGanttBoard({
             }
             variant="secondary"
           >
-            Aujourd’hui
+            {english?'Today':'Aujourd’hui'}
           </P6Button>
           <P6Button
             type="button"
@@ -617,6 +624,7 @@ export default function ProjectGanttBoard({
               scroller.current?.scrollBy({ left: 600, behavior: "smooth" })
             }
             variant="icon"
+            aria-label={english?'Scroll the schedule right':'Défiler le planning vers la droite'}
           >
             <ChevronRight className="h-4 w-4" />
           </P6Button>
@@ -905,7 +913,7 @@ export default function ProjectGanttBoard({
                 }}
               >
                 <b className="absolute left-1 top-1 rounded bg-rose-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-rose-700">
-                  Aujourd’hui
+                  {english?'Today':'Aujourd’hui'}
                 </b>
               </span>
             )}

@@ -1,8 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readProjectDetailContext,readProjectPlanningMilestone,projectDetailQuery,projectDetailViewUpdate,projectDetailViews,projectPlanningTaskId} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {readProjectDetailContext,readProjectPlanningMilestone,projectDetailQuery,projectDetailViewUpdate,projectDetailViews,projectPlanningTaskId,projectResourceProjectionHref,projectResourceProjectionReturnHref} from '../../src/lib/projects/projectDetailNavigation.ts';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
+import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 test('all Project 360 views restore their context from the URL without a Home fallback',()=>{
  for(const view of projectDetailViews){const query=new URLSearchParams({view,q:'QA',scopeStatus:'open',scopeFrom:'2026-10-01',scopeTo:'2026-10-31',skillChapter:'engineering',skillResource:'resource-id'});const current=readProjectDetailContext(query,'team');assert.equal(current.view,view);assert.equal(current.search,'QA');assert.equal(current.status,'open');assert.equal(current.from,'2026-10-01');assert.equal(current.to,'2026-10-31');assert.equal(current.skillChapter,'engineering');assert.equal(current.skillResource,'resource-id');}
  assert.equal(readProjectDetailContext(new URLSearchParams('view=unknown'),'quality').view,'quality');
@@ -13,6 +14,48 @@ test('changing a view or resetting filters preserves the project route and unrel
  assert.equal(next.get('q'),'QA');assert.equal(next.get('scopeStatus'),'open');assert.equal(next.get('requirementId'),'existing');
  const reset=new URLSearchParams(projectDetailQuery(next,{q:'',scopeStatus:''}));assert.equal(reset.get('q'),null);assert.equal(reset.get('view'),'quality');assert.equal(reset.get('skillLevel'),'3');
  const page=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');assert.match(page,/readProjectDetailContext\(searchParams,initialTab\)/);assert.doesNotMatch(page,/\[tab, setTab\] = useState/);assert.match(page,/window\.history\.replaceState/);
+});
+
+test('Planning returns from the exact project resource projection after F5 and a sub-view change',()=>{
+ const project='30000000-0000-4000-8000-000000000001';
+ const org='asteria-industries';
+ const initial=new URLSearchParams('q=review&scopeStatus=open&scopeFrom=2026-11-01&scopeTo=2026-11-30&ganttScale=month&ganttView=projects&ganttDetails=no&ganttCritical=yes&planningTask=ignored');
+ const entry=projectResourceProjectionHref(org,project,'planning',initial);
+ assert.ok(entry);
+ const url=new URL(entry,'http://local-test');
+ assert.equal(url.pathname,'/'+org+'/projects/'+project+'/ressources');
+ assert.equal(url.searchParams.get('returnView'),'planning');
+ assert.equal(url.searchParams.get('planningTask'),null);
+ url.search=mergeWorkspaceQuery(url.searchParams,{resource_projection:'capacity',resource_skill:''},{resource_projection:'skills',resource_skill:'local-skill'});
+ const reloaded=new URL(url.toString());
+ const destination=projectResourceProjectionReturnHref(org,project,reloaded.searchParams);
+ assert.ok(destination);
+ const returned=new URL(destination,'http://local-test');
+ assert.equal(returned.pathname,'/'+org+'/projects/'+project);
+ const context=readProjectDetailContext(returned.searchParams);
+ assert.equal(context.view,'planning');
+ for(const key of ['q','scopeStatus','scopeFrom','scopeTo','ganttScale','ganttView','ganttDetails','ganttCritical']){
+  assert.equal(returned.searchParams.get(key),initial.get(key),key);
+ }
+ for(const key of ['resource_projection','resource_skill','returnView','planningTask']){
+  assert.equal(returned.searchParams.get(key),null,key);
+ }
+ const detail=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
+ const resource=readFileSync('src/components/projects/ProjectResourceProjectionPage.tsx','utf8');
+ assert.match(detail,/projectResourceProjectionHref\(orgId,id,tab,searchParams\)/);
+ assert.match(detail,/<Link[^>]+href=\{resourceProjectionHref\}/);
+ assert.match(resource,/projectResourceProjectionReturnHref\(organizationId,projectId,useSearchParams\(\)\)/);
+ assert.match(resource,/<Link[^>]+href=\{returnHref\}/);
+});
+
+test('resource return ignores foreign ids, arbitrary URLs and ambiguous filter values',()=>{
+ const project='30000000-0000-4000-8000-000000000001';
+ const org='asteria-industries';
+ const foreign=new URLSearchParams('returnView=planning&projectId=nexa&organizationId=orion&returnHref=https%3A%2F%2Fexample.test&planningTask=outside&ganttScale=day&ganttScale=week&q=retained');
+ assert.equal(projectResourceProjectionReturnHref(org,project,foreign),'/'+org+'/projects/'+project+'?q=retained&view=planning');
+ const ambiguous=new URLSearchParams('returnView=planning&returnView=quality&ganttView=projects&q=discarded');
+ assert.equal(projectResourceProjectionReturnHref(org,project,ambiguous),'/'+org+'/projects/'+project+'?view=team');
+ assert.equal(projectResourceProjectionReturnHref(org,'../../../outside',foreign),null);
 });
 
 test('Project 360 assigns the active workflow and existing editors to Golden shell slots', () => {
@@ -76,7 +119,9 @@ test('Project 360 opens a scoped Gantt task in READ and restores planning on clo
  assert.equal(projectDetailQuery(selected,{planningTask:''}),start.toString());
  const detail=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
  const gantt=readFileSync('src/components/projects/ProjectGanttBoard.tsx','utf8');
- assert.match(detail,/scopedTasks\.find\(\(task:AnyRow\)=>projectPlanningTaskId\(task.id\)===planningTaskId\)/);
+ assert.match(detail,/const taskInProject=\(task:AnyRow\)=>task\.organization_id===data\.organization\.id&&task\.project_id===project\.id/);
+ assert.match(detail,/scopedTasks\.find\(\(task:AnyRow\)=>taskInProject\(task\)&&projectPlanningTaskId\(task.id\)===planningTaskId\)/);
+ assert.match(detail,/if\(planningTask&&taskInProject\(task\)\)replaceContext/);
  assert.match(detail,/onViewTask=\{openPlanningTask\}\s+onEditTask=\{canEditTask \? setTaskEditing : undefined\}/);
  assert.match(detail,/actions=\{planningTask&&canManage&&<>\{canEditTask&&<P6Button/);
  assert.match(detail,/canEditTask=canManage&&data\.dependenciesAvailable/);

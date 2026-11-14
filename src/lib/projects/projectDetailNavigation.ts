@@ -33,6 +33,24 @@ function projectPlanningReturnQuery(search:SearchContext,view?:ProjectTaskView){
  return query;
 }
 
+export function projectResourceProjectionHref(orgId:string,projectId:string,view:ProjectDetailView,search:SearchContext){
+ const project=projectPlanningTaskId(projectId);
+ if(!orgId||!project)return null;
+ const scope=projectPlanningReturnQuery(search,view==='planning'||view==='architecture'?view:undefined);
+ scope.set('returnView',view);
+ return `/${encodeURIComponent(orgId)}/projects/${project}/ressources?${scope}`;
+}
+
+export function projectResourceProjectionReturnHref(orgId:string,projectId:string,search:SearchContext){
+ const project=projectPlanningTaskId(projectId);
+ if(!orgId||!project)return null;
+ const origin=singleTaskSourceValue(search,'returnView');
+ const view=projectDetailViews.find(candidate=>candidate===origin);
+ const scope=view?projectPlanningReturnQuery(search,view==='planning'||view==='architecture'?view:undefined):new URLSearchParams();
+ scope.set('view',view??'team');
+ return `/${encodeURIComponent(orgId)}/projects/${project}?${scope}`;
+}
+
 /** Only live deliverables linked by their canonical task FK, in the same tenant and project. */
 export function projectPlanningDeliverables<T extends ProjectPlanningDeliverable>(organizationId:string,projectId:string,task:unknown,deliverables:readonly T[]){
  const project=projectPlanningTaskId(projectId),taskId=projectPlanningTaskId(task);
