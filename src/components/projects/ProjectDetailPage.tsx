@@ -35,7 +35,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
-import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref} from '@/lib/projects/projectDetailNavigation';
+import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref,readProjectPlanningMilestone,projectMilestoneDeliverables,projectMilestoneDeliverableHref} from '@/lib/projects/projectDetailNavigation';
+import {ProjectTimelineMilestoneDrawer} from './ProjectTimelineMilestoneDrawer';
 import {projectRiskMatchesMatrixCell,type ProjectRiskMatrixCell} from '@/lib/projects/projectRiskMatrixSelection';
 import {projectPortfolioHref} from '@/lib/projects/projectPortfolioNavigation';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
@@ -444,7 +445,7 @@ export function ProjectTable({
   suppressExtraction = false,
 }: {
   suppressExtraction?: boolean;
-  onView?: (row: AnyRow) => void;
+  onView?: (row: AnyRow) => void | false;
   onEdit?: (row: AnyRow) => void;
   onArchive?: (row: AnyRow) => void;
   onRestore?: (row: AnyRow) => void;
@@ -457,6 +458,7 @@ export function ProjectTable({
 }) {
   const { canExport } = useContext(ProjectCapabilityContext);
   const [selected, setSelected] = useState<AnyRow | null>(null);
+  const viewRow = (row:AnyRow) => { if(!onView||onView(row)===false)setSelected(row); };
   const [columnFilters, setColumnFilters] = useState<Record<number, string[]>>(
     {},
   );
@@ -532,9 +534,9 @@ export function ProjectTable({
         exportConfig={{ fileName: `onepilot_${title || "detail_projet"}`, sheetName: title || "Détail projet" }}
         filtersActive={hasColumnFilters}
         onResetFilters={() => setColumnFilters({})}
-        onSelect={row => onView ? onView(row) : setSelected(row)}
-        selectedId={onView ? undefined : selected?.id}
-        actions={(row) => <ActionMenu label={title || "Détail"} onView={() => onView ? onView(row) : setSelected(row)} archived={Boolean(row.archived_at)} onEdit={onEdit ? () => onEdit(row) : undefined} onArchive={onArchive ? () => onArchive(row) : undefined} onReactivate={onRestore ? () => onRestore(row) : undefined} />}
+        onSelect={viewRow}
+        selectedId={selected?.id}
+        actions={(row) => <ActionMenu label={title || "Détail"} onView={() => viewRow(row)} archived={Boolean(row.archived_at)} onEdit={onEdit ? () => onEdit(row) : undefined} onArchive={onArchive ? () => onArchive(row) : undefined} onReactivate={onRestore ? () => onRestore(row) : undefined} />}
       />
       {selected && (
         <GoldenDrawer
@@ -1049,18 +1051,28 @@ export default function ProjectDetailPage({
   };
   const scopedTasks = data.tasks.filter(matchesScope);
   const taskView=tab==='architecture'?'architecture':'planning';
-  const planningTaskRequested=(tab==='planning'||tab==='architecture')&&Boolean(context.planningTask);
+  const milestoneSelection=readProjectPlanningMilestone(searchParams);
+  const planningMilestoneRequested=tab==='planning'&&milestoneSelection.requested;
+  const planningTaskRequested=(tab==='planning'||tab==='architecture')&&Boolean(context.planningTask)&&!planningMilestoneRequested;
   const planningTaskId=projectPlanningTaskId(context.planningTask);
   const planningTask=planningTaskRequested&&planningTaskId?scopedTasks.find((task:AnyRow)=>projectPlanningTaskId(task.id)===planningTaskId):null;
   const planningDeliverables=planningTask&&canReadPlanningDeliverables?projectPlanningDeliverables(data.organization.id,id,planningTask.id,data.deliverables):[];
   const closePlanningTask=()=>replaceContext({planningTask:''});
   const openTask=(task:AnyRow,view:'planning'|'architecture')=>{
     const planningTask=projectPlanningTaskId(task.id);
-    if(planningTask)replaceContext({view,planningTask});
+    if(planningTask)replaceContext({view,planningTask,planningMilestone:''});
   };
   const openPlanningTask=(task:AnyRow)=>openTask(task,'planning');
   const scopedActions = data.actions.filter(matchesScope);
   const scopedMilestones = data.milestones.filter(matchesScope);
+  const planningMilestone=planningMilestoneRequested&&milestoneSelection.id?scopedMilestones.find((row:AnyRow)=>projectPlanningTaskId(row.id)===milestoneSelection.id):null;
+  const openPlanningMilestone=(row:AnyRow)=>{
+    const milestoneId=projectPlanningTaskId(row.id);
+    if(!milestoneId)return false as const;
+    replaceContext({view:'planning',planningTask:'',planningMilestone:milestoneId});
+  };
+  const closePlanningMilestone=()=>replaceContext({planningMilestone:''});
+  const milestoneDeliverables=planningMilestone&&canReadPlanningDeliverables?projectMilestoneDeliverables(data.organization.id,id,String(planningMilestone.id),data.deliverables):[];
   const scopedDeliverables = data.deliverables.filter(matchesScope);
   const scopedRisks = data.risks.filter(matchesScope);
   const riskCell=context.riskMatrixCell;
@@ -1316,7 +1328,7 @@ export default function ProjectDetailPage({
     }
     void query.refetch();
   }
-  const hasOpenForm = skillsEditing || qualityRecordRequested || planningTaskRequested || Boolean(canManage && (
+  const hasOpenForm = skillsEditing || qualityRecordRequested || planningTaskRequested || planningMilestoneRequested || Boolean(canManage && (
     entityEditing || satisfactionEditing || taskEditing || (tab === "quality" && deliverableCreating)
   ));
   return (
@@ -1381,6 +1393,17 @@ export default function ProjectDetailPage({
               title={english?'Task unavailable':'Tâche indisponible'} description={english?'The requested task is unavailable in the current project scope.':'La tâche demandée est indisponible dans le périmètre actuel du projet.'}
               action={<P6Button onClick={closePlanningTask}>{taskView==='architecture'?(english?'Back to WBS':'Revenir à la WBS'):(english?'Back to planning':'Revenir au planning')}</P6Button>}/>}
           </P6Drawer>}
+          {planningMilestoneRequested&&!entityEditing&&(planningMilestone?<ProjectTimelineMilestoneDrawer row={planningMilestone} onClose={closePlanningMilestone}
+            onEdit={canManage?()=>setEntityEditing({table:'project_milestones',row:planningMilestone}):undefined} backLabel={english?'Back to planning':'Revenir au planning'}>
+            {canReadPlanningDeliverables&&<P6SectionCard title={english?'Linked deliverables':'Livrables liés'}>
+              {milestoneDeliverables.length?<ul className="flex flex-wrap gap-2">{milestoneDeliverables.map(deliverable=>{
+                const href=projectMilestoneDeliverableHref(orgId,deliverable,searchParams);
+                return href&&<li key={String(deliverable.id)}><Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{[deliverable.code,deliverable.name].filter(Boolean).join(' · ')||(english?'Open deliverable':'Ouvrir le livrable')}</Link></li>;
+              })}</ul>:<p className="text-sm">{english?'No accessible deliverable is linked to this milestone.':'Aucun livrable accessible n’est lié à ce jalon.'}</p>}
+            </P6SectionCard>}
+          </ProjectTimelineMilestoneDrawer>:<P6Drawer title={english?'Milestone details':'Détail du jalon'} onClose={closePlanningMilestone}>
+            <P6EmptyState title={english?'Milestone unavailable':'Jalon indisponible'} description={english?'The requested milestone is unavailable in the current project scope.':'Le jalon demandé est indisponible dans le périmètre actuel du projet.'} action={<P6Button onClick={closePlanningMilestone}>{english?'Back to planning':'Revenir au planning'}</P6Button>}/>
+          </P6Drawer>)}
           {qualityViewing&&<CanonicalQualityRecordForm key={`view-${context.qualityTable}-${String(qualityViewing.id)}`} initialMode="view" table={context.qualityTable as QualityRecordTable} row={qualityViewing} orgId={orgId} projectId={id} selectedActionId={context.qualityAction} onSelectedActionIdChange={setQualityAction} onClose={closeQualityRecord} onSaved={()=>void query.refetch()}/>}
           {qualityRecordRequested&&!qualityViewing&&<P6EmptyState title={english?'Quality record unavailable':'Objet Qualité non accessible'} description={english?'The requested record is unavailable in the current Project and Quality scope.':'La fiche demandée est indisponible dans le périmètre Projet et Qualité courant.'} action={<P6Button onClick={closeQualityRecord}>{english?'Back to the Quality register':'Retour au registre Qualité'}</P6Button>}/>}
           {canManage && entityEditing && (isQualityRecordTable(entityEditing.table) ? <CanonicalQualityRecordForm key={String(entityEditing.row.id??entityEditing.table)} table={entityEditing.table} row={entityEditing.row} orgId={orgId} projectId={id} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} /> : <ProjectEntityForm table={entityEditing.table} row={entityEditing.row} organizationId={data.organization.id} projectId={id} canSave={canManage} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} />)}
@@ -1716,6 +1739,7 @@ export default function ProjectDetailPage({
             />
             <ProjectTable
               title="Prochains jalons et livrables"
+              onView={row=>scopedMilestones.some((item:AnyRow)=>item.id===row.id)?openPlanningMilestone(row):false}
               onEdit={canManage ? row=>setEntityEditing({table:data.milestones.some((item:AnyRow)=>item.id===row.id)?"project_milestones":"project_deliverables",row}) : undefined}
               onArchive={canArchive ? row=>void archiveEntity(data.milestones.some((item:AnyRow)=>item.id===row.id)?"project_milestones":"project_deliverables",row,true) : undefined}
               onRestore={canArchive ? row=>void archiveEntity(data.milestones.some((item:AnyRow)=>item.id===row.id)?"project_milestones":"project_deliverables",row,false) : undefined}

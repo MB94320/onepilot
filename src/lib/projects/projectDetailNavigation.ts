@@ -10,7 +10,7 @@ export function projectPlanningTaskId(value:unknown){
  return typeof value==='string'&&projectRecordIdPattern.test(value)?value.toLowerCase():null;
 }
 
-type ProjectPlanningDeliverable={id?:unknown;organization_id?:unknown;project_id?:unknown;task_id?:unknown;archived_at?:unknown;code?:unknown;name?:unknown};
+type ProjectPlanningDeliverable={id?:unknown;organization_id?:unknown;project_id?:unknown;task_id?:unknown;milestone_id?:unknown;archived_at?:unknown;code?:unknown;name?:unknown};
 const planningReturnKeys=['q','scopeStatus','scopeFrom','scopeTo'] as const;
 type ProjectTaskView='planning'|'architecture';
 type SearchContext=Pick<URLSearchParams,'getAll'>;
@@ -50,6 +50,37 @@ export function projectPlanningDeliverableHref(orgId:string,row:ProjectPlanningD
  return `/${encodeURIComponent(orgId)}/qualite/livrables?${query}`;
 }
 
+export function readProjectPlanningMilestone(search:SearchContext){
+ const values=search.getAll('planningMilestone');
+ return {requested:values.length>0,id:values.length===1?projectPlanningTaskId(values[0]):null};
+}
+
+export function projectMilestoneDeliverables<T extends ProjectPlanningDeliverable>(organizationId:string,projectId:string,milestoneId:string,deliverables:readonly T[]){
+ const project=projectPlanningTaskId(projectId),id=projectPlanningTaskId(milestoneId);
+ if(!organizationId||!project||!id)return [];
+ return deliverables.filter(row=>row.organization_id===organizationId&&projectPlanningTaskId(row.project_id)===project&&projectPlanningTaskId(row.milestone_id)===id&&projectPlanningTaskId(row.id)&&!row.archived_at);
+}
+
+export function projectMilestoneDeliverableHref(orgId:string,row:ProjectPlanningDeliverable,scope:SearchContext){
+ const projectId=projectPlanningTaskId(row.project_id),recordId=projectPlanningTaskId(row.id),milestoneId=projectPlanningTaskId(row.milestone_id);
+ if(!orgId||!projectId||!recordId||!milestoneId||row.archived_at)return null;
+ const query=new URLSearchParams({view:'pilotage',projectId,recordId,sourcePlanningMilestone:milestoneId});
+ const returnQuery=projectPlanningReturnQuery(scope,'planning').toString();
+ if(returnQuery&&returnQuery.length<=1800)query.set('sourcePlanningScope',returnQuery);
+ return `/${encodeURIComponent(orgId)}/qualite/livrables?${query}`;
+}
+
+export function projectDeliverableMilestoneSource(orgId:string,deliverable:ProjectPlanningDeliverable,project:{id:string}|undefined,milestones:readonly {id:string;name:string}[]|null,origin:SearchContext){
+ const projectId=projectPlanningTaskId(deliverable.project_id),milestoneId=projectPlanningTaskId(deliverable.milestone_id);
+ if(!orgId||!projectId||projectId!==projectPlanningTaskId(project?.id)||!milestoneId||projectPlanningTaskId(singleTaskSourceValue(origin,'sourcePlanningMilestone'))!==milestoneId)return null;
+ const milestone=milestones?.find(item=>projectPlanningTaskId(item.id)===milestoneId);
+ if(!milestone)return null;
+ const query=new URLSearchParams({view:'planning',planningMilestone:milestoneId});
+ const returnQuery=singleTaskSourceValue(origin,'sourcePlanningScope');
+ if(returnQuery&&returnQuery.length<=1800)for(const [key,value] of projectPlanningReturnQuery(new URLSearchParams(returnQuery),'planning'))query.set(key,value);
+ return {name:milestone.name,href:`/${encodeURIComponent(orgId)}/projects/${projectId}?${query}`};
+}
+
 export function projectDeliverablePlanningSource(orgId:string,deliverable:{project_id?:unknown;task_id?:unknown},scope:{project?:{id:string};tasks:readonly {id:string;name:string}[]},origin?:SearchContext){
  if(deliverable.task_id==null||deliverable.task_id==='')return {kind:'not-linked'} as const;
  const projectId=typeof deliverable.project_id==='string'&&projectRecordIdPattern.test(deliverable.project_id)?deliverable.project_id.toLowerCase():null;
@@ -80,7 +111,7 @@ export function readProjectDetailContext(search:Pick<URLSearchParams,'get'|'getA
 }
 
 export function projectDetailViewUpdate(view:ProjectDetailView):Record<string,string>{
- return {view,...(view==='quality'?{}:clearProjectQualitySelection),...(view==='planning'||view==='architecture'?{}:{planningTask:''})};
+ return {view,...(view==='quality'?{}:clearProjectQualitySelection),...(view==='planning'||view==='architecture'?{}:{planningTask:''}),...(view==='planning'?{}:{planningMilestone:''})};
 }
 
 /** A project risk cursor can only reopen a row in the same displayed risk register. */

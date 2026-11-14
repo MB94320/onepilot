@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {projectDeliverablePlanningSource,projectPlanningDeliverableHref,projectPlanningDeliverables,readProjectDetailContext} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,projectMilestoneDeliverableHref,projectMilestoneDeliverables,projectPlanningDeliverableHref,projectPlanningDeliverables,readProjectDetailContext,readProjectPlanningMilestone} from '../../src/lib/projects/projectDetailNavigation.ts';
 import {QualityDeliverableReadError,readQualityDeliverableContext} from '../../src/lib/projects/qualityDeliverableRead.ts';
 
 const projectId='c2900f0c-84a2-41c4-93c2-a968d220a9cc';
@@ -116,6 +116,29 @@ test('a WBS deliverable returns to the exact source task with its representation
  if(ambiguous.kind==='linked')assert.deepEqual(Object.fromEntries(new URL(ambiguous.href,'http://localhost:3000').searchParams),{view:'planning',planningTask:taskId});
 });
 
+test('only a live canonical deliverable for the scoped milestone gets a return to that milestone',()=>{
+ const milestoneId='f191e2fc-2a5a-4de9-999d-000000000005';
+ const exact={id:'c2920000-0000-4000-8000-000000000005',project_id:projectId,milestone_id:milestoneId,organization_id:organizationId};
+ const rows=[exact,{...exact,organization_id:'other'},{...exact,project_id:otherProjectId},{...exact,milestone_id:null},{...exact,archived_at:'2026-01-01'}];
+ assert.deepEqual(projectMilestoneDeliverables(organizationId,projectId,milestoneId,rows),[exact]);
+ const href=projectMilestoneDeliverableHref('asteria',exact,new URLSearchParams('q=handover&ganttScale=month&untrusted=removed'));
+ assert.ok(href);
+ const origin=new URL(href,'http://localhost:3000').searchParams;
+ assert.equal(origin.get('recordId'),exact.id);
+ const milestones=[{id:milestoneId,name:'Handover'}];
+ const source=projectDeliverableMilestoneSource('asteria',exact,scope.project,milestones,origin);
+ assert.ok(source);
+ const back=new URL(source.href,'http://localhost:3000');
+ assert.equal(back.pathname,`/asteria/projects/${projectId}`);
+ assert.deepEqual(readProjectPlanningMilestone(back.searchParams),{requested:true,id:milestoneId});
+ assert.deepEqual(Object.fromEntries(back.searchParams),{view:'planning',planningMilestone:milestoneId,q:'handover',ganttScale:'month'});
+ assert.equal(projectDeliverableMilestoneSource('asteria',exact,undefined,milestones,origin),null);
+ assert.equal(projectDeliverableMilestoneSource('asteria',exact,{id:otherProjectId},milestones,origin),null);
+ assert.equal(projectDeliverableMilestoneSource('asteria',exact,scope.project,null,origin),null);
+ origin.append('sourcePlanningMilestone',milestoneId);
+ assert.equal(projectDeliverableMilestoneSource('asteria',exact,scope.project,milestones,origin),null);
+});
+
 test('Quality delegates deliverable creation and editing to the canonical Project forms',()=>{
  const source=readFileSync('src/components/quality/QualityDeliverableContext.tsx','utf8');
  assert.match(source,/<ProjectDeliverableCreateForm orgId=\{organizationId\}/);
@@ -128,6 +151,8 @@ test('Quality delegates deliverable creation and editing to the canonical Projec
  assert.match(source,/projectDeliverablePlanningSource\(orgId,\{project_id:record\.project_id,task_id:record\.task_id\},staffing\?\?\{tasks:\[\]\},searchParams\)/);
  assert.match(source,/!query\.isFetchedAfterMount\|\|query\.error/);
  assert.match(source,/planningSource\?\.kind==='linked'&&<Link[^>]+href=\{planningSource.href\}/);
+ assert.match(source,/projectDeliverableMilestoneSource\(orgId,record,staffing\?\.project,milestones,searchParams\)/);
+ assert.match(source,/milestoneSource&&<Link[^>]+href=\{milestoneSource.href\}/);
  const project=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
  assert.match(project,/planningTask&&canReadPlanningDeliverables\?projectPlanningDeliverables\(data\.organization\.id,id,planningTask\.id,data\.deliverables\)/);
  assert.match(project,/projectPlanningDeliverableHref\(orgId,deliverable,searchParams,taskView\)/);

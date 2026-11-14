@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readProjectDetailContext,projectDetailQuery,projectDetailViewUpdate,projectDetailViews,projectPlanningTaskId} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {readProjectDetailContext,readProjectPlanningMilestone,projectDetailQuery,projectDetailViewUpdate,projectDetailViews,projectPlanningTaskId} from '../../src/lib/projects/projectDetailNavigation.ts';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 test('all Project 360 views restore their context from the URL without a Home fallback',()=>{
@@ -118,4 +118,23 @@ test('both WBS representations use the canonical task consultation and retain a 
  const next=new URLSearchParams(projectDetailQuery(url,projectDetailViewUpdate('quality')));
  assert.equal(next.get('planningTask'),null);
  assert.equal(next.get('wbsView'),'table');
+});
+
+test('Project Planning opens the selected milestone, restores it after F5 and retains the planning scope on close',()=>{
+ const milestone='7414c12d-a00e-4450-821f-7f09455b868e';
+ const params=new URLSearchParams({view:'planning',planningMilestone:milestone,q:'qa',ganttScale:'month'});
+ assert.deepEqual(readProjectPlanningMilestone(params),{requested:true,id:milestone});
+ const closed=new URLSearchParams(projectDetailQuery(params,{planningMilestone:''}));
+ assert.deepEqual(readProjectPlanningMilestone(closed),{requested:false,id:null});
+ assert.equal(closed.get('q'),'qa');
+ const changed=new URLSearchParams(projectDetailQuery(params,projectDetailViewUpdate('architecture')));
+ assert.equal(changed.has('planningMilestone'),false);
+ params.append('planningMilestone',milestone);
+ assert.deepEqual(readProjectPlanningMilestone(params),{requested:true,id:null});
+ const page=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
+ assert.match(page,/scopedMilestones\.find\(\(row:AnyRow\)=>projectPlanningTaskId\(row\.id\)===milestoneSelection\.id\)/);
+ assert.match(page,/planningMilestoneRequested&&!entityEditing&&\(planningMilestone\?<ProjectTimelineMilestoneDrawer/);
+ assert.match(page,/onEdit=\{canManage\?\(\)=>setEntityEditing\(\{table:'project_milestones',row:planningMilestone\}\):undefined\}/);
+ assert.match(page,/onView=\{row=>scopedMilestones\.some\(\(item:AnyRow\)=>item\.id===row\.id\)\?openPlanningMilestone\(row\):false\}/);
+ assert.match(page,/if\(!onView\|\|onView\(row\)===false\)setSelected\(row\)/);
 });

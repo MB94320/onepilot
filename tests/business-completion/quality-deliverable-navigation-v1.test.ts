@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {qualityDeliverableSelection,qualityDeliveryControlHref,qualityDeliveryControlReturnHref,readProjectDeliveryControlSelection,resolveProjectDeliveryControl,resolveQualityDeliverable} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
-import {projectDeliverablePlanningSource,projectPlanningDeliverableHref,readProjectDetailContext} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,projectMilestoneDeliverableHref,projectPlanningDeliverableHref,readProjectDetailContext,readProjectPlanningMilestone} from '../../src/lib/projects/projectDetailNavigation.ts';
 
 const projectId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const otherProject='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -137,6 +137,26 @@ test('duplicate selection keys block the requested drawer and its return while a
  const withoutScope=qualityDeliveryControlReturnHref('nexa-conseil',valid);
  assert.ok(withoutScope);
  assert.equal(new URL(withoutScope,'http://localhost:3000').searchParams.get('status'),null);
+});
+
+test('a milestone origin survives the optional controls round trip',()=>{
+ const tenant='asteria-industries',milestoneId='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+ const exact={...record,milestone_id:milestoneId};
+ const link=projectMilestoneDeliverableHref(tenant,exact,new URLSearchParams('ganttScale=month'));
+ assert.ok(link);
+ const quality=new URL(link,'http://localhost:3000');
+ const controlsHref=qualityDeliveryControlHref(tenant,exact,[exact],quality.searchParams);
+ assert.ok(controlsHref);
+ const controls=new URL(controlsHref,'http://localhost:3000');
+ const qualityReturnHref=qualityDeliveryControlReturnHref(tenant,controls.searchParams);
+ assert.ok(qualityReturnHref);
+ const qualityReturn=new URL(qualityReturnHref,'http://localhost:3000');
+ assert.equal(resolveQualityDeliverable(readWorkspaceQuery(qualityReturn.searchParams,defaults,aliases),[exact]),exact);
+ const source=projectDeliverableMilestoneSource(tenant,exact,{id:projectId},[{id:milestoneId,name:'Delivery'}],qualityReturn.searchParams);
+ assert.ok(source);
+ const back=new URL(source.href,'http://localhost:3000').searchParams;
+ assert.deepEqual(readProjectPlanningMilestone(back),{requested:true,id:milestoneId});
+ assert.equal(back.get('ganttScale'),'month');
 });
 
 test('Project uses the selected row of its existing projection and exposes a read-only return',()=>{
