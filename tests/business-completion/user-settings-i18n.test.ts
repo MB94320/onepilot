@@ -170,7 +170,8 @@ test("direct profile restores the selected section after a fresh URL read",()=>{
   for(const section of [[],['unknown'],['security','security'],['security','privacy']])assert.equal(readProfileSection(section),'personal');
   const workspace=read("src/components/profile/ProfileWorkspace.tsx");
   assert.match(workspace,/useSearchParams\(\)\.getAll\('profile_section'\)/);
-  assert.match(workspace,/onChange=\{value=>setWorkspace\(\{profile_section:value==='personal'\?'':value\}\)\}/);
+  assert.match(workspace,/onChange=\{value=>\{void changeSection\(value\);\}\}/);
+  assert.match(workspace,/setWorkspace\(\{profile_section:next==='personal'\?'':next\}\)/);
   assert.match(workspace,/invalidSection&&<P6CoverageNotice/);
 });
 
@@ -182,13 +183,14 @@ test('the direct Profile applies the saved locale only after the server verifies
  const effects:string[]=[];
  let reply={status:409,ok:false,json:async()=>({verified:false})};
  let failLocal=false;
- const run=new Function('ports',`const {prefs,savedPreferences,loadedPreferences,settingsCopy,fetch,localStorage,document,window,CustomEvent,LANGUAGE_STORAGE_KEY,LANGUAGE_CHANGE_EVENT,setPreferenceFeedback,setConfirmedPreferences,setTheme,refreshUser,router}=ports; ${code} return savePreferences;`);
+ const run=new Function('ports',`const {prefs,savedPreferences,loadedPreferences,settingsCopy,fetch,localStorage,document,window,CustomEvent,LANGUAGE_STORAGE_KEY,LANGUAGE_CHANGE_EVENT,setPreferenceFeedback,setConfirmedPreferences,setTheme,refreshUser,router,savingPreference,changingPreferenceSection,setPreferenceSaving,setPreferenceDraft,preferenceDirty,preferenceValid}=ports; ${code} return savePreferences;`);
  const save=run({prefs:values,savedPreferences:{...values,language:'fr'},loadedPreferences:'before',settingsCopy:getUserSettingsCopy('EN'),
   fetch:async (_url:string,options:{body:string})=>{assert.deepEqual(JSON.parse(options.body),{kind:'profile_preferences',...values});return reply;},
   localStorage:{setItem:(key:string,value:string)=>{if(failLocal)throw Error('blocked');effects.push(`${key}:${value}`);}},
   document:{documentElement:{lang:'fr'}},window:{dispatchEvent:()=>effects.push('language-event')},CustomEvent:class {},
   LANGUAGE_STORAGE_KEY:'onepilot.language',LANGUAGE_CHANGE_EVENT:'onepilot-language-change',
   setPreferenceFeedback:(value:string|null)=>{if(value)effects.push(value);},setConfirmedPreferences:()=>effects.push('confirmed'),setTheme:()=>effects.push('theme'),
+  savingPreference:{current:false},changingPreferenceSection:{current:false},setPreferenceSaving:()=>{},setPreferenceDraft:()=>{},preferenceDirty:true,preferenceValid:true,
   refreshUser:async()=>effects.push('refetch-user'),router:{refresh:()=>effects.push('refresh')},
  });
  await assert.rejects(save(),/Unable to save/);
@@ -203,6 +205,38 @@ test('the direct Profile applies the saved locale only after the server verifies
  assert.match(source,/savedLanguage!==language&&<P6Button/);
  assert.match(source,/profile-preferences',\.\.\.preferenceCopy\.help/);
  assert.equal(getUserSettingsCopy('FR').profilePreference.useSavedLanguage,'Appliquer la langue du compte dans ce navigateur');
+});
+
+test('leaving Profile Preferences waits for an explicit discard and restores keyboard focus on refusal',async()=>{
+ const source=read('src/components/profile/ProfileWorkspace.tsx');
+ const script=source.slice(source.indexOf(' async function changeSection('),source.indexOf(' async function save(){'));
+ const code=ts.transpileModule(script,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const actions:string[]=[];
+ const savingPreference={current:false},changingPreferenceSection={current:false};
+ const answer=Promise.withResolvers<boolean>();
+ let confirmation=answer.promise;
+ const run=new Function('ports',`const {section,invalidSection,preferenceDirty,savingPreference,changingPreferenceSection,focusSelectedTab,confirmPreferenceDiscard,resetPreferenceDraft,setWorkspace}=ports; ${code} return changeSection;`);
+ const select=run({section:'preferences',invalidSection:false,preferenceDirty:true,savingPreference,changingPreferenceSection,
+  focusSelectedTab:()=>actions.push('focus'),confirmPreferenceDiscard:()=>{actions.push('confirm');return confirmation;},
+  resetPreferenceDraft:()=>actions.push('discard'),setWorkspace:(value:{profile_section:string})=>actions.push(value.profile_section),
+ }) as (section:string)=>Promise<void>;
+ const pending=select('security');
+ await select('privacy');
+ assert.deepEqual(actions,['confirm']);
+ answer.resolve(false);
+ await pending;
+ assert.deepEqual(actions,['confirm','focus']);
+ savingPreference.current=true;
+ await select('security');
+ assert.deepEqual(actions,['confirm','focus','focus']);
+ savingPreference.current=false;
+ confirmation=Promise.resolve(true);
+ await select('security');
+ assert.deepEqual(actions,['confirm','focus','focus','confirm','discard','security']);
+ assert.match(source,/preferenceSnapshot!==savedPreferencesKey[\s\S]{0,160}setPreferenceDraft\(null\)/);
+ assert.match(source,/preferenceValid=model\.canSave&&validTimezone\(prefs\.timezone\)/);
+ assert.equal(source.match(/disabled=\{preferenceReadOnly\}/g)?.length,4);
+ assert.equal(getUserSettingsCopy('EN').profilePreference.reloadedTitle,'Preferences refreshed');
 });
 
 test("the real canonical badge render preserves FR and EN labels on Profile and Admin",()=>{
