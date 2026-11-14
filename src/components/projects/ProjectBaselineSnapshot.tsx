@@ -1,23 +1,33 @@
 'use client';
-import {P6Accordion,P6PropertyGrid} from '@/components/p6/P6Primitives';
+import {P6Accordion,P6EmptyState,P6PropertyGrid} from '@/components/p6/P6Primitives';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {projectBaselineSchedule,type BaselineSchedule} from './projectBaselineSchedule';
 import {P6DataTable} from '@/components/p6/P6DataTable';
 import {formatP6Currency,formatP6Date,formatP6DateTime,formatP6Number} from '@/lib/p6-ui/formatters';
 import {gateDecisionLabel} from '@/lib/business/gates';
 import {projectStatusSemantic} from '@/lib/projects/projectSemantics';
 import {P6RecordStatusBadge} from '@/components/p6/P6BusinessBadge';
-export type BaselineSnapshotData={schemaVersion?:number;capturedAt?:string;
- tasks?:{id:string;code:string;wbs:string;name:string}[];
+export type BaselineSnapshotData=BaselineSchedule & {schemaVersion?:number;capturedAt?:string;
  budget?:{currency:string;budget:number|null;sold:number|null;baselineBudget:number|null};
  launchReview?:{id:string;decision:string|null;decidedAt:string|null};
  staffing?:{id:string;resourceId:string;taskId:string|null;hours:number|null;allocation:number|null;startDate:string|null;endDate:string|null;status:string}[];
- milestones?:{id:string;code:string;name:string;plannedDate:string|null;forecastDate:string|null;status:string}[];
- deliverables?:{id:string;code:string;name:string;taskId:string|null;milestoneId:string|null;plannedDate:string|null;replannedDate:string|null;status:string;acceptanceCriteria:string|null}[];
- dependencies?:{id:string;predecessor:string;successor:string;type:string;lagDays:number}[];
  financePeriods?:{id:string;start:string;forecastSales:number|null;forecastCost:number|null;forecastInvoice:number|null;invoiced:number|null;actualCost:number|null}[];
  actions?:{id:string;code:string;title:string;status:string;ownerId:string|null;dueDate:string|null}[];
 };
 /** Read-only evidence of canonical source records, never a second editable master. */
 export function ProjectBaselineSnapshot({snapshot,people,canExport=false}:{snapshot:BaselineSnapshotData;people:{id:string;name:string}[];canExport?:boolean}){
+ const english=useP6SelectorLanguage()==='EN';
+ const locale=english?'en':'fr';
+ const t=(fr:string,en:string)=>english?en:fr;
+ const missing=t('Non renseigné','Not provided');
+ const sourceMissing=t('Section absente de cet instantané.','This section was not captured in the snapshot.');
+ const empty=t('Aucun objet dans cette section de l’instantané.','This snapshot section contains no records.');
+ const code=t('Référence','Reference');
+ const milestone=t('Jalon','Milestone');
+ const date=(value:string|null|undefined)=>formatP6Date(value,{locale,fallback:missing});
+ const hours=(value:number|null|undefined)=>typeof value==='number'&&Number.isFinite(value)
+  ? `${formatP6Number(value,{locale,precision:1})} h` : missing;
+ const schedule=projectBaselineSchedule(snapshot,{notLinked:t('Non rattaché','Not linked'),missingReference:t('Référence absente de l’instantané','Reference missing from snapshot')});
  const currency=snapshot.budget?.currency??'EUR';
  const person=(id:string|null)=>people.find(p=>p.id===id)?.name??id??'Non renseigné';
  const task=(id:string|null)=>{const item=snapshot.tasks?.find(t=>t.id===id);return item?`${item.wbs||item.code} · ${item.name}`:id??'Non rattaché';};
@@ -36,16 +46,34 @@ export function ProjectBaselineSnapshot({snapshot,people,canExport=false}:{snaps
    {key:'start',label:'Début',value:r=>r.startDate,render:r=>formatP6Date(r.startDate)},{key:'end',label:'Fin',value:r=>r.endDate,render:r=>formatP6Date(r.endDate)},
    {key:'hours',label:'Charge (h)',value:r=>r.hours,render:r=>`${formatP6Number(r.hours)} h`},{key:'status',label:'État source',value:r=>projectStatusSemantic(r.status).label,render:r=><P6RecordStatusBadge status={r.status}/>},
   ]}/>
-  <P6DataTable canExport={canExport} label="Jalons figés" rows={snapshot.milestones??[]} columns={[
-   {key:'code',label:'Référence',value:r=>r.code},{key:'name',label:'Jalon',value:r=>r.name},
-   {key:'planned',label:'Date prévue historique',value:r=>r.plannedDate,render:r=>formatP6Date(r.plannedDate)},
-   {key:'current',label:'Date courante du snapshot',value:r=>r.forecastDate??r.plannedDate,render:r=>formatP6Date(r.forecastDate??r.plannedDate)},
-  ]}/>
-  <P6DataTable canExport={canExport} label="Livrables figés" rows={snapshot.deliverables??[]} columns={[
-   {key:'code',label:'Référence',value:r=>r.code},{key:'name',label:'Livrable',value:r=>r.name},
-   {key:'current',label:'Date courante du snapshot',value:r=>r.replannedDate??r.plannedDate,render:r=>formatP6Date(r.replannedDate??r.plannedDate)},
-   {key:'acceptance',label:'Critères d’acceptation',value:r=>r.acceptanceCriteria??'Non renseignés'},
-  ]}/>
+  <P6Accordion title={t('Planning de référence','Baseline schedule')} defaultOpen>
+   <p className="my-2 text-sm">{t('Les tâches, dépendances, jalons et livrables ci-dessous sont ceux de la version affichée.','The tasks, dependencies, milestones and deliverables below come from the version on screen.')}</p>
+   {schedule.tasks ? <P6DataTable canExport={canExport} label={t('Tâches WBS figées','Captured WBS tasks')} rows={schedule.tasks} emptyTitle={empty} columns={[
+    {key:'code',label:'WBS',value:r=>r.code},{key:'name',label:t('Tâche','Task'),value:r=>r.name},
+    {key:'start',label:t('Début planifié','Planned start'),value:r=>r.startDate,render:r=>date(r.startDate)},
+    {key:'due',label:t('Échéance planifiée','Planned due date'),value:r=>r.dueDate,render:r=>date(r.dueDate)},
+    {key:'hours',label:t('Charge planifiée (h)','Planned work (h)'),value:r=>r.plannedHours,render:r=>hours(r.plannedHours)},
+   ]}/> : <P6EmptyState title={t('Tâches WBS','WBS tasks')} description={sourceMissing}/>}
+   {schedule.dependencies ? <P6DataTable canExport={canExport} label={t('Dépendances figées','Captured dependencies')} rows={schedule.dependencies} emptyTitle={empty} columns={[
+    {key:'predecessor',label:t('Prédécesseur','Predecessor'),value:r=>r.predecessorLabel},
+    {key:'successor',label:t('Successeur','Successor'),value:r=>r.successorLabel},
+    {key:'type',label:'Type',value:r=>r.type},
+    {key:'lag',label:t('Décalage (j)','Lag (days)'),value:r=>r.lagDays,render:r=>formatP6Number(r.lagDays,{locale,fallback:missing})},
+   ]}/> : <P6EmptyState title={t('Dépendances','Dependencies')} description={sourceMissing}/>}
+   {schedule.milestones ? <P6DataTable canExport={canExport} label={t('Jalons figés','Captured milestones')} rows={schedule.milestones} emptyTitle={empty} columns={[
+    {key:'code',label:code,value:r=>r.code},{key:'name',label:milestone,value:r=>r.name},
+    {key:'planned',label:t('Date planifiée','Planned date'),value:r=>r.plannedDate,render:r=>date(r.plannedDate)},
+    {key:'forecast',label:t('Date prévisionnelle','Forecast date'),value:r=>r.forecastDate,render:r=>date(r.forecastDate)},
+   ]}/> : <P6EmptyState title={t('Jalons','Milestones')} description={sourceMissing}/>}
+   {schedule.deliverables ? <P6DataTable canExport={canExport} label={t('Livrables figés','Captured deliverables')} rows={schedule.deliverables} emptyTitle={empty} columns={[
+    {key:'code',label:code,value:r=>r.code},{key:'name',label:t('Livrable','Deliverable'),value:r=>r.name},
+    {key:'task',label:t('Tâche WBS','WBS task'),value:r=>r.taskLabel},
+    {key:'milestone',label:milestone,value:r=>r.milestoneLabel},
+    {key:'planned',label:t('Date planifiée','Planned date'),value:r=>r.plannedDate,render:r=>date(r.plannedDate)},
+    {key:'replanned',label:t('Date replanifiée','Rescheduled date'),value:r=>r.replannedDate,render:r=>date(r.replannedDate)},
+    {key:'acceptance',label:t('Critères d’acceptation','Acceptance criteria'),value:r=>r.acceptanceCriteria??missing},
+   ]}/> : <P6EmptyState title={t('Livrables','Deliverables')} description={sourceMissing}/>}
+  </P6Accordion>
   <P6DataTable canExport={canExport} label="Plan financier figé" rows={snapshot.financePeriods??[]} columns={[
    {key:'period',label:'Période · début',value:r=>r.start,render:r=>formatP6Date(r.start)},
    {key:'sales',label:'Vente prévue',value:r=>r.forecastSales,render:r=>formatP6Currency(r.forecastSales,{currency})},
