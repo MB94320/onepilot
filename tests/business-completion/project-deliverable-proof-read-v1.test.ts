@@ -8,6 +8,9 @@ import ts from 'typescript';
 import {projectDeliverableQualityHref,projectDeliverableReturnHref,projectDetailQuery,projectDetailViewUpdate,readProjectDeliverableSelection,resolveProjectDeliverable} from '../../src/lib/projects/projectDetailNavigation.ts';
 import {resolveQualityDeliverable} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
 import * as formatters from '../../src/lib/p6-ui/formatters.ts';
+import * as detailNavigation from '../../src/lib/projects/projectDetailNavigation.ts';
+import * as qualityNavigation from '../../src/lib/projects/qualityDeliverableNavigation.ts';
+import * as readDecision from '../../src/lib/projects/deliverableReadDecision.ts';
 
 const org='asteria-industries',tenant='11111111-1111-4111-8111-111111111111',project='22222222-2222-4222-8222-222222222222',id='33333333-3333-4333-8333-333333333333';
 const row={id,project_id:project,organization_id:tenant,name:'Dossier final',code:'LIV-42',status:'delivered',planned_date:'2026-11-01',
@@ -94,6 +97,7 @@ test('the read drawer separates evidence, first-pass result and client decision 
   '@/components/p6/P6BusinessBadge':{P6RecordStatusBadge:()=>null,P6SemanticBadge:({label}:{label:string})=>React.createElement('span',null,label)},
   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
   '@/lib/p6-ui/formatters':formatters,
+  '@/lib/projects/deliverableReadDecision':readDecision,
  };
  new Function('require','exports',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText)((name:string)=>deps[name]??require(name),exports);
  const render=(qualityHref:string|null)=>renderToStaticMarkup(React.createElement(exports.ProjectDeliverableReadDrawer as React.ComponentType<Record<string,unknown>>,{row,onClose:()=>{},qualityHref}));
@@ -108,6 +112,57 @@ test('the read drawer separates evidence, first-pass result and client decision 
  assert.match(fr,/Conforme au premier passage \/ Non/);
  assert.match(fr,/Accepté avec réserves/);
  assert.doesNotMatch(fr,/Ouvrir la fiche Qualité|Modifier le livrable/);
+});
+
+test('Quality shows the same recorded decision and independent first-pass result as Project',()=>{
+ const source=readFileSync('src/components/quality/QualityDeliverableContext.tsx','utf8');
+ const require=createRequire(import.meta.url);
+ const origin=projectDeliverableQualityHref(org,row,new URLSearchParams('view=quality&q=dossier'));
+ assert.ok(origin);
+ const search=new URL(origin,'https://onepilot.invalid').searchParams;
+ let language='FR',record:Record<string,unknown>=row,allowProject=true;
+ const block=({children,title,footer,actions}:React.PropsWithChildren<{title?:string;footer?:React.ReactNode;actions?:React.ReactNode}>)=>React.createElement('section',null,title,children,footer,actions);
+ const exports:Record<string,unknown>={};
+ const deps:Record<string,unknown>={
+  'next/link':{default:({children,href}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children)},
+  'next/navigation':{useSearchParams:()=>search},
+  '@tanstack/react-query':{useQuery:({queryKey}:{queryKey:string[]})=>({isFetchedAfterMount:true,isFetching:false,error:null,data:queryKey[0]==='quality-deliverable-context'?{record,verifiedProject:{id:project},staffing:null,milestones:null}:undefined})},
+  '@/components/golden/GoldenPage':{goldenSecondaryButtonClassName:''},
+  '@/components/p6/P6Primitives':{P6Drawer:block,P6SectionCard:block,P6CoverageNotice:block,P6Button:block,P6PropertyGrid:({items}:{items:{label:string;value:React.ReactNode}[]})=>items.map(item=>React.createElement('div',{key:item.label},item.label,' / ',item.value))},
+  '@/components/p6/P6BusinessBadge':{P6RecordStatusBadge:()=>null,P6SemanticBadge:({label}:{label:string})=>React.createElement('span',null,label)},
+  '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
+  '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:tenant,slug:org},allowedModules:allowProject?['projects','quality']:['quality']})},
+  '@/lib/p6-ui/formatters':formatters,
+  '@/lib/projects/projectDetailNavigation':detailNavigation,
+  '@/lib/projects/qualityDeliverableNavigation':qualityNavigation,
+  '@/lib/projects/deliverableReadDecision':readDecision,
+  '@/lib/projects/projectRequirementNavigation':{requirementDeliveryOrigin:()=>null,requirementDeliveryReturnHref:()=>null},
+  '@/lib/projects/projectFieldReferences':{projectFieldOptions:()=>[]},
+ };
+ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
+ new Function('require','exports',js)((name:string)=>deps[name]??(name.startsWith('@/')?{}:require(name)),exports);
+ const render=()=>renderToStaticMarkup(React.createElement(exports.QualityDeliverableContext as React.ComponentType<Record<string,unknown>>,{
+  orgId:org,organizationId:tenant,row:record,initialMode:'view',canWrite:false,projects:[{id:project,name:'Atlas',code:'ATL'}],onClose:()=>{},onSaved:()=>{},
+ }));
+ const fr=render();
+ assert.match(fr,/Accepté avec réserves/);
+ assert.match(fr,/Conforme au premier passage \/ Non/);
+ assert.match(fr,/Contrôles de diffusion indisponibles/);
+ assert.match(fr,/Revenir au livrable Projet/);
+ assert.match(fr,/Référence de preuve enregistrée/);
+ assert.doesNotMatch(fr,/href="https:\/\/external\.invalid/);
+ language='EN';
+ record={...row,acceptance_decision:'rejected',first_time_right:null};
+ assert.match(render(),/Client decision \/ <span>Rejected/);
+ assert.match(render(),/First-pass quality \/ Not assessed/);
+ record={...row,acceptance_decision:null,first_time_right:'true'};
+ assert.match(render(),/No decision recorded/);
+ assert.match(render(),/First-pass quality \/ Not assessed/);
+ record={...row,acceptance_decision:'legacy-review',first_time_right:true};
+ allowProject=false;
+ assert.match(render(),/Legacy decision to review/);
+ assert.match(render(),/First-pass quality \/ Yes/);
+ assert.doesNotMatch(render(),/Back to the Project deliverable/);
 });
 
 test('a cockpit delivery opens the canonical drawer and returns in the cockpit with the same filters',()=>{

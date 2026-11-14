@@ -5,7 +5,10 @@ import {aggregateP6RegionMeasures,aggregateP6WorldMeasures} from '../../src/lib/
 import {commerceMetrics} from '../../src/lib/business/commerceMetrics.ts';
 import {commerceOpportunitiesInMapScope} from '../../src/lib/business/commerceGeography.ts';
 import {calculatePlanningNetwork} from '../../src/lib/business/projectPlanning.ts';
-import {resolveProjectDeliverable} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {projectDeliverableQualityHref,projectDeliverableReturnHref,projectDetailQuery,readProjectDeliverableSelection,resolveProjectDeliverable} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {readQualityDeliverableContext} from '../../src/lib/projects/qualityDeliverableRead.ts';
+import {qualityDeliveryControlHref,qualityDeliveryControlReturnHref,readProjectDeliveryControlSelection,resolveProjectDeliveryControl,resolveQualityDeliverable} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
+import {deliverableReadDecision} from '../../src/lib/projects/deliverableReadDecision.ts';
 import {resourceStaffingDemandCoverage,staffingAssignmentPeriodIssue} from '../../src/lib/hr/resourceStaffing.ts';
 import {financePeriodEconomics,financeReceivable} from '../../src/lib/business/financePeriods.ts';
 import {financeReceivableReconciliation} from '../../src/lib/finance/receivableReconciliation.ts';
@@ -94,6 +97,76 @@ test('project WBS, staffing, invoice, collections and dated executive objective 
     const objectives = executiveObjectives([s.objective,other.objective],[s.measurement,other.measurement],s.pulse.project,'2026','2026-12-01');
     assert.deepEqual(objectives.map(row=>[row.id,row.sourceProjectId,row.gap]),[[s.pulse.objective,s.project.id,[-20,-25,0][index]]]);
   }
+});
+
+test('WBS hands the same authorized delivery and its proof reference to Quality and returns through Project controls',async()=>{
+ const expected=['Accepted with reservations','Rejected','Legacy decision to review'];
+ for(const [index,s] of demo360Scenarios.entries()){
+  const foreign=demo360Scenarios[(index+1)%demo360Scenarios.length];
+  const decisions=['accepted_with_reserve','rejected','legacy-decision'];
+  const firstPass=[false,null,true];
+  const delivery={...s.deliverable,acceptance_decision:decisions[index],first_time_right:firstPass[index],evidence_url:s.document.code,archived_at:null};
+  const base='https://p6one.invalid';
+  const scope=new URLSearchParams({view:'architecture',planningTask:s.followUp.id,wbsView:'table',scopeStatus:'active',q:s.project.code});
+  const opened=new URLSearchParams(projectDetailQuery(scope,{projectDeliverable:delivery.id}));
+  assert.equal(resolveProjectDeliverable(s.organization_id,s.project.id,readProjectDeliverableSelection(opened).id,[delivery]),delivery);
+  const launch=projectDeliverableQualityHref(s.slug,delivery,opened,'architecture');
+  assert.ok(launch);
+  const quality=new URL(launch,base);
+  assert.equal(quality.pathname,`/${s.slug}/qualite/livrables`);
+  const selection={project:quality.searchParams.get('projectId')??'',recordId:quality.searchParams.get('recordId')??'',recordProjectId:''};
+  assert.equal(resolveQualityDeliverable(selection,[foreign.deliverable,delivery]),delivery);
+  assert.equal(resolveQualityDeliverable({...selection,project:foreign.project.id},[foreign.deliverable,delivery]),null);
+
+  const authorized={
+   organizationId:s.organization_id,projectId:s.project.id,recordId:delivery.id,
+   readDeliverable:async()=>delivery,
+   readStaffing:async()=>Response.json({project:{id:s.project.id},canWrite:false,people:[],tasks:[{id:s.followUp.id,name:s.followUp.code,dueDate:s.followUp.due_date}]}),
+   readMilestones:async()=>[{id:s.milestone.id,name:s.milestone.code}],
+  };
+  const read=await readQualityDeliverableContext(authorized);
+  assert.equal(read.record,delivery);
+  assert.equal(read.staffing?.canWrite,false);
+  assert.ok(read.record);
+  assert.equal(deliverableReadDecision(read.record,'en').clientDecision.label,expected[index]);
+  assert.equal(read.record.evidence_url,s.document.code);
+  assert.equal(s.document.deliverable_id,delivery.id);
+
+  const controlsHref=qualityDeliveryControlHref(s.slug,delivery,[foreign.deliverable,delivery],quality.searchParams);
+  assert.ok(controlsHref);
+  const controls=new URL(controlsHref,base);
+  const controlSelection=readProjectDeliveryControlSelection(controls.searchParams);
+  assert.ok(controlSelection);
+  assert.equal(resolveProjectDeliveryControl(controlSelection,[foreign.deliverable,delivery]),delivery);
+  assert.equal(resolveProjectDeliveryControl(controlSelection,[foreign.deliverable]),null);
+  const backToQuality=qualityDeliveryControlReturnHref(s.slug,controls.searchParams);
+  assert.ok(backToQuality);
+  const freshQuality=new URL(backToQuality,base).searchParams;
+  const backToProject=projectDeliverableReturnHref(s.slug,s.organization_id,delivery,read.staffing?.project,freshQuality);
+  assert.ok(backToProject);
+  assert.deepEqual(Object.fromEntries(new URL(backToProject,base).searchParams),Object.fromEntries(opened));
+  assert.equal(projectDeliverableReturnHref(s.slug,foreign.organization_id,delivery,read.staffing?.project,freshQuality),null);
+
+  let forbiddenSources=0;
+  const skip=async()=>{forbiddenSources++;return [];};
+  for(const status of [401,403,404]){
+   await assert.rejects(readQualityDeliverableContext({...authorized,readStaffing:async()=>new Response(null,{status}),readMilestones:skip}),{reason:'projectDenied'});
+  }
+  await assert.rejects(readQualityDeliverableContext({...authorized,organizationId:foreign.organization_id,readMilestones:skip}),{reason:'recordUnavailable'});
+  await assert.rejects(readQualityDeliverableContext({...authorized,readDeliverable:async()=>({...delivery,project_id:foreign.project.id}),readMilestones:skip}),{reason:'recordUnavailable'});
+  assert.equal(forbiddenSources,0);
+
+  const partial=await readQualityDeliverableContext({...authorized,readMilestones:skip,
+   readStaffing:async()=>Response.json({error:'STAFFING_PROJECT_SOURCE_UNAVAILABLE'},{status:503}),
+   readProjectReference:async()=>Response.json({project:{id:s.project.id,organization_id:s.organization_id}}),
+  });
+  assert.equal(partial.record,delivery);
+  assert.equal(partial.staffing,null);
+  assert.equal(partial.milestones,null);
+  assert.deepEqual(partial.verifiedProject,{id:s.project.id});
+  assert.equal(projectDeliverableReturnHref(s.slug,s.organization_id,delivery,partial.verifiedProject,quality.searchParams),backToProject);
+  assert.equal(forbiddenSources,0);
+ }
 });
 
 test('GED and Pulse reopen the report’s exact authorized evidence version in the same tenant',async()=>{

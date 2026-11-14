@@ -6,6 +6,7 @@ import {P6Button,P6Drawer,P6PropertyGrid,P6SectionCard} from '@/components/p6/P6
 import {P6RecordStatusBadge,P6SemanticBadge} from '@/components/p6/P6BusinessBadge';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
+import {deliverableReadDecision} from '@/lib/projects/deliverableReadDecision';
 
 export function ProjectDeliverableReadDrawer({row,onClose,onEdit,qualityHref}:{
  row:Record<string,unknown>;onClose:()=>void;onEdit?:()=>void;qualityHref:string|null;
@@ -15,8 +16,7 @@ export function ProjectDeliverableReadDrawer({row,onClose,onEdit,qualityHref}:{
  const missing=text('Non renseigné','Not provided');
  const value=(field:string)=>{const stored=row[field];return typeof stored==='string'&&stored.trim()?stored:missing;};
  const day=(field:string)=>{const stored=row[field];return formatP6Date(typeof stored==='string'?stored:null,{locale:english?'en':'fr',fallback:missing});};
- const decision=row.acceptance_decision;
- const clientDecision=decision==='accepted'?text('Accepté','Accepted'):decision==='accepted_with_reserve'?text('Accepté avec réserves','Accepted with reservations'):decision==='rejected'?text('Refusé','Rejected'):decision?text('Décision historique à vérifier','Legacy decision to review'):text('Aucune décision enregistrée','No decision recorded');
+ const {clientDecision,firstPass}=deliverableReadDecision(row,english?'en':'fr');
  const productionStatus=String(row.status??'');
  const deliveryStatuses:Record<string,string>={draft:'Draft',planned:'Planned',open:'Open',in_progress:'In progress',completed:'Completed',delivered:'Delivered',accepted:'Accepted',cancelled:'Cancelled',archived:'Archived'};
  return <P6Drawer title={String(row.name??text('Livrable','Deliverable'))} subtitle={typeof row.code==='string'?row.code:undefined} size="large" expandable onClose={onClose}
@@ -29,12 +29,12 @@ export function ProjectDeliverableReadDrawer({row,onClose,onEdit,qualityHref}:{
     {label:text('Date planifiée','Planned date'),value:day('planned_date')},
     {label:text('Date replanifiée','Rescheduled date'),value:day('replanned_date')},
     {label:text('Date de remise constatée','Recorded delivery date'),value:day('actual_delivery_date')},
-    {label:text('Conforme au premier passage','First-pass quality'),value:row.first_time_right===true?text('Oui','Yes'):row.first_time_right===false?text('Non','No'):text('Non évalué','Not assessed')},
+    {label:text('Conforme au premier passage','First-pass quality'),value:firstPass},
    ]}/>
   </P6SectionCard>
   <P6SectionCard title={text('Acceptation et preuve','Acceptance and evidence')}>
    <P6PropertyGrid columns={2} items={[
-    {label:text('Décision client','Client decision'),value:<P6SemanticBadge label={clientDecision} tone={decision==='accepted'?'success':decision==='rejected'?'danger':decision==='accepted_with_reserve'?'warning':'neutral'}/>},
+    {label:text('Décision client','Client decision'),value:<P6SemanticBadge label={clientDecision.label} tone={clientDecision.tone}/>},
     {label:text('Date de décision','Decision date'),value:day('accepted_date')},
     {label:text('Décideur client','Client decision maker'),value:value('approver_name')},
     {label:text('Critères d’acceptation','Acceptance criteria'),value:<span className="whitespace-pre-wrap break-words">{value('acceptance_criteria')}</span>},

@@ -18,6 +18,7 @@ import {projectFieldOptions} from '@/lib/projects/projectFieldReferences';
 import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,projectDeliverableReturnHref} from '@/lib/projects/projectDetailNavigation';
 import {QualityDeliverableReadError,readQualityDeliverableContext} from '@/lib/projects/qualityDeliverableRead';
 import {qualityDeliveryControlHref} from '@/lib/projects/qualityDeliverableNavigation';
+import {deliverableReadDecision} from '@/lib/projects/deliverableReadDecision';
 import {requirementDeliveryOrigin,requirementDeliveryReturnHref} from '@/lib/projects/projectRequirementNavigation';
 
 type Row=Record<string,unknown>;
@@ -84,6 +85,7 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
   : <P6Drawer title={copy.create} onClose={onClose}><P6SearchableSelect label={copy.project} value={projectId} options={[{value:'',label:copy.chooseProject},...projects.map(p=>({value:p.id,label:`${p.code} · ${p.name}`}))]} onChange={setProjectId}/></P6Drawer>;
  if(query.isPending||!query.isFetchedAfterMount||query.error||!query.data)return <P6Drawer title={copy.deliverable} onClose={onClose}><P6EmptyState title={query.error?copy.unavailable:copy.loading} description={query.error instanceof QualityDeliverableReadError?copy[query.error.reason]:query.error?copy.projectUnavailable:undefined} action={query.error?<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>:undefined}/></P6Drawer>;
  const {record,staffing,milestones,verifiedProject}=query.data;
+ const {clientDecision,firstPass}=deliverableReadDecision(record,english?'en':'fr');
  const editable=canWrite&&staffing?.canWrite===true&&milestones!==null;
  const control=staffing&&controls.isFetchedAfterMount&&!controls.error?controls.data?.deliveries.find(d=>d.id===record?.id&&d.project_id===projectId):undefined;
  const controlHref=control&&record?qualityDeliveryControlHref(orgId,record,[control],searchParams):null;
@@ -111,10 +113,11 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
    <P6PropertyGrid items={[
     {label:text('Validation interne','Internal approval'),value:<P6SemanticBadge label={internalControlLabel} tone={control?.internalChecksComplete===true?'success':control?.internalChecksComplete===false?'warning':'neutral'}/>},
     {label:text('Transmission constatée','Recorded delivery'),value:formatP6Date(record.actual_delivery_date as string,dateOptions)},
-    {label:text('Décision client','Client decision'),value:record.acceptance_decision==='accepted'?<P6SemanticBadge label={text('Accepté par le client','Accepted by the client')} tone="success"/>:record.acceptance_decision==='rejected'?<P6SemanticBadge label={text('Refusé par le client','Rejected by the client')} tone="danger"/>:<P6SemanticBadge label={text('Non reçue','Not received')}/>},
+    {label:text('Conforme au premier passage','First-pass quality'),value:firstPass},
+    {label:text('Décision client','Client decision'),value:<P6SemanticBadge label={clientDecision.label} tone={clientDecision.tone}/>},
     {label:text('Date décision client','Client decision date'),value:formatP6Date(record.accepted_date as string,dateOptions)},
     {label:text('Décideur client','Client decision maker'),value:label('approver_name')},
-    {label:text('Preuve','Evidence'),value:label('evidence_url')},
+    {label:text('Référence de preuve enregistrée','Recorded evidence reference'),value:<span className="whitespace-pre-wrap break-all">{label('evidence_url')}</span>},
     {label:text('Commentaire / réserves','Comments / reservations'),value:label('acceptance_comment')},
     {label:text('Motif de rejet','Rejection reason'),value:label('rejection_reason')},
    ]}/>
