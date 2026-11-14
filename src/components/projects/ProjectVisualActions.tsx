@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject, type ReactNode } from "react";
+import {useP6ExportScope} from '@/components/p6/useP6ExportScope';
 import {useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
 import {authorizeP6Copy} from '@/lib/p6-ui/exportAuthorization';
 import html2canvas from "html2canvas";
@@ -515,73 +516,82 @@ async function renderTarget(target: HTMLElement, label: string) {
   }
 }
 
-export default function ProjectVisualActions({ targetRef, fileName, label,betweenActions,canCopy=true,copyData,copyDisabledReason,onExpandedChange }: { targetRef: RefObject<HTMLElement | null>; fileName: string; label: string;betweenActions?:ReactNode;canCopy?:boolean;copyData?:string;copyDisabledReason?:string;onExpandedChange?:(expanded:boolean)=>void }) {
+export default function ProjectVisualActions({ targetRef, fileName, label,betweenActions,canCopy=true,copyData,copyDisabledReason,onExpandedChange,copyScope }: { targetRef: RefObject<HTMLElement | null>; fileName: string; label: string;betweenActions?:ReactNode;canCopy?:boolean;copyData?:string;copyScope?:string;copyDisabledReason?:string;onExpandedChange?:(expanded:boolean)=>void }) {
   const copy = getP6AnalyticsCopy(useP6SelectorLanguage());
   const exportPolicy=useP6ExportPolicy();
   const effectiveCanCopy=canCopy&&(!exportPolicy||(exportPolicy.copy?.allowed??exportPolicy.allowed));
-  const [status, setStatus] = useState<CopyStatus>("idle");
+  const action = useP6ExportScope(JSON.stringify([fileName, label, effectiveCanCopy, copyData, copyScope]));
+  const [feedbackState, setStatus] = useState<{scope:string;signal:AbortSignal;status:CopyStatus}|null>(null);
+  const status = feedbackState?.scope===action.key&&!feedbackState.signal.aborted ? feedbackState.status : "idle";
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const updateStatus = (next: CopyStatus, resetAfter = 0) => {
-    if(feedbackTimer.current) clearTimeout(feedbackTimer.current);
-    setStatus(next);
-    if(resetAfter)feedbackTimer.current=setTimeout(()=>setStatus("idle"),resetAfter);
-  };
   useEffect(()=>()=>{if(feedbackTimer.current)clearTimeout(feedbackTimer.current);},[]);
   const { expanded, toggleFullscreen } = useP6FullscreenSurface(targetRef,onExpandedChange);
 
   async function copyVisual() {
     if(!effectiveCanCopy)return;
-    const target = targetRef.current;
-    if (!target?.isConnected) { updateStatus("error",6000); return; }
-    const targetIsCurrent = () => target.isConnected && targetRef.current === target;
-    // Explicit opt-in only. Existing Golden consumers retain visual copying.
-    if(copyData!==undefined){
-      updateStatus('clipboard');
-      try {
-        if(exportPolicy)await authorizeP6Copy(exportPolicy);
-        if(!targetIsCurrent()){updateStatus('idle');return;}
-        await boundedCopyStep(navigator.clipboard.writeText(copyData),'données');
-        updateStatus('copied',6000);
-      }catch{updateStatus('error',6000);}
-      return;
-    }
-    updateStatus("copying");
-    const renderCurrentTarget = () => {
-      if (!targetIsCurrent()) throw new Error("Surface de copie remplacée.");
-      return renderTarget(target,label);
+    const signal = action.begin();
+    if (!signal) return;
+    const updateStatus = (next: CopyStatus, resetAfter = 0) => {
+      if (signal.aborted) return;
+      if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
+      setStatus({scope:action.key,signal,status:next});
+      if (resetAfter) feedbackTimer.current=setTimeout(()=>setStatus(current=>current?.signal===signal?null:current),resetAfter);
     };
-    const rendered = boundedCopyStep(exportPolicy?authorizeP6Copy(exportPolicy).then(renderCurrentTarget):renderCurrentTarget(), "représentation", 30000);
-    const encoded = rendered.then(async canvas => {
-      if (!targetIsCurrent()) throw new Error("Surface de copie remplacée.");
-      updateStatus("encoding");
-      const blob = await boundedCopyStep(new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png", 1)), "encodage PNG");
-      if (!blob) throw new Error("Encodage PNG indisponible.");
-      if (!targetIsCurrent()) throw new Error("Surface de copie remplacée.");
-      return blob;
-    });
-    // Request clipboard access during the click, not after asynchronous image
-    // rendering has consumed the browser's transient user activation.
-    let clipboardWrite: Promise<boolean> = Promise.resolve(false);
-    if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
-      try {
-        clipboardWrite = navigator.clipboard.write([new ClipboardItem({ "image/png": encoded })]).then(() => true, () => false);
-      } catch { /* Unsupported promise-backed items retain the explicit PNG fallback. */ }
-    }
-    let blob: Blob;
-    try { blob = await encoded; }
-    catch { if(targetIsCurrent())updateStatus("error",6000);else updateStatus("idle"); return; }
-    updateStatus("clipboard");
+    const target = targetRef.current;
     try {
-      if (await boundedCopyStep(clipboardWrite, "presse-papiers")) {
-        updateStatus("copied",6000);
+      if (!target?.isConnected) { updateStatus("error",6000); return; }
+      const targetIsCurrent = () => !signal.aborted && target.isConnected && targetRef.current === target;
+      // Explicit opt-in only. Existing Golden consumers retain visual copying.
+      if(copyData!==undefined){
+        updateStatus('clipboard');
+        try {
+          if(exportPolicy)await boundedCopyStep(authorizeP6Copy(exportPolicy),'autorisation');
+          if(!targetIsCurrent()){updateStatus('idle');return;}
+          await boundedCopyStep(navigator.clipboard.writeText(copyData),'données');
+          updateStatus('copied',6000);
+        }catch{updateStatus('error',6000);}
         return;
       }
-    } catch { /* A denied or unanswered request must not leave the action busy. */ }
-    if (!targetIsCurrent()) { updateStatus("idle"); return; }
-    try {
-      downloadPng(blob, fileName);
-      updateStatus("downloaded",6000);
-    } catch { updateStatus("error",6000); }
+      updateStatus("copying");
+      const renderCurrentTarget = () => {
+        if (!targetIsCurrent()) throw new Error("Surface de copie remplacée.");
+        return renderTarget(target,label);
+      };
+      const rendered = boundedCopyStep(exportPolicy?authorizeP6Copy(exportPolicy).then(renderCurrentTarget):renderCurrentTarget(), "représentation", 30000);
+      const encoded = rendered.then(async canvas => {
+        if (!targetIsCurrent()) throw new Error("Surface de copie remplacée.");
+        updateStatus("encoding");
+        const blob = await boundedCopyStep(new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png", 1)), "encodage PNG");
+        if (!blob) throw new Error("Encodage PNG indisponible.");
+        if (!targetIsCurrent()) throw new Error("Surface de copie remplacée.");
+        return blob;
+      });
+      // Request clipboard access during the click, not after asynchronous image
+      // rendering has consumed the browser's transient user activation.
+      let clipboardWrite: Promise<boolean> = Promise.resolve(false);
+      if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
+        try {
+          clipboardWrite = navigator.clipboard.write([new ClipboardItem({ "image/png": encoded })]).then(() => true, () => false);
+        } catch { /* Unsupported promise-backed items retain the explicit PNG fallback. */ }
+      }
+      let blob: Blob;
+      try { blob = await encoded; }
+      catch { if(targetIsCurrent())updateStatus("error",6000);else updateStatus("idle"); return; }
+      updateStatus("clipboard");
+      try {
+        if (await boundedCopyStep(clipboardWrite, "presse-papiers")) {
+          updateStatus("copied",6000);
+          return;
+        }
+      } catch { /* A denied or unanswered request must not leave the action busy. */ }
+      if (!targetIsCurrent()) { updateStatus("idle"); return; }
+      try {
+        downloadPng(blob, fileName);
+        updateStatus("downloaded",6000);
+      } catch { updateStatus("error",6000); }
+    } finally {
+      action.finish(signal);
+    }
   }
 
   const busy = status === "copying" || status === "encoding" || status === "clipboard";

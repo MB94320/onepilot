@@ -14,6 +14,7 @@ const compilerOptions={module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,tar
 function renderVisualActions(canCopy:boolean,policy:P6ExportPolicy|null){
  const require=createRequire(import.meta.url),exports:Record<string,unknown>={};
  const dependencies:Record<string,unknown>={
+  '@/components/p6/useP6ExportScope':{useP6ExportScope:(key:string)=>({key})},
   '@/components/p6/P6ExportPolicy':{useP6ExportPolicy:()=>policy},
   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>'FR'},
   '@/lib/p6-ui/analyticsCopy':{getP6AnalyticsCopy},
@@ -41,6 +42,8 @@ function copyHandler(bindings:Record<string,unknown>):()=>Promise<void>{
 function copyHarness(options:{effectiveCanCopy?:boolean;policy?:P6ExportPolicy;copyData?:string;rejectClipboard?:boolean}={}){
  const targetRef:{current:{isConnected:boolean}|null}={current:{isConnected:true}};
  const calls:string[]=[];
+ const controller=new AbortController();
+ let inFlight=false;
  class Item {
   readonly content:Record<string,Promise<Blob>>;
   constructor(content:Record<string,Promise<Blob>>){this.content=content;}
@@ -48,7 +51,9 @@ function copyHarness(options:{effectiveCanCopy?:boolean;policy?:P6ExportPolicy;c
  const run=copyHandler({
   effectiveCanCopy:options.effectiveCanCopy??true,targetRef,copyData:options.copyData,exportPolicy:options.policy,
   authorizeP6Copy,ClipboardItem:Item,label:'Périmètre',fileName:'scope',
-  updateStatus:()=>{},boundedCopyStep:(operation:Promise<unknown>)=>operation,
+  action:{key:'scope',begin:()=>{if(inFlight)return null;inFlight=true;return controller.signal;},finish:()=>{inFlight=false;}},
+  setStatus:()=>{},feedbackTimer:{current:null},setTimeout:()=>null,
+  boundedCopyStep:(operation:Promise<unknown>)=>operation,
   renderTarget:async()=>{calls.push('render');return {toBlob:(done:(blob:Blob)=>void)=>done(new Blob(['test'],{type:'image/png'}))};},
   navigator:{clipboard:{
    writeText:async()=>{calls.push('text');},
@@ -56,7 +61,7 @@ function copyHarness(options:{effectiveCanCopy?:boolean;policy?:P6ExportPolicy;c
   }},
   downloadPng:(blob:Blob)=>{assert.equal(blob.type,'image/png');calls.push('download');},
  });
- return {run,calls,targetRef};
+ return {run,calls,targetRef,cancel:()=>controller.abort()};
 }
 
 test('Project requirement and staffing projections offer neither export nor a copy-to-PNG bypass',()=>{
@@ -111,6 +116,28 @@ test('a target replaced during fresh authorization can no longer copy its old sc
   attempt.targetRef.current={isConnected:true};
   complete();
   await running;
+  assert.deepEqual(attempt.calls,[]);
+ }
+});
+
+test('scope cancellation while the DOM surface stays mounted suppresses visual and text copy',async()=>{
+ const table=source('src/components/p6/P6DataTable.tsx');
+ const chart=source('src/components/p6/P6ChartCard.tsx');
+ assert.match(table,/const copyScope=canCopyRows&&copyMode==='visual'\?JSON.stringify\(\[view,currentPage,/);
+ assert.match(table,/copyScope=\{copyScope\}/);
+ assert.match(chart,/copyScope=\{canCopy&&copyData===undefined\?JSON.stringify\(exportConfig\)/);
+ for(const copyData of [undefined,'Nom\tHeures']){
+  let complete!:()=>void;
+  const authorization=new Promise<void>(resolve=>{complete=resolve;});
+  let calls=0;
+  const attempt=copyHarness({policy:{allowed:true,authorize:()=>{calls++;return authorization;}},copyData});
+  const running=attempt.run();
+  await attempt.run();
+  assert.equal(calls,1);
+  attempt.cancel();
+  complete();
+  await running;
+  assert.ok(attempt.targetRef.current?.isConnected);
   assert.deepEqual(attempt.calls,[]);
  }
 });
