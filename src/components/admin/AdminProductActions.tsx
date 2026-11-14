@@ -15,6 +15,7 @@ import type { AdminContext } from "@/lib/admin/adminContext";
 import type { AdminCommand } from "@/lib/admin/adminCommand";
 import type { AdminProductOptions, AdminRow } from "@/lib/server/admin/readModelCore";
 import {adminPrivacyCommandError,adminPrivacyCopy,adminPrivacyValue} from './adminPrivacyWorkspace';
+import {adminIdentityCopy,adminIdentityValue} from './adminIdentityWorkspace';
 
 type Membership=AdminProductOptions["accounts"][number]["memberships"][number];
 type Operation=AdminCommand|null;
@@ -135,15 +136,17 @@ export function AdminInvitationRowActions({context,row,onView}:{context:AdminCon
 
 export function AdminIdentityActions({context,row,options,onView}:{context:AdminContext;row:AdminRow;options:AdminProductOptions;onView:()=>void}){
  const router=useRouter();const accounts=useMemo(()=>options.accounts.filter(account=>account.memberships.some(membership=>membership.organization_id===row.organization_id)),[options.accounts,row.organization_id]);const [open,setOpen]=useState(false);const [accountId,setAccountId]=useState(String(row.user_id ?? accounts[0]?.id ?? ""));const account=accounts.find(item=>item.id===accountId);const attach=!row.user_id;const [confirmed,setConfirmed]=useState(false);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");
+ const language=useP6SelectorLanguage(),copy=adminIdentityCopy(language);
+ const action=attach?copy.attach:copy.detach;
  const eligibleAccounts=accounts.filter(item=>item.id!==context.actorId && item.memberships.some(member=>member.organization_id===row.organization_id && (context.authoritySource!=="tenant_admin" || !["owner","admin","tenant_owner","tenant_admin"].includes(member.role))));
  const canAttach=attach ? eligibleAccounts.some(item=>Boolean(item.email)) : eligibleAccounts.some(item=>item.id===accountId);
- async function submit(){setLoading(true);setError("");try{await runCommand(context,{action:attach?"attach_resource":"detach_resource",targetId:row.id,tenantId:String(row.organization_id),reason,payload:attach?{user_id:accountId,expected_email:account?.email,confirmed:true}:{user_id:accountId,confirmed:true}});setOpen(false);router.refresh();}catch(cause){setError(cause instanceof Error?cause.message:"Le service est indisponible.");}finally{setLoading(false);}}
+ async function submit(){setLoading(true);setError("");try{await runCommand(context,{action:attach?"attach_resource":"detach_resource",targetId:row.id,tenantId:String(row.organization_id),reason,payload:attach?{user_id:accountId,expected_email:account?.email,confirmed:true}:{user_id:accountId,confirmed:true}});setOpen(false);router.refresh();}catch{setError(copy.failed);}finally{setLoading(false);}}
  const valid=reasonValid(reason)&&confirmed&&eligibleAccounts.some(item=>item.id===accountId)&&(!attach||Boolean(account?.email));
- return <><P6ActionMenu label="ressource" onView={onView} extraItems={canAttach?[{label:attach?"Comparer et rattacher":"Détacher le compte",icon:UserRoundPen,onSelect:()=>{setOpen(true);setConfirmed(false);setError("");}}]:[]}/><P6Modal title={attach?"Comparer et rattacher":"Détacher le compte"} open={open} onClose={()=>setOpen(false)} destructive={!attach} loading={loading} onConfirm={valid?submit:undefined}>
-  <p className="text-sm">Ressource : {String(row.first_name)} {String(row.last_name)} · {String(row.professional_email ?? "E-mail professionnel non renseigné")}</p>
-  {attach&&<label className="block text-sm">Compte vérifié<select className={goldenInputClassName} value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Sélectionner un compte autorisé</option>{eligibleAccounts.map(item=><option key={item.id} value={item.id}>{item.full_name} · {item.email}</option>)}</select></label>}
-  <p className="rounded-lg border border-slate-300 p-3 text-sm dark:border-slate-600">Comparaison obligatoire : l’e-mail Auth vérifié doit correspondre exactement à l’e-mail professionnel. Aucun rapprochement par nom n’est effectué.</p>
-  <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/>Je confirme manuellement la correspondance et le tenant.</label>
+ return <><P6ActionMenu label={copy.resource} onView={onView} extraItems={canAttach?[{label:action,icon:UserRoundPen,onSelect:()=>{setOpen(true);setConfirmed(false);setError("");}}]:[]}/><P6Modal title={action} open={open} onClose={()=>setOpen(false)} destructive={!attach} loading={loading} onConfirm={valid?submit:undefined}>
+  <p className="text-sm">{copy.resource} · {[row.first_name,row.last_name].filter(Boolean).join(' ')||copy.unknown} · {adminIdentityValue('professional_email',row.professional_email,language)}</p>
+  {attach&&<label className="block text-sm">{copy.verifiedAccount}<select className={goldenInputClassName} value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">{copy.chooseAccount}</option>{eligibleAccounts.map(item=><option key={item.id} value={item.id}>{adminIdentityValue('name',item.full_name,language)} · {adminIdentityValue('email',item.email,language)}</option>)}</select></label>}
+  <p className="rounded-lg border border-slate-300 p-3 text-sm dark:border-slate-600">{copy.compare}</p>
+  <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/>{copy.confirm}</label>
   <P6ReasonField value={reason} onChange={setReason} disabled={loading}/>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
  </P6Modal></>;
 }

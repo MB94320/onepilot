@@ -46,7 +46,12 @@ test("forward candidate fixes status at the canonical RPC source with no Founder
 });
 test("forward-fix UI exposes only audited real actions and honest external states",()=>{
  const source=readFileSync("src/components/admin/AdminProductActions.tsx","utf8");
- for(const text of ["modify_profile","set_membership_role","suspend_membership","reactivate_membership","set_membership_modules","create_project_grant","revoke_project_grant","create_invitation","cancel_invitation","attach_resource","detach_resource","create_privacy_request","cancel_privacy_request","router.refresh()","crypto.randomUUID()","Aucun rapprochement par nom","copy.deliveryNotice","P6ActionMenu"])assert.ok(source.includes(text),text);
+ for(const text of ["modify_profile","set_membership_role","suspend_membership","reactivate_membership","set_membership_modules","create_project_grant","revoke_project_grant","create_invitation","cancel_invitation","attach_resource","detach_resource","create_privacy_request","cancel_privacy_request","router.refresh()","crypto.randomUUID()","copy.deliveryNotice","P6ActionMenu"])assert.ok(source.includes(text),text);
+ const identityCopy=readFileSync("src/components/admin/adminIdentityWorkspace.ts","utf8");
+ assert.match(source,/adminIdentityCopy\(language\)/);
+ assert.match(source,/\{copy.compare\}/);
+ assert.match(identityCopy,/Aucun rapprochement par nom/);
+ assert.match(identityCopy,/Names are never used for matching/);
  const invitationCopy=readFileSync("src/lib/admin/adminInvitationWorkspaceCopy.ts","utf8");
  assert.match(invitationCopy,/L’envoi d’e-mails n’est pas configuré/);
  assert.match(invitationCopy,/Email delivery is not configured/);
