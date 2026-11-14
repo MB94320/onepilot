@@ -37,7 +37,9 @@ const preparationCopy = {
   analyze:'Analyser le projet',analyzing:'Analyse du projet…',analysis:'Analyse Pulse',
   recommendations:'Recommandations',proposedActions:'Actions proposées',analysisSource:'Source consultée',
   reviewActions:'Revue humaine dans les registres',reviewActionsNotice:'Ces liens ouvrent les registres autorisés. Aucune action n’a été créée ni exécutée par P6ONE Pulse.',
+  analysisUnavailable:'Analyse Pulse indisponible',checkEngine:'Vérifier à nouveau',
   engineSetup:'Le moteur local Pulse est désactivé ou aucun modèle local n’est configuré.',
+  engineStatusUnknown:'La configuration du moteur local n’a pas pu être confirmée. Les sources autorisées restent consultables.',
   engineBusy:'Une analyse est déjà en cours. Réessayez dans un instant.',
   engineUnavailable:'Le moteur local ne peut pas fournir l’analyse. Réessayez ou vérifiez sa configuration.',
   projectSources:'Sources du dossier Projet',projectReference:'Référence projet',readProject:'Consulter le dossier',projectLoading:'Lecture des sources Projet…',projectUnavailable:'Les sources du dossier Projet sont indisponibles.',
@@ -66,7 +68,9 @@ const preparationCopy = {
   analyze:'Analyze project',analyzing:'Analyzing project…',analysis:'Pulse analysis',
   recommendations:'Recommendations',proposedActions:'Proposed actions',analysisSource:'Source reviewed',
   reviewActions:'Human review in business registers',reviewActionsNotice:'These links open authorized registers. P6ONE Pulse has not created or executed any action.',
+  analysisUnavailable:'Pulse analysis unavailable',checkEngine:'Check again',
   engineSetup:'The local Pulse engine is disabled or no local model is configured.',
+  engineStatusUnknown:'The local engine configuration could not be confirmed. Authorized sources remain available to read.',
   engineBusy:'An analysis is already running. Try again shortly.',
   engineUnavailable:'The local engine could not provide an analysis. Retry or check its configuration.',
   projectSources:'Project file sources',projectReference:'Project reference',readProject:'Open project file',projectLoading:'Reading Project sources…',projectUnavailable:'The Project file sources are unavailable.',
@@ -110,14 +114,16 @@ type ProjectAnalysisResult = {
  result: PulseProjectAnalysis;
  source: Pick<AssistantProjectFacts,'projectId'|'code'|'coverage'>;
 };
+type ProjectSourceResult = {facts:AssistantProjectFacts;engineConfigured:boolean|null};
 
 function projectContextLinkLabel(link:PulseProjectContextLink,copy:typeof preparationCopy.FR|typeof preparationCopy.EN){
  return link.id==='finance'?copy.openProjectFinance:link.id==='quality'?copy.openProjectQuality:copy.openProject;
 }
 
-function ProjectPulseAnalysis({orgId,reference,question,language,copy,expectedSource,contextLinks}:{
+function ProjectPulseAnalysis({orgId,reference,question,language,copy,expectedSource,contextLinks,onCheckEngine}:{
  orgId:string; reference:string; question:string; language:'FR'|'EN'; copy:typeof preparationCopy.FR|typeof preparationCopy.EN;
  expectedSource:Pick<AssistantProjectFacts,'projectId'|'code'>;contextLinks:readonly PulseProjectContextLink[];
+ onCheckEngine:()=>void;
 }) {
  const request=useMutation<ProjectAnalysisResult,Error>({
   gcTime:0,
@@ -134,15 +140,17 @@ function ProjectPulseAnalysis({orgId,reference,question,language,copy,expectedSo
   },
  });
  const error=request.error?.message;
- const failure=error==='PULSE_NOT_CONFIGURED'?copy.engineSetup:
-  error==='PULSE_BUSY'?copy.engineBusy:error?.startsWith('PROJECT_')?projectErrorLabel(error,copy):copy.engineUnavailable;
+ const failure=error==='PULSE_BUSY'?copy.engineBusy:error?.startsWith('PROJECT_')?projectErrorLabel(error,copy):copy.engineUnavailable;
  const output=request.data?.result;
  const source=request.data?.source;
  const sourceLink=contextLinks.find(link=>link.id==='project');
  const hasFollowUp=Boolean(output&&(output.recommendations.length>0||output.proposedActions.length>0));
  return <section className="space-y-3 border-t border-slate-200 pt-3 dark:border-slate-700" aria-label={copy.analysis}>
-  <P6Button onClick={()=>request.mutate()} disabled={!question.trim()||request.isPending}>{request.isPending?copy.analyzing:copy.analyze}</P6Button>
-  {request.isError&&<p role="alert" className="text-sm">{failure}</p>}
+  {error==='PULSE_NOT_CONFIGURED'?<P6CoverageNotice title={copy.analysisUnavailable} tone="warning"
+   action={<P6Button onClick={onCheckEngine}>{copy.checkEngine}</P6Button>}>{copy.engineSetup}</P6CoverageNotice>:<>
+    <P6Button onClick={()=>request.mutate()} disabled={!question.trim()||request.isPending}>{request.isPending?copy.analyzing:copy.analyze}</P6Button>
+    {request.isError&&<p role="alert" className="text-sm">{failure}</p>}
+  </>}
   {output&&source&&<div className="space-y-3 text-sm" aria-live="polite">
    <div><h4 className="font-semibold">{copy.analysis}</h4><p className="whitespace-pre-line">{output.analysis}</p></div>
    {[{title:copy.recommendations,items:output.recommendations},{title:copy.proposedActions,items:output.proposedActions}].map(({title,items})=>items.length>0&&
@@ -182,17 +190,20 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const intentLabel=intent?localizedLabel(copy.intents,intent.id,intent.question):"";
   const question=questionDraft?.key===contextKey?questionDraft.value:intentLabel;
   const canReadProjectFacts=canReadDocuments&&modules.includes("projects")&&intent?.read==="project";
-  const projectFacts=useQuery<AssistantProjectFacts>({
+  const projectFacts=useQuery<ProjectSourceResult>({
    queryKey:['assistant-project-facts',tenant?.id,requestedProject],enabled:requestedProject!==null&&canReadProjectFacts,retry:false,staleTime:0,gcTime:0,
    queryFn:async({signal})=>{
     const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/assistant-project?reference='+encodeURIComponent(requestedProject??''),{cache:'no-store',credentials:'same-origin',signal});
     if(!response.ok)throw Error(pulseProjectReadFailure(response.status));
     const result=await response.json();
     if(!result?.facts)throw Error('PROJECT_SOURCES_UNAVAILABLE');
-    return result.facts;
+    return {facts:result.facts,engineConfigured:typeof result.engineConfigured==='boolean'?result.engineConfigured:null};
    },
   });
-  const projectContextLinks=projectFacts.data?pulseProjectContextLinks(orgId,projectFacts.data.projectId,modules):[];
+  const projectSource=projectFacts.data?.facts;
+  const engineConfigured=projectFacts.data?.engineConfigured;
+  const projectContextLinks=projectSource?pulseProjectContextLinks(orgId,projectSource.projectId,modules):[];
+  const checkEngine=()=>{void projectFacts.refetch();};
   const requestedDocumentQuery=workspace.assistant_document_search==='open'&&documentQuery&&!invalidDocumentQuery?documentQuery:null;
   const documentSearch=useQuery<{rows:AssistantDocumentSearchEntry[];total:number}>({
    queryKey:['assistant-document-search',tenant?.id,requestedDocumentQuery],enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent?.read==='catalogue',retry:false,staleTime:0,gcTime:0,
@@ -297,23 +308,26 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           </label>
           <P6Button type="submit" disabled={!validProjectReference||projectFacts.isFetching}>{copy.readProject}</P6Button>
         </form>
-        {requestedProject&&(projectFacts.isPending||projectFacts.isFetching?<p role="status" className="text-sm">{copy.projectLoading}</p>:projectFacts.isError?<p role="alert" className="text-sm">{projectErrorLabel(projectFacts.error.message,copy)}</p>:projectFacts.data&&
+        {requestedProject&&(projectFacts.isPending||projectFacts.isFetching?<p role="status" className="text-sm">{copy.projectLoading}</p>:projectFacts.isError?<p role="alert" className="text-sm">{projectErrorLabel(projectFacts.error.message,copy)}</p>:projectSource&&
           <div className="space-y-2">
-            <p className="text-sm font-medium">{projectFacts.data.code} · {projectFacts.data.name}</p>
+            <p className="text-sm font-medium">{projectSource.code} · {projectSource.name}</p>
             {projectContextLinks.length>0&&<nav aria-label={copy.projectContext} className="flex flex-wrap gap-3 text-sm">{projectContextLinks.map(link=><Link key={link.id} className={goldenSecondaryButtonClassName} href={link.href} prefetch={false}>{projectContextLinkLabel(link,copy)}</Link>)}</nav>}
-            {projectFacts.data.coverage==="directory"&&<p role="status" className="text-sm">{copy.directoryCoverage}</p>}
+            {projectSource.coverage==="directory"&&<p role="status" className="text-sm">{copy.directoryCoverage}</p>}
             <P6PropertyGrid columns={2} items={[
-              {label:copy.projectPeriod,value:formatP6Date(projectFacts.data.startDate,{locale})+' – '+formatP6Date(projectFacts.data.endDate,{locale})},
-              {label:copy.projectTasks,value:projectFacts.data.tasks??copy.notAvailable},
-              {label:copy.projectRisks,value:projectFacts.data.qualityReadable?projectFacts.data.risks??copy.notAvailable:copy.qualityRequired},
-              {label:copy.projectActions,value:projectFacts.data.qualityReadable?projectFacts.data.actions??copy.notAvailable:copy.qualityRequired},
+              {label:copy.projectPeriod,value:formatP6Date(projectSource.startDate,{locale})+' – '+formatP6Date(projectSource.endDate,{locale})},
+              {label:copy.projectTasks,value:projectSource.tasks??copy.notAvailable},
+              {label:copy.projectRisks,value:projectSource.qualityReadable?projectSource.risks??copy.notAvailable:copy.qualityRequired},
+              {label:copy.projectActions,value:projectSource.qualityReadable?projectSource.actions??copy.notAvailable:copy.qualityRequired},
             ]}/>
           </div>)}
       </section>}
-      {canReadProjectFacts&&requestedProject&&projectFacts.isSuccess&&!projectFacts.isFetching&&
-        <ProjectPulseAnalysis key={JSON.stringify([contextKey,requestedProject,question,language])}
+      {canReadProjectFacts&&requestedProject&&projectFacts.isSuccess&&!projectFacts.isFetching&&projectSource&&(
+        engineConfigured===true?<ProjectPulseAnalysis key={JSON.stringify([contextKey,requestedProject,projectSource.projectId,question,language])}
           orgId={orgId} reference={requestedProject} question={question} language={language==='EN'?'EN':'FR'} copy={copy}
-          expectedSource={{projectId:projectFacts.data.projectId,code:projectFacts.data.code}} contextLinks={projectContextLinks}/>}
+          expectedSource={{projectId:projectSource.projectId,code:projectSource.code}} contextLinks={projectContextLinks} onCheckEngine={checkEngine}/>:<P6CoverageNotice
+          title={copy.analysisUnavailable} tone="warning" action={<P6Button onClick={checkEngine}>{copy.checkEngine}</P6Button>}>
+          {engineConfigured===false?copy.engineSetup:copy.engineStatusUnknown}
+        </P6CoverageNotice>)}
       {canReadDocuments&&intent?.read==='catalogue'&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.searchResults}>
         <p className="text-sm text-slate-600 dark:text-slate-300">{copy.searchDescription}</p>
         <P6Button variant="secondary" disabled={!documentQuery||invalidDocumentQuery||documentSearch.isFetching} onClick={()=>{

@@ -9,6 +9,8 @@ import {analyzePulseProject,localPulseModel,pulseBoundedJson,pulseProjectInput} 
 
 const headers={'Cache-Control':'private, no-store','Vary':'Cookie'};
 const response=(status:number,message:string)=>NextResponse.json({message},{status,headers});
+const configuredPulseModel=()=>localPulseModel(process.env.P6ONE_PULSE_LOCAL_ENABLED,process.env.P6ONE_PULSE_LOCAL_MODEL);
+const projectResponse=(facts:AssistantProjectFacts)=>NextResponse.json({facts,engineConfigured:configuredPulseModel()!==null},{headers});
 
 export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}) {
  const code=assistantProjectReference(new URL(request.url).searchParams.get('reference'));
@@ -31,10 +33,10 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   if(failure==='QUALITY_PROJECT_DENIED')return response(403,'La lecture de ce projet n’est pas autorisée.');
   const qualityReadable=context.allowedModules.includes('quality');
   if(failure==='QUALITY_PROJECT_PROJECTION_MISSING'){
-   return NextResponse.json({facts:assistantProjectDirectoryFacts(project,qualityReadable)},{headers});
+   return projectResponse(assistantProjectDirectoryFacts(project,qualityReadable));
   }
   if(failure)throw Error(failure);
-  return NextResponse.json({facts:assistantProjectFacts(detail.data,project,qualityReadable)},{headers});
+  return projectResponse(assistantProjectFacts(detail.data,project,qualityReadable));
  }catch(error){
   if(error instanceof Error&&error.message==='TENANT_DENIED')return response(403,'Organisation inaccessible.');
   return response(503,'Les sources du dossier Projet sont indisponibles.');
@@ -55,7 +57,7 @@ export async function POST(request: Request, context: { params: Promise<{ orgId:
  if (!source.ok) return failure(source.status, 'PROJECT_SOURCE_UNAVAILABLE');
  const { facts } = await source.json() as { facts: AssistantProjectFacts };
 
- const model = localPulseModel(process.env.P6ONE_PULSE_LOCAL_ENABLED, process.env.P6ONE_PULSE_LOCAL_MODEL);
+ const model = configuredPulseModel();
  if (!model) return failure(503, 'PULSE_NOT_CONFIGURED');
  if (analysisInProgress) return failure(429, 'PULSE_BUSY');
 

@@ -24,10 +24,10 @@ test('missing entitlement, invalid UUID and empty tenant fail closed',()=>{
 
 test('P6ONE Pulse binds resolved server facts to localized contextual links without starting inference',()=>{
  const page=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
- assert.match(page,/projectFacts\.data\?pulseProjectContextLinks\(orgId,projectFacts\.data\.projectId,modules\):\[\]/);
+ assert.match(page,/projectSource\?pulseProjectContextLinks\(orgId,projectSource\.projectId,modules\):\[\]/);
  assert.match(page,/link\.id==='finance'\?copy\.openProjectFinance:link\.id==='quality'\?copy\.openProjectQuality:copy\.openProject/);
  assert.match(page,/projectContext:'Routes contextualisées autorisées'/);
  assert.match(page,/projectContext:'Authorized contextual routes'/);
- const contextual=page.slice(page.indexOf('const projectContextLinks='),page.indexOf('const requestedDocumentQuery='));
+ const contextual=page.slice(page.indexOf('const projectContextLinks='),page.indexOf('const checkEngine='));
  assert.doesNotMatch(contextual,/analyzePulseProject|P6ONE_PULSE_LOCAL|fetch\(/);
 });

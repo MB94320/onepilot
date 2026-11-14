@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import ts from 'typescript';
 import { analyzePulseProject, localPulseModel, pulseBoundedJson, pulseProjectInput } from '../../src/lib/server/pulseProjectAnalysis.ts';
 import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectReadFailure} from '../../src/lib/business/assistantPreparationContext.ts';
+import * as projectFacts from '../../src/lib/business/assistantProjectFacts.ts';
 
 const input = { reference: 'TEST-1', question: 'Explain my project', language: 'EN' as const };
 const facts = { projectId: 'fixture', code: 'TEST-1', name: 'Fixture',
@@ -79,4 +81,56 @@ test('Pulse distinguishes authentication, permission, missing reference and unav
  assert.match(page,/if\(!response\.ok\)throw Error\(pulseProjectReadFailure\(response\.status\)\)/);
  assert.match(page,/projectErrorLabel\(projectFacts\.error\.message,copy\)/);
  assert.match(page,/projectFacts\.isSuccess&&!projectFacts\.isFetching/);
+});
+
+test('authorized Project GET reports only whether the local engine is configured and never calls it',async()=>{
+ const route=readFileSync('src/app/api/organizations/[orgId]/documents/assistant-project/route.ts','utf8');
+ const javascript=ts.transpileModule(route,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const project={id:'a1111111-1111-4111-8111-111111111111',code:'TEST-1',name:'Fixture',start_date:null,end_date:null};
+ const query={select:()=>query,eq:()=>query,is:()=>query,maybeSingle:async()=>({data:project,error:null})};
+ let userContext:{tenants:{id:string;slug:string}[];allowedModules:string[]}|null=null;
+ let failure='QUALITY_PROJECT_PROJECTION_MISSING';
+ let dbReads=0;
+ const dependencies:Record<string,unknown>={
+  'next/server':{NextResponse:Response},
+  '@/lib/server/auth/uiContext':{getUiContext:async()=>userContext},
+  '@/lib/supabase/server':{createClient:async()=>{dbReads++;return {from:()=>query,rpc:async()=>({data:null,error:null})};}},
+  '@/lib/business/assistantProjectFacts':projectFacts,
+  '@/lib/business/qualityRecords':{qualityProjectProjectionFailure:()=>failure},
+  '@/lib/business/requestSecurity':{},
+  '@/lib/server/pulseProjectAnalysis':{localPulseModel,analyzePulseProject:()=>assert.fail('GET must not call inference')},
+ };
+ const env={P6ONE_PULSE_LOCAL_ENABLED:'0',P6ONE_PULSE_LOCAL_MODEL:'fixture:local'};
+ const exports={} as {GET:(request:Request,context:{params:Promise<{orgId:string}>})=>Promise<Response>};
+ new Function('require','exports','process',javascript)((id:string)=>dependencies[id],exports,{env});
+ const run=(orgId='tenant-a')=>exports.GET(new Request('http://localhost/documents/assistant-project?reference=TEST-1'),{params:Promise.resolve({orgId})});
+ assert.equal((await run()).status,401);
+ userContext={tenants:[{id:'id-a',slug:'tenant-a'}],allowedModules:['documents','projects']};
+ assert.equal((await run('foreign')).status,403);
+ assert.equal(dbReads,0);
+ failure='QUALITY_PROJECT_DENIED';
+ const denied=await run();
+ assert.equal(denied.status,403);
+ assert.equal('engineConfigured' in await denied.json(),false);
+ failure='QUALITY_PROJECT_PROJECTION_MISSING';
+ const disabled=await run();
+ assert.equal(disabled.headers.get('cache-control'),'private, no-store');
+ assert.equal(disabled.headers.get('vary'),'Cookie');
+ assert.deepEqual(await disabled.json(),{facts:projectFacts.assistantProjectDirectoryFacts(project,false),engineConfigured:false});
+ env.P6ONE_PULSE_LOCAL_ENABLED='1';
+ assert.deepEqual(await (await run()).json(),{facts:projectFacts.assistantProjectDirectoryFacts(project,false),engineConfigured:true});
+ env.P6ONE_PULSE_LOCAL_MODEL='fixture:cloud';
+ assert.equal((await (await run()).json()).engineConfigured,false);
+});
+
+test('Pulse keeps authorized sources available while a missing or unknown engine prevents sending the question',()=>{
+ const page=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
+ assert.match(page,/typeof result\.engineConfigured==='boolean'\?result\.engineConfigured:null/);
+ assert.match(page,/engineConfigured===true\?<ProjectPulseAnalysis/);
+ assert.match(page,/engineConfigured===false\?copy\.engineSetup:copy\.engineStatusUnknown/);
+ assert.match(page,/const checkEngine=\(\)=>\{void projectFacts\.refetch\(\);\}/);
+ assert.match(page,/error==='PULSE_NOT_CONFIGURED'\?<P6CoverageNotice/);
+ assert.match(page,/analysisUnavailable:'Analyse Pulse indisponible'/);
+ assert.match(page,/analysisUnavailable:'Pulse analysis unavailable'/);
+ assert.match(page,/const projectContextLinks=projectSource\?pulseProjectContextLinks/);
 });
