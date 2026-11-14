@@ -13,6 +13,7 @@ import {resourceStaffingDemandCoverage,staffingAssignmentPeriodIssue} from '../.
 import {financePeriodEconomics,financeReceivable} from '../../src/lib/business/financePeriods.ts';
 import {financeReceivableReconciliation} from '../../src/lib/finance/receivableReconciliation.ts';
 import {executiveObjectives} from '../../src/lib/pilotage/executiveSignals.ts';
+import {executiveDashboard,executiveReceivableSourceHref} from '../../src/lib/pilotage/executiveDashboard.ts';
 import {assistantDocumentPage,assistantDocumentSearch} from '../../src/lib/business/assistantDocumentSearch.ts';
 import {documentVersionComparison,readDocumentCatalogueVersion,readDocumentPulseReturn} from '../../src/lib/business/documentContextLinks.ts';
 import {documentCatalogueProjection,documentVersionReadProjection} from '../../src/lib/business/documentReferences.ts';
@@ -93,6 +94,25 @@ test('project WBS, staffing, invoice, collections and dated executive objective 
     assert.equal(s.payment.invoice_id,s.invoice.id);
     const receivable = financeReceivable({...s.financialPeriod,invoice_due_date:s.invoice.due_date});
     assert.equal(receivable.outstanding,[20000,9000,0][index]);
+    const project={...s.project,name:s.project.code,status:"active",currency:s.invoice.currency,project_manager_name:null};
+    const period={...s.financialPeriod,invoice_reference:s.invoice.code,invoice_due_date:s.invoice.due_date};
+    const executive=executiveDashboard({state:"complete",rows:[project]},
+      {state:"complete",rows:[period,other.financialPeriod]},
+      {projectId:project.id,year:"2026",valid:true},"2026-12-01");
+    const summary=executive.projectFinance[0];
+    assert.equal(summary.margin,economics.margin);
+    assert.equal(summary.overdue,receivable.outstanding);
+    const source=executiveReceivableSourceHref(s.slug,project.id,summary.overdueSource);
+    if(index===2){
+      assert.equal(source,null);
+    }else{
+      assert.ok(source);
+      const link=new URL(source,"https://p6one.invalid");
+      assert.equal(link.pathname,"/"+s.slug+"/finance/recouvrement");
+      assert.equal(link.searchParams.get("finance_project"),project.id);
+      assert.equal(link.searchParams.get("finance_record"),period.id);
+      assert.equal(link.searchParams.get("finance_year"),"2026");
+    }
     assert.equal(financeReceivableReconciliation({outstandingAmount:receivable.outstanding,invoiced:s.invoice.amount,collected:s.payment.amount}).state,'complete');
     const objectives = executiveObjectives([s.objective,other.objective],[s.measurement,other.measurement],s.pulse.project,'2026','2026-12-01');
     assert.deepEqual(objectives.map(row=>[row.id,row.sourceProjectId,row.gap]),[[s.pulse.objective,s.project.id,[-20,-25,0][index]]]);
