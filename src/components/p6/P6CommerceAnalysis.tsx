@@ -53,14 +53,14 @@ export function P6CommerceCharts({metrics,canExport,leading}:{metrics:Metrics;ca
  </P6ChartGrid>;
 }
 
-export function P6CommerceAnalysis({metrics,orgId,returnContext,scopeLabel,partialSource=false,canExport}:{metrics:Metrics;orgId:string;returnContext:CommerceCockpitReturnContext;scopeLabel?:string;partialSource?:boolean;canExport:boolean}){
+export function P6CommerceAnalysis({metrics,orgId,returnContext,scopeLabel,periodLabel,partialSource=false,canExport}:{metrics:Metrics;orgId:string;returnContext:CommerceCockpitReturnContext;scopeLabel?:string;periodLabel?:string;partialSource?:boolean;canExport:boolean}){
  const language=useP6SelectorLanguage(),locale=language==='EN'?'en':'fr',copy=getP6CommerceAnalysisCopy(language);
  const geographyCopy=getP6GeographyCopy(language);
  const [{geoMetric,geoAssignment},updateMapContext]=useWorkspaceQuery(mapContext);
  const searchParams=useSearchParams();
  const amount=(value:number|null|undefined)=>formatP6Currency(value,{locale,fallback:geographyCopy.unavailable});
  return <section aria-label={copy.geography} className="space-y-4">
-  <P6CommerceChoropleth measures={metrics.geography} scopeLabel={scopeLabel} unlocated={metrics.unlocated} partialSource={partialSource} canExport={canExport}
+  <P6CommerceChoropleth measures={metrics.geography} scopeLabel={scopeLabel} periodLabel={periodLabel} unlocated={metrics.unlocated} partialSource={partialSource} canExport={canExport}
     renderSelection={(scope,boundaries)=>{
      if(scope.level!=='country'&&scope.level!=='region')return null;
      const country=resolveP6Country(scope.alpha3);

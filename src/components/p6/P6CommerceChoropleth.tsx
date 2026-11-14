@@ -9,7 +9,7 @@ import {goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
 const mapMetricContext = {geoMetric:'pipeline'};
 
 /** Commerce adapter over the shared ISO/world Golden map. */
-export function P6CommerceChoropleth({measures,scopeLabel,unlocated=0,partialSource=false,canExport,renderSelection}:{measures:readonly GeographicMeasure[];scopeLabel?:string;unlocated?:number;partialSource?:boolean;canExport?:boolean;renderSelection?:ComponentProps<typeof P6WorldChoropleth>['renderSelection']}){
+export function P6CommerceChoropleth({measures,scopeLabel,periodLabel,unlocated=0,partialSource=false,canExport,renderSelection}:{measures:readonly GeographicMeasure[];scopeLabel?:string;periodLabel?:string;unlocated?:number;partialSource?:boolean;canExport?:boolean;renderSelection?:ComponentProps<typeof P6WorldChoropleth>['renderSelection']}){
  const copy=getP6GeographyCopy(useP6SelectorLanguage());
  const [context,updateContext]=useWorkspaceQuery(mapMetricContext);
  const volume=context.geoMetric==='opportunities';
@@ -17,7 +17,7 @@ export function P6CommerceChoropleth({measures,scopeLabel,unlocated=0,partialSou
  return <P6WorldChoropleth
   title={volume ? metricLabel : copy.pipelineTitle}
   description={`${scopeLabel?`${scopeLabel} · `:''}${volume?copy.opportunityDetails:copy.pipelineDetails}`}
-  period={copy.accessibleDates}
+  period={periodLabel??copy.accessibleDates}
   unlocated={unlocated}
   partialSource={partialSource}
   canExport={canExport}
