@@ -18,7 +18,7 @@ test('a verified GED version can only become an exact read candidate in Quality'
  assert.deepEqual(Object.fromEntries(qualityReturn.searchParams),{ged_document:documentId,quality_version:versionId,view:'register'});
  for(const input of [
   ['',documentId,versionId],['asteria','invalid',versionId],['asteria',documentId,'invalid'],
- ] as const)assert.equal(documentQualityEvidenceCandidateHref(...input),null);
+ ] as const)assert.equal(documentQualityEvidenceCandidateHref(input[0],input[1],input[2]),null);
 });
 
 test('the active GED action requires fresh tenant catalogue, Quality entitlement and an exact version read',()=>{
