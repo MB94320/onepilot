@@ -4,9 +4,9 @@ import { projectStatusSemantic } from '@/lib/projects/projectSemantics';
 import { commercialStageKey, commercialStageLabel } from '@/lib/business/commerceMetrics';
 import { P6SemanticBadge as CanonicalBadge } from './P6SemanticBadge';
 
-export function P6BusinessBadge({concept,value,missingLabel='Non renseigné'}:{concept:keyof typeof BadgeConceptRegistry;value?:string|number|null;missingLabel?:string}){
- const entry=BadgeConceptRegistry[concept];const unknown=value===null;
- return <span data-p6-business-badge={concept} className={`inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold leading-4 ${ColorRegistry[unknown?'neutral':entry.tone]}`} title={unknown?'Source non renseignée — aucune valeur inventée':entry.label}>{entry.label}{value!==undefined&&<> : {unknown?missingLabel:value}</>}</span>;
+export function P6BusinessBadge({concept,value,label,missingLabel='Non renseigné'}:{concept:keyof typeof BadgeConceptRegistry;value?:string|number|null;label?:string;missingLabel?:string}){
+ const entry=BadgeConceptRegistry[concept];const unknown=value===null;const caption=label??entry.label;
+ return <span data-p6-business-badge={concept} className={`inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold leading-4 ${ColorRegistry[unknown?'neutral':entry.tone]}`} title={unknown?missingLabel:caption}>{caption}{value!==undefined&&<> : {unknown?missingLabel:value}</>}</span>;
 }
 // Compatibility path: preserve the complete canonical badge contract, including categories.
 export {P6SemanticBadge} from './P6SemanticBadge';
