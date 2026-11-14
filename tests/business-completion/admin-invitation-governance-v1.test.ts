@@ -80,7 +80,8 @@ test('both mounted Admin routes use the URL-selected invitation with fresh row a
  assert.match(workspace,/adminInvitationSelection\(model\.rows,invitationValues\)/);
  assert.match(workspace,/updateInvitationsWorkspace\(\{admin_invitation:row\?\.id\?\?""\}\)/);
  assert.match(workspace,/isInvitation&&invitationValues\.length>0&&!selectedInvitation/);
- assert.match(workspace,/selectedId=\{\(selectedInvitation\?\?selectedAudit\?\?selectedUser\?\?selectedSession\)\?\.id\}/);
+ assert.match(workspace,/selectedInvitation=isInvitation\?adminInvitationSelection\(model.rows,invitationValues\):null/);
+ assert.match(workspace,/selectedId=\{\(selectedInvitation\?\?selectedAudit\?\?selectedUser\?\?selectedSession\?\?selectedPrivacy\)\?\.id\}/);
  assert.match(actions,/action:"cancel_invitation",targetId:row\.id,tenantId:String\(row\.organization_id\),reason/);
  assert.match(actions,/setReason\(""\);router\.refresh\(\)/);
  assert.match(actions,/if\(!response\.ok \|\| !result\.verified\)throw new AdminCommandError/);
@@ -91,7 +92,7 @@ test('the invitation register permits consultation copy only on READ and has no 
  const context=readFileSync('src/lib/admin/adminContext.ts','utf8');
  assert.match(context,/permissions: \["READ", "ADMIN"\]/);
  assert.match(workspace,/canExport=\{!isInvitation\} canCopy=\{!isInvitation\|\|context\.permissions\.includes\('READ'\)\} copyMode=\{isInvitation\?'data':'visual'\}/);
- assert.match(workspace,/legend=\{isInvitation\?invitationCopy\.consultationScope:undefined\}/);
+ assert.match(workspace,/legend=\{isInvitation\?invitationCopy\.consultationScope:isPrivacy\?privacyCopy\.scope:undefined\}/);
  assert.match(adminInvitationCopy.FR.consultationScope,/copie.*lot chargé.*export du registre est indisponible/);
  assert.match(adminInvitationCopy.EN.consultationScope,/Copy.*loaded server page.*export is unavailable/);
 });

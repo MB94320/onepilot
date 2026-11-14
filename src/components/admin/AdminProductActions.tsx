@@ -13,6 +13,7 @@ import { domainLabel } from "@/lib/p6-ui/domainLabels";
 import type { AdminContext } from "@/lib/admin/adminContext";
 import type { AdminCommand } from "@/lib/admin/adminCommand";
 import type { AdminProductOptions, AdminRow } from "@/lib/server/admin/readModelCore";
+import {adminPrivacyCommandError,adminPrivacyCopy,adminPrivacyValue} from './adminPrivacyWorkspace';
 
 type Membership=AdminProductOptions["accounts"][number]["memberships"][number];
 type Operation=AdminCommand|null;
@@ -148,7 +149,9 @@ export function AdminIdentityActions({context,row,options,onView}:{context:Admin
 
 export function AdminPrivacyRowActions({context,row,onView}:{context:AdminContext;row:AdminRow;onView:()=>void}){
  const router=useRouter();const [open,setOpen]=useState(false);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");
+ const language=useP6SelectorLanguage(),copy=adminPrivacyCopy(language);
  const canCancel=String(row.status)==="submitted";
- async function submit(){setLoading(true);setError("");try{await runCommand(context,{action:"cancel_privacy_request",targetId:row.id,tenantId:String(row.organization_id),reason,payload:{}});setOpen(false);router.refresh();}catch(cause){setError(cause instanceof Error?cause.message:"Le service est indisponible.");}finally{setLoading(false);}}
- return <><P6ActionMenu label="demande" onView={onView} extraItems={canCancel?[{label:"Annuler la demande",icon:PauseCircle,onSelect:()=>setOpen(true),tone:"rose"}]:[]}/><P6Modal title="Annuler la demande" open={open} onClose={()=>setOpen(false)} destructive loading={loading} onConfirm={reasonValid(reason)?submit:undefined}><p className="text-sm">Aucune suppression automatique ne sera exécutée. La décision restera auditée.</p><P6ReasonField value={reason} onChange={setReason} disabled={loading}/>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}</P6Modal></>;
+ const openCancellation=()=>{setReason("");setError("");setOpen(true);};
+ async function submit(){if(!canCancel||!reasonValid(reason)||loading)return;setLoading(true);setError("");try{await runCommand(context,{action:"cancel_privacy_request",targetId:row.id,tenantId:String(row.organization_id),reason,payload:{}});setOpen(false);router.refresh();}catch(cause){setError(adminPrivacyCommandError(cause instanceof AdminCommandError?cause.code:null,language));}finally{setLoading(false);}}
+ return <><P6ActionMenu label={String(adminPrivacyValue('request_type',row.request_type,language))} onView={onView} extraItems={canCancel?[{label:copy.cancel,icon:PauseCircle,onSelect:openCancellation,tone:"rose"}]:[]}/><P6Modal title={copy.cancel} open={open} onClose={()=>setOpen(false)} destructive loading={loading} onConfirm={canCancel&&reasonValid(reason)?submit:undefined}><p className="text-sm">{copy.cancelDetail}</p><P6ReasonField value={reason} onChange={setReason} disabled={loading}/>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}</P6Modal></>;
 }
