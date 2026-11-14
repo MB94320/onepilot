@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {projectRecordSelectionQuery,readPlanningWorkspace,readProjectRecordSelection,timelineMilestoneMatches} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
+import {projectRecordSelectionQuery,readPlanningWorkspace,readProjectRecordSelection,timelineMilestoneMatches,timelineProjectMatches,timelineProjectSearchText} from '../../src/lib/projects/planningWorkspaceNavigation.ts';
 
 test('a planning record drawer survives F5 without dropping view, project or filters',()=>{
  const initial=new URLSearchParams('view=critical&projectId=project-1&status=active&q=jalon&foreign=kept');
@@ -70,4 +70,20 @@ test('Timeline URL date and criticality filters use the same milestone fields fo
  assert.match(page,/onChange\('critical',event\.target\.value\)/);
  assert.match(page,/Jalons prévus à partir du/);
  assert.match(board,/No milestone in the current scope/);
+});
+
+test('Timeline keeps a readable parent card for a milestone matched independently of the project title, status or owner',()=>{
+ const scope=readPlanningWorkspace(new URLSearchParams('q=Kickoff&status=planned&managerId=milestone-owner&projectId=atlas&clientId=client-a')).filters;
+ const atlas={id:'atlas',name:'Atlas Engineering',status:'active',project_manager_employee_id:'project-manager'};
+ assert.equal(timelineProjectMatches(atlas,scope,'client-a',new Set(['atlas'])),true);
+ assert.equal(timelineProjectMatches(atlas,scope,'client-a',new Set()),false);
+ assert.equal(timelineProjectMatches(atlas,scope,'client-b',new Set(['atlas'])),false);
+ assert.equal(timelineProjectMatches({...atlas,id:'orion'},scope,'client-a',new Set(['atlas','orion'])),false);
+ assert.equal(timelineProjectMatches({...atlas,id:undefined},scope,'client-a',new Set(['atlas'])),false);
+ const byProject=readPlanningWorkspace(new URLSearchParams('q=%20ATLAS%20&status=active&managerId=project-manager')).filters;
+ assert.equal(timelineProjectMatches(atlas,byProject,'client-a',new Set()),true);
+ assert.ok(timelineProjectSearchText(atlas).includes('atlas'));
+ const page=readFileSync('src/components/projects/ProjectManagementPage.tsx','utf8');
+ assert.match(page,/mode==='timeline'\?timelineProjectSearchText\(parent\):''/);
+ assert.match(page,/enriched\.projects\.filter\(row=>timelineProjectMatches\(row,filters,projectClientFilterKey\(row\),visibleProjectIds\)\)/);
 });

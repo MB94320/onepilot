@@ -15,7 +15,7 @@ import {p6ExportDisplayValue} from '@/lib/p6-ui/exportDisplay';
 import {p6TableMatchesSearch} from '@/lib/p6-ui/tableSearch';
 import {sortGoldenRows} from '@/lib/projects/goldenModel';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
-import {readPlanningWorkspace,planningWorkspaceQuery,readProjectRecordSelection,projectRecordSelectionQuery,timelineMilestoneMatches,type PlanningWorkspaceView,type PlanningFilterKey} from '@/lib/projects/planningWorkspaceNavigation';
+import {readPlanningWorkspace,planningWorkspaceQuery,readProjectRecordSelection,projectRecordSelectionQuery,timelineMilestoneMatches,timelineProjectMatches,timelineProjectSearchText,type PlanningWorkspaceView,type PlanningFilterKey} from '@/lib/projects/planningWorkspaceNavigation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import { P6Info as HrInfo, P6EntityCard, P6PropertyGrid, P6ActionMenu, P6KpiCard as HrMetricCard, P6KpiGroup, P6PageHeader, P6PageShell, P6SectionCard as HrSectionCard, P6SemanticBadge, P6Button, P6EmptyState } from "@/components/p6/P6Primitives";
 import { P6RecordStatusBadge as HrStatusBadge } from "@/components/p6/P6BusinessBadge";
@@ -2612,6 +2612,7 @@ export default function ProjectManagementPage({
       parent.client_name,
       parent.manager_name,
       parent.program_name,
+      mode==='timeline'?timelineProjectSearchText(parent):'',
     ]
       .join(" ")
       .toLowerCase();
@@ -2659,28 +2660,7 @@ export default function ProjectManagementPage({
     ),
   );
   const projectScope = mode === "timeline"
-    ? enriched.projects.filter((row) => {
-        const searchable = [
-          row.code,
-          row.name,
-          row.description,
-          row.client_name,
-          row.manager_name,
-          row.program_name,
-        ]
-          .join(" ")
-          .toLowerCase();
-        const projectStatus = row.archived_at ? "archived" : row.status;
-        return (
-          (!filters.search.trim() ||
-            searchable.includes(filters.search.trim().toLowerCase())) &&
-          (filters.status === "all" || projectStatus === filters.status) &&
-          (filters.project === "all" || row.id === filters.project) &&
-          (filters.client === "all" || projectClientFilterKey(row) === filters.client) &&
-          (filters.manager === "all" ||
-            row.project_manager_employee_id === filters.manager)
-        );
-      })
+    ? enriched.projects.filter(row=>timelineProjectMatches(row,filters,projectClientFilterKey(row),visibleProjectIds))
     : enriched.projects.filter((row) =>
         visibleProjectIds.has(String(row.id)),
       );

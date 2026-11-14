@@ -42,3 +42,29 @@ export function timelineMilestoneMatches(row:{planned_date?:unknown;forecast_dat
  if(scope.critical==='all')return true;
  return scope.critical==='yes'?row.critical===true:row.critical===false;
 }
+
+type TimelineProject = {
+ id?: unknown; code?: unknown; name?: unknown; description?: unknown; client_name?: unknown;
+ manager_name?: unknown; program_name?: unknown; project_manager_employee_id?: unknown; status?: unknown;
+ archived_at?: unknown;
+};
+
+export function timelineProjectSearchText(project: TimelineProject){
+ return [project.code,project.name,project.description,project.client_name,project.manager_name,project.program_name].join(' ').toLowerCase();
+}
+
+/** Keep a readable parent card whenever a milestone survived the workspace filters. */
+export function timelineProjectMatches(
+ project: TimelineProject,
+ scope: Pick<PlanningFilters,'search'|'status'|'project'|'client'|'manager'>,
+ clientKey: string,
+ visibleMilestoneProjectIds: ReadonlySet<string>,
+){
+ const id=String(project.id??'');
+ if(!id||(scope.project!=='all'&&id!==scope.project)||(scope.client!=='all'&&clientKey!==scope.client))return false;
+ if(visibleMilestoneProjectIds.has(id))return true;
+ const status=project.archived_at?'archived':project.status;
+ return (!scope.search.trim()||timelineProjectSearchText(project).includes(scope.search.trim().toLowerCase()))&&
+  (scope.status==='all'||status===scope.status)&&
+  (scope.manager==='all'||project.project_manager_employee_id===scope.manager);
+}
