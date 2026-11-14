@@ -80,6 +80,7 @@ function mountPrivacyFixture(){
  let rejectRetention=false;
  let rejectHistory=false;
  let detailRead:((signal:AbortSignal)=>Promise<unknown>)|undefined;
+ let submitRequest:((payload:unknown)=>Promise<unknown>)|undefined;
  const builder={select:()=>builder,eq:(key:string,value:string)=>{checkedFilters.push([key,value]);return builder;},order:()=>builder,limit:()=>builder,
   abortSignal:(signal:AbortSignal)=>{
    assert.ok(signal);
@@ -87,7 +88,11 @@ function mountPrivacyFixture(){
     assert.ok(detailRead);return detailRead(signal);
    }});
   }};
- const client={from:(table:string)=>{assert.equal(table,'account_privacy_requests');historyReads++;return builder;},rpc:(procedure:string)=>{
+ const client={from:(table:string)=>{assert.equal(table,'account_privacy_requests');historyReads++;return builder;},rpc:(procedure:string,payload:unknown)=>{
+  if(procedure==='submit_account_privacy_request'){
+   assert.ok(submitRequest);
+   return submitRequest(payload);
+  }
   assert.equal(procedure,'list_my_applicable_retention_policies');rpcCalls++;
   return {abortSignal:async(signal:AbortSignal)=>{assert.ok(signal);return rejectRetention?{data:null,error:true}:{data:policies,error:null};}};
  }};
@@ -95,21 +100,22 @@ function mountPrivacyFixture(){
   React.createElement('section',null,title,subtitle,children,action);
  type Query={queryKey:unknown[];enabled?:boolean;queryFn:(args:{signal:AbortSignal})=>Promise<unknown>};
  type Result={data?:unknown;isSuccess?:boolean;isPending?:boolean;isError?:boolean;isFetching?:boolean;isPlaceholderData?:boolean};
- type Scenario={history?:Result;policies?:Result;organization?:string;loading?:boolean;language?:'FR'|'EN';search?:URLSearchParams;react?:unknown};
+ type Scenario={history?:Result;policies?:Result;organization?:string;loading?:boolean;language?:'FR'|'EN';search?:URLSearchParams;react?:object;route?:string;user?:string;canSubmit?:boolean};
  function render(scenario:Scenario={}){
   const queries:Query[]=[];
   const retry:string[]=[];
   const actions=new Map<string,()=>void>();
   const updates:Record<string,string>[]=[];
+  let form:React.ReactElement|null=null;
   const aliases:Record<string,unknown>={
-   react:{...React,use:()=>({orgId:'active-route'}),...scenario.react as object},'next/link':()=>null,'next/navigation':{useSearchParams:()=>scenario.search??new URLSearchParams()},
-   '@tanstack/react-query':{useQueryClient:()=>({}),useQuery:(query:Query)=>{
+   react:{...React,use:()=>({orgId:scenario.route??'active-route'}),...scenario.react},'next/link':()=>null,'next/navigation':{useSearchParams:()=>scenario.search??new URLSearchParams()},
+   '@tanstack/react-query':{useQueryClient:()=>({invalidateQueries:async()=>{}}),useQuery:(query:Query)=>{
     queries.push(query);
     const name=String(query.queryKey[0]);
     const result=name==='account-privacy'?scenario.history:name==='account-retention-policies'?scenario.policies:undefined;
     return {...result,refetch:()=>retry.push(name)};
    }},
-   '@/components/golden/GoldenPage':{GoldenBlock:block,GoldenFilterBlock:block},
+   '@/components/golden/GoldenPage':{GoldenBlock:block,GoldenFilterBlock:block,GoldenFormSection:block},
    '@/components/golden/GoldenTable':{GoldenTable:({rows,onSelect}:{rows:{id:string}[];onSelect:(row:{id:string})=>void})=>{
     for(const row of rows)actions.set(row.id,()=>onSelect(row));
     return React.createElement('p',null,rows.map(row=>row.id).join(' '));
@@ -117,26 +123,31 @@ function mountPrivacyFixture(){
    '@/components/p6/P6Primitives':{
     P6PageShell:({composition,children}:React.PropsWithChildren<{composition:Record<string,React.ReactNode>}>)=>React.createElement('main',null,...Object.values(composition),children),
     P6PageHeader:block,P6CoverageNotice:block,P6EntityCard:block,P6CardGrid:block,P6EmptyState:block,P6KpiGrid:block,P6KpiCard:block,P6SemanticBadge:block,P6PropertyGrid:block,
-    P6Button:({children,onClick}:React.PropsWithChildren<{onClick?:()=>void}>)=>{
-     if(typeof children==='string'&&onClick)actions.set(children,onClick);
+    P6Drawer:({children}:React.PropsWithChildren)=>{if(React.isValidElement(children)&&children.type==='form')form=children;return React.createElement('section',null,children);},
+    P6Button:({children,onClick,disabled}:React.PropsWithChildren<{onClick?:()=>void;disabled?:boolean}>)=>{
+     const label=React.Children.toArray(children).filter(child=>typeof child==='string').join('');
+     if(label&&onClick&&!disabled)actions.set(label,onClick);
      return React.createElement('button',null,children);
     },
    },
+   '@/components/p6/P6FormFooter':{P6FormFooter:()=>null},
    '@/components/p6/useP6DirtyGuard':{useP6CanonicalDirtyGuard:()=>({})},
    '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:(defaults:Record<string,string>)=>[defaults,(update:Record<string,string>)=>updates.push(update)]},
    '@/components/profile/AccountSectionTabs':()=>null,'@/components/ui/PageHelp':()=>null,
-   '@/lib/AuthContext':{useAuth:()=>({rawUser:{id:'user-a'},organization:{id:scenario.organization??'tenant-a',slug:scenario.organization?'foreign-route':'active-route'},memberships:[],isLoadingAuth:scenario.loading??false})},
+   '@/lib/AuthContext':{useAuth:()=>({rawUser:{id:scenario.user??'user-a'},organization:{id:scenario.organization??'tenant-a',slug:scenario.organization?'foreign-route':'active-route'},
+    memberships:scenario.canSubmit?[{organization_id:scenario.organization??'tenant-a',status:'active',starts_at:'2000-01-01T00:00:00Z'}]:[],isLoadingAuth:scenario.loading??false})},
    '@/lib/p6-ui/formatters':formatters,'@/lib/p6-ui/shellCopy':{useShellLanguage:()=>scenario.language??'EN'},
    '@/lib/profile/privacyRequest':privacyRequest,'@/lib/profile/privacyRequestDetail':privacyDetail,'@/lib/supabase/client':{createClient:()=>client},
    './accountPrivacyCopy':{getAccountPrivacyCopy},
   };
-  const exported={} as {default:React.ComponentType<{params:Promise<{orgId:string}>}>};
+  const exported={} as {default:(props:{params:Promise<{orgId:string}>})=>React.ReactElement};
   new Function('require','exports',script.outputText)((id:string)=>aliases[id]??(id.startsWith('@/')?{}:fallback(id)),exported);
-  const html=renderToStaticMarkup(React.createElement(exported.default,{params:Promise.resolve({orgId:'active-route'})}));
-  return {html,queries,retry,actions,updates};
+  const workspace=exported.default({params:Promise.resolve({orgId:scenario.route??'active-route'})});
+  const html=renderToStaticMarkup(workspace);
+  return {html,queries,retry,actions,updates,workspaceKey:workspace.key,form:form as React.ReactElement|null};
  }
  return {render,history,policies,checkedFilters,rejectHistory:()=>{rejectHistory=true;},rejectRetention:()=>{rejectRetention=true;},
-  setDetailRead:(reading:(signal:AbortSignal)=>Promise<unknown>)=>{detailRead=reading;},readCounts:()=>({rpcCalls,historyReads})};
+  setDetailRead:(reading:(signal:AbortSignal)=>Promise<unknown>)=>{detailRead=reading;},setSubmitRequest:(submit:(payload:unknown)=>Promise<unknown>)=>{submitRequest=submit;},readCounts:()=>({rpcCalls,historyReads})};
 }
 
 test('retention policies load and recover independently from the signed-in tenant history',async()=>{
@@ -248,6 +259,52 @@ test('a delayed receipt read never replaces a newer history selection, return or
  respond({data:{id},error:null});
  await settle();
  assert.deepEqual(leaving.updates,[]);
+});
+
+test('privacy drafts keep their confirmed scope and survive a same-scope submission failure for editing or retry',async()=>{
+ const {render,setSubmitRequest}=mountPrivacyFixture();
+ const refusal={data:null,error:{code:'42501'}};
+ const id='6b065c1d-c3ba-4954-9c78-29888a21511d';
+ const writes:unknown[]=[];
+ let result:unknown=refusal;
+ setSubmitRequest(async payload=>{writes.push(payload);return result;});
+ const def={canSubmit:true};
+ const initial=render(def);
+ assert.ok(initial.workspaceKey);
+ for(const scenario of [{user:'user-b'},{route:'another-organization'},{organization:'tenant-b'},{loading:true}]){
+  assert.notEqual(render({...def,...scenario}).workspaceKey,initial.workspaceKey);
+ }
+ const phrase='Please correct my recorded contact information.';
+ const states:unknown[]=['rectification','short'];
+ const refs:{current:unknown}[]=[];
+ function draft(){
+  let stateIndex=0,refIndex=0;
+  return render({...def,react:{
+   useState:(value:unknown)=>{const i=stateIndex++;if(!(i in states))states[i]=value;return [states[i],(next:unknown)=>{states[i]=typeof next==='function'?next(states[i]):next;}];},
+   useRef:(current:unknown)=>{const i=refIndex++;return refs[i]??(refs[i]={current});},
+   useLayoutEffect:(effect:()=>void)=>effect(),
+  }});
+ }
+ async function submitForm(){
+  const view=draft();
+  assert.equal(view.workspaceKey,initial.workspaceKey);
+  assert.ok(view.form);
+  const {onSubmit}=view.form.props as {onSubmit:(event:{preventDefault:()=>void})=>Promise<void>};
+  await onSubmit({preventDefault:()=>{}});
+ }
+ await submitForm();
+ assert.deepEqual(writes,[]);
+ states[1]=phrase;
+ await submitForm();
+ assert.ok(draft().html.includes(getAccountPrivacyCopy('EN').denied));
+ assert.ok(draft().html.includes(phrase));
+ assert.deepEqual(writes,[{p_organization_id:'tenant-a',p_request_type:'rectification',p_reason:phrase}]);
+ result={data:{request_id:id,status:'submitted',request_type:'rectification'},error:null};
+ await submitForm();
+ assert.equal(writes.length,2);
+ assert.equal(draft().form,null);
+ assert.match(draft().html,/recorded and audited/);
+ assert.equal(render({...def,route:'foreign-route',organization:'tenant-b'}).form,null);
 });
 
 test("a submission receipt links the exact request only after a successful scoped read",()=>{

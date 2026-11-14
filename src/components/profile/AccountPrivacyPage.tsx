@@ -29,7 +29,13 @@ type RetentionPolicy = { data_category: string; legal_basis: string; retention_m
 
 export default function AccountPrivacyPage({ params }: Readonly<{ params: Promise<{ orgId: string }> }>) {
   const { orgId } = use(params);
-  const { rawUser, organization, memberships, isLoadingAuth } = useAuth();
+  const auth=useAuth();
+  const scopeKey=JSON.stringify([orgId,auth.organization?.id,auth.rawUser?.id,auth.isLoadingAuth]);
+  return <AccountPrivacyWorkspace key={scopeKey} orgId={orgId} auth={auth} />;
+}
+
+function AccountPrivacyWorkspace({orgId,auth}:{orgId:string;auth:ReturnType<typeof useAuth>}){
+  const { rawUser, organization, memberships, isLoadingAuth } = auth;
   const searchParams=useSearchParams();
   const requestSelections=searchParams.getAll('privacyRequest');
   const requestedId=requestedPrivacyRequestId(requestSelections);
@@ -50,7 +56,7 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   const receiptScope=useRef("");
   const followRequest=useRef<AbortController|null>(null);
   const organizationMatchesRoute=Boolean(organization&&(organization.id===orgId||organization.slug===orgId));
-  const canSubmit = Boolean(rawUser && organization && organizationMatchesRoute && canSubmitPrivacyRequest(organization.id, memberships));
+  const canSubmit = Boolean(!isLoadingAuth && rawUser && organization && organizationMatchesRoute && canSubmitPrivacyRequest(organization.id, memberships));
   const { canDiscard, confirmation } = useP6CanonicalDirtyGuard(Boolean(requestType && reason), pending);
   const tenantId = organizationMatchesRoute ? organization?.id : undefined;
   const scopeKey=JSON.stringify([tenantId,rawUser?.id,isLoadingAuth]);
