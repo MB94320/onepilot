@@ -3,7 +3,7 @@ import {assistantProjectId} from './assistantProjectFacts.ts';
 import {projectDetailViews,type ProjectDetailView} from '../projects/projectDetailNavigation.ts';
 
 export const pulseWorkspaceDefaults = {
-  ...assistantWorkspaceDefaults, assistant_review: '', assistant_document_search: '', assistant_document_page: '', assistant_project_read: '',
+  ...assistantWorkspaceDefaults, assistant_review: '', assistant_review_document: '', assistant_document_search: '', assistant_document_page: '', assistant_project_read: '',
   assistant_project_origin: '', assistant_project_view: '',
 };
 

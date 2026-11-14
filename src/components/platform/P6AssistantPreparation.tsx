@@ -5,7 +5,7 @@ import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import {useMutation,useQuery} from "@tanstack/react-query";
 import {documentCataloguePath,documentStatusLabel,normalizeDocumentSearchPage,type DocumentReviewEntry} from "@/lib/business/documentReferences";
-import {documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
+import {documentPulseReviewSelection,documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
 import {assistantSelection} from "@/lib/business/assistantTopics";
 import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
@@ -50,6 +50,7 @@ const preparationCopy = {
   directoryCoverage:'La fiche du portefeuille est disponible. Le registre détaillé du projet est indisponible, donc les compteurs restent non renseignés.',
   projectPeriod:'Période du projet',projectTasks:'Tâches du dossier',projectRisks:'Risques référencés',projectActions:'Actions référencées',notAvailable:'Non disponible',qualityRequired:'Accès Qualité requis',
   directCatalogue:'Lecture directe du catalogue',hideReview:'Masquer les pièces en revue',showReview:'Consulter les pièces en revue',retry:'Réessayer',catalogueDescription:'Lecture directe du catalogue de cette organisation. Les statuts reflètent les fiches documentaires.',
+  reviewSource:'Fiche de retour',reviewSourceMissing:'La fiche d’origine ne figure plus dans la file de revue accessible.',clearReviewSource:'Effacer la sélection de revue',
   catalogueLoading:'Lecture du catalogue…',catalogueEmpty:'Aucune fiche accessible n’est en revue ni en attente.',catalogueForbidden:'Vous n’avez pas accès au catalogue documentaire.',catalogueAuth:'Reconnectez-vous pour consulter le catalogue.',catalogueUnavailable:'La file de revue est indisponible.',catalogueIncomplete:'La réponse du catalogue est incomplète.',
   domains:{commerce:'Commerce',project:'Projet',hr:'RH',skills:'Compétences',quality:'Qualité',finance:'Finance',ged:'GED',pilotage:'Pilotage',admin:'Administration'},
   intents:{pipeline:'Analyser mon pipeline',forecast:'Analyser les prévisions','commercial-review':'Préparer une revue commerciale','project-summary':'Résumer mon projet','project-deviation':'Identifier les dérives du projet','project-milestones':'Analyser les jalons','project-report':'Préparer un compte rendu','hr-capacity':'Analyser la charge, la capacité et les surcharges','hr-absence':'Analyser les absences','skill-gaps':'Analyser les écarts de compétences','skill-matching':'Comparer les besoins et les ressources','quality-risks':'Analyser les risques','quality-audit':'Préparer une revue d’audit','quality-actions':'Identifier les actions à suivre','finance-margin':'Expliquer la marge','finance-costs':'Analyser les coûts','finance-collection':'Identifier les échéances de recouvrement','ged-find':'Trouver un document','ged-review':'Consulter les pièces en revue','executive-summary':'Préparer une synthèse exécutive','executive-priority':'Identifier les priorités','executive-recommendations':'Préparer des recommandations d’action','admin-access':'Examiner les accès du tenant'},
@@ -81,6 +82,7 @@ const preparationCopy = {
   directoryCoverage:'The portfolio record is available. The detailed project register is unavailable, so the counters remain unreported.',
   projectPeriod:'Project period',projectTasks:'File tasks',projectRisks:'Referenced risks',projectActions:'Referenced actions',notAvailable:'Not available',qualityRequired:'Quality access required',
   directCatalogue:'Direct catalogue access',hideReview:'Hide documents under review',showReview:'View documents under review',retry:'Retry',catalogueDescription:'Direct read of this organization’s catalogue. Statuses reflect the document records.',
+  reviewSource:'Returning from this record',reviewSourceMissing:'The original record is no longer in the accessible review queue.',clearReviewSource:'Clear review selection',
   catalogueLoading:'Reading catalogue…',catalogueEmpty:'No accessible record is under review or pending.',catalogueForbidden:'You do not have access to the document catalogue.',catalogueAuth:'Sign in again to view the catalogue.',catalogueUnavailable:'The review queue is unavailable.',catalogueIncomplete:'The catalogue response is incomplete.',
   domains:{commerce:'Sales',project:'Projects',hr:'HR',skills:'Skills',quality:'Quality',finance:'Finance',ged:'Documents',pilotage:'Management',admin:'Administration'},
   intents:{pipeline:'Analyze my pipeline',forecast:'Analyze forecasts','commercial-review':'Prepare a sales review','project-summary':'Summarize my project','project-deviation':'Identify project variances','project-milestones':'Analyze milestones','project-report':'Prepare a report','hr-capacity':'Analyze workload, capacity and overloads','hr-absence':'Analyze leave','skill-gaps':'Analyze skill gaps','skill-matching':'Compare needs and resources','quality-risks':'Analyze risks','quality-audit':'Prepare an audit review','quality-actions':'Identify actions to monitor','finance-margin':'Explain margin','finance-costs':'Analyze costs','finance-collection':'Identify collection due dates','ged-find':'Find a document','ged-review':'View documents under review','executive-summary':'Prepare an executive summary','executive-priority':'Identify priorities','executive-recommendations':'Prepare action recommendations','admin-access':'Review tenant access'},
@@ -238,6 +240,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
    },
   });
   const entries=review.data??[];
+  const reviewSelectionReady=reviewOpen&&canReadDocuments&&review.isSuccess&&!review.isFetching&&!review.isPlaceholderData;
+  const reviewSelection=reviewSelectionReady?documentPulseReviewSelection(entries,workspace.assistant_review_document):null;
   return (
     <HrSectionCard icon={P6PulseIcon} title="P6ONE Pulse"
       description={copy.description}>
@@ -248,7 +252,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
       <div className="grid gap-3 sm:grid-cols-2" aria-label={copy.preparation}>
         <label className="block text-sm">{copy.domain}
           <select className={goldenInputClassName+' mt-1 w-full'} value={domain?.id??''} disabled={ambiguousContext} onChange={event=>{
-            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:'',assistant_review:'',assistant_document_search:'',assistant_document_page:'',assistant_project_read:'',assistant_project_origin:'',assistant_project_view:''});
+            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_project_read:'',assistant_project_origin:'',assistant_project_view:''});
             setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseDomain}</option>
@@ -257,7 +261,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_document_search:'',assistant_document_page:'',assistant_project_read:''});setProjectDraft(null);setQuestionDraft(null);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_project_read:''});setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -298,7 +302,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           <p className="mb-2 text-slate-600 dark:text-slate-300">{copy.coverageLimit}</p>
           <p className="font-medium">{copy.accessibleSources}</p>
           {links.length?<ul className="mt-1 space-y-1">{links.map(link=><li key={link.href}>
-            <Link className="font-medium underline underline-offset-4" href={link.href}>{localizedLabel(copy.sourceLabels,link.label,link.label)}</Link>
+            <Link className={goldenSecondaryButtonClassName+' max-w-full text-left'} href={link.href}>{localizedLabel(copy.sourceLabels,link.label,link.label)}</Link>
           </li>)}</ul>:<p>{copy.noSource}</p>}
           {missingSources.length>0&&<div className="mt-2" role="status">
             <p>{copy.unusableSources}</p>
@@ -359,10 +363,18 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </P6Button>
         {reviewOpen&&<div className="space-y-2 text-sm">
           <p>{copy.catalogueDescription}</p>
+          {reviewSelection&&<P6CoverageNotice title={copy.reviewSource}>
+            <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full text-left'} href={documentReviewFromPulseHref(orgId,reviewSelection.id)}>{reviewSelection.code} · {reviewSelection.title}</Link>
+            <span> · {documentStatusLabel(reviewSelection.status,locale)}</span>
+          </P6CoverageNotice>}
+          {reviewSelectionReady&&workspace.assistant_review_document&&!reviewSelection&&<P6CoverageNotice title={copy.reviewSource} tone="warning"
+            action={<P6Button onClick={()=>updateWorkspace({assistant_review_document:''})}>{copy.clearReviewSource}</P6Button>}>
+            {copy.reviewSourceMissing}
+          </P6CoverageNotice>}
           {review.isPending||review.isFetching?<p role="status">{copy.catalogueLoading}</p>:review.isError?<div className="space-y-2"><p role="alert">{reviewErrorLabel(review.error,copy)}</p><P6Button variant="ghost" onClick={()=>void review.refetch()}>{copy.retry}</P6Button></div>:entries.length===0?
            <p role="status">{copy.catalogueEmpty}</p>:
            <ul className="space-y-1">{entries.map(entry=><li key={entry.id}>
-            <Link className="font-medium underline underline-offset-4"
+            <Link className={goldenSecondaryButtonClassName+' max-w-full text-left'} prefetch={false}
              href={documentReviewFromPulseHref(orgId,entry.id)}>
              {entry.code} · {entry.title}
             </Link>

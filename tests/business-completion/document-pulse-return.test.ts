@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
-import {documentPulseCatalogueReturnHref,documentPulseReviewHref,documentPulseSearchHref,documentReviewFromPulseHref,readDocumentPulseReturn,readDocumentCatalogueVersion,documentVersionComparison} from '../../src/lib/business/documentContextLinks.ts';
+import {documentPulseCatalogueReturnHref,documentPulseReviewHref,documentPulseReviewSelection,documentPulseSearchHref,documentReviewFromPulseHref,readDocumentPulseReturn,readDocumentCatalogueVersion,documentVersionComparison} from '../../src/lib/business/documentContextLinks.ts';
 import {documentCataloguePath,documentCatalogueWorkspaceDefaults} from '../../src/lib/business/documentReferences.ts';
+import {ambiguousPulseParameters,pulseWorkspaceDefaults} from '../../src/lib/business/assistantPreparationContext.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
 const documentId='f5700000-0000-4000-8000-000000000042';
@@ -51,6 +52,7 @@ test('Pulse review returns to the same tenant and reopened review intention afte
  assert.equal(url.searchParams.get('ged_document'),documentId);
  assert.equal(url.searchParams.get('ged_view'),'review');
  assert.equal(url.searchParams.get('ged_origin'),'pulse-review');
+ assert.equal(url.searchParams.get('ged_pulse_review_document'),documentId);
  assert.equal(documentPulseReviewHref('nexa conseil'),'/nexa%20conseil/documents/automatisations?assistant_domain=ged&assistant_intent=ged-review&assistant_review=open');
  const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
  const pulse=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
@@ -59,6 +61,48 @@ test('Pulse review returns to the same tenant and reopened review intention afte
  assert.match(page,/readDocumentPulseReturn\(orgId,searchParams,isReview\)/);
  assert.match(pulse,/reviewOpen=workspace\.assistant_review==='open'&&intent\?\.read==="review"/);
  assert.match(pulse,/enabled:reviewOpen&&canReadDocuments/);
+});
+
+test('Pulse review restores the exact source cursor after F5 without accepting a second GED selection',()=>{
+ const org='nexa-conseil',path=documentReviewFromPulseHref(org,documentId);
+ const original=new URL(path,'http://localhost').searchParams;
+ const href=readDocumentPulseReturn(org,original,true);
+ assert.ok(href);
+ const target=new URL(href,'http://localhost');
+ assert.equal(target.pathname,'/nexa-conseil/documents/automatisations');
+ const reopened=readWorkspaceQuery(new URLSearchParams(target.search),pulseWorkspaceDefaults);
+ assert.equal(reopened.assistant_intent,'ged-review');
+ assert.equal(reopened.assistant_review,'open');
+ assert.equal(reopened.assistant_review_document,documentId);
+ const closed=new URLSearchParams(mergeWorkspaceQuery(original,documentCatalogueWorkspaceDefaults,{ged_document:''}));
+ assert.equal(readDocumentPulseReturn(org,closed,true),href);
+ const other='f5700000-0000-4000-8000-000000000043';
+ const changed=new URLSearchParams(mergeWorkspaceQuery(original,documentCatalogueWorkspaceDefaults,{ged_document:other}));
+ assert.equal(readDocumentPulseReturn(org,changed,true),documentPulseReviewHref(org));
+ const ambiguous=new URLSearchParams(original);
+ ambiguous.append('ged_pulse_review_document',other);
+ assert.equal(readDocumentPulseReturn(org,ambiguous,true),null);
+ const malicious=new URLSearchParams(original);
+ malicious.set('ged_pulse_review_document','https://outside.invalid');
+ assert.equal(readDocumentPulseReturn(org,malicious,true),null);
+ target.searchParams.append('assistant_review_document',other);
+ assert.deepEqual(ambiguousPulseParameters(target.searchParams),['assistant_review_document']);
+});
+
+test('the Pulse review cursor highlights only a unique, currently authorized queue entry',()=>{
+ const row={id:documentId,code:'PROC-42',title:'Actual title'};
+ assert.equal(documentPulseReviewSelection([row],documentId),row);
+ assert.equal(documentPulseReviewSelection([],documentId),null);
+ assert.equal(documentPulseReviewSelection([row,{...row}],documentId),null);
+ assert.equal(documentPulseReviewSelection([row],'../../outside'),null);
+ const pulse=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
+ assert.match(pulse,/reviewSelectionReady=reviewOpen&&canReadDocuments&&review.isSuccess&&!review.isFetching&&!review.isPlaceholderData/);
+ assert.match(pulse,/documentPulseReviewSelection\(entries,workspace.assistant_review_document\)/);
+ assert.match(pulse,/reviewSelection&&<P6CoverageNotice title=\{copy.reviewSource\}/);
+ assert.match(pulse,/reviewSelectionReady&&workspace.assistant_review_document&&!reviewSelection/);
+ assert.match(pulse,/assistant_review_document:''\}\)/);
+ assert.match(pulse,/The original record is no longer in the accessible review queue/);
+ assert.match(pulse,/La fiche d’origine ne figure plus dans la file de revue accessible/);
 });
 
 test('GED fiche exposes contextual return, version history and inaccessible-source recovery',()=>{

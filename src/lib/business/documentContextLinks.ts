@@ -37,16 +37,38 @@ export function readDocumentPulseReturn(organization:string,search:Pick<URLSearc
  const current=search.getAll('ged_q');
  const pages=search.getAll('ged_pulse_page');
  if(search.getAll('ged_origin').length!==1||dedicated.length>1||pages.length>1||!dedicated.length&&current.length>1)return null;
+ if(origin==='pulse-review'&&isReview){
+  const source=search.getAll('ged_pulse_review_document');
+  const opened=search.getAll('ged_document');
+  if(source.length>1||opened.length>1)return null;
+  const id=source.length===1?normalizeDocumentIdentifier(source[0]):null;
+  const openedId=opened.length===1?normalizeDocumentIdentifier(opened[0]):null;
+  if(source.length===1&&!id)return null;
+  return documentPulseReviewHref(organization,id&&(!opened.length||openedId===id)?id:undefined);
+ }
  return documentPulseCatalogueReturnHref(organization,origin,isReview,dedicated[0]??current[0]??'',normalizeDocumentSearchPage(pages[0]??''));
 }
 
 export function documentReviewFromPulseHref(organization:string,documentId:string) {
- const query=new URLSearchParams({ged_view:'review',ged_document:documentId,ged_origin:'pulse-review'});
+ const query=new URLSearchParams({ged_view:'review',ged_origin:'pulse-review'});
+ const id=normalizeDocumentIdentifier(documentId);
+ if(id){query.set('ged_document',id);query.set('ged_pulse_review_document',id);}
  return '/'+encodeURIComponent(organization)+'/documents/bibliotheque?'+query.toString();
 }
 
-export function documentPulseReviewHref(organization:string) {
- return '/'+encodeURIComponent(organization)+'/documents/automatisations?assistant_domain=ged&assistant_intent=ged-review&assistant_review=open';
+export function documentPulseReviewHref(organization:string,documentId?:string) {
+ const query=new URLSearchParams({assistant_domain:'ged',assistant_intent:'ged-review',assistant_review:'open'});
+ const id=documentId?normalizeDocumentIdentifier(documentId):null;
+ if(id)query.set('assistant_review_document',id);
+ return '/'+encodeURIComponent(organization)+'/documents/automatisations?'+query.toString();
+}
+
+/** A URL cursor can highlight only the one entry proven by the current queue read. */
+export function documentPulseReviewSelection<Row extends {id:string}>(rows:readonly Row[],value:string) {
+ const id=normalizeDocumentIdentifier(value);
+ if(!id)return null;
+ const matches=rows.filter(row=>row.id===id);
+ return matches.length===1?matches[0]:null;
 }
 
 const qualityEvidenceFields = [
