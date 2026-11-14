@@ -7,7 +7,7 @@ import {useMutation,useQuery} from "@tanstack/react-query";
 import {documentCataloguePath,documentStatusLabel,normalizeDocumentIdentifier,type DocumentReviewEntry} from "@/lib/business/documentReferences";
 import {documentPulseReviewSelection,documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
 import {assistantSelection} from "@/lib/business/assistantTopics";
-import {pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from "@/lib/business/assistantCommerceSource";
+import {pulseCommerceOpportunitySelection,pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from "@/lib/business/assistantCommerceSource";
 import {pulseAuditRead,pulseAuditReadFailure,pulseAuditSource} from "@/lib/business/assistantAuditSource";
 import {ambiguousPulseParameters,pulseDocumentSourceState,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseRequestedDocumentRead,pulseResourceReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
@@ -39,6 +39,8 @@ const commerceSourceCopy={
   outsideEur:'Opportunités exclues du montant, hors EUR',missing:'Des montants, probabilités ou devises inconnus empêchent de calculer un montant complet.',
   monthly:'Prévisions pondérées par mois', forecastMonth:'Ouvrir le mois dans les prévisions', undated:'Opportunités EUR sans date cible', noForecast:'Aucune opportunité EUR datée dans le périmètre lu.',
   excerpt:'Dernières opportunités ouvertes dans l’extrait',target:'Date cible',calculation:'Somme des montants EUR ouverts multipliés par leur probabilité. Les autres devises ne sont pas converties.',
+  selected:'Opportunité source confirmée', invalidSelection:'La référence de l’opportunité est invalide.',
+  missingSelection:'L’opportunité n’apparaît plus parmi les opportunités ouvertes accessibles.', partialSelection:'L’extrait est plafonné et ne confirme pas l’opportunité demandée.',clearSelection:'Effacer l’opportunité demandée',
  },
  EN:{
   title:'Sales sources',description:'Read open opportunities in your authorized Sales scope and open each record in its register.',
@@ -51,6 +53,8 @@ const commerceSourceCopy={
   outsideEur:'Opportunities excluded from the amount, outside EUR',missing:'Unknown amounts, probabilities or currencies prevent a complete total.',
   monthly:'Monthly weighted forecast', forecastMonth:'Open month in forecasts', undated:'EUR opportunities without a target date', noForecast:'No dated EUR opportunities in the scope read.',
   excerpt:'Latest open opportunities in the excerpt',target:'Target date',calculation:'Sum of open EUR amounts weighted by their probability. Other currencies are not converted.',
+  selected:'Confirmed source opportunity', invalidSelection:'The opportunity reference is invalid.',
+  missingSelection:'The opportunity is no longer in the accessible open opportunities.', partialSelection:'The excerpt is capped and does not confirm the requested opportunity.',clearSelection:'Clear the requested opportunity',
  },
 } as const;
 const auditSourceCopy={
@@ -247,6 +251,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
     document:documentQuery,resource,absenceFrom,absenceTo,invalid:ambiguousContext||invalidResource||invalidAbsencePeriod||invalidDocumentQuery,
     documentId:intent?.read==='catalogue'?workspace.assistant_search_document:intent?.read==='review'?workspace.assistant_review_document:'',
     documentVersionId:intent?.read==='catalogue'?workspace.assistant_search_version:'',
+    commerceOpportunity:intent?.read==='commerce'?workspace.assistant_commerce_opportunity:'',
   });
   const seedProject=assistantProjectReference(workspace.assistant_project)??"";
   const [projectDraft,setProjectDraft]=useState<{key:string;value:string}|null>(null);
@@ -311,19 +316,21 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const reviewSelection=reviewSelectionReady?documentPulseReviewSelection(entries,workspace.assistant_review_document):null;
   const commerceCopy=commerceSourceCopy[language==='EN'?'EN':'FR'];
   const commerceOpen=pulseCommerceRead({canReadPulse:canReadDocuments,modules,read:intent?.read,requested:workspace.assistant_commerce_read});
+  const requestedOpportunity=workspace.assistant_commerce_opportunity;
   const commerce=useQuery({
-    queryKey:['assistant-commerce-source',tenant?.id,intent?.id],enabled:commerceOpen,retry:false,staleTime:0,gcTime:0,
+    queryKey:['assistant-commerce-source',tenant?.id,intent?.id,requestedOpportunity],enabled:commerceOpen,retry:false,staleTime:0,gcTime:0,
     queryFn:async({signal})=>{
       const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/commerce/reporting',{
         cache:'no-store',credentials:'same-origin',signal,
       });
       if(!response.ok)throw Error(pulseCommerceReadFailure(response.status));
-      const source=pulseCommerceSource(await response.json(),tenant?.id??'',orgId,intent?.id==='forecast');
+      const source=pulseCommerceSource(await response.json(),tenant?.id??'',orgId,intent?.id==='forecast',requestedOpportunity);
       if(!source)throw Error('COMMERCE_UNAVAILABLE');
       return source;
     },
   });
   const commerceSource=commerce.isSuccess&&!commerce.isFetching&&!commerce.isPlaceholderData?commerce.data:null;
+  const opportunitySelection=commerceSource?pulseCommerceOpportunitySelection(commerceSource,requestedOpportunity):null;
   const commerceError=commerce.error?.message==='COMMERCE_AUTH'?commerceCopy.auth
     :commerce.error?.message==='COMMERCE_FORBIDDEN'?commerceCopy.forbidden:commerceCopy.unavailable;
   const auditCopy=auditSourceCopy[language==='EN'?'EN':'FR'];
@@ -362,7 +369,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_search_document:'',assistant_search_version:'',assistant_project_read:'',assistant_commerce_read:'',assistant_audit_read:''});setProjectDraft(null);setQuestionDraft(null);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_search_document:'',assistant_search_version:'',assistant_project_read:'',assistant_commerce_read:'',assistant_commerce_opportunity:'',assistant_audit_read:''});setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -455,6 +462,10 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           :commerce.isError?<P6CoverageNotice title={commerceCopy.title} tone="warning"
             action={<P6Button variant="ghost" onClick={()=>void commerce.refetch()}>{commerceCopy.retry}</P6Button>}>{commerceError}</P6CoverageNotice>
           :commerceSource&&<div className="space-y-3 text-sm">
+            {opportunitySelection&&opportunitySelection.state!=='none'&&opportunitySelection.state!=='confirmed'&&<P6CoverageNotice title={commerceCopy.title} tone="warning"
+              action={<P6Button onClick={()=>updateWorkspace({assistant_commerce_opportunity:''})}>{commerceCopy.clearSelection}</P6Button>}>
+              {opportunitySelection.state==='invalid'?commerceCopy.invalidSelection:opportunitySelection.state==='partial'?commerceCopy.partialSelection:commerceCopy.missingSelection}
+            </P6CoverageNotice>}
             {commerceSource.openCount===0&&!commerceSource.truncated?<p role="status">{commerceCopy.empty}</p>:<P6PropertyGrid items={[
               {label:commerceSource.truncated?commerceCopy.partialCount:commerceCopy.count,value:formatP6Number(commerceSource.openCount,{locale})},
               {label:commerceCopy.weighted,value:formatP6Currency(commerceSource.weighted,{locale,currency:'EUR',precision:2})},
@@ -479,6 +490,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
             {commerceSource.entries.length>0&&<ul className="space-y-2" aria-label={commerceCopy.excerpt}>
               {commerceSource.entries.map(entry=><li key={entry.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full whitespace-normal text-left [overflow-wrap:anywhere]'} href={entry.href}>{entry.title}</Link>
+                {opportunitySelection?.state==='confirmed'&&opportunitySelection.entry.id===entry.id&&<span className="font-semibold">{commerceCopy.selected}</span>}
                 <span>{commerceCopy.target} · {formatP6Date(entry.target,{locale})}</span>
               </li>)}
             </ul>}

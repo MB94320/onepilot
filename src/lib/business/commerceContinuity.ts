@@ -265,8 +265,10 @@ export function commercePulseOpportunityHref(orgId:string,opportunityId:unknown,
 function commercePulseReturnHref(orgId:string,params:Pick<URLSearchParams,'getAll'>) {
  const values=params.getAll('sourcePulseIntent');
  const intent=values.length===1?commercePulseIntent(values[0]):null;
- if(!orgId||!intent)return null;
- const query=new URLSearchParams({assistant_domain:'commerce',assistant_intent:intent,assistant_commerce_read:'open'});
+ const records=params.getAll('opportunityId');
+ const opportunity=records.length===1?commerceRecordId(records[0]):null;
+ if(!orgId||!intent||!opportunity)return null;
+ const query=new URLSearchParams({assistant_domain:'commerce',assistant_intent:intent,assistant_commerce_read:'open',assistant_commerce_opportunity:opportunity});
  return '/'+encodeURIComponent(orgId)+'/documents/automatisations?'+query;
 }
 

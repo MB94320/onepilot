@@ -7,7 +7,7 @@ export const pulseWorkspaceDefaults = {
   ...assistantWorkspaceDefaults, assistant_review: '', assistant_review_document: '', assistant_document_search: '', assistant_document_page: '', assistant_project_read: '',
   assistant_project_origin: '', assistant_project_view: '', assistant_search_document: '', assistant_search_version: '',
   assistant_resource_origin: '', assistant_resource_from: '', assistant_resource_to: '', assistant_resource_section: '',
-  assistant_commerce_read: '', assistant_audit_read: '',
+  assistant_commerce_read: '', assistant_commerce_opportunity: '', assistant_audit_read: '',
 };
 
 export type PulseDocumentSourceState='ready'|'loading'|'unavailable'|'forbidden'|'ambiguous';
@@ -39,6 +39,7 @@ export function pulseDraftContextKey(input: {
   document: string;
   documentId?: string;
   documentVersionId?: string;
+  commerceOpportunity?: string;
   resource: string;
   absenceFrom: string;
   absenceTo: string;
@@ -46,7 +47,7 @@ export function pulseDraftContextKey(input: {
 }) {
   return JSON.stringify([
     input.tenant, input.domain, input.intent, input.project, input.document, input.documentId??'', input.documentVersionId??'', input.resource,
-    input.absenceFrom, input.absenceTo, input.invalid,
+    input.absenceFrom, input.absenceTo, input.commerceOpportunity??'', input.invalid,
   ]);
 }
 

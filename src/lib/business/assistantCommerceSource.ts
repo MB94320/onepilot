@@ -1,5 +1,5 @@
 import {commercialForecast} from './commercialForecast.ts';
-import {commercePulseOpportunityHref} from './commerceContinuity.ts';
+import {commercePulseOpportunityHref,commerceRecordId} from './commerceContinuity.ts';
 import {commercialOutcome,type CommercialOpportunityMetric} from './commerceMetrics.ts';
 
 const sourcePreviewSize=6;
@@ -24,7 +24,7 @@ export function pulseCommerceReadFailure(status:number) {
 }
 
 /** This is a source excerpt. Suppress aggregate amounts when the source or measures are incomplete. */
-export function pulseCommerceSource(value:unknown,organizationId:string,orgId:string,withForecast=false) {
+export function pulseCommerceSource(value:unknown,organizationId:string,orgId:string,withForecast=false,requestedOpportunity='') {
  if(!isRecord(value)||!organizationId||value.organizationId!==organizationId||!Array.isArray(value.rows)
   ||typeof value.count!=='number'||!Number.isSafeInteger(value.count)||value.count<value.rows.length
   ||typeof value.truncated!=='boolean'||!value.rows.every(opportunity))return null;
@@ -44,6 +44,10 @@ export function pulseCommerceSource(value:unknown,organizationId:string,orgId:st
  const unknownCurrency=open.filter(row=>typeof row.currency!=='string'||!(/^[A-Z]{3}$/.test(row.currency))).length;
  const outsideEur=open.length-eurRows.length-unknownCurrency;
  const amountIncomplete=unknownCurrency>0||forecast.hasMissingAmounts;
+ const preview=open.slice(0,sourcePreviewSize);
+ const requestedId=commerceRecordId(requestedOpportunity);
+ const selected=requestedId?open.find(row=>commerceRecordId(row.id)===requestedId):undefined;
+ if(selected&&!preview.includes(selected))preview.unshift(selected);
  return {
   openCount:open.length,
   forecast:withForecast?pulseCommerceForecast(eurRows,orgId,truncated):null,
@@ -51,11 +55,20 @@ export function pulseCommerceSource(value:unknown,organizationId:string,orgId:st
   outsideEur,
   amountIncomplete,
   weighted:!truncated&&!amountIncomplete&&eurRows.length?forecast.weighted:null,
-  entries:open.slice(0,sourcePreviewSize).flatMap(row=>{
+  entries:preview.flatMap(row=>{
    const href=links.get(row.id);
    return href?[{id:row.id,title:row.title,href,target:row.target_date}]:[];
   }),
  };
+}
+
+export function pulseCommerceOpportunitySelection(source:NonNullable<ReturnType<typeof pulseCommerceSource>>,requested:string){
+ if(!requested)return {state:'none'} as const;
+ const id=commerceRecordId(requested);
+ if(!id)return {state:'invalid'} as const;
+ const entry=source.entries.find(row=>commerceRecordId(row.id)===id);
+ if(entry)return {state:'confirmed',entry} as const;
+ return {state:source.truncated?'partial':'missing'} as const;
 }
 
 /** A month links to the same date scope in the canonical Commerce forecast.

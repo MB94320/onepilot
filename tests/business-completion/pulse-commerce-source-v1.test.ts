@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from '../../src/lib/business/assistantCommerceSource.ts';
+import {pulseCommerceOpportunitySelection,pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from '../../src/lib/business/assistantCommerceSource.ts';
 import {ambiguousPulseParameters,pulseWorkspaceDefaults} from '../../src/lib/business/assistantPreparationContext.ts';
 import {commerceOpportunityReturn} from '../../src/lib/business/commerceContinuity.ts';
 import {assistantSelection} from '../../src/lib/business/assistantTopics.ts';
@@ -82,9 +82,9 @@ test('mounted commerce reader gets a fresh governed response and has localized d
  const page=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
  assert.match(route,/mode="automations"/);
  assert.match(workspace,/<P6AssistantPreparation/);
- assert.match(page,/queryKey:\['assistant-commerce-source',tenant\?\.id,intent\?\.id\],enabled:commerceOpen/);
+ assert.match(page,/queryKey:\['assistant-commerce-source',tenant\?\.id,intent\?\.id,requestedOpportunity\],enabled:commerceOpen/);
  assert.match(page,/commerce\/reporting',\{\s*cache:'no-store',credentials:'same-origin',signal/);
- assert.match(page,/pulseCommerceSource\(await response\.json\(\),tenant\?\.id\?\?'',orgId,intent\?\.id==='forecast'\)/);
+ assert.match(page,/pulseCommerceSource\(await response\.json\(\),tenant\?\.id\?\?'',orgId,intent\?\.id==='forecast',requestedOpportunity\)/);
  assert.match(page,/commerce\.isSuccess&&!commerce\.isFetching&&!commerce\.isPlaceholderData/);
  for(const label of ['Lire les sources Commerce','Read Sales sources','Opportunités ouvertes dans l’extrait','Open opportunities in the excerpt','Aucune opportunité ouverte','No open opportunities','La lecture des sources Commerce n’est pas autorisée','You do not have permission to read Sales sources']){
   assert.ok(page.includes(label),label);
@@ -102,7 +102,7 @@ test('forecast intent separates exact months and unavailable measurements withou
  const result=pulseCommerceSource(payload,organizationId,org,true);
  assert.equal(result?.forecast?.undated,2);
  const source=new URL(result!.entries[0].href,'http://localhost:3014');
- const expected={href:'/asteria/documents/automatisations?assistant_domain=commerce&assistant_intent=forecast&assistant_commerce_read=open',source:'pulse'};
+ const expected={href:'/asteria/documents/automatisations?assistant_domain=commerce&assistant_intent=forecast&assistant_commerce_read=open&assistant_commerce_opportunity='+id(1),source:'pulse'};
  assert.deepEqual(commerceOpportunityReturn(org,source.searchParams),expected);
  source.searchParams.append('sourcePulseIntent','pipeline');
  assert.equal(commerceOpportunityReturn(org,source.searchParams),null);
@@ -113,4 +113,38 @@ test('forecast intent separates exact months and unavailable measurements withou
  ]);
  assert.equal(pulseCommerceSource({...payload,truncated:true},organizationId,org,true)?.forecast?.months[0].weighted,null);
  assert.equal(pulseCommerceSource(payload,organizationId,org)?.forecast,null);
+});
+
+test('the exact opportunity returns from the Commerce drawer after F5 and survives a changed preview order',()=>{
+ const rows=Array.from({length:9},(_,index)=>opportunity(index+1));
+ const original=read([rows[8],...rows.slice(0,8)]);
+ assert.ok(original);
+ const detail=new URL(original.entries[0].href,'https://test.invalid');
+ const origin=commerceOpportunityReturn(org,detail.searchParams);
+ assert.equal(origin?.source,'pulse');
+ assert.ok(origin?.href);
+ const reloaded=new URL(new URL(origin.href,'https://test.invalid').href);
+ assert.equal(reloaded.pathname,'/asteria/documents/automatisations');
+ const selected=reloaded.searchParams.get('assistant_commerce_opportunity')??'';
+ assert.equal(selected,id(9));
+ const payload={organizationId,rows,count:rows.length,truncated:false};
+ const changed=pulseCommerceSource(payload,organizationId,org,false,selected);
+ assert.ok(changed);
+ assert.equal(changed.entries.length,7);
+ assert.equal(changed.entries[0].id,selected);
+ assert.equal(changed.openCount,9);
+ assert.deepEqual(pulseCommerceOpportunitySelection(changed,selected),{state:'confirmed',entry:changed.entries[0]});
+ const closed=pulseCommerceSource({...payload,rows:[...rows.slice(0,8),{...rows[8],commercial_outcome:'won'}]},organizationId,org,false,selected);
+ assert.ok(closed);
+ assert.deepEqual(pulseCommerceOpportunitySelection(closed,selected),{state:'missing'});
+ const restricted=pulseCommerceSource({...payload,rows:rows.slice(0,8),truncated:true},organizationId,org,false,selected);
+ assert.ok(restricted);
+ assert.deepEqual(pulseCommerceOpportunitySelection(restricted,selected),{state:'partial'});
+ assert.deepEqual(pulseCommerceOpportunitySelection(restricted,'../other'),{state:'invalid'});
+ assert.deepEqual(ambiguousPulseParameters(new URLSearchParams(`assistant_commerce_opportunity=${id(9)}&assistant_commerce_opportunity=${id(8)}`)),['assistant_commerce_opportunity']);
+ detail.searchParams.append('opportunityId',id(7));
+ assert.equal(commerceOpportunityReturn(org,detail.searchParams),null);
+ const drawer=readFileSync('src/components/commerce/CommerceOpportunityDrawer.tsx','utf8');
+ assert.match(drawer,/pulseAvailable=Boolean\(data&&active.*allowedModules.includes\('documents'\)/);
+ assert.match(drawer,/requestedOrigin\?\.source==='pulse'&&!pulseAvailable\?null:requestedOrigin/);
 });
