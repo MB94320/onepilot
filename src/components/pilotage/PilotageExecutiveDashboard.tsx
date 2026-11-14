@@ -22,7 +22,7 @@ import {p6ChartMotion} from '@/lib/p6-ui/chartStyle';
 import {requestPilotageAuthority, type PilotageAuthorityScope} from '@/lib/pilotage/authorization';
 import {executiveProjectStatus, executiveScopeHref, type executiveDashboard, type ExecutiveProject, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
-import {executiveObjectiveHref, executiveQualityActionHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
+import {executiveObjectiveHref, executiveObjectiveSourceHref, executiveQualityActionHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
 import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
 import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
 import {PilotageDecisionWorkspace} from './PilotageDecisionWorkspace';
@@ -145,13 +145,14 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
   const visibleObjectives = attentionView ? objectives.rows.filter(row => row.attention !== null) : objectives.rows;
   const objectiveValue = (value: number | null, unit: string) => value === null ? copy.notAvailable
     : unit === '%' ? percent(value) : unit === 'EUR' || unit === '€' ? money(value) : formatP6Number(value, {locale, precision: 2}) + (unit ? ' ' + unit : '');
-  const objectiveHref = (id:string) => executiveObjectiveHref(orgId, selected?.id, id, false, scope.year, attentionView);
+  const objectiveHref = (row:ExecutiveObjectiveReading) => executiveObjectiveSourceHref(orgId, row, scope, attentionView)
+    ?? executiveObjectiveHref(orgId, selected?.id, row.id, false, scope.year, attentionView);
   const objectiveStatus = (row: ExecutiveObjectiveReading) => Object.hasOwn(signalsCopy.statuses,row.status)
     ? signalsCopy.statuses[row.status as keyof typeof signalsCopy.statuses] : copy.statuses.unknown;
   const objectiveColumns: GoldenColumn<ExecutiveObjectiveReading>[] = [
     {key:'code', label:signalsCopy.columns.code, value:row=>row.code},
     {key:'title', label:signalsCopy.objective, value:row=>row.title, filter:{kind:'text'},
-      render:row=><Link className={goldenSecondaryButtonClassName} href={objectiveHref(row.id)}>{row.title}</Link>},
+      render:row=><Link className={goldenSecondaryButtonClassName} href={objectiveHref(row)}>{row.title}</Link>},
     {key:'status', label:copy.status, value:objectiveStatus, filter:{kind:'status'},
       render:row=><P6SemanticBadge semanticValue={row.status} label={objectiveStatus(row)}/>},
     {key:'owner', label:signalsCopy.columns.owner, value:row=>row.owner_name, filter:{kind:'text'}},
@@ -263,7 +264,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
             {rows: missingObjectives, title: signalsCopy.missingObjectives, description: signalsCopy.missingObjectivesDetail}]).map(alert =>
             alert.rows.length > 0 && <P6BusinessAlert key={alert.title} title={alert.title + ' · ' + number(alert.rows.length)} tone="warning"
               recommendation={alert.description} observed={<ul className="max-h-40 list-disc space-y-1 overflow-y-auto ps-4">{alert.rows.map(row => <li key={row.id}>
-                <Link className={goldenSecondaryButtonClassName} href={objectiveHref(row.id)}>{row.code} · {row.title}</Link>
+                <Link className={goldenSecondaryButtonClassName} href={objectiveHref(row)}>{row.code} · {row.title}</Link>
                 {row.owner_name ? ' · ' + row.owner_name : ''}{row.target_date ? ' · ' + date(row.target_date) : ''}
               </li>)}</ul>}/>)}
           <div className="flex flex-wrap items-center gap-3">

@@ -44,7 +44,7 @@ import {goldenSecondaryButtonClassName} from "@/components/golden/GoldenPage";
 import {P6DateInput} from "@/components/p6/P6DateInput";
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {P6ViewSwitcher} from "@/components/p6/P6ViewSwitcher";
-import {executiveObjectiveRequest, executiveObjectiveReturnHref, objectiveMatchesDueYear, readExecutiveObjectiveNavigation} from '@/lib/pilotage/executiveSignals';
+import {executiveObjectiveRequest, executiveObjectiveReturnHref, objectiveMatchesDueYear, readExecutiveObjectiveNavigation, readExecutiveObjectiveReturnScope} from '@/lib/pilotage/executiveSignals';
 import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
 import {ObjectiveMeasurementHistory} from './ObjectiveMeasurementHistory';
 import {PilotageMeasuredPlot} from './PilotageMeasuredPlot';
@@ -260,8 +260,9 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const objectiveNavigation = mode === 'objectives' ? readExecutiveObjectiveNavigation(searchParams) : null;
   const invalidObjectiveScope = objectiveNavigation?.scope.valid === false;
   const objectiveYear = objectiveNavigation?.scope.year ?? null;
+  const objectiveReturnScope = objectiveNavigation ? readExecutiveObjectiveReturnScope(searchParams, objectiveNavigation.scope) : null;
   const executiveReturnHref = objectiveNavigation?.fromExecutive
-    ? executiveObjectiveReturnHref(orgId, objectiveNavigation.scope, objectiveNavigation.attention) : null;
+    ? executiveObjectiveReturnHref(orgId, objectiveReturnScope ?? objectiveNavigation.scope, objectiveNavigation.attention) : null;
   const objectiveReportOriginId=mode==='objectives'?readPilotageObjectiveReportOrigin(searchParams):null;
   const allowedOrganizationId = allowedModules.includes("projects") ? active?.id ?? null : null;
   const allowedFinanceOrganizationId=allowedModules.includes('finance')?active?.id??null:null;

@@ -7,7 +7,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import {executiveCollectionsHref, executiveDashboard, executiveFinancialDecisions, executiveScopeHref, readExecutiveScope, type ExecutivePeriod, type ExecutiveProject, type ExecutiveRead} from '../../src/lib/pilotage/executiveDashboard.ts';
 import {getPilotageExecutiveCopy} from '../../src/components/pilotage/pilotageExecutiveCopy.ts';
-import {executiveCommerceSignal, executiveObjectiveHref, executiveObjectiveRequest, executiveObjectiveReturnHref, executiveObjectives, executiveQualityActionHref, executiveQualitySignal, executiveQualityWithEvidence, executiveStaffingSignal, objectiveMatchesDueYear, readExecutiveObjectiveNavigation, type ExecutiveObjective} from '../../src/lib/pilotage/executiveSignals.ts';
+import {executiveCommerceSignal, executiveObjectiveHref, executiveObjectiveRequest, executiveObjectiveReturnHref, executiveObjectiveSourceHref, executiveObjectives, executiveQualityActionHref, executiveQualitySignal, executiveQualityWithEvidence, executiveStaffingSignal, objectiveMatchesDueYear, readExecutiveObjectiveNavigation, readExecutiveObjectiveReturnScope, type ExecutiveObjective} from '../../src/lib/pilotage/executiveSignals.ts';
 import {getPilotageSignalsCopy} from '../../src/components/pilotage/pilotageSignalsCopy.ts';
 import {getPilotageDecisionCopy} from '../../src/components/pilotage/pilotageDecisionCopy.ts';
 
@@ -258,6 +258,8 @@ test('strategic objectives use the visible project, due year and latest valid me
   const result = executiveObjectives([objective, {...objective, id: other, source_module:'commerce'}], history, atlas, '2026', '2026-11-13');
   assert.equal(result.length, 1);
   assert.deepEqual([result[0].current,result[0].target,result[0].progress,result[0].gap,result[0].measuredOn], [40,20,75,20,'2026-10-01']);
+  assert.equal(result[0].sourceProjectId,atlas);
+  assert.equal(executiveObjectives([{...objective,source_module:'commerce'}],null,null,'2026','2026-11-13')[0].sourceProjectId,null);
   assert.equal(executiveObjectives([objective], history, atlas, '2025', '2026-11-13').length, 0);
   assert.equal(executiveObjectives([objective], null, atlas, null, '2026-11-13')[0].fromRegister, true);
   assert.equal(executiveObjectives([objective], [...history,{id:'e',objective_id:atlas,measured_on:'2026-11-01',measured_value:null}], atlas, null, '2026-11-13')[0].current, null);
@@ -340,7 +342,34 @@ test('executive objectives register and record links keep the due year and resto
   assert.match(register,/objectives=\{scopedObjectives\}/);
   const ui = readFileSync('src/components/pilotage/PilotageExecutiveDashboard.tsx','utf8');
   assert.match(ui,/executiveObjectiveHref\(orgId, selected\?\.id, undefined, false, scope.year, attentionView\)/);
-  assert.match(ui,/executiveObjectiveHref\(orgId, selected\?\.id, id, false, scope.year, attentionView\)/);
+  assert.match(ui,/executiveObjectiveSourceHref\(orgId, row, scope, attentionView\)/);
+  assert.match(ui,/executiveObjectiveHref\(orgId, selected\?\.id, row\.id, false, scope.year, attentionView\)/);
+});
+
+test('portfolio objective drill-down uses its canonical source project and restores the original executive scope', () => {
+  const objective: ExecutiveObjective = {id:other,code:'OBJ-2',title:'Recover source',status:'blocked',owner_name:null,
+    target_date:'2026-12-01',source_entity_id:atlas,source_module:'projects',baseline_value:10,current_value:8,target_value:3,
+    improvement_direction:'decrease',unit:'%'};
+  const reading = executiveObjectives([objective],null,null,'2026','2026-11-13')[0];
+  const origin = {projectId:null,year:'2026',valid:true};
+  const href = executiveObjectiveSourceHref('tenant a',reading,origin,true);
+  assert.equal(href,'/tenant%20a/pilotage/objectifs?pilotage_project='+atlas+'&pilotage_objective='+other+
+    '&pilotage_origin=executive&pilotage_origin_project=all&pilotage_year=2026&pilotage_objectives_view=attention');
+  const search = new URL(href!,'https://app.example').searchParams;
+  const navigation = readExecutiveObjectiveNavigation(search);
+  assert.deepEqual(navigation.scope,{projectId:atlas,year:'2026',valid:true});
+  const returnScope = readExecutiveObjectiveReturnScope(search,navigation.scope);
+  assert.deepEqual(returnScope,{projectId:null,year:'2026',valid:true});
+  assert.equal(executiveObjectiveReturnHref('tenant a',returnScope,navigation.attention),
+    '/tenant%20a/pilotage?pilotage_year=2026&pilotage_objectives_view=attention');
+  assert.equal(executiveObjectiveSourceHref('tenant a',{...reading,sourceProjectId:null},origin,true),null);
+  assert.equal(executiveObjectiveSourceHref('tenant a',reading,{projectId:other,year:'2026',valid:true},true),null);
+  const invalid = new URLSearchParams(search);
+  invalid.append('pilotage_origin_project','all');
+  assert.equal(readExecutiveObjectiveReturnScope(invalid,navigation.scope).valid,false);
+  const register = readFileSync('src/components/pilotage/PilotageModulePage.tsx','utf8');
+  assert.match(register,/readExecutiveObjectiveReturnScope\(searchParams, objectiveNavigation\.scope\)/);
+  assert.match(register,/executiveObjectiveReturnHref\(orgId, objectiveReturnScope \?\? objectiveNavigation\.scope/);
 });
 
 test('opening and closing a record in the register changes only the exact objective context',()=>{

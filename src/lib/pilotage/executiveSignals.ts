@@ -5,7 +5,7 @@ import {qualityActionDueDate, qualityActionIsOpen} from '../business/qualityReco
 import {resourceStaffingDemandCoverage} from '../hr/resourceStaffing.ts';
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import {pilotageObjectiveProgress} from './objectiveMeasurements.ts';
-import {pilotageRowsForProject} from './projectScope.ts';
+import {pilotageRecordProjectIds, pilotageRowsForProject} from './projectScope.ts';
 import {executiveScopeHref, readExecutiveScope, type ExecutiveScope} from './executiveDashboard.ts';
 
 export type SignalState = 'complete' | 'empty' | 'partial' | 'unavailable' | 'denied' | 'notApplicable';
@@ -22,7 +22,7 @@ export type ExecutiveObjective = {
 export type ExecutiveObjectiveMeasurement = {id: string; objective_id: string; measured_on: string; measured_value: number | null; target_value?: number | null};
 export type ExecutiveObjectiveReading = Pick<ExecutiveObjective, 'id' | 'code' | 'title' | 'status' | 'owner_name' | 'target_date' | 'unit'> & {
   current: number | null; target: number | null; progress: number | null; gap: number | null; measuredOn: string | null; fromRegister: boolean;
-  targetFromMeasurement: boolean; attention: 'blocked' | 'overdue' | 'missing' | null;
+  targetFromMeasurement: boolean; attention: 'blocked' | 'overdue' | 'missing' | null; sourceProjectId: string | null;
 };
 
 export function executiveSignal(state: SignalState, value: number | null = null): ExecutiveSignal {
@@ -102,6 +102,27 @@ export function executiveObjectiveHref(orgId: string, projectId?: string | null,
   return '/' + encodeURIComponent(orgId) + '/pilotage/objectifs' + (query ? '?' + query : '');
 }
 
+export function executiveObjectiveSourceHref(
+  orgId: string,
+  objective: Pick<ExecutiveObjectiveReading, 'id' | 'sourceProjectId'>,
+  originScope: ExecutiveScope,
+  attention = false,
+) {
+  const objectiveId = canonicalExecutiveId(objective.id);
+  const sourceProjectId = canonicalExecutiveId(objective.sourceProjectId);
+  if (!orgId || !originScope.valid || !objectiveId || !sourceProjectId) return null;
+  if (originScope.projectId && originScope.projectId !== sourceProjectId) return null;
+  const search = new URLSearchParams({
+    pilotage_project: sourceProjectId,
+    pilotage_objective: objectiveId,
+    pilotage_origin: 'executive',
+    pilotage_origin_project: originScope.projectId ?? 'all',
+  });
+  if (originScope.year) search.set('pilotage_year', originScope.year);
+  if (attention) search.set('pilotage_objectives_view', 'attention');
+  return '/' + encodeURIComponent(orgId) + '/pilotage/objectifs?' + search;
+}
+
 export function readExecutiveObjectiveNavigation(search: Pick<URLSearchParams,'getAll'>) {
   const value = (key: string) => {
     const values = search.getAll(key);
@@ -109,6 +130,14 @@ export function readExecutiveObjectiveNavigation(search: Pick<URLSearchParams,'g
   };
   const scope = readExecutiveScope({pilotage_project: value('pilotage_project'), pilotage_year: value('pilotage_year')});
   return {scope, fromExecutive: value('pilotage_origin') === 'executive', attention: value('pilotage_objectives_view') === 'attention'};
+}
+
+export function readExecutiveObjectiveReturnScope(search: Pick<URLSearchParams,'getAll'>, fallback: ExecutiveScope): ExecutiveScope {
+  const values = search.getAll('pilotage_origin_project');
+  if (values.length === 0) return fallback;
+  if (values.length !== 1 || !fallback.valid) return {...fallback, valid:false};
+  if (values[0] === 'all') return {projectId:null, year:fallback.year, valid:true};
+  return readExecutiveScope({pilotage_project:values[0], pilotage_year:fallback.year ?? undefined});
 }
 
 export function executiveObjectiveReturnHref(orgId: string, scope: ExecutiveScope, attention: boolean) {
@@ -123,6 +152,11 @@ export function objectiveMatchesDueYear(due: unknown, year: string | null) {
 
 function canonicalExecutiveId(value:unknown) {
   return typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value) ? value.toLowerCase() : null;
+}
+
+function objectiveSourceProjectId(row: ExecutiveObjective) {
+  const projectIds = pilotageRecordProjectIds('objectives', row);
+  return projectIds.length === 1 ? projectIds[0] : null;
 }
 
 export function executiveObjectiveRequest(values: string[]) {
@@ -163,6 +197,7 @@ export function executiveObjectives(
       gap: current !== null && target !== null ? current - target : null,
       progress, attention, targetFromMeasurement: recordedTarget !== null,
       measuredOn: measurement?.measured_on ?? null, fromRegister: !measurement,
+      sourceProjectId: objectiveSourceProjectId(row),
     };
   });
 }
