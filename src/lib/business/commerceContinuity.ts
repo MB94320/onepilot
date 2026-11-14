@@ -80,7 +80,15 @@ export function commercePartyOpportunityReturnHref(orgId:string,opportunityId:un
 }
 
 export type CommercePartyOpportunity={id:string;code:string;title:string};
-export type CommerceOpportunityDetail=CommercePartyOpportunity&{description:string|null;linkedPartyId:string|null;linkedProjectId:string|null};
+export type CommerceOpportunityDetail = CommercePartyOpportunity & {
+ description: string | null;
+ linkedPartyId: string | null;
+ linkedProjectId: string | null;
+ estimatedRevenue: number | null;
+ currency: string | null;
+ probability: number | null;
+ targetDate: string | null;
+};
 
 export type CommerceCockpitReturnContext={view?:unknown;search?:unknown;issue?:unknown;from?:unknown;through?:unknown;geoCountry?:unknown;geoContinent?:unknown;geoCountrySearch?:unknown;geoCountrySort?:unknown;geoRegion?:unknown;geoMetric?:unknown;geoAssignment?:unknown;geoTable?:unknown};
 const commerceCockpitViews=new Set(['summary','charts','analysis','alerts']);

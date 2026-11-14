@@ -6,6 +6,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import * as continuity from '../../src/lib/business/commerceContinuity.ts';
+import * as formatters from '../../src/lib/p6-ui/formatters.ts';
 import {getCommerceOpportunityDrawerCopy} from '../../src/components/commerce/commerceOpportunityDrawerCopy.ts';
 
 const org='asteria-industries';
@@ -20,10 +21,10 @@ const opportunityUrl=new URL(continuity.commerceOpportunityHref(org,opportunity,
 const source=readFileSync(new URL('../../src/components/commerce/CommerceOpportunityDrawer.tsx',import.meta.url),'utf8');
 const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
 
-function mount(language:'FR'|'EN',options:{tenant?:string;switching?:boolean;placeholder?:boolean;fetching?:boolean;denied?:boolean;params?:URLSearchParams;recordId?:string}={}) {
- const {tenant=org,switching,placeholder,fetching,denied,params=opportunityUrl.searchParams,recordId=opportunity}=options;
+function mount(language:'FR'|'EN',options:{tenant?:string;switching?:boolean;placeholder?:boolean;fetching?:boolean;denied?:boolean;params?:URLSearchParams;recordId?:string;noMetrics?:boolean}={}) {
+ const {tenant=org,switching,placeholder,fetching,denied,params=opportunityUrl.searchParams,recordId=opportunity,noMetrics}=options;
  const fallback=createRequire(import.meta.url);
- const data={id:recordId,linkedPartyId:party,linkedProjectId:null,code:'OPP-ATLAS',title:'Atlas robotics',description:'Exact row fixture'};
+ const data={id:recordId,linkedPartyId:party,linkedProjectId:null,code:'OPP-ATLAS',title:'Atlas robotics',description:'Exact row fixture',estimatedRevenue:1250,currency:noMetrics?null:'EUR',probability:noMetrics?null:0,targetDate:noMetrics?null:'2026-11-28'};
  let enabled: boolean|undefined;
  const dependencies:Record<string,unknown>={
   'next/link':{default:({href,children}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children)},
@@ -36,12 +37,14 @@ function mount(language:'FR'|'EN',options:{tenant?:string;switching?:boolean;pla
   '@/components/golden/GoldenPage':{},
   '@/components/p6/P6Primitives':{
    P6Drawer:({title,children}:React.PropsWithChildren<{title:string}>)=>React.createElement('section',{'aria-label':title},children),
-   P6PropertyGrid:()=>null,
+   P6PropertyGrid:({items}:{items:{label:string;value:string}[]})=>React.createElement('dl',null,items.map(item=>
+    React.createElement('div',{key:item.label},React.createElement('dt',null,item.label),React.createElement('dd',null,item.value)))),
    P6EmptyState:({description}:{description:string})=>React.createElement('p',null,description),
   },
   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
   '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:'tester',slug:tenant},switching,allowedModules:['commerce']})},
   '@/lib/business/commerceContinuity':continuity,
+  '@/lib/p6-ui/formatters':formatters,
   './commerceOpportunityDrawerCopy':{getCommerceOpportunityDrawerCopy},
  };
  const exports:Record<string,React.ComponentType<Record<string,unknown>>>={};
@@ -64,6 +67,18 @@ test('the active opportunity opens its exact linked party and the party restores
  assert.equal(returnHref,continuity.commerceCockpitHref(org,scope));
  assert.equal(continuity.commerceMapPartyReturnHref(org,other,partyUrl.searchParams),null);
  assert.match(mount('FR').html,/Ouvrir l’organisation/);
+});
+
+test('the exact opportunity drawer explains the underlying map contribution in the active locale',()=>{
+ const fr=mount('FR').html;
+ assert.match(fr,/<dt>Montant estimé<[/]dt><dd>1.{1}250,00.{1}€<[/]dd>/);
+ assert.match(fr,/<dt>Probabilité<[/]dt><dd>0,0.{1}%<[/]dd>/);
+ assert.ok(fr.includes('28/11/2026'));
+ const en=mount('EN').html;
+ assert.match(en,/<dt>Estimated amount<[/]dt><dd>[^<]*1,250[.]00<[/]dd>/);
+ assert.ok(en.includes('2026/11/28'));
+ const unknown=mount('EN',{noMetrics:true}).html;
+ assert.equal((unknown.match(/>Not provided<[/]dd>/g)??[]).length,3);
 });
 
 test('a stale or refused opportunity cannot emit source links, and an ambiguous map does not carry a return',()=>{

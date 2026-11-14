@@ -6,6 +6,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import * as continuity from '../../src/lib/business/commerceContinuity.ts';
+import * as formatters from '../../src/lib/p6-ui/formatters.ts';
 import {getCommerceOpportunityDrawerCopy} from '../../src/components/commerce/commerceOpportunityDrawerCopy.ts';
 
 const {commerceCockpitHref,commerceOpportunityHref,commerceOpportunityReturn}=continuity;
@@ -67,6 +68,7 @@ test('a refused exact read keeps the localized forecast return without exposing 
   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=> 'EN'},
   '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:'nexa-id',slug:'nexa-conseil'},allowedModules:['commerce','projects']})},
   '@/lib/business/commerceContinuity':continuity,
+  '@/lib/p6-ui/formatters':formatters,
   './commerceOpportunityDrawerCopy':{getCommerceOpportunityDrawerCopy},
  };
  const require=createRequire(import.meta.url);

@@ -9,7 +9,9 @@ import {avvOperations,avvErrors,validateAvvPayload,type AvvOperation} from '@/li
 import {commercialDocumentRegisterQuery,readCommercialDocumentRegister} from '@/lib/business/commercialDocumentRegister';
 import {requireOrganizationAccess} from '@/lib/server/authorization/requireOrganizationAccess';
 import {PILOT_ROUTE_POLICIES} from '@/lib/server/authorization/pilotRoutes';
-import {commerceRecordId,type CommercePartyOpportunity,type CommerceOpportunityDetail} from '@/lib/business/commerceContinuity';
+import {commerceCockpitDay,commerceRecordId,type CommercePartyOpportunity,type CommerceOpportunityDetail} from '@/lib/business/commerceContinuity';
+import {commerceProbability,type CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
+import {p6MeasuredNumber} from '@/lib/p6-ui/formatters';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 const headers={'Cache-Control':'private, no-store'};
 async function context(orgId:string){const ctx=await getUiContext(orgId);const tenant=ctx?.tenants.find(t=>t.id===orgId||t.slug===orgId);if(!ctx||!tenant)throw new Error('TENANT_DENIED');return {ctx,tenant,db:await createClient()};}
@@ -58,14 +60,25 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
    if(authorityError||typeof allowed!=='boolean')throw Error('BACKEND_UNAVAILABLE');
    if(!allowed)throw Error('GRANT_DENIED');
    if(opportunityDetailId){
-    const result=await db.from('commercial_opportunities').select('id,code,title,description,third_party_id').eq('organization_id',tenant.id).eq('id',opportunityDetailId).neq('status','ARCHIVED').abortSignal(signal).maybeSingle();
+    const result=await db.from('commercial_opportunities').select('id,code,title,description,third_party_id,estimated_revenue,currency,probability_percent,target_date').eq('organization_id',tenant.id).eq('id',opportunityDetailId).neq('status','ARCHIVED').abortSignal(signal).maybeSingle();
     if(result.error)throw Error('BACKEND_UNAVAILABLE');
-    const row=result.data as unknown as (Omit<CommerceOpportunityDetail,'linkedPartyId'>&{third_party_id:unknown})|null;
+    const row=result.data as unknown as (Pick<CommercialOpportunityMetric,'id'|'title'|'third_party_id'|'estimated_revenue'|'currency'|'probability_percent'|'target_date'>&{code:string;description:string|null})|null;
     if(!row)throw Error('TENANT_DENIED');
     const linkedPartyId=commerceRecordId(row.third_party_id);
-    const party=linkedPartyId?await db.from('external_organizations').select('id').eq('organization_id',tenant.id).eq('id',linkedPartyId).neq('status','ARCHIVED').abortSignal(signal).maybeSingle():null;
-    const linkedProjectId=await readLinkedProject(scope,opportunityDetailId,signal);
-    const detail:CommerceOpportunityDetail={id:row.id,code:row.code,title:row.title,description:row.description,linkedPartyId:party&&!party.error?party.data?.id??null:null,linkedProjectId};
+    const [party,linkedProjectId]=await Promise.all([
+     linkedPartyId?db.from('external_organizations').select('id').eq('organization_id',tenant.id).eq('id',linkedPartyId).neq('status','ARCHIVED').abortSignal(signal).maybeSingle():null,
+     readLinkedProject(scope,opportunityDetailId,signal),
+    ]);
+    const currency=row.currency?.trim().toUpperCase();
+    const estimated=p6MeasuredNumber(row.estimated_revenue);
+    const detail:CommerceOpportunityDetail={
+     id:row.id,code:row.code,title:row.title,description:row.description,
+     linkedPartyId:party&&!party.error?party.data?.id??null:null,linkedProjectId,
+     estimatedRevenue:estimated!==null&&estimated>=0?estimated:null,
+     currency:currency&&/^[A-Z]{3}$/.test(currency)?currency:null,
+     probability:commerceProbability(row.probability_percent),
+     targetDate:commerceCockpitDay(row.target_date)||null,
+    };
     return NextResponse.json(detail,{headers});
    }
    const party=await db.from('external_organizations').select('id').eq('organization_id',tenant.id).eq('id',partyId).neq('status','ARCHIVED').abortSignal(signal).maybeSingle();
