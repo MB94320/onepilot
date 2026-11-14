@@ -25,7 +25,10 @@ export function GoldenTable<T extends { id?: string }>({ rows, columns, label, s
     if(!(target instanceof HTMLElement)||!target.closest('td,th'))return;
     requestAnimationFrame(()=>{
       if(document.activeElement!==target||!target.isConnected)return;
-      const cell=target.closest('td,th');if(!cell||cell.getAttribute('data-sticky-column')==='true')return;
+      const cell=target.closest<HTMLElement>('td,th');
+      if(!cell)return;
+      const pinnedCell=cell.dataset.stickyColumn==='true'||cell.dataset.stickyActions==='true';
+      if(pinnedCell&&getComputedStyle(cell).position==='sticky')return;
       const bounds=viewport.getBoundingClientRect();
       const pinned=cell.parentElement?.querySelector<HTMLElement>('[data-sticky-column="true"]');
       const actions=cell.parentElement?.querySelector<HTMLElement>('[data-sticky-actions="true"]');
