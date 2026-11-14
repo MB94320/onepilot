@@ -25,7 +25,7 @@ type Fields={type:'quote'|'order'|'contract';title:string;clientId:string;opport
 const blank:Fields={type:'quote',title:'',clientId:'',opportunityId:'',amount:'',issuedOn:'',validUntil:''};
 const input=goldenInputClassName+' mt-1';
 const documentIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite,total,offset,onOffset,command:executeCommand,document,ptfEnabled=false,sourceReady}:{orgId:string;rows:CommercialDocumentRow[];parties:{id:string;label:string}[];opportunities:{id:string;title:string;third_party_id?:string}[];canWrite:boolean;total:number;offset:number;onOffset:(offset:number)=>void;command:(operation:string,targetId:string|null,payload:Record<string,unknown>,reason:string)=>Promise<unknown>;document?:{id?:string;type:'quote'|'order'|'contract'};ptfEnabled?:boolean;sourceReady:boolean}) {
+export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite,total,offset,onOffset,command:executeCommand,document,ptfEnabled=false,sourceReady,sourceFresh}:{orgId:string;rows:CommercialDocumentRow[];parties:{id:string;label:string}[];opportunities:{id:string;title:string;third_party_id?:string}[];canWrite:boolean;total:number;offset:number;onOffset:(offset:number)=>void;command:(operation:string,targetId:string|null,payload:Record<string,unknown>,reason:string)=>Promise<unknown>;document?:{id?:string;type:'quote'|'order'|'contract'};ptfEnabled?:boolean;sourceReady:boolean;sourceFresh:boolean}) {
  const params=useSearchParams(),requested=document?.type??params.get('type');
  const language=useP6SelectorLanguage(),locale=language==='EN'?'en':'fr';
  const copy=getCommercialDocumentsCopy(language),labels=copy.types;
@@ -85,7 +85,9 @@ export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite
  };
  const [edit,setEdit]=useState<CommercialDocumentRow|null|undefined>(undefined),[accept,setAccept]=useState<CommercialDocumentRow|null>(null);
  const [ptfQuote,setPtfQuote]=useState<string|null>(null);
- const detailReady=sourceReady&&(!registerType||canReuseSource||register.isSuccess&&!register.isFetching&&!register.isPlaceholderData&&searchTerm===debouncedSearch);
+ const detailReady=registerType&&!canReuseSource
+   ?register.isSuccess&&!register.isFetching&&!register.isPlaceholderData&&searchTerm===debouncedSearch
+   :sourceFresh;
  const detailSelection=commercialDocumentSelection(params,visible,detailReady,document?.id);
  const detailVisible=!linkedOrderId&&!linkedQuoteId&&!ptfQuote&&edit===undefined&&!accept;
  const detail=detailVisible?detailSelection.row:null;

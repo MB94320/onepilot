@@ -52,6 +52,8 @@ test('mounted Orders and Quotes use the same scoped selection and clear it on na
  const page=readFileSync('src/components/p6/P6CommercialDocuments.tsx','utf8');
  const workspace=readFileSync('src/components/p6/P6BusinessWorkspace.tsx','utf8');
  assert.match(workspace,/<P6CommercialDocuments orgId=\{orgId\}/);
+ assert.match(workspace,/sourceFresh=\{query\.isSuccess&&query\.isFetchedAfterMount&&!query\.isFetching&&!query\.isPlaceholderData\}/);
+ assert.match(page,/const detailReady=registerType&&!canReuseSource[\s\S]{0,180}:sourceFresh;/);
  assert.match(page,/commercialDocumentSelection\(params,visible,detailReady,document\?\.id\)/);
  assert.match(page,/register\.isSuccess&&!register\.isFetching&&!register\.isPlaceholderData&&searchTerm===debouncedSearch/);
  assert.match(page,/onSelect=\{setDetail\} selectedId=\{detail\?\.id\}/);
