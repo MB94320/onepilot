@@ -16,7 +16,7 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {projectStaffingTimeOriginKey,staffingTimeContext,staffingTimeEligibleStatuses,staffingOwnTimeScope,staffingOwnTimeScopeMatches,staffingOwnTimeInitialWeek,staffingOwnTimeWeekAllowed,staffingOwnTimeIncludesDay,type StaffingOwnTimeScope} from '@/lib/hr/staffingRecordNavigation';
 import {resource360TimeContext,resource360TimeCopy,resource360TimeDefaults} from '@/lib/hr/resource360TimeNavigation';
-import {resourceTimeAlerts,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
+import {resourceTimeAlertEntry,resourceTimeAlerts,submittedTimeAlertSelection,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
 import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeSameDecisionRows,resourceTimeRejectionRemainder,resourceTimeSubmissionIssue,resourceTimeSubmissionReadback,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
 import {readTimeProjectDetail,resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref,resourceTimeScopeIncludes,type ResourceTimeAvailabilityScope} from '@/lib/hr/resourceTimeProjects';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
@@ -2929,7 +2929,9 @@ export default function HrTimeActivitiesPage({
   };
   const activeTab=(['entries','validations','graphs','alerts','summaries'].includes(workspace.tab)?workspace.tab:'entries') as TabKey;
   const setActiveTab=(tab:TabKey)=>setWorkspace({tab,timeAlert:'',timeAlertEntry:'',timeProjectDetail:''});
-  const selectedAlert=activeTab==='alerts'?timeAlertKind(workspace.timeAlert):null;
+  const timeAlertValues=search.getAll('timeAlert');
+  const timeAlertEntryValues=search.getAll('timeAlertEntry');
+  const selectedAlert=activeTab==='alerts'&&timeAlertValues.length===1?timeAlertKind(timeAlertValues[0]):null;
   const closeTimeAlert=()=>setWorkspace({timeAlert:'',timeAlertEntry:''});
 
   const [detailOpen,setDetailOpen]=useState(false);
@@ -2998,10 +3000,14 @@ export default function HrTimeActivitiesPage({
         Chargement...
       </div>
     );
-  const recoveringSubmission=activeTab==='alerts'&&selectedAlert==='draft'&&submission?.row.id===workspace.timeAlertEntry&&submission.row.organization_id===query.data?.organization.id;
+  const canVerifySubmission=Boolean(!tenantLoading&&!tenantError&&!tenantSwitching&&active&&active.id===query.data?.organization.id&&
+    (orgId===active.id||orgId===active.slug)&&allowedModules.includes('resources')&&capabilities.canRead);
+  const alertSubmission=canVerifySubmission&&selectedAlert==='draft'&&timeAlertEntryValues.length===1&&submission?.row.id===timeAlertEntryValues[0]&&
+    submission.row.organization_id===query.data?.organization.id?submission:null;
+  const recoveringSubmission=Boolean(alertSubmission&&(alertSubmission.state==='pending'||alertSubmission.state==='unconfirmed'));
   if (!query.data||query.error&&!(rejection&&activeTab==='validations'&&rejection.summary.organization_id===query.data.organization.id)&&!recoveringSubmission) return <div className="space-y-4">
-    <PageHeader title="Temps & activités" subtitle="Pointages et validations du périmètre Ressources."/>
-    <P6EmptyState title="Lecture des pointages indisponible" description={query.error?.message ?? 'Source des pointages indisponible.'} action={<P6Button onClick={() => void query.refetch()}>Réessayer</P6Button>}/>
+    <PageHeader title={english?'Time & activities':'Temps & activités'} subtitle={english?'Time entries and approvals in the Resources scope.':'Pointages et validations du périmètre Ressources.'}/>
+    <P6EmptyState title={english?'Time entries unavailable':'Lecture des pointages indisponible'} description={english?'Reload the time entries to check their current status.':'Rechargez les pointages pour vérifier leur état actuel.'} action={<P6Button onClick={() => void query.refetch()}>{english?'Retry':'Réessayer'}</P6Button>}/>
   </div>;
   const data = query.data as TimeData;
   const readOnly = data.compatibilityNotices.length > 0;
@@ -3048,26 +3054,28 @@ export default function HrTimeActivitiesPage({
    {key:'valuation_missing',label:'Montants incomplets',value:row=>valueTimeScope([row],reporting).missing_count},
   ];
   const alertEntries=selectedAlert?resourceTimeAlerts(entries,getHours,getRate).rows[selectedAlert]:null;
-  const selectedAlertEntry=alertEntries?.find(row=>row.id===workspace.timeAlertEntry)??null;
-  const alertSubmission=selectedAlert==='draft'&&submission?.row.organization_id===data.organization.id&&submission.row.id===workspace.timeAlertEntry?submission:null;
-  const canVerifySubmission=Boolean(!tenantLoading&&!tenantError&&!tenantSwitching&&active?.id===data.organization.id&&
-    (orgId===active.id||orgId===active.slug)&&allowedModules.includes('resources')&&viewCapabilities.canRead);
+  const selectedAlertEntry=canVerifySubmission&&!query.isError&&!query.isPlaceholderData&&alertEntries
+    ?resourceTimeAlertEntry(alertEntries,timeAlertEntryValues,data.organization.id):null;
   const canSubmitAlert=canVerifySubmission&&!query.isError&&!query.isFetching&&!query.isPlaceholderData&&viewCapabilities.canWrite;
-  const submissionTarget=selectedAlert==='draft'&&search.getAll('timeAlertEntry').length===1&&selectedAlertEntry&&
-    alertEntries?.filter(row=>row.id===selectedAlertEntry.id).length===1?selectedAlertEntry:null;
+  const submissionTarget=selectedAlert==='draft'?selectedAlertEntry:null;
   const submissionIssue=submissionTarget?resourceTimeSubmissionIssue(submissionTarget,data.organization.id,data.selfEmployeeId):undefined;
   const submissionProject=submissionTarget&&submissionTarget.canonical_project_id?data.projects.find(project=>project.id===submissionTarget.canonical_project_id):undefined;
   const unavailableSubmissionProject=Boolean(submissionTarget&&submissionTarget.canonical_project_id&&(!submissionProject||resourceTimeProjectClosed(submissionProject)));
-  async function refreshSubmission(row:TimeEntry,submittedAt:string,rejected:boolean){
+  async function refreshSubmission(row:TimeEntry,submittedAt:string,rejected:boolean,origin:string){
    const refreshed=await query.refetch();
    const outcome=refreshed.isSuccess&&refreshed.data?.organization.id===row.organization_id
     ?resourceTimeSubmissionReadback(row,submittedAt,refreshed.data.entries,rejected):'unknown';
    setSubmission({row,submittedAt,rejected,state:outcome==='unknown'?'unconfirmed':outcome});
+   // Respect a filter, alert or page change made while the command was pending.
+   if(outcome==='confirmed'&&window.location.href===origin){
+    setWorkspace(submittedTimeAlertSelection(row.id,filters.status));
+   }
   }
   async function submitSelectedAlert(){
    if(!submissionTarget||submissionIssue||unavailableSubmissionProject||!canSubmitAlert||submissionPending.current||
     alertSubmission&&(alertSubmission.state!=='unchanged'||alertSubmission.row.updated_at!==submissionTarget.updated_at))return;
    const row=submissionTarget;
+   const origin=window.location.href;
    const submittedAt=new Date().toISOString();
    submissionPending.current=true;
    setSubmission({row,submittedAt,rejected:false,state:'pending'});
@@ -3078,7 +3086,7 @@ export default function HrTimeActivitiesPage({
     // A lost response does not tell us whether the transaction committed.
    }
    try{
-    await refreshSubmission(row,submittedAt,rejected);
+    await refreshSubmission(row,submittedAt,rejected,origin);
    }catch{
     setSubmission({row,submittedAt,rejected,state:'unconfirmed'});
    }finally{submissionPending.current=false;}
@@ -3087,8 +3095,9 @@ export default function HrTimeActivitiesPage({
    if(!alertSubmission||submissionPending.current||!canVerifySubmission||query.isFetching)return;
    submissionPending.current=true;
    const {row,submittedAt,rejected}=alertSubmission;
+   const origin=window.location.href;
    setSubmission({row,submittedAt,rejected,state:'pending'});
-   try{await refreshSubmission(row,submittedAt,rejected);}
+   try{await refreshSubmission(row,submittedAt,rejected,origin);}
    catch{setSubmission({row,submittedAt,rejected,state:'unconfirmed'});}
    finally{submissionPending.current=false;}
   }
@@ -3278,11 +3287,17 @@ export default function HrTimeActivitiesPage({
       )}
       {activeTab === "alerts" && <AlertsPanel entries={entries} onOpen={timeAlert=>setWorkspace({timeAlert,timeAlertEntry:''})}/>}
       {selectedAlert&&alertEntries&&<P6Drawer title={timeAlertLabel[english?'en':'fr'][selectedAlert]} onClose={closeTimeAlert} size="xl" expandable>
-        {workspace.timeAlertEntry?<section className="space-y-4">
-         {alertSubmission?.state==='confirmed'&&<p role="status" className="text-sm font-semibold">{english?'Time entry submitted for approval.':'Pointage soumis à validation.'}</p>}
+        {timeAlertEntryValues.length>0?<section className="space-y-4">
+         {alertSubmission?.state==='confirmed'&&<div className="space-y-2">
+          <p role="status" className="text-sm font-semibold">{english?'Time entry submitted for approval.':'Pointage soumis à validation.'}</p>
+          <P6Button onClick={()=>setWorkspace(submittedTimeAlertSelection(alertSubmission.row.id,filters.status))}>
+           {english?'View the submitted entry':'Voir le pointage soumis'}
+          </P6Button>
+         </div>}
          {alertSubmission?.state==='unconfirmed'&&<div className="space-y-2"><p role="alert" className="text-sm">{english?'Submission could not be confirmed. Check the stored entry before submitting again.':'La soumission n’a pas pu être confirmée. Relisez le pointage enregistré avant de le soumettre de nouveau.'}</p><P6Button onClick={()=>void verifyAlertSubmission()} disabled={!canVerifySubmission||query.isFetching}>{english?'Verify submission':'Vérifier la soumission'}</P6Button></div>}
          {alertSubmission?.state==='unchanged'&&<p role="status" className="text-sm">{english?'The stored entry is unchanged. You can review it and submit again.':'Le pointage enregistré est inchangé. Vous pouvez le vérifier et le soumettre de nouveau.'}</p>}
          {selectedAlertEntry?<P6PropertyGrid columns={2} items={[
+          ...(selectedAlert==='submitted'?[{label:english?'Status':'État',value:<HrStatusBadge status="submitted" label={timeAlertLabel[english?'en':'fr'].submitted}/>}]:[]),
           {label:'Date',value:formatP6Date(selectedAlertEntry.activity_date,{locale:english?'en':'fr'})},
           {label:english?'Resource':'Ressource',value:selectedAlertEntry.full_name},
           {label:english?'Project':'Projet',value:selectedAlertEntry.canonical_project_id&&!data.projects.some(project=>project.id===selectedAlertEntry.canonical_project_id)?(english?'Source project unavailable':'Projet source indisponible'):selectedAlertEntry.project_designation||selectedAlertEntry.project_number||(english?'Not provided':'Non renseigné')},

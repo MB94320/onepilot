@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+import {resourceTimeAlertEntry,resourceTimeAlerts,submittedTimeAlertSelection} from '../../src/lib/hr/resourceTimeAlerts.ts';
 
 const source=readFileSync(new URL('../../src/components/hr/HrTimeActivitiesPage.tsx',import.meta.url),'utf8');
 
@@ -30,10 +31,36 @@ test('a time alert opens only an exact matching entry and returns with the same 
  const opened=new URLSearchParams(mergeWorkspaceQuery(original,defaults,{timeAlertEntry:'entry-a'}));
  assert.equal(opened.get('timeAlertEntry'),'entry-a');
  assert.equal(mergeWorkspaceQuery(opened,defaults,{timeAlertEntry:''}),original.toString());
- assert.match(source,/const selectedAlertEntry=alertEntries\?\.find\(row=>row\.id===workspace\.timeAlertEntry\)\?\?null/);
+ assert.match(source,/selectedAlertEntry=canVerifySubmission&&!query\.isError&&!query\.isPlaceholderData&&alertEntries\s*\?resourceTimeAlertEntry\(alertEntries,timeAlertEntryValues,data\.organization\.id\):null/);
  assert.match(source,/rows=\{alertEntries\} canCopy=\{false\} canExport=\{false\}/);
  assert.match(source,/setWorkspace\(\{timeAlertEntry:row\.id\}\)/);
  assert.match(source,/Time entry unavailable/);
+});
+
+test('confirmed submission opens the same row from the submitted register through F5 and preserves unrelated filters',()=>{
+ const defaults={status:'all',timeAlert:'',timeAlertEntry:''};
+ const draft=new URLSearchParams('tab=alerts&status=rejected&timeAlert=draft&timeAlertEntry=entry-a&resource=employee&project=project%3Aatlas&period=current-month&currency=EUR');
+ const original={id:'entry-a',organization_id:'tenant-a',employee_id:'employee',activity_date:'2026-11-14',validation_manager_status:'rejected',status:'rejected'};
+ const submitted={...original,validation_manager_status:'submitted',status:'submitted'};
+ const rowB={...submitted,id:'entry-b'};
+ const rows=(entries:typeof original[])=>resourceTimeAlerts(entries,()=>4,()=>50).rows;
+ const fresh=rows([submitted,rowB]);
+ assert.equal(rows([original]).draft.length,1);
+ assert.equal(fresh.draft.length,0);
+ const reload=new URLSearchParams(mergeWorkspaceQuery(draft,defaults,submittedTimeAlertSelection(submitted.id,'rejected')));
+ assert.deepEqual(readWorkspaceQuery(reload,defaults),{status:'submitted',timeAlert:'submitted',timeAlertEntry:submitted.id});
+ assert.deepEqual(['tab','resource','project','period','currency'].map(key=>reload.get(key)),['alerts','employee','project:atlas','current-month','EUR']);
+ assert.equal(resourceTimeAlertEntry(fresh.submitted,reload.getAll('timeAlertEntry'),'tenant-a'),submitted);
+ assert.equal(resourceTimeAlertEntry(fresh.submitted,reload.getAll('timeAlertEntry'),'tenant-b'),null);
+ assert.equal(resourceTimeAlertEntry([rowB],reload.getAll('timeAlertEntry'),'tenant-a'),null);
+ assert.equal(resourceTimeAlertEntry([submitted,{...submitted,organization_id:'tenant-b'}],reload.getAll('timeAlertEntry'),'tenant-a'),null);
+ reload.append('timeAlertEntry',submitted.id);
+ assert.equal(resourceTimeAlertEntry(fresh.submitted,reload.getAll('timeAlertEntry'),'tenant-a'),null);
+ assert.deepEqual(submittedTimeAlertSelection(submitted.id,'all'),{timeAlert:'submitted',timeAlertEntry:submitted.id});
+ assert.match(source,/if\(outcome==='confirmed'&&window\.location\.href===origin\)\{\s*setWorkspace\(submittedTimeAlertSelection\(row\.id,filters\.status\)\)/);
+ assert.match(source,/timeAlertValues\.length===1\?timeAlertKind/);
+ assert.match(source,/View the submitted entry/);
+ assert.match(source,/Voir le pointage soumis/);
 });
 
 test('the exact alert entry exposes a read-only Project source only in the active tenant with its module',()=>{
