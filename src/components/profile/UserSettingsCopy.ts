@@ -30,7 +30,7 @@ const fr={
  profilePreference:{
   subtitle:'Langue, thème, format de date et fuseau horaire de votre compte.', unavailable:'L’enregistrement des préférences est indisponible.',
   notifyUnavailable:'Les réglages de notification sont disponibles depuis les préférences de votre organisation, lorsque ces canaux sont configurés.',
-  notifyChecking:'Vérification des organisations…',notifyNoOrganization:'Aucune organisation accessible depuis ce profil.',notifyOpen:(name:string)=>`Ouvrir les réglages dans ${name}`,notifyBack:'Retour aux préférences du profil',
+  notifyChecking:'Vérification des organisations…',notifyNoOrganization:'Aucune organisation accessible depuis ce profil.',notifyContextUnavailable:'Organisations indisponibles',notifyContextUnavailableDetail:'La liste des organisations accessibles n’a pas pu être confirmée. Actualisez la page pour réessayer.',notifyOpen:(name:string)=>`Ouvrir les réglages dans ${name}`,notifyBack:'Retour aux préférences du profil',
   useSavedLanguage:'Appliquer la langue du compte dans ce navigateur', browserLanguageFailed:'Ce navigateur n’a pas pu appliquer la langue enregistrée.',
   reloadedTitle:'Préférences actualisées',reloadedDescription:'Les préférences enregistrées ont changé depuis l’ouverture du formulaire. Les valeurs actuelles sont affichées. Vérifiez-les avant de modifier à nouveau.',
   help:{why:'Choisir la langue, le thème et les formats régionaux de votre compte.',contains:'Langue, thème, format de date et fuseau horaire enregistrés.',audience:'Titulaire du compte connecté.',actions:'Modifiez les réglages puis enregistrez. Annuler restaure les valeurs enregistrées après confirmation. Vous pouvez aussi appliquer la langue du compte dans ce navigateur.',relations:'La langue et le thème personnalisent l’interface. Les autorisations du compte suivent leur propre configuration.'},
@@ -68,7 +68,7 @@ const en={
  profilePreference:{
   subtitle:'Account language, theme, date format and time zone.', unavailable:'Saving preferences is unavailable.',
   notifyUnavailable:'Notification settings are available in your organization preferences when those channels are configured.',
-  notifyChecking:'Checking organizations…',notifyNoOrganization:'No organization is accessible from this profile.',notifyOpen:(name:string)=>`Open settings in ${name}`,notifyBack:'Back to profile preferences',
+  notifyChecking:'Checking organizations…',notifyNoOrganization:'No organization is accessible from this profile.',notifyContextUnavailable:'Organizations unavailable',notifyContextUnavailableDetail:'The list of accessible organizations could not be confirmed. Reload the page to try again.',notifyOpen:(name:string)=>`Open settings in ${name}`,notifyBack:'Back to profile preferences',
   useSavedLanguage:'Apply the account language in this browser', browserLanguageFailed:'This browser could not apply the saved language.',
   reloadedTitle:'Preferences refreshed',reloadedDescription:'Saved preferences changed after the form was opened. Review the current values before editing again.',
   help:{why:'Choose your account language, theme and regional formats.',contains:'Saved language, theme, date format and time zone.',audience:'The signed-in account holder.',actions:'Edit the settings and save. Cancel restores the saved values after confirmation. You can also apply the account language in this browser.',relations:'Language and theme personalize the interface. Account permissions follow their own configuration.'},

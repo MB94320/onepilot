@@ -9,6 +9,7 @@ import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import { P6BusinessForm } from "@/components/p6/P6BusinessForm";
 import { P6Domains } from "@/components/p6/P6Domains";
 import { P6DataTable as P6DataTableBase } from "@/components/p6/P6DataTable";
+import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import { domainLabel, scopeLabel } from "@/lib/p6-ui/domainLabels";
 import { useAuth } from "@/lib/AuthContext";
 import { useAccountAvatar } from "@/lib/auth/useAccountAvatar";
@@ -83,7 +84,8 @@ function ProfileOrganizations({model,language}:{model:ProfileModel;language:stri
 }
 
 export function ProfileWorkspace({model}:{model:ProfileModel}) {
- const router=useRouter();const {rawUser,refreshUser,isLoadingAuth,memberships}=useAuth();const avatar=useAccountAvatar(rawUser);
+ const router=useRouter();const {rawUser,refreshUser,isLoadingAuth}=useAuth();const avatar=useAccountAvatar(rawUser);
+ const tenantContext=useP6Tenant();
  const language=useP6SelectorLanguage(),copy=getProfileSecurityCopy(language),locale=language==='EN'?'en':'fr';
  const settingsCopy=getUserSettingsCopy(language),preferenceCopy=settingsCopy.profilePreference;
  const sectionValues=useSearchParams().getAll('profile_section');
@@ -114,8 +116,8 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
  const preferenceDirty=JSON.stringify(prefs)!==savedPreferencesKey;
  const preferenceValid=model.canSave&&validTimezone(prefs.timezone);
  const preferenceReadOnly=preferenceSaving||!model.canSave;
- const notificationDestinations=section==='preferences'&&rawUser&&!isLoadingAuth
-  ?profileNotificationDestinations(model.organizations,memberships,model.account.founder):[];
+ const notificationAccess=profileNotificationDestinations(tenantContext,{authenticated:Boolean(rawUser),loading:isLoadingAuth});
+ const notificationDestinations=notificationAccess.destinations;
  const timezones=useMemo(()=>timezoneOptions(savedPreferences.timezone).map(option=>locale==='en'?{...option,group:option.value.split('/')[0],label:option.value==='UTC'?'UTC — Coordinated Universal Time':option.value.replaceAll('_',' ')}:option),[savedPreferences.timezone,locale]);
  const languages={fr:settingsCopy.preferenceDetails.french,en:settingsCopy.preferenceDetails.english,es:settingsCopy.preferenceDetails.legacyLanguage};
  const savedLanguage=savedPreferences.language.toUpperCase();
@@ -216,7 +218,7 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
    <label className="block text-sm">{settingsCopy.preferences.dateFormat}<select disabled={preferenceReadOnly} className={goldenInputClassName} value={prefs.dateFormat} onChange={event=>editPreferences({dateFormat:event.target.value as ProfilePreferences["dateFormat"]})}>{Object.entries(settingsCopy.preferenceDetails.dateFormats).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select></label>
    <P6SearchableSelect disabled={preferenceReadOnly} label={settingsCopy.preferences.timezone} value={prefs.timezone} options={timezones} onChange={timezone=>editPreferences({timezone})}/>
   </div></P6BusinessForm><section className="mt-5 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700"><h3 className="text-sm font-semibold">{settingsCopy.preferences.notifications}</h3><p className="text-sm text-slate-600 dark:text-slate-300">{preferenceCopy.notifyUnavailable}</p>
-   {isLoadingAuth?<p role="status" className="text-sm">{preferenceCopy.notifyChecking}</p>:notificationDestinations.length===0?<p className="text-sm">{preferenceCopy.notifyNoOrganization}</p>:
+   {notificationAccess.state==='loading'?<p role="status" className="text-sm">{preferenceCopy.notifyChecking}</p>:notificationAccess.state==='unavailable'?<P6CoverageNotice title={preferenceCopy.notifyContextUnavailable} tone="warning">{preferenceCopy.notifyContextUnavailableDetail}</P6CoverageNotice>:notificationAccess.state==='empty'?<p className="text-sm">{preferenceCopy.notifyNoOrganization}</p>:
     <ul className="flex flex-wrap gap-2">{notificationDestinations.map(destination=><li key={destination.id}><Link prefetch={false} href={destination.href} className={goldenSecondaryButtonClassName}>{preferenceCopy.notifyOpen(destination.name)}</Link></li>)}</ul>}
   </section></GoldenBlock>}
   {section==='organizations'&&<ProfileOrganizations model={model} language={language}/>}

@@ -1,11 +1,25 @@
 import { validTimezone } from "./preferences.ts";
-import { visibleTenants, type MembershipBoundary } from '../p6-ui/contracts.ts';
+import type { TenantOption } from '../p6-ui/contracts.ts';
 
 const organizationIdPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-export function profileNotificationDestinations(organizations:readonly {id:string;name:string}[],memberships:readonly MembershipBoundary[],founder:boolean,now=Date.now()) {
- const tenants=organizations.filter(organization=>organizationIdPattern.test(organization.id)).map(organization=>({...organization,slug:null}));
- return visibleTenants(tenants,memberships,founder,now).map(({id,name})=>({id,name,href:`/${encodeURIComponent(id)}/preferences?preferencesOrigin=profile#notification-preferences`}));
+type NotificationDestination={id:string;name:string;href:string};
+type NotificationDestinationState=
+ | {state:'loading'|'unavailable'|'empty';destinations:[]}
+ | {state:'ready';destinations:NotificationDestination[]};
+
+/** Presentation of the authenticated shell context. The destination enforces its own access check. */
+export function profileNotificationDestinations(
+ context:{tenants:readonly Pick<TenantOption,'id'|'name'>[];loading:boolean;error:boolean},
+ session:{authenticated:boolean;loading:boolean},
+):NotificationDestinationState {
+ if(session.loading)return {state:'loading',destinations:[]};
+ if(!session.authenticated||context.error)return {state:'unavailable',destinations:[]};
+ if(context.loading)return {state:'loading',destinations:[]};
+ const destinations=context.tenants.filter(({id})=>organizationIdPattern.test(id)).map(({id,name})=>({
+  id,name,href:`/${encodeURIComponent(id)}/preferences?preferencesOrigin=profile#notification-preferences`,
+ }));
+ return destinations.length ? {state:'ready',destinations} : {state:'empty',destinations:[]};
 }
 
 export function notificationPreferencesReturnHref(origins:readonly string[]) {

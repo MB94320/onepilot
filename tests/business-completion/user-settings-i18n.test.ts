@@ -18,6 +18,7 @@ import { getMfaSecurityCopy, localizedMfaFailure } from "../../src/components/pr
 import { getProfileSecurityCopy } from "../../src/components/profile/profileSecurityCopy.ts";
 import { profileSectionDefaults, readProfileSection } from "../../src/lib/profile/profileWorkspaceSection.ts";
 import { mergeWorkspaceQuery } from "../../src/lib/p6-ui/workspaceQuery.ts";
+import { visibleTenants } from "../../src/lib/p6-ui/contracts.ts";
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
@@ -243,12 +244,13 @@ test('Profile routes notification preferences through the accessible organizatio
  const id='a1111111-1111-4111-8111-111111111111';
  const expired='b1111111-1111-4111-8111-111111111111';
  const now=Date.parse('2026-11-14');
- const organizations=[{id,name:'ASTERIA'},{id:expired,name:'Expired'},{id:'../outside',name:'Invalid'}];
+ const organizations=[{id,name:'ASTERIA',slug:'asteria-industries'},{id:expired,name:'Expired',slug:'expired'},{id:'../outside',name:'Invalid',slug:null}];
  const memberships=[{organization_id:id,status:'active'},{organization_id:expired,status:'active',ends_at:'2026-11-14'}];
- const [destination]=profileNotificationDestinations(organizations,memberships,false,now);
- assert.deepEqual(profileNotificationDestinations(organizations,memberships,false,now),[{id,name:'ASTERIA',href:`/${id}/preferences?preferencesOrigin=profile#notification-preferences`}]);
- assert.deepEqual(profileNotificationDestinations(organizations,[],false,now),[]);
- assert.equal(profileNotificationDestinations(organizations,[],true,now).length,2);
+ const session={authenticated:true,loading:false};
+ const context={tenants:visibleTenants(organizations,memberships,false,now),loading:false,error:false};
+ const destinations=profileNotificationDestinations(context,session);
+ assert.deepEqual(destinations,{state:'ready',destinations:[{id,name:'ASTERIA',href:`/${id}/preferences?preferencesOrigin=profile#notification-preferences`}]});
+ const [destination]=destinations.destinations;
  const origins=new URL(destination.href,'http://localhost').searchParams.getAll('preferencesOrigin');
  const profileReturnHref=notificationPreferencesReturnHref(origins);
  assert.equal(profileReturnHref,'/profile?profile_section=preferences');
@@ -269,6 +271,26 @@ test('Profile routes notification preferences through the accessible organizatio
  assert.match(settings,/profileReturnHref&&<P6Button disabled=\{saving\}/);
  assert.match(read('src/components/profile/ProfileWorkspace.tsx'),/notificationDestinations\.map\(destination/);
  assert.equal(getUserSettingsCopy('EN').profilePreference.notifyBack,'Back to profile preferences');
+});
+
+test('Founder notification navigation uses canonical shell tenants without adding memberships or displaying stale links',()=>{
+ const id='a1111111-1111-4111-8111-111111111111';
+ const organizations=[{id,name:'ASTERIA',slug:'asteria-industries'},{id:'../outside',name:'Invalid',slug:null}];
+ const session={authenticated:true,loading:false};
+ const context={tenants:visibleTenants(organizations,[],true),loading:false,error:false};
+ assert.deepEqual(profileNotificationDestinations(context,session),{state:'ready',destinations:[{id,name:'ASTERIA',href:`/${id}/preferences?preferencesOrigin=profile#notification-preferences`}]});
+ assert.deepEqual(profileNotificationDestinations({...context,tenants:[]},session),{state:'empty',destinations:[]});
+ assert.deepEqual(profileNotificationDestinations({...context,loading:true},session),{state:'loading',destinations:[]});
+ assert.deepEqual(profileNotificationDestinations({...context,error:true},session),{state:'unavailable',destinations:[]});
+ assert.deepEqual(profileNotificationDestinations(context,{authenticated:false,loading:false}),{state:'unavailable',destinations:[]});
+ assert.deepEqual(profileNotificationDestinations(context,{authenticated:false,loading:true}),{state:'loading',destinations:[]});
+ const profile=read('src/components/profile/ProfileWorkspace.tsx');
+ const layout=read('src/app/[orgId]/layout.tsx');
+ assert.match(profile,/const tenantContext=useP6Tenant\(\)/);
+ assert.match(profile,/profileNotificationDestinations\(tenantContext,\{authenticated:Boolean\(rawUser\),loading:isLoadingAuth\}\)/);
+ assert.match(layout,/if \(!context\.tenants\.some\(t => t\.id === orgId \|\| t\.slug === orgId\)\) redirect\("\/access-denied\?code=TENANT_DENIED"\)/);
+ assert.equal(getUserSettingsCopy('FR').profilePreference.notifyContextUnavailable,'Organisations indisponibles');
+ assert.equal(getUserSettingsCopy('EN').profilePreference.notifyContextUnavailable,'Organizations unavailable');
 });
 
 test('the outgoing notification link uses the mounted Profile preference form guard',async()=>{
