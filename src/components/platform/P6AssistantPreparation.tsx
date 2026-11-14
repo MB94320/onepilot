@@ -7,6 +7,7 @@ import {useMutation,useQuery} from "@tanstack/react-query";
 import {documentCataloguePath,documentStatusLabel,normalizeDocumentSearchPage,type DocumentReviewEntry} from "@/lib/business/documentReferences";
 import {documentPulseReviewSelection,documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
 import {assistantSelection} from "@/lib/business/assistantTopics";
+import {pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from "@/lib/business/assistantCommerceSource";
 import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
@@ -14,7 +15,7 @@ import {assistantProjectReference,assistantRequestedProject,type AssistantProjec
 import {assistantDocumentPageSize,assistantDocumentSearch,type AssistantDocumentSearchEntry} from '@/lib/business/assistantDocumentSearch';
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import type {PulseProjectAnalysis} from '@/lib/server/pulseProjectAnalysis';
-import {formatP6Date} from "@/lib/p6-ui/formatters";
+import {formatP6Currency,formatP6Date,formatP6Number} from "@/lib/p6-ui/formatters";
 import { P6Button,P6CoverageNotice,P6PropertyGrid } from "@/components/p6/P6Primitives";
 import { goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import {P6Pagination} from '@/components/p6/P6TableToolbar';
@@ -22,6 +23,31 @@ import { P6DateInput } from '@/components/p6/P6DateInput';
 import { HrSectionCard } from "@/components/hr/HrReferenceUi";
 import {P6PulseIcon} from '@/components/branding/P6PulseIcon';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+
+const commerceSourceCopy={
+ FR:{
+  title:'Sources commerciales',description:'Consultez les opportunités ouvertes du périmètre Commerce autorisé et ouvrez chaque fiche dans son registre.',
+  show:'Lire les sources Commerce',hide:'Replier les sources Commerce',loading:'Lecture des sources Commerce…',
+  auth:'Reconnectez-vous pour lire les sources Commerce.',forbidden:'La lecture des sources Commerce n’est pas autorisée.',
+  unavailable:'La source Commerce est indisponible ou ne correspond pas à l’organisation sélectionnée.',
+  retry:'Relire la source',empty:'Aucune opportunité ouverte dans le périmètre lu.',
+  count:'Opportunités ouvertes',partialCount:'Opportunités ouvertes dans l’extrait',
+  weighted:'Pipeline ouvert pondéré en EUR',partial:'La lecture du registre est plafonnée. Le montant consolidé reste indisponible.',
+  outsideEur:'Opportunités exclues du montant, hors EUR',missing:'Des montants, probabilités ou devises inconnus empêchent de calculer un montant complet.',
+  excerpt:'Dernières opportunités ouvertes dans l’extrait',target:'Date cible',calculation:'Somme des montants EUR ouverts multipliés par leur probabilité. Les autres devises ne sont pas converties.',
+ },
+ EN:{
+  title:'Sales sources',description:'Read open opportunities in your authorized Sales scope and open each record in its register.',
+  show:'Read Sales sources',hide:'Collapse Sales sources',loading:'Reading Sales sources…',
+  auth:'Sign in again to read Sales sources.',forbidden:'You do not have permission to read Sales sources.',
+  unavailable:'The Sales source is unavailable or does not match the selected organization.',
+  retry:'Read source again',empty:'No open opportunities in the scope read.',
+  count:'Open opportunities',partialCount:'Open opportunities in the excerpt',
+  weighted:'Weighted open pipeline in EUR',partial:'The register read is capped. The consolidated amount remains unavailable.',
+  outsideEur:'Opportunities excluded from the amount, outside EUR',missing:'Unknown amounts, probabilities or currencies prevent a complete total.',
+  excerpt:'Latest open opportunities in the excerpt',target:'Target date',calculation:'Sum of open EUR amounts weighted by their probability. Other currencies are not converted.',
+ },
+} as const;
 
 const preparationCopy = {
  FR: {
@@ -242,6 +268,23 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const entries=review.data??[];
   const reviewSelectionReady=reviewOpen&&canReadDocuments&&review.isSuccess&&!review.isFetching&&!review.isPlaceholderData;
   const reviewSelection=reviewSelectionReady?documentPulseReviewSelection(entries,workspace.assistant_review_document):null;
+  const commerceCopy=commerceSourceCopy[language==='EN'?'EN':'FR'];
+  const commerceOpen=pulseCommerceRead({canReadPulse:canReadDocuments,modules,read:intent?.read,requested:workspace.assistant_commerce_read});
+  const commerce=useQuery({
+    queryKey:['assistant-commerce-source',tenant?.id,intent?.id],enabled:commerceOpen,retry:false,staleTime:0,gcTime:0,
+    queryFn:async({signal})=>{
+      const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/commerce/reporting',{
+        cache:'no-store',credentials:'same-origin',signal,
+      });
+      if(!response.ok)throw Error(pulseCommerceReadFailure(response.status));
+      const source=pulseCommerceSource(await response.json(),tenant?.id??'',orgId);
+      if(!source)throw Error('COMMERCE_UNAVAILABLE');
+      return source;
+    },
+  });
+  const commerceSource=commerce.isSuccess&&!commerce.isFetching&&!commerce.isPlaceholderData?commerce.data:null;
+  const commerceError=commerce.error?.message==='COMMERCE_AUTH'?commerceCopy.auth
+    :commerce.error?.message==='COMMERCE_FORBIDDEN'?commerceCopy.forbidden:commerceCopy.unavailable;
   return (
     <HrSectionCard icon={P6PulseIcon} title="P6ONE Pulse"
       description={copy.description}>
@@ -252,7 +295,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
       <div className="grid gap-3 sm:grid-cols-2" aria-label={copy.preparation}>
         <label className="block text-sm">{copy.domain}
           <select className={goldenInputClassName+' mt-1 w-full'} value={domain?.id??''} disabled={ambiguousContext} onChange={event=>{
-            updateWorkspace({assistant_domain:event.target.value,assistant_intent:'',assistant_project:'',assistant_resource:'',assistant_absence_from:'',assistant_absence_to:'',assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_project_read:'',assistant_project_origin:'',assistant_project_view:''});
+            updateWorkspace({...pulseWorkspaceDefaults,assistant_domain:event.target.value});
             setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseDomain}</option>
@@ -261,7 +304,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_project_read:''});setProjectDraft(null);setQuestionDraft(null);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_project_read:'',assistant_commerce_read:''});setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -340,6 +383,31 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           title={copy.analysisUnavailable} tone="warning" action={<P6Button onClick={checkEngine}>{copy.checkEngine}</P6Button>}>
           {engineConfigured===false?copy.engineSetup:copy.engineStatusUnknown}
         </P6CoverageNotice>)}
+      {canReadDocuments&&intent?.read==='commerce'&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={commerceCopy.title}>
+        <p className="text-sm">{commerceCopy.description}</p>
+        <P6Button variant="secondary" aria-expanded={commerceOpen} onClick={()=>updateWorkspace({assistant_commerce_read:commerceOpen?'':'open'})}>
+          {commerceOpen?commerceCopy.hide:commerceCopy.show}
+        </P6Button>
+        {commerceOpen&&(commerce.isFetching||commerce.isPending?<p role="status" className="text-sm">{commerceCopy.loading}</p>
+          :commerce.isError?<P6CoverageNotice title={commerceCopy.title} tone="warning"
+            action={<P6Button variant="ghost" onClick={()=>void commerce.refetch()}>{commerceCopy.retry}</P6Button>}>{commerceError}</P6CoverageNotice>
+          :commerceSource&&<div className="space-y-3 text-sm">
+            {commerceSource.openCount===0&&!commerceSource.truncated?<p role="status">{commerceCopy.empty}</p>:<P6PropertyGrid items={[
+              {label:commerceSource.truncated?commerceCopy.partialCount:commerceCopy.count,value:formatP6Number(commerceSource.openCount,{locale})},
+              {label:commerceCopy.weighted,value:formatP6Currency(commerceSource.weighted,{locale,currency:'EUR',precision:2})},
+              ...(commerceSource.outsideEur>0?[{label:commerceCopy.outsideEur,value:formatP6Number(commerceSource.outsideEur,{locale})}]:[]),
+            ]}/>}
+            {commerceSource.truncated&&<P6CoverageNotice title={commerceCopy.title} tone="warning">{commerceCopy.partial}</P6CoverageNotice>}
+            {commerceSource.amountIncomplete&&!commerceSource.truncated&&<P6CoverageNotice title={commerceCopy.title} tone="warning">{commerceCopy.missing}</P6CoverageNotice>}
+            <p>{commerceCopy.calculation}</p>
+            {commerceSource.entries.length>0&&<ul className="space-y-2" aria-label={commerceCopy.excerpt}>
+              {commerceSource.entries.map(entry=><li key={entry.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full whitespace-normal text-left [overflow-wrap:anywhere]'} href={entry.href}>{entry.title}</Link>
+                <span>{commerceCopy.target} · {formatP6Date(entry.target,{locale})}</span>
+              </li>)}
+            </ul>}
+          </div>)}
+      </section>}
       {canReadDocuments&&intent?.read==='catalogue'&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.searchResults}>
         <p className="text-sm text-slate-600 dark:text-slate-300">{copy.searchDescription}</p>
         <P6Button variant="secondary" disabled={!documentQuery||invalidDocumentQuery||documentSearch.isFetching} onClick={()=>{

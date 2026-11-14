@@ -5,6 +5,7 @@ import {projectDetailViews,type ProjectDetailView} from '../projects/projectDeta
 export const pulseWorkspaceDefaults = {
   ...assistantWorkspaceDefaults, assistant_review: '', assistant_review_document: '', assistant_document_search: '', assistant_document_page: '', assistant_project_read: '',
   assistant_project_origin: '', assistant_project_view: '',
+  assistant_commerce_read: '',
 };
 
 export function ambiguousPulseParameters(search: Pick<URLSearchParams, 'getAll'>) {
