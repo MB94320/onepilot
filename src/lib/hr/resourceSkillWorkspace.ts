@@ -3,6 +3,12 @@ import type {ResourceSkillCatalogRecord} from './resourceSkillCatalog.ts';
 export type ResourceSkillObservation={id:string;employee_id:string;canonical_skill_id:string|null;updated_at:string;initial_level?:number|null;current_level?:number|null;level?:number|null;target_level?:number|null;self_assessed_level?:number|null;self_assessment_evidence?:string|null;self_assessed_at?:string|null;self_assessed_by?:string|null;validation_status?:string|null;validated_at?:string|null;validated_by_employee_id?:string|null;valid_until?:string|null;archived_at?:string|null;status?:string|null;evidence?:string|null};
 export type ResourceSkillEdit={id:string;expected_updated_at:string|null;skillId:string;initial?:number;self?:number;target?:number|null;evidence?:string};
 export type SkillTreeRow={id:string;kind:'chapter'|'subchapter'|'skill';label:string;chapter:string;subchapter?:string;skill?:ResourceSkillCatalogRecord;count:number};
+
+export function resourceSkillHistorySource(assessmentId:string,employeeId:string|undefined,index:ReadonlyMap<string,ResourceSkillObservation|null>){
+ if(!assessmentId||!employeeId)return null;
+ for(const row of index.values())if(row?.id===assessmentId&&row.employee_id===employeeId)return row;
+ return null;
+}
 function groupSet(value:string){try{const parsed:unknown=JSON.parse(value);return new Set(Array.isArray(parsed)?parsed.filter((s):s is string=>typeof s==='string'):[]);}catch{return new Set<string>();}}
 /** Store all-open as '*' and only closed exceptions after it. Expanding the
  * whole catalogue must not turn F5 into an oversized URL/header request. */

@@ -1,5 +1,36 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {resourceSkillHierarchy,resourceSkillBatchCommand,resourceSkillSelfLevel,resourceSkillOpenGroups,resourceSkillToggleGroup,type ResourceSkillObservation} from '../../src/lib/hr/resourceSkillWorkspace.ts';
+import {readFileSync} from 'node:fs';
+import {resourceSkillHierarchy,resourceSkillBatchCommand,resourceSkillSelfLevel,resourceSkillOpenGroups,resourceSkillToggleGroup,resourceSkillHistorySource,type ResourceSkillObservation} from '../../src/lib/hr/resourceSkillWorkspace.ts';
+import {resourceSkillAssessmentIndex} from '../../src/lib/hr/resourceSkills.ts';
+import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+
+test('an assessment history URL restores the exact assessment and closing it preserves the matrix scope',()=>{
+ const previous=new URLSearchParams('tab=library&library_view=resource&skill_resource=person-a&skill_chapter=Engineering&skill_page=1');
+ const defaults={skill_history:''};
+ const current=new URLSearchParams(mergeWorkspaceQuery(previous,defaults,{skill_history:'assessment-a'}));
+ assert.equal(readWorkspaceQuery(current,defaults).skill_history,'assessment-a');
+ assert.equal(mergeWorkspaceQuery(current,defaults,{skill_history:''}),previous.toString());
+});
+
+test('history only resolves a visible active assessment for the selected employee',()=>{
+ const record:ResourceSkillObservation={id:'assessment-a',employee_id:'person-a',canonical_skill_id:'skill-a',updated_at:'version'};
+ const visible=resourceSkillAssessmentIndex([record]);
+ assert.equal(resourceSkillHistorySource(record.id,record.employee_id,visible),record);
+ assert.equal(resourceSkillHistorySource(record.id,'person-b',visible),null);
+ assert.equal(resourceSkillHistorySource('assessment-b',record.employee_id,visible),null);
+ assert.equal(resourceSkillHistorySource(record.id,undefined,visible),null);
+ assert.equal(resourceSkillHistorySource(record.id,record.employee_id,resourceSkillAssessmentIndex([{...record,archived_at:'archived'}])),null);
+ assert.equal(resourceSkillHistorySource(record.id,record.employee_id,resourceSkillAssessmentIndex([record,{...record,id:'conflict'}])),null);
+});
+
+test('the mounted history drawer only loads the exact authorized evaluation ledger and clears selection on resource change',()=>{
+ const source=readFileSync(new URL('../../src/components/hr/ResourceSkillAssessmentWorkspace.tsx',import.meta.url),'utf8');
+ assert.match(source,/cap\.canRead&&query\.isSuccess&&!historyPending\?resourceSkillHistorySource\(scope\.skill_history,person\?\.id,index\)/);
+ assert.match(source,/refetchOnMount:'always'/);
+ assert.match(source,/setScope\(\{skill_resource:id,skill_page:'0',skill_history:''\}\)/);
+ assert.match(source,/employeeId=\{historyRow\.employee_id\} entityId=\{historyRow\.id\} entityTypes=\{\['skill_assessment'\]\}/);
+ assert.match(source,/Assessment unavailable/);
+});
 test('829 canonical skills remain available with bounded hierarchical collapse and no duplicated IDs',()=>{
  const skills=Array.from({length:829},(_,i)=>({id:'skill-'+i,name:'Skill '+i,family:'Chapter '+i%16,category:'Sub '+i%69}));
  const closed=resourceSkillHierarchy(skills,new Set(),new Set());assert.equal(closed.length,16);assert.equal(closed.reduce((n,r)=>n+r.count,0),829);
