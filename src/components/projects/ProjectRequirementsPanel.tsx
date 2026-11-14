@@ -14,9 +14,8 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {projectRequirementSelection,readProjectRequirementSelection,requirementDeliverableHref,resolveProjectRequirement,resolveRequirementDeliverable} from '@/lib/projects/projectRequirementNavigation';
 import {requirementCategories,requirementCriticalities,requirementTreatments,requirementConformities,requirementKpis,requirementGateLabel,type ProjectRequirement} from '@/lib/business/projectRequirements';
+import {projectRequirementReadCopy,readProjectRequirementResponse} from '@/lib/projects/projectRequirementRead';
 type Choice={id:string;label:string};
-type Delivery=Choice&{task_id:string|null;validation:string;acceptance:string|null;acceptance_date:string|null;evidence:string|null};
-type Detail={canWrite:boolean;requirements:ProjectRequirement[];people:{id:string;name:string}[];tasks:Choice[];deliverables:Delivery[];gates:(Choice&{target_type:string;target_id:string})[]};
 type Editor={value:Partial<ProjectRequirement>;initial:Partial<ProjectRequirement>};
 const empty:Partial<ProjectRequirement>={title:'',description:'',acceptance_criteria:'',source_reference:'',category:'functional',criticality:'normal',company_response:'',treatment_status:'unprocessed',conformity:'unassessed',evidence_reference:'',project_comment:'',owner_resource_id:null,task_id:null,deliverable_id:null,gate_review_id:null};
 export function ProjectRequirementsPanel({orgId,projectId,initialRequirementId=''}:{orgId:string;projectId:string;initialRequirementId?:string}) {
@@ -33,21 +32,27 @@ export function ProjectRequirementsPanel({orgId,projectId,initialRequirementId='
   updateSelection({projectRequirement:id,projectRequirementProject:id?projectId:''});
  };
  const url=`/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/requirements`;
- const query=useQuery<Detail>({queryKey:['project-requirements',orgId,projectId],retry:false,refetchOnMount:'always',queryFn:async({signal})=>{const response=await fetch(url,{signal,cache:'no-store'});const data=await response.json();if(!response.ok)throw Error(data.message);return data;}});
- const [editor,setEditor]=useState<Editor|null>(null);const [reason,setReason]=useState('');
+ const query=useQuery({queryKey:['project-requirements',orgId,projectId],retry:false,refetchOnMount:'always',
+  queryFn:async({signal})=>readProjectRequirementResponse(await fetch(url,{signal,cache:'no-store'})),
+ });
+ const readCopy=projectRequirementReadCopy(query.error,english);
+ const [draft,setEditor]=useState<{scope:string;record:Editor}|null>(null);const [reason,setReason]=useState('');
+ const scope=`${orgId}/${projectId}`;
  const data=query.data;
+ const canWrite=Boolean(query.isSuccess&&query.isFetchedAfterMount&&!query.isFetching&&data?.canWrite);
+ const editor=canWrite&&draft?.scope===scope?draft.record:null;
  const selected=query.isSuccess&&query.isFetchedAfterMount?resolveProjectRequirement(selection.id,data?.requirements??[]):null;
  const value=editor?.value??selected;
  const kpi=requirementKpis(data?.requirements??[]);
  const person=(id:string|null|undefined)=>data?.people.find(row=>row.id===id)?.name??'Non renseigné';
  const lookup=(list:Choice[]|undefined,id:string|null|undefined)=>list?.find(row=>row.id===id)?.label??'Non lié';
  const sourceLocked=Boolean(value?.opportunity_id);
- function start(row?:ProjectRequirement){const initial=structuredClone(row??empty);setEditor({value:initial,initial:structuredClone(initial)});setSelectedId('');setReason('');}
- function change(patch:Partial<ProjectRequirement>){setEditor(previous=>previous?{...previous,value:{...previous.value,...patch}}:null);}
+ function start(row?:ProjectRequirement){const initial=structuredClone(row??empty);setEditor({scope,record:{value:initial,initial:structuredClone(initial)}});setSelectedId('');setReason('');}
+ function change(patch:Partial<ProjectRequirement>){setEditor(previous=>previous?.scope===scope?{...previous,record:{...previous.record,value:{...previous.record.value,...patch}}}:previous);}
  const dirty=Boolean(editor&&(JSON.stringify(editor.value)!==JSON.stringify(editor.initial)||reason.trim()));
  const valid=Boolean(reason.trim()&&(sourceLocked||(value?.title?.trim()&&value?.source_reference?.trim()&&value?.acceptance_criteria?.trim()))&&(!['compliant','not_applicable'].includes(value?.conformity??'')||(value?.company_response?.trim()&&value?.evidence_reference?.trim())));
  async function save() {
-  if(!editor)return;
+  if(!editor||!canWrite)throw Error(english?'Project write access could not be confirmed.':'Le droit d’écriture Projet n’a pas pu être confirmé.');
   const r=editor.value;
   const payload={...(r.id?{id:r.id,evaluationRevision:r.evaluation_revision}:{}),...(!r.opportunity_id?{title:r.title,description:r.description,acceptanceCriteria:r.acceptance_criteria,sourceReference:r.source_reference}:{}),category:r.category,criticality:r.criticality,companyResponse:r.company_response,treatmentStatus:r.treatment_status,conformity:r.conformity,evidenceReference:r.evidence_reference,comment:r.project_comment,ownerResourceId:r.owner_resource_id,taskId:r.task_id,deliverableId:r.deliverable_id,gateReviewId:r.gate_review_id};
   const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId:crypto.randomUUID(),reason,payload})});
@@ -81,11 +86,14 @@ export function ProjectRequirementsPanel({orgId,projectId,initialRequirementId='
   {linkedDelivery?<P6PropertyGrid columns={2} items={[{label:'Transmission du livrable',value:linkedDelivery.validation==='SENT_TO_CLIENT'?'Transmis':'Non transmise'},{label:'Décision client du livrable',value:linkedDelivery.acceptance==='accepted'?`Accepté · ${formatP6Date(linkedDelivery.acceptance_date)}`:linkedDelivery.acceptance==='rejected'?'Refusé':linkedDelivery.acceptance==='accepted_with_reserve'?'Accepté avec réserves':'Aucune décision'},{label:'Preuve du livrable',value:linkedDelivery.evidence||'Non renseignée'}]}/>:null}
  </div>:null;
  return <P6SectionCard title="Exigences Projet — registre canonique" description="Les mêmes exigences AVV sont suivies jusqu’aux contrôles et à l’acceptation. Une conformité Projet ne vaut pas validation industrielle ou accord client.">
-  {query.isLoading?<p role="status">Chargement des exigences…</p>:query.error?<P6EmptyState title="Registre indisponible" description={query.error.message}/>:<>
+  {query.error?<P6EmptyState title={readCopy.title} description={readCopy.description} action={<>
+    <P6Button loading={query.isFetching} onClick={()=>void query.refetch()}>{readCopy.retry}</P6Button>
+    {selection.requested&&<P6Button onClick={()=>setSelectedId('')}>{readCopy.back}</P6Button>}
+   </>}/>:!query.isFetchedAfterMount||query.isPending?<p role="status">{readCopy.loading}</p>:<>
    <P6KpiGrid><P6KpiCard label="Total" value={kpi.total}/><P6KpiCard label="Analysées" value={kpi.analyzed}/><P6KpiCard label="Conformes" value={kpi.compliant}/><P6KpiCard label="Critiques ouvertes" value={kpi.criticalOpen} tone={kpi.criticalOpen?'danger':'neutral'}/></P6KpiGrid>
    <P6PropertyGrid items={[{label:'Partielles',value:kpi.partial},{label:'Non conformes',value:kpi.nonCompliant},{label:'Non applicables',value:kpi.notApplicable},{label:'Non traitées',value:kpi.unprocessed},{label:'Taux de couverture',value:formatP6Percent(kpi.coverage)},{label:'Taux de conformité',value:formatP6Percent(kpi.conformity)}]}/>
    <p className="text-xs">Couverture = analysées / total. Conformité = conformes / total applicable ; non évaluées et partielles restent au dénominateur. Sans exigence applicable : non disponible, jamais zéro inventé.</p>
-   <P6DataTable canExport={false} canCopy={false} label="Exigences et traçabilité" rows={data?.requirements??[]} toolbarActions={data?.canWrite?<P6Button onClick={()=>start()}>Créer une exigence</P6Button>:null} columns={[
+   <P6DataTable canExport={false} canCopy={false} label="Exigences et traçabilité" rows={data?.requirements??[]} toolbarActions={canWrite?<P6Button onClick={()=>start()}>Créer une exigence</P6Button>:null} columns={[
     {key:'code',label:'ID',value:row=>row.code},{key:'source',label:'Source / paragraphe',value:row=>row.source_reference},{key:'title',label:'Exigence client',value:row=>row.title},{key:'category',label:'Catégorie',value:row=>requirementCategories[row.category]},{key:'criticality',label:'Criticité',value:row=>requirementCriticalities[row.criticality],render:row=><P6SemanticBadge label={requirementCriticalities[row.criticality]} tone={row.criticality==='critical'?'danger':row.criticality==='major'?'warning':'neutral'}/>},
     {key:'response',label:'Réponse société',value:row=>row.company_response},{key:'treatment',label:'Prise en compte',value:row=>requirementTreatments[row.treatment_status]},{key:'conformity',label:'Conformité',value:row=>requirementConformities[row.conformity],render:row=><P6SemanticBadge label={requirementConformities[row.conformity]} tone={row.conformity==='compliant'?'success':row.conformity==='non_compliant'?'danger':row.conformity==='partial'?'warning':'neutral'}/>},{key:'evidence',label:'Preuve',value:row=>row.evidence_reference},{key:'owner',label:'Responsable',value:row=>person(row.owner_resource_id)},{key:'comment',label:'Commentaire',value:row=>row.project_comment},{key:'wbs',label:'WBS',value:row=>lookup(data?.tasks,row.task_id)},{key:'delivery',label:'Livrable',value:row=>lookup(data?.deliverables,row.deliverable_id)},{key:'gate',label:'Gate',value:row=>requirementGateLabel(lookup(data?.gates,row.gate_review_id))},
    ]} actions={row=><P6Button onClick={()=>setSelectedId(row.id)}>Voir</P6Button>}/>
@@ -95,7 +103,7 @@ export function ProjectRequirementsPanel({orgId,projectId,initialRequirementId='
    description={english?'The requirement is outside the current authorized Project register.':'L’exigence est indisponible dans le registre Projet autorisé.'}
    action={<P6Button onClick={()=>setSelectedId('')}>{english?'Back to requirements':'Retour aux exigences'}</P6Button>}/>}
   {(editor||selected)?<P6Drawer title={editor?(editor.value.id?'Modifier l’évaluation':'Créer une exigence'):selected!.title} subtitle={value?.code??'Exigence Projet'} onClose={()=>{setEditor(null);setSelectedId('');}} size="large" expandable>
-   {editor?<P6BusinessForm dirty={dirty} valid={valid} onSave={save} onCancel={()=>setEditor(null)}>{body}<label className="block space-y-1 text-sm"><span>Motif *</span><input className={goldenInputClassName} required value={reason} maxLength={2000} onChange={event=>setReason(event.target.value)}/></label></P6BusinessForm>:<>{data?.canWrite&&selected?<P6Button onClick={()=>start(selected)}>Modifier l’évaluation</P6Button>:<p role="note">Lecture seule selon vos droits ou l’état clôturé/archivé du projet.</p>}{body}</>}
+   {editor?<P6BusinessForm dirty={dirty} valid={valid} onSave={save} onCancel={()=>setEditor(null)}>{body}<label className="block space-y-1 text-sm"><span>Motif *</span><input className={goldenInputClassName} required value={reason} maxLength={2000} onChange={event=>setReason(event.target.value)}/></label></P6BusinessForm>:<>{canWrite&&selected?<P6Button onClick={()=>start(selected)}>Modifier l’évaluation</P6Button>:<p role="note">Lecture seule selon vos droits ou l’état clôturé/archivé du projet.</p>}{body}</>}
   </P6Drawer>:null}
  </P6SectionCard>;
 }
