@@ -93,7 +93,9 @@ test('the authorized detail only joins project names inside the grant tenant and
  const workspace=readFileSync('src/components/admin/AdminWorkspace.tsx','utf8');
  const detail=readFileSync('src/components/admin/AdminUserDetails.tsx','utf8');
  assert.match(workspace,/isUsers&&<AdminUserDetails row=\{detail\} context=\{context\}/);
- assert.match(detail,/grant\.user_id===row\.id&&!grant\.revoked_at/);
+ assert.match(detail,/grant\.user_id===row\.id\)/);
+ assert.match(detail,/adminUserGrantWindowState\(grant\)/);
+ assert.match(detail,/copy\.grantStates\[windowState\]/);
  assert.match(detail,/project\.id===grant\.scope_id&&project\.organization_id===grant\.organization_id/);
  assert.match(detail,/effect==='allow'\?'success':effect==='deny'\?'danger':'neutral'/);
  assert.doesNotMatch(detail,/fetch\(|useQuery|runCommand/);

@@ -5,6 +5,7 @@ import {useSearchParams} from 'next/navigation';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import type {AdminContext} from '@/lib/admin/adminContext';
 import {adminUserScopedRows,adminUsersCopy,adminUserValue} from '@/lib/admin/adminUsersCopy';
+import {adminUserGrantWindowState} from '@/lib/admin/adminUserAccessScope';
 import {adminUserDetailFilters,adminUserDetailFilterSelection} from '@/lib/admin/adminUsersWorkspace';
 import type {AdminProductOptions,AdminRow} from '@/lib/server/admin/readModelCore';
 
@@ -15,7 +16,7 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
  const search=useSearchParams();
  const [,updateFilters]=useWorkspaceQuery(adminUserDetailFilters);
  const memberships=adminUserScopedRows(Array.isArray(row.memberships)?row.memberships as Membership[]:[],context.scope,context.activeTenantId);
- const grants=adminUserScopedRows(options?.grants??[],context.scope,context.activeTenantId).filter(grant=>grant.user_id===row.id&&!grant.revoked_at);
+ const grants=adminUserScopedRows(options?.grants??[],context.scope,context.activeTenantId).filter(grant=>grant.user_id===row.id);
  const organizations=new Map(memberships.map(membership=>[membership.organization_id,membership.organization||copy.unknown]));
  for(const grant of grants){
   if(!organizations.has(grant.organization_id)){
@@ -69,10 +70,13 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
       const project=options.projects.find(project=>project.id===grant.scope_id&&project.organization_id===grant.organization_id);
       const organization=options.organizations.find(org=>org.id===grant.organization_id);
       const effect=grant.effect==='allow'||grant.effect==='deny'?grant.effect:null;
+      const windowState=adminUserGrantWindowState(grant);
       return <li key={grant.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
        <span>{project?.name??copy.projectUnknown}</span>
        {context.scope==='platform'&&<span className="text-slate-600 dark:text-slate-300">{organization?.name??copy.unknown}</span>}
        <P6SemanticBadge label={effect?copy[effect]:copy.unknown} semanticValue={effect??'unknown'} tone={effect==='allow'?'success':effect==='deny'?'danger':'neutral'}/>
+       <span className="sr-only">{copy.ruleValidity}:</span>
+       <P6SemanticBadge label={copy.grantStates[windowState]} semanticValue={windowState} tone={windowState==='current'?'info':windowState==='invalid'?'warning':windowState==='revoked'?'danger':'neutral'}/>
       </li>;
     })}</ul>
    </>}

@@ -9,7 +9,7 @@ export type AdminProductOptions = {
  organizations:Array<{id:string;name:string}>;
  modules:Array<{key:string;label:string}>;
  projects:Array<{id:string;organization_id:string;name:string}>;
- grants:Array<{id:string;organization_id:string;user_id:string;scope_id:string|null;effect:string;revoked_at:string|null}>;
+ grants:Array<{id:string;organization_id:string;user_id:string;scope_id:string|null;effect:string;starts_at:string|null;ends_at:string|null;revoked_at:string|null}>;
  accounts:Array<{id:string;full_name:string;email:string;memberships:Array<{organization_id:string;organization:string;role:string;status:string;module_keys:string[]}>}>;
 };
 type ReadDb = Awaited<ReturnType<typeof createClient>>;
@@ -78,7 +78,7 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
  const names=new Map(orgs.map(o=>[o.id,o.name]));
  const productOptions=async (accountsSeed?:AdminRow[]):Promise<AdminProductOptions>=>{
   let projectsQuery=db.from("project_projects").select("id,organization_id,name").order("name");
-  let grantsQuery=db.from("canonical_access_grants").select("id,organization_id,user_id,scope_id,effect,revoked_at").eq("module_key","projects").eq("permission_key","READ").eq("scope_key","project");
+  let grantsQuery=db.from("canonical_access_grants").select("id,organization_id,user_id,scope_id,effect,starts_at,ends_at,revoked_at").eq("module_key","projects").eq("permission_key","READ").eq("scope_key","project");
   if(context.scope === "tenant"){
    projectsQuery=projectsQuery.eq("organization_id",context.activeTenantId!);
    grantsQuery=grantsQuery.eq("organization_id",context.activeTenantId!);
@@ -98,7 +98,7 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
    organizations:orgs.map(org=>({id:org.id,name:org.name})),
    modules:(modulesResult.data ?? []).filter(module=>!enabledModules || enabledModules.has(module.module_key)).map(module=>({key:module.module_key,label:module.fr_label})),
    projects:(projectsResult.data ?? []) as Array<{id:string;organization_id:string;name:string}>,
-   grants:(grantsResult.data ?? []) as Array<{id:string;organization_id:string;user_id:string;scope_id:string|null;effect:string;revoked_at:string|null}>,
+   grants:(grantsResult.data ?? []) as AdminProductOptions['grants'],
    accounts:accountRows.map(row=>({id:row.id,full_name:String(row.full_name ?? "Non renseigné"),email:String(row.email ?? "Non renseigné"),memberships:(row.memberships as AdminProductOptions["accounts"][number]["memberships"]|undefined) ?? []})),
   };
  };
