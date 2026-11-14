@@ -20,23 +20,43 @@ export function parsePlanningRecord(value:unknown){
 }
 export type PlanningDeliverableChoice={id:string;name:string;due_date?:string|null;planned_date?:string|null;forecast_date?:string|null;assignee_employee_id?:string|null};
 export type PlanningDeliverableDraft=ReturnType<typeof planningDeliverableDraft>;
-type PlanningDeliverableReferences={tasks:readonly PlanningDeliverableChoice[];milestones:readonly PlanningDeliverableChoice[];people:readonly PlanningDeliverableChoice[];initialTaskId?:string;initialMilestoneId?:string;canSave:boolean};
+type PlanningDeliverableReferenceLists={tasks:readonly PlanningDeliverableChoice[];milestones:readonly PlanningDeliverableChoice[];people:readonly PlanningDeliverableChoice[]};
+type PlanningDeliverableReferences=PlanningDeliverableReferenceLists&{initialTaskId?:string;initialMilestoneId?:string;canSave:boolean};
+type PlanningDeliverableSourceChange=Partial<Pick<PlanningDeliverableDraft,'task_id'|'milestone_id'>>;
+export type PlanningDeliverableOverrides=Partial<Record<'planned_date'|'owner_employee_id',boolean>>;
+
+function planningDeliverableChoice(choices:readonly PlanningDeliverableChoice[],id:string|undefined){
+ if(!id)return undefined;
+ const rows=choices.filter(choice=>choice.id===id);
+ return rows.length===1?rows[0]:undefined;
+}
 
 export function planningDeliverableDraft(tasks:readonly PlanningDeliverableChoice[],milestones:readonly PlanningDeliverableChoice[],people:readonly PlanningDeliverableChoice[],taskId?:string,milestoneId?:string){
- const task=tasks.find(item=>item.id===taskId);
- const milestone=milestones.find(item=>item.id===milestoneId);
- const owner=people.find(person=>person.id===task?.assignee_employee_id);
+ const task=planningDeliverableChoice(tasks,taskId);
+ const milestone=planningDeliverableChoice(milestones,milestoneId);
+ const owner=planningDeliverableChoice(people,task?.assignee_employee_id??undefined);
+ const plannedDate=[milestone?.forecast_date,milestone?.planned_date,task?.due_date]
+  .find((value):value is string=>typeof value==='string'&&date(value));
  return {
-  name:'',description:'',planned_date:milestone?.forecast_date||milestone?.planned_date||task?.due_date||'',
+  name:'',description:'',planned_date:plannedDate??'',
   task_id:task?.id??'',milestone_id:milestone?.id??'',owner_employee_id:owner?.id??'',acceptance_criteria:'',deliverable_type:'document',
  };
 }
 
+/** Recompute only defaults. Selecting a source leaves manually entered fields intact. */
+export function planningDeliverableChangeSource(draft:PlanningDeliverableDraft,source:PlanningDeliverableSourceChange,refs:PlanningDeliverableReferenceLists,overrides:PlanningDeliverableOverrides){
+ const taskId=source.task_id??draft.task_id,milestoneId=source.milestone_id??draft.milestone_id;
+ const defaults=planningDeliverableDraft(refs.tasks,refs.milestones,refs.people,taskId,milestoneId);
+ return {...draft,task_id:taskId,milestone_id:milestoneId,
+  planned_date:overrides.planned_date?draft.planned_date:defaults.planned_date,
+  owner_employee_id:overrides.owner_employee_id?draft.owner_employee_id:defaults.owner_employee_id};
+}
+
 export function planningDeliverableDraftIssue(draft:PlanningDeliverableDraft,references:PlanningDeliverableReferences){
  if(!references.canSave)return 'PLANNING_CREATE_DENIED';
- if(!references.tasks.some(t=>t.id===draft.task_id)||!!references.initialTaskId&&draft.task_id!==references.initialTaskId||
-    !!draft.milestone_id&&!references.milestones.some(m=>m.id===draft.milestone_id)||!!references.initialMilestoneId&&draft.milestone_id!==references.initialMilestoneId)return 'PLANNING_REFERENCE_SCOPE_MISMATCH';
- if(draft.owner_employee_id&&!references.people.some(person=>person.id===draft.owner_employee_id))return 'PLANNING_OWNER_SCOPE_MISMATCH';
+ if(!planningDeliverableChoice(references.tasks,draft.task_id)||!!references.initialTaskId&&draft.task_id!==references.initialTaskId||
+    !!draft.milestone_id&&!planningDeliverableChoice(references.milestones,draft.milestone_id)||!!references.initialMilestoneId&&draft.milestone_id!==references.initialMilestoneId)return 'PLANNING_REFERENCE_SCOPE_MISMATCH';
+ if(draft.owner_employee_id&&!planningDeliverableChoice(references.people,draft.owner_employee_id))return 'PLANNING_OWNER_SCOPE_MISMATCH';
  if(!draft.name.trim()||draft.name.trim().length>300)return 'PLANNING_NAME_REQUIRED';
  if(!date(draft.planned_date))return 'INVALID_PLANNING_DATE';
  if(!draft.acceptance_criteria.trim())return 'ACCEPTANCE_CRITERIA_REQUIRED';
@@ -53,6 +73,7 @@ export function planningRecordError(code:string,english=false){
   PLANNING_REFERENCE_UNAVAILABLE:['La référence du livrable n’a pas pu être réservée.','The deliverable reference could not be reserved.'],
   PLANNING_CREATE_DENIED:['L’écriture de ce livrable n’est pas autorisée dans ce projet.','Writing this deliverable is not permitted for this project.'],
   PLANNING_IDEMPOTENCY_CONFLICT:['Un enregistrement avec cette identité existe déjà. Consultez le registre avant de créer un autre livrable.','A record with this identity already exists. Review the register before creating another deliverable.'],
+  PLANNING_RESTORE_ATTEMPT:['Rétablissez les valeurs envoyées pour vérifier l’enregistrement de la tentative précédente.','Restore the submitted values to check whether the previous attempt was saved.'],
  };
  const fallback=['Création non confirmée. Réessayez avec ce formulaire pour conserver la même référence.','Creation could not be confirmed. Retry using this form to keep the same reference.'];
  return (Object.hasOwn(labels,code)?labels[code]:fallback)[english?1:0];
@@ -60,14 +81,20 @@ export function planningRecordError(code:string,english=false){
 
 export class PlanningRecordError extends Error {
  readonly code:string;
- constructor(code:string){super(planningRecordError(code));this.code=code;}
+ readonly uncertain:boolean;
+ constructor(code:string,uncertain=false){super(planningRecordError(code));this.code=code;this.uncertain=uncertain;}
 }
 
 export async function createPlanningRecord(orgId:string,projectId:string,body:ReturnType<typeof parsePlanningRecord>,request:typeof fetch=fetch){
- const response=await request(`/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/mutations`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ let response:Response;
+ try{
+  response=await request(`/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/mutations`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ }catch{
+  throw new PlanningRecordError('PLANNING_CREATE_UNCONFIRMED',true);
+ }
  const result:unknown=await response.json().catch(()=>null);
  const data=result&&typeof result==='object'?result as Record<string,unknown>:{};
- if(!response.ok)throw new PlanningRecordError(typeof data.error==='string'?data.error:'PLANNING_CREATE_UNCONFIRMED');
- if(data.ok!==true||data.recordId!==body.recordId)throw new PlanningRecordError('PLANNING_CREATE_UNCONFIRMED');
+ if(!response.ok)throw new PlanningRecordError(typeof data.error==='string'?data.error:'PLANNING_CREATE_UNCONFIRMED',response.status===0||response.status>=500);
+ if(data.ok!==true||data.recordId!==body.recordId)throw new PlanningRecordError('PLANNING_CREATE_UNCONFIRMED',true);
  return {recordId:body.recordId};
 }
