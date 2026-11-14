@@ -12,6 +12,8 @@ import {deliverableReadDecision} from '../../src/lib/projects/deliverableReadDec
 import {resourceStaffingDemandCoverage,staffingAssignmentPeriodIssue} from '../../src/lib/hr/resourceStaffing.ts';
 import {financePeriodEconomics,financeReceivable} from '../../src/lib/business/financePeriods.ts';
 import {financeReceivableReconciliation} from '../../src/lib/finance/receivableReconciliation.ts';
+import {pilotageReportFinanceSourceCoverage} from '../../src/lib/pilotage/reportFinanceSources.ts';
+import {pilotageReportFinanceCollection} from '../../src/lib/pilotage/reportFinanceCollection.ts';
 import {executiveDocumentReviewSourceSignal,executiveMilestoneHref,executiveMilestoneWithEvidence,executiveObjectives} from '../../src/lib/pilotage/executiveSignals.ts';
 import {documentReviewProjection} from '../../src/lib/business/documentReferences.ts';
 import {executiveDashboard,executiveReceivableSourceHref} from '../../src/lib/pilotage/executiveDashboard.ts';
@@ -100,6 +102,14 @@ test('project WBS, staffing, invoice, collections and dated executive objective 
     const executive=executiveDashboard({state:"complete",rows:[project]},
       {state:"complete",rows:[period,other.financialPeriod]},
       {projectId:project.id,year:"2026",valid:true},"2026-12-01");
+    const datedPeriod={...period,period_end:s.report.period_end};
+    const datedReport={...s.report,source_modules:['finance']};
+    const financeCoverage=pilotageReportFinanceSourceCoverage(s.slug,datedReport,[s.project.id],[datedPeriod,other.financialPeriod],true);
+    const comparison=pilotageReportFinanceCollection(datedReport,financeCoverage,[datedPeriod,other.financialPeriod],[project]);
+    assert.equal(comparison.state,'available');
+    assert.equal(comparison.invoiced,s.invoice.amount);
+    assert.equal(comparison.collected,s.payment.amount);
+    assert.equal(comparison.collectionRate,s.measurement.measured_value);
     const summary=executive.projectFinance[0];
     assert.equal(summary.margin,economics.margin);
     assert.equal(summary.overdue,receivable.outstanding);
