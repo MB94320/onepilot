@@ -40,10 +40,12 @@ const container=({title,children,action}:React.PropsWithChildren<{title?:string;
 const link=({href,children}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children);
 
 type QuestionInput={value:string;onChange:(event:{target:{value:string}})=>void};
+type PaginationState={page:number;pages:number;count:number};
 function renderPulse(href:string,language='EN',options:{allowed?:boolean;tenant?:string;catalogue?:Result;versions?:Result;fetch?:typeof fetch;draftState?:unknown[]}={}){
  const address=new URL(href,'https://test.invalid');
  const captured:Query[]=[];
  let question:QuestionInput|undefined;
+ let pagination:PaginationState|undefined;
  let stateIndex=0;
  const fallback=createRequire(import.meta.url);
  const deps:Record<string,unknown>={
@@ -56,7 +58,7 @@ function renderPulse(href:string,language='EN',options:{allowed?:boolean;tenant?
   },useMutation:()=>assert.fail('The document workflow must not run an inference mutation')},
   '@/components/p6/P6Primitives':{P6Button:'button',P6CoverageNotice:container,P6PropertyGrid:()=>null},
   '@/components/hr/HrReferenceUi':{HrSectionCard:container},
-  '@/components/p6/P6TableToolbar':{P6Pagination:()=>null},
+  '@/components/p6/P6TableToolbar':{P6Pagination:(props:PaginationState)=>{pagination=props;return null;}},
   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
   '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:(defaults:Record<string,string>)=>[readWorkspaceQuery(address.searchParams,defaults),()=>{}]},
   '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:tenantId,slug:options.tenant??orgId},allowedModules:options.allowed===false?[]:['documents']})},
@@ -86,7 +88,7 @@ function renderPulse(href:string,language='EN',options:{allowed?:boolean;tenant?
  deps['@/components/p6/P6DocumentVersionHistory']={P6DocumentVersionHistory};
  const {P6AssistantPreparation}=load(pulseCode);
  const html=renderToStaticMarkup(React.createElement(P6AssistantPreparation,{orgId}));
- return {captured,html,P6DocumentVersionHistory,question};
+ return {captured,html,P6DocumentVersionHistory,question,pagination};
 }
 
 test('the fresh document and version reads show distinct levels and return to the exact selected version',async()=>{
@@ -131,6 +133,53 @@ test('the fresh document and version reads show distinct levels and return to th
  assert.match(docOnly.html,/Approved quote/);
  assert.doesNotMatch(docOnly.html,/Version source confirmée/);
  assert.equal(docOnly.captured.some(query=>query.queryKey[0]==='document-versions'),false);
+});
+
+test('a renamed source survives a fresh paginated search without appearing in the results or exposing a private file',async()=>{
+ const renamed={...documents[0],code:'REF-101',title:'Renamed approved quote',download_url:'private-stored-file'};
+ const matches=Array.from({length:21},(_,index)=>({
+  id:`66666666-6666-4666-8666-${String(index+1).padStart(12,'0')}`,code:`Q-42-${index+1}`,title:`Catalogue hit ${index+1}`,
+ }));
+ const freshRows=[renamed,...matches];
+ const pagedHref=`${links.documentPulseSearchHref(orgId,'Q-42',2,document)}&assistant_search_version=${version}`;
+ const fetcher:typeof fetch=async(input,init)=>{
+  assert.equal(init?.cache,'no-store');
+  assert.equal(init?.credentials,'same-origin');
+  if(String(input)===`/api/organizations/${orgId}/documents/catalog`)return Response.json({rows:freshRows});
+  assert.equal(String(input),references.documentVersionRequestPath(tenantId,document,'catalogue'));
+  return Response.json({versions});
+ };
+ const snapshot=renderPulse(pagedHref,'EN',{fetch:fetcher});
+ const catalogueRead=snapshot.captured.find(query=>query.queryKey[0]==='assistant-document-search');
+ assert.ok(catalogueRead?.enabled);
+ const signal=new AbortController().signal;
+ const catalogue=complete(await catalogueRead.queryFn({signal}));
+ const exact=renderPulse(pagedHref,'EN',{catalogue,fetch:fetcher});
+ assert.match(exact.html,/This accessible record no longer matches the current search/);
+ assert.match(exact.html,/Renamed approved quote/);
+ assert.match(exact.html,/21 accessible record\(s\) found/);
+ assert.match(exact.html,/Catalogue hit 21/);
+ assert.doesNotMatch(exact.html,/>Q-42-20 · Catalogue hit 20<|private-stored-file/);
+ assert.deepEqual(exact.pagination&&{count:exact.pagination.count,page:exact.pagination.page,pages:exact.pagination.pages},
+  {count:21,page:1,pages:2});
+ const versionsRead=exact.captured.find(query=>query.queryKey[0]==='document-versions');
+ assert.ok(versionsRead);
+ assert.deepEqual(versionsRead.queryKey,['document-versions',tenantId,'catalogue',document]);
+ assert.deepEqual(await versionsRead.queryFn({signal}),versions);
+ assert.match(exact.html,/Confirmed source version/);
+ const back=versionNavigation.pulseDocumentVersionReturnHref(orgId,document,version,'Q-42',2);
+ assert.ok(back&&exact.html.includes(back.replaceAll('&','&amp;')));
+ const backParams=new URL(back,'https://test.invalid').searchParams;
+ const backToPulse=links.readDocumentPulseReturn(orgId,backParams,false);
+ assert.equal(versionNavigation.documentPulseVersionContinuation(backToPulse,backParams,document,version),pagedHref);
+ const denied=renderPulse(pagedHref,'FR',{catalogue,versions:{isError:true,error:new Error('forbidden')}});
+ assert.match(denied.html,/Cette fiche accessible ne correspond plus à la recherche courante/);
+ assert.match(denied.html,/Renamed approved quote/);
+ assert.doesNotMatch(denied.html,new RegExp(`Version source confirmée|ged_version=|ged_document=${document}`));
+ const duplicate=renderPulse(pagedHref,'EN',{catalogue:complete(search.assistantDocumentSearch([...freshRows,renamed],'Q-42',document))});
+ assert.match(duplicate.html,/The original record could not be confirmed in the accessible catalogue/);
+ assert.doesNotMatch(duplicate.html,/Renamed approved quote|ged_version=/);
+ assert.equal(duplicate.captured.some(query=>query.queryKey[0]==='document-versions'),false);
 });
 
 test('foreign tenant, unloaded catalogue and ambiguous selections cannot request versions; version denial never returns a file or sibling',async()=>{

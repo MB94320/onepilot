@@ -15,7 +15,7 @@ import {ambiguousPulseParameters,pulseDocumentSourceState,pulseDraftContextKey,p
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,assistantRequestedProject,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
-import {assistantDocumentPage,assistantDocumentReviewEntries,assistantDocumentSearch,type AssistantDocumentSearchEntry} from '@/lib/business/assistantDocumentSearch';
+import {assistantDocumentPage,assistantDocumentReviewEntries,assistantDocumentSearch} from '@/lib/business/assistantDocumentSearch';
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import type {PulseProjectAnalysis} from '@/lib/server/pulseProjectAnalysis';
 import {formatP6Currency,formatP6Date,formatP6Month,formatP6Number} from "@/lib/p6-ui/formatters";
@@ -121,7 +121,7 @@ const preparationCopy = {
   projectPeriod:'Période du projet',projectTasks:'Tâches du dossier',projectRisks:'Risques référencés',projectActions:'Actions référencées',notAvailable:'Non disponible',qualityRequired:'Accès Qualité requis',
   directCatalogue:'Lecture directe du catalogue',hideReview:'Masquer les pièces en revue',showReview:'Consulter les pièces en revue',retry:'Réessayer',catalogueDescription:'Lecture directe du catalogue de cette organisation. Les statuts reflètent les fiches documentaires.',
   reviewSource:'Fiche de retour',reviewSourceMissing:'La fiche d’origine ne figure plus dans la file de revue accessible.',clearReviewSource:'Effacer la sélection de revue',
-  searchSource:'Fiche consultée',searchSourceMissing:'La fiche d’origine ne figure plus dans les résultats accessibles.',clearSearchSource:'Retirer la fiche d’origine',
+  searchSource:'Fiche consultée',searchSourceMissing:'La fiche d’origine n’a pas pu être confirmée dans le catalogue accessible.',searchSourceOutsideResults:'Cette fiche accessible ne correspond plus à la recherche courante.',clearSearchSource:'Retirer la fiche d’origine',
   catalogueLoading:'Lecture du catalogue…',catalogueEmpty:'Aucune fiche accessible n’est en revue ni en attente.',catalogueForbidden:'Vous n’avez pas accès au catalogue documentaire.',catalogueAuth:'Reconnectez-vous pour consulter le catalogue.',catalogueUnavailable:'La file de revue est indisponible.',catalogueIncomplete:'La réponse du catalogue est incomplète.',
   domains:{commerce:'Commerce',project:'Projet',hr:'RH',skills:'Compétences',quality:'Qualité',finance:'Finance',ged:'GED',pilotage:'Pilotage',admin:'Administration'},
   intents:{pipeline:'Analyser mon pipeline',forecast:'Analyser les prévisions','commercial-review':'Préparer une revue commerciale','project-summary':'Résumer mon projet','project-deviation':'Identifier les dérives du projet','project-milestones':'Analyser les jalons','project-report':'Préparer un compte rendu','hr-capacity':'Analyser la charge, la capacité et les surcharges','hr-absence':'Analyser les absences','skill-gaps':'Analyser les écarts de compétences','skill-matching':'Comparer les besoins et les ressources','quality-risks':'Analyser les risques','quality-audit':'Préparer une revue d’audit','quality-actions':'Identifier les actions à suivre','finance-margin':'Expliquer la marge','finance-costs':'Analyser les coûts','finance-collection':'Identifier les échéances de recouvrement','ged-find':'Trouver un document','ged-review':'Consulter les pièces en revue','executive-summary':'Préparer une synthèse exécutive','executive-priority':'Identifier les priorités','executive-recommendations':'Préparer des recommandations d’action','admin-access':'Examiner les accès du tenant'},
@@ -157,7 +157,7 @@ const preparationCopy = {
   projectPeriod:'Project period',projectTasks:'File tasks',projectRisks:'Referenced risks',projectActions:'Referenced actions',notAvailable:'Not available',qualityRequired:'Quality access required',
   directCatalogue:'Direct catalogue access',hideReview:'Hide documents under review',showReview:'View documents under review',retry:'Retry',catalogueDescription:'Direct read of this organization’s catalogue. Statuses reflect the document records.',
   reviewSource:'Returning from this record',reviewSourceMissing:'The original record is no longer in the accessible review queue.',clearReviewSource:'Clear review selection',
-  searchSource:'Previously opened record',searchSourceMissing:'The original record is no longer in the accessible results.',clearSearchSource:'Clear original record',
+  searchSource:'Previously opened record',searchSourceMissing:'The original record could not be confirmed in the accessible catalogue.',searchSourceOutsideResults:'This accessible record no longer matches the current search.',clearSearchSource:'Clear original record',
   catalogueLoading:'Reading catalogue…',catalogueEmpty:'No accessible record is under review or pending.',catalogueForbidden:'You do not have access to the document catalogue.',catalogueAuth:'Sign in again to view the catalogue.',catalogueUnavailable:'The review queue is unavailable.',catalogueIncomplete:'The catalogue response is incomplete.',
   domains:{commerce:'Sales',project:'Projects',hr:'HR',skills:'Skills',quality:'Quality',finance:'Finance',ged:'Documents',pilotage:'Management',admin:'Administration'},
   intents:{pipeline:'Analyze my pipeline',forecast:'Analyze forecasts','commercial-review':'Prepare a sales review','project-summary':'Summarize my project','project-deviation':'Identify project variances','project-milestones':'Analyze milestones','project-report':'Prepare a report','hr-capacity':'Analyze workload, capacity and overloads','hr-absence':'Analyze leave','skill-gaps':'Analyze skill gaps','skill-matching':'Compare needs and resources','quality-risks':'Analyze risks','quality-audit':'Prepare an audit review','quality-actions':'Identify actions to monitor','finance-margin':'Explain margin','finance-costs':'Analyze costs','finance-collection':'Identify collection due dates','ged-find':'Find a document','ged-review':'View documents under review','executive-summary':'Prepare an executive summary','executive-priority':'Identify priorities','executive-recommendations':'Prepare action recommendations','admin-access':'Review tenant access'},
@@ -324,7 +324,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
    ?pulseProjectReturnHref(orgId,projectSource.projectId,workspace.assistant_project_origin,workspace.assistant_project_view):null;
   const checkEngine=()=>{void projectFacts.refetch();};
   const requestedDocumentQuery=workspace.assistant_document_search==='open'&&documentQuery&&!invalidDocumentQuery?documentQuery:null;
-  const documentSearch=useQuery<{rows:AssistantDocumentSearchEntry[];total:number}>({
+  const documentSearch=useQuery<ReturnType<typeof assistantDocumentSearch>>({
     queryKey:['assistant-document-search',tenant?.id,requestedDocumentQuery,workspace.assistant_search_document],enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent?.read==='catalogue',retry:false,staleTime:0,gcTime:0,
    queryFn:async({signal})=>{
     const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/catalog',{cache:'no-store',credentials:'same-origin',signal});
@@ -337,8 +337,11 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const documentSearchSource=canReadDocuments&&documentSearch.isSuccess&&!documentSearch.isFetching&&!documentSearch.isPlaceholderData
    ?documentSearch.data:null;
   const documentResultCount=documentSearchSource?.total??0;
-  const {page:documentPage,pageCount:documentPages,results:documentResults,selected:searchSource}=
+  const {page:documentPage,pageCount:documentPages,results:documentResults,selected:matchingSearchSource}=
    assistantDocumentPage(documentSearchSource?.rows??[],workspace.assistant_document_page,workspace.assistant_search_document);
+  const detachedSearchSource=documentSearchSource?.detachedSource??null;
+  const searchSource=matchingSearchSource??detachedSearchSource;
+  const clearSearchSource=()=>updateWorkspace({assistant_search_document:'',assistant_search_version:''});
   const versionRequested=Boolean(workspace.assistant_search_version);
   const requestedVersion=normalizeDocumentIdentifier(workspace.assistant_search_version);
   const clearRequestedVersion=()=>updateWorkspace({assistant_search_version:''});
@@ -616,7 +619,17 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         {requestedDocumentQuery&&(documentSearch.isPending||documentSearch.isFetching?<p role="status" className="text-sm">{copy.searchingCatalogue}</p>:documentSearch.isError?<div className="space-y-2"><p role="alert" className="text-sm">{searchErrorLabel(documentSearch.error,copy)}</p><P6Button variant="ghost" onClick={()=>void documentSearch.refetch()}>{copy.retry}</P6Button></div>:documentSearchSource&&<div className="space-y-2 text-sm">
           <p role="status">{documentSearchSource.total===0?copy.searchEmpty:copy.searchCount(documentSearchSource.total)}</p>
           {workspace.assistant_search_document&&!searchSource&&<P6CoverageNotice title={copy.searchSource} tone="warning"
-            action={<P6Button onClick={()=>updateWorkspace({assistant_search_document:'',assistant_search_version:''})}>{copy.clearSearchSource}</P6Button>}>{copy.searchSourceMissing}</P6CoverageNotice>}
+            action={<P6Button onClick={clearSearchSource}>{copy.clearSearchSource}</P6Button>}>{copy.searchSourceMissing}</P6CoverageNotice>}
+          {detachedSearchSource&&<P6CoverageNotice title={copy.searchSource}
+            action={<P6Button onClick={clearSearchSource}>{copy.clearSearchSource}</P6Button>}>
+            <p>{copy.searchSourceOutsideResults}</p>
+            {versionRequested?<strong>{detachedSearchSource.code} · {detachedSearchSource.title}</strong>:
+              <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full text-left'}
+                href={documentCataloguePath(orgId,detachedSearchSource.id,requestedDocumentQuery,'pulse-search',documentPage+1)}>
+                {detachedSearchSource.code} · {detachedSearchSource.title}
+              </Link>}
+            <p>{documentStatusLabel(detachedSearchSource.status,locale)} · {copy.documentOwner}: {detachedSearchSource.owner??copy.unassigned}</p>
+          </P6CoverageNotice>}
           {versionRequested&&(!requestedVersion||!searchSource)&&<P6CoverageNotice title={copy.searchSource} tone="warning"
             action={<P6Button onClick={clearRequestedVersion}>{versionCopy.clear}</P6Button>}>{versionCopy.invalid}</P6CoverageNotice>}
           {tenant&&searchSource&&requestedVersion&&<P6DocumentVersionHistory key={`${tenant.id}:${searchSource.id}:${requestedVersion}`}

@@ -51,8 +51,8 @@ export function assistantDocumentSearch(rows:readonly unknown[],query:string,sou
  });
  const ids=new Map<string,number>();
  for(const row of candidates)ids.set(row.id,(ids.get(row.id)??0)+1);
- const matches=candidates.filter(row=>ids.get(row.id)===1&&(
-  row.id===sourceId||normalizeSearch([row.code,row.title,row.owner??''].join(' ')).includes(needle)
- ));
- return {rows:matches,total:matches.length};
+ const uniqueRows=candidates.filter(row=>ids.get(row.id)===1);
+ const matches=uniqueRows.filter(row=>normalizeSearch([row.code,row.title,row.owner??''].join(' ')).includes(needle));
+ const detachedSource=matches.some(row=>row.id===sourceId)?null:uniqueRows.find(row=>row.id===sourceId)??null;
+ return {rows:matches,total:matches.length,detachedSource};
 }

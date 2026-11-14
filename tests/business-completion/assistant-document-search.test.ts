@@ -17,7 +17,7 @@ test('Pulse document search projects allowlisted real catalogue metadata only',(
   {id:second,code:'REF-9',title:'Guide achats',owner_name:'Marc',status:'active'},
   {id:'not-a-uuid',code:'PROC-X',title:'Invalid identity'},
  ],'elodie');
- assert.deepEqual(result,{total:1,rows:[{id:first,code:'PROC-42',title:'Procédure qualité',owner:'Élodie',status:'review'}]});
+ assert.deepEqual(result,{total:1,detachedSource:null,rows:[{id:first,code:'PROC-42',title:'Procédure qualité',owner:'Élodie',status:'review'}]});
  assert.equal('download_url' in result.rows[0],false);
  assert.equal('description' in result.rows[0],false);
  assert.throws(()=>assistantDocumentSearch([],''),/DOCUMENT_SEARCH_INVALID/);
@@ -26,10 +26,18 @@ test('Pulse document search projects allowlisted real catalogue metadata only',(
 test('a GED source cursor reconciles one exact authorized record even when its searchable label changed',()=>{
  const source='b7e00000-0000-4000-8000-000000000003';
  const row={id:source,code:'ORI-DOC-BRAND',title:'Guide de marque Azur',owner_name:'Camille Roussel',status:'draft'};
- assert.deepEqual(assistantDocumentSearch([row],'ORI-DOC-BRAND',source).rows.map(item=>item.id),[source]);
- assert.deepEqual(assistantDocumentSearch([row],'Ancienne référence de marque',source).rows.map(item=>item.id),[source]);
- assert.equal(assistantDocumentSearch([row],'Ancienne référence de marque','not-a-uuid').total,0);
- assert.equal(assistantDocumentSearch([row,{...row,title:'Doublon incohérent'}],'ORI-DOC-BRAND',source).total,0);
+ const matching=assistantDocumentSearch([row],'ORI-DOC-BRAND',source);
+ assert.deepEqual(matching.rows.map(item=>item.id),[source]);
+ assert.equal(matching.detachedSource,null);
+ const renamed=assistantDocumentSearch([{...row,download_url:'private'}, {id:first,code:'OLD-42',title:'Ancienne référence de marque'}],
+  'Ancienne référence de marque',source);
+ assert.equal(renamed.total,1);
+ assert.deepEqual(renamed.rows.map(item=>item.id),[first]);
+ assert.deepEqual(renamed.detachedSource,{id:source,code:row.code,title:row.title,owner:row.owner_name,status:row.status});
+ assert.equal(assistantDocumentSearch([row],'Ancienne référence de marque','not-a-uuid').detachedSource,null);
+ const ambiguous=assistantDocumentSearch([row,{...row,title:'Doublon incohérent'}],'ORI-DOC-BRAND',source);
+ assert.equal(ambiguous.total,0);
+ assert.equal(ambiguous.detachedSource,null);
 });
 
 test('GED find keeps tenant scope and sends the bounded query to the active catalogue',()=>{
