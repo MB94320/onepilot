@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { getCommercialForecastCopy } from "../../src/components/commerce/commercialForecastCopy.ts";
-import { commercialForecast, type ForecastOpportunity } from "../../src/lib/business/commercialForecast.ts";
+import { commercialForecast, commercialForecastDateMatches, commercialForecastDateScope, type ForecastOpportunity } from "../../src/lib/business/commercialForecast.ts";
 import { p6CommerceAnalysisStage } from "../../src/lib/p6-ui/commerceAnalysisCopy.ts";
-import { commerceForecastOpportunityHref, commerceForecastReturnHref } from "../../src/lib/business/commerceContinuity.ts";
+import { commerceForecastOpportunityHref, commerceForecastReturnHref, commerceOpportunityAvvHref } from "../../src/lib/business/commerceContinuity.ts";
 import { getP6CommerceCockpitCopy } from "../../src/lib/p6-ui/commerceCockpitCopy.ts";
 import { commerceExportAuthority, requestCommerceExportAuthority } from "../../src/lib/business/commerceExportAuthority.ts";
 import { authorizeP6Copy, authorizeP6Export } from "../../src/lib/p6-ui/exportAuthorization.ts";
@@ -62,6 +62,37 @@ test("sales forecast totals use only open EUR opportunities and omit undated val
   assert.deepEqual(result.forecast, [{ month: "2026-11", gross: 500, weighted: 200 }]);
   assert.equal(result.metrics.alerts.missingDate, 1);
   assert.equal(result.hasMissingAmounts, false);
+});
+
+test("one inclusive target date scope supplies the register, totals, monthly data and missing-field alerts", () => {
+  const candidates = [
+    opportunity("before", { target_date: "2026-10-31", estimated_revenue: 500, probability_percent: 20 }),
+    opportunity("first", { target_date: "2026-11-01", estimated_revenue: 400, probability_percent: 25 }),
+    opportunity("last", { target_date: "2026-11-30", estimated_revenue: 0, probability_percent: 0 }),
+    opportunity("missing-probability", { estimated_revenue: 25 }),
+    opportunity("after", { target_date: "2026-12-01", estimated_revenue: 500, probability_percent: 20 }),
+    opportunity("undated", { target_date: null, estimated_revenue: 125, probability_percent: 20 }),
+    opportunity("invalid-date", { target_date: "2026-11-31", estimated_revenue: 25 }),
+  ];
+  const scope = commercialForecastDateScope({ forecastFrom: "2026-11-01", forecastTo: "2026-11-30" });
+  const selected = commercialForecast(candidates.filter((row) => commercialForecastDateMatches(row.target_date, scope)), []);
+  assert.deepEqual(selected.rows.map((row) => row.id), ["first", "last", "missing-probability"]);
+  assert.equal(selected.pipeline, 425);
+  assert.equal(selected.weighted, 100);
+  assert.equal(selected.metrics.alerts.missingDate, 0);
+  assert.equal(selected.metrics.alerts.missingProbability, 1);
+  assert.deepEqual(selected.forecast, [{ month: "2026-11", gross: 425, weighted: 100 }]);
+  const undated = commercialForecastDateScope({ forecastDateMode: "undated", forecastFrom: "2026-11-01" });
+  const unscheduled = commercialForecast(candidates.filter((row) => commercialForecastDateMatches(row.target_date, undated)), []);
+  assert.deepEqual(unscheduled.rows.map((row) => [row.id, row.target_date]), [["undated", null], ["invalid-date", null]]);
+  assert.equal(unscheduled.metrics.alerts.missingDate, 2);
+  assert.deepEqual(unscheduled.forecast, []);
+  assert.ok(commercialForecastDateMatches("2026-10-31", commercialForecastDateScope({ forecastTo: "2026-11-30" })));
+  for (const invalid of [{ forecastFrom: "2026-11-31" }, { forecastFrom: "2026-12-01", forecastTo: "2026-11-30" }]) {
+    const invalidScope = commercialForecastDateScope(invalid);
+    assert.ok(invalidScope.invalid);
+    assert.ok(!commercialForecastDateMatches("2026-11-30", invalidScope));
+  }
 });
 
 test("forecast includes bilingual source, measurement, help and authorization states", () => {
@@ -188,6 +219,27 @@ test("forecast alerts open the affected register and a validated same-tenant opp
   assert.match(page, /commerceAlertRows\(rows, organizationNames, issue\)/);
   assert.match(page, /updateContext\(\{ view: "summary", forecastIssue: key \}\)/);
   assert.match(page, /rows=\{registerRows\}/);
+});
+
+test("an exact opportunity keeps the forecast target scope when returning directly or after presales", () => {
+  const org = "nexa-conseil";
+  const id = "11111111-1111-4111-8111-111111111111";
+  const period = { forecastFrom: "2026-11-01", forecastTo: "2026-11-30" };
+  const entry = commerceForecastOpportunityHref(org, id, "Nord", "missingRevenue", period);
+  assert.ok(entry);
+  const selected = new URL(entry, "http://local.invalid");
+  const avv = commerceOpportunityAvvHref(org, id, selected.searchParams);
+  assert.ok(avv);
+  assert.equal(selected.searchParams.get("opportunityId"), id);
+  for (const href of [entry, avv]) {
+    const detail = new URL(href, "http://local.invalid");
+    const back = commerceForecastReturnHref(org, detail.searchParams);
+    assert.equal(back, "/nexa-conseil/commerce/previsions?forecastSearch=Nord&forecastIssue=missingRevenue&forecastFrom=2026-11-01&forecastTo=2026-11-30");
+    const returnParams = new URL(back!, "http://local.invalid").searchParams;
+    assert.deepEqual(commercialForecastDateScope({ forecastFrom: returnParams.get("forecastFrom"), forecastTo: returnParams.get("forecastTo") }), commercialForecastDateScope(period));
+  }
+  assert.equal(commerceForecastReturnHref(org, new URLSearchParams("forecastOrigin=1&forecastDateMode=undated&forecastFrom=2026-11-01")), "/nexa-conseil/commerce/previsions?forecastDateMode=undated");
+  assert.equal(commerceForecastReturnHref(org, new URLSearchParams("forecastOrigin=1&forecastFrom=2026-11-31")), "/nexa-conseil/commerce/previsions");
 });
 
 test("invalid probabilities never inflate a forecast and missing estimates never create chart zeroes",()=>{

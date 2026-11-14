@@ -1,5 +1,6 @@
 import {dateDay} from './calendar.ts';
 import {commercialDocumentPageSize,commercialDocumentSearchLimit} from './commercialDocumentRegister.ts';
+import {commercialForecastDateScope,type ForecastDateQuery} from './commercialForecast.ts';
 
 const canonicalId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -64,22 +65,33 @@ export function commerceCockpitHref(orgId:string,context:CommerceCockpitReturnCo
  return `/${encodeURIComponent(orgId)}/commerce${query.size?`?${query.toString()}`:''}`;
 }
 
-export function commerceForecastOpportunityHref(orgId:string,opportunityId:unknown,search:string,issue:string) {
- const href=commerceOpportunityHref(orgId,opportunityId);
- if(!href)return null;
+function forecastDateQuery(params:Pick<URLSearchParams,'get'>):ForecastDateQuery {
+ return {forecastFrom:params.get('forecastFrom'),forecastTo:params.get('forecastTo'),forecastDateMode:params.get('forecastDateMode')};
+}
+
+function appendForecastScope(query:URLSearchParams,search:unknown,issue:unknown,period:ForecastDateQuery){
  const context=commerceCockpitContext({search,issue});
- const query=new URLSearchParams({forecastOrigin:'1'});
+ const scope=commercialForecastDateScope(period);
  if(context.search)query.set('forecastSearch',context.search);
  if(context.issue)query.set('forecastIssue',context.issue);
+ if(scope.invalid)return;
+ if(scope.from)query.set('forecastFrom',scope.from);
+ if(scope.to)query.set('forecastTo',scope.to);
+ if(scope.undated)query.set('forecastDateMode','undated');
+}
+
+export function commerceForecastOpportunityHref(orgId:string,opportunityId:unknown,search:string,issue:string,period:ForecastDateQuery={}) {
+ const href=commerceOpportunityHref(orgId,opportunityId);
+ if(!href)return null;
+ const query=new URLSearchParams({forecastOrigin:'1'});
+ appendForecastScope(query,search,issue,period);
  return href+'&'+query.toString();
 }
 
 export function commerceForecastReturnHref(orgId:string,params:Pick<URLSearchParams,'get'>) {
  if(!orgId||params.get('forecastOrigin')!=='1')return null;
- const context=commerceCockpitContext({search:params.get('forecastSearch'),issue:params.get('forecastIssue')});
  const query=new URLSearchParams();
- if(context.search)query.set('forecastSearch',context.search);
- if(context.issue)query.set('forecastIssue',context.issue);
+ appendForecastScope(query,params.get('forecastSearch'),params.get('forecastIssue'),forecastDateQuery(params));
  const suffix=query.toString();
  return '/'+encodeURIComponent(orgId)+'/commerce/previsions'+(suffix?'?'+suffix:'');
 }
@@ -140,7 +152,7 @@ export function commerceOpportunityAvvHref(orgId:string,opportunityId:unknown,pa
  const avvHref=commerceAvvHref(orgId,opportunityId);
  if(!avvHref)return null;
  const opportunityHref=params.get('forecastOrigin')==='1'
-  ?commerceForecastOpportunityHref(orgId,opportunityId,params.get('forecastSearch')??'',params.get('forecastIssue')??'')
+  ?commerceForecastOpportunityHref(orgId,opportunityId,params.get('forecastSearch')??'',params.get('forecastIssue')??'',forecastDateQuery(params))
   :commerceOpportunityHref(orgId,opportunityId,cockpitOriginContext(params));
  const document=commerceDocumentReturnContext(params);
  return opportunityHref?avvHref+'&'+opportunityHref.slice(opportunityHref.indexOf('?')+1)+(document?'&'+commerceDocumentOriginParams(document):''):null;
