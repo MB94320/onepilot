@@ -34,8 +34,8 @@ export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAv
  const labelGroup=(value:string)=>value===missingGroup?copy.missingGroup:value;
  const [scope,setScope]=useWorkspaceQuery({radar_dimension:'family',radar_chapter:'all',radar_project:'all',radar_series:'',radar_subchapter:'all',radar_page:'0',radar_detail:'0',radar_view:'radar',radar_axes:'complete'});
  const asOf=new Date().toISOString().slice(0,10);
- const {projects,available:projectAvailable}=resourceSkillRadarProjectScope(scope.radar_project,needs,requirementsAvailable);
- const {dimension,chapters,chapter,subchapters,subchapter,data}=useMemo(()=>{
+ const {dimension,chapters,chapter,subchapters,subchapter,data,projects,projectAvailable}=useMemo(()=>{
+  const {projects,available:projectAvailable}=resourceSkillRadarProjectScope(scope.radar_project,needs,requirementsAvailable);
   const dimension:ResourceSkillRadarDimension=scope.radar_dimension==='skill'?'skill':scope.radar_dimension==='category'?'category':'family';
   const groups=(values:string[])=>[...new Set(values)].sort((a,b)=>a.localeCompare(b,'fr'));
   const chapters=groups(catalog.map(skill=>skill.family||missingGroup));
@@ -45,8 +45,8 @@ export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAv
   const subchapter=subchapters.includes(scope.radar_subchapter)?scope.radar_subchapter:'all';
   const filtered=dimension==='skill'&&subchapter!=='all'?inChapter.filter(skill=>(skill.category||missingGroup)===subchapter):inChapter;
   const data=projectAvailable?resourceSkillRadar({catalog:filtered,rows,needs,links:requirementsAvailable?links:[],projectId:scope.radar_project,dimension,asOf,includeCatalog:true,population}):[];
-  return {dimension,chapters,chapter,subchapters,subchapter,data};
- },[catalog,rows,needs,links,requirementsAvailable,population,scope.radar_project,scope.radar_chapter,scope.radar_subchapter,scope.radar_dimension,asOf,projectAvailable]);
+  return {dimension,chapters,chapter,subchapters,subchapter,data,projects,projectAvailable};
+ },[catalog,rows,needs,links,requirementsAvailable,population,scope.radar_project,scope.radar_chapter,scope.radar_subchapter,scope.radar_dimension,asOf]);
  const availableSeries=series.filter(item=>requirementsAvailable||!['required','gap','coverage'].includes(item.key)).map(item=>({...item,label:copy.series[item.key],...(item.key==='coverage'?{unit:'%'}:{})}));
  const requested=scope.radar_series.split(',');
  const matching=availableSeries.filter(item=>requested.includes(item.key));
