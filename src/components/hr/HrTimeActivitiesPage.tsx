@@ -17,7 +17,7 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {projectStaffingTimeOriginKey,staffingTimeContext,staffingTimeEligibleStatuses,staffingOwnTimeScope,staffingOwnTimeScopeMatches,staffingOwnTimeInitialWeek,staffingOwnTimeWeekAllowed,staffingOwnTimeIncludesDay,type StaffingOwnTimeScope} from '@/lib/hr/staffingRecordNavigation';
 import {resource360TimeContext,resource360TimeCopy,resource360TimeDefaults} from '@/lib/hr/resource360TimeNavigation';
 import {resourceTimeAlerts,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
-import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeSameDecisionRows,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
+import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeSameDecisionRows,resourceTimeRejectionRemainder,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
 import {readTimeProjectDetail,resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref,resourceTimeScopeIncludes,type ResourceTimeAvailabilityScope} from '@/lib/hr/resourceTimeProjects';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
 import {ResourceDataTable} from './ResourceDataTable';
@@ -1915,10 +1915,11 @@ function WeeklyTimeModal({
   );
 }
 
-type TimeRejectionDraft={summary:ProjectSummary;comment:string};
+type TimeRejectionDraft={summary:ProjectSummary;comment:string;reviewedRows?:TimeEntry[];confirmedRemainderCount?:number};
 
 function ValidationsPanel({
   summaries,
+  canonicalEntries,
   onView,
   onApprove,
   onReject,
@@ -1933,6 +1934,7 @@ function ValidationsPanel({
   canDecide,
 }: {
   summaries: ProjectSummary[];
+  canonicalEntries:TimeEntry[];
   selfEmployeeId:string|null;
   canDecide:boolean;
   onView: (summary: ProjectSummary) => void;
@@ -1948,7 +1950,7 @@ function ValidationsPanel({
 }) {
   const english=useP6SelectorLanguage()==='EN';
   const submitting=useRef(false);
-  const {canDiscard,confirmation}=useP6CanonicalDirtyGuard(Boolean(rejection?.comment.trim()),loading);
+  const {canDiscard,confirmation}=useP6CanonicalDirtyGuard(Boolean(rejection?.comment.trim()&&!rejection.confirmedRemainderCount),loading);
   const closeRejection=()=>{if(!submitting.current)void canDiscard().then(allowed=>{if(allowed)setRejection(null);});};
   const pending = summaries.flatMap(summary=>{
     const detailRows=summary.detailRows.filter(resourceTimeIsSubmitted);
@@ -1959,21 +1961,36 @@ function ValidationsPanel({
   });
   const canApply=(summary:ProjectSummary,decision:'approved'|'rejected')=>{
     const count=resourceTimeDecisionRows(summary.detailRows,decision,selfEmployeeId).length;
-    return canDecide&&count>0&&count<=timeValidationBatchLimit;
+    return !rejection&&canDecide&&count>0&&count<=timeValidationBatchLimit;
   };
   const currentRejection=pending.find(summary=>summary.id===rejection?.summary.id);
   const currentRows=currentRejection?resourceTimeDecisionRows(currentRejection.detailRows,'rejected',selfEmployeeId):[];
-  const sameRejection=!!rejection&&resourceTimeSameDecisionRows(rejection.summary.detailRows,currentRows);
-  const rejectionReason=checking?(english?'Checking the time entries…':'Vérification des pointages…'):
+  const resumed=Boolean(rejection?.reviewedRows);
+  const scopeValid=Boolean(!checking&&canDecide);
+  const remainder=rejection&&(rejectionFailed||resumed)&&scopeValid
+   ?resourceTimeRejectionRemainder(rejection.reviewedRows??rejection.summary.detailRows,currentRows,canonicalEntries,selfEmployeeId):null;
+  const checkedRows=resumed
+   ?(remainder?.rows??[]).filter(row=>rejection?.summary.detailRows.some(selected=>selected.id===row.id))
+   :currentRows;
+  const sameRejection=!!rejection&&resourceTimeSameDecisionRows(rejection.summary.detailRows,checkedRows);
+  const offeredRows=resumed?checkedRows:remainder?.rows??[];
+  const offeredRemainder=!!rejection&&rejectionFailed&&!sameRejection&&offeredRows.length>0;
+  const rejectionReason=rejection?.confirmedRemainderCount?undefined:
+   checking?(english?'Checking the time entries…':'Vérification des pointages…'):
    !canDecide?(english?'Current data or approval authority could not be verified.':'Les données actuelles ou l’autorisation de validation n’ont pas pu être vérifiées.'):
-   !sameRejection?(english?'This batch has changed. Close the drawer and review the current entries before rejecting them.':'Ce lot a changé. Fermez le tiroir et vérifiez les pointages actuels avant de les refuser.'):undefined;
+   !sameRejection?(english?'This batch has changed. Review the remaining entries before rejecting them.':'Ce lot a changé. Vérifiez les pointages restants avant de les refuser.'):undefined;
+  function reviewRemainder(){
+   if(!rejection||!offeredRemainder||!remainder||loading||submitting.current)return;
+   setRejection({...rejection,reviewedRows:rejection.reviewedRows??rejection.summary.detailRows,summary:{...rejection.summary,detailRows:offeredRows}});
+  }
   async function confirmRejection(){
    const comment=rejection?.comment.trim();
-   if(!rejection||!comment||rejectionReason||loading||submitting.current)return;
+   if(!rejection||!comment||rejectionReason||rejection.confirmedRemainderCount||loading||submitting.current)return;
    submitting.current=true;
    try {
     await onReject(rejection.summary,comment);
-    setRejection(null);
+    if(resumed)setRejection({...rejection,confirmedRemainderCount:rejection.summary.detailRows.length});
+    else setRejection(null);
    } catch {
     // The mutation exposes the failure. Keep the reviewed batch and reason.
    } finally {
@@ -2038,16 +2055,28 @@ return <><ResourceDataTable label="Validations indépendantes des pointages" row
  {rejection&&<P6Drawer title={(english?'Reject time entries':'Refuser les pointages')+' · '+rejection.summary.project_number}
    subtitle={english?'Only the entries and versions reviewed when this drawer opened will be submitted.':'Seuls les pointages et versions contrôlés à l’ouverture de ce tiroir seront transmis.'}
    onClose={closeRejection} size="standard" footer={<>
-    <P6Button disabled={loading} onClick={closeRejection}>{english?'Cancel':'Annuler'}</P6Button>
-    <P6Button variant="danger" loading={loading} disabled={!rejection.comment.trim()||!!rejectionReason} disabledReason={rejectionReason} onClick={()=>void confirmRejection()}>{english?'Confirm rejection':'Confirmer le refus'}</P6Button>
+    <P6Button disabled={loading} onClick={closeRejection}>{rejection.confirmedRemainderCount?(english?'Close':'Fermer'):(english?'Cancel':'Annuler')}</P6Button>
+    {!rejection.confirmedRemainderCount&&<P6Button variant="danger" loading={loading} disabled={!rejection.comment.trim()||!!rejectionReason} disabledReason={rejectionReason} onClick={()=>void confirmRejection()}>{resumed?(english?'Confirm rejection of the remaining entries':'Confirmer le refus du reliquat'):(english?'Confirm rejection':'Confirmer le refus')}</P6Button>}
    </>}>
    <div className="space-y-3">
     <p>{english?'Entries in the batch':'Pointages du lot'} · {formatP6Number(rejection.summary.detailRows.length,{locale:english?'en':'fr'})}</p>
     {rejectionFailed&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{english?'The rejection was not confirmed. Your reason is preserved in this drawer. Check the current entries before trying again.':'Le refus n’a pas été confirmé. Votre motif est conservé dans ce tiroir. Vérifiez les pointages actuels avant de réessayer.'}</p>}
     {rejectionReason&&<p role="status" className="text-sm text-amber-800 dark:text-amber-200">{rejectionReason}</p>}
+    {(rejectionFailed||resumed)&&<p role="status" className="text-sm text-amber-800 dark:text-amber-200">
+     {remainder
+      ?(english?'Entries from the original batch still requiring verification':'Pointages du lot initial à vérifier')+` · ${formatP6Number(remainder.unavailable+(resumed?remainder.rows.length-checkedRows.length:0),{locale:english?'en':'fr'})}`
+      :(english?'The current status of the original batch could not be verified.':'L’état actuel du lot initial n’a pas pu être vérifié.')}
+    </p>}
+    {offeredRemainder&&remainder&&<P6Button disabled={loading} onClick={reviewRemainder}>
+      {english?'Review remaining unchanged entries':'Examiner les pointages restants inchangés'} · {formatP6Number(offeredRows.length,{locale:english?'en':'fr'})}
+    </P6Button>}
+    {resumed&&!rejection.confirmedRemainderCount&&<ul className="list-disc space-y-1 pl-5 text-sm">
+     {rejection.summary.detailRows.map(row=><li key={row.id}>{row.full_name} · {formatP6Date(row.activity_date,{locale:english?'en':'fr'})}</li>)}
+    </ul>}
+    {rejection.confirmedRemainderCount&&<p role="status" className="text-sm">{english?'Rejection confirmed only for the reviewed remaining entries.':'Refus confirmé pour le seul reliquat contrôlé.'}</p>}
     {refreshFailed&&<P6Button disabled={checking||loading} onClick={onRefresh}>{english?'Reload time entries':'Recharger les pointages'}</P6Button>}
     <label className="block text-sm">{english?'Reason and requested correction':'Motif et correction attendue'}
-     <textarea className={hrInputClassName+' mt-2 min-h-24 w-full'} disabled={loading} value={rejection.comment} onChange={event=>setRejection({...rejection,comment:event.target.value})}/>
+     <textarea className={hrInputClassName+' mt-2 min-h-24 w-full'} disabled={loading||Boolean(rejection.confirmedRemainderCount)} value={rejection.comment} onChange={event=>setRejection({...rejection,comment:event.target.value})}/>
     </label>
    </div>
   </P6Drawer>}
@@ -3181,6 +3210,7 @@ export default function HrTimeActivitiesPage({
       {activeTab === "validations" && (
         <ValidationsPanel
           summaries={summaries}
+          canonicalEntries={data.entries}
           onView={(summary) => setDrawer({ summary, mode: "view" })}
           onApprove={(summary) =>
             bulkStatusMutation.mutate({ summary, status: "approved" })

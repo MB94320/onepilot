@@ -40,6 +40,36 @@ export function resourceTimeSameDecisionRows(expected:readonly TimeValidationEnt
   expected.every(row=>!!row.id&&!!row.updated_at&&versions.get(row.id)===row.updated_at);
 }
 
+function sameTimeVersion(left:TimeValidationEntry,right:TimeValidationEntry){
+ return !!left.updated_at&&left.updated_at===right.updated_at&&left.employee_id===right.employee_id&&left.activity_date===right.activity_date;
+}
+
+/** Keep a refusal retry within the reviewed selection and flag lines whose
+ * current state is either unreadable, ambiguous or no longer in this scope. */
+export function resourceTimeRejectionRemainder<T extends TimeValidationEntry>(
+ reviewed:readonly T[],pending:readonly TimeValidationEntry[],canonical:readonly TimeValidationEntry[],selfEmployeeId:string|null,
+){
+ const eligible=new Map<string,TimeValidationEntry|null>();
+ const observed=new Map<string,TimeValidationEntry|null>();
+ for(const row of pending)eligible.set(row.id,eligible.has(row.id)?null:row);
+ for(const row of canonical)observed.set(row.id,observed.has(row.id)?null:row);
+ if(!reviewed.length||reviewed.length>timeValidationBatchLimit||new Set(reviewed.map(row=>row.id)).size!==reviewed.length)
+  return {rows:[] as T[],unavailable:reviewed.length};
+ const rows:T[]=[];
+ let unavailable=0;
+ for(const row of reviewed){
+  const live=observed.get(row.id);
+  const exact=eligible.get(row.id);
+  if(live&&live.employee_id===row.employee_id&&live.activity_date===row.activity_date){
+   if(exact&&sameTimeVersion(row,exact)&&sameTimeVersion(row,live)&&resourceTimeIsSubmitted(exact)&&resourceTimeIsSubmitted(live)&&live.employee_id&&live.employee_id!==selfEmployeeId){
+    rows.push(row);
+   }else if(['rejected','approved','manager_approved','hr_approved'].includes(live.validation_manager_status??''))continue;
+   else unavailable++;
+  }else unavailable++;
+ }
+ return {rows,unavailable};
+}
+
 export function resourceTimeDecisionConfirmed(expected:readonly string[],actual:unknown) {
  return expected.length>0 && Array.isArray(actual) && expected.length===actual.length && new Set(actual).size===actual.length &&
   actual.every(id=>expected.includes(id));
