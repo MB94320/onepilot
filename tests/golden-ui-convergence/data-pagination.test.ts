@@ -12,6 +12,16 @@ test('server batches are not sliced a second time', () => {
   assert.deepEqual(p6PaginationWindow(50, 0, 25, {page:1,pageSize:50,total:120}), { total:120, pages:3, currentPage:1, start:0, end:50 });
 });
 
+test('a standard client table renders ten rows and still exports the complete filtered dataset', () => {
+  const rows=Array.from({length:17},(_,i)=>({id:String(i),name:'Record '+(i+1)}));
+  const actions: TableActions={};
+  const html=renderTable({rows},actions,'EN');
+  assert.equal((html.match(/<li>/g)??[]).length,10);
+  assert.match(html,/17 results · 10 rows displayed on this page/);
+  assert.match(html,/data-total="17" data-pages="2"/);
+  assert.equal(actions.exportRows?.length,17);
+});
+
 test('filtering a server batch does not hide navigation to other batches', () => {
   const window = p6PaginationWindow(0, 0, 25, {page:1,pageSize:50,total:120});
   assert.equal(window.pages,3);

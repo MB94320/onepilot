@@ -26,7 +26,7 @@ import {getP6SurfaceCopy} from '@/lib/p6-ui/surfaceCopy';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 const tableContextDefaults={search:'',view:'table',filters:'',sort:'',direction:'asc'};
 
-export function P6DataTable<T extends { id?: string }>({ label, rows, columns, actions, onSelect, selectedId, loading, error, onRetry, onExport, exportConfig, canExport = true, canCopy = true, copyMode = 'visual', initialDensity = 'comfortable', cardGridClassName = 'grid gap-4 md:grid-cols-2 xl:grid-cols-3', legend, toolbarActions, renderCard, renderBoard, emptyTitle, emptyDescription, filters, filtersActive = false, onResetFilters, pageSize = 25, serverPagination, stickyFirst = true, stickyActions = false, minWidthClassName, heightMode = 'bounded', searchControl, contextKey }: {
+export function P6DataTable<T extends { id?: string }>({ label, rows, columns, actions, onSelect, selectedId, loading, error, onRetry, onExport, exportConfig, canExport = true, canCopy = true, copyMode = 'visual', initialDensity = 'comfortable', cardGridClassName = 'grid gap-4 md:grid-cols-2 xl:grid-cols-3', legend, toolbarActions, renderCard, renderBoard, emptyTitle, emptyDescription, filters, filtersActive = false, onResetFilters, pageSize = 10, serverPagination, stickyFirst = true, stickyActions = false, minWidthClassName, heightMode = 'bounded', searchControl, contextKey }: {
   /** Explicit stable namespace for page tables whose context must survive F5. */
   contextKey?:string;
   /** Optional controlled search; non-opted-in tables retain their local behavior. */
