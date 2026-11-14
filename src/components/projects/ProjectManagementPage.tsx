@@ -17,7 +17,7 @@ import {sortGoldenRows} from '@/lib/projects/goldenModel';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
 import {readPlanningWorkspace,planningWorkspaceQuery,readProjectRecordSelection,projectRecordSelectionQuery,timelineMilestoneMatches,type PlanningWorkspaceView,type PlanningFilterKey} from '@/lib/projects/planningWorkspaceNavigation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
-import { P6Info as HrInfo, P6EntityCard, P6PropertyGrid, P6ActionMenu, P6KpiCard as HrMetricCard, P6KpiGroup, P6PageHeader, P6PageShell, P6SectionCard as HrSectionCard, P6SemanticBadge, P6Button } from "@/components/p6/P6Primitives";
+import { P6Info as HrInfo, P6EntityCard, P6PropertyGrid, P6ActionMenu, P6KpiCard as HrMetricCard, P6KpiGroup, P6PageHeader, P6PageShell, P6SectionCard as HrSectionCard, P6SemanticBadge, P6Button, P6EmptyState } from "@/components/p6/P6Primitives";
 import { P6RecordStatusBadge as HrStatusBadge } from "@/components/p6/P6BusinessBadge";
 import { P6DataTable } from "@/components/p6/P6DataTable";
 import {withEssentialColumns,projectEssentialColumns} from "@/lib/p6-ui/tableColumnPolicy";
@@ -92,6 +92,9 @@ import type { ProjectMutationTable } from "@/lib/projects/projectMutationContrac
 import ProjectAnalyticsPanel from "@/components/projects/ProjectAnalyticsPanel";
 import ProjectGanttBoard from "@/components/projects/ProjectGanttBoard";
 import ProjectPertGroup from "@/components/projects/ProjectPertGroup";
+import {ProjectPlanningTaskDrawer} from "@/components/projects/ProjectPlanningTaskDrawer";
+import {projectCriticalPathScope} from "@/lib/projects/projectCriticalPath";
+import {calculatePlanningNetwork} from "@/lib/business/projectPlanning";
 import ProjectTaskEditDrawer from "@/components/projects/ProjectTaskEditDrawer";
 import ProjectTimelineBoard from "@/components/projects/ProjectTimelineBoard";
 import {ProjectTimelineMilestoneDrawer} from "@/components/projects/ProjectTimelineMilestoneDrawer";
@@ -2470,6 +2473,7 @@ export default function ProjectManagementPage({
   qualityCreateAuthority?: "allowed"|"denied"|"unavailable";
 }) {
   const { orgId } = use(params);
+  const english=useP6SelectorLanguage()==='EN';
   const qualityActions=qualityContext&&mode==="actions";
   const canCreate=qualityActions?qualityCreateAuthority==="allowed":canManage||mode==="portfolio";
   const [pdfScopes, setPdfScopes] = useState<ProjectPdfScopes>({});
@@ -2648,6 +2652,7 @@ export default function ProjectManagementPage({
     );
   });
   const selected=selectedRecordId?rows.find(row=>String(row.id)===selectedRecordId)??null:null;
+  const selectedPlanningScope=tab==='critical'&&selected?projectCriticalPathScope(String(selected.project_id),rows,data.dependencies):null;
   const visibleProjectIds = new Set(
     rows.map((row) =>
       String(mode === "portfolio" || mode === "performance" ? row.id : row.project_id),
@@ -2749,14 +2754,14 @@ export default function ProjectManagementPage({
           },
           {
             key: "critical",
-            label: "Chemin critique",
+            label: english?"Critical path":"Chemin critique",
             icon: GitBranch,
             active:
               "border border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/55 dark:text-indigo-200",
           },
           {
             key: "alerts",
-            label: "Alertes",
+            label: english?"Alerts":"Alertes",
             icon: AlertTriangle,
             active:
               "border border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/55 dark:text-indigo-200",
@@ -3188,7 +3193,7 @@ export default function ProjectManagementPage({
       />,
       selector: <>
       {mode === "actions" && <P6WorkflowSelector label={qualityContext ? "Vue Qualité" : "Vue des actions"} items={tabs.map(item => ({key:item.key,label:item.key==="pilotage"?"Plan d’actions":item.key==="analyses"?"Analyses":item.key==="alerts"?"Retards":item.label}))} value={tab} onChange={setTab} />}
-      {mode === "gantt" && <P6WorkflowSelector label="Vue Projet" items={tabs} value={tab} onChange={setTab} />}
+      {mode === "gantt" && <P6WorkflowSelector label={english?"Planning view":"Vue Projet"} items={tabs} value={tab} onChange={setTab} />}
       {mode !== "actions" && mode !== "gantt" && <GoldenControlRow
         left={
           <P6WorkflowSelector items={tabs.map(item => ({...item,label:item.key==="pilotage"?"Synthèse":item.key==="analyses"?"Analyses":item.label}))} value={tab} onChange={setTab} label="Section du workflow" description={page.title} />
@@ -3318,6 +3323,7 @@ export default function ProjectManagementPage({
       {tab === "wbs" && (
         <ProjectWbsBoard canExport={canExport}
           tasks={rows}
+          onView={openRow}
           onEdit={canManage ? setTaskEditing : undefined}
           onArchive={
             canArchive
@@ -3336,6 +3342,7 @@ export default function ProjectManagementPage({
           tasks={rows}
           dependencies={data.dependencies}
           employeeMap={enriched.employeeMap}
+          onViewTask={openRow}
           onEditTask={canManage ? setTaskEditing : undefined}
           onArchiveTask={
             canArchive
@@ -3351,27 +3358,12 @@ export default function ProjectManagementPage({
       )}
       {tab === "critical" && (
         <div className="space-y-5">
-          {projectScope.map((project) => {
-            const projectTasks = rows.filter(
-              (task) => task.project_id === project.id,
-            );
-            if (!projectTasks.length) return null;
-            const taskIds = new Set(
-              projectTasks.map((task) => String(task.id)),
-            );
-            const projectDependencies = data.dependencies.filter(
-              (link) =>
-                taskIds.has(String(link.predecessor_task_id)) &&
-                taskIds.has(String(link.successor_task_id)),
-            );
-            return (
-              <ProjectPertGroup
-                key={project.id}
-                project={project}
-                tasks={projectTasks}
-                dependencies={projectDependencies}
-              />
-            );
+          {!projectScope.length&&<P6EmptyState title={english?"No tasks in the current scope":"Aucune tâche dans le périmètre courant"}
+            description={english?"Review the planning filters or choose a project with accessible scheduled tasks.":"Vérifier les filtres du planning ou choisir un projet comportant des tâches planifiées accessibles."}/>}
+          {projectScope.map(project=>{
+            const {tasks,dependencies}=projectCriticalPathScope(String(project.id),rows,data.dependencies);
+            return tasks.length>0&&<ProjectPertGroup key={project.id} project={project} tasks={tasks} dependencies={dependencies}
+              selectedTaskId={selectedRecordId} onViewTask={openRow} canExport={canExport}/>;
           })}
         </div>
       )}
@@ -3381,11 +3373,14 @@ export default function ProjectManagementPage({
       {tab === "alerts" && <Alerts data={data} mode={mode} />}
       {mode!=="portfolio"&&selectedRecordId&&!selected&&(
         <GoldenPanel as="div" className="flex flex-wrap items-center justify-between gap-3 border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
-          <p>L’objet demandé n’est pas accessible dans le périmètre Projet filtré. Les filtres et droits courants restent appliqués.</p>
-          <P6Button variant="secondary" onClick={()=>setSelected(null)}>Fermer ce contexte</P6Button>
+          <p>{english?"The requested record is unavailable in the current Project scope. The current filters and permissions still apply.":"L’objet demandé n’est pas accessible dans le périmètre Projet filtré. Les filtres et droits courants restent appliqués."}</p>
+          <P6Button variant="secondary" onClick={()=>setSelected(null)}>{english?"Close this context":"Fermer ce contexte"}</P6Button>
         </GoldenPanel>
       )}
       {selected && (mode==='timeline'?<ProjectTimelineMilestoneDrawer row={selected} onClose={()=>setSelected(null)} onEdit={canManage?()=>{setEditing(selected);setSelected(null);}:undefined}/>:
+        mode==='gantt'?(!taskEditing&&<ProjectPlanningTaskDrawer row={selected} onClose={()=>setSelected(null)}
+          network={selectedPlanningScope?calculatePlanningNetwork(selectedPlanningScope.tasks,selectedPlanningScope.dependencies):undefined}
+          onEdit={canManage?()=>{setTaskEditing(selected);setSelected(null);}:undefined}/>):
         <Drawer
           mode={mode}
           row={selected}

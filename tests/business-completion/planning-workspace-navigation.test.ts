@@ -25,10 +25,10 @@ test('unknown view is fail-safe and explicit all-project scope overrides an init
 });
 test('one canonical planning selector follows the KPI and scope in the shared Golden shell',()=>{
  const source=readFileSync(new URL('../../src/components/projects/ProjectManagementPage.tsx',import.meta.url),'utf8');
- assert.match(source,/<P6WorkflowSelector label="Vue Projet" items=\{tabs\}/);
+ assert.match(source,/<P6WorkflowSelector label=\{english\?"Planning view":"Vue Projet"\} items=\{tabs\}/);
  assert.doesNotMatch(source,/P6ViewSwitcher|Représentation du planning|Alertes du planning/);
  const shell=readFileSync(new URL('../../src/components/p6/P6Primitives.tsx',import.meta.url),'utf8');
- assert.match(source,/<P6PageShell[\s\S]*?composition=\{\{[\s\S]*?kpis:[\s\S]*?scope: <Filters[\s\S]*?selector: <>[\s\S]*?label="Vue Projet"/);
+ assert.match(source,/<P6PageShell[\s\S]*?composition=\{\{[\s\S]*?kpis:[\s\S]*?scope: <Filters[\s\S]*?selector: <>[\s\S]*?label=\{english\?"Planning view":"Vue Projet"\}/);
  assert.match(shell,/const pageSlots = \["navigation", "header", "form", "kpis", "scope", "selector"\]/);
  assert.match(shell,/pageSlots\.map\(slot=>composition\[slot\]&&<div key=\{slot\} data-p6-page-slot=\{slot\}/);
  assert.match(source,/planningWorkspaceQuery\(current,change\)/);
