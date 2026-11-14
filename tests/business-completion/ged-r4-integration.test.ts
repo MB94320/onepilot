@@ -36,8 +36,8 @@ test("Commerce generated documents open the exact canonical catalogue fiche", ()
   assert.deepEqual(Object.fromEntries(href.searchParams), { ged_document: documentId });
 
   const generated = read("src/components/p6/P6GeneratedDocumentButton.tsx");
-  assert.match(generated, /documentId&&<Link[^>]+href=\{documentCataloguePath\(orgId,documentId\)\}/);
-  assert.match(generated, /Ouvrir la fiche dans la GED/);
+  assert.match(generated, /documentId&&<Link[^>]+href=\{catalogueHref\?\?documentCataloguePath\(orgId,documentId\)\}/);
+  assert.match(generated, /\{copy.catalogue\}<\/Link>/);
   assert.doesNotMatch(generated, /documentCataloguePath\(orgId,costingId\)/);
 });
 

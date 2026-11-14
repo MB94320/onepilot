@@ -93,7 +93,8 @@ test('the exact source quote returns to the same authorized order selection on a
  assert.equal(commerceOrderVersionOffset('-10'),0);
  assert.equal(commerceOrderVersionOffset('2147483650'),0);
  const sheet=readFileSync('src/components/p6/P6CostingSheet.tsx','utf8');
- assert.match(sheet,/!editing&&!line&&!publishing\?commerceQuoteOrderReturnHref\(orgId,searchParams\):null/);
+ assert.match(sheet,/!editing&&!line&&!publishing&&\(!sourceRequested\|\|sourceQuery\.isSuccess&&!sourceQuery\.isFetching&&!sourceQuery\.isPlaceholderData\)\s*\?commerceQuoteOrderReturnHref\(orgId,searchParams\):null/);
+ assert.match(sheet,/actions=\{sourceVersion\?returnAction:undefined\}/);
  assert.match(sheet,/href=\{orderReturnHref\}/);
 });
 
@@ -112,6 +113,6 @@ test('the source costing resolves an older exact version from bounded authorized
  const abort=new AbortController();
  await assert.rejects(readCommerceCostingReference(quoteId,source,async(offset)=>{abort.abort();return page(offset);},abort.signal),{name:'AbortError'});
  const sheet=readFileSync('src/components/p6/P6CostingSheet.tsx','utf8');
- assert.match(sheet,/sourceQuery\.isSuccess&&!sourceQuery\.isFetching\?sourceQuery\.data:null/);
+ assert.match(sheet,/sourceQuery\.isSuccess&&!sourceQuery\.isFetching&&!sourceQuery\.isPlaceholderData\?sourceQuery\.data:null/);
  assert.match(sheet,/rows=\{sourceVersion.lines\} canCopy=\{false\} canExport=\{false\}/);
 });

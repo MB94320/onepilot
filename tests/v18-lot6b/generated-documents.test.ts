@@ -36,7 +36,7 @@ test('generated PDF GET and POST require a fresh canonical EXPORT decision befor
 test('generated document consumers expose the exact canonical GED fiche without leaking storage references',()=>{
  const button=readFileSync('src/components/p6/P6GeneratedDocumentButton.tsx','utf8');
  assert.match(button,/documentCataloguePath\(orgId,documentId\)/);
- assert.match(button,/Ouvrir la fiche dans la GED/);
+ assert.match(button,/\{copy.catalogue\}<\/Link>/);
  assert.doesNotMatch(button,/download_url|storage\.objects|service_role/);
 });
 test('canonical routes for offers/orders preserve existing URLs but eliminate competing legacy write sources',()=>{

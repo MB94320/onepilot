@@ -38,7 +38,7 @@ export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite
  const orderRegister=requested==='order'||requested==='contract';
  const registerType=orderRegister?'orders':requested==='quote'?'quotes':null;
  const defaultKind=requested==='quote'||requested==='contract'?requested:'all';
- const [context,updateContext]=useWorkspaceQuery({documentKind:defaultKind,documentId:'',documentDetailId:'',documentDetailClosed:'',orderSheetId:'',orderVersionId:'',orderVersionOffset:'',costingQuoteId:'',costingVersionId:'',quoteOrigin:'',sourceOrderId:'',sourceOrderVersion:'',sourceOrderOffset:'',documentSearch:'',documentOffset:''});
+ const [context,updateContext]=useWorkspaceQuery({documentKind:defaultKind,documentId:'',documentDetailId:'',documentDetailClosed:'',orderSheetId:'',orderVersionId:'',orderVersionOffset:'',costingQuoteId:'',costingVersionId:'',costingDocumentId:'',quoteOrigin:'',sourceOrderId:'',sourceOrderVersion:'',sourceOrderOffset:'',documentSearch:'',documentOffset:''});
  const linkedOrderId=requested==='order'&&documentIdPattern.test(context.orderSheetId)?context.orderSheetId.toLowerCase():null;
  const linkedQuoteId=requested==='quote'&&documentIdPattern.test(context.costingQuoteId)?context.costingQuoteId.toLowerCase():null;
  const type:'all'|'quote'|'order'|'contract'=allowedTypes.includes(context.documentKind as Fields['type'])?context.documentKind as Fields['type']:defaultKind;
@@ -101,8 +101,8 @@ export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite
  const [fields,setFields]=useState(blank),[initial,setInitial]=useState(blank),[reason,setReason]=useState(''),[evidence,setEvidence]=useState('');
  const openOrderSheet=(orderSheetId:string)=>updateContext({orderSheetId,orderVersionId:'',orderVersionOffset:''});
  const closeOrderSheet=()=>updateContext({orderSheetId:'',orderVersionId:'',orderVersionOffset:''});
- const openCostingSheet=(costingQuoteId:string)=>updateContext({costingQuoteId,costingVersionId:''});
- const closeCostingSheet=()=>updateContext({costingQuoteId:'',costingVersionId:'',quoteOrigin:'',sourceOrderId:'',sourceOrderVersion:'',sourceOrderOffset:''});
+ const openCostingSheet=(costingQuoteId:string)=>updateContext({costingQuoteId,costingVersionId:'',costingDocumentId:'',quoteOrigin:'',sourceOrderId:'',sourceOrderVersion:'',sourceOrderOffset:''});
+ const closeCostingSheet=()=>updateContext({costingQuoteId:'',costingVersionId:'',costingDocumentId:'',quoteOrigin:'',sourceOrderId:'',sourceOrderVersion:'',sourceOrderOffset:''});
  const dirty=JSON.stringify(fields)!==JSON.stringify(initial)||Boolean(reason.trim());
  const valid=Boolean(fields.title.trim()&&fields.clientId&&fields.issuedOn&&fields.amount.trim()&&Number.isFinite(Number(fields.amount))&&Number(fields.amount)>=0&&(!fields.validUntil||fields.validUntil>=fields.issuedOn)&&reason.trim());
  function open(row:CommercialDocumentRow|null){const value=row?{type:row.document_type,title:row.title,clientId:row.third_party_id,opportunityId:row.opportunity_id??'',amount:String(row.amount),issuedOn:row.issued_on,validUntil:row.valid_until??''}:{...blank,type:type==='all'?(orderRegister?'order':'quote'):type};setEdit(row);setFields(value);setInitial(value);setReason('');}
@@ -134,7 +134,7 @@ export function P6CommercialDocuments({orgId,rows,parties,opportunities,canWrite
    <label className="block text-sm">{copy.reason} <span className="text-rose-600">*</span><input required value={reason} onChange={e=>setReason(e.target.value)} className={input}/><span className="text-xs text-slate-500">{copy.reasonHelp}</span></label>
   </P6BusinessForm></P6Drawer>}
   {accept&&<P6Drawer title={copy.recordAcceptance} onClose={()=>setAccept(null)}><p className="mb-4 text-sm">{copy.acceptanceHelp(accept.reference)}</p><P6BusinessForm dirty={Boolean(reason||evidence)} valid={Boolean(reason.trim()&&evidence.trim())} onCancel={()=>setAccept(null)} onSave={async()=>{await formCommand('ACCEPT_QUOTE',accept.id,{evidenceReference:evidence.trim()},reason);setAccept(null);}}><label className="block text-sm">{copy.evidence} <span className="text-rose-600">*</span><input required value={evidence} onChange={e=>setEvidence(e.target.value)} className={input}/><span className="text-xs text-slate-500">{copy.evidenceHelp}</span></label><label className="block text-sm">{copy.reason} <span className="text-rose-600">*</span><input required value={reason} onChange={e=>setReason(e.target.value)} className={input}/></label></P6BusinessForm></P6Drawer>}
- {linkedQuoteId&&<P6CostingSheet key={linkedQuoteId} orgId={orgId} quoteId={linkedQuoteId} sourceVersionId={context.costingVersionId} onClearSourceVersion={()=>updateContext({costingVersionId:''})} command={command} onClose={closeCostingSheet}/>}
+ {linkedQuoteId&&<P6CostingSheet key={linkedQuoteId} orgId={orgId} quoteId={linkedQuoteId} sourceVersionId={context.costingVersionId} onClearSourceVersion={()=>updateContext({costingVersionId:'',costingDocumentId:''})} command={command} onClose={closeCostingSheet}/>}
  {linkedOrderId&&<P6OrderSheet key={linkedOrderId} orgId={orgId} orderId={linkedOrderId} command={command} onClose={closeOrderSheet} orderVersionId={context.orderVersionId} orderVersionOffset={context.orderVersionOffset} onOrderVersionChange={(orderVersionId,offset)=>updateContext({orderVersionId,orderVersionOffset:offset?String(offset):''})}/>}
  {ptfQuote&&<P6PtfSheet orgId={orgId} quoteId={ptfQuote} command={command} onClose={()=>setPtfQuote(null)}/>}
  </section>;
