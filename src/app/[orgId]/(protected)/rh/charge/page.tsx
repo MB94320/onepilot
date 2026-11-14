@@ -12,13 +12,15 @@ import {useResourceCapabilities} from "@/components/hr/ResourceCapabilities";
 import {ChevronLeft as WorkloadPreviousIcon,ChevronRight as WorkloadNextIcon,Plus} from 'lucide-react';
 import {ResourceWorkloadViewControls} from '@/components/hr/ResourceWorkloadViewControls';
 import {ResourceWorkloadPlot} from '@/components/hr/ResourceWorkloadPlot';
-import {goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
+import Link from 'next/link';
+import {goldenDatasetSelectClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 
 
 import {ResourceStaffingAssignments} from '@/components/hr/ResourceStaffingAssignments';
 import {ResourceStaffingNeeds} from '@/components/hr/ResourceStaffingNeeds';
 import {ResourceStaffingCandidates} from '@/components/hr/ResourceStaffingCandidates';
-import {clearStaffingCandidateAssignment,readStaffingCandidateAssignment,resolveStaffingCandidateAssignment,staffingCandidateMatches,type staffingCandidateScope} from '@/lib/hr/resourceStaffingCandidates';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
+import {clearStaffingCandidateAssignment,readStaffingCandidateNeed,resolveStaffingCandidateNeed,staffingCandidateNeedDefaults,staffingCandidateNeedBackHref,staffingCandidateNeedMatches,staffingCandidateNeedPeriodMatches,readStaffingCandidateAssignment,resolveStaffingCandidateAssignment,staffingCandidateMatches,type staffingCandidateScope} from '@/lib/hr/resourceStaffingCandidates';
 import {ResourceWorkforceAlerts} from '@/components/hr/ResourceWorkforceAlerts';
 import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
 import {ResourceHistoryAction} from "@/components/hr/ResourceAuditPanel";
@@ -47,7 +49,7 @@ import {
   type ExportColumn,
 } from "@/components/hr/ResourceDataExportMenu";
 import {ResourceDataTable} from "@/components/hr/ResourceDataTable";
-import {P6CoverageNotice,P6Drawer,P6Button,P6SemanticBadge,P6FilterBar,P6PageHeader,P6PageShell} from "@/components/p6/P6Primitives";
+import {P6CoverageNotice,P6EmptyState,P6Drawer,P6Button,P6SemanticBadge,P6FilterBar,P6PageHeader,P6PageShell} from "@/components/p6/P6Primitives";
 import {projectStatusSemantic} from "@/lib/projects/projectSemantics";
 import PageHelp from "@/components/ui/PageHelp";
 import {staffingCoverageCopy,staffingWorkflowHelp} from '@/lib/hr/staffingNeedCopy';
@@ -207,7 +209,7 @@ const initialFilters: ScopeFilters = {
   granularity: "week",
 };
 
-const chargeWorkspaceDefaults={...initialFilters,tab:'overview',projectView:'table',offset:'0',periodMode:'legacy',periodFrom:'',periodTo:'',unit:'hours',staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:'',capacityNeedId:'',...clearStaffingCandidateAssignment};
+const chargeWorkspaceDefaults={...initialFilters,tab:'overview',projectView:'table',offset:'0',periodMode:'legacy',periodFrom:'',periodTo:'',unit:'hours',staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:'',capacityNeedId:'',...staffingCandidateNeedDefaults,...clearStaffingCandidateAssignment};
 const chargeWorkspaceAliases={capacityState:'charge_capacity_source',search:'charge_search',clientId:'charge_client',projectId:'projectId',employeeId:'charge_resource',projectStatus:'charge_status',site:'charge_site',department:'charge_department',periodWeeks:'charge_horizon',granularity:'charge_scale',tab:'charge_view',projectView:'charge_project_view',offset:'charge_offset',periodMode:'charge_period',periodFrom:'charge_from',periodTo:'charge_to',unit:'charge_unit'};
 
 const selectClassName = goldenDatasetSelectClassName;
@@ -915,6 +917,7 @@ export default function StaffingCapacityPage({
 }) {
   const { orgId } = use(params);
   const searchParams=useSearchParams();
+  const tenant=useP6Tenant();
   const language=useP6SelectorLanguage();
   const english=language==='EN';
   const coverageCopy=staffingCoverageCopy(language);
@@ -931,10 +934,11 @@ export default function StaffingCapacityPage({
   const setFilters=(next:ScopeFilters)=>{
     if(next.projectId!==filters.projectId||next.employeeId!==filters.employeeId)setCreateRequest(null);
     setWorkspace({...next,...staffingScopeSelection(filters,next),
+      ...(next.projectId!==filters.projectId?staffingCandidateNeedDefaults:{}),
       ...(next.projectId!==filters.projectId||next.employeeId!==filters.employeeId?clearStaffingCandidateAssignment:{})});
   };
-  const setActiveTab=(tab:StaffingTab)=>{setCreateRequest(null);setWorkspace({tab,...staffingViewSelection(activeTab,tab,workspace.staffingNeedScope),...clearStaffingCandidateAssignment});};
-  const requestCreate=(tab:"needs"|"assignments")=>{setCreateRequest(tab);setWorkspace({tab,...staffingViewSelection(activeTab,tab,''),...clearStaffingCandidateAssignment});};
+  const setActiveTab=(tab:StaffingTab)=>{setCreateRequest(null);setWorkspace({tab,...staffingViewSelection(activeTab,tab,workspace.staffingNeedScope),...(tab==='skills'?{}:staffingCandidateNeedDefaults),...clearStaffingCandidateAssignment});};
+  const requestCreate=(tab:"needs"|"assignments")=>{setCreateRequest(tab);setWorkspace({tab,...staffingViewSelection(activeTab,tab,''),...staffingCandidateNeedDefaults,...clearStaffingCandidateAssignment});};
 
   const rawOffset=Number(workspace.offset);
   const periodOffset=Number.isInteger(rawOffset)&&Math.abs(rawOffset)<=52?rawOffset:0;
@@ -1118,12 +1122,22 @@ export default function StaffingCapacityPage({
     );
   }, [data, filteredProjectIds]);
 
+  const candidateNeedRequest=activeTab==='skills'?readStaffingCandidateNeed(searchParams):{requested:false,scope:null};
+  const candidateNeedTenantReady=Boolean(capacityContextReady&&!tenant.loading&&!tenant.switching&&!tenant.error&&
+   tenant.active&&tenant.active.id===data?.organization.id&&(orgId===tenant.active.id||orgId===tenant.active.slug)&&tenant.allowedModules.includes('resources'));
+  const candidateNeed=candidateNeedRequest.requested&&candidateNeedTenantReady&&data
+   ?resolveStaffingCandidateNeed(candidateNeedRequest.scope,data.needs,data.projects,data.organization.id):null;
+  const candidateNeedReady=Boolean(candidateNeed&&selectedPeriod&&!selectedPeriod.error&&staffingCandidateNeedPeriodMatches(searchParams,candidateNeed)&&selectedPeriod.from===candidateNeed.start_date&&selectedPeriod.to===candidateNeed.end_date);
+  const candidateNeedBack=candidateNeed?staffingCandidateNeedBackHref(orgId,candidateNeed,new URLSearchParams(searchParams.toString())):null;
+  const candidateNeedBackAction=candidateNeedBack
+   ?<Link href={candidateNeedBack} prefetch={false} className={goldenSecondaryButtonClassName}>{english?'Back to the staffing need':'Revenir à la fiche du besoin'}</Link>
+   :null;
   const filteredSkillMatches = useMemo(() => {
     if (!data) {
       return [];
     }
 
-    return staffingCandidateMatches(data.skillMatches.filter((match) => {
+    const matches=staffingCandidateMatches(data.skillMatches.filter((match) => {
       const matchesProject =
         filteredProjectIds.has(match.project_id);
 
@@ -1133,7 +1147,8 @@ export default function StaffingCapacityPage({
 
       return matchesProject && matchesEmployee;
     }),data.needs,data.organization.id);
-  }, [data, filteredProjectIds, filters.employeeId]);
+    return candidateNeedRequest.requested?staffingCandidateNeedMatches(matches,candidateNeedReady?candidateNeed:null,data.organization.id):matches;
+  }, [data, filteredProjectIds, filters.employeeId,candidateNeedRequest.requested,candidateNeedReady,candidateNeed]);
 
   const candidateRequest=activeTab==='assignments'?readStaffingCandidateAssignment(searchParams):{requested:false,scope:null};
   const candidateAssignmentScope=data&&!isPlaceholderData&&resourceCapabilities.canRead
@@ -1504,7 +1519,14 @@ export default function StaffingCapacityPage({
 
       {activeTab === "projects" && <ProjectTable projects={filteredProjectOverview} resourcesByProjectId={resourcesByProjectId}/>}
 
-      {activeTab === "skills" && (
+      {activeTab==='skills'&&candidateNeedRequest.requested&&(!candidateNeedReady
+       ?<P6EmptyState title={isFetching||tenant.loading||tenant.switching?(english?'Checking the staffing need…':'Vérification du besoin…'):(english?'Staffing need scope unavailable':'Périmètre du besoin indisponible')}
+         description={english?'The current organization, project, need and need dates must match before candidates can be shown.':'Le tenant actif, le projet, le besoin et les dates du besoin doivent correspondre pour afficher les candidats.'}
+         action={<div className="flex flex-wrap gap-2">{candidateNeedBackAction}<P6Button onClick={()=>setWorkspace(staffingCandidateNeedDefaults)}>{english?'Clear the need filter':'Retirer le filtre du besoin'}</P6Button></div>}/>
+       :<P6CoverageNotice title={english?'Candidates for this staffing need':'Candidats de ce besoin'} action={candidateNeedBackAction}>
+         <p>{candidateNeed?.id?data.needs.find(need=>need.id===candidateNeed.id)?.title:null} · {formatP6Date(candidateNeed?.start_date,{locale:english?'en':'fr'})} → {formatP6Date(candidateNeed?.end_date,{locale:english?'en':'fr'})}</p>
+        </P6CoverageNotice>)}
+      {activeTab === "skills" && (!candidateNeedRequest.requested||candidateNeedReady) && (
 <div className="space-y-5"><ResourceStaffingCandidates matches={filteredSkillMatches} orgId={orgId} organizationId={data.organization.id} contextReady={capacityContextReady} people={data.employeeOverview.map(employee=>({...data.resourcePeople.find(row=>row.id===employee.employee_id),id:employee.employee_id,is_active:employee.is_active,employment_status:employee.employment_status}))} sources={data.capacitySources} assignments={data.assignments} actual={data.timeEntries}/><SkillMatchPanel matches={filteredSkillMatches} currency={data.settings?.default_currency??null}/></div>
       )}
 

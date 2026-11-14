@@ -16,10 +16,10 @@ import type {ResourceSources,ResourceAssignment,ResourceTimeEntry} from '@/lib/p
 type Match=CandidateSkillMatch&{staffing_need_title:string;employee_id:string;full_name:string;qualification:ReturnType<typeof staffingCandidateScope>};
 
 const candidatesCopy={
- fr:{title:'Candidats Staffing',resource:'Ressource',need:'Besoin',from:'Début',to:'Fin',demand:'Besoin (h)',capacity:'Capacité nette (h)',assigned:'Affecté (h)',available:'Mobilisable (h)',skills:'Compétences validées',diagnostic:'Compatibilité',unknown:'Non renseigné',needLink:'Ouvrir le besoin',prepareAssignment:'Préparer une affectation',assignments:'Consulter les affectations du besoin',
+ fr:{title:'Candidats Staffing',resource:'Ressource',need:'Besoin',from:'Début',to:'Fin',demand:'Besoin (h)',capacity:'Capacité nette (h)',assigned:'Affecté (h)',available:'Mobilisable (h)',skills:'Compétences validées',diagnostic:'Compatibilité',unknown:'Non renseigné',needLink:'Ouvrir le besoin',noCandidate:'Aucun candidat accessible dans ce périmètre.',prepareAssignment:'Préparer une affectation',assignments:'Consulter les affectations du besoin',
   legend:'La disponibilité est calculée sur la période du besoin, tous projets confondus. Comparez ensuite le rythme par jour. Seules les compétences validées encore valides à la fin du besoin couvrent une exigence.',
   demandUnknown:'Volume du besoin non vérifiable',capacityUnknown:'Disponibilité non calculable',notEligible:'Ressource non mobilisable',capacityGap:'Volume disponible inférieur au besoin',capacityCovered:'Volume disponible suffisant',noRequirements:'Aucune exigence de compétence renseignée',skillUnknown:'Couverture des compétences non vérifiable',skillGap:'Compétences validées insuffisantes',skillCovered:'Compétences validées suffisantes'},
- en:{title:'Staffing candidates',resource:'Resource',need:'Staffing need',from:'Start',to:'End',demand:'Demand (h)',capacity:'Net capacity (h)',assigned:'Assigned (h)',available:'Available (h)',skills:'Validated skills',diagnostic:'Fit',unknown:'Not provided',needLink:'Open staffing need',prepareAssignment:'Prepare assignment',assignments:'View assignments for this need',
+ en:{title:'Staffing candidates',resource:'Resource',need:'Staffing need',from:'Start',to:'End',demand:'Demand (h)',capacity:'Net capacity (h)',assigned:'Assigned (h)',available:'Available (h)',skills:'Validated skills',diagnostic:'Fit',unknown:'Not provided',needLink:'Open staffing need',noCandidate:'No candidate is accessible in this scope.',prepareAssignment:'Prepare assignment',assignments:'View assignments for this need',
   legend:'Availability is measured over the need period across all projects. Review the daily workload separately. Only validated skills that remain valid through the end of the need count towards its requirements.',
   demandUnknown:'Demand hours could not be verified',capacityUnknown:'Availability could not be calculated',notEligible:'Resource is not eligible for staffing',capacityGap:'Available hours are below demand',capacityCovered:'Available hours meet demand',noRequirements:'No skill requirements recorded',skillUnknown:'Skill coverage could not be verified',skillGap:'Validated skills fall short of requirements',skillCovered:'Validated skills meet requirements'},
 } as const;
@@ -65,7 +65,7 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
   </div>;
  };
  return <P6DataTable label={copy.title} rows={rows} contextKey="staffing-candidates" canCopy={cap.canExport} canExport={cap.canExport}
-  legend={copy.legend} actions={activity} columns={[
+  legend={copy.legend} emptyTitle={copy.noCandidate} actions={activity} columns={[
    {key:'resource',label:copy.resource,value:r=>r.full_name,filter:{kind:'text'}},
    {key:'need',label:copy.need,value:r=>r.staffing_need_title,filter:{kind:'text'}},
    {key:'from',label:copy.from,value:r=>r.start_date,render:r=>date(r.start_date),secondary:true},

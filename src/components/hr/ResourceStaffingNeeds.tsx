@@ -21,6 +21,7 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {staffingNeedHref,staffingRecordId,staffingRecordUnavailable} from '@/lib/hr/staffingRecordNavigation';
+import {staffingNeedCandidatesHref} from '@/lib/hr/resourceStaffingCandidates';
 import {staffingNeedCopy} from '@/lib/hr/staffingNeedCopy';
 import {staffingNeedAttemptMatches,staffingNeedReceiptLocation,type StaffingNeedAttempt} from '@/lib/hr/staffingNeedReceipt';
 import {staffingNeedsSkillScope,staffingSkillCatalogueHref,staffingSkillProjectContext,staffingNeedSkillCatalogueHref,staffingSkillSourceDefaults} from '@/lib/hr/staffingSkillNavigation';
@@ -80,6 +81,9 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
   :undefined;
  const canReadReceipt=cap.canRead&&!tenantLoading&&!tenantSwitching&&!tenantError&&active?.id===organizationId&&
   (orgId===active.id||orgId===active.slug)&&allowedModules.includes('resources');
+ const candidateHref=canReadReceipt&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&activeNeed&&
+  data?.projects.filter(project=>project.id===activeNeed.project_id).length===1
+  ?staffingNeedCandidatesHref(orgId,activeNeed,new URLSearchParams(search.toString())):null;
  const receiptContext=useRef({canRead:canReadReceipt,organizationId});
  useEffect(()=>{
   receiptContext.current={canRead:canReadReceipt,organizationId};
@@ -155,13 +159,13 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
    {key:'requirements',label:copy.requirements,value:r=>data?.links.filter(l=>l.staffing_need_id===r.id).map(l=>`${data.skills.find(s=>s.id===l.canonical_skill_id)?.name??copy.historical} · ${copy.level} ${l.required_level}`).join(' ; ')||(data?.canonicalRequirementsAvailable===false?copy.canonicalUnavailable:copy.emptyRequirements),secondary:true},
   ]} actions={r=><P6ActionMenu label={r.title} onView={()=>{setSelected(undefined);setReadOnly(true);updateWorkspace({staffingNeedId:r.id});}} onEdit={canWrite?()=>{setReadOnly(false);setSelected(r);updateWorkspace({staffingNeedId:r.id});}:undefined}/>}/>}
   {activeSelection===null&&!canWrite&&<p role="status">{createDisabledReason}</p>}
-  {activeSelection!==undefined&&data&&(activeSelection!==null||canWrite)&&<NeedForm key={activeSelection?activeSelection.id+':'+activeSelection.updated_at+':'+(readOnly?'view':'edit'):'new'} organizationId={organizationId} initialProjectId={projectId} row={activeSelection} assignmentsHref={assignmentsHref} skillSourceHref={skillSourceHref} data={data} readOnly={readOnly||Boolean(requestedNeedId&&selected===undefined)||!canWrite} canReadReceipt={canReadReceipt} onClose={closeSelection} onSaved={async attempt=>{
+  {activeSelection!==undefined&&data&&(activeSelection!==null||canWrite)&&<NeedForm key={activeSelection?activeSelection.id+':'+activeSelection.updated_at+':'+(readOnly?'view':'edit'):'new'} organizationId={organizationId} initialProjectId={projectId} row={activeSelection} assignmentsHref={assignmentsHref} candidateHref={candidateHref} skillSourceHref={skillSourceHref} data={data} readOnly={readOnly||Boolean(requestedNeedId&&selected===undefined)||!canWrite} canReadReceipt={canReadReceipt} onClose={closeSelection} onSaved={async attempt=>{
     await reopenSavedNeed(attempt);
     onChanged();
   }}/>}
  </section>;
 }
-function NeedForm({organizationId,initialProjectId,row,assignmentsHref,skillSourceHref,data,readOnly,canReadReceipt,onClose,onSaved}:{organizationId:string;initialProjectId?:string;row:Need|null;assignmentsHref:string|null;skillSourceHref?:(skillId:string)=>string|null;data:{links:NeedSkill[];projects:Project[];functions:Reference[];skills:SkillReference[]};readOnly:boolean;canReadReceipt:boolean;onClose:()=>void;onSaved:(attempt:StaffingNeedAttempt)=>Promise<void>}){
+function NeedForm({organizationId,initialProjectId,row,assignmentsHref,candidateHref,skillSourceHref,data,readOnly,canReadReceipt,onClose,onSaved}:{organizationId:string;initialProjectId?:string;row:Need|null;assignmentsHref:string|null;candidateHref:string|null;skillSourceHref?:(skillId:string)=>string|null;data:{links:NeedSkill[];projects:Project[];functions:Reference[];skills:SkillReference[]};readOnly:boolean;canReadReceipt:boolean;onClose:()=>void;onSaved:(attempt:StaffingNeedAttempt)=>Promise<void>}){
  const cap=useResourceCapabilities(),[id]=useState(()=>row?.id??crypto.randomUUID());
  const pending=useRef(false);
  const [unconfirmed,setUnconfirmed]=useState<StaffingNeedAttempt|null>(null);
@@ -270,7 +274,7 @@ function NeedForm({organizationId,initialProjectId,row,assignmentsHref,skillSour
   onClose={onClose} onSubmit={save} dirty={dirty||!!unconfirmed} busy={saving} valid={dirty&&!validationIssue&&!unconfirmed&&!committed}
   readOnly={readOnly} submitLabel={copy.save}
   disabledReason={unconfirmed?copy.uncertain:validationIssue??copy.unchanged}
-  afterForm={<>{readOnly&&assignmentsHref&&<Link href={assignmentsHref} className={goldenSecondaryButtonClassName}>{copy.openAssignments}</Link>}{readOnly&&skillsSection}{history}</>}
+  afterForm={<>{readOnly&&candidateHref&&<Link href={candidateHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.openCandidates}</Link>}{readOnly&&assignmentsHref&&<Link href={assignmentsHref} className={goldenSecondaryButtonClassName}>{copy.openAssignments}</Link>}{readOnly&&skillsSection}{history}</>}
  >
   <div className="grid gap-4 sm:grid-cols-2">
   {field('title',copy.name)}

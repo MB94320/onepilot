@@ -1,7 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {readStaffingCandidateAssignment,resolveStaffingCandidateAssignment,staffingCandidateAssignmentHref,staffingCandidateAssignmentMatchesRegistry,staffingCandidateAssignmentReturnHref,staffingCandidateDecision,staffingCandidateMatches,staffingCandidateNeedHref,staffingCandidateScope,type CandidateSkillMatch} from '../../src/lib/hr/resourceStaffingCandidates.ts';
+import {readStaffingCandidateAssignment,readStaffingCandidateNeed,resolveStaffingCandidateNeed,staffingNeedCandidatesHref,staffingCandidateNeedMatches,staffingCandidateNeedBackHref,staffingCandidateNeedPeriodMatches,resolveStaffingCandidateAssignment,staffingCandidateAssignmentHref,staffingCandidateAssignmentMatchesRegistry,staffingCandidateAssignmentReturnHref,staffingCandidateDecision,staffingCandidateMatches,staffingCandidateNeedHref,staffingCandidateScope,type CandidateSkillMatch} from '../../src/lib/hr/resourceStaffingCandidates.ts';
+
+import {staffingSkillNeedsHref} from '../../src/lib/hr/staffingSkillNavigation.ts';
+import {staffingNeedHref} from '../../src/lib/hr/staffingRecordNavigation.ts';
 
 const organization='10000000-0000-4000-8000-000000000001';
 const project='20000000-0000-4000-8000-000000000001';
@@ -69,6 +72,73 @@ test('only the canonical same-tenant need with current dates and project can ope
  assert.match(component,/tenant\.allowedModules\.includes\('resources'\)/);
  assert.match(component,/resourceWorkforceForNeed\(person,match\.start_date,match\.end_date,sources,assignments,actual\)/);
  assert.match(component,/canCopy=\{cap\.canExport\} canExport=\{cap\.canExport\}/);
+});
+
+test('skill requirement follows the exact need through a bounded candidate register, assignment and back',()=>{
+ const otherNeed={...need,id:'30000000-0000-4000-8000-000000000002'};
+ const otherProject='20000000-0000-4000-8000-000000000002';
+ const skilled='50000000-0000-4000-8000-000000000001';
+ const origin=new URL(staffingSkillNeedsHref('asteria',skilled,{view:'matrix',projectId:project},{view:'matrix',search:new URLSearchParams({matrix_project:project,matrix_page:'2'})})!,'https://p6one.test');
+ const detail=new URL(staffingNeedHref('asteria',need,'needs',origin.searchParams)!,'https://p6one.test');
+ detail.searchParams.set('charge_status','closed');
+ const href=staffingNeedCandidatesHref('asteria',need,detail.searchParams);
+ assert.ok(href);
+ const opened=new URL(href,'https://p6one.test');
+ const params=new URLSearchParams(opened.search);
+ const selection=readStaffingCandidateNeed(params);
+ assert.equal(opened.pathname,'/asteria/rh/charge');
+ assert.equal(params.get('charge_view'),'skills');
+ assert.equal(params.get('charge_status'),null);
+ assert.equal(params.get('charge_period'),'custom');
+ assert.equal(params.get('charge_from'),dates.start_date);
+ assert.equal(params.get('charge_to'),dates.end_date);
+ assert.deepEqual(selection,{requested:true,scope:{needId:id,projectId:project}});
+ assert.equal(staffingCandidateNeedPeriodMatches(params,need),true);
+ const changedWindow=new URLSearchParams(params);
+ changedWindow.append('charge_from',dates.start_date);
+ assert.equal(staffingCandidateNeedPeriodMatches(changedWindow,need),false);
+ changedWindow.set('charge_from','2026-11-08');
+ assert.equal(staffingCandidateNeedPeriodMatches(changedWindow,need),false);
+ const projects=[{id:project,organization_id:organization},{id:otherProject,organization_id:'foreign'}];
+ assert.deepEqual(resolveStaffingCandidateNeed(selection.scope,[need,otherNeed],projects,organization),need);
+ assert.equal(resolveStaffingCandidateNeed(selection.scope,[need],projects,'foreign'),null);
+ assert.equal(resolveStaffingCandidateNeed(selection.scope,[{...need,project_id:otherProject}],projects,organization),null);
+ assert.equal(resolveStaffingCandidateNeed(selection.scope,[need,need],projects,organization),null);
+ assert.equal(resolveStaffingCandidateNeed(selection.scope,[need],[...projects,projects[0]],organization),null);
+ const closed={...need,staffing_status:'closed'};
+ assert.deepEqual(resolveStaffingCandidateNeed(selection.scope,[closed],projects,organization),closed);
+ assert.equal(staffingCandidateNeedPeriodMatches(params,closed),false);
+ assert.ok(staffingCandidateNeedBackHref('asteria',closed,params));
+ assert.equal(staffingNeedCandidatesHref('asteria',closed,detail.searchParams),null);
+ for(const key of ['staffingCandidateNeedId','projectId']){
+  const ambiguous=new URLSearchParams(params);
+  ambiguous.append(key,params.get(key)!);
+  assert.deepEqual(readStaffingCandidateNeed(ambiguous),{requested:true,scope:null});
+ }
+ const matches=staffingCandidateMatches([match,{...match,staffing_need_id:otherNeed.id}],[need,otherNeed],organization);
+ const scoped=staffingCandidateNeedMatches(matches,need,organization);
+ assert.deepEqual(scoped.map(row=>row.staffing_need_id),[id]);
+ assert.equal(staffingCandidateNeedMatches(matches,null,organization).length,0);
+ assert.equal(staffingCandidateNeedMatches(matches,need,'foreign').length,0);
+ assert.equal(staffingCandidateAssignmentHref('asteria',matches[1],params,matches),null);
+ const assignment=new URL(staffingCandidateAssignmentHref('asteria',scoped[0],params,scoped)!,'https://p6one.test');
+ assert.equal(assignment.searchParams.get('staffingCandidateNeedId'),id);
+ const reopened=new URL(staffingCandidateAssignmentReturnHref('asteria',assignment.searchParams)!,'https://p6one.test');
+ assert.deepEqual(readStaffingCandidateNeed(reopened.searchParams),selection);
+ const back=new URL(staffingCandidateNeedBackHref('asteria',need,reopened.searchParams)!,'https://p6one.test');
+ assert.equal(back.searchParams.get('charge_view'),'needs');
+ assert.equal(back.searchParams.get('staffingNeedId'),id);
+ assert.equal(back.searchParams.has('staffingCandidateNeedId'),false);
+ assert.equal(back.searchParams.get('staffingSkillId'),skilled);
+ assert.equal(back.searchParams.get('staffingSkillReturn'),origin.searchParams.get('staffingSkillReturn'));
+ const page=readFileSync('src/app/[orgId]/(protected)/rh/charge/page.tsx','utf8');
+ const component=readFileSync('src/components/hr/ResourceStaffingNeeds.tsx','utf8');
+ assert.match(component,/candidateHref=canReadReceipt&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&activeNeed/);
+ assert.match(component,/readOnly&&candidateHref&&<Link/);
+ assert.match(page,/tenant\.active\.id===data\?\.organization\.id/);
+ assert.match(page,/selectedPeriod.from===candidateNeed.start_date&&selectedPeriod.to===candidateNeed.end_date/);
+ assert.match(page,/candidateNeedRequest.requested\?staffingCandidateNeedMatches\(matches,candidateNeedReady\?candidateNeed:null,data.organization.id\):matches/);
+ assert.match(page,/!candidateNeedRequest.requested\|\|candidateNeedReady/);
 });
 
 test('candidate preparation survives F5 with the same person, need, project and current period',()=>{

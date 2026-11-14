@@ -2,7 +2,7 @@ import {isEligibleEmployee} from '../projects/resourceWorkloadEngine.ts';
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import {resourceAnalysisPeriod} from './resourceAnalysisPeriod.ts';
 import {staffingAssignmentPeriodIssue} from './resourceStaffing.ts';
-import {staffingNeedHref,staffingRecordId} from './staffingRecordNavigation.ts';
+import {staffingNeedHref,staffingRecordId,visibleStaffingNeed} from './staffingRecordNavigation.ts';
 
 export type CandidateNeed = {id:string;project_id:string;start_date:string;end_date:string;requested_hours:unknown;staffing_status:string};
 export type CandidateSkillMatch = {
@@ -65,6 +65,64 @@ export function staffingCandidateDecision(
  return {...basis,capacity} as const;
 }
 
+export const staffingCandidateNeedDefaults={staffingCandidateNeedId:''};
+type CandidateNeedSearch=Pick<URLSearchParams,'getAll'|'has'>;
+
+export function staffingNeedCandidatesHref(orgId:string,need:CandidateNeed,search:URLSearchParams){
+ if(!orgId||!['open','partially_staffed'].includes(need.staffing_status)||
+  resourceAnalysisPeriod({mode:'custom',today:need.start_date,offset:0,scale:'week',from:need.start_date,to:need.end_date}).error)return null;
+ const path=staffingNeedHref(orgId,need,'needs',search);
+ if(!path)return null;
+ const [pathname,params]=path.split('?');
+ const query=new URLSearchParams(params);
+ query.set('charge_view','skills');
+ query.set('staffingCandidateNeedId',query.get('staffingNeedId')!);
+ query.set('charge_period','custom');
+ query.set('charge_from',need.start_date);
+ query.set('charge_to',need.end_date);
+ query.set('charge_offset','0');
+ query.set('charge_scale','week');
+ for(const key of ['staffingNeedId','charge_client','charge_status','charge_search',...Object.keys(clearStaffingCandidateAssignment)])query.delete(key);
+ return `${pathname}?${query}`;
+}
+
+export function readStaffingCandidateNeed(search:CandidateNeedSearch){
+ const requested=search.has('staffingCandidateNeedId');
+ const ids=search.getAll('staffingCandidateNeedId'),projects=search.getAll('projectId');
+ const needId=ids.length===1?staffingRecordId(ids[0]):null;
+ const projectId=projects.length===1?staffingRecordId(projects[0]):null;
+ return {requested,scope:needId&&projectId?{needId,projectId}:null};
+}
+
+export function staffingCandidateNeedPeriodMatches(search:CandidateNeedSearch,need:CandidateNeed|null){
+ if(!need||!['open','partially_staffed'].includes(need.staffing_status))return false;
+ return ([['charge_period','custom'],['charge_from',need.start_date],['charge_to',need.end_date],['charge_offset','0']] as const)
+  .every(([key,expected])=>{const values=search.getAll(key);return values.length===1&&values[0]===expected;});
+}
+
+export function resolveStaffingCandidateNeed(
+ scope:ReturnType<typeof readStaffingCandidateNeed>['scope'],needs:readonly CandidateNeed[],
+ projects:readonly {id:string;organization_id:string}[],organizationId:string,
+){
+ if(!scope||!organizationId)return null;
+ const activeProjects=projects.filter(row=>staffingRecordId(row.id)===scope.projectId);
+ if(activeProjects.length!==1||activeProjects[0].organization_id!==organizationId)return null;
+ return visibleStaffingNeed(needs,scope.needId,scope.projectId)??null;
+}
+
+export function staffingCandidateNeedMatches<T extends CandidateAssignmentMatch>(matches:readonly T[],need:CandidateNeed|null,organizationId:string){
+ if(!need)return [];
+ return matches.filter(row=>row.organization_id===organizationId&&row.qualification.scope?.id===need.id&&row.qualification.scope.project_id===need.project_id);
+}
+
+export function staffingCandidateNeedBackHref(orgId:string,need:CandidateNeed,search:URLSearchParams){
+ const {scope}=readStaffingCandidateNeed(search);
+ if(!orgId||!scope||scope.needId!==staffingRecordId(need.id)||scope.projectId!==staffingRecordId(need.project_id))return null;
+ const query=new URLSearchParams(search);
+ for(const key of ['staffingCandidateNeedId',...Object.keys(clearStaffingCandidateAssignment)])query.delete(key);
+ return staffingNeedHref(orgId,need,'needs',query);
+}
+
 export type CandidateAssignmentScope = {employeeId:string;needId:string;projectId:string;from:string;to:string};
 export const clearStaffingCandidateAssignment={staffingCandidateId:'',staffingCandidateFrom:'',staffingCandidateTo:''};
 type CandidateAssignmentMatch=CandidateSkillMatch&{employee_id:string;qualification:ReturnType<typeof staffingCandidateScope>};
@@ -76,7 +134,8 @@ export function readStaffingCandidateAssignment(search:Pick<URLSearchParams,'get
  const employeeId=staffingRecordId(single('staffingCandidateId'));
  const needId=staffingRecordId(single('staffingNeedScope')),projectId=staffingRecordId(single('projectId'));
  const from=single('staffingCandidateFrom'),to=single('staffingCandidateTo');
- const scope:CandidateAssignmentScope|null=employeeId&&needId&&projectId&&staffingRecordId(single('charge_resource'))===employeeId
+ const candidateNeed=readStaffingCandidateNeed(search);
+ const scope:CandidateAssignmentScope|null=employeeId&&needId&&projectId&&(!candidateNeed.requested||candidateNeed.scope?.needId===needId&&candidateNeed.scope.projectId===projectId)&&staffingRecordId(single('charge_resource'))===employeeId
   &&single('charge_view')==='assignments'&&!search.has('staffingAssignmentId')&&single('charge_period')==='custom'
   &&single('charge_from')===from&&single('charge_to')===to&&single('charge_offset')==='0'
   &&!resourceAnalysisPeriod({mode:'custom',today:from,offset:0,scale:'week',from,to}).error
@@ -138,7 +197,13 @@ export function staffingCandidateAssignmentHref(orgId:string,row:CandidateAssign
 export function staffingCandidateNeedHref(orgId:string,need:CandidateNeed,view:'needs'|'assignments',search:URLSearchParams){
  if(!orgId)return null;
  const scope=new URLSearchParams(search);
- for(const key of ['staffingSkillId','staffingSkillView','staffingSkillProject','staffingSkillResource','staffingSkillReturn',
-  ...Object.keys(clearStaffingCandidateAssignment)])scope.delete(key);
+ const context=readStaffingCandidateNeed(search);
+ const exact=context.scope?.needId===staffingRecordId(need.id)&&context.scope?.projectId===staffingRecordId(need.project_id);
+ if(context.requested&&!exact)return null;
+ if(exact&&view==='needs')return staffingCandidateNeedBackHref(orgId,need,scope);
+ if(!exact){
+  for(const key of ['staffingSkillId','staffingSkillView','staffingSkillProject','staffingSkillResource','staffingSkillReturn'])scope.delete(key);
+ }
+ for(const key of Object.keys(clearStaffingCandidateAssignment))scope.delete(key);
  return staffingNeedHref(orgId,need,view,scope);
 }
