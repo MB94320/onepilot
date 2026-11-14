@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {staffingAssignmentCapacityHref,staffingAssignmentTimeHref,staffingCapacityReturnHref,staffingNeedCapacityReturnHref,staffingNeedHref,staffingRecordId,staffingRecordUnavailable,staffingScopeSelection,staffingTimeContext,staffingViewSelection,visibleStaffingNeed} from '../../src/lib/hr/staffingRecordNavigation.ts';
 import {staffingAssignmentCopy} from '../../src/lib/hr/staffingAssignmentCopy.ts';
+import {readResourceColumns} from '../../src/lib/hr/resourceSourceCompatibility.ts';
 
 const id='7414c12d-a00e-4450-821f-7f09455b868e';
 const projectId='02d20988-fdcc-457a-9b75-7a564d143ce9';
@@ -54,6 +55,10 @@ test('project capacity returns to the exact visible need assignments without wid
  assert.deepEqual(Object.fromEntries(back.searchParams),Object.fromEntries(search));
  assert.equal(staffingNeedCapacityReturnHref('nexa',[],capacity.searchParams),null);
  assert.equal(staffingNeedCapacityReturnHref('nexa',[{...need,project_id:id}],capacity.searchParams),null);
+ assert.equal(staffingNeedCapacityReturnHref('nexa',[need,{...need,project_id:id}],capacity.searchParams),null);
+ const ambiguousView=new URLSearchParams(capacity.searchParams);
+ ambiguousView.append('charge_view','employees');
+ assert.equal(staffingNeedCapacityReturnHref('nexa',[need],ambiguousView),null);
  capacity.searchParams.append('capacityNeedId',id);
  assert.equal(staffingNeedCapacityReturnHref('nexa',[need],capacity.searchParams),null);
  const page=read('src/app/[orgId]/(protected)/rh/charge/page.tsx');
@@ -102,6 +107,55 @@ test('assignment detail links to the exact resource and assignment dates and res
  assert.equal(staffingCapacityReturnHref('nexa',assignment,capacity.searchParams),null);
  assert.equal(staffingAssignmentCapacityHref('nexa',{...assignment,end_date:'2026-11-31'},original),null);
  assert.equal(staffingAssignmentCapacityHref('nexa',{...assignment,end_date:'2030-11-01'},original),null);
+});
+
+test('need → assignment → capacity → assignment restores the source need after validating the canonical relationship',()=>{
+ const employee='7105d9c8-e226-49ec-93c4-2e75625d7512';
+ const assignment={id:'9316ab8a-1b40-44c0-9082-a58efb6b2f57',project_id:projectId,employee_id:employee,staffing_need_id:id,start_date:'2026-11-03',end_date:'2026-12-01'};
+ const original=new URLSearchParams({staffingNeedScope:id,projectId,charge_view:'assignments'});
+ const capacity=new URL(staffingAssignmentCapacityHref('nexa',assignment,original)!,'http://localhost');
+ assert.equal(capacity.searchParams.get('capacityNeedId'),id);
+ assert.equal(capacity.searchParams.has('staffingNeedScope'),false);
+ const backHref=staffingCapacityReturnHref('nexa',assignment,capacity.searchParams,[need]);
+ assert.ok(backHref);
+ const back=new URL(backHref,'http://localhost');
+ assert.equal(back.pathname,'/nexa/rh/charge');
+ assert.equal(back.searchParams.get('staffingNeedScope'),id);
+ assert.equal(back.searchParams.get('staffingAssignmentId'),assignment.id);
+ assert.equal(back.searchParams.get('charge_resource'),employee);
+ assert.equal(back.searchParams.get('projectId'),projectId);
+ assert.equal(back.searchParams.get('charge_from'),assignment.start_date);
+ assert.equal(back.searchParams.get('charge_to'),assignment.end_date);
+ assert.equal(back.searchParams.has('capacityNeedId'),false);
+ assert.equal(staffingCapacityReturnHref('nexa',assignment,capacity.searchParams,[]),null);
+ assert.equal(staffingCapacityReturnHref('nexa',assignment,capacity.searchParams,[need,{...need}]),null);
+ assert.equal(staffingCapacityReturnHref('nexa',assignment,capacity.searchParams,[{...need,project_id:employee}]),null);
+ assert.equal(staffingCapacityReturnHref('nexa',{...assignment,staffing_need_id:undefined},capacity.searchParams,[need]),null);
+ for(const [key,value] of [['projectId',projectId],['capacityNeedId',id],['charge_resource',employee],['charge_to',assignment.end_date],['charge_offset','1']]){
+  const ambiguous=new URLSearchParams(capacity.searchParams);
+  ambiguous.append(key,value);
+  assert.equal(staffingCapacityReturnHref('nexa',assignment,ambiguous,[need]),null);
+ }
+ const mismatched=new URL(staffingAssignmentCapacityHref('nexa',{...assignment,staffing_need_id:employee},original)!,'http://localhost');
+ assert.equal(mismatched.searchParams.has('capacityNeedId'),false);
+});
+
+test('capacity still reads legacy assignment projections but never fabricates a linked need',async()=>{
+ const loader=read('src/lib/hr/resourceStaffingData.ts');
+ const page=read('src/app/[orgId]/(protected)/rh/charge/page.tsx');
+ assert.match(loader,/readAssignments=.+supabase\.from\("project_staffing_assignments"\)\.select\(columns\)\.eq\("organization_id",organization.id\)/);
+ assert.match(loader,/readAssignments\(\x60\$\{assignmentColumns\}, staffing_need_id\x60\),[\s\S]*readAssignments\(assignmentColumns\),\s*'staffing_need_id'/);
+ assert.match(page,/capacityContextReady=Boolean\(data&&!error&&!isFetching&&!isPlaceholderData&&resourceCapabilities\.canRead\)/);
+ assert.match(page,/assignmentReturnHref=capacityContextReady&&capacityAssignment&&data&&periodOffset===0&&!selectedPeriod\?\.error/);
+ assert.match(page,/needReturnHref=capacityContextReady&&activeTab==='employees'&&workspace.capacityNeedId&&data/);
+ assert.match(page,/staffingCapacityReturnHref\(orgId,capacityAssignment,new URLSearchParams\(searchParams.toString\(\)\),data.needs\)/);
+ const legacy={data:[{id}],error:null};
+ let fallbackReads=0;
+ const fallback=async()=>{fallbackReads++;return legacy;};
+ assert.deepEqual(await readResourceColumns(async()=>({error:{code:'42703',message:'column staffing_need_id does not exist'}}),fallback,'staffing_need_id'),{result:legacy,historical:true});
+ const forbidden={error:{code:'42501',message:'access denied for staffing_need_id'}};
+ assert.deepEqual(await readResourceColumns(async()=>forbidden,fallback,'staffing_need_id'),{result:forbidden,historical:false});
+ assert.equal(fallbackReads,1);
 });
 
 test('assignment time link preserves its resource, canonical project and dated perimeter through the return',()=>{

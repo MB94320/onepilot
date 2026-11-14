@@ -131,6 +131,7 @@ export type StaffingAssignment = {
   id: string;
   project_id: string;
   employee_id: string;
+  staffing_need_id?: string | null;
   assignment_status: string;
   start_date: string;
   end_date: string;
@@ -240,6 +241,8 @@ export async function loadStaffingData(
 ): Promise<StaffingData> {
   if(period)resourcePeriodDates(period.from,period.to);
   const organization = await resolveOrganization(slugOrId);
+  const assignmentColumns="id, project_id, employee_id, assignment_status, start_date, end_date, allocation_percent, planned_hours, planned_hourly_cost, planned_daily_cost, planned_daily_rate, billable, margin_rate";
+  const readAssignments=<Columns extends string>(columns:Columns)=>supabase.from("project_staffing_assignments").select(columns).eq("organization_id",organization.id);
 
   let historicalTimeProjection = false;
   const [
@@ -249,7 +252,7 @@ export async function loadStaffingData(
     projectOverviewResult,
     employeeOverviewResult,
     contractsResult,
-    assignmentsResult,
+    {result:assignmentsResult},
     needsResult,
     timeEntriesResult,
     skillMatchesResult,
@@ -288,11 +291,11 @@ export async function loadStaffingData(
       .select("*")
       .eq("organization_id", organization.id),
 
-    supabase.from("project_staffing_assignments" as never)
-      .select(
-        "id, project_id, employee_id, assignment_status, start_date, end_date, allocation_percent, planned_hours, planned_hourly_cost, planned_daily_cost, planned_daily_rate, billable, margin_rate",
-      )
-      .eq("organization_id", organization.id),
+    readResourceColumns(
+      () => readAssignments(`${assignmentColumns}, staffing_need_id`),
+      () => readAssignments(assignmentColumns),
+      'staffing_need_id',
+    ),
 
     supabase.from("project_staffing_needs" as never)
       .select(

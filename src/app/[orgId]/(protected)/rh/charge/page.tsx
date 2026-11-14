@@ -955,18 +955,22 @@ export default function StaffingCapacityPage({
     data,
     isLoading,
     error,
+    isFetching,
+    isPlaceholderData,
     refetch:refetchStaffing,
   } = useQuery({
     queryKey: ["staffing-capacity", orgId,resourceFrom,resourceTo],
     queryFn: () => loadStaffingData(orgId,resourceFrom&&resourceTo?{from:resourceFrom,to:resourceTo}:undefined),
     enabled: Boolean(orgId),
   });
-  const capacityAssignmentId=activeTab==='employees'?staffingRecordId(workspace.capacityAssignmentId):null;
+  const capacityContextReady=Boolean(data&&!error&&!isFetching&&!isPlaceholderData&&resourceCapabilities.canRead);
+  const capacityAssignmentRequested=activeTab==='employees'&&searchParams.has('capacityAssignmentId');
+  const capacityAssignmentId=capacityAssignmentRequested?staffingRecordId(workspace.capacityAssignmentId):null;
   const capacityAssignment=capacityAssignmentId?data?.assignments.find(row=>staffingRecordId(row.id)===capacityAssignmentId):undefined;
-  const assignmentReturnHref=capacityAssignment&&periodOffset===0
-    ?staffingCapacityReturnHref(orgId,capacityAssignment,new URLSearchParams(searchParams.toString())):null;
+  const assignmentReturnHref=capacityContextReady&&capacityAssignment&&data&&periodOffset===0&&!selectedPeriod?.error
+    ?staffingCapacityReturnHref(orgId,capacityAssignment,new URLSearchParams(searchParams.toString()),data.needs):null;
   const assignedCapacityEmployeeId=assignmentReturnHref?capacityAssignment?.employee_id:undefined;
-  const needReturnHref=activeTab==='employees'&&workspace.capacityNeedId&&data&&!error
+  const needReturnHref=capacityContextReady&&activeTab==='employees'&&workspace.capacityNeedId&&data
     ?staffingNeedCapacityReturnHref(orgId,data.needs,new URLSearchParams(searchParams.toString())):null;
 
   const filteredProjects = useMemo(() => {
@@ -1488,7 +1492,7 @@ export default function StaffingCapacityPage({
       )}
 
       {activeTab === "employees" && (
-        <ResourceCapacityPanel rows={workforceRows} from={resourceFrom} to={resourceTo} organizationReference={data.organization.slug??data.organization.id} assignmentReturnHref={assignmentReturnHref} needReturnHref={needReturnHref}/>
+        <ResourceCapacityPanel rows={workforceRows} from={resourceFrom} to={resourceTo} organizationReference={data.organization.slug??data.organization.id} assignmentReturnHref={assignmentReturnHref} needReturnHref={needReturnHref} onClearUnavailableAssignment={capacityContextReady&&capacityAssignmentRequested&&!assignmentReturnHref?()=>setWorkspace({capacityAssignmentId:'',capacityNeedId:''}):undefined}/>
       )}
 
       {activeTab === "projects" && <ProjectTable projects={filteredProjectOverview} resourcesByProjectId={resourcesByProjectId}/>}

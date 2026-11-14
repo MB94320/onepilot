@@ -11,6 +11,8 @@ test('capacity register and alerts expose matching FR/EN copy',()=>{
  assert.equal(en.alerts.warning,'To arbitrate');
  assert.match(en.table.legend('2026-11-01','2026-11-30'),/assigned ≠ planned ≠ actual/);
  assert.match(en.alerts.legend('2026-11-01','2026-11-30'),/Missing actuals are neither zero/);
+ assert.equal(fr.assignment.unavailable,'Contexte de l’affectation indisponible');
+ assert.equal(en.assignment.clear,'Clear assignment context');
 });
 
 test('capacity formats and diagnostics localize presentation without inventing measures',()=>{
@@ -33,5 +35,6 @@ test('capacity consumers keep routes, scope keys, and permission boundaries',()=
   assert.match(source,/canExport=\{cap\.canExport\}/);
  }
  assert.match(panel,/\/rh\/ressources\?resource=/);
+ assert.match(panel,/onClearUnavailableAssignment&&<P6CoverageNotice[^>]+title=\{copy.assignment.unavailable\}/);
  assert.match(alerts,/charge\?charge_view=needs&projectId=/);
 });
