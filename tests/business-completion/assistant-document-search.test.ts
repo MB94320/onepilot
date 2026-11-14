@@ -87,7 +87,7 @@ test('the exact results page survives Pulse to GED, an edited library search and
  fiche.searchParams.append('ged_pulse_page','4');
  assert.equal(readDocumentPulseReturn('orion-freelance',fiche.searchParams,false),null);
  const page=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
- assert.match(page,/assistantDocumentPage\(documentSearch\.data\?\.rows\?\?\[\],workspace\.assistant_document_page,workspace\.assistant_search_document\)/);
+ assert.match(page,/assistantDocumentPage\(documentSearchSource\?\.rows\?\?\[\],workspace\.assistant_document_page,workspace\.assistant_search_document\)/);
  assert.match(page,/<P6Pagination count=\{documentResultCount\} page=\{documentPage\} pages=\{documentPages\}/);
 });
 
@@ -109,5 +109,5 @@ test('a reopened source follows its exact position after fresh results and canno
  const page=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
  assert.match(page,/entry\.id===searchSource\?\.id&&<span/);
  assert.match(page,/workspace\.assistant_search_document&&!searchSource&&<P6CoverageNotice/);
- assert.match(page,/documentSearch\.data&&!documentSearch\.isPlaceholderData/);
+ assert.match(page,/const documentSearchSource=canReadDocuments&&documentSearch\.isSuccess&&!documentSearch\.isFetching&&!documentSearch\.isPlaceholderData/);
 });

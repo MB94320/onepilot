@@ -9,7 +9,7 @@ import {documentPulseReviewSelection,documentReviewFromPulseHref} from "@/lib/bu
 import {assistantSelection} from "@/lib/business/assistantTopics";
 import {pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from "@/lib/business/assistantCommerceSource";
 import {pulseAuditRead,pulseAuditReadFailure,pulseAuditSource} from "@/lib/business/assistantAuditSource";
-import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseResourceReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
+import {ambiguousPulseParameters,pulseDocumentSourceState,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseRequestedDocumentRead,pulseResourceReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,assistantRequestedProject,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
@@ -74,6 +74,7 @@ const preparationCopy = {
   preparation:'Préparation de la demande',domain:'Domaine',chooseDomain:'Choisir un domaine',intent:'Question ou intention',chooseIntent:'Choisir une intention',
   contextSources:'Contexte et routes sources',organization:'Organisation',sourceCoverage:'Couverture des routes sources',complete:'Toutes attendues autorisées',partial:'Certaines autorisées',unavailable:'Aucune autorisée',coverageBasis:'Méthode de couverture',authorizationOnly:'Autorisations et contexte uniquement',
   invalidResource:'Le filtre ressource est invalide.',resourceForwarded:'Filtre ressource transmis aux pages RH. Chaque page vérifie l’accès à la ressource.',removeResource:'Retirer le filtre ressource',returnToResource:'Revenir à Ressource 360',
+  documentSourceTitle:'Source documentaire gouvernée',documentSourceLoading:'Vérification du contexte documentaire autorisé…',documentSourceUnavailable:'Le contexte documentaire courant est indisponible. Aucune source GED en cache n’est utilisée.',documentSourceForbidden:'Le module GED n’est pas autorisé dans ce périmètre.',
   absencePeriod:'Période de consultation des absences',from:'Du',to:'Au',invalidAbsencePeriod:'Corrigez les dates pour ouvrir les absences de cette période.',
   documentQuery:'Document recherché',documentQueryPlaceholder:'Référence, titre ou propriétaire',invalidDocumentQuery:'La recherche documentaire doit contenir au plus 120 caractères sans caractère de contrôle.',
   searchCatalogue:'Rechercher dans le catalogue',searchDescription:'Lecture directe des métadonnées autorisées : référence, titre, propriétaire et statut.',searchingCatalogue:'Recherche dans le catalogue…',searchEmpty:'Aucune fiche accessible ne correspond à cette recherche.',searchResults:'Résultats documentaires',searchCount:(count:number)=>`${count} fiche(s) accessible(s) trouvée(s).`,documentOwner:'Propriétaire',unassigned:'Non renseigné',searchUnavailable:'La recherche dans le catalogue est indisponible.',
@@ -107,6 +108,7 @@ const preparationCopy = {
   preparation:'Request preparation',domain:'Domain',chooseDomain:'Choose a domain',intent:'Question or intent',chooseIntent:'Choose an intent',
   contextSources:'Context and source routes',organization:'Organization',sourceCoverage:'Source route coverage',complete:'All expected routes authorized',partial:'Some routes authorized',unavailable:'No route authorized',coverageBasis:'Coverage method',authorizationOnly:'Authorization and context only',
   invalidResource:'The resource filter is invalid.',resourceForwarded:'The resource filter is passed to HR pages. Each page verifies access to the resource.',removeResource:'Remove resource filter',returnToResource:'Return to Resource 360',
+  documentSourceTitle:'Governed document source',documentSourceLoading:'Checking the authorized document context…',documentSourceUnavailable:'The current document context is unavailable. No cached GED source is used.',documentSourceForbidden:'The GED module is not authorized in this scope.',
   absencePeriod:'Leave review period',from:'From',to:'To',invalidAbsencePeriod:'Correct the dates to open leave records for this period.',
   documentQuery:'Document search',documentQueryPlaceholder:'Reference, title or owner',invalidDocumentQuery:'Document search must contain no more than 120 characters and no control character.',
   searchCatalogue:'Search catalogue',searchDescription:'Direct read of authorized metadata: reference, title, owner and status.',searchingCatalogue:'Searching catalogue…',searchEmpty:'No accessible record matches this search.',searchResults:'Document results',searchCount:(count:number)=>`${count} accessible record(s) found.`,documentOwner:'Owner',unassigned:'Not provided',searchUnavailable:'Catalogue search is unavailable.',
@@ -220,12 +222,15 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const language=useP6SelectorLanguage();
   const copy=preparationCopy[language==='EN'?'EN':'FR'];
   const locale=language==='EN'?'en':'fr';
-  const {allowedModules,active,canAdmin}=useP6Tenant();
+  const {allowedModules,active,canAdmin,loading:tenantLoading,error:tenantError,switching:tenantSwitching}=useP6Tenant();
   const tenant=active&&(active.slug===orgId||active.id===orgId)?active:null;
   const ambiguousContext=ambiguousPulseParameters(useSearchParams()).length>0;
-  const canReadDocuments=!ambiguousContext&&Boolean(tenant)&&allowedModules.includes("documents");
+  const documentSourceState=pulseDocumentSourceState({ambiguous:ambiguousContext,tenantMatches:Boolean(tenant),loading:tenantLoading,
+    switching:tenantSwitching,error:tenantError,documentsAllowed:allowedModules.includes("documents")});
+  const canReadDocuments=documentSourceState==='ready';
   const modules=canReadDocuments?[...allowedModules,...(canAdmin?["admin"]:[])]:[];
   const [workspace,updateWorkspace]=useWorkspaceQuery(pulseWorkspaceDefaults);
+  const requestedDocumentRead=pulseRequestedDocumentRead(workspace.assistant_domain,workspace.assistant_intent);
   const {domains,domain,intent,links,missingSources,sourceCoverage,resource,invalidResource,absenceContext,absenceFrom,absenceTo,invalidAbsencePeriod,documentContext,documentQuery,invalidDocumentQuery}=assistantSelection(workspace.assistant_domain,workspace.assistant_intent,orgId,modules,workspace);
   const resourceOriginHref=resource&&intent?.id==='hr-absence'&&modules.includes('resources')
     ?pulseResourceReturnHref(orgId,resource,workspace.assistant_resource_origin,workspace.assistant_resource_from,workspace.assistant_resource_to,workspace.assistant_resource_section):null;
@@ -269,9 +274,11 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
     return assistantDocumentSearch(result.rows,requestedDocumentQuery??'',workspace.assistant_search_document);
    },
   });
-  const documentResultCount=documentSearch.data?.total??0;
+  const documentSearchSource=canReadDocuments&&documentSearch.isSuccess&&!documentSearch.isFetching&&!documentSearch.isPlaceholderData
+   ?documentSearch.data:null;
+  const documentResultCount=documentSearchSource?.total??0;
   const {page:documentPage,pageCount:documentPages,results:documentResults,selected:searchSource}=
-   assistantDocumentPage(documentSearch.data?.rows??[],workspace.assistant_document_page,workspace.assistant_search_document);
+   assistantDocumentPage(documentSearchSource?.rows??[],workspace.assistant_document_page,workspace.assistant_search_document);
   const reviewOpen=workspace.assistant_review==='open'&&intent?.read==="review";
   const review=useQuery<DocumentReviewEntry[]>({
    queryKey:['assistant-document-review',tenant?.id],enabled:reviewOpen&&canReadDocuments,retry:false,staleTime:0,gcTime:0,
@@ -286,8 +293,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
     return result.documents;
    },
   });
-  const entries=review.data??[];
   const reviewSelectionReady=reviewOpen&&canReadDocuments&&review.isSuccess&&!review.isFetching&&!review.isPlaceholderData;
+  const entries=reviewSelectionReady?review.data??[]:[];
   const reviewSelection=reviewSelectionReady?documentPulseReviewSelection(entries,workspace.assistant_review_document):null;
   const commerceCopy=commerceSourceCopy[language==='EN'?'EN':'FR'];
   const commerceOpen=pulseCommerceRead({canReadPulse:canReadDocuments,modules,read:intent?.read,requested:workspace.assistant_commerce_read});
@@ -349,6 +356,10 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           </select>
         </label>
       </div>
+      {requestedDocumentRead&&documentSourceState!=='ready'&&documentSourceState!=='ambiguous'&&
+        <div className="mt-4"><P6CoverageNotice title={copy.documentSourceTitle} tone={documentSourceState==='loading'?'info':'warning'}>
+          {documentSourceState==='loading'?copy.documentSourceLoading:documentSourceState==='forbidden'?copy.documentSourceForbidden:copy.documentSourceUnavailable}
+        </P6CoverageNotice></div>}
       {intent&&<section className="mt-4 space-y-3" aria-label={copy.contextSources}>
         <P6PropertyGrid columns={2} items={[
           {label:copy.organization,value:tenant?.name},{label:copy.intent,value:intentLabel},
@@ -484,8 +495,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           if(requestedDocumentQuery===documentQuery)void documentSearch.refetch();
           else updateWorkspace({assistant_document:documentQuery,assistant_document_search:'open',assistant_document_page:'',assistant_search_document:''});
         }}>{copy.searchCatalogue}</P6Button>
-        {requestedDocumentQuery&&(documentSearch.isPending||documentSearch.isFetching?<p role="status" className="text-sm">{copy.searchingCatalogue}</p>:documentSearch.isError?<div className="space-y-2"><p role="alert" className="text-sm">{searchErrorLabel(documentSearch.error,copy)}</p><P6Button variant="ghost" onClick={()=>void documentSearch.refetch()}>{copy.retry}</P6Button></div>:documentSearch.data&&!documentSearch.isPlaceholderData&&<div className="space-y-2 text-sm">
-          <p role="status">{documentSearch.data.total===0?copy.searchEmpty:copy.searchCount(documentSearch.data.total)}</p>
+        {requestedDocumentQuery&&(documentSearch.isPending||documentSearch.isFetching?<p role="status" className="text-sm">{copy.searchingCatalogue}</p>:documentSearch.isError?<div className="space-y-2"><p role="alert" className="text-sm">{searchErrorLabel(documentSearch.error,copy)}</p><P6Button variant="ghost" onClick={()=>void documentSearch.refetch()}>{copy.retry}</P6Button></div>:documentSearchSource&&<div className="space-y-2 text-sm">
+          <p role="status">{documentSearchSource.total===0?copy.searchEmpty:copy.searchCount(documentSearchSource.total)}</p>
           {workspace.assistant_search_document&&!searchSource&&<P6CoverageNotice title={copy.searchSource} tone="warning"
             action={<P6Button onClick={()=>updateWorkspace({assistant_search_document:''})}>{copy.clearSearchSource}</P6Button>}>{copy.searchSourceMissing}</P6CoverageNotice>}
           {documentResults.length>0&&<ul className="grid gap-2 sm:grid-cols-2">{documentResults.map(entry=><li key={entry.id} className="min-w-0 space-y-1 rounded-lg border border-slate-200 p-3 [overflow-wrap:anywhere] dark:border-slate-700">

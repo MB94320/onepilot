@@ -1,4 +1,4 @@
-import {assistantWorkspaceDefaults} from './assistantTopics.ts';
+import {assistantDomains,assistantWorkspaceDefaults} from './assistantTopics.ts';
 import {assistantProjectId} from './assistantProjectFacts.ts';
 import {projectDetailViews,type ProjectDetailView} from '../projects/projectDetailNavigation.ts';
 import {resource360TimeHref} from '../hr/resource360TimeNavigation.ts';
@@ -9,6 +9,23 @@ export const pulseWorkspaceDefaults = {
   assistant_resource_origin: '', assistant_resource_from: '', assistant_resource_to: '', assistant_resource_section: '',
   assistant_commerce_read: '', assistant_audit_read: '',
 };
+
+export type PulseDocumentSourceState='ready'|'loading'|'unavailable'|'forbidden'|'ambiguous';
+
+export function pulseDocumentSourceState(input:{
+  ambiguous:boolean;tenantMatches:boolean;loading:boolean;switching:boolean;error:boolean;documentsAllowed:boolean;
+}):PulseDocumentSourceState {
+  if(input.ambiguous)return 'ambiguous';
+  if(input.loading||input.switching)return 'loading';
+  if(input.error||!input.tenantMatches)return 'unavailable';
+  return input.documentsAllowed?'ready':'forbidden';
+}
+
+export function pulseRequestedDocumentRead(domainId:string,intentId:string) {
+  const domain=assistantDomains.find(item=>item.id===domainId&&item.module==='documents');
+  const read=domain?.intents.find(item=>item.id===intentId)?.read;
+  return read==='catalogue'||read==='review'?read:null;
+}
 
 export function ambiguousPulseParameters(search: Pick<URLSearchParams, 'getAll'>) {
   return Object.keys(pulseWorkspaceDefaults).filter(key => search.getAll(key).length > 1);
