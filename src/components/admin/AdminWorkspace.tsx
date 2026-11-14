@@ -25,6 +25,7 @@ import { CommercialCatalogue } from './CommercialCatalogue';
 import {adminInvitationExplanation} from '@/lib/admin/adminInvitationGovernance';
 import {adminInvitationCopy,adminSectionLabelsEn,invitationDelivery,invitationValueLabel} from '@/lib/admin/adminInvitationWorkspaceCopy';
 import {domainLabel} from '@/lib/p6-ui/domainLabels';
+import {adminCataloguePlanSelection,adminSubscriptionComparison,adminSubscriptionComparisonCopy,adminSubscriptionWorkspaceDefaults} from '@/lib/admin/subscriptionComparison';
 
 type ReadModel=Awaited<ReturnType<typeof readAdminSection>>;
 const fields:Partial<Record<AdminSection,Array<[string,string,ColumnFilter["kind"]?]>>>={
@@ -41,12 +42,7 @@ const fields:Partial<Record<AdminSection,Array<[string,string,ColumnFilter["kind
 };
 const scalar=(value:unknown)=>typeof value === "number" || typeof value === "string" ? value : typeof value === "boolean" ? value ? "Activé" : "Non activé" : value == null ? null : JSON.stringify(value);
 const canonicalStatus=(value:unknown)=>({active:"ACTIVE",pending:"PENDING",suspended:"SUSPENDED",revoked:"REVOKED",archived:"ARCHIVED",invited:"INVITED"} as const)[String(value).toLowerCase() as "active"];
-const subscriptionWorkspaceDefaults={admin_subscription:"",admin_compare:""};
 const subscriptionIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const subscriptionCopy={
- FR:{compare:"Comparer les offres",closeComparison:"Fermer la comparaison",details:"Détail du contrat",unavailable:"Contrat indisponible",unavailableDescription:"Ce contrat ne figure pas dans le lot autorisé actuellement chargé.",back:"Retour aux abonnements"},
- EN:{compare:"Compare plans",closeComparison:"Close comparison",details:"Contract details",unavailable:"Contract unavailable",unavailableDescription:"This contract is not present in the currently loaded authorised results.",back:"Back to subscriptions"},
-} as const;
 
 const paginationCopy={
  FR:{label:"Pagination serveur",previous:"Précédent",next:"Suivant",page:(total:number,lot:number)=>`${formatP6Number(total,{locale:'fr'})} lignes source · lot serveur ${formatP6Number(lot,{locale:'fr'})}.`,scope:'Filtres et export limités au lot chargé.'},
@@ -58,13 +54,13 @@ const moduleKeys=(value:unknown):string[]=>Array.isArray(value)?value.filter((ke
 
 export function AdminWorkspace({context,section,model}: {context:AdminContext;section:AdminSection;model:ReadModel}) {
  const [localDetail,setLocalDetail]=useState<AdminRow|null>(null);
- const [workspace,updateWorkspace]=useWorkspaceQuery(subscriptionWorkspaceDefaults);
+ const [workspace,updateWorkspace]=useWorkspaceQuery(adminSubscriptionWorkspaceDefaults);
  const [,updateUsersWorkspace]=useWorkspaceQuery(adminUsersWorkspaceDefaults);
  const [,updateInvitationsWorkspace]=useWorkspaceQuery(adminInvitationsWorkspaceDefaults);
  const [,updateAuditWorkspace]=useWorkspaceQuery(adminAuditWorkspaceDefaults);
  const search=useSearchParams();
  const language=useP6SelectorLanguage()==='EN'?'EN':'FR';
- const copy=subscriptionCopy[language];
+ const copy=adminSubscriptionComparisonCopy[language];
  const userCopy=adminUsersCopy[language];
  const invitationCopy=adminInvitationCopy[language];
  const auditCopy=adminAuditWorkspaceCopy[language];
@@ -84,6 +80,10 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
  const compareOpen=isSubscription&&workspace.admin_compare==='1';
  const selectedSubscription=isSubscription&&subscriptionIdPattern.test(workspace.admin_subscription)
   ?model.rows.find(row=>row.id===workspace.admin_subscription.toLowerCase())??null:null;
+ const requestedComparison=isSubscription
+  ?adminCataloguePlanSelection(workspace.admin_plan,model.commercial,model.commercialState)
+  :{state:'none' as const,planId:null};
+ const selectedSubscriptionComparison=adminSubscriptionComparison(selectedSubscription,model.commercial,model.commercialState);
  const detail=isSubscription?selectedSubscription:isUsers?selectedUser:isInvitation?selectedInvitation:isAudit?selectedAudit:localDetail;
  const invitationExplanation=section==='invitations'&&detail?adminInvitationExplanation(context.authoritySource,{
   status:detail.status,intended_role:detail.intended_role,revoked_at:detail.revoked_at,delivery_state:detail.delivery_state,
@@ -165,7 +165,7 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
   <nav aria-label={invitationCopy.navigation} className="flex flex-wrap gap-2">{sections.map(s=><Link key={s.key} href={sectionHref(s.key)} aria-current={s.key === section ? "page" : undefined} className={`rounded-lg border px-3 py-2 text-xs focus-visible:outline-2 focus-visible:outline-indigo-500 ${s.key === section ? "border-indigo-400 bg-indigo-50 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200" : "border-slate-300 dark:border-slate-600"}`}>{s.key === "overview" && context.scope === "platform" ? "Control Plane" : localizedSectionLabel(s.key,s.label)}</Link>)}</nav>
   {"metrics" in model && model.metrics && <><section aria-label="Indicateurs administratifs" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{("organizations" in model.metrics ? [{label:"Organisations",value:model.metrics.organizations,icon:Building2,tone:"info" as const},{label:"Memberships actifs",value:model.metrics.activeMembers,icon:Users,tone:"success" as const},{label:"Abonnements actifs",value:model.metrics.subscriptions,icon:Activity,tone:"info" as const},{label:"Grants enregistrés",value:model.metrics.grants,icon:ShieldCheck,tone:"neutral" as const}] : [{label:"Membres actifs",value:model.metrics.activeMembers,icon:Users,tone:"success" as const},{label:"Licences utilisées",value:model.metrics.seatsUsed,icon:Activity,tone:"info" as const},{label:"Invitations en attente",value:model.metrics.pendingInvitations,icon:Users,tone:"warning" as const},{label:"Alertes sécurité",value:model.metrics.securityAlerts,icon:ShieldCheck,tone:"neutral" as const}]).map(k=><P6KpiCard key={k.label} {...k} value={k.value ?? "Non disponible"} description="Source canonique · périmètre actif"/>)}</section>{section !== "overview" && <P6EmptyState title={section === "security" ? "Posture de sécurité — sources partielles" : section === "alerts" ? "Alertes — source à consolider" : "Sources canoniques"} description="Sessions administrables, alertes critiques et activité consolidée nécessitent un read-model sécurisé spécifique. Aucun zéro ou KPI inventé ne remplace une source absente."/>}</>}
   {model.unavailable ? <P6EmptyState title={isInvitation?invitationCopy.sourceUnavailable:isAudit?auditCopy.sourceUnavailable:isUsers?userCopy.sourceUnavailable:"Source non disponible"} description={isInvitation?invitationCopy.sourceError:isAudit?auditCopy.sourceDetail:isUsers?userCopy.sourceDescription:model.unavailable}/> : columns.length ? <>
-   {isSubscription&&<><CurrentSubscription rows={model.rows} licenses={model.licenseRows} guarantees={model.priceGuarantees}/><P6Button aria-expanded={compareOpen} onClick={()=>updateWorkspace({admin_compare:compareOpen?'':'1'})}>{compareOpen?copy.closeComparison:copy.compare}</P6Button></>}
+   {isSubscription&&<><CurrentSubscription rows={model.rows} licenses={model.licenseRows} guarantees={model.priceGuarantees}/><P6Button aria-expanded={compareOpen} onClick={()=>updateWorkspace({admin_compare:compareOpen?'':'1',admin_plan:''})}>{compareOpen?copy.closeComparison:copy.compare}</P6Button></>}
    {isSubscription&&workspace.admin_subscription&&!selectedSubscription&&<P6CoverageNotice title={copy.unavailable} tone="warning"
      action={<P6Button onClick={()=>setDetail(null)}>{copy.back}</P6Button>}>{copy.unavailableDescription}</P6CoverageNotice>}
    {isUsers&&userValues.length>0&&!selectedUser&&<P6CoverageNotice title={userCopy.unavailable} tone="warning"
@@ -174,7 +174,8 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
      action={<P6Button onClick={()=>setDetail(null)}>{invitationCopy.back}</P6Button>}>{invitationCopy.missingDescription}</P6CoverageNotice>}
    {isAudit&&auditValues.length>0&&!selectedAudit&&<P6CoverageNotice title={auditCopy.unavailable} tone="warning"
      action={<P6Button onClick={()=>setDetail(null)}>{auditCopy.back}</P6Button>}>{auditCopy.unavailableDetail}</P6CoverageNotice>}
-   {(section==='plans'||(section==='subscriptions'&&compareOpen))&&(model.commercial&&model.commercialState!=='UNAVAILABLE'?<CommercialCatalogue catalogue={model.commercial} state={model.commercialState}/>:<P6EmptyState title="Catalogue commercial non disponible" description="La source commerciale ne peut pas être consultée. Les tarifs souscrits restent inchangés."/>)}
+   {isSubscription&&compareOpen&&workspace.admin_plan&&requestedComparison.state!=='available'&&<P6CoverageNotice title={copy.planUnavailable} tone="warning">{copy.planUnavailableDescription}</P6CoverageNotice>}
+   {(section==='plans'||(section==='subscriptions'&&compareOpen))&&(model.commercial&&model.commercialState!=='UNAVAILABLE'?<CommercialCatalogue catalogue={model.commercial} state={model.commercialState} selectedPlanId={requestedComparison.state==='available'?requestedComparison.planId:undefined} selectedPlanLabel={copy.selectedExact}/>:<P6EmptyState title="Catalogue commercial non disponible" description="La source commerciale ne peut pas être consultée. Les tarifs souscrits restent inchangés."/>)}
    {(section==='plans'||section==='subscriptions')&&model.commercialState==='LIVE'&&<>
     <P6DataTable label="Éligibilités Education" rows={model.commercialEligibilities} exportConfig={{fileName:'p6one-education'}} emptyTitle="Aucune éligibilité Education enregistrée" emptyDescription="Une remise Education dépend d’une vérification datée. Aucun justificatif n’est conservé automatiquement, aucun tarif étudiant n’est activé par défaut." columns={[
      {key:'organization_id',label:'Organisation',value:r=>String(r.organization??context.tenantName??'Organisation non disponible'),filter:{kind:'text'}},
@@ -200,6 +201,6 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
    </nav>}
   </> : section === "help" ? <P6EmptyState title="Aide administration" description={help.actions}/> : null}
   {section === "analytics" && <P6EmptyState title="MRR / ARR / churn : non disponible" description="Source de facturation non connectée. Les indicateurs administratifs ci-dessus reposent sur les données canoniques du périmètre actif."/>}
-  {detail && <P6Drawer title={isSubscription?copy.details:isUsers?userCopy.details:isInvitation?invitationCopy.details:isAudit?auditCopy.details:"Détail"} onClose={()=>setDetail(null)}><p className="mb-4 text-sm font-bold">{contextLabel}</p>{invitationExplanation&&<div className="mb-4"><P6CoverageNotice title={invitationExplanation.title} tone={invitationExplanation.tone}>{invitationExplanation.description}</P6CoverageNotice></div>}<dl className="space-y-3">{(isAudit?[...entries,['id',auditCopy.eventId],['target_id',auditCopy.targetId]]:entries).map(([key,label])=><div key={key}><dt className="text-xs font-semibold">{label}</dt><dd className="break-words text-sm text-slate-600 dark:text-slate-300">{key==='module_keys'?<P6Domains domains={moduleKeys(detail[key])}/>:displayValue(key,detail)}</dd></div>)}</dl>{isUsers&&<AdminUserDetails row={detail} context={context} options={productOptions} language={language}/>}{(isSubscription||isUsers||isInvitation||isAudit)&&<P6Button className="mt-4" onClick={()=>setDetail(null)}>{isSubscription?copy.back:isUsers?userCopy.back:isAudit?auditCopy.back:invitationCopy.back}</P6Button>}</P6Drawer>}
+  {detail && <P6Drawer title={isSubscription?copy.details:isUsers?userCopy.details:isInvitation?invitationCopy.details:isAudit?auditCopy.details:"Détail"} onClose={()=>setDetail(null)}><p className="mb-4 text-sm font-bold">{contextLabel}</p>{invitationExplanation&&<div className="mb-4"><P6CoverageNotice title={invitationExplanation.title} tone={invitationExplanation.tone}>{invitationExplanation.description}</P6CoverageNotice></div>}<dl className="space-y-3">{(isAudit?[...entries,['id',auditCopy.eventId],['target_id',auditCopy.targetId]]:entries).map(([key,label])=><div key={key}><dt className="text-xs font-semibold">{label}</dt><dd className="break-words text-sm text-slate-600 dark:text-slate-300">{key==='module_keys'?<P6Domains domains={moduleKeys(detail[key])}/>:displayValue(key,detail)}</dd></div>)}</dl>{isSubscription&&selectedSubscriptionComparison.state==='available'&&selectedSubscriptionComparison.planId&&<P6Button className="mt-4" onClick={()=>updateWorkspace({admin_subscription:'',admin_compare:'1',admin_plan:selectedSubscriptionComparison.planId??''})}>{copy.compareExact}</P6Button>}{isSubscription&&selectedSubscriptionComparison.state==='unavailable'&&<div className="mt-4"><P6CoverageNotice title={copy.planUnavailable} tone="warning">{copy.planUnavailableDescription}</P6CoverageNotice></div>}{isUsers&&<AdminUserDetails row={detail} context={context} options={productOptions} language={language}/>}{(isSubscription||isUsers||isInvitation||isAudit)&&<P6Button className="mt-4" onClick={()=>setDetail(null)}>{isSubscription?copy.back:isUsers?userCopy.back:isAudit?auditCopy.back:invitationCopy.back}</P6Button>}</P6Drawer>}
  </div>;
 }
