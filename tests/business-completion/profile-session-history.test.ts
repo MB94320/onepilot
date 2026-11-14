@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import ts from 'typescript';
 import { getProfileSecurityCopy } from '../../src/components/profile/profileSecurityCopy.ts';
 import { profileSessionQueryDefaults, readProfileSession } from '../../src/lib/profile/profileSessionHistory.ts';
-import { profileAliasDestination } from '../../src/lib/profile/profileWorkspaceSection.ts';
+import * as profileWorkspaceSection from '../../src/lib/profile/profileWorkspaceSection.ts';
 import { mergeWorkspaceQuery } from '../../src/lib/p6-ui/workspaceQuery.ts';
 import { projectProfileSessions } from '../../src/lib/server/profile/projectProfileSessions.ts';
 
 const session={id:'a1111111-1111-4111-8111-111111111111',created_at:'2026-10-29T14:34:00Z',updated_at:null,aal:'aal2',current:true};
+const {profileAliasDestination}=profileWorkspaceSection;
+const aliasRoute='src/app/[orgId]/(protected)/profil/route.ts';
 
 test('sessions project only access-authorized fields and an opaque selection key',()=>{
  const projected=projectProfileSessions([{...session,access_token:'unexpected',ip:'unneeded'}],null);
@@ -50,11 +53,9 @@ test('the tenant alias forwards validated section context to the self route and 
 
 test('the mounted history uses the guarded session snapshot, Golden detail, refresh and bilingual avatar',()=>{
  const source=(path:string)=>readFileSync(path,'utf8');
- const page=source('src/app/[orgId]/(protected)/profil/page.tsx');
  const profile=source('src/components/profile/ProfileWorkspace.tsx');
  const read=source('src/lib/server/profile/readProfile.ts');
  const view=source('src/components/profile/ProfileSessionHistory.tsx');
- assert.match(page,/redirect\(profileAliasDestination\(await searchParams\)\)/);
  assert.match(read,/projectProfileSessions\(sessions\.data,sessions\.error\)/);
  assert.match(profile,/<ProfileSessionHistory history=\{model\.sessionHistory\}/);
  assert.match(view,/history\.state==='ready'\?readProfileSession\(history\.rows,selection\):null/);
@@ -69,4 +70,32 @@ test('the mounted history uses the guarded session snapshot, Golden detail, refr
  assert.equal(en.avatar.edit,'Edit photo');
  assert.equal(en.sessionDetails,'Session details');
  assert.deepEqual(Object.keys(fr),Object.keys(en));
+});
+
+test('the profile alias sends a private HTTP redirect after the same visible tenant check as the layout',async()=>{
+ const script=ts.transpileModule(readFileSync(aliasRoute,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const getContext=(result:unknown)=>async()=>{if(result instanceof Error)throw result;return result;};
+ let getUiContext=getContext(null);
+ class NextResponse extends Response {
+  static redirect(url:URL|string,init:ResponseInit={}){const headers=new Headers(init.headers);headers.set('Location',String(url));return new NextResponse(null,{...init,headers});}
+ }
+ const modules:Record<string,unknown>={
+  'next/server':{NextResponse},'@/lib/profile/profileWorkspaceSection':profileWorkspaceSection,
+  '@/lib/server/auth/uiContext':{getUiContext:()=>getUiContext()},
+ };
+ const exports={} as {GET:(request:Request,context:{params:Promise<{orgId:string}>})=>Promise<Response>};
+ new Function('require','exports',script)((id:string)=>modules[id],exports);
+ const request=(orgId:string,search='')=>exports.GET(new Request(`http://localhost:3000/${orgId}/profil${search}`),{params:Promise.resolve({orgId})});
+ assert.equal((await request('asteria')).headers.get('location'),'http://localhost:3000/login');
+ getUiContext=getContext({tenants:[{id:'known-id',slug:'asteria'}]});
+ assert.equal((await request('other')).headers.get('location'),'http://localhost:3000/access-denied?code=TENANT_DENIED');
+ const result=await request('asteria','?profile_section=security&returnTo=https%3A%2F%2Fforeign.invalid');
+ assert.equal(result.status,307);
+ assert.equal(result.headers.get('location'),'http://localhost:3000/profile?profile_section=security');
+ assert.equal(result.headers.get('cache-control'),'private, no-store');
+ assert.equal(result.headers.get('vary'),'Cookie');
+ assert.equal((await request('known-id','?profile_section=preferences')).headers.get('location'),'http://localhost:3000/profile?profile_section=preferences');
+ assert.equal((await request('asteria','?profile_section=security&profile_section=security')).headers.get('location'),'http://localhost:3000/profile');
+ getUiContext=getContext(Error('SOURCE_OF_TRUTH_UNAVAILABLE'));
+ assert.equal((await request('asteria')).status,503);
 });
