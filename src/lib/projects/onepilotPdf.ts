@@ -190,8 +190,10 @@ export async function buildOnepilotPdf(config: OnepilotPdfConfig): Promise<Uint8
   return pdf.save();
 }
 
-export async function downloadOnepilotPdf(config: OnepilotPdfConfig, fileName: string) {
+export async function downloadOnepilotPdf(config: OnepilotPdfConfig, fileName: string, signal?: AbortSignal) {
+  if(signal?.aborted)return;
   const bytes=await buildOnepilotPdf(config);
+  if(signal?.aborted)return;
   const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:"application/pdf"}));
   const link=document.createElement("a");link.href=url;link.download=fileName.replace(/[<>:"/\\|?*]/g,"-")+".pdf";
   document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);

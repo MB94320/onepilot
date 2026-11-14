@@ -1,8 +1,9 @@
 "use client";
 
-import {useRef,useState} from 'react';
+import {useState} from 'react';
 import {FileText} from 'lucide-react';
 import {goldenPdfButtonClassName} from '@/components/golden/GoldenPage';
+import {useP6ExportScope} from '@/components/p6/useP6ExportScope';
 import {useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {getP6AnalyticsCopy,p6ExportFailure} from '@/lib/p6-ui/analyticsCopy';
@@ -15,25 +16,30 @@ export default function OnepilotPdfButton({config,fileName,disabled=false,descri
  const exportPolicy=useP6ExportPolicy();
  const language=useP6SelectorLanguage();
  const copy=getP6AnalyticsCopy(language);
- const inFlight=useRef(false);
- const [busy,setBusy]=useState(false);
- const [error,setError]=useState('');
+ const [request,setRequest]=useState<{scope:string;signal:AbortSignal;busy:boolean;error:string}|null>(null);
  const unavailable=disabled||Boolean(exportPolicy&&!exportPolicy.allowed);
+ const exportScope=useP6ExportScope(JSON.stringify([fileName,config,unavailable]));
+ const scope=exportScope.key;
+ const current=request?.scope===scope&&!request.signal.aborted?request:null;
+ const busy=current?.busy??false;
+ const error=current?.error??'';
 
  async function exportPdf(){
-  if(unavailable||inFlight.current)return;
-  inFlight.current=true;
-  setBusy(true);
-  setError('');
+  if(unavailable)return;
+  const signal=exportScope.begin();
+  if(!signal)return;
+  setRequest({scope,signal,busy:true,error:''});
   try{
    await authorizeP6Export(exportPolicy);
+   if(signal.aborted)return;
    const {downloadOnepilotPdf}=await import('@/lib/projects/onepilotPdf');
-   await downloadOnepilotPdf(config,fileName);
+   if(signal.aborted)return;
+   await downloadOnepilotPdf(config,fileName,signal);
   }catch(cause){
-   setError(p6ExportFailure(cause,language));
+   if(!signal.aborted)setRequest({scope,signal,busy:false,error:p6ExportFailure(cause,language)});
   }finally{
-   inFlight.current=false;
-   setBusy(false);
+   exportScope.finish(signal);
+   if(!signal.aborted)setRequest(current=>current?.busy?{...current,busy:false}:current);
   }
  }
 

@@ -72,7 +72,7 @@ test('disabled shared export explains empty data independently from capability d
     return exports.default as React.ComponentType<Record<string,unknown>>;
   };
   let language='FR';
-  const dependencies={'@/components/p6/P6ExportPolicy':{useP6ExportPolicy:()=>null},'@/lib/p6-ui/exportAuthorization':{authorizeP6Export},
+  const dependencies={'@/components/p6/useP6ExportScope':{useP6ExportScope:(key:string)=>({key})},'@/components/p6/P6ExportPolicy':{useP6ExportPolicy:()=>null},'@/lib/p6-ui/exportAuthorization':{authorizeP6Export},
     '@/components/golden/GoldenPage':{},'@/lib/p6-ui/csvExport':{escapeP6CsvValue},'@/lib/p6-ui/analyticsCopy':analyticsCopy,'@/lib/p6-ui/exportDisplay':{p6WorksheetRows},
     '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language}};
   const pdf=load('src/components/projects/OnepilotPdfButton.tsx',dependencies);
