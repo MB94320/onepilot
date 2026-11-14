@@ -4,8 +4,10 @@ import {useMemo,useTransition,type ReactNode} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import {commercialForecast} from '@/lib/business/commercialForecast';
-import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
+import {commerceCockpitContext,commerceCockpitPeriodMatches,commerceOpportunityHref} from '@/lib/business/commerceContinuity';
 import {useWorkspaceQuery} from './useWorkspaceQuery';
+import {P6DateInput} from './P6DateInput';
+import {normalizeSearch} from '@/lib/p6-ui/search';
 import {p6ChartAxis,p6ChartGrid,p6ChartTooltip,p6ChartMargins,p6ChartMotion,p6ChartSeries} from '@/lib/p6-ui/chartStyle';
 import {BellRing,Gauge,Target,TrendingUp} from 'lucide-react';
 import {Bar,BarChart,CartesianGrid,ComposedChart,Legend,Line,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
@@ -22,7 +24,7 @@ import {getP6CommerceCockpitCopy} from '@/lib/p6-ui/commerceCockpitCopy';
 import {getP6CommerceAnalysisCopy,p6CommerceAnalysisStage} from '@/lib/p6-ui/commerceAnalysisCopy';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 import {commerceAlertIssue,commerceAlertRows} from '@/components/commerce/commerceAlertScope';
-const cockpitContext={view:'summary',search:'',issue:''};
+const cockpitContext={view:'summary',search:'',issue:'',from:'',through:''};
 
 export function P6CommerceCockpitUnavailable({reason,orgId,header}:{reason:'denied'|'organization'|'source';orgId:string;header?:ReactNode}) {
  const copy=getP6CommerceCockpitCopy(useP6SelectorLanguage());
@@ -45,13 +47,18 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
  const [context,updateContext]=useWorkspaceQuery(cockpitContext);
  const tab=['summary','charts','analysis','alerts'].includes(context.view)?context.view:'summary';
  const search=context.search,setSearch=(search:string)=>updateContext({search}),setTab=(view:string)=>updateContext({view});
+ const {from,through}=commerceCockpitContext(context);
+ const periodActive=Boolean(from||through);
+ const invalidPeriod=Boolean(from&&through&&from>through);
+ const periodLabel=[from,through].map(day=>formatP6Date(day,{locale,fallback:'—'})).join(' – ');
+ const returnContext={view:tab,search,issue:context.issue,from,through};
  const organizationNames=useMemo(()=>new Map(organizations.map(row=>[row.id,row.legal_name])),[organizations]);
- const visible=useMemo(()=>{const query=search.trim().toLocaleLowerCase(locale);return opportunities.filter(row=>{
-  if((row.currency??'EUR')!=='EUR')return false;
+ const visible=useMemo(()=>{const query=normalizeSearch(search);return opportunities.filter(row=>{
+  if((row.currency??'EUR')!=='EUR'||!commerceCockpitPeriodMatches(row.created_at,from,through))return false;
   if(!query)return true;
   const organization=row.third_party_id?organizationNames.get(row.third_party_id)??'':'';
-  return [row.title,p6CommerceAnalysisStage(commercialStageLabel(row.stage),language),organization].some(value=>value.toLocaleLowerCase(locale).includes(query));
- });},[opportunities,search,locale,language,organizationNames]);
+  return [row.title,p6CommerceAnalysisStage(commercialStageLabel(row.stage),language),organization].some(value=>normalizeSearch(value).includes(query));
+ });},[opportunities,search,from,through,language,organizationNames]);
  const model=useMemo(()=>commercialForecast(visible,organizations),[visible,organizations]);
  const {metrics}=model;
  const analyticsCopy=getP6CommerceAnalysisCopy(language);
@@ -70,7 +77,7 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
  const alerts=Object.values(metrics.alerts).reduce((sum,count)=>sum+count,0);
  const issue=commerceAlertIssue(context.issue);
  const issueRows=commerceAlertRows(model.rows,organizationNames,issue);
- const opportunityTitle=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id,{view:tab,search,issue});return href?<Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={href}>{row.title}</Link>:row.title;};
+ const opportunityTitle=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id,returnContext);return href?<Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={href}>{row.title}</Link>:row.title;};
  const alertDefinitions=([
   {key:'missingDate',title:copy.missingDate,count:metrics.alerts.missingDate,recommendation:copy.missingDateHelp,actionLabel:copy.reviewMissingDates},
   {key:'missingClient',title:copy.missingOrganisation,count:metrics.alerts.missingClient,recommendation:copy.missingOrganisationHelp,actionLabel:copy.reviewAlert},
@@ -79,34 +86,38 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
  ] as const);
  return <P6PageShell composition={{header,
   kpis:<P6KpiGrid>
-   <P6KpiCard label={copy.openPipeline} value={euro(model.pipeline)} description={`${number(metrics.openCount)} ${copy.openOpportunities} · ${copy.openAmount}`} accent="indigo" icon={Target}/>
-   <P6KpiCard label={copy.weightedPipeline} value={euro(model.weighted)} description={copy.weightedAmount} tone="info" icon={TrendingUp}/>
+   <P6KpiCard label={copy.openPipeline} value={euro(invalidPeriod?null:model.pipeline)} description={`${number(metrics.openCount)} ${copy.openOpportunities} · ${copy.openAmount}`} accent="indigo" icon={Target}/>
+   <P6KpiCard label={copy.weightedPipeline} value={euro(invalidPeriod?null:model.weighted)} description={copy.weightedAmount} tone="info" icon={TrendingUp}/>
    <P6KpiCard label={copy.winRate} value={percentage(metrics.winRate)} description={`${number(metrics.won)} ${copy.won} / ${number(metrics.won+metrics.lost)} ${copy.decisions}`} tone="info" icon={Gauge}/>
-   <P6KpiCard label={copy.issues} value={number(alerts)} description={copy.missingFields} tone={alerts?'warning':'success'} icon={BellRing}/>
+   <P6KpiCard label={copy.issues} value={invalidPeriod?copy.unavailable:number(alerts)} description={copy.missingFields} tone={alerts?'warning':'success'} icon={BellRing}/>
   </P6KpiGrid>,
-  scope:<P6FilterBar subtitle={copy.filterHint} resultCount={visible.length} totalCount={opportunities.filter(row=>(row.currency??'EUR')==='EUR').length} active={Boolean(search.trim())} onReset={()=>setSearch('')} search={search} onSearch={setSearch}/>,
+  scope:<P6FilterBar subtitle={copy.filterHint} resultCount={visible.length} totalCount={opportunities.filter(row=>(row.currency??'EUR')==='EUR').length} active={Boolean(search.trim()||periodActive)} onReset={()=>updateContext({search:'',from:'',through:'',issue:''})} search={search} onSearch={setSearch}>
+   <label className="block text-xs font-medium">{copy.createdFrom}<P6DateInput aria-label={copy.createdFrom} value={from} max={through||undefined} onValueChange={from=>updateContext({from})}/></label>
+   <label className="block text-xs font-medium">{copy.createdThrough}<P6DateInput aria-label={copy.createdThrough} value={through} min={from||undefined} onValueChange={through=>updateContext({through})}/></label>
+  </P6FilterBar>,
   selector:<P6WorkflowSelector description={copy.selectorHint} value={tab} onChange={setTab} items={[{key:'summary',label:copy.summary},{key:'charts',label:copy.charts},{key:'analysis',label:copy.analysis},{key:'alerts',label:copy.alerts}]}/>,
  }}><div data-p6-chart-theme data-p6-business-surface="commerce-cockpit" className="space-y-4">
-  <p className="text-xs text-slate-600 dark:text-slate-300">{copy.sources} {number(opportunities.filter(r=>(r.currency??'EUR')!=='EUR').length)} {copy.excluded} {copy.appliesToAll}</p>
+  <p className="text-xs text-slate-600 dark:text-slate-300">{copy.sources} {number(opportunities.filter(r=>(r.currency??'EUR')!=='EUR').length)} {copy.excluded} {copy.appliesToAll}{periodActive&&<> · {copy.creationPeriod} {periodLabel}</>}</p>
+  {invalidPeriod&&<P6CoverageNotice title={copy.invalidPeriod} tone="warning">{copy.invalidPeriodDetail}</P6CoverageNotice>}
   {historical&&<p role="status" className="text-xs text-slate-500 dark:text-slate-400">{copy.historical}</p>}
   {(truncated||model.hasMissingAmounts)&&<P6CoverageNotice title={copy.coverageTitle} tone="warning">
     {truncated&&<p>{copy.partialDetails}</p>}
     {model.hasMissingAmounts&&<p>{copy.partialMeasures}</p>}
   </P6CoverageNotice>}
-  {tab==='summary'&&<div className="space-y-4"><P6DataTable label={copy.summaryRegister} rows={model.rows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-summary" exportConfig={{fileName:'p6one-opportunites-ouvertes'}} emptyTitle={copy.emptyPipeline} emptyDescription={copy.emptyPipelineDetail} columns={[
+  {!invalidPeriod&&tab==='summary'&&<div className="space-y-4"><P6DataTable label={copy.summaryRegister} rows={model.rows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-summary" exportConfig={{fileName:'p6one-opportunites-ouvertes'}} emptyTitle={copy.emptyPipeline} emptyDescription={copy.emptyPipelineDetail} columns={[
    {key:'title',label:copy.opportunity,value:r=>r.title,render:opportunityTitle,filter:{kind:'text'}},
    {key:'stage',label:copy.stage,value:r=>p6CommerceAnalysisStage(commercialStageLabel(r.stage),language),filter:{kind:'text'}},
    {key:'amount',label:copy.amount,value:r=>r.amount,render:r=>euro(r.amount),filter:{kind:'number'}},
    {key:'probability',label:copy.probability,value:r=>r.probability_percent,render:r=>percentage(r.probability_percent),filter:{kind:'number'}},
    {key:'weighted',label:copy.weighted,value:r=>r.weighted,render:r=>euro(r.weighted),filter:{kind:'number'}},
    {key:'targetDate',label:copy.targetDate,value:r=>r.target_date,render:r=>formatP6Date(r.target_date,{locale,fallback:copy.unavailable}),filter:{kind:'date'}},
-  ]}/><P6CommerceSummaryDetails orgId={orgId} metrics={metrics} canExport={canExport} returnContext={{view:tab,search,issue}}/><P6DataTable label={copy.byOrganisation} rows={paretoRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-organizations" exportConfig={{fileName:'p6one-pipeline-organisations'}} columns={[
+  ]}/><P6CommerceSummaryDetails orgId={orgId} metrics={metrics} canExport={canExport} returnContext={returnContext}/><P6DataTable label={copy.byOrganisation} rows={paretoRows} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-organizations" exportConfig={{fileName:'p6one-pipeline-organisations'}} columns={[
    {key:'name',label:copy.organisation,value:r=>r.name,filter:{kind:'text'}},
    {key:'count',label:analyticsCopy.opportunities,value:r=>r.count,filter:{kind:'number'}},
    {key:'amount',label:analyticsCopy.pipeline,value:r=>r.amount,render:r=>euro(r.amount),filter:{kind:'number'}},
    {key:'cumulative',label:copy.cumulative,value:r=>r.cumulativePercent,render:r=>percentage(r.cumulativePercent),filter:{kind:'number'}},
   ]}/><P6EmptyState title={copy.noCycle} description={copy.noCycleHelp}/></div>}
-  {tab==='charts'&&<div className="space-y-4"><P6ChartGrid>
+  {!invalidPeriod&&tab==='charts'&&<div className="space-y-4"><P6ChartGrid>
    <ProjectChartPanel title={copy.pipelineByStage} description={copy.pipelineByStageHelp} canExport={canExport} canCopy={canExport}
      exportConfig={{type:'bar',data:chartData,nameKey:'stage',series:[{key:'amount',label:copy.pipeline,color:p6ChartSeries.primary}],unit:' €',columnLabels:{stage:analyticsCopy.stage}}}>
      {chartData.some(row=>row.amount!==null)?<ResponsiveContainer width="100%" height="100%" minWidth={1}>
@@ -143,11 +154,11 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
      </ResponsiveContainer>:<P6EmptyState title={copy.emptyPareto} description={copy.emptyParetoDetail}/>}
    </ProjectChartPanel>}/>
   </div>}
-  {tab==='analysis'&&<div className="space-y-4">
+  {!invalidPeriod&&tab==='analysis'&&<div className="space-y-4">
    <P6CommerceAnalysis metrics={metrics} canExport={canExport} partialSource={truncated}
-     scopeLabel={`${organizationLabel} · ${number(metrics.openCount)} ${copy.openOpportunities}${search.trim()?` · ${copy.search} : ${search.trim()}`:""}${truncated?` · ${copy.partial}`:""}`}/>
+     scopeLabel={`${organizationLabel} · ${number(metrics.openCount)} ${copy.openOpportunities}${search.trim()?` · ${copy.search} : ${search.trim()}`:""}${periodActive?` · ${copy.creationPeriod} ${periodLabel}`:""}${truncated?` · ${copy.partial}`:""}`}/>
   </div>}
-  {tab==='alerts'&&<div className="space-y-4"><div className="grid gap-4 xl:grid-cols-2">{alertDefinitions.map(alert=>{
+  {!invalidPeriod&&tab==='alerts'&&<div className="space-y-4"><div className="grid gap-4 xl:grid-cols-2">{alertDefinitions.map(alert=>{
    const incomplete=truncated||historical;
    return <P6BusinessAlert key={alert.key} tone={alert.count?'warning':incomplete?'info':'resolved'} title={alert.title}
     observed={alert.count?`${truncated?`${copy.atLeast} `:''}${number(alert.count)} ${copy.openOpportunities}${truncated?` · ${copy.returnedScope}`:''}`:incomplete?copy.alertNoneReturned:copy.alertNoneObserved}
@@ -163,7 +174,7 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
     {key:'probability',label:copy.probability,value:r=>r.probability_percent,render:r=>percentage(r.probability_percent),filter:{kind:'number'}},
     {key:'targetDate',label:copy.targetDate,value:r=>r.target_date,render:r=>formatP6Date(r.target_date,{locale,fallback:copy.unavailable}),filter:{kind:'date'}},
    ]}/></div>
-   <P6CommerceOverdue orgId={orgId} metrics={metrics} canExport={canExport} returnContext={{view:tab,search,issue}}/>
+   <P6CommerceOverdue orgId={orgId} metrics={metrics} canExport={canExport} returnContext={returnContext}/>
   </div>}
  </div></P6PageShell>;
 }

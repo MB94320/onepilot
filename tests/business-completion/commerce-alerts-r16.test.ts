@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {getP6CommerceCockpitCopy} from '../../src/lib/p6-ui/commerceCockpitCopy.ts';
-import {commerceOpportunityHref} from '../../src/lib/business/commerceContinuity.ts';
+import {commerceCockpitDay,commerceCockpitPeriodMatches,commerceOpportunityAvvHref,commerceOpportunityHref,commerceOpportunityReturn} from '../../src/lib/business/commerceContinuity.ts';
 import {commerceMetrics, type CommercialOpportunityMetric} from '../../src/lib/business/commerceMetrics.ts';
 import {commerceAlertIssue,commerceAlertRows} from '../../src/components/commerce/commerceAlertScope.ts';
 
@@ -55,4 +55,27 @@ test('Commerce exports remain independently re-authorized at the user action',()
 test('alert cards and register keep a responsive one-column to two-column layout',()=>{
  assert.match(cockpit,/className="grid gap-4 xl:grid-cols-2"/);
  assert.match(cockpit,/<div id="commerce-alert-register"><P6DataTable/);
+});
+
+test('Commerce cohort uses inclusive creation dates and survives the Opportunity and AVV return',()=>{
+ assert.equal(commerceCockpitPeriodMatches('2026-11-01T00:00:00Z','2026-11-01','2026-11-30'),true);
+ assert.equal(commerceCockpitPeriodMatches('2026-11-30T23:59:59Z','2026-11-01','2026-11-30'),true);
+ assert.equal(commerceCockpitPeriodMatches('2026-10-31T23:59:59Z','2026-11-01',''),false);
+ assert.equal(commerceCockpitPeriodMatches('2026-11-02','2026-11-03','2026-11-01'),false);
+ assert.equal(commerceCockpitDay('2026-02-30'),'');
+ const id='55555555-5555-4555-8555-555555555555';
+ const context={view:'alerts',search:'étude',issue:'missingDate',from:'2026-11-01',through:'2026-11-30'};
+ const opportunity=new URL(commerceOpportunityHref('asteria',id,context)!,'http://localhost');
+ const avv=new URL(commerceOpportunityAvvHref('asteria',id,opportunity.searchParams)!,'http://localhost');
+ assert.equal(avv.searchParams.get('avvOpportunityId'),id);
+ assert.equal(avv.searchParams.get('cockpitFrom'),context.from);
+ assert.equal(avv.searchParams.get('cockpitThrough'),context.through);
+ for(const params of [opportunity.searchParams,avv.searchParams]){
+  const back=commerceOpportunityReturn('asteria',params);
+  const target=new URL(back!.href,'http://localhost');
+  assert.equal(target.pathname,'/asteria/commerce');
+  assert.deepEqual(Object.fromEntries(target.searchParams),context);
+ }
+ assert.match(cockpit,/commerceCockpitPeriodMatches\(row\.created_at,from,through\)/);
+ assert.match(cockpit,/commercialForecast\(visible,organizations\)/);
 });

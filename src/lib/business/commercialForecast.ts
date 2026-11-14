@@ -1,4 +1,4 @@
-import { commercialOutcome, commerceMetrics, type CommercialOpportunityMetric, type CommercialOrganizationMetric } from "./commerceMetrics.ts";
+import { commercialOutcome, commerceMetrics, commerceProbability, type CommercialOpportunityMetric, type CommercialOrganizationMetric } from "./commerceMetrics.ts";
 import { p6MeasuredNumber } from "../p6-ui/formatters.ts";
 
 export type ForecastOpportunity = CommercialOpportunityMetric & { code: string };
@@ -13,9 +13,9 @@ export function commercialForecast<T extends CommercialOpportunityMetric>(opport
   const rows = open.map((row) => {
     const measuredAmount = p6MeasuredNumber(row.estimated_revenue);
     const amount = measuredAmount !== null && measuredAmount >= 0 ? measuredAmount : null;
-    const probability = row.probability_percent;
+    const probability = commerceProbability(row.probability_percent);
     const weighted = amount === null || probability === null ? null : amount * probability / 100;
-    return { ...row, amount, weighted };
+    return { ...row, probability_percent:probability, amount, weighted };
   });
   const metrics = commerceMetrics(opportunities, organizations);
   const observedMonths = new Map<string, { gross: number; weighted: number }>();

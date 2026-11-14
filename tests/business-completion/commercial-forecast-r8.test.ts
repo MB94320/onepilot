@@ -189,3 +189,20 @@ test("forecast alerts open the affected register and a validated same-tenant opp
   assert.match(page, /updateContext\(\{ view: "summary", forecastIssue: key \}\)/);
   assert.match(page, /rows=\{registerRows\}/);
 });
+
+test("invalid probabilities never inflate a forecast and missing estimates never create chart zeroes",()=>{
+ const model=commercialForecast([
+  opportunity('missing',{estimated_revenue:null,estimated_cost:'',created_at:'2026-08-02'}),
+  opportunity('high',{estimated_revenue:125,estimated_cost:'',probability_percent:150}),
+  opportunity('negative',{estimated_revenue:75,probability_percent:-1}),
+  opportunity('zero',{estimated_revenue:0,probability_percent:0,created_at:'2026-10-02'}),
+ ],[]);
+ assert.equal(model.metrics.alerts.missingProbability,3);
+ assert.equal(model.weighted,0);
+ assert.equal(model.hasMissingAmounts,true);
+ assert.deepEqual(model.rows.map(row=>row.weighted),[null,null,null,0]);
+ assert.deepEqual(model.metrics.trend.map(({month,volume,amount,measured})=>[month,volume,amount,measured]),[
+  ['2026-08',1,null,0],['2026-09',2,200,2],['2026-10',1,0,1],
+ ]);
+ assert.deepEqual(model.metrics.margins,[]);
+});

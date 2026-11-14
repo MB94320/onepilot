@@ -1,3 +1,5 @@
+import {dateDay} from './calendar.ts';
+
 const canonicalId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 type TenantReference={id:string;slug:string|null};
@@ -14,14 +16,26 @@ export function commercePartyHref(orgId:string,partyId:unknown){
 export type CommercePartyOpportunity={id:string;code:string;title:string};
 export type CommerceOpportunityDetail=CommercePartyOpportunity&{description:string|null;linkedPartyId:string|null;linkedProjectId:string|null};
 
-export type CommerceCockpitReturnContext={view?:unknown;search?:unknown;issue?:unknown};
+export type CommerceCockpitReturnContext={view?:unknown;search?:unknown;issue?:unknown;from?:unknown;through?:unknown};
 const commerceCockpitViews=new Set(['summary','charts','analysis','alerts']);
 const commerceCockpitIssues=new Set(['missingDate','missingClient','missingRevenue','missingProbability']);
-function commerceCockpitContext(context:CommerceCockpitReturnContext={}){
+export function commerceCockpitDay(value:unknown){
+ if(typeof value!=='string')return '';
+ try{dateDay(value);return value;}catch{return '';}
+}
+
+export function commerceCockpitPeriodMatches(createdAt:string,from:string,through:string){
+ if(!from&&!through)return true;
+ const created=commerceCockpitDay(createdAt.slice(0,10));
+ return Boolean(created&&(!from||created>=from)&&(!through||created<=through));
+}
+
+export function commerceCockpitContext(context:CommerceCockpitReturnContext={}){
  const view=typeof context.view==='string'&&commerceCockpitViews.has(context.view)?context.view:'';
  const search=typeof context.search==='string'&&context.search.length<=120&&!/[\u0000-\u001f]/.test(context.search)?context.search:'';
  const issue=typeof context.issue==='string'&&commerceCockpitIssues.has(context.issue)?context.issue:'';
- return {view,search,issue};
+ const from=commerceCockpitDay(context.from),through=commerceCockpitDay(context.through);
+ return {view,search,issue,from,through};
 }
 
 export function commerceOpportunityHref(orgId:string,opportunityId:unknown,returnContext:CommerceCockpitReturnContext={}){
@@ -32,6 +46,8 @@ export function commerceOpportunityHref(orgId:string,opportunityId:unknown,retur
  if(context.view)query.set('cockpitView',context.view);
  if(context.search)query.set('cockpitSearch',context.search);
  if(context.issue)query.set('cockpitIssue',context.issue);
+ if(context.from)query.set('cockpitFrom',context.from);
+ if(context.through)query.set('cockpitThrough',context.through);
  return `/${encodeURIComponent(orgId)}/commerce/workflow?${query.toString()}`;
 }
 
@@ -42,6 +58,8 @@ export function commerceCockpitHref(orgId:string,context:CommerceCockpitReturnCo
  if(safe.view)query.set('view',safe.view);
  if(safe.search)query.set('search',safe.search);
  if(safe.issue)query.set('issue',safe.issue);
+ if(safe.from)query.set('from',safe.from);
+ if(safe.through)query.set('through',safe.through);
  return `/${encodeURIComponent(orgId)}/commerce${query.size?`?${query.toString()}`:''}`;
 }
 
@@ -65,12 +83,16 @@ export function commerceForecastReturnHref(orgId:string,params:Pick<URLSearchPar
  return '/'+encodeURIComponent(orgId)+'/commerce/previsions'+(suffix?'?'+suffix:'');
 }
 
+function cockpitOriginContext(params:Pick<URLSearchParams,'get'>){
+ return commerceCockpitContext({view:params.get('cockpitView'),search:params.get('cockpitSearch'),issue:params.get('cockpitIssue'),from:params.get('cockpitFrom'),through:params.get('cockpitThrough')});
+}
+
 export function commerceOpportunityReturn(orgId:string,params:Pick<URLSearchParams,'get'>) {
  const forecast=commerceForecastReturnHref(orgId,params);
  if(forecast)return {href:forecast,source:'forecast'} as const;
- const context=commerceCockpitContext({view:params.get('cockpitView'),search:params.get('cockpitSearch'),issue:params.get('cockpitIssue')});
+ const context=cockpitOriginContext(params);
  const cockpit=commerceCockpitHref(orgId,context);
- return cockpit&&(context.view||context.search||context.issue)?{href:cockpit,source:'cockpit'} as const:null;
+ return cockpit&&(context.view||context.search||context.issue||context.from||context.through)?{href:cockpit,source:'cockpit'} as const:null;
 }
 
 export function commerceAvvHref(orgId:string,opportunityId:unknown){
@@ -83,7 +105,7 @@ export function commerceOpportunityAvvHref(orgId:string,opportunityId:unknown,pa
  if(!avvHref)return null;
  const opportunityHref=params.get('forecastOrigin')==='1'
   ?commerceForecastOpportunityHref(orgId,opportunityId,params.get('forecastSearch')??'',params.get('forecastIssue')??'')
-  :commerceOpportunityHref(orgId,opportunityId,{view:params.get('cockpitView'),search:params.get('cockpitSearch'),issue:params.get('cockpitIssue')});
+  :commerceOpportunityHref(orgId,opportunityId,cockpitOriginContext(params));
  return opportunityHref?avvHref+'&'+opportunityHref.slice(opportunityHref.indexOf('?')+1):null;
 }
 
