@@ -16,6 +16,7 @@ const fr={
   mfaRequired:'Vérification MFA requise', mfaRequiredDetail:'Reconnectez-vous avec votre facteur MFA pour consulter les sessions de votre compte.',
   signInRequired:'Session à renouveler', signInRequiredDetail:'Reconnectez-vous pour actualiser la session et consulter la liste.',
   refreshSessions:'Actualiser les sessions', refreshingSessions:'Actualisation des sessions…', signIn:'Se reconnecter',
+  refreshDetail:'Actualiser cette session', refreshDone:'Historique des sessions actualisé.',
   avatar:{edit:'Modifier la photo',description:'Formats acceptés : PNG, JPEG ou WebP, jusqu’à 5 Mo.',choose:'Choisir une photo',replace:'Remplacer',remove:'Supprimer',failed:'La photo n’a pas pu être mise à jour. Vérifiez le format et réessayez.'},
 };
 const en:typeof fr={
@@ -36,6 +37,7 @@ const en:typeof fr={
   mfaRequired:'MFA verification required', mfaRequiredDetail:'Sign in again with your MFA factor to view sessions for this account.',
   signInRequired:'Session renewal required', signInRequiredDetail:'Sign in again to renew your session and view the list.',
   refreshSessions:'Refresh sessions', refreshingSessions:'Refreshing sessions…', signIn:'Sign in again',
+  refreshDetail:'Refresh this session', refreshDone:'Session history refreshed.',
   avatar:{edit:'Edit photo',description:'Accepted formats: PNG, JPEG or WebP, up to 5 MB.',choose:'Choose a photo',replace:'Replace',remove:'Remove',failed:'The photo could not be updated. Check the file format and try again.'},
 };
 

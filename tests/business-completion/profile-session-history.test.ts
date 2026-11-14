@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
 import { getProfileSecurityCopy } from '../../src/components/profile/profileSecurityCopy.ts';
-import { profileSessionQueryDefaults, readProfileSession } from '../../src/lib/profile/profileSessionHistory.ts';
+import { profileSessionInspection, profileSessionQueryDefaults, readProfileSession } from '../../src/lib/profile/profileSessionHistory.ts';
 import * as profileWorkspaceSection from '../../src/lib/profile/profileWorkspaceSection.ts';
 import { mergeWorkspaceQuery } from '../../src/lib/p6-ui/workspaceQuery.ts';
 import { projectProfileSessions } from '../../src/lib/server/profile/projectProfileSessions.ts';
@@ -44,11 +44,26 @@ test('the tenant alias forwards validated section context to the self route and 
  original.set('table.profile-sessions.search','AAL2');
  assert.equal(readProfileSession(rows,new URLSearchParams(original.toString()).getAll('profile_session')),row);
  assert.equal(readProfileSession([],original.getAll('profile_session')),null);
+ assert.equal(readProfileSession([row,row],original.getAll('profile_session')),null);
  for(const values of [[row.id,row.id],[session.id],['a'.repeat(64)]])assert.equal(readProfileSession(rows,values),null);
  const close=new URLSearchParams(mergeWorkspaceQuery(original,profileSessionQueryDefaults,{profile_session:''}));
  assert.equal(close.has('profile_session'),false);
  assert.equal(close.get('profile_section'),'security');
  assert.equal(close.get('table.profile-sessions.search'),'AAL2');
+});
+
+test('an open session stays dismissible without old data during refresh and resolves only against the new snapshot',()=>{
+ const [row]=projectProfileSessions([session],null).rows;
+ const snapshot={state:'ready',rows:[row]};
+ assert.deepEqual(profileSessionInspection(snapshot,[row.id],false),{selected:row,showDrawer:true,missing:false});
+ assert.deepEqual(profileSessionInspection(snapshot,[row.id],true),{selected:null,showDrawer:true,missing:false});
+ const refreshed={...row,updated_at:'2026-10-29T15:00:00Z'};
+ assert.deepEqual(profileSessionInspection({state:'ready',rows:[refreshed]},[row.id],false),
+  {selected:refreshed,showDrawer:true,missing:false});
+ assert.deepEqual(profileSessionInspection({state:'ready',rows:[]},[row.id],false),{selected:null,showDrawer:false,missing:true});
+ for(const state of ['mfa-required','session-required','unavailable']){
+  assert.deepEqual(profileSessionInspection({state,rows:[row]},[row.id],false),{selected:null,showDrawer:false,missing:false});
+ }
 });
 
 test('the mounted history uses the guarded session snapshot, Golden detail, refresh and bilingual avatar',()=>{
@@ -58,10 +73,13 @@ test('the mounted history uses the guarded session snapshot, Golden detail, refr
  const view=source('src/components/profile/ProfileSessionHistory.tsx');
  assert.match(read,/projectProfileSessions\(sessions\.data,sessions\.error\)/);
  assert.match(profile,/<ProfileSessionHistory history=\{model\.sessionHistory\}/);
- assert.match(view,/history\.state==='ready'\?readProfileSession\(history\.rows,selection\):null/);
+ assert.match(view,/profileSessionInspection\(history,selection,refreshing\)/);
  assert.match(view,/startRefresh\(\(\)=>router\.refresh\(\)\)/);
  assert.match(view,/contextKey="profile-sessions"/);
- assert.match(view,/selected&&<P6Drawer/);
+ assert.match(view,/showDrawer&&<P6Drawer/);
+ assert.match(view,/refreshing\?<p role="status" className="text-sm">\{copy\.refreshingSessions\}<\/p>:selected&&<P6PropertyGrid/);
+ assert.match(view,/disabled=\{refreshing\} onClick=\{refreshHistory\}>\{copy\.refreshDetail\}/);
+ assert.match(view,/previousHistory!==history&&!refreshing&&history\.state==='ready'/);
  assert.match(view,/history\.state==='mfa-required'\?<P6CoverageNotice/);
  assert.match(view,/history\.state==='session-required'\?<P6CoverageNotice/);
  assert.doesNotMatch(view,/fetch\(|signOut\(/);
@@ -69,6 +87,8 @@ test('the mounted history uses the guarded session snapshot, Golden detail, refr
  assert.equal(fr.avatar.edit,'Modifier la photo');
  assert.equal(en.avatar.edit,'Edit photo');
  assert.equal(en.sessionDetails,'Session details');
+ assert.equal(fr.refreshDetail,'Actualiser cette session');
+ assert.equal(en.refreshDetail,'Refresh this session');
  assert.deepEqual(Object.keys(fr),Object.keys(en));
 });
 
