@@ -9,6 +9,7 @@ import * as continuity from '../../src/lib/business/commerceContinuity.ts';
 import * as versionRead from '../../src/lib/business/orderVersionRead.ts';
 import * as orders from '../../src/lib/business/orders.ts';
 import * as formatters from '../../src/lib/p6-ui/formatters.ts';
+import * as dateInput from '../../src/lib/p6-ui/dateInput.ts';
 import * as draftOperations from '../../src/lib/business/orderVersionDraft.ts';
 
 const org='asteria-industries';
@@ -50,6 +51,7 @@ function mount(restored:URL,language:'EN'|'FR',result:Result,fetcher?:typeof fet
   '@/components/golden/GoldenPage':{useGoldenDiscardChanges:()=>({request:editing?.confirm??(()=>{}),confirmation:null})},
   '@/lib/business/orders':orders,'@/lib/p6-ui/formatters':formatters,'@/lib/business/commerceContinuity':continuity,'@/lib/business/orderVersionRead':versionRead,
   '@/lib/business/orderVersionDraft':draftOperations,
+  '@/lib/p6-ui/dateInput':dateInput,
   './p6OrderSheetCopy':copyExports,'./p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
   './P6DataTable':{P6DataTable:()=>null},'./P6CommercialTerms':{P6CommercialTerms:()=>null},'./P6BusinessBadge':{P6SemanticBadge:()=>null},
   './P6Primitives':{
@@ -138,6 +140,23 @@ test('the order draft does not copy or save a costing after freshness or write e
  await new Promise<void>(done=>setImmediate(done));
  assert.equal(states[3],'Keep this draft scope');
  const line={id:'line-1',lot:'Lot 1',designation:'Free deliverable',quantity:'1',unitPrice:'0.00',dueDate:'2027-01-01',deliverable:'Delivery',status:'PENDING'};
+ for(const incomplete of [{...line,dueDate:''},{...line,dueDate:'2027-02-29'},{...line,deliverable:'   '}]){
+  states[2]=[incomplete];
+  const needsDelivery=render(quoteReady);
+  assert.equal(needsDelivery.form?.valid,false);
+  assert.match(needsDelivery.html,/Enter a valid due date and a deliverable for each order line/);
+  const correction=needsDelivery.buttons.get('Complete line Free deliverable');
+  assert.ok(correction&&!correction.disabled);
+  assert.ok(needsDelivery.form);
+  await assert.rejects(needsDelivery.form.onSave(),/Enter a valid due date/);
+  assert.equal(commands.length,0);
+ }
+ assert.match(render(quoteReady,'FR').html,/Renseignez une échéance valide et un livrable/);
+ const correction=render(quoteReady).buttons.get('Complete line Free deliverable');
+ assert.ok(correction);
+ correction.click();
+ assert.deepEqual(states[6],{...line,deliverable:'   '});
+ states[6]=null;
  states[2]=[line];
  const beforeRevocation=render(quoteReady);
  assert.ok(beforeRevocation.form?.valid);
