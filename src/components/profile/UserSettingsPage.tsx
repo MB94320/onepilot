@@ -2,6 +2,7 @@
 
 import { use, useId, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from "@tanstack/react-query";
 import { Building2, Globe2, KeyRound, Languages, Laptop, MapPin, Moon, Pencil, Search, ShieldCheck, Sun, UserRound } from "lucide-react";
 
@@ -23,7 +24,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { createClient } from "@/lib/supabase/client";
 import { useThemePreference } from "@/lib/useThemePreference";
 import {useShellLanguage} from '@/lib/p6-ui/shellCopy';
-import { readSettingsPreferences, settingsPreferencesChange, type SettingsPreferences } from "@/lib/profile/settingsPreferences";
+import { notificationPreferencesReturnHref, readSettingsPreferences, settingsPreferencesChange, type SettingsPreferences } from "@/lib/profile/settingsPreferences";
 import {ownMfaOverviewKey,securityPresentation} from "@/lib/profile/settingsSecurity";
 import {loadMfaOverview,type MfaApi} from "@/lib/auth/mfaFlow";
 import {formatP6DateTime} from "@/lib/p6-ui/formatters";
@@ -33,6 +34,9 @@ type SettingsMode = "preferences" | "security";
 
 export default function UserSettingsPage({ params, mode }: Readonly<{ params: Promise<{ orgId: string }>; mode: SettingsMode }>) {
   const { orgId } = use(params);
+  const router=useRouter();
+  const searchParams=useSearchParams();
+  const profileReturnHref=mode==='preferences'?notificationPreferencesReturnHref(searchParams.getAll('preferencesOrigin')):null;
   const shellLanguage=useShellLanguage(),copy=getUserSettingsCopy(shellLanguage),locale=userSettingsLocale(shellLanguage);
   const { rawUser, refreshUser, organization, isLoadingAuth } = useAuth();
   const [theme, setTheme, themeMode] = useThemePreference();
@@ -132,6 +136,11 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
     setPreferenceResult(null);
     setPreferencesEdit(null);
   };
+  const returnToProfile = async () => {
+    if(!profileReturnHref||!await canDiscard())return;
+    setPreferencesEdit(null);
+    router.push(profileReturnHref);
+  };
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (saving || !rawUser || !preferencesEdit || !change?.dirty || !change.valid) return;
@@ -184,6 +193,7 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
     navigation: <AccountSectionTabs orgId={orgId} beforeNavigate={canDiscard} />,
     header: <P6PageHeader title={copy.preferences.title} description={copy.preferences.subtitle}
       helpAction={<PageHelp title={copy.preferences.title} content={preferencesHelp} />}
+      actions={profileReturnHref&&<P6Button disabled={saving} onClick={()=>void returnToProfile()}>{copy.profilePreference.notifyBack}</P6Button>}
       primaryAction={canView && !draft ? <P6Button variant="primary" onClick={editPreferences}><Pencil aria-hidden className="h-4 w-4" />{copy.common.edit}</P6Button> : undefined} />,
     form: canView && draft && change ? <GoldenBlock icon={Languages} title={copy.common.edit}>
       <form id={preferenceFormId} onSubmit={save} aria-busy={saving} data-p6-form data-p6-form-dirty={change.dirty} className="space-y-4">
@@ -245,7 +255,7 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
     {confirmation}
     {isLoadingAuth ? <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{details.loading}</p>
       : !rawUser ? <P6EmptyState title={details.unavailable} description={details.unavailableDetail} />
-      : matches ? <GoldenBlock icon={Languages} title={copy.preferences.activeTitle} subtitle={copy.preferences.activeSubtitle}>
+      : matches ? <section id="notification-preferences" tabIndex={-1} className="scroll-mt-24" aria-label={copy.preferences.activeTitle}><GoldenBlock icon={Languages} title={copy.preferences.activeTitle} subtitle={copy.preferences.activeSubtitle}>
           <P6PropertyGrid items={[
             { label: copy.preferences.language, value: languageLabel },
             { label: copy.preferences.timezone, value: saved.timezone },
@@ -255,7 +265,7 @@ export default function UserSettingsPage({ params, mode }: Readonly<{ params: Pr
             { label: copy.preferences.applicationNotifications, value: saved.notificationsApp ? copy.common.active : copy.common.inactive },
             { label: copy.preferences.emailNotifications, value: saved.notificationsEmail ? copy.common.active : copy.common.inactive },
           ]} />
-        </GoldenBlock>
+        </GoldenBlock></section>
       : <P6EmptyState title={details.noMatches} description={details.noMatchesDetail} />}
     {preferenceResult === "saved" && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.preferences.saved}</p>}
     {preferenceResult === "savedWithoutLocalLanguage" && <p role="status" className="text-sm text-amber-700 dark:text-amber-200">{details.savedWithoutLocalLanguage}</p>}

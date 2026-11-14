@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { UserRound } from "lucide-react";
+import Link from 'next/link';
 import { useRouter, useSearchParams } from "next/navigation";
-import { GoldenBlock as GoldenBlockBase, goldenInputClassName, useGoldenDiscardChanges } from "@/components/golden/GoldenPage";
+import { GoldenBlock as GoldenBlockBase, goldenInputClassName, goldenSecondaryButtonClassName, useGoldenDiscardChanges } from "@/components/golden/GoldenPage";
 import { P6ActionMenu, P6Button, P6CoverageNotice, P6Drawer, P6EmptyState, P6PageHeader, P6SemanticBadge, P6StatusBadge, P6Tabs } from "@/components/p6/P6Primitives";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import { P6BusinessForm } from "@/components/p6/P6BusinessForm";
@@ -15,6 +16,7 @@ import { useThemePreference } from "@/lib/useThemePreference";
 import { adminDisplay } from "@/lib/admin/adminPresentation";
 import { ProfileAvatarEditor } from "./ProfileAvatarEditor";
 import { validTimezone, type ProfilePreferences } from "@/lib/profile/preferences";
+import { profileNotificationDestinations } from '@/lib/profile/settingsPreferences';
 import { LANGUAGE_CHANGE_EVENT, LANGUAGE_STORAGE_KEY } from "@/config/translations";
 import { timezoneOptions } from "@/lib/p6-ui/timezones";
 import { P6SearchableSelect } from "@/components/p6/P6SearchableSelect";
@@ -81,7 +83,7 @@ function ProfileOrganizations({model,language}:{model:ProfileModel;language:stri
 }
 
 export function ProfileWorkspace({model}:{model:ProfileModel}) {
- const router=useRouter();const {rawUser,refreshUser,isLoadingAuth}=useAuth();const avatar=useAccountAvatar(rawUser);
+ const router=useRouter();const {rawUser,refreshUser,isLoadingAuth,memberships}=useAuth();const avatar=useAccountAvatar(rawUser);
  const language=useP6SelectorLanguage(),copy=getProfileSecurityCopy(language),locale=language==='EN'?'en':'fr';
  const settingsCopy=getUserSettingsCopy(language),preferenceCopy=settingsCopy.profilePreference;
  const sectionValues=useSearchParams().getAll('profile_section');
@@ -112,6 +114,8 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
  const preferenceDirty=JSON.stringify(prefs)!==savedPreferencesKey;
  const preferenceValid=model.canSave&&validTimezone(prefs.timezone);
  const preferenceReadOnly=preferenceSaving||!model.canSave;
+ const notificationDestinations=section==='preferences'&&rawUser&&!isLoadingAuth
+  ?profileNotificationDestinations(model.organizations,memberships,model.account.founder):[];
  const timezones=useMemo(()=>timezoneOptions(savedPreferences.timezone).map(option=>locale==='en'?{...option,group:option.value.split('/')[0],label:option.value==='UTC'?'UTC — Coordinated Universal Time':option.value.replaceAll('_',' ')}:option),[savedPreferences.timezone,locale]);
  const languages={fr:settingsCopy.preferenceDetails.french,en:settingsCopy.preferenceDetails.english,es:settingsCopy.preferenceDetails.legacyLanguage};
  const savedLanguage=savedPreferences.language.toUpperCase();
@@ -211,7 +215,10 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
    <label className="block text-sm">{settingsCopy.preferences.theme}<select disabled={preferenceReadOnly} className={goldenInputClassName} value={prefs.theme} onChange={event=>editPreferences({theme:event.target.value as ProfilePreferences["theme"]})}>{(['light','dark','system'] as const).map(value=><option key={value} value={value}>{userSettingsThemeLabel(value,language)}</option>)}</select></label>
    <label className="block text-sm">{settingsCopy.preferences.dateFormat}<select disabled={preferenceReadOnly} className={goldenInputClassName} value={prefs.dateFormat} onChange={event=>editPreferences({dateFormat:event.target.value as ProfilePreferences["dateFormat"]})}>{Object.entries(settingsCopy.preferenceDetails.dateFormats).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select></label>
    <P6SearchableSelect disabled={preferenceReadOnly} label={settingsCopy.preferences.timezone} value={prefs.timezone} options={timezones} onChange={timezone=>editPreferences({timezone})}/>
-  </div></P6BusinessForm><section className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-700"><h3 className="text-sm font-semibold">{settingsCopy.preferences.notifications}</h3><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{preferenceCopy.notifyUnavailable}</p></section></GoldenBlock>}
+  </div></P6BusinessForm><section className="mt-5 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700"><h3 className="text-sm font-semibold">{settingsCopy.preferences.notifications}</h3><p className="text-sm text-slate-600 dark:text-slate-300">{preferenceCopy.notifyUnavailable}</p>
+   {isLoadingAuth?<p role="status" className="text-sm">{preferenceCopy.notifyChecking}</p>:notificationDestinations.length===0?<p className="text-sm">{preferenceCopy.notifyNoOrganization}</p>:
+    <ul className="flex flex-wrap gap-2">{notificationDestinations.map(destination=><li key={destination.id}><Link prefetch={false} href={destination.href} className={goldenSecondaryButtonClassName}>{preferenceCopy.notifyOpen(destination.name)}</Link></li>)}</ul>}
+  </section></GoldenBlock>}
   {section==='organizations'&&<ProfileOrganizations model={model} language={language}/>}
   {section==="security"&&rawUser&&!isLoadingAuth&&<ProfileSessionHistory history={model.sessionHistory} lastSignIn={model.account.lastSignIn}
    language={language} timeZone={savedPreferences.timezone}/>}

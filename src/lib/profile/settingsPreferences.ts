@@ -1,4 +1,16 @@
 import { validTimezone } from "./preferences.ts";
+import { visibleTenants, type MembershipBoundary } from '../p6-ui/contracts.ts';
+
+const organizationIdPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+export function profileNotificationDestinations(organizations:readonly {id:string;name:string}[],memberships:readonly MembershipBoundary[],founder:boolean,now=Date.now()) {
+ const tenants=organizations.filter(organization=>organizationIdPattern.test(organization.id)).map(organization=>({...organization,slug:null}));
+ return visibleTenants(tenants,memberships,founder,now).map(({id,name})=>({id,name,href:`/${encodeURIComponent(id)}/preferences?preferencesOrigin=profile#notification-preferences`}));
+}
+
+export function notificationPreferencesReturnHref(origins:readonly string[]) {
+ return origins.length===1&&origins[0]==='profile'?'/profile?profile_section=preferences':null;
+}
 
 export type SettingsLanguage = "fr-FR" | "en-US" | "es";
 export type SettingsTheme = "light" | "dark" | "system";

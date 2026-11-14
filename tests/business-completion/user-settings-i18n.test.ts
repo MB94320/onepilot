@@ -12,7 +12,7 @@ import {
   userSettingsLocale,
   userSettingsThemeLabel,
 } from "../../src/components/profile/UserSettingsCopy.ts";
-import { readSettingsPreferences, settingsPreferencesChange } from "../../src/lib/profile/settingsPreferences.ts";
+import { notificationPreferencesReturnHref, profileNotificationDestinations, readSettingsPreferences, settingsPreferencesChange } from "../../src/lib/profile/settingsPreferences.ts";
 import { ownMfaOverviewKey, securityPresentation } from "../../src/lib/profile/settingsSecurity.ts";
 import { getMfaSecurityCopy, localizedMfaFailure } from "../../src/components/profile/mfaSecurityCopy.ts";
 import { getProfileSecurityCopy } from "../../src/components/profile/profileSecurityCopy.ts";
@@ -237,6 +237,82 @@ test('leaving Profile Preferences waits for an explicit discard and restores key
  assert.match(source,/preferenceValid=model\.canSave&&validTimezone\(prefs\.timezone\)/);
  assert.equal(source.match(/disabled=\{preferenceReadOnly\}/g)?.length,4);
  assert.equal(getUserSettingsCopy('EN').profilePreference.reloadedTitle,'Preferences refreshed');
+});
+
+test('Profile routes notification preferences through the accessible organization and returns after resolving a local draft',async()=>{
+ const id='a1111111-1111-4111-8111-111111111111';
+ const expired='b1111111-1111-4111-8111-111111111111';
+ const now=Date.parse('2026-11-14');
+ const organizations=[{id,name:'ASTERIA'},{id:expired,name:'Expired'},{id:'../outside',name:'Invalid'}];
+ const memberships=[{organization_id:id,status:'active'},{organization_id:expired,status:'active',ends_at:'2026-11-14'}];
+ const [destination]=profileNotificationDestinations(organizations,memberships,false,now);
+ assert.deepEqual(profileNotificationDestinations(organizations,memberships,false,now),[{id,name:'ASTERIA',href:`/${id}/preferences?preferencesOrigin=profile#notification-preferences`}]);
+ assert.deepEqual(profileNotificationDestinations(organizations,[],false,now),[]);
+ assert.equal(profileNotificationDestinations(organizations,[],true,now).length,2);
+ const origins=new URL(destination.href,'http://localhost').searchParams.getAll('preferencesOrigin');
+ const profileReturnHref=notificationPreferencesReturnHref(origins);
+ assert.equal(profileReturnHref,'/profile?profile_section=preferences');
+ assert.equal(notificationPreferencesReturnHref(['profile','profile']),null);
+ assert.equal(notificationPreferencesReturnHref(['https://outside.invalid']),null);
+ const settings=read('src/components/profile/UserSettingsPage.tsx');
+ const block=settings.slice(settings.indexOf('  const returnToProfile = async'),settings.indexOf('  const save = async'));
+ const js=ts.transpileModule(block,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const actions:string[]=[];
+ let discard=false;
+ const run=new Function('profileReturnHref','canDiscard','setPreferencesEdit','router',`${js}\nreturn returnToProfile;`)(profileReturnHref,async()=>discard,()=>actions.push('clear'),{push:(path:string)=>actions.push(path)}) as ()=>Promise<void>;
+ await run();
+ assert.deepEqual(actions,[]);
+ discard=true;
+ await run();
+ assert.deepEqual(actions,['clear',profileReturnHref]);
+ assert.match(settings,/id="notification-preferences"/);
+ assert.match(settings,/profileReturnHref&&<P6Button disabled=\{saving\}/);
+ assert.match(read('src/components/profile/ProfileWorkspace.tsx'),/notificationDestinations\.map\(destination/);
+ assert.equal(getUserSettingsCopy('EN').profilePreference.notifyBack,'Back to profile preferences');
+});
+
+test('the outgoing notification link uses the mounted Profile preference form guard',async()=>{
+ const profile=read('src/components/profile/ProfileWorkspace.tsx');
+ const form=read('src/components/p6/P6BusinessForm.tsx');
+ const guard=read('src/components/p6/useP6DirtyGuard.ts');
+ const route=read('src/app/[orgId]/(protected)/preferences/page.tsx');
+ assert.match(route,/<UserSettingsPage params=\{params\} mode="preferences"/);
+ assert.match(profile,/<P6BusinessForm\s+key=\{savedPreferencesKey\}\s+dirty=\{preferenceDirty\}/);
+ assert.match(profile,/notificationDestinations\.map\(destination=><li[^>]+><Link prefetch=\{false\} href=\{destination\.href\}/);
+ assert.match(form,/useP6CanonicalDirtyGuard\(formDirty,busy\)/);
+ const body=guard.slice(guard.indexOf('export function useP6CanonicalDirtyGuard'),guard.indexOf('/** DEPRECATE_TEMPORARILY')).replace('export ','');
+ const code=ts.transpileModule(body,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const href='http://localhost/a1111111-1111-4111-8111-111111111111/preferences?preferencesOrigin=profile#notification-preferences';
+ const navigation:string[]=[];
+ class LinkTarget {closest(selector:string){assert.equal(selector,'a[href]');return {href,hasAttribute:()=>false};}}
+ let navigate:((event:unknown)=>void)|undefined;
+ let approved=false;
+ let confirmations=0;
+ const getGuard=new Function('useEffect','useGoldenDiscardChanges','window','document','Element',`${code}\nreturn useP6CanonicalDirtyGuard;`)(
+  (effect:()=>void)=>effect(),()=>({request:async()=>{confirmations++;return approved;}}),
+  {addEventListener:()=>{},location:{assign:(url:string)=>navigation.push(url)}},
+  {addEventListener:(type:string,handler:(event:unknown)=>void,capture:boolean)=>{assert.equal(type,'click');assert.equal(capture,true);navigate=handler;}},
+  LinkTarget,
+ ) as (dirty:boolean,busy:boolean)=>unknown;
+ const click=async()=>{
+  const event={button:0,target:new LinkTarget(),prevented:false,stopped:false,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;}};
+  navigate?.(event);
+  await Promise.resolve();
+  assert.equal(event.prevented,true);
+  assert.equal(event.stopped,true);
+ };
+ getGuard(true,false);
+ await click();
+ assert.equal(confirmations,1);
+ assert.deepEqual(navigation,[]);
+ approved=true;
+ await click();
+ assert.equal(confirmations,2);
+ assert.deepEqual(navigation,[href]);
+ getGuard(true,true);
+ await click();
+ assert.equal(confirmations,2);
+ assert.deepEqual(navigation,[href]);
 });
 
 test("the real canonical badge render preserves FR and EN labels on Profile and Admin",()=>{
