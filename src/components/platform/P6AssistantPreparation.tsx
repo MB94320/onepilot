@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import {useMutation,useQuery} from "@tanstack/react-query";
-import {documentCataloguePath,documentStatusLabel,type DocumentReviewEntry} from "@/lib/business/documentReferences";
+import {documentCataloguePath,documentStatusLabel,normalizeDocumentIdentifier,type DocumentReviewEntry} from "@/lib/business/documentReferences";
 import {documentPulseReviewSelection,documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
 import {assistantSelection} from "@/lib/business/assistantTopics";
 import {pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from "@/lib/business/assistantCommerceSource";
@@ -24,6 +24,8 @@ import { P6DateInput } from '@/components/p6/P6DateInput';
 import { HrSectionCard } from "@/components/hr/HrReferenceUi";
 import {P6PulseIcon} from '@/components/branding/P6PulseIcon';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {P6DocumentVersionHistory} from '@/components/p6/P6DocumentVersionHistory';
+import {documentVersionPulseCopy,pulseDocumentVersionReturnHref} from '@/lib/business/documentVersionPulseNavigation';
 
 const commerceSourceCopy={
  FR:{
@@ -222,6 +224,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const language=useP6SelectorLanguage();
   const copy=preparationCopy[language==='EN'?'EN':'FR'];
   const locale=language==='EN'?'en':'fr';
+  const versionCopy=documentVersionPulseCopy(language);
   const {allowedModules,active,canAdmin,loading:tenantLoading,error:tenantError,switching:tenantSwitching}=useP6Tenant();
   const tenant=active&&(active.slug===orgId||active.id===orgId)?active:null;
   const ambiguousContext=ambiguousPulseParameters(useSearchParams()).length>0;
@@ -279,6 +282,9 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const documentResultCount=documentSearchSource?.total??0;
   const {page:documentPage,pageCount:documentPages,results:documentResults,selected:searchSource}=
    assistantDocumentPage(documentSearchSource?.rows??[],workspace.assistant_document_page,workspace.assistant_search_document);
+  const versionRequested=Boolean(workspace.assistant_search_version);
+  const requestedVersion=normalizeDocumentIdentifier(workspace.assistant_search_version);
+  const clearRequestedVersion=()=>updateWorkspace({assistant_search_version:''});
   const reviewOpen=workspace.assistant_review==='open'&&intent?.read==="review";
   const review=useQuery<DocumentReviewEntry[]>({
    queryKey:['assistant-document-review',tenant?.id],enabled:reviewOpen&&canReadDocuments,retry:false,staleTime:0,gcTime:0,
@@ -349,7 +355,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_search_document:'',assistant_project_read:'',assistant_commerce_read:'',assistant_audit_read:''});setProjectDraft(null);setQuestionDraft(null);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_search_document:'',assistant_search_version:'',assistant_project_read:'',assistant_commerce_read:'',assistant_audit_read:''});setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -383,7 +389,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </div>}
         {documentContext&&<label className="block text-sm">{copy.documentQuery}
           <input className={goldenInputClassName+' mt-1 w-full'} value={workspace.assistant_document} maxLength={121} placeholder={copy.documentQueryPlaceholder}
-            onChange={event=>updateWorkspace({assistant_document:event.target.value,assistant_document_search:'',assistant_document_page:'',assistant_search_document:''})}/>
+            onChange={event=>updateWorkspace({assistant_document:event.target.value,assistant_document_search:'',assistant_document_page:'',assistant_search_document:'',assistant_search_version:''})}/>
           {invalidDocumentQuery&&<span role="alert" className="mt-1 block">{copy.invalidDocumentQuery}</span>}
         </label>}
         <label className="block text-sm">{copy.workQuestion}
@@ -493,19 +499,29 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         <P6Button variant="secondary" disabled={!documentQuery||invalidDocumentQuery||documentSearch.isFetching} onClick={()=>{
           if(!documentQuery||invalidDocumentQuery)return;
           if(requestedDocumentQuery===documentQuery)void documentSearch.refetch();
-          else updateWorkspace({assistant_document:documentQuery,assistant_document_search:'open',assistant_document_page:'',assistant_search_document:''});
+          else updateWorkspace({assistant_document:documentQuery,assistant_document_search:'open',assistant_document_page:'',assistant_search_document:'',assistant_search_version:''});
         }}>{copy.searchCatalogue}</P6Button>
         {requestedDocumentQuery&&(documentSearch.isPending||documentSearch.isFetching?<p role="status" className="text-sm">{copy.searchingCatalogue}</p>:documentSearch.isError?<div className="space-y-2"><p role="alert" className="text-sm">{searchErrorLabel(documentSearch.error,copy)}</p><P6Button variant="ghost" onClick={()=>void documentSearch.refetch()}>{copy.retry}</P6Button></div>:documentSearchSource&&<div className="space-y-2 text-sm">
           <p role="status">{documentSearchSource.total===0?copy.searchEmpty:copy.searchCount(documentSearchSource.total)}</p>
           {workspace.assistant_search_document&&!searchSource&&<P6CoverageNotice title={copy.searchSource} tone="warning"
-            action={<P6Button onClick={()=>updateWorkspace({assistant_search_document:''})}>{copy.clearSearchSource}</P6Button>}>{copy.searchSourceMissing}</P6CoverageNotice>}
+            action={<P6Button onClick={()=>updateWorkspace({assistant_search_document:'',assistant_search_version:''})}>{copy.clearSearchSource}</P6Button>}>{copy.searchSourceMissing}</P6CoverageNotice>}
+          {versionRequested&&(!requestedVersion||!searchSource)&&<P6CoverageNotice title={copy.searchSource} tone="warning"
+            action={<P6Button onClick={clearRequestedVersion}>{versionCopy.clear}</P6Button>}>{versionCopy.invalid}</P6CoverageNotice>}
+          {tenant&&searchSource&&requestedVersion&&<P6DocumentVersionHistory key={`${tenant.id}:${searchSource.id}:${requestedVersion}`}
+            orgId={tenant.id} documentId={searchSource.id} selectedVersionId={requestedVersion} exactOnly onClearVersion={clearRequestedVersion}
+            renderVerifiedSelection={version=>{
+              const href=pulseDocumentVersionReturnHref(orgId,searchSource.id,version.id,requestedDocumentQuery,documentPage+1);
+              return <P6CoverageNotice title={versionCopy.source} action={href?<Link prefetch={false} className={goldenSecondaryButtonClassName} href={href}>{versionCopy.back}</Link>:undefined}>
+                {versionCopy.metadata}
+              </P6CoverageNotice>;
+            }}/>}
           {documentResults.length>0&&<ul className="grid gap-2 sm:grid-cols-2">{documentResults.map(entry=><li key={entry.id} className="min-w-0 space-y-1 rounded-lg border border-slate-200 p-3 [overflow-wrap:anywhere] dark:border-slate-700">
-            <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full text-left'} href={documentCataloguePath(orgId,entry.id,requestedDocumentQuery,'pulse-search',documentPage+1)}>{entry.code} · {entry.title}</Link>
+            {versionRequested&&entry.id===searchSource?.id?<span>{entry.code} · {entry.title}</span>:<Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full text-left'} href={documentCataloguePath(orgId,entry.id,requestedDocumentQuery,'pulse-search',documentPage+1)}>{entry.code} · {entry.title}</Link>}
             {entry.id===searchSource?.id&&<span className="block text-xs font-semibold">{copy.searchSource}</span>}
             <span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">{documentStatusLabel(entry.status,locale)} · {copy.documentOwner}: {entry.owner??copy.unassigned}</span>
           </li>)}</ul>}
           <P6Pagination count={documentResultCount} page={documentPage} pages={documentPages}
-            onPage={page=>updateWorkspace({assistant_document_page:page>0?String(page+1):'',assistant_search_document:''})}/>
+            onPage={page=>updateWorkspace({assistant_document_page:page>0?String(page+1):'',assistant_search_document:'',assistant_search_version:''})}/>
         </div>)}
       </section>}
       {canReadDocuments&&intent?.read==="review"&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={copy.directCatalogue}>

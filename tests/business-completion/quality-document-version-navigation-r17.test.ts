@@ -16,7 +16,8 @@ test('Quality evidence keeps an explicit version selection and opens the exact G
  assert.match(source,/verifiedSelectionNotice=\{selectedGedVersionHref&&<Link[^>]*href=\{selectedGedVersionHref\}[^>]*>\{copy\.ficheVersion\}/);
  assert.match(source,/href=\{selectedGedHref\}[^>]*>\{copy\.fiche\}/);
  const history=readFileSync(new URL('../../src/components/p6/P6DocumentVersionHistory.tsx',import.meta.url),'utf8');
- assert.match(history,/confirmed\?versions\.data\?\.find\(version=>version\.id===selectedVersionId\)\?\?null:null/);
+ assert.match(history,/confirmed\?versions\.data\?\.filter\(version=>version\.id===selectedVersionId\):undefined/);
+ assert.match(history,/const selectedVersion=matches\?\.length===1\?matches\[0\]:null/);
  assert.match(history,/\{selectedVersion&&verifiedSelectionNotice\}/);
 });
 

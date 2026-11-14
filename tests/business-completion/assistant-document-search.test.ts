@@ -43,8 +43,8 @@ test('Pulse reads the guarded catalogue on demand and links canonical fiches',()
  assert.match(source,/queryKey:\['assistant-document-search',tenant\?\.id,requestedDocumentQuery,workspace\.assistant_search_document\]/);
  assert.match(source,/enabled:requestedDocumentQuery!==null&&canReadDocuments&&intent\?\.read==='catalogue'/);
  assert.match(source,/requestedDocumentQuery=workspace\.assistant_document_search==='open'&&documentQuery&&!invalidDocumentQuery\?documentQuery:null/);
- assert.match(source,/onChange=\{event=>updateWorkspace\(\{assistant_document:event\.target\.value,assistant_document_search:'',assistant_document_page:'',assistant_search_document:''\}\)\}/);
- assert.match(source,/updateWorkspace\(\{assistant_document:documentQuery,assistant_document_search:'open',assistant_document_page:'',assistant_search_document:''\}\)/);
+ assert.match(source,/onChange=\{event=>updateWorkspace\(\{assistant_document:event\.target\.value,assistant_document_search:'',assistant_document_page:'',assistant_search_document:'',assistant_search_version:''\}\)\}/);
+ assert.match(source,/updateWorkspace\(\{assistant_document:documentQuery,assistant_document_search:'open',assistant_document_page:'',assistant_search_document:'',assistant_search_version:''\}\)/);
  assert.match(source,/\/documents\/catalog',\{cache:'no-store',credentials:'same-origin',signal\}/);
  assert.match(source,/assistantDocumentSearch\(result\.rows,requestedDocumentQuery\?\?'',workspace\.assistant_search_document\)/);
  assert.match(source,/documentCataloguePath\(orgId,entry\.id,requestedDocumentQuery,'pulse-search',documentPage\+1\)/);

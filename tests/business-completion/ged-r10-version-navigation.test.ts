@@ -11,7 +11,8 @@ test('an accessible exact version becomes the URL-backed GED selection',()=>{
  assert.match(page,/onSelectVersion=\{selectDocumentVersion\}/);
  assert.match(page,/const selectDocumentVersion=\(ged_version:string\)=>\{\s*resetMasterDownload\(\);\s*setWorkspace\(\{ged_version,ged_compare_version:""\}\)/);
  assert.match(page,/setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:"",ged_compare_version:""\}\)/);
- assert.match(history,/versions\.data\?\.find\(version=>version\.id===selectedVersionId\)\?\?null/);
+ assert.match(history,/confirmed\?versions\.data\?\.filter\(version=>version\.id===selectedVersionId\):undefined/);
+ assert.match(history,/const selectedVersion=matches\?\.length===1\?matches\[0\]:null/);
  assert.match(history,/aria-pressed=\{active\}/);
  assert.match(history,/onClick=\{\(\)=>onSelectVersion\(version\.id\)\}/);
 });

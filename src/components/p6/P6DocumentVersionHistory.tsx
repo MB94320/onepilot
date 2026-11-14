@@ -9,9 +9,10 @@ import {documentStatusLabel,documentVersionRequestPath,type DocumentVersionRead}
 import {documentVersionComparison} from '@/lib/business/documentContextLinks';
 import {formatP6DateTime} from '@/lib/p6-ui/formatters';
 
-export function P6DocumentVersionHistory({orgId,documentId,view='catalogue',selectedVersionId=null,onSelectVersion,onClearVersion,verifiedSelectionNotice,comparisonVersionId=null,invalidComparison=false,onSelectComparison}:{
+export function P6DocumentVersionHistory({orgId,documentId,view='catalogue',selectedVersionId=null,onSelectVersion,onClearVersion,verifiedSelectionNotice,renderVerifiedSelection,exactOnly=false,comparisonVersionId=null,invalidComparison=false,onSelectComparison}:{
  orgId:string;documentId:string;view?:'catalogue'|'quality';selectedVersionId?:string|null;onSelectVersion?:(versionId:string)=>void;
  onClearVersion?:()=>void;verifiedSelectionNotice?:ReactNode;
+ renderVerifiedSelection?:(version:DocumentVersionRead)=>ReactNode;exactOnly?:boolean;
  comparisonVersionId?:string|null;invalidComparison?:boolean;onSelectComparison?:(versionId:string)=>void;
 }) {
  const language=useP6SelectorLanguage();
@@ -41,7 +42,8 @@ export function P6DocumentVersionHistory({orgId,documentId,view='catalogue',sele
   },
  });
  const confirmed=versions.isSuccess&&!versions.isFetching&&!versions.isPlaceholderData;
- const selectedVersion=confirmed?versions.data?.find(version=>version.id===selectedVersionId)??null:null;
+ const matches=confirmed?versions.data?.filter(version=>version.id===selectedVersionId):undefined;
+ const selectedVersion=matches?.length===1?matches[0]:null;
  const selectedUnavailable=Boolean(selectedVersionId&&confirmed&&!selectedVersion);
  const comparison=confirmed?documentVersionComparison(versions.data,selectedVersionId,comparisonVersionId):null;
  const comparisonUnavailable=invalidComparison||Boolean(comparisonVersionId&&confirmed&&!comparison);
@@ -50,17 +52,19 @@ export function P6DocumentVersionHistory({orgId,documentId,view='catalogue',sele
  const clearSelection=onClearVersion?<P6Button onClick={onClearVersion}>{copy.back}</P6Button>:undefined;
  const clearFailedAddress=onClearVersion&&(selectedVersionId||comparisonVersionId||invalidComparison)
   ?<P6Button onClick={onClearVersion}>{copy.returnToRecord}</P6Button>:undefined;
+ const listed=exactOnly?(selectedVersion?[selectedVersion]:[]):confirmed?versions.data:[];
  return <section className="space-y-2" aria-label={copy.label}>
   <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{copy.title}</h3>
-  {versions.isPending||versions.isFetching?<p role="status" className="text-sm">{copy.loading}</p>:
+  {versions.isPending||versions.isFetching||versions.isPlaceholderData?<p role="status" className="text-sm">{copy.loading}</p>:
    versions.isError?<div className="space-y-2">
     <p role="alert" className="text-sm">{errorLabel}</p>
     <P6Button onClick={()=>void versions.refetch()}>{copy.retry}</P6Button>
     {clearFailedAddress}
-   </div>:!versions.data.length?<p role="status" className="text-sm">{copy.empty}</p>:
-   <ol className="space-y-2">{versions.data.map(version=>{const active=version.id===selectedVersionId;const content=<><span className="font-medium">{copy.version} {version.number}</span><span>{documentStatusLabel(version.status,locale)}</span><time dateTime={version.createdAt} className="text-xs text-slate-600 dark:text-slate-300">{formatP6DateTime(version.createdAt,{locale})}</time>{active&&<span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">{copy.selected}</span>}</>;return <li key={version.id} className={`rounded-lg border px-3 py-2 text-sm ${active?'border-indigo-400 bg-indigo-50 dark:border-indigo-500 dark:bg-indigo-950/30':'border-slate-200 dark:border-slate-700'}`}>{onSelectVersion?<button type="button" className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 text-left" aria-label={`${copy.open} ${version.number}`} aria-pressed={active} onClick={()=>onSelectVersion(version.id)}>{content}</button>:<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">{content}</div>}</li>;})}</ol>}
+   </div>:!listed.length?(selectedUnavailable?null:<p role="status" className="text-sm">{copy.empty}</p>):
+   <ol className="space-y-2">{listed.map(version=>{const active=version.id===selectedVersion?.id;const content=<><span className="font-medium">{copy.version} {version.number}</span><span>{documentStatusLabel(version.status,locale)}</span><time dateTime={version.createdAt} className="text-xs text-slate-600 dark:text-slate-300">{formatP6DateTime(version.createdAt,{locale})}</time>{active&&<span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">{copy.selected}</span>}</>;return <li key={version.id} className={`rounded-lg border px-3 py-2 text-sm ${active?'border-indigo-400 bg-indigo-50 dark:border-indigo-500 dark:bg-indigo-950/30':'border-slate-200 dark:border-slate-700'}`}>{onSelectVersion?<button type="button" className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 text-left" aria-label={`${copy.open} ${version.number}`} aria-pressed={active} onClick={()=>onSelectVersion(version.id)}>{content}</button>:<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">{content}</div>}</li>;})}</ol>}
   {selectedUnavailable&&<P6CoverageNotice title={copy.title} tone="warning" action={clearSelection}>{copy.selectedUnavailable}</P6CoverageNotice>}
   {selectedVersion&&verifiedSelectionNotice}
+  {selectedVersion&&renderVerifiedSelection?.(selectedVersion)}
   {comparisonUnavailable&&onSelectComparison&&<P6CoverageNotice title={copy.comparison} tone="warning" action={<P6Button onClick={()=>onSelectComparison('')}>{copy.clearComparison}</P6Button>}>{copy.comparisonUnavailable}</P6CoverageNotice>}
   {selectedVersion&&onSelectComparison&&versions.data&&versions.data.length>1&&<label className="block space-y-1 text-sm">
    <span>{copy.compare}</span>
