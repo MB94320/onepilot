@@ -14,3 +14,25 @@ test('saving from an older order page reloads recent versions and keeps the retu
  assert.match(ui,/selected=orderVersionId\?data\?\.versions\.find\(v=>v\.id===versionId\):data\?\.versions\[0\]/);
  assert.match(ui,/onSave=\{saveVersion\}/);
 });
+
+test('order reconciliation reads the selected authorized costing version and reports missing inputs',()=>{
+ const ui=readFileSync('src/components/p6/P6OrderSheet.tsx','utf8');
+ assert.match(ui,/readCommerceCostingReference\(quoteId,costingId,/);
+ assert.match(ui,/AbortSignal\.timeout\(12_000\)/);
+ assert.match(ui,/quoteQuery\.data\?\.versions\.find\(v=>v\.id===costingId\)/);
+ assert.match(ui,/disabled=\{!data\.quoteOptions\.length\} disabledReason=\{copy\.noEligible\}/);
+ assert.match(ui,/orderAmountMinor===null\?copy\.notAvailable/);
+ assert.match(ui,/total===orderAmountMinor/);
+ assert.match(ui,/Object\.values\(terms\)\.some\(Boolean\).*confirmChange/);
+});
+
+test('the active order drawer, line actions and shared commercial terms use a bilingual contract',()=>{
+ const ui=readFileSync('src/components/p6/P6OrderSheet.tsx','utf8');
+ const terms=readFileSync('src/components/p6/P6CommercialTerms.tsx','utf8');
+ const copy=readFileSync('src/components/p6/p6OrderSheetCopy.ts','utf8');
+ for(const member of ['drawer','noEligible','openAvv','copyLines','reconcile','saveHelp']) assert.ok(ui.includes('copy.'+member));
+ assert.match(copy,/Order · Lines and reconciliation/);
+ assert.match(copy,/Commercial and delivery terms/);
+ assert.match(terms,/formatP6Date\(value\.deliveryDate,\{locale:english\?'en':'fr'/);
+ assert.match(ui,/formatP6Currency\(minor\/100,\{locale,currency/);
+});
