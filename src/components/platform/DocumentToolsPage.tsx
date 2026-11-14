@@ -43,7 +43,7 @@ import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {normalizeSearch} from '@/lib/p6-ui/search';
 import {financeDocumentContextRows,getFinanceDocumentContextCopy} from '@/lib/finance/documentNavigation';
 import {commerceGeneratedCatalogueReturnHref,commerceGeneratedDocumentsCopy} from '@/lib/business/commerceGeneratedDocuments';
-import {documentVersionPulseCopy,documentVersionPulseHref} from '@/lib/business/documentVersionPulseNavigation';
+import {documentPulseVersionContinuation,documentVersionPulseCopy,documentVersionPulseHref} from '@/lib/business/documentVersionPulseNavigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {catalogueColumnFilterValue,documentCatalogueSelectionReady,documentVersionAddressPresent,documentVersionScopeDefaults,documentReviewQueueScope,documentReviewCatalogueRecord,documentReviewScopeDefaults,matchesCatalogueColumnFilter} from './documentCatalogueFilters';
 
@@ -649,12 +649,14 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   {label:detailCopy.publication,value:text(selected.status).toLowerCase()==='published'?detailCopy.published:detailCopy.notPublished},
   {label:detailCopy.downloadRight,value:exportAuthority.isPending||exportAuthority.isFetching?detailCopy.checking:exportAuthority.isError?masterCopy.authorityUnavailable:masterExportReady?detailCopy.allowed:detailCopy.denied},
  ]),
- ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{qualityReturnHref&&<Link className={goldenSecondaryButtonClassName} href={qualityReturnHref} prefetch={false}><ArrowLeft aria-hidden size={16}/>{copy.actions.backToQualityEvidence}</Link>}{commerceReturn}{contextReturn&&<Link className={goldenSecondaryButtonClassName} href={contextReturn.href}>{contextReturn.label}</Link>}{pulseSourceHref&&<Link className={goldenSecondaryButtonClassName} href={pulseSourceHref} prefetch={false}><Bot aria-hidden size={16}/>{detailCopy.openInPulse}</Link>}</div>}
+ ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{qualityReturnHref&&<Link className={goldenSecondaryButtonClassName} href={qualityReturnHref} prefetch={false}><ArrowLeft aria-hidden size={16}/>{copy.actions.backToQualityEvidence}</Link>}{commerceReturn}{contextReturn&&(!versionAddressPresent||!pulseReturn)&&<Link className={goldenSecondaryButtonClassName} href={contextReturn.href}>{contextReturn.label}</Link>}{pulseSourceHref&&<Link className={goldenSecondaryButtonClassName} href={pulseSourceHref} prefetch={false}><Bot aria-hidden size={16}/>{detailCopy.openInPulse}</Link>}</div>}
  {mode==='sharing'&&!isReview&&catalogueSelectionReady&&!versionAddressPresent&&<DocumentRecordShareAction orgId={orgId} documentId={String(selected.id)}/>}
 {config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={selectDocumentVersion} onClearVersion={clearVersionAddress} comparisonVersionId={comparisonVersion.id} invalidComparison={comparisonVersion.ambiguous||("invalid" in comparisonVersion&&comparisonVersion.invalid)} onSelectComparison={selectDocumentComparison}
  renderVerifiedSelection={canOpenVersionInPulse&&pulseSourceQuery?version=>{
-   const href=documentVersionPulseHref(orgId,pulseSourceQuery,String(selected.id),version.id);
-   return href?<Link className={goldenSecondaryButtonClassName} href={href} prefetch={false}><Bot aria-hidden size={16}/>{documentVersionPulseCopy(language).open}</Link>:null;
+   const continuation=documentPulseVersionContinuation(pulseReturnHref,searchParams,String(selected.id),version.id);
+   const href=continuation??documentVersionPulseHref(orgId,pulseSourceQuery,String(selected.id),version.id);
+   const versionCopy=documentVersionPulseCopy(language);
+   return href?<Link className={goldenSecondaryButtonClassName} href={href} prefetch={false}><Bot aria-hidden size={16}/>{continuation?versionCopy.resume:versionCopy.open}</Link>:null;
  }:undefined} verifiedSelectionNotice={<P6CoverageNotice title={versionRecoveryCopy.selected} action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.history}</P6Button>}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>
  {versionAddressPresent?<P6CoverageNotice title={versionRecoveryCopy.masterTitle}
   action={selected.fileReferenced&&<P6Button variant="secondary" onClick={clearVersionAddress}>{versionRecoveryCopy.master}</P6Button>}>

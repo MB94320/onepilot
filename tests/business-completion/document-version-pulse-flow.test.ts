@@ -76,7 +76,7 @@ function renderPulse(href:string,language='EN',options:{allowed?:boolean;tenant?
 test('the fresh document and version reads show distinct levels and return to the exact selected version',async()=>{
  const href=versionNavigation.documentVersionPulseHref(orgId,'Q-42',document,version);
  assert.ok(href);
- const expected=`/${orgId}/documents/bibliotheque?ged_document=${document}&ged_q=Q-42&ged_origin=pulse-search&ged_pulse_q=Q-42&ged_pulse_search_document=${document}&ged_version=${version}`;
+ const expected=`/${orgId}/documents/bibliotheque?ged_document=${document}&ged_q=Q-42&ged_origin=pulse-search&ged_pulse_q=Q-42&ged_pulse_search_document=${document}&ged_version=${version}&ged_pulse_version=${version}`;
  const fetcher:typeof fetch=async(input,init)=>{
   const url=String(input);
   assert.equal(init?.cache,'no-store');
@@ -102,11 +102,15 @@ test('the fresh document and version reads show distinct levels and return to th
  assert.deepEqual(await versionsRead.queryFn({signal}),versions);
  const returnUrl=new URL(expected,'https://test.invalid');
  assert.equal(links.readDocumentCatalogueVersion(returnUrl.searchParams).id,version);
- const history=renderToStaticMarkup(React.createElement(rendered.P6DocumentVersionHistory,{orgId,documentId:document,selectedVersionId:version,
-  onSelectVersion:()=>{},renderVerifiedSelection:(row:{id:string})=>React.createElement(link,{href:versionNavigation.documentVersionPulseHref(orgId,'Q-42',document,row.id)??''},'Pulse')}));
+ const returnToPulse=links.readDocumentPulseReturn(orgId,returnUrl.searchParams,false);
+ const selectionProps={orgId,documentId:document,selectedVersionId:version,onSelectVersion:()=>{},
+  renderVerifiedSelection:(row:{id:string})=>React.createElement(link,{href:versionNavigation.documentPulseVersionContinuation(returnToPulse,returnUrl.searchParams,document,row.id)??''},'Pulse')};
+ const history=renderToStaticMarkup(React.createElement(rendered.P6DocumentVersionHistory,selectionProps));
  assert.match(history,/aria-label="Open exact version 4" aria-pressed="true"/);
  assert.match(history,/aria-label="Open exact version 3" aria-pressed="false"/);
  assert.ok(history.includes(href.replaceAll('&','&amp;')));
+ const refusedHistory=renderPulse(href,'EN',{versions:{isError:true,error:new Error('forbidden')}}).P6DocumentVersionHistory;
+ assert.doesNotMatch(renderToStaticMarkup(React.createElement(refusedHistory,selectionProps)),/assistant_search_version=/);
  const docOnly=renderPulse(links.documentPulseSearchHref(orgId,'Q-42',1,document),'FR');
  assert.match(docOnly.html,/Approved quote/);
  assert.doesNotMatch(docOnly.html,/Version source confirmée/);
@@ -137,4 +141,6 @@ test('foreign tenant, unloaded catalogue and ambiguous selections cannot request
  assert.match(page,/canOpenVersionInPulse=mode==='library'&&!isReview&&catalogueSelectionReady/);
  assert.match(page,/renderVerifiedSelection=\{canOpenVersionInPulse&&pulseSourceQuery\?version=>/);
  assert.match(page,/documentVersionPulseHref\(orgId,pulseSourceQuery,String\(selected.id\),version.id\)/);
+ assert.match(page,/documentPulseVersionContinuation\(pulseReturnHref,searchParams,String\(selected.id\),version.id\)/);
+ assert.match(page,/\{contextReturn&&\(!versionAddressPresent\|\|!pulseReturn\)&&<Link/);
 });

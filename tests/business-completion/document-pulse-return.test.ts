@@ -6,8 +6,35 @@ import {documentPulseCatalogueReturnHref,documentPulseReviewHref,documentPulseRe
 import {documentCataloguePath,documentCatalogueWorkspaceDefaults} from '../../src/lib/business/documentReferences.ts';
 import {ambiguousPulseParameters,pulseWorkspaceDefaults} from '../../src/lib/business/assistantPreparationContext.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+import {documentPulseVersionContinuation,pulseDocumentVersionReturnHref} from '../../src/lib/business/documentVersionPulseNavigation.ts';
 
 const documentId='f5700000-0000-4000-8000-000000000042';
+
+test('the Pulse version return preserves its original search and page only while the same exact version is confirmed',()=>{
+ const tenant='asteria-industries';
+ const version='f5800000-0000-4000-8000-000000000042';
+ const different='f5800000-0000-4000-8000-000000000043';
+ const href=pulseDocumentVersionReturnHref(tenant,documentId,version,'PROC-42',3);
+ assert.ok(href);
+ const source=new URL(href,'https://p6one.invalid').searchParams;
+ source.set('ged_q','Unrelated catalogue search');
+ const continueFrom=(query:URLSearchParams,verified=version)=>documentPulseVersionContinuation(readDocumentPulseReturn(tenant,query,false),query,documentId,verified);
+ const expected=documentPulseSearchHref(tenant,'PROC-42',3,documentId)+`&assistant_search_version=${version}`;
+ assert.equal(continueFrom(new URLSearchParams(source.toString())),expected);
+ assert.equal(continueFrom(source,different),null);
+ for(const [key,value] of [['ged_document',''],['ged_version',''],['ged_version',different],['ged_pulse_version',different],['ged_origin','quality-evidence'],['ged_pulse_review_document',documentId]]){
+  const changed=new URLSearchParams(source);
+  if(value)changed.set(key,value);else changed.delete(key);
+  assert.equal(continueFrom(changed),null,`${key} ${value}`);
+ }
+ for(const key of ['ged_origin','ged_document','ged_version','ged_pulse_version','ged_pulse_search_document']){
+  const duplicate=new URLSearchParams(source);
+  duplicate.append(key,source.get(key)??'');
+  assert.equal(continueFrom(duplicate),null,key);
+ }
+ const closed=new URLSearchParams(mergeWorkspaceQuery(source,documentCatalogueWorkspaceDefaults,{ged_version:'',ged_document:''}));
+ assert.equal(readDocumentPulseReturn(tenant,closed,false),documentPulseSearchHref(tenant,'PROC-42',3,documentId));
+});
 
 test('Pulse return URL restores the exact GED search intention',()=>{
  assert.equal(documentPulseSearchHref('asteria-industries',' PROC-42 '),

@@ -11,16 +11,32 @@ export function pulseDocumentVersionReturnHref(orgId:string,documentId:string,ve
  const document=normalizeDocumentIdentifier(documentId),version=normalizeDocumentIdentifier(versionId);
  if(!orgId||!document||!version||!normalizedDocumentSearchQuery(query))return null;
  const catalogue=documentCataloguePath(orgId,document,query,'pulse-search',page);
- return `${catalogue}&ged_version=${version}`;
+ return `${catalogue}&${new URLSearchParams({ged_version:version,ged_pulse_version:version})}`;
+}
+
+export function documentPulseVersionContinuation(pulseReturnHref:string|null,search:Pick<URLSearchParams,'getAll'>,documentId:string,verifiedVersionId:string) {
+ const document=normalizeDocumentIdentifier(documentId),version=normalizeDocumentIdentifier(verifiedVersionId);
+ const [origin,...origins]=search.getAll('ged_pulse_search_document');
+ const [opened,...openedIds]=search.getAll('ged_document');
+ const [originalVersion,...originalVersions]=search.getAll('ged_pulse_version');
+ const [openedVersion,...openedVersions]=search.getAll('ged_version');
+ if(!pulseReturnHref||!document||!version||origins.length||openedIds.length||originalVersions.length||openedVersions.length)return null;
+ const intent=search.getAll('ged_origin');
+ if(intent.length!==1||intent[0]!=='pulse-search'||search.getAll('ged_pulse_review_document').length)return null;
+ if(normalizeDocumentIdentifier(origin)!==document||normalizeDocumentIdentifier(opened)!==document||
+    normalizeDocumentIdentifier(originalVersion)!==version||normalizeDocumentIdentifier(openedVersion)!==version)return null;
+ return `${pulseReturnHref}&assistant_search_version=${version}`;
 }
 
 const fr={
  open:'Consulter cette version dans P6ONE Pulse',source:'Version source confirmée',back:'Retour à la version dans la GED',
+ resume:'Revenir à cette version dans P6ONE Pulse',
  metadata:'Seules les métadonnées de cette version ont été confirmées. Le contenu du fichier reste hors de cette lecture.',
  invalid:'La référence de version est invalide ou la fiche source n’est pas accessible.',clear:'Effacer la version demandée',
 };
 const en:typeof fr={
  open:'Review this version in P6ONE Pulse',source:'Confirmed source version',back:'Back to the version in the document library',
+ resume:'Back to this version in P6ONE Pulse',
  metadata:'Only this version’s metadata was confirmed. This read does not include file contents.',
  invalid:'The version reference is invalid or the source record is inaccessible.',clear:'Clear the requested version',
 };
