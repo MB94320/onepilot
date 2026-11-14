@@ -6,7 +6,7 @@ const headers={'Cache-Control':'private, no-store','Vary':'Cookie'};
 
 export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}) {
  const url=new URL(request.url);
- const redirect=(path:string)=>NextResponse.redirect(new URL(path,url),{status:307,headers});
+ const redirect=(path:string)=>new NextResponse(null,{status:307,headers:{...headers,Location:path}});
  const {orgId}=await params;
  try{
   const context=await getUiContext();

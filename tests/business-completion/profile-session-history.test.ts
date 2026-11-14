@@ -76,9 +76,7 @@ test('the profile alias sends a private HTTP redirect after the same visible ten
  const script=ts.transpileModule(readFileSync(aliasRoute,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const getContext=(result:unknown)=>async()=>{if(result instanceof Error)throw result;return result;};
  let getUiContext=getContext(null);
- const NextResponse=Object.assign(function(body:BodyInit|null,init:ResponseInit){return new Response(body,init);},{
-  redirect(url:URL|string,init:ResponseInit={}){const headers=new Headers(init.headers);headers.set('Location',String(url));return new Response(null,{...init,headers});},
- });
+ const NextResponse=Response;
  const modules:Record<string,unknown>={
   'next/server':{NextResponse},'@/lib/profile/profileWorkspaceSection':profileWorkspaceSection,
   '@/lib/server/auth/uiContext':{getUiContext:()=>getUiContext()},
@@ -86,16 +84,16 @@ test('the profile alias sends a private HTTP redirect after the same visible ten
  const exports={} as {GET:(request:Request,context:{params:Promise<{orgId:string}>})=>Promise<Response>};
  new Function('require','exports',script)((id:string)=>modules[id],exports);
  const request=(orgId:string,search='')=>exports.GET(new Request(`http://localhost:3000/${orgId}/profil${search}`),{params:Promise.resolve({orgId})});
- assert.equal((await request('asteria')).headers.get('location'),'http://localhost:3000/login');
+ assert.equal((await request('asteria')).headers.get('location'),'/login');
  getUiContext=getContext({tenants:[{id:'known-id',slug:'asteria'}]});
- assert.equal((await request('other')).headers.get('location'),'http://localhost:3000/access-denied?code=TENANT_DENIED');
+ assert.equal((await request('other')).headers.get('location'),'/access-denied?code=TENANT_DENIED');
  const result=await request('asteria','?profile_section=security&returnTo=https%3A%2F%2Fforeign.invalid');
  assert.equal(result.status,307);
- assert.equal(result.headers.get('location'),'http://localhost:3000/profile?profile_section=security');
+ assert.equal(result.headers.get('location'),'/profile?profile_section=security');
  assert.equal(result.headers.get('cache-control'),'private, no-store');
  assert.equal(result.headers.get('vary'),'Cookie');
- assert.equal((await request('known-id','?profile_section=preferences')).headers.get('location'),'http://localhost:3000/profile?profile_section=preferences');
- assert.equal((await request('asteria','?profile_section=security&profile_section=security')).headers.get('location'),'http://localhost:3000/profile');
+ assert.equal((await request('known-id','?profile_section=preferences')).headers.get('location'),'/profile?profile_section=preferences');
+ assert.equal((await request('asteria','?profile_section=security&profile_section=security')).headers.get('location'),'/profile');
  getUiContext=getContext(Error('SOURCE_OF_TRUTH_UNAVAILABLE'));
  assert.equal((await request('asteria')).status,503);
 });
