@@ -37,7 +37,7 @@ type Copy = Readonly<{
     staffingCoverage: (value: string) => string; marginDescription: (value: string) => string;
     actionsDescription: (late: number, withoutDeadline: number) => string; sourceUnavailable: string;
   }>;
-  filters: Readonly<{ status: string; allStatuses: string; owner: string; allOwners: string; axis: string; allAxes: string; dueDate: string }>;
+  filters: Readonly<{ status: string; allStatuses: string; owner: string; allOwners: string; axis: string; allAxes: string; reportEnd: string; objectiveDue: string }>;
   navigation: Readonly<{ label: string; pilotage: string; analyses: string; alerts: string }>;
   sources: Readonly<{ aria: string; pipeline: string; audits: string }>;
   recordSelection: Readonly<{unavailable:string;description:string;back:string}>;
@@ -109,7 +109,7 @@ const fr: Copy = {
     activeObjectives: "Objectifs actifs", activeObjectivesDescription: "Objectifs nécessitant encore un suivi ou un arbitrage.", weightedPipeline: "Pipeline pondéré (EUR)", projects: "Projets actifs", projectsDescription: "Portefeuille en exécution issu du module Projets.", resources: "Ressources actives", auditScore: "Score d’audit", margin: "Marge consolidée", openActions: "Actions ouvertes", criticalAlerts: "Alertes critiques", criticalAlertsDescription: "Risques, livrables et NC nécessitant une décision.",
     opportunitiesRead: count => `${count} opportunité(s) lue(s) · EUR uniquement.`, auditUnavailable: "Décompte des dossiers indisponible ou incomplet.", auditFiles: count => `${count} dossier(s) · score comparable non disponible dans cette projection.`, staffingCoverage: value => `Couverture des besoins projets · ${value}. Heures affectées / heures demandées des projets comparables.`, marginDescription: value => `${value} de production consolidée.`, actionsDescription: (late, withoutDeadline) => `${late} en retard · ${withoutDeadline} sans échéance`, sourceUnavailable: "Source indisponible ou lecture limitée.",
   },
-  filters: { status: "Statut Pilotage", allStatuses: "Tous les statuts", owner: "Responsable Pilotage", allOwners: "Tous les responsables", axis: "Axe Pilotage", allAxes: "Tous les axes", dueDate: "Échéance Pilotage" },
+  filters: { status: "Statut Pilotage", allStatuses: "Tous les statuts", owner: "Responsable Pilotage", allOwners: "Tous les responsables", axis: "Axe Pilotage", allAxes: "Tous les axes", reportEnd: "Fin de période au plus tard", objectiveDue: "Échéance au plus tard" },
   navigation: { label: "Espace Pilotage", pilotage: "Pilotage", analyses: "Analyses", alerts: "Alertes" },
   sources: { aria: "Sources des indicateurs", pipeline: "Source du pipeline · Commerce", audits: "Source des audits · Qualité" },
   recordSelection:{unavailable:"Rapport indisponible",description:"Ce rapport ne peut pas être ouvert dans le périmètre actuel.",back:"Retour au registre des rapports"},
@@ -166,7 +166,7 @@ const en: Copy = {
     activeObjectives: "Active objectives", activeObjectivesDescription: "Objectives that still require monitoring or a decision.", weightedPipeline: "Weighted pipeline (EUR)", projects: "Active projects", projectsDescription: "Active portfolio from the Projects module.", resources: "Active resources", auditScore: "Audit score", margin: "Consolidated margin", openActions: "Open actions", criticalAlerts: "Critical alerts", criticalAlertsDescription: "Risks, deliverables and nonconformities requiring a decision.",
     opportunitiesRead: count => `${count} opportunity record(s) read · EUR only.`, auditUnavailable: "File count is unavailable or incomplete.", auditFiles: count => `${count} file(s) · no comparable score is available in this projection.`, staffingCoverage: value => `Project demand coverage · ${value}. Assigned hours / requested hours for comparable projects.`, marginDescription: value => `${value} of consolidated production.`, actionsDescription: (late, withoutDeadline) => `${late} overdue · ${withoutDeadline} without a due date`, sourceUnavailable: "Source unavailable or read is limited.",
   },
-  filters: { status: "Pilotage status", allStatuses: "All statuses", owner: "Pilotage owner", allOwners: "All owners", axis: "Pilotage axis", allAxes: "All axes", dueDate: "Pilotage due date" },
+  filters: { status: "Pilotage status", allStatuses: "All statuses", owner: "Pilotage owner", allOwners: "All owners", axis: "Pilotage axis", allAxes: "All axes", reportEnd: "Period ending by", objectiveDue: "Due by" },
   navigation: { label: "Pilotage workspace", pilotage: "Pilotage", analyses: "Charts", alerts: "Alerts" },
   sources: { aria: "Indicator sources", pipeline: "Pipeline source · Commerce", audits: "Audit source · Quality" },
   recordSelection:{unavailable:"Report unavailable",description:"This report cannot be opened in the current scope.",back:"Back to the reports register"},

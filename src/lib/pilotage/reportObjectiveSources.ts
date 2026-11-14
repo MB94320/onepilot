@@ -1,6 +1,7 @@
 import {dateDay} from '../business/calendar.ts';
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import {pilotageRecordProjectIds} from './projectScope.ts';
+import {pilotageRegisterFilterDate} from './registerDateFilter.ts';
 
 type Row=Record<string,unknown>;
 
@@ -19,6 +20,7 @@ export type PilotageReportObjectiveSources=
   |Readonly<{state:'available';items:readonly PilotageReportObjectiveSource[]}>;
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const returnFilterKeys=['pilotage_search','pilotage_status','pilotage_owner','pilotage_axis'] as const;
 
 function record(value:unknown):Row{
   return value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Row:{};
@@ -53,6 +55,19 @@ export function pilotageReportUsesObjectives(report:unknown){
   });
 }
 
+function preserveReportFilters(target:URLSearchParams,search:Pick<URLSearchParams,'getAll'>|undefined){
+  if(!search)return;
+  for(const key of returnFilterKeys){
+    const values=search.getAll(key);
+    if(values.length!==1)continue;
+    const value=values[0].trim();
+    if(value&&value.length<=200&&!/[\u0000-\u001f\u007f]/.test(value))target.set(key,value);
+  }
+  const dates=search.getAll('pilotage_end');
+  const end=dates.length===1?pilotageRegisterFilterDate(dates[0]):null;
+  if(end)target.set('pilotage_end',end);
+}
+
 /** Returns only objective measurements that are both uniquely attributable and
  * dated inside the persisted report period. Missing or capped source reads are
  * never presented as an empty or reconciled result. */
@@ -62,6 +77,7 @@ export function pilotageReportObjectiveSources(
   objectives:readonly unknown[],
   measurements:readonly unknown[],
   complete:boolean,
+  filterContext?:Pick<URLSearchParams,'getAll'>,
 ):PilotageReportObjectiveSources{
   const reportRow=record(report);
   if(!pilotageReportUsesObjectives(reportRow))return {state:'not_declared',items:[]};
@@ -106,6 +122,9 @@ export function pilotageReportObjectiveSources(
     const objective=uniqueObjectives.get(objectiveId);
     if(!objective)return [];
     const query=new URLSearchParams({pilotage_objective:objectiveId,pilotage_origin:'report',pilotage_report:reportId});
+    const filters=new URLSearchParams();
+    preserveReportFilters(filters,filterContext);
+    if(filters.size)query.set('pilotage_report_filters',filters.toString());
     return [{
       id:objectiveId,
       code:String(objective.code??'').trim(),
@@ -132,6 +151,8 @@ export function pilotageObjectiveReportReturnHref(organization:string,search:Pic
   const reportRow=record(report);
   if(!organization.trim()||!reportId||id(reportRow.id)!==reportId)return null;
   const query=new URLSearchParams({pilotage_report:reportId});
+  const filters=search.getAll('pilotage_report_filters');
+  if(filters.length===1&&filters[0].length<=4096)preserveReportFilters(query,new URLSearchParams(filters[0]));
   const projects=pilotageRecordProjectIds('reports',reportRow);
   if(projects.length===1)query.set('pilotage_project',projects[0]);
   return `/${encodeURIComponent(organization)}/pilotage/rapports?${query}`;

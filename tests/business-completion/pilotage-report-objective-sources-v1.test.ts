@@ -78,9 +78,38 @@ test('the objective returns only to the exact report origin carried by a single 
   assert.equal(pilotageObjectiveReportReturnHref('ASTERIA',new URLSearchParams({pilotage_origin:'report',pilotage_report:'invalid'}),report),null);
 });
 
+test('the governed round trip preserves only unambiguous report filters',()=>{
+  const context=new URLSearchParams({
+    pilotage_search:'margin review',pilotage_owner:'Finance',pilotage_end:'2026-10-31',returnTo:'https://example.com',
+  });
+  context.append('pilotage_status','published');
+  context.append('pilotage_status','review');
+  const measurement={id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',objective_id:objectiveId,measured_on:'2026-10-21',measured_value:9.5};
+  const sources=pilotageReportObjectiveSources('ASTERIA',report,[objective],[measurement],true,context);
+  assert.equal(sources.state,'available');
+  if(sources.state!=='available')return;
+  const objectiveUrl=new URL(sources.items[0].href,'http://localhost');
+  const sourceFilters=new URLSearchParams(objectiveUrl.searchParams.get('pilotage_report_filters')??'');
+  assert.equal(sourceFilters.get('pilotage_search'),'margin review');
+  assert.equal(sourceFilters.get('pilotage_owner'),'Finance');
+  assert.equal(sourceFilters.get('pilotage_end'),'2026-10-31');
+  assert.equal(sourceFilters.has('pilotage_status'),false);
+  assert.equal(sourceFilters.has('returnTo'),false);
+  assert.equal(objectiveUrl.searchParams.has('pilotage_search'),false);
+  const returning=new URLSearchParams(objectiveUrl.searchParams);
+  returning.set('pilotage_search','objective filter');
+  const reportUrl=new URL(pilotageObjectiveReportReturnHref('ASTERIA',returning,report)!,'http://localhost');
+  assert.equal(reportUrl.searchParams.get('pilotage_report'),reportId);
+  assert.equal(reportUrl.searchParams.get('pilotage_project'),projectId);
+  assert.equal(reportUrl.searchParams.get('pilotage_search'),'margin review');
+  assert.equal(reportUrl.searchParams.get('pilotage_owner'),'Finance');
+  assert.equal(reportUrl.searchParams.get('pilotage_end'),'2026-10-31');
+  assert.equal(reportUrl.searchParams.has('returnTo'),false);
+});
+
 test('the Reports and Objectives drawers expose the governed round trip in FR and EN',()=>{
   const page=readFileSync('src/components/pilotage/PilotageModulePage.tsx','utf8');
-  assert.match(page,/pilotageReportObjectiveSources\(orgId,selectedInScope,data\?\.objectives\?\?\[\],data\?\.objectiveMeasurements\?\?\[\],objectiveHistoryCoverage\.complete\)/);
+  assert.match(page,/pilotageReportObjectiveSources\(orgId,selectedInScope,data\?\.objectives\?\?\[\],data\?\.objectiveMeasurements\?\?\[\],objectiveHistoryCoverage\.complete,searchParams\)/);
   assert.match(page,/focus\.mode==='objectives'\|\|focus\.mode==='reports'/);
   assert.match(page,/read\('pilotage_objective_measurements',\{archived:false,order:'measured_on',objectiveIds\}\)/);
   assert.match(page,/selectedReportObjectiveSources\.state==='unavailable'/);
