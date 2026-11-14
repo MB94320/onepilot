@@ -38,7 +38,7 @@ import {getFinanceBillingCopy} from '@/components/finance/financeBillingCopy';
 import {financeCashCopy,getFinanceCollectionsCopy} from '@/components/finance/financeCollectionsCopy';
 import {pilotageReportFinanceReturnHref} from '@/lib/pilotage/reportFinanceSources';
 import {pilotageProjectRegisterHref} from '@/lib/pilotage/projectScope';
-import {financeBillingCollectionsRecordHref,financeCollectionsBillingRecordHref} from '@/lib/finance/billingCollectionsNavigation';
+import {financeBillingCollectionsRecordHref,financeCollectionsBillingRecordHref,financeReceivableAlertHref} from '@/lib/finance/billingCollectionsNavigation';
 import {financeValuationProjectHref} from '@/lib/finance/valuationProjectNavigation';
 import {financeValuationCopy} from '@/components/finance/financeValuationCopy';
 import {financeMeasuredDraftPatch,financeMeasuredDraftValue,type FinancePeriodMeasuredField} from '@/lib/finance/financePeriodMeasuredPatch';
@@ -587,11 +587,11 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     && txt(selected.period.invoice_reference) && selected.period.outstanding !== null && selected.period.outstanding > 0
     && active?.id === organizationId && allowedModules.includes('finance')
     && !['collected', 'written_off'].includes(txt(selected.period.collection_status))
-    ? financeBillingCollectionsRecordHref(orgId, selected.project_id, selected.id, selected.period.period_start)
+    ? financeReceivableAlertHref(financeBillingCollectionsRecordHref(orgId, selected.project_id, selected.id, selected.period.period_start),collectionAlert)
     : null;
   const selectedBillingHref = collectionMode && selected?.kind === 'period' && selected.project_id
     && active?.id === organizationId && allowedModules.includes('finance')
-    ? financeCollectionsBillingRecordHref(orgId,selected.project_id,selected.id,selected.period.period_start)
+    ? financeReceivableAlertHref(financeCollectionsBillingRecordHref(orgId,selected.project_id,selected.id,selected.period.period_start),collectionAlert)
     : null;
   const selectedReceivable=selected&&(collectionMode||isBilling)?collectionAlertRow(selected):null;
   const selectedReconciliation=selectedReceivable?financeReceivableReconciliation(selectedReceivable):null;
