@@ -22,6 +22,8 @@ import {
   aggregateP6RegionMeasures,
   p6ContinentLabel,
   p6CountryLabel,
+  p6CountrySearch,
+  p6CountrySort,
   p6GeographicValueState,
   p6MapViewport,
   P6Countries,
@@ -52,7 +54,7 @@ const franceRegionFeatures=(franceRegions as Readonly<{features:readonly FranceR
 const noRegionalFeatures:readonly FranceRegionFeature[]=[];
 type RegionalCollection = Readonly<{type:"FeatureCollection";features:readonly FranceRegionFeature[]}>;
 const regionalCountries:Readonly<Record<string,unknown>> = regionManifest.countries;
-const geographicContext = {geoContinent:'',geoCountry:'',geoRegion:''};
+const geographicContext = {geoContinent:'',geoCountry:'',geoRegion:'',geoCountrySearch:'',geoCountrySort:''};
 
 export function P6WorldChoropleth({
   title,
@@ -86,8 +88,8 @@ export function P6WorldChoropleth({
   const [context, updateContext] = useWorkspaceQuery(geographicContext);
   const {geoCountry,geoContinent,geoRegion}=context;
   const [focused, setFocused] = useState<string | null>(null);
-  const [countrySearch,setCountrySearch]=useState('');
-  const [countrySort,setCountrySort]=useState<'name'|'value'>('name');
+  const countrySearch=p6CountrySearch(context.geoCountrySearch);
+  const countrySort=p6CountrySort(context.geoCountrySort);
   const byNumeric = useMemo(
     () => new Map(data.countries.map((country) => [country.numeric, country])),
     [data.countries],
@@ -286,7 +288,7 @@ export function P6WorldChoropleth({
           <div className="flex min-w-0 flex-wrap gap-2">
             {indicatorControl}
             <label className="grid gap-1"><span>{copy.continent}</span><select value={selectedContinent} onChange={(event) => setScope(event.target.value ? { level: "continent", continent: event.target.value } : { level: "world" })} className={goldenDatasetSelectClassName}><option value="">{copy.world}</option>{continents.map((continent) => <option key={continent} value={continent}>{p6ContinentLabel(continent, language)}</option>)}</select></label>
-            <details data-p6-country-list className="group relative rounded-lg border border-slate-200 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-900"><summary className="cursor-pointer font-semibold"><span className="group-open:hidden">{copy.showCountries}</span><span className="hidden group-open:inline">{copy.hideCountries}</span> · {formatCount(countryOptions.length)}/{formatCount(countriesInContinent.length)}</summary><div className="mt-2 grid min-w-64 gap-2 sm:absolute sm:right-0 sm:z-20 sm:w-80 sm:rounded-xl sm:border sm:border-slate-200 sm:bg-white sm:p-3 sm:shadow-xl dark:sm:border-slate-700 dark:sm:bg-slate-900"><label className="grid gap-1"><span>{copy.countrySearch}</span><input value={countrySearch} onChange={event=>setCountrySearch(event.target.value)} className={goldenDatasetSelectClassName}/></label><label className="grid gap-1"><span>{copy.countrySort}</span><select value={countrySort} onChange={event=>setCountrySort(event.target.value==='value'?'value':'name')} className={goldenDatasetSelectClassName}><option value="name">{copy.countrySortName}</option><option value="value">{copy.countrySortValue}</option></select></label><p aria-live="polite" className="text-[11px] text-slate-500">{formatCount(countryOptions.length)} {copy.countryResults}</p><div className="max-h-64 overflow-y-auto">{countryOptions.map(item=>{const measure=byNumeric.get(item.numeric);return <button key={item.alpha3} type="button" aria-pressed={selectedCountry===item.alpha3} onClick={()=>setScope({level:'country',continent:item.continent,alpha3:item.alpha3})} className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left hover:bg-indigo-50 dark:hover:bg-indigo-950/40"><span>{p6CountryLabel(item,language)} <small className="text-slate-500">{item.alpha3}</small></span><span className="tabular-nums">{measure?.value!=null?formatP6MapMarker(measure.value,metricFormat,locale):measure?.knownValue!==undefined?`${copy.knownSubtotal}: ${formatP6MapMarker(measure.knownValue,metricFormat,locale)}`:copy.noData}</span></button>;})}</div></div></details>
+            <details data-p6-country-list className="group relative rounded-lg border border-slate-200 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-900"><summary className="cursor-pointer font-semibold"><span className="group-open:hidden">{copy.showCountries}</span><span className="hidden group-open:inline">{copy.hideCountries}</span> · {formatCount(countryOptions.length)}/{formatCount(countriesInContinent.length)}</summary><div className="mt-2 grid min-w-64 gap-2 sm:absolute sm:right-0 sm:z-20 sm:w-80 sm:rounded-xl sm:border sm:border-slate-200 sm:bg-white sm:p-3 sm:shadow-xl dark:sm:border-slate-700 dark:sm:bg-slate-900"><label className="grid gap-1"><span>{copy.countrySearch}</span><input value={countrySearch} maxLength={120} onChange={event=>updateContext({geoCountrySearch:p6CountrySearch(event.target.value)})} className={goldenDatasetSelectClassName}/></label><label className="grid gap-1"><span>{copy.countrySort}</span><select value={countrySort} onChange={event=>updateContext({geoCountrySort:event.target.value==='value'?'value':''})} className={goldenDatasetSelectClassName}><option value="name">{copy.countrySortName}</option><option value="value">{copy.countrySortValue}</option></select></label><p aria-live="polite" className="text-[11px] text-slate-500">{formatCount(countryOptions.length)} {copy.countryResults}</p><div className="max-h-64 overflow-y-auto">{countryOptions.map(item=>{const measure=byNumeric.get(item.numeric);return <button key={item.alpha3} type="button" aria-pressed={selectedCountry===item.alpha3} onClick={()=>setScope({level:'country',continent:item.continent,alpha3:item.alpha3})} className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left hover:bg-indigo-50 dark:hover:bg-indigo-950/40"><span>{p6CountryLabel(item,language)} <small className="text-slate-500">{item.alpha3}</small></span><span className="tabular-nums">{measure?.value!=null?formatP6MapMarker(measure.value,metricFormat,locale):measure?.knownValue!==undefined?`${copy.knownSubtotal}: ${formatP6MapMarker(measure.knownValue,metricFormat,locale)}`:copy.noData}</span></button>;})}</div></div></details>
             <label className="grid gap-1"><span>{copy.region}</span><select value={selectedRegion} disabled={!regionalFeatures.length} onChange={(event)=>{const feature=regionalFeatures.find(item=>item.properties.code===event.target.value);if(feature)drillRegion(feature);else if(selectedCountry)setScope({level:"country",continent:selectedContinent,alpha3:selectedCountry});}} className={`${goldenDatasetSelectClassName} max-w-56 disabled:opacity-60`}><option value="">{copy.allRegions}</option>{regionalFeatures.map(feature=><option key={feature.properties.code} value={feature.properties.code}>{feature.properties.nom}</option>)}</select></label>
           </div>
         </div>

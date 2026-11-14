@@ -37,6 +37,14 @@ export const P6Countries: readonly P6Country[] = (countriesSource as readonly Wo
     center: [Number(country.latlng?.[1] ?? 0), Number(country.latlng?.[0] ?? 0)] as const,
   }));
 
+export function p6CountrySearch(value: unknown) {
+  return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) : '';
+}
+
+export function p6CountrySort(value: unknown) {
+  return value === 'value' ? 'value' : 'name';
+}
+
 const countryIndex = new Map<string, P6Country>();
 const countryNamesEn = new Map((countriesSource as readonly WorldCountrySource[]).map(country => [country.cca2, country.name.common]));
 for (const country of P6Countries) {

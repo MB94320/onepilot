@@ -68,7 +68,12 @@ export function P6CommerceAnalysis({metrics,orgId,returnContext,scopeLabel,perio
      const canFilterAssignment=scope.level==='country'&&boundaries.length>0;
      const assignment=canFilterAssignment?commerceMapAssignment(geoAssignment):'';
      const rows=commerceOpportunitiesInMapScope(metrics.locatedOpportunities,scope,boundaries,assignment);
-     const context={...returnContext,view:'analysis',geoCountry:scope.alpha3,geoRegion:scope.level==='region'?scope.regionCode:'',geoMetric,geoAssignment,geoTable:commerceMapTableContext(searchParams).toString()};
+     const context={
+      ...returnContext,view:'analysis',geoCountry:scope.alpha3,geoContinent:scope.continent,
+      geoRegion:scope.level==='region'?scope.regionCode:'',geoMetric,geoAssignment,
+      geoCountrySearch:searchParams.get('geoCountrySearch'),geoCountrySort:searchParams.get('geoCountrySort'),
+      geoTable:commerceMapTableContext(searchParams).toString(),
+     };
      return <P6DataTable
        toolbarActions={canFilterAssignment&&<label className="flex flex-wrap items-center gap-2 text-xs font-semibold">
          <span>{geographyCopy.regionalAssignment}</span>
