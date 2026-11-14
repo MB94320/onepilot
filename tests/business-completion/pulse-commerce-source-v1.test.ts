@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from '../../src/lib/business/assistantCommerceSource.ts';
 import {ambiguousPulseParameters,pulseWorkspaceDefaults} from '../../src/lib/business/assistantPreparationContext.ts';
+import {commerceOpportunityReturn} from '../../src/lib/business/commerceContinuity.ts';
 import {assistantSelection} from '../../src/lib/business/assistantTopics.ts';
 
 const organizationId='asteria-id',org='asteria';
@@ -38,7 +39,7 @@ test('weighted EUR figures retain zero and exact opportunity routes without comb
  assert.equal(result.weighted,250);
  assert.equal(result.openCount,3);
  assert.equal(result.outsideEur,1);
- assert.equal(result.entries[0].href,'/asteria/commerce/workflow?opportunityId='+id(1));
+ assert.equal(result.entries[0].href,'/asteria/commerce/workflow?opportunityId='+id(1)+'&sourcePulseIntent=pipeline');
  assert.equal(result.entries[0].target,'2026-10-16');
  assert.equal(read([opportunity(1,{estimated_revenue:0})])?.weighted,0);
  assert.equal(read([opportunity(1,{currency:'USD'})])?.weighted,null);
@@ -100,6 +101,11 @@ test('forecast intent separates exact months and unavailable measurements withou
  const payload={organizationId,rows,count:rows.length,truncated:false};
  const result=pulseCommerceSource(payload,organizationId,org,true);
  assert.equal(result?.forecast?.undated,2);
+ const source=new URL(result!.entries[0].href,'http://localhost:3014');
+ const expected={href:'/asteria/documents/automatisations?assistant_domain=commerce&assistant_intent=forecast&assistant_commerce_read=open',source:'pulse'};
+ assert.deepEqual(commerceOpportunityReturn(org,source.searchParams),expected);
+ source.searchParams.append('sourcePulseIntent','pipeline');
+ assert.equal(commerceOpportunityReturn(org,source.searchParams),null);
  assert.deepEqual(result?.forecast?.months,[
   {month:'2026-10',weighted:250,href:'/asteria/commerce/previsions?forecastMonth=2026-10'},
   {month:'2026-11',weighted:0,href:'/asteria/commerce/previsions?forecastMonth=2026-11'},

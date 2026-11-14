@@ -191,7 +191,26 @@ function cockpitOriginContext(params:Pick<URLSearchParams,'get'>){
  return commerceCockpitContext({view:params.get('cockpitView'),search:params.get('cockpitSearch'),issue:params.get('cockpitIssue'),from:params.get('cockpitFrom'),through:params.get('cockpitThrough'),geoCountry:params.get('cockpitGeoCountry'),geoRegion:params.get('cockpitGeoRegion'),geoMetric:params.get('cockpitGeoMetric'),geoTable:params.get('cockpitGeoTable')});
 }
 
-export function commerceOpportunityReturn(orgId:string,params:Pick<URLSearchParams,'get'>) {
+export type CommercePulseIntent = 'pipeline'|'forecast';
+
+function commercePulseIntent(value:unknown):CommercePulseIntent|null {
+ return value==='pipeline'||value==='forecast'?value:null;
+}
+
+export function commercePulseOpportunityHref(orgId:string,opportunityId:unknown,intent:CommercePulseIntent) {
+ const href=commerceOpportunityHref(orgId,opportunityId);
+ return href?href+'&'+new URLSearchParams({sourcePulseIntent:intent}):null;
+}
+
+function commercePulseReturnHref(orgId:string,params:Pick<URLSearchParams,'getAll'>) {
+ const values=params.getAll('sourcePulseIntent');
+ const intent=values.length===1?commercePulseIntent(values[0]):null;
+ if(!orgId||!intent)return null;
+ const query=new URLSearchParams({assistant_domain:'commerce',assistant_intent:intent,assistant_commerce_read:'open'});
+ return '/'+encodeURIComponent(orgId)+'/documents/automatisations?'+query;
+}
+
+export function commerceOpportunityReturn(orgId:string,params:Pick<URLSearchParams,'get'|'getAll'>) {
  const document=commerceDocumentReturnContext(params);
  if(orgId&&document){
   const query=new URLSearchParams({section:'documents',type:document.type,documentId:document.id});
@@ -202,6 +221,8 @@ export function commerceOpportunityReturn(orgId:string,params:Pick<URLSearchPara
  }
  const forecast=commerceForecastReturnHref(orgId,params);
  if(forecast)return {href:forecast,source:'forecast'} as const;
+ const pulse=commercePulseReturnHref(orgId,params);
+ if(pulse)return {href:pulse,source:'pulse'} as const;
  const context=cockpitOriginContext(params);
  const cockpit=commerceCockpitHref(orgId,context);
  return cockpit&&(context.view||context.search||context.issue||context.from||context.through)?{href:cockpit,source:'cockpit'} as const:null;

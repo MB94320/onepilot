@@ -13,7 +13,7 @@ import {getCommerceOpportunityDrawerCopy} from './commerceOpportunityDrawerCopy'
 export function CommerceOpportunityDrawer({orgId,opportunityId,canOpenAvv,onClose}:{orgId:string;opportunityId:string;canOpenAvv:boolean;onClose:()=>void}){
  const copy=getCommerceOpportunityDrawerCopy(useP6SelectorLanguage());
  const searchParams=useSearchParams();
- const {active,allowedModules}=useP6Tenant();
+ const {active,allowedModules,loading,switching,error}=useP6Tenant();
  const query=useQuery<CommerceOpportunityDetail>({queryKey:['commerce-opportunity-detail',orgId,opportunityId],retry:false,queryFn:async({signal})=>{
   const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=commerce&opportunityDetail=${encodeURIComponent(opportunityId)}`,{signal,cache:'no-store'});
   if(response.status===403||response.status===404)throw Error('OPPORTUNITY_DETAIL_OUT_OF_SCOPE');
@@ -28,8 +28,10 @@ export function CommerceOpportunityDrawer({orgId,opportunityId,canOpenAvv,onClos
  const partyReturnHref=commercePartyOpportunityReturnHref(orgId,data?.id,data?.linkedPartyId,searchParams);
  const avvHref=canOpenAvv?commerceOpportunityAvvHref(orgId,data?.id,searchParams):null;
  const projectHref=avvProjectHref(orgId,data?.linkedProjectId,active,allowedModules);
- const origin=commerceOpportunityReturn(orgId,searchParams);
- const returnLabels={forecast:copy.returnForecast,cockpit:copy.returnCockpit,document:copy.returnDocument};
+ const requestedOrigin=commerceOpportunityReturn(orgId,searchParams);
+ const pulseAvailable=Boolean(data&&active&&(active.id===orgId||active.slug===orgId)&&!loading&&!switching&&!error&&allowedModules.includes('documents'));
+ const origin=requestedOrigin?.source==='pulse'&&!pulseAvailable?null:requestedOrigin;
+ const returnLabels={forecast:copy.returnForecast,cockpit:copy.returnCockpit,document:copy.returnDocument,pulse:copy.returnPulse};
  return <P6Drawer title={data?.title??copy.title} subtitle={data?.code} onClose={onClose} size="large" expandable>
   {query.isPending&&<p role="status">{copy.loading}</p>}
   {query.isError&&<P6EmptyState title={copy.unavailable}

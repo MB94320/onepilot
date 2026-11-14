@@ -1,5 +1,5 @@
 import {commercialForecast} from './commercialForecast.ts';
-import {commerceOpportunityHref} from './commerceContinuity.ts';
+import {commercePulseOpportunityHref} from './commerceContinuity.ts';
 import {commercialOutcome,type CommercialOpportunityMetric} from './commerceMetrics.ts';
 
 const sourcePreviewSize=6;
@@ -31,7 +31,7 @@ export function pulseCommerceSource(value:unknown,organizationId:string,orgId:st
  const links=new Map<string,string>();
  const ids=new Set<string>();
  for(const row of value.rows){
-  const href=commerceOpportunityHref(orgId,row.id);
+  const href=commercePulseOpportunityHref(orgId,row.id,withForecast?'forecast':'pipeline');
   if(!href||ids.has(href))return null;
   ids.add(href);
   links.set(row.id,href);

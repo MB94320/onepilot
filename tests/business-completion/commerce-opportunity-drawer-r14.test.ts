@@ -28,7 +28,7 @@ test('cockpit opportunity links carry only validated return context and restore 
  assert.equal(commerceCockpitHref('nexa-conseil',context),'/nexa-conseil/commerce?view=alerts&search=Atlas+%26+NEXA&issue=missingDate');
  assert.match(cockpit,/const returnContext=\{view:tab,search,issue:context\.issue,from,through\}/);
  assert.match(cockpit,/commerceOpportunityHref\(orgId,row\.id,returnContext\)/);
- assert.match(drawer,/const returnLabels=\{forecast:copy\.returnForecast,cockpit:copy\.returnCockpit,document:copy\.returnDocument\}/);
+ assert.match(drawer,/const returnLabels=\{forecast:copy\.returnForecast,cockpit:copy\.returnCockpit,document:copy\.returnDocument,pulse:copy\.returnPulse\}/);
  assert.match(drawer,/\{returnLabels\[origin\.source\]\}/);
 });
 
