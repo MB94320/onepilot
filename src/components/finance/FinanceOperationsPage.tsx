@@ -49,7 +49,7 @@ import {financeReceivableNeedsReconciliation,financeReceivableReconciliation,fin
 import {getFinanceExpenseCopy} from '@/components/finance/financeExpenseCopy';
 import {financeCashReceiptBillingHref,financeCashReceiptCheck,financeCashReceiptReturnHref,readFinanceCashReceiptOrigin} from '@/lib/finance/cashReceiptNavigation';
 import {financeInvoiceCollectionState} from '@/lib/finance/invoiceCollectionWorkflow';
-import {financeCollectionClosureError} from '@/lib/finance/collectionClosure';
+import {financeCollectionClosureError,financeCollectionClosureReason} from '@/lib/finance/collectionClosure';
 import {financeInvoicePaymentIntegrityError} from '@/lib/finance/invoicePaymentIntegrity';
 import {requestFinancePeriodCommand} from '@/lib/finance/periodCommand';
 import {financePeriodProjectSource} from '@/lib/finance/invoiceProjectNavigation';
@@ -665,6 +665,11 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     ? financeProjectCollectionsFromBillingHref(orgId,selected.project_id,selected.id,selected.period.period_start,searchParams)
     : null;
   const selectedInvoiceCollectionState=selected?.kind==='period'?financeInvoiceCollectionState(selected.period):null;
+  const selectedClosureError=selected?.kind==='period'?financeCollectionClosureError({
+    status:selected.period.collection_status,invoiceReference:selected.period.invoice_reference,
+    invoiced:selected.period.invoiced_amount,collected:selected.period.collected_amount,
+    reason:financeCollectionClosureReason(selected.period.comment,selected.period.dispute_reason),
+  }):null;
   const selectedInvoiceNeedsFollowUp=selected?.kind==='period'
     && !['collected', 'written_off'].includes(txt(selected.period.collection_status));
   const selectedInvoiceCollectionsLabel=selectedInvoiceCollectionState
@@ -909,6 +914,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       <p>{expenseCopy.receipts(selected.expense.reconciliation.receipts.available,selected.expense.reconciliation.receipts.missing,selected.expense.reconciliation.receipts.rejected)}</p>
       {(selected.expense.reconciliation.foreignCurrencyLines>0||selected.expense.reconciliation.unknownCurrencyLines>0||selected.expense.reconciliation.unknownComplianceLines>0)&&<p>{expenseCopy.fxLimit}</p>}
     </P6CoverageNotice></div>}
+    {selectedClosureError&&<P6CoverageNotice title={collectionsCopy.closureNotice.title} tone="warning">
+      {collectionsCopy.errors.closure[selectedClosureError]} {collectionsCopy.closureNotice.impact}
+    </P6CoverageNotice>}
     {selectedReceivable&&selectedReconciliation&&(selectedReconciliation.state==='overcollected'||selectedReconciliation.state==='outstanding_mismatch')&&<P6CoverageNotice title={collectionsCopy.reconciliation.label} tone="warning">
       {collectionsCopy.reconciliation[selectedReconciliation.state]} · {collectionMoney(selectedReconciliation.amount,selected.currency)}. {collectionsCopy.reconciliation.recorded} {collectionMoney(selectedReceivable.outstandingAmount,selected.currency)}. {collectionsCopy.reconciliation.expected} {collectionMoney(selectedReconciliation.expected,selected.currency)}.
     </P6CoverageNotice>}

@@ -16,6 +16,15 @@ type FinanceCollectionClosureDraft=Readonly<{
   reason:unknown;
 }>;
 
+/** Historical rows may store the same collections explanation in either
+ * column. An empty newer column must not hide an attested legacy reason. */
+export function financeCollectionClosureReason(...values:readonly unknown[]){
+  for(const value of values){
+    if(typeof value==='string'&&value.trim())return value.trim();
+  }
+  return null;
+}
+
 /** Terminal collection statuses hide the receivable from operational totals.
  * They therefore require enough measured evidence to support that closure. */
 export function financeCollectionClosureError(draft:FinanceCollectionClosureDraft):FinanceCollectionClosureError|null{

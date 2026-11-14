@@ -1,4 +1,5 @@
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
+import {financeCollectionClosureError,financeCollectionClosureReason} from './collectionClosure.ts';
 
 export type FinanceInvoiceCollectionState='issued'|'open'|'settled'|'reconcile'|'closed';
 
@@ -7,6 +8,8 @@ type InvoiceCollectionRow=Readonly<{
   invoiced_amount?:unknown;
   collected_amount?:unknown;
   collection_status?:unknown;
+  comment?:unknown;
+  dispute_reason?:unknown;
 }>;
 
 const cents=(value:unknown)=>{
@@ -23,7 +26,10 @@ export function financeInvoiceCollectionState(row:InvoiceCollectionRow):FinanceI
   if(collected===null)return 'issued';
   if(collected>invoiced)return 'reconcile';
   const status=typeof row.collection_status==='string'?row.collection_status.trim().toLowerCase():'';
-  if(status==='written_off')return 'closed';
+  if(status==='written_off'&&financeCollectionClosureError({
+    status,invoiceReference:reference,invoiced:row.invoiced_amount,collected:row.collected_amount,
+    reason:financeCollectionClosureReason(row.comment,row.dispute_reason),
+  })===null)return 'closed';
   if(invoiced===0)return 'issued';
   if(collected===invoiced)return 'settled';
   return 'open';

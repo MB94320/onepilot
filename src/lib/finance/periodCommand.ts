@@ -1,5 +1,5 @@
 import {dateDay} from '../business/calendar.ts';
-import {financeCollectionClosureError} from './collectionClosure.ts';
+import {financeCollectionClosureError,financeCollectionClosureReason} from './collectionClosure.ts';
 import {financeInvoicePaymentIntegrityError} from './invoicePaymentIntegrity.ts';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -41,7 +41,7 @@ export function financePeriodChangedPatch(values:FinancePeriodCommandPatch,exist
  const changed=Object.fromEntries(Object.entries(values).filter(([field,value])=>existing[field]!==value)) as FinancePeriodCommandPatch;
  const submittedComment=Object.hasOwn(values,'comment')?values.comment:undefined;
  const submittedDispute=Object.hasOwn(values,'dispute_reason')?values.dispute_reason:undefined;
- const inheritedText=existing.comment??existing.dispute_reason??null;
+ const inheritedText=financeCollectionClosureReason(existing.comment,existing.dispute_reason);
  if(submittedComment===submittedDispute&&submittedComment===inheritedText){
   delete changed.comment;
   delete changed.dispute_reason;
@@ -129,7 +129,7 @@ export function financePeriodCommandBusinessError(row:Readonly<Record<string,unk
  const closureFields=['collection_status','invoice_reference','invoiced_amount','collected_amount','comment','dispute_reason'];
  const closure=!changed||closureFields.some(field=>Object.hasOwn(changed,field))?financeCollectionClosureError({
   status:row.collection_status,invoiceReference:row.invoice_reference,invoiced:row.invoiced_amount,
-  collected:row.collected_amount,reason:row.comment??row.dispute_reason,
+  collected:row.collected_amount,reason:financeCollectionClosureReason(row.comment,row.dispute_reason),
  }):null;
  if(closure)return `FINANCE_PERIOD_CLOSURE_${closure.toUpperCase()}`;
  const paymentFields=['invoice_reference','invoice_date','invoice_due_date','invoiced_amount','collected_amount'];

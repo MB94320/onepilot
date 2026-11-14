@@ -1,5 +1,5 @@
 import {p6MeasuredNumber as asAmount} from '../p6-ui/formatters.ts';
-import {financeCollectionClosureError} from '../finance/collectionClosure.ts';
+import {financeCollectionClosureError,financeCollectionClosureReason} from '../finance/collectionClosure.ts';
 import {dateDay} from './calendar.ts';
 
 const amountFields = {
@@ -106,7 +106,7 @@ export function financeReceivable(row: FinancePeriod) {
  const terminal=collectionStatus==='collected'||collectionStatus==='written_off';
  const closureError=terminal?financeCollectionClosureError({
   status:collectionStatus,invoiceReference:row.invoice_reference,invoiced:row.invoiced_amount,
-  collected:row.collected_amount,reason:row.comment??row.dispute_reason,
+  collected:row.collected_amount,reason:financeCollectionClosureReason(row.comment,row.dispute_reason),
  }):null;
  const differenceFromAmounts = difference(asAmount(row.invoiced_amount),asAmount(row.collected_amount));
  if (terminal&&closureError===null) return {outstanding:0,dueDate,terminalAttested:true};
