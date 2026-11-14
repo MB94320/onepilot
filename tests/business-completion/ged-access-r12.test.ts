@@ -3,8 +3,12 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import ts from 'typescript';
 
-import {documentCatalogueSelectionState} from '../../src/lib/business/documentContextLinks.ts';
+import {documentCatalogueSelectionState,documentReviewFromPulseHref,qualityEvidenceDocumentHref,readDocumentPulseReturn,readQualityEvidenceReturn} from '../../src/lib/business/documentContextLinks.ts';
 import {normalizeSearch} from '../../src/lib/p6-ui/search.ts';
+import {documentVersionAddressPresent,documentVersionScopeDefaults} from '../../src/components/platform/documentCatalogueFilters.ts';
+import {documentCatalogueWorkspaceDefaults} from '../../src/lib/business/documentReferences.ts';
+import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+import {getDocumentVersionRecoveryCopy} from '../../src/components/platform/documentToolsCopy.ts';
 
 const source=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
 
@@ -38,13 +42,58 @@ test('selecting a version does not misrepresent the current master download as t
  assert.doesNotMatch(source,/download-reference\?[^'"`]*versionId=/);
  assert.match(source,/Télécharger le fichier maître/);
  assert.match(source,/Download the master file/);
- assert.match(source,/exportAuthority\.data!==true\|\|downloading/);
+ assert.match(source,/masterExportReady=exportAuthority\.isSuccess&&!exportAuthority\.isFetching&&!exportAuthority\.isPlaceholderData&&exportAuthority\.data===true/);
+ assert.match(source,/!masterExportReady\|\|downloading/);
+ assert.match(source,/\},\[selectedScope,masterExportReady\]\)/);
  assert.match(source,/const storageDenied=denial\?\.code==='DOCUMENT_MASTER_STORAGE_DENIED'/);
  assert.match(source,/response\.status===401\|\|\(response\.status===403&&!storageDenied\)\)queryClient\.setQueryData\(authorityKey,false\)/);
  assert.match(source,/response\.status===401\?'auth':response\.status===403\?\(storageDenied\?'storageDenied':'denied'\):response\.status===404\?'missing':'failed'/);
  assert.match(source,/link\.download=''/);
- assert.match(source,/externalMasterScope===selectedScope&&exportAuthority\.data===true&&<P6Button[^\n]+downloadMaster\(String\(selected\.id\),true\)/);
+ assert.match(source,/externalMasterScope===selectedScope&&masterExportReady&&<P6Button[^\n]+downloadMaster\(String\(selected\.id\),true\)/);
  assert.doesNotMatch(source,/externalMaster\.href/);
+});
+
+test('the master transfer is unavailable in every version context, and switching retains the fiche and its filters',async()=>{
+ const version='a5800000-0000-4000-8000-000000000042';
+ for(const versionQuery of [
+  `ged_version=${version}`, 'ged_version=bad', 'ged_version=', `ged_version=${version}&ged_version=${version}`,
+  `ged_compare_version=${version}`,
+ ]){
+  const search=new URLSearchParams('ged_document=record-a&ged_view=review&ged_review_q=Procedure&ged_origin=pulse-review&'+versionQuery);
+  const address=documentVersionAddressPresent(search);
+  assert.equal(address,true);
+  const download=downloadHarness([],true,address);
+  await download.run('record-a');
+  await download.run('record-a',true);
+  assert.equal(download.requests.length,0);
+  assert.equal(download.opened(),0);
+  const master=new URLSearchParams(mergeWorkspaceQuery(search,documentCatalogueWorkspaceDefaults,documentVersionScopeDefaults));
+  assert.equal(documentVersionAddressPresent(master),false);
+  assert.equal(master.get('ged_document'),'record-a');
+  assert.equal(master.get('ged_view'),'review');
+  assert.equal(master.get('ged_review_q'),'Procedure');
+  assert.equal(master.get('ged_origin'),'pulse-review');
+ }
+ assert.match(source,/selectedScope=selectedId&&!versionAddressPresent\?JSON\.stringify/);
+ assert.match(source,/versionAddressPresent\?<P6CoverageNotice title=\{versionRecoveryCopy\.masterTitle\}/);
+ assert.match(source,/onClick=\{clearVersionAddress\}>\{versionRecoveryCopy\.master\}/);
+ assert.match(source,/const selectDocumentVersion=\(ged_version:string\)=>\{\s*resetMasterDownload\(\);/);
+ assert.match(source,/const selectDocumentComparison=\(ged_compare_version:string\)=>\{\s*resetMasterDownload\(\);/);
+ assert.equal(getDocumentVersionRecoveryCopy('FR').master,'Passer au fichier maître');
+ assert.equal(getDocumentVersionRecoveryCopy('EN').master,'Switch to the master file');
+});
+
+test('switching to the master preserves the exact Pulse review and Quality evidence returns',()=>{
+ const org='asteria-industries',id='a5700000-0000-4000-8000-000000000042',version='a5800000-0000-4000-8000-000000000042';
+ const clear=(search:URLSearchParams)=>new URLSearchParams(mergeWorkspaceQuery(search,documentCatalogueWorkspaceDefaults,documentVersionScopeDefaults));
+ const pulse=new URL(documentReviewFromPulseHref(org,id),'http://localhost').searchParams;
+ pulse.set('ged_version',version);
+ assert.equal(readDocumentPulseReturn(org,clear(pulse),true),readDocumentPulseReturn(org,pulse,true));
+ const quality=new URL(qualityEvidenceDocumentHref(org,id,new URLSearchParams('q=procedure'),version)!,'http://localhost').searchParams;
+ const href=readQualityEvidenceReturn(org,id,quality);
+ assert.ok(href);
+ assert.equal(new URL(href,'http://localhost').searchParams.get('quality_version'),version);
+ assert.equal(readQualityEvidenceReturn(org,id,clear(quality)),href);
 });
 
 test('catalogue results use accent-insensitive search and restore the row or card focus on returning from a fiche',()=>{
@@ -57,7 +106,7 @@ test('catalogue results use accent-insensitive search and restore the row or car
  assert.match(source,/requestAnimationFrame\(\(\)=>\{[\s\S]{0,850}target\?\.focus\(\)/);
 });
 
-function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true){
+function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true, versionAddress=false){
  const slice=source.slice(source.indexOf('  async function downloadMaster('),source.indexOf('  function openReviewRecord('));
  const javascript=ts.transpileModule(slice,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const requests:{href:string;init:RequestInit}[]=[];
@@ -73,7 +122,7 @@ function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true)
  let opened=0;
  const authorityKey=['document-export-authority','tenant-a'];
  const ports={
-  selectedScope:scope,selectedId:'record-a',exportAuthority:{data:allowed},downloading:false,downloadRequest:{current:null},
+  selectedScope:versionAddress?null:scope,selectedId:'record-a',masterExportReady:allowed,downloading:false,downloadRequest:{current:null},
   window:{location:{origin:'http://localhost:3000'},open(){opened++;return popup;}},
   setDownloadFeedback:(value:unknown)=>feedback.push(value),setDownloadingScope:()=>{},
   setExternalMasterScope:(value:string|null)=>scopes.push(value),orgId:'tenant-a',

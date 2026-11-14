@@ -412,9 +412,13 @@ export function getDocumentVersionRecoveryCopy(language:LanguageCode){
  return language==='EN'?{
   orphan:'Version link has no accessible record',orphanDescription:'Open a record in the catalogue before selecting its version history.',
   clearAddress:'Clear version link',history:'Back to version history',selected:'Selected version details',
+  master:'Switch to the master file',masterTitle:'Master file and version history',masterDetail:'This file is the catalogue’s current master reference. To download it, leave the version view first.',
+  noMasterDetail:'No current master file is referenced. Only version metadata is available in this view.',
  }:{
   orphan:'Lien de version sans fiche accessible',orphanDescription:'Ouvrez une fiche dans le catalogue avant de sélectionner une version de son historique.',
   clearAddress:'Retirer le lien de version',history:'Retour à l’historique des versions',selected:'Détail de la version sélectionnée',
+  master:'Passer au fichier maître',masterTitle:'Fichier maître et historique des versions',masterDetail:'Ce fichier est la référence maître courante du catalogue. Quittez la vue version pour le télécharger.',
+  noMasterDetail:'Aucun fichier maître courant n’est référencé. Seules les métadonnées des versions sont consultables dans cette vue.',
  };
 }
 

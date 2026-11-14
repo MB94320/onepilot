@@ -8,7 +8,8 @@ const route=readFileSync('src/app/api/organizations/[orgId]/documents/versions/r
 
 test('an accessible exact version becomes the URL-backed GED selection',()=>{
  assert.match(page,/selectedVersionId=\{requestedVersion\.id\}/);
- assert.match(page,/onSelectVersion=\{ged_version=>setWorkspace\(\{ged_version,ged_compare_version:""\}\)\}/);
+ assert.match(page,/onSelectVersion=\{selectDocumentVersion\}/);
+ assert.match(page,/const selectDocumentVersion=\(ged_version:string\)=>\{\s*resetMasterDownload\(\);\s*setWorkspace\(\{ged_version,ged_compare_version:""\}\)/);
  assert.match(page,/setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:"",ged_compare_version:""\}\)/);
  assert.match(history,/versions\.data\?\.find\(version=>version\.id===selectedVersionId\)\?\?null/);
  assert.match(history,/aria-pressed=\{active\}/);

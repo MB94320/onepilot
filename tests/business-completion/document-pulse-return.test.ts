@@ -109,7 +109,7 @@ test('GED fiche exposes contextual return, version history and inaccessible-sour
  const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
  assert.match(page,/const selectionRows=financeContext\?financeDocumentContextRows\(rows\):rows/);
  assert.match(page,/catalogueReady\?selectionRows\.find\(row=>row\.id===requestedDocumentId\)\?\?null/);
- assert.match(page,/P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\} selectedVersionId=\{requestedVersion\.id\} onSelectVersion=\{ged_version=>setWorkspace\(\{ged_version,ged_compare_version:""\}\)\}/);
+ assert.match(page,/P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\} selectedVersionId=\{requestedVersion\.id\} onSelectVersion=\{selectDocumentVersion\}/);
  assert.match(page,/const backToList=isReview\?reviewCopy\.back:detailCopy\.backToResults/);
  assert.match(page,/onClick=\{\(\)=>setSelected\(null\)\}>\{backToList\}/);
  assert.match(page,/readDocumentPulseReturn\(orgId,searchParams,isReview\)/);

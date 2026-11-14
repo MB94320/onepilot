@@ -247,27 +247,39 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     &&active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('quality')
     ? readQualityEvidenceReturn(orgId,String(selected.id),searchParams) : null;
   const selectedId=selected?.id;
-  const selectedScope=selectedId?JSON.stringify([orgId,selectedId]):null;
+  const selectedScope=selectedId&&!versionAddressPresent?JSON.stringify([orgId,selectedId]):null;
+  const masterExportReady=exportAuthority.isSuccess&&!exportAuthority.isFetching&&!exportAuthority.isPlaceholderData&&exportAuthority.data===true;
   const downloading=Boolean(selectedScope&&downloadingScope===selectedScope);
   const downloadError=downloadFeedback&&downloadFeedback.scope===selectedScope?downloadFeedback.error:null;
   useEffect(()=>()=>{
    if(downloadRequest.current?.scope===selectedScope)downloadRequest.current?.controller.abort();
-  },[selectedScope]);
-  const reviewSelectionRequested=isReview&&requestedDocumentValues.length>0;
-  const selectionState=agents||isReview?'none':catalogueReady&&requestedDocumentValues.length>1?'unavailable'
-    :documentCatalogueSelectionState(requestedDocumentId,selectionRows,catalogueReady);
-  function setSelected(row:DocumentToolsRow|null) {
-   if(!row&&(tab==='pilotage'||tab==='review'))returnFocus.current={id:String(selectedId??requestedDocumentId)};
+  },[selectedScope,masterExportReady]);
+  function resetMasterDownload(){
    downloadRequest.current?.controller.abort();
    downloadRequest.current=null;
    setDownloadingScope(null);
    setDownloadFeedback(null);
    setExternalMasterScope(null);
+  }
+  const reviewSelectionRequested=isReview&&requestedDocumentValues.length>0;
+  const selectionState=agents||isReview?'none':catalogueReady&&requestedDocumentValues.length>1?'unavailable'
+    :documentCatalogueSelectionState(requestedDocumentId,selectionRows,catalogueReady);
+  function setSelected(row:DocumentToolsRow|null) {
+   if(!row&&(tab==='pilotage'||tab==='review'))returnFocus.current={id:String(selectedId??requestedDocumentId)};
+   resetMasterDownload();
    if(agents)setSelectedAgent(row);
    else setWorkspace({ged_document:row?String(row.id):"",ged_version:"",ged_compare_version:""});
   }
+  const selectDocumentVersion=(ged_version:string)=>{
+   resetMasterDownload();
+   setWorkspace({ged_version,ged_compare_version:""});
+  };
+  const selectDocumentComparison=(ged_compare_version:string)=>{
+   resetMasterDownload();
+   setWorkspace({ged_compare_version});
+  };
   async function downloadMaster(documentId:string,openExternal=false) {
-    if(!selectedScope||String(selectedId)!==documentId||exportAuthority.data!==true||downloading)return;
+    if(!selectedScope||String(selectedId)!==documentId||!masterExportReady||downloading)return;
     if(downloadRequest.current&&!downloadRequest.current.controller.signal.aborted)return;
     const report=(error:MasterDownloadError)=>setDownloadFeedback({scope:selectedScope,error});
     const popup=openExternal?window.open('about:blank','_blank'):null;
@@ -595,11 +607,15 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   {label:copy.drawer.format,value:text(selected.file_format).toUpperCase()||copy.drawer.unknownMasculine},
   {label:detailCopy.physicalFile,value:selected.fileReferenced?detailCopy.referenced:detailCopy.notReferenced},
   {label:detailCopy.publication,value:text(selected.status).toLowerCase()==='published'?detailCopy.published:detailCopy.notPublished},
-  {label:detailCopy.downloadRight,value:exportAuthority.isPending?detailCopy.checking:exportAuthority.isError?masterCopy.authorityUnavailable:exportAuthority.data===true?detailCopy.allowed:detailCopy.denied},
+  {label:detailCopy.downloadRight,value:exportAuthority.isPending||exportAuthority.isFetching?detailCopy.checking:exportAuthority.isError?masterCopy.authorityUnavailable:masterExportReady?detailCopy.allowed:detailCopy.denied},
  ]),
- ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{qualityReturnHref&&<Link className={goldenSecondaryButtonClassName} href={qualityReturnHref} prefetch={false}><ArrowLeft aria-hidden size={16}/>{copy.actions.backToQualityEvidence}</Link>}{contextReturn&&<Link className={goldenSecondaryButtonClassName} href={contextReturn.href}>{contextReturn.label}</Link>}</div>}{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={ged_version=>setWorkspace({ged_version,ged_compare_version:""})} onClearVersion={clearVersionAddress} comparisonVersionId={comparisonVersion.id} invalidComparison={comparisonVersion.ambiguous||("invalid" in comparisonVersion&&comparisonVersion.invalid)} onSelectComparison={ged_compare_version=>setWorkspace({ged_compare_version})} verifiedSelectionNotice={<P6CoverageNotice title={versionRecoveryCopy.selected} action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.history}</P6Button>}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>{selected.fileReferenced ? <div className="space-y-2">
-  <P6Button variant="primary" disabled={exportAuthority.data!==true||downloading} disabledReason={detailCopy.disabled} onClick={()=>void downloadMaster(String(selected.id))}><Download className="h-4 w-4" aria-hidden />{downloading?detailCopy.checkingDownload:masterCopy.label}</P6Button>
-  {selectedScope&&externalMasterScope===selectedScope&&exportAuthority.data===true&&<P6Button disabled={downloading} onClick={()=>void downloadMaster(String(selected.id),true)}>{masterCopy.openExternal}</P6Button>}
+ ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{qualityReturnHref&&<Link className={goldenSecondaryButtonClassName} href={qualityReturnHref} prefetch={false}><ArrowLeft aria-hidden size={16}/>{copy.actions.backToQualityEvidence}</Link>}{contextReturn&&<Link className={goldenSecondaryButtonClassName} href={contextReturn.href}>{contextReturn.label}</Link>}</div>}{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={selectDocumentVersion} onClearVersion={clearVersionAddress} comparisonVersionId={comparisonVersion.id} invalidComparison={comparisonVersion.ambiguous||("invalid" in comparisonVersion&&comparisonVersion.invalid)} onSelectComparison={selectDocumentComparison} verifiedSelectionNotice={<P6CoverageNotice title={versionRecoveryCopy.selected} action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.history}</P6Button>}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>
+ {versionAddressPresent?<P6CoverageNotice title={versionRecoveryCopy.masterTitle}
+  action={selected.fileReferenced&&<P6Button variant="secondary" onClick={clearVersionAddress}>{versionRecoveryCopy.master}</P6Button>}>
+  {selected.fileReferenced?versionRecoveryCopy.masterDetail:versionRecoveryCopy.noMasterDetail}
+ </P6CoverageNotice>:selected.fileReferenced ? <div className="space-y-2">
+  <P6Button variant="primary" disabled={!masterExportReady||downloading} disabledReason={detailCopy.disabled} onClick={()=>void downloadMaster(String(selected.id))}><Download className="h-4 w-4" aria-hidden />{downloading?detailCopy.checkingDownload:masterCopy.label}</P6Button>
+  {selectedScope&&externalMasterScope===selectedScope&&masterExportReady&&<P6Button disabled={downloading} onClick={()=>void downloadMaster(String(selected.id),true)}>{masterCopy.openExternal}</P6Button>}
   {downloadError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{masterCopy[downloadError]}</p>}
  </div> : <P6CoverageNotice title={detailCopy.physicalFile} tone="warning">{detailCopy.missingMaster}</P6CoverageNotice>}</>}</div></P6Drawer>}
     </>}
