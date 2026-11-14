@@ -57,7 +57,7 @@ test('assignment tables link the authorized project and resource without dependi
  const directory=readFileSync(new URL('../../src/app/[orgId]/(protected)/rh/ressources/page.tsx',import.meta.url),'utf8');
  assert.match(resource,/projectsRoot=active&&active.id===organizationId&&allowedModules.includes\('projects'\)/);
  assert.match(resource,/actions=\{projectsRoot\?r=>r.project&&canonicalResourceId.test\(r.project_id\)\?<Link[^>]+prefetch=\{false\}[^>]+r.project_id\)\}\?view=team/);
- assert.match(project,/resourcesOrgId=active&&\(active.id===orgId\|\|active.slug===orgId\)&&allowedModules.includes\('resources'\)/);
+ assert.match(project,/resourcesOrgId=!loading&&!error&&!switching&&active&&\(active.id===orgId\|\|active.slug===orgId\)&&allowedModules.includes\('resources'\)/);
  assert.match(project,/resourcesRoot=resourcesOrgId\?/);
  assert.match(project,/resourcesRoot&&peopleById.has\(r.employee_id\)&&canonicalId.test\(r.employee_id\)\?resourceAssignmentHref/);
  assert.match(project,/new URLSearchParams\(\{resource:row.employee_id,'resource.section':'assignments'\}\)/);
