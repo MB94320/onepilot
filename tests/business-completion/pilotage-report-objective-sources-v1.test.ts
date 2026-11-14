@@ -5,8 +5,10 @@ import ts from 'typescript';
 import {getPilotageReportsCopy} from '../../src/components/pilotage/pilotageReportsCopy.ts';
 import * as history from '../../src/lib/pilotage/objectiveMeasurementHistory.ts';
 import * as projectScope from '../../src/lib/pilotage/projectScope.ts';
+import {pilotageReportFinanceSourceCoverage} from '../../src/lib/pilotage/reportFinanceSources.ts';
 import {
   pilotageObjectiveReportReturnHref,
+  pilotageReportObjectiveFinanceProofHref,
   pilotageReportObjectiveSources,
   pilotageReportUsesObjectives,
   readPilotageObjectiveReportOrigin,
@@ -72,6 +74,35 @@ test('measurement units are attested by the source snapshot and mismatches fail 
   const matching=pilotageReportObjectiveSources('ASTERIA',report,[objective],[{...base,source_unit:'%',source_snapshot:{unit:'%'}}],true);
   assert.equal(matching.state,'available');
   if(matching.state==='available')assert.equal(matching.items[0].unit,'%');
+});
+
+test('a measured objective opens one exact dated Finance proof from the governed report projection',()=>{
+  const linkedReport={...report,source_modules:['objectives','finance']};
+  const measured=pilotageReportObjectiveSources('ASTERIA',linkedReport,[objective],[{
+    id:measurementId,objective_id:objectiveId,measured_on:'2026-10-21',measured_value:9.5,
+    source_module:'Finance',source_period:'2026-10',source_snapshot:{unit:'%'},
+  }],true);
+  assert.equal(measured.state,'available');
+  if(measured.state!=='available')return;
+  const [source]=measured.items;
+  assert.deepEqual([source.projectId,source.sourceModule,source.sourcePeriod],[projectId,'finance','2026-10']);
+  const period={id:'66666666-6666-4666-8666-666666666666',project_id:projectId,period_start:'2026-10-01',period_end:'2026-10-31',archived_at:null};
+  const finance=pilotageReportFinanceSourceCoverage('ASTERIA',linkedReport,[projectId],[period],true);
+  assert.equal(finance.state,'available');
+  if(finance.state!=='available')return;
+  const href=pilotageReportObjectiveFinanceProofHref(source,finance.items);
+  assert.equal(href,finance.items[0].href);
+  const url=new URL(href!,'https://p6one.invalid');
+  assert.equal(url.searchParams.get('finance_record'),period.id);
+  assert.equal(url.searchParams.get('finance_report_origin'),reportId);
+  assert.equal(url.searchParams.get('finance_report_project'),projectId);
+  assert.equal(pilotageReportObjectiveFinanceProofHref({...source,sourceModule:'projects'},finance.items),null);
+  assert.equal(pilotageReportObjectiveFinanceProofHref({...source,sourcePeriod:null},finance.items),null);
+  assert.equal(pilotageReportObjectiveFinanceProofHref({...source,projectId:null},finance.items),null);
+  const duplicate=pilotageReportFinanceSourceCoverage('ASTERIA',linkedReport,[projectId],[period,{...period,id:otherObjectiveId}],true);
+  assert.equal(duplicate.state,'available');
+  if(duplicate.state==='available')assert.equal(pilotageReportObjectiveFinanceProofHref(source,duplicate.items),null);
+  assert.equal(pilotageReportObjectiveFinanceProofHref(source,[{...finance.items[0],projectId:otherProjectId}]),null);
 });
 
 test('the objective returns only to the exact report origin carried by a single valid query',()=>{
@@ -188,6 +219,8 @@ test('the Reports and Objectives drawers expose the governed round trip in FR an
   assert.match(page,/focus\.mode==='objectives'\|\|focus\.mode==='reports'/);
   assert.match(page,/read\('pilotage_objective_measurements',\{archived:false,order:'measured_on',objectiveIds\}\)/);
   assert.match(page,/selectedReportObjectiveSources\.state==='unavailable'/);
+  assert.match(page,/pilotageReportObjectiveFinanceProofHref\(source,selectedReportFinanceCoverage\.state==='available'\?selectedReportFinanceCoverage\.items:\[\]\)/);
+  assert.match(page,/reportCopy\.detail\.objectiveFinanceProofAction/);
   assert.match(page,/objectiveOriginSources\.items\.some\(source=>source\.id===selectedInScope\.id\)/);
   assert.match(page,/objectiveReportReturnHref && <Link href=\{objectiveReportReturnHref\}/);
   assert.match(page,/prefetch=\{false\}/);
@@ -196,4 +229,6 @@ test('the Reports and Objectives drawers expose the governed round trip in FR an
   assert.equal(en.detail.objectiveSources,'Objectives measured in the period');
   assert.equal(fr.detail.backToSourceReport,'Retour au rapport source');
   assert.equal(en.detail.backToSourceReport,'Back to source report');
+  assert.equal(fr.detail.objectiveFinanceProofAction,'Ouvrir la preuve Finance datée');
+  assert.equal(en.detail.objectiveFinanceProofAction,'Open dated Finance evidence');
 });

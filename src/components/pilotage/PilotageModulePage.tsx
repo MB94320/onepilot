@@ -58,7 +58,7 @@ import {formatPilotageReportDate,formatPilotageReportMonth,formatPilotageReportP
 import {pilotageReportDraftCoverage,pilotageReportEmptyState} from '@/lib/pilotage/reportDraftCoverage';
 import {pilotageReportFinanceSourceCoverage} from '@/lib/pilotage/reportFinanceSources';
 import {pilotageReportFinanceCollection} from '@/lib/pilotage/reportFinanceCollection';
-import {pilotageObjectiveReportReturnHref,pilotageReportObjectiveSources,readPilotageObjectiveReportOrigin} from '@/lib/pilotage/reportObjectiveSources';
+import {pilotageObjectiveReportReturnHref,pilotageReportObjectiveFinanceProofHref,pilotageReportObjectiveSources,readPilotageObjectiveReportOrigin} from '@/lib/pilotage/reportObjectiveSources';
 import {pilotageAlertSourceHref,type PilotageAlertSource} from '@/lib/pilotage/alertSourceNavigation';
 import {objectiveMeasurementSelection} from '@/lib/pilotage/objectiveMeasurementHistory';
 import {emptyPilotageRegisterFilters,pilotageRegisterWorkspaceDefaults} from '@/lib/pilotage/registerContext';
@@ -751,10 +751,12 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
         {selectedReportObjectiveSources.state==='unavailable'?<p className="mt-2 text-sm">{reportCopy.detail.objectiveUnavailable}</p>
           :selectedReportObjectiveSources.state==='invalid_period'?<p className="mt-2 text-sm">{reportCopy.detail.objectiveInvalidPeriod}</p>
           :selectedReportObjectiveSources.state==='empty'?<p className="mt-2 text-sm">{reportCopy.detail.objectiveEmpty}</p>
-          :<nav className="mt-3 flex flex-wrap gap-3">{selectedReportObjectiveSources.items.map(source=><Link
-            key={source.id} href={source.href} className={goldenSecondaryButtonClassName} prefetch={false}>
-            {reportCopy.detail.objectiveSourceAction} · {source.code||source.title||reportCopy.common.unavailable} · {formatP6Number(source.measuredValue,{locale,precision:4})}{source.unit?` ${source.unit}`:''} · {reportCopy.detail.objectiveMeasuredOn} {formatPilotageReportDate(source.measuredOn,language)}
-          </Link>)}</nav>}
+          :<div className="mt-3 space-y-2">{selectedReportObjectiveSources.items.map(source=>{
+            const financeProofHref=pilotageReportObjectiveFinanceProofHref(source,selectedReportFinanceCoverage.state==='available'?selectedReportFinanceCoverage.items:[]);
+            return <div key={source.id} className="flex flex-wrap gap-2"><Link href={source.href} className={goldenSecondaryButtonClassName} prefetch={false}>
+              {reportCopy.detail.objectiveSourceAction} · {source.code||source.title||reportCopy.common.unavailable} · {formatP6Number(source.measuredValue,{locale,precision:4})}{source.unit?` ${source.unit}`:''} · {reportCopy.detail.objectiveMeasuredOn} {formatPilotageReportDate(source.measuredOn,language)}
+            </Link>{financeProofHref&&<Link href={financeProofHref} className={goldenSecondaryButtonClassName} prefetch={false}>{reportCopy.detail.objectiveFinanceProofAction}</Link>}</div>;
+          })}</div>}
       </section>}
       <div className="mt-5 grid gap-3 sm:grid-cols-2">{columns.map((column) => <HrInfo key={column.key} label={column.label} value={column.value(selectedInScope)} />)}</div>
       {[["executive_summary",reportCopy.form.executiveSummary],["decisions",reportCopy.form.decisions],["recommended_actions",reportCopy.form.recommendedActions]].map(([key,label]) =>

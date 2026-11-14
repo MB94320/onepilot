@@ -84,7 +84,7 @@ type Copy = Readonly<{
     financeCollectionTitle:string;financeCollectionDescription:string;financeCollectionInvoiced:string;financeCollectionCollected:string;
     financeCollectionRate:string;financeCollectionCoverage:(measured:number,total:number)=>string;
     financeCollectionPartial:string;financeCollectionMixed:(currencies:readonly string[])=>string;financeCollectionNonAligned:string;
-    objectiveSources:string;objectiveSourceAction:string;objectiveUnavailable:string;
+    objectiveSources:string;objectiveSourceAction:string;objectiveFinanceProofAction:string;objectiveUnavailable:string;
     objectiveInvalidPeriod:string;objectiveEmpty:string;objectiveMeasuredOn:string;backToSourceReport:string;
   }>;
 }>;
@@ -147,7 +147,7 @@ const fr: Copy = {
     financeCollectionPartial:"Comparaison indisponible : au moins une période, une devise ou un montant facturé/encaissé n’est pas mesurable.",
     financeCollectionMixed:currencies=>`Comparaison indisponible : plusieurs devises sont présentes (${currencies.join(", ")}) et aucun taux de conversion canonique n’est appliqué.`,
     financeCollectionNonAligned:"Comparaison indisponible : au moins une période Finance ne se trouve pas entièrement dans la période du rapport ; aucun prorata n’est inventé.",
-    objectiveSources:"Objectifs mesurés sur la période",objectiveSourceAction:"Ouvrir l’objectif",
+    objectiveSources:"Objectifs mesurés sur la période",objectiveSourceAction:"Ouvrir l’objectif",objectiveFinanceProofAction:"Ouvrir la preuve Finance datée",
     objectiveUnavailable:"La projection autorisée des objectifs et de leurs mesures n’a pas pu être lue sans plafonnement. Les données hors de vos droits ne sont pas évaluées.",
     objectiveInvalidPeriod:"La période de ce rapport n’est pas exploitable pour rapprocher les mesures d’objectifs.",
     objectiveEmpty:"Aucune mesure d’objectif attribuable ne se trouve dans la période de ce rapport.",
@@ -213,7 +213,7 @@ const en: Copy = {
     financeCollectionPartial:"Comparison unavailable: at least one period, currency, billed amount or collected amount is not measurable.",
     financeCollectionMixed:currencies=>`Comparison unavailable: multiple currencies are present (${currencies.join(", ")}) and no canonical exchange rate is applied.`,
     financeCollectionNonAligned:"Comparison unavailable: at least one Finance period is not fully contained in the report period; no proration is inferred.",
-    objectiveSources:"Objectives measured in the period",objectiveSourceAction:"Open objective",
+    objectiveSources:"Objectives measured in the period",objectiveSourceAction:"Open objective",objectiveFinanceProofAction:"Open dated Finance evidence",
     objectiveUnavailable:"The authorised objectives and measurements projection could not be read without a cap. Data outside your permissions is not assessed.",
     objectiveInvalidPeriod:"This report period cannot be used to reconcile objective measurements.",
     objectiveEmpty:"No attributable objective measurement falls within this report period.",

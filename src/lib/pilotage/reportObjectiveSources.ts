@@ -3,6 +3,7 @@ import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import {pilotageRecordProjectIds} from './projectScope.ts';
 import {pilotageRegisterFilterDate} from './registerDateFilter.ts';
 import {objectiveMeasurementParameter} from './objectiveMeasurementHistory.ts';
+import type {PilotageReportFinanceSource} from './reportFinanceSources.ts';
 
 type Row=Record<string,unknown>;
 
@@ -14,6 +15,9 @@ export type PilotageReportObjectiveSource=Readonly<{
   measuredOn:string;
   measuredValue:number;
   unit:string;
+  projectId:string|null;
+  sourceModule:string|null;
+  sourcePeriod:string|null;
   href:string;
 }>;
 
@@ -102,7 +106,7 @@ export function pilotageReportObjectiveSources(
     byId.set(objectiveId,[...(byId.get(objectiveId)??[]),row]);
   }
   const uniqueObjectives=new Map([...byId].filter(([,rows])=>rows.length===1).map(([objectiveId,rows])=>[objectiveId,rows[0]]));
-  const candidates=new Map<string,Array<{id:string;measuredOn:string;value:number;unit:string;unitValid:boolean}>>();
+  const candidates=new Map<string,Array<{id:string;measuredOn:string;value:number;unit:string;unitValid:boolean;sourceModule:string|null;sourcePeriod:string|null}>>();
   const ambiguousObjectives=new Set<string>();
   const measurementOwners=new Map<string,string>();
   for(const value of measurements){
@@ -115,7 +119,9 @@ export function pilotageReportObjectiveSources(
     const objective=uniqueObjectives.get(objectiveId)!;
     const sourceUnit=measurementUnit(row),objectiveUnit=String(objective.unit??'').trim();
     const unitValid=sourceUnit.valid&&(!sourceUnit.unit||!objectiveUnit||sourceUnit.unit.toLocaleUpperCase()===objectiveUnit.toLocaleUpperCase());
-    candidates.set(objectiveId,[...(candidates.get(objectiveId)??[]),{id:measurementId,measuredOn,value:measuredValue,unit:sourceUnit.unit,unitValid}]);
+    const sourceModule=typeof row.source_module==='string'&&row.source_module.trim()?row.source_module.trim().toLowerCase():null;
+    const sourcePeriod=typeof row.source_period==='string'&&/^\d{4}-(?:0[1-9]|1[0-2])$/.test(row.source_period)?row.source_period:null;
+    candidates.set(objectiveId,[...(candidates.get(objectiveId)??[]),{id:measurementId,measuredOn,value:measuredValue,unit:sourceUnit.unit,unitValid,sourceModule,sourcePeriod}]);
   }
 
   const items=[...candidates].flatMap(([objectiveId,measurements])=>{
@@ -128,6 +134,8 @@ export function pilotageReportObjectiveSources(
     const measurement=latest[0];
     const objective=uniqueObjectives.get(objectiveId);
     if(!objective)return [];
+    const objectiveProjects=pilotageRecordProjectIds('objectives',objective);
+    const projectId=objectiveProjects.length===1?objectiveProjects[0]:null;
     const query=new URLSearchParams({pilotage_objective:objectiveId,pilotage_origin:'report',pilotage_report:reportId,[objectiveMeasurementParameter]:measurement.id});
     const filters=new URLSearchParams();
     preserveReportFilters(filters,filterContext,[...reportProjects]);
@@ -140,10 +148,25 @@ export function pilotageReportObjectiveSources(
       measuredOn:measurement.measuredOn,
       measuredValue:measurement.value,
       unit:measurement.unit,
+      projectId,
+      sourceModule:measurement.sourceModule,
+      sourcePeriod:measurement.sourcePeriod,
       href:`/${encodeURIComponent(organization)}/pilotage/objectifs?${query}`,
     }];
   }).sort((left,right)=>left.code.localeCompare(right.code)||left.title.localeCompare(right.title)||left.id.localeCompare(right.id));
   return items.length?{state:'available',items}:{state:'empty',items:[]};
+}
+
+/** A report may expose the exact Finance record behind a measured objective
+ * only when the measurement declares Finance, one project and one source month,
+ * and the already-authorized report projection resolves a single record. */
+export function pilotageReportObjectiveFinanceProofHref(
+  source:PilotageReportObjectiveSource,
+  financeSources:readonly PilotageReportFinanceSource[],
+):string|null{
+  if(source.sourceModule!=='finance'||!source.projectId||!source.sourcePeriod)return null;
+  const matches=financeSources.filter(item=>item.projectId===source.projectId&&item.periodStart.slice(0,7)===source.sourcePeriod);
+  return matches.length===1?matches[0].href:null;
 }
 
 /** Reads the report origin carried by the objective link. Repeated or malformed
