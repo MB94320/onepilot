@@ -263,6 +263,25 @@ test('strategic objectives use the visible project, due year and latest valid me
   assert.equal(executiveObjectives([objective], history, atlas, '2025', '2026-11-13').length, 0);
   assert.equal(executiveObjectives([objective], null, atlas, null, '2026-11-13')[0].fromRegister, true);
   assert.equal(executiveObjectives([objective], [...history,{id:'e',objective_id:atlas,measured_on:'2026-11-01',measured_value:null}], atlas, null, '2026-11-13')[0].current, null);
+  const crossYear = [
+    {id:'before',objective_id:atlas,measured_on:'2025-12-01',measured_value:55},
+    {id:'inside',objective_id:atlas,measured_on:'2026-10-01',measured_value:40},
+    {id:'after',objective_id:atlas,measured_on:'2027-12-01',measured_value:5},
+  ];
+  const [inYear] = executiveObjectives([objective],crossYear,atlas,'2026','2028-01-01');
+  assert.deepEqual([inYear.current,inYear.measuredOn,inYear.missingPeriodMeasurement,inYear.periodMeasurementUnavailable],[40,'2026-10-01',false,false]);
+  const [missingYear] = executiveObjectives([{...objective,target_date:'2024-11-01'}],crossYear,atlas,'2024','2028-01-01');
+  assert.deepEqual(
+    [missingYear.current,missingYear.gap,missingYear.progress,missingYear.measuredOn,missingYear.fromRegister,missingYear.missingPeriodMeasurement,missingYear.periodMeasurementUnavailable,missingYear.attention],
+    [null,null,null,null,false,true,false,'missing'],
+  );
+  const [unavailableYear] = executiveObjectives([{...objective,target_date:'2024-11-01'}],null,atlas,'2024','2028-01-01');
+  assert.deepEqual(
+    [unavailableYear.current,unavailableYear.fromRegister,unavailableYear.missingPeriodMeasurement,unavailableYear.periodMeasurementUnavailable],
+    [null,false,false,true],
+  );
+  const [allYears] = executiveObjectives([objective],crossYear,atlas,null,'2028-01-01');
+  assert.deepEqual([allYears.current,allYears.measuredOn,allYears.missingPeriodMeasurement],[5,'2027-12-01',false]);
 });
 
 test('objective links preserve tenant and project and open only an authorized visible record', () => {
@@ -308,6 +327,11 @@ test('objective attention view exports only its displayed localized rows and use
   assert.match(ui, /rows=\{visibleObjectives\} copyMode="data" canCopy=\{canCopy\} canExport=\{objectivePolicy\.allowed\}/);
   assert.match(ui, /value:column\.displayValue\?\?column\.value/);
   assert.match(ui, /<P6ViewSwitcher label=\{signalsCopy\.objectiveView\}/);
+  assert.match(ui, /missingPeriodMeasurementCount > 0 && <P6CoverageNotice[\s\S]*signalsCopy\.periodMeasurementsMissing\(missingPeriodMeasurementCount\)/);
+  assert.match(ui, /row\.missingPeriodMeasurement\?signalsCopy\.noPeriodMeasurement/);
+  assert.match(ui, /row\.periodMeasurementUnavailable\?signalsCopy\.periodMeasurementUnavailable/);
+  assert.equal(getPilotageSignalsCopy('FR').noPeriodMeasurement,'Aucune mesure dans l’exercice');
+  assert.equal(getPilotageSignalsCopy('EN').noPeriodMeasurement,'No measurement in selected year');
   assert.match(register, /executiveReturnHref && <Link href=\{executiveReturnHref\}/);
 });
 

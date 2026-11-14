@@ -22,7 +22,8 @@ export type ExecutiveObjective = {
 export type ExecutiveObjectiveMeasurement = {id: string; objective_id: string; measured_on: string; measured_value: number | null; target_value?: number | null};
 export type ExecutiveObjectiveReading = Pick<ExecutiveObjective, 'id' | 'code' | 'title' | 'status' | 'owner_name' | 'target_date' | 'unit'> & {
   current: number | null; target: number | null; progress: number | null; gap: number | null; measuredOn: string | null; fromRegister: boolean;
-  targetFromMeasurement: boolean; attention: 'blocked' | 'overdue' | 'missing' | null; sourceProjectId: string | null;
+  targetFromMeasurement: boolean; missingPeriodMeasurement: boolean; periodMeasurementUnavailable: boolean;
+  attention: 'blocked' | 'overdue' | 'missing' | null; sourceProjectId: string | null;
 };
 
 export function executiveSignal(state: SignalState, value: number | null = null): ExecutiveSignal {
@@ -175,14 +176,19 @@ export function executiveObjectives(
   const objectiveIds = new Set(scoped.map(row => row.id));
   const latest = new Map<string, ExecutiveObjectiveMeasurement>();
   for (const item of history ?? []) {
-    if (!objectiveIds.has(item.objective_id) || !validDay(item.measured_on) || item.measured_on > today) continue;
+    if (!objectiveIds.has(item.objective_id) || !validDay(item.measured_on) || item.measured_on > today ||
+        year && !item.measured_on.startsWith(year + '-')) continue;
     const previous = latest.get(item.objective_id);
     if (!previous || item.measured_on > previous.measured_on ||
         (item.measured_on === previous.measured_on && item.id > previous.id)) latest.set(item.objective_id, item);
   }
   return scoped.map(row => {
     const measurement = latest.get(row.id);
-    const current = p6MeasuredNumber(measurement ? measurement.measured_value : row.current_value);
+    const periodMeasurementUnavailable = Boolean(year && history === null);
+    const missingPeriodMeasurement = Boolean(year && history !== null && !measurement);
+    // current_value has no as-of date and must not be attributed to a selected
+    // financial year when that year has no dated measurement of its own.
+    const current = p6MeasuredNumber(measurement ? measurement.measured_value : year ? null : row.current_value);
     const recordedTarget = p6MeasuredNumber(measurement?.target_value);
     const target = recordedTarget ?? p6MeasuredNumber(row.target_value);
     const progress = pilotageObjectiveProgress({...row, current_value: current, target_value: target});
@@ -195,8 +201,8 @@ export function executiveObjectives(
     return {id: row.id, code: row.code, title: row.title, status: row.status, owner_name: row.owner_name,
       target_date: row.target_date, unit: row.unit, current, target,
       gap: current !== null && target !== null ? current - target : null,
-      progress, attention, targetFromMeasurement: recordedTarget !== null,
-      measuredOn: measurement?.measured_on ?? null, fromRegister: !measurement,
+      progress, attention, targetFromMeasurement: recordedTarget !== null, missingPeriodMeasurement, periodMeasurementUnavailable,
+      measuredOn: measurement?.measured_on ?? null, fromRegister: !measurement && !year,
       sourceProjectId: objectiveSourceProjectId(row),
     };
   });

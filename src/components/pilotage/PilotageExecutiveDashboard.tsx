@@ -140,6 +140,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
   const blockedObjectives = objectives.rows.filter(row => row.attention === 'blocked');
   const overdueObjectives = objectives.rows.filter(row => row.attention === 'overdue');
   const missingObjectives = objectives.rows.filter(row => row.attention === 'missing');
+  const missingPeriodMeasurementCount = objectives.rows.filter(row => row.missingPeriodMeasurement).length;
   const attentionView = objectiveView.pilotage_objectives_view === 'attention';
   const objectivesHref = executiveObjectiveHref(orgId, selected?.id, undefined, false, scope.year, attentionView);
   const visibleObjectives = attentionView ? objectives.rows.filter(row => row.attention !== null) : objectives.rows;
@@ -161,7 +162,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
     {key:'gap', label:signalsCopy.gap, value:row=>row.gap, displayValue:row=>objectiveValue(row.gap,row.unit)},
     {key:'progress', label:signalsCopy.progress, value:row=>row.progress, displayValue:row=>percent(row.progress)},
     {key:'measuredOn', label:signalsCopy.measurementDate, value:row=>row.measuredOn, displayValue:row=>date(row.measuredOn)},
-    {key:'source', label:signalsCopy.source, value:row=>row.fromRegister?signalsCopy.registerValue:signalsCopy.datedMeasure},
+    {key:'source', label:signalsCopy.source, value:row=>row.periodMeasurementUnavailable?signalsCopy.periodMeasurementUnavailable:row.missingPeriodMeasurement?signalsCopy.noPeriodMeasurement:row.fromRegister?signalsCopy.registerValue:signalsCopy.datedMeasure},
     {key:'targetSource', label:signalsCopy.targetSource, value:row=>row.targetFromMeasurement?signalsCopy.datedMeasure:signalsCopy.registerValue},
     {key:'due', label:signalsCopy.due, value:row=>row.target_date, displayValue:row=>date(row.target_date)},
   ];
@@ -259,6 +260,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
             : <Link href={objectivesHref} className={goldenSecondaryButtonClassName}>{signalsCopy.objectiveRegister}</Link>}/>
         : <div className="space-y-3">
           {objectives.measurementState !== 'complete' && <P6CoverageNotice title={copy.coverage} tone="warning">{signalsCopy.measurementsUnavailable}</P6CoverageNotice>}
+          {missingPeriodMeasurementCount > 0 && <P6CoverageNotice title={copy.coverage} tone="warning">{signalsCopy.periodMeasurementsMissing(missingPeriodMeasurementCount)}</P6CoverageNotice>}
           {([{rows: blockedObjectives, title: signalsCopy.blockedObjectives, description: signalsCopy.blockedObjectivesDetail},
             {rows: overdueObjectives, title: signalsCopy.overdueObjectives, description: signalsCopy.overdueObjectivesDetail},
             {rows: missingObjectives, title: signalsCopy.missingObjectives, description: signalsCopy.missingObjectivesDetail}]).map(alert =>
