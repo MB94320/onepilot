@@ -92,7 +92,7 @@ test('source contract: weighted series, money, percent and dates share presentat
   const analysis=read('src/components/p6/P6CommerceAnalysis.tsx');
   for(const field of ['sale','cost','margin']) assert.match(analysis,new RegExp('render:r=>formatP6Currency\\(r\\.'+field+',\\{locale\\}\\)'));
   assert.match(analysis,/const amount=\(value:number\|null\|undefined\)=>formatP6Currency\(value,\{locale,fallback:geographyCopy\.unavailable\}\)/);
-  assert.match(analysis,/render:r=>amount\(r\.amount\)/);
+  assert.match(analysis,/\{key:'amount',label:copy\.pipeline,value:row=>row\.amount,render:row=>amount\(row\.amount\),filter:\{kind:'number'\}\}/);
   assert.match(analysis,/render:r=>formatP6Date\(r.date,\{locale\}\)/);
   assert.match(analysis,/render:r=>formatP6Percent\(r.marginPercent/);
 });
