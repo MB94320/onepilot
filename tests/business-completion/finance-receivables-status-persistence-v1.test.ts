@@ -18,7 +18,10 @@ test('receivables filter by a locale-independent business status while rendering
  assert.match(page,/const statusFilter=requestedStatusKnown\?requestedStatusFilter:""/);
  assert.match(page,/receivableStatus===receivableDueState\?receivableDueState:receivableStatus/);
  assert.match(page,/row\.displayStatusKey===statusFilter/);
- assert.match(page,/statuses\.map\(\(status\) => <option key=\{status\.key\} value=\{status\.key\}>\{status\.label\}<\/option>\)/);
+ assert.match(page,/const missingStatusLabel=statusFilter&&!statuses\.some\(status=>status\.key===statusFilter\)/);
+ assert.match(page,/keyedLabel\(collectionsCopy\.statuses,statusFilter\)\?\?keyedLabel\(collectionsCopy\.dueState,statusFilter\)/);
+ assert.match(page,/const statusOptions=missingStatusLabel\?\[\.\.\.statuses,\{key:statusFilter,label:missingStatusLabel\}\]/);
+ assert.match(page,/statusOptions\.map\(\(status\) => <option key=\{status\.key\} value=\{status\.key\}>\{status\.label\}<\/option>\)/);
 
  const fr=getFinanceCollectionsCopy('FR');
  const en=getFinanceCollectionsCopy('EN');

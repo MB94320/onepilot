@@ -102,6 +102,7 @@ type ExpenseLine = { editorKey: string; id?: string; expense_date: string; natur
 
 const supabase = createClient();
 const txt = (value: unknown) => String(value ?? "").trim();
+const keyedLabel=(labels:object,key:string)=>Object.hasOwn(labels,key)?String((labels as Record<string,string>)[key]):null;
 const num = (value: unknown) => Number(value || 0);
 const euro = (value: unknown) => value == null || !Number.isFinite(Number(value)) ? "Non disponible" : new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(Number(value));
 const delta = (left:unknown,right:unknown) => {
@@ -354,6 +355,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       ||requestedStatusFilter!=='column'&&Object.hasOwn(collectionsCopy.dueState,requestedStatusFilter)
       :statuses.some(status=>status.key===requestedStatusFilter);
   const statusFilter=requestedStatusKnown?requestedStatusFilter:"";
+  const missingStatusLabel=statusFilter&&!statuses.some(status=>status.key===statusFilter)
+    ?isCash?keyedLabel(cashCopy.status,statusFilter)
+      :keyedLabel(collectionsCopy.statuses,statusFilter)??keyedLabel(collectionsCopy.dueState,statusFilter)
+    :null;
+  const statusOptions=missingStatusLabel?[...statuses,{key:statusFilter,label:missingStatusLabel}]
+    .sort((a,b)=>a.label.localeCompare(b.label,collectionsLocale)):statuses;
   const filtered = scopedSourceRows.filter(row => {
     const searchText = [
       row.displayCode,row.displayName,row.displayStatus,row.expense?.client_name,row.period?.client_name,
@@ -777,7 +784,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       {amountMetrics.map(metric => <HrMetricCard key={metric.label} {...metric} accent="indigo" />)}
     </section>,
     scope: <P6FilterBar search={search} onSearch={setSearch} active={filtersActive} onReset={resetFilters} resultCount={visible.length} totalCount={requestedInvoice?scopedSourceRows.length:sourceRows.length}>
-      <div className="mt-4 grid gap-3 md:grid-cols-3"><select aria-label={localizedRegister?collectionsCopy.filters.project:'Projet Finance'} className={hrSelectClassName} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">{localizedRegister?collectionsCopy.filters.allProjects:'Tous les projets'}</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select><select aria-label={localizedRegister?collectionsCopy.filters.year:'Année Finance'} className={hrSelectClassName} value={yearFilter} onChange={(event) => setWorkspace({finance_year:event.target.value})}><option value="">{localizedRegister?collectionsCopy.filters.allYears:'Toutes les années'}</option>{years.map((year) => <option key={year}>{year}</option>)}</select><select aria-label={localizedRegister?collectionsCopy.filters.status:'Statut Finance'} className={hrSelectClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">{localizedRegister?collectionsCopy.filters.allStatuses:'Tous les statuts'}</option>{statuses.map((status) => <option key={status.key} value={status.key}>{status.label}</option>)}</select></div>
+      <div className="mt-4 grid gap-3 md:grid-cols-3"><select aria-label={localizedRegister?collectionsCopy.filters.project:'Projet Finance'} className={hrSelectClassName} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">{localizedRegister?collectionsCopy.filters.allProjects:'Tous les projets'}</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select><select aria-label={localizedRegister?collectionsCopy.filters.year:'Année Finance'} className={hrSelectClassName} value={yearFilter} onChange={(event) => setWorkspace({finance_year:event.target.value})}><option value="">{localizedRegister?collectionsCopy.filters.allYears:'Toutes les années'}</option>{years.map((year) => <option key={year}>{year}</option>)}</select><select aria-label={localizedRegister?collectionsCopy.filters.status:'Statut Finance'} className={hrSelectClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">{localizedRegister?collectionsCopy.filters.allStatuses:'Tous les statuts'}</option>{statusOptions.map((status) => <option key={status.key} value={status.key}>{status.label}</option>)}</select></div>
     </P6FilterBar>,
     selector: <P6WorkflowSelector<Tab> label={localizedRegister?collectionsCopy.workspace.label:'Espace Finance'} value={tab} onChange={finance_view=>setWorkspace({finance_view,finance_alert:'',finance_cash_check:''})} items={[{key:"pilotage",label:localizedRegister?collectionsCopy.workspace.pilotage:'Pilotage'},{key:"analyses",label:localizedRegister?collectionsCopy.workspace.analyses:'Analyses'},{key:"alerts",label:localizedRegister?collectionsCopy.workspace.alerts:'Alertes'}]}/>,
   }}>
