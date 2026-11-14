@@ -41,7 +41,7 @@ import {documentCatalogueSelectionState,documentPulseSearchHref,readDocumentCata
 import {readWorkspaceSelections} from '@/lib/p6-ui/workspaceQuery';
 import {formatP6Number} from '@/lib/p6-ui/formatters';
 import {normalizeSearch} from '@/lib/p6-ui/search';
-import {financeDocumentContextRows,getFinanceDocumentContextCopy} from '@/lib/finance/documentNavigation';
+import {financeDocumentContextRows,getFinanceDocumentContextCopy,unscopedDocumentLibraryHref} from '@/lib/finance/documentNavigation';
 import {commerceGeneratedCatalogueReturnHref,commerceGeneratedDocumentsCopy} from '@/lib/business/commerceGeneratedDocuments';
 import {confirmPtfCatalogueReturn,ptfCatalogueReturnHref,ptfDocumentCopy} from '@/lib/business/ptfDocumentNavigation';
 import {documentPulseVersionContinuation,documentVersionPulseCopy,documentVersionPulseHref} from '@/lib/business/documentVersionPulseNavigation';
@@ -193,9 +193,18 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
       :{title:'Aucun assistant référencé',description:'Le registre des assistants est vide dans ce périmètre autorisé. Cet état ne décrit pas la recherche de sources P6ONE Pulse ci-dessus.'}
     :{title:copy.states.noResult,description:copy.states.noResultDescription};
   const query=useQuery({queryKey:["document-tools",orgId,agents?"agents":"catalog"],queryFn:({signal})=>loadDocumentTools(orgId,agents,signal)});
+  const baseRows=query.data?.rows??[];
+  const rows=baseRows.filter(row=>!config.category||config.category.includes(text(row.category).toLowerCase()));
+  const catalogueReady=Boolean(query.data)&&!query.isError;
+  const catalogueFresh=query.isSuccess&&!query.isFetching&&!query.isPlaceholderData;
   const supportsReview=!agents&&['documents','library','sharing'].includes(mode);
   const [workspace,setWorkspace]=useWorkspaceQuery(catalogueWorkspaceDefaults);
   const searchParams=useSearchParams();
+  const financeOrigin=searchParams.getAll('ged_origin');
+  const financeContext=mode==='library'&&!agents&&financeOrigin.length===1&&financeOrigin[0]==='finance-documents';
+  const financeReturn=financeContext&&!tenantLoading&&!tenantSwitching&&!tenantError
+    &&Boolean(active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('finance'));
+  const selectionRows=financeContext?financeDocumentContextRows(rows):rows;
   const requestedVersion=readDocumentCatalogueVersion(searchParams);
   const comparisonVersion=readDocumentCatalogueVersion(searchParams,'ged_compare_version');
   const invalidVersion='invalid' in requestedVersion&&requestedVersion.invalid;
@@ -205,8 +214,9 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const isReview=tab==='review';
   const backToList=isReview?reviewCopy.back:detailCopy.backToResults;
   const reviewQuery=useQuery({queryKey:['document-review-queue',orgId],queryFn:({signal})=>loadDocumentReviewQueue(orgId,signal),enabled:tab==='review'});
-  const reviewReady=reviewQuery.isSuccess&&!reviewQuery.isFetching&&!reviewQuery.isPlaceholderData;
-  const reviewRows=reviewReady?reviewQuery.data??[]:[];
+  const reviewReady=reviewQuery.isSuccess&&!reviewQuery.isFetching&&!reviewQuery.isPlaceholderData&&(!financeContext||catalogueFresh);
+  const financeDocumentIds=financeContext&&isReview?new Set(selectionRows.map(row=>row.id)):null;
+  const reviewRows=reviewReady?(reviewQuery.data??[]).filter(row=>!financeDocumentIds||financeDocumentIds.has(row.id)):[];
   const reviewOwnerCopy=language==='EN'
     ?{missing:'No declared owner',only:'Only records without a declared owner',source:'Owner field in the accessible review queue',unknown:'Unavailable'}
     :{missing:'Sans responsable déclaré',only:'Uniquement les fiches sans responsable déclaré',source:'Champ Responsable de la file de revue accessible',unknown:'Indisponible'};
@@ -218,16 +228,14 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const setView=(ged_layout:'cards'|'table')=>setWorkspace({ged_layout});
   const statusLabel=(row:DocumentToolsRow)=>config.agents?localizedStatus(row.status):documentCatalogueStatus(text(row.status),row.fileReferenced===true,locale);
   const catalogueTone=(row:DocumentToolsRow)=>config.agents?statusTone(row.status):documentCatalogueTone(text(row.status),row.fileReferenced===true);
-  const {ged_q:search,ged_module:moduleKey,ged_phase:phase,ged_format:format}=workspace;
+  const {ged_q:search,ged_phase:phase,ged_format:format}=workspace;
+  const moduleKey=financeContext?'':workspace.ged_module;
   const pulseReturnHref=!agents?readDocumentPulseReturn(orgId,searchParams,isReview):null;
   const pulseReturn=pulseReturnHref?{href:pulseReturnHref,label:isReview
     ?language==='EN'?'Back to P6ONE Pulse review':'Retour à la revue P6ONE Pulse'
     :detailCopy.backToPulse}:null;
-  const financeOrigin=searchParams.getAll('ged_origin');
-  const financeContext=mode==='library'&&!agents&&financeOrigin.length===1&&financeOrigin[0]==='finance-documents'
-    &&Boolean(active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('finance'));
   const financeContextCopy=getFinanceDocumentContextCopy(language==='EN'?'EN':'FR');
-  const contextReturn=pulseReturn??(financeContext?{href:`/${encodeURIComponent(orgId)}/finance`,label:financeContextCopy.back}:null);
+  const contextReturn=pulseReturn??(financeReturn?{href:`/${encodeURIComponent(orgId)}/finance`,label:financeContextCopy.back}:null);
   const pulseOrigin=()=>workspace.ged_origin==='pulse-search'&&!workspace.ged_pulse_q&&pulseReturnHref?{ged_pulse_q:search}:{};
   const setSearch=(ged_q:string)=>setWorkspace({...pulseOrigin(),ged_q});
   const searchNeedle=normalizeSearch(search);
@@ -244,11 +252,6 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const reviewScopeRef=useRef<HTMLDivElement>(null);
   const reviewTableRef=useRef<HTMLElement>(null);
   const [selectedAgent, setSelectedAgent] = useState<DocumentToolsRow | null>(null);
-  const baseRows=query.data?.rows??[];
-  const rows=baseRows.filter(row=>!config.category||config.category.includes(text(row.category).toLowerCase()));
-  const selectionRows=financeContext?financeDocumentContextRows(rows):rows;
-  const catalogueReady=Boolean(query.data)&&!query.isError;
-  const catalogueFresh=query.isSuccess&&!query.isFetching&&!query.isPlaceholderData;
   const catalogueSelectionReady=documentCatalogueSelectionReady({
     catalogueSuccess:query.isSuccess,isFetching:query.isFetching,isPlaceholderData:query.isPlaceholderData,
     tenantLoading,tenantSwitching,tenantError:Boolean(tenantError),routeOrganization:orgId,activeOrganization:active,
@@ -448,7 +451,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     else delete next[key];
     setWorkspace({ged_columns:Object.keys(next).length?JSON.stringify(next):''});
   };
-  const filteredRows = rows.filter((row) => {
+  const filteredRows = selectionRows.filter((row) => {
     const haystack = normalizeSearch(columns.map(column=>valueFor(row,column)+' '+catalogueColumnFilterValue(row,column.key)).join(' '));
     return (!searchNeedle || haystack.includes(searchNeedle))
       && (!moduleKey || row.module_key === moduleKey || row.domain === moduleKey)
@@ -456,14 +459,14 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
       && (!format || text(row.file_format).toUpperCase() === format)
       && columns.every(column=>matchesCatalogueColumnFilter(row,column.key,columnFilters[column.key]));
   });
-  const modules = [...new Set(rows.map((row) => text(row.module_key || row.domain)).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale));
-  const phases = [...new Set(rows.map((row) => text(row.phase)).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale));
-  const formats = [...new Set(rows.map((row) => text(row.file_format).toUpperCase()).filter(Boolean))].sort();
+  const modules = [...new Set(selectionRows.map((row) => text(row.module_key || row.domain)).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale));
+  const phases = [...new Set(selectionRows.map((row) => text(row.phase)).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale));
+  const formats = [...new Set(selectionRows.map((row) => text(row.file_format).toUpperCase()).filter(Boolean))].sort();
   const filtersActive = Boolean(search || moduleKey || phase || format || Object.values(columnFilters).some(values=>values.length));
   const resetFilters = () => setWorkspace({...pulseOrigin(),...documentCatalogueScopeDefaults,ged_columns:''});
   const exportColumns: ExportColumn<DocumentToolsRow>[] = columns.map((column) => ({ key: column.key, label: column.label, value: (row) => valueFor(row, column) }));
   const tableColumns:GoldenColumn<DocumentToolsRow>[] = columns.map(column=>{
-    const filterOptions=new Map(rows.map(row=>[catalogueColumnFilterValue(row,column.key),valueFor(row,column)]));
+    const filterOptions=new Map(selectionRows.map(row=>[catalogueColumnFilterValue(row,column.key),valueFor(row,column)]));
     const options=[...filterOptions].map(([value,label])=>({value,label})).sort((a,b)=>a.label.localeCompare(b.label,locale,{numeric:true}));
     const category=categoryReferences[column.key];
     return {
@@ -525,8 +528,8 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
           {reviewOwnerCopy.only}
         </label>
       </P6FilterBar>
-    </div>) : catalogueReady && <div ref={catalogueScopeRef}><P6FilterBar search={search} onSearch={setSearch} resultCount={filteredRows.length} totalCount={rows.length} active={filtersActive} onReset={resetFilters}>
-      <label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.module}</span><select aria-label={copy.filters.module} value={moduleKey} onChange={event=>setModuleKey(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allModules}</option>{modules.map(item=><option key={item} value={item}>{localizedModule(item)}</option>)}</select></label>
+    </div>) : catalogueReady && <div ref={catalogueScopeRef}><P6FilterBar search={search} onSearch={setSearch} resultCount={filteredRows.length} totalCount={selectionRows.length} active={filtersActive} onReset={resetFilters}>
+      {!financeContext&&<label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.module}</span><select aria-label={copy.filters.module} value={moduleKey} onChange={event=>setModuleKey(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allModules}</option>{modules.map(item=><option key={item} value={item}>{localizedModule(item)}</option>)}</select></label>}
       {!config.agents&&<label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.phase}</span><select aria-label={copy.filters.phase} value={phase} onChange={event=>setPhase(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allPhases}</option>{phases.map(item=><option key={item} value={item}>{localizedPhase(item)}</option>)}</select></label>}
       {!config.agents&&<label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.format}</span><select aria-label={copy.filters.format} value={format} onChange={event=>setFormat(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allFormats}</option>{formats.map(item=><option key={item} value={item}>{item}</option>)}</select></label>}
     </P6FilterBar></div>,
@@ -535,7 +538,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     {config.agents && (!catalogueReady||tab === "pilotage") && <P6AssistantPreparation key={orgId} orgId={orgId} />}
     {!catalogueReady&&!isReview&&<P6EmptyState title={query.isPending?copy.states.loadingRegister:copy.states.unavailableRegister} description={query.isPending?copy.states.loadingDescription:copy.states.unavailableDescription} action={!query.isPending&&<P6Button onClick={()=>void query.refetch()}>{copy.actions.retry}</P6Button>}/>}
     {(catalogueReady||isReview)&&<>
-    {financeContext&&<P6CoverageNotice title={financeContextCopy.title}>{financeContextCopy.description}</P6CoverageNotice>}
+    {financeContext&&<P6CoverageNotice title={financeContextCopy.title} action={<Link className={goldenSecondaryButtonClassName} href={unscopedDocumentLibraryHref(orgId)} prefetch={false}>{financeContextCopy.library}</Link>}>{financeContextCopy.description}</P6CoverageNotice>}
     {selectionState==='unavailable'&&<P6CoverageNotice title={detailCopy.requestedUnavailable} tone="warning" action={<P6Button variant="secondary" onClick={()=>setSelected(null)}>{isReview?reviewCopy.back:detailCopy.clearRequested}</P6Button>}>{detailCopy.requestedUnavailableDescription}</P6CoverageNotice>}
     {!agents&&catalogueReady&&selectionState==='loading'&&requestedDocumentValues.length===1&&<p role="status" className="text-sm">{detailCopy.requestedChecking}</p>}
     {reviewSelectionRequested&&!selected&&(requestedDocumentValues.length===1&&reviewSelectionLoading
@@ -567,8 +570,9 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     </HrSectionCard></section>}
     {isReview && <section ref={reviewTableRef} tabIndex={-1} aria-label={reviewCopy.title} className="min-w-0">
     <HrSectionCard icon={ShieldCheck} title={reviewCopy.title} description={reviewCopy.description}>
-      {reviewQuery.isPending||reviewQuery.isFetching||reviewQuery.isPlaceholderData ? <P6EmptyState title={reviewCopy.loading} description={reviewCopy.loadingDescription}/>
+      {reviewQuery.isPending||reviewQuery.isFetching||reviewQuery.isPlaceholderData||(financeContext&&(query.isPending||query.isFetching||query.isPlaceholderData)) ? <P6EmptyState title={reviewCopy.loading} description={reviewCopy.loadingDescription}/>
         : reviewQuery.isError ? <P6EmptyState title={reviewCopy.unavailable} description={reviewQuery.error instanceof DocumentReviewQueueError&&reviewQuery.error.status===401?reviewCopy.unauthorized:reviewQuery.error instanceof DocumentReviewQueueError&&reviewQuery.error.status===403?reviewCopy.forbidden:reviewCopy.unavailableDescription} action={<P6Button onClick={()=>void reviewQuery.refetch()}>{copy.actions.retry}</P6Button>}/>
+        : financeContext&&!catalogueFresh ? <P6EmptyState title={reviewCopy.unavailable} description={reviewCopy.unavailableDescription} action={<P6Button onClick={()=>void refreshReviewSources()}>{reviewCopy.refreshSources}</P6Button>}/>
         : !reviewRows.length ? <P6EmptyState title={reviewCopy.empty} description={reviewCopy.emptyDescription}/>
         : !reviewScope.rows.length ? <P6EmptyState title={reviewCopy.filteredEmpty} description={reviewCopy.filteredDescription}
             action={<P6Button onClick={resetReviewFilters}>{copy.filters.reset}</P6Button>}/>

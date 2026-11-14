@@ -1,4 +1,4 @@
-import {normalizedDocumentSearchQuery} from '../business/documentReferences.ts';
+import {documentCataloguePath,normalizedDocumentSearchQuery} from '../business/documentReferences.ts';
 
 type FinanceDocumentSearch = Pick<URLSearchParams,'getAll'> | Record<string,string|string[]|undefined>;
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -19,6 +19,10 @@ function appendStrictSelection(query:URLSearchParams,key:string,requested:string
  }
 }
 
+export function unscopedDocumentLibraryHref(organization:string) {
+ return documentCataloguePath(organization);
+}
+
 /** Enter the canonical tenant GED through the protected Finance route.
  * Only display context is forwarded. The destination re-authorizes Documents
  * READ and resolves fiche/version identifiers against its accessible rows. */
@@ -32,7 +36,7 @@ export function financeDocumentLibraryHref(organization:string,search:FinanceDoc
  const documents=values(search,'ged_document');
  appendStrictSelection(query,'ged_document',documents);
  if(documents.length>0)appendStrictSelection(query,'ged_version',values(search,'ged_version'));
- return '/'+encodeURIComponent(organization)+'/documents/bibliotheque?'+query.toString();
+ return unscopedDocumentLibraryHref(organization)+'?'+query.toString();
 }
 
 export function financeDocumentContextRows<Row extends Readonly<{module_key?:unknown}>>(rows:readonly Row[]) {
@@ -40,8 +44,8 @@ export function financeDocumentContextRows<Row extends Readonly<{module_key?:unk
 }
 
 export const financeDocumentContextCopy={
- FR:{title:'Documents Finance',description:'Entrée depuis Finance · catalogue GED autorisé, initialement filtré sur le domaine Finance.',back:'Retour à Finance'},
- EN:{title:'Finance documents',description:'Opened from Finance · authorized document catalogue, initially filtered to the Finance domain.',back:'Back to Finance'},
+ FR:{title:'Documents Finance',description:'Vous consultez les fiches Finance du catalogue GED accessible. Le périmètre Finance est conservé lorsque vous effacez les filtres.',back:'Retour à Finance',library:'Ouvrir toute la bibliothèque accessible'},
+ EN:{title:'Finance documents',description:'You are viewing Finance records from the accessible document catalogue. Clearing filters keeps the Finance scope.',back:'Back to Finance',library:'Open the full accessible library'},
 } as const;
 
 export function getFinanceDocumentContextCopy(language:'FR'|'EN') {
