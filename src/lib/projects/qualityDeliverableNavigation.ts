@@ -14,7 +14,8 @@ export function resolveQualityDeliverable<T extends DeliverableRow>(selection:{r
  const projectId=projectPlanningTaskId(selection.recordProjectId||selection.project);
  const activeProject=selection.project?projectPlanningTaskId(selection.project):null;
  if(!recordId||!projectId||selection.project&&activeProject!==projectId)return null;
- return rows.find(row=>projectPlanningTaskId(row.id)===recordId&&projectPlanningTaskId(row.project_id)===projectId&&!row.archived_at)??null;
+ const matches=rows.filter(row=>projectPlanningTaskId(row.id)===recordId&&projectPlanningTaskId(row.project_id)===projectId);
+ return matches.length===1&&!matches[0].archived_at?matches[0]:null;
 }
 
 export function resolveProjectDeliveryControl<T extends DeliverableRow>(selection:{deliveryId:string;deliveryProjectId:string},rows:readonly T[]) {
@@ -31,6 +32,38 @@ export function readProjectDeliveryControlSelection(search:SearchContext) {
  const deliveryProjectId=projectPlanningTaskId(singleDeliveryValue(search,'deliveryProjectId'));
  if(!deliveryId||!deliveryProjectId||search.getAll('deliveryOrigin').length>1)return null;
  return {deliveryId,deliveryProjectId};
+}
+
+/** Navigate between views of the same exact deliverable, preserving the Quality origin if valid. */
+export function projectDeliveryReviewHref(orgId:string,row:DeliverableRow,rows:readonly DeliverableRow[],origin:SearchContext){
+ const {recordId,recordProjectId}=qualityDeliverableSelection(row);
+ if(!orgId||!resolveProjectDeliveryControl({deliveryId:recordId,deliveryProjectId:recordProjectId},rows))return null;
+ const query=new URLSearchParams({section:'reviews',deliveryReview:'yes',deliveryId:recordId,deliveryProjectId:recordProjectId});
+ const current=readProjectDeliveryControlSelection(origin);
+ if(current?.deliveryId===recordId&&current.deliveryProjectId===recordProjectId&&singleDeliveryValue(origin,'deliveryOrigin')==='quality'){
+  query.set('deliveryOrigin','quality');
+  const scope=singleDeliveryValue(origin,'deliveryOriginScope');
+  if(scope&&scope.length<=8000)query.set('deliveryOriginScope',qualityDeliveryScope(new URLSearchParams(scope),recordProjectId,recordId).toString());
+ }
+ return `/${encodeURIComponent(orgId)}/projects/workflow?${query}`;
+}
+
+export function readProjectDeliveryReviewScope(search:SearchContext){
+ if(singleDeliveryValue(search,'deliveryReview')!=='yes'||singleDeliveryValue(search,'section')!=='reviews')return null;
+ return readProjectDeliveryControlSelection(search);
+}
+
+export function projectDeliveryReviewReturnHref(orgId:string,search:SearchContext){
+ const selection=readProjectDeliveryReviewScope(search);
+ if(!orgId||!selection)return null;
+ const {deliveryId,deliveryProjectId}=selection;
+ const query=new URLSearchParams({section:'deliveries',deliveryId,deliveryProjectId});
+ if(singleDeliveryValue(search,'deliveryOrigin')==='quality'){
+  query.set('deliveryOrigin','quality');
+  const scope=singleDeliveryValue(search,'deliveryOriginScope');
+  if(scope&&scope.length<=8000)query.set('deliveryOriginScope',qualityDeliveryScope(new URLSearchParams(scope),deliveryProjectId,deliveryId).toString());
+ }
+ return `/${encodeURIComponent(orgId)}/projects/workflow?${query}`;
 }
 
 const qualityDeliveryScopeKeys=['q','status','sourcePlanningTask','sourcePlanningScope'] as const;

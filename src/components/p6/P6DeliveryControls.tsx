@@ -14,7 +14,7 @@ import {P6DateInput} from './P6DateInput';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {deliveryEffectiveDate} from '@/lib/business/deliveryDate';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
-import {qualityDeliveryControlReturnHref,readProjectDeliveryControlSelection,resolveProjectDeliveryControl} from '@/lib/projects/qualityDeliverableNavigation';
+import {projectDeliveryReviewHref,qualityDeliveryControlReturnHref,readProjectDeliveryControlSelection,resolveProjectDeliveryControl} from '@/lib/projects/qualityDeliverableNavigation';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 import {useP6Tenant} from './P6TenantContext';
 import {useWorkspaceQuery} from './useWorkspaceQuery';
@@ -43,6 +43,7 @@ export function P6DeliveryControls({rows,producers,command,canExport,readFailed,
  const openDetail=(row:DeliveryControl)=>updateSelection({...deliveryContext,deliveryId:row.id,deliveryProjectId:row.project_id});
  const canReturnToQuality=!tenant.loading&&!tenant.error&&!tenant.switching&&(tenant.active?.id===orgId||tenant.active?.slug===orgId)&&tenant.allowedModules.includes('quality');
  const returnHref=detail&&canReturnToQuality?qualityDeliveryControlReturnHref(orgId,search):null;
+ const reviewsHref=detail&&ready&&detail.policyConfigured?projectDeliveryReviewHref(orgId,detail,rows,search):null;
  const [transition,setTransition]=useState<{kind:DeliveryWorkflowAction;row:DeliveryControl}|null>(null);
  const inFlight=useRef(false);
  const [confirmed,setConfirmed]=useState(false);
@@ -98,6 +99,7 @@ export function P6DeliveryControls({rows,producers,command,canExport,readFailed,
    {detail.acceptance_comment&&<div><dt className="text-xs">{text('Commentaire / réserves','Comments / reservations')}</dt><dd className="whitespace-pre-wrap break-words">{detail.acceptance_comment}</dd></div>}
    {detail.rejection_reason&&<div><dt className="text-xs">{text('Motif de rejet','Rejection reason')}</dt><dd>{detail.rejection_reason}</dd></div>}
   </dl>
+  {reviewsHref&&<Link href={reviewsHref} prefetch={false} className={goldenSecondaryButtonClassName}>{text('Ouvrir les revues de ce livrable','Open reviews for this deliverable')}</Link>}
   {!detail.policyConfigured&&<p className="mt-3 text-sm">{text('Configurez les contrôles requis avant la remise.','Configure the required checks before recording delivery.')}</p>}
   {detail.policyConfigured&&detail.internalChecksComplete!==true&&<p className="mt-3 text-sm">{text('La remise exige les validations internes requises.','Delivery requires all required internal approvals.')}</p>}
   <p className="mt-4 text-sm">{text('Chaque contrôle requis doit disposer d’une décision GO dans sa revue courante. Une nouvelle revue rend la diffusion indisponible jusqu’à validation.','Each required check needs a GO decision in its current review. A new review makes delivery unavailable until approval.')}</p>

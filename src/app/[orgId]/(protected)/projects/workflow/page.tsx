@@ -4,19 +4,29 @@ import {createClient} from '@/lib/supabase/server';
 import {P6BusinessWorkspace} from '@/components/p6/P6BusinessWorkspace';
 import {P6ModuleDenied} from '@/components/p6/P6ModuleDenied';
 
+async function decideProjectWorkflowExport(organizationId:string){
+ try{
+  const db=await createClient();
+  const decision=await db.rpc('p6one_authorize' as never,{
+   p_organization_id:organizationId,p_module_key:'projects',p_permission_key:'EXPORT',
+  } as never);
+  return !decision.error&&decision.data===true;
+ }catch{return false;}
+}
+
 export default async function ProjectWorkflow({params}:{params:Promise<{orgId:string}>}){
  const {orgId}=await params;
  const context=await getUiContext(orgId);
  if(!context)redirect('/login');
  const tenant=context.tenants.find(({id,slug})=>id===orgId||slug===orgId);
  if(!tenant||!context.allowedModules.includes('projects'))return <P6ModuleDenied orgId={orgId}/>;
- let canExport=false;
- try{
-  const db=await createClient();
-  const decision=await db.rpc('p6one_authorize' as never,{
-   p_organization_id:tenant.id,p_module_key:'projects',p_permission_key:'EXPORT',
-  } as never);
-  canExport=!decision.error&&decision.data===true;
- }catch{/* The independent read route remains available. */}
- return <P6BusinessWorkspace orgId={orgId} module="projects" canExport={canExport}/>;
+ const organizationId=tenant.id;
+ const canExport=await decideProjectWorkflowExport(organizationId);
+ async function authorizeExport(){
+  'use server';
+  const fresh=await getUiContext(orgId);
+  const active=fresh?.tenants.find(({id,slug})=>id===orgId||slug===orgId);
+  if(active?.id!==organizationId||!fresh?.allowedModules.includes('projects')||!await decideProjectWorkflowExport(organizationId))throw Error('PROJECT_WORKFLOW_EXPORT_DENIED');
+ }
+ return <P6BusinessWorkspace orgId={orgId} module="projects" canExport={canExport} authorizeExport={authorizeExport}/>;
 }

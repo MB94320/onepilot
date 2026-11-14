@@ -4,7 +4,7 @@ import test from 'node:test';
 import ts from 'typescript';
 import {deliveryWorkflowActions,deliveryWorkflowError,runDeliveryWorkflow,type DeliveryWorkflowCommand} from '../../src/lib/business/deliveryWorkflow.ts';
 import {projectDeliverableQualityHref} from '../../src/lib/projects/projectDetailNavigation.ts';
-import {qualityDeliveryControlHref,qualityDeliveryControlReturnHref} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
+import {projectDeliveryReviewHref,projectDeliveryReviewReturnHref,readProjectDeliveryReviewScope,qualityDeliveryControlHref,qualityDeliveryControlReturnHref} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
 
 const id='10000000-0000-4000-8000-000000000001',project_id='20000000-0000-4000-8000-000000000001';
 const draft={id,project_id,canConfigure:true,canSend:false,canRecordClientDecision:false};
@@ -107,15 +107,24 @@ test('Project workflow independently denies export without removing authorized r
  new Function('require','exports',script)((key:string)=>modules[key],exports);
  const page=exports.default as (props:{params:Promise<{orgId:string}>})=>Promise<unknown>;
  const show=(orgId:string)=>page({params:Promise.resolve({orgId})});
- assert.deepEqual(await show('qa'),{type:Workflow,props:{orgId:'qa',module:'projects',canExport:true}});
+ const mounted=await show('qa') as {type:unknown;props:{orgId:string;module:string;canExport:boolean;authorizeExport:()=>Promise<void>}};
+ assert.equal(mounted.type,Workflow);
+ assert.equal(mounted.props.canExport,true);
  assert.deepEqual(calls,[{name:'p6one_authorize',args:{p_organization_id:'tenant-a',p_module_key:'projects',p_permission_key:'EXPORT'}}]);
  for(const outcome of [{data:false,error:null},{data:null,error:{}},{data:true,error:{}},{data:'true',error:null},new Error('authorization backend unavailable')]){
   reply=outcome;
-  assert.deepEqual(await show('tenant-a'),{type:Workflow,props:{orgId:'tenant-a',module:'projects',canExport:false}});
+  const page=await show('tenant-a') as {type:unknown;props:{canExport:boolean}};
+  assert.equal(page.type,Workflow);
+  assert.equal(page.props.canExport,false);
  }
+ reply={data:true,error:null};
+ await mounted.props.authorizeExport();
+ reply={data:false,error:null};
+ await assert.rejects(mounted.props.authorizeExport(),/PROJECT_WORKFLOW_EXPORT_DENIED/);
  const called=calls.length;
  assert.deepEqual(await show('outside'),{type:Denied,props:{orgId:'outside'}});
  context={...context,allowedModules:['quality']};
+ await assert.rejects(mounted.props.authorizeExport(),/PROJECT_WORKFLOW_EXPORT_DENIED/);
  assert.deepEqual(await show('qa'),{type:Denied,props:{orgId:'qa'}});
  context=null;
  await assert.rejects(show('qa'),/\/login/);
@@ -131,6 +140,27 @@ test('the controls register and the workflow surfaces consume explicit copy and 
  assert.match(workspace,/P6DataTable contextKey="business-entities" \{\.\.\.exportProps\}/);
  assert.match(workspace,/P6DataTable contextKey="business-reviews" \{\.\.\.exportProps\}/);
  assert.match(controls,/canExport=\{ready&&canExport===true\} canCopy=\{ready&&canExport===true\}/);
- assert.match(workspace,/workflowEnglish=language==='EN'&&\(view==='documents'\|\|view==='deliveries'\)/);
+ assert.match(workspace,/workflowEnglish=language==='EN'&&\(view==='documents'\|\|view==='deliveries'\|\|deliveryReviewRequested\)/);
  assert.match(workspace,/label=\{workflowEnglish\?'Workflow section':'Section du workflow'\}/);
+});
+
+test('the exact configured deliverable opens only its own reviews and preserves Quality context on return',()=>{
+ const original=qualityDeliveryControlHref('qa',draft,[draft],new URLSearchParams({projectId:project_id,recordId:id,q:'Source'}))!;
+ const controls=new URL(original,'http://localhost');
+ const reviewUrl=projectDeliveryReviewHref('qa',draft,[draft],controls.searchParams)!;
+ const reviews=new URL(reviewUrl,'http://localhost');
+ assert.deepEqual(readProjectDeliveryReviewScope(reviews.searchParams),{deliveryId:id,deliveryProjectId:project_id});
+ assert.equal(projectDeliveryReviewReturnHref('qa',reviews.searchParams),original);
+ assert.equal(projectDeliveryReviewHref('qa',draft,[],controls.searchParams),null);
+ assert.equal(projectDeliveryReviewHref('qa',draft,[draft,draft],controls.searchParams),null);
+ reviews.searchParams.append('deliveryId',id);
+ assert.equal(readProjectDeliveryReviewScope(reviews.searchParams),null);
+ assert.equal(projectDeliveryReviewReturnHref('qa',reviews.searchParams),null);
+ const workspace=readFileSync('src/components/p6/P6BusinessWorkspace.tsx','utf8');
+ assert.match(workspace,/r.target_type==='deliverable'&&r.target_id===deliveryReviewRecord.id/);
+ assert.match(workspace,/t.type==='deliverable'&&t.id===deliveryReviewRecord.id/);
+ assert.match(workspace,/deliveryReviewRecord\?\.required_levels\?\.includes\(kind\)/);
+ assert.match(workspace,/if\(deliveryReviewRequested&&!deliveryReviewFresh\|\|!currentTarget\|\|!template\|\|!targetKinds.includes\(reviewKind\)\)return/);
+ assert.match(workspace,/props.module==='projects'\?<P6ExportPolicyProvider value=\{\{allowed:props.canExport===true&&Boolean\(authorizeExport\),authorize:authorizeExport/);
+ assert.match(workspace,/Open reviews for this deliverable|Back to delivery controls/);
 });
