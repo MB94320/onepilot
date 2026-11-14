@@ -7,6 +7,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import { LANGUAGE_CHANGE_EVENT, LANGUAGE_STORAGE_KEY, type LanguageCode } from '../../src/config/translations.ts';
 import { p6WorkflowLabel } from '../../src/lib/p6-ui/cellPresentation.ts';
+import { getP6SurfaceCopy } from '../../src/lib/p6-ui/surfaceCopy.ts';
+import { p6PaginationWindow } from '../../src/lib/p6-ui/dataPagination.ts';
 
 const fallback = createRequire(import.meta.url);
 const golden = { goldenButtonClassName: '', goldenDatasetSelectClassName: '', goldenSelectedButtonClassName: '', goldenPanelClassName: '' };
@@ -71,8 +73,109 @@ test('English selector labels match on mobile and desktop, with stable option va
   assert.match(view, /data-view="table" aria-pressed="true"[^>]*>[\s\S]*?<\/svg>Table<\/button>/);
   assert.match(view, /<option value="cards">Cards<\/option>/);
   assert.match(view, /grid-flow-col auto-cols-fr/);
-  assert.match(view, /data-view="cards" aria-pressed="false" class="[^"]*border-transparent/);
+  assert.match(view, /data-view="cards" aria-pressed="false" tabindex="-1" class="[^"]*border-transparent/);
+  assert.match(view, /data-view="table" aria-pressed="true" tabindex="0"/);
   assert.match(view, /<option value="business">Dossier technique<\/option>/);
+});
+
+test('the mounted view switcher moves focus by keyboard and keeps the selected mode on discard refusal', async () => {
+  let allow=false;
+  const changes:string[]=[];
+  const view = load('P6ViewSwitcher.tsx', {
+    react: {...React,useContext:()=>({canChangeSection:async()=>allow})},
+    '@/components/golden/GoldenPage': golden,
+    './p6SelectorLanguage': languageModule(()=>'EN',(_subscribe:unknown,snapshot:()=>LanguageCode)=>snapshot()),
+    './P6FormDraftContext': {P6FormDraftContext: React.createContext(null)},
+  }).P6ViewSwitcher as (props:object)=>React.ReactElement<{children:React.ReactNode}>;
+  const items=[{key:'table',label:'Tableau'},{key:'cards',label:'Cartes'},{key:'kanban',label:'Kanban'}];
+  const props={value:'table',items,onChange:(value:string)=>changes.push(value)};
+  const tree=view(props);
+  const [,groupElement]=React.Children.toArray(tree.props.children) as React.ReactElement<{onKeyDown:(event:object)=>void}>[];
+  const ownerDocument={activeElement:null as unknown,body:{}};
+  const buttons=items.map(({key})=>({key,focus(){ownerDocument.activeElement=this;}}));
+  const group={
+    ownerDocument,
+    contains:(node:unknown)=>buttons.some(button=>node===button),
+    querySelectorAll:()=>buttons,
+    querySelector:()=>buttons[0],
+  };
+  let prevented=0;
+  const keydown=(key:string,index:number,options:Record<string,boolean>={})=>groupElement.props.onKeyDown({
+    key,currentTarget:group,target:buttons[index],preventDefault:()=>prevented++,...options,
+  });
+  keydown('ArrowRight',0);
+  assert.equal(ownerDocument.activeElement,buttons[1]);
+  await Promise.resolve();
+  assert.deepEqual(changes,[]);
+  assert.equal(ownerDocument.activeElement,buttons[0]);
+  allow=true;
+  keydown('End',0);
+  await Promise.resolve();
+  assert.equal(ownerDocument.activeElement,buttons[2]);
+  assert.deepEqual(changes,['kanban']);
+  keydown('Home',2,{shiftKey:true});
+  assert.equal(prevented,2);
+  assert.equal(ownerDocument.activeElement,buttons[2]);
+  const invalid=renderToStaticMarkup(React.createElement(React.Fragment,null,view({...props,value:'removed-mode'})));
+  assert.match(invalid,/<option value="table" selected="">Table<\/option>/);
+  assert.match(invalid,/data-view="table" aria-pressed="true" tabindex="0"/);
+});
+
+test('the real data table renders localized Table, Cards and Kanban from the supported consumer modes', () => {
+  const locale = languageModule(() => 'EN', (_subscribe: unknown, snapshot: () => LanguageCode) => snapshot());
+  const View = load('P6ViewSwitcher.tsx', {
+    '@/components/golden/GoldenPage': golden,
+    './p6SelectorLanguage': locale,
+    './P6FormDraftContext': {P6FormDraftContext: React.createContext(null)},
+  }).P6ViewSwitcher;
+  const pass = ({children}:{children?:React.ReactNode}) => React.createElement(React.Fragment,null,children);
+  const marker = (value:string) => React.createElement('span',{'data-test-mode':value});
+  const table = (savedView:string) => load('P6DataTable.tsx', {
+    './P6PageFilterContext': {useP6PageFilterContext:()=>null},
+    '@/components/golden/GoldenTable': {GoldenTable:()=>marker('table')},
+    '@/components/golden/GoldenPage': {...golden,formatGoldenResultCount:()=>''},
+    '@/components/projects/ProjectVisualActions': {default:()=>null},
+    '@/components/ui/DataExportMenu': {default:()=>null},
+    './P6FullscreenSurface': {P6FullscreenSurface:pass},
+    './P6TableToolbar': {P6Pagination:()=>null,P6TableToolbar:({actions}:{actions:React.ReactNode})=>actions},
+    './P6Primitives': {P6Button:'button',P6EmptyState:()=>null,P6SearchField:()=>null,P6Loading:()=>null},
+    './P6ViewSwitcher': {P6ViewSwitcher:View},
+    './P6ColumnFilter': {P6ColumnFilter:()=>null},
+    './P6ExportPolicy': {useP6ExportPolicy:()=>null},
+    './useWorkspaceQuery': {useWorkspaceQuery:()=>[{view:savedView,sort:'',direction:'asc',filters:'',search:''},()=>{}]},
+    './p6SelectorLanguage': locale,
+    '@/lib/p6-ui/surfaceCopy': {getP6SurfaceCopy},
+    '@/lib/p6-ui/analyticsCopy': {getP6AnalyticsCopy:()=>({})},
+    '@/lib/p6-ui/formatters': {formatP6Number:(n:number)=>String(n)},
+    '@/lib/p6-ui/columnFilters': {isColumnFilterActive:()=>false,matchesColumnFilter:()=>true},
+    '@/lib/p6-ui/exportDisplay': {p6ExportDisplayValue:(value:unknown)=>value},
+    '@/lib/p6-ui/tableSearch': {p6TableMatchesSearch:()=>true},
+    '@/lib/p6-ui/workspaceQuery': {readWorkspaceColumnFilters:()=>({})},
+    '@/lib/p6-ui/dataPagination': {p6PaginationWindow},
+    '@/lib/p6-ui/exportAuthorization': {},
+    '@/lib/p6-ui/copyData': {},
+    '@/lib/projects/goldenModel': {},
+  }).P6DataTable as React.ComponentType<Record<string, unknown>>;
+  const render=(mode:string,withBoard=true) => renderToStaticMarkup(React.createElement(table(mode),{
+    label:'Register',contextKey:'mount', rows:[{id:'record', name:'Visible record'}],
+    columns:[{key:'name',label:'Name',value:(row:{name:string})=>row.name}],
+    renderCard:()=>marker('cards'),
+    renderBoard:withBoard?()=>marker('kanban'):undefined,
+  }));
+  for(const mode of ['table','cards','kanban']){
+    const html=render(mode);
+    assert.match(html,/aria-label="View"/);
+    for(const [value,label] of [['table','Table'],['cards','Cards'],['kanban','Kanban']]){
+      assert.ok(html.includes(`<option value="${value}"${mode===value?' selected=""':''}>${label}</option>`));
+    }
+    assert.match(html,new RegExp(`data-view="${mode}" aria-pressed="true" tabindex="0"`));
+    assert.match(html,new RegExp(`data-test-mode="${mode}"`));
+  }
+  assert.match(render('unsupported'),/data-test-mode="table"/);
+  for(const [path,contract] of [
+    ['src/components/p6/P6BusinessWorkspace.tsx',/renderCard=\{entityCard\} renderBoard=\{module==='commerce'/],
+    ['src/components/hr/ResourceRecruitmentPage.tsx',/renderCard=\{row=>[\s\S]*renderBoard=\{rows=>/],
+  ] as const) assert.match(readFileSync(path,'utf8'),contract);
 });
 
 test('English workflow translates canonical options and groups across both presentations', () => {
