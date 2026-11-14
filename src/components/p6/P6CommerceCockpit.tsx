@@ -77,7 +77,7 @@ export function P6CommerceCockpit({header,orgId,opportunities,organizations,trun
  const alerts=Object.values(metrics.alerts).reduce((sum,count)=>sum+count,0);
  const issue=commerceAlertIssue(context.issue);
  const issueRows=commerceAlertRows(model.rows,organizationNames,issue);
- const opportunityTitle=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id,returnContext);return href?<Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={href}>{row.title}</Link>:row.title;};
+ const opportunityTitle=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id,returnContext);return href?<Link className={goldenSecondaryButtonClassName} href={href} prefetch={false}>{row.title}</Link>:row.title;};
  const alertDefinitions=([
   {key:'missingDate',title:copy.missingDate,count:metrics.alerts.missingDate,recommendation:copy.missingDateHelp,actionLabel:copy.reviewMissingDates},
   {key:'missingClient',title:copy.missingOrganisation,count:metrics.alerts.missingClient,recommendation:copy.missingOrganisationHelp,actionLabel:copy.reviewAlert},
