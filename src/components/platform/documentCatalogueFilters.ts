@@ -5,6 +5,16 @@ import {measuredAssistantSuccessRate} from './documentToolsCopy.ts';
 export const documentReviewScopeDefaults={ged_review_q:'',ged_review_status:''};
 export const documentVersionScopeDefaults={ged_version:'',ged_compare_version:''};
 
+export function documentCatalogueSelectionReady({
+ catalogueSuccess,isFetching,isPlaceholderData,tenantLoading,tenantSwitching,tenantError,routeOrganization,activeOrganization,
+}:{
+ catalogueSuccess:boolean;isFetching:boolean;isPlaceholderData:boolean;tenantLoading:boolean;tenantSwitching:boolean;tenantError:boolean;
+ routeOrganization:string;activeOrganization:{id?:string|null;slug?:string|null}|null|undefined;
+}){
+ return catalogueSuccess&&!isFetching&&!isPlaceholderData&&!tenantLoading&&!tenantSwitching&&!tenantError
+  &&Boolean(activeOrganization&&(activeOrganization.id===routeOrganization||activeOrganization.slug===routeOrganization));
+}
+
 export function documentVersionAddressPresent(search:Pick<URLSearchParams,'has'>){
  return Object.keys(documentVersionScopeDefaults).some(key=>search.has(key));
 }

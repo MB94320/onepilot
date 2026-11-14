@@ -23,7 +23,7 @@ test('catalogue deep links never broaden the tenant-scoped result when a fiche i
 
 test('the active GED catalogue explains inaccessible fiches and clears only navigation context',()=>{
  assert.match(source,/const selectionRows=financeContext\?financeDocumentContextRows\(rows\):rows/);
- assert.match(source,/documentCatalogueSelectionState\(requestedDocumentId,selectionRows,catalogueReady\)/);
+ assert.match(source,/documentCatalogueSelectionState\(requestedDocumentId,selectionRows,catalogueSelectionReady\)/);
  assert.match(source,/selectionState==='unavailable'&&<P6CoverageNotice/);
  assert.match(source,/setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:"",ged_compare_version:""\}\)/);
  for(const label of [

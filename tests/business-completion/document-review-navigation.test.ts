@@ -38,7 +38,7 @@ test('F5 deep links in review require settled current sources and the exact reco
   assert.match(page,/const reviewReady=reviewQuery\.isSuccess&&!reviewQuery\.isFetching&&!reviewQuery\.isPlaceholderData/);
   assert.match(page,/const reviewSelectionReady=reviewReady&&query\.isSuccess&&!query\.isFetching&&!query\.isPlaceholderData/);
   assert.match(page,/reviewSelectionReady\?documentReviewCatalogueRecord\(requestedDocumentId,reviewRows,selectionRows\):null/);
-  assert.match(page,/isReview\?reviewSelected:catalogueReady\?selectionRows\.find/);
+  assert.match(page,/isReview\?reviewSelected:catalogueSelectionReady\?selectionRows\.find/);
   assert.match(page,/reviewSelectionRequested&&!selected/);
   assert.match(page,/La fiche ne figure plus dans la file de revue/);
   assert.match(page,/The record is no longer in the review queue/);

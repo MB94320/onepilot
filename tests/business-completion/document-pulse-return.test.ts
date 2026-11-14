@@ -108,7 +108,7 @@ test('the Pulse review cursor highlights only a unique, currently authorized que
 test('GED fiche exposes contextual return, version history and inaccessible-source recovery',()=>{
  const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
  assert.match(page,/const selectionRows=financeContext\?financeDocumentContextRows\(rows\):rows/);
- assert.match(page,/catalogueReady\?selectionRows\.find\(row=>row\.id===requestedDocumentId\)\?\?null/);
+ assert.match(page,/catalogueSelectionReady\?selectionRows\.find\(row=>row\.id===requestedDocumentId\)\?\?null/);
  assert.match(page,/P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\} selectedVersionId=\{requestedVersion\.id\} onSelectVersion=\{selectDocumentVersion\}/);
  assert.match(page,/const backToList=isReview\?reviewCopy\.back:detailCopy\.backToResults/);
  assert.match(page,/onClick=\{\(\)=>setSelected\(null\)\}>\{backToList\}/);
