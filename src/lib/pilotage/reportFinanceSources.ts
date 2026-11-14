@@ -11,6 +11,10 @@ export type PilotageReportFinanceCoverage=
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const returnFilterKeys=['pilotage_search','pilotage_status','pilotage_owner','pilotage_axis'] as const;
+const financeSourceProvenance={
+ reportStart:'pilotage_report_start',reportEnd:'pilotage_report_end',
+ periodStart:'pilotage_finance_start',periodEnd:'pilotage_finance_end',
+} as const;
 
 function date(value:unknown){
  const candidate=typeof value==='string'?value.slice(0,10):'';
@@ -25,6 +29,11 @@ function record(value:unknown):Record<string,unknown>{
 
 function id(value:unknown){
  return typeof value==='string'&&uuid.test(value)?value.toLowerCase():null;
+}
+
+function exactDate(search:Pick<URLSearchParams,'getAll'>,key:string){
+ const values=search.getAll(key);
+ return values.length===1?date(values[0]):null;
 }
 
 function preserveReportFilters(
@@ -91,7 +100,14 @@ export function pilotageReportFinanceSources(
    url.searchParams.set('finance_report_project',projectId);
    const filters=new URLSearchParams();
    preserveReportFilters(filters,filterContext,projectId);
-   if(filters.size)url.searchParams.set('finance_report_filters',filters.toString());
+   // Carry the exact dated provenance in the existing return context. Finance
+   // already clears this parameter with the report origin, while the Pilotage
+   // filter allowlist below never reflects these internal values into the URL.
+   filters.set(financeSourceProvenance.reportStart,reportStart);
+   filters.set(financeSourceProvenance.reportEnd,reportEnd);
+   filters.set(financeSourceProvenance.periodStart,periodStart);
+   filters.set(financeSourceProvenance.periodEnd,periodEnd);
+   url.searchParams.set('finance_report_filters',filters.toString());
   }
   seen.add(periodId);
   result.push({id:periodId,projectId,periodStart,periodEnd,href:url.pathname+url.search});
@@ -132,9 +148,18 @@ export function pilotageReportFinanceReturnHref(
  if(origins.length!==1||projects.length!==1||periods.length!==1||records.length!==1)return null;
  const reportId=id(origins[0]),projectId=id(projects[0]),periodId=id(periods[0]),recordId=id(records[0]);
  const selected=record(selectedRow),selectedId=id(selected.id),selectedProject=id(selected.project_id);
- if(!organization.trim()||!reportId||!projectId||!periodId||recordId!==periodId||selectedId!==periodId||selectedProject!==projectId)return null;
- const query=new URLSearchParams({pilotage_project:projectId,pilotage_report:reportId});
+ const selectedStart=date(selected.period_start),selectedEnd=date(selected.period_end);
  const filters=values('finance_report_filters');
- if(filters.length===1&&filters[0].length<=4096)preserveReportFilters(query,new URLSearchParams(filters[0]),projectId);
+ if(filters.length!==1||filters[0].length>4096)return null;
+ const provenance=new URLSearchParams(filters[0]);
+ const reportStart=exactDate(provenance,financeSourceProvenance.reportStart);
+ const reportEnd=exactDate(provenance,financeSourceProvenance.reportEnd);
+ const periodStart=exactDate(provenance,financeSourceProvenance.periodStart);
+ const periodEnd=exactDate(provenance,financeSourceProvenance.periodEnd);
+ if(!organization.trim()||!reportId||!projectId||!periodId||recordId!==periodId||selectedId!==periodId||selectedProject!==projectId
+  ||!reportStart||!reportEnd||reportStart>reportEnd||!periodStart||!periodEnd||periodStart>periodEnd
+  ||selectedStart!==periodStart||selectedEnd!==periodEnd||periodEnd<reportStart||periodStart>reportEnd)return null;
+ const query=new URLSearchParams({pilotage_project:projectId,pilotage_report:reportId});
+ preserveReportFilters(query,provenance,projectId);
  return `/${encodeURIComponent(organization)}/pilotage/rapports?${query}`;
 }

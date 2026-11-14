@@ -12,6 +12,13 @@ const february='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const otherJanuary='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const reportId='99999999-9999-4999-8999-999999999999';
 
+function datedProvenance(reportStart:string,reportEnd:string,periodStart:string,periodEnd:string){
+ return new URLSearchParams({
+  pilotage_report_start:reportStart,pilotage_report_end:reportEnd,
+  pilotage_finance_start:periodStart,pilotage_finance_end:periodEnd,
+ }).toString();
+}
+
 test('report source links keep the exact linked project and overlapping financial record',()=>{
  const sources=pilotageReportFinanceSources('asteria',
   {id:reportId,period_start:'2026-01-15',period_end:'2026-02-15',source_modules:['projects','finance']},[project,otherProject],[
@@ -32,19 +39,36 @@ test('report source links keep the exact linked project and overlapping financia
   assert.equal(url.searchParams.get('finance_year'),'2026');
   assert.equal(url.searchParams.get('finance_report_origin'),reportId);
   assert.equal(url.searchParams.get('finance_report_project'),source.projectId);
+  const provenance=new URLSearchParams(url.searchParams.get('finance_report_filters')??'');
+  assert.equal(provenance.get('pilotage_report_start'),'2026-01-15');
+  assert.equal(provenance.get('pilotage_report_end'),'2026-02-15');
+  assert.equal(provenance.get('pilotage_finance_start'),source.periodStart);
+  assert.equal(provenance.get('pilotage_finance_end'),source.periodEnd);
  }
 });
 
 test('Finance returns only from an exact selected period to the persisted project report',()=>{
  const search=new URLSearchParams({
   finance_period:january,finance_record:january,finance_report_origin:reportId,finance_report_project:project,
+  finance_report_filters:datedProvenance('2026-01-01','2026-01-31','2026-01-01','2026-01-31'),
  });
- assert.equal(pilotageReportFinanceReturnHref('asteria',search,{id:january,project_id:project}),
+ const selected={id:january,project_id:project,period_start:'2026-01-01',period_end:'2026-01-31'};
+ assert.equal(pilotageReportFinanceReturnHref('asteria',search,selected),
   `/asteria/pilotage/rapports?pilotage_project=${project}&pilotage_report=${reportId}`);
- assert.equal(pilotageReportFinanceReturnHref('asteria',search,{id:february,project_id:project}),null);
- assert.equal(pilotageReportFinanceReturnHref('asteria',search,{id:january,project_id:otherProject}),null);
+ assert.equal(pilotageReportFinanceReturnHref('asteria',search,{...selected,id:february}),null);
+ assert.equal(pilotageReportFinanceReturnHref('asteria',search,{...selected,project_id:otherProject}),null);
+ assert.equal(pilotageReportFinanceReturnHref('asteria',search,{...selected,period_start:'2026-02-01',period_end:'2026-02-28'}),null);
+ search.delete('finance_report_filters');
+ assert.equal(pilotageReportFinanceReturnHref('asteria',search,selected),null);
+ search.set('finance_report_filters',datedProvenance('2026-01-01','2026-01-31','2026-01-01','2026-01-31'));
+ search.append('finance_report_filters',datedProvenance('2026-01-01','2026-01-31','2026-01-01','2026-01-31'));
+ assert.equal(pilotageReportFinanceReturnHref('asteria',search,selected),null);
+ search.delete('finance_report_filters');
+ search.set('finance_report_filters',datedProvenance('2026-02-01','2026-02-28','2026-01-01','2026-01-31'));
+ assert.equal(pilotageReportFinanceReturnHref('asteria',search,selected),null);
+ search.set('finance_report_filters',datedProvenance('2026-01-01','2026-01-31','2026-01-01','2026-01-31'));
  search.append('finance_report_origin',reportId);
- assert.equal(pilotageReportFinanceReturnHref('asteria',search,{id:january,project_id:project}),null);
+ assert.equal(pilotageReportFinanceReturnHref('asteria',search,selected),null);
 });
 
 test('Finance round trip restores only the validated report register context',()=>{
@@ -72,7 +96,8 @@ test('Finance round trip restores only the validated report register context',()
  assert.equal(filters.has('pilotage_status'),false);
  assert.equal(filters.has('returnTo'),false);
 
- const returned=new URL(pilotageReportFinanceReturnHref('asteria',outbound.searchParams,{id:january,project_id:project})!,'http://localhost');
+ const selected={id:january,project_id:project,period_start:'2026-01-01',period_end:'2026-01-31'};
+ const returned=new URL(pilotageReportFinanceReturnHref('asteria',outbound.searchParams,selected)!,'http://localhost');
  assert.equal(returned.searchParams.get('pilotage_report'),reportId);
  assert.equal(returned.searchParams.get('pilotage_project'),project);
  assert.equal(returned.searchParams.get('pilotage_search'),'margin review');
@@ -85,12 +110,10 @@ test('Finance round trip restores only the validated report register context',()
 
  filters.set('pilotage_project',otherProject);
  outbound.searchParams.set('finance_report_filters',filters.toString());
- const mismatchedScope=new URL(pilotageReportFinanceReturnHref('asteria',outbound.searchParams,{id:january,project_id:project})!,'http://localhost');
+ const mismatchedScope=new URL(pilotageReportFinanceReturnHref('asteria',outbound.searchParams,selected)!,'http://localhost');
  assert.equal(mismatchedScope.searchParams.get('pilotage_project'),project);
  outbound.searchParams.append('finance_report_filters',filters.toString());
- const repeatedContext=new URL(pilotageReportFinanceReturnHref('asteria',outbound.searchParams,{id:january,project_id:project})!,'http://localhost');
- assert.equal(repeatedContext.searchParams.get('pilotage_search'),null);
- assert.equal(repeatedContext.searchParams.get('pilotage_project'),project);
+ assert.equal(pilotageReportFinanceReturnHref('asteria',outbound.searchParams,selected),null);
 
  const unsupported=new URLSearchParams(context);
  unsupported.set('pilotage_view','analyses');
