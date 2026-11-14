@@ -32,8 +32,13 @@ test('only an unambiguous canonical relationship is selected in the same tenant 
  const wrongProject={...action,project_id:otherId};
  const wrongTenant={...action,organization_id:'other'};
  const archived={...action,archived_at:'2026-11-01'};
- assert.deepEqual(qualityRiskActions(risk,[action,legacy,conflict,wrongProject,wrongTenant,archived]),[action,legacy]);
- assert.equal(resolveQualityRiskAction(actionId,risk,[conflict,wrongProject,wrongTenant,archived]),null);
+ assert.deepEqual(qualityRiskActions(risk,[action,legacy]),[action,legacy]);
+ for(const invalid of [conflict,wrongProject,wrongTenant,archived]){
+  assert.deepEqual(qualityRiskActions(risk,[invalid]),[]);
+  assert.equal(resolveQualityRiskAction(actionId,risk,[invalid]),null);
+  assert.deepEqual(qualityRiskActions(risk,[action,legacy,invalid]),[legacy]);
+  assert.equal(resolveQualityRiskAction(actionId,risk,[action,invalid]),null);
+ }
  assert.equal(resolveQualityRiskAction(actionId,risk,[action,{...action}]),null);
  assert.equal(resolveQualityRiskAction(otherId,risk,[legacy]),legacy);
  assert.equal(resolveQualityRiskAction(actionId,{...risk,archived_at:'2026-11-01'},[action]),null);

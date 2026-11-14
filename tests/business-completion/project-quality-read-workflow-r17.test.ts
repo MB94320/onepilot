@@ -46,7 +46,8 @@ test('read-only Project users can mount the governed Quality detail without writ
 
 test('the canonical detail exposes source, linked actions, 8D and evidence from the same guarded read',()=>{
  assert.match(canonical,/QualityRecordSourceLinks/);
- assert.match(canonical,/actions=\{isEightD\?linkedActions\.filter\(action=>resolveQualityNcAction\(String\(action\.id\),fresh,linkedActions\)!==null\):isRisk\?qualityRiskActions\(fresh,linkedActions\):linkedActions\}/);
+ assert.match(canonical,/table==='project_risks'\s*\?qualityRiskActions\(linkedParent,query\.data\?\.actions\?\?\[\]\)\s*:qualityLinkedActions\(linkedParent,'nonconformity',query\.data\?\.actions\?\?\[\]\)/);
+ assert.match(canonical,/actions=\{isEightD\?linkedActions\.filter\(action=>resolveQualityNcAction\(String\(action\.id\),fresh,linkedActions\)!==null\):linkedActions\}/);
  assert.match(detail,/Plan d’actions canonique/);
  assert.match(detail,/Démarche 8D et efficacité/);
  assert.match(detail,/Preuves, commentaires et traçabilité/);
