@@ -34,6 +34,8 @@ test('wide role headers wrap without dropping matrix columns or its expanded leg
  assert.match(panel,/matrix\.roles\.map\(role=>/);
  assert.match(panel,/\[&>div\]:flex-wrap/);
  assert.match(panel,/legend=\{legend\}/);
- assert.match(table,/data-p6-surface-legend/);
+ const expanded=table.slice(table.indexOf('return <P6FullscreenSurface'));
+ assert.match(expanded,/\{legend&&<p data-p6-table-caption[^>]*>\{legend\}<\/p>/);
+ assert.match(expanded,/<\/P6FullscreenSurface>/);
  assert.doesNotMatch(panel,/requestFullscreen|sourceSlide|sourceReference/);
 });

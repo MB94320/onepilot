@@ -171,7 +171,9 @@ test('Audit evidence navigation targets the real Quality register and keeps exac
  assert.match(route,/QualityDocumentsWorkspace/);
  assert.match(documents,/view=quality/);
  assert.match(documents,/canReadGed=Boolean\(active&&\(active\.id===orgId\|\|active\.slug===orgId\)&&allowedModules\.includes\('documents'\)\)/);
- assert.match(documents,/canReadGed&&<Link[^>]*ged_document=/);
+ assert.match(documents,/selectedGedHref=selected&&canReadGed\?documentCataloguePath\(orgId,selected\.id\):null/);
+ assert.match(documents,/selectedGedHref&&<P6DocumentVersionHistory/);
+ assert.match(documents,/selectedGedHref&&<Link[^>]*href=\{selectedGedHref\}/);
  assert.match(documents,/canReturnToAudit=Boolean\(active&&\(active\.id===orgId\|\|active\.slug===orgId\)&&allowedModules\.includes\('quality'\)\)/);
  assert.match(documents,/canReturnToAudit\?auditEvidenceReturnHref\(orgId,scope\.auditContext\):null/);
  assert.match(documents,/actions=\{auditReturnAction\}/);

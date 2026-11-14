@@ -7,5 +7,5 @@ test('configuration uses Golden forms and commands, never a fake save or direct 
  const ui=read('src/components/p6/P6BusinessConfiguration.tsx');assert.match(ui,/P6DataTable/);assert.match(ui,/P6BusinessForm dirty=\{dirty\}/);assert.match(ui,/command\('CONFIGURE_NUMBERING',null/);assert.match(ui,/command\('PUBLISH_GATE_TEMPLATE',null/);assert.match(ui,/evaluateGate\(criteria,\[\]/);assert.match(ui,/p.started\?null/);assert.match(ui,/configuration.canPublishTemplate\?/);assert.doesNotMatch(ui,/\.from\(|\.rpc\(|localStorage/);
 });
 test('versioned template and numbering configuration do not add a navigation level',()=>{
- const ui=read('src/components/p6/P6BusinessWorkspace.tsx');assert.match(ui,/m\?\.configuration&&<P6Button variant="ghost"/);assert.match(ui,/configure&&m\?\.configuration&&<P6BusinessConfiguration/);assert.doesNotMatch(ui,/key:'configuration'/);
+ const ui=read('src/components/p6/P6BusinessWorkspace.tsx');assert.match(ui,/actions=\{m\?\.configuration&&<P6Button variant="secondary" onClick=\{\(\)=>setConfigure\(true\)\}/);assert.match(ui,/configure&&m\?\.configuration&&<P6BusinessConfiguration/);assert.doesNotMatch(ui,/key:'configuration'/);
 });

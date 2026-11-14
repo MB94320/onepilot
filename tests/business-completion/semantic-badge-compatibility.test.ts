@@ -14,7 +14,7 @@ const nativeRequire=createRequire(import.meta.url);
 function load(file:string):Record<string,unknown>{
  const cached=cache.get(file);if(cached)return cached;
  const exports:Record<string,unknown>={};cache.set(file,exports);
- const compiled=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
+ const compiled=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true,resolveJsonModule:true}}).outputText;
  new Function('require','exports',compiled)((name:string)=>{
   if(!name.startsWith('.')&&!name.startsWith('@/'))return nativeRequire(name);
   const base=name.startsWith('@/')?path.join(root,'src',name.slice(2)):path.resolve(path.dirname(file),name);
