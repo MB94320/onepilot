@@ -2,6 +2,7 @@
 import { P6TenantSwitcher, useP6Tenant } from "@/components/p6/P6TenantContext";
 import { contextualNavigationForPath, localNavigationForPath, navigationEntryForPath, navigationModuleAliases } from "@/lib/business/navigation";
 import { activeAdminMembership, adminRole, type AdminMembership } from "@/lib/admin/adminContext";
+import { normalizeSearch } from '@/lib/p6-ui/search';
 
 import {
   Bell,
@@ -35,6 +36,7 @@ import {
 } from "next/navigation";
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -452,6 +454,10 @@ export default function Topbar(props: TopbarProps) {
     setSearchOpen,
   ] = useState(false);
 
+  const [activeSearchResult,setActiveSearchResult]=useState<string|null>(null);
+  const searchListId=useId();
+  const searchInput=useRef<HTMLInputElement>(null);
+
   const [
     languageOpen,
     setLanguageOpen,
@@ -561,7 +567,13 @@ function getHref(path: string) {
     document.documentElement.setAttribute("lang", language.toLowerCase());
   }, [language]);
   useEffect(() => {
-    const shortcut=(event:KeyboardEvent)=>{if(orgId&&(event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){event.preventDefault();searchRef.current?.querySelector('input')?.focus();setSearchOpen(true);}};
+    const shortcut=(event:KeyboardEvent)=>{
+      const input=searchInput.current;
+      if(!orgId||event.defaultPrevented||!(event.metaKey||event.ctrlKey)||event.altKey||event.key.toLowerCase()!=='k'||!input?.getClientRects().length)return;
+      event.preventDefault();
+      input.focus();
+      setSearchOpen(true);
+    };
     document.addEventListener('keydown',shortcut);
     return()=>document.removeEventListener('keydown',shortcut);
   },[orgId]);
@@ -879,10 +891,7 @@ function getHref(path: string) {
 
   const searchResults =
     (() => {
-      const normalizedSearch =
-        searchValue
-          .trim()
-          .toLowerCase();
+      const normalizedSearch = normalizeSearch(searchValue);
 
       if (!normalizedSearch) {
         return [];
@@ -904,7 +913,7 @@ function getHref(path: string) {
               const translatedChapter =
                 getShellRouteLabel(shellCopy, chapter.href, getChapterLabel(chapter.id, chapter.label));
 
-              const searchableText = [
+              const searchableText = normalizeSearch([
                 translatedSection,
                 translatedChapter,
                 section.label,
@@ -912,8 +921,7 @@ function getHref(path: string) {
                 ...(chapter.keywords ??
                   []),
               ]
-                .join(" ")
-                .toLowerCase();
+                .join(" "));
 
               if (
                 searchableText.includes(
@@ -944,6 +952,18 @@ function getHref(path: string) {
 
       return results.slice(0, 10);
     })();
+  const searchVisible=Boolean(searchOpen&&searchValue.trim());
+  const activeSearchIndex=searchVisible?searchResults.findIndex(result=>result.id===activeSearchResult):-1;
+  const searchOptionId=(index:number)=>`${searchListId}-${index}`;
+  function closeSearch(clear=false){
+    if(clear)setSearchValue('');
+    setActiveSearchResult(null);
+    searchInput.current?.focus();
+    setSearchOpen(false);
+  }
+  useEffect(()=>{
+    if(activeSearchIndex>=0)document.getElementById(`${searchListId}-${activeSearchIndex}`)?.scrollIntoView({block:'nearest'});
+  },[activeSearchIndex,searchListId]);
 
   const userFullName =
     currentUser?.full_name ||
@@ -1008,6 +1028,7 @@ function getHref(path: string) {
     }
 
     setSearchValue("");
+    setActiveSearchResult(null);
     setSearchOpen(false);
     router.push(result.href);
   }
@@ -1129,12 +1150,15 @@ function getHref(path: string) {
         {contextualAction && <Link href={getHref(contextualAction.href)} aria-label={`${shellCopy.topbar.openDestination} ${getShellRouteLabel(shellCopy, contextualAction.href, contextualAction.label)}`} title={getShellRouteLabel(shellCopy, contextualAction.href, contextualAction.label)} className="hidden shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-indigo-500 xl:inline-flex dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">{getShellRouteLabel(shellCopy, contextualAction.href, contextualAction.label)}</Link>}
         <div
           ref={searchRef}
+          onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget)){setSearchOpen(false);setActiveSearchResult(null);}}}
+          onKeyDown={event=>{if(event.key==='Escape'&&searchVisible&&!event.nativeEvent.isComposing){event.preventDefault();closeSearch();}}}
           className={`relative ml-0 min-w-0 flex-1 lg:ml-5 ${!orgId ? "hidden" : "hidden md:block"}`}
         >
           <div className="relative mx-auto max-w-xl">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
 
             <input
+              ref={searchInput}
               value={searchValue}
               onChange={(event) => {
                 setSearchValue(
@@ -1142,6 +1166,7 @@ function getHref(path: string) {
                 );
 
                 setSearchOpen(true);
+                setActiveSearchResult(null);
               }}
               onFocus={() =>
                 setSearchOpen(true)
@@ -1151,7 +1176,20 @@ function getHref(path: string) {
                   .globalSearchPlaceholder
               }
               aria-label={shellCopy.topbar.authorizedSearch}
-              onKeyDown={event=>{if(event.key==='Escape')setSearchOpen(false);if(event.key==='Enter'&&searchResults[0])selectSearchResult(searchResults[0]);}}
+              role="combobox" aria-autocomplete="list" aria-expanded={searchVisible}
+              aria-controls={searchVisible?searchListId:undefined}
+              aria-activedescendant={activeSearchIndex>=0?searchOptionId(activeSearchIndex):undefined}
+              onKeyDown={event=>{
+                if(event.nativeEvent.isComposing)return;
+                if(event.key==='Enter'&&searchVisible&&searchResults.length){event.preventDefault();selectSearchResult(searchResults[activeSearchIndex]??searchResults[0]);return;}
+                if((event.key==='ArrowDown'||event.key==='ArrowUp')&&searchResults.length){
+                  event.preventDefault();
+                  const direction=event.key==='ArrowDown'?1:-1;
+                  const next=activeSearchIndex<0?(direction===1?0:searchResults.length-1):(activeSearchIndex+direction+searchResults.length)%searchResults.length;
+                  setSearchOpen(true);
+                  setActiveSearchResult(searchResults[next].id);
+                }
+              }}
               className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-12 text-xs font-semibold text-slate-700 outline-none transition placeholder:font-medium placeholder:text-slate-400 focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-100/60 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:focus:border-indigo-800 dark:focus:bg-slate-950 dark:focus:ring-indigo-950/50"
             />
 
@@ -1161,8 +1199,7 @@ function getHref(path: string) {
             </div>
           </div>
 
-          {searchOpen &&
-            searchValue.trim() && (
+          {searchVisible && (
               <div className="absolute left-1/2 top-full mt-2 w-full max-w-xl -translate-x-1/2 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950">
                 <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
                   <div>
@@ -1184,11 +1221,8 @@ function getHref(path: string) {
                   <button
                     type="button"
                     aria-label={shellCopy.topbar.closeSearch}
-                    onClick={() => {
-                      setSearchOpen(false);
-                      setSearchValue("");
-                    }}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-900 dark:hover:text-white"
+                    onClick={() => closeSearch(true)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:bg-slate-900 dark:hover:text-white"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -1196,9 +1230,9 @@ function getHref(path: string) {
 
                 {searchResults.length >
                 0 ? (
-                  <div className="max-h-[360px] overflow-y-auto p-2">
+                  <div id={searchListId} role="listbox" aria-label={shellCopy.topbar.searchResults} className="max-h-[360px] overflow-y-auto p-2">
                     {searchResults.map(
-                      (result) => {
+                      (result,index) => {
                         const ResultIcon =
                           result.icon ||
                           Search;
@@ -1206,13 +1240,15 @@ function getHref(path: string) {
                         return (
                           <button
                             key={result.id}
+                            id={searchOptionId(index)} role="option" aria-selected={activeSearchIndex===index} tabIndex={-1}
                             type="button"
+                            onMouseDown={event=>event.preventDefault()}
                             onClick={() =>
                               selectSearchResult(
                                 result,
                               )
                             }
-                            className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-indigo-50 dark:hover:bg-indigo-950/30"
+                            className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-indigo-50 dark:hover:bg-indigo-950/30 ${activeSearchIndex===index?'bg-indigo-50 dark:bg-indigo-950/30':''}`}
                           >
                             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
                               <ResultIcon
@@ -1240,7 +1276,7 @@ function getHref(path: string) {
                     )}
                   </div>
                 ) : (
-                  <div className="px-5 py-10 text-center">
+                  <><div id={searchListId} role="listbox" aria-label={shellCopy.topbar.searchResults}/><div className="px-5 py-10 text-center" role="status">
                     <Search className="mx-auto h-6 w-6 text-slate-300 dark:text-slate-700" />
 
                     <p className="mt-3 text-sm font-bold text-slate-700 dark:text-slate-300">
@@ -1256,7 +1292,7 @@ function getHref(path: string) {
                           .noResultDescription
                       }
                     </p>
-                  </div>
+                  </div></>
                 )}
               </div>
             )}

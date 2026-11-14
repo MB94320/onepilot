@@ -134,6 +134,7 @@ export type ShellCopy = Readonly<{
     breadcrumb: string;
     openDestination: string;
     authorizedSearch: string;
+    searchResults: string;
     closeSearch: string;
     closeNotifications: string;
     enableDarkTheme: string;
@@ -228,6 +229,7 @@ const fr = {
     breadcrumb: "Fil d’Ariane",
     openDestination: "Ouvrir",
     authorizedSearch: "Rechercher une page autorisée",
+    searchResults: "Pages autorisées trouvées",
     closeSearch: "Fermer la recherche",
     closeNotifications: "Fermer les notifications",
     enableDarkTheme: "Activer le thème sombre",
@@ -392,6 +394,7 @@ const en = {
     breadcrumb: "Breadcrumb",
     openDestination: "Open",
     authorizedSearch: "Search an authorized page",
+    searchResults: "Matching authorized pages",
     closeSearch: "Close search",
     closeNotifications: "Close notifications",
     enableDarkTheme: "Enable dark theme",

@@ -148,3 +148,39 @@ test("shell consumers keep their existing authorization and routing guards", () 
   assert.match(tenantContext, /clearContextCache\(cache\)/);
   assert.match(tenantContext, /router\.push\(destination\)/);
 });
+
+test('authorized navigation search uses a localized combobox and does not capture a hidden input',()=>{
+ const topbar=source('src/components/layout/Topbar.tsx');
+ assert.equal(getShellCopy('FR').topbar.searchResults,'Pages autorisées trouvées');
+ assert.equal(getShellCopy('EN').topbar.searchResults,'Matching authorized pages');
+ assert.match(topbar,/!input\?\.getClientRects\(\)\.length\)return;\s*event\.preventDefault\(\);/);
+ assert.match(topbar,/role="combobox" aria-autocomplete="list" aria-expanded=\{searchVisible\}/);
+ assert.match(topbar,/aria-activedescendant=\{activeSearchIndex>=0\?searchOptionId\(activeSearchIndex\):undefined\}/);
+ assert.match(topbar,/id=\{searchOptionId\(index\)\} role="option" aria-selected=\{activeSearchIndex===index\} tabIndex=\{-1\}/);
+ assert.match(topbar,/event\.key==='Escape'&&searchVisible[^\n]*closeSearch\(\)/);
+ assert.match(topbar,/searchInput\.current\?\.focus\(\);\s*setSearchOpen\(false\);/);
+ assert.match(topbar,/const normalizedSearch = normalizeSearch\(searchValue\)/);
+});
+
+test('search key events select only an open permitted result and cycle from the current option',()=>{
+ const topbar=source('src/components/layout/Topbar.tsx');
+ const start=topbar.indexOf('onKeyDown={event=>{\n                if(event.nativeEvent.isComposing)return;');
+ assert.ok(start>=0);
+ const end=topbar.indexOf('\n              }}',start);
+ const script=topbar.slice(start+'onKeyDown={event=>{'.length,end);
+ const items=[{id:'a'},{id:'b'},{id:'c'}];
+ const events:string[]=[];
+ const press=(key:string,activeSearchIndex:number,searchVisible:boolean,searchResults=items,isComposing=false)=>{
+  const run=new Function('event','activeSearchIndex','searchVisible','searchResults','setSearchOpen','setActiveSearchResult','selectSearchResult',script);
+  run({key,nativeEvent:{isComposing},preventDefault:()=>events.push('prevent')},activeSearchIndex,searchVisible,searchResults,
+    (value:boolean)=>events.push('open:'+value),(id:string)=>events.push('option:'+id),(result:{id:string})=>events.push('selected:'+result.id));
+ };
+ press('ArrowDown',-1,true);
+ press('ArrowDown',0,true);
+ press('ArrowUp',-1,true);
+ press('Enter',1,true);
+ press('Enter',1,false);
+ press('Enter',-1,true,[]);
+ press('Enter',0,true,items,true);
+ assert.deepEqual(events,['prevent','open:true','option:a','prevent','open:true','option:b','prevent','open:true','option:c','prevent','selected:b']);
+});
