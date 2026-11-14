@@ -1,0 +1,32 @@
+import type {SupabaseClient} from '@supabase/supabase-js';
+import type {Database} from '../supabase/database.types.ts';
+import {selectedPrivacyRequest} from './privacyRequest.ts';
+
+export const privacyRequestFields='id,request_type,status,reason,created_at,updated_at,handled_at';
+
+export function requestedPrivacyRequestId(values:readonly string[]){
+ if(values.length!==1)return null;
+ const id=values[0].toLowerCase();
+ return selectedPrivacyRequest(id,[{id}])?.id??null;
+}
+
+export const privacyRequestDetailKey=(tenantId:string|undefined,userId:string|undefined,requestId:string|null)=>
+ ['account-privacy-detail',tenantId,userId,requestId] as const;
+
+export async function readPrivacyRequestDetail(
+ client:SupabaseClient<Database>,
+ tenantId:string,
+ userId:string,
+ requestId:string,
+ signal:AbortSignal,
+){
+ const id=requestedPrivacyRequestId([requestId]);
+ if(!id||!tenantId||!userId)return null;
+ const {data,error}=await client.from('account_privacy_requests').select(privacyRequestFields)
+  .eq('organization_id',tenantId).eq('user_id',userId).eq('id',id)
+  .abortSignal(signal).maybeSingle();
+ signal.throwIfAborted();
+ if(error?.code==='42501')return null;
+ if(error)throw Error('PRIVACY_DETAIL_UNAVAILABLE');
+ return data?.id===id?data:null;
+}

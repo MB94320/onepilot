@@ -16,8 +16,9 @@ import PageHelp from "@/components/ui/PageHelp";
 import { useAuth } from "@/lib/AuthContext";
 import { formatP6DateTime, formatP6Number } from "@/lib/p6-ui/formatters";
 import { useShellLanguage } from "@/lib/p6-ui/shellCopy";
-import { canSubmitPrivacyRequest, privacyProfileReturnHref, privacySubmissionRequestId, privacyRequestTypes, selectedPrivacyRequest, validPrivacyReason, type PrivacyRequestType } from "@/lib/profile/privacyRequest";
+import { canSubmitPrivacyRequest, privacyProfileReturnHref, privacySubmissionRequestId, privacyRequestTypes, validPrivacyReason, type PrivacyRequestType } from "@/lib/profile/privacyRequest";
 import { createClient } from "@/lib/supabase/client";
+import {privacyRequestFields,privacyRequestDetailKey,readPrivacyRequestDetail,requestedPrivacyRequestId} from "@/lib/profile/privacyRequestDetail";
 import { getAccountPrivacyCopy } from "./accountPrivacyCopy";
 
 const icons = { export: FileArchive, rectification: PencilLine, erasure: Trash2, anonymization: FileLock2 } as const;
@@ -31,6 +32,7 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   const { rawUser, organization, memberships, isLoadingAuth } = useAuth();
   const searchParams=useSearchParams();
   const requestSelections=searchParams.getAll('privacyRequest');
+  const requestedId=requestedPrivacyRequestId(requestSelections);
   const language = useShellLanguage();
   const copy = getAccountPrivacyCopy(language);
   const locale = language === "EN" ? "en" : "fr";
@@ -65,7 +67,7 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
       if (!tenantId || !rawUser?.id) throw Error("PRIVACY_SCOPE_UNAVAILABLE");
       const client = createClient();
       const [requests, policies] = await Promise.all([
-        client.from("account_privacy_requests").select("id,request_type,status,reason,created_at,updated_at,handled_at", { count: "exact" })
+        client.from("account_privacy_requests").select(privacyRequestFields, { count: "exact" })
           .eq("organization_id", tenantId).eq("user_id", rawUser.id).order("created_at", { ascending: false }).order("id").limit(500).abortSignal(signal),
         client.rpc("list_my_applicable_retention_policies").abortSignal(signal),
       ]);
@@ -81,8 +83,19 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
   const date = (value: string | null) => formatP6DateTime(value, { locale, fallback: copy.unknown });
   const number = (value: number) => formatP6Number(value, { locale });
   const requests = query.data?.requests ?? [];
-  const selected=query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&requestSelections.length===1
-    ?selectedPrivacyRequest(scope.privacyRequest,requests):null;
+  const userId=rawUser?.id;
+  const detail=useQuery({
+    queryKey:privacyRequestDetailKey(tenantId,userId,requestedId),
+    enabled:Boolean(tenantId&&userId&&requestedId&&!isLoadingAuth),
+    retry:false,
+    staleTime:0,
+    queryFn:({signal})=>tenantId&&userId&&requestedId
+      ?readPrivacyRequestDetail(createClient(),tenantId,userId,requestedId,signal)
+      :Promise.resolve(null),
+  });
+  const readingDetail=Boolean(tenantId&&userId&&requestedId&&(detail.isPending||detail.isFetching));
+  const selected=tenantId&&userId&&!isLoadingAuth&&requestedId&&detail.isSuccess&&!detail.isFetching&&!detail.isPlaceholderData
+    ?detail.data:null;
   const profileReturnHref=privacyProfileReturnHref(searchParams.getAll('privacyOrigin'),selected?.id);
   const closeRequest=()=>updateScope({privacyRequest:""});
   const policies = query.data?.policies;
@@ -104,9 +117,14 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
     setFollowing(true);
     setFollowFailure(false);
     try{
-      const {data,isError}=await query.refetch();
+      const data=await queryClient.fetchQuery({
+        queryKey:privacyRequestDetailKey(visibleReceipt.tenantId,visibleReceipt.userId,visibleReceipt.requestId),
+        queryFn:({signal})=>readPrivacyRequestDetail(createClient(),visibleReceipt.tenantId,visibleReceipt.userId,visibleReceipt.requestId,signal),
+        retry:false,
+        staleTime:0,
+      });
       if(receiptScope.current!==scopeKey)return;
-      if(!isError&&selectedPrivacyRequest(visibleReceipt.requestId,data?.requests??[])){
+      if(data){
         updateScope({privacyRequest:visibleReceipt.requestId});
       }else setFollowFailure(true);
     }catch{
@@ -185,8 +203,11 @@ export default function AccountPrivacyPage({ params }: Readonly<{ params: Promis
       <P6Button onClick={()=>void followReceipt()} loading={following} disabled={Boolean(requestType)}>{following?copy.followPending:copy.follow}</P6Button>
       {followFailure&&<p role="alert" className="text-sm text-amber-800 dark:text-amber-200">{copy.followUnavailable}</p>}
     </div>}
-    {requestSelections.length>0&&query.isSuccess&&!selected&&<P6CoverageNotice title={copy.requestUnavailable} tone="warning"
-      action={<P6Button onClick={closeRequest}>{copy.backToHistory}</P6Button>}>{copy.requestUnavailableDetail}</P6CoverageNotice>}
+    {readingDetail&&<p role="status" className="text-sm text-slate-600 dark:text-slate-300">{copy.followPending}</p>}
+    {requestSelections.length>0&&!isLoadingAuth&&!readingDetail&&!selected&&<P6CoverageNotice title={copy.requestUnavailable} tone="warning"
+      action={<div className="flex flex-wrap gap-2"><P6Button onClick={closeRequest}>{copy.backToHistory}</P6Button>
+        {detail.isError&&requestedId&&tenantId&&userId&&<P6Button onClick={()=>void detail.refetch()}>{copy.retry}</P6Button>}
+      </div>}>{detail.isError?copy.detailReadError:copy.requestUnavailableDetail}</P6CoverageNotice>}
     {selected&&!requestType&&<P6Drawer title={copy.detail} subtitle={requestLabel(selected.request_type)} onClose={closeRequest}>
       <P6PropertyGrid columns={2} items={[
         {label:copy.status,value:badge(selected.status)},

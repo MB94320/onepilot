@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "../../src/lib/supabase/database.types.ts";
+import { privacyRequestDetailKey, readPrivacyRequestDetail, requestedPrivacyRequestId } from "../../src/lib/profile/privacyRequestDetail.ts";
 import { getAccountPrivacyCopy } from "../../src/components/profile/accountPrivacyCopy.ts";
 import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, organizationPrivacyFromProfileHref, privacyProfileReturnHref, privacySubmissionRequestId, privacyRequestTypes, profilePrivacyOrganizations, selectedPrivacyRequest, validPrivacyReason } from "../../src/lib/profile/privacyRequest.ts";
 import {mergeWorkspaceQuery,readWorkspaceQuery} from "../../src/lib/p6-ui/workspaceQuery.ts";
@@ -63,7 +66,7 @@ test("a submission receipt links the exact request only after a successful scope
  assert.equal(privacySubmissionRequestId(receipt,'export'),null);
  const page=readFileSync('src/components/profile/AccountPrivacyPage.tsx','utf8');
  assert.match(page,/visibleReceipt=receipt\?\.tenantId===tenantId&&receipt\?\.userId===rawUser\?\.id/);
- assert.match(page,/const \{data,isError\}=await query\.refetch\(\);[\s\S]*?if\(receiptScope\.current!==scopeKey\)return;[\s\S]*?selectedPrivacyRequest\(visibleReceipt\.requestId,data\?\.requests\?\?\[\]\)/);
+ assert.match(page,/queryClient\.fetchQuery\(\{[\s\S]*?readPrivacyRequestDetail\(createClient\(\),visibleReceipt\.tenantId,visibleReceipt\.userId,visibleReceipt\.requestId,signal\)[\s\S]*?if\(receiptScope\.current!==scopeKey\)return;/);
  assert.match(page,/updateScope\(\{privacyRequest:visibleReceipt\.requestId\}\)/);
  assert.equal(getAccountPrivacyCopy('EN').follow,'Track this request');
  assert.equal(getAccountPrivacyCopy('FR').follow,'Suivre cette demande');
@@ -83,9 +86,56 @@ test("history details restore only a request present in the signed-in account hi
   assert.equal(closed.get('privacyStatus'),'submitted');
   assert.equal(closed.has('privacyRequest'),false);
   const page=readFileSync('src/components/profile/AccountPrivacyPage.tsx','utf8');
-  assert.match(page,/query\.isSuccess&&!query\.isFetching&&!query\.isPlaceholderData&&requestSelections\.length===1\s*\?selectedPrivacyRequest\(scope\.privacyRequest,requests\):null/);
+  assert.match(page,/requestedPrivacyRequestId\(requestSelections\)/);
+  assert.match(page,/tenantId&&userId&&!isLoadingAuth&&requestedId&&detail\.isSuccess&&!detail\.isFetching&&!detail\.isPlaceholderData\s*\?detail\.data:null/);
   assert.match(page,/onSelect=\{row=>updateScope\(\{privacyRequest:row\.id\}\)\}/);
   assert.match(page,/selected\.reason\|\|copy\.unknown/);
+});
+
+test("a request outside the loaded register opens by exact account and tenant after reload",async()=>{
+ const id='6b065c1d-c3ba-4954-9c78-29888a21511d';
+ const tenant='a5700000-0000-4000-8000-000000000001';
+ const user='a5e00000-0000-4000-8000-000000000001';
+ const row={id,request_type:'rectification',status:'submitted',reason:'Synthetic request',created_at:'2026-02-01',updated_at:'2026-02-01',handled_at:null};
+ const calls:URL[]=[];
+ let nextRows:unknown[]=[row];
+ let failed=false;
+ let refused=false;
+ const signal=new AbortController().signal;
+ const client=createClient<Database>('http://supabase.invalid','synthetic',{
+  auth:{persistSession:false,autoRefreshToken:false},
+  global:{fetch:async (input,init)=>{
+   const url=new URL(String(input));
+   calls.push(url);
+   assert.equal(init?.signal,signal);
+   if(refused)return Response.json({code:'42501',message:'refused'},{status:403});
+   if(failed)return Response.json({code:'PGRST000',message:'backend detail'},{status:500});
+   return Response.json(nextRows);
+  }},
+ });
+ const load=(orgId=tenant,userId=user,requestId=id)=>readPrivacyRequestDetail(client,orgId,userId,requestId,signal);
+ const reload=new URLSearchParams('privacyStatus=submitted&privacyRequest='+id.toUpperCase());
+ assert.equal(requestedPrivacyRequestId(reload.getAll('privacyRequest')),id);
+ assert.equal(requestedPrivacyRequestId([id,id]),null);
+ assert.equal(requestedPrivacyRequestId(['invalid']),null);
+ assert.equal(selectedPrivacyRequest(id,[]),null);
+ assert.deepEqual(await load(),row);
+ assert.equal(calls[0].pathname,'/rest/v1/account_privacy_requests');
+ for(const [key,value] of [['organization_id',tenant],['user_id',user],['id',id]])assert.equal(calls[0].searchParams.get(key),'eq.'+value);
+ assert.equal(calls[0].searchParams.has('limit'),false);
+ assert.notDeepEqual(privacyRequestDetailKey(tenant,user,id),privacyRequestDetailKey(tenant,'other',id));
+ assert.notDeepEqual(privacyRequestDetailKey(tenant,user,id),privacyRequestDetailKey('other',user,id));
+ assert.equal(await load(tenant,user,'invalid'),null);
+ assert.equal(calls.length,1);
+ nextRows=[];
+ assert.equal(await load(),null);
+ nextRows=[{...row,id:tenant}];
+ assert.equal(await load(),null);
+ refused=true;
+ assert.equal(await load(),null);
+ refused=false;
+ failed=true;
+ await assert.rejects(load(),/^Error: PRIVACY_DETAIL_UNAVAILABLE$/);
 });
 
 test('the Profile-wide history distinguishes read failures and restores the selected request without changing filters',()=>{
