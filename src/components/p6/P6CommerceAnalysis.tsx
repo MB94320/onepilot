@@ -79,7 +79,7 @@ export function P6CommerceAnalysis({metrics,orgId,returnContext,scopeLabel,parti
          </select>
        </label>}
        label={geographyCopy.opportunitiesInArea+' · '+area} rows={rows} canExport={canExport} canCopy={canExport}
-       contextKey="commerce-map-opportunities" pageSize={10} exportConfig={{fileName:'p6one-map-opportunities'}}
+       contextKey="commerce-map-opportunities" pageSize={10} heightMode="content" minWidthClassName="min-w-[360px]" exportConfig={{fileName:'p6one-map-opportunities'}}
        emptyTitle={geographyCopy.noOpportunitiesInArea} emptyDescription={geographyCopy.geographicAssignments} columns={[
         {key:'title',label:copy.opportunity,value:row=>row.title,render:row=>{
          const href=commerceOpportunityHref(orgId,row.id,context);
