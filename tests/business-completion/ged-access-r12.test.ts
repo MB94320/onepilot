@@ -36,8 +36,8 @@ test('the active GED catalogue explains inaccessible fiches and clears only navi
 test('selecting a version does not misrepresent the current master download as that exact file',()=>{
  assert.match(source,/verifiedSelectionNotice=\{<P6CoverageNotice/);
  assert.doesNotMatch(source,/workspace\.ged_version&&<P6CoverageNotice/);
- assert.ok(source.includes('ne prouve pas le fichier de cette version exacte'));
- assert.ok(source.includes('does not prove a file for that exact version'));
+ assert.ok(source.includes('The catalogue does not confirm a physical file for this version.'));
+ assert.ok(source.includes('Le catalogue ne confirme pas de fichier physique pour cette version.'));
  assert.match(source,/download-reference\?documentId=/);
  assert.doesNotMatch(source,/download-reference\?[^'"`]*versionId=/);
  assert.match(source,/Télécharger le fichier maître/);
