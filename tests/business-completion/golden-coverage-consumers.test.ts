@@ -48,8 +48,9 @@ test('GED and Finance place notices in the affected branches of their real route
   assert.match(route(path),/FinanceOperationsPage/);
  }
  const finance=component('finance/FinanceOperationsPage');
- assert.match(finance,/undatedPeriodCount\s*>\s*0\s*\|\|\s*financeChartCoverage\.hasGaps\s*\|\|\s*financeTrendCoverage\.hasGaps/);
- assert.match(finance,/tone=\{financeSummary\.undatedPeriodCount\s*>\s*0\s*\?\s*'warning'\s*:\s*'info'\}/);
+ assert.match(finance,/currencyBlocksAggregation\s*\|\|\s*financeSummary\.undatedPeriodCount\s*>\s*0\s*\|\|\s*financeChartCoverage\.hasGaps\s*\|\|\s*financeTrendCoverage\.hasGaps/);
+ assert.match(finance,/tone=\{currencyBlocksAggregation\s*\|\|\s*financeSummary\.undatedPeriodCount\s*>\s*0\s*\?\s*'warning'\s*:\s*'info'\}/);
+ assert.match(finance,/\{currencyBlocksAggregation&&<p>\{currencyCoverageLabel\}<\/p>\}/);
  assert.match(finance,/Recorded amounts still contribute to totals/);
 });
 

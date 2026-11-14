@@ -39,8 +39,8 @@ test('the active Finance alert persists the reconciliation slice and explains it
  assert.match(page,/setWorkspace\(\{finance_view:'pilotage',finance_alert:alert\}\)/);
  assert.match(page,/alert==='reconcile'\?'critical'/);
  assert.match(page,/collectionsCopy\.reconciliation\.unavailable/);
- assert.match(page,/collectionMoney\(selectedReconciliation\.expected\)/);
- assert.match(page,/collectionMoney\(selectedReceivable\.outstandingAmount\)/);
+ assert.match(page,/collectionMoney\(selectedReconciliation\.expected,selected\.currency\)/);
+ assert.match(page,/collectionMoney\(selectedReceivable\.outstandingAmount,selected\.currency\)/);
  for(const language of ['FR','EN'] as const){
   const copy=getFinanceCollectionsCopy(language).alerts;
   assert.ok(copy.items.reconcile.title&&copy.items.reconcile.recommendation);

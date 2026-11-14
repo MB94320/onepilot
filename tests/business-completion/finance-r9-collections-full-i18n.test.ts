@@ -22,10 +22,12 @@ test("collections analysis localizes series, units, missing-data states and tool
   const copy = getFinanceCollectionsCopy("EN");
   assert.equal(copy.analysis.chartTitle, "Invoicing, collections and receivables");
   assert.equal(copy.analysis.description.startsWith("Amounts in EUR"), true);
+  assert.equal(copy.analysis.descriptionForCurrency("USD").startsWith("Amounts in USD"), true);
   assert.equal(copy.analysis.notComputable, "Chart unavailable");
   assert.match(page, /collectionsCopy\.analysis\.trendTitle/);
   assert.match(page, /collectionsCopy\.analysis\.undated\(financeSummary\.undatedPeriodCount\)/);
-  assert.match(page, /localizedRegister\?collectionMoney\(value\):euro\(value\)/);
+  assert.match(page, /localizedRegister\?consolidatedMoney\(value\):euro\(value\)/);
+  assert.match(page, /financeChartCoverage\.hasValues&&!currencyBlocksAggregation/);
 });
 
 test("collections alerts are actionable and do not reuse margin or billing advice", () => {
@@ -37,7 +39,9 @@ test("collections alerts are actionable and do not reuse margin or billing advic
     assert.ok(copy.alerts.items[alert].recommendation,alert);
   }
   assert.match(page, /const measured=alert==='followup'\?followUpSummary\.amount:alert==='promise'\?null:alert==='reconcile'\?reconciliationSummary\.amount:totals\[alert\]/);
-  assert.match(page, /<P6BusinessAlert[\s\S]*?observed=\{alert==='followup'\?collectionsCopy\.alerts\.followupObserved\(followUpSummary\.count,collectionMoney\(measured\)\):alert==='promise'\?collectionsCopy\.alerts\.promiseObserved\(promiseSummary\.count,promiseSummary\.measured,promiseSummary\.unavailable,promiseSummary\.total\):alert==='reconcile'\?[^\n]+:collectionMoney\(measured\)\}/);
+  assert.match(page, /const observed=alert==='promise'\?collectionsCopy\.alerts\.promiseObserved\(promiseSummary\.count,promiseSummary\.measured,promiseSummary\.unavailable,promiseSummary\.total\)/);
+  assert.match(page, /alertCurrencyCoverage\.state!=='single'\?collectionsCopy\.currencyCoverage\.amountUnavailable\(matchingRows\.length\)/);
+  assert.match(page, /<P6BusinessAlert key=\{alert\} title=\{item\.title\} observed=\{observed\}/);
   assert.match(page, /setWorkspace\(\{finance_view:'pilotage',finance_alert:alert\}\)/);
   assert.match(page, /!collectionMode && !isCash && !isBilling && <HrSectionCard[^>]+title="Alertes et recommandations financières"/);
 });

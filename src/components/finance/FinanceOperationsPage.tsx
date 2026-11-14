@@ -53,6 +53,7 @@ import {financeCollectionClosureError} from '@/lib/finance/collectionClosure';
 import {financeInvoicePaymentIntegrityError} from '@/lib/finance/invoicePaymentIntegrity';
 import {requestFinancePeriodCommand} from '@/lib/finance/periodCommand';
 import {financePeriodProjectSource} from '@/lib/finance/invoiceProjectNavigation';
+import {financeCollectionCurrencyCode,financeCollectionCurrencyCoverage,type FinanceCollectionCurrencyCoverage} from '@/lib/finance/collectionCurrencyCoverage';
 
 type FinanceProject = Tables<"project_projects"> & { title?: string | null };
 type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
@@ -74,6 +75,7 @@ type ProjectedExpense = ExpenseReport & { projectCode: string; itemCount: number
 type RegisterRow = {
   id: string;
   project_id: string | null;
+  currency: string | null;
   displayCode: string;
   displayName: string;
   displayDate: string;
@@ -219,7 +221,14 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const asOf=new Date().toISOString().slice(0,10);
   const basePage=config[mode];
   const page=isCash?cashCopy.page:collectionMode?collectionsCopy.page:isBilling?billingCopy.page:basePage;
-  const collectionMoney=(value:unknown)=>formatP6Currency(p6MeasuredNumber(value),{locale:collectionsLocale,precision:2,fallback:collectionsCopy.values.unavailable});
+  const collectionMoney=(value:unknown,currency:string|null)=>currency===null?collectionsCopy.values.unavailable:
+    formatP6Currency(p6MeasuredNumber(value),{locale:collectionsLocale,precision:2,currency,fallback:collectionsCopy.values.unavailable});
+  const expenseMoney=(value:unknown)=>formatP6Currency(p6MeasuredNumber(value),{locale:collectionsLocale,precision:2,currency:'EUR',fallback:collectionsCopy.values.unavailable});
+  const currencyCoverageText=(coverage:FinanceCollectionCurrencyCoverage)=>coverage.state==='single'
+    ?collectionsCopy.currencyCoverage.single(coverage.known,coverage.total,coverage.currency as string)
+    :coverage.state==='mixed'?collectionsCopy.currencyCoverage.mixed(coverage.currencies)
+      :coverage.state==='partial'?collectionsCopy.currencyCoverage.partial(coverage.known,coverage.total,coverage.currencies)
+        :collectionsCopy.currencyCoverage.empty;
   const collectionMonth=(value:unknown)=>formatP6Month(txt(value),{locale:collectionsLocale,fallback:'—'});
   const collectionDate=(value:unknown)=>formatP6Date(txt(value),{locale:collectionsLocale,fallback:'—'});
   const expensesOnly = mode === "expenses";
@@ -306,6 +315,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
        : economics.marginRate===null ? "Marge non calculable" : economics.marginRate < 10 ? "Critique" : economics.marginRate < 20 ? "À surveiller" : "Maîtrisé";
     return {
       kind: "period", id: row.id, project_id: row.project_id,
+      currency:financeCollectionCurrencyCode(project?.currency),
       displayCode: project?.code || "Projet", displayName: project?.name || project?.title || "Projet",
       displayDate: row.period_start, displayStatus: status, displayStatusKey:statusKey,
       period: { ...row, totalCost:economics.costs, cashOutflow, marginAmount:economics.margin, marginRate:economics.marginRate, outstanding, receivableDueDate, receivableDueState, netCash, etc:forecast.etc, eac:forecast.eac },
@@ -313,6 +323,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   }), [asOf,cashCopy,data?.periods,language,mode,projectMap]);
   const expenses = useMemo<RegisterRow[]>(() => (data?.reports ?? []).map(row => ({
     kind: "expense", id: row.id, project_id: row.project_id,
+    currency:financeCollectionCurrencyCode(projectMap.get(row.project_id ?? "")?.currency),
     displayCode: row.report_number, displayName: row.employee_name, displayDate: row.expense_month,
     displayStatus: expenseLabels[row.status] || row.status, displayStatusKey:row.status,
     expense: { ...row, projectCode: projectMap.get(row.project_id ?? "")?.code || "Transverse", itemCount: itemMap.get(row.id)?.length || 0,
@@ -370,7 +381,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   ] : mode === "collections" ? [
     { key: "project", label: collectionsCopy.columns.project, value: row => row.displayCode },
     { key: "invoice", label: collectionsCopy.columns.invoice, value: row => row.period?.invoice_reference || collectionsCopy.values.invoicePending },
-    { key: "outstanding", label: collectionsCopy.columns.outstanding, value: row => collectionMoney(row.period?.outstanding) },
+    { key: "outstanding", label: collectionsCopy.columns.outstanding, value: row => collectionMoney(row.period?.outstanding,row.currency) },
     { key: "due", label: collectionsCopy.columns.due, value: row => collectionDate(row.period?.receivableDueDate) },
     { key: "expectedCollection", label: collectionsCopy.columns.expectedCollection, value: row => collectionDate(row.period?.forecast_collection_date) },
     { key: "dueState", label: collectionsCopy.dueState.column, value: row => row.period?collectionsCopy.dueState[row.period.receivableDueState]:"—" },
@@ -380,12 +391,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   ] : mode === "billing" ? [
     { key: "project", label: collectionsCopy.columns.project, value: row => row.displayCode },
     { key: "period", label: collectionsCopy.register.period, value: row => collectionMonth(row.period?.period_start) },
-    { key: "forecast", label: billingCopy.forecast, value: row => collectionMoney(row.period?.forecast_invoice_amount) },
+    { key: "forecast", label: billingCopy.forecast, value: row => collectionMoney(row.period?.forecast_invoice_amount,row.currency) },
     { key: "invoice", label: collectionsCopy.columns.invoice, value: row => row.period?.invoice_reference || collectionsCopy.values.invoicePending },
-    { key: "invoiced", label: collectionsCopy.analysis.invoiced, value: row => collectionMoney(row.period?.invoiced_amount) },
-    { key: "variance", label: billingCopy.variance, value: row => collectionMoney(delta(row.period?.invoiced_amount,row.period?.forecast_invoice_amount)) },
-    { key: "collected", label: collectionsCopy.kpis.collected, value: row => collectionMoney(row.period?.collected_amount) },
-    { key: "outstanding", label: collectionsCopy.columns.outstanding, value: row => collectionMoney(row.period?.outstanding) },
+    { key: "invoiced", label: collectionsCopy.analysis.invoiced, value: row => collectionMoney(row.period?.invoiced_amount,row.currency) },
+    { key: "variance", label: billingCopy.variance, value: row => collectionMoney(delta(row.period?.invoiced_amount,row.period?.forecast_invoice_amount),row.currency) },
+    { key: "collected", label: collectionsCopy.kpis.collected, value: row => collectionMoney(row.period?.collected_amount,row.currency) },
+    { key: "outstanding", label: collectionsCopy.columns.outstanding, value: row => collectionMoney(row.period?.outstanding,row.currency) },
     { key: "due", label: collectionsCopy.columns.due, value: row => collectionDate(row.period?.receivableDueDate) },
     { key: "expectedCollection", label: collectionsCopy.columns.expectedCollection, value: row => collectionDate(row.period?.forecast_collection_date) },
     { key: "dueState", label: collectionsCopy.dueState.column, value: row => row.period?collectionsCopy.dueState[row.period.receivableDueState]:"—" },
@@ -393,9 +404,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   ] : mode === "cash" ? [
     {key:"project",label:collectionsCopy.columns.project,value:row=>row.displayCode},
     {key:"period",label:collectionsCopy.register.period,value:row=>collectionMonth(row.period?.period_start)},
-    {key:"collected",label:cashCopy.collected,value:row=>collectionMoney(row.period?.collected_amount)},
-    {key:"outflow",label:cashCopy.outflow,value:row=>collectionMoney(row.period?.cashOutflow)},
-    {key:"net",label:cashCopy.net,value:row=>collectionMoney(row.period?.netCash)},
+    {key:"collected",label:cashCopy.collected,value:row=>collectionMoney(row.period?.collected_amount,row.currency)},
+    {key:"outflow",label:cashCopy.outflow,value:row=>collectionMoney(row.period?.cashOutflow,row.currency)},
+    {key:"net",label:cashCopy.net,value:row=>collectionMoney(row.period?.netCash,row.currency)},
     {key:"status",label:collectionsCopy.columns.status,value:row=>row.displayStatus},
   ] : [
     { key: "project", label: "Projet", value: row => row.displayCode }, { key: "period", label: "Période", value: row => month(row.period?.period_start) }, { key: "production", label: "Production", value: row => euro(row.period?.production_amount) }, { key: "costs", label: "Coût total", value: row => euro(row.period?.totalCost) }, { key: "margin", label: "Marge", value: row => euro(row.period?.marginAmount) }, { key: "rate", label: "Marge %", value: row => pct(row.period?.marginRate) }, { key: "etc", label: "ETC · reste à dépenser", value: row => euro(row.period?.etc) }, { key: "eac", label: "EAC · coût à terminaison", value: row => euro(row.period?.eac) }, { key: "status", label: "Statut", value: row => row.displayStatus },
@@ -421,6 +432,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     const source=collectionAlertRow(row);return Boolean(source&&financeReceivableNeedsReconciliation(source));
   }):[];
   const visible = cashCheckActive?cashReconciliationRows:cashReceiptCheckActive?cashReceiptReconciliationRows:collectionAlert?scopedRows.filter(row=>matchesCollectionAlert(row,collectionAlert)):scopedRows;
+  const currencyCoverage=financeCollectionCurrencyCoverage(visible.flatMap(row=>row.kind==='period'?[row.currency]:[]));
+  const consolidatedCurrency=currencyCoverage.state==='single'?currencyCoverage.currency:null;
+  const consolidatedMoney=(value:unknown)=>collectionMoney(value,consolidatedCurrency);
+  const currencyCoverageLabel=currencyCoverageText(currencyCoverage);
   const expenseSummary = mode === "expenses" ? summarizeFinanceExpenses(visible.flatMap(row => row.kind === "expense" ? [{
     month: monthKey(row.expense.expense_month), status: txt(row.expense.status),
     total: row.expense.total_amount, reimbursable: row.expense.reimbursable_amount,
@@ -707,26 +722,30 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     : isBilling ? {title:billingCopy.trend,series:[{key:"forecastInvoice",label:billingCopy.forecast,color:"#a78bfa"},{key:"invoiced",label:collectionsCopy.analysis.invoiced,color:"#4f46e5"}]}
       : isCollection ? {title:collectionsCopy.analysis.trendTitle,series:[{key:"outstanding",label:collectionsCopy.analysis.outstandingTrend,color:"#a78bfa"},{key:"overdue",label:collectionsCopy.analysis.overdue,color:"#e11d48"}]}
         : {title:"Production prévue et réelle",series:[{key:"forecastProduction",label:"Production prévue",color:"#a78bfa"},{key:"production",label:"Production réelle",color:"#4f46e5"}]};
+  const chartExportSeries=chartSeries.map(series=>({...series,label:localizedRegister&&consolidatedCurrency?`${series.label} (${consolidatedCurrency})`:series.label}));
+  const trendExportSeries=trend.series.map(series=>({...series,label:localizedRegister&&consolidatedCurrency?`${series.label} (${consolidatedCurrency})`:series.label}));
   const financeChartCoverage = financeSeriesCoverage(monthly, chartSeries.map(series => series.key));
   const financeTrendCoverage = financeSeriesCoverage(monthly, trend.series.map(series => series.key));
-  const financeChartMessage = visible.length === 0 ? localizedRegister?collectionsCopy.analysis.empty:"Aucune période financière dans le périmètre filtré."
+  const currencyBlocksAggregation=localizedRegister&&visible.length>0&&currencyCoverage.state!=='single';
+  const financeChartMessage = currencyBlocksAggregation?collectionsCopy.currencyCoverage.chartUnavailable
+    :visible.length === 0 ? localizedRegister?collectionsCopy.analysis.empty:"Aucune période financière dans le périmètre filtré."
     : monthly.length === 0 ? localizedRegister?collectionsCopy.analysis.noDate:"Aucune période financière avec une date exploitable."
     : localizedRegister?collectionsCopy.analysis.noAmount:"Aucun montant mensuel renseigné pour ces mesures.";
   const amountMetrics = isCash ? [
-    {icon:WalletCards,label:cashCopy.collected,value:collectionMoney(totals.collected),description:cashCopy.collectedDescription},
-    {icon:ReceiptText,label:cashCopy.outflow,value:collectionMoney(totals.outflow),description:cashCopy.outflowDescription},
-    {icon:CircleDollarSign,label:cashCopy.net,value:collectionMoney(financeSummary.net),description:cashCopy.netDescription},
-    {icon:AlertTriangle,label:collectionsCopy.kpis.outstanding,value:collectionMoney(totals.outstanding),description:cashCopy.outstandingDescription},
+    {icon:WalletCards,label:cashCopy.collected,value:consolidatedMoney(totals.collected),description:`${cashCopy.collectedDescription} ${currencyCoverageLabel}`},
+    {icon:ReceiptText,label:cashCopy.outflow,value:consolidatedMoney(totals.outflow),description:`${cashCopy.outflowDescription} ${currencyCoverageLabel}`},
+    {icon:CircleDollarSign,label:cashCopy.net,value:consolidatedMoney(financeSummary.net),description:`${cashCopy.netDescription} ${currencyCoverageLabel}`},
+    {icon:AlertTriangle,label:collectionsCopy.kpis.outstanding,value:consolidatedMoney(totals.outstanding),description:`${cashCopy.outstandingDescription} ${currencyCoverageLabel}`},
   ] : isBilling ? [
-    {icon:TrendingUp,label:billingCopy.forecast,value:collectionMoney(totals.forecastInvoice),description:billingCopy.metrics.forecast},
-    {icon:ReceiptText,label:collectionsCopy.analysis.invoiced,value:collectionMoney(totals.invoiced),description:billingCopy.metrics.invoiced},
-    {icon:WalletCards,label:collectionsCopy.kpis.collected,value:collectionMoney(totals.collected),description:collectionsCopy.kpis.collectedDescription},
-    {icon:AlertTriangle,label:collectionsCopy.kpis.outstanding,value:collectionMoney(totals.outstanding),description:collectionsCopy.kpis.outstandingDescription},
+    {icon:TrendingUp,label:billingCopy.forecast,value:consolidatedMoney(totals.forecastInvoice),description:`${billingCopy.metrics.forecast} ${currencyCoverageLabel}`},
+    {icon:ReceiptText,label:collectionsCopy.analysis.invoiced,value:consolidatedMoney(totals.invoiced),description:`${billingCopy.metrics.invoiced} ${currencyCoverageLabel}`},
+    {icon:WalletCards,label:collectionsCopy.kpis.collected,value:consolidatedMoney(totals.collected),description:`${collectionsCopy.kpis.collectedDescription} ${currencyCoverageLabel}`},
+    {icon:AlertTriangle,label:collectionsCopy.kpis.outstanding,value:consolidatedMoney(totals.outstanding),description:`${collectionsCopy.kpis.outstandingDescription} ${currencyCoverageLabel}`},
   ] : isCollection ? [
-    {icon:CircleDollarSign,label:collectionsCopy.kpis.outstanding,value:collectionMoney(totals.outstanding),description:collectionsCopy.kpis.outstandingDescription},
-    {icon:AlertTriangle,label:collectionsCopy.kpis.overdue,value:collectionMoney(totals.overdue),description:collectionsCopy.kpis.overdueDescription},
-    {icon:ReceiptText,label:collectionsCopy.kpis.undated,value:collectionMoney(totals.undated),description:collectionsCopy.kpis.undatedDescription},
-    {icon:WalletCards,label:collectionsCopy.kpis.collected,value:collectionMoney(totals.collected),description:collectionsCopy.kpis.collectedDescription},
+    {icon:CircleDollarSign,label:collectionsCopy.kpis.outstanding,value:consolidatedMoney(totals.outstanding),description:`${collectionsCopy.kpis.outstandingDescription} ${currencyCoverageLabel}`},
+    {icon:AlertTriangle,label:collectionsCopy.kpis.overdue,value:consolidatedMoney(totals.overdue),description:`${collectionsCopy.kpis.overdueDescription} ${currencyCoverageLabel}`},
+    {icon:ReceiptText,label:collectionsCopy.kpis.undated,value:consolidatedMoney(totals.undated),description:`${collectionsCopy.kpis.undatedDescription} ${currencyCoverageLabel}`},
+    {icon:WalletCards,label:collectionsCopy.kpis.collected,value:consolidatedMoney(totals.collected),description:`${collectionsCopy.kpis.collectedDescription} ${currencyCoverageLabel}`},
   ] : [
     {icon:TrendingUp,label:"Production",value:euro(totals.production),description:"Valeur produite sur le périmètre filtré."},
     {icon:CircleDollarSign,label:"Marge",value:euro(totalMargin)+" · "+pct(marginRate),description:"Production moins coûts."},
@@ -804,13 +823,14 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {cashReceiptCheckActive&&<P6CoverageNotice title={cashCopy.receiptsReconcile} action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_view:"alerts",finance_cash_check:""})}>{cashCopy.back}</P6Button>}>{cashCopy.receiptsFlagged(cashReceiptReconciliationRows.length,reconciliationSummary.measured,reconciliationSummary.unavailable)}</P6CoverageNotice>}
     {collectionAlert&&<P6CoverageNotice title={collectionsCopy.alerts.items[collectionAlert].title} action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_view:'alerts',finance_alert:''})}>{collectionsCopy.alerts.back}</P6Button>}>{collectionsCopy.alerts.items[collectionAlert].recommendation}</P6CoverageNotice>}
     {tab === "pilotage" && <HrSectionCard icon={mode === "expenses" ? ReceiptText : WalletCards} title={isCash?cashCopy.detail:collectionMode?collectionsCopy.register.title:`${page.title} — détail opérationnel`} description={localizedRegister?collectionsCopy.register.description:"Cartes et tableau partagent le même périmètre ; tous les outils sont sur la ligne du titre."} right={<div className="flex flex-wrap items-center justify-end gap-2"><P6ViewSwitcher<"cards"|"table"> label={localizedRegister?collectionsCopy.register.viewLabel:"Vue du registre Finance"} value={view} onChange={finance_layout=>setWorkspace({finance_layout})} items={[{key:"cards",label:localizedRegister?collectionsCopy.register.cards:"Cartes"},{key:"table",label:localizedRegister?collectionsCopy.register.table:"Tableau"}]}/><DataExportMenu data={visible} columns={exportColumns} fileName={`onepilot-finance-${mode}`} sheetName={page.title} disabled={!visible.length} />{view === "table" && <ProjectVisualActions targetRef={tableRef} fileName={`finance-${mode}`} label={page.title} />}</div>}>
-      {!visible.length ? <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-sm text-slate-500">{localizedRegister?collectionsCopy.register.empty:'Aucune donnée dans ce périmètre.'}</div> : view === "cards" ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visible.map(row => <article key={row.id} onClick={() => setSelected(row)} className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"><div className="flex items-start justify-between gap-3"><div><div className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{row.displayCode}</div><h3 className="mt-1 text-sm font-bold text-slate-950">{row.displayName}</h3></div><HrActionMenu labels={registerActionLabels} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></div><div className="mt-4 grid grid-cols-2 gap-3 text-xs text-slate-500"><div>{localizedRegister?collectionsCopy.register.period:'Période'}<br /><strong className="font-semibold text-slate-900">{localizedRegister?collectionMonth(row.displayDate):month(row.displayDate)}</strong></div><div>{collectionMode?collectionsCopy.register.amount:mode==="expenses"?"Total TTC":isCash?cashCopy.net:isBilling?collectionsCopy.analysis.invoiced:"Production"}<br /><strong className="font-semibold text-emerald-700">{row.kind==="period"&&isCash?collectionMoney(row.period.netCash):collectionMode&&row.kind==='period'?collectionMoney(row.period.outstanding):isBilling&&row.kind==='period'?collectionMoney(row.period.invoiced_amount):euro(row.kind==="expense"?row.expense.total_amount:isCash?row.period.netCash:isBilling?row.period.invoiced_amount:row.period.production_amount)}</strong></div></div><div className="mt-4"><HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /></div></article>)}</div> : <section ref={tableRef} className="overflow-hidden rounded-2xl border border-slate-200 bg-white"><div className="max-h-[540px] overflow-auto"><table className={hrTableClassName}><thead className={hrTableHeaderClassName}><tr>{columns.map((column, index) => <th key={column.key} className={`${index === 0 ? "sticky left-0 z-30 bg-sky-50" : ""} min-w-36 px-4 py-3 text-left`}><span className="flex items-center justify-between gap-2">{column.label}<HrColumnFilterMenu label={column.label} values={[...new Set(scopedSourceRows.map(row => txt(column.value(row))))].sort((a, b) => a.localeCompare(b, collectionsLocale))} selected={columnFilters[column.key] || []} onChange={(values) => setColumnFilters((current) => ({ ...current, [column.key]: values }))} /></span></th>)}<th className="sticky right-0 z-30 min-w-32 bg-sky-50 px-4 py-3 text-left">{localizedRegister?collectionsCopy.register.actions:'Actions'}</th></tr></thead><tbody>{visible.map(row => <tr key={row.id} onDoubleClick={() => setSelected(row)} className="border-t border-slate-100 hover:bg-sky-50/35">{columns.map((column, index) => <td key={column.key} className={`${index === 0 ? "sticky left-0 z-10 bg-white font-bold text-indigo-700" : "font-normal text-slate-700"} whitespace-nowrap px-4 py-3 text-xs`}>{column.key === "status" ? <HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /> : txt(column.value(row))}</td>)}<td className="sticky right-0 z-10 bg-white px-4 py-3"><HrActionMenu labels={registerActionLabels} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></td></tr>)}</tbody></table></div></section>}
+      {!visible.length ? <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-sm text-slate-500">{localizedRegister?collectionsCopy.register.empty:'Aucune donnée dans ce périmètre.'}</div> : view === "cards" ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visible.map(row => <article key={row.id} onClick={() => setSelected(row)} className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"><div className="flex items-start justify-between gap-3"><div><div className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{row.displayCode}</div><h3 className="mt-1 text-sm font-bold text-slate-950">{row.displayName}</h3></div><HrActionMenu labels={registerActionLabels} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></div><div className="mt-4 grid grid-cols-2 gap-3 text-xs text-slate-500"><div>{localizedRegister?collectionsCopy.register.period:'Période'}<br /><strong className="font-semibold text-slate-900">{localizedRegister?collectionMonth(row.displayDate):month(row.displayDate)}</strong></div><div>{collectionMode?collectionsCopy.register.amount:mode==="expenses"?"Total TTC":isCash?cashCopy.net:isBilling?collectionsCopy.analysis.invoiced:"Production"}<br /><strong className="font-semibold text-emerald-700">{row.kind==="period"&&isCash?collectionMoney(row.period.netCash,row.currency):collectionMode&&row.kind==='period'?collectionMoney(row.period.outstanding,row.currency):isBilling&&row.kind==='period'?collectionMoney(row.period.invoiced_amount,row.currency):euro(row.kind==="expense"?row.expense.total_amount:isCash?row.period.netCash:isBilling?row.period.invoiced_amount:row.period.production_amount)}</strong></div></div><div className="mt-4"><HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /></div></article>)}</div> : <section ref={tableRef} className="overflow-hidden rounded-2xl border border-slate-200 bg-white"><div className="max-h-[540px] overflow-auto"><table className={hrTableClassName}><thead className={hrTableHeaderClassName}><tr>{columns.map((column, index) => <th key={column.key} className={`${index === 0 ? "sticky left-0 z-30 bg-sky-50" : ""} min-w-36 px-4 py-3 text-left`}><span className="flex items-center justify-between gap-2">{column.label}<HrColumnFilterMenu label={column.label} values={[...new Set(scopedSourceRows.map(row => txt(column.value(row))))].sort((a, b) => a.localeCompare(b, collectionsLocale))} selected={columnFilters[column.key] || []} onChange={(values) => setColumnFilters((current) => ({ ...current, [column.key]: values }))} /></span></th>)}<th className="sticky right-0 z-30 min-w-32 bg-sky-50 px-4 py-3 text-left">{localizedRegister?collectionsCopy.register.actions:'Actions'}</th></tr></thead><tbody>{visible.map(row => <tr key={row.id} onDoubleClick={() => setSelected(row)} className="border-t border-slate-100 hover:bg-sky-50/35">{columns.map((column, index) => <td key={column.key} className={`${index === 0 ? "sticky left-0 z-10 bg-white font-bold text-indigo-700" : "font-normal text-slate-700"} whitespace-nowrap px-4 py-3 text-xs`}>{column.key === "status" ? <HrStatusBadge status={tone(row.displayStatus)} label={row.displayStatus} /> : txt(column.value(row))}</td>)}<td className="sticky right-0 z-10 bg-white px-4 py-3"><HrActionMenu labels={registerActionLabels} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></td></tr>)}</tbody></table></div></section>}
     </HrSectionCard>}
 
     {tab === "analyses" && expenseSummary && <ExpenseCharts rows={expenseSummary.months} />}
     {tab === "analyses" && !expenseSummary && <div className="space-y-3">
-      {(financeSummary.undatedPeriodCount>0||financeChartCoverage.hasGaps||financeTrendCoverage.hasGaps)&&
-        <P6CoverageNotice title={language==='EN'?'Financial chart coverage':'Couverture des graphiques financiers'} tone={financeSummary.undatedPeriodCount>0?'warning':'info'}>
+      {(currencyBlocksAggregation||financeSummary.undatedPeriodCount>0||financeChartCoverage.hasGaps||financeTrendCoverage.hasGaps)&&
+        <P6CoverageNotice title={language==='EN'?'Financial chart coverage':'Couverture des graphiques financiers'} tone={currencyBlocksAggregation||financeSummary.undatedPeriodCount>0?'warning':'info'}>
+          {currencyBlocksAggregation&&<p>{currencyCoverageLabel}</p>}
           {financeSummary.undatedPeriodCount>0&&<p>{localizedRegister?collectionsCopy.analysis.undated(financeSummary.undatedPeriodCount):
             language==='EN'? `${financeSummary.undatedPeriodCount} periods have missing or invalid dates and are excluded from the chart. Recorded amounts still contribute to totals.`:
               `${financeSummary.undatedPeriodCount} périodes sans date valide sont exclues du graphique. Leurs montants renseignés restent inclus dans les totaux.`}</p>}
@@ -818,24 +838,24 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
             language==='EN'?'Unrecorded amounts appear as missing values.':'Les montants non renseignés apparaissent comme des valeurs manquantes.'}</p>}
         </P6CoverageNotice>}
       <P6ChartGrid>
-        {financeChartCoverage.hasValues ? <HrChartCard title={chartTitle} description={localizedRegister?collectionsCopy.analysis.description:"Montants en EUR, regroupés par période financière dans le périmètre filtré."}
-          exportConfig={{type:"bar", data:monthly, nameKey:"month", series:chartSeries}}>
+        {financeChartCoverage.hasValues&&!currencyBlocksAggregation ? <HrChartCard title={chartTitle} description={localizedRegister?collectionsCopy.analysis.descriptionForCurrency(consolidatedCurrency as string):"Montants en EUR, regroupés par période financière dans le périmètre filtré."}
+          exportConfig={{type:"bar", data:monthly, nameKey:"month", series:chartExportSeries}}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={monthly}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
               <XAxis dataKey="month" tick={{fontSize:10}} interval="preserveStartEnd" /><YAxis tick={{fontSize:10}} />
-              <Tooltip formatter={value=>localizedRegister?collectionMoney(value):euro(value)} /><Legend />
+              <Tooltip formatter={value=>localizedRegister?consolidatedMoney(value):euro(value)} /><Legend />
               {chartSeries.map(series => <Bar key={series.key} dataKey={series.key} name={series.label} fill={series.color} radius={[5,5,0,0]} />)}
             </BarChart>
           </ResponsiveContainer>
         </HrChartCard> : <HrSectionCard icon={TrendingUp} title={chartTitle} description="">
           <P6EmptyState title={localizedRegister?collectionsCopy.analysis.notComputable:"Graphique non calculable"} description={financeChartMessage} />
         </HrSectionCard>}
-        {financeTrendCoverage.hasValues ? <HrChartCard title={trend.title} description={localizedRegister?collectionsCopy.analysis.description:"Montants en EUR, regroupés par période financière dans le périmètre filtré."}
-          exportConfig={{type:"line", data:monthly, nameKey:"month", series:trend.series}}>
+        {financeTrendCoverage.hasValues&&!currencyBlocksAggregation ? <HrChartCard title={trend.title} description={localizedRegister?collectionsCopy.analysis.descriptionForCurrency(consolidatedCurrency as string):"Montants en EUR, regroupés par période financière dans le périmètre filtré."}
+          exportConfig={{type:"line", data:monthly, nameKey:"month", series:trendExportSeries}}>
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={monthly}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
               <XAxis dataKey="month" tick={{fontSize:10}} interval="preserveStartEnd" /><YAxis tick={{fontSize:10}} />
-              <Tooltip formatter={value=>localizedRegister?collectionMoney(value):euro(value)} /><Legend />
+              <Tooltip formatter={value=>localizedRegister?consolidatedMoney(value):euro(value)} /><Legend />
               {trend.series.map(series => <Line key={series.key} type="monotone" dataKey={series.key} name={series.label} stroke={series.color} strokeWidth={3} />)}
             </LineChart>
           </ResponsiveContainer>
@@ -854,10 +874,20 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         {collectionAlerts.map(alert=>{
           const item=collectionsCopy.alerts.items[alert];
           const measured=alert==='followup'?followUpSummary.amount:alert==='promise'?null:alert==='reconcile'?reconciliationSummary.amount:totals[alert];
-          const hasRows=scopedRows.some(row=>matchesCollectionAlert(row,alert));
-          return <P6BusinessAlert key={alert} title={item.title} observed={alert==='followup'?collectionsCopy.alerts.followupObserved(followUpSummary.count,collectionMoney(measured)):alert==='promise'?collectionsCopy.alerts.promiseObserved(promiseSummary.count,promiseSummary.measured,promiseSummary.unavailable,promiseSummary.total):alert==='reconcile'?(reconciliationSummary.measured?collectionsCopy.alerts.reconcileObserved(reconciliationSummary.count,collectionMoney(measured)):collectionsCopy.reconciliation.unavailable):collectionMoney(measured)}
+          const matchingRows=scopedRows.filter(row=>matchesCollectionAlert(row,alert));
+          const alertCurrencyCoverage=financeCollectionCurrencyCoverage(matchingRows.map(row=>row.currency));
+          const hasRows=matchingRows.length>0;
+          const alertAmount=alertCurrencyCoverage.state==='single'?collectionMoney(measured,alertCurrencyCoverage.currency):collectionsCopy.values.unavailable;
+          const observed=alert==='promise'?collectionsCopy.alerts.promiseObserved(promiseSummary.count,promiseSummary.measured,promiseSummary.unavailable,promiseSummary.total)
+            :alertCurrencyCoverage.state==='empty'?collectionsCopy.currencyCoverage.empty
+              :alertCurrencyCoverage.state!=='single'?collectionsCopy.currencyCoverage.amountUnavailable(matchingRows.length)
+                :alert==='followup'?collectionsCopy.alerts.followupObserved(followUpSummary.count,alertAmount)
+                  :alert==='reconcile'?(reconciliationSummary.measured?collectionsCopy.alerts.reconcileObserved(reconciliationSummary.count,alertAmount):collectionsCopy.reconciliation.unavailable)
+                    :alertAmount;
+          const alertCurrencySource=currencyCoverageText(alertCurrencyCoverage);
+          return <P6BusinessAlert key={alert} title={item.title} observed={observed}
             tone={alert==='outstanding'||!hasRows?'info':alert==='reconcile'?'critical':alert==='overdue'?'risk':'warning'}
-            source={alert==='promise'?collectionsCopy.alerts.promiseSource(promiseSummary.measured,promiseSummary.total):alert==='reconcile'?collectionsCopy.alerts.source+' · '+collectionsCopy.reconciliation.coverage(reconciliationSummary.measured,reconciliationSummary.measured+reconciliationSummary.unavailable):collectionsCopy.alerts.source} recommendation={item.recommendation}
+            source={alert==='promise'?collectionsCopy.alerts.promiseSource(promiseSummary.measured,promiseSummary.total):alert==='reconcile'?collectionsCopy.alerts.source+' · '+collectionsCopy.reconciliation.coverage(reconciliationSummary.measured,reconciliationSummary.measured+reconciliationSummary.unavailable)+' · '+alertCurrencySource:collectionsCopy.alerts.source+' · '+alertCurrencySource} recommendation={item.recommendation}
             action={hasRows&&<P6Button aria-label={collectionsCopy.alerts.open+' · '+item.title} onClick={()=>setWorkspace({finance_view:'pilotage',finance_alert:alert})}>{collectionsCopy.alerts.open}</P6Button>}/>;
         })}
       </div>
@@ -875,12 +905,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {selected && <P6Drawer title={selected.displayName} subtitle={selected.displayCode} onClose={()=>setSelected(null)} size="large">
     {selected.kind==='expense'&&<div className="px-5 pt-5"><P6CoverageNotice title={`${expenseCopy.drawerTitle} · ${expenseCopy.states[selected.expense.reconciliation.state]}`} tone={selected.expense.reconciliation.state==='reconciled'?'info':'warning'}>
       <p>{expenseCopy.coverage(selected.expense.reconciliation.measuredLines,selected.expense.reconciliation.lines)}</p>
-      <p>{expenseCopy.declared} {collectionMoney(selected.expense.reconciliation.declaredTotal)} · {expenseCopy.calculated} {collectionMoney(selected.expense.reconciliation.lineTotal)} · {expenseCopy.variance} {collectionMoney(selected.expense.reconciliation.totalVariance)}</p>
+      <p>{expenseCopy.declared} {expenseMoney(selected.expense.reconciliation.declaredTotal)} · {expenseCopy.calculated} {expenseMoney(selected.expense.reconciliation.lineTotal)} · {expenseCopy.variance} {expenseMoney(selected.expense.reconciliation.totalVariance)}</p>
       <p>{expenseCopy.receipts(selected.expense.reconciliation.receipts.available,selected.expense.reconciliation.receipts.missing,selected.expense.reconciliation.receipts.rejected)}</p>
       {(selected.expense.reconciliation.foreignCurrencyLines>0||selected.expense.reconciliation.unknownCurrencyLines>0||selected.expense.reconciliation.unknownComplianceLines>0)&&<p>{expenseCopy.fxLimit}</p>}
     </P6CoverageNotice></div>}
     {selectedReceivable&&selectedReconciliation&&(selectedReconciliation.state==='overcollected'||selectedReconciliation.state==='outstanding_mismatch')&&<P6CoverageNotice title={collectionsCopy.reconciliation.label} tone="warning">
-      {collectionsCopy.reconciliation[selectedReconciliation.state]} · {collectionMoney(selectedReconciliation.amount)}. {collectionsCopy.reconciliation.recorded} {collectionMoney(selectedReceivable.outstandingAmount)}. {collectionsCopy.reconciliation.expected} {collectionMoney(selectedReconciliation.expected)}.
+      {collectionsCopy.reconciliation[selectedReconciliation.state]} · {collectionMoney(selectedReconciliation.amount,selected.currency)}. {collectionsCopy.reconciliation.recorded} {collectionMoney(selectedReceivable.outstandingAmount,selected.currency)}. {collectionsCopy.reconciliation.expected} {collectionMoney(selectedReconciliation.expected,selected.currency)}.
     </P6CoverageNotice>}
     {selectedFollowUpReason&&<P6CoverageNotice title={collectionsCopy.alerts.followupDecision} tone="warning">
       {collectionsCopy.alerts.followupReasons[selectedFollowUpReason]}
