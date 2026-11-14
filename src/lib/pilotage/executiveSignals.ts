@@ -12,7 +12,18 @@ export type SignalState = 'complete' | 'empty' | 'partial' | 'unavailable' | 'de
 export type ExecutiveSignal = {value: number | null; state: SignalState};
 export type ExecutiveQualityAction = {id: string; code: string; title: string; projectId: string | null; owner: string | null; due: string};
 export type ExecutiveQualityEvidence = {actions: ExecutiveQualityAction[]; confirmedCount: number; undatedCount: number};
-export type ExecutiveSignals = {commerce: ExecutiveSignal; staffing: ExecutiveSignal; quality: ExecutiveSignal & {evidence?: ExecutiveQualityEvidence}};
+export type ExecutiveMilestone = {
+  id: string; code: string; name: string; project_id: string; status: string;
+  planned_date: string | null; forecast_date: string | null; actual_date: string | null;
+};
+export type ExecutiveMilestoneEvidenceItem = {id: string; code: string; name: string; projectId: string; due: string};
+export type ExecutiveMilestoneEvidence = {milestones: ExecutiveMilestoneEvidenceItem[]; confirmedCount: number; unqualifiedCount: number};
+export type ExecutiveSignals = {
+  commerce: ExecutiveSignal;
+  staffing: ExecutiveSignal;
+  milestones: ExecutiveSignal & {evidence?: ExecutiveMilestoneEvidence};
+  quality: ExecutiveSignal & {evidence?: ExecutiveQualityEvidence};
+};
 export type ExecutiveObjective = {
   id: string; code: string; title: string; status: string; owner_name: string | null;
   target_date: string | null; source_entity_id: string | null; source_module: string | null;
@@ -53,6 +64,53 @@ export function executiveStaffingSignal(
 function validDay(date: unknown): date is string {
   if (typeof date !== 'string') return false;
   try { dateDay(date); return true; } catch { return false; }
+}
+
+const activeMilestoneStatuses = new Set(['draft', 'open', 'todo', 'planned', 'active', 'in_progress', 'pending', 'on_hold', 'blocked', 'review']);
+const terminalMilestoneStatuses = new Set(['done', 'completed', 'closed', 'cancelled', 'archived']);
+
+export function executiveMilestoneWithEvidence(rows: readonly ExecutiveMilestone[], today: string) {
+  const overdue: ExecutiveMilestoneEvidenceItem[] = [];
+  let unqualifiedCount = 0;
+  for (const row of rows) {
+    const status = typeof row.status === 'string' ? row.status.trim().toLowerCase() : '';
+    const actualProvided = row.actual_date !== null && row.actual_date !== undefined && row.actual_date !== '';
+    if (actualProvided && !validDay(row.actual_date)) {
+      unqualifiedCount += 1;
+      continue;
+    }
+    if (validDay(row.actual_date) || terminalMilestoneStatuses.has(status)) continue;
+    const forecastProvided = row.forecast_date !== null && row.forecast_date !== undefined && row.forecast_date !== '';
+    const due = forecastProvided ? row.forecast_date : row.planned_date;
+    const id = canonicalExecutiveId(row.id);
+    const projectId = canonicalExecutiveId(row.project_id);
+    const name = typeof row.name === 'string' ? row.name.trim() : '';
+    if (!activeMilestoneStatuses.has(status) || !validDay(due) || !id || !projectId || !name) {
+      unqualifiedCount += 1;
+      continue;
+    }
+    if (due < today) overdue.push({id, projectId, due, name, code: typeof row.code === 'string' && row.code.trim() ? row.code.trim() : id});
+  }
+  overdue.sort((first, second) => first.due.localeCompare(second.due) || first.id.localeCompare(second.id));
+  return {
+    ...executiveSignal(unqualifiedCount > 0 ? 'partial' : 'complete', unqualifiedCount > 0 ? null : overdue.length),
+    evidence:{milestones:overdue.slice(0, 8), confirmedCount:overdue.length, unqualifiedCount},
+  };
+}
+
+export function executiveMilestoneSourceSignal(
+  source: {state:'complete'; rows:readonly ExecutiveMilestone[]} | {state:'unavailable'|'denied'|'notApplicable'},
+  today: string,
+) {
+  return source.state === 'complete' ? executiveMilestoneWithEvidence(source.rows, today) : executiveSignal(source.state);
+}
+
+export function executiveMilestoneHref(orgId: string, milestone: Pick<ExecutiveMilestoneEvidenceItem, 'id'|'projectId'>) {
+  const id = canonicalExecutiveId(milestone.id);
+  const projectId = canonicalExecutiveId(milestone.projectId);
+  if (!orgId || !id || !projectId) return null;
+  const search = new URLSearchParams({view:'planning', planningMilestone:id});
+  return '/' + encodeURIComponent(orgId) + '/projects/' + projectId + '?' + search;
 }
 
 function qualityActionDeadlines(rows: readonly Record<string, unknown>[], today: string) {

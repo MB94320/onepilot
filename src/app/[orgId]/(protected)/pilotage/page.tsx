@@ -7,7 +7,7 @@ import {executiveDashboard, readExecutiveScope, type ExecutivePeriod, type Execu
 import {resourcePagedCollection, type ResourcePage} from '@/lib/hr/resourcePagedCollection';
 import {readAuthorizedCommerceReporting} from '@/lib/business/commerceReportingRead';
 import type {CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
-import {executiveCommerceSignal, executiveObjectives, executiveQualityWithEvidence, executiveSignal, executiveStaffingSignal, type ExecutiveObjective, type ExecutiveObjectiveMeasurement} from '@/lib/pilotage/executiveSignals';
+import {executiveCommerceSignal, executiveMilestoneSourceSignal, executiveObjectives, executiveQualityWithEvidence, executiveSignal, executiveStaffingSignal, type ExecutiveMilestone, type ExecutiveObjective, type ExecutiveObjectiveMeasurement} from '@/lib/pilotage/executiveSignals';
 import {pilotageProjectSourceModules} from '@/lib/pilotage/projectScope';
 
 async function readSource<Row extends {id: string}>(
@@ -83,6 +83,21 @@ export default async function PilotagePage({params, searchParams}: {
       const visibleRows = result.rows.filter(row => visibleIds.has(row.id));
       return visibleRows.length === visibleIds.size ? executiveStaffingSignal(visibleRows) : executiveSignal('partial');
     });
+  const milestoneRead = !canReadProjects ? Promise.resolve(executiveMilestoneSourceSignal({state:'denied'}, today))
+    : !scope.valid ? Promise.resolve(executiveMilestoneSourceSignal({state:'notApplicable'}, today))
+    : projects.state !== 'complete' ? Promise.resolve(executiveMilestoneSourceSignal({state:projects.state}, today))
+    : !canReadScope ? Promise.resolve(executiveMilestoneSourceSignal({state:'notApplicable'}, today))
+    : readSource<ExecutiveMilestone>((from, to) => {
+      let query = db.from('project_milestones')
+        .select('id,code,name,project_id,status,planned_date,forecast_date,actual_date', {count:'exact'})
+        .eq('organization_id', authority.organizationId).is('archived_at', null);
+      if (scope.projectId) query = query.eq('project_id', scope.projectId);
+      return query.order('planned_date').order('id').range(from, to);
+    }).then(result => {
+      if (result.state !== 'complete') return executiveMilestoneSourceSignal(result, today);
+      const visibleIds = new Set(projects.rows.filter(project => !scope.projectId || project.id === scope.projectId).map(project => project.id));
+      return executiveMilestoneSourceSignal({state:'complete', rows:result.rows.filter(row => visibleIds.has(row.project_id))}, today);
+    });
   const qualityRead = !canReadQuality ? Promise.resolve(executiveSignal('denied'))
     : !canReadScope ? Promise.resolve(executiveSignal('notApplicable'))
     : readSource((from, to) => {
@@ -122,12 +137,12 @@ export default async function PilotagePage({params, searchParams}: {
     }
     return {state: 'complete', rows};
   });
-  const [periods, commerce, staffing, quality, objectives, measurements] = await Promise.all([
-    periodsRead, commerceRead, staffingRead, qualityRead, objectivesRead, measurementsRead,
+  const [periods, commerce, staffing, milestones, quality, objectives, measurements] = await Promise.all([
+    periodsRead, commerceRead, staffingRead, milestoneRead, qualityRead, objectivesRead, measurementsRead,
   ]);
   return <PilotageExecutiveDashboard orgId={tenant.slug || tenant.id} organization={tenant.name} scope={scope}
     projects={projects} financeState={periods.state} canReadFinance={canReadFinance && canReadProjects}
-    signals={{commerce, staffing, quality}} objectives={{
+    signals={{commerce, staffing, milestones, quality}} objectives={{
       state: objectives.state, measurementState: measurements.state,
       rows: objectives.state === 'complete' ? executiveObjectives(objectives.rows, measurements.rows ?? null, scope.projectId, scope.year, today) : [],
     }}

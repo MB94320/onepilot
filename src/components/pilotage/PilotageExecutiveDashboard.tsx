@@ -22,7 +22,7 @@ import {p6ChartMotion} from '@/lib/p6-ui/chartStyle';
 import {requestPilotageAuthority, type PilotageAuthorityScope} from '@/lib/pilotage/authorization';
 import {executiveProjectStatus, executiveScopeHref, type executiveDashboard, type ExecutiveProject, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
-import {executiveObjectiveHref, executiveObjectiveSourceHref, executiveQualityActionHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
+import {executiveMilestoneHref, executiveObjectiveHref, executiveObjectiveSourceHref, executiveQualityActionHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
 import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
 import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
 import {PilotageDecisionWorkspace} from './PilotageDecisionWorkspace';
@@ -138,9 +138,14 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
       href: root + '/commerce/previsions', link: signalsCopy.commerceLink, state: signals.commerce.state},
     {key: 'staffing', label: signalsCopy.staffing, description: signalsCopy.staffingDetail, value: percent(signals.staffing.value),
       href: root + '/rh/charge?charge_view=needs' + projectQuery, link: signalsCopy.staffingLink, state: signals.staffing.state},
+    {key: 'milestones', label: signalsCopy.milestones, description: signalsCopy.milestonesDetail, value: number(signals.milestones.value),
+      href: selected ? root + '/projects/' + selected.id + '?view=planning' : root + '/projects/timeline', link: signalsCopy.milestonesLink, state: signals.milestones.state},
     {key: 'quality', label: signalsCopy.quality, description: signalsCopy.qualityDetail, value: number(signals.quality.value),
       href: root + '/qualite/actions?view=pilotage' + projectQuery, link: signalsCopy.qualityLink, state: signals.quality.state},
   ];
+  const milestoneEvidence = signals.milestones.state === 'complete' || signals.milestones.state === 'partial'
+    ? signals.milestones.evidence : undefined;
+  const milestoneCopy = signalsCopy.milestoneEvidence;
   const qualityEvidence = signals.quality.state === 'complete' || signals.quality.state === 'partial'
     ? signals.quality.evidence : undefined;
   const qualityCopy = signalsCopy.qualityEvidence;
@@ -211,7 +216,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
       <ul className="list-disc space-y-1 ps-4">{coverage.map(message => <li key={message}>{message}</li>)}</ul>
     </P6CoverageNotice>}
     {summary.validScope && <GoldenBlock title={signalsCopy.title} subtitle={signalsCopy.subtitle}>
-      <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {domainSignals.map(signal => <div key={signal.key} className="min-w-0 space-y-1 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
           <dt className="text-sm font-semibold">{signal.label}</dt>
           <dd className="text-sm">{signal.state === 'complete' ? signal.value : signalsCopy.states[signal.state]}</dd>
@@ -221,6 +226,24 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
         </div>)}
       </dl>
     </GoldenBlock>}
+    {summary.validScope && milestoneEvidence && (milestoneEvidence.confirmedCount > 0 || milestoneEvidence.unqualifiedCount > 0) &&
+      <P6BusinessAlert tone="warning" title={milestoneCopy.title} source={milestoneCopy.source} recommendation={milestoneCopy.recommendation}
+        observed={<div className="space-y-2">
+          <p>{milestoneEvidence.confirmedCount > 0 && <>{milestoneCopy.confirmed} · {number(milestoneEvidence.confirmedCount)}</>}
+            {milestoneEvidence.confirmedCount > 0 && milestoneEvidence.unqualifiedCount > 0 && <> · </>}
+            {milestoneEvidence.unqualifiedCount > 0 && <>{milestoneCopy.unqualified} · {number(milestoneEvidence.unqualifiedCount)}</>}</p>
+          {milestoneEvidence.milestones.length < milestoneEvidence.confirmedCount && <p>{milestoneCopy.shown} · {number(milestoneEvidence.milestones.length)} / {number(milestoneEvidence.confirmedCount)}</p>}
+          {milestoneEvidence.milestones.length > 0 && <ul className="list-disc space-y-1 ps-4">
+            {milestoneEvidence.milestones.map(milestone => {
+              const href = executiveMilestoneHref(orgId, milestone);
+              const label = milestone.code + ' · ' + milestone.name;
+              return <li key={milestone.id}>{href ? <Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{label}</Link> : label}
+                {' · ' + milestoneCopy.due + ' ' + date(milestone.due)}
+              </li>;
+            })}
+          </ul>}
+        </div>}/>
+    }
     {summary.validScope && qualityEvidence && (qualityEvidence.confirmedCount > 0 || qualityEvidence.undatedCount > 0) &&
       <P6BusinessAlert tone="warning" title={qualityCopy.title} source={qualityCopy.source} recommendation={qualityCopy.recommendation}
         observed={<div className="space-y-2">
