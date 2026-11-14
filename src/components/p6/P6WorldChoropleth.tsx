@@ -156,7 +156,8 @@ export function P6WorldChoropleth({
     return [{code:region.code,coordinates:geoCentroid(feature as never) as [number,number],label:formatP6MapMarker(value,metricFormat,locale),partial:region.measure?.value===null}];
   }) : [];
   const overseasRegions=selectedCountry==='FRA'?regionalFeatures.filter(feature=>(P6FranceOverseasRegionCodes as readonly string[]).includes(feature.properties.code)):[];
-  const scale = p6QuantitativeScale(showRegions ? activeRegions.map(region => region.measure?.value ?? null) : scopedData.map(item => item.value), {counts:metricFormat.unit==='count'});
+  // Keep the country legend and region colors comparable while inspecting one region.
+  const scale = p6QuantitativeScale(showRegions ? regions.regions.map(region => region.measure?.value ?? null) : scopedData.map(item => item.value), {counts:metricFormat.unit==='count'});
   const noMeasure = `var(--p6-map-no-data, ${scale.noData})`;
   const unavailable = 'var(--p6-map-unavailable, #94a3b8)';
   const regionalData=regionalQuery.data;

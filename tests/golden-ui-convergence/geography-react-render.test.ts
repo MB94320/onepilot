@@ -81,7 +81,7 @@ test('partial monetary reconciliation keeps missing amounts unavailable and expo
  assert.doesNotMatch(html,/>0,00[^<]*€</);
 });
 
-function loadActiveWorldChoropleth(geoCountry='FRA', regionalFetching=false) {
+function loadActiveWorldChoropleth(geoCountry='FRA', regionalFetching=false, geoRegion='') {
  const source=readFileSync('src/components/p6/P6WorldChoropleth.tsx','utf8');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
  const exports:Record<string,unknown>={};
@@ -129,7 +129,7 @@ function loadActiveWorldChoropleth(geoCountry='FRA', regionalFetching=false) {
   '@/lib/p6-ui/quantitativeScale':{p6QuantitativeScale},
   '@/lib/p6-ui/chartStyle':{p6ChartSeries},
   '@/lib/p6-ui/regionViewport':{p6RegionViewport},
-  './useWorkspaceQuery':{useWorkspaceQuery:()=>[{geoContinent:'',geoCountry,geoRegion:''},()=>{}]},
+  './useWorkspaceQuery':{useWorkspaceQuery:()=>[{geoContinent:'',geoCountry,geoRegion},()=>{}]},
   './p6SelectorLanguage':{useP6SelectorLanguage:()=>'FR'},
   '@/lib/p6-ui/search':{normalizeSearch},
   '@/lib/p6-ui/geographyCopy':{getP6GeographyCopy},
@@ -189,4 +189,24 @@ test('the React map retains the country total without claiming regional coverage
   assert.match(markup,regionalFetching?/Chargement des régions/:/Découpage régional indisponible/);
   assert.doesNotMatch(markup,/data-p6-geography-reconciliation|data-region-code/);
  }
+});
+
+
+test('drilling into a measured region preserves the country-wide color and legend',()=>{
+ const measures:P6GeographicMeasure[]=[
+  {country:'FRA',region:'11',count:8,value:8},
+  {country:'FRA',region:'84',count:4,value:4},
+  {country:'FRA',region:'93',count:5,value:6},
+ ];
+ const props={title:'Opportunités régionales',description:'Fixture rendue',measures,metricLabel:'Opportunités',metricFormat:{unit:'count'},canExport:false};
+ const country=renderToStaticMarkup(createElement(loadActiveWorldChoropleth(),props));
+ const region=renderToStaticMarkup(createElement(loadActiveWorldChoropleth('FRA',false,'84'),props));
+ const fill=(markup:string)=>regionPath(markup,'84').match(/ fill="([^"]+)"/)?.[1];
+ const legend=(markup:string)=>markup.match(/<div data-p6-copy-legend.*?<\/div>/)?.[0];
+ assert.ok(fill(country));
+ assert.ok(legend(country));
+ assert.equal(fill(region),fill(country));
+ assert.equal(legend(region),legend(country));
+ assert.match(regionPath(region,'84'),/aria-pressed="true"/);
+ assert.match(regionPath(region,'11'),/opacity="0\.25"/);
 });
