@@ -165,7 +165,15 @@ export function GoldenDrawer({ title, subtitle, status, onClose, actions, footer
   // Keep the portal parent stable: an editable table expanded inside this
   // drawer must never become the parent of its own drawer on the next edit.
   // A newly opened nested drawer still chooses the expanded surface.
-  const [portalRoot]=useState(()=>typeof document==='undefined'?null:p6OverlayPortalRoot(document));
+  const [portalRoot,setPortalRoot]=useState<Element|null>(null);
+  useEffect(()=>{
+    // Server HTML and the first hydrating render both omit the portal.
+    const frame=requestAnimationFrame(()=>{
+      const root=p6OverlayPortalRoot(document);
+      setPortalRoot(current=>current??root);
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[]);
   const [expanded,setExpanded]=useState(false),[footerOutlet,setFooterOutlet]=useState<HTMLElement|null>(null);
   const width=expanded?'max-w-none':maxWidthClassName??({small:'max-w-md',standard:'max-w-2xl',large:'max-w-4xl',xl:'max-w-6xl'} as const)[size];
   const {request,confirmation}=useGoldenDiscardChanges();
@@ -179,6 +187,7 @@ export function GoldenDrawer({ title, subtitle, status, onClose, actions, footer
     close.current();
   }, [request]);
   useEffect(() => {
+    if(!portalRoot)return;
     const previous = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -206,7 +215,7 @@ export function GoldenDrawer({ title, subtitle, status, onClose, actions, footer
     };
     document.addEventListener("keydown", keydown);
     return () => { document.removeEventListener("keydown", keydown); document.body.style.overflow = overflow; previous?.focus(); };
-  }, [requestClose,initialFocus]);
+  }, [portalRoot,requestClose,initialFocus]);
   return !portalRoot ? null : <GoldenDrawerDepth.Provider value={depth}><P6PageFilterProvider>{createPortal(<div style={{zIndex:500+depth}} className="fixed inset-0 flex justify-end bg-slate-950/20" role="presentation" onClick={event=>event.stopPropagation()} onMouseDown={(event) => { if (event.currentTarget === event.target) void requestClose(); }}><aside id={id} data-p6-drawer data-p6-drawer-depth={depth} data-p6-drawer-size={size} data-p6-drawer-expanded={expanded} ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={`flex h-full w-full ${width} flex-col overflow-hidden border-l border-slate-200 bg-white shadow-2xl outline-none dark:border-slate-700 dark:bg-slate-900`}><header className="z-20 flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 bg-white p-5 dark:border-slate-700/50 dark:bg-slate-900"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold text-slate-950 dark:text-white">{title}</h2>{status}</div>{subtitle && <p className="mt-1 break-words text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>}{actions && <div className="mt-3 flex flex-wrap gap-2">{actions}</div>}</div><div className="flex shrink-0 gap-2">{expandable&&<button type="button" aria-label={expanded ? copy.collapseForm : copy.expandForm} aria-pressed={expanded} onClick={()=>setExpanded(value=>!value)} className={goldenSecondaryButtonClassName}>{expanded?<Minimize2 className="h-4 w-4"/>:<Maximize2 className="h-4 w-4"/>}</button>}<button type="button" aria-label={copy.close} onClick={()=>void requestClose()} className={goldenSecondaryButtonClassName}><X className="h-4 w-4" /><span className="hidden sm:inline">{copy.close}</span></button></div></header><P6DrawerFooterContext.Provider value={footerOutlet}><div className={`min-h-0 flex-1 space-y-4 overflow-y-auto p-5 ${bodyClassName}`}>{children}</div></P6DrawerFooterContext.Provider><div ref={setFooterOutlet} className="z-20 shrink-0 px-5 empty:hidden"/>{footer && <div className="z-20 shrink-0 border-t border-slate-200 bg-white p-5 dark:border-slate-700/50 dark:bg-slate-900">{footer}</div>}</aside></div>, portalRoot)}{confirmation}</P6PageFilterProvider></GoldenDrawerDepth.Provider>;
 }
 
