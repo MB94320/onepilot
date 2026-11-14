@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {qualityRiskId,qualityRiskSelection,resolveQualityRisk} from '../../src/lib/projects/qualityRiskNavigation.ts';
+import {qualityRiskId,qualityRiskSelection,resolveQualityRisk,qualityRiskActions,resolveQualityRiskAction,qualityRiskRegisterActions,readQualityRiskActions} from '../../src/lib/projects/qualityRiskNavigation.ts';
 import {qualityLinkedActions} from '../../src/lib/business/qualityRecords.ts';
 import ts from 'typescript';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
@@ -66,7 +66,72 @@ test('the live risk route uses filtered records and resolves the action through 
  assert.match(workspace,/resolveQualityRisk\(riskCursor\.record,filteredRows\)/);
  assert.match(workspace,/selectedRisk&&<CanonicalQualityContextForm[^>]*initialMode="view"[^>]*table="project_risks"[^>]*selectedActionId=\{riskCursor\.action\}/);
  assert.match(workspace,/riskRecordRequested&&!selectedRisk&&<P6EmptyState title=\{english\?'Risk unavailable'/);
- assert.match(canonical,/qualityLinkedActions\(linkedParent,[^\n]+query\.data\?\.actions/);
+ assert.match(canonical,/table==='project_risks'\s*\?qualityRiskActions\(linkedParent,query\.data\?\.actions/);
  assert.match(canonical,/initialMode=\{activeAction.id\?'view':'edit'\}/);
  assert.match(canonical,/Linked action unavailable/);
+});
+
+test('the risk actions view retains only the unique canonical parent links and keeps its filter cursor after F5',()=>{
+ const otherRisk='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+ const unrelated={...risk,id:otherRisk};
+ const filtered=qualityRiskRegisterActions([risk,unrelated],[action]);
+ assert.deepEqual(filtered,[{id:actionId,action,risk}]);
+ for(const invalid of [
+  {...action,origin_type:'risk',origin_id:otherRisk},
+  {...action,project_id:otherRisk},
+  {...action,organization_id:'tenant-b'},
+  {...action,archived_at:'2026-11-01'},
+  {...action,source_entity_id:otherRisk},
+ ]){
+  assert.deepEqual(qualityRiskRegisterActions([risk],[invalid]),[]);
+ }
+ assert.deepEqual(qualityRiskRegisterActions([risk,risk],[action]),[]);
+ assert.deepEqual(qualityRiskRegisterActions([risk],[action,action]),[]);
+ assert.equal(qualityRiskRegisterActions([risk],[{...action,source_entity_type:'',origin_type:'risk',origin_id:riskId}]).length,1);
+ const defaults=qualityRiskSelection(null);
+ const register=new URLSearchParams(`view=actions&projectId=${projectId}&q=atlas&status=open`);
+ const opened=new URLSearchParams(mergeWorkspaceQuery(register,defaults,{...qualityRiskSelection(filtered[0].risk.id),riskAction:filtered[0].id}));
+ assert.deepEqual(readWorkspaceQuery(new URLSearchParams(opened.toString()),defaults),{riskRecord:riskId,riskAction:actionId});
+ const closedAction=mergeWorkspaceQuery(opened,defaults,{riskAction:''});
+ assert.equal(new URLSearchParams(closedAction).get('riskRecord'),riskId);
+ assert.equal(mergeWorkspaceQuery(new URLSearchParams(closedAction),defaults,defaults),register.toString());
+ const page=readFileSync('src/components/platform/OperationalModulePage.tsx','utf8');
+ assert.match(page,/riskRecordRequested=mode==='risks'&&\['pilotage','actions'\].includes\(tab\)&&riskCursor.requested/);
+ assert.match(page,/riskLinks=mode==='risks'\?qualityRiskRegisterActions\(filteredRows,query.data.actions\)/);
+ assert.match(page,/scopedActions:AnyRow\[\]=mode==='risks'\?riskLinks.map\(link=>link.action\)/);
+ assert.match(page,/updateContext\(\{view:'actions',\.\.\.qualityRiskSelection\(selection.risk.id\),riskAction:selection.id\}\)/);
+});
+
+test('an unreadable actions source is not a verified empty risk action register',async()=>{
+ assert.deepEqual(await readQualityRiskActions(async()=>[]),{actions:[],available:true});
+ assert.deepEqual(await readQualityRiskActions(async()=>[action]),{actions:[action],available:true});
+ assert.deepEqual(await readQualityRiskActions(async()=>{throw Error('source unavailable');}),{actions:[],available:false});
+ const page=readFileSync('src/components/platform/OperationalModulePage.tsx','utf8');
+ assert.match(page,/mode==='risks'&&!query.data.actionsAvailable\?\(english\?'Unavailable':'Indisponible'\):scopedActions.filter/);
+ assert.match(page,/mode==='risks'&&tab==='actions'&&!query.data.actionsAvailable&&<P6CoverageNotice/);
+ assert.match(page,/mode==='risks'&&tab==='actions'&&query.data.actionsAvailable&&<P6DataTable/);
+});
+
+test('the action list and drawer reject the same ambiguous ID even if its other occurrence fails provenance',()=>{
+ const other='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+ for(const duplicate of [
+  action,{...action,id:actionId.toUpperCase()}, {...action,source_entity_id:other},
+  {...action,project_id:other}, {...action,organization_id:'tenant-b'}, {...action,archived_at:'2026-11-01'},
+ ]){
+  assert.deepEqual(qualityRiskRegisterActions([risk],[action,duplicate]),[]);
+  assert.deepEqual(qualityRiskActions(risk,[action,duplicate]),[]);
+  assert.equal(resolveQualityRiskAction(actionId,risk,[action,duplicate]),null);
+ }
+});
+
+test('the risk action register uses localized labels, governed states and dates without changing other modes',()=>{
+ const page=readFileSync('src/components/platform/OperationalModulePage.tsx','utf8');
+ assert.match(page,/contextKey="quality-risk-actions" label=\{riskActionsCopy.title\}/);
+ assert.match(page,/emptyTitle=\{riskActionsCopy.empty\}/);
+ assert.match(page,/Linked risk actions/);
+ assert.match(page,/Actions liées aux risques/);
+ assert.match(page,/qualityNcLabel\('action_status',a.status,english\)/);
+ assert.match(page,/qualityNcLabel\('action_priority',a.priority,english\)/);
+ assert.match(page,/formatP6Date\(a.replanned_due_date\?\?a.due_date,\{locale:english\?'en':'fr'/);
+ assert.match(page,/mode!=='nonconformities'&&mode!=='risks'&&tab==='actions'/);
 });
