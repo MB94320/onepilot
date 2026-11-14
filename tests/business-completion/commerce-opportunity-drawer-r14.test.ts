@@ -7,6 +7,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import * as continuity from '../../src/lib/business/commerceContinuity.ts';
 import * as formatters from '../../src/lib/p6-ui/formatters.ts';
+import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 import {getCommerceOpportunityDrawerCopy} from '../../src/components/commerce/commerceOpportunityDrawerCopy.ts';
 
 const {commerceCockpitHref,commerceOpportunityHref,commerceOpportunityReturn}=continuity;
@@ -90,4 +91,51 @@ test('a refused exact read keeps the localized forecast return without exposing 
  assert.match(html,/href="\/nexa-conseil\/commerce\/previsions\?forecastSearch=Atlas&amp;forecastIssue=missingDate">Return to forecasts/);
  assert.match(html,/This opportunity is unavailable in the active organization/);
  assert.doesNotMatch(html,/Retry|Open organization|Open presales dossier|Open linked project/);
+});
+
+test('the mounted AVV launch carries a fresh exact Pulse or forecast origin through reload and return',()=>{
+ const source=ts.transpileModule(drawer,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
+ const org='nexa-conseil',fallback=createRequire(import.meta.url);
+ const panel=({children,description}:React.PropsWithChildren<{description?:string}>)=>React.createElement('section',null,description,children);
+ const defaults={avvOpportunityId:'',opportunityId:''};
+ const fakeDetail={id,code:'OPP-84',title:'Exact opportunity',linkedPartyId:null,linkedProjectId:null};
+ function mount(params:URLSearchParams,options:{language?:'FR'|'EN';denied?:boolean;old?:boolean;documents?:boolean;tenant?:string}={}){
+  const exports={} as {CommerceOpportunityDrawer:React.ComponentType<{orgId:string;opportunityId:string;canOpenAvv:boolean;onClose:()=>void}>};
+  const dependencies:Record<string,unknown>={
+   'next/link':{default:({children,href}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children)},
+   'next/navigation':{useSearchParams:()=>params},
+   '@tanstack/react-query':{useQuery:()=>options.denied?{isError:true,error:Error('OPPORTUNITY_DETAIL_OUT_OF_SCOPE'),data:fakeDetail}:
+    {isSuccess:true,isFetchedAfterMount:!options.old,data:fakeDetail}},
+   '@/components/golden/GoldenPage':{},'@/components/p6/P6Primitives':{P6Drawer:panel,P6EmptyState:panel,P6PropertyGrid:()=>null},
+   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>options.language??'EN'},
+   '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:'fixture-tenant',slug:options.tenant??org},allowedModules:options.documents===false?['commerce']:['commerce','documents']})},
+   '@/lib/business/commerceContinuity':continuity,'@/lib/p6-ui/formatters':formatters,'./commerceOpportunityDrawerCopy':{getCommerceOpportunityDrawerCopy},
+  };
+  new Function('require','exports',source)((name:string)=>dependencies[name]??fallback(name),exports);
+  return renderToStaticMarkup(React.createElement(exports.CommerceOpportunityDrawer,{orgId:org,opportunityId:id,canOpenAvv:true,onClose:()=>{}}));
+ }
+ const pulse=new URLSearchParams({opportunityId:id,sourcePulseIntent:'forecast'});
+ const launch=mount(pulse).match(/href="([^"]+)"[^>]*>Open presales dossier<\/a>/)?.[1]?.replaceAll('&amp;','&');
+ assert.ok(launch);
+ const reload=new URL(launch,'https://example.invalid');
+ assert.equal(reload.pathname,`/${org}/commerce/workflow`);
+ assert.deepEqual(readWorkspaceQuery(reload.searchParams,defaults),{avvOpportunityId:id,opportunityId:id});
+ assert.equal(reload.searchParams.get('sourcePulseIntent'),'forecast');
+ const back=new URLSearchParams(mergeWorkspaceQuery(reload.searchParams,defaults,{avvOpportunityId:''}));
+ assert.deepEqual(readWorkspaceQuery(back,defaults),{avvOpportunityId:'',opportunityId:id});
+ const restored=mount(back);
+ assert.match(restored,new RegExp(`assistant_intent=forecast[^\"]+assistant_commerce_opportunity=${id}`));
+ assert.match(mount(back,{language:'FR'}),/Revenir aux sources Pulse/);
+ assert.doesNotMatch(mount(pulse,{documents:false}),/sourcePulseIntent=|Back to Pulse sources/);
+ for(const denied of [{denied:true},{old:true},{tenant:'foreign'}])assert.doesNotMatch(mount(pulse,denied),/Open presales dossier|Back to Pulse sources/);
+ assert.doesNotMatch(mount(new URLSearchParams(`${pulse}&sourcePulseIntent=pipeline`)),/sourcePulseIntent=|Back to Pulse sources/);
+ assert.doesNotMatch(mount(new URLSearchParams({opportunityId:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',sourcePulseIntent:'forecast'})),/sourcePulseIntent=|Back to Pulse sources/);
+ const forecast=new URLSearchParams({opportunityId:id,forecastOrigin:'1',forecastSearch:'Atlas & NEXA',forecastIssue:'missingDate',forecastMonth:'2026-11'});
+ assert.doesNotMatch(mount(forecast,{tenant:'foreign'}),/Return to forecasts/);
+ const forecastLaunch=mount(forecast).match(/href="([^"]+)"[^>]*>Open presales dossier<\/a>/)?.[1]?.replaceAll('&amp;','&');
+ assert.ok(forecastLaunch);
+ const reopened=new URL(forecastLaunch,'https://example.invalid');
+ assert.equal(reopened.searchParams.get('avvOpportunityId'),id);
+ const forecastBack=commerceOpportunityReturn(org,new URLSearchParams(mergeWorkspaceQuery(reopened.searchParams,defaults,{avvOpportunityId:''})));
+ assert.deepEqual(forecastBack,{source:'forecast',href:`/${org}/commerce/previsions?forecastSearch=Atlas+%26+NEXA&forecastIssue=missingDate&forecastMonth=2026-11`});
 });

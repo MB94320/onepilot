@@ -32,7 +32,7 @@ function mount(language:'FR'|'EN',options:{tenant?:string;switching?:boolean;pla
   '@tanstack/react-query':{useQuery:(settings:{enabled?:boolean})=>{
    enabled=settings.enabled;
    return denied?{isError:true,error:new Error('OPPORTUNITY_DETAIL_OUT_OF_SCOPE')}:
-    {data,isSuccess:true,isFetching:fetching,isPlaceholderData:placeholder};
+    {data,isSuccess:true,isFetchedAfterMount:true,isFetching:fetching,isPlaceholderData:placeholder};
   }},
   '@/components/golden/GoldenPage':{},
   '@/components/p6/P6Primitives':{
