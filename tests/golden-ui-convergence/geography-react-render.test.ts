@@ -81,7 +81,7 @@ test('partial monetary reconciliation keeps missing amounts unavailable and expo
  assert.doesNotMatch(html,/>0,00[^<]*€</);
 });
 
-function loadActiveWorldChoropleth() {
+function loadActiveWorldChoropleth(geoCountry='FRA', regionalFetching=false) {
  const source=readFileSync('src/components/p6/P6WorldChoropleth.tsx','utf8');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
  const exports:Record<string,unknown>={};
@@ -112,7 +112,7 @@ function loadActiveWorldChoropleth() {
  const button=(input:React.PropsWithChildren<React.ButtonHTMLAttributes<HTMLButtonElement>&{variant?:string;disabledReason?:string}>)=>{const {children,...props}=input;delete props.variant;delete props.disabledReason;return createElement('button',props,children);};
  const regionManifest=JSON.parse(readFileSync('public/p6-geography/admin1/manifest.json','utf8'));
  const dependencies:Record<string,unknown>={
-  '@tanstack/react-query':{useQuery:()=>({data:undefined,isFetching:false,isPending:false,isError:false})},
+  '@tanstack/react-query':{useQuery:()=>({data:undefined,isFetching:regionalFetching,isPending:regionalFetching,isError:false})},
   'react-simple-maps':maps,
   'world-atlas/countries-110m.json':nativeRequire('world-atlas/countries-110m.json'),
   '@/components/golden/GoldenPage':{goldenDatasetSelectClassName:'dataset-select'},
@@ -125,7 +125,7 @@ function loadActiveWorldChoropleth() {
   '@/lib/p6-ui/quantitativeScale':{p6QuantitativeScale},
   '@/lib/p6-ui/chartStyle':{p6ChartSeries},
   '@/lib/p6-ui/regionViewport':{p6RegionViewport},
-  './useWorkspaceQuery':{useWorkspaceQuery:()=>[{geoContinent:'Europe',geoCountry:'FRA',geoRegion:''},()=>{}]},
+  './useWorkspaceQuery':{useWorkspaceQuery:()=>[{geoContinent:'',geoCountry,geoRegion:''},()=>{}]},
   './p6SelectorLanguage':{useP6SelectorLanguage:()=>'FR'},
   '@/lib/p6-ui/search':{normalizeSearch},
   '@/lib/p6-ui/geographyCopy':{getP6GeographyCopy},
@@ -167,4 +167,15 @@ test('the real P6WorldChoropleth renders regional paths, intensities, zero, abse
  assert.match(markup,/data-zoom="12.5"/);
  assert.match(markup,/data-p6-overseas-regions/);
  assert.match(markup,/data-reconciled="true"/);
+});
+
+test('the React map retains the country total without claiming regional coverage before boundaries are available',()=>{
+ const measures:P6GeographicMeasure[]=[{country:'USA',region:'California',count:2,value:2}];
+ for(const regionalFetching of [true,false]){
+  const Choropleth=loadActiveWorldChoropleth('USA',regionalFetching);
+  const markup=renderToStaticMarkup(createElement(Choropleth,{title:'Opportunités',description:'Fixture rendue',measures,metricLabel:'Opportunités',metricFormat:{unit:'count'},canExport:false}));
+  assert.match(markup,/data-p6-map-national-total/);
+  assert.match(markup,regionalFetching?/Chargement des régions/:/Découpage régional indisponible/);
+  assert.doesNotMatch(markup,/data-p6-geography-reconciliation|data-region-code/);
+ }
 });
