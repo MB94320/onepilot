@@ -36,6 +36,8 @@ import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
 import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref,readProjectPlanningMilestone,projectMilestoneDeliverables,projectMilestoneDeliverableHref,readProjectDeliverableSelection,resolveProjectDeliverable,projectDeliverableQualityHref} from '@/lib/projects/projectDetailNavigation';
+import {ProjectMilestoneCreateForm} from './ProjectMilestoneCreateForm';
+import {timelineStatus} from './ProjectTimelineBoard';
 import {ProjectTimelineMilestoneDrawer} from './ProjectTimelineMilestoneDrawer';
 import {ProjectTaskDependencyRead} from './ProjectTaskDependencyRead';
 import {projectDependencyFromKey, projectTaskDependencies, projectTaskDependencySelection, readProjectDependencyFrom} from './projectTaskDependencyScope';
@@ -986,6 +988,8 @@ export default function ProjectDetailPage({
   const [requestedRequirementId,setRequestedRequirementId]=useState('');
   const [mutationError, setMutationError] = useState("");
   const [skillsEditing, setSkillsEditing] = useState(false);
+  const [milestoneCreating,setMilestoneCreating]=useState<string|null>(null);
+  const [createdMilestoneOutsideScope,setCreatedMilestoneOutsideScope]=useState<AnyRow|null>(null);
   const [deliverableCreating,setDeliverableCreating] = useState<{taskId?:string;milestoneId?:string}|null>(null);
   const [entityEditing, setEntityEditing] = useState<{ table: ProjectEditableTable; row: AnyRow } | null>(null);
   const {skillChapter,skillSubchapter,skillResource,skillLevel,skillImportance}=context;
@@ -1149,14 +1153,28 @@ export default function ProjectDetailPage({
         : item),
     }));
   };
-  const acceptVerifiedMilestone=(stored:Record<string,unknown>)=>{
+  const acceptVerifiedMilestone=(stored:Record<string,unknown>,allowInsert=false)=>{
     const recordId=projectPlanningTaskId(stored.id);
     if(!recordId||!deliveryEditorCanSave||stored.organization_id!==data.organization.id||stored.project_id!==id||stored.archived_at!==null)return;
-    queryClient.setQueryData<Awaited<ReturnType<typeof loadProject>>>(['project-detail',orgId,id],current=>current&&({
-      ...current,milestones:current.milestones.map((item:AnyRow)=>item.id===recordId
-        ? {...stored,owner_name:employeeName(typeof stored.owner_employee_id==='string'?current.employeeMap.get(stored.owner_employee_id):undefined,typeof stored.owner_name==='string'?stored.owner_name:undefined)}
-        : item),
-    }));
+    queryClient.setQueryData<Awaited<ReturnType<typeof loadProject>>>(['project-detail',orgId,id],current=>{
+      if(!current||current.organization.id!==data.organization.id)return current;
+      const milestone={...stored,owner_name:employeeName(typeof stored.owner_employee_id==='string'?current.employeeMap.get(stored.owner_employee_id):undefined,stored.owner_name)};
+      return {...current,milestones:current.milestones.some((item:AnyRow)=>item.id===recordId)
+        ?current.milestones.map((item:AnyRow)=>item.id===recordId?milestone:item)
+        :allowInsert?[...current.milestones,milestone]:current.milestones,
+      };
+    });
+  };
+  const canReadMilestoneCreation=active?.id===data.organization.id&&!tenantLoading&&!tenantSwitching&&!tenantError&&
+    (active?.id===orgId||active?.slug===orgId)&&allowedModules.includes('projects');
+  const canCreateMilestone=canReadMilestoneCreation&&canManage&&!project.archived_at&&
+    !['cancelled','closed','archived'].includes(String(project.status??'').toLowerCase());
+  const acceptCreatedMilestone=(stored:Record<string,unknown>)=>{
+    if(!canReadMilestoneCreation||!milestoneCreating||window.location.pathname!==milestoneCreating||readProjectDetailContext(new URLSearchParams(window.location.search),initialTab).view!=='planning')return;
+    acceptVerifiedMilestone(stored,true);
+    if(matchesScope(stored)){setCreatedMilestoneOutsideScope(null);replaceContext({view:'planning',...projectTaskDependencySelection(''),planningMilestone:String(stored.id),projectDeliverable:''});}
+    else setCreatedMilestoneOutsideScope(stored);
+    void query.refetch();
   };
   const qualityDeliverableHref=projectDeliverable&&canReadPlanningDeliverables?projectDeliverableQualityHref(orgId,projectDeliverable,searchParams,tab==='cockpit'||tab==='planning'||tab==='architecture'?tab:'quality'):null;
   const scopedRisks = data.risks.filter(matchesScope);
@@ -1414,7 +1432,7 @@ export default function ProjectDetailPage({
     }
     void query.refetch();
   }
-  const hasOpenForm = skillsEditing || qualityRecordRequested || projectDeliverableRequested || planningTaskRequested || planningMilestoneRequested || Boolean(canManage && (
+  const hasOpenForm = Boolean(milestoneCreating&&tab==='planning') || skillsEditing || qualityRecordRequested || projectDeliverableRequested || planningTaskRequested || planningMilestoneRequested || Boolean(canManage && (
     entityEditing || satisfactionEditing || taskEditing || deliverableCreating
   ));
   return (
@@ -1462,7 +1480,7 @@ export default function ProjectDetailPage({
            )}
         />,
         form: hasOpenForm && <>
-          {planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&<P6Drawer title={planningTask?String(planningTask.name):(english?'Task details':'Détail de la tâche')} subtitle={planningTask?String(planningTask.code??planningTask.wbs_code??''):undefined} onClose={closePlanningTask} size="large"
+          {planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&!milestoneCreating&&<P6Drawer title={planningTask?String(planningTask.name):(english?'Task details':'Détail de la tâche')} subtitle={planningTask?String(planningTask.code??planningTask.wbs_code??''):undefined} onClose={closePlanningTask} size="large"
             actions={planningTask&&canManage&&<>{canEditTask&&<P6Button onClick={()=>setTaskEditing(planningTask)}>{english?'Edit task':'Modifier la tâche'}</P6Button>}{canCreatePlanningDeliverable&&!planningTask.archived_at&&<P6Button onClick={()=>setDeliverableCreating({taskId:String(planningTask.id)})}>{english?'Create linked deliverable':'Créer un livrable lié'}</P6Button>}</>}>
             {planningTask?<div className="space-y-3"><P6PropertyGrid columns={2} items={[
               {label:english?'Start':'Début',value:formatP6Date(planningTask.start_date,{locale:english?'en':'fr'})},
@@ -1483,7 +1501,7 @@ export default function ProjectDetailPage({
               title={english?'Task unavailable':'Tâche indisponible'} description={english?'The requested task is unavailable in the current project scope.':'La tâche demandée est indisponible dans le périmètre actuel du projet.'}
               action={<P6Button onClick={closePlanningTask}>{taskView==='architecture'?(english?'Back to WBS':'Revenir à la WBS'):(english?'Back to planning':'Revenir au planning')}</P6Button>}/>}
           </P6Drawer>}
-          {planningMilestoneRequested&&!entityEditing&&!deliverableCreating&&!projectDeliverableRequested&&(planningMilestone?<ProjectTimelineMilestoneDrawer row={planningMilestone} onClose={closePlanningMilestone}
+          {planningMilestoneRequested&&!entityEditing&&!deliverableCreating&&!projectDeliverableRequested&&!milestoneCreating&&(planningMilestone?<ProjectTimelineMilestoneDrawer row={planningMilestone} onClose={closePlanningMilestone}
             onEdit={deliveryEditorCanSave?()=>setEntityEditing({table:'project_milestones',row:planningMilestone}):undefined} backLabel={english?'Back to planning':'Revenir au planning'}>
             {canCreatePlanningDeliverable&&!planningMilestone.archived_at&&<P6Button onClick={()=>setDeliverableCreating({milestoneId:String(planningMilestone.id)})}>{english?'Create linked deliverable':'Créer un livrable lié'}</P6Button>}
             {canReadPlanningDeliverables&&<P6SectionCard title={english?'Linked deliverables':'Livrables liés'}>
@@ -1495,7 +1513,7 @@ export default function ProjectDetailPage({
           </ProjectTimelineMilestoneDrawer>:<P6Drawer title={english?'Milestone details':'Détail du jalon'} onClose={closePlanningMilestone}>
             <P6EmptyState title={english?'Milestone unavailable':'Jalon indisponible'} description={english?'The requested milestone is unavailable in the current project scope.':'Le jalon demandé est indisponible dans le périmètre actuel du projet.'} action={<P6Button onClick={closePlanningMilestone}>{english?'Back to planning':'Revenir au planning'}</P6Button>}/>
           </P6Drawer>)}
-          {projectDeliverableRequested&&!entityEditing&&!deliverableCreating&&(projectDeliverable
+          {projectDeliverableRequested&&!entityEditing&&!deliverableCreating&&!milestoneCreating&&(projectDeliverable
             ?<ProjectDeliverableReadDrawer row={projectDeliverable} onClose={closeProjectDeliverable} qualityHref={qualityDeliverableHref}
               onEdit={deliveryEditorCanSave?()=>openProjectDeliverableEditor(projectDeliverable):undefined}/>
             :<P6Drawer title={english?'Deliverable details':'Fiche livrable'} onClose={closeProjectDeliverable}>
@@ -1533,6 +1551,9 @@ export default function ProjectDetailPage({
               onSaved={() => void query.refetch()}
             />
           )}
+          {tab==='planning'&&milestoneCreating&&<ProjectMilestoneCreateForm key={id} organizationId={data.organization.id} projectId={id}
+            project={project} owners={[...data.employeeMap.values()].map((person:AnyRow)=>({id:String(person.id),name:employeeName(person)}))}
+            canRead={Boolean(canReadMilestoneCreation)} canSave={canCreateMilestone} onClose={()=>setMilestoneCreating(null)} onSaved={acceptCreatedMilestone}/>}
           {(tab==='quality'||canCreatePlanningDeliverable)&&canManage&&deliverableCreating&&<ProjectDeliverableCreateForm orgId={data.organization.id} projectId={id} initialTaskId={deliverableCreating.taskId} initialMilestoneId={deliverableCreating.milestoneId} canSave={canManage} tasks={planningChoices(data.tasks)} milestones={planningChoices(data.milestones)} people={[...data.employeeMap.values()].map((person:AnyRow)=>({id:String(person.id),name:employeeName(person)}))} onClose={()=>setDeliverableCreating(null)} onSaved={createdDeliverable}/>}
         </>,
         kpis: <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -1916,6 +1937,29 @@ export default function ProjectDetailPage({
           {key:'reference',label:'Référence',value:row=>row.code,filter:{kind:'text'}},{key:'title',label:'Intitulé',value:row=>row.title,filter:{kind:'text'}},{key:'criticality',label:'Criticité',value:row=>row.criticality,render:row=><P6SemanticBadge label={row.criticality} tone="danger"/>},{key:'owner',label:'Responsable',value:row=>row.owner,filter:{kind:'text'}},{key:'due',label:'Échéance',value:row=>row.due,filter:{kind:'date'},render:row=>formatDate(row.due)},{key:'status',label:'État',value:row=>row.status,render:row=><P6SemanticBadge label={row.status} tone="warning"/>},{key:'origin',label:'Origine',value:row=>row.origin,secondary:true},{key:'source',label:'Référence source',value:row=>row.source,secondary:true},{key:'linkedActions',label:'Actions liées',value:row=>row.linkedActions,secondary:true},{key:'proof',label:'Preuve',value:row=>row.proof,secondary:true},{key:'comment',label:'Commentaire',value:row=>row.comment,secondary:true},{key:'closed',label:'Date de levée',value:row=>row.closed,filter:{kind:'date'},render:row=>formatDate(row.closed),secondary:true},
         ]} actions={row=><P6Button onClick={()=>{if(row.type==='requirement'){setRequestedRequirementId(row.id);setTab('quality');}else{const action=data.actions.find((item:AnyRow)=>item.id===row.id);if(action)setEntityEditing({table:'project_actions',row:action});}}}>Ouvrir</P6Button>}/>}
         {tab === "planning" && <>
+          <P6SectionCard title={english?'Project milestones':'Jalons du projet'} right={canCreateMilestone&&<P6Button variant="primary"
+            onClick={()=>{setCreatedMilestoneOutsideScope(null);setMilestoneCreating(window.location.pathname);}}><Plus size={16} aria-hidden/>{english?'Create a milestone':'Créer un jalon'}</P6Button>}>
+            {createdMilestoneOutsideScope&&<div className="mb-3 flex flex-wrap items-center gap-3" role="status">
+              <p>{english?'The saved milestone is outside the current filters.':'Le jalon enregistré est hors des filtres courants.'}</p>
+              <P6Button onClick={()=>{
+                const exact=data.milestones.filter((row:AnyRow)=>row.id===createdMilestoneOutsideScope.id&&row.organization_id===data.organization.id&&row.project_id===id&&row.archived_at===null);
+                if(!canReadMilestoneCreation||exact.length!==1){setCreatedMilestoneOutsideScope(null);return;}
+                replaceContext({view:'planning',...projectTaskDependencySelection(''),projectDeliverable:'',planningMilestone:String(exact[0].id),q:'',scopeStatus:'',scopeFrom:'',scopeTo:''});
+                setCreatedMilestoneOutsideScope(null);
+              }}>{english?'Clear filters and open this milestone':'Retirer les filtres et ouvrir ce jalon'}</P6Button>
+            </div>}
+            <P6DataTable<AnyRow&{id:string}> label={english?'Project milestones':'Jalons du projet'} contextKey="project-360-milestones"
+              rows={scopedMilestones.filter((row:AnyRow)=>row.organization_id===data.organization.id&&row.project_id===id&&row.archived_at===null)}
+              canExport={canExport} canCopy={canExport} onSelect={openPlanningMilestone}
+              emptyTitle={english?'No milestone in the current scope':'Aucun jalon dans le périmètre courant'}
+              columns={[
+               {key:'code',label:english?'Milestone no.':'N° jalon',value:row=>row.code,filter:{kind:'text'}},
+               {key:'name',label:english?'Milestone':'Jalon',value:row=>row.name,filter:{kind:'text'}},
+               {key:'planned',label:english?'Planned date':'Date planifiée',value:row=>row.planned_date,render:row=>formatP6Date(row.planned_date,{locale:english?'en':'fr'}),filter:{kind:'date'}},
+               {key:'forecast',label:english?'Forecast date':'Date prévisionnelle',value:row=>row.forecast_date,render:row=>formatP6Date(row.forecast_date,{locale:english?'en':'fr'}),filter:{kind:'date'}},
+               {key:'status',label:english?'Status':'Statut',value:row=>timelineStatus(row.status,english),render:row=><HrStatusBadge status={String(row.status??'')} label={timelineStatus(row.status,english)}/>,filter:{kind:'status'}},
+              ]} actions={row=><P6Button onClick={()=>openPlanningMilestone(row)}>{english?'Open milestone':'Ouvrir le jalon'}</P6Button>}/>
+          </P6SectionCard>
           <ProjectExecutionDeliveryMetrics orgId={orgId} organizationId={data.organization.id} deliverables={scopedDeliverables} asOf={new Date().toISOString().slice(0,10)} />
           <ProjectGanttBoard
             tasks={scopedTasks}

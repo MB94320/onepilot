@@ -80,7 +80,7 @@ test('Project 360 opens a scoped Gantt task in READ and restores planning on clo
  assert.match(detail,/onViewTask=\{openPlanningTask\}\s+onEditTask=\{canEditTask \? setTaskEditing : undefined\}/);
  assert.match(detail,/actions=\{planningTask&&canManage&&<>\{canEditTask&&<P6Button/);
  assert.match(detail,/canEditTask=canManage&&data\.dependenciesAvailable/);
- assert.match(detail,/planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&<P6Drawer/);
+ assert.match(detail,/planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&!milestoneCreating&&<P6Drawer/);
  assert.match(detail,/canEditTask && taskEditing && \(\s*<ProjectTaskEditDrawer/);
  assert.match(detail,/onClose=\{\(\) => setTaskEditing\(null\)\}/);
  assert.match(detail,/Task unavailable/);
@@ -134,7 +134,7 @@ test('Project Planning opens the selected milestone, restores it after F5 and re
  assert.deepEqual(readProjectPlanningMilestone(params),{requested:true,id:null});
  const page=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
  assert.match(page,/scopedMilestones\.find\(\(row:AnyRow\)=>projectPlanningTaskId\(row\.id\)===milestoneSelection\.id\)/);
- assert.match(page,/planningMilestoneRequested&&!entityEditing&&!deliverableCreating&&!projectDeliverableRequested&&\(planningMilestone\?<ProjectTimelineMilestoneDrawer/);
+ assert.match(page,/planningMilestoneRequested&&!entityEditing&&!deliverableCreating&&!projectDeliverableRequested&&!milestoneCreating&&\(planningMilestone\?<ProjectTimelineMilestoneDrawer/);
  assert.match(page,/onEdit=\{deliveryEditorCanSave\?\(\)=>setEntityEditing\(\{table:'project_milestones',row:planningMilestone\}\):undefined\}/);
  assert.match(page,/onView=\{row=>row\.sourceTable==='project_milestones'\?openPlanningMilestone\(row\):openProjectDeliverable\(row,'cockpit'\)\}/);
  assert.match(page,/if\(!onView\|\|onView\(row\)===false\)setSelected\(row\)/);

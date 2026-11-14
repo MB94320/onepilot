@@ -37,6 +37,32 @@ export function parsePlanningRecord(value:unknown){
  if(table==='project_deliverables'&&(typeof patch.acceptance_criteria!=='string'||!patch.acceptance_criteria.trim()))throw Error('ACCEPTANCE_CRITERIA_REQUIRED');
  return {table,recordId:String(body.recordId),patch};
 }
+export type PlanningMilestoneDraft={
+ name:string;description:string;planned_date:string;forecast_date:string;owner_employee_id:string;critical:boolean;
+};
+type MilestoneProject={start_date?:unknown;end_date?:unknown};
+
+export function planningMilestoneDraftIssue(draft:PlanningMilestoneDraft,project:MilestoneProject,owners:readonly {id:string}[],canSave:boolean){
+ if(!canSave)return 'PLANNING_CREATE_DENIED';
+ if(!draft.name.trim()||draft.name.trim().length>300)return 'PLANNING_NAME_REQUIRED';
+ if(!isPlanningDate(draft.planned_date)||draft.forecast_date&&!isPlanningDate(draft.forecast_date))return 'INVALID_PLANNING_DATE';
+ if(planningDateOutsideProject(draft.planned_date,project))return 'PLANNING_DATE_OUTSIDE_PROJECT';
+ if(draft.owner_employee_id&&owners.filter(owner=>owner.id===draft.owner_employee_id).length!==1)return 'PLANNING_OWNER_SCOPE_MISMATCH';
+}
+
+export function planningMilestoneCreation(recordId:string,code:string,draft:PlanningMilestoneDraft){
+ return parsePlanningRecord({table:'project_milestones',recordId,patch:{
+  ...draft,code,name:draft.name.trim(),description:draft.description.trim()||null,
+  owner_employee_id:draft.owner_employee_id||null,forecast_date:draft.forecast_date||null,milestone_type:'delivery',
+ }});
+}
+
+export function planningMilestoneReceipt(organizationId:string,projectId:string,attempt:ReturnType<typeof planningMilestoneCreation>,row:Record<string,unknown>|null){
+ return row&&attempt.table==='project_milestones'&&row.id===attempt.recordId&&row.organization_id===organizationId&&
+  row.project_id===projectId&&row.archived_at===null&&row.status==='planned'&&
+  Object.entries(attempt.patch).every(([key,value])=>row[key]===value)?row:null;
+}
+
 export type PlanningDeliverableChoice={id:string;name:string;due_date?:string|null;planned_date?:string|null;forecast_date?:string|null;assignee_employee_id?:string|null};
 export type PlanningDeliverableDraft=ReturnType<typeof planningDeliverableDraft>;
 type PlanningDeliverableReferenceLists={tasks:readonly PlanningDeliverableChoice[];milestones:readonly PlanningDeliverableChoice[];people:readonly PlanningDeliverableChoice[]};
@@ -113,7 +139,7 @@ export async function createPlanningRecord(orgId:string,projectId:string,body:Re
  }
  const result:unknown=await response.json().catch(()=>null);
  const data=result&&typeof result==='object'?result as Record<string,unknown>:{};
- if(!response.ok)throw new PlanningRecordError(typeof data.error==='string'?data.error:'PLANNING_CREATE_UNCONFIRMED',response.status===0||response.status>=500);
+ if(!response.ok)throw new PlanningRecordError(typeof data.error==='string'?data.error:'PLANNING_CREATE_UNCONFIRMED',response.status===0||response.status===408||response.status>=500);
  if(data.ok!==true||data.recordId!==body.recordId)throw new PlanningRecordError('PLANNING_CREATE_UNCONFIRMED',true);
  return {recordId:body.recordId};
 }

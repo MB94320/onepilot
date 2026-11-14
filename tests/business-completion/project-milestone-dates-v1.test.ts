@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import ts from 'typescript';
 import * as contract from '../../src/lib/projects/projectMutationContract.ts';
-import {planningDateOutsideProject} from '../../src/lib/projects/planningRecord.ts';
+import {planningDateOutsideProject,parsePlanningRecord,planningMilestoneDraftIssue,planningMilestoneCreation,planningMilestoneReceipt,createPlanningRecord,PlanningRecordError,type PlanningMilestoneDraft} from '../../src/lib/projects/planningRecord.ts';
 import {isNewerPlanningVersion,planningMutationMatches,mutateProjectRecord,UnconfirmedPlanningMutation} from '../../src/lib/projects/projectMutations.ts';
 import {sameOriginBusinessRequest} from '../../src/lib/business/requestSecurity.ts';
 
@@ -140,6 +140,101 @@ test('a milestone edit requires its exact fresh Project row after a valid or unc
  }finally{globalThis.fetch=originalFetch;}
 });
 
+test('Project 360 milestone creation bounds the draft and confirms only the exact stored row',async()=>{
+ const draft:PlanningMilestoneDraft={name:' Release gate ',description:'Launch readiness',owner_employee_id:'',planned_date:'2026-11-14',forecast_date:'2026-11-26',critical:true};
+ assert.equal(planningMilestoneDraftIssue(draft,window,[],true),undefined);
+ assert.equal(planningMilestoneDraftIssue(draft,window,[],false),'PLANNING_CREATE_DENIED');
+ assert.equal(planningMilestoneDraftIssue({...draft,planned_date:'2026-11-21'},window,[],true),'PLANNING_DATE_OUTSIDE_PROJECT');
+ assert.equal(planningMilestoneDraftIssue({...draft,forecast_date:'2026-11-31'},window,[],true),'INVALID_PLANNING_DATE');
+ assert.equal(planningMilestoneDraftIssue({...draft,owner_employee_id:tenant},window,[{id:tenant},{id:tenant}],true),'PLANNING_OWNER_SCOPE_MISMATCH');
+ const command=planningMilestoneCreation(record,'J-2026-0012',draft);
+ assert.deepEqual(command.patch,{...draft,name:'Release gate',owner_employee_id:null,milestone_type:'delivery',code:'J-2026-0012'});
+ const stored={...command.patch,id:record,organization_id:tenant,project_id:project,status:'planned',archived_at:null};
+ assert.equal(planningMilestoneReceipt(tenant,project,command,stored),stored);
+ for(const row of [null,{...stored,id:tenant},{...stored,organization_id:project},{...stored,project_id:tenant},
+  {...stored,archived_at:'2026-11-14'},{...stored,planned_date:'2026-11-17'},{...stored,critical:false}]){
+  assert.equal(planningMilestoneReceipt(tenant,project,command,row),null);
+ }
+ const calls:{url:string;body:unknown}[]=[];
+ let shouldTimeout=true;
+ const request:typeof fetch=async(url,options)=>{
+  calls.push({url:String(url),body:JSON.parse(String(options?.body))});
+  if(shouldTimeout){shouldTimeout=false;throw Error('response lost');}
+  return Response.json({ok:true,recordId:record});
+ };
+ await assert.rejects(createPlanningRecord(tenant,project,command,request),error=>error instanceof PlanningRecordError&&error.uncertain);
+ assert.deepEqual(await createPlanningRecord(tenant,project,command,request),{recordId:record});
+ assert.deepEqual(calls[1],calls[0]);
+ await assert.rejects(createPlanningRecord(tenant,project,command,async()=>new Response(null,{status:408})),error=>error instanceof PlanningRecordError&&error.uncertain);
+});
+
+test('the active planning POST reserves one stored identity and rejects Project violations before writing',async()=>{
+ const draft:PlanningMilestoneDraft={name:'Release gate',description:'',owner_employee_id:'',planned_date:'2026-11-14',forecast_date:'',critical:false};
+ const command=planningMilestoneCreation(record,'J-2026-0012',draft);
+ const stored={...command.patch,id:record,organization_id:tenant,project_id:project,status:'planned',archived_at:null};
+ const writes:unknown[]=[];
+ let live:Record<string,unknown>|null=null;
+ class AuthorizationError extends Error{code='GRANT_DENIED';status=403;}
+ const deps:Record<string,unknown>={
+  'next/server':{NextResponse:Response},
+  '@/lib/projects/planningRecord':{parsePlanningRecord,planningDateOutsideProject},
+  '@/lib/business/requestSecurity':{sameOriginBusinessRequest},
+  '@/lib/server/authorization/requireOrganizationAccess':{OrganizationAuthorizationError:AuthorizationError},
+  '@/lib/server/authorization/projectEditAccess':{requireProjectEditAccess:async(org:string,id:string)=>{
+   if(org!=='asteria'||id!==project)throw new AuthorizationError();return {organizationId:tenant};
+  }},
+  '@/lib/supabase/server':{createClient:async()=>({from(table:string){
+   const scope:Record<string,unknown>={};
+   const query={
+    select(){return query;},eq(field:string,value:unknown){scope[field]=value;return query;},
+    async maybeSingle(){
+     assert.equal(scope.organization_id,tenant);
+     if(table==='project_projects'){assert.equal(scope.id,project);return {data:{...window,id:project},error:null};}
+     assert.equal(table,'project_milestones');assert.equal(scope.project_id,project);assert.equal(scope.id,record);
+     return {data:live,error:null};
+    },
+    insert(payload:Record<string,unknown>){writes.push(payload);live=stored;return query;},
+    async single(){return {data:{id:record},error:null};},
+   };
+   return query;
+  }})},
+ };
+ const output:Record<string,unknown>={};
+ new Function('require','exports',compiled)((key:string)=>deps[key]??{},output);
+ const handler=output.POST as typeof import('../../src/app/api/organizations/[orgId]/projects/[id]/mutations/route.ts').POST;
+ const run=(body:unknown,orgId='asteria')=>handler(new Request('http://localhost/api/organizations/'+orgId+'/projects/'+project+'/mutations',{
+  method:'POST',headers:{Origin:'http://localhost','Content-Type':'application/json'},body:JSON.stringify(body),
+ }),{params:Promise.resolve({orgId,id:project})});
+ assert.equal((await run(command,'outside')).status,403);
+ assert.equal((await run({...command,patch:{...command.patch,planned_date:'2026-11-21'}})).status,400);
+ assert.equal(writes.length,0);
+ assert.equal((await run(command)).status,200);
+ assert.deepEqual(writes,[{...command.patch,id:record,organization_id:tenant,project_id:project,status:'planned'}]);
+ assert.equal((await run(command)).status,200);
+ assert.equal((await run({...command,patch:{...command.patch,name:'Changed'}})).status,409);
+ assert.equal(writes.length,1);
+});
+
+test('the active Planning route mounts scoped milestone creation, opens its readback and preserves the current filters by default',()=>{
+ const detail=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
+ const form=readFileSync('src/components/projects/ProjectMilestoneCreateForm.tsx','utf8');
+ assert.match(detail,/canCreateMilestone=canReadMilestoneCreation&&canManage&&!project.archived_at/);
+ assert.match(detail,/canReadMilestoneCreation=active\?\.id===data.organization.id/);
+ assert.match(detail,/tab==='planning'&&milestoneCreating&&<ProjectMilestoneCreateForm/);
+ assert.match(detail,/contextKey="project-360-milestones"/);
+ assert.match(detail,/acceptVerifiedMilestone\(stored,true\)/);
+ assert.match(detail,/if\(matchesScope\(stored\)\)[^\n]+planningMilestone:String\(stored.id\)/);
+ assert.match(detail,/Clear filters and open this milestone/);
+ assert.match(form,/inFlight.current=true;setSaving\(true\)/);
+ assert.match(form,/rpc\('next_project_code'/);
+ assert.match(form,/attempt\?\.record\?\?planningMilestoneCreation\(id,reference.current,draft\)/);
+ assert.match(form,/disabled=\{saving\|\|Boolean\(attempt\)\}/);
+ assert.match(form,/\.eq\('id',record\.recordId\)\.eq\('organization_id',organizationId\)\.eq\('project_id',projectId\)\.is\('archived_at',null\)/);
+ assert.match(form,/if\(!row\|\|!readAuthority\.current\)return false/);
+ assert.match(form,/Verify the saved milestone/);
+ assert.match(form,/Vérifier le jalon enregistré/);
+});
+
 test('Project 360 mounts the same governed date contract in the milestone edit form',()=>{
  const detail=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
  const form=readFileSync('src/components/projects/ProjectEntityForm.tsx','utf8');
@@ -158,5 +253,5 @@ test('Project 360 mounts the same governed date contract in the milestone edit f
  assert.match(form,/if\(table==='project_milestones'\)onVerifiedMilestone\?\.\(stored\)/);
  assert.match(detail,/onVerifiedMilestone=\{entityEditing\.table==='project_milestones'\?acceptVerifiedMilestone:undefined\}/);
  assert.match(detail,/stored.organization_id!==data.organization.id\|\|stored.project_id!==id\|\|stored.archived_at!==null/);
- assert.match(detail,/milestones:current.milestones.map\(\(item:AnyRow\)=>item.id===recordId/);
+ assert.match(detail,/current\.milestones\.map\(\(item:AnyRow\)=>item\.id===recordId\?milestone:item\)/);
 });
