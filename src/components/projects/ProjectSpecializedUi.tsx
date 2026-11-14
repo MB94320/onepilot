@@ -495,10 +495,10 @@ export function PerformancePilotage({
                     {percent(project.tace)}
                   </td>
                   <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {number(project.deliverable_count)}
+                    {formatP6Number(p6MeasuredNumber(project.deliverable_count))}
                   </td>
                   <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {number(project.late_deliverables)}
+                    {formatP6Number(p6MeasuredNumber(project.late_deliverables))}
                   </td>
                   <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
                     {percent(project.otd)}

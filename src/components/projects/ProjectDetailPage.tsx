@@ -288,7 +288,9 @@ async function loadProject(orgId: string, projectId: string) {
       .then(data=>({data,error:null})).catch(()=>({data:null,error:null})),
     table("project_milestones").eq("project_id", projectId),
     table("project_actions").eq("project_id", projectId),
-    table("project_deliverables").eq("project_id", projectId),
+    readProjectPlanningCollection((from,to)=>supabase.from('project_deliverables').select('*',{count:'exact'})
+      .eq('organization_id',organization.id).eq('project_id',projectId).order('id').range(from,to))
+      .then(data=>({data,error:null})).catch(()=>({data:null,error:null})),
     table("project_risks").eq("project_id", projectId),
     table("project_nonconformities").eq("project_id", projectId),
     table("project_task_assignments").eq("project_id", projectId),
@@ -389,10 +391,11 @@ async function loadProject(orgId: string, projectId: string) {
       ...row,
       owner_name: employeeName(employeeMap.get(row.owner_employee_id),row.owner_name),
     })),
-    deliverables: (deliverables.data || []).map((row: AnyRow) => ({
+    deliverablesAvailable:deliverables.data!==null,
+    deliverables: (deliverables.data || []).map((row):AnyRow => ({
       ...row,
       owner_name:
-        row.owner_name || employeeName(employeeMap.get(row.owner_employee_id)),
+        row.owner_name || employeeName(employeeMap.get(row.owner_employee_id??'')),
     })),
     risks: (risks.data || []).map((row: AnyRow) => ({
       ...row,
@@ -1114,7 +1117,8 @@ export default function ProjectDetailPage({
   const selectedDeliverable=projectDeliverableRequested?resolveProjectDeliverable<AnyRow>(data.organization.id,id,deliverableSelection.id,deliveryRegister):null;
   const projectDeliverable=selectedDeliverable&&(!fromPlanning||
     (planningTask&&selectedDeliverable.task_id===planningTask.id)||(planningMilestone&&selectedDeliverable.milestone_id===planningMilestone.id))?selectedDeliverable:null;
-  const canCreatePlanningDeliverable=canManage&&(tab==='planning'||tab==='architecture');
+  const canCreatePlanningDeliverable=canManage&&data.deliverablesAvailable&&(tab==='planning'||tab==='architecture');
+  const deliveryReadUnavailable=english?'The project deliverable register could not be verified. Refresh to try again.':'Le registre des livrables du projet n’a pas pu être vérifié. Actualisez pour réessayer.';
   const planningChoices=(rows:AnyRow[])=>rows.flatMap(row=>{
     const choiceId=projectPlanningTaskId(row.id);
     if(!choiceId||row.organization_id!==data.organization.id||row.project_id!==id||row.archived_at)return [];
@@ -1248,12 +1252,13 @@ export default function ProjectDetailPage({
         risk.inherent_score || Number(risk.probability) * Number(risk.impact),
       ) >= 8 && !risk.archived_at && !['closed','accepted'].includes(risk.status),
   ).length;
-  const lateDeliverables = data.deliverables.filter(
+  const activeDeliverables=data.deliverables.filter((row:AnyRow)=>!row.archived_at);
+  const lateDeliverables = data.deliverablesAvailable ? activeDeliverables.filter(
     (row: AnyRow) =>
       !["accepted", "cancelled"].includes(row.status) &&
       (row.replanned_date || row.planned_date) <
         new Date().toISOString().slice(0, 10),
-  ).length;
+  ).length : null;
   const financialSeries = scopedFinancials.map((row: AnyRow) => {
     const costs = financePeriodActualCost({ actual_cost: row.actual_cost ?? row.ac });
     const production = measuredNumber(row.production_amount);
@@ -1493,7 +1498,7 @@ export default function ProjectDetailPage({
               onOpenTask={taskId=>replaceContext(projectTaskDependencySelection(taskId,planningTask.id))}
               onReturnTask={taskId=>replaceContext(projectTaskDependencySelection(taskId))}/>}
             {canReadPlanningDeliverables&&<P6SectionCard title={english?'Linked deliverables':'Livrables liés'}>
-              {planningDeliverables.length?<ul className="flex flex-wrap gap-2">{planningDeliverables.map(deliverable=>{
+              {!data.deliverablesAvailable?<p role="status" className="text-sm">{deliveryReadUnavailable}</p>:planningDeliverables.length?<ul className="flex flex-wrap gap-2">{planningDeliverables.map(deliverable=>{
                 const href=projectPlanningDeliverableHref(orgId,deliverable,searchParams,taskView);
                 return href&&<li key={String(deliverable.id)}><Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{[deliverable.code,deliverable.name].filter(Boolean).join(' · ')||(english?'Open deliverable':'Ouvrir le livrable')}</Link></li>;
               })}</ul>:<p className="text-sm">{english?'No accessible deliverable is linked to this task.':'Aucun livrable accessible n’est lié à cette tâche.'}</p>}
@@ -1505,7 +1510,7 @@ export default function ProjectDetailPage({
             onEdit={deliveryEditorCanSave?()=>setEntityEditing({table:'project_milestones',row:planningMilestone}):undefined} backLabel={english?'Back to planning':'Revenir au planning'}>
             {canCreatePlanningDeliverable&&!planningMilestone.archived_at&&<P6Button onClick={()=>setDeliverableCreating({milestoneId:String(planningMilestone.id)})}>{english?'Create linked deliverable':'Créer un livrable lié'}</P6Button>}
             {canReadPlanningDeliverables&&<P6SectionCard title={english?'Linked deliverables':'Livrables liés'}>
-              {milestoneDeliverables.length?<ul className="flex flex-wrap gap-2">{milestoneDeliverables.map(deliverable=>{
+              {!data.deliverablesAvailable?<p role="status" className="text-sm">{deliveryReadUnavailable}</p>:milestoneDeliverables.length?<ul className="flex flex-wrap gap-2">{milestoneDeliverables.map(deliverable=>{
                 const href=projectMilestoneDeliverableHref(orgId,deliverable,searchParams);
                 return href&&<li key={String(deliverable.id)}><Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{[deliverable.code,deliverable.name].filter(Boolean).join(' · ')||(english?'Open deliverable':'Ouvrir le livrable')}</Link></li>;
               })}</ul>:<p className="text-sm">{english?'No accessible deliverable is linked to this milestone.':'Aucun livrable accessible n’est lié à ce jalon.'}</p>}
@@ -1517,7 +1522,7 @@ export default function ProjectDetailPage({
             ?<ProjectDeliverableReadDrawer row={projectDeliverable} onClose={closeProjectDeliverable} qualityHref={qualityDeliverableHref}
               onEdit={deliveryEditorCanSave?()=>openProjectDeliverableEditor(projectDeliverable):undefined}/>
             :<P6Drawer title={english?'Deliverable details':'Fiche livrable'} onClose={closeProjectDeliverable}>
-              {query.isFetching?<p role="status">{english?'Reading the deliverable…':'Lecture du livrable…'}</p>:<P6EmptyState title={english?'Deliverable unavailable':'Livrable indisponible'} description={english?'The deliverable may have left the current filters or its planning link may have changed. Return to the register to review the current scope.':'Le livrable peut être sorti des filtres courants ou son lien de planning peut avoir changé. Revenez au registre pour consulter le périmètre actuel.'}
+              {query.isFetching?<p role="status">{english?'Reading the deliverable…':'Lecture du livrable…'}</p>:<P6EmptyState title={english?'Deliverable unavailable':'Livrable indisponible'} description={!data.deliverablesAvailable?deliveryReadUnavailable:english?'The deliverable may have left the current filters or its planning link may have changed. Return to the register to review the current scope.':'Le livrable peut être sorti des filtres courants ou son lien de planning peut avoir changé. Revenez au registre pour consulter le périmètre actuel.'}
                 action={<P6Button onClick={closeProjectDeliverable}>{fromPlanning?(english?'Back to the planning record':'Retour à l’objet du planning'):(english?'Back to deliverables':'Retour aux livrables')}</P6Button>}/>}
             </P6Drawer>)}
           {qualityViewing&&<CanonicalQualityRecordForm key={`view-${context.qualityTable}-${String(qualityViewing.id)}`} initialMode="view" table={context.qualityTable as QualityRecordTable} row={qualityViewing} orgId={orgId} projectId={id} selectedActionId={context.qualityAction} onSelectedActionIdChange={setQualityAction} onClose={closeQualityRecord} onSaved={()=>void query.refetch()}/>}
@@ -1554,9 +1559,12 @@ export default function ProjectDetailPage({
           {tab==='planning'&&milestoneCreating&&<ProjectMilestoneCreateForm key={id} organizationId={data.organization.id} projectId={id}
             project={project} owners={[...data.employeeMap.values()].map((person:AnyRow)=>({id:String(person.id),name:employeeName(person)}))}
             canRead={Boolean(canReadMilestoneCreation)} canSave={canCreateMilestone} onClose={()=>setMilestoneCreating(null)} onSaved={acceptCreatedMilestone}/>}
-          {(tab==='quality'||canCreatePlanningDeliverable)&&canManage&&deliverableCreating&&<ProjectDeliverableCreateForm orgId={data.organization.id} projectId={id} initialTaskId={deliverableCreating.taskId} initialMilestoneId={deliverableCreating.milestoneId} canSave={canManage} tasks={planningChoices(data.tasks)} milestones={planningChoices(data.milestones)} people={[...data.employeeMap.values()].map((person:AnyRow)=>({id:String(person.id),name:employeeName(person)}))} onClose={()=>setDeliverableCreating(null)} onSaved={createdDeliverable}/>}
+          {(tab==='quality'||canCreatePlanningDeliverable)&&canManage&&deliverableCreating&&data.deliverablesAvailable&&<ProjectDeliverableCreateForm orgId={data.organization.id} projectId={id} initialTaskId={deliverableCreating.taskId} initialMilestoneId={deliverableCreating.milestoneId} canSave={canManage} tasks={planningChoices(data.tasks)} milestones={planningChoices(data.milestones)} people={[...data.employeeMap.values()].map((person:AnyRow)=>({id:String(person.id),name:employeeName(person)}))} onClose={()=>setDeliverableCreating(null)} onSaved={createdDeliverable}/>}
         </>,
-        kpis: <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        kpis: tab==='planning'
+          ? <ProjectExecutionDeliveryMetrics orgId={orgId} organizationId={data.organization.id} projectId={id} deliverables={scopedDeliverables}
+              complete={data.deliverablesAvailable} onRetry={()=>void query.refetch()} asOf={new Date().toISOString().slice(0,10)} />
+          : <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <P6KpiCard
             icon={Target}
             label="Avancement physique"
@@ -1581,8 +1589,8 @@ export default function ProjectDetailPage({
           <P6KpiCard
             icon={AlertTriangle}
             label="Points critiques"
-            value={data.requirementIndicators?criticalRisks+lateDeliverables+data.requirementIndicators.criticalOpen+data.actions.filter(actionBlocksCloseout).length:'Non disponible'}
-            description={`${criticalRisks} risque(s) critique(s), ${lateDeliverables} livrable(s) en retard ; ${data.requirementIndicators?.criticalOpen??'non disponible'} exigence(s) critique(s) ouverte(s). Actions critiques incluses, sans lever les réserves.`}
+            value={data.requirementIndicators&&lateDeliverables!==null?criticalRisks+lateDeliverables+data.requirementIndicators.criticalOpen+data.actions.filter(actionBlocksCloseout).length:'Non disponible'}
+            description={`${criticalRisks} risque(s) critique(s), ${lateDeliverables??'non disponible'} livrable(s) en retard ; ${data.requirementIndicators?.criticalOpen??'non disponible'} exigence(s) critique(s) ouverte(s). Actions critiques incluses, sans lever les réserves.`}
             accent="rose"
           />
         </section>,
@@ -1598,7 +1606,9 @@ export default function ProjectDetailPage({
             subtitle={
               tab === "team"
                 ? "Recherchez une compétence puis affinez le radar et les écarts par ressource, chapitre, niveau et importance."
-                : "Affinez les objets du projet affichés dans l’onglet actif ; les cartes, tableaux et graphiques suivent ce même périmètre."
+                : !data.deliverablesAvailable
+                    ? (english?'The filter count excludes deliverables because their register could not be verified.':'Le compteur du périmètre exclut les livrables car leur registre n’a pas pu être vérifié.')
+                    : "Affinez les objets du projet affichés dans l’onglet actif ; les cartes, tableaux et graphiques suivent ce même périmètre."
             }
             resultCount={visibleObjectCount}
             totalCount={totalObjectCount}
@@ -1662,6 +1672,8 @@ export default function ProjectDetailPage({
         ),
         selector: <P6WorkflowSelector label="Section du workflow" description={`${project.code} · Projet 360`} items={tabs.map(item=>({...item,label:item.key==="cockpit"?"Vue d’ensemble":item.label,group:item.key==="cockpit"?"Vue d’ensemble":["architecture","planning"].includes(item.key)?"Exécution":["team","quality","finance"].includes(item.key)?"Performance":"Référentiel"}))} value={tab} onChange={setTab} />,
       }}>
+        {!data.deliverablesAvailable&&tab!=='planning'&&<P6CoverageNotice title={english?'Deliverables unavailable':'Livrables indisponibles'} tone="warning"
+          action={<P6Button onClick={()=>void query.refetch()}>{english?'Retry':'Réessayer'}</P6Button>}>{deliveryReadUnavailable}</P6CoverageNotice>}
         <P6SectionCard
           icon={BriefcaseBusiness}
           title="Identité et gouvernance"
@@ -1923,6 +1935,7 @@ export default function ProjectDetailPage({
                 name: project.name,
                 archived_at: project.archived_at,
                 critical_risks: criticalRisks,
+                deliverable_count: data.deliverablesAvailable?activeDeliverables.length:null,
                 late_deliverables: lateDeliverables,
                 satisfaction_score: data.satisfaction.at(-1)?.overall_score,
               },
@@ -1960,7 +1973,6 @@ export default function ProjectDetailPage({
                {key:'status',label:english?'Status':'Statut',value:row=>timelineStatus(row.status,english),render:row=><HrStatusBadge status={String(row.status??'')} label={timelineStatus(row.status,english)}/>,filter:{kind:'status'}},
               ]} actions={row=><P6Button onClick={()=>openPlanningMilestone(row)}>{english?'Open milestone':'Ouvrir le jalon'}</P6Button>}/>
           </P6SectionCard>
-          <ProjectExecutionDeliveryMetrics orgId={orgId} organizationId={data.organization.id} deliverables={scopedDeliverables} asOf={new Date().toISOString().slice(0,10)} />
           <ProjectGanttBoard
             tasks={scopedTasks}
             authorizedTasks={data.tasks}
@@ -2170,7 +2182,7 @@ export default function ProjectDetailPage({
               onExposureChange={clearRiskCell}
               description="Probabilité × impact, exposition brute et plans de réduction par projet."
             />
-            <ProjectTable
+            {data.deliverablesAvailable&&<ProjectTable
               title="Livrables et critères d’acceptation"
               onView={openProjectDeliverable}
               right={canManage?<P6Button onClick={()=>setDeliverableCreating({})}>Créer un livrable</P6Button>:undefined}
@@ -2223,7 +2235,7 @@ export default function ProjectDetailPage({
                 {label:'Date décision client',value:row=>formatDate(row.accepted_date)},
                 {label:'Preuve du livrable',value:row=>row.evidence_url||'Non renseignée'},
               ]}
-            />
+            />}
             <section id="project-risk-register" tabIndex={-1} className="scroll-mt-4" aria-label={english?'Project risk register':'Registre des risques du projet'}>
             {riskCell&&<div className="mb-3 flex flex-wrap items-center gap-3">
               <p role="status" className="text-sm">{english?'Matrix filter':'Filtre de la matrice'} · {riskCell.exposure==='residual'?(english?'Residual':'Résiduel'):(english?'Gross':'Brut')} · {riskCell.probability} × {riskCell.impact} · {riskRegisterRows.length}</p>

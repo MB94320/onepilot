@@ -6,6 +6,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import * as report from '../../src/lib/projects/deliveryMetricSeries.ts';
+import {readProjectPlanningCollection} from '../../src/lib/projects/projectCriticalPath.ts';
 import * as formatters from '../../src/lib/p6-ui/formatters.ts';
 import type {DeliveryProjectSource} from '../../src/lib/projects/deliveryBaseline.ts';
 
@@ -19,15 +20,21 @@ const component=readFileSync('src/components/projects/ProjectExecutionDeliveryMe
 const references=readFileSync('src/components/projects/DeliveryMetricReferences.tsx','utf8');
 type Sources={isFetching?:boolean;isSuccess?:boolean;isError?:boolean;data?:{sources:DeliveryProjectSource[]}};
 
-function render(locale:string,sources:Sources,rows:Record<string,unknown>[]=[row]){
+function render(locale:string,sources:Sources,rows:Record<string,unknown>[]=[row],complete=true,resolved?:{enabled:boolean;rows:readonly Record<string,unknown>[]}[]){
  const compilerOptions={module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022};
  const block=({children,title,description}:React.PropsWithChildren<{title?:string;description?:string}>)=>React.createElement('section',null,title,description,children);
  const dependencies:Record<string,unknown>={
-  '@/components/p6/P6Primitives':{P6CoverageNotice:block,P6EmptyState:block,P6KpiGroup:block,P6SectionCard:block,
+  '@/components/p6/P6Primitives':{P6Button:({children}:React.PropsWithChildren)=>React.createElement('button',null,children),
+   P6CoverageNotice:({children,title,action}:React.PropsWithChildren<{title:string;action?:React.ReactNode}>)=>React.createElement('section',null,title,children,action),
+   P6EmptyState:block,P6KpiGroup:block,P6SectionCard:block,
    P6KpiCard:({label,value,description}:{label:string;value:string;description:string})=>React.createElement('article',{'data-metric':label},React.createElement('strong',null,value),description)},
   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>locale},
   '@/lib/p6-ui/formatters':formatters,'@/lib/projects/deliveryMetricSeries':report,
-  './useDeliveryMetricSources':{useDeliveryMetricSources:()=>sources},
+  './useDeliveryMetricSources':{useDeliveryMetricSources:(org:string,rows:readonly Record<string,unknown>[],enabled:boolean)=>{
+   assert.equal(org,'asteria');
+   resolved?.push({enabled,rows});
+   return sources;
+  }},
  };
  const require=createRequire(import.meta.url);
  function loadComponent(source:string){
@@ -38,14 +45,14 @@ function render(locale:string,sources:Sources,rows:Record<string,unknown>[]=[row
  }
  dependencies['./DeliveryMetricReferences']=loadComponent(references);
  const {ProjectExecutionDeliveryMetrics}=loadComponent(component);
- return renderToStaticMarkup(React.createElement(ProjectExecutionDeliveryMetrics as React.ComponentType<Record<string,unknown>>,{orgId:'asteria',organizationId:'tenant',deliverables:rows,asOf}));
+ return renderToStaticMarkup(React.createElement(ProjectExecutionDeliveryMetrics as React.ComponentType<Record<string,unknown>>,{orgId:'asteria',organizationId:'tenant',projectId:'project',deliverables:rows,complete,onRetry:()=>{},asOf}));
 }
 
 test('canonical baseline and recorded observations produce a measured zero and a working-day delay in Planning',()=>{
  const html=render('EN',{isSuccess:true,data:{sources:[baseline]}});
  assert.match(html,/Delivery performance/);
  assert.equal((html.match(/data-metric=/g)??[]).length,4);
- assert.match(html,/data-metric="Recorded deliveries"><strong>1<\/strong>/);
+ assert.match(html,/data-metric="Deliverables in scope"><strong>1<\/strong>/);
  assert.match(html,/data-metric="On-time delivery · OTD"><strong>0\.0 %/);
  assert.match(html,/data-metric="First-pass quality · OQD"><strong>0\.0 %/);
  assert.match(html,/data-metric="Depth of delay · DoD"><strong>1 day/);
@@ -71,6 +78,39 @@ test('unavailable baselines do not erase recorded first-pass quality or fabricat
  assert.doesNotMatch(render('EN',{isSuccess:true,data:{sources:[baseline]}},[{...row,organization_id:'other'}]),/data-metric=/);
 });
 
+test('the fourth KPI includes planned, authorized deliverables without inventing actual deliveries',()=>{
+ const planned={...row,id:'pending',code:'LIV-02',actual_delivery_date:null,first_time_right:null};
+ const archived={...row,id:'archived',code:'LIV-03',archived_at:'2026-10-01'};
+ const html=render('FR',{isSuccess:true,data:{sources:[]}},[planned,archived]);
+ assert.match(html,/data-metric="Livrables du périmètre"><strong>1<\/strong>/);
+ assert.match(html,/Livraisons enregistrées : 0/);
+ assert.match(html,/data-metric="Qualité au premier passage · OQD"><strong>Non mesuré/);
+ assert.match(html,/<strong>LIV-02<\/strong>/);
+ assert.doesNotMatch(html,/LIV-03/);
+});
+
+test('an incomplete register or wrong project never requests baselines or renders a subset as KPI',()=>{
+ const calls:{enabled:boolean;rows:readonly Record<string,unknown>[]}[]=[];
+ const partial=render('EN',{isSuccess:true,data:{sources:[baseline]}},[row],false,calls);
+ assert.match(partial,/The deliverable register could not be read in full/);
+ assert.match(partial,/<button>Retry<\/button>/);
+ assert.doesNotMatch(partial,/data-metric=|baseline-v1|No active deliverables/);
+ assert.doesNotMatch(render('EN',{},[{...row,project_id:'other'}],true,calls),/data-metric=/);
+ assert.deepEqual(calls,[{enabled:false,rows:[]},{enabled:false,rows:[]}]);
+});
+
+test('canonical deliverable paging validates a complete second page and rejects a lost second page',async()=>{
+ const rows=Array.from({length:501},(_,i)=>({...row,id:'delivery-'+i,code:'LIV-'+i}));
+ const ranges:[number,number][]=[];
+ const all=await readProjectPlanningCollection(async(from,to)=>{
+  ranges.push([from,to]);
+  return {data:rows.slice(from,to+1),count:rows.length,error:null};
+ });
+ assert.deepEqual(ranges,[[0,499],[500,500]]);
+ assert.equal(all.at(-1)?.code,'LIV-500');
+ await assert.rejects(readProjectPlanningCollection(async(from,to)=>({data:from?[]:rows.slice(from,to+1),count:rows.length,error:null})),/incomplète/);
+});
+
 test('Project 360 uses delivery measurements and provenance in Planning, and retains its Finance definitions',()=>{
  const project=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
  const source=ts.createSourceFile('ProjectDetailPage.tsx',project,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
@@ -82,11 +122,16 @@ test('Project 360 uses delivery measurements and provenance in Planning, and ret
  visit(source);
  assert.equal(mounts.length,1);
  const [mount]=mounts;
- assert.ok(ts.isJsxFragment(mount.parent));
- const guard=mount.parent.parent;
- assert.ok(ts.isBinaryExpression(guard)&&guard.operatorToken.kind===ts.SyntaxKind.AmpersandAmpersandToken);
- assert.match(guard.left.getText(source),/^tab\s*===\s*[\"']planning[\"']$/);
- assert.match(mount.getText(source),/organizationId=\{data\.organization\.id\} deliverables=\{scopedDeliverables\}/);
+ const condition=mount.parent;
+ assert.ok(ts.isConditionalExpression(condition));
+ assert.equal(condition.whenTrue,mount);
+ assert.match(condition.condition.getText(source),/^tab\s*===\s*[\"']planning[\"']$/);
+ assert.ok(ts.isPropertyAssignment(condition.parent));
+ assert.equal(condition.parent.name.getText(source),'kpis');
+ assert.match(mount.getText(source),/organizationId=\{data\.organization\.id\} projectId=\{id\} deliverables=\{scopedDeliverables\}/);
+ assert.match(mount.getText(source),/complete=\{data\.deliverablesAvailable\}/);
+ assert.match(project,/readProjectPlanningCollection\(\(from,to\)=>supabase\.from\('project_deliverables'\)\.select\('\*',\{count:'exact'\}\)\s+\.eq\('organization_id',organization\.id\)\.eq\('project_id',projectId\)\.order\('id'\)\.range\(from,to\)\)\s+\.then\(data=>\(\{data,error:null\}\)\)\.catch\(\(\)=>\(\{data:null,error:null\}\)\)/);
+ assert.match(project,/deliverablesAvailable:deliverables\.data!==null/);
  assert.doesNotMatch(project,/label="OTD \/ OQD \/ DoD"/);
  assert.match(project,/title="Définitions des indicateurs"/);
 });
