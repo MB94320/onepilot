@@ -36,8 +36,8 @@ test('UPDATE checks referenced rows against tenant, project and archive state be
 
 test('the shared editor exposes governed links and explicitly distinguishes historical quality state',()=>{
  const source=readFileSync('src/components/projects/ProjectEntityForm.tsx','utf8');
- assert.match(source,/title="Liens WBS et jalon"/);
- assert.match(source,/label=\{key==='task_id'\?'Tâche WBS source':'Jalon lié'\}/);
+ assert.match(source,/title=\{deliveryEnglish\?\.links\?\?"Liens WBS et jalon"\}/);
+ assert.match(source,/label=\{key==='task_id'\?\(deliveryEnglish\?\.task\?\?'Tâche WBS source'\):\(deliveryEnglish\?\.milestone\?\?'Jalon lié'\)\}/);
  assert.match(source,/planningLinks\.isPending\|\|Boolean\(planningLinks\.error\)/);
  assert.match(source,/Ancien statut qualité \(historique\)/);
  assert.match(source,/distincte des contrôles internes courants/);
