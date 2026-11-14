@@ -1,4 +1,5 @@
 import {financeReceivable, financeReceivableAlertMatches, summarizeFinancePeriods, type FinancePeriod} from '../business/financePeriods.ts';
+import {financeBillingCollectionsRecordHref} from '../finance/billingCollectionsNavigation.ts';
 import {dateDay} from '../business/calendar.ts';
 import {financeCollectionCurrencyCode, financeCollectionCurrencyCoverage} from '../finance/collectionCurrencyCoverage.ts';
 import {readPilotageProjectScope} from './projectScope.ts';
@@ -11,7 +12,8 @@ export type ExecutiveProject = {
   currency: string | null;
   project_manager_name: string | null;
 };
-export type ExecutivePeriod = FinancePeriod & {project_id: string; period_start: string};
+export type ExecutivePeriod = FinancePeriod & {id?: unknown; project_id: string; period_start: string};
+export type ExecutiveReceivableSource = {periodId: string; periodStart: string};
 export type ExecutiveScope = {projectId: string | null; year: string | null; valid: boolean};
 export type ExecutiveFinanceCoverage = 'complete' | 'empty' | 'partial' | 'unavailable' | 'denied';
 export type ExecutiveRead<Row> = {state: 'complete'; rows: Row[]} | {state: 'unavailable' | 'denied'; rows?: never};
@@ -41,6 +43,22 @@ export function executiveCollectionsHref(orgId: string, scope: Pick<ExecutiveSco
   const financeHref = executiveScopeHref(orgId, scope, 'finance');
   return financeHref.replace(/\/finance(?=\?|$)/, '/finance/recouvrement')
     + (financeHref.includes('?') ? '&' : '?') + 'finance_alert=' + alert;
+}
+
+/** Drill down only when one canonical period fully explains the executive receivable signal. */
+export function executiveReceivableSourceHref(
+  orgId: string,
+  projectId: string,
+  source: ExecutiveReceivableSource | null,
+) {
+  return source
+    ? financeBillingCollectionsRecordHref(orgId, projectId, source.periodId, source.periodStart)
+    : null;
+}
+
+function singleReceivableSource(rows: readonly {period: ExecutivePeriod}[]): ExecutiveReceivableSource | null {
+  if (rows.length !== 1 || typeof rows[0].period.id !== 'string') return null;
+  return {periodId: rows[0].period.id, periodStart: rows[0].period.period_start};
 }
 
 /** Open the valuation register that owns production, cost and margin for the selected executive scope. */
@@ -108,13 +126,13 @@ export function executiveDashboard(
     const projectCurrency = comparable.get(project.id) ?? null;
     const comparableCurrency = projectCurrency !== null;
     const totals = summarizeFinancePeriods(comparableCurrency ? rows : [], today);
-    const receivables = comparableCurrency ? rows.map(financeReceivable) : [];
-    const overdueRows = receivables.filter(row => financeReceivableAlertMatches(row, 'overdue', today));
-    const undatedRows = receivables.filter(row => financeReceivableAlertMatches(row, 'undated', today));
+    const receivables = comparableCurrency ? rows.map(period => ({period, receivable: financeReceivable(period)})) : [];
+    const overdueRows = receivables.filter(row => financeReceivableAlertMatches(row.receivable, 'overdue', today));
+    const undatedRows = receivables.filter(row => financeReceivableAlertMatches(row.receivable, 'undated', today));
     const marginState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
       : !comparableCurrency || totals.margin === null ? 'partial' : 'complete';
     const receivableState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
-      : !comparableCurrency || receivables.some(row => row.outstanding === null) ? 'partial' : 'complete';
+      : !comparableCurrency || receivables.some(row => row.receivable.outstanding === null) ? 'partial' : 'complete';
     return {
       ...project, currency: projectCurrency, periodCount: rows.length,
       production: totals.totals.production, cost: totals.totals.costs, margin: totals.margin, marginState, receivableState,
@@ -122,7 +140,9 @@ export function executiveDashboard(
       undated: receivableState === 'complete' ? totals.totals.undated : null,
       overdueCount: receivableState === 'complete' ? overdueRows.length : null,
       undatedCount: receivableState === 'complete' ? undatedRows.length : null,
-      earliestDueDate: receivableState === 'complete' ? overdueRows.flatMap(row => row.dueDate ? [row.dueDate] : []).sort()[0] ?? null : null,
+      overdueSource: receivableState === 'complete' ? singleReceivableSource(overdueRows) : null,
+      undatedSource: receivableState === 'complete' ? singleReceivableSource(undatedRows) : null,
+      earliestDueDate: receivableState === 'complete' ? overdueRows.flatMap(row => row.receivable.dueDate ? [row.receivable.dueDate] : []).sort()[0] ?? null : null,
     };
   });
   return {

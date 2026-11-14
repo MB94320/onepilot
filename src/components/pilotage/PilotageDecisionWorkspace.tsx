@@ -9,7 +9,7 @@ import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import type {GoldenColumn} from '@/components/golden/GoldenTable';
 import type {P6ExportPolicy} from '@/lib/p6-ui/exportAuthorization';
 import {formatP6Currency, formatP6Date, formatP6Number} from '@/lib/p6-ui/formatters';
-import {executiveCollectionsHref, executiveFinancialDecisions, executiveMarginSourceHref, executiveProjectStatus, executiveScopeHref,
+import {executiveCollectionsHref, executiveFinancialDecisions, executiveMarginSourceHref, executiveProjectStatus, executiveReceivableSourceHref, executiveScopeHref,
   type executiveDashboard, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {executiveObjectiveHref,executiveObjectiveSourceHref,type ExecutiveObjectiveReading} from '@/lib/pilotage/executiveSignals';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
@@ -56,9 +56,11 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
       measure:(row:FinanceRow) => money(row.margin,row.currency), href:(id:string) => executiveMarginSourceHref(orgId, projectScope(id)), link:copy.marginSource},
     {key:'overdue', title:copy.overdue, impact:copy.overdueImpact, recommendation:copy.overdueAction, rows:decisions.overdue,
       measure:(row:FinanceRow) => [money(row.overdue,row.currency), row.earliestDueDate && date(row.earliestDueDate)].filter(Boolean).join(' · '),
-      href:(id:string) => executiveCollectionsHref(orgId, projectScope(id), 'overdue'), link:copy.collections},
+      href:(id:string,row:FinanceRow) => executiveReceivableSourceHref(orgId,id,row.overdueSource)
+        ?? executiveCollectionsHref(orgId, projectScope(id), 'overdue'), link:copy.collections},
     {key:'undated', title:copy.undated, impact:copy.undatedImpact, recommendation:copy.undatedAction, rows:decisions.undated,
-      measure:(row:FinanceRow) => money(row.undated,row.currency), href:(id:string) => executiveCollectionsHref(orgId, projectScope(id), 'undated'), link:copy.collections},
+      measure:(row:FinanceRow) => money(row.undated,row.currency), href:(id:string,row:FinanceRow) => executiveReceivableSourceHref(orgId,id,row.undatedSource)
+        ?? executiveCollectionsHref(orgId, projectScope(id), 'undated'), link:copy.collections},
   ];
   const financeMeasurement = (value: number | null, state: FinanceRow['marginState'], currency:string|null) =>
     value !== null ? money(value,currency) : state === 'empty' ? copy.noPeriod : state === 'partial' ? copy.partial : copy.noFinance;
@@ -96,7 +98,7 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
           impact={group.impact} source={copy.financeSource} recommendation={group.recommendation}
           observed={<ul className="max-h-52 space-y-2 overflow-y-auto">{group.rows.map(row => <li key={row.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>{projectName(row)} · {group.measure(row)}</span>
-            <Link href={group.href(row.id)} aria-label={group.link + ' · ' + projectName(row)}
+            <Link href={group.href(row.id,row)} aria-label={group.link + ' · ' + projectName(row)}
               className={goldenSecondaryButtonClassName}>{group.link}</Link>
           </li>)}</ul>}/>)}
         {objectiveAttention.length>0&&<P6BusinessAlert title={copy.objectiveAttention+' · '+number(objectiveAttention.length)} tone="warning"
