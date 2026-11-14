@@ -87,7 +87,7 @@ export function qualityDocumentGaps(row: QualityDocument): string[] {
 }
 
 export const documentCatalogueScopeDefaults={ged_q:"",ged_module:"",ged_phase:"",ged_format:""};
-export const documentCatalogueWorkspaceDefaults={ged_view:"pilotage",ged_layout:"cards",ged_document:"",ged_version:"",ged_origin:"",ged_pulse_q:"",...documentCatalogueScopeDefaults};
+export const documentCatalogueWorkspaceDefaults={ged_view:"pilotage",ged_layout:"cards",ged_document:"",ged_version:"",ged_compare_version:"",ged_origin:"",ged_pulse_q:"",...documentCatalogueScopeDefaults};
 
 export function normalizedDocumentSearchQuery(query:string) {
  const normalized=query.trim();

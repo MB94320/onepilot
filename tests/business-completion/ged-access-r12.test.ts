@@ -21,7 +21,7 @@ test('the active GED catalogue explains inaccessible fiches and clears only navi
  assert.match(source,/const selectionRows=financeContext\?financeDocumentContextRows\(rows\):rows/);
  assert.match(source,/documentCatalogueSelectionState\(requestedDocumentId,selectionRows,catalogueReady\)/);
  assert.match(source,/selectionState==='unavailable'&&<P6CoverageNotice/);
- assert.match(source,/setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:""\}\)/);
+ assert.match(source,/setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:"",ged_compare_version:""\}\)/);
  for(const label of [
   'Fiche inaccessible','Retour au catalogue accessible',
   'Record inaccessible','Return to the accessible catalogue',

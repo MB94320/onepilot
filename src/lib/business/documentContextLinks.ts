@@ -1,4 +1,4 @@
-import {normalizedDocumentSearchQuery} from './documentReferences.ts';
+import {normalizedDocumentSearchQuery,type DocumentVersionRead} from './documentReferences.ts';
 
 /**
  * Open the canonical document catalogue for Project references.
@@ -62,10 +62,17 @@ export function documentCatalogueSelectionState(
 }
 
 /** Never let repeated URL values choose an arbitrary document version after refresh. */
-export function readDocumentCatalogueVersion(search:Pick<URLSearchParams,'getAll'>){
- const values=search.getAll('ged_version');
+export function readDocumentCatalogueVersion(search:Pick<URLSearchParams,'getAll'>,key:'ged_version'|'ged_compare_version'='ged_version'){
+ const values=search.getAll(key);
  if(values.length>1)return {id:null,ambiguous:true} as const;
  const id=values[0]?.trim()??'';
  if(id&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))return {id:null,ambiguous:false,invalid:true} as const;
- return {id:id||null,ambiguous:false} as const;
+ return {id:id.toLowerCase()||null,ambiguous:false} as const;
+}
+
+export function documentVersionComparison(versions:readonly DocumentVersionRead[],selectedId:string|null,comparisonId:string|null) {
+ if(!selectedId||!comparisonId||selectedId===comparisonId)return null;
+ const selected=versions.filter(version=>version.id===selectedId);
+ const comparison=versions.filter(version=>version.id===comparisonId);
+ return selected.length===1&&comparison.length===1?{selected:selected[0],comparison:comparison[0]}:null;
 }

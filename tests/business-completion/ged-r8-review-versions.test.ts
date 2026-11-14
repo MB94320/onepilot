@@ -10,7 +10,7 @@ test("review reopens the authorized catalogue record before requesting versions"
   assert.match(tools, /const document=baseRows\.find\(item=>item\.id===row\.id\)/);
   assert.match(tools, /if\(!document\)\{setReviewOpenError\(reviewCopy\.missingRecord\);return;\}/);
   assert.match(tools, /setSelected\(document\)/);
-  assert.match(tools, /setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:""\}\)/);
+  assert.match(tools, /setWorkspace\(\{ged_document:row\?String\(row\.id\):"",ged_version:"",ged_compare_version:""\}\)/);
   assert.match(tools, /<P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\}/);
   assert.match(tools, /config\.agents \? <P6EmptyState[\s\S]*?P6DocumentVersionHistory/);
 });

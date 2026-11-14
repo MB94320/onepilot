@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
-import {documentPulseCatalogueReturnHref,documentPulseReviewHref,documentPulseSearchHref,documentReviewFromPulseHref,readDocumentPulseReturn} from '../../src/lib/business/documentContextLinks.ts';
+import {documentPulseCatalogueReturnHref,documentPulseReviewHref,documentPulseSearchHref,documentReviewFromPulseHref,readDocumentPulseReturn,readDocumentCatalogueVersion,documentVersionComparison} from '../../src/lib/business/documentContextLinks.ts';
 import {documentCataloguePath,documentCatalogueWorkspaceDefaults} from '../../src/lib/business/documentReferences.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
@@ -65,7 +65,7 @@ test('GED fiche exposes contextual return, version history and inaccessible-sour
  const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
  assert.match(page,/const selectionRows=financeContext\?financeDocumentContextRows\(rows\):rows/);
  assert.match(page,/catalogueReady\?selectionRows\.find\(row=>row\.id===requestedDocumentId\)\?\?null/);
- assert.match(page,/P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\} selectedVersionId=\{requestedVersion\.id\} onSelectVersion=\{ged_version=>setWorkspace\(\{ged_version\}\)\}/);
+ assert.match(page,/P6DocumentVersionHistory orgId=\{orgId\} documentId=\{String\(selected\.id\)\} selectedVersionId=\{requestedVersion\.id\} onSelectVersion=\{ged_version=>setWorkspace\(\{ged_version,ged_compare_version:""\}\)\}/);
  assert.match(page,/const backToList=isReview\?reviewCopy\.back:detailCopy\.backToResults/);
  assert.match(page,/onClick=\{\(\)=>setSelected\(null\)\}>\{backToList\}/);
  assert.match(page,/readDocumentPulseReturn\(orgId,searchParams,isReview\)/);
@@ -102,4 +102,27 @@ test('only a fiche opened from a confirmed Pulse search offers a Pulse return',(
  assert.equal(documentPulseCatalogueReturnHref('nexa-conseil',origin.get('ged_origin')??'',false,query),documentPulseSearchHref('nexa-conseil',query));
  assert.equal(documentPulseCatalogueReturnHref('nexa-conseil','',false,query),null);
  assert.equal(documentPulseCatalogueReturnHref('nexa-conseil','pulse-search',true,query),null);
+});
+
+test('GED comparison survives refresh only for two distinct versions from the current authorized history',()=>{
+ const selected='a5800000-0000-4000-8000-000000000042';
+ const other='a5800000-0000-4000-8000-000000000041';
+ const href=new URL(documentCataloguePath('asteria-industries',documentId,'PROC-42'),'http://localhost');
+ const query=new URLSearchParams(mergeWorkspaceQuery(href.searchParams,documentCatalogueWorkspaceDefaults,{ged_version:selected,ged_compare_version:other}));
+ assert.equal(readDocumentCatalogueVersion(query).id,selected);
+ assert.equal(readDocumentCatalogueVersion(query,'ged_compare_version').id,other);
+ const history=[{id:selected,number:2,status:'active',createdAt:'2026-01-01T00:00:00Z'},{id:other,number:1,status:'draft',createdAt:'2025-01-01T00:00:00Z'}];
+ assert.deepEqual(documentVersionComparison(history,selected,other),{selected:history[0],comparison:history[1]});
+ assert.equal(documentVersionComparison(history,selected,selected),null);
+ assert.equal(documentVersionComparison([history[0]],selected,other),null);
+ assert.equal(documentVersionComparison([...history,history[0]],selected,other),null);
+ query.append('ged_compare_version',other);
+ assert.equal(readDocumentCatalogueVersion(query,'ged_compare_version').ambiguous,true);
+ const closed=new URLSearchParams(mergeWorkspaceQuery(query,documentCatalogueWorkspaceDefaults,{ged_document:'',ged_version:'',ged_compare_version:''}));
+ assert.equal(closed.get('ged_q'),'PROC-42');
+ assert.equal(closed.has('ged_compare_version'),false);
+ const component=readFileSync('src/components/p6/P6DocumentVersionHistory.tsx','utf8');
+ assert.match(component,/const comparison=confirmed\?documentVersionComparison/);
+ assert.match(component,/onSelectComparison\(event.target.value\)/);
+ assert.doesNotMatch(component,/download|storage\/v1/i);
 });
