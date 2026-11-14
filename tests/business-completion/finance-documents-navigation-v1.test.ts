@@ -48,14 +48,18 @@ test('Finance context resolves fiche identifiers only inside the canonical Finan
 });
 
 test('the active route crosses Finance then Documents guards and exposes a bilingual governed return',()=>{
- const page=readFileSync('src/app/[orgId]/(protected)/finance/documents/page.tsx','utf8');
+ const page=readFileSync('src/app/[orgId]/(protected)/finance/documents/route.ts','utf8');
  const financeLayout=readFileSync('src/app/[orgId]/(protected)/finance/layout.tsx','utf8');
  const documentsLayout=readFileSync('src/app/[orgId]/(protected)/documents/layout.tsx','utf8');
  const catalogue=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
  assert.match(page,/getUiContext\(orgId\)/);
- assert.match(page,/context\.tenants\.find\(\(\{id,slug\}\)=>id===orgId\|\|slug===orgId\)/);
+ assert.match(page,/context\.tenants\.some\(\(\{id,slug\}\)=>id===orgId\|\|slug===orgId\)/);
  assert.match(page,/!context\.allowedModules\.includes\('finance'\)/);
- assert.match(page,/financeDocumentLibraryHref\(orgId,search\)/);
+ assert.match(page,/financeDocumentLibraryHref\(orgId,request\.nextUrl\.searchParams\)/);
+ assert.match(page,/status:307/);
+ assert.match(page,/TENANT_DENIED/);
+ assert.match(page,/MODULE_DENIED/);
+ assert.match(page,/status:503/);
  assert.match(financeLayout,/moduleKey="finance"/);
  assert.match(documentsLayout,/moduleKey="documents"/);
  assert.match(catalogue,/mode==='library'.*financeOrigin\.length===1&&financeOrigin\[0\]==='finance-documents'/);
