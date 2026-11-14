@@ -10,13 +10,13 @@ import * as facts from '../../src/lib/business/assistantProjectFacts.ts';
 import * as topics from '../../src/lib/business/assistantTopics.ts';
 import * as context from '../../src/lib/business/assistantPreparationContext.ts';
 import * as authorization from '../../src/lib/finance/authorization.ts';
-import * as quality from '../../src/lib/business/qualityRecords.ts';
+import * as pilotRoutes from '../../src/lib/server/authorization/pilotRoutes.ts';
 import * as formatters from '../../src/lib/p6-ui/formatters.ts';
 import {readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
 const id=(suffix:number)=>`20542402-17a3-43a8-920f-72489ef0e${String(suffix).padStart(3,'0')}`;
 const org='org-collection',tenant=id(1),project=id(2),period=id(3),otherTenant=id(4),otherProject=id(5);
-const projectRow={id:project,code:'PRJ-2',name:'Project read fixture',currency:'USD'};
+const projectRow={id:project,organization_id:tenant,code:'PRJ-2',name:'Project read fixture',currency:'USD'};
 const openPeriod={id:period,project_id:project,organization_id:tenant,archived_at:null,period_start:'2026-11-01',
  invoice_reference:'INV-42',invoice_due_date:'2026-11-12',invoiced_amount:900,collected_amount:200,outstanding_amount:700,
  collection_status:'reminded',comment:'sensitive comment',dispute_reason:'sensitive reason'};
@@ -75,23 +75,28 @@ test('negative recorded amounts remain as unverifiable periods and never inflate
  }
 });
 
-test('GET revalidates canonical Finance collections and the exact Project before reading any financial period',async()=>{
- type Options={modules?:string[];guardDenies?:boolean;financeDenies?:boolean;projectDenies?:boolean;foreignRow?:boolean;orgId?:string;params?:string};
- class Denied extends Error{status=403;}
+test('GET uses the authorized Project reference when the detailed projection is unavailable',async()=>{
+ type Options={modules?:string[];guardDenies?:boolean;financeDenies?:boolean;projectDenies?:boolean;projectGuardStatus?:number;
+  foreignProjectGuard?:boolean;foreignProjectRow?:boolean;foreignRow?:boolean;orgId?:string;params?:string};
+ class Denied extends Error{
+  readonly status:number;
+  constructor(status:number){super('Denied');this.status=status;}
+ }
  async function execute(options:Options={}){
   const calls:string[]=[];
   const eqs:unknown[]=[];
-  const detail={projectRecordsV1:true,currentSnapshot:{project:projectRow}};
   const db={
    rpc(name:string,args:Record<string,unknown>){
     calls.push(name);
-    if(name==='p6one_authorize'){
+    if(name==='p6_project_record_detail')return {abortSignal:async()=>({error:{code:'PGRST202',message:'Project detail function unavailable'},data:null})};
+    assert.equal(name,'p6one_authorize');
+    if(args.p_module_key==='finance'){
      assert.deepEqual(args,{p_organization_id:tenant,p_module_key:'finance',p_permission_key:'READ'});
      return Promise.resolve({data:!options.financeDenies,error:null});
     }
-    assert.equal(name,'p6_project_record_detail');
-    assert.deepEqual(args,{p_tenant:tenant,p_project:project});
-    return {abortSignal:async()=>options.projectDenies?{error:{code:'42501',message:'project not permitted'},data:null}:{error:null,data:detail}};
+    assert.deepEqual(args,{p_organization_id:tenant,p_module_key:'projects',p_permission_key:'READ',p_scope_key:'project',p_scope_id:project});
+    calls.push('project-rpc');
+    return {abortSignal:async()=>({error:null,data:!options.projectDenies})};
    },
    from(table:string){
     calls.push(table);
@@ -103,7 +108,7 @@ test('GET revalidates canonical Finance collections and the exact Project before
      limit(value:number){assert.equal(value,collections.pulseCollectionPeriodLimit);return query;},
      abortSignal(signal:AbortSignal){assert.ok(signal instanceof AbortSignal);return table==='project_projects'?query:
       Promise.resolve({data:[options.foreignRow?{...openPeriod,project_id:otherProject}:openPeriod],count:110,error:null});},
-     maybeSingle(){return Promise.resolve({data:projectRow,error:null});},
+     maybeSingle(){return Promise.resolve({data:options.foreignProjectRow?{...projectRow,organization_id:otherTenant}:projectRow,error:null});},
     };
     return query;
    },
@@ -111,12 +116,19 @@ test('GET revalidates canonical Finance collections and the exact Project before
   const route=load<{GET:(request:Request,context:{params:Promise<{orgId:string}>})=>Promise<Response>}>(
    'src/app/api/organizations/[orgId]/documents/assistant-collections/route.ts',{
     'next/server':{NextResponse:Response},'@/lib/business/assistantFinanceCollections':collections,'@/lib/business/assistantProjectFacts':facts,
-    '@/lib/business/qualityRecords':quality,'@/lib/finance/authorization':authorization,
+    '@/lib/server/authorization/pilotRoutes':pilotRoutes,'@/lib/finance/authorization':authorization,
     '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:tenant,slug:org}],allowedModules:options.modules??moduleAccess})},
-    '@/lib/server/authorization/requireOrganizationAccess':{OrganizationAuthorizationError:Denied,requireOrganizationAccess:async(input:unknown)=>{
-     calls.push('app-guard');
-     assert.deepEqual(input,{orgId:tenant,module:'finance',submodule:'finance.collections',action:'view',authorizeMembershipRoles:false});
-     if(options.guardDenies)throw new Denied();
+    '@/lib/server/authorization/requireOrganizationAccess':{OrganizationAuthorizationError:Denied,requireOrganizationAccess:async(input:Record<string,unknown>)=>{
+     if(input.module==='finance'){
+      calls.push('app-guard');
+      assert.deepEqual(input,{orgId:tenant,module:'finance',submodule:'finance.collections',action:'view',authorizeMembershipRoles:false});
+      if(options.guardDenies)throw new Denied(403);
+      return {organizationId:tenant};
+     }
+     calls.push('project-guard');
+     assert.deepEqual(input,{orgId:tenant,...pilotRoutes.PILOT_ROUTE_POLICIES.projectDetail,resource:{type:'project',id:project}});
+     if(options.projectGuardStatus)throw new Denied(options.projectGuardStatus);
+     return {organizationId:options.foreignProjectGuard?otherTenant:tenant};
     }},'@/lib/supabase/server':{createClient:async()=>db},
    });
   const response=await route.GET(new Request(`https://workspace.invalid/api?${options.params??`project=${project}`}`),{params:Promise.resolve({orgId:options.orgId??org})});
@@ -128,16 +140,22 @@ test('GET revalidates canonical Finance collections and the exact Project before
  assert.deepEqual(allowed.eqs,[['project_projects','organization_id',tenant],['project_projects','id',project],
   ['project_financial_periods','organization_id',tenant],['project_financial_periods','project_id',project]]);
  assert.ok(allowed.calls.indexOf('app-guard')<allowed.calls.indexOf('project_financial_periods'));
- assert.ok(allowed.calls.indexOf('p6_project_record_detail')<allowed.calls.indexOf('project_financial_periods'));
+ assert.deepEqual(allowed.calls.filter(call=>['project-guard','project-rpc','project_projects','project_financial_periods'].includes(call)),
+  ['project-guard','project-rpc','project_projects','project_financial_periods']);
+ assert.ok(!allowed.calls.includes('p6_project_record_detail'));
  const body=await allowed.response.json();
  assert.equal(body.partial,true);
  assert.equal(body.rows[0].reference,'INV-42');
  assert.doesNotMatch(JSON.stringify(body),/sensitive|invoiced_amount|collected_amount/);
- for(const rejected of [{modules:['documents','projects']},{financeDenies:true},{guardDenies:true},{projectDenies:true},{orgId:'foreign'}]){
+ for(const rejected of [{modules:['documents','projects']},{financeDenies:true},{guardDenies:true},{projectDenies:true},{projectGuardStatus:403},
+  {projectGuardStatus:404},{foreignProjectGuard:true},{foreignProjectRow:true},{orgId:'foreign'}]){
   const result=await execute(rejected);
   assert.equal(result.response.status,403);
   assert.ok(!result.calls.includes('project_financial_periods'));
  }
+ const expired=await execute({projectGuardStatus:401});
+ assert.equal(expired.response.status,401);
+ assert.ok(!expired.calls.includes('project_financial_periods'));
  assert.equal((await execute({params:`project=${project}&project=${otherProject}`})).response.status,400);
  assert.equal((await execute({foreignRow:true})).response.status,503);
 });
