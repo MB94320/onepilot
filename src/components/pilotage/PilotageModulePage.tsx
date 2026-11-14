@@ -379,7 +379,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const selectedProjectIds = selectedInScope && mode !== "dashboard" ? pilotageRecordProjectIds(mode, selectedInScope) : [];
   const selectedProjects = projectsVisible.filter((project) => selectedProjectIds.includes(project.id));
   const selectedReportFinanceCoverage=selectedInScope&&mode==='reports'
-    ?pilotageReportFinanceSourceCoverage(orgId,selectedInScope,selectedProjects.map(project=>project.id),data?.financials??[],financialSource==='complete')
+    ?pilotageReportFinanceSourceCoverage(orgId,selectedInScope,selectedProjects.map(project=>project.id),data?.financials??[],financialSource==='complete',searchParams)
     :{state:'not_declared' as const,items:[] as const};
   const selectedReportObjectiveSources=selectedInScope&&mode==='reports'
     ?pilotageReportObjectiveSources(orgId,selectedInScope,data?.objectives??[],data?.objectiveMeasurements??[],objectiveHistoryCoverage.complete,searchParams)

@@ -47,6 +47,50 @@ test('Finance returns only from an exact selected period to the persisted projec
  assert.equal(pilotageReportFinanceReturnHref('asteria',search,{id:january,project_id:project}),null);
 });
 
+test('Finance round trip restores only the validated report register context',()=>{
+ const context=new URLSearchParams({
+  pilotage_search:'margin review',pilotage_owner:'Finance',pilotage_axis:'Profitability',
+  pilotage_end:'2026-02-28',pilotage_layout:'table',pilotage_project:project,
+  returnTo:'/admin',
+ });
+ context.append('pilotage_status','draft');
+ context.append('pilotage_status','published');
+ const sources=pilotageReportFinanceSources('asteria',
+  {id:reportId,period_start:'2026-01-01',period_end:'2026-01-31',source_modules:['finance']},[project],[
+   {id:january,project_id:project,period_start:'2026-01-01',period_end:'2026-01-31'},
+  ],context);
+ assert.equal(sources.length,1);
+ const outbound=new URL(sources[0].href,'http://localhost');
+ const filters=new URLSearchParams(outbound.searchParams.get('finance_report_filters')??'');
+ assert.equal(filters.get('pilotage_search'),'margin review');
+ assert.equal(filters.get('pilotage_owner'),'Finance');
+ assert.equal(filters.get('pilotage_axis'),'Profitability');
+ assert.equal(filters.get('pilotage_end'),'2026-02-28');
+ assert.equal(filters.get('pilotage_layout'),'table');
+ assert.equal(filters.get('pilotage_project'),project);
+ assert.equal(filters.has('pilotage_status'),false);
+ assert.equal(filters.has('returnTo'),false);
+
+ const returned=new URL(pilotageReportFinanceReturnHref('asteria',outbound.searchParams,{id:january,project_id:project})!,'http://localhost');
+ assert.equal(returned.searchParams.get('pilotage_report'),reportId);
+ assert.equal(returned.searchParams.get('pilotage_project'),project);
+ assert.equal(returned.searchParams.get('pilotage_search'),'margin review');
+ assert.equal(returned.searchParams.get('pilotage_owner'),'Finance');
+ assert.equal(returned.searchParams.get('pilotage_axis'),'Profitability');
+ assert.equal(returned.searchParams.get('pilotage_end'),'2026-02-28');
+ assert.equal(returned.searchParams.get('pilotage_layout'),'table');
+ assert.equal(returned.searchParams.has('returnTo'),false);
+
+ filters.set('pilotage_project',otherProject);
+ outbound.searchParams.set('finance_report_filters',filters.toString());
+ const mismatchedScope=new URL(pilotageReportFinanceReturnHref('asteria',outbound.searchParams,{id:january,project_id:project})!,'http://localhost');
+ assert.equal(mismatchedScope.searchParams.get('pilotage_project'),project);
+ outbound.searchParams.append('finance_report_filters',filters.toString());
+ const repeatedContext=new URL(pilotageReportFinanceReturnHref('asteria',outbound.searchParams,{id:january,project_id:project})!,'http://localhost');
+ assert.equal(repeatedContext.searchParams.get('pilotage_search'),null);
+ assert.equal(repeatedContext.searchParams.get('pilotage_project'),project);
+});
+
 test('invalid report periods, malformed records and unrelated projects never produce inferred links',()=>{
  const validRow={id:january,project_id:project,period_start:'2026-01-01',period_end:'2026-01-31'};
  const report={period_start:'2026-01-01',period_end:'2026-01-31',source_modules:['finance']};
@@ -81,7 +125,7 @@ test('the report drawer distinguishes Finance permission, coverage and empty ove
  assert.match(page,/const pilotageEntitlementKey=\[\.\.\.allowedModules\]\.sort\(\)\.join\('\|'\)\|\|'none'/);
  assert.match(page,/"entitlements",pilotageEntitlementKey,"finance-authority", allowedFinanceOrganizationId\?\?"denied"/);
  assert.match(page,/read\(financialPeriodSource,\{archived:true,order:'period_start',projectId\}\)/);
- assert.match(page,/pilotageReportFinanceSourceCoverage\(orgId,selectedInScope,selectedProjects\.map\(project=>project\.id\),data\?\.financials\?\?\[\],financialSource==='complete'\)/);
+ assert.match(page,/pilotageReportFinanceSourceCoverage\(orgId,selectedInScope,selectedProjects\.map\(project=>project\.id\),data\?\.financials\?\?\[\],financialSource==='complete',searchParams\)/);
  assert.match(page,/selectedReportFinanceCoverage\.state==='missing_project'/);
  assert.match(page,/selectedReportFinanceCoverage\.state==='invalid_period'/);
  assert.match(page,/selectedReportFinanceCoverage\.state==='empty'/);

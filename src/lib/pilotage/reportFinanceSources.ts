@@ -1,4 +1,5 @@
 import {financePeriodSourceHref} from '../business/financePeriods.ts';
+import {pilotageRegisterFilterDate} from './registerDateFilter.ts';
 
 export type PilotageReportFinanceSource={
  id:string;projectId:string;periodStart:string;periodEnd:string;href:string;
@@ -9,6 +10,7 @@ export type PilotageReportFinanceCoverage=
  |{state:'available';items:readonly PilotageReportFinanceSource[]};
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const returnFilterKeys=['pilotage_search','pilotage_status','pilotage_owner','pilotage_axis'] as const;
 
 function date(value:unknown){
  const candidate=typeof value==='string'?value.slice(0,10):'';
@@ -25,6 +27,28 @@ function id(value:unknown){
  return typeof value==='string'&&uuid.test(value)?value.toLowerCase():null;
 }
 
+function preserveReportFilters(
+ target:URLSearchParams,
+ search:Pick<URLSearchParams,'getAll'>|undefined,
+ projectId:string,
+){
+ if(!search)return;
+ for(const key of returnFilterKeys){
+  const values=search.getAll(key);
+  if(values.length!==1)continue;
+  const value=values[0].trim();
+  if(value&&value.length<=200&&!/[\u0000-\u001f\u007f]/.test(value))target.set(key,value);
+ }
+ const dates=search.getAll('pilotage_end');
+ const end=dates.length===1?pilotageRegisterFilterDate(dates[0]):null;
+ if(end)target.set('pilotage_end',end);
+ const layouts=search.getAll('pilotage_layout');
+ if(layouts.length===1&&layouts[0]==='table')target.set('pilotage_layout','table');
+ const scopes=search.getAll('pilotage_project');
+ const scope=scopes.length===1?id(scopes[0]):null;
+ if(scope===projectId)target.set('pilotage_project',scope);
+}
+
 export function pilotageReportUsesFinance(report:unknown){
  const modules=record(report).source_modules;
  return Array.isArray(modules)&&modules.some(module=>typeof module==='string'&&module.trim().toLowerCase()==='finance');
@@ -37,6 +61,7 @@ export function pilotageReportFinanceSources(
  report:unknown,
  linkedProjectIds:readonly string[],
  periods:readonly unknown[],
+ filterContext?:Pick<URLSearchParams,'getAll'>,
 ):PilotageReportFinanceSource[]{
  const reportRecord=record(report);
  const reportId=id(reportRecord.id);
@@ -60,6 +85,9 @@ export function pilotageReportFinanceSources(
   if(reportId){
    url.searchParams.set('finance_report_origin',reportId);
    url.searchParams.set('finance_report_project',projectId);
+   const filters=new URLSearchParams();
+   preserveReportFilters(filters,filterContext,projectId);
+   if(filters.size)url.searchParams.set('finance_report_filters',filters.toString());
   }
   seen.add(periodId);
   result.push({id:periodId,projectId,periodStart,periodEnd,href:url.pathname+url.search});
@@ -75,6 +103,7 @@ export function pilotageReportFinanceSourceCoverage(
  authorizedProjectIds:readonly string[],
  periods:readonly unknown[],
  complete:boolean,
+ filterContext?:Pick<URLSearchParams,'getAll'>,
 ):PilotageReportFinanceCoverage{
  if(!pilotageReportUsesFinance(report))return {state:'not_declared',items:[]};
  if(!complete)return {state:'unavailable',items:[]};
@@ -82,7 +111,7 @@ export function pilotageReportFinanceSourceCoverage(
  if(!organization.trim()||!start||!end||start>end)return {state:'invalid_period',items:[]};
  const projects=authorizedProjectIds.filter(value=>uuid.test(value));
  if(!projects.length)return {state:'missing_project',items:[]};
- const items=pilotageReportFinanceSources(organization,row,projects,periods);
+ const items=pilotageReportFinanceSources(organization,row,projects,periods,filterContext);
  return items.length?{state:'available',items}:{state:'empty',items:[]};
 }
 
@@ -101,5 +130,7 @@ export function pilotageReportFinanceReturnHref(
  const selected=record(selectedRow),selectedId=id(selected.id),selectedProject=id(selected.project_id);
  if(!organization.trim()||!reportId||!projectId||!periodId||recordId!==periodId||selectedId!==periodId||selectedProject!==projectId)return null;
  const query=new URLSearchParams({pilotage_project:projectId,pilotage_report:reportId});
+ const filters=values('finance_report_filters');
+ if(filters.length===1&&filters[0].length<=4096)preserveReportFilters(query,new URLSearchParams(filters[0]),projectId);
  return `/${encodeURIComponent(organization)}/pilotage/rapports?${query}`;
 }
