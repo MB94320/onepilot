@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import {commercialBenefitLabel} from "@/lib/subscription/commercial";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,9 +27,10 @@ import {AccountSubscriptionSummary} from './AccountSubscriptionSummary';
 import {accountSubscriptionSummary,getAccountSubscriptionSummaryCopy} from './accountSubscriptionSummaryCopy';
 import {accountAccessDefaults,accountAccessFilters,accountAccessSelection,getAccountAccessCopy} from './accountAccessCopy';
 import { accountAccessUsage, accountExportGranted } from "@/lib/subscription/accessUsage";
+import {accountSubscriptionAdminHref} from '@/lib/subscription/accountSubscriptionNavigation';
 import type { PublicCapability } from "@/lib/subscription/capabilityComparison";
 import AccountSectionTabs from "@/components/profile/AccountSectionTabs";
-import { GoldenBlock, GoldenDrawer, GoldenFilterBlock, GoldenFormSection, GoldenHeader, GoldenKpi, goldenInputClassName } from "@/components/golden/GoldenPage";
+import { GoldenBlock, GoldenDrawer, GoldenFilterBlock, GoldenFormSection, GoldenHeader, GoldenKpi, goldenInputClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import { GoldenTable, type GoldenColumn } from "@/components/golden/GoldenTable";
 import { P6ColumnFilter } from "@/components/p6/P6ColumnFilter";
 import {isColumnFilterActive,matchesColumnFilter,type ColumnFilter,type ColumnFilterValue} from "@/lib/p6-ui/columnFilters";
@@ -285,6 +287,11 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
   const expiringCount = accessUsage.expiring;
   const canManageSubscription = Boolean(query.data?.founder || (query.data?.canManageAccess && ["owner","tenant_owner"].includes(String(membership?.role || ""))) || ((query.data?.grants || []) as Array<{ user_id?: string | null; module_key?: string | null; action_keys?: string[] | null; status?: string | null }>).some((grant) => grant.user_id === rawUser?.id && grant.module_key === "administration" && grant.status === "active" && grant.action_keys?.includes("billing")));
   const canManageAccess = Boolean(query.data?.founder || query.data?.canManageAccess);
+  const organizationMatchesRoute=Boolean(organization&&(organization.id===orgId||organization.slug===orgId));
+  const canonicalSubscriptionReady=Boolean(organizationMatchesRoute&&canonicalSubscriptionQuery.isSuccess&&
+    !canonicalSubscriptionQuery.isFetching&&!canonicalSubscriptionQuery.isPlaceholderData&&canonicalSubscription?.tenantId===organization?.id);
+  const adminSubscriptionHref=accountSubscriptionAdminHref(orgId,canonicalSubscription?.subscriptionId,
+    accessReadReady&&canonicalSubscriptionReady&&canManageAccess);
   const canExportAccess = Boolean(query.data?.founder || accountExportGranted(query.data?.grants || [],rawUser?.id || "",query.data?.loadedAt || 0));
   const exportAccessPolicy = {
     allowed:canExportAccess,
@@ -441,7 +448,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
       retrying={query.isFetching||canonicalSubscriptionQuery.isFetching}
       onRetry={()=>{if(query.isError)void query.refetch();else if(organization)void canonicalSubscriptionQuery.refetch();}}/>}
     {subscriptionPanel==='usage'&&<AccountSeatUsagePanel presentation={seatPresentation} language={catalogLanguage}
-      adminHref={canManageAccess?`/${encodeURIComponent(orgId)}/admin/abonnements`:undefined}
+      adminHref={adminSubscriptionHref??undefined}
       onViewSubscription={()=>setSubscriptionPanel('subscription')} onRetry={retrySeatUsage}
       retrying={query.isFetching||canonicalSubscriptionQuery.isFetching||seatUsageQuery.isFetching}/>}
     {subscriptionPanel==="subscription"&&<>{canonicalSubscription?.subscriptionId&&!query.isError&&!canonicalSubscriptionQuery.isError&&<GoldenBlock semantic="information" icon={PackageCheck} title={subscriptionCopy.included} subtitle={subscriptionCopy.includedDetail}>
@@ -456,6 +463,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
       {!needsSubscriptionReview&&confirmedTenant===organization?.id&&<p role="status" className="mb-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300">{commandCopy.confirmed}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <P6Button variant="primary" onClick={() => setCatalogOpen(true)}>{catalogCopy.open}</P6Button>
+        {adminSubscriptionHref&&<Link prefetch={false} className={goldenSecondaryButtonClassName} href={adminSubscriptionHref}>{usageCopy.admin}</Link>}
         {canManageSubscription && (currentBillingStatus === "active" || currentBillingStatus === "trialing") && <P6Button disabled={Boolean(subscriptionCommandDisabledReason)} disabledReason={subscriptionCommandDisabledReason} onClick={()=>openSubscriptionOperation("CANCEL_AT_PERIOD_END")}><XCircle aria-hidden className="h-4 w-4" />{commandCopy.cancelAction}</P6Button>}
         {canManageSubscription && currentBillingStatus === "cancel_at_period_end" && <P6Button disabled={Boolean(subscriptionCommandDisabledReason)} disabledReason={subscriptionCommandDisabledReason} onClick={()=>openSubscriptionOperation("REACTIVATE")}><RefreshCw aria-hidden className="h-4 w-4" />{commandCopy.reactivate}</P6Button>}
       </div>

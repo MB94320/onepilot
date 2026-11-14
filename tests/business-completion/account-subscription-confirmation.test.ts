@@ -92,7 +92,8 @@ test('the active seat usage workflow renders Golden KPIs and localized state wit
  assert.match(page,/subscriptionPanel==='usage'&&<AccountSeatUsagePanel/);
  assert.match(page,/enabled:canReadSeatComplement,[\s\S]*queryFn:\(\)=>fetchCanonicalSeatUsage/);
  assert.match(page,/if\(canonicalSubscriptionQuery\.isError\|\|!canReadSeatComplement\)\{void canonicalSubscriptionQuery\.refetch\(\);return;\}/);
- assert.match(page,/adminHref=\{canManageAccess\?/);
+ assert.match(page,/adminHref=\{adminSubscriptionHref\?\?undefined\}/);
+ assert.match(page,/accessReadReady&&canonicalSubscriptionReady&&canManageAccess/);
  assert.match(page,/onViewSubscription=\{\(\)=>setSubscriptionPanel\('subscription'\)\}/);
  assert.match(panel,/<P6KpiGrid>\{presentation\.measures\.map/);
  assert.match(panel,/value===null\?copy\.unavailableValue:formatP6Number\(value,\{locale\}\)/);
