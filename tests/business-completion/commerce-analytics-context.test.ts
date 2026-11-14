@@ -111,19 +111,35 @@ test('geographic detail matches the map aggregation without assigning unknown re
  ];
  const boundaries=[{code:'11',name:'Île-de-France'}];
  const country={level:'country',alpha3:'FRA',continent:'Europe'} as const;
- assert.deepEqual(commerceOpportunitiesInMapScope(rows,country,boundaries).map(row=>row.id),['zero','partial','national']);
+ const inCountry=commerceOpportunitiesInMapScope(rows,country,boundaries);
+ const assigned=commerceOpportunitiesInMapScope(rows,country,boundaries,'assigned');
+ const unassigned=commerceOpportunitiesInMapScope(rows,country,boundaries,'unassigned');
+ assert.deepEqual(inCountry.map(row=>row.id),['zero','partial','national']);
+ assert.deepEqual(assigned.map(row=>[row.id,row.amount]),[['zero',0],['partial',null]]);
+ assert.deepEqual(unassigned.map(row=>[row.id,row.amount]),[['national',42]]);
+ assert.equal(assigned.length+unassigned.length,inCountry.length);
+ assert.deepEqual(commerceOpportunitiesInMapScope(rows,country,[],'unassigned'),inCountry);
  assert.deepEqual(commerceOpportunitiesInMapScope(rows,{...country,level:'region',regionCode:'11',regionName:'Île-de-France'},boundaries).map(row=>row.id),['zero','partial']);
  assert.deepEqual(commerceOpportunitiesInMapScope(rows,{...country,level:'region',regionCode:'11',regionName:'Île-de-France'},[]),[]);
 });
 
 test('returning from the geographic opportunity preserves the original cockpit scope and indicator',()=>{
  const tenant='nexa-conseil',id='f5c00000-0000-4000-8000-000000000001';
- const href=commerceOpportunityHref(tenant,id,{view:'analysis',search:'projet',from:'2026-01-01',through:'2026-10-31',geoCountry:'France',geoRegion:'11',geoMetric:'opportunities',geoTable:'search=robot&sort=amount&direction=desc&ignored=1'});
+ const href=commerceOpportunityHref(tenant,id,{view:'analysis',search:'projet',from:'2026-01-01',through:'2026-10-31',geoCountry:'France',geoRegion:'11',geoMetric:'opportunities',geoAssignment:'assigned',geoTable:'search=robot&sort=amount&direction=desc&ignored=1'});
  const detail=new URL(href!,'http://localhost');
  assert.equal(detail.searchParams.get('opportunityId'),id);
  const origin=commerceOpportunityReturn(tenant,detail.searchParams);
  assert.equal(origin?.source,'cockpit');
  const back=new URL(origin!.href,'http://localhost');
  assert.equal(back.pathname,'/nexa-conseil/commerce');
- assert.deepEqual(Object.fromEntries(back.searchParams),{view:'analysis',search:'projet',from:'2026-01-01',through:'2026-10-31',geoCountry:'FRA',geoRegion:'11',geoMetric:'opportunities','table.commerce-map-opportunities.search':'robot','table.commerce-map-opportunities.sort':'amount','table.commerce-map-opportunities.direction':'desc'});
+ assert.deepEqual(Object.fromEntries(back.searchParams),{view:'analysis',search:'projet',from:'2026-01-01',through:'2026-10-31',geoCountry:'FRA',geoRegion:'11',geoMetric:'opportunities',geoAssignment:'assigned','table.commerce-map-opportunities.search':'robot','table.commerce-map-opportunities.sort':'amount','table.commerce-map-opportunities.direction':'desc'});
+});
+
+test('the country drilldown round trip restores only known assignment filters',()=>{
+ const tenant='nexa-conseil',id='f5c00000-0000-4000-8000-000000000001';
+ for(const [assignment,expected] of [['unassigned','unassigned'],['other-country',null]] as const){
+  const detail=new URL(commerceOpportunityHref(tenant,id,{view:'analysis',geoCountry:'FRA',geoAssignment:assignment})!,'http://localhost');
+  const back=new URL(commerceOpportunityReturn(tenant,detail.searchParams)!.href,'http://localhost');
+  assert.equal(back.searchParams.get('geoAssignment'),expected);
+ }
 });

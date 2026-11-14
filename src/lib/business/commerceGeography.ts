@@ -1,11 +1,23 @@
 import {aggregateP6RegionMeasures,p6RegionResolver,resolveP6Country,type P6MapScope,type P6RegionBoundary} from '../p6-ui/worldGeography.ts';
 
-export function commerceOpportunitiesInMapScope<T extends {country:string;region:string}>(rows:readonly T[],scope:P6MapScope,boundaries:readonly P6RegionBoundary[]){
- const country=scope.level==='country'||scope.level==='region'?scope.alpha3:null;
- if(!country)return [];
- const resolveRegion=p6RegionResolver(country,boundaries);
- return rows.filter(row=>resolveP6Country(row.country)?.alpha3===country
-   &&(scope.level!=='region'||resolveRegion(row.region)===scope.regionCode));
+export type CommerceMapAssignment = 'assigned' | 'unassigned';
+
+export function commerceMapAssignment(value: unknown): CommerceMapAssignment | '' {
+ return value === 'assigned' || value === 'unassigned' ? value : '';
+}
+
+export function commerceOpportunitiesInMapScope<T extends {country:string;region:string}>(
+ rows: readonly T[], scope: P6MapScope, boundaries: readonly P6RegionBoundary[], assignment: CommerceMapAssignment | '' = '',
+) {
+ if (scope.level !== 'country' && scope.level !== 'region') return [];
+ const resolveRegion = p6RegionResolver(scope.alpha3, boundaries);
+ return rows.filter(row => {
+  if (resolveP6Country(row.country)?.alpha3 !== scope.alpha3) return false;
+  const region = resolveRegion(row.region);
+  if (scope.level === 'region') return region === scope.regionCode;
+  if (!boundaries.length || !assignment) return true;
+  return assignment === 'assigned' ? region !== null : region === null;
+ });
 }
 export type RegionalBoundary = {code:string;name:string;path:string};
 export type GeographicMeasure = {country:string;region:string;count:number;amount:number|null;knownAmount?:number};
