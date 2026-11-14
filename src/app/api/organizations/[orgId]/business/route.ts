@@ -27,6 +27,25 @@ async function readLinkedProject({db,tenant,ctx}:Awaited<ReturnType<typeof conte
   return project.data.id;
  }catch{return null;}
 }
+async function readOrderHandover({db,tenant,ctx}:Awaited<ReturnType<typeof context>>,orderId:string,opportunityId:string,signal:AbortSignal){
+ if(!ctx.allowedModules.includes('projects'))return null;
+ try{
+  const project=await db.from('project_projects')
+   .select('id,organization_id,snapshotOpportunityId:source_snapshot->>opportunity_id,handoverOrderId:source_snapshot->handover->>order_id,handoverVersionId:source_snapshot->handover->>order_version_id')
+   .eq('organization_id',tenant.id).eq('opportunity_id',opportunityId).eq('source_type','opportunity')
+   .eq('source_id',opportunityId).is('archived_at',null).abortSignal(signal).maybeSingle();
+  if(project.error||!project.data||project.data.organization_id!==tenant.id||
+     project.data.snapshotOpportunityId!==opportunityId||project.data.handoverOrderId!==orderId)return null;
+  const id=commerceRecordId(project.data.id),versionId=commerceRecordId(project.data.handoverVersionId);
+  if(!id||!versionId)return null;
+  const access=await requireOrganizationAccess({orgId:tenant.id,...PILOT_ROUTE_POLICIES.projectDetail,resource:{type:'project',id}});
+  if(access.organizationId!==tenant.id)return null;
+  const decision=await db.rpc('p6one_authorize' as never,{
+   p_organization_id:tenant.id,p_module_key:'projects',p_permission_key:'READ',p_scope_key:'project',p_scope_id:id,
+  } as never).abortSignal(signal);
+  return !signal.aborted&&!decision.error&&decision.data===true?{projectId:id,versionId}:null;
+ }catch{return null;}
+}
 function failure(message:string){if(message==='DOCUMENT_REGISTER_UNAVAILABLE')return NextResponse.json({error:message,message:'Le registre a changé pendant la recherche ou la source est indisponible. Relancez la lecture.'},{status:503,headers});const errors={...businessErrors,...ptfBusinessErrors,...ptfClientErrors,...avvErrors,...postMortemErrors};const code=Object.keys(errors).find(k=>message.includes(k));return NextResponse.json({error:code??'BACKEND_UNAVAILABLE',message:code?errors[code]:'Le service métier attendu n’est pas disponible. Aucun enregistrement n’a été confirmé.'},{status:code&&['TENANT_DENIED','ROLE_DENIED','GRANT_DENIED','ENTITLEMENT_DENIED'].includes(code)?403:code?400:503,headers});}
 export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}){
  try{
@@ -38,6 +57,7 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   if((moduleKey!=='commerce'&&moduleKey!=='projects')||!Number.isInteger(offset)||offset<0)throw Error('VALIDATION_ERROR');
   if(!ctx.allowedModules.includes(moduleKey))throw Error('ENTITLEMENT_DENIED');
   const quoteId=searchParams.get('costingQuote'),orderId=searchParams.get('orderDocument'),ptfQuoteId=searchParams.get('ptfQuote'),avvOpportunityId=searchParams.get('avvOpportunity');
+  if(searchParams.getAll('orderDocument').length>1)throw Error('VALIDATION_ERROR');
   const partyParam=searchParams.get('partyOpportunities'),partyId=commerceRecordId(partyParam);
   const detailParam=searchParams.get('opportunityDetail'),opportunityDetailId=commerceRecordId(detailParam);
   const ids=[quoteId,orderId,ptfQuoteId,avvOpportunityId,partyId,opportunityDetailId];
@@ -103,9 +123,14 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   }
   if(orderId&&r.data&&typeof r.data==='object'&&!Array.isArray(r.data)){
    // The order RPC authorizes the read first. Expose only the exact canonical relation still visible under RLS.
+   const scopedOrder=commerceRecordId(orderId);
+   if(!scopedOrder||!('order' in r.data)||!r.data.order||typeof r.data.order!=='object'||
+      !('id' in r.data.order)||r.data.order.id!==scopedOrder)throw Error('BACKEND_UNAVAILABLE');
    const source=await db.from('commercial_documents').select('opportunity_id').eq('organization_id',tenant.id)
     .eq('id',orderId).eq('document_type','order').abortSignal(request.signal).maybeSingle();
-   return NextResponse.json({...r.data,sourceOpportunityId:source.error?null:source.data?.opportunity_id??null},{headers});
+   const opportunityId=source.error?null:commerceRecordId(source.data?.opportunity_id);
+   const handover=opportunityId?await readOrderHandover(scope,scopedOrder,opportunityId,request.signal):null;
+   return NextResponse.json({...r.data,sourceOpportunityId:source.error?null:source.data?.opportunity_id??null,handover},{headers});
   }
   return NextResponse.json(r.data,{headers});
  }catch(e){return failure(e instanceof Error?e.message:'');}

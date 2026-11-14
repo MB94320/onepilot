@@ -53,6 +53,7 @@ function mount(restored:URL,language:'EN'|'FR',result:Result,fetcher?:typeof fet
   '@/lib/business/orderVersionDraft':draftOperations,
   '@/lib/p6-ui/dateInput':dateInput,
   './p6OrderSheetCopy':copyExports,'./p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
+  './P6TenantContext':{useP6Tenant:()=>({active:{slug:org},allowedModules:['commerce','projects']})},
   './P6DataTable':{P6DataTable:()=>null},'./P6CommercialTerms':{P6CommercialTerms:()=>null},'./P6BusinessBadge':{P6SemanticBadge:()=>null},
   './P6Primitives':{
    P6Button:({children,disabled,onClick}:React.PropsWithChildren<{disabled?:boolean;onClick?:()=>unknown}>)=>{
