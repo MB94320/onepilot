@@ -17,7 +17,7 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {projectStaffingTimeOriginKey,staffingTimeContext,staffingTimeEligibleStatuses,staffingOwnTimeScope,staffingOwnTimeScopeMatches,staffingOwnTimeInitialWeek,staffingOwnTimeWeekAllowed,staffingOwnTimeIncludesDay,type StaffingOwnTimeScope} from '@/lib/hr/staffingRecordNavigation';
 import {resource360TimeContext,resource360TimeCopy,resource360TimeDefaults} from '@/lib/hr/resource360TimeNavigation';
 import {resourceTimeAlerts,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
-import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
+import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeSameDecisionRows,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
 import {readTimeProjectDetail,resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref,resourceTimeScopeIncludes,type ResourceTimeAvailabilityScope} from '@/lib/hr/resourceTimeProjects';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
 import {ResourceDataTable} from './ResourceDataTable';
@@ -1915,11 +1915,19 @@ function WeeklyTimeModal({
   );
 }
 
+type TimeRejectionDraft={summary:ProjectSummary;comment:string};
+
 function ValidationsPanel({
   summaries,
   onView,
   onApprove,
   onReject,
+  rejection,
+  setRejection,
+  rejectionFailed,
+  refreshFailed,
+  onRefresh,
+  checking,
   loading,
   selfEmployeeId,
   canDecide,
@@ -1929,11 +1937,19 @@ function ValidationsPanel({
   canDecide:boolean;
   onView: (summary: ProjectSummary) => void;
   onApprove: (summary: ProjectSummary) => void;
-  onReject: (summary: ProjectSummary, comment: string) => void;
+  onReject: (summary: ProjectSummary, comment: string) => Promise<void>;
+  rejection:TimeRejectionDraft|null;
+  setRejection:(draft:TimeRejectionDraft|null)=>void;
+  rejectionFailed:boolean;
+  refreshFailed:boolean;
+  onRefresh:()=>void;
+  checking:boolean;
   loading: boolean;
 }) {
-  const [rejecting, setRejecting] = useState<ProjectSummary | null>(null);
-  const [rejectionComment, setRejectionComment] = useState("");
+  const english=useP6SelectorLanguage()==='EN';
+  const submitting=useRef(false);
+  const {canDiscard,confirmation}=useP6CanonicalDirtyGuard(Boolean(rejection?.comment.trim()),loading);
+  const closeRejection=()=>{if(!submitting.current)void canDiscard().then(allowed=>{if(allowed)setRejection(null);});};
   const pending = summaries.flatMap(summary=>{
     const detailRows=summary.detailRows.filter(resourceTimeIsSubmitted);
     if(!detailRows.length)return [];
@@ -1945,6 +1961,26 @@ function ValidationsPanel({
     const count=resourceTimeDecisionRows(summary.detailRows,decision,selfEmployeeId).length;
     return canDecide&&count>0&&count<=timeValidationBatchLimit;
   };
+  const currentRejection=pending.find(summary=>summary.id===rejection?.summary.id);
+  const currentRows=currentRejection?resourceTimeDecisionRows(currentRejection.detailRows,'rejected',selfEmployeeId):[];
+  const sameRejection=!!rejection&&resourceTimeSameDecisionRows(rejection.summary.detailRows,currentRows);
+  const rejectionReason=checking?(english?'Checking the time entries…':'Vérification des pointages…'):
+   !canDecide?(english?'Current data or approval authority could not be verified.':'Les données actuelles ou l’autorisation de validation n’ont pas pu être vérifiées.'):
+   !sameRejection?(english?'This batch has changed. Close the drawer and review the current entries before rejecting them.':'Ce lot a changé. Fermez le tiroir et vérifiez les pointages actuels avant de les refuser.'):undefined;
+  async function confirmRejection(){
+   const comment=rejection?.comment.trim();
+   if(!rejection||!comment||rejectionReason||loading||submitting.current)return;
+   submitting.current=true;
+   try {
+    await onReject(rejection.summary,comment);
+    setRejection(null);
+   } catch {
+    // The mutation exposes the failure. Keep the reviewed batch and reason.
+   } finally {
+    submitting.current=false;
+   }
+  }
+
   const decisions = (summary: ProjectSummary) => (
     <details
       className="relative inline-flex"
@@ -1964,7 +2000,7 @@ function ValidationsPanel({
         </button>
         <button
           type="button"
-          disabled={loading||!canApply(summary,'approved')}
+          disabled={loading||checking||!canApply(summary,'approved')}
           title={canApply(summary,'approved')?undefined:'Aucune ligne approuvable ou lot supérieur à 62 lignes.'}
           onClick={() => onApprove(summary)}
           className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-bold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-900/30"
@@ -1974,11 +2010,11 @@ function ValidationsPanel({
         </button>
         <button
           type="button"
-          disabled={loading||!canApply(summary,'rejected')}
+          disabled={loading||checking||!canApply(summary,'rejected')}
           title={canApply(summary,'rejected')?undefined:'Aucune ligne refusable ou lot supérieur à 62 lignes.'}
-          onClick={() => {
-            setRejecting(summary);
-            setRejectionComment("");
+          onClick={()=>{
+            const detailRows=resourceTimeDecisionRows(summary.detailRows,'rejected',selfEmployeeId);
+            setRejection({summary:{...summary,detailRows},comment:''});
           }}
           className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-bold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50 dark:text-rose-300 dark:hover:bg-rose-900/30"
         >
@@ -1999,7 +2035,23 @@ return <><ResourceDataTable label="Validations indépendantes des pointages" row
  renderCard={row=><article className="space-y-3 rounded-lg border p-4"><div className="flex items-start justify-between gap-2"><h3 className="text-sm font-semibold">{row.project_number} · {row.project_designation}</h3>{decisions(row)}</div><p className="text-xs">{formatDate(row.firstDate)} → {formatDate(row.lastDate)} · {row.resourcesCount??"Non disponible"} ressources</p><p className="text-sm">{formatHours(projectTotals(row).hours)} · <TimeMoneyValue entries={row.detailRows}/></p><HrStatusBadge status="submitted" label="À valider"/></article>}
  legend="La décision serveur exige une autorité habilitée et indépendante de la personne. Les heures approuvées sont immuables."
  />
- {rejecting&&<P6Drawer title={'Refuser les pointages · '+rejecting.project_number} subtitle="Le motif est conservé dans le workflow canonique." onClose={()=>setRejecting(null)} size="standard" footer={<><P6Button onClick={()=>setRejecting(null)}>Annuler</P6Button><P6Button variant="danger" disabled={!rejectionComment.trim()||loading||!canApply(rejecting,'rejected')} onClick={()=>{onReject(rejecting,rejectionComment.trim());setRejecting(null);setRejectionComment('');}}>Confirmer le refus</P6Button></>}><label className="block text-sm">Motif et correction attendue<textarea className={hrInputClassName+' mt-2 min-h-24 w-full'} value={rejectionComment} onChange={event=>setRejectionComment(event.target.value)}/></label></P6Drawer>}
+ {rejection&&<P6Drawer title={(english?'Reject time entries':'Refuser les pointages')+' · '+rejection.summary.project_number}
+   subtitle={english?'Only the entries and versions reviewed when this drawer opened will be submitted.':'Seuls les pointages et versions contrôlés à l’ouverture de ce tiroir seront transmis.'}
+   onClose={closeRejection} size="standard" footer={<>
+    <P6Button disabled={loading} onClick={closeRejection}>{english?'Cancel':'Annuler'}</P6Button>
+    <P6Button variant="danger" loading={loading} disabled={!rejection.comment.trim()||!!rejectionReason} disabledReason={rejectionReason} onClick={()=>void confirmRejection()}>{english?'Confirm rejection':'Confirmer le refus'}</P6Button>
+   </>}>
+   <div className="space-y-3">
+    <p>{english?'Entries in the batch':'Pointages du lot'} · {formatP6Number(rejection.summary.detailRows.length,{locale:english?'en':'fr'})}</p>
+    {rejectionFailed&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{english?'The rejection was not confirmed. Your reason is preserved in this drawer. Check the current entries before trying again.':'Le refus n’a pas été confirmé. Votre motif est conservé dans ce tiroir. Vérifiez les pointages actuels avant de réessayer.'}</p>}
+    {rejectionReason&&<p role="status" className="text-sm text-amber-800 dark:text-amber-200">{rejectionReason}</p>}
+    {refreshFailed&&<P6Button disabled={checking||loading} onClick={onRefresh}>{english?'Reload time entries':'Recharger les pointages'}</P6Button>}
+    <label className="block text-sm">{english?'Reason and requested correction':'Motif et correction attendue'}
+     <textarea className={hrInputClassName+' mt-2 min-h-24 w-full'} disabled={loading} value={rejection.comment} onChange={event=>setRejection({...rejection,comment:event.target.value})}/>
+    </label>
+   </div>
+  </P6Drawer>}
+ {confirmation}
  </>;
 }
 
@@ -2852,6 +2904,7 @@ export default function HrTimeActivitiesPage({
   const closeTimeAlert=()=>setWorkspace({timeAlert:'',timeAlertEntry:''});
 
   const [detailOpen,setDetailOpen]=useState(false);
+  const [rejection,setRejection]=useState<TimeRejectionDraft|null>(null);
   const [weeklyDraft,setWeeklyDraft]=useState<{organizationId:string;assignment:StaffingOwnTimeScope|null}|null>(null);
   const [drawer, setDrawer] = useState<{
     summary: ProjectSummary;
@@ -2885,6 +2938,10 @@ export default function HrTimeActivitiesPage({
       if(status==='approved'||status==='rejected'){
         if(!capabilities.canValidate) throw Error('Autorisation de validation requise.');
         const rows=resourceTimeDecisionRows(summary.detailRows,status,query.data.selfEmployeeId);
+        if(status==='rejected'&&(query.isError||query.isFetching||query.isPlaceholderData||tenantLoading||tenantSwitching||tenantError||
+          active?.id!==query.data.organization.id||!allowedModules.includes('resources')||
+          !resourceTimeSameDecisionRows(summary.detailRows,rows)||summary.organization_id!==query.data.organization.id))
+          throw Error(english?'The reviewed time entries have changed or could not be verified.':'Les pointages contrôlés ont changé ou n’ont pas pu être vérifiés.');
         await decideTimeEntries(query.data.organization.id,rows,status,comment);
         return;
       }
@@ -2902,7 +2959,7 @@ export default function HrTimeActivitiesPage({
         .select('id');
       if(error||changed?.length!==ids.length) throw Error('Archivage non confirmé pour toutes les lignes. Relisez les états avant de réessayer.');
     },
-    onSettled: refresh,
+    onSettled:()=>queryClient.invalidateQueries({queryKey:['hr-time-activities',orgId]}),
   });
   if (query.isLoading)
     return (
@@ -2910,7 +2967,7 @@ export default function HrTimeActivitiesPage({
         Chargement...
       </div>
     );
-  if (query.error || !query.data) return <div className="space-y-4">
+  if (!query.data||query.error&&!(rejection&&activeTab==='validations'&&rejection.summary.organization_id===query.data.organization.id)) return <div className="space-y-4">
     <PageHeader title="Temps & activités" subtitle="Pointages et validations du périmètre Ressources."/>
     <P6EmptyState title="Lecture des pointages indisponible" description={query.error?.message ?? 'Source des pointages indisponible.'} action={<P6Button onClick={() => void query.refetch()}>Réessayer</P6Button>}/>
   </div>;
@@ -2933,7 +2990,7 @@ export default function HrTimeActivitiesPage({
   };
   const selfEmployee=data.employees.find(employee=>employee.id===data.selfEmployeeId);
   const ownAssignment=staffingOwnTimeScope(tenantSwitching||query.isError?null:assignmentContext,workspace,selfEmployee?.id??null,data.projects);
-  const canWriteWeek=capabilities.canWrite&&data.weeklyAvailable;
+  const canWriteWeek=!query.isError&&capabilities.canWrite&&data.weeklyAvailable;
   const canOpenWeek=canWriteWeek&&(!assignmentRequested||!!ownAssignment);
   const canSaveWeek=canWriteWeek&&weeklyDraft?.organizationId===data.organization.id&&
     (weeklyDraft.assignment?staffingOwnTimeScopeMatches(weeklyDraft.assignment,ownAssignment):!assignmentRequested);
@@ -3108,7 +3165,7 @@ export default function HrTimeActivitiesPage({
           {formatP6Date(resourceContext.from,{locale:english?'en':'fr'})} → {formatP6Date(resourceContext.to,{locale:english?'en':'fr'})}
          </P6CoverageNotice>
        : <P6CoverageNotice title={resourceContextCopy.unavailable} tone="warning" action={<P6Button onClick={()=>clearTimePeriod(resource360TimeDefaults)}>{resourceContextCopy.clear}</P6Button>}>{resourceContextCopy.unavailableDetail}</P6CoverageNotice>)}
-      {bulkStatusMutation.isError&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{bulkStatusMutation.error instanceof Error?bulkStatusMutation.error.message:'Décision non confirmée. Relisez les pointages avant de réessayer.'}</p>}
+      {bulkStatusMutation.isError&&(!rejection||activeTab!=='validations'||bulkStatusMutation.variables?.status!=='rejected')&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{bulkStatusMutation.error instanceof Error?bulkStatusMutation.error.message:'Décision non confirmée. Relisez les pointages avant de réessayer.'}</p>}
       {readOnly && <p role="status" className="rounded-lg border border-amber-300 p-3 text-sm text-amber-800 dark:border-amber-900 dark:text-amber-200">Certaines actions et mesures exigent des sources supplémentaires. <details className="mt-1"><summary>Détail des sources</summary>{data.compatibilityNotices.join(" ")}</details></p>}
       {detailOpen&&<P6Drawer title="Temps · données détaillées" subtitle="Saisies canoniques du périmètre filtré. Le statut distingue saisi et réel approuvé." onClose={()=>setDetailOpen(false)} size="xl" expandable><ResourceDataTable<TimeEntry> label="Toutes les rubriques Temps" rows={entries} columns={detailColumns.map(column=>({...column,value:row=>{const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:"rh_temps_activites_detail",sheetName:"Temps et activités",columns:detailColumns}} contextKey="rh-time-all-data"/></P6Drawer>}
 
@@ -3128,16 +3185,16 @@ export default function HrTimeActivitiesPage({
           onApprove={(summary) =>
             bulkStatusMutation.mutate({ summary, status: "approved" })
           }
-          onReject={(summary, comment) =>
-            bulkStatusMutation.mutate({
-              summary,
-              status: "rejected",
-              comment,
-            })
-          }
+          onReject={async(summary,comment)=>{await bulkStatusMutation.mutateAsync({summary,status:'rejected',comment});}}
+          rejection={rejection?.summary.organization_id===data.organization.id?rejection:null}
+          setRejection={next=>{if(!next||next.summary.id!==rejection?.summary.id)bulkStatusMutation.reset();setRejection(next);}}
+          rejectionFailed={bulkStatusMutation.isError&&bulkStatusMutation.variables?.status==='rejected'}
+          refreshFailed={query.isError}
+          onRefresh={()=>void query.refetch()}
+          checking={query.isFetching||query.isPlaceholderData||tenantLoading||tenantSwitching}
           loading={bulkStatusMutation.isPending}
           selfEmployeeId={data.selfEmployeeId}
-          canDecide={Boolean(viewCapabilities.canWrite&&viewCapabilities.canValidate)}
+          canDecide={Boolean(!query.isError&&viewCapabilities.canWrite&&viewCapabilities.canValidate&&!tenantError&&active?.id===data.organization.id&&allowedModules.includes('resources'))}
         />
       )}
       {activeTab === "graphs" && (

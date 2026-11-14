@@ -32,6 +32,14 @@ export function resourceTimeDecisionRows<T extends TimeValidationEntry>(rows:rea
   (decision==='rejected' || row.activity_date<=today));
 }
 
+/** Reopen a batch if any of its reviewed rows changed. */
+export function resourceTimeSameDecisionRows(expected:readonly TimeValidationEntry[],current:readonly TimeValidationEntry[]){
+ if(!expected.length||expected.length>timeValidationBatchLimit||expected.length!==current.length)return false;
+ const versions=new Map(current.map(row=>[row.id,row.updated_at]));
+ return versions.size===current.length&&new Set(expected.map(row=>row.id)).size===expected.length&&
+  expected.every(row=>!!row.id&&!!row.updated_at&&versions.get(row.id)===row.updated_at);
+}
+
 export function resourceTimeDecisionConfirmed(expected:readonly string[],actual:unknown) {
  return expected.length>0 && Array.isArray(actual) && expected.length===actual.length && new Set(actual).size===actual.length &&
   actual.every(id=>expected.includes(id));
