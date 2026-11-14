@@ -63,11 +63,14 @@ async function recipeEnvironment(localPulse) {
 
 export function recipeNextCommands(args) {
   const listen = ['--hostname', host, '--port', String(port)];
-  if (!args.length || args.length === 1 && args[0] === '--pulse-local') return { build: null, serve: ['dev', '--webpack', ...listen] };
-  if (args.length === 1 && args[0] === '--compiled') {
+  // Acceptance runs from a complete build, so a first request cannot race hot compilation.
+  if (args.length === 0 || args.length === 1 && args[0] === '--compiled') {
     return { build: ['build', '--webpack'], serve: ['start', ...listen] };
   }
-  throw new Error('Options de recette valides : aucune, --compiled ou --pulse-local. Le port reste 3014.');
+  if (args.length === 1 && ['--dev', '--pulse-local'].includes(args[0])) {
+    return { build: null, serve: ['dev', '--webpack', ...listen] };
+  }
+  throw new Error('Options de recette valides : aucune (compilée), --compiled, --dev ou --pulse-local. Le port reste 3014.');
 }
 
 async function run(args) {
@@ -90,7 +93,7 @@ async function run(args) {
 
     const next = path.join(repo, 'node_modules/next/dist/bin/next');
     const childEnv = commands.build ? env : founderDevEnvironment(env, snapshot);
-    console.log('Recette P6ONE — http://' + host + ':' + port + ' — ' + revision.slice(0, 7) + ' — ' + snapshot);
+    console.log('Recette P6ONE — http://' + host + ':' + port + ' — ' + revision.slice(0, 7) + ' — ' + (commands.build ? 'compilée' : 'développement') + ' — ' + snapshot);
 
     let stopping = false;
     let child = null;

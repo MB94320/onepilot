@@ -185,16 +185,17 @@ test('isolated recipe starts Next with the same Windows artifact protection root
 });
 
 
-test('compiled recipe builds before serving on the fixed loopback port and rejects overrides', async () => {
- assert.deepEqual(recipeNextCommands(['--compiled']),{
+test('default recipe builds before serving on the fixed loopback port and rejects overrides', async () => {
+ assert.deepEqual(recipeNextCommands([]),{
   build:['build','--webpack'],
   serve:['start','--hostname','127.0.0.1','--port','3014'],
  });
- assert.deepEqual(recipeNextCommands([]),{
+ assert.deepEqual(recipeNextCommands(['--compiled']),recipeNextCommands([]));
+ assert.deepEqual(recipeNextCommands(['--dev']),{
   build:null,
   serve:['dev','--webpack','--hostname','127.0.0.1','--port','3014'],
  });
- for (const args of [['--port','3000'],['--compiled','--port','3015']]) {
+ for (const args of [['--port','3000'],['--compiled','--port','3015'],['--dev','--compiled']]) {
   assert.throws(()=>recipeNextCommands(args),/port reste 3014/);
  }
  const launcher=await readFile(new URL('../../scripts/p6one-founder-recipe.mjs',import.meta.url),'utf8');
@@ -213,6 +214,6 @@ test('isolated Pulse recipe requires a separate opt-in and forwards only the dec
  assert.deepEqual(pulse,{...regular,P6ONE_PULSE_LOCAL_ENABLED:'1',P6ONE_PULSE_LOCAL_MODEL:'test-model:local'});
  assert.throws(()=>isolatedRecipeEnvironment({...config,P6ONE_PULSE_LOCAL_MODEL:''},inherited,true),/P6ONE_PULSE_LOCAL_MODEL/);
  assert.throws(()=>isolatedRecipeEnvironment({...config,P6ONE_PULSE_LOCAL_ENABLED:'0'},inherited,true),/P6ONE_PULSE_LOCAL_ENABLED/);
- assert.deepEqual(recipeNextCommands(['--pulse-local']),recipeNextCommands([]));
+ assert.deepEqual(recipeNextCommands(['--pulse-local']),recipeNextCommands(['--dev']));
  assert.throws(()=>recipeNextCommands(['--compiled','--pulse-local']),/port reste 3014/);
 });
