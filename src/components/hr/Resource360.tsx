@@ -22,6 +22,7 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {resource360SkillsCopy,resource360SkillsHref} from '@/lib/hr/resource360SkillsNavigation';
 import {resource360TimeCopy,resource360TimeHref,validResource360Period} from '@/lib/hr/resource360TimeNavigation';
+import {pulseResourceLaunchHref} from '@/lib/business/assistantPreparationContext';
 
 type Skill=ResourceSkillProjectionSource&{evidence:string|null;catalog:{name:string;criticality:string|null}|null};
 type Assignment=ResourceAssignment&{id:string;allocation_percent:number;assignment_reason:string|null;project:{name:string;code:string}|null};
@@ -73,11 +74,8 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
    allowedModules.includes('resources')&&resourceId===employeeId?active.slug||active.id:null;
  const timeHref=resourceOrigin?resource360TimeHref(resourceOrigin,employeeId,period.from,period.to,section):null;
  const skillsHref=resourceOrigin?resource360SkillsHref(resourceOrigin,employeeId,period.from,period.to,section):null;
- const assistantHref=query.isSuccess&&active&&active.id===organizationId
-   &&allowedModules.includes('resources')&&allowedModules.includes('documents')
-   &&resourceId&&canonicalResourceId.test(resourceId)
-  ?`/${encodeURIComponent(active.slug||active.id)}/documents/automatisations?assistant_domain=hr&assistant_intent=hr-absence&assistant_resource=${encodeURIComponent(resourceId)}`
-  :null;
+ const assistantHref=resourceOrigin&&allowedModules.includes('documents')
+  ?pulseResourceLaunchHref(resourceOrigin,employeeId,period.from,period.to,section):null;
  return <section className="space-y-5" aria-label="Ressource 360">
   <header><h2 className="text-base font-semibold">Ressource 360</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Sources canoniques · période mesurée · aucune affectation ne vaut preuve de temps réel.</p></header>
   <P6WorkflowSelector presentation="segmented" label="Lecture Ressource 360" value={section} onChange={section=>setPeriod({section})} items={[{key:'overview',label:'Synthèse'},{key:'assignments',label:'Affectations'},{key:'skills',label:'Compétences'},{key:'history',label:'Historique'}]}/>
@@ -116,7 +114,7 @@ export function Resource360({organizationId,employeeId}:{organizationId:string;e
    {section==='history'&&<ResourceAuditPanel organizationId={organizationId} employeeId={employeeId}/>}
   </>}
   <nav aria-label="Actions Ressource 360" className="flex flex-wrap gap-2 text-sm"><Link className={goldenSecondaryButtonClassName} href={`${prefix}/charge?charge_view=employees&charge_resource=${encodeURIComponent(employeeId)}`}>Staffing & capacité</Link>{skillsHref&&<Link className={goldenSecondaryButtonClassName} href={skillsHref} prefetch={false}>{skillsCopy.open}</Link>}{timeHref&&<Link className={goldenSecondaryButtonClassName} href={timeHref} prefetch={false}>{timeCopy.open}</Link>}<Link className={goldenSecondaryButtonClassName} href={`${prefix}/onboarding?resource=${encodeURIComponent(employeeId)}`}>Plan d’intégration</Link><Link className={goldenSecondaryButtonClassName} href={`${prefix}/entretiens?resource=${encodeURIComponent(employeeId)}`}>Entretiens</Link>
-   {assistantHref&&<Link className={goldenSecondaryButtonClassName} href={assistantHref} prefetch={false}><P6PulseIcon className="h-4 w-4" aria-hidden/>Préparer la lecture des absences avec P6ONE Pulse</Link>}
+   {assistantHref&&<Link className={goldenSecondaryButtonClassName} href={assistantHref} prefetch={false}><P6PulseIcon className="h-4 w-4" aria-hidden/>{english?'Prepare leave review with P6ONE Pulse':'Préparer la lecture des absences avec P6ONE Pulse'}</Link>}
   </nav>
  </section>;
 }

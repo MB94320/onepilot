@@ -42,13 +42,13 @@ test('Ressources and Architecture compose the shared shell with complete reads a
  assert.match(directory, /auditError[\s\S]+?auditPending[\s\S]+?<P6Loading[\s\S]+?<AuditHistoryPanel/);
 });
 
-test('Resource 360 links to absence preparation only with a readable UUID and both modules in the active tenant',()=>{
+test('Resource 360 links to absence preparation only from a fresh tenant-scoped read with both modules',()=>{
  const page=readFileSync(new URL('../../src/components/hr/Resource360.tsx',import.meta.url),'utf8');
  assert.match(page,/return \{resourceId:person.data.id,measured/);
- assert.match(page,/assistantHref=query.isSuccess&&active&&active.id===organizationId\s*&&allowedModules.includes\('resources'\)&&allowedModules.includes\('documents'\)\s*&&resourceId&&canonicalResourceId.test\(resourceId\)/);
- assert.match(page,/documents\/automatisations\?assistant_domain=hr&assistant_intent=hr-absence&assistant_resource=\$\{encodeURIComponent\(resourceId\)\}`/);
+ assert.match(page,/resourceOrigin=valid&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&!tenantLoading&&!tenantError&&active\?\.id===organizationId/);
+ assert.match(page,/assistantHref=resourceOrigin&&allowedModules.includes\('documents'\)\s*\?pulseResourceLaunchHref\(resourceOrigin,employeeId,period.from,period.to,section\):null/);
  assert.match(page,/aria-label="Actions Ressource 360"[\s\S]+?assistantHref&&<Link className=\{goldenSecondaryButtonClassName\} href=\{assistantHref\} prefetch=\{false\}/);
-  assert.match(page,/<P6PulseIcon className="h-4 w-4" aria-hidden\/>Préparer la lecture des absences avec P6ONE Pulse/);
+ assert.match(page,/<P6PulseIcon className="h-4 w-4" aria-hidden\/>\{english\?'Prepare leave review with P6ONE Pulse':'Préparer la lecture des absences avec P6ONE Pulse'\}/);
 });
 
 test('assignment tables link the authorized project and resource without depending on edit rights',()=>{

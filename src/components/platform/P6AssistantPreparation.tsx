@@ -9,7 +9,7 @@ import {documentPulseReviewSelection,documentReviewFromPulseHref} from "@/lib/bu
 import {assistantSelection} from "@/lib/business/assistantTopics";
 import {pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from "@/lib/business/assistantCommerceSource";
 import {pulseAuditRead,pulseAuditReadFailure,pulseAuditSource} from "@/lib/business/assistantAuditSource";
-import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
+import {ambiguousPulseParameters,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseResourceReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,assistantRequestedProject,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
@@ -73,7 +73,7 @@ const preparationCopy = {
   description:'Assistant conversationnel de P6ONE AI · choisissez un domaine et une intention pour retrouver les routes sources autorisées de l’organisation.',
   preparation:'Préparation de la demande',domain:'Domaine',chooseDomain:'Choisir un domaine',intent:'Question ou intention',chooseIntent:'Choisir une intention',
   contextSources:'Contexte et routes sources',organization:'Organisation',sourceCoverage:'Couverture des routes sources',complete:'Toutes attendues autorisées',partial:'Certaines autorisées',unavailable:'Aucune autorisée',coverageBasis:'Méthode de couverture',authorizationOnly:'Autorisations et contexte uniquement',
-  invalidResource:'Le filtre ressource est invalide.',resourceForwarded:'Filtre ressource transmis aux pages RH. Chaque page vérifie l’accès à la ressource.',removeResource:'Retirer le filtre ressource',
+  invalidResource:'Le filtre ressource est invalide.',resourceForwarded:'Filtre ressource transmis aux pages RH. Chaque page vérifie l’accès à la ressource.',removeResource:'Retirer le filtre ressource',returnToResource:'Revenir à Ressource 360',
   absencePeriod:'Période de consultation des absences',from:'Du',to:'Au',invalidAbsencePeriod:'Corrigez les dates pour ouvrir les absences de cette période.',
   documentQuery:'Document recherché',documentQueryPlaceholder:'Référence, titre ou propriétaire',invalidDocumentQuery:'La recherche documentaire doit contenir au plus 120 caractères sans caractère de contrôle.',
   searchCatalogue:'Rechercher dans le catalogue',searchDescription:'Lecture directe des métadonnées autorisées : référence, titre, propriétaire et statut.',searchingCatalogue:'Recherche dans le catalogue…',searchEmpty:'Aucune fiche accessible ne correspond à cette recherche.',searchResults:'Résultats documentaires',searchCount:(count:number)=>`${count} fiche(s) accessible(s) trouvée(s).`,documentOwner:'Propriétaire',unassigned:'Non renseigné',searchUnavailable:'La recherche dans le catalogue est indisponible.',
@@ -106,7 +106,7 @@ const preparationCopy = {
   description:'Conversational assistant for P6ONE AI · choose a domain and an intent to find the organization source routes you are allowed to access.',
   preparation:'Request preparation',domain:'Domain',chooseDomain:'Choose a domain',intent:'Question or intent',chooseIntent:'Choose an intent',
   contextSources:'Context and source routes',organization:'Organization',sourceCoverage:'Source route coverage',complete:'All expected routes authorized',partial:'Some routes authorized',unavailable:'No route authorized',coverageBasis:'Coverage method',authorizationOnly:'Authorization and context only',
-  invalidResource:'The resource filter is invalid.',resourceForwarded:'The resource filter is passed to HR pages. Each page verifies access to the resource.',removeResource:'Remove resource filter',
+  invalidResource:'The resource filter is invalid.',resourceForwarded:'The resource filter is passed to HR pages. Each page verifies access to the resource.',removeResource:'Remove resource filter',returnToResource:'Return to Resource 360',
   absencePeriod:'Leave review period',from:'From',to:'To',invalidAbsencePeriod:'Correct the dates to open leave records for this period.',
   documentQuery:'Document search',documentQueryPlaceholder:'Reference, title or owner',invalidDocumentQuery:'Document search must contain no more than 120 characters and no control character.',
   searchCatalogue:'Search catalogue',searchDescription:'Direct read of authorized metadata: reference, title, owner and status.',searchingCatalogue:'Searching catalogue…',searchEmpty:'No accessible record matches this search.',searchResults:'Document results',searchCount:(count:number)=>`${count} accessible record(s) found.`,documentOwner:'Owner',unassigned:'Not provided',searchUnavailable:'Catalogue search is unavailable.',
@@ -227,6 +227,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const modules=canReadDocuments?[...allowedModules,...(canAdmin?["admin"]:[])]:[];
   const [workspace,updateWorkspace]=useWorkspaceQuery(pulseWorkspaceDefaults);
   const {domains,domain,intent,links,missingSources,sourceCoverage,resource,invalidResource,absenceContext,absenceFrom,absenceTo,invalidAbsencePeriod,documentContext,documentQuery,invalidDocumentQuery}=assistantSelection(workspace.assistant_domain,workspace.assistant_intent,orgId,modules,workspace);
+  const resourceOriginHref=resource&&intent?.id==='hr-absence'&&modules.includes('resources')
+    ?pulseResourceReturnHref(orgId,resource,workspace.assistant_resource_origin,workspace.assistant_resource_from,workspace.assistant_resource_to,workspace.assistant_resource_section):null;
   const contextKey=pulseDraftContextKey({
     tenant:tenant?.id,domain:domain?.id,intent:intent?.id,project:assistantProjectReference(workspace.assistant_project)??'',
     document:documentQuery,resource,absenceFrom,absenceTo,invalid:ambiguousContext||invalidResource||invalidAbsencePeriod||invalidDocumentQuery,
@@ -356,7 +358,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
 
         {(resource||invalidResource)&&<div className="flex flex-wrap items-center gap-2 text-sm">
           {invalidResource ? <p role="alert">{copy.invalidResource}</p> : <p>{copy.resourceForwarded}</p>}
-          <P6Button variant="ghost" onClick={()=>updateWorkspace({assistant_resource:''})}>{copy.removeResource}</P6Button>
+          {resourceOriginHref&&<Link href={resourceOriginHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.returnToResource}</Link>}
+          <P6Button variant="ghost" onClick={()=>updateWorkspace({assistant_resource:'',assistant_resource_origin:'',assistant_resource_from:'',assistant_resource_to:'',assistant_resource_section:''})}>{copy.removeResource}</P6Button>
         </div>}
         {absenceContext&&<div className="space-y-2">
           <div className="grid gap-3 sm:grid-cols-2" aria-label={copy.absencePeriod}>

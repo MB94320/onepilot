@@ -1,10 +1,12 @@
 import {assistantWorkspaceDefaults} from './assistantTopics.ts';
 import {assistantProjectId} from './assistantProjectFacts.ts';
 import {projectDetailViews,type ProjectDetailView} from '../projects/projectDetailNavigation.ts';
+import {resource360TimeHref} from '../hr/resource360TimeNavigation.ts';
 
 export const pulseWorkspaceDefaults = {
   ...assistantWorkspaceDefaults, assistant_review: '', assistant_review_document: '', assistant_document_search: '', assistant_document_page: '', assistant_project_read: '',
   assistant_project_origin: '', assistant_project_view: '', assistant_search_document: '',
+  assistant_resource_origin: '', assistant_resource_from: '', assistant_resource_to: '', assistant_resource_section: '',
   assistant_commerce_read: '', assistant_audit_read: '',
 };
 
@@ -48,6 +50,29 @@ export function pulseProjectReturnHref(orgId:string,projectId:string,origin:stri
  const id=assistantProjectId(projectId);
  if(!orgId||!id||assistantProjectId(origin)!==id||!projectDetailViews.includes(view as ProjectDetailView))return null;
  return '/'+encodeURIComponent(orgId)+'/projects/'+id+'?'+new URLSearchParams({view}).toString();
+}
+
+const pulseResourceId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+function canonicalPulseResourceId(value:string) {
+ return pulseResourceId.test(value)?value.toLowerCase():null;
+}
+
+export function pulseResourceLaunchHref(orgId:string,resourceId:string,from:string,to:string,section:string) {
+ const resource=canonicalPulseResourceId(resourceId);
+ if(!resource||!resource360TimeHref(orgId,resource,from,to,section))return null;
+ const query=new URLSearchParams({
+  assistant_domain:'hr',assistant_intent:'hr-absence',assistant_resource:resource,
+  assistant_absence_from:from,assistant_absence_to:to,
+  assistant_resource_origin:resource,assistant_resource_from:from,assistant_resource_to:to,assistant_resource_section:section,
+ });
+ return '/'+encodeURIComponent(orgId)+'/documents/automatisations?'+query.toString();
+}
+
+export function pulseResourceReturnHref(orgId:string,resourceId:string,origin:string,from:string,to:string,section:string) {
+ const resource=canonicalPulseResourceId(resourceId);
+ if(!resource||canonicalPulseResourceId(origin)!==resource||!resource360TimeHref(orgId,resource,from,to,section))return null;
+ const query=new URLSearchParams({resource,'resource.from':from,'resource.to':to,'resource.section':section});
+ return '/'+encodeURIComponent(orgId)+'/rh/ressources?'+query.toString();
 }
 export type PulseProjectContextLink={id:'project'|'finance'|'collections'|'quality';module:'projects'|'finance'|'quality';href:string};
 type PulseProjectIntent='project-summary'|'project-deviation'|'project-milestones'|'project-report';
