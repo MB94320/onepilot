@@ -24,6 +24,7 @@ import * as commerceContinuity from '../../src/lib/business/commerceContinuity.t
 import * as commerceGeography from '../../src/lib/business/commerceGeography.ts';
 import * as commerceAnalysisCopy from '../../src/lib/p6-ui/commerceAnalysisCopy.ts';
 import {readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+import {renderTable} from './render-data-table.ts';
 
 type RegionFeature={properties:{code:string;nom:string}};
 const fixture=JSON.parse(readFileSync('tests/fixtures/geography-regional-opportunities.json','utf8')) as P6GeographicMeasure[];
@@ -316,7 +317,8 @@ test('one authorized tenant renders three distinct intensities and the exact reg
  assert.deepEqual(model.locatedOpportunities.map(row=>[row.id,row.region,row.amount]),[[id(1),'11',120_000],[id(2),'84',55_000],[id(3),'93',15_000],[id(4),'',5_000]]);
 
  function render(region:string){
-  const search=new URLSearchParams({geoCountry:'FRA',geoRegion:region,geoMetric:'pipeline','table.commerce-map-opportunities.search':'Opportunity'});
+  const search=new URLSearchParams({geoCountry:'FRA',geoRegion:region,geoMetric:'pipeline','table.commerce-map-opportunities.search':'Opportunity',
+   'table.commerce-map-opportunities.density':'compact','table.commerce-map-opportunities.sort':'amount','table.commerce-map-opportunities.direction':'desc'});
   const copy={useP6SelectorLanguage:()=>'EN'};
   const query={useWorkspaceQuery:(defaults:Record<string,string>)=>[readWorkspaceQuery(search,defaults),()=>{}]};
   const golden={goldenDatasetSelectClassName:'dataset-select',goldenSecondaryButtonClassName:'secondary'};
@@ -366,6 +368,24 @@ test('one authorized tenant renders three distinct intensities and the exact reg
  const party=links.find(link=>link.pathname===`/${org}/commerce/tiers`);
  assert.equal(opportunity?.searchParams.get('opportunityId'),id(2));
  assert.equal(opportunity?.searchParams.get('cockpitGeoRegion'),'84');
+ assert.ok(opportunity);
+ const returnFromOpportunity=commerceContinuity.commerceOpportunityReturn(org,new URL(opportunity.href).searchParams);
+ assert.ok(returnFromOpportunity?.source==='cockpit');
+ const returned=new URL(returnFromOpportunity.href,'https://fixture.invalid').searchParams;
+ assert.equal(returned.get('geoCountry'),'FRA');
+ assert.equal(returned.get('geoRegion'),'84');
+ assert.equal(returned.get('from'),'2026-11-01');
+ assert.equal(returned.get('through'),'2026-11-30');
+ assert.equal(returned.get('table.commerce-map-opportunities.search'),'Opportunity');
+ assert.equal(returned.get('table.commerce-map-opportunities.sort'),'amount');
+ assert.equal(returned.get('table.commerce-map-opportunities.direction'),'desc');
+ assert.equal(returned.get('table.commerce-map-opportunities.density'),'compact');
+ const table=renderTable({contextKey:'commerce-map-opportunities',rows:[{id:id(2),name:'Opportunity 2'}]}, {}, 'EN', Object.fromEntries(returned));
+ assert.match(table,/data-density="compact"/);
+ assert.match(table,/<li>Opportunity 2<\/li>/);
+ for(const invalid of ['inline','compact&density=comfortable']){
+  assert.equal(commerceContinuity.commerceMapTableContext(new URLSearchParams(`density=${invalid}`),'').has('density'),false);
+ }
  assert.equal(party?.searchParams.get('partyId'),id(102));
  assert.ok(party);
  const back=commerceContinuity.commerceMapPartyReturnHref(org,id(102),party.searchParams);
@@ -375,5 +395,6 @@ test('one authorized tenant renders three distinct intensities and the exact reg
  assert.equal(backQuery.get('geoRegion'),'84');
  assert.equal(backQuery.get('from'),'2026-11-01');
  assert.equal(backQuery.get('table.commerce-map-opportunities.search'),'Opportunity');
+ assert.equal(backQuery.get('table.commerce-map-opportunities.density'),'compact');
  assert.doesNotMatch(country+region,/>Opportunity [56]<|>Party 5</);
 });

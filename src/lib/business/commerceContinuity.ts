@@ -104,7 +104,7 @@ export function commerceCockpitPeriodMatches(createdAt:string,from:string,throug
  return Boolean(created&&(!from||created>=from)&&(!through||created<=through));
 }
 
-const mapTableFields={search:120,filters:1000,sort:12,direction:4,page:9} as const;
+const mapTableFields={search:120,filters:1000,sort:12,direction:4,page:9,density:11} as const;
 export function commerceMapTableContext(search:Pick<URLSearchParams,'getAll'>,prefix='table.commerce-map-opportunities.'){
  const context=new URLSearchParams();
  for(const [key,limit] of Object.entries(mapTableFields)){
@@ -114,6 +114,7 @@ export function commerceMapTableContext(search:Pick<URLSearchParams,'getAll'>,pr
   if(key==='direction'&&value!=='asc'&&value!=='desc')continue;
   if(key==='page'&&!/^[1-9][0-9]{0,8}$/.test(value))continue;
   if(key==='sort'&&!['title','amount','source','region','contribution'].includes(value))continue;
+  if(key==='density'&&value!=='comfortable'&&value!=='compact')continue;
   context.set(key,value);
  }
  return context;
