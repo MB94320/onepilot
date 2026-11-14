@@ -95,6 +95,7 @@ test("tenant overview distinguishes a confirmed zero from missing, invalid or du
  for(const [values,expected] of [[["0"],0],[[5],5],[[],null],[[null],null],[[""],null],[[0,5],null]] as const){
   const {db}=port(false,false,[...values]);
   const model=await readAdminModel(db,context("A"),"overview");
-  assert.equal(model.metrics?.seatsUsed,expected);
+  assert.ok("metrics" in model && model.metrics && "seatsUsed" in model.metrics);
+  assert.equal(model.metrics.seatsUsed,expected);
  }
 });
