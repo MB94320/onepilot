@@ -6,7 +6,7 @@ import {createClient} from '@/lib/supabase/server';
 
 const headers={'Cache-Control':'private, no-store','Vary':'Cookie'};
 const scopes=Object.keys(financeAuthoritySubmodules) as FinanceAuthorityScope[];
-const actions:FinanceAuthorityAction[]=['read','export'];
+const actions:FinanceAuthorityAction[]=['read','write','export'];
 
 /** Server projection of independent canonical and effective Finance artifact
  * authorities. Every exact submodule fails closed without grant inheritance. */
@@ -43,6 +43,7 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
    },
   },action);
   if(action==='read'&&!decision.canRead)return NextResponse.json({message:'Lecture Finance non autorisée dans ce périmètre.'},{status:403,headers});
+  if(action==='write'&&!decision.canWrite)return NextResponse.json({message:'Écriture Finance non autorisée dans ce périmètre.'},{status:403,headers});
   if(action==='export'&&!decision.canExport)return NextResponse.json({message:'Export Finance non autorisé dans ce périmètre.'},{status:403,headers});
   return NextResponse.json(decision,{headers});
  }catch(error){

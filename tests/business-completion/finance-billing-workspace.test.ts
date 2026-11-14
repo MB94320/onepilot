@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {getFinanceBillingCopy} from '../../src/components/finance/financeBillingCopy.ts';
 import {financeReceivableAlertMatches} from '../../src/lib/business/financePeriods.ts';
 import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
-import {financeArtifactAuthority,financeAuthoritySubmodules,requestFinanceArtifactAuthority} from '../../src/lib/finance/authorization.ts';
+import {financeArtifactAuthority,financeAuthoritySubmodules,requestFinanceArtifactAuthority,requestFinanceCollectionPaymentAuthority} from '../../src/lib/finance/authorization.ts';
 
 const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
 const defaults={finance_view:'pilotage',finance_alert:'',finance_project:'',finance_year:''};
@@ -50,7 +50,7 @@ test('finance artifact authority intersects independent canonical and exact effe
   decide:async(organizationId,permission)=>{canonical.push(`${organizationId}:${permission}`);return {data:true,error:null};},
   guard:async(organizationId,submodule,action)=>{guarded.push(`${organizationId}:${submodule}:${action}`);return {data:action==='view',error:null};},
  });
- assert.deepEqual(decision,{canRead:true,canExport:false});
+ assert.deepEqual(decision,{canRead:true,canWrite:false,canExport:false});
  assert.deepEqual(canonical,['tenant-a:READ','tenant-a:EXPORT']);
  assert.deepEqual(guarded,['tenant-a:finance.billing:view','tenant-a:finance.billing:export']);
  assert.deepEqual(financeAuthoritySubmodules,{
@@ -68,13 +68,13 @@ test('finance read action never queries export and projection preserves acquired
  const readCalls:string[]=[];
  const deps={
   context:async()=>({tenants:[{id:'tenant-a',slug:'asteria'}],allowedModules:['finance']}),
-  decide:async(_organizationId:string,permission:'READ'|'EXPORT')=>{readCalls.push(permission);return permission==='READ'?{data:true,error:null}:{data:false,error:new Error('export unavailable')};},
-  guard:async(_organizationId:string,_submodule:string,action:'view'|'export')=>{readCalls.push(action);return action==='view'?{data:true,error:null}:{data:false,error:new Error('export guard unavailable')};},
+  decide:async(_organizationId:string,permission:'READ'|'WRITE'|'EXPORT')=>{readCalls.push(permission);return permission==='READ'?{data:true,error:null}:{data:false,error:new Error('authority unavailable')};},
+  guard:async(_organizationId:string,_submodule:string,action:'view'|'edit'|'export')=>{readCalls.push(action);return action==='view'?{data:true,error:null}:{data:false,error:new Error('guard unavailable')};},
  };
- assert.deepEqual(await financeArtifactAuthority('asteria','overview',deps,'read'),{canRead:true,canExport:false});
+ assert.deepEqual(await financeArtifactAuthority('asteria','overview',deps,'read'),{canRead:true,canWrite:false,canExport:false});
  assert.deepEqual(readCalls,['READ','view']);
  readCalls.length=0;
- assert.deepEqual(await financeArtifactAuthority('asteria','overview',deps),{canRead:true,canExport:false});
+ assert.deepEqual(await financeArtifactAuthority('asteria','overview',deps),{canRead:true,canWrite:false,canExport:false});
  assert.deepEqual(readCalls,['READ','view','EXPORT','export']);
 });
 
@@ -82,13 +82,38 @@ test('finance authority client requests fresh no-store action decisions and fail
  let observed:Parameters<typeof fetch>|undefined;
  const allowed=await requestFinanceArtifactAuthority('asteria sud','collections','export',async(...args)=>{
   observed=args;
-  return new Response(JSON.stringify({canRead:true,canExport:true}),{status:200,headers:{'content-type':'application/json'}});
+  return new Response(JSON.stringify({canRead:true,canWrite:false,canExport:true}),{status:200,headers:{'content-type':'application/json'}});
  });
- assert.deepEqual(allowed,{canRead:true,canExport:true});
+ assert.deepEqual(allowed,{canRead:true,canWrite:false,canExport:true});
  assert.equal(observed?.[0],'/api/organizations/asteria%20sud/finance/authority?scope=collections&action=export');
  assert.deepEqual(observed?.[1],{cache:'no-store',credentials:'same-origin'});
  await assert.rejects(()=>requestFinanceArtifactAuthority('asteria','billing','export',async()=>new Response('{}',{status:403})),/non autorisée/);
  await assert.rejects(()=>requestFinanceArtifactAuthority('asteria','billing',undefined,async()=>new Response('{}',{status:200,headers:{'content-type':'application/json'}})),/indisponible/);
+});
+
+test('collection payment authority requires fresh exact WRITE for both Cash and Collections',async()=>{
+ const canonical:string[]=[];
+ const guarded:string[]=[];
+ const write=await financeArtifactAuthority('asteria','cash',{
+  context:async()=>({tenants:[{id:'tenant-a',slug:'asteria'}],allowedModules:['finance']}),
+  decide:async(organizationId,permission)=>{canonical.push(`${organizationId}:${permission}`);return {data:true,error:null};},
+  guard:async(organizationId,submodule,action)=>{guarded.push(`${organizationId}:${submodule}:${action}`);return {data:true,error:null};},
+ },'write');
+ assert.deepEqual(write,{canRead:true,canWrite:true,canExport:false});
+ assert.deepEqual(canonical,['tenant-a:READ','tenant-a:WRITE']);
+ assert.deepEqual(guarded,['tenant-a:finance.cash:view','tenant-a:finance.cash:edit']);
+
+ const urls:string[]=[];
+ assert.equal(await requestFinanceCollectionPaymentAuthority('asteria',async(input,init)=>{
+  urls.push(String(input));
+  assert.deepEqual(init,{cache:'no-store',credentials:'same-origin'});
+  return new Response(JSON.stringify({canRead:true,canWrite:true,canExport:false}),{status:200,headers:{'content-type':'application/json'}});
+ }),true);
+ assert.deepEqual(urls,[
+  '/api/organizations/asteria/finance/authority?scope=cash&action=write',
+  '/api/organizations/asteria/finance/authority?scope=collections&action=write',
+ ]);
+ assert.equal(await requestFinanceCollectionPaymentAuthority('asteria',async(input)=>new Response(JSON.stringify({canRead:true,canWrite:!String(input).includes('collections'),canExport:false}),{status:200,headers:{'content-type':'application/json'}})),false);
 });
 
 test('finance table and chart artifacts require tenant-bound fresh server permissions',()=>{
@@ -109,6 +134,7 @@ test('finance authority route combines canonical RPC and exact effective guards 
  assert.match(route,/module:'finance',submodule,action:guardAction,authorizeMembershipRoles:false/);
  assert.match(route,/error\.status===403\|\|error\.status===404/);
  assert.match(route,/action==='read'&&!decision\.canRead/);
+ assert.match(route,/action==='write'&&!decision\.canWrite/);
  assert.match(route,/action==='export'&&!decision\.canExport/);
  assert.match(route,/scopeValues\.length!==1\|\|!scope\|\|!scopes\.includes\(scope\)/);
  assert.match(route,/actionValues\.length>1\|\|\(actionValues\.length===1&&\(!action\|\|!actions\.includes\(action\)\)\)/);

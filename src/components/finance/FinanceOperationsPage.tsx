@@ -43,7 +43,7 @@ import {financeBillingCollectionsRecordHref,financeCollectionsBillingRecordHref,
 import {financeValuationProjectHref} from '@/lib/finance/valuationProjectNavigation';
 import {financeValuationCopy} from '@/components/finance/financeValuationCopy';
 import {financeMeasuredDraftPatch,financeMeasuredDraftValue} from '@/lib/finance/financePeriodMeasuredPatch';
-import {requestFinanceArtifactAuthority,type FinanceAuthorityScope} from '@/lib/finance/authorization';
+import {requestFinanceArtifactAuthority,requestFinanceCollectionPaymentAuthority,type FinanceAuthorityScope} from '@/lib/finance/authorization';
 import {financeCollectionFollowUpReason,financeCollectionFollowUpSummary} from '@/lib/finance/collectionFollowUp';
 import {financeCollectionPromiseReason,financeCollectionPromiseSummary} from '@/lib/finance/collectionPromise';
 import {financeReceivableNeedsReconciliation,financeReceivableReconciliation,financeReceivableReconciliationSummary,financeReceivableRegisterAlertMatches,readFinanceReceivableAlert,type FinanceReceivableAlert} from '@/lib/finance/receivableReconciliation';
@@ -55,6 +55,7 @@ import {financeInvoicePaymentIntegrityError} from '@/lib/finance/invoicePaymentI
 import {financePeriodCommandOutcomeUncertain,financePeriodCommandReadback,requestFinancePeriodCommand,type FinancePeriodCommand,type FinancePeriodCommandResponse} from '@/lib/finance/periodCommand';
 import {financePeriodProjectSource} from '@/lib/finance/invoiceProjectNavigation';
 import {financeCollectionCurrencyCode,financeCollectionCurrencyCoverage,type FinanceCollectionCurrencyCoverage} from '@/lib/finance/collectionCurrencyCoverage';
+import {financeCollectionPaymentCapacity,financeCollectionPaymentProposal} from '@/lib/finance/collectionPaymentEntry';
 
 type FinanceProject = Tables<"project_projects"> & { title?: string | null };
 type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
@@ -105,6 +106,7 @@ type ExpenseLine = { editorKey: string; id?: string; expense_date: string; natur
 type PendingFinanceConfirmation=
  |{kind:'receipt';command:FinancePeriodCommand;receipt:Extract<FinancePeriodCommandResponse,{ok:true}>}
  |{kind:'ambiguous';command:FinancePeriodCommand};
+type PreparedCollectionPayment={received:number;nextCollected:number;nextStatus:'collected'|null;currency:string|null};
 
 const supabase = createClient();
 const txt = (value: unknown) => String(value ?? "").trim();
@@ -256,6 +258,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const setStatusFilter=(value:string)=>localizedRegister?setWorkspace({finance_status:value}):setLocalStatusFilter(value);
   const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({});
   const [financeForm, setFinanceForm] = useState<PeriodDraft | null>(null);
+  const [collectionPayment,setCollectionPayment]=useState<{recordId:string;amount:string;error:string}|null>(null);
+  const [preparedCollectionPayment,setPreparedCollectionPayment]=useState<PreparedCollectionPayment|null>(null);
+  const [preparingCollectionPayment,setPreparingCollectionPayment]=useState(false);
+  const paymentPreparationScope=useRef(0);
   const [expenseForm, setExpenseForm] = useState<ExpenseDraft | null>(null);
   const [lines, setLines] = useState<ExpenseLine[]>([]);
   const [expenseSaveNeedsReview, setExpenseSaveNeedsReview] = useState(false);
@@ -281,6 +287,11 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     queryFn:()=>requestFinanceArtifactAuthority(orgId,mode),
     enabled:activeFinanceScope,retry:false,staleTime:0,
   });
+  const collectionPaymentAuthority=useQuery({
+    queryKey:["finance-collection-payment-authority",organizationId],
+    queryFn:()=>requestFinanceCollectionPaymentAuthority(orgId),
+    enabled:activeFinanceScope&&(isBilling||collectionMode),retry:false,staleTime:0,
+  });
   async function authorizeArtifact(action:"read"|"export") {
    try{
     const decision=activeFinanceScope?await requestFinanceArtifactAuthority(orgId,mode,action):null;
@@ -292,6 +303,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
    }
   }
   const canWrite=mode!=="overview"&&writePermission.data===true&&(mode!=="expenses"||!expenseSaveNeedsReview);
+  const canPrepareCollectionPayment=canWrite&&collectionPaymentAuthority.data===true&&!collectionPaymentAuthority.error;
   const projects: FinanceProject[] = data?.projects ?? emptyProjects;
   const projectMap = useMemo(() => new Map(projects.map(row => [row.id, row])), [projects]);
   const focusedProject = projectMap.get(projectFilter);
@@ -458,15 +470,18 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const filtersActive = Boolean(search || requestedInvoice || projectFilter || yearFilter || statusFilter || Object.values(columnFilters).some((values) => values.length));
 
   function resetFilters() { setLocalSearch(""); setLocalStatusFilter(""); setWorkspace({finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""}); setColumnFilters({}); }
-  function editFinance(row?: FinancialPeriod) {
-    if(!canWrite||pendingFinanceConfirmation)return;
+  function editFinance(row?: FinancialPeriod,preparedPayment?:PreparedCollectionPayment) {
+    if(!canWrite||pendingFinanceConfirmation)return false;
     const project = row ? projectMap.get(row.project_id) : focusedProject ?? projects[0];
     const amountDraft=(value:unknown)=>financeMeasuredDraftValue(row?value:value??0);
-    const draft = { id: row?.id, project_id: row?.project_id || project?.id || "", period: monthKey(row?.period_start) || new Date().toISOString().slice(0, 7), baseline_budget: amountDraft(row?row.baseline_budget:project?.baseline_budget ?? project?.ordered_budget ?? project?.budget_amount), production_amount: amountDraft(row?.production_amount), actual_cost: amountDraft(row?.actual_cost), purchase_amount: amountDraft(row?.purchase_amount), expense_amount: amountDraft(row?.expense_amount), forecast_production_amount: amountDraft(row?.forecast_production_amount), forecast_cost_amount: amountDraft(row?.forecast_cost_amount), forecast_to_complete: row?String(row.forecast_to_complete ?? ""):"", invoiced_amount: amountDraft(row?.invoiced_amount), collected_amount: amountDraft(row?.collected_amount), forecast_invoice_amount: amountDraft(row?.forecast_invoice_amount), payment_terms_days: String(row?.payment_terms_days ?? 30), invoice_reference: row?.invoice_reference || "", invoice_date: row?.invoice_date || "", invoice_due_date: row?.invoice_due_date || "", collection_status: row?.collection_status || "not_due", next_reminder_date: row?.next_reminder_date || "", collection_owner_name: row?.collection_owner_name || "", comment: row?.comment || row?.dispute_reason || "" };
-    editingPeriod.current = row ? {id:row.id, organizationId:row.organization_id, projectId:row.project_id, periodStart:row.period_start, updatedAt:row.updated_at, amounts:draft, forecastToComplete:draft.forecast_to_complete} : null;
-    setFormBaseline(JSON.stringify(draft));
+    const baselineDraft = { id: row?.id, project_id: row?.project_id || project?.id || "", period: monthKey(row?.period_start) || new Date().toISOString().slice(0, 7), baseline_budget: amountDraft(row?row.baseline_budget:project?.baseline_budget ?? project?.ordered_budget ?? project?.budget_amount), production_amount: amountDraft(row?.production_amount), actual_cost: amountDraft(row?.actual_cost), purchase_amount: amountDraft(row?.purchase_amount), expense_amount: amountDraft(row?.expense_amount), forecast_production_amount: amountDraft(row?.forecast_production_amount), forecast_cost_amount: amountDraft(row?.forecast_cost_amount), forecast_to_complete: row?String(row.forecast_to_complete ?? ""):"", invoiced_amount: amountDraft(row?.invoiced_amount), collected_amount: amountDraft(row?.collected_amount), forecast_invoice_amount: amountDraft(row?.forecast_invoice_amount), payment_terms_days: String(row?.payment_terms_days ?? 30), invoice_reference: row?.invoice_reference || "", invoice_date: row?.invoice_date || "", invoice_due_date: row?.invoice_due_date || "", collection_status: row?.collection_status || "not_due", next_reminder_date: row?.next_reminder_date || "", collection_owner_name: row?.collection_owner_name || "", comment: row?.comment || row?.dispute_reason || "" };
+    const draft={...baselineDraft,...(preparedPayment?{collected_amount:String(preparedPayment.nextCollected),...(preparedPayment.nextStatus?{collection_status:preparedPayment.nextStatus}:{})}:{})};
+    editingPeriod.current = row ? {id:row.id, organizationId:row.organization_id, projectId:row.project_id, periodStart:row.period_start, updatedAt:row.updated_at, amounts:baselineDraft, forecastToComplete:baselineDraft.forecast_to_complete} : null;
+    setFormBaseline(JSON.stringify(baselineDraft));
+    setPreparedCollectionPayment(preparedPayment??null);
     setFinanceForm(draft);
     setSaveError("");
+    return true;
   }
   function editExpense(row?: ExpenseReport) {
     if(!canWrite)return;
@@ -564,6 +579,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         return;
       }
       setPendingFinanceConfirmation(null);
+      setPreparedCollectionPayment(null);
       setFinanceForm(null);
     } catch {
       setSaveError(localizedRegister?collectionsCopy.errors.unconfirmed:"L’enregistrement n’a pas pu être confirmé. Rechargez le registre avant de réessayer.");
@@ -589,7 +605,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         setSaveError(language==='EN'?'The saved revision is still unavailable. The draft and receipt have been kept.':'La révision enregistrée reste indisponible. Le brouillon et le reçu sont conservés.');
         return;
       }
-      setPendingFinanceConfirmation(null);setFinanceForm(null);
+      setPendingFinanceConfirmation(null);setPreparedCollectionPayment(null);setFinanceForm(null);
     }catch{
       setSaveError(pendingFinanceConfirmation.kind==='receipt'
         ?language==='EN'?'The saved revision could not be checked. The draft and receipt have been kept.':'La révision enregistrée n’a pas pu être vérifiée. Le brouillon et le reçu sont conservés.'
@@ -598,7 +614,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   }
   async function closePendingFinanceDraft(){
     if(!pendingFinanceConfirmation||!await pendingFinanceDiscard.canDiscard())return;
-    setPendingFinanceConfirmation(null);setSaveError("");setFinanceForm(null);
+    setPendingFinanceConfirmation(null);setPreparedCollectionPayment(null);setSaveError("");setFinanceForm(null);
     void query.refetch();
   }
   const expenseValidation=expenseSaveNeedsReview
@@ -718,6 +734,36 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     ? financeProjectCollectionsFromBillingHref(orgId,selected.project_id,selected.id,selected.period.period_start,searchParams)
     : null;
   const selectedInvoiceCollectionState=selected?.kind==='period'?financeInvoiceCollectionState(selected.period):null;
+  const selectedPaymentCapacity=selected?.kind==='period'&&(isBilling||collectionMode)
+    ?financeCollectionPaymentCapacity(selected.period):null;
+  const selectedPaymentDraft=selected&&collectionPayment?.recordId===selected.id?collectionPayment:null;
+  const prepareSelectedCollectionPayment=async()=>{
+    if(preparingCollectionPayment||!selected||selected.kind!=='period'||!selectedPaymentDraft)return;
+    const proposal=financeCollectionPaymentProposal(selected.period,selectedPaymentDraft.amount);
+    if(proposal.state!=='ready'){
+      setCollectionPayment({...selectedPaymentDraft,error:collectionsCopy.paymentEntry.errors[proposal.state]});
+      return;
+    }
+    const scope=++paymentPreparationScope.current,recordId=selected.id;
+    setPreparingCollectionPayment(true);
+    try{
+      const authorized=await requestFinanceCollectionPaymentAuthority(orgId).catch(()=>false);
+      if(scope!==paymentPreparationScope.current)return;
+      if(!authorized){
+        setCollectionPayment({...selectedPaymentDraft,error:collectionsCopy.paymentEntry.errors.denied});
+        return;
+      }
+      const prepared={received:proposal.received,nextCollected:proposal.nextCollected,nextStatus:proposal.nextStatus,currency:selected.currency};
+      if(selected.id===recordId&&editFinance(selected.period,prepared)){
+        setCollectionPayment(null);setSelected(null);
+      }
+    }finally{
+      if(scope===paymentPreparationScope.current)setPreparingCollectionPayment(false);
+    }
+  };
+  const closeSelectedFinanceRecord=()=>{
+    paymentPreparationScope.current+=1;setPreparingCollectionPayment(false);setCollectionPayment(null);setSelected(null);
+  };
   const selectedClosureError=selected?.kind==='period'?financeCollectionClosureError({
     status:selected.period.collection_status,invoiceReference:selected.period.invoice_reference,
     invoiced:selected.period.invoiced_amount,collected:selected.period.collected_amount,
@@ -823,9 +869,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     header: <P6PageHeader title={page.title} description={page.subtitle} context={focusedProject ? focusedProject.code : undefined} actions={<>{returnToProject}{billingReturnHref&&<Link className={goldenSecondaryButtonClassName} href={billingReturnHref} prefetch={false}>{collectionsCopy.periodSource.returnBilling}</Link>}</>} primaryAction={createButton} helpAction={helpAction}/>,
 
     form: financeForm ? <ResourceFormShell title={isCash?(financeForm.id?cashCopy.edit:collectionsCopy.actions.newPeriod):collectionMode?(financeForm.id?collectionsCopy.form.editTitle:collectionsCopy.form.createTitle):isBilling?(financeForm.id?billingCopy.actions.edit:billingCopy.create):`${financeForm.id ? "Modifier" : "Créer"} ${basePage.singular}`}
-      description={localizedRegister?(financeForm.id?collectionsCopy.form.editDescription:collectionsCopy.form.createDescription):financeForm.id?"Projet et mois de la ligne existante. Modifiez ses données financières ci-dessous.":"Choisissez un projet et un mois pour créer la période."} dirty={JSON.stringify(financeForm)!==formBaseline}
+      description={preparedCollectionPayment?collectionsCopy.paymentEntry.prepared(collectionMoney(preparedCollectionPayment.received,preparedCollectionPayment.currency),collectionMoney(preparedCollectionPayment.nextCollected,preparedCollectionPayment.currency)):localizedRegister?(financeForm.id?collectionsCopy.form.editDescription:collectionsCopy.form.createDescription):financeForm.id?"Projet et mois de la ligne existante. Modifiez ses données financières ci-dessous.":"Choisissez un projet et un mois pour créer la période."} dirty={JSON.stringify(financeForm)!==formBaseline}
       busy={saving} readOnly={Boolean(pendingFinanceConfirmation)} valid={Boolean(financeForm.project_id&&financeForm.period)} disabledReason={localizedRegister?collectionsCopy.form.required:"Le projet et la période sont obligatoires."}
-      submitLabel={localizedRegister?collectionsCopy.form.save:"Enregistrer"} onClose={()=>{if(pendingFinanceConfirmation)void closePendingFinanceDraft();else setFinanceForm(null);}} onSubmit={event=>{event.preventDefault();return saveFinance();}}
+      submitLabel={localizedRegister?collectionsCopy.form.save:"Enregistrer"} onClose={()=>{if(pendingFinanceConfirmation)void closePendingFinanceDraft();else {setFinanceForm(null);setPreparedCollectionPayment(null);}}} onSubmit={event=>{event.preventDefault();return saveFinance();}}
       afterForm={pendingFinanceConfirmation&&<div className="p-5"><P6CoverageNotice
         title={pendingFinanceConfirmation.kind==='receipt'?(language==='EN'?'Saved revision awaiting verification':'Révision enregistrée à vérifier'):(language==='EN'?'Command outcome uncertain':'Résultat de commande incertain')} tone="warning"
         action={<div className="flex flex-wrap gap-2"><P6Button disabled={saving} onClick={()=>void verifyFinanceConfirmation()}>{language==='EN'?'Re-read without resubmitting':'Relire sans renvoyer'}</P6Button>
@@ -969,7 +1015,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     </HrSectionCard>}
     {tab === "alerts" && !expenseSummary && !collectionMode && !isCash && !isBilling && <HrSectionCard icon={Bell} title="Alertes et recommandations financières" description="Lecture guidée des principaux leviers d’amélioration."><div className="grid gap-4 xl:grid-cols-3"><div className="rounded-2xl border border-rose-100 bg-rose-50/60 p-5"><h3 className="text-sm font-black text-rose-950">Créances</h3><div className="mt-2 text-xs leading-5 text-rose-800">{euro(totals.outstanding)} restent à encaisser. Affectez un responsable et une prochaine relance à chaque facture échue.</div></div><div className="rounded-2xl border border-amber-100 bg-amber-50/60 p-5"><h3 className="text-sm font-black text-amber-950">Facturation</h3><div className="mt-2 text-xs leading-5 text-amber-800">{euro(totals.unbilled)} de production ne sont pas facturés et {euro(totals.pca)} sont facturés d’avance. Vérifiez les jalons contractuels.</div></div><div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5"><h3 className="text-sm font-black text-emerald-950">Marge</h3><div className="mt-2 text-xs leading-5 text-emerald-800">Marge consolidée : {pct(marginRate)}. Sécurisez le reste à faire, les achats et les temps non valorisés.</div></div></div></HrSectionCard>}
 
-    {selected && <P6Drawer title={selected.displayName} subtitle={selected.displayCode} onClose={()=>setSelected(null)} size="large">
+    {selected && <P6Drawer title={selected.displayName} subtitle={selected.displayCode} onClose={closeSelectedFinanceRecord} size="large">
     {selected.kind==='expense'&&<div className="px-5 pt-5"><P6CoverageNotice title={`${expenseCopy.drawerTitle} · ${expenseCopy.states[selected.expense.reconciliation.state]}`} tone={selected.expense.reconciliation.state==='reconciled'?'info':'warning'}>
       <p>{expenseCopy.coverage(selected.expense.reconciliation.measuredLines,selected.expense.reconciliation.lines)}</p>
       <p>{expenseCopy.declared} {expenseMoney(selected.expense.reconciliation.declaredTotal)} · {expenseCopy.calculated} {expenseMoney(selected.expense.reconciliation.lineTotal)} · {expenseCopy.variance} {expenseMoney(selected.expense.reconciliation.totalVariance)}</p>
@@ -991,6 +1037,17 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {selectedPromiseReason&&<P6CoverageNotice title={collectionsCopy.alerts.promiseDecision} tone="warning">
       {collectionsCopy.alerts.promiseReasons[selectedPromiseReason]}
     </P6CoverageNotice>}
+    {canPrepareCollectionPayment&&selected?.kind==='period'&&selected.currency&&selectedPaymentCapacity?.state==='available'&&<section className="mx-5 mt-5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-900 dark:bg-emerald-950/20">
+      <h3 className="text-sm font-semibold text-emerald-950 dark:text-emerald-100">{collectionsCopy.paymentEntry.title}</h3>
+      <p className="mt-1 text-xs leading-5 text-emerald-800 dark:text-emerald-200">{collectionsCopy.paymentEntry.description}</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        <div className="text-xs text-slate-600 dark:text-slate-300">{collectionsCopy.paymentEntry.current}<strong className="mt-1 block text-sm text-slate-950 dark:text-white">{collectionMoney(selectedPaymentCapacity.collected,selected.currency)}</strong></div>
+        <div className="text-xs text-slate-600 dark:text-slate-300">{collectionsCopy.paymentEntry.outstanding}<strong className="mt-1 block text-sm text-slate-950 dark:text-white">{collectionMoney(selectedPaymentCapacity.outstanding,selected.currency)}</strong></div>
+        <label className="text-xs font-bold text-slate-700 dark:text-slate-200">{collectionsCopy.paymentEntry.amount}<input type="number" min="0.01" step="0.01" max={selectedPaymentCapacity.outstanding??undefined} disabled={preparingCollectionPayment} className={`${hrInputClassName} mt-1 w-full`} value={selectedPaymentDraft?.amount??''} onChange={event=>setCollectionPayment({recordId:selected.id,amount:event.target.value,error:''})}/></label>
+      </div>
+      {selectedPaymentDraft?.error&&<p role="alert" className="mt-2 text-xs font-semibold text-rose-700 dark:text-rose-300">{selectedPaymentDraft.error}</p>}
+      <div className="mt-3 flex justify-end"><P6Button disabled={preparingCollectionPayment} onClick={()=>void prepareSelectedCollectionPayment()}>{collectionsCopy.paymentEntry.prepare}</P6Button></div>
+    </section>}
     <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">{columns.map((column) => <div key={column.key} className="rounded-xl border border-slate-200 bg-slate-50 p-4"><div className="text-[10px] font-black uppercase tracking-wide text-slate-500">{column.label}</div><div className="mt-2 text-sm font-semibold text-slate-900">{txt(column.value(selected))}</div></div>)}</div>{selectedProjectSource?.state==='unavailable'&&<div className="px-5 pb-5"><P6CoverageNotice title={billingCopy.projectSource.unavailableTitle} tone="info">{billingCopy.projectSource.unavailableDescription}</P6CoverageNotice></div>}{selectedPeriodSourceHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedPeriodSourceHref}>{mode==='cash'?collectionsCopy.periodSource.billing:returnToCashReconciliation?cashCopy.returnToReconciliation:collectionsCopy.periodSource.cash}</Link></div>}{reportReturnHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={reportReturnHref} prefetch={false}>{language==='EN'?'Back to the source report':'Revenir au rapport source'}</Link></div>}{selectedValuationProjectHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedValuationProjectHref}>{valuationCopy.openProjectPeriod}</Link></div>}{selectedInvoiceCollectionsHref&&selectedInvoiceCollectionsLabel&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedInvoiceCollectionsHref} prefetch={false}>{selectedInvoiceCollectionsLabel}</Link></div>}{selectedBillingHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedBillingHref} prefetch={false}>{collectionsCopy.invoiceScope.backToBilling}</Link></div>}{selectedBillingPeriodHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedBillingPeriodHref} prefetch={false}>{collectionsCopy.periodSource.billing}</Link></div>}{selectedProjectCollectionsHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedProjectCollectionsHref}>{collectionsCopy.actions.openProjectCollections}</Link></div>}{selectedProjectSource?.state==='available'&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedProjectSource.href}>{billingCopy.projectSource.open}</Link></div>}{selectedPilotageHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedPilotageHref}>{collectionsCopy.actions.openProjectReports}</Link></div>}{selected.kind === "expense" && <div className="px-5 pb-5"><h3 className="mb-3 text-sm font-black text-slate-950">Dépenses de la note</h3><div className="overflow-auto rounded-2xl border border-slate-200"><table className={hrTableClassName}><thead className={hrTableHeaderClassName}><tr><th className="px-4 py-3 text-left">Date</th><th className="px-4 py-3 text-left">Nature</th><th className="px-4 py-3 text-left">Justification</th><th className="px-4 py-3 text-left">TTC</th><th className="px-4 py-3 text-left">Justificatif</th></tr></thead><tbody>{(itemMap.get(selected.id) || []).map(line => <tr key={line.id} className="border-t border-slate-100"><td className="px-4 py-3">{new Intl.DateTimeFormat("fr-FR").format(new Date(`${line.expense_date}T12:00:00`))}</td><td className="px-4 py-3">{line.nature}</td><td className="px-4 py-3">{line.justification || "—"}</td><td className="px-4 py-3 font-semibold text-emerald-700">{euro(line.amount_including_tax)}</td><td className="px-4 py-3">{receiptLabels[line.receipt_status] || line.receipt_status}</td></tr>)}</tbody></table></div></div>}</P6Drawer>}
 
   </P6PageShell>{pendingFinanceDiscard.confirmation}</P6ExportPolicyProvider>;

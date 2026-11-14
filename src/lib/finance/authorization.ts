@@ -1,6 +1,6 @@
 export type FinanceAuthorityScope='overview'|'margins'|'billing'|'cash'|'collections'|'expenses';
-export type FinanceAuthorityAction='read'|'export';
-export type FinanceArtifactAuthority={canRead:boolean;canExport:boolean};
+export type FinanceAuthorityAction='read'|'write'|'export';
+export type FinanceArtifactAuthority={canRead:boolean;canWrite:boolean;canExport:boolean};
 
 type Context={tenants:readonly {id:string;slug:string|null}[];allowedModules:readonly string[]}|null;
 type Decision={data:unknown;error:unknown};
@@ -26,8 +26,8 @@ export async function financeReadAuthority(reference:string,contextReader:(refer
  * simulation; no client-side RPC result can authorize an artifact alone. */
 export async function financeArtifactAuthority(reference:string,scope:FinanceAuthorityScope,deps:{
  context:(reference:string)=>Promise<Context>;
- decide:(organizationId:string,permission:'READ'|'EXPORT')=>Promise<Decision>;
- guard:(organizationId:string,submodule:string,action:'view'|'export')=>Promise<Decision>;
+ decide:(organizationId:string,permission:'READ'|'WRITE'|'EXPORT')=>Promise<Decision>;
+ guard:(organizationId:string,submodule:string,action:'view'|'edit'|'export')=>Promise<Decision>;
 },action?:FinanceAuthorityAction):Promise<FinanceArtifactAuthority>{
  const {organizationId}=await financeReadAuthority(reference,deps.context);
  const submodule=financeAuthoritySubmodules[scope];
@@ -36,15 +36,22 @@ export async function financeArtifactAuthority(reference:string,scope:FinanceAut
  ]);
  if(read.error||guardedRead.error)throw Error('FINANCE_AUTHORITY_UNAVAILABLE');
  const canRead=read.data===true&&guardedRead.data===true;
- if(action==='read'||!canRead)return {canRead,canExport:false};
+ if(action==='read'||!canRead)return {canRead,canWrite:false,canExport:false};
+ if(action==='write'){
+  const [writeDecision,guardedWrite]=await Promise.all([
+   deps.decide(organizationId,'WRITE'),deps.guard(organizationId,submodule,'edit'),
+  ]);
+  if(writeDecision.error||guardedWrite.error)throw Error('FINANCE_AUTHORITY_UNAVAILABLE');
+  return {canRead,canWrite:writeDecision.data===true&&guardedWrite.data===true,canExport:false};
+ }
  const [exportDecision,guardedExport]=await Promise.all([
   deps.decide(organizationId,'EXPORT'),deps.guard(organizationId,submodule,'export'),
  ]);
  if(exportDecision.error||guardedExport.error){
   if(action==='export')throw Error('FINANCE_AUTHORITY_UNAVAILABLE');
-  return {canRead,canExport:false};
+  return {canRead,canWrite:false,canExport:false};
  }
- return {canRead,canExport:exportDecision.data===true&&guardedExport.data===true};
+ return {canRead,canWrite:false,canExport:exportDecision.data===true&&guardedExport.data===true};
 }
 
 export async function requestFinanceArtifactAuthority(reference:string,scope:FinanceAuthorityScope,action?:FinanceAuthorityAction,request:typeof fetch=fetch){
@@ -55,6 +62,16 @@ export async function requestFinanceArtifactAuthority(reference:string,scope:Fin
  });
  if(!response.ok)throw Error(response.status===401?'Connexion requise.':response.status===403?'Action Finance non autorisée dans ce périmètre.':'Vérification des droits Finance indisponible. Réessayez.');
  const value=await response.json() as Partial<FinanceArtifactAuthority>;
- if(typeof value.canRead!=='boolean'||typeof value.canExport!=='boolean')throw Error('Vérification des droits Finance indisponible. Réessayez.');
+ if(typeof value.canRead!=='boolean'||typeof value.canWrite!=='boolean'||typeof value.canExport!=='boolean')throw Error('Vérification des droits Finance indisponible. Réessayez.');
  return value as FinanceArtifactAuthority;
+}
+
+/** A collection payment changes the cash measure and may close collections.
+ * Both exact WRITE scopes are therefore mandatory, even for a partial payment. */
+export async function requestFinanceCollectionPaymentAuthority(reference:string,request:typeof fetch=fetch){
+ const [cash,collections]=await Promise.all([
+  requestFinanceArtifactAuthority(reference,'cash','write',request),
+  requestFinanceArtifactAuthority(reference,'collections','write',request),
+ ]);
+ return cash.canWrite&&collections.canWrite;
 }

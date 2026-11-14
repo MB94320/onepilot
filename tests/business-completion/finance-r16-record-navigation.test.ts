@@ -29,7 +29,8 @@ test('the drawer resolves only a row returned by the loaded tenant source',()=>{
  assert.match(source,/finance_record:""/);
  assert.match(source,/scopedSourceRows\.find\(row=>row\.id===recordRequest\?\.id\)\?\?null/);
  assert.match(source,/setWorkspace\(\{finance_record:row\?\.id\?\?""\}\)/);
- assert.match(source,/onClose=\{\(\)=>setSelected\(null\)\}/);
+ assert.match(source,/onClose=\{closeSelectedFinanceRecord\}/);
+ assert.match(source,/const closeSelectedFinanceRecord=\(\)=>\{[^]*?setCollectionPayment\(null\);setSelected\(null\)/);
  assert.doesNotMatch(source,/service_role|supabase\.auth\.admin/);
 });
 
