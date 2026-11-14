@@ -12,6 +12,7 @@ type BillingCopy = {
   create:string;
   actions:{view:string; edit:string; archive:string; restore:string};
   metrics:{forecast:string; invoiced:string};
+  collectionActions:Record<'issued'|'open'|'settled'|'reconcile'|'closed',string>;
   alertsTitle:string;
   alertsDescription:string;
   help:PageHelpContent;
@@ -25,6 +26,7 @@ const billingCopy: Record<'fr'|'en', BillingCopy> = {
     loadErrorDetail:'Le chargement des périodes financières a échoué. Réessayez pour retrouver le registre.',
     retry:'Réessayer',create:'Nouvelle période de facturation',actions:{view:'Voir la facture',edit:'Modifier la facturation',archive:'Archiver la facture',restore:'Réactiver la facture'},
     metrics:{forecast:'Prévisions des périodes filtrées.',invoiced:'Montants émis dans le périmètre.'},
+    collectionActions:{issued:'Consulter les encaissements',open:'Suivre dans Recouvrement',settled:'Consulter la facture encaissée',reconcile:'Rapprocher le surencaissement',closed:'Consulter la créance clôturée'},
     alertsTitle:'Alertes de facturation',alertsDescription:'Contrôlez les factures ouvertes et les échéances à partir des périodes filtrées.',
     help:{
       objective:'Comparer les prévisions aux factures émises et suivre les règlements par projet et par mois.',
@@ -48,6 +50,7 @@ const billingCopy: Record<'fr'|'en', BillingCopy> = {
     loadErrorDetail:'Financial periods could not be loaded. Try again to open the register.',
     retry:'Retry',create:'New billing period',actions:{view:'View invoice',edit:'Edit billing',archive:'Archive invoice',restore:'Restore invoice'},
     metrics:{forecast:'Forecasts for the filtered periods.',invoiced:'Amounts issued within the selected scope.'},
+    collectionActions:{issued:'Review collections',open:'Track in Collections',settled:'Review collected invoice',reconcile:'Reconcile overcollection',closed:'Review closed receivable'},
     alertsTitle:'Billing alerts',alertsDescription:'Review open invoices and due dates from the filtered periods.',
     help:{
       objective:'Compare forecasts with issued invoices and track payments by project and month.',
