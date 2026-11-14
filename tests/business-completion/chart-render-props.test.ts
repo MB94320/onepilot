@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import React from 'react';
 import {Geographies,ComposableMap,ZoomableGroup} from 'react-simple-maps';
+import {LineChart,Line,ResponsiveContainer} from 'recharts';
 import ts from 'typescript';
 import {p6ChartExactValue,p6DonutPresentation} from '../../src/lib/p6-ui/chartPresentation.ts';
 import {getP6AnalyticsCopy} from '../../src/lib/p6-ui/analyticsCopy.ts';
@@ -26,6 +27,51 @@ test('chart enhancement preserves actual map render-prop callbacks and geometry 
  visit(result);
  const kept=preserved as React.ReactElement<{children:unknown;geography:unknown}>;
  assert.equal(kept.type,original.type);assert.equal(kept.props.geography,original.props.geography);assert.equal(kept.props.children,callback);
+});
+
+test('shared responsive plots defer Recharts until the frame reports positive dimensions',()=>{
+ const source=readFileSync('src/components/p6/P6ChartPlot.tsx','utf8');
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
+ const require=createRequire(import.meta.url);
+ const viewport={clientWidth:0,clientHeight:0};
+ let measure:()=>void=()=>assert.fail('The plot must observe a hidden frame');
+ let observed=0,disconnected=0;
+ class ResizeObserver {
+  constructor(callback:()=>void){measure=callback;}
+  observe(){observed++;}
+  disconnect(){disconnected++;}
+ }
+ let measured:{width:number;height:number}|null=null;
+ let effect:(()=>void|(()=>void))|undefined;
+ const dependencies:Record<string,unknown>={
+  react:{...React,useRef:()=>({current:viewport}),useState:()=>[measured,(size:typeof measured)=>{measured=size;}],useEffect:(mount:typeof effect)=>{effect=mount;}},
+  '@/lib/p6-ui/chartPresentation':{p6ChartExactValue},'./p6SelectorLanguage':{useP6SelectorLanguage:()=>'EN'},
+ };
+ const exports:Record<string,unknown>={};
+ new Function('require','exports','ResizeObserver',compiled)((name:string)=>Object.hasOwn(dependencies,name)?dependencies[name]:require(name),exports,ResizeObserver);
+ const Plot=exports.P6ChartPlot as React.ComponentType<React.PropsWithChildren<{config:unknown}>>;
+ const data=[{name:'ORION',value:17}];
+ const chart=React.createElement(ResponsiveContainer,{width:'100%',height:'100%',onResize:()=>{}},
+  React.createElement(LineChart,{data},React.createElement(Line,{dataKey:'value',isAnimationActive:false})));
+ const config={type:'line',data,series:[{key:'value'}]};
+ const render=()=>renderToStaticMarkup(React.createElement(Plot,{config},chart));
+ const measuring=render();
+ assert.match(measuring,/data-p6-responsive-plot="measuring"/);
+ assert.doesNotMatch(measuring,/recharts-responsive-container|<svg/);
+ const cleanup=effect?.();
+ assert.equal(observed,1);
+ viewport.clientWidth=352;
+ measure();
+ assert.equal(measured,null);
+ viewport.clientHeight=298;
+ measure();
+ assert.deepEqual(measured,{width:352,height:298});
+ assert.equal(disconnected,1);
+ const ready=render();
+ assert.match(ready,/data-p6-responsive-plot="ready"/);
+ assert.match(ready,/recharts-responsive-container/);
+ assert.match(ready,/width="352" height="298" class="recharts-wrapper"/);
+ if(typeof cleanup==='function')cleanup();
 });
 
 test('mixed-unit Pareto declares each series unit and the actual shared readout keeps euros distinct from percentages',()=>{
