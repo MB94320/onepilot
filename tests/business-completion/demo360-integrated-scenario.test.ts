@@ -23,6 +23,7 @@ import {documentCatalogueProjection,documentVersionReadProjection} from '../../s
 import {documentReadAuthority} from '../../src/lib/business/documentExportAuthority.ts';
 import {pulseDocumentSourceState} from '../../src/lib/business/assistantPreparationContext.ts';
 import {documentPulseVersionContinuation,documentVersionPulseHref,pulseDocumentVersionReturnHref} from '../../src/lib/business/documentVersionPulseNavigation.ts';
+import {pulseCollectionExcerpt,readPulseCollectionSource} from '../../src/lib/business/assistantFinanceCollections.ts';
 
 const regions = [
   {code:'84',name:'Auvergne-Rhône-Alpes'},
@@ -127,6 +128,49 @@ test('project WBS, staffing, invoice, collections and dated executive objective 
     assert.equal(financeReceivableReconciliation({outstandingAmount:receivable.outstanding,invoiced:s.invoice.amount,collected:s.payment.amount}).state,'complete');
     const objectives = executiveObjectives([s.objective,other.objective],[s.measurement,other.measurement],s.pulse.project,'2026','2026-12-01');
     assert.deepEqual(objectives.map(row=>[row.id,row.sourceProjectId,row.gap]),[[s.pulse.objective,s.project.id,[-20,-25,0][index]]]);
+  }
+});
+
+test('invoice, payment, dated report and Pulse collections stay on the same tenant-bound Finance source',async()=>{
+  for(const [index,s] of demo360Scenarios.entries()){
+    const foreign=demo360Scenarios[(index+1)%demo360Scenarios.length];
+    const source=pulseCollectionExcerpt([s.financialPeriod],1,s.organization_id,s.project.id,'EUR','2026-12-01');
+    assert.ok(source);
+    assert.equal(source.tenant,s.organization_id);
+    assert.equal(source.project,s.project.id);
+    assert.equal(source.currency,'EUR');
+    assert.equal(source.partial,false);
+    assert.equal(s.report.finance_period_id,s.financialPeriod.id);
+    assert.equal(s.report.objective_id,s.objective.id);
+    assert.equal(s.measurement.measured_value,100*s.payment.amount/s.invoice.amount);
+    assert.equal(pulseCollectionExcerpt([foreign.financialPeriod],1,s.organization_id,s.project.id,'EUR','2026-12-01'),null);
+
+    const signal=new AbortController().signal;
+    const pulse=await readPulseCollectionSource(s.slug,s.organization_id,s.project.id,signal,async(input,options)=>{
+      assert.equal(input,`/api/organizations/${encodeURIComponent(s.slug)}/documents/assistant-collections?project=${encodeURIComponent(s.project.id)}`);
+      assert.deepEqual(options,{cache:'no-store',credentials:'same-origin',signal});
+      return Response.json(source);
+    });
+    const expectedBalance=s.invoice.amount-s.payment.amount;
+    if(expectedBalance===0){
+      assert.deepEqual(pulse.rows,[]);
+    }else{
+      assert.equal(pulse.rows.length,1);
+      assert.equal(pulse.rows[0].id,s.report.finance_period_id);
+      assert.equal(pulse.rows[0].reference,s.invoice.code);
+      assert.equal(pulse.rows[0].balance,expectedBalance);
+      const href=new URL(pulse.rows[0].href,'https://p6one.invalid');
+      assert.equal(href.pathname,`/${s.slug}/finance/recouvrement`);
+      assert.equal(href.searchParams.get('finance_project'),s.project.id);
+      assert.equal(href.searchParams.get('finance_period'),s.financialPeriod.id);
+      assert.equal(href.searchParams.get('finance_record'),s.financialPeriod.id);
+      assert.equal(href.searchParams.get('finance_year'),'2026');
+    }
+
+    const foreignSource=pulseCollectionExcerpt([foreign.financialPeriod],1,foreign.organization_id,foreign.project.id,'EUR','2026-12-01');
+    assert.ok(foreignSource);
+    await assert.rejects(readPulseCollectionSource(s.slug,s.organization_id,s.project.id,new AbortController().signal,
+      async()=>Response.json(foreignSource)),/PULSE_COLLECTION_UNAVAILABLE/);
   }
 });
 

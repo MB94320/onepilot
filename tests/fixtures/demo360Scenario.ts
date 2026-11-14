@@ -37,9 +37,12 @@ export const demo360Scenarios = specifications.map((s,index)=>{
   const audit = planning({...record(21,'AUDIT'),risk_id:risk.id,workflow_stage:'in_progress'});
   const nonconformity = planning({...record(22,'NC'),source_entity_type:'audit',source_entity_id:audit.id});
   const action = planning({...record(23,'ACTION'),source_entity_type:'nonconformity',source_entity_id:nonconformity.id,due_date:checkpoint,status:'open'});
-  const financialPeriod = planning({...record(24,'PERIOD'),period_start:period,production_amount:s.production,actual_cost:s.costs,
-    purchase_amount:s.purchases,expense_amount:s.costs-s.purchases,invoiced_amount:s.invoice,collected_amount:s.payment,currency:'EUR'});
-  const invoice = planning({...record(25,'INVOICE'),period_id:financialPeriod.id,amount:s.invoice,currency:'EUR',due_date:checkpoint});
+  const invoiceRecord = record(25,'INVOICE');
+  const financialPeriod = planning({...record(24,'PERIOD'),archived_at:null,period_start:period,production_amount:s.production,actual_cost:s.costs,
+    purchase_amount:s.purchases,expense_amount:s.costs-s.purchases,invoiced_amount:s.invoice,collected_amount:s.payment,
+    outstanding_amount:s.invoice-s.payment,invoice_reference:invoiceRecord.code,invoice_due_date:checkpoint,
+    collection_status:s.payment===s.invoice?'collected':'reminded',currency:'EUR'});
+  const invoice = planning({...invoiceRecord,period_id:financialPeriod.id,amount:s.invoice,currency:'EUR',due_date:checkpoint});
   const payment = planning({...record(26,'PAYMENT'),invoice_id:invoice.id,amount:s.payment,currency:invoice.currency,paid_on:checkpoint});
   const document = planning({...record(27,'DOC'),title:`Preuve synthétique ${s.key}`,status:'approved',deliverable_id:deliverable.id,source_action_id:action.id});
   const versions = [record(28,'DOC-V01'),record(29,'DOC-V02')].map((row,version)=>({...row,document_id:document.id,version_number:version+1,status:version?'active':'superseded'}));
