@@ -8,6 +8,7 @@ import {useDeliveryMetricSources} from '@/components/projects/useDeliveryMetricS
 import {DeliveryMetricReferences} from '@/components/projects/DeliveryMetricReferences';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {qualityRiskSelection,resolveQualityRisk} from '@/lib/projects/qualityRiskNavigation';
+import {qualityDeliverableSelection,resolveQualityDeliverable} from '@/lib/projects/qualityDeliverableNavigation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 
 import { use, useMemo, useRef, useState, type ReactNode } from "react";
@@ -70,7 +71,7 @@ type Column = { key: string; label: string; value: (row: AnyRow) => ReactNode; r
 const supabase = createClient();
 const isFinance = (mode: OperationalMode) => ["finance", "margins", "billing", "cash", "collections"].includes(mode);
 const isQuality = (mode: OperationalMode) => ['quality','risks','deliverables','nonconformities','audits'].includes(mode);
-const qualityContextDefaults={view:'summary',search:'',project:'',status:'',riskRecord:'',riskAction:''};
+const qualityContextDefaults={view:'summary',search:'',project:'',status:'',riskRecord:'',riskAction:'',recordId:'',recordProjectId:''};
 const qualityContextAliases={search:'q',project:'projectId'};
 const configs: Record<OperationalMode, { title: string; subtitle: string; singular: string; table?: string; prefix?: string }> = {
   quality: { title: "Qualité & risques", subtitle: "Pilotez les risques, livrables, non-conformités et audits dans un registre transverse unique.", singular: "élément qualité" },
@@ -277,8 +278,9 @@ export default function OperationalModulePage({ params, mode }: { params: Promis
   const [localTab,setLocalTab]=useState<Tab>('pilotage');
   const [context,updateContext]=useWorkspaceQuery(qualityContextDefaults,qualityContextAliases);
   const allowedQualityViews:Tab[]=['summary','pilotage','analyses','charts','alerts',...(mode==='quality'?['requirements' as const]:[]),...(mode==='risks'?['matrix' as const]:[]),...(['quality','risks','nonconformities'].includes(mode)?['actions' as const]:[])];
-  const tab:Tab=isQuality(mode)?allowedQualityViews.find(view=>view===context.view)??'summary':localTab;
-  const setTab=(value:Tab)=>isQuality(mode)?updateContext({view:value,...(mode==='risks'&&value!=='pilotage'?qualityRiskSelection(null):{})}):setLocalTab(value);
+  const requestedQualityView=mode==='deliverables'&&context.recordId&&context.view==='summary'?'pilotage':context.view;
+  const tab:Tab=isQuality(mode)?allowedQualityViews.find(view=>view===requestedQualityView)??'summary':localTab;
+  const setTab=(value:Tab)=>isQuality(mode)?updateContext({view:value,...(mode==='risks'&&value!=='pilotage'?qualityRiskSelection(null):{}),...(mode==='deliverables'&&value!=='pilotage'?qualityDeliverableSelection():{})}):setLocalTab(value);
   const [view, setView] = useState<"cards" | "table">("cards");
   const [localSearch,setLocalSearch]=useState(''),[localProject,setLocalProject]=useState(''),[localStatus,setLocalStatus]=useState('');
   const search=isQuality(mode)?context.search:localSearch,project=isQuality(mode)?context.project:localProject,status=isQuality(mode)?context.status:localStatus;
@@ -302,6 +304,9 @@ export default function OperationalModulePage({ params, mode }: { params: Promis
   });
   const riskRecordRequested=mode==='risks'&&tab==='pilotage'&&Boolean(context.riskRecord);
   const selectedRisk=riskRecordRequested?resolveQualityRisk(context.riskRecord,filteredRows):null;
+  const deliverableRequested=mode==='deliverables'&&tab==='pilotage'&&Boolean(context.recordId);
+  const selectedDeliverable=deliverableRequested?resolveQualityDeliverable(context,filteredRows):null;
+  const closeDeliverable=()=>updateContext({view:'pilotage',...qualityDeliverableSelection()});
   const filtersActive = Boolean(search || project || status || Object.values(columnFilters).some((values) => values.length));
   const statuses = [...new Set(rows.map((row) => String(columns.find(c=>c.key==='status')?.raw(row)??'Non renseigné')))].sort((a, b) => a.localeCompare(b, "fr"));
   const exportColumns: ExportColumn<AnyRow>[] = columns.map((column) => ({ key: column.key, label: column.label, value: (row) => valueFor(row, column) }));
@@ -327,6 +332,7 @@ export default function OperationalModulePage({ params, mode }: { params: Promis
 
   const openForm = (row?: AnyRow) => {
     if(isQuality(mode)&&!query.data?.canWrite)return;
+    if(mode==='deliverables'&&context.recordId)closeDeliverable();
     if(mode==='deliverables'||mode==='quality'&&row?.entity_type==='Livrable'){setQualityDelivery({mode:row?.id?'edit':'create',row:row??(project?{project_id:project}:undefined)});return;}
     if(mode === "risks" || mode === "nonconformities" || mode==='quality'&&['Risque','Non-conformité'].includes(row?.entity_type)) { setQualityEditing({table:mode==='risks'||row?.entity_type==='Risque'?'project_risks':'project_nonconformities',row:row||{}}); return; }
     setEditing(row || {});
@@ -412,7 +418,7 @@ export default function OperationalModulePage({ params, mode }: { params: Promis
 const qualityViews=qualityWorkflowViews(mode);
   const qualityDetailTable=mode==='quality'&&selected?.entity_type==='Risque'?'project_risks':mode==='nonconformities'||mode==='quality'&&selected?.entity_type==='Non-conformité'?'project_nonconformities':null;
   const closeRiskRecord=()=>updateContext(qualityRiskSelection(null));
-  const openDetail=(row:AnyRow)=>{if(mode==='risks'){updateContext({view:'pilotage',...qualityRiskSelection(row.id)});}else if(mode==='audits'||mode==='quality'&&row.entity_type==='Audit'){router.push(`/${encodeURIComponent(orgId)}/qualite/audit?auditId=${encodeURIComponent(String(row.id))}`);}else if(mode==='deliverables'||mode==='quality'&&row.entity_type==='Livrable'){setQualityDelivery({mode:'view',row});}else setSelected(row);};
+  const openDetail=(row:AnyRow)=>{if(mode==='risks'){updateContext({view:'pilotage',...qualityRiskSelection(row.id)});}else if(mode==='deliverables'){setQualityDelivery(null);updateContext({view:'pilotage',...qualityDeliverableSelection(row)});}else if(mode==='audits'||mode==='quality'&&row.entity_type==='Audit'){router.push(`/${encodeURIComponent(orgId)}/qualite/audit?auditId=${encodeURIComponent(String(row.id))}`);}else if(mode==='quality'&&row.entity_type==='Livrable'){setQualityDelivery({mode:'view',row});}else setSelected(row);};
   const scopedActions=query.data.actions.filter((a:AnyRow)=>(!project||a.project_id===project)&&(!['risks','nonconformities'].includes(mode)||filteredRows.some(r=>{const source=mode==='risks'?'risk':'nonconformity';return a.source_entity_type===source&&a.source_entity_id===r.id||a.origin_type===source&&a.origin_id===r.id;})));
   const latestQualityAudit=filteredRows.filter(r=>mode==='audits'||r.entity_type==='Audit').slice().sort((a,b)=>String(b.audit_date).localeCompare(String(a.audit_date)))[0];
   const projectAnalysis=query.data.projects.map((p:AnyRow)=>{const items=filteredRows.filter(row=>row.project_id===p.id);return {id:String(p.id),project:`${p.code} · ${p.name}`,total:items.length,open:items.filter(row=>!operationalStatusIsTerminal(row.status)).length,critical:items.filter(row=>row.entity_type==='Risque'||mode==='risks'?riskCriticalityEntry(measuredRisk(row)).tone==='danger':row.severity==='critical').length};}).filter(p=>p.total>0);
@@ -433,8 +439,10 @@ const qualityViews=qualityWorkflowViews(mode);
         {isFinance(mode) && <><Field label="Début de période"><input type="date" value={form.date1} onChange={(event) => setForm((current) => ({ ...current, date1: event.target.value }))} className={`${hrInputClassName} w-full`} /></Field><Field label="Fin de période"><input type="date" value={form.date2} onChange={(event) => setForm((current) => ({ ...current, date2: event.target.value }))} className={`${hrInputClassName} w-full`} /></Field>{[["Budget de référence", "amount1"], ["Valeur planifiée (VP)", "amount2"], ["Valeur acquise (VA)", "amount3"], ["Coûts réels (CR)", "amount4"], ["Production", "amount5"], ["Facturé", "amount6"], ["Encaissé", "amount7"], ["Encours", "amount8"], ["Fiabilité du reporting (%)", "amount9"]].map(([label, key]) => <Field key={key} label={label}><input type="number" value={(form as AnyRow)[key]} onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.value }))} className={`${hrInputClassName} w-full`} /></Field>)}</>}
       </div>{!isFinance(mode) && <Field label="Description"><textarea rows={3} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} className={`${hrInputClassName} w-full`} /></Field>}<Field label={mode === "risks" ? "Plan de réduction" : mode === "deliverables" ? "Critères d’acceptation" : mode === "nonconformities" ? "Action corrective" : "Commentaires"}><textarea rows={3} value={form.comment} onChange={(event) => setForm((current) => ({ ...current, comment: event.target.value }))} className={`${hrInputClassName} w-full`} /></Field>{saveMutation.error && <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-700">{saveMutation.error instanceof Error ? saveMutation.error.message : "Enregistrement impossible."}</p>}<div className="flex justify-end gap-3"><button type="button" onClick={() => setEditing(null)} className={hrCancelButtonClassName}>Annuler</button><button type="button" onClick={() => saveMutation.mutate(undefined)} disabled={saveMutation.isPending} className={hrSaveButtonClassName}>{saveMutation.isPending ? "Enregistrement…" : "Enregistrer"}</button></div></div></section></div>}
   </>;
-  const qualityForm = (qualityDelivery || qualityEditing || riskRecordRequested || (selected && qualityDetailTable) || qualityAction || editing) && <>
+  const qualityForm = (qualityDelivery || qualityEditing || riskRecordRequested || deliverableRequested || (selected && qualityDetailTable) || qualityAction || editing) && <>
     {qualityDelivery&&<QualityDeliverableContext orgId={orgId} organizationId={query.data.organization.id} projects={query.data.projects.map(p=>({id:String(p.id),code:String(p.code),name:String(p.name)}))} row={qualityDelivery.row} initialMode={qualityDelivery.mode} canWrite={query.data.canWrite} onClose={()=>setQualityDelivery(null)} onSaved={()=>{setQualityDelivery(null);void query.refetch();}}/>}
+    {!qualityDelivery&&selectedDeliverable&&<QualityDeliverableContext key={String(selectedDeliverable.id)} orgId={orgId} organizationId={query.data.organization.id} projects={[]} row={selectedDeliverable} initialMode="view" canWrite={query.data.canWrite} onClose={closeDeliverable} onSaved={()=>{closeDeliverable();void query.refetch();}}/>}
+    {!qualityDelivery&&deliverableRequested&&!selectedDeliverable&&<P6EmptyState title={english?'Deliverable unavailable':'Livrable indisponible'} description={english?'The requested deliverable is unavailable in the visible Quality register for this project.':'Le livrable demandé est indisponible dans le registre Qualité visible pour ce projet.'} action={<P6Button onClick={closeDeliverable}>{english?'Back to the deliverables register':'Retour au registre des livrables'}</P6Button>}/>}
     {qualityEditing&&<CanonicalQualityContextForm orgId={orgId} table={qualityEditing.table} row={qualityEditing.row} projects={query.data.projects.map(project=>({id:String(project.id),code:String(project.code),name:String(project.name)}))} onClose={()=>setQualityEditing(null)} onSaved={()=>{setQualityEditing(null);void queryClient.invalidateQueries({queryKey:["operational-module",orgId,mode]});}}/>}
     {selected&&qualityDetailTable&&<CanonicalQualityContextForm initialMode="view" orgId={orgId} table={qualityDetailTable} row={selected} projects={query.data.projects.map(p=>({id:String(p.id),code:String(p.code),name:String(p.name)}))} onClose={()=>setSelected(null)} onSaved={()=>{setSelected(null);void query.refetch();}}/>}
     {selectedRisk&&<CanonicalQualityContextForm key={String(selectedRisk.id)} initialMode="view" orgId={orgId} table="project_risks" row={selectedRisk} projects={[]} selectedActionId={context.riskAction} onSelectedActionIdChange={riskAction=>updateContext({riskAction})} onClose={closeRiskRecord} onSaved={()=>void query.refetch()}/>}
