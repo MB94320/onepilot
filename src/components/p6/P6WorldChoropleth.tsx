@@ -219,6 +219,7 @@ export function P6WorldChoropleth({
     iso2: item.alpha2, iso3: item.alpha3, continent: p6ContinentLabel(item.continent, language),
     region: '', region_code: '', measure: byNumeric.get(item.numeric),
   }));
+  const displayedPeriod = period ?? copy.currentPeriod;
   const coverage = `${formatCount(data.mappedCount)} ${copy.mapped} · ${formatCount(data.unmatchedCount + unlocated)} ${copy.unmatched}`;
   const regionalSummary = `${formatCount(regions.mappedCount)} ${copy.regionalMapped} · ${formatCount(regions.unmatchedCount)} ${copy.regionalUnmatched}. ${copy.regionalTotals}`;
   const statusLabel = (measure?: Measure | null) => {
@@ -235,26 +236,26 @@ export function P6WorldChoropleth({
       renderEmptyContent
       canExport={canExport}
       canCopy={canExport}
-      description={`${description} · ${scopeLabel} · ${metricLabel} · ${period ?? copy.currentPeriod} · ${coverage}${partialSource ? ` · ${copy.partialScope}` : ""}`}
+      description={`${description} · ${scopeLabel} · ${metricLabel} · ${displayedPeriod} · ${coverage}${partialSource ? ` · ${copy.partialScope}` : ""}`}
       showMatrixReadout
       exportConfig={{
         type: "matrix",
         nameKey: "country",
         data: records.map(({country, iso2, iso3, continent, region, region_code, measure}) => ({
           country, iso2, iso3, continent, ...(showRegions ? {region, region_code} : {}),
-          value: measure?.value ?? null, measurement_status: statusLabel(measure), known_subtotal: measure?.knownValue ?? null, ...(metricFormat.unit === "count" ? {} : {count: measure?.count ?? null}),
+          period: displayedPeriod, value: measure?.value ?? null, measurement_status: statusLabel(measure), known_subtotal: measure?.knownValue ?? null, ...(metricFormat.unit === "count" ? {} : {count: measure?.count ?? null}),
           ...(partialSource ? {source_coverage:copy.partialScope} : {}),
         })),
         series: [
           { key: "value", label: metricLabel, color: p6ChartSeries.primary },
           ...(metricFormat.unit === "count" ? [] : [{ key: "count", label: copy.volume, color: p6ChartSeries.secondary, unit: "" }]),
         ],
-        columnLabels: {country: copy.country, iso2: 'ISO 2', iso3: 'ISO 3', continent: copy.continent, region: copy.region, region_code: 'ISO / ID', measurement_status: copy.status, known_subtotal: copy.knownSubtotal, source_coverage:copy.coverage},
+        columnLabels: {country: copy.country, iso2: 'ISO 2', iso3: 'ISO 3', continent: copy.continent, region: copy.region, region_code: 'ISO / ID', period: copy.period, measurement_status: copy.status, known_subtotal: copy.knownSubtotal, source_coverage:copy.coverage},
         unit: metricFormat.unit === "currency" ? ` ${metricFormat.currency ?? "EUR"}` : "",
       }}
       readoutContent={<details className="group border-t border-slate-200 px-4 py-3 dark:border-slate-700"><summary className="cursor-pointer text-sm font-semibold"><span className="group-open:hidden">{copy.showMapData}</span><span className="hidden group-open:inline">{copy.hideMapData}</span></summary><div data-p6-map-readout className="overflow-x-auto border-t border-slate-200 px-4 py-3 dark:border-slate-700">
         <table className="w-full border-collapse text-left text-xs">
-          <caption className="pb-2 text-left font-semibold">{copy.table} · {scopeLabel}</caption>
+          <caption className="pb-2 text-left font-semibold">{copy.table} · {scopeLabel} · {displayedPeriod}</caption>
           <thead><tr><th scope="col" className="p-2">{copy.place}</th><th scope="col" className="p-2">{metricLabel}</th>{metricFormat.unit !== "count" && <th scope="col" className="p-2">{copy.volume}</th>}<th scope="col" className="p-2">{copy.status}</th></tr></thead>
           <tbody>{records.map(record => <tr key={record.id} className="border-t border-slate-200 dark:border-slate-700">
             <th scope="row" className="p-2 font-medium">

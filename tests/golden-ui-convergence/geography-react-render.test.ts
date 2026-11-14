@@ -108,7 +108,11 @@ function loadActiveWorldChoropleth(geoCountry='FRA', regionalFetching=false) {
   Sphere:({id,...props}:Record<string,unknown>)=>createElement('path',{...props,id,'data-sphere':id,d:'M0,0'}),
   Graticule:(props:Record<string,unknown>)=>createElement('path',{...props,'data-graticule':'true',d:'M0,0L1,1'}),
  };
- const panel=({children,readoutContent,description}:React.PropsWithChildren<{readoutContent?:React.ReactNode;description?:string}>)=>createElement('section',{'data-project-chart-panel':'true'},createElement('p',null,description),children,readoutContent);
+ const panel=({children,readoutContent,description,exportConfig}:React.PropsWithChildren<{readoutContent?:React.ReactNode;description?:string;exportConfig?:{data:{period:string}[];columnLabels:{period:string}}}>)=>createElement('section',{
+  'data-project-chart-panel':'true',
+  'data-export-periods':JSON.stringify(exportConfig?.data.map(row=>row.period)),
+  'data-export-period-label':exportConfig?.columnLabels.period,
+ },createElement('p',null,description),children,readoutContent);
  const button=(input:React.PropsWithChildren<React.ButtonHTMLAttributes<HTMLButtonElement>&{variant?:string;disabledReason?:string}>)=>{const {children,...props}=input;delete props.variant;delete props.disabledReason;return createElement('button',props,children);};
  const regionManifest=JSON.parse(readFileSync('public/p6-geography/admin1/manifest.json','utf8'));
  const dependencies:Record<string,unknown>={
@@ -149,7 +153,7 @@ test('the real P6WorldChoropleth renders regional paths, intensities, zero, abse
   {country:'FRA',region:'24',count:1,value:0},
   {country:'FRA',region:'Région inconnue',count:1,value:1},
  ];
- const markup=renderToStaticMarkup(createElement(Choropleth,{title:'Opportunités régionales',description:'Fixture rendue',measures,metricLabel:'Opportunités',metricFormat:{unit:'count'},period:'Test',canExport:false}));
+ const markup=renderToStaticMarkup(createElement(Choropleth,{title:'Opportunités régionales',description:'Fixture rendue',measures,metricLabel:'Opportunités',metricFormat:{unit:'count'},period:'01/09/2026 – 30/09/2026',canExport:false}));
  const paths=(markup.match(/<path(?=[^>]*data-region-code=)[^>]*>/g)??[]);
  assert.equal(paths.length,18);
  const countryOutlines=(markup.match(/<path(?=[^>]*data-country-context="regional")[^>]*>/g)??[]);
@@ -164,6 +168,9 @@ test('the real P6WorldChoropleth renders regional paths, intensities, zero, abse
  assert.match(regionPath(markup,'53'),/data-region-value="NO_DATA"/);
  assert.match(regionPath(markup,'53'),/data-region-state="absent"/);
  assert.match(markup,/Zéro mesuré/);
+ assert.match(markup,/data-export-period-label="Période"/);
+ assert.match(markup,/data-export-periods="\[&quot;01\/09\/2026 – 30\/09\/2026&quot;/);
+ assert.match(markup,/<caption[^>]*>Données de la carte · France · 01\/09\/2026 – 30\/09\/2026<\/caption>/);
  assert.match(markup,/Sans donnée/);
  assert.ok((markup.match(/data-marker=/g)??[]).length>=4);
  for(const value of ['>8<','>4<','>6<','>0<'])assert.ok(markup.includes(value),value);
