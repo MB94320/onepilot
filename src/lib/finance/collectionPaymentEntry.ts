@@ -37,12 +37,11 @@ function receivedCents(value:unknown){
  * events, so no payment date or receipt history is inferred here.
  */
 export function financeCollectionPaymentCapacity(row:PaymentRow):FinanceCollectionPaymentCapacity{
- const status=typeof row.collection_status==='string'?row.collection_status.trim().toLowerCase():'';
- if(status==='collected'||status==='written_off')return {state:'closed',invoiced:null,collected:null,outstanding:null};
  const reference=typeof row.invoice_reference==='string'?row.invoice_reference.trim():'';
  const invoicedCents=cents(row.invoiced_amount),collectedCents=cents(row.collected_amount);
  if(!reference||invoicedCents===null||invoicedCents<=0||collectedCents===null)return {state:'unavailable',invoiced:null,collected:null,outstanding:null};
  const receivable=financeReceivable(row);
+ if(receivable.terminalAttested===true)return {state:'closed',invoiced:invoicedCents/100,collected:collectedCents/100,outstanding:0};
  const reconciliation=financeReceivableReconciliation({
   outstandingAmount:receivable.outstanding,invoiced:row.invoiced_amount,collected:row.collected_amount,
  });

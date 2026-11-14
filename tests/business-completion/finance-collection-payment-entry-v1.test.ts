@@ -25,13 +25,24 @@ test('a positive payment prepares the next canonical cumulative collection witho
  });
 });
 
-test('invalid, excess, closed and unreconciled payments fail closed',()=>{
+test('invalid, excess, attested closure and unreconciled payments fail closed',()=>{
  assert.deepEqual(financeCollectionPaymentProposal(open,0),{state:'invalid_payment'});
  assert.deepEqual(financeCollectionPaymentProposal(open,-1),{state:'invalid_payment'});
  assert.deepEqual(financeCollectionPaymentProposal(open,0.001),{state:'invalid_payment'});
  assert.deepEqual(financeCollectionPaymentProposal(open,60.01),{state:'overpayment'});
- assert.deepEqual(financeCollectionPaymentProposal({...open,collection_status:'collected'},1),{state:'closed'});
+ assert.deepEqual(financeCollectionPaymentProposal({...open,collection_status:'collected'},1),{
+  state:'ready',received:1,nextCollected:41,remaining:59,nextStatus:null,
+ });
+ assert.deepEqual(financeCollectionPaymentCapacity({...open,outstanding_amount:0,collection_status:'collected'}),{
+  state:'available',invoiced:100,collected:40,outstanding:60,
+ });
+ assert.deepEqual(financeCollectionPaymentProposal({...open,collected_amount:100,outstanding_amount:60,collection_status:'collected'},1),{state:'closed'});
+ assert.deepEqual(financeCollectionPaymentProposal({...open,collection_status:'written_off',comment:'Client liquidé'},1),{state:'closed'});
+ assert.deepEqual(financeCollectionPaymentProposal({...open,collection_status:'written_off',comment:'',dispute_reason:''},1),{
+  state:'ready',received:1,nextCollected:41,remaining:59,nextStatus:null,
+ });
  assert.deepEqual(financeCollectionPaymentProposal({...open,collected_amount:null},1),{state:'unavailable'});
+ assert.deepEqual(financeCollectionPaymentProposal({...open,invoiced_amount:null,collection_status:'collected'},1),{state:'unavailable'});
  assert.deepEqual(financeCollectionPaymentProposal({...open,invoice_reference:''},1),{state:'unavailable'});
  assert.deepEqual(financeCollectionPaymentProposal({...open,outstanding_amount:55},1),{state:'reconcile'});
 });
