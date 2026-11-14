@@ -21,6 +21,7 @@ import { P6ExportPolicyProvider } from "@/components/p6/P6ExportPolicy";
 import SubscriptionCapabilityComparison from "@/components/profile/SubscriptionCapabilityComparison";
 import {subscriptionCapabilityWorkspaceDefaults} from './subscriptionCapabilityWorkspace';
 import { fetchCanonicalSeatUsage } from "@/lib/subscription/canonicalSeatUsage";
+import {readAccountGrantRegister} from "@/lib/subscription/accountGrantRegister";
 import {AccountSeatUsagePanel} from './AccountSeatUsagePanel';
 import {accountSeatUsagePresentation,getAccountSeatUsageCopy} from './accountSeatUsageCopy';
 import {AccountSubscriptionSummary} from './AccountSubscriptionSummary';
@@ -140,13 +141,15 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
     const request = client.from("organizations").select("id,name,slug");
     const organization = /^[0-9a-f-]{36}$/i.test(orgId) ? await request.eq("id", orgId).single() : await request.eq("slug", orgId).single();
     if (organization.error) throw organization.error;
-    const [grants, membershipResult, founderResult, accessAuthorityResult] = await Promise.all([
-      client.from("platform_access_grants").select("id,organization_id,user_id,external_email,module_key,submodule_keys,action_keys,access_level,status,starts_at,ends_at,suspended_at,can_export,can_share,updated_at,effect", {count:"exact"}).eq("organization_id", organization.data.id).eq("user_id", rawUser!.id),
+    const userId = rawUser!.id, organizationId = organization.data.id;
+    const [grantRegister, membershipResult, founderResult, accessAuthorityResult] = await Promise.all([
+      readAccountGrantRegister((from, to) =>
+        client.from("platform_access_grants").select("id,organization_id,user_id,external_email,module_key,submodule_keys,action_keys,access_level,status,starts_at,ends_at,suspended_at,can_export,can_share,updated_at,effect", {count:"exact"}).eq("organization_id", organizationId).eq("user_id", userId).order("id").range(from, to),
+        organizationId, userId),
       client.from("organization_members").select("*").eq("organization_id", organization.data.id).eq("user_id", rawUser!.id).maybeSingle(),
       client.rpc("is_platform_superadmin"),
       invokeSubscriptionRpc<boolean>(client, "has_organization_role", {target_organization_id:organization.data.id,allowed_roles:["owner","admin"]}),
     ]);
-    if (grants.error) throw grants.error;
     if (membershipResult.error) throw membershipResult.error;
     const sourceErrors = {
       founder: founderResult.error?.message || null,
@@ -157,7 +160,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
     ) {
       console.warn("Account subscription source diagnostics", sourceErrors);
     }
-    return { canManageAccess:accessAuthorityResult.data===true&&!accessAuthorityResult.error, organization: organization.data, grants: grants.data || [], grantsComplete:grants.count!==null&&grants.count===grants.data?.length, membership: membershipResult.data, founder: founderResult.data === true && !founderResult.error, sourceErrors, loadedAt: Date.now() };
+    return { canManageAccess:accessAuthorityResult.data===true&&!accessAuthorityResult.error, organization: organization.data, ...grantRegister, membership: membershipResult.data, founder: founderResult.data === true && !founderResult.error, sourceErrors, loadedAt: Date.now() };
   }});
   const catalogueQuery = useQuery({
     queryKey: ["account-public-plan-catalogue", orgId, rawUser?.id],
@@ -245,7 +248,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
     return result;
   }, [canonicalPlan, membership, organization, query.data?.grants, rawUser]);
   const accessReadReady=Boolean(rawUser?.id)&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData;
-  const accessSelection=accountAccessSelection(searchParams,rows,accessReadReady);
+  const accessSelection=accountAccessSelection(searchParams,rows,accessReadReady&&query.data?.grantsComplete===true);
   const selected=subscriptionPanel==='access'?accessSelection.row:null;
   const setSelected=(row:AccessRow|null)=>updateAccountWorkspace({'account.access':row?.id??''});
   const typeLabel=(value:string)=>accessCopy.types[value as keyof typeof accessCopy.types]??value;
@@ -308,21 +311,22 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
       onChange={selection=>setColumnFilters(current=>({...current,[column.key]:selection}))}/>,
   }));
   const accessUsage = accessReadReady&&query.data?.grantsComplete?accountAccessUsage(rows.map(accessDates),loadedAt):null;
-  const canManageSubscription = Boolean(query.data?.founder || (query.data?.canManageAccess && ["owner","tenant_owner"].includes(String(membership?.role || ""))) || ((query.data?.grants || []) as Array<{ user_id?: string | null; module_key?: string | null; action_keys?: string[] | null; status?: string | null }>).some((grant) => grant.user_id === rawUser?.id && grant.module_key === "administration" && grant.status === "active" && grant.action_keys?.includes("billing")));
+  const canManageSubscription = Boolean(query.data?.founder || (query.data?.canManageAccess && ["owner","tenant_owner"].includes(String(membership?.role || ""))) || (query.data?.grantsComplete && ((query.data?.grants || []) as Array<{ user_id?: string | null; module_key?: string | null; action_keys?: string[] | null; status?: string | null }>).some((grant) => grant.user_id === rawUser?.id && grant.module_key === "administration" && grant.status === "active" && grant.action_keys?.includes("billing"))));
   const canManageAccess = Boolean(query.data?.founder || query.data?.canManageAccess);
   const organizationMatchesRoute=Boolean(organization&&(organization.id===orgId||organization.slug===orgId));
   const canonicalSubscriptionReady=Boolean(organizationMatchesRoute&&canonicalSubscriptionQuery.isSuccess&&
     !canonicalSubscriptionQuery.isFetching&&!canonicalSubscriptionQuery.isPlaceholderData&&canonicalSubscription?.tenantId===organization?.id);
   const adminSubscriptionHref=accountSubscriptionAdminHref(orgId,canonicalSubscription?.subscriptionId,
     accessReadReady&&canonicalSubscriptionReady&&canManageAccess);
-  const canExportAccess = Boolean(query.data?.founder || accountExportGranted(query.data?.grants || [],rawUser?.id || "",query.data?.loadedAt || 0));
+  const accessArtifactsReady=Boolean(accessReadReady&&organizationMatchesRoute&&query.data?.grantsComplete);
+  const canExportAccess = accessArtifactsReady&&Boolean(query.data?.founder || accountExportGranted(query.data?.grants || [],rawUser?.id || "",query.data?.loadedAt || 0));
   const exportAccessPolicy = {
     allowed:canExportAccess,
     authorize:async()=>{
       const result=await query.refetch();
-      if(result.error||!result.data||(!result.data.founder&&!accountExportGranted(result.data.grants,rawUser?.id||"",Date.now()))) throw new Error("Export non autorisé pour ce périmètre.");
+      if(result.error||!result.data?.grantsComplete||result.data.organization.id!==organization?.id||(!result.data.founder&&!accountExportGranted(result.data.grants,rawUser?.id||"",result.data.loadedAt))) throw new Error("Export non autorisé pour ce périmètre.");
     },
-    copy:{allowed:Boolean(query.data&&!query.error),authorize:async()=>{const result=await query.refetch();if(result.error||!result.data)throw new Error("Lecture des accès indisponible. Actualisez la page.");}},
+    copy:{allowed:accessArtifactsReady,authorize:async()=>{const result=await query.refetch();if(result.error||!result.data?.grantsComplete||result.data.organization.id!==organization?.id)throw new Error(accessCopy.sourceError);}},
   };
   const currentBillingStatus = canonicalSubscription?.status || "";
   const needsSubscriptionReview=Boolean(organization?.id&&unconfirmedTenant===organization.id);
@@ -423,7 +427,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
         action={<P6Button onClick={()=>setSubscriptionPanel('analytics')}>{analyticsCopy.back}</P6Button>}>
         {analyticsCopy.scopeActive}
       </P6CoverageNotice>}
-      {accessReadReady&&!query.data?.grantsComplete&&<P6CoverageNotice title={accessCopy.current} tone="warning">{analyticsCopy.partial}</P6CoverageNotice>}
+      {accessReadReady&&!query.data?.grantsComplete&&<P6CoverageNotice title={accessCopy.current} tone="warning" action={<P6Button onClick={()=>void query.refetch()}>{accessCopy.retry}</P6Button>}>{analyticsCopy.partial}</P6CoverageNotice>}
       <GoldenFilterBlock subtitle={accessCopy.filter} resultCount={visibleRows.length} totalCount={rows.length}
         active={Boolean(search||organizationFilter||accessType||status||expirationFilter||moduleFilter||offerFilter||Object.values(columnFilters).some(isColumnFilterActive))}
         onReset={()=>{updateAccountWorkspace({...accountAccessFilters,'account.access.origin':''});setSearch('');setOrganizationFilter('');setColumnFilters({});}}>
@@ -451,7 +455,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
           <GoldenTable rows={visibleRows} columns={columns} label={accessCopy.title} minWidthClassName="min-w-[1380px]" selectedId={selected?.id} onSelect={setSelected}
             actions={row=>{
               const suspended=isSuspendedAccess(row.grant);
-              return <ActionMenu label={row.organization} archiveLabel="Suspendre" archived={suspended} onView={()=>setSelected(row)}
+              return <ActionMenu label={row.organization} archiveLabel={accessCopy.suspend} archived={suspended} onView={()=>setSelected(row)}
                 onEdit={canManageAccess?()=>setAccessOperation({grant:row.grant,operation:"MODIFY_ACCESS"}):undefined}
                 onArchive={canManageAccess&&!suspended?()=>setAccessOperation({grant:row.grant,operation:"SUSPEND_ACCESS"}):undefined}
                 onReactivate={canManageAccess&&suspended?()=>setAccessOperation({grant:row.grant,operation:"REACTIVATE_ACCESS"}):undefined}
@@ -461,7 +465,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
       {accessSelection.requested&&!selected&&(accessSelection.valid&&!accessReadReady&&!query.isError
         ?<p role="status" className="text-sm">{accessCopy.checking}</p>
         :<P6CoverageNotice title={accessCopy.title} tone="warning" action={<P6Button onClick={()=>setSelected(null)}>{accessCopy.back}</P6Button>}>
-          {!accessSelection.valid?accessCopy.invalid:query.isError?accessCopy.sourceError:accessCopy.missing}
+          {!accessSelection.valid?accessCopy.invalid:query.isError?accessCopy.sourceError:!query.data?.grantsComplete?analyticsCopy.partial:accessCopy.missing}
         </P6CoverageNotice>)}
     </P6ExportPolicyProvider>}
     {subscriptionPanel==='subscription'&&<AccountSubscriptionSummary subscription={canonicalSubscription} language={catalogLanguage}

@@ -44,7 +44,8 @@ test('the live account route binds read results to its user and keeps localized 
   const page=readFileSync('src/components/profile/AccountSubscriptionPage.tsx','utf8');
   assert.match(route,/<AccountSubscriptionPage params=\{params\}/);
   assert.match(page,/queryKey: \["account-access-golden", orgId, rawUser\?\.id\]/);
-  assert.match(page,/platform_access_grants[^\n]+\.eq\("organization_id", organization\.data\.id\)\.eq\("user_id", rawUser!\.id\)/);
+  assert.match(page,/const userId = rawUser!\.id, organizationId = organization\.data\.id/);
+  assert.match(page,/platform_access_grants[^\n]+\.eq\("organization_id", organizationId\)\.eq\("user_id", userId\)\.order\("id"\)\.range\(from, to\)/);
   assert.match(page,/accessReadReady=Boolean\(rawUser\?\.id\)&&query\.isSuccess&&!query\.isFetching&&!query\.isPlaceholderData/);
   assert.match(page,/selected=subscriptionPanel==='access'\?accessSelection\.row:null/);
   assert.match(page,/value=\{accountWorkspace\[key\]\} onChange=\{event=>updateAccountWorkspace\(\{\[key\]:event\.target\.value\}\)\}/);

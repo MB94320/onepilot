@@ -38,7 +38,7 @@ const wrap=({children}:React.PropsWithChildren)=>React.createElement('div',null,
 const link=({children,href}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children);
 const labelOnly=({title}: {title:string})=>React.createElement('p',null,title);
 
-function mount(mode:'access'|'preferences'|'security',language:'FR'|'EN',initial='',flags:{securityUnavailable?:boolean;status?:string}={}){
+function mount(mode:'access'|'preferences'|'security',language:'FR'|'EN',initial='',flags:{securityUnavailable?:boolean;status?:string;grantsComplete?:boolean;freshGrantsComplete?:boolean;freshDifferentTenant?:boolean}={}){
  const isAccount=mode==='access';
  const params=new URLSearchParams(isAccount?{'account.view':'access',...(flags.status?{'account.access.status':flags.status}:{})}:{});
  const updates:Record<string,string>[]=[];
@@ -48,6 +48,7 @@ function mount(mode:'access'|'preferences'|'security',language:'FR'|'EN',initial
  let count:{visible:number;total:number}|undefined;
  let columnControlCount=0;
  let exportRows:string[]=[];
+ let exportPolicy:{allowed:boolean;authorize:()=>Promise<void>;copy:{allowed:boolean;authorize:()=>Promise<void>}}|undefined;
  let state=0;
  const FilterBlock=({children,resultCount,totalCount}:BlockProps)=>{
   count={visible:resultCount,total:totalCount};
@@ -65,7 +66,9 @@ function mount(mode:'access'|'preferences'|'security',language:'FR'|'EN',initial
    ?[initial,(next:string)=>searchUpdates.push(next)]:[typeof value==='function'?value():value,()=>{}]},
   'next/link':{default:link},'next/navigation':{useRouter:()=>({}),useSearchParams:()=>params},
   '@tanstack/react-query':{useQuery:({queryKey:[key]}:{queryKey:string[]})=>{
-   if(key==='account-access-golden')return {isSuccess:true,data:{organization:org,membership:{status:'active'},grantsComplete:true,loadedAt:Date.parse('2026-11-14'),grants:[
+   if(key==='account-access-golden')return {isSuccess:true,
+    refetch:async()=>({data:{organization:flags.freshDifferentTenant?{...org,id:'other-tenant'}:org,grantsComplete:flags.freshGrantsComplete??true,grants:[],founder:true}}),
+    data:{organization:org,membership:{status:'active'},grantsComplete:flags.grantsComplete??true,loadedAt:Date.parse('2026-11-14'),grants:[
     {id:GRANT_ID,user_id:USER_ID,organization_id:ORG_ID,status:'suspended',access_type:'external_client',module_key:'commerce'},
    ]}};
    if(key==='own-mfa-overview')return flags.securityUnavailable?{isError:true}:{data:{verifiedFactors:[{}],currentLevel:'aal2'}};
@@ -83,7 +86,7 @@ function mount(mode:'access'|'preferences'|'security',language:'FR'|'EN',initial
   }},
   '@/components/projects/ProjectVisualActions':{default:({betweenActions}:{betweenActions:React.ReactNode})=>betweenActions},
   '@/components/ui/DataExportMenu':{default:({data}:{data:TableRow[]})=>{exportRows=data.map(row=>row.id);return null;}},
-  '@/components/p6/P6ExportPolicy':{P6ExportPolicyProvider:wrap},'@/components/p6/P6LocalSectionSelect':{P6WorkflowSelector:()=>null},
+  '@/components/p6/P6ExportPolicy':{P6ExportPolicyProvider:({value,children}:React.PropsWithChildren<{value:NonNullable<typeof exportPolicy>}>)=>{exportPolicy=value;return children;}},'@/components/p6/P6LocalSectionSelect':{P6WorkflowSelector:()=>null},
   '@/components/p6/P6Primitives':{P6Button:'button',P6EmptyState:labelOnly,P6CoverageNotice:labelOnly,P6KpiCard:()=>null,P6KpiGrid:wrap,P6Loading:labelOnly,P6PageHeader:()=>null,
    P6PageShell:({composition,children}:React.PropsWithChildren<{composition:{scope:React.ReactNode}}>)=>React.createElement('main',null,composition.scope,children),
    P6PropertyGrid:({items}:{items:{label:string;value:React.ReactNode}[]})=>React.createElement('dl',null,items.map(item=>React.createElement('div',{key:item.label},item.label,item.value))),
@@ -103,7 +106,7 @@ function mount(mode:'access'|'preferences'|'security',language:'FR'|'EN',initial
  const exported={} as {default:React.ComponentType<{params?:Promise<{orgId:string}>;mode?:string}>};
  new Function('require','exports',isAccount?components.account:components.settings)((name:string)=>mocks[name]??(name.startsWith('@/')||name.startsWith('.')?{}:fallback(name)),exported);
  const html=renderToStaticMarkup(React.createElement(exported.default,{mode}));
- return {html,count,searchChange,searchUpdates,controls,updates,columnControlCount,exportRows};
+ return {html,count,searchChange,searchUpdates,controls,updates,columnControlCount,exportRows,exportPolicy};
 }
 
 test('account access search matches localized visible values, and applies to the same rows as export',()=>{
@@ -134,4 +137,26 @@ test('both mounted settings searches come first and can find values actually sho
  assert.match(security.html,/Verified MFA fixture/);
  assert.deepEqual(security.count,{visible:1,total:1});
  assert.equal(mount('security','EN','Email verified',{securityUnavailable:true}).count,undefined);
+});
+
+test('a verified account register is required at render and use time for export and copy',async()=>{
+ const incomplete=mount('access','EN','',{grantsComplete:false});
+ assert.ok(incomplete.exportPolicy);
+ assert.equal(incomplete.exportPolicy.allowed,false);
+ assert.equal(incomplete.exportPolicy.copy.allowed,false);
+
+ const verified=mount('access','FR');
+ assert.ok(verified.exportPolicy);
+ assert.equal(verified.exportPolicy.allowed,true);
+ assert.equal(verified.exportPolicy.copy.allowed,true);
+ await verified.exportPolicy.authorize();
+ await verified.exportPolicy.copy.authorize();
+
+ for(const flags of [{freshGrantsComplete:false},{freshDifferentTenant:true}]){
+  const stale=mount('access','FR','',flags);
+  assert.ok(stale.exportPolicy);
+  assert.equal(stale.exportPolicy.allowed,true);
+  await assert.rejects(stale.exportPolicy.authorize(),/Export non autorisé/);
+  await assert.rejects(stale.exportPolicy.copy.authorize(),/La source des accès du compte est indisponible/);
+ }
 });

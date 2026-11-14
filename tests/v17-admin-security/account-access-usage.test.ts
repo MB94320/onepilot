@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {accountAccessExpiration,accountAccessUsage,accountExportGranted} from '../../src/lib/subscription/accessUsage.ts';
+import {readAccountGrantRegister} from '../../src/lib/subscription/accountGrantRegister.ts';
 const now=Date.parse('2026-11-03T12:00:00Z');
 test('active access excludes future, expired, suspended and invalid date records',()=>{
  const base={status:'active',startsAt:null,endsAt:null};
@@ -30,10 +31,41 @@ test('the upcoming queue matches the measured assignments and applies the same i
 });
 test('the mounted account analytics uses the register scope and disables counts and drill-down when truncated',()=>{
  const page=readFileSync('src/components/profile/AccountSubscriptionPage.tsx','utf8');
- assert.ok(page.includes('grants.count===grants.data?.length'));
+ assert.match(page,/readAccountGrantRegister\(\(from, to\) =>[\s\S]+?count:"exact"\}\).eq\("organization_id", organizationId\).eq\("user_id", userId\).order\("id"\).range\(from, to\)/);
+ assert.match(page,/accessArtifactsReady=Boolean\(accessReadReady&&organizationMatchesRoute&&query\.data\?\.grantsComplete\)/);
+ assert.match(page,/if\(result\.error\|\|!result\.data\?\.grantsComplete\|\|result\.data\.organization\.id!==organization\?\.id/);
  assert.ok(page.includes('accessReadReady&&query.data?.grantsComplete?accountAccessUsage'));
- assert.ok(page.includes("(!expirationFilter || expiration(row) === expirationFilter)"));
+ assert.match(page,/\(!expirationFilter\s*\|\|\s*expiration\(row\)\s*===\s*expirationFilter\)/);
  assert.ok(page.includes("'account.access.expiration':'soon','account.access.origin':'analytics'"));
  assert.ok(page.includes("onClick={()=>setSubscriptionPanel('analytics')}"));
  assert.ok(page.includes('onClick={openExpiringAccess} disabled={!accessUsage}'));
+});
+
+test('personal grant pagination validates the whole tenant and actor scope before making it usable',async()=>{
+ const grants=Array.from({length:501},(_,index)=>({
+  id:String(index),organization_id:'tenant-a',user_id:'user-a',
+ }));
+ const requests:number[][]=[];
+ const complete=await readAccountGrantRegister(async(from,to)=>{
+  requests.push([from,to]);
+  return {data:grants.slice(from,to+1),count:grants.length,error:null};
+ },'tenant-a','user-a');
+ assert.equal(complete.grantsComplete,true);
+ assert.deepEqual(complete.grants,grants);
+ assert.deepEqual(requests,[[0,499],[500,500]]);
+});
+
+test('missing pages, count drift and unexpected actors or tenants produce an unavailable register',async()=>{
+ const own={id:'g1',organization_id:'tenant-a',user_id:'user-a'};
+ for(const rows of [[{...own,organization_id:'other'}],[{...own,user_id:'other'}],[own,own]]){
+  const actual=await readAccountGrantRegister(async()=>({data:rows,count:rows.length,error:null}),'tenant-a','user-a');
+  assert.deepEqual(actual,{grants:[],grantsComplete:false});
+ }
+ const drift=await readAccountGrantRegister(async(from)=>({
+  data:from===0?Array.from({length:500},(_,index)=>({...own,id:String(index)})):null,
+  count:from===0?501:502,error:null,
+ }),'tenant-a','user-a');
+ assert.deepEqual(drift,{grants:[],grantsComplete:false});
+ const zero=await readAccountGrantRegister(async()=>({data:[],count:0,error:null}),'tenant-a','user-a');
+ assert.deepEqual(zero,{grants:[],grantsComplete:true});
 });
