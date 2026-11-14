@@ -9,7 +9,7 @@ test('order commands stay Commerce scoped and reject client tenant substitution'
 test('order UI uses server persistence, version publication, refetch and shared Golden surfaces',()=>{const ui=readFileSync('src/components/p6/P6OrderSheet.tsx','utf8'),api=readFileSync('src/app/api/organizations/[orgId]/business/route.ts','utf8'),sql=readFileSync('docs/p6one-v18/candidates/P6ONE_V18_LOT6B_CANDIDATE.sql','utf8');for(const contract of ['P6DataTable','P6ActionMenu','P6BusinessForm','CREATE_ORDER_VERSION','PUBLISH_ORDER_VERSION','await query.refetch()','commercialTerms:terms'])assert.ok(ui.includes(contract));assert.match(api,/p6_order_detail/);assert.match(sql,/ov.id IS NULL THEN RAISE EXCEPTION 'TENANT_DENIED'/);assert.match(sql,/CRITICAL_ORDER_VARIANCE/);assert.match(sql,/t.allow_waiver AND coalesce/);assert.match(sql,/CREATE TRIGGER lot6b_order_immutable/);assert.match(sql,/order_version_id/);});
 test('saving from an older order page reloads recent versions and keeps the returned id',()=>{
  const ui=readFileSync('src/components/p6/P6OrderSheet.tsx','utf8');
- assert.match(ui,/queryKey:\[\.\.\.orderQueryKey,offset\]/);
+ assert.match(ui,/queryKey:\[\.\.\.orderQueryKey,preferredOffset,orderVersionId\]/);
  assert.match(ui,/async function saveVersion\(\)\{[\s\S]*?await command\('CREATE_ORDER_VERSION'[\s\S]*?invalidateQueries\(\{queryKey:orderQueryKey,refetchType:'none'\}\);\s*onOrderVersionChange\(saved\.id,0\);\s*setEditing\(false\);\s*if\(offset===0\)await query\.refetch\(\);/);
  assert.match(ui,/selected=orderVersionId\?data\?\.versions\.find\(v=>v\.id===versionId\):data\?\.versions\[0\]/);
  assert.match(ui,/onSave=\{saveVersion\}/);

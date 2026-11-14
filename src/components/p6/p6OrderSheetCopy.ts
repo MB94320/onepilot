@@ -10,7 +10,7 @@ export const commercialTermsCopy={
 const fr={
  drawer:'Commande · Lignes et rapprochement',line:'Ligne de commande',publish:'Publier la commande',retry:'Réessayer',
  unavailable:'Commande indisponible',unavailableBody:'La commande ne peut pas être lue dans le périmètre courant.',loading:'Chargement de la commande…',
- version:'Version de commande',versionUnavailable:'Version de commande indisponible',versionUnavailableBody:'La version demandée est indisponible sur cette page de l’historique de la commande.',
+ version:'Version de commande',versionCount:(count:string,single:boolean)=>`${count} ${single?'version':'versions'}`,versionUnavailable:'Version de commande indisponible',versionUnavailableBody:'La version demandée n’a pas pu être confirmée dans le périmètre de l’historique consulté.',
  seeVersions:'Voir les versions disponibles',published:'Publiée',draft:'Brouillon',costing:'chiffrage',newer:'Versions récentes',older:'Versions précédentes',
  newVersion:'Nouvelle version de commande',create:'Créer le dossier de commande',empty:'Aucun dossier de commande',
  emptyBody:'Rapprochez les lignes et conditions de la commande avec un chiffrage publié du même client et de la même opportunité.',
@@ -41,7 +41,7 @@ const fr={
 const en:typeof fr={
  drawer:'Order · Lines and reconciliation',line:'Order line',publish:'Publish order',retry:'Retry',
  unavailable:'Order unavailable',unavailableBody:'This order could not be read in the current scope.',loading:'Loading the order…',
- version:'Order version',versionUnavailable:'Order version unavailable',versionUnavailableBody:'The requested version is unavailable on this page of the order history.',
+ version:'Order version',versionCount:(count,single)=>`${count} ${single?'version':'versions'}`,versionUnavailable:'Order version unavailable',versionUnavailableBody:'The requested version could not be confirmed in the order history checked.',
  seeVersions:'See available versions',published:'Published',draft:'Draft',costing:'costing',newer:'Newer versions',older:'Older versions',
  newVersion:'New order version',create:'Create order reconciliation',empty:'No order reconciliation',
  emptyBody:'Reconcile the order lines and terms with a published costing for the same customer and opportunity.',
