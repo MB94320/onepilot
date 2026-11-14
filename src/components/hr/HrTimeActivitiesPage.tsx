@@ -12,10 +12,11 @@ import {capacityAbsencesUnavailable,missingResourceCapacityRpc,readResourceColum
 import {resourceSourceUnavailable} from '@/lib/hr/resourceSourceAvailability';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {staffingTimeContext,staffingTimeEligibleStatuses} from '@/lib/hr/staffingRecordNavigation';
 import {resourceTimeAlerts,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
 import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
-import {resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation} from '@/lib/hr/resourceTimeProjects';
+import {resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref} from '@/lib/hr/resourceTimeProjects';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
 import {ResourceDataTable} from './ResourceDataTable';
 import {resourceTimeMoney,resourceTimeMoneyParts,resourceMoneySummary,formatResourceMoney,type ResourceMoneyPart} from '@/lib/hr/resourceMoney';
@@ -2827,6 +2828,7 @@ export default function HrTimeActivitiesPage({
   const capabilities=useResourceCapabilities();
   const english=useP6SelectorLanguage()==='EN';
   const { orgId } = use(params);
+  const {active,allowedModules}=useP6Tenant();
   const queryClient = useQueryClient();
   const [workspace,setWorkspace]=useWorkspaceQuery(timeWorkspaceDefaults);
   const filters:Filters=workspace;
@@ -2912,6 +2914,8 @@ export default function HrTimeActivitiesPage({
   ];
   const alertEntries=selectedAlert?resourceTimeAlerts(entries,getHours,getRate).rows[selectedAlert]:null;
   const selectedAlertEntry=alertEntries?.find(row=>row.id===workspace.timeAlertEntry)??null;
+  const alertProjectHref=selectedAlertEntry&&capabilities.canRead&&active?.id===data.organization.id&&(orgId===active.id||orgId===active.slug)&&allowedModules.includes('projects')
+    ?resourceTimeProjectSourceHref(orgId,data.organization.id,selectedAlertEntry,data.projects):null;
   const clearTimeAlertEntry=()=>setWorkspace({timeAlertEntry:''});
   const timePeople=resourceTimeProjectPopulation(entries,[],null).enteredCount;
   const approvedActuals=resourceTimeEntries(entries);
@@ -3081,11 +3085,12 @@ export default function HrTimeActivitiesPage({
          {selectedAlertEntry?<P6PropertyGrid columns={2} items={[
           {label:'Date',value:formatP6Date(selectedAlertEntry.activity_date,{locale:english?'en':'fr'})},
           {label:english?'Resource':'Ressource',value:selectedAlertEntry.full_name},
-          {label:english?'Project':'Projet',value:selectedAlertEntry.project_designation||selectedAlertEntry.project_number},
+          {label:english?'Project':'Projet',value:selectedAlertEntry.canonical_project_id&&!data.projects.some(project=>project.id===selectedAlertEntry.canonical_project_id)?(english?'Source project unavailable':'Projet source indisponible'):selectedAlertEntry.project_designation||selectedAlertEntry.project_number||(english?'Not provided':'Non renseigné')},
           {label:english?'Hours':'Heures',value:formatP6Number(getHours(selectedAlertEntry),{locale:english?'en':'fr'})},
           {label:english?'Hourly rate':'Taux horaire',value:formatP6Number(getRate(selectedAlertEntry),{locale:english?'en':'fr'})},
           {label:english?'Cost currency':'Devise de coût',value:selectedAlertEntry.cost_currency?.trim()||(english?'Not provided':'Non renseignée')},
          ]}/>:<P6EmptyState title={english?'Time entry unavailable':'Pointage indisponible'} description={english?'The requested time entry is outside the current alert scope.':'Le pointage demandé est indisponible dans le périmètre de cette alerte.'}/>}
+         {alertProjectHref&&<Link className={goldenSecondaryButtonClassName} href={alertProjectHref} prefetch={false}>{english?'Open source project':'Ouvrir le projet source'}</Link>}
          <P6Button onClick={clearTimeAlertEntry}>{english?'Back to matching entries':'Revenir aux pointages concernés'}</P6Button>
         </section>:<ResourceDataTable label={timeAlertLabel[english?'en':'fr'][selectedAlert]} rows={alertEntries} canCopy={false} canExport={false} columns={[
           {key:'date',label:'Date',value:row=>row.activity_date,render:row=>formatP6Date(row.activity_date,{locale:english?'en':'fr'})},

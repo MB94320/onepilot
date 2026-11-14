@@ -35,3 +35,9 @@ test('a time alert opens only an exact matching entry and returns with the same 
  assert.match(source,/setWorkspace\(\{timeAlertEntry:row\.id\}\)/);
  assert.match(source,/Time entry unavailable/);
 });
+
+test('the exact alert entry exposes a read-only Project source only in the active tenant with its module',()=>{
+ assert.match(source,/selectedAlertEntry&&capabilities\.canRead&&active\?\.id===data\.organization\.id&&\(orgId===active\.id\|\|orgId===active\.slug\)&&allowedModules\.includes\('projects'\)/);
+ assert.match(source,/resourceTimeProjectSourceHref\(orgId,data\.organization\.id,selectedAlertEntry,data\.projects\)/);
+ assert.match(source,/alertProjectHref&&<Link[^>]+href=\{alertProjectHref\} prefetch=\{false\}>\{english\?'Open source project':'Ouvrir le projet source'\}/);
+});

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {resourceTimeProjectChoices,resourceTimeProjectSelection} from '../../src/lib/hr/resourceTimeProjects.ts';
+import {resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeProjectSourceHref} from '../../src/lib/hr/resourceTimeProjects.ts';
 
 test('time choices retain every RLS-visible canonical project, prioritizing applicable assignments only',()=>{
  const projects=[{id:'a',code:'A',name:'Projet A'},{id:'b',code:'B',name:'Projet B'},{id:'c',code:'C',name:'Projet C'}];
@@ -20,4 +20,16 @@ test('an explicit project survives reordered week choices; a no-longer-visible I
  assert.equal(resourceTimeProjectSelection([b,a,outside],'a'),a);
  assert.equal(resourceTimeProjectSelection([b,outside],'a'),undefined);
  assert.equal(resourceTimeProjectSelection([b,a,outside],'activity:intercontract'),outside);
+});
+
+test('a Time entry links only to the exact visible project in its organization',()=>{
+ const atlas='c2900000-0000-4000-8000-000000000001';
+ const other='c2900000-0000-4000-8000-000000000002';
+ const visible={id:atlas,code:'ATLAS',name:'Atlas'};
+ const entry={organization_id:'org-1',canonical_project_id:atlas};
+ assert.equal(resourceTimeProjectSourceHref('asteria-industries','org-1',entry,[visible]),`/asteria-industries/projects/${atlas}`);
+ assert.equal(resourceTimeProjectSourceHref('asteria-industries','org-1',entry,[{...visible,id:other}]),null);
+ assert.equal(resourceTimeProjectSourceHref('asteria-industries','org-2',entry,[visible]),null);
+ assert.equal(resourceTimeProjectSourceHref('asteria-industries','org-1',{...entry,canonical_project_id:null},[visible]),null);
+ assert.equal(resourceTimeProjectSourceHref('asteria-industries','org-1',{...entry,canonical_project_id:'ATLAS'},[visible]),null);
 });

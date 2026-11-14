@@ -1,5 +1,14 @@
 export type ResourceTimeProject = Readonly<{id?:string|null;code:string;name:string;status?:string|null}>;
 export type ResourceTimeAssignment = Readonly<{employee_id:string;project_id:string;assignment_status?:string|null;start_date?:string|null;end_date?:string|null}>;
+
+const projectIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Resolve the exact project from the same RLS-visible catalogue as the Time register. */
+export function resourceTimeProjectSourceHref(orgId:string,organizationId:string,entry:{organization_id:string;canonical_project_id?:string|null},projects:readonly ResourceTimeProject[]){
+ const projectId=entry.canonical_project_id;
+ if(!orgId||!organizationId||entry.organization_id!==organizationId||!projectId||!projectIdPattern.test(projectId)||!projects.some(project=>project.id===projectId))return null;
+ return `/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}`;
+}
 /** Input is the canonical, RLS-visible project collection of the active tenant.
  * Assignments order the choices; they do not constitute a second permission
  * system or exclude legitimate actual work outside a staffing plan. */
