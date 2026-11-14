@@ -39,8 +39,10 @@ export function ResourceSkillLibraryWorkspace({organizationId,catalog,allCatalog
  const staffingHref=selected&&resourceSkillCatalogStatus(selected)==='active'&&cap.canRead&&!tenantLoading&&!tenantError&&requirementsAvailable&&active?.id===organizationId&&allowedModules.includes('resources')&&(!scopedStaffing||staffingContext)&&
    (view!=='resource'||!search.has('skill_resource')||Boolean(assessedPerson))
   ?staffingSkillNeedsHref(active.slug||active.id,selected.id,staffingContext??undefined,{view,search:new URLSearchParams(search.toString())}):null;
- const needReturnHref=selected&&cap.canRead&&requirementsAvailable&&active?.id===organizationId&&allowedModules.includes('resources')
-  ?staffingNeedSkillReturnHref(active.slug||active.id,selected.id,search.get('skillNeedProject')??'',search.get('skillNeedReturn')??'',needs,links):null;
+ const needProjectValues=search.getAll('skillNeedProject'),needReturnValues=search.getAll('skillNeedReturn');
+ const needReturnHref=selected&&cap.canRead&&requirementsAvailable&&active?.id===organizationId&&allowedModules.includes('resources')&&
+   !tenantLoading&&!tenantError&&needProjectValues.length===1&&needReturnValues.length===1
+  ?staffingNeedSkillReturnHref(active.slug||active.id,selected.id,needProjectValues[0],needReturnValues[0],needs,links):null;
  const setSelected=(skill:ResourceSkillCatalogRecord|null)=>setWorkspace({library_skill:skill?.id??''});
  const [editor,setEditor]=useState<ResourceSkillCatalogRecord|'new'|null>(null);
  const visible=catalog.filter(skill=>status==='all'||resourceSkillCatalogStatus(skill)===status);

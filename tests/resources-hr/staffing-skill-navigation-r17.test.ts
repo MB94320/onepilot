@@ -36,6 +36,36 @@ test('a required skill opens its canonical criteria and returns to the exact nee
  assert.equal(staffingNeedSkillReturnHref('asteria-industries',skillA,project,`${context}&staffingNeedId=${needB}`,[need],[relation]),null);
 });
 
+test('a second requirement preserves the verified original skill and matrix or assessment context',()=>{
+ const need={id:needA,project_id:projectA};
+ const originalRel={staffing_need_id:needA,canonical_skill_id:skillA};
+ const inspectedRel={staffing_need_id:needA,canonical_skill_id:skillB};
+ for(const view of ['matrix','resource'] as const){
+  const context={view,projectId:projectA,...(view==='resource'?{resourceId:resource}:{})};
+  const filters=view==='matrix'?new URLSearchParams({matrix_project:projectA,matrix_page:'2',matrix_dimension:'gap'})
+   :new URLSearchParams({skill_project:projectA,skill_resource:resource,skill_search:'Architecture'});
+  const origin=new URL(staffingSkillNeedsHref('orion',skillA,context,{view,search:filters})!,'https://p6one.test');
+  const inspect=new URL(staffingNeedSkillCatalogueHref('orion',skillB,need,origin.searchParams)!,'https://p6one.test');
+  const back=inspect.searchParams.get('skillNeedReturn')!;
+  const reopened=new URL(staffingNeedSkillReturnHref('orion',skillB,projectA,back,[need],[originalRel,inspectedRel])!,'https://p6one.test');
+  assert.equal(reopened.searchParams.get('staffingNeedId'),needA);
+  assert.equal(reopened.searchParams.get('staffingSkillId'),skillA);
+  assert.equal(reopened.searchParams.get('staffingSkillView'),view);
+  assert.equal(reopened.searchParams.get('staffingSkillProject'),projectA);
+  const restored=new URL(staffingSkillCatalogueHref('orion',skillA,context,reopened.searchParams.getAll('staffingSkillReturn'))!,'https://p6one.test');
+  assert.deepEqual(Object.fromEntries(restored.searchParams),{tab:'library',library_view:view,library_skill:skillA,...Object.fromEntries(filters)});
+  const stale=new URL(staffingNeedSkillReturnHref('orion',skillB,projectA,back,[need],[inspectedRel])!,'https://p6one.test');
+  assert.equal(stale.searchParams.has('staffingSkillId'),false);
+  assert.equal(stale.searchParams.has('staffingSkillReturn'),false);
+  const forged=new URLSearchParams(back);
+  forged.set('staffingSkillProject',projectB);
+  const sanitized=new URL(staffingNeedSkillReturnHref('orion',skillB,projectA,forged.toString(),[need],[originalRel,inspectedRel])!,'https://p6one.test');
+  assert.equal(sanitized.searchParams.has('staffingSkillProject'),false);
+  assert.equal(sanitized.searchParams.has('staffingSkillReturn'),false);
+  assert.equal(staffingNeedSkillReturnHref('orion',skillB,projectA,back,[need],[originalRel]),null);
+ }
+});
+
 test('need and skill consumers expose the return only through visible canonical data and read access',()=>{
  const needs=readFileSync(new URL('../../src/components/hr/ResourceStaffingNeeds.tsx',import.meta.url),'utf8');
  const library=readFileSync(new URL('../../src/components/hr/ResourceSkillLibraryWorkspace.tsx',import.meta.url),'utf8');
@@ -44,6 +74,7 @@ test('need and skill consumers expose the return only through visible canonical 
  assert.match(needs,/actions=\{readOnly&&skillSourceHref\?/);
  assert.match(library,/selected&&cap\.canRead&&requirementsAvailable&&active\?\.id===organizationId/);
  assert.match(library,/href=\{needReturnHref\} prefetch=\{false\}>\{copy\.drawer\.returnToNeed\}/);
+ assert.match(library,/!tenantLoading&&!tenantError&&needProjectValues\.length===1&&needReturnValues\.length===1/);
 });
 
 test('matrix and resource assessment keep their exact project through the needs register and its return',()=>{
