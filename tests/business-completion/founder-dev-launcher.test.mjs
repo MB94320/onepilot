@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,copyFile,writeFile,readFile,lstat,rm} from 'node:fs/promis
 import * as fs from 'node:fs';
 import os from 'node:os';import path from 'node:path';
 import {founderNextDevArgs,validateFounderDevEnvironment,refreshDevRouteDiscovery,founderDevEnvironment,founderNeedsSignalForwarding} from '../../scripts/p6one-founder-dev.mjs';
-import {recipeNextCommands} from '../../scripts/p6one-founder-recipe.mjs';
+import {isolatedRecipeEnvironment,recipeNextCommands} from '../../scripts/p6one-founder-recipe.mjs';
 import artifactReads from '../../scripts/p6one-founder-artifact-read.cjs';
 import {spawnSync} from 'node:child_process';
 async function cleanupFixture(dir){
@@ -199,4 +199,20 @@ test('compiled recipe builds before serving on the fixed loopback port and rejec
  }
  const launcher=await readFile(new URL('../../scripts/p6one-founder-recipe.mjs',import.meta.url),'utf8');
  assert.match(launcher,/await runNext\(commands\.build\)[\s\S]+?if \(stopping \|\| code !== 0\)[\s\S]+?return;[\s\S]+?await checkPort\(\);[\s\S]+?await runNext\(commands\.serve\)/);
+});
+
+test('isolated Pulse recipe requires a separate opt-in and forwards only the declared local model',()=>{
+ const config={NEXT_PUBLIC_SUPABASE_URL:'https://fixture.invalid',NEXT_PUBLIC_SUPABASE_ANON_KEY:'fake-anon',
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'fake-publishable',P6ONE_PULSE_LOCAL_ENABLED:'1',P6ONE_PULSE_LOCAL_MODEL:' test-model:local ',
+  SUPABASE_SERVICE_ROLE_KEY:'fake-secret',P6ONE_PILOTAGE_MEASUREMENT_COMMAND_ENABLED:'true'};
+ const inherited={P6ONE_PULSE_LOCAL_ENABLED:'1',P6ONE_PULSE_LOCAL_MODEL:'inherited:ignored',SUPABASE_SERVICE_ROLE_KEY:'fake-secret',
+  P6ONE_LOCAL_QA:'1',NEXT_PUBLIC_OTHER:'stripped'};
+ const regular=isolatedRecipeEnvironment(config,inherited);
+ for(const key of Object.keys(inherited))assert.equal(regular[key],undefined);
+ const pulse=isolatedRecipeEnvironment(config,inherited,true);
+ assert.deepEqual(pulse,{...regular,P6ONE_PULSE_LOCAL_ENABLED:'1',P6ONE_PULSE_LOCAL_MODEL:'test-model:local'});
+ assert.throws(()=>isolatedRecipeEnvironment({...config,P6ONE_PULSE_LOCAL_MODEL:''},inherited,true),/P6ONE_PULSE_LOCAL_MODEL/);
+ assert.throws(()=>isolatedRecipeEnvironment({...config,P6ONE_PULSE_LOCAL_ENABLED:'0'},inherited,true),/P6ONE_PULSE_LOCAL_ENABLED/);
+ assert.deepEqual(recipeNextCommands(['--pulse-local']),recipeNextCommands([]));
+ assert.throws(()=>recipeNextCommands(['--compiled','--pulse-local']),/port reste 3014/);
 });

@@ -60,6 +60,12 @@ curl.exe --noproxy 127.0.0.1 --silent --show-error --max-time 90 --output NUL --
 
 ## Analyse Projet dans P6ONE Pulse
 
-Le connecteur est désactivé par défaut. Pour le raccorder sur un poste de recette, configurez une instance Ollama locale avec un modèle déjà installé, le port 11434 en boucle locale et le mode cloud désactivé (`OLLAMA_NO_CLOUD=1` côté Ollama). Définissez ensuite `P6ONE_PULSE_LOCAL_ENABLED=1` et `P6ONE_PULSE_LOCAL_MODEL=<modèle>:<tag>` dans la configuration serveur de P6ONE, puis redémarrez le lanceur Founder.
+Le connecteur est désactivé par défaut. Pour le raccorder sur un poste de recette, configurez une instance Ollama locale avec un modèle déjà installé, le port 11434 en boucle locale et le mode cloud désactivé (`OLLAMA_NO_CLOUD=1` côté Ollama). Définissez ensuite `P6ONE_PULSE_LOCAL_ENABLED=1` et `P6ONE_PULSE_LOCAL_MODEL=<modèle>:<tag>` dans `.env.local`. Pour la recette isolée de l’analyse Projet, arrêtez la recette 3014 depuis son terminal puis lancez :
+
+```powershell
+npm run recipe:founder -- --pulse-local
+```
+
+Cette option garde le port 3014 et le moteur en boucle locale. Le lanceur standard laisse le moteur désactivé. Utilisez uniquement des faits dont le traitement par le moteur local est autorisé.
 
 Dans **Documents → Automatisations → P6ONE Pulse**, choisissez une intention Projet, saisissez une référence, ouvrez la source puis lancez l’analyse. Le serveur relit les données avec les droits de la session. Le moteur reçoit la question et des faits Projet limités. Les actions proposées restent du texte. En cas de source ou de moteur indisponible, Pulse affiche l’erreur correspondante.

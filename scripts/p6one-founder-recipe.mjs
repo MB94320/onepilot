@@ -29,9 +29,8 @@ async function checkPort() {
   await new Promise((resolve, reject) => probe.close(error => error ? reject(error) : resolve()));
 }
 
-async function recipeEnvironment() {
-  const config = parseEnv(await readFile(path.join(repo, '.env.local'), 'utf8'));
-  const env = { ...process.env };
+export function isolatedRecipeEnvironment(config, sourceEnvironment, localPulse = false) {
+  const env = { ...sourceEnvironment };
   for (const key of Object.keys(env)) {
     if (/^(P6ONE_|NEXT_PUBLIC_|SUPABASE_|VERCEL|NODE_OPTIONS$|NODE_ENV$|PORT$)/i.test(key)) delete env[key];
   }
@@ -46,22 +45,35 @@ async function recipeEnvironment() {
     }
     env.P6ONE_DOCUMENT_PRIVATE_BUCKET = privateDocumentBucket;
   }
+  if (localPulse) {
+    const model = config.P6ONE_PULSE_LOCAL_MODEL?.trim();
+    if (config.P6ONE_PULSE_LOCAL_ENABLED !== '1' || !model) {
+      throw new Error('Configurez P6ONE_PULSE_LOCAL_ENABLED et P6ONE_PULSE_LOCAL_MODEL dans .env.local avant la recette Pulse.');
+    }
+    env.P6ONE_PULSE_LOCAL_ENABLED = '1';
+    env.P6ONE_PULSE_LOCAL_MODEL = model;
+  }
   return { ...env, NEXT_TELEMETRY_DISABLED: '1' };
+}
+
+async function recipeEnvironment(localPulse) {
+  const config = parseEnv(await readFile(path.join(repo, '.env.local'), 'utf8'));
+  return isolatedRecipeEnvironment(config, process.env, localPulse);
 }
 
 export function recipeNextCommands(args) {
   const listen = ['--hostname', host, '--port', String(port)];
-  if (!args.length) return { build: null, serve: ['dev', '--webpack', ...listen] };
+  if (!args.length || args.length === 1 && args[0] === '--pulse-local') return { build: null, serve: ['dev', '--webpack', ...listen] };
   if (args.length === 1 && args[0] === '--compiled') {
     return { build: ['build', '--webpack'], serve: ['start', ...listen] };
   }
-  throw new Error('Options de recette valides : aucune ou --compiled. Le port reste 3014.');
+  throw new Error('Options de recette valides : aucune, --compiled ou --pulse-local. Le port reste 3014.');
 }
 
 async function run(args) {
   const commands = recipeNextCommands(args);
   await checkPort();
-  const env = await recipeEnvironment();
+  const env = await recipeEnvironment(args[0] === '--pulse-local');
   const tempRoot = path.resolve(tmpdir());
   const snapshot = await mkdtemp(path.join(tempRoot, snapshotPrefix));
   if (path.dirname(snapshot) !== tempRoot || !path.basename(snapshot).startsWith(snapshotPrefix)) {
