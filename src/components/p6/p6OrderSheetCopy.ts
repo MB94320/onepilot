@@ -68,4 +68,3 @@ const en:typeof fr={
  discardTitle:'Change quote?',discardBody:'Changing the quote clears unsaved lines and terms.',discardConfirm:'Change quote',
 };
 export const orderSheetCopy={FR:fr,EN:en};
-
