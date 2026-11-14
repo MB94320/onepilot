@@ -23,7 +23,7 @@ import DataExportMenu, {
   type ExportColumn,
 } from "@/components/ui/DataExportMenu";
 import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
-import {calculatePlanningNetwork} from "@/lib/business/projectPlanning";
+import {groupProjectPlanningRows,planningDependencyIds,projectPlanningNetworks} from "@/lib/projects/projectCriticalPath";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Dynamic Project rows bridge legacy and canonical schemas.
 type DynamicValue = any;
@@ -50,7 +50,7 @@ type Item = {
   employee: string;
   start: Date;
   end: Date;
-  duration: number;
+  duration: number | null;
   workload: number;
   progress: number;
   float: number;
@@ -129,7 +129,13 @@ function employee(id: string, map?: ProjectGanttBoardProps["employeeMap"]) {
     "Non affecté"
   );
 }
-function statusLabel(value: string) {
+const englishStatuses:Readonly<Record<string,string>>={
+ open:'Open',todo:'To do',planned:'Planned',active:'In progress',in_progress:'In progress',
+ pending:'Pending',blocked:'Blocked',done:'Closed',completed:'Closed',closed:'Closed',
+ cancelled:'Cancelled',archived:'Archived',
+};
+function statusLabel(value: string,english=false) {
+  if(english)return Object.hasOwn(englishStatuses,value)?englishStatuses[value]:'Unavailable';
   return (
     (
       {
@@ -192,6 +198,11 @@ function axisLabel(date: Date, scale: Scale, index: number) {
     : "";
 }
 
+type GanttExportRow = {
+ project:string;code:string;name:string;start:string;end:string;duration:number|null;
+ workload:number;progress:number;critical:boolean|null;status:string;
+};
+
 function normalize(
   task: AnyRow,
   map?: ProjectGanttBoardProps["employeeMap"],
@@ -221,7 +232,7 @@ function normalize(
     ),
     start: safeStart,
     end,
-    duration: number(task.duration_days) || businessDays(safeStart, end),
+    duration: typeof task.duration_days==='number'?task.duration_days:businessDays(safeStart,end),
     workload: number(task.planned_hours),
     progress,
     float: number(task.total_float_days),
@@ -283,12 +294,13 @@ export default function ProjectGanttBoard({
   const sectionRef = useRef<HTMLElement | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   const markerId = `gantt-${useId().replace(/:/g, "")}`;
-  const networks=useMemo(()=>{const groups=new Map<string,AnyRow[]>();for(const task of tasks){const key=String(task.project_id??task.project_code??'');groups.set(key,[...(groups.get(key)??[]),task]);}return [...groups].map(([key,rows])=>({key,network:calculatePlanningNetwork(rows,dependencies.filter(d=>rows.some(t=>String(t.id)===String(d.predecessor_task_id??d.predecessor_id))))}));},[tasks,dependencies]);
-  const calculated=useMemo(()=>new Map(networks.flatMap(({network})=>network.nodes.map(node=>[node.id,node] as const))),[networks]);
+  const networks=useMemo(()=>projectPlanningNetworks(tasks,dependencies),[tasks,dependencies]);
+  const calculated=useMemo(()=>new Map(networks.map(({key,network})=>[key,new Map(network.nodes.map(node=>[node.id,node]))])),[networks]);
+  const scopedDependencies=useMemo(()=>networks.flatMap(network=>network.dependencies),[networks]);
   const normalized = useMemo(
     () =>
       tasks
-        .map(task=>{const node=calculated.get(String(task.id));return {...task,is_critical:node?.critical??null,total_float_days:node?.float??null,duration_days:node?.duration??null};})
+        .map(task=>{const node=calculated.get(String(task.project_id))?.get(String(task.id));return {...task,is_critical:node?.critical??null,total_float_days:node?.float??null,duration_days:node?.duration??null};})
         .map((task) => normalize(task, employeeMap))
         .filter((task): task is Item => Boolean(task))
         .sort(
@@ -306,41 +318,42 @@ export default function ProjectGanttBoard({
     const parentIds=new Set(tasks.map(t=>String(t.parent_task_id??"")));
     const scoped = view==="tasks"?normalized:normalized.filter(t=>!parentIds.has(t.id));
     if (view === "tasks") return scoped;
-    const groups = new Map<string, Item[]>();
-    scoped.forEach((item) =>
-      groups.set(item.project, [...(groups.get(item.project) || []), item]),
-    );
-    return [...groups.entries()].map(([project, rows]) => ({
-      ...rows[0],
-      id: `project-${project}`,
-      source: { ...rows[0].source, aggregate: true, is_critical:rows.every(r=>r.source.is_critical!=null)?rows.some(r=>r.critical):null, total_float_days:rows.every(r=>r.source.total_float_days!=null)?Math.min(...rows.map(r=>r.float)):null } as AnyRow,
-      project,
-      code: project,
-      name: rows[0].source.project_name || project,
-      employee: `${new Set(rows.map((row) => row.employee).filter((name) => name !== "Non affecté")).size} ressource(s)`,
-      start: new Date(Math.min(...rows.map((row) => row.start.getTime()))),
-      end: new Date(Math.max(...rows.map((row) => row.end.getTime()))),
-      duration: networks.find(n=>n.key===String(rows[0].source.project_id??rows[0].source.project_code??''))?.network.projectDuration??0,
-      workload: rows.reduce((sum, row) => sum + row.workload, 0),
-      progress: rows.length
-        ? rows.reduce(
-            (sum, row) => sum + row.progress * Math.max(row.workload, 1),
-            0,
-          ) / rows.reduce((sum, row) => sum + Math.max(row.workload, 1), 0)
-        : 0,
-      float: Math.min(...rows.map((row) => row.float)),
-      critical: rows.some((row) => row.critical),
-      milestone: false,
-      overdue: rows.some((row) => row.overdue),
-      risk: rows.some((row) => row.risk),
-      status: rows.some((row) => row.status === "blocked")
-        ? "blocked"
-        : rows.every((row) =>
-              ["closed", "completed", "done"].includes(row.status),
-            )
-          ? "closed"
-          : "in_progress",
-    }));
+    const groups=groupProjectPlanningRows(scoped.map(item=>({id:item.id,project_id:item.source.project_id,item})));
+    return [...groups.entries()].map(([projectKey, entries])=>{
+      const rows=entries.map(entry=>entry.item);
+      const project=rows[0].project;
+      return {
+        ...rows[0],
+        id: `project-${projectKey}`,
+        source: { ...rows[0].source, aggregate: true, is_critical:rows.every(r=>r.source.is_critical!=null)?rows.some(r=>r.critical):null, total_float_days:rows.every(r=>r.source.total_float_days!=null)?Math.min(...rows.map(r=>r.float)):null } as AnyRow,
+        project,
+        code: project,
+        name: rows[0].source.project_name || project,
+        employee: `${new Set(rows.map((row) => row.employee).filter((name) => name !== "Non affecté")).size} ressource(s)`,
+        start: new Date(Math.min(...rows.map((row) => row.start.getTime()))),
+        end: new Date(Math.max(...rows.map((row) => row.end.getTime()))),
+        duration: networks.find(n=>n.key===projectKey)?.network.projectDuration??null,
+        workload: rows.reduce((sum, row) => sum + row.workload, 0),
+        progress: rows.length
+          ? rows.reduce(
+              (sum, row) => sum + row.progress * Math.max(row.workload, 1),
+              0,
+            ) / rows.reduce((sum, row) => sum + Math.max(row.workload, 1), 0)
+          : 0,
+        float: Math.min(...rows.map((row) => row.float)),
+        critical: rows.some((row) => row.critical),
+        milestone: false,
+        overdue: rows.some((row) => row.overdue),
+        risk: rows.some((row) => row.risk),
+        status: rows.some((row) => row.status === "blocked")
+          ? "blocked"
+          : rows.every((row) =>
+                ["closed", "completed", "done"].includes(row.status),
+              )
+            ? "closed"
+            : "in_progress",
+      };
+    });
   }, [normalized, networks, tasks, view]);
   const range = useMemo(() => {
     const config = scaleConfig(scale);
@@ -388,12 +401,13 @@ export default function ProjectGanttBoard({
     () =>
       view === "projects"
         ? []
-        : dependencies.flatMap((link) => {
-            const predecessor = itemMap.get(text(link.predecessor_task_id));
-            const successor = itemMap.get(text(link.successor_task_id));
-            const fromRow = rowIndex.get(text(link.predecessor_task_id));
-            const toRow = rowIndex.get(text(link.successor_task_id));
-            if (!predecessor || !successor || fromRow == null || toRow == null)
+        : scopedDependencies.flatMap((link) => {
+            const {from,to}=planningDependencyIds(link);
+            const predecessor = itemMap.get(from);
+            const successor = itemMap.get(to);
+            const fromRow = rowIndex.get(from);
+            const toRow = rowIndex.get(to);
+            if (!predecessor || !successor || fromRow == null || toRow == null||predecessor.source.project_id!==link.project_id||successor.source.project_id!==link.project_id)
               return [];
             const x1 =
               (diffDays(range.start, predecessor.end) + 1) * range.dayWidth;
@@ -409,68 +423,67 @@ export default function ProjectGanttBoard({
               },
             ];
           }),
-    [dependencies, itemMap, range.dayWidth, range.start, rowIndex, view],
+    [scopedDependencies, itemMap, range.dayWidth, range.start, rowIndex, view],
   );
   const predecessorCodes = (item: Item) =>
-    dependencies
-      .filter((link) => text(link.successor_task_id) === item.id)
-      .map(
-        (link) =>
-          normalized.find((task) => task.id === text(link.predecessor_task_id))
-            ?.code,
-      )
+    scopedDependencies
+      .map(planningDependencyIds)
+      .filter(({to}) => to === item.id)
+      .map(({from})=>itemMap.get(from)?.code)
       .filter(Boolean)
       .join(", ") || "—";
-  const projectNumbers = new Set(
-    tasks
-      .map((task) =>
-        text(task.project_code || task.project_name || task.project_id),
-      )
-      .filter(Boolean),
-  );
-  const projectLabel =
-    projectNumbers.size === 1 ? [...projectNumbers][0] : "Tous les projets";
-  const exportColumns: ExportColumn<AnyRow>[] = [
+  const projectCount=groupProjectPlanningRows(tasks).size;
+  const projectLabel=projectCount===1
+    ? text(tasks[0].project_code||tasks[0].project_name||tasks[0].project_id)||(english?"Project":"Projet")
+    : english?"All projects":"Tous les projets";
+  const exportRows:GanttExportRow[]=items.map(item=>({
+    project:item.project,code:item.code,name:item.name,
+    start:item.start.toISOString().slice(0,10),end:item.end.toISOString().slice(0,10),
+    duration:item.duration,workload:item.workload,progress:item.progress,
+    critical:item.source.is_critical==null?null:item.critical,status:item.status,
+  }));
+  const exportColumns: ExportColumn<GanttExportRow>[] = [
     {
       key: "project",
-      label: "N° projet",
-      value: (row) => row.project_code || row.project_name || row.project_id,
+      label: english?"Project":"Projet",
+      value: row=>row.project,
     },
     {
       key: "code",
-      label: "Code tâche",
-      value: (row) => row.code || row.wbs_code,
+      label: view==="tasks"?(english?"Task code":"Code tâche"):(english?"Project code":"Code projet"),
+      value: row=>row.code,
     },
-    { key: "name", label: "Tâche", value: (row) => row.name || row.title },
+    {key:'name',label:english?'Name':'Désignation',value:row=>row.name},
     {
       key: "start",
-      label: "Début",
-      value: (row) => row.start_date || row.planned_start_date,
+      label: english?'Start':'Début',
+      value: row=>row.start,
     },
     {
       key: "end",
-      label: "Fin",
-      value: (row) => row.due_date || row.end_date || row.planned_end_date,
+      label: english?'End':'Fin',
+      value: row=>row.end,
     },
+    {key:'duration',label:english?'Duration (working days)':'Durée (jours ouvrés)',value:row=>row.duration},
     {
       key: "hours",
-      label: "Charge prévue (h)",
-      value: (row) => row.planned_hours,
+      label: english?'Planned workload (h)':'Charge prévue (h)',
+      value: row=>row.workload,
     },
     {
       key: "progress",
-      label: "Avancement (%)",
-      value: (row) => row.progress_percent,
+      label: english?'Progress (%)':'Avancement (%)',
+      value: row=>row.progress,
     },
     {
       key: "critical",
-      label: "Chemin critique",
-      value: (row) => (row.is_critical==null?"Non disponible":row.is_critical ? "Oui" : "Non"),
+      label: english?'Critical path':'Chemin critique',
+      value: row=>row.critical===null?null:row.critical?(english?'Yes':'Oui'):(english?'No':'Non'),
     },
     {
       key: "status",
-      label: "Statut",
-      value: (row) => statusLabel(text(row.status).toLowerCase()),
+      label: english?'Status':'Statut',
+      value: row=>statusLabel(row.status,english),
     },
   ];
   return (
@@ -500,11 +513,11 @@ export default function ProjectGanttBoard({
               fileName={`onepilot-gantt-${projectLabel}`}
               label="le Gantt"
              betweenActions={<DataExportMenu
-              data={normalized.map(item=>item.source)}
+              data={exportRows}
               columns={exportColumns}
               fileName={`onepilot_gantt_${projectLabel}`}
-              sheetName="Planification"
-              disabled={!tasks.length}
+              sheetName={english?'Planning':'Planification'}
+              disabled={!exportRows.length}
             />}/>
           </div>
         </div>
@@ -715,7 +728,7 @@ export default function ProjectGanttBoard({
                           {formatDate(item.end)}
                         </span>
                         <span className="px-2 text-right text-xs font-semibold">
-                          {item.duration} j
+                          {item.duration===null?(english?'Unavailable':'Indisponible'):formatP6Metric(item.duration,{unit:'days',locale:english?'en':'fr'})}
                         </span>
                         <span className="px-2 text-right text-xs font-semibold">
                           {formatP6Metric(item.workload, {unit: "hours", precision: 1})}
