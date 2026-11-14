@@ -96,7 +96,7 @@ test("Canonical status labels and danger semantics are unique", () => {
   assert.equal(StatusRegistry.REVOKED.color, "danger");
   assert.equal(StatusRegistry.ACTIVE.fr, "Actif");
   assert.equal(new Set(Object.values(StatusRegistry).map(s => s.fr)).size, Object.keys(StatusRegistry).length);
-  assert.match(readFileSync("src/components/p6/P6Primitives.tsx", "utf8"), /const entry = StatusRegistry\[status\]/);
+  assert.match(readFileSync("src/components/p6/P6Primitives.tsx", "utf8"), /const entry = Object\.hasOwn\(StatusRegistry,status\) \? StatusRegistry\[status\] : undefined/);
 });
 test("Theme selects exact official SaaS assets", () => {
   for (const theme of ["light", "dark"] as const) for (const variant of ["logo-saas", "wallpaper", "icon"] as const) assert.equal(brandAsset(theme, variant), `/brand/p6one-saas/${variant}-${theme}.png`);
