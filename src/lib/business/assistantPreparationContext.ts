@@ -49,6 +49,16 @@ export function pulseProjectReturnHref(orgId:string,projectId:string,origin:stri
  return '/'+encodeURIComponent(orgId)+'/projects/'+id+'?'+new URLSearchParams({view}).toString();
 }
 export type PulseProjectContextLink={id:'project'|'finance'|'quality';module:'projects'|'finance'|'quality';href:string};
+type PulseProjectIntent='project-summary'|'project-deviation'|'project-milestones'|'project-report';
+
+const projectIntentView:Record<PulseProjectIntent,ProjectDetailView>={
+ 'project-summary':'cockpit','project-deviation':'cockpit','project-milestones':'planning','project-report':'cockpit',
+};
+
+export function pulseProjectIntentView(intent:unknown):ProjectDetailView{
+ return typeof intent==='string'&&Object.hasOwn(projectIntentView,intent)
+  ?projectIntentView[intent as PulseProjectIntent]:'cockpit';
+}
 
 export function pulseProjectAnalysisSourceMatches(source:unknown,expected:{projectId:string;code:string}){
  if(!source||typeof source!=='object'||Array.isArray(source)||!assistantProjectId(expected.projectId))return false;
@@ -59,13 +69,13 @@ export function pulseProjectAnalysisSourceMatches(source:unknown,expected:{proje
 }
 
 /** Build only local routes backed by the resolved project UUID and current entitlements. */
-export function pulseProjectContextLinks(orgId:string,projectId:string,allowedModules:readonly string[]):PulseProjectContextLink[]{
+export function pulseProjectContextLinks(orgId:string,projectId:string,allowedModules:readonly string[],intent?:unknown):PulseProjectContextLink[]{
  const organization=orgId.trim();
  const project=assistantProjectId(projectId);
  if(!organization||!project)return [];
  const base='/'+encodeURIComponent(organization);
  const links:PulseProjectContextLink[]=[];
- if(allowedModules.includes('projects'))links.push({id:'project',module:'projects',href:`${base}/projects/${project}?view=finance`});
+ if(allowedModules.includes('projects'))links.push({id:'project',module:'projects',href:`${base}/projects/${project}?view=${pulseProjectIntentView(intent)}`});
  if(allowedModules.includes('finance')){
   const query=new URLSearchParams({finance_project:project});
   links.push({id:'finance',module:'finance',href:`${base}/finance/marges?${query.toString()}`});

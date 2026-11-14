@@ -202,7 +202,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   });
   const projectSource=projectFacts.data?.facts;
   const engineConfigured=projectFacts.data?.engineConfigured;
-  const projectContextLinks=projectSource?pulseProjectContextLinks(orgId,projectSource.projectId,modules):[];
+  const projectContextLinks=projectSource?pulseProjectContextLinks(orgId,projectSource.projectId,modules,intent?.id):[];
   const originHref=projectSource&&modules.includes('projects')
    ?pulseProjectReturnHref(orgId,projectSource.projectId,workspace.assistant_project_origin,workspace.assistant_project_view):null;
   const checkEngine=()=>{void projectFacts.refetch();};

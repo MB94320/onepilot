@@ -7,7 +7,7 @@ const project='a1111111-1111-4111-8111-111111111111';
 
 test('Pulse follow-up routes remain tenant-local, project-bound and entitlement-aware',()=>{
  assert.deepEqual(pulseProjectContextLinks('asteria industries',project,['projects','finance','quality','documents']),[
-  {id:'project',module:'projects',href:`/asteria%20industries/projects/${project}?view=finance`},
+  {id:'project',module:'projects',href:`/asteria%20industries/projects/${project}?view=cockpit`},
   {id:'finance',module:'finance',href:`/asteria%20industries/finance/marges?finance_project=${project}`},
   {id:'quality',module:'quality',href:`/asteria%20industries/qualite/actions?projectId=${project}`},
  ]);
