@@ -55,7 +55,7 @@ test("Profile subscription controls are real except Stripe-only boundaries", () 
   assert.match(account, /accountCatalogAnnualOffer\(item.price_monthly, item.price_annual\)/);
   assert.match(catalogueCopy, /2 mois offerts/);
   assert.match(account, /catalogCycle/);
-  assert.match(account, /catalogCycle === "annual" \? item.price_annual : item.price_monthly/);
+  assert.match(account, /const selectedPrice = accountCataloguePrice\(item,catalogCycle\)\.amount/);
   assert.match(account, /formatP6Currency\(selectedPrice, \{currency:item.currency, locale:catalogLocale, precision:2/);
   assert.match(account, /catalogDetails\(item\)/);
   assert.match(account, /details\.modules\.map/);

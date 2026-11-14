@@ -16,6 +16,10 @@ export function accountCatalogAnnualOffer(monthly: number | null, annual: number
     && monthly > 0 && annual > 0 && Math.round(monthly * 100) * 10 === Math.round(annual * 100);
 }
 
+export function accountCataloguePrice(plan: {price_monthly:number|null;price_annual:number|null;currency:string}, cycle:'monthly'|'annual') {
+  return {amount:cycle==='annual'?plan.price_annual:plan.price_monthly,currency:plan.currency,cycle};
+}
+
 const fr = {
   title: 'Offres P6ONE', open: 'Voir les offres',
   description: 'Comparez les offres proposées. Votre abonnement conserve les conditions souscrites.',
@@ -31,6 +35,8 @@ const fr = {
   benefits: 'Bénéfices', noBenefits: 'Les bénéfices de cette offre ne sont pas renseignés.',
   modules: 'Modules', noModules: 'Aucun module déclaré.', limits: 'Limites principales',
   choose: (name: string) => 'Choisir ' + name,
+  selection: 'Offre sélectionnée', currentTerms:'Contrat actuel', proposedTerms:'Offre choisie',
+  version:(value:string)=>`Version ${value}`,
   bespoke: 'L’équipe commerciale doit confirmer le périmètre et le tarif de l’offre Enterprise.',
 };
 
@@ -49,6 +55,8 @@ const en: typeof fr = {
   benefits: 'Benefits', noBenefits: 'No benefits are listed for this plan.',
   modules: 'Modules', noModules: 'No modules listed.', limits: 'Main limits',
   choose: (name: string) => 'Choose ' + name,
+  selection: 'Selected plan', currentTerms:'Current contract', proposedTerms:'Selected offer',
+  version:value=>`Version ${value}`,
   bespoke: 'The Sales team will confirm the scope and price of the Enterprise plan.',
 };
 

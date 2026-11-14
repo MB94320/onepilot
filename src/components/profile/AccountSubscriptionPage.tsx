@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useMemo, useRef, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import {useSearchParams} from "next/navigation";
 import {commercialBenefitLabel} from "@/lib/subscription/commercial";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,14 +16,14 @@ import { P6ViewSwitcher } from "@/components/p6/P6ViewSwitcher";
 import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
 import { useWorkspaceQuery } from "@/components/p6/useWorkspaceQuery";
 import { formatP6Currency, formatP6Number } from "@/lib/p6-ui/formatters";
-import { accountCatalogAnnualOffer, accountCatalogCycle, accountCatalogQueryDefaults, accountCatalogState, getAccountCatalogCopy } from "./accountCatalogCopy";
+import { accountCatalogAnnualOffer, accountCatalogCycle, accountCataloguePrice, accountCatalogQueryDefaults, accountCatalogState, getAccountCatalogCopy } from "./accountCatalogCopy";
 import { P6ExportPolicyProvider } from "@/components/p6/P6ExportPolicy";
 import SubscriptionCapabilityComparison from "@/components/profile/SubscriptionCapabilityComparison";
 import { fetchCanonicalSeatUsage } from "@/lib/subscription/canonicalSeatUsage";
 import {AccountSeatUsagePanel} from './AccountSeatUsagePanel';
 import {accountSeatUsagePresentation,getAccountSeatUsageCopy} from './accountSeatUsageCopy';
 import {AccountSubscriptionSummary} from './AccountSubscriptionSummary';
-import {getAccountSubscriptionSummaryCopy} from './accountSubscriptionSummaryCopy';
+import {accountSubscriptionSummary,getAccountSubscriptionSummaryCopy} from './accountSubscriptionSummaryCopy';
 import { accountAccessUsage, accountExportGranted } from "@/lib/subscription/accessUsage";
 import type { PublicCapability } from "@/lib/subscription/capabilityComparison";
 import AccountSectionTabs from "@/components/profile/AccountSectionTabs";
@@ -114,6 +114,9 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
   const setCatalogCycle=(value:'monthly'|'annual')=>updateAccountWorkspace({'account.catalogue.cycle':value==='annual'?'annual':''});
   const [subscriptionOperation, setSubscriptionOperation] = useState<{ operation: SubscriptionOperation; plan?: CatalogPlan; cycle?: "monthly" | "annual"; tenantId:string; previousId:string } | null>(null);
   const [subscriptionReason, setSubscriptionReason] = useState("");
+  const [catalogReturnPlan,setCatalogReturnPlan]=useState<string|null>(null);
+  const returnFocus=useRef<HTMLElement>(null);
+  const restoreCatalogFocus=useRef(false);
   const [confirmedTenant,setConfirmedTenant]=useState<string|null>(null);
   const [unconfirmedTenant,setUnconfirmedTenant]=useState<string|null>(null);
   const subscriptionCommandInFlight=useRef(false);
@@ -181,6 +184,15 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
   const catalogState = accountCatalogState({
     hasData: Boolean(catalogueQuery.data), loading: catalogueQuery.isPending, error: catalogueQuery.isError, count: catalog.length,
   });
+  useEffect(()=>{
+    if(!catalogOpen||subscriptionOperation||catalogState!=='ready'||!restoreCatalogFocus.current)return;
+    const frame=requestAnimationFrame(()=>{
+      restoreCatalogFocus.current=false;
+      const selectedCard=returnFocus.current;
+      (selectedCard?.querySelector<HTMLButtonElement>('button:not([disabled])')??selectedCard)?.focus();
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[catalogOpen,subscriptionOperation,catalogState]);
   // Benefits belong to the subscribed version, never to a newer advertised tariff.
   const currentCatalogPlan = catalog.find((item) => item.plan_version_id === canonicalSubscription?.planVersionId);
   const canonicalPlan = canonicalSubscription?.planName || "";
@@ -247,11 +259,20 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
   const currentBillingStatus = canonicalSubscription?.status || "";
   const needsSubscriptionReview=Boolean(organization?.id&&unconfirmedTenant===organization.id);
   const subscriptionCommandDisabledReason=needsSubscriptionReview?commandCopy.unconfirmed:!canManageSubscription?commandCopy.denied:
-    !canonicalSubscription?.subscriptionId||canonicalSubscriptionQuery.isError?commandCopy.stale:undefined;
+    !canonicalSubscription?.subscriptionId||canonicalSubscriptionQuery.isError||
+    (subscriptionOperation&&(subscriptionOperation.tenantId!==organization?.id||subscriptionOperation.previousId!==canonicalSubscription.subscriptionId))?commandCopy.stale:undefined;
   function openSubscriptionOperation(operation:SubscriptionOperation,plan?:CatalogPlan,cycle?:"monthly"|"annual"){
     if(subscriptionCommandDisabledReason||!organization?.id||!canonicalSubscription?.subscriptionId)return;
     setConfirmedTenant(null);
+    setSubscriptionReason("");
+    if(plan)setCatalogReturnPlan(plan.plan_version_id);
     setSubscriptionOperation({operation,plan,cycle,tenantId:organization.id,previousId:canonicalSubscription.subscriptionId});
+  }
+  function closeSubscriptionOperation(){
+    if(subscriptionMutation.isPending)return;
+    restoreCatalogFocus.current=catalogOpen&&Boolean(subscriptionOperation?.plan);
+    setSubscriptionOperation(null);
+    setSubscriptionReason("");
   }
   const subscriptionMutation = useMutation({
     retry:false,
@@ -313,11 +334,17 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
         queryClient.invalidateQueries({ queryKey: ["admin-users-golden"] }),
       ]);
       setConfirmedTenant(confirmed.tenantId);
-      setSubscriptionOperation(null); setSubscriptionReason(""); setCatalogOpen(false);
+      setSubscriptionOperation(null); setSubscriptionReason(""); setCatalogOpen(false); setCatalogReturnPlan(null);
     },
   });
   const help = { objective: "Consultez votre contrat, comparez les offres et vérifiez vos accès.", audience: ["Utilisateur", "Propriétaire de l’organisation", "Responsable de facturation", "Administrateur plateforme"], whenToUse: ["Vérifier le tarif souscrit et l’échéance", "Comparer les offres mensuelles ou annuelles", "Consulter les licences et les accès personnels"], requiredInputs: ["Organisation sélectionnée", "Contrat d’abonnement"], whyItMatters: "Les fonctionnalités de l’offre et vos droits individuels sont distincts.", howToRead: ["Votre contrat conserve le tarif et la version souscrits", "Le catalogue présente les offres actuellement proposées", "Une fonction prévue n’est pas encore disponible", "Les licences contractuelles restent distinctes du plafond technique"], recommendedActions: ["Comparer les offres", "Faire confirmer tout changement de contrat par une personne habilitée", "Consulter l’administration pour corriger un accès"], commonMistakes: ["Confondre offre recommandée et contrat actif", "Interpréter un accès comme un paiement", "Confondre limite technique et licences achetées"], practicalExample: "Un contrat existant peut conserver son ancien prix alors que le catalogue présente un nouveau tarif.", glossary: { "Résiliation à l’échéance": "Le contrat reste actif jusqu’à sa date de fin programmée.", "Siège réservé": "Licence réservée par une invitation en attente." } } as const;
 
+  const confirmationPlan=subscriptionOperation?.plan;
+  const confirmationCycle=subscriptionOperation?.cycle;
+  const confirmationPrice=confirmationPlan&&confirmationCycle?accountCataloguePrice(confirmationPlan,confirmationCycle):null;
+  const currentTerms=canonicalSubscription?.subscriptionId&&!canonicalSubscriptionQuery.isError?accountSubscriptionSummary(canonicalSubscription,catalogLanguage):null;
+  const proposedAmount=confirmationPlan?.quote_only?catalogCopy.quote:confirmationPrice?.amount==null?catalogCopy.unknown:
+    `${formatP6Currency(confirmationPrice.amount,{currency:confirmationPrice.currency,locale:catalogLocale,precision:2})} / ${confirmationPrice.cycle==='annual'?catalogCopy.perYear:catalogCopy.perMonth}`;
   return <div className="space-y-4">
     <GoldenHeader title={usageCopy.accountTitle} subtitle={usageCopy.accountDescription} helpAction={<PageHelp title={usageCopy.accountTitle} content={subscriptionPanel==='usage'?usageCopy.help:subscriptionPanel==='subscription'?subscriptionCopy.help:help}/>}/>
     <AccountSectionTabs orgId={orgId} actions={<P6WorkflowSelector compact label={usageCopy.selector} value={subscriptionPanel} onChange={setSubscriptionPanel} items={[{key:"subscription",label:usageCopy.views.subscription},{key:"access",label:usageCopy.views.access},{key:"usage",label:usageCopy.views.usage},{key:"analytics",label:usageCopy.views.analytics}]} />} />
@@ -353,7 +380,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
     {subscriptionPanel==="analytics"&&<><section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><GoldenKpi icon={Building2} label="Organisation" value={organization?.name || "Indisponible"} description="Organisation sélectionnée." tone="indigo" /><GoldenKpi icon={CreditCard} label="Plan actuel" value={canonicalPlan || unavailable} description={canonicalSubscription ? `Statut : ${subscriptionStatePresentation(canonicalSubscription.status).label}` : "Source abonnement indisponible."} tone="emerald" /><GoldenKpi icon={KeyRound} label="Accès personnels actifs" value={activeCount} description="Accès personnels en cours de validité." tone="amber" /><GoldenKpi icon={CalendarClock} label="Échéances proches" value={expiringCount} description="Dans les 30 prochains jours." tone="rose" /></section><GoldenBlock icon={Scale} title="Analyses d’usage" subtitle="Synthèse de vos accès dans cette organisation."><p className="text-sm leading-6 text-slate-600 dark:text-slate-300">Les indicateurs portent sur vos accès personnels. Pour la consommation des licences de l’organisation, consultez la vue Utilisation. Les indicateurs de facturation apparaîtront lorsque ce service sera connecté.</p></GoldenBlock></>}
     {selected && <GoldenDrawer title={selected.organization} subtitle="Accès du compte" onClose={() => setSelected(null)}><dl className="grid gap-3 sm:grid-cols-2">{exportColumns.map((column) => <div key={column.key} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700"><dt className="text-xs font-bold text-slate-500 dark:text-slate-400">{column.label}</dt><dd className="mt-2 text-sm font-semibold text-slate-900 dark:text-white">{String(column.value(selected))}</dd></div>)}</dl>{canManageAccess && selected.grant ? <div className="flex flex-wrap gap-2"><button type="button" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-200" onClick={() => { setSelected(null); setAccessOperation({ grant: selected.grant!, operation: "MODIFY_ACCESS" }); }}>Modifier</button><button type="button" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950/35 dark:text-amber-200" onClick={() => { const grant = selected.grant!; setSelected(null); setAccessOperation({ grant, operation: isSuspendedAccess(grant) ? "REACTIVATE_ACCESS" : "SUSPEND_ACCESS" }); }}>{isSuspendedAccess(selected.grant) ? "Réactiver" : "Suspendre"}</button></div> : <p className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950/30 dark:text-sky-100">Vous pouvez consulter cet accès. Sa modification nécessite une autorisation d’administration.</p>}</GoldenDrawer>}
     {canManageAccess && accessOperation && <AccessGrantOperatorDrawer grant={accessOperation.grant} operation={accessOperation.operation} onClose={() => setAccessOperation(null)} onSuccess={async () => { await query.refetch(); }} />}
-    {catalogOpen && <GoldenDrawer title={catalogCopy.title} size="xl" subtitle={catalogCopy.description} onClose={() => setCatalogOpen(false)}>
+    {catalogOpen && !subscriptionOperation && <GoldenDrawer title={catalogCopy.title} size="xl" subtitle={catalogCopy.description} onClose={() => {setCatalogReturnPlan(null);setCatalogOpen(false);}}>
       <div className="space-y-4">
         {catalogState === "loading" && <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{catalogCopy.loading}</p>}
         {catalogState === "unavailable" && <P6CoverageNotice title={catalogCopy.unavailable} tone="warning"
@@ -367,16 +394,18 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{catalog.map(item => {
             const details = catalogDetails(item);
             const isCurrent = item.plan_version_id === canonicalSubscription?.planVersionId;
-            const selectedPrice = catalogCycle === "annual" ? item.price_annual : item.price_monthly;
+            const wasSelected=item.plan_version_id===catalogReturnPlan;
+            const selectedPrice = accountCataloguePrice(item,catalogCycle).amount;
             const unit = catalogCycle === "annual" ? catalogCopy.perYear : catalogCopy.perMonth;
             const formattedPrice = formatP6Currency(selectedPrice, {currency:item.currency, locale:catalogLocale, precision:2, fallback:catalogCopy.unknown});
             const trial = item.trial_days > 0 ? catalogCopy.trial + ' · ' + formatP6Number(item.trial_days, {locale:catalogLocale}) : catalogCopy.noTrial;
-            return <article key={item.plan_id} data-plan-card={item.code} className={'min-w-0 rounded-2xl border p-5 ' + (item.featured
+            return <article key={item.plan_id} ref={wasSelected?returnFocus:undefined} tabIndex={wasSelected?-1:undefined} data-plan-card={item.code} className={'min-w-0 rounded-2xl border p-5 ' + (item.featured
               ? 'border-indigo-400 bg-indigo-50/70 ring-2 ring-indigo-100 dark:border-indigo-700 dark:bg-indigo-950/30 dark:ring-indigo-950'
               : 'border-slate-200 dark:border-slate-700')}>
               <div className="flex flex-wrap gap-2">
                 {isCurrent && <P6SemanticBadge label={catalogCopy.current} tone="success" semanticValue="active"/>}
                 {item.featured && <P6SemanticBadge label={catalogCopy.featured} tone="info" semanticValue="recommended"/>}
+                {wasSelected && <P6SemanticBadge label={catalogCopy.selection} tone="info" semanticValue="selected"/>}
               </div>
               <h3 className="mt-2 text-xl font-semibold text-slate-950 dark:text-white">{item.name}</h3>
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{item.description || catalogCopy.fallback}</p>
@@ -418,12 +447,14 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
     {subscriptionOperation && <GoldenDrawer
       title={subscriptionOperation.operation==="CHANGE_PLAN"?commandCopy.changePlan:subscriptionOperation.operation==="CHANGE_CYCLE"?commandCopy.changeCycle:subscriptionOperation.operation==="CANCEL_AT_PERIOD_END"?commandCopy.cancel:commandCopy.reactivate}
       subtitle={commandCopy.subtitle}
-      onClose={() => { if (!subscriptionMutation.isPending) { setSubscriptionOperation(null); setSubscriptionReason(""); } }}>
+      onClose={closeSubscriptionOperation}>
       <P6BusinessForm dirty={Boolean(subscriptionReason)} valid={subscriptionReason.trim().length>=12} disabledReason={subscriptionCommandDisabledReason} submitLabel={commandCopy.submit}
-        onCancel={()=>{setSubscriptionOperation(null);setSubscriptionReason("");}} onSave={async()=>{await subscriptionMutation.mutateAsync({...subscriptionOperation,reason:subscriptionReason});}}>
+        onCancel={closeSubscriptionOperation} onSave={async()=>{await subscriptionMutation.mutateAsync({...subscriptionOperation,reason:subscriptionReason});}}>
         <GoldenFormSection title={commandCopy.confirmation} description={commandCopy.noPayment}>
-          {subscriptionOperation.plan&&<p className="text-sm">{subscriptionOperation.plan.name}</p>}
-          {subscriptionOperation.cycle&&<p className="text-sm">{subscriptionOperation.cycle==="annual"?catalogCopy.annual:catalogCopy.monthly}</p>}
+          <dl className="col-span-full grid gap-3 text-sm sm:grid-cols-2">
+            <div><dt className="font-semibold">{catalogCopy.currentTerms}</dt><dd>{currentTerms?.plan??catalogCopy.unknown}</dd>{currentTerms?.version&&<dd>{currentTerms.version}</dd>}{currentTerms&&<><dd>{currentTerms.cycle}</dd><dd>{currentTerms.referencePrice}</dd></>}</div>
+            {confirmationPlan&&<div><dt className="font-semibold">{catalogCopy.proposedTerms}</dt><dd>{confirmationPlan.name}</dd>{confirmationPlan.version!=null&&<dd>{catalogCopy.version(formatP6Number(confirmationPlan.version,{locale:catalogLocale}))}</dd>}{confirmationCycle&&<><dd>{confirmationCycle==='annual'?catalogCopy.annual:catalogCopy.monthly}</dd><dd>{proposedAmount}</dd></>}</div>}
+          </dl>
           <label className="block space-y-1 sm:col-span-2">
             <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">{commandCopy.requiredReason}</span>
             <textarea required minLength={12} maxLength={2000} aria-label={commandCopy.requiredReason} value={subscriptionReason}

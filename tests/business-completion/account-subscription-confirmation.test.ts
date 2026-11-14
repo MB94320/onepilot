@@ -65,7 +65,7 @@ test('Account restores the annual comparison after reload and preserves the sele
  assert.match(route,/<AccountSubscriptionPage params=\{params\}/);
  assert.match(page,/accountCatalogCycle\(searchParams\.getAll\('account\.catalogue\.cycle'\)\)/);
  assert.match(page,/<P6ViewSwitcher value=\{catalogCycle\} onChange=\{setCatalogCycle\}/);
- assert.match(page,/const selectedPrice = catalogCycle === "annual" \? item\.price_annual : item\.price_monthly/);
+ assert.match(page,/const selectedPrice = accountCataloguePrice\(item,catalogCycle\)\.amount/);
 });
 
 test('seat usage distinguishes confirmed zero from unavailable, restricted and missing measures',()=>{
