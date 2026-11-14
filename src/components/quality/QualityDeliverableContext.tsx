@@ -18,6 +18,7 @@ import {projectFieldOptions} from '@/lib/projects/projectFieldReferences';
 import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,projectDeliverableReturnHref} from '@/lib/projects/projectDetailNavigation';
 import {QualityDeliverableReadError,readQualityDeliverableContext} from '@/lib/projects/qualityDeliverableRead';
 import {qualityDeliveryControlHref} from '@/lib/projects/qualityDeliverableNavigation';
+import {requirementDeliveryOrigin,requirementDeliveryReturnHref} from '@/lib/projects/projectRequirementNavigation';
 
 type Row=Record<string,unknown>;
 const deliverableTypesEn:Record<string,string>={document:'Document',report:'Report',software:'Software',hardware:'Hardware',service:'Service',other:'Other'};
@@ -58,6 +59,22 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
    },
   });
  }});
+ const canReturnToProject=!tenant.loading&&!tenant.error&&!tenant.switching&&tenant.active?.id===organizationId&&
+  (tenant.active.id===orgId||tenant.active.slug===orgId)&&tenant.allowedModules.includes('projects')&&tenant.allowedModules.includes('quality');
+ const requirementOrigin=canReturnToProject&&query.isFetchedAfterMount&&!query.isFetching&&!query.error&&query.data?.record
+  ?requirementDeliveryOrigin(organizationId,query.data.record,searchParams):null;
+ const requirement=useQuery<{requirements:unknown[]}>({
+  queryKey:['project-requirement-deliverable-return',organizationId,projectId,requirementOrigin?.requirementId,recordId],
+  enabled:Boolean(requirementOrigin),refetchOnMount:'always',retry:false,queryFn:async({signal})=>{
+   const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/requirements`,{signal,cache:'no-store'});
+   const data=await response.json();
+   if(!response.ok||!Array.isArray(data?.requirements))throw Error('PROJECT_REQUIREMENT_RETURN_UNAVAILABLE');
+   return data;
+  },
+ });
+ const requirementRows=requirement.data?.requirements.filter((row):row is Row=>Boolean(row&&typeof row==='object'&&!Array.isArray(row)))??[];
+ const requirementReturnHref=requirement.isFetchedAfterMount&&!requirement.isFetching&&!requirement.error
+  ?requirementDeliveryReturnHref(orgId,requirementOrigin,requirementRows):null;
  const controls=useQuery<{deliveries:{id:string;project_id:string;internalChecksComplete?:boolean;policyConfigured:boolean}[]}>({queryKey:['p6-business',orgId,'projects',0],enabled:Boolean(query.isFetchedAfterMount&&!query.error&&query.data?.record&&query.data.staffing),refetchOnMount:'always',retry:false,queryFn:async({signal})=>{
   const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=projects&offset=0`,{signal,cache:'no-store'});
   if(!response.ok)throw Error('Contrôles de diffusion non accessibles sous les droits courants.');const result=await response.json();if(!Array.isArray(result.deliveries))throw Error('Projection des contrôles indisponible.');return result;
@@ -77,12 +94,10 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
  const label=(field:string)=>String(record?.[field]??missing);
  const planningSource=record?projectDeliverablePlanningSource(orgId,{project_id:record.project_id,task_id:record.task_id},staffing??{tasks:[]},searchParams):null;
  const milestoneSource=record?projectDeliverableMilestoneSource(orgId,record,staffing?.project,milestones,searchParams):null;
- const canReturnToProject=!tenant.loading&&!tenant.error&&!tenant.switching&&tenant.active?.id===organizationId&&
-  (tenant.active.id===orgId||tenant.active.slug===orgId)&&tenant.allowedModules.includes('projects')&&tenant.allowedModules.includes('quality');
  const projectReturnHref=record&&canReturnToProject&&!query.isFetching?projectDeliverableReturnHref(orgId,organizationId,record,staffing?.project??verifiedProject,searchParams):null;
  const planningCopy=english?{title:'Schedule and source links',planned:'Planned date',replanned:'Rescheduled date',task:'WBS / task',milestone:'Milestone',open:'Open task in Project Planning',notLinked:'No task linked',unavailable:'Linked task unavailable in the current project scope',unverified:'Linked task could not be verified',milestoneUnavailable:'Milestone unavailable or not linked'}:{title:'Planning et liens sources',planned:'Date planifiée',replanned:'Date replanifiée',task:'WBS / tâche',milestone:'Jalon',open:'Ouvrir la tâche dans le planning Projet',notLinked:'Aucune tâche liée',unavailable:'Tâche liée indisponible dans le périmètre du projet',unverified:'Tâche liée non vérifiable',milestoneUnavailable:'Jalon indisponible ou non lié'};
  const dateOptions={locale:english?'en':'fr',fallback:missing} as const;
- return <P6Drawer size="large" expandable title={record?label('name'):copy.create} subtitle={record?label('code'):undefined} onClose={onClose} footer={<><P6Button onClick={onClose}>{copy.close}</P6Button>{projectReturnHref&&<Link href={projectReturnHref} className={goldenSecondaryButtonClassName} prefetch={false}><ArrowLeft size={16} aria-hidden/>{text('Revenir au livrable Projet','Back to the Project deliverable')}</Link>}{record&&<P6Button disabled={!editable} disabledReason={copy.readOnly} onClick={()=>setMode('edit')}>{copy.edit}</P6Button>}</>}>
+ return <P6Drawer size="large" expandable title={record?label('name'):copy.create} subtitle={record?label('code'):undefined} onClose={onClose} footer={<><P6Button onClick={onClose}>{copy.close}</P6Button>{requirementReturnHref&&<Link href={requirementReturnHref} className={goldenSecondaryButtonClassName} prefetch={false}><ArrowLeft size={16} aria-hidden/>{text('Revenir à l’exigence source','Back to the source requirement')}</Link>}{projectReturnHref&&<Link href={projectReturnHref} className={goldenSecondaryButtonClassName} prefetch={false}><ArrowLeft size={16} aria-hidden/>{text('Revenir au livrable Projet','Back to the Project deliverable')}</Link>}{record&&<P6Button disabled={!editable} disabledReason={copy.readOnly} onClick={()=>setMode('edit')}>{copy.edit}</P6Button>}</>}>
   {!staffing||!milestones?<P6CoverageNotice title={copy.partial} tone="warning" action={<P6Button loading={query.isFetching} onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}>{!staffing?copy.staffingPartial:copy.milestonesPartial}</P6CoverageNotice>:!editable&&<p className="text-sm">{copy.readOnly}</p>}
   {record&&<><P6SectionCard title={text('Identification et pilotage','Identification and ownership')}><P6PropertyGrid items={[{label:text('Statut de production','Production status'),value:<P6RecordStatusBadge status={String(record.status??'')}/>},{label:'Type',value:(english?deliverableTypesEn[String(record.deliverable_type)]:projectFieldOptions('project_deliverables','deliverable_type')?.find(t=>t.value===record.deliverable_type)?.label)??text('Valeur historique à requalifier','Legacy value to review')},{label:text('Responsable','Owner'),value:record.owner_name?label('owner_name'):record.owner_employee_id?staffing?.people.find(p=>p.id===record.owner_employee_id)?.name??copy.ownerUnavailable:text('Non affecté','Unassigned')},{label:'Description',value:label('description')}]}/></P6SectionCard>
   <P6SectionCard title={planningCopy.title}><P6PropertyGrid items={[
