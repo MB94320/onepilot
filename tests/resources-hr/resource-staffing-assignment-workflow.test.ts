@@ -134,7 +134,7 @@ test('a newly changed need refreshes the references and reports the business rea
  assert.match(source,/onNeedConflict=\{\(\)=>void query\.refetch\(\)\}/);
  assert.match(source,/canKeepCreateForm=capabilities\.canWrite&&Boolean\(data&&scopeAvailable&&scopedProjectAvailable\)/);
  assert.match(source,/activeSelection!==null\|\|canKeepCreateForm/);
- assert.match(source,/scopeIssue=\{activeSelection===null&&!canCreateInScope\?createDisabledReason:undefined\}/);
+ assert.match(source,/scopeIssue=\{candidateForm&&!candidateReady\?[^}]+:activeSelection===null&&!canCreateInScope\?createDisabledReason:undefined\}/);
  assert.match(source,/validationIssue = scopeIssue \?\?/);
 });
 

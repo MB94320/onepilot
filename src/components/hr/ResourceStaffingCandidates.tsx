@@ -9,17 +9,17 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {formatP6Date,formatP6Metric,formatP6Number} from '@/lib/p6-ui/formatters';
-import {staffingCandidateDecision,staffingCandidateNeedHref,type staffingCandidateScope,type CandidateSkillMatch} from '@/lib/hr/resourceStaffingCandidates';
+import {staffingCandidateAssignmentHref,staffingCandidateDecision,staffingCandidateNeedHref,type staffingCandidateScope,type CandidateSkillMatch} from '@/lib/hr/resourceStaffingCandidates';
 import {resourceWorkforceForNeed,type WorkforcePerson} from '@/lib/hr/resourceWorkforce';
 import type {ResourceSources,ResourceAssignment,ResourceTimeEntry} from '@/lib/projects/resourceWorkloadEngine';
 
 type Match=CandidateSkillMatch&{staffing_need_title:string;employee_id:string;full_name:string;qualification:ReturnType<typeof staffingCandidateScope>};
 
 const candidatesCopy={
- fr:{title:'Candidats Staffing',resource:'Ressource',need:'Besoin',from:'Début',to:'Fin',demand:'Besoin (h)',capacity:'Capacité nette (h)',assigned:'Affecté (h)',available:'Mobilisable (h)',skills:'Compétences validées',diagnostic:'Compatibilité',unknown:'Non renseigné',needLink:'Ouvrir le besoin',assignments:'Consulter les affectations du besoin',
+ fr:{title:'Candidats Staffing',resource:'Ressource',need:'Besoin',from:'Début',to:'Fin',demand:'Besoin (h)',capacity:'Capacité nette (h)',assigned:'Affecté (h)',available:'Mobilisable (h)',skills:'Compétences validées',diagnostic:'Compatibilité',unknown:'Non renseigné',needLink:'Ouvrir le besoin',prepareAssignment:'Préparer une affectation',assignments:'Consulter les affectations du besoin',
   legend:'La disponibilité est calculée sur la période du besoin, tous projets confondus. Comparez ensuite le rythme par jour. Seules les compétences validées encore valides à la fin du besoin couvrent une exigence.',
   demandUnknown:'Volume du besoin non vérifiable',capacityUnknown:'Disponibilité non calculable',notEligible:'Ressource non mobilisable',capacityGap:'Volume disponible inférieur au besoin',capacityCovered:'Volume disponible suffisant',noRequirements:'Aucune exigence de compétence renseignée',skillUnknown:'Couverture des compétences non vérifiable',skillGap:'Compétences validées insuffisantes',skillCovered:'Compétences validées suffisantes'},
- en:{title:'Staffing candidates',resource:'Resource',need:'Staffing need',from:'Start',to:'End',demand:'Demand (h)',capacity:'Net capacity (h)',assigned:'Assigned (h)',available:'Available (h)',skills:'Validated skills',diagnostic:'Fit',unknown:'Not provided',needLink:'Open staffing need',assignments:'View assignments for this need',
+ en:{title:'Staffing candidates',resource:'Resource',need:'Staffing need',from:'Start',to:'End',demand:'Demand (h)',capacity:'Net capacity (h)',assigned:'Assigned (h)',available:'Available (h)',skills:'Validated skills',diagnostic:'Fit',unknown:'Not provided',needLink:'Open staffing need',prepareAssignment:'Prepare assignment',assignments:'View assignments for this need',
   legend:'Availability is measured over the need period across all projects. Review the daily workload separately. Only validated skills that remain valid through the end of the need count towards its requirements.',
   demandUnknown:'Demand hours could not be verified',capacityUnknown:'Availability could not be calculated',notEligible:'Resource is not eligible for staffing',capacityGap:'Available hours are below demand',capacityCovered:'Available hours meet demand',noRequirements:'No skill requirements recorded',skillUnknown:'Skill coverage could not be verified',skillGap:'Validated skills fall short of requirements',skillCovered:'Validated skills meet requirements'},
 } as const;
@@ -53,11 +53,15 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
  const date=(value:string)=>formatP6Date(value,{locale});
  const activity=(row:typeof rows[number])=>{
   if(!row.decision.scope||!readScoped)return null;
-  const href=staffingCandidateNeedHref(orgId,row.decision.scope,'needs',new URLSearchParams(search.toString()));
-  const assignmentsHref=staffingCandidateNeedHref(orgId,row.decision.scope,'assignments',new URLSearchParams(search.toString()));
+  const scope=new URLSearchParams(search.toString());
+  const href=staffingCandidateNeedHref(orgId,row.decision.scope,'needs',scope);
+  const assignmentsHref=staffingCandidateNeedHref(orgId,row.decision.scope,'assignments',scope);
+  const canPrepare=cap.canWrite&&row.measured?.eligible===true;
+  const prepareHref=canPrepare?staffingCandidateAssignmentHref(orgId,row,scope,matches):null;
   return <div className="flex flex-wrap gap-2">
    {href&&<Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.needLink}</Link>}
    {assignmentsHref&&<Link href={assignmentsHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.assignments}</Link>}
+   {prepareHref&&<Link href={prepareHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.prepareAssignment}</Link>}
   </div>;
  };
  return <P6DataTable label={copy.title} rows={rows} contextKey="staffing-candidates" canCopy={cap.canExport} canExport={cap.canExport}

@@ -133,6 +133,7 @@ test('Staffing direct creation mounts the same guarded form as its own register'
     useSearchParams:()=>new URLSearchParams(),
     useWorkspaceQuery:(initial:Record<string,string>)=>[initial,()=>{}],
     staffingNeedCopy,staffingAssignmentCopy,staffingRecordId,staffingRecordUnavailable,visibleStaffingNeed,staffingNeedsSkillScope,staffingSkillSourceDefaults,
+    clearStaffingCandidateAssignment:{},
     P6PageActions:({children}:{children:React.ReactNode})=>children,
     P6Button:button,P6DataTable:()=>null,
     P6EmptyState:({title,action}:{title:string;action:React.ReactNode})=>React.createElement('div',{role:'status'},title,action),

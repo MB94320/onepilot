@@ -18,7 +18,7 @@ import {goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
 import {ResourceStaffingAssignments} from '@/components/hr/ResourceStaffingAssignments';
 import {ResourceStaffingNeeds} from '@/components/hr/ResourceStaffingNeeds';
 import {ResourceStaffingCandidates} from '@/components/hr/ResourceStaffingCandidates';
-import {staffingCandidateMatches,type staffingCandidateScope} from '@/lib/hr/resourceStaffingCandidates';
+import {clearStaffingCandidateAssignment,readStaffingCandidateAssignment,resolveStaffingCandidateAssignment,staffingCandidateMatches,type staffingCandidateScope} from '@/lib/hr/resourceStaffingCandidates';
 import {ResourceWorkforceAlerts} from '@/components/hr/ResourceWorkforceAlerts';
 import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
 import {ResourceHistoryAction} from "@/components/hr/ResourceAuditPanel";
@@ -207,7 +207,7 @@ const initialFilters: ScopeFilters = {
   granularity: "week",
 };
 
-const chargeWorkspaceDefaults={...initialFilters,tab:'overview',projectView:'table',offset:'0',periodMode:'legacy',periodFrom:'',periodTo:'',unit:'hours',staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:'',capacityNeedId:''};
+const chargeWorkspaceDefaults={...initialFilters,tab:'overview',projectView:'table',offset:'0',periodMode:'legacy',periodFrom:'',periodTo:'',unit:'hours',staffingNeedId:'',staffingNeedScope:'',staffingAssignmentId:'',capacityAssignmentId:'',capacityNeedId:'',...clearStaffingCandidateAssignment};
 const chargeWorkspaceAliases={capacityState:'charge_capacity_source',search:'charge_search',clientId:'charge_client',projectId:'projectId',employeeId:'charge_resource',projectStatus:'charge_status',site:'charge_site',department:'charge_department',periodWeeks:'charge_horizon',granularity:'charge_scale',tab:'charge_view',projectView:'charge_project_view',offset:'charge_offset',periodMode:'charge_period',periodFrom:'charge_from',periodTo:'charge_to',unit:'charge_unit'};
 
 const selectClassName = goldenDatasetSelectClassName;
@@ -930,10 +930,11 @@ export default function StaffingCapacityPage({
   const [createRequest,setCreateRequest]=useState<"needs"|"assignments"|null>(null);
   const setFilters=(next:ScopeFilters)=>{
     if(next.projectId!==filters.projectId||next.employeeId!==filters.employeeId)setCreateRequest(null);
-    setWorkspace({...next,...staffingScopeSelection(filters,next)});
+    setWorkspace({...next,...staffingScopeSelection(filters,next),
+      ...(next.projectId!==filters.projectId||next.employeeId!==filters.employeeId?clearStaffingCandidateAssignment:{})});
   };
-  const setActiveTab=(tab:StaffingTab)=>{setCreateRequest(null);setWorkspace({tab,...staffingViewSelection(activeTab,tab,workspace.staffingNeedScope)});};
-  const requestCreate=(tab:"needs"|"assignments")=>{setCreateRequest(tab);setWorkspace({tab,...staffingViewSelection(activeTab,tab,'')});};
+  const setActiveTab=(tab:StaffingTab)=>{setCreateRequest(null);setWorkspace({tab,...staffingViewSelection(activeTab,tab,workspace.staffingNeedScope),...clearStaffingCandidateAssignment});};
+  const requestCreate=(tab:"needs"|"assignments")=>{setCreateRequest(tab);setWorkspace({tab,...staffingViewSelection(activeTab,tab,''),...clearStaffingCandidateAssignment});};
 
   const rawOffset=Number(workspace.offset);
   const periodOffset=Number.isInteger(rawOffset)&&Math.abs(rawOffset)<=52?rawOffset:0;
@@ -1134,6 +1135,9 @@ export default function StaffingCapacityPage({
     }),data.needs,data.organization.id);
   }, [data, filteredProjectIds, filters.employeeId]);
 
+  const candidateRequest=activeTab==='assignments'?readStaffingCandidateAssignment(searchParams):{requested:false,scope:null};
+  const candidateAssignmentScope=data&&!isPlaceholderData&&resourceCapabilities.canRead
+    ?resolveStaffingCandidateAssignment(candidateRequest.scope,filteredSkillMatches,data.organization.id):null;
   const resourcesByProjectId=useMemo(()=>data?resourceProjectParticipants(filteredAssignments,data.employeeOverview):new Map<string,ProjectResourceSummary>(),[data,filteredAssignments]);
 
   const workloadData = useMemo<WorkloadPoint[]>(() => {
@@ -1438,7 +1442,7 @@ export default function StaffingCapacityPage({
       </P6CoverageNotice>}
       {activeTab==='needs'&&<ResourceStaffingNeeds key={filters.projectId} openCreateOnMount={createRequest==="needs"} orgId={orgId} organizationId={data.organization.id} projectId={filters.projectId} onChanged={()=>void refetchStaffing()}/>}
 
-      {activeTab==='assignments'&&<ResourceStaffingAssignments key={`${filters.projectId}/${filters.employeeId}/${selectedPeriod?.from??''}/${selectedPeriod?.to??''}`} openCreateOnMount={createRequest==="assignments"} orgId={orgId} organizationId={data.organization.id} employeeId={filters.employeeId} projectId={filters.projectId} period={selectedPeriod} onClearPeriod={()=>setWorkspace({periodMode:'legacy',periodFrom:'',periodTo:'',offset:'0'})} onChanged={()=>void refetchStaffing()}/>}
+      {activeTab==='assignments'&&<ResourceStaffingAssignments key={`${filters.projectId}/${filters.employeeId}/${selectedPeriod?.from??''}/${selectedPeriod?.to??''}`} openCreateOnMount={createRequest==="assignments"} orgId={orgId} organizationId={data.organization.id} employeeId={filters.employeeId} projectId={filters.projectId} period={selectedPeriod} candidateRequested={candidateRequest.requested} candidateScope={candidateAssignmentScope} candidateChecking={isFetching||isLoading||Boolean(error)} onClearPeriod={()=>setWorkspace({periodMode:'legacy',periodFrom:'',periodTo:'',offset:'0',...clearStaffingCandidateAssignment})} onChanged={()=>void refetchStaffing()}/>}
       {activeTab === "overview" && (
         <div className="space-y-5">
           <CanonicalWorkloadChartPanel projectScoped={projectScope!==null}
