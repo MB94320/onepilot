@@ -2,7 +2,7 @@ import {documentReviewStatuses,type DocumentReviewEntry} from '../../lib/busines
 import {normalizeSearch} from '../../lib/p6-ui/search.ts';
 import {measuredAssistantSuccessRate} from './documentToolsCopy.ts';
 
-export const documentReviewScopeDefaults={ged_review_q:'',ged_review_status:''};
+export const documentReviewScopeDefaults={ged_review_q:'',ged_review_status:'',ged_review_owner:''};
 export const documentVersionScopeDefaults={ged_version:'',ged_compare_version:''};
 
 export function documentCatalogueSelectionReady({
@@ -19,15 +19,19 @@ export function documentVersionAddressPresent(search:Pick<URLSearchParams,'has'>
  return Object.keys(documentVersionScopeDefaults).some(key=>search.has(key));
 }
 
-export function documentReviewQueueScope(rows:readonly DocumentReviewEntry[],search:string,status:string){
+export function documentReviewQueueScope(rows:readonly DocumentReviewEntry[],search:string,status:string,owner=''){
  const statusFilter=documentReviewStatuses.find(value=>value===status)??'';
  const needle=normalizeSearch(search);
- const filtered=rows.filter(row=>(!statusFilter||row.status===statusFilter)
+ const missingOwnerOnly=owner==='missing';
+ const inScope=rows.filter(row=>(!statusFilter||row.status===statusFilter)
   &&(!needle||normalizeSearch(row.code+' '+row.title).includes(needle)));
+ const withoutOwner=inScope.filter(row=>row.ownerDeclared===false);
+ const filtered=missingOwnerOnly?withoutOwner:inScope;
  return {
-  rows:filtered,status:statusFilter,
+  rows:filtered,status:statusFilter,missingOwnerOnly,
   inReview:filtered.filter(row=>row.status==='review').length,
   pending:filtered.filter(row=>row.status==='pending').length,
+  withoutOwner:inScope.every(row=>typeof row.ownerDeclared==='boolean')?withoutOwner.length:null,
  };
 }
 

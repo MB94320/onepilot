@@ -8,6 +8,8 @@ test("GED/Pulse table, export and drawer share the governed measured-rate contra
   assert.match(page, /formatAssistantMeasuredSuccessRate\(selected\.success_rate_percent,selected\.last_run_at,language\)/);
   assert.match(page, /label:copy\.columns\.assistants\.owner/);
   assert.match(page, /label:copy\.columns\.assistants\.successRate/);
+  assert.match(page, /measuredAssistantSuccessRate\(row\.success_rate_percent,row\.last_run_at\)!==null/);
+  assert.match(page, /label=\{copy\.kpis\.assistants\.measured\} value=\{formatCount\(measuredAssistants\)\}/);
 });
 
 test("the local schema contract explains why an unexecuted assistant zero is not a KPI", () => {

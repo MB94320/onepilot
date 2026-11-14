@@ -2,12 +2,11 @@
 
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Bot, CheckCircle2, Download, FileText, FolderKanban, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowLeft, Bot, CheckCircle2, Download, FileText, FolderKanban, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import {
   HrChartCard,
-  HrMetricCard,
   HrSectionCard,
   HrStatusBadge,
   hrSelectClassName,
@@ -22,10 +21,10 @@ import DataExportMenu, { type ExportColumn } from "@/components/ui/DataExportMen
 import {P6DocumentVersionHistory} from '@/components/p6/P6DocumentVersionHistory';
 import {P6AssistantPreparation} from '@/components/platform/P6AssistantPreparation';
 import PageHelp from "@/components/ui/PageHelp";
-import {formatAssistantMeasuredSuccessRate,getDocumentToolsCopy,getDocumentVersionRecoveryCopy, type DocumentToolsMode} from '@/components/platform/documentToolsCopy';
+import {formatAssistantMeasuredSuccessRate,measuredAssistantSuccessRate,getDocumentToolsCopy,getDocumentVersionRecoveryCopy, type DocumentToolsMode} from '@/components/platform/documentToolsCopy';
 import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import {requestDocumentExportAuthority,requestDocumentReadAuthority,exportDeniedMessage} from '@/lib/p6-ui/exportAuthorization';
-import {P6KpiGrid,P6Button,P6CoverageNotice,P6Drawer,P6PropertyGrid,P6FilterBar,P6EmptyState,P6PageShell,P6PageHeader,P6EntityCard} from '@/components/p6/P6Primitives';
+import {P6KpiCard,P6KpiGrid,P6Button,P6CoverageNotice,P6Drawer,P6PropertyGrid,P6FilterBar,P6EmptyState,P6PageShell,P6PageHeader,P6EntityCard} from '@/components/p6/P6Primitives';
 import {P6ColumnFilter} from '@/components/p6/P6ColumnFilter';
 import {P6WorkflowSelector} from '@/components/p6/P6LocalSectionSelect';
 import {P6ChartGrid} from '@/components/p6/P6ChartGrid';
@@ -206,9 +205,12 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const reviewQuery=useQuery({queryKey:['document-review-queue',orgId],queryFn:({signal})=>loadDocumentReviewQueue(orgId,signal),enabled:tab==='review'});
   const reviewReady=reviewQuery.isSuccess&&!reviewQuery.isFetching&&!reviewQuery.isPlaceholderData;
   const reviewRows=reviewReady?reviewQuery.data??[]:[];
+  const reviewOwnerCopy=language==='EN'
+    ?{missing:'No declared owner',only:'Only records without a declared owner',source:'Owner field in the accessible review queue',unknown:'Unavailable'}
+    :{missing:'Sans responsable déclaré',only:'Uniquement les fiches sans responsable déclaré',source:'Champ Responsable de la file de revue accessible',unknown:'Indisponible'};
   const reviewRecordLabels=reviewRecordCopy[language==='EN'?'EN':'FR'];
-  const reviewScope=documentReviewQueueScope(reviewRows,workspace.ged_review_q,workspace.ged_review_status);
-  const reviewFiltersActive=Boolean(workspace.ged_review_q||reviewScope.status);
+  const reviewScope=documentReviewQueueScope(reviewRows,workspace.ged_review_q,workspace.ged_review_status,workspace.ged_review_owner);
+  const reviewFiltersActive=Boolean(workspace.ged_review_q||reviewScope.status||reviewScope.missingOwnerOnly);
   const resetReviewFilters=()=>setWorkspace(documentReviewScopeDefaults);
   const view=workspace.ged_layout==='table'?'table':'cards';
   const setView=(ged_layout:'cards'|'table')=>setWorkspace({ged_layout});
@@ -468,6 +470,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const agentErrors = config.agents ? filteredRows.filter(row => row.status === "error").length : 0;
   const mandatory = filteredRows.filter((row) => Boolean(row.is_mandatory)).length;
   const aiReady = filteredRows.filter((row) => config.agents ? ["supervised","automatic"].includes(row.autonomy_level??"") : Boolean(row.ai_generation_supported)).length;
+  const measuredAssistants=config.agents?filteredRows.filter(row=>measuredAssistantSuccessRate(row.success_rate_percent,row.last_run_at)!==null).length:0;
   const analysisData = (() => {
     const map = new Map<string, { name: string; total: number; available: number }>();
     filteredRows.forEach((row) => {
@@ -484,10 +487,18 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     header: <P6PageHeader title={config.title} description={config.subtitle} helpAction={<PageHelp title={config.title} content={config.help}/>}
       actions={contextReturn&&<Link className={goldenSecondaryButtonClassName} href={contextReturn.href}>{contextReturn.label}</Link>}/>,
     kpis: isReview ? (reviewReady&&<P6KpiGrid>
-      <HrMetricCard icon={FileText} label={reviewCopy.queueTotal} value={formatCount(reviewScope.rows.length)} description={reviewCopy.scopeDescription} accent="indigo"/>
-      <HrMetricCard icon={ShieldCheck} label={reviewCopy.inReview} value={formatCount(reviewScope.inReview)} description={reviewCopy.inReviewDescription} accent="sky"/>
-      <HrMetricCard icon={FolderKanban} label={reviewCopy.pending} value={formatCount(reviewScope.pending)} description={reviewCopy.pendingDescription} accent="amber"/>
-    </P6KpiGrid>) : catalogueReady && <P6KpiGrid><HrMetricCard icon={FolderKanban} label={config.agents ? copy.kpis.assistants.referenced : copy.kpis.documents.referenced} value={formatCount(filteredRows.length)} description={config.agents?copy.kpis.assistants.filteredScope:copy.kpis.documents.filteredScope} accent="indigo" /><HrMetricCard icon={CheckCircle2} label={config.agents?copy.kpis.assistants.active:copy.kpis.documents.files} value={formatCount(catalogueCoverage)} description={config.agents?copy.kpis.assistants.catalogueStatus:copy.kpis.documents.fileReference} accent="emerald" />{!config.agents&&<HrMetricCard icon={ShieldCheck} label={copy.kpis.documents.mandatory} value={formatCount(mandatory)} description={copy.kpis.documents.expectedControls} accent="amber" />}<HrMetricCard icon={Sparkles} label={config.agents?copy.kpis.assistants.autonomy:copy.kpis.documents.aiCompatible} value={formatCount(aiReady)} description={config.agents?copy.kpis.assistants.declaredAutonomy:copy.kpis.documents.declaredCompatibility} accent="sky" /></P6KpiGrid>,
+      <P6KpiCard icon={FileText} label={reviewCopy.queueTotal} value={formatCount(reviewScope.rows.length)} description={reviewCopy.scopeDescription} accent="indigo"/>
+      <P6KpiCard icon={ShieldCheck} label={reviewCopy.inReview} value={formatCount(reviewScope.inReview)} description={reviewCopy.inReviewDescription} accent="sky"/>
+      <P6KpiCard icon={FolderKanban} label={reviewCopy.pending} value={formatCount(reviewScope.pending)} description={reviewCopy.pendingDescription} accent="amber"/>
+      <P6KpiCard icon={UserRound} label={reviewOwnerCopy.missing} value={reviewScope.withoutOwner===null?reviewOwnerCopy.unknown:formatCount(reviewScope.withoutOwner)} description={reviewOwnerCopy.source} tone={reviewScope.withoutOwner?'warning':'neutral'}/>
+    </P6KpiGrid>) : catalogueReady && <P6KpiGrid>
+      <P6KpiCard icon={FolderKanban} label={config.agents?copy.kpis.assistants.referenced:copy.kpis.documents.referenced} value={formatCount(filteredRows.length)} description={config.agents?copy.kpis.assistants.filteredScope:copy.kpis.documents.filteredScope} accent="indigo"/>
+      <P6KpiCard icon={CheckCircle2} label={catalogueCoverageLabel} value={formatCount(catalogueCoverage)} description={config.agents?copy.kpis.assistants.catalogueStatus:copy.kpis.documents.fileReference} accent="emerald"/>
+      {config.agents
+        ?<P6KpiCard icon={ShieldCheck} label={copy.kpis.assistants.measured} value={formatCount(measuredAssistants)} description={copy.kpis.assistants.measuredDescription} accent="sky"/>
+        :<P6KpiCard icon={ShieldCheck} label={copy.kpis.documents.mandatory} value={formatCount(mandatory)} description={copy.kpis.documents.expectedControls} accent="amber"/>}
+      <P6KpiCard icon={Sparkles} label={config.agents?copy.kpis.assistants.autonomy:copy.kpis.documents.aiCompatible} value={formatCount(aiReady)} description={config.agents?copy.kpis.assistants.declaredAutonomy:copy.kpis.documents.declaredCompatibility} accent="sky"/>
+    </P6KpiGrid>,
     scope: isReview ? (reviewReady&&<div ref={reviewScopeRef}>
       <P6FilterBar search={workspace.ged_review_q} onSearch={ged_review_q=>setWorkspace({ged_review_q})}
         resultCount={reviewScope.rows.length} totalCount={reviewRows.length} active={reviewFiltersActive} onReset={resetReviewFilters}>
@@ -498,6 +509,10 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
             <option value="review">{localizedStatus('review')}</option>
             <option value="pending">{localizedStatus('pending')}</option>
           </select>
+        </label>
+        <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+          <input type="checkbox" checked={reviewScope.missingOwnerOnly} onChange={event=>setWorkspace({ged_review_owner:event.target.checked?'missing':''})}/>
+          {reviewOwnerCopy.only}
         </label>
       </P6FilterBar>
     </div>) : catalogueReady && <div ref={catalogueScopeRef}><P6FilterBar search={search} onSearch={setSearch} resultCount={filteredRows.length} totalCount={rows.length} active={filtersActive} onReset={resetFilters}>
@@ -551,7 +566,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
           <div className="grid min-w-0 gap-3 [overflow-wrap:anywhere] md:hidden">
             {reviewScope.rows.map(row=><div key={row.id} data-ged-result={row.id} className="min-w-0">
               <P6EntityCard title={row.title} reference={row.code} onView={()=>openReviewRecord(row)}
-                badges={<HrStatusBadge status={statusTone(row.status)} label={localizedStatus(row.status)}/>}/>
+                badges={<><HrStatusBadge status={statusTone(row.status)} label={localizedStatus(row.status)}/>{row.ownerDeclared===false&&<HrStatusBadge status="warning" label={reviewOwnerCopy.missing}/>}</>}/>
             </div>)}
           </div>
           <div className="hidden min-w-0 md:block">
@@ -559,7 +574,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
               columns={[
                 {key:'code',label:reviewCopy.reference,value:row=>row.code,sticky:false,render:row=><span data-ged-result={row.id}>{row.code}</span>},
                 {key:'title',label:reviewCopy.document,value:row=>row.title,cellClassName:'break-words'},
-                {key:'status',label:reviewCopy.status,value:row=>localizedStatus(row.status),render:row=><HrStatusBadge status={statusTone(row.status)} label={localizedStatus(row.status)}/>},
+                {key:'status',label:reviewCopy.status,value:row=>localizedStatus(row.status),render:row=><div className="flex flex-wrap gap-1"><HrStatusBadge status={statusTone(row.status)} label={localizedStatus(row.status)}/>{row.ownerDeclared===false&&<HrStatusBadge status="warning" label={reviewOwnerCopy.missing}/>}</div>},
               ]}
               actions={row=><P6Button variant="ghost" onClick={()=>openReviewRecord(row)}>{reviewCopy.open}</P6Button>}
             />

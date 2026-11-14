@@ -152,7 +152,7 @@ export function documentVersionReadProjection(rows:readonly Record<string,unknow
 
 
 export const documentReviewStatuses = ['review','pending'] as const;
-export type DocumentReviewEntry = {id:string;code:string;title:string;status:typeof documentReviewStatuses[number]};
+export type DocumentReviewEntry = {id:string;code:string;title:string;status:typeof documentReviewStatuses[number];ownerDeclared?:boolean};
 
 /** A catalogue status is a declared fact, independent from file publication or workflow approvals. */
 export function documentReviewProjection(rows:readonly Record<string,unknown>[], organizationId:string):DocumentReviewEntry[] {
@@ -164,6 +164,7 @@ export function documentReviewProjection(rows:readonly Record<string,unknown>[],
    code:typeof code==='string'&&code.trim()?code:'Sans référence',
    title:typeof title==='string'&&title.trim()?title:'Sans désignation',
    status,
+   ...(Object.hasOwn(row,'owner_name') ? {ownerDeclared:typeof row.owner_name==='string'&&Boolean(row.owner_name.trim())} : {}),
   }];
  });
 }

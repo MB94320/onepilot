@@ -65,6 +65,8 @@ export type DocumentToolsCopy = Readonly<{
       filteredScope: string;
       catalogueStatus: string;
       declaredAutonomy: string;
+      measured: string;
+      measuredDescription: string;
     }>;
   }>;
   filters: Readonly<{
@@ -294,7 +296,7 @@ const fr: CopySeed = {
   },
   kpis: {
     documents: { referenced: "Supports référencés", files: "Fichiers référencés", mandatory: "Obligatoires", aiCompatible: "Compatibles IA", filteredScope: "Périmètre filtré", fileReference: "Référence de fichier renseignée", expectedControls: "Contrôles ou preuves attendus", declaredCompatibility: "Compatibilité déclarée dans le catalogue" },
-    assistants: { referenced: "Assistants référencés", active: "Assistants actifs", autonomy: "Autonomie supervisée ou automatique", filteredScope: "Périmètre filtré", catalogueStatus: "Statut du catalogue", declaredAutonomy: "Autonomie déclarée dans le registre" },
+    assistants: { referenced: "Assistants référencés", active: "Assistants actifs", autonomy: "Autonomie supervisée ou automatique", filteredScope: "Périmètre filtré", catalogueStatus: "Statut du catalogue", declaredAutonomy: "Autonomie déclarée dans le registre", measured: "Assistants avec mesure", measuredDescription: "Taux valide associé à une exécution enregistrée" },
   },
   filters: { module: "Module", allModules: "Tous les modules", phase: "Phase", allPhases: "Toutes les phases", format: "Format", allFormats: "Tous les formats", reset: "Réinitialiser les filtres" },
   columns: {
@@ -349,7 +351,7 @@ const en: CopySeed = {
   navigation: { documentSelector: "Document view", assistantSelector: "Assistant view", tabs: { pilotage: "Register", analyses: "Charts", alerts: "Alerts" }, layouts: { table: "Table", cards: "Cards" } },
   kpis: {
     documents: { referenced: "Referenced documents", files: "Referenced files", mandatory: "Mandatory", aiCompatible: "AI compatible", filteredScope: "Filtered scope", fileReference: "File reference provided", expectedControls: "Expected controls or evidence", declaredCompatibility: "Compatibility declared in the catalogue" },
-    assistants: { referenced: "Referenced assistants", active: "Active assistants", autonomy: "Supervised or automatic autonomy", filteredScope: "Filtered scope", catalogueStatus: "Catalogue status", declaredAutonomy: "Autonomy declared in the register" },
+    assistants: { referenced: "Referenced assistants", active: "Active assistants", autonomy: "Supervised or automatic autonomy", filteredScope: "Filtered scope", catalogueStatus: "Catalogue status", declaredAutonomy: "Autonomy declared in the register", measured: "Assistants with measurements", measuredDescription: "Valid rate backed by a recorded run" },
   },
   filters: { module: "Module", allModules: "All modules", phase: "Phase", allPhases: "All phases", format: "Format", allFormats: "All formats", reset: "Reset filters" },
   columns: {

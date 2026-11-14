@@ -6,9 +6,9 @@ import {documentReviewProjection,documentCatalogueWorkspaceDefaults} from '../..
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
 const queue=documentReviewProjection([
- {id:'a',organization_id:'asteria',code:'GED-01',title:'Procédure',status:'review'},
- {id:'b',organization_id:'asteria',code:'GED-02',title:'Procédure',status:'pending'},
- {id:'c',organization_id:'asteria',code:'GED-03',title:'Plan',status:'review'},
+ {id:'a',organization_id:'asteria',code:'GED-01',title:'Procédure',status:'review',owner_name:'Owner'},
+ {id:'b',organization_id:'asteria',code:'GED-02',title:'Procédure',status:'pending',owner_name:null},
+ {id:'c',organization_id:'asteria',code:'GED-03',title:'Plan',status:'review',owner_name:' '},
  {id:'d',organization_id:'orion',code:'GED-04',title:'Procédure',status:'review'},
  {id:'e',organization_id:'asteria',code:'GED-05',title:'Procédure',status:'published'},
 ],'asteria');
@@ -26,19 +26,33 @@ test('review cards, table and counts share the same authorized accent-insensitiv
  assert.equal(documentReviewQueueScope(queue,'missing','pending').rows.length,0);
 });
 
+test('the declared owner filter counts only verified gaps in the current review scope',()=>{
+ const scoped=documentReviewQueueScope(queue,'procédure','', 'missing');
+ assert.deepEqual(scoped.rows.map(({id})=>id),['b']);
+ assert.equal(scoped.withoutOwner,1);
+ assert.equal(scoped.pending,1);
+ assert.equal(scoped.inReview,0);
+ assert.equal(documentReviewQueueScope(queue,'','review').withoutOwner,1);
+ assert.equal(documentReviewQueueScope(queue,'unknown','').withoutOwner,0);
+ const oldProjection={id:'legacy',code:'GED-LEGACY',title:'Procédure',status:'review'} as const;
+ assert.equal(documentReviewQueueScope([...queue,oldProjection],'','', 'missing').withoutOwner,null);
+});
+
 test('review search and status survive open, F5 and close without changing catalogue filters',()=>{
  const defaults={...documentCatalogueWorkspaceDefaults,...documentReviewScopeDefaults};
- const filters=new URLSearchParams({ged_view:'review',ged_review_q:'Procédure',ged_review_status:'review',ged_q:'budget'});
+ const filters=new URLSearchParams({ged_view:'review',ged_review_q:'Procédure',ged_review_status:'review',ged_review_owner:'missing',ged_q:'budget'});
  const opened=new URLSearchParams(mergeWorkspaceQuery(filters,defaults,{ged_document:'a',ged_version:'b'}));
  const reloaded=readWorkspaceQuery(new URLSearchParams(opened.toString()),defaults);
  assert.equal(reloaded.ged_review_q,'Procédure');
  assert.equal(reloaded.ged_document,'a');
+ assert.equal(reloaded.ged_review_owner,'missing');
  const closed=new URLSearchParams(mergeWorkspaceQuery(opened,defaults,{ged_document:'',ged_version:'',ged_compare_version:''}));
  assert.deepEqual([...closed],[...filters]);
  const reset=new URLSearchParams(mergeWorkspaceQuery(closed,defaults,documentReviewScopeDefaults));
  assert.equal(reset.get('ged_q'),'budget');
  assert.equal(reset.get('ged_view'),'review');
  assert.equal(reset.has('ged_review_status'),false);
+ assert.equal(reset.has('ged_review_owner'),false);
 });
 
 test('the active GED review uses its independently authorized read and restores a visible row',()=>{

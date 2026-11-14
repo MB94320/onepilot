@@ -95,13 +95,13 @@ test('la lecture des versions exclut les métadonnées et les emplacements de fi
 test('assistant document review includes only visible in-scope entries and never leaks file metadata',()=>{
  const inReview={id:'doc',organization_id:'org-a',title:'Proof',code:'REF',status:'review',archived_at:null,download_url:'private',owner_name:'Person'};
  assert.deepEqual(documentReviewProjection([
-  inReview,{...inReview,id:'wait',status:'pending'},
+  inReview,{...inReview,id:'wait',status:'pending',owner_name:'  '},
   {...inReview,id:'foreign',organization_id:'org-b'},
   {...inReview,id:'archive',archived_at:'2026-10-01'},
   {...inReview,id:'approved',status:'approved'},
  ],'org-a'),[
-  {id:'doc',title:'Proof',code:'REF',status:'review'},
-  {id:'wait',title:'Proof',code:'REF',status:'pending'},
+  {id:'doc',title:'Proof',code:'REF',status:'review',ownerDeclared:true},
+  {id:'wait',title:'Proof',code:'REF',status:'pending',ownerDeclared:false},
  ]);
 });
 

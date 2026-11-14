@@ -13,7 +13,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{orgId:strin
   const {organizationId}=await documentReadAuthority(orgId,getUiContext);
   const db=await createClient();
   const rows=await resourcePagedCollection<Record<string,unknown>>((from,to)=>db.from('platform_document_catalog')
-   .select('id,organization_id,code,title,status,archived_at',{count:'exact'}).eq('organization_id',organizationId)
+   .select('id,organization_id,code,title,status,archived_at,owner_name',{count:'exact'}).eq('organization_id',organizationId)
    .is('archived_at',null).in('status',documentReviewStatuses).order('code').order('id').range(from,to), row=>String(row.id??''),100,1000);
   return NextResponse.json({documents:documentReviewProjection(rows,organizationId)},{headers});
  }catch(error){
