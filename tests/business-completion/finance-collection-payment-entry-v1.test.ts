@@ -79,7 +79,7 @@ test('a DEMO 360 receivable reaches the canonical scoped command, exact readback
  const proposal=financeCollectionPaymentProposal(initial,scenario.invoice.amount-scenario.payment.amount);
  assert.equal(proposal.state,'ready');
  if(proposal.state!=='ready')assert.fail('Expected a measured outstanding receivable');
- let stored={...initial};
+ let stored:Omit<typeof initial,'collected_amount'>&{collected_amount:number}={...initial};
  let writes=0;
  const command:FinancePeriodCommand={
   operation:'update',recordId:initial.id,projectId:initial.project_id,period:initial.period_start.slice(0,7),
