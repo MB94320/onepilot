@@ -9,7 +9,7 @@ export const getAdminContext = cache(async (scope: AdminScope, reference?: strin
   if (authError || !user) throw new AdminDenied("FORBIDDEN",401);
   const founder = await db.rpc("is_platform_superadmin");
   if (founder.error) throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
-  if (scope === "platform") return resolveAdminContext({scope, actorId:user.id, founder:founder.data === true, tenant:null, membership:null, entitled:false, entitlements:[]});
+  if (scope === "platform") return resolveAdminContext({scope, actorId:user.id, founder:founder.data === true, tenant:null, membership:null, entitled:false, entitlements:[],entitlementPlanVersionId:null});
   if (!reference) throw new AdminDenied("TENANT_DENIED");
   const query = db.from("organizations").select("id,name,slug");
   const org = await (/^[0-9a-f-]{36}$/i.test(reference) ? query.eq("id",reference) : query.eq("slug",reference)).maybeSingle();
@@ -29,5 +29,5 @@ export const getAdminContext = cache(async (scope: AdminScope, reference?: strin
   const entitlement = subscription.data ? await db.from("canonical_plan_entitlements" as never).select("entitlement_key,enabled").eq("plan_version_id",subscription.data.plan_version_id) : {data:[],error:null};
   if (entitlement.error) throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
   const keys = (entitlement.data as unknown as Array<{entitlement_key:string;enabled:boolean}> ?? []).filter(e=>e.enabled).map(e=>e.entitlement_key);
-  return resolveAdminContext({scope, actorId:user.id, founder:founder.data === true, tenant:{id:org.data.id,name:org.data.name,reference:org.data.slug || org.data.id}, membership:member.data as AdminMembership | null, entitled:permission.data === true, entitlements:keys});
+  return resolveAdminContext({scope, actorId:user.id, founder:founder.data === true, tenant:{id:org.data.id,name:org.data.name,reference:org.data.slug || org.data.id}, membership:member.data as AdminMembership | null, entitled:permission.data === true, entitlements:keys,entitlementPlanVersionId:subscription.data?.plan_version_id ?? null});
 });

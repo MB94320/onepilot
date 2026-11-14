@@ -13,6 +13,7 @@ export type AdminContext = Readonly<{
   authoritySource: "platform_superadmin" | "tenant_owner" | "tenant_admin";
   permissions: readonly CanonicalPermission[];
   entitlements: readonly string[];
+  entitlementPlanVersionId: string | null;
 }>;
 export class AdminDenied extends Error {
   readonly code: "TENANT_DENIED" | "ROLE_DENIED" | "ENTITLEMENT_DENIED" | "FORBIDDEN";
@@ -34,7 +35,7 @@ export function adminRole(role: string | null | undefined) {
   return role === "owner" || role === "tenant_owner" ? "tenant_owner" : role === "admin" || role === "tenant_admin" ? "tenant_admin" : null;
 }
 /** Input is exclusively a verified server port; never trust browser claims. */
-export function resolveAdminContext(input: { scope: AdminScope; actorId: string | null; founder: boolean; tenant: {id: string; name: string; reference: string} | null; membership: AdminMembership | null; entitled: boolean; entitlements: readonly string[]; now?: number }): AdminContext {
+export function resolveAdminContext(input: { scope: AdminScope; actorId: string | null; founder: boolean; tenant: {id: string; name: string; reference: string} | null; membership: AdminMembership | null; entitled: boolean; entitlements: readonly string[]; entitlementPlanVersionId?:string|null; now?: number }): AdminContext {
   if (!input.actorId) throw new AdminDenied("FORBIDDEN", 401);
   if (input.scope === "platform" && !input.founder) throw new AdminDenied("ROLE_DENIED");
   if (input.scope === "platform" && input.tenant) throw new AdminDenied("TENANT_DENIED");
@@ -47,7 +48,7 @@ export function resolveAdminContext(input: { scope: AdminScope; actorId: string 
   return { scope: input.scope, activeTenantId: input.tenant?.id ?? null, tenantName: input.tenant?.name ?? null, tenantReference: input.tenant?.reference ?? null,
     actorId: input.actorId, actorPlatformRole: input.founder ? "platform_superadmin" : null,
     actorTenantMembership: input.membership, authoritySource: input.founder ? "platform_superadmin" : adminRole(input.membership?.role)!,
-    permissions: ["READ", "ADMIN"], entitlements: input.entitlements };
+    permissions: ["READ", "ADMIN"], entitlements: input.entitlements, entitlementPlanVersionId:input.entitlementPlanVersionId ?? null };
 }
 export const ADMIN_SECTIONS = [
   {key:"overview", label:"Administration", group:"Vue d’ensemble"},
