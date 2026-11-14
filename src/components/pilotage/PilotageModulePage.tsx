@@ -57,6 +57,7 @@ import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {formatPilotageReportDate,formatPilotageReportMonth,formatPilotageReportPercent,getPilotageReportsCopy,pilotageReportFormError,pilotageReportFrequencyLabel,pilotageReportStatusLabel,pilotageReportTypeLabel} from "@/components/pilotage/pilotageReportsCopy";
 import {pilotageReportDraftCoverage,pilotageReportEmptyState} from '@/lib/pilotage/reportDraftCoverage';
 import {pilotageReportFinanceSources,pilotageReportUsesFinance} from '@/lib/pilotage/reportFinanceSources';
+import {pilotageObjectiveReportReturnHref,pilotageReportObjectiveSources,readPilotageObjectiveReportOrigin} from '@/lib/pilotage/reportObjectiveSources';
 import {emptyPilotageRegisterFilters,pilotageRegisterWorkspaceDefaults} from '@/lib/pilotage/registerContext';
 
 type AnyRow = Record<string, any>;
@@ -148,7 +149,7 @@ async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope;
   const unavailableSources:string[]=[];
   const cappedSources:string[]=[];
   const financeAllowed=allowedFinanceOrganizationId===organization.id;
-  const read = async (table: string, options: { archived?: boolean; order?: string; objectiveProjectId?: string; projectId?: string } = {}) => {
+  const read = async (table: string, options: { archived?: boolean; order?: string; objectiveProjectId?: string; objectiveIds?: readonly string[]; projectId?: string } = {}) => {
     const readPage = (withArchiveFilter: boolean) => {
       const request = (columns: string) => {
         let base = (supabase.from(table as never) as any)
@@ -157,6 +158,7 @@ async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope;
         if (options.objectiveProjectId) {
           base = base.eq("source_entity_id", options.objectiveProjectId).in("source_module", [...pilotageProjectSourceModules]);
         }
+        if(options.objectiveIds?.length)base=base.in('objective_id',[...options.objectiveIds]);
         if(options.projectId)base=base.eq('project_id',options.projectId);
         return (withArchiveFilter ? base.is("archived_at", null) : base).limit(1500);
       };
@@ -184,15 +186,20 @@ async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope;
       else project = result.data;
     }
     const [objectives,reports,financials]=await Promise.all([
-      project&&focus.mode==='objectives'?read('pilotage_objectives',{order:'target_date',objectiveProjectId:project.id}):Promise.resolve([]),
+      project&&(focus.mode==='objectives'||focus.mode==='reports')?read('pilotage_objectives',{order:'target_date',objectiveProjectId:project.id}):Promise.resolve([]),
       project&&focus.mode==='reports'?read('pilotage_reports',{order:'period_end'}):Promise.resolve([]),
       project&&focus.mode==='reports'?readFinancials(project.id):Promise.resolve([]),
     ]);
+    const scopedObjectives=pilotageRowsForProject(objectives,"objectives",project?.id);
+    const objectiveIds=scopedObjectives.map(row=>String((row as AnyRow).id)).filter(value=>/^[0-9a-f-]{36}$/i.test(value));
+    const objectiveMeasurements=project&&focus.mode==='reports'&&objectiveIds.length
+      ?await read('pilotage_objective_measurements',{archived:false,order:'measured_on',objectiveIds})
+      :[];
     return {
       organization, projects: project ? [project] : [], unavailableSources, cappedSources,
-      objectives: pilotageRowsForProject(objectives, "objectives", project?.id),
+      objectives: scopedObjectives,
       reports: pilotageRowsForProject(reports, "reports", project?.id),
-      objectiveMeasurements: [], financials, risks: [], nonconformities: [], deliverables: [],
+      objectiveMeasurements, financials, risks: [], nonconformities: [], deliverables: [],
       prospects: [], staffing: [], actions: [], employees: [], absences: [], audits: [],
       satisfaction: [], offers: [], orders: [],
     };
@@ -244,6 +251,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const objectiveYear = objectiveNavigation?.scope.year ?? null;
   const executiveReturnHref = objectiveNavigation?.fromExecutive
     ? executiveObjectiveReturnHref(orgId, objectiveNavigation.scope, objectiveNavigation.attention) : null;
+  const objectiveReportOriginId=mode==='objectives'?readPilotageObjectiveReportOrigin(searchParams):null;
   const allowedOrganizationId = allowedModules.includes("projects") ? active?.id ?? null : null;
   const allowedFinanceOrganizationId=allowedModules.includes('finance')?active?.id??null:null;
   const pilotageEntitlementKey=[...allowedModules].sort().join('|')||'none';
@@ -282,6 +290,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const objectivesSource = pilotageSourceState(data, ["pilotage_objectives"]);
   const reportsSource = pilotageSourceState(data, ["pilotage_reports"]);
   const projectsSource = pilotageSourceState(data, ["project_projects"]);
+  const objectiveHistoryCoverage = pilotageAlertCoverage(data, ["pilotage_objectives", "pilotage_objective_measurements"]);
   const financialCostCoverage = useMemo(() => pilotageFinanceCostCoverage(financialSource,data?.financials ?? []),[data?.financials,financialSource]);
   const scopedObjectives = (data?.objectives ?? []).filter(row => objectiveMatchesDueYear(row.target_date, objectiveYear));
   const activeObjectiveCount = pilotageSourceMetric(objectivesSource, () =>
@@ -359,6 +368,17 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const selectedReportUsesFinance=selectedInScope&&mode==='reports'&&pilotageReportUsesFinance(selectedInScope);
   const selectedReportFinanceSources=selectedInScope&&mode==='reports'
     ?pilotageReportFinanceSources(orgId,selectedInScope,selectedProjectIds,data?.financials??[]):[];
+  const selectedReportObjectiveSources=selectedInScope&&mode==='reports'
+    ?pilotageReportObjectiveSources(orgId,selectedInScope,data?.objectives??[],data?.objectiveMeasurements??[],objectiveHistoryCoverage.complete)
+    :{state:'not_declared' as const,items:[] as const};
+  const objectiveOriginReport=objectiveReportOriginId&&reportsSource==='complete'
+    ?data?.reports.find((report:AnyRow)=>report.id===objectiveReportOriginId):undefined;
+  const objectiveOriginSources=objectiveOriginReport&&selectedInScope&&mode==='objectives'
+    ?pilotageReportObjectiveSources(orgId,objectiveOriginReport,data?.objectives??[],data?.objectiveMeasurements??[],objectiveHistoryCoverage.complete)
+    :{state:'not_declared' as const,items:[] as const};
+  const objectiveReportReturnHref=objectiveOriginReport&&selectedInScope&&objectiveOriginSources.state==='available'
+    &&objectiveOriginSources.items.some(source=>source.id===selectedInScope.id)
+    ?pilotageObjectiveReportReturnHref(orgId,searchParams,objectiveOriginReport):null;
   const directCreate = objectiveCreateFromUrl && canWrite && !focus;
   const canShowForm = (formOpen || directCreate) && canWrite && (mode !== "reports" || reportsSource === "complete") && (!focus || Boolean(editing && rows.some((row) => row.id === editing.id)));
 
@@ -433,7 +453,6 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     financialSummary.undatedPeriodCount ? reportCopy.analysis.financeUndated(financialSummary.undatedPeriodCount) : "",
     financeChartCoverage.hasGaps ? (reportCopy.analysis.financeGaps) : "",
   ].filter(Boolean).join(" ");
-  const objectiveHistoryCoverage = pilotageAlertCoverage(data, ["pilotage_objectives", "pilotage_objective_measurements"]);
   const objectiveSeries = pilotageSourceMetric(objectivesSource, () => scopedObjectives.map(row => ({
     name: row.title, progression: pilotageObjectiveProgress(row), confiance: p6MeasuredNumber(row.confidence_percent),
   }))) ?? [];
@@ -638,6 +657,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       size="large" expandable onClose={closeDetail} actions={<>
         <P6Button onClick={closeDetail}>{objectiveCopy.objectiveNavigation.backToRegister}</P6Button>
         {executiveReturnHref && <Link href={executiveReturnHref} className={goldenSecondaryButtonClassName}>{objectiveCopy.backToExecutive}</Link>}
+        {objectiveReportReturnHref && <Link href={objectiveReportReturnHref} className={goldenSecondaryButtonClassName} prefetch={false}>{reportCopy.detail.backToSourceReport}</Link>}
       </>}>
       <P6PropertyGrid columns={2} items={[
         {label:objectiveCopy.fields.baseline,value:formatP6Number(p6MeasuredNumber(selectedInScope.baseline_value),{locale,precision:4,fallback:reportCopy.common.unavailable})},
@@ -675,6 +695,16 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
               {reportCopy.detail.financeSourceAction} · {project?.code??reportCopy.common.unavailable} · {formatPilotageReportMonth(source.periodStart,language)}
             </Link>;
           })}</nav>}
+      </section>}
+      {selectedReportObjectiveSources.state!=='not_declared'&&<section aria-label={reportCopy.detail.objectiveSources} className="mt-4 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+        <h3 className="text-sm font-semibold">{reportCopy.detail.objectiveSources}</h3>
+        {selectedReportObjectiveSources.state==='unavailable'?<p className="mt-2 text-sm">{reportCopy.detail.objectiveUnavailable}</p>
+          :selectedReportObjectiveSources.state==='invalid_period'?<p className="mt-2 text-sm">{reportCopy.detail.objectiveInvalidPeriod}</p>
+          :selectedReportObjectiveSources.state==='empty'?<p className="mt-2 text-sm">{reportCopy.detail.objectiveEmpty}</p>
+          :<nav className="mt-3 flex flex-wrap gap-3">{selectedReportObjectiveSources.items.map(source=><Link
+            key={source.id} href={source.href} className={goldenSecondaryButtonClassName} prefetch={false}>
+            {reportCopy.detail.objectiveSourceAction} · {source.code||source.title||reportCopy.common.unavailable} · {formatP6Number(source.measuredValue,{locale,precision:4})}{source.unit?` ${source.unit}`:''} · {reportCopy.detail.objectiveMeasuredOn} {formatPilotageReportDate(source.measuredOn,language)}
+          </Link>)}</nav>}
       </section>}
       <div className="mt-5 grid gap-3 sm:grid-cols-2">{columns.map((column) => <HrInfo key={column.key} label={column.label} value={column.value(selectedInScope)} />)}</div>
       {[["executive_summary",reportCopy.form.executiveSummary],["decisions",reportCopy.form.decisions],["recommended_actions",reportCopy.form.recommendedActions]].map(([key,label]) =>

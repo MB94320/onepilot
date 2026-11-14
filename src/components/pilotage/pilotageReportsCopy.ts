@@ -81,6 +81,8 @@ type Copy = Readonly<{
   detail: Readonly<{
     close:string;linkedProjects:string;financeSources:string;financeSourceAction:string;
     financeDenied:string;financeUnavailable:string;financeEmpty:string;
+    objectiveSources:string;objectiveSourceAction:string;objectiveUnavailable:string;
+    objectiveInvalidPeriod:string;objectiveEmpty:string;objectiveMeasuredOn:string;backToSourceReport:string;
   }>;
 }>;
 
@@ -133,6 +135,11 @@ const fr: Copy = {
     financeSourceAction:"Ouvrir Valorisation et marges",financeDenied:"Le module Finance n’est pas disponible dans votre périmètre.",
     financeUnavailable:"La lecture complète des périodes Finance n’a pas pu être confirmée.",
     financeEmpty:"Aucune période Finance accessible ne recouvre la période de ce rapport.",
+    objectiveSources:"Objectifs mesurés sur la période",objectiveSourceAction:"Ouvrir l’objectif",
+    objectiveUnavailable:"La projection autorisée des objectifs et de leurs mesures n’a pas pu être lue sans plafonnement. Les données hors de vos droits ne sont pas évaluées.",
+    objectiveInvalidPeriod:"La période de ce rapport n’est pas exploitable pour rapprocher les mesures d’objectifs.",
+    objectiveEmpty:"Aucune mesure d’objectif attribuable ne se trouve dans la période de ce rapport.",
+    objectiveMeasuredOn:"Mesuré le",backToSourceReport:"Retour au rapport source",
   },
 };
 
@@ -185,6 +192,11 @@ const en: Copy = {
     financeSourceAction:"Open Valuation and margins",financeDenied:"The Finance module is not available in your scope.",
     financeUnavailable:"A complete read of Finance periods could not be confirmed.",
     financeEmpty:"No accessible Finance period overlaps this report period.",
+    objectiveSources:"Objectives measured in the period",objectiveSourceAction:"Open objective",
+    objectiveUnavailable:"The authorised objectives and measurements projection could not be read without a cap. Data outside your permissions is not assessed.",
+    objectiveInvalidPeriod:"This report period cannot be used to reconcile objective measurements.",
+    objectiveEmpty:"No attributable objective measurement falls within this report period.",
+    objectiveMeasuredOn:"Measured on",backToSourceReport:"Back to source report",
   },
 };
 
