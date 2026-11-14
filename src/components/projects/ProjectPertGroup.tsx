@@ -6,12 +6,13 @@ import ProjectPertBoard from "@/components/projects/ProjectPertBoard";
 import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
 import {exitP6FullscreenSurface} from "@/components/p6/P6FullscreenSurface";
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
+import type {PlanningNetwork} from "@/lib/business/projectPlanning";
 import { goldenPanelClassName, goldenPanelHeaderClassName, goldenSectionTitleClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 
 type AnyRow = Record<string, unknown>;
 
-export default function ProjectPertGroup({project,tasks,dependencies,selectedTaskId,onViewTask,canExport}:{
- project:AnyRow; tasks:AnyRow[]; dependencies:AnyRow[]; selectedTaskId:string;
+export default function ProjectPertGroup({project,tasks,network,hiddenActivities,selectedTaskId,onViewTask,canExport}:{
+ project:AnyRow; tasks:AnyRow[]; network:PlanningNetwork; hiddenActivities:number; selectedTaskId:string;
  onViewTask:(task:AnyRow)=>void; canExport:boolean;
 }){
   const [open, setOpen] = useState(false);
@@ -34,12 +35,12 @@ export default function ProjectPertGroup({project,tasks,dependencies,selectedTas
         <span className="min-w-0">
           <strong className={`${goldenSectionTitleClassName} block truncate`}>{code} · {String(project.name ?? (english?'Not provided':'Non renseigné'))}</strong>
           <small className="mt-1 block text-xs text-[var(--text-secondary)]">
-            {english?`${tasks.length} tasks · dependencies and critical path in the current scope.`:`${tasks.length} tâches · dépendances et chemin critique dans le périmètre courant.`}
+            {english?`${tasks.length} visible tasks · authorized project network`:`${tasks.length} tâches visibles · réseau projet autorisé`}
           </small>
         </span>
       </button>
       <div className="flex items-center gap-2">
-        {expanded && <ProjectVisualActions targetRef={captureRef} fileName={`p6one-pert-${code}`} label={english?`critical path ${code}`:`le chemin critique ${code}`} canCopy={canExport}/>}
+        {expanded && <ProjectVisualActions targetRef={captureRef} fileName={`p6one-pert-${code}`} label={english?`critical path ${code}`:`le chemin critique ${code}`} canCopy={canExport&&!network.error}/>}
         <button type="button" onClick={toggle} aria-expanded={expanded} aria-controls={contentId}
           aria-label={expanded?(english?'Collapse critical path':'Réduire le chemin critique'):(english?'Show critical path':'Afficher le chemin critique')}
           className={`${goldenSecondaryButtonClassName} w-9 px-0`}>
@@ -48,7 +49,7 @@ export default function ProjectPertGroup({project,tasks,dependencies,selectedTas
       </div>
     </div>
     <div id={contentId} hidden={!expanded} data-p6-pert-content className="min-h-0 flex-1 border-t border-[var(--p6-table-border)] p-4">
-      {expanded && <ProjectPertBoard tasks={tasks} dependencies={dependencies} onViewTask={viewTask}/>}
+      {expanded && <ProjectPertBoard tasks={tasks} network={network} hiddenActivities={hiddenActivities} onViewTask={viewTask}/>}
     </div>
   </section>;
 }

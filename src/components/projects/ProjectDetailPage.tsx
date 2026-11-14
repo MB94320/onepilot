@@ -135,6 +135,7 @@ import ProjectWbsBoard from "@/components/projects/ProjectWbsBoard";
 import PageHelp from "@/components/ui/PageHelp";
 import { createClient } from "@/lib/supabase/client";
 import ProjectGanttBoard from "@/components/projects/ProjectGanttBoard";
+import {projectPlanningDependencyMessage,ProjectPlanningTasksUnavailable,readProjectPlanningCollection} from "@/lib/projects/projectCriticalPath";
 import ProjectTaskEditDrawer from "@/components/projects/ProjectTaskEditDrawer";
 import { ProjectHealthTable } from "@/components/projects/ProjectReferenceUi";
 import { formatP6Currency, formatP6Date, formatP6Month, formatP6Number, formatP6Percent } from "@/lib/p6-ui/formatters";
@@ -276,8 +277,12 @@ async function loadProject(orgId: string, projectId: string) {
   ] = await Promise.all([
     table("project_clients"),
     table("hr_employee_overview"),
-    table("project_tasks").eq("project_id", projectId),
-    table("project_dependencies").eq("project_id", projectId),
+    readProjectPlanningCollection((from,to)=>supabase.from('project_tasks').select('*',{count:'exact'})
+      .eq('organization_id',organization.id).eq('project_id',projectId).order('id').range(from,to))
+      .then(data=>({data,error:null})).catch(error=>{throw new ProjectPlanningTasksUnavailable(error);}),
+    readProjectPlanningCollection((from,to)=>supabase.from('project_dependencies').select('*',{count:'exact'})
+      .eq('organization_id',organization.id).eq('project_id',projectId).order('id').range(from,to))
+      .then(data=>({data,error:null})).catch(()=>({data:null,error:null})),
     table("project_milestones").eq("project_id", projectId),
     table("project_actions").eq("project_id", projectId),
     table("project_deliverables").eq("project_id", projectId),
@@ -359,13 +364,14 @@ async function loadProject(orgId: string, projectId: string) {
     } as AnyRow,
     employees: employees.data || [],
     employeeMap,
-    tasks: (tasks.data || []).map((row: AnyRow) => ({
+    tasks: tasks.data.map((row) => ({
       ...row,
       project_code: project.code,
       project_name: project.name,
       assignee_name: employeeName(employeeMap.get(row.assignee_employee_id),row.assignee_name),
     })),
-    dependencies: dependencies.data || [],
+    dependencies: dependencies.data ?? [],
+    dependenciesAvailable:dependencies.data!==null,
     milestones: (milestones.data || []).map((row: AnyRow) => ({
       ...row,
       owner_name: employeeName(employeeMap.get(row.owner_employee_id),row.owner_name),
@@ -995,6 +1001,10 @@ export default function ProjectDetailPage({
         Chargement du cockpit projet…
       </GoldenPanel>
     );
+  if(query.error instanceof ProjectPlanningTasksUnavailable)
+    return <P6EmptyState title={english?'Project tasks unavailable':'Tâches projet indisponibles'}
+      description={english?'The task register could not be read completely. Reload it before reviewing schedules or workload totals.':'Le registre des tâches n’a pas pu être lu intégralement. Rechargez-le avant de consulter le planning ou les totaux de charge.'}
+      action={<P6Button onClick={()=>void query.refetch()} disabled={query.isFetching}>{english?'Retry':'Réessayer'}</P6Button>}/>;
   if (query.error || !query.data)
     return (
       <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm font-semibold text-rose-700">
@@ -1059,6 +1069,7 @@ export default function ProjectDetailPage({
     );
   };
   const scopedTasks = data.tasks.filter(matchesScope);
+  const canEditTask=canManage&&data.dependenciesAvailable;
   const taskView=tab==='architecture'?'architecture':'planning';
   const milestoneSelection=readProjectPlanningMilestone(searchParams);
   const planningMilestoneRequested=tab==='planning'&&milestoneSelection.requested;
@@ -1066,7 +1077,7 @@ export default function ProjectDetailPage({
   const planningTaskId=projectPlanningTaskId(context.planningTask);
   const planningTask=planningTaskRequested&&planningTaskId?scopedTasks.find((task:AnyRow)=>projectPlanningTaskId(task.id)===planningTaskId):null;
   const planningDeliverables=planningTask&&canReadPlanningDeliverables?projectPlanningDeliverables(data.organization.id,id,planningTask.id,data.deliverables):[];
-  const planningDependencies=planningTask?projectTaskDependencies(data.organization.id,id,planningTask.id,scopedTasks,data.dependencies,readProjectDependencyFrom(searchParams)):null;
+  const planningDependencies=planningTask&&data.dependenciesAvailable?projectTaskDependencies(data.organization.id,id,planningTask.id,scopedTasks,data.dependencies,readProjectDependencyFrom(searchParams)):null;
   const closePlanningTask=()=>replaceContext(projectTaskDependencySelection(''));
   const openTask=(task:AnyRow,view:'planning'|'architecture')=>{
     const planningTask=projectPlanningTaskId(task.id);
@@ -1418,13 +1429,14 @@ export default function ProjectDetailPage({
         />,
         form: hasOpenForm && <>
           {planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&<P6Drawer title={planningTask?String(planningTask.name):(english?'Task details':'Détail de la tâche')} subtitle={planningTask?String(planningTask.code??planningTask.wbs_code??''):undefined} onClose={closePlanningTask} size="large"
-            actions={planningTask&&canManage&&<><P6Button onClick={()=>setTaskEditing(planningTask)}>{english?'Edit task':'Modifier la tâche'}</P6Button>{canCreatePlanningDeliverable&&!planningTask.archived_at&&<P6Button onClick={()=>setDeliverableCreating({taskId:String(planningTask.id)})}>{english?'Create linked deliverable':'Créer un livrable lié'}</P6Button>}</>}>
+            actions={planningTask&&canManage&&<>{canEditTask&&<P6Button onClick={()=>setTaskEditing(planningTask)}>{english?'Edit task':'Modifier la tâche'}</P6Button>}{canCreatePlanningDeliverable&&!planningTask.archived_at&&<P6Button onClick={()=>setDeliverableCreating({taskId:String(planningTask.id)})}>{english?'Create linked deliverable':'Créer un livrable lié'}</P6Button>}</>}>
             {planningTask?<div className="space-y-3"><P6PropertyGrid columns={2} items={[
               {label:english?'Start':'Début',value:formatP6Date(planningTask.start_date??planningTask.planned_start_date,{locale:english?'en':'fr'})},
               {label:english?'Due date':'Échéance',value:formatP6Date(planningTask.due_date??planningTask.end_date??planningTask.planned_end_date,{locale:english?'en':'fr'})},
               {label:english?'Progress':'Avancement',value:formatP6Percent(measuredNumber(planningTask.progress_percent),{locale:english?'en':'fr',precision:1})},
               {label:english?'Recorded deliverable reference':'Référence de livrable saisie',value:planningTask.deliverable_reference??'—'},
             ]}/><p className="whitespace-pre-wrap text-sm">{planningTask.description|| (english?'No description':'Description non renseignée')}</p>
+            {!data.dependenciesAvailable&&<p role="status" className="text-sm">{projectPlanningDependencyMessage(english)}</p>}
             {planningDependencies&&<ProjectTaskDependencyRead data={planningDependencies} locale={english?'en':'fr'}
               onOpenTask={taskId=>replaceContext(projectTaskDependencySelection(taskId,planningTask.id))}
               onReturnTask={taskId=>replaceContext(projectTaskDependencySelection(taskId))}/>}
@@ -1460,7 +1472,7 @@ export default function ProjectDetailPage({
           {qualityRecordRequested&&!qualityViewing&&<P6EmptyState title={english?'Quality record unavailable':'Objet Qualité non accessible'} description={english?'The requested record is unavailable in the current Project and Quality scope.':'La fiche demandée est indisponible dans le périmètre Projet et Qualité courant.'} action={<P6Button onClick={closeQualityRecord}>{english?'Back to the Quality register':'Retour au registre Qualité'}</P6Button>}/>}
           {canManage && entityEditing && (isQualityRecordTable(entityEditing.table) ? <CanonicalQualityRecordForm key={String(entityEditing.row.id??entityEditing.table)} table={entityEditing.table} row={entityEditing.row} orgId={orgId} projectId={id} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} /> : <ProjectEntityForm table={entityEditing.table} row={entityEditing.row} organizationId={data.organization.id} projectId={id} canSave={canManage} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} />)}
           {canManage && satisfactionEditing && <SatisfactionForm organizationId={data.organization.id} projects={[project]} row={satisfactionEditing} onClose={()=>setSatisfactionEditing(null)} onSaved={()=>void query.refetch()} />}
-          {canManage && taskEditing && (
+          {canEditTask && taskEditing && (
             <ProjectTaskEditDrawer
               task={taskEditing}
               organizationId={data.organization.id}
@@ -1868,10 +1880,13 @@ export default function ProjectDetailPage({
           <ProjectExecutionDeliveryMetrics orgId={orgId} organizationId={data.organization.id} deliverables={scopedDeliverables} asOf={new Date().toISOString().slice(0,10)} />
           <ProjectGanttBoard
             tasks={scopedTasks}
-            dependencies={data.dependencies}
+            authorizedTasks={data.tasks}
+            dependencies={data.dependenciesAvailable?data.dependencies:null}
+            onRetryDependencies={()=>void query.refetch()}
+            canExport={canExport}
             employeeMap={data.employeeMap}
             onViewTask={openPlanningTask}
-            onEditTask={canManage ? setTaskEditing : undefined}
+            onEditTask={canEditTask ? setTaskEditing : undefined}
           />
         </>}
         {tab === "team" && (
@@ -2805,7 +2820,7 @@ export default function ProjectDetailPage({
           <ProjectWbsBoard canExport={canExport}
             tasks={scopedTasks}
             onView={task=>openTask(task,'architecture')}
-            onEdit={canManage ? setTaskEditing : undefined}
+            onEdit={canEditTask ? setTaskEditing : undefined}
             onArchive={canArchive ? row=>void archiveEntity("project_tasks",row,true) : undefined}
             onRestore={canArchive ? row=>void archiveEntity("project_tasks",row,false) : undefined}
           />

@@ -1,11 +1,22 @@
-import {calculatePlanningNetwork,planningSummaryTaskIds,type PlanningDependency,type PlanningTask} from '../business/projectPlanning.ts';
+import {calculatePlanningNetwork,planningSummaryTaskIds,type PlanningDependency,type PlanningNetwork,type PlanningTask} from '../business/projectPlanning.ts';
+import {resourcePagedCollection,type ResourcePage} from '../hr/resourcePagedCollection.ts';
+
+export function readProjectPlanningCollection<T extends {id:string}>(read:(from:number,to:number)=>PromiseLike<ResourcePage<T>>){
+ return resourcePagedCollection(read,row=>row.id,500,20000);
+}
+
+export class ProjectPlanningTasksUnavailable extends Error {
+ constructor(cause:unknown){
+  super('PROJECT_PLANNING_TASKS_UNAVAILABLE',{cause});
+ }
+}
+
+export const projectPlanningDependencyMessage=(english:boolean)=>english
+ ?'Project dependencies could not be read completely. The critical path and its export are unavailable until the source is verified.'
+ :'La lecture des dépendances du projet est incomplète. Le chemin critique et son export sont indisponibles jusqu’à vérification de la source.';
+
 
 type ScopedTask = PlanningTask & {project_id?: unknown};
-type ProjectDependencyId = {from:string;to:string};
-
-export function planningDependencyIds(link:PlanningDependency):ProjectDependencyId {
- return {from:String(link.predecessor_task_id??link.predecessor_id??''),to:String(link.successor_task_id??link.successor_id??'')};
-}
 
 export function groupProjectPlanningRows<T extends ScopedTask>(rows:readonly T[]){
  const groups=new Map<string,T[]>();
@@ -29,24 +40,37 @@ export function isProjectPlanningSummary(task:ScopedTask,groups:ReadonlyMap<stri
 
 type ScopedDependency = PlanningDependency & {project_id?: unknown};
 
-/** Keep the PERT chart and its drawer on the same already-authorized project scope. */
-export function projectCriticalPathScope<T extends ScopedTask,D extends ScopedDependency>(
- projectId: string, rows: readonly T[], dependencies: readonly D[],
-) {
- const tasks=rows.filter(row=>row.project_id===projectId);
- const taskIds=new Set(tasks.map(row=>String(row.id)));
- const links=dependencies.filter(link=>{
-  const {from,to}=planningDependencyIds(link);
-  return link.project_id===projectId&&taskIds.has(from)&&taskIds.has(to);
- });
- return {tasks,dependencies:links};
-}
-
-export function projectPlanningNetworks<T extends ScopedTask,D extends ScopedDependency>(tasks:readonly T[],dependencies:readonly D[]){
- const groups=groupProjectPlanningRows(tasks);
- return [...groups.entries()].flatMap(([key,rows])=>{
+/** Metrics are calculated before display filters. The result retains only
+ * visible activity details while showing the duration of the authorized network. */
+export function projectPlanningNetworks<T extends ScopedTask,D extends ScopedDependency>(
+ visibleTasks:readonly T[],dependencies:readonly D[]|null,authorizedTasks:readonly T[],
+){
+ const visibleGroups=groupProjectPlanningRows(visibleTasks);
+ const authorizedGroups=groupProjectPlanningRows(authorizedTasks);
+ const dependencyGroups=new Map<string,D[]>();
+ for(const dependency of dependencies??[]){
+  if(typeof dependency.project_id!=='string')continue;
+  const links=dependencyGroups.get(dependency.project_id);
+  if(links)links.push(dependency);
+  else dependencyGroups.set(dependency.project_id,[dependency]);
+ }
+ return [...visibleGroups.entries()].flatMap(([key,rows])=>{
   if(rows[0]?.project_id!==key)return [];
-  const scope=projectCriticalPathScope(key,rows,dependencies);
-  return [{key,network:calculatePlanningNetwork(scope.tasks,scope.dependencies),dependencies:scope.dependencies}];
+  const fullDependencies=dependencyGroups.get(key)??[];
+  const fullNetwork:PlanningNetwork=dependencies===null
+   ?{nodes:[],links:[],projectDuration:null,error:projectPlanningDependencyMessage(false),excludedSummaries:0}
+   :calculatePlanningNetwork(authorizedGroups.get(key)??[],fullDependencies);
+  const visibleIds=new Set(rows.map(row=>String(row.id)));
+  const displayLinks=fullNetwork.links.filter(link=>visibleIds.has(link.from)&&visibleIds.has(link.to));
+  const network:PlanningNetwork={
+   ...fullNetwork,
+   links:displayLinks,
+   nodes:fullNetwork.nodes.filter(node=>visibleIds.has(node.id)).map(node=>({...node,
+    predecessors:node.predecessors.filter(id=>visibleIds.has(id)),
+    successors:node.successors.filter(id=>visibleIds.has(id)),
+   })),
+  };
+  const hiddenActivities=fullNetwork.nodes.length-network.nodes.length;
+  return [{key,network,hiddenActivities,visibleTasks:rows}];
  });
 }

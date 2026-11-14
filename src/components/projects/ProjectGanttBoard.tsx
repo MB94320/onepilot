@@ -23,7 +23,8 @@ import DataExportMenu, {
   type ExportColumn,
 } from "@/components/ui/DataExportMenu";
 import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
-import {groupProjectPlanningRows,isProjectPlanningSummary,planningDependencyIds,projectPlanningNetworks,projectPlanningSummaryGroups} from "@/lib/projects/projectCriticalPath";
+import {groupProjectPlanningRows,isProjectPlanningSummary,projectPlanningDependencyMessage,projectPlanningNetworks,projectPlanningSummaryGroups} from "@/lib/projects/projectCriticalPath";
+import {canonicalDuration} from "@/lib/business/projectPlanning";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Dynamic Project rows bridge legacy and canonical schemas.
 type DynamicValue = any;
@@ -33,7 +34,10 @@ type View = "projects" | "tasks";
 
 export type ProjectGanttBoardProps = {
   tasks: AnyRow[];
-  dependencies?: AnyRow[];
+  authorizedTasks: AnyRow[];
+  dependencies: AnyRow[]|null;
+  onRetryDependencies:()=>void;
+  canExport: boolean;
   employeeMap?: Map<string, AnyRow | string> | Record<string, AnyRow | string>;
   onViewTask?: (task: AnyRow) => void;
   onEditTask?: (task: AnyRow) => void;
@@ -90,12 +94,6 @@ function formatDate(value: Date) {
     year: "numeric",
     timeZone: "UTC",
   }).format(value);
-}
-function businessDays(start: Date, end: Date) {
-  let count = 0;
-  for (let cursor = new Date(start); cursor <= end; cursor = addDays(cursor, 1))
-    if (![0, 6].includes(cursor.getUTCDay())) count += 1;
-  return Math.max(1, count);
 }
 function isoWeek(date: Date) {
   const work = new Date(date);
@@ -232,7 +230,7 @@ function normalize(
     ),
     start: safeStart,
     end,
-    duration: typeof task.duration_days==='number'?task.duration_days:businessDays(safeStart,end),
+    duration: canonicalDuration(task),
     workload: number(task.planned_hours),
     progress,
     float: number(task.total_float_days),
@@ -274,7 +272,10 @@ function Control({
 
 export default function ProjectGanttBoard({
   tasks,
-  dependencies = [],
+  authorizedTasks,
+  dependencies,
+  onRetryDependencies,
+  canExport,
   employeeMap,
   onViewTask,
   onEditTask,
@@ -294,13 +295,15 @@ export default function ProjectGanttBoard({
   const sectionRef = useRef<HTMLElement | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   const markerId = `gantt-${useId().replace(/:/g, "")}`;
-  const networks=useMemo(()=>projectPlanningNetworks(tasks,dependencies),[tasks,dependencies]);
+  const networks=useMemo(()=>projectPlanningNetworks(tasks,dependencies,authorizedTasks),[tasks,dependencies,authorizedTasks]);
+  const filteredNetwork=networks.some(item=>item.hiddenActivities>0);
+  const canExtract=canExport&&networks.length>0&&networks.every(item=>!item.network.error);
   const calculated=useMemo(()=>new Map(networks.map(({key,network})=>[key,new Map(network.nodes.map(node=>[node.id,node]))])),[networks]);
-  const scopedDependencies=useMemo(()=>networks.flatMap(network=>network.dependencies),[networks]);
+  const scopedDependencies=useMemo(()=>networks.flatMap(({key,network})=>network.links.map(link=>({...link,projectId:key}))),[networks]);
   const normalized = useMemo(
     () =>
       tasks
-        .map(task=>{const node=calculated.get(String(task.project_id))?.get(String(task.id));return {...task,is_critical:node?.critical??null,total_float_days:node?.float??null,duration_days:node?.duration??null};})
+        .map(task=>{const node=calculated.get(String(task.project_id))?.get(String(task.id));return {...task,is_critical:node?.critical??null,total_float_days:node?.float??null};})
         .map((task) => normalize(task, employeeMap))
         .filter((task): task is Item => Boolean(task))
         .sort(
@@ -316,7 +319,7 @@ export default function ProjectGanttBoard({
   }, [normalized, tasks]);
   const items = useMemo(() => {
     if (view === "tasks") return normalized;
-    const summaries=projectPlanningSummaryGroups(tasks);
+    const summaries=projectPlanningSummaryGroups(authorizedTasks);
     const scoped=normalized.filter(item=>!isProjectPlanningSummary(item.source,summaries));
     const groups=groupProjectPlanningRows(scoped.map(item=>({id:item.id,project_id:item.source.project_id,item})));
     return [...groups.entries()].map(([projectKey, entries])=>{
@@ -354,7 +357,7 @@ export default function ProjectGanttBoard({
             : "in_progress",
       };
     });
-  }, [normalized, networks, tasks, view]);
+  }, [normalized, networks, authorizedTasks, view]);
   const range = useMemo(() => {
     const config = scaleConfig(scale);
     const now = new Date();
@@ -402,24 +405,25 @@ export default function ProjectGanttBoard({
       view === "projects"
         ? []
         : scopedDependencies.flatMap((link) => {
-            const {from,to}=planningDependencyIds(link);
+            const {from,to}=link;
             const predecessor = itemMap.get(from);
             const successor = itemMap.get(to);
             const fromRow = rowIndex.get(from);
             const toRow = rowIndex.get(to);
-            if (!predecessor || !successor || fromRow == null || toRow == null||predecessor.source.project_id!==link.project_id||successor.source.project_id!==link.project_id)
+            if (!predecessor || !successor || fromRow == null || toRow == null||predecessor.source.project_id!==link.projectId||successor.source.project_id!==link.projectId)
               return [];
-            const x1 =
-              (diffDays(range.start, predecessor.end) + 1) * range.dayWidth;
-            const x2 = diffDays(range.start, successor.start) * range.dayWidth;
+            const predecessorStarts=link.type==='SS'||link.type==='SF';
+            const successorFinishes=link.type==='FF'||link.type==='SF';
+            const x1=(diffDays(range.start,predecessorStarts?predecessor.start:predecessor.end)+(predecessorStarts?0:1))*range.dayWidth;
+            const x2=(diffDays(range.start,successorFinishes?successor.end:successor.start)+(successorFinishes?1:0))*range.dayWidth;
             const y1 = fromRow * ROW_HEIGHT + ROW_HEIGHT / 2;
             const y2 = toRow * ROW_HEIGHT + ROW_HEIGHT / 2;
             const bend = Math.max(x1 + 8, (x1 + x2) / 2);
             return [
               {
-                id: text(link.id) || `${predecessor.id}-${successor.id}`,
+                id: `${link.projectId}:${from}:${to}:${link.type}`,
                 path: `M ${x1} ${y1} H ${bend} V ${y2} H ${x2}`,
-                critical: predecessor.critical && successor.critical,
+                critical: link.critical,
               },
             ];
           }),
@@ -427,8 +431,7 @@ export default function ProjectGanttBoard({
   );
   const predecessorCodes = (item: Item) =>
     scopedDependencies
-      .map(planningDependencyIds)
-      .filter(({to}) => to === item.id)
+      .filter(({to,projectId}) => to===item.id&&projectId===item.source.project_id)
       .map(({from})=>itemMap.get(from)?.code)
       .filter(Boolean)
       .join(", ") || "—";
@@ -464,7 +467,7 @@ export default function ProjectGanttBoard({
       label: english?'End':'Fin',
       value: row=>row.end,
     },
-    {key:'duration',label:english?'Duration (working days)':'Durée (jours ouvrés)',value:row=>row.duration},
+    {key:'duration',label:view==='tasks'?(english?'Duration (working days)':'Durée (jours ouvrés)'):(english?'Project network duration (working days)':'Durée du réseau projet (jours ouvrés)'),value:row=>row.duration},
     {
       key: "hours",
       label: english?'Planned workload (h)':'Charge prévue (h)',
@@ -492,7 +495,10 @@ export default function ProjectGanttBoard({
       data-project-planning
       className={`${goldenPanelClassName} fullscreen:overflow-auto`}
     >
-      {networks.filter(n=>n.network.error).map(n=><p key={n.key} role="alert" className="border-b border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">{english?'Critical path unavailable in the current scope.':`Chemin critique indisponible : ${n.network.error}`}</p>)}
+      {dependencies===null&&<div role="status" className="flex flex-wrap items-center gap-3 border-b border-amber-300 px-4 py-3 text-sm dark:border-amber-800">
+        <p>{projectPlanningDependencyMessage(english)}</p><P6Button onClick={onRetryDependencies}>{english?'Retry':'Réessayer'}</P6Button>
+      </div>}
+      {dependencies!==null&&networks.filter(n=>n.network.error).map(n=><p key={n.key} role="alert" className="border-b border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">{english?'Critical path unavailable in the current scope.':`Chemin critique indisponible : ${n.network.error}`}</p>)}
       <div className="border-b border-slate-200/70 px-4 py-3 dark:border-slate-700/50">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -507,13 +513,15 @@ export default function ProjectGanttBoard({
                 ?(english?'Figures reflect visible activities in the current scope. WBS summaries are excluded.':'Les agrégats portent sur les activités visibles du périmètre courant. Les lots récapitulatifs WBS sont exclus.')
                 :(english?'Projects, tasks, resources, dependencies, progress, milestones, risks and critical path.':'Projets, tâches, ressources, dépendances, avancement, jalons, risques et chemin critique.')}
             </p>
+            {filteredNetwork&&<p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{english?'Criticality, float and network duration use the authorized project network before display filters. Some activities are hidden.':'La criticité, la marge et la durée du réseau sont calculées sur le réseau projet autorisé avant les filtres d’affichage. Certaines activités sont masquées.'}</p>}
           </div>
           <div className="flex items-center gap-2">
             <ProjectVisualActions
               targetRef={sectionRef}
               fileName={`onepilot-gantt-${projectLabel}`}
               label="le Gantt"
-             betweenActions={<DataExportMenu
+              canCopy={canExtract}
+              betweenActions={canExtract&&<DataExportMenu
               data={exportRows}
               columns={exportColumns}
               fileName={`onepilot_gantt_${projectLabel}`}

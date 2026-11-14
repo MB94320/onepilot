@@ -24,8 +24,8 @@ export function ProjectPlanningTaskDrawer({row,network,onClose,onEdit}:Readonly<
  const status=row.archived_at?'archived':text(row.status,'');
  const node=network?.nodes.find(item=>item.id===String(row.id));
  const labels=english
-  ?{task:'Task',start:'Start date',due:'Due date',owner:'Owner',progress:'Progress',unknown:'Not provided',edit:'Edit task',back:'Back to planning',scope:'Critical path in the current scope',float:'Total float',days:'Working days',predecessors:'Predecessors',successors:'Successors',none:'None',unavailable:'Critical path data is unavailable for this task in the current scope.'}
-  :{task:'Tâche',start:'Date de début',due:'Échéance',owner:'Responsable',progress:'Avancement',unknown:'Non renseigné',edit:'Modifier la tâche',back:'Revenir au planning',scope:'Chemin critique dans le périmètre courant',float:'Marge totale',days:'Jours ouvrés',predecessors:'Prédécesseurs',successors:'Successeurs',none:'Aucun',unavailable:'Les données de chemin critique sont indisponibles pour cette tâche dans le périmètre courant.'};
+  ?{task:'Task',start:'Start date',due:'Due date',owner:'Owner',progress:'Progress',unknown:'Not provided',edit:'Edit task',back:'Back to planning',scope:'Criticality in the authorized project network',float:'Total float',days:'Working days',predecessors:'Visible predecessors',successors:'Visible successors',none:'None visible',unavailable:'Critical path data is unavailable for this task in the current scope.'}
+  :{task:'Tâche',start:'Date de début',due:'Échéance',owner:'Responsable',progress:'Avancement',unknown:'Non renseigné',edit:'Modifier la tâche',back:'Revenir au planning',scope:'Criticité dans le réseau projet autorisé',float:'Marge totale',days:'Jours ouvrés',predecessors:'Prédécesseurs visibles',successors:'Successeurs visibles',none:'Aucun visible',unavailable:'Les données de chemin critique sont indisponibles pour cette tâche dans le périmètre courant.'};
  const date=(value:unknown)=>formatP6Date(
   typeof value==='string'||typeof value==='number'||value instanceof Date?value:null,
   {locale,fallback:labels.unknown},

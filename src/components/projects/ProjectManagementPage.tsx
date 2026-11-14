@@ -93,8 +93,7 @@ import ProjectAnalyticsPanel from "@/components/projects/ProjectAnalyticsPanel";
 import ProjectGanttBoard from "@/components/projects/ProjectGanttBoard";
 import ProjectPertGroup from "@/components/projects/ProjectPertGroup";
 import {ProjectPlanningTaskDrawer} from "@/components/projects/ProjectPlanningTaskDrawer";
-import {projectCriticalPathScope} from "@/lib/projects/projectCriticalPath";
-import {calculatePlanningNetwork} from "@/lib/business/projectPlanning";
+import {projectPlanningDependencyMessage,projectPlanningNetworks,ProjectPlanningTasksUnavailable,readProjectPlanningCollection} from "@/lib/projects/projectCriticalPath";
 import ProjectTaskEditDrawer from "@/components/projects/ProjectTaskEditDrawer";
 import ProjectTimelineBoard from "@/components/projects/ProjectTimelineBoard";
 import {ProjectTimelineMilestoneDrawer} from "@/components/projects/ProjectTimelineMilestoneDrawer";
@@ -149,6 +148,7 @@ type ProjectData = {
   taskAssignments: AnyRow[];
   milestones: AnyRow[];
   dependencies: AnyRow[];
+  dependenciesAvailable:boolean;
   actions: AnyRow[];
   health: AnyRow[];
   deliverables: AnyRow[];
@@ -341,7 +341,16 @@ async function loadProjectData(slugOrId: string): Promise<ProjectData> {
     "project_audit_events",
   ];
   const [results,canonicalClients,opportunityResult,qualityAuditResult] = await Promise.all([
-    Promise.all(names.map(name=>table(name))),
+    Promise.all(names.map(name=>name==='project_tasks'||name==='project_dependencies'
+      ?readProjectPlanningCollection((from,to)=>supabase.from(name).select('*',{count:'exact'})
+        .eq('organization_id',organization.id).order('id').range(from,to)
+        .overrideTypes<(AnyRow&{id:string})[],{merge:false}>())
+        .then(data=>({data,error:null,dependenciesAvailable:true}))
+        .catch(error=>{
+          if(name==='project_tasks')throw new ProjectPlanningTasksUnavailable(error);
+          return {data:[],error:null,dependenciesAvailable:false};
+        })
+      :table(name))),
     supabase.from('external_organizations').select('id,legal_name,status',{count:'exact'}).eq('organization_id',organization.id).order('legal_name').range(0,4999),
     table('prospects'),
     readCompatibleAuditSummary<AnyRow>(columns=>table('project_audits',columns).is('archived_at',null).order('audit_date',{ascending:false})),
@@ -364,6 +373,7 @@ async function loadProjectData(slugOrId: string): Promise<ProjectData> {
     taskAssignments: value(8),
     milestones: value(9),
     dependencies: value(10),
+    dependenciesAvailable:results[10].dependenciesAvailable!==false,
     actions: value(11),
     health: value(12),
     deliverables: value(13),
@@ -2574,6 +2584,10 @@ export default function ProjectManagementPage({
         Chargement du module Projets…
       </GoldenPanel>
     );
+  if(query.error instanceof ProjectPlanningTasksUnavailable)
+    return <P6EmptyState title={english?'Project tasks unavailable':'Tâches projet indisponibles'}
+      description={english?'The task register could not be read completely. Reload it before reviewing schedules or workload totals.':'Le registre des tâches n’a pas pu être lu intégralement. Rechargez-le avant de consulter le planning ou les totaux de charge.'}
+      action={<P6Button onClick={()=>void query.refetch()} disabled={query.isFetching}>{english?'Retry':'Réessayer'}</P6Button>}/>;
   if (query.error || !query.data)
     return (
       <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm font-semibold text-rose-700">
@@ -2653,7 +2667,11 @@ export default function ProjectManagementPage({
     );
   });
   const selected=selectedRecordId?rows.find(row=>String(row.id)===selectedRecordId)??null:null;
-  const selectedPlanningScope=tab==='critical'&&selected?projectCriticalPathScope(String(selected.project_id),rows,data.dependencies):null;
+  const canEditTask=canManage&&data.dependenciesAvailable;
+  const planningDependencies=data.dependenciesAvailable?data.dependencies:null;
+  const planningNetworks=tab==='critical'?projectPlanningNetworks(rows,planningDependencies,rawRows):[];
+  const planningNetworkByProject=new Map(planningNetworks.map(item=>[item.key,item]));
+  const selectedPlanningNetwork=selected?planningNetworkByProject.get(String(selected.project_id))?.network:undefined;
   const visibleProjectIds = new Set(
     rows.map((row) =>
       String(mode === "portfolio" || mode === "performance" ? row.id : row.project_id),
@@ -3304,7 +3322,7 @@ export default function ProjectManagementPage({
         <ProjectWbsBoard canExport={canExport}
           tasks={rows}
           onView={openRow}
-          onEdit={canManage ? setTaskEditing : undefined}
+          onEdit={canEditTask ? setTaskEditing : undefined}
           onArchive={
             canArchive
               ? (row) => archive.mutate({ row, restore: false })
@@ -3320,10 +3338,13 @@ export default function ProjectManagementPage({
       {tab === "gantt" && (
         <ProjectGanttBoard
           tasks={rows}
-          dependencies={data.dependencies}
+          authorizedTasks={rawRows}
+          dependencies={planningDependencies}
+          onRetryDependencies={refresh}
+          canExport={canExport}
           employeeMap={enriched.employeeMap}
           onViewTask={openRow}
-          onEditTask={canManage ? setTaskEditing : undefined}
+          onEditTask={canEditTask ? setTaskEditing : undefined}
           onArchiveTask={
             canArchive
               ? (row) => archive.mutate({ row, restore: false })
@@ -3338,12 +3359,15 @@ export default function ProjectManagementPage({
       )}
       {tab === "critical" && (
         <div className="space-y-5">
+          {!data.dependenciesAvailable&&<P6EmptyState title={english?'Project dependencies unavailable':'Dépendances projet indisponibles'}
+            description={projectPlanningDependencyMessage(english)}
+            action={<P6Button onClick={refresh} disabled={query.isFetching}>{english?'Retry':'Réessayer'}</P6Button>}/>}
           {!projectScope.length&&<P6EmptyState title={english?"No tasks in the current scope":"Aucune tâche dans le périmètre courant"}
             description={english?"Review the planning filters or choose a project with accessible scheduled tasks.":"Vérifier les filtres du planning ou choisir un projet comportant des tâches planifiées accessibles."}/>}
           {projectScope.map(project=>{
-            const {tasks,dependencies}=projectCriticalPathScope(String(project.id),rows,data.dependencies);
-            return tasks.length>0&&<ProjectPertGroup key={project.id} project={project} tasks={tasks} dependencies={dependencies}
-              selectedTaskId={selectedRecordId} onViewTask={openRow} canExport={canExport}/>;
+            const result=planningNetworkByProject.get(String(project.id));
+            return result&&<ProjectPertGroup key={project.id} project={project} tasks={result.visibleTasks} network={result.network}
+              hiddenActivities={result.hiddenActivities} selectedTaskId={selectedRecordId} onViewTask={openRow} canExport={canExport}/>;
           })}
         </div>
       )}
@@ -3359,8 +3383,8 @@ export default function ProjectManagementPage({
       )}
       {selected && (mode==='timeline'?<ProjectTimelineMilestoneDrawer row={selected} onClose={()=>setSelected(null)} onEdit={canManage?()=>{setEditing(selected);setSelected(null);}:undefined}/>:
         mode==='gantt'?(!taskEditing&&<ProjectPlanningTaskDrawer row={selected} onClose={()=>setSelected(null)}
-          network={selectedPlanningScope?calculatePlanningNetwork(selectedPlanningScope.tasks,selectedPlanningScope.dependencies):undefined}
-          onEdit={canManage?()=>{setTaskEditing(selected);setSelected(null);}:undefined}/>):
+          network={selectedPlanningNetwork}
+          onEdit={canEditTask?()=>{setTaskEditing(selected);setSelected(null);}:undefined}/>):
         <Drawer
           mode={mode}
           row={selected}
@@ -3382,7 +3406,7 @@ export default function ProjectManagementPage({
           onClose={() => setPerformanceDetails(null)}
         />
       )}
-      {canManage && taskEditing && (
+      {canEditTask && taskEditing && (
         <ProjectTaskEditDrawer
           task={taskEditing}
           organizationId={data.organization.id}

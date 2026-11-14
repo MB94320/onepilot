@@ -72,8 +72,9 @@ test('the active Project 360 READ drawer mounts the dependency card outside the 
   const card=readFileSync('src/components/projects/ProjectTaskDependencyRead.tsx','utf8');
   assert.match(route,/architecture: "architecture",[\s\S]*?planning: "planning"/);
   assert.match(route,/<ProjectDetailPage key=\{resolved\.section\}/);
-  assert.match(page,/const planningDependencies=planningTask\?projectTaskDependencies\(data\.organization\.id,id,planningTask\.id,scopedTasks,data\.dependencies,readProjectDependencyFrom\(searchParams\)\)/);
-  assert.match(page,/planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&<P6Drawer[\s\S]*?actions=\{planningTask&&canManage&&<><P6Button[\s\S]*?planningDependencies&&<ProjectTaskDependencyRead/);
+  assert.match(page,/const planningDependencies=planningTask&&data\.dependenciesAvailable\?projectTaskDependencies\(data\.organization\.id,id,planningTask\.id,scopedTasks,data\.dependencies,readProjectDependencyFrom\(searchParams\)\)/);
+  assert.match(page,/planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&<P6Drawer[\s\S]*?actions=\{planningTask&&canManage&&<>\{canEditTask&&<P6Button[\s\S]*?planningDependencies&&<ProjectTaskDependencyRead/);
+  assert.match(page,/!data\.dependenciesAvailable&&<p role="status"[^>]+>\{projectPlanningDependencyMessage\(english\)\}/);
   assert.match(page,/onOpenTask=\{taskId=>replaceContext\(projectTaskDependencySelection\(taskId,planningTask\.id\)\)\}/);
   assert.match(page,/onReturnTask=\{taskId=>replaceContext\(projectTaskDependencySelection\(taskId\)\)\}/);
   for (const label of ['Predecessors','Prédécesseurs','Successors','Successeurs','Back to the previous task','Revenir à la tâche précédente']) assert.ok(card.includes(label),label);

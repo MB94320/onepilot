@@ -8,39 +8,39 @@ import { p6Typography } from "@/lib/p6-ui/typography";
 import { formatP6Metric } from "@/lib/p6-ui/formatters";
 import { GoldenPanel, goldenPanelHeaderClassName, goldenSectionTitleClassName } from "@/components/golden/GoldenPage";
 import { HrInfo, HrStatusBadge } from "@/components/hr/HrReferenceUi";
-import { calculatePlanningNetwork, type PlanningNode } from "@/lib/business/projectPlanning";
+import type { PlanningNetwork, PlanningNode } from "@/lib/business/projectPlanning";
 
 type AnyRow = Record<string, unknown>;
 
-export default function ProjectPertBoard({tasks,dependencies,onViewTask}:{
+export default function ProjectPertBoard({tasks,network,hiddenActivities,onViewTask}:{
   tasks:AnyRow[];
-  dependencies:AnyRow[];
+  network:PlanningNetwork;
+  hiddenActivities:number;
   onViewTask:(row:AnyRow)=>void;
 }) {
   const markerId = `pert-arrow-${useId().replace(/:/g, "")}`;
   const english=useP6SelectorLanguage()==='EN';
   const locale=english?'en':'fr';
   const labels=english
-    ?{open:'Open task',project:'Project no.',unknown:'Unavailable',duration:'Calculated duration',count:'Network tasks',critical:'Critical tasks',average:'Average float',diagram:'PERT network and calculated critical path',legend:'Solid links show active constraints between tasks with zero float. Parallel branches remain distinct.',activities:'Critical activities',activitiesDescription:'Prioritize activities with zero float. The network links describe their dependencies.',noPath:'No critical path can be calculated',analysis:'Planning recommendation',failed:'Calculation unavailable. Check task references and dates, dependency types and lags, and possible cycles.',constraint:'lag',float:'Float',criticalState:'CRITICAL',nonCritical:'non-critical',earliestStart:'Earliest start',earliestFinish:'earliest finish',latestStart:'latest start',latestFinish:'latest finish'}
-    :{open:'Ouvrir la tâche',project:'N° projet',unknown:'Indisponible',duration:'Durée calculée',count:'Tâches du réseau',critical:'Tâches critiques',average:'Marge moyenne',diagram:'Réseau PERT et chemin critique calculé',legend:'Les liaisons pleines représentent les contraintes actives entre tâches sans marge. Les branches parallèles restent distinctes.',activities:'Activités critiques',activitiesDescription:'Sécurisez en priorité les activités sans marge. Les liaisons du réseau décrivent leurs dépendances.',noPath:'Aucun chemin critique calculable',analysis:'Recommandation planning',failed:'Calcul indisponible. Vérifier les références et dates des tâches, les types et décalages des dépendances ainsi que les cycles éventuels.',constraint:'décalage',float:'Marge',criticalState:'CRITIQUE',nonCritical:'non critique',earliestStart:'Début au plus tôt',earliestFinish:'fin au plus tôt',latestStart:'début au plus tard',latestFinish:'fin au plus tard'};
+    ?{open:'Open task',project:'Project no.',unknown:'Unavailable',duration:'Project network duration',count:'Visible network tasks',critical:'Visible critical tasks',average:'Average float (visible)',diagram:'PERT network and calculated critical path',legend:'Solid links show active constraints between tasks with zero float. Parallel branches remain distinct.',activities:'Critical activities',activitiesDescription:'Prioritize activities with zero float. The network links describe their dependencies.',noPath:'No critical path can be calculated',analysis:'Planning recommendation',failed:'Calculation unavailable. Check task references and dates, dependency types and lags, and possible cycles.',constraint:'lag',float:'Float',criticalState:'CRITICAL',nonCritical:'non-critical',earliestStart:'Earliest start',earliestFinish:'earliest finish',latestStart:'latest start',latestFinish:'latest finish'}
+    :{open:'Ouvrir la tâche',project:'N° projet',unknown:'Indisponible',duration:'Durée du réseau projet',count:'Tâches visibles du réseau',critical:'Tâches critiques visibles',average:'Marge moyenne (visible)',diagram:'Réseau PERT et chemin critique calculé',legend:'Les liaisons pleines représentent les contraintes actives entre tâches sans marge. Les branches parallèles restent distinctes.',activities:'Activités critiques',activitiesDescription:'Sécurisez en priorité les activités sans marge. Les liaisons du réseau décrivent leurs dépendances.',noPath:'Aucun chemin critique calculable',analysis:'Recommandation planning',failed:'Calcul indisponible. Vérifier les références et dates des tâches, les types et décalages des dépendances ainsi que les cycles éventuels.',constraint:'décalage',float:'Marge',criticalState:'CRITIQUE',nonCritical:'non critique',earliestStart:'Début au plus tôt',earliestFinish:'fin au plus tôt',latestStart:'début au plus tard',latestFinish:'fin au plus tard'};
   const taskMap = useMemo(() => new Map(tasks.map(task=>[String(task.id),task])), [tasks]);
-  const network = useMemo(() => calculatePlanningNetwork(tasks,dependencies), [dependencies,tasks]);
   const layout = useMemo(() => {
     const ranks = new Map<number, PlanningNode[]>();
     network.nodes.forEach(node=>ranks.set(node.rank,[...(ranks.get(node.rank)??[]),node]));
-    const maxRank = Math.max(0,...network.nodes.map(node=>node.rank));
-    const maxRows = Math.max(1,...[...ranks.values()].map(rows=>rows.length));
-    const width = Math.max(1200,220+(maxRank+1)*260);
+    const columns=[...ranks.entries()].sort(([left],[right])=>left-right);
+    const maxRows = Math.max(1,...columns.map(([,rows])=>rows.length));
+    const width = Math.max(1200,220+columns.length*260);
     const height = Math.max(420,120+maxRows*150);
     const positions = new Map<string,{x:number;y:number;code:string}>();
-    ranks.forEach((nodes,rank)=>nodes.forEach((node,index)=>positions.set(node.id,{
+    columns.forEach(([,nodes],rank)=>nodes.forEach((node,index)=>positions.set(node.id,{
       x:90+rank*260,y:75+index*150+(maxRows-nodes.length)*75,code:node.code,
     })));
     return {width,height,positions};
   }, [network.nodes]);
   const critical = network.nodes.filter(node=>node.critical);
   const days=(count:number)=>formatP6Metric(count,{unit:'days',locale});
-  const averageFloat=network.error
+  const averageFloat=network.error||!network.nodes.length
     ? labels.unknown
     : formatP6Metric(network.nodes.reduce((total,node)=>total+node.float,0)/network.nodes.length,{unit:'days',precision:1,locale});
   function openTask(id:string){
@@ -60,6 +60,7 @@ export default function ProjectPertBoard({tasks,dependencies,onViewTask}:{
       {english?'Working calendar: Monday to Friday, with no public holiday calendar. FS/SS/FF/SF links and lags are expressed in working days.':'Calendrier de calcul : lundi–vendredi, sans calendrier de jours fériés. Liaisons FS/SS/FF/SF et décalages en jours ouvrés.'}
       {network.excludedSummaries>0&&(english?` ${network.excludedSummaries} summary tasks excluded.`:` ${network.excludedSummaries} lots résumés exclus.`)}
     </p>
+    {hiddenActivities>0&&<p role="status" className="order-1 text-xs text-slate-600 dark:text-slate-300">{english?'Duration and float use the authorized project network. The diagram and activity counts follow the display filters.':'La durée et les marges utilisent le réseau projet autorisé. Le graphe et les nombres d’activités suivent les filtres d’affichage.'}</p>}
     {network.error&&<p role="alert" className="order-1 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">{english?labels.failed:network.error}</p>}
     {network.nodes.length>0&&<GoldenPanel as="section" className="order-4 overflow-hidden">
       <div className={goldenPanelHeaderClassName+" flex items-center gap-3"}>
@@ -119,7 +120,7 @@ export default function ProjectPertBoard({tasks,dependencies,onViewTask}:{
       <div className="flex flex-wrap items-center gap-2 p-5">
         {critical.map(node=><P6Button key={node.id} onClick={()=>openTask(node.id)} variant="secondary"
           aria-label={`${labels.open} ${node.code} · ${node.name}`}>{node.code} · {days(node.duration)}</P6Button>)}
-        {!critical.length&&<HrStatusBadge status="draft" label={labels.noPath} />}
+        {!critical.length&&<HrStatusBadge status="draft" label={network.error?labels.noPath:(english?'No critical activity shown':'Aucune activité critique affichée')} />}
       </div>
     </GoldenPanel>
     {network.projectDuration!==null&&<GoldenPanel as="section" data-p6-pert-secondary className="order-3 p-4">

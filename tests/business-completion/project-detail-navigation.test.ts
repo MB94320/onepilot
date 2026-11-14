@@ -77,10 +77,11 @@ test('Project 360 opens a scoped Gantt task in READ and restores planning on clo
  const detail=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
  const gantt=readFileSync('src/components/projects/ProjectGanttBoard.tsx','utf8');
  assert.match(detail,/scopedTasks\.find\(\(task:AnyRow\)=>projectPlanningTaskId\(task.id\)===planningTaskId\)/);
- assert.match(detail,/onViewTask=\{openPlanningTask\}\s+onEditTask=\{canManage \? setTaskEditing : undefined\}/);
- assert.match(detail,/actions=\{planningTask&&canManage&&<><P6Button/);
+ assert.match(detail,/onViewTask=\{openPlanningTask\}\s+onEditTask=\{canEditTask \? setTaskEditing : undefined\}/);
+ assert.match(detail,/actions=\{planningTask&&canManage&&<>\{canEditTask&&<P6Button/);
+ assert.match(detail,/canEditTask=canManage&&data\.dependenciesAvailable/);
  assert.match(detail,/planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&<P6Drawer/);
- assert.match(detail,/canManage && taskEditing && \(\s*<ProjectTaskEditDrawer/);
+ assert.match(detail,/canEditTask && taskEditing && \(\s*<ProjectTaskEditDrawer/);
  assert.match(detail,/onClose=\{\(\) => setTaskEditing\(null\)\}/);
  assert.match(detail,/Task unavailable/);
  assert.match(gantt,/const openTask=onViewTask\?\?onEditTask/);
