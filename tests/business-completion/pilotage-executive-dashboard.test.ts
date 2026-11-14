@@ -279,6 +279,23 @@ test('strategic objectives use the visible project, due year and latest valid me
   const result = executiveObjectives([objective, {...objective, id: other, source_module:'commerce'}], history, atlas, '2026', '2026-11-13');
   assert.equal(result.length, 1);
   assert.deepEqual([result[0].current,result[0].target,result[0].progress,result[0].gap,result[0].measuredOn], [40,20,75,20,'2026-10-01']);
+  const duplicateZero = [
+    {id:'duplicate-a',objective_id:atlas,measured_on:'2026-10-10',measured_value:0,target_value:20},
+    {id:'duplicate-b',objective_id:atlas,measured_on:'2026-10-10',measured_value:0,target_value:20},
+  ];
+  for (const rows of [duplicateZero,duplicateZero.slice().reverse()]) {
+    const [reading] = executiveObjectives([objective],rows,atlas,'2026','2026-11-13');
+    assert.deepEqual([reading.current,reading.target,reading.measuredOn,reading.measurementAmbiguous,reading.missingPeriodMeasurement],
+      [0,20,'2026-10-10',false,false]);
+  }
+  const divergent = [duplicateZero[0],{...duplicateZero[1],measured_value:5}];
+  for (const rows of [divergent,divergent.slice().reverse()]) {
+    const [reading] = executiveObjectives([objective],rows,atlas,'2026','2026-11-13');
+    assert.deepEqual([reading.current,reading.measuredOn,reading.measurementAmbiguous,reading.missingPeriodMeasurement,reading.fromRegister,reading.attention],
+      [null,null,true,false,false,'missing']);
+  }
+  const [targetConflict] = executiveObjectives([objective],[duplicateZero[0],{...duplicateZero[1],target_value:21}],atlas,'2026','2026-11-13');
+  assert.equal(targetConflict.measurementAmbiguous,true);
   assert.equal(result[0].sourceProjectId,atlas);
   assert.equal(executiveObjectives([{...objective,source_module:'commerce'}],null,null,'2026','2026-11-13')[0].sourceProjectId,null);
   assert.equal(executiveObjectives([objective], history, atlas, '2025', '2026-11-13').length, 0);
@@ -349,10 +366,14 @@ test('objective attention view exports only its displayed localized rows and use
   assert.match(ui, /value:column\.displayValue\?\?column\.value/);
   assert.match(ui, /<P6ViewSwitcher label=\{signalsCopy\.objectiveView\}/);
   assert.match(ui, /missingPeriodMeasurementCount > 0 && <P6CoverageNotice[\s\S]*signalsCopy\.periodMeasurementsMissing\(missingPeriodMeasurementCount\)/);
+  assert.match(ui, /ambiguousMeasurementCount > 0 && <P6CoverageNotice[\s\S]*signalsCopy\.ambiguousMeasurements\(ambiguousMeasurementCount\)/);
   assert.match(ui, /row\.missingPeriodMeasurement\?signalsCopy\.noPeriodMeasurement/);
   assert.match(ui, /row\.periodMeasurementUnavailable\?signalsCopy\.periodMeasurementUnavailable/);
+  assert.match(ui, /row\.measurementAmbiguous\?signalsCopy\.ambiguousMeasurement/);
   assert.equal(getPilotageSignalsCopy('FR').noPeriodMeasurement,'Aucune mesure dans l’exercice');
   assert.equal(getPilotageSignalsCopy('EN').noPeriodMeasurement,'No measurement in selected year');
+  assert.match(getPilotageSignalsCopy('FR').ambiguousMeasurements(1),/contradictoires à la même date/);
+  assert.match(getPilotageSignalsCopy('EN').ambiguousMeasurements(1),/conflicting measurements or targets on the same date/);
   assert.match(register, /executiveReturnHref && <Link href=\{executiveReturnHref\}/);
 });
 
@@ -467,7 +488,7 @@ test('decisions and reconciliation render the active finance links with source c
   const dashboard = readFileSync('src/components/pilotage/PilotageExecutiveDashboard.tsx', 'utf8');
   const finance = readFileSync('src/components/finance/FinanceOperationsPage.tsx', 'utf8');
   assert.match(dashboard, /<PilotageDecisionWorkspace[\s\S]*?objectives=\{objectives\}[\s\S]*?exportPolicy=\{policy\(\['projects', 'finance'\]\)\}/);
-  assert.match(ui, /const objectiveCoverageComplete=objectives\.state==='complete'&&objectives\.measurementState==='complete'/);
+  assert.match(ui, /const objectiveCoverageComplete=objectives\.state==='complete'&&objectives\.measurementState==='complete'[\s\S]*?objectives\.rows\.every\(row=>!row\.measurementAmbiguous\)/);
   assert.match(ui, /const objectiveAttention=objectives\.state==='complete'\?objectives\.rows\.filter\(row=>row\.attention!==null\):\[\]/);
   assert.match(ui, /hasDecisions = [^\n]+objectiveAttention\.length > 0/);
   assert.match(ui, /complete && objectiveCoverageComplete && !hasDecisions && <P6EmptyState/);

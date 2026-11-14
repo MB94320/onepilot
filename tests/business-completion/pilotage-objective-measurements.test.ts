@@ -37,6 +37,34 @@ test("la trajectoire as-of exclut les mesures futures sans perdre le zéro daté
   assert.throws(()=>pilotageMonthlyObjectiveMeasurements(objectives,measurements,"2026-02-30"),/Date métier invalide/);
 });
 
+test("la trajectoire consolide les doublons identiques mais neutralise les relevés divergents du même jour", () => {
+  const objectives = new Map([["A", "OBJ-A"], ["B", "OBJ-B"]]);
+  const measurements = [
+    {objective_id:"A",measured_on:"2026-11-10",measured_value:0,target_value:10},
+    {objective_id:"A",measured_on:"2026-11-10",measured_value:"0",target_value:"10"},
+    {objective_id:"B",measured_on:"2026-11-10",measured_value:0,target_value:10},
+    {objective_id:"B",measured_on:"2026-11-10",measured_value:5,target_value:10},
+  ];
+  const expected = [{key:"2026-11",values:{"OBJ-A":0,"OBJ-B":null}}];
+  assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,measurements,"2026-11-30"),expected);
+  assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,measurements.slice().reverse(),"2026-11-30"),expected);
+
+  const later = measurements.concat({objective_id:"B",measured_on:"2026-11-20",measured_value:7});
+  assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,later,"2026-11-30"),
+    [{key:"2026-11",values:{"OBJ-A":0,"OBJ-B":7}}]);
+  assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,later.slice().reverse(),"2026-11-30"),
+    [{key:"2026-11",values:{"OBJ-A":0,"OBJ-B":7}}]);
+
+  const targetConflict = [
+    {objective_id:"A",measured_on:"2026-11-10",measured_value:0,target_value:10},
+    {objective_id:"A",measured_on:"2026-11-10",measured_value:0,target_value:11},
+  ];
+  assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,targetConflict,"2026-11-30"),
+    [{key:"2026-11",values:{"OBJ-A":null}}]);
+  assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,targetConflict.slice().reverse(),"2026-11-30"),
+    [{key:"2026-11",values:{"OBJ-A":null}}]);
+});
+
 test("une mesure récente non renseignée ne devient ni zéro ni une mesure plus ancienne", () => {
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(new Map([["A", "OBJ-A"]]), [
     {objective_id:"A",measured_on:"2026-11-02",measured_value:30},
@@ -85,6 +113,7 @@ test("la fiche monte un historique en lecture seule filtré par objectif, organi
   const route = readFileSync("src/app/api/organizations/[orgId]/pilotage/objectives/[objectiveId]/measurements/route.ts", "utf8");
   const panel = readFileSync("src/components/pilotage/ObjectiveMeasurementHistory.tsx", "utf8");
   const register = readFileSync("src/components/pilotage/PilotageModulePage.tsx", "utf8");
+  assert.match(register, /measured_value:row\.measured_value, target_value:row\.target_value/);
   assert.doesNotMatch(route, /export (?:async )?function (?:POST|PUT|PATCH|DELETE)|\.(?:insert|update|upsert|delete)\(/);
   assert.ok(route.indexOf("await pilotageReadAuthority(") < route.indexOf("await createClient()"));
   assert.match(route, /allowedModules\.includes\('projects'\)/);

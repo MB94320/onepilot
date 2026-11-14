@@ -19,6 +19,7 @@ const fr = {
   objectiveUnavailable: 'La lecture du registre Objectifs n’a pas pu être confirmée.',
   measurementsUnavailable: 'L’historique des mesures est indisponible. Les valeurs courantes ci-dessous proviennent du registre.',
   periodMeasurementsMissing: (count:number) => `${count} objectif(s) n’ont aucune mesure datée dans l’exercice sélectionné. Le réalisé, l’écart et la progression restent indisponibles.`,
+  ambiguousMeasurements: (count:number) => `${count} objectif(s) ont des mesures ou cibles contradictoires à la même date. Aucun relevé n’est choisi arbitrairement ; rapprochez les sources avant décision.`,
   objectiveRegister: 'Ouvrir le registre Objectifs', objectiveCreate: 'Créer un objectif', objectiveEdit: 'Modifier l’objectif',
   objectiveNotFound: 'Objectif introuvable ou non autorisé dans ce périmètre.',
   objectiveScope: 'Périmètre de la fiche', objective: 'Objectif', actual: 'Réalisé', target: 'Cible', gap: 'Écart (réalisé − cible)',
@@ -33,7 +34,7 @@ const fr = {
   missingObjectives: 'Objectifs échus à compléter', missingObjectivesDetail: 'Renseignez la mesure, la référence initiale ou la cible pour qualifier l’écart.',
   objectiveView: 'Vue des objectifs', allObjectives: 'Tous les objectifs', attentionObjectives: 'À traiter',
   noAttention: 'Aucun objectif à traiter dans ce périmètre', noAttentionDetail: 'Les objectifs visibles ne sont ni bloqués ni échus avec un écart ou une mesure manquante.',
-  source: 'Source de la mesure', targetSource: 'Source de la cible', datedMeasure: 'Mesure datée', noPeriodMeasurement: 'Aucune mesure dans l’exercice', periodMeasurementUnavailable: 'Historique de l’exercice indisponible',
+  source: 'Source de la mesure', targetSource: 'Source de la cible', datedMeasure: 'Mesure datée', noPeriodMeasurement: 'Aucune mesure dans l’exercice', periodMeasurementUnavailable: 'Historique de l’exercice indisponible', ambiguousMeasurement: 'Relevés contradictoires à la même date',
   backToExecutive: 'Retour au tableau de bord exécutif',
   objectiveNavigation: {
     yearScope:'Année d’échéance', invalidScope:'Le périmètre Objectifs est invalide.',
@@ -67,7 +68,7 @@ const fr = {
   objectiveValidation: {dateOrder:'L’échéance doit suivre le début de l’objectif.', measure:'Renseignez une valeur numérique pour chaque mesure.'},
   historyChart: {
     title: 'Trajectoire mensuelle des objectifs',
-    description: 'Dernier relevé mensuel par objectif. Le graphique couvre au maximum huit objectifs du registre.',
+    description: 'Dernier relevé mensuel par objectif. Les relevés contradictoires à la même date ne sont pas tracés. Le graphique couvre au maximum huit objectifs du registre.',
     unavailable: 'Historique non disponible', unavailableDetail: 'La lecture des objectifs ou de leurs mesures est indisponible ou incomplète.',
     empty: 'Aucune mesure exploitable', emptyDetail: 'Les objectifs affichés ne contiennent aucun relevé daté et chiffré.',
     period: 'Mois de mesure', periodKey: 'Période ISO',
@@ -93,6 +94,7 @@ const en: typeof fr = {
   objectiveUnavailable: 'A complete read of the Objectives register could not be confirmed.',
   measurementsUnavailable: 'Measurement history is unavailable. Current values below come from the register.',
   periodMeasurementsMissing: (count:number) => `${count} objective(s) have no dated measurement in the selected year. Actual, variance and progress remain unavailable.`,
+  ambiguousMeasurements: (count:number) => `${count} objective(s) have conflicting measurements or targets on the same date. No reading is selected arbitrarily; reconcile the sources before making a decision.`,
   objectiveRegister: 'Open Objectives register', objectiveCreate: 'Create objective', objectiveEdit: 'Edit objective',
   objectiveNotFound: 'The objective could not be found or is not available to you in this scope.',
   objectiveScope: 'Record scope', objective: 'Objective', actual: 'Actual', target: 'Target', gap: 'Variance (actual − target)',
@@ -107,7 +109,7 @@ const en: typeof fr = {
   missingObjectives: 'Past-due objectives with missing inputs', missingObjectivesDetail: 'Record the measurement, baseline or target to assess the variance.',
   objectiveView: 'Objective view', allObjectives: 'All objectives', attentionObjectives: 'Needs attention',
   noAttention: 'No objectives require attention in this scope', noAttentionDetail: 'The visible objectives have no blockers, past-due variances or missing measurements on past-due objectives.',
-  source: 'Measurement source', targetSource: 'Target source', datedMeasure: 'Dated measurement', noPeriodMeasurement: 'No measurement in selected year', periodMeasurementUnavailable: 'Selected-year history unavailable',
+  source: 'Measurement source', targetSource: 'Target source', datedMeasure: 'Dated measurement', noPeriodMeasurement: 'No measurement in selected year', periodMeasurementUnavailable: 'Selected-year history unavailable', ambiguousMeasurement: 'Conflicting readings on the same date',
   backToExecutive: 'Back to the executive dashboard',
   objectiveNavigation: {
     yearScope:'Due year', invalidScope:'The Objectives scope is invalid.',
@@ -141,7 +143,7 @@ const en: typeof fr = {
   objectiveValidation: {dateOrder:'The due date must be on or after the objective start.', measure:'Enter a numeric value for each measurement.'},
   historyChart: {
     title: 'Monthly objective history',
-    description: 'Latest monthly measurement for each objective. The chart covers up to eight objectives from the register.',
+    description: 'Latest monthly measurement for each objective. Conflicting readings on the same date are not plotted. The chart covers up to eight objectives from the register.',
     unavailable: 'History unavailable', unavailableDetail: 'The objective or measurement data is unavailable or incomplete.',
     empty: 'No usable measurements', emptyDetail: 'The objectives shown have no dated numeric measurements.',
     period: 'Measurement month', periodKey: 'ISO period',

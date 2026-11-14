@@ -22,7 +22,7 @@ export function pilotageObjectiveProgress(row: ObjectiveProgressInput): number |
   return Math.max(0, Math.min(100, 100 * ((current - baseline) / delta)));
 }
 
-type ObjectiveMeasurement = {objective_id?: unknown; measured_on?: unknown; measured_value?: unknown};
+type ObjectiveMeasurement = {objective_id?: unknown; measured_on?: unknown; measured_value?: unknown; target_value?: unknown};
 
 export function pilotageMonthlyObjectiveMeasurements(
   objectiveCodes: ReadonlyMap<string, string>,
@@ -30,7 +30,7 @@ export function pilotageMonthlyObjectiveMeasurements(
   asOf = new Date().toISOString().slice(0, 10),
 ) {
   const asOfDay = dateDay(asOf);
-  const months = new Map<string, Map<string, {day: number; value: number | null}>>();
+  const months = new Map<string, Map<string, {day: number; value: number | null; target: number | null; ambiguous: boolean}>>();
   for (const measurement of measurements) {
     if (typeof measurement.objective_id !== "string" || typeof measurement.measured_on !== "string") continue;
     const code = objectiveCodes.get(measurement.objective_id);
@@ -42,8 +42,12 @@ export function pilotageMonthlyObjectiveMeasurements(
     const key = measurement.measured_on.slice(0, 7);
     const values = months.get(key) ?? new Map();
     const previous = values.get(code);
+    const value = p6MeasuredNumber(measurement.measured_value);
+    const target = p6MeasuredNumber(measurement.target_value);
     if (!previous || day > previous.day) {
-      values.set(code, {day, value: p6MeasuredNumber(measurement.measured_value)});
+      values.set(code, {day, value, target, ambiguous: false});
+    } else if (day === previous.day && !previous.ambiguous && (previous.value !== value || previous.target !== target)) {
+      values.set(code, {day, value: null, target: null, ambiguous: true});
     }
     months.set(key, values);
   }

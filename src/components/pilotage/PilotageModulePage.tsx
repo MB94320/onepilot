@@ -101,7 +101,9 @@ function ObjectiveHistoryChart({ objectives, measurements, complete }: { objecti
   const chartObjectives = objectives.slice(0, 8);
   const series = chartObjectives.map((row, index) => ({ key: row.code, label: row.title, color: colors[index] }));
   const codes = new Map<string,string>(chartObjectives.map(row => [String(row.id), row.code]));
-  const data = pilotageMonthlyObjectiveMeasurements(codes, measurements).map(({key, values}) => ({
+  const measurementRows = measurements.map(row => ({objective_id:row.objective_id, measured_on:row.measured_on,
+    measured_value:row.measured_value, target_value:row.target_value}));
+  const data = pilotageMonthlyObjectiveMeasurements(codes, measurementRows).map(({key, values}) => ({
     ...values, key, month: formatP6Month(key + '-01', {locale}),
   }));
   if (!financeSeriesCoverage(data, series.map(item => item.key)).hasValues) {

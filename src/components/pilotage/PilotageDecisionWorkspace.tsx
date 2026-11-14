@@ -38,7 +38,8 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   const coverage = pilotageDecisionCoverage(summary.projectFinance);
   const decisionState=pilotageDecisionState(summary.portfolio,financeState,summary.currencyGap,coverage);
   const complete = decisionState==='complete';
-  const objectiveCoverageComplete=objectives.state==='complete'&&objectives.measurementState==='complete';
+  const objectiveCoverageComplete=objectives.state==='complete'&&objectives.measurementState==='complete'
+    &&objectives.rows.every(row=>!row.measurementAmbiguous);
   const objectiveAttention=objectives.state==='complete'?objectives.rows.filter(row=>row.attention!==null):[];
   const hasDecisions = summary.blocked.length > 0 || decisions.margin.length > 0 || decisions.overdue.length > 0 || decisions.undated.length > 0 || objectiveAttention.length > 0;
   const projectScope = (id: string) => ({projectId: id, year: scope.year});
