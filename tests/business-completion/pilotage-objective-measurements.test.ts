@@ -49,7 +49,7 @@ test("la trajectoire consolide les doublons identiques mais neutralise les relev
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,measurements,"2026-11-30"),expected);
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,measurements.slice().reverse(),"2026-11-30"),expected);
 
-  const later = measurements.concat({objective_id:"B",measured_on:"2026-11-20",measured_value:7});
+  const later = measurements.concat({objective_id:"B",measured_on:"2026-11-20",measured_value:7,target_value:10});
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,later,"2026-11-30"),
     [{key:"2026-11",values:{"OBJ-A":0,"OBJ-B":7}}]);
   assert.deepEqual(pilotageMonthlyObjectiveMeasurements(objectives,later.slice().reverse(),"2026-11-30"),
