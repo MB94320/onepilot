@@ -207,7 +207,8 @@ const emptyFilters: Filters = {
   currency:"all",valuation:"all",coverage:"all",
 };
 const emptyAssignmentContext={timeAssignmentId:'',timeAssignmentFrom:'',timeAssignmentTo:'',timeAssignmentOrigin:''};
-const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',timeAlert:'',timeAlertEntry:'',timeResourceSummary:'',timeProjectDetail:'',...emptyAssignmentContext,...resource360TimeDefaults};
+const emptyTimeDetails={timeAlert:'',timeAlertEntry:'',timeResourceSummary:'',timeProjectDetail:''};
+const timeWorkspaceDefaults={...emptyFilters,tab:'entries',view:'cards',...emptyTimeDetails,...emptyAssignmentContext,...resource360TimeDefaults};
 const chartColors = {
   indigo: "#818cf8",
   emerald: "#6ee7b7",
@@ -2810,8 +2811,13 @@ export default function HrTimeActivitiesPage({
   const queryClient = useQueryClient();
   const [workspace,setWorkspace]=useWorkspaceQuery(timeWorkspaceDefaults);
   const filters:Filters=workspace;
-  const setFilters=(next:Filters)=>setWorkspace({...next,...(next.resource!==filters.resource||next.project!==filters.project||next.period!==filters.period?emptyAssignmentContext:{}),
-    ...(next.resource!==filters.resource||next.period!==filters.period?resource360TimeDefaults:{})});
+  const setFilters=(next:Filters)=>{
+    const resourcePeriodChanged=next.resource!==filters.resource||next.period!==filters.period;
+    const assignmentScopeChanged=resourcePeriodChanged||next.project!==filters.project;
+    if(assignmentScopeChanged){setDrawer(null);setDetailOpen(false);}
+    setWorkspace({...next,...(assignmentScopeChanged?{...emptyAssignmentContext,...emptyTimeDetails}:{}),
+      ...(resourcePeriodChanged?resource360TimeDefaults:{})});
+  };
   const activeTab=(['entries','validations','graphs','alerts','summaries'].includes(workspace.tab)?workspace.tab:'entries') as TabKey;
   const setActiveTab=(tab:TabKey)=>setWorkspace({tab,timeAlert:'',timeAlertEntry:'',timeProjectDetail:''});
   const selectedAlert=activeTab==='alerts'?timeAlertKind(workspace.timeAlert):null;
@@ -2824,6 +2830,11 @@ export default function HrTimeActivitiesPage({
     mode: DrawerMode;
   } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  function clearTimePeriod(context:typeof emptyAssignmentContext|typeof resource360TimeDefaults){
+    setDrawer(null);
+    setDetailOpen(false);
+    setWorkspace({...context,...emptyTimeDetails});
+  }
   const query = useQuery({
     queryKey: ["hr-time-activities", orgId],
     queryFn: () => loadTimeData(orgId),
@@ -2880,7 +2891,8 @@ export default function HrTimeActivitiesPage({
   const viewCapabilities = readOnly ? {...capabilities,canWrite:false,canValidate:false,canApprove:false} : capabilities;
   const reporting={...data.moneyContext,source_currency_filter:filters.currency==='all'?null:filters.currency};
   const assignmentRequested=Object.keys(emptyAssignmentContext).some(key=>search.has(key));
-  const assignmentContext=assignmentRequested&&capabilities.canRead&&data.assignmentsAvailable&&!tenantLoading&&!tenantError&&active?.id===data.organization.id&&
+  const assignmentContextChecking=assignmentRequested&&(tenantLoading||query.isFetching||query.isPlaceholderData);
+  const assignmentContext=!assignmentContextChecking&&assignmentRequested&&capabilities.canRead&&data.assignmentsAvailable&&!tenantLoading&&!tenantError&&active?.id===data.organization.id&&
     (orgId===active.id||orgId===active.slug)&&allowedModules.includes('resources')?staffingTimeContext(orgId,workspace,data.assignments,search):null;
   const resourceContextRequested=Object.keys(resource360TimeDefaults).some(key=>search.has(key));
   const resourceContextChecking=resourceContextRequested&&(tenantLoading||query.isFetching||query.isPlaceholderData);
@@ -3041,16 +3053,16 @@ export default function HrTimeActivitiesPage({
       selector:<><BusinessWorkflowNav/><P6WorkflowSelector label="Espace Temps" items={tabs} value={activeTab} onChange={setActiveTab}/></>,
     }}>
       {assignmentRequested&&<div className="flex flex-wrap items-center gap-2 text-sm" role="status">
-        <span>{assignmentContext?(english?'Assignment period':'Période de l’affectation')+` · ${formatP6Date(assignmentContext.from,{locale:english?'en':'fr'})} – ${formatP6Date(assignmentContext.to,{locale:english?'en':'fr'})}`:(english?'The assignment context could not be verified.':'Le contexte de l’affectation n’a pas pu être vérifié.')}</span>
-        <P6Button onClick={()=>setWorkspace(emptyAssignmentContext)}>{english?'Clear assignment period':'Retirer la période d’affectation'}</P6Button>
+        <span>{assignmentContextChecking?(english?'Checking the assignment period…':'Vérification de la période d’affectation…'):assignmentContext?(english?'Assignment period':'Période de l’affectation')+` · ${formatP6Date(assignmentContext.from,{locale:english?'en':'fr'})} – ${formatP6Date(assignmentContext.to,{locale:english?'en':'fr'})}`:(english?'The assignment context could not be verified.':'Le contexte de l’affectation n’a pas pu être vérifié.')}</span>
+        <P6Button onClick={()=>clearTimePeriod(emptyAssignmentContext)}>{english?'Clear assignment period':'Retirer la période d’affectation'}</P6Button>
       </div>}
       {resourceContextRequested&&(resourceContextChecking
        ? <p role="status" className="text-sm">{resourceContextCopy.checking}</p>
        : resourceContext
-       ? <P6CoverageNotice title={resourceContextCopy.period} action={<P6Button onClick={()=>setWorkspace(resource360TimeDefaults)}>{resourceContextCopy.clear}</P6Button>}>
+       ? <P6CoverageNotice title={resourceContextCopy.period} action={<P6Button onClick={()=>clearTimePeriod(resource360TimeDefaults)}>{resourceContextCopy.clear}</P6Button>}>
           {formatP6Date(resourceContext.from,{locale:english?'en':'fr'})} → {formatP6Date(resourceContext.to,{locale:english?'en':'fr'})}
          </P6CoverageNotice>
-       : <P6CoverageNotice title={resourceContextCopy.unavailable} tone="warning" action={<P6Button onClick={()=>setWorkspace(resource360TimeDefaults)}>{resourceContextCopy.clear}</P6Button>}>{resourceContextCopy.unavailableDetail}</P6CoverageNotice>)}
+       : <P6CoverageNotice title={resourceContextCopy.unavailable} tone="warning" action={<P6Button onClick={()=>clearTimePeriod(resource360TimeDefaults)}>{resourceContextCopy.clear}</P6Button>}>{resourceContextCopy.unavailableDetail}</P6CoverageNotice>)}
       {bulkStatusMutation.isError&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{bulkStatusMutation.error instanceof Error?bulkStatusMutation.error.message:'Décision non confirmée. Relisez les pointages avant de réessayer.'}</p>}
       {readOnly && <p role="status" className="rounded-lg border border-amber-300 p-3 text-sm text-amber-800 dark:border-amber-900 dark:text-amber-200">Certaines actions et mesures exigent des sources supplémentaires. <details className="mt-1"><summary>Détail des sources</summary>{data.compatibilityNotices.join(" ")}</details></p>}
       {detailOpen&&<P6Drawer title="Temps · données détaillées" subtitle="Saisies canoniques du périmètre filtré. Le statut distingue saisi et réel approuvé." onClose={()=>setDetailOpen(false)} size="xl" expandable><ResourceDataTable<TimeEntry> label="Toutes les rubriques Temps" rows={entries} columns={detailColumns.map(column=>({...column,value:row=>{const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:"rh_temps_activites_detail",sheetName:"Temps et activités",columns:detailColumns}} contextKey="rh-time-all-data"/></P6Drawer>}
@@ -3063,7 +3075,7 @@ export default function HrTimeActivitiesPage({
       <p className="text-xs text-slate-600 dark:text-slate-300">{summaries.length} projet(s) ou activité(s) · {timePeople??'Non renseigné'} ressource(s) ayant pointé.</p>
       {activeTab === "entries" && <ProjectsTable summaries={summaries} onView={summary=>setWorkspace({timeProjectDetail:summary.id})} onEdit={viewCapabilities.canWrite?summary=>{closeTimeProject();setDrawer({summary,mode:'edit'});}:undefined} onArchive={viewCapabilities.canWrite&&filters.status!=='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'archived'}):undefined} onRestore={viewCapabilities.canWrite&&filters.status==='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'restore'}):undefined}/>}
       {!drawer&&selectedTimeProject&&<ProjectDrawer key={selectedTimeProject.id} summary={selectedTimeProject} data={data} availabilityScope={availabilityScope} mode="view" projectHref={timeProjectHref} onClose={closeTimeProject} onSaved={refresh}/>}
-      {!drawer&&projectDetailRequested&&!selectedTimeProject&&<P6EmptyState title={english?'Time entry group unavailable':'Groupe de pointages indisponible'} description={english?'This group could not be found in the current time register scope.':'Ce groupe est introuvable dans le périmètre actuel des pointages.'} action={<P6Button onClick={closeTimeProject}>{english?'Back to the time register':'Revenir au registre des pointages'}</P6Button>}/>}
+      {!drawer&&projectDetailRequested&&!selectedTimeProject&&!assignmentContextChecking&&!resourceContextChecking&&<P6EmptyState title={english?'Time entry group unavailable':'Groupe de pointages indisponible'} description={english?'This group could not be found in the current time register scope.':'Ce groupe est introuvable dans le périmètre actuel des pointages.'} action={<P6Button onClick={closeTimeProject}>{english?'Back to the time register':'Revenir au registre des pointages'}</P6Button>}/>}
       {activeTab === "validations" && (
         <ValidationsPanel
           summaries={summaries}

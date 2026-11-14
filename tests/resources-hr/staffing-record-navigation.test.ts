@@ -160,7 +160,7 @@ test('capacity still reads legacy assignment projections but never fabricates a 
 
 test('assignment time link preserves its resource, canonical project and dated perimeter through the return',()=>{
  const employee='7105d9c8-e226-49ec-93c4-2e75625d7512';
- const assignment={id,project_id:projectId,employee_id:employee,start_date:'2026-11-03',end_date:'2026-12-01'};
+ const assignment={id,project_id:projectId,employee_id:employee,start_date:'2026-11-03',end_date:'2026-12-01',assignment_status:'active'};
  const url=new URL(staffingAssignmentTimeHref('nexa',assignment)!,'http://localhost');
  assert.equal(url.pathname,'/nexa/rh/temps-activites');
  const filters={resource:employee,project:`project:${projectId}`,timeAssignmentId:id,timeAssignmentFrom:assignment.start_date,timeAssignmentTo:assignment.end_date};

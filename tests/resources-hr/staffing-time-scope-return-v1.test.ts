@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 import {staffingAssignmentTimeHref,staffingTimeContext} from '../../src/lib/hr/staffingRecordNavigation.ts';
 
 const org='nexa-conseil';
 const assignment={id:'11111111-1111-4111-8111-111111111111',project_id:'22222222-2222-4222-8222-222222222222',
  employee_id:'33333333-3333-4333-8333-333333333333',staffing_need_id:'44444444-4444-4444-8444-444444444444',
- start_date:'2026-11-03',end_date:'2026-11-27'};
+ start_date:'2026-11-03',end_date:'2026-11-27',assignment_status:'active'};
 const base='http://localhost:3000';
 const timeUrl=(scope?:URLSearchParams)=>new URL(staffingAssignmentTimeHref(org,assignment,scope)!,base);
 const timeFilters=(url:URL)=>Object.fromEntries(url.searchParams) as Parameters<typeof staffingTimeContext>[1];
@@ -50,6 +51,41 @@ test('unverified need, unrelated filters and invalid ranges are discarded while 
  const oldParams=new URL(oldContext.returnHref,base).searchParams;
  assert.equal(oldParams.get('charge_resource'),assignment.employee_id);
  assert.equal(oldParams.get('charge_from'),assignment.start_date);
+});
+
+test('a saved Time link cannot reopen an assignment removed from the eligible scope',()=>{
+ const time=timeUrl();
+ const filters=timeFilters(time);
+ for(const assignment_status of ['planned','confirmed','active']){
+  assert.ok(staffingTimeContext(org,filters,[{...assignment,assignment_status}],time.searchParams));
+ }
+ for(const assignment_status of ['proposed','cancelled','completed','archived',undefined]){
+  assert.equal(staffingTimeContext(org,filters,[{...assignment,assignment_status}],time.searchParams),null);
+ }
+ assert.equal(staffingTimeContext(org,filters,[assignment,{...assignment,assignment_status:'cancelled'}],time.searchParams),null);
+ const source=readFileSync('src/components/hr/HrTimeActivitiesPage.tsx','utf8');
+ assert.match(source,/assignmentContextChecking=assignmentRequested&&\(tenantLoading\|\|query\.isFetching\|\|query\.isPlaceholderData\)/);
+ assert.match(source,/assignmentContext=!assignmentContextChecking&&assignmentRequested/);
+ assert.match(source,/Checking the assignment period/);
+});
+
+test('clearing the staffing period closes the previous drawer and keeps register filters',()=>{
+ const current=timeUrl().searchParams;
+ current.set('timeProjectDetail','summary-project:atlas');
+ current.set('timeResourceSummary',assignment.employee_id);
+ current.set('q','Design');
+ const assignmentSelection={timeAssignmentId:'',timeAssignmentFrom:'',timeAssignmentTo:'',timeAssignmentOrigin:''};
+ const detailSelection={timeAlert:'',timeAlertEntry:'',timeResourceSummary:'',timeProjectDetail:''};
+ const restored=new URLSearchParams(mergeWorkspaceQuery(current,{...assignmentSelection,...detailSelection},{...assignmentSelection,...detailSelection}));
+ for(const key of [...Object.keys(assignmentSelection),...Object.keys(detailSelection)])assert.equal(restored.has(key),false);
+ assert.equal(restored.get('resource'),assignment.employee_id);
+ assert.equal(restored.get('project'),`project:${assignment.project_id}`);
+ assert.equal(restored.get('q'),'Design');
+ const source=readFileSync('src/components/hr/HrTimeActivitiesPage.tsx','utf8');
+ assert.match(source,/const emptyTimeDetails=\{timeAlert:'',timeAlertEntry:'',timeResourceSummary:'',timeProjectDetail:''\}/);
+ assert.match(source,/function clearTimePeriod[^\{]+\{\s*setDrawer\(null\);\s*setDetailOpen\(false\);\s*setWorkspace\(\{\.\.\.context,\.\.\.emptyTimeDetails\}\)/);
+ assert.match(source,/onClick=\{\(\)=>clearTimePeriod\(emptyAssignmentContext\)\}/);
+ assert.match(source,/assignmentScopeChanged\?\{\.\.\.emptyAssignmentContext,\.\.\.emptyTimeDetails\}/);
 });
 
 test('the active Time and Staffing consumers carry the verified read scope',()=>{

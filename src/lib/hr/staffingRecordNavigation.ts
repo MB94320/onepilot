@@ -11,7 +11,7 @@ export function staffingRecordUnavailable(reference:string,readSucceeded:boolean
 
 type StaffingNeedReference={id:string;project_id:string};
 type StaffingAssignmentReference=StaffingNeedReference&{employee_id:string;start_date:string;end_date:string;staffing_need_id?:string|null};
-type TimeAssignmentReference={id?:string|null;project_id:string;employee_id:string;start_date?:string|null;end_date?:string|null;staffing_need_id?:string|null};
+type TimeAssignmentReference={id?:string|null;project_id:string;employee_id:string;start_date?:string|null;end_date?:string|null;staffing_need_id?:string|null;assignment_status?:string|null};
 export const staffingTimeEligibleStatuses=['planned','confirmed','active'] as const;
 
 type StaffingTimeSearch=Pick<URLSearchParams,'getAll'>;
@@ -63,7 +63,7 @@ export function staffingTimeContext(orgId:string,filters:{resource:string;projec
  if(!id||!employeeId||!projectId)return null;
  const matches=assignments.filter(row=>row.id===id&&row.employee_id===employeeId&&row.project_id===projectId&&row.start_date===filters.timeAssignmentFrom&&row.end_date===filters.timeAssignmentTo);
  const assignment=matches.length===1?matches[0]:null;
- if(!assignment?.start_date||!assignment.end_date)return null;
+ if(!assignment?.start_date||!assignment.end_date||!staffingTimeEligibleStatuses.some(status=>status===assignment.assignment_status))return null;
  const {start_date:from,end_date:to}=assignment;
  if(resourceAnalysisPeriod({mode:'custom',today:from,offset:0,scale:'week',from,to}).error)return null;
  const origins=search?.getAll(staffingTimeOriginKey)??[];
