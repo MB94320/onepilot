@@ -1,45 +1,125 @@
 'use client';
 import {P6DateInput} from '@/components/p6/P6DateInput';
-import {useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {createClient} from '@/lib/supabase/client';
-import {P6PropertyGrid,P6SemanticBadge} from '@/components/p6/P6Primitives';
+import {P6Button,P6PropertyGrid,P6SemanticBadge} from '@/components/p6/P6Primitives';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
+import {useAuth} from '@/lib/AuthContext';
+import {formatP6DateTime} from '@/lib/p6-ui/formatters';
 import {ResourceFormShell} from './ResourceFormShell';
 import {resourceSkillValidation,resourceSkillLevel} from '@/lib/hr/resourceSkills';
 import {goldenInputClassName,goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
 import {useResourceCapabilities} from './ResourceCapabilities';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
-import {resourceSkillDecision,type SkillDecision} from '@/lib/hr/resourceSkillDecision';
-type Row={id:string;employee_id:string;updated_at:string;current_level:unknown;initial_level?:unknown;target_level?:unknown;archived_at?:unknown;validation_status?:unknown;evidence?:unknown;skill_name?:unknown;self_assessed_level?:number|null;valid_until?:string|null};
+import {resourceSkillDecision,resourceSkillDecisionAcknowledged,resourceSkillDecisionReadback,type SkillDecision,type SkillDecisionReadback} from '@/lib/hr/resourceSkillDecision';
+type Row=Parameters<typeof resourceSkillDecision>[0]&{initial_level?:unknown;target_level?:unknown;evidence?:unknown;skill_name?:unknown;self_assessed_level?:number|null;validated_at?:string|null;validated_by_employee_id?:string|null};
+type DecisionAttempt={command:ReturnType<typeof resourceSkillDecision>;scope:string;acknowledged:boolean};
+const confirmedRejections:Record<string,readonly [string,string]>={
+ RH_SKILL_CONCURRENT_UPDATE:['L’évaluation a changé. Fermez cette fiche et rechargez-la.','This assessment has changed. Close and reopen it before editing.'],
+ RH_SKILL_INDEPENDENT_EVIDENCED_VALIDATION_REQUIRED:['La validation exige un évaluateur indépendant et une preuve.','Validation requires an independent assessor and evidence.'],
+ RH_SKILL_VALIDATION_AUTHORITY_REQUIRED:['Votre rôle ne permet pas cette validation.','Your role does not permit this validation.'],
+ RH_SKILL_VALIDITY_PERIOD_INVALID:['La validité doit se terminer après la date d’évaluation ou le même jour.','The validity period must end on or after the assessment date.'],
+ RH_SKILL_WRITE_DENIED:['L’écriture n’est pas autorisée dans ce périmètre Ressources.','Write access is unavailable in this Resources scope.'],
+ RH_SKILL_SAVE_NOT_ALLOWED:['L’évaluation n’est pas modifiable dans ce périmètre.','This assessment cannot be edited in the current scope.'],
+};
+const validationLabelsEn:Record<string,string>={
+ 'Archivée':'Archived','Validité non calculable':'Validity unknown','Expirée à la date examinée':'Expired on the assessment date',
+ 'Validée avec preuve':'Validated with evidence','Expirée':'Expired','Refusée':'Rejected','Déclarée':'Declared','Validation non prouvée':'Validation unverified',
+};
+
 export function ResourceSkillDecision({organizationId,row,onClose,onSaved}:{organizationId:string;row:Row;onClose:()=>void;onSaved:()=>Promise<unknown>}){
- const cap=useResourceCapabilities(),[decision,setDecision]=useState<SkillDecision|''>(''),[evidence,setEvidence]=useState(String(row.evidence??'')),[comment,setComment]=useState(''),[error,setError]=useState(''),[saving,setSaving]=useState(false);
+ const cap=useResourceCapabilities(),tenant=useP6Tenant(),actorId=useAuth().rawUser?.id;
+ const [openedFor]=useState(()=>({organizationId,actorId,id:row.id,employeeId:row.employee_id}));
+ const english=useP6SelectorLanguage()==='EN';
+ const text=(fr:string,en:string)=>english?en:fr;
+ const scope=cap.canRead&&actorId&&openedFor.actorId===actorId&&openedFor.organizationId===organizationId&&openedFor.id===row.id&&openedFor.employeeId===row.employee_id&&
+  !tenant.loading&&!tenant.switching&&!tenant.error&&tenant.active?.id===organizationId&&tenant.allowedModules.includes('resources')?JSON.stringify([organizationId,actorId,row.employee_id,row.id]):null;
+ const activeScope=useRef<string|null>(null),pending=useRef(false);
+ useEffect(()=>{activeScope.current=scope;return ()=>{activeScope.current=null;};},[scope]);
+ const [decision,setDecision]=useState<SkillDecision|''>(''),[evidence,setEvidence]=useState(String(row.evidence??'')),[comment,setComment]=useState('');
  const [level,setLevel]=useState(resourceSkillLevel(row.current_level)?.toString()??''),[validUntil,setValidUntil]=useState(row.valid_until??'');
- const pending=useRef(false),[committed,setCommitted]=useState(false),[uncertain,setUncertain]=useState(false);
- const permitted=cap.canWrite&&(decision==='manager_validated'?cap.canValidate===true:decision==='hr_validated'?cap.canApprove===true:false);
- async function save(){
-  if(!permitted||pending.current||committed||uncertain)return;
-  pending.current=true;
-  setError('');setSaving(true);
-  let submitted=false;
+ const [error,setError]=useState(''),[saving,setSaving]=useState(false),[attempt,setAttempt]=useState<DecisionAttempt|null>(null);
+ const [confirmedAt,setConfirmedAt]=useState<string|null>(null);
+ const permitted=Boolean(scope&&cap.canWrite&&(decision==='manager_validated'?cap.canValidate===true:decision==='hr_validated'?cap.canApprove===true:false));
+ const missing=text('Non renseigné','Not provided');
+ const currentStatus=resourceSkillValidation(row);
+ const readError=text('La décision n’a pas pu être confirmée. Relisez l’évaluation avant toute nouvelle validation.','The decision could not be confirmed. Read the assessment again before submitting another validation.');
+ const inputsInvalid=text('Vérifiez le niveau, la date de validité, la preuve et la justification.','Check the level, validity date, evidence and reason.');
+
+ async function verify(current:DecisionAttempt){
+  if(activeScope.current!==current.scope)return;
+  const {data,error}=await createClient().from('hr_employee_skills')
+   .select('id,organization_id,employee_id,canonical_skill_id,updated_at,archived_at,status,current_level,validation_status,validated_by_employee_id,validated_at,valid_until,evidence,comments')
+   .eq('organization_id',organizationId).eq('employee_id',row.employee_id).eq('id',current.command.id).is('archived_at',null).maybeSingle()
+   .overrideTypes<SkillDecisionReadback|null,{merge:false}>();
+  if(activeScope.current!==current.scope)return;
+  if(error||!data||!resourceSkillDecisionReadback(organizationId,row,current.command,data)){setError(readError);return;}
+  setConfirmedAt(typeof data.validated_at==='string'?data.validated_at:null);
+  setError('');
   try{
-   const command=resourceSkillDecision(row,decision as SkillDecision,evidence,comment,level===''?null:Number(level),validUntil||null);
-   submitted=true;
-   const result=await createClient().rpc('p6one_hr_save_skills' as never,{p_organization_id:organizationId,p_employee_id:row.employee_id,p_entries:[command]} as never);
-   if(result.error&&!/^[A-Z0-9]{5}$/.test(result.error.code)){setUncertain(true);setError('Réponse de sauvegarde incertaine. Fermez puis relisez l’évaluation serveur avant toute nouvelle décision.');return;}
-   if(result.error){setError(result.error.message==='RH_SKILL_CONCURRENT_UPDATE'?'L’évaluation a changé. Fermez cette fiche et rechargez-la.':result.error.message==='RH_SKILL_INDEPENDENT_EVIDENCED_VALIDATION_REQUIRED'?'La validation exige un évaluateur indépendant relié à une ressource de cette organisation, ainsi qu’une preuve.':'La validation a été refusée. Aucun succès n’est enregistré ; vérifiez votre autorité et la preuve.');return;}
-   setCommitted(true);
-   try{await onSaved();onClose();}catch{setError('Validation enregistrée. La relecture n’a pas abouti ; fermez puis rechargez l’évaluation, sans soumettre une seconde décision.');}
-  }catch{setUncertain(submitted);setError(submitted?'Réponse de sauvegarde incertaine. Fermez puis relisez l’évaluation serveur avant toute nouvelle décision.':'Vérifiez le niveau explicite, la date, la preuve et la justification. Aucune décision n’a été envoyée.');}
+   const refreshed=await onSaved();
+   if(refreshed&&typeof refreshed==='object'&&'error' in refreshed&&refreshed.error)throw Error('SKILL_REGISTER_REFRESH_FAILED');
+   if(activeScope.current===current.scope&&current.acknowledged)onClose();
+  }catch{
+   if(activeScope.current===current.scope)setError(text('La décision est visible sur l’évaluation canonique. L’actualisation du registre n’a pas abouti.','The decision is visible on the canonical assessment. The register could not be refreshed.'));
+  }
+ }
+ async function verifyOnly(){
+  if(!attempt||activeScope.current!==attempt.scope||pending.current)return;
+  pending.current=true;setSaving(true);setConfirmedAt(null);
+  try{await verify(attempt);}catch{setError(readError);}
   finally{pending.current=false;setSaving(false);}
  }
- return <ResourceFormShell title="Valider une compétence" description={String(row.skill_name??'Évaluation canonique')} onClose={onClose} onSubmit={event=>{event.preventDefault();return save();}} dirty={!committed&&(!!decision||evidence!==String(row.evidence??'')||!!comment||level!==(resourceSkillLevel(row.current_level)?.toString()??'')||validUntil!==(row.valid_until??''))} busy={saving} valid={permitted&&!committed&&!uncertain&&!!evidence.trim()&&!!comment.trim()&&level!==''} submitLabel="Enregistrer la validation" disabledReason={committed?'Décision déjà enregistrée.':uncertain?'Relisez le serveur avant une nouvelle décision.':!decision?'Choisissez une validation indépendante.':!permitted?'Une autorité indépendante est requise.':'Renseignez un niveau, la preuve et la justification.'}>
- <fieldset disabled={committed||uncertain} className="min-w-0 space-y-4"><P6PropertyGrid items={[{label:'Niveau initial',value:row.initial_level==null?'Non renseigné':String(row.initial_level)},{label:'Niveau actuel',value:row.current_level==null?'Non renseigné':String(row.current_level)},{label:'Niveau cible',value:row.target_level==null?'Non renseigné':String(row.target_level)},{label:'État actuel',value:<P6SemanticBadge label={resourceSkillValidation(row).label} tone={resourceSkillValidation(row).tone}/>}]}/>
- <p className="text-xs text-slate-600 dark:text-slate-300">Le serveur vérifie l’autorité et interdit l’auto-validation. Choisissez explicitement le niveau à valider ; la déclaration {row.self_assessed_level==null?'non renseignée':'N'+row.self_assessed_level} reste distincte. L’évaluateur, la date et l’audit sont enregistrés côté serveur.</p>
- <label className="block text-sm">Niveau validé<select className={goldenDatasetSelectClassName+' mt-1 w-full'} value={level} onChange={event=>setLevel(event.target.value)} disabled={saving}><option value="" disabled>Choisir un niveau</option>{[0,1,2,3,4].map(n=><option key={n} value={n}>N{n}</option>)}</select></label>
- <label className="block text-sm">Valide jusqu’au <span className="text-xs text-slate-500">(facultatif, aucune durée implicite)</span><P6DateInput aria-label="Fin de validité de la compétence"  className={goldenInputClassName+' mt-1 w-full'} value={validUntil} onValueChange={value=>setValidUntil(value)} disabled={saving}/></label>
- <label className="block text-sm">Validation<select className={goldenDatasetSelectClassName+' mt-1 w-full'} value={decision} onChange={event=>setDecision(event.target.value as SkillDecision|'')} disabled={saving}><option value="">Choisir une validation</option>{cap.canValidate&&<option value="manager_validated">Validation manager indépendante</option>}{cap.canApprove&&<option value="hr_validated">Validation RH indépendante</option>}</select></label>
- <label className="block text-sm">Preuve<textarea className={goldenInputClassName+' mt-1 min-h-24 w-full'} value={evidence} onChange={event=>setEvidence(event.target.value)} disabled={saving}/></label>
- <label className="block text-sm">Justification de la décision<textarea className={goldenInputClassName+' mt-1 min-h-20 w-full'} value={comment} onChange={event=>setComment(event.target.value)} disabled={saving}/></label>
+ async function save(){
+  if(!permitted||!scope||activeScope.current!==scope||!decision||pending.current||attempt)return;
+  let command:ReturnType<typeof resourceSkillDecision>;
+  try{command=resourceSkillDecision(row,decision,evidence,comment,level===''?null:Number(level),validUntil||null);}
+  catch{setError(inputsInvalid);return;}
+  pending.current=true;setSaving(true);setError('');
+  try{
+   let acknowledged=false;
+   try{
+    const result=await createClient().rpc('p6one_hr_save_skills' as never,{p_organization_id:organizationId,p_employee_id:row.employee_id,p_entries:[command]} as never);
+    const rejection=result.error&&Object.hasOwn(confirmedRejections,result.error.message)?confirmedRejections[result.error.message]:null;
+    if(rejection){if(activeScope.current===scope)setError(text(...rejection));return;}
+    acknowledged=!result.error&&resourceSkillDecisionAcknowledged(command,result.data);
+   }catch{/* The request may have committed before the response was lost. */}
+   if(activeScope.current!==scope)return;
+   const next={command,scope,acknowledged};
+   setAttempt(next);
+   await verify(next).catch(()=>setError(readError));
+  }finally{pending.current=false;setSaving(false);}
+ }
+
+ if(!scope||attempt&&attempt.scope!==scope)return null;
+ const locked=Boolean(attempt);
+ const valid=permitted&&!locked&&!!evidence.trim()&&!!comment.trim()&&level!=='';
+ const validityLabel=text('Fin de validité de la compétence','Skill validity end date');
+ return <ResourceFormShell title={text('Valider une compétence','Validate a skill')} description={String(row.skill_name??text('Évaluation canonique','Canonical assessment'))}
+  onClose={()=>{if(!pending.current)onClose();}} onSubmit={event=>{event.preventDefault();return save();}}
+  dirty={!locked&&(!!decision||evidence!==String(row.evidence??'')||!!comment||level!==(resourceSkillLevel(row.current_level)?.toString()??'')||validUntil!==(row.valid_until??''))}
+  busy={saving} valid={valid} submitLabel={text('Enregistrer la validation','Save validation')}
+  disabledReason={locked?text('Vérifiez la décision enregistrée avant toute nouvelle saisie.','Verify the recorded decision before entering another validation.'):!decision?text('Choisissez une validation indépendante.','Choose an independent validation.'):!permitted?text('Une autorité indépendante est requise.','Independent authority is required.'):inputsInvalid}
+  secondaryActions={()=>attempt&&<P6Button type="button" disabled={saving} loading={saving} onClick={()=>void verifyOnly()}>{text('Relire l’évaluation','Read the assessment again')}</P6Button>}>
+ <fieldset disabled={locked} className="min-w-0 space-y-4"><P6PropertyGrid items={[
+  {label:text('Niveau initial','Initial level'),value:row.initial_level==null?missing:String(row.initial_level)},
+  {label:text('Niveau actuel','Current level'),value:row.current_level==null?missing:String(row.current_level)},
+  {label:text('Niveau cible','Target level'),value:row.target_level==null?missing:String(row.target_level)},
+  {label:text('État actuel','Current status'),value:<P6SemanticBadge label={english?validationLabelsEn[currentStatus.label]??missing:currentStatus.label} tone={currentStatus.tone}/>},
+ ]}/>
+ <p className="text-xs text-slate-600 dark:text-slate-300">
+  {text('Choisissez le niveau à valider. La déclaration reste distincte et le serveur enregistre l’évaluateur indépendant, la date et l’audit.','Choose the level to validate. The self-assessment remains separate, and the server records the independent assessor, date and audit.')}
+  {' '}{text('Déclaration','Self-assessment')} · {row.self_assessed_level==null?missing:'N'+row.self_assessed_level}
+ </p>
+ <label className="block text-sm">{text('Niveau validé','Validated level')}<select className={goldenDatasetSelectClassName+' mt-1 w-full'} value={level} onChange={event=>setLevel(event.target.value)}><option value="" disabled>{text('Choisir un niveau','Choose a level')}</option>{[0,1,2,3,4].map(n=><option key={n} value={n}>N{n}</option>)}</select></label>
+ <label className="block text-sm">{text('Valide jusqu’au','Valid until')} <span className="text-xs text-slate-500">{text('(facultatif)','(optional)')}</span><P6DateInput aria-label={validityLabel} className={goldenInputClassName+' mt-1 w-full'} value={validUntil} onValueChange={value=>setValidUntil(value)}/></label>
+ <label className="block text-sm">{text('Validation','Validation')}<select className={goldenDatasetSelectClassName+' mt-1 w-full'} value={decision} onChange={event=>setDecision(event.target.value as SkillDecision|'')}><option value="">{text('Choisir une validation','Choose a validation')}</option>{cap.canValidate&&<option value="manager_validated">{text('Validation manager indépendante','Independent manager validation')}</option>}{cap.canApprove&&<option value="hr_validated">{text('Validation RH indépendante','Independent HR validation')}</option>}</select></label>
+ <label className="block text-sm">{text('Preuve','Evidence')}<textarea className={goldenInputClassName+' mt-1 min-h-24 w-full'} value={evidence} onChange={event=>setEvidence(event.target.value)}/></label>
+ <label className="block text-sm">{text('Justification de la décision','Reason for the decision')}<textarea className={goldenInputClassName+' mt-1 min-h-20 w-full'} value={comment} onChange={event=>setComment(event.target.value)}/></label>
+ </fieldset>
  {error&&<p role="alert" className="rounded border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
- <details className="text-xs"><summary className="cursor-pointer font-medium">Historique serveur de l’évaluation</summary><ResourceAuditPanel organizationId={organizationId} employeeId={row.employee_id} entityId={row.id}/></details>
- </fieldset></ResourceFormShell>;
+ {confirmedAt&&<p role="status" className="text-sm">{text('Décision retrouvée dans l’évaluation canonique','Decision found on the canonical assessment')} · {formatP6DateTime(confirmedAt,{locale:english?'en':'fr'})}</p>}
+ <details className="text-xs"><summary className="cursor-pointer font-medium">{text('Historique serveur de l’évaluation','Assessment history')}</summary><ResourceAuditPanel organizationId={organizationId} employeeId={row.employee_id} entityId={row.id}/></details>
+ </ResourceFormShell>;
 }
