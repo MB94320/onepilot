@@ -80,3 +80,86 @@ test('the active Time register confirms the exact scoped batch and only rereads 
  assert.match(source,/visibleArchive.state==='unconfirmed'&&<P6Button disabled=\{query.isFetching\} onClick=\{\(\)=>void verifyArchiveOnly\(\)\}/);
  assert.doesNotMatch(source,/\.update\(\{status:'archived'/);
 });
+
+test('the table renders archive availability from state and the event lock blocks overlapping operations before React renders',async()=>{
+ const source=readFileSync('src/components/hr/HrTimeActivitiesPage.tsx','utf8');
+ assert.match(source,/const canStartArchive=canArchiveTime&&!visibleArchive&&archive\?\.state!=='pending'/);
+ assert.match(source,/onArchive=\{canStartArchive\?openArchive:undefined\}/);
+ const actions=source.slice(source.indexOf('  function openArchive('),source.indexOf('  const projectDetailRequested='));
+ assert.ok(actions.includes('verifyArchiveOnly'));
+ const {outputText}=ts.transpileModule(actions,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+ const summary={organization_id:tenant,detailRows:[first,second]};
+ type Draft={summary:typeof summary;scope:string;state:string;stamp?:string};
+ const archivePending={current:false};
+ let draft:Draft|null=null;
+ let receipt:{organizationId:string;count:number}|null=null;
+ let dismissed=false;
+ let commands=0,reads=0,mayRead=false;
+ let resolveCommand:(value:'unconfirmed')=>void=()=>assert.fail('No archive started');
+ let resolveRead:()=>void=()=>assert.fail('No read started');
+ const dependencies={
+  data:{organization:{id:tenant}},
+  archivePending,
+  archiveScope:'period=all',
+  canConfirmArchive:true,
+  archiveTimeEntries:async (organizationId:string,rows:typeof summary.detailRows,attemptStamp:string)=>{
+   assert.equal(organizationId,tenant);
+   assert.deepEqual(rows,summary.detailRows);
+   assert.ok(Number.isFinite(Date.parse(attemptStamp)));
+   commands++;
+   return new Promise<'unconfirmed'>(resolve=>{resolveCommand=resolve;});
+  },
+  query:{isFetching:false,async refetch(){
+   reads++;
+   if(!mayRead)return {isSuccess:false};
+   const operationStamp=draft?.stamp;
+   await new Promise<void>(resolve=>{resolveRead=resolve;});
+   return {isSuccess:true,data:{organization:{id:tenant},entries:summary.detailRows.map(row=>({...row,status:'archived',archived_at:operationStamp,updated_at:stamp}))}};
+  }},
+  resourceTimeArchiveConfirmed:time.resourceTimeArchiveConfirmed,
+  setArchive:(value:Draft|null|((previous:Draft|null)=>Draft|null))=>{draft=typeof value==='function'?value(draft):value;},
+  setArchiveReceipt:(value:typeof receipt)=>{receipt=value;},
+  setArchiveDismissed:(value:boolean)=>{dismissed=value;},
+ };
+ const mount=(visibleArchive:Draft|null,canStartArchive:boolean)=>{
+  const bindings={...dependencies,visibleArchive,canStartArchive};
+  return new Function(...Object.keys(bindings),outputText+'\nreturn {openArchive,submitArchive,closeArchive,verifyArchiveOnly};')(...Object.values(bindings)) as {
+   openArchive:(value:typeof summary)=>void;submitArchive:()=>Promise<void>;closeArchive:()=>void;verifyArchiveOnly:()=>Promise<void>;
+  };
+ };
+ mount(null,false).openArchive(summary);
+ assert.equal(draft,null);
+ mount(null,true).openArchive(summary);
+ const review={summary,scope:'period=all',state:'review'};
+ assert.deepEqual(draft,review);
+ const handlers=mount(review,false);
+ const request=handlers.submitArchive();
+ const inFlight=draft;
+ await handlers.submitArchive();
+ handlers.closeArchive();
+ mount(null,true).openArchive({...summary,detailRows:[first]});
+ assert.equal(archivePending.current,true);
+ assert.deepEqual(draft,inFlight);
+ assert.equal(commands,1);
+ resolveCommand('unconfirmed');
+ await request;
+ assert.equal(archivePending.current,false);
+ assert.equal(reads,1);
+ const recoverable=draft as Draft|null;
+ assert.equal(recoverable?.state,'unconfirmed');
+ assert.equal(receipt,null);
+ const recovery=mount(recoverable,false);
+ recovery.closeArchive();
+ assert.equal(dismissed,true);
+ assert.equal(draft,recoverable);
+ mayRead=true;
+ const verification=recovery.verifyArchiveOnly();
+ await recovery.verifyArchiveOnly();
+ assert.equal(reads,2);
+ assert.equal(commands,1);
+ resolveRead();
+ await verification;
+ assert.equal(draft,null);
+ assert.deepEqual(receipt,{organizationId:tenant,count:2});
+ assert.equal(archivePending.current,false);
+});

@@ -3133,9 +3133,17 @@ export default function HrTimeActivitiesPage({
   const archiveScope=search.toString();
   const visibleArchive=canVerifySubmission&&archive&&archive.summary.organization_id===data.organization.id&&activeTab==='entries'&&(archive.scope===archiveScope||archive.state==='pending'||archive.state==='unconfirmed')?archive:null;
   const canArchiveTime=canVerifySubmission&&viewCapabilities.canWrite&&!query.isFetching&&!query.isPlaceholderData&&filters.status!=='archived'&&!bulkStatusMutation.isPending;
+  const canStartArchive=canArchiveTime&&!visibleArchive&&archive?.state!=='pending';
   const liveArchive=visibleArchive?summaries.find(summary=>summary.id===visibleArchive.summary.id):null;
   const canConfirmArchive=Boolean(canArchiveTime&&liveArchive&&visibleArchive&&
    resourceTimeCanArchive(data.organization.id,liveArchive.detailRows)&&resourceTimeSameDecisionRows(visibleArchive.summary.detailRows,liveArchive.detailRows));
+
+  function openArchive(summary:ProjectSummary){
+   if(!canStartArchive||archivePending.current)return;
+   setArchiveReceipt(null);
+   setArchiveDismissed(false);
+   setArchive({summary,scope:archiveScope,state:'review'});
+  }
 
   async function verifyArchive(attempt:NonNullable<typeof archive>,stamp:string){
    const refreshed=await query.refetch();
@@ -3429,7 +3437,7 @@ export default function HrTimeActivitiesPage({
        {visibleArchive.state==='conflict'&&<p role="alert" className="text-sm">{english?'At least one entry has changed. Reopen the register and review the current entries.':'Au moins un pointage a changé. Rouvrez le registre et contrôlez les lignes actuelles.'}</p>}
        {visibleArchive.state==='refused'&&<p role="alert" className="text-sm">{english?'The archive was refused. Check the entries and your permissions.':'L’archivage a été refusé. Vérifiez les pointages et vos autorisations.'}</p>}
       </P6Drawer>}
-      {activeTab === "entries" && <ProjectsTable summaries={summaries} onView={summary=>setWorkspace({timeProjectDetail:summary.id})} onEdit={viewCapabilities.canWrite?summary=>{closeTimeProject();setDrawer({summary,mode:'edit'});}:undefined} onArchive={canArchiveTime&&!visibleArchive&&!archivePending.current?summary=>{setArchiveReceipt(null);setArchiveDismissed(false);setArchive({summary,scope:archiveScope,state:'review'});}:undefined} onRestore={viewCapabilities.canWrite&&filters.status==='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'restore'}):undefined}/>}
+      {activeTab === "entries" && <ProjectsTable summaries={summaries} onView={summary=>setWorkspace({timeProjectDetail:summary.id})} onEdit={viewCapabilities.canWrite?summary=>{closeTimeProject();setDrawer({summary,mode:'edit'});}:undefined} onArchive={canStartArchive?openArchive:undefined} onRestore={viewCapabilities.canWrite&&filters.status==='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'restore'}):undefined}/>}
       {(!visibleArchive||archiveDismissed)&&!drawer&&selectedTimeProject&&<ProjectDrawer key={selectedTimeProject.id} summary={selectedTimeProject} data={data} availabilityScope={availabilityScope} mode="view" projectHref={timeProjectHref} onClose={closeTimeProject} onSaved={refresh}/>}
       {!drawer&&projectDetailRequested&&!selectedTimeProject&&!assignmentContextChecking&&!resourceContextChecking&&<P6EmptyState title={english?'Time entry group unavailable':'Groupe de pointages indisponible'} description={english?'This group could not be found in the current time register scope.':'Ce groupe est introuvable dans le périmètre actuel des pointages.'} action={<P6Button onClick={closeTimeProject}>{english?'Back to the time register':'Revenir au registre des pointages'}</P6Button>}/>}
       {activeTab === "validations" && (
