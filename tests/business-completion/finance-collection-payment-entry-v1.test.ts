@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-import {financeCollectionPaymentCapacity,financeCollectionPaymentProposal} from '../../src/lib/finance/collectionPaymentEntry.ts';
+import {financeCollectionPaymentCapacity,financeCollectionPaymentProposal,financePreparedCollectionPaymentError} from '../../src/lib/finance/collectionPaymentEntry.ts';
+import {getFinanceCollectionsCopy} from '../../src/components/finance/financeCollectionsCopy.ts';
 import {financePeriodCommandReadback,type FinancePeriodCommand} from '../../src/lib/finance/periodCommand.ts';
 import {executeFinancePeriodCommand,FinancePeriodCommandError,type FinancePeriodCommandPort} from '../../src/lib/finance/periodCommandServer.ts';
 import {demo360Scenarios} from '../fixtures/demo360Scenario.ts';
@@ -55,6 +56,19 @@ test('a missing stored balance may use the measured invoice less collection, but
  assert.equal(financeCollectionPaymentCapacity({...open,collected_amount:'',outstanding_amount:60}).state,'unavailable');
 });
 
+test('a prepared payment stays an exact focused patch until the Finance command',()=>{
+ const partial={nextCollected:60,nextStatus:null} as const;
+ assert.equal(financePreparedCollectionPaymentError(partial,{collected:'60.00',collectionStatus:'due'},['collected_amount']),null);
+ assert.equal(financePreparedCollectionPaymentError(partial,{collected:'59.99',collectionStatus:'due'},['collected_amount']),'amount_changed');
+ assert.equal(financePreparedCollectionPaymentError(partial,{collected:'60',collectionStatus:'reminded'},['collected_amount','collection_status']),'scope_changed');
+ assert.equal(financePreparedCollectionPaymentError(partial,{collected:'60',collectionStatus:'due'},['collected_amount','invoice_reference']),'scope_changed');
+
+ const settled={nextCollected:100,nextStatus:'collected'} as const;
+ assert.equal(financePreparedCollectionPaymentError(settled,{collected:100,collectionStatus:'collected'},['collected_amount','collection_status']),null);
+ assert.equal(financePreparedCollectionPaymentError(settled,{collected:100,collectionStatus:'due'},['collected_amount']),'status_changed');
+ assert.equal(financePreparedCollectionPaymentError(settled,{collected:100,collectionStatus:'collected'},['collection_status']),'amount_changed');
+});
+
 test('the Finance drawer prepares the existing guarded period form and preserves the original CAS baseline',()=>{
  const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
  const copy=readFileSync('src/components/finance/financeCollectionsCopy.ts','utf8');
@@ -68,6 +82,8 @@ test('the Finance drawer prepares the existing guarded period form and preserves
  assert.match(page,/amounts:baselineDraft, forecastToComplete:baselineDraft\.forecast_to_complete/);
  assert.match(page,/collected_amount:String\(preparedPayment\.nextCollected\)/);
  assert.match(page,/preparedPayment\.nextStatus\?\{collection_status:preparedPayment\.nextStatus\}/);
+ assert.match(page,/financePreparedCollectionPaymentError\(preparedCollectionPayment,[\s\S]*?Object\.keys\(values\)\)/);
+ assert.ok(page.indexOf('const preparedPaymentError=')<page.indexOf('requestFinancePeriodCommand(orgId,command)'));
  assert.match(page,/requestFinancePeriodCommand\(orgId,command\)/);
  assert.match(page,/financePeriodCommandReadback\(pending\.command,pending\.receipt,organizationId/);
  assert.match(page,/setPendingFinanceConfirmation\(\{kind:'ambiguous',command\}\);[\s\S]*?return;/);
@@ -78,6 +94,8 @@ test('the Finance drawer prepares the existing guarded period form and preserves
  assert.match(copy,/The form will prepare the new cumulative collected amount/);
  assert.match(copy,/il ne crée ni reçu individuel ni date de paiement/);
  assert.match(copy,/does not create an individual receipt or payment date/);
+ assert.match(getFinanceCollectionsCopy('FR').paymentEntry.preparedErrors.scope_changed,/ne peut modifier que le cumul encaissé/);
+ assert.match(getFinanceCollectionsCopy('EN').paymentEntry.preparedErrors.scope_changed,/can only change the cumulative collected amount/);
 });
 
 test('a DEMO 360 receivable reaches the canonical scoped command, exact readback and stale version refusal', async()=>{

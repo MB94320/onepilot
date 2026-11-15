@@ -58,7 +58,7 @@ import {financeInvoicePaymentIntegrityError} from '@/lib/finance/invoicePaymentI
 import {financePeriodCommandOutcomeUncertain,financePeriodCommandReadback,requestFinancePeriodCommand,type FinancePeriodCommand,type FinancePeriodCommandResponse} from '@/lib/finance/periodCommand';
 import {financePeriodProjectSource} from '@/lib/finance/invoiceProjectNavigation';
 import {financeCollectionCurrencyCode,financeCollectionCurrencyCoverage,type FinanceCollectionCurrencyCoverage} from '@/lib/finance/collectionCurrencyCoverage';
-import {financeCollectionPaymentCapacity,financeCollectionPaymentProposal} from '@/lib/finance/collectionPaymentEntry';
+import {financeCollectionPaymentCapacity,financeCollectionPaymentProposal,financePreparedCollectionPaymentError} from '@/lib/finance/collectionPaymentEntry';
 
 type FinanceProject = Tables<"project_projects"> & { title?: string | null };
 type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
@@ -544,6 +544,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       ...(changedDraft('collection_owner_name')?{collection_owner_name:financeForm.collection_owner_name||null}:{}),
       ...(changedDraft('comment')?{dispute_reason:financeForm.comment||null,comment:financeForm.comment||null}:{}),
     };
+    const preparedPaymentError=preparedCollectionPayment?financePreparedCollectionPaymentError(preparedCollectionPayment,{
+      collected:financeForm.collected_amount,collectionStatus:financeForm.collection_status,
+    },Object.keys(values)):null;
+    if(preparedPaymentError)return setSaveError(collectionsCopy.paymentEntry.preparedErrors[preparedPaymentError]);
     const closureRelevant=['collection_status','invoice_reference','invoiced_amount','collected_amount','comment','dispute_reason'].some(field=>Object.hasOwn(values,field));
     const closureError=closureRelevant?financeCollectionClosureError({
       status:financeForm.collection_status,invoiceReference:financeForm.invoice_reference,

@@ -17,6 +17,8 @@ export type FinanceCollectionPaymentProposal=
  |Readonly<{state:'ready';received:number;nextCollected:number;remaining:number;nextStatus:'collected'|null}>
  |Readonly<{state:Exclude<PaymentSourceState,'available'>|'invalid_payment'|'overpayment'}>;
 
+export type FinancePreparedCollectionPaymentError='amount_changed'|'status_changed'|'scope_changed';
+
 function cents(value:unknown){
  const measured=p6MeasuredNumber(value);
  if(measured===null||measured<0)return null;
@@ -65,4 +67,22 @@ export function financeCollectionPaymentProposal(row:PaymentRow,received:unknown
   state:'ready',received:paymentCents/100,nextCollected:nextCollectedCents/100,
   remaining:(invoicedCents-nextCollectedCents)/100,nextStatus:nextCollectedCents===invoicedCents?'collected':null,
  };
+}
+
+/**
+ * A payment prepared from a reconciled invoice is a focused command, not a
+ * general period edit. Keep its final patch attributable to that preparation:
+ * the cumulative collection is exact and only a fully paid invoice may also
+ * move to the collected status.
+ */
+export function financePreparedCollectionPaymentError(
+ prepared:Readonly<{nextCollected:number;nextStatus:'collected'|null}>,
+ draft:Readonly<{collected:unknown;collectionStatus:unknown}>,
+ changedFields:readonly string[],
+):FinancePreparedCollectionPaymentError|null{
+ const expected=cents(prepared.nextCollected),actual=cents(draft.collected);
+ if(expected===null||actual!==expected||!changedFields.includes('collected_amount'))return 'amount_changed';
+ if(prepared.nextStatus==='collected'&&draft.collectionStatus!=='collected')return 'status_changed';
+ const allowed=new Set(['collected_amount',...(prepared.nextStatus?['collection_status']:[])]);
+ return changedFields.some(field=>!allowed.has(field))?'scope_changed':null;
 }
