@@ -1,3 +1,5 @@
+import { validatePreviewBackend } from "./previewBackend.ts";
+
 /** Non-secret, deterministic deployment policy. Inputs MUST come from server
  * deployment configuration, never request headers, cookies, bodies or claims. */
 export type RecoveryEnvironment = Readonly<Record<string, string | undefined>>;
@@ -11,7 +13,7 @@ export class RecoveryDeploymentError extends Error {
 const deny = (): never => { throw new RecoveryDeploymentError(); };
 
 export function productionRecoveryRequired(env: RecoveryEnvironment) {
-  return env.NODE_ENV === 'production' || env.VERCEL_ENV === 'production'
+  return env.NODE_ENV === 'production' || env.VERCEL_ENV === 'production' || env.VERCEL_ENV === 'preview'
     || env.P6ONE_MFA_RECOVERY_ENVIRONMENT === 'production';
 }
 
@@ -36,10 +38,14 @@ export function recoveryDeploymentPolicy(env: RecoveryEnvironment): RecoveryDepl
     return { kind: 'qa', authOrigin: url.origin, database: 'p6one_business_completion_20261012a', securityDelaySeconds: 300 };
   }
   if (!production && env.P6ONE_MFA_RECOVERY_ENABLED !== '1') return null;
-  // No guessed project, URL-only activation, QA credential, file fallback, or
-  // environment-controlled short production delay. Preview cannot use prod.
-  if (!production || env.P6ONE_MFA_RECOVERY_ENVIRONMENT !== 'production' || env.P6ONE_MFA_RECOVERY_ENABLED !== '1'
-    || env.VERCEL_ENV && env.VERCEL_ENV !== 'production'
+  // Hosted Preview uses the same attested recovery policy on its isolated DEV project.
+  const preview = env.VERCEL_ENV === 'preview';
+  if (preview) {
+    try { validatePreviewBackend(env); } catch { return deny(); }
+  }
+  const deploymentEnvironment = preview ? 'preview' : 'production';
+  if (!production || env.P6ONE_MFA_RECOVERY_ENVIRONMENT !== deploymentEnvironment || env.P6ONE_MFA_RECOVERY_ENABLED !== '1'
+    || env.VERCEL_ENV && env.VERCEL_ENV !== deploymentEnvironment
     || env.P6ONE_LOCAL_QA && env.P6ONE_LOCAL_QA !== '0' || env.P6ONE_QA_AUTH_ADMIN_TOKEN
     || env.P6ONE_MFA_RECOVERY_SECURITY_DELAY_SECONDS && env.P6ONE_MFA_RECOVERY_SECURITY_DELAY_SECONDS !== '86400'
     || url.protocol !== 'https:' || url.port || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(url.hostname)

@@ -54,6 +54,40 @@ test('QA configuration and short delay values are rejected on production before 
   assert.equal(recoveryDeploymentPolicy({ ...production, P6ONE_MFA_RECOVERY_SECURITY_DELAY_SECONDS: '86400' })?.securityDelaySeconds, 86400);
 });
 
+test('Preview must bind to an isolated DEV project and keeps the strict attestation and delay', async () => {
+  const ref = 'syntheticrecipealpha';
+  const authOrigin = 'https://' + ref + '.supabase.co';
+  const key = 'sb_publishable_isolated_test_fixture';
+  const preview: RecoveryEnvironment = {
+    ...production, VERCEL_ENV: 'preview', P6ONE_MFA_RECOVERY_ENVIRONMENT: 'preview',
+    P6ONE_PREVIEW_SUPABASE_PROJECT_REF: ref, NEXT_PUBLIC_SUPABASE_URL: authOrigin,
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: key, NEXT_PUBLIC_SUPABASE_ANON_KEY: key,
+    P6ONE_MFA_RECOVERY_AUTH_ORIGIN: authOrigin,
+  };
+  const enabled = recoveryDeploymentPolicy(preview)!;
+  assert.equal(enabled.authOrigin, authOrigin);
+  assert.equal(enabled.securityDelaySeconds, 86400);
+  assert.equal(productionRecoveryRequired({ VERCEL_ENV: 'preview', P6ONE_MFA_RECOVERY_ENABLED: '0' }), true);
+  for (const overrides of [
+    { P6ONE_MFA_RECOVERY_ENABLED: '0' },
+    { P6ONE_MFA_RECOVERY_ENVIRONMENT: 'production' },
+    { P6ONE_PREVIEW_SUPABASE_PROJECT_REF: undefined },
+    { NEXT_PUBLIC_SUPABASE_ANON_KEY: 'sb_secret_fixture' },
+    { P6ONE_PREVIEW_SUPABASE_PROJECT_REF: 'eqoddpmvxxfykumnvill', NEXT_PUBLIC_SUPABASE_URL: 'https://eqoddpmvxxfykumnvill.supabase.co', P6ONE_MFA_RECOVERY_AUTH_ORIGIN: 'https://eqoddpmvxxfykumnvill.supabase.co' },
+    { P6ONE_QA_AUTH_ADMIN_TOKEN: 'synthetic-not-a-credential' },
+    { P6ONE_MFA_RECOVERY_SECURITY_DELAY_SECONDS: '300' },
+    { VERCEL_ENV: 'production' },
+  ]) assert.throws(() => recoveryDeploymentPolicy({ ...preview, ...overrides }), /RECOVERY_DEPLOYMENT_UNAVAILABLE/);
+
+  let calls = 0;
+  const operation = async () => { calls++; };
+  await assert.rejects(withRecoveryDatabasePolicy(enabled, async () => database, operation));
+  await assert.rejects(withRecoveryDatabasePolicy(enabled, async () => ({ ...database, auth_origin: authOrigin, delay_seconds: 300 }), operation));
+  assert.equal(calls, 0);
+  await withRecoveryDatabasePolicy(enabled, async () => ({ ...database, auth_origin: authOrigin }), operation);
+  assert.equal(calls, 1);
+});
+
 test('a feature flag and HTTPS URL alone do not authorize a production recovery', () => {
   assert.throws(() => recoveryDeploymentPolicy({ NODE_ENV: 'development', NEXT_PUBLIC_SUPABASE_URL: production.NEXT_PUBLIC_SUPABASE_URL, P6ONE_MFA_RECOVERY_ENABLED: '1' }));
   assert.throws(() => recoveryDeploymentPolicy({ ...production, P6ONE_MFA_RECOVERY_DATABASE: undefined }));
