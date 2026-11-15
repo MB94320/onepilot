@@ -35,10 +35,13 @@ export function organizationPrivacyFromProfileHref(organizationId:string,request
  return `/${encodeURIComponent(organizationId)}/account/privacy?${query}${hasRequest?'':'#privacy-rights'}`;
 }
 
-export function privacyProfileReturnHref(origins:readonly string[],requestId?:unknown){
+export function privacyProfileReturnHref(origins:readonly string[],requestId?:unknown,organizationId?:unknown){
  if(origins.length!==1||origins[0]!=='profile')return null;
  const query=new URLSearchParams({profile_section:'privacy'});
- if(typeof requestId==='string'&&privacyRequestIdPattern.test(requestId))query.set('profile_privacy_request',requestId.toLowerCase());
+ if(typeof requestId==='string'&&privacyRequestIdPattern.test(requestId)){
+  query.set('profile_privacy_request',requestId.toLowerCase());
+  if(typeof organizationId==='string'&&privacyRequestIdPattern.test(organizationId))query.set('profile_privacy_organization',organizationId.toLowerCase());
+ }
  return `/profile?${query}`;
 }
 

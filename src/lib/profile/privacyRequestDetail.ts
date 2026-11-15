@@ -26,6 +26,19 @@ export function requestedPrivacyRequestId(values:readonly string[]){
  return selectedPrivacyRequest(id,[{id}])?.id??null;
 }
 
+export async function readPrivacyRequestSummary(client:SupabaseClient<Database>,tenantId:string,userId:string,requestId:string,signal:AbortSignal){
+ const id=requestedPrivacyRequestId([requestId]),organizationId=requestedPrivacyRequestId([tenantId]);
+ if(!id||!organizationId||!userId)return null;
+ const {data,error}=await client.from('account_privacy_requests')
+  .select('id,organization_id,user_id,request_type,status,created_at')
+  .eq('organization_id',organizationId).eq('user_id',userId).eq('id',id).abortSignal(signal).maybeSingle();
+ signal.throwIfAborted();
+ if(error?.code==='42501')return null;
+ if(error)throw Error('PRIVACY_DETAIL_UNAVAILABLE');
+ if(data?.id!==id||data.organization_id!==organizationId||data.user_id!==userId)return null;
+ return {id:data.id,organization_id:data.organization_id,request_type:data.request_type,status:data.status,created_at:data.created_at};
+}
+
 export const privacyRequestDetailKey=(tenantId:string|undefined,userId:string|undefined,requestId:string|null)=>
  ['account-privacy-detail',tenantId,userId,requestId] as const;
 

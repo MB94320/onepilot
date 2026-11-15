@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { ShieldCheck } from 'lucide-react';
 import { GoldenBlock, goldenSecondaryButtonClassName } from '@/components/golden/GoldenPage';
 import { P6DataTable } from '@/components/p6/P6DataTable';
@@ -10,21 +11,33 @@ import { useWorkspaceQuery } from '@/components/p6/useWorkspaceQuery';
 import { formatP6DateTime } from '@/lib/p6-ui/formatters';
 import { organizationPrivacyFromProfileHref, profilePrivacyOrganizations, selectedPrivacyRequest, type PrivacyRequestType } from '@/lib/profile/privacyRequest';
 import { useAuth } from '@/lib/AuthContext';
+import { createClient } from '@/lib/supabase/client';
+import { readPrivacyRequestSummary, requestedPrivacyRequestId } from '@/lib/profile/privacyRequestDetail';
 import type { ProfileModel } from '@/lib/profile/profileContract';
 import { getAccountPrivacyCopy } from './accountPrivacyCopy';
 
-const requestDefaults = { profile_privacy_request: '' };
+const requestDefaults = { profile_privacy_request: '', profile_privacy_organization: '' };
 const statusTones = {submitted:'info',in_review:'info',approved:'info',rejected:'danger',completed:'success',cancelled:'neutral',active:'success'} as const;
 
 export function ProfilePrivacyHistory({model,language}:{model:ProfileModel;language:string}) {
   const copy=getAccountPrivacyCopy(language);
   const {rawUser,memberships,isLoadingAuth}=useAuth();
   const locale=language==='EN'?'en':'fr';
-  const selection=useSearchParams().getAll('profile_privacy_request');
+  const params=useSearchParams();
+  const selection=params.getAll('profile_privacy_request');
+  const linkedOrganization=params.getAll('profile_privacy_organization');
+  const linked=linkedOrganization.length>0;
+  const id=requestedPrivacyRequestId(selection),tenantId=requestedPrivacyRequestId(linkedOrganization),userId=rawUser?.id;
   const [,updateWorkspace]=useWorkspaceQuery(requestDefaults);
-  const select=(id:string)=>updateWorkspace({profile_privacy_request:id});
+  const select=(id:string)=>updateWorkspace({profile_privacy_request:id,profile_privacy_organization:''});
   const close=()=>select('');
-  const selected=selection.length===1?selectedPrivacyRequest(selection[0],model.privacy):null;
+  const canReadLinked=Boolean(userId&&!isLoadingAuth&&id&&tenantId);
+  const request=useQuery({queryKey:['profile-privacy-request',userId,tenantId,id],enabled:canReadLinked,retry:false,staleTime:0,gcTime:0,
+    queryFn:({signal})=>tenantId&&userId&&id?readPrivacyRequestSummary(createClient(),tenantId,userId,id,signal):Promise.resolve(null)});
+  const readingLinked=canReadLinked&&(request.isPending||request.isFetching||request.isPlaceholderData);
+  const selected=userId&&!isLoadingAuth&&id?(linked
+    ?canReadLinked&&request.isSuccess&&!readingLinked?request.data:null
+    :selectedPrivacyRequest(id,model.privacy)):null;
   const organization=selected?model.organizations.find(row=>row.id===selected.organization_id):undefined;
   const preparationOrganizations=rawUser&&!isLoadingAuth?profilePrivacyOrganizations(model.organizations,memberships):[];
   const organizationRequestHref=selected&&organization?.status==='active'?organizationPrivacyFromProfileHref(organization.id,selected.id):null;
@@ -45,8 +58,12 @@ export function ProfilePrivacyHistory({model,language}:{model:ProfileModel;langu
           return href&&<li key={tenant.id}><Link prefetch={false} className={goldenSecondaryButtonClassName} href={href}>{copy.profile.prepareIn(tenant.name)}</Link></li>;
         })}</ul></>}
     </section>
-    {model.unavailable.includes('Demandes de confidentialité')?<P6CoverageNotice title={copy.unavailable} tone="warning">{copy.unavailableDetail}</P6CoverageNotice>:<>
-      {selection.length>0&&!selected&&<P6CoverageNotice title={copy.requestUnavailable} tone="warning" action={<P6Button onClick={close}>{copy.backToHistory}</P6Button>}>{copy.profile.requestUnavailable}</P6CoverageNotice>}
+    {linked&&(isLoadingAuth||readingLinked)&&<p role="status" className="text-sm">{copy.followPending}</p>}
+    {(selection.length>0||linked)&&!selected&&!isLoadingAuth&&!readingLinked&&<P6CoverageNotice title={copy.requestUnavailable} tone="warning"
+      action={<div className="flex flex-wrap gap-2"><P6Button onClick={close}>{copy.backToHistory}</P6Button>
+        {canReadLinked&&request.isError&&<P6Button onClick={()=>void request.refetch()}>{copy.retry}</P6Button>}
+      </div>}>{canReadLinked&&request.isError?copy.detailReadError:linked?copy.requestUnavailableDetail:copy.profile.requestUnavailable}</P6CoverageNotice>}
+    {model.unavailable.includes('Demandes de confidentialité')?<P6CoverageNotice title={copy.unavailable} tone="warning">{copy.unavailableDetail}</P6CoverageNotice>:
       <P6DataTable<ProfileModel['privacy'][number]> contextKey="profile-privacy" label={copy.register} rows={model.privacy} legend={copy.profile.coverage} emptyTitle={copy.empty}
         selectedId={selected?.id} onSelect={row=>select(row.id)} actions={row=><P6ActionMenu label={requestLabel(row.request_type)} onView={()=>select(row.id)}/>}
         columns={[
@@ -58,7 +75,7 @@ export function ProfilePrivacyHistory({model,language}:{model:ProfileModel;langu
           {key:'request_type',label:copy.request,value:row=>requestLabel(row.request_type)},
           {key:'status',label:copy.status,value:row=>statusLabel(row.status)},
           {key:'created_at',label:copy.created,value:row=>date(row.created_at)},
-        ]}}/>
+        ]}}/>}
       {selected&&<P6Drawer title={copy.detail} subtitle={requestLabel(selected.request_type)} onClose={close} footer={<P6Button onClick={close}>{copy.backToHistory}</P6Button>}>
         <dl className="grid gap-3 sm:grid-cols-2">
           <div><dt className="text-xs text-slate-500 dark:text-slate-400">{copy.status}</dt><dd>{statusBadge(selected.status)}</dd></div>
@@ -67,6 +84,5 @@ export function ProfilePrivacyHistory({model,language}:{model:ProfileModel;langu
         </dl>
         {organizationRequestHref&&<Link prefetch={false} className={`mt-4 ${goldenSecondaryButtonClassName}`} href={organizationRequestHref}>{copy.profile.viewOrganization}</Link>}
       </P6Drawer>}
-    </>}
   </GoldenBlock>;
 }

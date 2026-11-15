@@ -116,7 +116,7 @@ function AccountPrivacyWorkspace({orgId,auth}:{orgId:string;auth:ReturnType<type
   const readingDetail=Boolean(tenantId&&userId&&requestedId&&(detail.isPending||detail.isFetching));
   const selected=tenantId&&userId&&!isLoadingAuth&&requestedId&&detail.isSuccess&&!detail.isFetching&&!detail.isPlaceholderData
     ?detail.data:null;
-  const profileReturnHref=privacyProfileReturnHref(searchParams.getAll('privacyOrigin'),selected?.id);
+  const profileReturnHref=privacyProfileReturnHref(searchParams.getAll('privacyOrigin'),selected?.id,selected?.organization_id);
   function selectRequest(id:string) {
     followRequest.current?.abort();
     setFollowActivity(null);

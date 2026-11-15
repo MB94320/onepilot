@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "../../src/lib/supabase/database.types.ts";
-import { privacyRequestDetailKey, readPrivacyRequestDetail, readPrivacyRequestHistory, requestedPrivacyRequestId } from "../../src/lib/profile/privacyRequestDetail.ts";
+import { privacyRequestDetailKey, readPrivacyRequestDetail, readPrivacyRequestHistory, readPrivacyRequestSummary, requestedPrivacyRequestId } from "../../src/lib/profile/privacyRequestDetail.ts";
 import { getAccountPrivacyCopy } from "../../src/components/profile/accountPrivacyCopy.ts";
 import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, organizationPrivacyFromProfileHref, privacyProfileReturnHref, privacySubmissionRequestId, privacyRequestTypes, profilePrivacyOrganizations, selectedPrivacyRequest, validPrivacyReason } from "../../src/lib/profile/privacyRequest.ts";
 import {mergeWorkspaceQuery,readWorkspaceQuery} from "../../src/lib/p6-ui/workspaceQuery.ts";
@@ -438,6 +438,65 @@ test("a request outside the loaded register opens by exact account and tenant af
  await assert.rejects(load(),/^Error: PRIVACY_DETAIL_UNAVAILABLE$/);
 });
 
+test('Profile reopens an older exact privacy request with a fresh read and no private reason',async()=>{
+ const id='6b065c1d-c3ba-4954-9c78-29888a21511d',tenant='a5700000-0000-4000-8000-000000000001',user='a5e00000-0000-4000-8000-000000000001';
+ const summary={id,organization_id:tenant,request_type:'rectification',status:'completed',created_at:'2026-02-01'};
+ let result={...summary,user_id:user,reason:'Synthetic private reason that is not in the Profile view'};
+ const client=createClient<Database>('http://supabase.invalid','synthetic',{auth:{persistSession:false,autoRefreshToken:false},
+  global:{fetch:async input=>{
+   const url=new URL(String(input));
+   assert.equal(url.searchParams.get('select'),'id,organization_id,user_id,request_type,status,created_at');
+   for(const [key,value] of [['user_id',user],['organization_id',tenant],['id',id]])assert.equal(url.searchParams.get(key),'eq.'+value);
+   return Response.json([result]);
+  }},
+ });
+ const load=()=>readPrivacyRequestSummary(client,tenant,user,id,new AbortController().signal);
+ assert.deepEqual(await load(),summary);
+ result={...result,user_id:tenant};
+ assert.equal(await load(),null);
+ result={...result,user_id:user,organization_id:user};
+ assert.equal(await load(),null);
+ const source=readFileSync('src/components/profile/ProfilePrivacyHistory.tsx','utf8');
+ const script=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true},reportDiagnostics:true});
+ assert.equal(script.diagnostics?.length,0);
+ const fallback=createRequire(import.meta.url);
+ const link=new URL(privacyProfileReturnHref(['profile'],id,tenant)!,'https://example.invalid');
+ const model={privacy:[],unavailable:['Demandes de confidentialité'],organizations:[{id:tenant,name:'Synthetic organization',status:'active'}]};
+ const section=({title,children}:React.PropsWithChildren<{title:string}>)=>React.createElement('section',null,title,children);
+ const render=(params:URLSearchParams,query:{data?:typeof summary|null;isSuccess?:boolean;isFetching?:boolean},language='EN')=>{
+  let enabled:unknown;
+  const deps:Record<string,unknown>={
+   'next/navigation':{useSearchParams:()=>params},
+   'next/link':({href,children}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children),
+   '@tanstack/react-query':{useQuery:(config:{enabled:boolean})=>{enabled=config.enabled;return query;}},
+   '@/components/golden/GoldenPage':{GoldenBlock:section,goldenSecondaryButtonClassName:''},
+   '@/components/p6/P6DataTable':{P6DataTable:()=>null},
+   '@/components/p6/P6Primitives':{P6CoverageNotice:section,P6Drawer:section,P6SemanticBadge:({label}:{label:string})=>React.createElement('span',null,label),P6Button:section},
+   '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:()=>[{},()=>{}]},
+   '@/lib/AuthContext':{useAuth:()=>({rawUser:{id:user},memberships:[],isLoadingAuth:false})},
+   '@/lib/p6-ui/formatters':formatters,'@/lib/profile/privacyRequest':privacyRequest,'@/lib/profile/privacyRequestDetail':privacyDetail,
+   '@/lib/supabase/client':{createClient:()=>client},'./accountPrivacyCopy':{getAccountPrivacyCopy},
+  };
+  const exports={} as {ProfilePrivacyHistory:React.ComponentType<{model:typeof model;language:string}>};
+  new Function('require','exports',script.outputText)((name:string)=>deps[name]??fallback(name),exports);
+  const html=renderToStaticMarkup(React.createElement(exports.ProfilePrivacyHistory,{model,language}));
+  return {enabled,html};
+ };
+ const reopened=render(link.searchParams,{isSuccess:true,data:summary});
+ assert.equal(reopened.enabled,true);
+ assert.match(reopened.html,/History unavailable[\s\S]+Request details[\s\S]+Completed[\s\S]+Open in the organization/);
+ assert.doesNotMatch(reopened.html,/Synthetic private reason/);
+ const refreshing=render(link.searchParams,{isSuccess:true,isFetching:true,data:summary},'FR');
+ assert.match(refreshing.html,/Lecture de la demande/);
+ assert.doesNotMatch(refreshing.html,/Détail de la demande|Ouvrir dans l’organisation/);
+ const ambiguous=new URLSearchParams(link.searchParams);
+ ambiguous.append('profile_privacy_organization',tenant);
+ const rejected=render(ambiguous,{isSuccess:true,data:summary});
+ assert.equal(rejected.enabled,false);
+ assert.match(rejected.html,/Request unavailable/);
+ assert.doesNotMatch(rejected.html,/Request details|Open in the organization/);
+});
+
 test('the Profile-wide history distinguishes read failures and restores the selected request without changing filters',()=>{
  const id='6b065c1d-c3ba-4954-9c78-29888a21511d';
  const defaults={profile_privacy_request:''};
@@ -455,7 +514,7 @@ test('the Profile-wide history distinguishes read failures and restores the sele
  const workspace=readFileSync('src/components/profile/ProfileWorkspace.tsx','utf8');
  const history=readFileSync('src/components/profile/ProfilePrivacyHistory.tsx','utf8');
  assert.match(workspace,/section==='privacy'&&<ProfilePrivacyHistory model=\{model\} language=\{language\}/);
- assert.match(history,/selection\.length===1\?selectedPrivacyRequest\(selection\[0\],model\.privacy\):null/);
+ assert.match(history,/selectedPrivacyRequest\(id,model\.privacy\)\):null/);
  assert.match(history,/model\.unavailable\.includes\('Demandes de confidentialité'\)\?<P6CoverageNotice/);
  assert.match(history,/formatP6DateTime\(value,\{locale,fallback:copy\.unknown\}\)/);
  assert.match(history,/model\.organizations\.find\(row=>row\.id===selected\.organization_id\)/);
@@ -477,6 +536,11 @@ test('a first privacy request can be prepared from Profile only in a loaded orga
  assert.equal(organizationPrivacyFromProfileHref(a.id,b.id),`/${a.id}/account/privacy?privacyOrigin=profile&privacyRequest=${b.id}`);
  assert.equal(privacyProfileReturnHref(['profile']),'/profile?profile_section=privacy');
  assert.equal(privacyProfileReturnHref(['profile'],b.id.toUpperCase()),`/profile?profile_section=privacy&profile_privacy_request=${b.id}`);
+ const exactReturn=privacyProfileReturnHref(['profile'],b.id,a.id);
+ assert.equal(exactReturn,`/profile?profile_section=privacy&profile_privacy_request=${b.id}&profile_privacy_organization=${a.id}`);
+ const closed=new URLSearchParams(mergeWorkspaceQuery(new URLSearchParams(exactReturn?.split('?')[1]),
+  {profile_privacy_request:'',profile_privacy_organization:''},{profile_privacy_request:'',profile_privacy_organization:''}));
+ assert.equal(closed.toString(),'profile_section=privacy');
  assert.equal(privacyProfileReturnHref(['profile'],'foreign'),'/profile?profile_section=privacy');
  assert.equal(privacyProfileReturnHref(['profile','profile']),null);
  assert.equal(privacyProfileReturnHref(['https://external.invalid']),null);
@@ -485,7 +549,7 @@ test('a first privacy request can be prepared from Profile only in a loaded orga
  assert.match(profile,/profilePrivacyOrganizations\(model\.organizations,memberships\)/);
  assert.match(profile,/organizationPrivacyFromProfileHref\(tenant\.id\)/);
  assert.match(account,/id="privacy-rights"/);
- assert.match(account,/privacyProfileReturnHref\(searchParams\.getAll\('privacyOrigin'\),selected\?\.id\)/);
+ assert.match(account,/privacyProfileReturnHref\(searchParams\.getAll\('privacyOrigin'\),selected\?\.id,selected\?\.organization_id\)/);
  assert.match(account,/profileReturnHref&&<Link prefetch=\{false\}/);
  assert.match(account,/useP6CanonicalDirtyGuard\(Boolean\(requestType && reason\), pending\)/);
  assert.equal(getAccountPrivacyCopy('EN').profile.back,'Back to profile privacy');
