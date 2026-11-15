@@ -9,7 +9,7 @@ const measuredFields=[
  'forecast_production_amount','forecast_cost_amount','invoiced_amount','collected_amount','forecast_invoice_amount',
 ] as const;
 const nullableTextFields=['invoice_reference','collection_owner_name','dispute_reason','comment'] as const;
-const nullableDateFields=['invoice_date','invoice_due_date','next_reminder_date'] as const;
+const nullableDateFields=['invoice_date','invoice_due_date','next_reminder_date','forecast_collection_date'] as const;
 const collectionStatuses=['not_due','due','reminded','promise_received','disputed','collected','written_off'] as const;
 const paymentTerms=[0,30,45,60,90] as const;
 
@@ -33,7 +33,7 @@ const fieldScopes:Record<keyof FinancePeriodCommandPatch,readonly FinancePeriodW
  baseline_budget:['margins'],production_amount:['margins'],actual_cost:['margins'],purchase_amount:['margins'],expense_amount:['margins'],
  forecast_production_amount:['margins'],forecast_cost_amount:['margins'],forecast_to_complete:['margins'],
  invoiced_amount:['billing'],forecast_invoice_amount:['billing'],payment_terms_days:['billing'],invoice_reference:['billing'],invoice_date:['billing'],invoice_due_date:['billing'],
- collected_amount:['cash','collections'],collection_status:['collections'],next_reminder_date:['collections'],collection_owner_name:['collections'],dispute_reason:['collections'],comment:['collections'],
+ collected_amount:['cash','collections'],collection_status:['collections'],next_reminder_date:['collections'],forecast_collection_date:['collections'],collection_owner_name:['collections'],dispute_reason:['collections'],comment:['collections'],
 };
 
 export function financePeriodChangedPatch(values:FinancePeriodCommandPatch,existing?:Readonly<Record<string,unknown>>){

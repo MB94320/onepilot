@@ -98,6 +98,23 @@ test('effective field scopes are server-derived, cumulative and fail closed',asy
  assert.deepEqual(noOp,{id:record,updatedAt});
 });
 
+test('an expected collection date uses the exact Collections authority and the existing compare-and-set',async()=>{
+ const allowed=port();
+ await executeFinancePeriodCommand('asteria',{
+  operation:'update',recordId:record,projectId:project,period:'2026-11',periodStart:'2026-11-15',expectedUpdatedAt:updatedAt,
+  values:{forecast_collection_date:'2026-12-15'},
+ },allowed.value);
+ assert.equal(allowed.calls.at(-2),`scopes:${organization}:collections:update`);
+ assert.match(allowed.calls.at(-1)??'',new RegExp(`^update:${organization}:${project}:${record}:2026-11-15:${updatedAt}:undefined$`));
+
+ const denied=port({authorizeScopes:async()=>false});
+ await assert.rejects(executeFinancePeriodCommand('asteria',{
+  operation:'update',recordId:record,projectId:project,period:'2026-11',periodStart:'2026-11-15',expectedUpdatedAt:updatedAt,
+  values:{forecast_collection_date:'2026-12-15'},
+ },denied.value),(error:unknown)=>error instanceof FinancePeriodCommandError&&error.code==='FINANCE_WRITE_DENIED'&&error.status===403);
+ assert.equal(denied.calls.some(call=>call.startsWith('update:')),false);
+});
+
 test('legacy nonstandard payment terms are preserved only when unchanged',async()=>{
  const legacy=port({readPeriod:async()=>({...values,payment_terms_days:15,id:record,updated_at:updatedAt})});
  await executeFinancePeriodCommand('asteria',{operation:'update',recordId:record,projectId:project,period:'2026-11',periodStart:'2026-11-15',expectedUpdatedAt:updatedAt,values:{payment_terms_days:15,forecast_to_complete:50}},legacy.value);
