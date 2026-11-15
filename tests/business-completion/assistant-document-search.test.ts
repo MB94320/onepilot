@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
-import {assistantDocumentPage,assistantDocumentPageSize,assistantDocumentSearch} from '../../src/lib/business/assistantDocumentSearch.ts';
+import {assistantDocumentPage,assistantDocumentPageSize,assistantDocumentSearch,assistantDocumentSourceSelection} from '../../src/lib/business/assistantDocumentSearch.ts';
 import {assistantSelection} from '../../src/lib/business/assistantTopics.ts';
 import {documentPulseSearchHref,readDocumentPulseReturn} from '../../src/lib/business/documentContextLinks.ts';
 import {documentCataloguePath,normalizeDocumentSearchPage} from '../../src/lib/business/documentReferences.ts';
@@ -40,6 +40,19 @@ test('a GED source cursor reconciles one exact authorized record even when its s
  assert.equal(ambiguous.detachedSource,null);
 });
 
+test('Pulse retains only one exact document from the fresh authorized search as a local source',()=>{
+ const rows=assistantDocumentSearch([
+  {id:first,code:'PROC-42',title:'Procédure qualité',owner_name:'Élodie',status:'review',download_url:'private'},
+  {id:second,code:'PROC-43',title:'Procédure achats',owner_name:'Marc',status:'active'},
+ ],'proc').rows;
+ assert.deepEqual(assistantDocumentSourceSelection(rows,second),{
+  assistant_search_document:second,assistant_search_version:'',
+ });
+ assert.equal(assistantDocumentSourceSelection(rows,'not-a-document'),null);
+ assert.equal(assistantDocumentSourceSelection(rows,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),null);
+ assert.equal(assistantDocumentSourceSelection([...rows,rows[0]],first),null);
+});
+
 test('GED find keeps tenant scope and sends the bounded query to the active catalogue',()=>{
  const selection=assistantSelection('ged','ged-find','nexa conseil',['documents'],{assistant_document:'PROC-42'});
  assert.equal(selection.intent?.read,'catalogue');
@@ -55,10 +68,13 @@ test('Pulse reads the guarded catalogue on demand and links canonical fiches',()
  assert.match(source,/updateWorkspace\(\{assistant_document:documentQuery,assistant_document_search:'open',assistant_document_page:'',assistant_search_document:'',assistant_search_version:''\}\)/);
  assert.match(source,/\/documents\/catalog',\{cache:'no-store',credentials:'same-origin',signal\}/);
  assert.match(source,/assistantDocumentSearch\(result\.rows,requestedDocumentQuery\?\?'',workspace\.assistant_search_document\)/);
+ assert.match(source,/assistantDocumentSourceSelection\(documentSearchSource\?\.rows\?\?\[\],documentId\)/);
+ assert.match(source,/updateWorkspace\(selection\)/);
  assert.match(source,/documentCataloguePath\(orgId,entry\.id,requestedDocumentQuery,'pulse-search',documentPage\+1\)/);
  assert.match(source,/documentStatusLabel\(entry\.status,locale\)/);
  assert.match(source,/entry\.owner\?\?copy\.unassigned/);
- for(const label of ['Rechercher dans le catalogue','Aucune fiche accessible ne correspond à cette recherche.','Search catalogue','No accessible record matches this search.'])assert.ok(source.includes(label),label);
+ for(const label of ['Rechercher dans le catalogue','Aucune fiche accessible ne correspond à cette recherche.','Utiliser comme source','Le contenu du fichier n’est ni lu ni analysé.',
+  'Search catalogue','No accessible record matches this search.','Use as source','The file contents are neither read nor analyzed.'])assert.ok(source.includes(label),label);
 });
 
 test('a submitted search survives a fresh URL read and editing clears the trigger',()=>{

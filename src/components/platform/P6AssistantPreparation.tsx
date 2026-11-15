@@ -17,7 +17,7 @@ import {ambiguousPulseParameters,pulseDocumentSourceState,pulseDraftContextKey,p
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,assistantRequestedProject,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
-import {assistantDocumentPage,assistantDocumentReviewEntries,assistantDocumentSearch} from '@/lib/business/assistantDocumentSearch';
+import {assistantDocumentPage,assistantDocumentReviewEntries,assistantDocumentSearch,assistantDocumentSourceSelection} from '@/lib/business/assistantDocumentSearch';
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import type {PulseProjectAnalysis} from '@/lib/server/pulseProjectAnalysis';
 import {formatP6Currency,formatP6Date,formatP6Month,formatP6Number} from "@/lib/p6-ui/formatters";
@@ -136,6 +136,7 @@ const preparationCopy = {
   absencePeriod:'Période de consultation des absences',from:'Du',to:'Au',invalidAbsencePeriod:'Corrigez les dates pour ouvrir les absences de cette période.',
   documentQuery:'Document recherché',documentQueryPlaceholder:'Référence, titre ou propriétaire',invalidDocumentQuery:'La recherche documentaire doit contenir au plus 120 caractères sans caractère de contrôle.',
   searchCatalogue:'Rechercher dans le catalogue',searchDescription:'Lecture directe des métadonnées autorisées : référence, titre, propriétaire et statut.',searchingCatalogue:'Recherche dans le catalogue…',searchEmpty:'Aucune fiche accessible ne correspond à cette recherche.',searchResults:'Résultats documentaires',searchCount:(count:number)=>`${count} fiche(s) accessible(s) trouvée(s).`,documentOwner:'Propriétaire',unassigned:'Non renseigné',searchUnavailable:'La recherche dans le catalogue est indisponible.',
+  useSearchSource:'Utiliser comme source',selectedSearchSource:'Source documentaire retenue',selectedSearchSourceNotice:'Seules les métadonnées autorisées de cette fiche sont retenues. Le contenu du fichier n’est ni lu ni analysé.',
   workQuestion:'Question de travail',draftNotice:'Le brouillon reste dans cette page jusqu’à l’envoi pour analyse.',
   readOnlyDraftNotice:'Cette vue consulte les sources autorisées. La question reste un brouillon local et aucun moteur d’analyse ne la reçoit.',
   accessibleSources:'Routes métier autorisées',noSource:'Aucune route source autorisée pour cette intention dans votre périmètre.',unusableSources:'Routes sources non utilisables par P6ONE Pulse pour cette intention :',
@@ -172,6 +173,7 @@ const preparationCopy = {
   absencePeriod:'Leave review period',from:'From',to:'To',invalidAbsencePeriod:'Correct the dates to open leave records for this period.',
   documentQuery:'Document search',documentQueryPlaceholder:'Reference, title or owner',invalidDocumentQuery:'Document search must contain no more than 120 characters and no control character.',
   searchCatalogue:'Search catalogue',searchDescription:'Direct read of authorized metadata: reference, title, owner and status.',searchingCatalogue:'Searching catalogue…',searchEmpty:'No accessible record matches this search.',searchResults:'Document results',searchCount:(count:number)=>`${count} accessible record(s) found.`,documentOwner:'Owner',unassigned:'Not provided',searchUnavailable:'Catalogue search is unavailable.',
+  useSearchSource:'Use as source',selectedSearchSource:'Selected document source',selectedSearchSourceNotice:'Only this record’s authorized metadata is retained. The file contents are neither read nor analyzed.',
   workQuestion:'Working question',draftNotice:'The draft stays on this page until you request analysis.',
   readOnlyDraftNotice:'This view reads authorized sources. Your question remains a local draft and is never sent to an analysis engine.',
   accessibleSources:'Authorized business source routes',noSource:'No source route is authorized for this intent within your scope.',unusableSources:'Source routes P6ONE Pulse cannot use for this intent:',
@@ -389,6 +391,10 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const detachedSearchSource=documentSearchSource?.detachedSource??null;
   const searchSource=matchingSearchSource??detachedSearchSource;
   const clearSearchSource=()=>updateWorkspace({assistant_search_document:'',assistant_search_version:''});
+  const selectSearchSource=(documentId:string)=>{
+   const selection=assistantDocumentSourceSelection(documentSearchSource?.rows??[],documentId);
+   if(selection)updateWorkspace(selection);
+  };
   const versionRequested=Boolean(workspace.assistant_search_version);
   const requestedVersion=normalizeDocumentIdentifier(workspace.assistant_search_version);
   const clearRequestedVersion=()=>updateWorkspace({assistant_search_version:''});
@@ -734,6 +740,11 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           <p role="status">{documentSearchSource.total===0?copy.searchEmpty:copy.searchCount(documentSearchSource.total)}</p>
           {workspace.assistant_search_document&&!searchSource&&<P6CoverageNotice title={copy.searchSource} tone="warning"
             action={<P6Button onClick={clearSearchSource}>{copy.clearSearchSource}</P6Button>}>{copy.searchSourceMissing}</P6CoverageNotice>}
+          {matchingSearchSource&&!versionRequested&&<P6CoverageNotice title={copy.selectedSearchSource}
+            action={<P6Button onClick={clearSearchSource}>{copy.clearSearchSource}</P6Button>}>
+            <strong>{matchingSearchSource.code} · {matchingSearchSource.title}</strong>
+            <p>{copy.selectedSearchSourceNotice}</p>
+          </P6CoverageNotice>}
           {detachedSearchSource&&<P6CoverageNotice title={copy.searchSource}
             action={<P6Button onClick={clearSearchSource}>{copy.clearSearchSource}</P6Button>}>
             <p>{copy.searchSourceOutsideResults}</p>
@@ -757,6 +768,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           {documentResults.length>0&&<ul className="grid gap-2 sm:grid-cols-2">{documentResults.map(entry=><li key={entry.id} className="min-w-0 space-y-1 rounded-lg border border-slate-200 p-3 [overflow-wrap:anywhere] dark:border-slate-700">
             {versionRequested&&entry.id===searchSource?.id?<span>{entry.code} · {entry.title}</span>:<Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full text-left'} href={documentCataloguePath(orgId,entry.id,requestedDocumentQuery,'pulse-search',documentPage+1)}>{entry.code} · {entry.title}</Link>}
             {entry.id===searchSource?.id&&<span className="block text-xs font-semibold">{copy.searchSource}</span>}
+            {entry.id!==searchSource?.id&&<P6Button variant="ghost" onClick={()=>selectSearchSource(entry.id)}>{copy.useSearchSource}</P6Button>}
             <span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">{documentStatusLabel(entry.status,locale)} · {copy.documentOwner}: {entry.owner??copy.unassigned}</span>
           </li>)}</ul>}
           <P6Pagination count={documentResultCount} page={documentPage} pages={documentPages}

@@ -7,6 +7,16 @@ export type AssistantDocumentSearchEntry={
  id:string;code:string;title:string;owner:string|null;status:string|null;
 };
 
+/** Keeps a Pulse source selection inside the exact, freshly projected search
+ * result. The caller persists only the opaque document id; no file metadata or
+ * content is promoted into the workspace URL. */
+export function assistantDocumentSourceSelection(rows:readonly AssistantDocumentSearchEntry[],documentId:string){
+ const id=normalizeDocumentIdentifier(documentId);
+ if(!id)return null;
+ const matches=rows.filter(row=>row.id===id);
+ return matches.length===1?{assistant_search_document:id,assistant_search_version:''} as const:null;
+}
+
 export function assistantDocumentReviewEntries(value:unknown):DocumentReviewEntry[]{
  if(!Array.isArray(value))throw Error('CATALOGUE_INCOMPLETE');
  const seen=new Set<string>();
