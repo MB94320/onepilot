@@ -57,8 +57,9 @@ test('canonical baseline and recorded observations produce a measured zero and a
  assert.match(html,/data-metric="First-pass quality · OQD"><strong>0\.0 %/);
  assert.match(html,/data-metric="Depth of delay · DoD"><strong>1 day/);
  assert.match(html,/Recorded deliveries: 1/);
+ assert.match(html,/Deliveries assessed by the measurement date: 1 of 1/);
  assert.match(html,/Baseline deadlines in the calculation: 1/);
- assert.match(html,/<summary[^>]*>OTD \/ DoD source references<\/summary>/);
+ assert.match(html,/<summary[^>]*>OTD \/ OQD \/ DoD source references<\/summary>/);
  assert.match(html,/<strong>LIV-01<\/strong>/);
  assert.match(html,/Applicable baseline[\s\S]*?Version 1 · baseline-v1/);
  assert.match(html,/Calendar[\s\S]*?calendar · Version 1/);
@@ -67,7 +68,7 @@ test('canonical baseline and recorded observations produce a measured zero and a
 test('unavailable baselines do not erase recorded first-pass quality or fabricate delivery indicators',()=>{
  const html=render('FR',{isError:true});
  assert.match(html,/Sources d’exécution indisponibles/);
- assert.match(html,/<summary[^>]*>Références des mesures OTD \/ DoD<\/summary>/);
+ assert.match(html,/<summary[^>]*>Références des mesures OTD \/ OQD \/ DoD<\/summary>/);
  assert.match(html,/Les baselines ne sont pas accessibles ou la source est indisponible/);
  assert.doesNotMatch(html,/baseline-v1/);
  assert.match(html,/data-metric="Ponctualité · OTD"><strong>Non mesuré/);
@@ -76,6 +77,23 @@ test('unavailable baselines do not erase recorded first-pass quality or fabricat
  assert.match(render('EN',{isFetching:true,isSuccess:true,data:{sources:[baseline]}}),/data-metric="On-time delivery · OTD"><strong>Reading approved baselines…/);
  assert.match(render('EN',{},[]),/No active deliverables in scope/);
  assert.doesNotMatch(render('EN',{isSuccess:true,data:{sources:[baseline]}},[{...row,organization_id:'other'}]),/data-metric=/);
+});
+
+test('OQD date and denominator remain intelligible in both locales during a baseline refusal',()=>{
+ const late={...row,first_time_right:true,first_time_right_date:'2026-11-18'};
+ const fr=render('FR',{isError:true},[late]);
+ assert.match(fr,/data-metric="Qualité au premier passage · OQD"><strong>Non mesuré/);
+ assert.match(fr,/Livraisons évaluées à la date de mesure : 0 sur 1/);
+ assert.match(fr,/Évaluation postérieure à la mesure/);
+ assert.match(fr,/Date de l’évaluation[\s\S]*?18\/11\/2026/);
+ assert.doesNotMatch(fr,/Baseline applicable|baseline-v1/);
+ const en=render('EN',{isFetching:true},[late]);
+ assert.match(en,/data-metric="First-pass quality · OQD"><strong>Not measured/);
+ assert.match(en,/Deliveries assessed by the measurement date: 0 of 1/);
+ assert.match(en,/Assessment after the measurement date/);
+ assert.match(en,/Assessment date[\s\S]*?2026\/11\/18/);
+ assert.match(en,/Reading approved baselines…/);
+ assert.doesNotMatch(en,/Applicable baseline|baseline-v1/);
 });
 
 test('the fourth KPI includes planned, authorized deliverables without inventing actual deliveries',()=>{

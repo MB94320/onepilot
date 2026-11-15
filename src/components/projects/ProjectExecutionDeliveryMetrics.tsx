@@ -18,6 +18,7 @@ const copy={
   otd:'Ponctualité · OTD',oqd:'Qualité au premier passage · OQD',dod:'Profondeur de retard · DoD',
   otdDescription:'Livraisons à temps selon leur baseline validée applicable.',
   oqdDescription:'Livraisons conformes au premier passage.',
+  assessed:(known:string,total:string)=>'Livraisons évaluées à la date de mesure : '+known+' sur '+total,
   dodDescription:'Jours ouvrés cumulés sur les échéances de référence atteintes.',
   delivered:(count:string)=>'Livraisons enregistrées : '+count,
   due:(count:string)=>'Échéances de référence prises en compte : '+count,
@@ -33,6 +34,7 @@ const copy={
   otd:'On-time delivery · OTD',oqd:'First-pass quality · OQD',dod:'Depth of delay · DoD',
   otdDescription:'Deliveries on time against their applicable approved baseline.',
   oqdDescription:'Deliveries meeting requirements on the first pass.',
+  assessed:(known:string,total:string)=>'Deliveries assessed by the measurement date: '+known+' of '+total,
   dodDescription:'Total working days late for baseline deadlines that have elapsed.',
   delivered:(count:string)=>'Recorded deliveries: '+count,
   due:(count:string)=>'Baseline deadlines in the calculation: '+count,
@@ -60,6 +62,7 @@ export function ProjectExecutionDeliveryMetrics({orgId,organizationId,projectId,
   }
  }
  const metrics=report?.summary;
+ const assessed=report?.references.filter(reference=>reference.firstPass.value!==null).length??0;
  const number=(value:number)=>formatP6Number(value,{locale});
  const percentage=(value:number|null)=>formatP6Percent(value,{locale,precision:1,fallback:text.unavailable});
  const unavailableReferences=report?.references.some(reference=>!reference.due||!reference.calendar);
@@ -70,7 +73,7 @@ export function ProjectExecutionDeliveryMetrics({orgId,organizationId,projectId,
    <P6KpiGroup>
     <P6KpiCard label={text.deliverables} value={number(report.references.length)} description={text.deliverablesDescription+' '+text.delivered(number(metrics.OTD.sourceCount))}/>
     <P6KpiCard label={text.otd} value={pending?text.loading:percentage(metrics.OTD.value)} description={text.otdDescription+' '+text.delivered(number(metrics.OTD.sourceCount))}/>
-    <P6KpiCard label={text.oqd} value={percentage(metrics.OQD.value)} description={text.oqdDescription+' '+text.delivered(number(metrics.OQD.sourceCount))}/>
+    <P6KpiCard label={text.oqd} value={percentage(metrics.OQD.value)} description={text.oqdDescription+' '+text.assessed(number(assessed),number(metrics.OQD.sourceCount))}/>
     <P6KpiCard label={text.dod} value={pending?text.loading:metrics.DoD.value===null?text.unavailable:number(metrics.DoD.value)+' '+(metrics.DoD.value===1?text.day:text.days)}
       description={text.dodDescription+(metrics.DoD.value===null?'':' '+text.due(number(metrics.DoD.sourceCount)))}/>
    </P6KpiGroup>
