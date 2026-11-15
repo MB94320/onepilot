@@ -9,7 +9,7 @@ import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import type {GoldenColumn} from '@/components/golden/GoldenTable';
 import type {P6ExportPolicy} from '@/lib/p6-ui/exportAuthorization';
 import {formatP6Currency, formatP6Date, formatP6Number} from '@/lib/p6-ui/formatters';
-import {executiveCollectionsHref, executiveFinancialDecisions, executiveMarginSourceHref, executiveProjectStatus, executiveReceivableSourceHref, executiveScopeHref,
+import {executiveBudgetSourceHref, executiveCollectionsHref, executiveFinancialDecisions, executiveMarginSourceHref, executiveProjectStatus, executiveReceivableSourceHref, executiveScopeHref,
   type executiveDashboard, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {executiveObjectiveHref,executiveObjectiveSourceHref,type ExecutiveObjectiveReading} from '@/lib/pilotage/executiveSignals';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
@@ -42,7 +42,7 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   const objectiveCoverageComplete=objectives.state==='complete'&&objectives.measurementState==='complete'
     &&objectives.rows.every(row=>!row.measurementAmbiguous);
   const objectiveAttention=objectives.state==='complete'?objectives.rows.filter(row=>row.attention!==null):[];
-  const hasDecisions = summary.blocked.length > 0 || decisions.margin.length > 0 || decisions.overdue.length > 0 || decisions.undated.length > 0 || decisions.reconcile.length > 0 || objectiveAttention.length > 0;
+  const hasDecisions = summary.blocked.length > 0 || decisions.margin.length > 0 || decisions.overdue.length > 0 || decisions.undated.length > 0 || decisions.reconcile.length > 0 || decisions.budget.length > 0 || objectiveAttention.length > 0;
   const projectScope = (id: string) => ({projectId: id, year: scope.year});
   const projectName = (row: Pick<FinanceRow, 'code' | 'name'>) => [row.code, row.name].filter(Boolean).join(' · ');
   const projectLink = (row: Pick<FinanceRow, 'id' | 'code' | 'name'>) => {
@@ -65,6 +65,10 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
       measure:(row:FinanceRow) => copy.reconcileMeasure(row.reconciliationIssueCount ?? 0,row.reconciliationState==='partial'),
       href:(id:string,row:FinanceRow) => executiveReceivableSourceHref(orgId,id,row.reconciliationSource)
         ?? executiveCollectionsHref(orgId, projectScope(id), 'reconcile'), link:copy.reconcileSource},
+    {key:'budget', title:copy.budget, impact:copy.budgetImpact, recommendation:copy.budgetAction, rows:decisions.budget,
+      measure:(row:FinanceRow) => copy.budgetMeasure(money(row.eac,row.currency),money(row.baselineBudget,row.currency),money(row.budgetVariance===null?null:-row.budgetVariance,row.currency)),
+      href:(id:string,row:FinanceRow) => executiveBudgetSourceHref(orgId,id,row.budgetSource)
+        ?? executiveMarginSourceHref(orgId,projectScope(id)), link:copy.marginSource},
   ];
   const financeMeasurement = (value: number | null, state: FinanceRow['marginState'], currency:string|null) =>
     value !== null ? money(value,currency) : state === 'empty' ? copy.noPeriod : state === 'partial' ? copy.partial : copy.noFinance;
@@ -79,6 +83,10 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
     {key:'production', label:shared.production, value:row => row.production, displayValue:row => financeMeasurement(row.production, row.marginState,row.currency)},
     {key:'cost', label:shared.cost, value:row => row.cost, displayValue:row => financeMeasurement(row.cost, row.marginState,row.currency)},
     {key:'margin', label:shared.margin, value:row => row.margin, displayValue:row => financeMeasurement(row.margin, row.marginState,row.currency)},
+    {key:'baselineBudget', label:copy.budgetLabel, value:row => row.baselineBudget, displayValue:row => financeMeasurement(row.baselineBudget, row.budgetState,row.currency)},
+    {key:'etc', label:copy.etcLabel, value:row => row.etc, displayValue:row => financeMeasurement(row.etc, row.budgetState,row.currency)},
+    {key:'eac', label:copy.eacLabel, value:row => row.eac, displayValue:row => financeMeasurement(row.eac, row.budgetState,row.currency)},
+    {key:'budgetVariance', label:copy.budgetVariance, value:row => row.budgetVariance, displayValue:row => financeMeasurement(row.budgetVariance, row.budgetState,row.currency)},
     {key:'invoiced', label:shared.invoiced, value:row => row.invoiced, displayValue:row => financeMeasurement(row.invoiced, row.billingState,row.currency)},
     {key:'collected', label:shared.collected, value:row => row.collected, displayValue:row => financeMeasurement(row.collected, row.billingState,row.currency)},
     {key:'outstanding', label:shared.outstanding, value:row => row.outstanding, displayValue:row => financeMeasurement(row.outstanding, row.receivableState,row.currency)},

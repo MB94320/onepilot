@@ -2,13 +2,14 @@ import type { ExecutiveFinanceCoverage } from './executiveDashboard.ts';
 type DecisionCoverageRow={
  marginState:ExecutiveFinanceCoverage;billingState:ExecutiveFinanceCoverage;receivableState:ExecutiveFinanceCoverage;
  reconciliationState:ExecutiveFinanceCoverage;
+ budgetState?:ExecutiveFinanceCoverage;
 };
 
 /** Classify every visible project once from the canonical Finance read states. */
 export function pilotageDecisionCoverage(rows:readonly DecisionCoverageRow[]){
  let measured=0,empty=0,partial=0,unavailable=0;
  for(const row of rows){
-  const states=[row.marginState,row.billingState,row.receivableState,row.reconciliationState];
+  const states=[row.marginState,row.billingState,row.receivableState,row.reconciliationState,...(row.budgetState?[row.budgetState]:[])];
   if(states.some(state=>state==='unavailable'||state==='denied'))unavailable++;
   else if(states.some(state=>state==='partial'))partial++;
   else if(states.every(state=>state==='empty'))empty++;

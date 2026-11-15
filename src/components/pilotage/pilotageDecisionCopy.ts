@@ -2,7 +2,7 @@ const fr = {
   title: 'Décisions et actions',
   subtitle: 'Vérifiez les écarts puis ouvrez le registre source pour prendre en charge l’action.',
   empty: 'Aucun point à traiter dans les sources vérifiées',
-  emptyDetail: 'Les projets et les périodes financières accessibles ne signalent aucun blocage, déficit ou solde à régulariser.',
+  emptyDetail: 'Les projets et les périodes financières accessibles ne signalent aucun blocage, dépassement budgétaire, déficit ou solde à régulariser.',
   noPortfolio: 'Aucun projet dans le périmètre',
   noPortfolioDetail: 'Aucune décision projet ne peut être évaluée tant que le périmètre ne contient aucun projet accessible.',
   incomplete: 'Couverture des décisions partielle',
@@ -30,6 +30,10 @@ const fr = {
   reconcileMeasure: (count:number,partial:boolean) => partial
     ? `${count} écart(s) confirmé(s) · couverture partielle`
     : `${count} période(s) à rapprocher`,
+  budget: 'Projections au-delà du budget', budgetImpact: 'L’EAC de la dernière période Finance datée dépasse le budget de référence du projet.',
+  budgetAction: 'Vérifiez le coût réel, le reste à faire et le budget dans Valorisation avant arbitrage.',
+  budgetSource: 'Dernière période Finance datée', budgetLabel: 'Budget de référence', etcLabel: 'Reste à faire (ETC)', eacLabel: 'Coût à terminaison (EAC)', budgetVariance: 'Écart au budget',
+  budgetMeasure: (eac:string,budget:string,overrun:string) => `EAC ${eac} · Budget ${budget} · Dépassement ${overrun}`,
   blockedImpact: 'Le blocage ou la suspension appelle une revue de projet.',
   objectiveAttention: 'Objectifs à décider', objectiveImpact: 'La trajectoire, l’échéance ou la mesure requiert une décision explicite.',
   objectiveAction: 'Ouvrez l’objectif exact, qualifiez la mesure et consignez le responsable de la décision.', objectiveSource: 'Objectifs du périmètre et de l’exercice sélectionnés',
@@ -42,7 +46,7 @@ const en: typeof fr = {
   title: 'Decisions and actions',
   subtitle: 'Review variances and open the source register to follow up.',
   empty: 'No items to address in the verified sources',
-  emptyDetail: 'Accessible projects and financial periods show no blockers, deficits or outstanding balances requiring attention.',
+  emptyDetail: 'Accessible projects and financial periods show no blockers, budget overruns, deficits or outstanding balances requiring attention.',
   noPortfolio: 'No project in scope',
   noPortfolioDetail: 'No project decision can be assessed while the scope contains no accessible project.',
   incomplete: 'Partial decision coverage',
@@ -70,6 +74,10 @@ const en: typeof fr = {
   reconcileMeasure: (count:number,partial:boolean) => partial
     ? `${count} confirmed variance(s) · partial coverage`
     : `${count} period(s) to reconcile`,
+  budget: 'Forecasts above budget', budgetImpact: 'The EAC from the latest dated Finance period exceeds the project baseline budget.',
+  budgetAction: 'Review actual cost, remaining work and baseline budget in Valuation before deciding.',
+  budgetSource: 'Latest dated Finance period', budgetLabel: 'Baseline budget', etcLabel: 'Estimate to complete (ETC)', eacLabel: 'Estimate at completion (EAC)', budgetVariance: 'Budget variance',
+  budgetMeasure: (eac:string,budget:string,overrun:string) => `EAC ${eac} · Budget ${budget} · Overrun ${overrun}`,
   blockedImpact: 'A blocker or hold calls for a project review.',
   objectiveAttention: 'Objectives requiring a decision', objectiveImpact: 'The trajectory, due date or measurement requires an explicit decision.',
   objectiveAction: 'Open the exact objective, qualify its measurement and record the person accountable for the decision.', objectiveSource: 'Objectives in the selected scope and financial year',

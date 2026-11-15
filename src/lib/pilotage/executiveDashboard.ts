@@ -1,9 +1,10 @@
-import {financeReceivable, financeReceivableAlertMatches, summarizeFinancePeriods, type FinancePeriod} from '../business/financePeriods.ts';
+import {financePeriodSourceHref, financeReceivable, financeReceivableAlertMatches, summarizeFinancePeriods, type FinancePeriod} from '../business/financePeriods.ts';
 import {financeBillingCollectionsRecordHref} from '../finance/billingCollectionsNavigation.ts';
 import {dateDay} from '../business/calendar.ts';
 import {financeCollectionCurrencyCode, financeCollectionCurrencyCoverage} from '../finance/collectionCurrencyCoverage.ts';
 import {financeReceivableReconciliation} from '../finance/receivableReconciliation.ts';
 import {readPilotageProjectScope} from './projectScope.ts';
+import {executiveBudgetForecast} from './executiveBudgetForecast.ts';
 
 export type ExecutiveProject = {
   id: string;
@@ -13,7 +14,7 @@ export type ExecutiveProject = {
   currency: string | null;
   project_manager_name: string | null;
 };
-export type ExecutivePeriod = FinancePeriod & {id?: unknown; project_id: string; period_start: string};
+export type ExecutivePeriod = FinancePeriod & {id?: unknown; project_id: string; period_start: string; baseline_budget?: unknown};
 export type ExecutiveReceivableSource = {periodId: string; periodStart: string};
 export type ExecutiveScope = {projectId: string | null; year: string | null; valid: boolean};
 export type ExecutiveFinanceCoverage = 'complete' | 'empty' | 'partial' | 'unavailable' | 'denied';
@@ -65,6 +66,15 @@ function singleReceivableSource(rows: readonly {period: ExecutivePeriod}[]): Exe
 /** Open the valuation register that owns production, cost and margin for the selected executive scope. */
 export function executiveMarginSourceHref(orgId: string, scope: Pick<ExecutiveScope, 'projectId' | 'year'>) {
   return executiveScopeHref(orgId, scope, 'finance').replace(/\/finance(?=\?|$)/, '/finance/marges');
+}
+
+/** Open the exact Finance snapshot that owns the budget and EAC decision. */
+export function executiveBudgetSourceHref(
+  orgId: string,
+  projectId: string,
+  source: ExecutiveReceivableSource | null,
+) {
+  return source ? financePeriodSourceHref(orgId, 'marges', projectId, source.periodId, source.periodStart) : null;
 }
 
 const statuses = {
@@ -127,6 +137,9 @@ export function executiveDashboard(
     const projectCurrency = comparable.get(project.id) ?? null;
     const comparableCurrency = projectCurrency !== null;
     const totals = summarizeFinancePeriods(comparableCurrency ? rows : [], today);
+    const budgetForecast = comparableCurrency ? executiveBudgetForecast(rows) : {
+      state: 'partial' as const, budget: null, actualCost: null, etc: null, eac: null, variance: null, source: null,
+    };
     const receivables = comparableCurrency ? rows.map(period => ({period, receivable: financeReceivable(period)})) : [];
     const reconciliations = comparableCurrency ? rows.map(period => ({
       period,
@@ -149,6 +162,7 @@ export function executiveDashboard(
     const reconciliationState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
       : !comparableCurrency || reconciliations.some(row => row.reconciliation.state === 'partial'
         || row.reconciliation.state === 'invalid_amount') ? 'partial' : 'complete';
+    const budgetState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : budgetForecast.state;
     return {
       ...project, currency: projectCurrency, periodCount: rows.length,
       production: totals.totals.production, cost: totals.totals.costs, margin: totals.margin, marginState,
@@ -164,6 +178,12 @@ export function executiveDashboard(
       reconciliationState,
       reconciliationIssueCount: periods.state === 'complete' && comparableCurrency ? reconciliationIssues.length : null,
       reconciliationSource: periods.state === 'complete' && comparableCurrency ? singleReceivableSource(reconciliationIssues) : null,
+      baselineBudget: budgetState === 'complete' ? budgetForecast.budget : null,
+      etc: budgetState === 'complete' ? budgetForecast.etc : null,
+      eac: budgetState === 'complete' ? budgetForecast.eac : null,
+      budgetVariance: budgetState === 'complete' ? budgetForecast.variance : null,
+      budgetSource: budgetState === 'complete' ? budgetForecast.source : null,
+      budgetState,
     };
   });
   const billingState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state
@@ -198,6 +218,8 @@ export function executiveFinancialDecisions(rows: ReturnType<typeof executiveDas
       .sort((left, right) => right.undatedCount! - left.undatedCount!),
     reconcile: rows.filter(row => row.reconciliationIssueCount !== null && row.reconciliationIssueCount > 0)
       .sort((left, right) => right.reconciliationIssueCount! - left.reconciliationIssueCount!),
+    budget: rows.filter(row => row.budgetState === 'complete' && row.budgetVariance !== null && row.budgetVariance < 0)
+      .sort((left, right) => left.budgetVariance! - right.budgetVariance!),
     partial: rows.filter(row => row.marginState === 'partial' || row.receivableState === 'partial'),
   };
 }
