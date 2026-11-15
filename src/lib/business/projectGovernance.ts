@@ -45,3 +45,54 @@ export function validateProjectRecordRequest(value: unknown) {
 export function projectRecordTargetMatches(projectId: string, command: ReturnType<typeof validateProjectRecordRequest>, versions: readonly {id: string}[]) {
   return command.operation === 'CREATE_PROJECT_RECORD' ? command.targetId === projectId : versions.some(version => version.id === command.targetId);
 }
+
+export type ProjectRecordVersionReference = Readonly<{
+ id:string;document_id:string;kind:ProjectRecordKind;version:number;revision:number;
+}>;
+export type ProjectRecordIntent = Readonly<{
+ command:ReturnType<typeof validateProjectRecordRequest>;
+ organizationId:string;actorId:string;projectId:string;kind:ProjectRecordKind;source:ProjectRecordVersionReference|null;
+}>;
+
+type ProjectRecordWriteResult =
+ | {state:'received';id:string}
+ | {state:'refused';message:string|null}
+ | {state:'unconfirmed'};
+
+export async function sendProjectRecordIntent(
+ intent:ProjectRecordIntent,send:(command:ProjectRecordIntent['command'])=>Promise<Response>,
+):Promise<ProjectRecordWriteResult>{
+ const response=await send(intent.command).catch(()=>null);
+ if(!response)return {state:'unconfirmed'};
+ const body=await response.json().catch(()=>null) as {ok?:boolean;message?:unknown;result?:{id?:unknown}}|null;
+ if(!response.ok){
+  if(response.status>=400&&response.status<500&&response.status!==408&&response.status!==429)
+   return {state:'refused',message:typeof body?.message==='string'?body.message:null};
+  return {state:'unconfirmed'};
+ }
+ const id=body?.result?.id;
+ if(body?.ok!==true||typeof id!=='string'||!uuid.test(id))return {state:'unconfirmed'};
+ const changesIdentity=intent.command.operation==='CREATE_PROJECT_RECORD'||intent.command.operation==='REVISE_PROJECT_RECORD';
+ return (changesIdentity?id===intent.command.targetId:id!==intent.command.targetId)?{state:'unconfirmed'}:{state:'received',id};
+}
+
+type ReadVersion=ProjectRecordVersionReference&{organization_id:string;project_id:string;source_version_id:string|null;status:string;created_by:string;updated_by:string;validated_by:string|null};
+
+/** Reopen only the governed version reported by the command, in the same project and publication state. */
+export function findProjectRecordReceipt<T extends ReadVersion>(intent:ProjectRecordIntent,id:string,projectId:string,versions:readonly T[]){
+ if(projectId!==intent.projectId)return null;
+ const matches=versions.filter(version=>version.id===id);
+ if(matches.length!==1)return null;
+ const [version]=matches;
+ if(version.organization_id!==intent.organizationId||version.project_id!==intent.projectId||version.kind!==intent.kind||
+    !uuid.test(version.document_id)||!Number.isInteger(version.version)||!Number.isInteger(version.revision))return null;
+ const {source,command}=intent;
+ if(command.operation==='CREATE_PROJECT_RECORD')
+  return version.created_by===intent.actorId&&version.source_version_id===null&&version.version===1&&version.revision===1&&version.status==='DRAFT'?version:null;
+ if(!source||version.document_id!==source.document_id)return null;
+ if(command.operation==='REVISE_PROJECT_RECORD')
+  return version.created_by===intent.actorId&&version.source_version_id===source.id&&version.version>source.version&&version.revision===1&&version.status==='DRAFT'?version:null;
+ const status=command.operation==='VALIDATE_PROJECT_RECORD'?'VALIDATED':'DRAFT';
+ return version.id===source.id&&version.updated_by===intent.actorId&&version.version===source.version&&version.revision===source.revision+1&&
+  version.status===status&&(status!=='VALIDATED'||version.validated_by===intent.actorId)?version:null;
+}

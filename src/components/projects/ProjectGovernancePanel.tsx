@@ -1,5 +1,5 @@
 'use client';
-import {useState, type ReactNode} from 'react';
+import {useRef,useState, type ReactNode} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {P6Accordion, P6Button, P6Drawer, P6EmptyState, P6PropertyGrid, P6SectionCard} from '@/components/p6/P6Primitives';
 import {P6BusinessForm} from '@/components/p6/P6BusinessForm';
@@ -8,19 +8,30 @@ import {P6DataTable} from '@/components/p6/P6DataTable';
 import {ProjectBaselineSnapshot,type BaselineSnapshotData} from './ProjectBaselineSnapshot';
 import {P6SearchableSelect} from '@/components/p6/P6SearchableSelect';
 import {P6SemanticBadge} from '@/components/p6/P6BusinessBadge';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
+import {useAuth} from '@/lib/AuthContext';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {goldenInputClassName, goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
 import {formatP6Date, formatP6DateTime, formatP6Number} from '@/lib/p6-ui/formatters';
-import {projectRecordFields, projectRecordKinds, projectRecordLabels, type ProjectRecordContent, type ProjectRecordKind, type ProjectRecordOperation, type RaciRow} from '@/lib/business/projectGovernance';
+import {findProjectRecordReceipt,projectRecordFields,projectRecordKinds,projectRecordLabels,sendProjectRecordIntent,validateProjectRecordRequest,type ProjectRecordIntent,type ProjectRecordContent,type ProjectRecordKind,type ProjectRecordOperation,type RaciRow} from '@/lib/business/projectGovernance';
 import {CanonicalQualityRecordForm} from '@/components/quality/CanonicalQualityRecordForm';
 
 type Task = {id: string; code: string; wbs: string; name: string; startDate: string|null; dueDate: string|null; plannedHours: number; responsibleId: string|null};
 type Snapshot = BaselineSnapshotData & {project: {id: string; code: string; name: string}; tasks: Task[]; risks: {id: string; code: string; title: string; status: string}[]};
-type Version = {id: string; document_id: string; kind: ProjectRecordKind; version: number; revision: number; status: 'DRAFT'|'VALIDATED'; content: ProjectRecordContent; snapshot: Snapshot; created_by: string; updated_at: string; validated_by: string|null; validated_at: string|null; reason: string};
+type Version = {id: string; document_id: string; organization_id:string; project_id:string; source_version_id:string|null; kind: ProjectRecordKind; version: number; revision: number; status: 'DRAFT'|'VALIDATED'; content: ProjectRecordContent; snapshot: Snapshot; created_by: string; updated_at: string; validated_by: string|null; updated_by:string; validated_at: string|null; reason: string};
 type Detail = {projectRecordsV1: boolean; versions: Version[]; canWrite: boolean; canApprove: boolean; currentSnapshot: Snapshot; people: {id: string; name: string}[]; actions: {id: string; code: string; title: string; status: string}[];closeout?:{review:{id:string;decision:string|null;score:number|null;createdAt:string;reviewerId:string|null;fresh:boolean}|null;unresolved:boolean;canClose:boolean}};
 type Editor = {kind: ProjectRecordKind; version: Version|null; content: ProjectRecordContent; initial: ProjectRecordContent};
+type GovernanceRecovery={intent:ProjectRecordIntent;receiptId:string|null;message?:string};
 
 /** Canonical DOCUMENT versions, Resource references and WBS projections; no mock persistence. */
 export function ProjectGovernancePanel({orgId, projectId,canExport=false}: {orgId: string; projectId: string;canExport?:boolean}) {
+  const english=useP6SelectorLanguage()==='EN';
+  const text=(fr:string,en:string)=>english?en:fr;
+  const {active,allowedModules,loading,error,switching}=useP6Tenant();
+  const {rawUser,isLoadingAuth}=useAuth();
+  const actorId=isLoadingAuth?null:rawUser?.id??null;
+  const canonicalProjectId=projectId.toLowerCase();
+  const activeOrganization=!loading&&!error&&!switching&&active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('projects')?active.id:null;
   const url = `/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/governance`;
   const query = useQuery<Detail>({queryKey: ['project-governance', orgId, projectId], retry: false, queryFn: async ({signal}) => {
     const response = await fetch(url, {signal, cache: 'no-store'});
@@ -32,17 +43,65 @@ export function ProjectGovernancePanel({orgId, projectId,canExport=false}: {orgI
   const [editor, setEditor] = useState<Editor|null>(null);
   const [pending, setPending] = useState<{operation: ProjectRecordOperation; version: Version}|null>(null);
   const [reason, setReason] = useState('');
+  const [recovery,setRecovery]=useState<GovernanceRecovery|null>(null);
+  const [working,setWorking]=useState(false);
+  const inFlight=useRef(false);
   const data = query.data;
-  const selected = data?.versions.find(version => version.id === selectedId) ?? data?.versions[0];
+  const selected = data?.versions.find(version => version.id === selectedId);
+  const canWriteOperation=(operation:ProjectRecordOperation)=>Boolean(activeOrganization&&actorId&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&
+   data?.currentSnapshot?.project?.id===canonicalProjectId&&(operation==='VALIDATE_PROJECT_RECORD'?data.canApprove:data.canWrite));
+  const scopeUnavailable=text('Actualisez la fiche et vérifiez vos droits sur le projet.','Refresh the record and check your access to this project.');
   const people = data?.people ?? [];
   const person = (id?: string|null) => people.find(item => item.id === id)?.name ?? (id || 'Non renseigné');
   const personOptions = [{value: '', label: 'Choisir une ressource'}, ...people.map(item => ({value: item.id, label: item.name}))];
-  async function command(operation: ProjectRecordOperation, targetId: string, payload: Record<string, unknown>) {
-    const response = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({operation, targetId, requestId: crypto.randomUUID(), payload, reason})});
-    const result = await response.json(); if (!response.ok) throw Error(result.message);
-    setSelectedId(result.result.id); setEditor(null); setPending(null); setReason(''); setViewing(true); await query.refetch();
+  async function executeIntent(intent:ProjectRecordIntent,receiptId:string|null,retry:boolean){
+   if(inFlight.current||activeOrganization!==intent.organizationId||actorId!==intent.actorId||(!receiptId&&!canWriteOperation(intent.command.operation)))return;
+   inFlight.current=true;
+   setWorking(true);
+   try{
+    if(!receiptId){
+     const result=await sendProjectRecordIntent(intent,command=>fetch(url,{method:'POST',cache:'no-store',credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(command)}));
+     if(result.state==='refused'){
+      if(!retry)throw Error(result.message??scopeUnavailable);
+      setRecovery({intent,receiptId:null,message:result.message??scopeUnavailable});
+      return;
+     }
+     if(result.state==='unconfirmed'){setRecovery({intent,receiptId:null});return;}
+     receiptId=result.id;
+    }
+    setRecovery({intent,receiptId});
+    const refreshed=await query.refetch().catch(()=>null);
+    const version=refreshed?.isSuccess&&!refreshed.isPlaceholderData&&Array.isArray(refreshed.data?.versions)&&
+     findProjectRecordReceipt(intent,receiptId,refreshed.data.currentSnapshot?.project?.id??'',refreshed.data.versions);
+    if(!version)return;
+    setSelectedId(version.id);
+    setEditor(null);
+    setPending(null);
+    setRecovery(null);
+    setReason('');
+    setViewing(true);
+   }finally{
+    inFlight.current=false;
+    setWorking(false);
+   }
+  }
+  async function command(operation:ProjectRecordOperation,targetId:string,payload:Record<string,unknown>){
+   if(inFlight.current||recovery)return;
+   if(!activeOrganization||!actorId||!canWriteOperation(operation)||query.isFetching)throw Error(scopeUnavailable);
+   const source=operation==='CREATE_PROJECT_RECORD'?null:data?.versions.find(version=>version.id===targetId);
+   if(operation!=='CREATE_PROJECT_RECORD'&&(!source||source.organization_id!==activeOrganization||source.project_id!==canonicalProjectId||
+      (operation!=='REVISE_PROJECT_RECORD'&&payload.revision!==source.revision)))throw Error(scopeUnavailable);
+   const body=validateProjectRecordRequest({operation,targetId,requestId:crypto.randomUUID(),payload,reason});
+   const kind=source?.kind??body.payload.kind as ProjectRecordKind;
+   await executeIntent({command:body,organizationId:activeOrganization,actorId,projectId:canonicalProjectId,kind,source:source??null},null,false);
+  }
+  function closeDrawer(){
+   if(inFlight.current)return;
+   setEditor(null);setViewing(false);setPending(null);
   }
   function start(kind: ProjectRecordKind, version: Version|null = null) {
+    if(inFlight.current||recovery)return;
     const previousReview = kind==='BASELINE' ? data?.versions.find(item=>item.kind==='RDL'&&item.status==='VALIDATED') : undefined;
     const organization = kind==='BASELINE' ? data?.versions.find(item=>item.kind==='KOM'&&item.status==='VALIDATED') : undefined;
     const content = structuredClone(version?.content ?? previousReview?.content ?? {});
@@ -94,7 +153,17 @@ export function ProjectGovernancePanel({orgId, projectId,canExport=false}: {orgI
     </P6Accordion>
   </div>;
   return <P6SectionCard title="Gouvernance — KOM / RdL / Baseline / OBS-RACI / RETEX" description="Documents versionnés, baseline de référence, organisation et responsabilités liés aux objets canoniques du projet.">
-    {query.isPending ? <p role="status">Chargement de la gouvernance…</p> : query.error ? <P6EmptyState title="Gouvernance non disponible" description={query.error.message}/> : !data?.projectRecordsV1 ? <P6EmptyState title="Contrat de gouvernance non activé" description="Aucun compte rendu n’est simulé."/> : <>
+    {recovery&&activeOrganization===recovery.intent.organizationId&&actorId===recovery.intent.actorId&&<P6SectionCard title={text('Vérifier l’enregistrement du document','Verify the document update')}>
+     <p className="text-sm" role="status">{recovery.receiptId?
+      text('Le reçu désigne une version précise. Relisez le registre pour ouvrir cette version.','The receipt identifies a specific version. Read the register again to open that version.'):
+      text('Le résultat est incertain. Relancez la même commande avec son identifiant initial.','The result is uncertain. Retry the same command with its original identifier.')}</p>
+     {recovery.message&&<p className="text-sm" role="alert">{recovery.message}</p>}
+     <P6Button loading={working} disabled={!recovery.receiptId&&!canWriteOperation(recovery.intent.command.operation)}
+      onClick={()=>void executeIntent(recovery.intent,recovery.receiptId,true)}>{recovery.receiptId?
+       text('Relancer la lecture','Retry read'):text('Reprendre la même commande','Resume the same command')}</P6Button>
+    </P6SectionCard>}
+    {query.isPending ? <p role="status">Chargement de la gouvernance…</p> : query.error ? <P6EmptyState title="Gouvernance non disponible" description={query.error.message}
+      action={<P6Button loading={query.isFetching} onClick={()=>void query.refetch()}>{text('Relancer la lecture','Retry read')}</P6Button>}/> : !data?.projectRecordsV1 ? <P6EmptyState title="Contrat de gouvernance non activé" description="Aucun compte rendu n’est simulé."/> : <>
       <P6SectionCard title="Revue de clôture — décision distincte du RETEX" description="Une action critique ouverte, une exigence critique non conforme ou une NC ouverte interdit la clôture ; un RETEX validé ne les lève pas.">
         <P6PropertyGrid columns={2} items={[
           {label:'Décision de clôture',value:<P6SemanticBadge label={data.closeout?.review?.decision==='NO_GO'?'Clôture refusée':data.closeout?.review?.decision==='CONDITIONAL_GO'?'Clôture sous réserves':data.closeout?.canClose?'Clôture autorisée':'Non évaluée / bloquée'} tone={data.closeout?.canClose?'success':data.closeout?.review?.decision==='NO_GO'?'danger':'warning'}/>},
@@ -106,13 +175,13 @@ export function ProjectGovernancePanel({orgId, projectId,canExport=false}: {orgI
         {data.canWrite&&data.closeout?.review&&<P6Button onClick={()=>setClosureAction(true)}>Créer une action liée à la revue de clôture</P6Button>}
         {closureAction&&data.closeout?.review&&<CanonicalQualityRecordForm orgId={orgId} projectId={projectId} table="project_actions" source={{type:'gate',id:data.closeout.review.id,reference:`Revue de clôture · ${data.closeout.review.id}`,actionType:'monitoring'}} onClose={()=>setClosureAction(false)} onSaved={()=>{setClosureAction(false);void query.refetch();}}/>}
       </P6SectionCard>
-      <div className="mb-3 flex flex-wrap gap-2">{data.canWrite && projectRecordKinds.filter(kind=>!data.versions.some(version=>version.kind===kind)).map(kind=><P6Button key={kind} onClick={()=>start(kind)}>Créer {kind==='RDL'?'RdL':kind}</P6Button>)}</div>
+      <div className="mb-3 flex flex-wrap gap-2">{!recovery&&data.canWrite && projectRecordKinds.filter(kind=>!data.versions.some(version=>version.kind===kind)).map(kind=><P6Button key={kind} onClick={()=>start(kind)}>Créer {kind==='RDL'?'RdL':kind}</P6Button>)}</div>
       <P6DataTable canExport={canExport} label="Comptes rendus et versions" rows={data.versions} emptyTitle="Aucun compte rendu" emptyDescription="Commencez par le KOM, puis la revue de lancement. Les objets existants ne sont pas recréés." columns={[
         {key:'kind',label:'Compte rendu',value:row=>projectRecordLabels[row.kind]}, {key:'version',label:'Version',value:row=>`V${row.version}`},
         {key:'title',label:'Titre',value:row=>row.content.title || 'Brouillon'}, {key:'date',label:'Date',value:row=>row.content.date,render:row=>formatP6Date(row.content.date)},
         {key:'status',label:'État',value:row=>row.status==='VALIDATED'?'Validé':'Brouillon',render:row=><P6SemanticBadge label={row.status==='VALIDATED'?'Validé':'Brouillon'} tone={row.status==='VALIDATED'?'success':'neutral'}/>},
-      ]} actions={row=><P6Button onClick={()=>{setSelectedId(row.id);setViewing(true);}}>Voir</P6Button>}/>
-      {(editor || viewing && selected || pending) && <P6Drawer title={projectRecordLabels[editor?.kind ?? pending?.version.kind ?? selected!.kind]} subtitle={data.currentSnapshot.project.code} onClose={()=>{setEditor(null);setViewing(false);setPending(null);}} maxWidthClassName="max-w-5xl">
+      ]} actions={row=><P6Button disabled={working||Boolean(recovery)} onClick={()=>{setSelectedId(row.id);setViewing(true);}}>Voir</P6Button>}/>
+      {!recovery&&(editor || viewing && selected || pending) && <P6Drawer title={projectRecordLabels[editor?.kind ?? pending?.version.kind ?? selected!.kind]} subtitle={data.currentSnapshot.project.code} onClose={closeDrawer} maxWidthClassName="max-w-5xl">
         {pending ? <P6BusinessForm dirty={Boolean(reason.trim())} valid={Boolean(reason.trim())} submitLabel={pending.operation==='VALIDATE_PROJECT_RECORD'?'Valider':'Créer la nouvelle version'} onCancel={()=>setPending(null)} onSave={()=>command(pending.operation,pending.version.id,pending.operation==='VALIDATE_PROJECT_RECORD'?{revision:pending.version.revision}:{})}>
           <p className="text-sm">{pending.operation==='VALIDATE_PROJECT_RECORD'?'La validation fige cette version, son snapshot et son signataire. Elle ne constitue pas une décision GO de gate.':'La nouvelle version conserve le compte rendu validé et repart en brouillon sans signature copiée.'}</p><label className="block text-sm">Motif *<input required className={goldenInputClassName} value={reason} onChange={event=>setReason(event.target.value)} maxLength={2000}/></label>
         </P6BusinessForm> : editor ? <P6BusinessForm dirty={dirty} valid={Boolean(reason.trim() && content.title?.trim())} onCancel={()=>setEditor(null)} onSave={()=>command(editor.version?'SAVE_PROJECT_RECORD':'CREATE_PROJECT_RECORD',editor.version?.id ?? projectId,editor.version?{revision:editor.version.revision,content:editor.content}:{kind:editor.kind,content:editor.content})}>

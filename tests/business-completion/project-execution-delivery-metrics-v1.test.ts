@@ -126,8 +126,14 @@ test('Project 360 uses delivery measurements and provenance in Planning, and ret
  assert.ok(ts.isConditionalExpression(condition));
  assert.equal(condition.whenTrue,mount);
  assert.match(condition.condition.getText(source),/^tab\s*===\s*[\"']planning[\"']$/);
- assert.ok(ts.isPropertyAssignment(condition.parent));
- assert.equal(condition.parent.name.getText(source),'kpis');
+ const staffingGuard=condition.parent;
+ assert.ok(ts.isConditionalExpression(staffingGuard));
+ assert.equal(staffingGuard.condition.getText(source),'taskStaffingView');
+ assert.equal(staffingGuard.whenTrue.kind,ts.SyntaxKind.NullKeyword);
+ assert.equal(staffingGuard.whenFalse,condition);
+ assert.ok(ts.isPropertyAssignment(staffingGuard.parent));
+ assert.equal(staffingGuard.parent.name.getText(source),'kpis');
+ assert.equal(staffingGuard.parent.initializer,staffingGuard);
  assert.match(mount.getText(source),/organizationId=\{data\.organization\.id\} projectId=\{id\} deliverables=\{scopedDeliverables\}/);
  assert.match(mount.getText(source),/complete=\{data\.deliverablesAvailable\}/);
  assert.match(project,/readProjectPlanningCollection\(\(from,to\)=>supabase\.from\('project_deliverables'\)\.select\('\*',\{count:'exact'\}\)\s+\.eq\('organization_id',organization\.id\)\.eq\('project_id',projectId\)\.order\('id'\)\.range\(from,to\)\)\s+\.then\(data=>\(\{data,error:null\}\)\)\.catch\(\(\)=>\(\{data:null,error:null\}\)\)/);
