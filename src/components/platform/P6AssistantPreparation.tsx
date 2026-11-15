@@ -10,6 +10,7 @@ import {assistantSelection} from "@/lib/business/assistantTopics";
 import {pulseCommerceDossierId,pulseCommerceOpportunitySelection,pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource,readPulseCommerceDossier} from "@/lib/business/assistantCommerceSource";
 import {commercialDocumentStatus} from '@/components/p6/p6CommercialDocumentsCopy';
 import {readPulseQualitySource} from '@/lib/business/assistantQualitySource';
+import {pulseMilestoneProjectId,pulseProjectMilestoneHref,readPulseProjectMilestoneSource} from '@/lib/business/assistantProjectMilestones';
 import {readPulseCollectionSource} from '@/lib/business/assistantFinanceCollections';
 import {pulseAuditPage,pulseAuditRead,pulseAuditReadFailure,pulseAuditSearchLimit,pulseAuditSource} from "@/lib/business/assistantAuditSource";
 import {ambiguousPulseParameters,pulseDocumentSourceState,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseRequestedDocumentRead,pulseResourceReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
@@ -30,6 +31,19 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {P6DocumentVersionHistory} from '@/components/p6/P6DocumentVersionHistory';
 import {documentVersionPulseCopy,pulseDocumentReviewVersionReturnHref,pulseDocumentVersionReturnHref} from '@/lib/business/documentVersionPulseNavigation';
 
+const milestonePreviewSize=10;
+const milestoneCopy={
+ FR:{title:'Jalons du projet',loading:'Lecture du registre des jalons…',auth:'Reconnectez-vous pour lire les jalons.',
+  denied:'Vous n’avez pas accès aux jalons de ce projet.',unavailable:'Le registre des jalons est indisponible.',
+  partial:'La lecture est partielle. Seuls les jalons confirmés de cet extrait sont affichés.',
+  none:'Aucun jalon accessible pour ce projet.',planned:'Date planifiée',forecast:'Date prévisionnelle',actual:'Date réelle',
+  critical:'Jalon critique',excerpt:(shown:string,total:string)=>`${shown} jalons affichés sur ${total} accessibles. Consultez le planning pour le registre complet.`},
+ EN:{title:'Project milestones',loading:'Reading the milestone register…',auth:'Sign in again to read milestones.',
+  denied:'You do not have access to this project’s milestones.',unavailable:'The milestone register is unavailable.',
+  partial:'Coverage is partial. Only confirmed milestones in this excerpt are shown.',
+  none:'There are no accessible milestones for this project.',planned:'Planned date',forecast:'Forecast date',actual:'Actual date',
+  critical:'Critical milestone',excerpt:(shown:string,total:string)=>`Showing ${shown} of ${total} accessible milestones. Open the schedule for the complete register.`},
+};
 const commerceDossierPreviewSize=10;
 const commerceDossierCopy={
  FR:{
@@ -340,6 +354,17 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const collection=useQuery({queryKey:['assistant-finance-collection-source',tenant?.id,collectionProject],enabled:Boolean(collectionProject),retry:false,staleTime:0,gcTime:0,
    queryFn:({signal})=>readPulseCollectionSource(orgId,tenant?.id??'',collectionProject??'',signal)});
   const collectionSource=collectionProject&&collection.isSuccess&&!collection.isFetching&&!collection.isPlaceholderData?collection.data:null;
+  const milestonesMode=intent?.id==='project-milestones';
+  const milestoneLabels=milestoneCopy[language==='EN'?'EN':'FR'];
+  const milestoneProject=milestonesMode&&canReadProjectFacts&&tenant&&requestedProject&&projectFacts.isSuccess
+   &&projectFacts.isFetchedAfterMount&&!projectFacts.isFetching&&!projectFacts.isPlaceholderData
+   ?pulseMilestoneProjectId(projectSource,requestedProject):null;
+  const milestones=useQuery({
+   queryKey:['assistant-project-milestones',tenant?.id,orgId,milestoneProject],enabled:Boolean(milestoneProject),retry:false,staleTime:0,gcTime:0,
+   queryFn:({signal})=>readPulseProjectMilestoneSource(orgId,tenant?.id??'',milestoneProject??'',signal),
+  });
+  const milestoneSource=milestoneProject&&milestones.isSuccess&&milestones.isFetchedAfterMount&&!milestones.isFetching&&!milestones.isPlaceholderData
+   ?milestones.data:null;
   const engineConfigured=projectFacts.data?.engineConfigured;
   const projectContextLinks=projectSource?pulseProjectContextLinks(orgId,projectSource.projectId,modules,intent?.id):[];
   const originHref=projectSource&&modules.includes('projects')
@@ -527,7 +552,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
             <p className="text-sm font-medium">{projectSource.code} · {projectSource.name}</p>
             {projectContextLinks.length>0&&<nav aria-label={copy.projectContext} className="flex flex-wrap gap-3 text-sm">{originHref&&<Link href={originHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.returnToProject}</Link>}{projectContextLinks.map(link=><Link key={link.id} className={goldenSecondaryButtonClassName} href={link.href} prefetch={false}>{projectContextLinkLabel(link,copy)}</Link>)}</nav>}
             {projectSource.coverage==="directory"&&<p role="status" className="text-sm">{copy.directoryCoverage}</p>}
-            {!qualityMode&&!collectionMode&&<P6PropertyGrid columns={2} items={[
+            {!qualityMode&&!collectionMode&&!milestonesMode&&<P6PropertyGrid columns={2} items={[
               {label:copy.projectPeriod,value:formatP6Date(projectSource.startDate,{locale})+' – '+formatP6Date(projectSource.endDate,{locale})},
               {label:copy.projectTasks,value:projectSource.tasks??copy.notAvailable},
               {label:copy.projectRisks,value:projectSource.qualityReadable?projectSource.risks??copy.notAvailable:copy.qualityRequired},
@@ -550,6 +575,31 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
                `${priorityCopy.dueDate} · ${formatP6Date(row.dueDate,{locale,fallback:priorityCopy.noDueDate})}`}</p>
             </li>)}</ul>:<p className="text-sm">{empty}</p>}
           </section>)}
+      </section>}
+      {milestoneProject&&<section className="mt-4 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={milestoneLabels.title}>
+        <h3 className="font-semibold">{milestoneLabels.title}</h3>
+        {milestones.isError?<P6CoverageNotice title={milestoneLabels.title} tone="warning" action={<P6Button onClick={()=>void milestones.refetch()}>{copy.retry}</P6Button>}>
+          {milestones.error.message==='PULSE_MILESTONES_AUTH'?milestoneLabels.auth:milestones.error.message==='PULSE_MILESTONES_DENIED'?milestoneLabels.denied:milestoneLabels.unavailable}
+        </P6CoverageNotice>:!milestoneSource?<p role="status">{milestoneLabels.loading}</p>:<>
+          {!milestoneSource.complete&&<p role="status" className="text-sm">{milestoneLabels.partial}</p>}
+          {milestoneSource.complete&&milestoneSource.rows.length>milestonePreviewSize&&<p className="text-sm">
+            {milestoneLabels.excerpt(formatP6Number(milestonePreviewSize,{locale}),formatP6Number(milestoneSource.rows.length,{locale}))}
+          </p>}
+          {milestoneSource.rows.length>0?<ul className="grid gap-2 sm:grid-cols-2">{milestoneSource.rows.slice(0,milestonePreviewSize).map(row=>{
+            const href=pulseProjectMilestoneHref(orgId,milestoneProject,row.id);
+            return <li key={row.id} className="min-w-0 space-y-1">
+              {href&&<Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full whitespace-normal text-left [overflow-wrap:anywhere]'} href={href}>
+                {[row.code,row.title].filter(Boolean).join(' · ')}
+              </Link>}
+              {row.critical&&<p className="text-sm">{milestoneLabels.critical}</p>}
+              <P6PropertyGrid columns={2} items={[
+                {label:milestoneLabels.planned,value:formatP6Date(row.plannedDate,{locale})},
+                {label:milestoneLabels.forecast,value:formatP6Date(row.forecastDate,{locale})},
+                {label:milestoneLabels.actual,value:formatP6Date(row.actualDate,{locale})},
+              ]}/>
+            </li>;
+          })}</ul>:milestoneSource.complete&&<p role="status">{milestoneLabels.none}</p>}
+        </>}
       </section>}
       {collectionProject&&<section className="mt-4 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={collectionCopy.title}>
         <h3 className="font-semibold">{collectionCopy.title}</h3>

@@ -39,7 +39,7 @@ export const assistantDomains:readonly Domain[]=[
  {id:'project',label:'Projet',module:'projects',intents:[
   {id:'project-summary',question:'Résumer mon projet',sourceIds:['portfolio','planning','reports'],read:'project'},
   {id:'project-deviation',question:'Identifier les dérives du projet',sourceIds:['portfolio','planning','risks','margin'],read:'project'},
-  {id:'project-milestones',question:'Analyser les jalons',sourceIds:['portfolio','planning'],read:'project'},
+  {id:'project-milestones',question:'Analyser les jalons',sourceIds:['portfolio','planning'],read:'project-context'},
   {id:'project-report',question:'Préparer un compte rendu',sourceIds:['portfolio','reports','actions','documents'],read:'project'},
  ]},
  {id:'hr',label:'RH',module:'resources',intents:[
