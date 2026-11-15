@@ -1,4 +1,6 @@
-import type {ProjectRequirement} from '../business/projectRequirements.ts';
+import {validateProjectRequirementRequest,type ProjectRequirement} from '../business/projectRequirements.ts';
+import {projectPlanningTaskId} from './projectDetailNavigation.ts';
+import {resolveProjectRequirement} from './projectRequirementNavigation.ts';
 
 type Choice={id:string;label:string};
 type Delivery=Choice&{task_id:string|null;validation:string;acceptance:string|null;acceptance_date:string|null;evidence:string|null};
@@ -31,6 +33,56 @@ export async function readProjectRequirementResponse(response:Pick<Response,'ok'
  if(!object(data)||typeof data.canWrite!=='boolean'||!collection(data.requirements)||!collection(data.people)||
     !collection(data.tasks)||!collection(data.deliverables)||!collection(data.gates))throw new ProjectRequirementReadError('projection');
  return data as ProjectRequirementRead;
+}
+
+export type ProjectRequirementSaveRequest=ReturnType<typeof validateProjectRequirementRequest>;
+export type ProjectRequirementSaveReceipt={id:string;evaluationRevision:number};
+const knownSaveRefusals=new Set(['VALIDATION_ERROR','TENANT_DENIED','ROLE_DENIED','GRANT_DENIED','ENTITLEMENT_DENIED',
+ 'FORBIDDEN','STALE_REQUIREMENT_EVALUATION','REQUIREMENT_SOURCE_FROZEN','REQUIREMENT_PROOF_REQUIRED','PROJECT_RECORD_LOCKED','IDEMPOTENCY_CONFLICT']);
+
+export class ProjectRequirementSaveError extends Error{
+ readonly uncertain:boolean;
+ constructor(code:string,uncertain:boolean){
+  super(code);this.uncertain=uncertain;
+ }
+}
+
+export function projectRequirementSaveRequest(requestId:string,r:Partial<ProjectRequirement>,reason:string):ProjectRequirementSaveRequest{
+ return validateProjectRequirementRequest({requestId,reason,payload:{
+  ...(r.id?{id:r.id,evaluationRevision:r.evaluation_revision}:{}),
+  ...(!r.opportunity_id?{title:r.title,description:r.description,acceptanceCriteria:r.acceptance_criteria,sourceReference:r.source_reference}:{}),
+  category:r.category,criticality:r.criticality,companyResponse:r.company_response,treatmentStatus:r.treatment_status,
+  conformity:r.conformity,evidenceReference:r.evidence_reference,comment:r.project_comment,ownerResourceId:r.owner_resource_id,
+  taskId:r.task_id,deliverableId:r.deliverable_id,gateReviewId:r.gate_review_id,
+ }});
+}
+
+export async function saveProjectRequirement(
+ request:ProjectRequirementSaveRequest,
+ send:(request:ProjectRequirementSaveRequest)=>Promise<Pick<Response,'ok'|'status'|'json'>>,
+):Promise<ProjectRequirementSaveReceipt>{
+ let response:Pick<Response,'ok'|'status'|'json'>;
+ try{response=await send(request);}catch{throw new ProjectRequirementSaveError('SAVE_UNCONFIRMED',true);}
+ const body:unknown=await response.json().catch(()=>null);
+ if(!response.ok&&response.status>=400&&response.status<500&&object(body)&&typeof body.error==='string'&&knownSaveRefusals.has(body.error))
+  throw new ProjectRequirementSaveError(body.error,false);
+ const result=object(body)&&body.ok===true&&object(body.result)?body.result:null;
+ const id=projectPlanningTaskId(result?.id);
+ const expectedId=projectPlanningTaskId(request.payload.id);
+ const evaluationRevision=expectedId?Number(request.payload.evaluationRevision)+1:1;
+ if(!response.ok||!id||(expectedId&&id!==expectedId)||result?.evaluationRevision!==evaluationRevision)
+  throw new ProjectRequirementSaveError('SAVE_UNCONFIRMED',true);
+ return {id,evaluationRevision};
+}
+
+export function projectRequirementSaveReadback(
+ receipt:ProjectRequirementSaveReceipt,rows:readonly ProjectRequirement[],scope:{organizationId:string;projectId:string;actorId:string},
+){
+ const row=resolveProjectRequirement(receipt.id,rows),projectId=projectPlanningTaskId(scope.projectId);
+ if(!scope.organizationId||!scope.actorId||!projectId||!row||!('organization_id' in row)||row.organization_id!==scope.organizationId||!('project_id' in row)||projectPlanningTaskId(row.project_id)!==projectId||
+    !Number.isSafeInteger(row.evaluation_revision)||row.evaluation_revision<receipt.evaluationRevision)return null;
+ if(row.evaluation_revision>receipt.evaluationRevision)return {row,superseded:true};
+ return row.updated_by===scope.actorId?{row,superseded:false}:null;
 }
 
 export function projectRequirementReadCopy(error:unknown,english:boolean){

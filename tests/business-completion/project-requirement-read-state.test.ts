@@ -43,7 +43,7 @@ test('an unavailable register retries the same protected read or clears only its
 
 test('an open draft only resumes with confirmed WRITE on the same project',()=>{
  const panel=readFileSync('src/components/projects/ProjectRequirementsPanel.tsx','utf8');
- assert.match(panel,/canWrite=Boolean\(query\.isSuccess&&query\.isFetchedAfterMount&&!query\.isFetching&&data\?\.canWrite\)/);
+ assert.match(panel,/canWrite=Boolean\(inProjectScope&&query\.isSuccess&&query\.isFetchedAfterMount&&!query\.isFetching&&data\?\.canWrite\)/);
  assert.match(panel,/editor=canWrite&&draft\?\.scope===scope\?draft\.record:null/);
  assert.match(panel,/if\(!editor\|\|!canWrite\)throw Error/);
  assert.match(panel,/toolbarActions=\{canWrite\?/);
