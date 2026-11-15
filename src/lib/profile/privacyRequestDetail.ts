@@ -1,8 +1,24 @@
 import type {SupabaseClient} from '@supabase/supabase-js';
 import type {Database} from '../supabase/database.types.ts';
 import {selectedPrivacyRequest} from './privacyRequest.ts';
+import {resourcePagedCollection} from '../hr/resourcePagedCollection.ts';
 
-export const privacyRequestFields='id,request_type,status,reason,created_at,updated_at,handled_at';
+const privacyRequestFields='id,organization_id,user_id,request_type,status,reason,created_at,updated_at,handled_at';
+
+export async function readPrivacyRequestHistory(client:SupabaseClient<Database>,tenantId:string,userId:string,signal:AbortSignal){
+ if(!tenantId||!userId)throw Error('PRIVACY_SCOPE_UNAVAILABLE');
+ try{
+  const requests=await resourcePagedCollection((from,to)=>client.from('account_privacy_requests')
+   .select(privacyRequestFields,{count:'exact'}).eq('organization_id',tenantId).eq('user_id',userId)
+   .order('created_at',{ascending:false}).order('id').range(from,to).abortSignal(signal),
+   row=>row.organization_id===tenantId&&row.user_id===userId?requestedPrivacyRequestId([row.id])??'':'');
+  signal.throwIfAborted();
+  return requests;
+ }catch{
+  signal.throwIfAborted();
+  throw Error('PRIVACY_HISTORY_UNAVAILABLE');
+ }
+}
 
 export function requestedPrivacyRequestId(values:readonly string[]){
  if(values.length!==1)return null;
@@ -28,5 +44,5 @@ export async function readPrivacyRequestDetail(
  signal.throwIfAborted();
  if(error?.code==='42501')return null;
  if(error)throw Error('PRIVACY_DETAIL_UNAVAILABLE');
- return data?.id===id?data:null;
+ return data?.id===id&&data.organization_id===tenantId&&data.user_id===userId?data:null;
 }

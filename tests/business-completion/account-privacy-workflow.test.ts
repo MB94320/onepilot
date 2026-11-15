@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "../../src/lib/supabase/database.types.ts";
-import { privacyRequestDetailKey, readPrivacyRequestDetail, requestedPrivacyRequestId } from "../../src/lib/profile/privacyRequestDetail.ts";
+import { privacyRequestDetailKey, readPrivacyRequestDetail, readPrivacyRequestHistory, requestedPrivacyRequestId } from "../../src/lib/profile/privacyRequestDetail.ts";
 import { getAccountPrivacyCopy } from "../../src/components/profile/accountPrivacyCopy.ts";
 import { canSubmitPrivacyRequest, hasPrivacySubmissionReceipt, organizationPrivacyFromProfileHref, privacyProfileReturnHref, privacySubmissionRequestId, privacyRequestTypes, profilePrivacyOrganizations, selectedPrivacyRequest, validPrivacyReason } from "../../src/lib/profile/privacyRequest.ts";
 import {mergeWorkspaceQuery,readWorkspaceQuery} from "../../src/lib/p6-ui/workspaceQuery.ts";
@@ -39,7 +39,7 @@ test("privacy request validates the reason and requires a matching audited submi
   assert.equal(hasPrivacySubmissionReceipt(null, "erasure"), false);
 });
 
-test("active privacy route preserves the self-service RPC, localized receipts and partial data states", () => {
+test("active privacy route preserves the self-service RPC, localized receipts and verified history", () => {
   const route = readFileSync("src/app/[orgId]/(protected)/account/privacy/page.tsx", "utf8");
   const page = readFileSync("src/components/profile/AccountPrivacyPage.tsx", "utf8");
   const fr = getAccountPrivacyCopy("FR");
@@ -53,13 +53,10 @@ test("active privacy route preserves the self-service RPC, localized receipts an
   assert.match(page, /<P6PageShell composition=/);
   assert.match(page, /const organizationMatchesRoute=Boolean\(organization&&\(organization\.id===orgId\|\|organization\.slug===orgId\)\)/);
   assert.match(page, /const tenantId = organizationMatchesRoute \? organization\?\.id : undefined/);
-  assert.match(page, /\.eq\("organization_id", tenantId\)\.eq\("user_id", rawUser.id\)/);
-  assert.match(page, /partial: requests.count !== requests.data.length/);
-  assert.match(page, /query\.data\.partial && <P6CoverageNotice title=\{copy\.partialTitle\} tone="warning">\{copy\.partial\}<\/P6CoverageNotice>/);
-  assert.equal(fr.partialTitle, "Historique partiel");
-  assert.match(fr.partial, /recherche et les filtres.*demandes chargées/);
-  assert.equal(en.partialTitle, "Partial history");
-  assert.match(en.partial, /search and filters.*requests that were loaded/);
+  assert.match(page, /readPrivacyRequestHistory\(createClient\(\), tenantId, rawUser.id, signal\)/);
+  assert.equal(fr.closedWithoutProcessing, "Refusées ou annulées");
+  assert.equal(en.closedWithoutProcessing, "Rejected or cancelled");
+  assert.doesNotMatch(page, /\.limit\(500\)|query\.data\.partial/);
   assert.match(page, /list_my_applicable_retention_policies/);
   assert.match(page, /submit_account_privacy_request/);
   assert.match(page, /const requestId=privacySubmissionRequestId\(data,requestType\)/);
@@ -72,7 +69,7 @@ function mountPrivacyFixture(){
  const script=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true},reportDiagnostics:true});
  assert.equal(script.diagnostics?.length,0);
  const fallback=createRequire(import.meta.url);
- const history={requests:[{id:'record-1',status:'submitted',request_type:'rectification',reason:'Synthetic',created_at:'2026-11-01'}],partial:false};
+ const history=[{id:'record-1',status:'submitted',request_type:'rectification',reason:'Synthetic',created_at:'2026-11-01'}];
  const policies=[{data_category:'Synthetic retention rule',legal_basis:'Retention test',retention_months:6,action_after_expiry:'review',status:'active',scope_label:'Plateforme'}];
  const checkedFilters:[string,string][]=[];
  let rpcCalls=0;
@@ -81,10 +78,10 @@ function mountPrivacyFixture(){
  let rejectHistory=false;
  let detailRead:((signal:AbortSignal)=>Promise<unknown>)|undefined;
  let submitRequest:((payload:unknown)=>Promise<unknown>)|undefined;
- const builder={select:()=>builder,eq:(key:string,value:string)=>{checkedFilters.push([key,value]);return builder;},order:()=>builder,limit:()=>builder,
+ const builder={select:()=>builder,eq:(key:string,value:string)=>{checkedFilters.push([key,value]);return builder;},order:()=>builder,range:()=>builder,
   abortSignal:(signal:AbortSignal)=>{
    assert.ok(signal);
-   return Object.assign(Promise.resolve(rejectHistory?{data:null,error:true}:{data:history.requests,count:1}),{maybeSingle:()=>{
+   return Object.assign(Promise.resolve(rejectHistory?{data:null,error:true}:{data:history,count:1}),{maybeSingle:()=>{
     assert.ok(detailRead);return detailRead(signal);
    }});
   }};
@@ -122,7 +119,7 @@ function mountPrivacyFixture(){
    }},
    '@/components/p6/P6Primitives':{
     P6PageShell:({composition,children}:React.PropsWithChildren<{composition:Record<string,React.ReactNode>}>)=>React.createElement('main',null,...Object.values(composition),children),
-    P6PageHeader:block,P6CoverageNotice:block,P6EntityCard:block,P6CardGrid:block,P6EmptyState:block,P6KpiGrid:block,P6KpiCard:block,P6SemanticBadge:block,P6PropertyGrid:block,
+    P6PageHeader:block,P6CoverageNotice:block,P6EntityCard:block,P6CardGrid:block,P6EmptyState:block,P6KpiGrid:block,P6KpiCard:({label,value}:{label:string;value:string})=>React.createElement('p',{'data-kpi':label},value),P6SemanticBadge:block,P6PropertyGrid:block,
     P6Drawer:({children}:React.PropsWithChildren)=>{if(React.isValidElement(children)&&children.type==='form')form=children;return React.createElement('section',null,children);},
     P6Button:({children,onClick,disabled}:React.PropsWithChildren<{onClick?:()=>void;disabled?:boolean}>)=>{
      const label=React.Children.toArray(children).filter(child=>typeof child==='string').join('');
@@ -185,6 +182,22 @@ test('retention policies load and recover independently from the signed-in tenan
  assert.match(stale.html,/Reading retention policies/);
 });
 
+test('privacy counters distinguish the complete history, a true zero and an unavailable history',()=>{
+ const {render,history}=mountPrivacyFixture();
+ const rows=[...history,...['in_review','approved','completed','rejected','cancelled'].map((status,index)=>({...history[0],id:String(index),status}))];
+ const complete=render({history:{isSuccess:true,data:rows}}).html;
+ assert.match(complete,/<p data-kpi="Requests">6<\/p>/);
+ assert.match(complete,/<p data-kpi="In progress">3<\/p>/);
+ assert.match(complete,/<p data-kpi="Completed">1<\/p>/);
+ assert.match(complete,/<p data-kpi="Rejected or cancelled">2<\/p>/);
+ const empty=render({history:{isSuccess:true,data:[]},language:'FR'}).html;
+ assert.match(empty,/<p data-kpi="Demandes">0<\/p>/);
+ assert.match(empty,/<p data-kpi="Refusées ou annulées">0<\/p>/);
+ const unavailable=render({history:{isError:true,data:rows}}).html;
+ assert.match(unavailable,/History unavailable/);
+ assert.doesNotMatch(unavailable,/data-kpi=|record-1/);
+});
+
 test('a delayed receipt read never replaces a newer history selection, return or unmount',async()=>{
  const {render,history,checkedFilters,setDetailRead}=mountPrivacyFixture();
  const id='6b065c1d-c3ba-4954-9c78-29888a21511d';
@@ -227,7 +240,7 @@ test('a delayed receipt read never replaces a newer history selection, return or
  assert.ok(choose);
  choose();
  assert.equal(signal?.aborted,true);
- respond({data:{id},error:null});
+ respond({data:{id,organization_id:'tenant-a',user_id:'user-a'},error:null});
  await settle();
  assert.deepEqual(start.updates,[{privacyRequest:'record-1'}]);
 
@@ -241,7 +254,7 @@ test('a delayed receipt read never replaces a newer history selection, return or
  const retryFollow=failed.actions.get('Track this request');
  assert.ok(retryFollow);
  retryFollow();
- respond({data:{id},error:null});
+ respond({data:{id,organization_id:'tenant-a',user_id:'user-a'},error:null});
  await settle();
  assert.deepEqual(failed.updates,[{privacyRequest:id}]);
 
@@ -249,14 +262,14 @@ test('a delayed receipt read never replaces a newer history selection, return or
  returning.actions.get('Track this request')?.();
  page();
  assert.equal(signal?.aborted,true);
- respond({data:{id},error:null});
+ respond({data:{id,organization_id:'tenant-a',user_id:'user-a'},error:null});
  await settle();
  assert.deepEqual(returning.updates,[]);
  const leaving=page();
  leaving.actions.get('Track this request')?.();
  for(const effect of effects)effect.clean();
  assert.equal(signal?.aborted,true);
- respond({data:{id},error:null});
+ respond({data:{id,organization_id:'tenant-a',user_id:'user-a'},error:null});
  await settle();
  assert.deepEqual(leaving.updates,[]);
 });
@@ -339,11 +352,49 @@ test("history details restore only a request present in the signed-in account hi
   assert.match(page,/selected\.reason\|\|copy\.unknown/);
 });
 
+test('privacy history joins all exact same-account pages and refuses drift, duplicates or foreign rows',async()=>{
+ const tenant='a5700000-0000-4000-8000-000000000001';
+ const user='a5e00000-0000-4000-8000-000000000001';
+ const rows=Array.from({length:501},(_,index)=>({id:'f6000000-0000-4000-8000-'+String(index+1).padStart(12,'0'),
+  organization_id:tenant,user_id:user,request_type:'rectification',status:'submitted',reason:'Synthetic',
+  created_at:'2026-02-01',updated_at:'2026-02-01',handled_at:null}));
+ const requestedOffsets:number[]=[];
+ let variant:'complete'|'drift'|'duplicate'|'foreign'|'otherAccount'|'missing'|'empty'='complete';
+ const client=createClient<Database>('http://supabase.invalid','synthetic',{auth:{persistSession:false,autoRefreshToken:false},
+  global:{fetch:async input=>{
+   const url=new URL(String(input));
+   assert.equal(url.pathname,'/rest/v1/account_privacy_requests');
+   assert.equal(url.searchParams.get('organization_id'),'eq.'+tenant);
+   assert.equal(url.searchParams.get('user_id'),'eq.'+user);
+   assert.equal(url.searchParams.get('order'),'created_at.desc,id.asc');
+   const from=Number(url.searchParams.get('offset'));
+   requestedOffsets.push(from);
+   if(variant==='empty')return Response.json([],{headers:{'content-range':'*/0'}});
+   if(from===0)return Response.json(rows.slice(0,500),{headers:{'content-range':'0-499/501'}});
+   const last=rows[500];
+   const tail=variant==='missing'?[]:[variant==='duplicate'?rows[0]:variant==='foreign'?{...last,organization_id:user}
+     :variant==='otherAccount'?{...last,user_id:tenant}:last];
+   return Response.json(tail,{headers:{'content-range':variant==='drift'?'500-500/502':'500-500/501'}});
+  }},
+ });
+ const load=()=>readPrivacyRequestHistory(client,tenant,user,new AbortController().signal);
+ const history=await load();
+ assert.equal(history.length,501);
+ assert.equal(history[500].id,rows[500].id);
+ assert.deepEqual(requestedOffsets,[0,500]);
+ for(const failure of ['missing','drift','duplicate','foreign','otherAccount'] as const){
+  variant=failure;
+  await assert.rejects(load(),/^Error: PRIVACY_HISTORY_UNAVAILABLE$/);
+ }
+ variant='empty';
+ assert.deepEqual(await load(),[]);
+});
+
 test("a request outside the loaded register opens by exact account and tenant after reload",async()=>{
  const id='6b065c1d-c3ba-4954-9c78-29888a21511d';
  const tenant='a5700000-0000-4000-8000-000000000001';
  const user='a5e00000-0000-4000-8000-000000000001';
- const row={id,request_type:'rectification',status:'submitted',reason:'Synthetic request',created_at:'2026-02-01',updated_at:'2026-02-01',handled_at:null};
+ const row={id,organization_id:tenant,user_id:user,request_type:'rectification',status:'submitted',reason:'Synthetic request',created_at:'2026-02-01',updated_at:'2026-02-01',handled_at:null};
  const calls:URL[]=[];
  let nextRows:unknown[]=[row];
  let failed=false;
@@ -376,8 +427,10 @@ test("a request outside the loaded register opens by exact account and tenant af
  assert.equal(calls.length,1);
  nextRows=[];
  assert.equal(await load(),null);
- nextRows=[{...row,id:tenant}];
- assert.equal(await load(),null);
+ for(const mismatched of [{id:tenant},{organization_id:user},{user_id:tenant}]){
+  nextRows=[{...row,...mismatched}];
+  assert.equal(await load(),null);
+ }
  refused=true;
  assert.equal(await load(),null);
  refused=false;

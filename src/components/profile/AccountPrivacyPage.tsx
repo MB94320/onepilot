@@ -4,7 +4,7 @@ import { use, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Clock3, FileArchive, FileLock2, PencilLine, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { CheckCircle2, CircleMinus, Clock3, FileArchive, FileLock2, PencilLine, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { GoldenBlock, GoldenFilterBlock, GoldenFormSection, goldenInputClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import { GoldenTable, type GoldenColumn } from "@/components/golden/GoldenTable";
 import { P6Button, P6CardGrid, P6CoverageNotice, P6Drawer, P6EmptyState, P6EntityCard, P6KpiCard, P6KpiGrid, P6PageHeader, P6PageShell, P6PropertyGrid, P6SemanticBadge } from "@/components/p6/P6Primitives";
@@ -18,7 +18,7 @@ import { formatP6DateTime, formatP6Number } from "@/lib/p6-ui/formatters";
 import { useShellLanguage } from "@/lib/p6-ui/shellCopy";
 import { canSubmitPrivacyRequest, privacyProfileReturnHref, privacySubmissionRequestId, privacyRequestTypes, validPrivacyReason, type PrivacyRequestType } from "@/lib/profile/privacyRequest";
 import { createClient } from "@/lib/supabase/client";
-import {privacyRequestFields,privacyRequestDetailKey,readPrivacyRequestDetail,requestedPrivacyRequestId} from "@/lib/profile/privacyRequestDetail";
+import {privacyRequestDetailKey,readPrivacyRequestDetail,readPrivacyRequestHistory,requestedPrivacyRequestId} from "@/lib/profile/privacyRequestDetail";
 import { getAccountPrivacyCopy } from "./accountPrivacyCopy";
 
 const icons = { export: FileArchive, rectification: PencilLine, erasure: Trash2, anonymization: FileLock2 } as const;
@@ -73,12 +73,12 @@ function AccountPrivacyWorkspace({orgId,auth}:{orgId:string;auth:ReturnType<type
   const query = useQuery({
     queryKey,
     enabled: Boolean(tenantId && rawUser?.id && !isLoadingAuth),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
     queryFn: async ({ signal }) => {
       if (!tenantId || !rawUser?.id) throw Error("PRIVACY_SCOPE_UNAVAILABLE");
-      const requests = await createClient().from("account_privacy_requests").select(privacyRequestFields, { count: "exact" })
-        .eq("organization_id", tenantId).eq("user_id", rawUser.id).order("created_at", { ascending: false }).order("id").limit(500).abortSignal(signal);
-      if (requests.error || requests.data === null) throw Error("PRIVACY_HISTORY_UNAVAILABLE");
-      return { requests: requests.data as PrivacyRequest[], partial: requests.count !== requests.data.length };
+      return readPrivacyRequestHistory(createClient(), tenantId, rawUser.id, signal);
     },
   });
   const canReadPrivacy = Boolean(tenantId && rawUser?.id && !isLoadingAuth);
@@ -101,13 +101,14 @@ function AccountPrivacyWorkspace({orgId,auth}:{orgId:string;auth:ReturnType<type
   const date = (value: string | null) => formatP6DateTime(value, { locale, fallback: copy.unknown });
   const number = (value: number) => formatP6Number(value, { locale });
   const historyReady = canReadPrivacy && query.isSuccess && !query.isFetching && !query.isPlaceholderData;
-  const requests = historyReady ? query.data?.requests ?? [] : [];
+  const requests = historyReady ? query.data ?? [] : [];
   const userId=rawUser?.id;
   const detail=useQuery({
     queryKey:privacyRequestDetailKey(tenantId,userId,requestedId),
     enabled:Boolean(tenantId&&userId&&requestedId&&!isLoadingAuth),
     retry:false,
     staleTime:0,
+    gcTime:0,
     queryFn:({signal})=>tenantId&&userId&&requestedId
       ?readPrivacyRequestDetail(createClient(),tenantId,userId,requestedId,signal)
       :Promise.resolve(null),
@@ -205,7 +206,7 @@ function AccountPrivacyWorkspace({orgId,auth}:{orgId:string;auth:ReturnType<type
       <P6KpiCard icon={FileArchive} label={copy.requests} value={number(requests.length)} description={copy.requestsScope} accent="indigo" />
       <P6KpiCard icon={Clock3} label={copy.pending} value={number(requests.filter(row => inProgress.has(row.status)).length)} description={copy.pendingDetail} tone="warning" />
       <P6KpiCard icon={CheckCircle2} label={copy.completed} value={number(requests.filter(row => row.status === "completed").length)} description={copy.completedDetail} tone="success" />
-      <P6KpiCard icon={ShieldCheck} label={copy.automatic} value={copy.off} description={copy.manual} />
+      <P6KpiCard icon={CircleMinus} label={copy.closedWithoutProcessing} value={number(requests.filter(row => row.status === "rejected" || row.status === "cancelled").length)} description={copy.closedWithoutProcessingDetail} tone="neutral" />
     </P6KpiGrid> : undefined,
     scope: historyReady ? <GoldenFilterBlock title={copy.scope} subtitle={copy.scopeDetail} resultCount={visible.length} totalCount={requests.length}
       active={Boolean(search || status)} onReset={() => { setSearch(""); updateScope({ privacyStatus: "" }); }}>
@@ -257,11 +258,8 @@ function AccountPrivacyWorkspace({orgId,auth}:{orgId:string;auth:ReturnType<type
       {isLoadingAuth || (canReadPrivacy && (query.isPending || query.isFetching || query.isPlaceholderData)) ? <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{copy.loading}</p>
         : !historyReady || !query.data ? <P6EmptyState title={copy.unavailable} description={copy.unavailableDetail}
           action={canReadPrivacy ? <P6Button onClick={() => { void query.refetch(); }}>{copy.retry}</P6Button> : undefined} />
-        : <div className="space-y-3">
-          {query.data.partial && <P6CoverageNotice title={copy.partialTitle} tone="warning">{copy.partial}</P6CoverageNotice>}
-          <GoldenTable rows={visible} columns={columns} label={copy.register} emptyMessage={requests.length ? copy.noMatches : copy.empty} minWidthClassName="min-w-[580px]"
-            selectedId={selected?.id} onSelect={row=>selectRequest(row.id)}/>
-        </div>}
+        : <GoldenTable rows={visible} columns={columns} label={copy.register} emptyMessage={requests.length ? copy.noMatches : copy.empty} minWidthClassName="min-w-[580px]"
+          selectedId={selected?.id} onSelect={row=>selectRequest(row.id)}/>}
     </GoldenBlock>
     <GoldenBlock icon={ShieldCheck} title={copy.retention} subtitle={copy.retentionDetail}>
       {isLoadingAuth || (canReadPrivacy && (retentionQuery.isPending || retentionQuery.isFetching || retentionQuery.isPlaceholderData))
