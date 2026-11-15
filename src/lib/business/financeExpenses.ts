@@ -47,6 +47,15 @@ export function financeExpenseReconciliation(report:ExpenseReconciliationReport,
   declaredReimbursable,reimbursableTotal,reimbursableVariance,receipts,foreignCurrencyLines,unknownCurrencyLines,unknownComplianceLines};
 }
 
+export function financeExpenseDeclaredAmounts(
+ report:Pick<ReturnType<typeof financeExpenseReconciliation>,'lineTotal'|'reimbursableTotal'|'declaredTotal'|'declaredReimbursable'>,
+){
+ return {
+  total:report.lineTotal===null?null:report.declaredTotal,
+  reimbursable:report.reimbursableTotal===null?null:report.declaredReimbursable,
+ };
+}
+
 export function summarizeFinanceExpenseReconciliations(reconciliations:readonly ReturnType<typeof financeExpenseReconciliation>[]){
  return reconciliations.reduce((summary,item)=>{
   summary[item.state]++;

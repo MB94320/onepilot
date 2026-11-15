@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {getFinanceExpenseCopy} from '../../src/components/finance/financeExpenseCopy.ts';
-import {confirmFinanceExpenseWrite, financeExpenseEditorTotal, financeExpenseLineValues, financeExpenseReconciliation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from '../../src/lib/business/financeExpenses.ts';
+import {confirmFinanceExpenseWrite, financeExpenseDeclaredAmounts, financeExpenseEditorTotal, financeExpenseLineValues, financeExpenseReconciliation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from '../../src/lib/business/financeExpenses.ts';
 test('les montants et volumes des frais proviennent des notes du périmètre',()=>{
  const result=summarizeFinanceExpenses([
   {month:'2026-10',status:'paid',total:120,reimbursable:115},
@@ -81,6 +81,21 @@ test('the expense editor reports an EUR total only when every line is measured i
  assert.equal(financeExpenseEditorTotal([line,{...line,currency:null}]),null);
  assert.equal(financeExpenseEditorTotal([line,{...line,amount_including_tax:''}]),null);
  assert.equal(financeExpenseEditorTotal([]),null);
+});
+
+test('declared report totals use the same attested EUR scope as the register and charts',()=>{
+ const declared={total_amount:75,reimbursable_amount:62};
+ const eur={amount_including_tax:75,currency:'EUR',is_compliant:true,receipt_status:'verified'};
+ assert.deepEqual(financeExpenseDeclaredAmounts(financeExpenseReconciliation(declared,[eur])),{total:75,reimbursable:62});
+ for(const lines of [[],[{...eur,currency:'USD'}],[{...eur,currency:null}],[eur,{...eur,amount_including_tax:null}]]){
+  assert.deepEqual(financeExpenseDeclaredAmounts(financeExpenseReconciliation(declared,lines)),{total:null,reimbursable:null});
+ }
+ assert.deepEqual(financeExpenseDeclaredAmounts(financeExpenseReconciliation(declared,[{...eur,is_compliant:null}])),{total:75,reimbursable:null});
+ const page=readFileSync(new URL('../../src/components/finance/FinanceOperationsPage.tsx',import.meta.url),'utf8');
+ assert.match(page,/\.\.\.financeExpenseDeclaredAmounts\(row\.expense\.reconciliation\)/);
+ assert.match(page,/collectionMoney\(line\.amount_including_tax,financeCollectionCurrencyCode\(line\.currency\)\)/);
+ assert.match(page,/<ExpenseCharts rows=\{expenseSummary.months\} locale=\{collectionsLocale\} copy=\{expenseCopy\}/);
+ assert.equal(getFinanceExpenseCopy('EN').workspace.pilotage,'Register');
 });
 
 test('the live expense editor binds localized fields and preserves unsupported currency amounts',()=>{
