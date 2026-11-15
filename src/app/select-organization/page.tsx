@@ -1,7 +1,6 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import AuthBrandFrame from "@/components/auth/AuthBrandFrame";
+import OrganizationSelection from "@/components/auth/OrganizationSelection";
 import { isActiveRootMembership } from "@/lib/server/auth/rootRoute";
 
 type MembershipRow = { organization_id: string; role: string; status?: string | null; starts_at?: string | null; ends_at?: string | null; suspended_at?: string | null; revoked_at?: string | null };
@@ -55,19 +54,14 @@ export default async function SelectOrganizationPage() {
     const organization = organizations[0];
     redirect(`/${organization.slug ?? organization.id}/dashboard`);
   }
-  return (
-    <AuthBrandFrame title="Choisir une organisation" subtitle="Entrez dans l’un de vos espaces autorisés.">
-      <section>
-        {isPlatformFounder && <Link href="/platform" className="mb-4 inline-flex rounded-xl border border-indigo-300 bg-indigo-50 p-3 text-sm font-semibold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">Continuer en vue plateforme →</Link>}
-        {organizations.length === 0 ? (
-          <div className="mt-5 space-y-4 text-sm text-slate-600"><p>{lifecycleIssue ? `Provisionnement incomplet (${lifecycleIssue}). Contactez un administrateur P6ONE SaaS.` : "Aucune appartenance active n’est disponible pour ce compte."}</p><Link className="font-semibold text-teal-700 hover:text-teal-900" href="/logout">Se déconnecter</Link></div>
-        ) : (
-          <ul className="mt-6 space-y-3">{organizations.map((organization) => {
-            const membership = memberships.find((row) => row.organization_id === organization.id);
-            return <li key={organization.id}><Link className="flex items-center justify-between gap-3 rounded-xl border border-slate-300 px-4 py-3 hover:border-indigo-400 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-600 dark:hover:bg-indigo-950" href={`/${organization.slug ?? organization.id}/dashboard`}><span className="text-sm font-semibold">{organization.name}</span><span className="text-xs text-slate-600 dark:text-slate-300">{isPlatformFounder ? "Founder" : ({ tenant_owner: "Propriétaire", tenant_admin: "Administrateur", manager: "Manager", member: "Membre", external: "Externe", owner: "Propriétaire", admin: "Administrateur" }[membership?.role ?? ""] ?? "Membre")}</span></Link></li>;
-          })}</ul>
-        )}
-      </section>
-    </AuthBrandFrame>
-  );
+  return <OrganizationSelection
+    platformFounder={isPlatformFounder}
+    lifecycleIssue={lifecycleIssue}
+    organizations={organizations.map(organization => ({
+      id: organization.id,
+      name: organization.name,
+      destination: `/${organization.slug ?? organization.id}/dashboard`,
+      role: memberships.find(row => row.organization_id === organization.id)?.role ?? null,
+    }))}
+  />;
 }

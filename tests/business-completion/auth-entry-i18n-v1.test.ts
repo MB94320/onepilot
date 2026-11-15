@@ -6,6 +6,9 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { authLinkError, getAuthEntryCopy } from "../../src/components/auth/authEntryCopy.ts";
+import { getRecoveryUiCopy, recoveryDateLabel, recoveryStateCopy, recoveryUiFailure } from "../../src/components/auth/recoveryUiCopy.ts";
+import { profileOrganizationLabel } from "../../src/components/profile/profileOrganizationCopy.ts";
+import { RECOVERY_MESSAGES } from "../../src/lib/auth/mfaRecoveryContract.ts";
 
 const repo = (path: string) => new URL(`../../${path}`, import.meta.url);
 const require = createRequire(import.meta.url);
@@ -30,6 +33,10 @@ function renderComponent(file: string, language: "FR" | "EN", options: {
     "next/navigation": { useRouter: () => ({}), useSearchParams: () => new URLSearchParams(options.search) },
     "@/components/auth/AuthBrandFrame": { default: ({ title, subtitle, children }: React.PropsWithChildren<{title: string; subtitle: string}>) =>
       React.createElement("main", null, React.createElement("h1", null, title), React.createElement("p", null, subtitle), children) },
+    "./AuthBrandFrame": { default: ({ title, children }: React.PropsWithChildren<{title: string}>) =>
+      React.createElement("main", null, React.createElement("h1", null, title), children) },
+    "@/components/auth/recoveryUiCopy": { getRecoveryUiCopy, recoveryDateLabel, recoveryStateCopy, recoveryUiFailure },
+    "@/components/profile/profileOrganizationCopy": { profileOrganizationLabel },
     "@/components/auth/MfaChallengeForm": { default: () => null },
     "@/components/branding/BrandMark": { default: () => null },
     "@/components/golden/GoldenPage": golden,
@@ -105,5 +112,74 @@ test("the real sign-in, TOTP, forgotten password and reset forms render their lo
     const confirmed = renderComponent("src/components/auth/ResetPasswordForm.tsx", language, { state: ["", "", false, null, true] });
     assert.ok(confirmed.includes(copy.reset.back));
     assert.doesNotMatch(confirmed, /ONEPILOT/);
+  }
+});
+
+
+test("MFA recovery, saved codes and independent approval render the selected locale and protect inactive actions", () => {
+  for (const language of ["FR", "EN"] as const) {
+    const copy = getRecoveryUiCopy(language);
+    const request = renderComponent("src/app/auth/recovery/page.tsx", language, {
+      state: [{state: "REQUESTED", identityVerified: true}, false, "rateLimited"],
+    });
+    assert.ok(request.includes(copy.state.title));
+    assert.ok(request.includes(copy.state.verifyIdentity));
+    assert.ok(request.includes(copy.state.identityVerified));
+    assert.ok(request.includes(copy.failure.rateLimited));
+    assert.ok(request.includes(recoveryStateCopy("REQUESTED", language).title));
+    const delay = renderComponent("src/app/auth/recovery/page.tsx", language, {
+      state: [{state: "WAITING_SECURITY_DELAY", securityReady: false, readyAt: "2026-11-16T10:00:00Z"}],
+    });
+    assert.match(delay, /datetime="2026-11-16T10:00:00Z"/i);
+    assert.ok(delay.includes(copy.state.prepare));
+    assert.match(delay, /<button[^>]+disabled=""[^>]*>[^<]+<\/button>/);
+
+    const codes = renderComponent("src/app/auth/recovery/codes/page.tsx", language, {
+      state: ["", [], {kind: "failure", code: "restricted"}, false],
+    });
+    assert.ok(codes.includes(copy.codes.title));
+    assert.ok(codes.includes(copy.codes.revoke));
+    assert.ok(codes.includes(copy.failure.restricted));
+    assert.match(codes, /autocomplete="one-time-code"/i);
+
+    const review = renderComponent("src/app/auth/recovery/approvals/page.tsx", language, {
+      state: [[{id:"request-fixture", requestedAt:"2026-11-15T08:30:00Z", reason:"PHONE_CHANGED", identityVerified:false}], "000000"],
+    });
+    assert.ok(review.includes(copy.review.title));
+    assert.ok(review.includes(copy.reasons.PHONE_CHANGED));
+    assert.ok(review.includes(copy.review.identityMissing));
+    assert.match(review, new RegExp('<button disabled=""[^>]*>'+copy.review.approve+'<'));
+  }
+  for (const state of Object.keys(RECOVERY_MESSAGES)) {
+    assert.notEqual(recoveryStateCopy(state, "EN").title, recoveryStateCopy(state, "FR").title);
+  }
+  for (const value of ["__proto__", "constructor", ""]) assert.deepEqual(recoveryStateCopy(value, "EN"), recoveryStateCopy("FAILED","EN"));
+  assert.equal(recoveryUiFailure(401), "session");
+  assert.equal(recoveryUiFailure(403), recoveryUiFailure(404));
+  assert.equal(recoveryUiFailure(429), "rateLimited");
+  assert.equal(recoveryUiFailure(503), "unavailable");
+});
+
+test("the organization chooser localizes only server-provided authorized destinations", () => {
+  for (const language of ["FR", "EN"] as const) {
+    const panel = renderComponent("src/components/auth/OrganizationSelection.tsx", language, {
+      props:{
+        platformFounder:false, lifecycleIssue:null,
+        organizations:[{id:"local-fixture", name:"Organization fixture", destination:"/fixture/dashboard", role:"tenant_admin"}],
+      },
+    });
+    assert.match(panel, /href="\/fixture\/dashboard"/);
+    assert.doesNotMatch(panel, /href="\/platform"/);
+    assert.ok(panel.includes(language === "EN" ? "Choose an organization" : "Choisir une organisation"));
+    assert.ok(panel.includes(language === "EN" ? "Administrator" : "Administrateur"));
+    const empty = renderComponent("src/components/auth/OrganizationSelection.tsx", language, {
+      props:{platformFounder:false, lifecycleIssue:"MEMBERSHIP_NOT_ACTIVE", organizations:[]},
+    });
+    assert.match(empty, /MEMBERSHIP_NOT_ACTIVE/);
+    assert.match(empty, /href="\/logout"/);
+    const founder = renderComponent("src/components/auth/OrganizationSelection.tsx", language, {
+      props:{platformFounder:true, lifecycleIssue:null, organizations:[]},
+    });
+    assert.match(founder, /href="\/platform"/);
   }
 });
