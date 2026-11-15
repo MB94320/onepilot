@@ -79,6 +79,7 @@ export function summarizeFinanceExpenses(rows:readonly ExpenseSummaryInput[]){
 
 type ExpenseLineValues = {
   expense_date: string;
+  currency: string | null;
   nature: string;
   justification: string;
   supplier_name: string;
@@ -91,6 +92,12 @@ type ExpenseLineValues = {
 
 export function financeExpenseLineValues(line: ExpenseLineValues, context: { projectId: string | null; clientName: string | null; billable: boolean }) {
   const total = Number(line.amount_including_tax || 0);
+  const measured = line.currency === 'EUR' ? {
+    amount_excluding_tax: Number(line.amount_excluding_tax || 0),
+    vat_amount: Number(line.vat_amount || 0),
+    amount_including_tax: total,
+    amount_eur: total,
+  } : {};
   return {
     expense_date: line.expense_date,
     nature: line.nature,
@@ -99,12 +106,20 @@ export function financeExpenseLineValues(line: ExpenseLineValues, context: { pro
     project_id: line.project_id || context.projectId,
     client_name: context.clientName,
     billable_to_client: context.billable,
-    amount_excluding_tax: Number(line.amount_excluding_tax || 0),
-    vat_amount: Number(line.vat_amount || 0),
-    amount_including_tax: total,
-    amount_eur: total,
+    ...measured,
     receipt_status: line.receipt_status,
   };
+}
+
+export function financeExpenseEditorTotal(lines:readonly Pick<ExpenseLineValues,'currency'|'amount_including_tax'>[]){
+  if(!lines.length)return null;
+  let sum=0;
+  for(const line of lines){
+    const gross=amount(line.amount_including_tax);
+    if(line.currency!=='EUR'||gross===null||gross<=0)return null;
+    sum+=rounded(gross);
+  }
+  return rounded(sum);
 }
 
 export function confirmFinanceExpenseWrite(expected: readonly string[], response: { data: readonly { id: string }[] | null; error: { message: string } | null }) {

@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {confirmFinanceExpenseWrite, financeExpenseLineValues, financeExpenseReconciliation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from '../../src/lib/business/financeExpenses.ts';
+import {readFileSync} from 'node:fs';
+import {getFinanceExpenseCopy} from '../../src/components/finance/financeExpenseCopy.ts';
+import {confirmFinanceExpenseWrite, financeExpenseEditorTotal, financeExpenseLineValues, financeExpenseReconciliation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from '../../src/lib/business/financeExpenses.ts';
 test('les montants et volumes des frais proviennent des notes du périmètre',()=>{
  const result=summarizeFinanceExpenses([
   {month:'2026-10',status:'paid',total:120,reimbursable:115},
@@ -19,7 +21,7 @@ test('absence de notes et montant inconnu restent distincts',()=>{
 
 test('l’édition d’une ligne ne remplace pas son mode de paiement historique', () => {
   const stored = {
-    id: 'line', payment_method: 'company_card', receipt_url: 'private-reference',
+    id: 'line', currency: 'EUR', payment_method: 'company_card', receipt_url: 'private-reference',
     expense_date: '2026-11-10', nature: 'Repas', justification: '', supplier_name: '', project_id: '',
     amount_excluding_tax: '10', vat_amount: '2.35', amount_including_tax: '12.35', receipt_status: 'received',
   };
@@ -55,4 +57,43 @@ test('le rapprochement distingue zéro mesuré, mesure manquante, écart et just
  assert.equal(financeExpenseReconciliation({total_amount:10,reimbursable_amount:10},[{amount_eur:10,amount_including_tax:10,currency:'EUR',is_compliant:true,receipt_status:'missing'}]).state,'receipt_gap');
  const coverage=summarizeFinanceExpenseReconciliations([reconciled,financeExpenseReconciliation({total_amount:0,reimbursable_amount:0},[])]);
  assert.deepEqual(coverage,{total:2,empty:1,incomplete:0,mismatch:0,receipt_gap:0,reconciled:1,measuredLines:2,lines:2});
+});
+
+test('recorded foreign and unknown currencies retain stored monetary values on metadata edits',()=>{
+ const historical={
+  expense_date:'2026-11-10',nature:'Train',justification:'Assignment',supplier_name:'Provider',project_id:'',
+  amount_excluding_tax:'60',vat_amount:'10',amount_including_tax:'70',receipt_status:'verified',
+ };
+ for(const currency of ['USD','',null]){
+  const patch=financeExpenseLineValues({...historical,currency},{projectId:null,clientName:null,billable:false});
+  for(const field of ['currency','exchange_rate','amount_eur','amount_excluding_tax','vat_amount','amount_including_tax']){
+   assert.equal(Object.hasOwn(patch,field),false,field);
+  }
+  assert.equal(patch.receipt_status,'verified');
+  assert.equal(patch.justification,'Assignment');
+ }
+});
+
+test('the expense editor reports an EUR total only when every line is measured in EUR',()=>{
+ const line={currency:'EUR',amount_including_tax:'22.45'};
+ assert.equal(financeExpenseEditorTotal([line,{...line,amount_including_tax:'12.11'}]),34.56);
+ assert.equal(financeExpenseEditorTotal([line,{...line,currency:'USD'}]),null);
+ assert.equal(financeExpenseEditorTotal([line,{...line,currency:null}]),null);
+ assert.equal(financeExpenseEditorTotal([line,{...line,amount_including_tax:''}]),null);
+ assert.equal(financeExpenseEditorTotal([]),null);
+});
+
+test('the live expense editor binds localized fields and preserves unsupported currency amounts',()=>{
+ const fr=getFinanceExpenseCopy('FR').editor,en=getFinanceExpenseCopy('EN').editor;
+ assert.equal(fr.natures.Train,'Train');
+ assert.equal(en.natures.Avion,'Airfare');
+ assert.equal(en.statuses.finance_approved,'Finance approved');
+ assert.match(en.totalUnavailable,/measured in EUR/);
+ assert.match(fr.preserved,/conversion existants sont conservés/);
+ const source=readFileSync(new URL('../../src/components/finance/FinanceOperationsPage.tsx',import.meta.url),'utf8');
+ const editor=source.slice(source.indexOf('expenseForm ? <ResourceFormShell'),source.indexOf('kpis: expenseSummary'));
+ assert.match(editor,/submitLabel=\{expenseFormCopy.save\}/);
+ assert.match(editor,/readOnly=\{line.currency!=='EUR'\}/);
+ assert.match(editor,/expenseDraftTotal===null[\s\S]*expenseFormCopy.totalUnavailable/);
+ assert.match(source,/financeExpenseLineValues\(line, lineContext\), currency: 'EUR'/);
 });

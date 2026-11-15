@@ -2,7 +2,7 @@
 
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {P6BusinessAlert} from "@/components/p6/P6BusinessAlert";
-import {confirmFinanceExpenseWrite, financeExpenseLineValues, financeExpenseReconciliation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
+import {confirmFinanceExpenseWrite, financeExpenseEditorTotal, financeExpenseLineValues, financeExpenseReconciliation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
 import {resourcePagedCollection, type ResourcePage} from "@/lib/hr/resourcePagedCollection";
 import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, readFinanceProjectScope, financePeriodSourceHref, financeCashReconciliation, readFinanceRecordRequest, readFinancePeriodOrigin, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodNetCash, financeCashOutflowNeedsReconciliation, financePeriodEconomics, financePeriodForecast} from "@/lib/business/financePeriods";
 import {formatP6Currency,formatP6Date,formatP6Month,formatP6Percent,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
@@ -14,7 +14,7 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContai
 
 import {
   HrActionMenu, HrChartCard, HrColumnFilterMenu, HrMetricCard, HrSectionCard,
-  hrInputClassName, hrSaveButtonClassName, hrSelectClassName, hrTableClassName, hrTableHeaderClassName,
+  hrInputClassName, hrSelectClassName, hrTableClassName, hrTableHeaderClassName,
 } from "@/components/hr/HrReferenceUi";
 import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
 import DataExportMenu, { type ExportColumn } from "@/components/ui/DataExportMenu";
@@ -105,7 +105,7 @@ type Tab = "pilotage" | "analyses" | "alerts";
 const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_search:"",finance_alert:"",finance_status:"",finance_record:"",finance_cash_check:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""};
 const collectionAlerts = ['outstanding','overdue','undated','followup','promise','reconcile','closure'] as const;
 export type FinanceOperationsMode = FinanceAuthorityScope;
-type ExpenseLine = { editorKey: string; id?: string; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
+type ExpenseLine = { editorKey: string; id?: string; currency: string | null; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
 type PendingFinanceConfirmation=
  |{kind:'receipt';command:FinancePeriodCommand;receipt:Extract<FinancePeriodCommandResponse,{ok:true}>}
  |{kind:'ambiguous';command:FinancePeriodCommand};
@@ -123,7 +123,7 @@ const delta = (left:unknown,right:unknown) => {
 const pct = (value: unknown) => value==null?"Non calculable": `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(num(value))} %`;
 const month = (value: unknown) => value ? new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" }).format(new Date(`${txt(value).slice(0, 10)}T12:00:00`)) : "—";
 const monthKey = (value: unknown) => txt(value).slice(0, 7);
-const newLine = (): ExpenseLine => ({ editorKey: crypto.randomUUID(), expense_date: new Date().toISOString().slice(0, 10), nature: "Repas", justification: "", supplier_name: "", project_id: "", amount_excluding_tax: "", vat_amount: "", amount_including_tax: "", receipt_status: "missing" });
+const newLine = (): ExpenseLine => ({ editorKey: crypto.randomUUID(), currency: 'EUR', expense_date: new Date().toISOString().slice(0, 10), nature: "Repas", justification: "", supplier_name: "", project_id: "", amount_excluding_tax: "", vat_amount: "", amount_including_tax: "", receipt_status: "missing" });
 const config: Record<FinanceOperationsMode, { title: string; subtitle: string; singular: string }> = {
   overview: { title: "Vue financière", subtitle: "Synthèse consolidée, sans formulaire ni double saisie, de la production à l’encaissement.", singular: "période" },
   margins: { title: "Valorisation & marges", subtitle: "Production et coûts par période ; marge, PCA et production non facturée calculés.", singular: "valorisation" },
@@ -500,7 +500,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     if(!canWrite)return;
     const draft = { id: row?.id, employee_id: row?.employee_id || "", employee_name: row?.employee_name || "", employee_number: row?.employee_number || "", expense_month: monthKey(row?.expense_month) || new Date().toISOString().slice(0, 7), company_name: row?.company_name || data?.organization.name || "", agency_name: row?.agency_name || "", project_id: row ? row.project_id || "" : focusedProject?.id ?? "", client_name: row?.client_name || "", billable_to_client: Boolean(row?.billable_to_client), status: row?.status || "draft", manager_comment: row?.manager_comment || "", finance_comment: row?.finance_comment || "" };
     const current = row ? itemMap.get(row.id) || [] : [];
-    const draftLines: ExpenseLine[] = current.length ? current.map(line => ({ editorKey: String(line.id), id: line.id, expense_date: line.expense_date, nature: line.nature, justification: line.justification || "", supplier_name: line.supplier_name || "", project_id: line.project_id || "", amount_excluding_tax: String(line.amount_excluding_tax || ""), vat_amount: String(line.vat_amount || ""), amount_including_tax: String(line.amount_including_tax || ""), receipt_status: line.receipt_status || "missing" })) : [newLine()];
+    const draftLines: ExpenseLine[] = current.length ? current.map(line => ({ editorKey: String(line.id), id: line.id, currency: line.currency, expense_date: line.expense_date, nature: line.nature, justification: line.justification || "", supplier_name: line.supplier_name || "", project_id: line.project_id || "", amount_excluding_tax: String(line.amount_excluding_tax ?? ""), vat_amount: String(line.vat_amount ?? ""), amount_including_tax: String(line.amount_including_tax ?? ""), receipt_status: line.receipt_status || "missing" })) : [newLine()];
     editingExpense.current = row ? {
       id: row.id,
       organizationId: row.organization_id,
@@ -635,13 +635,19 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     setPendingFinanceConfirmation(null);setPreparedCollectionPayment(null);setSaveError("");setFinanceForm(null);
     void query.refetch();
   }
+  function updateExpenseLine(editorKey:string,patch:Partial<ExpenseLine>) {
+    setLines(current=>current.map(line=>line.editorKey===editorKey?{...line,...patch}:line));
+  }
+  const expenseFormCopy=expenseCopy.editor;
+  const expenseDraftTotal=financeExpenseEditorTotal(lines);
   const expenseValidation=expenseSaveNeedsReview
-    ? "Vérifiez la note et ses lignes dans le registre avant de recommencer."
+    ? expenseFormCopy.verify
     : expenseForm
     ? (!expenseForm.employee_id&&!txt(expenseForm.employee_name))||!expenseForm.expense_month||!lines.length
-      ? "La ressource, le mois et au moins une dépense sont obligatoires."
-      : lines.some(line=>!line.expense_date||!txt(line.nature)||num(line.amount_including_tax)<=0)
-        ? "Chaque dépense doit avoir une date, une nature et un montant TTC positif."
+      ? expenseFormCopy.required
+      : lines.some(line=>!line.expense_date||!txt(line.nature)||(!line.id&&line.currency!=='EUR')||
+        (line.currency==='EUR'&&(p6MeasuredNumber(line.amount_including_tax)??0)<=0))
+        ? expenseFormCopy.invalidLine
         : ""
     : "";
 
@@ -651,7 +657,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     setSaving(true); setSaveError("");
     const authorized=await readFinanceWrite(organizationId).catch(()=>null);
     if(authorized!==true){
-      setSaveError(authorized===false?"Vous n’avez plus le droit d’enregistrer cette note.":"La vérification du droit d’écriture Finance est indisponible.");
+      setSaveError(authorized===false?expenseFormCopy.denied:expenseFormCopy.authorityUnavailable);
       setSaving(false);
       return;
     }
@@ -680,7 +686,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       const lineTable = () => supabase.from("finance_expense_items");
       const lineContext = { projectId: expenseForm.project_id || null, clientName: expenseForm.client_name || null, billable: Boolean(expenseForm.billable_to_client) };
       const additions = lines.filter(line => !line.id).map(line => ({
-        ...financeExpenseLineValues(line, lineContext), id: line.editorKey, organization_id: organizationId, report_id: reportId,
+        ...financeExpenseLineValues(line, lineContext), currency: 'EUR', id: line.editorKey, organization_id: organizationId, report_id: reportId,
       }));
       for (const line of lines) {
         if (!line.id) continue;
@@ -708,9 +714,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       const message = error instanceof Error ? error.message : "";
       const duplicateNote = message.includes("employee_id_expense_month");
       if (writeStarted && !duplicateNote) setExpenseSaveNeedsReview(true);
-      setSaveError(duplicateNote ? "Une note existe déjà pour cette ressource et ce mois. Ouvrez-la pour la compléter."
-        : writeStarted ? "L’enregistrement complet n’a pas été confirmé. Le brouillon est conservé. Des changements peuvent déjà être enregistrés. Vérifiez le registre avant de réessayer."
-        : "La note ou ses lignes ont changé de périmètre. Le brouillon est conservé. Rouvrez la note depuis le registre.");
+      setSaveError(duplicateNote?expenseFormCopy.duplicate:writeStarted?expenseFormCopy.unconfirmed:expenseFormCopy.changed);
     } finally {
       setSaving(false);
     }
@@ -910,20 +914,112 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
 {collectionMode&&<label className="text-xs font-bold text-slate-700">{collectionsCopy.form.expectedCollection}<P6DateInput aria-label={collectionsCopy.form.expectedCollection} value={financeForm.forecast_collection_date} onValueChange={value=>setFinanceForm(current=>current?{...current,forecast_collection_date:value}:current)}/></label>}
 <label className="text-xs font-bold text-slate-700">{localizedRegister?collectionsCopy.form.owner:isValuation?valuationCopy.form.owner:'Responsable recouvrement'}<input className={`${hrInputClassName} mt-1 w-full`} value={financeForm.collection_owner_name} onChange={(event) => setFinanceForm({ ...financeForm, collection_owner_name: event.target.value })} /></label>
 <label className="text-xs font-bold text-slate-700 md:col-span-2 xl:col-span-3">{localizedRegister?collectionsCopy.form.comment:isValuation?valuationCopy.form.comment:'Commentaire / litige'}<textarea className={`${hrInputClassName} mt-1 h-24 w-full py-3`} value={financeForm.comment} onChange={(event) => setFinanceForm({ ...financeForm, comment: event.target.value })} /></label></div>{saveError && <div role="alert" className="mx-5 mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-700">{saveError}</div>}
-    </ResourceFormShell> : expenseForm ? <ResourceFormShell title={expenseForm.id?"Modifier la note":"Nouvelle note de frais"}
-      description="Note mensuelle et dépenses datées" dirty={JSON.stringify({draft:expenseForm,lines})!==formBaseline}
+    </ResourceFormShell> : expenseForm ? <ResourceFormShell
+      title={expenseForm.id?expenseFormCopy.edit:expenseFormCopy.create}
+      description={expenseFormCopy.description} dirty={JSON.stringify({draft:expenseForm,lines})!==formBaseline}
       busy={saving} valid={!expenseValidation} disabledReason={expenseValidation}
-      submitLabel="Enregistrer" onClose={closeExpense} onSubmit={event=>{event.preventDefault();return saveExpense();}}>
-      <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-4"><label className="text-xs font-bold text-slate-700">Ressource<select className={`${hrSelectClassName} mt-1 w-full`} value={expenseForm.employee_id} onChange={(event) => setExpenseForm({ ...expenseForm, employee_id: event.target.value })}><option value="">Sélectionner</option>{(data?.employees || []).map(row => <option key={row.id} value={row.id}>{row.first_name} {row.last_name}</option>)}</select></label>
-<label className="text-xs font-bold text-slate-700">Nom de la ressource<input className={`${hrInputClassName} mt-1 w-full`} value={expenseForm.employee_name} onChange={(event) => setExpenseForm({ ...expenseForm, employee_name: event.target.value, employee_id: "" })} placeholder="Saisie manuelle si le module RH n’est pas souscrit" /></label>
-<label className="text-xs font-bold text-slate-700">Matricule<input className={`${hrInputClassName} mt-1 w-full`} value={expenseForm.employee_number} onChange={(event) => setExpenseForm({ ...expenseForm, employee_number: event.target.value })} placeholder="Facultatif" /></label>
-<label className="text-xs font-bold text-slate-700">Mois<P6MonthInput label="Mois de la note" value={expenseForm.expense_month} onValueChange={value=>setExpenseForm(current=>current?{...current,expense_month:value}:current)}/></label>
-<label className="text-xs font-bold text-slate-700">Société<input className={`${hrInputClassName} mt-1 w-full`} value={expenseForm.company_name} onChange={(event) => setExpenseForm({ ...expenseForm, company_name: event.target.value })} /></label>
-<label className="text-xs font-bold text-slate-700">Agence<input className={`${hrInputClassName} mt-1 w-full`} value={expenseForm.agency_name} onChange={(event) => setExpenseForm({ ...expenseForm, agency_name: event.target.value })} /></label>
-<label className="text-xs font-bold text-slate-700">Projet principal<select className={`${hrSelectClassName} mt-1 w-full`} value={expenseForm.project_id} onChange={(event) => setExpenseForm({ ...expenseForm, project_id: event.target.value })}><option value="">Hors projet</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select></label>
-<label className="text-xs font-bold text-slate-700">Client<input className={`${hrInputClassName} mt-1 w-full`} value={expenseForm.client_name} onChange={(event) => setExpenseForm({ ...expenseForm, client_name: event.target.value })} /></label>
-<label className="text-xs font-bold text-slate-700">Statut<select className={`${hrSelectClassName} mt-1 w-full`} value={expenseForm.status} onChange={(event) => setExpenseForm({ ...expenseForm, status: event.target.value })}>{Object.entries(expenseLabels).filter(([value]) => value !== "archived").map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-<label className="flex items-end gap-2 pb-2 text-xs font-bold text-slate-700"><input type="checkbox" checked={expenseForm.billable_to_client} onChange={(event) => setExpenseForm({ ...expenseForm, billable_to_client: event.target.checked })} />Refacturable au client</label></div><div className="border-y border-slate-200 bg-slate-50/60 p-5"><div className="mb-4 flex items-center justify-between gap-4"><div><h3 className="text-sm font-black text-slate-950">Dépenses datées</h3><div className="mt-1 text-xs text-slate-500">Repas, hôtel, transport, véhicule, achat ou autre : une ligne par dépense.</div></div><button type="button" className={hrSaveButtonClassName} onClick={() => setLines((current) => [...current, newLine()])}><Plus className="h-4 w-4" />Ajouter une dépense</button></div><div className="space-y-3">{lines.map((line, index) => <div key={line.editorKey} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:grid-cols-2 xl:grid-cols-6"><P6DateInput aria-label={`Date de la dépense ${index+1}`} value={line.expense_date} onValueChange={value=>setLines(current=>current.map(item=>item.editorKey===line.editorKey?{...item,expense_date:value}:item))}/><select title="Nature" className={hrSelectClassName} value={line.nature} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, nature: event.target.value } : item))}>{["Repas","Hôtel","Train","Avion","Taxi / VTC","Véhicule / kilométrage","Péage","Parking","Fourniture","Autre"].map((value) => <option key={value}>{value}</option>)}</select><input title="Fournisseur" placeholder="Fournisseur" className={hrInputClassName} value={line.supplier_name} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, supplier_name: event.target.value } : item))} /><input title="Justification" placeholder="Mission / justification" className={`${hrInputClassName} xl:col-span-2`} value={line.justification} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, justification: event.target.value } : item))} /><button type="button" title="Supprimer la dépense" disabled={lines.length === 1} onClick={() => setLines((current) => current.filter((_,i) => i !== index))} className="inline-flex h-10 items-center justify-center rounded-xl border border-rose-200 bg-white text-rose-700 disabled:opacity-30"><Trash2 className="h-4 w-4" /></button><select title="Projet" className={`${hrSelectClassName} xl:col-span-2`} value={line.project_id} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, project_id: event.target.value } : item))}><option value="">Projet principal / hors projet</option>{projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}</select><input type="number" step="any" title="Montant HT" placeholder="HT" className={hrInputClassName} value={line.amount_excluding_tax} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, amount_excluding_tax: event.target.value } : item))} /><input type="number" step="any" title="TVA" placeholder="TVA" className={hrInputClassName} value={line.vat_amount} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, vat_amount: event.target.value } : item))} /><input type="number" step="any" title="Montant TTC" placeholder="TTC" className={hrInputClassName} value={line.amount_including_tax} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, amount_including_tax: event.target.value } : item))} /><select title="Justificatif" className={hrSelectClassName} value={line.receipt_status} onChange={(event) => setLines((current) => current.map((item,i) => i === index ? { ...item, receipt_status: event.target.value } : item))}>{Object.entries(receiptLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></div>)}</div><div className="mt-4 flex justify-end"><div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-black text-emerald-800">Total TTC : {euro(lines.reduce((sum,line) => sum + num(line.amount_including_tax), 0))}</div></div></div>{saveError && <div role="alert" className="mx-5 mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-700">{saveError}</div>}
+      submitLabel={expenseFormCopy.save} onClose={closeExpense} onSubmit={event=>{event.preventDefault();return saveExpense();}}>
+      <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-4">
+        <label className="block text-sm">{expenseFormCopy.fields.employee_id}
+          <select className={hrSelectClassName} value={expenseForm.employee_id}
+            onChange={event=>setExpenseForm({...expenseForm,employee_id:event.target.value})}>
+            <option value="">{expenseFormCopy.select}</option>
+            {(data?.employees??[]).map(row=><option key={row.id} value={row.id}>{row.first_name} {row.last_name}</option>)}
+          </select>
+        </label>
+        <label className="block text-sm">{expenseFormCopy.fields.employee_name}
+          <input className={hrInputClassName} value={expenseForm.employee_name}
+            onChange={event=>setExpenseForm({...expenseForm,employee_name:event.target.value,employee_id:""})}/>
+        </label>
+        <label className="block text-sm">{expenseFormCopy.fields.expense_month}
+          <P6MonthInput label={expenseFormCopy.fields.expense_month} value={expenseForm.expense_month}
+            onValueChange={value=>setExpenseForm(current=>current?{...current,expense_month:value}:current)}/>
+        </label>
+        <label className="block text-sm">{expenseFormCopy.fields.project_id}
+          <select className={hrSelectClassName} value={expenseForm.project_id}
+            onChange={event=>setExpenseForm({...expenseForm,project_id:event.target.value})}>
+            <option value="">{expenseFormCopy.outsideProject}</option>
+            {projects.map(row=><option key={row.id} value={row.id}>{row.code} · {row.name||row.title}</option>)}
+          </select>
+        </label>
+        {(['employee_number','company_name','agency_name','client_name'] as const).map(field=>
+          <label key={field} className="block text-sm">{expenseFormCopy.fields[field]}
+            <input className={hrInputClassName} value={expenseForm[field]}
+              onChange={event=>setExpenseForm({...expenseForm,[field]:event.target.value})}/>
+          </label>)}
+        {(['manager_comment','finance_comment'] as const).map(field=>
+          <label key={field} className="block text-sm md:col-span-2">{expenseFormCopy.fields[field]}
+            <textarea rows={2} className={hrInputClassName} value={expenseForm[field]}
+              onChange={event=>setExpenseForm({...expenseForm,[field]:event.target.value})}/>
+          </label>)}
+        <label className="block text-sm">{expenseFormCopy.fields.status}
+          <select className={hrSelectClassName} value={expenseForm.status}
+            onChange={event=>setExpenseForm({...expenseForm,status:event.target.value})}>
+            {Object.entries(expenseFormCopy.statuses).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={expenseForm.billable_to_client}
+            onChange={event=>setExpenseForm({...expenseForm,billable_to_client:event.target.checked})}/>
+          {expenseFormCopy.fields.billable_to_client}
+        </label>
+      </div>
+      <div className="space-y-4 px-5 pb-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">{expenseFormCopy.lineTitle}</h3>
+          <P6Button type="button" onClick={()=>setLines(current=>[...current,newLine()])}>{expenseFormCopy.add}</P6Button>
+        </div>
+        {lines.map((line,index)=><section key={line.editorKey} className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700 md:grid-cols-2 xl:grid-cols-4">
+          <label className="block text-sm">{expenseFormCopy.date(index+1)}
+            <P6DateInput aria-label={expenseFormCopy.date(index+1)} value={line.expense_date}
+              onValueChange={value=>updateExpenseLine(line.editorKey,{expense_date:value})}/>
+          </label>
+          <label className="block text-sm">{expenseFormCopy.nature}
+            <select className={hrSelectClassName} value={line.nature}
+              onChange={event=>updateExpenseLine(line.editorKey,{nature:event.target.value})}>
+              {!Object.hasOwn(expenseFormCopy.natures,line.nature)&&<option value={line.nature}>{line.nature}</option>}
+              {Object.entries(expenseFormCopy.natures).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+          <label className="block text-sm">{expenseFormCopy.supplier}
+            <input className={hrInputClassName} value={line.supplier_name}
+              onChange={event=>updateExpenseLine(line.editorKey,{supplier_name:event.target.value})}/>
+          </label>
+          <label className="block text-sm">{expenseFormCopy.justification}
+            <input className={hrInputClassName} value={line.justification}
+              onChange={event=>updateExpenseLine(line.editorKey,{justification:event.target.value})}/>
+          </label>
+          <label className="block text-sm">{expenseFormCopy.lineProject}
+            <select className={hrSelectClassName} value={line.project_id}
+              onChange={event=>updateExpenseLine(line.editorKey,{project_id:event.target.value})}>
+              <option value="">{expenseFormCopy.sameProject}</option>
+              {projects.map(row=><option key={row.id} value={row.id}>{row.code} · {row.name||row.title}</option>)}
+            </select>
+          </label>
+          {(['amount_excluding_tax','vat_amount','amount_including_tax'] as const).map(field=>
+            <label className="block text-sm" key={field}>{expenseFormCopy[field]}
+              <input type="number" step="any" className={hrInputClassName} value={line[field]} readOnly={line.currency!=='EUR'}
+                onChange={event=>updateExpenseLine(line.editorKey,{[field]:event.target.value})}/>
+            </label>)}
+          <label className="block text-sm">{expenseFormCopy.receipt}
+            <select className={hrSelectClassName} value={line.receipt_status}
+              onChange={event=>updateExpenseLine(line.editorKey,{receipt_status:event.target.value})}>
+              {Object.entries(expenseFormCopy.receipts).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+          <p className="self-center text-sm">{expenseFormCopy.currency} · {line.currency||expenseFormCopy.unknownCurrency}</p>
+          <div className="flex justify-end md:col-span-2">
+            <P6Button type="button" disabled={lines.length===1}
+              onClick={()=>setLines(current=>current.filter(item=>item.editorKey!==line.editorKey))}>
+              <Trash2 size={16} aria-hidden/>{expenseFormCopy.remove}
+            </P6Button>
+          </div>
+          {line.currency!=='EUR'&&<p className="text-sm text-slate-600 dark:text-slate-300 md:col-span-2 xl:col-span-4">{expenseFormCopy.preserved}</p>}
+        </section>)}
+        {expenseDraftTotal===null?<p role="status" className="text-sm">{expenseFormCopy.totalUnavailable}</p>
+          :<p className="text-right text-sm font-semibold">{expenseFormCopy.total} · {expenseMoney(expenseDraftTotal)}</p>}
+      </div>
+      {saveError&&<p role="alert" className="mx-5 mb-4 text-sm text-rose-700 dark:text-rose-300">{saveError}</p>}
     </ResourceFormShell> : null,
     kpis: expenseSummary ? <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <HrMetricCard icon={ReceiptText} label="Notes de frais" value={expenseSummary.count} description="Notes du périmètre filtré" accent="indigo"/>
