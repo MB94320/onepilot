@@ -96,9 +96,10 @@ test("lockdown makes every Admin and account access column filterable with a sem
   assert.match(access, /exportColumns\.map[\s\S]*headerAddon:\s*<P6ColumnFilter[^\n]*columnFilterDefinition\(column\.key\)/);
   assert.match(access, /render:\s*index\s*===\s*0\s*\?\s*row\s*=>\s*<PersonCell/);
   assert.match(access, /<select aria-label=\{accessCopy\.columns\.organization\}/);
-  assert.match(access, /\.map\(filter=><select[^\n]*aria-label=\{filter\.label\}/);
+  assert.match(access, /const contextSelect=[^\n]*=><select\s+aria-label=\{label\}/);
+  assert.match(access, /value=\{accountWorkspace\[key\]\}[^\n]*updateAccountWorkspace\(\{\[key\]:event\.target\.value\}\)/);
   for (const [key,label] of [['type','columns.accessType'],['status','columns.status'],['expiration','expiration'],['module','columns.modules'],['offer','columns.offer']]) {
-    assert.ok(access.includes(`key:'account.access.${key}',label:accessCopy.${label}`),key);
+    assert.ok(access.includes(`contextSelect('account.access.${key}',accessCopy.${label},`),key);
   }
 });
 
@@ -125,8 +126,9 @@ test("every Account filter block is search-first and keeps at least four real fi
   const settingsBlocks = settings.match(/<GoldenFilterBlock\b[\s\S]*?<\/GoldenFilterBlock>/g) || [];
   assert.match(subscriptionBlock, /subtitle=\{accessCopy\.filter\}/);
   assert.match(subscriptionBlock, /<label className="relative block">\s*<Search\b[\s\S]*?<input[^>]*aria-label=\{accessCopy\.search\}[^>]*placeholder=\{accessCopy\.placeholder\}[\s\S]*?<select\b/);
-  const options=subscriptionBlock.match(/\{\(\[([\s\S]*?)\] as const\)\.map\(filter=><select/)?.[1]??'';
-  assert.equal((options.match(/key:'account\.access\./g)||[]).length,5);
+  const filterKeys=[...subscriptionBlock.matchAll(/contextSelect\('account\.access\.([a-z]+)'/g)].map(match=>match[1]);
+  assert.deepEqual(filterKeys,['type','status','expiration','module','offer']);
+  assert.match(subscriptionBlock, /onReset=\{\(\)=>\{updateAccountWorkspace\(\{\.\.\.accountAccessFilters/);
   assert.equal((subscriptionBlock.match(/<select aria-label=\{accessCopy\.columns\.organization\}/g)||[]).length,1);
   assert.equal(settingsBlocks.length, 2);
   for (const block of settingsBlocks) {

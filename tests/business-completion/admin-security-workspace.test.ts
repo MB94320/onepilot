@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {adminSecurityCopy, adminSecurityFacet, adminSecurityPaginationSearch, adminSecuritySelection, adminSecurityValue, adminSecurityWorkspaceDefaults} from '../../src/components/admin/adminSecurityWorkspace.ts';
+import {adminAlertSourceParameter, adminSecurityCopy, adminSecurityFacet, adminSecurityPaginationSearch, adminSecuritySelection, adminSecurityValue, adminSecurityWorkspaceDefaults} from '../../src/components/admin/adminSecurityWorkspace.ts';
 import {adminServerPage, adminServerPageHref} from '../../src/lib/admin/adminUsersWorkspace.ts';
 import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
@@ -29,6 +29,8 @@ test('an Admin security record reopens from one exact URL value in the authorize
   assert.equal(next.searchParams.get('table.admin-security.search'), 'One');
   assert.equal(next.searchParams.get('table.admin-security.sort'), 'mfa');
   assert.equal(next.searchParams.has('admin_security_user'), false);
+  open.set(adminAlertSourceParameter, 'account='+row.id+'&page=2');
+  assert.equal(adminSecurityPaginationSearch(open).has(adminAlertSourceParameter),false);
   assert.equal(adminServerPage(['1', '2']), 0);
 });
 
@@ -55,7 +57,7 @@ test('both Admin security scopes mount authorized reads and bind the URL detail 
   assert.match(readModel, /"p6_admin_sessions" : "p6_admin_people"[\s\S]*p_tenant:context.activeTenantId,p_offset:page\*pageSize/);
   assert.match(workspace, /context.scope==="tenant"&&key==="security"\?"securite"/);
   assert.match(workspace, /isSecurity&&!model.unavailable\?adminSecuritySelection\(model.rows,securityValues,context.activeTenantId\)/);
-  assert.match(workspace, /updateSecurityWorkspace\(\{admin_security_user:row\?\.id\?\?""\}\)/);
+  assert.match(workspace, /updateSecurityWorkspace\(\{admin_security_user:row\?\.id\?\?"",\[adminAlertSourceParameter\]:''\}\)/);
   assert.match(workspace, /isSecurity&&securityValues.length>0&&!selectedSecurity&&<P6CoverageNotice/);
   assert.match(workspace, /selectedSecurity&&<P6Drawer[\s\S]*<P6PropertyGrid[\s\S]*securityCopy.back/);
 });

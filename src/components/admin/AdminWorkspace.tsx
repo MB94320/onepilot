@@ -17,10 +17,10 @@ import {AdminUserDetails} from "./AdminUserDetails";
 import {AdminInvitationTimeline} from "./AdminInvitationTimeline";
 import {adminPrivacyCopy,adminPrivacyPaginationSearch,adminPrivacySelection,adminPrivacyValue,adminPrivacyWorkspaceDefaults} from './adminPrivacyWorkspace';
 import {adminOrganizationPaginationSearch,adminOrganizationSelection,adminOrganizationsCopy,adminOrganizationType,adminOrganizationValue,adminOrganizationsWorkspaceDefaults} from './adminOrganizationsWorkspace';
-import {adminSecurityCopy,adminSecurityFacet,adminSecurityPaginationSearch,adminSecuritySelection,adminSecurityValue,adminSecurityWorkspaceDefaults} from './adminSecurityWorkspace';
+import {adminAlertSourceParameter,adminSecurityCopy,adminSecurityFacet,adminSecurityPaginationSearch,adminSecuritySelection,adminSecurityValue,adminSecurityWorkspaceDefaults} from './adminSecurityWorkspace';
 import {adminIdentityAccountHref,adminIdentityCopy,adminIdentityValue,adminIdentityWorkspaceDefaults,selectAdminIdentity} from './adminIdentityWorkspace';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
-import {adminAlertCopy,adminAlertCount,adminAlertKind,adminAlertSecurityHref,adminAlertSelection,adminAlertWorkspaceDefaults} from './adminAlertsWorkspace';
+import {adminAlertCopy,adminAlertCount,adminAlertKind,adminAlertReturnHref,adminAlertSecurityHref,adminAlertSelection,adminAlertWorkspaceDefaults} from './adminAlertsWorkspace';
 import PageHelp from '@/components/ui/PageHelp';
 import type { AdminRow, readAdminSection } from "@/lib/server/admin/readModel";
 import type { ColumnFilter } from "@/lib/p6-ui/columnFilters";
@@ -137,7 +137,7 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
   else if(isSessions)updateSessionsWorkspace({admin_session:row?.id??""});
   else if(isPrivacy)updatePrivacyWorkspace({admin_privacy:row?.id??""});
   else if(isOrganizations)updateOrganizationsWorkspace({admin_organization:row?.id??""});
-  else if(isSecurity)updateSecurityWorkspace({admin_security_user:row?.id??""});
+  else if(isSecurity)updateSecurityWorkspace({admin_security_user:row?.id??"",[adminAlertSourceParameter]:''});
   else if(isIdentity)updateIdentityWorkspace({admin_identity:row?.id??""});
   else if(isAlert)updateAlertWorkspace({admin_alert:row?.id??""});
   else setLocalDetail(row);
@@ -145,7 +145,8 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
  const base=context.scope === "platform" ? "/platform/admin" : `/${encodeURIComponent(context.tenantReference!)}/admin`;
  const sections=adminSections(context.scope);
  const sectionHref=(key:AdminSection)=>key==="overview"?base:base+"/"+(context.scope==="tenant"&&key==="security"?"securite":context.scope==="tenant"&&key==="users"?"utilisateurs":key);
- const alertSecurityHref=selectedAlert?adminAlertSecurityHref(sectionHref('security'),selectedAlert,model.page):null;
+ const alertSecurityHref=selectedAlert?adminAlertSecurityHref(sectionHref('security'),selectedAlert,model.page,search):null;
+ const securityReturn=selectedSecurity?adminAlertReturnHref(sectionHref('alerts'),selectedSecurity,search,model.page,context.activeTenantId):null;
  const selectedAlertKind=selectedAlert?adminAlertKind(selectedAlert):null;
  const current=sections.find(s=>s.key === section)!;
  const localizedSectionLabel=(key:AdminSection,label:string)=>language==='EN'?adminSectionLabelsEn[key]:label;
@@ -335,7 +336,10 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
   </P6Drawer>}
   {selectedSecurity&&<P6Drawer title={securityCopy.details} subtitle={adminSecurityValue('full_name',selectedSecurity.full_name,language)} onClose={()=>setDetail(null)}>
     <P6PropertyGrid columns={2} items={entries.filter(([key])=>key!=='full_name').map(([key,label])=>({label,value:adminSecurityValue(key,selectedSecurity[key],language)}))}/>
-    <P6Button className="mt-4" onClick={()=>setDetail(null)}>{securityCopy.back}</P6Button>
+    <div className="mt-4 flex flex-wrap gap-2">
+      {securityReturn&&<Link prefetch={false} className={goldenSecondaryButtonClassName} href={securityReturn.href}>{securityReturn.exact?securityCopy.backToAlert:securityCopy.backToAlerts}</Link>}
+      <P6Button onClick={()=>setDetail(null)}>{securityCopy.back}</P6Button>
+    </div>
   </P6Drawer>}
   {selectedIdentity&&<P6Drawer title={identityCopy.details} subtitle={[selectedIdentity.first_name,selectedIdentity.last_name].filter(Boolean).join(' ')||identityCopy.unknown}
     onClose={()=>setDetail(null)} footer={<P6Button onClick={()=>setDetail(null)}>{identityCopy.back}</P6Button>}>

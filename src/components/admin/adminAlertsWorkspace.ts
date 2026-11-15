@@ -1,8 +1,20 @@
 import {formatP6Number} from '../../lib/p6-ui/formatters.ts';
-import {adminSecuritySelection} from './adminSecurityWorkspace.ts';
+import {adminAlertSourceParameter,adminSecuritySelection} from './adminSecurityWorkspace.ts';
 
 export const adminAlertWorkspaceDefaults={admin_alert:''};
 type AlertRow={id:string;organization_id?:string|null;status?:unknown;role?:unknown;mfa?:unknown};
+type SearchValues=Pick<URLSearchParams,'getAll'>;
+const alertTableStateKeys=['search','filters','sort','direction','page','density'].map(key=>`table.admin-alerts.${key}`);
+const maxAlertSourceLength=2_048;
+
+function appendAlertTableState(target:URLSearchParams,source:SearchValues){
+ for(const key of alertTableStateKeys){
+  const values=source.getAll(key);
+  if(values.length!==1||!values[0]||values[0].length>maxAlertSourceLength)continue;
+  target.set(key,values[0]);
+  if(target.toString().length>maxAlertSourceLength)target.delete(key);
+ }
+}
 
 export function adminAlertKind(row:AlertRow) {
  if (row.status==='suspended'||row.status==='revoked') return 'disabled';
@@ -15,11 +27,30 @@ export function adminAlertSelection<Row extends AlertRow>(rows:readonly Row[],va
  return selected&&adminAlertKind(selected)?selected:null;
 }
 
-export function adminAlertSecurityHref(path:string,row:AlertRow,page:number) {
+export function adminAlertSecurityHref(path:string,row:AlertRow,page:number,search:SearchValues) {
  if(!adminAlertSelection([row],[row.id],row.organization_id??null))return null;
+ const displayedPage=Number.isSafeInteger(page)&&page>0?page:0;
+ const source=new URLSearchParams({account:row.id,page:String(displayedPage)});
+ appendAlertTableState(source,search);
  const params=new URLSearchParams({admin_security_user:row.id});
- if(Number.isSafeInteger(page)&&page>0)params.set('page',String(page));
+ if(displayedPage)params.set('page',String(displayedPage));
+ params.set(adminAlertSourceParameter,source.toString());
  return `${path}?${params}`;
+}
+
+export function adminAlertReturnHref(path:string,row:AlertRow,search:SearchValues,page:number,tenantId:string|null){
+ if(!adminSecuritySelection([row],search.getAll('admin_security_user'),tenantId)||!Number.isSafeInteger(page)||page<0)return null;
+ const captured=search.getAll(adminAlertSourceParameter);
+ if(captured.length!==1||captured[0].length>maxAlertSourceLength)return null;
+ const source=new URLSearchParams(captured[0]);
+ const accounts=source.getAll('account'),pages=source.getAll('page');
+ if(accounts.length!==1||accounts[0]!==row.id||pages.length!==1||pages[0]!==String(page))return null;
+ const exact=Boolean(adminAlertKind(row));
+ const params=new URLSearchParams();
+ if(page)params.set('page',String(page));
+ if(exact)params.set('admin_alert',row.id);
+ appendAlertTableState(params,source);
+ return {href:params.size?`${path}?${params}`:path,exact};
 }
 
 const fr={
@@ -43,7 +74,7 @@ const fr={
   whyItMatters:'La revue des comptes aide à confirmer les accès attendus avec les responsables.',
   howToRead:['Le compteur correspond aux alertes du lot chargé. Le total source, lorsqu’il est affiché, compte les comptes consultés et non les alertes.'],
   howToAnalyze:['Filtrez les lignes du lot par priorité ou état. Paginer permet d’examiner les autres comptes, y compris lorsque le lot courant ne comporte aucune alerte.'],
-  recommendedActions:['Ouvrez l’alerte, lisez la recommandation, puis consultez la fiche Sécurité du même compte.'],
+  recommendedActions:['Ouvrez l’alerte, lisez la recommandation et consultez la fiche Sécurité du même compte. Revenez au lot d’alertes pour poursuivre la revue.'],
   commonMistakes:['Le journal d’audit consigne les événements. Les alertes décrivent l’état des comptes observé à la lecture.'],
   practicalExample:'Un compte privilégié sans facteur vérifié invite à contrôler ses facteurs dans Sécurité, puis à faire le point avec le titulaire du compte.',
  },
@@ -69,7 +100,7 @@ const en:typeof fr={
   whyItMatters:'Account reviews help administrators confirm expected access with the people responsible.',
   howToRead:['The count covers alerts on the loaded page. When shown, the source total counts accounts.'],
   howToAnalyze:['Filter the loaded rows by priority or status. Continue to the next page to check other accounts, including when the current page has no alerts.'],
-  recommendedActions:['Open the alert, read the recommendation and review the security details for the same account.'],
+  recommendedActions:['Open the alert, read the recommendation and review the security details for the same account. Return to the alerts page to continue the review.'],
   commonMistakes:['The audit log records events. Alerts describe the state observed when the accounts were read.'],
   practicalExample:'When a privileged account has no verified factor, check its factors in Security and follow up with the account holder.',
  },
