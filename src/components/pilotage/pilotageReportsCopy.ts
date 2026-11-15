@@ -23,7 +23,7 @@ type Copy = Readonly<{
   form: Readonly<{
     create: string; edit: string; title: string; type: string; frequency: string; periodStart: string; periodEnd: string;
     owner: string; reliability: string; executiveSummary: string; decisions: string; recommendedActions: string; status: string; save: string;
-    validation: Readonly<{ title: string; date: string; percentage: string; periodOrder: string; check: string; save: string; denied: string }>;
+    validation: Readonly<{ title: string; date: string; percentage: string; periodOrder: string; check: string; save: string; denied: string; unconfirmed:string; verify:string; verifying:string; close:string }>;
     reportTypes: Readonly<Record<ReportType, string>>;
     frequencies: Readonly<Record<Frequency, string>>;
     statuses: Readonly<Record<Status, string>>;
@@ -101,7 +101,7 @@ const fr: Copy = {
   },
   form: {
     create: "Créer le rapport", edit: "Modifier le rapport", title: "Titre", type: "Type", frequency: "Fréquence", periodStart: "Début de période", periodEnd: "Fin de période", owner: "Responsable", reliability: "Fiabilité (%)", executiveSummary: "Synthèse exécutive", decisions: "Décisions", recommendedActions: "Actions recommandées", status: "Statut", save: "Enregistrer",
-    validation: { title: "Renseignez le titre.", date: "Saisissez une date valide.", percentage: "Saisissez un pourcentage entre 0 et 100.", periodOrder: "La fin de période doit suivre son début.", check: "Vérifiez les champs du formulaire.", save: "Enregistrement non confirmé. Relisez le registre avant de réessayer.", denied: "L’autorisation de modifier cet élément n’a pas pu être confirmée." },
+    validation: { title: "Renseignez le titre.", date: "Saisissez une date valide.", percentage: "Saisissez un pourcentage entre 0 et 100.", periodOrder: "La fin de période doit suivre son début.", check: "Vérifiez les champs du formulaire.", save: "Enregistrement non confirmé. Relisez le registre avant de réessayer.", denied: "L’autorisation de modifier cet élément n’a pas pu être confirmée.", unconfirmed:"Le résultat reste incertain. Ne renvoyez pas le rapport : vérifiez sa fiche exacte ou fermez le brouillon pour relire le registre.", verify:"Vérifier le rapport", verifying:"Vérification…", close:"Fermer et relire le registre" },
     reportTypes: { executive: "Exécutif", portfolio: "Portefeuille", commercial: "Commercial", quality: "Qualité", finance: "Finance", hr: "Ressources humaines" },
     frequencies: { weekly: "Hebdomadaire", monthly: "Mensuelle", quarterly: "Trimestrielle", annual: "Annuelle", on_demand: "À la demande" },
     statuses: { planned: "Planifié", in_progress: "En cours", review: "En revue", approved: "Validé", published: "Publié" },
@@ -167,7 +167,7 @@ const en: Copy = {
   },
   form: {
     create: "Create report", edit: "Edit report", title: "Title", type: "Type", frequency: "Frequency", periodStart: "Period start", periodEnd: "Period end", owner: "Owner", reliability: "Reliability (%)", executiveSummary: "Executive summary", decisions: "Decisions", recommendedActions: "Recommended actions", status: "Status", save: "Save",
-    validation: { title: "Enter a title.", date: "Enter a valid date.", percentage: "Enter a percentage from 0 to 100.", periodOrder: "The period end must be after its start.", check: "Check the form fields.", save: "The save could not be confirmed. Check the register before retrying.", denied: "Permission to change this record could not be confirmed." },
+    validation: { title: "Enter a title.", date: "Enter a valid date.", percentage: "Enter a percentage from 0 to 100.", periodOrder: "The period end must be after its start.", check: "Check the form fields.", save: "The save could not be confirmed. Check the register before retrying.", denied: "Permission to change this record could not be confirmed.", unconfirmed:"The outcome is uncertain. Do not submit the report again: verify its exact record or close the draft to review the register.", verify:"Verify report", verifying:"Verifying…", close:"Close and review register" },
     reportTypes: { executive: "Executive", portfolio: "Portfolio", commercial: "Commercial", quality: "Quality", finance: "Finance", hr: "Human resources" },
     frequencies: { weekly: "Weekly", monthly: "Monthly", quarterly: "Quarterly", annual: "Annual", on_demand: "On demand" },
     statuses: { planned: "Planned", in_progress: "In progress", review: "In review", approved: "Approved", published: "Published" },
@@ -273,6 +273,7 @@ export function pilotageReportFormError(message: unknown, language: LanguageCode
     "L’échéance doit suivre le début de l’objectif.": objective?.dateOrder ?? copy.date,
     "Renseignez une valeur numérique pour chaque mesure.": objective?.measure ?? copy.check,
     PILOTAGE_WRITE_DENIED: copy.denied,
+    PILOTAGE_REPORT_UNCONFIRMED: copy.unconfirmed,
     "Modification non confirmée. Relisez le registre avant de réessayer.": copy.save,
   };
   return Object.hasOwn(known, normalized) ? known[normalized] : copy.save;

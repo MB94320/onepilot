@@ -56,6 +56,7 @@ import {requestPilotageAuthority} from "@/lib/pilotage/authorization";
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {formatPilotageReportDate,formatPilotageReportMonth,formatPilotageReportPercent,getPilotageReportsCopy,pilotageReportFormError,pilotageReportFrequencyLabel,pilotageReportStatusLabel,pilotageReportTypeLabel} from "@/components/pilotage/pilotageReportsCopy";
 import {pilotageReportDraftCoverage,pilotageReportEmptyState} from '@/lib/pilotage/reportDraftCoverage';
+import {pilotageReportConfirmationColumns,pilotageReportWriteConfirmed,type PendingPilotageReportWrite,type PilotageReportWriteFields} from '@/lib/pilotage/reportWriteConfirmation';
 import {pilotageReportFinanceSourceCoverage} from '@/lib/pilotage/reportFinanceSources';
 import {pilotageReportFinanceCollection} from '@/lib/pilotage/reportFinanceCollection';
 import {pilotageObjectiveReportReturnHref,pilotageReportObjectiveFinanceProofHref,pilotageReportObjectiveSources,readPilotageObjectiveReportOrigin} from '@/lib/pilotage/reportObjectiveSources';
@@ -310,6 +311,9 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const effectiveEnd=pilotageRegisterFilterDate(end);
   const [columnFilters, setColumnFilters] = useState<Record<string, ColumnFilterValue>>({}); const [editing, setEditing] = useState<AnyRow | null>(null); const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<AnyRow>(mode === "reports" ? emptyReport : emptyObjective); const [initialForm,setInitialForm]=useState<AnyRow>(form); const tableRef = useRef<HTMLElement | null>(null);
+  const [pendingReportWrite,setPendingReportWrite]=useState<PendingPilotageReportWrite|null>(null);
+  const [verifyingReportWrite,setVerifyingReportWrite]=useState(false);
+  const reportInsertId=useRef<string|null>(null);
   const data = query.data;
   const financialSource = pilotageSourceState(data, [financialPeriodSource]);
   const objectivesSource = pilotageSourceState(data, ["pilotage_objectives"]);
@@ -511,7 +515,13 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     {name:"Actions ouvertes",value:pilotageAlertCoverage(data,["project_actions"]).complete?dashboardMetric("KPI-ACT"):null},
   ];
 
+  const readConfirmedReport=async(expected:PendingPilotageReportWrite)=>{
+    const result=await supabase.from('pilotage_reports').select(pilotageReportConfirmationColumns)
+      .eq('organization_id',expected.organizationId).eq('id',expected.id).is('archived_at',null).maybeSingle();
+    return !result.error&&pilotageReportWriteConfirmed(expected,result.data);
+  };
   const saveMutation = useMutation({mutationFn:async()=>{
+    if(mode==='reports'&&pendingReportWrite)throw Error('PILOTAGE_REPORT_UNCONFIRMED');
     await authorizeWrite();
     const organizationId=data?.organization?.id;
     if(!organizationId||mode==="dashboard")throw Error("Périmètre Pilotage indisponible.");
@@ -527,17 +537,27 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       code=generated.data;
     }
     if("report_type" in fields){
+      const reportId=id??reportInsertId.current??crypto.randomUUID();
+      reportInsertId.current=reportId;
+      const expected:PendingPilotageReportWrite={id:reportId,organizationId,fields:fields as PilotageReportWriteFields};
       const table=supabase.from("pilotage_reports");
-      const result=id?await table.update(fields).eq("organization_id",organizationId).eq("id",id).is("archived_at",null).select("id").maybeSingle()
-        :await table.insert({...fields,organization_id:organizationId,code:code!}).select("id").single();
-      requirePilotageSavedRow(result,id);
+      let confirmed=false;
+      try{
+        const result=id?await table.update(fields).eq("organization_id",organizationId).eq("id",reportId).is("archived_at",null).select(pilotageReportConfirmationColumns).maybeSingle()
+          :await table.insert({...fields,id:reportId,organization_id:organizationId,code:code!}).select(pilotageReportConfirmationColumns).maybeSingle();
+        confirmed=pilotageReportWriteConfirmed(expected,result.data)||await readConfirmedReport(expected);
+      }catch{confirmed=await readConfirmedReport(expected).catch(()=>false);}
+      if(!confirmed){setPendingReportWrite(expected);throw Error('PILOTAGE_REPORT_UNCONFIRMED');}
+      return {kind:'report' as const};
     } else {
       const table=supabase.from("pilotage_objectives");
       const result=id?await table.update(fields).eq("organization_id",organizationId).eq("id",id).is("archived_at",null).select("id").maybeSingle()
         :await table.insert({...fields,organization_id:organizationId,code:code!}).select("id").single();
       requirePilotageSavedRow(result,id);
+      return {kind:'objective' as const};
     }
-  },onSuccess:async()=>{
+  },onSuccess:async result=>{
+    if(result.kind==='report'){reportInsertId.current=null;setPendingReportWrite(null);}
     setFormOpen(false);setEditing(null);
     if(objectiveCreateFromUrl)setWorkspace({pilotage_create:""});
     await queryClient.invalidateQueries({queryKey:pilotageQueryKey});
@@ -552,11 +572,28 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       .eq("organization_id",organizationId).eq("id",row.id).is("archived_at",null).select("id").maybeSingle();
     requirePilotageSavedRow(result,row.id);
   },onSettled:async()=>queryClient.invalidateQueries({queryKey:pilotageQueryKey})});
+  const verifyPendingReport=async()=>{
+    const expected=pendingReportWrite;
+    if(!expected||verifyingReportWrite)return;
+    setVerifyingReportWrite(true);
+    try{
+      if(await readConfirmedReport(expected)){
+        reportInsertId.current=null;setPendingReportWrite(null);setFormOpen(false);setEditing(null);
+        await queryClient.invalidateQueries({queryKey:pilotageQueryKey});
+      }
+    }finally{setVerifyingReportWrite(false);}
+  };
   const openForm=(row:AnyRow|null,draft:AnyRow)=>{
+    reportInsertId.current=null;setPendingReportWrite(null);
     setInitialForm(draft);
     setEditing(row);setForm(draft);setFormOpen(true);
   };
-  const closeForm=()=>{setFormOpen(false);setEditing(null);if(objectiveCreateFromUrl)setWorkspace({pilotage_create:""});};
+  const closeForm=()=>{
+    const uncertain=Boolean(pendingReportWrite);
+    reportInsertId.current=null;setPendingReportWrite(null);setFormOpen(false);setEditing(null);
+    if(uncertain)void queryClient.invalidateQueries({queryKey:pilotageQueryKey});
+    if(objectiveCreateFromUrl)setWorkspace({pilotage_create:""});
+  };
   const openEdit = (row: AnyRow) => {if(canWrite)openForm(row,mode === "reports" ? { title: row.title || "", report_type: row.report_type || "executive", frequency: row.frequency || "monthly", status: row.status || "planned", owner_name: row.owner_name || "", period_start: row.period_start || "", period_end: row.period_end || "", reliability_percent: pilotagePercentInput(row.reliability_percent), executive_summary: row.executive_summary || "", decisions: row.decisions || "", recommended_actions: row.recommended_actions || "" } : { title: row.title || "", description: row.description || "", strategic_axis: row.strategic_axis || "performance", status: row.status || "open", priority: row.priority || "medium", owner_name: row.owner_name || "", start_date: row.start_date || "", target_date: row.target_date || "", baseline_value: String(row.baseline_value ?? ""), current_value: String(row.current_value ?? ""), target_value: String(row.target_value ?? ""), unit: row.unit || "%", confidence_percent: pilotagePercentInput(row.confidence_percent), management_comment: row.management_comment || "" });};
 
   if (invalidObjectiveScope) return <P6PageShell composition={{header:<P6PageHeader title={page.title} description={page.subtitle}/>}}>
@@ -590,11 +627,17 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   return <P6ExportPolicyProvider value={{allowed:canExport,authorize:authorizeExport,copy:{allowed:authority.data?.canRead===true,authorize:authorizeRead}}}><P6PageShell className="onepilot-business-page" composition={{
     header: <P6PageHeader title={page.title} description={mode === "reports" ? reportCopy.page.preview + " · " + page.subtitle : page.subtitle} helpAction={<PageTutorial compact title={page.title} description={tutorial.description} objectives={[...tutorial.objectives]} steps={[...tutorial.steps]} analyses={[{title:tutorial.analysisTitle,description:tutorial.analysisDescription}]} recommendations={[...tutorial.recommendations]} />} primaryAction={!focus && mode !== "dashboard" && canWrite && (mode!=="reports"||reportsSource==="complete") && <P6Button variant="primary" onClick={() => openForm(null,mode === "reports" ? emptyReport : emptyObjective)}><Plus className="h-4 w-4" />{mode==="reports"?reportCopy.page.newReport:objectiveCopy.objectiveCreate}</P6Button>} />,
     form: canShowForm && mode !== "dashboard" && <P6Drawer title={mode==="reports"?(editing?reportCopy.form.edit:reportCopy.form.create):(editing?objectiveCopy.objectiveEdit:objectiveCopy.objectiveCreate)} size="large" onClose={closeForm}>
-      <P6BusinessForm dirty={JSON.stringify(form)!==JSON.stringify(initialForm)} valid={!formIssue} disabledReason={formIssue||undefined} submitLabel={mode==="reports"?reportCopy.form.save:objectiveCopy.fields.save} onCancel={closeForm} onSave={async()=>{try{await saveMutation.mutateAsync();}catch(error){throw Error(pilotageReportFormError(error instanceof Error ? error.message : error,language,objectiveCopy.objectiveValidation));}}}>
+      <P6BusinessForm dirty={JSON.stringify(form)!==JSON.stringify(initialForm)} valid={!formIssue&&!pendingReportWrite} disabledReason={formIssue||(pendingReportWrite?reportCopy.form.validation.unconfirmed:undefined)} submitLabel={mode==="reports"?reportCopy.form.save:objectiveCopy.fields.save} onCancel={closeForm} onSave={async()=>{try{await saveMutation.mutateAsync();}catch(error){throw Error(pilotageReportFormError(error instanceof Error ? error.message : error,language,objectiveCopy.objectiveValidation));}}}>
         {mode==="reports"&&!focus&&<P6CoverageNotice title={reportCopy.draftSources.title} tone={reportDraftSources.some(source=>source.state==='partial'||source.state==='unavailable')?'warning':'info'}>
           <p>{reportCopy.draftSources.description}</p><ul className="mt-2 grid gap-1 sm:grid-cols-2">{reportDraftSources.map(source=><li key={source.key}><strong>{reportCopy.draftSources.labels[source.key]}</strong> · {source.state!=="unavailable"&&<>{reportCopy.draftSources.count(source.count)} · </>}{reportCopy.draftSources.states[source.state]}</li>)}</ul>
         </P6CoverageNotice>}
+        {mode==='reports'&&pendingReportWrite&&<P6CoverageNotice title={reportCopy.form.validation.save} tone="warning"
+          action={<div className="flex flex-wrap gap-2"><P6Button type="button" disabled={verifyingReportWrite} onClick={()=>void verifyPendingReport()}>{verifyingReportWrite?reportCopy.form.validation.verifying:reportCopy.form.validation.verify}</P6Button><P6Button type="button" variant="ghost" disabled={verifyingReportWrite} onClick={closeForm}>{reportCopy.form.validation.close}</P6Button></div>}>
+          {reportCopy.form.validation.unconfirmed}
+        </P6CoverageNotice>}
+        <fieldset disabled={mode==='reports'&&Boolean(pendingReportWrite)} className="contents">
         <div className="grid gap-4 md:grid-cols-2"><label className="md:col-span-2"><span className="text-xs font-bold text-slate-600">{mode==="reports"?reportCopy.form.title:objectiveCopy.fields.title}</span><input value={form.title} onChange={(event) => setForm((current: AnyRow) => ({ ...current, title: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label>{mode === "reports" ? <><label><span className="text-xs font-bold text-slate-600">{reportCopy.form.type}</span><select value={form.report_type} onChange={(event) => setForm((current: AnyRow) => ({ ...current, report_type: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}>{Object.entries(reportCopy.form.reportTypes).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label><span className="text-xs font-bold text-slate-600">{reportCopy.form.frequency}</span><select value={form.frequency} onChange={(event) => setForm((current: AnyRow) => ({ ...current, frequency: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}>{Object.entries(reportCopy.form.frequencies).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label><span className="text-xs font-bold text-slate-600">{reportCopy.form.periodStart}</span><P6DateInput aria-label={reportCopy.form.periodStart} value={form.period_start} onValueChange={value=>setForm(current=>({...current,period_start:value}))}/></label><label><span className="text-xs font-bold text-slate-600">{reportCopy.form.periodEnd}</span><P6DateInput aria-label={reportCopy.form.periodEnd} value={form.period_end} onValueChange={value=>setForm(current=>({...current,period_end:value}))}/></label><label><span className="text-xs font-bold text-slate-600">{reportCopy.form.owner}</span><input value={form.owner_name} onChange={(event) => setForm((current: AnyRow) => ({ ...current, owner_name: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600">{reportCopy.form.reliability}</span><input type="number" min="0" max="100" step="any" value={form.reliability_percent} onChange={(event) => setForm((current: AnyRow) => ({ ...current, reliability_percent: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label>{[["executive_summary",reportCopy.form.executiveSummary],["decisions",reportCopy.form.decisions],["recommended_actions",reportCopy.form.recommendedActions]].map(([key,label]) => <label key={key} className="md:col-span-2"><span className="text-xs font-bold text-slate-600">{label}</span><textarea value={form[key]} onChange={(event) => setForm((current: AnyRow) => ({ ...current, [key]: event.target.value }))} rows={3} className={`${hrInputClassName} mt-1 h-auto w-full py-3`} /></label>)}</> : <><label><span className="text-xs font-bold text-slate-600">{objectiveCopy.columns.axis}</span><select value={form.strategic_axis} onChange={(event) => setForm((current: AnyRow) => ({ ...current, strategic_axis: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}>{Object.entries(objectiveCopy.axes).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label><span className="text-xs font-bold text-slate-600">{objectiveCopy.columns.priority}</span><select value={form.priority} onChange={(event) => setForm((current: AnyRow) => ({ ...current, priority: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}>{Object.entries(objectiveCopy.priorities).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label><span className="text-xs font-bold text-slate-600">{objectiveCopy.columns.owner}</span><input value={form.owner_name} onChange={(event) => setForm((current: AnyRow) => ({ ...current, owner_name: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label><label><span className="text-xs font-bold text-slate-600">{objectiveCopy.fields.start}</span><P6DateInput aria-label={objectiveCopy.fields.start} value={form.start_date} onValueChange={value=>setForm(current=>({...current,start_date:value}))}/></label><label><span className="text-xs font-bold text-slate-600">{objectiveCopy.due}</span><P6DateInput aria-label={objectiveCopy.due} value={form.target_date} onValueChange={value=>setForm(current=>({...current,target_date:value}))}/></label>{[["baseline_value",objectiveCopy.fields.baseline],["current_value",objectiveCopy.fields.current],["target_value",objectiveCopy.target],["confidence_percent",objectiveCopy.fields.confidence]].map(([key,label]) => <label key={key}><span className="text-xs font-bold text-slate-600">{label}</span><input type="number" step="any" value={form[key]} onChange={(event) => setForm((current: AnyRow) => ({ ...current, [key]: event.target.value }))} className={`${hrInputClassName} mt-1 w-full`} /></label>)}<label><span className="text-xs font-bold text-slate-600">{objectiveCopy.fields.unit}</span><input value={form.unit} onChange={event=>setForm(current=>({...current,unit:event.target.value}))} className={hrInputClassName+" mt-1 w-full"}/></label><label className="md:col-span-2"><span className="text-xs font-bold text-slate-600">{objectiveCopy.fields.description}</span><textarea value={form.description} onChange={(event) => setForm((current: AnyRow) => ({ ...current, description: event.target.value }))} rows={3} className={`${hrInputClassName} mt-1 h-auto w-full py-3`} /></label><label className="md:col-span-2"><span className="text-xs font-bold text-slate-600">{objectiveCopy.fields.comment}</span><textarea value={form.management_comment} onChange={(event) => setForm((current: AnyRow) => ({ ...current, management_comment: event.target.value }))} rows={3} className={`${hrInputClassName} mt-1 h-auto w-full py-3`} /></label></>}<label><span className="text-xs font-bold text-slate-600">{mode==="reports"?reportCopy.form.status:reportCopy.columns.status}</span><select value={form.status} onChange={(event) => setForm((current: AnyRow) => ({ ...current, status: event.target.value }))} className={`${hrSelectClassName} mt-1 w-full`}>{mode === "reports" ? Object.entries(reportCopy.form.statuses).map(([value,label])=><option key={value} value={value}>{label}</option>) : Object.entries(objectiveCopy.statuses).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label></div>
+        </fieldset>
       </P6BusinessForm>
     </P6Drawer>,
     kpis: !focus && <P6KpiGrid>
