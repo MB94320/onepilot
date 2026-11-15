@@ -6,14 +6,14 @@ import {commerceGeneratedDocumentsCopy,requestCommercialGeneratedPdf,type Commer
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {P6Button} from './P6Primitives';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
-type Props={orgId:string;costingId?:string;ptfVersionId?:string;documentId?:string;kind:CommercialGeneratedDocumentKind;catalogueHref?:string;onGenerated?:()=>Promise<unknown>};
+type Props={orgId:string;costingId?:string;ptfVersionId?:string;documentId?:string;kind:CommercialGeneratedDocumentKind;catalogueHref?:string;pulseHref?:string;onGenerated?:()=>Promise<unknown>};
 
 export function P6GeneratedDocumentButton(props:Props){
  const {orgId,kind,documentId,costingId,ptfVersionId}=props;
  return <CommercialPdfAction key={JSON.stringify([orgId,kind,documentId,costingId,ptfVersionId])} {...props}/>;
 }
 
-function CommercialPdfAction({orgId,costingId,ptfVersionId,documentId,kind,catalogueHref,onGenerated}:Props){
+function CommercialPdfAction({orgId,costingId,ptfVersionId,documentId,kind,catalogueHref,pulseHref,onGenerated}:Props){
  const language=useP6SelectorLanguage(),copy=commerceGeneratedDocumentsCopy(language);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const intent=useRef<string|null>(null);
@@ -45,5 +45,5 @@ function CommercialPdfAction({orgId,costingId,ptfVersionId,documentId,kind,catal
   }
  }
 
- return <><P6Button loading={busy} onClick={requestPdf}>{documentId?`${copy.download} · ${copy.kind[kind]}`:kind==='PTF_CLIENT_PROPOSAL'?copy.createPtf:copy.kind[kind]}</P6Button>{documentId&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={catalogueHref??documentCataloguePath(orgId,documentId)}>{copy.catalogue}</Link>}{error&&<p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{error}</p>}</>;
+ return <><P6Button loading={busy} onClick={requestPdf}>{documentId?`${copy.download} · ${copy.kind[kind]}`:kind==='PTF_CLIENT_PROPOSAL'?copy.createPtf:copy.kind[kind]}</P6Button>{documentId&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={catalogueHref??documentCataloguePath(orgId,documentId)}>{copy.catalogue}</Link>}{error&&<p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{error}</p>}{documentId&&pulseHref?<Link className={goldenSecondaryButtonClassName} prefetch={false} href={pulseHref}>{copy.pulse}</Link>:null}</>;
 }

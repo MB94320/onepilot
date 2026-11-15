@@ -30,6 +30,7 @@ import {P6PulseIcon} from '@/components/branding/P6PulseIcon';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {P6DocumentVersionHistory} from '@/components/p6/P6DocumentVersionHistory';
 import {documentVersionPulseCopy,pulseDocumentReviewVersionReturnHref,pulseDocumentVersionReturnHref} from '@/lib/business/documentVersionPulseNavigation';
+import {commerceGeneratedPulseCatalogueHref} from '@/lib/business/commerceGeneratedDocuments';
 
 const milestonePreviewSize=10;
 const milestoneCopy={
@@ -303,7 +304,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const versionCopy=documentVersionPulseCopy(language);
   const {allowedModules,active,canAdmin,loading:tenantLoading,error:tenantError,switching:tenantSwitching}=useP6Tenant();
   const tenant=active&&(active.slug===orgId||active.id===orgId)?active:null;
-  const ambiguousContext=ambiguousPulseParameters(useSearchParams()).length>0;
+  const searchParams=useSearchParams();
+  const ambiguousContext=ambiguousPulseParameters(searchParams).length>0;
   const documentSourceState=pulseDocumentSourceState({ambiguous:ambiguousContext,tenantMatches:Boolean(tenant),loading:tenantLoading,
     switching:tenantSwitching,error:tenantError,documentsAllowed:allowedModules.includes("documents")});
   const canReadDocuments=documentSourceState==='ready';
@@ -391,6 +393,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const detachedSearchSource=documentSearchSource?.detachedSource??null;
   const searchSource=matchingSearchSource??detachedSearchSource;
   const clearSearchSource=()=>updateWorkspace({assistant_search_document:'',assistant_search_version:''});
+  const commerceCatalogueHref=(documentId:string)=>commerceGeneratedPulseCatalogueHref(
+   orgId,searchParams,documentId,requestedDocumentQuery??'',documentPage+1);
   const selectSearchSource=(documentId:string)=>{
    const selection=assistantDocumentSourceSelection(documentSearchSource?.rows??[],documentId);
    if(selection)updateWorkspace(selection);
@@ -750,7 +754,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
             <p>{copy.searchSourceOutsideResults}</p>
             {versionRequested?<strong>{detachedSearchSource.code} · {detachedSearchSource.title}</strong>:
               <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full text-left'}
-                href={documentCataloguePath(orgId,detachedSearchSource.id,requestedDocumentQuery,'pulse-search',documentPage+1)}>
+                href={commerceCatalogueHref(detachedSearchSource.id)??documentCataloguePath(orgId,detachedSearchSource.id,requestedDocumentQuery,'pulse-search',documentPage+1)}>
                 {detachedSearchSource.code} · {detachedSearchSource.title}
               </Link>}
             <p>{documentStatusLabel(detachedSearchSource.status,locale)} · {copy.documentOwner}: {detachedSearchSource.owner??copy.unassigned}</p>
@@ -766,7 +770,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
               </P6CoverageNotice>;
             }}/>}
           {documentResults.length>0&&<ul className="grid gap-2 sm:grid-cols-2">{documentResults.map(entry=><li key={entry.id} className="min-w-0 space-y-1 rounded-lg border border-slate-200 p-3 [overflow-wrap:anywhere] dark:border-slate-700">
-            {versionRequested&&entry.id===searchSource?.id?<span>{entry.code} · {entry.title}</span>:<Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full text-left'} href={documentCataloguePath(orgId,entry.id,requestedDocumentQuery,'pulse-search',documentPage+1)}>{entry.code} · {entry.title}</Link>}
+            {versionRequested&&entry.id===searchSource?.id?<span>{entry.code} · {entry.title}</span>:<Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full text-left'} href={commerceCatalogueHref(entry.id)??documentCataloguePath(orgId,entry.id,requestedDocumentQuery,'pulse-search',documentPage+1)}>{entry.code} · {entry.title}</Link>}
             {entry.id===searchSource?.id&&<span className="block text-xs font-semibold">{copy.searchSource}</span>}
             {entry.id!==searchSource?.id&&<P6Button variant="ghost" onClick={()=>selectSearchSource(entry.id)}>{copy.useSearchSource}</P6Button>}
             <span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">{documentStatusLabel(entry.status,locale)} · {copy.documentOwner}: {entry.owner??copy.unassigned}</span>

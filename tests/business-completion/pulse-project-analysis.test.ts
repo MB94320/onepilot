@@ -74,7 +74,8 @@ test('Pulse keys drafts by the canonical tenant and business context and rejects
  assert.deepEqual(ambiguousPulseParameters(new URLSearchParams('assistant_project=A&assistant_project=B&assistant_review=open&assistant_review=open')),['assistant_project','assistant_review']);
  assert.deepEqual(ambiguousPulseParameters(new URLSearchParams('assistant_domain=hr&assistant_absence_from=2026-01-01')),[]);
  const page = readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
- assert.match(page,/ambiguousPulseParameters\(useSearchParams\(\)\)/);
+ assert.match(page,/const searchParams=useSearchParams\(\)/);
+ assert.match(page,/ambiguousPulseParameters\(searchParams\)/);
  assert.match(page,/pulseDocumentSourceState\(\{ambiguous:ambiguousContext,tenantMatches:Boolean\(tenant\),loading:tenantLoading,/);
  assert.match(page,/updateWorkspace\(pulseWorkspaceDefaults\)/);
  assert.match(page,/tenant:tenant\?\.id[\s\S]*?document:documentQuery,resource,absenceFrom,absenceTo/);

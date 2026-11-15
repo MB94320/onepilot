@@ -15,6 +15,7 @@ import * as search from '../../src/lib/business/assistantDocumentSearch.ts';
 import * as references from '../../src/lib/business/documentReferences.ts';
 import * as links from '../../src/lib/business/documentContextLinks.ts';
 import * as versionNavigation from '../../src/lib/business/documentVersionPulseNavigation.ts';
+import * as generatedDocuments from '../../src/lib/business/commerceGeneratedDocuments.ts';
 import * as numberFormats from '../../src/lib/p6-ui/formatters.ts';
 import {readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
@@ -67,6 +68,7 @@ function renderPulse(href:string,language='EN',options:{allowed?:boolean;tenant?
   '@/lib/business/assistantProjectFacts':project,'@/lib/business/assistantCommerceSource':commerce,'@/lib/business/assistantAuditSource':audit,
   '@/lib/business/documentReferences':references,'@/lib/business/documentContextLinks':links,
   '@/lib/business/assistantDocumentSearch':search,'@/lib/business/documentVersionPulseNavigation':versionNavigation,
+  '@/lib/business/commerceGeneratedDocuments':generatedDocuments,
   '@/lib/p6-ui/formatters':numberFormats,
  };
  const draftState=options.draftState;
