@@ -8,9 +8,10 @@ import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import type {ResourceTaskPlan} from '@/lib/hr/resourceTaskPlans';
 import {requireOrganizationAccess} from '@/lib/server/authorization/requireOrganizationAccess';
 import {projectResourceExportAllowed} from '@/lib/projects/projectResourceExport';
+import {projectStaffingCoverage,type ProjectStaffingCoverageAssignment} from '@/lib/projects/projectStaffingCoverage';
 
 /** Capacity aggregates only: no contract, absence description or other project identity leaves the server. */
-export async function readProjectResourceProjection(db:Awaited<ReturnType<typeof createClient>>,tenantId:string,projectId:string,tasks:{startDate:string;dueDate:string}[],people:{id:string;name:string}[]){
+export async function readProjectResourceProjection(db:Awaited<ReturnType<typeof createClient>>,tenantId:string,projectId:string,tasks:{id:string;startDate:string;dueDate:string}[],people:{id:string;name:string}[],staffingAssignments:readonly ProjectStaffingCoverageAssignment[]){
  const decision=await db.rpc('p6one_authorize' as never,{p_organization_id:tenantId,p_module_key:'resources',p_permission_key:'READ'} as never);
  if(decision.error||decision.data!==true)throw Error('RESOURCE_READ_DENIED');
  const starts=tasks.map(task=>task.startDate).filter(Boolean).sort();const ends=tasks.map(task=>task.dueDate).filter(Boolean).sort();
@@ -42,5 +43,5 @@ export async function readProjectResourceProjection(db:Awaited<ReturnType<typeof
  // calculable; absence is returned as null, never a zero-filled replacement.
  let legacy:ReturnType<typeof projectResourceProjection>|null=null;
  try{legacy=projectResourceProjection(input);}catch(error){if(!(error instanceof Error)||error.message!=='RESOURCE_CAPACITY_UNAVAILABLE')throw error;}
- return {...legacy,monthly:legacy?projectResourceMonthlyProjection(input):[],workloadChart,canExportWorkload};
+ return {...legacy,monthly:legacy?projectResourceMonthlyProjection(input):[],workloadChart,canExportWorkload,staffingCoverage:projectStaffingCoverage(taskPlans,projectId,tasks,staffingAssignments)};
 }

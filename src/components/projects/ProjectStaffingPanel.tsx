@@ -77,11 +77,8 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
   ?projectStaffingTimeHref(resourcesOrgId,{...row,project_id:projectId},search):null;
  const selectedTimeHref=selectedAssignment?assignmentTimeHref(selectedAssignment):null;
  const workload=hasProjectResourceCapacity(data?.workload)?data.workload:null;
+ const coverage=assignmentsReady?data?.workload?.staffingCoverage??null:null;
  const change=(patch:Partial<StaffingInput>)=>setEditor(old=>old?{...old,...patch}:null);
- const plannedWbs=data?.tasks.reduce((sum,task)=>sum+task.plannedHours,0)??0;
- const assignedByTask=new Map<string,number>();
- for(const assignment of data?.assignments??[])if(['planned','confirmed','active'].includes(assignment.assignment_status)&&assignment.task_id)assignedByTask.set(assignment.task_id,(assignedByTask.get(assignment.task_id)??0)+assignment.planned_hours);
- const unstaffed=data?.tasks.filter(task=>task.plannedHours>(assignedByTask.get(task.id)??0)+1e-8)??[];
  function start(row?:Assignment){const value:StaffingInput=row?{id:row.id,updatedAt:row.updated_at,taskId:row.task_id??'',employeeId:row.employee_id,needId:row.staffing_need_id??'',startDate:row.start_date,endDate:row.end_date,plannedHours:row.planned_hours,allocationPercent:row.allocation_percent,reason:row.assignment_reason??''}:{id:crypto.randomUUID(),taskId:'',employeeId:'',needId:'',startDate:'',endDate:'',plannedHours:0,allocationPercent:0,reason:''};
   if(taskStaffing.requested){if(row||!taskScope||!canCreateTask)return;
    Object.assign(value,{taskId:taskScope.task.id,startDate:taskScope.task.startDate,endDate:taskScope.task.dueDate});
@@ -160,19 +157,31 @@ export function ProjectStaffingPanel({orgId,projectId,onSaved}:{orgId:string;pro
    </div>:<>
    {(data.canWrite||resourcesRoot)&&<div className="mb-3 flex flex-wrap gap-2">{data.canWrite&&<P6Button disabled={!assignmentsReady} onClick={()=>{selectAssignment('');start();}}>Affecter une ressource</P6Button>}{resourcesRoot&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={`${resourcesRoot}/charge?projectId=${encodeURIComponent(projectId)}`}>Ouvrir Staffing & capacité</Link>}</div>}
    <p className="mb-3 text-xs">« Planifiée » ne signifie pas disponibilité vérifiée ni approbation. Les périodes contractuelles, absences et autres projets doivent être contrôlés dans la vue capacité avant le GO.</p>
-   {workload?<>
-    <p className="mb-3 text-xs">Projection du moteur Ressources du {formatP6Date(workload.startDate)} au {formatP6Date(workload.endDate)}. Disponibilité et surcharge incluent les autres affectations autorisées des mêmes ressources. Les compétences restent évaluées séparément ; aucune heure réelle n’est déduite du planning.</p>
-    <P6KpiGrid>
-     <P6KpiCard label="Charge WBS prévue" value={`${formatP6Number(plannedWbs)} h`}/>
-     <P6KpiCard label="Charge affectée" value={`${formatP6Number(workload.planned)} h`}/>
-     <P6KpiCard label="Capacité sur l’horizon" value={`${formatP6Number(workload.capacity)} h`}/>
-     <P6KpiCard label="Ressources surchargées" value={String(workload.overloadedResources)}/>
+   <P6SectionCard title={copy('Couverture des activités WBS ouvertes','Staffing coverage of open WBS activities')}
+    description={copy('Les affectations planifiées, confirmées et actives couvrent uniquement l’activité à laquelle elles sont liées, dans la limite de sa charge prévue. Les lots de synthèse et les jalons sont exclus.','Planned, confirmed and active assignments count toward their linked activity up to its planned hours. Summary tasks and milestones are excluded.')}>
+    {coverage?<><P6KpiGrid>
+     <P6KpiCard label={copy('Effort prévu','Planned effort')} value={taskHours(coverage.plannedHours)}/>
+     <P6KpiCard label={copy('Effort couvert','Covered effort')} value={taskHours(coverage.coveredHours)}/>
+     <P6KpiCard label={copy('Reste à affecter','Hours left to assign')} value={taskHours(coverage.remainingHours)}
+      description={coverage.understaffedTasks===null?undefined:copy(
+       `${formatP6Number(coverage.understaffedTasks,{locale})} activité(s) avec du reste à affecter.`,
+       `${formatP6Number(coverage.understaffedTasks,{locale})} activities still need assignments.`)}/>
+     <P6KpiCard label={copy('Couverture WBS','WBS coverage')} value={coverage.coveragePercent===null?copy('Non disponible','Unavailable'):`${formatP6Number(coverage.coveragePercent,{locale,precision:1})} %`}/>
     </P6KpiGrid>
+    {coverage.tasks===0?<p className="mt-2 text-sm">{copy('Aucune activité ouverte dans le planning vérifié.','The verified plan contains no open activities.')}</p>:
+     coverage.unknownTasks>0&&<p className="mt-2 text-sm" role="status">{copy(
+      `${formatP6Number(coverage.unknownTasks,{locale})} activité(s) sans charge ou période d’affectation vérifiable.`,
+      `${formatP6Number(coverage.unknownTasks,{locale})} activities have unverified planned hours or assignment dates.`)}</p>}</>:
+     <p className="text-sm" role="status">{copy('La couverture exige un planning complet et les affectations du même projet.','Coverage requires the complete schedule and assignments for the same project.')}</p>}
+   </P6SectionCard>
+   {workload?<>
+    <p className="mb-3 text-xs">{copy('Capacité et charge sur l’horizon du moteur Ressources','Capacity and workload for the Resources engine period')} · {formatP6Date(workload.startDate,{locale})} – {formatP6Date(workload.endDate,{locale})}</p>
     <P6KpiGrid>
-     <P6KpiCard label="Disponibilité restante" value={`${formatP6Number(workload.available)} h`} description="Capacité nette moins charge de tous les projets autorisés."/>
-     <P6KpiCard label="Taux de charge" value={workload.capacity>0?`${formatP6Number(workload.rows.reduce((sum,row)=>sum+row.allProjectsPlanned,0)/workload.capacity*100,{precision:1})} %`:'Non disponible'}/>
-     <P6KpiCard label="Couverture de charge" value={plannedWbs>0?`${formatP6Number(workload.planned/plannedWbs*100,{precision:1})} %`:'Non disponible'} description="Ne constitue ni une validation des compétences ni un réalisé."/>
-     <P6KpiCard label="Lots non complètement staffés" value={unstaffed.length} description={`${formatP6Number(unstaffed.reduce((sum,task)=>sum+Math.max(task.plannedHours-(assignedByTask.get(task.id)??0),0),0))} h restant à affecter.`}/>
+     <P6KpiCard label={copy('Charge affectée sur l’horizon','Assigned hours in the period')} value={taskHours(workload.planned)}/>
+     <P6KpiCard label={copy('Capacité sur l’horizon','Capacity in the period')} value={taskHours(workload.capacity)}/>
+     <P6KpiCard label={copy('Ressources surchargées','Overloaded resources')} value={formatP6Number(workload.overloadedResources,{locale})}/>
+     <P6KpiCard label={copy('Disponibilité restante','Remaining availability')} value={taskHours(workload.available)} description={copy('Capacité nette moins charge de tous les projets autorisés.','Net capacity less workload from all authorized projects.')}/>
+     <P6KpiCard label={copy('Taux de charge','Capacity utilization')} value={workload.capacity>0?`${formatP6Number(workload.rows.reduce((sum,row)=>sum+row.allProjectsPlanned,0)/workload.capacity*100,{locale,precision:1})} %`:copy('Non disponible','Unavailable')}/>
     </P6KpiGrid>
     <P6DataTable label="Charge et capacité — moteur Ressources" rows={workload.rows} canExport={false} canCopy={false} columns={[
      {key:'resource',label:'Ressource',value:r=>r.name},

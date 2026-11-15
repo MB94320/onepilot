@@ -6,10 +6,67 @@ import * as projectScope from '../../src/lib/projects/projectResourceScope.ts';
 import * as staffingContract from '../../src/lib/projects/staffingContract.ts';
 import * as requestSecurity from '../../src/lib/business/requestSecurity.ts';
 import {resourcePagedCollection} from '../../src/lib/hr/resourcePagedCollection.ts';
+import {projectStaffingCoverage} from '../../src/lib/projects/projectStaffingCoverage.ts';
 import {ProjectStaffingReadError,projectStaffingReadCopy,readProjectStaffingResponse} from '../../src/lib/projects/projectStaffingRead.ts';
 
 const projectId='c2900000-0000-4000-8000-000000000001';
 const projection={project:{id:projectId,code:'ATLAS'},canWrite:false,tasks:[],people:[],assignments:[],needs:[],workload:null,workloadWarning:null};
+
+
+const wbsId=(suffix:number)=>'c2900000-0000-4000-8000-'+String(suffix).padStart(12,'0');
+const phase={id:wbsId(20),project_id:projectId,assignee_employee_id:null,start_date:'2026-11-10',due_date:'2026-11-20',status:'open',planned_hours:100};
+const planned={...phase,id:wbsId(21),parent_task_id:phase.id,planned_hours:40,task_kind:'task'};
+const pending={...planned,id:wbsId(22),planned_hours:60};
+const otherRows=[
+ {...planned,id:wbsId(23),status:'closed',planned_hours:1000},
+ {...planned,id:wbsId(24),task_kind:'milestone',planned_hours:1000},
+ {...planned,id:wbsId(25),archived_at:'2026-11-18',planned_hours:1000},
+];
+const staffing=[{task_id:planned.id,planned_hours:60,assignment_status:'active',start_date:'2026-11-10',end_date:'2026-11-20'},
+ {task_id:pending.id,planned_hours:25,assignment_status:'confirmed',start_date:'2026-11-10',end_date:'2026-11-20'},
+ {task_id:pending.id,planned_hours:50,assignment_status:'proposed',start_date:'2026-11-10',end_date:'2026-11-20'},
+ {task_id:null,planned_hours:90,assignment_status:'active',start_date:'2026-11-10',end_date:'2026-11-20'},
+ {task_id:phase.id,planned_hours:100,assignment_status:'planned',start_date:'2026-11-10',end_date:'2026-11-20'}];
+const staffingPlan={available:true,reason:null,rows:[phase,planned,pending,...otherRows]};
+const taskReferences=staffingPlan.rows.filter(row=>!('archived_at' in row)).map(({id})=>({id}));
+
+test('staffing coverage matches hours to open WBS activities and caps excess on each task separately',()=>{
+ const coverage=projectStaffingCoverage(staffingPlan,projectId,taskReferences,staffing);
+ assert.deepEqual(coverage,{tasks:2,unknownTasks:0,plannedHours:100,coveredHours:65,remainingHours:35,understaffedTasks:1,coveragePercent:65});
+ assert.deepEqual(projectStaffingCoverage(staffingPlan,projectId,taskReferences,[]),
+  {tasks:2,unknownTasks:0,plannedHours:100,coveredHours:0,remainingHours:100,understaffedTasks:2,coveragePercent:0});
+ assert.deepEqual(projectStaffingCoverage({...staffingPlan,rows:[]},projectId,[],staffing),
+  {tasks:0,unknownTasks:0,plannedHours:0,coveredHours:0,remainingHours:0,understaffedTasks:0,coveragePercent:null});
+});
+
+test('staffing coverage distinguishes invalid periods, absent effort and unverified Project scope from zero',()=>{
+ const unmeasured={...staffingPlan,rows:[phase,planned,{...pending,planned_hours:null},...otherRows]};
+ for(const [source,assigned,plan] of [
+  [unmeasured,staffing,null],
+  [staffingPlan,[{...staffing[0],end_date:'2026-11-21'},...staffing.slice(1)],100],
+  [staffingPlan,[{...staffing[0],planned_hours:-1},...staffing.slice(1)],100],
+ ] as const){
+  assert.deepEqual(projectStaffingCoverage(source,projectId,taskReferences,assigned),
+   {tasks:2,unknownTasks:1,plannedHours:plan,coveredHours:null,remainingHours:null,understaffedTasks:null,coveragePercent:null});
+ }
+ assert.equal(projectStaffingCoverage({...staffingPlan,available:false},projectId,taskReferences,staffing),null);
+ assert.equal(projectStaffingCoverage(staffingPlan,projectId,taskReferences.slice(0,2),staffing),null);
+ assert.equal(projectStaffingCoverage({...staffingPlan,rows:[...staffingPlan.rows,planned]},projectId,taskReferences,staffing),null);
+ assert.equal(projectStaffingCoverage({...staffingPlan,rows:[{...phase,project_id:wbsId(30)},...staffingPlan.rows.slice(1)]},projectId,taskReferences,staffing),null);
+});
+
+test('the active Project panel consumes only the scoped effort measure and keeps capacity independent',()=>{
+ const file=readFileSync('src/components/projects/ProjectStaffingPanel.tsx','utf8');
+ const route=readFileSync('src/app/api/organizations/[orgId]/projects/[id]/staffing/route.ts','utf8');
+ const source=readFileSync('src/lib/server/projects/resourceProjection.ts','utf8');
+ assert.match(file,/coverage=assignmentsReady\?data\?\.workload\?\.staffingCoverage/);
+ assert.match(file,/coverage\.unknownTasks>0/);
+ assert.match(file,/capacity|Capacité sur l’horizon/);
+ assert.doesNotMatch(file,/workload\.planned\s*\/|plannedWbs/);
+ assert.match(route,/readProjectResourceProjection\(s\.db,s\.tenant\.id,s\.references\.project\.id,tasks,people,assignmentRows\)/);
+ assert.ok(source.indexOf("p_module_key:'resources',p_permission_key:'READ'")<source.indexOf("db.from('project_tasks')"));
+ assert.match(source,/staffingCoverage:projectStaffingCoverage\(taskPlans,projectId,tasks,staffingAssignments\)/);
+});
 
 test('Staffing differentiates unavailable Project references, needs, assignments, permission and not found',async()=>{
  for(const [error,status,state] of [

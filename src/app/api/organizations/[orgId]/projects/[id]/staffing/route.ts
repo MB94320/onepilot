@@ -73,7 +73,7 @@ export async function GET(request:Request,context:Context){try{
   if(needRows.some(need=>need.project_id!==s.references.project.id))throw new StaffingSourceError('needs');
   const {tasks,people}=s.references;
   let workload=null;let workloadWarning:string|null=null;
-  try{workload=await readProjectResourceProjection(s.db,s.tenant.id,s.id,tasks,people);}catch(error){workloadWarning=error instanceof Error&&['RESOURCE_READ_DENIED','RESOURCE_HORIZON_UNAVAILABLE','RESOURCE_STAFFING_INELIGIBLE','RESOURCE_PROJECTION_INCOMPLETE','RESOURCE_ACTUAL_UNAVAILABLE'].includes(error.message)?error.message:'RESOURCE_SOURCE_UNAVAILABLE';}
+  try{workload=await readProjectResourceProjection(s.db,s.tenant.id,s.references.project.id,tasks,people,assignmentRows);}catch(error){workloadWarning=error instanceof Error&&['RESOURCE_READ_DENIED','RESOURCE_HORIZON_UNAVAILABLE','RESOURCE_STAFFING_INELIGIBLE','RESOURCE_PROJECTION_INCOMPLETE','RESOURCE_ACTUAL_UNAVAILABLE'].includes(error.message)?error.message:'RESOURCE_SOURCE_UNAVAILABLE';}
   let skills=null;let skillsWarning:string|null=null;
   try{skills=await readProjectResourceSkills(s.db,s.tenant.id,s.references.project.id,assignmentRows,people,needRows);}catch(error){skillsWarning=error instanceof Error&&error.message==='RESOURCE_SKILLS_COVERAGE_UNAVAILABLE'?error.message:'RESOURCE_SKILLS_UNAVAILABLE';}
   return {assignments:assignmentRows,needs:needRows,workload,workloadWarning,skills,skillsWarning};
