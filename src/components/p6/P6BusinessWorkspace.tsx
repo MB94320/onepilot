@@ -31,7 +31,7 @@ import {P6BusinessConfiguration,type BusinessConfiguration,type BusinessTemplate
 import {P6DeliveryControls,type DeliveryControl} from './P6DeliveryControls';
 import {P6ExportPolicyProvider} from './P6ExportPolicy';
 import {deliveryWorkflowError} from '@/lib/business/deliveryWorkflow';
-import {projectDeliveryReviewReturnHref,readProjectDeliveryReviewScope,resolveProjectDeliveryControl} from '@/lib/projects/qualityDeliverableNavigation';
+import {projectDeliveryReviewReturnHref,readProjectDeliveryControlOffset,readProjectDeliveryReviewScope,resolveProjectDeliveryControl} from '@/lib/projects/qualityDeliverableNavigation';
 import {P6WorkflowSelector} from './P6LocalSectionSelect';
 import {P6ProcessFlow} from './P6ProcessFlow';
 import {ProcessCatalog} from '@/lib/business/processes';
@@ -77,7 +77,8 @@ function BusinessWorkspaceContent({orgId,module,document,canExport}:{orgId:strin
  const outcomeLabel=(outcome?:string|null)=>outcome==='won'?text('Gagnée','Won'):outcome==='lost'?text('Perdue','Lost'):outcome==='abandoned'?text('Abandonnée','Abandoned'):text('Non enregistrée','Not recorded');
  const registryName=module==='commerce'?opportunityLabel:'Projets';
  const exportProps={canCopy:canExport===true,canExport:canExport===true};
- const [workspace,updateWorkspace]=useWorkspaceQuery({section:document?'documents':'entities',avvOpportunityId:'',opportunityId:'',reviewId:''});
+ const [workspace,updateWorkspace]=useWorkspaceQuery({section:document?'documents':'entities',avvOpportunityId:'',opportunityId:'',reviewId:'',
+  deliveryOffset:'',deliveryId:'',deliveryProjectId:'',deliveryOrigin:'',deliveryOriginScope:'',deliveryReview:''});
  type WorkspaceView='entities'|'documents'|'reviews'|'deliveries'|'imports';
  const section=workspace.section;
  const view:WorkspaceView=section==='reviews'?'reviews':section==='documents'&&module==='commerce'?'documents':section==='imports'&&module==='commerce'?'imports':section==='deliveries'&&module==='projects'?'deliveries':'entities';
@@ -86,7 +87,10 @@ function BusinessWorkspaceContent({orgId,module,document,canExport}:{orgId:strin
  const deliveryReviewScope=deliveryReviewRequested?readProjectDeliveryReviewScope(searchParams):null;
  const workflowEnglish=language==='EN'&&(view==='documents'||view==='deliveries'||deliveryReviewRequested);
  const reviewText=(fr:string,en:string)=>workflowEnglish?en:fr;
- const [offset,setOffset]=useState(0);const [edit,setEdit]=useState<Row|null|undefined>(undefined);const [selectedOverride,setSelectedOverride]=useState<Review|null>(null);const [requestedReviewDismissed,setRequestedReviewDismissed]=useState(false);
+ const [registryOffset,setOffset]=useState(0);
+ const offset=view==='deliveries'||deliveryReviewRequested?readProjectDeliveryControlOffset(searchParams)??0:registryOffset;
+ const setDeliveryOffset=(next:number)=>updateWorkspace({deliveryOffset:next?String(next):'',deliveryId:'',deliveryProjectId:'',deliveryOrigin:'',deliveryOriginScope:'',deliveryReview:'',reviewId:''});
+ const [edit,setEdit]=useState<Row|null|undefined>(undefined);const [selectedOverride,setSelectedOverride]=useState<Review|null>(null);const [requestedReviewDismissed,setRequestedReviewDismissed]=useState(false);
  const [fields,setFields]=useState<Fields>(empty);const [initial,setInitial]=useState<Fields>(empty);const [reason,setReason]=useState('');const [actionError,setActionError]=useState('');const [busy,setBusy]=useState(false);const [conversion,setConversion]=useState<Row|null>(null);
  const [reviewTarget,setReviewTarget]=useState('');const [reviewKind,setReviewKind]=useState('');const [reviewCosting,setReviewCosting]=useState('');const [reviewOrder,setReviewOrder]=useState('');
  const [configure,setConfigure]=useState(false);
@@ -224,7 +228,7 @@ function BusinessWorkspaceContent({orgId,module,document,canExport}:{orgId:strin
   {key:'amount',label:text('Montant','Amount'),value:r=>r.amount??text('Non renseigné','Not provided'),render:rowAmount,filter:{kind:'number'}},
   ...(module==='commerce'?[{key:'outcome',label:text('Issue commerciale','Sales outcome'),value:(r:Row)=>outcomeLabel(r.outcome),render:(r:Row)=><P6RecordStatusBadge status={r.outcome} label={outcomeLabel(r.outcome)}/>,filter:{kind:'text' as const}}]:[]),
  ]} actions={entityActions} renderCard={entityCard} renderBoard={module==='commerce'?rows=><P6Kanban label={text('Pipeline des opportunités','Opportunity pipeline')} columns={opportunityColumns(rows).map(column=>({...column,label:english?stageLabel(column.key):column.label}))} renderCard={entityCard}/>:undefined}/>
-</>:view==='documents'?<P6CommercialDocuments orgId={orgId} ptfEnabled={Boolean(m?.ptfV1)} document={document??{type:documentType??'quote'}} sourceReady={Boolean(m)} sourceFresh={query.isSuccess&&query.isFetchedAfterMount&&!query.isFetching&&!query.isPlaceholderData} rows={m?.documents??[]} total={m?.documentsTotal??0} offset={offset} onOffset={setOffset} parties={m?.thirdParties??[]} opportunities={m?.rows??[]} canWrite={Boolean(m?.canWrite)} command={command}/>:view==='deliveries'?<P6DeliveryControls rows={m?.deliveries??[]} producers={m?.producers??[]} command={command} canExport={exportProps.canExport} readFailed={query.isError} refreshed={query.isSuccess&&query.isFetchedAfterMount&&!query.isFetching&&!query.isPlaceholderData} onRetry={()=>void query.refetch()}/>:view==='imports'&&module==='commerce'&&m?.canWrite?<div className="space-y-4"><P6ImportPreview orgId={orgId} canConfirm onConfirmed={()=>query.refetch({throwOnError:true})}/><P6ImportHistory rows={m.imports??[]}/><p className="text-xs">Les 50 derniers lots du périmètre chargé sont affichés. Les imports d’organisations, contacts et opportunités sont confirmables ; les autres modèles restent en aperçu explicite.</p></div>:<P6DataTable contextKey="business-reviews" {...exportProps} label={reviewText('Revues versionnées','Versioned reviews')} rows={reviewRows} exportConfig={{fileName:'p6one-gate-reviews'}} columns={[
+</>:view==='documents'?<P6CommercialDocuments orgId={orgId} ptfEnabled={Boolean(m?.ptfV1)} document={document??{type:documentType??'quote'}} sourceReady={Boolean(m)} sourceFresh={query.isSuccess&&query.isFetchedAfterMount&&!query.isFetching&&!query.isPlaceholderData} rows={m?.documents??[]} total={m?.documentsTotal??0} offset={offset} onOffset={setOffset} parties={m?.thirdParties??[]} opportunities={m?.rows??[]} canWrite={Boolean(m?.canWrite)} command={command}/>:view==='deliveries'?<P6DeliveryControls rows={m?.deliveries??[]} key={offset} offset={offset} onOffset={setDeliveryOffset} producers={m?.producers??[]} command={command} canExport={exportProps.canExport} readFailed={query.isError} refreshed={query.isSuccess&&query.isFetchedAfterMount&&!query.isFetching&&!query.isPlaceholderData} onRetry={()=>void query.refetch()}/>:view==='imports'&&module==='commerce'&&m?.canWrite?<div className="space-y-4"><P6ImportPreview orgId={orgId} canConfirm onConfirmed={()=>query.refetch({throwOnError:true})}/><P6ImportHistory rows={m.imports??[]}/><p className="text-xs">Les 50 derniers lots du périmètre chargé sont affichés. Les imports d’organisations, contacts et opportunités sont confirmables ; les autres modèles restent en aperçu explicite.</p></div>:<P6DataTable contextKey="business-reviews" {...exportProps} label={reviewText('Revues versionnées','Versioned reviews')} rows={reviewRows} exportConfig={{fileName:'p6one-gate-reviews'}} columns={[
   {key:'dossier',label:'Dossier',value:reviewDossier,filter:{kind:'text'}},
   {key:'kind',label:'Revue',value:r=>GateTemplates.find(t=>t.kind===r.kind)?.title??r.kind,filter:{kind:'text'}},
   {key:'score',label:'Score %',value:r=>r.score??'Non évalué',filter:{kind:'number'}},

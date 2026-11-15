@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,projectMilestoneDeliverableHref,projectMilestoneDeliverables,projectPlanningDeliverableHref,projectPlanningDeliverables,readProjectDetailContext,readProjectPlanningMilestone} from '../../src/lib/projects/projectDetailNavigation.ts';
 import {projectDeliveryReviewHref,projectDeliveryReviewReturnHref,qualityDeliveryControlHref,qualityDeliveryControlReturnHref} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
-import {QualityDeliverableReadError,qualityDeliverableControlsAvailable,readQualityDeliverableContext,readQualityDeliveryControl} from '../../src/lib/projects/qualityDeliverableRead.ts';
+import {QualityDeliverableReadError,findQualityDeliveryControl,qualityDeliverableControlsAvailable,readQualityDeliverableContext,readQualityDeliveryControl} from '../../src/lib/projects/qualityDeliverableRead.ts';
 
 const projectId='c2900f0c-84a2-41c4-93c2-a968d220a9cc';
 const taskId='ae9ab7ec-bd32-4c98-8a56-4457d9eb9b8a';
@@ -146,10 +146,10 @@ test('Quality delegates deliverable creation and editing to the canonical Projec
  assert.match(source,/<ProjectEntityForm table="project_deliverables"/);
  assert.match(source,/canWrite&&staffing\?\.canWrite===true&&milestones!==null/);
  assert.match(source,/eq\('organization_id',organizationId\)/);
- assert.match(source,/qualityDeliveryControlHref\(orgId,record,\[control\],searchParams\)/);
+ assert.match(source,/qualityDeliveryControlHref\(orgId,record,\[controlPage\.control\],searchParams,controlPage\.offset\)/);
  assert.match(source,/\{controlHref&&<Link[^>]+href=\{controlHref\}/);
  assert.match(source,/canReadControls=canReturnToProject&&query\.isFetchedAfterMount&&!query\.isFetching&&!query\.error/);
- assert.match(source,/const control=canReadControls&&controls\.isFetchedAfterMount&&!controls\.isFetching&&!controls\.error/);
+ assert.match(source,/const controlPage=canReadControls&&controls\.isFetchedAfterMount&&!controls\.isFetching&&!controls\.error/);
  assert.match(source,/queryKey:\['quality-deliverable-controls',orgId,organizationId,projectId,recordId\]/);
  assert.match(source,/canReadControls&&controls\.error&&<P6Button/);
  assert.match(source,/controlHref&&control\?\.policyConfigured&&record/);
@@ -287,6 +287,35 @@ test('an exact alternate Project READ unlocks just the unique governed delivery 
  const qualityHref=qualityDeliveryControlReturnHref('asteria',new URL(returned!,'http://localhost:3000').searchParams);
  assert.ok(qualityHref);
  assert.deepEqual(Object.fromEntries(new URL(qualityHref,'http://localhost:3000').searchParams),Object.fromEntries(origin));
+});
+
+
+test('the protected Quality drawer finds the exact controls on a later page and rejects incomplete coverage',async()=>{
+ const id='c2920000-0000-4000-8000-000000000005';
+ const liveRecord={...record,id};
+ const verified=await readQualityDeliverableContext({...readOptions,recordId:id,readDeliverable:async()=>liveRecord});
+ const allowed={id,project_id:projectId,policyConfigured:true,internalChecksComplete:false};
+ const rows=(start:number)=>Array.from({length:50},(_,index)=>({...allowed,id:'e5000000-0000-4000-8000-'+String(start+index).padStart(12,'0')}));
+ const full=rows(0),signal=new AbortController().signal;
+ const offsets:number[]=[];
+ const result=await findQualityDeliveryControl(verified,organizationId,projectId,async offset=>{
+  offsets.push(offset);
+  return {offset,deliveries:offset===0?full:[allowed]};
+ },signal);
+ assert.deepEqual(result,{control:allowed,offset:50});
+ assert.deepEqual(offsets,[0,50]);
+ const miss=await findQualityDeliveryControl(verified,organizationId,projectId,async offset=>({offset,deliveries:[]}),signal);
+ assert.equal(miss,null);
+ await assert.rejects(findQualityDeliveryControl(verified,organizationId,projectId,async offset=>({offset,deliveries:rows(offset)}),signal),/DELIVERY_CONTROLS_INCOMPLETE/);
+ for(const deliveries of [[...full,allowed],[{...allowed,project_id:otherProjectId}],[allowed,allowed],[{...allowed,policyConfigured:null}]]){
+  await assert.rejects(findQualityDeliveryControl(verified,organizationId,projectId,async offset=>({offset,deliveries}),signal),/DELIVERY_CONTROLS_UNAVAILABLE/);
+ }
+ await assert.rejects(findQualityDeliveryControl(verified,organizationId,projectId,async offset=>({offset,deliveries:full}),signal),/DELIVERY_CONTROLS_UNAVAILABLE/);
+ await assert.rejects(findQualityDeliveryControl(verified,organizationId,projectId,async offset=>({offset:offset+50,deliveries:[allowed]}),signal),/DELIVERY_CONTROLS_UNAVAILABLE/);
+ assert.equal(await findQualityDeliveryControl(verified,'wrong-tenant',projectId,async()=>assert.fail('Do not query across tenant boundaries'),signal),null);
+ const aborted=new AbortController();
+ aborted.abort();
+ await assert.rejects(findQualityDeliveryControl(verified,organizationId,projectId,async()=>assert.fail('Do not query after close'),aborted.signal),{name:'AbortError'});
 });
 
 test('the fallback verifies the same exact project READ before returning the minimal reference',()=>{

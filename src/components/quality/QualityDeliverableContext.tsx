@@ -16,7 +16,7 @@ import {ProjectDeliverableCreateForm} from '@/components/projects/ProjectDeliver
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {projectFieldOptions} from '@/lib/projects/projectFieldReferences';
 import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,projectDeliverableReturnHref,projectPlanningTaskId} from '@/lib/projects/projectDetailNavigation';
-import {QualityDeliverableReadError,qualityDeliverableControlsAvailable,readQualityDeliverableContext,readQualityDeliveryControl} from '@/lib/projects/qualityDeliverableRead';
+import {QualityDeliverableReadError,findQualityDeliveryControl,qualityDeliverableControlsAvailable,readQualityDeliverableContext} from '@/lib/projects/qualityDeliverableRead';
 import {projectDeliveryReviewHref,qualityDeliveryControlHref} from '@/lib/projects/qualityDeliverableNavigation';
 import {deliverableReadDecision} from '@/lib/projects/deliverableReadDecision';
 import {ProjectDeliverableEvidence} from '@/components/projects/ProjectDeliverableEvidence';
@@ -82,11 +82,12 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
   qualityDeliverableControlsAvailable(query.data,organizationId,projectId);
  const controls=useQuery({queryKey:['quality-deliverable-controls',orgId,organizationId,projectId,recordId],
   enabled:canReadControls,refetchOnMount:'always',retry:false,queryFn:async({signal})=>{
-  const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=projects&offset=0`,{signal,cache:'no-store'});
-  if(!response.ok)throw Error('DELIVERY_CONTROLS_UNAVAILABLE');
-  const result:unknown=await response.json();
-  if(!result||typeof result!=='object'||!('deliveries' in result)||!Array.isArray(result.deliveries))throw Error('DELIVERY_CONTROLS_UNAVAILABLE');
-  return readQualityDeliveryControl(query.data,organizationId,projectId,result);
+  const deadline=AbortSignal.any([signal,AbortSignal.timeout(12_000)]);
+  return findQualityDeliveryControl(query.data,organizationId,projectId,async offset=>{
+   const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/business?module=projects&offset=${offset}`,{signal:deadline,cache:'no-store'});
+   if(!response.ok)throw Error('DELIVERY_CONTROLS_UNAVAILABLE');
+   return response.json() as Promise<unknown>;
+  },deadline);
  }});
  if(!projectId)return recordId
   ? <P6Drawer title={copy.deliverable} onClose={onClose}><P6EmptyState title={copy.unavailable} description={copy.recordUnavailable}/></P6Drawer>
@@ -95,9 +96,10 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
  const {record,staffing,milestones,verifiedProject}=query.data;
  const {clientDecision,firstPass,evidence}=deliverableReadDecision(record,english?'en':'fr');
  const editable=canWrite&&staffing?.canWrite===true&&milestones!==null;
- const control=canReadControls&&controls.isFetchedAfterMount&&!controls.isFetching&&!controls.error?
+ const controlPage=canReadControls&&controls.isFetchedAfterMount&&!controls.isFetching&&!controls.error?
   controls.data??null:null;
- const controlHref=control&&record?qualityDeliveryControlHref(orgId,record,[control],searchParams):null;
+ const control=controlPage?.control;
+ const controlHref=controlPage&&record?qualityDeliveryControlHref(orgId,record,[controlPage.control],searchParams,controlPage.offset):null;
  const reviewHref=controlHref&&control?.policyConfigured&&record
   ?projectDeliveryReviewHref(orgId,record,[control],new URLSearchParams(controlHref.split('?')[1])):null;
  const internalControlLabel=!canReadControls||controls.error?copy.controlsUnavailable:controls.isPending||!controls.isFetchedAfterMount?(english?'Loading controls…':'Lecture des contrôles…'):!control?copy.controlsUnavailable:typeof control.internalChecksComplete!=='boolean'?(english?'Internal controls not assessed':'Contrôles internes non évalués'):control.internalChecksComplete?(english?'Internal controls approved':'Contrôles internes validés'):control.policyConfigured?(english?'Internal controls pending':'Contrôles internes à compléter'):(english?'Control policy required':'Politique de contrôle à configurer');
@@ -143,7 +145,11 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
    {!query.isFetching&&<ProjectDeliverableEvidence row={record} surface="quality"/>}
    <p className="mt-3 text-sm">{text('Validation interne, transmission et décision client sont trois étapes distinctes, avec leurs preuves et décisions historisées.','Internal approval, delivery and the client decision are tracked separately with their own evidence and history.')}</p>
    {evidence.recordedDelivery&&<p className="mt-2 text-sm">{text('La date de remise est enregistrée. La preuve de transmission ne peut pas être vérifiée depuis cette fiche.','The delivery date is recorded. The transmission evidence cannot be verified from this record.')}</p>}
+   {canReadControls&&controls.error?.message==='DELIVERY_CONTROLS_INCOMPLETE'&&<p role="status" className="mt-3 text-sm">
+    {text('Le livrable n’a pas pu être vérifié dans les 1 000 premières lignes. Consultez le registre des contrôles page par page.','The deliverable could not be verified within the first 1,000 rows. Browse the controls register page by page.')}
+   </p>}
    <div className="mt-3 flex flex-wrap gap-2">
+    {canReadControls&&controls.error?.message==='DELIVERY_CONTROLS_INCOMPLETE'&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={`/${encodeURIComponent(orgId)}/projects/workflow?section=deliveries`}>{text('Consulter le registre des contrôles','Browse the controls register')}</Link>}
     {controlHref&&<Link className={goldenSecondaryButtonClassName} href={controlHref} prefetch={false}>{text('Ouvrir les contrôles de ce livrable','Open controls for this deliverable')}</Link>}
     {reviewHref&&<Link className={goldenSecondaryButtonClassName} href={reviewHref} prefetch={false}>{text('Ouvrir les revues de ce livrable','Open reviews for this deliverable')}</Link>}
     {canReadControls&&controls.error&&<P6Button loading={controls.isFetching} onClick={()=>void controls.refetch()}>{text('Réessayer la lecture des contrôles','Retry reading controls')}</P6Button>}

@@ -14,7 +14,7 @@ import {P6DateInput} from './P6DateInput';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {deliveryEffectiveDate} from '@/lib/business/deliveryDate';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
-import {projectDeliveryReviewHref,qualityDeliveryControlReturnHref,readProjectDeliveryControlSelection,resolveProjectDeliveryControl} from '@/lib/projects/qualityDeliverableNavigation';
+import {deliveryControlMaxOffset,deliveryControlPageSize,projectDeliveryReviewHref,qualityDeliveryControlReturnHref,readProjectDeliveryControlSelection,resolveProjectDeliveryControl} from '@/lib/projects/qualityDeliverableNavigation';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 import {useP6Tenant} from './P6TenantContext';
 import {useWorkspaceQuery} from './useWorkspaceQuery';
@@ -26,7 +26,7 @@ const levelLabel=(key:string)=>GateTemplates.find(t=>t.kind===key)?.title??'Cont
 const deliveryLevelsEn:Record<string,string>={SELF_CHECK:'Self-check',CROSS_CHECK:'Independent review',MANAGER_APPROVAL:'Manager approval',QUALITY_APPROVAL:'Quality approval'};
 const deliveryStatusesEn:Record<string,string>={DRAFT:'Draft',SENT_TO_CLIENT:'Delivered to the client',DELIVERED:'Delivered',ACCEPTED:'Accepted',CANCELLED:'Cancelled',IN_PROGRESS:'In progress',PLANNED:'Planned',REJECTED:'Rejected'};
 const deliveryContext={deliveryId:'',deliveryProjectId:'',deliveryOrigin:'',deliveryOriginScope:''};
-export function P6DeliveryControls({rows,producers,command,canExport,readFailed,refreshed,onRetry}:{rows:DeliveryControl[];producers:{id:string;label:string}[];command:Command;canExport:boolean;readFailed:boolean;refreshed:boolean;onRetry:()=>void}){
+export function P6DeliveryControls({rows,offset,onOffset,producers,command,canExport,readFailed,refreshed,onRetry}:{rows:DeliveryControl[];offset:number;onOffset:(offset:number)=>void;producers:{id:string;label:string}[];command:Command;canExport:boolean;readFailed:boolean;refreshed:boolean;onRetry:()=>void}){
  const {orgId}=useParams<{orgId:string}>();
  const search=useSearchParams();
  const tenant=useP6Tenant();
@@ -87,6 +87,12 @@ export function P6DeliveryControls({rows,producers,command,canExport,readFailed,
   {key:'client',label:text('Décision client','Client decision'),value:r=>decisionLabel(r.acceptance_decision),filter:{kind:'status'},render:r=><P6SemanticBadge label={decisionLabel(r.acceptance_decision)} tone={r.acceptance_decision==='accepted'?'success':r.acceptance_decision==='rejected'?'danger':'neutral'}/>},
   {key:'controls',label:text('Contrôles requis','Required checks'),value:r=>r.required_levels?.map(level).join(', ')??text('À configurer','Configuration required'),render:r=>r.required_levels?<P6OverflowList title={text('Contrôles requis','Required checks')} items={r.required_levels.map(id=>({id,label:level(id)}))}/>:text('À configurer','Configuration required')},
  ]} actions={r=><P6ActionMenu label={r.title} onView={()=>openDetail(r)} extraItems={actionsFor(r).map(kind=>({label:title[kind],icon:icons[kind],onSelect:()=>openTransition(kind,r)}))}/>}/>
+ <nav className="flex flex-wrap items-center gap-2" aria-label={text('Pages des contrôles de livrables','Delivery controls pages')}>
+  <P6Button disabled={!ready||offset===0||Boolean(transition)} onClick={()=>onOffset(offset-deliveryControlPageSize)}>{text('Page précédente','Previous page')}</P6Button>
+  <span className="text-sm" role="status">{text('Page','Page')} {offset/deliveryControlPageSize+1}</span>
+  <P6Button disabled={!ready||rows.length!==deliveryControlPageSize||offset>=deliveryControlMaxOffset||Boolean(transition)}
+   onClick={()=>onOffset(offset+deliveryControlPageSize)}>{text('Page suivante','Next page')}</P6Button>
+ </nav>
  {detail&&!transition&&!readFailed&&<P6Drawer title={detail.title} onClose={closeDetail} actions={<div className="flex flex-wrap gap-2">{actionsFor(detail).map(kind=><P6Button key={kind} onClick={()=>openTransition(kind,detail)}>{title[kind]}</P6Button>)}</div>} footer={returnHref&&<Link href={returnHref} prefetch={false} className={goldenSecondaryButtonClassName}><ArrowLeft size={16} aria-hidden/>{text('Retour à la fiche livrable Qualité','Back to the Quality deliverable')}</Link>}>
   <dl className="space-y-3 text-sm">
    <div><dt className="text-xs">{text('Référence','Reference')}</dt><dd>{detail.reference}</dd></div>

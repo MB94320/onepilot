@@ -4,7 +4,7 @@ import test from 'node:test';
 import ts from 'typescript';
 import {deliveryWorkflowActions,deliveryWorkflowError,runDeliveryWorkflow,type DeliveryWorkflowCommand} from '../../src/lib/business/deliveryWorkflow.ts';
 import {projectDeliverableQualityHref} from '../../src/lib/projects/projectDetailNavigation.ts';
-import {projectDeliveryReviewHref,projectDeliveryReviewReturnHref,readProjectDeliveryReviewScope,qualityDeliveryControlHref,qualityDeliveryControlReturnHref} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
+import {projectDeliveryReviewHref,projectDeliveryReviewReturnHref,readProjectDeliveryControlOffset,readProjectDeliveryControlSelection,readProjectDeliveryReviewScope,resolveProjectDeliveryControl,qualityDeliveryControlHref,qualityDeliveryControlReturnHref} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
 
 const id='10000000-0000-4000-8000-000000000001',project_id='20000000-0000-4000-8000-000000000001';
 const draft={id,project_id,canConfigure:true,canSend:false,canRecordClientDecision:false};
@@ -142,6 +142,37 @@ test('the controls register and the workflow surfaces consume explicit copy and 
  assert.match(controls,/canExport=\{ready&&canExport===true\} canCopy=\{ready&&canExport===true\}/);
  assert.match(workspace,/workflowEnglish=language==='EN'&&\(view==='documents'\|\|view==='deliveries'\|\|deliveryReviewRequested\)/);
  assert.match(workspace,/label=\{workflowEnglish\?'Workflow section':'Section du workflow'\}/);
+});
+
+
+test('delivery page two restores the same authorized control, review and Quality return after F5',()=>{
+ const org='qa';
+ const original=new URLSearchParams({view:'pilotage',projectId:project_id,recordId:id,recordProjectId:project_id,q:'Engagement'});
+ const allowed={...draft,canConfigure:false,canSend:true};
+ const controlHref=qualityDeliveryControlHref(org,draft,[allowed],original,50)!;
+ const control=new URL(controlHref,'http://localhost:3000');
+ assert.equal(readProjectDeliveryControlOffset(control.searchParams),50);
+ assert.equal(resolveProjectDeliveryControl(readProjectDeliveryControlSelection(control.searchParams)!,[allowed]),allowed);
+ assert.deepEqual(deliveryWorkflowActions(allowed),['send']);
+ const reviews=new URL(projectDeliveryReviewHref(org,draft,[allowed],control.searchParams)!,'http://localhost:3000');
+ assert.equal(readProjectDeliveryControlOffset(reviews.searchParams),50);
+ assert.equal(projectDeliveryReviewReturnHref(org,new URL(reviews.href).searchParams),controlHref);
+ const quality=new URL(qualityDeliveryControlReturnHref(org,control.searchParams)!,'http://localhost:3000');
+ assert.deepEqual(Object.fromEntries(quality.searchParams),Object.fromEntries(original));
+ for(const value of ['-50','51','1e2','2147483650','NaN','50&deliveryOffset=50']){
+  const offset=new URLSearchParams(control.search);
+  const broken=new URLSearchParams(offset.toString().replace('deliveryOffset=50','deliveryOffset='+value));
+  assert.equal(readProjectDeliveryControlOffset(broken),null);
+  assert.equal(readProjectDeliveryControlSelection(broken),null);
+  assert.equal(qualityDeliveryControlReturnHref(org,broken),null);
+ }
+ const source=readFileSync('src/components/p6/P6DeliveryControls.tsx','utf8');
+ const workspace=readFileSync('src/components/p6/P6BusinessWorkspace.tsx','utf8');
+ assert.match(workspace,/offset=view==='deliveries'\|\|deliveryReviewRequested\?readProjectDeliveryControlOffset\(searchParams\)\?\?0:registryOffset/);
+ assert.match(workspace,/setDeliveryOffset=\(next:number\)=>updateWorkspace\(\{deliveryOffset:next\?String\(next\):'',deliveryId:'',deliveryProjectId:''/);
+ assert.match(source,/onClick=\{\(\)=>onOffset\(offset-deliveryControlPageSize\)\}/);
+ assert.match(source,/rows.length!==deliveryControlPageSize[\s\S]*?onClick=\{\(\)=>onOffset\(offset\+deliveryControlPageSize\)\}/);
+ assert.match(source,/Page précédente|Previous page/);
 });
 
 test('the exact configured deliverable opens only its own reviews and preserves Quality context on return',()=>{

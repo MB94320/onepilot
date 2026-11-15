@@ -1,4 +1,4 @@
-import {resolveProjectDeliveryControl} from './qualityDeliverableNavigation.ts';
+import {deliveryControlPageSize,resolveProjectDeliveryControl} from './qualityDeliverableNavigation.ts';
 import {projectPlanningTaskId} from './projectDetailNavigation.ts';
 
 type Row = Record<string, unknown>;
@@ -49,6 +49,34 @@ export function readQualityDeliveryControl(
  if(!match||typeof match.policyConfigured!=='boolean')return null;
  return {id:match.id,project_id:match.project_id,policyConfigured:match.policyConfigured,
   ...(typeof match.internalChecksComplete==='boolean'?{internalChecksComplete:match.internalChecksComplete}:{})};
+}
+
+const deliveryControlLookupPageLimit=20;
+
+/** The read model bounds deliveries independently of its total for the project registry. */
+export async function findQualityDeliveryControl(
+ context:DeliverableContext|undefined,organizationId:string,projectId:string,readPage:(offset:number)=>Promise<unknown>,signal:AbortSignal,
+){
+ if(!qualityDeliverableControlsAvailable(context,organizationId,projectId))return null;
+ const seen=new Set<string>();
+ for(let page=0;page<deliveryControlLookupPageLimit;page++){
+  signal.throwIfAborted();
+  const offset=page*deliveryControlPageSize;
+  const payload=await readPage(offset);
+  signal.throwIfAborted();
+  if(!payload||typeof payload!=='object'||!('offset' in payload)||payload.offset!==offset||
+   !('deliveries' in payload)||!Array.isArray(payload.deliveries)||payload.deliveries.length>deliveryControlPageSize)throw Error('DELIVERY_CONTROLS_UNAVAILABLE');
+  for(const row of payload.deliveries){
+   const id=projectPlanningTaskId(row?.id);
+   if(!id||!projectPlanningTaskId(row?.project_id)||seen.has(id))throw Error('DELIVERY_CONTROLS_UNAVAILABLE');
+   seen.add(id);
+  }
+  const control=readQualityDeliveryControl(context,organizationId,projectId,payload);
+  if(control)return {control,offset};
+  if(payload.deliveries.some(row=>row.id===context?.record?.id))throw Error('DELIVERY_CONTROLS_UNAVAILABLE');
+  if(payload.deliveries.length<deliveryControlPageSize)return null;
+ }
+ throw Error('DELIVERY_CONTROLS_INCOMPLETE');
 }
 
 /** Optional Project reads never replace a fresh, scoped read of the canonical deliverable. */

@@ -172,7 +172,7 @@ test('Quality shows the same recorded decision and independent first-pass result
  assert.match(render(),/No decision recorded/);
  assert.match(render(),/First-pass quality \/ Not assessed/);
  record={...row,acceptance_decision:'legacy-review',first_time_right:true};
- controlRead={id,project_id:project,policyConfigured:true,internalChecksComplete:true};
+ controlRead={control:{id,project_id:project,policyConfigured:true,internalChecksComplete:true},offset:50};
  const controlled=render();
  assert.match(controlled,/Internal controls approved/);
  assert.match(controlled,/section=deliveries[^"]+deliveryOrigin=quality/);

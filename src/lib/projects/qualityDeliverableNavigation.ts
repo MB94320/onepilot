@@ -3,6 +3,18 @@ import {projectPlanningTaskId} from './projectDetailNavigation.ts';
 type DeliverableRow={id?:unknown;project_id?:unknown;archived_at?:unknown};
 type SearchContext=Pick<URLSearchParams,'getAll'>;
 
+export const deliveryControlPageSize=50;
+export const deliveryControlMaxOffset=2_147_483_600; // Last complete page offset accepted by the integer RPC.
+function validDeliveryOffset(offset:number){return Number.isInteger(offset)&&offset>=0&&offset<=deliveryControlMaxOffset&&offset%deliveryControlPageSize===0;}
+
+export function readProjectDeliveryControlOffset(search:SearchContext){
+ const values=search.getAll('deliveryOffset');
+ if(!values.length)return 0;
+ if(values.length!==1||!/^\d{1,10}$/.test(values[0]))return null;
+ const offset=Number(values[0]);
+ return validDeliveryOffset(offset)?offset:null;
+}
+
 export function qualityDeliverableSelection(row?:DeliverableRow) {
  const recordId=projectPlanningTaskId(row?.id),recordProjectId=projectPlanningTaskId(row?.project_id);
  return recordId&&recordProjectId?{recordId,recordProjectId}:{recordId:'',recordProjectId:''};
@@ -30,7 +42,7 @@ function singleDeliveryValue(search:SearchContext,key:string) {
 export function readProjectDeliveryControlSelection(search:SearchContext) {
  const deliveryId=projectPlanningTaskId(singleDeliveryValue(search,'deliveryId'));
  const deliveryProjectId=projectPlanningTaskId(singleDeliveryValue(search,'deliveryProjectId'));
- if(!deliveryId||!deliveryProjectId||search.getAll('deliveryOrigin').length>1)return null;
+ if(!deliveryId||!deliveryProjectId||search.getAll('deliveryOrigin').length>1||readProjectDeliveryControlOffset(search)===null)return null;
  return {deliveryId,deliveryProjectId};
 }
 
@@ -40,6 +52,8 @@ export function projectDeliveryReviewHref(orgId:string,row:DeliverableRow,rows:r
  if(!orgId||!resolveProjectDeliveryControl({deliveryId:recordId,deliveryProjectId:recordProjectId},rows))return null;
  const query=new URLSearchParams({section:'reviews',deliveryReview:'yes',deliveryId:recordId,deliveryProjectId:recordProjectId});
  const current=readProjectDeliveryControlSelection(origin);
+ const offset=readProjectDeliveryControlOffset(origin);
+ if(offset&&current?.deliveryId===recordId&&current.deliveryProjectId===recordProjectId)query.set('deliveryOffset',String(offset));
  if(current?.deliveryId===recordId&&current.deliveryProjectId===recordProjectId&&singleDeliveryValue(origin,'deliveryOrigin')==='quality'){
   query.set('deliveryOrigin','quality');
   const scope=singleDeliveryValue(origin,'deliveryOriginScope');
@@ -58,6 +72,8 @@ export function projectDeliveryReviewReturnHref(orgId:string,search:SearchContex
  if(!orgId||!selection)return null;
  const {deliveryId,deliveryProjectId}=selection;
  const query=new URLSearchParams({section:'deliveries',deliveryId,deliveryProjectId});
+ const offset=readProjectDeliveryControlOffset(search);
+ if(offset)query.set('deliveryOffset',String(offset));
  if(singleDeliveryValue(search,'deliveryOrigin')==='quality'){
   query.set('deliveryOrigin','quality');
   const scope=singleDeliveryValue(search,'deliveryOriginScope');
@@ -86,11 +102,13 @@ function qualityDeliveryScope(search:SearchContext,projectId:string,recordId:str
  return query;
 }
 
-export function qualityDeliveryControlHref(orgId:string,record:DeliverableRow,controls:readonly DeliverableRow[],origin:SearchContext){
+export function qualityDeliveryControlHref(orgId:string,record:DeliverableRow,controls:readonly DeliverableRow[],origin:SearchContext,offset=0){
  const {recordId,recordProjectId}=qualityDeliverableSelection(record);
  const selection={deliveryId:recordId,deliveryProjectId:recordProjectId};
- if(!orgId||!resolveProjectDeliveryControl(selection,controls))return null;
- const query=new URLSearchParams({section:'deliveries',...selection,deliveryOrigin:'quality'});
+ if(!orgId||!validDeliveryOffset(offset)||!resolveProjectDeliveryControl(selection,controls))return null;
+ const query=new URLSearchParams({section:'deliveries',...selection});
+ if(offset)query.set('deliveryOffset',String(offset));
+ query.set('deliveryOrigin','quality');
  if(projectPlanningTaskId(singleDeliveryValue(origin,'recordId'))===recordId){
   const scope=qualityDeliveryScope(origin,recordProjectId,recordId).toString();
   if(scope)query.set('deliveryOriginScope',scope);
