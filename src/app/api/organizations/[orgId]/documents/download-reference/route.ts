@@ -1,5 +1,6 @@
 import {NextResponse} from 'next/server';
 import {documentReadAuthority} from '@/lib/business/documentExportAuthority';
+import {privateDocumentMasterMetadata} from '@/lib/business/documentMasterMetadata';
 import {getUiContext} from '@/lib/server/auth/uiContext';
 import {requireOrganizationAccess,OrganizationAuthorizationError} from '@/lib/server/authorization/requireOrganizationAccess';
 import {createClient} from '@/lib/supabase/server';
@@ -45,6 +46,13 @@ function storageFailure(error:{status?:number;statusCode?:string}) {
  return 503;
 }
 
+function storageUnavailable(status:number) {
+ return NextResponse.json({
+  message:'Aucun fichier maître accessible pour cette référence.',
+  ...(status===403?{code:'DOCUMENT_MASTER_STORAGE_DENIED'}:{}),
+ },{status,headers});
+}
+
 // Next.js otherwise runs GET for HEAD, including its audit and private Storage read.
 export function HEAD() {
  return new Response(null,{status:405,headers:methodHeaders});
@@ -58,7 +66,9 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
  const query=new URL(request.url).searchParams;
  const documentIds=query.getAll('documentId');
  const [documentId]=documentIds;
- if(documentIds.length!==1||!documentId||!uuid.test(documentId)||query.has('versionId'))return NextResponse.json({message:'Référence documentaire invalide.'},{status:400,headers});
+ const modes=query.getAll('metadata');
+ const inspecting=modes.length===1&&modes[0]==='1';
+ if(documentIds.length!==1||!documentId||!uuid.test(documentId)||query.has('versionId')||(modes.length>0&&!inspecting))return NextResponse.json({message:'Référence documentaire invalide.'},{status:400,headers});
  try{
   const {orgId}=await params;
   const {organizationId}=await documentReadAuthority(orgId,getUiContext);
@@ -69,16 +79,21 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   if(error)throw error;
   const reference=data?.download_url?.trim();
   if(!reference)return NextResponse.json({message:'Aucun fichier accessible pour cette référence.'},{status:404,headers});
-  if(!reference.startsWith('storage://'))return NextResponse.json({href:documentDownloadHref(reference,request.url)},{headers});
-  const {bucket,path,filename}=privateMasterReference(reference,organizationId,documentId.toLowerCase());
-  const stored=await db.storage.from(bucket).download(path,undefined,{cache:'no-store',signal:request.signal}).asStream();
-  if(stored.error||!stored.data){
-   const status=stored.error?storageFailure(stored.error):503;
-   return NextResponse.json({
-    message:'Aucun fichier maître accessible pour cette référence.',
-    ...(status===403?{code:'DOCUMENT_MASTER_STORAGE_DENIED'}:{}),
-   },{status,headers});
+  if(!reference.startsWith('storage://')){
+   const href=documentDownloadHref(reference,request.url);
+   return NextResponse.json(inspecting?{kind:'reference',documentId}:{href},{headers});
   }
+  const {bucket,path,filename}=privateMasterReference(reference,organizationId,documentId.toLowerCase());
+  const storage=db.storage.from(bucket);
+  if(inspecting){
+   request.signal.throwIfAborted();
+   const info=await storage.info(path);
+   request.signal.throwIfAborted();
+   if(info.error||!info.data)return storageUnavailable(info.error?storageFailure(info.error):503);
+   return NextResponse.json({documentId,...privateDocumentMasterMetadata(info.data.size,info.data.contentType)},{headers});
+  }
+  const stored=await storage.download(path,undefined,{cache:'no-store',signal:request.signal}).asStream();
+  if(stored.error||!stored.data)return storageUnavailable(stored.error?storageFailure(stored.error):503);
   return new Response(stored.data,{headers:{
    ...headers,
    'Content-Type':'application/octet-stream',

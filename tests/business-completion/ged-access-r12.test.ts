@@ -4,6 +4,8 @@ import {createHash} from 'node:crypto';
 import {PDFDocument} from 'pdf-lib';
 import {test} from 'node:test';
 import ts from 'typescript';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
 
 import {documentCatalogueSelectionState,documentReviewFromPulseHref,qualityEvidenceDocumentHref,readDocumentPulseReturn,readQualityEvidenceReturn} from '../../src/lib/business/documentContextLinks.ts';
 import {normalizeSearch} from '../../src/lib/p6-ui/search.ts';
@@ -11,6 +13,7 @@ import {documentVersionAddressPresent,documentVersionScopeDefaults} from '../../
 import {documentCatalogueWorkspaceDefaults} from '../../src/lib/business/documentReferences.ts';
 import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 import {getDocumentVersionRecoveryCopy} from '../../src/components/platform/documentToolsCopy.ts';
+import {readDocumentMasterMetadata,type DocumentMasterMetadata} from '../../src/lib/business/documentMasterMetadata.ts';
 
 const source=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
 
@@ -126,6 +129,7 @@ function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true,
  const scopes:(string|null)[]=[];
  const navigations:{href:string;rel:string;referrerPolicy:string}[]=[];
  const feedback:unknown[]=[];
+ const inspections:unknown[]=[];
  const receipts:unknown[]=[];
  const savedFiles:{name:string;href:string}[]=[];
  const objectUrls:Blob[]=[];
@@ -143,7 +147,8 @@ function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true,
   masterExportReady:allowed,downloading:false,downloadRequest:{current:null},
   window:{location:{origin:'http://localhost:3000'},open(){opened++;return popup;}},
   setDownloadFeedback:(value:unknown)=>feedback.push(value),setDownloadingScope:()=>{},
-  setMasterDownloadReceipt:(value:unknown)=>receipts.push(value),
+  setMasterDownloadReceipt:(value:unknown)=>receipts.push(value),setMasterInspection:(value:unknown)=>inspections.push(value),setInspectingScope:()=>{},
+  exportAuthority:{dataUpdatedAt:500},readDocumentMasterMetadata,
   document:{createElement(){return {href:'',download:'',click(){savedFiles.push({name:this.download,href:this.href});}};}},
   URL:class extends URL{static createObjectURL(file:Blob){objectUrls.push(file);return 'blob:master';}static revokeObjectURL(value:string){revoked.push(value);}},
   setTimeout:(task:()=>void)=>task(),
@@ -151,7 +156,7 @@ function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true,
   fetch:async(href:string,init:RequestInit)=>{requests.push({href,init});return responses.shift();},
   queryClient:{setQueryData:(key:unknown,value:unknown)=>permissions.push({key,value})},authorityKey,
  };
- const run=new Function(...Object.keys(ports),`${javascript}\nreturn downloadMaster;`)(...Object.values(ports)) as (id:string,openExternal?:boolean,verifiedVersionId?:string)=>Promise<void>;
+ const run=new Function(...Object.keys(ports),`${javascript}\nreturn downloadMaster;`)(...Object.values(ports)) as (id:string,openExternal?:boolean,verifiedVersionId?:string,action?:'download'|'inspect')=>Promise<void>;
  const abortSource=source.slice(source.indexOf('  const abortMasterDownload='),source.indexOf('  useLayoutEffect(()=>()=>{abortMasterDownload'));
  const abortCode=ts.transpileModule(abortSource,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const abortMasterDownload=new Function('useCallback','downloadRequest',`${abortCode}\n return abortMasterDownload;`)((value:unknown)=>value,ports.downloadRequest) as (scope:string|null)=>void;
@@ -161,10 +166,91 @@ function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true,
   workspaceChanges.push({patch,aborted:requests.at(-1)?.init.signal?.aborted});
  }};
  const clearVersionAddress=new Function(...Object.keys(clearPorts),`${clearCode}\nreturn clearVersionAddress;`)(...Object.values(clearPorts)) as ()=>void;
- return {run,scope,scopes,requests,navigations,feedback,permissions,popup,receipts,savedFiles,objectUrls,revoked,opened:()=>opened,
+ return {run,scope,scopes,requests,navigations,feedback,permissions,popup,receipts,savedFiles,objectUrls,revoked,inspections,opened:()=>opened,
   changeScope:()=>abortMasterDownload(scope),abortMasterDownload,clearVersionAddress,workspaceChanges,
  };
 }
+
+test('inspecting the master in the exact version scope renders only metadata, without a file or popup',async()=>{
+ const inspection=downloadHarness([Response.json({kind:'private',documentId:'record-a',sizeBytes:0,contentType:'application/pdf',href:'not for display'})],true,true,'version-a');
+ await inspection.run('record-a',false,'other-version','inspect');
+ assert.equal(inspection.requests.length,0);
+ await inspection.run('record-a',false,'version-a','inspect');
+ assert.equal(inspection.requests[0].href,'/api/organizations/tenant-a/documents/download-reference?documentId=record-a&metadata=1');
+ assert.equal(inspection.requests[0].init.cache,'no-store');
+ assert.deepEqual(inspection.inspections,[null,{scope:inspection.scope,authorityCheckedAt:500,data:{kind:'private',sizeBytes:0,contentType:'application/pdf'}}]);
+ assert.deepEqual(inspection.receipts,[]);
+ assert.deepEqual(inspection.savedFiles,[]);
+ assert.deepEqual(inspection.navigations,[]);
+ assert.equal(inspection.opened(),0);
+ const denied=downloadHarness([],false);
+ await denied.run('record-a',false,undefined,'inspect');
+ assert.deepEqual(denied.requests,[]);
+ const forbidden=downloadHarness([Response.json({code:'DOCUMENT_MASTER_STORAGE_DENIED'},{status:403})]);
+ await forbidden.run('record-a',false,undefined,'inspect');
+ assert.deepEqual(forbidden.inspections,[null]);
+ assert.deepEqual(forbidden.feedback.at(-1),{scope:forbidden.scope,error:'storageDenied'});
+ assert.deepEqual(forbidden.permissions,[]);
+ const mismatched=downloadHarness([Response.json({kind:'private',documentId:'other-record',sizeBytes:10,contentType:'application/pdf'})]);
+ await mismatched.run('record-a',false,undefined,'inspect');
+ assert.deepEqual(mismatched.inspections,[null]);
+ assert.deepEqual(mismatched.feedback.at(-1),{scope:mismatched.scope,error:'failed'});
+ const slow=Promise.withResolvers<Response>();
+ const cancelled=downloadHarness([slow.promise],true,true,'version-a');
+ const reading=cancelled.run('record-a',false,'version-a','inspect');
+ cancelled.clearVersionAddress();
+ slow.resolve(Response.json({kind:'reference',documentId:'record-a'}));
+ await reading;
+ assert.deepEqual(cancelled.inspections,[null,null]);
+ assert.match(source,/downloadMaster\(String\(selected.id\),false,verifiedVersionId,'inspect'\)/);
+ assert.match(source,/masterMetadata.kind==='reference'\?metadataCopy.linked/);
+ assert.match(source,/masterInspection.authorityCheckedAt===exportAuthority.dataUpdatedAt/);
+});
+
+test('the active master controls render bilingual inspection properties and dispatch the exact selection',()=>{
+ const copy=source.slice(source.indexOf('const masterMetadataCopy='),source.indexOf('const masterDownloadCopy ='));
+ const controls=source.slice(source.indexOf('  function renderMasterDownloadActions('),source.indexOf('  function openReviewRecord('));
+ const javascript=ts.transpileModule(copy+'\n'+controls,{compilerOptions:{jsx:ts.JsxEmit.React,target:ts.ScriptTarget.ES2022}}).outputText;
+ function render(language:'FR'|'EN',masterMetadata:DocumentMasterMetadata,masterExportReady=true,fileReferenced=true){
+  let inspect:(()=>void)|undefined;
+  let inspectionDisabled=false;
+  const calls:unknown[][]=[];
+  const P6Button=({children,onClick,disabled}:React.PropsWithChildren<{onClick:()=>void;disabled:boolean}>)=>{
+   if(String(children).includes(language==='FR'?'Inspecter':'Inspect current')){
+    inspect=onClick;
+    inspectionDisabled=disabled;
+   }
+   return React.createElement('button',{disabled},children);
+  };
+  const ports={
+   React,P6Button,Download:()=>null,selected:{id:'record-a',fileReferenced},masterMetadata,masterExportReady,
+   detailCopy:{disabled:'Permission',checkingDownload:'Checking'},masterCopy:{bytes:language==='FR'?'o':'B'},
+   formatCount:(value:number)=>String(value),selectedScope:'scope',externalMasterScope:null,downloadError:null,
+   masterDownloadReceipt:null,downloading:false,inspecting:false,downloadMaster:(...args:unknown[])=>calls.push(args),
+   P6CoverageNotice:({children,title}:React.PropsWithChildren<{title:string}>)=>React.createElement('section',null,title,children),
+   P6PropertyGrid:({items}:{items:{label:string;value:string}[]})=>React.createElement('dl',null,...items.flatMap(item=>[
+    React.createElement('dt',{key:item.label},item.label),React.createElement('dd',{key:item.label+'-value'},item.value),
+   ])),
+  };
+  const output=new Function(...Object.keys(ports),'language',`${javascript}\nconst metadataCopy=masterMetadataCopy[language];return renderMasterDownloadActions;`)(
+   ...Object.values(ports),language,
+  ) as (label:string,version:string)=>React.ReactElement|null;
+  const html=renderToStaticMarkup(output('Download','version-a'));
+  return {html,inspect,inspectionDisabled,calls};
+ }
+ const privateProperties={kind:'private',sizeBytes:0,contentType:'application/pdf'} as const;
+ const english=render('EN',privateProperties);
+ assert.match(english.html,/Current master properties.*<dt>Size<\/dt><dd>0 B<\/dd>.*<dt>Declared type<\/dt><dd>application\/pdf<\/dd>/);
+ assert.equal(english.inspectionDisabled,false);
+ assert.ok(english.inspect);
+ english.inspect();
+ assert.deepEqual(english.calls,[['record-a',false,'version-a','inspect']]);
+ assert.match(render('FR',privateProperties).html,/Propriétés du maître courant.*Taille<\/dt><dd>0 o<\/dd>/);
+ assert.match(render('EN',{kind:'reference'}).html,/The file reference is recorded/);
+ assert.doesNotMatch(render('EN',{kind:'reference'}).html,/Declared type|<dt>Size<\/dt>/);
+ assert.equal(render('EN',privateProperties,false).inspectionDisabled,true);
+ assert.doesNotMatch(render('EN',privateProperties,true,false).html,/Inspect current master file/);
+});
 
 test('opening an external master requires a second fresh authorization and uses the latest authorized reference',async()=>{
  const download=downloadHarness([Response.json({href:'https://files.example/old.pdf'}),Response.json({href:'https://files.example/new.pdf'})]);

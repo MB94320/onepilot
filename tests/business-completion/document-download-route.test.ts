@@ -8,6 +8,7 @@ import {createClient} from '@supabase/supabase-js';
 import {PDFDocument} from 'pdf-lib';
 import * as documentAuthority from '../../src/lib/business/documentExportAuthority.ts';
 import * as documentReferences from '../../src/lib/business/documentReferences.ts';
+import * as metadata from '../../src/lib/business/documentMasterMetadata.ts';
 import * as paging from '../../src/lib/hr/resourcePagedCollection.ts';
 import {createOrganizationAccessGuard,OrganizationAuthorizationError,type AuthorizationAuditEvent} from '../../src/lib/server/authorization/requireOrganizationAccessCore.ts';
 
@@ -23,6 +24,7 @@ function routeHelpers(options:{
  readError?:Error;exportError?:Error;data?:{download_url:string|null}|null;dbError?:Error;calls?:unknown[];
  bucket?:string;organizationId?:string;storageBody?:string;storageError?:{status?:number;statusCode?:string};
  storageClient?:ReturnType<typeof createClient>['storage'];
+ storageInfo?:{size?:unknown;contentType?:unknown;metadata?:unknown}; externalHosts?:string;
 }={}){
  const instrumented=source
   .replace('function documentDownloadHref(','export function documentDownloadHref(')
@@ -38,6 +40,7 @@ function routeHelpers(options:{
  };
  const requireStub=(id:string)=>{
   if(id==='next/server')return {NextResponse:{json:Response.json}};
+  if(id.includes('documentMasterMetadata'))return metadata;
   if(id.includes('documentExportAuthority'))return {documentReadAuthority:async(reference:string)=>{
    calls.push(['READ',reference]);
    if(options.readError)throw options.readError;
@@ -51,7 +54,10 @@ function routeHelpers(options:{
    from(table:string){calls.push(['from',table]);return dbQuery;},
    storage:options.storageClient??{from(bucket:string){
     calls.push(['storage',bucket]);
-    return {download(path:string,_transform:undefined,parameters:{signal:AbortSignal;cache:string}){
+    return {info:async(path:string)=>{
+     calls.push(['info',path]);
+     return {data:options.storageInfo??null,error:options.storageError??null};
+    },download(path:string,_transform:undefined,parameters:{signal:AbortSignal;cache:string}){
      calls.push(['download',path,parameters.cache,parameters.signal]);
      return {asStream:async()=>({data:options.storageBody===undefined?null:new Response(options.storageBody).body,error:options.storageError??null})};
     }};
@@ -59,7 +65,7 @@ function routeHelpers(options:{
   })};
   return new Proxy({}, {get:()=>async()=>null});
  };
- runInNewContext(javascript,{module:sandboxModule,exports:sandboxModule.exports,require:requireStub,process:{env:{P6ONE_DOCUMENT_PRIVATE_BUCKET:options.bucket}},URL,Set,Error,Response});
+ runInNewContext(javascript,{module:sandboxModule,exports:sandboxModule.exports,require:requireStub,process:{env:{P6ONE_DOCUMENT_PRIVATE_BUCKET:options.bucket,P6ONE_DOCUMENT_DOWNLOAD_ALLOWED_HOSTS:options.externalHosts}},URL,Set,Error,Response});
  return sandboxModule.exports as {
   GET:(request:Request,context:{params:Promise<{orgId:string}>})=>Promise<Response>;
   documentDownloadHref:(reference:string,requestUrl:string,hosts?:Set<string>)=>string;
@@ -94,6 +100,63 @@ test('le téléchargement ne lit aucune référence si READ ou EXPORT est refus�
   assert.deepEqual(calls.map(call=>call[0]),actions);
   assert.equal('href' in await response.json(),false);
  }
+});
+
+test('master inspection uses only the exact storage info operation after READ and EXPORT and strips private properties',async()=>{
+ const bucket='private-documents';
+ const path=`tenant-a/${documentId}/sample.pdf`;
+ const storageCalls:{url:string;method:string|undefined}[]=[];
+ const sdk=createClient('https://storage.test.invalid','synthetic-key',{
+  auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
+  global:{fetch:async(input,init)=>{
+   storageCalls.push({url:String(input),method:init?.method});
+   return Response.json({name:path,bucket_id:bucket,size:0,content_type:'Application/PDF',etag:'secret',
+     metadata:{internalReference:'not for the client'}});
+  }},
+ });
+ const calls:unknown[][]=[];
+ const request=downloadRequest('documentId='+documentId+'&metadata=1');
+ const response=await routeHelpers({bucket,calls,storageClient:sdk.storage,data:{download_url:`storage://${bucket}/${path}`}}).GET(request,params);
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('cache-control'),'private, no-store');
+ assert.equal(response.headers.get('content-disposition'),null);
+ assert.deepEqual(calls.map(call=>call[0]),['READ','EXPORT','from','select','eq','eq','is']);
+ assert.deepEqual(storageCalls,[{url:`https://storage.test.invalid/storage/v1/object/info/${bucket}/${path}`,method:'GET'}]);
+ assert.deepEqual(await response.json(),{documentId,kind:'private',sizeBytes:0,contentType:'application/pdf'});
+});
+
+test('master inspection returns only the declaration for a legacy link and fails closed before storage for denied or ambiguous requests',async()=>{
+ const request=downloadRequest('documentId='+documentId+'&metadata=1');
+ const calls:unknown[][]=[];
+ const linked=await routeHelpers({calls,data:{download_url:'https://approved.example/document.pdf?secret=never-return'},externalHosts:'approved.example'}).GET(request,params);
+ assert.deepEqual(await linked.json(),{documentId,kind:'reference'});
+ assert.ok(!calls.some(call=>call[0]==='storage'));
+ const bucket='private-documents';
+ const data={download_url:`storage://${bucket}/tenant-a/${documentId}/sample.pdf`};
+ for(const [options,status] of [
+  [{readError:Error('DOCUMENT_READ_DENIED')},403],
+  [{exportError:new AuthorizationError(403)},403],
+  [{data:{download_url:`storage://${bucket}/foreign/${documentId}/sample.pdf`}},503],
+ ] as const){
+  const guarded:unknown[][]=[];
+  const denied=await routeHelpers({bucket,data,calls:guarded,...options}).GET(request,params);
+  assert.equal(denied.status,status);
+  assert.ok(!guarded.some(call=>call[0]==='storage'));
+  assert.ok(!('kind' in await denied.json()));
+ }
+ for(const suffix of ['&metadata=1&metadata=1','&metadata=no','&metadata=1&versionId=any']){
+  const rejected:unknown[][]=[];
+  const response=await routeHelpers({calls:rejected}).GET(downloadRequest('documentId='+documentId+suffix),params);
+  assert.equal(response.status,400);
+  assert.deepEqual(rejected,[]);
+ }
+ const storageDenied:unknown[][]=[];
+ const denied=await routeHelpers({bucket,data,calls:storageDenied,storageError:{status:403}}).GET(request,params);
+ assert.equal(denied.status,403);
+ assert.ok(storageDenied.some(call=>call[0]==='info'));
+ assert.ok(!storageDenied.some(call=>call[0]==='download'));
+ assert.equal((await denied.json()).code,'DOCUMENT_MASTER_STORAGE_DENIED');
+ assert.deepEqual(metadata.privateDocumentMasterMetadata(-1,'application/pdf;\u0000internal'),{kind:'private',sizeBytes:null,contentType:null});
 });
 
 test('le fichier maître reste borné au tenant, à la fiche active et à la référence canonique',async()=>{
@@ -309,6 +372,7 @@ function masterWorkflow() {
   'next/server':{NextResponse:{json:Response.json}},
   '@/lib/business/documentExportAuthority':documentAuthority,
   '@/lib/business/documentReferences':documentReferences,
+  '@/lib/business/documentMasterMetadata':metadata,
   '@/lib/hr/resourcePagedCollection':paging,
   '@/lib/supabase/server':{createClient:async()=>client},
   '@/lib/server/auth/uiContext':{getUiContext:async()=>{

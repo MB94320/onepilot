@@ -44,6 +44,7 @@ import {normalizeSearch} from '@/lib/p6-ui/search';
 import {financeDocumentContextRows,getFinanceDocumentContextCopy,unscopedDocumentLibraryHref} from '@/lib/finance/documentNavigation';
 import {commerceGeneratedCatalogueReturnHref,commerceGeneratedDocumentsCopy,confirmCommerceGeneratedCatalogueReturn} from '@/lib/business/commerceGeneratedDocuments';
 import {confirmPtfCatalogueReturn,ptfCatalogueReturnHref,ptfDocumentCopy} from '@/lib/business/ptfDocumentNavigation';
+import {readDocumentMasterMetadata,type DocumentMasterMetadata} from '@/lib/business/documentMasterMetadata';
 import {documentPulseVersionSearchLink,documentReviewVersionPulseHref,documentVersionPulseCopy,documentVersionPulseHref} from '@/lib/business/documentVersionPulseNavigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {catalogueColumnFilterValue,documentCatalogueSelectionReady,documentVersionAddressPresent,documentVersionScopeDefaults,documentReviewQueueScope,documentReviewQueueNavigation,documentReviewCatalogueRecord,documentReviewScopeDefaults,matchesCatalogueColumnFilter} from './documentCatalogueFilters';
@@ -126,6 +127,14 @@ async function loadDocumentReviewQueue(orgId:string,signal:AbortSignal) {
  return body.documents as DocumentReviewEntry[];
 }
 
+const masterMetadataCopy={
+ FR:{action:'Inspecter le fichier maître courant',found:'Propriétés du maître courant',size:'Taille',type:'Type déclaré',
+  source:'Propriétés renvoyées par le stockage pour le fichier maître.',linked:'Seule la référence au fichier est enregistrée. Ses propriétés restent à vérifier.',
+  unavailable:'Non disponible'},
+ EN:{action:'Inspect current master file',found:'Current master properties',size:'Size',type:'Declared type',
+  source:'Properties returned by storage for the current master file.',linked:'The file reference is recorded. Its properties still need verification.',
+  unavailable:'Unavailable'},
+};
 const masterDownloadCopy = {
   FR:{label:'Télécharger le fichier maître',openExternal:'Ouvrir le fichier maître dans un nouvel onglet',auth:'Reconnectez-vous pour télécharger le fichier maître.',denied:'Le téléchargement n’est plus autorisé dans ce périmètre.',storageDenied:'Vous n’avez pas accès au fichier maître de cette fiche.',missing:'Aucun fichier maître accessible pour cette fiche.',failed:'Le fichier maître est temporairement indisponible.',popup:'Autorisez l’ouverture d’un nouvel onglet puis réessayez.',authorityUnavailable:'Autorisation indisponible',started:'Téléchargement lancé',bytes:'o'},
   EN:{label:'Download the master file',openExternal:'Open the master file in a new tab',auth:'Sign in again to download the master file.',denied:'Download is no longer authorized in this scope.',storageDenied:'You cannot access the master file for this record.',missing:'No accessible master file for this record.',failed:'The master file is temporarily unavailable.',popup:'Allow a new tab to open and try again.',authorityUnavailable:'Permission unavailable',started:'Download started',bytes:'B'},
@@ -163,6 +172,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const language=useP6SelectorLanguage();
   const {active,allowedModules,loading:tenantLoading,switching:tenantSwitching,error:tenantError}=useP6Tenant();
   const masterCopy=masterDownloadCopy[language==='EN'?'EN':'FR'];
+  const metadataCopy=masterMetadataCopy[language==='EN'?'EN':'FR'];
   const locale=language==='EN'?'en':'fr';
   const formatCount=(value:number)=>formatP6Number(value,{locale});
   const localizedCategory=(value:unknown)=>documentCategoryLabel(text(value),locale);
@@ -260,6 +270,8 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const setFormat=(ged_format:string)=>setWorkspace({ged_format});
   const [downloadFeedback,setDownloadFeedback]=useState<{scope:string;error:MasterDownloadError}|null>(null);
   const [externalMasterScope,setExternalMasterScope]=useState<string|null>(null);
+  const [masterInspection,setMasterInspection]=useState<{scope:string;authorityCheckedAt:number;data:DocumentMasterMetadata}|null>(null);
+  const [inspectingScope,setInspectingScope]=useState<string|null>(null);
   const [masterDownloadReceipt,setMasterDownloadReceipt]=useState<{scope:string;filename:string;size:number}|null>(null);
   const [reviewOpenError,setReviewOpenError]=useState('');
   const downloadRequest=useRef<{scope:string;controller:AbortController}|null>(null);
@@ -314,6 +326,9 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     ?JSON.stringify([orgId,selectedId,requestedVersion.id??'master']):null;
   const masterExportReady=exportAuthority.isSuccess&&!exportAuthority.isFetching&&!exportAuthority.isPlaceholderData&&exportAuthority.data===true;
   const downloading=Boolean(selectedScope&&downloadingScope===selectedScope);
+  const inspecting=Boolean(selectedScope&&inspectingScope===selectedScope);
+  const masterMetadata=masterExportReady&&masterInspection?.scope===selectedScope&&masterInspection.authorityCheckedAt===exportAuthority.dataUpdatedAt
+   ?masterInspection.data:null;
   const downloadError=downloadFeedback&&downloadFeedback.scope===selectedScope?downloadFeedback.error:null;
   const abortMasterDownload=useCallback((scope:string|null)=>{
    const request=downloadRequest.current;
@@ -326,6 +341,8 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    setDownloadingScope(null);
    setDownloadFeedback(null);
    setMasterDownloadReceipt(null);
+   setMasterInspection(null);
+   setInspectingScope(null);
    setExternalMasterScope(null);
   }
   const clearVersionAddress=()=>{
@@ -349,10 +366,12 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    resetMasterDownload();
    setWorkspace({ged_compare_version});
   };
-  async function downloadMaster(documentId:string,openExternal=false,verifiedVersionId?:string) {
+  async function downloadMaster(documentId:string,openExternal=false,verifiedVersionId?:string,action:'download'|'inspect'='download') {
     const verifiedVersionContext=!versionAddressPresent||Boolean(verifiedVersionId&&requestedVersion.id===verifiedVersionId);
     if(!selectedScope||!verifiedVersionContext||String(selectedId)!==documentId||!masterExportReady||downloading)return;
     if(downloadRequest.current&&!downloadRequest.current.controller.signal.aborted)return;
+    const inspection=action==='inspect';
+    if(inspection&&openExternal)return;
     const report=(error:MasterDownloadError)=>setDownloadFeedback({scope:selectedScope,error});
     const popup=openExternal?window.open('about:blank','_blank'):null;
     if(openExternal&&!popup){report('popup');return;}
@@ -365,10 +384,15 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     downloadRequest.current=request;
     setDownloadingScope(selectedScope);
     setDownloadFeedback(null);
-    setMasterDownloadReceipt(null);
-    if(!openExternal)setExternalMasterScope(null);
+    if(inspection){
+     setMasterInspection(null);
+     setInspectingScope(selectedScope);
+    }else{
+     setMasterDownloadReceipt(null);
+     if(!openExternal)setExternalMasterScope(null);
+    }
     try {
-      const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/download-reference?documentId='+encodeURIComponent(documentId),{
+      const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/download-reference?documentId='+encodeURIComponent(documentId)+(inspection?'&metadata=1':''),{
         cache:'no-store',credentials:'same-origin',signal:controller.signal,
       });
       if(controller.signal.aborted)return;
@@ -380,6 +404,13 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
         if(response.status===401)queryClient.setQueryData(['document-read-authority',orgId],false);
         report(response.status===401?'auth':response.status===403?(storageDenied?'storageDenied':'denied'):response.status===404?'missing':'failed');
         return;
+      }
+      if(inspection){
+       const metadata=readDocumentMasterMetadata(await response.json(),documentId);
+       if(controller.signal.aborted)return;
+       if(!metadata)throw Error('DOCUMENT_MASTER_METADATA_UNAVAILABLE');
+       setMasterInspection({scope:selectedScope,authorityCheckedAt:exportAuthority.dataUpdatedAt,data:metadata});
+       return;
       }
       if(response.headers.get('content-type')==='application/octet-stream'){
         const disposition=response.headers.get('content-disposition')??'';
@@ -431,13 +462,25 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
       if(downloadRequest.current===request){
         downloadRequest.current=null;
         setDownloadingScope(null);
+        setInspectingScope(null);
       }
     }
   }
   function renderMasterDownloadActions(label:string,verifiedVersionId?:string) {
     if(!selected?.fileReferenced)return null;
     return <div className="space-y-2">
-      <P6Button variant="primary" disabled={!masterExportReady||downloading} disabledReason={detailCopy.disabled} onClick={()=>void downloadMaster(String(selected.id),false,verifiedVersionId)}><Download className="h-4 w-4" aria-hidden />{downloading?detailCopy.checkingDownload:label}</P6Button>
+      <P6Button variant="primary" disabled={!masterExportReady||downloading} disabledReason={detailCopy.disabled} onClick={()=>void downloadMaster(String(selected.id),false,verifiedVersionId)}><Download className="h-4 w-4" aria-hidden />{downloading&&!inspecting?detailCopy.checkingDownload:label}</P6Button>
+      <P6Button variant="secondary" loading={inspecting} disabled={!masterExportReady||downloading} disabledReason={detailCopy.disabled}
+        onClick={()=>void downloadMaster(String(selected.id),false,verifiedVersionId,'inspect')}>{metadataCopy.action}</P6Button>
+      {masterMetadata&&<P6CoverageNotice title={metadataCopy.found}>
+        {masterMetadata.kind==='reference'?metadataCopy.linked:<>
+          <p>{metadataCopy.source}</p>
+          <P6PropertyGrid columns={2} items={[
+            {label:metadataCopy.size,value:masterMetadata.sizeBytes===null?metadataCopy.unavailable:formatCount(masterMetadata.sizeBytes)+' '+masterCopy.bytes},
+            {label:metadataCopy.type,value:masterMetadata.contentType??metadataCopy.unavailable},
+          ]}/>
+        </>}
+      </P6CoverageNotice>}
       {selectedScope&&externalMasterScope===selectedScope&&masterExportReady&&<P6Button disabled={downloading} onClick={()=>void downloadMaster(String(selected.id),true,verifiedVersionId)}>{masterCopy.openExternal}</P6Button>}
       {downloadError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{masterCopy[downloadError]}</p>}
       {masterExportReady&&masterDownloadReceipt?.scope===selectedScope&&<p role="status" className="break-all text-sm text-slate-700 dark:text-slate-200">
