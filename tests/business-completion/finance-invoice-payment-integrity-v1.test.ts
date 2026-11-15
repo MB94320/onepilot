@@ -23,10 +23,13 @@ test('partial invoice data without collection remains repairable and zero is not
 });
 
 test('invoice dates are valid and the due date never precedes issuance',()=>{
- assert.equal(financeInvoicePaymentIntegrityError({...draft,invoiceDate:'2026-02-30'}),'invoice_date_invalid');
- assert.equal(financeInvoicePaymentIntegrityError({...draft,invoiceDueDate:'31/10/2026'}),'invoice_date_invalid');
- assert.equal(financeInvoicePaymentIntegrityError({...draft,invoiceDueDate:'2026-09-30'}),'invoice_due_before_invoice');
- assert.equal(financeInvoicePaymentIntegrityError({...draft,invoiceDate:'',invoiceDueDate:''}),null);
+ assert.equal(financeInvoicePaymentIntegrityError({...draft,invoiceDate:'2026-02-30'},'2026-11-15'),'invoice_date_invalid');
+ assert.equal(financeInvoicePaymentIntegrityError({...draft,invoiceDueDate:'31/10/2026'},'2026-11-15'),'invoice_date_invalid');
+ assert.equal(financeInvoicePaymentIntegrityError({...draft,invoiceDate:'2026-11-16'},'2026-11-15'),'invoice_date_future');
+ assert.equal(financeInvoicePaymentIntegrityError({...draft,invoiceDate:'2026-11-15',invoiceDueDate:'2027-01-15'},'2026-11-15'),null);
+ assert.equal(financeInvoicePaymentIntegrityError({...draft,invoiceDueDate:'2026-09-30'},'2026-11-15'),'invoice_due_before_invoice');
+ assert.equal(financeInvoicePaymentIntegrityError({...draft,invoiceDate:'',invoiceDueDate:''},'2026-11-15'),null);
+ assert.equal(financeInvoicePaymentIntegrityError(draft,'invalid'),'invoice_date_invalid');
 });
 
 test('the active save blocks payment integrity gaps before authority and client mutation with bilingual guidance',()=>{
@@ -44,4 +47,6 @@ test('the active save blocks payment integrity gaps before authority and client 
  assert.match(en.payment_invoice_reference,/invoice reference/);
  assert.match(fr.invoice_due_before_invoice,/ne peut pas précéder/);
  assert.match(en.invoice_due_before_invoice,/cannot be earlier/);
+ assert.match(fr.invoice_date_future,/ne peut pas être postérieure/);
+ assert.match(en.invoice_date_future,/cannot be later/);
 });
