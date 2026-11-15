@@ -455,7 +455,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
           <GoldenTable rows={visibleRows} columns={columns} label={accessCopy.title} minWidthClassName="min-w-[1380px]" selectedId={selected?.id} onSelect={setSelected}
             actions={row=>{
               const suspended=isSuspendedAccess(row.grant);
-              return <ActionMenu label={row.organization} archiveLabel={accessCopy.suspend} archived={suspended} onView={()=>setSelected(row)}
+              return <ActionMenu label={row.organization} archiveLabel="Suspendre" archived={suspended} onView={()=>setSelected(row)}
                 onEdit={canManageAccess?()=>setAccessOperation({grant:row.grant,operation:"MODIFY_ACCESS"}):undefined}
                 onArchive={canManageAccess&&!suspended?()=>setAccessOperation({grant:row.grant,operation:"SUSPEND_ACCESS"}):undefined}
                 onReactivate={canManageAccess&&suspended?()=>setAccessOperation({grant:row.grant,operation:"REACTIVATE_ACCESS"}):undefined}
