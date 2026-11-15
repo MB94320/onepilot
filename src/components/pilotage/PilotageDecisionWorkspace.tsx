@@ -13,7 +13,7 @@ import {executiveBudgetSourceHref, executiveCollectionsHref, executiveFinancialD
   type executiveDashboard, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {executiveObjectiveHref,executiveObjectiveMeasurementHref,executiveObjectiveSourceHref,type ExecutiveObjectiveReading} from '@/lib/pilotage/executiveSignals';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
-import {pilotageDecisionCoverage,pilotageDecisionState} from '@/lib/pilotage/decisionCoverage';
+import {pilotageDecisionCoverage,pilotageDecisionCoverageStates,pilotageDecisionState,pilotageProjectDecisionCoverage} from '@/lib/pilotage/decisionCoverage';
 import {getPilotageDecisionCopy} from './pilotageDecisionCopy';
 import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
 
@@ -78,12 +78,24 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   ];
   const financeMeasurement = (value: number | null, state: FinanceRow['marginState'], currency:string|null) =>
     value !== null ? money(value,currency) : state === 'empty' ? copy.noPeriod : state === 'partial' ? copy.partial : copy.noFinance;
-  const displayStatus = (row: FinanceRow) => shared.statuses[executiveProjectStatus(row.status)];
+  const projectStatus = (row: FinanceRow) => executiveProjectStatus(row.status);
+  const displayStatus = (row: FinanceRow) => shared.statuses[projectStatus(row)];
+  const displayCoverage = (row: FinanceRow) => copy.coverageStates[pilotageProjectDecisionCoverage(row)];
+  const coverageTone = {measured:'success', empty:'neutral', partial:'warning', unavailable:'warning'} as const;
   const columns: GoldenColumn<FinanceRow>[] = [
-    {key:'name', label:shared.project, value:projectName, render:row => <div>{projectLink(row)}
+    {key:'name', label:shared.project, value:projectName, filter:{kind:'text'}, render:row => <div>{projectLink(row)}
       {row.project_manager_name && <p className="text-xs text-slate-600 dark:text-slate-300">{row.project_manager_name}</p>}</div>},
-    {key:'status', label:shared.status, value:displayStatus, render:row => <P6SemanticBadge label={displayStatus(row)} semanticValue={row.status}/>},
-    {key:'currency', label:copy.currency, value:row => row.currency, displayValue:row => row.currency ?? copy.unknownCurrency},
+    {key:'status', label:shared.status, value:projectStatus, displayValue:displayStatus,
+      filter:{kind:'status',options:[...new Set(summary.projectFinance.map(projectStatus))].map(value=>({value,label:shared.statuses[value]}))},
+      render:row => <P6SemanticBadge label={displayStatus(row)} semanticValue={row.status}/>},
+    {key:'coverage', label:copy.coverage, value:pilotageProjectDecisionCoverage, displayValue:displayCoverage,
+      filter:{kind:'status',options:pilotageDecisionCoverageStates.map(value=>({value,label:copy.coverageStates[value]}))},
+      render:row => {
+        const state=pilotageProjectDecisionCoverage(row);
+        return <P6SemanticBadge label={copy.coverageStates[state]} semanticValue={state} tone={coverageTone[state]}/>;
+      }},
+    {key:'currency', label:copy.currency, value:row => row.currency ?? 'unknown', displayValue:row => row.currency ?? copy.unknownCurrency,
+      filter:{kind:'status',options:[...new Set(summary.projectFinance.map(row=>row.currency ?? 'unknown'))].map(value=>({value,label:value==='unknown'?copy.unknownCurrency:value}))}},
     {key:'periodCount', label:copy.periodCount, value:row => financeState === 'complete' ? row.periodCount : null,
       displayValue:row => financeState === 'complete' ? number(row.periodCount) : copy.noFinance},
     {key:'production', label:shared.production, value:row => row.production, displayValue:row => financeMeasurement(row.production, row.marginState,row.currency)},
@@ -138,7 +150,7 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
     </GoldenBlock>
     {summary.portfolio !== null && summary.portfolio > 0 && canReadFinance && <GoldenBlock title={copy.reconciliation} subtitle={copy.reconciliationDetail} semantic="finance">
       <P6ExportPolicyProvider value={exportPolicy}>
-        <P6DataTable label={copy.reconciliation} rows={summary.projectFinance} columns={columns}
+        <P6DataTable label={copy.reconciliation} rows={summary.projectFinance} columns={columns} contextKey="pilotage-reconciliation" selectablePageSize
           canCopy={exportPolicy.copy?.allowed === true} canExport={exportPolicy.allowed}
           emptyTitle={shared.noRows} minWidthClassName="min-w-[920px]"
           legend={summary.currencyGap || decisions.partial.some(row => row.currency === null) ? copy.currencyCaveat : undefined}

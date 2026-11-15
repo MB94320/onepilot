@@ -144,7 +144,7 @@ export function executiveDashboard(
     const projectCurrency = comparable.get(project.id) ?? null;
     const comparableCurrency = projectCurrency !== null;
     const totals = summarizeFinancePeriods(comparableCurrency ? rows : [], today);
-    const budgetForecast = comparableCurrency ? executiveBudgetForecast(rows) : {
+    const budgetForecast = comparableCurrency || rows.length === 0 ? executiveBudgetForecast(rows) : {
       state: 'partial' as const, budget: null, actualCost: null, etc: null, eac: null, variance: null, source: null,
     };
     const receivables = comparableCurrency ? rows.map(period => ({period, receivable: financeReceivable(period)})) : [];

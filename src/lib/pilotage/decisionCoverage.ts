@@ -6,18 +6,22 @@ type DecisionCoverageRow={
  promiseState?:ExecutiveFinanceCoverage;
 };
 
+export const pilotageDecisionCoverageStates=['measured','empty','partial','unavailable'] as const;
+type DecisionCoverageState=typeof pilotageDecisionCoverageStates[number];
+
+export function pilotageProjectDecisionCoverage(row:DecisionCoverageRow):DecisionCoverageState{
+ const states=[row.marginState,row.billingState,row.receivableState,row.reconciliationState,row.budgetState,row.promiseState];
+ if(states.some(state=>state==='unavailable'||state==='denied'))return 'unavailable';
+ if(states.some(state=>state==='partial'))return 'partial';
+ if(states.every(state=>state===undefined||state==='empty'))return 'empty';
+ return 'measured';
+}
+
 /** Classify every visible project once from the canonical Finance read states. */
 export function pilotageDecisionCoverage(rows:readonly DecisionCoverageRow[]){
- let measured=0,empty=0,partial=0,unavailable=0;
- for(const row of rows){
-  const states=[row.marginState,row.billingState,row.receivableState,row.reconciliationState,
-   ...(row.budgetState?[row.budgetState]:[]),...(row.promiseState?[row.promiseState]:[])];
-  if(states.some(state=>state==='unavailable'||state==='denied'))unavailable++;
-  else if(states.some(state=>state==='partial'))partial++;
-  else if(states.every(state=>state==='empty'))empty++;
-  else measured++;
- }
- return {total:rows.length,measured,empty,partial,unavailable};
+ const counts:Record<DecisionCoverageState,number>={measured:0,empty:0,partial:0,unavailable:0};
+ for(const row of rows)counts[pilotageProjectDecisionCoverage(row)]++;
+ return {total:rows.length,...counts};
 }
 
 export type PilotageDecisionState='complete'|'empty'|'partial'|'unavailable';
