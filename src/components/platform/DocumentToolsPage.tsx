@@ -214,7 +214,6 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const comparisonVersion=readDocumentCatalogueVersion(searchParams,'ged_compare_version');
   const invalidVersion='invalid' in requestedVersion&&requestedVersion.invalid;
   const versionAddressPresent=documentVersionAddressPresent(searchParams);
-  const clearVersionAddress=()=>setWorkspace(documentVersionScopeDefaults);
   const tab:Tab=workspace.ged_view==='review'&&supportsReview?'review':workspace.ged_view==='analyses'||workspace.ged_view==='alerts'?workspace.ged_view:'pilotage';
   const isReview=tab==='review';
   const backToList=isReview?reviewCopy.back:detailCopy.backToResults;
@@ -315,6 +314,10 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    setMasterDownloadReceipt(null);
    setExternalMasterScope(null);
   }
+  const clearVersionAddress=()=>{
+   resetMasterDownload();
+   setWorkspace(documentVersionScopeDefaults);
+  };
   const reviewSelectionRequested=isReview&&requestedDocumentValues.length>0;
   const selectionState=agents||isReview?'none':catalogueReady&&requestedDocumentValues.length>1?'unavailable'
     :documentCatalogueSelectionState(requestedDocumentId,selectionRows,catalogueSelectionReady);
@@ -342,6 +345,8 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     if(popup)popup.opener=null;
     let externalOpened=false;
     const controller=new AbortController();
+    const closeCancelledPopup=()=>popup?.close();
+    if(popup)controller.signal.addEventListener('abort',closeCancelledPopup,{once:true});
     const request={scope:selectedScope,controller};
     downloadRequest.current=request;
     setDownloadingScope(selectedScope);
@@ -407,7 +412,8 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     }catch{
       if(!controller.signal.aborted)report('failed');
     }finally{
-      if(popup&&!externalOpened)popup.close();
+      controller.signal.removeEventListener('abort',closeCancelledPopup);
+      if(popup&&!externalOpened&&!popup.closed)popup.close();
       if(downloadRequest.current===request){
         downloadRequest.current=null;
         setDownloadingScope(null);

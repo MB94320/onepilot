@@ -23,7 +23,7 @@ test('a forged or inaccessible version never opens data outside the guarded resp
  assert.match(history,/selectedVersion&&verifiedSelectionNotice/);
  assert.match(history,/selectedUnavailable&&<P6CoverageNotice[^>]+action=\{clearSelection\}/);
  assert.match(history,/const errorLabel=.*copy\[error\]/);
- assert.match(page,/const clearVersionAddress=\(\)=>setWorkspace\(documentVersionScopeDefaults\)/);
+ assert.match(page,/const clearVersionAddress=\(\)=>\{\s*resetMasterDownload\(\);\s*setWorkspace\(documentVersionScopeDefaults\)/);
  assert.match(page,/onClearVersion=\{clearVersionAddress\}/);
  assert.match(page,/verifiedSelectionNotice=\{<P6CoverageNotice[^>]+action=\{<P6Button onClick=\{clearVersionAddress\}>\{versionRecoveryCopy.history\}/);
  assert.match(history,/The requested version is not accessible in this document history\./);

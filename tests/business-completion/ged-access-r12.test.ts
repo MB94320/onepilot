@@ -131,6 +131,7 @@ function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true,
  const objectUrls:Blob[]=[];
  const revoked:string[]=[];
  const permissions:unknown[]=[];
+ const workspaceChanges:{patch:typeof documentVersionScopeDefaults;aborted:boolean|undefined}[]=[];
  const popup={closed:false,opener:{} as unknown,close(){this.closed=true;},document:{
   createElement(){return {href:'',rel:'',referrerPolicy:'',click(){navigations.push({href:this.href,rel:this.rel,referrerPolicy:this.referrerPolicy});}};},
   body:{append(){}},
@@ -154,8 +155,14 @@ function downloadHarness(responses:(Response|Promise<Response>)[], allowed=true,
  const abortSource=source.slice(source.indexOf('  const abortMasterDownload='),source.indexOf('  useLayoutEffect(()=>()=>{abortMasterDownload'));
  const abortCode=ts.transpileModule(abortSource,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const abortMasterDownload=new Function('useCallback','downloadRequest',`${abortCode}\n return abortMasterDownload;`)((value:unknown)=>value,ports.downloadRequest) as (scope:string|null)=>void;
+ const clearSource=source.slice(source.indexOf('  function resetMasterDownload(){'),source.indexOf('  const reviewSelectionRequested='));
+ const clearCode=ts.transpileModule(clearSource,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const clearPorts={...ports,documentVersionScopeDefaults,setWorkspace:(patch:typeof documentVersionScopeDefaults)=>{
+  workspaceChanges.push({patch,aborted:requests.at(-1)?.init.signal?.aborted});
+ }};
+ const clearVersionAddress=new Function(...Object.keys(clearPorts),`${clearCode}\nreturn clearVersionAddress;`)(...Object.values(clearPorts)) as ()=>void;
  return {run,scope,scopes,requests,navigations,feedback,permissions,popup,receipts,savedFiles,objectUrls,revoked,opened:()=>opened,
-  changeScope:()=>abortMasterDownload(scope),abortMasterDownload,
+  changeScope:()=>abortMasterDownload(scope),abortMasterDownload,clearVersionAddress,workspaceChanges,
  };
 }
 
@@ -207,6 +214,43 @@ test('a pending master response is ignored after leaving the document or tenant'
  assert.equal(download.requests.at(-1)?.init.signal?.aborted,true);
  assert.deepEqual(download.navigations,[]);
  assert.equal(download.popup.closed,true);
+});
+
+test('leaving a confirmed version closes a pending external tab before changing the URL',async()=>{
+ const latest=Promise.withResolvers<Response>();
+ const download=downloadHarness([Response.json({href:'https://files.example/old.pdf'}),latest.promise],true,true,'version-a');
+ await download.run('record-a',false,'version-a');
+ const opening=download.run('record-a',true,'version-a');
+ assert.equal(download.popup.closed,false);
+ download.clearVersionAddress();
+ assert.deepEqual(download.workspaceChanges,[{patch:documentVersionScopeDefaults,aborted:true}]);
+ assert.equal(download.popup.closed,true);
+ latest.resolve(Response.json({href:'https://files.example/new.pdf'}));
+ await opening;
+ assert.deepEqual(download.navigations,[]);
+ assert.equal(download.scopes.at(-1),null);
+});
+
+test('returning to the master record ignores pending version-scoped bytes and can start a new checked transfer',async()=>{
+ const headers={'content-type':'application/octet-stream','content-disposition':'attachment; filename="qa-master.pdf"'};
+ let release!:ReadableStreamDefaultController<Uint8Array>;
+ const delayed=new Response(new ReadableStream<Uint8Array>({start(controller){release=controller;}}),{headers});
+ const transfer=downloadHarness([delayed],true,true,'version-a');
+ const pending=transfer.run('record-a',false,'version-a');
+ await Promise.resolve();
+ transfer.clearVersionAddress();
+ assert.deepEqual(transfer.workspaceChanges,[{patch:documentVersionScopeDefaults,aborted:true}]);
+ const next=downloadHarness([new Response(Uint8Array.of(2),{headers})]);
+ await next.run('record-a');
+ release.enqueue(Uint8Array.of(1));
+ release.close();
+ await pending;
+ assert.deepEqual(transfer.savedFiles,[]);
+ assert.deepEqual(transfer.receipts,[null,null]);
+ assert.equal(next.requests.length,1);
+ assert.equal(next.requests[0].init.cache,'no-store');
+ assert.deepEqual(next.savedFiles,[{name:'qa-master.pdf',href:'blob:master'}]);
+ assert.deepEqual(next.receipts.at(-1),{scope:next.scope,filename:'qa-master.pdf',size:1});
 });
 
 test('a verified version downloads the private PDF bytes, records size and keeps its original filename',async()=>{
