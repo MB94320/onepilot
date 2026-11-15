@@ -17,7 +17,8 @@ test('valuation rows keep the exact project currency instead of being labelled a
  for(const measure of ['production_amount','totalCost','marginAmount','etc','eac']){
   assert.match(page,new RegExp(`isValuation\\?collectionMoney\\(row\\.period\\?\\.${measure},row\\.currency\\):euro\\(row\\.period\\?\\.${measure}\\)`));
  }
- assert.match(page,/isValuation&&row\.kind==='period'\?collectionMoney\(row\.period\.production_amount,row\.currency\)/);
+ assert.match(page,/const amountKey=collectionMode\?'outstanding':expensesOnly\?'amount':isCash\?'net':isBilling\?'invoiced':'production';/);
+ assert.match(page,/function renderRegisterCard[\s\S]*?const amountColumn=columns\.find\(column=>column\.key===amountKey\);[\s\S]*?\{amountColumn\?\.value\(row\)\}/);
  assert.match(page,/currency:financeCollectionCurrencyCode\(project\?\.currency\)/);
 });
 
@@ -75,7 +76,7 @@ test('valuation exports retain the existing fresh Finance READ EXPORT authority 
  assert.match(page,/authorize:\(\)=>authorizeArtifact\("export"\)/);
  assert.match(page,/copy:\{allowed:activeFinanceScope&&exportAuthority\.data\?\.canRead===true,authorize:\(\)=>authorizeArtifact\("read"\)\}/);
  assert.match(page,/requestFinanceArtifactAuthority\(orgId,mode,action\)/);
- assert.match(page,/<DataExportMenu data=\{visible\} columns=\{exportColumns\}/);
+ assert.match(page,/<P6DataTable<RegisterRow>[\s\S]*?rows=\{visible\}[\s\S]*?columns:exportColumns/);
  assert.match(page,/financeChartCoverage\.hasValues&&!currencyBlocksAggregation[\s\S]*?exportConfig=\{\{type:"bar"/);
  assert.match(page,/financeTrendCoverage\.hasValues&&!currencyBlocksAggregation[\s\S]*?exportConfig=\{\{type:"line"/);
 });

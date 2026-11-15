@@ -17,9 +17,10 @@ test('the same financial fact keeps its severity in both languages',()=> {
 
 test('Finance applies exact status semantics to both register modes and preserves the localized label',()=>{
   const page=readFileSync(new URL('../../src/components/finance/FinanceOperationsPage.tsx',import.meta.url),'utf8');
-  const bindings=page.match(/<P6SemanticBadge tone=\{financeRegisterBadgeTone\(row\.displayStatusKey\)\} semanticValue=\{row\.displayStatusKey\} label=\{row\.displayStatus\} \/>/g);
-  assert.equal(bindings?.length,2);
+  assert.match(page, /<P6SemanticBadge tone=\{financeRegisterBadgeTone\(row\.displayStatusKey\)\}\s+semanticValue=\{row\.displayStatusKey\} label=\{row\.displayStatus\}/);
+  assert.match(page, /render:column\.key==='status'\?registerStatus:undefined/);
+  assert.match(page, /function renderRegisterCard[\s\S]*?\{registerStatus\(row\)\}/);
   assert.match(page,/displayStatus: status, displayStatusKey:statusKey/);
-  assert.match(page,/displayStatus: expenseLabels\[row.status\] \|\| row.status, displayStatusKey:row.status/);
+  assert.match(page,/displayStatus: keyedLabel\(expenseCopy\.editor\.statuses,row\.status\)\?\?row\.status, displayStatusKey:row\.status/);
   assert.doesNotMatch(page,/tone\(row\.displayStatus\)/);
 });

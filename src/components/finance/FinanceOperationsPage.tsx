@@ -13,21 +13,22 @@ import { AlertTriangle, Bell, CircleDollarSign, Plus, ReceiptText, Trash2, Trend
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import {
-  HrActionMenu, HrChartCard, HrColumnFilterMenu, HrMetricCard, HrSectionCard,
-  hrInputClassName, hrSelectClassName, hrTableClassName, hrTableHeaderClassName,
+  HrActionMenu, HrChartCard, HrMetricCard, HrSectionCard,
+  hrInputClassName, hrSelectClassName,
 } from "@/components/hr/HrReferenceUi";
-import {GoldenTable} from '@/components/golden/GoldenTable';
-import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
-import DataExportMenu, { type ExportColumn } from "@/components/ui/DataExportMenu";
+import {GoldenTable,type GoldenColumn} from '@/components/golden/GoldenTable';
+import {P6DataTable} from '@/components/p6/P6DataTable';
+import {P6ColumnFilter} from '@/components/p6/P6ColumnFilter';
+import type {ExportColumn} from '@/components/ui/DataExportMenu';
 import {P6Button,P6CoverageNotice,P6Drawer,P6EmptyState,P6FilterBar,P6PageHeader,P6PageShell} from "@/components/p6/P6Primitives";
-import {P6ViewSwitcher} from '@/components/p6/P6ViewSwitcher';
 import {P6WorkflowSelector} from "@/components/p6/P6LocalSectionSelect";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import PageHelp, {type PageHelpContent} from "@/components/ui/PageHelp";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
-import {goldenSecondaryButtonClassName} from "@/components/golden/GoldenPage";
+import {goldenPanelClassName,goldenSecondaryButtonClassName} from "@/components/golden/GoldenPage";
+import {getP6SurfaceCopy} from "@/lib/p6-ui/surfaceCopy";
 import { createClient } from "@/lib/supabase/client";
 import type { Tables } from "@/lib/supabase/database.types";
 import {P6MonthInput} from '@/components/p6/P6MonthInput';
@@ -278,7 +279,6 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const [saveError, setSaveError] = useState("");
   const [pendingFinanceConfirmation,setPendingFinanceConfirmation]=useState<PendingFinanceConfirmation|null>(null);
   const pendingFinanceDiscard=useP6CanonicalDirtyGuard(Boolean(financeForm&&pendingFinanceConfirmation),saving);
-  const tableRef = useRef<HTMLElement | null>(null);
   const data = query.data;
   const organizationId = String(data?.organization.id??"");
   const writePermission = useQuery({
@@ -443,7 +443,33 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   ] : [
     { key: "project", label: isValuation?valuationCopy.columns.project:"Projet", value: row => row.displayCode }, { key: "period", label: isValuation?valuationCopy.columns.period:"Période", value: row => isValuation?collectionMonth(row.period?.period_start):month(row.period?.period_start) }, { key: "production", label: isValuation?valuationCopy.columns.production:"Production", value: row => isValuation?collectionMoney(row.period?.production_amount,row.currency):euro(row.period?.production_amount) }, { key: "costs", label: isValuation?valuationCopy.columns.costs:"Coût total", value: row => isValuation?collectionMoney(row.period?.totalCost,row.currency):euro(row.period?.totalCost) }, { key: "margin", label: isValuation?valuationCopy.columns.margin:"Marge", value: row => isValuation?collectionMoney(row.period?.marginAmount,row.currency):euro(row.period?.marginAmount) }, { key: "rate", label: isValuation?valuationCopy.columns.marginRate:"Marge %", value: row => isValuation?valuationPercent(row.period?.marginRate):pct(row.period?.marginRate) }, { key: "etc", label: isValuation?valuationCopy.columns.etc:"ETC · reste à dépenser", value: row => isValuation?collectionMoney(row.period?.etc,row.currency):euro(row.period?.etc) }, { key: "eac", label: isValuation?valuationCopy.columns.eac:"EAC · coût à terminaison", value: row => isValuation?collectionMoney(row.period?.eac,row.currency):euro(row.period?.eac) }, { key: "status", label: isValuation?valuationCopy.columns.status:"Statut", value: row => row.displayStatus },
   ];
-  const registerRows = filtered.filter(row => columns.every((column) => !columnFilters[column.key]?.length || columnFilters[column.key].includes(txt(column.value(row)))));
+  const registerDatesAndCounts: Partial<Record<string,GoldenColumn<RegisterRow>['value']>> = {
+    period:row=>row.displayDate, due:row=>row.period?.receivableDueDate, reminder:row=>row.period?.next_reminder_date,
+    expectedCollection:row=>row.period?.forecast_collection_date, lines:row=>row.expense?.itemCount,
+    rate:row=>row.period?.marginRate,
+  };
+  const registerAmounts: Partial<Record<string,GoldenColumn<RegisterRow>['value']>> = {
+    amount:row=>row.expense?financeExpenseDeclaredAmounts(row.expense.reconciliation).total:null,
+    outstanding:row=>row.period?.outstanding, forecast:row=>p6MeasuredNumber(row.period?.forecast_invoice_amount),
+    invoiced:row=>p6MeasuredNumber(row.period?.invoiced_amount), collected:row=>p6MeasuredNumber(row.period?.collected_amount),
+    variance:row=>delta(row.period?.invoiced_amount,row.period?.forecast_invoice_amount),
+    outflow:row=>row.period?.cashOutflow, net:row=>row.period?.netCash, production:row=>p6MeasuredNumber(row.period?.production_amount),
+    costs:row=>row.period?.totalCost, margin:row=>row.period?.marginAmount, etc:row=>row.period?.etc, eac:row=>row.period?.eac,
+  };
+  function registerFilterValue(column:typeof columns[number],row:RegisterRow) {
+    if (column.key === 'status') return row.displayStatusKey;
+    if (column.key === 'dueState') return row.period?.receivableDueState??'';
+    if (column.key === 'control') return row.expense?.reconciliation.state??'';
+    const measuredAmount=registerAmounts[column.key];
+    if (measuredAmount) {
+      const currency=row.kind==='expense'?'EUR':row.currency;
+      return JSON.stringify([currency,measuredAmount(row)??null]);
+    }
+    const canonicalValue=registerDatesAndCounts[column.key]??column.value;
+    return txt(canonicalValue(row));
+  }
+  const registerRows = filtered.filter(row => columns.every(column => !columnFilters[column.key]?.length
+    || columnFilters[column.key].includes(registerFilterValue(column,row))));
   const valuationAlert=isValuation&&tab==='pilotage'?readFinanceValuationAlert(workspace.finance_alert):null;
   const valuationPeriods=isValuation?registerRows.flatMap(row=>row.kind==='period'?[row]:[]):[];
   const scopedRows=valuationAlert?valuationPeriods.filter(row=>financeValuationAlertStatus(row.period,valuationAlert)===true):registerRows;
@@ -934,6 +960,50 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     archive:`Archiver ${basePage.singular}`,restore:`Réactiver ${basePage.singular}`,
   };
 
+  const registerTitle = isCash ? cashCopy.detail : collectionMode ? collectionsCopy.register.title
+    : isValuation ? valuationCopy.register.title : expensesOnly ? expenseCopy.register.title
+    : language === 'EN' ? page.title + ' — register' : page.title + ' — détail opérationnel';
+  const registerDescription = localizedRegister ? collectionsCopy.register.description : isValuation ? valuationCopy.register.description
+    : expensesOnly ? expenseCopy.register.description : language === 'EN'
+      ? 'The table, cards and export use the same selected scope.' : 'Les cartes, le tableau et l’export utilisent le même périmètre.';
+  const registerEmpty = localizedRegister ? collectionsCopy.register.empty : isValuation ? valuationCopy.register.empty : expensesOnly
+    ? expenseCopy.register.empty : language === 'EN' ? 'No data in this scope.' : 'Aucune donnée dans ce périmètre.';
+  const registerActions = (row:RegisterRow) => <HrActionMenu labels={registerActionLabels}
+    onView={()=>setSelected(row)} onEdit={canWrite?()=>editRegisterRow(row):undefined}/>;
+  const registerStatus = (row:RegisterRow) => <P6SemanticBadge tone={financeRegisterBadgeTone(row.displayStatusKey)}
+    semanticValue={row.displayStatusKey} label={row.displayStatus}/>;
+  function registerColumns():GoldenColumn<RegisterRow>[] {
+    return columns.map(column=>{
+      const distinct=new Map(scopedSourceRows.map(row=>[registerFilterValue(column,row),txt(column.value(row))]));
+      const options=[...distinct].map(([value,label])=>({value,label})).sort((a,b)=>a.label.localeCompare(b.label,collectionsLocale));
+      return {
+        ...column, value:registerDatesAndCounts[column.key]??registerAmounts[column.key]??column.value, displayValue:column.value,
+        sortable:!registerAmounts[column.key]||expensesOnly||Boolean(consolidatedCurrency),
+        badge:false,
+        render:column.key==='status'?registerStatus:undefined,
+        headerAddon:<P6ColumnFilter label={column.label} filter={{kind:'status',options}}
+          value={{values:columnFilters[column.key]??[]}}
+          onChange={({values})=>setColumnFilters(current=>({...current,[column.key]:values??[]}))}/>,
+      };
+    });
+  }
+  function renderRegisterCard(row:RegisterRow) {
+    const amountKey=collectionMode?'outstanding':expensesOnly?'amount':isCash?'net':isBilling?'invoiced':'production';
+    const amountColumn=columns.find(column=>column.key===amountKey);
+    return <article className={goldenPanelClassName+' p-4'}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0"><div className="text-[10px] font-semibold uppercase text-indigo-700 dark:text-indigo-300">{row.displayCode}</div>
+          <button type="button" onClick={()=>setSelected(row)} className="mt-1 break-words text-left text-sm font-semibold hover:text-indigo-700 focus-visible:outline-indigo-600 dark:hover:text-indigo-300">{row.displayName}</button></div>
+        {registerActions(row)}
+      </div>
+      <dl className="mt-4 grid grid-cols-2 gap-3 text-xs text-slate-600 dark:text-slate-300">
+        <div><dt>{language==='EN'?'Period':'Période'}</dt><dd className="mt-1 font-semibold">{collectionMonth(row.displayDate)}</dd></div>
+        <div><dt>{amountColumn?.label}</dt><dd className="mt-1 font-semibold">{amountColumn?.value(row)}</dd></div>
+      </dl>
+      <div className="mt-4">{registerStatus(row)}</div>
+    </article>;
+  }
+
   return <P6ExportPolicyProvider value={{
     allowed:activeFinanceScope&&exportAuthority.data?.canRead===true&&exportAuthority.data?.canExport===true,
     authorize:()=>authorizeArtifact("export"),
@@ -1113,9 +1183,19 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_view:'alerts',finance_alert:'',finance_record:''})}>{valuationCopy.signal.back}</P6Button>}>
       {valuationCopy.signal.items[valuationAlert].cause}
     </P6CoverageNotice>}
-    {tab === "pilotage" && <HrSectionCard icon={mode === "expenses" ? ReceiptText : WalletCards} title={isCash?cashCopy.detail:collectionMode?collectionsCopy.register.title:isValuation?valuationCopy.register.title:expensesOnly?expenseCopy.register.title:`${page.title} — détail opérationnel`} description={localizedRegister?collectionsCopy.register.description:isValuation?valuationCopy.register.description:expensesOnly?expenseCopy.register.description:"Cartes et tableau partagent le même périmètre ; tous les outils sont sur la ligne du titre."} right={<div className="flex flex-wrap items-center justify-end gap-2"><P6ViewSwitcher<"cards"|"table"> label={localizedRegister?collectionsCopy.register.viewLabel:isValuation?valuationCopy.register.viewLabel:expensesOnly?expenseCopy.register.title:"Vue du registre Finance"} value={view} onChange={finance_layout=>setWorkspace({finance_layout})} items={[{key:"cards",label:localizedRegister?collectionsCopy.register.cards:isValuation?valuationCopy.register.cards:"Cartes"},{key:"table",label:localizedRegister?collectionsCopy.register.table:isValuation?valuationCopy.register.table:"Tableau"}]}/><DataExportMenu data={visible} columns={exportColumns} fileName={`onepilot-finance-${mode}`} sheetName={page.title} disabled={!visible.length} />{view === "table" && <ProjectVisualActions targetRef={tableRef} fileName={`finance-${mode}`} label={page.title} />}</div>}>
-      {!visible.length ? <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-sm text-slate-500">{localizedRegister?collectionsCopy.register.empty:isValuation?valuationCopy.register.empty:expensesOnly?expenseCopy.register.empty:'Aucune donnée dans ce périmètre.'}</div> : view === "cards" ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visible.map(row => <article key={row.id} onClick={() => setSelected(row)} className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"><div className="flex items-start justify-between gap-3"><div><div className="text-[10px] font-black uppercase tracking-wide text-indigo-600">{row.displayCode}</div><h3 className="mt-1 text-sm font-bold text-slate-950">{row.displayName}</h3></div><HrActionMenu labels={registerActionLabels} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></div><div className="mt-4 grid grid-cols-2 gap-3 text-xs text-slate-500"><div>{localizedRegister?collectionsCopy.register.period:isValuation?valuationCopy.register.period:expensesOnly?expenseCopy.register.period:'Période'}<br /><strong className="font-semibold text-slate-900">{projectCurrencyMeasures||expensesOnly?collectionMonth(row.displayDate):month(row.displayDate)}</strong></div><div>{collectionMode?collectionsCopy.register.amount:expensesOnly?expenseCopy.register.amount:isCash?cashCopy.net:isBilling?collectionsCopy.analysis.invoiced:isValuation?valuationCopy.register.production:"Production"}<br /><strong className="font-semibold text-emerald-700">{row.kind==="period"&&isCash?collectionMoney(row.period.netCash,row.currency):collectionMode&&row.kind==='period'?collectionMoney(row.period.outstanding,row.currency):isBilling&&row.kind==='period'?collectionMoney(row.period.invoiced_amount,row.currency):isValuation&&row.kind==='period'?collectionMoney(row.period.production_amount,row.currency):(row.kind==="expense"?expenseMoney(financeExpenseDeclaredAmounts(row.expense.reconciliation).total):euro(isCash?row.period.netCash:isBilling?row.period.invoiced_amount:row.period.production_amount))}</strong></div></div><div className="mt-4"><P6SemanticBadge tone={financeRegisterBadgeTone(row.displayStatusKey)} semanticValue={row.displayStatusKey} label={row.displayStatus} /></div></article>)}</div> : <section ref={tableRef} className="overflow-hidden rounded-2xl border border-slate-200 bg-white"><div className="max-h-[540px] overflow-auto"><table className={hrTableClassName}><thead className={hrTableHeaderClassName}><tr>{columns.map((column, index) => <th key={column.key} className={`${index === 0 ? "sticky left-0 z-30 bg-sky-50" : ""} min-w-36 px-4 py-3 text-left`}><span className="flex items-center justify-between gap-2">{column.label}<HrColumnFilterMenu label={column.label} values={[...new Set(scopedSourceRows.map(row => txt(column.value(row))))].sort((a, b) => a.localeCompare(b, collectionsLocale))} selected={columnFilters[column.key] || []} onChange={(values) => setColumnFilters((current) => ({ ...current, [column.key]: values }))} /></span></th>)}<th className="sticky right-0 z-30 min-w-32 bg-sky-50 px-4 py-3 text-left">{localizedRegister?collectionsCopy.register.actions:isValuation?valuationCopy.register.actions:expensesOnly?expenseCopy.register.actions:'Actions'}</th></tr></thead><tbody>{visible.map(row => <tr key={row.id} onDoubleClick={() => setSelected(row)} className="border-t border-slate-100 hover:bg-sky-50/35">{columns.map((column, index) => <td key={column.key} className={`${index === 0 ? "sticky left-0 z-10 bg-white font-bold text-indigo-700" : "font-normal text-slate-700"} whitespace-nowrap px-4 py-3 text-xs`}>{column.key === "status" ? <P6SemanticBadge tone={financeRegisterBadgeTone(row.displayStatusKey)} semanticValue={row.displayStatusKey} label={row.displayStatus} /> : txt(column.value(row))}</td>)}<td className="sticky right-0 z-10 bg-white px-4 py-3"><HrActionMenu labels={registerActionLabels} onView={() => setSelected(row)} onEdit={!canWrite ? undefined : () => editRegisterRow(row)} /></td></tr>)}</tbody></table></div></section>}
-    </HrSectionCard>}
+    {tab === "pilotage" && <P6DataTable<RegisterRow>
+      label={registerTitle} legend={registerDescription} rows={visible} columns={registerColumns()}
+      actions={registerActions} onSelect={setSelected} selectedId={selected?.id} stickyActions
+      contextKey={'finance-'+mode} selectablePageSize pageSize={10}
+      searchControl={{value:search,onChange:setSearch,rowsAlreadyFiltered:true}}
+      viewControl={{value:view,onChange:finance_layout=>setWorkspace({finance_layout})}}
+      renderCard={renderRegisterCard} emptyTitle={registerEmpty}
+      canCopy={activeFinanceScope&&exportAuthority.data?.canRead===true}
+      canExport={activeFinanceScope&&exportAuthority.data?.canRead===true&&exportAuthority.data?.canExport===true}
+      exportConfig={{fileName:'onepilot-finance-'+mode,sheetName:page.title,columns:exportColumns}}
+      toolbarActions={Object.values(columnFilters).some(values=>values.length)&&<P6Button variant="secondary" onClick={()=>setColumnFilters({})}>
+        {getP6SurfaceCopy(language==='EN'?'EN':'FR').clearColumns}
+      </P6Button>}/>}
 
     {tab === "analyses" && expenseSummary && <ExpenseCharts rows={expenseSummary.months} locale={collectionsLocale} copy={expenseCopy} />}
     {tab === "analyses" && !expenseSummary && <div className="space-y-3">

@@ -123,7 +123,7 @@ test('finance table and chart artifacts require tenant-bound fresh server permis
  assert.match(page,/requestFinanceArtifactAuthority\(orgId,mode,action\)/);
  assert.match(wrapper,/authorize:\(\)=>authorizeArtifact\("export"\)/);
  assert.match(wrapper,/copy:\{allowed:[^\n]+authorize:\(\)=>authorizeArtifact\("read"\)/);
- assert.match(wrapper,/<DataExportMenu data=\{visible\}/);
+ assert.match(wrapper,/<P6DataTable<RegisterRow>[\s\S]*?rows=\{visible\}/);
  assert.match(wrapper,/<HrChartCard title=\{chartTitle\}/);
 });
 

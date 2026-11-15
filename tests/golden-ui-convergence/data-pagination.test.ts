@@ -1,3 +1,4 @@
+import React from 'react';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -207,4 +208,32 @@ test('the Admin table changes density and row count, restores both from its URL,
   assert.equal((invalid.match(/<li>/g)??[]).length,10);
   assert.match(invalid,/data-density="comfortable"/);
   assert.match(readFileSync('src/components/admin/AdminWorkspace.tsx','utf8'),/selectablePageSize=\{!model\.limited&&model\.page===0\}/);
+});
+
+test('the Finance register keeps its controlled view and exports the full filtered scope',()=>{
+  const rows=Array.from({length:18},(_,index)=>({id:String(index),name:'Finance record '+(index+1)}));
+  const views:string[]=[];
+  const actions:TableActions={workspaceUpdates:[]};
+  const props={rows,contextKey:'finance-expenses',selectablePageSize:true,
+    renderCard:(row:{name:string})=>React.createElement('article',null,row.name)};
+  const viewControl={value:'cards',onChange:(next:string)=>views.push(next)};
+  const workspace={'table.finance-expenses.view':'table','table.finance-expenses.page':'1','table.finance-expenses.pageSize':'5'};
+  const cards=renderTable({...props,viewControl},actions,'EN',workspace);
+  assert.match(cards,/<article>Finance record 6<\/article>/);
+  assert.doesNotMatch(cards,/<article>Finance record 11<\/article>/);
+  assert.equal((cards.match(/<article>/g)??[]).length,5);
+  assert.equal(actions.exportRows?.length,18);
+  assert.ok(actions.switchView);
+  actions.switchView('table');
+  assert.deepEqual(views,['table']);
+  assert.deepEqual(actions.workspaceUpdates,[]);
+  const table=renderTable({...props,viewControl:{...viewControl,value:'table'}},actions,'FR',workspace);
+  assert.match(table,/<li>Finance record 6<\/li>/);
+  assert.equal(actions.exportRows?.length,18);
+  const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
+  assert.match(page,/viewControl=\{\{value:view,onChange:finance_layout=>setWorkspace\(\{finance_layout\}\)\}\}/);
+  assert.match(page,/headerAddon:<P6ColumnFilter/);
+  assert.match(page,/columnFilters\[column\.key\]\.includes\(registerFilterValue\(column,row\)\)/);
+  assert.match(page,/if \(column\.key === 'status'\) return row\.displayStatusKey/);
+  assert.match(page,/JSON\.stringify\(\[currency,measuredAmount\(row\)\?\?null\]\)/);
 });

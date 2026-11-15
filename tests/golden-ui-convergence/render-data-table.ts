@@ -19,7 +19,7 @@ import { readWorkspaceColumnFilters } from '../../src/lib/p6-ui/workspaceQuery.t
 type Row = { id: string; name: string };
 type DatasetChangeHandler=(event:{target:{value:string}})=>void;
 
-export type TableActions = { canCopy?: boolean; copyText?:string; exportDisabled?: boolean; exportRows?:unknown[][]; returnToPage?: () => void; navigatePage?: (page: number) => void; workspaceUpdates?: Record<string,string>[]; controls?:Map<string,DatasetChangeHandler> };
+export type TableActions = { canCopy?: boolean; copyText?:string; exportDisabled?: boolean; exportRows?:unknown[][]; returnToPage?: () => void; navigatePage?: (page: number) => void; switchView?: (view: "table"|"cards") => void; workspaceUpdates?: Record<string,string>[]; controls?:Map<string,DatasetChangeHandler> };
 
 export function renderTable(props: Record<string, unknown>, actions: TableActions = {}, language = 'FR', workspace:Record<string,string>={}) {
   const read = (file: string) => readFileSync(file, 'utf8');
@@ -60,6 +60,7 @@ export function renderTable(props: Record<string, unknown>, actions: TableAction
         });
         return React.createElement(React.Fragment, null, React.createElement('header', null, summary), React.createElement('nav', null, controls,toolbarActions));
       },
+      P6ViewToggle: ({onChange}:{onChange:(view:'table'|'cards')=>void})=>{actions.switchView=onChange;return null;},
       P6Pagination: ({ count, pages, onPage }: { count: number; pages: number; onPage: (page:number)=>void }) => {
         actions.navigatePage=onPage;
         return React.createElement('footer', { 'data-total': count, 'data-pages': pages });

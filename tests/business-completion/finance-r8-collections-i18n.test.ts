@@ -21,7 +21,7 @@ test("collections dictionary covers the active Golden register in FR and EN", ()
 
 test("collections binds locale to header, actions, filters, KPI, register and drawer columns", () => {
   assert.match(page, /useP6SelectorLanguage\(\)/);
-  assert.match(page, /collectionMode\?collectionsCopy\.page:isBilling\?billingCopy\.page:isValuation\?valuationCopy\.page:basePage/);
+  assert.match(page, /collectionMode\?collectionsCopy\.page:isBilling\?billingCopy\.page:isValuation\?valuationCopy\.page:(?:expensesOnly\?expenseCopy\.page:)?basePage/);
   assert.match(page, /collectionsCopy\.actions\.returnProject/);
   assert.match(page, /collectionsCopy\.filters\.allProjects/);
   assert.match(page, /collectionsCopy\.workspace\.label/);
@@ -39,7 +39,7 @@ test("billing and collections export the same localized due date status rendered
  assert.equal(en.dueState.due_today,"Due today");
  assert.equal([...page.matchAll(/key: "dueState", label: collectionsCopy\.dueState\.column/g)].length,2);
  assert.match(page,/const exportColumns: ExportColumn<RegisterRow>\[\] = columns\.map\(\(column\) => \(\{ key: column\.key, label: column\.label, value: column\.value \}\)\)/);
- assert.match(page,/<DataExportMenu data=\{visible\} columns=\{exportColumns\}/);
+ assert.match(page,/<P6DataTable<RegisterRow>[\s\S]*?rows=\{visible\}[\s\S]*?columns:exportColumns/);
  assert.match(page,/<P6Drawer title=\{selected\.displayName\}[\s\S]*?column\.value\(selected\)/);
 });
 
@@ -48,5 +48,5 @@ test("collections uses locale-aware currency, month and date and binds its remai
   assert.match(page, /formatP6Month\(txt\(value\),\{locale:collectionsLocale/);
   assert.match(page, /formatP6Date\(txt\(value\),\{locale:collectionsLocale/);
   assert.match(page, /collectionMode\?\(financeForm\.id\?collectionsCopy\.form\.editTitle:collectionsCopy\.form\.createTitle\)/);
-  assert.match(page, /collectionMode\?collectionsCopy\.help:isBilling\?billingCopy\.help:isValuation\?valuationCopy\.help:financeHelp\(mode\)/);
+  assert.match(page, /collectionMode\?collectionsCopy\.help:isBilling\?billingCopy\.help:isValuation\?valuationCopy\.help:(?:expensesOnly\?expenseCopy\.help:)?financeHelp\(mode\)/);
 });

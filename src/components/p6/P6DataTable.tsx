@@ -27,13 +27,15 @@ import {useP6SelectorLanguage} from './p6SelectorLanguage';
 const tableContextDefaults={search:'',view:'table',filters:'',sort:'',direction:'asc',page:'',density:'',pageSize:''};
 const clientPageSizes=[5,10,15] as const;
 
-export function P6DataTable<T extends { id?: string }>({ label, rows, columns, actions, onSelect, selectedId, loading, error, onRetry, onExport, exportConfig, canExport = true, canCopy = true, copyMode = 'visual', initialDensity = 'comfortable', cardGridClassName = 'grid gap-4 md:grid-cols-2 xl:grid-cols-3', legend, toolbarActions, renderCard, renderBoard, emptyTitle, emptyDescription, filters, filtersActive = false, onResetFilters, pageSize = 10, selectablePageSize = false, serverPagination, stickyFirst = true, stickyActions = false, minWidthClassName, heightMode = 'bounded', searchControl, contextKey }: {
+export function P6DataTable<T extends { id?: string }>({ label, rows, columns, actions, onSelect, selectedId, loading, error, onRetry, onExport, exportConfig, canExport = true, canCopy = true, copyMode = 'visual', initialDensity = 'comfortable', cardGridClassName = 'grid gap-4 md:grid-cols-2 xl:grid-cols-3', legend, toolbarActions, renderCard, renderBoard, emptyTitle, emptyDescription, filters, filtersActive = false, onResetFilters, pageSize = 10, selectablePageSize = false, serverPagination, stickyFirst = true, stickyActions = false, minWidthClassName, heightMode = 'bounded', searchControl, viewControl, contextKey }: {
   /** Explicit stable namespace for page tables whose context must survive F5. */
   contextKey?:string;
   /** Allow 5, 10 or 15 rows when the complete client dataset and a URL namespace are available. */
   selectablePageSize?:boolean;
   /** Optional controlled search; non-opted-in tables retain their local behavior. */
   searchControl?: {value:string;onChange:(value:string)=>void;rowsAlreadyFiltered?:boolean};
+  /** Controlled view for routes that already define the layout in their URL. */
+  viewControl?: {value:"cards"|"table"|"kanban";onChange:(value:"cards"|"table"|"kanban")=>void};
   label: string; rows: T[]; columns: (GoldenColumn<T> & {filter?:ColumnFilter})[]; actions?: (row: T) => ReactNode; onSelect?: (row: T) => void; selectedId?: string; loading?: boolean; error?: string; onRetry?: () => void; onExport?: () => void | Promise<void>; exportConfig?: {fileName: string; sheetName?: string; columns?: ExportColumn<T>[]}; canExport?: boolean; canCopy?:boolean; copyMode?:'visual'|'data'; initialDensity?:'comfortable'|'compact'; cardGridClassName?:string; legend?:ReactNode; toolbarActions?: ReactNode; renderCard?: (row: T) => ReactNode; renderBoard?: (rows: T[]) => ReactNode; emptyTitle?: string; emptyDescription?: string; filters?: ReactNode; filtersActive?: boolean; onResetFilters?: () => void; pageSize?: number; serverPagination?: P6ServerPagination; stickyFirst?: boolean; stickyActions?: boolean; minWidthClassName?: string; heightMode?: 'bounded'|'content';
 }) {
   const language = useP6SelectorLanguage() === 'EN' ? 'EN' : 'FR';
@@ -70,9 +72,9 @@ export function P6DataTable<T extends { id?: string }>({ label, rows, columns, a
     if(canSelectPageSize&&size)updateContext({pageSize:size===defaultPageSize?'':String(size),page:''});
   }
   const [localView, setLocalView] = useState<"cards" | "table" | "kanban">("table");
-  const requestedView=contextKey?context.view:localView;
+  const requestedView=viewControl?.value??(contextKey?context.view:localView);
   const view=requestedView==='cards'&&renderCard?'cards':requestedView==='kanban'&&renderBoard?'kanban':'table';
-  const setView=(value:'cards'|'table'|'kanban')=>contextKey?updateContext({view:value}):setLocalView(value);
+  const setView=(value:'cards'|'table'|'kanban')=>viewControl?viewControl.onChange(value):contextKey?updateContext({view:value}):setLocalView(value);
   const [localSort, setLocalSort] = useState({ key: "", direction: "asc" as SortDirection });
   const requestedSort=contextKey?{key:context.sort,direction:context.direction==='desc'?'desc' as const:'asc' as const}:localSort;
   const sortColumn = columns.find(column => column.sortable !== false && column.key === requestedSort.key);
