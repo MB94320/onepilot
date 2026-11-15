@@ -564,7 +564,8 @@ test('decisions and reconciliation render the active finance links with source c
   assert.match(ui, /decisionState==='partial'\|\|decisionState==='unavailable'/);
   assert.match(ui, /canReadFinance && financialGroups\.map/);
   assert.match(ui, /pilotageProjectDetailHref\(orgId, row\.id\)/);
-  assert.match(ui, /executiveScopeHref\(orgId, projectScope\(row\.id\), 'finance'\)/);
+  assert.match(ui, /row\.periodCount > 0 \? <Link href=\{executiveMarginSourceHref\(orgId, projectScope\(row\.id\)\)\}/);
+  assert.match(ui, /\{copy\.marginSource\}<\/Link> : copy\.noPeriod/);
   assert.match(ui, /money\(row\.margin,row\.currency\)/);
   assert.match(ui, /financeMeasurement\(row\.production, row\.marginState,row\.currency\)/);
   assert.match(ui, /summary\.currencyGap \|\| decisions\.partial\.some\(row => row\.currency === null\)/);

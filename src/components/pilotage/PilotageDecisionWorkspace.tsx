@@ -9,7 +9,7 @@ import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import type {GoldenColumn} from '@/components/golden/GoldenTable';
 import type {P6ExportPolicy} from '@/lib/p6-ui/exportAuthorization';
 import {formatP6Currency, formatP6Date, formatP6Number} from '@/lib/p6-ui/formatters';
-import {executiveBudgetSourceHref, executiveCollectionsHref, executiveFinancialDecisions, executiveMarginSourceHref, executiveProjectStatus, executivePromiseSourceHref, executiveReceivableSourceHref, executiveScopeHref,
+import {executiveBudgetSourceHref, executiveCollectionsHref, executiveFinancialDecisions, executiveMarginSourceHref, executiveProjectStatus, executivePromiseSourceHref, executiveReceivableSourceHref,
   type executiveDashboard, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {executiveObjectiveHref,executiveObjectiveMeasurementHref,executiveObjectiveSourceHref,type ExecutiveObjectiveReading} from '@/lib/pilotage/executiveSignals';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
@@ -99,8 +99,8 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
     {key:'overdue', label:copy.overdue, value:row => row.overdue, displayValue:row => financeMeasurement(row.overdue, row.receivableState,row.currency)},
     {key:'undated', label:copy.undated, value:row => row.undated, displayValue:row => financeMeasurement(row.undated, row.receivableState,row.currency)},
     {key:'financeSource', label:copy.financeSource, value:row => row.periodCount > 0 ? copy.finance : copy.noPeriod,
-      render:row => <Link href={executiveScopeHref(orgId, projectScope(row.id), 'finance')}
-        aria-label={copy.finance + ' · ' + projectName(row)} className={goldenSecondaryButtonClassName}>{copy.finance}</Link>},
+      render:row => row.periodCount > 0 ? <Link href={executiveMarginSourceHref(orgId, projectScope(row.id))}
+        aria-label={copy.marginSource + ' · ' + projectName(row)} className={goldenSecondaryButtonClassName}>{copy.marginSource}</Link> : copy.noPeriod},
   ];
   return <>
     <GoldenBlock title={copy.title} subtitle={copy.subtitle} semantic="alert">
