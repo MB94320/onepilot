@@ -39,7 +39,8 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
  const statuses:Record<string,string>=copy.statuses,priorities:Record<string,string>=copy.priorities;
  const search=useSearchParams();
  const [workspace,updateWorkspace]=useWorkspaceQuery({staffingNeedId:'',staffingSkillId:'',...staffingSkillSourceDefaults});
- const requestedNeedId=staffingRecordId(workspace.staffingNeedId);
+ const needValues=search.getAll('staffingNeedId');
+ const requestedNeedId=needValues.length===1?staffingRecordId(workspace.staffingNeedId):null;
  const [selected,setSelected]=useState<Need|null|undefined>(()=>openCreateOnMount&&cap.canWrite&&!workspace.staffingNeedId?null:undefined);
  const [readOnly,setReadOnly]=useState(false);
  const [receipt,setReceipt]=useState<{attempt:StaffingNeedAttempt;href:string|null;pending:boolean}|null>(null);
@@ -72,15 +73,18 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
  const skillReturnReady=query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&cap.canRead&&!tenantLoading&&!tenantError;
  const skillCatalogueHref=skillReturnReady&&skillScope.skill&&!skillScope.unavailable&&active?.id===organizationId&&allowedModules.includes('resources')&&(!projectContextRequested||skillReturnContext)
   ?staffingSkillCatalogueHref(orgId,skillScope.skill.id,skillReturnContext??undefined,returnValues):null;
- const activeSelection=selected===undefined&&requestedNeedId?skillScope.rows.find(row=>row.id.toLowerCase()===requestedNeedId):selected;
- const assignmentsHref=activeSelection?staffingNeedHref(orgId,activeSelection,'assignments',new URLSearchParams(search.toString())):null;
- const activeNeed=activeSelection&&query.isSuccess?skillScope.rows.find(need=>need.id===activeSelection.id):null;
+ const requestedRows=requestedNeedId?skillScope.rows.filter(row=>row.id.toLowerCase()===requestedNeedId):[];
+ const activeSelection=selected===undefined&&requestedRows.length===1?requestedRows[0]:selected;
+ const activeNeedRows=activeSelection&&query.isSuccess?skillScope.rows.filter(need=>need.id===activeSelection.id):[];
+ const activeNeed=activeNeedRows.length===1&&activeNeedRows[0].project_id===activeSelection?.project_id?activeNeedRows[0]:null;
  const skillSourceHref=activeNeed&&cap.canRead&&data?.canonicalRequirementsAvailable&&active?.id===organizationId&&allowedModules.includes('resources')
   ?(skillId:string)=>data.links.some(link=>link.staffing_need_id===activeNeed.id&&link.canonical_skill_id===skillId)&&data.skills.some(skill=>skill.id===skillId)
    ?staffingNeedSkillCatalogueHref(orgId,skillId,activeNeed,new URLSearchParams(search.toString())):null
   :undefined;
  const canReadReceipt=cap.canRead&&!tenantLoading&&!tenantSwitching&&!tenantError&&active?.id===organizationId&&
   (orgId===active.id||orgId===active.slug)&&allowedModules.includes('resources');
+ const assignmentsHref=canReadReceipt&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&activeNeed&&search.getAll('projectId').length<=1
+  ?staffingNeedHref(orgId,activeNeed,'assignments',new URLSearchParams(search.toString())):null;
  const candidateHref=canReadReceipt&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&activeNeed&&
   data?.projects.filter(project=>project.id===activeNeed.project_id).length===1
   ?staffingNeedCandidatesHref(orgId,activeNeed,new URLSearchParams(search.toString())):null;

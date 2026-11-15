@@ -231,7 +231,10 @@ test('the mounted staffing need register restores and clears its tenant-scoped r
  assert.match(page,/activeTab==='needs'&&<ResourceStaffingNeeds/);
  assert.match(source,/project_staffing_needs'\)\.select\('\*'\)\.eq\('organization_id',organizationId\)/);
  assert.match(source,/useWorkspaceQuery\(\{staffingNeedId:'',staffingSkillId:'',\.\.\.staffingSkillSourceDefaults\}\)/);
- assert.match(source,/skillScope\.rows\.find\(row=>row\.id\.toLowerCase\(\)===requestedNeedId\)/);
+ assert.match(source,/needValues=search\.getAll\('staffingNeedId'\)/);
+ assert.match(source,/needValues\.length===1\?staffingRecordId\(workspace\.staffingNeedId\):null/);
+ assert.match(source,/skillScope\.rows\.filter\(row=>row\.id\.toLowerCase\(\)===requestedNeedId\)/);
+ assert.match(source,/selected===undefined&&requestedRows\.length===1\?requestedRows\[0\]:selected/);
  assert.match(source,/onView=\{\(\)=>\{setSelected\(undefined\);setReadOnly\(true\);updateWorkspace\(\{staffingNeedId:r\.id\}\);\}\}/);
  assert.match(source,/closeSelection=\(\)=>\{setSelected\(undefined\);updateWorkspace\(\{staffingNeedId:''\}\);\}/);
  assert.match(source,/readOnly&&assignmentsHref&&<Link href=\{assignmentsHref\}/);
@@ -264,7 +267,9 @@ test('the mounted assignment register filters by inclusive date overlap without 
  assert.match(page,/<ResourceStaffingAssignments[^>]*period=\{selectedPeriod\}/);
  assert.match(page,/onClearPeriod=\{\(\)=>setWorkspace\(\{periodMode:'legacy',periodFrom:'',periodTo:'',offset:'0',\.\.\.clearStaffingCandidateAssignment\}\)\}/);
  assert.match(source,/queryKey:\['resource-assignment-register',organizationId,employeeId,projectId,needScopeId,period\?\.from,period\?\.to\]/);
- assert.match(source,/enabled:!periodUnavailable&&\(!scopeRequested\|\|Boolean\(needScopeId&&projectScopeId\)\)/);
+ assert.match(source,/enabled:canReadRegister&&!periodUnavailable&&\(!scopeRequested\|\|Boolean\(needScopeId&&projectScopeId\)\)/);
+ assert.match(source,/needScopeValues\.length===1\?staffingRecordId\(workspace\.staffingNeedScope\):null/);
+ assert.match(source,/const canReadRegister=capabilities\.canRead&&currentTenant/);
  assert.match(source,/if\(period\)assignments=assignments\.lte\('start_date',period\.to\)\.gte\('end_date',period\.from\)/);
  assert.match(source,/const returnHref=scopedNeed\?staffingNeedHref\(orgId,scopedNeed,'needs',registerParams\):null/);
  assert.match(source,/if\(periodUnavailable\)return <P6EmptyState title=\{copy\.invalidPeriod\}/);

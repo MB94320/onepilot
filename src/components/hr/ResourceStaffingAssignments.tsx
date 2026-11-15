@@ -13,7 +13,7 @@ import {semanticEntry} from '@/lib/business/taxonomies';
 import {hrInputClassName,hrSelectClassName} from './HrReferenceUi';
 import {useResourceCapabilities} from './ResourceCapabilities';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
-import {staffingAllocationPercent,staffingAssignmentAuthorityIssue,staffingAssignmentPeriodIssue,staffingAssignmentReceiptHref,staffingAssignmentValidationRequired,staffingAssignmentWriteMatches,staffingQuantityStep,type StaffingAssignmentAttempt,type StaffingAssignmentReceipt} from '@/lib/hr/resourceStaffing';
+import {staffingAllocationPercent,staffingAssignmentAuthorityIssue,staffingAssignmentFunctionId,staffingAssignmentPeriodIssue,staffingAssignmentReceiptHref,staffingAssignmentValidationRequired,staffingAssignmentWriteMatches,staffingQuantityStep,type StaffingAssignmentAttempt,type StaffingAssignmentReceipt} from '@/lib/hr/resourceStaffing';
 import {staffingAssignmentCopy,staffingAssignmentError} from '@/lib/hr/staffingAssignmentCopy';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
@@ -25,7 +25,7 @@ import {staffingAssignmentCapacityHref,staffingAssignmentTimeHref,staffingNeedHr
 type Person={id:string;full_name:string;employee_number:string;is_active:boolean;employment_status:string};
 type Project={id:string;name:string;code:string};
 type Role={id:string;name:string};
-type Need={id:string;title:string;project_id:string;staffing_status:string;start_date:string;end_date:string};
+type Need={id:string;title:string;project_id:string;staffing_status:string;start_date:string;end_date:string;requested_function_id:string|null};
 type Assignment={id:string;employee_id:string;project_id:string;staffing_need_id:string|null;function_id:string|null;start_date:string;end_date:string;planned_hours:number;allocation_percent:number;assignment_status:string;assignment_reason:string|null;updated_at:string};
 type AssignmentPeriod={from:string;to:string;error:string|null};
 const db=createClient();
@@ -41,14 +41,18 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
  const search=useSearchParams();
  const [workspace,updateWorkspace]=useWorkspaceQuery({staffingAssignmentId:'',staffingNeedScope:'',...clearStaffingCandidateAssignment});
  const requestedAssignmentId=staffingRecordId(workspace.staffingAssignmentId);
- const scopeRequested=Boolean(workspace.staffingNeedScope);
+ const needScopeValues=search.getAll('staffingNeedScope');
+ const scopeRequested=needScopeValues.length>0;
  const [selection,setSelection]=useState<Assignment|null|undefined>(()=>openCreateOnMount&&capabilities.canWrite&&!scopeRequested&&!workspace.staffingAssignmentId?null:undefined);
  const [readOnly,setReadOnly]=useState(false);
  const [receipt,setReceipt]=useState<{href:string|null;requiresReload:boolean}|null>(null);
- const needScopeId=staffingRecordId(workspace.staffingNeedScope);
- const projectScopeId=staffingRecordId(projectId);
+ const needScopeId=needScopeValues.length===1?staffingRecordId(workspace.staffingNeedScope):null;
+ const projectScopeId=search.getAll('projectId').length<=1?staffingRecordId(projectId):null;
+ const currentTenant=!tenant.loading&&!tenant.switching&&!tenant.error&&tenant.active?.id===organizationId
+  &&(tenant.active?.id===orgId||tenant.active?.slug===orgId)&&tenant.allowedModules.includes('resources');
+ const canReadRegister=capabilities.canRead&&currentTenant;
  const periodUnavailable=Boolean(period?.error);
- const query=useQuery({queryKey:['resource-assignment-register',organizationId,employeeId,projectId,needScopeId,period?.from,period?.to],enabled:!periodUnavailable&&(!scopeRequested||Boolean(needScopeId&&projectScopeId)),queryFn:async()=>{
+ const query=useQuery({queryKey:['resource-assignment-register',organizationId,employeeId,projectId,needScopeId,period?.from,period?.to],enabled:canReadRegister&&!periodUnavailable&&(!scopeRequested||Boolean(needScopeId&&projectScopeId)),queryFn:async()=>{
   let assignments=db.from('project_staffing_assignments').select('*').eq('organization_id',organizationId).order('start_date',{ascending:false}).limit(1001);
   if(employeeId&&employeeId!=='all')assignments=assignments.eq('employee_id',employeeId);
   if(projectId&&projectId!=='all')assignments=assignments.eq('project_id',projectId);
@@ -59,16 +63,15 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
    db.from('hr_employee_overview').select('id,full_name,employee_number,is_active,employment_status').eq('organization_id',organizationId).limit(1001),
    db.from('project_projects').select('id,name,code').eq('organization_id',organizationId).limit(1001),
    db.from('hr_functions').select('id,name').eq('organization_id',organizationId).eq('is_active',true).limit(1001),
-   db.from('project_staffing_needs').select('id,title,project_id,staffing_status,start_date,end_date').eq('organization_id',organizationId).limit(1001),
+   db.from('project_staffing_needs').select('id,title,project_id,staffing_status,start_date,end_date,requested_function_id').eq('organization_id',organizationId).limit(1001),
   ]);
   return {rows:entityRows<Assignment>(rows),people:entityRows<Person>(people),projects:entityRows<Project>(projects),roles:entityRows<Role>(roles),needs:entityRows<Need>(needs)};
  }});
- const data=query.data;
+ const data=canReadRegister?query.data:undefined;
  const scopedNeed=visibleStaffingNeed(data?.needs??[],needScopeId,projectScopeId);
  const scopeAvailable=!scopeRequested||Boolean(scopedNeed);
  const selectedAssignment=selection===undefined&&requestedAssignmentId?data?.rows.find(row=>row.id.toLowerCase()===requestedAssignmentId):selection;
- const candidateAuthorized=capabilities.canRead&&capabilities.canWrite&&!tenant.loading&&!tenant.switching&&!tenant.error
-  &&tenant.active?.id===organizationId&&(tenant.active?.id===orgId||tenant.active?.slug===orgId)&&tenant.allowedModules.includes('resources');
+ const candidateAuthorized=capabilities.canRead&&capabilities.canWrite&&currentTenant;
  const verifiedCandidate=candidateRequested&&candidateAuthorized&&candidateScope
   &&candidateScope.projectId===projectScopeId&&candidateScope.employeeId===staffingRecordId(employeeId)
   &&candidateScope.needId===needScopeId&&period?.from===candidateScope.from&&period.to===candidateScope.to
@@ -91,10 +94,11 @@ export function ResourceStaffingAssignments({orgId,organizationId,employeeId,pro
  const detailTimeHref=activeSelection&&detailCapacityHref&&staffingTimeEligibleStatuses.some(status=>status===activeSelection.assignment_status)
   ?staffingAssignmentTimeHref(orgId,activeSelection,params):null;
  const scopedProjectAvailable=!scopedNeed||data?.projects.some(project=>project.id===scopedNeed.project_id);
- const canCreateInScope=!periodUnavailable&&(!scopeRequested||Boolean(scopedNeed&&scopedProjectAvailable&&['open','partially_staffed'].includes(scopedNeed.staffing_status)));
+ const canCreateInScope=!periodUnavailable&&(!scopeRequested||Boolean(query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&scopedNeed&&scopedProjectAvailable&&['open','partially_staffed'].includes(scopedNeed.staffing_status)));
  const canKeepCreateForm=capabilities.canWrite&&Boolean(data&&scopeAvailable&&scopedProjectAvailable);
  const createDisabledReason = !capabilities.canWrite ? copy.writeRequired
-  : query.isLoading ? copy.loading
+  : query.isError ? copy.referencesUnavailable
+  : query.isLoading||scopeRequested&&(query.isFetching||query.isPlaceholderData) ? copy.loading
   : !scopeAvailable ? copy.scopeUnavailable
   : !scopedProjectAvailable ? copy.projectUnavailable
   : !canCreateInScope ? copy.scopeClosed
@@ -144,8 +148,9 @@ function AssignmentForm({organizationId,initialEmployeeId,initialProjectId,initi
  const capabilities=useResourceCapabilities();
  const cache=useQueryClient();
  const fixedNeed=Boolean(!row&&initialNeedId);
- const initialNeed=data.needs.find(need=>need.id===initialNeedId&&need.project_id===initialProjectId);
- const [form,setForm]=useState({employee:row?.employee_id??candidate?.employeeId??(initialEmployeeId!=='all'?initialEmployeeId:'')??'',project:row?.project_id??(data.projects.some(project=>project.id===initialProjectId)?initialProjectId!:''),need:row?.staffing_need_id??initialNeedId??'',role:row?.function_id??'',start:row?.start_date??initialNeed?.start_date??'',end:row?.end_date??initialNeed?.end_date??'',hours:row?String(row.planned_hours):'',percent:row?String(staffingAllocationPercent(row.allocation_percent)):'',status:row?.assignment_status??'planned',reason:row?.assignment_reason??''});
+ const initialNeed=visibleStaffingNeed(data.needs,staffingRecordId(initialNeedId),staffingRecordId(initialProjectId));
+ const initialRole=staffingAssignmentFunctionId(initialNeed?.requested_function_id,data.roles);
+ const [form,setForm]=useState({employee:row?.employee_id??candidate?.employeeId??(initialEmployeeId!=='all'?initialEmployeeId:'')??'',project:row?.project_id??(data.projects.some(project=>project.id===initialProjectId)?initialProjectId!:''),need:row?.staffing_need_id??initialNeedId??'',role:row?row.function_id??'':initialRole??'',start:row?.start_date??initialNeed?.start_date??'',end:row?.end_date??initialNeed?.end_date??'',hours:row?String(row.planned_hours):'',percent:row?String(staffingAllocationPercent(row.allocation_percent)):'',status:row?.assignment_status??'planned',reason:row?.assignment_reason??''});
  const [initialForm]=useState(()=>JSON.stringify(form));
  const dirty=JSON.stringify(form)!==initialForm;
  const [saving,setSaving]=useState(false),[error,setError]=useState('');
@@ -154,7 +159,9 @@ function AssignmentForm({organizationId,initialEmployeeId,initialProjectId,initi
  const [dateReset,setDateReset]=useState(0);
  const locale=useP6SelectorLanguage()==='EN'?'en':'fr';
  const set=(key:keyof typeof form,value:string)=>{setError('');setForm(current=>({...current,[key]:value}));};
- const linkedNeed=data.needs.find(need=>need.id===form.need&&need.project_id===form.project);
+ const linkedNeed=visibleStaffingNeed(data.needs,staffingRecordId(form.need),staffingRecordId(form.project));
+ const requestedRoleId=staffingAssignmentFunctionId(linkedNeed?.requested_function_id,data.roles);
+ const requestedRole=data.roles.find(role=>role.id===requestedRoleId);
  const periodIssue=staffingAssignmentPeriodIssue(form.start,form.end,form.status,linkedNeed);
  const authorityIssue=staffingAssignmentAuthorityIssue(form.status,staffingAllocationPercent(Number(form.percent)/100),capabilities);
  function applyNeedDates(){
@@ -166,7 +173,8 @@ function AssignmentForm({organizationId,initialEmployeeId,initialProjectId,initi
  const candidateMismatch=Boolean(candidate&&(staffingRecordId(form.employee)!==candidate.employeeId||staffingRecordId(form.project)!==candidate.projectId
   ||staffingRecordId(form.need)!==candidate.needId||form.start<candidate.from||form.end>candidate.to));
  const validationIssue = scopeIssue ?? (candidateMismatch ? copy.candidateUnavailable : !form.employee || !form.project || !form.role ? copy.required
-  : form.need&&!data.needs.some(need=>need.id===form.need&&need.project_id===form.project) ? copy.wrongProject
+  : !staffingAssignmentFunctionId(form.role,data.roles) ? copy.roleUnavailable
+  : form.need&&!linkedNeed ? copy.wrongProject
   : periodIssue ? copy[periodIssue]
   : !form.hours.trim() || !form.percent.trim() || !Number.isFinite(Number(form.hours)) || !Number.isFinite(Number(form.percent)) || Number(form.hours)<0 || Number(form.percent)<0 ? copy.quantity
   : !form.reason.trim() ? copy.reasonRequired
@@ -224,6 +232,11 @@ function AssignmentForm({organizationId,initialEmployeeId,initialProjectId,initi
   {linkedNeed&&<div className="flex flex-wrap items-center gap-2 text-xs sm:col-span-2">
    <p>{copy.needPeriod} · {formatP6Date(linkedNeed.start_date,{locale})} → {formatP6Date(linkedNeed.end_date,{locale})}</p>
    {!readOnly&&<P6Button variant="secondary" onClick={applyNeedDates}>{copy.useNeedDates}</P6Button>}
+  </div>}
+  {linkedNeed?.requested_function_id&&<div className="flex flex-wrap items-center gap-2 text-xs sm:col-span-2">
+   {requestedRole?<><p>{copy.requestedRole} · <strong>{requestedRole.name}</strong></p>
+    {!readOnly&&form.role!==requestedRole.id&&<P6Button variant="secondary" disabled={saving} onClick={()=>set('role',requestedRole.id)}>{copy.useRequestedRole}</P6Button>}</>
+    :<p role="status">{copy.requestedRoleUnavailable}</p>}
   </div>}
   {field('start',copy.start,'date')}{field('end',copy.end,'date')}{field('hours',copy.hours,'number')}{field('percent',copy.percent,'number')}
   <label className="space-y-1 text-sm sm:col-span-2"><span>{copy.reason}</span><textarea required className={`${hrInputClassName} min-h-24 w-full`} value={form.reason} onChange={e=>set('reason',e.target.value)}/></label>

@@ -26,6 +26,12 @@ export function staffingAssignmentAuthorityIssue(status:string,allocationPercent
  return capabilities.canValidate===false?'validationRequired':'validationUnavailable';
 }
 
+/** A requested function may prefill an assignment only while it is still in the active tenant register. */
+export function staffingAssignmentFunctionId(value:unknown,roles:readonly {id:string}[]){
+ const id=staffingRecordId(value);
+ return id&&roles.filter(role=>staffingRecordId(role.id)===id).length===1?id:null;
+}
+
 type StaffingAssignmentNeedPeriod={start_date:string;end_date:string;staffing_status:string};
 
 function staffingCalendarDay(value:string){

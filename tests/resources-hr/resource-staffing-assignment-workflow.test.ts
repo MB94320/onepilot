@@ -1,6 +1,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import React from 'react';
+import ts from 'typescript';
+import * as staffing from '../../src/lib/hr/resourceStaffing.ts';
+import * as navigation from '../../src/lib/hr/staffingRecordNavigation.ts';
+import * as candidates from '../../src/lib/hr/resourceStaffingCandidates.ts';
+import * as formatters from '../../src/lib/p6-ui/formatters.ts';
 import {staffingAllocationPercent,staffingAssignmentAuthorityIssue,staffingAssignmentPeriodIssue,staffingAssignmentReceiptHref,staffingAssignmentValidationRequired,staffingAssignmentWriteMatches} from '../../src/lib/hr/resourceStaffing.ts';
 import {staffingAssignmentTimeHref,staffingNeedHref,staffingTimeContext} from '../../src/lib/hr/staffingRecordNavigation.ts';
 import {staffingAssignmentCopy,staffingAssignmentError} from '../../src/lib/hr/staffingAssignmentCopy.ts';
@@ -8,17 +15,178 @@ import {staffingAssignmentCopy,staffingAssignmentError} from '../../src/lib/hr/s
 const source=readFileSync('src/components/hr/ResourceStaffingAssignments.tsx','utf8');
 
 test('assignment workflow reads the need status and offers only actionable needs for the selected project',()=>{
- assert.match(source,/select\('id,title,project_id,staffing_status,start_date,end_date'\)/);
+ assert.match(source,/select\('id,title,project_id,staffing_status,start_date,end_date,requested_function_id'\)/);
  assert.match(source,/n\.project_id===form\.project&&\(n\.id===row\?\.staffing_need_id\|\|\['open','partially_staffed'\]\.includes\(n\.staffing_status\)\)/);
 });
 
 test('a linked need provides initial dates and a saved assignment reopens its authorized detail',()=>{
- assert.match(source,/need\.id===initialNeedId&&need\.project_id===initialProjectId/);
+ assert.match(source,/visibleStaffingNeed\(data\.needs,staffingRecordId\(initialNeedId\),staffingRecordId\(initialProjectId\)\)/);
  assert.match(source,/start:row\?\.start_date\?\?initialNeed\?\.start_date/);
  assert.match(source,/end:row\?\.end_date\?\?initialNeed\?\.end_date/);
  assert.match(source,/await onSaved\(result\.data\[0\]\)/);
  assert.match(source,/!refreshed\.isError&&refreshed\.data\?\.rows\.find\(row=>row\.id===id\)/);
  assert.match(source,/readOnly&&<div[^\n]+detailCapacityHref&&<Link href=\{detailCapacityHref\}/);
+});
+
+
+test('the exact need prefills its active role, rejects a stale role and saves the same assignment into Time context',async()=>{
+ const orgId='asteria',organizationId='tenant-a';
+ const projectId='22222222-2222-4222-8222-222222222222',needId='11111111-1111-4111-8111-111111111111';
+ const employeeId='33333333-3333-4333-8333-333333333333',roleId='44444444-4444-4444-8444-444444444444';
+ const alternate='55555555-5555-4555-8555-555555555555',recordId='66666666-6666-4666-8666-666666666666';
+ const need={id:needId,title:'Integration specialist',project_id:projectId,staffing_status:'open',start_date:'2026-11-18',end_date:'2026-11-20',requested_function_id:roleId};
+ const fallbackRole={id:alternate,name:'Support specialist'},requested={id:roleId,name:'Integration specialist'};
+ const needHref=staffingNeedHref(orgId,need,'assignments',new URLSearchParams());
+ assert.ok(needHref);
+ const search=new URL(needHref,'https://local.test').searchParams;
+ const copy=staffingAssignmentCopy('EN');
+ const capabilities={canRead:true,canWrite:true,canExport:false,canValidate:false};
+ let canRead=true,canWrite=true,isFetching=false,changed=0,enabled=false;
+ const writes:Record<string,unknown>[]=[];
+ let data={
+  rows:[] as Record<string,unknown>[],
+  people:[{id:employeeId,full_name:'Staff member',employee_number:'E-1',is_active:true,employment_status:'active'}],
+  projects:[{id:projectId,code:'AST-042',name:'Atlas'}],roles:[requested,fallbackRole],needs:[need],
+ };
+ const shell=()=>null,button=()=>null;
+ type Props=React.PropsWithChildren<{
+  afterForm?:React.ReactNode;value?:string;label?:string;disabled?:boolean;valid?:boolean;readOnly?:boolean;disabledReason?:string;href?:string;
+  onClick?:()=>void;onChange?:(event:{target:{value:string}})=>void;onSubmit?:(event:{preventDefault:()=>void})=>Promise<void>;
+ }>;
+ type Store={states:unknown[];refs:{current:unknown}[]};
+ const parent:Store={states:[],refs:[]},drawer:Store={states:[],refs:[]};
+ let active=parent,stateIndex=0,refIndex=0;
+ const deps:Record<string,unknown>={
+  react:{
+   useState(initial:unknown){
+    const index=stateIndex++,states=active.states;
+    if(!(index in states))states[index]=typeof initial==='function'?initial():initial;
+    return [states[index],(next:unknown)=>{states[index]=typeof next==='function'?next(states[index]):next;}];
+   },
+   useRef(current:unknown){const index=refIndex++;return active.refs[index]??(active.refs[index]={current});},
+  },
+  'next/link':{default:()=>null},'next/navigation':{useSearchParams:()=>search},
+  './ResourceFormShell':{ResourceFormShell:shell},'./ResourceDataTable':{ResourceDataTable:()=>null},
+  './ResourceCapabilities':{useResourceCapabilities:()=>({...capabilities,canRead,canWrite})},'./ResourceAuditPanel':{ResourceAuditPanel:()=>null},
+  './HrReferenceUi':{hrInputClassName:'input',hrSelectClassName:'select'},
+  '@tanstack/react-query':{
+   useQuery(options:{enabled:boolean}){
+    enabled=options.enabled;
+    return {data,isSuccess:true,isFetching,isLoading:false,isPlaceholderData:false,isError:false,refetch:async()=>({data,isError:false})};
+   },
+   useQueryClient:()=>({invalidateQueries:async()=>{}}),
+  },
+  '@/lib/supabase/client':{createClient:()=>({from(table:string){
+   assert.equal(table,'project_staffing_assignments');
+   return {insert(row:Record<string,unknown>){
+    writes.push(row);
+    return {select:async()=>{const confirmed={...row,updated_at:'2026-11-18T13:00:00Z'};data={...data,rows:[confirmed]};return {data:[confirmed],error:null};}};
+   }};
+  }})},
+  '@/components/p6/P6DateInput':{P6DateInput:()=>null},
+  '@/components/p6/P6Primitives':{P6ActionMenu:()=>null,P6Button:button,P6EmptyState:()=>null,P6PageActions:()=>null,P6SemanticBadge:()=>null},
+  '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:()=>[Object.fromEntries(search),(updates:Record<string,string>)=>{
+   for(const [key,value] of Object.entries(updates))if(value)search.set(key,value);else search.delete(key);
+  }]},
+  '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>'EN'},
+  '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:organizationId,slug:orgId},loading:false,switching:false,error:false,allowedModules:['resources']})},
+  '@/components/golden/GoldenPage':{},'@/lib/business/taxonomies':{},
+  '@/lib/p6-ui/formatters':formatters,'@/lib/hr/resourceStaffing':staffing,
+  '@/lib/hr/staffingAssignmentCopy':{staffingAssignmentCopy,staffingAssignmentError},
+  '@/lib/hr/staffingRecordNavigation':navigation,'@/lib/hr/resourceStaffingCandidates':candidates,
+ };
+ const compilerOptions={module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022};
+ const {outputText}=ts.transpileModule(source,{compilerOptions});
+ const require=createRequire(import.meta.url);
+ const component={} as typeof import('../../src/components/hr/ResourceStaffingAssignments');
+ new Function('require','exports','crypto',outputText)((name:string)=>deps[name]??require(name),component,{randomUUID:()=>recordId});
+ function render<P>(fn:(props:P)=>React.ReactNode,props:P,store:Store){
+  active=store;stateIndex=0;refIndex=0;
+  const root=fn(props);
+  const elements:React.ReactElement<Props>[]=[];
+  function visit(node:React.ReactNode){
+   if(!React.isValidElement<Props>(node))return;
+   elements.push(node);
+   React.Children.forEach(node.props.children,visit);
+   React.Children.forEach(node.props.afterForm,visit);
+  }
+  visit(root);
+  return elements;
+ }
+ const registry=()=>render(component.ResourceStaffingAssignments,{orgId,organizationId,employeeId,projectId,onChanged:()=>{changed++;}},parent);
+ const panel=()=>registry().find(element=>typeof element.type==='function'&&element.type.name==='AssignmentForm');
+ function form(){
+  const editor=panel();
+  assert.ok(editor&&typeof editor.type==='function');
+  return render(editor.type as (props:Props)=>React.ReactNode,editor.props,drawer);
+ }
+ isFetching=true;
+ assert.equal(registry().find(element=>element.type===button&&element.props.children===copy.create)?.props.disabled,true);
+ isFetching=false;
+ const create=registry().find(element=>element.type===button&&element.props.children===copy.create);
+ assert.ok(create);
+ assert.equal(create.props.disabled,false);
+ create.props.onClick?.();
+ const controls=form();
+ const role=controls.find(element=>element.type==='select'&&element.props.value===roleId);
+ assert.ok(role);
+ assert.equal(controls.find(element=>element.type===shell)?.props.valid,false);
+ role.props.onChange?.({target:{value:alternate}});
+ const apply=form().find(element=>element.type===button&&element.props.children===copy.useRequestedRole);
+ assert.ok(apply);
+ apply.props.onClick?.();
+ assert.ok(form().some(element=>element.type==='select'&&element.props.value===roleId));
+ function setField(label:string,value:string){
+  const labelElement=form().find(node=>node.type==='label'&&React.Children.toArray(node.props.children).some(child=>React.isValidElement<Props>(child)&&child.props.children===label));
+  assert.ok(labelElement);
+  const field=React.Children.toArray(labelElement.props.children).find(child=>React.isValidElement<Props>(child)&&child.props.onChange) as React.ReactElement<Props>|undefined;
+  assert.ok(field);
+  field.props.onChange?.({target:{value}});
+ }
+ setField(copy.hours,'12');
+ setField(copy.percent,'50');
+ setField(copy.reason,'Cover the authorized project need');
+ data={...data,roles:[fallbackRole]};
+ const rejected=form().find(element=>element.type===shell);
+ assert.equal(rejected?.props.disabledReason,copy.roleUnavailable);
+ await rejected?.props.onSubmit?.({preventDefault(){}});
+ assert.equal(writes.length,0);
+ data={...data,roles:[requested,fallbackRole]};
+ canWrite=false;
+ assert.equal(panel(),undefined);
+ assert.equal(writes.length,0);
+ canWrite=true;
+ const allowed=form().find(element=>element.type===shell);
+ assert.equal(allowed?.props.valid,true);
+ await allowed?.props.onSubmit?.({preventDefault(){}});
+ assert.equal(changed,1);
+ assert.deepEqual(writes,[{id:recordId,organization_id:organizationId,employee_id:employeeId,project_id:projectId,staffing_need_id:needId,function_id:roleId,start_date:need.start_date,end_date:need.end_date,planned_hours:12,allocation_percent:0.5,assignment_status:'planned',assignment_reason:'Cover the authorized project need'}]);
+ assert.equal(search.get('staffingAssignmentId'),recordId);
+ const time=form().find(node=>node.props.children===copy.openTime)?.props.href;
+ assert.ok(time);
+ const target=new URL(time,'https://local.test');
+ assert.equal(target.pathname,'/asteria/rh/temps-activites');
+ assert.equal(target.searchParams.get('timeAssignmentId'),recordId);
+ assert.equal(target.searchParams.get('project'),'project:'+projectId);
+ search.append('staffingNeedScope',needId);
+ assert.equal(panel(),undefined);
+ assert.equal(enabled,false);
+ search.set('staffingNeedScope',needId);
+ canRead=false;
+ assert.equal(panel(),undefined);
+ assert.equal(enabled,false);
+ assert.equal(writes.length,1);
+});
+
+test('the role reference rejects missing, unrelated and duplicate canonical identities',()=>{
+ const roleId='44444444-4444-4444-8444-444444444444';
+ assert.equal(staffing.staffingAssignmentFunctionId(roleId,[{id:roleId}]),roleId);
+ assert.equal(staffing.staffingAssignmentFunctionId(roleId,[]),null);
+ assert.equal(staffing.staffingAssignmentFunctionId(roleId,[{id:roleId},{id:roleId}]),null);
+ assert.equal(staffing.staffingAssignmentFunctionId('unrelated',[{id:roleId}]),null);
+ const needs=readFileSync('src/components/hr/ResourceStaffingNeeds.tsx','utf8');
+ assert.match(needs,/assignmentsHref=canReadReceipt&&query\.isSuccess&&!query\.isFetching&&!query\.isPlaceholderData&&activeNeed/);
+ assert.match(needs,/needValues=search\.getAll\('staffingNeedId'\)/);
 });
 
 test('a saved assignment outside the original dates resumes the linked need and exact Time perimeter',()=>{
@@ -102,7 +270,8 @@ test('retrying an uncertain creation keeps the attempt ID and confirms only the 
 
 test('changing project cannot retain a staffing need from another project',()=>{
  assert.match(source,/need:data\.needs\.some\(need=>need\.id===current\.need&&need\.project_id===e\.target\.value\)\?current\.need:''/);
- assert.match(source,/form\.need&&!data\.needs\.some\(need=>need\.id===form\.need&&need\.project_id===form\.project\) \? copy\.wrongProject/);
+ assert.match(source,/linkedNeed=visibleStaffingNeed\(data\.needs,staffingRecordId\(form\.need\),staffingRecordId\(form\.project\)\)/);
+ assert.match(source,/form\.need&&!linkedNeed \? copy\.wrongProject/);
 });
 
 test('linked staffing need validates inclusive bounds and status before the existing write',()=>{
