@@ -111,6 +111,29 @@ test('weekly entry refuses unavailable, other-person, archived or changed assign
  assert.equal(staffingOwnTimeScopeMatches(scope,{...scope,assignmentId:'55555555-5555-4555-8555-555555555555'}),false);
 });
 
+test('readback after submission rejects an unavailable or changed actor and assignment',()=>{
+ const time=timeUrl(),filters=timeFilters(time);
+ const project={id:assignment.project_id,code:'NEX-PROJ',name:'Project',status:'active'};
+ const existing=staffingOwnTimeScope(staffingTimeContext(org,filters,[assignment]),filters,assignment.employee_id,[project]);
+ assert.ok(existing);
+ const confirmScope=(rows:readonly (typeof assignment)[],actor:string|null,projects:readonly (typeof project)[])=>
+  staffingOwnTimeScopeMatches(existing,staffingOwnTimeScope(staffingTimeContext(org,filters,rows),filters,actor,projects));
+ assert.equal(confirmScope([assignment],assignment.employee_id,[project]),true);
+ assert.equal(confirmScope([],assignment.employee_id,[project]),false);
+ assert.equal(confirmScope([assignment],null,[project]),false);
+ assert.equal(confirmScope([assignment],'55555555-5555-4555-8555-555555555555',[project]),false);
+ assert.equal(confirmScope([{...assignment,end_date:'2026-11-28'}],assignment.employee_id,[project]),false);
+ assert.equal(confirmScope([{...assignment,assignment_status:'cancelled'}],assignment.employee_id,[project]),false);
+ assert.equal(confirmScope([assignment],assignment.employee_id,[{...project,status:'archived'}]),false);
+
+ const source=readFileSync('src/components/hr/HrTimeActivitiesPage.tsx','utf8');
+ const verify=source.slice(source.indexOf('async function refreshWeek('),source.indexOf('const readbackError'));
+ assert.match(verify,/if\(refreshed\.organization\.id!==data\.organization\.id\|\|refreshed\.selfEmployeeId!==employeeId\)return false/);
+ assert.match(verify,/refreshed\.assignmentsAvailable[\s\S]*?staffingTimeContext\(data\.organization\.id,cursor,refreshed\.assignments\)[\s\S]*?if\(!staffingOwnTimeScopeMatches\(assignment,refreshedScope\)\)return false/);
+ assert.match(source,/ownedWeeklyDraft=canVerifySubmission&&weeklyDraft\?\.organizationId===query\.data\?\.organization\.id&&weeklyDraft\?\.employeeId===query\.data\?\.selfEmployeeId\?weeklyDraft:null/);
+ assert.match(source,/\{ownedWeeklyDraft&&<WeeklyTimeModal/);
+});
+
 test('clearing the staffing period closes the previous drawer and keeps register filters',()=>{
  const current=timeUrl().searchParams;
  current.set('timeProjectDetail','summary-project:atlas');
@@ -137,9 +160,11 @@ test('the active Time and Staffing consumers carry the verified read scope',()=>
  assert.match(time,/id, employee_id, project_id, staffing_need_id, assignment_status, start_date, end_date/);
  assert.match(time,/active\?\.id===data\.organization\.id&&\s*\(orgId===active\.id\|\|orgId===active\.slug\)&&allowedModules\.includes\('resources'\)\?staffingTimeContext/);
  assert.match(time,/row\.activity_date>=assignmentContext\.from&&row\.activity_date<=assignmentContext\.to/);
- assert.match(time,/ownAssignment=staffingOwnTimeScope\(tenantSwitching\|\|query\.isError\?null:assignmentContext,/);
- assert.match(time,/canOpenWeek=canWriteWeek&&\(!assignmentRequested\|\|!!ownAssignment\)/);
- assert.match(time,/weeklyDraft\.assignment\?staffingOwnTimeScopeMatches\(weeklyDraft\.assignment,ownAssignment\):!assignmentRequested/);
+ assert.match(time,/readableOwnAssignment=staffingOwnTimeScope\(assignmentContext,workspace,selfEmployee\?\.id\?\?null,data\.projects\)/);
+ assert.match(time,/ownAssignment=tenantSwitching\|\|query\.isError\?null:readableOwnAssignment/);
+ assert.match(time,/canOpenWeek=canWriteWeek&&!!selfEmployee&&\(!assignmentRequested\|\|!!ownAssignment\)/);
+ assert.match(time,/ownedWeeklyDraft\.assignment\?staffingOwnTimeScopeMatches\(ownedWeeklyDraft\.assignment,readableOwnAssignment\):!assignmentRequested/);
+ assert.match(time,/canSaveWeek=canWriteWeek&&canVerifyWeek/);
  const editor=time.slice(time.indexOf('function WeeklyTimeModal('),time.indexOf('function ValidationsPanel('));
  assert.match(editor,/if\(!canSaveWeek\)\{setSaveError\(scopeUnavailable\);return;\}/);
  assert.match(editor,/if\(assignment&&!staffingOwnTimeIncludesDay\(assignment,date\)\)return/);

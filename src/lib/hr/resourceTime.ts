@@ -129,34 +129,47 @@ export function resourceTimeWeeklySaveState(mode:'draft'|'next'|'submit',submitt
 }
 
 type WeeklyTimeCommand={id:string;expected_updated_at:string|null;values:Record<string,unknown>};
-const weeklyDraftMeasures=['avv_hours','management_hours','production_hours','rework_hours','training_hours',
+const weeklyTimeMeasures=['avv_hours','management_hours','production_hours','rework_hours','training_hours',
  'intercontract_hours','total_hours','purchase_cost','expense_cost'] as const;
-type WeeklyDraftReadback=TimeSubmissionEntry&Partial<Record<typeof weeklyDraftMeasures[number],number|string|null>>&{
+type WeeklyTimeReadback=TimeSubmissionEntry&Partial<Record<typeof weeklyTimeMeasures[number],number|string|null>>&{
  submitted_at?:string|null;
  comments?:string|null;
  purchase_currency?:string|null;
  expense_currency?:string|null;
 };
 
-/** Confirm the exact draft batch after the governed read refresh. */
-export function resourceTimeWeeklyDraftReadback(
- organizationId:string,commands:readonly WeeklyTimeCommand[],
- entries:readonly WeeklyDraftReadback[],
+/** Confirm the exact weekly batch against the current canonical rows, even without an acknowledgement. */
+function resourceTimeWeeklyReadback(
+ organizationId:string,commands:readonly WeeklyTimeCommand[],entries:readonly WeeklyTimeReadback[],status:'draft'|'submitted',
 ){
+ if(!organizationId)return false;
  if(!commands.length||new Set(commands.map(command=>command.id)).size!==commands.length)return false;
  return commands.every(command=>{
   const matches=entries.filter(entry=>entry.id===command.id);
   if(matches.length!==1)return false;
   const [entry]=matches;
   const expected=command.values;
-  return entry.status==='draft'&&entry.validation_manager_status==='draft'&&entry.submitted_at===null&&
-   resourceTimeWeeklyDraftAllowed(organizationId,entry.employee_id,String(expected.employee_id),entry)&&
-   entry.updated_at!==command.expected_updated_at&&entry.activity_date===expected.activity_date&&
+  if(entry.organization_id!==organizationId||!entry.employee_id||entry.employee_id!==expected.employee_id||
+   entry.archived_at||entry.is_availability_row||entry.manager_validated_at||entry.finalized_at||
+   entry.status!==status||entry.validation_manager_status!==status||expected.status!==status||
+   expected.validation_manager_status!==status||entry.updated_at===command.expected_updated_at)return false;
+  try{resourceTimeVersionFilter(entry);}catch{return false;}
+  const sameSubmission=status==='draft'?entry.submitted_at===null&&expected.submitted_at===null
+   :typeof expected.submitted_at==='string'&&!!entry.submitted_at&&Date.parse(entry.submitted_at)===Date.parse(expected.submitted_at);
+  return sameSubmission&&entry.activity_date===expected.activity_date&&
    entry.canonical_project_id===expected.canonical_project_id&&entry.activity_type===expected.activity_type&&
-   weeklyDraftMeasures.every(measure=>entry[measure]!=null&&Number(entry[measure])===expected[measure])&&
+   weeklyTimeMeasures.every(measure=>entry[measure]!=null&&Number(entry[measure])===expected[measure])&&
    (entry.purchase_currency??null)===expected.purchase_currency&&(entry.expense_currency??null)===expected.expense_currency&&
    (entry.comments??null)===expected.comments;
  });
+}
+
+export function resourceTimeWeeklyDraftReadback(organizationId:string,commands:readonly WeeklyTimeCommand[],entries:readonly WeeklyTimeReadback[]){
+ return resourceTimeWeeklyReadback(organizationId,commands,entries,'draft');
+}
+
+export function resourceTimeWeeklySubmissionReadback(organizationId:string,commands:readonly WeeklyTimeCommand[],entries:readonly WeeklyTimeReadback[]){
+ return resourceTimeWeeklyReadback(organizationId,commands,entries,'submitted');
 }
 
 type TimeArchiveEntry=TimeValidationEntry&{organization_id:string;finalized_at?:string|null;manager_validated_at?:string|null};

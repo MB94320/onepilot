@@ -2,6 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import * as timeContract from '../../src/lib/hr/resourceTime.ts';
+import * as timeAlerts from '../../src/lib/hr/resourceTimeAlerts.ts';
 import {resourceTimeSaveError,resourceTimeSameDecisionRows,resourceTimeDecisionConfirmed,resourceTimeDecisionRows,resourceTimeRejectionRemainder} from '../../src/lib/hr/resourceTime.ts';
 test('an uncertain Time acknowledgement requires server reread and never claims rollback or leaks diagnostics',()=>{
  const message=resourceTimeSaveError('NETWORK','SENSITIVE_SENTINEL');assert.match(message,/non confirmée/);assert.match(message,/relecture serveur/);assert.ok(!message.includes('SENSITIVE_SENTINEL'));assert.ok(!message.includes('Aucune ligne'));
@@ -186,9 +187,77 @@ test('a weekly draft command uses the existing RPC with a stable ID and can be v
  assert.equal(timeContract.resourceTimeWeeklyDraftReadback(tenant,[command],readback),true);
  assert.equal(timeContract.resourceTimeWeeklyDraftReadback(tenant,[command],[]),false);
  const source=readFileSync('src/components/hr/HrTimeActivitiesPage.tsx','utf8');
- assert.match(source,/if\(mode!=='draft'\)throw error;[\s\S]*?const refreshed=await onSaved\(\)/);
+ assert.match(source,/catch\{\/\* The transaction may have completed before the response was lost\. \*\/\}\s*if\(!await refreshWeek\(attempt\)\)/);
  assert.match(source,/expected_updated_at:existing\?\.updated_at\?\?null/);
  assert.match(source,/scopeUnavailable/);
+});
+
+
+test('weekly submission accepts only the exact saved batch with its submitted stamp and current versions',()=>{
+ const tenant='10000000-0000-4000-8000-000000000001';
+ const stamp='2026-11-06T17:00:00.000Z',previous='2026-11-06T16:59:01.100Z';
+ const values={employee_id:'self',canonical_project_id:'project',activity_date:'2026-11-06',activity_type:'project_delivery',
+  avv_hours:0,management_hours:0,production_hours:4,rework_hours:0,training_hours:0,intercontract_hours:0,total_hours:4,
+  purchase_cost:0,expense_cost:0,purchase_currency:null,expense_currency:null,comments:'Integration',
+  ...timeContract.resourceTimeWeeklySaveState('submit',stamp),
+ };
+ const first={id:'20000000-0000-4000-8000-000000000001',expected_updated_at:previous,values};
+ const second={id:'20000000-0000-4000-8000-000000000002',expected_updated_at:null,values:{...values,activity_date:'2026-11-07'}};
+ const stored={id:first.id,organization_id:tenant,updated_at:stamp,...values,submitted_at:'2026-11-06T18:00:00+01:00'};
+ const storedSecond={...stored,id:second.id,activity_date:second.values.activity_date};
+ const verify=timeContract.resourceTimeWeeklySubmissionReadback;
+ assert.equal(verify(tenant,[first,second],[stored,storedSecond]),true);
+ assert.equal(verify(tenant,[first,second],[stored]),false);
+ assert.equal(verify(tenant,[first,second],[stored,storedSecond,{...storedSecond,organization_id:'different'}]),false);
+ for(const changed of [
+  {...stored,updated_at:previous},{...stored,updated_at:'invalid'},{...stored,organization_id:'different'},
+  {...stored,employee_id:'other'},{...stored,canonical_project_id:'other'},{...stored,activity_date:'2026-11-05'},
+  {...stored,submitted_at:'2026-11-06T16:59:00Z'},{...stored,submitted_at:null},{...stored,validation_manager_status:'approved'},
+  {...stored,finalized_at:stamp},{...stored,archived_at:stamp},{...stored,production_hours:0},{...stored,comments:'Other version'},
+ ]){
+  assert.equal(verify(tenant,[first,second],[changed,storedSecond]),false);
+ }
+ assert.equal(verify(tenant,[{...first,values:{...first.values,status:'draft'}}],[stored]),false);
+});
+
+test('a lost weekly submit acknowledgement is recoverable through the existing RPC contract and canonical read',async()=>{
+ const tenant='10000000-0000-4000-8000-000000000001',id='20000000-0000-4000-8000-000000000001';
+ const stamp='2026-11-06T17:00:00Z';
+ const values={employee_id:'self',canonical_project_id:'atlas',activity_date:'2026-11-06',activity_type:'project_delivery',
+  avv_hours:0,management_hours:0,production_hours:3,rework_hours:0,training_hours:0,intercontract_hours:0,total_hours:3,
+  purchase_cost:0,expense_cost:0,purchase_currency:null,expense_currency:null,comments:'Per verified assignment',
+  ...timeContract.resourceTimeWeeklySaveState('submit',stamp)};
+ const command={id,expected_updated_at:null,values};
+ const writes:unknown[]=[];
+ const stored:Parameters<typeof timeContract.resourceTimeWeeklySubmissionReadback>[2][number][]=[];
+ const client={rpc(name:string,args:unknown){
+  writes.push([name,args]);
+  stored.push({id,organization_id:tenant,updated_at:'2026-11-06T17:00:01Z',...values});
+  return Promise.resolve({data:null,error:{code:'NETWORK'},status:503});
+ }};
+ const source=readFileSync('src/lib/hr/saveTimeEntries.ts','utf8');
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
+ const exports:Record<string,unknown>={};
+ new Function('require','exports',compiled)((name:string)=>name==='./resourceTime'?timeContract:{createClient:()=>client},exports);
+ const save=exports.saveTimeEntries as typeof import('../../src/lib/hr/saveTimeEntries.ts').saveTimeEntries;
+ await assert.rejects(save(tenant,[command]),/non confirmée/);
+ assert.equal(timeContract.resourceTimeWeeklySubmissionReadback(tenant,[command],[]),false);
+ assert.equal(timeContract.resourceTimeWeeklySubmissionReadback(tenant,[command],stored),true);
+ assert.deepEqual(writes,[['p6one_hr_save_time_entries',{p_organization_id:tenant,p_entries:[command]}]]);
+ const editor=readFileSync('src/components/hr/HrTimeActivitiesPage.tsx','utf8');
+ const verify=editor.slice(editor.indexOf('async function verifyWeekOnly()'),editor.indexOf("async function save(mode:'draft'"));
+ assert.match(verify,/if\(!unconfirmed\|\|!canVerifyWeek\|\|pending.current\)return/);
+ assert.match(verify,/await refreshWeek\(unconfirmed\)/);
+ assert.doesNotMatch(verify,/saveTimeEntries|\.rpc/);
+ assert.match(editor,/resourceTimeWeeklySubmissionReadback\(data\.organization\.id,commands,refreshed\.entries\)\)return false;\s*onSubmitted/);
+ assert.match(editor,/!recoveringArchive&&!recoveringWeek/);
+ assert.match(editor,/onSubmitted=\{ids=>\{if\(ownedWeeklyDraft\.assignment\)setWeeklySubmissionReceipt/);
+ assert.match(editor,/tab:'alerts'[^\n]+submittedTimeAlertSelection\(row\.id,'submitted'\)/);
+ const location=new URL('https://local.test/asteria/rh/temps-activites?tab=alerts&timeAlert=submitted&timeAlertEntry='+id);
+ const reloaded=new URL(location.href);
+ const queued=timeAlerts.resourceTimeAlerts(stored,row=>row.total_hours??0,()=>0).rows.submitted;
+ assert.equal(timeAlerts.resourceTimeAlertEntry(queued,reloaded.searchParams.getAll('timeAlertEntry'),tenant)?.id,id);
+ assert.equal(timeAlerts.resourceTimeAlertEntry(queued,reloaded.searchParams.getAll('timeAlertEntry'),'outside'),null);
 });
 
 test('the alert action checks tenant authority and uses a readback before updating the outcome',()=>{

@@ -17,7 +17,7 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {projectStaffingTimeOriginKey,staffingTimeContext,staffingTimeEligibleStatuses,staffingOwnTimeScope,staffingOwnTimeScopeMatches,staffingOwnTimeInitialWeek,staffingOwnTimeWeekAllowed,staffingOwnTimeIncludesDay,type StaffingOwnTimeScope} from '@/lib/hr/staffingRecordNavigation';
 import {resource360TimeContext,resource360TimeCopy,resource360TimeDefaults} from '@/lib/hr/resource360TimeNavigation';
 import {resourceTimeAlertEntry,resourceTimeAlerts,submittedTimeAlertSelection,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
-import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeSameDecisionRows,resourceTimeRejectionRemainder,resourceTimeSubmissionIssue,resourceTimeSubmissionReadback,resourceTimeWeeklyDraftAllowed,resourceTimeWeeklySaveState,resourceTimeWeeklyDraftReadback,resourceTimeDecisionConfirmed,resourceTimeCanArchive,resourceTimeArchiveConfirmed,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
+import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeSameDecisionRows,resourceTimeRejectionRemainder,resourceTimeSubmissionIssue,resourceTimeSubmissionReadback,resourceTimeWeeklyDraftAllowed,resourceTimeWeeklySaveState,resourceTimeWeeklyDraftReadback,resourceTimeWeeklySubmissionReadback,resourceTimeDecisionConfirmed,resourceTimeCanArchive,resourceTimeArchiveConfirmed,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
 import {readTimeProjectDetail,resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref,resourceTimeScopeIncludes,type ResourceTimeAvailabilityScope} from '@/lib/hr/resourceTimeProjects';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
 import {ResourceDataTable} from './ResourceDataTable';
@@ -1507,26 +1507,33 @@ function storedWeekLines(data:TimeData,employeeId:string,projectId:string|null,m
  return emptyWeekLines(monday).map(line=>{const row=timeEditorEntry(data,employeeId,projectId,line.date);return !row?line:{...line,avv:String(row.avv_hours??0),management:String(row.management_hours??0),production:String(row.production_hours??0),rework:String(row.rework_hours??0),training:String(row.training_hours??0),intercontract:String(row.intercontract_hours??0),purchase:String(row.purchase_cost??0),expense:String(row.expense_cost??0),comments:row.comments??''};});
 }
 
+type WeeklyTimeAttempt={mode:'draft'|'next'|'submit';commands:TimeSaveCommand[];acknowledged:boolean};
+
 function WeeklyTimeModal({
   data: incomingData,
   assignment,
   canSaveWeek,
+  canVerifyWeek,
   onClose,
   onSaved,
   onDraftSaved,
+  onSubmitted,
 }: {
   data: TimeData;
   assignment: StaffingOwnTimeScope|null;
   canSaveWeek: boolean;
+  canVerifyWeek: boolean;
   onClose: () => void;
   onSaved: () => Promise<TimeData>;
   onDraftSaved: (count:number) => void;
+  onSubmitted: (ids:string[]) => void;
 }) {
   const data=incomingData;
   const english=useP6SelectorLanguage()==='EN';
   const scopeUnavailable=english?'The current entry scope could not be verified.':'Le périmètre de saisie actuel n’a pas pu être vérifié.';
   const formId=useId(),pending=useRef(false),draftIds=useRef(new Map<string,string>());
   const [committed,setCommitted]=useState(false);
+  const [unconfirmed,setUnconfirmed]=useState<WeeklyTimeAttempt|null>(null);
   const firstEmployee = assignment?.employeeId ?? data.selfEmployeeId ?? '';
   const today = toIsoDate(new Date());
   const [employeeId, setEmployeeId] = useState(firstEmployee);
@@ -1634,6 +1641,44 @@ function WeeklyTimeModal({
     const amount=[line.avv,line.management,line.production,line.rework,line.training,line.intercontract,line.purchase,line.expense].some(value=>Number(value)>0);
     return !dayLock(line.date)&&unplanned(line.date)&&amount&&JSON.stringify(line)!==JSON.stringify(original);
   }
+  async function refreshWeek(attempt:WeeklyTimeAttempt){
+    const {mode,commands}=attempt;
+    const refreshed=await onSaved();
+    if(refreshed.organization.id!==data.organization.id||refreshed.selfEmployeeId!==employeeId)return false;
+    if(assignment){
+      const cursor={resource:assignment.employeeId,project:'project:'+assignment.projectId,timeAssignmentId:assignment.assignmentId,
+       timeAssignmentFrom:assignment.from,timeAssignmentTo:assignment.to};
+      const refreshedScope=refreshed.assignmentsAvailable
+       ?staffingOwnTimeScope(staffingTimeContext(data.organization.id,cursor,refreshed.assignments),cursor,refreshed.selfEmployeeId,refreshed.projects):null;
+      if(!staffingOwnTimeScopeMatches(assignment,refreshedScope))return false;
+    }
+    if(mode==='draft'){
+      if(!resourceTimeWeeklyDraftReadback(data.organization.id,commands,refreshed.entries))return false;
+      onDraftSaved(commands.length);
+    }else{
+      if(!resourceTimeWeeklySubmissionReadback(data.organization.id,commands,refreshed.entries))return false;
+      onSubmitted(commands.map(command=>command.id));
+    }
+    setUnconfirmed(null);
+    setSaveError('');
+    if(mode==='next'){
+      loadWeek(nextWeek,refreshed);
+      setCommitted(false);
+    }else onClose();
+    return true;
+  }
+
+  const readbackError=(attempt:WeeklyTimeAttempt)=>attempt.acknowledged
+   ?(english?'The server acknowledged the save. Verify the stored entries before editing again.':'Le serveur a accusé réception. Vérifiez les pointages enregistrés avant de modifier la saisie.')
+   :(english?'The save could not be confirmed. Verify the stored entries before trying again.':'La sauvegarde n’a pas pu être confirmée. Vérifiez les pointages enregistrés avant de réessayer.');
+  async function verifyWeekOnly(){
+    if(!unconfirmed||!canVerifyWeek||pending.current)return;
+    pending.current=true;setSaving(true);
+    try{if(!await refreshWeek(unconfirmed))setSaveError(readbackError(unconfirmed));}
+    catch{setSaveError(readbackError(unconfirmed));}
+    finally{pending.current=false;setSaving(false);}
+  }
+
   async function save(mode:'draft'|'next'|'submit') {
     if(pending.current||committed)return;
     if(!canSaveWeek){setSaveError(scopeUnavailable);return;}
@@ -1651,7 +1696,8 @@ function WeeklyTimeModal({
     if(mode==='draft'&&changedLines.some(line=>dayLock(line.date)||!resourceTimeWeeklyDraftAllowed(
      data.organization.id,data.selfEmployeeId,employee.id,timeEditorEntry(data,employee.id,project.id??null,line.date),
     ))){setSaveError(draftConflict);return;}
-    pending.current=true;setSaving(true);setSaveError('');let confirmed=false;
+    pending.current=true;setSaving(true);setSaveError('');
+    let attempt:WeeklyTimeAttempt|null=null;
     try {
       const commands:TimeSaveCommand[]=[];
       const saveState=resourceTimeWeeklySaveState(mode,new Date().toISOString());
@@ -1718,33 +1764,23 @@ function WeeklyTimeModal({
        setSaveError(english?'No modified time entries to save.':'Aucune saisie modifiée à enregistrer.');
        return;
       }
+      attempt={mode,commands,acknowledged:false};
+      setCommitted(true);
       try{
        const saved=await saveTimeEntries(data.organization.id,commands);
-       confirmed=resourceTimeDecisionConfirmed(commands.map(command=>command.id),saved);
-      }catch(error){
-       if(mode!=='draft')throw error;
-       // The draft may exist even if the response was lost before it reached the form.
+       attempt.acknowledged=resourceTimeDecisionConfirmed(commands.map(command=>command.id),saved);
+      }catch{/* The transaction may have completed before the response was lost. */}
+      if(!await refreshWeek(attempt)){
+       setUnconfirmed(attempt);
+       setSaveError(readbackError(attempt));
       }
-      setCommitted(true);
-      const refreshed=await onSaved();
-      if(mode==='draft'){
-       if(refreshed.organization.id!==data.organization.id||
-        !resourceTimeWeeklyDraftReadback(data.organization.id,commands,refreshed.entries))throw Error('TIME_DRAFT_READBACK_UNCONFIRMED');
-       onDraftSaved(commands.length);
-       onClose();
+    } catch {
+      if(attempt){
+       setUnconfirmed(attempt);
+       setSaveError(readbackError(attempt));
       }else{
-       if(!confirmed)throw Error('TIME_WEEK_WRITE_UNCONFIRMED');
-       if(mode==='submit')onClose();
-       else{
-        loadWeek(nextWeek,refreshed);
-        setCommitted(false);
-       }
+       setSaveError(english?'Check the entered values before saving.':'Vérifiez la saisie avant d’enregistrer.');
       }
-    } catch (error) {
-      setCommitted(true);
-      const unconfirmed=english?'Save could not be confirmed. Reopen the period and check the stored entries before trying again.':'Sauvegarde non confirmée. Rouvrez la période et vérifiez les pointages enregistrés avant de réessayer.';
-      const rereadRequired=english?'The server acknowledged the save, but the stored entries could not be verified. Reopen the period before editing again.':'Le serveur a accusé réception, mais les pointages enregistrés n’ont pas pu être vérifiés. Rouvrez la période avant une nouvelle saisie.';
-      setSaveError(confirmed?rereadRequired:!english&&error instanceof Error&&!error.message.startsWith('TIME_')?error.message:unconfirmed);
     } finally {
       pending.current=false;setSaving(false);
     }
@@ -1936,8 +1972,11 @@ function WeeklyTimeModal({
               </tbody>
             </table>
           </div>
-          {saveError&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{saveError}</p>}
        </fieldset>
+       {saveError&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{saveError}</p>}
+       {unconfirmed&&<P6Button type="button" disabled={!canVerifyWeek||saving} loading={saving} onClick={()=>void verifyWeekOnly()}>
+        {english?'Verify saved time entries':'Vérifier les pointages enregistrés'}
+       </P6Button>}
        <P6FormFooter formId={formId} onCancel={()=>void canDiscard().then(allowed=>{if(allowed)onClose();})} busy={saving} disabled={!canSaveForm}
         disabledReason={!canSaveWeek?scopeUnavailable:committed?(english?'Reload the saved period.':'Rechargez la période enregistrée.'):!dirty?(english?'No changes to save.':'Aucune modification à enregistrer.'):(english?'Choose an authorized resource and activity.':'Sélectionnez une ressource et une activité autorisées.')}
         saveLabel={english?'Submit and close':'Soumettre et fermer'} secondaryActions={<>
@@ -2978,8 +3017,9 @@ export default function HrTimeActivitiesPage({
   const [archiveReceipt,setArchiveReceipt]=useState<{organizationId:string;count:number}|null>(null);
   const submissionPending=useRef(false);
   const [submission,setSubmission]=useState<{row:TimeEntry;submittedAt:string;state:'pending'|'unconfirmed'|'confirmed'|'unchanged';rejected:boolean}|null>(null);
-  const [weeklyDraft,setWeeklyDraft]=useState<{organizationId:string;assignment:StaffingOwnTimeScope|null}|null>(null);
-  const [weeklyDraftReceipt,setWeeklyDraftReceipt]=useState<{organizationId:string;count:number}|null>(null);
+  const [weeklyDraft,setWeeklyDraft]=useState<{organizationId:string;employeeId:string;assignment:StaffingOwnTimeScope|null}|null>(null);
+  const [weeklyDraftReceipt,setWeeklyDraftReceipt]=useState<{organizationId:string;employeeId:string;count:number}|null>(null);
+  const [weeklySubmissionReceipt,setWeeklySubmissionReceipt]=useState<{organizationId:string;assignment:StaffingOwnTimeScope;ids:string[]}|null>(null);
   const [drawer, setDrawer] = useState<{
     summary: ProjectSummary;
     mode: DrawerMode;
@@ -3035,7 +3075,9 @@ export default function HrTimeActivitiesPage({
     submission.row.organization_id===query.data?.organization.id?submission:null;
   const recoveringSubmission=Boolean(alertSubmission&&(alertSubmission.state==='pending'||alertSubmission.state==='unconfirmed'));
   const recoveringArchive=Boolean(canVerifySubmission&&archive&&archive.summary.organization_id===query.data?.organization.id&&activeTab==='entries'&&(archive.state==='pending'||archive.state==='unconfirmed'));
-  if (!query.data||query.error&&!(rejection&&activeTab==='validations'&&rejection.summary.organization_id===query.data.organization.id)&&!recoveringSubmission&&!recoveringArchive) return <div className="space-y-4">
+  const ownedWeeklyDraft=canVerifySubmission&&weeklyDraft?.organizationId===query.data?.organization.id&&weeklyDraft?.employeeId===query.data?.selfEmployeeId?weeklyDraft:null;
+  const recoveringWeek=Boolean(ownedWeeklyDraft);
+  if (!query.data||query.error&&!(rejection&&activeTab==='validations'&&rejection.summary.organization_id===query.data.organization.id)&&!recoveringSubmission&&!recoveringArchive&&!recoveringWeek) return <div className="space-y-4">
     <PageHeader title={english?'Time & activities':'Temps & activités'} subtitle={english?'Time entries and approvals in the Resources scope.':'Pointages et validations du périmètre Ressources.'}/>
     <P6EmptyState title={english?'Time entries unavailable':'Lecture des pointages indisponible'} description={english?'Reload the time entries to check their current status.':'Rechargez les pointages pour vérifier leur état actuel.'} action={<P6Button onClick={() => void query.refetch()}>{english?'Retry':'Réessayer'}</P6Button>}/>
   </div>;
@@ -3057,11 +3099,17 @@ export default function HrTimeActivitiesPage({
     from:assignmentContext?.from??resourceContext?.from,to:assignmentContext?.to??resourceContext?.to,
   };
   const selfEmployee=data.employees.find(employee=>employee.id===data.selfEmployeeId);
-  const ownAssignment=staffingOwnTimeScope(tenantSwitching||query.isError?null:assignmentContext,workspace,selfEmployee?.id??null,data.projects);
+  const readableOwnAssignment=staffingOwnTimeScope(assignmentContext,workspace,selfEmployee?.id??null,data.projects);
+  const ownAssignment=tenantSwitching||query.isError?null:readableOwnAssignment;
   const canWriteWeek=canVerifySubmission&&!query.isError&&viewCapabilities.canWrite&&data.weeklyAvailable;
-  const canOpenWeek=canWriteWeek&&(!assignmentRequested||!!ownAssignment);
-  const canSaveWeek=canWriteWeek&&weeklyDraft?.organizationId===data.organization.id&&
-    (weeklyDraft.assignment?staffingOwnTimeScopeMatches(weeklyDraft.assignment,ownAssignment):!assignmentRequested);
+  const canOpenWeek=canWriteWeek&&!!selfEmployee&&(!assignmentRequested||!!ownAssignment);
+  const canVerifyWeek=!!ownedWeeklyDraft&&
+    (ownedWeeklyDraft.assignment?staffingOwnTimeScopeMatches(ownedWeeklyDraft.assignment,readableOwnAssignment):!assignmentRequested);
+  const canSaveWeek=canWriteWeek&&canVerifyWeek;
+  const submittedWeekEntries=canVerifySubmission&&!query.isError&&weeklySubmissionReceipt?.organizationId===data.organization.id&&
+    staffingOwnTimeScopeMatches(weeklySubmissionReceipt.assignment,ownAssignment)
+    ?data.entries.filter(row=>weeklySubmissionReceipt.ids.includes(row.id)&&row.organization_id===data.organization.id&&resourceTimeIsSubmitted(row))
+    :[];
   const weekDisabledReason=!capabilities.canWrite
     ?(english?'Resources WRITE permission is required.':'L’autorisation Ressources/WRITE est requise.')
     :!data.weeklyAvailable
@@ -3275,21 +3323,29 @@ export default function HrTimeActivitiesPage({
              {assignmentContext?.returnModule==='projects'?(english?'Return to the Project assignment':'Revenir à l’affectation Projet'):(english?'Return to staffing assignment':'Revenir à l’affectation')}
             </Link>}
             {resourceContext&&<Link className={goldenSecondaryButtonClassName} href={resourceContext.returnHref} prefetch={false}>{resourceContextCopy.back}</Link>}
-          </>} primaryAction={<P6Button variant="primary" onClick={() => {if(canOpenWeek){setWeeklyDraftReceipt(null);setWeeklyDraft({organizationId:data.organization.id,assignment:ownAssignment});}}} disabled={!canOpenWeek} disabledReason={weekDisabledReason}>
+          </>} primaryAction={<P6Button variant="primary" onClick={() => {if(canOpenWeek&&selfEmployee){setWeeklyDraftReceipt(null);setWeeklySubmissionReceipt(null);setWeeklyDraft({organizationId:data.organization.id,employeeId:selfEmployee.id,assignment:ownAssignment});}}} disabled={!canOpenWeek} disabledReason={weekDisabledReason}>
               <Plus className="h-4 w-4" />
               {english?'Enter my weekly time':'Saisir ma semaine'}
             </P6Button>}
       />,
       form:<>
-        {canVerifySubmission&&weeklyDraftReceipt?.organizationId===data.organization.id&&<p className="text-sm" role="status">
+        {canVerifySubmission&&weeklyDraftReceipt?.organizationId===data.organization.id&&weeklyDraftReceipt.employeeId===data.selfEmployeeId&&<p className="text-sm" role="status">
          {english?'Time entries saved as drafts':'Pointages enregistrés comme brouillons'} ({formatP6Number(weeklyDraftReceipt.count,{locale:english?'en':'fr'})})
         </p>}
-        {weeklyDraft?.organizationId===data.organization.id&&<WeeklyTimeModal
+        {submittedWeekEntries.length>0&&<div className="flex flex-wrap items-center gap-2 text-sm">
+         <p role="status">{english?'Time entries submitted for approval':'Pointages soumis à validation'} ({formatP6Number(submittedWeekEntries.length,{locale:english?'en':'fr'})})</p>
+         {submittedWeekEntries.map(row=><P6Button key={row.id} onClick={()=>setWorkspace({tab:'alerts',timeProjectDetail:'',timeResourceSummary:'',search:'',period:'all',currency:'all',valuation:'all',coverage:'all',...resource360TimeDefaults,...submittedTimeAlertSelection(row.id,'submitted')})}>
+          {english?'View submitted entry':'Voir le pointage soumis'} · {formatP6Date(row.activity_date,{locale:english?'en':'fr'})}
+         </P6Button>)}
+        </div>}
+        {ownedWeeklyDraft&&<WeeklyTimeModal
           data={data}
-          assignment={weeklyDraft.assignment}
+          assignment={ownedWeeklyDraft.assignment}
           canSaveWeek={canSaveWeek}
+          canVerifyWeek={canVerifyWeek}
           onClose={() => setWeeklyDraft(null)}
-          onDraftSaved={count=>setWeeklyDraftReceipt({organizationId:data.organization.id,count})}
+          onDraftSaved={count=>setWeeklyDraftReceipt({organizationId:data.organization.id,employeeId:ownedWeeklyDraft.employeeId,count})}
+          onSubmitted={ids=>{if(ownedWeeklyDraft.assignment)setWeeklySubmissionReceipt({organizationId:data.organization.id,assignment:ownedWeeklyDraft.assignment,ids});}}
           onSaved={async()=>{const result=await query.refetch();if(result.error||!result.data)throw Error('TIME_WEEK_REFRESH_FAILED');return result.data;}}
         />}
       </>,
