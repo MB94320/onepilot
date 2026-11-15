@@ -16,7 +16,7 @@ test("business presentation distinguishes canonical fields without displaying te
 });
 test("new plan action reuses audited installed command, confirms a valid dirty change and never triggers billing",()=>{
  const source=readFileSync("src/components/admin/AdminSubscriptionActions.tsx","utf8");
- for(const text of ['context.scope!=="platform"','context.authoritySource!=="platform_superadmin"','action:"change_plan"','!dirty || !valid','result.verified','router.refresh()','P6Modal','historique reste conservé'])assert.ok(source.includes(text));
+ for(const text of ['context.scope!=="platform"','context.authoritySource!=="platform_superadmin"','action:"change_plan"','!dirty || !valid','confirmedAdminPlanChange','router.refresh()','P6Modal','historique reste conservé'])assert.ok(source.includes(text));
  assert.ok(!/stripe|service_role|assign_platform_subscription/.test(source));
 });
 test("security, alerts, sessions and analytics are distinct and use authorized real sources",()=>{

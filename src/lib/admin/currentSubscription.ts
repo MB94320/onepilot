@@ -1,6 +1,17 @@
 import {formatP6Currency, formatP6Date, p6MeasuredNumber} from '../p6-ui/formatters.ts';
 
+import {accountSubscriptionReceipt} from "../subscription/accountSubscriptionConfirmation.ts";
+
 type SubscriptionRow = Readonly<Record<string, unknown>>;
+
+export function confirmedAdminPlanChange(value:unknown,expected:{tenantId:string;previousId:string;cycle:string}) {
+  if(!value||typeof value!=="object"||Array.isArray(value))return false;
+  const response=value as SubscriptionRow;
+  if(response.ok!==true||response.verified!==true||response.action!=="change_plan"||
+    response.tenantId!==expected.tenantId||response.targetId!==expected.previousId)return false;
+  const receipt=accountSubscriptionReceipt(response.result,"CHANGE_PLAN",expected.previousId);
+  return receipt?.billingCycle===expected.cycle;
+}
 
 function sameOrganization(row: SubscriptionRow, source: SubscriptionRow) {
   return typeof row.organization_id === 'string' && row.organization_id !== '' &&

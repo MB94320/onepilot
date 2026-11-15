@@ -4,6 +4,7 @@ import { getAdminContext } from "./context";
 import { AdminDenied, type AdminScope } from "@/lib/admin/adminContext";
 import { parseAdminCommand } from "@/lib/admin/adminCommand";
 import { createClient } from "@/lib/supabase/server";
+import { accountSubscriptionReceipt } from "@/lib/subscription/accountSubscriptionConfirmation";
 const headers={"Cache-Control":"private, no-store"};
 const errors:Record<string,string>={TENANT_DENIED:"Cette organisation n’est pas autorisée.",ROLE_DENIED:"Votre rôle ne permet pas cette action.",ENTITLEMENT_DENIED:"Cette action n’est pas autorisée par votre abonnement.",VALIDATION_ERROR:"Vérifiez la cible, le motif et les valeurs saisies.",NOT_FOUND:"La cible n’existe plus dans ce périmètre.",CONFLICT:"L’action entre en conflit avec l’état actuel. Actualisez puis vérifiez les données.",SEAT_LIMIT_EXCEEDED:"Aucun siège n’est disponible pour cette invitation.",MFA_REQUIRED:"La vérification en deux étapes est requise.",SESSION_REVOKED:"Votre session a été révoquée. Reconnectez-vous.",SESSION_REQUIRED:"Une session authentifiée est requise.",FORBIDDEN:"Accès refusé.",ADMIN_CUTOVER_REQUIRED:"Le contrat serveur LOT 3 n’est pas encore activé.",MUTATION_VERIFICATION_PENDING:"La mutation a été enregistrée, mais la seconde lecture n’est pas confirmée. Actualisez avant toute nouvelle action."};
 function failure(code:string,status:number){return NextResponse.json({error:code,message:errors[code] ?? "L’action a été refusée ou le service est indisponible."},{status,headers});}
@@ -11,8 +12,12 @@ type RpcPayload={result:Record<string,unknown>};
 async function verifyCommand(db:Awaited<ReturnType<typeof createClient>>,command:ReturnType<typeof parseAdminCommand>,payload:RpcPayload,scope:AdminScope){
  const result=payload.result;
  if(command.action === "change_plan"){
-  const read=await db.from("platform_subscriptions").select("id,plan_version_id,billing_cycle").eq("organization_id",command.tenantId).eq("id",String(result.subscription_id)).maybeSingle();
-  return !read.error && read.data?.plan_version_id===command.payload.plan_version_id && read.data?.billing_cycle===command.payload.billing_cycle;
+  const receipt=accountSubscriptionReceipt(result,"CHANGE_PLAN",command.targetId);
+  if(!receipt||receipt.billingCycle!==command.payload.billing_cycle)return false;
+  const read=await db.from("platform_subscriptions").select("id,organization_id,is_current,plan_version_id,billing_cycle,status")
+   .eq("organization_id",command.tenantId).eq("id",receipt.subscriptionId).eq("is_current",true).maybeSingle();
+  return !read.error && read.data?.id===receipt.subscriptionId && read.data.organization_id===command.tenantId && read.data.is_current===true &&
+   read.data.plan_version_id===command.payload.plan_version_id && read.data.billing_cycle===receipt.billingCycle && read.data.status===receipt.status;
  }
  if(["suspend_membership","reactivate_membership","set_membership_role","set_membership_modules"].includes(command.action)){
   const read=await db.from("organization_members").select("user_id,role,status,module_keys").eq("organization_id",command.tenantId).eq("user_id",command.targetId).maybeSingle();
@@ -61,6 +66,12 @@ export async function handleAdminCommand(request:Request,scope:AdminScope,refere
    const context=await getAdminContext(scope,reference);
    const command=parseAdminCommand(context,JSON.parse(text));
    const db=await createClient();
+   if(command.action==="change_plan"){
+    const current=await db.from("platform_subscriptions").select("id,organization_id,is_current")
+     .eq("organization_id",command.tenantId).eq("is_current",true).maybeSingle();
+    if(current.error)return failure("SOURCE_OF_TRUTH_UNAVAILABLE",503);
+    if(current.data?.id!==command.targetId||current.data.organization_id!==command.tenantId||current.data.is_current!==true)return failure("CONFLICT",409);
+   }
    // JWT-bound database RPC: final AAL/session/role/tenant guard + mutation/audit atomicity.
    const result=await db.rpc("p6_admin_command" as never,{p_scope:scope,p_tenant:command.tenantId,p_action:command.action,p_target:command.targetId,p_reason:command.reason,p_payload:command.payload} as never);
    if(result.error){if(result.error.code==="PGRST202")return failure("ADMIN_CUTOVER_REQUIRED",503);const code=Object.keys(errors).find(key=>result.error.message.includes(key)) ?? "FORBIDDEN";return failure(code,code === "VALIDATION_ERROR" ? 400 : 403);}
