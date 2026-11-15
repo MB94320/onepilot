@@ -91,7 +91,11 @@ test('WBS PATCH blocks a cycle or an incomplete graph and preserves the existing
   new Function('require','exports',route)((name:string)=>deps[name]??{},output);
   const PATCH=output.PATCH as typeof import('../../src/app/api/organizations/[orgId]/projects/[id]/mutations/route.ts').PATCH;
   const expectedBaselines=scenario==='delete'?taskDependencyBaseline(graph.filter(edge=>edge.successor_task_id===task)):[];
-  const dependencies=scenario==='cycle'?[two]:scenario==='delete'?[]:[allowed];
+  const archived={id:two,organization_id:tenant,project_id:project,archived_at:'2026-11-15'};
+  const repair=taskDependencies.taskDependencyAvailability(tenant,project,task,[archived],[two]);
+  const dependencies=scenario==='cycle'?[two]:scenario==='delete'
+   ?taskDependencyPatch(expectedBaselines,repair.availablePredecessors).dependencies:[allowed];
+  if(scenario==='delete')assert.deepEqual(repair.unavailable,[{id:two,archived}]);
   const response=await PATCH(new Request('http://localhost/api/organizations/asteria/projects/'+project+'/mutations',{
    method:'PATCH',headers:{Origin:'http://localhost','Content-Type':'application/json'},
    body:JSON.stringify({table:'project_tasks',operation:'modify',recordId:task,patch:{name:'Updated'},expectedUpdatedAt:version,
@@ -113,7 +117,10 @@ test('WBS PATCH blocks a cycle or an incomplete graph and preserves the existing
  }
  const drawer=readFileSync('src/components/projects/ProjectTaskEditDrawer.tsx','utf8');
  assert.match(drawer,/taskDependencyCycleCandidates\(String\(task\.id\),scopeEdges\)/);
- assert.match(drawer,/row\.organization_id === organizationId/);
+ assert.match(drawer,/taskDependencyAvailability\(organizationId,String\(task\.project_id\),String\(task\.id\),tasks,predecessors\)/);
+ const chooser=taskDependencies.taskDependencyAvailability('onepilot','project','other',
+  [{id:one,organization_id:'outside',project_id:'project',archived_at:null}],[]);
+ assert.deepEqual(chooser.candidates,[]);
  assert.match(drawer,/disabled=\{blocked&&!predecessors\.includes\(String\(row\.id\)\)\}/);
  assert.match(drawer,/create a dependency cycle/);
  assert.match(drawer,/créerait un cycle de dépendances/);

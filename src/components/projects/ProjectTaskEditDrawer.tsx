@@ -15,8 +15,9 @@ import { GoldenDrawer } from "@/components/golden/GoldenPage";
 import { GoldenFormActions } from "@/components/golden/GoldenForms";
 import { useP6CanonicalDirtyGuard } from "@/components/p6/useP6DirtyGuard";
 import { P6DateInput } from "@/components/p6/P6DateInput";
+import {P6Button,P6CoverageNotice} from '@/components/p6/P6Primitives';
 import { taskEditPatch } from '@/lib/projects/taskEditPatch';
-import {taskDependencyBaseline,taskDependencyCycleCandidates,taskDependencyPatch,taskDependencyTypes,type TaskDependencyParameters} from '@/lib/projects/taskDependencies';
+import {taskDependencyAvailability,taskDependencyBaseline,taskDependencyCycleCandidates,taskDependencyPatch,taskDependencyTypes,type TaskDependencyParameters} from '@/lib/projects/taskDependencies';
 import { qualitySelectOptions } from '@/lib/business/taxonomies';
 import { projectStatusSemantic } from '@/lib/projects/projectSemantics';
 import { projectFieldOptions } from '@/lib/projects/projectFieldReferences';
@@ -74,6 +75,9 @@ export default function ProjectTaskEditDrawer({
   const [saving, setSaving] = useState(false);
   const [initialValues] = useState(values);
   const dependencyPatch=taskDependencyPatch(initialLinks,predecessors,linkEdits);
+  const {candidates,unavailable,availablePredecessors}=taskDependencyAvailability(organizationId,String(task.project_id),String(task.id),tasks,predecessors);
+  const dependencyRepairRequired=dependencyPatch.dependencies!==undefined&&unavailable.length>0;
+  const repairReason=english?'Remove the unavailable predecessors before changing dependency links.':'Retirez les prédécesseurs indisponibles avant de modifier les liens.';
   const dirty = JSON.stringify(values) !== JSON.stringify(initialValues) || dependencyPatch.dependencies!==undefined;
   const cycleReason=english?'This task is already downstream. Using it as a predecessor would create a dependency cycle.'
     :'Cette tâche est déjà en aval. L’ajouter comme prédécesseur créerait un cycle de dépendances.';
@@ -83,7 +87,7 @@ export default function ProjectTaskEditDrawer({
   const set = (key: keyof typeof values, value: string | boolean) =>
     setValues((current) => ({ ...current, [key]: value }));
   async function save() {
-    if(saving||createsCycle)return;
+    if(saving||createsCycle||dependencyRepairRequired)return;
     setSaving(true);
     try {
       const patch = taskEditPatch(initialValues,values);
@@ -110,7 +114,7 @@ export default function ProjectTaskEditDrawer({
     }
   }
   return (
-    <GoldenDrawer size="large" expandable title={`${task.code} · Modifier la tâche`} subtitle="Toute modification est répercutée dans le WBS, le Gantt, le PERT et le cockpit projet." onClose={cancel} footer={<GoldenFormActions onCancel={cancel} onSave={() => void save()} saving={saving} disabled={!dirty || !values.name.trim()||createsCycle} disabledReason={createsCycle?cycleReason:undefined} />}>
+    <GoldenDrawer size="large" expandable title={`${task.code} · Modifier la tâche`} subtitle="Toute modification est répercutée dans le WBS, le Gantt, le PERT et le cockpit projet." onClose={cancel} footer={<GoldenFormActions onCancel={cancel} onSave={() => void save()} saving={saving} disabled={!dirty || !values.name.trim()||createsCycle||dependencyRepairRequired} disabledReason={createsCycle?cycleReason:dependencyRepairRequired?repairReason:undefined} />}>
         <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-3">
             <HrInfo
@@ -280,20 +284,12 @@ export default function ProjectTaskEditDrawer({
                 ))}
               </select>
             </label>
-            <label className="sm:col-span-2">
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Prédécesseurs
-              </span>
+            <fieldset className="sm:col-span-2">
+              <legend className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                {english?'Predecessors':'Prédécesseurs'}
+              </legend>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                {tasks
-                  .filter(
-                    (row) =>
-                      row.id !== task.id &&
-                      row.project_id === task.project_id &&
-                      row.organization_id === organizationId &&
-                      !row.archived_at,
-                  )
-                  .map((row) => {
+                {candidates.map((row) => {
                     const blocked=cycleCandidates.has(String(row.id).toLowerCase())&&!currentPredecessors.includes(String(row.id));
                     return <label
                       key={row.id}
@@ -318,10 +314,22 @@ export default function ProjectTaskEditDrawer({
                     </label>;
                   })}
               </div>
-            </label>
-            {predecessors.length>0&&<section className="sm:col-span-2 space-y-3" aria-label="Paramètres des prédécesseurs"><h3 className="text-sm font-semibold">Paramètres des liens conservés / ajoutés</h3><p className="text-xs text-slate-500">Les liens inchangés conservent leur identité, leur type, leur décalage et leur historique. La tâche et les liens sont enregistrés dans une seule transaction.</p>{predecessors.map(id=>{
+            </fieldset>
+            {unavailable.length>0&&<div className="sm:col-span-2">
+              <P6CoverageNotice title={english?'Archived or unavailable predecessors':'Prédécesseurs archivés ou indisponibles'} tone="warning"
+                action={<P6Button type="button" disabled={saving} onClick={()=>setPredecessors(availablePredecessors)}>
+                  {english?'Remove unavailable links':'Retirer les liens indisponibles'}
+                </P6Button>}>
+                <p>{english?'These existing links cannot be kept when changing dependencies. Review the resulting critical path after saving.':'Ces liens ne peuvent pas être conservés si vous modifiez les dépendances. Vérifiez le chemin critique après l’enregistrement.'}</p>
+                <ul className="mt-2 list-inside list-disc">
+                  {unavailable.flatMap(({id,archived})=>archived?[<li key={id}>{[archived.code,archived.name].filter(Boolean).join(' · ')} · {english?'Archived':'Archivé'}</li>]:[])}
+                  {unavailable.some(link=>!link.archived)&&<li>{unavailable.filter(link=>!link.archived).length} · {english?'Unavailable in the project scope':'Indisponible dans le périmètre du projet'}</li>}
+                </ul>
+              </P6CoverageNotice>
+            </div>}
+            {availablePredecessors.length>0&&<section className="sm:col-span-2 space-y-3" aria-label={english?'Predecessor link settings':'Paramètres des prédécesseurs'}><h3 className="text-sm font-semibold">{english?'Settings for retained and new links':'Paramètres des liens conservés / ajoutés'}</h3><p className="text-xs text-slate-500">{english?'Unchanged links retain their identity, type, lag and history. The task and its links are saved in one transaction.':'Les liens inchangés conservent leur identité, leur type, leur décalage et leur historique. La tâche et les liens sont enregistrés dans une seule transaction.'}</p>{availablePredecessors.map(id=>{
               const link=initialLinks.find(link=>link.predecessor_task_id===id),edits=linkEdits[id]??{},type=edits.dependency_type??link?.dependency_type??'FS',lag=edits.lag_days??link?.lag_days??0,critical=edits.is_critical??link?.is_critical??false;
-              const predecessor=tasks.find(row=>row.id===id),name=String(predecessor?.code??id);
+              const predecessor=candidates.find(row=>String(row.id).toLowerCase()===id.toLowerCase()),name=String(predecessor?.code??id);
               const change=(patch:TaskDependencyParameters)=>setLinkEdits(current=>({...current,[id]:{...current[id],...patch}}));
               return <fieldset key={id} className="grid gap-3 rounded-xl border border-slate-200 p-3 sm:grid-cols-3 dark:border-slate-700"><legend className="px-1 text-xs">{name} · {predecessor?.name}</legend><label className="text-xs">Type de lien<select aria-label={`Type de lien ${name}`} className={`${hrSelectClassName} mt-1 w-full`} value={type} onChange={event=>change({dependency_type:event.target.value})}>{!taskDependencyTypes.some(option=>option.value===type)&&<option value={type}>Type historique conservé</option>}{taskDependencyTypes.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label className="text-xs">Décalage (jours)<input aria-label={`Décalage du lien ${name} (jours)`} type="number" step="1" className={`${hrInputClassName} mt-1 w-full`} value={lag} onChange={event=>change({lag_days:Number(event.target.value)})}/></label><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={critical} onChange={event=>change({is_critical:event.target.checked})}/>Lien critique · {name}</label></fieldset>;
             })}</section>}

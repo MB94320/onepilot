@@ -56,6 +56,29 @@ export function introducesTaskDependencyCycle(
  });
 }
 
+type TaskDependencyCandidate={id?:unknown;organization_id?:unknown;project_id?:unknown;archived_at?:unknown};
+
+export function taskDependencyAvailability<T extends TaskDependencyCandidate>(
+ organizationId:string,projectId:string,taskId:string,tasks:readonly T[],predecessors:readonly string[],
+){
+ const matches=new Map<string,T[]>();
+ for(const task of tasks){
+  if(task.organization_id!==organizationId||task.project_id!==projectId||typeof task.id!=='string'||
+    !uuid.test(task.id)||task.id.toLowerCase()===taskId.toLowerCase())continue;
+  const key=task.id.toLowerCase();
+  const found=matches.get(key);
+  if(found)found.push(task);
+  else matches.set(key,[task]);
+ }
+ const candidates=[...matches.values()].flatMap(found=>found.length===1&&!found[0].archived_at?found:[]);
+ const available=new Set(candidates.map(task=>String(task.id).toLowerCase()));
+ const unavailable=predecessors.filter(id=>!available.has(id.toLowerCase())).map(id=>{
+  const found=matches.get(id.toLowerCase());
+  return {id,archived:found?.length===1&&found[0].archived_at?found[0]:null};
+ });
+ return {candidates,unavailable,availablePredecessors:predecessors.filter(id=>available.has(id.toLowerCase()))};
+}
+
 export function taskDependencyBaseline(rows:readonly TaskDependencyBaseline[]):TaskDependencyBaseline[]{
  return rows.map(row=>({id:row.id,predecessor_task_id:row.predecessor_task_id,dependency_type:row.dependency_type,lag_days:row.lag_days,is_critical:row.is_critical})).sort((a,b)=>a.predecessor_task_id.localeCompare(b.predecessor_task_id));
 }
