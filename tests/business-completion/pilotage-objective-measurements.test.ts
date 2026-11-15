@@ -101,7 +101,7 @@ test("l’historique restitue zéro, cible au relevé et provenance autorisée s
   const first = {
     id: "11111111-1111-4111-8111-111111111111", measured_on: "2026-11-20",
     measured_value: "0", target_value: "34.1234", confidence_percent: "0", source_module: "projets",
-    source_period: "2026-10", source_unit: "%", management_comment: "Relevé contrôlé", source_snapshot: {hidden: true},
+    source_reference: "PV-ATLAS-2026-10", source_period: "2026-10", source_unit: "%", management_comment: "Relevé contrôlé", source_snapshot: {hidden: true},
   };
   const second = {
     id: "22222222-2222-4222-8222-222222222222", measured_on: "2026-09-25",
@@ -110,8 +110,8 @@ test("l’historique restitue zéro, cible au relevé et provenance autorisée s
   };
   assert.deepEqual(objectiveMeasurementHistory([first, second], 2), {
     items: [
-      {id: first.id, date: first.measured_on, observed: 0, target: 34.1234, confidence: 0, source: "projects", sourcePeriod: "2026-10", unit: "%", comment: "Relevé contrôlé"},
-      {id: second.id, date: second.measured_on, observed: null, target: null, confidence: null, source: null, sourcePeriod: null, unit: null, comment: null},
+      {id: first.id, date: first.measured_on, observed: 0, target: 34.1234, confidence: 0, source: "projects", sourceReference: "PV-ATLAS-2026-10", sourcePeriod: "2026-10", unit: "%", comment: "Relevé contrôlé"},
+      {id: second.id, date: second.measured_on, observed: null, target: null, confidence: null, source: null, sourceReference: null, sourcePeriod: null, unit: null, comment: null},
     ],
     total: 2,
     complete: true,

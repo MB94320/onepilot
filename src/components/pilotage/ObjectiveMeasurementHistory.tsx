@@ -168,6 +168,7 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
         return href ? <Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}
           aria-label={`${labels.openSource} · ${row.sourcePeriod ?? ''}`}>{label}</Link> : label;
       }},
+    {key: 'reference', label: labels.reference, value: row => row.sourceReference},
     {key: 'period', label: labels.period, value: row => row.sourcePeriod, displayValue: row => row.sourcePeriod ? formatP6Month(row.sourcePeriod + '-01', {locale}) : '—'},
     {key: 'comment', label: labels.comment, value: row => row.comment, sortable: false},
   ];

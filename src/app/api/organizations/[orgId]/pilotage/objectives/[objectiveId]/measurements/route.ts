@@ -6,7 +6,7 @@ import {getUiContext} from '@/lib/server/auth/uiContext';
 import {createClient} from '@/lib/supabase/server';
 
 const headers = {'Cache-Control': 'private, no-store', Vary: 'Cookie'};
-const measurementColumns = 'id,measured_on,measured_value,target_value,confidence_percent,source_module,source_period:source_snapshot->>period,source_unit:source_snapshot->>unit,management_comment';
+const measurementColumns = 'id,measured_on,measured_value,target_value,confidence_percent,source_module,source_reference:source_snapshot->>reference,source_period:source_snapshot->>period,source_unit:source_snapshot->>unit,management_comment';
 const failure = (status: number) => NextResponse.json({ok: false}, {status, headers});
 
 export async function GET(request: Request, {params}: {params: Promise<{orgId: string; objectiveId: string}>}) {

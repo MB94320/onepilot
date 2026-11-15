@@ -38,6 +38,7 @@ type MeasurementRow = {
   target_value?: unknown;
   confidence_percent?: unknown;
   source_module?: unknown;
+  source_reference?: unknown;
   source_period?: unknown;
   source_unit?: unknown;
   management_comment?: unknown;
@@ -50,6 +51,7 @@ export type ObjectiveMeasurementHistoryRow = {
   target: number | null;
   confidence: number | null;
   source: MeasurementSource | null;
+  sourceReference: string | null;
   sourcePeriod: string | null;
   unit: string | null;
   comment: string | null;
@@ -67,6 +69,8 @@ export function objectiveMeasurementHistory(rows: readonly MeasurementRow[], tot
       target: p6MeasuredNumber(row.target_value),
       confidence: confidence !== null && confidence >= 0 && confidence <= 100 ? confidence : null,
       source: measurementSource(row.source_module),
+      sourceReference: typeof row.source_reference === 'string' && row.source_reference.trim() && row.source_reference.trim().length <= 200
+        ? row.source_reference.trim() : null,
       sourcePeriod: typeof row.source_period === 'string' && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(row.source_period) ? row.source_period : null,
       unit: typeof row.source_unit === 'string' && row.source_unit.trim() && row.source_unit.length <= 80 ? row.source_unit : null,
       comment: typeof row.management_comment === 'string' && row.management_comment.trim() ? row.management_comment : null,
