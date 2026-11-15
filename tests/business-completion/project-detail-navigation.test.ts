@@ -44,7 +44,8 @@ test('Planning returns from the exact project resource projection after F5 and a
  const resource=readFileSync('src/components/projects/ProjectResourceProjectionPage.tsx','utf8');
  assert.match(detail,/projectResourceProjectionHref\(orgId,id,tab,searchParams\)/);
  assert.match(detail,/<Link[^>]+href=\{resourceProjectionHref\}/);
- assert.match(resource,/projectResourceProjectionReturnHref\(organizationId,projectId,useSearchParams\(\)\)/);
+ assert.match(resource,/const search=useSearchParams\(\)/);
+ assert.match(resource,/projectResourceProjectionReturnHref\(organizationId,projectId,search\)/);
  assert.match(resource,/<Link[^>]+href=\{returnHref\}/);
 });
 

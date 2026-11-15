@@ -14,15 +14,15 @@ import {useResourceCapabilities} from './ResourceCapabilities';
 import {resourceSkillMatrixCopy} from './resourceSkillMatrixCopy';
 type Skill={id:string;name:string;family?:string|null;category?:string|null};
 type Person={id:string;full_name?:string|null;employee_number?:string|null;job_id?:string|null;job_name?:string|null};
-export function ResourceSkillMatrix({organizationId,catalog,assessments,people,needs,links,requirementsAvailable=true,onSkill}:{organizationId?:string;requirementsAvailable?:boolean;catalog:Skill[];assessments:ResourceSkillMatrixAssessment[];people:Person[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];onSkill:(id:string)=>void}){
+export function ResourceSkillMatrix({organizationId,catalog,assessments,people,needs,links,fixedProject,requirementsAvailable=true,onSkill}:{organizationId?:string;requirementsAvailable?:boolean;fixedProject?:Readonly<{id:string;label:string}>;catalog:Skill[];assessments:ResourceSkillMatrixAssessment[];people:Person[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];onSkill:(id:string)=>void}){
  const cap=useResourceCapabilities();
  const locale=useP6SelectorLanguage()==='EN'?'en':'fr';
  const copy=resourceSkillMatrixCopy(locale);
  const number=(value:number)=>formatP6Number(value,{locale});
  const [scope,setScope]=useWorkspaceQuery({matrix_page:'0',matrix_columns:'4',matrix_dimension:'current',matrix_job:'all',matrix_project:'all',matrix_gaps:'all'});
  const dimension=(Object.hasOwn(copy.dimensions,scope.matrix_dimension)?scope.matrix_dimension:'current') as ResourceSkillMatrixDimension;
- const {matrix_project:projectScope,matrix_gaps:gapScope}=scope;
- const {openNeeds,projects,state}=resourceSkillMatrixScope(scope,needs,requirementsAvailable);
+ const projectScope=fixedProject?.id??scope.matrix_project,gapScope=scope.matrix_gaps;
+ const {openNeeds,projects,state}=resourceSkillMatrixScope(scope,needs,requirementsAvailable,fixedProject?.id);
  const jobs=[...new Map(people.filter(p=>p.job_id).map(p=>[p.job_id!,{id:p.job_id!,name:p.job_name??copy.missingJob}])).values()];
  const employees=resourceSkillColumns(people.filter(p=>scope.matrix_job==='all'||p.job_id===scope.matrix_job).map(p=>({...p,employee_id:p.id})));
  const pageSize=scope.matrix_columns==='8'?8:4,pages=Math.max(1,Math.ceil(employees.length/pageSize)),page=Math.max(0,Math.min(pages-1,Number.parseInt(scope.matrix_page,10)||0));
@@ -44,7 +44,7 @@ export function ResourceSkillMatrix({organizationId,catalog,assessments,people,n
   <div className="flex flex-wrap items-end gap-3 text-xs">
    <label>{copy.measure}<select className={goldenDatasetSelectClassName+' ml-2'} value={dimension} onChange={e=>setScope({matrix_dimension:e.target.value})}>{Object.entries(copy.dimensions).map(([value,label])=><option key={value} value={value} disabled={!requirementsAvailable&&['required','gap'].includes(value)}>{label}</option>)}</select></label>
    <label>{copy.job}<select className={goldenDatasetSelectClassName+' ml-2'} value={scope.matrix_job} onChange={e=>setScope({matrix_job:e.target.value,matrix_page:'0'})}><option value="all">{copy.allJobs}</option>{jobs.map(job=><option key={job.id} value={job.id}>{job.name}</option>)}</select></label>
-   <label>{copy.project}<select className={goldenDatasetSelectClassName+' ml-2 max-w-64'} value={projectScope} disabled={!requirementsAvailable} onChange={e=>setScope({matrix_project:e.target.value,matrix_page:'0'})}><option value="all">{copy.allProjects}</option>{projectScope!=='all'&&!projects.includes(projectScope)&&<option value={projectScope}>{copy.unavailableProjectOption}</option>}{projects.map(id=><option key={id} value={id}>{openNeeds.filter(n=>n.project_id===id).map(n=>n.title).join(' · ')}</option>)}</select></label>
+   {fixedProject?<p>{copy.project} · <strong>{fixedProject.label}</strong></p>:<label>{copy.project}<select className={goldenDatasetSelectClassName+' ml-2 max-w-64'} value={projectScope} disabled={!requirementsAvailable} onChange={e=>setScope({matrix_project:e.target.value,matrix_page:'0'})}><option value="all">{copy.allProjects}</option>{projectScope!=='all'&&!projects.includes(projectScope)&&<option value={projectScope}>{copy.unavailableProjectOption}</option>}{projects.map(id=><option key={id} value={id}>{openNeeds.filter(n=>n.project_id===id).map(n=>n.title).join(' · ')}</option>)}</select></label>}
    <label>{copy.coverage}<select className={goldenDatasetSelectClassName+' ml-2'} value={gapScope} disabled={!requirementsAvailable} onChange={e=>setScope({matrix_gaps:e.target.value})}><option value="all">{copy.allMeasures}</option><option value="gap">{copy.gaps}</option><option value="unknown">{copy.unknown}</option></select></label>
   </div>
   {state==='ready'&&<div className="flex flex-wrap items-center justify-between gap-2 text-xs">{!observations.isLoading&&!observations.isError&&<p>{copy.summary(number(employees.length),number(page+1),number(pages),number(rows.length))}</p>}<div className="flex flex-wrap items-center gap-2"><label>{copy.columns}<select className={goldenDatasetSelectClassName+' ml-2'} value={String(pageSize)} onChange={e=>setScope({matrix_columns:e.target.value,matrix_page:'0'})}><option value="4">{copy.resources(number(4))}</option><option value="8">{copy.resources(number(8))}</option></select></label><P6Button disabled={page===0} onClick={()=>setScope({matrix_page:String(page-1)})}>{copy.previous}</P6Button><P6Button disabled={page>=pages-1} onClick={()=>setScope({matrix_page:String(page+1)})}>{copy.next}</P6Button></div></div>}

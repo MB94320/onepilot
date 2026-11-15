@@ -1,4 +1,5 @@
 import type {ProjectResourceProjection} from './projectResourceProjection';
+import type {ProjectWorkloadChartProjection} from './projectWorkloadChartProjection';
 
 export type ProjectStaffingAssignment={
  id:string;task_id:string|null;employee_id:string;staffing_need_id:string|null;assignment_status:string;start_date:string;end_date:string;
@@ -9,7 +10,8 @@ type Task=Person&{startDate:string;dueDate:string;plannedHours:number};
 type Need={id:string;code:string;title:string};
 type ProjectStaffingRead={
  project:{id:string;code:string};canWrite:boolean;people:Person[];tasks:Task[];needs:Need[];assignments:ProjectStaffingAssignment[];
- workload:Partial<ProjectResourceProjection>|null;workloadWarning:string|null;
+ workload:(Partial<ProjectResourceProjection>&{workloadChart?:ProjectWorkloadChartProjection;canExportWorkload?:boolean})|null;
+ workloadWarning:string|null;
 };
 
 type State='denied'|'authorization'|'project'|'assignments'|'needs'|'missing'|'unavailable';

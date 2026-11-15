@@ -1,4 +1,5 @@
 import {staffingRecordId} from './staffingRecordNavigation.ts';
+import {projectStaffingHref} from '../business/projectStaffingNavigation.ts';
 import {resourceSkillRequirementLevels,type ResourceSkillNeed,type ResourceSkillNeedLink} from './resourceSkillMatrixPresentation.ts';
 
 type SkillReference={id:string};
@@ -118,6 +119,16 @@ export function staffingSkillNeedsHref(orgId:string,skillId:string,context?:Skil
   query.set('staffingSkillReturn',sourceQuery.toString());
  }
  return `/${encodeURIComponent(orgId)}/rh/charge?${query}`;
+}
+
+/** Project projection can open only the current project's open, canonical requirements. */
+export function projectSkillStaffingNeeds(orgId:string,projectId:string,skillId:string,needs:readonly ResourceSkillNeed[],links:readonly ResourceSkillNeedLink[]){
+ const project=staffingRecordId(projectId),skill=staffingRecordId(skillId);
+ if(!project||!skill)return null;
+ const requiredLevel=resourceSkillRequirementLevels(needs,links,project).get(skill);
+ if(requiredLevel===undefined)return null;
+ const href=projectStaffingHref(orgId,project,'needs');
+ return href?{href:href+'&'+new URLSearchParams({staffingSkillId:skill}),requiredLevel}:null;
 }
 
 function staffingSkillReturnQuery(returnValues:readonly string[],context?:SkillProjectContext){

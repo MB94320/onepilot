@@ -40,6 +40,21 @@ test('matrix scopes reject unavailable sources or closed project filters without
  assert.match(matrix,/if\(state!=='ready'\)return[\s\S]*P6CoverageNotice[\s\S]*<ResourceDataTable/);
  assert.match(matrix,/resourceSkillRequirementLevels\(openNeeds,links,projectScope\)/);
 });
+
+test('a verified fixed project rejects the URL project filter and treats no open need as an empty source',()=>{
+ const scope={matrix_project:'foreign-project',matrix_dimension:'required',matrix_gaps:'all'};
+ const atProject={id:'authorized-need',project_id:'authorized-project',title:'Need',staffing_status:'open'};
+ const foreign={...atProject,id:'other-need',project_id:'foreign-project'};
+ const fixed=resourceSkillMatrixScope(scope,[atProject,foreign],true,atProject.project_id);
+ assert.deepEqual(fixed,{state:'ready',openNeeds:[atProject],projects:[atProject.project_id]});
+ assert.equal(resourceSkillMatrixScope(scope,[foreign],true,atProject.project_id).state,'ready');
+ assert.equal(resourceSkillMatrixScope(scope,[foreign],true,atProject.project_id).openNeeds.length,0);
+ assert.equal(resourceSkillMatrixScope(scope,[atProject],false,atProject.project_id).state,'source-unavailable');
+ const matrix=readFileSync('src/components/hr/ResourceSkillMatrix.tsx','utf8');
+ assert.match(matrix,/projectScope=fixedProject\?\.id\?\?scope\.matrix_project/);
+ assert.match(matrix,/fixedProject\?<p>\{copy\.project\} · <strong>\{fixedProject\.label\}/);
+});
+
 test('a staffing gap requires independent current validation; expired and ambiguous evidence cannot cover',()=>{
  const row={current_level:0,validation_status:'manager_validated',validated_at:'2026-10-24',validated_by_employee_id:'reviewer'};
  assert.equal(cell(row,'gap',3).gap,3);assert.equal(cell({...row,current_level:3},'gap',3).label,'Exigence couverte');

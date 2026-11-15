@@ -7,11 +7,13 @@ export function resourceSkillMatrixScope(
  scope:{matrix_project:string;matrix_dimension:string;matrix_gaps:string},
  needs:readonly ResourceSkillNeed[],
  available:boolean,
+ fixedProjectId?:string,
 ){
- const openNeeds=available?needs.filter(need=>!['cancelled','closed','archived'].includes(need.staffing_status)&&need.project_id):[];
+ const openNeeds=available?needs.filter(need=>!['cancelled','closed','archived'].includes(need.staffing_status)&&need.project_id&&(!fixedProjectId||need.project_id===fixedProjectId)):[];
  const projects=[...new Set(openNeeds.map(need=>need.project_id))];
- const comparesRequirements=scope.matrix_project!=='all'||scope.matrix_gaps!=='all'||['required','gap'].includes(scope.matrix_dimension);
- const state=!available&&comparesRequirements?'source-unavailable':scope.matrix_project!=='all'&&!projects.includes(scope.matrix_project)?'project-unavailable':'ready';
+ const projectId=fixedProjectId??scope.matrix_project;
+ const comparesRequirements=projectId!=='all'||scope.matrix_gaps!=='all'||['required','gap'].includes(scope.matrix_dimension);
+ const state=!available&&comparesRequirements?'source-unavailable':!fixedProjectId&&projectId!=='all'&&!projects.includes(projectId)?'project-unavailable':'ready';
  return {openNeeds,projects,state} as const;
 }
 export function resourceSkillRequirementDate(needs:readonly ResourceSkillNeed[],projectId='all',today=new Date().toISOString().slice(0,10),skillId?:string,links:readonly ResourceSkillNeedLink[]=[]){

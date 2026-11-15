@@ -9,6 +9,7 @@ import {validStaffingInput,staffingSafeColumns} from '@/lib/projects/staffingCon
 import {readProjectResourceProjection} from '@/lib/server/projects/resourceProjection';
 import {projectStaffingReferences,readProjectResourceScope,readProjectStaffingView} from '@/lib/projects/projectResourceScope';
 import {readProjectResourceSkills} from '@/lib/server/projects/resourceSkillsProjection';
+import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 const headers={'Cache-Control':'private, no-store'};
 type Context={params:Promise<{orgId:string;id:string}>};
 const sourceErrors={
@@ -61,17 +62,20 @@ export async function GET(request:Request,context:Context){try{
  const referencesOnly=new URL(request.url).searchParams.get('view')==='references';
  const result=await readProjectStaffingView(referencesOnly,s.references,canWrite,async()=>{
   const [assignments,needs]=await Promise.allSettled([
-   s.db.from('project_staffing_assignments').select(staffingSafeColumns).eq('organization_id',s.tenant.id).eq('project_id',s.id).order('start_date'),
-   s.db.from('project_staffing_needs').select('id,project_id,code,title,requested_hours,start_date,end_date,staffing_status').eq('organization_id',s.tenant.id).eq('project_id',s.id),
+   resourcePagedCollection((from,to)=>s.db.from('project_staffing_assignments').select(staffingSafeColumns,{count:'exact'})
+    .eq('organization_id',s.tenant.id).eq('project_id',s.id).order('start_date').order('id').range(from,to),row=>row.id),
+   resourcePagedCollection((from,to)=>s.db.from('project_staffing_needs').select('id,project_id,code,title,requested_hours,start_date,end_date,staffing_status',{count:'exact'})
+    .eq('organization_id',s.tenant.id).eq('project_id',s.id).order('id').range(from,to),row=>row.id),
   ]);
-  if(assignments.status==='rejected'||assignments.value.error)throw new StaffingSourceError('assignments');
-  if(needs.status==='rejected'||needs.value.error)throw new StaffingSourceError('needs');
-  const assignmentRows=assignments.value.data,needRows=needs.value.data;
+  if(assignments.status==='rejected')throw new StaffingSourceError('assignments');
+  if(needs.status==='rejected')throw new StaffingSourceError('needs');
+  const assignmentRows=assignments.value,needRows=needs.value;
+  if(needRows.some(need=>need.project_id!==s.references.project.id))throw new StaffingSourceError('needs');
   const {tasks,people}=s.references;
   let workload=null;let workloadWarning:string|null=null;
   try{workload=await readProjectResourceProjection(s.db,s.tenant.id,s.id,tasks,people);}catch(error){workloadWarning=error instanceof Error&&['RESOURCE_READ_DENIED','RESOURCE_HORIZON_UNAVAILABLE','RESOURCE_STAFFING_INELIGIBLE','RESOURCE_PROJECTION_INCOMPLETE','RESOURCE_ACTUAL_UNAVAILABLE'].includes(error.message)?error.message:'RESOURCE_SOURCE_UNAVAILABLE';}
   let skills=null;let skillsWarning:string|null=null;
-  try{skills=await readProjectResourceSkills(s.db,s.tenant.id,s.id,assignmentRows??[],people,needRows??[]);}catch{skillsWarning='RESOURCE_SKILLS_UNAVAILABLE';}
+  try{skills=await readProjectResourceSkills(s.db,s.tenant.id,s.references.project.id,assignmentRows,people,needRows);}catch(error){skillsWarning=error instanceof Error&&error.message==='RESOURCE_SKILLS_COVERAGE_UNAVAILABLE'?error.message:'RESOURCE_SKILLS_UNAVAILABLE';}
   return {assignments:assignmentRows,needs:needRows,workload,workloadWarning,skills,skillsWarning};
  });
  return NextResponse.json(result,{headers});
