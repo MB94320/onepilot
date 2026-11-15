@@ -45,6 +45,28 @@ export function qualityNcReturnsToParent(action:Row,parent:Row,expectedParentId:
 export function resolveQualityNcAction<T extends Row>(requestedId:string,source:Row,linkedActions:readonly T[]) {
  const id=projectPlanningTaskId(requestedId);
  if(!id)return null;
- const matches=linkedActions.filter(action=>projectPlanningTaskId(action.id)===id&&qualityNcActionParent(action,[source])!==null);
- return matches.length===1?matches[0]:null;
+ const matches=linkedActions.filter(action=>projectPlanningTaskId(action.id)===id);
+ return matches.length===1&&qualityNcActionParent(matches[0],[source])===source?matches[0]:null;
+}
+
+/** Return only verified CAPA from this project and retain uncertainty about a claimed link. */
+export function qualityNcActionLinks<T extends Row>(source:Row,actions:readonly T[]){
+ const sourceId=projectPlanningTaskId(source.id),projectId=projectPlanningTaskId(source.project_id);
+ const rows:T[]=[],unverified:T[]=[];
+ if(!sourceId||!source.organization_id||!projectId||source.archived_at)return {rows,unverified};
+ const scoped=actions.filter(action=>action.organization_id===source.organization_id&&projectPlanningTaskId(action.project_id)===projectId&&!action.archived_at&&action.status!=='archived');
+ const counts=new Map<string,number>();
+ for(const action of scoped){
+  const id=projectPlanningTaskId(action.id);
+  if(id)counts.set(id,(counts.get(id)??0)+1);
+ }
+ for(const action of scoped){
+  const claimsSource=(action.source_entity_type==='nonconformity'&&projectPlanningTaskId(action.source_entity_id)===sourceId)||
+   (action.origin_type==='nonconformity'&&projectPlanningTaskId(action.origin_id)===sourceId);
+  if(!claimsSource)continue;
+  const id=projectPlanningTaskId(action.id);
+  if(id&&counts.get(id)===1&&qualityNcActionParent(action,[source])===source)rows.push(action);
+  else unverified.push(action);
+ }
+ return {rows,unverified};
 }

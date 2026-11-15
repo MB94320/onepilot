@@ -1,5 +1,6 @@
 import {qualityFieldReferences,qualityReferenceEntry,riskScore,riskStrategyOptions} from './taxonomies.ts';
 import {PROJECT_MUTATION_FIELDS} from '../projects/projectMutationContract.ts';
+import {qualityNcActionLinks} from '../projects/qualityNcNavigation.ts';
 
 export function qualityProjectProjectionFailure(error: {code: string; message: string}|null, data: unknown) {
  if(error?.code==='PGRST202'||error?.code==='42883')return 'QUALITY_PROJECT_PROJECTION_MISSING';
@@ -110,20 +111,25 @@ export function validateQualityRecord(table:QualityRecordTable,row:Record<string
   if(issue)throw Error(issue);
  }
 }
-/** Done is implementation, not effectiveness. Closure must be evidence-based. */
+export type QualityNcClosureFailure='incomplete_8d'|'root_cause_required'|'team_leader_required'|'effectiveness_required'|'lessons_required'|'capa_link_unverified'|'capa_required'|'capa_not_verified';
+
+/** Closure requires evidence from CAPA whose relation to this NC can be confirmed. */
 export function qualityClosureFailures(row:Record<string,unknown>,actions:Record<string,unknown>[]){
- const eightD=row.eight_d,tree=row.five_whys,failures:string[]=[];
- if(!validateEightD(eightD)||eightDSteps.some(([key])=>eightD.steps[key].status!=='completed'))failures.push('Les huit étapes doivent être complètes.');
- if(!validateWhyTree(tree)||!tree.nodes.some(node=>node.validated))failures.push('Une cause racine validée et prouvée est requise.');
+ const eightD=row.eight_d,tree=row.five_whys,failures:QualityNcClosureFailure[]=[];
+ if(!validateEightD(eightD)||eightDSteps.some(([key])=>eightD.steps[key].status!=='completed'))failures.push('incomplete_8d');
+ if(!validateWhyTree(tree)||!tree.nodes.some(node=>node.validated))failures.push('root_cause_required');
  if(validateEightD(eightD)){
-  if(!eightD.team.some(member=>member.role==='leader'))failures.push('Le pilote 8D est requis.');
+  if(!eightD.team.some(member=>member.role==='leader'))failures.push('team_leader_required');
   const efficacy=eightD.effectiveness;
-  if(efficacy.effective!==true||!efficacy.expected.trim()||!efficacy.criterion.trim()||!efficacy.result.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(efficacy.reviewDate)||!efficacy.verifierId||!eightD.steps.d6.evidence.trim())failures.push('L’efficacité doit être vérifiée, datée et attribuée.');
-  if(!eightD.capitalization.trim())failures.push('La capitalisation est requise.');
+  if(efficacy.effective!==true||!efficacy.expected.trim()||!efficacy.criterion.trim()||!efficacy.result.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(efficacy.reviewDate)||!efficacy.verifierId||!eightD.steps.d6.evidence.trim())failures.push('effectiveness_required');
+  if(!eightD.capitalization.trim())failures.push('lessons_required');
  }
- const corrective=actions.filter(action=>['corrective','recurrence_prevention'].includes(String(action.action_category??'').trim()||String(action.action_type??'').trim())&&!action.archived_at);
- if(!corrective.length)failures.push('Une action corrective canonique est requise.');
- if(corrective.some(action=>action.status!=='closed'||action.closure_validated!==true||action.effectiveness_status!=='effective'||!/^\d{4}-\d{2}-\d{2}$/.test(String(action.effectiveness_review_date??''))||!String(action.actual_result??'').trim()||!(String(action.proof_reference??'').trim()||String(action.evidence_url??'').trim())))failures.push('Les corrections doivent être clôturées, validées, prouvées et efficaces.');
+ const isCorrective=(action:Record<string,unknown>)=>['corrective','recurrence_prevention'].includes(String(action.action_category??'').trim()||String(action.action_type??'').trim());
+ const {rows,unverified}=qualityNcActionLinks(row,actions);
+ const corrective=rows.filter(isCorrective);
+ if(unverified.some(isCorrective))failures.push('capa_link_unverified');
+ if(!corrective.length)failures.push('capa_required');
+ if(corrective.some(action=>action.status!=='closed'||action.closure_validated!==true||action.effectiveness_status!=='effective'||!/^\d{4}-\d{2}-\d{2}$/.test(String(action.effectiveness_review_date??''))||!String(action.actual_result??'').trim()||!(String(action.proof_reference??'').trim()||String(action.evidence_url??'').trim())))failures.push('capa_not_verified');
  return failures;
 }
 export function isQualityRecordTable(value:unknown):value is QualityRecordTable{return qualityRecordTables.includes(value as QualityRecordTable);}
@@ -158,6 +164,7 @@ export function qualityPlanKpis(risks:Record<string,unknown>[],actions:Record<st
 }
 
 export function qualityLinkedActions(row:Record<string,unknown>,sourceType:string,actions:Record<string,unknown>[]){
+ if(sourceType==='nonconformity')return qualityNcActionLinks(row,actions).rows;
  return actions.filter(action=>!action.archived_at&&action.organization_id===row.organization_id&&action.project_id===row.project_id&&((action.source_entity_type===sourceType&&action.source_entity_id===row.id)||(action.origin_type===sourceType&&action.origin_id===row.id)));
 }
 /** Read-only projections of the same JSON analysis and canonical actions, never duplicate masters. */

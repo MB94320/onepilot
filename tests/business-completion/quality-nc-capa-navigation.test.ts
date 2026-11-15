@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {qualityNcActionParent,qualityNcReturnsToParent,qualityNcSelection,readQualityNcSelection,resolveQualityNc,resolveQualityNcAction} from '../../src/lib/projects/qualityNcNavigation.ts';
+import {qualityNcActionLinks,qualityNcActionParent,qualityNcReturnsToParent,qualityNcSelection,readQualityNcSelection,resolveQualityNc,resolveQualityNcAction} from '../../src/lib/projects/qualityNcNavigation.ts';
 import {qualityNcCopy,qualityNcLabel} from '../../src/components/quality/qualityNcCopy.ts';
 import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 import {projectDetailQuery,projectQualityDetailSelection,readProjectDetailContext} from '../../src/lib/projects/projectDetailNavigation.ts';
@@ -34,9 +34,13 @@ test('NC to CAPA restores the exact selection after F5 and both returns preserve
 test('NC and CAPA resolution rejects stale, foreign, archived, mismatched and duplicate records',()=>{
  const selection=qualityNcSelection(source,actionId);
  for(const invalid of [[source,source],[{...source,organization_id:'org-b'}],[{...source,project_id:other}],[{...source,archived_at:'2026-01-01'}],[]])assert.equal(resolveQualityNc(selection,invalid,tenant),null);
- for(const invalid of [[action,action],[{...action,organization_id:'org-b'}],[{...action,project_id:other}],[{...action,source_entity_id:other}],[{...action,archived_at:'2026-01-01'}],[{...action,origin_type:'nonconformity',origin_id:other}],[]])assert.equal(resolveQualityNcAction(actionId,source,invalid),null);
+ for(const invalid of [[action,action],[action,{...action,source_entity_id:other}],[{...action,organization_id:'org-b'}],[{...action,project_id:other}],[{...action,source_entity_id:other}],[{...action,archived_at:'2026-01-01'}],[{...action,origin_type:'nonconformity',origin_id:other}],[]])assert.equal(resolveQualityNcAction(actionId,source,invalid),null);
  assert.equal(qualityNcActionParent({id:actionId,organization_id:tenant,project_id:project,origin_type:'nonconformity',origin_id:nc},[source]),source);
  assert.equal(qualityNcActionParent(action,[source,{...source,id:other}]),source);
+ const claimsBothNcs={...action,origin_type:'nonconformity',origin_id:other};
+ assert.deepEqual(qualityNcActionLinks(source,[action]),{rows:[action],unverified:[]});
+ assert.deepEqual(qualityNcActionLinks(source,[claimsBothNcs]),{rows:[],unverified:[claimsBothNcs]});
+ assert.deepEqual(qualityNcActionLinks(source,[action,{...action,source_entity_id:other}]),{rows:[],unverified:[action]});
 });
 
 test('a standalone corrective action opens its unique canonical NC in the current project',()=>{

@@ -94,8 +94,9 @@ export async function POST(request:Request,context:Context){try{
   if(patch.eight_d){const value=patch.eight_d as {team:{employeeId:string}[];effectiveness:{verifierId:string;effective:boolean|null}};if(value.team.some(member=>!s.people.some(person=>person.id===member.employeeId))||value.effectiveness.verifierId&&!s.people.some(person=>person.id===value.effectiveness.verifierId))throw Error('QUALITY_TEAM_SCOPE_DENIED');const oldEffect=(existing.data?.eight_d as {effectiveness?:unknown}|undefined)?.effectiveness;if(value.effectiveness.effective!==null&&JSON.stringify(value.effectiveness)!==JSON.stringify(oldEffect)&&!await s.authorize('APPROVE'))throw Error('QUALITY_EFFECTIVENESS_APPROVE_DENIED');}
   if(['closed','completed'].includes(String(patch.status))){
    if(!await s.authorize('APPROVE'))throw Error('QUALITY_APPROVE_DENIED');
-   const actions=await s.db.from('project_actions').select('*').eq('organization_id',s.tenant.id).eq('project_id',s.id).or(`and(source_entity_type.eq.nonconformity,source_entity_id.eq.${input.id}),and(origin_type.eq.nonconformity,origin_id.eq.${input.id})`).is('archived_at',null);
-   if(actions.error||qualityClosureFailures(row,actions.data??[]).length)throw Error('QUALITY_NC_CLOSURE_INCOMPLETE');
+   const actions=await s.db.from('project_actions').select('*',{count:'exact'}).eq('organization_id',s.tenant.id).eq('project_id',s.id).or(`and(source_entity_type.eq.nonconformity,source_entity_id.eq.${input.id}),and(origin_type.eq.nonconformity,origin_id.eq.${input.id})`).is('archived_at',null);
+   if(actions.error||!actions.data||actions.count!==actions.data.length)throw Error('QUALITY_NC_ACTION_SOURCE_UNAVAILABLE');
+   if(qualityClosureFailures({...row,id:input.id,organization_id:s.tenant.id,project_id:s.id},actions.data).length)throw Error('QUALITY_NC_CLOSURE_INCOMPLETE');
    patch.closed_at=new Date().toISOString().slice(0,10);
   }
  }

@@ -12,7 +12,7 @@ import {P6SemanticBadge,P6RecordStatusBadge} from '@/components/p6/P6BusinessBad
 import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {projectEditableFields} from '@/components/projects/ProjectEntityForm';
 import {qualityFieldReferences,qualitySelectOptions,qualityReferenceLabel,riskStrategyOptions,riskScore,riskCriticalityEntry} from '@/lib/business/taxonomies';
-import {emptyEightD,eightDSteps,validateEightD,validateWhyTree,qualityClosureFailures,qualityLinkedActions,qualityRiskFailures,qualityRiskHasAcceptance,qualityRiskNeedsApproval,type QualityRecordTable,type EightD,type EightDKey,type WhyTree} from '@/lib/business/qualityRecords';
+import {emptyEightD,eightDSteps,validateEightD,validateWhyTree,qualityClosureFailures,qualityLinkedActions,qualityRiskFailures,qualityRiskHasAcceptance,qualityRiskNeedsApproval,type QualityRecordTable,type QualityNcClosureFailure,type EightD,type EightDKey,type WhyTree} from '@/lib/business/qualityRecords';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {requirementGateLabel} from '@/lib/business/projectRequirements';
 import {QualityRecordDetail} from './QualityRecordDetail';
@@ -54,6 +54,22 @@ const eightDDraftCopy={
  FR:{invalid_eight_d:'Vérifiez le résumé des étapes terminées et sélectionnez une ressource pour chaque membre ajouté en D1.',invalid_cause_tree:'Renseignez chaque cause en D4 et la preuve de toute cause validée, ou retirez les nouvelles branches incomplètes.',removeMember:'Retirer le membre ajouté',removeBranch:'Retirer la nouvelle branche et ses sous-causes'},
  EN:{invalid_eight_d:'Check the summary for completed steps and select a resource for every team member added in D1.',invalid_cause_tree:'Complete each cause in D4 and provide evidence for each validated cause, or remove incomplete new branches.',removeMember:'Remove the added team member',removeBranch:'Remove the new branch and its sub-causes'},
 } as const;
+const ncClosureCopy:Record<'FR'|'EN',Record<QualityNcClosureFailure|'approval_required'|'actions_unavailable',string>>={
+ FR:{
+  incomplete_8d:'Les huit étapes doivent être complètes.',root_cause_required:'Une cause racine validée et prouvée est requise.',
+  team_leader_required:'Le pilote 8D est requis.',effectiveness_required:'L’efficacité doit être vérifiée, datée et attribuée.',
+  lessons_required:'La capitalisation est requise.',capa_link_unverified:'Le rattachement d’une CAPA corrective à cette non-conformité n’a pas pu être confirmé.',
+  capa_required:'Une action corrective canonique est requise.',capa_not_verified:'Les corrections doivent être clôturées, validées, prouvées et efficaces.',
+  approval_required:'Le droit Qualité APPROVE est requis pour clôturer.',actions_unavailable:'La lecture des CAPA est incomplète ou indisponible. Réessayez avant de clôturer.',
+ },
+ EN:{
+  incomplete_8d:'Complete all eight steps.',root_cause_required:'A validated root cause with supporting evidence is required.',
+  team_leader_required:'Assign an 8D lead.',effectiveness_required:'Verify effectiveness and record the date and verifier.',
+  lessons_required:'Record the lessons learned.',capa_link_unverified:'A corrective action could not be confirmed as linked to this nonconformity.',
+  capa_required:'A canonical corrective action is required.',capa_not_verified:'Corrections must be closed, approved, supported by evidence and effective.',
+  approval_required:'Closing requires Quality APPROVE permission.',actions_unavailable:'The CAPA records are incomplete or unavailable. Retry before closing.',
+ },
+};
 const errors:Record<string,string>={QUALITY_REOPEN_NC_FIRST:'Rouvrez la NC avec le droit APPROVE avant de modifier ses actions.',QUALITY_REOPEN_APPROVE_DENIED:'La réouverture requiert le droit Qualité APPROVE.',QUALITY_RISK_ACCEPTANCE_APPROVE_DENIED:'L’acceptation d’un risque critique requiert le droit Qualité APPROVE.',QUALITY_TITLE_REQUIRED:'Renseignez le titre.',QUALITY_STRATEGY_MISMATCH:'Choisissez une stratégie adaptée au type de risque.',QUALITY_RESIDUAL_PAIR_REQUIRED:'Renseignez les deux dimensions résiduelles ou laissez les deux non évaluées.',QUALITY_ACCEPTANCE_JUSTIFICATION_REQUIRED:'Justifiez explicitement l’acceptation du risque.',QUALITY_NC_CLOSURE_INCOMPLETE:'La NC ne peut pas être clôturée : complétez les huit étapes, la cause validée, les actions et l’efficacité.',QUALITY_STALE_RECORD:'Cet objet a changé ; rechargez-le avant d’enregistrer.',QUALITY_APPROVE_DENIED:'La validation requiert le droit Qualité APPROVE.',QUALITY_ACTION_PROOF_REQUIRED:'Une preuve est requise pour terminer l’action liée.',QUALITY_EFFECTIVENESS_REQUIRED:'La clôture exige une efficacité vérifiée, datée et prouvée.',QUALITY_INVALID_REFERENCE:'Choisissez une valeur dans le référentiel gouverné.',QUALITY_INVALID_8D:'Vérifiez les étapes 8D : une étape terminée doit comporter son résumé.',QUALITY_INVALID_CAUSE_TREE:'Vérifiez les causes : texte obligatoire, structure sans cycle et preuve pour chaque cause validée.'};
 
 Object.assign(errors,{BUSINESS_REFERENCE_IMMUTABLE:'La référence d’un objet existant est immuable.',QUALITY_EFFECTIVENESS_APPROVE_DENIED:'La vérification d’efficacité requiert le droit Qualité APPROVE. Vous pouvez enregistrer le traitement sans le déclarer efficace ou inefficace.'});
@@ -82,6 +98,7 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
  const change=(key:string,value:unknown)=>setDraft(previous=>({...previous,[key]:value}));
  const dirty=JSON.stringify(draft)!==initial||JSON.stringify(eightD)!==initialD||JSON.stringify(tree)!==initialTree;
  const linkedParent=(table==='project_risks'?query.data?.risks:query.data?.nonconformities)?.find(item=>item.id===id);
+ const projectActions=query.data?.actions??[];
  const linkedActions=table==='project_actions'||!linkedParent?[]:table==='project_risks'
   ?qualityRiskActions(linkedParent,query.data?.actions??[])
   :qualityLinkedActions(linkedParent,'nonconformity',query.data?.actions??[]);
@@ -92,7 +109,12 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
   ...(qualityRiskNeedsApproval(draft)&&query.data?.canApprove!==true
    ?[riskWorkflowCopy[languageKey].QUALITY_RISK_ACCEPTANCE_APPROVE_DENIED]:[]),
  ]:[];
- const workflowFailures=table==='project_risks'?riskFailures:table==='project_actions'?qualityActionWorkflowFailures(draft).map(failure=>workflowCopy[failure]):isEightD&&qualityNcClosing(row,draft)?qualityClosureFailures({...draft,eight_d:eightD,five_whys:tree},linkedActions):[];
+ const closureCopy=ncClosureCopy[languageKey];
+ const ncClosureFailures=isEightD?qualityClosureFailures({...draft,id,eight_d:eightD,five_whys:tree},projectActions).map(failure=>closureCopy[failure]):[];
+ const workflowFailures=table==='project_risks'?riskFailures:table==='project_actions'?qualityActionWorkflowFailures(draft).map(failure=>workflowCopy[failure]):qualityNcClosing(row,draft)?[
+  ...ncClosureFailures,...(query.data&&query.data.canApprove!==true?[closureCopy.approval_required]:[]),
+  ...(!query.data||query.error?[closureCopy.actions_unavailable]:[]),
+ ]:[];
  const parentClosed=isEightD&&['closed','completed'].includes(String(row.status));
  const actionExtraFields=projectEditableFields.project_actions.filter(field=>!['title','description','code','owner_name','status','priority','action_category','origin_type','origin_reference','due_date','progress_percent','expected_result','actual_result','proof_reference','effectiveness_status','effectiveness_review_date','effectiveness_comment','closure_comment','comments'].includes(field.key));
  const sourceType=String(draft.source_entity_type??draft.origin_type??'manual');const sourceId=draft.source_entity_id??draft.origin_id;
@@ -106,6 +128,7 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
  const closeAction=()=>{setActionEditor(null);onSelectedActionIdChange?.('');};
  async function save(){
   if(table==='project_risks'&&riskFailures.length)throw Error(riskFailures[0]);
+  if(isEightD&&qualityNcClosing(row,draft)&&workflowFailures.length)throw Error(workflowFailures[0]);
   const patch:Row={};
   for(const field of projectEditableFields[table]){
    if(['code','owner_name','origin_type','origin_reference','analysis_method'].includes(field.key))continue;
@@ -118,6 +141,9 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
   const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({table,id,operation:row.id?'update':'create',updatedAt:row.updated_at,patch})});
   const result=await response.json().catch(()=>null);
   if(!response.ok||!result){
+   if(isEightD&&result?.error==='QUALITY_NC_ACTION_SOURCE_UNAVAILABLE')throw Error(closureCopy.actions_unavailable);
+   if(isEightD&&result?.error==='QUALITY_APPROVE_DENIED')throw Error(closureCopy.approval_required);
+   if(isEightD&&result?.error==='QUALITY_NC_CLOSURE_INCOMPLETE')throw Error(languageKey==='EN'?'The nonconformity cannot be closed. Reload the record and check the 8D, root cause, CAPA and effectiveness.':errors.QUALITY_NC_CLOSURE_INCOMPLETE);
    const riskCopy=riskWorkflowCopy[languageKey];
    const reason=typeof result?.error==='string'&&Object.hasOwn(riskCopy,result.error)?riskCopy[result.error as keyof typeof riskCopy]:undefined;
    throw Error(reason??errors[result?.error]??'Enregistrement refusé par le contrôle de gouvernance. Vérifiez les droits, la version et les preuves. Aucune modification n’est confirmée.');
@@ -161,7 +187,7 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
    {activeAction&&<CanonicalQualityRecordForm key={String(activeAction.id??'new')} orgId={orgId} projectId={projectId} table="project_actions" initialMode={activeAction.id?'view':'edit'} row={activeAction} source={{type:table==='project_risks'?'risk':'nonconformity',id,reference:String(fresh.code??''),actionType:isEightD?'corrective':'preventive'}} onClose={closeAction} onSaved={()=>{closeAction();void query.refetch();onSaved();}}/>}</>;
  }
  return <P6Drawer size={isEightD?"xl":"large"} expandable title={drawerTitle} subtitle={String(row.code??'Objet canonique Qualité — contexte Projet')} onClose={onClose}>
-  <P6BusinessForm dirty={dirty||!row.id} valid={Boolean(String(draft.title??'').trim())&&Boolean(query.data?.canWrite)&&draftFailures.length===0&&workflowFailures.length===0} disabledReason={query.data&&!query.data.canWrite?'Les droits d’écriture Qualité et Projet sont requis sur le projet sélectionné.':isEightD&&query.data&&!query.data.ncEnabled?'La capacité Qualité avancée n’est pas disponible.':draftFailures[0]??workflowFailures[0]} onSave={save} onCancel={onClose}>
+  <P6BusinessForm dirty={dirty||!row.id} valid={Boolean(String(draft.title??'').trim())&&Boolean(query.data?.canWrite)&&(!isEightD||query.data?.ncEnabled===true)&&draftFailures.length===0&&workflowFailures.length===0} disabledReason={query.data&&!query.data.canWrite?'Les droits d’écriture Qualité et Projet sont requis sur le projet sélectionné.':isEightD&&query.data&&!query.data.ncEnabled?'La capacité Qualité avancée n’est pas disponible.':draftFailures[0]??workflowFailures[0]} onSave={save} onCancel={onClose}>
    <P6SectionCard title="Informations générales"><div className="grid gap-3 sm:grid-cols-2">{input('title','Titre *')}{input('status','Statut')}{table==='project_risks'&&<>{input('risk_type','Type')}{input('category','Catégorie')}</>}{isEightD&&<>{input('nonconformity_type','Type')}{input('severity','Criticité')}{input('detected_at','Date de détection')}{input('due_date','Échéance')}</>}{table==='project_actions'&&<>{input('action_category','Nature de l’action')}{input('priority','Priorité')}{input('due_date','Échéance')}{input('progress_percent','Avancement (%)')}</>}</div>{input('description','Description / contexte')}<P6SearchableSelect label={table==='project_risks'?'Propriétaire du risque':'Responsable'} value={String(draft.owner_employee_id??'')} options={[{value:'',label:'Non affecté'},...(query.data?.people??[]).map(person=>({value:person.id,label:person.name}))]} onChange={value=>change('owner_employee_id',value||null)}/>{Boolean(row.owner_name)&&!row.owner_employee_id&&<p className="text-xs">Responsable historique conservé : {String(row.owner_name)}</p>}</P6SectionCard>
    {table==='project_risks'&&<>{scoreBlock('Risque brut — avant traitement','probability','impact')}{scoreBlock('Risque résiduel — après traitement','residual_probability','residual_impact')}<P6SectionCard title="Stratégie et suivi"><div className="grid gap-3 sm:grid-cols-2">{input('response_strategy','Stratégie')}{input('review_date','Prochaine revue')}</div>{input('mitigation_plan',qualityRiskHasAcceptance(draft)?(languageKey==='EN'?'Acceptance rationale *':'Justification d’acceptation *'):(languageKey==='EN'?'Response plan':'Plan de traitement'))}{input('trigger_condition','Déclencheur / signal d’alerte')}{input('contingency_plan','Plan de contingence (facultatif)')}</P6SectionCard><P6Accordion title="Impacts financiers et délai"><div className="grid gap-3 sm:grid-cols-2">{input('revenue_impact_amount','Impact chiffre d’affaires (€)')}{input('cost_impact_amount','Impact coûts (€)')}{input('schedule_impact_days','Impact délai (j)')}</div></P6Accordion>{actionSection}</>}
 {table==='project_actions'&&<>
@@ -180,7 +206,7 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
     {step==='d2'&&<div className="grid gap-3 sm:grid-cols-2">{Object.entries({what:'Quoi ?',who:'Qui est concerné ?',where:'Où ?',when:'Quand ?',quantity:'Combien ?',detection:'Comment détecté ?'}).map(([key,label])=><label className="text-sm" key={key}>{label}<textarea rows={2} className={goldenInputClassName} value={eightD.problem[key as keyof EightD['problem']]} onChange={event=>setEightD(previous=>({...previous,problem:{...previous.problem,[key]:event.target.value}}))}/></label>)}</div>}
     {step==='d4'&&<><h3 className="mt-3 text-sm font-semibold">Problème : {String(draft.title??'')}</h3><p className="text-xs">Arbre de causes à profondeur variable, branches d’occurrence et de non-détection. La preuve est distincte de l’hypothèse.</p>{renderWhy(null)}<P6Button disabled={tree.nodes.length>=100} onClick={()=>setTree(previous=>({...previous,nodes:[...previous.nodes,{id:crypto.randomUUID(),parentId:null,cause:'',nature:'occurrence',category:'other',validated:false,evidence:''}]}))}>Ajouter une branche de cause</P6Button></>}
 {step==='d6'&&<div className="space-y-3">{Object.entries({expected:'Résultat attendu',criterion:'Critère d’efficacité',result:'Résultat de la vérification',comment:'Commentaire'}).map(([key,label])=><label key={key} className="block text-sm">{label}<textarea rows={2} className={goldenInputClassName} value={String(eightD.effectiveness[key as keyof EightD['effectiveness']]??'')} onChange={event=>setEightD(previous=>({...previous,effectiveness:{...previous.effectiveness,[key]:event.target.value}}))}/></label>)}<label className="block text-sm">Date de vérification<P6DateInput aria-label="Date de vérification" value={eightD.effectiveness.reviewDate} onValueChange={reviewDate=>setEightD(previous=>({...previous,effectiveness:{...previous.effectiveness,reviewDate}}))}/></label><P6SearchableSelect label="Vérificateur d’efficacité" value={eightD.effectiveness.verifierId} options={[{value:'',label:'Choisir un vérificateur'},...(query.data?.people??[]).map(person=>({value:person.id,label:person.name}))]} onChange={verifierId=>setEightD(previous=>({...previous,effectiveness:{...previous.effectiveness,verifierId}}))}/><label className="block text-sm">Efficacité vérifiée<select className={goldenInputClassName} disabled={!query.data?.canApprove} value={eightD.effectiveness.effective===null?'':String(eightD.effectiveness.effective)} onChange={event=>setEightD(previous=>({...previous,effectiveness:{...previous.effectiveness,effective:event.target.value===''?null:event.target.value==='true'}}))}><option value="">Non vérifiée</option><option value="true">Oui — efficace</option><option value="false">Non — inefficace</option></select></label></div>}
-    {step==='d8'&&<><label className="block text-sm">Capitalisation / lessons learned<textarea className={goldenInputClassName} rows={3} value={eightD.capitalization} onChange={event=>setEightD(previous=>({...previous,capitalization:event.target.value}))}/></label><ul className="mt-2 space-y-1 text-xs">{qualityClosureFailures({...draft,eight_d:eightD,five_whys:tree},linkedActions).map(reason=><li key={reason}>{reason}</li>)}</ul></>}
+    {step==='d8'&&<><label className="block text-sm">Capitalisation / lessons learned<textarea className={goldenInputClassName} rows={3} value={eightD.capitalization} onChange={event=>setEightD(previous=>({...previous,capitalization:event.target.value}))}/></label><ul className="mt-2 space-y-1 text-xs">{ncClosureFailures.map(reason=><li key={reason}>{reason}</li>)}</ul></>}
     </P6SectionCard>{actionSection}</>}
    {workflowFailures.length>0&&<P6SectionCard title={language==='EN'?'Required checks before changing status':'Contrôles requis avant changement d’état'} description={language==='EN'?'These checks prepare the command; permissions, scope and concurrency remain enforced by the server.':'Ces contrôles préparent la commande ; les droits, la portée et la concurrence restent vérifiés par le serveur.'}><ul className="space-y-1 text-sm" role="alert">{workflowFailures.map(failure=><li key={failure}>• {failure}</li>)}</ul></P6SectionCard>}
   </P6BusinessForm>

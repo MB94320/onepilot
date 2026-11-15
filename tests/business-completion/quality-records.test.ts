@@ -40,8 +40,8 @@ test('les projections Qualité valident le contrat et distinguent une collection
 
 test('canonical read projections retain tenant / parent links and truthful indicators',()=>{
  const d=emptyEightD();d.steps.d1={status:'completed',summary:'Équipe synthétique',evidence:'QA'};d.effectiveness.effective=true;
- const nc={id:a,organization_id:'tenant',project_id:'project',status:'closed',five_whys:{version:1,nodes:[{...node(b),validated:true,evidence:'preuve QA'}]},eight_d:d};
- const action={id:c,organization_id:'tenant',project_id:'project',source_entity_type:'nonconformity',source_entity_id:a,action_category:'corrective',title:'Correction QA',status:'closed'};
+ const nc={id:a,organization_id:'tenant',project_id:b,status:'closed',five_whys:{version:1,nodes:[{...node(b),validated:true,evidence:'preuve QA'}]},eight_d:d};
+ const action={id:c,organization_id:'tenant',project_id:b,source_entity_type:'nonconformity',source_entity_id:a,action_category:'corrective',title:'Correction QA',status:'closed'};
  const other={...action,organization_id:'other',title:'Confidentiel autre tenant'};
  assert.equal(qualityLinkedActions(nc,'nonconformity',[action,other]).length,1);
  const projection=canonicalNcProjection(nc,[action,other]);assert.equal(projection.root_cause,'Hypothèse QA explicite');assert.equal(projection.corrective_action,'Correction QA');assert.equal(projection.effectiveness_status,'effective');assert.equal(projection.eight_d_completed,1);
@@ -86,8 +86,8 @@ test('8D nouvelle sans progression inventée, résumé obligatoire',()=>{
 test('clôture NC interdit Done sans efficacité / preuve',()=>{
  const d=emptyEightD();for(const [key] of eightDSteps)d.steps[key]={status:'completed',summary:'QA simulation explicite',evidence:'fixture QA'};
  d.team=[{employeeId:a,role:'leader'}];d.capitalization='Capitalisation QA';d.effectiveness={expected:'Pas de récidive simulée',criterion:'Deux contrôles QA',reviewDate:'2026-10-13',verifierId:b,result:'Deux contrôles simulés conformes',effective:true,comment:'Pas de validation industrielle réelle'};
- const row={eight_d:d,five_whys:{version:1,nodes:[{...node(c),validated:true,evidence:'preuve QA'}]}};
- const action={action_category:'corrective',status:'done',effectiveness_status:'pending',proof_reference:'preuve QA'};
+ const row={id:a,organization_id:'tenant',project_id:b,eight_d:d,five_whys:{version:1,nodes:[{...node(c),validated:true,evidence:'preuve QA'}]}};
+ const action={id:c,organization_id:'tenant',project_id:b,source_entity_type:'nonconformity',source_entity_id:a,action_category:'corrective',status:'done',effectiveness_status:'pending',proof_reference:'preuve QA'};
  const verified={...action,status:'closed',closure_validated:true,effectiveness_status:'effective',effectiveness_review_date:'2026-10-13',actual_result:'Deux contrôles conformes'};
  assert.ok(qualityClosureFailures(row,[action]).length>0);assert.deepEqual(qualityClosureFailures(row,[verified]),[]);
  d.effectiveness.effective=false;assert.ok(qualityClosureFailures(row,[verified]).length>0);
