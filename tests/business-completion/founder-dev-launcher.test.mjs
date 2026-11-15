@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,copyFile,writeFile,readFile,lstat,rm} from 'node:fs/promis
 import * as fs from 'node:fs';
 import os from 'node:os';import path from 'node:path';
 import {founderNextDevArgs,validateFounderDevEnvironment,refreshDevRouteDiscovery,founderDevEnvironment,founderNeedsSignalForwarding} from '../../scripts/p6one-founder-dev.mjs';
-import {isolatedRecipeEnvironment,recipeNextCommands} from '../../scripts/p6one-founder-recipe.mjs';
+import {isolatedRecipeEnvironment,packPreviewSnapshot,recipeNextCommands} from '../../scripts/p6one-founder-recipe.mjs';
 import artifactReads from '../../scripts/p6one-founder-artifact-read.cjs';
 import {spawnSync} from 'node:child_process';
 async function cleanupFixture(dir){
@@ -257,6 +257,53 @@ test('concurrent Founder route type writes always publish one complete file', as
   await publish(outside,'outside');
   assert.equal(await readFile(outside,'utf8'),'outside');
   assert.equal(publications.length,2);
+ } finally {
+  await cleanupFixture(dir);
+ }
+});
+
+test('Preview packs the exact committed runtime and refuses credential files inside it', async () => {
+ const dir = await mkdtemp(path.join(os.tmpdir(), 'p6one-founder-preview-test-'));
+ const git = (...args) => {
+  const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+ };
+ try {
+  git('init', '-q');
+  await mkdir(path.join(dir, 'src'));
+  await writeFile(path.join(dir, 'src', 'p6one.ts'), 'export const release = 1;');
+  await writeFile(path.join(dir, 'package.json'), '{"name":"p6one-snapshot-test"}');
+  await writeFile(path.join(dir, '.env.local'), 'TEST_PLACEHOLDER=synthetic');
+  await mkdir(path.join(dir, 'public'));
+  await writeFile(path.join(dir, 'public', 'logo.txt'), 'fixture');
+  await mkdir(path.join(dir, 'scripts'));
+  for (const runtimeFile of ['next.config.ts', 'package-lock.json', 'postcss.config.mjs', 'tsconfig.json', 'scripts/p6one-founder-artifact-read.cjs']) {
+   await writeFile(path.join(dir, runtimeFile), 'fixture');
+  }
+  git('add', 'src', 'public', 'scripts', 'package.json', 'package-lock.json', 'next.config.ts', 'postcss.config.mjs', 'tsconfig.json', '.env.local');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Committed version');
+  const revision = git('rev-parse', 'HEAD');
+
+  await writeFile(path.join(dir, 'src', 'p6one.ts'), 'export const release = 2;');
+  const packed = await packPreviewSnapshot(revision, dir, dir);
+  const repeated = await packPreviewSnapshot(revision, dir, dir);
+  assert.equal(packed.revision, revision);
+  assert.match(packed.sha256, /^[a-f0-9]{64}$/);
+  assert.equal(packed.sha256, repeated.sha256);
+  const tar = (...args) => {
+   const result = spawnSync('tar', args, { cwd: dir, encoding: 'utf8' });
+   assert.equal(result.status, 0, result.stderr);
+   return result.stdout.trim();
+  };
+  assert.equal(tar('-xOf', packed.archive, 'src/p6one.ts'), 'export const release = 1;');
+  assert.doesNotMatch(tar('-tf', packed.archive), /\.env|\.git/);
+  await assert.rejects(packPreviewSnapshot('HEAD', dir, dir), /SHA Git complet/);
+
+  await writeFile(path.join(dir, 'src', '.env.preview'), 'TEST_PLACEHOLDER=synthetic');
+  git('add', 'src/.env.preview');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Disallowed nested environment fixture');
+  await assert.rejects(packPreviewSnapshot(git('rev-parse', 'HEAD'), dir, dir), /Entrée interdite/);
  } finally {
   await cleanupFixture(dir);
  }

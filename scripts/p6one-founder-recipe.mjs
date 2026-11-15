@@ -1,5 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { createReadStream } from 'node:fs';
 import { mkdtemp, readFile, rm, symlink, unlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -22,6 +24,38 @@ const runtimeFiles = [
   'postcss.config.mjs', 'tsconfig.json', 'scripts/p6one-founder-artifact-read.cjs',
 ];
 
+function archiveRuntime(revision, archive, cwd) {
+  execFileSync('git', ['archive', '--format=tar', '--output=' + archive, revision, '--', ...runtimeFiles],
+    { cwd, stdio: 'pipe' });
+}
+
+/** Exports only the committed runtime. No environment is read and no server is started. */
+export async function packPreviewSnapshot(revision, cwd = repo, destination = tmpdir()) {
+  if (!/^[0-9a-f]{40}$/.test(revision ?? '')) {
+    throw new Error('Indiquez le SHA Git complet à empaqueter.');
+  }
+  const commit = execFileSync('git', ['rev-parse', '--verify', revision + '^{commit}'],
+    { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+  if (commit !== revision) throw new Error('La référence doit désigner directement un commit.');
+
+  const entries = execFileSync('git', ['ls-tree', '-r', '-z', revision, '--', ...runtimeFiles],
+    { cwd, encoding: 'utf8', stdio: 'pipe' }).split('\0').filter(Boolean);
+  for (const entry of entries) {
+    const file = entry.slice(entry.indexOf('\t') + 1);
+    if (!/^100(?:644|755) blob /.test(entry)
+      || file.split('/').some(part => /^(?:\.env(?:\..*)?|\.npmrc|\.netrc|\.vercel)$/i.test(part))
+      || /\.(?:pem|key|pfx|p12)$/i.test(file)) {
+      throw new Error('Entrée interdite dans le paquet Preview : ' + file);
+    }
+  }
+
+  const directory = await mkdtemp(path.join(destination, 'p6one-founder-preview-'));
+  const archive = path.join(directory, 'p6one-saas-' + revision + '.tar');
+  archiveRuntime(revision, archive, cwd);
+  const digest = createHash('sha256');
+  for await (const chunk of createReadStream(archive)) digest.update(chunk);
+  return { revision, archive, sha256: digest.digest('hex') };
+}
 async function checkPort() {
   const probe = createServer();
   probe.listen({ port, host, exclusive: true });
@@ -86,7 +120,7 @@ async function run(args) {
   try {
     const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
     const archive = path.join(snapshot, 'snapshot.tar');
-    execFileSync('git', ['archive', '--format=tar', '--output=' + archive, revision, '--', ...runtimeFiles], { cwd: repo });
+    archiveRuntime(revision, archive, repo);
     execFileSync('tar', ['-xf', archive, '-C', snapshot], { cwd: snapshot });
     await unlink(archive);
     await symlink(path.join(repo, 'node_modules'), path.join(snapshot, 'node_modules'), 'junction');
@@ -138,7 +172,13 @@ async function run(args) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) run(process.argv.slice(2)).catch(error => {
+async function main(args) {
+  if (args[0] !== '--pack-preview') return run(args);
+  if (args.length !== 2) throw new Error('Usage : npm run recipe:founder -- --pack-preview <SHA Git complet>');
+  console.log(JSON.stringify(await packPreviewSnapshot(args[1])));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) main(process.argv.slice(2)).catch(error => {
   console.error(error.code === 'EADDRINUSE' ? 'Le port de recette 3014 est déjà occupé.' : error.message);
   process.exitCode = 1;
 });
