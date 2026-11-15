@@ -25,7 +25,7 @@ const sources={
  security:{module:'admin',path:'/admin/securite',label:'Sécurité du tenant'},
 } satisfies Record<string,Source>;
 
-type Intent={id:string;question:string;sourceIds:readonly (keyof typeof sources)[];read?:'project'|'project-context'|'review'|'catalogue'|'commerce'|'audit'|'quality-risk'|'quality-actions'};
+type Intent={id:string;question:string;sourceIds:readonly (keyof typeof sources)[];read?:'project'|'project-context'|'review'|'catalogue'|'commerce'|'commerce-review'|'audit'|'quality-risk'|'quality-actions'};
 type Domain={id:string;label:string;module:string;intents:readonly Intent[]};
 export type AssistantSourceCoverage='complete'|'partial'|'unavailable';
 export type AssistantMissingSource={id:keyof typeof sources;label:string;module:string;reason:'module'|'context'};
@@ -34,7 +34,7 @@ export const assistantDomains:readonly Domain[]=[
  {id:'commerce',label:'Commerce',module:'commerce',intents:[
   {id:'pipeline',question:'Analyser mon pipeline',sourceIds:['pipeline','deals'],read:'commerce'},
   {id:'forecast',question:'Analyser les prévisions',sourceIds:['forecast','pipeline'],read:'commerce'},
-  {id:'commercial-review',question:'Préparer une revue commerciale',sourceIds:['deals','forecast','reports']},
+  {id:'commercial-review',question:'Préparer une revue commerciale',sourceIds:['deals','forecast','reports'],read:'commerce-review'},
  ]},
  {id:'project',label:'Projet',module:'projects',intents:[
   {id:'project-summary',question:'Résumer mon projet',sourceIds:['portfolio','planning','reports'],read:'project'},

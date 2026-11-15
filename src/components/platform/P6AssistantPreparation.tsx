@@ -7,7 +7,8 @@ import {useMutation,useQuery} from "@tanstack/react-query";
 import {documentCataloguePath,documentStatusLabel,normalizeDocumentIdentifier,type DocumentReviewEntry} from "@/lib/business/documentReferences";
 import {documentPulseReviewSelection,documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
 import {assistantSelection} from "@/lib/business/assistantTopics";
-import {pulseCommerceOpportunitySelection,pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource} from "@/lib/business/assistantCommerceSource";
+import {pulseCommerceDossierId,pulseCommerceOpportunitySelection,pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource,readPulseCommerceDossier} from "@/lib/business/assistantCommerceSource";
+import {commercialDocumentStatus} from '@/components/p6/p6CommercialDocumentsCopy';
 import {readPulseQualitySource} from '@/lib/business/assistantQualitySource';
 import {readPulseCollectionSource} from '@/lib/business/assistantFinanceCollections';
 import {pulseAuditPage,pulseAuditRead,pulseAuditReadFailure,pulseAuditSearchLimit,pulseAuditSource} from "@/lib/business/assistantAuditSource";
@@ -29,6 +30,27 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {P6DocumentVersionHistory} from '@/components/p6/P6DocumentVersionHistory';
 import {documentVersionPulseCopy,pulseDocumentVersionReturnHref} from '@/lib/business/documentVersionPulseNavigation';
 
+const commerceDossierPreviewSize=10;
+const commerceDossierCopy={
+ FR:{
+  inspect:'Préparer la revue de cette opportunité',title:'Dossier de revue commerciale',
+  guide:'Choisissez une opportunité accessible depuis le pipeline pour préparer sa revue.',
+  pipeline:'Revenir au pipeline',loading:'Lecture du dossier avant-vente…',avv:'Ouvrir le dossier avant-vente',
+  documents:'Devis et commandes rattachés',quote:'Devis',order:'Commande',
+  excerpt:(shown:string,total:string)=>`${shown} fiches sur ${total} affichées. Ouvrez le dossier avant-vente pour voir la liste complète.`,
+  empty:'Aucun devis ni commande accessible n’est rattaché à cette opportunité.',
+  partial:'La liste des devis et commandes n’a pas pu être confirmée pour cette opportunité.',
+ },
+ EN:{
+  inspect:'Prepare a review of this opportunity',title:'Sales review dossier',
+  guide:'Choose an accessible opportunity from the pipeline to prepare its review.',
+  pipeline:'Back to the pipeline',loading:'Reading the pre-sales dossier…',avv:'Open the pre-sales dossier',
+  documents:'Linked quotes and orders',quote:'Quote',order:'Order',
+  excerpt:(shown:string,total:string)=>`Showing ${shown} of ${total} records. Open the pre-sales dossier for the complete list.`,
+  empty:'No accessible quote or order is linked to this opportunity.',
+  partial:'The quotes and orders for this opportunity could not be confirmed.',
+ },
+};
 const commerceSourceCopy={
  FR:{
   title:'Sources commerciales',description:'Consultez les opportunités ouvertes du périmètre Commerce autorisé et ouvrez chaque fiche dans son registre.',
@@ -280,7 +302,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
     document:documentQuery,resource,absenceFrom,absenceTo,invalid:ambiguousContext||invalidResource||invalidAbsencePeriod||invalidDocumentQuery,
     documentId:intent?.read==='catalogue'?workspace.assistant_search_document:intent?.read==='review'?workspace.assistant_review_document:'',
     documentVersionId:intent?.read==='catalogue'?workspace.assistant_search_version:'',
-    commerceOpportunity:intent?.read==='commerce'?workspace.assistant_commerce_opportunity:'',
+    commerceOpportunity:intent?.read==='commerce'||intent?.read==='commerce-review'?workspace.assistant_commerce_opportunity:'',
   });
   const seedProject=assistantProjectReference(workspace.assistant_project)??"";
   const [projectDraft,setProjectDraft]=useState<{key:string;value:string}|null>(null);
@@ -381,6 +403,19 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const opportunitySelection=commerceSource?pulseCommerceOpportunitySelection(commerceSource,requestedOpportunity):null;
   const commerceError=commerce.error?.message==='COMMERCE_AUTH'?commerceCopy.auth
     :commerce.error?.message==='COMMERCE_FORBIDDEN'?commerceCopy.forbidden:commerceCopy.unavailable;
+  const commerceReview=intent?.read==='commerce-review';
+  const dossierCopy=commerceDossierCopy[language==='EN'?'EN':'FR'];
+  const dossierId=commerceReview?pulseCommerceDossierId({canReadPulse:canReadDocuments,modules,read:intent.read,
+   requested:workspace.assistant_commerce_read,opportunity:requestedOpportunity}):null;
+  const dossierQuery=useQuery({
+   queryKey:['assistant-commerce-dossier',tenant?.id,orgId,dossierId],enabled:Boolean(tenant&&dossierId),retry:false,staleTime:0,gcTime:0,
+   queryFn:({signal})=>readPulseCommerceDossier(orgId,tenant?.id??'',dossierId??'',signal),
+  });
+  const dossier=commerceReview&&dossierId&&dossierQuery.isSuccess&&dossierQuery.isFetchedAfterMount&&!dossierQuery.isFetching&&!dossierQuery.isPlaceholderData
+   ?dossierQuery.data:null;
+  const dossierError=dossierQuery.error?.message==='COMMERCE_AUTH'?commerceCopy.auth
+   :dossierQuery.error?.message==='COMMERCE_FORBIDDEN'?commerceCopy.forbidden:commerceCopy.unavailable;
+  const openPipeline=()=>updateWorkspace({assistant_intent:'pipeline',assistant_commerce_read:'open',assistant_commerce_opportunity:dossierId??''});
   const auditCopy=auditSourceCopy[language==='EN'?'EN':'FR'];
   const auditOpen=pulseAuditRead(canReadDocuments,modules,intent?.read,workspace.assistant_audit_read);
   const audit=useQuery({
@@ -577,9 +612,34 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
                 <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full whitespace-normal text-left [overflow-wrap:anywhere]'} href={entry.href}>{entry.title}</Link>
                 {opportunitySelection?.state==='confirmed'&&opportunitySelection.entry.id===entry.id&&<span className="font-semibold">{commerceCopy.selected}</span>}
                 <span>{commerceCopy.target} · {formatP6Date(entry.target,{locale})}</span>
+                {intent.id==='pipeline'&&<P6Button variant="ghost" aria-label={dossierCopy.inspect+' · '+entry.title}
+                  onClick={()=>updateWorkspace({assistant_intent:'commercial-review',assistant_commerce_read:'open',assistant_commerce_opportunity:entry.id})}>{dossierCopy.inspect}</P6Button>}
               </li>)}
             </ul>}
           </div>)}
+      </section>}
+      {canReadDocuments&&commerceReview&&<section className="mt-4 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={dossierCopy.title}>
+        <P6Button variant="secondary" onClick={openPipeline}>{dossierCopy.pipeline}</P6Button>
+        {!dossierId?<p role="status">{dossierCopy.guide}</p>
+          :dossierQuery.isError?<P6CoverageNotice title={dossierCopy.title} tone="warning"
+            action={<P6Button variant="ghost" onClick={()=>void dossierQuery.refetch()}>{commerceCopy.retry}</P6Button>}>{dossierError}</P6CoverageNotice>
+          :!dossier?<p role="status">{dossierCopy.loading}</p>
+          :<div className="space-y-2">
+            <h3 className="font-semibold">{[dossier.reference,dossier.title].filter(Boolean).join(' · ')}</h3>
+            <Link className={goldenSecondaryButtonClassName} href={dossier.avvHref} prefetch={false}>{dossierCopy.avv}</Link>
+            <h4 className="font-semibold">{dossierCopy.documents}</h4>
+            {dossier.documents===null?<P6CoverageNotice title={dossierCopy.documents} tone="warning"
+              action={<P6Button variant="ghost" onClick={()=>void dossierQuery.refetch()}>{commerceCopy.retry}</P6Button>}>{dossierCopy.partial}</P6CoverageNotice>
+              :dossier.documents.length===0?<p role="status">{dossierCopy.empty}</p>
+              :<>{dossier.documents.length>commerceDossierPreviewSize&&<p role="status">{dossierCopy.excerpt(
+                formatP6Number(commerceDossierPreviewSize,{locale}),formatP6Number(dossier.documents.length,{locale}))}</p>}
+              <ul className="space-y-2">{dossier.documents.slice(0,commerceDossierPreviewSize).map(item=><li key={item.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <Link className={goldenSecondaryButtonClassName+' max-w-full whitespace-normal text-left [overflow-wrap:anywhere]'} href={item.href} prefetch={false}>
+                  {[dossierCopy[item.type],item.reference,item.title].filter(Boolean).join(' · ')}
+                </Link>
+                <span>{commercialDocumentStatus(item.status,language)}</span>
+              </li>)}</ul></>}
+          </div>}
       </section>}
       {canReadDocuments&&intent?.read==='audit'&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={auditCopy.title}>
         <p className="text-sm">{auditCopy.description}</p>

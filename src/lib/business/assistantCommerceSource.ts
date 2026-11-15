@@ -1,5 +1,6 @@
 import {commercialForecast} from './commercialForecast.ts';
-import {commercePulseOpportunityHref,commerceRecordId} from './commerceContinuity.ts';
+import {commerceAvvHref,commercePulseOpportunityHref,commerceRecordId} from './commerceContinuity.ts';
+import {avvCommercialDocumentHref,avvCommercialDocumentsSource} from './avvCommercialDocuments.ts';
 import {commercialOutcome,type CommercialOpportunityMetric} from './commerceMetrics.ts';
 
 const sourcePreviewSize=6;
@@ -17,6 +18,39 @@ function opportunity(value:unknown):value is CommercialOpportunityMetric {
 
 export function pulseCommerceRead(input:{canReadPulse:boolean;modules:readonly string[];read?:string;requested:string}) {
  return input.canReadPulse&&input.modules.includes('commerce')&&input.read==='commerce'&&input.requested==='open';
+}
+
+export function pulseCommerceDossierId(input:{canReadPulse:boolean;modules:readonly string[];read?:string;requested:string;opportunity:string}) {
+ return input.canReadPulse&&input.modules.includes('commerce')&&input.read==='commerce-review'&&input.requested==='open'
+  ?commerceRecordId(input.opportunity):null;
+}
+
+function pulseCommerceDossierSource(value:unknown,organizationId:string,orgId:string,opportunityId:string) {
+ if(!isRecord(value)||!isRecord(value.opportunity)||value.opportunity.id!==opportunityId
+  ||typeof value.opportunity.reference!=='string'||typeof value.opportunity.title!=='string'
+  ||!value.opportunity.title.trim()||!Object.hasOwn(value,'commercialSource'))return null;
+ const avvHref=commerceAvvHref(orgId,opportunityId);
+ if(!avvHref)return null;
+ const documents=value.commercialSource===null?null:avvCommercialDocumentsSource(value.commercialSource,organizationId,opportunityId);
+ if(value.commercialSource!==null&&!documents)return null;
+ return {
+  reference:value.opportunity.reference,title:value.opportunity.title,avvHref,
+  documents:documents?.flatMap(document=>{
+   const href=avvCommercialDocumentHref(orgId,document);
+   return href?[{...document,href}]:[];
+  })??null,
+ };
+}
+
+export async function readPulseCommerceDossier(orgId:string,organizationId:string,opportunityId:string,signal:AbortSignal,fetcher:typeof fetch=fetch) {
+ if(!orgId||!organizationId||commerceRecordId(opportunityId)!==opportunityId)throw Error('COMMERCE_UNAVAILABLE');
+ const query=new URLSearchParams({module:'commerce',avvOpportunity:opportunityId,avvDocuments:'1'});
+ const response=await fetcher(`/api/organizations/${encodeURIComponent(orgId)}/business?${query}`,{cache:'no-store',credentials:'same-origin',signal});
+ if(!response.ok)throw Error(pulseCommerceReadFailure(response.status===404?403:response.status));
+ const dossier=pulseCommerceDossierSource(await response.json(),organizationId,orgId,opportunityId);
+ signal.throwIfAborted();
+ if(!dossier)throw Error('COMMERCE_UNAVAILABLE');
+ return dossier;
 }
 
 export function pulseCommerceReadFailure(status:number) {
