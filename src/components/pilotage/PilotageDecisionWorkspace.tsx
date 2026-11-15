@@ -123,7 +123,7 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
         {objectiveAttention.length>0&&<P6BusinessAlert title={copy.objectiveAttention+' · '+number(objectiveAttention.length)} tone="warning"
           impact={copy.objectiveImpact} source={copy.objectiveSource} recommendation={copy.objectiveAction}
           observed={<ul className="max-h-52 space-y-2 overflow-y-auto">{objectiveAttention.map(row=><li key={row.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span>{row.code} · {row.title} · {row.attention?copy.objectiveReasons[row.attention]:''}{row.owner_name?' · '+row.owner_name:''}{row.target_date?' · '+date(row.target_date):''}</span>
+            <span>{row.code} · {row.title} · {row.attention?copy.objectiveReasons[row.attention]:''}{row.attention==='regressing'&&row.previousMeasuredOn&&row.measuredOn?' · '+date(row.previousMeasuredOn)+' → '+date(row.measuredOn):''}{row.owner_name?' · '+row.owner_name:''}{row.target_date?' · '+date(row.target_date):''}</span>
             <Link href={objectiveHref(row)} aria-label={copy.openObjective+' · '+row.code+' · '+row.title} className={goldenSecondaryButtonClassName}>{copy.openObjective}</Link>
           </li>)}</ul>}/>}
       </div>

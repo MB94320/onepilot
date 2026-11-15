@@ -49,8 +49,9 @@ export type ExecutiveObjective = {
 export type ExecutiveObjectiveMeasurement = {id: string; objective_id: string; measured_on: string; measured_value: number | null; target_value?: number | null};
 export type ExecutiveObjectiveReading = Pick<ExecutiveObjective, 'id' | 'code' | 'title' | 'status' | 'owner_name' | 'target_date' | 'unit'> & {
   current: number | null; target: number | null; progress: number | null; gap: number | null; measuredOn: string | null; fromRegister: boolean;
+  previous: number | null; previousMeasuredOn: string | null; regressing: boolean;
   targetFromMeasurement: boolean; missingPeriodMeasurement: boolean; periodMeasurementUnavailable: boolean; measurementAmbiguous: boolean;
-  attention: 'blocked' | 'overdue' | 'missing' | null; sourceProjectId: string | null;
+  attention: 'blocked' | 'overdue' | 'missing' | 'regressing' | null; sourceProjectId: string | null;
 };
 
 export function executiveSignal(state: SignalState, value: number | null = null): ExecutiveSignal {
@@ -370,22 +371,23 @@ export function executiveObjectives(
   const projectRows = projectId ? pilotageRowsForProject(rows, 'objectives', projectId) : rows;
   const scoped = projectRows.filter(row => objectiveMatchesDueYear(row.target_date, year));
   const objectiveIds = new Set(scoped.map(row => row.id));
-  const latest = new Map<string, ExecutiveObjectiveMeasurement>();
-  const ambiguousLatest = new Set<string>();
+  const measurementsByObjective = new Map<string, Map<string,{measurement:ExecutiveObjectiveMeasurement;ambiguous:boolean}>>();
   for (const item of history ?? []) {
     if (!objectiveIds.has(item.objective_id) || !validDay(item.measured_on) || item.measured_on > today ||
         year && !item.measured_on.startsWith(year + '-')) continue;
-    const previous = latest.get(item.objective_id);
-    if (!previous || item.measured_on > previous.measured_on) {
-      latest.set(item.objective_id, item);
-      ambiguousLatest.delete(item.objective_id);
-    } else if (item.measured_on === previous.measured_on && !sameObjectiveMeasurement(previous, item)) {
-      ambiguousLatest.add(item.objective_id);
-    }
+    const dates=measurementsByObjective.get(item.objective_id)??new Map();
+    const sameDay=dates.get(item.measured_on);
+    if(!sameDay)dates.set(item.measured_on,{measurement:item,ambiguous:false});
+    else if(!sameObjectiveMeasurement(sameDay.measurement,item))sameDay.ambiguous=true;
+    measurementsByObjective.set(item.objective_id,dates);
   }
   return scoped.map(row => {
-    const measurementAmbiguous = ambiguousLatest.has(row.id);
-    const measurement = measurementAmbiguous ? undefined : latest.get(row.id);
+    const dated=[...(measurementsByObjective.get(row.id)?.entries()??[])].sort(([left],[right])=>right.localeCompare(left));
+    const latest=dated[0]?.[1];
+    const previousDated=dated[1];
+    const measurementAmbiguous = latest?.ambiguous===true;
+    const measurement = measurementAmbiguous ? undefined : latest?.measurement;
+    const previousMeasurement=previousDated&&!previousDated[1].ambiguous?previousDated[1].measurement:undefined;
     const periodMeasurementUnavailable = Boolean(year && history === null);
     const missingPeriodMeasurement = Boolean(year && history !== null && !measurement && !measurementAmbiguous);
     // current_value has no as-of date and must not be attributed to a selected
@@ -394,15 +396,21 @@ export function executiveObjectives(
     const recordedTarget = p6MeasuredNumber(measurement?.target_value);
     const target = recordedTarget ?? p6MeasuredNumber(row.target_value);
     const progress = pilotageObjectiveProgress({...row, current_value: current, target_value: target});
+    const previous=p6MeasuredNumber(previousMeasurement?.measured_value);
+    const direction=row.improvement_direction;
+    const regressing=Boolean(measurement&&previousMeasurement&&current!==null&&previous!==null
+      &&(direction==='increase'?current<previous:direction==='decrease'?current>previous:false));
     const open = ['open', 'in_progress'].includes(row.status);
     const overdue = validDay(row.target_date) && row.target_date < today;
     const attention = row.status === 'blocked' ? 'blocked'
       : open && overdue && progress === null ? 'missing'
       : open && overdue && progress !== null && progress < 100 ? 'overdue'
+      : open && regressing && progress !== null && progress < 100 ? 'regressing'
       : null;
     return {id: row.id, code: row.code, title: row.title, status: row.status, owner_name: row.owner_name,
       target_date: row.target_date, unit: row.unit, current, target,
       gap: current !== null && target !== null ? current - target : null,
+      previous, previousMeasuredOn: previousMeasurement?.measured_on ?? null, regressing,
       progress, attention, targetFromMeasurement: recordedTarget !== null, missingPeriodMeasurement, periodMeasurementUnavailable, measurementAmbiguous,
       measuredOn: measurement?.measured_on ?? null, fromRegister: !measurement && !year && !measurementAmbiguous,
       sourceProjectId: objectiveSourceProjectId(row),

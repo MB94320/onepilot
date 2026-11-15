@@ -42,8 +42,9 @@ const fr = {
   close: 'Fermer', blockedObjectives: 'Objectifs bloqués', blockedObjectivesDetail: 'Revoyez la trajectoire et convenez d’un responsable et d’une prochaine décision.',
   overdueObjectives: 'Objectifs à arbitrer', overdueObjectivesDetail: 'Objectifs échus avec une progression mesurée inférieure à 100 %.',
   missingObjectives: 'Objectifs échus à compléter', missingObjectivesDetail: 'Renseignez la mesure, la référence initiale ou la cible pour qualifier l’écart.',
+  regressingObjectives: 'Objectifs en régression', regressingObjectivesDetail: 'Les deux derniers relevés datés évoluent à l’opposé de la direction attendue alors que la cible n’est pas atteinte.',
   objectiveView: 'Vue des objectifs', allObjectives: 'Tous les objectifs', attentionObjectives: 'À traiter',
-  noAttention: 'Aucun objectif à traiter dans ce périmètre', noAttentionDetail: 'Les objectifs visibles ne sont ni bloqués ni échus avec un écart ou une mesure manquante.',
+  noAttention: 'Aucun objectif à traiter dans ce périmètre', noAttentionDetail: 'Les objectifs visibles ne sont ni bloqués, ni en régression, ni échus avec un écart ou une mesure manquante.',
   source: 'Source de la mesure', targetSource: 'Source de la cible', datedMeasure: 'Mesure datée', noPeriodMeasurement: 'Aucune mesure dans l’exercice', periodMeasurementUnavailable: 'Historique de l’exercice indisponible', ambiguousMeasurement: 'Relevés contradictoires à la même date',
   backToExecutive: 'Retour au tableau de bord exécutif',
   objectiveNavigation: {
@@ -128,8 +129,9 @@ const en: typeof fr = {
   close: 'Close', blockedObjectives: 'Blocked objectives', blockedObjectivesDetail: 'Review the trajectory and agree who will make the next decision.',
   overdueObjectives: 'Objectives requiring a decision', overdueObjectivesDetail: 'Past-due objectives with measured progress below 100%.',
   missingObjectives: 'Past-due objectives with missing inputs', missingObjectivesDetail: 'Record the measurement, baseline or target to assess the variance.',
+  regressingObjectives: 'Regressing objectives', regressingObjectivesDetail: 'The two latest dated readings move against the expected direction while the target remains unmet.',
   objectiveView: 'Objective view', allObjectives: 'All objectives', attentionObjectives: 'Needs attention',
-  noAttention: 'No objectives require attention in this scope', noAttentionDetail: 'The visible objectives have no blockers, past-due variances or missing measurements on past-due objectives.',
+  noAttention: 'No objectives require attention in this scope', noAttentionDetail: 'The visible objectives have no blockers, regressions, past-due variances or missing measurements on past-due objectives.',
   source: 'Measurement source', targetSource: 'Target source', datedMeasure: 'Dated measurement', noPeriodMeasurement: 'No measurement in selected year', periodMeasurementUnavailable: 'Selected-year history unavailable', ambiguousMeasurement: 'Conflicting readings on the same date',
   backToExecutive: 'Back to the executive dashboard',
   objectiveNavigation: {

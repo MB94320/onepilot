@@ -170,6 +170,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
   const blockedObjectives = objectives.rows.filter(row => row.attention === 'blocked');
   const overdueObjectives = objectives.rows.filter(row => row.attention === 'overdue');
   const missingObjectives = objectives.rows.filter(row => row.attention === 'missing');
+  const regressingObjectives = objectives.rows.filter(row => row.attention === 'regressing');
   const missingPeriodMeasurementCount = objectives.rows.filter(row => row.missingPeriodMeasurement).length;
   const ambiguousMeasurementCount = objectives.rows.filter(row => row.measurementAmbiguous).length;
   const attentionView = objectiveView.pilotage_objectives_view === 'attention';
@@ -330,7 +331,8 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
           {ambiguousMeasurementCount > 0 && <P6CoverageNotice title={copy.coverage} tone="warning">{signalsCopy.ambiguousMeasurements(ambiguousMeasurementCount)}</P6CoverageNotice>}
           {([{rows: blockedObjectives, title: signalsCopy.blockedObjectives, description: signalsCopy.blockedObjectivesDetail},
             {rows: overdueObjectives, title: signalsCopy.overdueObjectives, description: signalsCopy.overdueObjectivesDetail},
-            {rows: missingObjectives, title: signalsCopy.missingObjectives, description: signalsCopy.missingObjectivesDetail}]).map(alert =>
+            {rows: missingObjectives, title: signalsCopy.missingObjectives, description: signalsCopy.missingObjectivesDetail},
+            {rows: regressingObjectives, title: signalsCopy.regressingObjectives, description: signalsCopy.regressingObjectivesDetail}]).map(alert =>
             alert.rows.length > 0 && <P6BusinessAlert key={alert.title} title={alert.title + ' · ' + number(alert.rows.length)} tone="warning"
               recommendation={alert.description} observed={<ul className="max-h-40 list-disc space-y-1 overflow-y-auto ps-4">{alert.rows.map(row => <li key={row.id}>
                 <Link className={goldenSecondaryButtonClassName} href={objectiveHref(row)}>{row.code} · {row.title}</Link>
