@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import {useMutation,useQuery} from "@tanstack/react-query";
-import {documentCataloguePath,documentStatusLabel,normalizeDocumentIdentifier,type DocumentReviewEntry} from "@/lib/business/documentReferences";
+import {documentCataloguePath,documentStatusLabel,normalizeDocumentIdentifier,type DocumentReviewEntry,type DocumentVersionRead} from "@/lib/business/documentReferences";
 import {documentPulseReviewSelection,documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
 import {assistantSelection} from "@/lib/business/assistantTopics";
 import {pulseCommerceDossierId,pulseCommerceOpportunitySelection,pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource,readPulseCommerceDossier} from "@/lib/business/assistantCommerceSource";
@@ -17,7 +17,7 @@ import {ambiguousPulseParameters,pulseDocumentSourceState,pulseDraftContextKey,p
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,assistantRequestedProject,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
-import {assistantDocumentPage,assistantDocumentReviewEntries,assistantDocumentSearch,assistantDocumentSourceSelection} from '@/lib/business/assistantDocumentSearch';
+import {assistantDocumentEvidenceResult,assistantDocumentPage,assistantDocumentReviewEntries,assistantDocumentSearch,assistantDocumentSourceSelection,readAssistantDocumentEvidenceVersions} from '@/lib/business/assistantDocumentSearch';
 import {goldenInputClassName} from "@/components/golden/GoldenPage";
 import type {PulseProjectAnalysis} from '@/lib/server/pulseProjectAnalysis';
 import {formatP6Currency,formatP6Date,formatP6Month,formatP6Number} from "@/lib/p6-ui/formatters";
@@ -138,6 +138,10 @@ const preparationCopy = {
   documentQuery:'Document recherché',documentQueryPlaceholder:'Référence, titre ou propriétaire',invalidDocumentQuery:'La recherche documentaire doit contenir au plus 120 caractères sans caractère de contrôle.',
   searchCatalogue:'Rechercher dans le catalogue',searchDescription:'Lecture directe des métadonnées autorisées : référence, titre, propriétaire et statut.',searchingCatalogue:'Recherche dans le catalogue…',searchEmpty:'Aucune fiche accessible ne correspond à cette recherche.',searchResults:'Résultats documentaires',searchCount:(count:number)=>`${count} fiche(s) accessible(s) trouvée(s).`,documentOwner:'Propriétaire',unassigned:'Non renseigné',searchUnavailable:'La recherche dans le catalogue est indisponible.',
   useSearchSource:'Utiliser comme source',selectedSearchSource:'Source documentaire retenue',selectedSearchSourceNotice:'Seules les métadonnées autorisées de cette fiche sont retenues. Le contenu du fichier n’est ni lu ni analysé.',
+  evidenceTitle:'Couverture de la preuve documentaire',evidenceLoading:'Lecture du registre de versions…',evidenceRetry:'Relire la couverture',
+  evidenceUnavailable:'La couverture documentaire est indisponible.',evidenceForbidden:'La lecture de cette couverture documentaire n’est pas autorisée.',evidenceAuth:'Reconnectez-vous pour lire la couverture documentaire.',evidenceIncomplete:'La réponse de couverture documentaire est incomplète.',
+  masterFile:'Fichier maître',masterReferenced:'Référence déclarée',masterMissing:'Aucune référence déclarée',masterUnknown:'État non disponible',versionRegistry:'Versions accessibles',latestVersion:'Dernière version enregistrée',noVersion:'Aucune version enregistrée',
+  evidenceComplete:'Le fichier maître et au moins une version sont référencés dans les registres accessibles.',evidencePartial:'La source reste exploitable, mais sa couverture documentaire est partielle.',evidenceLimit:'Cette qualification porte sur les métadonnées et l’historique autorisés. Elle ne lit pas le fichier et ne confirme ni son contenu ni son approbation métier.',
   workQuestion:'Question de travail',draftNotice:'Le brouillon reste dans cette page jusqu’à l’envoi pour analyse.',
   readOnlyDraftNotice:'Cette vue consulte les sources autorisées. La question reste un brouillon local et aucun moteur d’analyse ne la reçoit.',
   accessibleSources:'Routes métier autorisées',noSource:'Aucune route source autorisée pour cette intention dans votre périmètre.',unusableSources:'Routes sources non utilisables par P6ONE Pulse pour cette intention :',
@@ -175,6 +179,10 @@ const preparationCopy = {
   documentQuery:'Document search',documentQueryPlaceholder:'Reference, title or owner',invalidDocumentQuery:'Document search must contain no more than 120 characters and no control character.',
   searchCatalogue:'Search catalogue',searchDescription:'Direct read of authorized metadata: reference, title, owner and status.',searchingCatalogue:'Searching catalogue…',searchEmpty:'No accessible record matches this search.',searchResults:'Document results',searchCount:(count:number)=>`${count} accessible record(s) found.`,documentOwner:'Owner',unassigned:'Not provided',searchUnavailable:'Catalogue search is unavailable.',
   useSearchSource:'Use as source',selectedSearchSource:'Selected document source',selectedSearchSourceNotice:'Only this record’s authorized metadata is retained. The file contents are neither read nor analyzed.',
+  evidenceTitle:'Document evidence coverage',evidenceLoading:'Reading the version register…',evidenceRetry:'Read coverage again',
+  evidenceUnavailable:'Document coverage is unavailable.',evidenceForbidden:'You do not have access to this document coverage.',evidenceAuth:'Sign in again to read document coverage.',evidenceIncomplete:'The document coverage response is incomplete.',
+  masterFile:'Master file',masterReferenced:'Reference declared',masterMissing:'No reference declared',masterUnknown:'Status unavailable',versionRegistry:'Accessible versions',latestVersion:'Latest recorded version',noVersion:'No recorded version',
+  evidenceComplete:'The master file and at least one version are referenced in the accessible registers.',evidencePartial:'The source remains usable, but its document coverage is partial.',evidenceLimit:'This qualification covers authorized metadata and history. It does not read the file or confirm its contents or business approval.',
   workQuestion:'Working question',draftNotice:'The draft stays on this page until you request analysis.',
   readOnlyDraftNotice:'This view reads authorized sources. Your question remains a local draft and is never sent to an analysis engine.',
   accessibleSources:'Authorized business source routes',noSource:'No source route is authorized for this intent within your scope.',unusableSources:'Source routes P6ONE Pulse cannot use for this intent:',
@@ -219,6 +227,34 @@ function searchErrorLabel(error:Error,copy:{catalogueForbidden:string;catalogueA
  if(error.message==='CATALOGUE_AUTH')return copy.catalogueAuth;
  if(error.message==='CATALOGUE_INCOMPLETE')return copy.catalogueIncomplete;
  return copy.searchUnavailable;
+}
+
+function DocumentEvidenceCoverage({orgId,source,locale,copy}:{
+ orgId:string;source:ReturnType<typeof assistantDocumentSearch>['rows'][number];locale:'fr'|'en';
+ copy:typeof preparationCopy.FR|typeof preparationCopy.EN;
+}){
+ const query=useQuery<DocumentVersionRead[]>({
+  queryKey:['document-versions',orgId,'catalogue',source.id],retry:false,staleTime:0,gcTime:0,
+  queryFn:({signal})=>readAssistantDocumentEvidenceVersions(orgId,source.id,signal,fetch),
+ });
+ const evidence=query.isSuccess&&query.isFetchedAfterMount&&!query.isFetching&&!query.isPlaceholderData
+  ?assistantDocumentEvidenceResult(source,query.data):null;
+ const coverage=evidence?.state==='available'?evidence.coverage:null;
+ const cachedSourceIncomplete=evidence?.state==='incomplete';
+ const error=query.error?.message==='unauthorized'?copy.evidenceAuth
+  :query.error?.message==='forbidden'?copy.evidenceForbidden
+  :query.error?.message==='incomplete'?copy.evidenceIncomplete:copy.evidenceUnavailable;
+ return query.isPending||query.isFetching?<p role="status">{copy.evidenceLoading}</p>:
+  query.isError||cachedSourceIncomplete?<P6CoverageNotice title={copy.evidenceTitle} tone="warning"
+   action={<P6Button onClick={()=>void query.refetch()}>{copy.evidenceRetry}</P6Button>}>{cachedSourceIncomplete?copy.evidenceIncomplete:error}</P6CoverageNotice>:
+  coverage?<P6CoverageNotice title={copy.evidenceTitle} tone={coverage.state==='complete'?'info':'warning'}>
+   <P6PropertyGrid columns={2} items={[
+    {label:copy.masterFile,value:coverage.fileReferenced===true?copy.masterReferenced:coverage.fileReferenced===false?copy.masterMissing:copy.masterUnknown},
+    {label:copy.versionRegistry,value:formatP6Number(coverage.versionCount,{locale})},
+    {label:copy.latestVersion,value:coverage.latestVersion?`V${formatP6Number(coverage.latestVersion.number,{locale})} · ${documentStatusLabel(coverage.latestVersion.status,locale)}`:copy.noVersion},
+   ]}/>
+   <p>{coverage.state==='complete'?copy.evidenceComplete:copy.evidencePartial}</p><p>{copy.evidenceLimit}</p>
+  </P6CoverageNotice>:null;
 }
 function projectErrorLabel(error:string|undefined,copy:typeof preparationCopy.FR|typeof preparationCopy.EN) {
  if(error==='PROJECT_AUTH')return copy.projectAuth;
@@ -759,6 +795,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
               </Link>}
             <p>{documentStatusLabel(detachedSearchSource.status,locale)} · {copy.documentOwner}: {detachedSearchSource.owner??copy.unassigned}</p>
           </P6CoverageNotice>}
+          {tenant&&searchSource&&typeof searchSource.fileReferenced==='boolean'&&intent?.read==='catalogue'&&
+           <DocumentEvidenceCoverage orgId={tenant.id} source={searchSource} locale={locale} copy={copy}/>}
           {versionRequested&&(!requestedVersion||!searchSource)&&<P6CoverageNotice title={copy.searchSource} tone="warning"
             action={<P6Button onClick={clearRequestedVersion}>{versionCopy.clear}</P6Button>}>{versionCopy.invalid}</P6CoverageNotice>}
           {tenant&&searchSource&&requestedVersion&&<P6DocumentVersionHistory key={`${tenant.id}:${searchSource.id}:${requestedVersion}`}

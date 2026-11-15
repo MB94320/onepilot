@@ -1,10 +1,15 @@
 import {normalizeSearch} from '../p6-ui/search.ts';
-import {normalizeDocumentIdentifier,normalizeDocumentSearchPage,normalizedDocumentSearchQuery,type DocumentReviewEntry} from './documentReferences.ts';
+import {documentVersionRequestPath,normalizeDocumentIdentifier,normalizeDocumentSearchPage,normalizedDocumentSearchQuery,type DocumentReviewEntry,type DocumentVersionRead} from './documentReferences.ts';
 
 export const assistantDocumentPageSize=20;
 
 export type AssistantDocumentSearchEntry={
  id:string;code:string;title:string;owner:string|null;status:string|null;
+ fileReferenced?:boolean;
+};
+
+export type AssistantDocumentEvidenceCoverage={
+ state:'complete'|'partial';fileReferenced:boolean|null;versionCount:number;latestVersion:DocumentVersionRead|null;
 };
 
 /** Keeps a Pulse source selection inside the exact, freshly projected search
@@ -57,7 +62,9 @@ export function assistantDocumentSearch(rows:readonly unknown[],query:string,sou
   if(!id||typeof value.code!=='string'||typeof value.title!=='string')return [];
   const owner=typeof value.owner_name==='string'&&value.owner_name.trim()?value.owner_name.trim():null;
   const status=typeof value.status==='string'&&value.status.trim()?value.status.trim():null;
-  return [{id,code:value.code,title:value.title,owner,status} satisfies AssistantDocumentSearchEntry];
+  return [{id,code:value.code,title:value.title,owner,status,
+   ...(typeof value.fileReferenced==='boolean'?{fileReferenced:value.fileReferenced}:{}),
+  } satisfies AssistantDocumentSearchEntry];
  });
  const ids=new Map<string,number>();
  for(const row of candidates)ids.set(row.id,(ids.get(row.id)??0)+1);
@@ -65,4 +72,43 @@ export function assistantDocumentSearch(rows:readonly unknown[],query:string,sou
  const matches=uniqueRows.filter(row=>normalizeSearch([row.code,row.title,row.owner??''].join(' ')).includes(needle));
  const detachedSource=matches.some(row=>row.id===sourceId)?null:uniqueRows.find(row=>row.id===sourceId)??null;
  return {rows:matches,total:matches.length,detachedSource};
+}
+
+export function assistantDocumentEvidenceVersions(value:unknown):DocumentVersionRead[]{
+ if(!Array.isArray(value))throw Error('DOCUMENT_EVIDENCE_INCOMPLETE');
+ const ids=new Set<string>(),numbers=new Set<number>();
+ return value.map(item=>{
+  if(!item||typeof item!=='object'||Array.isArray(item))throw Error('DOCUMENT_EVIDENCE_INCOMPLETE');
+  const row=item as Record<string,unknown>;
+  const id=normalizeDocumentIdentifier(row.id);
+  const number=row.number;
+  const status=typeof row.status==='string'?row.status.trim():'';
+  const createdAt=typeof row.createdAt==='string'?row.createdAt:'';
+  if(!id||ids.has(id)||typeof number!=='number'||!Number.isInteger(number)||number<1||numbers.has(number)
+    ||!status||!createdAt||!Number.isFinite(Date.parse(createdAt)))throw Error('DOCUMENT_EVIDENCE_INCOMPLETE');
+  ids.add(id);numbers.add(number);
+  return {id,number,status,createdAt};
+ });
+}
+
+export async function readAssistantDocumentEvidenceVersions(orgId:string,documentId:string,signal:AbortSignal,fetcher:typeof fetch=fetch){
+ const id=normalizeDocumentIdentifier(documentId);
+ if(!orgId||!id)throw Error('DOCUMENT_EVIDENCE_INCOMPLETE');
+ const response=await fetcher(documentVersionRequestPath(orgId,id,'catalogue'),{cache:'no-store',credentials:'same-origin',signal});
+ if(!response.ok)throw Error(response.status===401?'unauthorized':response.status===403?'forbidden':'unavailable');
+ const payload=await response.json().catch(()=>{throw Error('incomplete');});
+ signal.throwIfAborted();
+ try{return assistantDocumentEvidenceVersions(payload?.versions);}catch{throw Error('incomplete');}
+}
+
+export function assistantDocumentEvidenceCoverage(source:AssistantDocumentSearchEntry,versions:unknown):AssistantDocumentEvidenceCoverage{
+ const verified=assistantDocumentEvidenceVersions(versions);
+ const latestVersion=verified.reduce<DocumentVersionRead|null>((latest,version)=>!latest||version.number>latest.number?version:latest,null);
+ const fileReferenced=typeof source.fileReferenced==='boolean'?source.fileReferenced:null;
+ return {state:fileReferenced===true&&latestVersion?'complete':'partial',fileReferenced,versionCount:verified.length,latestVersion};
+}
+
+export function assistantDocumentEvidenceResult(source:AssistantDocumentSearchEntry,versions:unknown){
+ try{return {state:'available' as const,coverage:assistantDocumentEvidenceCoverage(source,versions)};}
+ catch{return {state:'incomplete' as const,coverage:null};}
 }
