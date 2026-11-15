@@ -3,20 +3,44 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import AuthBrandFrame from "@/components/auth/AuthBrandFrame";
-import { goldenInputClassName, goldenPrimaryButtonClassName } from "@/components/golden/GoldenPage";
+import { getAuthEntryCopy } from "@/components/auth/authEntryCopy";
+import { goldenInputClassName, goldenPrimaryButtonClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
+import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
 import { createClient } from "@/lib/supabase/client";
 
 export default function ForgotPasswordPage() {
+  const copy = getAuthEntryCopy(useP6SelectorLanguage()).forgot;
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<"sent" | "unavailable" | null>(null);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (busy) return; setBusy(true); setMessage("");
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
     try {
       const { error } = await createClient().auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/auth/callback?intent=recovery` });
-      setMessage(error ? "Le service est indisponible. Veuillez réessayer plus tard." : "Si cette adresse correspond à un compte, un lien de récupération vous sera envoyé.");
-    } catch { setMessage("Le service est indisponible. Veuillez réessayer plus tard."); }
-    finally { setBusy(false); }
+      setMessage(error ? "unavailable" : "sent");
+    } catch {
+      setMessage("unavailable");
+    } finally {
+      setBusy(false);
+    }
   }
-  return <AuthBrandFrame title="Retrouver votre accès" subtitle="Recevez un lien sécurisé pour choisir un nouveau mot de passe."><form onSubmit={submit} className="space-y-4"><label htmlFor="recovery-email" className="block text-xs font-bold text-slate-700 dark:text-slate-200">Adresse e-mail</label><input id="recovery-email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} className={goldenInputClassName} /><button disabled={busy} className={`${goldenPrimaryButtonClassName} w-full disabled:opacity-60`}>{busy ? "Envoi en cours…" : "Envoyer le lien"}</button>{message && <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{message}</p>}<Link href="/login" className="block text-center text-xs font-bold text-indigo-600 dark:text-indigo-300">Retour à la connexion</Link></form></AuthBrandFrame>;
+
+  return <AuthBrandFrame title={copy.title} subtitle={copy.subtitle} showLinkFeedback>
+    <form method="post" onSubmit={submit} aria-busy={busy} className="space-y-4">
+      <div className="space-y-2">
+        <label htmlFor="recovery-email" className="block text-xs font-bold text-slate-700 dark:text-slate-200">{copy.email}</label>
+        <input id="recovery-email" type="email" autoComplete="email" required value={email}
+          onChange={(event) => setEmail(event.target.value)} className={goldenInputClassName} />
+      </div>
+      <button type="submit" disabled={busy} className={`${goldenPrimaryButtonClassName} w-full disabled:opacity-60`}>
+        {busy ? copy.submitting : copy.submit}
+      </button>
+      {message && <p role="status" className="text-sm text-slate-600 dark:text-slate-300">{copy[message]}</p>}
+      <Link href="/login" className={`${goldenSecondaryButtonClassName} justify-center w-full`}>{copy.back}</Link>
+    </form>
+  </AuthBrandFrame>;
 }
