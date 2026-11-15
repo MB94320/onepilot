@@ -16,7 +16,7 @@ import PageHelp from "@/components/ui/PageHelp";
 import { useAuth } from "@/lib/AuthContext";
 import { formatP6DateTime, formatP6Number } from "@/lib/p6-ui/formatters";
 import { useShellLanguage } from "@/lib/p6-ui/shellCopy";
-import { canSubmitPrivacyRequest, privacyProfileReturnHref, privacySubmissionRequestId, privacyRequestTypes, validPrivacyReason, type PrivacyRequestType } from "@/lib/profile/privacyRequest";
+import { canSubmitPrivacyRequest, privacyProfileReturnHref, privacySubmissionCandidate, privacySubmissionRequestId, privacyRequestTypes, validPrivacyReason, type PrivacyRequestType, type PrivacySubmissionAttempt } from "@/lib/profile/privacyRequest";
 import { createClient } from "@/lib/supabase/client";
 import {privacyRequestDetailKey,readPrivacyRequestDetail,readPrivacyRequestHistory,requestedPrivacyRequestId} from "@/lib/profile/privacyRequestDetail";
 import { getAccountPrivacyCopy } from "./accountPrivacyCopy";
@@ -47,14 +47,17 @@ function AccountPrivacyWorkspace({orgId,auth}:{orgId:string;auth:ReturnType<type
   const [requestType, setRequestType] = useState<PrivacyRequestType | null>(null);
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
-  const [feedback, setFeedback] = useState<"failed" | "denied" | null>(null);
+  const [feedback, setFeedback] = useState<"failed" | "denied" | "checkEmpty" | "checkUnavailable" | null>(null);
   const [receipt,setReceipt]=useState<{requestId:string;tenantId:string;userId:string}|null>(null);
   const [followActivity,setFollowActivity]=useState<{scope:string;pending:boolean}|null>(null);
   const [search, setSearch] = useState("");
+  const [observedRequestId, setObservedRequestId] = useState<string | null>(null);
   const reasonInput = useRef<HTMLTextAreaElement>(null);
   const submitting = useRef(false);
   const receiptScope=useRef("");
   const followRequest=useRef<AbortController|null>(null);
+  const uncertainSubmission = useRef<PrivacySubmissionAttempt | null>(null);
+  const submissionUnconfirmed = feedback === "failed" || feedback === "checkEmpty" || feedback === "checkUnavailable";
   const organizationMatchesRoute=Boolean(organization&&(organization.id===orgId||organization.slug===orgId));
   const canSubmit = Boolean(!isLoadingAuth && rawUser && organization && organizationMatchesRoute && canSubmitPrivacyRequest(organization.id, memberships));
   const { canDiscard, confirmation } = useP6CanonicalDirtyGuard(Boolean(requestType && reason), pending);
@@ -136,7 +139,42 @@ function AccountPrivacyWorkspace({orgId,auth}:{orgId:string;auth:ReturnType<type
     { key: "handled", label: copy.handled, value: row => row.handled_at, render: row => date(row.handled_at) },
   ];
 
-  const clearDraft = () => { setRequestType(null); setReason(""); setFeedback(null); };
+  const clearDraft = () => {
+    uncertainSubmission.current = null;
+    setRequestType(null);
+    setReason("");
+    setFeedback(null);
+  };
+  async function discardDraft() {
+    if (!submitting.current && await canDiscard() && !submitting.current) clearDraft();
+  }
+  async function verifySubmission() {
+    const attempt = uncertainSubmission.current;
+    if (!attempt || !canReadPrivacy || submitting.current) return;
+    submitting.current = true;
+    setPending(true);
+    try {
+      const result = await query.refetch({ throwOnError: true });
+      if (receiptScope.current !== scopeKey || uncertainSubmission.current !== attempt) return;
+      if (!result.isSuccess || !result.data) {
+        setFeedback("checkUnavailable");
+        return;
+      }
+      const possibleId = privacySubmissionCandidate(attempt, result.data);
+      if (!possibleId) {
+        setFeedback("checkEmpty");
+        return;
+      }
+      clearDraft();
+      setObservedRequestId(possibleId);
+      selectRequest(possibleId);
+    } catch {
+      if (receiptScope.current === scopeKey && uncertainSubmission.current === attempt) setFeedback("checkUnavailable");
+    } finally {
+      submitting.current = false;
+      if (receiptScope.current === scopeKey) setPending(false);
+    }
+  }
   async function followReceipt() {
     if(!visibleReceipt||requestType||(followRequest.current&&!followRequest.current.signal.aborted))return;
     const controller=new AbortController();
@@ -159,18 +197,30 @@ function AccountPrivacyWorkspace({orgId,auth}:{orgId:string;auth:ReturnType<type
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!requestType || !tenantId || !rawUser || !canSubmit || submitting.current || !validPrivacyReason(reason)) return;
+    if (!requestType || !tenantId || !rawUser || !canSubmit || submitting.current || uncertainSubmission.current || !validPrivacyReason(reason)) return;
+    const attempt: PrivacySubmissionAttempt = {
+      tenantId, userId: rawUser.id, requestType, reason: reason.trim(),
+      priorIds: historyReady ? new Set(requests.map(request => request.id)) : null,
+    };
+    function markUnconfirmed() {
+      uncertainSubmission.current = attempt;
+      setFeedback("failed");
+    }
     submitting.current = true;
     setPending(true);
     setFeedback(null);
     try {
       const { data, error } = await createClient().rpc("submit_account_privacy_request", {
-        p_organization_id: tenantId, p_request_type: requestType, p_reason: reason.trim(),
+        p_organization_id: tenantId, p_request_type: requestType, p_reason: attempt.reason,
       });
       if(receiptScope.current!==scopeKey)return;
       const requestId=privacySubmissionRequestId(data,requestType);
+      if (error?.code === "42501") {
+        setFeedback("denied");
+        return;
+      }
       if (error || !requestId) {
-        setFeedback(error?.code === "42501" ? "denied" : "failed");
+        markUnconfirmed();
         return;
       }
       clearDraft();
@@ -178,7 +228,7 @@ function AccountPrivacyWorkspace({orgId,auth}:{orgId:string;auth:ReturnType<type
       setFollowActivity(null);
       void queryClient.invalidateQueries({ queryKey, exact: true });
     } catch {
-      if(receiptScope.current===scopeKey)setFeedback("failed");
+      if (receiptScope.current === scopeKey) markUnconfirmed();
     } finally {
       submitting.current = false;
       setPending(false);
@@ -189,17 +239,21 @@ function AccountPrivacyWorkspace({orgId,auth}:{orgId:string;auth:ReturnType<type
     navigation: <AccountSectionTabs orgId={orgId} beforeNavigate={canDiscard} />,
     header: <P6PageHeader title={copy.title} description={copy.subtitle} helpAction={<PageHelp title={copy.title} content={copy.help} />}
       actions={profileReturnHref&&<Link prefetch={false} className={goldenSecondaryButtonClassName} href={profileReturnHref}>{copy.profile.back}</Link>} />,
-    form: requestType ? <P6Drawer title={copy.types[requestType]} subtitle={copy.draft} initialFocus={reasonInput} onClose={clearDraft}>
+    form: requestType ? <P6Drawer title={copy.types[requestType]} subtitle={copy.draft} initialFocus={reasonInput} onClose={() => void discardDraft()}>
       <form onSubmit={submit} aria-busy={pending} data-p6-form data-p6-form-dirty={Boolean(reason)} className="space-y-4">
         <GoldenFormSection title={copy.reason} description={copy.reasonHelp}>
           <label className="block space-y-1 text-sm md:col-span-2">{copy.reason}
-            <textarea ref={reasonInput} required minLength={8} maxLength={2000} disabled={pending}
+            <textarea ref={reasonInput} required minLength={8} maxLength={2000} disabled={pending || submissionUnconfirmed}
               className={`${goldenInputClassName} min-h-28 py-3`} value={reason} onChange={event => setReason(event.target.value)} />
           </label>
         </GoldenFormSection>
         {feedback && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{copy[feedback]}</p>}
-        <P6FormFooter onCancel={() => { void canDiscard().then(allowed => { if (allowed) clearDraft(); }); }} busy={pending}
-          disabled={!canSubmit || !validPrivacyReason(reason)} disabledReason={canSubmit ? copy.reasonHelp : copy.membership} saveLabel={copy.save} />
+        {submissionUnconfirmed && <P6Button onClick={verifySubmission} loading={pending} disabled={!canReadPrivacy}>
+          {pending ? copy.followPending : copy.checkSubmission}
+        </P6Button>}
+        <P6FormFooter onCancel={() => void discardDraft()} busy={pending}
+          disabled={submissionUnconfirmed || !canSubmit || !validPrivacyReason(reason)}
+          disabledReason={submissionUnconfirmed ? copy.checkBeforeSubmit : canSubmit ? copy.reasonHelp : copy.membership} saveLabel={copy.save} />
       </form>
     </P6Drawer> : undefined,
     kpis: historyReady ? <P6KpiGrid>
@@ -233,6 +287,7 @@ function AccountPrivacyWorkspace({orgId,auth}:{orgId:string;auth:ReturnType<type
         {detail.isError&&requestedId&&tenantId&&userId&&<P6Button onClick={()=>void detail.refetch()}>{copy.retry}</P6Button>}
       </div>}>{detail.isError?copy.detailReadError:copy.requestUnavailableDetail}</P6CoverageNotice>}
     {selected&&!requestType&&<P6Drawer title={copy.detail} subtitle={requestLabel(selected.request_type)} onClose={closeRequest}>
+      {selected.id === observedRequestId && <P6CoverageNotice title={copy.matchFound} tone="info">{copy.matchDetail}</P6CoverageNotice>}
       <P6PropertyGrid columns={2} items={[
         {label:copy.status,value:badge(selected.status)},
         {label:copy.created,value:date(selected.created_at)},
@@ -249,7 +304,7 @@ function AccountPrivacyWorkspace({orgId,auth}:{orgId:string;auth:ReturnType<type
       {!canSubmit && <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">{copy.membership}</p>}
       <div className="flex flex-wrap gap-2">{privacyRequestTypes.map(type => {
         const Icon = icons[type];
-        return <P6Button key={type} onClick={() => { setRequestType(type); setReason(""); setFeedback(null); setReceipt(null); setFollowActivity(null); }} disabled={!canSubmit || Boolean(requestType)||following} disabledReason={canSubmit?undefined:copy.membership}>
+        return <P6Button key={type} onClick={() => { setRequestType(type); setReason(""); setFeedback(null); setReceipt(null); setFollowActivity(null); setObservedRequestId(null); }} disabled={!canSubmit || Boolean(requestType)||following} disabledReason={canSubmit?undefined:copy.membership}>
           <Icon aria-hidden className="h-4 w-4" />{copy.types[type]}
         </P6Button>;
       })}</div>

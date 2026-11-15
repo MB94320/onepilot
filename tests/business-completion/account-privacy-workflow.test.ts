@@ -97,7 +97,7 @@ function mountPrivacyFixture(){
   React.createElement('section',null,title,subtitle,children,action);
  type Query={queryKey:unknown[];enabled?:boolean;queryFn:(args:{signal:AbortSignal})=>Promise<unknown>};
  type Result={data?:unknown;isSuccess?:boolean;isPending?:boolean;isError?:boolean;isFetching?:boolean;isPlaceholderData?:boolean};
- type Scenario={history?:Result;policies?:Result;organization?:string;loading?:boolean;language?:'FR'|'EN';search?:URLSearchParams;react?:object;route?:string;user?:string;canSubmit?:boolean};
+ type Scenario={history?:Result;policies?:Result;organization?:string;loading?:boolean;language?:'FR'|'EN';search?:URLSearchParams;react?:object;route?:string;user?:string;canSubmit?:boolean;retryHistory?:()=>Promise<Result>};
  function render(scenario:Scenario={}){
   const queries:Query[]=[];
   const retry:string[]=[];
@@ -110,7 +110,7 @@ function mountPrivacyFixture(){
     queries.push(query);
     const name=String(query.queryKey[0]);
     const result=name==='account-privacy'?scenario.history:name==='account-retention-policies'?scenario.policies:undefined;
-    return {...result,refetch:()=>retry.push(name)};
+    return {...result,refetch:()=>{retry.push(name);if(name==="account-privacy")return scenario.retryHistory?.();}};
    }},
    '@/components/golden/GoldenPage':{GoldenBlock:block,GoldenFilterBlock:block,GoldenFormSection:block},
    '@/components/golden/GoldenTable':{GoldenTable:({rows,onSelect}:{rows:{id:string}[];onSelect:(row:{id:string})=>void})=>{
@@ -554,4 +554,71 @@ test('a first privacy request can be prepared from Profile only in a loaded orga
  assert.match(account,/useP6CanonicalDirtyGuard\(Boolean\(requestType && reason\), pending\)/);
  assert.equal(getAccountPrivacyCopy('EN').profile.back,'Back to profile privacy');
  assert.equal(getAccountPrivacyCopy('FR').profile.prepare,'Préparer une demande');
+});
+
+
+test("a lost submission receipt supports only a scoped history read and never invents an audited receipt", async () => {
+  const {render,setSubmitRequest}=mountPrivacyFixture();
+  const tenant="tenant-a", user="user-a";
+  const before="6b065c1d-c3ba-4954-9c78-29888a21511d", match="46065c1d-c3ba-4954-9c78-29888a21511d";
+  const reason="Please correct the recorded contact details.";
+  const row={id:before,organization_id:tenant,user_id:user,request_type:"rectification",reason,
+    status:"submitted",created_at:"2026-11-15T08:00:00Z",updated_at:"2026-11-15T08:00:00Z",handled_at:null};
+  const matching={...row,id:match};
+  let writes=0, reads=0;
+  let refreshed:unknown=[row,{...matching,organization_id:"tenant-b"}];
+  setSubmitRequest(async payload=>{
+    assert.deepEqual(payload,{p_organization_id:tenant,p_request_type:"rectification",p_reason:reason});
+    writes++;
+    throw Error("Synthetic connection failure after dispatch");
+  });
+  const states:unknown[]=["rectification",reason], refs:{current:unknown}[]=[];
+  function page(){
+    let si=0, ri=0;
+    return render({canSubmit:true,history:{isSuccess:true,data:[row]},retryHistory:async()=>{
+      reads++;
+      return {isSuccess:true,data:refreshed};
+    },react:{
+      useState:(value:unknown)=>{const i=si++;if(!(i in states))states[i]=value;return [states[i],(next:unknown)=>{states[i]=typeof next==="function"?next(states[i]):next;}];},
+      useRef:(current:unknown)=>{const i=ri++;return refs[i]??(refs[i]={current});},
+      useLayoutEffect:(effect:()=>void)=>effect(),
+    }});
+  }
+  async function submit(){
+    const view=page();
+    assert.ok(view.form);
+    await (view.form.props as {onSubmit:(event:{preventDefault:()=>void})=>Promise<void>}).onSubmit({preventDefault:()=>{}});
+  }
+  const copy=getAccountPrivacyCopy("EN");
+  await submit();
+  assert.equal(writes,1);
+  assert.match(page().html,/submission could not be confirmed/i);
+  assert.equal(page().actions.has(copy.checkSubmission),true);
+  await submit();
+  assert.equal(writes,1);
+  const absent=page();
+  await absent.actions.get(copy.checkSubmission)?.();
+  assert.equal(reads,1);
+  assert.deepEqual(absent.updates,[]);
+  assert.match(page().html,/remains unconfirmed/i);
+
+  refreshed=[row,matching];
+  const present=page();
+  await present.actions.get(copy.checkSubmission)?.();
+  assert.deepEqual(present.updates,[{privacyRequest:match}]);
+  assert.equal(page().form,null);
+  assert.doesNotMatch(page().html,/recorded and audited/i);
+  assert.equal(writes,1);
+  assert.equal(reads,2);
+});
+
+test("submission identification requires a unique new scoped candidate and a known baseline", () => {
+  const base={tenantId:"tenant",userId:"user",requestType:"erasure" as const,reason:"Synthetic erasure request"};
+  const recalled="6b065c1d-c3ba-4954-9c78-29888a21511d", actual="46065c1d-c3ba-4954-9c78-29888a21511d";
+  const row={id:actual, organization_id:"tenant",user_id:"user",request_type:"erasure",reason:base.reason};
+  const attempt={...base,priorIds:new Set([recalled])};
+  assert.equal(privacyRequest.privacySubmissionCandidate(attempt,[{...row,id:recalled},row]),actual);
+  assert.equal(privacyRequest.privacySubmissionCandidate({...attempt,priorIds:null},[row]),null);
+  assert.equal(privacyRequest.privacySubmissionCandidate(attempt,[row,{...row,id:"86065c1d-c3ba-4954-9c78-29888a21511d"}]),null);
+  assert.equal(privacyRequest.privacySubmissionCandidate(attempt,[{...row,organization_id:"another"},{...row,user_id:"another"},{...row,reason:"different"}]),null);
 });

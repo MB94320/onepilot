@@ -55,3 +55,29 @@ export function privacySubmissionRequestId(data: unknown, requestType: PrivacyRe
 export function hasPrivacySubmissionReceipt(data: unknown, requestType: PrivacyRequestType) {
   return privacySubmissionRequestId(data,requestType)!==null;
 }
+
+export type PrivacySubmissionAttempt = Readonly<{
+  tenantId: string;
+  userId: string;
+  requestType: PrivacyRequestType;
+  reason: string;
+  priorIds: ReadonlySet<string> | null;
+}>;
+
+type PrivacySubmissionHistoryRow = Readonly<{
+  id: string;
+  user_id: string;
+  organization_id: string;
+  request_type: string;
+  reason: string;
+}>;
+
+/** A candidate explains what is visible in history, without certifying an unacknowledged RPC. */
+export function privacySubmissionCandidate(attempt: PrivacySubmissionAttempt, rows: readonly PrivacySubmissionHistoryRow[]) {
+  const { priorIds, tenantId, userId, requestType, reason } = attempt;
+  if (!priorIds) return null;
+  const candidates = rows.filter(row => privacyRequestIdPattern.test(row.id) && !priorIds.has(row.id) &&
+    row.organization_id === tenantId && row.user_id === userId &&
+    row.request_type === requestType && row.reason === reason);
+  return candidates.length === 1 ? candidates[0].id : null;
+}
