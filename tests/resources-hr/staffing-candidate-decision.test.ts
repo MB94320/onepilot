@@ -1,10 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {readStaffingCandidateAssignment,readStaffingCandidateNeed,resolveStaffingCandidateNeed,staffingNeedCandidatesHref,staffingCandidateNeedMatches,staffingCandidateNeedBackHref,staffingCandidateNeedPeriodMatches,resolveStaffingCandidateAssignment,staffingCandidateAssignmentHref,staffingCandidateAssignmentMatchesRegistry,staffingCandidateAssignmentReturnHref,staffingCandidateDecision,staffingCandidateMatches,staffingCandidateNeedHref,staffingCandidateScope,type CandidateSkillMatch} from '../../src/lib/hr/resourceStaffingCandidates.ts';
+import {readStaffingCandidateAssignment,readStaffingCandidateNeed,resolveStaffingCandidateNeed,staffingNeedCandidatesHref,staffingCandidateNeedMatches,staffingCandidateNeedBackHref,staffingCandidateNeedPeriodMatches,resolveStaffingCandidateAssignment,staffingCandidateAssignmentHref,staffingCandidateAssignmentMatchesRegistry,staffingCandidateAssignmentReturnHref,staffingCandidateDecision,staffingCandidateMatches,staffingCandidateNeedHref,staffingCandidateScope,staffingCandidateCommitments,staffingCandidateRemaining,type CandidateSkillMatch} from '../../src/lib/hr/resourceStaffingCandidates.ts';
 
 import {staffingSkillNeedsHref} from '../../src/lib/hr/staffingSkillNavigation.ts';
 import {staffingNeedHref} from '../../src/lib/hr/staffingRecordNavigation.ts';
+import {resourceWorkforceForNeed} from '../../src/lib/hr/resourceWorkforce.ts';
 
 const organization='10000000-0000-4000-8000-000000000001';
 const project='20000000-0000-4000-8000-000000000001';
@@ -15,8 +16,11 @@ const need={id,project_id:project,...dates,requested_hours:'16.00',staffing_stat
 const match={organization_id:organization,project_id:project,staffing_need_id:id,employee_id:employee,...dates,requested_hours:16,
  required_skill_count:3,matched_skill_count:3,unknown_skill_count:0,skill_match_rate:1};
 const available={mobilisable:22,eligible:true};
+const emptyCommitments=staffingCandidateCommitments(organization,[]);
+const decide=(basis:ReturnType<typeof staffingCandidateScope>,window:Parameters<typeof staffingCandidateDecision>[1],commitments=emptyCommitments)=>
+ staffingCandidateDecision(basis,window,staffingCandidateRemaining(basis,commitments));
 const evaluate=(delta:Partial<CandidateSkillMatch>={},scope=need,window=available)=>
- staffingCandidateDecision(staffingCandidateScope({...match,...delta},scope,organization),window);
+ decide(staffingCandidateScope({...match,...delta},scope,organization),window);
 
 test('staffing fit verifies the actual need, mobilisable hours and canonical skill evidence separately',()=>{
  assert.equal(evaluate().capacity,'capacityCovered');
@@ -25,8 +29,8 @@ test('staffing fit verifies the actual need, mobilisable hours and canonical ski
  assert.equal(evaluate({skill_match_rate:null}).rate,null);
  assert.equal(evaluate({},need,{mobilisable:0,eligible:true}).capacity,'capacityGap');
  assert.equal(evaluate({},need,{mobilisable:100,eligible:false}).capacity,'notEligible');
- assert.equal(staffingCandidateDecision(staffingCandidateScope(match,need,organization),{mobilisable:null,eligible:false}).capacity,'notEligible');
- assert.equal(staffingCandidateDecision(staffingCandidateScope(match,need,organization),{mobilisable:null,eligible:true}).capacity,'capacityUnknown');
+ assert.equal(decide(staffingCandidateScope(match,need,organization),{mobilisable:null,eligible:false}).capacity,'notEligible');
+ assert.equal(decide(staffingCandidateScope(match,need,organization),{mobilisable:null,eligible:true}).capacity,'capacityUnknown');
  assert.equal(evaluate({},need,{mobilisable:-5,eligible:true}).capacity,'capacityGap');
  assert.equal(evaluate({matched_skill_count:'2',required_skill_count:'3',skill_match_rate:'0.6667'}).skill,'skillGap');
  for(const delta of [{skill_match_rate:null},{skill_match_rate:NaN},{matched_skill_count:1},{matched_skill_count:4},{unknown_skill_count:1},{required_skill_count:2.1}]){
@@ -36,12 +40,78 @@ test('staffing fit verifies the actual need, mobilisable hours and canonical ski
  for(const requested_hours of [null,undefined,NaN,false,'',-1,18]){
   assert.equal(evaluate({requested_hours}).capacity,'demandUnknown');
  }
- assert.equal(evaluate({requested_hours:0},{...need,requested_hours:'0'}).demand,0);
+ assert.equal(evaluate({requested_hours:0},{...need,requested_hours:'0'}).capacity,'needCovered');
+});
+
+test('a candidate is compared with the exact remaining need after linked commitments',()=>{
+ const partial={...need,requested_hours:'40.00',staffing_status:'partially_staffed'};
+ const basis=staffingCandidateScope({...match,requested_hours:40},partial,organization);
+ const committed={
+  id:'50000000-0000-4000-8000-000000000011',organization_id:organization,project_id:project,
+  staffing_need_id:id,...dates,assignment_status:'active',planned_hours:'24.00',
+ };
+ const otherProject='20000000-0000-4000-8000-000000000002';
+ const otherNeed='30000000-0000-4000-8000-000000000002';
+ const different={
+  ...committed,id:'50000000-0000-4000-8000-000000000012',staffing_need_id:otherNeed,project_id:otherProject,
+ };
+ const alternative={...committed,id:'50000000-0000-4000-8000-000000000013'};
+ const commitments=staffingCandidateCommitments(organization,[
+  committed,different,{...alternative,assignment_status:'proposed'},
+  {...alternative,id:'50000000-0000-4000-8000-000000000014',staffing_need_id:null},
+ ]);
+ for(const hours of [16,15.99999999999]){
+  const decision=decide(basis,{mobilisable:hours,eligible:true},commitments);
+  assert.equal(decision.demand,40);
+  assert.equal(decision.remaining,16);
+  assert.equal(decision.capacity,'capacityCovered');
+  assert.equal(decision.skill,'skillCovered');
+ }
+ assert.equal(decide(basis,{mobilisable:15.99,eligible:true},commitments).capacity,'capacityGap');
+ const person={id:employee,is_active:true,employment_status:'active'};
+ const sources={
+  contracts:[{employee_id:employee,start_date:'2026-01-01',status:'active',work_schedule_id:'schedule'}],
+  schedules:[{id:'schedule',monday_hours:8,tuesday_hours:8,wednesday_hours:8,thursday_hours:8,friday_hours:8,saturday_hours:0,sunday_hours:0}],
+  calendars:[{id:'calendar',site_id:null,country_code:null,is_default:true,is_active:true}],holidays:[],absences:[],
+ };
+ const otherBooking={...different,employee_id:employee,planned_hours:24};
+ const [valid,stale]=staffingCandidateMatches([{...match,requested_hours:40},{...match,requested_hours:39}],[partial],organization,commitments);
+ const measured=resourceWorkforceForNeed(person,dates.start_date,dates.end_date,sources,[otherBooking],[]);
+ assert.equal(measured?.capacity,40);
+ assert.equal(measured?.mobilisable,16);
+ assert.equal(valid.remaining,16);
+ assert.equal(stale.remaining,null);
+ assert.equal(staffingCandidateDecision(valid.qualification,measured,valid.remaining).capacity,'capacityCovered');
+ const extraBooking={...otherBooking,planned_hours:25};
+ const overbooked=resourceWorkforceForNeed(person,dates.start_date,dates.end_date,sources,[extraBooking],[]);
+ assert.equal(staffingCandidateDecision(valid.qualification,overbooked,valid.remaining).capacity,'capacityGap');
+ const overCovered=staffingCandidateCommitments(organization,[{...committed,assignment_status:'confirmed',planned_hours:41}]);
+ assert.equal(decide(basis,null,overCovered).capacity,'needCovered');
+ assert.equal(staffingCandidateRemaining(basis,overCovered),0);
+ for(const unverifiable of [
+  null,emptyCommitments,
+  staffingCandidateCommitments(organization,[{...committed,staffing_need_id:undefined}]),
+  staffingCandidateCommitments(organization,[{...committed,organization_id:otherProject}]),
+  staffingCandidateCommitments(organization,[committed,committed]),
+  staffingCandidateCommitments(organization,[{...committed,project_id:otherProject}]),
+  staffingCandidateCommitments(organization,[{...committed,end_date:'2026-11-14'}]),
+  staffingCandidateCommitments(organization,[{...committed,planned_hours:null}]),
+  staffingCandidateCommitments(organization,[{...committed,planned_hours:1e100}]),
+ ]){
+  const decision=decide(basis,available,unverifiable);
+  assert.equal(decision.remaining,null);
+  assert.equal(decision.capacity,'remainingUnknown');
+  assert.equal(decision.skill,'skillCovered');
+ }
+ const precise=staffingCandidateScope({...match,requested_hours:0.3},{...need,requested_hours:0.3},organization);
+ assert.equal(staffingCandidateRemaining(precise,staffingCandidateCommitments(organization,[
+  {...committed,planned_hours:0.1},{...alternative,assignment_status:'planned',planned_hours:0.2},
+ ])),0);
 });
 
 test('only the canonical same-tenant need with current dates and project can open the decision follow-up',()=>{
  for(const scoped of [{...need,project_id:id},{...need,id:project},{...need,end_date:'2026-11-17'},{...need,staffing_status:'cancelled'}]){
-  assert.deepEqual(evaluate({},scoped),{scope:null,demand:null,capacity:'demandUnknown',skill:'skillUnknown',required:null,matched:null,rate:null});
+  assert.deepEqual(evaluate({},scoped),{scope:null,demand:null,capacity:'demandUnknown',skill:'skillUnknown',required:null,matched:null,rate:null,remaining:null});
  }
  assert.equal(evaluate({organization_id:'other'}).scope,null);
  assert.equal(evaluate({staffing_need_id:'bad'},{...need,id:'bad'}).scope,null);
@@ -52,6 +122,7 @@ test('only the canonical same-tenant need with current dates and project can ope
  assert.equal(matches[0].qualification.demand,null);
  assert.equal(matches[0].qualification.rate,null);
  assert.equal(matches[0].qualification.skill,'skillUnknown');
+ assert.equal(matches[0].remaining,null);
  const source=new URLSearchParams('charge_view=skills&charge_period=month&charge_resource=employee&staffingSkillId=other&staffingNeedId=other');
  const result=evaluate();
  const detail=new URL(staffingCandidateNeedHref('asteria',result.scope!,'needs',source)!,'https://example.invalid');
@@ -66,6 +137,11 @@ test('only the canonical same-tenant need with current dates and project can ope
  assert.match(page,/<SkillMatchPanel matches=\{filteredSkillMatches\}/);
  assert.match(page,/row\.qualification\.rate/);
  assert.match(page,/plannedHours: match\.qualification\.demand===null/);
+ assert.match(page,/staffingCandidateCommitments\(data\.organization\.id,data\.assignmentNeedLinksAvailable\?data\.assignments:null\)/);
+ assert.match(page,/\}\),data\.needs,data\.organization\.id,candidateCommitments\)/);
+ assert.match(page,/remainingHours: formatP6Metric\(match\.remaining/);
+ assert.match(component,/staffingCandidateDecision\(match\.qualification,measured,match\.remaining\)/);
+ assert.match(component,/{key:'remaining',label:copy\.remaining,value:r=>r\.decision\.remaining/);
  assert.match(page,/marginOrMatch: match\.qualification\.rate===null\?'—':formatPercent\(match\.qualification\.rate\)/u);
  assert.doesNotMatch(page,/marginOrMatch: formatPercent\(match\.skill_match_rate\)/);
  assert.match(component,/readScoped=contextReady&&cap\.canRead/);

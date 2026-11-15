@@ -130,6 +130,7 @@ export type AbsenceOverview = {
 
 export type StaffingAssignment = {
   id: string;
+  organization_id: string;
   project_id: string;
   employee_id: string;
   staffing_need_id?: string | null;
@@ -204,6 +205,7 @@ export type StaffingData = {
   contracts: EmployeeContract[];
   absences: AbsenceOverview[];
   assignments: StaffingAssignment[];
+  assignmentNeedLinksAvailable:boolean;
   needs: StaffingNeed[];
   timeEntries: TimeEntry[];
   skillMatches: SkillMatch[];
@@ -242,11 +244,15 @@ export async function loadStaffingData(
 ): Promise<StaffingData> {
   if(period)resourcePeriodDates(period.from,period.to);
   const organization = await resolveOrganization(slugOrId);
-  const assignmentColumns="id, project_id, employee_id, assignment_status, start_date, end_date, allocation_percent, planned_hours, planned_hourly_cost, planned_daily_cost, planned_daily_rate, billable, margin_rate";
-  const readAssignments=(from:number,to:number,withNeed:boolean)=>supabase.from("project_staffing_assignments")
-    .select(withNeed?`${assignmentColumns}, staffing_need_id`:assignmentColumns,{count:'exact'})
-    .eq("organization_id",organization.id).order('id').range(from,to)
-    .overrideTypes<StaffingAssignment[],{merge:false}>();
+  const assignmentColumns="id, organization_id, project_id, employee_id, assignment_status, start_date, end_date, allocation_percent, planned_hours, planned_hourly_cost, planned_daily_cost, planned_daily_rate, billable, margin_rate";
+  let assignmentNeedLinksAvailable=true;
+  const readAssignments=(from:number,to:number,withNeed:boolean)=>{
+    if(!withNeed)assignmentNeedLinksAvailable=false;
+    return supabase.from("project_staffing_assignments")
+      .select(withNeed?`${assignmentColumns}, staffing_need_id`:assignmentColumns,{count:'exact'})
+      .eq("organization_id",organization.id).order('id').range(from,to)
+      .overrideTypes<StaffingAssignment[],{merge:false}>();
+  };
 
   let historicalTimeProjection = false;
   const [
@@ -376,6 +382,7 @@ export async function loadStaffingData(
     contracts: (contractsResult.data ?? []) as EmployeeContract[],
     absences: [],
     assignments: assignmentsResult.data ?? [],
+    assignmentNeedLinksAvailable,
     needs: (needsResult.data ?? []) as StaffingNeed[],
     timeEntries: resourceTimeEntries(timeEntriesResult.data ?? []) as TimeEntry[],
     skillMatches: (skillMatchesResult.data ?? []) as SkillMatch[],

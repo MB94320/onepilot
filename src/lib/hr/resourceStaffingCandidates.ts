@@ -44,25 +44,81 @@ export function staffingCandidateScope(match:CandidateSkillMatch,need:CandidateN
   rate:skill==='skillCovered'||skill==='skillGap'?rate:null} as const;
 }
 
-export function staffingCandidateMatches<T extends CandidateSkillMatch>(matches:readonly T[],needs:readonly CandidateNeed[],organizationId:string){
+export function staffingCandidateMatches<T extends CandidateSkillMatch>(matches:readonly T[],needs:readonly CandidateNeed[],organizationId:string,
+ commitments:ReturnType<typeof staffingCandidateCommitments>=null,
+){
  const index=new Map<string,CandidateNeed|null>();
+ const remainingByNeed=new Map<string,number|null>();
  for(const need of needs){
   const id=staffingRecordId(need.id);
   if(id)index.set(id,index.has(id)?null:need);
  }
- return matches.filter(match=>match.organization_id===organizationId).map(match=>({
-  ...match,qualification:staffingCandidateScope(match,index.get(staffingRecordId(match.staffing_need_id)??'')??null,organizationId),
- }));
+ return matches.filter(match=>match.organization_id===organizationId).map(match=>{
+  const qualification=staffingCandidateScope(match,index.get(staffingRecordId(match.staffing_need_id)??'')??null,organizationId);
+  const needId=qualification.scope?.id;
+  if(!needId||qualification.demand===null)return {...match,qualification,remaining:null};
+  if(!remainingByNeed.has(needId))remainingByNeed.set(needId,staffingCandidateRemaining(qualification,commitments));
+  return {...match,qualification,remaining:remainingByNeed.get(needId)??null};
+ });
+}
+
+type CandidateCommitment = {
+ id:string;
+ organization_id:string;
+ staffing_need_id?:string|null;
+ project_id:string;
+ assignment_status:string;
+ start_date:string;
+ end_date:string;
+ planned_hours:unknown;
+};
+
+export function staffingCandidateCommitments(organizationId:string,assignments:readonly CandidateCommitment[]|null){
+ if(!assignments||!organizationId)return null;
+ const rowsByNeed=new Map<string,CandidateCommitment[]>();
+ const assignmentIds=new Set<string>();
+ for(const row of assignments){
+  const id=staffingRecordId(row.id),needId=staffingRecordId(row.staffing_need_id);
+  if(row.organization_id!==organizationId||!id||assignmentIds.has(id)||(row.staffing_need_id!==null&&!needId))return null;
+  assignmentIds.add(id);
+  if(!needId||!['planned','confirmed','active'].includes(row.assignment_status))continue;
+  const linked=rowsByNeed.get(needId);
+  if(linked)linked.push(row);
+  else rowsByNeed.set(needId,[row]);
+ }
+ return rowsByNeed;
+}
+
+export function staffingCandidateRemaining(
+ basis:ReturnType<typeof staffingCandidateScope>,commitments:ReturnType<typeof staffingCandidateCommitments>,
+){
+ const {scope,demand}=basis;
+ const needId=staffingRecordId(scope?.id);
+ if(!scope||!needId||demand===null||!commitments)return null;
+ const requested=Math.round(demand*100);
+ if(!Number.isSafeInteger(requested))return null;
+ let committed=0;
+ for(const row of commitments.get(needId)??[]){
+  const hours=nonnegative(row.planned_hours);
+  if(hours===null||staffingRecordId(row.project_id)!==staffingRecordId(scope.project_id)||
+   staffingAssignmentPeriodIssue(row.start_date,row.end_date,row.assignment_status,scope))return null;
+  committed+=Math.round(hours*100);
+  if(!Number.isSafeInteger(committed))return null;
+ }
+ // A partially staffed status without attributable hours cannot attest its remaining volume.
+ if(scope.staffing_status==='partially_staffed'&&committed===0)return null;
+ return Math.max(0,requested-committed)/100;
 }
 
 export function staffingCandidateDecision(
  basis:ReturnType<typeof staffingCandidateScope>,availability:{mobilisable:number|null;eligible:boolean}|null,
+ remaining:number|null,
 ){
- const {scope,demand}=basis;
  const available=p6MeasuredNumber(availability?.mobilisable);
- const capacity=!scope||demand===null?'demandUnknown':!availability?'capacityUnknown':!availability.eligible?'notEligible'
-  :available===null?'capacityUnknown':available<demand?'capacityGap':'capacityCovered';
- return {...basis,capacity} as const;
+ const capacity=basis.demand===null?'demandUnknown':remaining===null?'remainingUnknown':remaining===0?'needCovered'
+  :!availability?'capacityUnknown':!availability.eligible?'notEligible':available===null?'capacityUnknown'
+  :Math.round(available*100)<Math.round(remaining*100)?'capacityGap':'capacityCovered';
+ return {...basis,capacity,remaining} as const;
 }
 
 export const staffingCandidateNeedDefaults={staffingCandidateNeedId:''};

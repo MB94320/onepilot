@@ -1,5 +1,5 @@
 "use client";
-import {formatP6Date} from '@/lib/p6-ui/formatters';
+import {formatP6Date,formatP6Metric} from '@/lib/p6-ui/formatters';
 import {loadStaffingData,type ClientRecord,type ProjectRecord,type ProjectOverview,type EmployeeOverview,type SkillMatch} from '@/lib/hr/resourceStaffingData';
 
 import {ResourceKpiCard} from '@/components/hr/ResourceKpiCard';
@@ -20,7 +20,7 @@ import {ResourceStaffingAssignments} from '@/components/hr/ResourceStaffingAssig
 import {ResourceStaffingNeeds} from '@/components/hr/ResourceStaffingNeeds';
 import {ResourceStaffingCandidates} from '@/components/hr/ResourceStaffingCandidates';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
-import {clearStaffingCandidateAssignment,readStaffingCandidateNeed,resolveStaffingCandidateNeed,staffingCandidateNeedDefaults,staffingCandidateNeedBackHref,staffingCandidateNeedMatches,staffingCandidateNeedPeriodMatches,readStaffingCandidateAssignment,resolveStaffingCandidateAssignment,staffingCandidateMatches,type staffingCandidateScope} from '@/lib/hr/resourceStaffingCandidates';
+import {clearStaffingCandidateAssignment,readStaffingCandidateNeed,resolveStaffingCandidateNeed,staffingCandidateNeedDefaults,staffingCandidateNeedBackHref,staffingCandidateNeedMatches,staffingCandidateNeedPeriodMatches,readStaffingCandidateAssignment,resolveStaffingCandidateAssignment,staffingCandidateMatches,staffingCandidateCommitments,type staffingCandidateScope} from '@/lib/hr/resourceStaffingCandidates';
 import {ResourceWorkforceAlerts} from '@/components/hr/ResourceWorkforceAlerts';
 import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
 import {ResourceHistoryAction} from "@/components/hr/ResourceAuditPanel";
@@ -1122,6 +1122,7 @@ export default function StaffingCapacityPage({
     );
   }, [data, filteredProjectIds]);
 
+  const candidateCommitments=useMemo(()=>data?staffingCandidateCommitments(data.organization.id,data.assignmentNeedLinksAvailable?data.assignments:null):null,[data]);
   const candidateNeedRequest=activeTab==='skills'?readStaffingCandidateNeed(searchParams):{requested:false,scope:null};
   const candidateNeedTenantReady=Boolean(capacityContextReady&&!tenant.loading&&!tenant.switching&&!tenant.error&&
    tenant.active&&tenant.active.id===data?.organization.id&&(orgId===tenant.active.id||orgId===tenant.active.slug)&&tenant.allowedModules.includes('resources'));
@@ -1146,9 +1147,9 @@ export default function StaffingCapacityPage({
         match.employee_id === filters.employeeId;
 
       return matchesProject && matchesEmployee;
-    }),data.needs,data.organization.id);
+    }),data.needs,data.organization.id,candidateCommitments);
     return candidateNeedRequest.requested?staffingCandidateNeedMatches(matches,candidateNeedReady?candidateNeed:null,data.organization.id):matches;
-  }, [data, filteredProjectIds, filters.employeeId,candidateNeedRequest.requested,candidateNeedReady,candidateNeed]);
+  }, [data, filteredProjectIds, filters.employeeId,candidateNeedRequest.requested,candidateNeedReady,candidateNeed,candidateCommitments]);
 
   const candidateRequest=activeTab==='assignments'?readStaffingCandidateAssignment(searchParams):{requested:false,scope:null};
   const candidateAssignmentScope=data&&!isPlaceholderData&&resourceCapabilities.canRead
@@ -1325,7 +1326,7 @@ export default function StaffingCapacityPage({
       job: match.function_name || match.job_name || "—",
       plannedHours: match.qualification.demand===null?'—':`${formatNumber(match.qualification.demand)} h`,
       actualHours: "—",
-      remainingHours: "—",
+      remainingHours: formatP6Metric(match.remaining,{unit:'hours',locale:english?'en':'fr',precision:2}),
       capacityOrCoverage: match.qualification.required&&match.qualification.matched!==null
         ?`${match.qualification.matched}/${match.qualification.required}`:'—',
       loadedHourlyCost: formatCurrency(match.loaded_hourly_cost,data.settings?.default_currency),
@@ -1339,6 +1340,7 @@ export default function StaffingCapacityPage({
     filteredProjectOverview,
     filteredEmployees,
     filteredSkillMatches,
+    english,
     workforceRows,
   ]);
 

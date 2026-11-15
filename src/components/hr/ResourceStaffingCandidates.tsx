@@ -13,15 +13,15 @@ import {staffingCandidateAssignmentHref,staffingCandidateDecision,staffingCandid
 import {resourceWorkforceForNeed,type WorkforcePerson} from '@/lib/hr/resourceWorkforce';
 import type {ResourceSources,ResourceAssignment,ResourceTimeEntry} from '@/lib/projects/resourceWorkloadEngine';
 
-type Match=CandidateSkillMatch&{staffing_need_title:string;employee_id:string;full_name:string;qualification:ReturnType<typeof staffingCandidateScope>};
+type Match=CandidateSkillMatch&{staffing_need_title:string;employee_id:string;full_name:string;remaining:number|null;qualification:ReturnType<typeof staffingCandidateScope>};
 
 const candidatesCopy={
- fr:{title:'Candidats Staffing',resource:'Ressource',need:'Besoin',from:'Début',to:'Fin',demand:'Besoin (h)',capacity:'Capacité nette (h)',assigned:'Affecté (h)',available:'Mobilisable (h)',skills:'Compétences validées',diagnostic:'Compatibilité',unknown:'Non renseigné',needLink:'Ouvrir le besoin',noCandidate:'Aucun candidat accessible dans ce périmètre.',prepareAssignment:'Préparer une affectation',assignments:'Consulter les affectations du besoin',
-  legend:'La disponibilité est calculée sur la période du besoin, tous projets confondus. Comparez ensuite le rythme par jour. Seules les compétences validées encore valides à la fin du besoin couvrent une exigence.',
-  demandUnknown:'Volume du besoin non vérifiable',capacityUnknown:'Disponibilité non calculable',notEligible:'Ressource non mobilisable',capacityGap:'Volume disponible inférieur au besoin',capacityCovered:'Volume disponible suffisant',noRequirements:'Aucune exigence de compétence renseignée',skillUnknown:'Couverture des compétences non vérifiable',skillGap:'Compétences validées insuffisantes',skillCovered:'Compétences validées suffisantes'},
- en:{title:'Staffing candidates',resource:'Resource',need:'Staffing need',from:'Start',to:'End',demand:'Demand (h)',capacity:'Net capacity (h)',assigned:'Assigned (h)',available:'Available (h)',skills:'Validated skills',diagnostic:'Fit',unknown:'Not provided',needLink:'Open staffing need',noCandidate:'No candidate is accessible in this scope.',prepareAssignment:'Prepare assignment',assignments:'View assignments for this need',
-  legend:'Availability is measured over the need period across all projects. Review the daily workload separately. Only validated skills that remain valid through the end of the need count towards its requirements.',
-  demandUnknown:'Demand hours could not be verified',capacityUnknown:'Availability could not be calculated',notEligible:'Resource is not eligible for staffing',capacityGap:'Available hours are below demand',capacityCovered:'Available hours meet demand',noRequirements:'No skill requirements recorded',skillUnknown:'Skill coverage could not be verified',skillGap:'Validated skills fall short of requirements',skillCovered:'Validated skills meet requirements'},
+ fr:{title:'Candidats Staffing',resource:'Ressource',need:'Besoin',from:'Début',to:'Fin',demand:'Besoin initial (h)',remaining:'Reste à couvrir (h)',capacity:'Capacité nette (h)',assigned:'Affecté (h)',available:'Mobilisable (h)',skills:'Compétences validées',diagnostic:'Compatibilité',unknown:'Non renseigné',needLink:'Ouvrir le besoin',noCandidate:'Aucun candidat accessible dans ce périmètre.',prepareAssignment:'Préparer une affectation',assignments:'Consulter les affectations du besoin',
+  legend:'Le reste à couvrir déduit les heures des affectations planifiées, confirmées ou actives liées à ce besoin. La disponibilité tient compte des engagements tous projets confondus sur la même période. Comparez ensuite le rythme par jour. Seules les compétences validées encore valides à la fin du besoin couvrent une exigence.',
+  demandUnknown:'Volume du besoin non vérifiable',remainingUnknown:'Reste à couvrir non vérifiable',needCovered:'Aucun reste à couvrir',capacityUnknown:'Disponibilité non calculable',notEligible:'Ressource non mobilisable',capacityGap:'Disponibilité inférieure au reste à couvrir',capacityCovered:'Disponibilité suffisante pour le reste à couvrir',noRequirements:'Aucune exigence de compétence renseignée',skillUnknown:'Couverture des compétences non vérifiable',skillGap:'Compétences validées insuffisantes',skillCovered:'Compétences validées suffisantes'},
+ en:{title:'Staffing candidates',resource:'Resource',need:'Staffing need',from:'Start',to:'End',demand:'Initial demand (h)',remaining:'Remaining demand (h)',capacity:'Net capacity (h)',assigned:'Assigned (h)',available:'Available (h)',skills:'Validated skills',diagnostic:'Fit',unknown:'Not provided',needLink:'Open staffing need',noCandidate:'No candidate is accessible in this scope.',prepareAssignment:'Prepare assignment',assignments:'View assignments for this need',
+  legend:'Remaining demand deducts the hours of planned, confirmed or active assignments linked to this need. Availability accounts for commitments across all projects over the same period. Review the daily workload separately. Only validated skills that remain valid through the end of the need count towards its requirements.',
+  demandUnknown:'Demand hours could not be verified',remainingUnknown:'Remaining demand could not be verified',needCovered:'No remaining demand',capacityUnknown:'Availability could not be calculated',notEligible:'Resource is not eligible for staffing',capacityGap:'Available hours fall short of remaining demand',capacityCovered:'Available hours meet remaining demand',noRequirements:'No skill requirements recorded',skillUnknown:'Skill coverage could not be verified',skillGap:'Validated skills fall short of requirements',skillCovered:'Validated skills meet requirements'},
 } as const;
 
 /** Measure the exact need period using all authorized commitments. */
@@ -40,11 +40,11 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
   const persons=new Map(people.map(person=>[person.id,person]));
   const cache=new Map<string,ReturnType<typeof resourceWorkforceForNeed>>();
   return matches.filter(match=>match.organization_id===organizationId).map(match=>{
-   const person=persons.get(match.employee_id);
+   const person=match.qualification.scope?persons.get(match.employee_id):undefined;
    const key=JSON.stringify([match.employee_id,match.start_date,match.end_date]);
    if(person&&!cache.has(key))cache.set(key,resourceWorkforceForNeed(person,match.start_date,match.end_date,sources,assignments,actual));
    const measured=cache.get(key)??null;
-   const decision=staffingCandidateDecision(match.qualification,measured);
+   const decision=staffingCandidateDecision(match.qualification,measured,match.remaining);
    return {...match,id:`${match.staffing_need_id}:${match.employee_id}`,measured,decision};
   });
  },[matches,people,sources,assignments,actual,organizationId]);
@@ -71,6 +71,7 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
    {key:'from',label:copy.from,value:r=>r.start_date,render:r=>date(r.start_date),secondary:true},
    {key:'to',label:copy.to,value:r=>r.end_date,render:r=>date(r.end_date),secondary:true},
    {key:'demand',label:copy.demand,value:r=>r.decision.demand,render:r=>hours(r.decision.demand)},
+   {key:'remaining',label:copy.remaining,value:r=>r.decision.remaining,render:r=>hours(r.decision.remaining),filter:{kind:'number'}},
    {key:'capacity',label:copy.capacity,value:r=>r.measured?.capacity??null,render:r=>hours(r.measured?.capacity??null),secondary:true},
    {key:'assigned',label:copy.assigned,value:r=>r.measured?.assigned??null,render:r=>hours(r.measured?.assigned??null),secondary:true},
    {key:'available',label:copy.available,value:r=>r.measured?.mobilisable??null,render:r=>hours(r.measured?.mobilisable??null)},
@@ -80,7 +81,7 @@ export function ResourceStaffingCandidates({matches,people,sources,assignments,a
   ]}
   renderCard={r=><article className="space-y-3 rounded-lg border p-4"><h3 className="font-semibold">{r.full_name}</h3>
    <p className="text-sm">{r.staffing_need_title} · {date(r.start_date)} → {date(r.end_date)}</p>
-   <p className="text-sm">{copy.demand} {hours(r.decision.demand)} · {copy.available} {hours(r.measured?.mobilisable??null)}</p>
+   <p className="text-sm">{copy.demand} {hours(r.decision.demand)} · {copy.remaining} {hours(r.decision.remaining)} · {copy.available} {hours(r.measured?.mobilisable??null)}</p>
    <p className="text-sm">{diagnostic(r)}</p>
    {activity(r)}
   </article>}
