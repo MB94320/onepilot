@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+import { useAccountThemePreference } from "@/lib/useThemePreference";
 
 type AuthUser = {
   id: string;
@@ -68,15 +69,7 @@ function buildAuthUser(rawUser: User, profile: ProfileRow | null): AuthUser {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const supabase = useMemo(() => createClient(), []);
   const [rawUser, setRawUser] = useState<User | null>(null);
-  const accountTheme=rawUser?.user_metadata?.theme;
-  useEffect(()=>{
-    if(!["light","dark","system"].includes(accountTheme))return;
-    const media=window.matchMedia("(prefers-color-scheme: dark)");
-    const apply=()=>document.documentElement.classList.toggle("dark",accountTheme==="dark"||(accountTheme==="system"&&media.matches));
-    apply();try{localStorage.setItem("onepilot.theme",accountTheme);}catch{/* Local fallback unavailable. */}
-    window.dispatchEvent(new Event("p6-theme-preference"));
-    media.addEventListener("change",apply);return ()=>media.removeEventListener("change",apply);
-  },[accountTheme]);
+  useAccountThemePreference(rawUser?.user_metadata?.theme);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [organization, setOrganization] = useState<Organization | null>(null);
   const [memberships, setMemberships] = useState<OrganizationMembership[]>([]);

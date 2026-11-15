@@ -207,7 +207,7 @@ test('organization Preferences keeps a verified save visible and retries only th
   fetch:async(url:string,init:RequestInit)=>{assert.equal(url,'/api/account/profile');assert.equal(init.method,'POST');body.push(JSON.parse(String(init.body)));return reply;},
   setSaving:(value:boolean)=>events.push(`saving:${value}`),setPreferenceResult:(value:string|null)=>events.push(`result:${value}`),
   setConfirmed:(value:unknown)=>{assert.deepEqual(value,{before:'original',value:{...draft,timezone:'UTC'}});events.push('confirmed');},
-  setTheme:(value:string)=>events.push(`theme:${value}`),setPreferencesEdit:(value:unknown)=>{assert.equal(value,null);events.push('closed');},
+  setTheme:(value:string)=>{events.push(`theme:${value}`);return true;},setPreferencesEdit:(value:unknown)=>{assert.equal(value,null);events.push('closed');},
   LANGUAGE_STORAGE_KEY:'lang',LANGUAGE_CHANGE_EVENT:'language',localStorage:{setItem:(_key:string,value:string)=>events.push(`lang:${value}`)},
   document:{documentElement:{lang:'fr',setAttribute(key:string,value:string){assert.equal(key,'lang');this.lang=value;}}},window:{dispatchEvent:()=>events.push('language-event')},
  };
@@ -344,11 +344,11 @@ test('the direct Profile applies the saved locale only after the server verifies
  assert.deepEqual(effects,[]);
  reply={status:200,ok:true,json:async()=>({verified:true})};
  await save();
- assert.deepEqual(effects,['confirmed','theme','onepilot.language:EN','language-event','saved','refetch-user','refresh']);
+ assert.deepEqual(effects,['confirmed','onepilot.language:EN','language-event','saved','refetch-user','refresh']);
  effects.length=0;
  failLocal=true;
  await save();
- assert.deepEqual(effects,['confirmed','theme','saved-local-failed','refetch-user','refresh']);
+ assert.deepEqual(effects,['confirmed','saved-local-failed','refetch-user','refresh']);
  assert.match(source,/savedLanguage!==language&&<P6Button/);
  assert.match(source,/profile-preferences',\.\.\.preferenceCopy\.help/);
  assert.equal(getUserSettingsCopy('FR').profilePreference.useSavedLanguage,'Appliquer la langue du compte dans ce navigateur');
@@ -507,4 +507,95 @@ test("the real canonical badge render preserves FR and EN labels on Profile and 
   assert.match(render('FR','__proto__'),/>Statut inconnu<\/span>/);
   assert.match(read("src/components/profile/ProfileWorkspace.tsx"),/<P6StatusBadge status=\{status\(model\.account\.status\)\}/);
   assert.match(read("src/components/admin/AdminWorkspace.tsx"),/<P6StatusBadge status=\{canonicalStatus\(row\[key\]\)\}/);
+});
+
+test("the active theme store preserves the browser selection across account refresh, navigation and a fresh page", () => {
+  const path = "src/lib/useThemePreference.ts";
+  const compiled = ts.transpileModule(read(path), {
+    compilerOptions: {module:ts.ModuleKind.CommonJS},
+  }).outputText;
+  const state = new Map<string, string>();
+  const writes: string[] = [];
+  let readBlocked = false;
+  let writeBlocked = false;
+  const storage = {
+    getItem(key: string) {
+      if (readBlocked) throw new Error("storage disabled");
+      return state.get(key) ?? null;
+    },
+    setItem(key: string, value: string) {
+      if (writeBlocked) throw new Error("storage disabled");
+      writes.push(value);
+      state.set(key, value);
+    },
+  };
+  function mount() {
+    const window = new EventTarget();
+    const media = Object.assign(new EventTarget(), {matches: false});
+    const classes = new Set<string>();
+    const fakeReact = {
+      useEffect(effect: () => void) { effect(); },
+      useSyncExternalStore<T>(subscribe: (fn: () => void) => () => void, getSnapshot: () => T) {
+        const unsubscribe = subscribe(() => undefined);
+        unsubscribe();
+        return getSnapshot();
+      },
+    };
+    const browser = Object.assign(window, {matchMedia: (query: string) => {
+      assert.equal(query, "(prefers-color-scheme: dark)");
+      return media;
+    }});
+    const document = {documentElement: {classList: {toggle: (key: string, enabled: boolean) => {
+      if (enabled) classes.add(key);
+      else classes.delete(key);
+    }}}};
+    const exports = {} as {
+      useAccountThemePreference: (value: unknown) => void;
+      useThemePreference: () => readonly [string, (value: string) => boolean, string];
+    };
+    new Function("require", "exports", "localStorage", "window", "document", compiled)(
+      (name: string) => { assert.equal(name, "react"); return fakeReact; }, exports, storage, browser, document,
+    );
+    return {...exports, media, window, classes};
+  }
+
+  const initial = mount();
+  initial.useAccountThemePreference("dark");
+  const [firstTheme, setTheme, firstMode] = initial.useThemePreference();
+  assert.equal(firstTheme, "dark");
+  assert.equal(firstMode, "dark");
+  assert.equal(initial.classes.has("dark"), true);
+  assert.deepEqual(writes, []);
+
+  assert.equal(setTheme("light"), true);
+  initial.useAccountThemePreference("dark");
+  assert.equal(initial.useThemePreference()[2], "light");
+  assert.equal(initial.classes.has("dark"), false);
+  assert.deepEqual(writes, ["light"]);
+
+  const refreshed = mount();
+  refreshed.useAccountThemePreference("dark");
+  assert.equal(refreshed.useThemePreference()[0], "light");
+  assert.equal(refreshed.useThemePreference()[2], "light");
+  state.set("onepilot.theme", "system");
+  refreshed.window.dispatchEvent(Object.assign(new Event("storage"), {key: "onepilot.theme"}));
+  refreshed.media.matches = true;
+  refreshed.media.dispatchEvent(new Event("change"));
+  assert.equal(refreshed.classes.has("dark"), true);
+  assert.equal(refreshed.useThemePreference()[2], "system");
+
+  readBlocked = writeBlocked = true;
+  assert.equal(refreshed.useThemePreference()[1]("light"), false);
+  refreshed.useAccountThemePreference("dark");
+  assert.equal(refreshed.useThemePreference()[2], "light");
+  assert.equal(refreshed.classes.has("dark"), false);
+  assert.deepEqual(writes, ["light"]);
+
+  const provider = read("src/lib/AuthContext.tsx");
+  const profile = read("src/components/profile/ProfileWorkspace.tsx");
+  assert.match(provider, /useAccountThemePreference\(rawUser\?\.user_metadata\?\.theme\)/);
+  assert.doesNotMatch(profile, /setTheme\(model\.preferences\.theme\)/);
+  assert.match(profile, /prefs\.theme === savedPreferences\.theme \|\| setTheme\(prefs\.theme\)/);
+  assert.match(getUserSettingsCopy("FR").preferenceDetails.browserThemeNotPersisted, /mémoriser/);
+  assert.match(getUserSettingsCopy("EN").preferenceDetails.browserThemeNotPersisted, /remember/);
 });

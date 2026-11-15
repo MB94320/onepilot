@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useMemo, useRef, useState, type ComponentProps } from "react";
 import { UserRound } from "lucide-react";
 import Link from 'next/link';
 import { useRouter, useSearchParams } from "next/navigation";
@@ -105,7 +105,7 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
  const changingPreferenceSection=useRef(false);
  const tabsRef=useRef<HTMLDivElement>(null);
  const {request:confirmPreferenceDiscard,confirmation:preferenceDiscard}=useGoldenDiscardChanges();
- useEffect(()=>setTheme(model.preferences.theme),[model.preferences.theme,setTheme]);
+
  const loadedPreferences=JSON.stringify(model.preferences);
  const savedPreferences=confirmedPreferences?.previous===loadedPreferences?confirmedPreferences.value:model.preferences;
  const savedPreferencesKey=JSON.stringify(savedPreferences);
@@ -172,8 +172,9 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
    if(!response?.ok||result?.verified!==true)throw Error(settingsCopy.preferences.saveFailed);
    setConfirmedPreferences({previous:loadedPreferences,value:prefs});
    setPreferenceDraft(null);
-   setTheme(prefs.theme);
-   setPreferenceFeedback(prefs.language===savedPreferences.language||applyPreferenceLanguage(prefs.language)?'saved':'saved-local-failed');
+   const themePersisted = prefs.theme === savedPreferences.theme || setTheme(prefs.theme);
+   const languageApplied = prefs.language === savedPreferences.language || applyPreferenceLanguage(prefs.language);
+   setPreferenceFeedback(themePersisted && languageApplied ? 'saved' : 'saved-local-failed');
    await refreshUser().catch(()=>undefined);router.refresh();
   }finally{
    savingPreference.current=false;
@@ -208,7 +209,7 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
    {savedLanguage!==language&&<P6Button className="mb-4" disabled={preferenceSaving} onClick={()=>setPreferenceFeedback(applyPreferenceLanguage(savedPreferences.language)?null:'local-failed')}>{preferenceCopy.useSavedLanguage}</P6Button>}
    {preferenceFeedback==='reloaded'&&<P6CoverageNotice title={preferenceCopy.reloadedTitle} tone="warning">{preferenceCopy.reloadedDescription}</P6CoverageNotice>}
    {preferenceFeedback==='saved'&&<p role="status" className="mb-4 text-sm text-emerald-700 dark:text-emerald-300">{settingsCopy.preferences.saved}</p>}
-   {preferenceFeedback==='saved-local-failed'&&<P6CoverageNotice title={settingsCopy.preferences.saved} tone="warning">{settingsCopy.preferenceDetails.savedWithoutLocalLanguage}</P6CoverageNotice>}
+   {preferenceFeedback==='saved-local-failed'&&<P6CoverageNotice title={settingsCopy.preferences.saved} tone="warning">{settingsCopy.preferenceDetails.savedWithoutLocalAppearance}</P6CoverageNotice>}
    {preferenceFeedback==='local-failed'&&<P6CoverageNotice title={preferenceCopy.browserLanguageFailed} tone="warning">{preferenceCopy.useSavedLanguage}</P6CoverageNotice>}
    <P6BusinessForm
     key={savedPreferencesKey}

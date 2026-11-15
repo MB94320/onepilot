@@ -52,7 +52,7 @@ function UserSettingsWorkspace({orgId,mode,auth}:{orgId:string;mode:SettingsMode
   const [confirmed,setConfirmed]=useState<{before:string;value:SettingsPreferences}|null>(null);
   const saved=confirmed?.before===accountSnapshot?{...confirmed.value,theme:loaded.theme}:loaded;
   const [preferencesEdit, setPreferencesEdit] = useState<{ saved: SettingsPreferences; draft: SettingsPreferences } | null>(null);
-  const [preferenceResult, setPreferenceResult] = useState<"saved" | "savedWithoutLocalLanguage" | "savedWithoutLocalAppearance" | "failed" | "session" | null>(null);
+  const [preferenceResult, setPreferenceResult] = useState<"saved" | "savedWithoutLocalLanguage" | "savedWithoutLocalAppearance" | "browserThemeNotPersisted" | "failed" | "session" | null>(null);
   const preferenceFormId = useId();
   const [saving, setSaving] = useState(false);
   const [readback,setReadback]=useState<'reading'|'unavailable'|null>(null);
@@ -214,20 +214,21 @@ function UserSettingsWorkspace({orgId,mode,auth}:{orgId:string;mode:SettingsMode
         readbackTarget.current=change.account;
         setConfirmed({before:accountSnapshot,value:{...preferencesEdit.draft,timezone:change.account.timezone}});
       }
-      if (preferencesEdit.draft.theme !== preferencesEdit.saved.theme) setTheme(preferencesEdit.draft.theme);
+      const themePersisted = preferencesEdit.draft.theme === preferencesEdit.saved.theme ||
+        setTheme(preferencesEdit.draft.theme);
       if (change.account?.language) {
         const nextLanguage = change.account.language === "en-US" ? "EN" : "FR";
         try {
           localStorage.setItem(LANGUAGE_STORAGE_KEY, nextLanguage);
         } catch {
-          setPreferenceResult("savedWithoutLocalLanguage");
+          setPreferenceResult(themePersisted ? "savedWithoutLocalLanguage" : "savedWithoutLocalAppearance");
           setPreferencesEdit(null);
           return;
         }
         document.documentElement.setAttribute('lang',nextLanguage.toLowerCase());
         window.dispatchEvent(new CustomEvent(LANGUAGE_CHANGE_EVENT, { detail: nextLanguage }));
       }
-      setPreferenceResult("saved");
+      setPreferenceResult(themePersisted ? "saved" : accountSaved ? "savedWithoutLocalAppearance" : "browserThemeNotPersisted");
       setPreferencesEdit(null);
     } catch {
       if(mounted.current){
@@ -327,6 +328,7 @@ function UserSettingsWorkspace({orgId,mode,auth}:{orgId:string;mode:SettingsMode
     {preferenceResult === "saved" && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{copy.preferences.saved}</p>}
     {preferenceResult === "savedWithoutLocalLanguage" && <p role="status" className="text-sm text-amber-700 dark:text-amber-200">{details.savedWithoutLocalLanguage}</p>}
     {preferenceResult === "savedWithoutLocalAppearance" && <p role="status" className="text-sm text-amber-700 dark:text-amber-200">{details.savedWithoutLocalAppearance}</p>}
+    {preferenceResult === "browserThemeNotPersisted" && <p role="status" className="text-sm text-amber-700 dark:text-amber-200">{details.browserThemeNotPersisted}</p>}
     {readback==='reading'&&<p role="status" className="text-sm text-slate-600 dark:text-slate-300">{details.readbackLoading}</p>}
     {readback==='unavailable'&&<P6CoverageNotice title={details.readbackUnavailable} tone="warning"
       action={<P6Button onClick={()=>void reloadPreferences()}>{details.readbackRetry}</P6Button>}>{details.readbackDetail}</P6CoverageNotice>}
