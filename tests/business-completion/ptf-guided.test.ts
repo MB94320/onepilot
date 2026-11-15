@@ -42,8 +42,9 @@ test('PTF creation reloads the latest page, while edits and decisions retain the
  const editor=readFileSync(new URL('../../src/components/p6/P6PtfSheet.tsx',import.meta.url),'utf8');
  const execute=editor.slice(editor.indexOf('async function execute('),editor.indexOf('function readonlyValue('));
  assert.match(editor,/queryKey:\[\.\.\.ptfQueryKey,offset\]/);
- assert.match(execute,/const createsVersion=operation==='CREATE_PTF'\|\|operation==='CREATE_PTF_VERSION';\s*if\(createsVersion\)\{\s*await queryClient\.invalidateQueries\(\{queryKey:ptfQueryKey,refetchType:'none'\}\);\s*setOffset\(0\);\s*setCompareId\(''\);\s*\}\s*setSelectedId\(result\.id\);/);
- assert.equal(execute.match(/setOffset\(/g)?.length,1);
+ assert.match(execute,/const createsVersion=operation==='CREATE_PTF'\|\|operation==='CREATE_PTF_VERSION';\s*if\(createsVersion\)await queryClient\.invalidateQueries\(\{queryKey:ptfQueryKey,refetchType:'none'\}\);\s*onHistoryChange\(\{offset:createsVersion\?0:offset,versionId:result\.id,compareId:createsVersion\?null:compareId\}\);/);
+ assert.equal(execute.match(/onHistoryChange\(/g)?.length,1);
  assert.match(execute,/if\(!createsVersion\|\|offset===0\)await query\.refetch\(\);/);
- assert.match(editor,/selectedId\?data\?\.versions\.find\(v=>v\.id===selectedId\):data\?\.versions\[0\]/);
+ assert.match(editor,/const matchingVersions=selectedId\?data\?\.versions\.filter\(v=>v\.id===selectedId\):undefined;/);
+ assert.match(editor,/selectedId\?matchingVersions\?\.length===1\?matchingVersions\[0\]:undefined:data\?\.versions\[0\]/);
 });

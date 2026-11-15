@@ -2,6 +2,20 @@ import {commerceOrderVersionOffset,commerceRecordId} from './commerceContinuity.
 import {documentCataloguePath} from './documentReferences.ts';
 
 export const ptfDocumentContext={ptfQuoteId:'',ptfDocumentId:'',ptfVersionId:'',ptfVersionOffset:''};
+export const ptfHistoryContext={ptfHistoryVersionId:'',ptfHistoryCompareId:'',ptfHistoryOffset:''};
+export type PtfHistorySelection={offset:number;versionId:string|null;compareId:string|null};
+
+export function readPtfHistoryContext(query:Pick<URLSearchParams,'getAll'>):PtfHistorySelection|null{
+ const versions=query.getAll('ptfHistoryVersionId'),comparisons=query.getAll('ptfHistoryCompareId'),offsets=query.getAll('ptfHistoryOffset');
+ const versionId=commerceRecordId(versions[0]),compareId=commerceRecordId(comparisons[0]),offset=commerceOrderVersionOffset(offsets[0]);
+ if(versions.length>1||comparisons.length>1||offsets.length>1||versions.length&&!versionId
+    ||comparisons.length&&(!compareId||!versionId||compareId===versionId)||offsets.length&&String(offset)!==offsets[0])return null;
+ return {offset,versionId,compareId};
+}
+
+export function ptfHistoryQuery(selection:PtfHistorySelection){
+ return {ptfHistoryOffset:selection.offset?String(selection.offset):'',ptfHistoryVersionId:selection.versionId??'',ptfHistoryCompareId:selection.compareId??''};
+}
 
 export function readPtfDocumentContext(query:Pick<URLSearchParams,'getAll'>){
  const keys=Object.keys(ptfDocumentContext) as (keyof typeof ptfDocumentContext)[];
@@ -88,3 +102,27 @@ export async function confirmPtfCatalogueReturn(orgId:string,href:string,signal:
 const fr={back:'Revenir à la version PTF source',title:'Proposition technique et financière',loading:'Lecture de la version PTF source…',unavailable:'Version PTF source indisponible',detail:'Le devis, cette version et le PDF associé doivent être accessibles pour ouvrir la proposition.',close:'Revenir au registre des devis',snapshot:'PDF de la version approuvée'};
 const en:typeof fr={back:'Back to the source proposal version',title:'Technical and financial proposal',loading:'Reading the source proposal version…',unavailable:'Source proposal version unavailable',detail:'The quote, this version and its PDF must be accessible to open the proposal.',close:'Back to the quote register',snapshot:'PDF of the approved version'};
 export const ptfDocumentCopy=(language:string)=>language==='EN'?en:fr;
+
+const historyFr={
+ states:{DRAFT:'Brouillon',SUBMITTED:'Soumise',VALIDATED:'Validée',APPROVED:'Approuvée'},
+ loading:'Lecture des versions de la PTF…',unavailable:'Historique de la PTF indisponible',unavailableDescription:'Les versions du devis ne peuvent pas être lues pour le moment.',retry:'Réessayer',
+ disabled:'Contrat PTF non activé',disabledDescription:'Le workflow de versions est indisponible pour ce devis.',
+ versionUnavailable:'Version de PTF indisponible',versionUnavailableDescription:'La sélection ne correspond pas aux versions accessibles sur cette page de l’historique.',browse:'Revenir aux versions récentes',
+ version:'Version de la PTF',compare:'Comparer avec',noComparison:'Sans comparaison',newer:'Versions plus récentes',older:'Versions plus anciennes',
+ versionCount:(count:string,single:boolean)=>`${count} ${single?'version':'versions'}`,pageOnly:'Comparer deux versions de la page chargée.',
+ comparisonUnavailable:'Comparaison indisponible',comparisonUnavailableDescription:'La version à comparer ne figure pas sur la page accessible.',clearComparison:'Annuler la comparaison',
+ differences:(before:number,after:number)=>`Écarts V${before} → V${after}`,noDifferences:'Aucun écart de contenu saisi',snapshotDescription:'Les identités et signatures sont disponibles dans Identification.',
+ field:'Champ',before:'Avant',after:'Après',notEntered:'Non renseigné',
+};
+const historyEn:typeof historyFr={
+ states:{DRAFT:'Draft',SUBMITTED:'Submitted',VALIDATED:'Validated',APPROVED:'Approved'},
+ loading:'Reading proposal versions…',unavailable:'Proposal history unavailable',unavailableDescription:'The quote versions cannot be read at the moment.',retry:'Retry',
+ disabled:'Proposal workflow disabled',disabledDescription:'The version workflow is unavailable for this quote.',
+ versionUnavailable:'Proposal version unavailable',versionUnavailableDescription:'The selection does not match the accessible versions on this history page.',browse:'Back to recent versions',
+ version:'Proposal version',compare:'Compare with',noComparison:'No comparison',newer:'Newer versions',older:'Older versions',
+ versionCount:(count,single)=>`${count} ${single?'version':'versions'}`,pageOnly:'Compare two versions from the loaded page.',
+ comparisonUnavailable:'Comparison unavailable',comparisonUnavailableDescription:'The comparison version is missing from the accessible page.',clearComparison:'Clear comparison',
+ differences:(before,after)=>`Changes V${before} → V${after}`,noDifferences:'No changes to entered content',snapshotDescription:'Identities and signatures are available in Identification.',
+ field:'Field',before:'Before',after:'After',notEntered:'Not entered',
+};
+export const ptfHistoryCopy=(language:string)=>language==='EN'?historyEn:historyFr;

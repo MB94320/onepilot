@@ -3,10 +3,14 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {test} from 'node:test';
 import React from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import * as navigation from '../../src/lib/business/ptfDocumentNavigation.ts';
 import {formatP6DateTime} from '../../src/lib/p6-ui/formatters.ts';
+import * as formatters from '../../src/lib/p6-ui/formatters.ts';
+import {comparePtfContent} from '../../src/lib/business/ptf.ts';
+import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
 const org='asteria-industries';
 const quote='11111111-1111-4111-8111-111111111111';
@@ -122,4 +126,107 @@ test('the source drawer renders the exact approved PDF action in each locale and
  for(const html of [render('EN',{allowed:false}),render('EN',{denied:true}),render('EN',{fetching:true})]){
   assert.doesNotMatch(html,/DEV-221|ged_ptf_document|approved version V2/);
  }
+});
+
+test('the regular quote proposal restores and compares exact history versions after reload without using the GED cursor',async()=>{
+ const source=readFileSync('src/components/p6/P6PtfSheet.tsx','utf8');
+ const script=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
+ const fallback=createRequire(import.meta.url);
+ const older={id:other,version:2,status:'DRAFT',identity_snapshot:{reference:'DEV-221'},content:{object:'Older scope'}};
+ const newer={id:version,version:3,status:'VALIDATED',identity_snapshot:{reference:'DEV-221'},content:{object:'Confirmed scope'}};
+ const page={ptfV1:true,total:24,versions:[newer,older],canWrite:false,canApprove:false};
+ const registry='documentSearch=DEV-221&documentOffset=25&ptfQuoteId='+quote;
+ const firstUrl=new URLSearchParams(registry+'&ptfHistoryOffset=10&ptfHistoryVersionId='+version);
+ type ChoiceEvent={target:{value:string}};
+ type Handler=(event:ChoiceEvent)=>void;
+ type Query={queryKey:readonly unknown[];enabled:boolean;queryFn:(input:{signal:AbortSignal})=>Promise<unknown>};
+ const compose=({children,title,subtitle,action}:React.PropsWithChildren<{title?:string;subtitle?:string;action?:React.ReactNode}>)=>
+  React.createElement('section',null,title,subtitle,children,action);
+ function render(params:URLSearchParams,{language='EN',allowed=true,denied=false,fresh=true,data=page}:{
+  language?:'EN'|'FR';allowed?:boolean;denied?:boolean;fresh?:boolean;data?:typeof page;
+ }={}){
+  const controls=new Map<string,Handler>(),queries:Query[]=[],reads:URL[]=[];
+  let url=params.toString();
+  const capture=(factory:typeof jsxRuntime.jsx)=>(type:React.ElementType,props:{children?:React.ReactNode;value?:string;onClick?:Handler;onChange?:Handler},key?:React.Key)=>{
+    if(type==='button'&&typeof props.children==='string'&&props.onClick)controls.set(props.children,props.onClick);
+    if(type==='select'&&props.onChange&&typeof props.value==='string')controls.set('select:'+props.value,props.onChange);
+    return factory(type,props,key);
+  };
+  const dependencies:Record<string,unknown>={
+   'react/jsx-runtime':{...jsxRuntime,jsx:capture(jsxRuntime.jsx),jsxs:capture(jsxRuntime.jsxs)},
+   '@tanstack/react-query':{useQueryClient:()=>({}),useQuery:(request:Query)=>{
+    queries.push(request);
+    return request.queryKey.includes('source-document')?{}:{isSuccess:!denied,isError:denied,isFetchedAfterMount:fresh,data};
+   }},
+   '@/lib/business/ptfDocumentNavigation':navigation,'@/lib/p6-ui/formatters':formatters,
+   '@/lib/business/ptf':{ptfChapters:[],ptfMissingFields:()=>[],comparePtfContent},
+   './p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
+   './P6TenantContext':{useP6Tenant:()=>({active:{id:'fixture',slug:org},allowedModules:allowed?['commerce','documents']:['documents']})},
+   './P6Primitives':{P6Drawer:compose,P6Button:'button',P6EmptyState:compose,P6CoverageNotice:compose},
+   './P6BusinessBadge':{P6SemanticBadge:compose},
+   './P6DataTable':{P6DataTable:({label,rows}:{label:string;rows:{before:string;after:string}[]})=>
+    React.createElement('p',null,label,...rows.map(row=>row.before+' / '+row.after))},
+  };
+  const request:typeof fetch=async(input,init)=>{
+   reads.push(new URL(String(input),'https://p6one.invalid'));
+   assert.equal(init?.cache,'no-store');
+   assert.equal(init?.credentials,'same-origin');
+   return Response.json(data);
+  };
+  const exports:Record<string,React.ComponentType<Record<string,unknown>>>={};
+  new Function('require','exports','fetch',script)((key:string)=>dependencies[key]??(key.startsWith('.')||key.startsWith('@/')?{}:fallback(key)),exports,request);
+  const html=renderToStaticMarkup(React.createElement(exports.P6PtfSheet,{
+   orgId:org,quoteId:quote,source:{document:null,version:null,offset:0},history:navigation.readPtfHistoryContext(params),
+   onHistoryChange:(next:navigation.PtfHistorySelection)=>{url=mergeWorkspaceQuery(params,navigation.ptfHistoryContext,navigation.ptfHistoryQuery(next));},
+  }));
+  return {html,controls,queries,reads,updated:()=>new URLSearchParams(url)};
+ }
+ const opened=render(firstUrl);
+ assert.match(opened.html,/Proposal version/);
+ assert.equal(opened.queries[0].enabled,true);
+ await opened.queries[0].queryFn({signal:new AbortController().signal});
+ assert.equal(opened.reads[0]?.pathname,'/api/organizations/'+org+'/business');
+ assert.equal(opened.reads[0]?.searchParams.get('ptfQuote'),quote);
+ assert.equal(opened.reads[0]?.searchParams.get('offset'),'10');
+ const compare=opened.controls.get('select:');
+ assert.ok(compare);
+ compare({target:{value:other}});
+ const restored=opened.updated();
+ assert.deepEqual(navigation.readPtfHistoryContext(restored),{offset:10,versionId:version,compareId:other});
+ assert.equal(restored.get('documentSearch'),'DEV-221');
+ assert.equal(restored.get('documentOffset'),'25');
+ assert.equal(restored.has('ptfVersionId'),false);
+ const reloaded=render(new URLSearchParams(restored.toString()));
+ assert.match(reloaded.html,/Changes V2 → V3/);
+ assert.match(reloaded.html,/Older scope \/ Confirmed scope/);
+ assert.match(render(restored,{language:'FR'}).html,/Écarts V2 → V3/);
+ const switchVersion=reloaded.controls.get('select:'+version);
+ assert.ok(switchVersion);
+ switchVersion({target:{value:other}});
+ assert.deepEqual(navigation.readPtfHistoryContext(reloaded.updated()),{offset:10,versionId:other,compareId:null});
+ const olderPage=reloaded.controls.get('Older versions');
+ assert.ok(olderPage);
+ olderPage({target:{value:''}});
+ assert.deepEqual(navigation.readPtfHistoryContext(reloaded.updated()),{offset:20,versionId:null,compareId:null});
+
+ const staleComparison=render(restored,{data:{...page,versions:[newer]}});
+ assert.match(staleComparison.html,/Comparison unavailable/);
+ assert.doesNotMatch(staleComparison.html,/Older scope|Changes V/);
+ const staleVersion=render(restored,{data:{...page,versions:[older]}});
+ assert.match(staleVersion.html,/Proposal version unavailable/);
+ assert.doesNotMatch(staleVersion.html,/Older scope|DEV-221|Changes V/);
+ const duplicate=new URLSearchParams(restored);
+ duplicate.append('ptfHistoryVersionId',other);
+ const malformed=render(duplicate);
+ assert.equal(malformed.queries[0].enabled,false);
+ assert.match(malformed.html,/Proposal version unavailable/);
+ const withoutPermission=render(restored,{allowed:false});
+ assert.equal(withoutPermission.queries[0].enabled,false);
+ assert.match(withoutPermission.html,/Proposal history unavailable/);
+ for(const denied of [withoutPermission,render(restored,{denied:true}),render(restored,{fresh:false}),malformed]){
+  assert.doesNotMatch(denied.html,/Older scope|Confirmed scope|DEV-221|Changes V/);
+ }
+ const register=readFileSync('src/components/p6/P6CommercialDocuments.tsx','utf8');
+ assert.match(register,/<P6PtfSheet[^>]+history=\{ptfHistory\} onHistoryChange=\{setPtfHistory\}/);
+ assert.match(register,/updateContext\(\{\.\.\.ptfDocumentContext,\.\.\.ptfHistoryContext,ptfQuoteId:quote\?\?''\}\)/);
 });
