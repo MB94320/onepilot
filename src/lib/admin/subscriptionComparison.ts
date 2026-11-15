@@ -13,6 +13,17 @@ export function adminSubscriptionSelection<T extends {id:string}>(rows:readonly 
  return matches.length===1?matches[0]:null;
 }
 
+export function adminSubscriptionPaginationSearch(search:Pick<URLSearchParams,'toString'>):URLSearchParams {
+ const next=new URLSearchParams(search.toString());
+ if(next.has('admin_subscription')&&next.has('admin_plan')) {
+  next.delete('admin_compare');
+  next.delete('admin_plan');
+ }
+ next.delete('admin_subscription');
+ next.delete('table.admin-subscriptions.page');
+ return next;
+}
+
 /** Resolve a comparison only against the exact current LIVE catalogue version.
  * Names, plan codes, prepared prices and historical replacements never infer a
  * match for a tenant contract. */

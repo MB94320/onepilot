@@ -34,7 +34,7 @@ import { CommercialCatalogue } from './CommercialCatalogue';
 import {adminInvitationExplanation} from '@/lib/admin/adminInvitationGovernance';
 import {adminInvitationCopy,adminMetricsCopy,adminSeatRegistryCopy,adminSectionLabelsEn,invitationDelivery,invitationValueLabel} from '@/lib/admin/adminInvitationWorkspaceCopy';
 import {domainLabel} from '@/lib/p6-ui/domainLabels';
-import {adminRequestedSubscriptionComparison,adminSubscriptionComparison,adminSubscriptionComparisonCopy,adminSubscriptionSelection,adminSubscriptionWorkspaceDefaults} from '@/lib/admin/subscriptionComparison';
+import {adminRequestedSubscriptionComparison,adminSubscriptionComparison,adminSubscriptionComparisonCopy,adminSubscriptionPaginationSearch,adminSubscriptionSelection,adminSubscriptionWorkspaceDefaults} from '@/lib/admin/subscriptionComparison';
 
 type ReadModel=Awaited<ReturnType<typeof readAdminSection>>;
 const fields:Partial<Record<AdminSection,Array<[string,string,ColumnFilter["kind"]?]>>>={
@@ -116,7 +116,7 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
  alertPaginationSearch.delete('admin_alert');
  const alertValues=isAlert?search.getAll('admin_alert'):[];
  const selectedAlert=isAlert&&!model.unavailable?adminAlertSelection(model.rows,alertValues,context.activeTenantId):null;
- const paginationSearch=isAlert?alertPaginationSearch:isIdentity?identityPaginationSearch:isSecurity?adminSecurityPaginationSearch(search):isOrganizations?adminOrganizationPaginationSearch(search):isPrivacy?privacyPaginationSearch:search;
+ const paginationSearch=isSubscription?adminSubscriptionPaginationSearch(search):isAlert?alertPaginationSearch:isIdentity?identityPaginationSearch:isSecurity?adminSecurityPaginationSearch(search):isOrganizations?adminOrganizationPaginationSearch(search):isPrivacy?privacyPaginationSearch:search;
  const compareValues=search.getAll('admin_compare');
  const compareOpen=isSubscription&&compareValues.length===1&&compareValues[0]==='1';
  const subscriptionValues=isSubscription?search.getAll('admin_subscription'):[];
@@ -144,7 +144,7 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
  };
  const base=context.scope === "platform" ? "/platform/admin" : `/${encodeURIComponent(context.tenantReference!)}/admin`;
  const sections=adminSections(context.scope);
- const sectionHref=(key:AdminSection)=>key==="overview"?base:base+"/"+(context.scope==="tenant"&&key==="security"?"securite":context.scope==="tenant"&&key==="users"?"utilisateurs":key);
+ const sectionHref=(key:AdminSection)=>key==="overview"?base:base+"/"+(context.scope==="tenant"&&key==="security"?"securite":context.scope==="tenant"&&key==="subscriptions"?"abonnements":context.scope==="tenant"&&key==="users"?"utilisateurs":key);
  const alertSecurityHref=selectedAlert?adminAlertSecurityHref(sectionHref('security'),selectedAlert,model.page,search):null;
  const securityReturn=selectedSecurity?adminAlertReturnHref(sectionHref('alerts'),selectedSecurity,search,model.page,context.activeTenantId):null;
  const selectedAlertKind=selectedAlert?adminAlertKind(selectedAlert):null;
