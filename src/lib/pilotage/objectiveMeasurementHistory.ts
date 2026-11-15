@@ -91,6 +91,30 @@ export function objectiveMeasurementHistory(rows: readonly MeasurementRow[], tot
 
 export type ObjectiveMeasurementHistory = ReturnType<typeof objectiveMeasurementHistory>;
 
+/** An artifact may use the rendered rows only when a fresh exact read returns
+ * the same complete projection. Object identity cannot prove this because each
+ * no-store read creates a new result object. */
+export function sameObjectiveMeasurementHistory(
+  rendered: ObjectiveMeasurementHistory | undefined,
+  fresh: ObjectiveMeasurementHistory | undefined,
+) {
+  if (!rendered?.complete || !fresh?.complete || rendered.total !== fresh.total || rendered.items.length !== fresh.items.length) return false;
+  return rendered.items.every((row, index) => {
+    const other = fresh.items[index];
+    return Boolean(other)
+      && row.id === other.id
+      && row.date === other.date
+      && row.observed === other.observed
+      && row.target === other.target
+      && row.confidence === other.confidence
+      && row.source === other.source
+      && row.sourceReference === other.sourceReference
+      && row.sourcePeriod === other.sourcePeriod
+      && row.unit === other.unit
+      && row.comment === other.comment;
+  });
+}
+
 export function objectiveMeasurementSourceRow(history:ObjectiveMeasurementHistory,id:string) {
   if(history.complete!==true||history.total!==1||!Array.isArray(history.items)||history.items.length!==1) return null;
   const row=history.items[0];

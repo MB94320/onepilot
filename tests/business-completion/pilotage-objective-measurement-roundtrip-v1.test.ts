@@ -25,6 +25,9 @@ function loadScopeContract(){
  return exports as {
   objectiveMeasurementSubmissionScope:(location:{pathname:string;search:string},organization:string,objectiveId:string)=>unknown;
   objectiveMeasurementSubmissionScopeIsCurrent:(scope:unknown,location:{pathname:string;search:string},organization:string,objectiveId:string)=>boolean;
+  objectiveMeasurementHistoryScope:(location:{pathname:string;search:string},organization:string,objectiveId:string,projectId?:string)=>unknown;
+  objectiveMeasurementHistoryScopeIsCurrent:(scope:unknown,location:{pathname:string;search:string},organization:string,objectiveId:string,projectId?:string)=>boolean;
+  objectiveMeasurementExportAllowed:(authority:{canExport?:unknown}|null,scope:unknown,location:{pathname:string;search:string},organization:string,objectiveId:string,projectId?:string)=>boolean;
  };
 }
 
@@ -67,6 +70,21 @@ test('concurrent navigation prevents stale auto-selection while unrelated filter
  assert.equal(isCurrent(captured,{...start,search:'?pilotage_objective=33333333-3333-4333-8333-333333333333'},'asteria',objectiveId),false);
  assert.equal(isCurrent(captured,{...start,search:`?pilotage_objective=${objectiveId}&pilotage_measurement=44444444-4444-4444-8444-444444444444`},'asteria',objectiveId),false);
  assert.equal(scope({...start,search:`?pilotage_objective=${objectiveId}&pilotage_objective=${objectiveId}`} ,'asteria',objectiveId),null);
+});
+
+test('fresh history artifacts refuse a changed tenant, route, objective, project or measurement selection',()=>{
+ const {objectiveMeasurementHistoryScope:scope,objectiveMeasurementHistoryScopeIsCurrent:isCurrent,objectiveMeasurementExportAllowed:exportAllowed}=loadScopeContract();
+ const start={pathname:'/asteria/pilotage/objectifs',search:`?pilotage_objective=${objectiveId}&pilotage_project=33333333-3333-4333-8333-333333333333&pilotage_measurement=${measurementId}&pilotage_year=2026`};
+ const captured=scope(start,'asteria',objectiveId,'33333333-3333-4333-8333-333333333333');
+ assert.ok(captured);
+ assert.equal(isCurrent(captured,{...start,search:start.search+'&pilotage_search=Atlas'},'asteria',objectiveId,'33333333-3333-4333-8333-333333333333'),true);
+ assert.equal(isCurrent(captured,{...start,pathname:'/nexa/pilotage/objectifs'},'nexa',objectiveId,'33333333-3333-4333-8333-333333333333'),false);
+ assert.equal(isCurrent(captured,{...start,search:`?pilotage_objective=${objectiveId}&pilotage_project=44444444-4444-4444-8444-444444444444&pilotage_measurement=${measurementId}`},'asteria',objectiveId,'44444444-4444-4444-8444-444444444444'),false);
+ assert.equal(isCurrent(captured,{...start,search:`?pilotage_objective=${objectiveId}&pilotage_project=33333333-3333-4333-8333-333333333333&pilotage_measurement=44444444-4444-4444-8444-444444444444`},'asteria',objectiveId,'33333333-3333-4333-8333-333333333333'),false);
+ assert.equal(exportAllowed({canExport:true},captured,start,'asteria',objectiveId,'33333333-3333-4333-8333-333333333333'),true);
+ assert.equal(exportAllowed({canExport:false},captured,start,'asteria',objectiveId,'33333333-3333-4333-8333-333333333333'),false);
+ assert.equal(exportAllowed({canExport:true},captured,{...start,pathname:'/nexa/pilotage/objectifs'},'nexa',objectiveId,'33333333-3333-4333-8333-333333333333'),false);
+ assert.equal(scope({...start,search:start.search+'&pilotage_project=33333333-3333-4333-8333-333333333333'},'asteria',objectiveId,'33333333-3333-4333-8333-333333333333'),null);
 });
 
 test('an invalid command receipt cannot become a selected measurement',async()=>{

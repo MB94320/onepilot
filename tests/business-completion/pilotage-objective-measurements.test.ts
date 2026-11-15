@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
 import {pilotageMonthlyObjectiveMeasurements, pilotageObjectiveProgress} from "../../src/lib/pilotage/objectiveMeasurements.ts";
-import {objectiveMeasurementHistory} from "../../src/lib/pilotage/objectiveMeasurementHistory.ts";
+import {objectiveMeasurementHistory,sameObjectiveMeasurementHistory} from "../../src/lib/pilotage/objectiveMeasurementHistory.ts";
 import {getPilotageSignalsCopy} from "../../src/components/pilotage/pilotageSignalsCopy.ts";
 
 test("la trajectoire conserve la mesure la plus récente de chaque objectif et mois dans les deux ordres de lecture", () => {
@@ -122,6 +122,16 @@ test("l’historique restitue zéro, cible au relevé et provenance autorisée s
   assert.deepEqual(objectiveMeasurementHistory([], 0), {items: [], total: 0, complete: true});
 });
 
+test("une relecture complète autorise le même registre mais refuse une mesure, une provenance ou une couverture devenue obsolète",()=>{
+  const row={id:"11111111-1111-4111-8111-111111111111",measured_on:"2026-11-20",measured_value:0,target_value:34,confidence_percent:80,source_module:"finance",source_reference:"FIN-2026-11",source_period:"2026-11",source_unit:"%",management_comment:"Contrôlé"};
+  const rendered=objectiveMeasurementHistory([row],1);
+  assert.equal(sameObjectiveMeasurementHistory(rendered,objectiveMeasurementHistory([{...row}],1)),true);
+  assert.equal(sameObjectiveMeasurementHistory(rendered,objectiveMeasurementHistory([{...row,measured_value:1}],1)),false);
+  assert.equal(sameObjectiveMeasurementHistory(rendered,objectiveMeasurementHistory([{...row,source_reference:"FIN-2026-12"}],1)),false);
+  assert.equal(sameObjectiveMeasurementHistory(rendered,objectiveMeasurementHistory([row],2)),false);
+  assert.equal(sameObjectiveMeasurementHistory(rendered,undefined),false);
+});
+
 test("la fiche monte un historique en lecture seule filtré par objectif, organisation et projet, avec droits frais à l’export", () => {
   const route = readFileSync("src/app/api/organizations/[orgId]/pilotage/objectives/[objectiveId]/measurements/route.ts", "utf8");
   const panel = readFileSync("src/components/pilotage/ObjectiveMeasurementHistory.tsx", "utf8");
@@ -139,7 +149,8 @@ test("la fiche monte un historique en lecture seule filtré par objectif, organi
   assert.match(route, /Cache-Control': 'private, no-store'/);
   assert.match(route, /count: 'exact'/);
   assert.match(panel, /requestPilotageAuthority\(orgId, 'objectives', 'export'\)/);
-  assert.match(panel, /result\.data !== data/);
+  assert.match(panel, /sameObjectiveMeasurementHistory\(rendered,result\.data\)/);
+  assert.doesNotMatch(panel, /result\.data !== data/);
   assert.match(panel, /canExport=\{canExport && Boolean\(data\?\.complete\)\}/);
   assert.match(panel, /status === '401' \? labels\.auth : status === '403' \? labels\.denied/);
   assert.match(panel, /const data = error \|\| history\.isFetching \? undefined : history\.data/);

@@ -9,7 +9,7 @@ import {P6DateInput} from '@/components/p6/P6DateInput';
 import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {formatP6Date, formatP6Month, formatP6Number, formatP6Percent} from '@/lib/p6-ui/formatters';
-import {objectiveMeasurementParameter,objectiveMeasurementSourceRow,type ObjectiveMeasurementHistory as History,type ObjectiveMeasurementHistoryRow,type objectiveMeasurementSelection} from '@/lib/pilotage/objectiveMeasurementHistory';
+import {objectiveMeasurementParameter,objectiveMeasurementSourceRow,sameObjectiveMeasurementHistory,type ObjectiveMeasurementHistory as History,type ObjectiveMeasurementHistoryRow,type objectiveMeasurementSelection} from '@/lib/pilotage/objectiveMeasurementHistory';
 import {objectiveMeasurementCommandAvailable,parseObjectiveMeasurementCommand,requestObjectiveMeasurementCommand} from '@/lib/pilotage/objectiveMeasurementCommand';
 import {emptyObjectiveMeasurementDraft,objectiveMeasurementDraftFromHistory} from '@/lib/pilotage/objectiveMeasurementDraft';
 import {requestPilotageAuthority} from '@/lib/pilotage/authorization';
@@ -101,6 +101,46 @@ export function objectiveMeasurementSubmissionScopeIsCurrent(
     && current.selectedMeasurement === scope.selectedMeasurement;
 }
 
+export type ObjectiveMeasurementHistoryScope = ObjectiveMeasurementSubmissionScope & Readonly<{projectId: string}>;
+
+export function objectiveMeasurementHistoryScope(
+  location: ObjectiveMeasurementLocation, organization: string, objectiveId: string, projectId?: string,
+): ObjectiveMeasurementHistoryScope | null {
+  const base = objectiveMeasurementSubmissionScope(location, organization, objectiveId);
+  const projects = new URLSearchParams(location.search).getAll('pilotage_project');
+  const expectedProject = projectId ?? '';
+  if (!base || projects.length > 1 || (projects[0] ?? '') !== expectedProject) return null;
+  return {...base, projectId: expectedProject};
+}
+
+export function objectiveMeasurementHistoryScopeIsCurrent(
+  scope: ObjectiveMeasurementHistoryScope,
+  location: ObjectiveMeasurementLocation,
+  organization: string,
+  objectiveId: string,
+  projectId?: string,
+) {
+  const current = objectiveMeasurementHistoryScope(location, organization, objectiveId, projectId);
+  return current !== null
+    && current.organization === scope.organization
+    && current.pathname === scope.pathname
+    && current.objectiveId === scope.objectiveId
+    && current.selectedMeasurement === scope.selectedMeasurement
+    && current.projectId === scope.projectId;
+}
+
+export function objectiveMeasurementExportAllowed(
+  authority: Readonly<{canExport?: unknown}> | null,
+  scope: ObjectiveMeasurementHistoryScope,
+  location: ObjectiveMeasurementLocation,
+  organization: string,
+  objectiveId: string,
+  projectId?: string,
+) {
+  return authority?.canExport === true
+    && objectiveMeasurementHistoryScopeIsCurrent(scope, location, organization, objectiveId, projectId);
+}
+
 export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sourceProjectId, measurementSelection, financePeriods, canNavigateFinance, canWrite, canExport, canCopy, startRecording=false, onRecordingStarted, onRecordedMeasurement}: {
   orgId: string;
   objectiveId: string;
@@ -182,12 +222,19 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
   const linkedError=linkedStatus==='401'?labels.auth:linkedStatus==='403'?labels.denied:linkedStatus==='404'?labels.linkedMissing:labels.error;
   const linkedRow=linked.isSuccess&&!linked.isFetching&&!linked.isPlaceholderData?linked.data:null;
   const requireCurrentHistory = async () => {
+    const scope=objectiveMeasurementHistoryScope(window.location,orgId,objectiveId,projectId);
+    const rendered=data;
+    if(!scope||!rendered?.complete)throw Error(labels.error);
     const result = await history.refetch();
-    if (result.isError || !result.data?.complete || result.data !== data) throw Error(labels.error);
+    if (result.isError
+      || !objectiveMeasurementHistoryScopeIsCurrent(scope,window.location,orgId,objectiveId,projectId)
+      || !sameObjectiveMeasurementHistory(rendered,result.data)) throw Error(labels.error);
+    return scope;
   };
   const authorizeExport = async () => {
-    await requireCurrentHistory();
-    await requestPilotageAuthority(orgId, 'objectives', 'export').catch(() => { throw Error(labels.denied); });
+    const scope=await requireCurrentHistory();
+    const authority=await requestPilotageAuthority(orgId, 'objectives', 'export').catch(() => { throw Error(labels.denied); });
+    if(!objectiveMeasurementExportAllowed(authority,scope,window.location,orgId,objectiveId,projectId))throw Error(labels.denied);
   };
   const recordAvailable=canWrite&&commandAvailability.data===true&&!commandAvailability.isError;
   const record=useMutation({mutationFn:async()=>{

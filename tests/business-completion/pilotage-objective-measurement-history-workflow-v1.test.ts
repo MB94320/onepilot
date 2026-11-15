@@ -38,3 +38,14 @@ test('a fresh local refusal preserves the command boundary for the new reading',
   assert.match(history,/PILOTAGE_MEASUREMENT_DENIED'[\s\S]*?labels\.deniedWrite/);
   assert.doesNotMatch(history,/onError:[\s\S]*?setDraft/);
 });
+
+test('fresh copy and export keep the exact tenant, route, objective, project and selected measurement scope',()=>{
+  const history=readFileSync('src/components/pilotage/ObjectiveMeasurementHistory.tsx','utf8');
+  assert.match(history,/const scope=objectiveMeasurementHistoryScope\(window\.location,orgId,objectiveId,projectId\)/);
+  assert.match(history,/const rendered=data;[\s\S]*?if\(!scope\|\|!rendered\?\.complete\)throw Error\(labels\.error\)/);
+  assert.match(history,/objectiveMeasurementHistoryScopeIsCurrent\(scope,window\.location,orgId,objectiveId,projectId\)/);
+  assert.match(history,/sameObjectiveMeasurementHistory\(rendered,result\.data\)/);
+  assert.match(history,/const authority=await requestPilotageAuthority\(orgId, 'objectives', 'export'\)/);
+  assert.match(history,/objectiveMeasurementExportAllowed\(authority,scope,window\.location,orgId,objectiveId,projectId\)/);
+  assert.ok(history.indexOf('const result = await history.refetch()')<history.indexOf('requestPilotageAuthority(orgId, \'objectives\', \'export\')'));
+});
