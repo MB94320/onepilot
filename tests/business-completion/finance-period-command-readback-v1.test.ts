@@ -34,6 +34,20 @@ test('stale, foreign, mismatched and incomplete readbacks keep the Finance draft
  assert.equal(financePeriodCommandReadback(update,{...receipt,updatedAt:'invalid'},organization,[row]),null);
 });
 
+test('confirming a promise date requires its exact persisted date or explicit null',()=>{
+ const date='2026-12-10';
+ const withDate:FinancePeriodCommand={...update,values:{forecast_collection_date:date}};
+ const clearDate:FinancePeriodCommand={...update,values:{forecast_collection_date:null}};
+ const dated={...row,forecast_collection_date:date};
+ const cleared={...row,forecast_collection_date:null};
+ assert.equal(financePeriodCommandReadback(withDate,receipt,organization,[dated]),dated);
+ assert.equal(financePeriodCommandReadback(clearDate,receipt,organization,[cleared]),cleared);
+ assert.equal(financePeriodCommandReadback(withDate,receipt,organization,[cleared]),null);
+ assert.equal(financePeriodCommandReadback(clearDate,receipt,organization,[row]),null);
+ assert.equal(financePeriodCommandReadback(withDate,receipt,organization,[{...dated,forecast_collection_date:'2026-12-09'}]),null);
+ assert.equal(financePeriodCommandReadback(withDate,receipt,organization,[dated,cleared]),null);
+});
+
 test('an uncertain save is verified by re-reading only and cannot submit a second create implicitly',()=>{
  const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
  const save=page.slice(page.indexOf('async function saveFinance'),page.indexOf('async function verifyFinanceConfirmation'));

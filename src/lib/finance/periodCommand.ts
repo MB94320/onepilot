@@ -154,11 +154,13 @@ export function financePeriodCommandOutcomeUncertain(result:FinancePeriodCommand
 
 export type FinancePeriodReadbackRow=Readonly<{
  id:unknown;organization_id:unknown;project_id:unknown;period_start:unknown;updated_at:unknown;
+ forecast_collection_date?:unknown;
 }>;
 
 /** A successful HTTP receipt is not enough to close an operational draft.
  * The caller must re-read the RLS-scoped register and find the exact saved row
- * at the database timestamp returned by the command. */
+ * at the database timestamp returned by the command. A promise date change
+ * also requires the stored date (or explicit null) in that same projection. */
 export function financePeriodCommandReadback(
  command:FinancePeriodCommand,
  receipt:Extract<FinancePeriodCommandResponse,{ok:true}>,
@@ -169,11 +171,16 @@ export function financePeriodCommandReadback(
  if(command.operation==='update'&&receipt.recordId!==command.recordId)return null;
  const expectedPeriodStart=command.operation==='update'?command.periodStart:financePeriodCommandBounds(command.period).start;
  const normalized=(value:unknown)=>typeof value==='string'?value.toLowerCase():'';
- return rows.find(row=>normalized(row.id)===receipt.recordId.toLowerCase()
+ const matchingRows=rows.filter(row=>normalized(row.id)===receipt.recordId.toLowerCase()
   &&normalized(row.organization_id)===organizationId.toLowerCase()
   &&normalized(row.project_id)===command.projectId.toLowerCase()
   &&row.period_start===expectedPeriodStart
-  &&row.updated_at===receipt.updatedAt)??null;
+  &&row.updated_at===receipt.updatedAt);
+ if(matchingRows.length!==1)return null;
+ const [confirmed]=matchingRows;
+ if(Object.hasOwn(command.values,'forecast_collection_date')
+  &&confirmed.forecast_collection_date!==command.values.forecast_collection_date)return null;
+ return confirmed;
 }
 
 export async function requestFinancePeriodCommand(
