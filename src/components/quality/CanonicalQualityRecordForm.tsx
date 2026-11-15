@@ -1,5 +1,5 @@
 'use client';
-import {useState,type ReactNode} from 'react';
+import {useRef,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {P6Drawer,P6Button,P6SectionCard,P6Accordion,P6CoverageNotice} from '@/components/p6/P6Primitives';
@@ -20,7 +20,7 @@ import {QualityRecordSourceLinks} from './QualityRecordSourceLinks';
 import {auditRecordHref} from '@/lib/projects/auditWorkspaceNavigation';
 import {qualityActionWorkflowFailures,qualityEightDDraftFailures,qualityNcClosing,removeDraftEightDTeamMember,removeDraftWhyBranch,type QualityActionWorkflowFailure} from '@/lib/projects/qualityWorkflowValidation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
-import {qualityReadErrorCode,qualityReadUnavailableState} from '@/lib/projects/qualityReadState';
+import {findQualitySavedRevision,qualityReadErrorCode,qualityReadUnavailableState,qualitySaveConfirmationCopy,readQualitySavedRevision} from '@/lib/projects/qualityReadState';
 import {qualityNcReturnsToParent,resolveQualityNcAction} from '@/lib/projects/qualityNcNavigation';
 import {qualityRiskActions,resolveQualityRiskAction} from '@/lib/projects/qualityRiskNavigation';
 
@@ -81,6 +81,9 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
  const workflowCopy=actionWorkflowCopy[languageKey];
  const draftCopy=eightDDraftCopy[languageKey];
  const readCopy=qualityReadUnavailableState('',languageKey);
+ const saveCopy=qualitySaveConfirmationCopy[languageKey];
+ const [pendingSave,setPendingSave]=useState<NonNullable<ReturnType<typeof readQualitySavedRevision>>|'unconfirmed'|null>(null);
+ const verifyingSave=useRef(false);
  const drawerMode=initialMode==='view'?readCopy.view:row.id?readCopy.edit:readCopy.create;
  const drawerTitle=`${drawerMode} · ${localizedTitles[languageKey][table]}`;
  const [id]=useState(()=>String(row.id??crypto.randomUUID()));
@@ -126,7 +129,21 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
   setActionEditor(action);
  };
  const closeAction=()=>{setActionEditor(null);onSelectedActionIdChange?.('');};
+ async function confirmSavedRevision(revision:NonNullable<ReturnType<typeof readQualitySavedRevision>>){
+  if(verifyingSave.current)return;
+  verifyingSave.current=true;
+  try{
+   const refreshed=await query.refetch();
+   const rows=table==='project_risks'?refreshed.data?.risks:table==='project_nonconformities'?refreshed.data?.nonconformities:refreshed.data?.actions;
+   if(!refreshed.isSuccess||!rows||!findQualitySavedRevision(revision,rows))return;
+   await queryClient.invalidateQueries({predicate:entry=>['project-detail','project-governance'].includes(String(entry.queryKey[0]))&&entry.queryKey[2]===projectId});
+   onSaved(revision.id);onClose();
+  }finally{
+   verifyingSave.current=false;
+  }
+ }
  async function save(){
+  if(pendingSave)return;
   if(table==='project_risks'&&riskFailures.length)throw Error(riskFailures[0]);
   if(isEightD&&qualityNcClosing(row,draft)&&workflowFailures.length)throw Error(workflowFailures[0]);
   const patch:Row={};
@@ -138,9 +155,11 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
   if(table==='project_actions'&&draft.evidence_url!==row.evidence_url)patch.evidence_url=draft.evidence_url||null;
   if(isEightD){patch.analysis_method='8D + 5 pourquoi';patch.eight_d=eightD;patch.five_whys=tree;}
   if(table==='project_actions'&&!row.id){for(const key of ['source_entity_type','source_entity_id','source_reference','origin_type','origin_id','origin_reference'])if(draft[key]!==undefined)patch[key]=draft[key];}
-  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({table,id,operation:row.id?'update':'create',updatedAt:row.updated_at,patch})});
+  const response=await fetch(url,{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({table,id,operation:row.id?'update':'create',updatedAt:row.updated_at,patch})}).catch(()=>null);
+  if(!response||response.status===408||response.status>=500){setPendingSave('unconfirmed');return;}
   const result=await response.json().catch(()=>null);
-  if(!response.ok||!result){
+  if(!response.ok){
    if(isEightD&&result?.error==='QUALITY_NC_ACTION_SOURCE_UNAVAILABLE')throw Error(closureCopy.actions_unavailable);
    if(isEightD&&result?.error==='QUALITY_APPROVE_DENIED')throw Error(closureCopy.approval_required);
    if(isEightD&&result?.error==='QUALITY_NC_CLOSURE_INCOMPLETE')throw Error(languageKey==='EN'?'The nonconformity cannot be closed. Reload the record and check the 8D, root cause, CAPA and effectiveness.':errors.QUALITY_NC_CLOSURE_INCOMPLETE);
@@ -148,7 +167,9 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
    const reason=typeof result?.error==='string'&&Object.hasOwn(riskCopy,result.error)?riskCopy[result.error as keyof typeof riskCopy]:undefined;
    throw Error(reason??errors[result?.error]??'Enregistrement refusé par le contrôle de gouvernance. Vérifiez les droits, la version et les preuves. Aucune modification n’est confirmée.');
   }
-  await Promise.all([query.refetch(),queryClient.invalidateQueries({predicate:query=>['project-detail','project-governance'].includes(String(query.queryKey[0]))&&query.queryKey[2]===projectId})]);onSaved(id);onClose();
+  const revision=readQualitySavedRevision(result,id,projectId,row.updated_at);
+  setPendingSave(revision??'unconfirmed');
+  if(revision)await confirmSavedRevision(revision);
  }
  const input=(key:string,label:string)=>{
   const field=projectEditableFields[table].find(item=>item.key===key),value=draft[key]??'';
@@ -169,6 +190,13 @@ export function CanonicalQualityRecordForm({orgId,projectId,table,row={},onClose
   <label className="block text-sm">Preuve de validation<input className={goldenInputClassName} value={node.evidence} onChange={event=>setTree(previous=>({...previous,nodes:previous.nodes.map(item=>item.id===node.id?{...item,evidence:event.target.value}:item)}))}/></label><label className="flex gap-2 text-sm"><input type="checkbox" checked={node.validated} disabled={!query.data?.canApprove||!node.evidence.trim()} onChange={event=>setTree(previous=>({...previous,nodes:previous.nodes.map(item=>item.id===node.id?{...item,validated:event.target.checked}:item)}))}/>Cause validée — droit APPROVE et preuve requis</label>
   <P6Button disabled={tree.nodes.length>=100} onClick={()=>setTree(previous=>({...previous,nodes:[...previous.nodes,{id:crypto.randomUUID(),parentId:node.id,cause:'',nature:node.nature,category:'other',validated:false,evidence:''}]}))}>Approfondir ce pourquoi</P6Button>{!savedCauseIds.has(node.id)&&<P6Button onClick={()=>setTree(previous=>removeDraftWhyBranch(previous,node.id,savedCauseIds))}>{draftCopy.removeBranch}</P6Button>}{renderWhy(node.id,depth+1)}
  </div>);
+ if(pendingSave)return <P6Drawer title={drawerTitle} onClose={onClose}
+  actions={<P6Button variant="ghost" onClick={onClose}>{readCopy.back}</P6Button>}>
+  <P6CoverageNotice title={saveCopy.pending} tone="warning" action={pendingSave!=='unconfirmed'&&
+   <P6Button loading={query.isFetching} onClick={()=>void confirmSavedRevision(pendingSave)}>{saveCopy.retry}</P6Button>}>
+   <p>{pendingSave==='unconfirmed'?saveCopy.unconfirmed:saveCopy.received}</p>
+  </P6CoverageNotice>
+ </P6Drawer>;
  if(query.isPending)return <P6Drawer title={drawerTitle} onClose={onClose}><p role="status">{readCopy.loading}</p></P6Drawer>;
  if(query.error){const state=qualityReadUnavailableState(query.error.message,languageKey);return <P6Drawer title={drawerTitle} onClose={onClose} actions={<><P6Button loading={query.isFetching} onClick={()=>void query.refetch()}>{state.retry}</P6Button><P6Button variant="ghost" onClick={onClose}>{state.back}</P6Button></>}><P6CoverageNotice title={state.title} tone={query.error.message.includes('DENIED')||query.error.message==='QUALITY_AUTH_REQUIRED'?'warning':'info'}>{state.description}</P6CoverageNotice><p className="mt-3 text-xs text-slate-600 dark:text-slate-300">{state.notice}</p></P6Drawer>}
  if(detailEditRow)return <CanonicalQualityRecordForm orgId={orgId} projectId={projectId} table={table} row={detailEditRow} source={source} onClose={()=>setDetailEditRow(null)} onSaved={onSaved}/>;

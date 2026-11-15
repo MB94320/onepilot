@@ -1,7 +1,25 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {qualityReadErrorCode,qualityReadUnavailableState} from '../../src/lib/projects/qualityReadState.ts';
+import {findQualitySavedRevision,qualityReadErrorCode,qualityReadUnavailableState,readQualitySavedRevision} from '../../src/lib/projects/qualityReadState.ts';
+
+test('only the exact saved Quality revision closes the draft after a protected read',()=>{
+ const id='c2900000-0000-4000-8000-000000000001',project='c2900000-0000-4000-8000-000000000002';
+ const tenant='c2900000-0000-4000-8000-000000000003',other='c2900000-0000-4000-8000-000000000004';
+ const previous='2026-11-13T12:00:00.123456Z',updatedAt='2026-11-13T12:00:00.123457Z';
+ const body={ok:true,id,organizationId:tenant,projectId:project,updatedAt};
+ const revision=readQualitySavedRevision(body,id,project,previous);
+ assert.ok(revision);
+ assert.equal(readQualitySavedRevision({...body,updatedAt:previous},id,project,previous),null);
+ assert.equal(readQualitySavedRevision({...body,projectId:other},id,project,previous),null);
+ assert.equal(readQualitySavedRevision({...body,updatedAt:undefined},id,project,previous),null);
+ const row={id,project_id:project,organization_id:tenant,updated_at:updatedAt};
+ assert.equal(findQualitySavedRevision(revision,[row]),row);
+ assert.equal(findQualitySavedRevision(revision,[row,row]),null);
+ assert.equal(findQualitySavedRevision(revision,[{...row,organization_id:other}]),null);
+ assert.equal(findQualitySavedRevision(revision,[{...row,project_id:other}]),null);
+ assert.equal(findQualitySavedRevision(revision,[{...row,updated_at:previous}]),null);
+});
 
 test('the protected read keeps server failure codes without inventing access',()=>{
  assert.equal(qualityReadErrorCode(503,'QUALITY_PROJECT_PROJECTION_UNAVAILABLE'),'QUALITY_PROJECT_PROJECTION_UNAVAILABLE');

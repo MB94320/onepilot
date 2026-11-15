@@ -61,6 +61,7 @@ test('the mounted NC closure handler requires WRITE, APPROVE, complete coverage 
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const scenarios=[
   {name:'canonical proof',rows:[approvedCapa],count:1,status:200},
+  {name:'write with stale receipt',rows:[approvedCapa],count:1,status:503,error:'QUALITY_SAVE_RECEIPT_UNAVAILABLE',unconfirmed:true},
   {name:'ambiguous proof',rows:[conflictingCapa],count:1,status:409,error:'QUALITY_NC_CLOSURE_INCOMPLETE'},
   {name:'truncated proof',rows:[approvedCapa],count:2,status:503,error:'QUALITY_NC_ACTION_SOURCE_UNAVAILABLE'},
   {name:'CAPA source unavailable',rows:null,count:null,status:503,error:'QUALITY_NC_ACTION_SOURCE_UNAVAILABLE'},
@@ -71,7 +72,7 @@ test('the mounted NC closure handler requires WRITE, APPROVE, complete coverage 
   {name:'approve denied',rows:[approvedCapa],count:1,status:403,error:'QUALITY_APPROVE_DENIED',denied:'APPROVE'},
  ];
  for(const scenario of scenarios){
-  const nc=completeNc(),calls:string[]=[],writes:Record<string,unknown>[]=[];
+  const nc=completeNc(),updatedAt='2026-11-13T12:00:01.123456Z',calls:string[]=[],writes:Record<string,unknown>[]=[];
   let actionReads=0;
   const client={
    async rpc(name:string,args:Record<string,unknown>){
@@ -107,7 +108,7 @@ test('the mounted NC closure handler requires WRITE, APPROVE, complete coverage 
       assert.equal(table,'project_nonconformities');
       assert.deepEqual(scope,{id:ncId,organization_id:tenant,project_id:project,...(patch?{updated_at:nc.updated_at}:{})});
       if(patch)writes.push(patch);
-      return {data:patch?{id:ncId}:nc,error:null};
+      return {data:patch?{id:ncId,updated_at:scenario.unconfirmed?nc.updated_at:updatedAt}:nc,error:null};
      },
     };
     return query;
@@ -129,11 +130,11 @@ test('the mounted NC closure handler requires WRITE, APPROVE, complete coverage 
    body:JSON.stringify({table:'project_nonconformities',id:ncId,operation:'update',updatedAt:nc.updated_at,patch:{status:'closed'}}),
   }),{params:Promise.resolve({orgId:'asteria',id:project})});
   assert.equal(result.status,scenario.status,scenario.name);
-  assert.deepEqual(await result.json(),scenario.error?{error:scenario.error}:{ok:true,id:ncId},scenario.name);
+  assert.deepEqual(await result.json(),scenario.error?{error:scenario.error}:{ok:true,id:ncId,organizationId:tenant,projectId:project,updatedAt},scenario.name);
   const permissionCount=scenario.denied==='READ'?1:['WRITE','CAPA'].includes(String(scenario.denied))?2:3;
   assert.deepEqual(calls,['READ','WRITE','APPROVE'].slice(0,permissionCount));
   assert.equal(actionReads,scenario.denied?0:1);
-  assert.equal(writes.length,scenario.status===200?1:0);
+  assert.equal(writes.length,scenario.status===200||scenario.unconfirmed?1:0);
   if(writes[0]){
    assert.equal(writes[0].status,'closed');
    assert.match(String(writes[0].closed_at),/^\d{4}-\d{2}-\d{2}$/);

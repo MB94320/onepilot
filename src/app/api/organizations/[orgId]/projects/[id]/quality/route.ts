@@ -100,13 +100,21 @@ export async function POST(request:Request,context:Context){try{
    patch.closed_at=new Date().toISOString().slice(0,10);
   }
  }
+ let savedRevision: {id:string;updated_at:string|null}|null;
  if(input.operation==='create'){
   const prefix={project_risks:'RISK',project_nonconformities:'NC',project_actions:'ACT'}[input.table as QualityRecordTable];
   const sequence=await s.db.rpc('next_project_code' as never,{target_organization_id:s.tenant.id,target_year:new Date().getFullYear(),code_prefix:prefix} as never);
   if(sequence.error||!sequence.data)throw Error('QUALITY_NUMBERING_UNAVAILABLE');
-  const saved=await table.insert({...patch,id:input.id,code:sequence.data,organization_id:s.tenant.id,project_id:s.id} as never).select('id').single();if(saved.error)throw Error('QUALITY_DATABASE_CREATE_DENIED');
+  const saved=await table.insert({...patch,id:input.id,code:sequence.data,organization_id:s.tenant.id,project_id:s.id} as never).select('id,updated_at').single();
+  if(saved.error)throw Error(!saved.status||saved.status===408||saved.status>=500?'QUALITY_SAVE_RECEIPT_UNAVAILABLE':'QUALITY_DATABASE_CREATE_DENIED');
+  savedRevision=saved.data;
  }else{
-  const saved=await table.update(patch as never).eq('id',input.id).eq('organization_id',s.tenant.id).eq('project_id',s.id).eq('updated_at',input.updatedAt).select('id').maybeSingle();if(saved.error||!saved.data)throw Error('QUALITY_DATABASE_UPDATE_DENIED');
+  const updatedPatch=input.table==='project_risks'?{...patch,updated_at:new Date().toISOString()}:patch;
+  const saved=await table.update(updatedPatch as never).eq('id',input.id).eq('organization_id',s.tenant.id).eq('project_id',s.id).eq('updated_at',input.updatedAt).select('id,updated_at').maybeSingle();
+  if(saved.error&&(!saved.status||saved.status===408||saved.status>=500))throw Error('QUALITY_SAVE_RECEIPT_UNAVAILABLE');
+  if(saved.error||!saved.data)throw Error('QUALITY_DATABASE_UPDATE_DENIED');
+  savedRevision=saved.data;
  }
- return NextResponse.json({ok:true,id:input.id},{headers});
+ if(!savedRevision||savedRevision.id!==input.id||!savedRevision.updated_at||savedRevision.updated_at===input.updatedAt)throw Error('QUALITY_SAVE_RECEIPT_UNAVAILABLE');
+ return NextResponse.json({ok:true,id:input.id,organizationId:s.tenant.id,projectId:s.id,updatedAt:savedRevision.updated_at},{headers});
 }catch(error){return failure(error);}}

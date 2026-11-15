@@ -1,5 +1,38 @@
 export type QualityReadLanguage='FR'|'EN';
 
+type QualitySavedRevision=Readonly<{
+ id:string;organizationId:string;projectId:string;updatedAt:string;
+}>;
+
+const qualityUuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function readQualitySavedRevision(value:unknown,id:string,projectId:string,previousRevision:unknown):QualitySavedRevision|null{
+ if(!value||typeof value!=='object')return null;
+ const receipt=value as Record<string,unknown>;
+ if(receipt.ok!==true||receipt.id!==id||receipt.projectId!==projectId
+  ||typeof receipt.organizationId!=='string'||!qualityUuid.test(receipt.organizationId)
+  ||typeof receipt.updatedAt!=='string'||!Number.isFinite(Date.parse(receipt.updatedAt))
+  ||receipt.updatedAt===previousRevision)return null;
+ return {id,projectId,organizationId:receipt.organizationId,updatedAt:receipt.updatedAt};
+}
+
+export function findQualitySavedRevision(revision:QualitySavedRevision,rows:readonly Record<string,unknown>[]){
+ const matches=rows.filter(row=>row.id===revision.id&&row.organization_id===revision.organizationId
+  &&row.project_id===revision.projectId&&row.updated_at===revision.updatedAt);
+ return matches.length===1?matches[0]:null;
+}
+
+export const qualitySaveConfirmationCopy={
+ FR:{pending:'Confirmation de l’enregistrement',retry:'Vérifier la fiche enregistrée',
+  received:'Le reçu est disponible. Vérifiez la révision exacte avant de fermer le brouillon.',
+  unconfirmed:'Le serveur n’a pas fourni de reçu exploitable. Consultez le registre avant toute nouvelle tentative.',
+  disabled:'La commande a déjà été envoyée.'},
+ EN:{pending:'Save confirmation',retry:'Verify the saved record',
+  received:'A receipt is available. Verify the exact revision before closing the draft.',
+  unconfirmed:'The server returned no usable receipt. Check the register before making another attempt.',
+  disabled:'The command has already been sent.'},
+} as const;
+
 export function qualityReadErrorCode(status:number,reason:unknown){
  if(typeof reason==='string'&&reason.trim())return reason.trim();
  if(status===401)return 'QUALITY_AUTH_REQUIRED';
