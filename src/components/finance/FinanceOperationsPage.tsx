@@ -47,7 +47,7 @@ import {financeRegisterBadgeTone} from '@/lib/finance/registerStatus';
 import {P6SemanticBadge} from '@/components/p6/P6SemanticBadge';
 import {financeMeasuredDraftPatch,financeMeasuredDraftValue} from '@/lib/finance/financePeriodMeasuredPatch';
 import {requestFinanceArtifactAuthority,requestFinanceCollectionPaymentAuthority,type FinanceAuthorityScope} from '@/lib/finance/authorization';
-import {financeCollectionFollowUpReason,financeCollectionFollowUpSummary} from '@/lib/finance/collectionFollowUp';
+import {financeCollectionFollowUpCoverage,financeCollectionFollowUpReason,financeCollectionFollowUpSummary} from '@/lib/finance/collectionFollowUp';
 import {financeCollectionPromiseReason,financeCollectionPromiseSummary} from '@/lib/finance/collectionPromise';
 import {financeReceivableNeedsReconciliation,financeReceivableReconciliation,financeReceivableReconciliationSummary,financeReceivableRegisterAlertMatches,readFinanceReceivableAlert,type FinanceReceivableAlert} from '@/lib/finance/receivableReconciliation';
 import {getFinanceExpenseCopy} from '@/components/finance/financeExpenseCopy';
@@ -444,6 +444,13 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const followUpSummary=financeCollectionFollowUpSummary(scopedRows.flatMap(row=>{
     const source=collectionAlertRow(row);return source?[source]:[];
   }),asOf);
+  const followUpCoverage=financeCollectionFollowUpCoverage(scopedRows.flatMap(row=>{
+    const source=collectionAlertRow(row);return source?[source]:[];
+  }),asOf);
+  const followUpCoverageObserved=followUpCoverage.state==='empty'?collectionsCopy.followupCoverage.empty
+    :followUpCoverage.state==='partial'?collectionsCopy.followupCoverage.partial(followUpCoverage.ready,followUpCoverage.candidate,followUpCoverage.unavailable)
+      :collectionsCopy.followupCoverage.observed(followUpCoverage.ready,followUpCoverage.candidate,
+        formatP6Percent(followUpCoverage.coverage,{locale:collectionsLocale,precision:1,fallback:collectionsCopy.values.unavailable}));
   const promiseSummary=financeCollectionPromiseSummary(scopedRows.flatMap(row=>{
     const source=collectionAlertRow(row);return source?[source]:[];
   }),asOf);
@@ -998,6 +1005,11 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       source={expenseCopy.coverage(expenseReconciliationSummary.measuredLines,expenseReconciliationSummary.lines)} recommendation={`${expenseCopy.alertDescription} ${expenseCopy.fxLimit}`}
       action={expenseReviewRows[0]&&<P6Button onClick={()=>setSelected(expenseReviewRows[0])}>{expenseCopy.open}</P6Button>}/></div></HrSectionCard>}
     {tab === "alerts" && (collectionMode || isBilling) && <HrSectionCard icon={Bell} title={isBilling?billingCopy.alertsTitle:collectionsCopy.alerts.title} description={isBilling?billingCopy.alertsDescription:collectionsCopy.alerts.description}>
+      <P6BusinessAlert title={collectionsCopy.followupCoverage.title}
+        tone={followUpCoverage.state==='partial'||followUpCoverage.action>0?'warning':'info'}
+        observed={followUpCoverageObserved} source={collectionsCopy.followupCoverage.source}
+        recommendation={collectionsCopy.followupCoverage.limit}
+        action={followUpCoverage.action>0&&<P6Button onClick={()=>setWorkspace({finance_view:'pilotage',finance_alert:'followup_coverage'})}>{collectionsCopy.followupCoverage.action}</P6Button>}/>
       <div className="grid gap-4 xl:grid-cols-3">
         {collectionAlerts.map(alert=>{
           const item=collectionsCopy.alerts.items[alert];
