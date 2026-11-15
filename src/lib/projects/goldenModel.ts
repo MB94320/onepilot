@@ -12,13 +12,14 @@ export type ProjectFilters = { search: string; status: string; manager: string; 
 export const emptyProjectFilters: ProjectFilters = { search: "", status: "", manager: "", client: "", health: "", start: "", end: "", currency: "" };
 export type SortDirection = "asc" | "desc";
 
-export function sortGoldenRows<T>(rows: readonly T[], value: (row: T) => string | number | null | undefined, direction: SortDirection): T[] {
+export function sortGoldenRows<T>(rows: readonly T[], value: (row: T) => string | number | null | undefined, direction: SortDirection, locale = "fr"): T[] {
+  const collator = new Intl.Collator(locale, { numeric: true });
   return [...rows].sort((a, b) => {
     const left = value(a); const right = value(b);
     // Missing values remain last in both directions.
     if (left == null || left === "") return right == null || right === "" ? 0 : 1;
     if (right == null || right === "") return -1;
-    const comparison = typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), "fr", { numeric: true });
+    const comparison = typeof left === "number" && typeof right === "number" ? left - right : collator.compare(String(left), String(right));
     return comparison * (direction === "asc" ? 1 : -1);
   });
 }

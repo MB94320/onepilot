@@ -23,6 +23,25 @@ test('a standard client table renders ten rows and still exports the complete fi
   assert.equal(actions.exportRows?.length,17);
 });
 
+test('F5 ignores sort keys for non-sortable columns and preserves display and export order', () => {
+  const actions: TableActions = {};
+  const rows = [{id:'a',name:'Zulu'},{id:'b',name:'Alpha'}];
+  const columns = [{key:'name',label:'Name',value:(row:{name:string})=>row.name,sortable:false}];
+  const html = renderTable({rows, columns, contextKey:'non-sortable-register', serverPagination:page}, actions, 'EN', {sort:'name'});
+  assert.match(html, /<li>Zulu<\/li><li>Alpha<\/li>/);
+  assert.doesNotMatch(html, /Sorting applies to the loaded page/);
+  assert.deepEqual(actions.exportRows, [['Zulu'], ['Alpha']]);
+});
+
+test('a valid sort orders the whole register before paginating and exporting', () => {
+  const rows = [10,1,2].map(value=>({id:String(value),name:'Document '+value}));
+  const actions: TableActions = {};
+  const html = renderTable({rows, pageSize:2, contextKey:'sorted-register'}, actions, 'EN', {sort:'name',direction:'desc',page:'1'});
+  assert.match(html, /<li>Document 1<\/li>/);
+  assert.doesNotMatch(html, /<li>Document 10<\/li>/);
+  assert.deepEqual(actions.exportRows, [['Document 10'], ['Document 2'], ['Document 1']]);
+});
+
 test('filtering a server batch does not hide navigation to other batches', () => {
   const window = p6PaginationWindow(0, 0, 25, {page:1,pageSize:50,total:120});
   assert.equal(window.pages,3);
