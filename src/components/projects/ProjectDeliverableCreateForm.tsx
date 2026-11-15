@@ -1,5 +1,5 @@
 'use client';
-import {useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {createClient} from '@/lib/supabase/client';
 import {P6Button,P6Drawer} from '@/components/p6/P6Primitives';
 import {P6BusinessForm} from '@/components/p6/P6BusinessForm';
@@ -7,9 +7,13 @@ import {P6SearchableSelect} from '@/components/p6/P6SearchableSelect';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {useP6CanonicalDirtyGuard} from '@/components/p6/useP6DirtyGuard';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
+import {useAuth} from '@/lib/AuthContext';
 import {goldenInputClassName} from '@/components/golden/GoldenPage';
-import {createPlanningRecord,PlanningRecordError,parsePlanningRecord,planningDeliverableChangeSource,planningDeliverableDraft,planningDeliverableDraftIssue,planningRecordError,type PlanningDeliverableChoice,type PlanningDeliverableDraft,type PlanningDeliverableOverrides} from '@/lib/projects/planningRecord';
+import {createPlanningRecord,PlanningRecordError,planningDeliverableChangeSource,planningDeliverableCreation,planningDeliverableDraft,planningDeliverableDraftIssue,planningDeliverableReceipt,planningRecordError,type PlanningDeliverableChoice,type PlanningDeliverableDraft,type PlanningDeliverableOverrides} from '@/lib/projects/planningRecord';
 import {projectFieldOptions} from '@/lib/projects/projectFieldReferences';
+
+type DeliveryAttempt={draft:PlanningDeliverableDraft;overrides:PlanningDeliverableOverrides;code?:string;refused?:boolean};
 
 const enTypes:Record<string,string>={document:'Document',report:'Report',software:'Software',hardware:'Hardware',service:'Service',other:'Other'};
 
@@ -19,14 +23,20 @@ export function ProjectDeliverableCreateForm({orgId,projectId,tasks,milestones,p
 }){
  const english=useP6SelectorLanguage()==='EN';
  const text=(fr:string,en:string)=>english?en:fr;
- const [id]=useState(()=>crypto.randomUUID());
- const code=useRef('');
+ const tenant=useP6Tenant(),actorId=useAuth().rawUser?.id;
+ const [identity]=useState(()=>({orgId,projectId,actorId,id:crypto.randomUUID()}));
+ const {id}=identity;
+ const canRead=Boolean(actorId&&actorId===identity.actorId&&orgId===identity.orgId&&projectId===identity.projectId&&
+  !tenant.loading&&!tenant.error&&!tenant.switching&&tenant.active?.id===orgId&&tenant.allowedModules.includes('projects'));
+ const readAuthority=useRef(false);
+ useEffect(()=>{readAuthority.current=canRead;return ()=>{readAuthority.current=false;};},[canRead]);
  const submissionInFlight=useRef(false);
  const overrides=useRef<PlanningDeliverableOverrides>({});
  const [initial]=useState(()=>planningDeliverableDraft(tasks,milestones,people,initialTaskId,initialMilestoneId));
  const [draft,setDraft]=useState(initial);
  const [saving,setSaving]=useState(false);
- const [unconfirmed,setUnconfirmed]=useState<{draft:PlanningDeliverableDraft;overrides:PlanningDeliverableOverrides}|null>(null);
+ const [unconfirmed,setUnconfirmed]=useState<DeliveryAttempt|null>(null);
+ const [verificationError,setVerificationError]=useState('');
  const [dateReset,setDateReset]=useState(0);
  const dirty=unconfirmed!==null||JSON.stringify(draft)!==JSON.stringify(initial);
  const {canDiscard,confirmation}=useP6CanonicalDirtyGuard(dirty,saving);
@@ -36,35 +46,55 @@ export function ProjectDeliverableCreateForm({orgId,projectId,tasks,milestones,p
   setDraft(current=>planningDeliverableChangeSource(current,source,{tasks,milestones,people},manuallyEntered));
  }
  const attemptChanged=!!unconfirmed&&JSON.stringify(draft)!==JSON.stringify(unconfirmed.draft);
- const issue=attemptChanged?'PLANNING_RESTORE_ATTEMPT':planningDeliverableDraftIssue(draft,{tasks,milestones,people,initialTaskId,initialMilestoneId,canSave});
+ const issue=attemptChanged?'PLANNING_RESTORE_ATTEMPT':planningDeliverableDraftIssue(draft,{tasks,milestones,people,initialTaskId,initialMilestoneId,canSave:canSave&&canRead});
+ const awaitingRead=Boolean(unconfirmed?.code||unconfirmed?.refused);
  const issueLabel=issue?planningRecordError(issue,english):undefined;
+ const readUnavailable=text('Le livrable n’a pas pu être confirmé dans le registre. Relisez la fiche avant de créer un autre livrable.','The deliverable could not be confirmed in the register. Read the record again before creating another deliverable.');
+ async function verifyAttempt(attempt:DeliveryAttempt){
+  if(!readAuthority.current)return false;
+  const command=planningDeliverableCreation(id,attempt.draft);
+  const result=await createClient().from('project_deliverables').select('*')
+   .eq('organization_id',orgId).eq('project_id',projectId).eq('id',id).is('archived_at',null).maybeSingle();
+  const stored=result.error?null:planningDeliverableReceipt(orgId,projectId,command,result.data,attempt.code);
+  if(!stored||!readAuthority.current)return false;
+  onSaved(id);
+  onClose();
+  return true;
+ }
+ async function verifyOnly(){
+  if(!unconfirmed||!readAuthority.current||submissionInFlight.current)return;
+  submissionInFlight.current=true;setSaving(true);setVerificationError('');
+  try{if(!await verifyAttempt(unconfirmed))setVerificationError(readUnavailable);}
+  catch{setVerificationError(readUnavailable);}
+  finally{submissionInFlight.current=false;setSaving(false);}
+ }
  async function save(){
+  if(awaitingRead||!readAuthority.current)return;
   if(issue||submissionInFlight.current)return;
   submissionInFlight.current=true;
-  setSaving(true);
+  setSaving(true);setVerificationError('');
+  const attempt=unconfirmed??{draft,overrides:{...overrides.current}};
   try{
-   if(!code.current){
-    const result=await createClient().rpc('next_project_code',{target_organization_id:orgId,target_year:new Date().getFullYear(),code_prefix:'DEL'});
-    if(result.error||typeof result.data!=='string'||!result.data.trim())throw Error('PLANNING_REFERENCE_UNAVAILABLE');
-    code.current=result.data;
+   let next:DeliveryAttempt;
+   try{
+    const receipt=await createPlanningRecord(orgId,projectId,planningDeliverableCreation(id,attempt.draft));
+    next={...attempt,code:receipt.code};
+   }catch(error){
+    if(error instanceof PlanningRecordError&&error.uncertain)next=attempt;
+    else if(unconfirmed)next={...attempt,refused:true};
+    else throw Error(planningRecordError(error instanceof PlanningRecordError?error.code:error instanceof Error?error.message:'PLANNING_CREATE_UNCONFIRMED',english));
    }
-   const record=await createPlanningRecord(orgId,projectId,parsePlanningRecord({table:'project_deliverables',recordId:id,
-    patch:{...draft,name:draft.name.trim(),code:code.current,milestone_id:draft.milestone_id||null,owner_employee_id:draft.owner_employee_id||null}}));
-   onSaved(record.recordId);
-   onClose();
-  }catch(error){
-   if(error instanceof PlanningRecordError&&error.uncertain){
-    const attempt={draft,overrides:{...overrides.current}};
-    setUnconfirmed(previous=>previous??attempt);
-   }
-   throw Error(planningRecordError(error instanceof PlanningRecordError?error.code:error instanceof Error?error.message:'PLANNING_CREATE_UNCONFIRMED',english));
+   if(!readAuthority.current)return;
+   setUnconfirmed(next);
+   try{if(!await verifyAttempt(next))setVerificationError(readUnavailable);}
+   catch{setVerificationError(readUnavailable);}
   }finally{submissionInFlight.current=false;setSaving(false);}
  }
  return <P6Drawer size="large" expandable title={text('Créer un livrable','Create a deliverable')}
   subtitle={text('Les contrôles internes, l’envoi et la décision client suivent leur propre circuit.','Internal controls, submission and the customer decision have their own workflow.')}
-  onClose={()=>void canDiscard().then(result=>{if(result)onClose();})}>
-  <P6BusinessForm dirty={dirty} valid={!issue} disabledReason={issueLabel} onCancel={onClose} onSave={save}>
-  <fieldset disabled={saving} className="min-w-0 space-y-4">
+  onClose={()=>void canDiscard().then(result=>{if(result&&!submissionInFlight.current)onClose();})}>
+  <P6BusinessForm dirty={dirty} valid={!issue&&!awaitingRead} disabledReason={issueLabel} onCancel={onClose} onSave={save}>
+  <fieldset disabled={saving||awaitingRead} className="min-w-0 space-y-4">
   {attemptChanged&&unconfirmed&&<P6Button onClick={()=>{
    overrides.current={...unconfirmed.overrides};
    setDraft(unconfirmed.draft);
@@ -79,6 +109,12 @@ export function ProjectDeliverableCreateForm({orgId,projectId,tasks,milestones,p
   <P6SearchableSelect label={text('Jalon lié','Linked milestone')} value={draft.milestone_id} disabled={Boolean(initialMilestoneId)||saving} options={[{value:'',label:text('Aucun jalon lié','No linked milestone')},...milestones.map(m=>({value:m.id,label:m.name}))]} onChange={milestone_id=>updateSource({milestone_id})}/>
   <label className="block text-sm">{text('Critères d’acceptation *','Acceptance criteria *')}<textarea required rows={4} value={draft.acceptance_criteria} onChange={event=>change({acceptance_criteria:event.target.value})} className={goldenInputClassName}/></label>
   </fieldset>
-  </P6BusinessForm>{confirmation}
+  </P6BusinessForm>
+  {canRead&&unconfirmed&&<section className="mt-3 space-y-2" aria-busy={saving} aria-label={text('Vérification du livrable','Deliverable verification')}>
+   {unconfirmed.code&&<p className="text-sm">{text('Référence attribuée','Assigned reference')} · <strong>{unconfirmed.code}</strong></p>}
+   {verificationError&&<p role="alert" className="text-sm">{verificationError}</p>}
+   <P6Button type="button" disabled={saving} onClick={()=>void verifyOnly()}>{text('Relire le livrable','Read the deliverable again')}</P6Button>
+  </section>}
+  {confirmation}
  </P6Drawer>;
 }

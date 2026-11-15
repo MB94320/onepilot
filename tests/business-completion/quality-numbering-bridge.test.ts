@@ -16,12 +16,13 @@ test('existing canonical create entrypoints flow through the bridged RPC without
  for(const path of [
   'src/app/api/organizations/[orgId]/projects/[id]/audits/route.ts',
   'src/app/api/organizations/[orgId]/projects/[id]/quality/route.ts',
-  'src/components/projects/ProjectDeliverableCreateForm.tsx',
+  'src/app/api/organizations/[orgId]/projects/[id]/mutations/route.ts',
  ])assert.match(read(path),/rpc\('next_project_code'/);
  const form=read('src/components/projects/ProjectDeliverableCreateForm.tsx');
- assert.match(form,/const code=useRef\(''\)/);
- assert.match(form,/if\(!code\.current\)\{\s*const result=await createClient\(\)\.rpc\('next_project_code',\{target_organization_id:orgId,[^\n]+code_prefix:'DEL'\}\);[\s\S]+?code\.current=result\.data;\s*\}/);
- assert.match(form,/patch:\{\.\.\.draft,name:draft\.name\.trim\(\),code:code\.current,/);
- assert.equal((form.match(/code\.current=/g)??[]).length,1);
+ assert.doesNotMatch(form,/rpc\('next_project_code'/);
+ assert.match(form,/createPlanningRecord\(orgId,projectId,planningDeliverableCreation\(id,attempt\.draft\)\)/);
+ const route=read('src/app/api/organizations/[orgId]/projects/[id]/mutations/route.ts');
+ assert.match(route,/const codePrefix=input\.table==='project_milestones'\?'J':'DEL'/);
+ assert.match(route,/requireProjectEditAccess\(orgId,id\)[\s\S]+planningDateOutsideProject[\s\S]+PLANNING_REFERENCE_SCOPE_MISMATCH[\s\S]+if\(existing\.data\)return verifyReplay\(existing\.data\);[\s\S]+rpc\('next_project_code',\{target_organization_id:access\.organizationId,target_year:year,code_prefix:codePrefix\}/);
  assert.doesNotMatch(form,/onChange=\{[^}\n]*?(?:setCode|code\.current)/);
 });

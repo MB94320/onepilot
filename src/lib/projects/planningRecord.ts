@@ -28,7 +28,7 @@ export function parsePlanningRecord(value:unknown){
  const table=body.table as 'project_milestones'|'project_deliverables';
  const allowed=['code','name','description','planned_date','owner_employee_id',...(table==='project_milestones'?['forecast_date','milestone_type','critical']:['deliverable_type','acceptance_criteria','task_id','milestone_id'])];
  const validCode=typeof patch.code==='string'&&Boolean(patch.code.trim())&&patch.code.length<=100;
- const willAllocate=table==='project_milestones'&&!Object.hasOwn(patch,'code');
+ const willAllocate=!Object.hasOwn(patch,'code')&&(table==='project_milestones'||Object.hasOwn(patch,'task_id'));
  if(Object.keys(patch).some(key=>!allowed.includes(key))||!isPlanningDate(patch.planned_date)||(!validCode&&!willAllocate)||typeof patch.name!=='string'||!patch.name.trim()||patch.name.length>300)throw Error('INVALID_PLANNING_RECORD');
  if(patch.owner_employee_id!=null&&!uuid.test(String(patch.owner_employee_id)))throw Error('INVALID_PLANNING_OWNER');
  for(const key of ['task_id','milestone_id'])if(patch[key]!=null&&!uuid.test(String(patch[key])))throw Error('INVALID_PLANNING_REFERENCE');
@@ -37,6 +37,7 @@ export function parsePlanningRecord(value:unknown){
  for(const key of ['description','milestone_type','deliverable_type','acceptance_criteria'])if(patch[key]!=null&&(typeof patch[key]!=='string'||String(patch[key]).length>20000))throw Error('INVALID_PLANNING_RECORD');
  for(const key of ['milestone_type','deliverable_type'])if(patch[key]!=null&&projectFieldOptions(table,key)&&!projectFieldOptions(table,key)!.some(choice=>choice.value===patch[key]))throw Error('INVALID_GOVERNED_PLANNING_VALUE');
  if(table==='project_deliverables'&&(typeof patch.acceptance_criteria!=='string'||!patch.acceptance_criteria.trim()))throw Error('ACCEPTANCE_CRITERIA_REQUIRED');
+ if(table==='project_deliverables'&&willAllocate&&(typeof patch.task_id!=='string'||!uuid.test(patch.task_id)))throw Error('INVALID_PLANNING_REFERENCE');
  return {table,recordId:String(body.recordId),patch};
 }
 export type PlanningMilestoneDraft={
@@ -63,11 +64,28 @@ export function planningMilestoneCreation(recordId:string,draft:PlanningMileston
  }});
 }
 
-export function planningMilestoneReceipt(organizationId:string,projectId:string,attempt:ReturnType<typeof planningMilestoneCreation>,row:Record<string,unknown>|null,expectedCode?:string){
- return row&&attempt.table==='project_milestones'&&row.id===attempt.recordId&&row.organization_id===organizationId&&
-  row.project_id===projectId&&row.archived_at===null&&row.status==='planned'&&
-  isPlanningMilestoneCode(row.code)&&(!expectedCode||row.code===expectedCode)&&
+function planningCreatedReceipt(
+ organizationId:string,projectId:string,attempt:ReturnType<typeof parsePlanningRecord>,row:Record<string,unknown>|null,
+ isCode:(value:unknown)=>boolean,expectedCode?:string,
+){
+ return row&&row.id===attempt.recordId&&row.organization_id===organizationId&&row.project_id===projectId&&
+  row.archived_at===null&&row.status==='planned'&&isCode(row.code)&&(!expectedCode||row.code===expectedCode)&&
   Object.entries(attempt.patch).every(([key,value])=>row[key]===value)?row:null;
+}
+
+export function planningMilestoneReceipt(organizationId:string,projectId:string,attempt:ReturnType<typeof planningMilestoneCreation>,row:Record<string,unknown>|null,expectedCode?:string){
+ return attempt.table==='project_milestones'?planningCreatedReceipt(organizationId,projectId,attempt,row,isPlanningMilestoneCode,expectedCode):null;
+}
+
+/** Delivery counters can use tenant-defined prefixes and padding. */
+export function isPlanningDeliverableCode(value:unknown,year?:number):value is string{
+ if(typeof value!=='string'||value.length>100||value.trim()!==value||/[\u0000-\u001f\u007f]/.test(value))return false;
+ const number=value.match(/^.+-(\d{4})-\d+$/);
+ return Boolean(number&&(year===undefined||Number(number[1])===year));
+}
+
+export function planningDeliverableReceipt(organizationId:string,projectId:string,attempt:ReturnType<typeof parsePlanningRecord>,row:Record<string,unknown>|null,expectedCode?:string){
+ return attempt.table==='project_deliverables'?planningCreatedReceipt(organizationId,projectId,attempt,row,isPlanningDeliverableCode,expectedCode):null;
 }
 
 export type PlanningDeliverableChoice={id:string;name:string;due_date?:string|null;planned_date?:string|null;forecast_date?:string|null;assignee_employee_id?:string|null};
@@ -114,6 +132,12 @@ export function planningDeliverableDraftIssue(draft:PlanningDeliverableDraft,ref
  if(!draft.acceptance_criteria.trim())return 'ACCEPTANCE_CRITERIA_REQUIRED';
 }
 
+export function planningDeliverableCreation(recordId:string,draft:PlanningDeliverableDraft){
+ return parsePlanningRecord({table:'project_deliverables',recordId,patch:{
+  ...draft,name:draft.name.trim(),milestone_id:draft.milestone_id||null,owner_employee_id:draft.owner_employee_id||null,
+ }});
+}
+
 export function planningRecordError(code:string,english=false){
  const labels:Record<string,[string,string]>={
   PLANNING_OWNER_SCOPE_MISMATCH:['Choisissez un responsable autorisé dans la même organisation.','Select an available owner in the same organization.'],
@@ -148,8 +172,9 @@ export async function createPlanningRecord(orgId:string,projectId:string,body:Re
  const data=result&&typeof result==='object'?result as Record<string,unknown>:{};
  if(!response.ok)throw new PlanningRecordError(typeof data.error==='string'?data.error:'PLANNING_CREATE_UNCONFIRMED',response.status===0||response.status===408||response.status>=500);
  if(data.ok!==true||data.recordId!==body.recordId)throw new PlanningRecordError('PLANNING_CREATE_UNCONFIRMED',true);
- if(body.table==='project_milestones'&&!Object.hasOwn(body.patch,'code')){
-  if(!isPlanningMilestoneCode(data.code))throw new PlanningRecordError('PLANNING_CREATE_UNCONFIRMED',true);
+ if(!Object.hasOwn(body.patch,'code')){
+  const isCode=body.table==='project_milestones'?isPlanningMilestoneCode:isPlanningDeliverableCode;
+  if(!isCode(data.code))throw new PlanningRecordError('PLANNING_CREATE_UNCONFIRMED',true);
   return {recordId:body.recordId,code:data.code};
  }
  return {recordId:body.recordId};
