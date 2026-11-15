@@ -188,18 +188,25 @@ test('Quality shows the same recorded decision and independent first-pass result
 test('decision evidence qualification does not promote ambiguous notes or generic references',()=>{
  const ambiguous={acceptance_comment:'Observations\nPreuve : PV-042\nAutre note',actual_delivery_date:'2026-02-30',evidence_url:'file reference'};
  assert.deepEqual(readDecision.deliverableReadDecision({...ambiguous,acceptance_decision:'accepted'},'en').evidence,{
-  decisionReference:null,recordedReference:'file reference',comment:ambiguous.acceptance_comment,recordedDelivery:false,
+  decisionReference:null,decisionNote:ambiguous.acceptance_comment,recordedReference:'file reference',comment:ambiguous.acceptance_comment,recordedDelivery:false,
  });
  for(const acceptance_decision of [null,'legacy-review']){
   const read=readDecision.deliverableReadDecision({...row,acceptance_decision},'fr');
   assert.equal(read.evidence.decisionReference,null);
   assert.equal(read.evidence.comment,row.acceptance_comment);
+  assert.equal(read.evidence.decisionNote,row.acceptance_comment);
  }
  const malformed={...row,acceptance_decision:'accepted',acceptance_comment:'Preuve : un seul paragraphe non structuré'};
  assert.equal(readDecision.deliverableReadDecision(malformed,'fr').evidence.decisionReference,null);
  const explicit={...row,acceptance_decision:'rejected',acceptance_comment:'Preuve : PV-042\r\nRéserve conservée'};
  assert.equal(readDecision.deliverableReadDecision(explicit,'en').evidence.decisionReference,'PV-042');
  assert.equal(readDecision.deliverableReadDecision(explicit,'en').evidence.comment,explicit.acceptance_comment);
+ assert.equal(readDecision.deliverableReadDecision(explicit,'en').evidence.decisionNote,'Réserve conservée');
+ const withoutNote={...explicit,acceptance_comment:'Preuve : PV-042\n'};
+ assert.equal(readDecision.deliverableReadDecision(withoutNote,'en').evidence.decisionNote,null);
+ assert.equal(readDecision.deliverableReadDecision(withoutNote,'en').evidence.decisionReference,'PV-042');
+ const blankReference={...explicit,acceptance_comment:'Preuve :  \nRéserve conservée'};
+ assert.equal(readDecision.deliverableReadDecision(blankReference,'en').evidence.decisionNote,blankReference.acceptance_comment);
 });
 
 test('a cockpit delivery opens the canonical drawer and returns in the cockpit with the same filters',()=>{

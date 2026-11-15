@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import test from 'node:test';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import {deliveryWorkflowActions,deliveryWorkflowError,runDeliveryWorkflow,type DeliveryWorkflowCommand} from '../../src/lib/business/deliveryWorkflow.ts';
 import {projectDeliverableQualityHref} from '../../src/lib/projects/projectDetailNavigation.ts';
 import {projectDeliveryReviewHref,projectDeliveryReviewReturnHref,readProjectDeliveryControlOffset,readProjectDeliveryControlSelection,readProjectDeliveryReviewScope,resolveProjectDeliveryControl,qualityDeliveryControlHref,qualityDeliveryControlReturnHref} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
+
+import type {DeliveryControl} from '../../src/components/p6/P6DeliveryControls.tsx';
+import * as deliveryWorkflow from '../../src/lib/business/deliveryWorkflow.ts';
+import * as deliveryDate from '../../src/lib/business/deliveryDate.ts';
+import * as formatters from '../../src/lib/p6-ui/formatters.ts';
+import * as qualityNavigation from '../../src/lib/projects/qualityDeliverableNavigation.ts';
+import * as projectNavigation from '../../src/lib/projects/projectDetailNavigation.ts';
+import * as readDecision from '../../src/lib/projects/deliverableReadDecision.ts';
+import * as evidenceContract from '../../src/lib/projects/deliverableDocumentEvidence.ts';
 
 const id='10000000-0000-4000-8000-000000000001',project_id='20000000-0000-4000-8000-000000000001';
 const draft={id,project_id,canConfigure:true,canSend:false,canRecordClientDecision:false};
@@ -173,6 +185,114 @@ test('delivery page two restores the same authorized control, review and Quality
  assert.match(source,/onClick=\{\(\)=>onOffset\(offset-deliveryControlPageSize\)\}/);
  assert.match(source,/rows.length!==deliveryControlPageSize[\s\S]*?onClick=\{\(\)=>onOffset\(offset\+deliveryControlPageSize\)\}/);
  assert.match(source,/Page précédente|Previous page/);
+});
+
+test('authorized controls show the persisted decision in the register and drawer and offer only exact GED verification',()=>{
+ const require=createRequire(import.meta.url);
+ function loadComponent(path:string,deps:Record<string,unknown>){
+  const source=readFileSync(path,'utf8');
+  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+  const exports:Record<string,unknown>={};
+  new Function('require','exports',js)((name:string)=>deps[name]??require(name),exports);
+  return exports;
+ }
+ const orgId='qa';
+ const organizationId='30000000-0000-4000-8000-000000000001';
+ const record:DeliveryControl={
+  ...draft,title:'Exact decision fixture',reference:'LIV-QA',planned_date:null,status:'SENT_TO_CLIENT',producer_id:null,
+  required_levels:null,segregated:null,policyConfigured:false,accepted_date:'2026-11-14',
+  acceptance_decision:'accepted_with_reserve',acceptance_comment:'Preuve : PV-042\r\nRéserve sur l’annexe',
+  approver_name:null,rejection_reason:null,
+ };
+ let language='FR',active={id:organizationId,slug:orgId},modules=['projects','quality','documents'],search=new URLSearchParams({
+  section:'deliveries',deliveryId:id,deliveryProjectId:project_id,
+ });
+ let pending=false,switching=false;
+ let candidate=record;
+ const Empty=()=>null;
+ const Container=({children}:{children?:React.ReactNode})=>React.createElement('div',null,children);
+ const Badge=({label,tone}:{label?:string;tone?:string})=>React.createElement('span',{'data-tone':tone},label);
+ const Drawer=({title,children}:{title:string;children:React.ReactNode})=>React.createElement('section',{'aria-label':title},children);
+ const Button=({children}:{children?:React.ReactNode})=>React.createElement('button',null,children);
+ type Column={key:string;value:(row:DeliveryControl)=>string;render:(row:DeliveryControl)=>React.ReactNode};
+ const Table=({rows,columns}:{rows:DeliveryControl[];columns:Column[]})=>{
+  const decisionColumn=columns.find(column=>column.key==='client')!;
+  return React.createElement('div',null,rows.map(row=>React.createElement('div',{key:row.id,'data-filter-export':decisionColumn.value(row)},decisionColumn.render(row))));
+ };
+ const tenant=()=>({active,allowedModules:modules,loading:false,switching,error:null});
+ const languageModule={useP6SelectorLanguage:()=>language};
+ const tenantModule={useP6Tenant:tenant};
+ const navigation={useParams:()=>({orgId}),useSearchParams:()=>search};
+ const golden={goldenSecondaryButtonClassName:''};
+ const primitives={P6Button:Button,P6Drawer:Drawer,P6EmptyState:Empty,P6PropertyGrid:Empty,P6ActionMenu:Empty};
+ const evidence=loadComponent('src/components/projects/ProjectDeliverableEvidence.tsx',{
+  '@tanstack/react-query':{useQuery:()=>({})},'next/navigation':navigation,
+  '@/components/golden/GoldenPage':golden,'@/components/p6/P6Primitives':primitives,
+  '@/components/p6/P6DocumentVersionHistory':{P6DocumentVersionHistory:Empty},
+  '@/components/p6/p6SelectorLanguage':languageModule,'@/components/p6/P6TenantContext':tenantModule,
+  '@/lib/business/documentReferences':{},'@/lib/projects/deliverableDocumentEvidence':evidenceContract,
+  '@/lib/projects/projectDetailNavigation':projectNavigation,
+ });
+ const {P6DeliveryControls}=loadComponent('src/components/p6/P6DeliveryControls.tsx',{
+  '@tanstack/react-query':{useIsFetching:()=>pending?1:0},'next/navigation':navigation,
+  '@/components/golden/GoldenPage':golden,'@/components/projects/ProjectDeliverableEvidence':evidence,
+  '@/lib/projects/deliverableReadDecision':readDecision,'@/lib/projects/qualityDeliverableNavigation':qualityNavigation,
+  '@/lib/business/gates':{GateTemplates:[]},'@/lib/business/deliveryDate':deliveryDate,
+  '@/lib/business/deliveryWorkflow':deliveryWorkflow,'@/lib/p6-ui/formatters':formatters,
+  './P6DataTable':{P6DataTable:Table},'./P6Primitives':primitives,
+  './P6BusinessForm':{P6BusinessForm:Container},'./P6OverflowList':{P6OverflowList:Empty},
+  './P6BusinessBadge':{P6RecordStatusBadge:Badge,P6SemanticBadge:Badge},'./P6DateInput':{P6DateInput:Empty},
+  './p6SelectorLanguage':languageModule,'./P6TenantContext':tenantModule,'./useWorkspaceQuery':{useWorkspaceQuery:()=>[{},()=>{}]},
+ });
+ const render=(refreshed=true,readFailed=false)=>renderToStaticMarkup(React.createElement(
+  P6DeliveryControls as React.ComponentType<Record<string,unknown>>,
+  {rows:[candidate],offset:0,onOffset:()=>{},producers:[],command:()=>{},canExport:false,refreshed,readFailed,onRetry:()=>{}},
+ ));
+ const fr=render();
+ assert.match(fr,/data-filter-export="Accepté avec réserves"><span data-tone="warning">Accepté avec réserves/);
+ assert.match(fr,/Date d’acceptation<\/dt><dd>14\/11\/2026/);
+ assert.match(fr,/Référence mentionnée dans le commentaire de décision<\/dt><dd[^>]*>PV-042/);
+ assert.match(fr,/Commentaire \/ réserves<\/dt><dd[^>]*>Réserve sur l’annexe/);
+ assert.match(fr,/<button>Vérifier la référence de décision dans la GED<\/button>/);
+ assert.doesNotMatch(fr,/Preuve : PV-042|href="[^"]*documents/);
+ language='EN';
+ assert.match(render(),/data-filter-export="Accepted with reservations"><span data-tone="warning">Accepted with reservations/);
+ assert.match(render(),/<button>Verify decision reference in the document catalogue<\/button>/);
+ for(const [accepted,expected] of [['legacy-review','Legacy decision to review'],[null,'No decision recorded']] as const){
+  candidate={...record,acceptance_decision:accepted};
+  const html=render();
+  assert.ok(html.includes(`data-filter-export="${expected}"`));
+  assert.doesNotMatch(html,/Verify decision reference|Reference cited|Acceptance date/);
+  assert.match(html,/Preuve : PV-042/);
+ }
+ candidate={...record,acceptance_decision:'rejected',accepted_date:null,rejection_reason:'Client rejection'};
+ assert.match(render(),/data-filter-export="Rejected"><span data-tone="danger">Rejected/);
+ assert.match(render(),/Rejection reason<\/dt><dd>Client rejection/);
+ assert.doesNotMatch(render(),/Acceptance date/);
+ candidate={...record,acceptance_comment:'Preuve : https://external.invalid/proof\nRéserve'};
+ assert.match(render(),/https:\/\/external\.invalid\/proof/);
+ assert.doesNotMatch(render(),/Verify decision reference|href="https:\/\/external\.invalid/);
+ candidate=record;
+ modules=['projects','quality'];
+ assert.match(render(),/Reference cited in the decision comment/);
+ assert.doesNotMatch(render(),/Verify decision reference/);
+ modules.push('documents');
+ assert.doesNotMatch(render(false),/Verify decision reference/);
+ pending=true;
+ assert.doesNotMatch(render(),/Verify decision reference|Reference cited in the decision comment/);
+ pending=false;
+ assert.doesNotMatch(render(true,true),/Verify decision reference|Reference cited in the decision comment/);
+ search=new URLSearchParams(search.toString());
+ assert.match(render(),/<button>Verify decision reference in the document catalogue<\/button>/);
+ search.append('deliveryProjectId',organizationId);
+ assert.doesNotMatch(render(),/Verify decision reference|Reference cited in the decision comment/);
+ search.delete('deliveryProjectId');
+ search.set('deliveryProjectId',project_id);
+ switching=true;
+ assert.doesNotMatch(render(),/Verify decision reference|Reference cited in the decision comment|Accepted with reservations/);
+ switching=false;
+ active={id:'other',slug:'other'};
+ assert.doesNotMatch(render(),/Verify decision reference|Reference cited in the decision comment|Accepted with reservations/);
 });
 
 test('the exact configured deliverable opens only its own reviews and preserves Quality context on return',()=>{

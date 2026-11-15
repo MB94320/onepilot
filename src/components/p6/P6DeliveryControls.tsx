@@ -14,6 +14,8 @@ import {P6DateInput} from './P6DateInput';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {deliveryEffectiveDate} from '@/lib/business/deliveryDate';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
+import {ProjectDeliverableEvidence} from '@/components/projects/ProjectDeliverableEvidence';
+import {deliverableReadDecision} from '@/lib/projects/deliverableReadDecision';
 import {deliveryControlMaxOffset,deliveryControlPageSize,projectDeliveryReviewHref,qualityDeliveryControlReturnHref,readProjectDeliveryControlSelection,resolveProjectDeliveryControl} from '@/lib/projects/qualityDeliverableNavigation';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 import {useP6Tenant} from './P6TenantContext';
@@ -34,14 +36,18 @@ export function P6DeliveryControls({rows,offset,onOffset,producers,command,canEx
  const selection=readProjectDeliveryControlSelection(search);
  const requested=search.has('deliveryId')||search.has('deliveryProjectId');
  const pending=useIsFetching({queryKey:['p6-business',orgId,'projects'],exact:false})>0;
- const detail=!pending&&selection?resolveProjectDeliveryControl(selection,rows):null;
- const ready=refreshed&&!pending&&!readFailed&&!tenant.loading&&!tenant.switching&&!tenant.error&&(tenant.active?.id===orgId||tenant.active?.slug===orgId);
+ const canReadProject=!tenant.loading&&!tenant.switching&&!tenant.error&&
+  (tenant.active?.id===orgId||tenant.active?.slug===orgId)&&tenant.allowedModules.includes('projects');
+ const detail=canReadProject&&!pending&&selection?resolveProjectDeliveryControl(selection,rows):null;
+ const ready=refreshed&&!pending&&!readFailed&&canReadProject;
  const english=useP6SelectorLanguage()==='EN';
  const text=(fr:string,en:string)=>english?en:fr;
- const decisionLabel=(value:string|null)=>value==='accepted'?text('Accepté par le client','Accepted by the client'):value==='rejected'?text('Refusé par le client','Rejected by the client'):text('Non reçue','Not received');
+ const locale=english?'en':'fr';
+ const detailDecision=deliverableReadDecision(detail,locale);
+ const decisionEvidenceRow=detail&&ready&&tenant.active?{...detail,organization_id:tenant.active.id}:null;
  const closeDetail=()=>updateSelection(deliveryContext);
  const openDetail=(row:DeliveryControl)=>updateSelection({...deliveryContext,deliveryId:row.id,deliveryProjectId:row.project_id});
- const canReturnToQuality=!tenant.loading&&!tenant.error&&!tenant.switching&&(tenant.active?.id===orgId||tenant.active?.slug===orgId)&&tenant.allowedModules.includes('quality');
+ const canReturnToQuality=canReadProject&&tenant.allowedModules.includes('quality');
  const returnHref=detail&&canReturnToQuality?qualityDeliveryControlReturnHref(orgId,search):null;
  const reviewsHref=detail&&ready&&detail.policyConfigured?projectDeliveryReviewHref(orgId,detail,rows,search):null;
  const [transition,setTransition]=useState<{kind:DeliveryWorkflowAction;row:DeliveryControl}|null>(null);
@@ -53,7 +59,6 @@ export function P6DeliveryControls({rows,offset,onOffset,producers,command,canEx
  const title={configure:text('Configurer les contrôles','Configure checks'),send:text('Constater la transmission au client','Record delivery to the client'),client:text('Constater la décision client','Record the client decision')};
  const icons={configure:ClipboardCheck,send:Send,client:CheckCheck};
  const missing=text('Non renseigné','Not provided');
- const locale=english?'en':'fr';
  const level=(key:string)=>english?deliveryLevelsEn[key]??'Check':levelLabel(key);
  const status=(row:DeliveryControl)=>row.status==='DRAFT'&&row.internalChecksComplete===true?
   text('Contrôles internes validés','Internal checks approved'):
@@ -78,13 +83,14 @@ export function P6DeliveryControls({rows,offset,onOffset,producers,command,canEx
  return <section className="space-y-3">
  <p className="text-xs text-slate-600 dark:text-slate-300">{text('Contrôles internes versionnés et séparation des responsabilités. Constater une transmission ne signe aucun document et n’envoie aucun courriel.','Internal checks are versioned and responsibilities are separated. Recording delivery signs no documents and sends no emails.')}</p>
  {readFailed&&<P6EmptyState title={text('Lecture des contrôles indisponible','Delivery controls could not be refreshed')} description={confirmed?text('L’enregistrement est confirmé. Réessayez la lecture pour voir le nouvel état.','The update was confirmed. Retry the read to see the new state.'):text('Actualisez la source avant de consulter ou modifier ce livrable.','Refresh the source before viewing or changing this deliverable.')} action={<P6Button onClick={onRetry}>{text('Réessayer la lecture','Retry read')}</P6Button>}/>}
- {requested&&!detail&&!pending&&!readFailed&&<P6EmptyState title={english?'Deliverable controls unavailable':'Contrôles du livrable indisponibles'} description={english?'The selected deliverable is not available in the current Project scope.':'Le livrable sélectionné est indisponible dans le périmètre Projet courant.'} action={<P6Button onClick={closeDetail}>{english?'Back to delivery controls':'Retour au registre des contrôles'}</P6Button>}/>}
- <P6DataTable label={text('Livrables · contrôles de diffusion','Deliverables · delivery controls')} rows={readFailed?[]:rows} loading={pending} canExport={ready&&canExport===true} canCopy={ready&&canExport===true} exportConfig={{fileName:'p6one-delivery-controls'}} emptyTitle={text('Aucun livrable accessible','No accessible deliverable')} emptyDescription={text('Les livrables des projets autorisés apparaissent ici.','Deliverables from accessible projects appear here.')} columns={[
+ {requested&&canReadProject&&!detail&&!pending&&!readFailed&&<P6EmptyState title={english?'Deliverable controls unavailable':'Contrôles du livrable indisponibles'} description={english?'The selected deliverable is not available in the current Project scope.':'Le livrable sélectionné est indisponible dans le périmètre Projet courant.'} action={<P6Button onClick={closeDetail}>{english?'Back to delivery controls':'Retour au registre des contrôles'}</P6Button>}/>}
+ <P6DataTable label={text('Livrables · contrôles de diffusion','Deliverables · delivery controls')} rows={readFailed||!canReadProject?[]:rows} loading={pending||tenant.loading||tenant.switching} canExport={ready&&canExport===true} canCopy={ready&&canExport===true} exportConfig={{fileName:'p6one-delivery-controls'}} emptyTitle={text('Aucun livrable accessible','No accessible deliverable')} emptyDescription={text('Les livrables des projets autorisés apparaissent ici.','Deliverables from accessible projects appear here.')} columns={[
   {key:'reference',label:text('Référence','Reference'),value:r=>r.reference,filter:{kind:'text'}},
   {key:'title',label:text('Livrable','Deliverable'),value:r=>r.title,filter:{kind:'text'}},
   {key:'planned',label:text('Échéance','Due date'),value:deliveryEffectiveDate,displayValue:r=>formatP6Date(deliveryEffectiveDate(r),{locale,fallback:missing}),filter:{kind:'date'}},
   {key:'status',label:text('Validation','Approval'),value:status,render:r=><P6SemanticBadge label={status(r)}/>,filter:{kind:'status'}},
-  {key:'client',label:text('Décision client','Client decision'),value:r=>decisionLabel(r.acceptance_decision),filter:{kind:'status'},render:r=><P6SemanticBadge label={decisionLabel(r.acceptance_decision)} tone={r.acceptance_decision==='accepted'?'success':r.acceptance_decision==='rejected'?'danger':'neutral'}/>},
+  {key:'client',label:text('Décision client','Client decision'),value:r=>deliverableReadDecision(r,locale).clientDecision.label,
+   filter:{kind:'status'},render:r=><P6SemanticBadge {...deliverableReadDecision(r,locale).clientDecision}/>},
   {key:'controls',label:text('Contrôles requis','Required checks'),value:r=>r.required_levels?.map(level).join(', ')??text('À configurer','Configuration required'),render:r=>r.required_levels?<P6OverflowList title={text('Contrôles requis','Required checks')} items={r.required_levels.map(id=>({id,label:level(id)}))}/>:text('À configurer','Configuration required')},
  ]} actions={r=><P6ActionMenu label={r.title} onView={()=>openDetail(r)} extraItems={actionsFor(r).map(kind=>({label:title[kind],icon:icons[kind],onSelect:()=>openTransition(kind,r)}))}/>}/>
  <nav className="flex flex-wrap items-center gap-2" aria-label={text('Pages des contrôles de livrables','Delivery controls pages')}>
@@ -100,11 +106,18 @@ export function P6DeliveryControls({rows,offset,onOffset,producers,command,canEx
    <div><dt className="text-xs">{text('Contrôles internes','Internal checks')}</dt><dd>{detail.internalChecksComplete===true?text('Validés','Approved'):detail.policyConfigured&&detail.internalChecksComplete===false?text('À compléter','Pending'):text('Non vérifiés','Not verified')}</dd></div>
    <div><dt className="text-xs">{text('Contrôles requis','Required checks')}</dt><dd>{detail.required_levels?.map(level=>english?(deliveryLevelsEn[level]??'Check'):levelLabel(level)).join(' · ')||text('Non configurés','Not configured')}</dd></div>
    <div><dt className="text-xs">{text('Séparation des responsabilités','Separation of duties')}</dt><dd>{detail.policyConfigured?detail.segregated?text('Contrôle croisé par une autre personne','Independent review by another person'):text('Selon politique configurée','According to the configured policy'):text('À configurer','Configuration required')}</dd></div>
-   <div><dt className="text-xs">{text('Décision client','Client decision')}</dt><dd>{decisionLabel(detail.acceptance_decision)}{detail.accepted_date&&` · ${formatP6Date(detail.accepted_date,{locale:english?'en':'fr'})}`}</dd></div>
+   <div><dt className="text-xs">{text('Décision client','Client decision')}</dt><dd><P6SemanticBadge {...detailDecision.clientDecision}/></dd></div>
+   {(detail.acceptance_decision==='accepted'||detail.acceptance_decision==='accepted_with_reserve')&&<div>
+    <dt className="text-xs">{text('Date d’acceptation','Acceptance date')}</dt><dd>{formatP6Date(detail.accepted_date,{locale,fallback:missing})}</dd>
+   </div>}
    {detail.approver_name&&<div><dt className="text-xs">{text('Décideur client','Client decision maker')}</dt><dd>{detail.approver_name}</dd></div>}
-   {detail.acceptance_comment&&<div><dt className="text-xs">{text('Commentaire / réserves','Comments / reservations')}</dt><dd className="whitespace-pre-wrap break-words">{detail.acceptance_comment}</dd></div>}
+   {detailDecision.evidence.decisionReference&&<div>
+    <dt className="text-xs">{text('Référence mentionnée dans le commentaire de décision','Reference cited in the decision comment')}</dt><dd className="break-words">{detailDecision.evidence.decisionReference}</dd>
+   </div>}
+   {detailDecision.evidence.decisionNote&&<div><dt className="text-xs">{text('Commentaire / réserves','Comments / reservations')}</dt><dd className="whitespace-pre-wrap break-words">{detailDecision.evidence.decisionNote}</dd></div>}
    {detail.rejection_reason&&<div><dt className="text-xs">{text('Motif de rejet','Rejection reason')}</dt><dd>{detail.rejection_reason}</dd></div>}
   </dl>
+  {decisionEvidenceRow&&<ProjectDeliverableEvidence row={decisionEvidenceRow} surface="projects"/>}
   {reviewsHref&&<Link href={reviewsHref} prefetch={false} className={goldenSecondaryButtonClassName}>{text('Ouvrir les revues de ce livrable','Open reviews for this deliverable')}</Link>}
   {!detail.policyConfigured&&<p className="mt-3 text-sm">{text('Configurez les contrôles requis avant la remise.','Configure the required checks before recording delivery.')}</p>}
   {detail.policyConfigured&&detail.internalChecksComplete!==true&&<p className="mt-3 text-sm">{text('La remise exige les validations internes requises.','Delivery requires all required internal approvals.')}</p>}
@@ -124,7 +137,7 @@ export function P6DeliveryControls({rows,offset,onOffset,producers,command,canEx
  </P6BusinessForm></P6Drawer>}
  {client&&<P6Drawer title={title.client} onClose={closeTransition}><P6BusinessForm dirty={Boolean(decision||decidedOn||reason||evidence||approver||comment||rejection)} valid={canSubmit&&Boolean(reason.trim()&&evidence.trim()&&approver.trim()&&decidedOn&&decidedOn<=new Date().toISOString().slice(0,10)&&(decision==='accepted'||decision==='rejected'&&rejection.trim()))} onCancel={closeTransition} onSave={()=>submit('client',client,{decision,decidedOn,approverName:approver.trim(),evidenceReference:evidence.trim(),comment:comment.trim(),rejectionReason:decision==='rejected'?rejection.trim():''})}>
  <p className="text-sm">{text('Enregistrez la décision effectivement reçue. La décision et sa preuve seront figées et auditées.','Record the decision received from the client. The decision and its evidence are locked and audited.')} {client.reference}</p>
- <label className="block text-sm">{text('Décision','Decision')} *<select required className={input} value={decision} onChange={e=>setDecision(e.target.value)}><option value="">{text('Choisir la décision reçue','Choose the decision received')}</option><option value="accepted">{decisionLabel('accepted')}</option><option value="rejected">{decisionLabel('rejected')}</option></select></label>
+ <label className="block text-sm">{text('Décision','Decision')} *<select required className={input} value={decision} onChange={e=>setDecision(e.target.value)}><option value="">{text('Choisir la décision reçue','Choose the decision received')}</option><option value="accepted">{text('Accepté par le client','Accepted by the client')}</option><option value="rejected">{text('Refusé par le client','Rejected by the client')}</option></select></label>
  <label className="block text-sm">{text('Date de décision','Decision date')} *<P6DateInput aria-label={text('Date de décision client','Client decision date')} required className={input} value={decidedOn} max={new Date().toISOString().slice(0,10)} onValueChange={setDecidedOn}/></label>
  <label className="block text-sm">{text('Décideur client','Client decision maker')} *<input required maxLength={160} className={input} value={approver} onChange={e=>setApprover(e.target.value)}/></label>
  <label className="block text-sm">{text('Référence de la preuve','Evidence reference')} *<input required maxLength={2000} className={input} value={evidence} onChange={e=>setEvidence(e.target.value)}/></label>
