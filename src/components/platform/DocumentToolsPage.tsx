@@ -46,7 +46,7 @@ import {commerceGeneratedCatalogueReturnHref,commerceGeneratedDocumentsCopy,conf
 import {confirmPtfCatalogueReturn,ptfCatalogueReturnHref,ptfDocumentCopy} from '@/lib/business/ptfDocumentNavigation';
 import {documentPulseVersionSearchLink,documentVersionPulseCopy,documentVersionPulseHref} from '@/lib/business/documentVersionPulseNavigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
-import {catalogueColumnFilterValue,documentCatalogueSelectionReady,documentVersionAddressPresent,documentVersionScopeDefaults,documentReviewQueueScope,documentReviewCatalogueRecord,documentReviewScopeDefaults,matchesCatalogueColumnFilter} from './documentCatalogueFilters';
+import {catalogueColumnFilterValue,documentCatalogueSelectionReady,documentVersionAddressPresent,documentVersionScopeDefaults,documentReviewQueueScope,documentReviewQueueNavigation,documentReviewCatalogueRecord,documentReviewScopeDefaults,matchesCatalogueColumnFilter} from './documentCatalogueFilters';
 
 type DocumentToolsRow = {
   id:string;
@@ -137,6 +137,14 @@ function VerifiedVersionMasterActions({scope,onLeave,children}:{scope:string;onL
  return children;
 }
 
+const reviewNavigationCopy={
+ FR:{title:'Navigation de revue',previous:'Fiche précédente',next:'Fiche suivante',
+  position:(current:string,total:string)=>`Fiche ${current} sur ${total} dans la file filtrée.`,
+  unavailable:'Cette fiche est hors des filtres de revue actuels.'},
+ EN:{title:'Review navigation',previous:'Previous record',next:'Next record',
+  position:(current:string,total:string)=>`Record ${current} of ${total} in the filtered queue.`,
+  unavailable:'This record is outside the current review filters.'},
+};
 const reviewRecordCopy={
  FR:{
   waiting:'Vérification de la fiche et de son statut de revue…',
@@ -217,14 +225,18 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const tab:Tab=workspace.ged_view==='review'&&supportsReview?'review':workspace.ged_view==='analyses'||workspace.ged_view==='alerts'?workspace.ged_view:'pilotage';
   const isReview=tab==='review';
   const backToList=isReview?reviewCopy.back:detailCopy.backToResults;
-  const reviewQuery=useQuery({queryKey:['document-review-queue',orgId],queryFn:({signal})=>loadDocumentReviewQueue(orgId,signal),enabled:tab==='review'});
-  const reviewReady=reviewQuery.isSuccess&&!reviewQuery.isFetching&&!reviewQuery.isPlaceholderData&&(!financeContext||catalogueFresh);
+  const reviewTenantLoading=tenantLoading||tenantSwitching;
+  const reviewTenantMatches=Boolean(active&&(active.id===orgId||active.slug===orgId));
+  const reviewTenantReady=!reviewTenantLoading&&!tenantError&&reviewTenantMatches&&allowedModules.includes('documents');
+  const reviewQuery=useQuery({queryKey:['document-review-queue',orgId],queryFn:({signal})=>loadDocumentReviewQueue(orgId,signal),enabled:tab==='review'&&reviewTenantReady});
+  const reviewReady=reviewQuery.isSuccess&&!reviewQuery.isFetching&&!reviewQuery.isPlaceholderData&&reviewTenantReady&&(!financeContext||catalogueFresh);
   const financeDocumentIds=financeContext&&isReview?new Set(selectionRows.map(row=>row.id)):null;
   const reviewRows=reviewReady?(reviewQuery.data??[]).filter(row=>!financeDocumentIds||financeDocumentIds.has(row.id)):[];
   const reviewOwnerCopy=language==='EN'
     ?{missing:'No declared owner',only:'Only records without a declared owner',source:'Owner field in the accessible review queue',unknown:'Unavailable'}
     :{missing:'Sans responsable déclaré',only:'Uniquement les fiches sans responsable déclaré',source:'Champ Responsable de la file de revue accessible',unknown:'Indisponible'};
   const reviewRecordLabels=reviewRecordCopy[language==='EN'?'EN':'FR'];
+  const reviewNavigationLabels=reviewNavigationCopy[language==='EN'?'EN':'FR'];
   const reviewScope=documentReviewQueueScope(reviewRows,workspace.ged_review_q,workspace.ged_review_status,workspace.ged_review_owner);
   const reviewFiltersActive=Boolean(workspace.ged_review_q||reviewScope.status||reviewScope.missingOwnerOnly);
   const resetReviewFilters=()=>setWorkspace(documentReviewScopeDefaults);
@@ -264,8 +276,10 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const requestedDocumentValues=searchParams.getAll('ged_document');
   const requestedDocumentId=requestedDocumentValues.length===1?requestedDocumentValues[0].trim():'';
   const reviewSelectionLoading=reviewQuery.isFetching||query.isFetching||reviewQuery.isPending||query.isPending;
-  const reviewSelectionReady=reviewReady&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData;
+  const reviewSelectionPending=reviewTenantLoading||(reviewTenantReady&&reviewSelectionLoading);
+  const reviewSelectionReady=reviewReady&&catalogueSelectionReady;
   const reviewSelected=reviewSelectionReady?documentReviewCatalogueRecord(requestedDocumentId,reviewRows,selectionRows):null;
+  const reviewNavigation=reviewSelected?documentReviewQueueNavigation(reviewSelected.id,reviewScope.rows,reviewRows,selectionRows):null;
   const selected=agents ? selectedAgent : isReview?reviewSelected:catalogueSelectionReady?selectionRows.find(row=>row.id===requestedDocumentId)??null:null;
   const pulseSourceId=selected&&!versionAddressPresent?normalizeDocumentIdentifier(selected.id):null;
   const pulseSourceQuery=selected?normalizedDocumentSearchQuery(text(selected.code)||text(selected.title)):null;
@@ -440,6 +454,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    setSelected(document);
   }
   async function refreshReviewSources(){
+   if(!reviewTenantReady)return;
    setReviewOpenError('');
    await Promise.all([reviewQuery.refetch(),query.refetch()]);
   }
@@ -578,11 +593,11 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     {financeContext&&<P6CoverageNotice title={financeContextCopy.title} action={<Link className={goldenSecondaryButtonClassName} href={unscopedDocumentLibraryHref(orgId)} prefetch={false}>{financeContextCopy.library}</Link>}>{financeContextCopy.description}</P6CoverageNotice>}
     {selectionState==='unavailable'&&<P6CoverageNotice title={detailCopy.requestedUnavailable} tone="warning" action={<P6Button variant="secondary" onClick={()=>setSelected(null)}>{isReview?reviewCopy.back:detailCopy.clearRequested}</P6Button>}>{detailCopy.requestedUnavailableDescription}</P6CoverageNotice>}
     {!agents&&catalogueReady&&selectionState==='loading'&&requestedDocumentValues.length===1&&<p role="status" className="text-sm">{detailCopy.requestedChecking}</p>}
-    {reviewSelectionRequested&&!selected&&(requestedDocumentValues.length===1&&reviewSelectionLoading
+    {reviewSelectionRequested&&!selected&&(requestedDocumentValues.length===1&&reviewSelectionPending
       ?<p role="status" className="text-sm">{reviewRecordLabels.waiting}</p>
       :<P6CoverageNotice title={detailCopy.requestedUnavailable} tone="warning" action={<>
         <P6Button variant="secondary" onClick={()=>setSelected(null)}>{reviewCopy.back}</P6Button>
-        {requestedDocumentValues.length===1&&<P6Button variant="ghost" onClick={()=>void refreshReviewSources()}>{reviewCopy.refreshSources}</P6Button>}
+        {requestedDocumentValues.length===1&&reviewTenantReady&&<P6Button variant="ghost" onClick={()=>void refreshReviewSources()}>{reviewCopy.refreshSources}</P6Button>}
       </>}>{requestedDocumentValues.length!==1?detailCopy.requestedUnavailableDescription:reviewSelectionReady?reviewRecordLabels.missing:reviewRecordLabels.unavailable}</P6CoverageNotice>)}
     {!agents&&catalogueReady&&selectionState==='none'&&versionAddressPresent&&(!isReview||!reviewSelectionRequested)&&<P6CoverageNotice title={versionRecoveryCopy.orphan} tone="warning" action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.clearAddress}</P6Button>}>{versionRecoveryCopy.orphanDescription}</P6CoverageNotice>}
 
@@ -607,7 +622,9 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     </HrSectionCard></section>}
     {isReview && <section ref={reviewTableRef} tabIndex={-1} aria-label={reviewCopy.title} className="min-w-0">
     <HrSectionCard icon={ShieldCheck} title={reviewCopy.title} description={reviewCopy.description}>
-      {reviewQuery.isPending||reviewQuery.isFetching||reviewQuery.isPlaceholderData||(financeContext&&(query.isPending||query.isFetching||query.isPlaceholderData)) ? <P6EmptyState title={reviewCopy.loading} description={reviewCopy.loadingDescription}/>
+      {reviewTenantLoading ? <P6EmptyState title={reviewCopy.loading} description={reviewCopy.loadingDescription}/>
+        : !reviewTenantReady ? <P6EmptyState title={reviewCopy.unavailable} description={reviewTenantMatches&&!allowedModules.includes('documents')?reviewCopy.forbidden:reviewCopy.unavailableDescription}/>
+        : reviewQuery.isPending||reviewQuery.isFetching||reviewQuery.isPlaceholderData||(financeContext&&(query.isPending||query.isFetching||query.isPlaceholderData)) ? <P6EmptyState title={reviewCopy.loading} description={reviewCopy.loadingDescription}/>
         : reviewQuery.isError ? <P6EmptyState title={reviewCopy.unavailable} description={reviewQuery.error instanceof DocumentReviewQueueError&&reviewQuery.error.status===401?reviewCopy.unauthorized:reviewQuery.error instanceof DocumentReviewQueueError&&reviewQuery.error.status===403?reviewCopy.forbidden:reviewCopy.unavailableDescription} action={<P6Button onClick={()=>void reviewQuery.refetch()}>{copy.actions.retry}</P6Button>}/>
         : financeContext&&!catalogueFresh ? <P6EmptyState title={reviewCopy.unavailable} description={reviewCopy.unavailableDescription} action={<P6Button onClick={()=>void refreshReviewSources()}>{reviewCopy.refreshSources}</P6Button>}/>
         : !reviewRows.length ? <P6EmptyState title={reviewCopy.empty} description={reviewCopy.emptyDescription}/>
@@ -631,7 +648,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
             />
           </div>
         </>}
-      {reviewOpenError&&<div className="mt-3 space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200"><p role="alert">{reviewOpenError}</p><P6Button variant="secondary" onClick={()=>void refreshReviewSources()}>{reviewCopy.refreshSources}</P6Button></div>}
+      {reviewTenantReady&&reviewOpenError&&<div className="mt-3 space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200"><p role="alert">{reviewOpenError}</p><P6Button variant="secondary" onClick={()=>void refreshReviewSources()}>{reviewCopy.refreshSources}</P6Button></div>}
       <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{reviewCopy.notice}</p>
     </HrSectionCard></section>}
     {tab === "analyses" && <P6ChartGrid>
@@ -700,6 +717,13 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   {label:detailCopy.downloadRight,value:exportAuthority.isPending||exportAuthority.isFetching?detailCopy.checking:exportAuthority.isError?masterCopy.authorityUnavailable:masterExportReady?detailCopy.allowed:detailCopy.denied},
  ]),
  ]}/>{!config.agents&&<div className="flex flex-wrap gap-2"><P6Button variant="secondary" onClick={()=>setSelected(null)}>{backToList}</P6Button>{qualityReturnHref&&<Link className={goldenSecondaryButtonClassName} href={qualityReturnHref} prefetch={false}><ArrowLeft aria-hidden size={16}/>{copy.actions.backToQualityEvidence}</Link>}{commerceReturn}{ptfReturn}{contextReturn&&(!versionAddressPresent||!pulseReturn)&&<Link className={goldenSecondaryButtonClassName} href={contextReturn.href}>{contextReturn.label}</Link>}{pulseSourceHref&&<Link className={goldenSecondaryButtonClassName} href={pulseSourceHref} prefetch={false}><Bot aria-hidden size={16}/>{detailCopy.openInPulse}</Link>}</div>}
+ {isReview&&<nav aria-label={reviewNavigationLabels.title} className="space-y-2">
+  {reviewNavigation?<><p role="status" className="text-sm">{reviewNavigationLabels.position(formatCount(reviewNavigation.position),formatCount(reviewNavigation.total))}</p>
+   <div className="flex flex-wrap gap-2">
+    <P6Button disabled={!reviewNavigation.previous} onClick={()=>{if(reviewNavigation.previous)openReviewRecord(reviewNavigation.previous);}}>{reviewNavigationLabels.previous}</P6Button>
+    <P6Button disabled={!reviewNavigation.next} onClick={()=>{if(reviewNavigation.next)openReviewRecord(reviewNavigation.next);}}>{reviewNavigationLabels.next}</P6Button>
+   </div></>:<p role="status" className="text-sm">{reviewNavigationLabels.unavailable}</p>}
+ </nav>}
  {mode==='sharing'&&!isReview&&catalogueSelectionReady&&!versionAddressPresent&&<DocumentRecordShareAction orgId={orgId} documentId={String(selected.id)}/>}
 {config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={selectDocumentVersion} onClearVersion={clearVersionAddress} comparisonVersionId={comparisonVersion.id} invalidComparison={comparisonVersion.ambiguous||("invalid" in comparisonVersion&&comparisonVersion.invalid)} onSelectComparison={selectDocumentComparison}
  renderVerifiedSelection={version=>{

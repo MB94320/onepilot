@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {documentReviewQueueScope,documentReviewScopeDefaults} from '../../src/components/platform/documentCatalogueFilters.ts';
+import {documentReviewQueueNavigation,documentReviewQueueScope,documentReviewScopeDefaults} from '../../src/components/platform/documentCatalogueFilters.ts';
 import {documentReviewProjection,documentCatalogueWorkspaceDefaults} from '../../src/lib/business/documentReferences.ts';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
@@ -53,6 +53,19 @@ test('review search and status survive open, F5 and close without changing catal
  assert.equal(reset.get('ged_view'),'review');
  assert.equal(reset.has('ged_review_status'),false);
  assert.equal(reset.has('ged_review_owner'),false);
+});
+
+test('review navigation uses the visible ordering but moves only to a uniquely confirmed catalogue record',()=>{
+ const current=queue[0],stale={...queue[0],id:'stale'},next={...queue[0],id:'next'},outside=queue[1];
+ const ordered=[current,stale,next,outside];
+ const catalogue=[current,{...stale,status:'archived'},next,outside];
+ const filtered=documentReviewQueueScope(ordered,'','review').rows;
+ assert.deepEqual(documentReviewQueueNavigation(current.id,filtered,ordered,catalogue),{position:1,total:3,previous:null,next});
+ assert.deepEqual(documentReviewQueueNavigation(next.id,filtered,ordered,catalogue),{position:3,total:3,previous:current,next:null});
+ assert.equal(documentReviewQueueNavigation(outside.id,filtered,ordered,catalogue),null);
+ assert.equal(documentReviewQueueNavigation(stale.id,filtered,ordered,catalogue),null);
+ assert.equal(documentReviewQueueNavigation(current.id,filtered,[...ordered,current],catalogue),null);
+ assert.equal(documentReviewQueueNavigation(current.id,filtered,ordered,[...catalogue,next])?.next,null);
 });
 
 test('the active GED review uses its independently authorized read and restores a visible row',()=>{

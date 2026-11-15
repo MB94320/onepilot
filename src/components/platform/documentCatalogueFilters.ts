@@ -47,6 +47,21 @@ export function documentReviewCatalogueRecord<T extends {id:string;status?:strin
   &&records[0].status===queued[0].status?records[0]:null;
 }
 
+export function documentReviewQueueNavigation<T extends {id:string;status?:string|null}>(
+ id:string,visibleRows:readonly DocumentReviewEntry[],queue:readonly DocumentReviewEntry[],catalogue:readonly T[],
+){
+ const index=visibleRows.findIndex(row=>row.id===id);
+ if(index<0||!documentReviewCatalogueRecord(id,queue,catalogue))return null;
+ const findNeighbor=(step:-1|1)=>{
+  for(let cursor=index+step;cursor>=0&&cursor<visibleRows.length;cursor+=step){
+   const entry=visibleRows[cursor];
+   if(documentReviewCatalogueRecord(entry.id,queue,catalogue))return entry;
+  }
+  return null;
+ };
+ return {position:index+1,total:visibleRows.length,previous:findNeighbor(-1),next:findNeighbor(1)};
+}
+
 const rowFields:Readonly<Record<string,string>>={
  code:'code',title:'title',name:'name',module:'module_key',domain:'domain',phase:'phase',
  category:'category',format:'file_format',version:'version',owner:'owner_name',status:'status',

@@ -6,9 +6,9 @@ const page=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
 
 test('a stale review entry can refresh both authorized reads without mutating data',()=>{
  assert.match(page,/if\(!document\)\{setReviewOpenError\(reviewRecordLabels\.missing\);return;\}/);
- assert.match(page,/async function refreshReviewSources\(\)\{\s*setReviewOpenError\(''\);\s*await Promise\.all\(\[reviewQuery\.refetch\(\),query\.refetch\(\)\]\);\s*\}/);
+ assert.match(page,/async function refreshReviewSources\(\)\{\s*if\(!reviewTenantReady\)return;\s*setReviewOpenError\(''\);\s*await Promise\.all\(\[reviewQuery\.refetch\(\),query\.refetch\(\)\]\);\s*\}/);
  assert.match(page,/onClick=\{\(\)=>void refreshReviewSources\(\)\}>\{reviewCopy\.refreshSources\}/);
- assert.match(page,/requestedDocumentValues\.length===1&&<P6Button variant="ghost" onClick=\{\(\)=>void refreshReviewSources\(\)\}/);
+ assert.match(page,/requestedDocumentValues\.length===1&&reviewTenantReady&&<P6Button variant="ghost" onClick=\{\(\)=>void refreshReviewSources\(\)\}/);
  const refresh=page.slice(page.indexOf('async function refreshReviewSources'),page.indexOf('const tableRef'));
  assert.doesNotMatch(refresh,/(?:insert\(|update\(|delete\(|mutate\(|\bfetch\()/);
 });
