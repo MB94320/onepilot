@@ -94,9 +94,11 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
  const section=readProfileSection(sectionValues);
  const invalidSection=sectionValues.length>0&&(sectionValues.length!==1||sectionValues[0]!==section);
  const [,setWorkspace]=useWorkspaceQuery(profileSectionDefaults);
- const [form,setForm]=useState<PersonalProfile>(model.personal);
+ const [personalDraft,setPersonalDraft]=useState<{owner:string|null;baseline:string;values:PersonalProfile}|null>(null);
+ const [personalSaving,setPersonalSaving]=useState(false);
+ const savingPersonal=useRef(false);
+ const changingPersonalSection=useRef(false);
  const [,setTheme]=useThemePreference();
- const [editing,setEditing]=useState(false);
  const [preferenceDraft,setPreferenceDraft]=useState<ProfilePreferences|null>(null);
  const [confirmedPreferences,setConfirmedPreferences]=useState<{previous:string;value:ProfilePreferences}|null>(null);
  const [preferenceFeedback,setPreferenceFeedback]=useState<'saved'|'saved-local-failed'|'local-failed'|'reloaded'|null>(null);
@@ -123,7 +125,19 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
  const timezones=useMemo(()=>timezoneOptions(savedPreferences.timezone).map(option=>locale==='en'?{...option,group:option.value.split('/')[0],label:option.value==='UTC'?'UTC — Coordinated Universal Time':option.value.replaceAll('_',' ')}:option),[savedPreferences.timezone,locale]);
  const languages={fr:settingsCopy.preferenceDetails.french,en:settingsCopy.preferenceDetails.english,es:settingsCopy.preferenceDetails.legacyLanguage};
  const savedLanguage=savedPreferences.language.toUpperCase();
- const dirty=JSON.stringify(form)!==JSON.stringify(model.personal);
+ const personalOwner=rawUser?.id??null;
+ const personalBaseline=JSON.stringify(model.personal);
+ const personalEdit=personalDraft?.owner===personalOwner?personalDraft:null;
+ const form=personalEdit?.values??model.personal;
+ const dirty=Boolean(personalEdit&&JSON.stringify(form)!==personalEdit.baseline);
+ const personalStale=Boolean(personalEdit&&personalEdit.baseline!==personalBaseline);
+ const personalDisabled=model.canSave?(personalStale?personalCopy.sourceChanged:undefined):personalCopy.saveUnavailable;
+ const personalValid=!personalDisabled&&Boolean(form.displayName.trim());
+ function editPersonal(){
+  if(!model.canSave||savingPersonal.current)return;
+  setPersonalDraft({owner:personalOwner,baseline:personalBaseline,values:{...model.personal}});
+ }
+ function resetPersonalDraft(){setPersonalDraft(null);}
  function resetPreferenceDraft(){setPreferenceDraft(null);setPreferenceFeedback(null);}
  function editPreferences(patch:Partial<ProfilePreferences>){
   if(preferenceReadOnly||savingPreference.current)return;
@@ -133,6 +147,18 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
  function focusSelectedTab(){requestAnimationFrame(()=>tabsRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus());}
  async function changeSection(next:ProfileSection){
   if(next===section&&!invalidSection)return;
+  if(section==='personal'&&next!==section){
+   if(savingPersonal.current){focusSelectedTab();return;}
+   if(changingPersonalSection.current)return;
+   if(dirty){
+    changingPersonalSection.current=true;
+    try{
+     if(!await confirmPreferenceDiscard()){focusSelectedTab();return;}
+    }finally{changingPersonalSection.current=false;}
+   }
+   if(savingPersonal.current){focusSelectedTab();return;}
+   resetPersonalDraft();
+  }
   if(section==='preferences'){
    if(savingPreference.current){focusSelectedTab();return;}
    if(changingPreferenceSection.current)return;
@@ -148,10 +174,21 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
   setWorkspace({profile_section:next==='personal'?'':next});
  }
  async function save(){
-  const response=await fetch("/api/account/profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(form)}).catch(()=>null);
-  const result=await response?.json().catch(()=>null);
-  if(!response?.ok || result?.verified!==true)throw new Error(personalCopy.saveFailure);
-  await refreshUser();setEditing(false);router.refresh();
+  if(!personalEdit||!personalValid)throw Error(personalDisabled??personalCopy.displayNameRequired);
+  if(savingPersonal.current||changingPersonalSection.current)return;
+  savingPersonal.current=true;
+  setPersonalSaving(true);
+  try{
+   const response=await fetch("/api/account/profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(form)}).catch(()=>null);
+   const result=await response?.json().catch(()=>null);
+   if(!response?.ok || result?.verified!==true)throw new Error(personalCopy.saveFailure);
+   await refreshUser();
+   resetPersonalDraft();
+   router.refresh();
+  }finally{
+   savingPersonal.current=false;
+   setPersonalSaving(false);
+  }
  }
  function applyPreferenceLanguage(value:ProfilePreferences['language']){
   const nextLanguage=value.toUpperCase();
@@ -190,14 +227,17 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
   {invalidSection&&<P6CoverageNotice title={copy.invalidSection} tone="warning"
     action={<P6Button onClick={()=>{void changeSection('personal');}}>{copy.tabs.personal}</P6Button>}>{copy.title}</P6CoverageNotice>}
   {section==='personal'&&model.unavailable.length>0&&<P6CoverageNotice title={personalCopy.partial} tone="warning">{personalCopy.partialDetail}</P6CoverageNotice>}
-  {section==="personal"&&<GoldenBlock title={personalCopy.title} subtitle={personalCopy.subtitle}>{editing?<P6BusinessForm
-    key={JSON.stringify(model.personal)}
+  {section==="personal"&&<GoldenBlock title={personalCopy.title} subtitle={personalCopy.subtitle}>{personalEdit?<P6BusinessForm
+    key={personalEdit.baseline}
     dirty={dirty}
-    valid={model.canSave&&Boolean(form.displayName.trim())}
-    disabledReason={model.canSave?undefined:personalCopy.saveUnavailable}
-    onCancel={()=>{setForm(model.personal);setEditing(false);}}
+    valid={personalValid}
+    disabledReason={personalDisabled}
+    onCancel={resetPersonalDraft}
     onSave={save}
-   ><div className="grid gap-3 sm:grid-cols-2">{(Object.keys(personalCopy.fields) as Array<keyof PersonalProfile>).map(key=><label key={key} className="block space-y-1 text-sm"><span>{personalCopy.fields[key]}{key==="displayName"&&<span aria-hidden className="text-rose-600 dark:text-rose-400"> *</span>}</span><input className={goldenInputClassName} required={key==="displayName"} aria-required={key==="displayName"} autoComplete={key==="firstName"?"given-name":key==="lastName"?"family-name":key==="phone"?"tel":"nickname"} maxLength={key==="displayName"?160:key==="phone"?50:100} value={form[key]} onChange={event=>setForm(current=>({...current,[key]:event.target.value}))}/></label>)}</div></P6BusinessForm>:<><dl className="grid gap-3 sm:grid-cols-2">{Object.entries(model.personal).map(([key,value])=><div key={key}><dt className="text-xs text-slate-500 dark:text-slate-400">{personalCopy.fields[key as keyof PersonalProfile]}</dt><dd className="text-sm">{value||personalCopy.unknown}</dd></div>)}</dl><P6Button className="mt-4" onClick={()=>setEditing(true)}>{personalCopy.edit}</P6Button></>}</GoldenBlock>}
+   ><div className="grid gap-3 sm:grid-cols-2">{(Object.keys(personalCopy.fields) as Array<keyof PersonalProfile>).map(key=><label key={key} className="block space-y-1 text-sm"><span>{personalCopy.fields[key]}{key==="displayName"&&<span aria-hidden className="text-rose-600 dark:text-rose-400"> *</span>}</span><input name={key} className={goldenInputClassName} required={key==="displayName"} aria-required={key==="displayName"} disabled={personalSaving||Boolean(personalDisabled)} autoComplete={key==="firstName"?"given-name":key==="lastName"?"family-name":key==="phone"?"tel":"nickname"} maxLength={key==="displayName"?160:key==="phone"?50:100} value={form[key]} onChange={event=>{
+    const value=event.target.value;
+    setPersonalDraft(current=>current?{...current,values:{...current.values,[key]:value}}:null);
+   }}/></label>)}</div></P6BusinessForm>:<><dl className="grid gap-3 sm:grid-cols-2">{Object.entries(model.personal).map(([key,value])=><div key={key}><dt className="text-xs text-slate-500 dark:text-slate-400">{personalCopy.fields[key as keyof PersonalProfile]}</dt><dd className="text-sm">{value||personalCopy.unknown}</dd></div>)}</dl><P6Button className="mt-4" disabled={!model.canSave||personalSaving} disabledReason={model.canSave?undefined:personalCopy.saveUnavailable} onClick={editPersonal}>{personalCopy.edit}</P6Button></>}</GoldenBlock>}
   {section==="personal"&&<GoldenBlock title={personalCopy.account}><dl className="grid gap-4 sm:grid-cols-2">
    <div><dt className="text-xs text-slate-500 dark:text-slate-400">{personalCopy.email}</dt><dd className="break-words text-sm">{model.account.email||personalCopy.unknown}</dd></div>
    <div><dt className="text-xs text-slate-500 dark:text-slate-400">{personalCopy.status}</dt><dd className="text-sm">{status(model.account.status)?<P6StatusBadge status={status(model.account.status)}/>:personalCopy.unknown}</dd></div>

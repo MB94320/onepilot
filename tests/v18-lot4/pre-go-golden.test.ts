@@ -16,21 +16,24 @@ test('preferences reject cross-user keys, unknown enums, malformed types and tim
 });
 test('Profile groups capabilities in five wrapping tabs and has explicit edit/cancel',()=>{
  const ui=source('src/components/profile/ProfileWorkspace.tsx');
- assert.equal(profileSections.length,5);assert.ok(ui.includes('profileSections.map'));assert.ok(ui.includes('ariaLabel={copy.sections} wrap'));assert.ok(ui.includes('setEditing(true)'));assert.ok(ui.includes('setForm(model.personal)'));assert.ok(ui.includes('profile_preferences'));
+ assert.equal(profileSections.length,5);assert.ok(ui.includes('profileSections.map'));assert.ok(ui.includes('ariaLabel={copy.sections} wrap'));assert.ok(ui.includes('onClick={editPersonal}'));assert.match(ui,/function resetPersonalDraft\(\)\{setPersonalDraft\(null\);\}/);assert.ok(ui.includes('profile_preferences'));
 });
 test('Profile personal data and preferences share guarded Golden form actions',()=>{
  const ui=source('src/components/profile/ProfileWorkspace.tsx');
  const forms=ui.match(/<P6BusinessForm\b[\s\S]*?<\/P6BusinessForm>/g)??[];
  assert.equal(forms.length,2);
- assert.match(forms[0],/valid=\{model\.canSave&&Boolean\(form\.displayName\.trim\(\)\)\}/);
- assert.match(forms[0],/onCancel=\{\(\)=>\{setForm\(model\.personal\);setEditing\(false\);\}\}/);
+ assert.match(forms[0],/valid=\{personalValid\}/);
+ assert.match(ui,/personalDisabled=model\.canSave\?\(personalStale\?personalCopy\.sourceChanged:undefined\):personalCopy\.saveUnavailable/);
+ assert.match(ui,/const personalValid=!personalDisabled&&Boolean\(form\.displayName\.trim\(\)\)/);
+ assert.match(forms[0],/onCancel=\{resetPersonalDraft\}/);
  assert.match(forms[0],/onSave=\{save\}/);
  assert.match(forms[1],/valid=\{preferenceValid\}/);
  assert.match(forms[1],/onCancel=\{resetPreferenceDraft\}/);
  assert.match(ui,/function resetPreferenceDraft\(\)\{setPreferenceDraft\(null\);setPreferenceFeedback\(null\);\}/);
  assert.match(forms[1],/onSave=\{savePreferences\}/);
+ assert.match(forms[0],/disabledReason=\{personalDisabled\}/);
+ assert.match(forms[1],/\bdisabledReason=\{model\.canSave\?/);
  for(const form of forms){
-  assert.match(form,/\bdisabledReason=\{model\.canSave\?/);
   assert.doesNotMatch(form,/>Annuler<\/P6Button>/);
  }
  const shared=source('src/components/p6/P6BusinessForm.tsx');

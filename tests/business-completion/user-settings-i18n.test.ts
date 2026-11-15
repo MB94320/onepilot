@@ -62,7 +62,9 @@ test("the mounted personal profile renders structured Golden help in FR and EN",
   const workspace=read("src/components/profile/ProfileWorkspace.tsx");
   assert.match(page,/<ProfileWorkspace model=\{model\}/);
   assert.match(workspace,/helpAction=\{section==='personal'\?<PageHelp title=\{personalCopy.title\} content=\{personalCopy.help\}/);
-  assert.match(workspace,/valid=\{model.canSave&&Boolean\(form.displayName.trim\(\)\)\}/);
+  assert.match(workspace,/personalDisabled=model\.canSave\?\(personalStale\?personalCopy\.sourceChanged:undefined\):personalCopy\.saveUnavailable/);
+  assert.match(workspace,/personalValid=!personalDisabled&&Boolean\(form\.displayName\.trim\(\)\)/);
+  assert.match(workspace,/valid=\{personalValid\}/);
   assert.match(workspace,/formatP6DateTime\(value,\{locale,timeZone:'UTC',fallback:personalCopy.unknown\}\)/);
   assert.match(workspace,/!response\?\.ok \|\| result\?\.verified!==true\)throw new Error\(personalCopy.saveFailure\)/);
 });
@@ -79,7 +81,8 @@ test("personal profile fields and account dates render in the active locale",()=
     const dependencies:Record<string,unknown>={
       "next/link":{default:"a"},"next/navigation":{useRouter:()=>null,useSearchParams:()=>new URLSearchParams()},
       "@/components/golden/GoldenPage":{GoldenBlock:wrapper,useGoldenDiscardChanges:()=>({request:empty,confirmation:null})},
-      "@/components/p6/P6Primitives":{P6PageHeader:empty,P6Tabs:empty,P6StatusBadge:empty,P6CoverageNotice:wrapper,P6Button:"button"},
+      "@/components/p6/P6Primitives":{P6PageHeader:empty,P6Tabs:empty,P6StatusBadge:empty,P6CoverageNotice:wrapper,
+       P6Button:({children,disabled}:React.PropsWithChildren<{disabled?:boolean}>)=>React.createElement("button",{disabled},children)},
       "@/components/p6/P6BusinessForm":{},"@/components/p6/P6Domains":{},"@/components/p6/P6DataTable":{},
       "@/components/p6/P6TenantContext":{useP6Tenant:()=>({})},
       "@/components/p6/P6SearchableSelect":{},"@/components/p6/useWorkspaceQuery":{useWorkspaceQuery:()=>[{},empty]},
