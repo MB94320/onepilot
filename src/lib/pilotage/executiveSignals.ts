@@ -7,6 +7,7 @@ import {riskScore} from '../business/taxonomies.ts';
 import {resourceStaffingDemandCoverage} from '../hr/resourceStaffing.ts';
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 import {pilotageObjectiveProgress} from './objectiveMeasurements.ts';
+import {objectiveMeasurementRecordParameter} from './objectiveMeasurementHistory.ts';
 import {pilotageRecordProjectIds, pilotageRowsForProject} from './projectScope.ts';
 import {executiveScopeHref, readExecutiveScope, type ExecutiveScope} from './executiveDashboard.ts';
 
@@ -314,6 +315,22 @@ export function executiveObjectiveSourceHref(
   if (originScope.year) search.set('pilotage_year', originScope.year);
   if (attention) search.set('pilotage_objectives_view', 'attention');
   return '/' + encodeURIComponent(orgId) + '/pilotage/objectifs?' + search;
+}
+
+/** Starts the existing governed measurement command from one exact executive
+ * decision. The target page still verifies WRITE and command availability. */
+export function executiveObjectiveMeasurementHref(
+  allowed:boolean,
+  orgId:string,
+  objective:Pick<ExecutiveObjectiveReading,'id'|'sourceProjectId'>,
+  originScope:ExecutiveScope,
+) {
+  if(!allowed)return null;
+  const href=executiveObjectiveSourceHref(orgId,objective,originScope,true);
+  if(!href)return null;
+  const url=new URL(href,'https://p6one.local');
+  url.searchParams.set(objectiveMeasurementRecordParameter,'record');
+  return url.pathname+'?'+url.searchParams.toString();
 }
 
 export function readExecutiveObjectiveNavigation(search: Pick<URLSearchParams,'getAll'>) {

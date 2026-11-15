@@ -84,10 +84,12 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
   const objectiveWrite = useQuery({
     queryKey: ['pilotage-authority', orgId, 'objectives', 'write'],
     queryFn: () => requestPilotageAuthority(orgId, 'objectives', 'write'),
-    enabled: summary.validScope && !scope.projectId && objectives.state === 'complete' && objectives.rows.length === 0,
+    enabled: summary.validScope && objectives.state === 'complete'
+      && ((!scope.projectId && objectives.rows.length === 0) || objectives.rows.some(row => row.attention !== null)),
     retry: false,
   });
-  const canCreateObjective = !scope.projectId && objectiveWrite.data?.canWrite === true && !objectiveWrite.isError;
+  const canWriteObjectives = objectiveWrite.data?.canWrite === true && !objectiveWrite.isError && !objectiveWrite.isFetching;
+  const canCreateObjective = !scope.projectId && canWriteObjectives;
   const policy = (modules: readonly string[], authorityScope: PilotageAuthorityScope = 'dashboard') => {
     const authorize = async (action: 'read' | 'export') => {
       const [decision, response] = await Promise.all([
@@ -298,7 +300,8 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
         </div>}/>
     }
     <PilotageDecisionWorkspace orgId={orgId} scope={scope} summary={summary} financeState={financeState}
-      objectives={objectives} canReadFinance={canReadFinance} language={language} exportPolicy={policy(['projects', 'finance'])}/>
+      objectives={objectives} canReadFinance={canReadFinance} canWriteObjectives={canWriteObjectives}
+      language={language} exportPolicy={policy(['projects', 'finance'])}/>
     <P6ChartGrid>
       <P6ExportPolicyProvider value={policy(['projects'])}>
         <P6ChartCard title={copy.portfolioChart} description={copy.portfolioChartDetail} canCopy={canCopy} canExport={canExport}

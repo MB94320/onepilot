@@ -11,7 +11,7 @@ import type {P6ExportPolicy} from '@/lib/p6-ui/exportAuthorization';
 import {formatP6Currency, formatP6Date, formatP6Number} from '@/lib/p6-ui/formatters';
 import {executiveBudgetSourceHref, executiveCollectionsHref, executiveFinancialDecisions, executiveMarginSourceHref, executiveProjectStatus, executivePromiseSourceHref, executiveReceivableSourceHref, executiveScopeHref,
   type executiveDashboard, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
-import {executiveObjectiveHref,executiveObjectiveSourceHref,type ExecutiveObjectiveReading} from '@/lib/pilotage/executiveSignals';
+import {executiveObjectiveHref,executiveObjectiveMeasurementHref,executiveObjectiveSourceHref,type ExecutiveObjectiveReading} from '@/lib/pilotage/executiveSignals';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
 import {pilotageDecisionCoverage,pilotageDecisionState} from '@/lib/pilotage/decisionCoverage';
 import {getPilotageDecisionCopy} from './pilotageDecisionCopy';
@@ -20,10 +20,10 @@ import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
 type Summary = ReturnType<typeof executiveDashboard>;
 type FinanceRow = Summary['projectFinance'][number];
 
-export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, objectives, canReadFinance, language, exportPolicy}: {
+export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, objectives, canReadFinance, canWriteObjectives, language, exportPolicy}: {
   orgId: string; scope: ExecutiveScope; summary: Summary; financeState: ExecutiveRead<never>['state'];
   objectives:{state:ExecutiveRead<never>['state'];measurementState:ExecutiveRead<never>['state'];rows:readonly ExecutiveObjectiveReading[]};
-  canReadFinance: boolean; language: string; exportPolicy: P6ExportPolicy;
+  canReadFinance: boolean; canWriteObjectives: boolean; language: string; exportPolicy: P6ExportPolicy;
 }) {
   if (!summary.validScope) return null;
   const copy = getPilotageDecisionCopy(language);
@@ -51,6 +51,8 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   };
   const objectiveHref=(row:ExecutiveObjectiveReading)=>executiveObjectiveSourceHref(orgId,row,scope,true)
     ?? executiveObjectiveHref(orgId,scope.projectId,row.id,false,scope.year,true);
+  const objectiveMeasurementHref=(row:ExecutiveObjectiveReading)=>
+    executiveObjectiveMeasurementHref(canWriteObjectives,orgId,row,scope);
   const financialGroups = [
     {key:'margin', title:copy.deficit, impact:copy.deficitImpact, recommendation:copy.deficitAction, rows:decisions.margin,
       measure:(row:FinanceRow) => money(row.margin,row.currency), href:(id:string) => executiveMarginSourceHref(orgId, projectScope(id)), link:copy.marginSource},
@@ -122,10 +124,16 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
           </li>)}</ul>}/>)}
         {objectiveAttention.length>0&&<P6BusinessAlert title={copy.objectiveAttention+' · '+number(objectiveAttention.length)} tone="warning"
           impact={copy.objectiveImpact} source={copy.objectiveSource} recommendation={copy.objectiveAction}
-          observed={<ul className="max-h-52 space-y-2 overflow-y-auto">{objectiveAttention.map(row=><li key={row.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span>{row.code} · {row.title} · {row.attention?copy.objectiveReasons[row.attention]:''}{row.attention==='regressing'&&row.previousMeasuredOn&&row.measuredOn?' · '+date(row.previousMeasuredOn)+' → '+date(row.measuredOn):''}{row.owner_name?' · '+row.owner_name:''}{row.target_date?' · '+date(row.target_date):''}</span>
-            <Link href={objectiveHref(row)} aria-label={copy.openObjective+' · '+row.code+' · '+row.title} className={goldenSecondaryButtonClassName}>{copy.openObjective}</Link>
-          </li>)}</ul>}/>}
+          observed={<ul className="max-h-52 space-y-2 overflow-y-auto">{objectiveAttention.map(row=>{
+            const measurementHref=objectiveMeasurementHref(row);
+            return <li key={row.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>{row.code} · {row.title} · {row.attention?copy.objectiveReasons[row.attention]:''}{row.attention==='regressing'&&row.previousMeasuredOn&&row.measuredOn?' · '+date(row.previousMeasuredOn)+' → '+date(row.measuredOn):''}{row.owner_name?' · '+row.owner_name:''}{row.target_date?' · '+date(row.target_date):''}</span>
+              <Link href={objectiveHref(row)} aria-label={copy.openObjective+' · '+row.code+' · '+row.title} className={goldenSecondaryButtonClassName}>{copy.openObjective}</Link>
+              {measurementHref&&<Link href={measurementHref} aria-label={copy.recordObjectiveMeasurement+' · '+row.code+' · '+row.title}
+                className={goldenSecondaryButtonClassName}>{copy.recordObjectiveMeasurement}</Link>}
+            </li>;
+          })}</ul>}
+        />}
       </div>
     </GoldenBlock>
     {summary.portfolio !== null && summary.portfolio > 0 && canReadFinance && <GoldenBlock title={copy.reconciliation} subtitle={copy.reconciliationDetail} semantic="finance">

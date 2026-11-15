@@ -40,7 +40,7 @@ const fr = {
   blockedImpact: 'Le blocage ou la suspension appelle une revue de projet.',
   objectiveAttention: 'Objectifs à décider', objectiveImpact: 'La trajectoire, l’échéance ou la mesure requiert une décision explicite.',
   objectiveAction: 'Ouvrez l’objectif exact, qualifiez la mesure et consignez le responsable de la décision.', objectiveSource: 'Objectifs du périmètre et de l’exercice sélectionnés',
-  openObjective: 'Ouvrir l’objectif', objectiveUnavailable: 'Couverture Objectifs indisponible', objectiveUnavailableDetail: 'La source Objectifs ou ses mesures datées n’est pas complètement accessible. L’absence de point à décider ne peut pas être affirmée.',
+  openObjective: 'Ouvrir l’objectif', recordObjectiveMeasurement:'Qualifier par une nouvelle mesure', objectiveUnavailable: 'Couverture Objectifs indisponible', objectiveUnavailableDetail: 'La source Objectifs ou ses mesures datées n’est pas complètement accessible. L’absence de point à décider ne peut pas être affirmée.',
   objectiveReasons: {blocked:'Bloqué',overdue:'Échu',missing:'Mesure manquante',regressing:'Trajectoire en régression'},
   currencyCaveat: 'Le total portefeuille exclut les devises inconnues ou mélangées. Chaque ligne projet mesurable reste affichée dans sa devise attestée.',
 };
@@ -87,7 +87,7 @@ const en: typeof fr = {
   blockedImpact: 'A blocker or hold calls for a project review.',
   objectiveAttention: 'Objectives requiring a decision', objectiveImpact: 'The trajectory, due date or measurement requires an explicit decision.',
   objectiveAction: 'Open the exact objective, qualify its measurement and record the person accountable for the decision.', objectiveSource: 'Objectives in the selected scope and financial year',
-  openObjective: 'Open objective', objectiveUnavailable: 'Objective coverage unavailable', objectiveUnavailableDetail: 'The Objective source or its dated measurements are not fully accessible. The absence of a decision item cannot be asserted.',
+  openObjective: 'Open objective', recordObjectiveMeasurement:'Qualify with a new measurement', objectiveUnavailable: 'Objective coverage unavailable', objectiveUnavailableDetail: 'The Objective source or its dated measurements are not fully accessible. The absence of a decision item cannot be asserted.',
   objectiveReasons: {blocked:'Blocked',overdue:'Overdue',missing:'Missing measurement',regressing:'Regressing trajectory'},
   currencyCaveat: 'Portfolio totals exclude unknown or mixed currencies. Each measurable project row remains displayed in its attested currency.',
 };

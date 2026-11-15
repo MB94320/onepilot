@@ -60,7 +60,7 @@ import {pilotageReportFinanceSourceCoverage} from '@/lib/pilotage/reportFinanceS
 import {pilotageReportFinanceCollection} from '@/lib/pilotage/reportFinanceCollection';
 import {pilotageObjectiveReportReturnHref,pilotageReportObjectiveFinanceProofHref,pilotageReportObjectiveSources,readPilotageObjectiveReportOrigin} from '@/lib/pilotage/reportObjectiveSources';
 import {pilotageAlertSourceHref,type PilotageAlertSource} from '@/lib/pilotage/alertSourceNavigation';
-import {objectiveMeasurementSelection} from '@/lib/pilotage/objectiveMeasurementHistory';
+import {objectiveMeasurementRecordParameter,objectiveMeasurementRecordRequested,objectiveMeasurementSelection} from '@/lib/pilotage/objectiveMeasurementHistory';
 import {emptyPilotageRegisterFilters,pilotageRegisterWorkspaceDefaults} from '@/lib/pilotage/registerContext';
 import {pilotageRecordMatchesEndDate,pilotageRegisterFilterDate} from '@/lib/pilotage/registerDateFilter';
 
@@ -79,6 +79,7 @@ const config: Record<Mode, { title: string; subtitle: string; singular: string }
   reports: { title: "Rapports & tableaux de bord", subtitle: "Préparez, validez et historisez les revues de management avec leur fiabilité et leurs décisions.", singular: "rapport" },
   objectives: { title: "Objectifs stratégiques", subtitle: "Déclinez la stratégie en objectifs mesurables, responsables, datés et reliés aux données opérationnelles.", singular: "objectif" },
 };
+const measurementIntentDefaults={[objectiveMeasurementRecordParameter]:''};
 
 function statusTone(value: unknown) {
   const key = text(value).toLowerCase();
@@ -262,6 +263,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const projectScope = readPilotageProjectScope(searchParams);
   const objectiveValuesFromUrl = mode === 'objectives' ? searchParams.getAll('pilotage_objective') : [];
   const measurementSelection=objectiveMeasurementSelection(searchParams);
+  const measurementRecordRequested=mode==='objectives'&&objectiveMeasurementRecordRequested(searchParams);
   const requestedObjective = executiveObjectiveRequest(objectiveValuesFromUrl);
   const reportSelection = mode === 'reports' ? readPilotageReportSelection(searchParams) : null;
   const objectiveCreateFromUrl = mode === 'objectives' && searchParams.getAll('pilotage_create').length === 1 && searchParams.get('pilotage_create') === '1';
@@ -294,6 +296,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const authorizeExport=async()=>{await requestPilotageAuthority(orgId,mode,'export');};
   const authorizeRead=async()=>{await requestPilotageAuthority(orgId,mode,'read');};
   const [workspace,setWorkspace]=useWorkspaceQuery(pilotageRegisterWorkspaceDefaults);
+  const [measurementIntent,setMeasurementIntent]=useWorkspaceQuery(measurementIntentDefaults);
   const tab:Tab=workspace.pilotage_view==="alerts"||!focus&&workspace.pilotage_view==="analyses"?workspace.pilotage_view:"pilotage";
   const view=workspace.pilotage_layout==="table"?"table":"cards";
   const setView=(pilotage_layout:"cards" | "table")=>setWorkspace({pilotage_layout});
@@ -378,10 +381,12 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const selectedId = mode === 'objectives' ? requestedObjective : reportSelection?.id;
   const selectedInScope = selectedId ? rows.find(row => row.id === selectedId) : undefined;
   const openDetail=(row:AnyRow)=>{
+    if(mode === 'objectives'&&measurementIntent.pilotage_measurement_action)setMeasurementIntent({pilotage_measurement_action:''});
     if(mode === 'objectives')setWorkspace({pilotage_objective:String(row.id),pilotage_measurement:''});
     else if(mode === 'reports')setWorkspace({pilotage_report:String(row.id)});
   };
   const closeDetail=()=>{
+    if(mode === 'objectives'&&measurementIntent.pilotage_measurement_action)setMeasurementIntent({pilotage_measurement_action:''});
     if(mode === 'objectives')setWorkspace({pilotage_objective:"",pilotage_measurement:""});
     else if(mode === 'reports')setWorkspace({pilotage_report:""});
   };
@@ -701,6 +706,8 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
         measurementSelection={measurementSelection}
         financePeriods={data?.financials ?? []} canNavigateFinance={allowedModules.includes('finance') && financialSource === 'complete'}
         canWrite={canWrite} canExport={canExport} canCopy={authority.data?.canRead===true&&!authority.error}
+        startRecording={measurementRecordRequested}
+        onRecordingStarted={()=>setMeasurementIntent({pilotage_measurement_action:''})}
         onRecordedMeasurement={pilotage_measurement=>setWorkspace({pilotage_measurement})}/>
     </P6Drawer>}
     {mode==='reports' && reportSelection?.requested && !selectedInScope && !canShowForm && <P6EmptyState

@@ -15,7 +15,7 @@ import {emptyObjectiveMeasurementDraft,objectiveMeasurementDraftFromHistory} fro
 import {requestPilotageAuthority} from '@/lib/pilotage/authorization';
 import {objectiveMeasurementFinanceHref} from '@/lib/pilotage/objectiveMeasurementSources';
 import Link from 'next/link';
-import {useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 
 const copy = {
   FR: {
@@ -101,7 +101,7 @@ export function objectiveMeasurementSubmissionScopeIsCurrent(
     && current.selectedMeasurement === scope.selectedMeasurement;
 }
 
-export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sourceProjectId, measurementSelection, financePeriods, canNavigateFinance, canWrite, canExport, canCopy, onRecordedMeasurement}: {
+export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sourceProjectId, measurementSelection, financePeriods, canNavigateFinance, canWrite, canExport, canCopy, startRecording=false, onRecordingStarted, onRecordedMeasurement}: {
   orgId: string;
   objectiveId: string;
   projectId?: string;
@@ -112,6 +112,8 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
   canWrite: boolean;
   canExport: boolean;
   canCopy: boolean;
+  startRecording?: boolean;
+  onRecordingStarted?: () => void;
   onRecordedMeasurement?: (measurementId: string) => void;
 }) {
   const language = useP6SelectorLanguage() === 'EN' ? 'EN' : 'FR';
@@ -123,6 +125,7 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
   const requestId=useRef<string|null>(null);
   const submitPending=useRef(false);
   const submissionScope=useRef<ObjectiveMeasurementSubmissionScope|null>(null);
+  const consumedRecordingIntent=useRef<string|null>(null);
   const updateDraft=(field:keyof typeof draft,value:string)=>{requestId.current=null;setDraft(current=>({...current,[field]:value}));};
   const commandAvailability=useQuery({queryKey:['pilotage-objective-measurement-command',orgId,objectiveId],
     queryFn:()=>objectiveMeasurementCommandAvailable(orgId,objectiveId),enabled:canWrite,staleTime:60_000});
@@ -206,6 +209,14 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
     await Promise.all([history.refetch(),queryClient.invalidateQueries({queryKey:['pilotage-v13',orgId]})]);
     if(scope&&objectiveMeasurementSubmissionScopeIsCurrent(scope,window.location,orgId,objectiveId))onRecordedMeasurement?.(result.id);
   }});
+  useEffect(()=>{
+    const intent=startRecording?orgId+'/'+objectiveId:null;
+    if(!intent){consumedRecordingIntent.current=null;return;}
+    if(!recordAvailable||recordOpen||record.isPending||consumedRecordingIntent.current===intent)return;
+    consumedRecordingIntent.current=intent;
+    onRecordingStarted?.();
+    setRecordOpen(true);
+  },[objectiveId,onRecordingStarted,orgId,record.isPending,recordAvailable,recordOpen,startRecording]);
   const startFromMeasurement=(row:ObjectiveMeasurementHistoryRow)=>{
     if(!recordAvailable||record.isPending)return;
     requestId.current=null;submissionScope.current=null;record.reset();
@@ -214,6 +225,8 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
   const recordError=record.error?.message==='PILOTAGE_MEASUREMENT_INVALID'?labels.invalid
     :record.error?.message==='PILOTAGE_MEASUREMENT_DENIED'?labels.deniedWrite
       :record.error?.message==='PILOTAGE_MEASUREMENT_CONFLICT'?labels.conflict:record.error?labels.unavailableWrite:null;
+  const requestedRecordUnavailable=startRecording&&!canWrite?labels.deniedWrite
+    :startRecording&&!commandAvailability.isPending&&!recordAvailable?labels.unavailableWrite:null;
   const submitRecord=()=>{
     if(submitPending.current||!recordAvailable)return;
     submissionScope.current=objectiveMeasurementSubmissionScope(window.location,orgId,objectiveId);
@@ -224,6 +237,7 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
     <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">{labels.title}</h3>
       {recordAvailable&&!recordOpen&&<P6Button onClick={()=>setRecordOpen(true)}>{labels.record}</P6Button>}</div>
     <p className="text-xs text-slate-600 dark:text-slate-300">{labels.description}</p>
+    {requestedRecordUnavailable&&<P6CoverageNotice title={labels.record} tone="warning">{requestedRecordUnavailable}</P6CoverageNotice>}
     {recordOpen&&<form className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700 sm:grid-cols-2" onSubmit={event=>{event.preventDefault();submitRecord();}}>
       <label className="text-xs font-semibold">{labels.date}<P6DateInput aria-label={labels.date} max={new Date().toISOString().slice(0,10)} value={draft.date} disabled={record.isPending} onValueChange={value=>updateDraft('date',value)} className="mt-1"/></label>
       <label className="text-xs font-semibold">{labels.value}<input type="number" step="0.0001" value={draft.value} disabled={record.isPending} onChange={event=>updateDraft('value',event.target.value)} className={`${goldenInputClassName} mt-1`}/></label>

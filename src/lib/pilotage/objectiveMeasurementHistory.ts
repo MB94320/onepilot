@@ -4,6 +4,12 @@ import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
 export const objectiveMeasurementHistoryLimit = 100;
 export const objectiveMeasurementIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export const objectiveMeasurementParameter = 'pilotage_measurement';
+export const objectiveMeasurementRecordParameter = 'pilotage_measurement_action';
+
+export function objectiveMeasurementRecordRequested(search:Pick<URLSearchParams,'getAll'>) {
+  const values=search.getAll(objectiveMeasurementRecordParameter);
+  return values.length===1&&values[0]==='record';
+}
 
 export function objectiveMeasurementSelection(search:Pick<URLSearchParams,'getAll'>) {
   const values=search.getAll(objectiveMeasurementParameter);
