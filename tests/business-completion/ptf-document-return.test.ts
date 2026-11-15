@@ -7,6 +7,7 @@ import * as jsxRuntime from 'react/jsx-runtime';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import * as navigation from '../../src/lib/business/ptfDocumentNavigation.ts';
+import * as editor from '../../src/lib/business/ptfEditorCopy.ts';
 import {formatP6DateTime} from '../../src/lib/p6-ui/formatters.ts';
 import * as formatters from '../../src/lib/p6-ui/formatters.ts';
 import {comparePtfContent} from '../../src/lib/business/ptf.ts';
@@ -104,6 +105,7 @@ test('the source drawer renders the exact approved PDF action in each locale and
     return {isSuccess:!options.denied,isFetching:options.fetching,data:{page,offset:10}};
    }},
    '@/lib/business/ptfDocumentNavigation':navigation,'@/lib/p6-ui/formatters':{formatP6DateTime},
+   '@/lib/business/ptfEditorCopy':{...editor,getPtfEditorChapters:()=>[]},
    '@/lib/business/ptf':{ptfChapters:[],ptfMissingFields:()=>[]},
    './p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
    './P6TenantContext':{useP6Tenant:()=>({active:{id:'fixture',slug:org},allowedModules:options.allowed===false?['documents']:['commerce','documents']})},
@@ -159,6 +161,7 @@ test('the regular quote proposal restores and compares exact history versions af
     return request.queryKey.includes('source-document')?{}:{isSuccess:!denied,isError:denied,isFetchedAfterMount:fresh,data};
    }},
    '@/lib/business/ptfDocumentNavigation':navigation,'@/lib/p6-ui/formatters':formatters,
+   '@/lib/business/ptfEditorCopy':{...editor,getPtfEditorChapters:()=>[]},
    '@/lib/business/ptf':{ptfChapters:[],ptfMissingFields:()=>[],comparePtfContent},
    './p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
    './P6TenantContext':{useP6Tenant:()=>({active:{id:'fixture',slug:org},allowedModules:allowed?['commerce','documents']:['documents']})},

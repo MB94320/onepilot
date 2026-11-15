@@ -3,7 +3,8 @@ import {useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {goldenInputClassName,goldenDatasetSelectClassName} from '@/components/golden/GoldenPage';
 import {formatP6Currency,formatP6Date,formatP6DateTime,formatP6Number} from '@/lib/p6-ui/formatters';
-import {ptfChapters,ptfMissingFields,comparePtfContent,type PtfContent,type PtfClientEvent} from '@/lib/business/ptf';
+import {ptfMissingFields,comparePtfContent,type PtfContent,type PtfClientEvent} from '@/lib/business/ptf';
+import {getPtfEditorChapters,getPtfEditorCopy,ptfEditorError} from '@/lib/business/ptfEditorCopy';
 import {P6PtfClientEvents} from './P6PtfClientEvents';
 import {P6GeneratedDocumentButton} from './P6GeneratedDocumentButton';
 import {P6Accordion,P6Button,P6CoverageNotice,P6Drawer,P6EmptyState,P6PropertyGrid} from './P6Primitives';
@@ -17,17 +18,19 @@ type Identity={reference:string;client:string|null;opportunity:string|null;amoun
 type Version={id:string;version:number;revision:number;source_version_id:string|null;content:PtfContent;identity_snapshot:Identity;status:'DRAFT'|'SUBMITTED'|'VALIDATED'|'APPROVED';created_by:string;created_at:string;validated_by:string|null;approved_by:string|null;reason:string;source_stale:boolean};
 type Detail={ptfV1:boolean;ptfPdfV1?:boolean;canGeneratePdf?:boolean;currentPtfId?:string;generatedDocuments?:{id:string;ptfVersionId:string;generatedAt:string}[];clientEventsV1?:boolean;clientEvents?:PtfClientEvent[];versions:Version[];total:number;canWrite:boolean;canApprove:boolean;currentIdentity:Identity};
 type Command=(operation:string,targetId:string|null,payload:Record<string,unknown>,reason:string)=>Promise<unknown>;
+type ProposalAction=keyof ReturnType<typeof getPtfEditorCopy>['actions'];
 /** The editor consumes only server-projected data. Examples are helpers, never defaults. */
 export function P6PtfSheet({orgId,quoteId,command,onClose,source,history,onHistoryChange}:{orgId:string;quoteId:string;command:Command;onClose:()=>void;source:{document:string|null;version:string|null;offset:number};history:PtfHistorySelection|null;onHistoryChange:(selection:PtfHistorySelection)=>void}){
  const language=useP6SelectorLanguage(),locale=language==='EN'?'en':'fr',copy=ptfDocumentCopy(language);
  const historyCopy=ptfHistoryCopy(language),states=historyCopy.states;
+ const editor=getPtfEditorCopy(language),chapters=getPtfEditorChapters(language);
  const {active,loading,switching,error,allowedModules}=useP6Tenant();
  const tenantReady=Boolean(active&&(active.id===orgId||active.slug===orgId)&&!loading&&!switching&&!error&&allowedModules.includes('commerce'));
  const documentReady=tenantReady&&allowedModules.includes('documents');
  const offset=history?.offset??0,selectedId=history?.versionId??null,compareId=history?.compareId??null;
  const selectPage=(page:number)=>onHistoryChange({offset:page,versionId:null,compareId:null});
  const [editing,setEditing]=useState(false),[content,setContent]=useState<PtfContent>({}),[initial,setInitial]=useState<PtfContent>({});
- const [pending,setPending]=useState<string|null>(null),[reason,setReason]=useState('');
+ const [pending,setPending]=useState<ProposalAction|null>(null),[reason,setReason]=useState('');
  const [lockedVersion,setLockedVersion]=useState<Version|null>(null);
  const queryClient=useQueryClient();
  const ptfQueryKey=['p6-ptf',orgId,quoteId] as const;
@@ -49,15 +52,29 @@ export function P6PtfSheet({orgId,quoteId,command,onClose,source,history,onHisto
  const selected=(editing||pending)&&lockedVersion?lockedVersion:source.document?sourceSelection:selectedId?matchingVersions?.length===1?matchingVersions[0]:undefined:data?.versions[0];
  const matchingComparisons=compareId?data?.versions.filter(v=>v.id===compareId):undefined;
  const previous=matchingComparisons?.length===1?matchingComparisons[0]:undefined;
+ const comparisonRows=selected&&previous?comparePtfContent(previous.content,selected.content).map(line=>({
+  ...line,id:line.key,label:chapters.flatMap(chapter=>chapter.fields).find(field=>field.key===line.key)?.label??line.label,
+ })):[];
  const identity=selected?.identity_snapshot??(!selectedId?data?.currentIdentity:undefined);
  const shown=editing?content:selected?.content??{},missing=ptfMissingFields(shown);
  const dirty=editing&&(JSON.stringify(content)!==JSON.stringify(initial)||Boolean(reason.trim()));
- const operations=[...(data?.canWrite&&selected?.status==='DRAFT'&&!missing.length?['SUBMIT_PTF']:[]),...(data?.canApprove&&!selected?.source_stale&&identity?.costingStatus==='PUBLISHED'?selected?.status==='SUBMITTED'?['VALIDATE_PTF']:selected?.status==='VALIDATED'?['APPROVE_PTF']:[]:[])];
- const labels:Record<string,string>={CREATE_PTF:'Créer la PTF',CREATE_PTF_VERSION:'Créer une nouvelle version',SUBMIT_PTF:'Soumettre pour validation',VALIDATE_PTF:'Valider',APPROVE_PTF:'Approuver'};
+ const reasonField=<label className="block text-sm">{editor.reason} <span className="text-rose-600">*</span>
+  <input required maxLength={2000} className={`${goldenInputClassName} mt-1`} value={reason} onChange={e=>setReason(e.target.value)}/>
+  <span className="mt-1 block text-xs">{editor.reasonRequired}</span>
+ </label>;
+ const operations:ProposalAction[]=[];
+ if(data?.canWrite&&selected?.status==='DRAFT'&&!missing.length)operations.push('SUBMIT_PTF');
+ if(data?.canApprove&&!selected?.source_stale&&identity?.costingStatus==='PUBLISHED'){
+  if(selected?.status==='SUBMITTED')operations.push('VALIDATE_PTF');
+  if(selected?.status==='VALIDATED')operations.push('APPROVE_PTF');
+ }
  function edit(){if(!selected||selected.status!=='DRAFT'||!data?.canWrite)return;setLockedVersion(structuredClone(selected));setInitial({...selected.content});setContent({...selected.content});setReason('');setEditing(true);}
- function start(operation:string){setLockedVersion(selected?structuredClone(selected):null);setPending(operation);setReason('');}
+ function start(operation:ProposalAction){setLockedVersion(selected?structuredClone(selected):null);setPending(operation);setReason('');}
  async function execute(operation:string,payload:Record<string,unknown>){
-  const result=await command(operation,operation==='CREATE_PTF'?quoteId:selected?.id??null,payload,reason) as {id:string};
+  let result:{id:string};
+  try{
+   result=await command(operation,operation==='CREATE_PTF'?quoteId:selected?.id??null,payload,reason) as {id:string};
+  }catch(error){throw Error(ptfEditorError(error,language));}
   const createsVersion=operation==='CREATE_PTF'||operation==='CREATE_PTF_VERSION';
   if(createsVersion)await queryClient.invalidateQueries({queryKey:ptfQueryKey,refetchType:'none'});
   onHistoryChange({offset:createsVersion?0:offset,versionId:result.id,compareId:createsVersion?null:compareId});
@@ -68,21 +85,30 @@ export function P6PtfSheet({orgId,quoteId,command,onClose,source,history,onHisto
   if(!createsVersion||offset===0)await query.refetch();
  }
  function readonlyValue(key:string):string{
-  if(!identity)return 'Non renseigné';
-  const values:Record<string,string>={reference:identity.reference,client:identity.client??'Non renseigné',opportunity:identity.opportunity??'Non renseignée',version:selected?`V${selected.version}`:'Non créée',date:selected?formatP6DateTime(selected.created_at):'Non créée',author:selected?.created_by??'Non renseigné',verifier:selected?.validated_by??'Non renseigné',approver:selected?.approved_by??'Non renseigné',version_history:data?.versions.map(v=>`V${v.version} · ${states[v.status]} · ${v.reason}`).join('\n')??'',amount:formatP6Currency(Number(identity.amount),{currency:identity.currency}),currency:identity.currency,validity:formatP6Date(identity.validity,{fallback:'Non renseignée'})};
-  return values[key]??shown[key]??'Non renseigné';
+  if(!identity)return shown[key]||editor.notEntered;
+  const values:Record<string,string>={reference:identity.reference,client:identity.client??editor.notEntered,opportunity:identity.opportunity??editor.notEntered,
+   version:selected?`V${selected.version}`:editor.notCreated,date:selected?formatP6DateTime(selected.created_at,{locale}):editor.notCreated,
+   author:selected?.created_by??editor.notEntered,verifier:selected?.validated_by??editor.notEntered,approver:selected?.approved_by??editor.notEntered,
+   version_history:data?.versions.map(v=>`V${v.version} · ${states[v.status]} · ${v.reason}`).join('\n')??'',
+   amount:formatP6Currency(identity.amount==null?null:Number(identity.amount),{currency:identity.currency,locale,precision:2}),currency:identity.currency,
+   validity:formatP6Date(identity.validity,{locale,fallback:editor.notEntered})};
+  return (values[key]??shown[key])||editor.notEntered;
  }
- const guide=<div className="space-y-3">{ptfChapters.map((chapter,index)=><P6Accordion key={chapter.id} title={`${index+1}. ${chapter.title}`} defaultOpen={index===0}>
+ const guide=<div className="space-y-3">{chapters.map((chapter,index)=><P6Accordion key={chapter.id} title={`${index+1}. ${chapter.title}`} defaultOpen={index===0}>
   <p className="mb-3 text-xs text-slate-600 dark:text-slate-300">{chapter.purpose}</p>
   <div className="space-y-4">{chapter.fields.map(field=>{
    const readonly=index===0||['amount','currency','validity'].includes(field.key);
    return <div key={field.key}><label htmlFor={`ptf-${field.key}`} className="block text-sm">{field.label}{field.required&&<span className="text-rose-600 dark:text-rose-400"> *</span>}</label>
-    {editing&&!readonly?<textarea id={`ptf-${field.key}`} aria-describedby={`ptf-help-${field.key}`} maxLength={5000} rows={3} className={`${goldenInputClassName} mt-1`} value={shown[field.key]??''} onChange={e=>setContent(current=>({...current,[field.key]:e.target.value}))}/>:<p id={`ptf-${field.key}`} className="mt-1 whitespace-pre-wrap break-words text-sm">{readonlyValue(field.key)||'Non renseigné'}</p>}
-    <p id={`ptf-help-${field.key}`} className="mt-1 text-xs text-slate-500 dark:text-slate-400">{field.what} {field.required?'Obligatoire à la soumission.':'Facultatif selon le dossier.'}</p>
-    <P6Accordion title={`Aide · ${field.label}`}><P6PropertyGrid columns={2} items={[{label:'Pourquoi',value:field.why},{label:'Exemple — à adapter, non prérempli',value:field.example},{label:'Source possible',value:field.source},{label:'Objet lié',value:field.linkedObject}]}/></P6Accordion>
+    {editing&&!readonly?<textarea id={`ptf-${field.key}`} aria-describedby={`ptf-help-${field.key}`} maxLength={5000} rows={3} className={`${goldenInputClassName} mt-1`} value={shown[field.key]??''} onChange={e=>setContent(current=>({...current,[field.key]:e.target.value}))}/>:<p id={`ptf-${field.key}`} className="mt-1 whitespace-pre-wrap break-words text-sm">{readonlyValue(field.key)}</p>}
+    <p id={`ptf-help-${field.key}`} className="mt-1 text-xs text-slate-500 dark:text-slate-400">{field.what} {!readonly&&(field.required?editor.required:editor.optional)}</p>
+    <P6Accordion title={editor.help(field.label)}><P6PropertyGrid columns={2} items={[{label:editor.why,value:field.why},{label:editor.example,value:field.example},{label:editor.source,value:field.source},{label:editor.linkedObject,value:field.linkedObject}]}/></P6Accordion>
    </div>;
   })}</div>
-  {chapter.id==='financial'&&Boolean(identity?.saleLines.length)&&<P6DataTable label="Postes de vente du snapshot" rows={identity!.saleLines.map((line,index)=>({...line,id:`sale-${index}`}))} columns={[{key:'lot',label:'Lot',value:r=>r.lot},{key:'designation',label:'Désignation',value:r=>r.designation},{key:'quantity',label:'Quantité',value:r=>`${r.quantity} ${r.unit}`},{key:'price',label:`Prix unitaire (${identity!.currency})`,value:r=>Number(r.unitSalePrice),render:r=>formatP6Currency(Number(r.unitSalePrice),{currency:identity!.currency})}]}/>}
+  {chapter.id==='financial'&&identity&&identity.saleLines.length>0&&<P6DataTable label={editor.salesLines} rows={identity.saleLines.map((line,index)=>({...line,id:`sale-${index}`}))} columns={[
+   {key:'lot',label:editor.lot,value:r=>r.lot},{key:'designation',label:editor.designation,value:r=>r.designation},
+   {key:'quantity',label:editor.quantity,value:r=>r.quantity,render:r=>`${editor.quantityValue(r.quantity)} ${r.unit}`},
+   {key:'price',label:editor.unitPrice(identity.currency),value:r=>Number(r.unitSalePrice),render:r=>formatP6Currency(Number(r.unitSalePrice),{currency:identity.currency,locale,precision:2})},
+  ]}/>}
  </P6Accordion>)}</div>;
  if(source.document){
   const document=sourceSelection&&sourceResult?ptfDocumentsForVersion(sourceResult.page.generatedDocuments??[],sourceSelection.id).find(doc=>doc.id===source.document):null;
@@ -102,14 +128,14 @@ export function P6PtfSheet({orgId,quoteId,command,onClose,source,history,onHisto
   :!regularPageReady?<p role="status">{historyCopy.loading}</p>
   :!data?.ptfV1?<P6EmptyState title={historyCopy.disabled} description={historyCopy.disabledDescription}/>
   :selectedId&&!selected||offset>0&&offset>=data.total?<P6EmptyState title={historyCopy.versionUnavailable} description={historyCopy.versionUnavailableDescription} action={<P6Button onClick={()=>selectPage(0)}>{historyCopy.browse}</P6Button>}/>
-  :pending?<P6BusinessForm dirty={Boolean(reason.trim())} valid={Boolean(reason.trim())} submitLabel={labels[pending]} onCancel={()=>setPending(null)} onSave={()=>execute(pending,pending==='CREATE_PTF'||pending==='CREATE_PTF_VERSION'?{}:{revision:selected!.revision})}>
-   <p className="text-sm">{pending==='CREATE_PTF_VERSION'?'La nouvelle version copie le contenu précédent dans un brouillon et capture les sources courantes ; les validations et approbations ne sont pas copiées.':pending==='CREATE_PTF'?'La PTF est rattachée à ce devis et préremplie uniquement avec les données réelles disponibles.':`${labels[pending]} fige le contenu enregistré. L’acteur, la date, le motif et le snapshot sont conservés.`}</p>
-   <label className="block text-sm">Motif <span className="text-rose-600">*</span><input required maxLength={2000} className={`${goldenInputClassName} mt-1`} value={reason} onChange={e=>setReason(e.target.value)}/></label>
+  :pending?<P6BusinessForm dirty={Boolean(reason.trim())} valid={Boolean(reason.trim())} submitLabel={editor.actions[pending]} onCancel={()=>setPending(null)} onSave={()=>execute(pending,pending==='CREATE_PTF'||pending==='CREATE_PTF_VERSION'?{}:{revision:selected!.revision})}>
+   <p className="text-sm">{pending==='CREATE_PTF_VERSION'?editor.createVersion:pending==='CREATE_PTF'?editor.create:editor.transition}</p>
+   {reasonField}
   </P6BusinessForm>:<>
-   <p className="mb-3 text-xs text-slate-600 dark:text-slate-300">Onze chapitres guidés · exemples non contractuels · signatures issues uniquement des décisions réelles. La génération PDF et le raccordement au Gate 2 restent distincts de cette saisie.</p>
-   <div className="mb-3 flex flex-wrap items-center gap-2">{selected&&<P6SemanticBadge label={states[selected.status]}/>}{selected?.source_stale&&<P6SemanticBadge tone="warning" label="Sources modifiées — nouvelle version nécessaire"/>}
-    {!editing&&data.canWrite&&(!selected?<P6Button variant="primary" onClick={()=>start('CREATE_PTF')}>Créer la PTF</P6Button>:<><P6Button onClick={()=>start('CREATE_PTF_VERSION')}>Créer une nouvelle version</P6Button>{selected.status==='DRAFT'&&<P6Button onClick={edit}>Modifier</P6Button>}</>)}
-    {!editing&&operations.map(operation=><P6Button key={operation} onClick={()=>start(operation)}>{labels[operation]}</P6Button>)}
+   <p className="mb-3 text-xs text-slate-600 dark:text-slate-300">{editor.intro}</p>
+   <div className="mb-3 flex flex-wrap items-center gap-2">{selected&&<P6SemanticBadge label={states[selected.status]}/>}{selected?.source_stale&&<P6SemanticBadge tone="warning" label={editor.stale}/>}
+    {!editing&&data.canWrite&&(!selected?<P6Button variant="primary" onClick={()=>start('CREATE_PTF')}>{editor.actions.CREATE_PTF}</P6Button>:<><P6Button onClick={()=>start('CREATE_PTF_VERSION')}>{editor.actions.CREATE_PTF_VERSION}</P6Button>{selected.status==='DRAFT'&&<P6Button onClick={edit}>{editor.edit}</P6Button>}</>)}
+    {!editing&&operations.map(operation=><P6Button key={operation} onClick={()=>start(operation)}>{editor.actions[operation]}</P6Button>)}
     {!editing&&selected?.status==='APPROVED'&&!selected.source_stale&&selected.id===data.currentPtfId&&data.canGeneratePdf&&<P6GeneratedDocumentButton key={selected.id} orgId={orgId} ptfVersionId={selected.id} kind="PTF_CLIENT_PROPOSAL" onGenerated={()=>query.refetch()}/>}
    </div>
    {!editing&&selected&&<div className="mb-3 space-y-2">
@@ -118,11 +144,12 @@ export function P6PtfSheet({orgId,quoteId,command,onClose,source,history,onHisto
     <label className="block text-sm">{historyCopy.compare}<select className={`${goldenDatasetSelectClassName} ml-2`} value={previous?.id??''} onChange={e=>onHistoryChange({offset,versionId:selected.id,compareId:e.target.value||null})}><option value="">{historyCopy.noComparison}</option>{data.versions.filter(v=>v.id!==selected.id).map(v=><option key={v.id} value={v.id}>V{v.version} · {states[v.status]}</option>)}</select><span className="ml-2 text-xs">{historyCopy.pageOnly}</span></label>
     {compareId&&!previous&&<P6CoverageNotice title={historyCopy.comparisonUnavailable} tone="warning" action={<P6Button onClick={()=>onHistoryChange({offset,versionId:selected.id,compareId:null})}>{historyCopy.clearComparison}</P6Button>}>{historyCopy.comparisonUnavailableDescription}</P6CoverageNotice>}
    </div>}
-   {!editing&&selected&&previous&&<P6DataTable label={historyCopy.differences(previous.version,selected.version)} rows={comparePtfContent(previous.content,selected.content).map(line=>({...line,id:line.key}))} emptyTitle={historyCopy.noDifferences} emptyDescription={historyCopy.snapshotDescription} columns={[{key:'label',label:historyCopy.field,value:r=>r.label},{key:'before',label:historyCopy.before,value:r=>r.before||historyCopy.notEntered},{key:'after',label:historyCopy.after,value:r=>r.after||historyCopy.notEntered}]}/>}
+   {!editing&&selected&&previous&&<P6DataTable label={historyCopy.differences(previous.version,selected.version)} rows={comparisonRows} emptyTitle={historyCopy.noDifferences} emptyDescription={historyCopy.snapshotDescription} columns={[{key:'label',label:historyCopy.field,value:r=>r.label},{key:'before',label:historyCopy.before,value:r=>r.before||historyCopy.notEntered},{key:'after',label:historyCopy.after,value:r=>r.after||historyCopy.notEntered}]}/>}
    {!editing&&selected?.status==='APPROVED'&&documentReady&&query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&ptfDocumentsForVersion(data.generatedDocuments??[],selected.id).map(doc=><div key={doc.id} className="mb-3 flex flex-wrap items-center gap-2 text-xs"><P6GeneratedDocumentButton orgId={orgId} documentId={doc.id} kind="PTF_CLIENT_PROPOSAL" catalogueHref={ptfCatalogueHref(orgId,quoteId,doc.id,selected.id,offset)??undefined}/> <span>{copy.snapshot} V{selected.version} · {formatP6DateTime(doc.generatedAt,{locale})}</span></div>)}
    {!editing&&selected?.status==='APPROVED'&&data.clientEventsV1&&<P6PtfClientEvents key={selected.id} versionId={selected.id} version={selected.version} events={data.clientEvents??[]} canWrite={data.canWrite} canApprove={data.canApprove} onRecord={async(payload,eventReason)=>{await command('RECORD_PTF_CLIENT_EVENT',selected.id,payload,eventReason);await query.refetch();}}/>}
-   {!selected?<P6EmptyState title="Aucune PTF" description="La proposition guidée est créée depuis le devis autorisé, sans coût interne copié ni donnée inventée."/>:editing?<P6BusinessForm dirty={dirty} valid={Boolean(reason.trim())} onCancel={()=>setEditing(false)} onSave={()=>execute('SAVE_PTF',{content,revision:selected.revision})}>
-    {guide}<label className="block text-sm">Motif <span className="text-rose-600">*</span><input required maxLength={2000} className={`${goldenInputClassName} mt-1`} value={reason} onChange={e=>setReason(e.target.value)}/></label><p className="text-xs">Un brouillon incomplet peut être conservé. {missing.length} champs obligatoires restent à renseigner avant soumission.</p>
+   {!selected?<P6EmptyState title={editor.empty} description={editor.emptyDetail}/>:editing?<P6BusinessForm dirty={dirty} valid={Boolean(reason.trim())} submitLabel={editor.save} onCancel={()=>setEditing(false)} onSave={()=>execute('SAVE_PTF',{content,revision:selected.revision})}>
+    {guide}{reasonField}
+    <p className="text-xs" role="status">{missing.length?editor.missing(formatP6Number(missing.length,{locale}),missing.length===1):editor.ready}</p>
    </P6BusinessForm>:guide}
   </>}
  </P6Drawer>;
