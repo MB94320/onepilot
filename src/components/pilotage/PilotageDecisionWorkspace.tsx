@@ -42,7 +42,7 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   const objectiveCoverageComplete=objectives.state==='complete'&&objectives.measurementState==='complete'
     &&objectives.rows.every(row=>!row.measurementAmbiguous);
   const objectiveAttention=objectives.state==='complete'?objectives.rows.filter(row=>row.attention!==null):[];
-  const hasDecisions = summary.blocked.length > 0 || decisions.margin.length > 0 || decisions.overdue.length > 0 || decisions.undated.length > 0 || objectiveAttention.length > 0;
+  const hasDecisions = summary.blocked.length > 0 || decisions.margin.length > 0 || decisions.overdue.length > 0 || decisions.undated.length > 0 || decisions.reconcile.length > 0 || objectiveAttention.length > 0;
   const projectScope = (id: string) => ({projectId: id, year: scope.year});
   const projectName = (row: Pick<FinanceRow, 'code' | 'name'>) => [row.code, row.name].filter(Boolean).join(' · ');
   const projectLink = (row: Pick<FinanceRow, 'id' | 'code' | 'name'>) => {
@@ -61,6 +61,10 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
     {key:'undated', title:copy.undated, impact:copy.undatedImpact, recommendation:copy.undatedAction, rows:decisions.undated,
       measure:(row:FinanceRow) => money(row.undated,row.currency), href:(id:string,row:FinanceRow) => executiveReceivableSourceHref(orgId,id,row.undatedSource)
         ?? executiveCollectionsHref(orgId, projectScope(id), 'undated'), link:copy.collections},
+    {key:'reconcile', title:copy.reconcile, impact:copy.reconcileImpact, recommendation:copy.reconcileAction, rows:decisions.reconcile,
+      measure:(row:FinanceRow) => copy.reconcileMeasure(row.reconciliationIssueCount ?? 0,row.reconciliationState==='partial'),
+      href:(id:string,row:FinanceRow) => executiveReceivableSourceHref(orgId,id,row.reconciliationSource)
+        ?? executiveCollectionsHref(orgId, projectScope(id), 'reconcile'), link:copy.reconcileSource},
   ];
   const financeMeasurement = (value: number | null, state: FinanceRow['marginState'], currency:string|null) =>
     value !== null ? money(value,currency) : state === 'empty' ? copy.noPeriod : state === 'partial' ? copy.partial : copy.noFinance;

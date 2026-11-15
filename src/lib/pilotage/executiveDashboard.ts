@@ -2,6 +2,7 @@ import {financeReceivable, financeReceivableAlertMatches, summarizeFinancePeriod
 import {financeBillingCollectionsRecordHref} from '../finance/billingCollectionsNavigation.ts';
 import {dateDay} from '../business/calendar.ts';
 import {financeCollectionCurrencyCode, financeCollectionCurrencyCoverage} from '../finance/collectionCurrencyCoverage.ts';
+import {financeReceivableReconciliation} from '../finance/receivableReconciliation.ts';
 import {readPilotageProjectScope} from './projectScope.ts';
 
 export type ExecutiveProject = {
@@ -39,7 +40,7 @@ export function executiveScopeHref(orgId: string, scope: Pick<ExecutiveScope, 'p
   return '/' + encodeURIComponent(orgId) + '/' + destination + (query ? '?' + query : '');
 }
 
-export function executiveCollectionsHref(orgId: string, scope: Pick<ExecutiveScope, 'projectId' | 'year'>, alert: 'overdue' | 'undated') {
+export function executiveCollectionsHref(orgId: string, scope: Pick<ExecutiveScope, 'projectId' | 'year'>, alert: 'overdue' | 'undated' | 'reconcile') {
   const financeHref = executiveScopeHref(orgId, scope, 'finance');
   return financeHref.replace(/\/finance(?=\?|$)/, '/finance/recouvrement')
     + (financeHref.includes('?') ? '&' : '?') + 'finance_alert=' + alert;
@@ -127,6 +128,16 @@ export function executiveDashboard(
     const comparableCurrency = projectCurrency !== null;
     const totals = summarizeFinancePeriods(comparableCurrency ? rows : [], today);
     const receivables = comparableCurrency ? rows.map(period => ({period, receivable: financeReceivable(period)})) : [];
+    const reconciliations = comparableCurrency ? rows.map(period => ({
+      period,
+      reconciliation: financeReceivableReconciliation({
+        outstandingAmount: period.outstanding_amount,
+        invoiced: period.invoiced_amount,
+        collected: period.collected_amount,
+      }),
+    })) : [];
+    const reconciliationIssues = reconciliations.filter(row => row.reconciliation.state === 'invalid_amount'
+      || row.reconciliation.state === 'overcollected' || row.reconciliation.state === 'outstanding_mismatch');
     const overdueRows = receivables.filter(row => financeReceivableAlertMatches(row.receivable, 'overdue', today));
     const undatedRows = receivables.filter(row => financeReceivableAlertMatches(row.receivable, 'undated', today));
     const marginState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
@@ -135,6 +146,9 @@ export function executiveDashboard(
       : !comparableCurrency || totals.totals.invoiced === null || totals.totals.collected === null ? 'partial' : 'complete';
     const receivableState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
       : !comparableCurrency || receivables.some(row => row.receivable.outstanding === null) ? 'partial' : 'complete';
+    const reconciliationState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
+      : !comparableCurrency || reconciliations.some(row => row.reconciliation.state === 'partial'
+        || row.reconciliation.state === 'invalid_amount') ? 'partial' : 'complete';
     return {
       ...project, currency: projectCurrency, periodCount: rows.length,
       production: totals.totals.production, cost: totals.totals.costs, margin: totals.margin, marginState,
@@ -147,6 +161,9 @@ export function executiveDashboard(
       overdueSource: receivableState === 'complete' ? singleReceivableSource(overdueRows) : null,
       undatedSource: receivableState === 'complete' ? singleReceivableSource(undatedRows) : null,
       earliestDueDate: receivableState === 'complete' ? overdueRows.flatMap(row => row.receivable.dueDate ? [row.receivable.dueDate] : []).sort()[0] ?? null : null,
+      reconciliationState,
+      reconciliationIssueCount: periods.state === 'complete' && comparableCurrency ? reconciliationIssues.length : null,
+      reconciliationSource: periods.state === 'complete' && comparableCurrency ? singleReceivableSource(reconciliationIssues) : null,
     };
   });
   const billingState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state
@@ -179,6 +196,8 @@ export function executiveFinancialDecisions(rows: ReturnType<typeof executiveDas
       .sort((left, right) => (left.earliestDueDate ?? '').localeCompare(right.earliestDueDate ?? '')),
     undated: rows.filter(row => row.receivableState === 'complete' && row.undatedCount !== null && row.undatedCount > 0)
       .sort((left, right) => right.undatedCount! - left.undatedCount!),
+    reconcile: rows.filter(row => row.reconciliationIssueCount !== null && row.reconciliationIssueCount > 0)
+      .sort((left, right) => right.reconciliationIssueCount! - left.reconciliationIssueCount!),
     partial: rows.filter(row => row.marginState === 'partial' || row.receivableState === 'partial'),
   };
 }

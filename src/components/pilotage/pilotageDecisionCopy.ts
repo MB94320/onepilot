@@ -23,6 +23,13 @@ const fr = {
   overdueAction: 'Vérifiez le responsable et la prochaine relance dans Recouvrement.',
   undated: 'Créances sans échéance', undatedImpact: 'Le retard ne peut pas être établi sans échéance exploitable.',
   undatedAction: 'Vérifiez l’échéance et la référence de facture dans Recouvrement.',
+  reconcile: 'Écarts de rapprochement',
+  reconcileImpact: 'Le solde stocké ne concorde pas avec le montant facturé moins le montant encaissé, ou une mesure source est invalide.',
+  reconcileAction: 'Rapprochez la période Finance avant de décider sur la créance.',
+  reconcileSource: 'Ouvrir le rapprochement',
+  reconcileMeasure: (count:number,partial:boolean) => partial
+    ? `${count} écart(s) confirmé(s) · couverture partielle`
+    : `${count} période(s) à rapprocher`,
   blockedImpact: 'Le blocage ou la suspension appelle une revue de projet.',
   objectiveAttention: 'Objectifs à décider', objectiveImpact: 'La trajectoire, l’échéance ou la mesure requiert une décision explicite.',
   objectiveAction: 'Ouvrez l’objectif exact, qualifiez la mesure et consignez le responsable de la décision.', objectiveSource: 'Objectifs du périmètre et de l’exercice sélectionnés',
@@ -56,6 +63,13 @@ const en: typeof fr = {
   overdueAction: 'Check the owner and next reminder in Collections.',
   undated: 'Receivables without a due date', undatedImpact: 'An overdue balance cannot be confirmed without a valid due date.',
   undatedAction: 'Check the due date and invoice reference in Collections.',
+  reconcile: 'Reconciliation variances',
+  reconcileImpact: 'The stored balance does not match invoiced minus collected, or a source measure is invalid.',
+  reconcileAction: 'Reconcile the Finance period before making a receivables decision.',
+  reconcileSource: 'Open reconciliation',
+  reconcileMeasure: (count:number,partial:boolean) => partial
+    ? `${count} confirmed variance(s) · partial coverage`
+    : `${count} period(s) to reconcile`,
   blockedImpact: 'A blocker or hold calls for a project review.',
   objectiveAttention: 'Objectives requiring a decision', objectiveImpact: 'The trajectory, due date or measurement requires an explicit decision.',
   objectiveAction: 'Open the exact objective, qualify its measurement and record the person accountable for the decision.', objectiveSource: 'Objectives in the selected scope and financial year',

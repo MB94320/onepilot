@@ -6,15 +6,16 @@ import {pilotageDecisionCoverage,pilotageDecisionState} from '../../src/lib/pilo
 
 test('decision coverage counts every visible project once without turning gaps into measured totals',()=>{
  const coverage=pilotageDecisionCoverage([
-  {marginState:'complete',billingState:'complete',receivableState:'complete'},
-  {marginState:'empty',billingState:'empty',receivableState:'empty'},
-  {marginState:'partial',billingState:'complete',receivableState:'complete'},
-  {marginState:'complete',billingState:'partial',receivableState:'complete'},
-  {marginState:'complete',billingState:'complete',receivableState:'partial'},
-  {marginState:'unavailable',billingState:'unavailable',receivableState:'unavailable'},
-  {marginState:'denied',billingState:'denied',receivableState:'denied'},
+  {marginState:'complete',billingState:'complete',receivableState:'complete',reconciliationState:'complete'},
+  {marginState:'empty',billingState:'empty',receivableState:'empty',reconciliationState:'empty'},
+  {marginState:'partial',billingState:'complete',receivableState:'complete',reconciliationState:'complete'},
+  {marginState:'complete',billingState:'partial',receivableState:'complete',reconciliationState:'complete'},
+  {marginState:'complete',billingState:'complete',receivableState:'partial',reconciliationState:'complete'},
+  {marginState:'complete',billingState:'complete',receivableState:'complete',reconciliationState:'partial'},
+  {marginState:'unavailable',billingState:'unavailable',receivableState:'unavailable',reconciliationState:'unavailable'},
+  {marginState:'denied',billingState:'denied',receivableState:'denied',reconciliationState:'denied'},
  ]);
- assert.deepEqual(coverage,{total:7,measured:1,empty:1,partial:3,unavailable:2});
+ assert.deepEqual(coverage,{total:8,measured:1,empty:1,partial:4,unavailable:2});
  assert.equal(coverage.measured+coverage.empty+coverage.partial+coverage.unavailable,coverage.total);
 });
 
@@ -23,9 +24,9 @@ test('decision state never treats no project or a project without periods as a v
  assert.equal(pilotageDecisionState(0,'complete',false,none),'empty');
  assert.equal(pilotageDecisionState(null,'complete',false,none),'unavailable');
  assert.equal(pilotageDecisionState(1,'unavailable',false,none),'unavailable');
- const withoutPeriod=pilotageDecisionCoverage([{marginState:'empty',billingState:'empty',receivableState:'empty'}]);
+ const withoutPeriod=pilotageDecisionCoverage([{marginState:'empty',billingState:'empty',receivableState:'empty',reconciliationState:'empty'}]);
  assert.equal(pilotageDecisionState(1,'complete',false,withoutPeriod),'partial');
- const measured=pilotageDecisionCoverage([{marginState:'complete',billingState:'complete',receivableState:'complete'}]);
+ const measured=pilotageDecisionCoverage([{marginState:'complete',billingState:'complete',receivableState:'complete',reconciliationState:'complete'}]);
  assert.equal(pilotageDecisionState(1,'complete',false,measured),'complete');
  assert.equal(pilotageDecisionState(1,'complete',true,measured),'partial');
  assert.equal(pilotageDecisionState(2,'complete',false,measured),'partial');
