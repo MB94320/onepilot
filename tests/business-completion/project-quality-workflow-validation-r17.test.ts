@@ -4,6 +4,7 @@ import test from 'node:test';
 import ts from 'typescript';
 import * as records from '../../src/lib/business/qualityRecords.ts';
 import {sameOriginBusinessRequest} from '../../src/lib/business/requestSecurity.ts';
+import {findQualityActionSaveObservation,qualityActionSaveCopy,type QualityActionSaveAttempt} from '../../src/lib/projects/qualityReadState.ts';
 import {emptyEightD,eightDSteps,parseQualityPatch,qualityClosureFailures,type WhyNode,type WhyTree} from '../../src/lib/business/qualityRecords.ts';
 import {qualityActionWorkflowFailures,qualityEightDDraftFailures,qualityNcClosing,removeDraftEightDTeamMember,removeDraftWhyBranch} from '../../src/lib/projects/qualityWorkflowValidation.ts';
 
@@ -43,6 +44,89 @@ function completeNc(){
 const approvedCapa={id:capaId,organization_id:tenant,project_id:project,source_entity_type:'nonconformity',source_entity_id:ncId,
  action_category:'',action_type:'corrective',status:'closed',closure_validated:true,effectiveness_status:'effective',effectiveness_review_date:'2026-11-13',actual_result:'Réduction confirmée',proof_reference:'QA-42'};
 const conflictingCapa={...approvedCapa,origin_type:'nonconformity',origin_id:other};
+
+test('recovery identifies only the exact authorized action and observes a newer matching version',()=>{
+ const previousRevision='2026-11-13T12:00:00.123456+00:00',updated_at='2026-11-13T12:00:00.123457Z';
+ const patch={status:'closed',proof_reference:approvedCapa.proof_reference,effectiveness_status:'effective',actual_result:approvedCapa.actual_result};
+ const attempt={id:capaId,organizationId:tenant,projectId:project,previousRevision,patch};
+ const row={...approvedCapa,updated_at,archived_at:null,closure_validated_by:other,closure_validated_at:updated_at,closed_at:'2026-11-13'};
+ assert.equal(findQualityActionSaveObservation(attempt,[row]),row);
+ assert.equal(findQualityActionSaveObservation({...attempt,previousRevision:null},[row]),row);
+ assert.equal(findQualityActionSaveObservation(attempt,[row,{...row,organization_id:other}]),null);
+ for(const mismatch of [
+  {...row,updated_at:previousRevision},{...row,updated_at:'2026-11-13T12:00:00.123455Z'},{...row,updated_at:'bad-date'},
+  {...row,project_id:other},{...row,organization_id:other},{...row,archived_at:'2026-11-13'},{...row,proof_reference:'UNRELATED'},
+  {...row,status:'done'},{...row,closure_validated:false},{...row,closure_validated_by:null},{...row,closed_at:null},
+  {...row,source_entity_type:'risk',actual_result:'Contrôle distinct'},
+ ]){
+  assert.equal(findQualityActionSaveObservation(attempt,[mismatch]),null);
+ }
+ assert.equal(findQualityActionSaveObservation({...attempt,patch:{}},[row]),null);
+ assert.equal(findQualityActionSaveObservation({...attempt,patch:{proof_reference:undefined}},[row]),null);
+ assert.equal(findQualityActionSaveObservation({...attempt,patch:{missing:null}},[row]),null);
+});
+
+test('the mounted recovery can reread a missing receipt without posting and only leaves on explicit return',async()=>{
+ const form=readFileSync('src/components/quality/CanonicalQualityRecordForm.tsx','utf8');
+ assert.match(form,/table==='project_actions'&&actionRecoveryOrganization\s*\?\{attempt:/);
+ assert.match(form,/response.status>=500\)\{setPendingSave\(recovery\);return;\}/);
+ assert.match(form,/setPendingSave\(revision\?\?recovery\)/);
+ assert.match(form,/copy\.open/);
+ assert.match(form,/onClick=\{\(\)=>void verifyActionSave\(attempt\)\}/);
+ assert.match(qualityActionSaveCopy.EN.observed,/No command receipt is available/);
+ assert.match(qualityActionSaveCopy.FR.observed,/Aucun reçu de la commande/);
+
+ const extracted=form.slice(form.indexOf(' async function verifyActionSave('),form.indexOf(' async function save()'));
+ const {outputText}=ts.transpileModule(extracted,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}});
+ const attempt:QualityActionSaveAttempt={id:capaId,organizationId:tenant,projectId:project,previousRevision:null,patch:{status:'done',proof_reference:'ACTION-502'}};
+ const row={id:capaId,organization_id:tenant,project_id:project,archived_at:null,status:'done',proof_reference:'ACTION-502',updated_at:'2026-11-13T12:00:00.123457Z'};
+ type Pending={attempt:QualityActionSaveAttempt;observation:string};
+ let pending:Pending={attempt,observation:'pending'};
+ let reads=0;
+ let readState:{isSuccess:boolean;isPlaceholderData:boolean;data?:{actions:Record<string,unknown>[]}}={isSuccess:false,isPlaceholderData:false};
+ const saved:string[]=[];
+ let closed=0;
+ const verifyingSave={current:false};
+ const dependencies={
+  verifyingSave,
+  query:{refetch:async()=>{reads++;return readState;}},
+  findQualityActionSaveObservation,
+  queryClient:{invalidateQueries:async()=>{}},
+  projectId:project,
+  onSaved:(id:string)=>{saved.push(id);},
+  onClose:()=>{closed++;},
+  setPendingSave:(update:(value:Pending)=>Pending)=>{pending=update(pending);},
+ };
+ const mount=(actionRecoveryOrganization:string)=>{
+  const bindings={...dependencies,actionRecoveryOrganization,pendingSave:pending};
+  return new Function(...Object.keys(bindings),outputText+'\nreturn {verifyActionSave,finishActionSave};')(...Object.values(bindings)) as {
+   verifyActionSave:(input:QualityActionSaveAttempt)=>Promise<void>;finishActionSave:(input:QualityActionSaveAttempt)=>Promise<void>;
+  };
+ };
+ const foreign=mount(other),own=mount(tenant);
+ await foreign.verifyActionSave(attempt);
+ await foreign.finishActionSave(attempt);
+ assert.equal(reads,0);
+ assert.deepEqual(saved,[]);
+ await own.verifyActionSave(attempt);
+ assert.equal(pending.observation,'unmatched');
+ await mount(tenant).finishActionSave(attempt);
+ assert.equal(closed,0);
+ readState={isSuccess:true,isPlaceholderData:true,data:{actions:[row]}};
+ await own.verifyActionSave(attempt);
+ assert.equal(pending.observation,'unmatched');
+ readState={isSuccess:true,isPlaceholderData:false,data:{actions:[row]}};
+ await Promise.all([own.verifyActionSave(attempt),own.verifyActionSave(attempt)]);
+ assert.equal(reads,3);
+ assert.equal(pending.observation,'observed');
+ assert.deepEqual(saved,[]);
+ assert.equal(closed,0);
+ const observed=mount(tenant);
+ await Promise.all([observed.finishActionSave(attempt),observed.finishActionSave(attempt)]);
+ assert.deepEqual(saved,[capaId]);
+ assert.equal(closed,1);
+});
+
 
 test('a complete 8D needs proven corrective actions linked to this exact nonconformity',()=>{
  const nc=completeNc();

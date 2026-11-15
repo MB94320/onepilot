@@ -1,3 +1,5 @@
+import {isNewerPlanningVersion as isNewerProjectVersion} from './projectMutations.ts';
+
 export type QualityReadLanguage='FR'|'EN';
 
 type QualitySavedRevision=Readonly<{
@@ -21,6 +23,36 @@ export function findQualitySavedRevision(revision:QualitySavedRevision,rows:read
   &&row.project_id===revision.projectId&&row.updated_at===revision.updatedAt);
  return matches.length===1?matches[0]:null;
 }
+
+export type QualityActionSaveAttempt=Readonly<{
+ id:string;organizationId:string;projectId:string;previousRevision:unknown;patch:Readonly<Record<string,unknown>>;
+}>;
+
+/** A protected read can verify the resulting action, without identifying which request committed it. */
+export function findQualityActionSaveObservation(attempt:QualityActionSaveAttempt,rows:readonly Record<string,unknown>[]){
+ if(![attempt.id,attempt.organizationId,attempt.projectId].every(id=>qualityUuid.test(id))||!Object.keys(attempt.patch).length)return null;
+ const matches=rows.filter(row=>row.id===attempt.id);
+ if(matches.length!==1)return null;
+ const [row]=matches;
+ if(row.organization_id!==attempt.organizationId||row.project_id!==attempt.projectId||row.archived_at!==null||
+    typeof row.updated_at!=='string'||!Number.isFinite(Date.parse(row.updated_at))||
+    (attempt.previousRevision!==null&&!isNewerProjectVersion(row.updated_at,attempt.previousRevision)))return null;
+ if(attempt.patch.status==='closed'&&(row.closure_validated!==true||typeof row.closure_validated_by!=='string'||
+    !qualityUuid.test(row.closure_validated_by)||typeof row.closure_validated_at!=='string'||
+    !Number.isFinite(Date.parse(row.closure_validated_at))||typeof row.closed_at!=='string'||!row.closed_at))return null;
+ return Object.entries(attempt.patch).every(([field,value])=>Object.hasOwn(row,field)&&row[field]===value)?row:null;
+}
+
+export const qualityActionSaveCopy={
+ FR:{pending:'Le reçu de la commande est indisponible. Relisez l’action et sa preuve sans renvoyer la commande.',
+  unmatched:'La relecture n’a pas permis de confirmer l’état demandé. La commande ne sera pas renvoyée depuis ce formulaire.',
+  observed:'La fiche relue contient l’état et les preuves demandés. Cette correspondance est observée dans le registre. Aucun reçu de la commande n’est disponible.',
+  open:'Revenir avec la fiche vérifiée'},
+ EN:{pending:'The command receipt is unavailable. Read the action and its evidence again without resending the command.',
+  unmatched:'The read did not confirm the requested state. This form will not resend the command.',
+  observed:'The record contains the requested state and evidence. This is an observed match in the register. No command receipt is available.',
+  open:'Return with the verified action'},
+} as const;
 
 export const qualitySaveConfirmationCopy={
  FR:{pending:'Confirmation de l’enregistrement',retry:'Vérifier la fiche enregistrée',

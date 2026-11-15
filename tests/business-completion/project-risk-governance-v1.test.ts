@@ -8,7 +8,7 @@ import {sameOriginBusinessRequest} from '../../src/lib/business/requestSecurity.
 const tenant='95000000-0000-4000-8000-000000000001';
 const project='95000000-0000-4000-8000-000000000002';
 const id='95000000-0000-4000-8000-000000000003';
-const updatedAt='2026-11-14T10:00:00.123456Z';
+const updatedAt='2026-11-14T10:00:00.123456Z',insertedAt='2026-11-14T10:01:00.000000Z';
 const risk={title:'Test local',status:'accepted',response_strategy:'accept',probability:2,impact:3,mitigation_plan:'Decision rationale'};
 const source=readFileSync('src/app/api/organizations/[orgId]/projects/[id]/quality/route.ts','utf8');
 const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -38,13 +38,13 @@ test('the canonical Quality handler guards creation and re-scoring of accepted P
    const scope:Record<string,unknown>={};
    let patch:Record<string,unknown>|undefined;
    const query={
-    select(){return query;},
+    select(columns:string){assert.equal(columns,writes.length||patch?'id,updated_at':'*');return query;},
     eq(key:string,value:unknown){scope[key]=value;return query;},
     update(body:Record<string,unknown>){patch=body;return query;},
     insert(body:Record<string,unknown>){writes.push({kind:'insert',scope:{},body});return query;},
-    async single(){return {data:{id},error:null};},
+    async single(){return {data:{id,updated_at:insertedAt},error:null};},
     async maybeSingle(){
-     if(patch){writes.push({kind:'update',scope:{...scope},body:patch});return {data:{id},error:null};}
+     if(patch){writes.push({kind:'update',scope:{...scope},body:patch});return {data:{id,updated_at:patch.updated_at},error:null};}
      assert.deepEqual(scope,{id,organization_id:tenant,project_id:project});
      return {data:scenario.operation==='update'?stored:null,error:null};
     },
@@ -89,7 +89,7 @@ test('the canonical Quality handler guards creation and re-scoring of accepted P
   assert.equal(response.headers.get('cache-control'),'private, no-store');
   assert.deepEqual(permissions,scenario.hasApproval?['READ','WRITE','APPROVE']:['READ','WRITE']);
   if(scenario.error)assert.deepEqual(receipt,{error:scenario.error});
-  else assert.deepEqual(receipt,{ok:true,id});
+  else assert.deepEqual(receipt,{ok:true,id,organizationId:tenant,projectId:project,updatedAt:scenario.operation==='create'?insertedAt:writes[0]?.body.updated_at});
   assert.equal(writes.length,scenario.expectedStatus===200?1:0);
   assert.equal(numbering,scenario.operation==='create'&&scenario.expectedStatus===200?1:0);
   if(writes[0]?.kind==='update')assert.deepEqual(writes[0].scope,{id,organization_id:tenant,project_id:project,updated_at:updatedAt});
