@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {getFinanceExpenseCopy} from '../../src/components/finance/financeExpenseCopy.ts';
-import {confirmFinanceExpenseWrite, financeExpenseDeclaredAmounts, financeExpenseEditorTotal, financeExpenseLineValues, financeExpenseReconciliation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from '../../src/lib/business/financeExpenses.ts';
+import {confirmFinanceExpenseWrite, financeExpenseDeclaredAmounts, financeExpenseEditorTotal, financeExpenseLineValues, financeExpenseObservationMatches, financeExpenseReconciliation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from '../../src/lib/business/financeExpenses.ts';
 test('les montants et volumes des frais proviennent des notes du périmètre',()=>{
  const result=summarizeFinanceExpenses([
   {month:'2026-10',status:'paid',total:120,reimbursable:115},
@@ -111,4 +111,39 @@ test('the live expense editor binds localized fields and preserves unsupported c
  assert.match(editor,/readOnly=\{line.currency!=='EUR'\}/);
  assert.match(editor,/expenseDraftTotal===null[\s\S]*expenseFormCopy.totalUnavailable/);
  assert.match(source,/financeExpenseLineValues\(line, lineContext\), currency: 'EUR'/);
+});
+
+test('an uncertain save is recognized only by the exact active report and dated lines',()=>{
+ const before='2026-11-10T10:00:00Z';
+ const after='2026-11-10T10:01:00Z';
+ const expected={reportId:'report',organizationId:'tenant',previousReportRevision:before,header:{status:'submitted',employee_id:'employee',manager_comment:null},lines:[
+  {id:'eur',previousRevision:before,fields:{currency:'EUR',amount_including_tax:14.5,receipt_status:'verified'}},
+  {id:'foreign',previousRevision:null,fields:{currency:'CHF',justification:'Assignment'}},
+ ]};
+ const report={id:'report',organization_id:'tenant',archived_at:null,updated_at:after,...expected.header};
+ const common={report_id:'report',organization_id:'tenant',archived_at:null,updated_at:after};
+ const euros={id:'eur',...common,currency:'EUR',amount_including_tax:'14.50',receipt_status:'verified'};
+ const foreign={id:'foreign',...common,currency:'CHF',justification:'Assignment',amount_including_tax:27};
+ assert.equal(financeExpenseObservationMatches(expected,[report],[foreign,euros]),true);
+ for(const reports of [[],[report,report],[{...report,status:'draft'}],[{...report,organization_id:'other'}],[{...report,updated_at:before}],[{...report,archived_at:after}]]){
+  assert.equal(financeExpenseObservationMatches(expected,reports,[euros,foreign]),false);
+ }
+ for(const lines of [[],[euros],[euros,euros],[euros,foreign,{...foreign,id:'removed'}],[euros,{...foreign,organization_id:'other'}],
+  [{...euros,updated_at:before},foreign],[{...euros,amount_including_tax:14.51},foreign],
+  [euros,{...foreign,report_id:'other-report'}],[euros,{...foreign,currency:'EUR'}],
+  [euros,{...foreign,archived_at:after}]]){
+  assert.equal(financeExpenseObservationMatches(expected,[report],lines),false);
+ }
+});
+
+test('live recovery refreshes the permitted register without resubmitting the expense',()=>{
+ const page=readFileSync(new URL('../../src/components/finance/FinanceOperationsPage.tsx',import.meta.url),'utf8');
+ const readback=page.slice(page.indexOf('async function verifyExpenseObservation'),page.indexOf('async function saveExpense'));
+ assert.match(readback,/authorizeArtifact\('read'\)/);
+ assert.match(readback,/await query\.refetch\(\)/);
+ assert.match(readback,/financeExpenseObservationMatches\(expected, fresh\.data\.reports, fresh\.data\.items\)/);
+ assert.doesNotMatch(readback,/saveExpense\(|\.(insert|update|upsert|delete)\(/);
+ assert.match(page,/<fieldset disabled=\{expenseSaveNeedsReview\}/);
+ assert.match(getFinanceExpenseCopy('FR').readback.observed,/reçu de l’écriture initiale reste indisponible/);
+ assert.match(getFinanceExpenseCopy('EN').readback.observed,/receipt from the original save is still unavailable/);
 });

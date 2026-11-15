@@ -131,6 +131,52 @@ export function financeExpenseEditorTotal(lines:readonly Pick<ExpenseLineValues,
   return rounded(sum);
 }
 
+type ExpenseObservedFields = Readonly<Partial<Record<string, string | number | boolean | null>>>;
+type ExpenseObservedRow = { id: string; organization_id: string; updated_at: string; archived_at: string | null };
+type ExpenseObservedLine = ExpenseObservedRow & { report_id: string };
+
+export type FinanceExpenseObservation = Readonly<{
+  reportId: string;
+  organizationId: string;
+  previousReportRevision: string | null;
+  header: ExpenseObservedFields;
+  lines: readonly {
+    id: string;
+    previousRevision: string | null;
+    fields: ExpenseObservedFields;
+  }[];
+}>;
+
+function expenseObservationMatches(row: ExpenseObservedRow, fields: ExpenseObservedFields, previous: string | null) {
+  const revision = Date.parse(row.updated_at);
+  if (row.archived_at !== null || !Number.isFinite(revision) || (previous !== null && !(revision > Date.parse(previous)))) return false;
+  const values = row as ExpenseObservedRow & Record<string, unknown>;
+  return Object.entries(fields).every(([key, value]) => value === undefined || (Object.hasOwn(values, key)
+    && (typeof value === 'number' ? amount(values[key]) === value : values[key] === value)));
+}
+
+/** Compare the observed active register with the frozen submission. A match is
+ * evidence of current saved values, not a receipt from the original writes. */
+export function financeExpenseObservationMatches(
+  expected: FinanceExpenseObservation,
+  reports: readonly ExpenseObservedRow[],
+  items: readonly ExpenseObservedLine[],
+) {
+  const matching = reports.filter(row => row.id === expected.reportId);
+  if (matching.length !== 1 || matching[0].organization_id !== expected.organizationId
+    || !expenseObservationMatches(matching[0], expected.header, expected.previousReportRevision)) return false;
+
+  const lines = items.filter(row => row.report_id === expected.reportId);
+  const byId = new Map(lines.map(row => [row.id, row]));
+  if (!expected.lines.length || lines.length !== expected.lines.length || byId.size !== lines.length
+    || new Set(expected.lines.map(row => row.id)).size !== expected.lines.length) return false;
+  return expected.lines.every(line => {
+    const observed = byId.get(line.id);
+    return observed?.organization_id === expected.organizationId
+      && expenseObservationMatches(observed, line.fields, line.previousRevision);
+  });
+}
+
 export function confirmFinanceExpenseWrite(expected: readonly string[], response: { data: readonly { id: string }[] | null; error: { message: string } | null }) {
   if (response.error) throw new Error(response.error.message);
   const ids = new Set(response.data?.map(row => row.id));

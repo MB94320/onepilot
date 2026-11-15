@@ -2,7 +2,7 @@
 
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {P6BusinessAlert} from "@/components/p6/P6BusinessAlert";
-import {confirmFinanceExpenseWrite, financeExpenseDeclaredAmounts, financeExpenseEditorTotal, financeExpenseLineValues, financeExpenseReconciliation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
+import {confirmFinanceExpenseWrite, financeExpenseDeclaredAmounts, financeExpenseEditorTotal, financeExpenseLineValues, financeExpenseObservationMatches, financeExpenseReconciliation, type FinanceExpenseObservation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
 import {resourcePagedCollection, type ResourcePage} from "@/lib/hr/resourcePagedCollection";
 import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, readFinanceProjectScope, financePeriodSourceHref, financeCashReconciliation, readFinanceRecordRequest, readFinancePeriodOrigin, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodNetCash, financeCashOutflowNeedsReconciliation, financePeriodEconomics, financePeriodForecast} from "@/lib/business/financePeriods";
 import {formatP6Currency,formatP6Date,formatP6Month,formatP6Number,formatP6Percent,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
@@ -266,7 +266,11 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const paymentPreparationScope=useRef(0);
   const [expenseForm, setExpenseForm] = useState<ExpenseDraft | null>(null);
   const [lines, setLines] = useState<ExpenseLine[]>([]);
-  const [expenseSaveNeedsReview, setExpenseSaveNeedsReview] = useState(false);
+  const [expenseReadback, setExpenseReadback] = useState<{
+    expected: FinanceExpenseObservation;
+    state: 'pending' | 'unavailable' | 'different' | 'observed';
+  } | null>(null);
+  const expenseSaveNeedsReview = expenseReadback !== null;
   const editingExpense = useRef<{ id: string; organizationId: string; updatedAt: string; items: ReadonlyMap<string, string> } | null>(null);
   const [formBaseline, setFormBaseline] = useState("");
   const editingPeriod = useRef<{id:string;organizationId:string;projectId:string;periodStart:string;updatedAt:string;amounts:Partial<PeriodDraft>;forecastToComplete:string} | null>(null);
@@ -304,7 +308,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     throw new Error(language==="EN"?"Finance permissions could not authorize this action in the current scope.":"Les droits Finance n’ont pas permis d’autoriser cette action dans le périmètre courant.");
    }
   }
-  const canWrite=mode!=="overview"&&writePermission.data===true&&(mode!=="expenses"||!expenseSaveNeedsReview);
+  const canWrite=mode!=="overview"&&writePermission.data===true&&(mode!=="expenses"||(activeFinanceScope&&!expenseSaveNeedsReview));
   const canPrepareCollectionPayment=canWrite&&collectionPaymentAuthority.data===true&&!collectionPaymentAuthority.error;
   const projects: FinanceProject[] = data?.projects ?? emptyProjects;
   const projectMap = useMemo(() => new Map(projects.map(row => [row.id, row])), [projects]);
@@ -525,7 +529,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
 
   async function closeExpense() {
     setExpenseForm(null);
-    if (expenseSaveNeedsReview && (await query.refetch()).isSuccess) setExpenseSaveNeedsReview(false);
+    if (expenseSaveNeedsReview && (await query.refetch()).isSuccess) setExpenseReadback(null);
   }
   async function saveFinance() {
     if (saving || pendingFinanceConfirmation || !financeForm || !data) return;
@@ -657,8 +661,36 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         : ""
     : "";
 
+  async function verifyExpenseObservation() {
+    const expected = expenseReadback?.expected;
+    if (saving || !expected || expected.organizationId !== organizationId) return;
+    setSaving(true);
+    let state: NonNullable<typeof expenseReadback>['state'] = 'unavailable';
+    try {
+      const hasRead = await authorizeArtifact('read').then(() => true, () => false);
+      if (!hasRead) return;
+      const fresh = await query.refetch();
+      if (!fresh.isSuccess || fresh.data.organization.id !== expected.organizationId) return;
+      state = financeExpenseObservationMatches(expected, fresh.data.reports, fresh.data.items) ? 'observed' : 'different';
+    } finally {
+      setExpenseReadback(current => current?.expected === expected ? { expected, state } : current);
+      setSaving(false);
+    }
+  }
+
+  function openObservedExpense() {
+    if (expenseReadback?.state !== 'observed' || expenseReadback.expected.organizationId !== organizationId) return;
+    const record = scopedSourceRows.find(row => row.kind === 'expense' && row.id === expenseReadback.expected.reportId);
+    if (!record) return;
+    setExpenseReadback(null);
+    setExpenseForm(null);
+    setSelected(record);
+    setSaveError("");
+  }
+
   async function saveExpense() {
     if(saving||!expenseForm||!organizationId)return;
+    if(!activeFinanceScope)return setSaveError(expenseFormCopy.denied);
     if(expenseValidation)return setSaveError(expenseValidation);
     setSaving(true); setSaveError("");
     const authorized=await readFinanceWrite(organizationId).catch(()=>null);
@@ -668,11 +700,12 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       return;
     }
     const employee = data?.employees.find(row => row.id === expenseForm.employee_id);
-    const header = { organization_id: organizationId, employee_id: expenseForm.employee_id || null, employee_name: `${employee?.first_name || ""} ${employee?.last_name || ""}`.trim() || String(expenseForm.employee_name || "").trim(), employee_number: employee?.employee_number || expenseForm.employee_number || null, expense_month: `${expenseForm.expense_month}-01`, company_name: expenseForm.company_name || null, agency_name: expenseForm.agency_name || null, project_id: expenseForm.project_id || null, client_name: expenseForm.client_name || null, billable_to_client: Boolean(expenseForm.billable_to_client), status: expenseForm.status, manager_comment: expenseForm.manager_comment || null, finance_comment: expenseForm.finance_comment || null, updated_at: new Date().toISOString() };
+    const header = { organization_id: organizationId, employee_id: expenseForm.employee_id || null, employee_name: `${employee?.first_name || ""} ${employee?.last_name || ""}`.trim() || String(expenseForm.employee_name || "").trim(), employee_number: employee?.employee_number || expenseForm.employee_number || null, expense_month: `${expenseForm.expense_month}-01`, company_name: expenseForm.company_name || null, agency_name: expenseForm.agency_name || null, project_id: expenseForm.project_id || null, client_name: expenseForm.client_name || null, billable_to_client: Boolean(expenseForm.billable_to_client), status: expenseForm.status, manager_comment: expenseForm.manager_comment || null, finance_comment: expenseForm.finance_comment || null };
+    const headerWrite = { ...header, updated_at: new Date().toISOString() };
     const original = editingExpense.current;
     const reportId = original?.id ?? crypto.randomUUID();
     const lineIds = lines.map(line => line.id ?? line.editorKey);
-    let writeStarted = false;
+    let attempted: FinanceExpenseObservation | null = null;
     try {
       if ((expenseForm.id ?? null) !== (original?.id ?? null) || (original && (original.organizationId !== organizationId || !original.updatedAt))) {
         throw new Error("EXPENSE_REPORT_CONTEXT_CHANGED");
@@ -681,24 +714,33 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         throw new Error("EXPENSE_LINE_CONTEXT_CHANGED");
       }
 
-      writeStarted = true;
-      const report = supabase.from("finance_expense_reports");
-      const reportResult = original
-        ? await report.update(header).eq("organization_id", organizationId).eq("id", reportId)
-            .eq("updated_at", original.updatedAt).is("archived_at", null).select("id")
-        : await report.insert({ ...header, id: reportId, report_number: "" }).select("id");
-      confirmFinanceExpenseWrite([reportId], reportResult);
-
-      const lineTable = () => supabase.from("finance_expense_items");
       const lineContext = { projectId: expenseForm.project_id || null, clientName: expenseForm.client_name || null, billable: Boolean(expenseForm.billable_to_client) };
+      const updates = lines.flatMap(line => line.id ? [{
+        id: line.id, previousRevision: original!.items.get(line.id)!,
+        patch: financeExpenseLineValues(line, lineContext), currency: line.currency,
+      }] : []);
       const additions = lines.filter(line => !line.id).map(line => ({
         ...financeExpenseLineValues(line, lineContext), currency: 'EUR', id: line.editorKey, organization_id: organizationId, report_id: reportId,
       }));
-      for (const line of lines) {
-        if (!line.id) continue;
-        const result = await lineTable().update(financeExpenseLineValues(line, lineContext))
+      attempted = {
+        reportId, organizationId, header, previousReportRevision: original?.updatedAt ?? null,
+        lines: [
+          ...updates.map(line => ({ id: line.id, previousRevision: line.previousRevision, fields: { ...line.patch, currency: line.currency } })),
+          ...additions.map(line => ({ id: line.id, previousRevision: null, fields: line })),
+        ],
+      };
+      const report = supabase.from("finance_expense_reports");
+      const reportResult = original
+        ? await report.update(headerWrite).eq("organization_id", organizationId).eq("id", reportId)
+            .eq("updated_at", original.updatedAt).is("archived_at", null).select("id")
+        : await report.insert({ ...headerWrite, id: reportId, report_number: "" }).select("id");
+      confirmFinanceExpenseWrite([reportId], reportResult);
+
+      const lineTable = () => supabase.from("finance_expense_items");
+      for (const line of updates) {
+        const result = await lineTable().update(line.patch)
           .eq("organization_id", organizationId).eq("report_id", reportId).eq("id", line.id)
-          .eq("updated_at", original!.items.get(line.id)!).is("archived_at", null).select("id");
+          .eq("updated_at", line.previousRevision).is("archived_at", null).select("id");
         confirmFinanceExpenseWrite([line.id], result);
       }
       if (additions.length) {
@@ -719,8 +761,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       const duplicateNote = message.includes("employee_id_expense_month");
-      if (writeStarted && !duplicateNote) setExpenseSaveNeedsReview(true);
-      setSaveError(duplicateNote?expenseFormCopy.duplicate:writeStarted?expenseFormCopy.unconfirmed:expenseFormCopy.changed);
+      if (attempted && !duplicateNote) setExpenseReadback({ expected: attempted, state: 'pending' });
+      setSaveError(duplicateNote?expenseFormCopy.duplicate:attempted?"":expenseFormCopy.changed);
     } finally {
       setSaving(false);
     }
@@ -925,7 +967,15 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       title={expenseForm.id?expenseFormCopy.edit:expenseFormCopy.create}
       description={expenseFormCopy.description} dirty={JSON.stringify({draft:expenseForm,lines})!==formBaseline}
       busy={saving} valid={!expenseValidation} disabledReason={expenseValidation}
-      submitLabel={expenseFormCopy.save} onClose={closeExpense} onSubmit={event=>{event.preventDefault();return saveExpense();}}>
+      submitLabel={expenseFormCopy.save} onClose={closeExpense} onSubmit={event=>{event.preventDefault();return saveExpense();}}
+      afterForm={expenseReadback && <div className="p-5"><P6CoverageNotice
+        title={expenseCopy.readback.title} tone={expenseReadback.state === 'observed' ? 'info' : 'warning'}
+        action={expenseReadback.state === 'observed' && scopedSourceRows.some(row=>row.id===expenseReadback.expected.reportId)
+          ? <P6Button disabled={saving} onClick={openObservedExpense}>{expenseCopy.readback.open}</P6Button>
+          : <P6Button disabled={saving} onClick={()=>void verifyExpenseObservation()}>{expenseCopy.readback.verify}</P6Button>}>
+        {expenseCopy.readback[expenseReadback.state]}
+      </P6CoverageNotice></div>}>
+      <fieldset disabled={expenseSaveNeedsReview} className="min-w-0">
       <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-4">
         <label className="block text-sm">{expenseFormCopy.fields.employee_id}
           <select className={hrSelectClassName} value={expenseForm.employee_id}
@@ -1027,6 +1077,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
           :<p className="text-right text-sm font-semibold">{expenseFormCopy.total} · {expenseMoney(expenseDraftTotal)}</p>}
       </div>
       {saveError&&<p role="alert" className="mx-5 mb-4 text-sm text-rose-700 dark:text-rose-300">{saveError}</p>}
+      </fieldset>
     </ResourceFormShell> : null,
     kpis: expenseSummary ? <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <HrMetricCard icon={ReceiptText} label={expenseCopy.metrics.count} value={formatP6Number(expenseSummary.count,{locale:collectionsLocale})} description={expenseCopy.metrics.countDescription} accent="indigo"/>
