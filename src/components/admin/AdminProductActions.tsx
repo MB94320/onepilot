@@ -1,14 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Boxes, KeyRound, LockKeyhole, PauseCircle, RotateCcw, ShieldCheck, UserRoundPen } from "lucide-react";
 import { goldenInputClassName } from "@/components/golden/GoldenPage";
-import { P6ActionMenu, P6Button, P6Modal } from "@/components/p6/P6Primitives";
+import { P6ActionMenu, P6Button, P6CoverageNotice, P6Modal } from "@/components/p6/P6Primitives";
 import { P6ReasonField } from "@/components/p6/P6ReasonField";
 import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
 import { validAuditReason as reasonValid } from "@/lib/p6-ui/reason";
-import { adminInvitationCopy, invitationCommandError, invitationValueLabel } from "@/lib/admin/adminInvitationWorkspaceCopy";
+import { adminInvitationCopy, invitationCancellationNeedsReadback, invitationCommandError, invitationValueLabel } from "@/lib/admin/adminInvitationWorkspaceCopy";
 import {adminInvitationCanOfferCancellation} from '@/lib/admin/adminInvitationGovernance';
 import { domainLabel } from "@/lib/p6-ui/domainLabels";
 import type { AdminContext } from "@/lib/admin/adminContext";
@@ -122,16 +122,60 @@ export function AdminInvitationCreateAction({context,options}:{context:AdminCont
 
 export function AdminInvitationRowActions({context,row,onView}:{context:AdminContext;row:AdminRow;onView:()=>void}){
  const router=useRouter();const [open,setOpen]=useState(false);const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState<string|null>(null);
+ const [needsReadback,setNeedsReadback]=useState(false);
+ const pending=useRef(false),verificationRequired=useRef(false);
  const language=useP6SelectorLanguage()==='EN'?'EN':'FR';
  const copy=adminInvitationCopy[language];
  const canCancel=context.permissions.includes('ADMIN')&&adminInvitationCanOfferCancellation(context.authoritySource,row);
- async function submit(){
-  setLoading(true);setError(null);
-  try{await runCommand(context,{action:"cancel_invitation",targetId:row.id,tenantId:String(row.organization_id),reason,payload:{}});setOpen(false);setReason("");router.refresh();}
-  catch(cause){setError(cause instanceof AdminCommandError&&typeof cause.code==='string'?cause.code:'UNKNOWN');}
-  finally{setLoading(false);}
+ const canRead=context.permissions.includes('READ');
+ function readBack(){
+  if(!canRead||pending.current)return;
+  setOpen(false);
+  onView();
+  router.refresh();
  }
- return <><P6ActionMenu label={copy.menu} onView={onView} extraItems={canCancel?[{label:copy.cancel,icon:PauseCircle,onSelect:()=>{setOpen(true);setReason("");setError(null);},tone:"rose"}]:[]}/><P6Modal title={copy.cancel} open={open} onClose={()=>setOpen(false)} destructive loading={loading} onConfirm={reasonValid(reason)?submit:undefined}><p className="text-sm">{copy.cancellation}</p><P6ReasonField value={reason} onChange={setReason} disabled={loading}/>{error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{invitationCommandError(error,language)}</p>}</P6Modal></>;
+ function beginCancellation(){
+  if(!canCancel||pending.current||verificationRequired.current)return;
+  setOpen(true);
+  setReason("");
+  setError(null);
+ }
+ async function submit(){
+  if(!canCancel||!reasonValid(reason)||pending.current||verificationRequired.current)return;
+  pending.current=true;
+  setLoading(true);setError(null);
+  try{
+   await runCommand(context,{action:"cancel_invitation",targetId:row.id,tenantId:String(row.organization_id),reason,payload:{}});
+  }catch(cause){
+   const code=cause instanceof AdminCommandError&&typeof cause.code==='string'?cause.code:'UNKNOWN';
+   verificationRequired.current=invitationCancellationNeedsReadback(code);
+   setNeedsReadback(verificationRequired.current);
+   setError(code);
+   return;
+  }finally{
+   pending.current=false;
+   setLoading(false);
+  }
+  verificationRequired.current=true;
+  setNeedsReadback(true);
+  setReason("");
+  if(canRead)readBack();
+  else{setOpen(false);router.refresh();}
+ }
+ return <>
+  <P6ActionMenu label={copy.menu} onView={needsReadback&&canRead?readBack:onView}
+   extraItems={canCancel&&!needsReadback?[{label:copy.cancel,icon:PauseCircle,onSelect:beginCancellation,tone:"rose"}]:[]}/>
+  <P6Modal title={copy.cancel} open={open} onClose={()=>{if(!pending.current)setOpen(false);}}
+   destructive={!needsReadback} loading={loading} onConfirm={canCancel&&!needsReadback&&reasonValid(reason)?submit:undefined}>
+   {!needsReadback&&<p className="text-sm">{copy.cancellation}</p>}
+   <P6ReasonField value={reason} onChange={setReason} disabled={loading||needsReadback}/>
+   {error&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{invitationCommandError(error,language)}</p>}
+   {needsReadback&&<P6CoverageNotice title={copy.cancellationReadbackTitle} tone="warning"
+    action={canRead?<P6Button onClick={readBack}>{copy.cancellationReadbackAction}</P6Button>:undefined}>
+    {copy.cancellationReadbackDetail}
+   </P6CoverageNotice>}
+  </P6Modal>
+ </>;
 }
 
 export function AdminIdentityActions({context,row,options,onView}:{context:AdminContext;row:AdminRow;options:AdminProductOptions;onView:()=>void}){

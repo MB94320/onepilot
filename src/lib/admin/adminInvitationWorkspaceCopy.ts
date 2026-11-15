@@ -51,6 +51,9 @@ export const adminInvitationCopy = {
     deliveryNotice: 'L’envoi d’e-mails n’est pas configuré.',
     prepared: 'Invitation préparée et confirmée. Elle est prête à envoyer. Aucun e-mail n’a été envoyé.',
     cancellation: 'Le siège réservé sera recalculé. L’historique restera visible dans l’audit.',
+    cancellationReadbackTitle: 'État de l’annulation à vérifier',
+    cancellationReadbackDetail: 'Relisez cette invitation pour connaître son état enregistré. Le motif reste disponible tant que ce dialogue est ouvert.',
+    cancellationReadbackAction: 'Relire cette invitation',
     consultationScope: 'La copie porte sur le lot chargé après filtrage. L’export du registre est indisponible.',
     help: {
       why: 'Préparer et suivre les invitations dans le périmètre administratif autorisé.',
@@ -92,6 +95,9 @@ export const adminInvitationCopy = {
     deliveryNotice: 'Email delivery is not configured.',
     prepared: 'Invitation prepared and verified. It is ready to send. No email was sent.',
     cancellation: 'The reserved seat will be recalculated. The audit trail will retain the history.',
+    cancellationReadbackTitle: 'Cancellation status to verify',
+    cancellationReadbackDetail: 'Read this invitation again to check its recorded status. Your reason remains visible while this dialog is open.',
+    cancellationReadbackAction: 'Read this invitation again',
     consultationScope: 'Copy applies to the loaded server page after filtering. Register export is unavailable.',
     help: {
       why: 'Prepare and track invitations within the authorised administrative scope.',
@@ -117,6 +123,15 @@ export const adminInvitationCopy = {
     },
   },
 } as const;
+
+const definiteCancellationRefusals=new Set([
+ 'TENANT_DENIED','ROLE_DENIED','ENTITLEMENT_DENIED','VALIDATION_ERROR','NOT_FOUND','SEAT_LIMIT_EXCEEDED',
+ 'MFA_REQUIRED','SESSION_REVOKED','SESSION_REQUIRED','FORBIDDEN','ADMIN_CUTOVER_REQUIRED',
+]);
+
+export function invitationCancellationNeedsReadback(code:string){
+ return !definiteCancellationRefusals.has(code);
+}
 
 type Language = keyof typeof adminInvitationCopy;
 type Delivery = keyof (typeof adminInvitationCopy)['FR']['deliveryLabels'];
