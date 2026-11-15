@@ -20,8 +20,8 @@ test('the history row opens an exact linked measurement and the restart action r
   assert.match(history,/onRecordedMeasurement\?: \(measurementId: string\) => void/);
   assert.match(history,/onSelect=\{row=>onRecordedMeasurement\?\.\(row\.id\)\}/);
   assert.match(page,/onRecordedMeasurement=\{pilotage_measurement=>setWorkspace\(\{pilotage_measurement\}\)\}/);
-  assert.match(history,/if\(!recordAvailable\|\|record\.isPending\)return;[\s\S]*?objectiveMeasurementDraftFromHistory\(row\)/);
-  assert.match(history,/recordAvailable&&<P6Button variant="ghost" disabled=\{record\.isPending\}/);
+  assert.match(history,/if\(!recordAvailable\|\|record\.isPending\|\|pendingConfirmation\)return;[\s\S]*?objectiveMeasurementDraftFromHistory\(row\)/);
+  assert.match(history,/recordAvailable&&<P6Button variant="ghost" disabled=\{recordLocked\}/);
   assert.match(history,/Créer un nouveau relevé à partir de cette mesure/);
   assert.match(history,/Start a new reading from this measurement/);
   assert.doesNotMatch(history,/\.update\(|\.upsert\(|\.delete\(/);
@@ -37,6 +37,29 @@ test('a fresh local refusal preserves the command boundary for the new reading',
   assert.match(history,/requestPilotageAuthority\(orgId,'objectives','write'\)/);
   assert.match(history,/PILOTAGE_MEASUREMENT_DENIED'[\s\S]*?labels\.deniedWrite/);
   assert.doesNotMatch(history,/onError:[\s\S]*?setDraft/);
+});
+
+test('a scope changed while WRITE is checked refuses locally before the only command POST',()=>{
+  const history=readFileSync('src/components/pilotage/ObjectiveMeasurementHistory.tsx','utf8');
+  const write=history.indexOf("requestPilotageAuthority(orgId,'objectives','write')");
+  const scope=history.indexOf('const scope=submissionScope.current',write);
+  const guard=history.indexOf('objectiveMeasurementHistoryScopeIsCurrent(scope,window.location,orgId,objectiveId,projectId)',scope);
+  const post=history.indexOf('requestObjectiveMeasurementCommand(orgId,objectiveId,command)',guard);
+  assert.ok(write>=0&&scope>write&&guard>scope&&post>guard);
+  assert.match(history.slice(scope,post),/throw Error\('PILOTAGE_MEASUREMENT_SCOPE_CHANGED'\)/);
+  assert.equal(history.match(/requestObjectiveMeasurementCommand\(orgId,objectiveId,command\)/g)?.length,1);
+  assert.match(history,/PILOTAGE_MEASUREMENT_SCOPE_CHANGED'\?labels\.changedScope/);
+});
+
+test('an uncertain ACK keeps the draft and request id locked until exact readback or explicit close',()=>{
+  const history=readFileSync('src/components/pilotage/ObjectiveMeasurementHistory.tsx','utf8');
+  assert.match(history,/objectiveMeasurementCommandOutcomeUncertain\(result\)/);
+  assert.match(history,/setPendingConfirmation\(command\);throw Error\('PILOTAGE_MEASUREMENT_UNCONFIRMED'\)/);
+  assert.match(history,/if\(submitPending\.current\|\|pendingConfirmation\|\|!recordAvailable\)return/);
+  assert.match(history,/const command=pendingConfirmation;[\s\S]*readConfirmedMeasurement\(command\)[\s\S]*completeRecordedMeasurement\(command\.requestId\)/);
+  assert.match(history,/pendingConfirmation\?labels\.closeUnconfirmed:labels\.cancel/);
+  assert.match(history,/pendingConfirmation&&<P6Button type="button"[^]*?verifyPendingMeasurement/);
+  assert.match(history,/requestId\.current=null[^]*setPendingConfirmation\(null\)[^]*setDraft\(emptyObjectiveMeasurementDraft\(\)\)/);
 });
 
 test('fresh copy and export keep the exact tenant, route, objective, project and selected measurement scope',()=>{

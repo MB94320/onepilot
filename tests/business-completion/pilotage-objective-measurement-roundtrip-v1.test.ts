@@ -50,13 +50,16 @@ test('the atomic receipt reopens the exact dated measurement without losing repo
 test('the active form selects only the server-validated receipt after refreshing objective sources',()=>{
  const history=readFileSync('src/components/pilotage/ObjectiveMeasurementHistory.tsx','utf8');
  const page=readFileSync('src/components/pilotage/PilotageModulePage.tsx','utf8');
- const success=history.slice(history.indexOf('onSuccess:async result=>'),history.indexOf('const recordError'));
 
  assert.match(history,/onRecordedMeasurement\?: \(measurementId: string\) => void/);
- assert.ok(success.indexOf('Promise.all([history.refetch()')<success.indexOf('onRecordedMeasurement?.(result.id)'));
- assert.match(success,/queryClient\.invalidateQueries\(\{queryKey:\['pilotage-v13',orgId\]\}\)/);
+ assert.match(history,/const confirmed=await readConfirmedMeasurement\(command\);[\s\S]*return command/);
+ assert.ok(history.indexOf('const confirmed=await readConfirmedMeasurement(command)')<history.indexOf('completeRecordedMeasurement(command.requestId)'));
+ assert.match(history,/objectiveMeasurementHistoryScope\(window\.location,orgId,objectiveId,projectId\)/);
+ assert.match(history,/if\(!await completeRecordedMeasurement\(command\.requestId\)\)setPendingConfirmation\(command\)/);
+ assert.ok(history.indexOf('Promise.all([history.refetch()')<history.indexOf('onRecordedMeasurement?.(measurementId)'));
+ assert.match(history,/queryClient\.invalidateQueries\(\{queryKey:\['pilotage-v13',orgId\]\}\)/);
  assert.match(page,/onRecordedMeasurement=\{pilotage_measurement=>setWorkspace\(\{pilotage_measurement\}\)\}/);
- assert.doesNotMatch(success,/draft\.(?:date|value|confidence|reference)|crypto\.randomUUID/);
+ assert.doesNotMatch(history.slice(history.indexOf('completeRecordedMeasurement='),history.indexOf('const record=useMutation')),/draft\.(?:date|value|confidence|reference)|crypto\.randomUUID/);
 });
 
 test('concurrent navigation prevents stale auto-selection while unrelated filters remain safe',()=>{

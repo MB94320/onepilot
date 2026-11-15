@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import ts from 'typescript';
 import {pilotageReadAuthority} from '../../src/lib/pilotage/authorization.ts';
 import {sameOriginBusinessRequest} from '../../src/lib/business/requestSecurity.ts';
-import {objectiveMeasurementCommandAvailable,parseObjectiveMeasurementCommand,requestObjectiveMeasurementCommand} from '../../src/lib/pilotage/objectiveMeasurementCommand.ts';
+import {objectiveMeasurementCommandAvailable,objectiveMeasurementCommandOutcomeUncertain,objectiveMeasurementCommandReadback,parseObjectiveMeasurementCommand,requestObjectiveMeasurementCommand} from '../../src/lib/pilotage/objectiveMeasurementCommand.ts';
 
 const requestId='11111111-1111-4111-8111-111111111111';
 const objectiveId='22222222-2222-4222-8222-222222222222';
@@ -48,6 +48,20 @@ test('the same-origin command returns the exact objective and dated receipt or a
  assert.equal(await objectiveMeasurementCommandAvailable('asteria',objectiveId,async()=>Response.json({available:false})),false);
 });
 
+test('an ACK closes only after the exact governed reading matches every submitted fact',()=>{
+ const command=parseObjectiveMeasurementCommand(valid,'2026-11-14');
+ const row={id:requestId,date:'2026-11-14',observed:0,confidence:0,sourceReference:'PV-ATLAS-2026-11',comment:null};
+ assert.equal(objectiveMeasurementCommandReadback(command,{complete:true,total:1,items:[row]}),row);
+ for(const mismatch of [
+  {...row,id:objectiveId},{...row,date:'2026-11-13'},{...row,observed:1},{...row,confidence:1},
+  {...row,sourceReference:'OTHER'},{...row,comment:'Changed'},
+ ])assert.equal(objectiveMeasurementCommandReadback(command,{complete:true,total:1,items:[mismatch]}),null);
+ assert.equal(objectiveMeasurementCommandReadback(command,{complete:false,total:1,items:[row]}),null);
+ assert.equal(objectiveMeasurementCommandReadback(command,{complete:true,total:2,items:[row]}),null);
+ assert.equal(objectiveMeasurementCommandOutcomeUncertain({ok:false,status:503,error:'PILOTAGE_MEASUREMENT_UNAVAILABLE'}),true);
+ assert.equal(objectiveMeasurementCommandOutcomeUncertain({ok:false,status:403,error:'PILOTAGE_MEASUREMENT_DENIED'}),false);
+});
+
 test('the active handler intersects fresh tenant, canonical WRITE and the Objectives guard before the atomic RPC',()=>{
  const route=readFileSync('src/app/api/organizations/[orgId]/pilotage/objectives/[objectiveId]/measurements/record/route.ts','utf8');
  const handler=route.slice(route.indexOf('export async function POST'));
@@ -86,12 +100,18 @@ test('the objective record exposes the governed form, variance and refreshes his
  const page=readFileSync('src/components/pilotage/PilotageModulePage.tsx','utf8');
  assert.match(history,/objectiveMeasurementCommandAvailable\(orgId,objectiveId\)/);
  assert.match(history,/const recordAvailable=canWrite&&commandAvailability\.data===true&&!commandAvailability\.isError/);
- assert.match(history,/if\(submitPending\.current\|\|!recordAvailable\)return;[\s\S]*submitPending\.current=true/);
- assert.match(history,/P6DateInput[\s\S]*disabled=\{record\.isPending\}/);
+ assert.match(history,/if\(submitPending\.current\|\|pendingConfirmation\|\|!recordAvailable\)return;[\s\S]*submitPending\.current=true/);
+ assert.match(history,/P6DateInput[\s\S]*disabled=\{recordLocked\}/);
  assert.match(history,/goldenInputClassName/);
  assert.match(history,/requestPilotageAuthority\(orgId,'objectives','write'\)/);
+ assert.match(history,/const scope=submissionScope\.current;[\s\S]*objectiveMeasurementHistoryScopeIsCurrent\(scope,window\.location,orgId,objectiveId,projectId\)[\s\S]*PILOTAGE_MEASUREMENT_SCOPE_CHANGED/);
+ const write=history.indexOf("requestPilotageAuthority(orgId,'objectives','write')");
+ const scope=history.indexOf('const scope=submissionScope.current',write);
+ assert.ok(write>=0&&scope>write);
+ assert.ok(scope<history.indexOf('requestObjectiveMeasurementCommand(orgId,objectiveId,command)',scope));
  assert.match(history,/requestObjectiveMeasurementCommand\(orgId,objectiveId,command\)/);
- assert.match(history,/history\.refetch\(\),queryClient\.invalidateQueries\(\{queryKey:\['pilotage-v13',orgId\]\}\)[\s\S]*objectiveMeasurementSubmissionScopeIsCurrent\(scope,window\.location,orgId,objectiveId\)[\s\S]*onRecordedMeasurement\?\.\(result\.id\)/);
+ assert.match(history,/objectiveMeasurementCommandReadback\(command,exact\)/);
+ assert.match(history,/history\.refetch\(\),queryClient\.invalidateQueries\(\{queryKey:\['pilotage-v13',orgId\]\}\)[\s\S]*objectiveMeasurementHistoryScopeIsCurrent\(scope,window\.location,orgId,objectiveId,projectId\)[\s\S]*onRecordedMeasurement\?\.\(measurementId\)/);
  assert.match(history,/key: 'gap'.*row\.observed-row\.target/);
  assert.match(page,/canWrite=\{canWrite\} canExport=\{canExport\}/);
 });

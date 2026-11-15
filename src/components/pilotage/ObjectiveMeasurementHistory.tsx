@@ -10,7 +10,7 @@ import {goldenInputClassName,goldenSecondaryButtonClassName} from '@/components/
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {formatP6Date, formatP6Month, formatP6Number, formatP6Percent} from '@/lib/p6-ui/formatters';
 import {objectiveMeasurementParameter,objectiveMeasurementSourceRow,sameObjectiveMeasurementHistory,type ObjectiveMeasurementHistory as History,type ObjectiveMeasurementHistoryRow,type objectiveMeasurementSelection} from '@/lib/pilotage/objectiveMeasurementHistory';
-import {objectiveMeasurementCommandAvailable,parseObjectiveMeasurementCommand,requestObjectiveMeasurementCommand} from '@/lib/pilotage/objectiveMeasurementCommand';
+import {objectiveMeasurementCommandAvailable,objectiveMeasurementCommandOutcomeUncertain,objectiveMeasurementCommandReadback,parseObjectiveMeasurementCommand,requestObjectiveMeasurementCommand,type ObjectiveMeasurementCommand} from '@/lib/pilotage/objectiveMeasurementCommand';
 import {emptyObjectiveMeasurementDraft,objectiveMeasurementDraftFromHistory} from '@/lib/pilotage/objectiveMeasurementDraft';
 import {requestPilotageAuthority} from '@/lib/pilotage/authorization';
 import {objectiveMeasurementFinanceHref} from '@/lib/pilotage/objectiveMeasurementSources';
@@ -37,7 +37,7 @@ const copy = {
     newFromMeasurement: 'Créer un nouveau relevé à partir de cette mesure',
     value: 'Valeur mesurée', confidenceInput: 'Confiance (%)', reference: 'Référence de source', commentInput: 'Commentaire',
     invalid: 'Renseignez une date non future, une valeur, une confiance de 0 à 100 et une référence de source.',
-    deniedWrite: 'Vous n’avez plus le droit d’enregistrer une mesure.', conflict: 'Une mesure existe déjà pour cette date ou cette requête.', unavailableWrite: 'La commande de mesure est indisponible. Le brouillon est conservé.',
+    deniedWrite: 'Vous n’avez plus le droit d’enregistrer une mesure.', changedScope: 'Le périmètre a changé. Vérifiez l’objectif, le projet et la mesure sélectionnée avant de confirmer.', conflict: 'Une mesure existe déjà pour cette date ou cette requête.', unavailableWrite: 'La commande de mesure est indisponible. Le brouillon est conservé.', unconfirmedWrite: 'Le résultat de la commande reste incertain. Ne la renvoyez pas : vérifiez le relevé exact ou fermez le brouillon pour contrôler le registre.', verifyWrite: 'Vérifier le relevé', verifyingWrite: 'Vérification…', closeUnconfirmed: 'Fermer et contrôler le registre',
     openSource: 'Consulter la période Finance',
     coverage: (shown: string, total: string | null) => total ? shown + ' relevés affichés sur ' + total + '.' : shown + ' relevés affichés. Total indisponible.',
     modules: {commerce: 'Commerce', projects: 'Projet', resources: 'RH', quality: 'Qualité', finance: 'Finance', documents: 'GED', pilotage: 'Pilotage'},
@@ -61,7 +61,7 @@ const copy = {
     newFromMeasurement: 'Start a new reading from this measurement',
     value: 'Measured value', confidenceInput: 'Confidence (%)', reference: 'Source reference', commentInput: 'Comment',
     invalid: 'Enter a non-future date, a value, confidence from 0 to 100, and a source reference.',
-    deniedWrite: 'You no longer have permission to record a measurement.', conflict: 'A measurement already exists for this date or request.', unavailableWrite: 'The measurement command is unavailable. The draft has been kept.',
+    deniedWrite: 'You no longer have permission to record a measurement.', changedScope: 'The scope changed. Check the objective, project and selected measurement before confirming.', conflict: 'A measurement already exists for this date or request.', unavailableWrite: 'The measurement command is unavailable. The draft has been kept.', unconfirmedWrite: 'The command outcome is uncertain. Do not submit it again: verify the exact reading or close the draft to review the register.', verifyWrite: 'Verify reading', verifyingWrite: 'Verifying…', closeUnconfirmed: 'Close and review register',
     openSource: 'Open Finance period',
     coverage: (shown: string, total: string | null) => total ? shown + ' of ' + total + ' entries displayed.' : shown + ' entries displayed. Total unavailable.',
     modules: {commerce: 'Commerce', projects: 'Project', resources: 'HR', quality: 'Quality', finance: 'Finance', documents: 'Documents', pilotage: 'Executive management'},
@@ -162,9 +162,11 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
   const queryClient=useQueryClient();
   const [recordOpen,setRecordOpen]=useState(false);
   const [draft,setDraft]=useState(emptyObjectiveMeasurementDraft);
+  const [pendingConfirmation,setPendingConfirmation]=useState<ObjectiveMeasurementCommand|null>(null);
+  const [verifyingConfirmation,setVerifyingConfirmation]=useState(false);
   const requestId=useRef<string|null>(null);
   const submitPending=useRef(false);
-  const submissionScope=useRef<ObjectiveMeasurementSubmissionScope|null>(null);
+  const submissionScope=useRef<ObjectiveMeasurementHistoryScope|null>(null);
   const consumedRecordingIntent=useRef<string|null>(null);
   const updateDraft=(field:keyof typeof draft,value:string)=>{requestId.current=null;setDraft(current=>({...current,[field]:value}));};
   const commandAvailability=useQuery({queryKey:['pilotage-objective-measurement-command',orgId,objectiveId],
@@ -237,6 +239,21 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
     if(!objectiveMeasurementExportAllowed(authority,scope,window.location,orgId,objectiveId,projectId))throw Error(labels.denied);
   };
   const recordAvailable=canWrite&&commandAvailability.data===true&&!commandAvailability.isError;
+  const readConfirmedMeasurement=async(command:ObjectiveMeasurementCommand)=>{
+    const controller=new AbortController();
+    const exact=await readHistory(controller.signal,command.requestId).catch(()=>null);
+    return objectiveMeasurementCommandReadback(command,exact);
+  };
+  const completeRecordedMeasurement=async(measurementId:string)=>{
+    const scope=submissionScope.current;
+    if(!scope||!objectiveMeasurementHistoryScopeIsCurrent(scope,window.location,orgId,objectiveId,projectId))return false;
+    await Promise.all([history.refetch(),queryClient.invalidateQueries({queryKey:['pilotage-v13',orgId]})]);
+    if(!objectiveMeasurementHistoryScopeIsCurrent(scope,window.location,orgId,objectiveId,projectId))return false;
+    requestId.current=null;setPendingConfirmation(null);setDraft(emptyObjectiveMeasurementDraft());setRecordOpen(false);
+    onRecordedMeasurement?.(measurementId);
+    submissionScope.current=null;
+    return true;
+  };
   const record=useMutation({mutationFn:async()=>{
     const id=requestId.current??crypto.randomUUID();requestId.current=id;
     let command;
@@ -247,15 +264,14 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
     });}catch{throw Error('PILOTAGE_MEASUREMENT_INVALID');}
     const authority=await requestPilotageAuthority(orgId,'objectives','write').catch(()=>null);
     if(authority?.canWrite!==true)throw Error('PILOTAGE_MEASUREMENT_DENIED');
-    const result=await requestObjectiveMeasurementCommand(orgId,objectiveId,command);
-    if(!result.ok)throw Error(result.error);
-    return result;
-  },onSuccess:async result=>{
     const scope=submissionScope.current;
-    requestId.current=null;setDraft(emptyObjectiveMeasurementDraft());setRecordOpen(false);
-    await Promise.all([history.refetch(),queryClient.invalidateQueries({queryKey:['pilotage-v13',orgId]})]);
-    if(scope&&objectiveMeasurementSubmissionScopeIsCurrent(scope,window.location,orgId,objectiveId))onRecordedMeasurement?.(result.id);
-  }});
+    if(!scope||!objectiveMeasurementHistoryScopeIsCurrent(scope,window.location,orgId,objectiveId,projectId))throw Error('PILOTAGE_MEASUREMENT_SCOPE_CHANGED');
+    const result=await requestObjectiveMeasurementCommand(orgId,objectiveId,command);
+    if(!result.ok&&!objectiveMeasurementCommandOutcomeUncertain(result))throw Error(result.error);
+    const confirmed=await readConfirmedMeasurement(command);
+    if(!confirmed){setPendingConfirmation(command);throw Error('PILOTAGE_MEASUREMENT_UNCONFIRMED');}
+    return command;
+  },onSuccess:async command=>{if(!await completeRecordedMeasurement(command.requestId))setPendingConfirmation(command);}});
   useEffect(()=>{
     const intent=startRecording?orgId+'/'+objectiveId:null;
     if(!intent){consumedRecordingIntent.current=null;return;}
@@ -265,34 +281,50 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
     setRecordOpen(true);
   },[objectiveId,onRecordingStarted,orgId,record.isPending,recordAvailable,recordOpen,startRecording]);
   const startFromMeasurement=(row:ObjectiveMeasurementHistoryRow)=>{
-    if(!recordAvailable||record.isPending)return;
+    if(!recordAvailable||record.isPending||pendingConfirmation)return;
     requestId.current=null;submissionScope.current=null;record.reset();
     setDraft(objectiveMeasurementDraftFromHistory(row));setRecordOpen(true);
   };
-  const recordError=record.error?.message==='PILOTAGE_MEASUREMENT_INVALID'?labels.invalid
+  const recordError=pendingConfirmation?labels.unconfirmedWrite:record.error?.message==='PILOTAGE_MEASUREMENT_INVALID'?labels.invalid
     :record.error?.message==='PILOTAGE_MEASUREMENT_DENIED'?labels.deniedWrite
+      :record.error?.message==='PILOTAGE_MEASUREMENT_SCOPE_CHANGED'?labels.changedScope
       :record.error?.message==='PILOTAGE_MEASUREMENT_CONFLICT'?labels.conflict:record.error?labels.unavailableWrite:null;
   const requestedRecordUnavailable=startRecording&&!canWrite?labels.deniedWrite
     :startRecording&&!commandAvailability.isPending&&!recordAvailable?labels.unavailableWrite:null;
   const submitRecord=()=>{
-    if(submitPending.current||!recordAvailable)return;
-    submissionScope.current=objectiveMeasurementSubmissionScope(window.location,orgId,objectiveId);
+    if(submitPending.current||pendingConfirmation||!recordAvailable)return;
+    const scope=objectiveMeasurementHistoryScope(window.location,orgId,objectiveId,projectId);
+    if(!scope)return;
+    submissionScope.current=scope;
     submitPending.current=true;
-    record.mutate(undefined,{onSettled:()=>{submitPending.current=false;submissionScope.current=null;}});
+    record.mutate(undefined,{onSettled:()=>{submitPending.current=false;}});
   };
+  const verifyPendingMeasurement=async()=>{
+    const command=pendingConfirmation;
+    if(!command||verifyingConfirmation)return;
+    setVerifyingConfirmation(true);
+    try{if(await readConfirmedMeasurement(command))await completeRecordedMeasurement(command.requestId);}
+    finally{setVerifyingConfirmation(false);}
+  };
+  const closeRecordDraft=()=>{
+    const uncertain=Boolean(pendingConfirmation);
+    requestId.current=null;submissionScope.current=null;setPendingConfirmation(null);record.reset();setRecordOpen(false);
+    if(uncertain)void history.refetch();
+  };
+  const recordLocked=record.isPending||verifyingConfirmation||Boolean(pendingConfirmation);
   return <section aria-label={labels.title} className="mt-5 space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">{labels.title}</h3>
       {recordAvailable&&!recordOpen&&<P6Button onClick={()=>setRecordOpen(true)}>{labels.record}</P6Button>}</div>
     <p className="text-xs text-slate-600 dark:text-slate-300">{labels.description}</p>
     {requestedRecordUnavailable&&<P6CoverageNotice title={labels.record} tone="warning">{requestedRecordUnavailable}</P6CoverageNotice>}
     {recordOpen&&<form className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700 sm:grid-cols-2" onSubmit={event=>{event.preventDefault();submitRecord();}}>
-      <label className="text-xs font-semibold">{labels.date}<P6DateInput aria-label={labels.date} max={new Date().toISOString().slice(0,10)} value={draft.date} disabled={record.isPending} onValueChange={value=>updateDraft('date',value)} className="mt-1"/></label>
-      <label className="text-xs font-semibold">{labels.value}<input type="number" step="0.0001" value={draft.value} disabled={record.isPending} onChange={event=>updateDraft('value',event.target.value)} className={`${goldenInputClassName} mt-1`}/></label>
-      <label className="text-xs font-semibold">{labels.confidenceInput}<input type="number" min="0" max="100" step="0.01" value={draft.confidence} disabled={record.isPending} onChange={event=>updateDraft('confidence',event.target.value)} className={`${goldenInputClassName} mt-1`}/></label>
-      <label className="text-xs font-semibold">{labels.reference}<input type="text" maxLength={200} value={draft.reference} disabled={record.isPending} onChange={event=>updateDraft('reference',event.target.value)} className={`${goldenInputClassName} mt-1`}/></label>
-      <label className="text-xs font-semibold sm:col-span-2">{labels.commentInput}<textarea maxLength={2000} value={draft.comment} disabled={record.isPending} onChange={event=>updateDraft('comment',event.target.value)} className={`${goldenInputClassName} mt-1 min-h-20`}/></label>
+      <label className="text-xs font-semibold">{labels.date}<P6DateInput aria-label={labels.date} max={new Date().toISOString().slice(0,10)} value={draft.date} disabled={recordLocked} onValueChange={value=>updateDraft('date',value)} className="mt-1"/></label>
+      <label className="text-xs font-semibold">{labels.value}<input type="number" step="0.0001" value={draft.value} disabled={recordLocked} onChange={event=>updateDraft('value',event.target.value)} className={`${goldenInputClassName} mt-1`}/></label>
+      <label className="text-xs font-semibold">{labels.confidenceInput}<input type="number" min="0" max="100" step="0.01" value={draft.confidence} disabled={recordLocked} onChange={event=>updateDraft('confidence',event.target.value)} className={`${goldenInputClassName} mt-1`}/></label>
+      <label className="text-xs font-semibold">{labels.reference}<input type="text" maxLength={200} value={draft.reference} disabled={recordLocked} onChange={event=>updateDraft('reference',event.target.value)} className={`${goldenInputClassName} mt-1`}/></label>
+      <label className="text-xs font-semibold sm:col-span-2">{labels.commentInput}<textarea maxLength={2000} value={draft.comment} disabled={recordLocked} onChange={event=>updateDraft('comment',event.target.value)} className={`${goldenInputClassName} mt-1 min-h-20`}/></label>
       {recordError&&<P6CoverageNotice title={labels.record} tone="warning">{recordError}</P6CoverageNotice>}
-      <div className="flex justify-end gap-2 sm:col-span-2"><P6Button variant="ghost" disabled={record.isPending} onClick={()=>{requestId.current=null;record.reset();setRecordOpen(false);}}>{labels.cancel}</P6Button><P6Button type="submit" disabled={record.isPending||!recordAvailable}>{record.isPending?labels.saving:labels.save}</P6Button></div>
+      <div className="flex justify-end gap-2 sm:col-span-2"><P6Button variant="ghost" disabled={record.isPending||verifyingConfirmation} onClick={closeRecordDraft}>{pendingConfirmation?labels.closeUnconfirmed:labels.cancel}</P6Button>{pendingConfirmation&&<P6Button type="button" disabled={verifyingConfirmation} onClick={()=>void verifyPendingMeasurement()}>{verifyingConfirmation?labels.verifyingWrite:labels.verifyWrite}</P6Button>}<P6Button type="submit" disabled={recordLocked||!recordAvailable}>{record.isPending?labels.saving:labels.save}</P6Button></div>
     </form>}
     {measurementSelection?.requested&&(!selectedId?<P6CoverageNotice title={labels.linked} tone="warning">{labels.linkedInvalid}</P6CoverageNotice>
       :linked.isPending||linked.isFetching?<p className="text-sm" role="status">{labels.linkedLoading}</p>
@@ -300,7 +332,7 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
         action={<P6Button variant="ghost" onClick={()=>void linked.refetch()}>{labels.retry}</P6Button>}>{linkedError}</P6CoverageNotice>
       :linkedRow&&<section aria-label={labels.linked} className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">{labels.linked}</h4>
-          {recordAvailable&&<P6Button variant="ghost" disabled={record.isPending} onClick={()=>startFromMeasurement(linkedRow)}>{labels.newFromMeasurement}</P6Button>}
+          {recordAvailable&&<P6Button variant="ghost" disabled={recordLocked} onClick={()=>startFromMeasurement(linkedRow)}>{labels.newFromMeasurement}</P6Button>}
         </div>
         <P6PropertyGrid columns={2} items={columns.map(column=>({
           label:column.label,value:column.render?.(linkedRow)??column.displayValue?.(linkedRow)??String(column.value(linkedRow)??'—'),

@@ -26,6 +26,33 @@ export function parseObjectiveMeasurementCommand(value:unknown,today=new Date().
 
 export type ObjectiveMeasurementCommandResult={ok:true;id:string;objectiveId:string;date:string}|{ok:false;status:number;error:string};
 
+type ObjectiveMeasurementCommandReadback=Readonly<{
+ complete:unknown;total:unknown;items:readonly Readonly<{
+  id:unknown;date:unknown;observed:unknown;confidence:unknown;sourceReference:unknown;comment:unknown;
+ }>[];
+}>;
+
+export function objectiveMeasurementCommandOutcomeUncertain(result:ObjectiveMeasurementCommandResult){
+ return !result.ok&&(result.status===408||result.status>=500||result.error==='PILOTAGE_MEASUREMENT_UNAVAILABLE');
+}
+
+/** A command receipt or a transport failure never closes the draft by itself.
+ * The exact RLS-scoped objective history must expose the request id with the
+ * same user-entered facts before the reading is attributed to this command. */
+export function objectiveMeasurementCommandReadback(
+ command:ObjectiveMeasurementCommand,
+ history:ObjectiveMeasurementCommandReadback|null|undefined,
+){
+ if(history?.complete!==true||history.total!==1||!Array.isArray(history.items)||history.items.length!==1)return null;
+ const row=history.items[0];
+ return row?.id===command.requestId
+  &&row.date===command.measuredOn
+  &&row.observed===command.measuredValue
+  &&row.confidence===command.confidencePercent
+  &&row.sourceReference===command.sourceReference
+  &&row.comment===command.comment?row:null;
+}
+
 const commandPath=(organization:string,objectiveId:string)=>'/api/organizations/'+encodeURIComponent(organization)+'/pilotage/objectives/'+encodeURIComponent(objectiveId)+'/measurements/record';
 
 /** Deployment readiness is deliberately separate from WRITE authority. The
