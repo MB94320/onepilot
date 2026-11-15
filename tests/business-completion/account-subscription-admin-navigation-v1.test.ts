@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {accountSubscriptionAdminHref} from '../../src/lib/subscription/accountSubscriptionNavigation.ts';
+import {adminSubscriptionSelection} from '../../src/lib/admin/subscriptionComparison.ts';
 
 const subscriptionId='11111111-1111-4111-8111-111111111111';
 
@@ -27,6 +28,7 @@ test('the mounted Account link requires fresh same-tenant access and subscriptio
 
 test('Admin resolves the requested contract again inside its authorized model',()=>{
  const admin=readFileSync('src/components/admin/AdminWorkspace.tsx','utf8');
- assert.match(admin,/subscriptionIdPattern\.test\(workspace\.admin_subscription\)\s*\?model\.rows\.find\(row=>row\.id===workspace\.admin_subscription\.toLowerCase\(\)\)\?\?null:null/);
- assert.match(admin,/workspace\.admin_subscription&&!selectedSubscription&&<P6CoverageNotice/);
+ assert.match(admin,/isSubscription&&!model\.unavailable\?adminSubscriptionSelection\(model\.rows,subscriptionValues\):null/);
+ assert.match(admin,/subscriptionValues\.length>0&&!selectedSubscription&&<P6CoverageNotice/);
+ assert.equal(adminSubscriptionSelection([{id:'22222222-2222-4222-8222-222222222222'}],[subscriptionId]),null);
 });
