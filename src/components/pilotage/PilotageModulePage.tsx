@@ -62,7 +62,7 @@ import {pilotageReportFinanceCollection} from '@/lib/pilotage/reportFinanceColle
 import {pilotageObjectiveReportReturnHref,pilotageReportObjectiveFinanceProofHref,pilotageReportObjectiveSources,readPilotageObjectiveReportOrigin} from '@/lib/pilotage/reportObjectiveSources';
 import {pilotageAlertSourceHref,type PilotageAlertSource} from '@/lib/pilotage/alertSourceNavigation';
 import {objectiveMeasurementRecordParameter,objectiveMeasurementRecordRequested,objectiveMeasurementSelection} from '@/lib/pilotage/objectiveMeasurementHistory';
-import {emptyPilotageRegisterFilters,pilotageRegisterWorkspaceDefaults} from '@/lib/pilotage/registerContext';
+import {emptyPilotageRegisterFilters,pilotageRegisterWorkspaceDefaults,pilotageReportTypeFilterValue,pilotageReportTypes,readPilotageReportTypeFilter} from '@/lib/pilotage/registerContext';
 import {pilotageRecordMatchesEndDate,pilotageRegisterFilterDate} from '@/lib/pilotage/registerDateFilter';
 
 type AnyRow = Record<string, any>;
@@ -302,7 +302,8 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const view=workspace.pilotage_layout==="table"?"table":"cards";
   const setView=(pilotage_layout:"cards" | "table")=>setWorkspace({pilotage_layout});
   const search=workspace.pilotage_search, status=workspace.pilotage_status, owner=workspace.pilotage_owner,
-    axis=workspace.pilotage_axis, end=workspace.pilotage_end;
+    axis=mode==='reports'?'':workspace.pilotage_axis, end=workspace.pilotage_end;
+  const reportType=mode==='reports'?readPilotageReportTypeFilter(searchParams):null;
   const setSearch=(pilotage_search:string)=>setWorkspace({pilotage_search});
   const setStatus=(pilotage_status:string)=>setWorkspace({pilotage_status});
   const setOwner=(pilotage_owner:string)=>setWorkspace({pilotage_owner});
@@ -447,11 +448,18 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     { key: "status", label: reportCopy.columns.status, value: row => <HrStatusBadge status={row.status} label={objectiveCopy.statuses[row.status as keyof typeof objectiveCopy.statuses] ?? reportCopy.common.unavailable}/>, raw: row => objectiveCopy.statuses[row.status as keyof typeof objectiveCopy.statuses] ?? reportCopy.common.unavailable },
   ], [language,mode,objectiveCopy,reportCopy]);
   const valueFor = (row: AnyRow, column: Column) => String(column.raw(row) ?? "—");
-  const visibleRows = rows.filter((row) => { const haystack = columns.map((column) => valueFor(row, column)).join(" ").toLocaleLowerCase(locale); const dateMatches=mode==='dashboard'||pilotageRecordMatchesEndDate(mode,row,effectiveEnd); return (!search || haystack.includes(search.toLocaleLowerCase(locale))) && (!status || row.status === status) && (!owner || row.owner_name === owner) && (!axis || row.strategic_axis === axis) && dateMatches && columns.every((column) => matchesColumnFilter(valueFor(row, column), {kind:"text"}, columnFilters[column.key] ?? {})); });
+  const visibleRows = rows.filter((row) => {
+    const haystack = columns.map((column) => valueFor(row, column)).join(" ").toLocaleLowerCase(locale);
+    const dateMatches=mode==='dashboard'||pilotageRecordMatchesEndDate(mode,row,effectiveEnd);
+    return (!search || haystack.includes(search.toLocaleLowerCase(locale))) && (!status || row.status === status)
+      && (!owner || row.owner_name === owner) && (!axis || row.strategic_axis === axis) && (!reportType || row.report_type === reportType)
+      && dateMatches && columns.every((column) => matchesColumnFilter(valueFor(row, column), {kind:"text"}, columnFilters[column.key] ?? {}));
+  });
   const statuses: string[] = Array.from(new Set<string>(rows.map((row) => text(row.status)).filter(Boolean))).sort();
   const owners: string[] = Array.from(new Set<string>(rows.map((row) => text(row.owner_name)).filter(Boolean))).sort((a, b) => a.localeCompare(b, locale));
   const axes: string[] = Array.from(new Set<string>((mode === "objectives" ? rows : focus ? [] : data?.objectives || []).map((row: AnyRow) => text(row.strategic_axis)).filter(Boolean))).sort((a, b) => a.localeCompare(b, locale));
-  const filtersActive = Boolean(search || status || owner || axis || effectiveEnd || Object.values(columnFilters).some(value => Boolean(value.text || value.values?.length)));
+  const reportTypeOptions=mode==='reports'?pilotageReportTypes.filter(type=>reportType===type||rows.some(row=>row.report_type===type)):[];
+  const filtersActive = Boolean(search || status || owner || axis || reportType || effectiveEnd || Object.values(columnFilters).some(value => Boolean(value.text || value.values?.length)));
   const reportDraftSources=pilotageReportDraftCoverage({
     unavailableSources:data?.unavailableSources??[],cappedSources:data?.cappedSources??[],
     counts:{commerce:data?.prospects.length??0,projects:data?.projects.length??0,resources:data?.staffing.length??0,
@@ -652,7 +660,11 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
         description={reportCopy.kpis.criticalAlertsDescription} accent="rose"/>
     </P6KpiGrid>,
     scope: tab === "pilotage" && (!focus || focusedProject) && <P6FilterBar search={search} onSearch={setSearch} active={filtersActive} onReset={resetFilters} resultCount={visibleRows.length} totalCount={rows.length}>
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"><select aria-label={reportCopy.filters.status} value={status} onChange={(event) => setStatus(event.target.value)} className={hrSelectClassName}><option value="">{reportCopy.filters.allStatuses}</option>{statuses.map((value) => <option key={value} value={value}>{mode==="objectives"?(objectiveCopy.statuses[value as keyof typeof objectiveCopy.statuses]??reportCopy.common.unavailable):pilotageReportStatusLabel(value,language)}</option>)}</select><select aria-label={reportCopy.filters.owner} value={owner} onChange={(event) => setOwner(event.target.value)} className={hrSelectClassName}><option value="">{reportCopy.filters.allOwners}</option>{owners.map((value) => <option key={value}>{value}</option>)}</select><select aria-label={reportCopy.filters.axis} value={axis} onChange={(event) => setAxis(event.target.value)} className={hrSelectClassName}><option value="">{reportCopy.filters.allAxes}</option>{axes.map((value: string) => <option key={value} value={value}>{objectiveCopy.axes[value as keyof typeof objectiveCopy.axes]??reportCopy.common.unavailable}</option>)}</select><P6DateInput aria-label={mode==='reports'?reportCopy.filters.reportEnd:reportCopy.filters.objectiveDue} value={effectiveEnd??""} onValueChange={setEnd}/></div>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"><select aria-label={reportCopy.filters.status} value={status} onChange={(event) => setStatus(event.target.value)} className={hrSelectClassName}><option value="">{reportCopy.filters.allStatuses}</option>{statuses.map((value) => <option key={value} value={value}>{mode==="objectives"?(objectiveCopy.statuses[value as keyof typeof objectiveCopy.statuses]??reportCopy.common.unavailable):pilotageReportStatusLabel(value,language)}</option>)}</select><select aria-label={reportCopy.filters.owner} value={owner} onChange={(event) => setOwner(event.target.value)} className={hrSelectClassName}><option value="">{reportCopy.filters.allOwners}</option>{owners.map((value) => <option key={value}>{value}</option>)}</select>
+        {mode==='reports'?<select aria-label={reportCopy.filters.reportType} value={reportType??''} onChange={event=>setAxis(pilotageReportTypeFilterValue(event.target.value))} className={hrSelectClassName}>
+          <option value="">{reportCopy.filters.allReportTypes}</option>{reportTypeOptions.map(value=><option key={value} value={value}>{reportCopy.form.reportTypes[value]}</option>)}
+        </select>:<select aria-label={reportCopy.filters.axis} value={axis} onChange={(event) => setAxis(event.target.value)} className={hrSelectClassName}><option value="">{reportCopy.filters.allAxes}</option>{axes.map((value: string) => <option key={value} value={value}>{objectiveCopy.axes[value as keyof typeof objectiveCopy.axes]??reportCopy.common.unavailable}</option>)}</select>}
+        <P6DateInput aria-label={mode==='reports'?reportCopy.filters.reportEnd:reportCopy.filters.objectiveDue} value={effectiveEnd??""} onValueChange={setEnd}/></div>
     </P6FilterBar>,
     selector: (!focus||focusedProject) && <P6WorkflowSelector<Tab> label={reportCopy.navigation.label} value={tab} onChange={pilotage_view=>setWorkspace({pilotage_view})} items={[{key:"pilotage",label:reportCopy.navigation.pilotage},...(!focus?[{key:"analyses" as const,label:reportCopy.navigation.analyses}]:[]),{key:"alerts",label:reportCopy.navigation.alerts}]}/>,
   }}>

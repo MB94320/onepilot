@@ -118,7 +118,7 @@ test('the objective returns only to the exact report origin carried by a single 
 
 test('the governed round trip preserves only unambiguous report filters',()=>{
   const context=new URLSearchParams({
-    pilotage_search:'margin review',pilotage_owner:'Finance',pilotage_end:'2026-10-31',pilotage_layout:'table',pilotage_project:projectId,returnTo:'https://example.com',
+    pilotage_search:'margin review',pilotage_owner:'Finance',pilotage_axis:'report-type:executive',pilotage_end:'2026-10-31',pilotage_layout:'table',pilotage_project:projectId,returnTo:'https://example.com',
   });
   context.append('pilotage_status','published');
   context.append('pilotage_status','review');
@@ -130,12 +130,14 @@ test('the governed round trip preserves only unambiguous report filters',()=>{
   const sourceFilters=new URLSearchParams(objectiveUrl.searchParams.get('pilotage_report_filters')??'');
   assert.equal(sourceFilters.get('pilotage_search'),'margin review');
   assert.equal(sourceFilters.get('pilotage_owner'),'Finance');
+  assert.equal(sourceFilters.get('pilotage_axis'),'report-type:executive');
   assert.equal(sourceFilters.get('pilotage_end'),'2026-10-31');
   assert.equal(sourceFilters.get('pilotage_layout'),'table');
   assert.equal(sourceFilters.get('pilotage_project'),projectId);
   assert.equal(sourceFilters.has('pilotage_status'),false);
   assert.equal(sourceFilters.has('returnTo'),false);
   assert.equal(objectiveUrl.searchParams.has('pilotage_search'),false);
+  assert.equal(objectiveUrl.searchParams.has('pilotage_axis'),false);
   const returning=new URLSearchParams(objectiveUrl.searchParams);
   returning.set('pilotage_search','objective filter');
   const reportUrl=new URL(pilotageObjectiveReportReturnHref('ASTERIA',returning,report)!,'http://localhost');
@@ -143,6 +145,7 @@ test('the governed round trip preserves only unambiguous report filters',()=>{
   assert.equal(reportUrl.searchParams.get('pilotage_project'),projectId);
   assert.equal(reportUrl.searchParams.get('pilotage_search'),'margin review');
   assert.equal(reportUrl.searchParams.get('pilotage_owner'),'Finance');
+  assert.equal(reportUrl.searchParams.get('pilotage_axis'),'report-type:executive');
   assert.equal(reportUrl.searchParams.get('pilotage_end'),'2026-10-31');
   assert.equal(reportUrl.searchParams.get('pilotage_layout'),'table');
   assert.equal(reportUrl.searchParams.has('returnTo'),false);

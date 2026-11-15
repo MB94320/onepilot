@@ -43,3 +43,19 @@ export const emptyPilotageRegisterFilters = {
   pilotage_axis: "",
   pilotage_end: "",
 };
+
+export const pilotageReportTypes = ["executive", "portfolio", "commercial", "quality", "finance", "hr"] as const;
+export type PilotageReportType = typeof pilotageReportTypes[number];
+const reportTypePrefix = 'report-type:';
+
+/** The third register filter shares the existing round-trip URL slot. A report
+ * type is explicitly tagged so a legacy objective axis is never a report filter. */
+export function readPilotageReportTypeFilter(search:Pick<URLSearchParams,'getAll'>):PilotageReportType|null {
+  const values=search.getAll('pilotage_axis');
+  if(values.length!==1)return null;
+  return pilotageReportTypes.find(type=>values[0]===reportTypePrefix+type)??null;
+}
+
+export function pilotageReportTypeFilterValue(value:string):string {
+  return pilotageReportTypes.some(type=>type===value)?reportTypePrefix+value:'';
+}
