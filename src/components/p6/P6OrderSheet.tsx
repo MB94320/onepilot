@@ -3,7 +3,7 @@ import {useLayoutEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import type {CostingLine} from '@/lib/business/costing';
-import {orderLineTotal,orderTotal,orderLinesFromCosting,type OrderLine,type CommercialTerms,type OrderVariance} from '@/lib/business/orders';
+import {orderLineTotal,orderTotal,orderAmountReconciliation,orderLinesFromCosting,type OrderLine,type CommercialTerms,type OrderVariance} from '@/lib/business/orders';
 import {goldenInputClassName,goldenSecondaryButtonClassName,useGoldenDiscardChanges} from '@/components/golden/GoldenPage';
 import {P6DataTable} from './P6DataTable';
 import {P6Button,P6ActionMenu,P6Drawer,P6EmptyState} from './P6Primitives';
@@ -21,7 +21,7 @@ import {orderVersionPageSize,readOrderVersionPage} from '@/lib/business/orderVer
 import {parseP6DateInput} from '@/lib/p6-ui/dateInput';
 type Version={id:string;order_id:string;version:number;costing_version_id:string;quote_id:string;quote_reference:string;costing_version:number;ptf_version_id?:string|null;ptf_client_event_id?:string|null;lines:OrderLine[];scope:string;commercial_terms:CommercialTerms;totals:{saleMinor:number;currency:string};variance:OrderVariance;status:'DRAFT'|'PUBLISHED';canPublish:boolean};
 type Choice={id:string;quote_id:string;reference:string;title:string;version:number;currency:string};
-type Detail={order:{id:string;title:string;reference:string;amount:number|null;currency?:string|null};sourceOpportunityId?:string|null;handover?:{projectId:string;versionId:string}|null;versions:Version[];versionsTotal:number;quoteOptions:Choice[];canCreate:boolean};
+type Detail={order:{id:string;title:string;reference:string;amount:number|string|null;currency?:string|null};sourceOpportunityId?:string|null;handover?:{projectId:string;versionId:string}|null;versions:Version[];versionsTotal:number;quoteOptions:Choice[];canCreate:boolean};
 type Costing={id:string;quote_id:string;lines:CostingLine[];scope:string;commercial_terms:CommercialTerms};
 const hasDeliveryDetails=(line:OrderLine)=>/^\d{4}-\d{2}-\d{2}$/.test(line.dueDate)&&parseP6DateInput(line.dueDate.replaceAll('-','/'),'en')!==null&&Boolean(line.deliverable.trim());
 export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,orderVersionOffset,onOrderVersionChange}:{orgId:string;orderId:string;onClose:()=>void;orderVersionId:string;orderVersionOffset:string;onOrderVersionChange:(versionId:string,offset:number)=>void;command:(operation:string,targetId:string|null,payload:Record<string,unknown>,reason:string)=>Promise<unknown>}){
@@ -56,8 +56,6 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
  const result=query.isSuccess&&!query.isFetching&&!query.isPlaceholderData?query.data:null;
  const data=result?.page,offset=result?.offset??preferredOffset;
  const selected=orderVersionId?data?.versions.find(v=>v.id===versionId):data?.versions[0],choice=data?.quoteOptions.find(c=>c.id===costingId);
- const currency=editing?choice?.currency:selected?.totals.currency;
- const orderCurrency=data?.order.currency??currency;
  const sourceQuoteHref=selected?commerceOrderQuoteHref(orgId,selected.quote_id,orderId,selected.id,offset,selected.costing_version_id):null;
  const handover=handoverContextReady&&allowedModules.includes('projects')&&query.isFetchedAfterMount?data?.handover:null;
  const transferredProjectId=commerceRecordId(handover?.projectId),transferredVersionId=commerceRecordId(handover?.versionId);
@@ -84,10 +82,16 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
  const copyScope=useRef<Costing|null>(null);
  useLayoutEffect(()=>{copyScope.current=referenceCosting;return ()=>{copyScope.current=null;};},[referenceCosting,orgId,orderId]);
  const displayed=editing?lines:selected?.lines??[];
- const orderAmount=data?.order.amount;
- const orderAmountMinor=orderAmount==null||!Number.isFinite(Number(orderAmount))?null:Math.round(Number(orderAmount)*100);
  let total:number|null=null;
  try{if(editing||selected)total=orderTotal(displayed);}catch{}
+ const amount=orderAmountReconciliation(total,data?.order.amount,editing?choice?.currency:selected?.totals.currency,data?.order.currency);
+ const {minor:orderAmountMinor,recordedCurrency:orderCurrency,lineCurrency:currency}=amount;
+ const amountIssue=amount.state==='amount-unavailable'?copy.amountUnavailable
+  :amount.state==='currency-unavailable'?copy.amountCurrencyUnavailable
+  :amount.state==='currency-mismatch'?copy.amountCurrencyMismatch(currency??'',orderCurrency??'')
+  :amount.state==='lines-unavailable'?copy.amountLinesUnavailable
+  :amount.state==='amount-mismatch'?(amount.delta===null?copy.amountMismatch:copy.amountDifference(money(Math.abs(amount.delta),orderCurrency),amount.delta>0))
+  :null;
  const dirty=editing&&(Boolean(costingId||scope.trim()||reason.trim())||lines.length>0||Object.values(terms).some(Boolean));
  function begin(){setCostingId(selected?.costing_version_id??'');setLines(selected?.lines.map(l=>({...l}))??[]);setScope(selected?.scope??'');setTerms(selected?.commercial_terms??{});setReason('');setEditing(true);}
  const referenceDataEntered=()=>orderDraftHasReferenceData(lines,scope,terms,Boolean(termsRef.current?.querySelector('[aria-invalid="true"]')));
@@ -107,10 +111,12 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
  }
  function editLine(current?:OrderLine){setLine(current?{...current}:{id:crypto.randomUUID(),lot:'',designation:'',quantity:'1',unitPrice:'0.00',dueDate:terms.deliveryDate??'',deliverable:'',status:'PENDING'});setLineInitial(current??null);}
  const incompleteLines=editing?lines.filter(line=>!hasDeliveryDetails(line)):[];
- const versionValid=Boolean(data?.canCreate&&referenceCosting&&total!==null&&total===orderAmountMinor&&scope.trim()&&reason.trim()&&!incompleteLines.length);
+ const versionValid=Boolean(data?.canCreate&&referenceCosting&&amount.state==='matched'&&scope.trim()&&reason.trim()&&!incompleteLines.length);
  async function saveVersion(){
   if(incompleteLines.length)throw Error(copy.completeDeliveryLines);
-  if(!versionValid||copyScope.current!==referenceCosting||referenceReplacementPending.current)throw Error(copy.missingQuote);
+  if(!data?.canCreate||!referenceCosting||copyScope.current!==referenceCosting||referenceReplacementPending.current)throw Error(copy.missingQuote);
+  if(amountIssue)throw Error(amountIssue);
+  if(!versionValid)throw Error(copy.missingQuote);
   const saved=await command('CREATE_ORDER_VERSION',orderId,{costingVersionId:costingId,lines,scope:scope.trim(),commercialTerms:terms},reason) as {id:string};
   await queryClient.invalidateQueries({queryKey:orderQueryKey,refetchType:'none'});
   onOrderVersionChange(saved.id,0);
@@ -146,7 +152,11 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
    <P6Button onClick={()=>editLine(line)}>{copy.completeDeliveryLine(line.designation)}</P6Button>
   </li>)}</ul>
  </aside>}
- <p className="my-3 text-sm">{copy.totalLines} · {total===null?copy.notAvailable:money(total,currency)} · {copy.orderAmount} · {orderAmountMinor===null?copy.notAvailable:money(orderAmountMinor,orderCurrency)}</p>
+ <div className="my-3 space-y-1 text-sm">
+  <p>{copy.totalLines} · {total===null?copy.notAvailable:money(total,currency)} · {copy.orderAmount} · {orderAmountMinor===null?copy.notAvailable:money(orderAmountMinor,orderCurrency)}</p>
+  {editing&&referenceCosting&&amountIssue&&<p role="status">{amountIssue}</p>}
+  {data&&orderAmountMinor!==null&&!amount.currencyDeclared&&<p>{copy.orderCurrencyMissing}</p>}
+ </div>
  {!editing&&selected&&<p className="my-2 break-words text-xs">{selected.ptf_version_id&&selected.ptf_client_event_id?copy.ptf(selected.ptf_version_id,selected.ptf_client_event_id):copy.noPtf}</p>}
  {!editing&&selected&&<section className="my-4 space-y-3"><h3 className="text-sm font-semibold">{copy.reconcile}</h3><P6SemanticBadge label={varianceLabel(selected.variance.status)} tone={varianceTone(selected.variance.status)}/><p className="text-xs">{copy.varianceHelp}</p><P6DataTable label={copy.variances} rows={selected.variance.items.map((item,i)=>({...item,id:String(i)}))} emptyTitle={copy.noVariance} emptyDescription={copy.noVarianceBody} columns={[{key:'field',label:copy.comparison,value:item=>termLabel(item.field)},{key:'status',label:copy.variance,value:item=>varianceLabel(item.status),render:item=><P6SemanticBadge label={varianceLabel(item.status)} tone={varianceTone(item.status)}/>},{key:'quoted',label:copy.quote,value:item=>item.quoted??copy.lineDetails},{key:'ordered',label:copy.order,value:item=>item.ordered??copy.lineDetails},{key:'reason',label:copy.details,value:item=>item.reason??copy.lineChange}]}/></section>}
  {editing?<P6BusinessForm dirty={dirty} valid={versionValid} onCancel={()=>setEditing(false)} onSave={saveVersion}><label className="block text-sm">{copy.editScope} <span className="text-rose-600 dark:text-rose-400">*</span><textarea required className={goldenInputClassName} value={scope} onChange={e=>setScope(e.target.value)}/></label><div ref={termsRef}><P6CommercialTerms key={termsRevision} value={terms} onChange={setTerms}/></div><label className="block text-sm">{copy.reason} <span className="text-rose-600 dark:text-rose-400">*</span><input required className={goldenInputClassName} value={reason} onChange={e=>setReason(e.target.value)}/></label><p className="text-xs">{copy.saveHelp}</p></P6BusinessForm>:selected&&<><h3 className="mt-4 font-semibold">{copy.orderScope}</h3><p className="mb-4 whitespace-pre-wrap text-sm">{selected.scope}</p><P6CommercialTerms value={selected.commercial_terms}/></>}

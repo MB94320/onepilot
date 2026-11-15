@@ -22,7 +22,9 @@ const versions=Array.from({length:21},(_,index)=>({id:`55555555-5555-4555-8555-$
  lines:[],scope:`Scope ${21-index}`,commercial_terms:{},totals:{saleMinor:0,currency:'EUR'},variance:{status:'MATCH',items:[]},status:'PUBLISHED',canPublish:false}));
 const oldVersion=versions[10];
 const choice={id:costing,quote_id:quote,reference:'QU-001',title:'Quote',version:3,currency:'EUR'};
-const page=(offset:number)=>({order:{id:order,title:'Test order',reference:'ORD-001',amount:0,currency:'EUR'},versionsTotal:versions.length,
+type RegisteredAmount={amount:number|string|null;currency?:string|null};
+const recordedOrderAmount:RegisteredAmount={amount:0,currency:'EUR'};
+const page=(offset:number)=>({order:{id:order,title:'Test order',reference:'ORD-001',...recordedOrderAmount},versionsTotal:versions.length,
  versions:versions.slice(offset,offset+10),quoteOptions:[] as typeof choice[],canCreate:false});
 
 const compile=(path:string)=>ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -114,9 +116,9 @@ test('the order draft does not copy or save a costing after freshness or write e
  const quoteReady={isSuccess:true,data:{quote:{id:quote},versions:[source]}};
  let resolve:(answer:boolean)=>void=()=>assert.fail('Confirmation not opened');
  const selectedPage={...page(0),canCreate:true,quoteOptions:[choice]};
- function render(quoteResult:QuoteResult,lang:'EN'|'FR'='EN',canCreate=true){
+ function render(quoteResult:QuoteResult,lang:'EN'|'FR'='EN',canCreate=true,recorded:Partial<RegisteredAmount>={}){
   let stateIndex=0,refIndex=0,effectIndex=0;
-  return mount(address,lang,{isSuccess:true,data:{page:{...selectedPage,canCreate},offset:0}},undefined,{
+  return mount(address,lang,{isSuccess:true,data:{page:{...selectedPage,order:{...selectedPage.order,...recorded},canCreate},offset:0}},undefined,{
    quoteResult,command:async(...args)=>{commands.push(args);return {id:oldVersion.id};},
    confirm:()=>new Promise(r=>{resolve=r;}),
    react:{useState:(initial:unknown)=>{const i=stateIndex++;if(!(i in states))states[i]=initial;
@@ -172,6 +174,28 @@ test('the order draft does not copy or save a costing after freshness or write e
  }
  assert.match(render({...quoteReady,isSuccess:false,isError:true},'FR').html,/Le chiffrage sélectionné ne peut pas être confirmé/);
  assert.equal(render(quoteReady,'EN',false).form?.valid,false);
+ states[2]=[{...line,unitPrice:'0.30'}];
+ for(const [recorded,message] of [
+  [{amount:'0.29'},/The lines total exceeds the recorded amount by/],
+  [{amount:'0.31'},/The lines total is below the recorded amount by/],
+  [{amount:'0.304'},/The recorded order amount is unavailable or invalid/],
+  [{amount:'0.30',currency:'USD'},/The costing is in EUR and the order is in USD/],
+ ] as const){
+  const rejected=render(quoteReady,'EN',true,recorded);
+  assert.ok(rejected.form);
+  assert.equal(rejected.form.valid,false);
+  assert.match(rejected.html,message);
+  await assert.rejects(rejected.form.onSave(),message);
+ }
+ const differentCurrency=render(quoteReady,'FR',true,{amount:'0.30',currency:'USD'});
+ assert.match(differentCurrency.html,/Le chiffrage est en EUR, la commande en USD/);
+ assert.equal(commands.length,0);
+ assert.equal(render(quoteReady,'EN',true,{amount:'0.3000',currency:'EUR'}).form?.valid,true);
+ const legacy=render(quoteReady,'EN',true,{amount:'0.30',currency:null});
+ assert.equal(legacy.form?.valid,true);
+ assert.match(legacy.html,/The recorded order amount has no declared currency/);
+ assert.match(legacy.html,/Order amount · 0\.30/);
+ states[2]=[line];
  const valid=render(quoteReady);
  assert.ok(valid.form?.valid);
  await valid.form.onSave();
