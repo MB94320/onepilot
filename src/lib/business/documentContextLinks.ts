@@ -177,3 +177,8 @@ export function documentVersionComparison(versions:readonly DocumentVersionRead[
  const comparison=versions.filter(version=>version.id===comparisonId);
  return selected.length===1&&comparison.length===1?{selected:selected[0],comparison:comparison[0]}:null;
 }
+
+export function documentVersionComparisonSwap(versions:readonly DocumentVersionRead[],selectedId:string|null,comparisonId:string|null) {
+ const comparison=documentVersionComparison(versions,selectedId,comparisonId);
+ return comparison?{selectedVersionId:comparison.comparison.id,comparisonVersionId:comparison.selected.id}:null;
+}

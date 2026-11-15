@@ -6,14 +6,15 @@ import {goldenInputClassName} from '@/components/golden/GoldenPage';
 import {P6Button,P6CoverageNotice} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {documentStatusLabel,documentVersionRequestPath,type DocumentVersionRead} from '@/lib/business/documentReferences';
-import {documentVersionComparison} from '@/lib/business/documentContextLinks';
+import {documentVersionComparison,documentVersionComparisonSwap} from '@/lib/business/documentContextLinks';
 import {formatP6DateTime} from '@/lib/p6-ui/formatters';
 
-export function P6DocumentVersionHistory({orgId,documentId,view='catalogue',selectedVersionId=null,onSelectVersion,onClearVersion,verifiedSelectionNotice,renderVerifiedSelection,exactOnly=false,comparisonVersionId=null,invalidComparison=false,onSelectComparison}:{
+export function P6DocumentVersionHistory({orgId,documentId,view='catalogue',selectedVersionId=null,onSelectVersion,onClearVersion,verifiedSelectionNotice,renderVerifiedSelection,exactOnly=false,comparisonVersionId=null,invalidComparison=false,onSelectComparison,onSwapComparison}:{
  orgId:string;documentId:string;view?:'catalogue'|'quality';selectedVersionId?:string|null;onSelectVersion?:(versionId:string)=>void;
  onClearVersion?:()=>void;verifiedSelectionNotice?:ReactNode;
  renderVerifiedSelection?:(version:DocumentVersionRead)=>ReactNode;exactOnly?:boolean;
  comparisonVersionId?:string|null;invalidComparison?:boolean;onSelectComparison?:(versionId:string)=>void;
+ onSwapComparison?:(selectedVersionId:string,comparisonVersionId:string)=>void;
 }) {
  const language=useP6SelectorLanguage();
  const locale=language==='EN'?'en':'fr';
@@ -22,13 +23,13 @@ export function P6DocumentVersionHistory({orgId,documentId,view='catalogue',sele
   retry:'Retry',version:'Version',unauthorized:'Sign in again to view versions.',
   forbidden:'You do not have access to this document version history.',unavailable:'The version register is unavailable.',
   incomplete:'The version register response is incomplete.',open:'Open exact version',selected:'Selected version',selectedUnavailable:'The requested version is not accessible in this document history.',
-  back:'Back to version history',returnToRecord:'Return to current record',compare:'Compare with another version',choose:'Choose a version',comparison:'Version comparison',comparisonUnavailable:'The requested comparison cannot be confirmed in this document history.',clearComparison:'Clear comparison',status:'Status',date:'Recorded on',metadata:'The comparison covers version metadata. The current master file is managed separately.',
+  back:'Back to version history',returnToRecord:'Return to current record',compare:'Compare with another version',choose:'Choose a version',comparison:'Version comparison',comparisonUnavailable:'The requested comparison cannot be confirmed in this document history.',clearComparison:'Clear comparison',openComparison:'Open this version and keep the comparison',status:'Status',date:'Recorded on',metadata:'The comparison covers version metadata. The current master file is managed separately.',
  }:{
   label:'Versions documentaires',title:'Versions documentaires',loading:'Lecture des versions…',empty:'Aucune version accessible dans le registre.',
   retry:'Réessayer',version:'Version',unauthorized:'Reconnectez-vous pour consulter les versions.',
   forbidden:'Vous n’avez pas accès à l’historique des versions de ce document.',unavailable:'Le registre des versions est indisponible.',
   incomplete:'La réponse du registre des versions est incomplète.',open:'Ouvrir la version exacte',selected:'Version sélectionnée',selectedUnavailable:'La version demandée n’est pas accessible dans cet historique documentaire.',
-  back:'Retour à l’historique des versions',returnToRecord:'Revenir à la fiche courante',compare:'Comparer avec une autre version',choose:'Choisir une version',comparison:'Comparaison des versions',comparisonUnavailable:'La comparaison demandée ne peut pas être confirmée dans cet historique.',clearComparison:'Effacer la comparaison',status:'Statut',date:'Date d’enregistrement',metadata:'La comparaison porte sur les métadonnées des versions. Le fichier maître courant est géré séparément.',
+  back:'Retour à l’historique des versions',returnToRecord:'Revenir à la fiche courante',compare:'Comparer avec une autre version',choose:'Choisir une version',comparison:'Comparaison des versions',comparisonUnavailable:'La comparaison demandée ne peut pas être confirmée dans cet historique.',clearComparison:'Effacer la comparaison',openComparison:'Ouvrir cette version et conserver la comparaison',status:'Statut',date:'Date d’enregistrement',metadata:'La comparaison porte sur les métadonnées des versions. Le fichier maître courant est géré séparément.',
  };
  const versions=useQuery<DocumentVersionRead[]>({
   queryKey:['document-versions',orgId,view,documentId],
@@ -79,6 +80,7 @@ export function P6DocumentVersionHistory({orgId,documentId,view='catalogue',sele
     {[comparison.selected,comparison.comparison].map(version=><div key={version.id} className="space-y-1 rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
      <h4 className="font-medium">{copy.version} {version.number}</h4>
      <dl><dt>{copy.status}</dt><dd>{documentStatusLabel(version.status,locale)}</dd><dt>{copy.date}</dt><dd>{formatP6DateTime(version.createdAt,{locale})}</dd></dl>
+     {version.id===comparison.comparison.id&&onSwapComparison&&<P6Button variant="secondary" onClick={()=>{const swap=documentVersionComparisonSwap(versions.data??[],comparison.selected.id,comparison.comparison.id);if(swap)onSwapComparison(swap.selectedVersionId,swap.comparisonVersionId);}}>{copy.openComparison}</P6Button>}
     </div>)}
    </div>
   </section>}

@@ -366,6 +366,10 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    resetMasterDownload();
    setWorkspace({ged_compare_version});
   };
+  const swapDocumentComparison=(ged_version:string,ged_compare_version:string)=>{
+   resetMasterDownload();
+   setWorkspace({ged_version,ged_compare_version});
+  };
   async function downloadMaster(documentId:string,openExternal=false,verifiedVersionId?:string,action:'download'|'inspect'='download') {
     const verifiedVersionContext=!versionAddressPresent||Boolean(verifiedVersionId&&requestedVersion.id===verifiedVersionId);
     if(!selectedScope||!verifiedVersionContext||String(selectedId)!==documentId||!masterExportReady||downloading)return;
@@ -768,7 +772,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    </div></>:<p role="status" className="text-sm">{reviewNavigationLabels.unavailable}</p>}
  </nav>}
  {mode==='sharing'&&!isReview&&catalogueSelectionReady&&!versionAddressPresent&&<DocumentRecordShareAction orgId={orgId} documentId={String(selected.id)}/>}
-{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={selectDocumentVersion} onClearVersion={clearVersionAddress} comparisonVersionId={comparisonVersion.id} invalidComparison={comparisonVersion.ambiguous||("invalid" in comparisonVersion&&comparisonVersion.invalid)} onSelectComparison={selectDocumentComparison}
+{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={selectDocumentVersion} onClearVersion={clearVersionAddress} comparisonVersionId={comparisonVersion.id} invalidComparison={comparisonVersion.ambiguous||("invalid" in comparisonVersion&&comparisonVersion.invalid)} onSelectComparison={selectDocumentComparison} onSwapComparison={swapDocumentComparison}
  renderVerifiedSelection={version=>{
    const searchLink=canOpenVersionInPulse?documentPulseVersionSearchLink(pulseReturnHref,searchParams,String(selected.id),version.id):null;
    const pulseHref=canOpenVersionInPulse&&pulseSourceQuery?(searchLink?.href??documentVersionPulseHref(orgId,pulseSourceQuery,String(selected.id),version.id)):null;
