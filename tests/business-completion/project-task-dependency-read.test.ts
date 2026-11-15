@@ -93,10 +93,13 @@ test('the active Project 360 READ drawer mounts the dependency card outside the 
     return require(name);
   },exports);
   const drawerCode=ts.transpileModule(`const content=(${drawer});`,{compilerOptions}).outputText;
-  const render=(english:boolean,dependenciesAvailable:boolean,milestoneCreating=false,canManage=false)=>{
+  const render=(english:boolean,dependenciesAvailable:boolean,milestoneCreating=false,canManage=false,canReadStaffing=true)=>{
     const values={
       planningTaskRequested:true,taskEditing:false,deliverableCreating:false,projectDeliverableRequested:false,milestoneCreating,
       planningTask:row(task),english,canManage,canEditTask:canManage,canCreatePlanningDeliverable:false,closePlanningTask:()=>{},
+      taskStaffingHref:canReadStaffing?'/project?view=team':null,
+      Link:({href,children}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children),
+      goldenSecondaryButtonClassName:'',Users:()=>null,
       P6Drawer:({children,actions}:React.PropsWithChildren<{actions:React.ReactNode}>)=>React.createElement('section',null,actions,children),
       P6PropertyGrid:()=>null,P6Button:button,canReadPlanningDeliverables:false,
       formatP6Date:formatters.formatP6Date,formatP6Percent:formatters.formatP6Percent,measuredNumber:()=>null,
@@ -112,11 +115,14 @@ test('the active Project 360 READ drawer mounts the dependency card outside the 
   assert.match(readOnly,/Back to the previous task/);
   assert.match(readOnly,/Lag in days -2/);
   assert.doesNotMatch(readOnly,/Edit task/);
+  assert.match(readOnly,/View task assignments/);
+  assert.doesNotMatch(render(true,true,false,false,false),/View task assignments/);
   assert.match(render(true,true,false,true),/Edit task/);
   assert.equal(render(true,true,true),'');
   const availableFrench=render(false,true);
   for(const label of ['Prédécesseurs','Successeurs','Revenir à la tâche précédente'])assert.ok(availableFrench.includes(label),label);
   assert.doesNotMatch(availableFrench,/Modifier la tâche/);
+  assert.match(availableFrench,/Voir les affectations de la tâche/);
   for(const english of [true,false]){
     const unavailable=render(english,false);
     assert.ok(unavailable.includes(projectPlanningDependencyMessage(english)));

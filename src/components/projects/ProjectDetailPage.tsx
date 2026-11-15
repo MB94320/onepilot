@@ -149,6 +149,7 @@ import ProjectSkillRequirementsForm from "@/components/projects/ProjectSkillRequ
 import { ProjectGovernancePanel } from "@/components/projects/ProjectGovernancePanel";
 import { ProjectRequirementsPanel } from "@/components/projects/ProjectRequirementsPanel";
 import { ProjectStaffingPanel } from "@/components/projects/ProjectStaffingPanel";
+import {clearProjectTaskStaffing,projectTaskStaffingHref,readProjectTaskStaffing} from "@/lib/projects/projectTaskStaffing";
 import ProjectAccessHistory from "@/components/projects/ProjectAccessHistory";
 import { mutateProjectRecord } from "@/lib/projects/projectMutations";
 import {projectClientResolver} from '@/lib/projects/projectClientReference';
@@ -985,6 +986,7 @@ export default function ProjectDetailPage({
   const replaceContext=(updates:Record<string,string>)=>{const query=projectDetailQuery(new URLSearchParams(window.location.search),updates);window.history.replaceState(null,'',`${window.location.pathname}${query?`?${query}`:''}`);};
   const setTab=(view:TabKey)=>replaceContext({...projectDetailViewUpdate(view),
     ...(view==='planning'||view==='architecture'?{}:{[projectDependencyFromKey]:''}),
+    ...(view==='team'||!readProjectTaskStaffing(searchParams).requested?{}:clearProjectTaskStaffing),
   });
   const [taskEditing, setTaskEditing] = useState<AnyRow | null>(null);
   const [satisfactionEditing, setSatisfactionEditing] = useState<AnyRow | null>(null);
@@ -1095,6 +1097,12 @@ export default function ProjectDetailPage({
   const planningTaskId=projectPlanningTaskId(context.planningTask);
   const taskInProject=(task:AnyRow)=>task.organization_id===data.organization.id&&task.project_id===project.id;
   const planningTask=planningTaskRequested&&planningTaskId?scopedTasks.find((task:AnyRow)=>taskInProject(task)&&projectPlanningTaskId(task.id)===planningTaskId):null;
+  const taskStaffingSelection=readProjectTaskStaffing(searchParams);
+  const taskStaffingView=tab==='team'&&taskStaffingSelection.requested;
+  const canOpenTaskStaffing=!tenantLoading&&!tenantSwitching&&!tenantError&&active?.id===data.organization.id
+    && (active?.id===orgId||active?.slug===orgId) && allowedModules.includes('projects') && allowedModules.includes('resources');
+  const taskStaffingHref=canOpenTaskStaffing&&planningTask&&!planningTask.archived_at
+    ?projectTaskStaffingHref(orgId,id,planningTask.id,taskView,searchParams):null;
   const planningDeliverables=planningTask&&canReadPlanningDeliverables?projectPlanningDeliverables(data.organization.id,id,planningTask.id,data.deliverables):[];
   const planningDependencies=planningTask&&data.dependenciesAvailable?projectTaskDependencies(data.organization.id,id,planningTask.id,scopedTasks,data.dependencies,readProjectDependencyFrom(searchParams)):null;
   const closePlanningTask=()=>replaceContext(projectTaskDependencySelection(''));
@@ -1481,7 +1489,7 @@ export default function ProjectDetailPage({
                   practicalExample:
                     "Un SPI inférieur à 1 déclenche une revue du chemin critique et de la charge.",
                 }}
-              />} </>} actions={<Link href={portfolioHref} className={goldenSecondaryButtonClassName} prefetch={false}><ArrowLeft size={16} aria-hidden/>{english?'Back to the portfolio':'Retour au portefeuille'}</Link>} primaryAction={tab === "team" && (
+              />} </>} actions={<Link href={portfolioHref} className={goldenSecondaryButtonClassName} prefetch={false}><ArrowLeft size={16} aria-hidden/>{english?'Back to the portfolio':'Retour au portefeuille'}</Link>} primaryAction={tab === "team" && !taskStaffingView && (
              <P6Button variant="primary" onClick={() => setSkillsEditing(true)}>
                <Plus className="h-4 w-4" aria-hidden/>
                Définir les besoins de compétences
@@ -1490,7 +1498,7 @@ export default function ProjectDetailPage({
         />,
         form: hasOpenForm && <>
           {planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&!milestoneCreating&&<P6Drawer title={planningTask?String(planningTask.name):(english?'Task details':'Détail de la tâche')} subtitle={planningTask?String(planningTask.code??planningTask.wbs_code??''):undefined} onClose={closePlanningTask} size="large"
-            actions={planningTask&&canManage&&<>{canEditTask&&<P6Button onClick={()=>setTaskEditing(planningTask)}>{english?'Edit task':'Modifier la tâche'}</P6Button>}{canCreatePlanningDeliverable&&!planningTask.archived_at&&<P6Button onClick={()=>setDeliverableCreating({taskId:String(planningTask.id)})}>{english?'Create linked deliverable':'Créer un livrable lié'}</P6Button>}</>}>
+            actions={planningTask&&<>{taskStaffingHref&&<Link href={taskStaffingHref} prefetch={false} className={goldenSecondaryButtonClassName}><Users size={16} aria-hidden/>{english?'View task assignments':'Voir les affectations de la tâche'}</Link>}{canEditTask&&<P6Button onClick={()=>setTaskEditing(planningTask)}>{english?'Edit task':'Modifier la tâche'}</P6Button>}{canManage&&canCreatePlanningDeliverable&&!planningTask.archived_at&&<P6Button onClick={()=>setDeliverableCreating({taskId:String(planningTask.id)})}>{english?'Create linked deliverable':'Créer un livrable lié'}</P6Button>}</>}>
             {planningTask?<div className="space-y-3"><P6PropertyGrid columns={2} items={[
               {label:english?'Start':'Début',value:formatP6Date(planningTask.start_date,{locale:english?'en':'fr'})},
               {label:english?'Due date':'Échéance',value:formatP6Date(planningTask.due_date,{locale:english?'en':'fr'})},
@@ -1565,7 +1573,7 @@ export default function ProjectDetailPage({
             canRead={Boolean(canReadMilestoneCreation)} canSave={canCreateMilestone} onClose={()=>setMilestoneCreating(null)} onSaved={acceptCreatedMilestone}/>}
           {(tab==='quality'||canCreatePlanningDeliverable)&&canManage&&deliverableCreating&&data.deliverablesAvailable&&<ProjectDeliverableCreateForm orgId={data.organization.id} projectId={id} initialTaskId={deliverableCreating.taskId} initialMilestoneId={deliverableCreating.milestoneId} canSave={canManage} tasks={planningChoices(data.tasks)} milestones={planningChoices(data.milestones)} people={[...data.employeeMap.values()].map((person:AnyRow)=>({id:String(person.id),name:employeeName(person)}))} onClose={()=>setDeliverableCreating(null)} onSaved={createdDeliverable}/>}
         </>,
-        kpis: tab==='planning'
+        kpis: taskStaffingView?null:tab==='planning'
           ? <ProjectExecutionDeliveryMetrics orgId={orgId} organizationId={data.organization.id} projectId={id} deliverables={scopedDeliverables}
               complete={data.deliverablesAvailable} onRetry={()=>void query.refetch()} asOf={new Date().toISOString().slice(0,10)} />
           : <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -1598,7 +1606,7 @@ export default function ProjectDetailPage({
             accent="rose"
           />
         </section>,
-        scope: ["cockpit", "planning", "team", "quality", "finance"].includes(
+        scope: !taskStaffingView && ["cockpit", "planning", "team", "quality", "finance"].includes(
           tab,
         ) && (
           <GoldenFilterBlock
@@ -1993,7 +2001,7 @@ export default function ProjectDetailPage({
             onEditTask={canEditTask ? setTaskEditing : undefined}
           />
         </>}
-        {tab === "team" && (
+        {tab === "team" && !taskStaffingView && (
           <GoldenFilterPanel
             title="Périmètre du radar de compétences"
             subtitle="Affiner la comparaison du besoin projet et des niveaux réels de l’équipe par ressource, chapitre, sous-chapitre, niveau et importance."
@@ -2091,9 +2099,9 @@ export default function ProjectDetailPage({
             </div>
           </GoldenFilterPanel>
         )}
-        {tab === "team" && (
+        {tab === "team" && <ProjectStaffingPanel key={taskStaffingSelection.id??'project'} orgId={orgId} projectId={id} onSaved={()=>void query.refetch()} />}
+        {tab === "team" && !taskStaffingView && (
           <div className="space-y-5">
-            <ProjectStaffingPanel orgId={orgId} projectId={id} onSaved={()=>void query.refetch()} />
             <ProjectTable
               title="Affectations détaillées par tâche"
               suppressExtraction
@@ -2420,7 +2428,7 @@ export default function ProjectDetailPage({
             <ProjectQualityAudits orgId={orgId} projectId={id} projectLabel={`${project.code} · ${project.name}`} onSaved={()=>void query.refetch()}/>
           </div>
         )}
-        {tab === "team" && (
+        {tab === "team" && !taskStaffingView && (
           <ProjectTable
             title="Évaluations et écarts de compétences"
             description="Niveaux accessibles depuis le référentiel RH, besoin Projet et écarts. Les évaluations se modifient en RH selon ses droits ; Définir les besoins de compétences modifie uniquement le besoin Projet. Une donnée non accessible n’est ni zéro ni une absence d’évaluation."
@@ -2480,7 +2488,7 @@ export default function ProjectDetailPage({
             ]}
           />
         )}
-        {tab === "team" && <HrChartCard title="Radar compétences besoin / équipe" description={"Niveaux validés et valides au "+formatDate(skillReferenceDate)+" uniquement · moyenne descriptive, sans preuve de couverture globale. Les déclarations restent dans le registre ; un niveau inconnu n’est jamais zéro."} exportConfig={{type:'radar',data:skillRadar,nameKey:'name',series:[{key:'besoin',label:'Besoin',color:colors.rose},{key:'équipe',label:'Équipe validée',color:colors.emerald}]}}><ResponsiveContainer width="100%" height="100%"><RadarChart data={skillRadar}><PolarGrid/><PolarAngleAxis dataKey="name"/><Radar dataKey="besoin" name="Besoin" stroke={colors.rose} fill={colors.rose} fillOpacity={0.14}/><Radar dataKey="équipe" name="Équipe validée" stroke={colors.emerald} fill={colors.emerald} fillOpacity={0.16}/><Tooltip/><Legend/></RadarChart></ResponsiveContainer></HrChartCard>}
+        {tab === "team" && !taskStaffingView && <HrChartCard title="Radar compétences besoin / équipe" description={"Niveaux validés et valides au "+formatDate(skillReferenceDate)+" uniquement · moyenne descriptive, sans preuve de couverture globale. Les déclarations restent dans le registre ; un niveau inconnu n’est jamais zéro."} exportConfig={{type:'radar',data:skillRadar,nameKey:'name',series:[{key:'besoin',label:'Besoin',color:colors.rose},{key:'équipe',label:'Équipe validée',color:colors.emerald}]}}><ResponsiveContainer width="100%" height="100%"><RadarChart data={skillRadar}><PolarGrid/><PolarAngleAxis dataKey="name"/><Radar dataKey="besoin" name="Besoin" stroke={colors.rose} fill={colors.rose} fillOpacity={0.14}/><Radar dataKey="équipe" name="Équipe validée" stroke={colors.emerald} fill={colors.emerald} fillOpacity={0.16}/><Tooltip/><Legend/></RadarChart></ResponsiveContainer></HrChartCard>}
         {tab === "quality" && (
           <ProjectTable
             title="Audit et conformité projet"

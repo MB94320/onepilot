@@ -52,7 +52,8 @@ test('Project 360 restores the same visible staffing assignment and source filte
  assert.equal(projectStaffingSelectedAssignment([assignment,{...assignment}],back.searchParams),null);
  back.searchParams.append('projectStaffingAssignment',assignment.id);
  assert.equal(projectStaffingSelectedAssignment([assignment],back.searchParams),null);
- assert.match(source,/assignmentsReady\?projectStaffingSelectedAssignment\(data\?\.assignments\?\?\[\],search\)/);
+ assert.match(source,/const visibleAssignments=taskStaffing\.requested\?taskScope\?\.assignments\?\?\[\]:data\?\.assignments\?\?\[\]/);
+ assert.match(source,/assignmentsReady\?projectStaffingSelectedAssignment\(visibleAssignments,search\)/);
  assert.match(source,/requestedAssignment&&assignmentsReady&&!selectedAssignment/);
  assert.match(source,/onView=\{\(\)=>selectAssignment\(r\.id\)\}/);
 });
@@ -62,7 +63,7 @@ test('the Project detail route mounts the canonical assignment panel in the team
  const detail=readFileSync(new URL('../../src/components/projects/ProjectDetailPage.tsx',import.meta.url),'utf8');
  assert.match(route,/<ProjectDetailPage params=\{params\} \{\.\.\.capabilities\}/);
  assert.match(detail,/const context=readProjectDetailContext\(searchParams,initialTab\),tab:TabKey=context\.view/);
- assert.match(detail,/\{tab === "team" && \(\s*<div[^>]*>\s*<ProjectStaffingPanel orgId=\{orgId\} projectId=\{id\}/);
+ assert.match(detail,/\{tab === "team" && <ProjectStaffingPanel key=\{taskStaffingSelection\.id\?\?'project'\} orgId=\{orgId\} projectId=\{id\}/);
 });
 
 test('Project origin rejects malformed, conflicting and changed references while plain Time links keep the RH return',()=>{

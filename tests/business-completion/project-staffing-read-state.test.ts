@@ -3,6 +3,8 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
 import * as projectScope from '../../src/lib/projects/projectResourceScope.ts';
+import * as staffingContract from '../../src/lib/projects/staffingContract.ts';
+import * as requestSecurity from '../../src/lib/business/requestSecurity.ts';
 import {resourcePagedCollection} from '../../src/lib/hr/resourcePagedCollection.ts';
 import {ProjectStaffingReadError,projectStaffingReadCopy,readProjectStaffingResponse} from '../../src/lib/projects/projectStaffingRead.ts';
 
@@ -225,6 +227,87 @@ test('the mounted panel retries the same protected read without exposing stale r
  assert.match(panel,/onClick=\{\(\)=>void query\.refetch\(\)\}>\{readCopy\.retry\}/);
  assert.match(panel,/requestedAssignment&&<P6Button onClick=\{\(\)=>selectAssignment\(''\)\}>\{readCopy\.close\}/);
  assert.match(panel,/if\(!assignmentsReady\|\|!data\?\.canWrite\)throw Error/);
- assert.match(panel,/editor&&data\.canWrite&&assignmentsReady&&<P6Drawer/);
+ assert.match(panel,/editor&&\(\(data\?\.canWrite&&assignmentsReady\)\|\|\(taskStaffing\.requested&&taskStaffingAuthorized\)\)&&\s*<P6Drawer/);
+ assert.match(panel,/if\(!pendingTask&&\(!assignmentsReady\|\|!data\?\.canWrite\|\|!taskScope/);
+ assert.match(panel,/if\(pendingTask\)\{await verifyTaskAssignment\(pendingTask\);return;\}/);
  assert.doesNotMatch(panel,/description=\{query\.error\.message\}/);
+});
+
+test('the protected task assignment command enforces project READ and WRITE, the WBS dates, and a stable replay identifier',async()=>{
+ const source=readFileSync('src/app/api/organizations/[orgId]/projects/[id]/staffing/route.ts','utf8');
+ const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+ const tenant='tenant-a',orgId='asteria',taskId='c2900000-0000-4000-8000-000000000002';
+ const employeeId='c2900000-0000-4000-8000-000000000003',assignmentId='c2900000-0000-4000-8000-000000000004';
+ const input={id:assignmentId,taskId,employeeId,needId:'',startDate:'2026-11-16',endDate:'2026-11-19',plannedHours:12,allocationPercent:0.25,reason:'Assembly test'};
+ let access:'read-only'|'denied'|'write'='denied';
+ let saved:Record<string,unknown>|null=null;
+ let inserts=0;
+ class AuthorizationError extends Error{
+  readonly code:string;
+  readonly status:number;
+  constructor(code:string,status:number){super(code);this.code=code;this.status=status;}
+ }
+ const deps:Record<string,unknown>={
+  'next/server':{NextResponse:Response},
+  '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:tenant,slug:orgId}],allowedModules:['projects','resources']})},
+  '@/lib/server/authorization/projectEditAccess':{requireProjectEditAccess:async(org:string,project:string)=>{
+   assert.deepEqual([org,project],[orgId,projectId]);
+   if(access!=='write')throw new AuthorizationError('GRANT_DENIED',403);
+  }},
+  '@/lib/server/authorization/requireOrganizationAccess':{OrganizationAuthorizationError:AuthorizationError},
+  '@/lib/business/requestSecurity':requestSecurity,
+  '@/lib/projects/projectResourceScope':projectScope,
+  '@/lib/projects/staffingContract':staffingContract,
+  '@/lib/supabase/server':{createClient:async()=>({
+   async rpc(name:string,args:unknown){
+    assert.equal(name,'p6_project_resource_scope');
+    assert.deepEqual(args,{p_tenant:tenant,p_project:projectId});
+    if(access==='denied')return {error:{code:'42501',message:'denied'},data:null};
+    return {error:null,data:{currentSnapshot:{project:{id:projectId,code:'ATLAS'},tasks:[
+     {id:taskId,name:'Assembly',startDate:'2026-11-16',dueDate:'2026-11-20',plannedHours:24},
+    ]},people:[{id:employeeId,name:'QA Rider'}]}};
+   },
+   from(table:string){
+    assert.equal(table,'project_staffing_assignments');
+    const filters:Record<string,string>={};
+    const query={
+     select(){return query;},
+     eq(key:string,value:string){filters[key]=value;return query;},
+     async maybeSingle(){assert.deepEqual(filters,{id:assignmentId,organization_id:tenant,project_id:projectId});return {data:saved,error:null};},
+     insert(payload:Record<string,unknown>){
+      inserts++;
+      assert.equal(payload.id,assignmentId);
+      assert.equal(payload.organization_id,tenant);
+      assert.equal(payload.project_id,projectId);
+      assert.equal(payload.task_id,taskId);
+      assert.equal(payload.assignment_status,'planned');
+      saved=payload;
+      return query;
+     },
+     async single(){return {data:{id:assignmentId},error:null};},
+    };
+    return query;
+   },
+  })},
+ };
+ const output={} as typeof import('../../src/app/api/organizations/[orgId]/projects/[id]/staffing/route');
+ new Function('require','exports',outputText)((key:string)=>deps[key]??{},output);
+ const url=`http://local.test/api/organizations/${orgId}/projects/${projectId}/staffing`;
+ const request=(body:typeof input,org=orgId)=>output.POST(new Request(url,{
+  method:'POST',headers:{'Content-Type':'application/json','Origin':'http://local.test'},body:JSON.stringify(body),
+ }),{params:Promise.resolve({orgId:org,id:projectId})});
+ assert.equal((await request(input)).status,403);
+ access='read-only';
+ assert.equal((await request(input)).status,403);
+ access='write';
+ assert.equal((await request(input,'nexa')).status,403);
+ assert.equal((await request({...input,endDate:'2026-11-21'})).status,400);
+ assert.equal((await request({...input,taskId:'c2900000-0000-4000-8000-000000000005'})).status,400);
+ assert.equal(inserts,0);
+ const first=await request(input);
+ assert.equal(first.status,200);
+ assert.deepEqual(await first.json(),{ok:true,id:assignmentId});
+ assert.equal((await request(input)).status,200);
+ assert.equal((await request({...input,plannedHours:13})).status,400);
+ assert.equal(inserts,1);
 });
