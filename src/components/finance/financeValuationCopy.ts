@@ -20,7 +20,7 @@ export const financeValuationCopy={
     partial:(unavailable:number)=>unavailable+' période(s) non évaluables sur cette mesure.',
     empty:'Aucune période financière dans ce périmètre.',
     items:{
-      'valuation-receivables':{title:'Créances ouvertes',cause:'Solde restant à encaisser strictement positif.',recommendation:'Vérifiez les échéances et préparez les relances depuis Recouvrement.'},
+      'valuation-receivables':{title:'Créances ouvertes',cause:'Solde à encaisser strictement positif après rapprochement des montants facturé et encaissé.',recommendation:'Vérifiez les échéances dans Recouvrement. Traitez les soldes incohérents ou les clôtures non attestées dans les alertes de ce module.'},
       'valuation-billing':{title:'Production à rapprocher de la facturation',cause:'Production non facturée ou produit constaté d’avance strictement positif.',recommendation:'Rapprochez la production des factures et jalons contractuels.'},
       'valuation-margin':{title:'Marges critiques',cause:'Marge négative ou taux de marge inférieur à 10 %.',recommendation:'Vérifiez le coût complet et le reste à faire des périodes concernées.'},
     },
@@ -48,7 +48,7 @@ export const financeValuationCopy={
     partial:(unavailable:number)=>unavailable+' periods could not be assessed for this measure.',
     empty:'No financial periods in this scope.',
     items:{
-      'valuation-receivables':{title:'Open receivables',cause:'Outstanding balance strictly above zero.',recommendation:'Review due dates and prepare reminders in Collections.'},
+      'valuation-receivables':{title:'Open receivables',cause:'Outstanding balance above zero after reconciling invoiced and collected amounts.',recommendation:'Review due dates in Collections. Use its alerts to review inconsistent balances or unverified closures.'},
       'valuation-billing':{title:'Production to reconcile with invoicing',cause:'Unbilled production or deferred revenue strictly above zero.',recommendation:'Reconcile production with invoices and contractual milestones.'},
       'valuation-margin':{title:'Critical margins',cause:'Negative margin or a margin rate below 10%.',recommendation:'Review full cost and cost to complete for the affected periods.'},
     },

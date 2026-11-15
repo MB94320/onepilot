@@ -4,6 +4,7 @@ import {test} from 'node:test';
 
 import {getFinanceCollectionsCopy} from '../../src/components/finance/financeCollectionsCopy.ts';
 import {financeValuationCopy} from '../../src/components/finance/financeValuationCopy.ts';
+import {financeReceivable} from '../../src/lib/business/financePeriods.ts';
 import {financeCollectionCurrencyCoverage} from '../../src/lib/finance/collectionCurrencyCoverage.ts';
 import {financeValuationAlertStatus,readFinanceValuationAlert} from '../../src/lib/finance/valuationAlerts.ts';
 import {formatP6Month,formatP6Percent} from '../../src/lib/p6-ui/formatters.ts';
@@ -62,8 +63,8 @@ test('valuation copy binds complete FR EN surfaces and locale-aware formats',()=
  assert.equal(formatP6Percent(12.5,{locale:'fr',precision:1}),'12,5 %');
  assert.equal(formatP6Percent(12.5,{locale:'en',precision:1}),'12.5 %');
  assert.notEqual(formatP6Month('2026-09-01',{locale:'fr'}),formatP6Month('2026-09-01',{locale:'en'}));
- assert.match(page,/isValuation\?valuationCopy\.page:basePage/);
- assert.match(page,/isValuation\?valuationCopy\.help:financeHelp\(mode\)/);
+ assert.match(page,/isValuation\?valuationCopy\.page:(?:expensesOnly\?expenseCopy\.page:)?basePage/);
+ assert.match(page,/isValuation\?valuationCopy\.help:(?:expensesOnly\?expenseCopy\.help:)?financeHelp\(mode\)/);
  assert.match(page,/isValuation\?valuationCopy\.form\.fields\[field\.key\]:field\.label/);
  assert.match(page,/isValuation\?collectionMonth\(row\.period\?\.period_start\):month/);
  assert.match(page,/isValuation\?valuationPercent\(row\.period\?\.marginRate\):pct/);
@@ -81,12 +82,13 @@ test('valuation exports retain the existing fresh Finance READ EXPORT authority 
 
 test('valuation alerts distinguish measured zero, missing facts and actionable periods',()=>{
  const empty={outstanding:null,unbilled_revenue_amount:null,pca_amount:null,marginAmount:null,marginRate:null};
- const zero={outstanding:0,unbilled_revenue_amount:0,pca_amount:0,marginAmount:0,marginRate:null};
+ const zero={outstanding:0,invoiced_amount:0,collected_amount:0,unbilled_revenue_amount:0,pca_amount:0,marginAmount:0,marginRate:null};
  for(const signal of ['valuation-receivables','valuation-billing','valuation-margin'] as const){
   assert.equal(financeValuationAlertStatus(empty,signal),null);
   assert.equal(financeValuationAlertStatus(zero,signal),false);
  }
- assert.equal(financeValuationAlertStatus({...empty,outstanding:6},'valuation-receivables'),true);
+ assert.equal(financeValuationAlertStatus({...empty,outstanding:6,invoiced_amount:10,collected_amount:4},'valuation-receivables'),true);
+ assert.equal(financeValuationAlertStatus({...empty,outstanding:6},'valuation-receivables'),null);
  assert.equal(financeValuationAlertStatus({...empty,pca_amount:7},'valuation-billing'),true);
  assert.equal(financeValuationAlertStatus({...empty,unbilled_revenue_amount:0},'valuation-billing'),null);
  assert.equal(financeValuationAlertStatus({...empty,marginAmount:-1},'valuation-margin'),true);
@@ -94,6 +96,26 @@ test('valuation alerts distinguish measured zero, missing facts and actionable p
  assert.equal(financeValuationAlertStatus({...empty,marginAmount:3,marginRate:18},'valuation-margin'),false);
  assert.equal(readFinanceValuationAlert('valuation-margin'),'valuation-margin');
  assert.equal(readFinanceValuationAlert('outstanding'),null);
+});
+
+test('the active valuation alert opens only reconciled positive source periods',()=>{
+ const measures={unbilled_revenue_amount:null,pca_amount:null,marginAmount:null,marginRate:null};
+ const receivables=[
+  {...measures,id:'measured',outstanding_amount:60,invoiced_amount:100,collected_amount:40},
+  {...measures,id:'derived',outstanding_amount:null,invoiced_amount:100,collected_amount:40},
+  {...measures,id:'historical-gap',outstanding_amount:160,invoiced_amount:100,collected_amount:40},
+  {...measures,id:'invalid-negative',outstanding_amount:-1,invoiced_amount:100,collected_amount:40},
+  {...measures,id:'overcollected',outstanding_amount:30,invoiced_amount:100,collected_amount:120},
+  {...measures,id:'unverified-closure',outstanding_amount:60,invoiced_amount:100,collected_amount:40,collection_status:'collected',invoice_reference:'INV-1'},
+  {...measures,id:'attested-writeoff',outstanding_amount:60,invoiced_amount:100,collected_amount:40,collection_status:'written_off',invoice_reference:'INV-2',comment:'Approved exception'},
+  {...measures,id:'recorded-zero',outstanding_amount:0,invoiced_amount:100,collected_amount:100},
+ ];
+ const states=receivables.map(row=>({id:row.id,state:financeValuationAlertStatus({...row,outstanding:financeReceivable(row).outstanding},'valuation-receivables')}));
+ assert.deepEqual(states.filter(row=>row.state===true).map(row=>row.id),['measured','derived']);
+ assert.deepEqual(states.filter(row=>row.state===null).map(row=>row.id),['historical-gap','invalid-negative','overcollected','unverified-closure']);
+ assert.deepEqual(states.filter(row=>row.state===false).map(row=>row.id),['attested-writeoff','recorded-zero']);
+ assert.match(financeValuationCopy.FR.signal.items['valuation-receivables'].cause,/après rapprochement/);
+ assert.match(financeValuationCopy.EN.signal.items['valuation-receivables'].cause,/after reconciling/);
 });
 
 test('valuation opens source periods using the persisted scoped register and offers a return',()=>{
