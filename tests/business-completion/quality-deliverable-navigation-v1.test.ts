@@ -157,6 +157,19 @@ test('a milestone origin survives the optional controls round trip',()=>{
  const back=new URL(source.href,'http://localhost:3000').searchParams;
  assert.deepEqual(readProjectPlanningMilestone(back),{requested:true,id:milestoneId});
  assert.equal(back.get('ganttScale'),'month');
+ const milestones=[{id:milestoneId,name:'Delivery'}];
+ assert.equal(projectDeliverableMilestoneSource(tenant,exact,{id:projectId},[...milestones,...milestones],qualityReturn.searchParams),null);
+ for(const key of ['projectId','recordId','sourcePlanningMilestone']){
+  const ambiguous=new URLSearchParams(qualityReturn.searchParams);
+  ambiguous.append(key,ambiguous.get(key)!);
+  assert.equal(projectDeliverableMilestoneSource(tenant,exact,{id:projectId},milestones,ambiguous),null);
+ }
+ const foreign=new URLSearchParams(qualityReturn.searchParams);
+ foreign.set('recordId','ffffffff-ffff-4fff-8fff-ffffffffffff');
+ assert.equal(projectDeliverableMilestoneSource(tenant,exact,{id:projectId},milestones,foreign),null);
+ foreign.set('recordId',exact.id);
+ foreign.set('recordProjectId','ffffffff-ffff-4fff-8fff-ffffffffffff');
+ assert.equal(projectDeliverableMilestoneSource(tenant,exact,{id:projectId},milestones,foreign),null);
 });
 
 test('Project deliverable origin also survives the optional controls round trip',()=>{

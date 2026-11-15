@@ -5,7 +5,7 @@ import {aggregateP6RegionMeasures,aggregateP6WorldMeasures} from '../../src/lib/
 import {commerceMetrics} from '../../src/lib/business/commerceMetrics.ts';
 import {commerceOpportunitiesInMapScope} from '../../src/lib/business/commerceGeography.ts';
 import {calculatePlanningNetwork} from '../../src/lib/business/projectPlanning.ts';
-import {projectDeliverableQualityHref,projectDeliverableReturnHref,projectDetailQuery,readProjectDeliverableSelection,resolveProjectDeliverable} from '../../src/lib/projects/projectDetailNavigation.ts';
+import {projectDeliverableMilestoneSource,projectDeliverableQualityHref,projectDeliverableReturnHref,projectDetailQuery,projectMilestoneDeliverableHref,readProjectDeliverableSelection,resolveProjectDeliverable} from '../../src/lib/projects/projectDetailNavigation.ts';
 import {readQualityDeliverableContext} from '../../src/lib/projects/qualityDeliverableRead.ts';
 import {qualityDeliveryControlHref,qualityDeliveryControlReturnHref,readProjectDeliveryControlSelection,resolveProjectDeliveryControl,resolveQualityDeliverable} from '../../src/lib/projects/qualityDeliverableNavigation.ts';
 import {deliverableReadDecision} from '../../src/lib/projects/deliverableReadDecision.ts';
@@ -231,16 +231,27 @@ test('WBS hands the same authorized delivery and its proof reference to Quality 
   await assert.rejects(readQualityDeliverableContext({...authorized,readDeliverable:async()=>({...delivery,project_id:foreign.project.id}),readMilestones:skip}),{reason:'recordUnavailable'});
   assert.equal(forbiddenSources,0);
 
-  const partial=await readQualityDeliverableContext({...authorized,readMilestones:skip,
+  const milestone={id:s.milestone.id,name:s.milestone.code,organization_id:s.organization_id,project_id:s.project.id,archived_at:null};
+  let allowedMilestoneReads=0;
+  const partial=await readQualityDeliverableContext({...authorized,
+   readMilestones:async(id?:string)=>{assert.equal(id,s.milestone.id);allowedMilestoneReads++;return [milestone];},
    readStaffing:async()=>Response.json({error:'STAFFING_PROJECT_SOURCE_UNAVAILABLE'},{status:503}),
    readProjectReference:async()=>Response.json({project:{id:s.project.id,organization_id:s.organization_id}}),
   });
   assert.equal(partial.record,delivery);
   assert.equal(partial.staffing,null);
-  assert.equal(partial.milestones,null);
+  assert.deepEqual(partial.milestones,[milestone]);
   assert.deepEqual(partial.verifiedProject,{id:s.project.id});
   assert.equal(projectDeliverableReturnHref(s.slug,s.organization_id,delivery,partial.verifiedProject,quality.searchParams),backToProject);
+  const fromMilestone=projectMilestoneDeliverableHref(s.slug,delivery,new URLSearchParams('ganttScale=month'));
+  assert.ok(fromMilestone);
+  const source=projectDeliverableMilestoneSource(s.slug,delivery,partial.verifiedProject,partial.milestones,new URL(fromMilestone,base).searchParams);
+  assert.ok(source);
+  const returnedToMilestone=new URL(source.href,base);
+  assert.equal(returnedToMilestone.pathname,`/${s.slug}/projects/${s.project.id}`);
+  assert.deepEqual(Object.fromEntries(returnedToMilestone.searchParams),{view:'planning',planningMilestone:milestone.id,ganttScale:'month'});
   assert.equal(forbiddenSources,0);
+  assert.equal(allowedMilestoneReads,1);
  }
 });
 

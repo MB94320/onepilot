@@ -156,7 +156,11 @@ test('Quality delegates deliverable creation and editing to the canonical Projec
  assert.match(source,/projectDeliverablePlanningSource\(orgId,\{project_id:record\.project_id,task_id:record\.task_id\},staffing\?\?\{tasks:\[\]\},searchParams\)/);
  assert.match(source,/!query\.isFetchedAfterMount\|\|query\.error/);
  assert.match(source,/planningSource\?\.kind==='linked'&&<Link[^>]+href=\{planningSource.href\}/);
- assert.match(source,/projectDeliverableMilestoneSource\(orgId,record,staffing\?\.project,milestones,searchParams\)/);
+ assert.match(source,/record&&canReturnToProject&&!query\.isFetching\?projectDeliverableMilestoneSource\(orgId,record,staffing\?\.project\?\?verifiedProject,milestones,searchParams\)/);
+ assert.match(source,/\.select\('id,name,organization_id,project_id,archived_at'\)\.eq\('organization_id',organizationId\)\.eq\('project_id',projectId\)\.is\('archived_at',null\)/);
+ assert.match(source,/milestoneId\?milestones\.eq\('id',milestoneId\):milestones/);
+ assert.match(source,/No milestone linked/);
+ assert.match(source,/Jalon lié non vérifiable/);
  assert.match(source,/milestoneSource&&<Link[^>]+href=\{milestoneSource.href\}/);
  const project=readFileSync('src/components/projects/ProjectDetailPage.tsx','utf8');
  assert.match(project,/planningTask&&canReadPlanningDeliverables\?projectPlanningDeliverables\(data\.organization\.id,id,planningTask\.id,data\.deliverables\)/);
@@ -190,6 +194,58 @@ test('a confirmed minimal Project read restores navigation during a Staffing out
  await assert.rejects(readQualityDeliverableContext({...readOptions,readStaffing:async()=>new Response(null,{status:403}),
   readProjectReference:async()=>assert.fail('No fallback after explicit denial'),
  }),rejectsFor('projectDenied'));
+});
+
+test('the independent milestone read restores the exact planning return after a Staffing outage',async()=>{
+ const milestoneId='f191e2fc-2a5a-4de9-999d-000000000005';
+ const linked={...record,id:'c2920000-0000-4000-8000-000000000005',milestone_id:milestoneId};
+ const milestone={id:milestoneId,name:'Handover',organization_id:organizationId,project_id:projectId,archived_at:null};
+ const calls:string[]=[];
+ const fetchOptions={...readOptions,recordId:linked.id,readDeliverable:async()=>linked,
+  readStaffing:async()=>Response.json({error:'STAFFING_PROJECT_SOURCE_UNAVAILABLE'},{status:503}),
+  readProjectReference:async()=>{calls.push('Project READ');return Response.json({project:{id:projectId,organization_id:organizationId}});},
+  readMilestones:async(id?:string)=>{calls.push('milestone '+id);return [milestone];},
+ };
+ const context=await readQualityDeliverableContext(fetchOptions);
+ assert.deepEqual(calls,['Project READ','milestone '+milestoneId]);
+ assert.deepEqual(context,{record:linked,staffing:null,milestones:[milestone],verifiedProject:{id:projectId}});
+ assert.equal(projectDeliverablePlanningSource('asteria-industries',linked,context.staffing??{tasks:[]}).kind,'unavailable');
+ const href=projectMilestoneDeliverableHref('asteria-industries',linked,new URLSearchParams('ganttScale=month&q=handover&returnTo=https://outside.invalid'))!;
+ const reloaded=new URL(new URL(href,'http://localhost').href);
+ const source=projectDeliverableMilestoneSource('asteria-industries',linked,context.verifiedProject,context.milestones,reloaded.searchParams);
+ assert.ok(source);
+ const back=new URL(source.href,'http://localhost');
+ assert.equal(back.pathname,'/asteria-industries/projects/'+projectId);
+ assert.deepEqual(Object.fromEntries(back.searchParams),{view:'planning',planningMilestone:milestoneId,q:'handover',ganttScale:'month'});
+});
+
+test('missing, foreign or inconsistent milestone evidence never creates Planning links or write authority',async()=>{
+ const milestoneId='f191e2fc-2a5a-4de9-999d-000000000005';
+ const linked={...record,id:'c2920000-0000-4000-8000-000000000005',milestone_id:milestoneId};
+ const milestone={id:milestoneId,name:'Handover',organization_id:organizationId,project_id:projectId,archived_at:null};
+ const fetchOptions={...readOptions,recordId:linked.id,readDeliverable:async()=>linked,
+  readStaffing:async()=>Response.json({error:'STAFFING_PROJECT_SOURCE_UNAVAILABLE'},{status:503}),
+  readProjectReference:async()=>Response.json({project:{id:projectId,organization_id:organizationId}}),
+ };
+ const href=projectMilestoneDeliverableHref('asteria-industries',linked,new URLSearchParams())!;
+ const reloaded=new URL(href,'http://localhost');
+ for(const rows of [[],[{...milestone,id:taskId}],[{...milestone,organization_id:'tenant-2'}],[{...milestone,project_id:otherProjectId}],
+  [milestone,milestone],[{...milestone,archived_at:'2026-11-15'}]]){
+  const context=await readQualityDeliverableContext({...fetchOptions,readMilestones:async()=>rows});
+  assert.equal(context.staffing,null);
+  assert.deepEqual(context.milestones,rows.length===0?[]:null);
+  assert.equal(projectDeliverableMilestoneSource('asteria-industries',linked,context.verifiedProject,context.milestones,reloaded.searchParams),null);
+ }
+ const sourceError=await readQualityDeliverableContext({...fetchOptions,readMilestones:async()=>{throw Error('RLS read unavailable');}});
+ assert.deepEqual(sourceError,{record:linked,staffing:null,milestones:null,verifiedProject:{id:projectId}});
+ let attemptedReads=0;
+ const readMilestones=async()=>{attemptedReads++;return [milestone];};
+ for(const status of [401,403,404]){
+  await assert.rejects(readQualityDeliverableContext({...fetchOptions,readProjectReference:async()=>new Response(null,{status}),readMilestones}),rejectsFor('projectDenied'));
+ }
+ const wrongTenant=await readQualityDeliverableContext({...fetchOptions,readProjectReference:async()=>Response.json({project:{id:projectId,organization_id:'tenant-2'}}),readMilestones});
+ assert.equal(wrongTenant.verifiedProject,undefined);
+ assert.equal(attemptedReads,0);
 });
 
 test('an exact alternate Project READ unlocks just the unique governed delivery checks and its review',async()=>{

@@ -15,7 +15,7 @@ import ProjectEntityForm from '@/components/projects/ProjectEntityForm';
 import {ProjectDeliverableCreateForm} from '@/components/projects/ProjectDeliverableCreateForm';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {projectFieldOptions} from '@/lib/projects/projectFieldReferences';
-import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,projectDeliverableReturnHref} from '@/lib/projects/projectDetailNavigation';
+import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,projectDeliverableReturnHref,projectPlanningTaskId} from '@/lib/projects/projectDetailNavigation';
 import {QualityDeliverableReadError,qualityDeliverableControlsAvailable,readQualityDeliverableContext,readQualityDeliveryControl} from '@/lib/projects/qualityDeliverableRead';
 import {projectDeliveryReviewHref,qualityDeliveryControlHref} from '@/lib/projects/qualityDeliverableNavigation';
 import {deliverableReadDecision} from '@/lib/projects/deliverableReadDecision';
@@ -53,8 +53,9 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
     const result=await db.from('project_deliverables').select('*').eq('organization_id',organizationId).eq('project_id',projectId).eq('id',recordId??'').is('archived_at',null).abortSignal(signal).maybeSingle();
     return result.error?null:result.data;
    },
-   readMilestones:async()=>{
-    const result=await db.from('project_milestones').select('id,name').eq('organization_id',organizationId).eq('project_id',projectId).is('archived_at',null).abortSignal(signal);
+   readMilestones:async milestoneId=>{
+    const milestones=db.from('project_milestones').select('id,name,organization_id,project_id,archived_at').eq('organization_id',organizationId).eq('project_id',projectId).is('archived_at',null);
+    const result=await (milestoneId?milestones.eq('id',milestoneId):milestones).abortSignal(signal);
     if(result.error)throw result.error;
     return result.data??[];
    },
@@ -104,9 +105,15 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
  const missing=text('Non renseigné','Not provided');
  const label=(field:string)=>String(record?.[field]??missing);
  const planningSource=record?projectDeliverablePlanningSource(orgId,{project_id:record.project_id,task_id:record.task_id},staffing??{tasks:[]},searchParams):null;
- const milestoneSource=record?projectDeliverableMilestoneSource(orgId,record,staffing?.project,milestones,searchParams):null;
+ const milestoneSource=record&&canReturnToProject&&!query.isFetching?projectDeliverableMilestoneSource(orgId,record,staffing?.project??verifiedProject,milestones,searchParams):null;
+ const linkedMilestoneId=projectPlanningTaskId(record?.milestone_id);
+ const linkedMilestones=linkedMilestoneId&&canReturnToProject&&!query.isFetching?milestones?.filter(milestone=>projectPlanningTaskId(milestone.id)===linkedMilestoneId):undefined;
+ const milestoneName=linkedMilestones?.length===1?linkedMilestones[0].name:null;
  const projectReturnHref=record&&canReturnToProject&&!query.isFetching?projectDeliverableReturnHref(orgId,organizationId,record,staffing?.project??verifiedProject,searchParams):null;
- const planningCopy=english?{title:'Schedule and source links',planned:'Planned date',replanned:'Rescheduled date',task:'WBS / task',milestone:'Milestone',open:'Open task in Project Planning',notLinked:'No task linked',unavailable:'Linked task unavailable in the current project scope',unverified:'Linked task could not be verified',milestoneUnavailable:'Milestone unavailable or not linked'}:{title:'Planning et liens sources',planned:'Date planifiée',replanned:'Date replanifiée',task:'WBS / tâche',milestone:'Jalon',open:'Ouvrir la tâche dans le planning Projet',notLinked:'Aucune tâche liée',unavailable:'Tâche liée indisponible dans le périmètre du projet',unverified:'Tâche liée non vérifiable',milestoneUnavailable:'Jalon indisponible ou non lié'};
+ const planningCopy=english?{title:'Schedule and source links',planned:'Planned date',replanned:'Rescheduled date',task:'WBS / task',milestone:'Milestone',open:'Open task in Project Planning',notLinked:'No task linked',unavailable:'Linked task unavailable in the current project scope',unverified:'Linked task could not be verified',milestoneUnavailable:'Linked milestone unavailable in this project',milestoneUnverified:'Linked milestone could not be verified',milestoneNotLinked:'No milestone linked'}:{title:'Planning et liens sources',planned:'Date planifiée',replanned:'Date replanifiée',task:'WBS / tâche',milestone:'Jalon',open:'Ouvrir la tâche dans le planning Projet',notLinked:'Aucune tâche liée',unavailable:'Tâche liée indisponible dans le périmètre du projet',unverified:'Tâche liée non vérifiable',milestoneUnavailable:'Jalon lié indisponible dans ce projet',milestoneUnverified:'Jalon lié non vérifiable',milestoneNotLinked:'Aucun jalon lié'};
+ const milestoneLabel=record?.milestone_id==null||record.milestone_id===''?planningCopy.milestoneNotLinked:
+  !linkedMilestoneId||!linkedMilestones||linkedMilestones.length>1?planningCopy.milestoneUnverified:
+  milestoneName??planningCopy.milestoneUnavailable;
  const dateOptions={locale:english?'en':'fr',fallback:missing} as const;
  return <P6Drawer size="large" expandable title={record?label('name'):copy.create} subtitle={record?label('code'):undefined} onClose={onClose} footer={<><P6Button onClick={onClose}>{copy.close}</P6Button>{requirementReturnHref&&<Link href={requirementReturnHref} className={goldenSecondaryButtonClassName} prefetch={false}><ArrowLeft size={16} aria-hidden/>{text('Revenir à l’exigence source','Back to the source requirement')}</Link>}{projectReturnHref&&<Link href={projectReturnHref} className={goldenSecondaryButtonClassName} prefetch={false}><ArrowLeft size={16} aria-hidden/>{text('Revenir au livrable Projet','Back to the Project deliverable')}</Link>}{record&&<P6Button disabled={!editable} disabledReason={copy.readOnly} onClick={()=>setMode('edit')}>{copy.edit}</P6Button>}</>}>
   {!staffing||!milestones?<P6CoverageNotice title={copy.partial} tone="warning" action={<P6Button loading={query.isFetching} onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}>{!staffing?copy.staffingPartial:copy.milestonesPartial}</P6CoverageNotice>:!editable&&<p className="text-sm">{copy.readOnly}</p>}
@@ -115,7 +122,7 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
    {label:planningCopy.planned,value:formatP6Date(record.planned_date as string,dateOptions)},
    {label:planningCopy.replanned,value:formatP6Date(record.replanned_date as string,dateOptions)},
    {label:planningCopy.task,value:planningSource?.kind==='linked'?planningSource.name:planningSource?.kind==='unavailable'?(staffing?planningCopy.unavailable:planningCopy.unverified):planningCopy.notLinked},
-   {label:planningCopy.milestone,value:milestones?.find(m=>m.id===record.milestone_id)?.name??planningCopy.milestoneUnavailable},
+   {label:planningCopy.milestone,value:milestoneLabel},
   ]}/><div className="mt-3 flex flex-wrap gap-2">{milestoneSource&&<Link className={goldenSecondaryButtonClassName} href={milestoneSource.href} prefetch={false}>{text('Revenir au jalon source','Back to the source milestone')}</Link>}{planningSource?.kind==='linked'&&<Link className={goldenSecondaryButtonClassName} href={planningSource.href} prefetch={false}>{planningSource.fromPlanning?(english?'Back to the source task':'Revenir à la tâche source'):planningCopy.open}</Link>}</div></P6SectionCard>
   <P6SectionCard title={text('Critères, contrôles et décision client','Criteria, checks and client decision')}>
    <p className="whitespace-pre-wrap text-sm">{label('acceptance_criteria')}</p>

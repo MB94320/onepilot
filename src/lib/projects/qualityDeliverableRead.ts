@@ -1,4 +1,5 @@
 import {resolveProjectDeliveryControl} from './qualityDeliverableNavigation.ts';
+import {projectPlanningTaskId} from './projectDetailNavigation.ts';
 
 type Row = Record<string, unknown>;
 
@@ -8,7 +9,7 @@ export type DeliverableStaffing = {
   people: {id:string;name:string}[];
   tasks: {id:string;name:string;dueDate:string|null;responsibleId?:string|null}[];
 };
-type Milestone = {id:string;name:string};
+type Milestone = {id:string;name:string;organization_id?:string;project_id?:string;archived_at?:string|null};
 type ReadFailure = 'recordUnavailable'|'projectDenied'|'projectUnavailable'|'milestonesUnavailable';
 
 export class QualityDeliverableReadError extends Error {
@@ -26,7 +27,7 @@ type ReadOptions = {
   readDeliverable:()=>PromiseLike<Row|null>;
   readStaffing:()=>Promise<Response>;
   readProjectReference?:()=>Promise<Response>;
-  readMilestones:()=>PromiseLike<Milestone[]>;
+  readMilestones:(milestoneId?:string)=>PromiseLike<Milestone[]>;
 };
 
 type DeliveryControlRead={id:string;project_id:string;internalChecksComplete?:boolean;policyConfigured:boolean};
@@ -72,8 +73,17 @@ export async function readQualityDeliverableContext(options: ReadOptions) {
         const reference=await readProjectReference().catch(()=>null);
         if(reference&&[401,403,404].includes(reference.status))throw new QualityDeliverableReadError('projectDenied');
         const payload=reference?.ok?await reference.json().catch(()=>null) as {project?:{id?:unknown;organization_id?:unknown}}|null:null;
-        if(payload?.project?.id===projectId&&payload.project.organization_id===organizationId)
-          return {record,staffing:null,milestones:null,verifiedProject:{id:projectId}};
+        if(payload?.project?.id===projectId&&payload.project.organization_id===organizationId){
+          const milestoneId=projectPlanningTaskId(record.milestone_id);
+          let milestones:Milestone[]|null=null;
+          if(milestoneId)try{
+            const rows=await readMilestones(milestoneId);
+            if(rows.length===0||(rows.length===1&&projectPlanningTaskId(rows[0].id)===milestoneId&&
+              rows[0].organization_id===organizationId&&rows[0].project_id===projectId&&rows[0].archived_at==null))
+              milestones=rows;
+          }catch{/* Keep the verified deliverable and Project reference available. */}
+          return {record,staffing:null,milestones,verifiedProject:{id:projectId}};
+        }
       }
       return {record,staffing:null,milestones:null};
     }

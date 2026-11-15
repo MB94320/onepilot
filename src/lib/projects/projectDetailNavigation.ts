@@ -152,10 +152,16 @@ export function projectMilestoneDeliverableHref(orgId:string,row:ProjectPlanning
 }
 
 export function projectDeliverableMilestoneSource(orgId:string,deliverable:ProjectPlanningDeliverable,project:{id:string}|undefined,milestones:readonly {id:string;name:string}[]|null,origin:SearchContext){
- const projectId=projectPlanningTaskId(deliverable.project_id),milestoneId=projectPlanningTaskId(deliverable.milestone_id);
- if(!orgId||!projectId||projectId!==projectPlanningTaskId(project?.id)||!milestoneId||projectPlanningTaskId(singleTaskSourceValue(origin,'sourcePlanningMilestone'))!==milestoneId)return null;
- const milestone=milestones?.find(item=>projectPlanningTaskId(item.id)===milestoneId);
- if(!milestone)return null;
+ const projectId=projectPlanningTaskId(deliverable.project_id),milestoneId=projectPlanningTaskId(deliverable.milestone_id),recordId=projectPlanningTaskId(deliverable.id);
+ if(!orgId||!projectId||projectId!==projectPlanningTaskId(project?.id)||!milestoneId||!recordId||deliverable.archived_at||
+    projectPlanningTaskId(singleTaskSourceValue(origin,'sourcePlanningMilestone'))!==milestoneId||
+    projectPlanningTaskId(singleTaskSourceValue(origin,'projectId'))!==projectId||
+    projectPlanningTaskId(singleTaskSourceValue(origin,'recordId'))!==recordId)return null;
+ const projectSelections=origin.getAll('recordProjectId');
+ if(projectSelections.length>1||(projectSelections.length===1&&projectPlanningTaskId(projectSelections[0])!==projectId))return null;
+ const matches=milestones?.filter(item=>projectPlanningTaskId(item.id)===milestoneId);
+ if(matches?.length!==1)return null;
+ const [milestone]=matches;
  const query=new URLSearchParams({view:'planning',planningMilestone:milestoneId});
  const returnQuery=singleTaskSourceValue(origin,'sourcePlanningScope');
  if(returnQuery&&returnQuery.length<=1800)for(const [key,value] of projectPlanningReturnQuery(new URLSearchParams(returnQuery),'planning'))query.set(key,value);
