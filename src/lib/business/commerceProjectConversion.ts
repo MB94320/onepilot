@@ -32,6 +32,7 @@ export function commerceConversionRefusal(error:unknown){
  switch(code){
   case 'AVV_NOT_READY': return 'presales';
   case 'HANDOVER_NOT_READY': return 'handover';
+  case 'IDEMPOTENCY_CONFLICT': return 'conflict';
   case 'AUTH_REQUIRED':case 'FORBIDDEN':case 'TENANT_DENIED':case 'ROLE_DENIED':case 'GRANT_DENIED':case 'ENTITLEMENT_DENIED': return 'denied';
   case 'REASON_REQUIRED':case 'VALIDATION_ERROR':return 'invalid';
   default:return null;
