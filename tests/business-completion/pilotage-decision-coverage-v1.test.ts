@@ -130,7 +130,9 @@ test('cockpit reconciliation renders localized coverage and restores an exact ye
   const filtered=table.rows.filter(row=>matchesColumnFilter(column.value(row),column.filter!,selection.coverage));
   assert.deepEqual(filtered.map(row=>row.id),[partial]);
   assert.equal(renderToStaticMarkup(column.render!(filtered[0])),state);
-  assert.equal(table.exportConfig?.columns.find(column=>column.key==='coverage')?.value(filtered[0]),state);
+  const exportedCoverage=table.exportConfig?.columns?.find(column=>column.key==='coverage');
+  assert.ok(exportedCoverage);
+  assert.equal(exportedCoverage.value(filtered[0]),state);
  }
  const denied=render('EN',false);
  assert.equal(denied.table,undefined);

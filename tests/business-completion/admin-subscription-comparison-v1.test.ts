@@ -50,7 +50,7 @@ test('selected contract, comparison and exact plan survive reload and close with
 
 test('changing the comparison URL cannot substitute a different offer for the exact contract',()=>{
  const otherPlan='33333333-3333-4333-8333-333333333333';
- const source={...catalogue,plans:[...catalogue.plans,{...plan(otherPlan,'ACTIVE',2),plan_code:'solo'}]};
+ const source:CommercialCatalogue={...catalogue,plans:[...catalogue.plans,{...plan(otherPlan,'ACTIVE',2),plan_code:'solo'}]};
  const origin=adminSubscriptionComparison({plan_version_id:currentId},source,'LIVE');
  assert.deepEqual(adminRequestedSubscriptionComparison([otherPlan],source,'LIVE',origin),{state:'unavailable',planId:null});
  assert.deepEqual(adminRequestedSubscriptionComparison([currentId,currentId],source,'LIVE',origin),{state:'unavailable',planId:null});
