@@ -19,6 +19,7 @@ import {projectDeliverableMilestoneSource,projectDeliverablePlanningSource,proje
 import {QualityDeliverableReadError,qualityDeliverableControlsAvailable,readQualityDeliverableContext,readQualityDeliveryControl} from '@/lib/projects/qualityDeliverableRead';
 import {projectDeliveryReviewHref,qualityDeliveryControlHref} from '@/lib/projects/qualityDeliverableNavigation';
 import {deliverableReadDecision} from '@/lib/projects/deliverableReadDecision';
+import {ProjectDeliverableEvidence} from '@/components/projects/ProjectDeliverableEvidence';
 import {requirementDeliveryOrigin,requirementDeliveryReturnHref} from '@/lib/projects/projectRequirementNavigation';
 
 type Row=Record<string,unknown>;
@@ -139,6 +140,7 @@ export function QualityDeliverableContext({orgId,organizationId,projects,row,ini
     {label:text('Commentaire / réserves','Comments / reservations'),value:<span className="whitespace-pre-wrap break-words">{evidence.comment??missing}</span>},
     {label:text('Motif de rejet','Rejection reason'),value:label('rejection_reason')},
    ]}/>
+   {!query.isFetching&&<ProjectDeliverableEvidence row={record} surface="quality"/>}
    <p className="mt-3 text-sm">{text('Validation interne, transmission et décision client sont trois étapes distinctes, avec leurs preuves et décisions historisées.','Internal approval, delivery and the client decision are tracked separately with their own evidence and history.')}</p>
    {evidence.recordedDelivery&&<p className="mt-2 text-sm">{text('La date de remise est enregistrée. La preuve de transmission ne peut pas être vérifiée depuis cette fiche.','The delivery date is recorded. The transmission evidence cannot be verified from this record.')}</p>}
    <div className="mt-3 flex flex-wrap gap-2">

@@ -100,6 +100,7 @@ test('the read drawer separates evidence, first-pass result and client decision 
   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
   '@/lib/p6-ui/formatters':formatters,
   '@/lib/projects/deliverableReadDecision':readDecision,
+  './ProjectDeliverableEvidence':{ProjectDeliverableEvidence:()=>null},
  };
  new Function('require','exports',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText)((name:string)=>deps[name]??require(name),exports);
  const render=(qualityHref:string|null)=>renderToStaticMarkup(React.createElement(exports.ProjectDeliverableReadDrawer as React.ComponentType<Record<string,unknown>>,{row,onClose:()=>{},qualityHref}));
@@ -127,7 +128,7 @@ test('Quality shows the same recorded decision and independent first-pass result
  assert.ok(origin);
  const search=new URL(origin,'https://onepilot.invalid').searchParams;
  let language='FR',record:Record<string,unknown>=row,allowProject=true;
- let controlRead:unknown;
+ let controlRead:unknown=undefined;
  const block=({children,title,footer,actions}:React.PropsWithChildren<{title?:string;footer?:React.ReactNode;actions?:React.ReactNode}>)=>React.createElement('section',null,title,children,footer,actions);
  const exports:Record<string,unknown>={};
  const deps:Record<string,unknown>={
@@ -143,6 +144,7 @@ test('Quality shows the same recorded decision and independent first-pass result
   '@/lib/projects/projectDetailNavigation':detailNavigation,
   '@/lib/projects/qualityDeliverableNavigation':qualityNavigation,
   '@/lib/projects/deliverableReadDecision':readDecision,
+  '@/components/projects/ProjectDeliverableEvidence':{ProjectDeliverableEvidence:()=>null},
   '@/lib/projects/qualityDeliverableRead':readQuality,
   '@/lib/projects/projectRequirementNavigation':{requirementDeliveryOrigin:()=>null,requirementDeliveryReturnHref:()=>null},
   '@/lib/projects/projectFieldReferences':{projectFieldOptions:()=>[]},

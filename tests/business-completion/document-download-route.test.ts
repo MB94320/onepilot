@@ -380,6 +380,8 @@ function masterWorkflow() {
    return grants.session?{tenants:[{id:tenant,slug:'asteria'}],allowedModules:grants.read?['documents']:[]}:null;
   }},
   '@/lib/server/authorization/requireOrganizationAccess':{requireOrganizationAccess,OrganizationAuthorizationError},
+  '@/lib/server/authorization/pilotRoutes':{},
+  '@/lib/projects/deliverableDocumentEvidence':{},
  };
  function handlers(javascript:string){
   const exported:Record<string,Handler>={};
