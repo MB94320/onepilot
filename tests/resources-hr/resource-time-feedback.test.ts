@@ -192,6 +192,34 @@ test('a weekly draft command uses the existing RPC with a stable ID and can be v
  assert.match(source,/scopeUnavailable/);
 });
 
+test('a weekly receipt exposes only the same, currently readable personal draft and version',()=>{
+ const tenant='10000000-0000-4000-8000-000000000001';
+ const project='30000000-0000-4000-8000-000000000001';
+ const stamp='2026-11-06T17:00:00.000Z';
+ const first={id:'20000000-0000-4000-8000-000000000001',organization_id:tenant,employee_id:'self',canonical_project_id:project,
+  activity_date:'2026-11-06',status:'draft',validation_manager_status:'draft',updated_at:stamp,total_hours:1,archived_at:null};
+ const second={...first,id:'20000000-0000-4000-8000-000000000002',activity_date:'2026-11-07'};
+ const refs=timeAlerts.weeklyDraftReferences(tenant,'self',[first.id,second.id],[second,first]);
+ assert.deepEqual(refs,[{id:first.id,canonical_project_id:project,activity_date:first.activity_date,updated_at:stamp},
+  {id:second.id,canonical_project_id:project,activity_date:second.activity_date,updated_at:stamp}]);
+ assert.deepEqual(timeAlerts.weeklyDraftReferences(tenant,'self',[first.id,second.id],[first]),[]);
+ assert.deepEqual(timeAlerts.weeklyDraftReferences(tenant,'self',[first.id,first.id],[first]),[]);
+ assert.deepEqual(timeAlerts.weeklyDraftReferences(tenant,'self',[first.id],[first,{...first,organization_id:'foreign'}]),[]);
+ assert.deepEqual(timeAlerts.currentWeeklyDraftRows(tenant,'self',refs,[first,second]),[first,second]);
+ for(const changed of [
+  {...second,updated_at:'2026-11-06T17:00:01Z'}, {...second,employee_id:'other'}, {...second,organization_id:'foreign'},
+  {...second,canonical_project_id:'other'}, {...second,activity_date:'2026-11-08'}, {...second,status:'submitted'},
+  {...second,status:'rejected',validation_manager_status:'rejected'}, {...second,archived_at:stamp}, {...second,manager_validated_at:stamp},
+ ]){
+  assert.deepEqual(timeAlerts.currentWeeklyDraftRows(tenant,'self',refs,[first,changed]),[first]);
+ }
+ assert.deepEqual(timeAlerts.currentWeeklyDraftRows(tenant,'self',refs,[first,{...first,organization_id:'foreign'},second]),[second]);
+ assert.deepEqual(timeAlerts.currentWeeklyDraftRows(tenant,'other',refs,[first,second]),[]);
+ assert.equal(timeAlerts.weeklyDraftAlertSelection({...first,canonical_project_id:null,activity_type:'intercontract'}).project,'activity:intercontract');
+ assert.equal(timeContract.resourceTimeSubmissionIssue(first,tenant,'self'),undefined);
+});
+
+
 
 test('weekly submission accepts only the exact saved batch with its submitted stamp and current versions',()=>{
  const tenant='10000000-0000-4000-8000-000000000001';

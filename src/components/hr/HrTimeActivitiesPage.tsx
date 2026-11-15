@@ -16,7 +16,7 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {projectStaffingTimeOriginKey,staffingTimeContext,staffingTimeEligibleStatuses,staffingOwnTimeScope,staffingOwnTimeScopeMatches,staffingOwnTimeInitialWeek,staffingOwnTimeWeekAllowed,staffingOwnTimeIncludesDay,type StaffingOwnTimeScope} from '@/lib/hr/staffingRecordNavigation';
 import {resource360TimeContext,resource360TimeCopy,resource360TimeDefaults} from '@/lib/hr/resource360TimeNavigation';
-import {resourceTimeAlertEntry,resourceTimeAlerts,submittedTimeAlertSelection,timeAlertKind,type TimeAlertKind} from '@/lib/hr/resourceTimeAlerts';
+import {currentWeeklyDraftRows,resourceTimeAlertEntry,resourceTimeAlerts,submittedTimeAlertSelection,timeAlertKind,weeklyDraftAlertSelection,weeklyDraftReferences,type TimeAlertKind,type WeeklyDraftReference} from '@/lib/hr/resourceTimeAlerts';
 import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeSameDecisionRows,resourceTimeRejectionRemainder,resourceTimeSubmissionIssue,resourceTimeSubmissionReadback,resourceTimeWeeklyDraftAllowed,resourceTimeWeeklySaveState,resourceTimeWeeklyDraftReadback,resourceTimeWeeklySubmissionReadback,resourceTimeDecisionConfirmed,resourceTimeCanArchive,resourceTimeArchiveConfirmed,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
 import {readTimeProjectDetail,resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref,resourceTimeScopeIncludes,type ResourceTimeAvailabilityScope} from '@/lib/hr/resourceTimeProjects';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
@@ -1525,7 +1525,7 @@ function WeeklyTimeModal({
   canVerifyWeek: boolean;
   onClose: () => void;
   onSaved: () => Promise<TimeData>;
-  onDraftSaved: (count:number) => void;
+  onDraftSaved: (references:WeeklyDraftReference[]) => void;
   onSubmitted: (ids:string[]) => void;
 }) {
   const data=incomingData;
@@ -1654,7 +1654,9 @@ function WeeklyTimeModal({
     }
     if(mode==='draft'){
       if(!resourceTimeWeeklyDraftReadback(data.organization.id,commands,refreshed.entries))return false;
-      onDraftSaved(commands.length);
+      const references=weeklyDraftReferences(data.organization.id,employeeId,commands.map(command=>command.id),refreshed.entries);
+      if(references.length!==commands.length)return false;
+      onDraftSaved(references);
     }else{
       if(!resourceTimeWeeklySubmissionReadback(data.organization.id,commands,refreshed.entries))return false;
       onSubmitted(commands.map(command=>command.id));
@@ -3018,7 +3020,9 @@ export default function HrTimeActivitiesPage({
   const submissionPending=useRef(false);
   const [submission,setSubmission]=useState<{row:TimeEntry;submittedAt:string;state:'pending'|'unconfirmed'|'confirmed'|'unchanged';rejected:boolean}|null>(null);
   const [weeklyDraft,setWeeklyDraft]=useState<{organizationId:string;employeeId:string;assignment:StaffingOwnTimeScope|null}|null>(null);
-  const [weeklyDraftReceipt,setWeeklyDraftReceipt]=useState<{organizationId:string;employeeId:string;count:number}|null>(null);
+  const [weeklyDraftReceipt,setWeeklyDraftReceipt]=useState<{
+   organizationId:string;employeeId:string;assignment:StaffingOwnTimeScope|null;references:WeeklyDraftReference[];
+  }|null>(null);
   const [weeklySubmissionReceipt,setWeeklySubmissionReceipt]=useState<{organizationId:string;assignment:StaffingOwnTimeScope;ids:string[]}|null>(null);
   const [drawer, setDrawer] = useState<{
     summary: ProjectSummary;
@@ -3106,6 +3110,11 @@ export default function HrTimeActivitiesPage({
   const canVerifyWeek=!!ownedWeeklyDraft&&
     (ownedWeeklyDraft.assignment?staffingOwnTimeScopeMatches(ownedWeeklyDraft.assignment,readableOwnAssignment):!assignmentRequested);
   const canSaveWeek=canWriteWeek&&canVerifyWeek;
+  const draftWeekEntries=canVerifySubmission&&!query.isError&&!query.isFetching&&!query.isPlaceholderData&&
+    weeklyDraftReceipt?.organizationId===data.organization.id&&weeklyDraftReceipt.employeeId===data.selfEmployeeId&&
+    (weeklyDraftReceipt.assignment?staffingOwnTimeScopeMatches(weeklyDraftReceipt.assignment,ownAssignment):!assignmentRequested)
+    ?currentWeeklyDraftRows(data.organization.id,weeklyDraftReceipt.employeeId,weeklyDraftReceipt.references,data.entries)
+    :[];
   const submittedWeekEntries=canVerifySubmission&&!query.isError&&weeklySubmissionReceipt?.organizationId===data.organization.id&&
     staffingOwnTimeScopeMatches(weeklySubmissionReceipt.assignment,ownAssignment)
     ?data.entries.filter(row=>weeklySubmissionReceipt.ids.includes(row.id)&&row.organization_id===data.organization.id&&resourceTimeIsSubmitted(row))
@@ -3329,9 +3338,12 @@ export default function HrTimeActivitiesPage({
             </P6Button>}
       />,
       form:<>
-        {canVerifySubmission&&weeklyDraftReceipt?.organizationId===data.organization.id&&weeklyDraftReceipt.employeeId===data.selfEmployeeId&&<p className="text-sm" role="status">
-         {english?'Time entries saved as drafts':'Pointages enregistrés comme brouillons'} ({formatP6Number(weeklyDraftReceipt.count,{locale:english?'en':'fr'})})
-        </p>}
+        {draftWeekEntries.length>0&&<div className="flex flex-wrap items-center gap-2 text-sm">
+         <p role="status">{english?'Saved time drafts available for review':'Brouillons enregistrés à vérifier'} ({formatP6Number(draftWeekEntries.length,{locale:english?'en':'fr'})})</p>
+         {draftWeekEntries.map(row=><P6Button key={row.id} onClick={()=>setWorkspace({...resource360TimeDefaults,...weeklyDraftAlertSelection(row)})}>
+          {english?'View saved draft':'Voir le brouillon enregistré'} · {formatP6Date(row.activity_date,{locale:english?'en':'fr'})}
+         </P6Button>)}
+        </div>}
         {submittedWeekEntries.length>0&&<div className="flex flex-wrap items-center gap-2 text-sm">
          <p role="status">{english?'Time entries submitted for approval':'Pointages soumis à validation'} ({formatP6Number(submittedWeekEntries.length,{locale:english?'en':'fr'})})</p>
          {submittedWeekEntries.map(row=><P6Button key={row.id} onClick={()=>setWorkspace({tab:'alerts',timeProjectDetail:'',timeResourceSummary:'',search:'',period:'all',currency:'all',valuation:'all',coverage:'all',...resource360TimeDefaults,...submittedTimeAlertSelection(row.id,'submitted')})}>
@@ -3344,7 +3356,7 @@ export default function HrTimeActivitiesPage({
           canSaveWeek={canSaveWeek}
           canVerifyWeek={canVerifyWeek}
           onClose={() => setWeeklyDraft(null)}
-          onDraftSaved={count=>setWeeklyDraftReceipt({organizationId:data.organization.id,employeeId:ownedWeeklyDraft.employeeId,count})}
+          onDraftSaved={references=>setWeeklyDraftReceipt({organizationId:data.organization.id,employeeId:ownedWeeklyDraft.employeeId,assignment:ownedWeeklyDraft.assignment,references})}
           onSubmitted={ids=>{if(ownedWeeklyDraft.assignment)setWeeklySubmissionReceipt({organizationId:data.organization.id,assignment:ownedWeeklyDraft.assignment,ids});}}
           onSaved={async()=>{const result=await query.refetch();if(result.error||!result.data)throw Error('TIME_WEEK_REFRESH_FAILED');return result.data;}}
         />}

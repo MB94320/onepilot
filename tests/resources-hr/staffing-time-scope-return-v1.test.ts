@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+import {resourceTimeAlertEntry,resourceTimeAlerts,weeklyDraftAlertSelection} from '../../src/lib/hr/resourceTimeAlerts.ts';
 import {staffingAssignmentTimeHref,staffingTimeContext,staffingOwnTimeScope,staffingOwnTimeScopeMatches,staffingOwnTimeInitialWeek,staffingOwnTimeWeekAllowed,staffingOwnTimeIncludesDay} from '../../src/lib/hr/staffingRecordNavigation.ts';
 
 const org='nexa-conseil';
@@ -177,5 +178,40 @@ test('the active Time and Staffing consumers carry the verified read scope',()=>
  assert.match(editor,/ownDraft&&<P6Button type="button"[^>]+/);
  assert.match(editor,/event\.currentTarget\.form\?\.reportValidity\(\)\)void save\('draft'\)/);
  assert.match(editor,/changedLines\.some\(line=>dayLock\(line\.date\)\|\|!resourceTimeWeeklyDraftAllowed/);
- assert.match(editor,/resourceTimeWeeklyDraftReadback\(data\.organization\.id,commands,refreshed\.entries\)[\s\S]*?onDraftSaved\(commands\.length\)/);
+ assert.match(editor,/resourceTimeWeeklyDraftReadback\(data\.organization\.id,commands,refreshed\.entries\)[\s\S]*?weeklyDraftReferences\(data\.organization\.id,employeeId,commands\.map\(command=>command\.id\),refreshed\.entries\)/);
+ assert.match(editor,/if\(references\.length!==commands\.length\)return false;\s*onDraftSaved\(references\)/);
+});
+
+test('selecting the confirmed draft reopens the exact alert after F5 and preserves the assignment return',()=>{
+ const source=timeUrl(new URLSearchParams({projectId:assignment.project_id,charge_view:'assignments',staffingNeedScope:assignment.staffing_need_id}));
+ source.searchParams.set('search','Other record');
+ source.searchParams.set('status','approved');
+ source.searchParams.set('period','thisMonth');
+ source.searchParams.set('currency','USD');
+ const draft={id:'55555555-5555-4555-8555-555555555555',organization_id:'nexa-tenant',
+  employee_id:assignment.employee_id,canonical_project_id:assignment.project_id,activity_date:'2026-11-23',
+  status:'draft',validation_manager_status:'draft',total_hours:4,updated_at:'2026-11-23T12:00:00Z',archived_at:null};
+ const selection=weeklyDraftAlertSelection(draft);
+ const selected=new URL(source);
+ selected.search=mergeWorkspaceQuery(source.searchParams,selection,selection);
+ const refreshed=new URL(selected.href);
+ assert.equal(refreshed.searchParams.get('tab'),'alerts');
+ assert.equal(refreshed.searchParams.get('timeAlert'),'draft');
+ assert.equal(refreshed.searchParams.get('status'),'draft');
+ assert.equal(refreshed.searchParams.get('currency'),'all');
+ assert.equal(refreshed.searchParams.get('period'),'all');
+ assert.equal(refreshed.searchParams.has('search'),false);
+ const statuses=resourceTimeAlerts([draft,{...draft,id:assignment.id}],row=>row.total_hours,()=>1);
+ assert.equal(resourceTimeAlertEntry(statuses.rows.draft,refreshed.searchParams.getAll('timeAlertEntry'),draft.organization_id),draft);
+ const original=staffingTimeContext(org,timeFilters(source),[assignment],source.searchParams);
+ const after=staffingTimeContext(org,timeFilters(refreshed),[assignment],refreshed.searchParams);
+ assert.deepEqual(after,original);
+ refreshed.searchParams.append('timeAlertEntry',assignment.id);
+ assert.equal(resourceTimeAlertEntry(statuses.rows.draft,refreshed.searchParams.getAll('timeAlertEntry'),draft.organization_id),null);
+ assert.equal(resourceTimeAlertEntry(statuses.rows.draft,[draft.id],'wrong-tenant'),null);
+ const page=readFileSync('src/components/hr/HrTimeActivitiesPage.tsx','utf8');
+ assert.match(page,/draftWeekEntries=canVerifySubmission&&!query\.isError&&!query\.isFetching&&!query\.isPlaceholderData/);
+ assert.match(page,/weeklyDraftReceipt\.assignment\?staffingOwnTimeScopeMatches\(weeklyDraftReceipt\.assignment,ownAssignment\):!assignmentRequested/);
+ assert.match(page,/setWorkspace\(\{\.\.\.resource360TimeDefaults,\.\.\.weeklyDraftAlertSelection\(row\)\}\)/);
+ assert.match(page,/await submitOwnTimeEntry\(data\.organization\.id,data\.selfEmployeeId,row,submittedAt\)/);
 });
