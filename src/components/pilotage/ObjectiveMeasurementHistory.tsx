@@ -309,7 +309,7 @@ export function ObjectiveMeasurementHistory({orgId, objectiveId, projectId, sour
     {data && !data.complete && <P6CoverageNotice title={labels.incomplete} tone="warning">
       {labels.coverage(formatP6Number(data.items.length, {locale}), data.total === null ? null : formatP6Number(data.total, {locale}))}
     </P6CoverageNotice>}
-    <P6ExportPolicyProvider value={{allowed: canExport, authorize: authorizeExport, copy: {allowed: canCopy, authorize: requireCurrentHistory}}}>
+    <P6ExportPolicyProvider value={{allowed: canExport, authorize: authorizeExport, copy: {allowed: canCopy, authorize: async () => { await requireCurrentHistory(); }}}}>
       <P6DataTable label={labels.title} rows={data?.items ?? []} columns={columns}
         selectedId={linkedRow?.id}
         onSelect={row=>onRecordedMeasurement?.(row.id)}
