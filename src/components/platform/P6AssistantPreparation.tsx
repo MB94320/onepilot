@@ -28,7 +28,7 @@ import { HrSectionCard } from "@/components/hr/HrReferenceUi";
 import {P6PulseIcon} from '@/components/branding/P6PulseIcon';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {P6DocumentVersionHistory} from '@/components/p6/P6DocumentVersionHistory';
-import {documentVersionPulseCopy,pulseDocumentVersionReturnHref} from '@/lib/business/documentVersionPulseNavigation';
+import {documentVersionPulseCopy,pulseDocumentReviewVersionReturnHref,pulseDocumentVersionReturnHref} from '@/lib/business/documentVersionPulseNavigation';
 
 const commerceDossierPreviewSize=10;
 const commerceDossierCopy={
@@ -301,7 +301,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
     tenant:tenant?.id,domain:domain?.id,intent:intent?.id,project:assistantProjectReference(workspace.assistant_project)??'',
     document:documentQuery,resource,absenceFrom,absenceTo,invalid:ambiguousContext||invalidResource||invalidAbsencePeriod||invalidDocumentQuery,
     documentId:intent?.read==='catalogue'?workspace.assistant_search_document:intent?.read==='review'?workspace.assistant_review_document:'',
-    documentVersionId:intent?.read==='catalogue'?workspace.assistant_search_version:'',
+    documentVersionId:intent?.read==='catalogue'?workspace.assistant_search_version:intent?.read==='review'?workspace.assistant_review_version:'',
     commerceOpportunity:intent?.read==='commerce'||intent?.read==='commerce-review'?workspace.assistant_commerce_opportunity:'',
   });
   const seedProject=assistantProjectReference(workspace.assistant_project)??"";
@@ -384,6 +384,10 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
   const entries=reviewSelectionReady?review.data??[]:[];
   const reviewSelection=reviewSelectionReady?documentPulseReviewSelection(entries,workspace.assistant_review_document):null;
   const remainingReviewEntries=reviewSelection?entries.filter(entry=>entry.id!==reviewSelection.id):entries;
+  const reviewVersionRequested=Boolean(workspace.assistant_review_version);
+  const reviewVersion=reviewVersionRequested&&!workspace.assistant_search_document&&!workspace.assistant_search_version
+   ?normalizeDocumentIdentifier(workspace.assistant_review_version):null;
+  const clearReviewVersion=()=>updateWorkspace({assistant_review_version:''});
   const commerceCopy=commerceSourceCopy[language==='EN'?'EN':'FR'];
   const commerceOpen=pulseCommerceRead({canReadPulse:canReadDocuments,modules,read:intent?.read,requested:workspace.assistant_commerce_read});
   const requestedOpportunity=workspace.assistant_commerce_opportunity;
@@ -453,7 +457,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         </label>
         <label className="block text-sm">{copy.intent}
           <select className={goldenInputClassName+' mt-1 w-full'} value={intent?.id??''} disabled={!domain} onChange={event=>{
-            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_document_search:'',assistant_document_page:'',assistant_search_document:'',assistant_search_version:'',assistant_project_read:'',assistant_commerce_read:'',assistant_commerce_opportunity:'',assistant_audit_read:'',assistant_audit_search:'',assistant_audit_page:''});setProjectDraft(null);setQuestionDraft(null);
+            updateWorkspace({assistant_intent:event.target.value,assistant_document:'',assistant_review:'',assistant_review_document:'',assistant_review_version:'',assistant_review_q:'',assistant_review_status:'',assistant_review_owner:'',assistant_document_search:'',assistant_document_page:'',assistant_search_document:'',assistant_search_version:'',assistant_project_read:'',assistant_commerce_read:'',assistant_commerce_opportunity:'',assistant_audit_read:'',assistant_audit_search:'',assistant_audit_page:''});setProjectDraft(null);setQuestionDraft(null);
           }}>
             <option value="">{copy.chooseIntent}</option>
             {domain?.intents.map(item=><option key={item.id} value={item.id}>{localizedLabel(copy.intents,item.id,item.question)}</option>)}
@@ -716,16 +720,29 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
         {reviewOpen&&<div className="space-y-2 text-sm">
           <p>{copy.catalogueDescription}</p>
           {reviewSelection&&<P6CoverageNotice title={copy.reviewSource}>
-            <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full text-left'} href={documentReviewFromPulseHref(orgId,reviewSelection.id)}>{reviewSelection.code} · {reviewSelection.title}</Link>
+            {reviewVersionRequested?<strong>{reviewSelection.code} · {reviewSelection.title}</strong>:
+              <Link prefetch={false} className={goldenSecondaryButtonClassName+' max-w-full text-left'} href={documentReviewFromPulseHref(orgId,reviewSelection.id)}>{reviewSelection.code} · {reviewSelection.title}</Link>}
             <span> · {documentStatusLabel(reviewSelection.status,locale)}</span>
           </P6CoverageNotice>}
           {reviewSelectionReady&&workspace.assistant_review_document&&!reviewSelection&&<P6CoverageNotice title={copy.reviewSource} tone="warning"
-            action={<P6Button onClick={()=>updateWorkspace({assistant_review_document:''})}>{copy.clearReviewSource}</P6Button>}>
+            action={<P6Button onClick={()=>updateWorkspace({assistant_review_document:'',assistant_review_version:''})}>{copy.clearReviewSource}</P6Button>}>
             {copy.reviewSourceMissing}
           </P6CoverageNotice>}
+          {reviewSelectionReady&&reviewVersionRequested&&(!reviewVersion||!reviewSelection)&&<P6CoverageNotice title={copy.reviewSource} tone="warning"
+            action={<P6Button onClick={clearReviewVersion}>{versionCopy.clear}</P6Button>}>{versionCopy.invalid}</P6CoverageNotice>}
+          {tenant&&reviewSelection&&reviewVersion&&review.isFetchedAfterMount&&<P6DocumentVersionHistory key={`${tenant.id}:${reviewSelection.id}:${reviewVersion}`}
+            orgId={tenant.id} documentId={reviewSelection.id} selectedVersionId={reviewVersion} exactOnly onClearVersion={clearReviewVersion}
+            renderVerifiedSelection={version=>{
+              const href=pulseDocumentReviewVersionReturnHref(orgId,reviewSelection.id,version.id,{
+                query:workspace.assistant_review_q,status:workspace.assistant_review_status,owner:workspace.assistant_review_owner,
+              });
+              return <P6CoverageNotice title={versionCopy.source} action={href?<Link prefetch={false} className={goldenSecondaryButtonClassName} href={href}>{versionCopy.backReview}</Link>:undefined}>
+                {versionCopy.metadata}
+              </P6CoverageNotice>;
+            }}/>}
           {review.isPending||review.isFetching||review.isPlaceholderData?<p role="status">{copy.catalogueLoading}</p>:review.isError?<div className="space-y-2"><p role="alert">{reviewErrorLabel(review.error,copy)}</p><P6Button variant="ghost" onClick={()=>void review.refetch()}>{copy.retry}</P6Button></div>:entries.length===0?
            <p role="status">{copy.catalogueEmpty}</p>:
-           remainingReviewEntries.length>0&&<ul className="space-y-1">{remainingReviewEntries.map(entry=><li key={entry.id}>
+           !reviewVersionRequested&&remainingReviewEntries.length>0&&<ul className="space-y-1">{remainingReviewEntries.map(entry=><li key={entry.id}>
             <Link className={goldenSecondaryButtonClassName+' max-w-full text-left'} prefetch={false}
              href={documentReviewFromPulseHref(orgId,entry.id)}>
              {entry.code} · {entry.title}

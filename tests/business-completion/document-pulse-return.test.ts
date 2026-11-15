@@ -154,7 +154,7 @@ test('the Pulse review cursor highlights only a unique, currently authorized que
  assert.match(pulse,/documentPulseReviewSelection\(entries,workspace.assistant_review_document\)/);
  assert.match(pulse,/reviewSelection&&<P6CoverageNotice title=\{copy.reviewSource\}/);
  assert.match(pulse,/reviewSelectionReady&&workspace.assistant_review_document&&!reviewSelection/);
- assert.match(pulse,/assistant_review_document:''\}\)/);
+ assert.match(pulse,/assistant_review_document:'',assistant_review_version:''\}\)/);
  assert.match(pulse,/The original record is no longer in the accessible review queue/);
  assert.match(pulse,/La fiche d’origine ne figure plus dans la file de revue accessible/);
 });

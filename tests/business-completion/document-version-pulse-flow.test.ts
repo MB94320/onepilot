@@ -33,7 +33,7 @@ const pulseCode=compile('src/components/platform/P6AssistantPreparation.tsx');
 const historyCode=compile('src/components/p6/P6DocumentVersionHistory.tsx');
 
 type Query={queryKey:readonly unknown[];enabled?:boolean;queryFn:(args:{signal:AbortSignal})=>Promise<unknown>};
-type Result={data?:unknown;isSuccess?:boolean;isError?:boolean;error?:Error;isFetching?:boolean;isPlaceholderData?:boolean};
+type Result={data?:unknown;isSuccess?:boolean;isFetchedAfterMount?:boolean;isError?:boolean;error?:Error;isFetching?:boolean;isPlaceholderData?:boolean};
 const complete=(data:unknown):Result=>({isSuccess:true,data});
 const container=({title,children,action}:React.PropsWithChildren<{title?:string;action?:React.ReactNode}>)=>
  React.createElement('section',{'aria-label':title},children,action);
@@ -41,7 +41,7 @@ const link=({href,children}:React.PropsWithChildren<{href:string}>)=>React.creat
 
 type QuestionInput={value:string;onChange:(event:{target:{value:string}})=>void};
 type PaginationState={page:number;pages:number;count:number};
-function renderPulse(href:string,language='EN',options:{allowed?:boolean;tenant?:string;catalogue?:Result;versions?:Result;fetch?:typeof fetch;draftState?:unknown[]}={}){
+function renderPulse(href:string,language='EN',options:{allowed?:boolean;tenant?:string;catalogue?:Result;review?:Result;versions?:Result;fetch?:typeof fetch;draftState?:unknown[]}={}){
  const address=new URL(href,'https://test.invalid');
  const captured:Query[]=[];
  let question:QuestionInput|undefined;
@@ -53,6 +53,7 @@ function renderPulse(href:string,language='EN',options:{allowed?:boolean;tenant?
   '@tanstack/react-query':{useQuery:(query:Query)=>{
    captured.push(query);
    if(query.queryKey[0]==='assistant-document-search')return options.catalogue??complete(search.assistantDocumentSearch(documents,'Q-42',document));
+   if(query.queryKey[0]==='assistant-document-review')return options.review??{};
    if(query.queryKey[0]==='document-versions')return options.versions??complete(versions);
    return {};
   },useMutation:()=>assert.fail('The document workflow must not run an inference mutation')},
@@ -90,6 +91,64 @@ function renderPulse(href:string,language='EN',options:{allowed?:boolean;tenant?
  const html=renderToStaticMarkup(React.createElement(P6AssistantPreparation,{orgId}));
  return {captured,html,P6DocumentVersionHistory,question,pagination};
 }
+
+test('a GED review version requires fresh queue and version reads and restores the exact filtered review after F5',async()=>{
+ const filters={query:'Revue portefeuille',status:'review',owner:'missing'};
+ const href=versionNavigation.documentReviewVersionPulseHref(orgId,document,version,filters);
+ assert.ok(href);
+ const queue=[
+  {id:document,code:'Q-42',title:'Exact review record',status:'review',file:'private master reference'},
+  {id:otherDocument,code:'Q-43',title:'Other accessible review record',status:'pending'},
+ ];
+ const requests:string[]=[];
+ const fetcher:typeof fetch=async(input,init)=>{
+  requests.push(String(input));
+  assert.equal(init?.cache,'no-store');
+  assert.equal(init?.credentials,'same-origin');
+  assert.equal(init?.method,undefined);
+  if(String(input)===`/api/organizations/${orgId}/documents/review-queue`)return Response.json({documents:queue});
+  assert.equal(String(input),references.documentVersionRequestPath(tenantId,document,'catalogue'));
+  return Response.json({versions});
+ };
+ const initial=renderPulse(href,'EN',{fetch:fetcher});
+ assert.equal(initial.captured.some(query=>query.queryKey[0]==='document-versions'),false);
+ const queueRead=initial.captured.find(query=>query.queryKey[0]==='assistant-document-review');
+ assert.ok(queueRead?.enabled);
+ const signal=new AbortController().signal;
+ const review={...complete(await queueRead.queryFn({signal})),isFetchedAfterMount:true};
+ const selected=renderPulse(href,'FR',{review,fetch:fetcher});
+ assert.match(selected.html,/Exact review record/);
+ assert.match(selected.html,/Version source confirmée/);
+ assert.match(selected.html,/>Version 4<\/span>/);
+ assert.doesNotMatch(selected.html,/Other accessible review record|>Version 3<\/span>|private master reference/);
+ const versionsRead=selected.captured.find(query=>query.queryKey[0]==='document-versions');
+ assert.ok(versionsRead);
+ assert.deepEqual(versionsRead.queryKey,['document-versions',tenantId,'catalogue',document]);
+ assert.deepEqual(await versionsRead.queryFn({signal}),versions);
+ assert.deepEqual(requests,[`/api/organizations/${orgId}/documents/review-queue`,references.documentVersionRequestPath(tenantId,document,'catalogue')]);
+ const back=versionNavigation.pulseDocumentReviewVersionReturnHref(orgId,document,version,filters);
+ assert.ok(back&&selected.html.includes(back.replaceAll('&','&amp;')));
+ const params=new URL(back,'https://test.invalid').searchParams;
+ assert.deepEqual(Object.fromEntries(params),{ged_view:'review',ged_origin:'pulse-review',ged_document:document,ged_pulse_review_document:document,
+  ged_review_q:filters.query,ged_review_status:filters.status,ged_review_owner:filters.owner,ged_version:version});
+ assert.equal(links.readDocumentCatalogueVersion(params).id,version);
+ assert.match(renderPulse(href,'EN',{review}).html,/Back to the version in the review queue/);
+ for(const blocked of [
+  renderPulse(href,'EN',{review:{...review,isFetching:true}}),renderPulse(href,'EN',{review:{...review,isFetchedAfterMount:false}}),
+  renderPulse(href,'EN',{review:{...review,data:[queue[1]]}}),
+  renderPulse(href,'EN',{review:{...review,data:[queue[0],queue[0]]}}),
+  renderPulse(href,'EN',{review,tenant:'foreign'}),renderPulse(href,'EN',{review,allowed:false}),
+  renderPulse(href+`&assistant_search_document=${otherDocument}`,'EN',{review}),
+  renderPulse(href+`&assistant_review_version=${sibling}`,'EN',{review}),
+ ]){
+  assert.equal(blocked.captured.some(query=>query.queryKey[0]==='document-versions'),false);
+  assert.doesNotMatch(blocked.html,/Confirmed source version|ged_version=/);
+ }
+ const denied=renderPulse(href,'EN',{review,versions:{isError:true,error:Error('forbidden')}});
+ assert.match(denied.html,/You do not have access to this document version history/);
+ assert.doesNotMatch(denied.html,/Confirmed source version|ged_document=|ged_version=/);
+ assert.doesNotMatch(renderPulse(href,'FR',{review,versions:complete([versions[1]])}).html,/Version source confirmée|ged_version=/);
+});
 
 test('the fresh document and version reads show distinct levels and return to the exact selected version',async()=>{
  const href=versionNavigation.documentVersionPulseHref(orgId,'Q-42',document,version);

@@ -1,5 +1,5 @@
-import {documentPulseSearchHref} from './documentContextLinks.ts';
-import {documentCataloguePath,normalizeDocumentIdentifier,normalizedDocumentSearchQuery} from './documentReferences.ts';
+import {documentPulseReviewHref,documentPulseSearchHref,documentReviewFromPulseHref} from './documentContextLinks.ts';
+import {documentCataloguePath,documentReviewStatuses,normalizeDocumentIdentifier,normalizedDocumentSearchQuery} from './documentReferences.ts';
 
 export function documentVersionPulseHref(orgId:string,query:string,documentId:string,versionId:string) {
  const document=normalizeDocumentIdentifier(documentId),version=normalizeDocumentIdentifier(versionId);
@@ -34,15 +34,43 @@ export function documentPulseVersionContinuation(pulseReturnHref:string|null,sea
  return link?.resume?link.href:null;
 }
 
+type DocumentReviewFilters={query:string;status:string;owner:string};
+
+function documentVersionReviewParams(filters:DocumentReviewFilters,prefix:'ged'|'assistant') {
+ const params=new URLSearchParams();
+ const query=normalizedDocumentSearchQuery(filters.query);
+ const status=documentReviewStatuses.find(value=>value===filters.status);
+ if(query)params.set(prefix+'_review_q',query);
+ if(status)params.set(prefix+'_review_status',status);
+ if(filters.owner==='missing')params.set(prefix+'_review_owner','missing');
+ return params;
+}
+
+export function documentReviewVersionPulseHref(orgId:string,documentId:string,versionId:string,filters:DocumentReviewFilters) {
+ const document=normalizeDocumentIdentifier(documentId),version=normalizeDocumentIdentifier(versionId);
+ if(!orgId||!document||!version)return null;
+ const context=documentVersionReviewParams(filters,'assistant');
+ context.set('assistant_review_version',version);
+ return `${documentPulseReviewHref(orgId,document)}&${context}`;
+}
+
+export function pulseDocumentReviewVersionReturnHref(orgId:string,documentId:string,versionId:string,filters:DocumentReviewFilters) {
+ const document=normalizeDocumentIdentifier(documentId),version=normalizeDocumentIdentifier(versionId);
+ if(!orgId||!document||!version)return null;
+ const context=documentVersionReviewParams(filters,'ged');
+ context.set('ged_version',version);
+ return `${documentReviewFromPulseHref(orgId,document)}&${context}`;
+}
+
 const fr={
  open:'Consulter cette version dans P6ONE Pulse',source:'Version source confirmée',back:'Retour à la version dans la GED',
- resume:'Revenir à cette version dans P6ONE Pulse',
+ resume:'Revenir à cette version dans P6ONE Pulse',reviewOpen:'Lire cette version dans la revue P6ONE Pulse',backReview:'Retour à la version dans la file de revue',
  metadata:'Seules les métadonnées de cette version ont été confirmées. Le contenu du fichier reste hors de cette lecture.',
  invalid:'La référence de version est invalide ou la fiche source n’est pas accessible.',clear:'Effacer la version demandée',
 };
 const en:typeof fr={
  open:'Review this version in P6ONE Pulse',source:'Confirmed source version',back:'Back to the version in the document library',
- resume:'Back to this version in P6ONE Pulse',
+ resume:'Back to this version in P6ONE Pulse',reviewOpen:'Read this version in the P6ONE Pulse review',backReview:'Back to the version in the review queue',
  metadata:'Only this version’s metadata was confirmed. This read does not include file contents.',
  invalid:'The version reference is invalid or the source record is inaccessible.',clear:'Clear the requested version',
 };

@@ -44,7 +44,7 @@ import {normalizeSearch} from '@/lib/p6-ui/search';
 import {financeDocumentContextRows,getFinanceDocumentContextCopy,unscopedDocumentLibraryHref} from '@/lib/finance/documentNavigation';
 import {commerceGeneratedCatalogueReturnHref,commerceGeneratedDocumentsCopy,confirmCommerceGeneratedCatalogueReturn} from '@/lib/business/commerceGeneratedDocuments';
 import {confirmPtfCatalogueReturn,ptfCatalogueReturnHref,ptfDocumentCopy} from '@/lib/business/ptfDocumentNavigation';
-import {documentPulseVersionSearchLink,documentVersionPulseCopy,documentVersionPulseHref} from '@/lib/business/documentVersionPulseNavigation';
+import {documentPulseVersionSearchLink,documentReviewVersionPulseHref,documentVersionPulseCopy,documentVersionPulseHref} from '@/lib/business/documentVersionPulseNavigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {catalogueColumnFilterValue,documentCatalogueSelectionReady,documentVersionAddressPresent,documentVersionScopeDefaults,documentReviewQueueScope,documentReviewQueueNavigation,documentReviewCatalogueRecord,documentReviewScopeDefaults,matchesCatalogueColumnFilter} from './documentCatalogueFilters';
 
@@ -729,8 +729,11 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
  renderVerifiedSelection={version=>{
    const searchLink=canOpenVersionInPulse?documentPulseVersionSearchLink(pulseReturnHref,searchParams,String(selected.id),version.id):null;
    const pulseHref=canOpenVersionInPulse&&pulseSourceQuery?(searchLink?.href??documentVersionPulseHref(orgId,pulseSourceQuery,String(selected.id),version.id)):null;
+   const reviewVersionHref=isReview&&reviewSelectionReady&&selected.id===reviewSelected?.id
+    ?documentReviewVersionPulseHref(orgId,selected.id,version.id,{query:workspace.ged_review_q,status:reviewScope.status,owner:workspace.ged_review_owner}):null;
    const versionCopy=documentVersionPulseCopy(language);
-   const pulseAction=pulseHref?<Link className={goldenSecondaryButtonClassName} href={pulseHref} prefetch={false}><Bot aria-hidden size={16}/>{searchLink?.resume?versionCopy.resume:versionCopy.open}</Link>:null;
+   const pulseAction=reviewVersionHref?<Link className={goldenSecondaryButtonClassName} href={reviewVersionHref} prefetch={false}><Bot aria-hidden size={16}/>{versionCopy.reviewOpen}</Link>
+    :pulseHref?<Link className={goldenSecondaryButtonClassName} href={pulseHref} prefetch={false}><Bot aria-hidden size={16}/>{searchLink?.resume?versionCopy.resume:versionCopy.open}</Link>:null;
    const qualityCandidateHref=canCandidateQualityEvidence?documentQualityEvidenceCandidateHref(orgId,String(selected.id),version.id):null;
    const qualityCandidateAction=qualityCandidateHref?<Link className={goldenSecondaryButtonClassName} href={qualityCandidateHref} prefetch={false}><ShieldCheck aria-hidden size={16}/>{language==='EN'?'Review this version as Quality evidence':'Examiner cette version comme preuve Qualité'}</Link>:null;
    const versionMaster=renderMasterDownloadActions(versionRecoveryCopy.downloadMaster,version.id);

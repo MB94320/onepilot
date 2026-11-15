@@ -5,6 +5,7 @@ import {resource360TimeHref} from '../hr/resource360TimeNavigation.ts';
 
 export const pulseWorkspaceDefaults = {
   ...assistantWorkspaceDefaults, assistant_review: '', assistant_review_document: '', assistant_document_search: '', assistant_document_page: '', assistant_project_read: '',
+  assistant_review_version: '', assistant_review_q: '', assistant_review_status: '', assistant_review_owner: '',
   assistant_project_origin: '', assistant_project_view: '', assistant_search_document: '', assistant_search_version: '',
   assistant_resource_origin: '', assistant_resource_from: '', assistant_resource_to: '', assistant_resource_section: '',
   assistant_commerce_read: '', assistant_commerce_opportunity: '', assistant_audit_read: '',
