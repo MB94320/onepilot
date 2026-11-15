@@ -19,6 +19,10 @@ export type FinanceCollectionPaymentProposal=
 
 export type FinancePreparedCollectionPaymentError='amount_changed'|'status_changed'|'scope_changed';
 
+type PreparedPaymentReadback=Readonly<{
+ nextCollected:number;remaining:number;nextStatus:'collected'|null;
+}>;
+
 function cents(value:unknown){
  const measured=p6MeasuredNumber(value);
  if(measured===null||measured<0)return null;
@@ -85,4 +89,27 @@ export function financePreparedCollectionPaymentError(
  if(prepared.nextStatus==='collected'&&draft.collectionStatus!=='collected')return 'status_changed';
  const allowed=new Set(['collected_amount',...(prepared.nextStatus?['collection_status']:[])]);
  return changedFields.some(field=>!allowed.has(field))?'scope_changed':null;
+}
+
+/**
+ * The command receipt proves the saved revision identity, not its collection
+ * semantics. Confirm the focused payment against the freshly RLS-scoped row
+ * before closing its draft: the cumulative collection, reconciled balance and
+ * terminal state must all describe the payment that was prepared.
+ */
+export function financePreparedCollectionPaymentReadback(prepared:PreparedPaymentReadback,row:unknown){
+ if(!row||typeof row!=='object')return false;
+ const source=row as PaymentRow;
+ const collected=cents(prepared.nextCollected),remaining=cents(prepared.remaining);
+ if(collected===null||remaining===null||cents(source.collected_amount)!==collected
+  ||cents(source.outstanding_amount)!==remaining
+  ||typeof source.invoice_reference!=='string'||!source.invoice_reference.trim())return false;
+ const reconciled=financeReceivableReconciliation({
+  outstandingAmount:source.outstanding_amount,invoiced:source.invoiced_amount,collected:source.collected_amount,
+ });
+ if(reconciled.state!=='complete')return false;
+ const status=typeof source.collection_status==='string'?source.collection_status.trim().toLowerCase():'';
+ return prepared.nextStatus==='collected'
+  ?remaining===0&&status==='collected'
+  :remaining>0&&status!=='collected'&&status!=='written_off';
 }

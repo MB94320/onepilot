@@ -58,7 +58,7 @@ import {financeInvoicePaymentIntegrityError} from '@/lib/finance/invoicePaymentI
 import {financePeriodCommandOutcomeUncertain,financePeriodCommandReadback,requestFinancePeriodCommand,type FinancePeriodCommand,type FinancePeriodCommandResponse} from '@/lib/finance/periodCommand';
 import {financePeriodProjectSource} from '@/lib/finance/invoiceProjectNavigation';
 import {financeCollectionCurrencyCode,financeCollectionCurrencyCoverage,type FinanceCollectionCurrencyCoverage} from '@/lib/finance/collectionCurrencyCoverage';
-import {financeCollectionPaymentCapacity,financeCollectionPaymentProposal,financePreparedCollectionPaymentError} from '@/lib/finance/collectionPaymentEntry';
+import {financeCollectionPaymentCapacity,financeCollectionPaymentProposal,financePreparedCollectionPaymentError,financePreparedCollectionPaymentReadback} from '@/lib/finance/collectionPaymentEntry';
 
 type FinanceProject = Tables<"project_projects"> & { title?: string | null };
 type FinancialPeriod = Tables<"project_financial_periods"> & { client_name?: string | null };
@@ -109,7 +109,7 @@ type ExpenseLine = { editorKey: string; id?: string; expense_date: string; natur
 type PendingFinanceConfirmation=
  |{kind:'receipt';command:FinancePeriodCommand;receipt:Extract<FinancePeriodCommandResponse,{ok:true}>}
  |{kind:'ambiguous';command:FinancePeriodCommand};
-type PreparedCollectionPayment={received:number;nextCollected:number;nextStatus:'collected'|null;currency:string|null};
+type PreparedCollectionPayment={received:number;nextCollected:number;remaining:number;nextStatus:'collected'|null;currency:string|null};
 
 const supabase = createClient();
 const txt = (value: unknown) => String(value ?? "").trim();
@@ -591,8 +591,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       const confirmed=refreshed.isSuccess
         ?financePeriodCommandReadback(pending.command,pending.receipt,organizationId,refreshed.data?.periods??[])
         :null;
-      if(!confirmed){
-        setSaveError(localizedRegister?collectionsCopy.errors.unconfirmed:isValuation?valuationCopy.errors.unconfirmed:"L’enregistrement n’a pas pu être confirmé. Rechargez le registre avant de réessayer.");
+      if(!confirmed||preparedCollectionPayment&&!financePreparedCollectionPaymentReadback(preparedCollectionPayment,confirmed)){
+        setSaveError(preparedCollectionPayment&&confirmed?collectionsCopy.paymentEntry.preparedErrors.readback:localizedRegister?collectionsCopy.errors.unconfirmed:isValuation?valuationCopy.errors.unconfirmed:"L’enregistrement n’a pas pu être confirmé. Rechargez le registre avant de réessayer.");
         return;
       }
       setPendingFinanceConfirmation(null);
@@ -618,8 +618,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       const confirmed=refreshed.isSuccess
         ?financePeriodCommandReadback(pendingFinanceConfirmation.command,pendingFinanceConfirmation.receipt,organizationId,refreshed.data?.periods??[])
         :null;
-      if(!confirmed){
-        setSaveError(language==='EN'?'The saved revision is still unavailable. The draft and receipt have been kept.':'La révision enregistrée reste indisponible. Le brouillon et le reçu sont conservés.');
+      if(!confirmed||preparedCollectionPayment&&!financePreparedCollectionPaymentReadback(preparedCollectionPayment,confirmed)){
+        setSaveError(preparedCollectionPayment&&confirmed?collectionsCopy.paymentEntry.preparedErrors.readback:language==='EN'?'The saved revision is still unavailable. The draft and receipt have been kept.':'La révision enregistrée reste indisponible. Le brouillon et le reçu sont conservés.');
         return;
       }
       setPendingFinanceConfirmation(null);setPreparedCollectionPayment(null);setFinanceForm(null);
@@ -770,7 +770,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         setCollectionPayment({...selectedPaymentDraft,error:collectionsCopy.paymentEntry.errors.denied});
         return;
       }
-      const prepared={received:proposal.received,nextCollected:proposal.nextCollected,nextStatus:proposal.nextStatus,currency:selected.currency};
+      const prepared={received:proposal.received,nextCollected:proposal.nextCollected,remaining:proposal.remaining,nextStatus:proposal.nextStatus,currency:selected.currency};
       if(selected.id===recordId&&editFinance(selected.period,prepared)){
         setCollectionPayment(null);setSelected(null);
       }

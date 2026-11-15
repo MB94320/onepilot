@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-import {financeCollectionPaymentCapacity,financeCollectionPaymentProposal,financePreparedCollectionPaymentError} from '../../src/lib/finance/collectionPaymentEntry.ts';
+import {financeCollectionPaymentCapacity,financeCollectionPaymentProposal,financePreparedCollectionPaymentError,financePreparedCollectionPaymentReadback} from '../../src/lib/finance/collectionPaymentEntry.ts';
 import {getFinanceCollectionsCopy} from '../../src/components/finance/financeCollectionsCopy.ts';
 import {financePeriodCommandReadback,type FinancePeriodCommand} from '../../src/lib/finance/periodCommand.ts';
 import {executeFinancePeriodCommand,FinancePeriodCommandError,type FinancePeriodCommandPort} from '../../src/lib/finance/periodCommandServer.ts';
@@ -69,6 +69,24 @@ test('a prepared payment stays an exact focused patch until the Finance command'
  assert.equal(financePreparedCollectionPaymentError(settled,{collected:100,collectionStatus:'collected'},['collection_status']),'amount_changed');
 });
 
+test('a payment draft closes only after the fresh row confirms its collection, balance and terminal state',()=>{
+ const partial={nextCollected:60,remaining:40,nextStatus:null} as const;
+ assert.equal(financePreparedCollectionPaymentReadback(partial,{...open,collected_amount:60,outstanding_amount:40}),true);
+ assert.equal(financePreparedCollectionPaymentReadback(partial,{...open,collected_amount:40,outstanding_amount:60}),false);
+ assert.equal(financePreparedCollectionPaymentReadback(partial,{...open,collected_amount:60,outstanding_amount:60}),false);
+ assert.equal(financePreparedCollectionPaymentReadback(partial,{...open,collected_amount:60,outstanding_amount:40,collection_status:'collected'}),false);
+
+ const settled={nextCollected:100,remaining:0,nextStatus:'collected'} as const;
+ assert.equal(financePreparedCollectionPaymentReadback(settled,{...open,collected_amount:100,outstanding_amount:0,collection_status:'collected'}),true);
+ assert.equal(financePreparedCollectionPaymentReadback(settled,{...open,collected_amount:100,outstanding_amount:0,collection_status:'due'}),false);
+ assert.equal(financePreparedCollectionPaymentReadback(settled,{...open,collected_amount:100,outstanding_amount:0,collection_status:'written_off',comment:'Abandon attesté'}),false);
+ assert.equal(financePreparedCollectionPaymentReadback(partial,{...open,collected_amount:60,outstanding_amount:null}),false);
+ assert.equal(financePreparedCollectionPaymentReadback(settled,{...open,collected_amount:100,outstanding_amount:60,collection_status:'collected'}),false);
+ assert.equal(financePreparedCollectionPaymentReadback(settled,{...open,collected_amount:100,outstanding_amount:null,collection_status:'collected'}),false);
+ assert.equal(financePreparedCollectionPaymentReadback(settled,{...open,invoiced_amount:90,collected_amount:100,outstanding_amount:0,collection_status:'collected'}),false);
+ assert.equal(financePreparedCollectionPaymentReadback(settled,null),false);
+});
+
 test('the Finance drawer prepares the existing guarded period form and preserves the original CAS baseline',()=>{
  const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
  const copy=readFileSync('src/components/finance/financeCollectionsCopy.ts','utf8');
@@ -86,6 +104,9 @@ test('the Finance drawer prepares the existing guarded period form and preserves
  assert.ok(page.indexOf('const preparedPaymentError=')<page.indexOf('requestFinancePeriodCommand(orgId,command)'));
  assert.match(page,/requestFinancePeriodCommand\(orgId,command\)/);
  assert.match(page,/financePeriodCommandReadback\(pending\.command,pending\.receipt,organizationId/);
+ assert.match(page,/financePreparedCollectionPaymentReadback\(preparedCollectionPayment,confirmed\)/);
+ assert.equal(page.match(/financePreparedCollectionPaymentReadback\(preparedCollectionPayment,confirmed\)/g)?.length,2);
+ assert.match(page,/preparedCollectionPayment&&confirmed\?collectionsCopy\.paymentEntry\.preparedErrors\.readback/);
  assert.match(page,/setPendingFinanceConfirmation\(\{kind:'ambiguous',command\}\);[\s\S]*?return;/);
  assert.match(page,/onClose=\{\(\)=>\{if\(pendingFinanceConfirmation\)void closePendingFinanceDraft\(\);else \{setFinanceForm\(null\);setPreparedCollectionPayment\(null\);\}\}\}/);
  assert.match(page,/closeSelectedFinanceRecord[\s\S]*?setCollectionPayment\(null\);setSelected\(null\)/);
@@ -96,6 +117,8 @@ test('the Finance drawer prepares the existing guarded period form and preserves
  assert.match(copy,/does not create an individual receipt or payment date/);
  assert.match(getFinanceCollectionsCopy('FR').paymentEntry.preparedErrors.scope_changed,/ne peut modifier que le cumul encaissé/);
  assert.match(getFinanceCollectionsCopy('EN').paymentEntry.preparedErrors.scope_changed,/can only change the cumulative collected amount/);
+ assert.match(getFinanceCollectionsCopy('FR').paymentEntry.preparedErrors.readback,/brouillon et le reçu sont conservés/);
+ assert.match(getFinanceCollectionsCopy('EN').paymentEntry.preparedErrors.readback,/draft and receipt have been kept/);
 });
 
 test('a DEMO 360 receivable reaches the canonical scoped command, exact readback and stale version refusal', async()=>{
@@ -129,7 +152,7 @@ test('a DEMO 360 receivable reaches the canonical scoped command, exact readback
    assert.equal(scope.periodStart,stored.period_start);
    assert.equal(scope.expectedUpdatedAt,stored.updated_at);
    assert.deepEqual(patch,{collected_amount:scenario.invoice.amount,collection_status:'collected'});
-   stored={...stored,collected_amount:proposal.nextCollected,collection_status:'collected',updated_at:'2026-11-28T09:01:00.000Z'};
+   stored={...stored,collected_amount:proposal.nextCollected,outstanding_amount:Math.max(0,stored.invoiced_amount-proposal.nextCollected),collection_status:'collected',updated_at:'2026-11-28T09:01:00.000Z'};
    writes++;
    return {id:stored.id,updatedAt:stored.updated_at};
   },
@@ -141,6 +164,7 @@ test('a DEMO 360 receivable reaches the canonical scoped command, exact readback
  const saved=await executeFinancePeriodCommand(scenario.slug,command,port);
  const receipt={ok:true,recordId:saved.id,updatedAt:saved.updatedAt} as const;
  assert.equal(financePeriodCommandReadback(command,receipt,scenario.organization_id,[stored]),stored);
+ assert.equal(financePreparedCollectionPaymentReadback(proposal,stored),true);
  assert.equal(financePeriodCommandReadback(command,receipt,other.organization_id,[stored]),null);
  assert.equal(financeCollectionPaymentCapacity(stored).state,'closed');
  await assert.rejects(executeFinancePeriodCommand(scenario.slug,command,port),(error:unknown)=>error instanceof FinancePeriodCommandError&&error.status===409);
