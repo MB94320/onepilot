@@ -19,6 +19,21 @@ const fr={
  handover:'Transfert vers Projet',openTransferredProject:'Ouvrir le projet issu de cette version',openTransferredVersion:'Ouvrir la version transférée',
  handoverUnavailable:'Aucun transfert vers un projet accessible n’a été confirmé pour cette commande.',
  publishHelp:'La publication fige les lignes et les écarts. La revue de commande et l’acceptation des écarts restent des décisions distinctes.',
+ publishVersion:(version:number)=>`Publier la commande V${version}`,
+ publishReason:'Indiquez le motif de publication de cette version.',
+ publishUnavailable:'La possibilité de publier cette version doit être confirmée. Relisez la commande.',
+ publishReadback:'Relire cette version',publishChecking:'Relecture de la version publiée…',
+ publishConfirmed:'Publication confirmée',publishConfirmedBody:'La version publiée a été relue. Le GO de la revue et le transfert vers Projet restent à confirmer séparément.',
+ publishUnconfirmed:'Publication à vérifier',publishUnconfirmedBody:'La publication de la version demandée reste à confirmer. Relisez cette version pour vérifier son état.',
+ publishReturn:'Revenir à la commande',
+ publishRefusal:{
+  stale:'Une version plus récente ou déjà publiée existe. Relisez la commande avant de reprendre.',
+  amount:'Vérifiez le montant de la commande et les lignes du chiffrage avant publication.',
+  denied:'Votre accès actuel ne permet pas de publier cette version.',
+  invalid:'Vérifiez la version de commande et le motif obligatoire.',
+  costing:'Le chiffrage de référence a changé. Relisez l’offre et la commande avant de reprendre.',
+  conflict:'Cette demande a déjà été enregistrée avec un autre contenu. Relisez la commande.',
+ },
  referenceOffer:'Offre et chiffrage de référence',chooseOffer:'Choisir une offre autorisée et courante',
  choiceScope:'50 offres éligibles maximum. Le serveur exclut les offres périmées.',
  readingQuote:'Lecture du chiffrage sélectionné…',missingQuote:'Le chiffrage sélectionné ne peut pas être confirmé. Sélectionnez une offre accessible ou réessayez.',
@@ -60,6 +75,21 @@ const en:typeof fr={
  handover:'Project handover',openTransferredProject:'Open the project created from this version',openTransferredVersion:'Open the transferred version',
  handoverUnavailable:'No handover to an accessible project was confirmed for this order.',
  publishHelp:'Publishing locks the lines and variances. Order review and acceptance of variances remain separate decisions.',
+ publishVersion:version=>`Publish order V${version}`,
+ publishReason:'Enter the reason for publishing this version.',
+ publishUnavailable:'Confirm that this version is eligible for publication by reading the order again.',
+ publishReadback:'Read this version again',publishChecking:'Reading the published version…',
+ publishConfirmed:'Publication confirmed',publishConfirmedBody:'The published version was read back. The order review decision and project handover require separate confirmation.',
+ publishUnconfirmed:'Publication pending verification',publishUnconfirmedBody:'Publication of the requested version is unconfirmed. Read this version again to check its status.',
+ publishReturn:'Back to order',
+ publishRefusal:{
+  stale:'A newer or already published version exists. Read the order again before continuing.',
+  amount:'Check the recorded order amount against the costing lines before publishing.',
+  denied:'Your current access does not allow you to publish this version.',
+  invalid:'Check the order version and the required reason.',
+  costing:'The reference costing has changed. Read the quote and order again before continuing.',
+  conflict:'This request was already recorded with different content. Read the order again.',
+ },
  referenceOffer:'Reference quote and costing',chooseOffer:'Choose a current authorized quote',
  choiceScope:'Up to 50 eligible quotes. Expired quotes are excluded by the server.',
  readingQuote:'Reading the selected costing…',missingQuote:'The selected costing could not be verified. Select an accessible quote or retry.',
@@ -90,3 +120,18 @@ const en:typeof fr={
  copyConfirmTitle:'Copy the quote content?',copyConfirmBody:'Copying replaces the entered scope and terms. It adds the quote lines to the order draft.',
 };
 export const orderSheetCopy={FR:fr,EN:en};
+
+export function orderPublishRefusal(error:unknown,language:keyof typeof orderSheetCopy){
+ const code=error instanceof Error&&'code' in error?error.code:null;
+ const copy=orderSheetCopy[language].publishRefusal;
+ switch(code){
+  case 'STALE_ORDER_VERSION':case 'IMMUTABLE_ORDER_CREATE_NEW_VERSION':return copy.stale;
+  case 'ORDER_AMOUNT_MISMATCH':return copy.amount;
+  case 'TENANT_DENIED':case 'ROLE_DENIED':case 'GRANT_DENIED':case 'ENTITLEMENT_DENIED':case 'FORBIDDEN':return copy.denied;
+  case 'ORDER_NOT_ELIGIBLE':case 'INVALID_ORDER_VERSION':case 'INVALID_ORDER_LINE':case 'INVALID_COMMERCIAL_TERMS':
+  case 'REASON_REQUIRED':case 'VALIDATION_ERROR':return copy.invalid;
+  case 'STALE_ECONOMIC_DOSSIER':case 'ECONOMIC_DOSSIER_REQUIRED':case 'STALE_COSTING_VERSION':return copy.costing;
+  case 'IDEMPOTENCY_CONFLICT':return copy.conflict;
+  default:return null;
+ }
+}

@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {test} from 'node:test';
 import React from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import * as continuity from '../../src/lib/business/commerceContinuity.ts';
@@ -33,29 +34,38 @@ const copyCode=compile('src/components/p6/p6OrderSheetCopy.ts');
 const fallback=createRequire(import.meta.url);
 
 type Query={queryKey:readonly unknown[];queryFn:(input:{signal:AbortSignal})=>Promise<unknown>};
-type Result={data?:Awaited<ReturnType<typeof versionRead.readOrderVersionPage<ReturnType<typeof page>>>>;isSuccess?:boolean;error?:Error;isFetching?:boolean;isPlaceholderData?:boolean;isPending?:boolean};
+type Result={data?:Awaited<ReturnType<typeof versionRead.readOrderVersionPage<ReturnType<typeof page>>>>;isSuccess?:boolean;isFetchedAfterMount?:boolean;error?:Error;isFetching?:boolean;isPlaceholderData?:boolean;isPending?:boolean};
+type OrderForm={valid:boolean;disabledReason?:string;submitLabel?:string;onSave:()=>Promise<void>};
 
 type CostingRow={id:string;quote_id:string;lines:unknown[];scope:string;commercial_terms:object};
 type QuoteResult={data?:{quote:{id:string};versions:CostingRow[]};isSuccess?:boolean;isError?:boolean;isPending?:boolean;isFetching?:boolean;isPlaceholderData?:boolean};
 function mount(restored:URL,language:'EN'|'FR',result:Result,fetcher?:typeof fetch,editing?:{
  quoteResult:QuoteResult;react:object;confirm?:()=>Promise<boolean>;command:(...args:unknown[])=>Promise<{id:string}>;
+ refetch?:()=>Promise<unknown>;allowCommerce?:boolean;
 }){
  const callbacks:Query[]=[];
  const changes:[string,number][]=[];
  const buttons=new Map<string,{click:()=>unknown;disabled?:boolean}>();
- let form:{valid:boolean;onSave:()=>Promise<void>}|null=null;
+ let form:OrderForm|null=null;
+ let setPublicationReason:((value:string)=>void)|undefined;
+ const jsx=(type:React.ElementType,props:{name?:string;onChange?:(event:{target:{value:string}})=>void},key?:React.Key)=>{
+  const change=props.onChange;
+  if(type==='input'&&props.name==='publicationReason'&&change)setPublicationReason=value=>change({target:{value}});
+  return jsxRuntime.jsx(type,props,key);
+ };
  const copyExports:Record<string,unknown>={};
  new Function('require','exports',copyCode)((id:string)=>id==='@/lib/business/orders'?orders:fallback(id),copyExports);
  const dependencies:Record<string,unknown>={
   'next/link':{default:({children,href}:React.PropsWithChildren<{href:string}>)=>React.createElement('a',{href},children)},
   react:editing?{...React,...editing.react}:React,
-  '@tanstack/react-query':{useQuery:(input:Query)=>{callbacks.push(input);return input.queryKey[3]==='reference-costing'?editing?.quoteResult??{}:{refetch:()=>{},...result};},useQueryClient:()=>({invalidateQueries:async()=>{}})},
+  'react/jsx-runtime':{...jsxRuntime,jsx},
+  '@tanstack/react-query':{useQuery:(input:Query)=>{callbacks.push(input);return input.queryKey[3]==='reference-costing'?editing?.quoteResult??{}:{refetch:editing?.refetch??(()=>{}),...result};},useQueryClient:()=>({invalidateQueries:async()=>{}})},
   '@/components/golden/GoldenPage':{useGoldenDiscardChanges:()=>({request:editing?.confirm??(()=>{}),confirmation:null})},
   '@/lib/business/orders':orders,'@/lib/p6-ui/formatters':formatters,'@/lib/business/commerceContinuity':continuity,'@/lib/business/orderVersionRead':versionRead,
   '@/lib/business/orderVersionDraft':draftOperations,
   '@/lib/p6-ui/dateInput':dateInput,
   './p6OrderSheetCopy':copyExports,'./p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
-  './P6TenantContext':{useP6Tenant:()=>({active:{slug:org},allowedModules:['commerce','projects']})},
+  './P6TenantContext':{useP6Tenant:()=>({active:{slug:org},allowedModules:editing?.allowCommerce===false?['projects']:['commerce','projects']})},
   './P6DataTable':{P6DataTable:()=>null},'./P6CommercialTerms':{P6CommercialTerms:()=>null},'./P6BusinessBadge':{P6SemanticBadge:()=>null},
   './P6Primitives':{
    P6Button:({children,disabled,onClick}:React.PropsWithChildren<{disabled?:boolean;onClick?:()=>unknown}>)=>{
@@ -64,8 +74,9 @@ function mount(restored:URL,language:'EN'|'FR',result:Result,fetcher?:typeof fet
    },
    P6Drawer:({children,subtitle}:React.PropsWithChildren<{subtitle?:string}>)=>React.createElement('section',null,subtitle,children),
    P6EmptyState:({title,description,action}:{title:string;description:string;action:React.ReactNode})=>React.createElement('section',null,title,description,action),
+   P6CoverageNotice:({children,title,action}:React.PropsWithChildren<{title:string;action:React.ReactNode}>)=>React.createElement('section',null,title,children,action),
   },
-  './P6BusinessForm':{P6BusinessForm:({children,...value}:React.PropsWithChildren<{valid:boolean;onSave:()=>Promise<void>}>)=>{form=value;return React.createElement('form',null,children);}},
+  './P6BusinessForm':{P6BusinessForm:({children,...value}:React.PropsWithChildren<OrderForm>)=>{form=value;return React.createElement('form',null,children);}},
  };
  const exported:Record<string,React.ComponentType<Record<string,unknown>>>={};
  new Function('require','exports','fetch',sheet)((id:string)=>dependencies[id]??(id.startsWith('.')||id.startsWith('@/')?{}:fallback(id)),exported,fetcher);
@@ -73,7 +84,8 @@ function mount(restored:URL,language:'EN'|'FR',result:Result,fetcher?:typeof fet
   orderVersionId:restored.searchParams.get('orderVersionId')??'',orderVersionOffset:restored.searchParams.get('orderVersionOffset')??'',
   onOrderVersionChange:(id:string,offset:number)=>changes.push([id,offset]),onClose:()=>{},command:editing?.command??(async()=>assert.fail('read-only test')),
  }));
- return {html,query:callbacks[0],changes,buttons,form:form as {valid:boolean;onSave:()=>Promise<void>}|null};
+ return {html,query:callbacks[0],changes,buttons,form:form as OrderForm|null,
+  writePublicationReason:(value:string)=>{assert.ok(setPublicationReason);setPublicationReason(value);}};
 }
 
 test('the order mounted from an older quote link recovers the exact displaced version after F5',async()=>{
@@ -218,4 +230,89 @@ test('historical and stale responses never substitute a neighbouring version',as
  }
  const dead=new AbortController();
  await assert.rejects(versionRead.readOrderVersionPage(order,oldVersion.id,0,async(offset)=>{dead.abort();return page(offset);},dead.signal),{name:'AbortError'});
+});
+
+test('order publication keeps the exact version and motive on refusal, then reconciles an uncertain result by read only',async()=>{
+ const address=new URL('https://onepilot.invalid?orderSheetId='+order);
+ const states:unknown[]=[],refs:{current:unknown}[]=[];
+ const effects:{cleanup?:()=>void;dependencies:unknown[]}[]=[];
+ const commands:unknown[][]=[];
+ let reads=0,mode:'denied'|'uncertain'='denied';
+ const draft={...versions[0],status:'DRAFT',canPublish:true};
+ const source={...page(0),versions:[draft,...page(0).versions.slice(1)]};
+ const fresh={isSuccess:true,isFetchedAfterMount:true,data:{page:source,offset:0}};
+ function render(result:Result=fresh,language:'FR'|'EN'='EN',allowCommerce=true){
+  let stateIndex=0,refIndex=0,effectIndex=0;
+  return mount(address,language,result,undefined,{
+   quoteResult:{},allowCommerce,refetch:async()=>{reads++;return {error:Error('read failed')};},
+   command:async(...args)=>{
+    commands.push(args);
+    if(mode==='denied')throw Object.assign(Error('Texte interne du serveur'),{code:'STALE_ORDER_VERSION'});
+    throw Error('Connection closed after submission');
+   },
+   react:{
+    useState:(initial:unknown)=>{const index=stateIndex++;if(!(index in states))states[index]=initial;
+     return [states[index],(next:unknown)=>{states[index]=typeof next==='function'?next(states[index]):next;}];},
+    useRef:(initial:unknown)=>{const index=refIndex++;return refs[index]??(refs[index]={current:initial});},
+    useLayoutEffect:(effect:()=>void|(()=>void),dependencies:unknown[])=>{
+     const index=effectIndex++;
+     if(effects[index]?.dependencies.every((value,i)=>value===dependencies[i]))return;
+     effects[index]?.cleanup?.();
+     effects[index]={cleanup:effect()||undefined,dependencies};
+    },
+   },
+  });
+ }
+ assert.equal(render({...fresh,isFetchedAfterMount:false}).buttons.has('Publish order'),false);
+ const draftView=render();
+ const publish=draftView.buttons.get('Publish order');
+ assert.ok(publish);
+ publish.click();
+ assert.deepEqual(draftView.changes,[[draft.id,0]]);
+ address.searchParams.set('orderVersionId',draft.id);
+ const formView=render();
+ assert.equal(formView.form?.submitLabel,'Publish order V21');
+ assert.equal(formView.form?.valid,false);
+ formView.writePublicationReason('Reconciliation checked by approver');
+ const ready=render().form;
+ assert.ok(ready?.valid);
+ const revoked=render(fresh,'EN',false).form;
+ assert.match(revoked?.disabledReason??'',/eligible for publication/);
+ await assert.rejects(ready.onSave(),/eligible for publication/);
+ assert.equal(commands.length,0);
+ const active=render();
+ assert.ok(active.form);
+ await assert.rejects(active.form.onSave(),/A newer or already published version exists/);
+ assert.match(render().html,/Reconciliation checked by approver/);
+ assert.equal(reads,0);
+ assert.match(render(fresh,'FR').html,/Indiquez le motif de publication/);
+ mode='uncertain';
+ const scheduled=render().form;
+ assert.ok(scheduled);
+ await Promise.all([scheduled.onSave(),scheduled.onSave()]);
+ assert.deepEqual(commands,[
+  ['PUBLISH_ORDER_VERSION',draft.id,{},'Reconciliation checked by approver'],
+  ['PUBLISH_ORDER_VERSION',draft.id,{},'Reconciliation checked by approver'],
+ ]);
+ assert.equal(reads,1);
+ const unconfirmed=render({error:Error('Read failed')});
+ assert.match(unconfirmed.html,/Publication pending verification/);
+ assert.doesNotMatch(unconfirmed.html,/Publication confirmed|Order unavailable/);
+ assert.equal(unconfirmed.form,null);
+ const read=unconfirmed.buttons.get('Read this version again');
+ assert.ok(read);
+ read.click();
+ assert.equal(reads,2);
+ assert.equal(commands.length,2);
+ const wrongVersion={...fresh,data:{page:{...source,versions:source.versions.slice(1)},offset:0}};
+ assert.doesNotMatch(render(wrongVersion).html,/Publication confirmed/);
+ const published={...fresh,data:{page:{...source,versions:[{...draft,status:'PUBLISHED',canPublish:false},...source.versions.slice(1)]},offset:0}};
+ assert.doesNotMatch(render(published,'EN',false).html,/Publication confirmed/);
+ const confirmed=render(published);
+ assert.match(confirmed.html,/Publication confirmed/);
+ assert.match(confirmed.html,/order review decision and project handover require separate confirmation/);
+ const back=confirmed.buttons.get('Back to order');
+ assert.ok(back);
+ back.click();
+ assert.doesNotMatch(render(published).html,/Publication confirmed|Publish order</);
 });

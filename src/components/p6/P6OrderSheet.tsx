@@ -6,13 +6,13 @@ import type {CostingLine} from '@/lib/business/costing';
 import {orderLineTotal,orderTotal,orderAmountReconciliation,orderLinesFromCosting,type OrderLine,type CommercialTerms,type OrderVariance} from '@/lib/business/orders';
 import {goldenInputClassName,goldenSecondaryButtonClassName,useGoldenDiscardChanges} from '@/components/golden/GoldenPage';
 import {P6DataTable} from './P6DataTable';
-import {P6Button,P6ActionMenu,P6Drawer,P6EmptyState} from './P6Primitives';
+import {P6Button,P6ActionMenu,P6CoverageNotice,P6Drawer,P6EmptyState} from './P6Primitives';
 import {P6BusinessForm} from './P6BusinessForm';
 import {P6SemanticBadge} from './P6BusinessBadge';
 import {P6CommercialTerms} from './P6CommercialTerms';
 import {P6DateInput} from './P6DateInput';
 import {formatP6Currency,formatP6Date,formatP6Number} from '@/lib/p6-ui/formatters';
-import {orderSheetCopy,commercialTermsCopy} from './p6OrderSheetCopy';
+import {orderSheetCopy,commercialTermsCopy,orderPublishRefusal} from './p6OrderSheetCopy';
 import {commerceOrderQuoteHref,commerceOrderVersionOffset,commerceRecordId,readCommerceCostingReference} from '@/lib/business/commerceContinuity';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 import {useP6Tenant} from './P6TenantContext';
@@ -37,6 +37,8 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
  const varianceTone=(status:string)=>status==='MATCH'?'success':status==='CRITICAL_VARIANCE'?'danger':status==='MAJOR_VARIANCE'||status==='MINOR_VARIANCE'?'warning':'neutral';
  const varianceLabel=(status:string)=>Object.hasOwn(copy.varianceStatuses,status)?copy.varianceStatuses[status as keyof typeof copy.varianceStatuses]:copy.notAvailable;
  const [editing,setEditing]=useState(false),[costingId,setCostingId]=useState(''),[lines,setLines]=useState<OrderLine[]>([]),[scope,setScope]=useState(''),[terms,setTerms]=useState<CommercialTerms>({}),[reason,setReason]=useState(''),[line,setLine]=useState<OrderLine|null>(null),[lineInitial,setLineInitial]=useState<OrderLine|null>(null),[publishing,setPublishing]=useState<Version|null>(null);
+ const [publicationReadback,setPublicationReadback]=useState<string|null>(null);
+ const attemptedPublication=useRef<string|null>(null);
  const {request:confirmChange,confirmation}=useGoldenDiscardChanges({title:copy.discardTitle,description:copy.discardBody,confirmLabel:copy.discardConfirm});
  const {request:confirmCopy,confirmation:copyConfirmation}=useGoldenDiscardChanges({title:copy.copyConfirmTitle,description:copy.copyConfirmBody,confirmLabel:copy.copyLines});
  const termsRef=useRef<HTMLDivElement>(null);
@@ -56,6 +58,18 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
  const result=query.isSuccess&&!query.isFetching&&!query.isPlaceholderData?query.data:null;
  const data=result?.page,offset=result?.offset??preferredOffset;
  const selected=orderVersionId?data?.versions.find(v=>v.id===versionId):data?.versions[0],choice=data?.quoteOptions.find(c=>c.id===costingId);
+ const publicationScope=`${orgId}/${orderId}`;
+ const publicationReadAllowed=handoverContextReady&&allowedModules.includes('commerce');
+ const publicationCandidate=publicationReadAllowed&&query.isFetchedAfterMount&&query.fetchStatus!=='paused'&&selected?.status==='DRAFT'&&selected.canPublish?selected:null;
+ const publicationAuthority=useRef<{scope:string;version:string|null;selection:string|null;canRead:boolean}|null>(null);
+ useLayoutEffect(()=>{
+  publicationAuthority.current={scope:publicationScope,version:publicationCandidate?.id??null,selection:versionId,canRead:publicationReadAllowed};
+  return ()=>{publicationAuthority.current=null;};
+ },[publicationScope,publicationCandidate?.id,versionId,publicationReadAllowed]);
+ const publicationBound=Boolean(publishing&&publishing.id===versionId&&publishing.id===publicationCandidate?.id&&publishing.order_id===orderId);
+ const publicationNotice=Boolean(publishing&&publicationReadback===publicationScope&&publishing.order_id===orderId&&publishing.id===versionId);
+ const publicationConfirmed=publicationNotice&&publicationReadAllowed&&query.isFetchedAfterMount&&selected?.status==='PUBLISHED'&&selected.order_id===orderId;
+ const validPublishReason=Boolean(reason.trim())&&reason.length<=2000;
  const sourceQuoteHref=selected?commerceOrderQuoteHref(orgId,selected.quote_id,orderId,selected.id,offset,selected.costing_version_id):null;
  const handover=handoverContextReady&&allowedModules.includes('projects')&&query.isFetchedAfterMount?data?.handover:null;
  const transferredProjectId=commerceRecordId(handover?.projectId),transferredVersionId=commerceRecordId(handover?.versionId);
@@ -123,11 +137,48 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
   setEditing(false);
   if(offset===0)await query.refetch();
  }
+ function beginPublication(){
+  if(!publicationCandidate||publicationAuthority.current?.scope!==publicationScope||publicationAuthority.current.version!==publicationCandidate.id)return;
+  attemptedPublication.current=null;
+  setPublicationReadback(null);
+  setPublishing(publicationCandidate);
+  setReason('');
+  if(orderVersionId!==publicationCandidate.id)onOrderVersionChange(publicationCandidate.id,offset);
+ }
+ async function verifyPublication(){
+  const authority=publicationAuthority.current;
+  if(authority?.scope!==publicationScope||!authority.canRead||!publishing||authority.selection!==publishing.id)return;
+  await query.refetch({cancelRefetch:false});
+ }
+ async function publishVersion(){
+  if(!publishing||!publicationBound||!validPublishReason||
+     publicationAuthority.current?.scope!==publicationScope||publicationAuthority.current.version!==publishing.id)throw Error(copy.publishUnavailable);
+  if(attemptedPublication.current===publishing.id)return;
+  attemptedPublication.current=publishing.id;
+  try{await command('PUBLISH_ORDER_VERSION',publishing.id,{},reason);}
+  catch(error){
+   const refusal=orderPublishRefusal(error,language);
+   if(refusal){attemptedPublication.current=null;throw Error(refusal);}
+  }
+  if(publicationAuthority.current?.scope!==publicationScope)return;
+  setPublicationReadback(publicationScope);
+  await verifyPublication();
+ }
+ function returnFromPublication(){
+  setPublishing(null);
+  setPublicationReadback(null);
+  setReason('');
+ }
  function close(){onClose();} // GoldenDrawer owns the shared dirty-form guard.
  return <P6Drawer title={line?copy.line:publishing?copy.publish:copy.drawer} subtitle={data?.order.reference} onClose={close}>
- {query.error?<P6EmptyState title={copy.unavailable} description={copy.unavailableBody} action={<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}/>:query.isPending||query.isFetching||query.isPlaceholderData?<p role="status">{copy.loading}</p>:orderVersionId&&!selected?<P6EmptyState title={copy.versionUnavailable} description={copy.versionUnavailableBody} action={<P6Button onClick={()=>onOrderVersionChange('',0)}>{copy.seeVersions}</P6Button>}/>:line?<P6BusinessForm dirty={!lineInitial||JSON.stringify(line)!==JSON.stringify(lineInitial)} valid={(()=>{try{orderLineTotal(line);return hasDeliveryDetails(line);}catch{return false;}})()} onCancel={()=>setLine(null)} onSave={async()=>{setLines(current=>current.some(l=>l.id===line.id)?current.map(l=>l.id===line.id?line:l):[...current,line]);setLine(null);}}>
+ {publicationNotice?<P6CoverageNotice title={publicationConfirmed?copy.publishConfirmed:copy.publishUnconfirmed} tone={publicationConfirmed||query.isFetching?'info':'warning'} action={
+  publicationConfirmed?<P6Button onClick={returnFromPublication}>{copy.publishReturn}</P6Button>:publicationReadAllowed?<P6Button loading={query.isFetching} disabled={query.isFetching} onClick={()=>void verifyPublication()}>{copy.publishReadback}</P6Button>:undefined
+ }>{query.isFetching?copy.publishChecking:publicationConfirmed?copy.publishConfirmedBody:copy.publishUnconfirmedBody}</P6CoverageNotice>:
+ query.error?<P6EmptyState title={copy.unavailable} description={copy.unavailableBody} action={<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}/>:query.isPending||query.isFetching||query.isPlaceholderData?<p role="status">{copy.loading}</p>:orderVersionId&&!selected?<P6EmptyState title={copy.versionUnavailable} description={copy.versionUnavailableBody} action={<P6Button onClick={()=>onOrderVersionChange('',0)}>{copy.seeVersions}</P6Button>}/>:line?<P6BusinessForm dirty={!lineInitial||JSON.stringify(line)!==JSON.stringify(lineInitial)} valid={(()=>{try{orderLineTotal(line);return hasDeliveryDetails(line);}catch{return false;}})()} onCancel={()=>setLine(null)} onSave={async()=>{setLines(current=>current.some(l=>l.id===line.id)?current.map(l=>l.id===line.id?line:l):[...current,line]);setLine(null);}}>
  <div className="grid gap-3 sm:grid-cols-2">{(['lot','designation','reference','quantity','unitPrice','dueDate','deliverable','milestone','comment'] as const).map(key=><label key={key} className="text-sm">{key==='unitPrice'&&currency?`${copy.fields.unitPrice} (${currency})`:copy.fields[key]}{['lot','designation','quantity','unitPrice','dueDate','deliverable'].includes(key)&&<span className="text-rose-600 dark:text-rose-400"> *</span>}{key==='dueDate'?<P6DateInput aria-label={copy.fields.dueDate} required value={line.dueDate} onValueChange={value=>setLine({...line,dueDate:value})}/>:<input type="text" inputMode={['quantity','unitPrice'].includes(key)?'decimal':undefined} required={['lot','designation','quantity','unitPrice','dueDate','deliverable'].includes(key)} className={goldenInputClassName} value={line[key]??''} onChange={e=>setLine({...line,[key]:e.target.value})}/>}</label>)}<label className="text-sm">{copy.lineOffer}<select className={goldenInputClassName} value={line.quoteLineId??''} onChange={e=>setLine({...line,quoteLineId:e.target.value||undefined})}><option value="">{copy.newLine}</option>{referenceCosting?.lines.map(l=><option key={l.id} value={l.id}>{l.lot} · {l.designation}</option>)}</select></label><label className="text-sm">{copy.fields.status}<select className={goldenInputClassName} value={line.status} onChange={e=>setLine({...line,status:e.target.value as OrderLine['status']})}>{['PENDING','ACTIVE','DELIVERED','CANCELLED'].map(status=><option key={status} value={status}>{copy.statuses[status as OrderLine['status']]}</option>)}</select></label></div>
- </P6BusinessForm>:publishing?<P6BusinessForm dirty={Boolean(reason.trim())} valid={Boolean(reason.trim())} onCancel={()=>setPublishing(null)} onSave={async()=>{await command('PUBLISH_ORDER_VERSION',publishing.id,{},reason);await query.refetch();setPublishing(null);setReason('');}}><p>{copy.publishHelp}</p><label className="block text-sm">{copy.reason} <span className="text-rose-600 dark:text-rose-400">*</span><input required className={goldenInputClassName} value={reason} onChange={e=>setReason(e.target.value)}/></label></P6BusinessForm>:<>
+ </P6BusinessForm>:publishing?<P6BusinessForm dirty={Boolean(reason.trim())} valid={validPublishReason} disabledReason={publicationBound?undefined:copy.publishUnavailable} submitLabel={copy.publishVersion(publishing.version)} onCancel={returnFromPublication} onSave={publishVersion}>
+  <p>{copy.publishHelp}</p><label className="block text-sm">{copy.reason} <span className="text-rose-600 dark:text-rose-400">*</span><input name="publicationReason" required maxLength={2000} className={goldenInputClassName} value={reason} onChange={e=>setReason(e.target.value)}/><span className="mt-1 block text-xs">{copy.publishReason}</span></label>
+ </P6BusinessForm>:<>
  <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p>{data?.order.title}</p>{!editing&&data?.canCreate&&<P6Button disabled={!data.quoteOptions.length} disabledReason={copy.noEligible} onClick={begin}>{selected?copy.newVersion:copy.create}</P6Button>}</div>
  {!editing&&(data?.sourceOpportunityId||sourceQuoteHref)&&<nav aria-label={copy.origin} className="mb-3 flex flex-wrap gap-2">
   {data?.sourceOpportunityId&&<Link className={goldenSecondaryButtonClassName} prefetch={false} href={`${commerceWorkflow}?avvOpportunityId=${encodeURIComponent(data.sourceOpportunityId)}`}>{copy.openAvv}</Link>}
@@ -141,7 +192,7 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
   {(!transferredProjectId||!transferredVersionId||selected?.id===transferredVersionId&&!selectedWasTransferred)&&
    <p className="text-sm">{copy.handoverUnavailable}</p>}
  </div>}
- {!editing&&<><label className="block text-sm">{copy.version}<select className={goldenInputClassName} value={selected?.id??''} onChange={e=>onOrderVersionChange(e.target.value,offset)}>{data?.versions.map(v=><option key={v.id} value={v.id}>V{v.version} · {v.status==='PUBLISHED'?copy.published:copy.draft} · {v.quote_reference} {copy.costing} V{v.costing_version}</option>)}</select></label><div className="my-3 flex flex-wrap justify-end gap-2"><span className="text-xs">{copy.versionCount(formatP6Number(data?.versionsTotal??0,{locale}),data?.versionsTotal===1)}</span><P6Button disabled={!offset} onClick={()=>onOrderVersionChange('',Math.max(0,offset-orderVersionPageSize))}>{copy.newer}</P6Button><P6Button disabled={offset+orderVersionPageSize>=(data?.versionsTotal??0)} onClick={()=>onOrderVersionChange('',offset+orderVersionPageSize)}>{copy.older}</P6Button>{selected?.canPublish&&<P6Button onClick={()=>{setPublishing(selected);setReason('');}}>{copy.publish}</P6Button>}</div>{!selected&&<P6EmptyState title={copy.empty} description={data?.canCreate&&!data.quoteOptions.length?copy.noEligible:copy.emptyBody}/>}</>}
+ {!editing&&<><label className="block text-sm">{copy.version}<select className={goldenInputClassName} value={selected?.id??''} onChange={e=>onOrderVersionChange(e.target.value,offset)}>{data?.versions.map(v=><option key={v.id} value={v.id}>V{v.version} · {v.status==='PUBLISHED'?copy.published:copy.draft} · {v.quote_reference} {copy.costing} V{v.costing_version}</option>)}</select></label><div className="my-3 flex flex-wrap justify-end gap-2"><span className="text-xs">{copy.versionCount(formatP6Number(data?.versionsTotal??0,{locale}),data?.versionsTotal===1)}</span><P6Button disabled={!offset} onClick={()=>onOrderVersionChange('',Math.max(0,offset-orderVersionPageSize))}>{copy.newer}</P6Button><P6Button disabled={offset+orderVersionPageSize>=(data?.versionsTotal??0)} onClick={()=>onOrderVersionChange('',offset+orderVersionPageSize)}>{copy.older}</P6Button>{publicationCandidate&&<P6Button onClick={beginPublication}>{copy.publish}</P6Button>}</div>{!selected&&<P6EmptyState title={copy.empty} description={data?.canCreate&&!data.quoteOptions.length?copy.noEligible:copy.emptyBody}/>}</>}
  {editing&&<div className="my-3 space-y-3"><label className="block text-sm">{copy.referenceOffer} <span className="text-rose-600 dark:text-rose-400">*</span><select required className={goldenInputClassName} value={costingId} onChange={e=>void changeCosting(e.target.value)}><option value="">{copy.chooseOffer}</option>{data?.quoteOptions.map(c=><option key={c.id} value={c.id}>{c.reference} · {c.title} · {copy.costing} V{c.version}</option>)}</select><span className="text-xs">{copy.choiceScope}</span></label>{referenceLoading&&<p role="status">{copy.readingQuote}</p>}{chosenCostingUnavailable&&<div role="alert" className="flex flex-wrap items-center gap-2 text-sm"><p>{copy.missingQuote}</p>{choice&&<P6Button onClick={()=>void quoteQuery.refetch()}>{copy.retry}</P6Button>}</div>}<div className="flex flex-wrap gap-2"><P6Button disabled={!referenceCosting||lines.length>0} onClick={()=>void fromQuote()}>{copy.copyLines}</P6Button><P6Button disabled={!referenceCosting||lines.length>=200} onClick={()=>editLine()}>{copy.addLine}</P6Button></div></div>}
  <P6DataTable label={copy.orderLines} rows={displayed} exportConfig={{fileName:`p6one-commande-${data?.order.reference??'commande'}`}} emptyTitle={copy.noLines} emptyDescription={copy.noLinesBody} columns={[
  {key:'lot',label:copy.fields.lot,value:l=>l.lot,filter:{kind:'text'}},{key:'designation',label:copy.fields.designation,value:l=>l.designation,filter:{kind:'text'}},{key:'reference',label:copy.fields.reference,value:l=>l.reference??'',filter:{kind:'text'}},{key:'quantity',label:copy.fields.quantity,value:l=>Number(l.quantity),filter:{kind:'number'}},{key:'price',label:copy.fields.unitPrice,value:l=>Number(l.unitPrice),render:l=>money(Math.round(Number(l.unitPrice)*100),currency),filter:{kind:'number'}},{key:'total',label:copy.total,value:l=>orderLineTotal(l)/100,render:l=>money(orderLineTotal(l),currency),filter:{kind:'number'}},{key:'dueDate',label:copy.fields.dueDate,value:l=>l.dueDate,render:l=>formatP6Date(l.dueDate,{locale}),filter:{kind:'date'}},{key:'deliverable',label:copy.fields.deliverable,value:l=>l.deliverable,filter:{kind:'text'}},{key:'milestone',label:copy.fields.milestone,value:l=>l.milestone??'',filter:{kind:'text'}},{key:'status',label:copy.fields.status,value:l=>l.status,render:l=><P6SemanticBadge label={copy.statuses[l.status]} tone={l.status==='DELIVERED'?'success':l.status==='CANCELLED'?'neutral':l.status==='ACTIVE'?'info':'warning'}/>,filter:{kind:'status',options:[...new Set(displayed.map(l=>l.status))].sort().map(value=>({value,label:copy.statuses[value]}))}},{key:'comment',label:copy.fields.comment,value:l=>l.comment??'',filter:{kind:'text'}}
