@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import test from 'node:test';
-import {comparePublicCapabilities,publicCapabilityCell,type PublicCapability} from '../../src/lib/subscription/capabilityComparison.ts';
+import React from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
+import {renderToStaticMarkup} from 'react-dom/server';
+import ts from 'typescript';
+import * as comparisonModel from '../../src/lib/subscription/capabilityComparison.ts';
+import {comparePublicCapabilities,publicCapabilityCell,type CapabilityOffer,type PublicCapability} from '../../src/lib/subscription/capabilityComparison.ts';
 import {featureCell} from '../../src/lib/subscription/commercial.ts';
 import {getSubscriptionCapabilityCopy, subscriptionCapabilityCellLabel, subscriptionCapabilityRowLabel} from '../../src/components/profile/subscriptionCapabilityCopy.ts';
+import * as comparisonCopy from '../../src/components/profile/subscriptionCapabilityCopy.ts';
 import {accountCatalogAnnualOffer, accountCatalogState, getAccountCatalogCopy} from '../../src/components/profile/accountCatalogCopy.ts';
 import {subscriptionCapabilityScope, subscriptionCapabilityWorkspaceDefaults} from '../../src/components/profile/subscriptionCapabilityWorkspace.ts';
-import {mergeWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
+import * as comparisonWorkspace from '../../src/components/profile/subscriptionCapabilityWorkspace.ts';
+import * as formatters from '../../src/lib/p6-ui/formatters.ts';
+import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 const feature:PublicCapability={feature_key:'reporting.advanced',category:'Reporting',fr_label:'Rapports avancés',description:'Rapports',entitlement_key:'feature.advanced_reporting',availability:'AVAILABLE',display_order:10,scope_note:'Selon droits',allocation_recorded:true,enabled:true,commercial_included:false,allocation_availability:null,execution_enabled:null};
 test('canonical enabled allocation supplies advanced reports without reading benefit text',()=>assert.deepEqual(publicCapabilityCell(feature),{label:'Inclus',state:'included',executable:true}));
 test('planned AI is allocated commercially, never presented as operational',()=>{
@@ -141,4 +150,112 @@ test('the active comparison binds record selection and canonical allocations wit
  assert.match(account,/!open\?subscriptionCapabilityWorkspaceDefaults:\{\}/);
  assert.match(account,/<P6ExportPolicyProvider value=\{exportAccessPolicy\}><SubscriptionCapabilityComparison/);
  assert.doesNotMatch(comparison,/openSubscriptionOperation|\.rpc\(/);
+});
+
+test('the mounted comparison preserves exact offer versions and allocation filters with the same table, detail and export scope',()=>{
+ const portfolio={...feature,feature_key:'projects.portfolio',category:'Projets',fr_label:'Portefeuille projet'};
+ const offers:CapabilityOffer[]=[
+  {plan_id:'solo',plan_version_id:'version-solo',code:'solo',name:'Solo',capabilities:[feature,portfolio]},
+  {plan_id:'pro',plan_version_id:'version-pro',code:'pro',name:'Pro',capabilities:[feature,{...portfolio,allocation_availability:'PLANNED'}]},
+  {plan_id:'business',plan_version_id:'version-business',code:'business',name:'Business',capabilities:[feature,portfolio]},
+ ];
+ const source=readFileSync('src/components/profile/SubscriptionCapabilityComparison.tsx','utf8');
+ const script=ts.transpileModule(source,{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022},
+ }).outputText;
+ type Table={rows:{id:string}[];columns:{key:string;label:string}[];selectedId?:string;onSelect:(row:{id:string})=>void;minWidthClassName:string};
+ type PlanControl={filter:{options:{value:string;label:string}[]};value:{values:string[]};onChange:(selection:{values:string[]})=>void};
+ type Drawer={title:string;onClose:()=>void};
+ const wrap=({title,children,action,footer}:React.PropsWithChildren<{title?:string;action?:React.ReactNode;footer?:React.ReactNode}>)=>
+  React.createElement('section',null,title,children,action,footer);
+ function render(initial:URLSearchParams,language:'FR'|'EN'='EN',catalogue:CapabilityOffer[]=offers){
+  let query=new URLSearchParams(initial);
+  const controls:{table?:Table;plans?:PlanControl;drawer?:Drawer;allocation?:(value:string)=>void;reset?:()=>void;exports?:string[];exportRows?:string[];detailPlans?:string[]}={};
+  const fallback=createRequire(import.meta.url);
+  const capture=(create:typeof jsxRuntime.jsx)=>(type:React.ElementType,props:{
+   children?:React.ReactNode;onChange?:(e:{target:{value:string}})=>void;
+  },key?:React.Key)=>{
+   const change=props.onChange;
+   if(type==='select'&&change&&React.Children.toArray(props.children).some(child=>React.isValidElement<{value:string}>(child)&&child.props.value==='planned')){
+    controls.allocation=value=>change({target:{value}});
+   }
+   return create(type,props,key);
+  };
+  const deps:Record<string,unknown>={
+   'react/jsx-runtime':{...jsxRuntime,jsx:capture(jsxRuntime.jsx),jsxs:capture(jsxRuntime.jsxs)},
+   'next/navigation':{useSearchParams:()=>query},'@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
+   '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:(defaults:Record<string,string>)=>[
+    readWorkspaceQuery(query,defaults),(change:Record<string,string>)=>{query=new URLSearchParams(mergeWorkspaceQuery(query,defaults,change));},
+   ]},
+   '@/components/golden/GoldenPage':{GoldenFilterBlock:({children,onReset}:React.PropsWithChildren<{onReset:()=>void}>)=>{
+    controls.reset=onReset;return React.createElement('section',null,children);
+   }},
+   '@/components/golden/GoldenTable':{GoldenTable:(props:Table)=>{
+    controls.table=props;return React.createElement('section',null,...props.columns.map(column=>column.label));
+   }},
+   '@/components/p6/P6ColumnFilter':{P6ColumnFilter:(props:PlanControl)=>{controls.plans=props;return null;}},
+   '@/components/p6/P6Primitives':{
+    P6Button:'button',P6CoverageNotice:wrap,P6SearchField:()=>null,
+    P6Drawer:(props:React.PropsWithChildren<Drawer>)=>{controls.drawer=props;return wrap(props);},
+    P6PropertyGrid:({items}:{items:{label:string;value:string}[]})=>{
+     controls.detailPlans=items.map(item=>item.label);
+     return React.createElement('p',null,...items.map(item=>item.value));
+    },
+   },
+   '@/components/projects/ProjectVisualActions':{default:({betweenActions}:{betweenActions:React.ReactNode})=>betweenActions},
+   '@/components/ui/DataExportMenu':{default:({data,columns}:{data:{id:string}[];columns:{key:string}[]})=>{
+    controls.exports=columns.map(column=>column.key);controls.exportRows=data.map(row=>row.id);
+    return null;
+   }},
+   '@/lib/subscription/capabilityComparison':comparisonModel,'@/lib/p6-ui/formatters':formatters,
+   './subscriptionCapabilityCopy':comparisonCopy,'./subscriptionCapabilityWorkspace':comparisonWorkspace,
+  };
+  const exported={} as {default:React.ComponentType<{offers:CapabilityOffer[]}>};
+  new Function('require','exports',script)((id:string)=>deps[id]??(id.startsWith('@/')||id.startsWith('.')?{}:fallback(id)),exported);
+  const html=renderToStaticMarkup(React.createElement(exported.default,{offers:catalogue}));
+  return {html,controls,query:()=>query};
+ }
+ const open=render(new URLSearchParams('account.catalogue=1&account.catalogue.cycle=annual'));
+ assert.deepEqual(open.controls.plans?.filter.options.map(option=>option.value),['version-solo','version-pro','version-business']);
+ assert.equal(open.controls.table?.minWidthClassName,'min-w-[820px]');
+ const choose=open.controls.plans?.onChange;
+ assert.ok(choose);
+ choose({values:['version-business','version-pro']});
+ const reduced=render(open.query());
+ assert.match(reduced.html,/2 \/ 3 plans/);
+ assert.equal(reduced.controls.table?.minWidthClassName,'min-w-[560px]');
+ assert.deepEqual(reduced.controls.table?.columns.map(column=>column.key),['label','pro','business']);
+ assert.deepEqual(reduced.controls.exports,['label','category','pro','business']);
+ assert.ok(reduced.controls.allocation);
+ reduced.controls.allocation('planned');
+ const filtered=render(reduced.query());
+ assert.deepEqual(filtered.controls.table?.rows.map(row=>row.id),['projects.portfolio']);
+ assert.deepEqual(filtered.controls.exportRows,['projects.portfolio']);
+ filtered.controls.table?.onSelect({id:'projects.portfolio'});
+ const french=render(new URLSearchParams(filtered.query().toString()),'FR');
+ assert.match(french.html,/État d’attribution/);
+ assert.match(french.html,/2 \/ 3 offres/);
+ assert.deepEqual(french.controls.detailPlans,['Pro','Business']);
+ assert.match(french.html,/Prévu · non disponible/);
+ assert.equal(french.controls.table?.selectedId,'projects.portfolio');
+ assert.ok(french.controls.drawer);
+ french.controls.drawer.onClose();
+ assert.equal(french.query().get('account.catalogue.versions'),'version-pro,version-business');
+ assert.equal(french.query().get('account.catalogue.allocation'),'planned');
+ assert.equal(french.query().get('account.catalogue.cycle'),'annual');
+ assert.equal(french.query().has('account.catalogue.feature'),false);
+
+ const replaced=render(french.query(),'EN',[offers[0],{...offers[1],plan_version_id:'new-pro'},offers[2]]);
+ assert.match(replaced.html,/Comparison scope unavailable/);
+ assert.equal(replaced.controls.table,undefined);
+ assert.equal(replaced.controls.exports,undefined);
+ assert.ok(replaced.controls.reset);
+ replaced.controls.reset();
+ assert.equal(replaced.query().has('account.catalogue.versions'),false);
+ assert.equal(replaced.query().has('account.catalogue.allocation'),false);
+ assert.equal(replaced.query().get('account.catalogue.cycle'),'annual');
+ const duplicate=new URLSearchParams('account.catalogue.versions=version-pro,version-pro');
+ assert.equal(comparisonWorkspace.subscriptionCapabilityFilters(offers,duplicate).unavailable,true);
+ const badAllocation=new URLSearchParams('account.catalogue.allocation=not-a-status');
+ assert.equal(comparisonWorkspace.subscriptionCapabilityFilters(offers,badAllocation).unavailable,true);
 });
