@@ -43,7 +43,7 @@ test('project status charts reuse governed badge labels and tones instead of cat
  assert.equal(p6ChartStatusPresentation('constructor').tone,'neutral');
  assert.equal(p6ChartStatusPresentation('__proto__').label,'Valeur historique à requalifier');
  const golden=readFileSync('src/components/golden/GoldenProjectCharts.tsx','utf8');
- assert.match(golden,/p6ChartStatusPresentation\(status\)/);assert.match(golden,/color:presentation.color/);
+ assert.match(golden,/p6ChartStatusPresentation\(status\)/);assert.match(golden,/color:\s*presentation\.color/);
  const admin=readFileSync('src/components/admin/AdminUsersPage.tsx','utf8');
  assert.match(admin,/p6ChartStatusPresentation\(classification\?classifications\[row.label\]:row.label\)/);
  assert.match(admin,/'Accès non rattaché':'unassessed','Non disponible':'unassessed'/);

@@ -24,7 +24,9 @@ test('portfolio no longer presents raw historical defaults as a green remaining 
  assert.match(page,/projects\.every\(row=>row\.forecast_revenue!=null\)/);
  const charts=readFileSync(new URL('../../src/components/golden/GoldenProjectCharts.tsx',import.meta.url),'utf8');
  assert.doesNotMatch(charts,/row\.inherent_score \?\? row\.probability \* row\.impact/);
- assert.match(charts,/riskScore\(row\.probability,row\.impact\) \?\? "Non évalué"/);
+ assert.match(charts,/riskScore\(row\.probability,row\.impact\) \?\? copy\.missing/);
+ assert.match(page,/<GoldenProjectCharts[^>]+canExport=\{canExport\}/);
+ assert.match(charts,/<ProjectChartPanel[^>]+canCopy=\{canExport\} canExport=\{canExport\}/);
  const loader=readFileSync(new URL('../../src/lib/projects/loadGoldenProjects.ts',import.meta.url),'utf8');
  assert.match(loader,/projectFinanceOverview\(row\.id,financials\)/);
 });
