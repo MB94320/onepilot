@@ -1,8 +1,9 @@
 import {financePeriodSourceHref, financeReceivable, financeReceivableAlertMatches, summarizeFinancePeriods, type FinancePeriod} from '../business/financePeriods.ts';
-import {financeBillingCollectionsRecordHref} from '../finance/billingCollectionsNavigation.ts';
+import {financeBillingCollectionsRecordHref, financeReceivableAlertHref} from '../finance/billingCollectionsNavigation.ts';
 import {dateDay} from '../business/calendar.ts';
 import {financeCollectionCurrencyCode, financeCollectionCurrencyCoverage} from '../finance/collectionCurrencyCoverage.ts';
 import {financeReceivableReconciliation} from '../finance/receivableReconciliation.ts';
+import {financeCollectionPromiseReason, type FinanceCollectionPromiseReason} from '../finance/collectionPromise.ts';
 import {readPilotageProjectScope} from './projectScope.ts';
 import {executiveBudgetForecast} from './executiveBudgetForecast.ts';
 
@@ -14,7 +15,7 @@ export type ExecutiveProject = {
   currency: string | null;
   project_manager_name: string | null;
 };
-export type ExecutivePeriod = FinancePeriod & {id?: unknown; project_id: string; period_start: string; baseline_budget?: unknown};
+export type ExecutivePeriod = FinancePeriod & {id?: unknown; project_id: string; period_start: string; baseline_budget?: unknown; forecast_collection_date?: unknown};
 export type ExecutiveReceivableSource = {periodId: string; periodStart: string};
 export type ExecutiveScope = {projectId: string | null; year: string | null; valid: boolean};
 export type ExecutiveFinanceCoverage = 'complete' | 'empty' | 'partial' | 'unavailable' | 'denied';
@@ -41,10 +42,14 @@ export function executiveScopeHref(orgId: string, scope: Pick<ExecutiveScope, 'p
   return '/' + encodeURIComponent(orgId) + '/' + destination + (query ? '?' + query : '');
 }
 
-export function executiveCollectionsHref(orgId: string, scope: Pick<ExecutiveScope, 'projectId' | 'year'>, alert: 'overdue' | 'undated' | 'reconcile') {
+export function executiveCollectionsHref(orgId: string, scope: Pick<ExecutiveScope, 'projectId' | 'year'>, alert: 'overdue' | 'undated' | 'reconcile' | 'promise') {
   const financeHref = executiveScopeHref(orgId, scope, 'finance');
   return financeHref.replace(/\/finance(?=\?|$)/, '/finance/recouvrement')
     + (financeHref.includes('?') ? '&' : '?') + 'finance_alert=' + alert;
+}
+
+export function executivePromiseSourceHref(orgId:string,projectId:string,source:ExecutiveReceivableSource|null){
+  return financeReceivableAlertHref(executiveReceivableSourceHref(orgId,projectId,source),'promise');
 }
 
 /** Drill down only when one canonical period fully explains the executive receivable signal. */
@@ -93,6 +98,8 @@ export function executiveDashboard(
   scope: ExecutiveScope,
   today = new Date().toISOString().slice(0, 10),
 ) {
+  let validToday=true;
+  try { dateDay(today); } catch { validToday=false; }
   const selected = scope.projectId && projects.state === 'complete'
     ? projects.rows.find(project => project.id === scope.projectId)
     : undefined;
@@ -153,6 +160,18 @@ export function executiveDashboard(
       || row.reconciliation.state === 'overcollected' || row.reconciliation.state === 'outstanding_mismatch');
     const overdueRows = receivables.filter(row => financeReceivableAlertMatches(row.receivable, 'overdue', today));
     const undatedRows = receivables.filter(row => financeReceivableAlertMatches(row.receivable, 'undated', today));
+    const promiseCandidates=receivables.filter(row=>String(row.period.collection_status??'').trim().toLowerCase()==='promise_received');
+    const promiseRows=promiseCandidates.flatMap(row=>{
+      const reason=financeCollectionPromiseReason({
+        status:row.period.collection_status,outstanding:row.receivable.outstanding,
+        forecastCollectionDate:row.period.forecast_collection_date,
+      },today);
+      return reason?[{...row,reason}]:[];
+    });
+    const promiseUnavailableCount=promiseCandidates.filter(row=>row.receivable.outstanding===null).length;
+    const promiseReasons=promiseRows.reduce<Record<FinanceCollectionPromiseReason,number>>((counts,row)=>{
+      counts[row.reason]++;return counts;
+    },{missing_date:0,invalid_date:0,date_due:0});
     const marginState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
       : !comparableCurrency || totals.margin === null ? 'partial' : 'complete';
     const billingState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
@@ -163,6 +182,8 @@ export function executiveDashboard(
       : !comparableCurrency || reconciliations.some(row => row.reconciliation.state === 'partial'
         || row.reconciliation.state === 'invalid_amount') ? 'partial' : 'complete';
     const budgetState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : budgetForecast.state;
+    const promiseState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state : rows.length === 0 ? 'empty'
+      : !comparableCurrency || !validToday || promiseUnavailableCount > 0 ? 'partial' : 'complete';
     return {
       ...project, currency: projectCurrency, periodCount: rows.length,
       production: totals.totals.production, cost: totals.totals.costs, margin: totals.margin, marginState,
@@ -184,6 +205,11 @@ export function executiveDashboard(
       budgetVariance: budgetState === 'complete' ? budgetForecast.variance : null,
       budgetSource: budgetState === 'complete' ? budgetForecast.source : null,
       budgetState,
+      promiseCount: periods.state === 'complete' && comparableCurrency && validToday ? promiseRows.length : null,
+      promiseUnavailableCount: periods.state === 'complete' && comparableCurrency ? promiseUnavailableCount : null,
+      promiseReasons,
+      promiseSource: periods.state === 'complete' && comparableCurrency && validToday ? singleReceivableSource(promiseRows) : null,
+      promiseState,
     };
   });
   const billingState: ExecutiveFinanceCoverage = periods.state !== 'complete' ? periods.state
@@ -220,6 +246,8 @@ export function executiveFinancialDecisions(rows: ReturnType<typeof executiveDas
       .sort((left, right) => right.reconciliationIssueCount! - left.reconciliationIssueCount!),
     budget: rows.filter(row => row.budgetState === 'complete' && row.budgetVariance !== null && row.budgetVariance < 0)
       .sort((left, right) => left.budgetVariance! - right.budgetVariance!),
+    promise: rows.filter(row => row.promiseCount !== null && row.promiseCount > 0)
+      .sort((left, right) => right.promiseCount! - left.promiseCount!),
     partial: rows.filter(row => row.marginState === 'partial' || row.receivableState === 'partial'),
   };
 }

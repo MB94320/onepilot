@@ -9,7 +9,7 @@ import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import type {GoldenColumn} from '@/components/golden/GoldenTable';
 import type {P6ExportPolicy} from '@/lib/p6-ui/exportAuthorization';
 import {formatP6Currency, formatP6Date, formatP6Number} from '@/lib/p6-ui/formatters';
-import {executiveBudgetSourceHref, executiveCollectionsHref, executiveFinancialDecisions, executiveMarginSourceHref, executiveProjectStatus, executiveReceivableSourceHref, executiveScopeHref,
+import {executiveBudgetSourceHref, executiveCollectionsHref, executiveFinancialDecisions, executiveMarginSourceHref, executiveProjectStatus, executivePromiseSourceHref, executiveReceivableSourceHref, executiveScopeHref,
   type executiveDashboard, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {executiveObjectiveHref,executiveObjectiveSourceHref,type ExecutiveObjectiveReading} from '@/lib/pilotage/executiveSignals';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
@@ -42,7 +42,7 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
   const objectiveCoverageComplete=objectives.state==='complete'&&objectives.measurementState==='complete'
     &&objectives.rows.every(row=>!row.measurementAmbiguous);
   const objectiveAttention=objectives.state==='complete'?objectives.rows.filter(row=>row.attention!==null):[];
-  const hasDecisions = summary.blocked.length > 0 || decisions.margin.length > 0 || decisions.overdue.length > 0 || decisions.undated.length > 0 || decisions.reconcile.length > 0 || decisions.budget.length > 0 || objectiveAttention.length > 0;
+  const hasDecisions = summary.blocked.length > 0 || decisions.margin.length > 0 || decisions.overdue.length > 0 || decisions.undated.length > 0 || decisions.reconcile.length > 0 || decisions.budget.length > 0 || decisions.promise.length > 0 || objectiveAttention.length > 0;
   const projectScope = (id: string) => ({projectId: id, year: scope.year});
   const projectName = (row: Pick<FinanceRow, 'code' | 'name'>) => [row.code, row.name].filter(Boolean).join(' · ');
   const projectLink = (row: Pick<FinanceRow, 'id' | 'code' | 'name'>) => {
@@ -69,6 +69,10 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
       measure:(row:FinanceRow) => copy.budgetMeasure(money(row.eac,row.currency),money(row.baselineBudget,row.currency),money(row.budgetVariance===null?null:-row.budgetVariance,row.currency)),
       href:(id:string,row:FinanceRow) => executiveBudgetSourceHref(orgId,id,row.budgetSource)
         ?? executiveMarginSourceHref(orgId,projectScope(id)), link:copy.marginSource},
+    {key:'promise', title:copy.promise, impact:copy.promiseImpact, recommendation:copy.promiseAction, rows:decisions.promise,
+      measure:(row:FinanceRow) => copy.promiseMeasure(row.promiseCount??0,row.promiseReasons.date_due,row.promiseReasons.missing_date,row.promiseReasons.invalid_date,row.promiseState==='partial'),
+      href:(id:string,row:FinanceRow) => executivePromiseSourceHref(orgId,id,row.promiseSource)
+        ?? executiveCollectionsHref(orgId,projectScope(id),'promise'), link:copy.promiseSource},
   ];
   const financeMeasurement = (value: number | null, state: FinanceRow['marginState'], currency:string|null) =>
     value !== null ? money(value,currency) : state === 'empty' ? copy.noPeriod : state === 'partial' ? copy.partial : copy.noFinance;
@@ -109,7 +113,7 @@ export function PilotageDecisionWorkspace({orgId, scope, summary, financeState, 
             {projectLink(project)}{project.project_manager_name ? ' · ' + project.project_manager_name : ''}
           </li>)}</ul>}/>}
         {canReadFinance && financialGroups.map(group => group.rows.length > 0 && <P6BusinessAlert key={group.key}
-          title={group.title + ' · ' + number(group.rows.length)} tone={group.key === 'undated' ? 'warning' : 'risk'}
+          title={group.title + ' · ' + number(group.rows.length)} tone={group.key === 'undated' || group.key === 'promise' ? 'warning' : 'risk'}
           impact={group.impact} source={copy.financeSource} recommendation={group.recommendation}
           observed={<ul className="max-h-52 space-y-2 overflow-y-auto">{group.rows.map(row => <li key={row.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>{projectName(row)} · {group.measure(row)}</span>

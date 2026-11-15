@@ -66,7 +66,7 @@ export default async function PilotagePage({params, searchParams}: {
     : !canReadScope || projects.state !== 'complete' ? Promise.resolve({state: 'unavailable'})
     : readSource((from, to) => {
       let query = db.from('project_financial_periods')
-        .select('id,project_id,period_start,baseline_budget,production_amount,actual_cost,forecast_to_complete,outstanding_amount,invoiced_amount,collected_amount,invoice_reference,invoice_due_date,collection_status,comment,dispute_reason', {count: 'exact'})
+        .select('id,project_id,period_start,baseline_budget,production_amount,actual_cost,forecast_to_complete,outstanding_amount,invoiced_amount,collected_amount,invoice_reference,invoice_due_date,forecast_collection_date,collection_status,comment,dispute_reason', {count: 'exact'})
         .eq('organization_id', authority.organizationId).is('archived_at', null);
       if (scope.projectId) query = query.eq('project_id', scope.projectId);
       if (scope.year) query = query.gte('period_start', scope.year + '-01-01').lte('period_start', scope.year + '-12-31');
