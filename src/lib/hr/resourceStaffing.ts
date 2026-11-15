@@ -59,13 +59,37 @@ export type StaffingAssignmentWrite=Omit<StaffingAssignmentReceipt,'id'>&{
  organization_id:string;function_id:string;planned_hours:number;allocation_percent:number;assignment_status:string;assignment_reason:string;
 };
 export type StaffingAssignmentAttempt=Readonly<{id:string;values:StaffingAssignmentWrite}>;
+export type StaffingAssignmentEditAttempt=StaffingAssignmentAttempt&{expectedUpdatedAt:string};
+type StaffingAssignmentValues=Omit<StaffingAssignmentWrite,'function_id'|'assignment_reason'>&{function_id:string|null;assignment_reason:string|null};
+export type StaffingAssignmentStored=StaffingAssignmentValues&{id:string;updated_at:string};
 
-export function staffingAssignmentWriteMatches(expected:StaffingAssignmentWrite,actual:Omit<StaffingAssignmentWrite,'function_id'|'assignment_reason'>&{function_id:string|null;assignment_reason:string|null}){
+export function staffingAssignmentWriteMatches(expected:StaffingAssignmentValues,actual:StaffingAssignmentValues){
  return expected.organization_id===actual.organization_id&&expected.employee_id===actual.employee_id&&
   expected.project_id===actual.project_id&&expected.staffing_need_id===actual.staffing_need_id&&
   expected.function_id===actual.function_id&&expected.start_date===actual.start_date&&expected.end_date===actual.end_date&&
   expected.planned_hours===actual.planned_hours&&expected.allocation_percent===actual.allocation_percent&&
   expected.assignment_status===actual.assignment_status&&expected.assignment_reason===actual.assignment_reason;
+}
+
+function assignmentVersion(value:unknown){
+ if(typeof value!=='string')return null;
+ const instant=Date.parse(value);
+ if(!Number.isFinite(instant))return null;
+ const fraction=value.match(/\.(\d{1,6})(?:Z|[+-]\d{2}:\d{2})$/)?.[1]??'';
+ return BigInt(instant)*BigInt(1000)+BigInt(fraction.padEnd(6,'0').slice(3,6));
+}
+
+export function staffingAssignmentEditMatches(attempt:StaffingAssignmentEditAttempt,row:StaffingAssignmentStored|null){
+ if(!row||row.id!==attempt.id||!staffingAssignmentWriteMatches(attempt.values,row))return false;
+ const before=assignmentVersion(attempt.expectedUpdatedAt),after=assignmentVersion(row.updated_at);
+ return before!==null&&after!==null&&after>before;
+}
+
+export function staffingAssignmentInRegister(receipt:StaffingAssignmentStored,rows:readonly StaffingAssignmentStored[]){
+ const matches=rows.filter(row=>row.id===receipt.id);
+ const expected=assignmentVersion(receipt.updated_at);
+ return matches.length===1&&expected!==null&&assignmentVersion(matches[0].updated_at)===expected&&staffingAssignmentWriteMatches(receipt,matches[0])
+  ?matches[0]:null;
 }
 
 /** A confirmed write supplies identity and dates; the destination still requires canonical READ. */

@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
+import {setImmediate as waitForRead} from 'node:timers/promises';
 import React from 'react';
 import ts from 'typescript';
 import * as staffing from '../../src/lib/hr/resourceStaffing.ts';
@@ -24,7 +25,7 @@ test('a linked need provides initial dates and a saved assignment reopens its au
  assert.match(source,/start:row\?\.start_date\?\?initialNeed\?\.start_date/);
  assert.match(source,/end:row\?\.end_date\?\?initialNeed\?\.end_date/);
  assert.match(source,/await onSaved\(result\.data\[0\]\)/);
- assert.match(source,/!refreshed\.isError&&refreshed\.data\?\.rows\.find\(row=>row\.id===id\)/);
+ assert.match(source,/!refreshed\.isError\?staffingAssignmentInRegister\(confirmed,refreshed\.data\?\.rows\?\?\[\]\):null/);
  assert.match(source,/readOnly&&<div[^\n]+detailCapacityHref&&<Link href=\{detailCapacityHref\}/);
 });
 
@@ -43,15 +44,18 @@ test('the exact need prefills its active role, rejects a stale role and saves th
  const capabilities={canRead:true,canWrite:true,canExport:false,canValidate:false};
  let canRead=true,canWrite=true,isFetching=false,changed=0,enabled=false;
  const writes:Record<string,unknown>[]=[];
+ const edits:Record<string,unknown>[]=[];
+ const editReads:Record<string,unknown>[]=[];
+ let persistedEdit:Record<string,unknown>|null=null,editReadAvailable=false;
  let data={
   rows:[] as Record<string,unknown>[],
   people:[{id:employeeId,full_name:'Staff member',employee_number:'E-1',is_active:true,employment_status:'active'}],
   projects:[{id:projectId,code:'AST-042',name:'Atlas'}],roles:[requested,fallbackRole],needs:[need],
  };
- const shell=()=>null,button=()=>null;
+ const shell=()=>null,button=()=>null,tableStub=()=>null;
  type Props=React.PropsWithChildren<{
   afterForm?:React.ReactNode;value?:string;label?:string;disabled?:boolean;valid?:boolean;readOnly?:boolean;disabledReason?:string;href?:string;
-  onClick?:()=>void;onChange?:(event:{target:{value:string}})=>void;onSubmit?:(event:{preventDefault:()=>void})=>Promise<void>;
+  onClick?:()=>void;onEdit?:()=>void;actions?:(row:Record<string,unknown>)=>React.ReactNode;onChange?:(event:{target:{value:string}})=>void;onSubmit?:(event:{preventDefault:()=>void})=>Promise<void>;
  }>;
  type Store={states:unknown[];refs:{current:unknown}[]};
  const parent:Store={states:[],refs:[]},drawer:Store={states:[],refs:[]};
@@ -66,7 +70,7 @@ test('the exact need prefills its active role, rejects a stale role and saves th
    useRef(current:unknown){const index=refIndex++;return active.refs[index]??(active.refs[index]={current});},
   },
   'next/link':{default:()=>null},'next/navigation':{useSearchParams:()=>search},
-  './ResourceFormShell':{ResourceFormShell:shell},'./ResourceDataTable':{ResourceDataTable:()=>null},
+  './ResourceFormShell':{ResourceFormShell:shell},'./ResourceDataTable':{ResourceDataTable:tableStub},
   './ResourceCapabilities':{useResourceCapabilities:()=>({...capabilities,canRead,canWrite})},'./ResourceAuditPanel':{ResourceAuditPanel:()=>null},
   './HrReferenceUi':{hrInputClassName:'input',hrSelectClassName:'select'},
   '@tanstack/react-query':{
@@ -78,10 +82,29 @@ test('the exact need prefills its active role, rejects a stale role and saves th
   },
   '@/lib/supabase/client':{createClient:()=>({from(table:string){
    assert.equal(table,'project_staffing_assignments');
-   return {insert(row:Record<string,unknown>){
-    writes.push(row);
-    return {select:async()=>{const confirmed={...row,updated_at:'2026-11-18T13:00:00Z'};data={...data,rows:[confirmed]};return {data:[confirmed],error:null};}};
-   }};
+   return {
+    insert(row:Record<string,unknown>){
+     writes.push(row);
+     return {select:async()=>{const confirmed={...row,updated_at:'2026-11-18T13:00:00Z'};data={...data,rows:[confirmed]};return {data:[confirmed],error:null};}};
+    },
+    update(values:Record<string,unknown>){
+     const scope:Record<string,unknown>={};
+     const query={eq(key:string,value:unknown){scope[key]=value;return query;},async select(){
+      edits.push({...scope,...values});
+      persistedEdit={id:recordId,...values,updated_at:'2026-11-18T13:00:00.000001Z'};
+      return {data:null,error:{code:'NETWORK'},status:503};
+     }};
+     return query;
+    },
+    select(){
+     const scope:Record<string,unknown>={};
+     const query={eq(key:string,value:unknown){scope[key]=value;return query;},async maybeSingle(){
+      editReads.push(scope);
+      return editReadAvailable?{data:persistedEdit,error:null}:{data:null,error:{code:'NETWORK'}};
+     }};
+     return query;
+    },
+   };
   }})},
   '@/components/p6/P6DateInput':{P6DateInput:()=>null},
   '@/components/p6/P6Primitives':{P6ActionMenu:()=>null,P6Button:button,P6EmptyState:()=>null,P6PageActions:()=>null,P6SemanticBadge:()=>null},
@@ -168,6 +191,40 @@ test('the exact need prefills its active role, rejects a stale role and saves th
  assert.equal(target.pathname,'/asteria/rh/temps-activites');
  assert.equal(target.searchParams.get('timeAssignmentId'),recordId);
  assert.equal(target.searchParams.get('project'),'project:'+projectId);
+
+ const menu=registry().find(node=>node.type===tableStub)?.props.actions?.(data.rows[0]);
+ assert.ok(React.isValidElement<Props>(menu)&&menu.props.onEdit);
+ menu.props.onEdit();
+ drawer.states.length=0;drawer.refs.length=0;
+ setField(copy.hours,'14');
+ setField(copy.reason,'Confirm the revised allocation');
+ const editable=form().find(node=>node.type===shell);
+ assert.equal(editable?.props.valid,true);
+ await editable?.props.onSubmit?.({preventDefault(){}});
+ assert.equal(edits.length,1);
+ assert.deepEqual(editReads,[{organization_id:organizationId,project_id:projectId,employee_id:employeeId,id:recordId}]);
+ assert.equal(edits[0].updated_at,'2026-11-18T13:00:00Z');
+ assert.equal(form().find(node=>node.type===shell)?.props.readOnly,true);
+ await form().find(node=>node.type===shell)?.props.onSubmit?.({preventDefault(){}});
+ assert.equal(edits.length,1);
+
+ // READ remains enough to verify an already submitted change. The register double still has the stale snapshot.
+ canWrite=false;
+ editReadAvailable=true;
+ const readAgain=form().find(node=>node.props.children===copy.verifyEdit);
+ assert.ok(readAgain?.props.onClick);
+ readAgain.props.onClick();
+ await waitForRead();
+ assert.equal(edits.length,1);
+ assert.equal(editReads.length,2);
+ assert.equal(changed,2);
+ const receipt=registry().find(node=>node.props.children===copy.receiptOpen)?.props.href;
+ assert.ok(receipt);
+ const receiptUrl=new URL(receipt,'https://local.test');
+ assert.equal(receiptUrl.searchParams.get('staffingAssignmentId'),recordId);
+ assert.equal(receiptUrl.searchParams.get('charge_from'),need.start_date);
+ assert.equal(receiptUrl.searchParams.get('charge_to'),need.end_date);
+ assert.equal(panel(),undefined);
  search.append('staffingNeedScope',needId);
  assert.equal(panel(),undefined);
  assert.equal(enabled,false);
@@ -242,6 +299,29 @@ test('a saved assignment outside the original dates resumes the linked need and 
  assert.equal(broad.has('charge_period'),false);
  assert.match(source,/href:persisted\?null:staffingAssignmentReceiptHref\(orgId,confirmed,params\)/);
  assert.match(source,/result\.data\?\.length!==1\|\|result\.data\[0\]\.id!==id/);
+});
+
+test('editing requires the exact new revision and register reopens only the version matched by the receipt',()=>{
+ const values={organization_id:'org',employee_id:'employee',project_id:'project',staffing_need_id:null,
+  function_id:'role',start_date:'2026-11-02',end_date:'2026-11-06',planned_hours:14,
+  allocation_percent:.5,assignment_status:'planned',assignment_reason:'Revised allocation'};
+ const id='11111111-1111-4111-8111-111111111111';
+ const original={...values,id,updated_at:'2026-11-16T11:00:00.000123Z'};
+ const saved={...original,updated_at:'2026-11-16T11:00:00.000124+00:00'};
+ const attempt={id,values,expectedUpdatedAt:original.updated_at};
+ assert.equal(staffing.staffingAssignmentEditMatches(attempt,saved),true);
+ for(const invalid of [original,{...saved,organization_id:'other'},{...saved,project_id:'other'},
+  {...saved,employee_id:'other'},{...saved,planned_hours:0},{...saved,updated_at:'unreadable'},null]){
+  assert.equal(staffing.staffingAssignmentEditMatches(attempt,invalid),false);
+ }
+ assert.equal(staffing.staffingAssignmentInRegister(saved,[saved]),saved);
+ for(const rows of [[original],[saved,saved],[saved,original],[{...saved,assignment_status:'cancelled'}],[]]){
+  assert.equal(staffing.staffingAssignmentInRegister(saved,rows),null);
+ }
+ assert.match(source,/if\(unconfirmedEdit\|\|!canReadEdit\)return/);
+ const retry=source.slice(source.indexOf('async function verifyEditOnly('),source.indexOf('async function save('));
+ assert.match(retry,/await verifyEdit\(unconfirmedEdit\)/);
+ assert.doesNotMatch(retry,/\.update\(|\.insert\(/);
 });
 
 test('retrying an uncertain creation keeps the attempt ID and confirms only the same scoped write',()=>{
