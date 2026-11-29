@@ -4,10 +4,13 @@ import {createRequire} from 'node:module';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
+import {projectResourceSourceState} from '../../src/lib/projects/projectResourceSourceState.ts';
 import {projectResourceProjectionReturnHref} from '../../src/lib/projects/projectDetailNavigation.ts';
-import {projectSkillStaffingNeeds} from '../../src/lib/hr/staffingSkillNavigation.ts';
+import {projectSkillStaffingNeeds,staffingProjectResourceReturnHref} from '../../src/lib/hr/staffingSkillNavigation.ts';
 import {staffingRecordId} from '../../src/lib/hr/staffingRecordNavigation.ts';
 import {projectStaffingReadCopy,readProjectStaffingResponse} from '../../src/lib/projects/projectStaffingRead.ts';
+import {nexaFounderScope,nexaStaffingProject} from '../../src/lib/hr/nexaFounderRecords.ts';
+import {staffingCapacityPeriod} from '../../src/lib/projects/staffingCapacityTotals.ts';
 import {test} from 'node:test';
 import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 
@@ -50,12 +53,12 @@ test('the Project comparison opens only the active skill and verified staffing n
  const need={id:needId,project_id:projectId,title:'Release engineers',staffing_status:'open'};
  const link={staffing_need_id:needId,canonical_skill_id:skillId,required_level:0};
  const projected={catalog:[{id:skillId,name:'Controls engineering'}],assessments:[],people:[],needs:[need],links:[link]};
- const value={project:{id:projectId,code:'AST-042'},skills:projected,workload:null,workloadWarning:null};
+ const value:{project:{id:string;code:string};skills:typeof projected|null;assignments:[];workload:{workloadChart:object;canExportWorkload:boolean}|null;workloadWarning:string|null;skillsWarning?:string}={project:{id:projectId,code:'AST-042'},skills:projected,assignments:[],workload:null,workloadWarning:null};
  const compile=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
  const require=createRequire(import.meta.url);
  const component={} as typeof import('../../src/components/projects/ProjectResourceProjectionPage');
  let query={isSuccess:true,isFetching:false,isPending:false,error:null,data:value};
- const goodTenant={active:{id:'tenant-a',slug:'asteria'},allowedModules:['projects','resources'],loading:false,switching:false,error:false};
+ const goodTenant={active:{id:'tenant-a',slug:'asteria'},allowedModules:['projects','resources'],loading:false,switching:false,error:false,isFounder:false,canOpenDemo:false};
  let tenant=goodTenant,language='EN',enabled=false;
  const search=new URLSearchParams({resource_projection:'skills',resource_skill:skillId,matrix_project:other});
  search.append('matrix_project',other);
@@ -67,13 +70,28 @@ test('the Project comparison opens only the active skill and verified staffing n
   '@/components/p6/P6TenantContext':{useP6Tenant:()=>tenant},
   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
   '@/lib/projects/projectDetailNavigation':{projectResourceProjectionReturnHref},
+  '@/lib/projects/projectResourceSourceState':{projectResourceSourceState},
   '@/components/golden/GoldenPage':{},
   '@tanstack/react-query':{useQuery:(options:{enabled:boolean})=>{enabled=options.enabled;return query;}},
-  '@/components/ui/PageHeader':{default:block},
-  '@/components/p6/P6Primitives':{P6Drawer:block,P6EmptyState:block,P6Loading:block,P6Button:block},
+  '@/components/layout/BusinessLocalNav':{BusinessWorkflowNav:()=>React.createElement('nav',null,'Business navigation')},
+  '@/components/p6/P6Primitives':{
+   P6PageHeader:({helpAction,...props}:Parameters<typeof block>[0]&{helpAction?:React.ReactNode})=>block({...props,children:helpAction}),
+   P6HeaderHelp:block,
+   P6PageShell:({composition,children}:React.PropsWithChildren<{composition:{header:React.ReactNode;selector:React.ReactNode}}>)=>
+    React.createElement('main',null,composition.header,composition.selector,children),
+   P6Drawer:block,P6EmptyState:block,P6Loading:block,P6Button:block,
+  },
+  '@/components/p6/P6ExportPolicy':{P6ExportPolicyProvider:block},
+  '@/lib/projects/projectResourceExport':{requestProjectResourceExportAuthority:()=>Promise.resolve()},
   '@/components/p6/P6LocalSectionSelect':{P6WorkflowSelector:()=>null},
   '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:()=>[Object.fromEntries(search),()=>{}]},
-  './ProjectResourceWorkloadChart':{ProjectResourceWorkloadChart:()=>null},
+  '@/lib/projects/staffingCapacityTotals':{staffingCapacityPeriod},
+  '@/lib/hr/nexaFounderRecords':{nexaFounderScope,nexaStaffingProject},
+  './ProjectStaffingCapacityTotals':{ProjectStaffingCapacityTotals:({showPeriodChart}: {showPeriodChart:boolean})=>
+   React.createElement('section',null,showPeriodChart?'Scoped totals with period chart':'Scoped totals')},
+  './ProjectResourceWorkloadChart':{ProjectResourceWorkloadChart:({source,projection,canExport}:{
+   source:ReturnType<typeof projectResourceSourceState>;projection?:object;canExport:boolean;
+  })=>React.createElement('section',null,source.title,source.description,projection?'Canonical workload detail':null,canExport?'Authorized export':null)},
   '@/components/hr/ResourceSkillMatrix':{ResourceSkillMatrix:({fixedProject}:{fixedProject:{id:string;label:string}})=>
    React.createElement('article',{'data-fixed-project':fixedProject.id},fixedProject.label)},
   '@/components/hr/ResourceCapabilities':{ResourceCapabilitiesProvider:block},
@@ -88,11 +106,21 @@ test('the Project comparison opens only the active skill and verified staffing n
  assert.match(html,new RegExp('data-fixed-project="'+projectId+'"'));
  assert.match(html,/Required level for open needs · <strong>N0<\/strong>/);
  assert.match(html,/View staffing needs for this skill/);
+ query={...query,data:{...value,skills:null,skillsWarning:'RESOURCE_SKILLS_UNAVAILABLE'}};
+ const partial=render();
+ assert.match(partial,/Skills unavailable/);
+ assert.doesNotMatch(partial,/Skill unavailable in this project|Canonical skill|View staffing needs/);
+ assert.match(partial,/Retry protected read/);
+ assert.equal(search.get('resource_skill'),skillId);
+ query={...query,data:value};
  const action=projectSkillStaffingNeeds('asteria',projectId,skillId,[need],[link]);
  assert.ok(action);
  const destination=new URL(action.href,'https://local.test');
  assert.equal(destination.pathname,'/asteria/rh/charge');
- assert.deepEqual(Object.fromEntries(destination.searchParams),{charge_view:'needs',projectId,staffingSkillId:skillId});
+ assert.equal(destination.searchParams.get('projectId'),projectId);
+ assert.equal(destination.searchParams.get('staffingSkillId'),skillId);
+ assert.equal(destination.searchParams.get('staffingNeedId'),need.id);
+ assert.ok(destination.searchParams.has('staffingProjectResourceReturn'));
  assert.equal(action.requiredLevel,0);
  assert.match(html,/<a href="\/asteria\/rh\/charge\?charge_view=needs&amp;projectId=/);
  assert.equal(projectSkillStaffingNeeds('asteria',projectId,skillId,[{...need,project_id:other}],[link]),null);
@@ -100,6 +128,8 @@ test('the Project comparison opens only the active skill and verified staffing n
  assert.equal(projectSkillStaffingNeeds('asteria',projectId,skillId,[need],[{...link,required_level:null}])?.requiredLevel,null);
  tenant={...goodTenant,allowedModules:['projects']};
  assert.match(render(),/Skills unavailable/);
+ assert.match(render(),/Your current permissions do not allow access/);
+ assert.doesNotMatch(render(),/Retry protected read/);
  assert.doesNotMatch(render(),/Canonical skill|View staffing needs/);
  tenant={...goodTenant,active:{id:'other-tenant',slug:'nexa'}};
  assert.doesNotMatch(render(),/Controls engineering|View staffing needs/);
@@ -118,4 +148,55 @@ test('the Project comparison opens only the active skill and verified staffing n
  language='FR';
  assert.match(render(),/Aucun besoin Staffing ouvert sur ce projet/);
  assert.match(source,/readProjectStaffingResponse\(\s*await fetch\([^\n]+\),\s*projectId/);
+
+ language='EN';
+ search.set('resource_projection','capacity');
+ search.set('capacity_from','2026-11-01');
+ search.set('capacity_to','2026-11-05');
+ query={...query,data:{...value,workload:{workloadChart:{},canExportWorkload:true}}};
+ const ready=render();
+ assert.match(ready,/Business navigation/);
+ assert.match(ready,/Reading project resources/);
+ assert.match(ready,/Scoped totals<\/section><section>Canonical workload detailAuthorized export/);
+ assert.doesNotMatch(ready,/Scoped totals with period chart/);
+
+ query={...query,data:{...value,workloadWarning:'RESOURCE_CAPACITY_ABSENCES_UNAVAILABLE'}};
+ const partialCapacity=render();
+ assert.match(partialCapacity,/Scoped totals with period chart/);
+ assert.match(partialCapacity,/Detailed chart unavailable/);
+ assert.doesNotMatch(partialCapacity,/Canonical workload detail|Authorized export/);
+
+ tenant={...goodTenant,allowedModules:['projects']};
+ const restricted=render();
+ assert.match(restricted,/Your current permissions do not allow access to resource measures/);
+ assert.doesNotMatch(restricted,/Scoped totals|Canonical workload detail|Authorized export/);
+});
+
+test('Project skill return keeps the canonical project and skill and validates the current visible requirement',()=>{
+ const project='55555555-5555-4555-8555-555555555555',other='77777777-7777-4777-8777-777777777777';
+ const skill='11111111-1111-4111-8111-111111111111',needId='99999999-9999-4999-8999-999999999999';
+ const need={id:needId,project_id:project,title:'Controls engineering',staffing_status:'open'};
+ const link={staffing_need_id:needId,canonical_skill_id:skill,required_level:2};
+ const action=projectSkillStaffingNeeds('orion',project,skill,[need],[link],new URLSearchParams({
+  returnView:'planning',ganttScale:'month',matrix_dimension:'required',target:'https://untrusted.test',
+ }));
+ assert.ok(action);
+ const query=new URL(action.href,'https://local.test').searchParams;
+ assert.equal(query.get('staffingNeedId'),needId);
+ const resolved=staffingProjectResourceReturnHref('orion',project,skill,query,[need],[link]);
+ assert.ok(resolved);
+ const url=new URL(resolved,'https://local.test');
+ assert.equal(url.pathname,`/orion/projects/${project}/ressources`);
+ assert.deepEqual(Object.fromEntries(url.searchParams),{
+  ganttScale:'month',returnView:'planning',matrix_dimension:'required',resource_projection:'skills',resource_skill:skill,
+ });
+ assert.equal(staffingProjectResourceReturnHref('orion',other,skill,query,[need],[link]),null);
+ assert.equal(staffingProjectResourceReturnHref('orion',project,skill,query,[{...need,staffing_status:'closed'}],[link]),null);
+ assert.equal(staffingProjectResourceReturnHref('orion',project,skill,query,[need],[]),null);
+ query.append('staffingProjectResourceReturn',query.get('staffingProjectResourceReturn')!);
+ assert.equal(staffingProjectResourceReturnHref('orion',project,skill,query,[need],[link]),null);
+ const second={...need,id:other};
+ const multiple=projectSkillStaffingNeeds('orion',project,skill,[need,second],[link,{...link,staffing_need_id:other}]);
+ assert.ok(multiple);
+ assert.equal(new URL(multiple.href,'https://local.test').searchParams.has('staffingNeedId'),false);
 });

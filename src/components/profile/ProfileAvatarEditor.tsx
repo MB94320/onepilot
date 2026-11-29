@@ -16,6 +16,9 @@ export function ProfileAvatarEditor({url,name,onRefresh}:{url:string|null;name:s
   }catch{setFailed(true);}
   finally{setBusy(false);if(input.current)input.current.value="";}
  }
- return <><button type="button" aria-label={copy.edit} title={copy.edit} onClick={()=>{setFailed(false);setOpen(true);}} className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><span aria-hidden="true"><AccountAvatar avatarUrl={url} fullName={name} size={56} className="flex h-14 w-14 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-950"/></span></button>
+ return <><div className="flex min-w-0 flex-wrap items-center gap-3">
+  <AccountAvatar avatarUrl={url} fullName={name} size={56} className="flex h-14 w-14 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-950"/>
+  <P6Button onClick={()=>{setFailed(false);setOpen(true);}}>{url?copy.edit:copy.choose}</P6Button>
+ </div>
  <P6Modal title={copy.edit} open={open} onClose={()=>{if(!busy)setOpen(false);}} loading={busy}><p className="text-sm">{copy.description}</p><input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" tabIndex={-1} aria-label={copy.choose} onChange={event=>{const file=event.target.files?.[0];if(file)void mutate(file);}}/><div className="flex flex-wrap gap-2"><P6Button disabled={busy} onClick={()=>input.current?.click()}>{copy.replace}</P6Button>{url&&<P6Button variant="danger" disabled={busy} onClick={()=>void mutate()}>{copy.remove}</P6Button>}</div>{failed&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{copy.failed}</p>}</P6Modal></>;
 }

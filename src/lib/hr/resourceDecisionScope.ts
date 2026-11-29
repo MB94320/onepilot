@@ -1,4 +1,5 @@
 import { resourceAnalysisPeriod } from './resourceAnalysisPeriod.ts';
+import { staffingRecordId } from './staffingRecordNavigation.ts';
 
 type Period = { from: string; to: string };
 
@@ -7,9 +8,12 @@ export function validResourceDecisionPeriod({ from, to }: Period) {
   return !period.error && Date.parse(to) - Date.parse(from) <= 366 * 86_400_000;
 }
 
-export function resourceDecisionStaffingHref(orgId: string, view: 'employees' | 'alerts', { from, to }: Period) {
+export function resourceDecisionStaffingHref(orgId: string, view: 'employees' | 'alerts', { from, to }: Period, employeeIds: readonly string[] = []) {
   if (!validResourceDecisionPeriod({ from, to })) return null;
   const query = new URLSearchParams({ charge_view: view, charge_period: 'custom', charge_from: from, charge_to: to });
+  const selected = new Set(employeeIds);
+  const employeeId = selected.size === 1 ? staffingRecordId(selected.values().next().value) : null;
+  if (employeeId) query.set('charge_resource', employeeId);
   return '/' + encodeURIComponent(orgId) + '/rh/charge?' + query.toString();
 }
 

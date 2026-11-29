@@ -10,7 +10,7 @@ export function P6BusinessBadge({concept,value,label,missingLabel='Non renseign√
 }
 // Compatibility path: preserve the complete canonical badge contract, including categories.
 export {P6SemanticBadge} from './P6SemanticBadge';
-export function P6GovernedBadge({reference,value}:{reference:QualityReference;value:unknown}){const entry=qualityReferenceEntry(reference,value);return <CanonicalBadge label={qualityReferenceLabel(reference,value)} tone={entry?.tone??'neutral'} category={entry&&qualityReferenceIsCategory(reference)?reference:undefined} categoryValue={entry?String(value):undefined}/>;}
+export function P6GovernedBadge({reference,value,displayLabel}:{reference:QualityReference;value:unknown;displayLabel?:string}){const entry=qualityReferenceEntry(reference,value);return <CanonicalBadge label={displayLabel??qualityReferenceLabel(reference,value)} semanticValue={displayLabel===undefined?undefined:String(value??"")} tone={entry?.tone??'neutral'} category={entry&&qualityReferenceIsCategory(reference)?reference:undefined} categoryValue={entry?String(value):undefined}/>;}
 export function P6RecordStatusBadge({status,label}: {status?: string | null; label?: string}) {
  const canonical=semanticEntry(status??''), project=projectStatusSemantic(status);
  const tone:BusinessTone=canonical?.tone??({sky:'info',emerald:'success',amber:'warning',rose:'danger',slate:'neutral'} as const)[project.tone];

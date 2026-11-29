@@ -1,6 +1,16 @@
 /** Commercial rules only: never an authorization or payment source. Prices come from subscribed DB versions. */
-export const planCodes=['solo','pro','business-360','enterprise'] as const;
+export const planCodes=['start','solo','pro','business-360','enterprise'] as const;
 export type PlanCode=typeof planCodes[number];
+export const startOffer = { monthlyTtcCents: 990, currency: 'EUR', activeProjectLimit: 3 } as const;
+
+export function activeProjectLimit(plan: string): number | null {
+ if (plan === 'start') return startOffer.activeProjectLimit;
+ return plan === 'solo' ? 10 : null;
+}
+
+export function hasIncludedAi(plan: PlanCode) {
+ return plan !== 'start' && plan !== 'solo';
+}
 export type BillingCycle='monthly'|'annual'|'manual';
 export type SubscriptionState='trialing'|'active'|'past_due'|'suspended'|'cancel_at_period_end'|'cancelled'|'expired';
 export type EligibilityStatus='PENDING'|'VERIFIED'|'REJECTED'|'EXPIRED'|'REVOKED';

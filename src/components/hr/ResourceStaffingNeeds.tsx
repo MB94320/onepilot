@@ -24,7 +24,8 @@ import {staffingNeedHref,staffingRecordId,staffingRecordUnavailable} from '@/lib
 import {staffingNeedCandidatesHref} from '@/lib/hr/resourceStaffingCandidates';
 import {staffingNeedCopy} from '@/lib/hr/staffingNeedCopy';
 import {staffingNeedAttemptMatches,staffingNeedReceiptLocation,type StaffingNeedAttempt} from '@/lib/hr/staffingNeedReceipt';
-import {staffingNeedsSkillScope,staffingSkillCatalogueHref,staffingSkillProjectContext,staffingNeedSkillCatalogueHref,staffingSkillSourceDefaults} from '@/lib/hr/staffingSkillNavigation';
+import {resourceSkillNeedIsOpen} from '@/lib/hr/resourceSkillMatrixPresentation';
+import {staffingNeedsSkillScope,staffingSkillCatalogueHref,staffingSkillProjectContext,staffingNeedSkillCatalogueHref,staffingSkillSourceDefaults,staffingProjectResourceReturnHref} from '@/lib/hr/staffingSkillNavigation';
 type Need={id:string;project_id:string;code:string;title:string;description:string|null;requested_function_id:string|null;start_date:string;end_date:string;requested_hours:number;staffing_status:string;priority:string;decision_comment:string|null;updated_at:string};
 type NeedSkill={staffing_need_id:string;canonical_skill_id:string|null;skill_id:string|null;required_level:number};
 type Reference={id:string;name:string};
@@ -63,16 +64,21 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
  const data=query.data;
  const skillValues=search.getAll('staffingSkillId');
  const requestedSkill=skillValues.length>0?(skillValues.length===1&&workspace.staffingSkillId?workspace.staffingSkillId:'invalid'):'';
- const skillScope=staffingNeedsSkillScope(data?.needs??[],data?.links??[],data?.skills??[],requestedSkill,data?.canonicalRequirementsAvailable===true);
+ const projectReturnRequested=search.has('staffingProjectResourceReturn');
+ const visibleNeeds=data?.needs??[];
+ const skillScope=staffingNeedsSkillScope(projectReturnRequested?visibleNeeds.filter(resourceSkillNeedIsOpen):visibleNeeds,data?.links??[],data?.skills??[],requestedSkill,data?.canonicalRequirementsAvailable===true);
  const staffingProject=search.get('staffingSkillProject');
  const returnValues=search.getAll('staffingSkillReturn');
  const projectContextRequested=['staffingSkillProject','staffingSkillView','staffingSkillResource'].some(key=>search.has(key));
  const projectContextAmbiguous=['staffingSkillProject','staffingSkillView','staffingSkillResource','projectId'].some(key=>search.getAll(key).length>1);
  const skillReturnContext=query.isSuccess&&skillScope.skill&&!skillScope.unavailable&&!projectContextAmbiguous&&staffingProject&&staffingProject===projectId
   ?staffingSkillProjectContext(search.get('staffingSkillView')??'',staffingProject,skillScope.skill.id,skillScope.rows,data?.links??[],search.get('staffingSkillResource')??undefined):null;
- const skillReturnReady=query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&cap.canRead&&!tenantLoading&&!tenantError;
+ const skillReturnReady=query.isSuccess&&!query.isFetching&&!query.isPlaceholderData&&cap.canRead&&!tenantLoading&&!tenantError&&!tenantSwitching;
  const skillCatalogueHref=skillReturnReady&&skillScope.skill&&!skillScope.unavailable&&active?.id===organizationId&&allowedModules.includes('resources')&&(!projectContextRequested||skillReturnContext)
   ?staffingSkillCatalogueHref(orgId,skillScope.skill.id,skillReturnContext??undefined,returnValues):null;
+ const projectSkillHref=skillReturnReady&&projectReturnRequested&&skillScope.skill&&!skillScope.unavailable&&active?.id===organizationId
+  &&allowedModules.includes('projects')&&allowedModules.includes('resources')&&data?.projects.some(project=>project.id===projectId)
+  ?staffingProjectResourceReturnHref(orgId,projectId,skillScope.skill.id,search,skillScope.rows,data.links):null;
  const requestedRows=requestedNeedId?skillScope.rows.filter(row=>row.id.toLowerCase()===requestedNeedId):[];
  const activeSelection=selected===undefined&&requestedRows.length===1?requestedRows[0]:selected;
  const activeNeedRows=activeSelection&&query.isSuccess?skillScope.rows.filter(need=>need.id===activeSelection.id):[];
@@ -145,8 +151,9 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
   {data?.canonicalRequirementsAvailable===false&&<P6CoverageNotice title={copy.requirementsCoverage} tone="warning">{copy.canonicalUnavailable}</P6CoverageNotice>}
   {requestedSkill&&query.isSuccess&&<div className="flex flex-wrap items-center gap-3">
    <p role="status" className="text-sm">{skillScope.skill?<>{copy.skillScope} · <strong>{skillScope.skill.name}</strong></>:copy.skillScopeUnavailable}</p>
-   {skillCatalogueHref&&<Link className={goldenSecondaryButtonClassName} href={skillCatalogueHref} prefetch={false}>{copy.openSkill}</Link>}
-   {skillReturnReady&&!skillCatalogueHref&&(returnValues.length>0||projectContextRequested)&&<P6CoverageNotice title={copy.skillReturnUnavailable} tone="warning">{copy.skillReturnUnavailableDetail}</P6CoverageNotice>}
+   {projectSkillHref&&<Link className={goldenSecondaryButtonClassName} href={projectSkillHref} prefetch={false}>{copy.returnProjectSkill}</Link>}
+   {!projectReturnRequested&&skillCatalogueHref&&<Link className={goldenSecondaryButtonClassName} href={skillCatalogueHref} prefetch={false}>{copy.openSkill}</Link>}
+   {skillReturnReady&&(projectReturnRequested?!projectSkillHref:!skillCatalogueHref&&(returnValues.length>0||projectContextRequested))&&<P6CoverageNotice title={copy.skillReturnUnavailable} tone="warning">{copy.skillReturnUnavailableDetail}</P6CoverageNotice>}
    <P6Button onClick={()=>updateWorkspace({staffingSkillId:'',staffingNeedId:'',...staffingSkillSourceDefaults})}>{copy.clearSkillScope}</P6Button>
   </div>}
   {requestedSkill&&query.isSuccess&&skillScope.unavailable?<P6EmptyState
@@ -163,13 +170,13 @@ export function ResourceStaffingNeeds({orgId,organizationId,projectId,onChanged,
    {key:'requirements',label:copy.requirements,value:r=>data?.links.filter(l=>l.staffing_need_id===r.id).map(l=>`${data.skills.find(s=>s.id===l.canonical_skill_id)?.name??copy.historical} · ${copy.level} ${l.required_level}`).join(' ; ')||(data?.canonicalRequirementsAvailable===false?copy.canonicalUnavailable:copy.emptyRequirements),secondary:true},
   ]} actions={r=><P6ActionMenu label={r.title} onView={()=>{setSelected(undefined);setReadOnly(true);updateWorkspace({staffingNeedId:r.id});}} onEdit={canWrite?()=>{setReadOnly(false);setSelected(r);updateWorkspace({staffingNeedId:r.id});}:undefined}/>}/>}
   {activeSelection===null&&!canWrite&&<p role="status">{createDisabledReason}</p>}
-  {activeSelection!==undefined&&data&&(activeSelection!==null||canWrite)&&<NeedForm key={activeSelection?activeSelection.id+':'+activeSelection.updated_at+':'+(readOnly?'view':'edit'):'new'} organizationId={organizationId} initialProjectId={projectId} row={activeSelection} assignmentsHref={assignmentsHref} candidateHref={candidateHref} skillSourceHref={skillSourceHref} data={data} readOnly={readOnly||Boolean(requestedNeedId&&selected===undefined)||!canWrite} canReadReceipt={canReadReceipt} onClose={closeSelection} onSaved={async attempt=>{
+  {activeSelection!==undefined&&data&&(activeSelection!==null||canWrite)&&<NeedForm key={activeSelection?activeSelection.id+':'+activeSelection.updated_at+':'+(readOnly?'view':'edit'):'new'} organizationId={organizationId} initialProjectId={projectId} row={activeSelection} projectSkillHref={activeNeed?projectSkillHref:null} assignmentsHref={assignmentsHref} candidateHref={candidateHref} skillSourceHref={skillSourceHref} data={data} readOnly={readOnly||Boolean(requestedNeedId&&selected===undefined)||!canWrite} canReadReceipt={canReadReceipt} onClose={closeSelection} onSaved={async attempt=>{
     await reopenSavedNeed(attempt);
     onChanged();
   }}/>}
  </section>;
 }
-function NeedForm({organizationId,initialProjectId,row,assignmentsHref,candidateHref,skillSourceHref,data,readOnly,canReadReceipt,onClose,onSaved}:{organizationId:string;initialProjectId?:string;row:Need|null;assignmentsHref:string|null;candidateHref:string|null;skillSourceHref?:(skillId:string)=>string|null;data:{links:NeedSkill[];projects:Project[];functions:Reference[];skills:SkillReference[]};readOnly:boolean;canReadReceipt:boolean;onClose:()=>void;onSaved:(attempt:StaffingNeedAttempt)=>Promise<void>}){
+function NeedForm({organizationId,initialProjectId,row,projectSkillHref,assignmentsHref,candidateHref,skillSourceHref,data,readOnly,canReadReceipt,onClose,onSaved}:{organizationId:string;initialProjectId?:string;row:Need|null;projectSkillHref:string|null;assignmentsHref:string|null;candidateHref:string|null;skillSourceHref?:(skillId:string)=>string|null;data:{links:NeedSkill[];projects:Project[];functions:Reference[];skills:SkillReference[]};readOnly:boolean;canReadReceipt:boolean;onClose:()=>void;onSaved:(attempt:StaffingNeedAttempt)=>Promise<void>}){
  const cap=useResourceCapabilities(),[id]=useState(()=>row?.id??crypto.randomUUID());
  const pending=useRef(false);
  const [unconfirmed,setUnconfirmed]=useState<StaffingNeedAttempt|null>(null);
@@ -278,7 +285,7 @@ function NeedForm({organizationId,initialProjectId,row,assignmentsHref,candidate
   onClose={onClose} onSubmit={save} dirty={dirty||!!unconfirmed} busy={saving} valid={dirty&&!validationIssue&&!unconfirmed&&!committed}
   readOnly={readOnly} submitLabel={copy.save}
   disabledReason={unconfirmed?copy.uncertain:validationIssue??copy.unchanged}
-  afterForm={<>{readOnly&&candidateHref&&<Link href={candidateHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.openCandidates}</Link>}{readOnly&&assignmentsHref&&<Link href={assignmentsHref} className={goldenSecondaryButtonClassName}>{copy.openAssignments}</Link>}{readOnly&&skillsSection}{history}</>}
+  afterForm={<>{readOnly&&projectSkillHref&&<Link href={projectSkillHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.returnProjectSkill}</Link>}{readOnly&&candidateHref&&<Link href={candidateHref} prefetch={false} className={goldenSecondaryButtonClassName}>{copy.openCandidates}</Link>}{readOnly&&assignmentsHref&&<Link href={assignmentsHref} className={goldenSecondaryButtonClassName}>{copy.openAssignments}</Link>}{readOnly&&skillsSection}{history}</>}
  >
   <div className="grid gap-4 sm:grid-cols-2">
   {field('title',copy.name)}

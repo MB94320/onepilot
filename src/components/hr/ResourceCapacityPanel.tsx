@@ -5,7 +5,7 @@ import {useResourceCapabilities} from './ResourceCapabilities';
 import {P6Button,P6CoverageNotice,P6EntityCard,P6PropertyGrid,P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
-import {semanticEntry} from '@/lib/business/taxonomies';
+import {staffingConsolidatedStatus} from '@/lib/hr/staffingNeedCopy';
 import type {resourceWorkforce} from '@/lib/hr/resourceWorkforce';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {formatHrCapacityHours,getHrCapacityCopy,hrCapacityDiagnostic} from './HrCapacityCopy';
@@ -13,6 +13,7 @@ export type ResourceCapacityRow=ReturnType<typeof resourceWorkforce>&{id:string;
 export function ResourceCapacityPanel({rows,from,to,organizationReference,assignmentReturnHref,needReturnHref,onClearUnavailableAssignment}:{rows:ResourceCapacityRow[];from:string;to:string;organizationReference:string;assignmentReturnHref?:string|null;needReturnHref?:string|null;onClearUnavailableAssignment?:()=>void}){
  const language=useP6SelectorLanguage(),copy=getHrCapacityCopy(language),cap=useResourceCapabilities();
  const locale=language==='EN'?'en':'fr';
+ const status=(value:string)=>staffingConsolidatedStatus(value,language==='EN');
  const hours=(value:number|null)=>formatHrCapacityHours(value,language),alert=(row:ResourceCapacityRow)=>hrCapacityDiagnostic(row,language);
  return <div className="space-y-4">{assignmentReturnHref&&<P6EntityCard title={rows.length?`${copy.assignment.scope} · ${rows[0].full_name}`:copy.assignment.scope} description={rows.length?copy.assignment.commitments:copy.assignment.noRow} actions={<Link href={assignmentReturnHref} className={goldenSecondaryButtonClassName} prefetch={false}>{copy.assignment.back}</Link>}/>}
  {onClearUnavailableAssignment&&<P6CoverageNotice tone="warning" title={copy.assignment.unavailable} action={<P6Button onClick={onClearUnavailableAssignment}>{copy.assignment.clear}</P6Button>}>{copy.assignment.unavailableDetail}</P6CoverageNotice>}
@@ -21,7 +22,7 @@ export function ResourceCapacityPanel({rows,from,to,organizationReference,assign
   legend={copy.table.legend(formatP6Date(from,{locale}),formatP6Date(to,{locale}))}
   columns={[
    {key:'person',label:copy.table.resource,value:r=>r.full_name,render:r=><Link className="underline underline-offset-2" href={`/${encodeURIComponent(organizationReference)}/rh/ressources?resource=${encodeURIComponent(r.id)}`}>{r.full_name}</Link>,filter:{kind:'text'}},
-   {key:'status',label:copy.table.status,value:r=>r.employment_status,render:r=><P6SemanticBadge label={r.employment_status} tone={semanticEntry(r.employment_status)?.tone??'neutral'}/>},
+   {key:'status',label:copy.table.status,value:r=>status(r.employment_status).label,render:r=><P6SemanticBadge label={status(r.employment_status).label} tone={status(r.employment_status).tone} semanticValue={r.employment_status}/>},
    {key:'function',label:copy.table.function,value:r=>r.function_name??r.job_name??copy.notProvidedFeminine,filter:{kind:'text'},secondary:true},
    {key:'capacity',label:copy.table.capacity,value:r=>r.capacity,render:r=>hours(r.capacity),filter:{kind:'number'}},
    {key:'assigned',label:copy.table.assigned,value:r=>r.assigned,render:r=>hours(r.assigned),filter:{kind:'number'}},

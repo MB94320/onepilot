@@ -1,11 +1,10 @@
-import {validateEightD,validateWhyTree,type EightD,type WhyTree} from '../business/qualityRecords.ts';
+import {qualityActionHasEvidence,qualityActionHasEffectiveResult,qualityActionNeedsEffectiveness,validateEightD,validateWhyTree,type EightD,type WhyTree} from '../business/qualityRecords.ts';
 
 type Row=Record<string,unknown>;
 
 const terminalActionStatuses=new Set(['done','completed','closed']);
 const governedActionSources=new Set(['risk','nonconformity','audit','audit_response','capa','gate','review','requirement','project']);
 const linkedActionSources=new Set(['gate','review','requirement','project']);
-const correctiveActionTypes=new Set(['corrective','recurrence_prevention']);
 
 export type QualityActionWorkflowFailure='proof_required'|'effectiveness_required';
 export type QualityEightDDraftFailure='invalid_eight_d'|'invalid_cause_tree';
@@ -21,12 +20,8 @@ export function qualityActionWorkflowFailures(row:Row):QualityActionWorkflowFail
  const sourceType=nonEmptyText(row.source_entity_type)||nonEmptyText(row.origin_type)||'manual';
  const sourceId=nonEmptyText(row.source_entity_id)||nonEmptyText(row.origin_id);
  const governed=governedActionSources.has(sourceType)&&(!linkedActionSources.has(sourceType)||Boolean(sourceId));
- const proof=nonEmptyText(row.proof_reference)||nonEmptyText(row.evidence_url);
- if(terminalActionStatuses.has(status)&&governed&&!proof)failures.push('proof_required');
- const actionType=nonEmptyText(row.action_category)||nonEmptyText(row.action_type);
- if(status==='closed'&&['nonconformity','audit_response'].includes(sourceType)&&correctiveActionTypes.has(actionType)){
-  if(row.effectiveness_status!=='effective'||!nonEmptyText(row.effectiveness_review_date).match(/^\d{4}-\d{2}-\d{2}$/)||!nonEmptyText(row.actual_result))failures.push('effectiveness_required');
- }
+ if(terminalActionStatuses.has(status)&&governed&&!qualityActionHasEvidence(row))failures.push('proof_required');
+ if(status==='closed'&&qualityActionNeedsEffectiveness(row)&&!qualityActionHasEffectiveResult(row))failures.push('effectiveness_required');
  return failures;
 }
 

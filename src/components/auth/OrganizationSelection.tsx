@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import AuthBrandFrame from "./AuthBrandFrame";
-import { goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
+import { goldenPrimaryButtonClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
 import { profileOrganizationLabel } from "@/components/profile/profileOrganizationCopy";
 
@@ -11,6 +11,7 @@ const fr = {
   title: "Choisir une organisation",
   subtitle: "Entrez dans l’un de vos espaces autorisés.",
   platform: "Continuer en vue plateforme",
+  demo: "Ouvrir la Démonstration 360°",
   founder: "Founder",
   empty: "Aucune appartenance active n’est disponible pour ce compte.",
   provisioning: "L’activation de votre accès est incomplète. Contactez un administrateur P6ONE SaaS.",
@@ -20,6 +21,7 @@ const en: typeof fr = {
   title: "Choose an organization",
   subtitle: "Open one of your authorized workspaces.",
   platform: "Continue to the platform view",
+  demo: "Open the 360° demo",
   founder: "Founder",
   empty: "This account has no active membership.",
   provisioning: "Your access setup is incomplete. Contact a P6ONE SaaS administrator.",
@@ -28,9 +30,10 @@ const en: typeof fr = {
 
 export type OrganizationChoice = Readonly<{id: string; name: string; destination: string; role: string | null}>;
 
-export default function OrganizationSelection({organizations, platformFounder, lifecycleIssue}: Readonly<{
+export default function OrganizationSelection({organizations, platformFounder, demoAvailable = false, lifecycleIssue}: Readonly<{
   organizations: readonly OrganizationChoice[];
   platformFounder: boolean;
+  demoAvailable?: boolean;
   lifecycleIssue: string | null;
 }>) {
   const language = useP6SelectorLanguage();
@@ -38,6 +41,9 @@ export default function OrganizationSelection({organizations, platformFounder, l
 
   return <AuthBrandFrame title={copy.title} subtitle={copy.subtitle}>
     <section className="space-y-4" aria-label={copy.title}>
+      {demoAvailable && <Link href="/demo" className={`${goldenPrimaryButtonClassName} w-full justify-center`}>
+        {copy.demo}<ArrowRight aria-hidden className="h-4 w-4" />
+      </Link>}
       {platformFounder && <Link href="/platform" className={goldenSecondaryButtonClassName}>
         {copy.platform}<ArrowRight aria-hidden className="h-4 w-4" />
       </Link>}

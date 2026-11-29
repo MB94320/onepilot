@@ -12,11 +12,14 @@ import { commerceDetailResourceBelongs } from "./commerceDetailResource";
 
 export const ROLE_SIMULATION_COOKIE = "onepilot_role_simulation";
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type LooseRow = Record<string, unknown>;
 const stringValue = (value: unknown) => typeof value === "string" ? value : null;
 const stringArray = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+const grantFields = ["module_key", "submodule_keys", "access_level", "permission_matrix", "can_export", "can_share",
+  "status", "starts_at", "ends_at", "archived_at"];
+const optionalLegacyGrantFields = ["effect", "action_keys", "suspended_at"];
 
 function toGrant(row: LooseRow): PlatformAccessGrant {
   return {
@@ -83,10 +86,22 @@ export async function requireOrganizationAccess(request: OrganizationAccessReque
         .eq("organization_id", organizationId).eq("user_id", userId).maybeSingle();
       const identityFilter = employee?.id
         ? `user_id.eq.${userId},employee_id.eq.${employee.id}` : `user_id.eq.${userId}`;
-      const { data, error } = await supabase.from("platform_access_grants").select("*")
-        .eq("organization_id", organizationId).or(identityFilter);
-      if (error) throw error;
-      return ((data ?? []) as LooseRow[]).map(toGrant);
+      const optional = [...optionalLegacyGrantFields];
+      for (;;) {
+        const { data, error } = await supabase.from("platform_access_grants").select([...grantFields, ...optional].join(","))
+          .eq("organization_id", organizationId).or(identityFilter);
+        if (!error) {
+          const rows: unknown = data ?? [];
+          if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== "object" || Array.isArray(row))) {
+            throw new Error("INVALID_PLATFORM_GRANTS_PROJECTION");
+          }
+          return rows.map(row => toGrant(row as LooseRow));
+        }
+        const absent = error.code === "42703" ? optional.findIndex(field =>
+          error.message === `column platform_access_grants.${field} does not exist`) : -1;
+        if (absent < 0) throw error;
+        optional.splice(absent, 1);
+      }
     },
     async resourceBelongsToOrganization(input) {
       return commerceDetailResourceBelongs(input.type, async (table, documentType) => {

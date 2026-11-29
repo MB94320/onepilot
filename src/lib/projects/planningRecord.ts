@@ -54,7 +54,7 @@ export function planningMilestoneDraftIssue(draft:PlanningMilestoneDraft,project
 }
 
 export function isPlanningMilestoneCode(value:unknown):value is string{
- return typeof value==='string'&&/^J-\d{4}-\d{4,}$/.test(value);
+ return typeof value==='string'&&/^J-\d{4}-\d{3,}$/.test(value);
 }
 
 export function planningMilestoneCreation(recordId:string,draft:PlanningMilestoneDraft){
@@ -77,7 +77,7 @@ export function planningMilestoneReceipt(organizationId:string,projectId:string,
  return attempt.table==='project_milestones'?planningCreatedReceipt(organizationId,projectId,attempt,row,isPlanningMilestoneCode,expectedCode):null;
 }
 
-/** Delivery counters can use tenant-defined prefixes and padding. */
+/** Accept tenant-defined prefixes and historical references with wider counters. */
 export function isPlanningDeliverableCode(value:unknown,year?:number):value is string{
  if(typeof value!=='string'||value.length>100||value.trim()!==value||/[\u0000-\u001f\u007f]/.test(value))return false;
  const number=value.match(/^.+-(\d{4})-\d+$/);
@@ -146,6 +146,7 @@ export function planningRecordError(code:string,english=false){
   INVALID_PLANNING_DATE:['Renseignez une date planifiée valide.','Enter a valid planned date.'],
   PLANNING_NAME_REQUIRED:['Renseignez le nom du livrable.','Enter the deliverable name.'],
   ACCEPTANCE_CRITERIA_REQUIRED:['Renseignez les critères d’acceptation.','Enter the acceptance criteria.'],
+  NUMBERING_LIMIT_REACHED:['Les 999 références de livrable de cette année ont été consommées.','All 999 deliverable references for this year have been used.'],
   PLANNING_REFERENCE_UNAVAILABLE:['La référence du livrable n’a pas pu être réservée.','The deliverable reference could not be reserved.'],
   PLANNING_CREATE_DENIED:['L’écriture de ce livrable n’est pas autorisée dans ce projet.','Writing this deliverable is not permitted for this project.'],
   PLANNING_IDEMPOTENCY_CONFLICT:['Un enregistrement avec cette identité existe déjà. Consultez le registre avant de créer un autre livrable.','A record with this identity already exists. Review the register before creating another deliverable.'],

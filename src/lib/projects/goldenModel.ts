@@ -1,6 +1,7 @@
 import type { Database } from "@/lib/supabase/database.types";
 import { projectStatusSemantic } from "./projectSemantics.ts";
 import {riskScore} from '../business/taxonomies.ts';
+import {deliveryEffectiveDate,deliveryIsOverdue} from '../business/deliveryDate.ts';
 import {actionBlocksCloseout} from '../business/qualityRecords.ts';
 
 type Tables = Database["public"]["Tables"];
@@ -48,8 +49,8 @@ export function buildGoldenAlerts(projectIds: ReadonlySet<string>, risks: readon
     if (row.project_id && projectIds.has(row.project_id) && (actionBlocksCloseout(row)||!row.archived_at && !row.closed_at && !row.actual_completion_date && !closedStatuses.has(row.status) && due&&due<date)) result.push({ id: `action-${row.id}`, projectId: row.project_id, severity: row.priority==='critical'?'Critique':"Élevée", kind: "action", recordId: row.id, title: row.title, message: row.priority==='critical'?'Action critique non clôturée et validée — bloque la clôture, même avant l’échéance.':"Action ouverte après son échéance enregistrée.", action: row.expected_result ? `Sécuriser le résultat attendu : ${row.expected_result}` : "Confirmer le responsable et replanifier avec justification.", owner: row.owner_name || "Non renseigné", due });
   }
   for (const row of deliverables) {
-    const due = row.replanned_date || row.planned_date;
-    if (projectIds.has(row.project_id) && !row.archived_at && !row.actual_delivery_date && !row.accepted_date && !closedStatuses.has(row.status) && !["accepted", "delivered"].includes(row.status) && due && due < date) result.push({ id: `deliverable-${row.id}`, projectId: row.project_id, severity: "Élevée", kind: "deliverable", recordId: row.id, title: row.name, message: "Livrable non livré après son échéance enregistrée.", action: "Enregistrer la preuve de livraison ou justifier la replanification.", owner: row.owner_name || "Non renseigné", due });
+    const due = deliveryEffectiveDate(row);
+    if (projectIds.has(row.project_id) && deliveryIsOverdue(row,date)) result.push({ id: `deliverable-${row.id}`, projectId: row.project_id, severity: "Élevée", kind: "deliverable", recordId: row.id, title: row.name, message: "Livrable non livré après son échéance enregistrée.", action: "Enregistrer la preuve de livraison ou justifier la replanification.", owner: row.owner_name || "Non renseigné", due });
   }
   return result;
 }

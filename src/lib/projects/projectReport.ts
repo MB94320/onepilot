@@ -1,5 +1,7 @@
 import type { OnepilotPdfConfig, OnepilotPdfTable, PdfValue } from "./onepilotPdf";
 
+import {deliveryIsOverdue} from '../business/deliveryDate.ts';
+
 type Row = Record<string, unknown>;
 type Scope = { table:OnepilotPdfTable; ids?:string[]; filters:Record<string,string[]> };
 type ReportInput = { project:Row; context:string; filters:Record<string,unknown>; scopes:Record<string,Scope>; tasks:Row[]; actions:Row[]; milestones:Row[]; deliverables:Row[]; risks:Row[]; nonconformities:Row[]; skills:Row[]; gaps:Row[]; assignments:Row[]; financials:Row[]; satisfaction:Row[]; audit:Row[]; auditResponses:Row[]; generatedAt?:string };
@@ -30,7 +32,7 @@ export function buildProjectReportConfig(input:ReportInput):OnepilotPdfConfig {
  const bac=num(latest.bac??p.ordered_budget??p.budget_amount),ac=num(latest.ac??latest.actual_cost??p.consumed_budget);
  const progress=num(p.progress_percent);
  const lateTasks=reportTasks.filter(row=>!closed(row)&&String(row.due_date||"")!==""&&String(row.due_date).slice(0,10)<today);
- const lateDeliverables=reportDeliverables.filter(row=>!closed(row)&&String(row.replanned_date||row.planned_date||"")!==""&&String(row.replanned_date||row.planned_date).slice(0,10)<today);
+ const lateDeliverables=reportDeliverables.filter(row=>deliveryIsOverdue(row,today));
  const critical=reportRisks.filter(row=>!closed(row)&&(num(row.inherent_score)??((num(row.probability)??0)*(num(row.impact)??0)))>=12);
  const ncs=reportNcs.filter(row=>!closed(row));
  const gaps=reportGaps.filter(row=>(num(row.gap)??0)>0);
@@ -42,10 +44,10 @@ export function buildProjectReportConfig(input:ReportInput):OnepilotPdfConfig {
  if(lateDeliverables.length){alerts.push(`${lateDeliverables.length} livrable(s) en retard à la date du rapport.`);recommendations.push("Confirmer les dates de livraison et les critères d’acceptation des livrables en retard.");}
  if(lateTasks.length)alerts.push(`${lateTasks.length} tâche(s) en retard à la date du rapport.`);
  if(gaps.length){alerts.push(`${gaps.length} écart(s) ressource / compétence dans le périmètre.`);recommendations.push("Évaluer les niveaux manquants et organiser le développement des compétences requises.");}
- const definitions:Record<string,string>={code:"Référence",name:"Libellé",title:"Libellé",status:"Statut",priority:"Priorité",progress_percent:"Avancement (%)",due_date:"Échéance",start_date:"Début",end_date:"Fin",planned_date:"Date planifiée",replanned_date:"Date replanifiée",owner_name:"Responsable",resource_name:"Ressource",skill_name:"Compétence",required_level:"Niveau requis",current_level:"Niveau actuel",minimum_people:"Effectif minimum",importance:"Importance",planned_hours:"Charge prévue (h)",actual_hours:"Charge réelle (h)",gap:"Écart",evidence:"Preuve",action:"Action",period_start:"Période",pv:"Valeur planifiée",ev:"Valeur acquise",ac:"Coût réel",bac:"Budget à terminaison",cpi:"CPI",spi:"SPI",survey_month:"Mois",overall_score:"Score global",answer:"Réponse",comment:"Commentaire",evidence_reference:"Preuve",created_at:"Date",entity_table:"Objet",reason:"Motif",question_id:"Question",inherent_score:"Criticité",mitigation_plan:"Plan de réduction",probability:"Probabilité",impact:"Impact",acceptance_criteria:"Critères d’acceptation",description:"Description",justification:"Justification",assignment_role:"Rôle",allocation_percent:"Allocation",cost_variance:"Écart coût",schedule_variance:"Écart délai"};
+ const definitions:Record<string,string>={code:"Référence",name:"Libellé",title:"Libellé",status:"Statut",priority:"Priorité",progress_percent:"Avancement (%)",due_date:"Échéance",start_date:"Début",end_date:"Fin",planned_date:"Date planifiée",replanned_date:"Date replanifiée",actual_delivery_date:"Date de remise constatée",owner_name:"Responsable",resource_name:"Ressource",skill_name:"Compétence",required_level:"Niveau requis",current_level:"Niveau actuel",minimum_people:"Effectif minimum",importance:"Importance",planned_hours:"Charge prévue (h)",actual_hours:"Charge réelle (h)",gap:"Écart",evidence:"Preuve",action:"Action",period_start:"Période",pv:"Valeur planifiée",ev:"Valeur acquise",ac:"Coût réel",bac:"Budget à terminaison",cpi:"CPI",spi:"SPI",survey_month:"Mois",overall_score:"Score global",answer:"Réponse",comment:"Commentaire",evidence_reference:"Preuve",created_at:"Date",entity_table:"Objet",reason:"Motif",question_id:"Question",inherent_score:"Criticité",mitigation_plan:"Plan de réduction",probability:"Probabilité",impact:"Impact",acceptance_criteria:"Critères d’acceptation",description:"Description",justification:"Justification",assignment_role:"Rôle",allocation_percent:"Allocation",cost_variance:"Écart coût",schedule_variance:"Écart délai"};
  function table(title:string,rows:Row[],keys:string[]):OnepilotPdfTable{return input.scopes[title]?.table||{title,columns:keys.map(key=>definitions[key]||key),rows:rows.map(row=>keys.map(key=>value(row[key])))};}
  const actions=table("Décisions et actions prioritaires",reportActions,["code","title","status","priority","owner_name","due_date","progress_percent"]);
- const deliveries=table("Livrables et critères d’acceptation",reportDeliverables,["code","name","status","planned_date","replanned_date","acceptance_criteria"]);
+ const deliveries=table("Livrables et critères d’acceptation",reportDeliverables,["code","name","status","planned_date","replanned_date","actual_delivery_date","acceptance_criteria"]);
  const risks=table("Registre des risques",reportRisks,["code","title","status","probability","impact","inherent_score","mitigation_plan"]);
  const chapters:NonNullable<OnepilotPdfConfig["chapters"]>=[
   {title:"1. Synthèse projet",summary:[`Projet ${String(p.code||"")} - ${String(p.name||"")}.`,`Avancement déclaré : ${progress==null?"non renseigné":progress+" %"}.`,`Statut enregistré : ${String(p.status||"Non renseigné")}.`],tables:[table("Identité du projet",[p],["code","name","description","status","start_date","end_date"]) ]},

@@ -3,23 +3,31 @@ import { projectPlanningTaskId } from './projectDetailNavigation.ts';
 type Row=Record<string,unknown>;
 type NcSelection={ncRecord:string;ncProject:string;ncAction:string};
 
+export function isOrganizationNonconformity(row:Row|undefined){
+ return row?.project_id===null&&row.nonconformity_type==='organization';
+}
+function ncScope(row?:Row){
+ return isOrganizationNonconformity(row)?'organization':projectPlanningTaskId(row?.project_id);
+}
+
 export function qualityNcSelection(row?:Row,actionId?:unknown):NcSelection {
- const ncRecord=projectPlanningTaskId(row?.id),ncProject=projectPlanningTaskId(row?.project_id);
- return ncRecord&&ncProject?{ncRecord,ncProject,ncAction:projectPlanningTaskId(actionId)??''}:{ncRecord:'',ncProject:'',ncAction:''};
+ const ncRecord=projectPlanningTaskId(row?.id),ncProject=ncScope(row);
+ return ncRecord&&ncProject?{ncRecord,ncProject,ncAction:ncProject==='organization'?'':projectPlanningTaskId(actionId)??''}:{ncRecord:'',ncProject:'',ncAction:''};
 }
 
 export function readQualityNcSelection(query:Pick<URLSearchParams,'getAll'>) {
  const keys=['ncRecord','ncProject','ncAction'] as const;
  const values=keys.map(key=>query.getAll(key));
  if(values.every(value=>value.length===0))return {state:'none' as const};
- const [ncRecord,ncProject,ncAction]=values.map(value=>value.length===1?projectPlanningTaskId(value[0]):null);
- if(!ncRecord||!ncProject||(values[2].length&&!ncAction))return {state:'invalid' as const};
+ const [ncRecord,project,ncAction]=values.map(value=>value.length===1?projectPlanningTaskId(value[0]):null);
+ const ncProject=values[1].length===1&&values[1][0]==='organization'?'organization':project;
+ if(!ncRecord||!ncProject||(values[2].length&&(!ncAction||ncProject==='organization')))return {state:'invalid' as const};
  return {state:'ready' as const,ncRecord,ncProject,ncAction:ncAction??''};
 }
 
 export function resolveQualityNc<T extends Row>(selection:NcSelection,rows:readonly T[],tenant:string) {
  const matches=rows.filter(row=>row.organization_id===tenant&&!row.archived_at&&
-  projectPlanningTaskId(row.id)===selection.ncRecord&&projectPlanningTaskId(row.project_id)===selection.ncProject);
+  projectPlanningTaskId(row.id)===selection.ncRecord&&ncScope(row)===selection.ncProject);
  return matches.length===1?matches[0]:null;
 }
 

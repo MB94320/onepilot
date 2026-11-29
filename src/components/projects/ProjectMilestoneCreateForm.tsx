@@ -49,6 +49,7 @@ export function ProjectMilestoneCreateForm({organizationId,projectId,project,own
   INVALID_PLANNING_DATE:text('Renseignez une date planifiée et, si nécessaire, une date prévisionnelle valides.','Enter a valid planned date and, if needed, a valid forecast date.'),
   PLANNING_DATE_OUTSIDE_PROJECT:text('La date planifiée doit rester dans la période du projet.','The planned date must fall within the project dates.'),
   PLANNING_OWNER_SCOPE_MISMATCH:text('Choisissez un responsable accessible.','Choose an accessible owner.'),
+  NUMBERING_LIMIT_REACHED:text('Les 999 références de jalon de cette année ont été consommées.','All 999 milestone references for this year have been used.'),
   PLANNING_REFERENCE_UNAVAILABLE:text('La référence du jalon n’a pas pu être réservée.','The milestone reference could not be reserved.'),
   PLANNING_IDEMPOTENCY_CONFLICT:text('Le jalon enregistré ne correspond pas à cette saisie. Vérifiez le registre.','The saved milestone does not match these values. Check the register.'),
  };

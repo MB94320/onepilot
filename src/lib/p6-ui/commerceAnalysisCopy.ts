@@ -1,7 +1,10 @@
 const fr = {
   title: "Analyses commerciales canoniques",
-  funnel: "Répartition du funnel ouvert", funnelHelp: "Photographie actuelle des étapes ; pas un taux de passage historique.",
-  outcomes: "Décisions gagnées / perdues", outcomesHelp: "Décisions enregistrées, sans déduire une date de clôture.",
+  funnel: "Volume du pipeline par étape", funnelHelp: "Opportunités ouvertes par étape actuelle, sur le périmètre filtré.",
+  grossStage: "Montant brut par étape", weightedStage: "Montant pondéré par étape", open: "Ouvertes",
+  stageAmountHelp: "Le total reste indisponible si une mesure nécessaire manque.",
+  decisionDuration: "Délai moyen de décision", days: "jours", timedDecisions: "décisions datées",
+  outcomes: "Issues commerciales", outcomesHelp: "Opportunités ouvertes et issues enregistrées dans le périmètre filtré.",
   trend: "Tendance de création", trendHelp: "Montants estimés actuels par mois de création ; pas des ventes réalisées.",
   trendPartial: "Les montants manquants sont exclus. Un mois sans montant renseigné reste sans valeur.",
   volumes: "Volumes créés par mois", volumesHelp: "Nombre d’opportunités non archivées du périmètre chargé.",
@@ -19,13 +22,16 @@ const fr = {
   unlocated: "opportunités sans pays renseigné dans la source.",
   overdue: "Opportunités ouvertes · échéance cible dépassée", overdueEmpty: "Aucune échéance dépassée",
   overdueHelp: "Aucune opportunité ouverte datée n’a dépassé sa date cible.", targetDate: "Date cible",
-  stages: {"Découverte":"Découverte", "Qualification":"Qualification", "Proposition":"Proposition", "Négociation":"Négociation", "Gagnée":"Gagnée", "Perdue":"Perdue", "Gagnées":"Gagnées", "Perdues":"Perdues", "À qualifier":"À qualifier"},
+  stages: {"Découverte":"Découverte", "Qualification":"Qualification", "Proposition":"Proposition", "Négociation":"Négociation", "Gagnée":"Gagnée", "Perdue":"Perdue", "Gagnées":"Gagnées", "Perdues":"Perdues", "Abandonnées":"Abandonnées", "À qualifier":"À qualifier"},
 };
 
 const en: Omit<typeof fr, "stages"> & {stages: Record<keyof typeof fr.stages,string>} = {
   title: "Canonical sales analytics",
-  funnel: "Open funnel by stage", funnelHelp: "Current stages, without historical conversion rates.",
-  outcomes: "Won and lost decisions", outcomesHelp: "Recorded decisions, without inferring a close date.",
+  funnel: "Pipeline volume by stage", funnelHelp: "Open opportunities by current stage within the selected scope.",
+  grossStage: "Gross value by stage", weightedStage: "Weighted value by stage", open: "Open",
+  stageAmountHelp: "The total is unavailable when a required measurement is missing.",
+  decisionDuration: "Average time to decision", days: "days", timedDecisions: "dated decisions",
+  outcomes: "Sales outcomes", outcomesHelp: "Open opportunities and recorded outcomes in the selected scope.",
   trend: "Estimated value by creation month", trendHelp: "Current estimates by creation month. They do not represent completed sales.",
   trendPartial: "Missing estimates are excluded. Months without a recorded amount have no value.",
   volumes: "Opportunities by creation month", volumesHelp: "Number of non-archived opportunities in the loaded scope.",
@@ -43,7 +49,7 @@ const en: Omit<typeof fr, "stages"> & {stages: Record<keyof typeof fr.stages,str
   unlocated: "opportunities have no country recorded in the source.",
   overdue: "Open opportunities past their target date", overdueEmpty: "No overdue opportunities",
   overdueHelp: "No dated open opportunity is past its target date.", targetDate: "Target date",
-  stages: {"Découverte":"Discovery", "Qualification":"Qualification", "Proposition":"Proposal", "Négociation":"Negotiation", "Gagnée":"Won", "Perdue":"Lost", "Gagnées":"Won", "Perdues":"Lost", "À qualifier":"Unqualified"},
+  stages: {"Découverte":"Discovery", "Qualification":"Qualification", "Proposition":"Proposal", "Négociation":"Negotiation", "Gagnée":"Won", "Perdue":"Lost", "Gagnées":"Won", "Perdues":"Lost", "Abandonnées":"Abandoned", "À qualifier":"Unqualified"},
 };
 
 export function getP6CommerceAnalysisCopy(language: string): Readonly<typeof fr> {

@@ -5,15 +5,19 @@ import { P6PageHeader } from "@/components/p6/P6Primitives";
 import { P6TenantLink } from "@/components/p6/P6TenantLink";
 import { getShellCopy, useShellLanguage } from "@/lib/p6-ui/shellCopy";
 
-export function PlatformHome({ tenants }: { tenants: readonly { id: string; name: string }[] }) {
+export function PlatformHome({ tenants, demoLink }: { tenants: readonly { id: string; name: string }[]; demoLink?: string }) {
   const copy = getShellCopy(useShellLanguage());
   const labels = copy.platformHome;
+  const demoClassName = "inline-flex min-h-10 items-center justify-center rounded-lg border border-indigo-300 px-3 text-sm font-semibold text-indigo-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-indigo-500 dark:text-indigo-200";
 
   return <div className="golden-page space-y-5">
     <P6PageHeader
       title={copy.sidebar.platformView}
       description={labels.description}
       context={copy.topbar.platformAdministration}
+      actions={demoLink && (demoLink === "/demo"
+        ? <Link href="/demo" className={demoClassName}>{labels.demo}</Link>
+        : <a href={demoLink} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className={demoClassName}>{labels.demo}</a>)}
     />
     <section aria-label={labels.organizations} className="grid gap-4 md:grid-cols-3">
       {tenants.map(tenant => <P6TenantLink

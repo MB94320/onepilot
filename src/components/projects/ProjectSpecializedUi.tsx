@@ -1,16 +1,19 @@
 "use client";
 
-import { P6Button } from "@/components/p6/P6Primitives";
+import type { GoldenColumn } from "@/components/golden/GoldenTable";
+import { projectPerformanceSurveyHistory, type PerformanceSource } from "@/lib/projects/projectPerformanceSources";
+import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
+import { P6Button, P6PropertyGrid } from "@/components/p6/P6Primitives";
 import { formatP6Currency, formatP6Percent, formatP6Date, formatP6Number, p6MeasuredNumber } from "@/lib/p6-ui/formatters";
-import {projectHealthProjection,measuredIndex,forecastCostProjection} from '@/lib/projects/projectHealthProjection';
+import {projectHealthProjection,measuredIndex,forecastCostProjection,assessedReportingReliability} from '@/lib/projects/projectHealthProjection';
 import {projectStatusSemantic} from '@/lib/projects/projectSemantics';
-import { goldenSectionTitleClassName } from "@/components/golden/GoldenPage";
+import { goldenDatasetSelectClassName, goldenSectionTitleClassName } from "@/components/golden/GoldenPage";
 
 import { GoldenPanel } from "@/components/golden/GoldenPage";
 
 import { goldenInputClassName } from "@/components/golden/GoldenPage";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 
 import {
@@ -33,7 +36,8 @@ import { P6DateInput } from "@/components/p6/P6DateInput";
 import {useP6CanonicalDirtyGuard} from '@/components/p6/useP6DirtyGuard';
 import {projectFieldOptions} from '@/lib/projects/projectFieldReferences';
 import {qualitySelectOptions} from '@/lib/business/taxonomies';
-import {operationalStatusIsTerminal} from '@/lib/business/taxonomies';
+import {qualityActionDueDate,qualityActionIsOpen} from '@/lib/business/qualityRecords';
+import {qualityNcLabel} from '@/components/quality/qualityNcCopy';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Dynamic Supabase rows bridge legacy and canonical schemas.
 type DynamicValue = any;
@@ -75,8 +79,6 @@ function number(value: unknown) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function money(value: unknown) { return formatP6Currency(p6MeasuredNumber(value)); }
-
 function percent(value: unknown) { return formatP6Percent(p6MeasuredNumber(value), {precision:1}); }
 
 function formatDate(value?: string | null) { return formatP6Date(value, {fallback:"—"}); }
@@ -112,6 +114,9 @@ export function ActionPortfolioSummary({
   projects: AnyRow[];
   canExport?: boolean;
 }) {
+  const english=useP6SelectorLanguage()==='EN';
+  const localized=(fr:string,en:string)=>english?en:fr;
+  const projectStatus=(value:unknown)=>english?qualityNcLabel('action_status',value,true):projectStatusSemantic(String(value??'')).label;
   const [context,updateContext]=useWorkspaceQuery({actionSummaryView:'cards'});
   const view=context.actionSummaryView==='table'?'table':'cards';
   const setView=(value:'cards'|'table')=>updateContext({actionSummaryView:value});
@@ -130,24 +135,17 @@ export function ActionPortfolioSummary({
       .map(([key, rows]): AnyRow => {
         const project = projectMap.get(key) || {
           code: "NA",
-          name: "Actions génériques",
+          name: english ? "Generic actions" : "Actions génériques",
           status: "open",
         };
-        const late = rows.filter(
-          (row) =>
-            (row.replanned_due_date || row.due_date) <
-              new Date().toISOString().slice(0, 10) &&
-            !["done", "closed", "completed", "cancelled"].includes(row.status),
-        ).length;
+        const today = new Date().toISOString().slice(0, 10);
+        const open = rows.filter(qualityActionIsOpen);
+        const dueDates = open.map(qualityActionDueDate).filter((date):date is string=>date!==null).sort();
+        const late = dueDates.filter(date=>date<today).length;
         const closed = rows.filter((row) =>
           ["done", "closed", "completed"].includes(row.status),
         ).length;
         const effectiveness=actionEffectiveness(rows);
-        const dueDates = rows
-          .filter(row=>!operationalStatusIsTerminal(row.status))
-          .map((row) => row.replanned_due_date || row.due_date)
-          .filter(Boolean)
-          .sort();
         return {
           ...project,
           id: key,
@@ -160,8 +158,8 @@ export function ActionPortfolioSummary({
           ).length,
           closed_actions: closed,
           late_actions: late,
-          high_actions: rows.filter((row) =>
-            ["high", "critical"].includes(row.priority)&&!operationalStatusIsTerminal(row.status),
+          high_actions: open.filter((row) =>
+            ["high", "critical"].includes(row.priority),
           ).length,
           next_due_date: dueDates[0] || null,
           effectiveness_rate: effectiveness.rate,
@@ -173,7 +171,7 @@ export function ActionPortfolioSummary({
         (a, b) =>
           b.late_actions - a.late_actions || b.high_actions - a.high_actions,
       );
-  }, [actions, projects]);
+  }, [actions, projects, english]);
 
   return (
     <div className="space-y-4">
@@ -193,13 +191,12 @@ export function ActionPortfolioSummary({
                     {row.code} · {row.name}
                   </h3>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">
-                    Synthèse du stock, des échéances, priorités et contrôles
-                    d’efficacité.
+                    {localized("Synthèse du stock, des échéances, priorités et contrôles d’efficacité.","Review the backlog, due dates, priorities and effectiveness.")}
                   </p>
                 </div>
                 <HrStatusBadge
                   status={row.status}
-                  label={projectStatusSemantic(String(row.status??'')).label}
+                  label={projectStatus(row.status)}
                 />
               </div>
               <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -209,41 +206,41 @@ export function ActionPortfolioSummary({
                   accent="indigo"
                 />
                 <HrInfo
-                  label="En retard"
+                  label={localized("En retard","Overdue")}
                   value={row.late_actions}
                   accent={row.late_actions ? "rose" : "emerald"}
                 />
                 <HrInfo
-                  label="Priorité haute"
+                  label={localized("Priorité haute","High priority")}
                   value={row.high_actions}
                   accent={row.high_actions ? "amber" : "sky"}
                 />
                 <HrInfo
-                  label="Efficacité parmi les évaluées"
-                  value={row.effectiveness_rate==null?'Non évaluée':percent(row.effectiveness_rate)}
+                  label={localized("Efficacité parmi les évaluées","Effectiveness of assessed actions")}
+                  value={row.effectiveness_rate==null?localized('Non évaluée','Not assessed'):percent(row.effectiveness_rate)}
                   accent={row.effectiveness_rate==null||row.effectiveness_unverified>0?'slate':row.effectiveness_rate===100?'emerald':'amber'}
                 />
               </div>
-              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Efficacité : {row.effectiveness_verified} vérification(s) · {row.effectiveness_unverified} action(s) clôturée(s) non évaluée(s).</p>
+              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{localized('Efficacité :','Effectiveness:')} {row.effectiveness_verified} {localized('vérification(s)','verified')} · {row.effectiveness_unverified} {localized('clôturée(s) non évaluée(s).','closed without assessment.')}</p>
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <HrInfo
-                  label="Ouvertes"
+                  label={localized("Ouvertes","To start")}
                   value={row.open_actions}
                   accent="sky"
                 />
                 <HrInfo
-                  label="En cours"
+                  label={localized("En cours","In progress")}
                   value={row.in_progress_actions}
                   accent="amber"
                 />
                 <HrInfo
-                  label="Clôturées"
+                  label={localized("Clôturées","Closed")}
                   value={row.closed_actions}
                   accent="emerald"
                 />
                 <HrInfo
-                  label="Prochaine échéance"
-                  value={formatDate(row.next_due_date)}
+                  label={localized("Prochaine échéance","Next due date")}
+                  value={formatP6Date(row.next_due_date,{locale:english?"en":"fr"})}
                   accent="rose"
                 />
               </div>
@@ -252,25 +249,25 @@ export function ActionPortfolioSummary({
         </div>
       ) : (
         <P6DataTable
-          label="Synthèse des actions"
+          label={localized("Synthèse des actions","Action summary")}
           rows={summaries}
           canExport={canExport}
           exportConfig={{fileName:'p6one-actions-par-projet'}}
           minWidthClassName="min-w-[1280px]"
           columns={[
-            {key:'project_code',label:'N° projet',value:row=>row.code,filter:{kind:'text'}},
-            {key:'project_name',label:'Intitulé projet',value:row=>row.name,filter:{kind:'text'}},
-            {key:'status',label:'Statut projet',value:row=>projectStatusSemantic(String(row.status??'')).label,render:row=><HrStatusBadge status={row.status} label={projectStatusSemantic(String(row.status??'')).label}/>},
+            {key:'project_code',label:localized("N° projet","Project no."),value:row=>row.code,filter:{kind:'text'}},
+            {key:'project_name',label:localized("Intitulé projet","Project name"),value:row=>row.name,filter:{kind:'text'}},
+            {key:'status',label:localized("Statut projet","Project status"),value:row=>projectStatus(row.status),render:row=><HrStatusBadge status={row.status} label={projectStatus(row.status)}/>},
             {key:'total',label:'Total',value:row=>row.total_actions},
-            {key:'open',label:'Ouvertes',value:row=>row.open_actions},
-            {key:'progress',label:'En cours',value:row=>row.in_progress_actions},
-            {key:'closed',label:'Clôturées',value:row=>row.closed_actions},
-            {key:'late',label:'En retard',value:row=>row.late_actions},
-            {key:'high',label:'Priorité haute',value:row=>row.high_actions},
-            {key:'due',label:'Prochaine échéance',value:row=>row.next_due_date||null,filter:{kind:'date'},render:row=>formatDate(row.next_due_date)},
-            {key:'effectiveness',label:'Efficacité parmi les évaluées',value:row=>row.effectiveness_rate==null?'Non évaluée':percent(row.effectiveness_rate)},
-            {key:'verified',label:'Vérifications',value:row=>row.effectiveness_verified},
-            {key:'unverified',label:'Clôturées non évaluées',value:row=>row.effectiveness_unverified},
+            {key:'open',label:localized("Ouvertes","To start"),value:row=>row.open_actions},
+            {key:'progress',label:localized("En cours","In progress"),value:row=>row.in_progress_actions},
+            {key:'closed',label:localized("Clôturées","Closed"),value:row=>row.closed_actions},
+            {key:'late',label:localized("En retard","Overdue"),value:row=>row.late_actions},
+            {key:'high',label:localized("Priorité haute","High priority"),value:row=>row.high_actions},
+            {key:'due',label:localized("Prochaine échéance","Next due date"),value:row=>row.next_due_date||null,filter:{kind:'date'},render:row=>formatP6Date(row.next_due_date,{locale:english?"en":"fr"})},
+            {key:'effectiveness',label:localized("Efficacité parmi les évaluées","Effectiveness of assessed actions"),value:row=>row.effectiveness_rate==null?localized('Non évaluée','Not assessed'):percent(row.effectiveness_rate)},
+            {key:'verified',label:localized("Vérifications","Assessments"),value:row=>row.effectiveness_verified},
+            {key:'unverified',label:localized("Clôturées non évaluées","Closed without assessment"),value:row=>row.effectiveness_unverified},
           ]}
         />
       )}
@@ -278,421 +275,326 @@ export function ActionPortfolioSummary({
   );
 }
 
+const performanceTaceLabel = (raw: unknown, locale: "en" | "fr") => {
+  const value = p6MeasuredNumber(raw);
+  return value === null ? (locale === "en" ? "Not calculable" : "Non calculable") : formatP6Percent(value, { locale, precision: 1 });
+};
+
 export function PerformancePilotage({
   projects,
+  canExport,
   onOpen,
   onEdit,
   onArchive,
   onRestore,
 }: {
   projects: AnyRow[];
+  canExport: boolean;
   onOpen: (row: AnyRow) => void;
   onEdit?: (row: AnyRow) => void;
   onArchive?: (row: AnyRow) => void;
   onRestore?: (row: AnyRow) => void;
 }) {
-  const [context,updateContext]=useWorkspaceQuery({performanceView:'cards'});
-  const view=context.performanceView==='table'?'table':'cards';
-  const setView=(value:'cards'|'table')=>updateContext({performanceView:value});
-  const sorted = projects.slice().sort((a, b) =>
-    String(a.code || "").localeCompare(String(b.code || ""), "fr", {
-      numeric: true,
-    }),
+  const [context, updateContext] = useWorkspaceQuery({ performanceView: "cards", performanceColumns: "summary" });
+  const view = context.performanceView === "table" ? "table" : "cards";
+  const locale = useP6SelectorLanguage() === "EN" ? "en" : "fr";
+  const t = (fr: string, en: string) => locale === "en" ? en : fr;
+  const title = t("Matrice de performance portefeuille", "Portfolio performance matrix");
+  const missing = t("Non renseigné", "Not provided");
+  const projectStatusEnglish: Record<string, string> = {
+    draft: "Draft", planned: "Planned", open: "Open", active: "Active",
+    in_progress: "In progress", pending: "Pending", review: "In review",
+    on_hold: "On hold", blocked: "Blocked", completed: "Completed", done: "Completed",
+    closed: "Closed", cancelled: "Cancelled", archived: "Archived",
+  };
+  const statusCode = (row: AnyRow) => String(row.status ?? "");
+  const statusLabel = (code: string) => code
+    ? locale === "fr" ? projectStatusSemantic(code).label : projectStatusEnglish[code] ?? code.replaceAll("_", " ")
+    : missing;
+  const health = (row: AnyRow) => calculateProjectHealth(row).score;
+  const cpi = (row: AnyRow) => measuredIndex(row.cpi, row.actual_cost_total ?? row.ac ?? row.actual_cost);
+  const spi = (row: AnyRow) => measuredIndex(row.spi, row.pv ?? row.planned_value);
+  const summary = (row: AnyRow) => forecastCostProjection(row);
+  const margin = (row: AnyRow) => p6MeasuredNumber(row.actual_margin_percent);
+  const satisfaction = (row: AnyRow) => {
+    const score = projectHealthProjection(row).satisfaction;
+    return score === null ? null : Math.round(score);
+  };
+  const formatAmount = (amount: number | null, row: AnyRow) =>
+    formatP6Currency(amount, { locale, currency: row.currency || undefined });
+  const formatPercent = (value: number | null) => formatP6Percent(value, { locale, precision: 1 });
+  const formatNumber = (value: number | null, precision = 0) => formatP6Number(value, { locale, precision });
+  const scoreLabel = (value: number | null) => value === null ? missing : `${formatNumber(value)}/100`;
+  const satisfactionLabel = (value: number | null, row: AnyRow) => {
+    if (row.satisfaction_measure_state === "denied") return t("Accès refusé", "Access denied");
+    if (row.satisfaction_measure_state === "unavailable") return t("Source indisponible", "Source unavailable");
+    if (value === null) return t("Non évaluée", "Not assessed");
+    if (!row.satisfaction_month) return scoreLabel(value);
+    const month = new Intl.DateTimeFormat(locale, { month: "short", year: "numeric", timeZone: "UTC" })
+      .format(new Date(`${row.satisfaction_month}-01T00:00:00Z`));
+    return `${scoreLabel(value)} · ${month}`;
+  };
+  const actions = (row: AnyRow) => (
+    <ActionMenu
+      label={String(row.name || row.code || title)}
+      archived={Boolean(row.archived_at) || row.status === "archived"}
+      onView={() => onOpen(row)}
+      onEdit={onEdit ? () => onEdit(row) : undefined}
+      onArchive={onArchive ? () => onArchive(row) : undefined}
+      onReactivate={onRestore ? () => onRestore(row) : undefined}
+    />
   );
+  const healthBadge = (row: AnyRow) => {
+    const assessment = calculateProjectHealth(row);
+    return <HrStatusBadge status={healthTone(assessment.score, assessment.critical).status} label={scoreLabel(assessment.score)} />;
+  };
+  const textColumn = (key: string, label: string): GoldenColumn<AnyRow> => ({
+    key, label, value: row => row[key] ?? null, filter: { kind: "text" },
+    render: row => <span className="block max-w-56 min-w-24 whitespace-normal break-words" title={row[key] ?? undefined}>{row[key] || missing}</span>,
+  });
+  const metric = (
+    key: string,
+    label: string,
+    value: (row: AnyRow) => number | null = row => p6MeasuredNumber(row[key]),
+    format: (value: number | null, row: AnyRow) => string = value => formatNumber(value),
+  ): GoldenColumn<AnyRow> => ({
+    key, label, value, displayValue: row => format(value(row), row),
+    filter: { kind: "number" }, cellClassName: "whitespace-nowrap tabular-nums",
+  });
+  const countLabel = (row: AnyRow, key: string, source: PerformanceSource) => {
+    const state = row.performance_unavailable_sources?.[source];
+    if (state === "denied") return t("Accès refusé", "Access denied");
+    if (state === "unavailable") return t("Source indisponible", "Source unavailable");
+    return formatNumber(p6MeasuredNumber(row[key]));
+  };
+  const countColumn = (key: string, label: string, source: PerformanceSource) =>
+    metric(key, label, undefined, (_, row) => countLabel(row, key, source));
+  const dateColumn = (key: string, label: string, value: (row: AnyRow) => string | null): GoldenColumn<AnyRow> => ({
+    key, label, value, displayValue: row => formatP6Date(value(row), { locale }),
+    filter: { kind: "date" }, cellClassName: "whitespace-nowrap",
+  });
+  const columns: GoldenColumn<AnyRow>[] = [
+    { ...textColumn("code", t("Référence", "Reference")), cellClassName: "whitespace-nowrap font-semibold" },
+    {
+      ...textColumn("name", t("Intitulé du projet", "Project name")),
+      render: row => <button type="button" onClick={() => onOpen(row)} title={row.name} className="block max-w-64 min-w-40 whitespace-normal break-words rounded text-left font-semibold text-indigo-700 hover:underline focus-visible:outline-2 dark:text-indigo-300">{row.name || missing}</button>,
+    },
+    textColumn("client_name", t("Client", "Client")),
+    textColumn("manager_name", t("Responsable", "Project manager")),
+    textColumn("reporting_period", t("Période", "Reporting period")),
+    dateColumn("start_date", t("Début", "Start"), row => row.start_date ?? null),
+    dateColumn("end_date", t("Fin", "End"), row => row.end_date ?? null),
+    {
+      key: "status", label: t("Statut", "Status"), value: statusCode, displayValue: row => statusLabel(statusCode(row)),
+      filter: { kind: "status", options: [...new Set(projects.map(statusCode))].filter(Boolean).map(value => ({ value, label: statusLabel(value) })) },
+      render: row => <HrStatusBadge status={row.status} label={statusLabel(statusCode(row))} />,
+    },
+    { ...metric("health", t("Santé", "Health"), health, scoreLabel), render: healthBadge },
+    metric("progress_percent", t("Avancement physique", "Physical progress"), undefined, formatPercent),
+    metric("planned_value", t("VP", "PV"), undefined, formatAmount),
+    metric("earned_value", t("VA", "EV"), undefined, formatAmount),
+    metric("actual_cost", t("Coûts réels (CR)", "Actual cost (AC)"), row => summary(row).ac, formatAmount),
+    metric("budget_amount", t("Budget", "Budget"), undefined, formatAmount),
+    metric("bac", "BAC", row => summary(row).bac, formatAmount),
+    metric("eac", "EAC", row => summary(row).eac, formatAmount),
+    metric("etc", t("RAF (EAC − CR)", "ETC (EAC − AC)"), row => summary(row).etc, formatAmount),
+    metric("vac", "VAC", row => summary(row).vac, formatAmount),
+    metric("cpi", "CPI", cpi, value => formatNumber(value, 2)),
+    metric("spi", "SPI", spi, value => formatNumber(value, 2)),
+    metric("tace", "TACE", undefined, value => performanceTaceLabel(value, locale)),
+    countColumn("deliverable_count", t("Livrables", "Deliverables"), "deliverables"),
+    countColumn("late_deliverables", t("Livrables en retard", "Overdue deliverables"), "deliverables"),
+    metric("otd", "OTD", undefined, formatPercent),
+    metric("dod", "DoD", undefined, value => value === null ? missing : `${formatNumber(value)} ${t("j", "d")}`),
+    metric("oqd", "OQD", undefined, formatPercent),
+    metric("satisfaction_score", t("Satisfaction client", "Customer satisfaction"), satisfaction, satisfactionLabel),
+    countColumn("milestone_count", t("Jalons", "Milestones"), "milestones"),
+    countColumn("overdue_milestone_count", t("Jalons en retard", "Overdue milestones"), "milestones"),
+    countColumn("critical_risks", t("Risques critiques", "Critical risks"), "risks"),
+    countColumn("nonconformities", t("Non-conformités", "Nonconformities"), "nonconformities"),
+    countColumn("action_count", t("Actions projet", "Project actions"), "actions"),
+    countColumn("overdue_action_count", t("Actions en retard", "Overdue actions"), "actions"),
+    metric("planned_hours", t("Charge prévue (h)", "Planned hours")),
+    metric("actual_hours", t("Charge réelle (h)", "Actual hours")),
+    metric("production_amount", "Production", undefined, formatAmount),
+    metric("margin_rate", t("Marge", "Margin"), margin, formatPercent),
+    metric("reporting_reliability_percent", t("Fiabilité", "Reporting reliability"), assessedReportingReliability, formatPercent),
+    dateColumn("last_reporting_at", t("Dernière mise à jour", "Last updated"), row => row.last_reporting_at ?? row.updated_at ?? null),
+  ];
+  const identity = ["code", "name", "client_name", "manager_name", "status", "health"];
+  const columnGroups = {
+    summary: [...identity, "reporting_period", "progress_percent", "tace", "satisfaction_score", "budget_amount", "eac", "margin_rate", "critical_risks"],
+    financial: [...identity, "reporting_period", "planned_value", "earned_value", "actual_cost", "budget_amount", "bac", "eac", "etc", "vac", "cpi", "spi", "production_amount", "margin_rate"],
+    delivery: [...identity, "start_date", "end_date", "progress_percent", "tace", "milestone_count", "overdue_milestone_count", "deliverable_count", "late_deliverables", "otd", "dod", "oqd", "satisfaction_score", "critical_risks", "nonconformities", "action_count", "overdue_action_count", "planned_hours", "actual_hours", "reporting_reliability_percent", "last_reporting_at"],
+  };
+  const group = context.performanceColumns;
+  const selectedColumns = group === "all" ? columns : columns.filter(({key}) =>
+    (group === "financial" ? columnGroups.financial : group === "delivery" ? columnGroups.delivery : columnGroups.summary).includes(key));
+  const sorted = [...projects].sort((first, second) =>
+    String(first.code ?? "").localeCompare(String(second.code ?? ""), locale, { numeric: true }),
+  );
+
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <P6ViewSwitcher value={view} onChange={setView} items={[{key:"table",label:"Tableau"},{key:"cards",label:"Cartes"}]} />
-      </div>
-      {view === "cards" ? (
-        <div className="grid gap-4 xl:grid-cols-2">
-          {sorted.map((project) => {
-            const health = calculateProjectHealth(project);
-            const tone = healthTone(health.score, health.critical);
-            const archived =
-              Boolean(project.archived_at) || project.status === "archived";
-            return (
-              <GoldenPanel as="article"
-                key={project.id}
-                onClick={() => onOpen(project)}
-                className="cursor-pointer p-4 text-left transition hover:border-indigo-200 hover:bg-indigo-50/25 dark:hover:bg-indigo-900/20"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className={goldenSectionTitleClassName + " "}>
-                      {project.code} · {project.name}
-                    </h3>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">
-                      {project.client_name} · {project.manager_name}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <HrStatusBadge
-                      status={tone.status}
-                      label={health.score===null?'Non évaluée':`${tone.label} · ${health.score}/100`}
-                    />
-                    <span onClick={(event) => event.stopPropagation()}>
-                      <ActionMenu
-                        label={String(
-                          project.name || project.code || "la performance",
-                        )}
-                        archived={archived}
-                        onView={() => onOpen(project)}
-                        onEdit={onEdit ? () => onEdit(project) : undefined}
-                        onArchive={
-                          onArchive ? () => onArchive(project) : undefined
-                        }
-                        onReactivate={
-                          onRestore ? () => onRestore(project) : undefined
-                        }
-                      />
-                    </span>
-                  </div>
-                </div>
-                <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <HrInfo
-                    label="TACE"
-                    value={percent(project.tace)}
-                    accent="indigo"
-                  />
-                  <HrInfo
-                    label="Satisfaction"
-                    value={p6MeasuredNumber(project.satisfaction_score)===null?'Non évaluée':`${Math.round(Number(project.satisfaction_score)*20)}/100`}
-                    accent={p6MeasuredNumber(project.satisfaction_score)===null?'slate':'emerald'}
-                  />
-                  <HrInfo
-                    label="CPI / SPI"
-                    value={`${measuredIndex(project.cpi,project.ac??project.actual_cost)===null?'Non calculable':formatP6Number(Number(project.cpi), {precision:2})} / ${measuredIndex(project.spi,project.pv??project.planned_value)===null?'Non calculable':formatP6Number(Number(project.spi), {precision:2})}`}
-                    accent="amber"
-                  />
-                  <HrInfo
-                    label="Marge"
-                    value={percent(
-                      p6MeasuredNumber(project.margin_rate)===null?null:number(project.margin_rate) *
-                        (Math.abs(number(project.margin_rate)) <= 1 ? 100 : 1),
-                    )}
-                    accent="rose"
-                  />
-                </div>
-              </GoldenPanel>
-            );
-          })}
-        </div>
-      ) : (
-        <GoldenSpecializedGrid
-          label="Matrice de performance portefeuille"
-          resultCount={projects.length}
-          minWidthClassName="min-w-[2600px]"
-        >
-          <thead className="sticky top-0 z-20 bg-sky-50 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-600 dark:text-slate-200">
-            <tr>
-              {[
-                "Projet",
-                "Client",
-                "Responsable",
-                "Période",
-                "Santé",
-                "Avancement physique",
-                "VP",
-                "VA",
-                "CR",
-                "BAC",
-                "EAC",
-                "ETC",
-                "VAC",
-                "CPI",
-                "SPI",
-                "TACE",
-                "Livrables",
-                "Livrables en retard",
-                "OTD",
-                "DoD",
-                "OQD",
-                "Satisfaction",
-                "Risques critiques",
-                "Charge prévue",
-                "Charge réelle",
-                "Production",
-                "Coûts",
-                "Marge",
-                "Fiabilité",
-                "Dernière mise à jour",
-                "Actions",
-              ].map((label, index) => (
-                <th
-                  key={label}
-                  className={`whitespace-nowrap border-b border-slate-200 px-4 py-3 text-left ${index === 0 ? "sticky left-0 z-30 bg-sky-50 dark:bg-slate-600" : ""}`}
-                >
-                  {label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {sorted.map((project) => {
-              const health = calculateProjectHealth(project);
-              const tone = healthTone(health.score, health.critical);
-              const {bac,eac,ac,etc,vac} = forecastCostProjection(project);
-              const archived =
-                Boolean(project.archived_at) || project.status === "archived";
-              return (
-                <tr
-                  key={project.id}
-                  onClick={() => onOpen(project)}
-                  className="cursor-pointer hover:bg-indigo-50/30 dark:hover:bg-indigo-900/20"
-                >
-                  <td className="sticky left-0 z-10 border-b border-slate-100 bg-white px-4 py-3 font-semibold text-indigo-700 dark:border-slate-600 dark:bg-slate-700 dark:text-indigo-200">
-                    {project.code} · {project.name}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {project.client_name}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {project.manager_name}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {project.reporting_period || "Dernière période"}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    <HrStatusBadge
-                      status={tone.status}
-                      label={health.score===null?'Non évaluée':`${health.score}/100`}
-                    />
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {percent(project.progress_percent)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {money(project.planned_value)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {money(project.earned_value)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {money(ac)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {money(bac)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {money(eac)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {etc===null?'Non calculable':money(etc)}
-                  </td>
-                  <td
-                    className={`border-b border-slate-100 px-4 py-3 font-semibold dark:border-slate-600 ${vac===null ? "text-slate-500" : vac < 0 ? "text-rose-700 dark:text-rose-400" : "text-emerald-700 dark:text-emerald-400"}`}
-                  >
-                    {vac===null?'Non calculable':money(vac)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {measuredIndex(project.cpi,project.ac??project.actual_cost)===null?'Non calculable':formatP6Number(Number(project.cpi), {precision:2})}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {measuredIndex(project.spi,project.pv??project.planned_value)===null?'Non calculable':formatP6Number(Number(project.spi), {precision:2})}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {percent(project.tace)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {formatP6Number(p6MeasuredNumber(project.deliverable_count))}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {formatP6Number(p6MeasuredNumber(project.late_deliverables))}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {percent(project.otd)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {p6MeasuredNumber(project.dod)===null?'Mesure non disponible':`${formatP6Number(Number(project.dod))} j`}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {percent(project.oqd)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {p6MeasuredNumber(project.satisfaction_score)===null?'Non évaluée':`${Math.round(Number(project.satisfaction_score)*20)}/100`}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {number(project.critical_risks)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {number(project.planned_hours)} h
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {p6MeasuredNumber(project.actual_hours)===null?'Non renseignés':`${Number(project.actual_hours)} h`}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {money(project.production_amount)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {money(ac)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {percent(
-                      p6MeasuredNumber(project.margin_rate)===null?null:number(project.margin_rate) *
-                        (Math.abs(number(project.margin_rate)) <= 1 ? 100 : 1),
-                    )}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {percent(project.reporting_reliability_percent)}
-                  </td>
-                  <td className="border-b border-slate-100 px-4 py-3 dark:border-slate-600">
-                    {formatDate(
-                      project.last_reporting_at || project.updated_at,
-                    )}
-                  </td>
-                  <td
-                    onClick={(event) => event.stopPropagation()}
-                    className="sticky right-0 border-b border-slate-100 bg-white px-4 py-3 text-right dark:border-slate-600 dark:bg-slate-700"
-                  >
-                    <ActionMenu
-                      label={String(
-                        project.name || project.code || "la performance",
-                      )}
-                      archived={archived}
-                      onView={() => onOpen(project)}
-                      onEdit={onEdit ? () => onEdit(project) : undefined}
-                      onArchive={
-                        onArchive ? () => onArchive(project) : undefined
-                      }
-                      onReactivate={
-                        onRestore ? () => onRestore(project) : undefined
-                      }
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </GoldenSpecializedGrid>
+    <P6DataTable
+      label={title}
+      rows={sorted}
+      columns={selectedColumns}
+      actions={actions}
+      canExport={canExport}
+      toolbarActions={view === "table" ? <select className={goldenDatasetSelectClassName}
+        aria-label={t("Colonnes Performance", "Performance columns")} value={["financial","delivery","all"].includes(group)?group:"summary"}
+        onChange={event=>updateContext({performanceColumns:event.target.value})}>
+        <option value="summary">{t("Synthèse", "Summary")}</option>
+        <option value="financial">{t("Finance et valeur acquise", "Finance and earned value")}</option>
+        <option value="delivery">{t("Exécution et qualité", "Delivery and quality")}</option>
+        <option value="all">{t("Toutes les colonnes", "All columns")}</option>
+      </select> : undefined}
+      exportConfig={{ fileName: "p6one-project-performance", sheetName: t("Performance projets", "Project performance") }}
+      copyMode="data"
+      contextKey={group === "all" || group === "financial" || group === "delivery" ? `performance-${group}` : "performance"}
+      selectablePageSize
+      stickyActions
+      cardGridClassName="grid min-w-0 gap-4 xl:grid-cols-2"
+      minWidthClassName={group === "all" ? "min-w-[2400px]" : "min-w-[1280px]"}
+      emptyTitle={t("Aucun projet dans ce périmètre", "No projects in this scope")}
+      viewControl={{
+        value: view,
+        onChange: next => updateContext({ performanceView: next === "table" ? "table" : "cards" }),
+      }}
+      renderCard={project => (
+        <GoldenPanel as="article" className="min-w-0 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 basis-48">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{project.code || missing}</p>
+              <h3 className={goldenSectionTitleClassName}>
+                <button type="button" onClick={() => onOpen(project)} title={project.name} className="block w-full whitespace-normal break-words rounded text-left hover:underline focus-visible:outline-2">{project.name || missing}</button>
+              </h3>
+              <p className="mt-1 whitespace-normal break-words text-sm text-slate-600 dark:text-slate-300" title={[project.client_name, project.manager_name].filter(Boolean).join(" · ")}>
+                {[project.client_name, project.manager_name].filter(Boolean).join(" · ") || missing}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <HrStatusBadge status={project.status} label={statusLabel(statusCode(project))} />
+              {healthBadge(project)}
+              {actions(project)}
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <HrInfo label={t("Avancement", "Progress")} value={formatPercent(p6MeasuredNumber(project.progress_percent))} accent="indigo" />
+            <HrInfo label="TACE" value={performanceTaceLabel(project.tace, locale)} accent="indigo" />
+            <HrInfo label={t("Satisfaction client", "Customer satisfaction")} value={satisfactionLabel(satisfaction(project), project)} accent={satisfaction(project) === null ? "slate" : "emerald"} />
+            <HrInfo label="CPI / SPI" value={`${formatNumber(cpi(project), 2)} / ${formatNumber(spi(project), 2)}`} accent="amber" />
+            <HrInfo label="EAC" value={formatAmount(summary(project).eac, project)} accent="slate" />
+            <HrInfo label={t("Marge", "Margin")} value={formatPercent(margin(project))} accent="slate" />
+          </div>
+          <section className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-700">
+            <h4 className="mb-3 text-sm font-semibold">{t("Suivi opérationnel", "Operational follow-up")}</h4>
+            <P6PropertyGrid items={[
+              { label: t("Jalons en retard", "Overdue milestones"), value: countLabel(project, "overdue_milestone_count", "milestones") },
+              { label: t("Livrables en retard", "Overdue deliverables"), value: countLabel(project, "late_deliverables", "deliverables") },
+              { label: t("Risques critiques", "Critical risks"), value: countLabel(project, "critical_risks", "risks") },
+              { label: t("Actions en retard", "Overdue actions"), value: countLabel(project, "overdue_action_count", "actions") },
+            ]} />
+          </section>
+        </GoldenPanel>
       )}
-    </div>
+    />
   );
 }
 
 export function PerformanceDetailsDrawer({
-  project,
-  surveys,
-  onClose,
+  project, surveys, onClose,
 }: {
   project: AnyRow;
   surveys: AnyRow[];
   onClose: () => void;
 }) {
+  const locale = useP6SelectorLanguage() === "EN" ? "en" : "fr";
+  const t = (fr: string, en: string) => locale === "en" ? en : fr;
   const health = calculateProjectHealth(project);
+  const history = projectPerformanceSurveyHistory(surveys, project.id);
+  const monthlyDate = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" });
+  const indexes = [
+    { label: t("CPI — efficacité coûts", "CPI — cost efficiency"), value: measuredIndex(project.cpi, project.actual_cost_total ?? project.ac ?? project.actual_cost) },
+    { label: t("SPI — efficacité délais", "SPI — schedule efficiency"), value: measuredIndex(project.spi, project.pv ?? project.planned_value) },
+  ];
+  const definitions = [
+    [t("VP — valeur planifiée", "PV — planned value"), t("Budget du travail prévu à date", "Budget for work scheduled to date")],
+    [t("VA — valeur acquise", "EV — earned value"), t("Budget du travail réellement achevé", "Budget for work completed to date")],
+    [t("CR — coût réel", "AC — actual cost"), t("Coût engagé pour le travail réalisé", "Cost incurred for work performed")],
+    [t("EAC — coût à terminaison", "EAC — estimate at completion"), t("Prévision du coût final du projet", "Forecast final cost of the project")],
+    [t("CPI = VA ÷ CR", "CPI = EV ÷ AC"), t("Sous 1 : dérive des coûts", "Below 1: cost overrun")],
+    [t("SPI = VA ÷ VP", "SPI = EV ÷ PV"), t("Sous 1 : retard", "Below 1: behind schedule")],
+    ["TACE", t("Heures productives approuvées ÷ capacité nette attribuée au projet sur la même période", "Approved productive hours ÷ net capacity assigned to the project for the same period")],
+    [t("Couverture du TACE", "TACE coverage"), t("Le calcul exige les temps de production approuvés, les affectations datées et la capacité contractuelle nette des absences sur la même période.", "Calculation requires approved productive time, dated assignments and contracted capacity net of absences for the same period.")],
+    ["VAC = BAC − EAC", t("Sous 0 : dépassement prévisionnel", "Below 0: forecast overrun")],
+  ];
+  const scoreLabel = (value: unknown, overall = false) => {
+    const score = p6MeasuredNumber(value);
+    if (score === null || score < 0 || score > 5) return t("Non évalué", "Not assessed");
+    return overall ? `${Math.round(score * 20)}/100` : `${formatP6Number(score, { locale, precision: 1 })}/5`;
+  };
   return (
     <GoldenDrawer
-      title={`${project.code} · Performance détaillée`}
-      subtitle="Santé, valeur acquise, satisfaction, qualité, risques, charge et rentabilité."
+      title={`${project.code} · ${t("Performance détaillée", "Performance details")}`}
+      subtitle={project.name || undefined}
       onClose={onClose}
       maxWidthClassName="max-w-5xl"
     >
       <div className="space-y-5 p-5">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <HrInfo
-            label="Score santé"
-            value={health.score===null?'Non évaluée':`${health.score}/100`}
-            accent={
-              health.score===null?'slate':health.critical ? "rose" : health.score < 75 ? "amber" : "emerald"
-            }
+            label={t("Score santé", "Health score")}
+            value={health.score === null ? t("Non évalué", "Not assessed") : `${health.score}/100`}
+            accent={health.score === null ? "slate" : health.critical ? "rose" : health.score < 75 ? "amber" : "emerald"}
           />
-          <HrInfo
-            label="CPI — efficacité coûts"
-            value={measuredIndex(project.cpi,project.ac??project.actual_cost)===null?'Non calculable':formatP6Number(Number(project.cpi), {precision:2})}
-            accent={measuredIndex(project.cpi,project.ac??project.actual_cost)===null?'slate':Number(project.cpi)<1?'rose':'emerald'}
-          />
-          <HrInfo
-            label="SPI — efficacité délais"
-            value={measuredIndex(project.spi,project.pv??project.planned_value)===null?'Non calculable':formatP6Number(Number(project.spi), {precision:2})}
-            accent={measuredIndex(project.spi,project.pv??project.planned_value)===null?'slate':Number(project.spi)<1?'rose':'emerald'}
-          />
-          <HrInfo label="TACE" value={percent(project.tace)} accent="indigo" />
+          {indexes.map(({ label, value }) => <HrInfo key={label} label={label}
+            value={value === null ? t("Non calculable", "Not calculable") : formatP6Number(value, { locale, precision: 2 })}
+            accent={value === null ? "slate" : value < 1 ? "rose" : "emerald"} />)}
+          <HrInfo label="TACE" value={performanceTaceLabel(project.tace, locale)} accent="indigo" />
         </div>
-        <div className="rounded-2xl border border-slate-200 p-4 dark:border-slate-600">
-          <h3 className={goldenSectionTitleClassName + " "}>
-            Définition des indicateurs
-          </h3>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            <HrInfo
-              label="VP — valeur planifiée"
-              value="Budget du travail prévu à date"
-            />
-            <HrInfo
-              label="VA — valeur acquise"
-              value="Budget du travail réellement achevé"
-            />
-            <HrInfo
-              label="CR — coût réel"
-              value="Coût engagé pour le travail réalisé"
-            />
-            <HrInfo
-              label="EAC — coût à terminaison"
-              value="Prévision du coût final du projet"
-            />
-            <HrInfo label="CPI = VA / CR" value="< 1 : dérive coût" />
-            <HrInfo label="SPI = VA / VP" value="< 1 : retard planning" />
-            <HrInfo
-              label="TACE"
-              value="Activité productive / capacité hors congés"
-            />
-            <HrInfo
-              label="VAC = BAC − EAC"
-              value="< 0 : dépassement prévisionnel"
-            />
-          </div>
-        </div>
-        <GoldenSpecializedGrid
-          label="Historique mensuel de performance"
-          resultCount={surveys.length}
-          minWidthClassName="min-w-[1400px]"
+        <section className="rounded-2xl border border-slate-200 p-4 dark:border-slate-600">
+          <h3 className={goldenSectionTitleClassName}>{t("Définition des indicateurs", "Metric definitions")}</h3>
+          <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+            {definitions.map(([label, description]) => <div key={label} className="min-w-0 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
+              <dt className="text-xs font-semibold text-slate-500 dark:text-slate-300">{label}</dt>
+              <dd className="mt-1 break-words text-sm">{description}</dd>
+            </div>)}
+          </dl>
+        </section>
+        {history.length ? <GoldenSpecializedGrid
+          label={t("Historique mensuel de satisfaction", "Monthly satisfaction history")}
+          resultCount={history.length}
+          minWidthClassName="min-w-[960px]"
         >
-          <thead className="sticky top-0 z-20 bg-slate-50 text-[10px] font-semibold uppercase text-slate-500">
+          <thead className="sticky top-0 z-20 bg-slate-50 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-200">
             <tr>
-              {[
-                "Mois",
-                "Écoute client",
-                "Planification",
-                "Compétences",
-                "Indicateurs",
-                "Risques",
-                "Note globale",
-                "Commentaire",
-              ].map((label, index) => (
-                <th
-                  key={label}
-                  className={`px-3 py-3 text-left ${index === 0 ? "sticky left-0 z-30 bg-slate-50" : ""}`}
-                >
-                  {label}
-                </th>
-              ))}
+              {[t("Mois", "Month"), t("Écoute client", "Customer listening"), t("Planification", "Planning"),
+                t("Compétences", "Skills"), t("Indicateurs", "Monitoring"), t("Risques", "Risks"),
+                t("Note globale", "Overall score"), t("Commentaire", "Comment")].map(label =>
+                <th key={label} scope="col" className="px-3 py-3 text-left">{label}</th>
+              )}
             </tr>
           </thead>
           <tbody>
-            {surveys
-              .filter((row) => row.project_id === project.id)
-              .map((row) => (
-                <tr key={row.id}>
-                  <td className="sticky left-0 bg-white px-3 py-3 font-semibold text-indigo-700">
-                    {new Intl.DateTimeFormat("fr-FR", {
-                      month: "long",
-                      year: "numeric",
-                    }).format(new Date(`${row.survey_month}T12:00:00`))}
-                  </td>
-                  <td className="px-3 py-3">
-                    {row.customer_listening_score}/5
-                  </td>
-                  <td className="px-3 py-3">{row.planning_score}/5</td>
-                  <td className="px-3 py-3">{row.technical_skills_score}/5</td>
-                  <td className="px-3 py-3">{row.monitoring_score}/5</td>
-                  <td className="px-3 py-3">{row.risk_management_score}/5</td>
-                  <td className="px-3 py-3 font-semibold">
-                    {Math.round(number(row.overall_score) * 20)}/100
-                  </td>
-                  <td className="px-3 py-3">{row.verbatim || "—"}</td>
-                </tr>
-              ))}
+            {history.map(({ survey, month }) => (
+              <tr key={String(survey.id)}>
+                <td className="whitespace-nowrap px-3 py-3 font-semibold">{monthlyDate.format(new Date(`${month}T00:00:00Z`))}</td>
+                <td className="px-3 py-3">{scoreLabel(survey.customer_listening_score)}</td>
+                <td className="px-3 py-3">{scoreLabel(survey.planning_score)}</td>
+                <td className="px-3 py-3">{scoreLabel(survey.technical_skills_score)}</td>
+                <td className="px-3 py-3">{scoreLabel(survey.monitoring_score)}</td>
+                <td className="px-3 py-3">{scoreLabel(survey.risk_management_score)}</td>
+                <td className="px-3 py-3 font-semibold">{scoreLabel(survey.overall_score, true)}</td>
+                <td className="max-w-72 whitespace-normal break-words px-3 py-3">{typeof survey.verbatim === "string" && survey.verbatim ? survey.verbatim : "—"}</td>
+              </tr>
+            ))}
           </tbody>
-        </GoldenSpecializedGrid>
+        </GoldenSpecializedGrid> : <p className="text-sm text-slate-600 dark:text-slate-300">{
+          project.satisfaction_measure_state === "denied" ? t("Accès aux enquêtes refusé.", "Access to surveys denied.")
+            : project.satisfaction_measure_state === "unavailable" ? t("Source des enquêtes indisponible.", "Survey source unavailable.")
+              : t("Aucune enquête pour ce projet.", "No surveys for this project.")
+        }</p>}
       </div>
     </GoldenDrawer>
   );
@@ -711,6 +613,15 @@ export function SatisfactionForm({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const english = useP6SelectorLanguage() === "EN";
+  const t = (fr: string, en: string) => english ? en : fr;
+  const scoreLabels: Record<string, string> = {
+    écoute: t("Écoute client", "Customer listening"),
+    planification: t("Planification", "Planning"),
+    compétences: t("Compétences techniques", "Technical skills"),
+    indicateurs: t("Qualité des indicateurs de suivi", "Monitoring quality"),
+    risques: t("Gestion des risques", "Risk management"),
+  };
   const [projectId, setProjectId] = useState(
     row?.project_id || projects[0]?.id || "",
   );
@@ -729,10 +640,11 @@ export function SatisfactionForm({
   });
   const [comment, setComment] = useState(row?.verbatim || "");
   const [saving, setSaving] = useState(false);
-  const assessed=Object.values(scores).every((value):value is number=>value!==null&&value>=0&&value<=5);
+  const assessed = Object.values(scores).every(value => value !== null && Number.isInteger(value) && value >= 0 && value <= 5);
+  const canSave = Boolean(projectId) && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && assessed;
   const global=assessed?Math.round(Object.values(scores).reduce<number>((sum,value)=>sum+Number(value),0)/25*100):null;
   async function save() {
-    if(!assessed)return;
+    if (!canSave || saving) return;
     setSaving(true);
     try {
       const payload = {
@@ -767,27 +679,25 @@ export function SatisfactionForm({
       } else {
         const result = await (
           supabase.from("project_satisfaction_surveys" as never) as DynamicValue
-        ).upsert(payload, {
-          onConflict: "organization_id,project_id,survey_month",
-        });
+        ).insert(payload);
         if (result.error) throw result.error;
       }
       onSaved();
       onClose();
     } catch (error) {
-      window.alert(
-        error instanceof Error
-          ? error.message
-          : "Impossible d’enregistrer la satisfaction client.",
-      );
+      const code = error && typeof error === "object" && "code" in error ? error.code : null;
+      window.alert(code === "23505"
+        ? t("Une enquête existe déjà pour ce projet et ce mois.", "A survey already exists for this project and month.")
+        : code === "42501" ? t("Accès refusé pour cette enquête.", "Access denied for this survey.")
+        : t("Impossible d’enregistrer l’enquête.", "Unable to save the survey."));
     } finally {
       setSaving(false);
     }
   }
   return (
     <GoldenDrawer
-      title="Satisfaction client mensuelle"
-      subtitle="Évaluer cinq dimensions projet et historiser la note globale sur 100."
+      title={t("Satisfaction client mensuelle", "Monthly customer satisfaction")}
+      subtitle={t("Évaluer cinq dimensions et historiser la note sur 100.", "Assess five dimensions and record the score out of 100.")}
       onClose={onClose}
       maxWidthClassName="max-w-5xl"
       footer={
@@ -795,7 +705,7 @@ export function SatisfactionForm({
           onCancel={onClose}
           onSave={() => void save()}
           saving={saving}
-          disabled={!projectId || !month || !assessed}
+          disabled={!canSave}
         />
       }
     >
@@ -803,7 +713,7 @@ export function SatisfactionForm({
         <div className="grid gap-4 sm:grid-cols-2">
           <label>
             <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Projet
+              {t("Projet", "Project")}
             </span>
             <select
               value={projectId}
@@ -819,7 +729,7 @@ export function SatisfactionForm({
           </label>
           <label>
             <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Mois et année
+              {t("Mois et année", "Month and year")}
             </span>
             <input
               type="month"
@@ -836,15 +746,11 @@ export function SatisfactionForm({
               className="grid items-center gap-3 rounded-xl border border-slate-200 p-3 sm:grid-cols-[220px_1fr_72px] dark:border-slate-600"
             >
               <span className="text-xs font-semibold capitalize text-slate-700 dark:text-slate-200">
-                {key === "indicateurs"
-                  ? "Qualité des indicateurs de suivi"
-                  : key === "risques"
-                    ? "Gestion des risques"
-                    : key}
+                {scoreLabels[key]}
               </span>
               <select
                 value={value===null?'':String(value)}
-                aria-label={`Évaluation ${key} sur 5`}
+                aria-label={`${scoreLabels[key]} · ${t("note sur 5", "score out of 5")}`}
                 onChange={(event) =>
                   setScores((current) => ({
                     ...current,
@@ -852,22 +758,22 @@ export function SatisfactionForm({
                   }))
                 }
                 className={hrSelectClassName}
-              ><option value="">Non évalué — sélectionner une note</option>{[0,1,2,3,4,5].map(note=><option key={note} value={note}>{note}/5</option>)}</select>
+              ><option value="">{t("Sélectionner une note", "Select a score")}</option>{[0,1,2,3,4,5].map(note=><option key={note} value={note}>{note}/5</option>)}</select>
               <span className="rounded-xl bg-indigo-50 px-3 py-2 text-center text-sm font-semibold text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-200">
-                {value===null?'Non évalué':`${value}/5`}
+                {value===null ? t("Non évalué", "Not assessed") : `${value}/5`}
               </span>
             </label>
           ))}
         </div>
         <div className="grid gap-4 sm:grid-cols-[180px_1fr]">
           <HrInfo
-            label="Note globale"
-            value={global===null?'Non évaluée':`${global}/100`}
+            label={t("Note globale", "Overall score")}
+            value={global===null ? t("Non évaluée", "Not assessed") : `${global}/100`}
             accent={global===null?'slate':global < 60 ? "rose" : global < 75 ? "amber" : "emerald"}
           />
           <label>
             <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Commentaire client / management
+              {t("Commentaire client ou management", "Customer or management comment")}
             </span>
             <textarea
               value={comment}
@@ -876,14 +782,14 @@ export function SatisfactionForm({
             />
           </label>
         </div>
-        {!assessed&&<p className="text-xs">Renseignez explicitement les cinq notes avant d’enregistrer. Aucun score client n’est présumé.</p>}
+        {!assessed&&<p className="text-xs">{t("Renseignez les cinq notes avant d’enregistrer.", "Enter all five scores before saving.")}</p>}
       </div>
     </GoldenDrawer>
   );
 }
 
 type TaskDraft = {
-  code: string;
+  id: string;
   name: string;
   description: string;
   wbs: string;
@@ -902,8 +808,8 @@ type TaskDraft = {
   critical: boolean;
   comments: string;
 };
-const emptyTask = (): TaskDraft => ({
-  code: "",
+const emptyTask = (id: string = crypto.randomUUID()): TaskDraft => ({
+  id,
   name: "",
   description: "",
   wbs: "",
@@ -939,14 +845,10 @@ export function BulkTaskForm({
   onSaved: () => void;
 }) {
   const [projectId, setProjectId] = useState(projects[0]?.id || "");
-  const [rows, setRows] = useState<TaskDraft[]>([
-    emptyTask(),
-    emptyTask(),
-    emptyTask(),
-  ]);
+  const [rows, setRows] = useState<TaskDraft[]>(()=>[emptyTask(),emptyTask(),emptyTask()]);
   const [saving, setSaving] = useState(false);
   const project = projects.find((item) => item.id === projectId);
-  const dirty=projectId!==(projects[0]?.id||'')||JSON.stringify(rows.map(row=>({...row,code:''})))!==JSON.stringify([emptyTask(),emptyTask(),emptyTask()]);
+  const dirty=projectId!==(projects[0]?.id||'')||JSON.stringify(rows.map(row=>({...row,id:''})))!==JSON.stringify([emptyTask(''),emptyTask(''),emptyTask('')]);
   const {canDiscard,confirmation}=useP6CanonicalDirtyGuard(dirty,saving);
   const cancel=()=>{void canDiscard().then(allowed=>{if(allowed)onClose();});};
   const update = (
@@ -959,142 +861,44 @@ export function BulkTaskForm({
         rowIndex === index ? { ...row, [key]: value } : row,
       ),
     );
-  async function nextCode() {
-    const result = await (supabase.rpc as DynamicValue)("next_project_code", {
-      target_organization_id: organizationId,
-      target_year: new Date().getFullYear(),
-      code_prefix: "T",
-    });
-    if (result.error) throw result.error;
-    return String(result.data);
-  }
-  async function allocateCodes() {
-    const missing = rows
-      .map((row, index) => ({ row, index }))
-      .filter(({ row }) => !row.code);
-    if (!missing.length) return;
-    const allocated = await Promise.all(missing.map(() => nextCode()));
-    setRows((current) =>
-      current.map((row, index) => {
-        const position = missing.findIndex((item) => item.index === index);
-        return position >= 0 && !row.code
-          ? { ...row, code: allocated[position] }
-          : row;
-      }),
-    );
-  }
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Codes refresh when the selected project changes.
-    void allocateCodes();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- allocateCodes is intentionally scoped to projectId.
-  }, [projectId]);
   async function save() {
-    const valid = rows.filter((row) => row.name.trim());
-    if (!projectId || !valid.length) return;
+    const valid = rows.filter(row => row.name.trim());
+    if (!projectId || !valid.length || saving) return;
     setSaving(true);
     try {
-      const payloads: AnyRow[] = [];
-      for (const row of valid) {
-        if(!Number.isFinite(Number(row.hours))||Number(row.hours)<0||!Number.isFinite(Number(row.progress))||Number(row.progress)<0||Number(row.progress)>100)throw Error('La charge doit être positive ou nulle et l’avancement compris entre 0 et 100 %.');
-        const code = row.code.trim() || (await nextCode());
-        payloads.push({
-          organization_id: organizationId,
-          project_id: projectId,
-          code,
-          name: row.name.trim(),
-          description: row.description || row.comments || null,
-          wbs_code: row.wbs || null,
-          work_package_id: null,
-          deliverable_reference: row.lot || null,
-          assignee_employee_id: row.owner || null,
-          start_date: row.start || null,
-          due_date: row.end || null,
-          planned_hours: number(row.hours),
-          remaining_hours: number(row.hours) * (1 - number(row.progress) / 100),
-          progress_percent: number(row.progress),
-          task_kind: row.milestone ? "milestone" : "task",
-          task_type: row.task_type,
-          status: row.status,
-          is_critical: row.critical,
-          priority: row.priority,
-          acceptance_criteria: row.comments || null,
-          updated_at: new Date().toISOString(),
-          predecessor_code: row.predecessor,
-          successor_code: row.successor,
-        });
-      }
-      const clean = payloads.map((row) => {
-        const cleanRow = { ...row };
-        delete cleanRow.predecessor_code;
-        delete cleanRow.successor_code;
-        return cleanRow;
+      const payload = valid.map(row => {
+        const hours = Number(row.hours);
+        const progress = Number(row.progress);
+        if (!Number.isFinite(hours) || hours < 0 || !Number.isFinite(progress) || progress < 0 || progress > 100)
+          throw Error('La charge doit être positive ou nulle et l’avancement compris entre 0 et 100 %.');
+        return {id:row.id,name:row.name.trim(),description:row.description||row.comments||null,wbs_code:row.wbs||null,
+          deliverable_reference:row.lot||null,assignee_employee_id:row.owner||null,start_date:row.start||null,due_date:row.end||null,
+          planned_hours:hours,remaining_hours:Math.round(hours*(1-progress/100)*100)/100,progress_percent:progress,
+          task_kind:row.milestone?'milestone':'task',task_type:row.task_type,status:row.status,is_critical:row.critical,
+          priority:row.priority,acceptance_criteria:row.comments||null};
       });
-      const inserted = await (
-        supabase.from("project_tasks" as never) as DynamicValue
-      )
-        .insert(clean)
-        .select("id,code");
-      if (inserted.error) throw inserted.error;
-      const idMap = new Map(
-        (inserted.data || []).map((row: AnyRow) => [row.code, row.id]),
-      );
-      const existing = await (
-        supabase.from("project_tasks" as never) as DynamicValue
-      )
-        .select("id,code")
-        .eq("organization_id", organizationId)
-        .eq("project_id", projectId);
-      if (existing.error) throw existing.error;
-      (existing.data || []).forEach((row: AnyRow) =>
-        idMap.set(row.code, row.id),
-      );
-      const links: AnyRow[] = [];
-      payloads.forEach((row) => {
-        const successorId = idMap.get(row.code);
-        String(row.predecessor_code || "")
-          .split(",")
-          .map((value) => value.trim())
-          .filter(Boolean)
-          .forEach((code) => {
-            const predecessorId = idMap.get(code);
-            if (predecessorId && successorId)
-              links.push({
-                organization_id: organizationId,
-                project_id: projectId,
-                predecessor_task_id: predecessorId,
-                successor_task_id: successorId,
-                dependency_type: "FS",
-                lag_days: 0,
-                is_critical: row.is_critical,
-              });
-          });
+      const links = valid.flatMap(row=>[
+        ...(row.predecessor?[{predecessor_task_id:row.predecessor,successor_task_id:row.id,is_critical:row.critical}]:[]),
+        ...(row.successor?[{predecessor_task_id:row.id,successor_task_id:row.successor,is_critical:row.critical}]:[]),
+      ]);
+      const result = await (supabase.rpc as DynamicValue)('p6_planning_create_tasks', {
+        p_tenant:organizationId,p_project:projectId,p_tasks:payload,p_links:links,
       });
-      if (links.length) {
-        const dependency = await (
-          supabase.from("project_dependencies" as never) as DynamicValue
-        ).upsert(links, {
-          onConflict: "organization_id,predecessor_task_id,successor_task_id",
-        });
-        if (dependency.error) throw dependency.error;
-      }
+      if (result.error) throw Error(result.error.message);
+      if (!Array.isArray(result.data)||result.data.length!==payload.length||payload.some(row=>!result.data.some(
+        (item: {id:string;code:string})=>item.id===row.id&&/^T-\d{4}-\d{3}$/.test(item.code)))) throw Error('Enregistrement des tâches non confirmé.');
       onSaved();
       onClose();
     } catch (error) {
-      window.alert(
-        error instanceof Error
-          ? error.message
-          : "Impossible d’enregistrer les tâches.",
-      );
+      window.alert(error instanceof Error?error.message:'Impossible d’enregistrer les tâches.');
     } finally {
       setSaving(false);
     }
   }
-  const availableCodes = [
-    ...tasks
-      .filter((task) => task.project_id === projectId)
-      .map((task) => task.code),
-    ...rows.map((row) => row.code),
-  ].filter(Boolean);
+  const availableTasks = [
+    ...tasks.filter(task=>task.project_id===projectId&&!task.archived_at).map(task=>({id:task.id,label:`${task.code} · ${task.name}`})),
+    ...rows.filter(row=>row.name.trim()).map(row=>({id:row.id,label:row.name.trim()})),
+  ];
   return (
     <><GoldenDrawer
       title="Nouvelles tâches"
@@ -1178,10 +982,10 @@ export function BulkTaskForm({
           </thead>
           <tbody>
             {rows.map((row, index) => (
-              <tr key={index}>
+              <tr key={row.id}>
                 <td className="sticky left-0 z-10 bg-white p-1.5 dark:bg-slate-700">
                   <span className="inline-flex h-10 min-w-36 items-center rounded-xl border border-indigo-100 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-900/25 dark:text-indigo-200">
-                    {row.code || "Attribution…"}
+                    Attribuée à l’enregistrement
                   </span>
                 </td>
                 {(["name", "description", "wbs", "lot"] as const).map((key) => (
@@ -1249,13 +1053,9 @@ export function BulkTaskForm({
                       className={`${hrSelectClassName} min-w-[160px]`}
                     >
                       <option value="">Aucun</option>
-                      {availableCodes
-                        .filter((code) => code !== row.code)
-                        .map((code) => (
-                          <option key={code} value={code}>
-                            {code}
-                          </option>
-                        ))}
+                      {availableTasks.filter(task=>task.id!==row.id).map(task=>(
+                        <option key={task.id} value={task.id}>{task.label}</option>
+                      ))}
                     </select>
                   </td>
                 ))}
@@ -1325,10 +1125,8 @@ export function BulkTaskForm({
         </GoldenSpecializedGrid>
         <P6Button
           type="button"
-          onClick={async () => {
-            const code = await nextCode();
-            setRows((current) => [...current, { ...emptyTask(), code }]);
-          }}
+          disabled={rows.length>=50}
+          onClick={()=>setRows(current=>[...current,emptyTask()])}
           variant="secondary"
         >
           <Plus className="h-4 w-4" />

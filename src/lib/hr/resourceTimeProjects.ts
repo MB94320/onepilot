@@ -1,5 +1,13 @@
+import {dateDay} from '../business/calendar.ts';
+
 export type ResourceTimeProject = Readonly<{id?:string|null;code:string;name:string;status?:string|null}>;
 export type ResourceTimeAssignment = Readonly<{employee_id:string;project_id:string;assignment_status?:string|null;start_date?:string|null;end_date?:string|null}>;
+
+const exactPeriodPattern=/^month:((?:19\d\d|[2-9]\d{3})-(?:0[1-9]|1[0-2]))$/;
+
+export function resourceTimeExactMonth(period:string){
+ return exactPeriodPattern.exec(period)?.[1]??null;
+}
 
 const projectIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -17,7 +25,12 @@ export type ResourceTimeAvailabilityScope = Readonly<{
  to?:string;
 }>;
 
+function dateKey(year:number,month:number,day:number){
+ return [String(year).padStart(4,'0'),String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+}
+
 function resourceTimeMatchesPeriod(day:string,period:string,now=new Date()){
+ if(period.startsWith('month:'))return resourceTimeExactMonth(period)===day.slice(0,7);
  const date=new Date(`${day}T12:00:00`);
  if(period==='current_month')return date.getFullYear()===now.getFullYear()&&date.getMonth()===now.getMonth();
  if(period==='previous_month'){
@@ -26,15 +39,16 @@ function resourceTimeMatchesPeriod(day:string,period:string,now=new Date()){
  }
  if(period==='current_year')return date.getFullYear()===now.getFullYear();
  if(period==='last_12_months'){
-  const threshold=new Date(now);
-  threshold.setMonth(now.getMonth()-12);
-  return !(date<threshold);
+  const year=now.getFullYear(),month=now.getMonth()+1,today=now.getDate();
+  const anniversaryDay=Math.min(today,new Date(year-1,month,0).getDate());
+  return day>=dateKey(year-1,month,anniversaryDay)&&day<=dateKey(year,month,today);
  }
  return true;
 }
 
 /** Calendar annotations use the same resource and date scope as the Time detail. */
 export function resourceTimeScopeIncludes(scope:ResourceTimeAvailabilityScope,employeeId:string|null|undefined,day:string,now=new Date()){
+ try{dateDay(day);}catch{return false;}
  return (scope.resource==='all'||scope.resource===employeeId)&&
   (!scope.from||day>=scope.from)&&(!scope.to||day<=scope.to)&&
   resourceTimeMatchesPeriod(day,scope.period,now);

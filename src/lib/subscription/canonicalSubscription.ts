@@ -93,11 +93,13 @@ export async function fetchCanonicalSubscription(
   const rpc = client.rpc.bind(client) as unknown as (
     name: string,
     args: Record<string, unknown>,
-  ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  ) => Promise<{ data: unknown; error: { message: string; code?: string } | null }>;
   const { data, error } = await rpc("get_account_subscription_summary", {
     p_organization_id: organizationId,
   });
-  if (error) throw new Error(error.message);
+  const summaryUnavailable = error?.code === "PGRST202"
+    && /\bget_account_subscription_summary\b/.test(error.message);
+  if (error && !summaryUnavailable) throw new Error(error.message);
   const summary = normalizeCanonicalSubscription(organizationId, data);
   const payload = data && typeof data === "object" && !Array.isArray(data)
     ? data as Record<string, unknown> : {};
@@ -105,7 +107,7 @@ export async function fetchCanonicalSubscription(
   // RPC predates that projection and starts from optional admin capacity data.
   if (Object.hasOwn(payload, "subscription_id")) return summary;
 
-  // Use the caller's normal client and existing RLS. Never retry a denied RPC,
+  // Older deployments may lack the RPC. Use the caller's normal client and existing RLS. Never retry a denied RPC,
   // impersonate an actor, read another tenant or infer a plan from the catalogue.
   const current = await client.from("platform_subscriptions")
     .select("id,organization_id,plan_version_id,billing_cycle,status,starts_at,renews_at,ends_at,source,is_current,version:platform_plan_versions(id,plan_id,version,currency,price_monthly,price_annual,entitlements,quotas,benefits,plan:platform_plans(id,code,name))")
@@ -114,6 +116,7 @@ export async function fetchCanonicalSubscription(
   const rows = (current.data || []) as unknown as Record<string, unknown>[];
   if (rows.length > 1) throw new Error("SUBSCRIPTION_CURRENT_AMBIGUOUS");
   if (!rows.length) {
+    if (summaryUnavailable) throw new Error("SUBSCRIPTION_SOURCE_UNAVAILABLE");
     if (summary.planCode || summary.status !== "not_configured") {
       throw new Error("SUBSCRIPTION_SOURCE_INCONSISTENT");
     }

@@ -32,13 +32,13 @@ export function staffingCandidateScope(match:CandidateSkillMatch,need:CandidateN
  const demand=requested!==null&&requested===nonnegative(match.requested_hours)?requested:null;
  const required=nonnegative(match.required_skill_count);
  const matched=nonnegative(match.matched_skill_count);
- const unknown=match.unknown_skill_count===undefined?null:nonnegative(match.unknown_skill_count);
+ const unknown=nonnegative(match.unknown_skill_count);
  const rate=nonnegative(match.skill_match_rate);
  const validCounts=required!==null&&Number.isSafeInteger(required)&&matched!==null&&Number.isSafeInteger(matched)&&matched<=required
-  &&(match.unknown_skill_count===undefined||unknown!==null&&Number.isSafeInteger(unknown)&&unknown<=required-matched);
- // Canonical readings return null while any required skill has no current validation.
+  &&unknown!==null&&Number.isSafeInteger(unknown)&&unknown<=required-matched;
+ // Legacy rates omit the count of unproven skills. They cannot establish coverage or an observed gap.
  const validRate=rate!==null&&rate<=1&&validCounts&&required>0&&Math.abs(rate-matched/required)<0.000051;
- const skill=!scope?'skillUnknown':validCounts&&required===0?'noRequirements':!validRate||unknown!==null&&unknown>0?'skillUnknown'
+ const skill=!scope?'skillUnknown':validCounts&&required===0?'noRequirements':!validRate||unknown!==0?'skillUnknown'
   :matched<required?'skillGap':'skillCovered';
  return {scope,demand,skill,required:scope&&validCounts?required:null,matched:scope&&validCounts?matched:null,
   rate:skill==='skillCovered'||skill==='skillGap'?rate:null} as const;

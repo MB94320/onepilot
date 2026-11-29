@@ -15,6 +15,7 @@ export const semanticStates: Readonly<Record<string, BusinessTone>> = {
   critical:'danger',overdue:'danger',at_risk:'warning',inactive:'neutral',draft:'neutral',active:'success',archived:'neutral',planned:'info',actual:'success',forecast:'warning',
 };
 export const PlanVisualRegistry = {
+  start: { accent:'border-cyan-400 dark:border-cyan-700', surface:'bg-cyan-50 dark:bg-cyan-950/40', column:'p6-offer-solo' },
   solo: { accent:'border-sky-400 dark:border-sky-700', surface:'bg-sky-50 dark:bg-sky-950/40', column:'p6-offer-solo' },
   pro: { accent:'border-indigo-500 dark:border-indigo-400', surface:'bg-indigo-50 dark:bg-indigo-950/40', column:'p6-offer-pro' },
   'business-360': { accent:'border-emerald-500 dark:border-emerald-700', surface:'bg-emerald-50 dark:bg-emerald-950/40', column:'p6-offer-business' },

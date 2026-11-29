@@ -1,3 +1,4 @@
+import * as staffingTotals from '../../src/lib/projects/staffingCapacityTotals.ts';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
@@ -124,6 +125,7 @@ test('Staffing GET recalculates comparison only from a complete project and tena
   '@/lib/server/authorization/projectEditAccess':{requireProjectEditAccess:async()=>{throw new AuthorizationError('GRANT_DENIED',403);}},
   '@/lib/server/authorization/requireOrganizationAccess':{OrganizationAuthorizationError:AuthorizationError},
   '@/lib/projects/projectResourceScope':projectScope,
+  '@/lib/projects/staffingCapacityTotals':staffingTotals,
   '@/lib/projects/staffingContract':{staffingSafeColumns:'id'},
   '@/lib/hr/resourcePagedCollection':{resourcePagedCollection},
   '@/lib/server/projects/resourceProjection':{readProjectResourceProjection:async()=>null},
@@ -215,10 +217,16 @@ test('the skills projection bounds every IN filter and keeps the active canonica
  const path='src/lib/server/projects/resourceSkillsProjection.ts';
  const outputText=ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const output={} as typeof import('../../src/lib/server/projects/resourceSkillsProjection');
- new Function('require','exports',outputText)((key:string)=>key==='@/lib/hr/resourcePagedCollection'?{resourcePagedCollection}:{},output);
+ new Function('require','exports',outputText)((key:string)=>{
+  if(key==='@/lib/hr/resourcePagedCollection')return {resourcePagedCollection};
+  // This scenario exercises the regular tenant projection.
+  if(key==='@/lib/hr/nexaFounderRecords')return {nexaFounderScope:()=>false};
+  return {};
+ },output);
  const scopes:{table:string;filters:Record<string,string[]>}[]=[];
  const tenant='tenant-a',foreign='c2900000-0000-4000-8000-000000000009';
  let canRead=false;
+ let assessmentError:'missing-column'|'denied'|null=null;
  const db={
   rpc(name:string,args:Record<string,unknown>){
    assert.equal(name,'p6one_authorize');
@@ -236,7 +244,7 @@ test('the skills projection bounds every IN filter and keeps the active canonica
     async range(from:number,to:number){
      assert.equal(values.organization_id,tenant);
      scopes.push({table,filters:scopesByKey});
-     let rows:{id:string}[]=[];
+     let rows:({id:string}&Record<string,unknown>)[]=[];
      if(table==='project_staffing_need_skills')rows=scopesByKey.staffing_need_id.map(id=>({id:'link-'+id,staffing_need_id:id,canonical_skill_id:id==='need-100'?'retired-skill':'skill-'+id,required_level:2}));
      if(table==='hr_skill_catalog'){
       assert.equal(values.is_active,true);
@@ -245,8 +253,15 @@ test('the skills projection bounds every IN filter and keeps the active canonica
      }
      if(table==='hr_employees')rows=scopesByKey.id.map(id=>({id,employee_number:null,job_id:null,job:null}));
      if(table==='hr_employee_skills'){
-      assert.ok(!scopesByKey.canonical_skill_id.includes('retired-skill'));
       assert.equal(values.archived_at,null);
+      if(scopesByKey.canonical_skill_id){
+       assert.ok(!scopesByKey.canonical_skill_id.includes('retired-skill'));
+       if(assessmentError==='missing-column')return {data:null,count:null,error:{code:'42703',message:'column hr_employee_skills.canonical_skill_id does not exist'}};
+       if(assessmentError==='denied')return {data:null,count:null,error:{code:'42501',message:'permission denied'}};
+      }else{
+       assert.equal(values.validation_status,'declared');
+       rows=[{id:'legacy-declaration',employee_id:'person-0',skill_id:'skill-need-0',current_level:1,validation_status:'declared'}];
+      }
      }
      return {data:rows.slice(from,to+1),count:rows.length,error:null};
     },
@@ -275,6 +290,14 @@ test('the skills projection bounds every IN filter and keeps the active canonica
  const readsBefore=scopes.length;
  await assert.rejects(read(fixture(1100)),/RESOURCE_SKILLS_COVERAGE_UNAVAILABLE/);
  assert.ok(!scopes.slice(readsBefore).some(scope=>scope.table==='hr_employee_skills'));
+ const smallScope=fixture(1);
+ assessmentError='missing-column';
+ const legacy=await read(smallScope);
+ assert.deepEqual(legacy.assessments,[{id:'legacy-declaration',employee_id:'person-0',canonical_skill_id:'skill-need-0',current_level:1,validation_status:'declared'}]);
+ assessmentError='denied';
+ const beforeDenial=scopes.length;
+ await assert.rejects(read(smallScope),/Le périmètre complet/);
+ assert.ok(!scopes.slice(beforeDenial).some(scope=>scope.filters.skill_id));
 });
 
 test('the mounted panel retries the same protected read without exposing stale records or writes',()=>{
@@ -314,6 +337,7 @@ test('the protected task assignment command enforces project READ and WRITE, the
   '@/lib/server/authorization/requireOrganizationAccess':{OrganizationAuthorizationError:AuthorizationError},
   '@/lib/business/requestSecurity':requestSecurity,
   '@/lib/projects/projectResourceScope':projectScope,
+  '@/lib/projects/staffingCapacityTotals':staffingTotals,
   '@/lib/projects/staffingContract':staffingContract,
   '@/lib/supabase/server':{createClient:async()=>({
    async rpc(name:string,args:unknown){
@@ -367,4 +391,18 @@ test('the protected task assignment command enforces project READ and WRITE, the
  assert.equal((await request(input)).status,200);
  assert.equal((await request({...input,plannedHours:13})).status,400);
  assert.equal(inserts,1);
+});
+
+test('the authorized Staffing totals allow only the measure envelope and a valid exact period',()=>{
+ const from='2027-03-01',to='2027-03-05';
+ const totals={periodStart:from,periodEnd:to,status:'complete',contractualHours:28,absenceHours:4,netHours:24,assignedHours:8,availableHours:16,undercoverageHours:8};
+ assert.deepEqual(staffingTotals.readStaffingCapacityTotals(totals,from,to),totals);
+ for(const field of ['activity_rate','work_schedule_id','contracts','employee_id','reason']){
+  assert.equal(staffingTotals.readStaffingCapacityTotals({...totals,[field]:'redacted'},from,to),null);
+ }
+ assert.equal(staffingTotals.readStaffingCapacityTotals({...totals,netHours:null},from,to),null);
+ assert.equal(staffingTotals.readStaffingCapacityTotals(totals,'2027-03-02',to),null);
+ assert.equal(staffingTotals.staffingCapacityPeriod(from,to),true);
+ assert.equal(staffingTotals.staffingCapacityPeriod('2027-02-30',to),false);
+ assert.equal(staffingTotals.staffingCapacityPeriod(from,'2027-06-06'),false);
 });

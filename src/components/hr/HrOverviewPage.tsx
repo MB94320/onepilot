@@ -1,6 +1,8 @@
 "use client";
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
-import {P6Button} from '@/components/p6/P6Primitives';
+import {P6Button,P6CoverageNotice,P6EmptyState} from '@/components/p6/P6Primitives';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {hasCompleteHrOverview,readHrVisibleHeadcount,type HrVisibleHeadcount} from '@/lib/hr/hrOverviewCoverage';
 import {ResourceHistoryAction} from './ResourceAuditPanel';
 import {ResourceDecisionSummary} from '@/components/hr/ResourceDecisionSummary';
 import {ResourceKpiCard} from '@/components/hr/ResourceKpiCard';
@@ -12,7 +14,6 @@ import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
-  AlertCircle,
   BadgeCheck,
   BriefcaseBusiness,
   Building2,
@@ -108,6 +109,7 @@ type HrOverviewData = {
   organization: Organization;
   settings: HrSettings | null;
   employees: HrEmployeeOverview[];
+  scopedHeadcount: HrVisibleHeadcount | null;
 };
 
 type PageTab =
@@ -365,13 +367,14 @@ async function loadHrOverviewData(
     employeesResult,
     employeeFreeFieldsResult,
     settingsResult,
+    headcountResult,
   ] = await Promise.all([
     (
       supabase.from(
         "hr_employee_overview" as never,
       ) as any
     )
-      .select("*")
+      .select("*", {count:"exact"})
       .eq(
         "organization_id",
         organization.id,
@@ -388,7 +391,7 @@ async function loadHrOverviewData(
         "hr_employees" as never,
       ) as any
     )
-      .select("id, site_free_text, department_free_text, job_free_text, function_free_text")
+      .select("id, site_free_text, department_free_text, job_free_text, function_free_text", {count:"exact"})
       .eq(
         "organization_id",
         organization.id,
@@ -405,6 +408,8 @@ async function loadHrOverviewData(
         organization.id,
       )
       .maybeSingle(),
+    supabase.from("p6_hr_visible_headcount" as never)
+      .select("total,active,probation,departures").eq("organization_id",organization.id).maybeSingle(),
   ]);
 
   if (employeesResult.error) {
@@ -419,6 +424,10 @@ async function loadHrOverviewData(
     );
   }
 
+  if (!hasCompleteHrOverview(employeesResult, employeeFreeFieldsResult)) {
+    throw new Error("HR_OVERVIEW_INCOMPLETE");
+  }
+
   if (settingsResult.error) {
     throw new Error(
       `Impossible de charger les paramètres RH : ${settingsResult.error.message}`,
@@ -427,6 +436,7 @@ async function loadHrOverviewData(
 
   return {
     organization,
+    scopedHeadcount: headcountResult.error ? null : readHrVisibleHeadcount(headcountResult.data),
 
     settings:
       (
@@ -572,6 +582,7 @@ export default function HrOverviewPage({
 }) {
   const { orgId } = use(params);
   const router = useRouter();
+  const english = useP6SelectorLanguage() === "EN";
 
   const [context,setContext]=useWorkspaceQuery({...initialFilters,tab:'overview'},{search:'rh.search',status:'rh.status',site:'rh.site',department:'rh.department',contract:'rh.contract',tab:'rh.tab'});
   const activeTab:PageTab=context.tab==='analytics'||context.tab==='quality'?context.tab:'overview';
@@ -582,6 +593,8 @@ export default function HrOverviewPage({
   const {
     data,
     isLoading,
+    isFetching,
+    refetch,
     error,
   } = useQuery({
     queryKey: [
@@ -993,12 +1006,14 @@ export default function HrOverviewPage({
       [metrics],
     );
 
+  const overviewTitle = english ? "HR overview" : "Vue d’ensemble RH";
+
   if (isLoading) {
     return (
       <div className="space-y-6">
         <PageHeader
-          title="Vue d’ensemble RH"
-          subtitle="Chargement des indicateurs et de la qualité des données RH."
+          title={overviewTitle}
+          subtitle={english ? "Loading HR figures and data quality." : "Chargement des indicateurs et de la qualité des données RH."}
           flush
         />
 
@@ -1020,21 +1035,21 @@ export default function HrOverviewPage({
     return (
       <div className="space-y-6">
         <PageHeader
-          title="Vue d’ensemble RH"
-          subtitle="Pilotage des effectifs et de la qualité des données RH."
+          title={overviewTitle}
+          subtitle={english ? "Headcount and HR data quality." : "Pilotage des effectifs et de la qualité des données RH."}
           flush
         />
 
-        <div className="rounded-2xl border border-red-200 bg-red-50 p-5 dark:border-red-900/60 dark:bg-red-950/30">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
-
-            <p className="text-sm text-red-700 dark:text-red-300">
-              {error instanceof Error
-                ? error.message
-                : "Une erreur inconnue est survenue."}
-            </p>
-          </div>
+        <div role="alert">
+          <P6EmptyState
+            title={english ? "HR figures unavailable" : "Indicateurs RH indisponibles"}
+            description={error instanceof Error && error.message === "HR_OVERVIEW_INCOMPLETE"
+              ? (english ? "The visible directory and HR overview do not cover the same records." : "L’annuaire visible et la synthèse RH ne couvrent pas les mêmes fiches.")
+              : (english ? "An HR source could not be read." : "Une source RH n’a pas pu être lue.")}
+            action={<P6Button loading={isFetching} onClick={()=>void refetch()}>
+              {english ? "Retry loading" : "Réessayer la lecture"}
+            </P6Button>}
+          />
         </div>
       </div>
     );
@@ -1042,12 +1057,17 @@ export default function HrOverviewPage({
 
   const settings =
     data.settings;
+  const hasVisibleEmployees = data.employees.length > 0;
+  const scopedHeadcount = data.scopedHeadcount && data.scopedHeadcount.total > data.employees.length
+    ? data.scopedHeadcount : null;
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title={activeTab==='analytics'?'Analyses RH':'Vue d’ensemble RH'}
-        subtitle={`Effectifs, structure, capacité et qualité des données RH de ${data.organization.name}.`}
+        title={activeTab === 'analytics' ? (english ? 'HR analytics' : 'Analyses RH') : overviewTitle}
+        subtitle={english
+          ? `Headcount, structure, capacity and HR data quality for ${data.organization.name}.`
+          : `Effectifs, structure, capacité et qualité des données RH de ${data.organization.name}.`}
         flush
         helpAction={<> <PageTutorial
         compact
@@ -1135,7 +1155,7 @@ export default function HrOverviewPage({
       /> </>} actions={<>
         <ResourceHistoryAction organizationId={data.organization.id}/>
         <P6Button variant="primary" onClick={()=>router.push("/"+encodeURIComponent(orgId)+"/rh/ressources")}>
-          <Users aria-hidden className="h-3.5 w-3.5"/>Voir les ressources
+          <Users aria-hidden className="h-3.5 w-3.5"/>{english ? "View resources" : "Voir les ressources"}
         </P6Button>
       </>}
       />
@@ -1145,45 +1165,45 @@ export default function HrOverviewPage({
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard meaning="context"
-          label="Effectif total"
-          value={
-            metrics.totalEmployees
-          }
-          description="Collaborateurs correspondant au périmètre affiché."
+          label={scopedHeadcount ? (english ? "Authorised headcount" : "Effectif du périmètre autorisé")
+            : (english ? "Total headcount" : "Effectif total")}
+          value={scopedHeadcount?.total ?? (hasVisibleEmployees ? metrics.totalEmployees : "—")}
+          description={scopedHeadcount ? (english ? "Aggregate provided by the HR reporting source." : "Agrégat fourni par la source de reporting RH.")
+            : (english ? "Authorised HR records matching the current filters." : "Fiches RH autorisées correspondant aux filtres actifs.")}
           icon={Users}
           accent="indigo"
         />
 
         <MetricCard meaning="completed"
-          label="Collaborateurs actifs"
-          value={
-            metrics.activeEmployees
-          }
-          description="Actifs, pré-intégrations et périodes d’essai."
+          label={english ? "Active employees" : "Collaborateurs actifs"}
+          value={scopedHeadcount?.active ?? (hasVisibleEmployees ? metrics.activeEmployees : "—")}
+          description={english ? "Active, preboarding and probation records." : "Actifs, pré-intégrations et périodes d’essai."}
           icon={UserCheck}
           accent="emerald"
         />
 
         <MetricCard meaning="in_progress"
-          label="Périodes d’essai"
-          value={
-            metrics.probationEmployees
-          }
-          description="Suivis et échéances à anticiper."
+          label={english ? "Probation periods" : "Périodes d’essai"}
+          value={scopedHeadcount?.probation ?? (hasVisibleEmployees ? metrics.probationEmployees : "—")}
+          description={english ? "Probation reviews and upcoming deadlines." : "Suivis et échéances à anticiper."}
           icon={CalendarClock}
           accent="amber"
         />
 
         <MetricCard meaning="volume"
-          label="Départs"
-          value={
-            metrics.departures
-          }
-          description="Préavis et collaborateurs sortis."
+          label={english ? "Departures" : "Départs"}
+          value={scopedHeadcount?.departures ?? (hasVisibleEmployees ? metrics.departures : "—")}
+          description={english ? "Employees on notice or already departed." : "Préavis et collaborateurs sortis."}
           icon={UserX}
           accent="rose"
         />
       </section>
+      {scopedHeadcount ? (
+        <P6CoverageNotice title={english ? "Aggregate view" : "Vue agrégée"}>
+          {english ? "Detailed filters and charts require access to the underlying HR records."
+            : "Les filtres et graphiques détaillés nécessitent l’accès aux fiches RH sources."}
+        </P6CoverageNotice>
+      ) : <>
 <HrDirectoryFilters
             employees={
               data.employees as HrDirectoryEmployee[]
@@ -1194,7 +1214,7 @@ export default function HrOverviewPage({
           />
 <P6WorkflowSelector<PageTab> label="Espace Ressources" value={activeTab} onChange={setActiveTab} items={[{key:'overview',label:'Synthèse RH'},{key:'analytics',label:'Analyses'},{key:'quality',label:'Qualité des données'}]}/>
 
-      {data.employees.length > 0 ? (
+      {hasVisibleEmployees ? (
         <>
           
 
@@ -1533,18 +1553,14 @@ export default function HrOverviewPage({
           )}
         </>
       ) : (
-        <section className="rounded-2xl border border-dashed border-indigo-300 bg-gradient-to-br from-indigo-50 via-white to-violet-50 px-6 py-16 text-center dark:border-indigo-900 dark:from-indigo-950/30 dark:via-slate-950 dark:to-violet-950/20">
-          <Users className="mx-auto h-8 w-8 text-indigo-500" />
-
-          <h2 className="mt-4 text-lg font-bold text-slate-950 dark:text-white">
-            Aucun collaborateur enregistré
-          </h2>
-
-          <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-500 dark:text-slate-400">
-            Les indicateurs et les analyses RH apparaîtront après la création des premières fiches collaborateurs.
-          </p>
-        </section>
+        <P6EmptyState
+          title={english ? "No HR records visible" : "Aucune fiche RH visible"}
+          description={english
+            ? "No HR records are visible to this session. The organisation’s headcount cannot be confirmed."
+            : "Cette session ne voit aucune fiche RH. L’effectif de l’organisation reste à confirmer."}
+        />
       )}
+      </>}
     </div>
   );
 }

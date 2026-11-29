@@ -1,5 +1,8 @@
 import type { ProfilePreferences } from "./preferences";
 export type PersonalProfile={firstName:string;lastName:string;displayName:string;phone:string};
+export function isMissingProfileMembershipAccessColumns(error: {code: string; message: string} | null): boolean {
+ return !!error && (error.code === '42703' || error.code === 'PGRST204') && /\b(?:module_keys|scope_keys)\b/.test(error.message);
+}
 export function profileStatus(founder:boolean,members:readonly {status:string;starts_at?:string|null;ends_at?:string|null;suspended_at?:string|null;revoked_at?:string|null}[],now=Date.now()):string {
  if(founder || members.some(row=>row.status==="active"&&!row.suspended_at&&!row.revoked_at&&(!row.starts_at||Date.parse(row.starts_at)<=now)&&(!row.ends_at||Date.parse(row.ends_at)>now)))return "active";
  if(members.some(row=>row.status==="suspended"))return "suspended";
@@ -22,7 +25,7 @@ export type ProfileSession={id:string;created_at:string|null;updated_at:string|n
 export type ProfileSessionHistory={state:'ready';rows:ProfileSession[]}|{state:'mfa-required'|'session-required'|'unavailable';rows:[]};
 export type ProfileModel={
  personal:PersonalProfile;account:{email:string;status:string;createdAt:string;lastSignIn:string|null;founder:boolean};
- organizations:Array<{id:string;name:string;role:string;status:string;domains:string[];scopes:string[]}>;
+ organizations:Array<{id:string;name:string;role:string;status:string;domains:string[]|null;scopes:string[]|null}>;
  grants:Array<{id:string;organization_id:string;module_key:string;scope_key:string;effect:string}>;
  privacy:Array<{id:string;organization_id:string;request_type:string;status:string;created_at:string}>;
  preferences:ProfilePreferences;

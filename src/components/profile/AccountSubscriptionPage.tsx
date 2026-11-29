@@ -16,6 +16,7 @@ import { P6ViewSwitcher } from "@/components/p6/P6ViewSwitcher";
 import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
 import { useWorkspaceQuery } from "@/components/p6/useWorkspaceQuery";
 import { formatP6Currency, formatP6Date, formatP6Number } from "@/lib/p6-ui/formatters";
+import { activeProjectLimit, startOffer } from "@/lib/subscription/foundation";
 import { accountCatalogAnnualOffer, accountCatalogCycle, accountCataloguePrice, accountCatalogQueryDefaults, accountCatalogState, getAccountCatalogCopy } from "./accountCatalogCopy";
 import { P6ExportPolicyProvider } from "@/components/p6/P6ExportPolicy";
 import SubscriptionCapabilityComparison from "@/components/profile/SubscriptionCapabilityComparison";
@@ -28,7 +29,8 @@ import {AccountSubscriptionSummary} from './AccountSubscriptionSummary';
 import {accountSubscriptionSummary,getAccountSubscriptionSummaryCopy} from './accountSubscriptionSummaryCopy';
 import {accountAccessDefaults,accountAccessFilters,accountAccessSelection,getAccountAccessCopy} from './accountAccessCopy';
 import { accountAccessExpiration, accountAccessUsage, accountExportGranted } from "@/lib/subscription/accessUsage";
-import {accountSubscriptionAdminHref} from '@/lib/subscription/accountSubscriptionNavigation';
+import {accountPlanWorkspaceLinks,accountSubscriptionAdminHref} from '@/lib/subscription/accountSubscriptionNavigation';
+import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import type { PublicCapability } from "@/lib/subscription/capabilityComparison";
 import AccountSectionTabs from "@/components/profile/AccountSectionTabs";
 import { GoldenBlock, GoldenDrawer, GoldenFilterBlock, GoldenFormSection, GoldenHeader, goldenInputClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
@@ -87,13 +89,32 @@ const catalogDetails = (plan: CatalogPlan) => {
 };
 
 async function invokeSubscriptionRpc<T>(client: ReturnType<typeof createClient>, name: string, args: Record<string, unknown>) {
-  const rpc = client.rpc.bind(client) as unknown as (fn: string, values: Record<string, unknown>) => Promise<{ data: T | null; error: { message: string } | null }>;
+  const rpc = client.rpc.bind(client) as unknown as (fn: string, values: Record<string, unknown>) => Promise<{ data: T | null; error: { message: string; code?: string } | null }>;
   return rpc(name, args);
+}
+
+function AccountPlanWorkspaces({planCode,orgId,allowedModules,english}:{
+  planCode:string|null;orgId:string;allowedModules:readonly string[];english:boolean;
+}) {
+  const links=accountPlanWorkspaceLinks(planCode,orgId,allowedModules);
+  if(!links.length)return null;
+  const guided=planCode==="start";
+  const heading=guided?(english?"Your START roadmap":"Votre parcours START"):(english?"Your SOLO workspaces":"Vos espaces SOLO");
+  return <GoldenBlock semantic="operational" icon={PackageCheck} title={heading}>
+    <nav aria-label={heading}>
+      {guided?<ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {links.map(({href,fr,en})=><li key={href}><Link className={goldenSecondaryButtonClassName} href={href}>{english?en:fr}</Link></li>)}
+      </ol>:<ul className="flex flex-wrap gap-2">
+        {links.map(({href,fr,en})=><li key={href}><Link className={goldenSecondaryButtonClassName} href={href}>{english?en:fr}</Link></li>)}
+      </ul>}
+    </nav>
+  </GoldenBlock>;
 }
 
 export default function AccountSubscriptionPage({ params }: Readonly<{ params: Promise<{ orgId: string }> }>) {
   const { orgId } = use(params);
   const catalogLanguage = useP6SelectorLanguage();
+  const tenantContext = useP6Tenant();
   const catalogLocale = catalogLanguage === "EN" ? "en" : "fr";
   const catalogCopy = getAccountCatalogCopy(catalogLanguage);
   const usageCopy=getAccountSeatUsageCopy(catalogLanguage);
@@ -167,8 +188,9 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
     enabled: Boolean(rawUser?.id),
     queryFn: async () => {
       const result = await invokeSubscriptionRpc<CatalogPlan[]>(createClient(), "get_public_plan_catalog", {});
+      if (result.error?.code === "PGRST202" && result.error.message.includes("get_public_plan_catalog")) return {source:"reference" as const,plans:[]};
       if (result.error || result.data === null) throw Error("PUBLIC_CATALOG_UNAVAILABLE");
-      return applicablePublicCatalog(result.data);
+      return {source:"live" as const,plans:applicablePublicCatalog(result.data)};
     },
   });
   const organization = query.data?.organization;
@@ -194,7 +216,8 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
   };
   const membership = query.data?.membership as Record<string, unknown> | null | undefined;
   const canonicalSubscription = canonicalSubscriptionQuery.data;
-  const catalog = catalogueQuery.isError ? [] : catalogueQuery.data ?? [];
+  const catalog = catalogueQuery.isError ? [] : catalogueQuery.data?.plans ?? [];
+  const catalogueReference = !catalogueQuery.isError && catalogueQuery.data?.source === "reference";
   const catalogState = accountCatalogState({
     hasData: Boolean(catalogueQuery.data), loading: catalogueQuery.isPending, error: catalogueQuery.isError, count: catalog.length,
   });
@@ -330,7 +353,7 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
   };
   const currentBillingStatus = canonicalSubscription?.status || "";
   const needsSubscriptionReview=Boolean(organization?.id&&unconfirmedTenant===organization.id);
-  const subscriptionCommandDisabledReason=needsSubscriptionReview?commandCopy.unconfirmed:!canManageSubscription?commandCopy.denied:
+  const subscriptionCommandDisabledReason=catalogueReference?catalogCopy.referenceDetail:needsSubscriptionReview?commandCopy.unconfirmed:!canManageSubscription?commandCopy.denied:
     !canonicalSubscription?.subscriptionId||canonicalSubscriptionQuery.isError||
     (subscriptionOperation&&(subscriptionOperation.tenantId!==organization?.id||subscriptionOperation.previousId!==canonicalSubscription.subscriptionId))?commandCopy.stale:undefined;
   function openSubscriptionOperation(operation:SubscriptionOperation,plan?:CatalogPlan,cycle?:"monthly"|"annual"){
@@ -476,6 +499,10 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
       adminHref={adminSubscriptionHref??undefined}
       onViewSubscription={()=>setSubscriptionPanel('subscription')} onRetry={retrySeatUsage}
       retrying={query.isFetching||canonicalSubscriptionQuery.isFetching||seatUsageQuery.isFetching}/>}
+    {subscriptionPanel==="subscription"&&canonicalSubscriptionReady&&tenantContext.active?.id===organization?.id
+      &&!tenantContext.loading&&!tenantContext.error&&!tenantContext.switching
+      &&(canonicalSubscription?.status==="active"||canonicalSubscription?.status==="trialing")
+      &&<AccountPlanWorkspaces planCode={canonicalSubscription.planCode} orgId={orgId} allowedModules={tenantContext.allowedModules} english={catalogLanguage==="EN"}/>}
     {subscriptionPanel==="subscription"&&<>{canonicalSubscription?.subscriptionId&&!query.isError&&!canonicalSubscriptionQuery.isError&&<GoldenBlock semantic="information" icon={PackageCheck} title={subscriptionCopy.included} subtitle={subscriptionCopy.includedDetail}>
       <div className="grid gap-5 lg:grid-cols-2">
         <section><h3 className="text-sm font-semibold text-slate-950 dark:text-white">{subscriptionCopy.benefits}</h3>{includedBenefits.length ? <ul className="mt-3 space-y-2 text-sm text-slate-700 dark:text-slate-200">{includedBenefits.map((benefit) => <li key={benefit} className="flex gap-2"><CheckCircle2 aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />{commercialBenefitLabel(benefit)}</li>)}</ul> : <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">{subscriptionCopy.noBenefits}</p>}</section>
@@ -528,7 +555,23 @@ export default function AccountSubscriptionPage({ params }: Readonly<{ params: P
           action={<P6Button onClick={() => void catalogueQuery.refetch()} loading={catalogueQuery.isFetching}>{catalogCopy.retry}</P6Button>}>
           {catalogCopy.unavailableDetail}
         </P6CoverageNotice>}
-        {catalogState === "empty" && <P6EmptyState title={catalogCopy.empty} description={catalogCopy.emptyDetail}/>}
+        {catalogueReference && <div className="space-y-4">
+          <P6CoverageNotice title={catalogCopy.referenceTitle} tone="warning">{catalogCopy.referenceDetail}</P6CoverageNotice>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <section className="rounded-xl border p-4">
+              <h3 className="font-semibold">START</h3>
+              <p>{formatP6Currency(startOffer.monthlyTtcCents/100,{currency:startOffer.currency,locale:catalogLocale,precision:2})} / {catalogCopy.perMonth} · {catalogCopy.taxIncluded}</p>
+              <p>{catalogCopy.activeProjects(startOffer.activeProjectLimit)}</p>
+              <p>{catalogCopy.startGuide}</p>
+            </section>
+            <section className="rounded-xl border p-4">
+              <h3 className="font-semibold">SOLO</h3>
+              <p>{catalogCopy.activeProjects(activeProjectLimit("solo")!)}</p>
+              <p>{catalogCopy.soloModules}</p>
+            </section>
+          </div>
+        </div>}
+        {!catalogueReference && catalogState === "empty" && <P6EmptyState title={catalogCopy.empty} description={catalogCopy.emptyDetail}/>}
         {catalogState === "ready" && <>
           <P6ViewSwitcher value={catalogCycle} onChange={setCatalogCycle} label={catalogCopy.cycle}
             items={[{key:"monthly", label:catalogCopy.monthly}, {key:"annual", label:catalogCopy.annual}]}/>

@@ -81,6 +81,24 @@ export async function withRecoveryDatabasePolicy<T>(policy: RecoveryDeploymentPo
   return operation();
 }
 
+/** The private Founder preview uses the hosted DEMO's own session quarantine
+ * guard. Recovery operations and privileged credentials remain disabled. */
+export function useDemoSessionRecoveryGuard(env: RecoveryEnvironment) {
+  if (env.P6ONE_DEMO_RECOVERY_GATE !== 'backend-guard-v1') return false;
+  if (env.NODE_ENV !== 'production' || env.VERCEL || env.VERCEL_ENV
+    || env.P6ONE_MFA_RECOVERY_ENVIRONMENT || env.P6ONE_MFA_RECOVERY_ENABLED !== '0'
+    || env.SUPABASE_SERVICE_ROLE_KEY || env.P6ONE_QA_AUTH_ADMIN_TOKEN
+    || env.NEXT_PUBLIC_SUPABASE_URL !== 'https://rstazhtzkfftspusooqc.supabase.co'
+    || env.NEXT_PUBLIC_P6ONE_DEMO_ORIGIN !== 'https://p6one-qa.test:8443') return deny();
+  return true;
+}
+
+export function demoSessionRecoveryAllowed(result: { status: number; data: unknown; error: { code?: string; message?: string } | null }) {
+  if (result.error?.code === 'PT403' && result.error.message === 'MFA_RECOVERY_ACCESS_DENIED') return false;
+  if (result.error || result.data !== null || (result.status !== 200 && result.status !== 204)) return deny();
+  return true;
+}
+
 /** Restrict privileged SDK transport to its actual recovery operations. */
 export function recoveryAdminTargetAllowed(authOrigin: string, target: URL) {
   return target.origin === authOrigin && !target.username && !target.password && !target.hash

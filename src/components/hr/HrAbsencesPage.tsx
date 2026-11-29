@@ -3,6 +3,8 @@ import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {use,useLayoutEffect,useRef,useState} from 'react';import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useSearchParams} from 'next/navigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
+import {nexaFounderScope} from '@/lib/hr/nexaFounderRecords';
+import {NexaCapacityWorkspace} from './NexaCapacityWorkspace';
 import {CalendarDays,Plus,Clock3,CheckCircle2,XCircle,RotateCcw,Users,Layers} from 'lucide-react';
 import ActionMenu,{type ActionMenuExtraItem} from '@/components/ui/ActionMenu';
 import {Bar,BarChart,CartesianGrid,LabelList,ResponsiveContainer} from 'recharts';
@@ -25,7 +27,7 @@ import HrCanonicalAbsenceForm from './HrCanonicalAbsenceForm';
 import {ResourceFormShell} from './ResourceFormShell';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {p6MeasuredNumber} from '@/lib/p6-ui/formatters';
-import {resourceAbsenceBalanceIndicators,resourceAbsenceBalanceScope,resourceAbsenceDecisionAllowed,resourceAbsenceDecisionOutcome,resourceAbsenceDecisionReadback,resourceAbsenceDecisionSelection,resourceAbsenceStatusTone,type AbsenceDecisionAttempt,type ResourceAbsenceDecisionAction} from '@/lib/hr/resourceAbsencePresentation';
+import {resourceAbsenceChartCounts,resourceAbsenceBalanceIndicators,resourceAbsenceBalanceScope,resourceAbsenceDecisionAllowed,resourceAbsenceDecisionOutcome,resourceAbsenceDecisionReadback,resourceAbsenceDecisionSelection,resourceAbsenceStatusTone,type AbsenceDecisionAttempt,type ResourceAbsenceDecisionAction} from '@/lib/hr/resourceAbsencePresentation';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import type {LanguageCode} from '@/config/translations';
 import {getHrAbsenceCopy,hrAbsenceAmount,hrAbsenceDate,hrAbsenceDecisionError,hrAbsenceStatusLabel,hrAbsenceText,hrAbsenceTypeLabel,hrAbsenceUnitLabel,selectedHrAbsence} from './HrAbsenceCopy';
@@ -47,12 +49,13 @@ export default function HrAbsencesPage({params}:{params:Promise<{orgId:string}>}
  const {orgId}=use(params),language=useP6SelectorLanguage(),copy=getHrAbsenceCopy(language),cap=useResourceCapabilities(),cache=useQueryClient(),[workspace,setWorkspace]=useWorkspaceQuery(defaults);
  const requestSelections=useSearchParams().getAll('absence_request');
  const tenant=useP6Tenant();
+ const demoProjection=nexaFounderScope(tenant.active?.id,tenant.isFounder&&tenant.canOpenDemo&&cap.canRead);
  const [form,setForm]=useState<Row|null|undefined>(),[decision,setDecision]=useState<{row:Row;action:ResourceAbsenceDecisionAction;label:string}|null>(null);
  const [comment,setComment]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [unconfirmed,setUnconfirmed]=useState<{attempt:AbsenceDecisionAttempt;acknowledged:boolean;origin:string}|null>(null);
  const [receipt,setReceipt]=useState<{organizationId:string;acknowledged:boolean}|null>(null);
  const inFlight=useRef(false);
- const query=useQuery({queryKey:['rh-absences',orgId,language],queryFn:()=>load(orgId,language)});
+ const query=useQuery({queryKey:['rh-absences',orgId,language],queryFn:()=>load(orgId,language),enabled:!demoProjection});
  const refresh=async()=>{await cache.invalidateQueries({queryKey:['rh-absences',orgId]});await Promise.all([['resource-360'],['staffing-capacity'],['hr-time-activities']].map(queryKey=>cache.invalidateQueries({queryKey})));};
  const dataOrg=query.data?.organization.id;
  const canVerify=Boolean(cap.canRead&&!tenant.loading&&!tenant.switching&&!tenant.error&&dataOrg&&tenant.active?.id===dataOrg
@@ -62,6 +65,7 @@ export default function HrAbsencesPage({params}:{params:Promise<{orgId:string}>}
   canVerifyContext.current={allowed:canVerify,organizationId:dataOrg};
   return ()=>{canVerifyContext.current={allowed:false,organizationId:dataOrg};};
  },[canVerify,dataOrg]);
+ if(demoProjection)return <NexaCapacityWorkspace orgId={orgId} view="absences"/>;
  if(query.isPending)return <p role="status" className="p-6 text-sm">{copy.loading}</p>;
  if(!query.data||query.error&&(!canVerify||!unconfirmed))return <div className="p-6"><p role="alert">{query.error?.message??copy.unavailable}</p><P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button></div>;
  const data=query.data,person=new Map(data.employees.map(p=>[p.id,p]));
@@ -250,6 +254,23 @@ export default function HrAbsencesPage({params}:{params:Promise<{orgId:string}>}
        balanceAmount('carried','carried_over_amount',copy.balancesTable.carried,true),
        {key:'calculated',label:copy.balancesTable.calculated,value:r=>typeof r.calculated_at==='string'?r.calculated_at:null,filter:{kind:'date'},secondary:true},
       ]}/>)}
-  {workspace.absence_view==='analytics'&&<P6ChartGrid>{[[copy.analytics.status,requests.map(r=>hrAbsenceStatusLabel(r.status,language))],[copy.analytics.type,requests.map(r=>hrAbsenceTypeLabel(r.absence_type_name,language))],[copy.analytics.site,requests.map(r=>hrAbsenceText(r.site_name,language))],[copy.analytics.department,requests.map(r=>hrAbsenceText(r.department_name,language))]].map(([title,values])=>{const counts=(values as string[]).reduce<Record<string,number>>((all,value)=>({...all,[value]:(all[value]??0)+1}),{});return <GovernedResourceChartCard key={String(title)} title={String(title)} description={copy.analytics.description} exportConfig={{type:'bar',nameKey:'label',series:[{key:'count',label:copy.analytics.series,color:'#0284c7'}],data:Object.entries(counts).map(([label,count])=>({label,count}))}}><ResponsiveContainer width="100%" height="100%"><BarChart data={Object.entries(counts).map(([label,count])=>({label,count}))} margin={{top:24,right:16,left:0,bottom:24}}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="label" interval={0}/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" name={copy.analytics.series} fill="#0284c7"><LabelList dataKey="count" position="top"/></Bar></BarChart></ResponsiveContainer></GovernedResourceChartCard>;})}</P6ChartGrid>}
+  {workspace.absence_view==='analytics'&&<P6ChartGrid>{([
+    [copy.analytics.status, requests.map(row=>hrAbsenceStatusLabel(row.status,language))],
+    [copy.analytics.type, requests.map(row=>hrAbsenceTypeLabel(row.absence_type_name,language))],
+    [copy.analytics.site, requests.map(row=>hrAbsenceText(row.site_name,language))],
+    [copy.analytics.department, requests.map(row=>hrAbsenceText(row.department_name,language))],
+   ] as const).map(([title,labels])=>{
+    const data=resourceAbsenceChartCounts(labels);
+    const series=[{key:'count',label:copy.analytics.series,color:'#0284c7'}];
+    return <GovernedResourceChartCard key={title} title={title} description={copy.analytics.description}
+     exportConfig={{type:'bar',nameKey:'label',series,data}}>
+     <ResponsiveContainer width="100%" height="100%">
+      <BarChart data={data} margin={{top:24,right:16,left:0,bottom:24}}>
+       <CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="label" interval={0}/><YAxis allowDecimals={false}/><Tooltip/>
+       <Bar dataKey="count" name={copy.analytics.series} fill={series[0].color}><LabelList dataKey="count" position="top"/></Bar>
+      </BarChart>
+     </ResponsiveContainer>
+    </GovernedResourceChartCard>;
+   })}</P6ChartGrid>}
  </P6PageShell>;
 }

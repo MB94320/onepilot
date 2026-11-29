@@ -1,5 +1,5 @@
 import {createClient} from '../supabase/client';
-import {resourceTimeSaveError, resourceTimeDecisionConfirmed, resourceTimeVersionFilter, resourceTimeRestorableStatus, resourceTimeCanRestore, resourceTimeCanArchive, resourceTimeSubmissionIssue, timeValidationBatchLimit, type TimeSubmissionEntry, type TimeValidationDecision, type TimeValidationEntry} from './resourceTime';
+import {resourceTimeSaveError, resourceTimeDecisionConfirmed, resourceTimeIsSubmitted, resourceTimeRestorableStatus, resourceTimeCanRestore, resourceTimeCanArchive, resourceTimeSubmissionIssue, timeValidationBatchLimit, type TimeSubmissionEntry, type TimeValidationDecision, type TimeValidationEntry} from './resourceTime';
 export type TimeSaveCommand={id:string;expected_updated_at:string|null;values:Record<string,unknown>};
 function sendTimeEntries(organizationId:string,commands:TimeSaveCommand[]){
  return createClient().rpc('p6one_hr_save_time_entries' as never,{p_organization_id:organizationId,p_entries:commands} as never);
@@ -27,38 +27,40 @@ export async function submitOwnTimeEntry(organizationId:string,selfEmployeeId:st
  return {rejected:false} as const;
 }
 
-export async function decideTimeEntries(organizationId:string,rows:readonly TimeValidationEntry[],decision:TimeValidationDecision,comment?:string) {
- if(!rows.length) throw Error('Aucun pointage soumis ne peut recevoir cette décision dans le périmètre.');
+export async function decideTimeEntries(organizationId:string,rows:readonly TimeValidationEntry[],decision:TimeValidationDecision|'reassigned',comment?:string,targetProjectId?:string) {
+ if(!rows.length||rows.some(row=>!resourceTimeIsSubmitted(row)&&!(decision==='reassigned'&&row.validation_manager_status==='rejected'&&row.status==='rejected'&&!row.archived_at))) throw Error('Seuls les pointages soumis et actifs peuvent recevoir cette décision.');
  if(rows.length>timeValidationBatchLimit) throw Error('Affinez le périmètre ou décidez par ligne. Un lot est limité à 62 pointages.');
  if(rows.some(row=>!row.updated_at)) throw Error('Rechargez les pointages pour vérifier leur version.');
-
- const ids=rows.map(row=>row.id);
- let confirmed:unknown;
- if(decision==='approved') {
-  confirmed=await saveTimeEntries(organizationId,rows.map(row=>({
-   id:row.id,expected_updated_at:row.updated_at!,values:{validation_manager_status:decision},
-  })));
- } else {
-  const reason=comment?.trim();
-  if(!reason) throw Error('Indiquez le motif du refus.');
-  // The time RPC does not accept manager_rejection_reason. Compare each row's
-  // loaded version in one statement; the database still governs authority and audit.
-  const versions=rows.map(resourceTimeVersionFilter);
-  const {data,error}=await createClient().from('hr_time_activity_entries')
-   .update({validation_manager_status:decision,manager_rejection_reason:reason,validation_manager_comment:reason})
-   .eq('organization_id',organizationId)
-   .eq('validation_manager_status','submitted')
-   .neq('status','archived')
-   .is('archived_at',null)
-   .or(versions.join(','))
-   .select('id,validation_manager_status');
-  if(error) throw Error(resourceTimeSaveError(error.code,error.message));
-  confirmed=data?.filter(row=>row.validation_manager_status===decision)
-   .map(row=>row.id);
- }
- if(!resourceTimeDecisionConfirmed(ids,confirmed)) {
+ const reason=comment?.trim();
+ if((decision!=='approved'&&!reason)||(reason?.length??0)>2000) throw Error('Indiquez un motif de décision de 2 000 caractères maximum.');
+ if(decision==='reassigned'&&(!targetProjectId||rows.some(row=>!row.canonical_project_id||row.canonical_project_id===targetProjectId))) throw Error('Sélectionnez un projet différent du projet source.');
+ const {data,error}=await createClient().rpc('p6one_hr_decide_time_entries' as never,{
+  p_organization_id:organizationId,
+  p_entries:rows.map(row=>({id:row.id,expected_updated_at:row.updated_at})),
+  p_decision:decision,p_reason:reason??null,p_target_project_id:targetProjectId??null,
+ } as never);
+ if(error) throw Error(resourceTimeSaveError(error.code,error.message));
+ if(!resourceTimeDecisionConfirmed(rows.map(row=>row.id),data)) {
   throw Error('Décision non confirmée pour toutes les lignes. Relisez les états avant de réessayer.');
  }
+}
+
+export async function correctOwnRejectedTimeProject(organizationId:string,selfEmployeeId:string|null,row:TimeSubmissionEntry,targetProjectId:string) {
+ if(resourceTimeSubmissionIssue(row,organizationId,selfEmployeeId)||row.status!=='rejected'||!targetProjectId||row.canonical_project_id===targetProjectId) {
+  throw Error('Choisissez un projet admissible pour votre pointage refusé.');
+ }
+ const saved=await saveTimeEntries(organizationId,[{id:row.id,expected_updated_at:row.updated_at!,values:{canonical_project_id:targetProjectId}}]);
+ if(!resourceTimeDecisionConfirmed([row.id],saved)) throw Error('La correction du projet reste à confirmer. Rechargez le pointage.');
+}
+
+export type TimeDecisionHistoryRow={id:string;actor_id:string|null;recorded_at:string;before_state:string|null;after_state:string|null;
+ reason:string|null;before_project_id:string|null;after_project_id:string|null;before_hours:number|null;after_hours:number|null;
+ before_cost:number|null;after_cost:number|null;before_currency:string|null;after_currency:string|null};
+
+export async function readTimeDecisionHistory(organizationId:string,timeId:string):Promise<TimeDecisionHistoryRow[]> {
+ const {data,error}=await createClient().rpc('p6one_hr_time_decision_history' as never,{p_organization_id:organizationId,p_time_id:timeId} as never);
+ if(error||!Array.isArray(data)) throw Error('L’historique de ce pointage est indisponible.');
+ return data;
 }
 
 export async function archiveTimeEntries(organizationId:string,rows:Parameters<typeof resourceTimeCanArchive>[1],archivedAt:string){

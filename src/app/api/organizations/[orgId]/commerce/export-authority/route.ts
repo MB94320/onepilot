@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { commerceExportAuthority } from "@/lib/business/commerceExportAuthority";
+import { commerceExportAuthority, commerceExportScope } from "@/lib/business/commerceExportAuthority";
 import { getUiContext } from "@/lib/server/auth/uiContext";
 import { createClient } from "@/lib/supabase/server";
 
@@ -16,6 +16,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ org
           p_organization_id: organizationId,
           p_module_key: "commerce",
           p_permission_key: "EXPORT",
+          ...commerceExportScope(organizationId),
         } as never);
       },
     });

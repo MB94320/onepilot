@@ -124,7 +124,9 @@ test('Project 360 opens a scoped Gantt task in READ and restores planning on clo
  assert.match(detail,/scopedTasks\.find\(\(task:AnyRow\)=>taskInProject\(task\)&&projectPlanningTaskId\(task.id\)===planningTaskId\)/);
  assert.match(detail,/if\(planningTask&&taskInProject\(task\)\)replaceContext/);
  assert.match(detail,/onViewTask=\{openPlanningTask\}\s+onEditTask=\{canEditTask \? setTaskEditing : undefined\}/);
- assert.match(detail,/actions=\{planningTask&&canManage&&<>\{canEditTask&&<P6Button/);
+ assert.match(detail,/canOpenTaskStaffing=!tenantLoading&&!tenantSwitching&&!tenantError&&active\?\.id===data\.organization\.id\s*&& \(active\?\.id===orgId\|\|active\?\.slug===orgId\) && allowedModules\.includes\('projects'\) && allowedModules\.includes\('resources'\)/);
+ assert.match(detail,/taskStaffingHref=canOpenTaskStaffing&&planningTask&&!planningTask\.archived_at\s*\?projectTaskStaffingHref\(orgId,id,planningTask\.id,taskView,searchParams\):null/);
+ assert.match(detail,/actions=\{planningTask&&<>\{taskStaffingHref&&<Link href=\{taskStaffingHref\}[\s\S]*?<\/Link>\}\{canEditTask&&<P6Button/);
  assert.match(detail,/canEditTask=canManage&&data\.dependenciesAvailable/);
  assert.match(detail,/planningTaskRequested&&!taskEditing&&!deliverableCreating&&!projectDeliverableRequested&&!milestoneCreating&&<P6Drawer/);
  assert.match(detail,/canEditTask && taskEditing && \(\s*<ProjectTaskEditDrawer/);

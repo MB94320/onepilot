@@ -36,12 +36,13 @@ export async function POST(request: Request) {
   const path = `${user.id}/avatar-${crypto.randomUUID()}.${extensions.get(file.type)}`;
   const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type, cacheControl: "3600", upsert: false });
   if (uploadError) return NextResponse.json({ error: "AVATAR_STORAGE_UNAVAILABLE" }, { status: 503 });
-  const metadata: Record<string, unknown> = { ...user.user_metadata, avatar_path: path };
-  delete metadata.avatar_url;
-  const { error: updateError } = await supabase.auth.updateUser({ data: metadata });
+  const { data: updated, error: updateError } = await supabase.auth.updateUser({ data: { avatar_path: path, avatar_url: null } });
   if (updateError) {
     await supabase.storage.from(BUCKET).remove([path]);
     return NextResponse.json({ error: "AVATAR_PROFILE_UPDATE_FAILED" }, { status: 400 });
+  }
+  if (updated.user?.user_metadata?.avatar_path !== path || updated.user?.user_metadata?.avatar_url != null) {
+    return NextResponse.json({ error: "AVATAR_PROFILE_UPDATE_UNVERIFIED" }, { status: 409 });
   }
   if (ownPath(user.id, previous)) await supabase.storage.from(BUCKET).remove([previous]);
   return NextResponse.json({ updated: true });
@@ -51,11 +52,11 @@ export async function DELETE() {
   const { supabase, user } = await authenticated();
   if (!user) return NextResponse.json({ error: "AUTHENTICATION_REQUIRED" }, { status: 401 });
   const previous = user.user_metadata?.avatar_path;
-  const metadata = { ...user.user_metadata };
-  delete metadata.avatar_path;
-  delete metadata.avatar_url;
-  const { error: updateError } = await supabase.auth.updateUser({ data: metadata });
+  const { data: updated, error: updateError } = await supabase.auth.updateUser({ data: { avatar_path: null, avatar_url: null } });
   if (updateError) return NextResponse.json({ error: "AVATAR_PROFILE_UPDATE_FAILED" }, { status: 400 });
+  if (!updated.user || updated.user.user_metadata?.avatar_path != null || updated.user.user_metadata?.avatar_url != null) {
+    return NextResponse.json({ error: "AVATAR_PROFILE_UPDATE_UNVERIFIED" }, { status: 409 });
+  }
   if (ownPath(user.id, previous)) {
     const { error } = await supabase.storage.from(BUCKET).remove([previous]);
     if (error) return NextResponse.json({ error: "AVATAR_REMOVE_FAILED" }, { status: 409 });

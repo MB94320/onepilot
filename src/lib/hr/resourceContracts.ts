@@ -54,21 +54,38 @@ export type ResourceAuditRow = {
   id: string; organization_id: string; employee_id: string | null; entity_type: string;
   entity_id: string | null; action: string; performed_by_name: string | null; performed_by?: string | null; performed_at: string;
 };
-const auditTitles: Readonly<Record<string,string>> = {
-  created: 'Création', updated: 'Modification', archived: 'Archivage', reactivated: 'Réactivation', deleted: 'Suppression',
+type AuditLocale = "fr" | "en";
+type AuditLabel = readonly [string, string];
+const auditTitles: Readonly<Record<string, AuditLabel>> = {
+  created: ["Création", "Created"], updated: ["Modification", "Updated"], archived: ["Archivage", "Archived"],
+  reactivated: ["Réactivation", "Reactivated"], deleted: ["Suppression", "Deleted"],
 };
-export function resourceAuditEntityLabel(type:string){
- const labels:Readonly<Record<string,string>>={employee:'Ressource',contract:'Contrat',time_activity:'Temps & activités',skill_assessment:'Évaluation de compétence',assignment:'Affectation',staffing_need:'Besoin de staffing',staffing_need_skill:'Compétence requise',legacy_time_activity:'Temps historique',onboarding:'Plan d’intégration',review:'Entretien',review_cycle:'Cycle d’entretiens',recruitment:'Recrutement',hr_reference:'Référentiel RH'};
- return Object.hasOwn(labels,type)?labels[type]:'Objet RH';
+const auditEntityLabels: Readonly<Record<string, AuditLabel>> = {
+  employee: ["Ressource", "Employee"], contract: ["Contrat", "Contract"], time_activity: ["Temps & activités", "Time and activities"],
+  skill_assessment: ["Évaluation de compétence", "Skill assessment"], assignment: ["Affectation", "Assignment"],
+  staffing_need: ["Besoin de staffing", "Staffing need"], staffing_need_skill: ["Compétence requise", "Required skill"],
+  legacy_time_activity: ["Temps historique", "Historical time"], onboarding: ["Plan d’intégration", "Onboarding plan"],
+  review: ["Entretien", "Review"], review_cycle: ["Cycle d’entretiens", "Review cycle"],
+  recruitment: ["Recrutement", "Recruitment"], hr_reference: ["Référentiel RH", "HR reference data"],
+};
+function auditLabel(labels: Readonly<Record<string, AuditLabel>>, key: string, fallback: AuditLabel, locale: AuditLocale) {
+  return (Object.hasOwn(labels, key) ? labels[key] : fallback)[locale === "en" ? 1 : 0];
 }
-/** Display an actual persisted event, never a synthetic local audit row. */
-export function resourceAuditPresentation(row: ResourceAuditRow) {
+export function resourceAuditEntityLabel(type: string, locale: AuditLocale = "fr") {
+  return auditLabel(auditEntityLabels, type, ["Objet RH", "HR record"], locale);
+}
+/** Present a persisted event in the active locale. */
+export function resourceAuditPresentation(row: ResourceAuditRow, locale: AuditLocale = "fr") {
+  const entity = resourceAuditEntityLabel(row.entity_type, locale);
+  const description = locale === "en" ? `Recorded event for ${entity}.`
+    : row.entity_type === 'contract' ? 'Événement persisté sur le contrat.'
+    : row.entity_type === 'employee' ? 'Événement persisté sur la fiche ressource.'
+    : `Événement persisté : ${entity}.`;
   return {
     id: row.id, organization_id: row.organization_id, entity_type: row.entity_type,
     entity_id: row.entity_id, action: row.action,
-    title: Object.hasOwn(auditTitles,row.action) ? auditTitles[row.action] : 'Événement RH',
-    description: row.entity_type === 'contract' ? 'Événement persisté sur le contrat.' : row.entity_type === 'employee'?'Événement persisté sur la fiche ressource.':`Événement persisté : ${resourceAuditEntityLabel(row.entity_type)}.`,
-    actor_name: row.performed_by_name, created_at: row.performed_at,
+    title: auditLabel(auditTitles, row.action, ["Événement RH", "HR event"], locale),
+    description, actor_name: row.performed_by_name, created_at: row.performed_at,
   };
 }
 /** A blank rate is unknown; explicit zero is a valid source value. */

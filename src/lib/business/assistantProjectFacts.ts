@@ -41,3 +41,19 @@ export function assistantProjectDirectoryFacts(project:{id:string;code:string;na
   tasks:null,risks:null,actions:null,qualityReadable,coverage:"directory" as const};
 }
 export type AssistantProjectFacts=ReturnType<typeof assistantProjectFacts>|ReturnType<typeof assistantProjectDirectoryFacts>;
+
+/** Preserve missing source coverage in portfolio totals. */
+export function assistantPortfolioEvidence(projects: readonly AssistantProjectFacts[]) {
+ if (new Set(projects.map(project=>project.projectId)).size!==projects.length) return null;
+ const metrics=['tasks','risks','actions'] as const;
+ const total=(metric:(typeof metrics)[number])=>projects.every(project=>project[metric]!==null)
+  ?projects.reduce((sum,project)=>sum+project[metric]!,0):null;
+ return {
+  projects,
+  totals:{tasks:total('tasks'),risks:total('risks'),actions:total('actions')},
+  sources:projects.map(project=>({
+   projectId:project.projectId,code:project.code,coverage:project.coverage,
+   measured:metrics.filter(metric=>project[metric]!==null),
+  })),
+ };
+}

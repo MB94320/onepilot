@@ -1,6 +1,11 @@
 import {p6MeasuredNumber,p6SumMeasuredNumbers} from '../p6-ui/formatters.ts';
 import {measuredIndex,measuredVariance} from './projectHealthProjection.ts';
-import {financePeriodForecast,type FinancePeriod} from '../business/financePeriods.ts';
+import {financePeriodEconomics,financePeriodForecast,type FinancePeriod} from '../business/financePeriods.ts';
+
+export function projectActualMarginPercent(period: FinancePeriod): number | null {
+ const measure=financePeriodEconomics(period);
+ return measure.production!==null&&measure.production>0?measure.marginRate:null;
+}
 
 type Period={project_id?:string|null;forecast_production_amount?:number|null;forecast_cost_amount?:number|null};
 /** Read-only adapter of Finance periods. Never use legacy project defaults as actuals. */
@@ -42,4 +47,43 @@ export function projectManagementForecast(
  if (!periodStart || !canonicalPeriods) return financePeriodForecast({});
  const matching = canonicalPeriods.filter(row => row.period_start === periodStart);
  return financePeriodForecast(matching.length === 1 ? matching[0] : {});
+}
+
+/** Aggregate the monthly metrics view for a single reporting currency.
+ * One unknown contribution invalidates that measure, without hiding the other series.
+ */
+export function monthlyProjectFinancialSeries(rows: readonly Record<string, unknown>[]) {
+  const keys = ["pv", "ev", "ac", "production_amount"] as const;
+  type Amounts = Record<(typeof keys)[number], number | null>;
+  const empty = (): Amounts => ({ pv: 0, ev: 0, ac: 0, production_amount: 0 });
+  const add = (left: number | null, right: number | null) =>
+    left === null || right === null ? null : left + right;
+  const months = new Map<string, Amounts>();
+  for (const row of rows) {
+    if (typeof row.period_start !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.period_start)) continue;
+    const month = row.period_start.slice(0, 7);
+    const totals = months.get(month) ?? empty();
+    for (const key of keys) {
+      const value = p6MeasuredNumber(row[key]);
+      totals[key] = add(totals[key], value === null ? null : Math.round(value * 100));
+    }
+    months.set(month, totals);
+  }
+  const cumulative = empty();
+  const euros = (cents: number | null) => cents === null ? null : cents / 100;
+  return [...months].sort(([a], [b]) => a.localeCompare(b)).map(([month, value]) => {
+    cumulative.pv = add(cumulative.pv, value.pv);
+    cumulative.ev = add(cumulative.ev, value.ev);
+    cumulative.ac = add(cumulative.ac, value.ac);
+    return {
+      month,
+      VP: euros(cumulative.pv),
+      VA: euros(cumulative.ev),
+      CR: euros(cumulative.ac),
+      costs: euros(value.ac),
+      production: euros(value.production_amount),
+      margin: value.production_amount !== null && value.production_amount > 0 && value.ac !== null
+        ? Math.round((1 - value.ac / value.production_amount) * 1000) / 10 : null,
+    };
+  });
 }

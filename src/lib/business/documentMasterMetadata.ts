@@ -1,5 +1,16 @@
 export type DocumentMasterMetadata={kind:'reference'}|{kind:'private';sizeBytes:number|null;contentType:string|null};
 
+/** Private version bindings use a different object key from the catalogue master. */
+export function privateDocumentVersionReference(value:unknown,bucket:string|undefined,tenant:string,document:string,version:string) {
+ if(typeof value!=='string'||!bucket||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(bucket))return null;
+ const pathPrefix=[tenant,document,version].join('/')+'/';
+ const referencePrefix='storage://'+bucket+'/'+pathPrefix;
+ if(!value.startsWith(referencePrefix))return null;
+ const filename=value.slice(referencePrefix.length);
+ if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(filename))return null;
+ return {bucket,path:pathPrefix+filename,filename};
+}
+
 export function privateDocumentMasterMetadata(size:unknown,contentType:unknown) {
  return {
   kind:'private',

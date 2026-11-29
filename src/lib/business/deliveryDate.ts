@@ -1,14 +1,35 @@
+import {dateDay} from './calendar.ts';
+import {operationalStatusIsTerminal} from './taxonomies.ts';
+
 /** Projected current date; the initial planned commitment stays unchanged. */
 export function deliveryEffectiveDate(row:{planned_date:string|null;replanned_date?:string|null}){
  return row.replanned_date??row.planned_date;
 }
 
-export function deliveryIsOverdue(row: Parameters<typeof deliveryEffectiveDate>[0] & {status: string; actual_date?: string|null}, today: string) {
- const due=deliveryEffectiveDate(row);
- return Boolean(due && due<today && !row.actual_date && !["accepted","cancelled","delivered"].includes(row.status.toLowerCase()));
+type DeliveryTiming = {
+ planned_date?: unknown;
+ replanned_date?: unknown;
+ actual_delivery_date?: unknown;
+ actual_date?: unknown;
+ accepted_date?: unknown;
+ archived_at?: unknown;
+ status?: unknown;
+};
+
+export function deliveryIsOverdue(row: DeliveryTiming, today: string) {
+ if(row.archived_at||row.actual_delivery_date||row.actual_date||row.accepted_date||operationalStatusIsTerminal(row.status))return false;
+ const due=row.replanned_date??row.planned_date;
+ if(typeof due!=='string')return false;
+ try{return dateDay(due)<dateDay(today);}
+ catch{return false;}
 }
 
 /** Control decisions are not a transmission or a client acceptance. */
-export function deliveryValidationLabel(row:{status:string;internalChecksComplete?:boolean}){
- return row.status==='DRAFT'&&row.internalChecksComplete?'Contrôles internes validés':row.status;
+export function deliveryInternalApproval(row:{status:string;internalChecksComplete?:boolean}){
+ return row.status.trim().toUpperCase()==='DRAFT'&&row.internalChecksComplete===true;
+}
+
+export function deliveryValidationLabel(row:Parameters<typeof deliveryInternalApproval>[0],locale:'fr'|'en'='fr'){
+ if(!deliveryInternalApproval(row))return row.status;
+ return locale==='en'?'Internal checks approved':'Contrôles internes validés';
 }

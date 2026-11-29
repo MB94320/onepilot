@@ -1,6 +1,7 @@
 import {qualityFieldReferences,qualityReferenceEntry,riskScore,riskStrategyOptions} from './taxonomies.ts';
 import {PROJECT_MUTATION_FIELDS} from '../projects/projectMutationContract.ts';
 import {qualityNcActionLinks} from '../projects/qualityNcNavigation.ts';
+import {isPlanningDate} from '../projects/planningRecord.ts';
 
 export function qualityProjectProjectionFailure(error: {code: string; message: string}|null, data: unknown) {
  if(error?.code==='PGRST202'||error?.code==='42883')return 'QUALITY_PROJECT_PROJECTION_MISSING';
@@ -111,6 +112,24 @@ export function validateQualityRecord(table:QualityRecordTable,row:Record<string
   if(issue)throw Error(issue);
  }
 }
+export function qualityActionNeedsEffectiveness(row:Record<string,unknown>):boolean{
+ const source=String(row.source_entity_type??'').trim()||String(row.origin_type??'').trim();
+ const category=String(row.action_category??'').trim()||String(row.action_type??'').trim();
+ return ['nonconformity','audit_response'].includes(source)&&['corrective','recurrence_prevention'].includes(category);
+}
+
+export function qualityActionHasEvidence(row:Record<string,unknown>):boolean{
+ return [row.proof_reference,row.evidence_url].some(value=>typeof value==='string'&&Boolean(value.trim()));
+}
+
+export function qualityActionHasDatedResult(row:Record<string,unknown>):boolean{
+ return isPlanningDate(row.effectiveness_review_date)&&typeof row.actual_result==='string'&&Boolean(row.actual_result.trim());
+}
+
+export function qualityActionHasEffectiveResult(row:Record<string,unknown>):boolean{
+ return row.effectiveness_status==='effective'&&qualityActionHasDatedResult(row);
+}
+
 export type QualityNcClosureFailure='incomplete_8d'|'root_cause_required'|'team_leader_required'|'effectiveness_required'|'lessons_required'|'capa_link_unverified'|'capa_required'|'capa_not_verified';
 
 /** Closure requires evidence from CAPA whose relation to this NC can be confirmed. */
@@ -121,7 +140,7 @@ export function qualityClosureFailures(row:Record<string,unknown>,actions:Record
  if(validateEightD(eightD)){
   if(!eightD.team.some(member=>member.role==='leader'))failures.push('team_leader_required');
   const efficacy=eightD.effectiveness;
-  if(efficacy.effective!==true||!efficacy.expected.trim()||!efficacy.criterion.trim()||!efficacy.result.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(efficacy.reviewDate)||!efficacy.verifierId||!eightD.steps.d6.evidence.trim())failures.push('effectiveness_required');
+  if(efficacy.effective!==true||!efficacy.expected.trim()||!efficacy.criterion.trim()||!efficacy.result.trim()||!isPlanningDate(efficacy.reviewDate)||!efficacy.verifierId||!eightD.steps.d6.evidence.trim())failures.push('effectiveness_required');
   if(!eightD.capitalization.trim())failures.push('lessons_required');
  }
  const isCorrective=(action:Record<string,unknown>)=>['corrective','recurrence_prevention'].includes(String(action.action_category??'').trim()||String(action.action_type??'').trim());
@@ -129,7 +148,7 @@ export function qualityClosureFailures(row:Record<string,unknown>,actions:Record
  const corrective=rows.filter(isCorrective);
  if(unverified.some(isCorrective))failures.push('capa_link_unverified');
  if(!corrective.length)failures.push('capa_required');
- if(corrective.some(action=>action.status!=='closed'||action.closure_validated!==true||action.effectiveness_status!=='effective'||!/^\d{4}-\d{2}-\d{2}$/.test(String(action.effectiveness_review_date??''))||!String(action.actual_result??'').trim()||!(String(action.proof_reference??'').trim()||String(action.evidence_url??'').trim())))failures.push('capa_not_verified');
+ if(corrective.some(action=>action.status!=='closed'||action.closure_validated!==true||!qualityActionHasEffectiveResult(action)||!qualityActionHasEvidence(action)))failures.push('capa_not_verified');
  return failures;
 }
 export function isQualityRecordTable(value:unknown):value is QualityRecordTable{return qualityRecordTables.includes(value as QualityRecordTable);}
@@ -143,7 +162,11 @@ export function actionBlocksCloseout(row:Record<string,unknown>):boolean{
 /** One lifecycle predicate for Project, Quality and action-plan projections.
  * A critical Done/Closed without approved proof remains an open reservation. */
 export function qualityActionIsOpen(row:Record<string,unknown>):boolean{
- return !row.archived_at&&(actionBlocksCloseout(row)||!['done','completed','closed','cancelled','archived'].includes(String(row.status)));
+ if(row.archived_at||['cancelled','archived'].includes(String(row.status)))return false;
+ if(actionBlocksCloseout(row)||!['done','completed','closed'].includes(String(row.status)))return true;
+ return qualityActionNeedsEffectiveness(row)
+  &&!(row.status==='closed'&&row.closure_validated===true&&row.closure_validated_by
+    &&row.closure_validated_at&&row.closed_at&&qualityActionHasEvidence(row)&&qualityActionHasEffectiveResult(row));
 }
 export function qualityActionDueDate(row:Record<string,unknown>):string|null{
  const value=row.replanned_due_date||row.due_date;

@@ -1,4 +1,11 @@
+import {hasLocalDemoContext} from '../ui/demoEnvironment.ts';
 import {financePaymentTermsSupported,financePeriodChangedPatch,financePeriodCommandBusinessError,financePeriodCommandBounds,financePeriodRequiredScopes,parseFinancePeriodCommand,type FinancePeriodCommandPatch,type FinancePeriodWriteScope} from './periodCommand.ts';
+
+/** The staged RPC is qualified against the dedicated DEMO schema only. */
+export function financeUsesPeriodRpc(apiUrl?:string,localDemoUrl?:string,rehearsal=false){
+ return apiUrl==='https://rstazhtzkfftspusooqc.supabase.co'
+  || (rehearsal&&hasLocalDemoContext('localhost',apiUrl,localDemoUrl));
+}
 
 export class FinancePeriodCommandError extends Error {
  readonly code:string;

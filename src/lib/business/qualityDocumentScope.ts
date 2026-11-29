@@ -7,7 +7,7 @@ const gapLabels: Record<string,string> = {
   "Responsable non renseigné": "Owner not provided",
   "Version non renseignée": "Version not provided",
   "Publication sans fichier référencé": "Publication without a referenced file",
-  "Fichier obligatoire non référencé": "Mandatory file not referenced",
+  "Référence directe obligatoire absente du catalogue": "Mandatory direct reference missing from the catalogue",
   "Statut non référencé": "Unregistered status",
   "Statut non renseigné": "Status not provided",
 };

@@ -8,6 +8,7 @@ import {Bar, BarChart, CartesianGrid, Legend, Line, LineChart} from 'recharts';
 import {GoldenBlock, goldenInputClassName, goldenPrimaryButtonClassName, goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {P6Accordion, P6Button, P6CoverageNotice, P6EmptyState, P6KpiCard, P6KpiGrid, P6PageHeader, P6PageShell, P6SemanticBadge} from '@/components/p6/P6Primitives';
 import {P6ChartCard} from '@/components/p6/P6ChartCard';
+import {ProjectTimeCostsPanel} from '@/components/finance/ProjectTimeCostsPanel';
 import {P6ChartXAxis, P6ChartYAxis, P6ChartTooltip} from '@/components/p6/P6ChartFormatting';
 import {P6ChartGrid} from '@/components/p6/P6ChartGrid';
 import {P6BusinessAlert} from '@/components/p6/P6BusinessAlert';
@@ -23,6 +24,7 @@ import {requestPilotageAuthority, type PilotageAuthorityScope} from '@/lib/pilot
 import {executiveProjectStatus, executiveScopeHref, type executiveDashboard, type ExecutiveProject, type ExecutiveRead, type ExecutiveScope} from '@/lib/pilotage/executiveDashboard';
 import {pilotageProjectDetailHref} from '@/lib/pilotage/projectScope';
 import {executiveMilestoneHref, executiveObjectiveHref, executiveObjectiveSourceHref, executiveQualityActionHref, executiveRiskHref, executiveStaffingHref, type ExecutiveObjectiveReading, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
+import {qualityNcLabel} from '@/components/quality/qualityNcCopy';
 import {getPilotageExecutiveCopy} from './pilotageExecutiveCopy';
 import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
 import {PilotageDecisionWorkspace} from './PilotageDecisionWorkspace';
@@ -33,11 +35,13 @@ const objectiveViewDefaults = {pilotage_objectives_view:'all'} as {pilotage_obje
 
 type DashboardProps = {
   orgId: string;
+  organizationId: string;
   organization: string;
   scope: ExecutiveScope;
   projects: ExecutiveRead<ExecutiveProject>;
   financeState: ExecutiveRead<never>['state'];
   canReadFinance: boolean;
+  canOpenTime: boolean;
   summary: ReturnType<typeof executiveDashboard>;
   signals: ExecutiveSignals;
   objectives: {state: ExecutiveRead<never>['state']; measurementState: ExecutiveRead<never>['state']; rows: ExecutiveObjectiveReading[]};
@@ -56,7 +60,7 @@ export function PilotageExecutiveDashboard(props: DashboardProps | {failure: 'de
   return <ExecutiveWorkspace {...props}/>;
 }
 
-function ExecutiveWorkspace({orgId, organization, scope, projects, financeState, canReadFinance, summary, signals, objectives}: DashboardProps) {
+function ExecutiveWorkspace({orgId, organizationId, organization, scope, projects, financeState, canReadFinance, canOpenTime, summary, signals, objectives}: DashboardProps) {
   const language = useP6SelectorLanguage();
   const copy = getPilotageExecutiveCopy(language);
   const signalsCopy = getPilotageSignalsCopy(language);
@@ -166,6 +170,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
   const qualityEvidence = signals.quality.state === 'complete' || signals.quality.state === 'partial'
     ? signals.quality.evidence : undefined;
   const qualityCopy = signalsCopy.qualityEvidence;
+  const capaClosures = signals.quality.closures;
   const riskEvidence = signals.risks.state === 'complete' || signals.risks.state === 'partial'
     ? signals.risks.evidence : undefined;
   const riskCopy = signalsCopy.riskEvidence;
@@ -236,6 +241,8 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
       action={projects.state === 'unavailable' || (financeState === 'unavailable' && summary.validScope) ? <P6Button onClick={() => router.refresh()}>{copy.retry}</P6Button> : undefined}>
       <ul className="list-disc space-y-1 ps-4">{coverage.map(message => <li key={message}>{message}</li>)}</ul>
     </P6CoverageNotice>}
+    {scope.valid && canReadFinance && <ProjectTimeCostsPanel organizationId={organizationId} orgId={orgId}
+      projectId={scope.projectId} projectLabel={selected?.code} year={scope.year} consumer="pilotage" canOpenTime={canOpenTime}/>}
     {summary.validScope && <GoldenBlock title={signalsCopy.title} subtitle={signalsCopy.subtitle}>
       <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {domainSignals.map(signal => <div key={signal.key} className="min-w-0 space-y-1 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
@@ -282,6 +289,18 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
         </div>}
         action={<P6Button onClick={() => router.refresh()}>{qualityCopy.retry}</P6Button>}
       />}
+    {summary.validScope && capaClosures && capaClosures.count > 0 &&
+      <GoldenBlock title={signalsCopy.capaClosures.title + ' · ' + number(capaClosures.count)} subtitle={signalsCopy.capaClosures.detail}>
+        <ul className="space-y-2">
+          {capaClosures.actions.map(action => {
+            const href = executiveQualityActionHref(orgId, action);
+            return <li className="flex flex-wrap items-center gap-2" key={action.id}>
+              {href && <Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{action.code} · {action.title}</Link>}
+              <span>{signalsCopy.capaClosures.closedOn} {date(action.closedOn)}</span>
+            </li>;
+          })}
+        </ul>
+      </GoldenBlock>}
     {summary.validScope && riskEvidence && (riskEvidence.confirmedCount > 0 || riskEvidence.unqualifiedCount > 0) &&
       <P6BusinessAlert tone="risk" title={riskCopy.title} source={riskCopy.source} recommendation={riskCopy.recommendation}
         observed={<div className="space-y-2">
@@ -299,6 +318,27 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
           </ul>}
         </div>}/>
     }
+    {summary.validScope && signals.risks.treatmentSourceState === 'unavailable' &&
+      <P6CoverageNotice tone="warning" title={locale==='fr'?'Plans de traitement indisponibles':'Risk treatment plans unavailable'}>
+        {locale==='fr'?'Le registre des actions est indisponible. La criticité reste calculée depuis le registre des risques.':'The action register is unavailable. Risk scores still come from the risk register.'}
+      </P6CoverageNotice>}
+    {summary.validScope && !!signals.risks.treatments?.length &&
+      <GoldenBlock title={locale==='fr'?'Plans de traitement des risques':'Risk treatment plans'}>
+        <ul className="space-y-2">
+          {signals.risks.treatments.map(({risk,action,status})=>{
+            const riskHref=executiveRiskHref(orgId,risk);
+            const actionHref=executiveQualityActionHref(orgId,action);
+            return <li key={action.id} className="text-sm">
+              {riskHref?<Link href={riskHref} prefetch={false} className={goldenSecondaryButtonClassName}>{risk.code}</Link>:risk.code}
+              {' · '+risk.title+' · '+number(risk.score)+'/16 · '}
+              {actionHref?<Link href={actionHref} prefetch={false} className={goldenSecondaryButtonClassName}>{[action.code,action.title].join(" · ")}</Link>:[action.code,action.title].join(" · ")}
+              {' · '+formatP6Date(action.due,{locale})}
+              {action.owner?' · '+action.owner:''}
+              <P6SemanticBadge semanticValue={status} label={qualityNcLabel('action_status',status,locale==='en')}/>
+            </li>;
+          })}
+        </ul>
+      </GoldenBlock>}
     <PilotageDecisionWorkspace orgId={orgId} scope={scope} summary={summary} financeState={financeState}
       objectives={objectives} canReadFinance={canReadFinance} canWriteObjectives={canWriteObjectives}
       language={language} exportPolicy={policy(['projects', 'finance'])}/>
@@ -312,7 +352,11 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
           </BarChart></PilotageMeasuredPlot>
         </P6ChartCard>
       </P6ExportPolicyProvider>
-      <P6ExportPolicyProvider value={policy(['projects', 'finance'])}>
+      {financeState==='denied'||financeState==='unavailable' ?
+        <P6CoverageNotice title={copy.financeChart} tone="warning">
+          {financeState==='denied'?copy.financeReadDenied:copy.financeReadUnavailable}
+        </P6CoverageNotice> :
+        <P6ExportPolicyProvider value={policy(['projects', 'finance'])}>
         <P6ChartCard title={copy.financeChart} description={summary.currency?copy.financeChartDetailForCurrency(summary.currency):copy.financeChartDetail} canCopy={canCopy} canExport={canExport}
           exportConfig={{type: 'line', data: financeData, nameKey: 'month', unit: summary.currency??undefined, columnLabels: {month: copy.month}, series: financeExportSeries}}>
           <PilotageMeasuredPlot><LineChart data={financeData} accessibilityLayer>
@@ -320,7 +364,7 @@ function ExecutiveWorkspace({orgId, organization, scope, projects, financeState,
             {financeSeries.map(series => <Line key={series.key} dataKey={series.key} name={series.label} stroke={series.color} strokeWidth={2} dot={{r:3}} {...p6ChartMotion}/>)}
           </LineChart></PilotageMeasuredPlot>
         </P6ChartCard>
-      </P6ExportPolicyProvider>
+      </P6ExportPolicyProvider>}
     </P6ChartGrid>
     {summary.validScope && <GoldenBlock title={signalsCopy.objectives} subtitle={signalsCopy.objectivesSubtitle} semantic="operational">
       {objectives.state !== 'complete' ? <P6CoverageNotice title={copy.coverage} tone="warning">{signalsCopy.objectiveUnavailable}</P6CoverageNotice>

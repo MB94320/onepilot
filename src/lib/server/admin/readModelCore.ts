@@ -57,7 +57,7 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
    if(result.error.code==='PGRST202'){
     const query=db.from("canonical_tenant_seats").select("organization_id,plan_code,seats_limit,seats_used,seats_reserved");
     const technical=await (context.scope==='tenant'?query.eq("organization_id",context.activeTenantId!):query);
-    if(technical.error)throw Error('SOURCE_OF_TRUTH_UNAVAILABLE');
+    if(technical.error)return {commercial:preparedCatalogue as CommercialCatalogue,commercialState:'PREPARED' as const,priceGuarantees:[] as AdminRow[],commercialEligibilities:[] as AdminRow[],commercialDiscounts:[] as AdminRow[],licenseRows:[] as AdminRow[]};
     const rows=(technical.data??[]) as unknown as AdminRow[];assertTenantProjection(context,rows);
     const licenses=rows.map(t=>({id:String(t.organization_id),organization_id:t.organization_id,licensed_seats:t.plan_code==='solo'?1:null,used_seats:t.seats_used,reserved_seats:t.seats_reserved,available_seats:t.plan_code==='solo'?1-Number(t.seats_used)-Number(t.seats_reserved):null,technical_limit:t.seats_limit}));
     return {commercial:preparedCatalogue as CommercialCatalogue,commercialState:'PREPARED' as const,priceGuarantees:[] as AdminRow[],commercialEligibilities:[] as AdminRow[],commercialDiscounts:[] as AdminRow[],licenseRows:licenses};

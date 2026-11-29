@@ -34,6 +34,7 @@ import {
 import { P6SectionCard as HrSectionCard, P6SemanticBadge } from "@/components/p6/P6Primitives";
 import type { GoldenColumn } from "@/components/golden/GoldenTable";
 import { P6DataTable } from "@/components/p6/P6DataTable";
+import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
 
 type DynamicValue = ReturnType<typeof JSON.parse>;
 type AnyRow = Record<string, DynamicValue>;
@@ -132,37 +133,40 @@ function AlertColumn({
 
 export function ProjectAlertsPanel({
   items,
-  title = "Alertes qualité",
-  description = "Contrôle des données, dérives, risques et décisions nécessitant une action.",
+  title,
+  description,
 }: {
   items: ProjectAlertItem[];
   title?: string;
   description?: string;
 }) {
+  const english=useP6SelectorLanguage()==="EN";
   const active = items.filter((item) => item.count > 0);
   const critical = items.reduce((total, item) => total + item.count, 0);
   const controlled = items.length - active.length;
   return (
-    <HrSectionCard icon={ShieldAlert} title={title} description={description}>
+    <HrSectionCard icon={ShieldAlert}
+      title={title??(english?"Quality alerts":"Alertes qualité")}
+      description={description??(english?"Data checks, deviations, risks and decisions requiring action.":"Contrôle des données, dérives, risques et décisions nécessitant une action.")}>
       <GoldenAlertsShell>
         <AlertColumn
           icon={BellRing}
-          title="Synthèse"
-          subtitle="Lecture rapide de la santé et des priorités."
+          title={english?"Summary":"Synthèse"}
+          subtitle={english?"Overview of health and priorities.":"Lecture rapide de la santé et des priorités."}
           iconClassName="bg-indigo-100 text-indigo-700 dark:bg-indigo-900/45 dark:text-indigo-200"
         >
           <dl className="space-y-3 text-sm">
             {[
-              ["Points nécessitant une action",critical,critical?"text-rose-700 dark:text-rose-300":"text-emerald-700 dark:text-emerald-300"],
-              ["Contrôles maîtrisés",`${controlled}/${items.length}`,"text-emerald-700 dark:text-emerald-300"],
-              ["Niveau de vigilance",critical>8?"Critique":critical>0?"À surveiller":"Maîtrisé",critical>8?"text-rose-700 dark:text-rose-300":critical>0?"text-amber-700 dark:text-amber-300":"text-emerald-700 dark:text-emerald-300"]
+              [english?"Items requiring action":"Points nécessitant une action",critical,critical?"text-rose-700 dark:text-rose-300":"text-emerald-700 dark:text-emerald-300"],
+              [english?"Checks under control":"Contrôles maîtrisés",`${controlled}/${items.length}`,"text-emerald-700 dark:text-emerald-300"],
+              [english?"Attention level":"Niveau de vigilance",critical>8?(english?"Critical":"Critique"):critical>0?(english?"Watch":"À surveiller"):(english?"Under control":"Maîtrisé"),critical>8?"text-rose-700 dark:text-rose-300":critical>0?"text-amber-700 dark:text-amber-300":"text-emerald-700 dark:text-emerald-300"]
             ].map(([label,value,tone])=><div key={String(label)} className="flex justify-between gap-3"><dt className="text-slate-500 dark:text-slate-400">{label}</dt><dd className={`font-semibold ${tone}`}>{value}</dd></div>)}
           </dl>
         </AlertColumn>
         <AlertColumn
           icon={AlertTriangle}
-          title="Alertes"
-          subtitle="Points nécessitant une vérification ou une action."
+          title={english?"Alerts":"Alertes"}
+          subtitle={english?"Items requiring a check or action.":"Points nécessitant une vérification ou une action."}
           iconClassName="bg-emerald-100 text-emerald-700 dark:bg-emerald-900/45 dark:text-emerald-200"
         >
           {active.length ? (
@@ -176,24 +180,24 @@ export function ProjectAlertsPanel({
                     {item.label}
                   </p>
                   <span className="rounded-full bg-sky-100 px-2.5 py-1 text-[10px] font-semibold text-sky-700 dark:bg-sky-900/55 dark:text-sky-200">
-                    À SUIVRE
+                    {english?"FOLLOW-UP":"À SUIVRE"}
                   </span>
                 </div>
                 <p className="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">
-                  {item.count} élément(s). {item.impact}
+                  {item.count} {english?(item.count===1?"item":"items"):(item.count===1?"élément":"éléments")}. {item.impact}
                 </p>
               </div>
             ))
           ) : (
             <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4 text-sm font-semibold text-emerald-700 dark:border-emerald-800/45 dark:bg-emerald-900/20 dark:text-emerald-200">
-              Aucune alerte active sur ce périmètre.
+              {english?"No active alerts in this scope.":"Aucune alerte active sur ce périmètre."}
             </div>
           )}
         </AlertColumn>
         <AlertColumn
           icon={Lightbulb}
-          title="Recommandations"
-          subtitle="Actions suggérées pour améliorer le pilotage."
+          title={english?"Recommendations":"Recommandations"}
+          subtitle={english?"Suggested actions to improve oversight.":"Actions suggérées pour améliorer le pilotage."}
           iconClassName="bg-amber-100 text-amber-700 dark:bg-amber-900/45 dark:text-amber-200"
         >
           {(active.length ? active : items.slice(0, 2))
@@ -246,7 +250,7 @@ export function ProjectAlertsPanel({
               </div>
               <div className="mt-3 flex items-end justify-between gap-4">
                 <p className="text-xs leading-5 text-slate-600 dark:text-slate-300">
-                  {item.impact} Action : {item.action}
+                  {item.impact} {english?"Action:":"Action :"} {item.action}
                 </p>
                 <span
                   className={`text-2xl font-semibold ${accent === "rose" ? "text-rose-700 dark:text-rose-200" : accent === "amber" ? "text-amber-700 dark:text-amber-200" : "text-emerald-700 dark:text-emerald-200"}`}

@@ -9,7 +9,7 @@ import {readAuthorizedCommerceReporting} from '@/lib/business/commerceReportingR
 import {documentReadAuthority} from '@/lib/business/documentExportAuthority';
 import {documentReviewProjection, documentReviewStatuses} from '@/lib/business/documentReferences';
 import type {CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
-import {executiveCommerceSignal, executiveDocumentReviewSourceSignal, executiveMilestoneSourceSignal, executiveObjectives, executiveQualityWithEvidence, executiveRiskWithEvidence, executiveSignal, executiveStaffingAssignmentStatusValues, executiveStaffingNeedStatusValues, executiveStaffingPeriodSignal, executiveStaffingSignal, type ExecutiveMilestone, type ExecutiveObjective, type ExecutiveObjectiveMeasurement, type ExecutiveRisk, type ExecutiveStaffingAssignment, type ExecutiveStaffingNeed} from '@/lib/pilotage/executiveSignals';
+import {executiveCommerceSignal, executiveDocumentReviewSourceSignal, executiveMilestoneSourceSignal, executiveObjectives, executiveCapaClosures, executiveQualityWithEvidence, executiveRiskWithEvidence, executiveRiskTreatments, executiveSignal, executiveStaffingAssignmentStatusValues, executiveStaffingNeedStatusValues, executiveStaffingPeriodSignal, executiveStaffingSignal, type ExecutiveMilestone, type ExecutiveObjective, type ExecutiveObjectiveMeasurement, type ExecutiveRisk, type ExecutiveStaffingAssignment, type ExecutiveStaffingNeed, type ExecutiveSignals} from '@/lib/pilotage/executiveSignals';
 import {pilotageProjectSourceModules} from '@/lib/pilotage/projectScope';
 
 type ExecutiveDocumentReviewRow = {id:string} & Record<string, unknown>;
@@ -53,6 +53,7 @@ export default async function PilotagePage({params, searchParams}: {
     : !scope.valid || scope.projectId ? Promise.resolve(executiveSignal('notApplicable'))
     : readAuthorizedCommerceReporting(orgId, {
       context: async () => context,
+      readProjection: organizationId => db.rpc('p6_business_read' as never, {p_tenant:organizationId,p_module:'commerce-reporting',p_offset:0} as never),
       read: input => db.from('commercial_opportunities').select(input.columns, {count: 'exact'})
         .eq('organization_id', input.organizationId).neq('status', input.excludeStatus).order(input.order, {ascending: false})
         .limit(input.limit) as unknown as PromiseLike<{data: CommercialOpportunityMetric[] | null; error: {code?: string; message: string} | null; count: number | null}>,
@@ -136,16 +137,17 @@ export default async function PilotagePage({params, searchParams}: {
     }).catch(error => executiveDocumentReviewSourceSignal({
       state:error instanceof Error && error.message === 'DOCUMENT_READ_DENIED' ? 'denied' : 'unavailable',
     }));
-  const qualityRead = !canReadQuality ? Promise.resolve(executiveSignal('denied'))
+  const qualityRead:Promise<ExecutiveSignals["quality"] & {authorizedActions?:readonly Record<string,unknown>[]}> = !canReadQuality ? Promise.resolve(executiveSignal('denied'))
     : !canReadScope ? Promise.resolve(executiveSignal('notApplicable'))
     : readSource((from, to) => {
       let query = db.from('project_actions').select(
-        'id,code,title,project_id,owner_name,status,priority,closure_validated,closure_validated_at,closure_validated_by,closed_at,proof_reference,evidence_url,due_date,replanned_due_date',
+        'id,code,title,project_id,owner_name,status,priority,closure_validated,closure_validated_at,closure_validated_by,closed_at,proof_reference,evidence_url,due_date,replanned_due_date,source_entity_type,origin_type,action_category,effectiveness_status,effectiveness_review_date,actual_result,source_entity_id',
         {count: 'exact'},
       ).eq('organization_id', authority.organizationId).is('archived_at', null);
       if (scope.projectId) query = query.eq('project_id', scope.projectId);
       return query.order('id').range(from, to);
-    }).then(result => result.state === 'complete' ? executiveQualityWithEvidence(result.rows, today) : executiveSignal(result.state));
+    }).then(result => result.state === 'complete' ? {...executiveQualityWithEvidence(result.rows, today),
+      closures:executiveCapaClosures(result.rows, today, scope.year), authorizedActions:result.rows} : executiveSignal(result.state));
   const riskRead = !canReadQuality ? Promise.resolve(executiveSignal('denied'))
     : !canReadScope ? Promise.resolve(executiveSignal('notApplicable'))
     : projects.state !== 'complete' ? Promise.resolve(executiveSignal('unavailable'))
@@ -155,10 +157,12 @@ export default async function PilotagePage({params, searchParams}: {
       ).eq('organization_id', authority.organizationId).is('archived_at', null);
       if (scope.projectId) query = query.eq('project_id', scope.projectId);
       return query.order('id').range(from, to);
-    }).then(result => {
+    }).then(async result => {
       if (result.state !== 'complete') return executiveSignal(result.state);
       const visibleIds = new Set(projects.rows.filter(project => !scope.projectId || project.id === scope.projectId).map(project => project.id));
-      return executiveRiskWithEvidence(result.rows.filter(row => visibleIds.has(row.project_id)));
+      const visibleRisks=result.rows.filter(row => visibleIds.has(row.project_id));
+      const quality=await qualityRead;
+      return {...executiveRiskWithEvidence(visibleRisks), treatmentSourceState:quality.state, treatments:quality.authorizedActions ? executiveRiskTreatments(visibleRisks,quality.authorizedActions) : undefined};
     });
   const objectivesRead: Promise<ExecutiveRead<ExecutiveObjective>> = !canReadScope ? Promise.resolve({state: 'unavailable'})
     : readSource((from, to) => {
@@ -192,9 +196,10 @@ export default async function PilotagePage({params, searchParams}: {
   const [periods, commerce, staffing, milestones, documents, quality, risks, objectives, measurements] = await Promise.all([
     periodsRead, commerceRead, staffingRead, milestoneRead, documentReviewRead, qualityRead, riskRead, objectivesRead, measurementsRead,
   ]);
-  return <PilotageExecutiveDashboard orgId={tenant.slug || tenant.id} organization={tenant.name} scope={scope}
+  return <PilotageExecutiveDashboard orgId={tenant.slug || tenant.id} organizationId={authority.organizationId} organization={tenant.name} scope={scope}
     projects={projects} financeState={periods.state} canReadFinance={canReadFinance && canReadProjects}
-    signals={{commerce, staffing, milestones, documents, quality, risks}} objectives={{
+    canOpenTime={context.allowedModules.includes('resources')}
+    signals={{commerce, staffing, milestones, documents, quality:{state:quality.state,value:quality.value,evidence:quality.evidence,closures:quality.closures}, risks}} objectives={{
       state: objectives.state, measurementState: measurements.state,
       rows: objectives.state === 'complete' ? executiveObjectives(objectives.rows, measurements.rows ?? null, scope.projectId, scope.year, today) : [],
     }}

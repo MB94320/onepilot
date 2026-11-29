@@ -16,7 +16,7 @@ type PageTutorialProps = {
  compact?: boolean;
 };
 
-/** Preserve tutorial content while using the same help drawer and chapters. */
+/** Preserve tutorial content while using the same inline help and chapters. */
 export default function PageTutorial({
  title, description, objectives = [], steps = [], analyses = [], recommendations = [], defaultOpen,
 }: PageTutorialProps) {

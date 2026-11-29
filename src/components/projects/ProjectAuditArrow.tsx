@@ -4,6 +4,8 @@ import { formatP6Date, formatP6Metric } from "@/lib/p6-ui/formatters";
 import Link from 'next/link';
 import {ArrowRight} from 'lucide-react';
 import { AuditComplianceArrow } from "@/components/quality/AuditComplianceBoard";
+import {AuditExtractionPolicy} from '@/components/quality/AuditExtractionPolicy';
+import {auditProjectionStateLabel} from '@/lib/projects/auditArrowPresentation';
 import {auditThemeProjection} from '@/lib/projects/auditThemeProjection';
 import {auditProjectId,auditRecordHref,projectAuditRegisterHref} from '@/lib/projects/auditWorkspaceNavigation';
 import {useRouter} from 'next/navigation';
@@ -15,11 +17,10 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 
 type AnyRow = Record<string, unknown>;
 
-function formatDate(value?: string | null) { return formatP6Date(value, {fallback:"—"}); }
 export default function ProjectAuditArrow({ themes, questions, audits, responses,actions=[],nonconformities=[],orgId,projectId }: { themes: AnyRow[]; questions: AnyRow[]; audits: AnyRow[]; responses: AnyRow[];actions?:AnyRow[];nonconformities?:AnyRow[];orgId:string;projectId:string }) {
   const router=useRouter();
   const {active,allowedModules}=useP6Tenant();
-  const english=useP6SelectorLanguage()==='EN';
+  const english=useP6SelectorLanguage()==='EN',locale=english?'en':'fr';
   const canOpenQuality=Boolean(active&&(active.id===orgId||active.slug===orgId)&&allowedModules.includes('quality'));
   const scopedProjectId=auditProjectId(projectId);
   const latest = audits.filter(row=>scopedProjectId&&auditProjectId(row.project_id)===scopedProjectId&&!row.archived_at).sort((a,b)=>String(b.audit_date??'').localeCompare(String(a.audit_date??''))||String(b.created_at??'').localeCompare(String(a.created_at??'')))[0];
@@ -41,9 +42,11 @@ export default function ProjectAuditArrow({ themes, questions, audits, responses
   const model=auditThemeProjection(reference,query.data?.legacyThemes??themes,query.data?.legacyQuestions??questions,query.data?.responses??responses,query.data?.actions??actions,query.data?.nonconformities??nonconformities);
   const scores = Object.fromEntries(model.themes.map(row=>[row.arrowKey,row.metrics.score]));
   const referenceScore=model.historicalResultUnavailable&&typeof reference?.overall_score==='number'?reference.overall_score:model.metrics.score;
-  const scoreLabel=model.historicalResultUnavailable?'Score historique enregistré':'Score de l’audit';
+  const scoreLabel=model.historicalResultUnavailable?(english?'Recorded historical score':'Score historique enregistré'):(english?'Audit score':'Score de l’audit');
   const audit=query.data?.audit;
   const canOpenTheme=Boolean(canOpenQuality&&latestId&&scopedProjectId&&auditProjectId(audit?.id)===latestId&&auditProjectId(audit?.project_id)===scopedProjectId);
-  const context = <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400"><span>{latest ? `${latest.audit_number} · ${formatDate(latest.audit_date == null ? null : String(latest.audit_date))} · ${scoreLabel} ${formatP6Metric(referenceScore, { unit: "percent", precision: 2 })}` : (english?'No audit recorded':'Aucun audit réalisé')}</span><P6SemanticBadge label={model.metrics.label} tone={model.metrics.state==='conform'?'success':model.metrics.state==='partial'?'warning':model.metrics.state==='blocked'||model.metrics.state==='nonconform'?'danger':'neutral'}/>{actionsBar}</div>;
-  return <AuditComplianceArrow themeLabels={Object.fromEntries(model.themes.map(t=>[t.arrowKey,t.name]))} scores={scores} assessments={Object.fromEntries(model.themes.map(row=>[row.arrowKey,row.metrics]))} context={context} onThemeSelect={canOpenTheme&&latestId&&scopedProjectId?key=>{const theme=model.themes.find(t=>t.arrowKey===key);if(theme)router.push(auditRecordHref(orgId,latestId,theme.id,undefined,scopedProjectId,true));}:undefined}/>;
+  const context = <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400"><span>{latest ? `${latest.audit_number} · ${formatP6Date(latest.audit_date == null ? null : String(latest.audit_date),{locale,fallback:"—"})} · ${scoreLabel} ${formatP6Metric(referenceScore, { unit: "percent", precision: 2, locale })}` : (english?'No audit recorded':'Aucun audit réalisé')}</span><P6SemanticBadge label={auditProjectionStateLabel(model.metrics,locale)} tone={model.metrics.state==='conform'?'success':model.metrics.state==='partial'?'warning':model.metrics.state==='blocked'||model.metrics.state==='nonconform'?'danger':'neutral'}/>{actionsBar}</div>;
+  return <AuditExtractionPolicy orgId={orgId} projectIds={scopedProjectId?[scopedProjectId]:[]} enabled={canOpenTheme}>
+   <AuditComplianceArrow themeLabels={Object.fromEntries(model.themes.map(t=>[t.arrowKey,t.name]))} scores={scores} assessments={Object.fromEntries(model.themes.map(row=>[row.arrowKey,row.metrics]))} context={context} onThemeSelect={canOpenTheme&&latestId&&scopedProjectId?key=>{const theme=model.themes.find(t=>t.arrowKey===key);if(theme)router.push(auditRecordHref(orgId,latestId,theme.id,undefined,scopedProjectId,true));}:undefined}/>
+  </AuditExtractionPolicy>;
 }

@@ -262,75 +262,91 @@ function semanticWbs(target: HTMLElement, label: string) {
     ? target
     : target.querySelector<HTMLElement>('[data-visual-kind="wbs"]');
   if (!visual) return null;
-  const lots = [...visual.querySelectorAll<HTMLElement>("[data-wbs-lot]")];
-  if (!lots.length) return null;
-  const columnWidth = 330;
-  const gap = 28;
-  const left = 34;
-  const top = 142;
-  const maxTasks = Math.max(1, ...lots.map((lot) => lot.querySelectorAll("[data-wbs-task]").length));
-  const width = Math.max(1100, left * 2 + lots.length * columnWidth + Math.max(0, lots.length - 1) * gap);
-  const height = Math.max(620, top + 112 + maxTasks * 92 + 56);
+
+  const columns = [...visual.querySelectorAll<HTMLElement>("[data-wbs-column]")];
+  const rows = [...visual.querySelectorAll<HTMLTableRowElement>("[data-wbs-row]")];
+  if (!columns.length || !rows.length) return null;
+
+  const rowHeight = 42;
+  const margin = 24;
+  const firstRow = 100;
+  const columnWidths = [120, 410, 86, 174, 103, 103, 100, 112];
+  const width = margin * 2 + columnWidths.reduce((sum, value) => sum + value, 0);
+  const height = firstRow + rows.length * rowHeight + margin;
   const { canvas, context } = canvasContext(width, height);
+  const text = (value: string, x: number, y: number, available: number) => {
+    let clipped = value.trim().replace(/\s+/g, " ");
+    if (context.measureText(clipped).width > available) {
+      while (clipped && context.measureText(clipped + "…").width > available) clipped = clipped.slice(0, -1);
+      clipped += "…";
+    }
+    context.fillText(clipped, x, y);
+  };
+
   context.fillStyle = "#0f172a";
-  context.font = "700 25px Arial";
-  context.fillText(label, 28, 40);
-  context.fillStyle = "#64748b";
-  context.font = "13px Arial";
-  context.fillText("Décomposition du projet, de ses lots et de ses tâches", 28, 66);
-  const projectLabel = `${visual.dataset.wbsProject || "Projet"} · ${visual.dataset.wbsProjectName || "Non renseigné"}`;
-  const projectWidth = Math.min(720, width - 120);
-  const projectX = (width - projectWidth) / 2;
-  context.fillStyle = "#4338ca";
-  context.fillRect(projectX, 82, projectWidth, 54);
-  context.fillStyle = "#ffffff";
-  context.font = "700 15px Arial";
-  context.textAlign = "center";
-  context.fillText(projectLabel.slice(0, 92), width / 2, 114);
-  context.strokeStyle = "#a5b4fc";
-  context.lineWidth = 2;
-  context.beginPath();
-  context.moveTo(width / 2, 136);
-  context.lineTo(width / 2, top - 18);
-  context.moveTo(left + columnWidth / 2, top - 18);
-  context.lineTo(width - left - columnWidth / 2, top - 18);
-  context.stroke();
-  lots.forEach((lot, lotIndex) => {
-    const x = left + lotIndex * (columnWidth + gap);
-    context.strokeStyle = "#a5b4fc";
-    context.beginPath();
-    context.moveTo(x + columnWidth / 2, top - 18);
-    context.lineTo(x + columnWidth / 2, top);
-    context.stroke();
-    context.fillStyle = "#0284c7";
-    context.fillRect(x, top, columnWidth, 58);
-    context.fillStyle = "#ffffff";
-    context.font = "700 14px Arial";
-    context.textAlign = "center";
-    context.fillText((lot.dataset.wbsLot || "Lot principal").slice(0, 42), x + columnWidth / 2, top + 34);
-    const tasks = [...lot.querySelectorAll<HTMLElement>("[data-wbs-task]")];
-    tasks.forEach((task, taskIndex) => {
-      const y = top + 82 + taskIndex * 92;
-      context.fillStyle = "#ffffff";
-      context.strokeStyle = "#c7d2fe";
-      context.fillRect(x, y, columnWidth, 76);
-      context.strokeRect(x, y, columnWidth, 76);
-      context.fillStyle = "#4338ca";
-      context.font = "700 12px Arial";
-      context.textAlign = "left";
-      context.fillText(`${task.dataset.wbsCode || "—"} · ${task.dataset.wbsName || "Tâche"}`.slice(0, 48), x + 12, y + 22);
-      context.fillStyle = "#64748b";
-      context.font = "11px Arial";
-      context.fillText((task.dataset.wbsOwner || "Non affecté").slice(0, 32), x + 12, y + 42);
-      context.fillText((task.dataset.wbsDates || "—").slice(0, 46), x + 12, y + 59);
-      const progress = Math.max(0, Math.min(100, Number(task.dataset.wbsProgress || 0)));
-      context.fillStyle = "#e0e7ff";
-      context.fillRect(x + columnWidth - 72, y + 52, 58, 8);
-      context.fillStyle = "#4f46e5";
-      context.fillRect(x + columnWidth - 72, y + 52, 58 * progress / 100, 8);
+  context.font = "700 23px Arial";
+  text(label, margin, 38, width - margin * 2);
+
+  context.fillStyle = "#eef2ff";
+  context.fillRect(margin, 58, width - margin * 2, rowHeight);
+  context.fillStyle = "#312e81";
+  context.font = "700 13px Arial";
+  let headerX = margin;
+  columns.forEach((column, index) => {
+    text(column.textContent ?? "", headerX + 8, 83, columnWidths[index] - 16);
+    headerX += columnWidths[index];
+  });
+
+  rows.forEach((row, index) => {
+    const y = firstRow + index * rowHeight;
+    context.fillStyle = index === 0 ? "#eef2ff" : index % 2 ? "#ffffff" : "#f8fafc";
+    context.fillRect(margin, y, width - margin * 2, rowHeight);
+    context.fillStyle = "#0f172a";
+    context.font = index === 0 ? "700 13px Arial" : "13px Arial";
+    let x = margin;
+    [...row.cells].forEach((cell, cellIndex) => {
+      const indent = cellIndex === 1 ? Math.min(Number(row.dataset.wbsDepth) || 0, 10) * 16 : 0;
+      text(cell.textContent ?? "", x + 8 + indent, y + 26, columnWidths[cellIndex] - 16 - indent);
+      x += columnWidths[cellIndex];
     });
   });
-  context.textAlign = "left";
+  return canvas;
+}
+
+function semanticWbsGraph(visual: HTMLElement, label: string) {
+  const diagram = visual.querySelector<HTMLElement>("[data-wbs-graph-width]");
+  if (!diagram) return null;
+  const width = Number(diagram.dataset.wbsGraphWidth);
+  const height = Number(diagram.dataset.wbsGraphHeight) + 54;
+  const scale = Math.min(1, 12000 / Math.max(width, height));
+  const { canvas, context } = canvasContext(width * scale, height * scale);
+  context.scale(scale, scale);
+  context.fillStyle = "#0f172a";
+  context.font = "700 20px Arial";
+  context.fillText(label, 16, 30, width - 32);
+  const bounds = (element: HTMLElement) => ({
+    x: parseFloat(element.style.left),
+    y: 54 + parseFloat(element.style.top),
+    width: parseFloat(element.style.width),
+    height: parseFloat(element.style.height),
+  });
+  context.fillStyle = "#818cf8";
+  diagram.querySelectorAll<HTMLElement>("[data-wbs-connector]").forEach(element => {
+    const box = bounds(element);
+    context.fillRect(box.x, box.y, box.width, box.height);
+  });
+  diagram.querySelectorAll<HTMLElement>("[data-wbs-card]").forEach(element => {
+    const box = bounds(element);
+    context.fillStyle = element.hasAttribute("data-wbs-root") ? "#eef2ff" : "#ffffff";
+    context.fillRect(box.x, box.y, box.width, box.height);
+    context.strokeStyle = "#cbd5e1";
+    context.strokeRect(box.x, box.y, box.width, box.height);
+    context.fillStyle = "#0f172a";
+    element.querySelectorAll<HTMLElement>("[data-wbs-card-text]").forEach((line, index) => {
+      context.font = (index === 1 ? "700 14px" : "12px") + " Arial";
+      context.fillText(line.textContent?.trim() ?? "", box.x + 10, box.y + 23 + index * 18, box.width - 20);
+    });
+  });
   return canvas;
 }
 
@@ -345,6 +361,7 @@ function semanticFallback(target: HTMLElement, label: string) {
   if (kind === "gantt") return semanticGantt(visual, label);
   if (kind === "timeline") return semanticTimeline(visual, label);
   if (kind === "wbs") return semanticWbs(visual, label);
+  if (kind === "wbs-graph") return semanticWbsGraph(visual, label);
   if (kind === "risk-matrix") return semanticRiskMatrix(visual, label);
   return null;
 }

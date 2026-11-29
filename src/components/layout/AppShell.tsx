@@ -91,7 +91,7 @@ function ShellBody({ children }: AppShellProps) {
           <div className={`hidden ${sidebarPresentation.widthClassName} shrink-0 border-r border-slate-200 bg-white lg:block dark:border-slate-800 dark:bg-slate-950`} />
 
           <div className="flex min-w-0 flex-1 flex-col">
-            <div className="h-[64px] shrink-0 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950" />
+            <div className="p6-topbar-size shrink-0 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950" />
 
             <main className="min-w-0 flex-1 p-4 sm:p-5 lg:p-6">
               <P6PageFilterProvider key={pathname}>{children}</P6PageFilterProvider>
@@ -115,6 +115,7 @@ function ShellBody({ children }: AppShellProps) {
 
         <div className="flex min-w-0 flex-1 flex-col">
           <Topbar
+            inRoleSimulation={Boolean(simulation?.active)}
             toggleSidebar={
               toggleSidebar
             }

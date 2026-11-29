@@ -11,6 +11,8 @@ import { useMemo, type ComponentProps } from "react";
 import {useQuery} from '@tanstack/react-query';
 import type {ProjectResourceProjection,projectResourceMonthlyProjection} from '@/lib/projects/projectResourceProjection';
 import type {ProjectWorkloadChartProjection} from '@/lib/projects/projectWorkloadChartProjection';
+import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
+import {requestProjectResourceExportAuthority} from '@/lib/projects/projectResourceExport';
 import {ProjectResourceWorkloadChart} from './ProjectResourceWorkloadChart';
 import {projectResourceSourceState} from '@/lib/projects/projectResourceSourceState';
 import {
@@ -37,10 +39,15 @@ import {
   ResponsiveContainer as RechartsResponsiveContainer,
 } from "recharts";
 import ProjectCostSCurve from "./ProjectCostSCurve";
+import type { PerformanceSource } from "@/lib/projects/projectPerformanceSources";
+import type { ProjectDedicatedView } from "@/lib/projects/projectDedicatedViews";
+import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
+import { monthlyProjectFinancialSeries } from "@/lib/projects/projectFinanceOverview";
 import { p6ChartColors as colors } from "@/lib/p6-ui/chartStyle";
 import { ProjectRiskMatrixGrid } from "@/components/projects/ProjectRiskMatrix";
 import {riskScore} from '@/lib/business/taxonomies';
 import {actionDistribution} from '@/lib/projects/actionPresentation';
+import {qualityNcLabel} from '@/components/quality/qualityNcCopy';
 import {projectHealthProjection} from '@/lib/projects/projectHealthProjection';
 import {p6ChartStatusPresentation} from '@/lib/p6-ui/chartPresentation';
 import {deliveryMetricReport,type DeliveryMetricContext} from '@/lib/projects/deliveryMetricSeries';
@@ -88,6 +95,8 @@ export type ProjectAnalyticsData = {
 type ProjectAnalyticsPanelProps = {
   orgId: string;
   mode: ProjectAnalyticsMode;
+  view?: ProjectDedicatedView;
+  unavailable?: Partial<Record<PerformanceSource, "denied" | "unavailable">>;
   data: ProjectAnalyticsData;
   projectActions?: Pick<ComponentProps<typeof ProjectHealthTable>, "canExport" | "onView" | "onEdit" | "onArchive" | "onReactivate">;
 };
@@ -241,8 +250,8 @@ function EmptyChart({ label }: { label: string }) {
   );
 }
 
-function DonutChart({ data }: { data: ChartRow[] }) {
-  if (!data.length) return <EmptyChart label="Aucune donnée disponible sur le périmètre." />;
+function DonutChart({ data, emptyLabel = "Aucune donnée disponible sur le périmètre." }: { data: ChartRow[]; emptyLabel?: string }) {
+  if (!data.length) return <EmptyChart label={emptyLabel} />;
   return <P6DonutPlot config={{type:'donut',data,nameKey:'name',series:[{key:'value',label:'Volume',color:colors.indigo}]}}/>;
 }
 
@@ -254,15 +263,17 @@ function AnalysisSection({
   count,
   description,
   children,
+  title = "Analyse décisionnelle",
 }: {
   count: number;
+  title?: string;
   description: string;
   children: React.ReactNode;
 }) {
   return (
     <HrSectionCard
       icon={BarChart3}
-      title="Analyse décisionnelle"
+      title={title}
       description={description}
       right={
         <span className="rounded-full border border-indigo-100 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm dark:border-indigo-800/70 dark:bg-slate-600/70 dark:text-indigo-200">
@@ -398,9 +409,12 @@ function PortfolioAnalytics({ data }: { data: ProjectAnalyticsData }) {
 }
 
 function ActionsAnalytics({ data }: { data: ProjectAnalyticsData }) {
+  const english=useP6SelectorLanguage()==="EN";
+  const localized=(fr:string,en:string)=>english?en:fr;
   const actions = data.actions || [];
   const lookup = projectLookup(data.projects || []);
-  const distribution=(reference:Parameters<typeof actionDistribution>[1],keys:string[])=>actionDistribution(actions,reference,keys);
+  const distribution=(reference:'action_status'|'action_priority'|'effectiveness'|'action_origin',keys:string[])=>
+    actionDistribution(actions,reference,keys,raw=>qualityNcLabel(reference,raw,english));
   const status = distribution('action_status',["status"]);
   const priorities = distribution('action_priority',["priority"]);
   const effectiveness = distribution('effectiveness',["effectiveness_status", "effectiveness", "efficiency_status"]);
@@ -409,9 +423,9 @@ function ActionsAnalytics({ data }: { data: ProjectAnalyticsData }) {
     const project = lookup.get(textValue(action, "project_id"));
     return {
       ...action,
-      resolved_project: project?.name || textValue(action, "project_name") || "Sans projet",
-      resolved_client: project?.client || textValue(action, "client_name") || "Client non renseigné",
-      resolved_sector: project?.sector || textValue(action, "sector_name") || "Secteur non renseigné",
+      resolved_project: project?.name || textValue(action, "project_name") || localized("Sans projet","No project"),
+      resolved_client: project?.client || textValue(action, "client_name") || localized("Client non renseigné","Customer not specified"),
+      resolved_sector: project?.sector || textValue(action, "sector_name") || localized("Secteur non renseigné","Sector not specified"),
     };
   });
   const projects = groupCount(enriched, ["resolved_project"]);
@@ -424,7 +438,7 @@ function ActionsAnalytics({ data }: { data: ProjectAnalyticsData }) {
     if (created) { const key = monthKey(created); const current = monthlyMap.get(key) || { created: 0, closed: 0, late: 0 }; current.created += 1; monthlyMap.set(key, current); }
     if (closed) { const key = monthKey(closed); const current = monthlyMap.get(key) || { created: 0, closed: 0, late: 0 }; current.closed += 1; monthlyMap.set(key, current); }
   });
-  const monthly = [...monthlyMap.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) => ({ name: monthLabel(key), ...value }));
+  const monthly = [...monthlyMap.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) => ({ name: english?new Intl.DateTimeFormat("en",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(key+"-01T12:00:00Z")):monthLabel(key), ...value }));
 
   const donut = (title: string, description: string, rows: ChartRow[]) => (
     <HrChartCard
@@ -437,7 +451,7 @@ function ActionsAnalytics({ data }: { data: ProjectAnalyticsData }) {
         series: [{ key: "value", label: "Actions", color: colors.indigo }],
       }}
     >
-      <DonutChart data={rows} />
+      <DonutChart data={rows} emptyLabel={localized("Aucune donnée disponible sur le périmètre.","No actions in the selected scope.")} />
     </HrChartCard>
   );
   const bars = (
@@ -477,80 +491,32 @@ function ActionsAnalytics({ data }: { data: ProjectAnalyticsData }) {
           </BarChart>
         </ResponsiveContainer>
       ) : (
-        <EmptyChart label="Aucune action disponible sur le périmètre." />
+        <EmptyChart label={localized("Aucune action disponible sur le périmètre.","No actions in the selected scope.")} />
       )}
     </HrChartCard>
   );
 
   return (
     <AnalysisSection
+      title={localized("Analyse décisionnelle","Action analysis")}
       count={actions.length}
-      description="Analyse transverse des actions par statut, priorité, efficacité, origine et rattachement commercial."
+      description={localized("Analyse transverse des actions par statut, priorité, efficacité, origine et rattachement commercial.","Analyze actions by status, priority, effectiveness, source and commercial context.")}
     >
       <ChartGrid>
-        {donut("Répartition par statut", "Équilibre des actions ouvertes, en cours, closes, en attente ou bloquées.", status)}
-        {donut("Répartition par priorité", "Volume d’actions selon leur niveau de priorité opérationnelle.", priorities)}
-        {donut("Répartition par efficacité", "Conformité et efficacité vérifiée des actions réalisées.", effectiveness)}
-        {donut("Répartition par origine", "Actions issues des risques, non-conformités, audits, projets ou autres modules.", origins)}
-        {bars("Volume par projet", "Concentration des actions par projet pour identifier les zones de dérive.", projects, false)}
-        {bars("Volume par client", "Exposition des clients au volume d’actions correctives ou préventives.", clients)}
-        {bars("Volume par secteur d’activité", "Comparaison des volumes d’actions selon les secteurs servis.", sectors)}
-        <HrChartCard title="Créations et clôtures par mois" description="Évolution mensuelle du flux entrant et du débit de clôture pour détecter une croissance du stock." exportConfig={{ type: "line", data: monthly, nameKey: "name", series: [{ key: "created", label: "Créées", color: colors.indigo }, { key: "closed", label: "Clôturées", color: colors.emerald }] }}>
-          {monthly.length ? <ResponsiveContainer width="100%" height="100%"><LineChart data={monthly}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Line type="monotone" dataKey="created" name="Créées" stroke={colors.indigo} strokeWidth={3} /><Line type="monotone" dataKey="closed" name="Clôturées" stroke={colors.emerald} strokeWidth={3} /></LineChart></ResponsiveContainer> : <EmptyChart label="Aucun historique d’action disponible." />}
+        {donut(localized("Répartition par statut","Actions by status"), localized("Équilibre des actions ouvertes, en cours, closes, en attente ou bloquées.","Open, in progress, closed, pending and blocked actions."), status)}
+        {donut(localized("Répartition par priorité","Actions by priority"), localized("Volume d’actions selon leur niveau de priorité opérationnelle.","Volume by operational priority."), priorities)}
+        {donut(localized("Répartition par efficacité","Actions by effectiveness"), localized("Conformité et efficacité vérifiée des actions réalisées.","Recorded compliance and verified effectiveness."), effectiveness)}
+        {donut(localized("Répartition par origine","Actions by source"), localized("Actions issues des risques, non-conformités, audits, projets ou autres modules.","Actions from risks, nonconformities, audits, projects and other modules."), origins)}
+        {bars(localized("Volume par projet","Actions by project"), localized("Concentration des actions par projet pour identifier les zones de dérive.","Review the concentration of actions by project."), projects, false)}
+        {bars(localized("Volume par client","Actions by customer"), localized("Exposition des clients au volume d’actions correctives ou préventives.","Review corrective and preventive actions by customer."), clients)}
+        {bars(localized("Volume par secteur d’activité","Actions by sector"), localized("Comparaison des volumes d’actions selon les secteurs servis.","Compare volumes across sectors."), sectors)}
+        <HrChartCard title={localized("Créations et clôtures par mois","Actions opened and closed by month")} description={localized("Évolution mensuelle du flux entrant et du débit de clôture pour détecter une croissance du stock.","Compare monthly intake and closures to identify changes in the backlog.")} exportConfig={{ type: "line", data: monthly, nameKey: "name", series: [{ key: "created", label: localized("Créées","Opened"), color: colors.indigo }, { key: "closed", label: localized("Clôturées","Closed"), color: colors.emerald }] }}>
+          {monthly.length ? <ResponsiveContainer width="100%" height="100%"><LineChart data={monthly}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Line type="monotone" dataKey="created" name={localized("Créées","Opened")} stroke={colors.indigo} strokeWidth={3} /><Line type="monotone" dataKey="closed" name={localized("Clôturées","Closed")} stroke={colors.emerald} strokeWidth={3} /></LineChart></ResponsiveContainer> : <EmptyChart label={localized("Aucun historique d’action disponible.","No action history in the selected scope.")} />}
         </HrChartCard>
       </ChartGrid>
     </AnalysisSection>
   );
 }
-
-function monthlyFinancialData(financials: AnyRow[]) {
-  const grouped = new Map<
-    string,
-    { planned: number; earned: number; actual: number; production: number; invoiced: number }
-  >();
-  financials.forEach((row) => {
-    const date = dateValue(row, "period_start", "period_date", "month", "snapshot_date", "date");
-    if (!date) return;
-    const key = monthKey(date);
-    const current = grouped.get(key) || {
-      planned: 0,
-      earned: 0,
-      actual: 0,
-      production: 0,
-      invoiced: 0,
-    };
-    current.planned += numberValue(row, "planned_value", "pv", "budgeted_cost");
-    current.earned += numberValue(row, "earned_value", "ev", "value_earned");
-    current.actual += numberValue(row, "actual_cost", "ac", "cost_amount");
-    current.production += numberValue(row, "production_amount", "revenue_recognized", "production");
-    current.invoiced += numberValue(row, "invoiced_amount", "billing_amount", "revenue");
-    grouped.set(key, current);
-  });
-  let planned = 0;
-  let earned = 0;
-  let actual = 0;
-  return [...grouped.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, value]) => {
-      planned += value.planned;
-      earned += value.earned;
-      actual += value.actual;
-      return {
-        name: monthLabel(key),
-        VP: Math.round(planned),
-        VA: Math.round(earned),
-        CR: Math.round(actual),
-        costs: Math.round(value.actual),
-        production: Math.round(value.production),
-        invoiced: Math.round(value.invoiced),
-        margin:
-          value.production > 0
-            ? Math.round(((value.production - value.actual) / value.production) * 1000) / 10
-            : null,
-      };
-    });
-}
-
 
 function assignmentPerformance(projection:ResourceAnalytics|null|undefined) {
   return (projection?.monthly??[]).map(period=>({name:monthLabel(period.month),planned:period.planned,actual:period.actualEntries?period.actual:null,capacity:period.capacity,plannedRate:period.capacity>0?period.planned/period.capacity*100:null,actualRate:period.actualEntries&&period.capacity>0?period.actual/period.capacity*100:null}));
@@ -618,16 +584,19 @@ function riskMatrix(rows: AnyRow[]) {
 
 function PerformanceAnalytics({ data, showMetrics = true,deliveryContext,deliveryLoading,deliveryError }: { data: ProjectAnalyticsData; showMetrics?: boolean;deliveryContext:DeliveryMetricContext;deliveryLoading:boolean;deliveryError:boolean }) {
   if(deliveryLoading)return <P6Loading label="Chargement des sources de mesure des livrables…" rows={2}/>;
-  const financial = monthlyFinancialData(data.financials || []);
+  const euroProjectIds = new Set((data.projects ?? []).filter(project => project.currency === "EUR").map(project => project.id));
+  const financial = monthlyProjectFinancialSeries((data.financials ?? []).filter(row => euroProjectIds.has(row.project_id)))
+    .map(row => ({ ...row, name: monthLabel(row.month) }));
   const deliveryReport=deliveryMetricReport(data.deliverables||[],deliveryContext);
   const deliveries=deliveryReport.series.map(period=>({name:monthLabel(period.key),deliverables:period.planned,OTD:period.otd,OQD:period.oqd,DoD:period.delay}));
   const load = assignmentPerformance(data.resourceProjection);
   const resourceLoad = assignmentPerformanceByResource(data.resourceProjection);
-  const risks = riskMatrix(data.risks || []);
+
   const satisfaction = satisfactionData(data.satisfaction || []);
   const latest = financial[financial.length - 1];
-  const cpi = latest && latest.CR > 0 ? latest.VA / latest.CR : null;
-  const spi = latest && latest.VP > 0 ? latest.VA / latest.VP : null;
+  const cpi = latest && latest.CR !== null && latest.CR > 0 && latest.VA !== null ? latest.VA / latest.CR : null;
+  const spi = latest && latest.VP !== null && latest.VP > 0 && latest.VA !== null ? latest.VA / latest.VP : null;
+  const costVariance = latest && latest.VA !== null && latest.CR !== null ? latest.VA - latest.CR : null;
 
   return (
     <div className="space-y-5">
@@ -635,9 +604,9 @@ function PerformanceAnalytics({ data, showMetrics = true,deliveryContext,deliver
         <HrMetricCard
           icon={CircleDollarSign}
           label="Écart de coûts"
-          value={latest&&latest.CR>0?formatP6Currency(Math.round(latest.VA-latest.CR)):'Non calculable'}
+          value={costVariance === null ? 'Non calculable' : formatP6Currency(costVariance)}
           description="EV = valeur acquise (VA) − coûts réels (CR). Une valeur négative signale un dépassement."
-          accent={!latest||latest.CR<=0?'slate':latest.VA>=latest.CR?'emerald':'rose'}
+          accent={costVariance === null ? 'slate' : costVariance >= 0 ? 'emerald' : 'rose'}
         />
         <HrMetricCard
           icon={Gauge}
@@ -664,7 +633,6 @@ function PerformanceAnalytics({ data, showMetrics = true,deliveryContext,deliver
       <div className="py-2"><h3 className={goldenSectionTitleClassName + " mb-5 mt-2"}>Finance, délais, qualité, charge et performance</h3>
       <DeliveryMetricReferences references={deliveryReport.references} rows={data.deliverables??[]} pending={deliveryLoading} error={deliveryError}/>
       <ChartGrid>
-        <ProjectCostSCurve projectIds={(data.projects??[]).filter(p=>p.currency===undefined||p.currency===null||p.currency==='EUR').map(p=>String(p.id))}/>
         <HrChartCard title="Livrables prévus par mois" description="Nombre de livrables devant être remis sur chaque mois du périmètre." exportConfig={{ type: "bar", data: deliveries, nameKey: "name", series: [{ key: "deliverables", label: "Livrables", color: colors.indigo }] }}>
           {deliveries.length ? <ResponsiveContainer width="100%" height="100%"><BarChart data={deliveries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Bar dataKey="deliverables" name="Livrables" fill={colors.indigo} radius={[8, 8, 0, 0]} /></BarChart></ResponsiveContainer> : <EmptyChart label="Aucun livrable daté disponible." />}
         </HrChartCard>
@@ -701,25 +669,8 @@ function PerformanceAnalytics({ data, showMetrics = true,deliveryContext,deliver
           )}
         </HrChartCard>
         <HrChartCard
-          title="Matrice des risques 4 × 4" width="full"
-          description="Positionnement selon probabilité (1 à 4) et impact chiffre d’affaires (1 à 4)."
-          exportConfig={{
-            type: "matrix",
-            data: risks,
-            nameKey: "name",
-            series: [{ key: "count", label: "Risques", color: colors.rose }],
-          }}
-        >
-          {risks.length ? (
-            <div className="h-full overflow-auto"><ProjectRiskMatrixGrid risks={risks} compact /></div>
-          ) : (
-            <EmptyChart label="Aucun risque évalué sur la matrice 4 × 4." />
-          )}
-        </HrChartCard>
-        <div data-p6-chart-width="full"><ProjectResourceWorkloadChart projection={data.resourceProjection?.workloadChart} canExport={data.resourceProjection?.canExportWorkload===true} source={data.resourceSource}/></div>
-        <HrChartCard
           title="Coûts, production et marge"
-          description="Coûts et production mensuels en euros, complétés par le taux de marge réalisé."
+          description="Périodes des projets en EUR : coûts, production et marge réalisée disponibles."
           exportConfig={{
             type: "bar",
             data: financial,
@@ -1012,11 +963,12 @@ function PlanningAnalytics({ mode, data }: { mode: "timeline" | "gantt"; data: P
   );
 }
 
-export default function ProjectAnalyticsPanel({ orgId,mode, data, projectActions }: ProjectAnalyticsPanelProps) {
-  const deliverySources=useDeliveryMetricSources(orgId,data.deliverables??[],mode==='portfolio'||mode==='performance');
+export default function ProjectAnalyticsPanel({ orgId,mode,view,unavailable,data,projectActions }: ProjectAnalyticsPanelProps) {
+  const english = useP6SelectorLanguage() === 'EN';
+  const deliverySources=useDeliveryMetricSources(orgId,data.deliverables??[],!view&&(mode==='portfolio'||mode==='performance'));
   const deliveryProps={deliveryContext:{asOf:new Date().toISOString().slice(0,10),sources:deliverySources.isError?[]:deliverySources.data?.sources??[]},deliveryLoading:deliverySources.isFetching&&!deliverySources.data,deliveryError:deliverySources.isError};
   const selectedProjectId=data.projects?.length===1?String(data.projects[0].id):null;
-  const resources=useQuery<{workload:ResourceAnalytics|null;workloadWarning?:string|null}>({queryKey:['project-staffing',orgId,selectedProjectId],enabled:Boolean(selectedProjectId)&&(mode==='portfolio'||mode==='performance'),retry:false,queryFn:async({signal})=>{const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(selectedProjectId!)}/staffing`,{signal,cache:'no-store'});if(!response.ok)throw Error('Projection Ressources indisponible');return response.json();}});
+  const resources=useQuery<{workload:ResourceAnalytics|null;workloadWarning?:string|null}>({queryKey:['project-staffing',orgId,selectedProjectId],enabled:Boolean(selectedProjectId)&&(!view||view==='capacity')&&(mode==='portfolio'||mode==='performance'),retry:false,queryFn:async({signal})=>{const response=await fetch(`/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(selectedProjectId!)}/staffing`,{signal,cache:'no-store'});if(!response.ok)throw Error('Projection Ressources indisponible');return response.json();}});
   const normalized = useMemo<ProjectAnalyticsData>(
     () => ({
       projects: data.projects || [],
@@ -1032,11 +984,35 @@ export default function ProjectAnalyticsPanel({ orgId,mode, data, projectActions
       employees: data.employees || [],
       milestones: data.milestones || [],
       resourceProjection: resources.data?.workload??null,
-      resourceSource: projectResourceSourceState({selected:!!selectedProjectId,loading:resources.isPending&&!resources.isError,failed:resources.isError,warning:resources.data?.workloadWarning,available:!!resources.data?.workload?.workloadChart}),
+      resourceSource: projectResourceSourceState({selected:!!selectedProjectId,loading:resources.isPending&&!resources.isError,failed:resources.isError,warning:resources.data?.workloadWarning,available:!!resources.data?.workload?.workloadChart},english),
     }),
     [data,resources.data,resources.isPending,resources.isError,selectedProjectId],
   );
 
+  if (view === "costCurve") {
+    const projects = normalized.projects ?? [];
+    const euroProjects = projects.filter(project => project.currency === "EUR");
+    return <ProjectCostSCurve orgId={orgId} projectIds={euroProjects.map(project => String(project.id))} excludedProjects={projects.length - euroProjects.length} canExport={projectActions?.canExport === true} />;
+  }
+  if (view === "capacity") {
+    const allowed=normalized.resourceProjection?.canExportWorkload===true;
+    return <P6ExportPolicyProvider value={{allowed,authorize:()=>requestProjectResourceExportAuthority(orgId,selectedProjectId)}}>
+      <ProjectResourceWorkloadChart projection={normalized.resourceProjection?.workloadChart} canExport={allowed} source={normalized.resourceSource} />
+    </P6ExportPolicyProvider>;
+  }
+  if (view === "riskMatrix") {
+    if (unavailable?.risks) return <HrSectionCard title={english ? "Risk matrix" : "Matrice des risques"}><EmptyChart label={english ? "Risk records are unavailable in this scope." : "Les risques sont indisponibles dans ce périmètre."} /></HrSectionCard>;
+    const risks = riskMatrix(normalized.risks ?? []);
+    const label = english ? "Risks" : "Risques";
+    return <HrChartCard
+      title={english ? "4 × 4 risk matrix" : "Matrice des risques 4 × 4"}
+      description={english ? "Probability and revenue impact, each rated from 1 to 4." : "Positionnement selon probabilité (1 à 4) et impact chiffre d’affaires (1 à 4)."}
+      width="full" canExport={projectActions?.canExport === true}
+      exportConfig={{type:"matrix",data:risks,nameKey:"name",series:[{key:"count",label,color:colors.rose}]}}
+    >
+      <div className="h-full overflow-auto"><ProjectRiskMatrixGrid risks={risks} compact /></div>
+    </HrChartCard>;
+  }
   if (mode === "portfolio") return <div className="space-y-5"><PortfolioAnalytics data={normalized} /><PerformanceAnalytics data={normalized} showMetrics={false} {...deliveryProps}/><ProjectHealthTable projects={normalized.projects || []} {...projectActions} /></div>;
   if (mode === "actions") return <ActionsAnalytics data={normalized} />;
   if (mode === "performance") return <AnalysisSection count={(normalized.projects || []).length} description="Pilotage intégré valeur acquise, livrables, risques, capacité, rentabilité, satisfaction et performance ESN."><PerformanceAnalytics data={normalized} {...deliveryProps}/></AnalysisSection>;

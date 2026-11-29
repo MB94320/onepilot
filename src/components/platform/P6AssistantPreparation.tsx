@@ -150,7 +150,8 @@ const preparationCopy = {
   recommendations:'Recommandations',proposedActions:'Actions proposées',analysisSource:'Source consultée',
   reviewActions:'Revue humaine dans les registres',reviewActionsNotice:'Ces liens ouvrent les registres autorisés. Aucune action n’a été créée ni exécutée par P6ONE Pulse.',
   analysisUnavailable:'Analyse Pulse indisponible',checkEngine:'Vérifier à nouveau',
-  engineSetup:'Le moteur local Pulse est désactivé ou aucun modèle local n’est configuré.',
+  engineSetup:'Le moteur Pulse est désactivé ou aucun modèle n’est configuré.',
+  engineAdmission:'L’analyse attend les contrôles de droits, de quota et de coûts. Les sources autorisées restent consultables.',
   engineStatusUnknown:'La configuration du moteur local n’a pas pu être confirmée. Les sources autorisées restent consultables.',
   engineBusy:'Une analyse est déjà en cours. Réessayez dans un instant.',
   engineUnavailable:'Le moteur local ne peut pas fournir l’analyse. Réessayez ou vérifiez sa configuration.',
@@ -191,7 +192,8 @@ const preparationCopy = {
   recommendations:'Recommendations',proposedActions:'Proposed actions',analysisSource:'Source reviewed',
   reviewActions:'Human review in business registers',reviewActionsNotice:'These links open authorized registers. P6ONE Pulse has not created or executed any action.',
   analysisUnavailable:'Pulse analysis unavailable',checkEngine:'Check again',
-  engineSetup:'The local Pulse engine is disabled or no local model is configured.',
+  engineSetup:'The Pulse engine is disabled or no model is configured.',
+  engineAdmission:'Analysis requires access, quota and cost controls. Authorized sources remain available to read.',
   engineStatusUnknown:'The local engine configuration could not be confirmed. Authorized sources remain available to read.',
   engineBusy:'An analysis is already running. Try again shortly.',
   engineUnavailable:'The local engine could not provide an analysis. Retry or check its configuration.',
@@ -268,7 +270,7 @@ type ProjectAnalysisResult = {
  result: PulseProjectAnalysis;
  source: Pick<AssistantProjectFacts,'projectId'|'code'|'coverage'>;
 };
-type ProjectSourceResult = {facts:AssistantProjectFacts;engineConfigured:boolean|null};
+type ProjectSourceResult = {facts:AssistantProjectFacts;engineConfigured:boolean|null;admissionUnavailable:boolean};
 
 function projectContextLinkLabel(link:PulseProjectContextLink,copy:typeof preparationCopy.FR|typeof preparationCopy.EN){
  return link.id==='finance'?copy.openProjectFinance:link.id==='collections'?copy.openProjectCollection:link.id==='quality'?copy.openProjectQuality:copy.openProject;
@@ -294,7 +296,7 @@ function ProjectPulseAnalysis({orgId,question,language,copy,expectedSource,conte
   },
  });
  const error=request.error?.message;
- const failure=error==='PULSE_BUSY'?copy.engineBusy:error?.startsWith('PROJECT_')?projectErrorLabel(error,copy):copy.engineUnavailable;
+ const failure=error==='PULSE_ADMISSION_UNAVAILABLE'?copy.engineAdmission:error==='PULSE_BUSY'?copy.engineBusy:error?.startsWith('PROJECT_')?projectErrorLabel(error,copy):copy.engineUnavailable;
  const output=request.data?.result;
  const source=request.data?.source;
  const sourceLink=contextLinks.find(link=>link.id==='project');
@@ -375,7 +377,8 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
     if(!response.ok)throw Error(pulseProjectReadFailure(response.status));
     const result=await response.json();
     if(!result?.facts)throw Error('PROJECT_SOURCES_UNAVAILABLE');
-    return {facts:result.facts,engineConfigured:typeof result.engineConfigured==='boolean'?result.engineConfigured:null};
+    return {facts:result.facts,engineConfigured:typeof result.engineConfigured==='boolean'?result.engineConfigured:null,
+      admissionUnavailable:result.engineBlocker==='PULSE_ADMISSION_UNAVAILABLE'};
    },
   });
   const projectSource=projectFacts.data?.facts;
@@ -671,7 +674,7 @@ export function P6AssistantPreparation({orgId}:{orgId:string}) {
           orgId={orgId} question={question} language={language==='EN'?'EN':'FR'} copy={copy}
           expectedSource={{projectId:projectSource.projectId,code:projectSource.code}} contextLinks={projectContextLinks} onCheckEngine={checkEngine}/>:<P6CoverageNotice
           title={copy.analysisUnavailable} tone="warning" action={<P6Button onClick={checkEngine}>{copy.checkEngine}</P6Button>}>
-          {engineConfigured===false?copy.engineSetup:copy.engineStatusUnknown}
+          {projectFacts.data?.admissionUnavailable?copy.engineAdmission:engineConfigured===false?copy.engineSetup:copy.engineStatusUnknown}
         </P6CoverageNotice>)}
       {canReadDocuments&&intent?.read==='commerce'&&<section className="mt-4 space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700" aria-label={commerceCopy.title}>
         <p className="text-sm">{commerceCopy.description}</p>

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { useAccountThemePreference } from "@/lib/useThemePreference";
@@ -75,84 +75,101 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [memberships, setMemberships] = useState<OrganizationMembership[]>([]);
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
 
+  const authRequest = useRef(0);
+  const resetIdentity = useCallback(() => {
+    setRawUser(null);
+    setUser(null);
+    setOrganization(null);
+    setMemberships([]);
+  }, []);
+
   const loadAuthState = useCallback(async () => {
+    const request = ++authRequest.current;
     setIsLoadingAuth(true);
+    let verified = false;
 
-    const {
-      data: { user: currentUser },
-    } = await supabase.auth.getUser();
+    try {
+      const { data: { user: currentUser }, error } = await supabase.auth.getUser();
+      if (request !== authRequest.current) return;
+      if (error || !currentUser) {
+        resetIdentity();
+        return;
+      }
 
-    if (!currentUser) {
-      setRawUser(null);
-      setUser(null);
+      // A verified Auth identity can request the separate, server-authorized
+      // tenant context. Profile and membership reads only enrich the shell.
+      verified = true;
       setOrganization(null);
       setMemberships([]);
+      setRawUser(currentUser);
+      setUser(buildAuthUser(currentUser, null));
       setIsLoadingAuth(false);
-      return;
-    }
 
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("id, email, full_name, role")
-      .eq("id", currentUser.id)
-      .single();
-
-    const { data: membershipRows } = await supabase
-      .from("organization_members")
-      .select("organization_id,user_id,role,status,starts_at,ends_at,suspended_at,revoked_at")
-      .eq("user_id", currentUser.id);
-
-    const now = Date.now();
-    const safeMemberships = ((membershipRows ?? []) as OrganizationMembership[]).filter((membership) => {
-      const status = (membership.status ?? "active").toLowerCase();
-      return ["active", "actif", "enabled"].includes(status)
-        && !membership.suspended_at
-        && !membership.revoked_at
-        && (!membership.starts_at || new Date(membership.starts_at).getTime() <= now)
-        && (!membership.ends_at || new Date(membership.ends_at).getTime() > now);
-    });
-
-    let activeOrganization: Organization | null = null;
-
-    if (safeMemberships.length > 0) {
-      const firstOrganizationId = safeMemberships[0].organization_id;
-
-      const { data: orgRow } = await supabase
+      const [profileResult, membershipResult] = await Promise.allSettled([
+        supabase.from("profiles").select("id, email, full_name, role").eq("id", currentUser.id).single(),
+        supabase.from("organization_members")
+          .select("organization_id,user_id,role,status,starts_at,ends_at,suspended_at,revoked_at")
+          .eq("user_id", currentUser.id),
+      ]);
+      if (request !== authRequest.current) return;
+      const profile = profileResult.status === "fulfilled" && !profileResult.value.error ? profileResult.value.data : null;
+      const membershipRows = membershipResult.status === "fulfilled" && !membershipResult.value.error ? membershipResult.value.data : [];
+      const now = Date.now();
+      const safeMemberships = ((membershipRows ?? []) as OrganizationMembership[]).filter((membership) => {
+        const status = (membership.status ?? "active").toLowerCase();
+        return ["active", "actif", "enabled"].includes(status)
+          && !membership.suspended_at
+          && !membership.revoked_at
+          && (!membership.starts_at || new Date(membership.starts_at).getTime() <= now)
+          && (!membership.ends_at || new Date(membership.ends_at).getTime() > now);
+      });
+      setUser(buildAuthUser(currentUser, profile as ProfileRow | null));
+      setMemberships(safeMemberships);
+      setOrganization(null);
+      if (!safeMemberships.length) return;
+      const { data: orgRow, error: organizationError } = await supabase
         .from("organizations")
         .select("id, name, slug, type, owner_user_id")
-        .eq("id", firstOrganizationId)
+        .eq("id", safeMemberships[0].organization_id)
         .single();
-
-      activeOrganization = (orgRow as Organization | null) ?? null;
+      if (request !== authRequest.current) return;
+      if (!organizationError) setOrganization(orgRow as Organization | null);
+    } catch {
+      if (request === authRequest.current && !verified) resetIdentity();
+    } finally {
+      if (request === authRequest.current) setIsLoadingAuth(false);
     }
-
-    setRawUser(currentUser);
-    setUser(buildAuthUser(currentUser, (profile as ProfileRow | null) ?? null));
-    setMemberships(safeMemberships);
-    setOrganization(activeOrganization);
-    setIsLoadingAuth(false);
-  }, [supabase]);
+  }, [resetIdentity, supabase]);
 
   const refreshUser = useCallback(async () => {
     await loadAuthState();
   }, [loadAuthState]);
 
   useEffect(() => {
-    const initialization = window.setTimeout(() => { void loadAuthState(); }, 0);
-
     let refreshTimer: number | undefined;
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
-      // Never await Supabase calls inside its auth-lock callback.
-      if (refreshTimer) window.clearTimeout(refreshTimer);
+    const scheduleRefresh = () => {
+      if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => { void loadAuthState(); }, 0);
+    };
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(event => {
+      // Never await Supabase calls inside its auth-lock callback.
+      if (event === "SIGNED_OUT") {
+        authRequest.current++;
+        if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
+        resetIdentity();
+        setIsLoadingAuth(false);
+      } else {
+        scheduleRefresh();
+      }
     });
+    scheduleRefresh();
 
     return () => {
-      window.clearTimeout(initialization);
-      if (refreshTimer) window.clearTimeout(refreshTimer);
+      authRequest.current++;
+      if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
       subscription.unsubscribe();
     };
-  }, [loadAuthState, supabase]);
+  }, [loadAuthState, resetIdentity, supabase]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -174,16 +191,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       logout: async () => {
         await supabase.auth.signOut({ scope: "local" });
-        setRawUser(null);
-        setUser(null);
-        setOrganization(null);
-        setMemberships([]);
+        authRequest.current++;
+        resetIdentity();
         window.location.href = "/login";
       },
 
       refreshUser,
     }),
-    [user, rawUser, organization, memberships, isLoadingAuth, supabase, refreshUser]
+    [user, rawUser, organization, memberships, isLoadingAuth, supabase, refreshUser, resetIdentity]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

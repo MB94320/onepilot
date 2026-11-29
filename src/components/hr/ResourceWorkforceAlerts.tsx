@@ -15,10 +15,13 @@ export function ResourceWorkforceAlerts({rows,projects,organizationReference,fro
  const root=`/${encodeURIComponent(organizationReference)}/rh`;
  const alerts:Alert[]=rows.flatMap(row=>{
   const href=`${root}/ressources?resource=${encodeURIComponent(row.id)}`;
+  const capacityHref=from&&to?`${root}/charge?${new URLSearchParams({
+   charge_view:'employees',charge_resource:row.id,charge_period:'custom',charge_from:from,charge_to:to,
+  })}`:href;
   const items:Alert[]=[];
   if(row.inactiveAssignment)items.push({id:`${row.id}:inactive`,object:row.full_name,message:copy.alerts.inactiveMessage,kind:'warning',href,action:copy.alerts.inactiveAction});
-  if(row.overload!==null&&row.overload>0)items.push({id:`${row.id}:overload`,object:row.full_name,message:copy.alerts.overloadMessage(formatHrCapacityNumber(row.overload,language)),kind:'warning',href,action:copy.alerts.overloadAction});
-  if(row.capacity===null)items.push({id:`${row.id}:capacity`,object:row.full_name,message:row.reason??copy.alerts.capacityMessage,kind:'neutral',href,action:copy.alerts.capacityAction});
+  if(row.overload!==null&&row.overload>0)items.push({id:`${row.id}:overload`,object:row.full_name,message:copy.alerts.overloadMessage(formatHrCapacityNumber(row.overload,language)),kind:'warning',href:capacityHref,action:copy.alerts.overloadAction});
+  if(row.capacity===null)items.push({id:`${row.id}:capacity`,object:row.full_name,message:language==='EN'?copy.alerts.capacityMessage:row.reason??copy.alerts.capacityMessage,kind:'neutral',href:capacityHref,action:copy.alerts.capacityAction});
   return items;
  });
  for(const project of projects){if(project.remaining_to_staff_hours!==null&&project.remaining_to_staff_hours>0)alerts.push({id:`${project.project_id}:coverage`,object:project.project_name,message:copy.alerts.coverageMessage(formatHrCapacityNumber(project.remaining_to_staff_hours,language)),kind:'warning',href:`${root}/charge?charge_view=needs&projectId=${encodeURIComponent(project.project_id)}`,action:copy.alerts.coverageAction});}

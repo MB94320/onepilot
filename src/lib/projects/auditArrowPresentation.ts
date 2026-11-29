@@ -1,4 +1,4 @@
-import type {AuditAssessmentState} from './auditAssessment.ts';
+import {auditAssessmentLabels,auditDecisionLabel,type AuditAssessmentState} from './auditAssessment.ts';
 import {auditArrowReference} from '../p6-ui/auditArrowGeometry.ts';
 
 export const auditReferenceScores=Object.fromEntries(auditArrowReference.map(segment=>[segment.key,null]));
@@ -25,4 +25,18 @@ export function auditArrowThemeLabel(key:string,locale:'fr'|'en',capturedLabel?:
 export function auditArrowStateLabel(state:AuditAssessmentState|'unavailable',locale:'fr'|'en',historical=false){
  if(historical)return locale==='en'?'Historical result was not captured':'Résultat historique non capturé';
  return states[locale][state];
+}
+
+/** Keep captured French wording, and translate governed states for EN surfaces. */
+export function auditProjectionStateLabel(metrics:{state:AuditAssessmentState;label:string},locale:'fr'|'en'){
+ return locale==='fr'?metrics.label:auditArrowStateLabel(metrics.state,locale,metrics.label==='Résultat historique non capturé');
+}
+
+export function auditRegisterDecisionLabel(value:unknown,locale:'fr'|'en'){
+ if(locale==='fr')return auditDecisionLabel(value);
+ const recorded=String(value??'');
+ const state=(Object.keys(auditAssessmentLabels) as AuditAssessmentState[])
+  .find(key=>auditAssessmentLabels[key]===recorded);
+ if(state)return auditArrowStateLabel(state,'en');
+ return ({approved:'Approved',approved_with_actions:'Approved with actions',rejected:'Rejected',pending:'Pending',GO:'GO',NO_GO:'NO-GO'} as Record<string,string>)[recorded]??'Not assessed';
 }

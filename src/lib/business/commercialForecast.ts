@@ -49,30 +49,13 @@ export function commercialForecast<T extends CommercialOpportunityMetric>(opport
     return { ...row, probability_percent:probability, amount, weighted };
   });
   const metrics = commerceMetrics(normalized, organizations);
-  const observedMonths = new Map<string, { gross: number; weighted: number }>();
-  for (const row of rows) {
-    if (!row.target_date) continue;
-    const month = row.target_date.slice(0, 7);
-    const observed = observedMonths.get(month) ?? { gross: 0, weighted: 0 };
-    if (row.amount !== null) observed.gross++;
-    if (row.weighted !== null) observed.weighted++;
-    observedMonths.set(month, observed);
-  }
-  const forecast = metrics.forecast.map((row) => {
-    const observed = observedMonths.get(row.month);
-    return {
-      month: row.month,
-      gross: observed?.gross ? row.gross : null,
-      weighted: observed?.weighted ? row.weighted : null,
-    };
-  });
 
   return {
     rows,
-    forecast,
+    forecast: metrics.forecast,
     metrics,
-    pipeline: rows.length && !rows.some((row) => row.amount !== null) ? null : metrics.pipeline,
-    weighted: rows.length && !rows.some((row) => row.weighted !== null) ? null : metrics.weighted,
+    pipeline: metrics.pipeline,
+    weighted: metrics.weighted,
     hasMissingAmounts: rows.some((row) => row.amount === null || row.weighted === null),
   };
 }

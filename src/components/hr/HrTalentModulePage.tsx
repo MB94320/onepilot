@@ -8,13 +8,16 @@ import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/Hr
 import {ResourceChartCard} from './ResourceChartCard';
 import type {P6ChartExportConfig} from '@/components/p6/P6ChartCard';
 import {useResourceCapabilities} from './ResourceCapabilities';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
+import {nexaFounderScope} from '@/lib/hr/nexaFounderRecords';
+import {NexaFounderSkillsAssessment} from './NexaFounderRecordViews';
 import {ResourceSkillDecision} from './ResourceSkillDecision';
 import {ResourceSkillLibraryWorkspace} from './ResourceSkillLibraryWorkspace';
 import {ResourceSkillRadarPanel} from './ResourceSkillRadarPanel';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {resourceSkillCatalogStatus,resourceSkillRepresentedChapterCount} from '@/lib/hr/resourceSkillCatalog';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
-import {getHrSkillsPageCopy} from './HrSkillsCopy';
+import {getHrSkillsPageCopy,hrSkillCriticalityLabel} from './HrSkillsCopy';
 import type {ResourceSkillNeed,ResourceSkillNeedLink} from '@/lib/hr/resourceSkillMatrixPresentation';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {ResourceHistoryAction} from './ResourceAuditPanel';
@@ -715,14 +718,24 @@ function WorkCardsAndTable({rows,employees,onOpenSkills}:{moduleKey:'skills';row
 }
 
 function ChartCard({title,description,config,children}:{title:string;description:string;config:P6ChartExportConfig;children:ReactNode}) {
- return <ResourceChartCard title={title} description={description} config={config} pointLabel="point(s)">{children}</ResourceChartCard>;
+ return <ResourceChartCard title={title} description={description} config={config} pointLabel="points">{children}</ResourceChartCard>;
 }
 
 function GraphsPanel({ moduleKey, rows, catalog,needs,links,requirementsAvailable,population,onOpenSkill }: { moduleKey: HrTalentModuleKey; rows: AnyRow[]; catalog: SkillCatalogItem[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];requirementsAvailable:boolean;population:number;onOpenSkill?:(id:string)=>void }) {
+  const language=useP6SelectorLanguage();
+  const charts=getHrSkillsPageCopy(language).charts;
+  const count=new Intl.NumberFormat(language==='EN'?'en-GB':'fr-FR').format(rows.length);
+  const activeCatalog=catalog.filter(skill=>resourceSkillCatalogStatus(skill)==='active');
   const statusData = Object.entries(rows.reduce((acc: Record<string, number>, row) => { acc[labelStatus(moduleKey, row.status)] = (acc[labelStatus(moduleKey, row.status)] || 0) + 1; return acc; }, {})).map(([name, value]) => ({ name, value }));
-  const moduleData = Object.entries(rows.reduce((acc: Record<string, number>, row) => { const key = row.family || "Non renseigné"; acc[key] = (acc[key] || 0) + 1; return acc; }, {})).map(([name, value]) => ({ name, value }));
-  const levelData = [0, 1, 2, 3, 4].map((level) => ({ name: `Niveau ${level}`, ressources: rows.filter((row) => resourceSkillLevel(row.current_level) === level&&!['expired','rejected'].includes(row.validation_status)).length }));
-  const criticalData = Object.entries(catalog.reduce((acc: Record<string, number>, skill) => { const key=skill.criticality==='critical'?'Critique':skill.criticality==='important'?'Importante':skill.criticality==='standard'?'Standard':'Non renseignée';acc[key]=(acc[key]||0)+1; return acc; }, {})).map(([name, value]) => ({ name, value }));
+  const moduleData = Object.entries(rows.reduce((acc: Record<string, number>, row) => { const key = row.family || charts.unclassified; acc[key] = (acc[key] || 0) + 1; return acc; }, {})).map(([name, value]) => ({ name, value }));
+  const levelData = [0, 1, 2, 3, 4].map((level) => ({ name: `N${level}`, ressources: rows.filter((row) => resourceSkillLevel(row.current_level) === level&&!['expired','rejected'].includes(row.validation_status)).length }));
+  const criticalityGroups=['standard','important','critical',null] as const;
+  const criticalData=activeCatalog.length?criticalityGroups.map(group=>({
+    name:hrSkillCriticalityLabel(group,language)??charts.unclassified,
+    value:activeCatalog.filter(skill=>group===null
+      ?!hrSkillCriticalityLabel(skill.criticality,language)
+      :skill.criticality===group).length,
+  })):[];
   const timeRubricData = [
     { name: "AVV", heures: rows.reduce((sum, row) => sum + Number(row.avv_hours || 0), 0) },
     { name: "Management", heures: rows.reduce((sum, row) => sum + Number(row.management_hours || 0), 0) },
@@ -759,19 +772,19 @@ function GraphsPanel({ moduleKey, rows, catalog,needs,links,requirementsAvailabl
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-slate-600 dark:text-slate-300">{rows.length} évaluation(s) dans le périmètre filtré.</p>
+      {moduleKey==="skills"&&<p className="text-xs text-slate-600 dark:text-slate-300">{charts.rows(count,rows.length===1)}</p>}
       <P6ChartGrid>
         {moduleKey === "skills" ? (
           <>
-<ResourceSkillRadarPanel rows={rows} catalog={catalog.filter(s=>resourceSkillCatalogStatus(s)==='active')} needs={needs} links={links} requirementsAvailable={requirementsAvailable} population={population} onOpenSkill={onOpenSkill}/>
-<ChartCard title="Évaluations par chapitre" description="Nombre d’évaluations disponibles par chapitre." config={{type:'bar',data:moduleData,nameKey:'name',series:[{key:"value",label:"Évaluations",color:chartPalette[2]}]}}>
-              <ResponsiveContainer width="100%" height="100%"><BarChart data={moduleData}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Bar dataKey="value" name="Évaluations" fill={chartPalette[2]} radius={[8, 8, 0, 0]} /></BarChart></ResponsiveContainer>
+<ResourceSkillRadarPanel rows={rows} catalog={activeCatalog} needs={needs} links={links} requirementsAvailable={requirementsAvailable} population={population} onOpenSkill={onOpenSkill}/>
+<ChartCard title={charts.byChapter} description={charts.byChapterDescription} config={{type:'bar',data:moduleData,nameKey:'name',columnLabels:{name:charts.chapter},series:[{key:"value",label:charts.assessment,color:chartPalette[2]}]}}>
+              <ResponsiveContainer width="100%" height="100%"><BarChart data={moduleData}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Bar dataKey="value" name={charts.assessment} fill={chartPalette[2]} radius={[8, 8, 0, 0]} /></BarChart></ResponsiveContainer>
             </ChartCard>
-<ChartCard title="Évaluations par niveau" description="Niveaux renseignés hors évaluations expirées/rejetées ; validation distincte." config={{type:'bar',data:levelData,nameKey:'name',series:[{key:"ressources",label:"Évaluations",color:chartPalette[3]}]}}>
-              <ResponsiveContainer width="100%" height="100%"><BarChart data={levelData}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Bar dataKey="ressources" fill={chartPalette[3]} radius={[8, 8, 0, 0]} /></BarChart></ResponsiveContainer>
+<ChartCard title={charts.byLevel} description={charts.byLevelDescription} config={{type:'bar',data:levelData,nameKey:'name',columnLabels:{name:charts.level},series:[{key:"ressources",label:charts.assessment,color:chartPalette[3]}]}}>
+              <ResponsiveContainer width="100%" height="100%"><BarChart data={levelData}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Bar dataKey="ressources" name={charts.assessment} fill={chartPalette[3]} radius={[8, 8, 0, 0]} /></BarChart></ResponsiveContainer>
             </ChartCard>
-<ChartCard title="Criticité de la bibliothèque" description="Compétences standards, importantes et critiques dans le référentiel." config={{type:'bar',data:criticalData,nameKey:'name',series:[{key:"value",label:"Compétences",color:chartPalette[4]}]}}>
-              <ResponsiveContainer width="100%" height="100%"><BarChart data={criticalData}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Bar dataKey="value" name="Compétences" fill={chartPalette[4]} radius={[8, 8, 0, 0]} /></BarChart></ResponsiveContainer>
+<ChartCard title={charts.library} description={charts.libraryDescription} config={{type:'bar',data:criticalData,nameKey:'name',columnLabels:{name:charts.criticality},series:[{key:"value",label:charts.skill,color:chartPalette[4]}]}}>
+              <ResponsiveContainer width="100%" height="100%"><BarChart data={criticalData}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip /><Legend /><Bar dataKey="value" name={charts.skill} fill={chartPalette[4]} radius={[8, 8, 0, 0]} /></BarChart></ResponsiveContainer>
             </ChartCard>
           </>
         ) : moduleKey === "time" ? (
@@ -842,23 +855,24 @@ function AlertsPanel({moduleKey,rows,onOpen}:{moduleKey:'skills'|'reviews';rows:
  />;
 }
 
-function buildMetrics(moduleKey: HrTalentModuleKey, rows: AnyRow[], catalog: SkillCatalogItem[]) {
+function buildMetrics(moduleKey: HrTalentModuleKey, rows: AnyRow[], catalog: SkillCatalogItem[], skillCopy: ReturnType<typeof getHrSkillsPageCopy>) {
   if (moduleKey === "skills") {
+    const copy = skillCopy.assessmentMetrics;
     const resources = new Set(rows.filter(row=>skillValidated(row)&&resourceSkillLevel(row.current_level)!==null).map((row) => row.employee_id).filter(Boolean)).size;
     const critical = rows.filter(row => row.criticality === 'critical');
     const measured = critical.filter(row => resourceSkillLevel(row.gap) !== null);
     const belowTarget = measured.filter(row => row.gap > 0).length;
     const complete = critical.length > 0 && measured.length === critical.length;
-    const criticalGaps = complete ? belowTarget : measured.length ? `${belowTarget} connus` : 'Non calculable';
+    const criticalGaps = complete ? belowTarget : measured.length ? copy.known(belowTarget) : copy.critical[1];
     const criticalGapDescription = critical.length === 0
-      ? 'Aucune évaluation critique dans ce périmètre.'
-      : `${measured.length}/${critical.length} évaluations critiques comparables. ${complete ? 'Écart entre niveau actuel et niveau cible.' : 'Renseignez les niveaux actuels ou cibles manquants.'}`;
+      ? copy.critical[2]
+      : copy.comparison(measured.length,critical.length,complete);
     const experts = new Set(rows.filter((row) => skillValidated(row)&&clampLevel(row.current_level) >= 3).map(row=>row.employee_id)).size;
     return [
-      {meaning:'context' as const, label: "Ressources avec validation", value: resources, description: "Ressources distinctes avec au moins un niveau de compétence validé dans le périmètre.", icon: Users, accent: "indigo" as Accent },
-      {meaning:'context' as const, label: "Bibliothèque", value: catalog.filter(skill=>resourceSkillCatalogStatus(skill)==='active').length, description: "Compétences de référence actives.", icon: BookOpen, accent: "emerald" as Accent },
-      {meaning:'missing' as const,available:complete, label: "Écarts critiques", value: criticalGaps, description: criticalGapDescription, icon: AlertTriangle, accent: "amber" as Accent },
-      {meaning:'completed' as const, label: "Experts validés", value: experts, description: "Ressources distinctes avec au moins un niveau 3 ou 4 et une validation enregistrée.", icon: GraduationCap, accent: "rose" as Accent },
+      {meaning:'context' as const, label: copy.resources[0], value: resources, description: copy.resources[1], icon: Users, accent: "indigo" as Accent },
+      {meaning:'context' as const, label: copy.catalog[0], value: catalog.filter(skill=>resourceSkillCatalogStatus(skill)==='active').length, description: copy.catalog[1], icon: BookOpen, accent: "emerald" as Accent },
+      {meaning:'missing' as const,available:complete, label: copy.critical[0], value: criticalGaps, description: criticalGapDescription, icon: AlertTriangle, accent: "amber" as Accent },
+      {meaning:'completed' as const, label: copy.experts[0], value: experts, description: copy.experts[1], icon: GraduationCap, accent: "rose" as Accent },
     ];
   }
 
@@ -892,6 +906,8 @@ function buildMetrics(moduleKey: HrTalentModuleKey, rows: AnyRow[], catalog: Ski
 
 function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; moduleKey: 'skills'|'reviews' }) {
   const capabilities=useResourceCapabilities();
+  const {active,isFounder,canOpenDemo}=useP6Tenant();
+  const founderDemo=nexaFounderScope(active?.id,isFounder&&canOpenDemo&&capabilities.canRead);
   const skillCopy=getHrSkillsPageCopy(useP6SelectorLanguage());
   const skills=moduleKey==='skills';
   const { orgId } = use(params);
@@ -949,6 +965,7 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
 
   const data = query.data as ModuleData;
   const filteredRows = filterRows(moduleKey, data.rows, filters);
+  const projectedSkills=founderDemo&&skills&&activeTab==='assessments'&&data.rows.length===0;
   const catalogSearch=workspace.library_search??'';
   const queryText=catalogSearch.trim().toLocaleLowerCase('fr');
   const visibleLibraryCatalog=queryText?data.catalog.filter(skill=>[skill.code,skill.name,skill.family,skill.category].some(value=>value?.toLocaleLowerCase('fr').includes(queryText))):data.catalog;
@@ -958,7 +975,7 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
     {meaning:'context' as const,label:skillCopy.kpis.people[0],value:data.employees.length,description:skillCopy.kpis.people[1],icon:Users,accent:'indigo' as const},
     {meaning:'context' as const,label:skillCopy.kpis.critical[0],value:activeLibraryCatalog.filter(skill=>skill.criticality==='critical').length,description:skillCopy.kpis.critical[1],icon:AlertTriangle,accent:'amber' as const},
     {meaning:'context' as const,label:skillCopy.kpis.chapters[0],value:resourceSkillRepresentedChapterCount(activeLibraryCatalog),description:skillCopy.kpis.chapters[1],icon:ListChecks,accent:'sky' as const},
-  ] : buildMetrics(moduleKey, filteredRows, data.catalog);
+  ] : buildMetrics(moduleKey, filteredRows, data.catalog, skillCopy);
   const matchedIds=new Set(filteredRows.map(row=>row.employee_id));
   const assessmentFiltered=['status','level','need','module','submodule'].some(key=>filters[key as keyof FilterValue]!=='all');
   const skillPeople=data.employees.filter(person=>(filters.resource==='all'||person.id===filters.resource)&&(filters.department==='all'||getEmployeeDepartment(person)===filters.department)&&(!assessmentFiltered||matchedIds.has(person.id))&&(!filters.search||[fullName(person),person.employee_number,getEmployeeDepartment(person),getEmployeeJob(person)].join(' ').toLocaleLowerCase().includes(filters.search.toLocaleLowerCase())||matchedIds.has(person.id)));
@@ -1014,7 +1031,8 @@ function TalentWorkspace({ params, moduleKey }: { params: Promise<PageParams>; m
 
       {(archiveMutation.isError||restoreMutation.isError)&&<p role="alert" className="rounded border border-rose-300 p-3 text-sm">{archiveMutation.error?.message??restoreMutation.error?.message}</p>}
       {activeTab==='main'&&moduleKey==='reviews'?<ResourceOperationalRegister kind={moduleKey} rows={filteredRows} onOpen={row=>{setSelectedReview(row);setShowCreateModal(true);}} onArchive={row=>archiveMutation.mutate(row)} onRestore={row=>restoreMutation.mutate(row)}/>:activeTab === "main" && <WorkCardsAndTable moduleKey="skills" rows={filteredRows} employees={skillPeople} onOpenSkills={openSkillWorkspace} onOpenReview={(row) => { setSelectedReview(row); setShowCreateModal(true); }} onArchive={(row) => archiveMutation.mutate(row)} onRestore={(row) => restoreMutation.mutate(row)} />}
-      {activeTab==='assessments'&&moduleKey==='skills'&&<SkillResourceTable rows={filteredRows} onOpen={row=>openSkillWorkspace(row.employee_id)} onArchive={row=>archiveMutation.mutate(row)} onRestore={row=>restoreMutation.mutate(row)} onDecide={setSkillDecision}/>}
+      {projectedSkills&&<NexaFounderSkillsAssessment orgId={orgId} catalog={data.catalog} search={filters.search}/>}
+      {!projectedSkills&&activeTab==='assessments'&&moduleKey==='skills'&&<SkillResourceTable rows={filteredRows} onOpen={row=>openSkillWorkspace(row.employee_id)} onArchive={row=>archiveMutation.mutate(row)} onRestore={row=>restoreMutation.mutate(row)} onDecide={setSkillDecision}/>}
       {activeTab === "graphs" && <GraphsPanel moduleKey={moduleKey} rows={filteredRows} catalog={data.catalog.filter(skill=>(filters.module==='all'||skill.family===filters.module)&&(filters.submodule==='all'||skill.category===filters.submodule))} needs={data.needs} links={data.needSkills} requirementsAvailable={data.canonicalRequirementsAvailable} population={data.employees.filter(person=>(filters.resource==='all'||person.id===filters.resource)&&(filters.department==='all'||getEmployeeDepartment(person)===filters.department)).length} onOpenSkill={skills?openRadarSkill:undefined} /> }
       {activeTab === "library" && <ResourceSkillLibraryWorkspace organizationId={data.organization.id} view={libraryView} requirementsAvailable={data.canonicalRequirementsAvailable} allCatalog={data.catalog} onReturnToRadar={libraryView==='catalog'&&workspace.library_origin==='radar'?returnToRadar:undefined} onEditingChange={setSkillsEditing} onSaved={async()=>{await Promise.all([queryClient.invalidateQueries({queryKey:["hr-talent-module","skills",orgId]}, {throwOnError:true}),queryClient.invalidateQueries({queryKey:["rh-skill-matrix-observations",data.organization.id]})]);}} catalog={visibleLibraryCatalog} rows={data.rows} people={data.employees} needs={data.needs} links={data.needSkills}/>}
       {activeTab === "alerts" && <AlertsPanel moduleKey={moduleKey} rows={filteredRows} onOpen={row=>{if(moduleKey==='skills')openSkillWorkspace(row.employee_id);else{setSelectedReview(row);setShowCreateModal(true);}}} />}

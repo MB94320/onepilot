@@ -15,6 +15,13 @@
  * Wide specialist charts opt in explicitly; never infer width from list position. */
 .p6-analytics-grid > [data-p6-chart-width="full"] { grid-column: 1 / -1; }
 
+.p6-chart-card-header { container: p6-chart-header / inline-size; }
+[data-p6-chart-heading] [data-p6-chart-actions] { grid-column: 1 / -1; }
+@container p6-chart-header (min-width: 28rem) {
+  [data-p6-chart-heading] { grid-template-columns: auto minmax(0, 1fr) auto; }
+  [data-p6-chart-heading] [data-p6-chart-actions] { grid-column: auto; }
+}
+
 /* The map viewport owns its height so the filters, reconciliation and legend
  * stay in document flow, including at narrow sizes and in full screen. */
 .p6-map-content {

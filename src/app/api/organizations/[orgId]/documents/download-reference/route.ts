@@ -1,8 +1,8 @@
 import {NextResponse} from 'next/server';
 import {documentReadAuthority} from '@/lib/business/documentExportAuthority';
-import {privateDocumentMasterMetadata} from '@/lib/business/documentMasterMetadata';
+import {privateDocumentMasterMetadata,privateDocumentVersionReference} from '@/lib/business/documentMasterMetadata';
 import {getUiContext} from '@/lib/server/auth/uiContext';
-import {requireOrganizationAccess,OrganizationAuthorizationError} from '@/lib/server/authorization/requireOrganizationAccess';
+import {requireOrganizationAccess,OrganizationAuthorizationError,ROLE_SIMULATION_COOKIE} from '@/lib/server/authorization/requireOrganizationAccess';
 import {createClient} from '@/lib/supabase/server';
 
 const headers={'Cache-Control':'private, no-store','Vary':'Cookie'};
@@ -66,31 +66,53 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
  const query=new URL(request.url).searchParams;
  const documentIds=query.getAll('documentId');
  const [documentId]=documentIds;
+ const versionIds=query.getAll('versionId');
+ const [versionId]=versionIds;
  const modes=query.getAll('metadata');
  const inspecting=modes.length===1&&modes[0]==='1';
- if(documentIds.length!==1||!documentId||!uuid.test(documentId)||query.has('versionId')||(modes.length>0&&!inspecting))return NextResponse.json({message:'Référence documentaire invalide.'},{status:400,headers});
+ if(documentIds.length!==1||!documentId||!uuid.test(documentId)||versionIds.length>1||(versionIds.length===1&&!uuid.test(versionId??''))||(modes.length>0&&!inspecting))return NextResponse.json({message:'Référence documentaire invalide.'},{status:400,headers});
  try{
   const {orgId}=await params;
   const {organizationId}=await documentReadAuthority(orgId,getUiContext);
-  await requireOrganizationAccess({orgId:organizationId,module:'documents',submodule:'catalogue',action:'export',authorizeMembershipRoles:false});
   const db=await createClient();
-  const {data,error}=await db.from('platform_document_catalog').select('download_url')
+  try {
+   await requireOrganizationAccess({orgId:organizationId,module:'documents',submodule:'catalogue',action:'export',authorizeMembershipRoles:false});
+  } catch (error) {
+   const roleSimulation=request.headers.get('cookie')?.split(';').some(cookie=>cookie.trimStart().startsWith(ROLE_SIMULATION_COOKIE+'='));
+   if(!versionId || process.env[privateBucketSetting]?.trim()!=='p6one-demo360-private' || roleSimulation || !(error instanceof OrganizationAuthorizationError) || error.status!==403)throw error;
+   const scoped=await db.rpc('p6_ged_exact_version_export' as never,{
+    p_tenant:organizationId,p_document:documentId,p_version:versionId,
+   } as never);
+   if(scoped.error || scoped.data!==true)throw error;
+  }
+  const {data,error}=await db.from('platform_document_catalog').select(versionId?'id':'download_url')
    .eq('organization_id',organizationId).eq('id',documentId).is('archived_at',null).maybeSingle();
   if(error)throw error;
-  const reference=data?.download_url?.trim();
-  if(!reference)return NextResponse.json({message:'Aucun fichier accessible pour cette référence.'},{status:404,headers});
-  if(!reference.startsWith('storage://')){
-   const href=documentDownloadHref(reference,request.url);
-   return NextResponse.json(inspecting?{kind:'reference',documentId}:{href},{headers});
+  if(!data)return storageUnavailable(404);
+  let binding:ReturnType<typeof privateDocumentVersionReference>;
+  if(versionId){
+   const version=await db.from('document_versions').select('private_file_reference:metadata->>privateFileReference')
+    .eq('organization_id',organizationId).eq('document_id',documentId).eq('id',versionId).eq('status','ACTIVE').maybeSingle();
+   if(version.error)throw version.error;
+   binding=privateDocumentVersionReference(version.data?.private_file_reference,process.env[privateBucketSetting]?.trim(),organizationId,documentId.toLowerCase(),versionId.toLowerCase());
+   if(!binding)return storageUnavailable(404);
+  }else{
+   const reference='download_url' in data&&typeof data.download_url==='string'?data.download_url.trim():null;
+   if(!reference)return storageUnavailable(404);
+   if(!reference.startsWith('storage://')){
+    const href=documentDownloadHref(reference,request.url);
+    return NextResponse.json(inspecting?{kind:'reference',documentId}:{href},{headers});
+   }
+   binding=privateMasterReference(reference,organizationId,documentId.toLowerCase());
   }
-  const {bucket,path,filename}=privateMasterReference(reference,organizationId,documentId.toLowerCase());
+  const {bucket,path,filename}=binding;
   const storage=db.storage.from(bucket);
   if(inspecting){
    request.signal.throwIfAborted();
    const info=await storage.info(path);
    request.signal.throwIfAborted();
    if(info.error||!info.data)return storageUnavailable(info.error?storageFailure(info.error):503);
-   return NextResponse.json({documentId,...privateDocumentMasterMetadata(info.data.size,info.data.contentType)},{headers});
+   return NextResponse.json({documentId,...(versionId?{versionId}:{}),...privateDocumentMasterMetadata(info.data.size,info.data.contentType)},{headers});
   }
   const stored=await storage.download(path,undefined,{cache:'no-store',signal:request.signal}).asStream();
   if(stored.error||!stored.data)return storageUnavailable(stored.error?storageFailure(stored.error):503);

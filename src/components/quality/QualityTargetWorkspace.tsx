@@ -6,6 +6,7 @@ import {ArrowLeft} from 'lucide-react';
 import {useQuery} from '@tanstack/react-query';
 import {P6PageShell,P6PageHeader,P6EmptyState,P6Button,P6KpiGroup,P6KpiCard,P6SectionCard,P6SemanticBadge,P6PropertyGrid} from '@/components/p6/P6Primitives';
 import {P6DataTable} from '@/components/p6/P6DataTable';
+import {AuditExtractionPolicy} from './AuditExtractionPolicy';
 import {P6DateInput} from '@/components/p6/P6DateInput';
 import {P6WorkflowSelector} from '@/components/p6/P6LocalSectionSelect';
 import {HelpRegistry} from '@/lib/v18-core';
@@ -21,7 +22,7 @@ import {auditNavigationState,confirmAuditNavigation} from '@/lib/projects/auditN
 import {qualityReferenceLabel,qualityReferenceOptions,operationalStatusEntry} from '@/lib/business/taxonomies';
 import {formatP6Date,formatP6DateTime,formatP6Percent} from '@/lib/p6-ui/formatters';
 import {readAuditScope,auditScopeChange,clearAuditScope,auditWorkspaceQuery,auditProjectOrigin,auditReturnProjectId,auditUnavailableRegistryDetail,auditProjectHref,auditRegisterHref,auditActionsHref,auditNonconformitiesHref,auditEvidenceRegisterHref} from '@/lib/projects/auditWorkspaceNavigation';
-type Registry={organizationId:string;projects:{id:string;code:string;name:string;canWrite:boolean}[];audits:AuditRegistryEntry[]};
+type Registry={organizationId:string;projects:{id:string;code:string;name:string;canWrite:boolean}[];audits:AuditRegistryEntry[];canExport?:boolean};
 class AuditRegistryReadError extends Error {constructor(readonly status:number,message:string,readonly code?:string){super(message);}}
 
 const tone=(state:string)=>state==='conform'?'success':state==='partial'?'warning':['blocked','nonconform'].includes(state)?'danger':'neutral';
@@ -103,7 +104,10 @@ export default function QualityTargetWorkspace({params,authorizedProjectId}:{par
   {key:'nc',label:'NC ouvertes',value:a=>a.openNcIds.length},{key:'actions',label:'Actions ouvertes',value:a=>a.openActionIds.length},
   {key:'updated',label:'Dernière mise à jour',value:a=>a.updatedAt,filter:{kind:'date'},render:a=>formatP6DateTime(a.updatedAt),cellClassName:'min-w-36 whitespace-nowrap'},
  ]} actions={a=><div className="flex gap-2"><P6Button onClick={()=>open(a)}>Ouvrir</P6Button>{allowedEdit(a)&&<P6Button onClick={()=>setEditing(a)}>Modifier</P6Button>}</div>}/>;
- return <P6PageShell composition={{
+ const actionProjects=detailPage&&selected?[selected.projectId]:rows.map(row=>row.projectId);
+ return <AuditExtractionPolicy orgId={orgId} projectIds={actionProjects}
+  enabled={canOpenQuality&&!query.error} exportAllowed={query.data?.canExport===true}>
+ <P6PageShell composition={{
   header: <P6PageHeader title="Audits · Quality Target" description="Piloter les audits du périmètre, traiter les constats et réévaluer sur preuves." help={HelpRegistry.get('quality')} actions={returnActions} primaryAction={<P6Button variant="primary" disabled={!query.data?.projects.some(p=>p.canWrite)} disabledReason={query.isPending?'Lecture des droits en cours.':query.error?'Périmètre indisponible : réessayez la lecture avant de créer un audit.':'Droits d’écriture Projet et Qualité requis dans un projet accessible.'} onClick={()=>setCreating(true)}>Créer un audit</P6Button>}/>,
   kpis: query.data&&!query.error&&<P6KpiGroup><P6KpiCard meaning="volume" label="Audits suivis" value={summary.total} description={`${summary.completed} terminés / validés`}/><P6KpiCard meaning="in_progress" label="En cours" value={summary.inProgress} tone={summary.inProgress?'warning':'neutral'} description={`${summary.incomplete} évaluations incomplètes`}/><P6KpiCard meaning="open_actions" label="Actions ouvertes" value={summary.actions} description={`${summary.ncs} NC ouvertes · objets uniques`}/><P6KpiCard meaning="review" label="Réévaluations attendues" value={summary.reevaluations} tone={summary.reevaluations?'warning':'neutral'} description={`${summary.unknown} résultats historiques / non évalués`}/></P6KpiGroup>,
   scope: query.data&&!query.error&&<GoldenFilterPanel title="Périmètre Qualité" summary={`${rows.length} résultat(s) sur ${query.data?.audits.length??0}`} active={active} onReset={()=>guardNavigation(()=>replaceContext(clearAuditScope()))}><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -156,5 +160,5 @@ export default function QualityTargetWorkspace({params,authorizedProjectId}:{par
   </>}
   {(creating||editing)&&query.data&&<AuditRegistryRecordDrawer key={editing?.id??'new'} orgId={orgId} projects={query.data.projects} editing={editing??undefined} onClose={()=>{setCreating(false);setEditing(null);}} onSaved={id=>{setCreating(false);setEditing(null);void query.refetch();if(id)navigate('audit',id);}}/>}
   {discard.confirmation}
- </P6PageShell>;
+ </P6PageShell></AuditExtractionPolicy>;
 }

@@ -44,11 +44,12 @@ export type ProjectEditableTable = keyof typeof projectEditableFields;
 function governedField(table:ProjectEditableTable,item:Field,current:unknown):Field {const reference=qualityFieldReferences[table]?.[item.key],projectOptions=projectFieldOptions(table,item.key,current);return reference?{...item,reference,options:qualityReferenceOptions(reference).map(option=>option.value)}:projectOptions?{...item,options:projectOptions.map(option=>option.value)}:item;}
 
 /** Only declared business columns are mutable. Tenant, project and object identity are immutable. */
-export default function ProjectEntityForm({table,row,organizationId,projectId,projectWindow,canSave,onClose,onSaved,onVerifiedDeliverable,onVerifiedMilestone}: Readonly<{
+export default function ProjectEntityForm({table,row,organizationId,projectId,projectWindow,canSave,onClose,onSaved,onVerifiedDeliverable,onVerifiedMilestone,auditResponseHref}: Readonly<{
  table:ProjectEditableTable;row:Record<string,unknown>;organizationId:string;projectId:string;canSave:boolean;onClose:()=>void;onSaved:()=>void;
  projectWindow?:{start_date?:unknown;end_date?:unknown};
  onVerifiedDeliverable?:(row:Record<string,unknown>)=>void;
  onVerifiedMilestone?:(row:Record<string,unknown>)=>void;
+ auditResponseHref?:string|null;
 }>) {
  const english=useP6SelectorLanguage()==='EN';
  const text=(fr:string,en:string)=>english?en:fr;
@@ -176,7 +177,14 @@ export default function ProjectEntityForm({table,row,organizationId,projectId,pr
     code&&!english?code:text('Enregistrement refusé. Vérifiez les champs et vos droits.','The update was refused. Check the fields and your permissions.'));
   }finally{inFlight.current=false;setSaving(false);}
  }
- if(table==='project_audit_responses')return <GoldenDrawer size="large" expandable title="Évaluation d’audit" onClose={cancel}><p className="text-sm">Les réponses, preuves et réévaluations se traitent dans le questionnaire canonique, avec révision, historique et autorité de validation. Aucun score ne se modifie indépendamment.</p>{typeof row.audit_id==='string'?<Link className="mt-4 inline-flex text-sm font-semibold text-indigo-700 underline dark:text-indigo-300" href={`/${encodeURIComponent(organizationId)}/qualite/audit?${new URLSearchParams({auditId:row.audit_id,...(typeof row.question_id==='string'?{questionId:row.question_id}:{})})}`}>Ouvrir l’évaluation d’audit</Link>:<p className="mt-3 text-sm">Audit source non renseigné : consultez le registre Audit avant de poursuivre.</p>}</GoldenDrawer>;
+ if (table === 'project_audit_responses') {
+  return <GoldenDrawer size="large" expandable title={text("Questionnaire d’audit", "Audit questionnaire")} onClose={cancel}>
+    <p className="text-sm">{text("Ouvrez le questionnaire pour consulter la réponse, ses preuves et l’historique des révisions.", "Open the questionnaire to review the response, its evidence and its revision history.")}</p>
+    {auditResponseHref
+      ? <Link className="mt-4 inline-flex text-sm font-semibold text-indigo-700 underline dark:text-indigo-300" href={auditResponseHref} prefetch={false}>{text("Ouvrir la question source", "Open source question")}</Link>
+      : <p className="mt-3 text-sm">{text("La question source est indisponible dans le périmètre courant.", "The source question is unavailable in the current scope.")}</p>}
+  </GoldenDrawer>;
+ }
  return <GoldenDrawer size="large" expandable title={`${deliveryEnglish?.edit??'Modifier'} · ${String(row.code || row.resource_name || row.question_code || (deliveryEnglish?'Project record':"Objet du projet"))}`} onClose={cancel} footer={<GoldenFormActions onCancel={cancel} onSave={()=>void save()} saving={saving} disabled={!canSave||!dirty||Boolean(unconfirmed)||versionConflict} saveLabel={text('Enregistrer','Save')} disabledReason={unconfirmed?cannotVerify:versionConflict?error:!canSave?text('Droit de modification de ce Projet requis.','Project write permission is required.'):!dirty?text('Aucune modification à enregistrer.','No changes to save.'):undefined}
  secondaryActions={unconfirmed&&<P6Button onClick={()=>void retryVerification()} disabled={!canSave||saving}>{table==='project_milestones'?text('Vérifier le jalon enregistré','Verify the stored milestone'):text('Vérifier le livrable enregistré','Verify the stored deliverable')}</P6Button>}/>}>
   <p className="text-xs text-slate-500">{deliveryEnglish?.scope??'L’identité et le projet restent conservés. Seuls les champs modifiés sont enregistrés ; les changements ne réécrivent pas la baseline validée.'}</p>

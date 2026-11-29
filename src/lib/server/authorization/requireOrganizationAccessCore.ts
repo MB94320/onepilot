@@ -247,8 +247,13 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
       if (membership) {
         if (!isActiveRecord(membership, now)) return deny(!isAfter(membership.endsAt, now) ? "MEMBERSHIP_EXPIRED" : "MEMBERSHIP_INACTIVE", 403);
         role = normalizeRole(membership.role);
-        if (!role) return deny("INVALID_ROLE", 403);
-        if (!platformSuperadmin && request.allowedRoles && !request.allowedRoles.includes(role) && !request.authorizeMembershipRoles) return deny("ROLE_DENIED", 403);
+        // DEMO Founder memberships can use the generic tenant role `external`.
+        // The verified platform authority can read projects; the tenant role grants nothing.
+        const platformProjectRead = platformSuperadmin && !context.simulation && !request.requireMembership
+          && request.module === "projects" && submodule === normalize("portefeuille projets")
+          && request.action === "view" && normalize(membership.role) === "external";
+        if (!role && !platformProjectRead) return deny("INVALID_ROLE", 403);
+        if (role && !platformSuperadmin && request.allowedRoles && !request.allowedRoles.includes(role) && !request.authorizeMembershipRoles) return deny("ROLE_DENIED", 403);
       }
       if (context.simulation) {
         if (!platformSuperadmin) return deny(superadminRecord ? "SUPERADMIN_INACTIVE" : "PLATFORM_SUPERADMIN_REQUIRED", 403);

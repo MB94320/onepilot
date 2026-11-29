@@ -36,6 +36,12 @@ export function recruitmentNextGate(row:RecruitmentRecord,rounds:number){
  const last=recruitmentEvaluations(row.evaluations).at(-1);return stage==='reserve'&&last?.verdict==='reserve'?String(last.gate):null;
 }
 export function recruitmentAge(createdAt:unknown,today:Date){const created=typeof createdAt==='string'?Date.parse(createdAt):NaN;return Number.isFinite(created)?Math.max(0,Math.floor((today.getTime()-created)/86400000)):null;}
+export function recruitmentHasRecordedTrial(row:RecruitmentRecord){
+ return typeof row.contract_id==='string'&&row.contract_id.length>0
+  &&typeof row.arrival_on==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(row.arrival_on)
+  &&typeof row.trial_end_on==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(row.trial_end_on)
+  &&row.trial_end_on>=row.arrival_on;
+}
 export function recruitmentAlerts(row:RecruitmentRecord,today:string){
  if(recruitmentTerminal.has(String(row.stage)))return [];
  const alerts:string[]=[];if(!String(row.next_action??'').trim())alerts.push('Prochaine action à définir');

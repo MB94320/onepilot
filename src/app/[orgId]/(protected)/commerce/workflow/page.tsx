@@ -1,3 +1,4 @@
+import {commerceExportScope} from '@/lib/business/commerceExportAuthority';
 import {redirect} from 'next/navigation';
 import {getUiContext} from '@/lib/server/auth/uiContext';
 import {createClient} from '@/lib/supabase/server';
@@ -18,7 +19,7 @@ export default async function CommerceWorkflow({
   if(!tenant||!context.allowedModules.includes('commerce'))return <P6ModuleDenied orgId={orgId}/>;
   const db=await createClient();
   const decision=await db.rpc('p6one_authorize' as never,{
-    p_organization_id:tenant.id,p_module_key:'commerce',p_permission_key:'EXPORT',
+    p_organization_id:tenant.id,p_module_key:'commerce',p_permission_key:'EXPORT',...commerceExportScope(tenant.id),
   } as never);
   const canExport=!decision.error&&decision.data===true;
   return <CommerceExportPolicy orgId={tenant.id} allowed={canExport}>

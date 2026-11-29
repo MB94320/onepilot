@@ -53,19 +53,21 @@ export function executiveBudgetForecast(rows: readonly ExecutiveBudgetPeriod[]):
   if (latest.length !== 1) return emptyForecast('partial');
 
   const row = latest[0].row;
-  const budget = p6MeasuredNumber(row.baseline_budget);
+  // Stored zero is the database default and carries no evidence of an approved baseline.
+  const storedBudget = p6MeasuredNumber(row.baseline_budget);
+  const budget = storedBudget !== null && storedBudget > 0 ? storedBudget : null;
   const actualCost = p6MeasuredNumber(row.actual_cost);
   const etc = p6MeasuredNumber(row.forecast_to_complete);
-  if (budget === null || actualCost === null || etc === null || budget < 0 || actualCost < 0 || etc < 0
+  if (actualCost === null || etc === null || actualCost < 0 || etc < 0
     || typeof row.id !== 'string' || !row.id.trim()) return emptyForecast('partial');
   const eac = actualCost + etc;
   return {
-    state: 'complete',
+    state: budget === null ? 'partial' : 'complete',
     budget,
     actualCost,
     etc,
     eac,
-    variance: budget - eac,
+    variance: budget === null ? null : budget - eac,
     source: {periodId: row.id, periodStart: latestDate},
   };
 }

@@ -6959,7 +6959,7 @@ export type Database = {
           owner_employee_id: string | null
           owner_name: string | null
           preventive_action: string | null
-          project_id: string
+          project_id: string | null
           quality_entity_id: string | null
           recurrence_count: number
           root_cause: string | null
@@ -6993,7 +6993,7 @@ export type Database = {
           owner_employee_id?: string | null
           owner_name?: string | null
           preventive_action?: string | null
-          project_id: string
+          project_id?: string | null
           quality_entity_id?: string | null
           recurrence_count?: number
           root_cause?: string | null
@@ -7027,7 +7027,7 @@ export type Database = {
           owner_employee_id?: string | null
           owner_name?: string | null
           preventive_action?: string | null
-          project_id?: string
+          project_id?: string | null
           quality_entity_id?: string | null
           recurrence_count?: number
           root_cause?: string | null
@@ -10131,6 +10131,10 @@ export type Database = {
       }
     }
     Functions: {
+      p6_organization_nc_create: {
+        Args: {p_tenant: string; p_id: string; p_title: string; p_description: string; p_severity: string}
+        Returns: Json
+      }
       manage_platform_plan: {
         Args: {
           p_plan_id: string | null

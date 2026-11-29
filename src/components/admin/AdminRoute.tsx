@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getAdminContext } from "@/lib/server/admin/context";
+import { getAdminContext, hasExternalFounderAdminEntry } from "@/lib/server/admin/context";
 import { readAdminSection } from "@/lib/server/admin/readModel";
 import { adminDenial, requireAdminSection, type AdminScope, type AdminContext, type AdminSection } from "@/lib/admin/adminContext";
 import { AdminWorkspace } from "./AdminWorkspace";
@@ -9,12 +9,17 @@ export async function AdminRoute({scope,reference,section="overview",page=0}: {s
  let context:AdminContext|null=null;
  let authorizedSection:AdminSection|null=null;
  let denial:ReturnType<typeof adminDenial>=null;
+ let platformEntry = false;
  try {
-  context=await getAdminContext(scope,reference);
-  authorizedSection=requireAdminSection(context,section);
+  platformEntry = scope === "tenant" && !!reference && await hasExternalFounderAdminEntry(reference);
+  if (!platformEntry) {
+   context=await getAdminContext(scope,reference);
+   authorizedSection=requireAdminSection(context,section);
+  }
  }catch(error){denial=adminDenial(error);if(!denial)throw error;}
  if(denial?.status===401)redirect("/login");
  if(denial)return <AdminAccessDenied code={denial.code} reference={reference}/>;
+ if(platformEntry)redirect("/platform/admin");
  if(!context || !authorizedSection)throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
  const model=await readAdminSection(context,authorizedSection,Number.isSafeInteger(page) && page>=0 ? page : 0);
  // A context switch must also discard any open drawer/local selection from the previous tenant.

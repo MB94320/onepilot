@@ -10,6 +10,7 @@ import {P6WorkflowSelector} from '@/components/p6/P6LocalSectionSelect';
 import {P6SearchableSelect} from '@/components/p6/P6SearchableSelect';
 import {goldenInputClassName} from '@/components/golden/GoldenPage';
 import {AuditMetadataForm,type AuditMetadataValues} from './AuditMetadataForm';
+import {AuditExtractionPolicy} from './AuditExtractionPolicy';
 import {CanonicalQualityRecordForm} from './CanonicalQualityRecordForm';
 import {AuditComplianceArrow} from './AuditComplianceBoard';
 import {AuditDomainCharts} from './AuditDomainCharts';
@@ -19,6 +20,7 @@ import {AuditRunSeries} from './AuditRunSeries';
 import {auditMetadataOptionalPatch} from '@/lib/projects/auditMetadataPolicy';
 import {auditQuestionRegister} from '@/lib/projects/auditQuestionRegister';
 import {auditThemeProjection,auditActionQuestionIds,snapshotFor} from '@/lib/projects/auditThemeProjection';
+import {auditRegisterDecisionLabel} from '@/lib/projects/auditArrowPresentation';
 import {auditDecisionLabel,auditQuestionState,auditQuestionStates,type AuditAssessmentState} from '@/lib/projects/auditAssessment';
 import {qualityReferenceLabel,operationalStatusEntry} from '@/lib/business/taxonomies';
 import {formatP6Date,formatP6DateTime,formatP6Percent} from '@/lib/p6-ui/formatters';
@@ -40,24 +42,27 @@ async function readAudit(url:string,signal:AbortSignal):Promise<AuditData>{const
 
 /** Same audit master and engine from Project 360 and the transverse Quality registry. */
 export function ProjectQualityAudits({orgId,projectId,projectLabel,onSaved,onOpenAudit,createInPageHeader=false}:{orgId:string;projectId:string;projectLabel:string;onSaved?:()=>void;onOpenAudit?:(auditId:string)=>void;createInPageHeader?:boolean}){
+ const english=useP6SelectorLanguage()==='EN',locale=english?'en':'fr';
  const url=base(orgId,projectId),client=useQueryClient(),router=useRouter();
  const query=useQuery<AuditData>({queryKey:['quality-target-audits',orgId,projectId],queryFn:({signal})=>readAudit(url,signal),retry:false});
  const [creating,setCreating]=useState(false),[editing,setEditing]=useState<Row|null>(null),[newId,setNewId]=useState('');
  const refresh=()=>{void client.invalidateQueries({queryKey:['quality-target-audits',orgId,projectId]});onSaved?.();};
  const openAudit=(audit:Row)=>{if(onOpenAudit)onOpenAudit(String(audit.id));else router.push(auditRecordHref(orgId,String(audit.id),undefined,undefined,projectId,true));};
  const initial:AuditMetadataValues={project_id:projectId,audit_type:'internal',date1:'',employee_id:'',owner_name:'',status:'planned',comment:'',auditor_name:'',audit_title:'Quality Target — P6ONE',audit_scope:'',auditee_employee_ids:[],external_auditees:''};
- const createAction=query.data?.canWrite?<P6Button variant="primary" onClick={()=>{setNewId(crypto.randomUUID());setCreating(true);}}>Créer un audit</P6Button>:undefined;
+ const createAction=query.data?.canWrite?<P6Button variant="primary" onClick={()=>{setNewId(crypto.randomUUID());setCreating(true);}}>{english?'Create an audit':'Créer un audit'}</P6Button>:undefined;
  return <>
   {createInPageHeader&&<P6PageActions>{createAction}</P6PageActions>}
-  <P6DataTable<Row&{id:string}> label="Audits Quality Target" exportConfig={{fileName:'p6one-audits-quality-target'}} rows={(query.data?.audits??[]).map(a=>({...a,id:String(a.id)}))} columns={[
+  <AuditExtractionPolicy orgId={orgId} projectIds={[projectId]} enabled={query.isSuccess&&!query.error&&Boolean(query.data?.audits.length)}>
+  <P6DataTable<Row&{id:string}> label={english?"Quality Target audits":"Audits Quality Target"} exportConfig={{fileName:'p6one-audits-quality-target'}} rows={(query.data?.audits??[]).map(a=>({...a,id:String(a.id)}))} columns={[
    {key:'audit_number',label:'Audit',value:a=>String(a.audit_number)},
-   {key:'audit_date',label:'Date',value:a=>formatP6Date(String(a.audit_date))},
-   {key:'auditor_name',label:'Auditeur',value:a=>String(a.auditor_name??'Non affecté')},
-   {key:'decision',label:'Conformité',value:a=>auditDecisionLabel(a.decision)},
-   {key:'template_version',label:'Version',value:a=>snapshotFor(a)?`${a.template_id==='QUALITY_TARGET_P6ONE'?'Quality Target':'Référentiel capturé'} V${snapshotFor(a)!.version}`:'Référentiel historique non versionné'},
-  ]} loading={query.isLoading} error={query.error instanceof Error?query.error.message:undefined} onRetry={()=>void query.refetch()} onSelect={openAudit} toolbarActions={createInPageHeader?undefined:createAction} actions={a=><div className="flex gap-2"><P6Button onClick={()=>openAudit(a)}>Ouvrir</P6Button>{query.data?.canWrite&&!['validated','closed'].includes(String(a.workflow_stage))&&<P6Button onClick={()=>setEditing(a)}>Modifier</P6Button>}</div>}/>
-  {creating&&query.data&&<P6Drawer size="large" expandable title="Créer un audit Quality Target" subtitle="Template V1 · 22 thèmes · 175 questions · aucune réponse présumée" onClose={()=>setCreating(false)}><AuditMetadataForm initial={initial} editing={false} checklistStarted={false} projects={[{id:projectId,label:projectLabel}]} employees={query.data.people.map(p=>({id:p.id,label:p.name}))} onCancel={()=>setCreating(false)} onSave={async v=>{const result=await command(url,{operation:'create',id:newId,...metadataPayload(v)});setCreating(false);refresh();openAudit({id:result.id,project_id:projectId});}}/></P6Drawer>}
-  {editing&&query.data&&<P6Drawer size="large" expandable title="Modifier l’audit" subtitle={String(editing.audit_number)} onClose={()=>setEditing(null)}><AuditMetadataForm initial={{project_id:projectId,audit_type:String(editing.audit_type),date1:String(editing.audit_date),employee_id:String(editing.responsible_employee_id??''),owner_name:String(editing.responsible_name??''),auditor_name:String(editing.auditor_name??''),audit_title:String(editing.audit_title??''),audit_scope:String(editing.audit_scope??''),auditee_employee_ids:Array.isArray(editing.auditee_employee_ids)?editing.auditee_employee_ids.map(String):[],external_auditees:String(editing.external_auditees??''),status:String(editing.status),comment:String(editing.comments??'')}} editing checklistStarted={editing.checklist_status!=='not_started'} projects={[{id:projectId,label:projectLabel}]} employees={query.data.people.map(p=>({id:p.id,label:p.name}))} onCancel={()=>setEditing(null)} onSave={async v=>{await command(url,{operation:'metadata',auditId:editing.id,updatedAt:editing.updated_at,...metadataPayload(v,editing),status:v.status});setEditing(null);refresh();}}/></P6Drawer>}
+   {key:'audit_date',label:'Date',value:a=>formatP6Date(String(a.audit_date),{locale})},
+   {key:'auditor_name',label:english?'Auditor':'Auditeur',value:a=>String(a.auditor_name??(english?'Unassigned':'Non affecté'))},
+   {key:'decision',label:english?'Compliance':'Conformité',value:a=>auditRegisterDecisionLabel(a.decision,locale)},
+   {key:'template_version',label:'Version',value:a=>snapshotFor(a)?`${a.template_id==='QUALITY_TARGET_P6ONE'?'Quality Target':english?'Captured reference':'Référentiel capturé'} V${snapshotFor(a)!.version}`:(english?'Unversioned historical reference':'Référentiel historique non versionné')},
+  ]} loading={query.isLoading} error={query.error instanceof Error?query.error.message:undefined} onRetry={()=>void query.refetch()} onSelect={openAudit} toolbarActions={createInPageHeader?undefined:createAction} actions={a=><div className="flex gap-2"><P6Button onClick={()=>openAudit(a)}>{english?"Open":"Ouvrir"}</P6Button>{query.data?.canWrite&&!['validated','closed'].includes(String(a.workflow_stage))&&<P6Button onClick={()=>setEditing(a)}>{english?"Edit":"Modifier"}</P6Button>}</div>}/>
+  </AuditExtractionPolicy>
+  {creating&&query.data&&<P6Drawer size="large" expandable title={english?'Create a Quality Target audit':'Créer un audit Quality Target'} subtitle={english?'Template V1 · 22 themes · 175 questions':'Référentiel V1 · 22 thèmes · 175 questions'} onClose={()=>setCreating(false)}><AuditMetadataForm initial={initial} editing={false} checklistStarted={false} projects={[{id:projectId,label:projectLabel}]} employees={query.data.people.map(p=>({id:p.id,label:p.name}))} onCancel={()=>setCreating(false)} onSave={async v=>{const result=await command(url,{operation:'create',id:newId,...metadataPayload(v)});setCreating(false);refresh();openAudit({id:result.id,project_id:projectId});}}/></P6Drawer>}
+  {editing&&query.data&&<P6Drawer size="large" expandable title={english?'Edit audit':'Modifier l’audit'} subtitle={String(editing.audit_number)} onClose={()=>setEditing(null)}><AuditMetadataForm initialRevision={typeof editing.updated_at==='string'?editing.updated_at:undefined} initial={{project_id:projectId,audit_type:String(editing.audit_type),date1:String(editing.audit_date),employee_id:String(editing.responsible_employee_id??''),owner_name:String(editing.responsible_name??''),auditor_name:String(editing.auditor_name??''),audit_title:String(editing.audit_title??''),audit_scope:String(editing.audit_scope??''),auditee_employee_ids:Array.isArray(editing.auditee_employee_ids)?editing.auditee_employee_ids.map(String):[],external_auditees:String(editing.external_auditees??''),status:String(editing.status),comment:String(editing.comments??'')}} editing checklistStarted={editing.checklist_status!=='not_started'} projects={[{id:projectId,label:projectLabel}]} employees={query.data.people.map(p=>({id:p.id,label:p.name}))} onCancel={()=>setEditing(null)} onSave={async (v,source)=>{await command(url,{operation:'metadata',auditId:editing.id,updatedAt:source.revision,...metadataPayload(v,source.values),status:v.status});setEditing(null);refresh();}}/></P6Drawer>}
  </>;
 }
 

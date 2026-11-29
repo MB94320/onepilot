@@ -96,6 +96,13 @@ test('declared report totals use the same attested EUR scope as the register and
  assert.match(page,/collectionMoney\(line\.amount_including_tax,financeCollectionCurrencyCode\(line\.currency\)\)/);
  assert.match(page,/<ExpenseCharts rows=\{expenseSummary.months\} locale=\{collectionsLocale\} copy=\{expenseCopy\}/);
  assert.equal(getFinanceExpenseCopy('EN').workspace.pilotage,'Register');
+ const drawer=page.slice(page.indexOf('{selected && <P6Drawer title={selected.displayName}'));
+ assert.match(drawer,/<P6PropertyGrid columns=\{2\}/);
+ assert.match(drawer,/<P6DataTable<ExpenseItem> key=\{selected.id\} rows=\{itemMap.get\(selected.id\)\?\?\[\]\}/);
+ assert.match(drawer,/canCopy=\{false\} canExport=\{false\}/);
+ assert.match(drawer,/value:line=>line.expense_date,[\s\S]*filter:\{kind:'date'\}/);
+ assert.equal(getFinanceExpenseCopy('FR').register.emptyLines,'Aucune dépense dans cette note.');
+ assert.equal(getFinanceExpenseCopy('EN').register.emptyLines,'No expenses on this report.');
 });
 
 test('the live expense editor binds localized fields and preserves unsupported currency amounts',()=>{

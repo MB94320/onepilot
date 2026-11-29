@@ -4,10 +4,10 @@ import {P6Progress} from './P6Progress';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 import {getP6SurfaceCopy} from '@/lib/p6-ui/surfaceCopy';
 import {p6CalendarDisplay,p6ProgressValue} from '@/lib/p6-ui/cellPresentation';
-import { Children, createContext, useContext, useId, useState, type ButtonHTMLAttributes, type ComponentProps, type FormEvent, type ReactNode } from "react";
+import { Children, createContext, useContext, useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { BarChart3, CircleHelp, LoaderCircle, Layers, Clock3, CheckCircle2, ListChecks, RefreshCw, FileQuestion, AlertTriangle, FolderKanban, Info, CircleAlert, type LucideIcon } from "lucide-react";
-import { goldenPanelClassName, GoldenDrawer, GoldenFilterBlock, GoldenHeader, GoldenKpi, GoldenSectionCard, GoldenTabs, goldenButtonClassName, goldenInputClassName, goldenPrimaryButtonClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
+import { goldenPanelClassName, GoldenDrawer, GoldenFilterBlock, GoldenHeader, GoldenHeaderHelpOutletContext, GoldenKpi, GoldenSectionCard, GoldenTabs, goldenButtonClassName, goldenInputClassName, goldenPrimaryButtonClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import ActionMenu from "@/components/ui/ActionMenu";
 import Modal from "@/components/ui/Modal";
 import { HelpRegistry, StatusRegistry, type HelpEntry } from "@/lib/v18-core";
@@ -28,7 +28,7 @@ export function P6StatusBadge({ status, detail }: { status: keyof typeof StatusR
   if(!entry)return <P6SemanticBadge label={language==='EN'?'Unknown status':'Statut inconnu'} semanticValue="unknown" tone="neutral" detail={detail}/>;
   return <P6SemanticBadge label={language === 'EN' ? entry.en : entry.fr} semanticValue={status} tone={entry.color} detail={detail} />;
 }
-export function P6Button({ variant = "secondary", loading = false, disabledReason, disabled, children, className = "", type = "button", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "success" | "warning" | "danger" | "ghost" | "icon"; loading?: boolean; disabledReason?: string }) {
+export function P6Button({ variant = "secondary", loading = false, disabledReason, disabled, children, className = "", type = "button", ...props }: ComponentProps<"button"> & { variant?: "primary" | "secondary" | "success" | "warning" | "danger" | "ghost" | "icon"; loading?: boolean; disabledReason?: string }) {
   const classes = variant === "primary" ? goldenPrimaryButtonClassName : variant === "secondary" ? goldenSecondaryButtonClassName : ["success", "warning", "danger"].includes(variant) ? `${goldenButtonClassName} border ${tones[variant as P6Tone]}` : `${goldenButtonClassName} text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 ${variant === "icon" ? "w-9 p-0" : ""}`;
   return <button {...props} type={type} disabled={disabled || loading} aria-busy={loading || undefined} title={(disabled || loading) && disabledReason ? disabledReason : props.title} className={`${classes} disabled:cursor-not-allowed disabled:opacity-60 ${className}`}>{loading && <LoaderCircle aria-hidden className="h-4 w-4 animate-spin" />}{children}</button>;
 }
@@ -70,7 +70,8 @@ export function P6PageShell({ children, className = "", composition }: {
 }
 /** Explicit operational layout: two thirds primary, one third secondary; stacked on mobile. */
 export function P6WorkspaceColumns({ primary, secondary, footer }: { primary: ReactNode; secondary: ReactNode; footer?: ReactNode }) {
-  return <div data-p6-workspace-columns className="space-y-4"><div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"><div className="min-w-0 space-y-4">{primary}</div><aside className="min-w-0 space-y-4" aria-label="Contexte opérationnel">{secondary}</aside></div>{footer}</div>;
+  const copy = getP6SurfaceCopy(useP6SelectorLanguage());
+  return <div data-p6-workspace-columns className="space-y-4"><div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"><div className="min-w-0 space-y-4">{primary}</div><aside className="min-w-0 space-y-4" aria-label={copy.context}>{secondary}</aside></div>{footer}</div>;
 }
 
 /** Keeps a nested editor's state local while placing its primary action in the page header. */
@@ -83,7 +84,7 @@ export function P6PropertyGrid({items, columns = 4}: {items: readonly {label: st
   const language=useP6SelectorLanguage();
   const locale=language==='EN'?'en':'fr';
   const missing=getP6SurfaceCopy(language).missing;
-  return <dl data-p6-property-grid className={`grid gap-x-6 gap-y-4 sm:grid-cols-2 ${columns === 4 ? "xl:grid-cols-4" : ""}`}>
+  return <dl data-p6-property-grid className={`grid gap-x-6 gap-y-4 ${items.length > 1 ? "sm:grid-cols-2" : ""} ${columns === 4 && items.length > 1 ? "xl:grid-cols-4" : ""}`}>
     {items.map(({label,value})=>{
       const field={key:label,label};
       const scalar=typeof value==='string'||typeof value==='number';
@@ -93,7 +94,7 @@ export function P6PropertyGrid({items, columns = 4}: {items: readonly {label: st
       const content=progress!==undefined?<P6Progress value={progress} label={label}/>:date
         ??(badge?<P6SemanticBadge label={String(value)} category={badge.kind==='category'?badge.namespace??label:undefined}/>:value??missing);
       return <div key={label} className="min-w-0"><dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt>
-        <dd className={`mt-1 break-words ${p6Typography.body}`}>{content}</dd></div>;
+        <dd className={`mt-1 break-words [overflow-wrap:anywhere] ${p6Typography.body}`}>{content}</dd></div>;
     })}
   </dl>;
 }
@@ -177,19 +178,69 @@ export function P6Accordion({ title, children, defaultOpen = false,open,onOpenCh
 export function P6Loading({ label: customLabel, rows = 5 }: { label?: string; rows?: number }) {
   const copy = getP6SurfaceCopy(useP6SelectorLanguage());
   const label = customLabel ?? copy.loading;
-  return <div role="status" aria-label={label} className="space-y-3 p-4"><span className="sr-only">{label}</span>{Array.from({ length: rows }, (_, index) => <div key={index} aria-hidden className="h-9 animate-pulse rounded-lg bg-slate-200 dark:bg-slate-700" />)}</div>;
-}
-export function P6HelpAction({ onClick, expanded = false }: { onClick: () => void; expanded?: boolean }) {
-  const english = useP6SelectorLanguage() === 'EN';
-  return <P6Button data-p6-help-action onClick={onClick} aria-haspopup="dialog" aria-expanded={expanded}><CircleHelp aria-hidden size={16} />{english ? 'Help' : 'Aide'}</P6Button>;
+  return <div data-p6-loading className="space-y-3 p-4">
+    <p role="status" className={`flex items-center gap-2 ${p6Typography.metadata}`}>
+      <LoaderCircle aria-hidden className="size-4 shrink-0 motion-safe:animate-spin" />
+      {label}
+    </p>
+    {Array.from({ length: rows }, (_, index) => <div key={index} aria-hidden className="h-9 rounded-lg bg-slate-200 motion-safe:animate-pulse dark:bg-slate-700" />)}
+  </div>;
 }
 /** Short business guidance in normal page flow; full details never open a drawer. */
 export function P6InlineGuidance({title,summary,children}:{title:string;summary:string;children?:ReactNode}){
- return <aside data-p6-inline-guidance aria-label={title} className={`min-w-0 space-y-1 ${p6Typography.metadata}`}><p>{summary}</p>{children&&<details className="group"><summary className="w-fit cursor-pointer rounded-sm text-xs font-medium text-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-indigo-300">Repères métier</summary><P6ListViewport label={title} className="mt-2 space-y-3">{children}</P6ListViewport></details>}</aside>;
+ const english = useP6SelectorLanguage() === "EN";
+ return <aside data-p6-inline-guidance aria-label={title} className={`min-w-0 space-y-1 ${p6Typography.metadata}`}><p>{summary}</p>{children&&<details className="group"><summary className="w-fit cursor-pointer rounded-sm text-xs font-medium text-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-indigo-300">{english ? "Business guidance" : "Repères métier"}</summary><P6ListViewport label={title} className="mt-2 space-y-3">{children}</P6ListViewport></details>}</aside>;
 }
-export function P6HeaderHelp({title,children,defaultOpen=false}:{title:string;children:ReactNode;defaultOpen?:boolean}) {
- const [open,setOpen]=useState(defaultOpen);
- return <><P6HelpAction expanded={open} onClick={()=>setOpen(true)}/>{open&&<P6Drawer title={title} onClose={()=>setOpen(false)}><div className="space-y-4 text-sm">{children}</div></P6Drawer>}</>;
+export function P6HeaderHelp({ title, children, defaultOpen = false }: { title: string; children: ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const english = useP6SelectorLanguage() === "EN";
+  const panelId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const outlet = useContext(GoldenHeaderHelpOutletContext);
+  const closeHelp = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+  const panel = (
+    <section
+      id={panelId}
+      aria-labelledby={panelId + "-title"}
+      hidden={!open}
+      data-p6-header-help
+      className={goldenPanelClassName + " w-full min-w-0 basis-full space-y-3 p-4 text-sm"}
+      onKeyDown={event => {
+        if (event.key !== "Escape") return;
+        event.stopPropagation();
+        closeHelp();
+      }}
+    >
+      {open && <>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <h2 id={panelId + "-title"} className={p6Typography.sectionTitle}>{title}</h2>
+          <P6Button onClick={closeHelp}>{english ? "Close help" : "Fermer l’aide"}</P6Button>
+        </div>
+        {children}
+      </>}
+    </section>
+  );
+  return <>
+    <P6Button
+      ref={trigger}
+      data-p6-help-action
+      aria-controls={panelId}
+      aria-expanded={open}
+      onClick={() => setOpen(value => !value)}
+      onKeyDown={event => {
+        if (!open || event.key !== "Escape") return;
+        event.stopPropagation();
+        closeHelp();
+      }}
+    >
+      <CircleHelp aria-hidden size={16} />
+      {english ? "Help" : "Aide"}
+    </P6Button>
+    {outlet === undefined ? panel : outlet && createPortal(panel, outlet)}
+  </>;
 }
 export function P6Help({ entry, page, presentation="inline" }: { entry?: HelpEntry; page?: string; presentation?:"inline"|"header" }) {
  const content=entry??(page?HelpRegistry.get(page):undefined);

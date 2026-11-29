@@ -6,9 +6,10 @@ import {OrganizationAuthorizationError,requireOrganizationAccess} from '@/lib/se
 import {PILOT_ROUTE_POLICIES} from '@/lib/server/authorization/pilotRoutes';
 import {sameOriginBusinessRequest} from '@/lib/business/requestSecurity';
 import {validStaffingInput,staffingSafeColumns} from '@/lib/projects/staffingContract';
-import {readProjectResourceProjection} from '@/lib/server/projects/resourceProjection';
+import {canExportProjectResourceWorkload,readProjectResourceProjection} from '@/lib/server/projects/resourceProjection';
 import {projectStaffingReferences,readProjectResourceScope,readProjectStaffingView} from '@/lib/projects/projectResourceScope';
 import {readProjectResourceSkills} from '@/lib/server/projects/resourceSkillsProjection';
+import {readStaffingCapacityTotals,staffingCapacityPeriod} from '@/lib/projects/staffingCapacityTotals';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 const headers={'Cache-Control':'private, no-store'};
 type Context={params:Promise<{orgId:string;id:string}>};
@@ -32,7 +33,7 @@ async function scoped(context:Context){
  if(scope.kind==='denied')throw new OrganizationAuthorizationError('GRANT_DENIED',403);
  if(scope.kind==='not-found')throw new StaffingSourceError('missing');
  if(scope.kind!=='available')throw new StaffingSourceError('project');
- return {db,orgId,id,tenant,references:scope.references};
+ return {db,orgId,id,tenant,founder:ctx.isFounder,references:scope.references};
 }
 function failure(error:unknown){
  if(error instanceof StaffingSourceError){const {status,...body}=sourceErrors[error.source];return NextResponse.json(body,{status,headers});}
@@ -58,6 +59,22 @@ export async function GET(request:Request,context:Context){try{
   return NextResponse.json({project:result.data},{headers});
  }
  const s=await scoped(context);
+ if(search.getAll('view').length===1&&search.get('view')==='capacity-totals'){
+  const from=search.get('from')??'',to=search.get('to')??'';
+  if(search.getAll('from').length!==1||search.getAll('to').length!==1||!staffingCapacityPeriod(from,to))
+   return NextResponse.json({error:'RESOURCE_HORIZON_UNAVAILABLE'},{status:400,headers});
+  const result=await s.db.rpc('p6one_project_staffing_capacity' as never,{p_organization_id:s.tenant.id,p_project_id:s.references.project.id,p_from:from,p_to:to} as never);
+  if(result.error?.code==='42501')return NextResponse.json({error:'RESOURCE_READ_DENIED'},{status:403,headers});
+  const metrics=result.error?null:readStaffingCapacityTotals(result.data,from,to);
+  return metrics?NextResponse.json(metrics,{headers}):NextResponse.json({error:'RESOURCE_SOURCE_UNAVAILABLE'},{status:503,headers});
+ }
+ if(search.getAll('view').length===1&&search.get('view')==='workload-export-authority'){
+  const read=await s.db.rpc('p6one_authorize' as never,{p_organization_id:s.tenant.id,p_module_key:'resources',p_permission_key:'READ'} as never);
+  if(read.error)throw new OrganizationAuthorizationError('AUTHORIZATION_BACKEND_ERROR',503);
+  if(read.data!==true||!await canExportProjectResourceWorkload(s.tenant.id,s.references.project.id))
+   throw new OrganizationAuthorizationError('GRANT_DENIED',403);
+  return NextResponse.json({authorized:true},{headers});
+ }
  let canWrite=false;try{await requireProjectEditAccess(s.orgId,s.id);canWrite=true;}catch{/* Optional WRITE capability fails closed; the canonical READ guard above already succeeded. POST still requires WRITE independently. */}
  const referencesOnly=new URL(request.url).searchParams.get('view')==='references';
  const result=await readProjectStaffingView(referencesOnly,s.references,canWrite,async()=>{
@@ -73,9 +90,9 @@ export async function GET(request:Request,context:Context){try{
   if(needRows.some(need=>need.project_id!==s.references.project.id))throw new StaffingSourceError('needs');
   const {tasks,people}=s.references;
   let workload=null;let workloadWarning:string|null=null;
-  try{workload=await readProjectResourceProjection(s.db,s.tenant.id,s.references.project.id,tasks,people,assignmentRows);}catch(error){workloadWarning=error instanceof Error&&['RESOURCE_READ_DENIED','RESOURCE_HORIZON_UNAVAILABLE','RESOURCE_STAFFING_INELIGIBLE','RESOURCE_PROJECTION_INCOMPLETE','RESOURCE_ACTUAL_UNAVAILABLE'].includes(error.message)?error.message:'RESOURCE_SOURCE_UNAVAILABLE';}
+  try{workload=await readProjectResourceProjection(s.db,s.tenant.id,s.references.project.id,tasks,people,assignmentRows);}catch(error){workloadWarning=error instanceof Error&&['RESOURCE_READ_DENIED','RESOURCE_HORIZON_UNAVAILABLE','RESOURCE_CAPACITY_ABSENCES_UNAVAILABLE','RESOURCE_STAFFING_INELIGIBLE','RESOURCE_PROJECTION_INCOMPLETE','RESOURCE_ACTUAL_UNAVAILABLE'].includes(error.message)?error.message:'RESOURCE_SOURCE_UNAVAILABLE';}
   let skills=null;let skillsWarning:string|null=null;
-  try{skills=await readProjectResourceSkills(s.db,s.tenant.id,s.references.project.id,assignmentRows,people,needRows);}catch(error){skillsWarning=error instanceof Error&&error.message==='RESOURCE_SKILLS_COVERAGE_UNAVAILABLE'?error.message:'RESOURCE_SKILLS_UNAVAILABLE';}
+  try{skills=await readProjectResourceSkills(s.db,s.tenant.id,s.references.project.id,assignmentRows,people,needRows,s.founder);}catch(error){skillsWarning=error instanceof Error&&error.message==='RESOURCE_SKILLS_COVERAGE_UNAVAILABLE'?error.message:'RESOURCE_SKILLS_UNAVAILABLE';}
   return {assignments:assignmentRows,needs:needRows,workload,workloadWarning,skills,skillsWarning};
  });
  return NextResponse.json(result,{headers});

@@ -90,7 +90,15 @@ export function operationalStatusIsTerminal(value:unknown){
  return operationalStatusIsMastered(key)||['cancelled','canceled','archived','revoked','lost','abandoned'].includes(key);
 }
 export function riskStrategyOptions(type:unknown){const allowed=type==='opportunity'?['exploit','enhance','share','accept']:['avoid','mitigate','transfer','share','accept'];return qualityReferenceOptions('risk_strategy').filter(option=>allowed.includes(option.value));}
-export function riskScore(probability:unknown,impact:unknown){const p=Number(probability),i=Number(impact);return probability!=null&&impact!=null&&Number.isInteger(p)&&Number.isInteger(i)&&p>=1&&p<=4&&i>=1&&i<=4?p*i:null;}
+function riskScaleValue(value:unknown){
+ if(typeof value!=='number'&&typeof value!=='string')return null;
+ const parsed=Number(value);
+ return Number.isInteger(parsed)&&parsed>=1&&parsed<=4?parsed:null;
+}
+export function riskScore(probability:unknown,impact:unknown){
+ const p=riskScaleValue(probability),i=riskScaleValue(impact);
+ return p===null||i===null?null:p*i;
+}
 export function riskCriticalityEntry(score:number|null):SemanticEntry{return score==null?{label:'Non évalué',tone:'neutral'}:score>=12?{label:'Inacceptable',tone:'danger'}:score>=8?{label:'Critique',tone:'danger'}:score>=4?{label:'Significatif',tone:'warning'}:{label:'Négligeable',tone:'success'};}
 export type GraphContract={title:string;x:{label:string;unit:string};yLeft:{label:string;unit:string};yRight?:{label:string;unit:string};legend:string[];series:{key:string;label:string;color:BusinessTone;axis:'left'|'right'}[];period:{start:string;end:string};source:string;emptyMessage:string;tooltip:true;fullscreen:true;exportFormats:('CSV'|'XLSX'|'PNG'|'PDF')[]};
 export function validateGraphContract(g:GraphContract){if(!g.title.trim()||!g.x.label.trim()||!g.yLeft.label.trim()||!g.yLeft.unit||!g.source.trim()||!g.series.length||!g.emptyMessage.trim()||!g.period.start||!g.period.end||g.period.start>g.period.end||g.series.some(s=>s.axis==='right'&&!g.yRight)||g.legend.length!==g.series.length)throw new Error('INVALID_GRAPH_CONTRACT');return g;}

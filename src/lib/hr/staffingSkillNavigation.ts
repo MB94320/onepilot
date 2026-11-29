@@ -1,6 +1,7 @@
 import {staffingRecordId} from './staffingRecordNavigation.ts';
 import {projectStaffingHref} from '../business/projectStaffingNavigation.ts';
-import {resourceSkillRequirementLevels,type ResourceSkillNeed,type ResourceSkillNeedLink} from './resourceSkillMatrixPresentation.ts';
+import {projectDetailReturnScope,projectDetailViews} from '../projects/projectDetailNavigation.ts';
+import {resourceSkillNeedIsOpen,resourceSkillRequirementLevels,type ResourceSkillNeed,type ResourceSkillNeedLink} from './resourceSkillMatrixPresentation.ts';
 
 type SkillReference={id:string};
 type NeedReference={id:string};
@@ -15,7 +16,7 @@ const sourceViewKeys:Record<SkillSourceView,readonly string[]>={
  resource:['skill_resource','skill_scope','skill_project','skill_chapter','skill_search','skill_open_chapters','skill_open_subchapters','skill_page','skill_sort','skill_direction'],
 };
 const sourceFilterKeys=['search','status','resource','department','module','submodule','level','need','period','activity'];
-export const staffingSkillSourceDefaults={staffingSkillReturn:'',staffingSkillProject:'',staffingSkillView:'',staffingSkillResource:''};
+export const staffingSkillSourceDefaults={staffingSkillReturn:'',staffingSkillProject:'',staffingSkillView:'',staffingSkillResource:'',staffingProjectResourceReturn:''};
 
 function staffingSkillNeedQuery(need:StaffingNeedContext,search:URLSearchParams,links?:readonly NeedSkillReference[]) {
  const needId=staffingRecordId(need.id),projectId=staffingRecordId(need.project_id);
@@ -122,13 +123,50 @@ export function staffingSkillNeedsHref(orgId:string,skillId:string,context?:Skil
 }
 
 /** Project projection can open only the current project's open, canonical requirements. */
-export function projectSkillStaffingNeeds(orgId:string,projectId:string,skillId:string,needs:readonly ResourceSkillNeed[],links:readonly ResourceSkillNeedLink[]){
+export function projectSkillStaffingNeeds(orgId:string,projectId:string,skillId:string,needs:readonly ResourceSkillNeed[],links:readonly ResourceSkillNeedLink[],search=new URLSearchParams()){
  const project=staffingRecordId(projectId),skill=staffingRecordId(skillId);
  if(!project||!skill)return null;
  const requiredLevel=resourceSkillRequirementLevels(needs,links,project).get(skill);
- if(requiredLevel===undefined)return null;
  const href=projectStaffingHref(orgId,project,'needs');
- return href?{href:href+'&'+new URLSearchParams({staffingSkillId:skill}),requiredLevel}:null;
+ if(requiredLevel===undefined||!href)return null;
+ const matchingNeeds=staffingNeedsSkillScope(
+  needs.filter(need=>need.project_id===project&&resourceSkillNeedIsOpen(need)),
+  links,[{id:skill}],skill,
+ ).rows;
+ const origin=projectResourceSkillScope(search);
+ origin.set('project',project);
+ origin.set('skill',skill);
+ const params=new URLSearchParams({staffingSkillId:skill,staffingProjectResourceReturn:origin.toString()});
+ const needId=matchingNeeds.length===1?staffingRecordId(matchingNeeds[0].id):null;
+ if(needId)params.set('staffingNeedId',needId);
+ return {href:href+'&'+params,requiredLevel};
+}
+
+function projectResourceSkillScope(search:Pick<URLSearchParams,'getAll'>){
+ const views=search.getAll('returnView');
+ const view=views.length===1?projectDetailViews.find(value=>value===views[0]):undefined;
+ const params=view?projectDetailReturnScope(search,view):new URLSearchParams();
+ if(view)params.set('returnView',view);
+ for(const key of ['matrix_page','matrix_columns','matrix_dimension','matrix_job','matrix_gaps']){
+  const values=search.getAll(key);
+  if(values.length===1&&values[0].length<=120&&!/[\u0000-\u001f]/.test(values[0]))params.set(key,values[0]);
+ }
+ return params;
+}
+
+export function staffingProjectResourceReturnHref(orgId:string,projectId:string|undefined,skillId:string,search:Pick<URLSearchParams,'getAll'>,needs:readonly ResourceSkillNeed[],links:readonly ResourceSkillNeedLink[]){
+ const project=staffingRecordId(projectId),skill=staffingRecordId(skillId);
+ const source=search.getAll('staffingProjectResourceReturn');
+ const scope=search.getAll('projectId');
+ if(!orgId||!project||!skill||source.length!==1||source[0].length>3000||scope.length!==1||staffingRecordId(scope[0])!==project)return null;
+ const origin=new URLSearchParams(source[0]);
+ if(origin.getAll('project').length!==1||origin.get('project')!==project||
+    origin.getAll('skill').length!==1||origin.get('skill')!==skill||
+    !resourceSkillRequirementLevels(needs,links,project).has(skill))return null;
+ const params=projectResourceSkillScope(origin);
+ params.set('resource_projection','skills');
+ params.set('resource_skill',skill);
+ return `/${encodeURIComponent(orgId)}/projects/${project}/ressources?${params}`;
 }
 
 function staffingSkillReturnQuery(returnValues:readonly string[],context?:SkillProjectContext){

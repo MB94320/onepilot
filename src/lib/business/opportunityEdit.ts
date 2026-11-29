@@ -1,7 +1,7 @@
-import {commercialStageKey,commercialStageLabel} from './commerceMetrics.ts';
+import {commercialStageKey,commercialStageLabel,openOpportunityStages} from './commerceMetrics.ts';
 
 // Existing pipeline keys only. No new stage, gate, owner master or permission.
-export const opportunityStageOptions = ['discovery','qualification','proposal','negotiation'].map(value=>({value,label:commercialStageLabel(value)}));
+export const opportunityStageOptions = openOpportunityStages.map(value=>({value,label:commercialStageLabel(value)}));
 export const opportunityStatusOptions = [{value:'ACTIVE',label:'Actif'},{value:'PENDING',label:'En attente'},{value:'SUSPENDED',label:'Suspendu'}];
 export function opportunityEditableStage(stage:string){return commercialStageKey(stage);}
 export function opportunityWorkflowPatch(stage:string,status:string,backendV2:boolean){

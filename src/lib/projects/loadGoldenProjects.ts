@@ -48,5 +48,12 @@ export async function loadGoldenProjects(orgId: string) {
   const employeeMap = new Map(employees.map((row) => [row.id, row.full_name || [row.first_name, row.last_name].filter(Boolean).join(" ")]));
   const healthMap=new Map<string,typeof health[number]>();for(const snapshot of health)if(!healthMap.has(snapshot.project_id))healthMap.set(snapshot.project_id,snapshot);
   const enriched: GoldenProject[] = projects.map((row) => ({ ...row,...projectFinanceOverview(row.id,financials),health_status:assessedHealthStatus(healthMap.get(row.id)), client_label:clientLabel(row), manager_name: employeeMap.get(row.project_manager_employee_id || "") || row.project_manager_name || "Non renseigné" }));
-  return { organization, projects: enriched, risks, actions, deliverables, tasks, milestones, nonconformities, audits, financials, activity, warnings };
+  const complete = (name: string) => !warnings.some(warning => warning.startsWith(name + " :"));
+  const signalCoverage = {
+    risks: complete("Risques"),
+    actions: complete("Actions"),
+    deliverables: complete("Livrables"),
+    nonconformities: complete("Non-conformités"),
+  };
+  return { organization, projects: enriched, risks, actions, deliverables, tasks, milestones, nonconformities, audits, financials, activity, warnings, signalCoverage };
 }

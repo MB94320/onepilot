@@ -162,12 +162,17 @@ export function resourceAssignedLoad(person:ResourcePerson,start:string,end:stri
   }
   return total;
 }
+/** Recorded approved duration is unknown when any contributing value is invalid. */
+export function resourceRecordedTimeTotal(entries:readonly Pick<ResourceTimeEntry,'hours'>[]) {
+  if(!entries.length||entries.some(entry=>!Number.isFinite(entry.hours)||entry.hours<0))return null;
+  const total=entries.reduce((sum,entry)=>sum+entry.hours,0);
+  return Number.isFinite(total)?total:null;
+}
+
 export function resourceActualLoad(personId:string,start:string,end:string,entries:readonly ResourceTimeEntry[]) {
   dates(start,end);
   const approved=entries.filter(e=>e.employee_id===personId&&e.entry_date>=start&&e.entry_date<=end&&['manager_approved','hr_approved'].includes(e.status));
-  if(!approved.length)return {actual:null,entries:0};
-  if(approved.some(e=>!Number.isFinite(e.hours)||e.hours<0))return {actual:null,entries:approved.length};
-  return {actual:approved.reduce((sum,e)=>sum+e.hours,0),entries:approved.length};
+  return {actual:resourceRecordedTimeTotal(approved),entries:approved.length};
 }
 export function resourceWorkload(person:ResourcePerson,start:string,end:string,sources:ResourceSources,assignments:readonly ResourceAssignment[],entries:readonly ResourceTimeEntry[]) {
   const capacity=resourceCapacity(person,start,end,sources),assigned=resourceAssignedLoad(person,start,end,assignments,sources),actual=resourceActualLoad(person.id,start,end,entries);

@@ -123,3 +123,8 @@ export function resourceAbsenceBalanceScope<T extends Record<string,unknown>>(ro
  return {state:'ready' as const,rows:matching};
 }
 
+export function resourceAbsenceChartCounts(labels: readonly string[]) {
+ const counts = new Map<string,number>();
+ for (const label of labels) counts.set(label,(counts.get(label)??0)+1);
+ return [...counts].map(([label,count])=>({label,count}));
+}

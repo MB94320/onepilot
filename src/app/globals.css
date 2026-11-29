@@ -2,6 +2,26 @@
 @import "tailwindcss" source("../");
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  --p6-topbar-height: calc(64px + env(safe-area-inset-top, 0px));
+  --p6-layer-topbar: 40;
+}
+
+.p6-topbar-size {
+  block-size: var(--p6-topbar-height);
+  padding-block-start: env(safe-area-inset-top, 0px);
+}
+
+[data-p6-sticky-topbar] {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--p6-layer-topbar);
+}
+
+html:has([data-onepilot-scroll-shell]) {
+  scroll-padding-block-start: calc(var(--p6-topbar-height) + 0.75rem);
+}
+
 .project-visual-expanded {
   position: fixed;
   inset: 0;

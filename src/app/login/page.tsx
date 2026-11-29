@@ -6,11 +6,18 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { createClient } from "@/lib/supabase/client";
+import { safeLoginDestination } from "@/lib/auth/loginDestination";
 import AuthBrandFrame from "@/components/auth/AuthBrandFrame";
 import MfaChallengeForm from "@/components/auth/MfaChallengeForm";
 import { goldenInputClassName, goldenPrimaryButtonClassName, goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import { getAuthEntryCopy, type LoginFailure } from "@/components/auth/authEntryCopy";
 import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
+
+function continueWithSession() {
+  const next = new URLSearchParams(window.location.search).get("next");
+  // Start a document request after Supabase has persisted the cookie.
+  window.location.replace(safeLoginDestination(next));
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -51,11 +58,12 @@ export default function LoginPage() {
     if (assurance.data.nextLevel === "aal2" && assurance.data.currentLevel !== "aal2") {
       const factors = await client.auth.mfa.listFactors();
       const factor = factors.data?.totp.find(item => item.status === "verified");
-      if (factors.error || !factor) { setError("unavailableFactor"); return; }
+      if (factors.error || !factor) { setError("unavailableFactor"); return false; }
       setFactorId(factor.id);
-      return;
+      return false;
     }
-    router.replace("/"); router.refresh();
+    continueWithSession();
+    return true;
   }
   async function verifyMfa(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -63,10 +71,16 @@ export default function LoginPage() {
     setLoading(true); setError(null);
     try {
       const result = await createClient().auth.mfa.challengeAndVerify({ factorId, code });
-      if (result.error) { setError("invalidCode"); return; }
-      await resolveDestination();
+      if (result.error) {
+        setError("invalidCode");
+      } else if (result.data?.access_token) {
+        continueWithSession();
+        return;
+      } else {
+        setError("assurance");
+      }
     } catch { setError("assurance"); }
-    finally { setLoading(false); }
+    setLoading(false);
   }
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,10 +90,11 @@ export default function LoginPage() {
     try {
       const result = await login(email.trim(), password);
       if (result.error) setError("invalidCredentials");
-      else await resolveDestination();
+      else if (await resolveDestination()) return;
     } catch {
       setError("unavailable");
-    } finally { setLoading(false); }
+    }
+    setLoading(false);
   }
   return <AuthBrandFrame title={factorId ? copy.mfa.title : copy.login.title} subtitle={factorId ? copy.mfa.subtitle : copy.login.subtitle} showLinkFeedback={!factorId}>
     {factorId ? <MfaChallengeForm code={code} onCodeChange={setCode} onSubmit={verifyMfa} loading={loading} error={errorMessage} onRecoveryRequired={() => router.push("/auth/recovery")} /> : <form method="post" onSubmit={handleLogin} aria-busy={loading} className="space-y-5">

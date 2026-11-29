@@ -4,7 +4,8 @@ import { UserRound } from "lucide-react";
 import Link from 'next/link';
 import { useRouter, useSearchParams } from "next/navigation";
 import { GoldenBlock as GoldenBlockBase, goldenInputClassName, goldenSecondaryButtonClassName, useGoldenDiscardChanges } from "@/components/golden/GoldenPage";
-import { P6ActionMenu, P6Button, P6CoverageNotice, P6Drawer, P6EmptyState, P6PageHeader, P6SemanticBadge, P6StatusBadge, P6Tabs } from "@/components/p6/P6Primitives";
+import { P6ActionMenu, P6Button, P6CoverageNotice, P6Drawer, P6EmptyState, P6PageHeader, P6PageShell, P6SemanticBadge, P6StatusBadge } from "@/components/p6/P6Primitives";
+import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import { P6BusinessForm } from "@/components/p6/P6BusinessForm";
 import { P6Domains } from "@/components/p6/P6Domains";
@@ -43,8 +44,9 @@ function ProfileOrganizations({model,language}:{model:ProfileModel;language:stri
  const selected=readProfileOrganization(model.organizations,selection);
  const grants=selected?profileOrganizationGrants(model,selected.id):null;
  const setSelected=(id:string)=>updateWorkspace({profile_organization:id});
- const domains=(keys:string[])=>[...new Set(keys.map(key=>domainLabel(key,locale)))].join(', ');
- const scopes=(keys:string[])=>keys.length?[...new Set(keys.map(key=>scopeLabel(key,locale)))].join(', '):copy.fallbackScopes;
+ const membershipAccessUnavailable=language==='EN'?'Source unavailable':'Source indisponible';
+ const domains=(keys:string[]|null)=>keys===null?membershipAccessUnavailable:[...new Set(keys.map(key=>domainLabel(key,locale)))].join(', ');
+ const scopes=(keys:string[]|null)=>keys===null?membershipAccessUnavailable:keys.length?[...new Set(keys.map(key=>scopeLabel(key,locale)))].join(', '):copy.fallbackScopes;
  const roleLabel=(value:string)=>profileOrganizationLabel('roles',value,language);
  const statusLabel=(value:string)=>profileOrganizationLabel('statuses',value,language);
  return <GoldenBlock title={copy.title} subtitle={copy.description}>
@@ -55,7 +57,7 @@ function ProfileOrganizations({model,language}:{model:ProfileModel;language:stri
     {key:'name',label:copy.organization,value:row=>row.name,filter:{kind:'text'}},
     {key:'role',label:copy.role,value:row=>row.role,displayValue:row=>roleLabel(row.role),filter:{kind:'role',options:[...new Set(model.organizations.map(row=>row.role))].map(value=>({value,label:roleLabel(value)}))},render:row=><P6SemanticBadge label={roleLabel(row.role)} semanticValue={row.role} category="role" categoryValue={row.role}/>},
     {key:'status',label:copy.status,value:row=>row.status,displayValue:row=>statusLabel(row.status),filter:{kind:'status',options:[...new Set(model.organizations.map(row=>row.status))].map(value=>({value,label:statusLabel(value)}))},render:row=>status(row.status)?<P6StatusBadge status={status(row.status)}/>:statusLabel(row.status)},
-    {key:'domains',label:copy.modules,value:row=>domains(row.domains),render:row=><P6Domains domains={row.domains}/>,filter:{kind:'text'}},
+    {key:'domains',label:copy.modules,value:row=>domains(row.domains),render:row=>row.domains===null?membershipAccessUnavailable:<P6Domains domains={row.domains}/>,filter:{kind:'text'}},
     {key:'scopes',label:copy.scopes,value:row=>scopes(row.scopes),filter:{kind:'text'}},
    ]} exportConfig={{fileName:'p6-profile-organizations',sheetName:copy.table,columns:[
     {key:'name',label:copy.organization,value:row=>row.name},
@@ -68,7 +70,7 @@ function ProfileOrganizations({model,language}:{model:ProfileModel;language:stri
    <dl className="grid gap-3 sm:grid-cols-2">
     <div><dt>{copy.role}</dt><dd className="text-sm">{roleLabel(selected.role)}</dd></div>
     <div><dt>{copy.status}</dt><dd className="text-sm">{status(selected.status)?<P6StatusBadge status={status(selected.status)}/>:statusLabel(selected.status)}</dd></div>
-    <div><dt>{copy.modules}</dt><dd><P6Domains domains={selected.domains}/></dd></div>
+    <div><dt>{copy.modules}</dt><dd>{selected.domains===null?membershipAccessUnavailable:<P6Domains domains={selected.domains}/>}</dd></div>
     <div><dt>{copy.scopes}</dt><dd className="text-sm">{scopes(selected.scopes)}</dd></div>
    </dl>
    <section className="mt-4 space-y-2" aria-label={copy.grants}>
@@ -98,18 +100,20 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
  const [personalSaving,setPersonalSaving]=useState(false);
  const savingPersonal=useRef(false);
  const changingPersonalSection=useRef(false);
- const [,setTheme]=useThemePreference();
+ const [,setTheme,browserThemeMode]=useThemePreference();
  const [preferenceDraft,setPreferenceDraft]=useState<ProfilePreferences|null>(null);
  const [confirmedPreferences,setConfirmedPreferences]=useState<{previous:string;value:ProfilePreferences}|null>(null);
- const [preferenceFeedback,setPreferenceFeedback]=useState<'saved'|'saved-local-failed'|'local-failed'|'reloaded'|null>(null);
+ const [preferenceFeedback,setPreferenceFeedback]=useState<'saved'|'saved-local-failed'|'local-failed'|'theme-applied'|'theme-local-failed'|'reloaded'|null>(null);
+ const [unpersistedTheme,setUnpersistedTheme]=useState<ProfilePreferences['theme']|null>(null);
  const [preferenceSaving,setPreferenceSaving]=useState(false);
  const savingPreference=useRef(false);
  const changingPreferenceSection=useRef(false);
- const tabsRef=useRef<HTMLDivElement>(null);
+ const sectionSelectorRef=useRef<HTMLDivElement>(null);
  const {request:confirmPreferenceDiscard,confirmation:preferenceDiscard}=useGoldenDiscardChanges();
 
  const loadedPreferences=JSON.stringify(model.preferences);
  const savedPreferences=confirmedPreferences?.previous===loadedPreferences?confirmedPreferences.value:model.preferences;
+ const savedThemeCanApply=browserThemeMode!==savedPreferences.theme||unpersistedTheme===savedPreferences.theme;
  const savedPreferencesKey=JSON.stringify(savedPreferences);
  const [preferenceSnapshot,setPreferenceSnapshot]=useState(savedPreferencesKey);
  if(preferenceSnapshot!==savedPreferencesKey){
@@ -123,8 +127,8 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
  const notificationAccess=profileNotificationDestinations(tenantContext,{authenticated:Boolean(rawUser),loading:isLoadingAuth});
  const notificationDestinations=notificationAccess.destinations;
  const timezones=useMemo(()=>timezoneOptions(savedPreferences.timezone).map(option=>locale==='en'?{...option,group:option.value.split('/')[0],label:option.value==='UTC'?'UTC — Coordinated Universal Time':option.value.replaceAll('_',' ')}:option),[savedPreferences.timezone,locale]);
- const languages={fr:settingsCopy.preferenceDetails.french,en:settingsCopy.preferenceDetails.english,es:settingsCopy.preferenceDetails.legacyLanguage};
- const savedLanguage=savedPreferences.language.toUpperCase();
+ const languages={fr:settingsCopy.preferenceDetails.french,en:settingsCopy.preferenceDetails.english,es:language==='EN'?'Spanish (coming soon)':'Espagnol (bientôt)'};
+ const savedLanguageCanApply=savedPreferences.language!=='es'&&savedPreferences.language.toUpperCase()!==language;
  const personalOwner=rawUser?.id??null;
  const personalBaseline=JSON.stringify(model.personal);
  const personalEdit=personalDraft?.owner===personalOwner?personalDraft:null;
@@ -144,31 +148,31 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
   setPreferenceFeedback(null);
   setPreferenceDraft(previous=>({...(previous??savedPreferences),...patch}));
  }
- function focusSelectedTab(){requestAnimationFrame(()=>tabsRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus());}
+ function focusSectionSelector(){requestAnimationFrame(()=>sectionSelectorRef.current?.querySelector('select')?.focus());}
  async function changeSection(next:ProfileSection){
   if(next===section&&!invalidSection)return;
   if(section==='personal'&&next!==section){
-   if(savingPersonal.current){focusSelectedTab();return;}
+   if(savingPersonal.current){focusSectionSelector();return;}
    if(changingPersonalSection.current)return;
    if(dirty){
     changingPersonalSection.current=true;
     try{
-     if(!await confirmPreferenceDiscard()){focusSelectedTab();return;}
+     if(!await confirmPreferenceDiscard()){focusSectionSelector();return;}
     }finally{changingPersonalSection.current=false;}
    }
-   if(savingPersonal.current){focusSelectedTab();return;}
+   if(savingPersonal.current){focusSectionSelector();return;}
    resetPersonalDraft();
   }
   if(section==='preferences'){
-   if(savingPreference.current){focusSelectedTab();return;}
+   if(savingPreference.current){focusSectionSelector();return;}
    if(changingPreferenceSection.current)return;
    if(preferenceDirty){
     changingPreferenceSection.current=true;
     try{
-     if(!await confirmPreferenceDiscard()){focusSelectedTab();return;}
+     if(!await confirmPreferenceDiscard()){focusSectionSelector();return;}
     }finally{changingPreferenceSection.current=false;}
    }
-   if(savingPreference.current){focusSelectedTab();return;}
+   if(savingPreference.current){focusSectionSelector();return;}
    resetPreferenceDraft();
   }
   setWorkspace({profile_section:next==='personal'?'':next});
@@ -191,11 +195,19 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
   }
  }
  function applyPreferenceLanguage(value:ProfilePreferences['language']){
+  if(value==='es')return false;
   const nextLanguage=value.toUpperCase();
   try{localStorage.setItem(LANGUAGE_STORAGE_KEY,nextLanguage);}catch{return false;}
   document.documentElement.lang=value;
   window.dispatchEvent(new CustomEvent(LANGUAGE_CHANGE_EVENT,{detail:nextLanguage}));
   return true;
+ }
+ function applySavedTheme(){
+  if(savingPreference.current)return;
+  const theme=savedPreferences.theme;
+  const persisted=setTheme(theme);
+  setUnpersistedTheme(persisted?null:theme);
+  setPreferenceFeedback(persisted?'theme-applied':'theme-local-failed');
  }
  async function savePreferences(){
   if(savingPreference.current||changingPreferenceSection.current||!preferenceDirty||!preferenceValid)return;
@@ -210,6 +222,7 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
    setConfirmedPreferences({previous:loadedPreferences,value:prefs});
    setPreferenceDraft(null);
    const themePersisted = prefs.theme === savedPreferences.theme || setTheme(prefs.theme);
+   if(prefs.theme!==savedPreferences.theme)setUnpersistedTheme(themePersisted?null:prefs.theme);
    const languageApplied = prefs.language === savedPreferences.language || applyPreferenceLanguage(prefs.language);
    setPreferenceFeedback(themePersisted && languageApplied ? 'saved' : 'saved-local-failed');
    await refreshUser().catch(()=>undefined);router.refresh();
@@ -219,14 +232,19 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
   }
  }
  const profileHelp=section==='security'?{page:'profile-security',...copy.help}:section==='organizations'?{page:'profile-organizations',...getProfileOrganizationCopy(language).help}:section==='privacy'?{page:'profile-privacy',...getAccountPrivacyCopy(language).profile.help}:section==='preferences'?{page:'profile-preferences',...preferenceCopy.help}:undefined;
- return <div className="golden-page space-y-4" data-profile-self="true"><P6PageHeader title={copy.title} description={copy.description} help={profileHelp} helpAction={section==='personal'?<PageHelp title={personalCopy.title} content={personalCopy.help}/>:undefined}/>
-  <GoldenBlock title={model.personal.displayName || copy.account}><div className="flex flex-wrap items-center gap-3"><ProfileAvatarEditor url={avatar.avatarUrl} name={model.personal.displayName} onRefresh={async()=>{await refreshUser();await avatar.refetch();}}/><div><p className="break-all text-sm">{model.account.email}</p><p className="mt-1 text-xs">{model.account.founder?"Founder / Platform Superadmin":copy.user}</p></div>{status(model.account.status)&&<P6StatusBadge status={status(model.account.status)}/>}</div></GoldenBlock>
-  <div ref={tabsRef}><P6Tabs items={profileSections.map(key=>({key,label:copy.tabs[key],icon:UserRound}))} value={section}
-    onChange={value=>{void changeSection(value);}} ariaLabel={copy.sections} wrap/></div>
+ const founderLabel=language==='EN'?'Founder · Platform Superadmin':'Fondateur · Superadministrateur plateforme';
+ const personalAction=section==='personal'&&!personalEdit?<P6Button variant="primary" disabled={!model.canSave||personalSaving} disabledReason={model.canSave?undefined:personalCopy.saveUnavailable} onClick={editPersonal}>{personalCopy.edit}</P6Button>:undefined;
+ const header=<div className="space-y-4">
+  <P6PageHeader title={copy.title} description={copy.description} primaryAction={personalAction} help={profileHelp} helpAction={section==='personal'?<PageHelp title={personalCopy.title} content={personalCopy.help}/>:undefined}/>
+  <GoldenBlock title={model.personal.displayName || copy.account}><div className="flex flex-wrap items-center gap-3"><ProfileAvatarEditor url={avatar.avatarUrl} name={model.personal.displayName} onRefresh={async()=>{await refreshUser();await avatar.refetch();}}/><div><p className="break-all text-sm">{model.account.email}</p><p className="mt-1 text-xs">{model.account.founder?founderLabel:copy.user}</p></div>{status(model.account.status)&&<P6StatusBadge status={status(model.account.status)}/>}</div></GoldenBlock>
+ </div>;
+ const selector=<div ref={sectionSelectorRef}><P6WorkflowSelector items={profileSections.map(key=>({key,label:copy.tabs[key]}))} value={section}
+  onChange={value=>{void changeSection(value);}} label={copy.sections}/></div>;
+ return <div className="golden-page" data-profile-self="true"><P6PageShell composition={{header,selector}}>
   {preferenceDiscard}
   {invalidSection&&<P6CoverageNotice title={copy.invalidSection} tone="warning"
     action={<P6Button onClick={()=>{void changeSection('personal');}}>{copy.tabs.personal}</P6Button>}>{copy.title}</P6CoverageNotice>}
-  {section==='personal'&&model.unavailable.length>0&&<P6CoverageNotice title={personalCopy.partial} tone="warning">{personalCopy.partialDetail}</P6CoverageNotice>}
+  {section==='personal'&&model.unavailable.includes('Informations canoniques')&&<P6CoverageNotice title={personalCopy.partial} tone="warning">{personalCopy.partialDetail}</P6CoverageNotice>}
   {section==="personal"&&<GoldenBlock title={personalCopy.title} subtitle={personalCopy.subtitle}>{personalEdit?<P6BusinessForm
     key={personalEdit.baseline}
     dirty={dirty}
@@ -237,7 +255,7 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
    ><div className="grid gap-3 sm:grid-cols-2">{(Object.keys(personalCopy.fields) as Array<keyof PersonalProfile>).map(key=><label key={key} className="block space-y-1 text-sm"><span>{personalCopy.fields[key]}{key==="displayName"&&<span aria-hidden className="text-rose-600 dark:text-rose-400"> *</span>}</span><input name={key} className={goldenInputClassName} required={key==="displayName"} aria-required={key==="displayName"} disabled={personalSaving||Boolean(personalDisabled)} autoComplete={key==="firstName"?"given-name":key==="lastName"?"family-name":key==="phone"?"tel":"nickname"} maxLength={key==="displayName"?160:key==="phone"?50:100} value={form[key]} onChange={event=>{
     const value=event.target.value;
     setPersonalDraft(current=>current?{...current,values:{...current.values,[key]:value}}:null);
-   }}/></label>)}</div></P6BusinessForm>:<><dl className="grid gap-3 sm:grid-cols-2">{Object.entries(model.personal).map(([key,value])=><div key={key}><dt className="text-xs text-slate-500 dark:text-slate-400">{personalCopy.fields[key as keyof PersonalProfile]}</dt><dd className="text-sm">{value||personalCopy.unknown}</dd></div>)}</dl><P6Button className="mt-4" disabled={!model.canSave||personalSaving} disabledReason={model.canSave?undefined:personalCopy.saveUnavailable} onClick={editPersonal}>{personalCopy.edit}</P6Button></>}</GoldenBlock>}
+   }}/></label>)}</div></P6BusinessForm>:<dl className="grid gap-3 sm:grid-cols-2">{Object.entries(model.personal).map(([key,value])=><div key={key}><dt className="text-xs text-slate-500 dark:text-slate-400">{personalCopy.fields[key as keyof PersonalProfile]}</dt><dd className="text-sm">{value||personalCopy.unknown}</dd></div>)}</dl>}</GoldenBlock>}
   {section==="personal"&&<GoldenBlock title={personalCopy.account}><dl className="grid gap-4 sm:grid-cols-2">
    <div><dt className="text-xs text-slate-500 dark:text-slate-400">{personalCopy.email}</dt><dd className="break-words text-sm">{model.account.email||personalCopy.unknown}</dd></div>
    <div><dt className="text-xs text-slate-500 dark:text-slate-400">{personalCopy.status}</dt><dd className="text-sm">{status(model.account.status)?<P6StatusBadge status={status(model.account.status)}/>:personalCopy.unknown}</dd></div>
@@ -246,11 +264,16 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
   {section==="security"&&<MfaSecurityPanel key={rawUser?.id} rawUser={rawUser} refreshUser={refreshUser} isLoadingAuth={isLoadingAuth}/>}
   {section==="preferences"&&<GoldenBlock title={settingsCopy.preferences.title} subtitle={preferenceCopy.subtitle}>
    <dl className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[[settingsCopy.preferences.language,languages[savedPreferences.language]],[settingsCopy.preferences.theme,userSettingsThemeLabel(savedPreferences.theme,language)],[settingsCopy.preferences.dateFormat,settingsCopy.preferenceDetails.dateFormats[savedPreferences.dateFormat]],[settingsCopy.preferences.timezone,savedPreferences.timezone]].map(([label,value])=><div key={label}><dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt><dd className="text-sm font-semibold">{value}</dd></div>)}</dl>
-   {savedLanguage!==language&&<P6Button className="mb-4" disabled={preferenceSaving} onClick={()=>setPreferenceFeedback(applyPreferenceLanguage(savedPreferences.language)?null:'local-failed')}>{preferenceCopy.useSavedLanguage}</P6Button>}
+   {(savedLanguageCanApply||savedThemeCanApply)&&<div className="mb-4 flex flex-wrap gap-2">
+    {savedLanguageCanApply&&<P6Button disabled={preferenceSaving} onClick={()=>setPreferenceFeedback(applyPreferenceLanguage(savedPreferences.language)?null:'local-failed')}>{preferenceCopy.useSavedLanguage}</P6Button>}
+    {savedThemeCanApply&&<P6Button disabled={preferenceSaving} onClick={applySavedTheme}>{preferenceCopy.useSavedTheme}</P6Button>}
+   </div>}
    {preferenceFeedback==='reloaded'&&<P6CoverageNotice title={preferenceCopy.reloadedTitle} tone="warning">{preferenceCopy.reloadedDescription}</P6CoverageNotice>}
    {preferenceFeedback==='saved'&&<p role="status" className="mb-4 text-sm text-emerald-700 dark:text-emerald-300">{settingsCopy.preferences.saved}</p>}
    {preferenceFeedback==='saved-local-failed'&&<P6CoverageNotice title={settingsCopy.preferences.saved} tone="warning">{settingsCopy.preferenceDetails.savedWithoutLocalAppearance}</P6CoverageNotice>}
    {preferenceFeedback==='local-failed'&&<P6CoverageNotice title={preferenceCopy.browserLanguageFailed} tone="warning">{preferenceCopy.useSavedLanguage}</P6CoverageNotice>}
+   {preferenceFeedback==='theme-applied'&&<p role="status" className="mb-4 text-sm text-emerald-700 dark:text-emerald-300">{preferenceCopy.browserThemeSaved}</p>}
+   {preferenceFeedback==='theme-local-failed'&&<P6CoverageNotice title={preferenceCopy.browserThemeFailed} tone="warning">{preferenceCopy.browserThemeFailedDetail}</P6CoverageNotice>}
    <P6BusinessForm
     key={savedPreferencesKey}
     dirty={preferenceDirty}
@@ -259,7 +282,7 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
     onCancel={resetPreferenceDraft}
     onSave={savePreferences}
    ><div className="grid gap-4 sm:grid-cols-2">
-   <label className="block text-sm">{settingsCopy.preferences.language}<select disabled={preferenceReadOnly} className={goldenInputClassName} value={prefs.language} onChange={event=>editPreferences({language:event.target.value as ProfilePreferences["language"]})}><option value="fr">{languages.fr}</option><option value="en">{languages.en}</option><option value="es">{languages.es}</option></select></label>
+   <label className="block text-sm">{settingsCopy.preferences.language}<select disabled={preferenceReadOnly} className={goldenInputClassName} value={prefs.language} onChange={event=>editPreferences({language:event.target.value as ProfilePreferences["language"]})}><option value="fr">{languages.fr}</option><option value="en">{languages.en}</option><option value="es" disabled>{languages.es}</option></select></label>
    <label className="block text-sm">{settingsCopy.preferences.theme}<select disabled={preferenceReadOnly} className={goldenInputClassName} value={prefs.theme} onChange={event=>editPreferences({theme:event.target.value as ProfilePreferences["theme"]})}>{(['light','dark','system'] as const).map(value=><option key={value} value={value}>{userSettingsThemeLabel(value,language)}</option>)}</select></label>
    <label className="block text-sm">{settingsCopy.preferences.dateFormat}<select disabled={preferenceReadOnly} className={goldenInputClassName} value={prefs.dateFormat} onChange={event=>editPreferences({dateFormat:event.target.value as ProfilePreferences["dateFormat"]})}>{Object.entries(settingsCopy.preferenceDetails.dateFormats).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select></label>
    <P6SearchableSelect disabled={preferenceReadOnly} label={settingsCopy.preferences.timezone} value={prefs.timezone} options={timezones} onChange={timezone=>editPreferences({timezone})}/>
@@ -271,5 +294,5 @@ export function ProfileWorkspace({model}:{model:ProfileModel}) {
   {section==="security"&&rawUser&&!isLoadingAuth&&<ProfileSessionHistory history={model.sessionHistory} lastSignIn={model.account.lastSignIn}
    language={language} timeZone={savedPreferences.timezone}/>}
   {section==='privacy'&&<ProfilePrivacyHistory model={model} language={language}/>}
- </div>;
+ </P6PageShell></div>;
 }

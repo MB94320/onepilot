@@ -1,4 +1,5 @@
 "use client";
+import {deliveryIsOverdue} from '@/lib/business/deliveryDate';
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {projectPersonLabel} from '@/lib/projects/projectPersonLabel';
 import {P6RadarChart as RadarChart} from "@/components/p6/P6RadarChart";
@@ -6,6 +7,8 @@ import {auditSummaryColumns,auditQuestionColumns,auditThemeColumns,projectEventC
 import {readCompatibleAuditSummary,readCompatibleAuditQuestions} from '@/lib/projects/auditSummaryCompatibility';
 import { projectValueLabel as frenchValue, projectStatusSemantic, projectHandoverOrderId, projectOpportunityId, projectOpportunityLabel } from "@/lib/projects/projectSemantics";
 import {qualityReferenceLabel,qualityReferenceOptions,riskScore,riskCriticalityEntry} from '@/lib/business/taxonomies';
+import {measureRecordedRiskExposure} from '@/lib/business/riskExposure';
+import {formatRiskExposure,riskExposureCopy} from '@/lib/p6-ui/riskExposurePresentation';
 import { canonicalAssessment, assessmentLevel, validatedAssessmentLevel, skillPeopleCoverage } from "@/lib/projects/skillAssessment";
 import {resourceSkillValidation} from '@/lib/hr/resourceSkills';
 import { ProjectDeliverableCreateForm } from "@/components/projects/ProjectDeliverableCreateForm";
@@ -35,7 +38,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {commerceOpportunityHref} from '@/lib/business/commerceContinuity';
-import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref,readProjectPlanningMilestone,projectMilestoneDeliverables,projectMilestoneDeliverableHref,readProjectDeliverableSelection,resolveProjectDeliverable,projectDeliverableQualityHref,projectResourceProjectionHref} from '@/lib/projects/projectDetailNavigation';
+import {clearProjectQualitySelection,projectDetailViewUpdate,projectQualityDetailSelection,readProjectDetailContext,projectDetailQuery,projectPlanningTaskId,projectPlanningDeliverables,projectPlanningDeliverableHref,readProjectPlanningMilestone,projectMilestoneDeliverables,projectMilestoneDeliverableHref,projectTaskMilestoneLinks,readProjectDeliverableSelection,resolveProjectDeliverable,projectDeliverableQualityHref,projectResourceProjectionHref} from '@/lib/projects/projectDetailNavigation';
 import {ProjectMilestoneCreateForm} from './ProjectMilestoneCreateForm';
 import {timelineStatus} from './ProjectTimelineBoard';
 import {ProjectTimelineMilestoneDrawer} from './ProjectTimelineMilestoneDrawer';
@@ -245,6 +248,32 @@ async function resolveOrganization(orgId: string) {
   return result.data as AnyRow;
 }
 
+function ProjectCommercialLinks({orgId, project, english}: {orgId: string; project: AnyRow; english: boolean}) {
+  const sourceOpportunityId = projectOpportunityId(project);
+  const sourceOpportunityHref = commerceOpportunityHref(orgId, sourceOpportunityId);
+  const handoverOrderId = projectHandoverOrderId(project);
+  return <>
+    {sourceOpportunityHref&&<Link className={goldenSecondaryButtonClassName} href={sourceOpportunityHref} prefetch={false}>
+      {english?'Open source opportunity':'Ouvrir l’opportunité source'}
+            </Link>}
+    {sourceOpportunityId && <Link className={goldenSecondaryButtonClassName}
+      href={`/${encodeURIComponent(orgId)}/commerce/workflow?avvOpportunityId=${encodeURIComponent(sourceOpportunityId)}`}>
+      {english?'Open source sales dossier':'Ouvrir le dossier AVV source'}
+            </Link>}
+    {handoverOrderId && <Link className={goldenSecondaryButtonClassName}
+      href={`/${encodeURIComponent(orgId)}/commerce/workflow?section=documents&type=order&orderSheetId=${encodeURIComponent(handoverOrderId)}`}>
+      <FileCheck2 className="h-4 w-4" aria-hidden />
+      {english?'Open linked order':'Ouvrir la commande liée'}
+            </Link>}
+  </>;
+}
+
+class ProjectDetailSourcesUnavailable extends Error {
+  constructor(readonly organizationId: string, readonly project: AnyRow, cause: unknown) {
+    super("PROJECT_DETAIL_SOURCES_UNAVAILABLE", { cause });
+  }
+}
+
 async function loadProject(orgId: string, projectId: string) {
   const organization = await resolveOrganization(orgId);
   const table = (name: string, columns?:string) =>
@@ -258,6 +287,15 @@ async function loadProject(orgId: string, projectId: string) {
   if (!projectResult.data)
     throw new Error("Projet introuvable dans cette organisation.");
   const project = projectResult.data as AnyRow;
+  return loadProjectSources(organization, project, projectId, table).catch((cause: unknown) => {
+    throw new ProjectDetailSourcesUnavailable(String(organization.id), project, cause);
+  });
+}
+
+async function loadProjectSources(
+  organization: AnyRow, project: AnyRow, projectId: string,
+  table: (name: string, columns?: string) => DynamicValue,
+) {
   const [
     clients,
     employees,
@@ -455,6 +493,7 @@ type ProjectColumn = {
   label: string;
   value: (row: AnyRow) => ReactNode;
   filterValue?: (row: AnyRow) => string;
+  exportValue?: ExportColumn<AnyRow>['value'];
   raw?: (row:AnyRow)=>string|number|null;
   kind?: 'date'|'number'|'text';
   secondary?:boolean;
@@ -503,7 +542,7 @@ export function ProjectTable({
     (column, index) => ({
       key: `column_${index}`,
       label: column.label,
-      value: (row) => typeof column.value(row) === "number" ? column.value(row) as number : textFor(column, row),
+      value: column.exportValue ?? ((row) => typeof column.value(row) === "number" ? column.value(row) as number : textFor(column, row)),
     }),
   );
   useProjectPdfScope(title || "Détail du projet", {table:{title:title || "Détail du projet",columns:exportColumns.map(c=>c.label),rows:visibleRows.map(row=>exportColumns.map(c=>c.value(row)))},ids:visibleRows.map(row=>String(row.id)),filters:Object.fromEntries(columns.map((c,i)=>[c.label,columnFilters[i] || []]))},!suppressExtraction);
@@ -599,18 +638,6 @@ function BusinessBadge({value,kind="status"}:Parameters<typeof businessBadgeLabe
   return kind==="status" ? <HrStatusBadge status={String(value??"")}/> : <P6GovernedBadge reference={references[kind]} value={value}/>;
 }
 
-
-function riskCriticality(row: AnyRow) {
-  const raw=riskScore(row.probability,row.impact);
-  if(raw==null)return {label:'Non évalué',status:'unassessed',factor:null};
-  if (raw >= 12)
-    return { label: "Inacceptable", status: "blocked", factor: 1 };
-  if (raw >= 8)
-    return { label: "Critique", status: "blocked", factor: 0.8 };
-  if (raw >= 4)
-    return { label: "Significatif", status: "in_progress", factor: 0.5 };
-  return { label: "Négligeable", status: "completed", factor: 0.2 };
-}
 
 export function ProjectSkillForm({
   organizationId,
@@ -1018,17 +1045,29 @@ export default function ProjectDetailPage({
         Chargement du cockpit projet…
       </GoldenPanel>
     );
-  if(query.error instanceof ProjectPlanningTasksUnavailable)
-    return <P6EmptyState title={english?'Project tasks unavailable':'Tâches projet indisponibles'}
-      description={english?'The task register could not be read completely. Reload it before reviewing schedules or workload totals.':'Le registre des tâches n’a pas pu être lu intégralement. Rechargez-le avant de consulter le planning ou les totaux de charge.'}
-      action={<P6Button onClick={()=>void query.refetch()} disabled={query.isFetching}>{english?'Retry':'Réessayer'}</P6Button>}/>;
+  const commerceVisible = !tenantLoading && !tenantSwitching && !tenantError
+    && (active?.id === orgId || active?.slug === orgId)
+    && allowedModules.includes('projects') && allowedModules.includes('commerce');
+  const partial = query.error instanceof ProjectDetailSourcesUnavailable ? query.error : null;
+  if (partial && !tenantLoading && !tenantSwitching && !tenantError
+      && active?.id === partial.organizationId && (active.id === orgId || active.slug === orgId)
+      && allowedModules.includes('projects') && partial.project.id === id) {
+    const planningUnavailable = partial.cause instanceof ProjectPlanningTasksUnavailable;
+    return <div className="space-y-4" data-project-partial-coverage>
+      <P6PageHeader title={[partial.project.code, partial.project.name].filter(Boolean).join(' · ')}
+        actions={commerceVisible ? <ProjectCommercialLinks orgId={orgId} project={partial.project} english={english}/> : undefined}/>
+      <P6CoverageNotice title={planningUnavailable
+        ? english ? 'Project tasks unavailable' : 'Tâches projet indisponibles'
+        : english ? 'Some project sources are unavailable' : 'Certaines sources projet sont indisponibles'} tone="warning"
+        action={<P6Button onClick={()=>void query.refetch()} disabled={query.isFetching}>{english?'Retry':'Réessayer'}</P6Button>}>
+        {english?'Reload the project before reviewing schedules, reports or totals.':'Rechargez le projet avant de consulter le planning, les rapports ou les totaux.'}
+      </P6CoverageNotice>
+    </div>;
+  }
   if (query.error || !query.data)
-    return (
-      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm font-semibold text-rose-700">
-        Impossible de charger le projet :{" "}
-        {query.error instanceof Error ? query.error.message : "erreur inconnue"}
-      </div>
-    );
+    return <P6EmptyState title={english?'Project unavailable':'Projet indisponible'}
+      description={english?'The project could not be verified in the current scope.':'La fiche projet n’a pas pu être vérifiée dans le périmètre courant.'}
+      action={<P6Button onClick={()=>void query.refetch()} disabled={query.isFetching}>{english?'Retry':'Réessayer'}</P6Button>}/>;
   const data = query.data;
   const project = data.project;
   const portfolioHref=projectPortfolioHref(orgId,id,searchParams);
@@ -1040,9 +1079,6 @@ export default function ProjectDetailPage({
     && allowedModules.includes("projects") && allowedModules.includes("documents")
     ? projectDocumentCatalogueHref(orgId)
     : null;
-  const sourceOpportunityId = allowedModules.includes("commerce") ? projectOpportunityId(project) : null;
-  const sourceOpportunityHref=active&&(active.id===orgId||active.slug===orgId)?commerceOpportunityHref(orgId,sourceOpportunityId):null;
-  const handoverOrderId = allowedModules.includes("commerce") ? projectHandoverOrderId(project) : null;
   const assistantHref = active?.id === data.organization.id
     && allowedModules.includes("projects") && allowedModules.includes("documents")
     ? pulseProjectLaunchHref(orgId,id,tab) : null;
@@ -1104,6 +1140,8 @@ export default function ProjectDetailPage({
   const taskStaffingHref=canOpenTaskStaffing&&planningTask&&!planningTask.archived_at
     ?projectTaskStaffingHref(orgId,id,planningTask.id,taskView,searchParams):null;
   const planningDeliverables=planningTask&&canReadPlanningDeliverables?projectPlanningDeliverables(data.organization.id,id,planningTask.id,data.deliverables):[];
+  const taskMilestones=planningTask&&canReadPlanningDeliverables&&data.deliverablesAvailable
+    ?projectTaskMilestoneLinks<AnyRow>(orgId,data.organization.id,id,planningTask.id,planningDeliverables,data.milestones,searchParams):[];
   const planningDependencies=planningTask&&data.dependenciesAvailable?projectTaskDependencies(data.organization.id,id,planningTask.id,scopedTasks,data.dependencies,readProjectDependencyFrom(searchParams)):null;
   const closePlanningTask=()=>replaceContext(projectTaskDependencySelection(''));
   const openTask=(task:AnyRow,view:'planning'|'architecture')=>{
@@ -1260,16 +1298,13 @@ export default function ProjectDetailPage({
   const latestHealth = data.health[data.health.length - 1] || {};
   const criticalRisks = data.risks.filter(
     (risk: AnyRow) =>
-      Number(
-        risk.inherent_score || Number(risk.probability) * Number(risk.impact),
-      ) >= 8 && !risk.archived_at && !['closed','accepted'].includes(risk.status),
+      (riskScore(risk.probability,risk.impact) ?? 0) >= 8
+      && !risk.archived_at && !['closed','accepted'].includes(risk.status),
   ).length;
+  const riskExposureLabels = riskExposureCopy(english);
   const activeDeliverables=data.deliverables.filter((row:AnyRow)=>!row.archived_at);
   const lateDeliverables = data.deliverablesAvailable ? activeDeliverables.filter(
-    (row: AnyRow) =>
-      !["accepted", "cancelled"].includes(row.status) &&
-      (row.replanned_date || row.planned_date) <
-        new Date().toISOString().slice(0, 10),
+    (row: AnyRow) => deliveryIsOverdue(row, new Date().toISOString().slice(0, 10)),
   ).length : null;
   const financialSeries = scopedFinancials.map((row: AnyRow) => {
     const costs = financePeriodActualCost({ actual_cost: row.actual_cost ?? row.ac });
@@ -1509,6 +1544,13 @@ export default function ProjectDetailPage({
             {planningDependencies&&<ProjectTaskDependencyRead data={planningDependencies} locale={english?'en':'fr'}
               onOpenTask={taskId=>replaceContext(projectTaskDependencySelection(taskId,planningTask.id))}
               onReturnTask={taskId=>replaceContext(projectTaskDependencySelection(taskId))}/>}
+            {taskMilestones.length>0&&<P6SectionCard title={english?'Linked milestones':'Jalons liés'}>
+              <ul className="flex flex-wrap gap-2">{taskMilestones.map(({row,href})=><li key={String(row.id)}>
+                <Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>
+                  {[row.code,row.name].filter(Boolean).join(' · ')||(english?'Open milestone':'Ouvrir le jalon')}
+                </Link>
+              </li>)}</ul>
+            </P6SectionCard>}
             {canReadPlanningDeliverables&&<P6SectionCard title={english?'Linked deliverables':'Livrables liés'}>
               {!data.deliverablesAvailable?<p role="status" className="text-sm">{deliveryReadUnavailable}</p>:planningDeliverables.length?<ul className="flex flex-wrap gap-2">{planningDeliverables.map(deliverable=>{
                 const href=projectPlanningDeliverableHref(orgId,deliverable,searchParams,taskView);
@@ -1540,6 +1582,7 @@ export default function ProjectDetailPage({
           {qualityViewing&&<CanonicalQualityRecordForm key={`view-${context.qualityTable}-${String(qualityViewing.id)}`} initialMode="view" table={context.qualityTable as QualityRecordTable} row={qualityViewing} orgId={orgId} projectId={id} selectedActionId={context.qualityAction} onSelectedActionIdChange={setQualityAction} onClose={closeQualityRecord} onSaved={()=>void query.refetch()}/>}
           {qualityRecordRequested&&!qualityViewing&&<P6EmptyState title={english?'Quality record unavailable':'Objet Qualité non accessible'} description={english?'The requested record is unavailable in the current Project and Quality scope.':'La fiche demandée est indisponible dans le périmètre Projet et Qualité courant.'} action={<P6Button onClick={closeQualityRecord}>{english?'Back to the Quality register':'Retour au registre Qualité'}</P6Button>}/>}
           {canManage && entityEditing && (isQualityRecordTable(entityEditing.table) ? <CanonicalQualityRecordForm key={String(entityEditing.row.id??entityEditing.table)} table={entityEditing.table} row={entityEditing.row} orgId={orgId} projectId={id} onClose={()=>setEntityEditing(null)} onSaved={()=>void query.refetch()} /> : <ProjectEntityForm key={String(entityEditing.row.id)} table={entityEditing.table} row={entityEditing.row} organizationId={data.organization.id} projectId={id}
+            auditResponseHref={canReadProjectAudit&&entityEditing.table==='project_audit_responses'?projectAuditResponseHref(orgId,id,entityEditing.row,data.projectAudits):null}
             projectWindow={entityEditing.table==='project_milestones'?{start_date:project.start_date,end_date:project.end_date}:undefined}
             canSave={entityEditing.table==='project_deliverables'||entityEditing.table==='project_milestones'?deliveryEditorCanSave:canManage} onClose={()=>setEntityEditing(null)}
             onVerifiedDeliverable={entityEditing.table==='project_deliverables'?acceptVerifiedDeliverable:undefined}
@@ -1690,20 +1733,9 @@ export default function ProjectDetailPage({
           icon={BriefcaseBusiness}
           title="Identité et gouvernance"
           description="Données contractuelles, rattachement Commerce et responsabilités du projet."
-          right={<>
-            {sourceOpportunityHref&&<Link className={goldenSecondaryButtonClassName} href={sourceOpportunityHref} prefetch={false}>
-              {english?'Open source opportunity':'Ouvrir l’opportunité source'}
-            </Link>}
-            {sourceOpportunityId && <Link className={goldenSecondaryButtonClassName}
-              href={`/${encodeURIComponent(orgId)}/commerce/workflow?avvOpportunityId=${encodeURIComponent(sourceOpportunityId)}`}>
-              Ouvrir le dossier AVV source
-            </Link>}
-            {handoverOrderId && <Link className={goldenSecondaryButtonClassName}
-              href={`/${encodeURIComponent(orgId)}/commerce/workflow?section=documents&type=order&orderSheetId=${encodeURIComponent(handoverOrderId)}`}>
-              <FileCheck2 className="h-4 w-4" aria-hidden />
-              Ouvrir la commande liée
-            </Link>}
-          </>}
+          right={commerceVisible && active?.id === data.organization.id
+            ? <ProjectCommercialLinks orgId={orgId} project={project} english={english}/>
+            : undefined}
         >
           <P6PropertyGrid items={[
             {label:"Client",value:project.client_name},
@@ -2258,6 +2290,7 @@ export default function ProjectDetailPage({
               <p role="status" className="text-sm">{english?'Matrix filter':'Filtre de la matrice'} · {riskCell.exposure==='residual'?(english?'Residual':'Résiduel'):(english?'Gross':'Brut')} · {riskCell.probability} × {riskCell.impact} · {riskRegisterRows.length}</p>
               <P6Button onClick={clearRiskCell}>{english?'Clear matrix filter':'Retirer le filtre de la matrice'}</P6Button>
             </div>}
+            <p className="text-xs text-slate-600 dark:text-slate-300">{riskExposureLabels.scope}</p>
             <ProjectTable
               title="Registre des risques"
               onView={row=>openQualityRecord('project_risks',row)}
@@ -2265,7 +2298,7 @@ export default function ProjectDetailPage({
               onEdit={canManage ? row=>setEntityEditing({table:"project_risks",row}) : undefined}
               onArchive={canArchive ? row=>void archiveEntity("project_risks",row,true) : undefined}
               onRestore={canArchive ? row=>void archiveEntity("project_risks",row,false) : undefined}
-              description="Criticité, impact financier valorisé, stratégie et plan d’action synchronisé."
+              description={riskExposureLabels.scope}
               icon={AlertTriangle}
               rows={riskRegisterRows}
               columns={[
@@ -2293,17 +2326,16 @@ export default function ProjectDetailPage({
                 { label: "Statut", value: row => <P6GovernedBadge reference="risk_status" value={row.status}/> },
                 { label: "Type", value: row => <P6GovernedBadge reference="risk_type" value={row.risk_type}/> },
                 { label: "Catégorie", value: row => <P6GovernedBadge reference="risk_category" value={row.category}/> },
-                {
-                  label: "Impact valorisé",
-                  value: (row) => {
-                    const level = riskCriticality(row);
-                    return level.factor==null?'Non calculable':money(
-                      (Number(row.revenue_impact_amount || 0) +
-                        Number(row.cost_impact_amount || 0)) *
-                        level.factor,
-                    );
-                  },
-                },
+                ...(['gross','residual'] as const).map(basis => {
+                  const amount = (row: AnyRow) => measureRecordedRiskExposure(row)[basis].exposure;
+                  return {
+                    label: riskExposureLabels[basis],
+                    kind: 'number' as const,
+                    raw: amount,
+                    exportValue: amount,
+                    value: (row: AnyRow) => formatRiskExposure(amount(row),english),
+                  };
+                }),
                 {
                   label: "Stratégie",
                   value: (row) => (
@@ -2796,40 +2828,40 @@ export default function ProjectDetailPage({
         )}
         {tab === "finance" && (
             <ProjectTable
-              title="Historique satisfaction"
+              title={english ? "Customer satisfaction history" : "Historique satisfaction"}
               onEdit={canManage ? setSatisfactionEditing : undefined}
               onArchive={canArchive ? row=>void archiveEntity("project_satisfaction_surveys",row,true) : undefined}
               onRestore={canArchive ? row=>void archiveEntity("project_satisfaction_surveys",row,false) : undefined}
-              description="Notes mensuelles par critère et actions d’amélioration client."
+              description={english ? "Monthly scores by criterion and customer improvement actions." : "Notes mensuelles par critère et actions d’amélioration client."}
               icon={Activity}
               rows={scopedSatisfaction}
               columns={[
                 {
-                  label: "Mois",
+                  label: english ? "Month" : "Mois",
                   value: (row) => formatMonth(row.survey_month),
                 },
                 {
-                  label: "Écoute",
+                  label: english ? "Listening" : "Écoute",
                   value: (row) => `${row.customer_listening_score}/5`,
                 },
                 {
-                  label: "Planification",
+                  label: english ? "Planning" : "Planification",
                   value: (row) => `${row.planning_score}/5`,
                 },
                 {
-                  label: "Compétences",
+                  label: english ? "Skills" : "Compétences",
                   value: (row) => `${row.technical_skills_score}/5`,
                 },
                 {
-                  label: "Indicateurs",
+                  label: english ? "Metrics" : "Indicateurs",
                   value: (row) => `${row.monitoring_score}/5`,
                 },
                 {
-                  label: "Risques",
+                  label: english ? "Risks" : "Risques",
                   value: (row) => `${row.risk_management_score}/5`,
                 },
                 {
-                  label: "Global",
+                  label: english ? "Overall" : "Global",
                   value: (row) =>
                     `${formatP6Number(row.overall_score == null ? null : Number(row.overall_score), {precision:1})}/5`,
                 },
@@ -2931,6 +2963,7 @@ export default function ProjectDetailPage({
         {tab === "architecture" && (
           <ProjectWbsBoard canExport={canExport}
             tasks={scopedTasks}
+            hierarchyTasks={data.tasks}
             onView={task=>openTask(task,'architecture')}
             onEdit={canEditTask ? setTaskEditing : undefined}
             onArchive={canArchive ? row=>void archiveEntity("project_tasks",row,true) : undefined}

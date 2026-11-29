@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { BellRing, CalendarClock, Target, TrendingUp } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer } from "recharts";
 import { goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
@@ -43,13 +44,18 @@ const forecastSections = ["summary", "analysis", "alerts"] as const;
 
 export function CommercialForecastUnavailable({ reason, orgId }: { reason: "denied" | "tenant" | "source"; orgId: string }) {
   const copy = getCommercialForecastCopy(useP6SelectorLanguage());
+  const router = useRouter();
+  const [retrying, retry] = useTransition();
   const title = reason === "denied" ? copy.accessDenied : reason === "tenant" ? copy.organizationUnavailable : copy.sourceUnavailable;
   const description = reason === "denied" ? copy.accessDeniedDetail : reason === "tenant" ? copy.organizationUnavailableDetail : copy.sourceUnavailableDetail;
   return (
     <P6PageShell composition={{ header: <P6PageHeader title={copy.title} description={copy.description} /> }}>
       <div role="alert">
         <P6EmptyState title={title} description={description} action={
-          <Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={`/${encodeURIComponent(orgId)}/dashboard`}>{copy.home}</Link>
+          <div className="flex flex-wrap justify-center gap-2">
+            {reason === "source" && <P6Button loading={retrying} onClick={() => retry(() => router.refresh())}>{copy.retrySource}</P6Button>}
+            <Link className={goldenSecondaryButtonClassName} href={`/${encodeURIComponent(orgId)}/dashboard`}>{copy.home}</Link>
+          </div>
         } />
       </div>
     </P6PageShell>
@@ -115,7 +121,7 @@ export default function CommercialForecastPage({ orgId, opportunities, organizat
     { key: "gross", label: copy.gross, color: p6ChartSeries.primary },
     { key: "weighted", label: copy.weighted, color: p6ChartSeries.secondary },
   ];
-  const hasMonthlyValues = forecast.some((row) => row.gross !== null || row.weighted !== null);
+  const hasMonthlyValues = !truncated && forecast.some((row) => row.gross !== null || row.weighted !== null);
   const chartRows = forecast.map((row) => ({ ...row, month: monthLabel(row.month) }));
   const chartConfig = { type: "bar" as const, data: chartRows, nameKey: "month", series, unit: "€", columnLabels: { month: copy.month } };
   const registerHref = `/${encodeURIComponent(orgId)}/commerce/workflow`;
@@ -125,8 +131,8 @@ export default function CommercialForecastPage({ orgId, opportunities, organizat
       header: <P6PageHeader title={copy.title} description={copy.description} helpAction={<PageHelp title={copy.title} content={copy.help} />}
         actions={<Link href={registerHref} className={goldenSecondaryButtonClassName}>{copy.openRegister}</Link>} />,
       kpis: !dateScope.invalid && <P6KpiGrid>
-        <P6KpiCard icon={Target} label={copy.pipeline} value={euro(emptyPartialScope ? null : model.pipeline)} description={emptyPartialScope ? copy.partialSource : `${number(metrics.openCount)} ${copy.openCount}`} accent="indigo" />
-        <P6KpiCard icon={TrendingUp} label={copy.weightedForecast} value={euro(emptyPartialScope ? null : model.weighted)} description={copy.weightedCalculation} tone="info" />
+        <P6KpiCard icon={Target} label={copy.pipeline} value={euro(truncated ? null : model.pipeline)} description={emptyPartialScope ? copy.partialSource : `${number(metrics.openCount)} ${copy.openCount}`} accent="indigo" />
+        <P6KpiCard icon={TrendingUp} label={copy.weightedForecast} value={euro(truncated ? null : model.weighted)} description={copy.weightedCalculation} tone="info" />
         <P6KpiCard icon={CalendarClock} label={copy.missingDates} value={emptyPartialScope ? copy.unknown : number(metrics.alerts.missingDate)} description={copy.missingDatesDetail} tone={metrics.alerts.missingDate ? "warning" : incomplete ? "info" : "success"} />
         <P6KpiCard icon={BellRing} label={copy.missingProbabilities} value={emptyPartialScope ? copy.unknown : number(metrics.alerts.missingProbability)} description={copy.missingProbabilitiesDetail} tone={metrics.alerts.missingProbability ? "warning" : incomplete ? "info" : "success"} />
       </P6KpiGrid>,

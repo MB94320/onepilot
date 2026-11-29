@@ -16,7 +16,7 @@ import {
 import { createPortal } from "react-dom";
 import {useP6ExportScope} from '@/components/p6/useP6ExportScope';
 import {useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
-import {authorizeP6Export} from '@/lib/p6-ui/exportAuthorization';
+import {authorizeP6Export,exportDeniedMessage} from '@/lib/p6-ui/exportAuthorization';
 import OnepilotPdfButton from "@/components/projects/OnepilotPdfButton";
 import { goldenExcelButtonClassName } from "@/components/golden/GoldenPage";
 import {escapeP6CsvValue as escapeCsvValue} from '@/lib/p6-ui/csvExport';
@@ -117,12 +117,12 @@ export default function DataExportMenu<T>({
   ] = useState(false);
 
   const exportScope = useP6ExportScope(JSON.stringify([
-    fileName, sheetName, effectiveDisabled, extraFormats.map(format=>format.label),
+    fileName, sheetName, extraFormats.map(format=>format.label),
     columns.map(column=>[column.key,column.label]), data.map(row=>columns.map(column=>column.value(row))),
-  ]));
+  ]), effectiveDisabled);
   const scope = exportScope.key;
-  const [request,setRequest] = useState<{scope:string;signal:AbortSignal;pending:boolean;failure?:{cause:unknown}}|null>(null);
-  const current = request?.scope===scope&&!request.signal.aborted?request:null;
+  const [request,setRequest] = useState<{scope:string;signal:AbortSignal;pending:boolean;failure?:{cause:unknown;denied:boolean}}|null>(null);
+  const current = request?.scope===scope&&(!request.signal.aborted||(effectiveDisabled&&request.failure?.denied))?request:null;
   const isExporting = current?.pending??false;
   const failure = current?.failure;
   const [csvArtifact,setCsvArtifact]=useState<{url:string;fileName:string;rows:number;scope:string}|null>(null);
@@ -200,7 +200,9 @@ export default function DataExportMenu<T>({
       await authorizeP6Export(exportPolicy);
       if (!signal.aborted) await exportCurrent(signal);
     } catch (cause) {
-      if (!signal.aborted) setRequest({scope,signal,pending:false,failure:{cause}});
+      const denied = cause instanceof Error && cause.message === exportDeniedMessage;
+      // An explicit refusal can disable the menu before this request settles.
+      if (!signal.aborted || denied) setRequest(current=>current?.signal===signal?{scope,signal,pending:false,failure:{cause,denied}}:current);
     } finally {
       exportScope.finish(signal);
       if (!signal.aborted) setRequest(current=>current?.pending?{...current,pending:false}:current);

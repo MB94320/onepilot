@@ -62,6 +62,27 @@ export function projectPlanningDeliverables<T extends ProjectPlanningDeliverable
  return deliverables.filter(row=>row.organization_id===organizationId&&projectPlanningTaskId(row.project_id)===project&&projectPlanningTaskId(row.task_id)===taskId&&projectPlanningTaskId(row.id)&&!row.archived_at);
 }
 
+/** Live milestones reached through deliverables of the selected task. */
+export function projectTaskMilestoneLinks<T extends {id?: unknown; organization_id?:unknown; project_id?:unknown; archived_at?:unknown}>(
+ orgId:string, organizationId:string, projectId:string, task:unknown,
+ deliverables:readonly ProjectPlanningDeliverable[], milestones:readonly T[], scope:SearchContext,
+){
+ const project=projectPlanningTaskId(projectId);
+ if(!orgId||!project)return [];
+ const candidates=new Set(projectPlanningDeliverables(organizationId,projectId,task,deliverables)
+  .map(row=>projectPlanningTaskId(row.milestone_id)).filter(Boolean));
+ const links=new Map<string,{row:T;href:string}>();
+ for(const row of milestones){
+  const id=projectPlanningTaskId(row.id);
+  if(!id||!candidates.has(id)||row.organization_id!==organizationId||projectPlanningTaskId(row.project_id)!==project||row.archived_at)continue;
+  const query=projectPlanningReturnQuery(scope,'planning');
+  query.set('view','planning');
+  query.set('planningMilestone',id);
+  links.set(id,{row,href:`/${encodeURIComponent(orgId)}/projects/${project}?${query}`});
+ }
+ return [...links.values()];
+}
+
 export function projectPlanningDeliverableHref(orgId:string,row:ProjectPlanningDeliverable,scope:SearchContext,view:ProjectTaskView='planning'){
  const projectId=projectPlanningTaskId(row.project_id),recordId=projectPlanningTaskId(row.id),taskId=projectPlanningTaskId(row.task_id);
  if(!orgId||!projectId||!recordId||!taskId||row.archived_at)return null;

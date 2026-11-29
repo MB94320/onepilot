@@ -2,7 +2,7 @@ import {dateDay} from '../business/calendar.ts';
 import {commercialForecast} from '../business/commercialForecast.ts';
 import {commercialOutcome, type CommercialOpportunityMetric} from '../business/commerceMetrics.ts';
 import type {DocumentReviewEntry} from '../business/documentReferences.ts';
-import {qualityActionDueDate, qualityActionIsOpen} from '../business/qualityRecords.ts';
+import {qualityActionDueDate, qualityActionIsOpen, qualityActionNeedsEffectiveness} from '../business/qualityRecords.ts';
 import {riskScore} from '../business/taxonomies.ts';
 import {resourceStaffingDemandCoverage} from '../hr/resourceStaffing.ts';
 import {p6MeasuredNumber} from '../p6-ui/formatters.ts';
@@ -20,6 +20,7 @@ export type ExecutiveRisk = {
   probability: number | null; impact: number | null;
 };
 export type ExecutiveRiskEvidenceItem = {id:string; code:string; title:string; projectId:string; score:number};
+export type ExecutiveRiskTreatment = {risk:ExecutiveRiskEvidenceItem; action:ExecutiveQualityAction; status:string};
 export type ExecutiveRiskEvidence = {risks:ExecutiveRiskEvidenceItem[]; confirmedCount:number; unqualifiedCount:number};
 export type ExecutiveStaffingNeed = {
   id: string; project_id: string; staffing_status: string; start_date: string; end_date: string; requested_hours: number | null;
@@ -38,8 +39,8 @@ export type ExecutiveSignals = {
   staffing: ExecutiveSignal;
   milestones: ExecutiveSignal & {evidence?: ExecutiveMilestoneEvidence};
   documents: ExecutiveSignal;
-  quality: ExecutiveSignal & {evidence?: ExecutiveQualityEvidence};
-  risks: ExecutiveSignal & {evidence?: ExecutiveRiskEvidence};
+  quality: ExecutiveSignal & {evidence?: ExecutiveQualityEvidence; closures?: ReturnType<typeof executiveCapaClosures>};
+  risks: ExecutiveSignal & {evidence?: ExecutiveRiskEvidence; treatments?: ExecutiveRiskTreatment[]; treatmentSourceState?: SignalState};
 };
 export type ExecutiveObjective = {
   id: string; code: string; title: string; status: string; owner_name: string | null;
@@ -239,6 +240,39 @@ export function executiveQualityWithEvidence(rows: readonly Record<string, unkno
   };
 }
 
+export function executiveCapaClosures(rows: readonly Record<string, unknown>[], today: string, year?: string | null) {
+  const closed = rows.flatMap(row => {
+    const id = canonicalExecutiveId(row.id);
+    const projectId = canonicalExecutiveId(row.project_id);
+    const signedOn = typeof row.closure_validated_at === 'string' ? row.closure_validated_at.slice(0,10) : null;
+    const closedOn = typeof row.closed_at === 'string' ? row.closed_at.slice(0,10) : null;
+    const title = typeof row.title === 'string' ? row.title.trim() : '';
+    if (!id || !projectId || !title || row.archived_at || row.status !== 'closed' || !qualityActionNeedsEffectiveness(row)
+      || qualityActionIsOpen(row) || !validDay(signedOn) || !validDay(closedOn) || closedOn > today || signedOn > today
+      || (year && !closedOn.startsWith(year + '-'))) return [];
+    return [{id, projectId, title, code: typeof row.code === 'string' && row.code.trim() ? row.code : id, closedOn}];
+  });
+  const latest = closed.sort((left, right) => right.closedOn.localeCompare(left.closedOn) || left.id.localeCompare(right.id));
+  return {count:latest.length, actions:latest.slice(0, 8)};
+}
+
+export function executiveRiskTreatments(risks:readonly ExecutiveRisk[], actions:readonly Record<string,unknown>[]):ExecutiveRiskTreatment[]{
+  const byId=new Map(risks.map(risk=>[risk.id,risk]));
+  return actions.flatMap(row=>{
+    if(row.source_entity_type!=='risk'||typeof row.source_entity_id!=='string'||!qualityActionIsOpen(row))return [];
+    const risk=byId.get(row.source_entity_id);
+    const id=canonicalExecutiveId(row.id), due=qualityActionDueDate(row);
+    if(!risk||risk.project_id!==row.project_id||!id||!validDay(due)||typeof row.code!=='string'||typeof row.title!=='string'||typeof row.status!=='string')return [];
+    const score=riskScore(risk.probability,risk.impact);
+    if(score===null)return [];
+    return [{
+      risk:{id:risk.id,code:risk.code,title:risk.title,projectId:risk.project_id,score},
+      action:{id,code:row.code,title:row.title,projectId:risk.project_id,owner:typeof row.owner_name==='string'?row.owner_name:null,due},
+      status:row.status,
+    }];
+  }).sort((a,b)=>a.action.due.localeCompare(b.action.due)||a.action.id.localeCompare(b.action.id)).slice(0,8);
+}
+
 export function executiveQualityActionHref(orgId: string, action: Pick<ExecutiveQualityAction,'id'|'projectId'>) {
   const id = canonicalExecutiveId(action.id);
   const project = canonicalExecutiveId(action.projectId);
@@ -254,16 +288,30 @@ const terminalRiskStatuses = new Set(['accepted', 'closed']);
 /** Mirrors the critical-open KPI of the canonical Quality plan. */
 export function executiveRiskWithEvidence(rows: readonly ExecutiveRisk[]) {
   const critical: ExecutiveRiskEvidenceItem[] = [];
+  const unique = new Map<string, ExecutiveRisk>();
+  const conflicts = new Set<string>();
   let unqualifiedCount = 0;
   for (const row of rows) {
+    const id = canonicalExecutiveId(row.id);
+    if (!id) {
+      if (!terminalRiskStatuses.has(String(row.status ?? '').trim().toLowerCase())) unqualifiedCount += 1;
+      continue;
+    }
+    const prior = unique.get(id);
+    if (!prior) unique.set(id, row);
+    else if (prior.project_id !== row.project_id || prior.code !== row.code || prior.title !== row.title ||
+      prior.status !== row.status || prior.probability !== row.probability || prior.impact !== row.impact) conflicts.add(id);
+  }
+  unqualifiedCount += conflicts.size;
+  for (const [id, row] of unique) {
+    if (conflicts.has(id)) continue;
     const status = typeof row.status === 'string' ? row.status.trim().toLowerCase() : '';
     if (terminalRiskStatuses.has(status)) continue;
-    const id = canonicalExecutiveId(row.id);
     const projectId = canonicalExecutiveId(row.project_id);
     const code = typeof row.code === 'string' ? row.code.trim() : '';
     const title = typeof row.title === 'string' ? row.title.trim() : '';
     const score = riskScore(row.probability, row.impact);
-    if (!activeRiskStatuses.has(status) || !id || !projectId || !code || !title || score === null) {
+    if (!activeRiskStatuses.has(status) || !projectId || !code || !title || score === null) {
       unqualifiedCount += 1;
       continue;
     }

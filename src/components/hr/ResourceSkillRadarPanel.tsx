@@ -1,5 +1,6 @@
 'use client';
 import {useMemo} from 'react';
+import Link from 'next/link';
 import {Bar,BarChart,CartesianGrid,PolarAngleAxis,PolarGrid,PolarRadiusAxis,Radar,ResponsiveContainer} from 'recharts';
 import {P6RadarChart} from '@/components/p6/P6RadarChart';
 import {P6ChartTooltip,P6ChartXAxis,P6ChartYAxis} from '@/components/p6/P6ChartFormatting';
@@ -18,6 +19,8 @@ import type {ResourceSkillMatrixAssessment,ResourceSkillNeed,ResourceSkillNeedLi
 import {ResourceDataTable} from './ResourceDataTable';
 import {useResourceCapabilities} from './ResourceCapabilities';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
+import {staffingNeedHref} from '@/lib/hr/staffingRecordNavigation';
 import {resourceSkillRadarCopy} from './resourceSkillRadarCopy';
 type Skill={id:string;name?:string;code?:string|null;family?:string|null;category?:string|null};
 const series=[{key:'declared',color:p6ChartColors.indigo},{key:'gap',color:p6ChartColors.rose},{key:'coverage',color:p6ChartColors.emerald},{key:'current',color:p6ChartColors.emerald},{key:'target',color:p6ChartColors.sky},{key:'required',color:p6ChartColors.amber},{key:'recorded',color:p6ChartColors.slate}] as const;
@@ -28,11 +31,12 @@ const missingGroup='Non renseigné';
  * not validate a person, infer a role profile, or create a coverage score. */
 export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAvailable,population,onOpenSkill}:{catalog:Skill[];rows:ResourceSkillMatrixAssessment[];needs:ResourceSkillNeed[];links:ResourceSkillNeedLink[];requirementsAvailable:boolean;population:number;onOpenSkill?:(id:string)=>void}){
  const cap=useResourceCapabilities();
+ const tenant=useP6Tenant();
  const english=useP6SelectorLanguage()==='EN';
  const copy=resourceSkillRadarCopy(english),locale=english?'en':'fr';
  const number=(value:number)=>formatP6Number(value,{locale});
  const labelGroup=(value:string)=>value===missingGroup?copy.missingGroup:value;
- const [scope,setScope]=useWorkspaceQuery({radar_dimension:'family',radar_chapter:'all',radar_project:'all',radar_series:'',radar_subchapter:'all',radar_page:'0',radar_detail:'0',radar_view:'radar',radar_axes:'complete'});
+ const [scope,setScope]=useWorkspaceQuery({radar_dimension:'family',radar_chapter:'all',radar_project:'all',radar_series:'',radar_subchapter:'all',radar_page:'0',radar_detail:'0',radar_view:'auto',radar_axes:'complete'});
  const asOf=new Date().toISOString().slice(0,10);
  const {dimension,chapters,chapter,subchapters,subchapter,data,projects,projectAvailable}=useMemo(()=>{
   const {projects,available:projectAvailable}=resourceSkillRadarProjectScope(scope.radar_project,needs,requirementsAvailable);
@@ -52,7 +56,10 @@ export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAv
  const matching=availableSeries.filter(item=>requested.includes(item.key));
  const levelKeys=['declared','current','target','required','recorded'] as const;
  const initialKey=resourceSkillRadarDefaultSeries(levelKeys.filter(key=>availableSeries.some(item=>item.key===key)),data);
- const selected=matching.some(item=>item.key==='coverage')?matching.filter(item=>item.key==='coverage'):matching.length?matching:availableSeries.filter(item=>item.key===initialKey);
+ const compareRequirement=requirementsAvailable&&scope.radar_project!=='all'
+  &&data.some(row=>row.current!==null&&row.required!==null);
+ const selected=matching.some(item=>item.key==='coverage')?matching.filter(item=>item.key==='coverage')
+  :matching.length?matching:availableSeries.filter(item=>compareRequirement?item.key==='current'||item.key==='required':item.key===initialKey);
  const domainMax=selected[0]?.key==='coverage'?100:4;
  const filteredAxes=scope.radar_axes==='complete'?data.filter(row=>selected.every(item=>typeof row[item.key]==='number')):data;
  const pageCount=Math.max(1,Math.ceil(filteredAxes.length/axesPerPage));
@@ -60,7 +67,7 @@ export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAv
  const plotData=filteredAxes.slice(page*axesPerPage,(page+1)*axesPerPage).map(row=>({...row,axis:labelGroup(row.axis)}));
  const chartData=plotData.map(row=>({axis:row.axis,...Object.fromEntries(selected.map(item=>[item.key,row[item.key]])),observations:row.observations,declaredCount:row.declaredCount,currentCount:row.currentCount,comparable:row.comparable,covered:row.covered,expected:row.expected,unknownRequirements:row.unknownRequirements}));
  const radarComplete=plotData.length>=3&&p6RadarComplete(plotData,selected.map(item=>item.key));
- const view=scope.radar_view==='bar'?'bar':'radar';
+ const view=scope.radar_view==='bar'||(scope.radar_view==='auto'&&!radarComplete)?'bar':'radar';
  const title=view==='radar'?copy.radarTitle:copy.barsTitle;
  const description=copy.description(number(population),formatP6Date(asOf,{locale}));
  const columnLabels:Record<string,string>={axis:copy.axis,...copy.columns,...Object.fromEntries(selected.map(item=>[item.key,`${item.label}${item.unit?' (%)':''}`]))};
@@ -81,19 +88,43 @@ export function ResourceSkillRadarPanel({catalog,rows,needs,links,requirementsAv
  </div>;
  const openAxis=(axis:string)=>{const next=resourceSkillRadarDrillDown(dimension,axis,chapter);if(next)setScope(next);};
  const selectAxis=dimension==='skill'?onOpenSkill:openAxis;
+ const levelColumns=(['current','required','gap'] as const).filter(key=>key==='current'||requirementsAvailable).map(key=>({
+  key,label:copy.series[key],value:(row:(typeof data)[number])=>row[key],
+  render:(row:(typeof data)[number])=>p6ChartExactValue(row[key],undefined,english?'EN':'FR'),
+ }));
+ const staffingTenant=tenant.active;
+ const staffingLinks=projectAvailable&&scope.radar_project!=='all'&&staffingTenant&&!tenant.loading&&!tenant.switching&&!tenant.error&&tenant.allowedModules.includes('projects')
+  ?needs.flatMap(need=>{
+   if(need.project_id!==scope.radar_project||['closed','cancelled','archived'].includes(need.staffing_status))return [];
+   const href=staffingNeedHref(staffingTenant.slug||staffingTenant.id,need,'needs',new URLSearchParams());
+   return href?[{id:need.id,title:need.title,href}]:[];
+  }):[];
  const sourceColumns=(Object.keys(copy.columns) as (keyof typeof copy.columns)[]).map(key=>({key,label:copy.columns[key],value:(row:(typeof data)[number])=>row[key]}));
  return <div data-p6-chart-width="full" className="min-w-0 space-y-3">
   {!projectAvailable&&<P6CoverageNotice title={copy.scopeUnavailable} tone="warning" action={<P6Button onClick={()=>setScope({radar_project:'all',radar_page:'0'})}>{copy.resetProject}</P6Button>}>{copy.scopeDescription}</P6CoverageNotice>}
   {!requirementsAvailable&&<p role="status" className="text-sm text-slate-600 dark:text-slate-300">{copy.requirementsUnavailable}</p>}
-  <P6ChartCard title={title} description={description} exportConfig={config} width="full" canCopy={canCopy} canExport={cap.canExport} copyData={copyData} legend={<GoldenFilterPanel title={copy.visualization} embedded responsiveInline={false}>
+  <P6ChartCard title={title} description={description} exportConfig={config} width="full" canCopy={canCopy} canExport={cap.canExport} copyData={copyData} legend={<>
+   {plotData.length>0&&<ul aria-label={copy.seriesLegend} className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+    {selected.map(item=><li key={item.key} className="inline-flex items-center gap-1.5">
+     <span aria-hidden className="inline-block h-2 w-2 shrink-0 rounded-sm" style={{background:item.color}}/>{item.label}{item.unit&&` (${item.unit})`}
+    </li>)}
+   </ul>}
+   <GoldenFilterPanel title={copy.visualization} embedded responsiveInline={false}>
    {controls}<p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{copy.range(number(plotData.length),number(filteredAxes.length),number(data.length))} {projectAvailable&&view==='radar'&&!radarComplete&&copy.radarIncomplete}</p>
    {pageCount>1&&<div className="mt-2 flex flex-wrap items-center gap-2"><P6Button disabled={page===0} onClick={()=>setScope({radar_page:String(page-1)})}>{copy.previous}</P6Button><span>{copy.page(number(page+1),number(pageCount))}</span><P6Button disabled={page+1>=pageCount} onClick={()=>setScope({radar_page:String(page+1)})}>{copy.next}</P6Button></div>}
-  </GoldenFilterPanel>}>
+   </GoldenFilterPanel>
+  </>}>
    {!plotData.some(row=>selected.some(item=>typeof row[item.key]==='number'))?<P6EmptyState title={copy.emptyTitle} description={copy.emptyDetail}/>:view==='radar'&&!radarComplete?<P6EmptyState title={copy.radarUnavailableTitle} description={copy.radarIncomplete}/>:<ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>{view==='radar'?<P6RadarChart data={plotData}><PolarGrid/><PolarAngleAxis dataKey="axis" tick={{fontSize:11,fill:'var(--p6-table-text)'}}/><PolarRadiusAxis domain={[0,domainMax]} tickCount={5} tick={{fontSize:10,fill:'var(--p6-table-text)'}}/>{selected.map(s=><Radar key={s.key} dataKey={s.key} name={s.label} stroke={s.color} fill={s.color} fillOpacity={0.12} {...p6ChartMotion}/>)}<P6ChartTooltip/></P6RadarChart>:<BarChart data={plotData} margin={{top:24,right:16,left:0,bottom:12}}><CartesianGrid vertical={false} stroke="var(--p6-table-border)"/><P6ChartXAxis dataKey="axis"/><P6ChartYAxis domain={[0,domainMax]} ticks={domainMax===100?[0,25,50,75,100]:[0,1,2,3,4]}/><P6ChartTooltip/>{selected.map(s=><Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color} {...p6ChartMotion}/>)}</BarChart>}</ResponsiveContainer>}
   </P6ChartCard>
+  {staffingLinks.length>0&&<details className="rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-700">
+   <summary className="cursor-pointer font-medium">{english?'Open staffing needs':'Besoins de staffing ouverts'}</summary>
+   <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2">{staffingLinks.map(need=><li key={need.id}>
+    <Link href={need.href} prefetch={false} className="text-indigo-700 underline underline-offset-4 dark:text-indigo-300">{need.title}</Link>
+   </li>)}</ul>
+  </details>}
   {projectAvailable&&<P6Button aria-expanded={scope.radar_detail==='1'} onClick={()=>setScope({radar_detail:scope.radar_detail==='1'?'0':'1'})}>{scope.radar_detail==='1'?copy.hideSources:copy.showSources}</P6Button>}
   {projectAvailable&&scope.radar_detail==='1'&&<ResourceDataTable key={`${dimension}:${chapter}:${subchapter}`} label={copy.sources} rows={data} contextKey={`rh-skill-radar-sources-${dimension}`} onSelect={selectAxis?row=>selectAxis(row.id):undefined} canCopy={cap.canExport} canExport={cap.canExport} columns={[
-   {key:'axis',label:copy.axis,value:r=>labelGroup(r.axis),filter:{kind:'text'}},...sourceColumns,
+   {key:'axis',label:copy.axis,value:r=>labelGroup(r.axis),filter:{kind:'text'}},...levelColumns,...sourceColumns,
   ]} actions={dimension==='skill'&&onOpenSkill?row=><P6Button onClick={()=>onOpenSkill(row.id)}>{copy.openSkill}</P6Button>:dimension!=='skill'?row=><P6Button onClick={()=>openAxis(row.id)}>{dimension==='family'?copy.chapterDown:copy.categoryDown}</P6Button>:undefined} legend={copy.method}/>}
  </div>;
 }

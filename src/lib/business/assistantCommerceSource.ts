@@ -110,13 +110,11 @@ export function pulseCommerceOpportunitySelection(source:NonNullable<ReturnType<
  */
 export function pulseCommerceForecast(rows: readonly CommercialOpportunityMetric[], orgId: string, truncated: boolean) {
  const scope = commercialForecast(rows.filter(row => row.currency === 'EUR'), []);
- const incompleteMonths = new Set(scope.rows.filter(row => row.target_date && row.weighted === null)
-   .map(row => row.target_date!.slice(0, 7)));
  return {
   undated: scope.rows.filter(row => !row.target_date).length,
   months: scope.forecast.map(period => ({
    month: period.month,
-   weighted: truncated || incompleteMonths.has(period.month) ? null : period.weighted,
+   weighted: truncated ? null : period.weighted,
    href: '/' + encodeURIComponent(orgId) + '/commerce/previsions?' + new URLSearchParams({forecastMonth: period.month}),
   })),
  };

@@ -80,7 +80,7 @@ export function qualityDocumentProjection(rows: readonly Record<string, unknown>
 }
 export function qualityDocumentGaps(row: QualityDocument): string[] {
   return [!row.owner && 'Responsable non renseigné', !row.version && 'Version non renseignée',
-    !row.fileReferenced && (row.status?.toLowerCase()==='published'?'Publication sans fichier référencé':row.mandatory&&'Fichier obligatoire non référencé'),
+    !row.fileReferenced && (row.status?.toLowerCase()==='published'?'Publication sans fichier référencé':row.mandatory&&'Référence directe obligatoire absente du catalogue'),
     ['draft', 'review', 'pending', 'rejected', 'error', 'paused'].includes(row.status ?? '') && documentStatusLabel(row.status),
     documentStatusLabel(row.status).includes('non référencé') && 'Statut non référencé',
     !row.status && 'Statut non renseigné'].filter((value): value is string => Boolean(value));
@@ -123,7 +123,12 @@ export function documentCataloguePath(organization:string,documentId?:string|nul
  return query.size?base+'?'+query.toString():base;
 }
 
-export type DocumentVersionRead={id:string;number:number;status:string;createdAt:string};
+export type DocumentVersionRead={id:string;number:number;status:string;createdAt:string;privateFileReferenced?:true};
+export type DocumentDeclaredVersionSelection=
+ |{state:'none'}
+ |{state:'invalid'}
+ |{state:'missing';number:number}
+ |{state:'confirmed';version:DocumentVersionRead};
 export type DocumentVersionView="catalogue"|"quality";
 export function documentVersionView(value:string|null):DocumentVersionView|null {
  return value===null||value==="catalogue"?"catalogue":value==="quality"?"quality":null;
@@ -134,7 +139,7 @@ export function documentVersionRequestPath(organization:string,documentId:string
 }
 
 /** Public version metadata. Storage locations and internal metadata are excluded. */
-export function documentVersionReadProjection(rows:readonly Record<string,unknown>[]):DocumentVersionRead[] {
+export function documentVersionReadProjection(rows:readonly Record<string,unknown>[],fileBound?:(versionId:string,row:Readonly<Record<string,unknown>>)=>boolean):DocumentVersionRead[] {
  const numbers=new Set<number>();
  const ids=new Set<string>();
  return rows.map(row=>{
@@ -146,8 +151,42 @@ export function documentVersionReadProjection(rows:readonly Record<string,unknow
    throw Error('DOCUMENT_VERSION_SOURCE_INCOMPATIBLE');
   ids.add(versionId);
   numbers.add(version_number);
-  return {id:versionId,number:version_number,status:status.trim(),createdAt:created_at};
+  return {id:versionId,number:version_number,status:status.trim(),createdAt:created_at,...(fileBound?.(versionId,row)?{privateFileReferenced:true as const}:{})};
  });
+}
+
+/** Revalidates data read from the shared client cache and returns a new,
+ * allowlisted projection. Extra storage or internal metadata is never carried
+ * into the version-history component. */
+export function documentVersionReadPayload(value:unknown):DocumentVersionRead[]|null {
+ if(!Array.isArray(value))return null;
+ const ids=new Set<string>();
+ const numbers=new Set<number>();
+ const versions:DocumentVersionRead[]=[];
+ for(const candidate of value){
+  if(!candidate||typeof candidate!=='object')return null;
+  const row=candidate as Record<string,unknown>;
+  const id=typeof row.id==='string'?row.id.trim():'';
+  const number=row.number;
+  const status=typeof row.status==='string'?row.status.trim():'';
+  const createdAt=typeof row.createdAt==='string'?row.createdAt:'';
+  if(!id||ids.has(id)||typeof number!=='number'||!Number.isSafeInteger(number)||number<1||numbers.has(number)
+    ||!status||!createdAt||!Number.isFinite(Date.parse(createdAt)))return null;
+  ids.add(id);numbers.add(number);
+  versions.push({id,number,status,createdAt,...(row.privateFileReferenced===true?{privateFileReferenced:true as const}:{})});
+ }
+ return versions;
+}
+
+/** A catalogue version is only a declaration. It becomes selectable as an
+ * exact version once one freshly read, protected register row confirms it. */
+export function documentDeclaredVersionSelection(declared:unknown,versions:readonly DocumentVersionRead[]):DocumentDeclaredVersionSelection {
+ const value=typeof declared==='string'?declared.trim():'';
+ if(!value)return {state:'none'};
+ if(!/^[1-9]\d{0,8}$/.test(value))return {state:'invalid'};
+ const number=Number(value);
+ const matches=versions.filter(version=>version.number===number);
+ return matches.length===1?{state:'confirmed',version:matches[0]}:{state:'missing',number};
 }
 
 

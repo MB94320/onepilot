@@ -1,5 +1,9 @@
 import { exportDeniedMessage } from "../p6-ui/exportAuthorization.ts";
 
+export function commerceExportScope(organizationId: string) {
+  return { p_scope_key: "reporting", p_scope_id: organizationId } as const;
+}
+
 type CommerceReadContext = {
   tenants: readonly { id: string; slug: string | null }[];
   allowedModules: readonly string[];

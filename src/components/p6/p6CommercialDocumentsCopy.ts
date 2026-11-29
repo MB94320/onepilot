@@ -1,4 +1,5 @@
 const fr={
+ kpiTotal:'Documents dans le périmètre',kpiLoaded:'Documents chargés',kpiDrafts:'Brouillons chargés',kpiAcceptance:'Accords clients constatés',kpiPageScope:'Sur la page chargée, avant les filtres de colonne.',
  registry:{quote:'Offres & devis',order:'Commandes & contrats',contract:'Contrats',all:'Documents commerciaux'},
  create:{quote:'Nouveau devis',order:'Nouvelle commande / contrat',contract:'Nouveau contrat',all:'Nouveau document commercial'},
  types:{quote:'Offre / devis',order:'Commande',contract:'Contrat'},
@@ -21,6 +22,7 @@ const fr={
  statuses:{DRAFT:'Brouillon',ACTIVE:'Actif',PENDING:'En attente',SUSPENDED:'Suspendu',REVOKED:'Révoqué',ARCHIVED:'Archivé',CANCELLED:'Annulé',CLOSED:'Clôturé',EXPIRED:'Expiré',VALIDATED:'Validé',APPROVED:'Approuvé',ACCEPTED:'Accepté',REJECTED:'Refusé',SENT:'Envoyé',OPEN:'Ouvert',INACTIVE:'Inactif'},
 };
 const en:typeof fr={
+ kpiTotal:'Documents in scope',kpiLoaded:'Documents loaded',kpiDrafts:'Drafts loaded',kpiAcceptance:'Recorded customer acceptances',kpiPageScope:'On the loaded page, before column filters.',
  registry:{quote:'Offers and quotes',order:'Orders and contracts',contract:'Contracts',all:'Commercial documents'},
  create:{quote:'New quote',order:'New order or contract',contract:'New contract',all:'New commercial document'},
  types:{quote:'Offer / quote',order:'Order',contract:'Contract'},

@@ -3,8 +3,9 @@ import {createClient} from '@/lib/supabase/server';
 import {getUiContext} from '@/lib/server/auth/uiContext';
 import {requireProjectEditAccess} from '@/lib/server/authorization/projectEditAccess';
 import {sameOriginBusinessRequest} from '@/lib/business/requestSecurity';
-import {isQualityRecordTable,qualityProjectProjectionFailure,qualityProjectionPeople,qualityProjectionReferences,parseQualityPatch,validateQualityRecord,qualityClosureFailures,validateWhyTree,qualityRiskNeedsApproval,type QualityRecordTable} from '@/lib/business/qualityRecords';
+import {isQualityRecordTable,qualityProjectProjectionFailure,qualityProjectionPeople,qualityProjectionReferences,parseQualityPatch,validateQualityRecord,qualityClosureFailures,qualityActionHasDatedResult,qualityActionNeedsEffectiveness,validateWhyTree,qualityRiskNeedsApproval,type QualityRecordTable} from '@/lib/business/qualityRecords';
 import {OrganizationAuthorizationError} from '@/lib/server/authorization/requireOrganizationAccess';
+import {qualityActionWorkflowFailures} from '@/lib/projects/qualityWorkflowValidation';
 
 type Context={params:Promise<{orgId:string;id:string}>};
 const headers={'Cache-Control':'private, no-store'};
@@ -21,7 +22,7 @@ async function scoped(context:Context){
  if(entitlement.error)throw Error('QUALITY_ENTITLEMENT_UNAVAILABLE');
  return {orgId,id,db,tenant,authorize,ncEnabled:entitlement.data===true,people:qualityProjectionPeople(project.data)};
 }
-function failure(error:unknown){const code=error instanceof Error?error.message:'QUALITY_REQUEST_FAILED';return NextResponse.json({error:code,...(code==='BUSINESS_REFERENCE_IMMUTABLE'?{message:'La référence d’un objet existant est immuable.'}:{})},{status:code.endsWith('_UNAVAILABLE')||code.includes('_PROJECTION_')?503:/DENIED|SCOPE|AUTHORITY/.test(code)?403:/STALE|IMMUTABLE|CLOSURE/.test(code)?409:400,headers});}
+function failure(error:unknown){const code=error instanceof Error?error.message:'QUALITY_REQUEST_FAILED';return NextResponse.json({error:code,...(code==='BUSINESS_REFERENCE_IMMUTABLE'?{message:'La référence d’un objet existant est immuable.'}:{})},{status:code.endsWith('_UNAVAILABLE')||code.includes('_PROJECTION_')?503:/DENIED|SCOPE|AUTHORITY/.test(code)?403:/STALE|IMMUTABLE|CLOSURE|IDEMPOTENCY_CONFLICT|IMPLEMENTATION_REQUIRED|NUMBERING_LIMIT_REACHED/.test(code)?409:400,headers});}
 function projectRequirementReferences(error:{code:string;message:string}|null,data:unknown){
  const failure=qualityProjectProjectionFailure(error,data);
  if(failure==='QUALITY_PROJECT_DENIED')throw Error(failure);
@@ -64,7 +65,9 @@ export async function POST(request:Request,context:Context){try{
  if(input.table==='project_actions'){
   if(existing.data&&['source_entity_type','source_entity_id','source_reference','origin_type','origin_id','origin_reference'].some(key=>key in patch&&patch[key]!==existing.data[key as keyof typeof existing.data]))throw Error('QUALITY_ACTION_SOURCE_IMMUTABLE');
   const type=String(row.source_entity_type??row.origin_type??'manual'),source=row.source_entity_id??row.origin_id;
-  if(['effective','ineffective'].includes(String(patch.effectiveness_status))&&patch.effectiveness_status!==existing.data?.effectiveness_status&&!await s.authorize('APPROVE'))throw Error('QUALITY_EFFECTIVENESS_APPROVE_DENIED');
+  const effectivenessDecision=['effective','ineffective'].includes(String(patch.effectiveness_status))
+   &&patch.effectiveness_status!==existing.data?.effectiveness_status;
+  if(effectivenessDecision&&!await s.authorize('APPROVE'))throw Error('QUALITY_EFFECTIVENESS_APPROVE_DENIED');
   const sources={risk:'project_risks',nonconformity:'project_nonconformities',audit:'project_audits'} as const;
   if(input.operation==='create'&&source&&!(type in sources)&&!['audit_response','gate','review','requirement','project'].includes(type))throw Error('QUALITY_ACTION_SOURCE_UNSUPPORTED');
   if(type==='audit_response'){
@@ -80,11 +83,37 @@ export async function POST(request:Request,context:Context){try{
    const options=type==='requirement'?links.requirements:links.gates;
    if(!options.some(item=>item.id===source))throw Error('QUALITY_ACTION_SOURCE_SCOPE_DENIED');
   }
-  if(['done','completed','closed'].includes(String(row.status))&&(['risk','nonconformity','audit','capa'].includes(type)||Boolean(source)&&['gate','review','requirement','project'].includes(type))&&!(String(row.proof_reference??'').trim()||String(row.evidence_url??'').trim()))throw Error('QUALITY_ACTION_PROOF_REQUIRED');
-  if(patch.status==='closed'){
-   if(!await s.authorize('APPROVE'))throw Error('QUALITY_APPROVE_DENIED');
-   if(type==='nonconformity'&&['corrective','recurrence_prevention'].includes(String(row.action_category))&&(row.effectiveness_status!=='effective'||!row.effectiveness_review_date||!String(row.actual_result??'').trim()))throw Error('QUALITY_EFFECTIVENESS_REQUIRED');
-   const user=await s.db.auth.getUser();patch.closure_validated=true;patch.closure_validated_by=user.data.user!.id;patch.closure_validated_at=new Date().toISOString();patch.closed_at=new Date().toISOString().slice(0,10);
+  const workflowFailures=qualityActionWorkflowFailures(row);
+  if(workflowFailures.includes('proof_required'))throw Error('QUALITY_ACTION_PROOF_REQUIRED');
+  if(workflowFailures.includes('effectiveness_required'))throw Error('QUALITY_EFFECTIVENESS_REQUIRED');
+  const closing=patch.status==='closed';
+  if(closing&&!await s.authorize('APPROVE'))throw Error('QUALITY_APPROVE_DENIED');
+  let reviewActorId:string|null=null;
+  if(closing||effectivenessDecision&&qualityActionNeedsEffectiveness(row)){
+   const user=await s.db.auth.getUser();
+   if(user.error||!user.data.user)throw Error('QUALITY_REVIEW_ACTOR_UNAVAILABLE');
+   reviewActorId=user.data.user.id;
+  }
+  if((effectivenessDecision||closing)&&qualityActionNeedsEffectiveness(row)){
+   if(!existing.data||!['done','completed'].includes(existing.data.status))throw Error('QUALITY_IMPLEMENTATION_REQUIRED');
+   if(['proof_reference','evidence_url','actual_result'].some(key=>key in patch&&patch[key]!==existing.data?.[key as keyof typeof existing.data]))
+    throw Error('QUALITY_IMPLEMENTATION_REQUIRED');
+   if(effectivenessDecision||closing){
+    const reviewDate=String(row.effectiveness_review_date??'');
+    if(!qualityActionHasDatedResult(row)||reviewDate>new Date().toISOString().slice(0,10)
+      ||typeof row.actual_completion_date==='string'&&reviewDate<row.actual_completion_date)
+     throw Error('QUALITY_EFFECTIVENESS_REQUIRED');
+   }
+   const completion=await s.db.from('project_audit_events').select('actor_user_id')
+    .eq('organization_id',s.tenant.id).eq('project_id',s.id).eq('entity_table','project_actions').eq('entity_id',input.id)
+    .in('after_data->>status',['done','completed'])
+    .or('before_data.is.null,before_data->>status.not.in.(done,completed,closed)')
+    .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(1).maybeSingle();
+   if(completion.error||!completion.data?.actor_user_id)throw Error('QUALITY_IMPLEMENTATION_AUDIT_UNAVAILABLE');
+   if(completion.data.actor_user_id===reviewActorId)throw Error('QUALITY_INDEPENDENT_REVIEW_DENIED');
+  }
+  if(closing){
+   patch.closure_validated=true;patch.closure_validated_by=reviewActorId;patch.closure_validated_at=new Date().toISOString();patch.closed_at=new Date().toISOString().slice(0,10);
   }
  }
  if(input.table==='project_risks'&&qualityRiskNeedsApproval(row)&&!await s.authorize('APPROVE'))
@@ -104,8 +133,10 @@ export async function POST(request:Request,context:Context){try{
  if(input.operation==='create'){
   const prefix={project_risks:'RISK',project_nonconformities:'NC',project_actions:'ACT'}[input.table as QualityRecordTable];
   const sequence=await s.db.rpc('next_project_code' as never,{target_organization_id:s.tenant.id,target_year:new Date().getFullYear(),code_prefix:prefix} as never);
+  if(sequence.error?.message==='NUMBERING_LIMIT_REACHED')throw Error('NUMBERING_LIMIT_REACHED');
   if(sequence.error||!sequence.data)throw Error('QUALITY_NUMBERING_UNAVAILABLE');
   const saved=await table.insert({...patch,id:input.id,code:sequence.data,organization_id:s.tenant.id,project_id:s.id} as never).select('id,updated_at').single();
+  if(saved.error?.code==='23505')throw Error('QUALITY_IDEMPOTENCY_CONFLICT');
   if(saved.error)throw Error(!saved.status||saved.status===408||saved.status>=500?'QUALITY_SAVE_RECEIPT_UNAVAILABLE':'QUALITY_DATABASE_CREATE_DENIED');
   savedRevision=saved.data;
  }else{

@@ -34,6 +34,8 @@ const errors:Record<string,readonly [string,string]>={
  DELIVERY_NOT_TRANSMITTED:['Constatez la transmission avant la décision client.','Record delivery before recording the client decision.'],
  IMMUTABLE_CLIENT_DECISION:['La décision client est déjà figée.','The client decision is already locked.'],
  DELIVERY_NOT_APPROVED:['Les contrôles internes requis ne sont pas validés.','The required internal checks have not been approved.'],
+ DELIVERY_SIMPLE_NOT_ALLOWED:['Le mode simple exige un dossier interne éligible et le propriétaire habilité en AAL2.','Simple mode requires an eligible internal deliverable and the authorized owner in AAL2.'],
+ DELIVERY_SIMPLE_INTERNAL_ONLY:['L’autocontrôle simple est réservé à la validation interne.','Simple self-approval is limited to internal validation.'],
  DELIVERY_POLICY_REQUIRED:['Configurez les contrôles du livrable.','Configure the deliverable checks.'],
  PROJECT_GATE_NOT_READY:['Complétez les revues et les contrôles Projet requis.','Complete the required Project reviews and checks.'],
  CLIENT_TRANSMISSION_EVIDENCE_REQUIRED:['Renseignez la preuve de transmission.','Enter the delivery evidence reference.'],

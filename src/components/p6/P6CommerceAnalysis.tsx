@@ -4,7 +4,7 @@ import type {ReactNode} from 'react';
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
 import {Bar,BarChart,CartesianGrid,Legend,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
-import {commerceMetrics} from '@/lib/business/commerceMetrics';
+import {commerceCoverageMeasure,commerceMetrics} from '@/lib/business/commerceMetrics';
 import {p6ChartAxis,p6ChartGrid,p6ChartMargins,p6ChartMotion,p6ChartTooltip,p6ChartSeries} from '@/lib/p6-ui/chartStyle';
 import {ProjectChartPanel} from '@/components/projects/ProjectChartPanel';
 import {P6DataTable} from './P6DataTable';
@@ -42,12 +42,14 @@ function AnalysisChart({title,description,data,nameKey,valueKey,label,unit,canEx
  </ProjectChartPanel>;
 }
 /** Current-state cohort analytics, never fabricated stage history, billing or published Gate economics. */
-export function P6CommerceCharts({metrics,canExport,leading}:{metrics:Metrics;canExport:boolean;leading?:ReactNode}){
+export function P6CommerceCharts({metrics,canExport,leading,partialSource=false}:{metrics:Metrics;canExport:boolean;leading?:ReactNode;partialSource?:boolean}){
  const language=useP6SelectorLanguage(),copy=getP6CommerceAnalysisCopy(language);
  const stage=(value:string)=>p6CommerceAnalysisStage(value,language);
  return <P6ChartGrid>{leading}
-  <AnalysisChart title={copy.funnel} description={copy.funnelHelp} data={metrics.stages.map(row=>({...row,stage:stage(row.stage)}))} nameKey="stage" valueKey="volume" label={copy.opportunities} unit="count" canExport={canExport}/>
-  <AnalysisChart title={copy.outcomes} description={copy.outcomesHelp} data={metrics.closedAmounts.map(row=>({...row,stage:stage(row.stage)}))} nameKey="stage" valueKey="volume" label={copy.decisions} unit="count" canExport={canExport}/>
+  <AnalysisChart title={copy.funnel} description={copy.funnelHelp} data={metrics.stages.map(row=>({stage:stage(row.stage),volume:commerceCoverageMeasure(row.volume,partialSource)}))} nameKey="stage" valueKey="volume" label={copy.opportunities} unit="count" canExport={canExport}/>
+  <AnalysisChart title={copy.grossStage} description={copy.stageAmountHelp} data={metrics.stages.map(row=>({stage:stage(row.stage),amount:commerceCoverageMeasure(row.amount,partialSource)}))} nameKey="stage" valueKey="amount" label={copy.grossStage} unit="currency" canExport={canExport}/>
+  <AnalysisChart title={copy.weightedStage} description={copy.stageAmountHelp} data={metrics.stages.map(row=>({stage:stage(row.stage),amount:commerceCoverageMeasure(row.weighted,partialSource)}))} nameKey="stage" valueKey="amount" label={copy.weightedStage} unit="currency" canExport={canExport}/>
+  <AnalysisChart title={copy.outcomes} description={copy.outcomesHelp} data={[...metrics.closedAmounts,{stage:copy.open,volume:metrics.openCount}].map(row=>({stage:stage(row.stage),volume:commerceCoverageMeasure(row.volume,partialSource)}))} nameKey="stage" valueKey="volume" label={copy.decisions} unit="count" canExport={canExport}/>
   <AnalysisChart title={copy.trend} description={metrics.trend.some(row=>row.measured<row.volume)?copy.trendHelp+' '+copy.trendPartial:copy.trendHelp} data={metrics.trend} nameKey="month" valueKey="amount" label={copy.createdAmount} unit="currency" canExport={canExport}/>
   <AnalysisChart title={copy.volumes} description={copy.volumesHelp} data={metrics.trend} nameKey="month" valueKey="volume" label={copy.opportunities} unit="count" canExport={canExport}/>
  </P6ChartGrid>;
@@ -111,14 +113,16 @@ export function P6CommerceAnalysis({metrics,orgId,returnContext,scopeLabel,perio
  </section>;
 }
 
-export function P6CommerceSummaryDetails({orgId,metrics,canExport,returnContext}:{orgId:string;metrics:Metrics;canExport:boolean;returnContext?:CommerceCockpitReturnContext}){
+export function P6CommerceSummaryDetails({orgId,metrics,canExport,returnContext,partialSource=false}:{orgId:string;metrics:Metrics;canExport:boolean;returnContext?:CommerceCockpitReturnContext;partialSource?:boolean}){
  const language=useP6SelectorLanguage(),locale=language==='EN'?'en':'fr',copy=getP6CommerceAnalysisCopy(language);
- const conversion=formatP6Percent(metrics.conversionRate,{locale,precision:1,fallback:copy.unavailable});
+ const conversion=formatP6Percent(partialSource?null:metrics.conversionRate,{locale,precision:1,fallback:copy.unavailable});
  const stage=(value:string)=>p6CommerceAnalysisStage(value,language);
+ const duration=partialSource?null:metrics.decisionDuration;
  const number=(value:number)=>formatP6Number(value,{locale});
  const title=(row:{id:string;title:string})=>{const href=commerceOpportunityHref(orgId,row.id,returnContext);return href?<Link className={goldenSecondaryButtonClassName} href={href}>{row.title}</Link>:row.title;};
  return <section aria-label={copy.margins} className="space-y-4">
   <p role="status" className="text-sm">{copy.conversion} : {conversion} · {number(metrics.won)} {copy.wins} {number(metrics.totalCount)}. {copy.cohort}</p>
+  <p className="text-sm">{copy.decisionDuration} : {duration?`${formatP6Number(duration.days,{locale,precision:1})} ${copy.days} · ${number(duration.count)} ${copy.timedDecisions}`:copy.unavailable}</p>
   <P6DataTable label={copy.margins} rows={metrics.margins} canExport={canExport} canCopy={canExport} contextKey="commerce-cockpit-margins" exportConfig={{fileName:'p6one-marges-estimees'}} emptyTitle={copy.marginsEmpty} emptyDescription={copy.marginsHelp} columns={[{key:'title',label:copy.opportunity,value:r=>r.title,render:title,filter:{kind:'text'}},{key:'stage',label:copy.stage,value:r=>stage(r.stage),filter:{kind:'text'}},{key:'sale',label:copy.sale,value:r=>r.sale,render:r=>formatP6Currency(r.sale,{locale})},{key:'cost',label:copy.estimatedCost,value:r=>r.cost,render:r=>formatP6Currency(r.cost,{locale})},{key:'margin',label:copy.margin,value:r=>r.margin,render:r=>formatP6Currency(r.margin,{locale})},{key:'percent',label:copy.marginRate,value:r=>r.marginPercent,render:r=>formatP6Percent(r.marginPercent,{locale,precision:1}),filter:{kind:'number'}}]}/>
   <p className="text-xs text-slate-600 dark:text-slate-300">{copy.marginsNotice}</p>
  </section>;

@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import OrganizationSelection from "@/components/auth/OrganizationSelection";
 import { isActiveRootMembership } from "@/lib/server/auth/rootRoute";
+import { canOpenPrivateDemo, privateDemoForHost } from "@/lib/server/auth/privateDemo";
 
 type MembershipRow = { organization_id: string; role: string; status?: string | null; starts_at?: string | null; ends_at?: string | null; suspended_at?: string | null; revoked_at?: string | null };
 type OrganizationRow = { id: string; name: string; slug: string | null };
@@ -54,8 +56,10 @@ export default async function SelectOrganizationPage() {
     const organization = organizations[0];
     redirect(`/${organization.slug ?? organization.id}/dashboard`);
   }
+  const deployment = privateDemoForHost(process.env, (await headers()).get("host"));
   return <OrganizationSelection
     platformFounder={isPlatformFounder}
+    demoAvailable={canOpenPrivateDemo(deployment, { isFounder: isPlatformFounder, tenants: organizations })}
     lifecycleIssue={lifecycleIssue}
     organizations={organizations.map(organization => ({
       id: organization.id,

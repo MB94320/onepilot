@@ -8,6 +8,10 @@ export function resourceTimeSaveError(code?:string,message?:string){
  if(message==='RH_TIME_DAILY_TOTAL_EXCEEDED')return 'Le total de la journée dépasse 24 heures. Vérifiez les autres pointages.';
  if(message==='RH_TIME_UNPLANNED_REASON_REQUIRED')return 'Justifiez le travail hors affectation dans le commentaire de la journée concernée ; la validation reste indépendante.';
  if(message==='RH_TIME_PROJECT_CLOSED')return 'Ce projet est clos ou archivé. Aucune nouvelle saisie n’est permise.';
+ if(message==='RH_TIME_SUBMISSION_REQUIRED')return 'Ce pointage doit être soumis avant une décision. Rechargez son état.';
+ if(message==='RH_TIME_DECISION_REASON_REQUIRED')return 'Indiquez un motif de décision de 2 000 caractères maximum.';
+ if(message==='RH_TIME_TRANSFER_SCOPE_DENIED')return 'Le projet de destination ne relève pas de votre périmètre.';
+ if(message==='RH_TIME_TRANSFER_TARGET_REQUIRED')return 'Sélectionnez un projet différent du projet source.';
  if(code==='42501')return 'Vous ne disposez pas de l’autorisation nécessaire pour cette saisie.';
  return 'Sauvegarde non confirmée. Rechargez la période avant de réessayer ; seule la relecture serveur permet de confirmer les lignes enregistrées.';
 }
@@ -17,7 +21,7 @@ export type CanonicalTimeActivity = Readonly<{
  total_hours:number|null; validation_manager_status:string|null;
  manager_validated_at:string|null; archived_at?:string|null;
 }>;
-export type TimeValidationEntry = Pick<CanonicalTimeActivity,'employee_id'|'activity_date'|'validation_manager_status'|'archived_at'> & {
+export type TimeValidationEntry = Pick<CanonicalTimeActivity,'employee_id'|'activity_date'|'canonical_project_id'|'validation_manager_status'|'archived_at'> & {
  id:string; updated_at?:string|null; status?:string|null; is_availability_row?:boolean;
 };
 export type TimeValidationDecision = 'approved'|'rejected';
@@ -221,6 +225,10 @@ export function resourceTimeProjectKey(row:{canonical_project_id?:string|null;pr
  * Legacy project_id references another master: only the explicit canonical link
  * can attribute an actual to a delivery project. Missing hours remain unknown. */
 export function resourceTimeEntries(rows:readonly CanonicalTimeActivity[],measurementDate=new Date().toISOString().slice(0,10)):ResourceTimeEntry[] {
- return rows.filter(row=>row.employee_id&&!row.archived_at&&row.validation_manager_status==='approved'&&row.manager_validated_at&&row.activity_date<=measurementDate&&row.manager_validated_at.slice(0,10)>=row.activity_date)
+ return rows.filter(row=>{
+  const approvedOn=row.manager_validated_at?.slice(0,10);
+  return row.employee_id&&!row.archived_at&&row.validation_manager_status==='approved'&&
+   approvedOn&&row.activity_date<=approvedOn&&approvedOn<=measurementDate;
+ })
   .map(row=>({employee_id:row.employee_id!,project_id:row.canonical_project_id??'',entry_date:row.activity_date,hours:row.total_hours??NaN,status:'manager_approved'}));
 }

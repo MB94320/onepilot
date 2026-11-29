@@ -1,8 +1,11 @@
 import {demoCookieOptions} from "@/lib/ui/demoEnvironment";
 import { createServerClient } from "@supabase/ssr";
+import { isAuthBackendUnavailable } from "@/lib/server/auth/uiContextErrors";
 import { NextResponse, type NextRequest } from "next/server";
 import { decideProxyAccess, refreshProxySession } from "@/lib/server/proxy/accessPolicy";
 import { isRecoveryPath } from "@/lib/auth/mfaRecoveryContract";
+import { safeLoginDestination } from "@/lib/auth/loginDestination";
+import { demoSessionRecoveryAllowed, useDemoSessionRecoveryGuard } from "@/lib/auth/mfaRecoveryDeployment";
 import { recoveryControl, recoveryGateRequired, verifiedSessionClaims } from "@/lib/server/auth/mfaRecoveryRuntime";
 
 function copyResponseCookies(source: NextResponse, target: NextResponse) {
@@ -28,19 +31,27 @@ export async function proxy(request: NextRequest) {
     },
   });
   let authenticatedUserId: string | null = null;
-  const authenticated = await refreshProxySession(async () => {
-    const { data, error } = await supabase.auth.getUser();
-    authenticatedUserId = error ? null : data.user?.id ?? null;
-    return { userId: error ? null : data.user?.id ?? null };
-  });
+  let authenticated: boolean;
+  try {
+    authenticated = await refreshProxySession(async () => {
+      const { data, error } = await supabase.auth.getUser();
+      if (error && isAuthBackendUnavailable(error)) throw new Error("AUTH_SESSION_UNAVAILABLE");
+      authenticatedUserId = error ? null : data.user?.id ?? null;
+      return { userId: authenticatedUserId };
+    });
+  } catch {
+    return copyResponseCookies(response, NextResponse.json({ error: "AUTH_SESSION_UNAVAILABLE" }, { status: 503 }));
+  }
   if (authenticated) {
     if (recoveryGateRequired() && !isRecoveryPath(request.nextUrl.pathname)) {
       try {
         const session = await supabase.auth.getSession();
         if (!session.data.session || !authenticatedUserId) throw new Error("Session unavailable");
         const claims = verifiedSessionClaims(session.data.session.access_token, authenticatedUserId);
-        const gate = await recoveryControl("gate", authenticatedUserId, claims.sessionId);
-        if (gate.blocked !== false) {
+        const allowed = useDemoSessionRecoveryGuard(process.env)
+          ? demoSessionRecoveryAllowed(await supabase.rpc("p6one_mfa_recovery_guard"))
+          : (await recoveryControl("gate", authenticatedUserId, claims.sessionId)).blocked === false;
+        if (!allowed) {
           return copyResponseCookies(response, request.nextUrl.pathname.startsWith("/api/")
             ? NextResponse.json({ error: "Accès suspendu pendant la récupération sécurisée." }, { status: 403 })
             : NextResponse.redirect(new URL("/auth/recovery", request.url)));
@@ -50,15 +61,17 @@ export async function proxy(request: NextRequest) {
       }
     }
     if (request.nextUrl.pathname === "/auth/recovery" || request.nextUrl.pathname.startsWith("/api/mfa-recovery/")) return response;
-    const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (assurance.error || !assurance.data) {
+    const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel().catch(() => null);
+    if (!assurance || assurance.error || !assurance.data) {
       return copyResponseCookies(response, NextResponse.json({ error: "AUTH_ASSURANCE_UNAVAILABLE" }, { status: 503 }));
     }
     if (assurance.data.nextLevel === "aal2" && assurance.data.currentLevel !== "aal2") {
       const path = request.nextUrl.pathname;
       if (!["/login", "/logout", "/forgot-password", "/auth/callback"].includes(path)) {
         if (path.startsWith("/api/")) return copyResponseCookies(response, NextResponse.json({ error: "MFA_REQUIRED" }, { status: 403 }));
-        return copyResponseCookies(response, NextResponse.redirect(new URL("/login?mfa=required", request.url)));
+        const login = new URL("/login?mfa=required", request.url);
+        login.searchParams.set("next", safeLoginDestination(path + request.nextUrl.search));
+        return copyResponseCookies(response, NextResponse.redirect(login));
       }
       return response;
     }
@@ -74,8 +87,8 @@ export async function proxy(request: NextRequest) {
   }
   const redirectUrl = request.nextUrl.clone();
   if (decision.kind === "redirect_organization_selection") {
-    redirectUrl.pathname = "/";
-    redirectUrl.search = "";
+    return copyResponseCookies(response,
+      NextResponse.redirect(new URL(safeLoginDestination(request.nextUrl.searchParams.get("next")), redirectUrl.origin)));
   } else {
     redirectUrl.pathname = "/login";
     redirectUrl.search = "";

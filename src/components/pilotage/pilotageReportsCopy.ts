@@ -273,6 +273,7 @@ export function pilotageReportFormError(message: unknown, language: LanguageCode
     "Renseignez une valeur numérique pour chaque mesure.": objective?.measure ?? copy.check,
     PILOTAGE_WRITE_DENIED: copy.denied,
     PILOTAGE_REPORT_UNCONFIRMED: copy.unconfirmed,
+    NUMBERING_LIMIT_REACHED: language === 'EN' ? 'All 999 references of this type for this year have been used.' : 'Les 999 références de ce type pour cette année ont été consommées.',
     "Modification non confirmée. Relisez le registre avant de réessayer.": copy.save,
   };
   return Object.hasOwn(known, normalized) ? known[normalized] : copy.save;

@@ -17,8 +17,8 @@ type OptionalMetadata={audit_title?:string;audit_scope?:string;auditee_employee_
 export function auditMetadataOptionalPatch(values:OptionalMetadata,previous?:Record<string,unknown>){
  const patch:Record<string,unknown>={};
  for(const [field,key] of [['audit_title','auditTitle'],['audit_scope','auditScope'],['external_auditees','externalAuditees']] as const){
-  if(!previous||values[field]!==String(previous[field]??''))patch[key]=values[field];
+  if(values[field]!==undefined&&(!previous||values[field]!==String(previous[field]??'')))patch[key]=values[field];
  }
- if(!previous||JSON.stringify(values.auditee_employee_ids??[])!==JSON.stringify(previous.auditee_employee_ids??[]))patch.auditeeIds=values.auditee_employee_ids??[];
+ if(values.auditee_employee_ids!==undefined&&(!previous||JSON.stringify(values.auditee_employee_ids)!==JSON.stringify(previous.auditee_employee_ids??[])))patch.auditeeIds=values.auditee_employee_ids;
  return patch;
 }

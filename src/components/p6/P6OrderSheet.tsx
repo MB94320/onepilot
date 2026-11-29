@@ -3,7 +3,7 @@ import {useLayoutEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import type {CostingLine} from '@/lib/business/costing';
-import {orderLineTotal,orderTotal,orderAmountReconciliation,orderLinesFromCosting,type OrderLine,type CommercialTerms,type OrderVariance} from '@/lib/business/orders';
+import {orderLineTotal,orderTotal,orderAmountReconciliation,orderLinesFromCosting,readOrderLine,type StoredOrderLine,type OrderLine,type CommercialTerms,type OrderVariance} from '@/lib/business/orders';
 import {goldenInputClassName,goldenSecondaryButtonClassName,useGoldenDiscardChanges} from '@/components/golden/GoldenPage';
 import {P6DataTable} from './P6DataTable';
 import {P6Button,P6ActionMenu,P6CoverageNotice,P6Drawer,P6EmptyState} from './P6Primitives';
@@ -19,7 +19,7 @@ import {useP6Tenant} from './P6TenantContext';
 import {confirmOrderDraftReplacement,orderDraftHasReferenceData} from '@/lib/business/orderVersionDraft';
 import {orderVersionPageSize,readOrderVersionPage} from '@/lib/business/orderVersionRead';
 import {parseP6DateInput} from '@/lib/p6-ui/dateInput';
-type Version={id:string;order_id:string;version:number;costing_version_id:string;quote_id:string;quote_reference:string;costing_version:number;ptf_version_id?:string|null;ptf_client_event_id?:string|null;lines:OrderLine[];scope:string;commercial_terms:CommercialTerms;totals:{saleMinor:number;currency:string};variance:OrderVariance;status:'DRAFT'|'PUBLISHED';canPublish:boolean};
+type Version={id:string;order_id:string;version:number;costing_version_id:string;quote_id:string;quote_reference:string;costing_version:number;ptf_version_id?:string|null;ptf_client_event_id?:string|null;lines:StoredOrderLine[];scope:string;commercial_terms:CommercialTerms;totals:{saleMinor:number;currency:string};variance:OrderVariance;status:'DRAFT'|'PUBLISHED';canPublish:boolean};
 type Choice={id:string;quote_id:string;reference:string;title:string;version:number;currency:string};
 type Detail={order:{id:string;title:string;reference:string;amount:number|string|null;currency?:string|null};sourceOpportunityId?:string|null;handover?:{projectId:string;versionId:string}|null;versions:Version[];versionsTotal:number;quoteOptions:Choice[];canCreate:boolean};
 type Costing={id:string;quote_id:string;lines:CostingLine[];scope:string;commercial_terms:CommercialTerms};
@@ -95,7 +95,8 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
  const chosenCostingUnavailable=Boolean(costingId&&!referenceLoading&&!referenceCosting);
  const copyScope=useRef<Costing|null>(null);
  useLayoutEffect(()=>{copyScope.current=referenceCosting;return ()=>{copyScope.current=null;};},[referenceCosting,orgId,orderId]);
- const displayed=editing?lines:selected?.lines??[];
+ const persistedLines=selected?.lines.map(readOrderLine)??[];
+ const displayed=editing?lines:persistedLines;
  let total:number|null=null;
  try{if(editing||selected)total=orderTotal(displayed);}catch{}
  const amount=orderAmountReconciliation(total,data?.order.amount,editing?choice?.currency:selected?.totals.currency,data?.order.currency);
@@ -107,7 +108,7 @@ export function P6OrderSheet({orgId,orderId,command,onClose,orderVersionId,order
   :amount.state==='amount-mismatch'?(amount.delta===null?copy.amountMismatch:copy.amountDifference(money(Math.abs(amount.delta),orderCurrency),amount.delta>0))
   :null;
  const dirty=editing&&(Boolean(costingId||scope.trim()||reason.trim())||lines.length>0||Object.values(terms).some(Boolean));
- function begin(){setCostingId(selected?.costing_version_id??'');setLines(selected?.lines.map(l=>({...l}))??[]);setScope(selected?.scope??'');setTerms(selected?.commercial_terms??{});setReason('');setEditing(true);}
+ function begin(){setCostingId(selected?.costing_version_id??'');setLines(persistedLines.map(line=>({...line})));setScope(selected?.scope??'');setTerms(selected?.commercial_terms??{});setReason('');setEditing(true);}
  const referenceDataEntered=()=>orderDraftHasReferenceData(lines,scope,terms,Boolean(termsRef.current?.querySelector('[aria-invalid="true"]')));
  async function changeCosting(id:string){
   if(id===costingId)return;

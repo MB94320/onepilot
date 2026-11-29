@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 
 import {
   isProjectMutationOperation,
@@ -7,7 +8,7 @@ import {
   sanitizeProjectMutationPatch,
   type ProjectMutationStatusMode,
 } from "@/lib/projects/projectMutationContract";
-import { OrganizationAuthorizationError } from "@/lib/server/authorization/requireOrganizationAccess";
+import { OrganizationAuthorizationError, ROLE_SIMULATION_COOKIE } from "@/lib/server/authorization/requireOrganizationAccess";
 import { requireServerMutation } from "@/lib/server/authorization/requireServerMutation";
 import { requireProjectEditAccess } from "@/lib/server/authorization/projectEditAccess";
 import { PILOT_ROUTE_POLICIES } from "@/lib/server/authorization/pilotRoutes";
@@ -18,6 +19,8 @@ import {introducesTaskDependencyCycle,validTaskDependencies,taskDependencyBaseli
 import {sameOriginBusinessRequest} from "@/lib/business/requestSecurity";
 import {readProjectPlanningCollection} from "@/lib/projects/projectCriticalPath";
 import {isNewerDeliverableVersion,isNewerPlanningVersion} from "@/lib/projects/projectMutations";
+import {parseProjectLifecycleIntent, projectLifecycleReceipt} from "@/lib/projects/projectStatusTransition";
+import { planningArchiveRpcArguments, planningArchiveRpcOutcome, planningArchiveRpcTable } from "@/lib/projects/planningArchiveRpc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Explicit table allowlist bridges generated Supabase types.
 type DynamicQuery = any;
@@ -59,6 +62,7 @@ export async function POST(request:Request,{params}:{params:Promise<{orgId:strin
   if(allocateCode){
    const year=new Date().getFullYear();
    const reserved=await db.rpc('next_project_code',{target_organization_id:access.organizationId,target_year:year,code_prefix:codePrefix});
+   if(reserved.error?.message==='NUMBERING_LIMIT_REACHED')return responseError('NUMBERING_LIMIT_REACHED',409);
    const allocated=reserved.data;
    if(reserved.error||!(codePrefix==='J'?isPlanningMilestoneCode(allocated)&&allocated.startsWith(`J-${year}-`):isPlanningDeliverableCode(allocated,year)))
     return responseError('PLANNING_REFERENCE_UNAVAILABLE',503);
@@ -91,9 +95,43 @@ export async function PATCH(
     || typeof body.recordId !== "string" || !body.recordId.trim()) {
     return responseError("INVALID_PROJECT_MUTATION_REQUEST", 400);
   }
+  if (body.table === 'project_projects' && body.operation === 'modify') {
+    const hasRawStatus=body.patch && typeof body.patch==='object' && Object.hasOwn(body.patch,'status');
+    if (hasRawStatus && body.transition===undefined) return responseError('INVALID_PROJECT_TRANSITION',400);
+    if (body.transition!==undefined) {
+      const intent=parseProjectLifecycleIntent(body.transition);
+      if (!intent || body.recordId!==projectId) return responseError('INVALID_PROJECT_TRANSITION',400);
+      if (Object.hasOwn(body,'patch')) return responseError('PROJECT_TRANSITION_MIXED_EDIT',409);
+      if ((await cookies()).has(ROLE_SIMULATION_COOKIE)) return responseError('PROJECT_TRANSITION_DENIED',403);
+      try {
+        const access=await requireProjectEditAccess(orgId,projectId);
+        const db=await createClient();
+        const {data,error}=await db.rpc('p6_project_status_transition' as never,{
+          p_tenant:access.organizationId,p_project:projectId,p_request:intent.requestId,p_expected:intent.from,p_status:intent.to,p_reason:intent.reason,
+        } as never);
+        if (error) {
+          if (error.message === 'ACTIVE_PROJECT_QUOTA_EXCEEDED') return responseError(error.message,409);
+          if (error.message === 'ACTIVE_PROJECT_QUOTA_UNAVAILABLE') return responseError(error.message,503);
+          if (error.code==='42501') return responseError('PROJECT_TRANSITION_DENIED',403);
+          const code=['INVALID_PROJECT_TRANSITION','PROJECT_TRANSITION_STALE','PROJECT_TRANSITION_REQUEST_CONFLICT',
+            'PROJECT_LAUNCH_NOT_APPROVED','ORDER_REVIEW_REQUIRED','PROJECT_CLOSEOUT_NOT_AUTHORIZED','PROJECT_CLOSEOUT_GUARDS_UNAVAILABLE'].find(value=>error.message.includes(value));
+          return responseError(code??'PROJECT_TRANSITION_UNCONFIRMED',code==='INVALID_PROJECT_TRANSITION'?400:code?409:503);
+        }
+        if (!projectLifecycleReceipt(data,projectId,intent)) return responseError('PROJECT_TRANSITION_UNCONFIRMED',503);
+        return NextResponse.json({ok:true,transition:data},{headers:{'Cache-Control':'private, no-store'}});
+      } catch (error) {
+        if (error instanceof OrganizationAuthorizationError) return responseError(error.code,error.status);
+        return responseError('PROJECT_TRANSITION_UNCONFIRMED',503);
+      }
+    }
+  }
   // Responses carry revisions, evidence, reassessment authority and history.
   // The generic editor cannot execute that workflow or archive its history.
   if(body.table==='project_audit_responses')return responseError('AUDIT_WORKFLOW_REQUIRED',400);
+  const archiveRpcTable = planningArchiveRpcTable(body.table, body.operation, new URL(request.url).hostname,
+    process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_P6ONE_DEMO_ORIGIN,
+    process.env.P6ONE_PLANNING_ARCHIVE_RPC_REHEARSAL === '1');
+  if (archiveRpcTable && (await cookies()).has(ROLE_SIMULATION_COOKIE)) return responseError('PLANNING_ARCHIVE_DENIED', 403);
   const statusMode: ProjectMutationStatusMode = body.statusMode === "management" ? "management" : "preserve";
   const patchResult = body.operation === "modify"
     ? sanitizeProjectMutationPatch(body.table, body.patch)
@@ -118,6 +156,7 @@ export async function PATCH(
       ...PILOT_ROUTE_POLICIES.projectDetail,
       operation: body.operation,
       authorizeMembershipRoles: false,
+      ...(archiveRpcTable ? { allowPlatformSuperadmin: false } : {}),
       resource: { type: "project", id: projectId },
     });
     const supabase = await createClient();
@@ -125,7 +164,7 @@ export async function PATCH(
     const recordId = body.recordId.trim();
     if(patchResult.patch.owner_employee_id){const owner=await supabase.from('hr_employee_overview').select('id').eq('id',String(patchResult.patch.owner_employee_id)).eq('organization_id',access.organizationId).maybeSingle();if(owner.error||!owner.data)return responseError('OWNER_SCOPE_MISMATCH',400);}
     let lookup = (supabase.from(table as never) as DynamicQuery)
-      .select(table === "project_projects" ? "id,code,client_id,client_organization_id,source_id,opportunity_id,opportunity_number,source_type,source_reference,ordered_budget,budget_amount" : table==="project_tasks"?"id,updated_at":"id")
+      .select(table === "project_projects" ? "id,code,client_id,client_organization_id,project_manager_employee_id,source_id,opportunity_id,opportunity_number,source_type,source_reference,ordered_budget,budget_amount" : table==="project_tasks"?"id,updated_at":"id")
       .eq("id", recordId)
       .eq("organization_id", access.organizationId);
     if (table !== "project_projects") lookup = lookup.eq("project_id", projectId);
@@ -134,6 +173,13 @@ export async function PATCH(
     const existing = await lookup.maybeSingle();
     if (existing.error) return responseError("PROJECT_MUTATION_LOOKUP_FAILED", 503);
     if (!existing.data) return responseError("PROJECT_MUTATION_RESOURCE_NOT_FOUND", 404);
+    if (archiveRpcTable) {
+      const args = planningArchiveRpcArguments(archiveRpcTable, access.organizationId, projectId, recordId);
+      const result = await supabase.rpc('p6_archive_planning_records' as never, args as never);
+      const outcome = planningArchiveRpcOutcome(result.data, result.error, args);
+      if (!outcome.ok) return responseError(outcome.code, outcome.status);
+      return NextResponse.json({ ok: true, operation: body.operation, recordId }, { headers: { 'Cache-Control': 'private, no-store' } });
+    }
     if (table === 'project_milestones' && body.operation === 'modify' && typeof patchResult.patch.planned_date === 'string') {
       const project = await supabase.from('project_projects').select('id,start_date,end_date')
         .eq('id', projectId).eq('organization_id', access.organizationId).maybeSingle();
@@ -157,6 +203,31 @@ export async function PATCH(
       return responseError("APPROVED_PROJECT_SOURCE_IMMUTABLE",409);
     }
     if(table==='project_projects'){
+      if (body.operation === 'modify' && Object.keys(patchResult.patch).length === 1
+        && Object.hasOwn(patchResult.patch, 'project_manager_employee_id')) {
+        if ((await cookies()).has(ROLE_SIMULATION_COOKIE)) return responseError('PROJECT_MANAGER_DENIED', 403);
+        const manager = patchResult.patch.project_manager_employee_id;
+        if (manager !== null && (typeof manager !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(manager))) {
+          return responseError('PROJECT_MANAGER_SCOPE_MISMATCH', 400);
+        }
+        const employeeId = manager === null ? null : manager.toLowerCase();
+        const { data, error } = await supabase.rpc('p6_assign_project_manager' as never, {
+          p_tenant: access.organizationId,
+          p_project: projectId,
+          p_employee: employeeId,
+          p_expected: existing.data.project_manager_employee_id,
+        } as never);
+        if (error?.code === '42501') return responseError('PROJECT_MANAGER_DENIED', 403);
+        if (error?.message === 'PROJECT_MANAGER_SCOPE_MISMATCH') return responseError(error.message, 400);
+        if (error?.code === 'PT409') return responseError(error.message, 409);
+        const receipt = data as { id?: unknown; employeeId?: unknown } | null;
+        if (error || receipt?.id !== projectId || receipt.employeeId !== employeeId) {
+          return responseError('PROJECT_MANAGER_UNCONFIRMED', 503);
+        }
+        return NextResponse.json({ ok: true, operation: body.operation, recordId }, {
+          headers: { 'Cache-Control': 'private, no-store' },
+        });
+      }
       if(typeof patchResult.patch.client_organization_id==='string'){
         const client=await supabase.from('external_organizations').select('id').eq('id',patchResult.patch.client_organization_id).eq('organization_id',access.organizationId).eq('status','ACTIVE').maybeSingle();
         if(client.error||!client.data)return responseError('CLIENT_REFERENCE_SCOPE_MISMATCH',400);
@@ -209,6 +280,8 @@ export async function PATCH(
       if (!isNewer(result.data.updated_at, planningVersion))
         return responseError(editingMilestone?'MILESTONE_UPDATE_UNCONFIRMED':'DELIVERABLE_UPDATE_UNCONFIRMED', 503);
     }
+    if (result.error?.message === 'ACTIVE_PROJECT_QUOTA_EXCEEDED') return responseError(result.error.message,409);
+    if (result.error?.message === 'ACTIVE_PROJECT_QUOTA_UNAVAILABLE') return responseError(result.error.message,503);
     if(result.error?.message?.includes('PROJECT_CLOSEOUT_NOT_AUTHORIZED'))return responseError('PROJECT_CLOSEOUT_NOT_AUTHORIZED',409);
     if (result.error || !result.data) return responseError("PROJECT_MUTATION_RLS_OR_DATABASE_DENIED", 403);
     return NextResponse.json(

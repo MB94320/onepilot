@@ -2,7 +2,7 @@ import {addDays,toDate,resourceWorkload,resourceAssignedLoad,type ResourceContra
 
 type Assignment=ResourceAssignment;
 type Entry=ResourceTimeEntry;
-export function projectResourceProjection({projectId,startDate,endDate,people,contracts,absences,assignments,timeEntries,schedules=[],calendars=[],holidays=[]}:{projectId:string;startDate:string;endDate:string;people:(ResourcePerson&{name:string})[];contracts:ResourceContract[];absences:AbsenceOverview[];assignments:Assignment[];timeEntries:Entry[];schedules?:ResourceSources['schedules'];calendars?:ResourceSources['calendars'];holidays?:ResourceSources['holidays'];defaultWeeklyHours?:number}){
+export function projectResourceProjection({projectId,startDate,endDate,people,contracts,absences,assignments,timeEntries,schedules=[],calendars=[],holidays=[]}:{projectId:string;startDate:string;endDate:string;people:(ResourcePerson&{name:string})[];contracts:readonly ResourceContract[];absences:readonly AbsenceOverview[];assignments:readonly Assignment[];timeEntries:readonly Entry[];schedules?:ResourceSources['schedules'];calendars?:ResourceSources['calendars'];holidays?:ResourceSources['holidays'];defaultWeeklyHours?:number}){
  const start=toDate(startDate),end=toDate(endDate);
  if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<start||end.getTime()-start.getTime()>3660*86400000)throw Error('RESOURCE_HORIZON_UNAVAILABLE');
  const active=assignments.filter(row=>['planned','confirmed','active'].includes(row.assignment_status));

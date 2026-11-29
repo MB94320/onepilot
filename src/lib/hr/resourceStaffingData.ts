@@ -6,6 +6,7 @@ import {resourceTimeEntries} from './resourceTime';
 import type {ResourceTaskPlanSource,ResourceTaskPlan} from './resourceTaskPlans';
 import {resourcePagedCollection} from './resourcePagedCollection';
 import {staffingAssignmentCollection} from './staffingAssignmentCollection';
+import {staffingRecordId} from './staffingRecordNavigation';
 import {resourcePeriodDates,type ResourceSources,type ResourcePerson} from '@/lib/projects/resourceWorkloadEngine';
 import type {CanonicalTimeActivity} from './resourceTime';
 const supabase=createClient();
@@ -185,6 +186,7 @@ export type SkillMatch = {
   department_name: string | null;
   required_skill_count: number;
   matched_skill_count: number;
+  unknown_skill_count: number;
   skill_match_rate: number|null;
   loaded_daily_cost: number | null;
   loaded_hourly_cost: number | null;
@@ -211,17 +213,12 @@ export type StaffingData = {
   skillMatches: SkillMatch[];
 };
 
-function isUuid(value: string) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    value,
-  );
-}
-
 async function resolveOrganization(slugOrId: string): Promise<Organization> {
   const query = supabase.from("organizations" as never).select("id, name, slug");
 
-  const { data, error } = isUuid(slugOrId)
-    ? await query.eq("id", slugOrId).limit(1).maybeSingle()
+  const organizationId = staffingRecordId(slugOrId);
+  const { data, error } = organizationId
+    ? await query.eq("id", organizationId).limit(1).maybeSingle()
     : await query.eq("slug", slugOrId).limit(1).maybeSingle();
 
   if (error) {
@@ -238,9 +235,22 @@ async function resolveOrganization(slugOrId: string): Promise<Organization> {
   return found;
 }
 
-export async function loadStaffingData(
+type StaffingPeriod = { from: string; to: string };
+
+export function loadStaffingData(slugOrId: string, period?: StaffingPeriod): Promise<StaffingData> {
+  return readStaffingSources(slugOrId, period, true);
+}
+
+export async function loadResourceDecisionData(slugOrId: string, period: StaffingPeriod) {
+  const { capacitySources, resourcePeople, employeeOverview, assignments, timeEntries } =
+    await readStaffingSources(slugOrId, period, false);
+  return { capacitySources, resourcePeople, employeeOverview, assignments, timeEntries };
+}
+
+async function readStaffingSources(
   slugOrId: string,
-  period?:{from:string;to:string},
+  period: StaffingPeriod | undefined,
+  includeSkillMatches: boolean,
 ): Promise<StaffingData> {
   if(period)resourcePeriodDates(period.from,period.to);
   const organization = await resolveOrganization(slugOrId);
@@ -328,10 +338,10 @@ export async function loadStaffingData(
     },row=>row.id,500,100000) : Promise.resolve([]))
       .then(data=>({data,error:null})).catch(error=>({data:null,error})),
 
-    resourcePagedCollection<SkillMatch>((from,to)=>supabase.from("project_staffing_skill_match_overview" as never)
-      .select("*",{count:'exact'}).eq("organization_id",organization.id)
+    includeSkillMatches ? resourcePagedCollection<SkillMatch>((from,to)=>supabase.from("project_staffing_skill_match_overview" as never)
+      .select('organization_id,staffing_need_id,project_id,staffing_need_title,start_date,end_date,requested_hours,employee_id,full_name,employee_number,job_name,function_name,department_name,required_skill_count,matched_skill_count,unknown_skill_count,skill_match_rate,loaded_daily_cost,loaded_hourly_cost',{count:'exact'}).eq("organization_id",organization.id)
       .order('staffing_need_id').order('employee_id').range(from,to),row=>JSON.stringify([row.staffing_need_id,row.employee_id]))
-      .then(data=>({data,error:null})).catch(error=>({data:null,error})),
+      .then(data=>({data,error:null})).catch(error=>({data:null,error})) : Promise.resolve({data:[],error:null}),
     supabase.from('hr_employees').select('id,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organization.id),
     supabase.from('hr_work_schedules').select('id,monday_hours,tuesday_hours,wednesday_hours,thursday_hours,friday_hours,saturday_hours,sunday_hours').eq('organization_id',organization.id),
     supabase.from('hr_holiday_calendars').select('id,site_id,country_code,is_default,is_active,created_at').eq('organization_id',organization.id),

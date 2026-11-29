@@ -12,6 +12,8 @@ import {
   hrSelectClassName,
 } from "@/components/hr/HrReferenceUi";
 import { GoldenTable, type GoldenColumn } from "@/components/golden/GoldenTable";
+import { PrimaryLabelCell } from "@/components/golden/GoldenCells";
+import {P6DataTable} from "@/components/p6/P6DataTable";
 import { GoldenAlertsShell } from "@/components/golden/GoldenAlertsShell";
 import { GoldenBlock,goldenSecondaryButtonClassName } from "@/components/golden/GoldenPage";
 import Link from 'next/link';
@@ -25,7 +27,7 @@ import PageHelp from "@/components/ui/PageHelp";
 import {formatAssistantMeasuredSuccessRate,measuredAssistantSuccessRate,getDocumentToolsCopy,getDocumentVersionRecoveryCopy, type DocumentToolsMode} from '@/components/platform/documentToolsCopy';
 import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import {requestDocumentExportAuthority,requestDocumentReadAuthority,exportDeniedMessage} from '@/lib/p6-ui/exportAuthorization';
-import {P6KpiCard,P6KpiGrid,P6Button,P6CoverageNotice,P6Drawer,P6PropertyGrid,P6FilterBar,P6EmptyState,P6PageShell,P6PageHeader,P6EntityCard} from '@/components/p6/P6Primitives';
+import {P6KpiCard,P6KpiGrid,P6Button,P6ActionMenu,P6CoverageNotice,P6Drawer,P6PropertyGrid,P6FilterBar,P6EmptyState,P6PageShell,P6PageHeader,P6EntityCard} from '@/components/p6/P6Primitives';
 import {P6ColumnFilter} from '@/components/p6/P6ColumnFilter';
 import {P6WorkflowSelector} from '@/components/p6/P6LocalSectionSelect';
 import {P6ChartGrid} from '@/components/p6/P6ChartGrid';
@@ -188,7 +190,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     title:'File de revue documentaire',description:'Fiches déclarées en revue ou en attente dans le catalogue accessible.',loading:'Chargement de la file de revue',loadingDescription:'Les fiches accessibles sont en cours de lecture.',unavailable:'File de revue indisponible',unavailableDescription:'La file de revue ne peut pas être lue dans ce périmètre.',unauthorized:'Reconnectez-vous pour lire la file de revue documentaire.',forbidden:'Vous n’avez pas le droit de lire la file de revue documentaire.',empty:'Aucune fiche en attente',emptyDescription:'Aucune fiche accessible n’est déclarée en revue ou en attente dans ce périmètre.',reference:'Référence',document:'Document',status:'Statut déclaré',actions:'Actions',open:'Ouvrir la fiche',back:'Retour à la file de revue',refreshSources:'Actualiser les sources de revue',allStatuses:'Tous les statuts de revue',filteredEmpty:'Aucune fiche ne correspond aux filtres',filteredDescription:'Effacez la recherche ou changez le statut déclaré.',queueTotal:'Fiches du périmètre',inReview:'En revue',pending:'En attente',scopeDescription:'Fiches accessibles correspondant aux filtres de revue.',inReviewDescription:'Fiches dont le statut déclaré est en revue.',pendingDescription:'Fiches dont le statut déclaré est en attente.',notice:'Cette file restitue un statut déclaré. Elle ne constitue ni une décision de validation ni une preuve de publication.',
   };
 
-  const detailCopy=language==='EN'?{physicalFile:'Physical file',referenced:'Referenced; content not verified',notReferenced:'Not referenced',publication:'Publication',published:'Declared in catalogue; not verified',notPublished:'No publication declared',downloadRight:'Download permission',checking:'Checking',allowed:'Allowed',denied:'Not allowed',disabled:'Download requires export permission.',unavailable:'File unavailable.',checkingDownload:'Checking…',missingMaster:'No master file is referenced in this record. Check version and publication with its owner.',backToResults:'Back to catalogue results',backToPulse:'Back to P6ONE Pulse search',openInPulse:'Read this record in P6ONE Pulse',requestedUnavailable:'Record inaccessible',requestedUnavailableDescription:'The requested record is not present in the authorized catalogue. It may have been archived, removed, or be outside your current permissions.',requestedChecking:'Checking the record in the current authorized catalogue. Its version history will open after this read is confirmed.',clearRequested:'Return to the accessible catalogue',versionAmbiguous:'Ambiguous version link',versionAmbiguousDescription:'The address contains more than one requested version. No version was selected.',clearVersion:'Back to version history',selectedVersionEvidence:'The selected version is identified by its accessible register metadata. The catalogue does not confirm a physical file for this version.'}:{physicalFile:'Fichier physique',referenced:'Référencé, contenu non vérifié',notReferenced:'Non référencé',publication:'Publication',published:'Déclarée dans le catalogue, non vérifiée',notPublished:'Aucune publication déclarée',downloadRight:'Droit de téléchargement',checking:'Vérification en cours',allowed:'Autorisé',denied:'Non autorisé',disabled:'Le téléchargement nécessite une autorisation d’export.',unavailable:'Le fichier est indisponible.',checkingDownload:'Vérification…',missingMaster:'Aucun fichier maître n’est référencé dans cette fiche. Vérifiez la version et la publication avec son propriétaire.',backToResults:'Retour aux résultats du catalogue',backToPulse:'Retour à la recherche P6ONE Pulse',openInPulse:'Lire cette fiche dans P6ONE Pulse',requestedUnavailable:'Fiche inaccessible',requestedUnavailableDescription:'La fiche demandée n’est pas présente dans le catalogue autorisé. Elle peut être archivée, supprimée ou hors de vos droits actuels.',requestedChecking:'Vérification de la fiche dans le catalogue autorisé courant. Son historique de versions s’ouvrira après confirmation de cette lecture.',clearRequested:'Retour au catalogue accessible',versionAmbiguous:'Lien de version ambigu',versionAmbiguousDescription:'L’adresse contient plusieurs versions demandées. Aucune version n’a été sélectionnée.',clearVersion:'Retour à l’historique des versions',selectedVersionEvidence:'La version sélectionnée est identifiée par ses métadonnées accessibles dans le registre. Le catalogue ne confirme pas de fichier physique pour cette version.'};
+  const detailCopy=language==='EN'?{physicalFile:'Current master file',referenced:'Referenced; content not verified',notReferenced:'Not referenced',publication:'Publication',published:'Declared in catalogue; not verified',notPublished:'No publication declared',downloadRight:'Download permission',checking:'Checking',allowed:'Allowed',denied:'Not allowed',disabled:'Download requires export permission.',unavailable:'File unavailable.',checkingDownload:'Checking…',missingMaster:'No master file is referenced in this record. Check version and publication with its owner.',backToResults:'Back to catalogue results',backToPulse:'Back to P6ONE Pulse search',openInPulse:'Read this record in P6ONE Pulse',requestedUnavailable:'Record inaccessible',requestedUnavailableDescription:'The requested record is not present in the authorized catalogue. It may have been archived, removed, or be outside your current permissions.',requestedChecking:'Checking the record in the current authorized catalogue. Its version history will open after this read is confirmed.',clearRequested:'Return to the accessible catalogue',versionAmbiguous:'Ambiguous version link',versionAmbiguousDescription:'The address contains more than one requested version. No version was selected.',clearVersion:'Back to version history',selectedVersionEvidence:'The selected version is identified by its accessible register metadata. The private file for this version appears separately when it is linked.'}:{physicalFile:'Fichier maître courant',referenced:'Référencé, contenu non vérifié',notReferenced:'Non référencé',publication:'Publication',published:'Déclarée dans le catalogue, non vérifiée',notPublished:'Aucune publication déclarée',downloadRight:'Droit de téléchargement',checking:'Vérification en cours',allowed:'Autorisé',denied:'Non autorisé',disabled:'Le téléchargement nécessite une autorisation d’export.',unavailable:'Le fichier est indisponible.',checkingDownload:'Vérification…',missingMaster:'Aucun fichier maître n’est référencé dans cette fiche. Vérifiez la version et la publication avec son propriétaire.',backToResults:'Retour aux résultats du catalogue',backToPulse:'Retour à la recherche P6ONE Pulse',openInPulse:'Lire cette fiche dans P6ONE Pulse',requestedUnavailable:'Fiche inaccessible',requestedUnavailableDescription:'La fiche demandée n’est pas présente dans le catalogue autorisé. Elle peut être archivée, supprimée ou hors de vos droits actuels.',requestedChecking:'Vérification de la fiche dans le catalogue autorisé courant. Son historique de versions s’ouvrira après confirmation de cette lecture.',clearRequested:'Retour au catalogue accessible',versionAmbiguous:'Lien de version ambigu',versionAmbiguousDescription:'L’adresse contient plusieurs versions demandées. Aucune version n’a été sélectionnée.',clearVersion:'Retour à l’historique des versions',selectedVersionEvidence:'La version sélectionnée est identifiée par ses métadonnées accessibles dans le registre. Le fichier privé de cette version est proposé séparément quand il est rattaché.'};
   const versionLinkCopy=language==='EN'?{
     invalid:'Invalid version link',invalidDescription:'The requested version identifier is not valid. No version was selected.',
   }:{
@@ -325,6 +327,24 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const selectedScope=selectedId&&(!versionAddressPresent||requestedVersion.id)
     ?JSON.stringify([orgId,selectedId,requestedVersion.id??'master']):null;
   const masterExportReady=exportAuthority.isSuccess&&!exportAuthority.isFetching&&!exportAuthority.isPlaceholderData&&exportAuthority.data===true;
+  const exactVersionKey=['ged-private-version',active?.id,selectedId,requestedVersion.id] as const;
+  const scopedVersion=useQuery({
+   queryKey:exactVersionKey,
+   enabled:Boolean(selectedId&&selectedScope&&requestedVersion.id&&catalogueSelectionReady&&exportAuthority.isSuccess&&exportAuthority.data===false),
+   staleTime:0,gcTime:0,retry:false,
+   queryFn:async({signal})=>{
+    if(!selectedId||!requestedVersion.id)return false;
+    const search=new URLSearchParams({documentId:String(selectedId),versionId:requestedVersion.id,metadata:'1'});
+    const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/download-reference?'+search.toString(),
+     {cache:'no-store',credentials:'same-origin',signal});
+    if(!response.ok)return false;
+    const body=await response.json();
+    const metadata=readDocumentMasterMetadata(body,String(selectedId));
+    return body?.versionId===requestedVersion.id&&metadata?.kind==='private';
+   },
+  });
+  const versionExportReady=masterExportReady||Boolean(selectedScope&&requestedVersion.id&&catalogueSelectionReady&&
+   scopedVersion.isSuccess&&scopedVersion.isFetchedAfterMount&&!scopedVersion.isFetching&&!scopedVersion.isPlaceholderData&&scopedVersion.data===true);
   const downloading=Boolean(selectedScope&&downloadingScope===selectedScope);
   const inspecting=Boolean(selectedScope&&inspectingScope===selectedScope);
   const masterMetadata=masterExportReady&&masterInspection?.scope===selectedScope&&masterInspection.authorityCheckedAt===exportAuthority.dataUpdatedAt
@@ -334,7 +354,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    const request=downloadRequest.current;
    if(request?.scope===scope)request.controller.abort();
   },[]);
-  useLayoutEffect(()=>()=>{abortMasterDownload(selectedScope);},[selectedScope,masterExportReady,abortMasterDownload]);
+  useLayoutEffect(()=>()=>{abortMasterDownload(selectedScope);},[selectedScope,masterExportReady,versionExportReady,abortMasterDownload]);
   function resetMasterDownload(){
    downloadRequest.current?.controller.abort();
    downloadRequest.current=null;
@@ -370,9 +390,10 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    resetMasterDownload();
    setWorkspace({ged_version,ged_compare_version});
   };
-  async function downloadMaster(documentId:string,openExternal=false,verifiedVersionId?:string,action:'download'|'inspect'='download') {
+  async function downloadMaster(documentId:string,openExternal=false,verifiedVersionId?:string,action:'download'|'inspect'|'version'='download') {
     const verifiedVersionContext=!versionAddressPresent||Boolean(verifiedVersionId&&requestedVersion.id===verifiedVersionId);
-    if(!selectedScope||!verifiedVersionContext||String(selectedId)!==documentId||!masterExportReady||downloading)return;
+    const exactVersion=action==='version'&&verifiedVersionId;
+    if(!selectedScope||!verifiedVersionContext||String(selectedId)!==documentId||!(exactVersion?versionExportReady:masterExportReady)||downloading)return;
     if(downloadRequest.current&&!downloadRequest.current.controller.signal.aborted)return;
     const inspection=action==='inspect';
     if(inspection&&openExternal)return;
@@ -396,7 +417,10 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
      if(!openExternal)setExternalMasterScope(null);
     }
     try {
-      const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/download-reference?documentId='+encodeURIComponent(documentId)+(inspection?'&metadata=1':''),{
+      const query=new URLSearchParams({documentId});
+      if(exactVersion)query.set('versionId',exactVersion);
+      if(inspection)query.set('metadata','1');
+      const response=await fetch('/api/organizations/'+encodeURIComponent(orgId)+'/documents/download-reference?'+query.toString(),{
         cache:'no-store',credentials:'same-origin',signal:controller.signal,
       });
       if(controller.signal.aborted)return;
@@ -404,7 +428,13 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
         const denial=response.status===403?await response.json().catch(()=>null):null;
         if(controller.signal.aborted)return;
         const storageDenied=denial?.code==='DOCUMENT_MASTER_STORAGE_DENIED';
-        if(response.status===401||(response.status===403&&!storageDenied))queryClient.setQueryData(authorityKey,false);
+        if(response.status===401){
+         queryClient.setQueryData(authorityKey,false);
+         queryClient.setQueryData(exactVersionKey,false);
+        }else if(response.status===403){
+         if(exactVersion)queryClient.setQueryData(exactVersionKey,false);
+         else if(!storageDenied)queryClient.setQueryData(authorityKey,false);
+        }
         if(response.status===401)queryClient.setQueryData(['document-read-authority',orgId],false);
         report(response.status===401?'auth':response.status===403?(storageDenied?'storageDenied':'denied'):response.status===404?'missing':'failed');
         return;
@@ -433,6 +463,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
         setMasterDownloadReceipt({scope:selectedScope,filename,size:file.size});
         return;
       }
+      if(exactVersion)throw Error('DOCUMENT_VERSION_FILE_UNAVAILABLE');
       const body=await response.json();
       if(controller.signal.aborted)return;
       if(typeof body?.href!=='string')throw Error('DOCUMENT_MASTER_REFERENCE_INVALID');
@@ -571,7 +602,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     return {
       ...column, badge:false, sticky:false, cellClassName:'break-words',
       headerAddon:<P6ColumnFilter label={column.label} filter={{kind:'status',options}} value={{values:columnFilters[column.key]}} onChange={filter=>updateColumnFilter(column.key,filter.values??[])}/>,
-      ...(column.key==='code'?{render:(row:DocumentToolsRow)=><span data-ged-result={String(row.id)}>{valueFor(row,column)}</span>}:column.key==='status'?{render:(row:DocumentToolsRow)=><HrStatusBadge status={catalogueTone(row)} label={statusLabel(row)}/>}:category?{
+      ...(column.key==='code'?{render:(row:DocumentToolsRow)=><span data-ged-result={String(row.id)}>{agents ? valueFor(row,column) : <PrimaryLabelCell value={valueFor(row,column)}/>}</span>}:column.key==='status'?{render:(row:DocumentToolsRow)=><HrStatusBadge status={catalogueTone(row)} label={statusLabel(row)}/>}:category?{
         render:(row:DocumentToolsRow)=>categoryBadge(valueFor(row,column),catalogueColumnFilterValue(row,column.key),category),
       }:{}),
     };
@@ -665,6 +696,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
       </div> : <GoldenTable
         label={config.title} rows={filteredRows} columns={tableColumns} onSelect={setSelected}
         selectedId={selected?.id} minWidthClassName="min-w-[920px]"
+        actions={agents ? undefined : row => <P6ActionMenu label={row.title || row.code || config.title} onView={() => setSelected(row)}/>}
       />}
     </HrSectionCard></section>}
     {isReview && <section ref={reviewTableRef} tabIndex={-1} aria-label={reviewCopy.title} className="min-w-0">
@@ -685,9 +717,12 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
             </div>)}
           </div>
           <div className="hidden min-w-0 md:block">
-            <GoldenTable label={reviewCopy.title} rows={reviewScope.rows} minWidthClassName="min-w-[600px]" onSelect={openReviewRecord} selectedId={selectedId}
+            <P6DataTable contextKey="ged-review" selectablePageSize label={reviewCopy.title} rows={reviewScope.rows}
+              minWidthClassName="min-w-[600px]" onSelect={openReviewRecord} selectedId={selectedId}
+              canCopy={false} canExport={false} stickyFirst={false}
+              searchControl={{value:workspace.ged_review_q,onChange:ged_review_q=>setWorkspace({ged_review_q}),rowsAlreadyFiltered:true}}
               columns={[
-                {key:'code',label:reviewCopy.reference,value:row=>row.code,sticky:false,render:row=><span data-ged-result={row.id}>{row.code}</span>},
+                {key:'code',label:reviewCopy.reference,value:row=>row.code,render:row=><span data-ged-result={row.id}><PrimaryLabelCell value={row.code}/></span>},
                 {key:'title',label:reviewCopy.document,value:row=>row.title,cellClassName:'break-words'},
                 {key:'status',label:reviewCopy.status,value:row=>localizedStatus(row.status),render:row=><div className="flex flex-wrap gap-1"><HrStatusBadge status={statusTone(row.status)} label={localizedStatus(row.status)}/>{row.ownerDeclared===false&&<HrStatusBadge status="warning" label={reviewOwnerCopy.missing}/>}</div>},
               ]}
@@ -772,7 +807,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    </div></>:<p role="status" className="text-sm">{reviewNavigationLabels.unavailable}</p>}
  </nav>}
  {mode==='sharing'&&!isReview&&catalogueSelectionReady&&!versionAddressPresent&&<DocumentRecordShareAction orgId={orgId} documentId={String(selected.id)}/>}
-{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} selectedVersionId={requestedVersion.id} onSelectVersion={selectDocumentVersion} onClearVersion={clearVersionAddress} comparisonVersionId={comparisonVersion.id} invalidComparison={comparisonVersion.ambiguous||("invalid" in comparisonVersion&&comparisonVersion.invalid)} onSelectComparison={selectDocumentComparison} onSwapComparison={swapDocumentComparison}
+{config.agents ? <P6EmptyState title={copy.states.conversationUnavailable} description={copy.states.conversationUnavailableDescription}/> : <>{requestedVersion.ambiguous&&<P6CoverageNotice title={detailCopy.versionAmbiguous} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{detailCopy.versionAmbiguousDescription}</P6CoverageNotice>}{invalidVersion&&<P6CoverageNotice title={versionLinkCopy.invalid} tone="warning" action={<P6Button onClick={clearVersionAddress}>{detailCopy.clearVersion}</P6Button>}>{versionLinkCopy.invalidDescription}</P6CoverageNotice>}<P6DocumentVersionHistory orgId={orgId} documentId={String(selected.id)} declaredVersion={text(selected.status).toLowerCase()==='published'?text(selected.version):null} selectedVersionId={requestedVersion.id} onSelectVersion={selectDocumentVersion} onClearVersion={clearVersionAddress} comparisonVersionId={comparisonVersion.id} invalidComparison={comparisonVersion.ambiguous||("invalid" in comparisonVersion&&comparisonVersion.invalid)} onSelectComparison={selectDocumentComparison} onSwapComparison={swapDocumentComparison}
  renderVerifiedSelection={version=>{
    const searchLink=canOpenVersionInPulse?documentPulseVersionSearchLink(pulseReturnHref,searchParams,String(selected.id),version.id):null;
    const pulseHref=canOpenVersionInPulse&&pulseSourceQuery?(searchLink?.href??documentVersionPulseHref(orgId,pulseSourceQuery,String(selected.id),version.id)):null;
@@ -785,9 +820,16 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
    const qualityCandidateAction=qualityCandidateHref?<Link className={goldenSecondaryButtonClassName} href={qualityCandidateHref} prefetch={false}><ShieldCheck aria-hidden size={16}/>{language==='EN'?'Review this version as Quality evidence':'Examiner cette version comme preuve Qualité'}</Link>:null;
    const versionMaster=renderMasterDownloadActions(versionRecoveryCopy.downloadMaster,version.id);
    const masterAction=versionMaster&&selectedScope?<VerifiedVersionMasterActions scope={selectedScope} onLeave={abortMasterDownload}>{versionMaster}</VerifiedVersionMasterActions>:null;
+   const versionFile=version.privateFileReferenced&&selectedScope?<VerifiedVersionMasterActions scope={selectedScope} onLeave={abortMasterDownload}>
+    <P6Button variant="primary" disabled={!versionExportReady||downloading} disabledReason={detailCopy.disabled} onClick={()=>void downloadMaster(String(selected.id),false,version.id,'version')}>
+     <Download className="h-4 w-4" aria-hidden />{language==='EN'?'Download this version':'Télécharger cette version'}
+    </P6Button>
+    {!versionMaster&&downloadError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{masterCopy[downloadError]}</p>}
+    {!versionMaster&&masterDownloadReceipt?.scope===selectedScope&&<p role="status" className="break-all text-sm">{masterCopy.started} · {masterDownloadReceipt.filename}</p>}
+   </VerifiedVersionMasterActions>:null;
    const shareAction=mode==='sharing'&&!isReview&&catalogueSelectionReady
     ?<DocumentRecordShareAction orgId={orgId} documentId={String(selected.id)} versionId={version.id}/>:null;
-   return pulseAction||qualityCandidateAction||masterAction||shareAction?<div className="flex flex-wrap items-start gap-2">{pulseAction}{qualityCandidateAction}{masterAction}{shareAction}</div>:null;
+   return pulseAction||qualityCandidateAction||masterAction||versionFile||shareAction?<div className="flex flex-wrap items-start gap-2">{pulseAction}{qualityCandidateAction}{versionFile}{masterAction}{shareAction}</div>:null;
  }} verifiedSelectionNotice={<P6CoverageNotice title={versionRecoveryCopy.selected} action={<P6Button onClick={clearVersionAddress}>{versionRecoveryCopy.history}</P6Button>}>{detailCopy.selectedVersionEvidence}</P6CoverageNotice>}/>
  {versionAddressPresent?<P6CoverageNotice title={versionRecoveryCopy.masterTitle}
   action={selected.fileReferenced&&<P6Button variant="secondary" onClick={clearVersionAddress}>{versionRecoveryCopy.master}</P6Button>}>

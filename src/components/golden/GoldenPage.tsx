@@ -65,22 +65,28 @@ const blockSemantics: Record<GoldenBlockSemantic, { header: string; icon: string
   risk: { header: "from-rose-50/90 via-white to-red-50/60 dark:from-rose-950/40 dark:via-slate-900 dark:to-red-950/25", icon: "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300", counter: "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200" },
 };
 
+export const GoldenHeaderHelpOutletContext = createContext<HTMLDivElement | null | undefined>(undefined);
+
 export function GoldenHeader({ title, subtitle, helpAction, actions, primaryAction, guidance }: Readonly<{ title: string; subtitle?: string; helpAction?: ReactNode; actions?: ReactNode; primaryAction?: ReactNode; guidance?: ReactNode }>) {
+  const [helpOutlet, setHelpOutlet] = useState<HTMLDivElement | null>(null);
   return <header className="flex min-h-12 min-w-0 max-w-full flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
-    <div className="min-w-0 lg:flex-1"><h1 className={`break-words ${p6Typography.pageTitle}`}>{title}</h1>{subtitle && <p className="mt-1 max-w-3xl break-words text-sm leading-5 text-slate-600 dark:text-slate-300">{subtitle}</p>}</div>
+    <div className="min-w-0 lg:flex-1"><h1 className={`[overflow-wrap:anywhere] ${p6Typography.pageTitle}`}>{title}</h1>{subtitle && <p className="mt-1 max-w-3xl [overflow-wrap:anywhere] text-sm leading-5 text-slate-600 dark:text-slate-300">{subtitle}</p>}</div>
     {(helpAction||actions||primaryAction) && <div data-p6-header-actions className="flex min-w-0 max-w-full flex-wrap items-center gap-2 lg:justify-end">
-      {helpAction&&<span data-p6-header-slot="help" className="contents">{helpAction}</span>}
+      {helpAction && <GoldenHeaderHelpOutletContext.Provider value={helpOutlet}>
+        <span data-p6-header-slot="help" className="contents">{helpAction}</span>
+      </GoldenHeaderHelpOutletContext.Provider>}
       {actions&&<span data-p6-header-slot="secondary" className="contents">{actions}</span>}
       {primaryAction&&<span data-p6-header-slot="primary" className="contents">{primaryAction}</span>}
     </div>}
     {guidance && <div data-p6-header-guidance className="w-full min-w-0 basis-full">{guidance}</div>}
+    {helpAction && <div ref={setHelpOutlet} data-p6-header-help-outlet className="contents" />}
   </header>;
 }
 
 export function GoldenKpi({ icon: Icon, label, value, description, tone, accent }: Readonly<{ icon: ComponentType<{ className?: string; strokeWidth?: number }>; label: string; value: ReactNode; description?: string; tone?: GoldenAccent; accent?: string }>) {
   const tones = { indigo: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300", sky: "bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300", emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300", amber: "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300", rose: "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300", slate: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300" };
   const selectedTone = (tone || accent || "slate") as keyof typeof tones;
-  return <article data-golden-kpi data-golden-kpi-accent={tones[selectedTone] ? selectedTone : "slate"} className={`flex min-h-20 min-w-0 items-start gap-2.5 p-3 ${goldenPanelClassName}`}><span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ring-current/10 ${tones[selectedTone] || tones.slate}`}><Icon aria-hidden className="size-[1.125rem]" /></span><div className="min-w-0 flex-1"><p className={p6Typography.kpiValue}>{value}</p><p title={label} className={`mt-1 break-words ${p6Typography.kpiLabel}`}>{label}</p>{description && <p title={description} className={`mt-1 line-clamp-2 break-words leading-4 ${p6Typography.helper}`}>{description}</p>}</div></article>;
+  return <article data-golden-kpi data-golden-kpi-accent={tones[selectedTone] ? selectedTone : "slate"} className={`flex min-h-20 min-w-0 items-start gap-2.5 p-3 ${goldenPanelClassName}`}><span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ring-current/10 ${tones[selectedTone] || tones.slate}`}><Icon aria-hidden className="size-[1.125rem]" /></span><div className="min-w-0 flex-1"><p className={p6Typography.kpiValue}>{value}</p><p title={label} className={`mt-1 break-words ${p6Typography.kpiLabel}`}>{label}</p>{description && <p title={description} className={`mt-1 break-words [overflow-wrap:anywhere] leading-4 ${p6Typography.helper}`}>{description}</p>}</div></article>;
 }
 
 export type GoldenAccent="indigo"|"emerald"|"amber"|"rose"|"sky"|"slate";
@@ -229,10 +235,26 @@ export function GoldenFilterPanel({ title: customTitle, subtitle, summary, activ
   // Reset owns a fresh filter editing context, including invalid local drafts.
   const [resetEpoch,setResetEpoch]=useState(0);
   const id = useId();
+
+  function resetFilters(panel: HTMLElement | null) {
+    onReset?.();
+    setResetEpoch(epoch => epoch + 1);
+    requestAnimationFrame(() => {
+      if (!panel?.isConnected) return;
+      const fields = panel.querySelectorAll<HTMLElement>(
+        'input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled)',
+      );
+      const visibleFields = Array.from(fields).filter(field => field.getClientRects().length > 0);
+      const search = visibleFields.find(field => field.matches('input[type="search"]'));
+      const toggle = panel.querySelector<HTMLElement>('button[aria-controls]');
+      (search ?? visibleFields[0] ?? toggle)?.focus();
+    });
+  }
+
   return <section aria-label={title} data-p6-filter-panel className={(embedded ? "border-y border-slate-200/70 dark:border-slate-700/50" : goldenPanelClassName)+(responsiveInline?' xl:border-0':'')}>
     <header className={'flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-2'+(responsiveInline?' xl:hidden':'')}>
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)} className={`${goldenButtonClassName} min-w-0 text-slate-700 dark:text-slate-200`}><Filter aria-hidden className="h-4 w-4" /><span>{title}</span><ChevronDown aria-hidden className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} /></button>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400"><span aria-live="polite">{summary}{active && <span className="ml-2 text-indigo-700 dark:text-indigo-300">{locale === "en" ? "Filters active" : "Filtres actifs"}</span>}</span>{onReset && <button type="button" className={goldenSecondaryButtonClassName} onClick={event=>{const panel=event.currentTarget.closest<HTMLElement>('[data-p6-filter-panel]');onReset();setResetEpoch(epoch=>epoch+1);requestAnimationFrame(()=>{if(panel?.isConnected)panel.querySelector<HTMLElement>('input[type="search"]:not(:disabled),input:not([type="hidden"]):not(:disabled),select:not(:disabled)')?.focus();});}}><RotateCcw aria-hidden className="h-4 w-4" />{locale === "en" ? "Reset" : "Réinitialiser"}</button>}</div>
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400"><span className="min-w-0 [overflow-wrap:anywhere]" aria-live="polite">{summary}{active && <span className="ml-2 text-indigo-700 dark:text-indigo-300">{locale === "en" ? "Filters active" : "Filtres actifs"}</span>}</span>{onReset && <button type="button" className={goldenSecondaryButtonClassName} onClick={event=>resetFilters(event.currentTarget.closest<HTMLElement>('[data-p6-filter-panel]'))}><RotateCcw aria-hidden className="h-4 w-4" />{locale === "en" ? "Reset" : "Réinitialiser"}</button>}</div>
     </header>
     <div key={resetEpoch} id={id} hidden={!responsiveInline&&!open} className={'space-y-3 border-t border-slate-200/70 p-4 dark:border-slate-700/50'+(responsiveInline?' xl:border-0 xl:p-0'+(!open?' hidden xl:block':''):'')}>{subtitle && <p className="text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>}{children}</div>
   </section>;

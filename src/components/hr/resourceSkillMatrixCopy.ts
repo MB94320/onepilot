@@ -1,9 +1,11 @@
+import {formatP6Number} from '../../lib/p6-ui/formatters.ts';
+
 const fr={
  title:'Matrice des compétences',skill:'Compétence',measure:'Mesure',job:'Métier',allJobs:'Tous les métiers',missingJob:'Métier non renseigné',
  project:'Projet des besoins',allProjects:'Tous les besoins ouverts',coverage:'Couverture des ressources affichées',
  allMeasures:'Toutes les mesures',gaps:'Écarts prouvés',unknown:'Couverture non prouvée',
  columns:'Colonnes ressources',resources:(count:string)=>`${count} ressources`,previous:'Précédent',next:'Suivant',
- summary:(people:string,page:string,pages:string,skills:string)=>`${people} ressources · page ${page}/${pages} · ${skills} compétences`,
+ summary:(people:number,page:string,pages:string,skills:number)=>`${formatP6Number(people,{locale:'fr'})} ${people>1?'ressources':'ressource'} · page ${page}/${pages} · ${formatP6Number(skills,{locale:'fr'})} ${skills>1?'compétences':'compétence'}`,
  dimensions:{initial:'Niveau initial',current:'Niveau actuel et validation',target:'Niveau cible',required:'Exigence Staffing',gap:'Écart à l’exigence'},
  legend:'Initial, actuel, cible et exigence sont distincts. Le niveau actuel est qualifié par son état de validation. N0 est une mesure explicite. L’exigence correspond au niveau maximal des besoins Staffing ouverts du périmètre.',
  requirementsUnavailable:'Comparaison Staffing indisponible',requirementsDetail:'La source des exigences ne peut pas être confirmée pour cette comparaison.',
@@ -16,7 +18,7 @@ const en:typeof fr={
  project:'Staffing project',allProjects:'All open needs',coverage:'Coverage for displayed resources',
  allMeasures:'All measures',gaps:'Proven gaps',unknown:'Unproven coverage',
  columns:'Resource columns',resources:(count:string)=>`${count} resources`,previous:'Previous',next:'Next',
- summary:(people:string,page:string,pages:string,skills:string)=>`${people} resources · page ${page}/${pages} · ${skills} skills`,
+ summary:(people:number,page:string,pages:string,skills:number)=>`${formatP6Number(people,{locale:'en'})} ${people===1?'resource':'resources'} · page ${page}/${pages} · ${formatP6Number(skills,{locale:'en'})} ${skills===1?'skill':'skills'}`,
  dimensions:{initial:'Initial level',current:'Current level and validation',target:'Target level',required:'Staffing requirement',gap:'Gap to requirement'},
  legend:'Initial, current, target, and required levels are distinct. The current level shows its validation status. N0 is an explicit measurement. The requirement is the highest level from open staffing needs in scope.',
  requirementsUnavailable:'Staffing comparison unavailable',requirementsDetail:'The requirements source could not be confirmed for this comparison.',

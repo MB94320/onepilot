@@ -101,6 +101,7 @@ export type ShellCopy = Readonly<{
     organization: string;
     openOrganization: string;
     scope: string;
+    demo: string;
   }>;
   sidebar: Readonly<{
     closeNavigation: string;
@@ -184,6 +185,7 @@ const fr = {
     organization: "Organisation",
     openOrganization: "Ouvrir l’organisation",
     scope: "Choisissez une organisation pour travailler dans son périmètre. L’administration plateforme reste globale.",
+    demo: "Démonstration 360°",
   },
   language: "FR",
   modules: {
@@ -349,6 +351,7 @@ const en = {
     organization: "Organization",
     openOrganization: "Open organization",
     scope: "Select an organization to work within its scope. Platform administration remains global.",
+    demo: "360° demonstration",
   },
   language: "EN",
   modules: {

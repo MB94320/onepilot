@@ -1,10 +1,10 @@
-import type { PlanCode } from './foundation.ts';
+import { hasIncludedAi, type PlanCode } from './foundation.ts';
 /** Integer EUR micro-units. Input revenue is ACTUAL net HT, not catalogue turnover or TTC. */
 export const aiMarginPolicy={targetPercent:5,hardCapPercent:8,pacingPercent:30,pacingDays:7} as const;
 function integer(n:number){if(!Number.isSafeInteger(n)||n<0)throw Error('VALIDATION_ERROR');return n;}
 export function aiBudget(revenueHtCents:number,plan:PlanCode){
  integer(revenueHtCents);
- if(plan==='solo')return {targetMicros:0,hardCapMicros:0};
+ if(!hasIncludedAi(plan))return {targetMicros:0,hardCapMicros:0};
  const revenue=BigInt(revenueHtCents)*BigInt(10000);
  const target=Number(revenue*BigInt(5)/BigInt(100)),hard=Number(revenue*BigInt(8)/BigInt(100));
  integer(target);integer(hard);return {targetMicros:target,hardCapMicros:hard};
@@ -51,7 +51,7 @@ export function renewQuota(state:QuotaState,next:{periodId:string;startsAt:strin
  return {...state,...next,resetAt:nextMonthlyDate(next.startsAt),consumed:0,reserved:0,providerCostMicros:0,reservedCostMicros:0,last7DaysUsage:0};
 }
 export function routeAi(plan:PlanCode,complexAuthorized:boolean,pacing:boolean,essentialTask:boolean){
- if(plan==='solo')throw Error('ENTITLEMENT_DENIED');
+ if(!hasIncludedAi(plan))throw Error('ENTITLEMENT_DENIED');
  return complexAuthorized&&(!pacing||essentialTask)?'sol':'luna';
 }
 export type AiUsageLedger={tenantId:string;userId:string;subscriptionId:string;plan:PlanCode;feature:string;agent:string|null;provider:string;model:string;inputTokens:number;cachedInputTokens:number;outputTokens:number;toolCostMicros:number;estimatedProviderCostMicros:number;occurredAt:string;periodId:string;reservationId:string};

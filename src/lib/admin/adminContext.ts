@@ -34,6 +34,19 @@ export function activeAdminMembership(m: AdminMembership | null, now = Date.now(
 export function adminRole(role: string | null | undefined) {
   return role === "owner" || role === "tenant_owner" ? "tenant_owner" : role === "admin" || role === "tenant_admin" ? "tenant_admin" : null;
 }
+/** Chooses a navigation destination only. Each destination keeps its own guard. */
+export function adminNavigationTarget(input: {
+  reference?: string | null;
+  canAdmin: boolean;
+  founder: boolean;
+  membership: AdminMembership | null;
+  inSimulation?: boolean;
+}): "platform" | "tenant" | null {
+  if (!input.canAdmin || input.inSimulation) return null;
+  if (input.reference && activeAdminMembership(input.membership) && adminRole(input.membership?.role)) return "tenant";
+  return input.founder ? "platform" : null;
+}
+
 /** Input is exclusively a verified server port; never trust browser claims. */
 export function resolveAdminContext(input: { scope: AdminScope; actorId: string | null; founder: boolean; tenant: {id: string; name: string; reference: string} | null; membership: AdminMembership | null; entitled: boolean; entitlements: readonly string[]; entitlementPlanVersionId?:string|null; now?: number }): AdminContext {
   if (!input.actorId) throw new AdminDenied("FORBIDDEN", 401);

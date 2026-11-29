@@ -1,19 +1,23 @@
 "use client";
 import {pilotageAlertCoverage, pilotageFinanceCostCoverage, pilotageSourceCountComplete, pilotageSourceMetric, pilotageSourceState} from "@/lib/pilotage/sourceCoverage";
 import {pilotageEditorPayload,pilotagePercentInput,requirePilotageSavedRow} from "@/lib/pilotage/manualEditor";
+import {P6DataTable} from "@/components/p6/P6DataTable";
+import {pilotageOrganizationNcEvidence} from "@/lib/pilotage/organizationNonconformities";
 import {P6BusinessForm} from "@/components/p6/P6BusinessForm";
 import {pilotageFinancialSummary} from "@/lib/pilotage/financialSummary";
 import {financeSeriesCoverage} from "@/lib/business/financePeriods";
 import {formatP6Currency,formatP6Month,formatP6Number,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
 import {pilotageMonthlyObjectiveMeasurements, pilotageObjectiveProgress} from "@/lib/pilotage/objectiveMeasurements";
 import {qualityPlanKpis} from "@/lib/business/qualityRecords";
+import {readHrVisibleHeadcount} from "@/lib/hr/hrOverviewCoverage";
 import {resourceStaffingDemandCoverage} from "@/lib/hr/resourceStaffing";
 import {deliveryIsOverdue} from "@/lib/business/deliveryDate";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import { pilotageProjectDetailHref, pilotageProjectSourceModules, readPilotageProjectScope, pilotageRecordProjectIds, readPilotageReportSelection, pilotageRowsForProject, type PilotageProjectScope } from "@/lib/pilotage/projectScope";
-import {commerceMetrics,commercialOutcome,commercialStageLabel,type CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
+import {commerceMetrics,type CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
+import {p6CommerceAnalysisStage} from '@/lib/p6-ui/commerceAnalysisCopy';
 import {readCompatibleAuditSummary} from '@/lib/projects/auditSummaryCompatibility';
 
 import { use, useMemo, useRef, useState, type ReactNode } from "react";
@@ -44,7 +48,7 @@ import {goldenSecondaryButtonClassName} from "@/components/golden/GoldenPage";
 import {P6DateInput} from "@/components/p6/P6DateInput";
 import {P6ChartGrid} from "@/components/p6/P6ChartGrid";
 import {P6ViewSwitcher} from "@/components/p6/P6ViewSwitcher";
-import {executiveObjectiveRequest, executiveObjectiveReturnHref, objectiveMatchesDueYear, readExecutiveObjectiveNavigation, readExecutiveObjectiveReturnScope} from '@/lib/pilotage/executiveSignals';
+import {executiveRiskWithEvidence, executiveObjectiveRequest, executiveObjectiveReturnHref, objectiveMatchesDueYear, readExecutiveObjectiveNavigation, readExecutiveObjectiveReturnScope} from '@/lib/pilotage/executiveSignals';
 import {getPilotageSignalsCopy} from './pilotageSignalsCopy';
 import {ObjectiveMeasurementHistory} from './ObjectiveMeasurementHistory';
 import {PilotageMeasuredPlot} from './PilotageMeasuredPlot';
@@ -147,8 +151,9 @@ async function resolveOrganization(orgId: string) {
 
 const financialPeriodSource = "project_financial_periods";
 const staffingSource = "project_staffing_project_overview";
+const headcountSource = "p6_hr_visible_headcount";
 const exactReadSources = new Set([
-  financialPeriodSource, staffingSource, "project_projects", "hr_employees", "project_audits", "project_satisfaction_surveys",
+  financialPeriodSource, staffingSource, "project_projects", "project_audits", "project_satisfaction_surveys",
   "project_risks", "project_deliverables", "project_nonconformities", "project_actions",
   "pilotage_objectives", "pilotage_reports", "pilotage_objective_measurements",
 ]);
@@ -164,6 +169,11 @@ async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope;
   const financeAllowed=allowedFinanceOrganizationId===organization.id;
   const qualityAllowed=allowedQualityOrganizationId===organization.id;
   const read = async (table: string, options: { archived?: boolean; order?: string; objectiveProjectId?: string; objectiveIds?: readonly string[]; projectId?: string } = {}) => {
+    if(table==='project_nonconformities'){
+      const access=qualityAllowed?await supabase.rpc('p6_feature_authorized' as never,
+        {p_tenant:organization.id,p_feature:'quality.capa',p_permission:'READ'} as never):null;
+      if(access?.error||access?.data!==true){unavailableSources.push(table);return [];}
+    }
     const readPage = (withArchiveFilter: boolean) => {
       const request = (columns: string) => {
         let base = (supabase.from(table as never) as any)
@@ -220,7 +230,7 @@ async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope;
       objectives: scopedObjectives,
       reports: pilotageRowsForProject(reports, "reports", project?.id),
       objectiveMeasurements, financials, risks, nonconformities, deliverables,
-      prospects: [], staffing: [], actions: [], employees: [], absences: [], audits: [],
+      prospects: [], staffing: [], actions: [], headcount: null, absences: [], audits: [],
       satisfaction: [], offers: [], orders: [],
     };
   }
@@ -234,18 +244,25 @@ async function loadPilotage(orgId: string, focus: { scope: PilotageProjectScope;
       return value.rows;
     }catch{unavailableSources.push('commercial_opportunities');return [];}
   }
-  const [objectives, reports, objectiveMeasurements, projects, financials, risks, nonconformities, deliverables, prospects, staffing, actions, employees, absences, audits, satisfaction, offers, orders] = await Promise.all([
+  async function readHeadcount(){
+    const result=await supabase.from(headcountSource as never).select("total,active,probation,departures")
+      .eq("organization_id",organization.id).maybeSingle();
+    const headcount=result.error ? null : readHrVisibleHeadcount(result.data);
+    if(!headcount)unavailableSources.push(headcountSource);
+    return headcount;
+  }
+  const [objectives, reports, objectiveMeasurements, projects, financials, risks, nonconformities, deliverables, prospects, staffing, actions, headcount, absences, audits, satisfaction, offers, orders] = await Promise.all([
     read("pilotage_objectives", { order: "target_date" }), read("pilotage_reports", { order: "period_end" }),
     read("pilotage_objective_measurements", { archived: false, order: "measured_on" }),
     read("project_projects", { order: "code" }), readFinancials(),
     read("project_risks", { order: "review_date" }), read("project_nonconformities", { order: "due_date" }),
     read("project_deliverables", { order: "planned_date" }), readCommercialReporting(),
     read(staffingSource, { archived: false }), read("project_actions", { order: "due_date" }),
-    read("hr_employees", { archived: false }), read("hr_absence_requests", { archived: false }),
+    readHeadcount(), read("hr_absence_requests", { archived: false }),
     read("project_audits", { order: "audit_date" }), read("project_satisfaction_surveys", { order: "survey_month" }),
     read("offres", { archived: false }), read("commandes", { archived: false }),
   ]);
-  return { organization, objectives, reports, objectiveMeasurements, projects, financials, risks, nonconformities, deliverables, prospects, staffing, actions, employees, absences, audits, satisfaction, offers, orders,unavailableSources,cappedSources };
+  return { organization, objectives, reports, objectiveMeasurements, projects, financials, risks, nonconformities, deliverables, prospects, staffing, actions, headcount, absences, audits, satisfaction, offers, orders,unavailableSources,cappedSources };
 }
 
 const emptyObjective = { title: "", description: "", strategic_axis: "performance", status: "open", priority: "medium", owner_name: "", start_date: "", target_date: "", baseline_value: "0", current_value: "0", target_value: "100", unit: "%", confidence_percent: "60", management_comment: "" };
@@ -344,14 +361,19 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
   const staffingDescription = !staffingComplete ? "Source Staffing indisponible ou lecture limitée."
     : staffingCoverage === null ? "Aucun besoin de projet comparable dans la source Staffing."
       : demandCoverage.coveredProjects + " projet(s) comparable(s) sur " + demandCoverage.totalProjects + " lus · heures affectées / heures demandées.";
+  const opportunityRows = data?.prospects;
+  const canonicalCommerce = useMemo(
+    () => commerceMetrics((opportunityRows ?? []) as CommercialOpportunityMetric[], []),
+    [opportunityRows],
+  );
   const dashboardRows = useMemo<AnyRow[]>(() => {
     if (!data) return [];
     const activeProjects = data.projects.filter((row: AnyRow) => ["open", "active", "in_progress", "blocked"].includes(row.status));
-    const activeProspects = data.prospects.filter((row: AnyRow) => (row.currency??'EUR')==='EUR'&&!['archived','cancelled'].includes(String(row.status).toLowerCase())&&commercialOutcome(row)===null);
-    const canonicalCommerce=commerceMetrics(data.prospects as CommercialOpportunityMetric[],[]);
-    const commercialValue = data.unavailableSources.includes('commercial_opportunities')?null:canonicalCommerce.weighted;
+    const activeOpportunityCount = canonicalCommerce.openCount;
+    const commercialValue = canonicalCommerce.alerts.missingRevenue || canonicalCommerce.alerts.missingProbability
+      ? null : canonicalCommerce.weighted;
     const {production,cost,margin}=financialSummary;
-    const activeEmployees = data.employees.filter((row: AnyRow) => row.is_active !== false).length;
+    const activeEmployees = data.headcount?.active ?? null;
     // Different historical questionnaires are not a comparable mean. Count the
     // readable audit records; detail scores remain in the canonical Quality view.
     const auditScore = data.unavailableSources.includes('project_audits')?null:data.audits.length;
@@ -362,23 +384,23 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       : null;
     const row = (code: string, title: string, axis: string, value: number|null, unit: string, owner: string, status: string, comment: string) => ({ id: code, code, title, strategic_axis: axis, metric_value: value, current_value: value, baseline_value: null, target_value: null, unit, owner_name: owner, confidence_percent: null, status, priority: status === "blocked" ? "high" : status === "in_progress" ? "medium" : "low", target_date: null, management_comment: comment });
     return [
-      row("KPI-COM", "Pipeline commercial pondéré (EUR)", "Commerce", commercialValue, "€", "Direction commerciale", activeProspects.length ? "in_progress" : "planned", `${activeProspects.length} opportunité(s) active(s) ; valeur calculée depuis les probabilités commerciales.`),
+      row("KPI-COM", "Pipeline commercial pondéré (EUR)", "Commerce", commercialValue, "€", "Direction commerciale", activeOpportunityCount ? "in_progress" : "planned", `${activeOpportunityCount} opportunité(s) active(s) ; valeur calculée depuis les probabilités commerciales.`),
       row("KPI-PRJ", "Projets actifs", "Projets", activeProjects.length, "projets", "Direction des projets", activeProjects.some((item: AnyRow) => item.status === "blocked") ? "blocked" : "in_progress", `${activeProjects.length} projet(s) en exécution sur ${data.projects.length}.`),
-      row("KPI-RH", "Ressources actives", "Ressources humaines", activeEmployees, "ressources", "Direction RH", "completed", "Effectif actif disponible dans le tenant courant."),
+      row("KPI-RH", "Ressources actives", "Ressources humaines", activeEmployees, "ressources", "Direction RH", "completed", "Effectif actif du périmètre autorisé, issu de l’agrégat RH."),
       row("KPI-CAP", "Couverture des besoins projets", "Ressources humaines", staffingCoverage, "%", "Staffing & capacité", staffingCoverage===null?"planned":staffingCoverage < 80 ? "blocked" : staffingCoverage < 95 ? "in_progress" : "completed", staffingDescription),
       row("KPI-QUA", "Audits suivis", "Qualité", auditScore, "audits", "Direction qualité", "planned", "Audits accessibles ; aucun score moyen entre référentiels ou résultats historiques incompatibles."),
       row("KPI-FIN", "Marge consolidée", "Finance", margin, "%", "Direction financière", margin===null ? "planned" : margin < 10 ? "blocked" : margin < 20 ? "in_progress" : "completed", `${euro(production)} de production et ${euro(cost)} de coût total ; achats et frais constituent sa ventilation.`),
       row("KPI-ACT", "Actions ouvertes", "Actions", actionKpis.open, "actions", "PMO", actionKpis.late ? "blocked" : actionKpis.open ? "in_progress" : "completed", actionKpiDescription),
       row("KPI-SAT", "Satisfaction client", "Performance", satisfaction, "/ 5", "Direction clients", satisfaction === null ? "planned" : satisfaction < 3 ? "blocked" : satisfaction < 4 ? "in_progress" : "completed", `${data.satisfaction.length} mesure(s) de satisfaction consolidée(s).`),
     ].map(item=>{
-      const dependencies:Record<string,string[]>={'KPI-COM':['commercial_opportunities'],'KPI-PRJ':['project_projects'],'KPI-RH':['hr_employees'],'KPI-CAP':['project_staffing_project_overview'],'KPI-QUA':['project_audits'],'KPI-FIN':['project_financial_periods'],'KPI-ACT':['project_actions'],'KPI-SAT':['project_satisfaction_surveys']};
+      const dependencies:Record<string,string[]>={'KPI-COM':['commercial_opportunities'],'KPI-PRJ':['project_projects'],'KPI-RH':[headcountSource],'KPI-CAP':['project_staffing_project_overview'],'KPI-QUA':['project_audits'],'KPI-FIN':['project_financial_periods'],'KPI-ACT':['project_actions'],'KPI-SAT':['project_satisfaction_surveys']};
       const state = item.code==="KPI-FIN"?financialCostCoverage.state:pilotageSourceState(data, dependencies[item.code] ?? []);
       return state === "complete" ? item : {
         ...item, current_value: null, metric_value: null, status: "planned", priority: "low",
         management_comment: incompleteSourceMessage[state],
       };
     });
-  }, [data,financialSummary,financialCostCoverage.state,actionKpis,actionKpiDescription,staffingCoverage,staffingDescription]);
+  }, [data,canonicalCommerce,financialSummary,financialCostCoverage.state,actionKpis,actionKpiDescription,staffingCoverage,staffingDescription]);
   const rows: AnyRow[] = mode === "reports" ? data?.reports || [] : mode === "objectives" ? scopedObjectives : dashboardRows;
   const projectsVisible = allowedOrganizationId && allowedOrganizationId === data?.organization.id ? data.projects : [];
   const focusedProject = focus ? projectsVisible[0] : undefined;
@@ -509,15 +531,28 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     return [...counts].map(([name, value]) => ({name, value}));
   }, [data?.projects, mode, projectsSource, reportCopy]);
   const {production:totalProduction,cost:totalCost,margin:marginRate,etc:portfolioEtc,eac:portfolioEac}=financialSummary;
-  const criticalRisks = (data?.risks || []).filter((row: AnyRow) => Number(row.inherent_score || Number(row.probability || 0) * Number(row.impact || 0)) >= 12 && !["closed", "completed"].includes(row.status)).length;
-  const lateDeliverables = (data?.deliverables || []).filter((row: AnyRow) => deliveryIsOverdue({planned_date:row.planned_date??null,replanned_date:row.replanned_date,status:text(row.status),actual_date:row.actual_date},today)).length;
+  const criticalRisks = pilotageAlertCoverage(data, ["project_risks"]).complete
+    ? executiveRiskWithEvidence((data?.risks ?? []).map(row=>({
+        id:row.id, project_id:row.project_id, code:row.code, title:row.title, status:row.status,
+        probability:row.probability, impact:row.impact,
+      }))).value : null;
+  const lateDeliverables = (data?.deliverables || []).filter((row: AnyRow) => deliveryIsOverdue(row,today)).length;
   const overdueNc = (data?.nonconformities || []).filter((row: AnyRow) => !["closed", "completed"].includes(row.status) && row.due_date && row.due_date < new Date().toISOString().slice(0, 10)).length;
   const dashboardMetric = (code: string) => dashboardRows.find((row) => row.code === code)?.current_value ?? null;
-  const commerceSeries = useMemo(() => { const map = new Map<string, number>(); (data?.prospects || []).forEach((row: AnyRow) => { const key = commercialStageLabel(row.stage || ""); map.set(key, (map.get(key) || 0) + 1); }); return [...map].map(([name, value]) => ({ name, value })); }, [data?.prospects]);
+  const commerceSeries = canonicalCommerce.stages.map(({ stage, volume }) => ({
+    name: p6CommerceAnalysisStage(stage, language), value: volume,
+  }));
+  const commerceVolumeCopy = {
+    title: language === 'EN' ? 'Commerce — open opportunities by stage' : 'Commerce — opportunités ouvertes par étape',
+    description: language === 'EN' ? 'Count of open opportunities in the canonical EUR pipeline.' : 'Nombre d’opportunités ouvertes dans le pipeline canonique en euros.',
+    unit: language === 'EN' ? 'Opportunities' : 'Opportunités',
+    unavailable: language === 'EN' ? 'Pipeline unavailable' : 'Pipeline non consolidable',
+    unavailableReason: language === 'EN' ? 'The Commerce register is unavailable or incomplete.' : 'Le registre Commerce est indisponible ou incomplet.',
+  };
   const qualityCoverage=pilotageAlertCoverage(data,["project_risks","project_deliverables","project_nonconformities"]);
   const alertCoverage=pilotageAlertCoverage(data,["project_risks","project_deliverables","project_nonconformities","pilotage_objectives"]);
   const qualitySeries = [
-    {name:"Risques critiques",value:qualityCoverage.missing.includes("project_risks")?null:criticalRisks},
+    {name:"Risques critiques",value:criticalRisks},
     {name:"Livrables en retard",value:qualityCoverage.missing.includes("project_deliverables")?null:lateDeliverables},
     {name:"NC échues",value:qualityCoverage.missing.includes("project_nonconformities")?null:overdueNc},
     {name:"Actions ouvertes",value:pilotageAlertCoverage(data,["project_actions"]).complete?dashboardMetric("KPI-ACT"):null},
@@ -541,6 +576,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       const generated=await supabase.rpc("next_project_code",{
         target_organization_id:organizationId,target_year:new Date().getFullYear(),code_prefix:mode==="reports"?"RAP":"OBJ",
       });
+      if(generated.error?.message==="NUMBERING_LIMIT_REACHED")throw Error("NUMBERING_LIMIT_REACHED");
       if(generated.error||!generated.data)throw Error("Impossible de générer la référence.");
       code=generated.data;
     }
@@ -618,12 +654,19 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
     catch(error){const message=error instanceof Error?error.message:"Vérifiez les champs du formulaire.";formIssue=pilotageReportFormError(message,language,objectiveCopy.objectiveValidation);}
   }
   const alerts = [
-    {...reportCopy.alerts.risks, count: criticalRisks, tone: "critical", module: "quality", source:"risks"},
+    ...(criticalRisks === null ? [] : [{...reportCopy.alerts.risks, count: criticalRisks, tone: "critical" as const, module: "quality", source:"risks"}]),
     {...reportCopy.alerts.deliverables, count: lateDeliverables, tone: "warning", module: "quality", source:"deliverables"},
     {...reportCopy.alerts.nonconformities, count: overdueNc, tone: "risk", module: "quality", source:"nonconformities"},
     {...reportCopy.alerts.objectives, count: data.objectives.filter(row => row.status === "blocked").length, tone: "warning", module: "pilotage", source:"objectives"},
   ] as const;
   const activeAlerts=alerts.filter(item=>item.count>0);
+  const organizationNc=pilotageOrganizationNcEvidence(data.nonconformities,{
+    tenant:data.organization.id,organization:orgId,asOf:today,projectFocus:Boolean(focus),
+    complete:pilotageAlertCoverage(data,['project_nonconformities']).complete,
+  });
+  const organizationNcCopy=language==='EN'
+    ? {title:'Open organization nonconformities',source:'Quality register · organization scope · Detected through',empty:'No open organization nonconformities',detected:'Detected on',due:'Due date',reference:'Reference',titleColumn:'Title'}
+    : {title:'Non-conformités d’organisation ouvertes',source:'Registre Qualité · périmètre organisation · Détection jusqu’au',empty:'Aucune non-conformité d’organisation ouverte',detected:'Détectée le',due:'Échéance',reference:'Référence',titleColumn:'Intitulé'};
   const tutorial = mode === "objectives" ? objectiveCopy.objectiveTutorial : reportCopy.tutorial;
   const reportActionLabels={view:reportCopy.register.view,edit:reportCopy.register.edit,archive:reportCopy.register.archive,restore:reportCopy.register.restore};
   const rowActionLabels=mode==="objectives"?objectiveCopy.objectiveRegisterUi:reportActionLabels;
@@ -656,7 +699,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
       <P6KpiCard icon={CircleDollarSign} label={reportCopy.kpis.margin} value={formatPilotageReportPercent(marginRate,language)}
         description={reportCopy.kpis.marginDescription(reportMoney(totalProduction))} accent="amber"/>
       <P6KpiCard icon={AlertTriangle} label={reportCopy.kpis.criticalAlerts}
-        value={qualityCoverage.complete ? criticalRisks + lateDeliverables + overdueNc : reportCopy.common.unavailable}
+        value={qualityCoverage.complete && criticalRisks !== null ? criticalRisks + lateDeliverables + overdueNc : reportCopy.common.unavailable}
         description={reportCopy.kpis.criticalAlertsDescription} accent="rose"/>
     </P6KpiGrid>,
     scope: tab === "pilotage" && (!focus || focusedProject) && <P6FilterBar search={search} onSearch={setSearch} active={filtersActive} onReset={resetFilters} resultCount={visibleRows.length} totalCount={rows.length}>
@@ -720,7 +763,7 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
           description={projectsSource === "complete" ? (reportCopy.analysis.portfolioEmptyDescription) : (reportCopy.kpis.sourceUnavailable)} />
       </HrSectionCard>}</P6ChartGrid>
       <HrSectionCard icon={TrendingUp} title={reportCopy.analysis.decisionTitle} description={reportCopy.analysis.decisionDescription}><div className="grid gap-3 sm:grid-cols-2"><HrInfo label={reportCopy.analysis.production} value={reportMoney(totalProduction)} accent="indigo" /><HrInfo label={reportCopy.analysis.costs} value={reportMoney(totalCost)} accent="rose" /><HrInfo label={reportCopy.analysis.etc} value={reportMoney(portfolioEtc)} accent="amber" /><HrInfo label={reportCopy.analysis.eac} value={reportMoney(portfolioEac)} accent="amber" /><HrInfo label={reportCopy.analysis.margin} value={formatPilotageReportPercent(marginRate,language)} accent={marginRate===null?"slate":marginRate >= 20 ? "emerald" : marginRate >= 10 ? "amber" : "rose"} /><HrInfo label={reportCopy.analysis.publishedReports} value={publishedReportCount ?? (reportCopy.common.unavailable)} accent="sky" /></div><p className="mt-4 text-sm leading-5 text-slate-700 dark:text-slate-200">{marginRate===null?(reportCopy.analysis.marginUnavailable):marginRate < 15 ? (reportCopy.analysis.marginArbitration) : (reportCopy.analysis.marginControlled)}</p></HrSectionCard></div>}
-    {tab === "analyses" && mode === "dashboard" && <P6ChartGrid>{pilotageAlertCoverage(data,["commercial_opportunities"]).complete?<HrChartCard title="Commerce — opportunités par étape" description="Volume issu des opportunités Commerce canoniques, sans ressaisie dans Pilotage." exportConfig={{ type: "bar", data: commerceSeries, nameKey: "name", series: [{ key: "value", label: "Opportunités", color: "#38bdf8" }] }}><PilotageMeasuredPlot><BarChart data={commerceSeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" name="Opportunités" fill="#38bdf8" radius={[6,6,0,0]} /></BarChart></PilotageMeasuredPlot></HrChartCard>:<P6EmptyState title="Pipeline non consolidable" description="Le registre Commerce est indisponible ou incomplet."/>}<HrChartCard title="Qualité et actions — exposition à traiter" description="Risques, retards, non-conformités et actions ouvertes issus des registres opérationnels." exportConfig={{ type: "bar", data: qualitySeries, nameKey:"name", series: [{ key: "value", label: "Éléments", color: "#fb7185" }] }}><PilotageMeasuredPlot><BarChart data={qualitySeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" name="Éléments" fill="#fb7185" radius={[6,6,0,0]} /></BarChart></PilotageMeasuredPlot></HrChartCard></P6ChartGrid>}
+    {tab === "analyses" && mode === "dashboard" && <P6ChartGrid>{pilotageAlertCoverage(data,["commercial_opportunities"]).complete?<HrChartCard title={commerceVolumeCopy.title} description={commerceVolumeCopy.description} exportConfig={{ type: "bar", data: commerceSeries, nameKey: "name", series: [{ key: "value", label: commerceVolumeCopy.unit, color: "#38bdf8" }] }}><PilotageMeasuredPlot><BarChart data={commerceSeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" name={commerceVolumeCopy.unit} fill="#38bdf8" radius={[6,6,0,0]} /></BarChart></PilotageMeasuredPlot></HrChartCard>:<P6EmptyState title={commerceVolumeCopy.unavailable} description={commerceVolumeCopy.unavailableReason}/>}<HrChartCard title="Qualité et actions — exposition à traiter" description="Risques, retards, non-conformités et actions ouvertes issus des registres opérationnels." exportConfig={{ type: "bar", data: qualitySeries, nameKey:"name", series: [{ key: "value", label: "Éléments", color: "#fb7185" }] }}><PilotageMeasuredPlot><BarChart data={qualitySeries}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" interval={0} tick={{ fontSize: 10 }} /><YAxis allowDecimals={false} /><Tooltip /><Bar dataKey="value" name="Éléments" fill="#fb7185" radius={[6,6,0,0]} /></BarChart></PilotageMeasuredPlot></HrChartCard></P6ChartGrid>}
     {tab === "analyses" && mode === "objectives" && <P6ChartGrid><ObjectiveHistoryChart
       objectives={scopedObjectives} measurements={data.objectiveMeasurements} complete={objectiveHistoryCoverage.complete} year={objectiveYear}
     /></P6ChartGrid>}
@@ -737,6 +780,19 @@ export default function PilotageModulePage({ params, mode }: { params: Promise<{
             impact={item.impact} recommendation={item.action}
             action={href?<Link href={href} className={goldenSecondaryButtonClassName}>{reportCopy.alerts.sourceAction}</Link>:undefined}/>;
         })}</div>}
+    </HrSectionCard>}
+
+    {tab==="alerts"&&!focus&&<HrSectionCard icon={AlertTriangle} title={organizationNcCopy.title}
+      description={organizationNcCopy.source+' '+formatPilotageReportDate(today,language)}>
+      {organizationNc===null?<P6EmptyState title={reportCopy.kpis.sourceUnavailable}/>:<P6DataTable
+        label={organizationNcCopy.title} contextKey="pilotage-organization-nc" rows={organizationNc}
+        emptyTitle={organizationNcCopy.empty} canExport={false} canCopy={false}
+        columns={[
+          {key:'code',label:organizationNcCopy.reference,value:row=>row.code,render:row=><Link className="underline" href={row.href}>{row.code}</Link>},
+          {key:'title',label:organizationNcCopy.titleColumn,value:row=>row.title},
+          {key:'detected',label:organizationNcCopy.detected,value:row=>row.detected,displayValue:row=>row.detected?formatPilotageReportDate(row.detected,language):reportCopy.common.unavailable},
+          {key:'due',label:organizationNcCopy.due,value:row=>row.due,displayValue:row=>row.due?formatPilotageReportDate(row.due,language):reportCopy.common.unavailable},
+        ]}/>}
     </HrSectionCard>}
 
     {mode==='objectives' && objectiveValuesFromUrl.length>0 && !selectedInScope && !canShowForm && <P6EmptyState title={objectiveCopy.objectiveNotFound}

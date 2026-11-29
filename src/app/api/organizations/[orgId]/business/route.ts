@@ -7,7 +7,7 @@ import {postMortemErrors} from '@/lib/business/opportunityPostMortem';
 import {ptfOperations,ptfBusinessErrors,ptfClientErrors} from '@/lib/business/ptf';
 import {avvOperations,avvErrors,validateAvvPayload,type AvvOperation} from '@/lib/business/avv';
 import {commercialDocumentRegisterQuery,readCommercialDocumentRegister} from '@/lib/business/commercialDocumentRegister';
-import {requireOrganizationAccess} from '@/lib/server/authorization/requireOrganizationAccess';
+import {requireOrganizationAccess,ROLE_SIMULATION_COOKIE} from '@/lib/server/authorization/requireOrganizationAccess';
 import {PILOT_ROUTE_POLICIES} from '@/lib/server/authorization/pilotRoutes';
 import {commerceCockpitDay,commerceRecordId,type CommercePartyOpportunity,type CommerceOpportunityDetail} from '@/lib/business/commerceContinuity';
 import {commerceProbability,type CommercialOpportunityMetric} from '@/lib/business/commerceMetrics';
@@ -16,6 +16,7 @@ import {p6MeasuredNumber} from '@/lib/p6-ui/formatters';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {avvCommercialDocumentProjection} from '@/lib/business/avvCommercialDocuments';
 const headers={'Cache-Control':'private, no-store'};
+const simulatingRole=(request:Request)=>request.headers.get('cookie')?.split(';').some(value=>value.trimStart().startsWith(ROLE_SIMULATION_COOKIE+'='));
 async function context(orgId:string){const ctx=await getUiContext(orgId);const tenant=ctx?.tenants.find(t=>t.id===orgId||t.slug===orgId);if(!ctx||!tenant)throw new Error('TENANT_DENIED');return {ctx,tenant,db:await createClient()};}
 async function readLinkedProject({db,tenant,ctx}:Awaited<ReturnType<typeof context>>,opportunityId:string,signal:AbortSignal){
  if(!ctx.allowedModules.includes('projects'))return null;
@@ -59,7 +60,7 @@ async function readAvvCommercialDocuments({db,tenant}:Awaited<ReturnType<typeof 
   return documents?{tenant:tenant.id,opportunity:opportunityId,documents}:null;
  }catch{return null;}
 }
-function failure(message:string){if(message==='DOCUMENT_REGISTER_UNAVAILABLE')return NextResponse.json({error:message,message:'Le registre a changé pendant la recherche ou la source est indisponible. Relancez la lecture.'},{status:503,headers});const errors={...businessErrors,...ptfBusinessErrors,...ptfClientErrors,...avvErrors,...postMortemErrors};const code=Object.keys(errors).find(k=>message.includes(k));return NextResponse.json({error:code??'BACKEND_UNAVAILABLE',message:code?errors[code]:'Le service métier attendu n’est pas disponible. Aucun enregistrement n’a été confirmé.'},{status:code&&['TENANT_DENIED','ROLE_DENIED','GRANT_DENIED','ENTITLEMENT_DENIED'].includes(code)?403:code?400:503,headers});}
+function failure(message:string){if(message==='DOCUMENT_REGISTER_UNAVAILABLE')return NextResponse.json({error:message,message:'Le registre a changé pendant la recherche ou la source est indisponible. Relancez la lecture.'},{status:503,headers});const errors={...businessErrors,...ptfBusinessErrors,...ptfClientErrors,...avvErrors,...postMortemErrors};const code=Object.keys(errors).find(k=>message.includes(k));return NextResponse.json({error:code??'BACKEND_UNAVAILABLE',message:code?errors[code]:'Le service métier attendu n’est pas disponible. Aucun enregistrement n’a été confirmé.'},{status:code&&['TENANT_DENIED','ROLE_DENIED','GRANT_DENIED','ENTITLEMENT_DENIED','DELIVERY_SIMPLE_NOT_ALLOWED','DELIVERY_SIMPLE_INTERNAL_ONLY'].includes(code)?403:code==='NUMBERING_LIMIT_REACHED'?409:code==='NUMBERING_BACKEND_NOT_READY'?503:code?400:503,headers});}
 export async function GET(request:Request,{params}:{params:Promise<{orgId:string}>}){
  try{
   const {orgId}=await params;
@@ -69,6 +70,15 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
   const offset=Number(searchParams.get('offset')??0);
   if((moduleKey!=='commerce'&&moduleKey!=='projects')||!Number.isInteger(offset)||offset<0)throw Error('VALIDATION_ERROR');
   if(!ctx.allowedModules.includes(moduleKey))throw Error('ENTITLEMENT_DENIED');
+  const simpleDelivery=searchParams.getAll('simpleDelivery');
+  if(simpleDelivery.length){
+   const deliveryId=simpleDelivery.length===1?commerceRecordId(simpleDelivery[0]):null;
+   if(moduleKey!=='projects'||!deliveryId)throw Error('VALIDATION_ERROR');
+   if(simulatingRole(request))return NextResponse.json({producerId:null},{headers});
+   const result=await db.rpc('p6_simple_delivery_owner' as never,{p_tenant:tenant.id,p_deliverable:deliveryId} as never);
+   if(result.error)throw Error('BACKEND_UNAVAILABLE');
+   return NextResponse.json({producerId:commerceRecordId(typeof result.data==='string'?result.data:null)},{headers});
+  }
   const quoteId=searchParams.get('costingQuote'),orderId=searchParams.get('orderDocument'),ptfQuoteId=searchParams.get('ptfQuote'),avvOpportunityId=searchParams.get('avvOpportunity');
   const avvDocuments=searchParams.getAll('avvDocuments');
   if(avvDocuments.length&&(avvDocuments.length!==1||avvDocuments[0]!=='1'||searchParams.getAll('avvOpportunity').length!==1||!avvOpportunityId))throw Error('VALIDATION_ERROR');
@@ -143,19 +153,30 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
     ...(includeDocuments?{commercialSource}:{})},{headers});
   }
   if(orderId&&r.data&&typeof r.data==='object'&&!Array.isArray(r.data)){
-   // The order RPC authorizes the read first. Expose only the exact canonical relation still visible under RLS.
+   // Reuse the source authorized by the order detail, then authorize the project independently.
    const scopedOrder=commerceRecordId(orderId);
-   if(!scopedOrder||!('order' in r.data)||!r.data.order||typeof r.data.order!=='object'||
-      !('id' in r.data.order)||r.data.order.id!==scopedOrder)throw Error('BACKEND_UNAVAILABLE');
-   const source=await db.from('commercial_documents').select('opportunity_id').eq('organization_id',tenant.id)
-    .eq('id',orderId).eq('document_type','order').abortSignal(request.signal).maybeSingle();
-   const opportunityId=source.error?null:commerceRecordId(source.data?.opportunity_id);
-   const handover=opportunityId?await readOrderHandover(scope,scopedOrder,opportunityId,request.signal):null;
-   return NextResponse.json({...r.data,sourceOpportunityId:source.error?null:source.data?.opportunity_id??null,handover},{headers});
+   const order='order' in r.data?r.data.order:null;
+   if(!scopedOrder||!order||typeof order!=='object'||!('id' in order)||order.id!==scopedOrder||
+      !('organization_id' in order)||order.organization_id!==tenant.id)throw Error('BACKEND_UNAVAILABLE');
+   const sourceOpportunityId='opportunity_id' in order?commerceRecordId(order.opportunity_id):null;
+   const handover=sourceOpportunityId?await readOrderHandover(scope,scopedOrder,sourceOpportunityId,request.signal):null;
+   return NextResponse.json({...r.data,sourceOpportunityId,handover},{headers});
   }
   return NextResponse.json(r.data,{headers});
  }catch(e){return failure(e instanceof Error?e.message:'');}
 }
 export async function POST(request:Request,{params}:{params:Promise<{orgId:string}>}){
- try{if(!sameOriginBusinessRequest(request))return NextResponse.json({error:'FORBIDDEN',message:'Origine de la demande non autorisée.'},{status:403,headers});if(Number(request.headers.get('content-length')??0)>100000)throw new Error('VALIDATION_ERROR');const {orgId}=await params;const {ctx,tenant,db}=await context(orgId);const b=validateBusinessCommand(await request.json());if(['CONFIGURE_NUMBERING','PUBLISH_GATE_TEMPLATE','CONFIGURE_MARGIN_POLICY'].includes(b.operation)){if(!ctx.canAdmin)throw new Error('ROLE_DENIED');}else if(!businessCommandModules(b.operation,b.payload).some(key=>ctx.allowedModules.includes(key)))throw new Error('ENTITLEMENT_DENIED');const isAvv=(avvOperations as readonly string[]).includes(b.operation);if(isAvv){if(!b.targetId)throw Error('VALIDATION_ERROR');validateAvvPayload(b.operation as AvvOperation,b.payload);}const rpc=isAvv?'p6_avv_command':(ptfOperations as readonly string[]).includes(b.operation)?'p6_ptf_command':'p6_business_command';const r=await db.rpc(rpc as never,{p_tenant:tenant.id,p_operation:b.operation,p_request:b.requestId,p_target:b.targetId,p_payload:b.payload,p_reason:b.reason} as never);if(r.error)throw new Error(r.error.message);return NextResponse.json({ok:true,result:r.data},{headers});}catch(e){return failure(e instanceof Error?e.message:'');}
+ try{if(!sameOriginBusinessRequest(request))return NextResponse.json({error:'FORBIDDEN',message:'Origine de la demande non autorisée.'},{status:403,headers});if(Number(request.headers.get('content-length')??0)>100000)throw new Error('VALIDATION_ERROR');const {orgId}=await params;const {ctx,tenant,db}=await context(orgId);const b=validateBusinessCommand(await request.json());if(['CONFIGURE_NUMBERING','PUBLISH_GATE_TEMPLATE','CONFIGURE_MARGIN_POLICY'].includes(b.operation)){if(!ctx.canAdmin)throw new Error('ROLE_DENIED');}else if(!businessCommandModules(b.operation,b.payload).some(key=>ctx.allowedModules.includes(key)))throw new Error('ENTITLEMENT_DENIED');
+ if(b.operation==='DELIVERY_POLICY'){
+  const {segregated,requiredLevels}=b.payload;
+  if(!Array.isArray(requiredLevels)||(segregated!==undefined&&typeof segregated!=='boolean'))throw Error('VALIDATION_ERROR');
+  if(segregated===false){
+   if(simulatingRole(request))throw Error('GRANT_DENIED');
+   if(!b.targetId||requiredLevels.length!==1||requiredLevels[0]!=='SELF_CHECK')throw Error('VALIDATION_ERROR');
+   // The database command enforces owner eligibility, even on idempotent replays.
+   const capability=await db.rpc('p6_simple_delivery_owner' as never,{p_tenant:tenant.id,p_deliverable:b.targetId} as never);
+   if(capability.error)throw Error('BACKEND_UNAVAILABLE');
+  }else if(!requiredLevels.includes('SELF_CHECK')||!requiredLevels.includes('CROSS_CHECK'))throw Error('VALIDATION_ERROR');
+ }
+ const isAvv=(avvOperations as readonly string[]).includes(b.operation);if(isAvv){if(!b.targetId)throw Error('VALIDATION_ERROR');validateAvvPayload(b.operation as AvvOperation,b.payload);}const rpc=isAvv?'p6_avv_command':(ptfOperations as readonly string[]).includes(b.operation)?'p6_ptf_command':'p6_business_command';const r=await db.rpc(rpc as never,{p_tenant:tenant.id,p_operation:b.operation,p_request:b.requestId,p_target:b.targetId,p_payload:b.payload,p_reason:b.reason} as never);if(r.error)throw new Error(r.error.message);return NextResponse.json({ok:true,result:r.data},{headers});}catch(e){return failure(e instanceof Error?e.message:'');}
 }

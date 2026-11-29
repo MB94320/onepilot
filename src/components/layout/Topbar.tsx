@@ -1,7 +1,10 @@
 "use client";
+import LanguageFlag from "@/components/branding/LanguageFlag";
+import { getAuthEntryCopy } from "@/components/auth/authEntryCopy";
+import TopbarPopup from "@/components/layout/TopbarPopup";
 import { P6TenantSwitcher, useP6Tenant } from "@/components/p6/P6TenantContext";
 import { contextualNavigationForPath, localNavigationForPath, navigationEntryForPath, navigationModuleAliases } from "@/lib/business/navigation";
-import { activeAdminMembership, adminRole, type AdminMembership } from "@/lib/admin/adminContext";
+import { adminNavigationTarget, type AdminMembership } from "@/lib/admin/adminContext";
 import { normalizeSearch } from '@/lib/p6-ui/search';
 
 import {
@@ -70,6 +73,7 @@ import { useThemePreference } from "@/lib/useThemePreference";
 const supabase = createClient();
 
 type TopbarProps = {
+  inRoleSimulation: boolean;
   toggleSidebar: () => void;
 };
 
@@ -309,112 +313,6 @@ function formatNotificationDate(
   ).format(new Date(value));
 }
 
-function FlagFR() {
-  return (
-    <svg
-      className="h-3 w-[18px] shrink-0 rounded-sm shadow-sm"
-      viewBox="0 0 3 2"
-      aria-hidden="true"
-    >
-      <path
-        fill="#EC1B24"
-        d="M0 0h3v2H0z"
-      />
-
-      <path
-        fill="#fff"
-        d="M0 0h2v2H0z"
-      />
-
-      <path
-        fill="#00266F"
-        d="M0 0h1v2H0z"
-      />
-    </svg>
-  );
-}
-
-function FlagEN() {
-  return (
-    <svg
-      className="h-3 w-[18px] shrink-0 rounded-sm shadow-sm"
-      viewBox="0 0 50 30"
-      aria-hidden="true"
-    >
-      <clipPath id="onepilot-flag-en">
-        <path d="M0 0v30h50V0z" />
-      </clipPath>
-
-      <g clipPath="url(#onepilot-flag-en)">
-        <path
-          d="M0 0v30h50V0z"
-          fill="#012169"
-        />
-
-        <path
-          d="M0 0l50 30M50 0L0 30"
-          stroke="#fff"
-          strokeWidth="6"
-        />
-
-        <path
-          d="M0 0l50 30M50 0L0 30"
-          stroke="#C8102E"
-          strokeWidth="4"
-        />
-
-        <path
-          d="M25 0v30M0 15h50"
-          stroke="#fff"
-          strokeWidth="10"
-        />
-
-        <path
-          d="M25 0v30M0 15h50"
-          stroke="#C8102E"
-          strokeWidth="6"
-        />
-      </g>
-    </svg>
-  );
-}
-
-function FlagES() {
-  return (
-    <svg
-      className="h-3 w-[18px] shrink-0 rounded-sm shadow-sm"
-      viewBox="0 0 3 2"
-      aria-hidden="true"
-    >
-      <path
-        fill="#C8102E"
-        d="M0 0h3v2H0z"
-      />
-
-      <path
-        fill="#FFD100"
-        d="M0 .5h3v1H0z"
-      />
-    </svg>
-  );
-}
-
-function LanguageFlag({
-  language,
-}: {
-  language: LanguageCode;
-}) {
-  if (language === "EN") {
-    return <FlagEN />;
-  }
-
-  if (language === "ES") {
-    return <FlagES />;
-  }
-
-  return <FlagFR />;
-}
-
 export default function Topbar(props: TopbarProps) {
   const pathname = usePathname();
   const navigationSearch = useSearchParams();
@@ -493,14 +391,12 @@ export default function Topbar(props: TopbarProps) {
   const searchRef =
     useRef<HTMLDivElement>(null);
 
-  const languageRef =
-    useRef<HTMLDivElement>(null);
-
-  const profileRef =
-    useRef<HTMLDivElement>(null);
-
-  const notificationRef =
-    useRef<HTMLDivElement>(null);
+  const languageRef = useRef<HTMLButtonElement>(null);
+  const profileRef = useRef<HTMLButtonElement>(null);
+  const notificationRef = useRef<HTMLButtonElement>(null);
+  const languagePopupId = useId();
+  const profilePopupId = useId();
+  const notificationPopupId = useId();
 
   const t =
     getTranslations(language);
@@ -594,34 +490,6 @@ function getHref(path: string) {
         setSearchOpen(false);
       }
 
-      if (
-        languageRef.current &&
-        !languageRef.current.contains(
-          target,
-        )
-      ) {
-        setLanguageOpen(false);
-      }
-
-      if (
-        profileRef.current &&
-        !profileRef.current.contains(
-          target,
-        )
-      ) {
-        setProfileOpen(false);
-      }
-
-      if (
-        notificationRef.current &&
-        !notificationRef.current.contains(
-          target,
-        )
-      ) {
-        setNotificationsOpen(
-          false,
-        );
-      }
     }
 
     document.addEventListener(
@@ -983,7 +851,7 @@ function getHref(path: string) {
 
   const subscriptionPlan = canonicalSubscription.data?.planName || t.topbar.configureSubscription;
 
-  const canOpenAdministration = tenantContext.canAdmin && (tenantContext.isFounder || Boolean(activeMembership && activeAdminMembership(activeMembership as AdminMembership) && adminRole(activeMembership.role)));
+  const adminTarget = adminNavigationTarget({ reference: orgId, canAdmin: tenantContext.canAdmin, founder: tenantContext.isFounder, inSimulation: props.inRoleSimulation, membership: (activeMembership as AdminMembership | undefined) ?? null });
 
   function handleThemeChange() {
     const nextTheme =
@@ -998,7 +866,9 @@ function getHref(path: string) {
   function handleLanguageChange(
     nextLanguage: LanguageCode,
   ) {
+    if (nextLanguage === "ES") return;
     setLanguageOpen(false);
+    languageRef.current?.focus({ preventScroll: true });
 
     window.localStorage.setItem(
       LANGUAGE_STORAGE_KEY,
@@ -1114,37 +984,26 @@ function getHref(path: string) {
 
   if (!isMounted) {
     return (
-      <header className="h-[64px] shrink-0 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950" />
+      <header className="p6-topbar-size shrink-0 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950" />
     );
   }
 
   const contextualAction = orgId ? contextualNavigationForPath(pathname.slice(`/${encodeURIComponent(orgId)}`.length),tenantContext.allowedModules) : null;
+  const sectionLabel = activeNavigation?.sectionLabel || "P6ONE SaaS";
+  const chapterLabel = activeNavigation?.chapterLabel || t.topbar.workspace;
   return (
-    <header className="relative z-30 flex h-[64px] shrink-0 items-center border-b border-slate-200 bg-white px-3 shadow-sm sm:px-4 dark:border-slate-800 dark:bg-slate-950">
+    <header data-p6-sticky-topbar className="@container/p6-topbar p6-topbar-size flex shrink-0 items-center border-b border-slate-200 bg-white px-3 shadow-sm sm:px-4 dark:border-slate-800 dark:bg-slate-950">
       <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
         <button type="button" onClick={props.toggleSidebar} aria-label={shellCopy.topbar.openNavigation} aria-haspopup="dialog" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 lg:hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-indigo-950/40"><Menu className="h-5 w-5" /></button>
-        <div className="min-w-0 flex-1 sm:flex-initial">
-          <nav aria-label={shellCopy.topbar.breadcrumb} className="hidden max-w-[220px] items-center gap-2 text-[10px] font-bold tracking-wide text-slate-500 sm:flex dark:text-slate-400">
-            <span>
-              {activeNavigation
-                ?.sectionLabel ||
-                "P6ONE SaaS"}
-            </span>
+        <nav aria-label={shellCopy.topbar.breadcrumb} className="hidden min-w-0 max-w-[15rem] items-center gap-1.5 whitespace-nowrap text-[10px] font-bold tracking-wide text-slate-500 @min-[720px]/p6-topbar:flex dark:text-slate-400">
+          <span title={sectionLabel} className="max-w-[48%] shrink-0 truncate">{sectionLabel}</span>
+          <span aria-hidden className="shrink-0">/</span>
+          <span aria-current="page" title={chapterLabel} className="min-w-0 truncate text-slate-700 dark:text-slate-300">{chapterLabel}</span>
+        </nav>
 
-            <span aria-hidden>/</span>
-
-            <span aria-current="page" className="truncate text-slate-700 dark:text-slate-300">
-              {activeNavigation
-                ?.chapterLabel ||
-                t.topbar.workspace}
-            </span>
-          </nav>
-
-          <div className="flex min-w-0 items-center gap-2 sm:mt-1">
-            <Building2 className="hidden h-3.5 w-3.5 shrink-0 text-indigo-500 sm:block" />
-
-            <P6TenantSwitcher />
-          </div>
+        <div data-p6-topbar-context className="flex min-w-0 max-w-[14rem] flex-1 items-center gap-2 @min-[720px]/p6-topbar:flex-initial">
+          <Building2 aria-hidden className="hidden h-3.5 w-3.5 shrink-0 text-indigo-500 @min-[720px]/p6-topbar:block" />
+          <P6TenantSwitcher />
         </div>
 
         {contextualAction && <Link href={getHref(contextualAction.href)} aria-label={`${shellCopy.topbar.openDestination} ${getShellRouteLabel(shellCopy, contextualAction.href, contextualAction.label)}`} title={getShellRouteLabel(shellCopy, contextualAction.href, contextualAction.label)} className="hidden shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-indigo-500 xl:inline-flex dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">{getShellRouteLabel(shellCopy, contextualAction.href, contextualAction.label)}</Link>}
@@ -1152,7 +1011,7 @@ function getHref(path: string) {
           ref={searchRef}
           onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget)){setSearchOpen(false);setActiveSearchResult(null);}}}
           onKeyDown={event=>{if(event.key==='Escape'&&searchVisible&&!event.nativeEvent.isComposing){event.preventDefault();closeSearch();}}}
-          className={`relative ml-0 min-w-0 flex-1 lg:ml-5 ${!orgId ? "hidden" : "hidden md:block"}`}
+          className={`relative min-w-0 flex-1 ${!orgId ? "hidden" : "hidden @min-[760px]/p6-topbar:block"}`}
         >
           <div className="relative mx-auto max-w-xl">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -1300,7 +1159,7 @@ function getHref(path: string) {
       </div>
 
       <div className="ml-2 flex shrink-0 items-center gap-1 sm:ml-3 sm:gap-2">
-        <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-gradient-to-r from-slate-50 to-white px-3 py-2 xl:flex dark:border-slate-800 dark:from-slate-900 dark:to-slate-950">
+        <div className="hidden h-10 items-center gap-2 rounded-xl border border-slate-200 bg-gradient-to-r from-slate-50 to-white px-3 @min-[880px]/p6-topbar:flex dark:border-slate-800 dark:from-slate-900 dark:to-slate-950">
           <CalendarDays className="h-3.5 w-3.5 text-indigo-500" />
 
           <span className="max-w-[220px] truncate text-[10px] font-bold capitalize text-slate-500 dark:text-slate-400">
@@ -1308,17 +1167,18 @@ function getHref(path: string) {
           </span>
         </div>
 
-        <div
-          ref={notificationRef}
-          className="relative"
-        >
+        <div className="relative">
           <button
+            ref={notificationRef}
             type="button"
             onClick={openNotifications}
+            aria-haspopup="dialog"
+            aria-expanded={notificationsOpen}
+            aria-controls={notificationsOpen ? notificationPopupId : undefined}
             aria-label={
               t.topbar.notifications
             }
-            className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400 dark:hover:border-indigo-900 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
+            className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400 dark:hover:border-indigo-900 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
           >
             <Bell className="h-4 w-4" />
 
@@ -1334,7 +1194,7 @@ function getHref(path: string) {
           </button>
 
           {notificationsOpen && (
-            <div className="absolute right-0 top-full mt-2 w-[360px] max-w-[calc(100vw-24px)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950">
+            <TopbarPopup id={notificationPopupId} label={t.topbar.notifications} anchor={notificationRef} preferredWidth={360} setOpen={setNotificationsOpen}>
               <div className="flex items-start justify-between border-b border-slate-100 bg-gradient-to-r from-indigo-50/80 via-white to-violet-50/60 px-4 py-4 dark:border-slate-800 dark:from-indigo-950/30 dark:via-slate-950 dark:to-violet-950/20">
                 <div className="flex items-start gap-3">
                   <div className="rounded-xl bg-indigo-100 p-2 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
@@ -1361,11 +1221,10 @@ function getHref(path: string) {
                 <button
                   type="button"
                   aria-label={shellCopy.topbar.closeNotifications}
-                  onClick={() =>
-                    setNotificationsOpen(
-                      false,
-                    )
-                  }
+                  onClick={() => {
+                    setNotificationsOpen(false);
+                    notificationRef.current?.focus({ preventScroll: true });
+                  }}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white hover:text-slate-700 dark:hover:bg-slate-900 dark:hover:text-white"
                 >
                   <X className="h-4 w-4" />
@@ -1490,16 +1349,17 @@ function getHref(path: string) {
                   }
                 </Link>
               </div>
-            </div>
+            </TopbarPopup>
           )}
         </div>
 
-        <div
-          ref={languageRef}
-          className="relative"
-        >
+        <div className="relative">
           <button
+            ref={languageRef}
             type="button"
+            aria-haspopup="dialog"
+            aria-expanded={languageOpen}
+            aria-controls={languageOpen ? languagePopupId : undefined}
             onClick={() => {
               setLanguageOpen(
                 (currentValue) =>
@@ -1515,7 +1375,7 @@ function getHref(path: string) {
             aria-label={
               t.topbar.language
             }
-            className="inline-flex h-10 w-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-xs font-black text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 sm:w-auto sm:px-3 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:hover:border-indigo-900 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
+            className="inline-flex h-10 w-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-xs font-black text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-500 sm:w-auto sm:px-3 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:hover:border-indigo-900 dark:hover:bg-indigo-950/30 dark:hover:text-indigo-300"
           >
             <LanguageFlag
               language={language}
@@ -1529,7 +1389,8 @@ function getHref(path: string) {
           </button>
 
           {languageOpen && (
-            <div className="absolute right-0 top-full mt-2 w-48 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl dark:border-slate-800 dark:bg-slate-950">
+            <TopbarPopup id={languagePopupId} label={t.topbar.language} anchor={languageRef} preferredWidth={224} setOpen={setLanguageOpen}>
+              <div className="p-2">
               <div className="px-2 pb-2 pt-1">
                 <div className="flex items-center gap-2">
                   <Globe2 className="h-4 w-4 text-indigo-500" />
@@ -1547,13 +1408,15 @@ function getHref(path: string) {
                   <button
                     key={item.code}
                     type="button"
+                    disabled={item.code === "ES"}
+                    aria-pressed={item.code === "ES" ? undefined : language === item.code}
                     onClick={() =>
                       handleLanguageChange(
                         item.code,
                       )
                     }
-                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left transition ${
-                      language ===
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left transition focus-visible:outline-2 focus-visible:outline-indigo-500 ${
+                      item.code === "ES" ? "cursor-not-allowed text-slate-500 dark:text-slate-400" : language ===
                       item.code
                         ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/30 dark:text-indigo-300"
                         : "text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-900"
@@ -1567,7 +1430,7 @@ function getHref(path: string) {
                       />
 
                       <div>
-                        <p className="text-xs font-bold">
+                        <p lang={item.code.toLowerCase()} className="text-xs font-bold">
                           {item.label}
                         </p>
 
@@ -1577,14 +1440,16 @@ function getHref(path: string) {
                       </div>
                     </div>
 
-                    {language ===
-                      item.code && (
-                      <Check className="h-4 w-4" />
+                    {item.code === "ES" ? (
+                      <span className="text-[10px]">{getAuthEntryCopy(language).frame.languageComingSoon}</span>
+                    ) : language === item.code && (
+                      <Check aria-hidden className="h-4 w-4" />
                     )}
                   </button>
                 ),
               )}
-            </div>
+              </div>
+            </TopbarPopup>
           )}
         </div>
 
@@ -1601,13 +1466,14 @@ function getHref(path: string) {
           )}
         </button>
 
-        <div
-          ref={profileRef}
-          className="relative"
-        >
+        <div className="relative">
           <button
+            ref={profileRef}
             type="button"
             aria-label={shellCopy.topbar.openUserMenu}
+            aria-haspopup="dialog"
+            aria-expanded={profileOpen}
+            aria-controls={profileOpen ? profilePopupId : undefined}
             onClick={() => {
               setProfileOpen(
                 (currentValue) =>
@@ -1620,7 +1486,7 @@ function getHref(path: string) {
 
               setLanguageOpen(false);
             }}
-            className="flex h-10 w-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-gradient-to-r from-slate-50 to-white p-1.5 transition hover:border-indigo-200 sm:w-auto sm:pr-2 dark:border-slate-800 dark:from-slate-900 dark:to-slate-950 dark:hover:border-indigo-900"
+            className="flex h-10 w-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-gradient-to-r from-slate-50 to-white p-1.5 transition hover:border-indigo-200 focus-visible:outline-2 focus-visible:outline-indigo-500 sm:w-auto sm:pr-2 dark:border-slate-800 dark:from-slate-900 dark:to-slate-950 dark:hover:border-indigo-900"
           >
             <AccountAvatar avatarUrl={accountAvatar.avatarUrl} fullName={userFullName} size={28} className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 to-violet-600 text-[10px] font-black text-white" />
 
@@ -1642,7 +1508,7 @@ function getHref(path: string) {
           </button>
 
           {profileOpen && (
-            <div className="absolute right-0 top-full mt-2 w-72 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950">
+            <TopbarPopup id={profilePopupId} label={shellCopy.topbar.openUserMenu} anchor={profileRef} preferredWidth={288} setOpen={setProfileOpen}>
               <div className="border-b border-slate-100 bg-gradient-to-br from-indigo-50/80 via-white to-violet-50/60 p-4 dark:border-slate-800 dark:from-indigo-950/30 dark:via-slate-950 dark:to-violet-950/20">
                 <div className="flex items-center gap-3">
                   <AccountAvatar avatarUrl={accountAvatar.avatarUrl} fullName={userFullName} size={48} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-sm font-black text-white shadow-lg shadow-indigo-200 dark:shadow-none" />
@@ -1734,14 +1600,14 @@ function getHref(path: string) {
                 <Link href={getHref("/account/privacy")} onClick={() => setProfileOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 hover:bg-indigo-50 dark:text-slate-300 dark:hover:bg-indigo-950">{shellCopy.topbar.privacy}</Link>
                 <Link href={getHref("/security")} onClick={() => setProfileOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 hover:bg-indigo-50 dark:text-slate-300 dark:hover:bg-indigo-950">{shellCopy.topbar.sessions}</Link>
                 <Link href="/select-organization" onClick={() => setProfileOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 hover:bg-indigo-50 dark:text-slate-300 dark:hover:bg-indigo-950">{shellCopy.topbar.organization}</Link></>}
-                {canOpenAdministration && (
+                {adminTarget && (
                   <Link
-                    href={getHref("/admin")}
+                    href={adminTarget === "tenant" ? getHref("/admin") : "/platform/admin"}
                     onClick={() => setProfileOpen(false)}
                     className="flex items-center gap-3 rounded-xl px-3 py-3 text-xs font-bold text-slate-600 transition hover:bg-amber-50 hover:text-amber-700 dark:text-slate-300 dark:hover:bg-amber-950/30 dark:hover:text-amber-300"
                   >
                     <Settings className="h-4 w-4" />
-                    {orgId ? shellCopy.topbar.organizationAdministration : shellCopy.topbar.platformAdministration}
+                    {adminTarget === "tenant" ? shellCopy.topbar.organizationAdministration : shellCopy.topbar.platformAdministration}
                   </Link>
                 )}
 
@@ -1767,7 +1633,7 @@ function getHref(path: string) {
                   </p>
                 </div>
               </div>
-            </div>
+            </TopbarPopup>
           )}
         </div>
       </div>

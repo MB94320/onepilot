@@ -41,6 +41,9 @@ import { resourceWorkspaceDefaults, resourceWorkspaceAliases, resourceWorkspace,
 import {useResourceCapabilities} from '@/components/hr/ResourceCapabilities';
 import {resourceDirectoryCurrencies} from '@/lib/hr/resourceDirectoryCurrency';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
+import {NexaFounderResourceDirectory} from '@/components/hr/NexaFounderRecordViews';
+import {nexaFounderScope} from '@/lib/hr/nexaFounderRecords';
 
 const supabase = createClient();
 
@@ -203,7 +206,7 @@ async function loadHrAuditHistory(
     .order("performed_at", { ascending: false })
     .limit(25);
   if (error) throw new Error("Historique RH indisponible. Aucun historique local ne remplace la trace serveur.");
-  return ((data ?? []) as unknown as ResourceAuditRow[]).map(resourceAuditPresentation);
+  return ((data ?? []) as unknown as ResourceAuditRow[]).map(row => resourceAuditPresentation(row));
 }
 
 
@@ -432,6 +435,8 @@ export default function HrResourcesPage({
 }) {
   const { orgId } = use(params);
   const capabilities=useResourceCapabilities();
+  const {active,isFounder,canOpenDemo}=useP6Tenant();
+  const founderScope=nexaFounderScope(active?.id,isFounder&&canOpenDemo&&capabilities.canRead);
   const queryClient = useQueryClient();
 
   const [resourceQuery, updateResourceQuery] = useWorkspaceQuery(resourceWorkspaceDefaults, resourceWorkspaceAliases);
@@ -730,7 +735,8 @@ export default function HrResourcesPage({
     auditEvents.length - seenAuditCount,
   );
 
-  const hasEditor = capabilities.canWrite && (isMemberFormOpen || editingEmployeeId !== null);
+  const projectedDirectory=founderScope&&data.employees.length===0;
+  const hasEditor = !projectedDirectory&&capabilities.canWrite && (isMemberFormOpen || editingEmployeeId !== null);
   return (
     <P6PageShell composition={{
         header: <P6PageHeader
@@ -780,7 +786,7 @@ export default function HrResourcesPage({
                   </span>
                 )}
               </P6Button>
-          </>} primaryAction={
+          </>} primaryAction={!projectedDirectory&&
               <P6Button
                 variant="primary"
                 onClick={() => setIsMemberFormOpen(true)}
@@ -807,7 +813,7 @@ export default function HrResourcesPage({
             onUpdated={handleEmployeeUpdated}
           />
         </>,
-        kpis: <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        kpis: !projectedDirectory&&<section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <MetricCard meaning="context"
             label="Effectif total"
             value={filteredEmployees.length}
@@ -840,13 +846,13 @@ export default function HrResourcesPage({
             accent="rose"
           />
         </section>,
-        scope: <HrDirectoryFilters
+        scope: !projectedDirectory&&<HrDirectoryFilters
               employees={data.employees}
               value={filters}
               onChange={setFilters}
               resultCount={filteredEmployees.length}
             />,
-        selector: <div className="space-y-3">
+        selector: projectedDirectory ? <BusinessWorkflowNav/> : <div className="space-y-3">
           <BusinessWorkflowNav/>
           <P6WorkflowSelector label="Espace du registre Ressources" value={activeTab} onChange={setActiveTab} items={[{key:"directory",label:"Registre"},{key:"graphs",label:"Analyses"},{key:"alerts",label:"Alertes"}]}/>
         </div>,
@@ -858,7 +864,10 @@ export default function HrResourcesPage({
             ? <P6Loading label="Chargement de l’historique RH…"/>
             : <AuditHistoryPanel events={auditEvents} onClose={() => setIsHistoryOpen(false)} />
       )}
-        {data.employees.length > 0 ? (
+        {projectedDirectory ? <NexaFounderResourceDirectory orgId={orgId} selected={selectedResource.resource}
+          onSelect={resource=>setSelectedResource({resource})} search={filters.search}
+          onSearch={search=>setFilters({...filters,search})}/>
+        : data.employees.length > 0 ? (
           <>
 
 

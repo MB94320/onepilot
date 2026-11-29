@@ -1,4 +1,5 @@
 "use client";
+import {deliveryIsOverdue} from '@/lib/business/deliveryDate';
 import {auditSummaryColumns,projectEventColumns} from '@/lib/projects/auditPublicReadModel';
 import {readCompatibleAuditSummary,legacyAuditSummaryNotice} from '@/lib/projects/auditSummaryCompatibility';
 
@@ -17,6 +18,7 @@ import {sortGoldenRows} from '@/lib/projects/goldenModel';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
 import {readPlanningWorkspace,planningWorkspaceQuery,readProjectRecordSelection,readProjectRecordDependencyFrom,projectRecordSelectionQuery,resolveProjectRecordSelection,projectRecordDependencies,timelineMilestoneMatches,timelineProjectMatches,timelineProjectSearchText,type PlanningWorkspaceView,type PlanningFilterKey} from '@/lib/projects/planningWorkspaceNavigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
+import {projectActualMarginPercent} from "@/lib/projects/projectFinanceOverview";
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import { P6Info as HrInfo, P6EntityCard, P6PropertyGrid, P6ActionMenu, P6KpiCard as HrMetricCard, P6KpiGroup, P6PageHeader, P6PageShell, P6SectionCard as HrSectionCard, P6SemanticBadge, P6Button, P6EmptyState } from "@/components/p6/P6Primitives";
 import { P6RecordStatusBadge as HrStatusBadge } from "@/components/p6/P6BusinessBadge";
@@ -33,6 +35,7 @@ import {
   CheckCircle2,
   CircleDollarSign,
   Clock3,
+  FileText,
   FolderKanban,
   Gauge,
   GitBranch,
@@ -74,14 +77,16 @@ import { useP6CanonicalDirtyGuard } from "@/components/p6/useP6DirtyGuard";
 import { P6DateInput } from "@/components/p6/P6DateInput";
 import {CanonicalQualityContextForm} from '@/components/quality/CanonicalQualityRecordForm';
 import {P6GovernedBadge} from '@/components/p6/P6BusinessBadge';
-import {qualityReferenceLabel,qualitySelectOptions,type QualityReference} from '@/lib/business/taxonomies';
+import {qualityReferenceLabel,qualitySelectOptions,riskScore,type QualityReference} from '@/lib/business/taxonomies';
 import {actionFilterMatches} from '@/lib/projects/actionPresentation';
+import {qualityNcLabel} from '@/components/quality/qualityNcCopy';
 import {qualityActionIsOpen,qualityActionDueDate} from '@/lib/business/qualityRecords';
 import {assessedHealthStatus,assessedReportingReliability,measuredIndex} from '@/lib/projects/projectHealthProjection';
 import { createPlanningRecord,parsePlanningRecord } from "@/lib/projects/planningRecord";
 import { createClient } from "@/lib/supabase/client";
 import { projectPrioritySemantic, projectStatusSemantic, projectValueLabel } from "@/lib/projects/projectSemantics";
 import { formatP6Number, formatP6Currency, formatP6Date, formatP6Percent, p6MeasuredNumber,p6SumMeasuredNumbers } from "@/lib/p6-ui/formatters";
+import {changeProjectLifecycle, nextProjectStatus, parseProjectLifecycleIntent, projectLifecycleMessage} from "@/lib/projects/projectStatusTransition";
 import { mutateProjectRecord } from "@/lib/projects/projectMutations";
 import {projectDetailFromPortfolioHref} from '@/lib/projects/projectPortfolioNavigation';
 import {managementAmountDefault,portfolioEditPatch} from "@/lib/projects/portfolioEditPatch";
@@ -91,10 +96,15 @@ import {healthAssessmentFields,healthAssessmentScores} from '@/lib/projects/proj
 import {projectCreationChoices} from "@/lib/projects/creationChoices";
 import type { ProjectMutationTable } from "@/lib/projects/projectMutationContract";
 import ProjectAnalyticsPanel from "@/components/projects/ProjectAnalyticsPanel";
+import { availableProjectDedicatedViews, projectDedicatedViews, readProjectDedicatedView, type ProjectDedicatedView } from "@/lib/projects/projectDedicatedViews";
 import ProjectGanttBoard from "@/components/projects/ProjectGanttBoard";
 import ProjectPertGroup from "@/components/projects/ProjectPertGroup";
 import {ProjectPlanningTaskDrawer} from "@/components/projects/ProjectPlanningTaskDrawer";
 import {projectPlanningDependencyMessage,projectPlanningNetworks,ProjectPlanningTasksUnavailable,readProjectPlanningCollection} from "@/lib/projects/projectCriticalPath";
+import {
+  ProjectPortfolioReadError, countProjectPortfolioStatuses, projectPortfolioAccessCopy, projectPortfolioEmptyCopy, projectPortfolioReadFailure,
+  requireProjectPortfolioRead, rowsInProjectPortfolio, verifyProjectPortfolioRows,
+} from "@/lib/projects/projectPortfolioScope";
 import ProjectTaskEditDrawer from "@/components/projects/ProjectTaskEditDrawer";
 import ProjectTimelineBoard from "@/components/projects/ProjectTimelineBoard";
 import ProjectEntityForm from './ProjectEntityForm';
@@ -114,6 +124,7 @@ import {
   SatisfactionForm,
 } from "@/components/projects/ProjectSpecializedUi";
 
+import { PerformanceSessionExpired, performanceOverdueActions, performanceOverduePlanning, performanceSatisfaction, readProjectPerformanceSources, summarizePerformanceSatisfaction, summarizePerformanceRisk, type PerformanceSource } from "@/lib/projects/projectPerformanceSources";
 const supabase = createClient();
 
 type DynamicValue = ReturnType<typeof JSON.parse>;
@@ -132,7 +143,7 @@ type TabKey =
   | "alerts"
   | "wbs"
   | "gantt"
-  | "critical";
+  | "critical" | ProjectDedicatedView;
 const actionContextAliases={search:'q',project:'projectId',client:'clientId',manager:'managerId'};
 
 type ProjectData = {
@@ -151,6 +162,8 @@ type ProjectData = {
   milestones: AnyRow[];
   dependencies: AnyRow[];
   dependenciesAvailable:boolean;
+  performanceUnavailable?: Partial<Record<PerformanceSource, "denied" | "unavailable">>;
+  planningWritableProjects?:string[];
   actions: AnyRow[];
   health: AnyRow[];
   deliverables: AnyRow[];
@@ -300,20 +313,79 @@ function badgeStatus(value?: unknown) {
   return key;
 }
 
-async function resolveOrganization(slugOrId: string) {
+async function resolveOrganization(slugOrId: string, performance: boolean) {
   const request = (
     supabase.from("organizations" as never) as unknown as DynamicValue
   ).select("id, name, slug");
   const result = isUuid(slugOrId)
     ? await request.eq("id", slugOrId).limit(1).maybeSingle()
     : await request.eq("slug", slugOrId).limit(1).maybeSingle();
+  if (performance && result.error?.code === "PGRST301") throw new PerformanceSessionExpired();
+  if (performance && result.error) throw new ProjectPortfolioReadError(result.error.code === "42501" ? "denied" : "unavailable");
+  if (performance && !result.data?.id) throw new ProjectPortfolioReadError("denied");
   if (result.error) throw new Error(result.error.message);
   if (!result.data?.id) throw new Error("Organisation introuvable.");
   return result.data;
 }
 
-async function loadProjectData(slugOrId: string): Promise<ProjectData> {
-  const organization = await resolveOrganization(slugOrId);
+async function loadProjectData(slugOrId: string, mode: ProjectPageMode): Promise<ProjectData> {
+  const organization = await resolveOrganization(slugOrId, mode === "performance");
+  if (mode === "portfolio") {
+    const decision = await supabase.rpc("p6one_authorize" as never, {
+      p_organization_id: organization.id,
+      p_module_key: "projects",
+      p_permission_key: "READ",
+      p_scope_key: "tenant",
+      p_scope_id: null,
+    } as never);
+    requireProjectPortfolioRead(decision);
+  }
+  if (mode === "performance") {
+    const { projects, tasks, milestones, actions, health, deliverables, risks, nonconformities, financials, satisfaction, clients, canonicalClients, employees, portfolios, programs, unavailable } =
+      await readProjectPerformanceSources(organization.id, ({ table, columns, organizationId, projectIds, projectKey, order, from, to }) => {
+        let request = (supabase.from(table as never) as unknown as DynamicValue)
+          .select(columns, { count: "exact" }).eq("organization_id", organizationId);
+        if (projectIds) request = request.in(projectKey, projectIds);
+        for (const key of order) request = request.order(key);
+        return request.range(from, to);
+      });
+    return {
+      organization, projects, tasks, milestones, actions, health, deliverables, risks, nonconformities, financials, satisfaction,
+      performanceUnavailable: unavailable, portfolios, programs, clients, canonicalClients: canonicalClients.filter((row): row is {id:string;legal_name:string;status:string} => typeof row.id === "string" && typeof row.legal_name === "string" && typeof row.status === "string"),
+      canonicalClientsError: null, employees, workPackages: [], staffingAssignments: [], taskAssignments: [],
+      dependencies: [], dependenciesAvailable: false, skillRequirements: [],
+      commerceLinks: [], audit: [], qualityAudits: [], qualityAuditError: null, opportunities: [],
+    };
+  }
+  if (mode === 'gantt') {
+    try {
+      const [projects, tasks, dependencies, employees, writable] = await Promise.all([
+        readProjectPlanningCollection((from,to)=>supabase.from('project_projects')
+          .select('id,organization_id,code,name,status,archived_at,project_manager_employee_id,project_manager_name,client_name,program_id,portfolio_id,client_id',{count:'exact'})
+          .eq('organization_id',organization.id).order('id').range(from,to)),
+        readProjectPlanningCollection((from,to)=>supabase.from('project_tasks')
+          .select('id,organization_id,project_id,parent_task_id,work_package_id,code,name,description,task_type,status,priority,start_date,due_date,planned_hours,remaining_hours,assignee_employee_id,acceptance_criteria,updated_at,archived_at,task_kind,wbs_code,sequence_order,baseline_start_date,baseline_end_date,actual_start_date,actual_end_date,progress_percent,physical_weight,actual_hours,constraint_type,constraint_date,total_float_days,free_float_days,is_critical,owner_name,deliverable_reference',{count:'exact'})
+          .eq('organization_id',organization.id).order('id').range(from,to)),
+        readProjectPlanningCollection((from,to)=>supabase.from('project_dependencies')
+          .select('id,organization_id,project_id,predecessor_task_id,successor_task_id,dependency_type,lag_days,is_critical',{count:'exact'})
+          .eq('organization_id',organization.id).order('id').range(from,to)).catch(()=>null),
+        readProjectPlanningCollection((from,to)=>supabase.from('hr_employee_overview')
+          .select('id,organization_id,first_name,last_name',{count:'exact'})
+          .eq('organization_id',organization.id).order('id').range(from,to)
+          .overrideTypes<(AnyRow&{id:string})[],{merge:false}>()).catch(()=>null),
+        supabase.rpc('p6_planning_writable_projects' as never,{p_tenant:organization.id} as never)
+          .then(result=>{
+            const value:unknown=result.data;
+            return !result.error&&Array.isArray(value)?value.filter((id:unknown):id is string=>typeof id==='string'):[];
+          }),
+      ]);
+      return {organization,projects,tasks,dependencies:dependencies??[],dependenciesAvailable:dependencies!==null,planningWritableProjects:writable,
+        employees:employees??[],portfolios:[],programs:[],clients:[],canonicalClients:[],canonicalClientsError:null,
+        workPackages:[],staffingAssignments:[],taskAssignments:[],milestones:[],actions:[],health:[],deliverables:[],
+        risks:[],nonconformities:[],skillRequirements:[],financials:[],satisfaction:[],commerceLinks:[],audit:[],
+        qualityAudits:[],qualityAuditError:null,opportunities:[]};
+    } catch (error) { throw new ProjectPlanningTasksUnavailable(error); }
+  }
   const table = (name: string, columns?:string) =>
     (supabase.from(name as never) as unknown as DynamicValue)
       .select(columns??(name==='project_audits'?auditSummaryColumns:name==='project_audit_events'?projectEventColumns:'*'))
@@ -342,8 +414,18 @@ async function loadProjectData(slugOrId: string): Promise<ProjectData> {
     "project_commerce_links",
     "project_audit_events",
   ];
+  const readPortfolio = async () => {
+    try {
+      const data = await readProjectPlanningCollection((from, to) => supabase.from("project_projects")
+        .select("*", { count: "exact" }).eq("organization_id", organization.id).order("id").range(from, to));
+      verifyProjectPortfolioRows(data, organization.id);
+      return { data, error: null, dependenciesAvailable: true };
+    } catch (error) {
+      throw projectPortfolioReadFailure(error);
+    }
+  };
   const [results,canonicalClients,opportunityResult,qualityAuditResult] = await Promise.all([
-    Promise.all(names.map(name=>name==='project_tasks'||name==='project_dependencies'
+    Promise.all(names.map(name=>mode==="portfolio"&&name==="project_projects"?readPortfolio():name==='project_tasks'||name==='project_dependencies'
       ?readProjectPlanningCollection((from,to)=>supabase.from(name).select('*',{count:'exact'})
         .eq('organization_id',organization.id).order('id').range(from,to)
         .overrideTypes<(AnyRow&{id:string})[],{merge:false}>())
@@ -392,7 +474,26 @@ async function loadProjectData(slugOrId: string): Promise<ProjectData> {
   };
 }
 
-function enrich(data: ProjectData,deliveryContext:DeliveryMetricContext) {
+function PerformanceSatisfactionKpi({ projects, english }: { projects: AnyRow[]; english: boolean }) {
+  const result = summarizePerformanceSatisfaction(projects);
+  const labels: Record<string, [string, string]> = {
+    denied: ["Accès refusé", "Access denied"],
+    unavailable: ["Source indisponible", "Source unavailable"],
+    "not-assessed": ["Non évaluée", "Not assessed"],
+    "mixed-periods": ["Mois différents", "Different survey months"],
+  };
+  const value = result.score !== null ? `${result.score}/100` : labels[result.state][english ? 1 : 0];
+  const period = result.month ? new Intl.DateTimeFormat(english ? "en" : "fr", { month: "long", year: "numeric", timeZone: "UTC" })
+    .format(new Date(`${result.month}-01T00:00:00Z`)) : null;
+  const method = english
+    ? "Latest surveys, shared month."
+    : "Dernières enquêtes, mois commun.";
+  return <HrMetricCard icon={CheckCircle2} label={english ? "Average satisfaction" : "Satisfaction moyenne"}
+    value={value} description={period ? `${period} · ${method}` : method} accent={result.score === null ? "slate" : "emerald"} />;
+}
+
+function enrich(data: ProjectData,deliveryContext:DeliveryMetricContext,mode: ProjectPageMode) {
+  const unavailable = data.performanceUnavailable;
   const clientLabel=projectClientResolver(data.canonicalClients,data.clients.map(row=>({id:String(row.id),name:String(row.name)})));
   const portfolioMap = new Map<string, AnyRow>(
     data.portfolios.map((row) => [String(row.id), row]),
@@ -431,21 +532,25 @@ function enrich(data: ProjectData,deliveryContext:DeliveryMetricContext) {
     const forecastCosts=p6SumMeasuredNumbers(projectFinance.map(item=>item.forecast_cost_amount));
     const health = healthMap.get(row.id) || {};
     const satisfaction = satisfactionMap.get(row.id) || {};
-    const ordered = number(
+    const measuredSatisfaction = mode === "performance"
+      ? performanceSatisfaction(data.satisfaction, row.id, unavailable?.satisfaction)
+      : undefined;
+    const ordered = mode === "portfolio" || mode === "performance" ? p6MeasuredNumber(row.ordered_budget) : number(
       row.ordered_budget ||
         row.sold_amount ||
         row.budget_amount ||
         commerceMap.get(row.id)?.ordered_amount,
     );
-    // Prefer the same-period canonical metric. The project master total is the
-    // only valid fallback and keeps an explicit zero; budget approximations are
-    // never substituted for an actual cost.
     const periodActualCost = p6MeasuredNumber(finance.ac);
-    const consumed = periodActualCost ?? p6MeasuredNumber(row.actual_cost_total);
-    const plannedHours = data.tasks.filter(item=>item.project_id===row.id&&!item.archived_at).reduce(
-      (sum, item) => sum + number(item.planned_hours),
-      0,
-    );
+    // The Performance matrix groups Finance measures by reporting period.
+    // Master totals remain available in the legacy project projection.
+    const consumed = mode === "performance" ? periodActualCost : periodActualCost ?? p6MeasuredNumber(row.actual_cost_total);
+    const plannedValues = data.tasks
+      .filter(item => item.project_id === row.id && !item.archived_at)
+      .map(item => p6MeasuredNumber(item.planned_hours));
+    const plannedHours = mode === "performance"
+      ? plannedValues.includes(null) ? null : p6SumMeasuredNumbers(plannedValues)
+      : plannedValues.reduce<number>((sum, value) => sum + (value ?? 0), 0);
     // Legacy assignment.actual_hours is not the approved time register of Resources.
     // Only the selected canonical Resource projection can supply realized time/rates.
     const actualHours=null;
@@ -457,9 +562,7 @@ function enrich(data: ProjectData,deliveryContext:DeliveryMetricContext) {
       (item) => item.project_id === row.id && !item.archived_at,
     );
     const productionAmount=p6MeasuredNumber(finance.production_amount);
-    const marginRate = productionAmount!==null&&productionAmount>0&&periodActualCost!==null
-      ? p6MeasuredNumber(finance.margin_rate) ?? (productionAmount-periodActualCost)/productionAmount
-      : null;
+    const actualMarginPercent=projectActualMarginPercent({production_amount:productionAmount,actual_cost:periodActualCost});
     const signal = (items: AnyRow[]) => {
       const scoped=items.filter(item=>item.project_id === row.id && !item.archived_at);
       return {active:scoped.filter(item=>!["done","closed","completed","accepted","cancelled","resolved"].includes(item.status)).length,total:scoped.length};
@@ -468,13 +571,13 @@ function enrich(data: ProjectData,deliveryContext:DeliveryMetricContext) {
     return {
       ...row,
       risk_signal:signal(data.risks),action_signal:signal(data.actions),deliverable_signal:signal(data.deliverables),nc_signal:signal(data.nonconformities),latest_audit:latestAudit,
-      client_name:clientLabel({...row,client_name:row.client_name||commerceMap.get(row.id)?.client_name}),
+      client_name: mode === "performance" ? (data.canonicalClients.find(client => client.id === row.client_organization_id)?.legal_name ?? data.clients.find(client => client.id === row.client_id)?.name ?? row.client_name ?? null) : clientLabel({...row,client_name:row.client_name||commerceMap.get(row.id)?.client_name}),
       portfolio_name:
         portfolioMap.get(row.portfolio_id)?.name || "Hors portefeuille",
       program_name: programMap.get(row.program_id)?.name || "Hors programme",
       manager_name:
         row.project_manager_name ||
-        person(employeeMap.get(row.project_manager_employee_id)),
+        (mode === "performance" && !employeeMap.has(row.project_manager_employee_id) ? null : person(employeeMap.get(row.project_manager_employee_id))),
       opportunity_number:
         row.opportunity_number ||
         row.source_reference ||
@@ -490,55 +593,61 @@ function enrich(data: ProjectData,deliveryContext:DeliveryMetricContext) {
       ordered_budget: ordered,
       target_margin_rate:forecastRevenue!==null&&forecastRevenue>0&&forecastCosts!==null?(forecastRevenue-forecastCosts)/forecastRevenue*100:row.target_margin_rate,
       consumed_budget: consumed,
-      remaining_budget: consumed!==null?ordered-consumed:null,
-      progress_percent: number(
+      remaining_budget: consumed!==null&&ordered!==null?ordered-consumed:null,
+      progress_percent: (mode === "performance" ? p6MeasuredNumber : number)(
         row.physical_progress_percent ?? row.progress_percent,
       ),
       health_status: assessedHealthStatus(health),
       reporting_reliability_percent:assessedReportingReliability(row),
-      spi: finance.spi ?? health.spi,
-      cpi: finance.cpi ?? health.cpi,
-      eac: finance.estimate_at_completion ?? health.estimate_at_completion,
+      reporting_period: finance.period_start ?? row.reporting_period ?? null,
+      spi: mode === "performance" ? finance.spi : finance.spi ?? health.spi,
+      cpi: mode === "performance" ? finance.cpi : finance.cpi ?? health.cpi,
+      eac: mode === "performance" ? finance.estimate_at_completion : finance.estimate_at_completion ?? health.estimate_at_completion,
       bac: finance.bac ?? row.baseline_budget ?? ordered,
-      planned_value: finance.pv ?? row.planned_value,
-      earned_value: finance.ev ?? row.earned_value,
+      planned_value: mode === "performance" ? finance.pv : finance.pv ?? row.planned_value,
+      earned_value: mode === "performance" ? finance.ev : finance.ev ?? row.earned_value,
       actual_cost_total: consumed,
       production_amount: finance.production_amount,
       invoiced_amount: finance.invoiced_amount,
       collected_amount: finance.collected_amount,
       fae: finance.fae,
       pca: finance.pca,
-      margin_rate: marginRate,
-      satisfaction_score: satisfaction.overall_score,
+      actual_margin_percent: actualMarginPercent,
+      satisfaction_score: measuredSatisfaction ? measuredSatisfaction.score : satisfaction.overall_score,
+      satisfaction_measure_state: measuredSatisfaction?.state,
+      satisfaction_month: measuredSatisfaction?.month,
       tace:null,
-      planned_hours: plannedHours,
+      performance_unavailable_sources: mode === "performance" ? unavailable : undefined,
+      overdue_action_count: unavailable?.actions ? null : performanceOverdueActions(
+        data.actions.filter(action => action.project_id === row.id), today(),
+      ),
+      planned_hours: unavailable?.tasks ? null : plannedHours,
       actual_hours: actualHours,
-      deliverable_count: deliveries.length,
+      milestone_count: unavailable?.milestones ? null : data.milestones.filter(
+        item => item.project_id === row.id && !item.archived_at,
+      ).length,
+      overdue_milestone_count: unavailable?.milestones ? null : performanceOverduePlanning(
+        data.milestones.filter(milestone => milestone.project_id === row.id), today(), "milestone",
+      ),
+      deliverable_count: unavailable?.deliverables ? null : deliveries.length,
       otd: delivery?.OTD.value??null,
       oqd: delivery?.OQD.value??null,
       dod: delivery?.DoD.value??null,
-      nonconformities: nonconformities.length,
-      critical_risks: data.risks.filter(
+      nonconformities: unavailable?.nonconformities ? null : nonconformities.length,
+      critical_risks: unavailable?.risks ? null : data.risks.filter(
         (risk) =>
           risk.project_id === row.id &&
           !risk.archived_at &&
-          number(
-            risk.inherent_score ||
-              number(risk.probability) * number(risk.impact),
-          ) >= 8 && !['closed','accepted','cancelled'].includes(risk.status),
+          (riskScore(risk.probability,risk.impact) ?? 0) >= 8
+          && !['closed','accepted','cancelled'].includes(risk.status),
       ).length,
-      late_deliverables: data.deliverables.filter(
-        (delivery) =>
-          delivery.project_id === row.id &&
-          !delivery.archived_at &&
-          !["accepted", "cancelled"].includes(delivery.status) &&
-          String(delivery.replanned_date || delivery.planned_date || "") <
-            today(),
-      ).length,
-      action_count: data.actions.filter(
+      late_deliverables: unavailable?.deliverables ? null : performanceOverduePlanning(
+        deliveries, today(), "deliverable",
+      ),
+      action_count: unavailable?.actions ? null : data.actions.filter(
         (action) => action.project_id === row.id && !action.archived_at,
       ).length,
-      risk_count: data.risks.filter(
+      risk_count: unavailable?.risks ? null : data.risks.filter(
         (risk) => risk.project_id === row.id && !risk.archived_at,
       ).length,
     };
@@ -580,7 +689,7 @@ function rowTitle(mode: ProjectPageMode, row: AnyRow) {
   return `${row.project_code} · ${row.name || row.title}`;
 }
 
-function RowStatus({ row, mode }: { row: AnyRow; mode: ProjectPageMode }) {
+function RowStatus({ row, mode, label }: { row: AnyRow; mode: ProjectPageMode; label?: string }) {
   const status = row.archived_at
     ? "archived"
     : mode === "performance"
@@ -588,7 +697,7 @@ function RowStatus({ row, mode }: { row: AnyRow; mode: ProjectPageMode }) {
       : row.status;
   const semantic = projectStatusSemantic(String(status || ""));
   const tone = semantic.className.includes("rose") ? "danger" : semantic.className.includes("amber") ? "warning" : semantic.className.includes("emerald") ? "success" : semantic.className.includes("indigo") || semantic.className.includes("sky") ? "info" : "neutral";
-  return <P6SemanticBadge label={semantic.label} tone={tone} />;
+  return <P6SemanticBadge label={label ?? semantic.label} tone={tone} semanticValue={label===undefined?undefined:String(status??"")} />;
 }
 
 function Filters({
@@ -609,6 +718,7 @@ function Filters({
   title?: string;
 }) {
   const english=useP6SelectorLanguage()==='EN';
+  const actionEnglish=mode==='actions'&&english;
   const active = Object.values(values).some(
     (value) => value !== "" && value !== "all",
   );
@@ -627,21 +737,21 @@ function Filters({
       <div className="relative">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-500" />
         <input
-          aria-label="Rechercher dans le périmètre Projet"
+          aria-label={actionEnglish?"Search within the project scope":"Rechercher dans le périmètre Projet"}
           value={values.search}
           onChange={(event) => onChange("search", event.target.value)}
-          placeholder="Rechercher un projet, client, programme, responsable, tâche, jalon ou action…"
+          placeholder={actionEnglish?"Search by project, customer, programme, owner, task, milestone or action…":"Rechercher un projet, client, programme, responsable, tâche, jalon ou action…"}
           className={`${hrInputClassName} w-full pl-10`}
         />
       </div>
       <select
-        aria-label="Statut"
+        aria-label={actionEnglish?"Status":"Statut"}
         value={values.status}
         onChange={(event) => onChange("status", event.target.value)}
         className={hrSelectClassName}
       >
-        <option value="all">Tous les statuts</option>
-        {mode==='actions'?qualitySelectOptions('action_status',values.status).map(item=><option key={item.value} value={item.value}>{item.label}</option>):[
+        <option value="all">{actionEnglish?"All statuses":"Tous les statuts"}</option>
+        {mode==='actions'?qualitySelectOptions('action_status',values.status).map(item=><option key={item.value} value={item.value}>{qualityNcLabel('action_status',item.value,english)}</option>):[
           "draft",
           "planned",
           "active",
@@ -658,12 +768,12 @@ function Filters({
         ))}
       </select>
       <select
-        aria-label="Projet"
+        aria-label={actionEnglish?"Project":"Projet"}
         value={values.project}
         onChange={(event) => onChange("project", event.target.value)}
         className={hrSelectClassName}
       >
-        <option value="all">Tous les projets</option>
+        <option value="all">{actionEnglish?"All projects":"Tous les projets"}</option>
         {data.projects.map((row) => (
           <option key={row.id} value={row.id}>
             {row.code} · {row.name}
@@ -673,40 +783,40 @@ function Filters({
       {mode === "actions" ? (
         <>
           <select
-            aria-label="Priorité"
+            aria-label={actionEnglish?"Priority":"Priorité"}
             value={values.priority}
             onChange={(event) => onChange("priority", event.target.value)}
             className={hrSelectClassName}
           >
-            <option value="all">Toutes les priorités</option>
-            {qualitySelectOptions('action_priority',values.priority).map(item=><option key={item.value} value={item.value}>{item.label}</option>)}
+            <option value="all">{actionEnglish?"All priorities":"Toutes les priorités"}</option>
+            {qualitySelectOptions('action_priority',values.priority).map(item=><option key={item.value} value={item.value}>{qualityNcLabel('action_priority',item.value,english)}</option>)}
           </select>
           <select
-            aria-label="Origine"
+            aria-label={actionEnglish?"Origin":"Origine"}
             value={values.origin}
             onChange={(event) => onChange("origin", event.target.value)}
             className={hrSelectClassName}
           >
-            <option value="all">Toutes les origines</option>
-            {qualitySelectOptions('action_origin',values.origin).map(item=><option key={item.value} value={item.value}>{item.label}</option>)}
+            <option value="all">{actionEnglish?"All origins":"Toutes les origines"}</option>
+            {qualitySelectOptions('action_origin',values.origin).map(item=><option key={item.value} value={item.value}>{qualityNcLabel('action_origin',item.value,english)}</option>)}
           </select>
           <select
-            aria-label="Efficacité"
+            aria-label={actionEnglish?"Effectiveness":"Efficacité"}
             value={values.effectiveness}
             onChange={(event) => onChange("effectiveness", event.target.value)}
             className={hrSelectClassName}
           >
-            <option value="all">Toutes les efficacités</option>
-            {qualitySelectOptions('effectiveness',values.effectiveness).map(item=><option key={item.value} value={item.value}>{item.label}</option>)}
-            <option value="not_reviewed">Non évaluée</option>
+            <option value="all">{actionEnglish?"All outcomes":"Toutes les efficacités"}</option>
+            {qualitySelectOptions('effectiveness',values.effectiveness).map(item=><option key={item.value} value={item.value}>{qualityNcLabel('effectiveness',item.value,english)}</option>)}
+            <option value="not_reviewed">{actionEnglish?"Not assessed":"Non évaluée"}</option>
           </select>
           <select
-            aria-label="Responsable"
+            aria-label={actionEnglish?"Owner":"Responsable"}
             value={values.manager}
             onChange={(event) => onChange("manager", event.target.value)}
             className={hrSelectClassName}
           >
-            <option value="all">Toutes les ressources</option>
+            <option value="all">{actionEnglish?"All resources":"Toutes les ressources"}</option>
             {data.employees.map((row) => (
               <option key={row.id} value={row.id}>
                 {person(row)}
@@ -730,7 +840,7 @@ function Filters({
             ))}
           </select>
           <select
-            aria-label="Responsable"
+            aria-label={actionEnglish?"Owner":"Responsable"}
             value={values.manager}
             onChange={(event) => onChange("manager", event.target.value)}
             className={hrSelectClassName}
@@ -775,7 +885,7 @@ function Filters({
         <>
           <label>
             <span className="mb-1 block text-[10px] font-semibold uppercase text-slate-500">
-              Début de période
+              {english?"Period start":"Début de période"}
             </span>
             <input
               type="date"
@@ -786,7 +896,7 @@ function Filters({
           </label>
           <label>
             <span className="mb-1 block text-[10px] font-semibold uppercase text-slate-500">
-              Fin de période
+              {english?"Period end":"Fin de période"}
             </span>
             <input
               type="date"
@@ -826,7 +936,7 @@ function ProjectCard({
   if(mode === "portfolio" && data) {
     const signal=(items:AnyRow[])=>{const scoped=items.filter(item=>item.project_id===row.id);return {total:scoped.length,active:scoped.filter(item=>!item.archived_at&&!item.closed_at&&["open","active","planned","todo","in_progress","pending","review","blocked"].includes(item.status)).length};};
     const audit=data.qualityAudits.find(item=>item.project_id===row.id);
-    return <GoldenProjectCard row={{code:row.code,name:row.name,client_label:row.client_name,manager_name:row.manager_name,status:row.status,health_status:row.health_status,start_date:row.start_date,priority:row.priority,archived_at:row.archived_at ? String(row.archived_at) : null,currency:row.currency || "EUR",ordered_budget:row.ordered_budget,consumed_budget:row.consumed_budget,progress_percent:row.progress_percent,end_date:row.end_date}} onView={onView} actions={<P6ActionMenu label={rowTitle(mode,row)} archived={archived} onView={onView} onEdit={canManage?onEdit:undefined} onArchive={canArchive&&!archived?onArchive:undefined} onReactivate={canArchive&&archived?onRestore:undefined}/>} signals={{risks:signal(data.risks),actions:signal(data.actions),deliverables:signal(data.deliverables),nonconformities:signal(data.nonconformities),audit:audit?{audit_date:audit.audit_date,overall_score:audit.overall_score}:undefined}} />;
+    return <GoldenProjectCard row={{code:row.code,name:row.name,client_label:row.client_name,manager_name:row.manager_name,status:row.status,health_status:row.health_status,start_date:row.start_date,priority:row.priority,archived_at:row.archived_at ? String(row.archived_at) : null,currency:row.currency || "EUR",ordered_budget:mode==="portfolio"?row.budget_amount:row.ordered_budget,consumed_budget:row.consumed_budget,progress_percent:row.progress_percent,end_date:row.end_date}} onView={onView} actions={<P6ActionMenu label={rowTitle(mode,row)} archived={archived} onView={onView} onEdit={canManage?onEdit:undefined} onArchive={canArchive&&!archived?onArchive:undefined} onReactivate={canArchive&&archived?onRestore:undefined}/>} signals={{risks:signal(data.risks),actions:signal(data.actions),deliverables:signal(data.deliverables),nonconformities:signal(data.nonconformities),audit:audit?{audit_date:audit.audit_date,overall_score:audit.overall_score}:undefined}} />;
   }
   const info: Array<[string, ReactNode, DynamicValue]> =
     mode === "portfolio"
@@ -903,6 +1013,7 @@ function ProjectCard({
 
 type Column = {
   label: string;
+  displayLabel?: string;
   value: (row: AnyRow) => ReactNode;
   raw?: (row: AnyRow) => string | number | null;
   kind?: 'date' | 'number' | 'text';
@@ -912,6 +1023,7 @@ type Column = {
 function columnsFor(
   mode: ProjectPageMode,
   onCommerce: (row: AnyRow) => void,
+  english: boolean,
 ): Column[] {
   if (mode === "portfolio")
     return [
@@ -965,7 +1077,8 @@ function columnsFor(
         ),
       },
       { label: "Statut", value: (row) => <StatusCell value={row.archived_at ? "archived" : row.status} /> },
-      { label: "Budget commandé", value: (row) => <MoneyCell value={row.ordered_budget} currency={row.currency || "EUR"} /> },
+      { label: english ? "Declared budget" : "Budget déclaré", value: (row) => <MoneyCell value={row.budget_amount} currency={row.currency || "EUR"} /> },
+      { label: english ? "Ordered budget" : "Budget commandé", value: (row) => <MoneyCell value={row.ordered_budget} currency={row.currency || "EUR"} /> },
       {
         label: "Budget consommé",
         value: (row) => <MoneyCell value={row.consumed_budget} currency={row.currency || "EUR"} />,
@@ -986,8 +1099,7 @@ function columnsFor(
         label: "Marge réelle",
         value: (row) =>
           percent(
-            p6MeasuredNumber(row.margin_rate)===null?null:number(row.margin_rate) *
-              (Math.abs(number(row.margin_rate)) <= 1 ? 100 : 1),
+            p6MeasuredNumber(row.actual_margin_percent),
           ),
       },
       { label: "Risques", value: (row) => <CountSignalCell {...row.risk_signal} tone="risks" /> },
@@ -1030,46 +1142,46 @@ function columnsFor(
     ];
   if (mode === "actions")
     return [
-      { label: "N° action", value: (row) => row.code },
-      { label: "Intitulé", value: (row) => row.title },
-      { label: "N° projet", value: (row) => row.project_code },
-      { label: "Désignation projet", value: (row) => row.project_name },
+      { label: "N° action", displayLabel: english ? "Action no." : undefined, value: (row) => row.code },
+      { label: "Intitulé", displayLabel: english ? "Title" : undefined, value: (row) => row.title },
+      { label: "N° projet", displayLabel: english ? "Project no." : undefined, value: (row) => row.project_code },
+      { label: "Désignation projet", displayLabel: english ? "Project name" : undefined, value: (row) => row.project_name },
       {
-        label: "Origine",
+        label: "Origine", displayLabel: english ? "Origin" : undefined,
         value: (row) => (
-          <ProjectOriginBadge origin={row.origin_type || row.action_type} />
+          english ? <P6GovernedBadge reference="action_origin" value={row.origin_type || row.action_type} displayLabel={qualityNcLabel("action_origin",row.origin_type || row.action_type,true)} /> : <ProjectOriginBadge origin={row.origin_type || row.action_type} />
         ),
       },
       {
-        label: "Référence origine",
+        label: "Référence origine", displayLabel: english ? "Source reference" : undefined,
         value: (row) => row.origin_reference || "—",
       },
-      { label: "Description", value: (row) => row.description || "—" },
-      { label: "Responsable", value: (row) => row.owner_name },
+      { label: "Description", displayLabel: english ? "Description" : undefined, value: (row) => row.description || "—" },
+      { label: "Responsable", displayLabel: english ? "Owner" : undefined, value: (row) => english&&row.owner_name==="Non renseigné"?"Not provided":row.owner_name },
       {
-        label: "Priorité",
-        value: (row) => <ProjectPriorityBadge priority={row.priority} />,
+        label: "Priorité", displayLabel: english ? "Priority" : undefined,
+        value: (row) => english ? <P6GovernedBadge reference="action_priority" value={row.priority} displayLabel={qualityNcLabel("action_priority",row.priority,true)} /> : <ProjectPriorityBadge priority={row.priority} />,
       },
-      { label: "Fin prévisionnelle", value: (row) => formatDate(row.due_date) },
+      { label: "Fin prévisionnelle", displayLabel: english ? "Due date" : undefined, value: (row) => formatDate(row.due_date) },
       {
-        label: "Date replanifiée",
+        label: "Date replanifiée", displayLabel: english ? "Rescheduled date" : undefined,
         value: (row) => formatDate(row.replanned_due_date),
       },
-      { label: "Résultat attendu", value: (row) => row.expected_result || "—" },
-      { label: "Impact métier", value: (row) => row.impact || "—" },
-      { label: "Cause racine", value: (row) => row.root_cause || "—" },
-      { label: "Avancement", value: (row) => percent(row.progress_percent) },
-      { label: "Statut", value: (row) => <P6GovernedBadge reference="action_status" value={row.status}/> },
+      { label: "Résultat attendu", displayLabel: english ? "Expected outcome" : undefined, value: (row) => row.expected_result || "—" },
+      { label: "Impact métier", displayLabel: english ? "Business impact" : undefined, value: (row) => row.impact || "—" },
+      { label: "Cause racine", displayLabel: english ? "Root cause" : undefined, value: (row) => row.root_cause || "—" },
+      { label: "Avancement", displayLabel: english ? "Progress" : undefined, value: (row) => percent(row.progress_percent) },
+      { label: "Statut", displayLabel: english ? "Status" : undefined, value: (row) => <P6GovernedBadge reference="action_status" value={row.status} displayLabel={english?qualityNcLabel("action_status",row.status,true):undefined}/> },
       {
-        label: "Fin réelle",
+        label: "Fin réelle", displayLabel: english ? "Actual finish" : undefined,
         value: (row) => formatDate(row.actual_completion_date || row.closed_at),
       },
       {
-        label: "Efficacité",
-        value: (row) => <P6GovernedBadge reference="effectiveness" value={row.effectiveness_status}/>,
+        label: "Efficacité", displayLabel: english ? "Effectiveness" : undefined,
+        value: (row) => <P6GovernedBadge reference="effectiveness" value={row.effectiveness_status} displayLabel={english?qualityNcLabel("effectiveness",row.effectiveness_status,true):undefined}/>,
       },
       {
-        label: "Preuve",
+        label: "Preuve", displayLabel: english ? "Evidence" : undefined,
         value: (row) => (
           <HrStatusBadge
             status={
@@ -1077,14 +1189,14 @@ function columnsFor(
             }
             label={
               row.proof_reference || row.evidence_url
-                ? "Disponible"
-                : "Manquante"
+                ? (english?"Available":"Disponible")
+                : (english?"Missing":"Manquante")
             }
           />
         ),
       },
       {
-        label: "Commentaires",
+        label: "Commentaires", displayLabel: english ? "Comments" : undefined,
         value: (row) => row.comments || row.effectiveness_comment || "—",
       },
     ];
@@ -1210,6 +1322,8 @@ function DataTable({
   onRestore: (row: AnyRow) => void;
   renderCard?: (row: AnyRow) => ReactNode;
 }) {
+  const english=useP6SelectorLanguage()==="EN";
+  const tableTitle=mode==="actions"&&english?"Cross-functional actions":config[mode].title;
   const contextKey = `project-${mode}`;
   const [tableContext,updateTableContext]=useWorkspaceQuery({projectColumnFilters:'',search:'',filters:'',sort:'',direction:'asc'}, {
     search:`table.${contextKey}.search`,filters:`table.${contextKey}.filters`,sort:`table.${contextKey}.sort`,direction:`table.${contextKey}.direction`,
@@ -1237,7 +1351,7 @@ function DataTable({
   const canonicalColumns: GoldenColumn<AnyRow>[] = columns.map(
     (column, index) => ({
       key: `${index}-${column.label}`,
-      label: column.label,
+      label: column.displayLabel??column.label,
       value: (row) => column.raw ? column.raw(row) : typeof column.value(row)==='number' ? column.value(row) as number : columnText(column.value(row)),
       filter: column.kind ? {kind:column.kind} : undefined,
       render: (row) => column.value(row),
@@ -1245,7 +1359,7 @@ function DataTable({
       headerAddon: (
         <HrColumnFilterMenu
           compact
-          label={column.label}
+          label={column.displayLabel??column.label}
           values={resolved.map((item) => item.values[index])}
           selected={filters[index] || []}
           onChange={(values) =>
@@ -1277,12 +1391,12 @@ function DataTable({
   }, mode === "portfolio");
   return <P6DataTable
     contextKey={contextKey}
-    label={config[mode].title}
+    label={tableTitle}
     rows={canonicalRows}
-    columns={withEssentialColumns(canonicalColumns,projectEssentialColumns[mode]??canonicalColumns.map(column=>column.label))}
+    columns={withEssentialColumns(canonicalColumns,(projectEssentialColumns[mode]??columns.map(column=>column.label)).map(label=>columns.find(column=>column.label===label)?.displayLabel??label))}
     renderCard={renderCard}
     canExport={canExport}
-    exportConfig={{ fileName: `onepilot_${mode}_table`, sheetName: config[mode].title }}
+    exportConfig={{ fileName: `onepilot_${mode}_table`, sheetName: tableTitle }}
     filtersActive={active}
     onResetFilters={() => setFilters({})}
     onSelect={onView}
@@ -1304,10 +1418,26 @@ function Drawer({
   onClose: () => void;
   onEdit?: () => void;
 }) {
+  const english = useP6SelectorLanguage() === "EN";
+  const text = (fr: string, en: string) => english ? en : fr;
+  const date = (value?: string | null) => formatP6Date(value, { locale: english ? "en" : "fr", fallback: "—" });
+  const status = row.archived_at ? "archived" : mode === "performance" ? row.health_status : row.status;
+  const statusLabels: Record<string, string> = {
+    draft: "Draft", open: "Open", todo: "Open", planned: "Planned", active: "Active",
+    pending: "Pending", in_progress: "In progress", mitigating: "Mitigation in progress",
+    review: "In review", on_hold: "On hold", completed: "Completed", done: "Completed",
+    closed: "Closed", blocked: "Blocked", archived: "Archived", cancelled: "Cancelled",
+    approved: "Approved", validated: "Validated", accepted: "Accepted", delivered: "Delivered",
+    green: "On track", amber: "At risk", red: "Critical", late: "Late", unknown: "Unknown",
+  };
+  const statusKey = String(status ?? "").trim().toLowerCase();
+  const localizedStatus = english ? Object.hasOwn(statusLabels,statusKey) ? statusLabels[statusKey] : (statusKey ? "Status to review" : "Not specified") : undefined;
+  const owner = row.manager_name || row.owner_name;
+  const ownerLabel = owner && owner !== "Non renseigné" ? owner : text("Non renseigné", "Not specified");
   return (
     <GoldenDrawer
       title={rowTitle(mode, row)}
-      status={<RowStatus row={row} mode={mode} />}
+      status={<RowStatus row={row} mode={mode} label={localizedStatus} />}
       onClose={onClose}
       actions={
         onEdit ? (
@@ -1316,28 +1446,28 @@ function Drawer({
             onClick={onEdit}
             className={goldenSecondaryButtonClassName}
           >
-            Modifier {config[mode].entity}
+            {english ? "Edit" : "Modifier " + config[mode].entity}
           </button>
         ) : undefined
       }
     >
       <p className="text-xs text-slate-500 dark:text-slate-400">
-        Fiche détaillée, décisions, indicateurs, responsabilités et traçabilité.
+        {text("Fiche détaillée, décisions, indicateurs, responsabilités et traçabilité.", "Record details, decisions, indicators, ownership and history.")}
       </p>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <HrInfo
-          label="Statut"
-          value={<RowStatus row={row} mode={mode} />}
+          label={text("Statut", "Status")}
+          value={<RowStatus row={row} mode={mode} label={localizedStatus} />}
           accent="sky"
         />
         <HrInfo
-          label="Responsable"
-          value={row.manager_name || row.owner_name || "Non renseigné"}
+          label={text("Responsable", "Owner")}
+          value={ownerLabel}
           accent="indigo"
         />
         <HrInfo
-          label="Début"
-          value={formatDate(
+          label={text("Début", "Start")}
+          value={date(
             row.start_date ||
               row.opened_at ||
               row.planned_date ||
@@ -1346,8 +1476,8 @@ function Drawer({
           accent="emerald"
         />
         <HrInfo
-          label="Fin / échéance"
-          value={formatDate(
+          label={text("Fin / échéance", "End / due date")}
+          value={date(
             row.end_date ||
               row.replanned_due_date ||
               row.due_date ||
@@ -1359,8 +1489,8 @@ function Drawer({
       <GoldenBlock
         semantic="decision-summary"
         icon={Target}
-        title="Contexte et décision"
-        subtitle="Données métier, impacts, résultats, preuves et éléments d’arbitrage."
+        title={text("Contexte et décision", "Context and decision")}
+        subtitle={text("Données métier, impacts, résultats, preuves et éléments d’arbitrage.", "Business data, impact, results, evidence and decision inputs.")}
       >
         <div className="grid gap-3 sm:grid-cols-2">
           <HrInfo
@@ -1369,26 +1499,26 @@ function Drawer({
               row.description ||
               row.executive_comment ||
               row.title ||
-              "À compléter"
+              text("À compléter", "To be completed")
             }
           />
           <HrInfo
-            label="Résultat attendu"
-            value={row.expected_result || "À formaliser"}
+            label={text("Résultat attendu", "Expected result")}
+            value={row.expected_result || text("À formaliser", "To be defined")}
             accent="emerald"
           />
           <HrInfo
-            label="Impact / risque"
-            value={row.impact || row.risk_level || "À qualifier"}
+            label={text("Impact / risque", "Impact / risk")}
+            value={row.impact || row.risk_level || text("À qualifier", "To be assessed")}
             accent="rose"
           />
           <HrInfo
-            label="Commentaire"
+            label={text("Commentaire", "Comment")}
             value={
               row.comments ||
               row.effectiveness_comment ||
               row.recommendation ||
-              "À compléter"
+              text("À compléter", "To be completed")
             }
             accent="amber"
           />
@@ -1509,6 +1639,7 @@ function ActionComplementFields({
 
 export function Form({
   canSave = false,
+  english = false,
   mode,
   data,
   row,
@@ -1517,6 +1648,7 @@ export function Form({
   onSaved,
 }: {
   canSave?: boolean;
+  english?: boolean;
   mode: ProjectPageMode;
   data: ProjectData;
   row?: AnyRow | null;
@@ -1536,7 +1668,7 @@ export function Form({
       (mode === "performance"
         ? ''
         : mode === "portfolio" || mode === "timeline"
-          ? row?.status || "planned"
+          ? row?.status || (mode==="portfolio"?"draft":"planned")
           : row?.status || "todo"),
     start_date:
       (mode === "performance" ? today() : row?.start_date ||
@@ -1577,10 +1709,13 @@ export function Form({
     ...Object.fromEntries(healthAssessmentFields.map(([key])=>[key,''])),
   });
   const [saving, setSaving] = useState(false);
+  const [transitionReason, setTransitionReason] = useState("");
   const [initialValues] = useState(values);
   const [creationId] = useState(() => crypto.randomUUID());
   const [generatedReference,setGeneratedReference] = useState<string|null>(null);
   const dirty = JSON.stringify(values) !== JSON.stringify(initialValues);
+  const changingProjectStatus = Boolean(mode==="portfolio" && row && values.status!==initialValues.status);
+  const nextStatus = nextProjectStatus(initialValues.status);
   const { canDiscard, confirmation } = useP6CanonicalDirtyGuard(dirty, saving);
   const cancel = () => { void canDiscard().then(allowed => { if (allowed) onClose(); }); };
   const set = (key: string, value: string) =>
@@ -1596,6 +1731,9 @@ export function Form({
         code_prefix: prefix,
       },
     );
+    if (result.error?.message === "NUMBERING_LIMIT_REACHED") {
+      throw Error("Les 999 références de ce type pour cette année ont été consommées.");
+    }
     if (result.error) throw result.error;
     if (typeof result.data !== "string" || !result.data.trim()) throw Error("Référence de création indisponible.");
     setGeneratedReference(result.data);
@@ -1607,12 +1745,24 @@ export function Form({
     if(mode==='performance'&&!['green','amber','red'].includes(values.status))return;
     setSaving(true);
     try {
+      if (changingProjectStatus && row) {
+        if (Object.keys(values).some(key => key!=='status' && values[key]!==initialValues[key])) {
+          throw Error(projectLifecycleMessage('PROJECT_TRANSITION_MIXED_EDIT',english));
+        }
+        const intent=parseProjectLifecycleIntent({requestId:creationId,from:initialValues.status,to:values.status,reason:transitionReason});
+        if (!intent) throw Error(projectLifecycleMessage('INVALID_PROJECT_TRANSITION',english));
+        await changeProjectLifecycle(String(data.organization.id),String(row.id),intent,english);
+        onSaved();
+        onClose();
+        return;
+      }
       let table = "project_projects";
       let payload: AnyRow;
       if (mode === "portfolio")
         payload = {
           organization_id: data.organization.id,
-          code: await generatedCode("P"),
+          // The project insert trigger allocates the shared PRJ reference atomically.
+          code: null,
           name: values.name.trim(),
           description: values.description || null,
           status: values.status,
@@ -1763,9 +1913,10 @@ export function Form({
     }
   }
   const statuses =
+    mode === "portfolio" ? (row ? [initialValues.status, ...(nextStatus ? [nextStatus] : [])] : ["draft"]) :
     mode === "timeline" && !row ? ["planned"] : mode === "performance"
       ? ["green", "amber", "red"]
-      : mode === "portfolio" || mode === "timeline"
+      : mode === "timeline"
         ? ["planned", "active", "on_hold", "blocked", "completed", "cancelled"]
         : [
             "todo",
@@ -1787,7 +1938,7 @@ export function Form({
           onCancel={cancel}
           onSave={() => void save()}
           saving={saving}
-          disabled={!canSave || !dirty || (mode !== "performance" && !values.name.trim()) || (mode==='performance'&&(!['green','amber','red'].includes(values.status)||healthAssessmentFields.some(([key])=>p6MeasuredNumber(values[key])===null||Number(values[key])<0||Number(values[key])>100)))}
+          disabled={!canSave || !dirty || (changingProjectStatus && !transitionReason.trim()) || (mode !== "performance" && !values.name.trim()) || (mode==='performance'&&(!['green','amber','red'].includes(values.status)||healthAssessmentFields.some(([key])=>p6MeasuredNumber(values[key])===null||Number(values[key])<0||Number(values[key])>100)))}
         />
       }
     >
@@ -1844,7 +1995,7 @@ export function Form({
         )}
         <label>
           <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-            Statut / santé
+            {mode==="portfolio"&&english?"Project status":"Statut / santé"}
           </span>
           <select
             value={values.status}
@@ -1855,11 +2006,15 @@ export function Form({
             {values.status && !statuses.includes(values.status) && <option value={values.status}>{statusLabel(values.status)}</option>}
             {statuses.map((item) => (
               <option key={item} value={item}>
-                {statusLabel(item)}
+                {mode==="portfolio"&&english ? ({draft:"Draft",planned:"Planned",active:"Active",closed:"Closed"} as Record<string,string>)[item]??statusLabel(item) : statusLabel(item)}
               </option>
             ))}
           </select>
         </label>
+        {changingProjectStatus&&<label>
+          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{english?"Reason for the status change":"Motif du changement de statut"}</span>
+          <textarea required maxLength={2000} value={transitionReason} onChange={event=>setTransitionReason(event.target.value)} className={`${hrInputClassName} mt-1 w-full`} />
+        </label>}
         {mode==='performance'&&<><p className="text-xs text-slate-500 dark:text-slate-400 sm:col-span-2">Évaluation datée et déclarée. Renseignez chaque axe ; aucune valeur de 100 ni santé verte n’est préremplie. Décrivez la source et le contexte dans le commentaire.</p>{healthAssessmentFields.map(([key,label])=><label key={key} className="text-sm">{label} — score (%)<input type="number" min={0} max={100} required value={values[key]} onChange={event=>set(key,event.target.value)} className={`${hrInputClassName} mt-1 w-full`}/></label>)}</>}
         {mode === "portfolio" && (
           <label className="sm:col-span-2">
@@ -2162,6 +2317,8 @@ export function Form({
 }
 
 function Alerts({ data, mode }: { data: ProjectData; mode: ProjectPageMode }) {
+  const english=useP6SelectorLanguage()==="EN"&&mode==="actions";
+  const localized=(fr:string,en:string)=>english?en:fr;
   const now = today();
   const [staleBefore] = useState(() =>
     new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10),
@@ -2176,22 +2333,13 @@ function Alerts({ data, mode }: { data: ProjectData; mode: ProjectPageMode }) {
   const criticalRisks = data.risks.filter(
     (row) =>
       !row.archived_at &&
-      number(
-        row.inherent_score || number(row.probability) * number(row.impact),
-      ) >= 12,
+      (riskScore(row.probability,row.impact) ?? 0) >= 12,
   );
-  const lateActions = data.actions.filter(
-    (row) =>
-      !row.archived_at &&
-      (row.replanned_due_date || row.due_date) < now &&
-      !["done", "closed", "cancelled", "archived"].includes(row.status),
-  );
-  const lateDeliverables = data.deliverables.filter(
-    (row) =>
-      !row.archived_at &&
-      (row.replanned_date || row.planned_date) < now &&
-      !["accepted", "cancelled"].includes(row.status),
-  );
+  const lateActions = data.actions.filter(row => {
+    const due = qualityActionDueDate(row);
+    return qualityActionIsOpen(row) && due !== null && due < now;
+  });
+  const lateDeliverables = data.deliverables.filter(row => deliveryIsOverdue(row, now));
   const baseItems = [
     {
       label: "Tâches en retard",
@@ -2222,36 +2370,36 @@ function Alerts({ data, mode }: { data: ProjectData; mode: ProjectPageMode }) {
     mode === "actions"
       ? [
           {
-            label: "Actions en retard",
+            label: localized("Actions en retard","Overdue actions"),
             count: lateActions.length,
-            impact: "Stock ancien, décision non exécutée et cause non traitée.",
+            impact: localized("Stock ancien, décision non exécutée et cause non traitée.","Unresolved actions and unaddressed causes."),
             action:
-              "Relancer le responsable, justifier toute replanification et escalader les priorités hautes.",
+              localized("Relancer le responsable, justifier toute replanification et escalader les priorités hautes.","Follow up with the owner, explain any rescheduling and escalate high priorities."),
           },
           {
-            label: "Sans responsable",
+            label: localized("Sans responsable","Without an owner"),
             count: data.actions.filter(
               (row) =>
-                !row.archived_at && !row.owner_employee_id && !row.owner_name,
+                !row.archived_at && !row.owner_employee_id && (!row.owner_name || row.owner_name==="Non renseigné"),
             ).length,
             impact:
-              "Aucune responsabilité opposable ni délai de traitement fiable.",
+              localized("Aucune responsabilité opposable ni délai de traitement fiable.","No accountable owner or reliable resolution date."),
             action:
-              "Affecter un responsable et un suppléant avant validation de l’action.",
+              localized("Affecter un responsable et un suppléant avant validation de l’action.","Assign an owner and a backup before approval."),
           },
           {
-            label: "Efficacité non évaluée",
+            label: localized("Efficacité non évaluée","Effectiveness not assessed"),
             count: data.actions.filter(
               (row) =>
                 ["done", "closed", "completed"].includes(row.status) &&
                 !row.effectiveness_status,
             ).length,
-            impact: "Clôture administrative sans preuve de résolution durable.",
+            impact: localized("Clôture administrative sans preuve de résolution durable.","Closure lacks evidence of lasting resolution."),
             action:
-              "Planifier une revue différée et documenter preuve, résultat et récidive.",
+              localized("Planifier une revue différée et documenter preuve, résultat et récidive.","Schedule a follow-up review and record evidence, outcomes and recurrence."),
           },
           {
-            label: "Clôtures sans preuve",
+            label: localized("Clôtures sans preuve","Closures without evidence"),
             count: data.actions.filter(
               (row) =>
                 ["done", "closed", "completed"].includes(row.status) &&
@@ -2259,9 +2407,9 @@ function Alerts({ data, mode }: { data: ProjectData; mode: ProjectPageMode }) {
                 !row.proof_reference,
             ).length,
             impact:
-              "Traçabilité ISO 9001 et robustesse de clôture insuffisantes.",
+              localized("Traçabilité ISO 9001 et robustesse de clôture insuffisantes.","Closure evidence is insufficient for traceability."),
             action:
-              "Exiger une preuve et la validation de clôture avant passage au statut clos.",
+              localized("Exiger une preuve et la validation de clôture avant passage au statut clos.","Confirm evidence and approval before closing."),
           },
         ]
       : mode === "performance"
@@ -2313,7 +2461,7 @@ function Alerts({ data, mode }: { data: ProjectData; mode: ProjectPageMode }) {
                 "Compléter les sources, justifier les écarts et faire valider le snapshot mensuel.",
             },
           ]
-        : mode === "timeline" || mode === "gantt"
+        : mode === "gantt" ? baseItems.slice(0,1) : mode === "timeline"
           ? [
               {
                 label: "Échéances en retard",
@@ -2360,12 +2508,12 @@ function Alerts({ data, mode }: { data: ProjectData; mode: ProjectPageMode }) {
                   "Mettre à jour tâches, reste à faire, dépendances et prévision de fin.",
               },
             ]
-          : baseItems;
+      : baseItems;
   return (
     <ProjectAlertsPanel
       items={items}
-      title="Alertes qualité"
-      description="Synthèse, alertes, recommandations et contrôles opérationnels issus des données réelles du portefeuille."
+      title={localized("Alertes qualité","Quality alerts")}
+      description={localized("Synthèse, alertes, recommandations et contrôles opérationnels issus des données réelles du portefeuille.","Operational alerts and recommendations for the selected records.")}
     />
   );
 }
@@ -2489,7 +2637,7 @@ export default function ProjectManagementPage({
   const tenant=useP6Tenant();
   const english=useP6SelectorLanguage()==='EN';
   const qualityActions=qualityContext&&mode==="actions";
-  const canCreate=qualityActions?qualityCreateAuthority==="allowed":canManage||mode==="portfolio";
+  const canCreateByRole=qualityActions?qualityCreateAuthority==="allowed":canManage||mode==="portfolio";
   const [pdfScopes, setPdfScopes] = useState<ProjectPdfScopes>({});
   const [activityOpen, setActivityOpen] = useState(true);
   const router = useRouter();
@@ -2497,13 +2645,15 @@ export default function ProjectManagementPage({
   const pathname = usePathname();
   const queryClient = useQueryClient();
   const page = mode === "timeline" && english ? {...config.timeline,title:"Project timeline",
-    subtitle:"Track projects, milestones and key dates together, then open the authorized source.",entity:"milestone"} : config[mode];
+    subtitle:"Track projects, milestones and key dates together, then open the authorized source.",entity:"milestone"} : mode === "performance" && english ? {...config.performance,title:"Project performance",
+      subtitle:"Track health, progress, earned value, workload, satisfaction and forecast costs.",entity:"performance review"} : mode==="actions"&&english ? {...config.actions,title:"Cross-functional actions",entity:"action"} : config[mode];
   const planningWorkspace = readPlanningWorkspace(searchParams,initialProjectId);
   const actionDefaults=useMemo(()=>({view:'pilotage',...readPlanningWorkspace(new URLSearchParams(),initialProjectId).filters}),[initialProjectId]);
   const [actionContext,updateActionContext]=useWorkspaceQuery(actionDefaults,actionContextAliases);
   const {view:actionView,...actionFilters}=actionContext;
   const actionTab:TabKey=(['pilotage','projectSummary','analyses','alerts'] as const).find(view=>view===actionView&&(view!=='projectSummary'||mode==='actions'))??'pilotage';
-  const tab:TabKey = mode === 'gantt' ? planningWorkspace.view : actionTab;
+  const dedicatedView = readProjectDedicatedView(mode, actionView);
+  const tab:TabKey = mode === 'gantt' ? planningWorkspace.view : dedicatedView ?? actionTab;
   const filters = mode === 'gantt' ? planningWorkspace.filters : actionFilters;
   function replacePlanningContext(change:Parameters<typeof planningWorkspaceQuery>[1]){
     // This dataset is already loaded: native History synchronizes useSearchParams
@@ -2536,8 +2686,9 @@ export default function ProjectManagementPage({
   );
   const [taskEditing, setTaskEditing] = useState<AnyRow | null>(null);
   const query = useQuery({
-    queryKey: ["project-management-v2", orgId],
-    queryFn: () => loadProjectData(orgId),
+    queryKey: ["project-management-v2", orgId, ...(mode==='gantt'?['planning']:mode==='portfolio'?['portfolio']:mode==='performance'?['performance']:[])],
+    queryFn: () => loadProjectData(orgId,mode),
+    retry: (failureCount, error) => !(error instanceof PerformanceSessionExpired) && !(error instanceof ProjectPortfolioReadError && error.kind === "denied") && failureCount < 3,
   });
   const deliverySources=useDeliveryMetricSources(orgId,query.data?.deliverables??[],mode==='portfolio'||mode==='performance');
   const editIntent = mode === "portfolio" ? searchParams.get("edit") : null;
@@ -2587,9 +2738,17 @@ export default function ProjectManagementPage({
   if (query.isLoading||deliverySources.isFetching&&!deliverySources.data)
     return (
       <GoldenPanel as="div" className="p-6 text-sm font-semibold text-slate-500">
-        Chargement du module Projets…
+        {english ? "Loading Projects…" : "Chargement du module Projets…"}
       </GoldenPanel>
     );
+  if (query.error instanceof PerformanceSessionExpired) return <P6EmptyState title={english ? "Session expired" : "Session expirée"} description={english ? "Sign in to reload authorized projects." : "Reconnectez-vous pour recharger les projets autorisés."} />;
+  if (query.error instanceof ProjectPortfolioReadError) {
+    const copy = projectPortfolioAccessCopy(query.error.kind, english);
+    return <P6EmptyState {...copy}
+      action={query.error.kind === "unavailable" ? <P6Button onClick={() => void query.refetch()} disabled={query.isFetching}>
+        {english ? "Retry" : "Réessayer"}
+      </P6Button> : undefined}/>;
+  }
   if(query.error instanceof ProjectPlanningTasksUnavailable)
     return <P6EmptyState title={english?'Project tasks unavailable':'Tâches projet indisponibles'}
       description={english?'The task register could not be read completely. Reload it before reviewing schedules or workload totals.':'Le registre des tâches n’a pas pu être lu intégralement. Rechargez-le avant de consulter le planning ou les totaux de charge.'}
@@ -2602,7 +2761,9 @@ export default function ProjectManagementPage({
       </div>
     );
   const data = query.data;
-  const enriched = enrich(data,{asOf:today(),sources:deliverySources.isError?[]:deliverySources.data?.sources??[]});
+  const canWritePlanningProject=(projectId:string)=>data.planningWritableProjects?.includes(projectId)===true;
+  const canCreate=mode==='gantt'?Boolean(data.planningWritableProjects?.length):canCreateByRole;
+  const enriched = enrich(data,{asOf:today(),sources:deliverySources.isError?[]:deliverySources.data?.sources??[]},mode);
   const rawRows = rowsForMode(mode, enriched)
     .slice()
     .sort((a, b) => {
@@ -2616,6 +2777,7 @@ export default function ProjectManagementPage({
         { numeric: true },
       );
     });
+  const qualityActionsWithoutVisibleRows = qualityActions && rawRows.length === 0;
   const projectMap = new Map<string, AnyRow>(
     enriched.projects.map((row) => [String(row.id), row]),
   );
@@ -2672,6 +2834,7 @@ export default function ProjectManagementPage({
           : !["high", "critical"].includes(row.priority)))
     );
   });
+  const portfolioEmpty = mode === "portfolio" ? projectPortfolioEmptyCopy(rawRows.length, rows.length, english) : null;
   const selected=resolveProjectRecordSelection(rows,selectedRecordId);
   const timelineEditingAllowed=Boolean(canManage&&!tenant.loading&&!tenant.switching&&!tenant.error&&
     tenant.active?.id===data.organization.id&&(tenant.active?.id===orgId||tenant.active?.slug===orgId)&&tenant.allowedModules.includes('projects'));
@@ -2685,7 +2848,8 @@ export default function ProjectManagementPage({
     }));
     setSelected(stored);
   };
-  const canEditTask=canManage&&data.dependenciesAvailable;
+  const canEditTask=Boolean(data.planningWritableProjects?.length)&&data.dependenciesAvailable;
+  const openTaskEditor=(row:AnyRow)=>{if(canWritePlanningProject(row.project_id))setTaskEditing(row);};
   const planningDependencies=data.dependenciesAvailable?data.dependencies:null;
   const planningNetworks=tab==='critical'?projectPlanningNetworks(rows,planningDependencies,rawRows):[];
   const planningNetworkByProject=new Map(planningNetworks.map(item=>[item.key,item]));
@@ -2702,32 +2866,82 @@ export default function ProjectManagementPage({
     : enriched.projects.filter((row) =>
         visibleProjectIds.has(String(row.id)),
       );
-  const totalBudget = projectScope.reduce(
-    (sum, row) => sum + number(row.ordered_budget),
-    0,
-  );
+  const portfolioStatuses = mode === "portfolio" ? countProjectPortfolioStatuses(projectScope) : null;
+  const englishTimeline = mode === "timeline" && english;
+  const projectCurrencies = new Set(projectScope.map(row => row.currency));
+  const portfolioCurrency = projectCurrencies.size === 1 && typeof projectScope[0]?.currency === "string"
+    ? projectScope[0].currency : null;
+  const moneyInScope = (value: number | null) => mode === "portfolio"
+    ? formatP6Currency(portfolioCurrency ? value : null, { currency: portfolioCurrency ?? undefined, locale: english ? "en" : "fr" })
+    : englishTimeline ? formatP6Currency(value, { locale: "en" }) : money(value);
+  const totalBudget = mode === "portfolio"
+    ? projectScope.every(row => p6MeasuredNumber(row.ordered_budget) !== null)
+      ? p6SumMeasuredNumbers(projectScope.map(row => row.ordered_budget)) : null
+    : projectScope.reduce((sum, row) => sum + number(row.ordered_budget), 0);
+  const declaredBudget = mode === "portfolio" && projectScope.every(row => p6MeasuredNumber(row.budget_amount) !== null)
+    ? p6SumMeasuredNumbers(projectScope.map(row => row.budget_amount)) : null;
   const consumed = projectScope.length&&projectScope.every(row=>p6MeasuredNumber(row.consumed_budget)!==null)
     ? p6SumMeasuredNumbers(projectScope.map(row=>row.consumed_budget))
     : null;
-  const late = data.tasks.filter(
+  const scopePortfolio = (source: AnyRow[]) => mode === "portfolio" || mode === "performance" ? rowsInProjectPortfolio(source, visibleProjectIds) : source;
+  const performanceRisk = mode === "performance" ? summarizePerformanceRisk(projectScope, data.performanceUnavailable ?? {}) : null;
+  const performanceSourceLabel = (state: "denied" | "unavailable") => state === "denied"
+    ? (english ? "Access denied" : "Accès refusé")
+    : (english ? "Source unavailable" : "Source indisponible");
+  const late = scopePortfolio(data.tasks).filter(
     (row) =>
       !row.archived_at &&
       row.due_date < today() &&
       !["done", "cancelled", "archived"].includes(row.status),
   ).length;
-  const critical = data.risks.filter(
+  const critical = scopePortfolio(data.risks).filter(
     (row) =>
       !row.archived_at &&
-      number(
-        row.inherent_score || number(row.probability) * number(row.impact),
-      ) >= 12,
+      (riskScore(row.probability,row.impact) ?? 0) >= 12,
   ).length;
+  const averageProgress = projectScope.length
+    ? projectScope.reduce((sum, row) => sum + number(row.progress_percent), 0) / projectScope.length
+    : 0;
+  const ganttTaskProgress = mode === "gantt" && rows.length
+    ? rows.reduce((sum, row) => sum + number(row.progress_percent), 0) / rows.length
+    : 0;
+  const englishAnalysis = (mode === "portfolio" || mode === "timeline" || mode === "performance") && english;
+  const analysisKpis = <>
+    <HrMetricCard
+      icon={CircleDollarSign}
+      label={englishAnalysis ? "Remaining ordered budget" : "Budget restant"}
+      value={moneyInScope(consumed === null || totalBudget === null ? null : totalBudget - consumed)}
+      description={englishAnalysis
+        ? `${moneyInScope(totalBudget)} ordered and ${moneyInScope(consumed)} consumed.`
+        : `${moneyInScope(totalBudget)} commandés et ${moneyInScope(consumed)} consommés.`}
+      accent="emerald"
+    />
+    <HrMetricCard
+      icon={Target}
+      label={englishAnalysis ? "Average progress" : "Avancement moyen"}
+      value={englishAnalysis ? formatP6Percent(averageProgress, { locale: "en", precision: 1 }) : percent(averageProgress)}
+      description={englishAnalysis
+        ? "Average physical progress of projects in the filtered scope."
+        : "Avancement physique moyen des projets du périmètre filtré."}
+      accent="amber"
+    />
+    <HrMetricCard
+      icon={AlertTriangle}
+      label={englishAnalysis ? "Critical points" : "Points critiques"}
+      value={late + critical}
+      description={englishAnalysis
+        ? `${late} overdue task(s) and ${critical} critical risk(s).`
+        : `${late} tâche(s) en retard et ${critical} risque(s) critique(s).`}
+      accent="rose"
+    />
+  </>;
   const columns = columnsFor(mode, (row) =>
     row.source_id
       ? router.push(
           `/${encodeURIComponent(orgId)}/avant-vente/${row.source_id}`,
         )
       : router.push(`/${encodeURIComponent(orgId)}/avant-vente`),
+    english,
   );
   const openRow = (row: AnyRow) => {
     if(mode!=='portfolio'){setSelected(row);return;}
@@ -2736,18 +2950,19 @@ export default function ProjectManagementPage({
   };
   const analyticsData = {
     projects: projectScope,
-    tasks: data.tasks,
-    milestones: data.milestones,
-    actions: data.actions,
-    health: data.health,
-    deliverables: data.deliverables,
-    risks: data.risks,
-    nonconformities: data.nonconformities,
-    financials: data.financials,
-    satisfaction: data.satisfaction,
-    assignments: [...data.staffingAssignments, ...data.taskAssignments],
+    tasks: scopePortfolio(data.tasks),
+    milestones: scopePortfolio(data.milestones),
+    actions: mode==="actions"?rows:scopePortfolio(data.actions),
+    health: scopePortfolio(data.health),
+    deliverables: scopePortfolio(data.deliverables),
+    risks: scopePortfolio(data.risks),
+    nonconformities: scopePortfolio(data.nonconformities),
+    financials: scopePortfolio(data.financials),
+    satisfaction: scopePortfolio(data.satisfaction),
+    assignments: scopePortfolio([...data.staffingAssignments, ...data.taskAssignments]),
     employees: data.employees,
   };
+  const visibleAudit = scopePortfolio(data.audit);
   const tabs: Array<{
     key: TabKey;
     label: string;
@@ -2853,7 +3068,7 @@ export default function ProjectManagementPage({
     <ProjectPdfScopeContext.Provider value={setPdfScopes}><P6PageShell className="project-module" composition={{
       header: <P6PageHeader
         title={page.title}
-        subtitle={qualityContext ? "Suivre les actions Qualité, leurs échéances et leur efficacité." : page.subtitle}
+        subtitle={qualityActions ? (english ? "Track Quality actions, deadlines and effectiveness." : "Suivre les actions Qualité, leurs échéances et leur efficacité.") : page.subtitle}
           helpAction={<> {qualityContext ? null : mode === "actions" ? (<PageHelp
                 title="Actions transversales"
                 content={{
@@ -2961,25 +3176,27 @@ export default function ProjectManagementPage({
               />)}
 {qualityContext && <PageTutorial
               compact
-              title="Aide · Actions transversales"
-              description="Une action conserve son origine, son responsable, son échéance et les preuves associées."
+              title={english?"Help · Cross-functional actions":"Aide · Actions transversales"}
+              description={english?"Each action keeps its source, owner, due date and supporting evidence.":"Une action conserve son origine, son responsable, son échéance et les preuves associées."}
               steps={[
-                {title:"Cibler",description:"Ouvrir le périmètre Qualité pour filtrer par projet, responsable ou statut."},
-                {title:"Prioriser",description:"Utiliser les KPI et la vue Retards pour repérer les actions urgentes."},
-                {title:"Vérifier",description:"Consulter l’action et ses preuves avant de confirmer son efficacité."},
+                {title:english?"Set your scope":"Cibler",description:english?"Open the Quality scope to filter by project, owner or status.":"Ouvrir le périmètre Qualité pour filtrer par projet, responsable ou statut."},
+                {title:english?"Prioritize":"Prioriser",description:english?"Use the KPIs and Overdue view to identify urgent actions.":"Utiliser les KPI et la vue Retards pour repérer les actions urgentes."},
+                {title:english?"Verify":"Vérifier",description:english?"Review the action and its evidence before confirming effectiveness.":"Consulter l’action et ses preuves avant de confirmer son efficacité."},
               ]}
             />} </>} actions={portfolioPdf && <OnepilotPdfButton disabled={!canExport} fileName="onepilot_portefeuille_projets" config={portfolioPdf} />} primaryAction={
           <>
 
             {(canCreate || qualityActions) && (
-              <P6Button variant="primary" disabled={!canCreate} disabledReason={qualityCreateAuthority==="unavailable"?"La vérification des droits Qualité est indisponible.":"Le droit d’écriture Qualité est requis."} onClick={() => setEditing(null)}>
+              <P6Button variant="primary" disabled={!canCreate} disabledReason={qualityCreateAuthority==="unavailable"
+                  ? (english?"Quality permissions could not be verified.":"La vérification des droits Qualité est indisponible.")
+                  : (english?"Quality write permission is required.":"Le droit d’écriture Qualité est requis.")} onClick={() => setEditing(null)}>
                 <Plus className="h-4 w-4" />
                 {mode === "gantt"
                   ? "Nouvelles tâches"
                   : mode === "performance"
-                    ? "Satisfaction client"
+                    ? (english ? "Customer satisfaction" : "Satisfaction client")
                     : mode === "actions"
-                      ? "Créer une action"
+                      ? (english ? "Create an action" : "Créer une action")
                       : `Nouveau ${page.entity}`}
               </P6Button>
             )}
@@ -2991,7 +3208,7 @@ export default function ProjectManagementPage({
         (mode === "gantt" ? (
           <BulkTaskForm
             organizationId={data.organization.id}
-            projects={projectCreationChoices(enriched.projects).map(project=>({id:String(project.id),code:String(project.code),name:String(project.name)}))}
+            projects={projectCreationChoices(enriched.projects).filter(project=>canWritePlanningProject(project.id)).map(project=>({id:String(project.id),code:String(project.code),name:String(project.name)}))}
             employees={data.employees}
             tasks={data.tasks}
             onClose={() => setEditing(undefined)}
@@ -3015,6 +3232,7 @@ export default function ProjectManagementPage({
             onVerifiedMilestone={acceptVerifiedTimelineMilestone}/>
         ) : (
           <Form
+            english={english}
             canSave={canManage}
             mode={mode}
             data={data}
@@ -3024,19 +3242,19 @@ export default function ProjectManagementPage({
             onSaved={refresh}
           />
         )),
-      kpis: mode === "actions" ? (
+      kpis: portfolioEmpty || dedicatedView || qualityActionsWithoutVisibleRows ? undefined : mode === "actions" ? (
         <P6KpiGroup>
           <HrMetricCard
             icon={ListChecks}
-            label="Nombre d’actions"
+            label={english ? "Actions in scope" : "Nombre d’actions"}
             meaning="volume"
             value={rows.length}
-            description="Actions du périmètre filtré."
+            description={english ? "Actions in the filtered scope." : "Actions du périmètre filtré."}
             accent="indigo"
           />
           <HrMetricCard
             icon={Clock3}
-            label="Actions ouvertes"
+            label={english ? "Open actions" : "Actions ouvertes"}
             meaning="open_actions"
             value={
               rows.filter(
@@ -3044,12 +3262,12 @@ export default function ProjectManagementPage({
                   qualityActionIsOpen(row),
               ).length
             }
-            description="À démarrer, en cours ou en vérification."
+            description={english ? "Actions to start, in progress or under review." : "À démarrer, en cours ou en vérification."}
             accent="slate"
           />
           <HrMetricCard
             icon={AlertTriangle}
-            label="Actions en retard"
+            label={english ? "Overdue actions" : "Actions en retard"}
             meaning="overdue"
             value={
               rows.filter(
@@ -3058,12 +3276,12 @@ export default function ProjectManagementPage({
                   qualityActionDueDate(row)! < today(),
               ).length
             }
-            description="Échéances dépassées à arbitrer."
+            description={english ? "Actions past their due date." : "Échéances dépassées à arbitrer."}
             accent="amber"
           />
           <HrMetricCard
             icon={ShieldAlert}
-            label="Priorité haute"
+            label={english ? "High priority" : "Priorité haute"}
             meaning="critical"
             tone={rows.some(row=>row.priority==='critical'&&qualityActionIsOpen(row))?'danger':rows.some(row=>row.priority==='high'&&qualityActionIsOpen(row))?'warning':'neutral'}
             value={
@@ -3073,7 +3291,7 @@ export default function ProjectManagementPage({
                   qualityActionIsOpen(row),
               ).length
             }
-            description="Actions hautes ou critiques à sécuriser."
+            description={english ? "Open actions with high or critical priority." : "Actions hautes ou critiques à sécuriser."}
             accent="rose"
           />
         </P6KpiGroup>
@@ -3081,133 +3299,94 @@ export default function ProjectManagementPage({
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <HrMetricCard
             icon={Activity}
-            label="TACE moyen"
-            value="Non disponible"
-            description="Consultez un projet sélectionné pour ses heures approuvées et sa capacité canonique ; aucune moyenne de ratios n’est présumée."
-            accent="indigo"
+            label={english ? "Average TACE" : "TACE moyen"}
+            value={english ? "Not calculable" : "Non calculable"}
+            description={english ? "Approved productive hours ÷ net project capacity." : "Heures productives approuvées ÷ capacité nette projet."}
+            meaning="unknown"
           />
-          <HrMetricCard
-            icon={CheckCircle2}
-            label="Satisfaction moyenne"
-            value={projectScope.length&&projectScope.every(row=>p6MeasuredNumber(row.satisfaction_score)!==null)?`${Math.round(projectScope.reduce((sum,row)=>sum+Number(row.satisfaction_score)*20,0)/projectScope.length)}/100`:'Non évaluée'}
-            description="Note mensuelle moyenne issue des cinq critères clients."
-            accent={projectScope.length&&projectScope.every(row=>p6MeasuredNumber(row.satisfaction_score)!==null)?'emerald':'slate'}
-          />
+          <PerformanceSatisfactionKpi projects={projectScope} english={english} />
           <HrMetricCard
             icon={ShieldAlert}
-            label="Projets à risque"
+            label={english ? "Projects at risk" : "Projets à risque"}
             value={
-              projectScope.filter(
-                (row) =>
-                  ["amber", "red"].includes(row.health_status) ||
-                  row.critical_risks > 0,
-              ).length
+              performanceRisk?.state === "measured" ? performanceRisk.count
+                : performanceRisk?.state === "denied" || performanceRisk?.state === "unavailable"
+                  ? performanceSourceLabel(performanceRisk.state)
+                  : (english ? "Not assessed" : "Non évalué")
             }
-            description="Projets à surveiller ou critiques selon le score de santé."
-            accent="amber"
+            description={english ? "Amber or red health, or open critical risk." : "Santé orange ou rouge, ou risque critique ouvert."}
+            meaning={performanceRisk?.state === "measured" ? "critical" : "unknown"}
           />
           <HrMetricCard
             icon={AlertTriangle}
-            label="Actions en retard"
+            label={english ? "Overdue actions" : "Actions en retard"}
             value={
-              data.actions.filter(
-                (row) =>
-                  !row.archived_at &&
-                  (row.replanned_due_date || row.due_date) < today() &&
-                  !["done", "closed", "cancelled"].includes(row.status),
-              ).length
+              data.performanceUnavailable?.actions ? performanceSourceLabel(data.performanceUnavailable.actions) : performanceOverdueActions(scopePortfolio(data.actions), today())
             }
-            description="Actions échues nécessitant arbitrage ou escalade."
-            accent="rose"
+            description={english ? "Open actions past their due date." : "Actions ouvertes dont l’échéance est dépassée."}
+            meaning={data.performanceUnavailable?.actions ? "unknown" : "overdue"}
           />
         </section>
       ) : mode === "gantt" ? (
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <P6KpiGroup>
           <HrMetricCard
             icon={FolderKanban}
-            label="Projets actifs"
+            label={english ? "Active projects" : "Projets actifs"}
             value={
               projectScope.filter((row) =>
                 ["planned", "active"].includes(row.status),
               ).length
             }
-            description="Projets ouverts ou en cours avec une planification exploitable."
+            description={english ? "Planned or active projects in the current schedule." : "Projets ouverts ou en cours avec une planification exploitable."}
             accent="indigo"
           />
           <HrMetricCard
             icon={ListChecks}
-            label="Nombre de tâches"
+            label={english ? "Tasks" : "Nombre de tâches"}
             value={rows.length}
-            description="Tâches et jalons présents dans le périmètre sélectionné."
+            description={english ? "Tasks and milestones in the selected scope." : "Tâches et jalons présents dans le périmètre sélectionné."}
             accent="emerald"
           />
           <HrMetricCard
             icon={Target}
-            label="Avancement"
-            value={percent(
-              rows.length
-                ? rows.reduce(
-                    (sum, row) => sum + number(row.progress_percent),
-                    0,
-                  ) / rows.length
-                : 0,
-            )}
-            description="Avancement physique moyen des tâches filtrées."
+            label={english ? "Progress" : "Avancement"}
+            value={english ? formatP6Percent(ganttTaskProgress, { locale: "en", precision: 1 }) : percent(ganttTaskProgress)}
+            description={english ? "Average physical progress of the filtered tasks." : "Avancement physique moyen des tâches filtrées."}
             accent="amber"
           />
           <HrMetricCard
             icon={AlertTriangle}
-            label="Risques"
+            label={english ? "Risks" : "Risques"}
             value={critical}
-            description="Risques critiques et tâches sensibles à traiter."
+            description={english ? "Critical risks and sensitive tasks that need attention." : "Risques critiques et tâches sensibles à traiter."}
             accent="rose"
           />
-        </section>
+        </P6KpiGroup>
       ) : (
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <HrMetricCard
-            icon={FolderKanban}
-            label="Projets actifs"
-            value={
-              projectScope.filter((row) =>
-                ["planned", "active"].includes(row.status),
-              ).length
-            }
-            description="Projets ouverts, planifiés ou en cours dans le périmètre."
-            accent="indigo"
-          />
-          <HrMetricCard
-            icon={CircleDollarSign}
-            label="Budget restant"
-            value={consumed===null?money(null):money(totalBudget-consumed)}
-            description={`${money(totalBudget)} commandés et ${money(consumed)} consommés.`}
-            accent="emerald"
-          />
-          <HrMetricCard
-            icon={Target}
-            label="Avancement moyen"
-            value={percent(
-              projectScope.length
-                ? projectScope.reduce(
-                    (sum, row) => sum + number(row.progress_percent),
-                    0,
-                  ) / projectScope.length
-                : 0,
-            )}
-            description="Avancement physique pondéré du travail réellement achevé."
-            accent="amber"
-          />
-          <HrMetricCard
-            icon={AlertTriangle}
-            label="Points critiques"
-            value={late + critical}
-            description={`${late} tâche(s) en retard et ${critical} risque(s) critique(s).`}
-            accent="rose"
-          />
-        </section>
+        <P6KpiGroup>
+          {portfolioStatuses ? <>
+            <HrMetricCard icon={FolderKanban} label={english ? "Total projects" : "Total des projets"}
+              value={portfolioStatuses.total} description={english ? `${portfolioStatuses.planned} planned in the filtered scope.` : `Projets planifiés dans le périmètre filtré (${portfolioStatuses.planned}).`} accent="indigo" />
+            <HrMetricCard icon={FileText} label={english ? "Drafts" : "Brouillons"}
+              value={portfolioStatuses.draft} description={english ? "Projects in preparation." : "Projets en préparation."} accent="slate" />
+            <HrMetricCard icon={Activity} label={english ? "Active" : "Actifs"}
+              value={portfolioStatuses.active} description={english ? "Projects in progress." : "Projets en cours."} accent="indigo" />
+            <HrMetricCard icon={ListChecks} label={english ? "Completed" : "Terminés"}
+              value={portfolioStatuses.completed} description={english ? "Completed or formally closed projects." : "Projets terminés ou clôturés."} accent="emerald" />
+          </> : <>
+            <HrMetricCard
+              icon={FolderKanban}
+              label={englishTimeline ? "Active projects" : "Projets actifs"}
+              value={projectScope.filter((row) => ["planned", "active"].includes(row.status)).length}
+              description={englishTimeline ? "Planned or active projects in the filtered scope." : "Projets ouverts, planifiés ou en cours dans le périmètre."}
+              accent="indigo"
+            />
+            {analysisKpis}
+          </>}
+        </P6KpiGroup>
       ),
-      scope: <Filters
-        title={qualityContext ? "Périmètre Qualité" : undefined}
+      scope: qualityActionsWithoutVisibleRows ? undefined : <Filters
+        title={qualityContext ? (english ? "Quality scope" : "Périmètre Qualité") : undefined}
         mode={mode}
         data={data}
         values={filters}
@@ -3216,16 +3395,35 @@ export default function ProjectManagementPage({
         total={rawRows.length}
       />,
       selector: <>
-      {mode === "actions" && <P6WorkflowSelector label={qualityContext ? "Vue Qualité" : "Vue des actions"} items={tabs.map(item => ({key:item.key,label:item.key==="pilotage"?"Plan d’actions":item.key==="analyses"?"Analyses":item.key==="alerts"?"Retards":item.label}))} value={tab} onChange={setTab} />}
+      {mode === "actions" && <P6WorkflowSelector label={english ? (qualityActions ? "Quality view" : "Action view") : (qualityActions ? "Vue Qualité" : "Vue des actions")} items={tabs.map(item => ({key:item.key,label:item.key==="pilotage"?(english?"Action plan":"Plan d’actions"):item.key==="analyses"?(english?"Analysis":"Analyses"):item.key==="alerts"?(english?"Overdue":"Retards"):(english?"Project summary":item.label)}))} value={tab} onChange={setTab} />}
       {mode === "gantt" && <P6WorkflowSelector label={english?"Planning view":"Vue Projet"} items={tabs} value={tab} onChange={setTab} />}
       {mode !== "actions" && mode !== "gantt" && <GoldenControlRow
         left={
-          <P6WorkflowSelector items={tabs.map(item => ({...item,label:item.key==="pilotage"?"Synthèse":item.key==="analyses"?"Analyses":item.label}))} value={tab} onChange={setTab} label="Section du workflow" description={page.title} />
+          <P6WorkflowSelector
+            items={[...tabs, ...availableProjectDedicatedViews(mode).map(key => ({key,label:projectDedicatedViews[key][english ? "en" : "fr"],icon:BarChart3,active:""}))].map(item => ({...item, label: item.key === "pilotage" ? (englishAnalysis ? "Summary" : "Synthèse") :
+              item.key === "analyses" ? (englishAnalysis ? "Analysis" : "Analyses") :
+              item.key === "alerts" && englishAnalysis ? "Alerts" : item.label}))}
+            value={tab} onChange={setTab} label={englishAnalysis ? "Workflow section" : "Section du workflow"} description={page.title}
+          />
         }
       />}
       </>,
     }}>
-      {tab === "pilotage" && (
+      {mode === "performance" && data.performanceUnavailable && Object.keys(data.performanceUnavailable).length > 0 && (
+        <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          {english
+            ? "Some performance sources are unavailable or outside your permissions. Missing measures are shown as unknown."
+            : "Certaines sources de performance sont indisponibles ou hors de vos droits. Les mesures manquantes restent inconnues."}
+        </div>
+      )}
+      {portfolioEmpty && <P6EmptyState {...portfolioEmpty} />}
+      {qualityActionsWithoutVisibleRows && <P6EmptyState
+        title={english ? "No Quality actions visible" : "Aucune action Qualité visible"}
+        description={english
+          ? "This session has no visible Quality actions in this register. The organisation’s action totals cannot be confirmed."
+          : "Cette session ne voit aucune action Qualité dans ce registre. Le total des actions de l’organisation reste à confirmer."}
+      />}
+      {!portfolioEmpty && !qualityActionsWithoutVisibleRows && tab === "pilotage" && (
         <div className="space-y-5">
           {mode === "timeline" ? (
             <HrSectionCard
@@ -3260,6 +3458,7 @@ export default function ProjectManagementPage({
           ) : mode === "performance" ? (
             <PerformancePilotage
               projects={projectScope}
+              canExport={canExport}
               onOpen={setPerformanceDetails}
               onEdit={canManage ? setEditing : undefined}
               onArchive={
@@ -3299,7 +3498,8 @@ export default function ProjectManagementPage({
                   <GoldenSummaryValues items={[
                     ["Projets", projectScope.length],
                     ["Avancement", percent(projectScope.length ? projectScope.reduce((sum, row) => sum + number(row.progress_percent), 0) / projectScope.length : 0)],
-                    ["Budget / consommé", `${money(totalBudget)} / ${money(consumed)}`, "text-emerald-700 dark:text-emerald-300"],
+                    [english ? "Declared budget" : "Budget déclaré", moneyInScope(declaredBudget)],
+                    [english ? "Ordered / consumed budget" : "Budget commandé / consommé", `${moneyInScope(totalBudget)} / ${moneyInScope(consumed)}`, "text-emerald-700 dark:text-emerald-300"],
                     ["Signaux prioritaires", late + critical],
                   ]} />
 
@@ -3328,12 +3528,12 @@ export default function ProjectManagementPage({
                 icon={Activity}
                 title="Activité récente"
                 subtitle="Journal Projet disponible ; aucune activité n’est reconstituée."
-                counter={data.audit.length}
+                counter={visibleAudit.length}
                 right={<GoldenCollapseButton open={activityOpen} onToggle={() => setActivityOpen((value) => !value)} label="l’activité récente" />}
               >
-                {activityOpen && (data.audit.length ? (
+                {activityOpen && (visibleAudit.length ? (
                   <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-700">
-                    {data.audit.slice(0, 6).map((row, index) => <li key={String(row.id || `audit-${index}`)} className="flex flex-wrap items-center justify-between gap-2 py-2"><span className="text-xs text-slate-700 dark:text-slate-200">{projectValueLabel(row.action)} · {projectValueLabel(row.entity_table)}</span><time className="text-xs text-slate-500 dark:text-slate-400">{formatDate(row.created_at)}</time></li>)}
+                    {visibleAudit.slice(0, 6).map((row, index) => <li key={String(row.id || `audit-${index}`)} className="flex flex-wrap items-center justify-between gap-2 py-2"><span className="text-xs text-slate-700 dark:text-slate-200">{projectValueLabel(row.action)} · {projectValueLabel(row.entity_table)}</span><time className="text-xs text-slate-500 dark:text-slate-400">{formatDate(row.created_at)}</time></li>)}
                   </ul>
                 ) : <p className="text-sm text-slate-500 dark:text-slate-400">Aucune activité Projet disponible.</p>)}
               </GoldenBlock>
@@ -3347,8 +3547,9 @@ export default function ProjectManagementPage({
       {tab === "wbs" && (
         <ProjectWbsBoard canExport={canExport}
           tasks={rows}
+          hierarchyTasks={rawRows}
           onView={openRow}
-          onEdit={canEditTask ? setTaskEditing : undefined}
+          onEdit={canEditTask ? openTaskEditor : undefined}
           onArchive={
             canArchive
               ? (row) => archive.mutate({ row, restore: false })
@@ -3370,7 +3571,7 @@ export default function ProjectManagementPage({
           canExport={canExport}
           employeeMap={enriched.employeeMap}
           onViewTask={openRow}
-          onEditTask={canEditTask ? setTaskEditing : undefined}
+          onEditTask={canEditTask ? openTaskEditor : undefined}
           onArchiveTask={
             canArchive
               ? (row) => archive.mutate({ row, restore: false })
@@ -3397,10 +3598,19 @@ export default function ProjectManagementPage({
           })}
         </div>
       )}
-      {tab === "analyses" && (
-        <ProjectAnalyticsPanel orgId={orgId} mode={mode} data={analyticsData} projectActions={{canExport,onView:openRow,onEdit:canManage ? setEditing : undefined,onArchive:canArchive ? row=>archive.mutate({row,restore:false}) : undefined,onReactivate:canArchive ? row=>archive.mutate({row,restore:true}) : undefined}} />
+      {!portfolioEmpty && !qualityActionsWithoutVisibleRows && (tab === "analyses" || dedicatedView) && (
+        <>
+          {mode === "portfolio" && !dedicatedView && (
+            <section aria-label={english ? "Portfolio analysis indicators" : "Indicateurs d’analyse du portefeuille"}>
+              <P6KpiGroup>{analysisKpis}</P6KpiGroup>
+            </section>
+          )}
+          <ProjectAnalyticsPanel orgId={orgId} mode={mode} view={dedicatedView} unavailable={data.performanceUnavailable} data={analyticsData} projectActions={{canExport,onView:openRow,onEdit:canManage ? setEditing : undefined,onArchive:canArchive ? row=>archive.mutate({row,restore:false}) : undefined,onReactivate:canArchive ? row=>archive.mutate({row,restore:true}) : undefined}} />
+        </>
       )}
-      {tab === "alerts" && <Alerts data={data} mode={mode} />}
+      {!portfolioEmpty && !qualityActionsWithoutVisibleRows && tab === "alerts" && (mode === "performance" && (data.performanceUnavailable?.tasks || data.performanceUnavailable?.actions || data.performanceUnavailable?.risks || data.performanceUnavailable?.deliverables)
+        ? <P6EmptyState title={english ? "Alert sources unavailable" : "Sources des alertes indisponibles"} />
+        : <Alerts data={mode === "portfolio" || mode === "performance" || mode === "actions" ? {...data, ...analyticsData} : data} mode={mode} />)}
       {mode!=="portfolio"&&searchParams.has('recordId')&&!selected&&(
         <GoldenPanel as="div" className="flex flex-wrap items-center justify-between gap-3 border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
           <p>{english?"The requested record is unavailable in the current Project scope. The current filters and permissions still apply.":"L’objet demandé n’est pas accessible dans le périmètre Projet filtré. Les filtres et droits courants restent appliqués."}</p>
@@ -3414,7 +3624,7 @@ export default function ProjectManagementPage({
           dependencyTargets={dependencyTargets}
           onOpenDependency={taskId=>{const task=dependencyTargets.get(taskId);if(task)setSelected(task,String(selected.id));}}
           onReturnDependency={dependencyReturn?()=>setSelected(dependencyReturn):undefined}
-          onEdit={canEditTask?()=>{setTaskEditing(selected);setSelected(null);}:undefined}/>):
+          onEdit={canEditTask&&canWritePlanningProject(selected.project_id)?()=>{setTaskEditing(selected);setSelected(null);}:undefined}/>):
         <Drawer
           mode={mode}
           row={selected}

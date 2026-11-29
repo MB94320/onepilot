@@ -12,7 +12,7 @@ import { useWorkspaceQuery } from '@/components/p6/useWorkspaceQuery';
 import { resourceDecisionCopy } from '@/lib/hr/resourceDecisionCopy';
 import { resourceDecisionPopulation, resourceDecisionStaffingHref, validResourceDecisionPeriod } from '@/lib/hr/resourceDecisionScope';
 import { resourcePortfolioMetrics } from '@/lib/hr/resourcePortfolioMetrics';
-import { loadStaffingData } from '@/lib/hr/resourceStaffingData';
+import { loadResourceDecisionData } from '@/lib/hr/resourceStaffingData';
 import { resourceWorkforceForNeed } from '@/lib/hr/resourceWorkforce';
 import { formatP6Date, formatP6Percent } from '@/lib/p6-ui/formatters';
 import { formatHrCapacityHours } from './HrCapacityCopy';
@@ -38,8 +38,8 @@ export function ResourceDecisionSummary({ organizationReference, employeeIds }: 
   const [period, setPeriod] = useWorkspaceQuery(defaults, periodAliases);
   const valid = validResourceDecisionPeriod(period);
   const query = useQuery({
-    queryKey: ['staffing-capacity', organizationReference, period.from, period.to],
-    queryFn: () => loadStaffingData(organizationReference, { from: period.from, to: period.to }),
+    queryKey: ['resource-decision-capacity', organizationReference, period.from, period.to],
+    queryFn: () => loadResourceDecisionData(organizationReference, { from: period.from, to: period.to }),
     enabled: valid && employeeIds.length > 0,
   });
   const summary = useMemo(() => {
@@ -60,8 +60,8 @@ export function ResourceDecisionSummary({ organizationReference, employeeIds }: 
   }, [employeeIds, period.from, period.to, query.data, valid]);
 
   const prefix = '/' + encodeURIComponent(organizationReference) + '/rh';
-  const capacityHref = resourceDecisionStaffingHref(organizationReference, 'employees', period);
-  const alertsHref = resourceDecisionStaffingHref(organizationReference, 'alerts', period);
+  const capacityHref = resourceDecisionStaffingHref(organizationReference, 'employees', period, employeeIds);
+  const alertsHref = resourceDecisionStaffingHref(organizationReference, 'alerts', period, employeeIds);
   const hours = (value: number | null) => formatHrCapacityHours(value, language);
   const metrics = summary?.metrics;
   const unmeasuredPopulation = summary?.unmeasuredPopulation ?? 0;

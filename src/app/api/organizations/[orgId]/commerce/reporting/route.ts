@@ -10,7 +10,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{orgId:strin
  try{
   const {orgId}=await params;
   const db=await createClient();
-  const result=await readAuthorizedCommerceReporting(orgId,{context:getUiContext,read:input=>db.from('commercial_opportunities').select(input.columns,{count:'exact'}).eq('organization_id',input.organizationId).neq('status',input.excludeStatus).order(input.order,{ascending:false}).limit(input.limit) as unknown as PromiseLike<{data:CommercialOpportunityMetric[]|null;error:{code?:string;message:string}|null;count:number|null}>});
+  const result=await readAuthorizedCommerceReporting(orgId,{context:getUiContext,readProjection:organizationId=>db.rpc('p6_business_read' as never,{p_tenant:organizationId,p_module:'commerce-reporting',p_offset:0} as never),read:input=>db.from('commercial_opportunities').select(input.columns,{count:'exact'}).eq('organization_id',input.organizationId).neq('status',input.excludeStatus).order(input.order,{ascending:false}).limit(input.limit) as unknown as PromiseLike<{data:CommercialOpportunityMetric[]|null;error:{code?:string;message:string}|null;count:number|null}>});
   return NextResponse.json(result,{headers});
  }catch(error){
   const code=error instanceof Error?error.message:'';

@@ -6,19 +6,22 @@ import {P6DateInput} from '@/components/p6/P6DateInput';
 import {resourcePagedCollection} from '@/lib/hr/resourcePagedCollection';
 import {optionalTimeRows} from '@/lib/hr/resourceTimeRead';
 import {BusinessWorkflowNav} from '@/components/layout/BusinessLocalNav';
-import {archiveTimeEntries,decideTimeEntries,restoreTimeEntries,saveTimeEntries,submitOwnTimeEntry,type TimeSaveCommand} from '@/lib/hr/saveTimeEntries';
-import {GovernedResourceChartCard as HrChartCard} from './ResourceChartCard';
+import {archiveTimeEntries,correctOwnRejectedTimeProject,decideTimeEntries,readTimeDecisionHistory,restoreTimeEntries,saveTimeEntries,submitOwnTimeEntry,type TimeDecisionHistoryRow,type TimeSaveCommand} from '@/lib/hr/saveTimeEntries';
+import {GovernedResourceChartCard as HrChartCard,ResourceTimeProjectHoursChart} from './ResourceChartCard';
 import {ResourceCapabilitiesProvider,useResourceCapabilities} from './ResourceCapabilities';
 import {capacityAbsencesUnavailable,missingResourceCapacityRpc,readResourceColumns} from '@/lib/hr/resourceSourceCompatibility';
 import {resourceSourceUnavailable} from '@/lib/hr/resourceSourceAvailability';
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
+import {nexaFounderScope} from '@/lib/hr/nexaFounderRecords';
+import {NexaFounderTimeRegister} from './NexaFounderRecordViews';
 import {projectStaffingTimeOriginKey,staffingTimeContext,staffingTimeEligibleStatuses,staffingOwnTimeScope,staffingOwnTimeScopeMatches,staffingOwnTimeInitialWeek,staffingOwnTimeWeekAllowed,staffingOwnTimeIncludesDay,type StaffingOwnTimeScope} from '@/lib/hr/staffingRecordNavigation';
 import {resource360TimeContext,resource360TimeCopy,resource360TimeDefaults} from '@/lib/hr/resource360TimeNavigation';
 import {currentWeeklyDraftRows,resourceTimeAlertEntry,resourceTimeAlerts,submittedTimeAlertSelection,timeAlertKind,weeklyDraftAlertSelection,weeklyDraftReferences,type TimeAlertKind,type WeeklyDraftReference} from '@/lib/hr/resourceTimeAlerts';
 import {resourceTimeProjectKey,resourceTimeEntries,resourceTimeEditorMatch,resourceTimeIsSubmitted,resourceTimeDecisionRows,resourceTimeSameDecisionRows,resourceTimeRejectionRemainder,resourceTimeSubmissionIssue,resourceTimeSubmissionReadback,resourceTimeWeeklyDraftAllowed,resourceTimeWeeklySaveState,resourceTimeWeeklyDraftReadback,resourceTimeWeeklySubmissionReadback,resourceTimeDecisionConfirmed,resourceTimeCanArchive,resourceTimeArchiveConfirmed,resourceTimeCanRestore,timeValidationBatchLimit,type CanonicalTimeActivity} from '@/lib/hr/resourceTime';
-import {readTimeProjectDetail,resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref,resourceTimeScopeIncludes,type ResourceTimeAvailabilityScope} from '@/lib/hr/resourceTimeProjects';
+import {readTimeProjectDetail,resourceTimeProjectChoices,resourceTimeProjectSelection,resourceTimeAssignmentApplicable,resourceTimeProjectClosed,resourceTimeWeekContext,resourceTimeProjectPopulation,resourceTimeProjectSourceHref,resourceTimeScopeIncludes,resourceTimeExactMonth,type ResourceTimeAvailabilityScope} from '@/lib/hr/resourceTimeProjects';
+import {staffingWorkloadCopy} from '@/lib/hr/staffingNeedCopy';
 import {ResourceAuditPanel} from './ResourceAuditPanel';
 import {ResourceDataTable} from './ResourceDataTable';
 import {resourceTimeMoney,resourceTimeMoneyParts,resourceMoneySummary,formatResourceMoney,type ResourceMoneyPart} from '@/lib/hr/resourceMoney';
@@ -26,7 +29,7 @@ import {TimeMoneyProvider,TimeMoneyValue,useTimeMoney,timeMoneyNumeric} from './
 import {valueTimeScope,unconfiguredMoneyContext,timeMoneySources} from '@/lib/hr/resourceTimeValuation';
 import {formatConvertedMoney,groupSourceMoney,type MoneyValuationContext} from '@/lib/business/money';
 import {p6CurrencyOptions} from '@/lib/p6-ui/currencyOptions';
-import {formatP6Date,formatP6Metric,formatP6Number} from '@/lib/p6-ui/formatters';
+import {formatP6Date,formatP6Metric,formatP6Month,formatP6Number} from '@/lib/p6-ui/formatters';
 import {P6CoverageNotice,P6Drawer,P6Button,P6EmptyState,P6FilterBar,P6PropertyGrid,P6ActionMenu,P6Accordion,P6PageShell,P6PageHeader,P6KpiGrid} from '@/components/p6/P6Primitives';
 import {P6BusinessAlert} from '@/components/p6/P6BusinessAlert';
 import {P6FormFooter} from '@/components/p6/P6FormFooter';
@@ -34,7 +37,7 @@ import {GoldenAlertsShell} from '@/components/golden/GoldenAlertsShell';
 import {GoldenBlock,goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
 import {useP6CanonicalDirtyGuard} from '@/components/p6/useP6DirtyGuard';
 import {ResourceWorkflowSelector as P6WorkflowSelector} from "@/components/hr/HrReferenceUi";
-import {resourceCalendar,resourceCapacity,resourceContractAt,type ResourceSources,type ResourcePerson} from '@/lib/projects/resourceWorkloadEngine';
+import {resourceCalendar,resourceCapacity,resourceContractAt,resourceRecordedTimeTotal,type ResourceSources,type ResourcePerson} from '@/lib/projects/resourceWorkloadEngine';
 import {ResourceActionMenu as HrActionMenu} from './ResourceActionMenu';
 
 import {
@@ -152,6 +155,7 @@ type TimeData = {
   selfEmployeeId:string|null;
   capacitySources:ResourceSources;
   compatibilityNotices:string[];
+  decisionScopeAvailable:boolean;
   weeklyAvailable:boolean;
   assignmentsAvailable:boolean;
   moneyContext:MoneyValuationContext;
@@ -399,11 +403,11 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
     contractsResult,schedulesResult,calendarsResult,peopleResult,authResult,
   ] = await Promise.all([
     supabase.from("hr_employee_overview")
-      .select("*")
+      .select("id,employee_number,full_name,department_name,department_free_text,manager_name,loaded_hourly_cost")
       .eq("organization_id", organization.id)
       .limit(1000),
-    resourcePagedCollection<TimeEntryRow>((from,to)=>supabase.from("hr_time_activity_entries")
-      .select("*",{count:"exact"}).eq("organization_id",organization.id)
+    resourcePagedCollection((from,to)=>supabase.from("hr_time_activity_entries")
+      .select("id,organization_id,employee_id,project_id,canonical_project_id,project_number,project_designation,project_status,project_start_date,project_end_date,activity_date,activity_type,status,validation_manager_status,manager_validated_at,manager_rejection_reason,validation_manager_comment,submitted_at,finalized_at,archived_at,updated_at,total_hours,total_cost,loaded_hourly_rate,cost_currency,purchase_cost,purchase_currency,expense_cost,expense_currency,avv_hours,management_hours,production_hours,rework_hours,training_hours,intercontract_hours,avv_cost,management_cost,production_cost,rework_cost,training_cost,intercontract_cost,comments,description,month_label,month_number,week_number,absence_label",{count:"exact"}).eq("organization_id",organization.id)
       .order("activity_date",{ascending:false}).order("id").range(from,to),row=>String(row.id??"")),
     supabase.from("project_projects")
       .select("id, code, name, status, start_date, end_date")
@@ -431,7 +435,7 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
     ),
     supabase.from('hr_work_schedules').select('id,monday_hours,tuesday_hours,wednesday_hours,thursday_hours,friday_hours,saturday_hours,sunday_hours').eq('organization_id',organization.id),
     supabase.from('hr_holiday_calendars').select('id,site_id,country_code,is_default,is_active,created_at').eq('organization_id',organization.id),
-    supabase.from('hr_employees').select('id,user_id,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organization.id),
+    supabase.from('hr_employees').select('id,user_id,first_name,last_name,employee_number,site_id,country_code,arrival_date,departure_date,site:hr_sites(country_code)').eq('organization_id',organization.id),
     supabase.auth.getUser(),
   ]);
   const missingAbsences = missingResourceCapacityRpc(absenceResult.error);
@@ -444,13 +448,18 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
   const contractSource=optionalTimeRows('Contrats',contractsResult.result);
   const scheduleSource=optionalTimeRows('Rythmes de travail',schedulesResult);
   const calendarSource=optionalTimeRows('Calendriers',calendarsResult);
-  const peopleSource=optionalTimeRows('Références des ressources',peopleResult);
+  const siteProjectionDenied=peopleResult.error?.code==='42501';
+  const peopleSource=optionalTimeRows('Références des ressources',siteProjectionDenied
+    ?await supabase.from('hr_employees').select('id,user_id,first_name,last_name,employee_number,site_id,country_code,arrival_date,departure_date').eq('organization_id',organization.id)
+    :peopleResult);
   const absenceSource=optionalTimeRows<Absence & ResourceSources['absences'][number]>('Absences applicables',absenceResult);
-  const capacityReady=[holidaySource,contractSource,scheduleSource,calendarSource,peopleSource,absenceSource].every(source=>source.available);
+  const capacityReady=!siteProjectionDenied&&[holidaySource,contractSource,scheduleSource,calendarSource,peopleSource,absenceSource].every(source=>source.available);
   const notices=[employeeSource,projectSource,assignmentSource,holidaySource,contractSource,scheduleSource,calendarSource,peopleSource,...(missingAbsences?[]:[absenceSource])]
    .flatMap(source=>source.notice?[source.notice]:[]);
-  const employees:Employee[]=employeeSource.rows.flatMap(employee=>employee.id
-    ? [{...employee,id:employee.id,...peopleSource.rows.find(person=>person.id===employee.id)}] : []);
+  const employees:Employee[]=employeeResult.error?.code==='42501'&&peopleSource.available
+    ?peopleSource.rows.map(person=>({...person,full_name:[person.first_name,person.last_name].filter(Boolean).join(' ')}))
+    :employeeSource.rows.flatMap(employee=>employee.id
+      ? [{...employee,id:employee.id,...peopleSource.rows.find(person=>person.id===employee.id)}] : []);
   const employeeMap = new Map(
     employees.map((employee) => [employee.id, employee]),
   );
@@ -475,9 +484,11 @@ async function loadTimeData(slugOrId: string): Promise<TimeData> {
     selfEmployeeId:peopleSource.rows.find(row=>row.user_id===authResult.data.user?.id)?.id??null,
     compatibilityNotices:[
       ...notices,
+      ...(siteProjectionDenied?['Les références de site nécessaires au calcul de capacité sont indisponibles.']:[]),
       ...(missingAbsences?[capacityAbsencesUnavailable]:[]),
       ...(contractsResult.historical?['La devise source des contrats n’est pas disponible sur ce schéma.']:[]),
     ],
+    decisionScopeAvailable:peopleSource.available&&projectSource.available,
     weeklyAvailable:capacityReady&&employeeSource.available&&projectSource.available&&assignmentSource.available,
     assignmentsAvailable:assignmentSource.available,
     capacitySources:{absencesAvailable:capacityReady,contracts:contractSource.rows,schedules:scheduleSource.rows,
@@ -709,6 +720,8 @@ function TimeFilters({
   onChange: (value: Filters) => void;
   resultCount: number;
 }) {
+  const locale=useP6SelectorLanguage()==='EN'?'en':'fr';
+  const exactMonth=resourceTimeExactMonth(value.period);
   const statuses = unique(["archived",...data.entries.map(entry=>isArchived(entry)?"archived":String(entry.validation_manager_status||entry.status||""))]);
   const projects = [...new Map(data.entries.map(entry=>[resourceTimeProjectKey(entry),entry.project_number||'Activité sans projet'])).entries()].map(([key,label])=>({key,label}));
   const hasFilters = (Object.keys(emptyFilters) as Array<keyof Filters>).some(key=>value[key]!==emptyFilters[key]);
@@ -761,18 +774,19 @@ function TimeFilters({
             ))}
           </select>
           <select
-            aria-label="Période des pointages"
+            aria-label={locale==='en'?'Time entry period':'Période des pointages'}
             value={value.period}
             onChange={(event) =>
               onChange({ ...value, period: event.target.value })
             }
             className={hrSelectClassName}
           >
-            <option value="all">Toutes les périodes</option>
-            <option value="current_month">Mois en cours</option>
-            <option value="previous_month">Mois précédent</option>
-            <option value="current_year">Année en cours</option>
-            <option value="last_12_months">12 derniers mois</option>
+            <option value="all">{locale==='en'?'All periods':'Toutes les périodes'}</option>
+            <option value="current_month">{locale==='en'?'Current month':'Mois en cours'}</option>
+            <option value="previous_month">{locale==='en'?'Previous month':'Mois précédent'}</option>
+            <option value="current_year">{locale==='en'?'Current year':'Année en cours'}</option>
+            <option value="last_12_months">{locale==='en'?'Last 12 months':'12 derniers mois'}</option>
+            {exactMonth&&<option value={value.period}>{formatP6Month(`${exactMonth}-01`,{locale})}</option>}
           </select>
     <select aria-label="Devise source" value={value.currency} onChange={event=>onChange({...value,currency:event.target.value})} className={hrSelectClassName}><option value="all">Toutes les devises sources</option>{[...new Set(timeMoneySources(data.entries).map(source=>source.currency_code).filter((code):code is string=>Boolean(code)))].sort().map(code=><option key={code} value={code}>{code}</option>)}</select>
           <select aria-label="Statut de valorisation" value={value.valuation} onChange={event=>onChange({...value,valuation:event.target.value})} className={hrSelectClassName}><option value="all">Toutes les valorisations</option><option value="COMPLETE">Complète</option><option value="PARTIAL">Partielle</option><option value="UNAVAILABLE">Non valorisable</option><option value="REPORTING_NOT_CONFIGURED">Reporting non configuré</option></select>
@@ -780,6 +794,22 @@ function TimeFilters({
           <label className="block text-xs">Devise de reporting<input readOnly value={data.moneyContext.reporting_currency??'Non configurée'} className={hrInputClassName} aria-label="Devise de reporting"/></label>
           </P6FilterBar>
   );
+}
+
+function timeGroupStatusLabel(status: string | null | undefined, english: boolean) {
+  if (status === 'mixed') return english ? 'Mixed statuses' : 'Statuts mixtes';
+  if (status === 'archived' && english) return 'Archived';
+  return statusLabel(status);
+}
+
+function timeGroupStatus(summary: ProjectSummary) {
+  const statuses = new Set(summary.detailRows.map(row => {
+    if (isArchived(row)) return 'archived';
+    const status = row.validation_manager_status || row.status;
+    return status === 'manager_approved' || status === 'hr_approved' ? 'approved' : status;
+  }));
+  const [status] = statuses;
+  return statuses.size > 1 ? 'mixed' : status;
 }
 
 function ProjectCard({
@@ -797,6 +827,8 @@ function ProjectCard({
 }) {
   const totals = projectTotals(summary);
   const canRestore = resourceTimeCanRestore(summary.detailRows);
+  const english = useP6SelectorLanguage() === 'EN';
+  const status = timeGroupStatus(summary);
   return (
     <article
       className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:bg-indigo-50/25 hover:shadow-md dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-indigo-900/20"
@@ -837,10 +869,8 @@ function ProjectCard({
           <TimeMoneyValue entries={summary.detailRows}/>
         </span>
         <HrStatusBadge
-          status={summary.validation_manager_status || summary.status}
-          label={statusLabel(
-            summary.validation_manager_status || summary.status,
-          )}
+          status={status}
+          label={timeGroupStatusLabel(status, english)}
         />
       </div>
       <div className="mt-4 grid gap-2 sm:grid-cols-3">
@@ -886,6 +916,7 @@ function ProjectCard({
 }
 
 function ProjectsTable({summaries,onView,onEdit,onArchive,onRestore}:{summaries:ProjectSummary[];onView:(summary:ProjectSummary)=>void;onEdit?:(summary:ProjectSummary)=>void;onArchive?:(summary:ProjectSummary)=>void;onRestore?:(summary:ProjectSummary)=>void}){
+ const english=useP6SelectorLanguage()==='EN';
  const money=useTimeMoney();
  const rows=summaries.map(summary=>({...summary,totals:projectTotals(summary),valuation:valueTimeScope(summary.detailRows,money)}));
  return <ResourceDataTable label="Pointages consolidés par projet" rows={rows} contextKey="rh-time-projects" onSelect={onView} minWidthClassName="min-w-[1250px]" columns={[
@@ -905,7 +936,7 @@ function ProjectsTable({summaries,onView,onEdit,onArchive,onRestore}:{summaries:
  {key:'cost',label:'Coût valorisé'+(money.reporting_currency?' ('+money.reporting_currency+')':''),value:row=>timeMoneyNumeric(row.valuation.total_amount),render:row=><TimeMoneyValue entries={row.detailRows}/>,filter:{kind:'number'},cellClassName:'min-w-[160px] whitespace-nowrap text-right tabular-nums',badge:false},
  {key:'reporting-currency',label:'Devise de reporting',value:()=>money.reporting_currency,secondary:true},
  {key:'valuation-coverage',label:'Couverture valorisation (%)',value:row=>row.valuation.coverage===null?null:row.valuation.coverage*100,secondary:true,filter:{kind:'number'},badge:false},
- {key:'status',label:'Validation',value:row=>statusLabel(row.detailRows.every(isArchived)?'archived':row.validation_manager_status||row.status),render:row=>{const status=row.detailRows.every(isArchived)?'archived':row.validation_manager_status||row.status;return <HrStatusBadge status={status} label={statusLabel(status)}/>;}}
+ {key:'status',label:'Validation',value:row=>timeGroupStatusLabel(timeGroupStatus(row),english),render:row=>{const status=timeGroupStatus(row);return <HrStatusBadge status={status} label={timeGroupStatusLabel(status,english)}/>;}}
  ]}
  actions={row=><HrActionMenu labels={{view:'Voir le détail',edit:'Modifier les pointages',archive:'Archiver les pointages',restore:'Réactiver les pointages'}} onView={()=>onView(row)} onEdit={onEdit?()=>onEdit(row):undefined} onArchive={onArchive&&resourceTimeCanArchive(row.organization_id,row.detailRows)?()=>onArchive(row):undefined} onRestore={onRestore?()=>onRestore(row):undefined} canRestore={resourceTimeCanRestore(row.detailRows)}/>}
  renderCard={row=><ProjectCard summary={row} onView={()=>onView(row)} onEdit={onEdit?()=>onEdit(row):undefined} onArchive={onArchive&&resourceTimeCanArchive(row.organization_id,row.detailRows)?()=>onArchive(row):undefined} onRestore={onRestore?()=>onRestore(row):undefined}/>}
@@ -952,6 +983,11 @@ function ProjectDrawer({
   const closeDrawer=()=>{if(!saving)void canDiscard().then(allowed=>{if(allowed)onClose();});};
   const [rejectingRow, setRejectingRow] = useState<TimeEntry | null>(null);
   const [rejectionComment, setRejectionComment] = useState("");
+  const [transfer,setTransfer]=useState<{row:TimeEntry;projectId:string;reason:string;self:boolean}|null>(null);
+  const [transitionError,setTransitionError]=useState<string|null>(null);
+  const [history,setHistory]=useState<{row:TimeEntry;events:TimeDecisionHistoryRow[]|null;error?:string}|null>(null);
+  const transferProjects=transfer?data.projects.filter((project):project is Project&{id:string}=>
+    Boolean(project.id)&&project.id!==transfer.row.canonical_project_id&&!resourceTimeProjectClosed(project)):[];
   const projectLink=mode==='view'&&projectHref&&!rejectingRow&&validatingId===null
    ? <Link className={goldenSecondaryButtonClassName} href={projectHref} prefetch={false}>{english?'Open source project':'Ouvrir le projet source'}</Link> : null;
   const availability = availabilityRows(summary,data,availabilityScope);
@@ -1074,6 +1110,36 @@ function ProjectDrawer({
       [id]: { ...current[id], [field]: value },
     }));
   }
+  async function openTimeHistory(row:TimeEntry) {
+    setHistory({row,events:null});
+    try {
+      const events=await readTimeDecisionHistory(data.organization.id,row.id);
+      setHistory(current=>current?.row.id===row.id?{row,events}:current);
+    } catch(error) {
+      const message=error instanceof Error?error.message:'L’historique de ce pointage est indisponible.';
+      setHistory(current=>current?.row.id===row.id?{row,events:null,error:message}:current);
+    }
+  }
+  async function transferTimeEntry() {
+    if(!transfer||!transfer.projectId||validatingId!==null||!data.decisionScopeAvailable) return;
+    setValidatingId(transfer.row.id);
+    setTransitionError(null);
+    try {
+      if(transfer.self) await correctOwnRejectedTimeProject(data.organization.id,data.selfEmployeeId,transfer.row,transfer.projectId);
+      else await decideTimeEntries(data.organization.id,[transfer.row],'reassigned',transfer.reason,transfer.projectId);
+      setTransfer(null);
+      onSaved();
+    } catch(error) {
+      setTransitionError(error instanceof Error?error.message:'La réaffectation reste à confirmer.');
+    } finally {
+      setValidatingId(null);
+    }
+  }
+  function openProjectTransfer(row:TimeEntry,self:boolean) {
+    setRejectingRow(null);
+    setTransitionError(null);
+    setTransfer({row,projectId:'',reason:'',self});
+  }
   async function updateLineValidation(
     row: TimeEntry,
     status: "approved" | "rejected",
@@ -1081,7 +1147,7 @@ function ProjectDrawer({
   ) {
     setValidatingId(row.id);
     try {
-      if(!capabilities.canWrite||!capabilities.canValidate||data.compatibilityNotices.length) {
+      if(!capabilities.canWrite||!capabilities.canValidate||!data.decisionScopeAvailable) {
         throw Error('Autorisation de validation requise.');
       }
       await decideTimeEntries(data.organization.id,resourceTimeDecisionRows([row],status,data.selfEmployeeId),status,comment);
@@ -1396,7 +1462,7 @@ function ProjectDrawer({
                           row.comments || row.description || "—"
                         )}
                       </>;} ,secondary:mode!=='edit'},
-{key:'field-24',label:"Validation",value:row=>row.is_availability_row?'Non applicable':statusLabel(row.validation_manager_status||row.status),render:row=>{const absence=Boolean(row.is_availability_row);const decisionAllowed=capabilities.canWrite&&capabilities.canValidate&&!data.compatibilityNotices.length;return <>
+{key:'field-24',label:"Validation",value:row=>row.is_availability_row?'Non applicable':statusLabel(row.validation_manager_status||row.status),render:row=>{const absence=Boolean(row.is_availability_row);const decisionAllowed=capabilities.canWrite&&capabilities.canValidate&&data.decisionScopeAvailable;return <>
                         {absence ? (
                           <span className="text-xs font-bold text-slate-400">
                             Non applicable
@@ -1424,6 +1490,7 @@ function ProjectDrawer({
                               disabled={validatingId!==null||!decisionAllowed||!resourceTimeDecisionRows([row],'rejected',data.selfEmployeeId).length}
                               disabledReason={row.employee_id===data.selfEmployeeId?'Validation indépendante requise pour vos propres saisies.':'Autorisation de validation et pointage à jour requis.'}
                               onClick={() => {
+                                setTransfer(null);
                                 setRejectingRow(row);
                                 setRejectionComment(
                                   row.manager_rejection_reason ||
@@ -1434,13 +1501,62 @@ function ProjectDrawer({
                             >
                               Refuser
                             </P6Button>
+                            {decisionAllowed&&row.canonical_project_id&&row.employee_id!==data.selfEmployeeId&&<P6Button
+                              disabled={validatingId!==null} onClick={()=>openProjectTransfer(row,false)}>{english?'Reassign':'Réaffecter'}</P6Button>}
                           </div>
                         ) : <HrStatusBadge status={isArchived(row)?'archived':row.validation_manager_status||row.status} label={statusLabel(isArchived(row)?'archived':row.validation_manager_status||row.status)}/>}
+                        {!absence&&!row.archived_at&&row.validation_manager_status==='rejected'&&row.canonical_project_id&&<div className="mt-2 flex gap-2">
+                          {row.employee_id===data.selfEmployeeId&&capabilities.canWrite&&<P6Button disabled={validatingId!==null}
+                            onClick={()=>openProjectTransfer(row,true)}>{english?'Correct project':'Corriger le projet'}</P6Button>}
+                          {row.employee_id!==data.selfEmployeeId&&decisionAllowed&&<P6Button disabled={validatingId!==null}
+                            onClick={()=>openProjectTransfer(row,false)}>{english?'Reassign':'Réaffecter'}</P6Button>}
+                        </div>}
+                        {!absence&&(row.employee_id===data.selfEmployeeId||decisionAllowed)&&<P6Button
+                          onClick={()=>void openTimeHistory(row)}>{english?'History':'Historique'}</P6Button>}
                       </>;} }]} contextKey="rh-time-day-detail" minWidthClassName="min-w-[1900px]" stickyActions legend="Les valeurs approuvées sont immuables. Les indisponibilités sont des projections minimales sans motif privé."/><details className="mt-4 rounded-lg border p-3 text-xs"><summary className="cursor-pointer font-medium">Totaux du périmètre · {formatHours(totals.hours)}</summary><dl className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[['AVV',formatHours(totals.avv)],['Management',formatHours(totals.management)],['Production',formatHours(totals.production)],['Reprise',formatHours(totals.rework)],['Formation',formatHours(totals.training)],['Intercontrat',formatHours(totals.intercontract)],['AVV · coût',<TimeMoneyValue key="avv" entries={filtered} kind="avv"/>],['Management · coût',<TimeMoneyValue key="management" entries={filtered} kind="management"/>],['Production · coût',<TimeMoneyValue key="production" entries={filtered} kind="production"/>],['Reprise · coût',<TimeMoneyValue key="rework" entries={filtered} kind="rework"/>],['Formation · coût',<TimeMoneyValue key="training" entries={filtered} kind="training"/>],['Intercontrat · coût',<TimeMoneyValue key="intercontract" entries={filtered} kind="intercontract"/>],['Achats',<TimeMoneyValue key="purchase" entries={filtered} kind="purchase"/>],['Frais',<TimeMoneyValue key="expense" entries={filtered} kind="expense"/>],['Heures saisies',formatHours(totals.hours)],['Coûts de référence',<TimeMoneyValue key="total" entries={filtered} kind="total"/>]].map(([label,value])=><div key={String(label)}><dt className="text-slate-500">{label}</dt><dd className="font-medium">{value}</dd></div>)}</dl></details>
           </div>
           {mode === "edit" && (
             <P6FormFooter onCancel={closeDrawer} onSave={()=>void save()} busy={saving} disabled={!capabilities.canWrite||!dirty} saveLabel="Enregistrer les modifications" disabledReason={!dirty?'Aucune modification à enregistrer.':'Autorisation d’écriture Ressources requise.'}/>
           )}
+          {transfer&&<section aria-label={english?'Change source project':'Changer le projet d’imputation'} className="space-y-3 rounded-lg border p-4">
+            <h3 className="text-sm font-semibold">{transfer.self?(english?'Correct rejected entry':'Corriger le pointage refusé'):(english?'Reassign without approving':'Réaffecter sans approuver')}</h3>
+            <label className="block text-sm">{english?'Target project':'Projet de destination'}
+              <select className={hrInputClassName+' mt-1'} value={transfer.projectId} disabled={validatingId!==null}
+                onChange={event=>setTransfer({...transfer,projectId:event.target.value})}>
+                <option value="">{english?'Select a project':'Sélectionner un projet'}</option>
+                {transferProjects.map(project=><option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}
+              </select>
+            </label>
+            {!transfer.self&&<label className="block text-sm">{english?'Reassignment reason':'Motif de réaffectation'}
+              <textarea className={hrInputClassName+' mt-1 min-h-24 w-full'} value={transfer.reason} maxLength={2000} disabled={validatingId!==null}
+                onChange={event=>setTransfer({...transfer,reason:event.target.value})}/>
+            </label>}
+            {transitionError&&<p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{transitionError}</p>}
+            <div className="flex flex-wrap gap-2">
+              <P6Button disabled={validatingId!==null} onClick={()=>setTransfer(null)}>{english?'Cancel':'Annuler'}</P6Button>
+              <P6Button disabled={!transfer.projectId||(!transfer.self&&!transfer.reason.trim())||validatingId!==null}
+                onClick={()=>void transferTimeEntry()}>{transfer.self?(english?'Save correction':'Enregistrer la correction'):(english?'Confirm reassignment':'Confirmer la réaffectation')}</P6Button>
+            </div>
+          </section>}
+          {history&&<section aria-label={english?'Time entry history':'Historique du pointage'} className="space-y-2 rounded-lg border p-4 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold">{english?'Time entry history':'Historique du pointage'} · {formatDate(history.row.activity_date)}</h3>
+              <P6Button onClick={()=>setHistory(null)}>{english?'Close history':'Fermer l’historique'}</P6Button>
+            </div>
+            {history.error?<p role="alert">{history.error}</p>:history.events===null?<p role="status">{english?'Loading history…':'Chargement de l’historique…'}</p>:!history.events.length?
+              <p>{english?'No event available in your scope.':'Aucun événement disponible dans votre périmètre.'}</p>:<ol className="space-y-2">
+                {history.events.map(event=>{
+                  const projectLabel=(id:string|null)=>id?(data.projects.find(project=>project.id===id)?.code??id):'—';
+                  const amount=(value:number|null,currency:string|null)=>value===null||!currency?'—':`${formatP6Number(value,{locale})} ${currency}`;
+                  return <li key={event.id} className="border-l pl-3">
+                    <p><time dateTime={event.recorded_at}>{new Date(event.recorded_at).toLocaleString(locale)}</time> · {event.actor_id??'—'}</p>
+                    <p>{statusLabel(event.before_state)} → {statusLabel(event.after_state)} · {projectLabel(event.before_project_id)} → {projectLabel(event.after_project_id)}</p>
+                    <p>{event.before_hours??'—'} h → {event.after_hours??'—'} h · {amount(event.before_cost,event.before_currency)} → {amount(event.after_cost,event.after_currency)}</p>
+                    {event.reason&&<p className="whitespace-pre-wrap">{event.reason}</p>}
+                  </li>;
+                })}
+              </ol>}
+          </section>}
           {rejectingRow && (
             <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-4 dark:border-rose-900/60 dark:bg-rose-950/20">
               <p className="text-sm font-semibold text-rose-800 dark:text-rose-200">
@@ -2164,9 +2280,7 @@ return <><ResourceDataTable label="Validations indépendantes des pointages" row
 function aggregateByMonth(entries: TimeEntry[],money:MoneyValuationContext) {
   const buckets=new Map<string,TimeEntry[]>();
   const map = new Map<string,{key:string;month:string;avv:number;management:number;production:number;rework:number;training:number;ic:number;purchase:number;expense:number}>();
-  entries
-    .filter((entry) => !isArchived(entry))
-    .forEach((entry) => {
+  entries.forEach((entry) => {
       const date = dateAtNoon(entry.activity_date);
       const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
       const row = map.get(key) || {
@@ -2195,15 +2309,25 @@ function aggregateByMonth(entries: TimeEntry[],money:MoneyValuationContext) {
 }
 
 function GraphsPanel({
-  entries,
+  entries: filteredEntries,
   summaries,
 }: {
   entries: TimeEntry[];
   summaries: ProjectSummary[];
 }) {
-  const money=useTimeMoney(),valuation=valueTimeScope(entries,money),currency=money.reporting_currency??'';
+  const english = useP6SelectorLanguage() === 'EN';
+  const money = useTimeMoney();
+  const entries = filteredEntries.filter((entry) => !isArchived(entry));
+  if (entries.length === 0) {
+    return <P6EmptyState
+      title={english ? 'No active time entries to analyse' : 'Aucun pointage actif à analyser'}
+      description={english ? 'Archived entries remain available in the time register.' : 'Les pointages archivés restent accessibles dans le registre.'}
+    />;
+  }
+  const valuation = valueTimeScope(entries,money);
+  const currency = money.reporting_currency ?? '';
   const monthly = aggregateByMonth(entries,money);
-  const projects = summaries.map((summary) => {
+  const projects = summaries.filter((summary) => summary.detailRows.some((entry) => !isArchived(entry))).map((summary) => {
     const totals = projectTotals(summary);
     return {
       name: summary.activity_type==='intercontract'?'Intercontrat (hors projet)':summary.project_designation||summary.project_number,
@@ -2281,35 +2405,9 @@ function GraphsPanel({
         </p>
       </HrSectionCard>
       <P6ChartGrid>
-        <HrChartCard
-          title="Heures par projet"
-          description="Volume total de pointages consolidé par numéro de projet."
-          exportConfig={{
-            type: "bar",
-            data: projects,
-            nameKey: "name",
-            series: [
-              { key: "hours", label: "Heures", color: chartColors.indigo },
-            ],
-            unit: " h",
-          }}
-        >
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={projects}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="name" />
-              <YAxis />
-              <Tooltip />
-              <Legend />
-              <Bar
-                dataKey="hours"
-                name="Heures"
-                fill={chartColors.indigo}
-                radius={[8, 8, 0, 0]}
-              />
-            </BarChart>
-          </ResponsiveContainer>
-        </HrChartCard>
+        <ResourceTimeProjectHoursChart points={projects}
+          title={english?'Hours by project':'Heures par projet'}
+          description={english?'Time entries consolidated by project number.':'Volume total de pointages consolidé par numéro de projet.'}/>
         <HrChartCard
           title="Répartition par rubrique"
           description="AVV, management, production, reprise, formation et intercontrat."
@@ -2991,9 +3089,10 @@ export default function HrTimeActivitiesPage({
   const english=useP6SelectorLanguage()==='EN';
   const resourceContextCopy=resource360TimeCopy(english);
   const { orgId } = use(params);
-  const {active,allowedModules,loading:tenantLoading,error:tenantError,switching:tenantSwitching}=useP6Tenant();
+  const {active,allowedModules,loading:tenantLoading,error:tenantError,switching:tenantSwitching,isFounder,canOpenDemo}=useP6Tenant();
   const search=useSearchParams();
   const projectDetailValues=search.getAll('timeProjectDetail');
+  const demoProjection=nexaFounderScope(active?.id,isFounder&&canOpenDemo&&capabilities.canRead);
   const queryClient = useQueryClient();
   const [workspace,setWorkspace]=useWorkspaceQuery(timeWorkspaceDefaults);
   const filters:Filters=workspace;
@@ -3037,6 +3136,7 @@ export default function HrTimeActivitiesPage({
   const query = useQuery({
     queryKey: ["hr-time-activities", orgId],
     queryFn: () => loadTimeData(orgId),
+    enabled: !demoProjection,
   });
   const refresh = () =>
     void queryClient.invalidateQueries({
@@ -3052,9 +3152,9 @@ export default function HrTimeActivitiesPage({
       status: "approved"|"rejected"|"restore";
       comment?: string;
     }) => {
-      if(!query.data||query.data.compatibilityNotices.length||!capabilities.canWrite) throw Error('Autorisation d’écriture Temps requise.');
+      if(!query.data||!capabilities.canWrite) throw Error('Autorisation d’écriture Temps requise.');
       if(status==='approved'||status==='rejected'){
-        if(!capabilities.canValidate) throw Error('Autorisation de validation requise.');
+        if(!capabilities.canValidate||!query.data.decisionScopeAvailable) throw Error('Autorisation de validation requise.');
         const rows=resourceTimeDecisionRows(summary.detailRows,status,query.data.selfEmployeeId);
         if(status==='rejected'&&(query.isError||query.isFetching||query.isPlaceholderData||tenantLoading||tenantSwitching||tenantError||
           active?.id!==query.data.organization.id||!allowedModules.includes('resources')||
@@ -3063,10 +3163,13 @@ export default function HrTimeActivitiesPage({
         await decideTimeEntries(query.data.organization.id,rows,status,comment);
         return;
       }
+      if(query.data.compatibilityNotices.length) throw Error('Autorisation d’écriture Temps requise.');
       await restoreTimeEntries(query.data.organization.id,summary.detailRows);
     },
     onSettled:()=>queryClient.invalidateQueries({queryKey:['hr-time-activities',orgId]}),
   });
+  if(demoProjection)return <NexaFounderTimeRegister orgId={orgId} filters={filters} onChange={setFilters} view={activeTab} onViewChange={setActiveTab}
+   detail={projectDetailValues.length===1?projectDetailValues[0]:null} onDetail={timeProjectDetail=>setWorkspace({timeProjectDetail})}/>;
   if (query.isLoading)
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm font-semibold text-slate-500 shadow-sm">
@@ -3090,14 +3193,15 @@ export default function HrTimeActivitiesPage({
   const viewCapabilities = readOnly||query.isError ? {...capabilities,canWrite:false,canValidate:false,canApprove:false} : capabilities;
   const reporting={...data.moneyContext,source_currency_filter:filters.currency==='all'?null:filters.currency};
   const assignmentRequested=Object.keys(emptyAssignmentContext).some(key=>search.has(key));
-  const assignmentContextChecking=assignmentRequested&&(tenantLoading||query.isFetching||query.isPlaceholderData);
-  const assignmentContext=!assignmentContextChecking&&assignmentRequested&&capabilities.canRead&&data.assignmentsAvailable&&!tenantLoading&&!tenantError&&active?.id===data.organization.id&&
-    (orgId===active.id||orgId===active.slug)&&allowedModules.includes('resources')?staffingTimeContext(orgId,workspace,data.assignments,search):null;
   const resourceContextRequested=Object.keys(resource360TimeDefaults).some(key=>search.has(key));
+  const assignmentContextChecking=assignmentRequested&&(tenantLoading||query.isFetching||query.isPlaceholderData);
+  const assignmentContext=!assignmentContextChecking&&assignmentRequested&&!resourceContextRequested&&!tenantSwitching&&!query.isError&&capabilities.canRead&&data.assignmentsAvailable&&!tenantLoading&&!tenantError&&active?.id===data.organization.id&&
+    (orgId===active.id||orgId===active.slug)&&allowedModules.includes('resources')?staffingTimeContext(orgId,workspace,data.assignments,search):null;
   const resourceContextChecking=resourceContextRequested&&(tenantLoading||query.isFetching||query.isPlaceholderData);
-  const resourceContext=resourceContextRequested&&!resourceContextChecking&&!assignmentRequested&&capabilities.canRead&&active?.id===data.organization.id&&
+  const resourceContext=resourceContextRequested&&!resourceContextChecking&&!assignmentRequested&&!tenantSwitching&&!query.isError&&capabilities.canRead&&active?.id===data.organization.id&&
     (orgId===active.id||orgId===active.slug)&&!tenantError&&allowedModules.includes('resources')
     ?resource360TimeContext(orgId,search,data.employees):null;
+  const timeScopeAvailable=canVerifySubmission&&!query.isError&&(!assignmentRequested||Boolean(assignmentContext))&&(!resourceContextRequested||Boolean(resourceContext));
   const availabilityScope={
     resource:filters.resource,period:filters.period,
     from:assignmentContext?.from??resourceContext?.from,to:assignmentContext?.to??resourceContext?.to,
@@ -3106,10 +3210,10 @@ export default function HrTimeActivitiesPage({
   const readableOwnAssignment=staffingOwnTimeScope(assignmentContext,workspace,selfEmployee?.id??null,data.projects);
   const ownAssignment=tenantSwitching||query.isError?null:readableOwnAssignment;
   const canWriteWeek=canVerifySubmission&&!query.isError&&viewCapabilities.canWrite&&data.weeklyAvailable;
-  const canOpenWeek=canWriteWeek&&!!selfEmployee&&(!assignmentRequested||!!ownAssignment);
+  const canOpenWeek=canWriteWeek&&!!selfEmployee&&(!assignmentRequested||!!ownAssignment)&&timeScopeAvailable;
   const canVerifyWeek=!!ownedWeeklyDraft&&
     (ownedWeeklyDraft.assignment?staffingOwnTimeScopeMatches(ownedWeeklyDraft.assignment,readableOwnAssignment):!assignmentRequested);
-  const canSaveWeek=canWriteWeek&&canVerifyWeek;
+  const canSaveWeek=canWriteWeek&&canVerifyWeek&&timeScopeAvailable;
   const draftWeekEntries=canVerifySubmission&&!query.isError&&!query.isFetching&&!query.isPlaceholderData&&
     weeklyDraftReceipt?.organizationId===data.organization.id&&weeklyDraftReceipt.employeeId===data.selfEmployeeId&&
     (weeklyDraftReceipt.assignment?staffingOwnTimeScopeMatches(weeklyDraftReceipt.assignment,ownAssignment):!assignmentRequested)
@@ -3123,12 +3227,14 @@ export default function HrTimeActivitiesPage({
     ?(english?'Resources WRITE permission is required.':'L’autorisation Ressources/WRITE est requise.')
     :!data.weeklyAvailable
       ?(english?'The data required for weekly entry is unavailable.':'Les contrats, calendriers, absences ou affectations nécessaires à la semaine sont indisponibles.')
-      :assignmentContextChecking||tenantSwitching
-        ?(english?'Checking the assignment…':'Vérification de l’affectation…')
-        :(english?'Weekly entry requires your own verified assignment on an open project.':'La saisie hebdomadaire exige votre propre affectation vérifiée sur un projet ouvert.');
-  const entries = filterEntries(data.entries, filters,reporting)
+      :assignmentContextChecking||resourceContextChecking||tenantSwitching
+        ?(english?'Checking the time scope…':'Vérification du périmètre Temps…')
+        :!timeScopeAvailable
+          ?(english?'The requested time scope could not be verified.':'Le périmètre Temps demandé n’a pas pu être vérifié.')
+          :(english?'Weekly entry requires your own verified assignment on an open project.':'La saisie hebdomadaire exige votre propre affectation vérifiée sur un projet ouvert.');
+  const entries = timeScopeAvailable?filterEntries(data.entries, filters,reporting)
    .filter(row=>!assignmentRequested||Boolean(assignmentContext&&row.activity_date>=assignmentContext.from&&row.activity_date<=assignmentContext.to))
-   .filter(row=>!resourceContextRequested||Boolean(resourceContext&&row.employee_id===resourceContext.employeeId&&row.activity_date>=resourceContext.from&&row.activity_date<=resourceContext.to));
+   .filter(row=>!resourceContextRequested||Boolean(resourceContext&&row.employee_id===resourceContext.employeeId&&row.activity_date>=resourceContext.from&&row.activity_date<=resourceContext.to)):[];
   const summaries = buildSummaries(entries, data.projects, data.assignmentsAvailable?data.assignments:null);
   const archiveScope=search.toString();
   const visibleArchive=canVerifySubmission&&archive&&archive.summary.organization_id===data.organization.id&&activeTab==='entries'&&(archive.scope===archiveScope||archive.state==='pending'||archive.state==='unconfirmed')?archive:null;
@@ -3198,7 +3304,7 @@ export default function HrTimeActivitiesPage({
   const alertEntries=selectedAlert?resourceTimeAlerts(entries,getHours,getRate).rows[selectedAlert]:null;
   const selectedAlertEntry=canVerifySubmission&&!query.isError&&!query.isPlaceholderData&&alertEntries
     ?resourceTimeAlertEntry(alertEntries,timeAlertEntryValues,data.organization.id):null;
-  const canSubmitAlert=canVerifySubmission&&!query.isError&&!query.isFetching&&!query.isPlaceholderData&&viewCapabilities.canWrite;
+  const canSubmitAlert=canVerifySubmission&&!query.isError&&!query.isFetching&&!query.isPlaceholderData&&capabilities.canWrite&&data.decisionScopeAvailable;
   const submissionTarget=selectedAlert==='draft'?selectedAlertEntry:null;
   const submissionIssue=submissionTarget?resourceTimeSubmissionIssue(submissionTarget,data.organization.id,data.selfEmployeeId):undefined;
   const submissionProject=submissionTarget&&submissionTarget.canonical_project_id?data.projects.find(project=>project.id===submissionTarget.canonical_project_id):undefined;
@@ -3252,7 +3358,10 @@ export default function HrTimeActivitiesPage({
   const clearTimeAlertEntry=()=>setWorkspace({timeAlertEntry:''});
   const timePeople=resourceTimeProjectPopulation(entries,[],null).enteredCount;
   const approvedActuals=resourceTimeEntries(entries);
-  const actualHours=approvedActuals.length?approvedActuals.reduce((sum,row)=>sum+row.hours,0):NaN;
+  const actualHours=resourceRecordedTimeTotal(approvedActuals);
+  const approvedActualDescription=actualHours===null&&approvedActuals.length>0
+    ?staffingWorkloadCopy(english?'EN':'FR').invalidApprovedTime
+    :english?'Recorded, dated and approved actuals only.':'Temps réel saisi, daté et approuvé.';
   const totals = summaries.reduce(
     (acc, summary) => {
       const value = projectTotals(summary);
@@ -3276,35 +3385,35 @@ export default function HrTimeActivitiesPage({
   }> = [
     {
       key: "entries",
-      label: "Pointages",
+      label: english?"Time entries":"Pointages",
       icon: Clock3,
       active: "bg-indigo-600 text-white shadow-md shadow-indigo-100",
       inactive: "text-slate-500 hover:bg-indigo-50 hover:text-indigo-700",
     },
     {
       key: "validations",
-      label: "Validations",
+      label: english?"Approvals":"Validations",
       icon: CheckCircle2,
       active: "bg-emerald-600 text-white shadow-md shadow-emerald-100",
       inactive: "text-slate-500 hover:bg-emerald-50 hover:text-emerald-700",
     },
     {
       key: "graphs",
-      label: "Graphiques",
+      label: english?"Charts":"Graphiques",
       icon: BarChart3,
       active: "bg-amber-500 text-white shadow-md shadow-amber-100",
       inactive: "text-slate-500 hover:bg-amber-50 hover:text-amber-700",
     },
     {
       key: "alerts",
-      label: "Alertes",
+      label: english?"Alerts":"Alertes",
       icon: Bell,
       active: "bg-rose-600 text-white shadow-md shadow-rose-100",
       inactive: "text-slate-500 hover:bg-rose-50 hover:text-rose-700",
     },
     {
       key: "summaries",
-      label: "Synthèses",
+      label: english?"Summaries":"Synthèses",
       icon: Users,
       active: "bg-sky-600 text-white shadow-md shadow-sky-100",
       inactive: "text-slate-500 hover:bg-sky-50 hover:text-sky-700",
@@ -3313,29 +3422,38 @@ export default function HrTimeActivitiesPage({
   return (
     <ResourceCapabilitiesProvider value={viewCapabilities}><TimeMoneyProvider value={reporting}><P6PageShell composition={{
       header:<P6PageHeader
-        title="Temps & activités"
-        subtitle="Pointages hebdomadaires, validations N+1, coûts, absences, intercontrat et capacité."
+        title={english?"Time & activities":"Temps & activités"}
+        subtitle={english?"Weekly time entries, manager approvals, costs, absences, time between assignments and capacity.":"Pointages hebdomadaires, validations N+1, coûts, absences, intercontrat et capacité."}
         helpAction={<> <PageTutorial
               compact
-              title="Saisir, contrôler et analyser les temps"
-              description="Le périmètre relie les heures saisies, les validations et les mesures issues des contrats, affectations et absences."
-              steps={[
+              title={english?"Enter, review and analyse time":"Saisir, contrôler et analyser les temps"}
+              description={english?"The selected scope brings together logged hours, approvals and measures derived from contracts, assignments and absences.":"Le périmètre relie les heures saisies, les validations et les mesures issues des contrats, affectations et absences."}
+              steps={english? [
+                {title:"Filter the register", description:"Open the analysis scope and select a period, resource or project. The KPIs and views use these filters. Open Detailed data for the underlying entries and their statuses."},
+                {title:"Enter the week", description:"Select a resource, assignment and week. Enter time for working days according to the contract and calendar. Correct flagged fields or cancel before discarding the draft."},
+                {title:"Review approvals", description:"Logged hours include entries awaiting approval. Approved actuals use confirmed decisions. Reviewers need approval rights and cannot approve their own entries."},
+                {title:"Compare the analyses", description:"Use charts and summaries by resource, project or activity. Costs require a rate and source currency. Unavailable net capacity appears as unknown."},
+                {title:"Check an error", description:"Open HR history after an approval decision. Time entry requires the underlying data, even when your role normally allows edits."},
+              ]:[
                 {title:"Filtrer le registre", description:"Ouvrez Périmètre d’analyse et choisissez la période, la ressource ou le projet. Les KPI et vues utilisent ce périmètre. Données détaillées donne accès aux rubriques et aux statuts des lignes."},
                 {title:"Saisir la semaine", description:"Choisissez une ressource, une affectation et une semaine. Renseignez les jours applicables selon le contrat et le calendrier. Corrigez les champs signalés ou annulez avant d’abandonner le brouillon."},
                 {title:"Contrôler les validations", description:"Les heures saisies comprennent les lignes en attente. Le réel approuvé se limite aux décisions confirmées. Le valideur doit disposer de l’autorisation requise et l’auto-validation est refusée."},
                 {title:"Comparer les analyses", description:"Lisez les graphiques et les synthèses par ressource, projet ou activité. Les coûts exigent un tarif et une devise source. Une capacité nette indisponible ne vaut pas zéro."},
                 {title:"Vérifier une erreur", description:"Consultez Historique RH après une décision. En consultation seule, la saisie reste indisponible quand les sources canoniques manquent, même si votre rôle autorise normalement l’écriture."},
               ]}
-              recommendations={[
+              recommendations={english? [
+                "Filter by resource and week, compare logged and approved hours, then open Detailed data to find entries that need review.",
+                "If a cost is missing, check the loaded hourly rate in Resources before reconciling Time and Finance.",
+              ]:[
                 "Exemple : filtrez sur une ressource et une semaine, comparez les heures pointées et approuvées, puis ouvrez Données détaillées pour retrouver les lignes à contrôler.",
                 "Si le coût manque, vérifiez le coût horaire chargé dans Ressources avant de rapprocher le Temps et la Finance.",
               ]}
             /> </>} actions={<>
             <P6Button onClick={() => setHistoryOpen((current) => !current)}>
               <Clock3 className="h-4 w-4" />
-              Historique RH
+              {english?"HR history":"Historique RH"}
             </P6Button>
-            <P6Button onClick={()=>setDetailOpen(true)}>Données détaillées</P6Button>
+            {timeScopeAvailable&&<P6Button onClick={()=>setDetailOpen(true)}>{english?'Detailed data':'Données détaillées'}</P6Button>}
             {assignmentReturnHref&&<Link className={goldenSecondaryButtonClassName} href={assignmentReturnHref} prefetch={false}>
              {assignmentContext?.returnModule==='projects'?(english?'Return to the Project assignment':'Revenir à l’affectation Projet'):(english?'Return to staffing assignment':'Revenir à l’affectation')}
             </Link>}
@@ -3369,7 +3487,7 @@ export default function HrTimeActivitiesPage({
           onSaved={async()=>{const result=await query.refetch();if(result.error||!result.data)throw Error('TIME_WEEK_REFRESH_FAILED');return result.data;}}
         />}
       </>,
-      kpis:<P6KpiGrid>
+      kpis:timeScopeAvailable?<P6KpiGrid>
         <HrMetricCard
           label={english?"Logged hours":"Heures pointées"}
           value={formatP6Metric(totals.hours,{unit:"hours",precision:2,locale:english?"en":"fr"})}
@@ -3377,7 +3495,7 @@ export default function HrTimeActivitiesPage({
           icon={Clock3}
           accent="indigo"
         />
-        <HrMetricCard meaning="context" label={english?"Approved actuals":"Réel approuvé"} value={formatP6Metric(actualHours,{unit:"hours",precision:2,locale:english?"en":"fr"})} description={english?"Recorded, dated and approved actuals only.":"Temps réel saisi, daté et approuvé."} icon={CheckCircle2} accent="sky"/>
+        <HrMetricCard meaning="context" label={english?"Approved actuals":"Réel approuvé"} value={formatP6Metric(actualHours,{unit:"hours",precision:2,locale:english?"en":"fr"})} description={approvedActualDescription} icon={CheckCircle2} accent="sky"/>
         <HrMetricCard label={english?"Valued cost":"Coût valorisé"} value={formatConvertedMoney(valuation,english?'en-GB':'fr-FR')} description={valuation.status==='REPORTING_NOT_CONFIGURED'?(english?'Reporting currency not configured':'Devise de reporting non configurée'):valuation.currency+' · '+valuation.converted_count+'/'+valuation.total_count+(english?' amounts valued':' montants valorisés')} icon={BriefcaseBusiness} accent="amber"/>
         <HrMetricCard meaning="review"
           label={english?"Awaiting approval":"À valider"}
@@ -3386,20 +3504,23 @@ export default function HrTimeActivitiesPage({
           icon={CalendarClock}
           accent="rose"
         />
-      </P6KpiGrid>,
-      scope:<TimeFilters
+      </P6KpiGrid>:null,
+      scope:timeScopeAvailable?<TimeFilters
         data={data}
         value={filters}
         onChange={setFilters}
         resultCount={entries.length}
-      />,
-      selector:<><BusinessWorkflowNav/><P6WorkflowSelector label="Espace Temps" items={tabs} value={activeTab} onChange={setActiveTab}/></>,
+      />:null,
+      selector:<><BusinessWorkflowNav/><P6WorkflowSelector label={english?"Time workspace":"Espace Temps"} items={tabs} value={activeTab} onChange={setActiveTab}/></>,
     }}>
+      {!timeScopeAvailable&&!assignmentRequested&&!resourceContextRequested&&<p className="text-sm" role="status">
+        {tenantLoading||tenantSwitching?(english?'Checking the time scope…':'Vérification du périmètre Temps…'):(english?'The current time scope is unavailable.':'Le périmètre Temps courant est indisponible.')}
+      </p>}
       {assignmentRequested&&<div className="flex flex-wrap items-center gap-2 text-sm" role="status">
-        <span>{assignmentContextChecking?(english?'Checking the assignment period…':'Vérification de la période d’affectation…'):assignmentContext?(english?'Assignment period':'Période de l’affectation')+` · ${formatP6Date(assignmentContext.from,{locale:english?'en':'fr'})} – ${formatP6Date(assignmentContext.to,{locale:english?'en':'fr'})}`:(english?'The assignment context could not be verified.':'Le contexte de l’affectation n’a pas pu être vérifié.')}</span>
+        <span>{assignmentContextChecking||tenantSwitching?(english?'Checking the assignment period…':'Vérification de la période d’affectation…'):assignmentContext?(english?'Assignment period':'Période de l’affectation')+` · ${formatP6Date(assignmentContext.from,{locale:english?'en':'fr'})} – ${formatP6Date(assignmentContext.to,{locale:english?'en':'fr'})}`:(english?'The assignment context could not be verified.':'Le contexte de l’affectation n’a pas pu être vérifié.')}</span>
         <P6Button onClick={()=>clearTimePeriod(emptyAssignmentContext)}>{english?'Clear assignment period':'Retirer la période d’affectation'}</P6Button>
       </div>}
-      {resourceContextRequested&&(resourceContextChecking
+      {resourceContextRequested&&(resourceContextChecking||tenantSwitching
        ? <p role="status" className="text-sm">{resourceContextCopy.checking}</p>
        : resourceContext
        ? <P6CoverageNotice title={resourceContextCopy.period} action={<P6Button onClick={()=>clearTimePeriod(resource360TimeDefaults)}>{resourceContextCopy.clear}</P6Button>}>
@@ -3408,7 +3529,7 @@ export default function HrTimeActivitiesPage({
        : <P6CoverageNotice title={resourceContextCopy.unavailable} tone="warning" action={<P6Button onClick={()=>clearTimePeriod(resource360TimeDefaults)}>{resourceContextCopy.clear}</P6Button>}>{resourceContextCopy.unavailableDetail}</P6CoverageNotice>)}
       {bulkStatusMutation.isError&&(!rejection||activeTab!=='validations'||bulkStatusMutation.variables?.status!=='rejected')&&<p role="alert" className="rounded-lg border border-rose-300 p-3 text-sm text-rose-700 dark:text-rose-300">{bulkStatusMutation.error instanceof Error?bulkStatusMutation.error.message:'Décision non confirmée. Relisez les pointages avant de réessayer.'}</p>}
       {readOnly && <p role="status" className="rounded-lg border border-amber-300 p-3 text-sm text-amber-800 dark:border-amber-900 dark:text-amber-200">Certaines actions et mesures exigent des sources supplémentaires. <details className="mt-1"><summary>Détail des sources</summary>{data.compatibilityNotices.join(" ")}</details></p>}
-      {detailOpen&&<P6Drawer title="Temps · données détaillées" subtitle="Saisies canoniques du périmètre filtré. Le statut distingue saisi et réel approuvé." onClose={()=>setDetailOpen(false)} size="xl" expandable><ResourceDataTable<TimeEntry> label="Toutes les rubriques Temps" rows={entries} columns={detailColumns.map(column=>({...column,value:row=>{const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:"rh_temps_activites_detail",sheetName:"Temps et activités",columns:detailColumns}} contextKey="rh-time-all-data"/></P6Drawer>}
+      {timeScopeAvailable&&detailOpen&&<P6Drawer title="Temps · données détaillées" subtitle="Saisies canoniques du périmètre filtré. Le statut distingue saisi et réel approuvé." onClose={()=>setDetailOpen(false)} size="xl" expandable><ResourceDataTable<TimeEntry> label="Toutes les rubriques Temps" rows={entries} columns={detailColumns.map(column=>({...column,value:row=>{const value=column.value(row);return typeof value==='boolean'?String(value):value;}}))} exportConfig={{fileName:"rh_temps_activites_detail",sheetName:"Temps et activités",columns:detailColumns}} contextKey="rh-time-all-data"/></P6Drawer>}
 
 
       {historyOpen && (
@@ -3437,10 +3558,10 @@ export default function HrTimeActivitiesPage({
        {visibleArchive.state==='conflict'&&<p role="alert" className="text-sm">{english?'At least one entry has changed. Reopen the register and review the current entries.':'Au moins un pointage a changé. Rouvrez le registre et contrôlez les lignes actuelles.'}</p>}
        {visibleArchive.state==='refused'&&<p role="alert" className="text-sm">{english?'The archive was refused. Check the entries and your permissions.':'L’archivage a été refusé. Vérifiez les pointages et vos autorisations.'}</p>}
       </P6Drawer>}
-      {activeTab === "entries" && <ProjectsTable summaries={summaries} onView={summary=>setWorkspace({timeProjectDetail:summary.id})} onEdit={viewCapabilities.canWrite?summary=>{closeTimeProject();setDrawer({summary,mode:'edit'});}:undefined} onArchive={canStartArchive?openArchive:undefined} onRestore={viewCapabilities.canWrite&&filters.status==='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'restore'}):undefined}/>}
+      {timeScopeAvailable&&activeTab === "entries" && <ProjectsTable summaries={summaries} onView={summary=>setWorkspace({timeProjectDetail:summary.id})} onEdit={viewCapabilities.canWrite?summary=>{closeTimeProject();setDrawer({summary,mode:'edit'});}:undefined} onArchive={canStartArchive?openArchive:undefined} onRestore={viewCapabilities.canWrite&&filters.status==='archived'&&!bulkStatusMutation.isPending?summary=>bulkStatusMutation.mutate({summary,status:'restore'}):undefined}/>}
       {(!visibleArchive||archiveDismissed)&&!drawer&&selectedTimeProject&&<ProjectDrawer key={selectedTimeProject.id} summary={selectedTimeProject} data={data} availabilityScope={availabilityScope} mode="view" projectHref={timeProjectHref} onClose={closeTimeProject} onSaved={refresh}/>}
-      {!drawer&&projectDetailRequested&&!selectedTimeProject&&!assignmentContextChecking&&!resourceContextChecking&&<P6EmptyState title={english?'Time entry group unavailable':'Groupe de pointages indisponible'} description={english?'This group could not be found in the current time register scope.':'Ce groupe est introuvable dans le périmètre actuel des pointages.'} action={<P6Button onClick={closeTimeProject}>{english?'Back to the time register':'Revenir au registre des pointages'}</P6Button>}/>}
-      {activeTab === "validations" && (
+      {timeScopeAvailable&&!drawer&&projectDetailRequested&&!selectedTimeProject&&!assignmentContextChecking&&!resourceContextChecking&&<P6EmptyState title={english?'Time entry group unavailable':'Groupe de pointages indisponible'} description={english?'This group could not be found in the current time register scope.':'Ce groupe est introuvable dans le périmètre actuel des pointages.'} action={<P6Button onClick={closeTimeProject}>{english?'Back to the time register':'Revenir au registre des pointages'}</P6Button>}/>}
+      {(timeScopeAvailable||Boolean(rejection))&&activeTab === "validations" && (
         <ValidationsPanel
           summaries={summaries}
           canonicalEntries={data.entries}
@@ -3457,14 +3578,14 @@ export default function HrTimeActivitiesPage({
           checking={query.isFetching||query.isPlaceholderData||tenantLoading||tenantSwitching}
           loading={bulkStatusMutation.isPending}
           selfEmployeeId={data.selfEmployeeId}
-          canDecide={Boolean(!query.isError&&viewCapabilities.canWrite&&viewCapabilities.canValidate&&!tenantError&&active?.id===data.organization.id&&allowedModules.includes('resources'))}
+          canDecide={Boolean(!query.isError&&capabilities.canWrite&&capabilities.canValidate&&data.decisionScopeAvailable&&!tenantError&&active?.id===data.organization.id&&allowedModules.includes('resources'))}
         />
       )}
-      {activeTab === "graphs" && (
+      {timeScopeAvailable&&activeTab === "graphs" && (
         <GraphsPanel entries={entries} summaries={summaries} />
       )}
-      {activeTab === "alerts" && <AlertsPanel entries={entries} onOpen={timeAlert=>setWorkspace({timeAlert,timeAlertEntry:''})}/>}
-      {selectedAlert&&alertEntries&&<P6Drawer title={timeAlertLabel[english?'en':'fr'][selectedAlert]} onClose={closeTimeAlert} size="xl" expandable>
+      {timeScopeAvailable&&activeTab === "alerts" && <AlertsPanel entries={entries} onOpen={timeAlert=>setWorkspace({timeAlert,timeAlertEntry:''})}/>}
+      {(timeScopeAvailable||recoveringSubmission)&&selectedAlert&&alertEntries&&<P6Drawer title={timeAlertLabel[english?'en':'fr'][selectedAlert]} onClose={closeTimeAlert} size="xl" expandable>
         {timeAlertEntryValues.length>0?<section className="space-y-4">
          {alertSubmission?.state==='confirmed'&&<div className="space-y-2">
           <p role="status" className="text-sm font-semibold">{english?'Time entry submitted for approval.':'Pointage soumis à validation.'}</p>
@@ -3506,8 +3627,8 @@ export default function HrTimeActivitiesPage({
         ]} actions={row=><P6Button onClick={()=>setWorkspace({timeAlertEntry:row.id})}>{english?'View time entry':'Voir le pointage'}</P6Button>} emptyTitle={english?'No matching entries':'Aucun pointage correspondant'}/>}
         <P6Button onClick={closeTimeAlert}>{english?'Back to alerts':'Revenir aux alertes'}</P6Button>
       </P6Drawer>}
-      {activeTab === "summaries" && <><TimeMoneySourceTable entries={entries}/><TimeSummariesPanel entries={entries} selectedResourceId={workspace.timeResourceSummary} onSelectedResourceIdChange={timeResourceSummary=>setWorkspace({timeResourceSummary})}/></>}
-      {drawer && (
+      {timeScopeAvailable&&activeTab === "summaries" && <><TimeMoneySourceTable entries={entries}/><TimeSummariesPanel entries={entries} selectedResourceId={workspace.timeResourceSummary} onSelectedResourceIdChange={timeResourceSummary=>setWorkspace({timeResourceSummary})}/></>}
+      {timeScopeAvailable&&drawer && (
         <ProjectDrawer
           summary={drawer.summary}
           data={data}

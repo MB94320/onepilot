@@ -4,12 +4,13 @@ import { formatP6Date } from "@/lib/p6-ui/formatters";
 import { goldenPanelClassName, goldenPanelHeaderClassName, goldenSectionTitleClassName } from "@/components/golden/GoldenPage";
 import { P6Button, P6EmptyState } from "@/components/p6/P6Primitives";
 import { useProjectPdfScope } from "./ProjectPdfScope";
-import {orderedWbs} from "@/lib/business/wbsStructure";
+import {expandedWbsRows, filteredWbsRows, layoutWbsGraph, orderedWbs, wbsGraphCard, type WbsNode} from "@/lib/business/wbsStructure";
 
-import { useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {useWorkspaceQuery} from '@/components/p6/useWorkspaceQuery';
 import {readWorkspaceSelections} from '@/lib/p6-ui/workspaceQuery';
-import { ChevronDown, ChevronUp, List, ListTree } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, List, ListTree, Minus, Plus, Workflow } from "lucide-react";
+import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import ActionMenu from "@/components/ui/ActionMenu";
 import { ProjectProgress } from "@/components/projects/ProjectReferenceUi";
 import ProjectVisualActions from "@/components/projects/ProjectVisualActions";
@@ -28,10 +29,10 @@ import {ProjectNumberCell,PrimaryLabelCell,PersonCell,ProgressCell,StatusCell} f
 type DynamicValue = any;
 type AnyRow = Record<string, DynamicValue>;
 type ProjectGroup = {
+  key: string;
   code: string;
   name: string;
-  tasks: AnyRow[];
-  lots: Array<[string, AnyRow[]]>;
+  nodes: WbsNode<AnyRow>[];
 };
 
 function date(value?: string | null) { return formatP6Date(value, {fallback:"—"}); }
@@ -64,7 +65,7 @@ const exportColumns: ExportColumn<AnyRow>[] = [
     value: (row) => row.project_code || row.project_id,
   },
   { key: "wbs", label: "Code WBS", value: (row) => row.wbs_code || "—" },
-  { key: "level", label: "Niveau", value: row=>row.task_kind === "milestone" ? "Jalon" : "Niveau 3" },
+  { key: "level", label: "Niveau", value: row=>row.wbsLevel ?? "—" },
   { key: "remaining", label: "Reste à faire (h)", value: row=>row.remaining_hours },
   { key: "float", label: "Marge totale (j)", value: row=>row.total_float_days },
   {
@@ -100,151 +101,235 @@ const exportColumns: ExportColumn<AnyRow>[] = [
 
 function WbsProject({
   project,
+  rows,
+  canExport,
+  graphic,
   onOpenTask,
 }: {
   project: ProjectGroup;
+  rows: AnyRow[];
+  canExport: boolean;
+  graphic: boolean;
   onOpenTask: (task: AnyRow) => void;
 }) {
   const ref = useRef<HTMLElement | null>(null);
-  const [open, setOpen] = useState(false);
+  const tableId = useId();
+  const representation = graphic ? "graph" : "wbs";
+  const [openByView, setOpenByView] = useState({ wbs: false, graph: true });
+  const open = openByView[representation];
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const english = useP6SelectorLanguage() === "EN";
+  const words = english
+    ? { tree: "Work breakdown structure", reference: "WBS code", name: "Node", level: "Level", owner: "Owner", start: "Start", end: "Finish", progress: "Progress", status: "Status", project: "Project", invalid: "Check hierarchy", open: "Expand", close: "Collapse" }
+    : { tree: "Structure de décomposition", reference: "Code WBS", name: "Nœud", level: "Niveau", owner: "Responsable", start: "Début", end: "Fin", progress: "Avancement", status: "Statut", project: "Projet", invalid: "Structure à vérifier", open: "Développer", close: "Replier" };
+  const columns = [words.reference, words.name, words.level, words.owner, words.start, words.end, words.progress, words.status];
+  const tableIds = new Set(rows.map(row => row.wbsNodeKey));
+  const visible = expandedWbsRows(filteredWbsRows(project.nodes, node => tableIds.has(node.key)), collapsed);
+
+  function toggleBranch(key: string) {
+    setCollapsed(current => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
   return (
-    <section
-      ref={ref}
-      className={`${goldenPanelClassName} fullscreen:overflow-auto`}
-    >
+    <section ref={ref} className={goldenPanelClassName + " fullscreen:overflow-auto"}>
       <div className={goldenPanelHeaderClassName + " flex flex-wrap items-center justify-between gap-3"}>
-        <div>
-          <h3 className={goldenSectionTitleClassName + " "}>
-            WBS · {project.code}
-          </h3>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">
-            Décomposition indépendante du projet, de ses lots et de ses tâches.
-          </p>
-        </div>
+        <h3 className={goldenSectionTitleClassName}>WBS · {project.code} · {project.name}</h3>
         <div className="flex items-center gap-2">
-          <DataExportMenu
-            data={project.tasks}
+          {canExport && <DataExportMenu
+            data={rows}
             columns={exportColumns}
-            fileName={`onepilot_wbs_${project.code}`}
+            fileName={"onepilot_wbs_" + project.code}
             sheetName="WBS"
-          />
-          {open && (
-            <ProjectVisualActions
-              targetRef={ref}
-              fileName={`onepilot-wbs-${project.code}`}
-              label={`le WBS ${project.code}`}
-            />
-          )}
+          />}
+          {open && <ProjectVisualActions
+            targetRef={ref}
+            fileName={"onepilot-wbs-" + project.code}
+            label={"WBS " + project.code}
+            copyScope={(graphic ? "graph:" : "hierarchy:") + visible.map(node => node.key).join(",")}
+          />}
           <P6Button
             type="button"
-            onClick={() => setOpen((current) => !current)}
-            title={open ? "Fermer le WBS" : "Ouvrir le WBS"}
+            onClick={() => setOpenByView(current => ({ ...current, [representation]: !current[representation] }))}
+            aria-controls={tableId}
             aria-expanded={open}
+            aria-label={(open ? words.close : words.open) + " WBS " + project.code}
             variant="icon"
           >
-            {open ? (
-              <ChevronUp className="h-4 w-4" />
-            ) : (
-              <ChevronDown className="h-4 w-4" />
-            )}
+            {open ? <ChevronUp aria-hidden className="h-4 w-4" /> : <ChevronDown aria-hidden className="h-4 w-4" />}
           </P6Button>
         </div>
       </div>
-      {open && (
+      {open && (graphic ? (
+        <WbsGraph id={tableId} project={project} visible={visible} collapsed={collapsed}
+          toggleBranch={toggleBranch} onOpenTask={onOpenTask} english={english} />
+      ) : (
         <div
+          id={tableId}
           data-visual-scroll
           data-visual-kind="wbs"
-          data-wbs-project={project.code}
-          data-wbs-project-name={project.name}
-          className="overflow-x-auto p-4 pb-6"
+          className="overflow-x-auto"
         >
-          <div className="mx-auto min-w-[980px] max-w-[1600px]">
-            <div className="flex justify-center">
-              <div
-                className={`${goldenPanelClassName} relative z-10 min-w-72 px-4 py-3 text-center text-slate-900 dark:text-slate-100`}
-              >
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Niveau 1 · Projet
-                </span>
-                <strong className="mt-1 block text-sm">
-                  {project.code} · {project.name}
-                </strong>
-              </div>
-            </div>
-            <div className="mx-auto h-8 w-px bg-indigo-300" />
-            <div
-              className="relative grid gap-6"
-              style={{
-                gridTemplateColumns: `repeat(${Math.max(1, project.lots.length)}, minmax(260px,1fr))`,
-              }}
-            >
-              <span
-                className="absolute left-[calc(50%/var(--lots,1))] right-[calc(50%/var(--lots,1))] top-0 h-px bg-indigo-300"
-                style={
-                  {
-                    "--lots": Math.max(1, project.lots.length),
-                  } as CSSProperties
-                }
-              />
-              {project.lots.map(([lot, tasks]) => (
-                <div key={lot} data-wbs-lot={lot} className="relative pt-8">
-                  <span className="absolute left-1/2 top-0 h-8 w-px -translate-x-1/2 bg-indigo-300" />
-                  <div className={`${goldenPanelClassName} px-4 py-3 text-center text-slate-900 dark:text-slate-100`}>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Niveau 2 · Lot ou livrable
-                    </span>
-                    <strong className="mt-1 block truncate text-sm" title={lot}>
-                      {lot}
-                    </strong>
-                  </div>
-                  <div className="mx-auto h-6 w-px bg-sky-300" />
-                  <div className="space-y-3">
-                    {orderedWbs(tasks).map(({task,depth,orphan,cycle}) => {
-                      return (
-                      <button
-                        key={task.id}
-                        type="button"
-                        onClick={()=>onOpenTask(task)}
-                        data-wbs-task
-                        data-wbs-depth={depth}
-                        style={{marginLeft:depth*16,width:`calc(100% - ${depth*16}px)`}}
-                        data-wbs-code={task.wbs_code || task.code}
-                        data-wbs-name={task.name}
-                        data-wbs-owner={task.owner_name || "Non affecté"}
-                        data-wbs-dates={`${date(task.start_date)} → ${date(task.due_date)}`}
-                        data-wbs-progress={Number(task.progress_percent || 0)}
-                        className={`${goldenPanelClassName} w-full p-3 text-left transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:bg-slate-800`}
-                      >
-                        <span className="text-[9px] font-semibold uppercase tracking-wide text-indigo-500">
-                          {`Niveau ${depth+3} · ${task.task_kind==="milestone"?"Jalon":"Activité"}`}{orphan||cycle?" · Structure à vérifier":""}
-                        </span>
-                        <span className="mt-1 block truncate text-xs font-semibold text-slate-950 dark:text-white">
-                          {task.wbs_code || task.code} · {task.name}
-                        </span>
-                        <span className="mt-1 block truncate text-[10px] text-slate-500 dark:text-slate-300">
-                          {task.owner_name || "Non affecté"} ·{" "}
-                          {date(task.start_date)} → {date(task.due_date)}
-                        </span>
-                        <span className="mt-2 block">
-                          <ProjectProgress
-                            value={Number(task.progress_percent || 0)}
-                          />
-                        </span>
-                      </button>
-                    );})}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <table className="w-full min-w-[960px] table-auto text-left text-sm">
+            <caption className="sr-only">{words.tree} · {project.code}</caption>
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+              <tr>{columns.map((column, index) => <th key={column} data-wbs-column scope="col"
+                className={"px-3 py-2 " + (index === 1 ? "min-w-64" : "whitespace-nowrap")}>{column}</th>)}</tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tr data-wbs-row data-wbs-depth={0} className="bg-indigo-50 text-indigo-950 dark:bg-indigo-950/50 dark:text-indigo-100">
+                <td className="px-3 py-2 font-semibold">{project.code}</td>
+                <th scope="row" className="px-3 py-2 font-semibold">{project.name}</th>
+                <td className="px-3 py-2">{words.project} · 1</td>
+                <td /><td /><td /><td /><td />
+              </tr>
+              {visible.map(({task, key, depth, level, hasChildren}) => {
+                const expanded = !collapsed.has(key);
+                const title = String(task.name || task.code || "—");
+                const owner = task.owner_name || task.assignee_name || "—";
+                return (
+                  <tr key={key} data-wbs-row data-wbs-task data-wbs-depth={depth + 1}
+                    className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
+                    <td className="whitespace-nowrap px-3 py-2">{task.wbs_code || "—"}</td>
+                    <th scope="row" className="px-3 py-2 font-medium">
+                      <div className="flex items-center gap-1" style={{paddingInlineStart: Math.min(depth + 1, 10) * 16}}>
+                        {hasChildren ? <P6Button
+                          variant="icon"
+                          className="shrink-0"
+                          aria-expanded={expanded}
+                          aria-label={(expanded ? words.close : words.open) + " " + title}
+                          onClick={() => toggleBranch(key)}
+                        >
+                          {expanded ? <ChevronDown aria-hidden className="h-4 w-4" /> : <ChevronRight aria-hidden className="h-4 w-4" />}
+                        </P6Button> : <span aria-hidden className="inline-block w-8 shrink-0" />}
+                        <button type="button" onClick={()=>onOpenTask(task)}
+                          className="min-w-0 rounded text-left text-indigo-700 hover:underline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-indigo-300">
+                          {title}
+                        </button>
+                      </div>
+                    </th>
+                    <td className="whitespace-nowrap px-3 py-2">{level ?? <span title={words.invalid}>—</span>}</td>
+                    <td className="px-3 py-2">{owner}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{date(task.start_date)}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{date(task.due_date)}</td>
+                    <td className="min-w-24 px-3 py-2">{task.progress_percent == null ? "—" : <ProjectProgress value={Number(task.progress_percent)} />}</td>
+                    <td className="whitespace-nowrap px-3 py-2"><StatusCell value={task.archived_at ? "archived" : task.status} /></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      )}
+      ))}
     </section>
+  );
+}
+
+function WbsGraph({
+  id, project, visible, collapsed, toggleBranch, onOpenTask, english,
+}: {
+  id: string;
+  project: ProjectGroup;
+  visible: WbsNode<AnyRow>[];
+  collapsed: ReadonlySet<string>;
+  toggleBranch: (key: string) => void;
+  onOpenTask: (task: AnyRow) => void;
+  english: boolean;
+}) {
+  const [zoom, setZoom] = useState(100);
+  const viewport = useRef<HTMLDivElement>(null);
+  const centered = useRef(false);
+  const zoomAnchor = useRef<{ x: number; y: number } | null>(null);
+  const layout = useMemo(() => layoutWbsGraph(visible), [visible]);
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element) return;
+    if (!centered.current) {
+      element.scrollLeft = (layout.root.x + wbsGraphCard.width / 2) * zoom / 100 - element.clientWidth / 2;
+      centered.current = true;
+    }
+    if (zoomAnchor.current) {
+      element.scrollLeft = zoomAnchor.current.x * zoom / 100 - element.clientWidth / 2;
+      element.scrollTop = zoomAnchor.current.y * zoom / 100 - element.clientHeight / 2;
+      zoomAnchor.current = null;
+    }
+  }, [layout.root.x, zoom]);
+  function changeZoom(value: number) {
+    if (value === zoom) return;
+    const element = viewport.current;
+    if (element) {
+      zoomAnchor.current = {
+        x: (element.scrollLeft + element.clientWidth / 2) * 100 / zoom,
+        y: (element.scrollTop + element.clientHeight / 2) * 100 / zoom,
+      };
+    }
+    setZoom(value);
+  }
+  const words = english
+    ? { chart: "WBS diagram", zoomIn: "Zoom in", zoomOut: "Zoom out", reset: "Reset zoom", level: "Level", expand: "Expand", collapse: "Collapse", project: "Project", missing: "Check hierarchy", filtered: "Parent filtered out" }
+    : { chart: "Organigramme WBS", zoomIn: "Agrandir le zoom", zoomOut: "Réduire le zoom", reset: "Réinitialiser le zoom", level: "Niveau", expand: "Développer", collapse: "Replier", project: "Projet", missing: "Structure à vérifier", filtered: "Parent masqué par les filtres" };
+  const zoomLabel = new Intl.NumberFormat(english ? "en-GB" : "fr-FR", { style: "percent" }).format(zoom / 100);
+  const cardClass = "absolute z-10 flex flex-col justify-center rounded-lg border px-3 shadow-sm";
+
+  return (
+    <div id={id}>
+      <div className="flex justify-end gap-1 border-b border-slate-200 p-2 dark:border-slate-700">
+        <P6Button variant="icon" aria-label={words.zoomOut} disabled={zoom === 50} onClick={() => changeZoom(zoom - 10)}>
+          <Minus aria-hidden className="h-4 w-4" />
+        </P6Button>
+        <P6Button variant="ghost" aria-label={words.reset + " (" + zoomLabel + ")"} onClick={() => changeZoom(100)}>{zoomLabel}</P6Button>
+        <P6Button variant="icon" aria-label={words.zoomIn} disabled={zoom === 150} onClick={() => changeZoom(zoom + 10)}>
+          <Plus aria-hidden className="h-4 w-4" />
+        </P6Button>
+      </div>
+      <div ref={viewport} data-visual-scroll data-visual-kind="wbs-graph" tabIndex={0}
+        role="region" aria-label={words.chart + " · " + project.code}
+        className="max-h-[70vh] overflow-auto rounded-b-lg bg-slate-50 dark:bg-slate-950">
+        <div className="relative mx-auto" style={{ width: layout.width, height: layout.height, zoom: zoom / 100 }}
+          data-wbs-graph-width={layout.width} data-wbs-graph-height={layout.height}>
+          {layout.lines.map((line, index) => <div key={index} aria-hidden data-wbs-connector
+            className="pointer-events-none absolute bg-indigo-400 dark:bg-indigo-500"
+            style={{ left: line.x, top: line.y, width: line.width, height: line.height }} />)}
+          <div data-wbs-card data-wbs-root className={cardClass + " border-indigo-300 bg-indigo-50 text-indigo-950 dark:border-indigo-700 dark:bg-indigo-950 dark:text-indigo-100"}
+            style={{ left: layout.root.x, top: layout.root.y, ...wbsGraphCard }}>
+            <span data-wbs-card-text className="truncate text-xs">{words.project} · {project.code}</span>
+            <strong data-wbs-card-text className="truncate text-sm" title={project.name}>{project.name}</strong>
+            <span data-wbs-card-text className="text-xs">{words.level} 1</span>
+          </div>
+          {layout.cards.map(({node, x, y}) => {
+            const { task, key, hasChildren, level, parentKey, sourceParentKey } = node;
+            const expanded = !collapsed.has(key);
+            const title = String(task.name || task.code || "—");
+            return (
+              <div key={key} data-wbs-card className={cardClass + " border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"}
+                style={{ left: x, top: y, ...wbsGraphCard }}>
+                <span data-wbs-card-text className="truncate pr-6 text-xs text-indigo-700 dark:text-indigo-300">{task.wbs_code || task.code || "—"}</span>
+                <button type="button" data-wbs-card-text onClick={()=>onOpenTask(task)} title={title}
+                  className="truncate rounded text-left text-sm font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-indigo-500">{title}</button>
+                <span data-wbs-card-text className="truncate text-[11px] text-slate-600 dark:text-slate-300">
+                  {level == null ? words.missing : words.level + " " + level + (parentKey !== sourceParentKey ? " · " + words.filtered : "")}
+                </span>
+                {hasChildren && <P6Button variant="icon" aria-expanded={expanded}
+                  aria-label={(expanded ? words.collapse : words.expand) + " " + title}
+                  className="absolute right-1 top-1" onClick={() => toggleBranch(key)}>
+                  {expanded ? <ChevronDown aria-hidden className="h-4 w-4" /> : <ChevronRight aria-hidden className="h-4 w-4" />}
+                </P6Button>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }
 
 export default function ProjectWbsBoard({
   tasks,
+  hierarchyTasks = tasks,
   canExport = false,
   onView,
   onEdit,
@@ -252,6 +337,7 @@ export default function ProjectWbsBoard({
   onRestore,
 }: {
   tasks: AnyRow[];
+  hierarchyTasks?: AnyRow[];
   canExport?: boolean;
   onView?: (task: AnyRow) => void;
   onEdit?: (task: AnyRow) => void;
@@ -259,8 +345,9 @@ export default function ProjectWbsBoard({
   onRestore?: (task: AnyRow) => void;
 }) {
   const [context,updateContext]=useWorkspaceQuery({wbsView:'wbs',wbsFilters:''});
-  const view=context.wbsView==='table'?'table':'wbs';
-  const setView=(value:'wbs'|'table')=>updateContext({wbsView:value});
+  const english = useP6SelectorLanguage() === "EN";
+  const view=context.wbsView==='table'||context.wbsView==='graph'?context.wbsView:'wbs';
+  const setView=(value:'wbs'|'table'|'graph')=>updateContext({wbsView:value});
   const filters=readWorkspaceSelections(context.wbsFilters,exportColumns.map(column=>column.key));
   const setFilters=(value:Record<string,string[]>|((current:Record<string,string[]>)=>Record<string,string[]>))=>{
     const next=typeof value==='function'?value(filters):value;
@@ -268,62 +355,55 @@ export default function ProjectWbsBoard({
   };
   const [viewed,setViewed]=useState<AnyRow|null>(null);
   const viewTask=onView??setViewed;
-  const rows = useMemo(
-    () =>
-      tasks
-        .slice()
-        .sort(
-          (a, b) =>
-            String(a.project_code || "").localeCompare(
-              String(b.project_code || ""),
-              "fr",
-              { numeric: true },
-            ) ||
-            String(a.wbs_code || a.code || "").localeCompare(
-              String(b.wbs_code || b.code || ""),
-              "fr",
-              { numeric: true },
-            ),
-        ),
-    [tasks],
-  );
   const projects = useMemo(() => {
     const groups = new Map<string, AnyRow[]>();
-    rows.forEach((task) => {
-      const key = String(task.project_code || task.project_id || "Projet");
-      groups.set(key, [...(groups.get(key) || []), task]);
+    const visible = new Set(tasks);
+    hierarchyTasks.forEach((task, index) => {
+      const key = task.project_id
+        ? JSON.stringify([task.organization_id ?? null, task.project_id])
+        : `missing-project:${index}`;
+      const group = groups.get(key);
+      if (group) group.push(task);
+      else groups.set(key, [task]);
     });
-    return [...groups.entries()].map(([code, projectTasks]) => {
-      const lots = new Map<string, AnyRow[]>();
-      projectTasks.forEach((task) => {
-        const key = String(
-          task.deliverable_reference ||
-            task.work_package_name ||
-            "Structure des tâches",
-        );
-        lots.set(key, [...(lots.get(key) || []), task]);
-      });
+    const order = new Intl.Collator("fr", { numeric: true });
+    return [...groups.entries()].map(([key, projectTasks]): ProjectGroup => {
+      const first = projectTasks[0];
       return {
-        code,
-        name: projectTasks[0]?.project_name || code,
-        tasks: projectTasks,
-        lots: [...lots.entries()],
+        key,
+        code: String(first.project_code || "—"),
+        name: String(first.project_name || "—"),
+        nodes: filteredWbsRows(orderedWbs(projectTasks), node => visible.has(node.task)),
       };
-    });
-  }, [rows]);
+    }).filter(group => group.nodes.length).sort((a, b) => order.compare(a.code, b.code) || order.compare(a.key, b.key));
+  }, [hierarchyTasks, tasks]);
+  const rows = projects.flatMap(project => project.nodes.map(node => ({
+    ...node.task, wbsLevel: node.level, wbsProjectKey: project.key, wbsNodeKey: node.key,
+  } as AnyRow)));
   const visibleRows=filterTableRows(rows,exportColumns,filters);
+  const visibleByProject = new Map<string, AnyRow[]>();
+  for (const row of visibleRows) {
+    const group = visibleByProject.get(row.wbsProjectKey);
+    if (group) group.push(row);
+    else visibleByProject.set(row.wbsProjectKey, [row]);
+  }
   useProjectPdfScope("WBS",{table:{title:"WBS",columns:exportColumns.map(c=>c.label),rows:visibleRows.map(row=>exportColumns.map(c=>c.value(row)))},ids:visibleRows.map(row=>String(row.id)),filters});
   const columns:GoldenColumn<AnyRow>[]=exportColumns.map(column=>({...column,value:row=>column.value(row) == null ? null : String(column.value(row)),render:row=>column.key==="project"?<ProjectNumberCell value={String(column.value(row) || "")}/>:column.key==="name"?<PrimaryLabelCell value={row.name}/>:column.key==="owner"?<PersonCell value={row.owner_name || row.assignee_name}/>:column.key==="progress"?<ProgressCell value={row.progress_percent}/>:column.key==="status"?<StatusCell value={row.status}/>:String(column.value(row) ?? "Non renseigné"),headerAddon:<GoldenColumnFilter label={column.label} values={rows.map(row=>String(column.value(row) ?? "Non renseigné"))} selected={filters[column.key] || []} onChange={values=>setFilters(current=>({...current,[column.key]:values}))}/>}));
-  const switcher = <P6ViewSwitcher label="Représentation WBS" value={view} onChange={setView} items={[{key:"wbs",label:"WBS",icon:ListTree},{key:"table",label:"Tableau",icon:List}]} />;
+  const switcher = <P6ViewSwitcher label={english ? "WBS view" : "Représentation WBS"} value={view} onChange={setView} items={[
+    {key:"wbs",label:english ? "Hierarchy" : "Hiérarchie",icon:ListTree},
+    {key:"graph",label:english ? "Diagram" : "Graphique",icon:Workflow},
+    {key:"table",label:english ? "Table" : "Tableau",icon:List},
+  ]} />;
   return (
     <div className="space-y-4">
       <div className="flex justify-end">{switcher}</div>
-      {view === "wbs" ? (
+      {view !== "table" ? (
         <div className="space-y-5">
-          {projects.map((project) => (
-            <WbsProject key={project.code} project={project} onOpenTask={onView??onEdit??setViewed} />
+          {projects.filter(project => visibleByProject.has(project.key)).map((project) => (
+            <WbsProject key={project.key} project={project} rows={visibleByProject.get(project.key) ?? []}
+              canExport={canExport} graphic={view === "graph"} onOpenTask={onView??onEdit??setViewed} />
           ))}
-          {!projects.length && (
+          {!visibleRows.length && (
             <P6EmptyState title="Aucune tâche à décomposer." />
           )}
         </div>
@@ -331,7 +411,7 @@ export default function ProjectWbsBoard({
         <P6DataTable
           label="Tableau WBS multi-projets"
           rows={visibleRows}
-          columns={withEssentialColumns(columns,['N° tâche','Intitulé','N° projet','Code WBS','Responsable','Début','Fin','Avancement (%)','Statut'])}
+          columns={withEssentialColumns(columns,['N° tâche','Intitulé','N° projet','Code WBS','Niveau','Responsable','Début','Fin','Avancement (%)','Statut'])}
           canExport={canExport}
           exportConfig={{
             fileName: "onepilot_wbs_multi_projets",

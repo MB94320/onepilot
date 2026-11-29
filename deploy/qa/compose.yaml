@@ -1,0 +1,28 @@
+services:
+  app:
+    image: ${P6ONE_QA_IMAGE_REF:?Set the qualified image reference}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    cpus: 1.0
+    mem_limit: 768m
+    pids_limit: 192
+    expose:
+      - "3000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      P6ONE_DOCUMENT_PRIVATE_BUCKET: ${P6ONE_DOCUMENT_PRIVATE_BUCKET:?Set the QA private bucket}
+      P6ONE_MFA_RECOVERY_ENABLED: ${P6ONE_MFA_RECOVERY_ENABLED:-0}
+      P6ONE_MFA_RECOVERY_ENVIRONMENT: ${P6ONE_MFA_RECOVERY_ENVIRONMENT:-}
+      P6ONE_MFA_RECOVERY_AUTH_ORIGIN: ${P6ONE_MFA_RECOVERY_AUTH_ORIGIN:-}
+      P6ONE_MFA_RECOVERY_DATABASE: ${P6ONE_MFA_RECOVERY_DATABASE:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      P6ONE_INVOICE_APPROVAL_ENABLED: ${P6ONE_INVOICE_APPROVAL_ENABLED:-0}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

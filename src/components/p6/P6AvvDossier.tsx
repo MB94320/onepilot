@@ -1,4 +1,5 @@
 'use client';
+import {riskScore} from '@/lib/business/taxonomies';
 import {useState} from 'react';
 import Link from 'next/link';
 import {useQuery} from '@tanstack/react-query';
@@ -109,7 +110,7 @@ export function P6AvvDossier({orgId,opportunityId,command,onClose,returnsToOppor
    </P6Accordion>
    <P6Accordion title={copy.riskList} defaultOpen>
     {data.canWrite&&<P6Button onClick={()=>open('SAVE_AVV_RISK')}>{copy.add.SAVE_AVV_RISK}</P6Button>}
-    <P6DataTable label={copy.riskList} rows={data.risks} canCopy={canExport} canExport={canExport} emptyTitle={copy.noRisk} columns={[{key:'code',label:copy.reference,value:row=>row.code},{key:'title',label:copy.operation.SAVE_AVV_RISK,value:row=>row.title},{key:'score',label:copy.exposure,value:row=>`${row.probability*row.impact} / 16`},{key:'treatment',label:copy.mitigation,value:row=>row.mitigation_plan},{key:'review',label:copy.reviewDate,value:row=>formatP6Date(row.review_date,{locale})}]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_RISK',row)}>{copy.edit}</P6Button>:undefined}/>
+    <P6DataTable label={copy.riskList} rows={data.risks} canCopy={canExport} canExport={canExport} emptyTitle={copy.noRisk} columns={[{key:'code',label:copy.reference,value:row=>row.code},{key:'title',label:copy.operation.SAVE_AVV_RISK,value:row=>row.title},{key:'score',label:copy.exposure,value:row=>{const score=riskScore(row.probability,row.impact);return score===null?null:`${score} / 16`;}},{key:'treatment',label:copy.mitigation,value:row=>row.mitigation_plan},{key:'review',label:copy.reviewDate,value:row=>formatP6Date(row.review_date,{locale})}]} actions={data.canWrite?row=><P6Button onClick={()=>open('SAVE_AVV_RISK',row)}>{copy.edit}</P6Button>:undefined}/>
    </P6Accordion>
    <P6Accordion title={copy.skillList} defaultOpen>
     {data.canWrite&&<P6Button onClick={()=>open('SAVE_AVV_SKILL_NEED')}>{copy.add.SAVE_AVV_SKILL_NEED}</P6Button>}

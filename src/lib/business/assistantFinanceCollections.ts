@@ -33,7 +33,7 @@ export function pulseCollectionExcerpt(rows:unknown, count:number|null, tenant:s
   (count!==null&&(!Number.isSafeInteger(count)||count<rows.length)))return null;
  const entries=[];
  const seen=new Set<string>();
- let invalidAmount=false;
+ let inconsistentBalance=false;
  for(const row of rows){
   if(!scopedPeriod(row,tenant,project)||seen.has(row.id))return null;
   seen.add(row.id);
@@ -43,16 +43,17 @@ export function pulseCollectionExcerpt(rows:unknown, count:number|null, tenant:s
    const amount=p6MeasuredNumber(value);
    return amount!==null&&amount<0;
   }));
+  const balanceUnverified=negative||reconciliation.state==='overcollected'||reconciliation.state==='outstanding_mismatch';
   const receivable=financeReceivable(row);
-  if(negative){receivable.outstanding=null;invalidAmount=true;}
+  if(balanceUnverified){receivable.outstanding=null;inconsistentBalance=true;}
   const {dueState}=financeReceivableStatus(receivable,row.collection_status,today);
   const reference=typeof row.invoice_reference==='string'&&row.invoice_reference.trim()||null;
-  if(dueState==='no_balance'||(dueState==='unknown_balance'&&!negative&&!reference&&!receivable.dueDate))continue;
+  if(dueState==='no_balance'||(dueState==='unknown_balance'&&!balanceUnverified&&!reference&&!receivable.dueDate))continue;
   entries.push({id:row.id,periodStart:row.period_start,reference,dueDate:receivable.dueDate,balance:receivable.outstanding,dueState});
  }
  entries.sort((left,right)=>(left.dueDate??'9999-12-31').localeCompare(right.dueDate??'9999-12-31')||left.id.localeCompare(right.id));
  return {tenant,project,currency:financeCollectionCurrencyCode(currency),asOf:today,
-  partial:invalidAmount||count===null||count>rows.length||entries.length>previewLimit,rows:entries.slice(0,previewLimit)};
+  partial:inconsistentBalance||count===null||count>rows.length||entries.length>previewLimit,rows:entries.slice(0,previewLimit)};
 }
 
 const states:readonly ReceivableState[]=['overdue','undated','due_today','not_due','unknown_balance'];
