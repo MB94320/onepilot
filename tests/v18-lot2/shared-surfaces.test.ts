@@ -194,11 +194,23 @@ test("Golden business form holds its submission lock before React renders and re
   assert.deepEqual(status,[true,"","Unconfirmed",false,true,"",false]);
 });
 
-test("Actions are non-sticky by default and require an explicit opt-in", () => {
+test("Canonical registers pin actions while legacy callers can keep the unpinned layout", () => {
   const table = read("src/components/golden/GoldenTable.tsx");
   assert.match(table, /stickyActions = false/);
   assert.match(table, /data-sticky-actions=\{stickyActions\}/);
-  assert.match(read("src/components/golden/golden.css"), /\[data-sticky-actions="true"\] \{ position: sticky/);
+  assert.match(read("src/components/golden/golden.css"), /\[data-sticky-actions="true"\]\s*\{\s*position: sticky; inset-inline-end: 0/);
+  const Table=loadDataTable();
+  const row={id:"one",name:"NEXA"};
+  const props={
+    label:"Directory",
+    rows:[row],
+    columns:[{key:"name",label:"Name",value:(item:typeof row)=>item.name}],
+    actions:()=>React.createElement("button",null,"Open"),
+  };
+  const compact=renderToStaticMarkup(React.createElement(Table,props));
+  assert.match(compact,/min-w-\[28rem\]/);
+  assert.match(compact,/<td[^>]+data-sticky-actions="true"[^>]*><button>Open<\/button>/);
+  assert.match(renderToStaticMarkup(React.createElement(Table,{...props,stickyActions:false})),/data-sticky-actions="false"/);
   const legacy = read("src/app/globals.css");
   assert.doesNotMatch(legacy.match(/main table th:last-child,[\s\S]*?\}/)?.[0] ?? "", /position:\s*sticky/);
 });

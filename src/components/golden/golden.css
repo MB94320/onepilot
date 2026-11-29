@@ -41,8 +41,18 @@ table.golden-table tbody tr:focus-visible td, main table.golden-table tbody tr:f
 
 .golden-table tbody tr:focus-visible { outline: 2px solid var(--p6-table-focus-ring); outline-offset: -2px; }
 main table.golden-table [data-sticky-column="false"], main table.golden-table [data-golden-actions] { position: static; left: auto; right: auto; z-index: auto; }
-main table.golden-table [data-sticky-actions="true"] { position: sticky; right: 0; z-index: 10; }
+table.golden-table [data-sticky-actions="true"],
+main table.golden-table [data-sticky-actions="true"] {
+  position: sticky; inset-inline-end: 0; z-index: 10; white-space: nowrap;
+  border-inline-start: 1px solid var(--golden-line);
+}
+table.golden-table thead [data-sticky-actions="true"],
 main table.golden-table thead [data-sticky-actions="true"] { z-index: 30; }
+[data-golden-table-viewport] { container-type: inline-size; container-name: p6-register; }
+@container p6-register (width < 31rem) {
+  table.golden-table [data-sticky-column="true"],
+  main table.golden-table [data-sticky-column="true"] { position: static; }
+}
 .dark main table.golden-table { color: #e2e8f0; }
 .dark main table.golden-table thead th { color: #cbd5e1; }
 

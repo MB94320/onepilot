@@ -995,14 +995,14 @@ function getHref(path: string) {
     <header data-p6-sticky-topbar className="@container/p6-topbar p6-topbar-size flex shrink-0 items-center border-b border-slate-200 bg-white px-3 shadow-sm sm:px-4 dark:border-slate-800 dark:bg-slate-950">
       <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
         <button type="button" onClick={props.toggleSidebar} aria-label={shellCopy.topbar.openNavigation} aria-haspopup="dialog" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 lg:hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-indigo-950/40"><Menu className="h-5 w-5" /></button>
-        <nav aria-label={shellCopy.topbar.breadcrumb} className="hidden min-w-0 max-w-[15rem] items-center gap-1.5 whitespace-nowrap text-[10px] font-bold tracking-wide text-slate-500 @min-[720px]/p6-topbar:flex dark:text-slate-400">
+        <nav aria-label={shellCopy.topbar.breadcrumb} className="hidden min-w-0 max-w-[15rem] items-center gap-1.5 whitespace-nowrap text-[10px] font-bold tracking-wide text-slate-500 @min-[960px]/p6-topbar:flex dark:text-slate-400">
           <span title={sectionLabel} className="max-w-[48%] shrink-0 truncate">{sectionLabel}</span>
           <span aria-hidden className="shrink-0">/</span>
           <span aria-current="page" title={chapterLabel} className="min-w-0 truncate text-slate-700 dark:text-slate-300">{chapterLabel}</span>
         </nav>
 
-        <div data-p6-topbar-context className="flex min-w-0 max-w-[14rem] flex-1 items-center gap-2 @min-[720px]/p6-topbar:flex-initial">
-          <Building2 aria-hidden className="hidden h-3.5 w-3.5 shrink-0 text-indigo-500 @min-[720px]/p6-topbar:block" />
+        <div data-p6-topbar-context className="flex min-w-0 max-w-[14rem] flex-1 items-center gap-2 @min-[760px]/p6-topbar:flex-initial">
+          <Building2 aria-hidden className="hidden h-3.5 w-3.5 shrink-0 text-indigo-500 @min-[960px]/p6-topbar:block" />
           <P6TenantSwitcher />
         </div>
 
