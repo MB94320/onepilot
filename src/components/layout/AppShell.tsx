@@ -11,6 +11,7 @@ import RoleSimulationBanner, { type RoleSimulationStatus } from "@/components/au
 import { P6TenantProvider } from "@/components/p6/P6TenantContext";
 import { P6NavigationHistory } from "@/components/p6/P6NavigationHistory";
 import { P6FloatingAssistant } from "@/components/platform/P6FloatingAssistant";
+import { P6PulseConversationSession } from "@/components/platform/P6PulseConversationSession";
 import { useAuth } from "@/lib/AuthContext";
 import { sidebarPresentation } from "@/lib/ui/sidebarPresentation";
 import { hasLocalDemoContext } from "@/lib/ui/demoEnvironment";
@@ -87,6 +88,7 @@ function ShellBody({ children }: AppShellProps) {
 
   if (!isMounted) {
     return (
+      <P6PulseConversationSession actorId={actorId}>
       <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#0b1020] dark:text-slate-100">
         <div className="flex min-h-screen w-full min-w-0">
           <div className={`hidden ${sidebarPresentation.widthClassName} shrink-0 border-r border-slate-200 bg-white lg:block dark:border-slate-800 dark:bg-slate-950`} />
@@ -100,10 +102,12 @@ function ShellBody({ children }: AppShellProps) {
           </div>
         </div>
       </div>
+      </P6PulseConversationSession>
     );
   }
 
   return (
+    <P6PulseConversationSession actorId={actorId} simulationScope={simulation?.active?simulation.personaId??simulation.role??"simulated":"actual"}>
     <div data-onepilot-scroll-shell className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#0b1020] dark:text-slate-100">
       <div className="flex min-h-screen w-full min-w-0">
         <Sidebar
@@ -137,5 +141,6 @@ function ShellBody({ children }: AppShellProps) {
         </div>
       </div>
     </div>
+    </P6PulseConversationSession>
   );
 }

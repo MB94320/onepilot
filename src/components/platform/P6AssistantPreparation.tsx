@@ -6,7 +6,7 @@ import {useSearchParams} from "next/navigation";
 import {useMutation,useQuery} from "@tanstack/react-query";
 import {documentCataloguePath,documentStatusLabel,normalizeDocumentIdentifier,type DocumentReviewEntry,type DocumentVersionRead} from "@/lib/business/documentReferences";
 import {documentPulseReviewSelection,documentReviewFromPulseHref} from "@/lib/business/documentContextLinks";
-import {assistantSelection} from "@/lib/business/assistantTopics";
+import {assistantSourceLabelsEn,assistantSelection} from "@/lib/business/assistantTopics";
 import {pulseCommerceDossierId,pulseCommerceOpportunitySelection,pulseCommerceRead,pulseCommerceReadFailure,pulseCommerceSource,readPulseCommerceDossier} from "@/lib/business/assistantCommerceSource";
 import {commercialDocumentStatus} from '@/components/p6/p6CommercialDocumentsCopy';
 import {readPulseQualitySource} from '@/lib/business/assistantQualitySource';
@@ -211,7 +211,7 @@ const preparationCopy = {
   catalogueLoading:'Reading catalogue…',catalogueEmpty:'No accessible record is under review or pending.',catalogueForbidden:'You do not have access to the document catalogue.',catalogueAuth:'Sign in again to view the catalogue.',catalogueUnavailable:'The review queue is unavailable.',catalogueIncomplete:'The catalogue response is incomplete.',
   domains:{commerce:'Sales',project:'Projects',hr:'HR',skills:'Skills',quality:'Quality',finance:'Finance',ged:'Documents',pilotage:'Management',admin:'Administration'},
   intents:{pipeline:'Analyze my pipeline',forecast:'Analyze forecasts','commercial-review':'Prepare a sales review','project-summary':'Summarize my project','project-deviation':'Identify project variances','project-milestones':'Analyze milestones','project-report':'Prepare a report','hr-capacity':'Analyze workload, capacity and overloads','hr-absence':'Analyze leave','skill-gaps':'Analyze skill gaps','skill-matching':'Compare needs and resources','quality-risks':'Analyze risks','quality-audit':'Prepare an audit review','quality-actions':'Identify actions to monitor','finance-margin':'Explain margin','finance-costs':'Analyze costs','finance-collection':'Identify collection due dates','ged-find':'Find a document','ged-review':'View documents under review','executive-summary':'Prepare an executive summary','executive-priority':'Identify priorities','executive-recommendations':'Prepare action recommendations','admin-access':'Review tenant access'},
-  sourceLabels:{'Cockpit commercial':'Sales cockpit','Prévisions commerciales':'Sales forecasts','Opportunités et dossiers AVV':'Opportunities and presales files','Portefeuille des projets':'Project portfolio','Planning des projets':'Project planning','Registre des risques':'Risk register','Registre des actions':'Action register','Registre des audits':'Audit register','Staffing et capacité':'Staffing and capacity','Temps et activités':'Time and activities','Absences':'Leave','Compétences et matrice':'Skills and matrix','Valorisation et marges':'Valuation and margins','Notes de frais':'Expenses','Relances et recouvrement':'Collections and reminders','Trésorerie':'Cash management','Rapports Pilotage':'Management reports','Objectifs Pilotage':'Management objectives','Bibliothèque documentaire':'Document library','Utilisateurs et accès':'Users and access','Sécurité du tenant':'Tenant security'} as Record<string,string>,
+  sourceLabels:assistantSourceLabelsEn,
  },
 } as const;
 

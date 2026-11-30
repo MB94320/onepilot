@@ -11,7 +11,7 @@ export const financeValuationCopy={
   register:{title:'Valorisation & marges — détail opérationnel',description:'Cartes et tableau partagent le même périmètre et conservent la devise attestée de chaque projet.',viewLabel:'Vue du registre de valorisation',cards:'Cartes',table:'Tableau',empty:'Aucune valorisation dans ce périmètre.',period:'Période',production:'Production',actions:'Actions'},
   columns:{project:'Projet',period:'Période',production:'Production',costs:'Coût total',margin:'Marge',marginRate:'Marge %',etc:'ETC · reste à dépenser',eac:'EAC · coût à terminaison',status:'Statut'},
   status:{unavailable:'Marge non calculable',critical:'Critique',watch:'À surveiller',controlled:'Maîtrisé'},
-  metrics:{production:'Production',productionDescription:'Valeur produite sur le périmètre filtré.',margin:'Marge',marginDescription:'Production moins coûts.',unbilled:'À facturer',unbilledDescription:'Production non facturée.',outstanding:'À encaisser',outstandingDescription:'Factures non encaissées.'},
+  metrics:{production:'Production',productionDescription:'Valeur produite sur le périmètre filtré.',margin:'Taux de marge',marginDescription:'Marge rapportée à la production.',unbilled:'À facturer',unbilledDescription:'Production non facturée.',outstanding:'À encaisser',outstandingDescription:'Factures non encaissées.'},
   charts:{amounts:'Production, coûts et marge',trend:'Production prévue et réelle',forecastProduction:'Production prévue',actualProduction:'Production réelle',coverage:'Couverture des graphiques financiers',notComputable:'Graphique non calculable'},
   alerts:{title:'Alertes et recommandations financières',description:'Lecture guidée des principaux leviers d’amélioration.'},
   signal:{
@@ -39,7 +39,7 @@ export const financeValuationCopy={
   register:{title:'Valuation & margins — operational detail',description:'Cards and table share the same scope and retain each project’s attested currency.',viewLabel:'Valuation register view',cards:'Cards',table:'Table',empty:'No valuation in this scope.',period:'Period',production:'Production',actions:'Actions'},
   columns:{project:'Project',period:'Period',production:'Production',costs:'Total cost',margin:'Margin',marginRate:'Margin %',etc:'ETC · cost to complete',eac:'EAC · estimate at completion',status:'Status'},
   status:{unavailable:'Margin unavailable',critical:'Critical',watch:'Watch',controlled:'Controlled'},
-  metrics:{production:'Production',productionDescription:'Produced value in the filtered scope.',margin:'Margin',marginDescription:'Production less costs.',unbilled:'To invoice',unbilledDescription:'Unbilled production.',outstanding:'To collect',outstandingDescription:'Uncollected invoices.'},
+  metrics:{production:'Production',productionDescription:'Produced value in the filtered scope.',margin:'Margin rate',marginDescription:'Margin as a share of production.',unbilled:'To invoice',unbilledDescription:'Unbilled production.',outstanding:'To collect',outstandingDescription:'Uncollected invoices.'},
   charts:{amounts:'Production, costs and margin',trend:'Forecast and actual production',forecastProduction:'Forecast production',actualProduction:'Actual production',coverage:'Financial chart coverage',notComputable:'Chart unavailable'},
   alerts:{title:'Financial alerts and recommendations',description:'Guided review of the main improvement levers.'},
   signal:{

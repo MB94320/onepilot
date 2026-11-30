@@ -135,3 +135,27 @@ export function assistantSelection(domainId:string,intentId:string,orgId:string,
  const sourceCoverage:AssistantSourceCoverage|null=!intent?null:missingSources.length===0?'complete':links.length>0?'partial':'unavailable';
  return {domains,domain,intent,links,missingSources,sourceCoverage,resource,invalidResource,absenceContext,absenceFrom,absenceTo,invalidAbsencePeriod,documentContext,documentQuery,invalidDocumentQuery};
 }
+
+export const assistantSourceLabelsEn: Readonly<Record<string,string>> = {
+  'Cockpit commercial':'Sales cockpit',
+  'Prévisions commerciales':'Sales forecasts',
+  'Opportunités et dossiers AVV':'Opportunities and presales files',
+  'Portefeuille des projets':'Project portfolio',
+  'Planning des projets':'Project planning',
+  'Registre des risques':'Risk register',
+  'Registre des actions':'Action register',
+  'Registre des audits':'Audit register',
+  'Staffing et capacité':'Staffing and capacity',
+  'Temps et activités':'Time and activities',
+  'Absences':'Leave',
+  'Compétences et matrice':'Skills and matrix',
+  'Valorisation et marges':'Valuation and margins',
+  'Notes de frais':'Expenses',
+  'Relances et recouvrement':'Collections and reminders',
+  'Trésorerie':'Cash management',
+  'Rapports Pilotage':'Management reports',
+  'Objectifs Pilotage':'Management objectives',
+  'Bibliothèque documentaire':'Document library',
+  'Utilisateurs et accès':'Users and access',
+  'Sécurité du tenant':'Tenant security',
+};

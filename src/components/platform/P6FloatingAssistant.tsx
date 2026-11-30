@@ -12,10 +12,8 @@ import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {assistantProjectId} from "@/lib/business/assistantProjectFacts";
 import {assistantDomains} from "@/lib/business/assistantTopics";
 import {navigationEntryForPath,visibleBusinessNavigation} from "@/lib/business/navigation";
-import type {P6AssistantContext} from "./P6AssistantPreparation";
-
-const AssistantPreparation = dynamic(
-  () => import("./P6AssistantPreparation").then(module => module.P6AssistantPreparation),
+const PulseChat = dynamic(
+  () => import("./P6PulseChat").then(module => module.P6PulseChat),
   {loading: () => <P6Loading rows={2} />},
 );
 
@@ -37,25 +35,21 @@ export function P6FloatingAssistant({orgId,pathname}:{orgId:string;pathname:stri
   const projectFilter=entry.key==="finance"?query.get("finance_project"):entry.key==="quality"?query.get("projectId"):null;
   const project=assistantProjectId(projectRouteId??projectFilter??"");
   const contextualIntent=entry.key==="projects"?"project-summary":entry.key==="finance"?"finance-margin":entry.key==="quality"?"quality-risks":"";
-  const context:P6AssistantContext={
-    assistant_domain:domain?.id??"",
-    assistant_intent:project?contextualIntent:"",
-    assistant_project:project??"",
-  };
+  const initialTopic=domain&&contextualIntent?{domain:domain.id,intent:contextualIntent}:undefined;
   const title=english?"Open P6ONE AI":"Ouvrir P6ONE AI";
 
   return <>
-    <P6Button data-p6-pulse-launcher variant="primary" className="fixed bottom-4 right-2 z-30 size-11 rounded-full !p-0 shadow-lg sm:bottom-5"
+    <P6Button data-p6-pulse-launcher variant="primary" className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-2 z-30 size-14 rounded-full !p-0 shadow-lg ring-4 ring-indigo-100/80 dark:ring-indigo-400/25"
       aria-haspopup="dialog" aria-expanded={open} aria-controls={open?panelId:undefined}
       aria-label={title} title={title} onClick={()=>setOpen(true)}>
-      <P6PulseIcon aria-hidden className="size-5 shrink-0" />
+      <P6PulseIcon aria-hidden className="size-6 shrink-0" />
     </P6Button>
-    {open&&<P6Drawer id={panelId} size="large" title="P6ONE AI" subtitle={active.name+" · "+(english?"Current page":"Page actuelle")}
+    {open&&<P6Drawer id={panelId} size="standard" title="P6ONE AI" subtitle={active.name+" · "+(english?"Current page":"Page actuelle")}
       onClose={()=>setOpen(false)}
       actions={<Link className={goldenSecondaryButtonClassName} href={tenantPath+"/p6one-ai"} onClick={()=>setOpen(false)}>
         {english?"Open workspace":"Ouvrir l’espace IA"}
       </Link>}>
-      <AssistantPreparation key={project??"portfolio"} orgId={orgId} initialContext={context} />
+      <PulseChat key={project??"portfolio"} orgId={orgId} project={project} initialTopic={initialTopic} contextLabel={entry.label} />
     </P6Drawer>}
   </>;
 }

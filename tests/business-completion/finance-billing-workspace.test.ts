@@ -26,7 +26,7 @@ test('billing overdue and missing-due-date alerts open distinct canonical slices
  assert.deepEqual(rows.filter(row=>financeReceivableAlertMatches(row,'undated',date)),[rows[1]]);
  const back=new URLSearchParams(mergeWorkspaceQuery(drill,defaults,{finance_view:'alerts',finance_alert:''}));
  assert.equal(back.toString(),start.toString());
- assert.match(page,/collectionAlert=\(collectionMode\|\|isBilling\)&&tab==='pilotage'/);
+ assert.match(page,/collectionAlert=\(collectionMode\|\|isBilling\)&&inOperations&&tab==='pilotage'/);
  assert.match(page,/collectionAlert\?scopedRows\.filter\(row=>matchesCollectionAlert\(row,collectionAlert\)\)/);
 });
 

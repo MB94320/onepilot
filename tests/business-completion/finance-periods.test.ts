@@ -1,5 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFinanceWorkspace} from '../../src/lib/finance/financeWorkspaceNavigation.ts';
+import {mergeWorkspaceQuery,readWorkspaceQuery} from '../../src/lib/p6-ui/workspaceQuery.ts';
 import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, financeProjectHref, readFinanceProjectScope, financeReceivable, financeReceivableStatus, financeReceivableAlertMatches,financePeriodNetCash,financeCashOutflowNeedsReconciliation, financeLatestProjectPeriods, financeReceivableAge, summarizeFinanceReceivableAge} from '../../src/lib/business/financePeriods.ts';
 
 test('finance consolidates the supplied scope and keeps the billing and production forecasts separate',()=>{
@@ -193,4 +195,24 @@ test('reference budgets use a single latest valid snapshot per project', () => {
  const result=financeLatestProjectPeriods([newer,early,other,{project_id:'third',period_start:'2026-02-30',baseline:400}]);
  assert.deepEqual(result.periods,[newer,other]);
  assert.equal(result.excludedPeriodCount,1);
+});
+
+test('Finance keeps historical links while separating sections from presentation',()=>{
+ const defaults={finance_section:'',finance_view:'',finance_layout:'table',finance_year:''};
+ const legacy=new URLSearchParams('finance_view=forecast&finance_layout=cards&finance_year=2026');
+ const read=(mode:string,query:URLSearchParams)=>readFinanceWorkspace(mode,readWorkspaceQuery(query,defaults));
+
+ assert.deepEqual(read('overview',legacy),{section:'forecast',presentation:'summary'});
+ assert.deepEqual(read('margins',legacy),{section:'forecast',presentation:'summary'});
+ assert.deepEqual(read('billing',legacy),{section:'operations',presentation:'pilotage'});
+ assert.deepEqual(read('collections',new URLSearchParams('finance_view=aging')),{section:'aging',presentation:'summary'});
+ assert.deepEqual(read('overview',new URLSearchParams('finance_view=alerts')),{section:'operations',presentation:'alerts'});
+
+ const chart=new URLSearchParams(mergeWorkspaceQuery(legacy,defaults,{finance_section:'forecast',finance_view:'analyses'}));
+ assert.deepEqual(read('overview',chart),{section:'forecast',presentation:'analyses'});
+ const register=new URLSearchParams(mergeWorkspaceQuery(chart,defaults,{finance_view:'pilotage'}));
+ assert.deepEqual(read('overview',register),{section:'forecast',presentation:'pilotage'});
+ assert.equal(register.get('finance_layout'),'cards');
+ assert.equal(register.get('finance_year'),'2026');
+ assert.deepEqual(read('collections',new URLSearchParams('finance_section=aging&finance_view=alerts')),{section:'aging',presentation:'summary'});
 });

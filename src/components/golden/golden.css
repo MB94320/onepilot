@@ -125,9 +125,9 @@ main table.golden-table tbody tr > td:first-child :is([data-golden-cell-text],a,
 /* Keep floating Pulse clear of the last table column and analysis controls. */
 @media (min-width: 640px) {
   [data-page-content]:has(+ [data-p6-pulse-launcher]) {
-    padding-inline-end: 3.75rem;
+    padding-inline-end: 4.75rem;
   }
 }
 [data-page-content]:has(+ [data-p6-pulse-launcher]) {
-  padding-block-end: max(3.75rem, env(safe-area-inset-bottom));
+  padding-block-end: calc(4.75rem + env(safe-area-inset-bottom));
 }

@@ -23,11 +23,13 @@ import DataExportMenu, { type ExportColumn } from "@/components/ui/DataExportMen
 import {P6DocumentVersionHistory} from '@/components/p6/P6DocumentVersionHistory';
 import {DocumentRecordShareAction} from '@/components/platform/DocumentRecordShareAction';
 import {P6AssistantPreparation} from '@/components/platform/P6AssistantPreparation';
+import {P6PulseChat} from '@/components/platform/P6PulseChat';
+import {P6AiProviders} from '@/components/platform/P6AiProviders';
 import PageHelp from "@/components/ui/PageHelp";
 import {formatAssistantMeasuredSuccessRate,measuredAssistantSuccessRate,getDocumentToolsCopy,getDocumentVersionRecoveryCopy, type DocumentToolsMode} from '@/components/platform/documentToolsCopy';
 import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import {requestDocumentExportAuthority,requestDocumentReadAuthority,exportDeniedMessage} from '@/lib/p6-ui/exportAuthorization';
-import {P6KpiCard,P6KpiGrid,P6Button,P6ActionMenu,P6CoverageNotice,P6Drawer,P6PropertyGrid,P6FilterBar,P6EmptyState,P6PageShell,P6PageHeader,P6EntityCard} from '@/components/p6/P6Primitives';
+import {P6KpiCard,P6KpiGrid,P6Button,P6ActionMenu,P6CoverageNotice,P6Drawer,P6PropertyGrid,P6FilterBar,P6EmptyState,P6PageShell,P6PageHeader,P6EntityCard,P6Accordion} from '@/components/p6/P6Primitives';
 import {P6ColumnFilter} from '@/components/p6/P6ColumnFilter';
 import {P6WorkflowSelector} from '@/components/p6/P6LocalSectionSelect';
 import {P6ChartGrid} from '@/components/p6/P6ChartGrid';
@@ -214,21 +216,21 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
 
   const agents=Boolean(config.agents);
   const [assistantScope,setAssistantScope]=useWorkspaceQuery(assistantWorkspaceDefaults);
-  const assistantArea=assistantScope.ai_area==='agents'||assistantScope.ai_area==='usage'?assistantScope.ai_area:'pulse';
+  const assistantArea=['agents','usage','providers'].includes(assistantScope.ai_area)?assistantScope.ai_area as 'agents'|'usage'|'providers':'pulse';
   const assistantRegister=agents&&assistantArea==='agents';
   const assistantLabels=language==='EN'?{
     description:'Explore authorized sources with Pulse and manage the assistant catalogue.',
-    navigation:'AI workspace',pulse:'P6ONE Pulse',usage:'Usage and availability',openPulse:'Open Pulse',
+    navigation:'AI workspace',providers:'Providers',sources:'Prepare a source review',pulse:'P6ONE Pulse',usage:'Usage and availability',openPulse:'Open Pulse',
     trigger:'Trigger type',allTriggers:'All trigger types',status:'Declared status',allStatuses:'All statuses',
     availability:'Model availability',unavailable:'Unavailable',execution:'Provider execution, usage counters and billable cost are unavailable in this workspace.',
-    usageTitle:'Quotas, usage and costs',history:'Conversation history',historyDescription:'Shared conversation history is unavailable. Pulse drafts remain local to the open page or panel.',
+    usageTitle:'Quotas, usage and costs',history:'Conversation history',historyDescription:'The conversation remains in this tab for the active organization. Shared history is unavailable.',
     lastRun:'Last recorded run',lastRunMissing:'No run recorded',recordedRuns:'Latest run per assistant',from:'Run from',to:'Run through',
   }:{
     description:'Consultez vos sources autorisées avec Pulse et gérez le catalogue des assistants.',
-    navigation:'Espace IA',pulse:'P6ONE Pulse',usage:'Consommation et disponibilité',openPulse:'Ouvrir Pulse',
+    navigation:'Espace IA',providers:'Fournisseurs',sources:'Préparer une lecture métier',pulse:'P6ONE Pulse',usage:'Consommation et disponibilité',openPulse:'Ouvrir Pulse',
     trigger:'Type de déclencheur',allTriggers:'Tous les déclencheurs',status:'Statut déclaré',allStatuses:'Tous les statuts',
     availability:'Disponibilité du modèle',unavailable:'Indisponible',execution:'L’exécution fournisseur, les compteurs de consommation et les coûts facturés sont indisponibles dans cet espace.',
-    usageTitle:'Quotas, consommation et coûts',history:'Historique des conversations',historyDescription:'L’historique partagé est indisponible. Les brouillons Pulse restent dans la page ou le panneau ouvert.',
+    usageTitle:'Quotas, consommation et coûts',history:'Historique des conversations',historyDescription:'La conversation reste dans cet onglet pour l’organisation active. L’historique partagé est indisponible.',
     lastRun:'Dernière exécution enregistrée',lastRunMissing:'Aucune exécution enregistrée',recordedRuns:'Dernière exécution par assistant',from:'Exécuté à partir du',to:'Exécuté jusqu’au',
   };
   const canReadAgentCatalogue=!tenantLoading&&!tenantSwitching&&!tenantError
@@ -663,7 +665,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
 
   return <P6ExportPolicyProvider value={{allowed:exportAuthority.data===true,authorize,copy:{allowed:readAuthority.data===true,authorize:authorizeCopy}}}><P6PageShell className="onepilot-business-page" composition={{
     navigation: agents&&<nav aria-label={assistantLabels.navigation}><P6WorkflowSelector label={assistantLabels.navigation} value={assistantArea} presentation="segmented" items={[
-      {key:'pulse',label:assistantLabels.pulse},{key:'agents',label:config.title},{key:'usage',label:assistantLabels.usage},
+      {key:'pulse',label:assistantLabels.pulse},{key:'agents',label:config.title},{key:'usage',label:assistantLabels.usage},{key:'providers',label:assistantLabels.providers},
     ]} onChange={ai_area=>{setSelectedAgent(null);setAssistantScope({ai_area});}}/></nav>,
     header: <P6PageHeader title={agents?'P6ONE AI':config.title} description={agents?assistantLabels.description:config.subtitle} helpAction={<PageHelp title={agents?'P6ONE AI':config.title} content={config.help}/>}
       primaryAction={agents&&assistantArea!=='pulse'&&<P6Button variant="primary" onClick={()=>{setSelectedAgent(null);setAssistantScope({ai_area:'pulse'});}}>{assistantLabels.openPulse}</P6Button>}
@@ -719,7 +721,13 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     </P6FilterBar></div>,
     selector: (!agents||assistantRegister)&&(catalogueReady||supportsReview) && <P6WorkflowSelector<Tab> label={agents?undefined:copy.navigation.documentSelector} value={tab} onChange={ged_view=>{setReviewOpenError('');setWorkspace({ged_view});}} items={[{key:'pilotage',label:copy.navigation.tabs.pilotage},...(supportsReview?[{key:'review' as const,label:language==='EN'?'Review':'Revue'}]:[]),{key:'analyses',label:copy.navigation.tabs.analyses},{key:'alerts',label:copy.navigation.tabs.alerts}]}/>,
   }}>
-    {agents&&assistantArea==='pulse'&&<P6AssistantPreparation key={orgId} orgId={orgId} />}
+    {agents&&assistantArea==='pulse'&&<>
+      <P6PulseChat key={orgId} orgId={orgId}/>
+      <P6Accordion title={assistantLabels.sources} defaultOpen={[...searchParams.keys()].some(key=>key.startsWith('assistant_'))}>
+        <P6AssistantPreparation key={orgId} orgId={orgId}/>
+      </P6Accordion>
+    </>}
+    {agents&&assistantArea==='providers'&&<P6AiProviders key={orgId} orgId={orgId}/>}
     {agents&&assistantArea==='usage'&&<P6ChartGrid>
       <P6CoverageNotice title={assistantLabels.usageTitle}>{assistantLabels.execution}</P6CoverageNotice>
       <P6CoverageNotice title={assistantLabels.history}>{assistantLabels.historyDescription}</P6CoverageNotice>

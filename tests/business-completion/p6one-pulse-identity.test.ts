@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
+import {pulseChatProjectReference,pulseChatSources} from '../../src/lib/business/pulseChatContext.ts';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
@@ -79,4 +80,18 @@ test('floating Pulse requires the route tenant, both Pulse grants and the curren
  assert.equal(rendered(granted,'nexa'),'');
  assert.equal(rendered(granted,'orion','finance',true),'');
  assert.equal(rendered(granted,'orion','p6one-ai'),'');
+});
+
+
+test('Pulse chat resolves typed subjects through authorized tenant routes and carries the topic into a follow-up',()=>{
+ const finance=pulseChatSources('Où vérifier la marge et les risques ?', 'nexa', ['finance','quality','documents']);
+ assert.deepEqual(finance?.topic,{domain:'finance',intent:'finance-margin'});
+ assert.ok(finance?.links.some(link=>link.href==='/nexa/finance/marges'));
+ assert.ok(finance?.links.some(link=>link.href==='/nexa/qualite/risques'));
+ assert.equal(finance?.links.some(link=>link.href.includes('/projects')),false);
+ const followup=pulseChatSources('Et pour ce mois-ci ?', 'nexa', ['finance'], finance?.topic);
+ assert.deepEqual(followup?.links,[{label:'Valorisation et marges',href:'/nexa/finance/marges'}]);
+ assert.equal(pulseChatSources('What about margin?', 'nexa', ['documents'], finance?.topic),null);
+ assert.equal(pulseChatProjectReference('Please open prj-2026-003.'),'PRJ-2026-003');
+ assert.equal(pulseChatProjectReference('Open a project'),null);
 });
