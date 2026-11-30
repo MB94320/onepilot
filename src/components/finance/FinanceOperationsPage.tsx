@@ -312,6 +312,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const expenseCopy=getFinanceExpenseCopy(language==='EN'?'EN':'FR');
   const valuationCopy=financeValuationCopy[language==='EN'?'EN':'FR'];
   const overviewCopy=financeOverviewCopy[language==='EN'?'EN':'FR'];
+  const cutOff=overviewCopy.cutOff;
   const localizedRegister=collectionMode||isCash||isBilling;
   const projectCurrencyMeasures=localizedRegister||isValuation||mode==="overview";
   const asOf=new Date().toISOString().slice(0,10);
@@ -560,6 +561,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {key: "project", label: valuationCopy.columns.project, value: row => row.displayCode},
     {key: "period", label: valuationCopy.columns.period, value: row => collectionMonth(row.period?.period_start)},
     {key: "production", label: valuationCopy.columns.production, value: row => collectionMoney(row.period?.production_amount,row.currency)},
+    {key: "fae", label: cutOff.fae, value: row => collectionMoney(row.period?.unbilled_revenue_amount,row.currency)},
+    {key: "pca", label: cutOff.pca, value: row => collectionMoney(row.period?.pca_amount,row.currency)},
     {key: "costs", label: valuationCopy.columns.costs, value: row => collectionMoney(row.period?.totalCost,row.currency)},
     {key: "margin", label: valuationCopy.columns.margin, value: row => collectionMoney(row.period?.marginAmount,row.currency)},
     {key: "rate", label: valuationCopy.columns.marginRate, value: row => valuationPercent(row.period?.marginRate)},
@@ -579,6 +582,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     variance:row=>delta(row.period?.invoiced_amount,row.period?.forecast_invoice_amount),
     outflow:row=>row.period?.cashOutflow, net:row=>row.period?.netCash, production:row=>p6MeasuredNumber(row.period?.production_amount),
     costs:row=>row.period?.totalCost, margin:row=>row.period?.marginAmount, etc:row=>row.period?.etc, eac:row=>row.period?.eac,
+    fae:row=>p6MeasuredNumber(row.period?.unbilled_revenue_amount), pca:row=>p6MeasuredNumber(row.period?.pca_amount),
     baseline:row=>p6MeasuredNumber(row.period?.baseline_budget), predictedCosts:row=>p6MeasuredNumber(row.period?.forecast_cost_amount),
     costVariance:row=>delta(row.period?.totalCost,row.period?.forecast_cost_amount),
   };
@@ -1199,7 +1203,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   ] : [
     {icon:TrendingUp,label:valuationCopy.metrics.production,value:aggregateMoney(totals.production),description:`${valuationCopy.metrics.productionDescription} ${isValuation?currencyCoverageLabel:''}`},
     {icon:CircleDollarSign,label:valuationCopy.metrics.margin,value:valuationPercent(aggregateMarginRate),description:`${valuationCopy.metrics.marginDescription} ${isValuation?currencyCoverageLabel:''}`},
-    {icon:ReceiptText,label:valuationCopy.metrics.unbilled,value:aggregateMoney(totals.unbilled),description:`${valuationCopy.metrics.unbilledDescription} ${isValuation?currencyCoverageLabel:''}`},
+    {icon:ReceiptText,label:cutOff.fae,value:aggregateMoney(totals.unbilled),description:`${valuationCopy.metrics.unbilledDescription} ${isValuation?currencyCoverageLabel:''}`},
     {icon:AlertTriangle,label:valuationCopy.metrics.outstanding,value:aggregateMoney(totals.outstanding),description:`${valuationCopy.metrics.outstandingDescription} ${isValuation?currencyCoverageLabel:''}`},
   ];
   const registerActionLabels=isCash?cashCopy.actions:collectionMode?collectionsCopy.actions:isBilling?billingCopy.actions:isValuation?valuationCopy.actions:expensesOnly?expenseCopy.actions:overviewCopy;
@@ -1463,6 +1467,29 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_view:'alerts',finance_alert:'',finance_record:''})}>{valuationCopy.signal.back}</P6Button>}>
       {valuationCopy.signal.items[valuationAlert].cause}
     </P6CoverageNotice>}
+    {(mode==='overview'||isValuation)&&inOperations&&tab!=='alerts'&&
+      <HrSectionCard icon={ReceiptText} title={cutOff.title} description={cutOff.scope}>
+        <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div><dt className="text-sm">{cutOff.recognised}</dt><dd className="font-semibold">{aggregateMoney(totals.production)}</dd></div>
+          <div><dt className="text-sm">{cutOff.invoiced}</dt><dd className="font-semibold">{aggregateMoney(totals.invoiced)}</dd></div>
+          <div><dt className="text-sm">{cutOff.fae}</dt><dd className="font-semibold">{aggregateMoney(totals.unbilled)}</dd><p className="text-xs">{cutOff.faeDescription}</p></div>
+          <div><dt className="text-sm">{cutOff.pca}</dt><dd className="font-semibold">{aggregateMoney(totals.pca)}</dd><p className="text-xs">{cutOff.pcaDescription}</p></div>
+        </dl>
+      </HrSectionCard>}
+    {(mode==='overview'||isValuation)&&inOperations&&tab==='analyses'&&consolidatedCurrency&&
+      financeSeriesCoverage(monthly,["production","invoiced"]).hasValues&&<P6ChartGrid>
+        <HrChartCard title={cutOff.trend} description={cutOff.scope}
+          exportConfig={{type:"line",data:monthly,nameKey:"month",unit:consolidatedCurrency,series:[
+            {key:"production",label:cutOff.recognised,color:"#4f46e5"}, {key:"invoiced",label:cutOff.invoiced,color:"#0e7490"},
+          ]}}>
+          <ResponsiveContainer width="100%" height="100%"><LineChart data={monthly} accessibilityLayer>
+            <CartesianGrid {...p6ChartGrid}/><XAxis dataKey="month"/><YAxis tickFormatter={value=>moneyAxis.format(value)}/>
+            <Tooltip formatter={value=>consolidatedMoney(value)}/><Legend/>
+            <Line {...p6ChartMotion} dataKey="production" name={cutOff.recognised} stroke="#4f46e5" strokeWidth={2} connectNulls={false}/>
+            <Line {...p6ChartMotion} dataKey="invoiced" name={cutOff.invoiced} stroke="#0e7490" strokeWidth={2} connectNulls={false}/>
+          </LineChart></ResponsiveContainer>
+        </HrChartCard>
+      </P6ChartGrid>}
     {forecastPeriods&&forecastPeriods.excludedPeriodCount>0&&<P6CoverageNotice title={valuationCopy.charts.coverage} tone="warning">
       {workflowCopy.forecastExcluded(forecastPeriods.excludedPeriodCount)}
     </P6CoverageNotice>}

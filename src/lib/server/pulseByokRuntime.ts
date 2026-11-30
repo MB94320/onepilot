@@ -1,8 +1,7 @@
 
 import 'server-only';
 
-import { randomUUID } from 'node:crypto';
-import { createClient as createSupabaseClient } from '@supabase/supabase-js';
+import { createHmac, randomUUID } from 'node:crypto';
 import type { AssistantProjectFacts } from '@/lib/business/assistantProjectFacts';
 import { createClient } from '@/lib/supabase/server';
 import { openPulseProviderKey, pulseProviderMasterKey } from './pulseProviderConnections';
@@ -12,7 +11,6 @@ type Provider = 'openai' | 'anthropic' | 'google';
 type Input = { provider: Provider; question: string; language: 'FR' | 'EN' };
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const clientAuth = { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false };
 const allowedErrors = new Set([
   'PULSE_BYOK_FORBIDDEN', 'PULSE_PROVIDER_NOT_CONFIGURED', 'PULSE_PROVIDER_MODEL_CHANGED',
   'PULSE_QUOTA_EXHAUSTED', 'PULSE_RATE_LIMIT', 'PULSE_REQUEST_EXISTS',
@@ -23,9 +21,9 @@ export function pulsePaidByokEnabled() {
 }
 
 export async function pulseUsageClient(tenant: string) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const credential = process.env.P6ONE_PULSE_USAGE_SERVICE_TOKEN;
-  if (!url || !credential) throw Error('PULSE_USAGE_UNAVAILABLE');
+  const master = pulseProviderMasterKey();
+  if (!master) throw Error('PULSE_USAGE_UNAVAILABLE');
+  const executor = createHmac('sha256', master).update('p6one-pulse-usage-executor-v1').digest('hex');
 
   const session = await createClient();
   const { data, error } = await session.auth.getClaims();
@@ -36,12 +34,11 @@ export async function pulseUsageClient(tenant: string) {
     throw Error('PULSE_BYOK_FORBIDDEN');
   }
 
-  const db = createSupabaseClient(url, credential, { auth: clientAuth });
   return async function call(action: string, params: Record<string, unknown> = {}) {
-    const result = await db.rpc('p6_pulse_provider_usage', {
-      ...params, p_tenant: tenant, p_actor: claims.sub, p_session: claims.session_id,
+    const result = await session.rpc('p6_pulse_provider_usage' as never, {
+      ...params, p_tenant: tenant, p_executor: executor,
       p_action: action,
-    });
+    } as never);
     if (result.error) throw Error(allowedErrors.has(result.error.message) ? result.error.message : 'PULSE_USAGE_UNAVAILABLE');
     if (!result.data || typeof result.data !== 'object' || Array.isArray(result.data)) throw Error('PULSE_USAGE_UNAVAILABLE');
     return result.data as Record<string, unknown>;

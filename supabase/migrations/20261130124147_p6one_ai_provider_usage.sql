@@ -40,16 +40,17 @@ ALTER TABLE p6one_pulse.provider_usage ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON p6one_pulse.provider_usage FROM PUBLIC,anon,authenticated,service_role;
 
 -- The application passes identities obtained from verified sessions, never from request JSON.
--- Scope temporary JWT claims to this function so the canonical authorizer evaluates the original actor.
+-- Preserve the actual PostgREST JWT for the canonical authorizer.
 CREATE FUNCTION p6one_pulse.actor_authorized(p_tenant uuid,p_actor uuid,p_session uuid,p_admin boolean)
 RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog
-SET request.jwt.claims = '' SET request.jwt.claim.sub = '' AS $$
+AS $$
 <<actor_check>>
 DECLARE
   module_key text := CASE WHEN p_admin THEN 'admin' ELSE 'ai' END;
   permission_key text := CASE WHEN p_admin THEN 'ADMIN' ELSE 'READ' END;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM auth.sessions s WHERE s.id=p_session AND s.user_id=p_actor
+  IF auth.uid() IS DISTINCT FROM p_actor OR auth.jwt()->>'session_id' IS DISTINCT FROM p_session::text
+    OR NOT EXISTS (SELECT 1 FROM auth.sessions s WHERE s.id=p_session AND s.user_id=p_actor
     AND s.aal::text='aal2' AND (s.not_after IS NULL OR s.not_after>statement_timestamp()))
     OR NOT EXISTS (SELECT 1 FROM public.organization_members m WHERE m.organization_id=p_tenant AND m.user_id=p_actor
       AND (NOT p_admin OR lower(btrim(m.role)) IN ('owner','admin','tenant_owner','tenant_admin'))
@@ -64,9 +65,6 @@ BEGIN
     RETURN false;
   END IF;
 
-  PERFORM set_config('request.jwt.claim.sub',p_actor::text,true);
-  PERFORM set_config('request.jwt.claims',
-    jsonb_build_object('sub',p_actor,'session_id',p_session,'aal','aal2','role','authenticated')::text,true);
   RETURN coalesce(public.p6one_authorize(p_tenant,module_key,permission_key),false);
 END $$;
 REVOKE ALL ON FUNCTION p6one_pulse.actor_authorized(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
@@ -239,20 +237,49 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION p6one_pulse.provider_usage_action(uuid,uuid,uuid,text,text,uuid,text,bigint,integer,integer,bigint)
  FROM PUBLIC,anon,authenticated,service_role;
-GRANT USAGE ON SCHEMA p6one_pulse TO service_role;
-GRANT EXECUTE ON FUNCTION p6one_pulse.provider_usage_action(uuid,uuid,uuid,text,text,uuid,text,bigint,integer,integer,bigint)
- TO service_role;
+-- Only the app can derive the executor capability. PostgreSQL stores its digest.
+CREATE TABLE p6one_pulse.executor_capability (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  digest bytea NOT NULL CHECK (octet_length(digest)=32)
+);
+ALTER TABLE p6one_pulse.executor_capability ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON p6one_pulse.executor_capability FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION p6one_pulse.execute_provider_usage(
+  p_executor text,p_tenant uuid,p_action text,p_provider text,p_request_id uuid,p_model text,
+  p_reserved_micros bigint,p_input_tokens integer,p_output_tokens integer,p_actual_micros bigint)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  actor uuid := auth.uid();
+  session_claim text := auth.jwt()->>'session_id';
+BEGIN
+  IF actor IS NULL OR coalesce(auth.jwt()->>'aal','') <> 'aal2'
+     OR coalesce(session_claim,'') !~* '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
+     OR coalesce(p_executor,'') !~ '^[a-f0-9]{64}$'
+     OR NOT EXISTS (SELECT 1 FROM p6one_pulse.executor_capability c WHERE c.singleton
+         AND c.digest=sha256(convert_to(p_executor,'UTF8'))) THEN
+    RAISE EXCEPTION 'PULSE_BYOK_FORBIDDEN' USING ERRCODE='42501';
+  END IF;
+  RETURN p6one_pulse.provider_usage_action(p_tenant,actor,session_claim::uuid,p_action,p_provider,
+    p_request_id,p_model,p_reserved_micros,p_input_tokens,p_output_tokens,p_actual_micros);
+END $$;
+
+GRANT USAGE ON SCHEMA p6one_pulse TO authenticated;
+REVOKE ALL ON FUNCTION p6one_pulse.execute_provider_usage(text,uuid,text,text,uuid,text,bigint,integer,integer,bigint)
+ FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION p6one_pulse.execute_provider_usage(text,uuid,text,text,uuid,text,bigint,integer,integer,bigint)
+ TO authenticated;
 
 CREATE FUNCTION public.p6_pulse_provider_usage(
-  p_tenant uuid,p_actor uuid,p_session uuid,p_action text,p_provider text DEFAULT NULL,
+  p_executor text,p_tenant uuid,p_action text,p_provider text DEFAULT NULL,
   p_request_id uuid DEFAULT NULL,p_model text DEFAULT NULL,p_reserved_micros bigint DEFAULT NULL,
   p_input_tokens integer DEFAULT NULL,p_output_tokens integer DEFAULT NULL,p_actual_micros bigint DEFAULT NULL)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog AS $$
- SELECT p6one_pulse.provider_usage_action($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+ SELECT p6one_pulse.execute_provider_usage($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 $$;
-REVOKE ALL ON FUNCTION public.p6_pulse_provider_usage(uuid,uuid,uuid,text,text,uuid,text,bigint,integer,integer,bigint)
- FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.p6_pulse_provider_usage(uuid,uuid,uuid,text,text,uuid,text,bigint,integer,integer,bigint)
- TO service_role;
+REVOKE ALL ON FUNCTION public.p6_pulse_provider_usage(text,uuid,text,text,uuid,text,bigint,integer,integer,bigint)
+ FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.p6_pulse_provider_usage(text,uuid,text,text,uuid,text,bigint,integer,integer,bigint)
+ TO authenticated;
 
 COMMIT;

@@ -46,6 +46,7 @@ const enHelp: PageHelpContent = {
 export const financeOverviewCopy = {
   FR: {
     page: frPage, help: frHelp,
+    cutOff: { title: 'Rattachement des produits · PCA et FAE', fae: 'FAE · Factures à établir', pca: 'PCA · Produits constatés d’avance', recognised: 'CA reconnu · Production', invoiced: 'CA facturé', trend: 'CA reconnu et CA facturé par mois', faeDescription: 'Production reconnue restant à facturer.', pcaDescription: 'Facturation au-delà de la production reconnue.', scope: 'Écarts par projet et période d’après la production et la facturation enregistrées. Vérifiez les pièces de clôture avant comptabilisation.' },
     workspace: {label: 'Espace Finance', pilotage: 'Pilotage', analyses: 'Analyses', alerts: 'Alertes'},
     openAnalysis: 'Voir les coûts de temps',
     view: 'Voir la période', edit: 'Modifier la période', archive: 'Archiver la période', restore: 'Réactiver la période',
@@ -64,6 +65,7 @@ export const financeOverviewCopy = {
   },
   EN: {
     page: enPage, help: enHelp,
+    cutOff: { title: 'Revenue cut-off · PCA and FAE', fae: 'FAE · Unbilled revenue', pca: 'PCA · Deferred revenue', recognised: 'Recognised revenue · Production', invoiced: 'Invoiced revenue', trend: 'Monthly recognised and invoiced revenue', faeDescription: 'Recognised production that has yet to be invoiced.', pcaDescription: 'Amounts invoiced in excess of recognised production.', scope: 'Differences by project and period from recorded production and invoicing. Check supporting documents before posting any closing entries.' },
     workspace: {label: 'Finance workspace', pilotage: 'Overview', analyses: 'Analysis', alerts: 'Alerts'},
     openAnalysis: 'View time costs',
     view: 'View period', edit: 'Edit period', archive: 'Archive period', restore: 'Restore period',
