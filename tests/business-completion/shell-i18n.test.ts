@@ -134,10 +134,10 @@ test("shell consumers keep their existing authorization and routing guards", () 
     assert.match(text, /getShellCopy/);
   }
   assert.match(sidebar, /context\.allowedModules\.includes/);
-  assert.match(sidebar, /!simulation\?\.active&&context\.canAdmin/);
+  assert.match(sidebar, /adminNavigationTarget\(\{reference:orgId,canAdmin:context\.canAdmin,founder:context\.isFounder,[^\n]+inSimulation:simulation\?\.active\}/);
   assert.match(sidebar, /navigationSectionsForPersona/);
   assert.match(topbar, /tenantContext\.allowedModules\.includes/);
-  assert.match(topbar, /canOpenAdministration = tenantContext\.canAdmin/);
+  assert.match(topbar, /adminNavigationTarget\(\{ reference: orgId, canAdmin: tenantContext\.canAdmin, founder: tenantContext\.isFounder, inSimulation: props\.inRoleSimulation,/);
   assert.equal(topbar.match(/getShellRouteLabel\(shellCopy, chapter\.href,/g)?.length, 2);
   assert.match(localNavigation, /ctx\.allowedModules\.includes/);
   assert.match(localNavigation, /links\.some/);
@@ -145,22 +145,42 @@ test("shell consumers keep their existing authorization and routing guards", () 
   assert.match(appNavigation, /APP_NAV_ROUTES\.map/);
   assert.match(tenantContext, /useShellLanguage/);
   assert.match(tenantContext, /copy\.tenantSwitcher/);
-  assert.match(tenantContext, /contextDestination\(tenants, query\.data\?\.isFounder === true, id\)/);
+  assert.match(tenantContext, /contextDestination\(tenants, data\?\.isFounder === true, id\)/);
   assert.match(tenantContext, /clearContextCache\(cache\)/);
   assert.match(tenantContext, /router\.push\(destination\)/);
 });
 
-test('authorized navigation search uses a localized combobox and does not capture a hidden input',()=>{
+test('authorized navigation search uses the same localized combobox in the compact and wide shell',()=>{
  const topbar=source('src/components/layout/Topbar.tsx');
  assert.equal(getShellCopy('FR').topbar.searchResults,'Pages autorisées trouvées');
  assert.equal(getShellCopy('EN').topbar.searchResults,'Matching authorized pages');
- assert.match(topbar,/!input\?\.getClientRects\(\)\.length\)return;\s*event\.preventDefault\(\);/);
+ assert.match(topbar,/ref=\{searchTrigger\}[\s\S]*?aria-expanded=\{compactSearchOpen\}[\s\S]*?aria-controls=\{searchPanelId\}/);
+ assert.match(topbar,/id=\{searchPanelId\}/);
+ assert.equal((topbar.match(/ref=\{searchInput\}/g)??[]).length,1);
  assert.match(topbar,/role="combobox" aria-autocomplete="list" aria-expanded=\{searchVisible\}/);
  assert.match(topbar,/aria-activedescendant=\{activeSearchIndex>=0\?searchOptionId\(activeSearchIndex\):undefined\}/);
  assert.match(topbar,/id=\{searchOptionId\(index\)\} role="option" aria-selected=\{activeSearchIndex===index\} tabIndex=\{-1\}/);
- assert.match(topbar,/event\.key==='Escape'&&searchVisible[^\n]*closeSearch\(\)/);
- assert.match(topbar,/searchInput\.current\?\.focus\(\);\s*setSearchOpen\(false\);/);
+ assert.match(topbar,/event\.key==='Escape'&&\(searchVisible\|\|compactSearchOpen\)[\s\S]*?closeSearch\(\)/);
+ assert.match(topbar,/function closeSearch[\s\S]*?searchTrigger\.current\.focus\(\);[\s\S]*?setCompactSearchOpen\(false\);/);
  assert.match(topbar,/const normalizedSearch = normalizeSearch\(searchValue\)/);
+});
+
+test('search shortcut exposes the compact field and preserves desktop focus without capturing platform shortcuts',()=>{
+ const topbar=source('src/components/layout/Topbar.tsx');
+ const script=topbar.match(/const shortcut=\(event:KeyboardEvent\)=>\{([\s\S]+?)\n    \};/)?.[1];
+ assert.ok(script);
+ const run=new Function('event','orgId','searchInput','searchTrigger','setSearchOpen','setCompactSearchOpen','requestAnimationFrame',script);
+ const calls:string[]=[];
+ const target=(visible:boolean)=>({getClientRects:()=>visible?[{}]:[],focus:()=>calls.push('focus')});
+ const press=(orgId:string,inputVisible:boolean,triggerVisible:boolean)=>{
+  run({key:'k',ctrlKey:true,preventDefault:()=>calls.push('prevent')},orgId,{current:target(inputVisible)},{current:target(triggerVisible)},
+   ()=>calls.push('wide'),()=>calls.push('compact'),(callback:()=>void)=>callback());
+ };
+ press('nexa',true,false);
+ press('nexa',false,true);
+ press('',false,true);
+ press('nexa',false,false);
+ assert.deepEqual(calls,['prevent','focus','wide','prevent','compact','focus']);
 });
 
 test('search key events select only an open permitted result and cycle from the current option',()=>{

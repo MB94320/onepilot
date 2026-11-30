@@ -992,7 +992,7 @@ export default function ProjectAnalyticsPanel({ orgId,mode,view,unavailable,data
   if (view === "costCurve") {
     const projects = normalized.projects ?? [];
     const euroProjects = projects.filter(project => project.currency === "EUR");
-    return <ProjectCostSCurve orgId={orgId} projectIds={euroProjects.map(project => String(project.id))} excludedProjects={projects.length - euroProjects.length} canExport={projectActions?.canExport === true} />;
+    return <P6ChartGrid><ProjectCostSCurve orgId={orgId} projectIds={euroProjects.map(project => String(project.id))} excludedProjects={projects.length - euroProjects.length} canExport={projectActions?.canExport === true} /></P6ChartGrid>;
   }
   if (view === "capacity") {
     const allowed=normalized.resourceProjection?.canExportWorkload===true;

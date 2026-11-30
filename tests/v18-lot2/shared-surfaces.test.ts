@@ -227,6 +227,60 @@ test("Toolbar, view toggle and icon actions reuse the validated Project engine",
   for (const component of ["DataExportMenu", "P6TableToolbar", "ProjectVisualActions", "P6ViewToggle", "P6Pagination"]) assert.ok(table.includes(`<${component}`));
 });
 
+test("Register reset stays in the collapsed filter header and clears the register scope", () => {
+  type ToolbarProps = {
+    filtersActive: boolean;
+    onResetFilters?: () => void;
+    filters?: React.ReactNode;
+  };
+  let toolbarProps: ToolbarProps | undefined;
+  const workspaceUpdates: Record<string, string>[] = [];
+  let pageResets = 0;
+  const Table = loadDataTable({}, {
+    "./useWorkspaceQuery": {
+      useWorkspaceQuery: () => [{
+        view: "table", sort: "", direction: "asc", filters: "", search: "invoice", page: "2",
+      }, (fields: Record<string, string>) => workspaceUpdates.push(fields)],
+    },
+    "./P6TableToolbar": {
+      P6Pagination: noRender,
+      P6ViewToggle: noRender,
+      P6TableToolbar: (props: ToolbarProps) => { toolbarProps = props; return null; },
+    },
+  });
+  const filter = React.createElement("select", {"aria-label": "Accounting period"});
+  renderToStaticMarkup(React.createElement(Table, {
+    label: "Invoices", rows: [], columns: [], contextKey: "invoices", filters: filter,
+    onResetFilters: () => { pageResets += 1; },
+  }));
+  assert.equal(toolbarProps?.filtersActive, true);
+  assert.equal(toolbarProps?.filters, filter);
+  assert.equal(typeof toolbarProps?.onResetFilters, "function");
+  toolbarProps?.onResetFilters?.();
+  assert.deepEqual(workspaceUpdates, [{search: ""}, {filters: ""}, {page: ""}]);
+  assert.equal(pageResets, 1);
+
+  let panelReset: (() => void) | undefined;
+  const Toolbar = loadComponent("src/components/p6/P6TableToolbar.tsx", "P6TableToolbar", {
+    "@/lib/p6-ui/typography": { p6Typography: { sectionTitle: "title" } },
+    "@/components/golden/GoldenPage": {
+      GoldenControlRow: noRender,
+      GoldenFilterPanel: ({onReset}: {onReset?: () => void}) => {
+        panelReset = onReset;
+        return null;
+      },
+    },
+    "./P6Primitives": { P6Button: noRender },
+    "./P6ViewSwitcher": { P6ViewSwitcher: noRender },
+    "./p6SelectorLanguage": language,
+    "@/lib/p6-ui/surfaceCopy": { getP6SurfaceCopy },
+  });
+  renderToStaticMarkup(React.createElement(Toolbar, {
+    title: "Invoices", filters: filter, onResetFilters: toolbarProps?.onResetFilters,
+  }));
+  assert.equal(panelReset, toolbarProps?.onResetFilters);
+});
+
 test("App expansion enlarges the existing surface, supports Escape and redraw without native fullscreen", () => {
   const source = read("src/components/p6/P6FullscreenSurface.tsx");
   for (const token of ['event.key === "Escape"', 'new Event("resize")', 'document.body.style.overflow=overflow', "target.dataset.p6Expanded='app'"]) assert.ok(source.includes(token));

@@ -28,9 +28,15 @@ test('Pilotage objectives history stays in a standard chart track on desktop',()
  assert.ok(historyCard);
  assert.doesNotMatch(historyCard[0],/\bwidth\s*=\s*["']full["']/);
 });
-test('shared chart header protects readable copy before moving sober utility group onto its own line',()=>{
+test('shared chart header keeps actions aligned and full description available with a two-line preview',()=>{
  const card=readFileSync('src/components/p6/P6ChartCard.tsx','utf8');
- assert.match(card,/flex:'1 1 22rem',minWidth:'min\(100%, 22rem\)'/);assert.match(card,/ml-auto shrink-0/);assert.match(card,/w-full shrink-0 p-4/);
+ const heading=card.split('data-p6-chart-heading')[1]?.split('data-p6-chart-description')[0]??'';
+ assert.match(heading,/grid min-w-0/);assert.match(heading,/<h3[^]*<ProjectVisualActions/);assert.match(heading,/data-p6-chart-actions/);assert.doesNotMatch(heading,/<h3[^>]*truncate/);
+ assert.match(card,/\{description && <div data-p6-chart-description className="mt-1 min-w-0"/);assert.match(card,/line-clamp-2 max-w-full break-words/);assert.match(card,/popoverTarget=\{descriptionId\}/);assert.match(card,/popover="auto"/);assert.match(card,/<p className="my-3 break-words text-sm">\{description\}<\/p>/);
+ assert.match(card,/w-full shrink-0 p-4/);
+ const css=readFileSync('src/components/p6/p6.css','utf8');
+ assert.match(css,/\[data-p6-chart-actions\]\s*\{\s*grid-column: 1\s*\/\s*-1/);
+ assert.match(css,/@container p6-chart-header \(min-width: 28rem\)[\s\S]+grid-column: auto/);
  const operational=readFileSync('src/components/platform/OperationalModulePage.tsx','utf8');
  assert.doesNotMatch(operational,/className="grid gap-5 xl:grid-cols-3"/);assert.match(operational,/width=\{148\}/);
 });

@@ -187,3 +187,18 @@ test('Project Planning opens the selected milestone, restores it after F5 and re
  assert.match(page,/onView=\{row=>row\.sourceTable==='project_milestones'\?openPlanningMilestone\(row\):openProjectDeliverable\(row,'cockpit'\)\}/);
  assert.match(page,/if\(!onView\|\|onView\(row\)===false\)setSelected\(row\)/);
 });
+
+test('Golden cockpit and dedicated cost curves occupy standard chart tracks', () => {
+  const cockpit = readFileSync(new URL('../../src/components/projects/ProjectDetailPage.tsx', import.meta.url), 'utf8');
+  const pair = cockpit.match(/tab === "cockpit" && \([\s\S]*?<P6ChartGrid>([\s\S]*?)<\/P6ChartGrid>/)?.[1];
+  assert.ok(pair);
+  assert.match(pair, /Courbe en S du projet[\s\S]*?Radar de satisfaction client/);
+  assert.doesNotMatch(pair, /width="full"/);
+  const portfolio = readFileSync(new URL('../../src/components/projects/ProjectAnalyticsPanel.tsx', import.meta.url), 'utf8');
+  assert.match(portfolio, /<P6ChartGrid><ProjectCostSCurve.*?canExport=\{projectActions\?\.canExport === true\}/);
+  const curve = readFileSync(new URL('../../src/components/projects/ProjectCostSCurve.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(curve, /width="full"/);
+  assert.match(curve, /<ProjectChartPanel[^>]*canExport=\{canExport\}[^>]*exportConfig/);
+  assert.match(curve, /<P6ChartTooltip\s*\/>/);
+  assert.match(curve, /<P6Accordion title=\{t\("Périodes sources dans Finance"/);
+});

@@ -42,14 +42,13 @@ export function P6ChartCard({title, description, exportConfig, children, content
   const incompleteRadar=exportConfig.type==='radar'&&!p6RadarComplete(exportConfig.data,exportConfig.series.map(series=>series.key));
   const unavailablePlot=['bar','line'].includes(exportConfig.type)&&!exportConfig.data.some(row=>exportConfig.series.some(series=>typeof row[series.key]==='number'&&Number.isFinite(row[series.key])));
   return <P6FullscreenSurface surfaceRef={target} aria-labelledby={headingId} data-p6-expanded-preference={expanded===undefined?'uncontrolled':expanded?'expanded':'normal'} data-p6-chart-card data-p6-chart-width={width} data-p6-chart-type={exportConfig.type} data-p6-chart-sizing={contentSizing} className={`${goldenPanelClassName} flex flex-col${expanded?' project-visual-expanded':''}`} >
-    <header className="p6-chart-card-header min-w-0 border-b border-indigo-100 bg-gradient-to-r from-indigo-50/75 via-white to-white px-4 py-3 dark:border-slate-700 dark:from-indigo-950/35 dark:via-slate-900 dark:to-slate-900">
+    <header className="p6-chart-card-header min-w-0 border-b border-indigo-100 bg-gradient-to-r from-indigo-50/75 via-white to-white px-3 py-2.5 dark:border-slate-700 dark:from-indigo-950/35 dark:via-slate-900 dark:to-slate-900">
       <div data-p6-chart-heading className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1">
         <BarChart3 aria-hidden className="mt-0.5 size-4 text-indigo-600 dark:text-indigo-300" />
         <h3 id={headingId} title={title} className="min-w-0 break-words text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
         <div data-p6-chart-actions className="min-w-0 justify-self-end"><ProjectVisualActions onExpandedChange={onExpandedChange} canCopy={canCopy&&exportConfig.data.length>0} copyScope={canCopy&&copyData===undefined?JSON.stringify(exportConfig):undefined} copyData={copyData} copyDisabledReason={copy.copyDenied} targetRef={target} label={title} fileName="p6one-analyse" betweenActions={<DataExportMenu data={exportConfig.data} columns={columns} fileName="p6one-analyse" sheetName={title} disabled={!canExport} disabledReason={copy.exportDenied}/>}/></div>
       </div>
-      <div data-p6-chart-description className="mt-1 min-h-10 min-w-0">
-        {description && <>
+      {description && <div data-p6-chart-description className="mt-1 min-w-0">
           <button type="button" popoverTarget={descriptionId} title={description}
             onKeyDown={event => { if (event.key === 'Escape' && descriptionPanel.current?.matches(':popover-open')) event.stopPropagation(); }}
             className="line-clamp-2 max-w-full break-words rounded-sm text-left text-xs leading-5 text-slate-600 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-slate-300">
@@ -62,8 +61,7 @@ export function P6ChartCard({title, description, exportConfig, children, content
             <p className="my-3 break-words text-sm">{description}</p>
             <P6Button popoverTarget={descriptionId} popoverTargetAction="hide">{language === 'EN' ? 'Close' : 'Fermer'}</P6Button>
           </div>
-        </>}
-      </div>
+      </div>}
     </header>
     {legend&&<div data-p6-surface-legend className="px-4 pt-3">{legend}</div>}
     {exportConfig.data.length === 0 && !renderEmptyContent ? <P6EmptyState title={copy.noData} description={copy.noChartData} /> : <>

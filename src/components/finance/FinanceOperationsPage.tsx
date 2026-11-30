@@ -12,7 +12,9 @@ import {financialMarginRate} from "@/lib/business/financialMargin";
 import { use, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Bell, CircleDollarSign, Plus, ReceiptText, Trash2, TrendingUp, WalletCards } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer } from "recharts";
+import { P6ChartXAxis as XAxis, P6ChartYAxis as YAxis, P6ChartTooltip as Tooltip } from "@/components/p6/P6ChartFormatting";
+import { p6ChartGrid } from "@/lib/p6-ui/chartStyle";
 
 import {
   HrActionMenu, HrChartCard, HrMetricCard, HrSectionCard,
@@ -1356,8 +1358,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         {financeChartCoverage.hasValues&&!currencyBlocksAggregation ? <HrChartCard title={chartTitle} description={projectCurrencyMeasures?collectionsCopy.analysis.descriptionForCurrency(consolidatedCurrency as string):overviewCopy.chartDescription}
           exportConfig={{type:"bar", data:monthly, nameKey:"month", series:chartExportSeries}}>
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={monthly}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis dataKey="month" tick={{fontSize:10}} interval="preserveStartEnd" /><YAxis tick={{fontSize:10}} />
+            <BarChart data={monthly}><CartesianGrid {...p6ChartGrid} />
+              <XAxis dataKey="month" /><YAxis />
                <Tooltip formatter={value=>projectCurrencyMeasures?consolidatedMoney(value):euro(value)} /><Legend />
               {chartSeries.map(series => <Bar key={series.key} dataKey={series.key} name={series.label} fill={series.color} radius={[5,5,0,0]} />)}
             </BarChart>
@@ -1368,8 +1370,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         {financeTrendCoverage.hasValues&&!currencyBlocksAggregation ? <HrChartCard title={trend.title} description={projectCurrencyMeasures?collectionsCopy.analysis.descriptionForCurrency(consolidatedCurrency as string):overviewCopy.chartDescription}
           exportConfig={{type:"line", data:monthly, nameKey:"month", series:trendExportSeries}}>
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={monthly}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis dataKey="month" tick={{fontSize:10}} interval="preserveStartEnd" /><YAxis tick={{fontSize:10}} />
+            <LineChart data={monthly}><CartesianGrid {...p6ChartGrid} />
+              <XAxis dataKey="month" /><YAxis />
                <Tooltip formatter={value=>projectCurrencyMeasures?consolidatedMoney(value):euro(value)} /><Legend />
               {trend.series.map(series => <Line key={series.key} type="monotone" dataKey={series.key} name={series.label} stroke={series.color} strokeWidth={3} />)}
             </LineChart>
@@ -1529,7 +1531,7 @@ function ExpenseCharts({rows,locale,copy}:{
     <HrChartCard key={title} title={title} description={description} exportConfig={{type:"bar",data,nameKey:"month",series}}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data}>
-          <CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="month"/><YAxis/>
+          <CartesianGrid {...p6ChartGrid}/><XAxis dataKey="month"/><YAxis/>
           <Tooltip formatter={format}/><Legend/>
           {series.map(entry=><Bar key={entry.key} dataKey={entry.key} name={entry.label} fill={entry.color}/>)}
         </BarChart>

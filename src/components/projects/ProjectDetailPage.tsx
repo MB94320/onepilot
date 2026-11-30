@@ -50,7 +50,7 @@ import {qualityRiskActions} from '@/lib/projects/qualityRiskNavigation';
 import {projectRiskMatchesMatrixCell,type ProjectRiskMatrixCell} from '@/lib/projects/projectRiskMatrixSelection';
 import {projectPortfolioHref} from '@/lib/projects/projectPortfolioNavigation';
 import { P6WorkflowSelector } from "@/components/p6/P6LocalSectionSelect";
-import { p6ChartColors as colors } from "@/lib/p6-ui/chartStyle";
+import { p6ChartColors as colors, p6ChartGrid, p6ChartMotion } from "@/lib/p6-ui/chartStyle";
 import { P6Info as HrInfo, P6PropertyGrid, P6Accordion, P6KpiCard, P6PageHeader, P6PageShell, P6SectionCard, P6Button, P6Drawer, P6EmptyState, P6SemanticBadge } from "@/components/p6/P6Primitives";
 import { CanonicalQualityRecordForm } from "@/components/quality/CanonicalQualityRecordForm";
 import { CanonicalQualitySummary } from "@/components/quality/CanonicalQualitySummary";
@@ -1324,11 +1324,11 @@ export default function ProjectDetailPage({
   });
   const financeCoverage=projectFinanceCoverage(financialSeries);
   const satisfactionRadar = [
-    ["Écoute client", "customer_listening_score"],
-    ["Planification", "planning_score"],
-    ["Compétences", "technical_skills_score"],
-    ["Indicateurs", "monitoring_score"],
-    ["Risques", "risk_management_score"],
+    [english ? "Listening" : "Écoute client", "customer_listening_score"],
+    [english ? "Planning" : "Planification", "planning_score"],
+    [english ? "Skills" : "Compétences", "technical_skills_score"],
+    [english ? "Metrics" : "Indicateurs", "monitoring_score"],
+    [english ? "Risks" : "Risques", "risk_management_score"],
   ].map(([name,key])=>{
     const scores=scopedSatisfaction.map((row:AnyRow)=>measuredNumber(row[key])).filter((value:number|null):value is number=>value!==null);
     return {name,score:scores.length?scores.reduce((sum:number,value:number)=>sum+value,0)/scores.length:null};
@@ -1798,23 +1798,23 @@ export default function ProjectDetailPage({
         {tab === "cockpit" && (
           <div className="space-y-4"><P6ChartGrid>
             <HrChartCard
-              title="Courbe en S du projet" width="full"
-              description="Valeur planifiée (VP), valeur acquise (VA) et coûts réels (CR) cumulés."
+              title={english ? "Project S-curve" : "Courbe en S du projet"}
+              description={english ? "Cumulative planned value (PV), earned value (EV) and actual cost (AC)." : "Valeur planifiée (VP), valeur acquise (VA) et coûts réels (CR) cumulés."}
               exportConfig={{
                 type: "line",
                 data: financialSeries,
                 nameKey: "month",
                 series: [
-                  { key: "pv", label: "VP", color: colors.indigo },
-                  { key: "ev", label: "VA", color: colors.emerald },
-                  { key: "ac", label: "CR", color: colors.rose },
+                  { key: "pv", label: english ? "PV" : "VP", color: colors.indigo },
+                  { key: "ev", label: english ? "EV" : "VA", color: colors.emerald },
+                  { key: "ac", label: english ? "AC" : "CR", color: colors.rose },
                 ],
                 unit: " €",
               }}
             >
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={financialSeries}>
-                  <CartesianGrid strokeDasharray="3 3" />
+                  <CartesianGrid {...p6ChartGrid} />
                   <XAxis dataKey="month" />
                   <YAxis />
                   <Tooltip />
@@ -1822,30 +1822,33 @@ export default function ProjectDetailPage({
                   <Line
                     type="monotone"
                     dataKey="pv"
-                    name="VP"
+                    name={english ? "PV" : "VP"}
                     stroke={colors.indigo}
                     strokeWidth={3}
+                    {...p6ChartMotion}
                   />
                   <Line
                     type="monotone"
                     dataKey="ev"
-                    name="VA"
+                    name={english ? "EV" : "VA"}
                     stroke={colors.emerald}
                     strokeWidth={3}
+                    {...p6ChartMotion}
                   />
                   <Line
                     type="monotone"
                     dataKey="ac"
-                    name="CR"
+                    name={english ? "AC" : "CR"}
                     stroke={colors.rose}
                     strokeWidth={3}
+                    {...p6ChartMotion}
                   />
                 </LineChart>
               </ResponsiveContainer>
             </HrChartCard>
             <HrChartCard
-              title="Radar de satisfaction client"
-              description="Écoute, planification, compétences, reporting et gestion des risques sur 5."
+              title={english ? "Customer satisfaction radar" : "Radar de satisfaction client"}
+              description={english ? "Listening, planning, skills, reporting and risk management on a five-point scale." : "Écoute, planification, compétences, reporting et gestion des risques sur 5."}
               exportConfig={{
                 type: "radar",
                 data: satisfactionRadar,
@@ -1870,7 +1873,7 @@ export default function ProjectDetailPage({
                   <Tooltip />
                   <Legend />
                 </RadarChart>
-              </ResponsiveContainer>:<P6EmptyState title="Satisfaction client non évaluée" description="Aucun retour client enregistré. Aucun score n’est déduit des contrôles ou acceptations QA."/>}
+              </ResponsiveContainer>:<P6EmptyState title={english ? "Customer satisfaction not assessed" : "Satisfaction client non évaluée"} description={english ? "No customer feedback has been recorded. QA checks or approvals do not imply a score." : "Aucun retour client enregistré. Aucun score n’est déduit des contrôles ou acceptations QA."}/>}
             </HrChartCard></P6ChartGrid>
             <ProjectTable
               title="Décisions et actions prioritaires"
@@ -2720,6 +2723,7 @@ export default function ProjectDetailPage({
         )}
         {tab === "finance" && (financeCoverage.periods===0?<P6EmptyState title={english?'No financial period in this scope':'Aucune période financière dans ce périmètre'} description={english?'No amount or zero is inferred. Open the governed Finance register to review the project scope.':'Aucun montant ni zéro n’est déduit. Ouvrez le registre Finance gouverné pour vérifier le périmètre du projet.'} action={scopedFinanceHref?<Link className={goldenSecondaryButtonClassName} href={scopedFinanceHref}>{english?'Open project Finance register':'Ouvrir le registre Finance du projet'}</Link>:undefined}/>:<P6CoverageNotice title={financeCoverage.missing.length?(english?'Partial financial coverage':'Couverture financière partielle'):(english?'Financial coverage recorded':'Couverture financière enregistrée')} tone={financeCoverage.missing.length?'warning':'info'} action={scopedFinanceHref?<Link className={goldenSecondaryButtonClassName} href={scopedFinanceHref}>{english?'Open Finance register':'Ouvrir le registre Finance'}</Link>:undefined}>{projectFinanceCoverageDescription(financeCoverage,english?'EN':'FR')}</P6CoverageNotice>)}
         {tab === "finance" && financeCoverage.hasAnyMeasured && (
+          <P6Accordion title={english ? "Detailed financial trends" : "Tendances financières détaillées"}>
           <P6ChartGrid>
             <HrChartCard
               title="Coûts, production et marge"
@@ -2825,6 +2829,7 @@ export default function ProjectDetailPage({
               </ResponsiveContainer>
             </HrChartCard>
           </P6ChartGrid>
+          </P6Accordion>
         )}
         {tab === "finance" && (
             <ProjectTable

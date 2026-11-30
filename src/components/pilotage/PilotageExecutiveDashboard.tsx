@@ -261,7 +261,7 @@ function ExecutiveWorkspace({orgId, organizationId, organization, scope, project
             {milestoneEvidence.confirmedCount > 0 && milestoneEvidence.unqualifiedCount > 0 && <> · </>}
             {milestoneEvidence.unqualifiedCount > 0 && <>{milestoneCopy.unqualified} · {number(milestoneEvidence.unqualifiedCount)}</>}</p>
           {milestoneEvidence.milestones.length < milestoneEvidence.confirmedCount && <p>{milestoneCopy.shown} · {number(milestoneEvidence.milestones.length)} / {number(milestoneEvidence.confirmedCount)}</p>}
-          {milestoneEvidence.milestones.length > 0 && <ul className="list-disc space-y-1 ps-4">
+          {milestoneEvidence.milestones.length > 0 && <P6Accordion title={(locale==='fr'?'Jalons concernés':'Affected milestones')+' · '+number(milestoneEvidence.milestones.length)}><ul className="list-disc space-y-1 ps-4">
             {milestoneEvidence.milestones.map(milestone => {
               const href = executiveMilestoneHref(orgId, milestone);
               const label = milestone.code + ' · ' + milestone.name;
@@ -269,7 +269,7 @@ function ExecutiveWorkspace({orgId, organizationId, organization, scope, project
                 {' · ' + milestoneCopy.due + ' ' + date(milestone.due)}
               </li>;
             })}
-          </ul>}
+          </ul></P6Accordion>}
         </div>}/>
     }
     {summary.validScope && qualityEvidence && (qualityEvidence.confirmedCount > 0 || qualityEvidence.undatedCount > 0) &&
@@ -277,7 +277,7 @@ function ExecutiveWorkspace({orgId, organizationId, organization, scope, project
         observed={<div className="space-y-2">
           <p>{qualityCopy.confirmed} · {number(qualityEvidence.confirmedCount)}{qualityEvidence.undatedCount > 0 && <> · {qualityCopy.undated} · {number(qualityEvidence.undatedCount)}</>}</p>
           {qualityEvidence.actions.length < qualityEvidence.confirmedCount && <p>{qualityCopy.shown} · {number(qualityEvidence.actions.length)} / {number(qualityEvidence.confirmedCount)}</p>}
-          {qualityEvidence.actions.length > 0 && <ul className="list-disc space-y-1 ps-4">
+          {qualityEvidence.actions.length > 0 && <P6Accordion title={(locale==='fr'?'Actions concernées':'Affected actions')+' · '+number(qualityEvidence.actions.length)}><ul className="list-disc space-y-1 ps-4">
             {qualityEvidence.actions.map(action => {
               const href = executiveQualityActionHref(orgId, action);
               const label = action.code + ' · ' + action.title;
@@ -285,7 +285,7 @@ function ExecutiveWorkspace({orgId, organizationId, organization, scope, project
                 {' · ' + qualityCopy.due + ' ' + date(action.due)}{action.owner ? ' · ' + qualityCopy.owner + ' ' + action.owner : ''}
               </li>;
             })}
-          </ul>}
+          </ul></P6Accordion>}
         </div>}
         action={<P6Button onClick={() => router.refresh()}>{qualityCopy.retry}</P6Button>}
       />}
@@ -308,14 +308,14 @@ function ExecutiveWorkspace({orgId, organizationId, organization, scope, project
             {riskEvidence.confirmedCount > 0 && riskEvidence.unqualifiedCount > 0 && <> · </>}
             {riskEvidence.unqualifiedCount > 0 && <>{riskCopy.unqualified} · {number(riskEvidence.unqualifiedCount)}</>}</p>
           {riskEvidence.risks.length < riskEvidence.confirmedCount && <p>{riskCopy.shown} · {number(riskEvidence.risks.length)} / {number(riskEvidence.confirmedCount)}</p>}
-          {riskEvidence.risks.length > 0 && <ul className="list-disc space-y-1 ps-4">
+          {riskEvidence.risks.length > 0 && <P6Accordion title={(locale==='fr'?'Risques concernés':'Affected risks')+' · '+number(riskEvidence.risks.length)}><ul className="list-disc space-y-1 ps-4">
             {riskEvidence.risks.map(risk => {
               const href = executiveRiskHref(orgId, risk);
               const label = risk.code + ' · ' + risk.title;
               return <li key={risk.id}>{href ? <Link href={href} prefetch={false} className={goldenSecondaryButtonClassName}>{label}</Link> : label}
                 {' · ' + riskCopy.score + ' ' + number(risk.score) + '/16'}</li>;
             })}
-          </ul>}
+          </ul></P6Accordion>}
         </div>}/>
     }
     {summary.validScope && signals.risks.treatmentSourceState === 'unavailable' &&
@@ -381,10 +381,10 @@ function ExecutiveWorkspace({orgId, organizationId, organization, scope, project
             {rows: missingObjectives, title: signalsCopy.missingObjectives, description: signalsCopy.missingObjectivesDetail},
             {rows: regressingObjectives, title: signalsCopy.regressingObjectives, description: signalsCopy.regressingObjectivesDetail}]).map(alert =>
             alert.rows.length > 0 && <P6BusinessAlert key={alert.title} title={alert.title + ' · ' + number(alert.rows.length)} tone="warning"
-              recommendation={alert.description} observed={<ul className="max-h-40 list-disc space-y-1 overflow-y-auto ps-4">{alert.rows.map(row => <li key={row.id}>
+              recommendation={alert.description} observed={<P6Accordion title={locale==='fr'?'Voir les objectifs concernés':'View affected objectives'}><ul className="list-disc space-y-1 ps-4">{alert.rows.map(row => <li key={row.id}>
                 <Link className={goldenSecondaryButtonClassName} href={objectiveHref(row)}>{row.code} · {row.title}</Link>
                 {row.owner_name ? ' · ' + row.owner_name : ''}{row.target_date ? ' · ' + date(row.target_date) : ''}
-              </li>)}</ul>}/>)}
+              </li>)}</ul></P6Accordion>}/>)}
           <div className="flex flex-wrap items-center gap-3">
             <P6ViewSwitcher label={signalsCopy.objectiveView} value={attentionView?'attention':'all'}
               items={[{key:'all',label:signalsCopy.allObjectives},{key:'attention',label:signalsCopy.attentionObjectives}]}

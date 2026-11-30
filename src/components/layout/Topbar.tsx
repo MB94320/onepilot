@@ -2,6 +2,7 @@
 import LanguageFlag from "@/components/branding/LanguageFlag";
 import { getAuthEntryCopy } from "@/components/auth/authEntryCopy";
 import TopbarPopup from "@/components/layout/TopbarPopup";
+import {goldenSecondaryButtonClassName} from "@/components/golden/GoldenPage";
 import { P6TenantSwitcher, useP6Tenant } from "@/components/p6/P6TenantContext";
 import { contextualNavigationForPath, localNavigationForPath, navigationEntryForPath, navigationModuleAliases } from "@/lib/business/navigation";
 import { adminNavigationTarget, type AdminMembership } from "@/lib/admin/adminContext";
@@ -355,6 +356,9 @@ export default function Topbar(props: TopbarProps) {
   const [activeSearchResult,setActiveSearchResult]=useState<string|null>(null);
   const searchListId=useId();
   const searchInput=useRef<HTMLInputElement>(null);
+  const searchTrigger=useRef<HTMLButtonElement>(null);
+  const searchPanelId=useId();
+  const [compactSearchOpen,setCompactSearchOpen]=useState(false);
 
   const [
     languageOpen,
@@ -465,10 +469,16 @@ function getHref(path: string) {
   useEffect(() => {
     const shortcut=(event:KeyboardEvent)=>{
       const input=searchInput.current;
-      if(!orgId||event.defaultPrevented||!(event.metaKey||event.ctrlKey)||event.altKey||event.key.toLowerCase()!=='k'||!input?.getClientRects().length)return;
-      event.preventDefault();
-      input.focus();
-      setSearchOpen(true);
+      if(!orgId||event.defaultPrevented||!(event.metaKey||event.ctrlKey)||event.altKey||event.key.toLowerCase()!=='k')return;
+      if(input?.getClientRects().length){
+        event.preventDefault();
+        input.focus();
+        setSearchOpen(true);
+      }else if(searchTrigger.current?.getClientRects().length){
+        event.preventDefault();
+        setCompactSearchOpen(true);
+        requestAnimationFrame(()=>searchInput.current?.focus());
+      }
     };
     document.addEventListener('keydown',shortcut);
     return()=>document.removeEventListener('keydown',shortcut);
@@ -488,8 +498,9 @@ function getHref(path: string) {
         )
       ) {
         setSearchOpen(false);
+        setCompactSearchOpen(false);
+        setActiveSearchResult(null);
       }
-
     }
 
     document.addEventListener(
@@ -826,7 +837,12 @@ function getHref(path: string) {
   function closeSearch(clear=false){
     if(clear)setSearchValue('');
     setActiveSearchResult(null);
-    searchInput.current?.focus();
+    if(searchTrigger.current?.getClientRects().length){
+      searchTrigger.current.focus();
+    }else{
+      searchInput.current?.focus();
+    }
+    setCompactSearchOpen(false);
     setSearchOpen(false);
   }
   useEffect(()=>{
@@ -899,6 +915,8 @@ function getHref(path: string) {
 
     setSearchValue("");
     setActiveSearchResult(null);
+    if(searchTrigger.current?.getClientRects().length)searchTrigger.current.focus();
+    setCompactSearchOpen(false);
     setSearchOpen(false);
     router.push(result.href);
   }
@@ -1009,10 +1027,35 @@ function getHref(path: string) {
         {contextualAction && <Link href={getHref(contextualAction.href)} aria-label={`${shellCopy.topbar.openDestination} ${getShellRouteLabel(shellCopy, contextualAction.href, contextualAction.label)}`} title={getShellRouteLabel(shellCopy, contextualAction.href, contextualAction.label)} className="hidden shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-indigo-500 xl:inline-flex dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">{getShellRouteLabel(shellCopy, contextualAction.href, contextualAction.label)}</Link>}
         <div
           ref={searchRef}
-          onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget)){setSearchOpen(false);setActiveSearchResult(null);}}}
-          onKeyDown={event=>{if(event.key==='Escape'&&searchVisible&&!event.nativeEvent.isComposing){event.preventDefault();closeSearch();}}}
-          className={`relative min-w-0 flex-1 ${!orgId ? "hidden" : "hidden @min-[760px]/p6-topbar:block"}`}
+          onBlur={event=>{
+            if(event.currentTarget.contains(event.relatedTarget))return;
+            setSearchOpen(false);
+            setCompactSearchOpen(false);
+            setActiveSearchResult(null);
+          }}
+          onKeyDown={event=>{
+            if(event.key==='Escape'&&(searchVisible||compactSearchOpen)&&!event.nativeEvent.isComposing){
+              event.preventDefault();
+              closeSearch();
+            }
+          }}
+          className={`relative min-w-0 @min-[760px]/p6-topbar:flex-1 ${!orgId ? "hidden" : ""}`}
         >
+          <button
+            ref={searchTrigger}
+            type="button"
+            aria-label={shellCopy.topbar.authorizedSearch}
+            title={shellCopy.topbar.authorizedSearch}
+            aria-expanded={compactSearchOpen}
+            aria-controls={searchPanelId}
+            className={`${goldenSecondaryButtonClassName} h-9 w-9 p-0 @min-[760px]/p6-topbar:hidden`}
+            onClick={()=>{
+              if(compactSearchOpen){closeSearch();return;}
+              setCompactSearchOpen(true);
+              requestAnimationFrame(()=>searchInput.current?.focus());
+            }}
+          ><Search aria-hidden="true" className="h-4 w-4"/></button>
+          <div id={searchPanelId} className={`${compactSearchOpen ? "fixed inset-x-3 top-[var(--p6-topbar-height)] z-10" : "hidden"} @min-[760px]/p6-topbar:relative @min-[760px]/p6-topbar:inset-auto @min-[760px]/p6-topbar:z-auto @min-[760px]/p6-topbar:block`}>
           <div className="relative mx-auto max-w-xl">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
 
@@ -1155,6 +1198,7 @@ function getHref(path: string) {
                 )}
               </div>
             )}
+          </div>
         </div>
       </div>
 

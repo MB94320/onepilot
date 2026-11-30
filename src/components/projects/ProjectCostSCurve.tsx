@@ -5,11 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { financePeriodSourceHref } from "@/lib/business/financePeriods";
 import { periodCostCurve, type ProjectPeriod } from "@/lib/business/projectCostCurve";
-import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { p6ChartAxis, p6ChartColors, p6ChartGrid, p6ChartMargins, p6ChartTooltip, p6MoneyAxis } from "@/lib/p6-ui/chartStyle";
+import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer } from "recharts";
+import { p6ChartColors, p6ChartGrid, p6ChartMargins } from "@/lib/p6-ui/chartStyle";
+import { P6ChartXAxis, P6ChartYAxis, P6ChartTooltip } from "@/components/p6/P6ChartFormatting";
 import { useP6Tenant } from "@/components/p6/P6TenantContext";
 import { useP6SelectorLanguage } from "@/components/p6/p6SelectorLanguage";
-import { P6EmptyState, P6Loading, P6SectionCard } from "@/components/p6/P6Primitives";
+import { P6Accordion, P6EmptyState, P6Loading, P6SectionCard } from "@/components/p6/P6Primitives";
 import { ProjectChartPanel } from "./ProjectChartPanel";
 
 export default function ProjectCostSCurve({
@@ -87,6 +88,7 @@ export default function ProjectCostSCurve({
     </P6SectionCard>;
   }
   const monthFormatter = new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "fr-FR", { month: "short", year: "numeric", timeZone: "UTC" });
+  const compactAmounts = new Intl.NumberFormat(locale === "en" ? "en-GB" : "fr-FR", { notation: "compact", maximumFractionDigits: 1 });
   const data = query.data.points.map(point => ({
     ...point,
     month: monthFormatter.format(new Date(`${point.month}-01T00:00:00Z`)),
@@ -102,7 +104,7 @@ export default function ProjectCostSCurve({
   ];
   return <div className="space-y-3">
     {note}
-    <ProjectChartPanel title={title} description={description} width="full" canExport={canExport} exportConfig={{
+    <ProjectChartPanel title={title} description={description} canExport={canExport} exportConfig={{
       type: "line", data, nameKey: "month", unit: " €",
       columnLabels: { month: t("Mois", "Month") },
       series,
@@ -110,10 +112,10 @@ export default function ProjectCostSCurve({
       <ResponsiveContainer width="100%" height="100%" minWidth={1}>
         <LineChart data={data} margin={p6ChartMargins}>
           <CartesianGrid {...p6ChartGrid} />
-          <XAxis {...p6ChartAxis} dataKey="month" />
-          <YAxis {...p6ChartAxis} width={80} domain={[0, "auto"]} tickFormatter={p6MoneyAxis} />
-          <Tooltip {...p6ChartTooltip} />
-          <Legend verticalAlign="top" height={28} />
+          <P6ChartXAxis dataKey="month" />
+          <P6ChartYAxis width={64} domain={[0, "auto"]} tickFormatter={value => compactAmounts.format(value) + " €"} />
+          <P6ChartTooltip />
+          <Legend verticalAlign="top" />
           {series.map(({ key, label, color }) => (
             <Line key={key} type="linear" dataKey={key} name={label} stroke={color}
               strokeDasharray={key === "forecast" ? "5 3" : undefined} strokeWidth={2} connectNulls={false} isAnimationActive={false} />
@@ -121,15 +123,14 @@ export default function ProjectCostSCurve({
         </LineChart>
       </ResponsiveContainer>
     </ProjectChartPanel>
-    {sourceLinks.length > 0 && <details className="rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-700">
-      <summary className="cursor-pointer font-medium">{t("Périodes sources dans Finance", "Source periods in Finance")}</summary>
-      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+    {sourceLinks.length > 0 && <P6Accordion title={t("Périodes sources dans Finance", "Source periods in Finance")}>
+      <ul className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
         {sourceLinks.map(source => <li key={source.id}>
           <Link href={source.href} prefetch={false} className="text-indigo-700 underline underline-offset-4 dark:text-indigo-300">
             {t(`Valorisation · ${source.month}`, `Valuation · ${source.month}`)}
           </Link>
         </li>)}
       </ul>
-    </details>}
+    </P6Accordion>}
   </div>;
 }
