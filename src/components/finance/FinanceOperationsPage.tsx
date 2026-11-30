@@ -61,6 +61,8 @@ import {getFinanceExpenseCopy} from '@/components/finance/financeExpenseCopy';
 import {financeDecisionCopy} from "@/components/finance/financeDecisionCopy";
 import {FinanceProfitability} from "@/components/finance/FinanceProfitability";
 import {readFinanceWorkspace,type FinanceSection,type FinancePresentation} from "@/lib/finance/financeWorkspaceNavigation";
+import { FinanceCutOffChart } from "@/components/finance/FinanceCutOffChart";
+import { FinanceClosureReview, type FinanceClosureSourceRow } from "@/components/finance/FinanceClosureReview";
 import {financeOverviewCopy} from '@/components/finance/financeOverviewCopy';
 import {financeCashReceiptBillingHref,financeCashReceiptCheck,financeCashReceiptReturnHref,readFinanceCashReceiptOrigin} from '@/lib/finance/cashReceiptNavigation';
 import {financeInvoiceCollectionState} from '@/lib/finance/invoiceCollectionWorkflow';
@@ -101,6 +103,12 @@ type RegisterRow = {
   { kind: "period"; period: ProjectedPeriod; expense?: never } |
   { kind: "expense"; expense: ProjectedExpense; period?: never }
 );
+const toClosureSourceRow = (row: RegisterRow): FinanceClosureSourceRow[] =>
+  row.kind === "period" && row.project_id ? [{
+    id: row.id, projectId: row.project_id, projectCode: row.displayCode, projectLabel: row.displayName,
+    currency: row.currency, period: row.period, invoiceDate: row.period.invoice_date,
+  }] : [];
+
 type PeriodDraft = { id?: string } & Record<
   "project_id" | "period" | "baseline_budget" | "production_amount" | "actual_cost" | "purchase_amount" | "expense_amount" |
   "forecast_production_amount" | "forecast_cost_amount" | "forecast_to_complete" | "invoiced_amount" | "collected_amount" | "forecast_invoice_amount" |
@@ -498,16 +506,17 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     :null;
   const statusOptions=missingStatusLabel?[...statuses,{key:statusFilter,label:missingStatusLabel}]
     .sort((a,b)=>a.label.localeCompare(b.label,collectionsLocale)):statuses;
-  const filtered = scopedSourceRows.filter(row => {
+  const matchesNonDateFilters = (row: RegisterRow) => {
     const searchText = [
       row.displayCode,row.displayName,row.displayStatus,row.expense?.client_name,row.period?.client_name,
       row.period?.invoice_reference,row.period?.collection_owner_name,row.period?.next_reminder_date,
       row.period?.dispute_reason,row.period?.comment,clientOf(row),
     ].map(txt).join(" ").toLocaleLowerCase("fr");
     return (!search || searchText.includes(search.toLocaleLowerCase("fr")))&&(!statusFilter||row.displayStatusKey===statusFilter)
-      &&(!monthFilter||monthKey(row.displayDate)===monthFilter)&&(!clientFilter||clientIdOf(row)===clientFilter)
+      &&(!clientFilter||clientIdOf(row)===clientFilter)
       &&(!currencyFilter||(row.currency??"unknown")===currencyFilter);
-  });
+  };
+  const filtered = scopedSourceRows.filter(row => matchesNonDateFilters(row) && (!monthFilter||monthKey(row.displayDate)===monthFilter));
 
   const columns: Array<{ key: string; label: string; value: (row: RegisterRow) => string | number }> = inForecast ? [
     {key:"project",label:valuationCopy.columns.project,value:row=>row.displayCode},
@@ -651,6 +660,16 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const totals = financeSummary.totals;
   const marginRate = financialMarginRate(totals.production, totals.costs);
   const monthly = financeSummary.months.map(row => ({...row, month: collectionMonth(row.key+"-01")}));
+  const showClosure = inOperations && tab !== "alerts" && (mode === "overview" || isValuation || isCash);
+  const closureRows = showClosure ? visible.flatMap(toClosureSourceRow) : [];
+  // Only the date window is widened. Projects and currencies come from the active result set.
+  const closureProjectCurrencies = new Set(closureRows.map(row => JSON.stringify([row.projectId, row.currency])));
+  const closureContextRows = showClosure && !isCash ? periods.filter(row =>
+    closureProjectCurrencies.has(JSON.stringify([row.project_id, row.currency]))
+    && matchesRequestedInvoice(row) && matchesNonDateFilters(row)
+    && columns.every(column => column.key === "period" || !columnFilters[column.key]?.length
+      || columnFilters[column.key].includes(registerFilterValue(column,row)))
+  ).flatMap(toClosureSourceRow) : [];
   const filtersActive = Boolean(search || requestedInvoice || projectFilter || yearFilter || monthFilter || clientFilter || currencyFilter || (aging&&ageBand) || statusFilter || columns.some(column=>columnFilters[column.key]?.length));
 
   function resetFilters() { setWorkspace({finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_month:"",finance_client:"",finance_currency:"",finance_aging:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""}); setColumnFilters({}); }
@@ -1191,10 +1210,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {icon:WalletCards,label:collectionsCopy.kpis.collected,value:consolidatedMoney(totals.collected),description:`${collectionsCopy.kpis.collectedDescription} ${currencyCoverageLabel}`},
     {icon:AlertTriangle,label:collectionsCopy.kpis.outstanding,value:consolidatedMoney(totals.outstanding),description:`${collectionsCopy.kpis.outstandingDescription} ${currencyCoverageLabel}`},
   ] : isCollection ? [
-    {icon:CircleDollarSign,label:collectionsCopy.kpis.outstanding,value:consolidatedMoney(totals.outstanding),description:`${collectionsCopy.kpis.outstandingDescription} ${currencyCoverageLabel}`},
-    {icon:AlertTriangle,label:collectionsCopy.kpis.overdue,value:consolidatedMoney(totals.overdue),description:`${collectionsCopy.kpis.overdueDescription} ${currencyCoverageLabel}`},
-    {icon:ReceiptText,label:collectionsCopy.kpis.undated,value:consolidatedMoney(totals.undated),description:`${collectionsCopy.kpis.undatedDescription} ${currencyCoverageLabel}`},
-    {icon:WalletCards,label:collectionsCopy.kpis.collected,value:consolidatedMoney(totals.collected),description:`${collectionsCopy.kpis.collectedDescription} ${currencyCoverageLabel}`},
+    {icon:CircleDollarSign,label:collectionsCopy.kpis.outstanding,value:consolidatedMoney(totals.outstanding),description:collectionsCopy.kpis.outstandingDescription},
+    {icon:AlertTriangle,label:collectionsCopy.kpis.overdue,value:consolidatedMoney(totals.overdue),description:collectionsCopy.kpis.overdueDescription,meaning:totals.overdue!==null&&totals.overdue>0?"overdue" as const:"volume" as const},
+    {icon:ReceiptText,label:collectionsCopy.kpis.undated,value:consolidatedMoney(totals.undated),description:collectionsCopy.kpis.undatedDescription,meaning:totals.undated!==null&&totals.undated>0?"missing" as const:"volume" as const},
+    {icon:WalletCards,label:collectionsCopy.kpis.collected,value:consolidatedMoney(totals.collected),description:collectionsCopy.kpis.collectedDescription,meaning:totals.collected!==null&&totals.collected>0?"completed" as const:"volume" as const},
   ] : isValuation ? [
     {icon:TrendingUp,label:valuationCopy.metrics.production,value:aggregateMoney(totals.production),description:valuationCopy.metrics.productionDescription},
     {icon:ReceiptText,label:valuationCopy.columns.costs,value:aggregateMoney(totals.costs),description:workflowCopy.actualCostSource},
@@ -1409,9 +1428,14 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       <HrMetricCard icon={CircleDollarSign} label={expenseCopy.metrics.total} value={expenseMoney(expenseSummary.total)} description={expenseCopy.metrics.totalDescription} accent="sky"/>
       <HrMetricCard icon={WalletCards} label={expenseCopy.metrics.paid} value={expenseMoney(expenseSummary.paid)} description={expenseCopy.metrics.paidDescription} accent="emerald"/>
       <HrMetricCard icon={AlertTriangle} label={expenseCopy.metrics.review} value={formatP6Number(expenseSummary.inReview,{locale:collectionsLocale})} description={expenseCopy.metrics.reviewDescription} accent="amber"/>
-    </section> : <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-      {amountMetrics.map(metric => <HrMetricCard key={metric.label} {...metric} accent="indigo" />)}
-    </section>,
+    </section> : <div className="min-w-0 space-y-1.5">
+      <section data-finance-metrics className={isCollection
+        ? "grid min-w-0 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 [&_[data-golden-kpi]]:min-h-[4.25rem] [&_[data-golden-kpi]]:gap-2 [&_[data-golden-kpi]]:p-2.5 [&_[data-golden-kpi]>span]:size-8"
+        : "grid gap-4 md:grid-cols-2 xl:grid-cols-4"}>
+        {amountMetrics.map(metric => <HrMetricCard key={metric.label} {...metric} accent="indigo" />)}
+      </section>
+      {isCollection && <p className="text-xs leading-5 text-slate-600 dark:text-slate-300">{currencyCoverageLabel}</p>}
+    </div>,
     scope: <P6FilterBar search={search} onSearch={setSearch} active={filtersActive} onReset={resetFilters} resultCount={visible.length} totalCount={requestedInvoice?scopedSourceRows.length:sourceRows.length}>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <select aria-label={filterCopy.project} className={hrSelectClassName} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}>
@@ -1476,20 +1500,20 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
           <div><dt className="text-sm">{cutOff.pca}</dt><dd className="font-semibold">{aggregateMoney(totals.pca)}</dd><p className="text-xs">{cutOff.pcaDescription}</p></div>
         </dl>
       </HrSectionCard>}
-    {(mode==='overview'||isValuation)&&inOperations&&tab==='analyses'&&consolidatedCurrency&&
-      financeSeriesCoverage(monthly,["production","invoiced"]).hasValues&&<P6ChartGrid>
-        <HrChartCard title={cutOff.trend} description={cutOff.scope}
-          exportConfig={{type:"line",data:monthly,nameKey:"month",unit:consolidatedCurrency,series:[
-            {key:"production",label:cutOff.recognised,color:"#4f46e5"}, {key:"invoiced",label:cutOff.invoiced,color:"#0e7490"},
-          ]}}>
-          <ResponsiveContainer width="100%" height="100%"><LineChart data={monthly} accessibilityLayer>
-            <CartesianGrid {...p6ChartGrid}/><XAxis dataKey="month"/><YAxis tickFormatter={value=>moneyAxis.format(value)}/>
-            <Tooltip formatter={value=>consolidatedMoney(value)}/><Legend/>
-            <Line {...p6ChartMotion} dataKey="production" name={cutOff.recognised} stroke="#4f46e5" strokeWidth={2} connectNulls={false}/>
-            <Line {...p6ChartMotion} dataKey="invoiced" name={cutOff.invoiced} stroke="#0e7490" strokeWidth={2} connectNulls={false}/>
-          </LineChart></ResponsiveContainer>
-        </HrChartCard>
-      </P6ChartGrid>}
+    {showClosure && <FinanceClosureReview
+      language={language === "EN" ? "EN" : "FR"}
+      rows={closureRows}
+      contextRows={closureContextRows}
+      showCutOff={!isCash}
+      showCashCoverage={isCash || mode === "overview"}
+      receivables={consolidatedCurrency && totals.outstanding !== null ? consolidatedMoney(totals.outstanding) : null}
+      onOpenPeriod={id => {
+        const source = visible.find(row => row.id === id);
+        if (source) setSelected(source);
+      }}
+      canCopy={activeFinanceScope && exportAuthority.data?.canRead === true}
+      canExport={activeFinanceScope && exportAuthority.data?.canRead === true && exportAuthority.data?.canExport === true}
+    />}
     {forecastPeriods&&forecastPeriods.excludedPeriodCount>0&&<P6CoverageNotice title={valuationCopy.charts.coverage} tone="warning">
       {workflowCopy.forecastExcluded(forecastPeriods.excludedPeriodCount)}
     </P6CoverageNotice>}
@@ -1625,6 +1649,20 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         </HrChartCard> : <HrSectionCard icon={TrendingUp} title={trend.title} description="">
           <P6EmptyState title={isValuation?valuationCopy.charts.notComputable:collectionsCopy.analysis.notComputable} description={financeChartMessage} />
         </HrSectionCard>}
+        {isPerformanceChart && consolidatedCurrency && <>
+          <FinanceCutOffChart title={cutOff.trend} description={cutOff.scope} rows={monthly}
+            currency={consolidatedCurrency} axisAmount={value => moneyAxis.format(value)} amount={consolidatedMoney}
+            series={[
+              {key:"production", label:cutOff.recognised, color:p6ChartMetrics.revenue},
+              {key:"invoiced", label:cutOff.invoiced, color:p6ChartMetrics.margin},
+            ]}/>
+          <FinanceCutOffChart title={cutOff.differences} description={cutOff.scope} rows={monthly}
+            currency={consolidatedCurrency} axisAmount={value => moneyAxis.format(value)} amount={consolidatedMoney}
+            series={[
+              {key:"unbilled", label:cutOff.fae, color:p6ChartMetrics.margin},
+              {key:"pca", label:cutOff.pca, color:p6ChartMetrics.cost},
+            ]}/>
+        </>}
       </P6ChartGrid>
     </div>}
     {tab === "alerts" && expenseSummary && expenseReconciliationSummary && <HrSectionCard icon={Bell} title={expenseCopy.alerts.title} description={expenseCopy.alerts.description}><div className="space-y-4"><dl className="grid gap-3 text-sm sm:grid-cols-3"><div><dt>{expenseCopy.metrics.review}</dt><dd>{formatP6Number(expenseSummary.inReview,{locale:collectionsLocale})}</dd></div><div><dt>{expenseCopy.alerts.approved}</dt><dd>{formatP6Number(expenseSummary.approved,{locale:collectionsLocale})}</dd></div><div><dt>{expenseCopy.alerts.rejected}</dt><dd>{formatP6Number(expenseSummary.rejected,{locale:collectionsLocale})}</dd></div></dl><P6BusinessAlert

@@ -21,6 +21,7 @@ export type PulseChatTurn = {
   providerFailure?: "configuration" | "budget" | "quota" | "rate" | "unavailable" | "project";
   question: string;
   topic?: PulseChatTopic;
+  topics?: readonly PulseChatTopic[];
   links: readonly {label:string;href:string}[];
   facts?: AssistantProjectFacts;
   projectRead?: "missing"|"denied"|"unavailable";
@@ -42,19 +43,19 @@ export function P6PulseConversationSession({actorId,simulationScope,children}:{
   const scope = actorId && active && !loading && !switching && !error
     ? JSON.stringify([actorId,active.id,simulationScope,[...allowedModules].sort()])
     : "";
-  const [history,setHistory] = useState<{scope:string;turns:readonly PulseChatTurn[]} | null>(null);
-  const turns = scope && history?.scope===scope ? history.turns : emptyTurns;
+  const [history,setHistory] = useState<{scope:string;turns:readonly PulseChatTurn[]}>({scope,turns:emptyTurns});
+  if (history.scope!==scope) setHistory({scope,turns:emptyTurns});
 
   return <ConversationContext.Provider value={{
-    turns,
+    turns: scope && history.scope===scope ? history.turns : emptyTurns,
     add: turn => {
       if (!scope) return;
-      setHistory(previous => ({
+      setHistory(previous => previous.scope===scope ? ({
         scope,
-        turns: [...(previous?.scope===scope ? previous.turns : emptyTurns),turn].slice(-maxTurns),
-      }));
+        turns: [...previous.turns,turn].slice(-maxTurns),
+      }) : previous);
     },
-    reset: () => setHistory(null),
+    reset: () => setHistory(previous => previous.scope===scope ? {scope,turns:emptyTurns} : previous),
   }}>{children}</ConversationContext.Provider>;
 }
 

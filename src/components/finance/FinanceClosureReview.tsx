@@ -1,0 +1,114 @@
+"use client";
+
+import {ChevronDown, ClipboardCheck, Scale} from "lucide-react";
+import {P6DataTable} from "@/components/p6/P6DataTable";
+import {P6Button, P6CoverageNotice, P6SectionCard} from "@/components/p6/P6Primitives";
+import {financeClosureReview, type FinanceClosureSourceRow} from "@/lib/finance/closureReview";
+import {formatP6Currency, formatP6Date, formatP6Month} from "@/lib/p6-ui/formatters";
+
+export type {FinanceClosureSourceRow};
+
+const copy = {
+  FR: {
+    review: "Revue du cut-off",
+    scope: "Exceptions du périmètre filtré. Les factures repérées sur un autre mois sont des pistes de rapprochement.",
+    evidence: "Une validation de clôture exige la ligne de contrat ou de commande, la période de prestation, les justificatifs et l’allocation des factures et avoirs. Les données du registre restent indicatives.",
+    empty: "Aucun écart ou montant manquant dans les périodes affichées.",
+    project: "Projet", period: "Période", production: "CA reconnu", invoiced: "CA facturé", currency: "Devise", fae: "FAE", pca: "PCA",
+    status: "État de revue", missing: "Sources incomplètes", reviewState: "À justifier",
+    invoiceLeads: "Factures à rapprocher", more: (count: number) => `+${count} autre(s)`, open: "Ouvrir la période",
+    workingCapital: "Besoin en fonds de roulement",
+    workingCapitalDescription: "Les indicateurs du cycle client sont disponibles dans leur propre périmètre.",
+    customerBalance: "Créances du registre client",
+    operating: "BFR d’exploitation", overall: "BFR global", days: "BFR en jours de CA",
+    unavailable: "Indisponible",
+    missingBalances: "Le calcul exige des soldes de clôture homogènes couvrant les stocks et encours, les dettes fournisseurs et d’exploitation, les avances et les régularisations justifiées. Les PCA et FAE indicatifs restent hors calcul.",
+  },
+  EN: {
+    review: "Revenue cut-off review",
+    scope: "Exceptions in the filtered scope. Invoices from another month are leads for reconciliation.",
+    evidence: "Closing approval requires the contract or order line, service period, supporting evidence and allocation of invoices and credit notes. The register figures remain indicative.",
+    empty: "No differences or missing amounts in the displayed periods.",
+    project: "Project", period: "Period", production: "Recognised revenue", invoiced: "Invoiced revenue", currency: "Currency", fae: "FAE", pca: "PCA",
+    status: "Review status", missing: "Incomplete sources", reviewState: "Evidence required",
+    invoiceLeads: "Invoices to reconcile", more: (count: number) => `+${count} more`, open: "Open period",
+    workingCapital: "Working capital requirement",
+    workingCapitalDescription: "Customer cycle indicators remain available within their own scope.",
+    customerBalance: "Customer register receivables",
+    operating: "Operating working capital", overall: "Total working capital", days: "Working capital in revenue days",
+    unavailable: "Unavailable",
+    missingBalances: "This calculation requires comparable closing balances for inventories, work in progress, supplier and operating liabilities, advances and reconciled adjustments. Indicative PCA and FAE are excluded.",
+  },
+} as const;
+
+type Props = {
+  language: "FR" | "EN";
+  rows: readonly FinanceClosureSourceRow[];
+  contextRows: readonly FinanceClosureSourceRow[];
+  onOpenPeriod?: (id: string) => void;
+  showCutOff?: boolean;
+  showCashCoverage?: boolean;
+  receivables?: string | null;
+  canCopy?: boolean;
+  canExport?: boolean;
+};
+
+export function FinanceClosureReview({
+  language, rows, contextRows, onOpenPeriod, showCutOff = true, showCashCoverage = false,
+  receivables, canCopy = false, canExport = false,
+}: Props) {
+  const labels = copy[language];
+  const locale = language === "EN" ? "en" : "fr";
+  const reviewRows = showCutOff ? financeClosureReview(rows, contextRows).filter(row => row.status !== "indicative") : [];
+  const money = (amount: number | null, currency: string | null) =>
+    currency ? formatP6Currency(amount, {locale, currency, precision: 2, fallback: "—"}) : "—";
+  const invoiceLabels = (row: typeof reviewRows[number]) => [
+    ...row.candidates.slice(0, 3).map(invoice => [
+      invoice.reference, formatP6Date(invoice.date, {locale}), money(invoice.amount, row.currency),
+    ].join(" · ")),
+    ...(row.candidates.length > 3 ? [labels.more(row.candidates.length - 3)] : []),
+  ];
+
+  return <div className="space-y-4">
+    {showCutOff && <P6SectionCard icon={ClipboardCheck} title={labels.review} description={labels.scope}>
+      <P6CoverageNotice title={labels.missing} tone="info">{labels.evidence}</P6CoverageNotice>
+      {reviewRows.length ? <details className="group mt-3">
+        <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
+          <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />
+          {labels.review} ({reviewRows.length})
+        </summary>
+        <div className="mt-3">
+          <P6DataTable contextKey="finance-closure-review" label={labels.review} rows={reviewRows} initialDensity="compact"
+            canCopy={canCopy} canExport={canExport} exportConfig={{fileName: "onepilot-finance-closure-review"}}
+            actions={onOpenPeriod ? row => <P6Button onClick={() => onOpenPeriod(row.id)}>{labels.open}</P6Button> : undefined}
+            columns={[
+              {key: "project", label: labels.project, value: row => [row.projectCode, row.projectLabel].filter(Boolean).join(" · ") || "—"},
+              {key: "period", label: labels.period, value: row => row.period, displayValue: row => formatP6Month(row.period, {locale, fallback: "—"})},
+              {key: "currency", label: labels.currency, value: row => row.currency ?? "—"},
+              {key: "production", label: labels.production, value: row => row.production, displayValue: row => money(row.production, row.currency)},
+              {key: "invoiced", label: labels.invoiced, value: row => row.invoiced, displayValue: row => money(row.invoiced, row.currency)},
+              {key: "fae", label: labels.fae, value: row => row.fae, displayValue: row => money(row.fae, row.currency)},
+              {key: "pca", label: labels.pca, value: row => row.pca, displayValue: row => money(row.pca, row.currency)},
+              {key: "status", label: labels.status, value: row => row.status === "missing" ? labels.missing : labels.reviewState},
+              {key: "leads", label: labels.invoiceLeads, value: row => invoiceLabels(row).join(" | ") || "—",
+                render: row => <div className="space-y-1">{invoiceLabels(row).map(label => <p key={label}>{label}</p>)}</div>},
+            ]} />
+        </div>
+      </details> : <p className="mt-3 text-sm">{labels.empty}</p>}
+    </P6SectionCard>}
+    {showCashCoverage && <P6SectionCard icon={Scale} title={labels.workingCapital} description={labels.workingCapitalDescription}>
+      <dl className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {([
+          [labels.customerBalance, receivables ?? labels.unavailable],
+          [labels.operating, labels.unavailable],
+          [labels.overall, labels.unavailable],
+          [labels.days, labels.unavailable],
+        ] as const).map(([label, value]) => <div key={label} className="min-w-0">
+          <dt className="text-xs text-slate-600 dark:text-slate-300">{label}</dt>
+          <dd className="text-sm font-semibold">{value}</dd>
+        </div>)}
+      </dl>
+      <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">{labels.missingBalances}</p>
+    </P6SectionCard>}
+  </div>;
+}

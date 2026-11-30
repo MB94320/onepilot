@@ -20,14 +20,18 @@ type Connection={
   status:"configured"|"disabled"|"revoked";
   updatedAt:string;
 };
+type UsageState="reserved"|"settled"|"released"|"uncertain";
+type UsageEvent={provider:ProviderId;model:string;status:UsageState;createdAt:string;actualMicros:number|null;
+  reservedMicros:number|null;inputTokens:number|null;outputTokens:number|null};
 type ProviderSettings={
+  events:UsageEvent[];
   availability:"ready"|"storage_unavailable"|"encryption_unavailable";
   inference:"budget_approval_required"|"byok_budget_enabled";
   usageAvailable:boolean;
   canManage:boolean;
   connections:Connection[];
   providers:{id:ProviderId;label:string}[];
-  routing:{included:{quota:PulseQuota;state:string};byok:{provider:ProviderId;quota:PulseQuota;state:string;disabled:boolean;consumedMicros:number|null;reservedMicros:number|null;inputTokens:number|null;outputTokens:number|null}[]};
+  routing:{included:{quota:PulseQuota;state:string};byok:{provider:ProviderId;quota:PulseQuota;state:string;disabled:boolean;estimatedCents:number|null;consumedMicros:number|null;reservedMicros:number|null;inputTokens:number|null;outputTokens:number|null}[]};
 };
 type ProviderCommand=
   | {action:"save";provider:ProviderId;model:string;accountLabel:string;monthlyLimitCents:number;apiKey?:string}
@@ -43,6 +47,14 @@ const providerCopy={
     usageUnavailable:"Le journal de consommation est indisponible.", consumed:"Coût calculé sur les jetons mesurés",
     reserved:"Réservations", tokens:"Jetons entrée / sortie", quotaReached:"Plafond ou limite de débit atteint.",
     own:"Fournisseur connecté · BYOK",ownHelp:"Utilisez une clé API distincte de votre abonnement grand public. Pulse ne bascule vers aucun fournisseur sans votre accord.",
+    deniedScope:"Sélectionnez cette organisation pour ouvrir ses paramètres BYOK.",
+    adminRequired:"Une appartenance active comme propriétaire ou administrateur de cette organisation est requise. Pour la recette Founder, utilisez un compte habilité dans ce tenant DEMO.",
+    mfaRequired:"Vérifiez votre session MFA, puis réessayez.",
+    sessionRequired:"Reconnectez-vous avant d’ouvrir les paramètres BYOK.",
+    authUnavailable:"La vérification de session est indisponible.",
+    journal:"Consommation récente",noUsage:"Aucune opération enregistrée pour ce fournisseur sur la période.",
+    upperBound:"Réservation estimée par demande", modelUnavailable:"Tarification de ce modèle non configurée.",
+    usageStates:{reserved:"Réservée",settled:"Mesurée",released:"Libérée",uncertain:"À rapprocher"},
     provider:"Fournisseur",model:"Identifiant du modèle",account:"Nom du compte API",budget:"Plafond mensuel (EUR)",
     key:"Clé API",newKey:"Nouvelle clé API (facultatif)",save:"Enregistrer la connexion",revoke:"Révoquer la connexion",
     confirm:"Révoquer ce fournisseur pour cette organisation ?",revoked:"Révoquée",configured:"Clé enregistrée",
@@ -65,6 +77,14 @@ const providerCopy={
     usageUnavailable:"The usage ledger is unavailable.", consumed:"Cost calculated from measured tokens",
     reserved:"Reservations", tokens:"Input / output tokens", quotaReached:"The cap or rate limit was reached.",
     own:"Connected provider · BYOK",ownHelp:"Use a separate API key from your consumer subscription. Pulse only switches providers with your consent.",
+    deniedScope:"Select this organisation to open its BYOK settings.",
+    adminRequired:"An active owner or administrator membership in this organisation is required. For Founder testing, use an authorised account in this DEMO tenant.",
+    mfaRequired:"Verify your MFA session and try again.",
+    sessionRequired:"Sign in again before opening BYOK settings.",
+    authUnavailable:"Session verification is unavailable.",
+    journal:"Recent usage",noUsage:"No usage recorded for this provider in this period.",
+    upperBound:"Estimated reservation per request", modelUnavailable:"Pricing for this model is unavailable.",
+    usageStates:{reserved:"Reserved",settled:"Measured",released:"Released",uncertain:"Pending reconciliation"},
     provider:"Provider",model:"Model identifier",account:"API account label",budget:"Monthly limit (EUR)",
     key:"API key",newKey:"New API key (optional)",save:"Save connection",revoke:"Revoke connection",
     confirm:"Revoke this provider for this organization?",revoked:"Revoked",configured:"Key recorded",
@@ -94,27 +114,37 @@ export function P6AiProviders({orgId}:{orgId:string}) {
   const inScope=Boolean(rawUser&&active&&(active.id===orgId||active.slug===orgId)&&
     !loading&&!switching&&!error);
   const endpoint="/api/organizations/"+encodeURIComponent(orgId)+"/ai/providers";
+  const errorText=(code:string|undefined)=>({
+    UNAUTHENTICATED:copy.sessionRequired, TENANT_DENIED:copy.deniedScope, MFA_REQUIRED:copy.mfaRequired,
+    ORG_ADMIN_REQUIRED:copy.adminRequired, PROVIDER_AUTHORITY_DENIED:copy.adminRequired,
+    PROVIDER_AUTH_UNAVAILABLE:copy.authUnavailable, PULSE_BYOK_FORBIDDEN:copy.adminRequired,
+  } as Record<string,string>)[code??""];
   const query=useQuery({
     queryKey:["pulse-provider-settings",rawUser?.id,active?.id],
     enabled:inScope,retry:false,staleTime:0,gcTime:0,
     queryFn:async({signal}):Promise<ProviderSettings>=>{
       const response=await fetch(endpoint,{signal,credentials:"same-origin",cache:"no-store"});
-      if(!response.ok)throw new Error(response.status===401||response.status===403?"denied":"unavailable");
+      if(!response.ok){
+        const error=await response.json().catch(()=>null) as {error?:string}|null;
+        throw new Error(error?.error??"PROVIDER_STORE_UNAVAILABLE");
+      }
       return await response.json();
     },
   });
   if(loading||switching||query.isPending&&inScope)return <P6Loading rows={3}/>;
-  if(!inScope)return <P6EmptyState title={copy.own} description={copy.denied}/>;
+  if(!inScope)return <P6EmptyState title={copy.own} description={error?copy.unavailable:rawUser?copy.deniedScope:copy.sessionRequired}/>;
   if(query.isError||!query.data)return <P6EmptyState title={copy.own}
-    description={query.error?.message==="denied"?copy.denied:copy.unavailable}
+    description={errorText(query.error?.message)??copy.unavailable}
     action={<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}/>;
   const {connections,providers,availability,canManage,inference,usageAvailable}=query.data;
+  const events=(query.data.events??[]).filter(event=>event.provider===selected);
   const connection=connections.find(item=>item.provider===selected);
   const route=query.data.routing.byok.find(item=>item.provider===selected);
   const disabled=connection?.status==="disabled"||route?.disabled===true;
   const configured=connection?.status==="configured"||disabled;
   const editable=canManage&&availability==="ready";
-  const testable=editable&&configured&&!disabled&&usageAvailable&&inference==="byok_budget_enabled";
+  const testable=editable&&configured&&!disabled&&usageAvailable&&route?.state==="reservation_required";
+  const testBlock=inference==="budget_approval_required"?copy.testLocked:!configured||disabled?copy.disconnected:!usageAvailable?copy.usageUnavailable:route?.estimatedCents==null?copy.modelUnavailable:copy.quotaReached;
   const currency=new Intl.NumberFormat(english?"en":"fr",{style:"currency",currency:"EUR"});
   const formatQuota=(cents:number|null)=>cents===null?copy.notMeasured:currency.format(cents/100);
 
@@ -128,8 +158,9 @@ export function P6AiProviders({orgId}:{orgId:string}) {
         credentials:"same-origin",cache:"no-store",body:JSON.stringify(command),
       });
       if(!response.ok) {
-        const message=response.status===400?copy.invalid:response.status===401||response.status===403?copy.denied:
-          response.status===429?copy.quotaReached:response.status===409&&command.action==="test"?copy.testLocked:copy.failure;
+        const error=await response.json().catch(()=>null) as {error?:string}|null;
+        const message=errorText(error?.error)??(response.status===400?copy.invalid:
+          response.status===429?copy.quotaReached:response.status===409&&command.action==="test"?testBlock:copy.failure);
         setNotice({text:message,error:true});
         return;
       }
@@ -217,12 +248,23 @@ export function P6AiProviders({orgId}:{orgId:string}) {
               <div><dt>{copy.reserved}</dt><dd>{currency.format(route.reservedMicros/1_000_000)}</dd></div>
               <div><dt>{copy.tokens}</dt><dd>{route.inputTokens??copy.notMeasured} / {route.outputTokens??copy.notMeasured}</dd></div>
             </dl>}
+          {route.estimatedCents!=null&&<p className="mt-2">{copy.upperBound} · {formatQuota(route.estimatedCents)}</p>}
           <p className="mt-2">{copy.budgetHelp}</p>
           {route.state==="provider_not_connected"&&<p>{copy.disconnected}</p>}
           {!usageAvailable&&<p>{copy.usageUnavailable}</p>}
         </P6CoverageNotice>}
+        {usageAvailable&&<details className="text-sm">
+          <summary className="cursor-pointer font-medium">{copy.journal}</summary>
+          {events.length===0?<p className="mt-2">{copy.noUsage}</p>:<ul className="mt-2 divide-y divide-slate-200 dark:divide-slate-700">
+            {events.map((event,index)=><li key={event.createdAt+"-"+index} className="grid gap-1 py-2 sm:grid-cols-3">
+              <span>{new Intl.DateTimeFormat(english?"en":"fr",{dateStyle:"short",timeStyle:"short"}).format(new Date(event.createdAt))}</span>
+              <span>{event.model} · {copy.usageStates[event.status]}</span>
+              <span>{event.actualMicros===null?copy.notMeasured:currency.format(event.actualMicros/1_000_000)} · {event.inputTokens??"—"} / {event.outputTokens??"—"}</span>
+            </li>)}
+          </ul>}
+        </details>}
         <div className="flex flex-wrap items-center gap-2">
-          <P6Button onClick={()=>setTesting(true)} disabled={!testable||saving} disabledReason={!testable?copy.testLocked:undefined}>{copy.test}</P6Button>
+          <P6Button onClick={()=>setTesting(true)} disabled={!testable||saving} disabledReason={!testable?testBlock:undefined}>{copy.test}</P6Button>
           {!testable&&inference==="budget_approval_required"&&<span className="text-xs text-slate-600 dark:text-slate-300">{copy.testLocked}</span>}
         </div>
         {notice&&<p role={notice.error?"alert":"status"} className="text-sm">{notice.text}</p>}

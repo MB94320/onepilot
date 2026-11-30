@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import {useId,useRef,useState} from "react";
-import {X} from "lucide-react";
+import {ArrowUpRight,X} from "lucide-react";
 import {P6PulseIcon} from "@/components/branding/P6PulseIcon";
 import {goldenSecondaryButtonClassName} from "@/components/golden/GoldenPage";
 import {P6Button,P6Loading} from "@/components/p6/P6Primitives";
@@ -42,6 +42,8 @@ export function P6FloatingAssistant({orgId,pathname}:{orgId:string;pathname:stri
   const project=assistantProjectId(projectRouteId??(projectFilters.length===1?projectFilters[0]:""));
   const defaultIntent=domain?.intents[0];
   const initialTopic=domain&&defaultIntent?{domain:domain.id,intent:defaultIntent.id}:undefined;
+  const clients=entry.key==="finance"?query.getAll("finance_client"):[];
+  const client=assistantProjectId(clients.length===1?clients[0]:"");
   const contextLabel=getShellModuleLabel(getShellCopy(language),entry.key,entry.label);
   const title=english?"Open P6ONE AI":"Ouvrir P6ONE AI";
 
@@ -52,22 +54,22 @@ export function P6FloatingAssistant({orgId,pathname}:{orgId:string;pathname:stri
 
   return <>
     <P6Button ref={launcher} data-p6-pulse-launcher variant="primary"
-      className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-3 z-30 size-[54px] rounded-full !p-0 shadow-lg ring-4 ring-indigo-100/80 dark:ring-indigo-400/25"
+      className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-3 z-30 size-[54px] rounded-full !border-indigo-700 !bg-indigo-700 !p-0 !text-white shadow-lg shadow-indigo-700/20 ring-4 ring-indigo-100 hover:!bg-indigo-800 focus-visible:ring-indigo-400 dark:!border-indigo-500 dark:!bg-indigo-600 dark:ring-indigo-400/25 dark:hover:!bg-indigo-500"
       aria-haspopup="dialog" popoverTarget={panelId} aria-label={title} title={title}>
-      <P6PulseIcon aria-hidden className="size-6 shrink-0" />
+      <P6PulseIcon aria-hidden className="size-7 shrink-0" />
     </P6Button>
     <section ref={panel} id={panelId} popover="auto" role="dialog" aria-label="P6ONE AI"
       onToggle={event=>{if(event.newState==="open")setStarted(true);}}
-      className="fixed inset-auto bottom-[max(5rem,calc(env(safe-area-inset-bottom)+4rem))] right-3 m-0 max-h-[calc(100dvh-6rem)] w-[min(27rem,calc(100vw-1.5rem))] overflow-auto overscroll-contain rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-      <header className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 dark:border-slate-700">
-        <Link className={goldenSecondaryButtonClassName} href={tenantPath+"/p6one-ai"} onClick={close}>
-          {english?"Open P6ONE AI workspace":"Ouvrir l’espace P6ONE AI"}
+      className="fixed inset-auto bottom-[max(5rem,calc(env(safe-area-inset-bottom)+4rem))] right-3 m-0 max-h-[calc(100dvh-6rem)] w-[min(27rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-indigo-200 bg-white text-slate-950 shadow-2xl dark:border-slate-600 dark:bg-slate-900 dark:text-slate-50">
+      <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/85 px-3 py-1.5 dark:border-slate-700 dark:bg-slate-950/65">
+        <Link className={goldenSecondaryButtonClassName+" !min-h-8"} href={tenantPath+"/p6one-ai"} onClick={close}>
+          {english?"P6ONE AI workspace":"Espace P6ONE AI"}<ArrowUpRight aria-hidden className="size-3.5"/>
         </Link>
         <P6Button variant="icon" aria-label={english?"Close P6ONE AI":"Fermer P6ONE AI"} onClick={close}>
           <X aria-hidden className="size-4"/>
         </P6Button>
       </header>
-      {started&&<PulseChat key={project??"portfolio"} compact orgId={orgId} project={project} initialTopic={initialTopic} contextLabel={contextLabel}/>}
+      {started&&<PulseChat key={JSON.stringify([project,client])} compact orgId={orgId} project={project} client={client} initialTopic={initialTopic} contextLabel={contextLabel}/>}
     </section>
   </>;
 }

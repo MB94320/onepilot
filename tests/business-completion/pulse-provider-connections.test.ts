@@ -59,20 +59,29 @@ test('BYOK HTTP checks origin and MFA, encrypts prior to SQL, and blocks connect
  const requests:Record<string,unknown>[]=[];
  let assurance='aal2';
  let available=true;
+ let canAdmin=true;
+ let rpcDenied=false;
  const stubs={
   'next/server':{NextResponse:Response},
   '@/lib/business/pulseAdmission':{pulseQuota,pulseRouteDecision},
   '@/lib/business/requestSecurity':{sameOriginBusinessRequest},
-  '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:organization}],canAdmin:true})},
+  '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:organization}],canAdmin})},
   '@/lib/supabase/server':{createClient:async()=>({
    auth:{mfa:{getAuthenticatorAssuranceLevel:async()=>({error:null,data:{currentLevel:assurance}})}},
    rpc:async(_name:string,params:Record<string,unknown>)=>{
     requests.push(params);
-    return available?{error:null,data:params.p_action==='list'?[]:metadata}:{error:{code:'PGRST202'}};
+    if(rpcDenied)return {error:{code:'42501'}};
+    return available?{error:null,data:params.p_action==='list'?[metadata]:metadata}:{error:{code:'PGRST202'}};
    },
   })},
   '@/lib/server/pulseProjectAnalysis':{pulseBoundedJson},
   '@/lib/server/pulseProviderConnections':{...bindings,pulseProviderMasterKey:()=>master},
+  '@/lib/server/pulseByokProvider':{pulseByokCeiling:()=>20_000,pulseByokPrice:()=>({model:metadata.model})},
+  '@/lib/server/pulseByokRuntime':{pulsePaidByokEnabled:()=>false,pulseUsageClient:async()=>async()=>({
+   period:'2026-11', providers:[{provider:'openai',status:'configured',consumedMicros:5000,reservedMicros:10_000}],
+   recent:[{provider:'openai',model:metadata.model,status:'settled',createdAt:metadata.updatedAt,actualMicros:5000,
+    inputTokens:12,outputTokens:7,requestId:'private-request-id',actorId:'private-actor-id',envelope:fixtureKey}],
+  })},
  };
  const route:Record<string,unknown>={};
  const routeSource=readFileSync('src/app/api/organizations/[orgId]/ai/providers/route.ts','utf8');
@@ -97,6 +106,22 @@ test('BYOK HTTP checks origin and MFA, encrypts prior to SQL, and blocks connect
  assert.equal(requests[0].p_tenant,organization);
  assert.equal(openPulseProviderKey(master,organization,'openai',String(requests[0].p_envelope)),fixtureKey);
  assert.deepEqual(await saved.json(),{connection:metadata});
+
+ canAdmin=false;
+ assert.deepEqual(await (await get(new Request(uri),scope)).json(),{error:'ORG_ADMIN_REQUIRED'});
+ canAdmin=true;
+ assurance='aal1';
+ assert.deepEqual(await (await get(new Request(uri),scope)).json(),{error:'MFA_REQUIRED'});
+ assurance='aal2';
+ rpcDenied=true;
+ assert.deepEqual(await (await get(new Request(uri),scope)).json(),{error:'PROVIDER_AUTHORITY_DENIED'});
+ rpcDenied=false;
+ const configured=await (await get(new Request(uri),scope)).json();
+ assert.equal(configured.events[0].actualMicros,5000);
+ assert.equal(configured.routing.byok[0].estimatedCents,2);
+ assert.equal(configured.routing.byok[0].quota.committedCents,2);
+ assert.equal(configured.routing.byok[0].state,'budget_approval_required');
+ assert.doesNotMatch(JSON.stringify(configured),/private-request-id|private-actor-id|fixtureA/);
 
  available=false;
  const missingStore=await get(new Request(uri),scope);

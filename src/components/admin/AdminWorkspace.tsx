@@ -267,7 +267,12 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
   helpAction={isAlert ? <PageHelp title={alertsCopy.title} content={alertsCopy.help}/>
    : platformHelp ? <PageHelp key={section} {...platformHelp} defaultOpen={section === "help"}/> : undefined}
   actions={platform && context.actorPlatformRole ? <P6SemanticBadge label={invitationCopy.platformAuthority}
-   category="role" categoryValue={context.actorPlatformRole} semanticValue={context.actorPlatformRole}/> : undefined}/>;
+   category="role" categoryValue={context.actorPlatformRole} semanticValue={context.actorPlatformRole}/> :
+   !platform && context.tenantReference && (section==="overview"||section==="security") &&
+   (context.authoritySource==="tenant_owner"||context.authoritySource==="tenant_admin") ?
+   <Link className={goldenSecondaryButtonClassName} href={`/${encodeURIComponent(context.tenantReference)}/p6one-ai?ai_area=providers`}>
+     {language==="EN"?"AI providers · BYOK":"Fournisseurs IA · BYOK"}
+   </Link> : undefined}/>;
  const tenantNavigation = !platform && <nav aria-label={invitationCopy.navigation} className="flex flex-wrap gap-2">{sections.map(s=><Link key={s.key} href={sectionHref(s.key)} aria-current={s.key === section ? "page" : undefined} className={`rounded-lg border px-3 py-2 text-xs focus-visible:outline-2 focus-visible:outline-indigo-500 ${s.key === section ? "border-indigo-400 bg-indigo-50 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200" : "border-slate-300 dark:border-slate-600"}`}>{localizedSectionLabel(s.key,s.label)}</Link>)}</nav>;
  const kpis = "metrics" in model && model.metrics && <P6KpiGrid>{("organizations" in model.metrics ? [
     {label:metricsLabels.organizations,value:model.metrics.organizations,icon:Building2,tone:"info" as const},

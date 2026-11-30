@@ -1,15 +1,8 @@
 import {createLucideIcon} from 'lucide-react';
 
-/** P6ONE Pulse mark: six connected business domains around a central
- * intelligence pulse. This is an assistant pictogram, not a P6ONE master logo. */
+/** Conversation mark used by Pulse entry points. */
 export const P6PulseIcon=createLucideIcon('P6Pulse',[
- ['path',{d:'M12 5.2 17.9 8.6v6.8L12 18.8l-5.9-3.4V8.6L12 5.2Z',key:'core'}],
- ['path',{d:'m8.8 12 1.8-1.8 2.1 3.6 2.5-2.5',key:'pulse'}],
- ['path',{d:'M12 5.2V3.4M17.9 8.6l1.6-.9M17.9 15.4l1.6.9M12 18.8v1.8M6.1 15.4l-1.6.9M6.1 8.6l-1.6-.9',key:'links'}],
- ['circle',{cx:'12',cy:'2.4',r:'1',key:'domain-1'}],
- ['circle',{cx:'20.4',cy:'7.2',r:'1',key:'domain-2'}],
- ['circle',{cx:'20.4',cy:'16.8',r:'1',key:'domain-3'}],
- ['circle',{cx:'12',cy:'21.6',r:'1',key:'domain-4'}],
- ['circle',{cx:'3.6',cy:'16.8',r:'1',key:'domain-5'}],
- ['circle',{cx:'3.6',cy:'7.2',r:'1',key:'domain-6'}],
+ ['path',{d:'M20.5 12.5V15a4 4 0 0 1-4 4H9l-5.5 2v-5A4 4 0 0 1 2.5 13.4V8a4 4 0 0 1 4-4H13',key:'bubble'}],
+ ['path',{d:'M7 9.5h5M7 13.5h8',key:'messages'}],
+ ['path',{d:'M18.5 2.5 20 6l3.5 1.5L20 9l-1.5 3.5L17 9l-3.5-1.5L17 6l1.5-3.5Z',key:'spark'}],
 ]);

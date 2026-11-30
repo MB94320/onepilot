@@ -26,11 +26,12 @@ test('P6ONE AI navigation requires both its entitlement and access to canonical 
  assert.equal(visibleBusinessNavigation(['ai','documents']).find(entry=>entry.key==='ai')?.href,'/p6one-ai');
  assert.equal(navigationEntryForPath('/p6one-ai')?.key,'ai');
 });
-test('the Pulse pictogram is vector-only and connects exactly six domain nodes',()=>{
+test('the Pulse pictogram remains a vector conversation mark',()=>{
  const icon=readFileSync('src/components/branding/P6PulseIcon.tsx','utf8');
  assert.match(icon,/createLucideIcon\('P6Pulse'/);
- assert.equal((icon.match(/key:'domain-[1-6]'/g)??[]).length,6);
- assert.match(icon,/key:'pulse'/);
+ assert.match(icon,/key:'bubble'/);
+ assert.match(icon,/key:'messages'/);
+ assert.match(icon,/key:'spark'/);
  assert.doesNotMatch(icon,/<img|\.png|\.jpe?g/i);
 });
 
@@ -67,6 +68,7 @@ test('floating Pulse requires the route tenant, both Pulse grants and the curren
    '@/lib/business/assistantProjectFacts':{assistantProjectId:()=>null},
    '@/lib/business/assistantTopics':{assistantDomains:[]},
    '@/lib/business/navigation':{navigationEntryForPath,visibleBusinessNavigation},
+   '@/lib/p6-ui/shellCopy':{getShellCopy:()=>({}),getShellModuleLabel:(_copy:unknown,_key:string,label:string)=>label},
   };
   new Function('require','exports',code)((name:string)=>Object.hasOwn(stubs,name)?stubs[name as keyof typeof stubs]:require(name),exports);
   const Assistant=exports.P6FloatingAssistant as (props:{orgId:string;pathname:string})=>React.ReactNode;
@@ -94,6 +96,14 @@ test('Pulse chat resolves typed subjects through authorized tenant routes and ca
  assert.equal(pulseChatSources('What about margin?', 'nexa', ['documents'], finance?.topic),null);
  assert.equal(pulseChatProjectReference('Please open prj-2026-003.'),'PRJ-2026-003');
  assert.equal(pulseChatProjectReference('Open a project'),null);
+ const continuation=pulseChatSources('Et aussi pour décembre ?', 'nexa', ['finance','quality'], finance?.topics);
+ assert.deepEqual(continuation?.topics.map(topic=>topic.domain),['finance','quality']);
+ const scoped=pulseChatSources('Où rapprocher les PCA et FAE ?', 'nexa', ['finance'], undefined, {
+  project:'00000000-0000-4000-8000-000000000011',client:'00000000-0000-4000-8000-000000000012',
+ });
+ assert.ok(scoped?.links.some(link=>link.href==='/nexa/finance/facturation?finance_project=00000000-0000-4000-8000-000000000011&finance_client=00000000-0000-4000-8000-000000000012'));
+ const reduced=pulseChatSources('And for December?', 'nexa', ['quality'], finance?.topics);
+ assert.deepEqual(reduced?.topics.map(topic=>topic.domain),['quality']);
 });
 
 test('Pulse only forwards a message when the user selects BYOK and the project read succeeds',async()=>{

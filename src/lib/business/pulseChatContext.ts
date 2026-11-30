@@ -2,6 +2,7 @@ import {assistantSelection} from './assistantTopics.ts';
 
 const topics = [
   ['finance', 'finance-collection', /\b(recouvrement|creances?|impayes?|receivables|collections?|encaissements?|payments?)\b/],
+  ['finance', 'finance-billing', /\b(facturation|factures?|fae|pca|cut.off|invoic(?:e|es|ing)|unbilled revenue|deferred revenue)\b/],
   ['finance', 'finance-costs', /\b(couts?|charges? financieres?|costs?|expenses?|depenses?)\b/],
   ['finance', 'finance-margin', /\b(marges?|rentabilite|margins?|profitability|budgets?|et[cc]|eac|finance)\b/],
   ['quality', 'quality-risks', /\b(risques?|risks?)\b/],
@@ -25,27 +26,42 @@ export function pulseChatSources(
   question: string,
   orgId: string,
   allowedModules: readonly string[],
-  fallback?: PulseChatTopic,
+  fallback?: PulseChatTopic | readonly PulseChatTopic[],
+  scope?: { project?:string|null; client?:string|null },
 ) {
   const normalized = question.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const matching = new Map<string,string>();
   for (const [domain,intent,pattern] of topics) {
     if (!matching.has(domain) && pattern.test(normalized)) matching.set(domain,intent);
   }
-  if (!matching.size && fallback?.domain && fallback.intent &&
-      /^(et |aussi |also |and |what about |qu.en est-il )/.test(normalized.trim())) {
-    matching.set(fallback.domain,fallback.intent);
+  if (!matching.size && fallback && /^(et(?:\s|$)|aussi\b|also\b|and\b|what about\b|qu.en est-il\b|idem\b|same\b)/.test(normalized.trim())) {
+    const previous:readonly PulseChatTopic[] = "domain" in fallback ? [fallback] : fallback;
+    for (const {domain,intent} of previous) matching.set(domain,intent);
   }
 
   const links = new Map<string,{label:string;href:string}>();
-  let topic:PulseChatTopic|undefined;
+  const matchedTopics:PulseChatTopic[]=[];
+  const tenantFinancePath="/"+encodeURIComponent(orgId)+"/finance/";
   for (const [domain,intent] of matching) {
     const source = assistantSelection(domain,intent,orgId,allowedModules);
     if (!source.domain || !source.intent) continue;
-    topic ??= {domain,intent};
-    for (const link of source.links) links.set(link.href,link);
+    matchedTopics.push({domain,intent});
+    for (const link of source.links) {
+      if (!scope || !link.href.startsWith(tenantFinancePath)) {
+        links.set(link.href,link);
+        continue;
+      }
+      const [path,query]=link.href.split("?");
+      const params=new URLSearchParams(query);
+      if (scope.project) params.set("finance_project",scope.project);
+      if (scope.client) params.set("finance_client",scope.client);
+      const search=params.toString();
+      const href=search?path+"?"+search:path;
+      links.set(href,{label:link.label,href});
+    }
   }
-  return topic ? {topic, links:[...links.values()]} : null;
+  const topic=matchedTopics[0];
+  return topic ? {topic, topics:matchedTopics, links:[...links.values()]} : null;
 }
 
 export function pulseChatProjectReference(question: string) {

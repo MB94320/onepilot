@@ -15,7 +15,7 @@ const failure=(status:number,error:string)=>response({error},status);
 const micros=(value:unknown)=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value:null;
 
 function readiness(availability:string,connections:PulseProviderConnection[]=[],canManage=false,
- usage?:Record<string,unknown>,paid=false) {
+ usage?:Record<string,unknown>,paid=false, estimate?:(connection:PulseProviderConnection)=>number|null) {
  const period=typeof usage?.period==='string'&&/^\d{4}-\d{2}$/.test(usage.period)?usage.period:new Date().toISOString().slice(0,7);
  const rows=Array.isArray(usage?.providers)?usage.providers as Record<string,unknown>[]:[];
  const route=(mode:'included'|'byok',connection?:PulseProviderConnection)=>{
@@ -26,11 +26,21 @@ function readiness(availability:string,connections:PulseProviderConnection[]=[],
   const connected=availability==='ready'&&connection?.status==='configured'&&!disabled;
   const quota=pulseQuota(period,connection&&connection.status!=='revoked'?connection.monthlyLimitCents:null,
    consumed===null||reserved===null?null:Math.ceil((consumed+reserved)/10_000));
-  return {quota,disabled,consumedMicros:consumed,reservedMicros:reserved,inputTokens:micros(metering?.inputTokens),
-   outputTokens:micros(metering?.outputTokens),state:pulseRouteDecision({mode,connected,quota,estimatedCents:null,
+  const estimatedCents=connection&&estimate?estimate(connection):null;
+  return {quota,disabled,estimatedCents,consumedMicros:consumed,reservedMicros:reserved,inputTokens:micros(metering?.inputTokens),
+   outputTokens:micros(metering?.outputTokens),state:pulseRouteDecision({mode,connected,quota,estimatedCents,
     approval:mode==='byok'&&paid,fallback:false,fallbackConsent:false})};
  };
- return response({availability,inference:paid?'byok_budget_enabled':'budget_approval_required',canManage,
+ const events=Array.isArray(usage?.recent)?usage.recent.flatMap(value=>{
+  if(!value||typeof value!=='object')return [];
+  const {provider,model,status,createdAt,actualMicros,reservedMicros,inputTokens,outputTokens}=value as Record<string,unknown>;
+  if(!pulseProviders.some(item=>item.id===provider)||typeof model!=='string'||
+   typeof status!=='string'||!['reserved','settled','released','uncertain'].includes(status)||
+   typeof createdAt!=='string'||!Number.isFinite(Date.parse(createdAt)))return [];
+  return [{provider,model,status,createdAt,actualMicros:micros(actualMicros),reservedMicros:micros(reservedMicros),
+   inputTokens:micros(inputTokens),outputTokens:micros(outputTokens)}];
+ }).slice(0,30):[];
+ return response({availability,events,inference:paid?'byok_budget_enabled':'budget_approval_required',canManage,
   usageAvailable:Boolean(usage),connections,providers:pulseProviders,
   routing:{included:route('included'),byok:pulseProviders.map(provider=>({provider:provider.id,
    ...route('byok',connections.find(connection=>connection.provider===provider.id))}))}});
@@ -41,18 +51,20 @@ async function authority({params}:Params){
  const context=await getUiContext(orgId);
  if(!context)throw Error('UNAUTHENTICATED');
  const tenant=context.tenants.find(row=>row.id===orgId||row.slug===orgId);
- if(!tenant||!context.canAdmin)throw Error('TENANT_DENIED');
+ if(!tenant)throw Error('TENANT_DENIED');
+ if(!context.canAdmin)throw Error('ORG_ADMIN_REQUIRED');
  const db=await createClient();
  const assurance=await db.auth.mfa.getAuthenticatorAssuranceLevel();
- if(assurance.error||assurance.data.currentLevel!=='aal2')throw Error('MFA_REQUIRED');
+ if(assurance.error)throw Error('PROVIDER_AUTH_UNAVAILABLE');
+ if(assurance.data.currentLevel!=='aal2')throw Error('MFA_REQUIRED');
  return {tenant,db};
 }
 
 function authorityFailure(error:unknown) {
  const code=error instanceof Error?error.message:'';
  if(code==='UNAUTHENTICATED')return failure(401,code);
- if(code==='TENANT_DENIED'||code==='MFA_REQUIRED')return failure(403,code);
- return failure(503,'PROVIDER_STORE_UNAVAILABLE');
+ if(code==='TENANT_DENIED'||code==='ORG_ADMIN_REQUIRED'||code==='MFA_REQUIRED')return failure(403,code);
+ return failure(503,code==='PROVIDER_AUTH_UNAVAILABLE'?code:'PROVIDER_STORE_UNAVAILABLE');
 }
 
 export async function GET(_request:Request,params:Params) {
@@ -60,7 +72,7 @@ export async function GET(_request:Request,params:Params) {
   const {tenant,db}=await authority(params);
   const result=await db.rpc('p6_pulse_provider_connections' as never,{p_tenant:tenant.id,p_action:'list'} as never);
   if(result.error){
-   if(result.error.code==='42501')return failure(403,'TENANT_DENIED');
+   if(result.error.code==='42501')return failure(403,'PROVIDER_AUTHORITY_DENIED');
    return readiness('storage_unavailable');
   }
   if(!Array.isArray(result.data))return readiness('storage_unavailable');
@@ -69,7 +81,11 @@ export async function GET(_request:Request,params:Params) {
   const canEncrypt=pulseProviderMasterKey()!==null;
   const {pulseUsageClient,pulsePaidByokEnabled}=await import('@/lib/server/pulseByokRuntime');
   const usage=await pulseUsageClient(tenant.id).then(call=>call('summary')).catch(()=>undefined);
-  return readiness(canEncrypt?'ready':'encryption_unavailable',connections as PulseProviderConnection[],canEncrypt,usage,pulsePaidByokEnabled());
+  const {pulseByokCeiling,pulseByokPrice}=await import('@/lib/server/pulseByokProvider');
+  return readiness(canEncrypt?'ready':'encryption_unavailable',connections as PulseProviderConnection[],canEncrypt,usage,pulsePaidByokEnabled(),connection=>{
+   const price=pulseByokPrice(connection.provider,connection.model);
+   return price?Math.ceil(pulseByokCeiling(price)/10_000):null;
+  });
  }catch(error){return authorityFailure(error);}
 }
 
@@ -84,7 +100,7 @@ export async function POST(request:Request,params:Params) {
    const {executePulseByok,pulseUsageClient,pulseByokFailure}=await import('@/lib/server/pulseByokRuntime');
    try{
     const access=await db.rpc('p6_pulse_provider_connections' as never,{p_tenant:tenant.id,p_action:'list'} as never);
-    if(access.error||!Array.isArray(access.data))return failure(access.error?.code==='42501'?403:503,'PROVIDER_STORE_UNAVAILABLE');
+    if(access.error||!Array.isArray(access.data))return access.error?.code==='42501'?failure(403,'PROVIDER_AUTHORITY_DENIED'):failure(503,'PROVIDER_STORE_UNAVAILABLE');
     if(command.action==='test'){
      await executePulseByok(tenant.id,{provider:command.provider,question:'Confirm the supplied test fact and cite project.',language:'EN'},null);
      return response({status:'tested'});
@@ -105,7 +121,7 @@ export async function POST(request:Request,params:Params) {
   }
   const result=await db.rpc('p6_pulse_provider_connections' as never,input as never);
   if(result.error){
-   if(result.error.code==='42501')return failure(403,'TENANT_DENIED');
+   if(result.error.code==='42501')return failure(403,'PROVIDER_AUTHORITY_DENIED');
    if(result.error.code==='22023')return failure(400,'INVALID_REQUEST');
    if(result.error.code==='P0002')return failure(409,command.action==='save'?'API_KEY_REQUIRED':'PROVIDER_NOT_CONFIGURED');
    return failure(503,'PROVIDER_STORE_UNAVAILABLE');

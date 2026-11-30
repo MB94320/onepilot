@@ -15,6 +15,7 @@ const sources={
  absences:{module:'resources',path:'/rh/absences',label:'Absences'},
  skills:{module:'resources',path:'/rh/competences',label:'Compétences et matrice'},
  margin:{module:'finance',path:'/finance/marges',label:'Valorisation et marges'},
+ billing:{module:'finance',path:'/finance/facturation',label:'Registre de facturation'},
  expenses:{module:'finance',path:'/finance/notes-de-frais',label:'Notes de frais'},
  collection:{module:'finance',path:'/finance/recouvrement',label:'Relances et recouvrement'},
  cash:{module:'finance',path:'/finance/tresorerie',label:'Trésorerie'},
@@ -58,6 +59,7 @@ export const assistantDomains:readonly Domain[]=[
  {id:'finance',label:'Finance',module:'finance',intents:[
   {id:'finance-margin',question:'Expliquer la marge',sourceIds:['margin','portfolio'],read:'project-context'},
   {id:'finance-costs',question:'Analyser les coûts',sourceIds:['margin','expenses','time'],read:'project-context'},
+  {id:'finance-billing',question:'Examiner la facturation et le rattachement des produits',sourceIds:['billing','margin'],read:'project-context'},
   {id:'finance-collection',question:'Identifier les échéances de recouvrement',sourceIds:['collection','cash'],read:'project-context'},
  ]},
  {id:'ged',label:'GED',module:'documents',intents:[
@@ -150,6 +152,7 @@ export const assistantSourceLabelsEn: Readonly<Record<string,string>> = {
   'Absences':'Leave',
   'Compétences et matrice':'Skills and matrix',
   'Valorisation et marges':'Valuation and margins',
+  'Registre de facturation':'Billing register',
   'Notes de frais':'Expenses',
   'Relances et recouvrement':'Collections and reminders',
   'Trésorerie':'Cash management',
