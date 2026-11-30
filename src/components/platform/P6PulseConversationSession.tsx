@@ -18,6 +18,7 @@ export type PulseChatReply = {
 
 export type PulseChatTurn = {
   reply?: PulseChatReply;
+  internalAnswer?: string;
   providerFailure?: "configuration" | "budget" | "quota" | "rate" | "unavailable" | "project";
   question: string;
   topic?: PulseChatTopic;

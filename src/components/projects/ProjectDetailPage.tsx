@@ -1573,7 +1573,7 @@ export default function ProjectDetailPage({
             <P6EmptyState title={english?'Milestone unavailable':'Jalon indisponible'} description={english?'The requested milestone is unavailable in the current project scope.':'Le jalon demandé est indisponible dans le périmètre actuel du projet.'} action={<P6Button onClick={closePlanningMilestone}>{english?'Back to planning':'Revenir au planning'}</P6Button>}/>
           </P6Drawer>)}
           {projectDeliverableRequested&&!entityEditing&&!deliverableCreating&&!milestoneCreating&&(projectDeliverable
-            ?<ProjectDeliverableReadDrawer row={projectDeliverable} onClose={closeProjectDeliverable} qualityHref={qualityDeliverableHref}
+            ?<ProjectDeliverableReadDrawer row={projectDeliverable} project={data.project} onClose={closeProjectDeliverable} qualityHref={qualityDeliverableHref}
               onEdit={deliveryEditorCanSave?()=>openProjectDeliverableEditor(projectDeliverable):undefined}/>
             :<P6Drawer title={english?'Deliverable details':'Fiche livrable'} onClose={closeProjectDeliverable}>
               {query.isFetching?<p role="status">{english?'Reading the deliverable…':'Lecture du livrable…'}</p>:<P6EmptyState title={english?'Deliverable unavailable':'Livrable indisponible'} description={!data.deliverablesAvailable?deliveryReadUnavailable:english?'The deliverable may have left the current filters or its planning link may have changed. Return to the register to review the current scope.':'Le livrable peut être sorti des filtres courants ou son lien de planning peut avoir changé. Revenez au registre pour consulter le périmètre actuel.'}
@@ -2234,7 +2234,7 @@ export default function ProjectDetailPage({
               onExposureChange={clearRiskCell}
               description="Probabilité × impact, exposition brute et plans de réduction par projet."
             />
-            {data.deliverablesAvailable&&<ProjectTable
+            {data.deliverablesAvailable&&<section id="project-deliverables-register" tabIndex={-1} className="scroll-mt-4" aria-label={english?'Project deliverables':'Livrables du projet'}><ProjectTable
               title="Livrables et critères d’acceptation"
               onView={openProjectDeliverable}
               right={canManage?<P6Button onClick={()=>setDeliverableCreating({})}>Créer un livrable</P6Button>:undefined}
@@ -2287,7 +2287,7 @@ export default function ProjectDetailPage({
                 {label:'Date décision client',value:row=>formatDate(row.accepted_date)},
                 {label:'Preuve du livrable',value:row=>row.evidence_url||'Non renseignée'},
               ]}
-            />}
+            /></section>}
             <section id="project-risk-register" tabIndex={-1} className="scroll-mt-4" aria-label={english?'Project risk register':'Registre des risques du projet'}>
             {riskCell&&<div className="mb-3 flex flex-wrap items-center gap-3">
               <p role="status" className="text-sm">{english?'Matrix filter':'Filtre de la matrice'} · {riskCell.exposure==='residual'?(english?'Residual':'Résiduel'):(english?'Gross':'Brut')} · {riskCell.probability} × {riskCell.impact} · {riskRegisterRows.length}</p>

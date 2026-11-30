@@ -131,13 +131,16 @@ function ShellBody({ children }: AppShellProps) {
               DEMO LOCAL
             </div>}
           {params.orgId && actorId && <RoleSimulationBanner key={actorId} status={simulation} onStatusChange={status=>setSimulationState({actorId,status})} />}
-          <BusinessLocalNav />
+          <div className="sticky top-[var(--p6-topbar-height)] z-30 flex min-w-0 items-center bg-slate-50 dark:bg-[#0b1020]">
+            <div className="min-w-0 flex-1"><BusinessLocalNav /></div>
+            {typeof params.orgId === "string" && actorId &&
+              <P6FloatingAssistant key={JSON.stringify([actorId,pathname])} orgId={params.orgId} pathname={pathname} />}
+          </div>
           <main data-page-content className="min-w-0 flex-1 p-4 sm:p-5 lg:p-6">
             <P6NavigationHistory />
             <P6PageFilterProvider key={pathname}>{children}</P6PageFilterProvider>
           </main>
-          {typeof params.orgId === "string" && actorId &&
-            <P6FloatingAssistant key={JSON.stringify([actorId,pathname])} orgId={params.orgId} pathname={pathname} />}
+
         </div>
       </div>
     </div>

@@ -101,6 +101,7 @@ test('the read drawer separates evidence, first-pass result and client decision 
   '@/lib/p6-ui/formatters':formatters,
   '@/lib/projects/deliverableReadDecision':readDecision,
   './ProjectDeliverableEvidence':{ProjectDeliverableEvidence:()=>null},
+  './ProjectDeliveryInvoiceReview':{ProjectDeliveryInvoiceReview:()=>null},
  };
  new Function('require','exports',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText)((name:string)=>deps[name]??require(name),exports);
  const render=(qualityHref:string|null)=>renderToStaticMarkup(React.createElement(exports.ProjectDeliverableReadDrawer as React.ComponentType<Record<string,unknown>>,{row,onClose:()=>{},qualityHref}));

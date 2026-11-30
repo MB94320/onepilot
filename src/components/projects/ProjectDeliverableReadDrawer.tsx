@@ -8,9 +8,10 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {deliverableReadDecision} from '@/lib/projects/deliverableReadDecision';
 import {ProjectDeliverableEvidence} from './ProjectDeliverableEvidence';
+import {ProjectDeliveryInvoiceReview} from './ProjectDeliveryInvoiceReview';
 
-export function ProjectDeliverableReadDrawer({row,onClose,onEdit,qualityHref}:{
- row:Record<string,unknown>;onClose:()=>void;onEdit?:()=>void;qualityHref:string|null;
+export function ProjectDeliverableReadDrawer({row,project,onClose,onEdit,qualityHref}:{
+ row:Record<string,unknown>;project:Record<string,unknown>;onClose:()=>void;onEdit?:()=>void;qualityHref:string|null;
 }){
  const english=useP6SelectorLanguage()==='EN';
  const text=(fr:string,en:string)=>english?en:fr;
@@ -48,5 +49,6 @@ export function ProjectDeliverableReadDrawer({row,onClose,onEdit,qualityHref}:{
    <ProjectDeliverableEvidence row={row} surface="projects"/>
    {evidence.recordedDelivery&&<p className="mt-3 text-sm">{text('La date de remise est enregistrée. La preuve de transmission ne peut pas être vérifiée depuis cette fiche.','The delivery date is recorded. The transmission evidence cannot be verified from this record.')}</p>}
   </P6SectionCard>
+  <ProjectDeliveryInvoiceReview row={row} project={project}/>
  </P6Drawer>;
 }

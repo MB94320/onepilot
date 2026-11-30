@@ -24,8 +24,8 @@ export async function getUiContext(reference?: string) {
   const tenants = visibleTenants(organizations.data ?? [], memberships, isFounder);
   const active = reference ? tenants.find(t => t.id === reference || t.slug === reference) : null;
   if (reference && !active) throw new Error("TENANT_DENIED");
-  const modules = ["pilotage","commerce","projects","resources","quality","finance","documents"];
-  // Seven fixed independent decisions, not per-row requests. Actual routes still enforce server guards.
+  const modules = ["pilotage","commerce","projects","resources","quality","finance","documents","ai"];
+  // Fixed independent decisions, not per-row requests. Actual routes still enforce server guards.
   const decisions = active ? await Promise.all(modules.map(async module => {
     const decision = await db.rpc("p6one_authorize" as never, {p_organization_id:active.id,p_module_key:module,p_permission_key:"READ"} as never);
     if (decision.error || typeof decision.data !== 'boolean') throw new UiContextUnavailable('module-authorization');
@@ -38,5 +38,5 @@ export async function getUiContext(reference?: string) {
     if (decision.error || typeof decision.data !== 'boolean') throw new UiContextUnavailable('admin-authorization');
     canAdmin=decision.data===true;
   }
-  return { isFounder, tenants, canAdmin, allowedModules: [...decisions.filter((module): module is string => module !== null),...(active&&isFounder?['ai']:[])] };
+  return { isFounder, tenants, canAdmin, allowedModules: decisions.filter((module): module is string => module !== null) };
 }

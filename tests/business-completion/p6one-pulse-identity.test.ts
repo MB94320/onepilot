@@ -116,7 +116,7 @@ test('Pulse only forwards a message when the user selects BYOK and the project r
  const projectCode='PRJ-2026-003';
  const question='What risks affect PRJ-2026-003?';
 
- async function send(provider:string|null,readStatus=200,reportedCode=projectCode) {
+ async function send(provider:string|null,readStatus=200,reportedCode=projectCode,draft=question) {
   const calls:{url:string;init:RequestInit}[]=[];
   const turns:Record<string,unknown>[]=[];
   let submit:((event:{preventDefault:()=>void})=>void)|undefined;
@@ -132,23 +132,27 @@ test('Pulse only forwards a message when the user selects BYOK and the project r
    react:{useEffect:()=>{},useId:()=>'chat',useRef:(value:unknown)=>({current:value}),
     useState:(initial:unknown)=>{
      const index=stateIndex++;
-     return [index===0?question:index===1?provider:initial,()=>{}];
+     return [index===0?draft:index===1?provider:initial,()=>{}];
     }},
    'react/jsx-runtime':elements,
    'next/link':()=>null,
    '@/components/golden/GoldenPage':{goldenSecondaryButtonClassName:'',goldenPanelClassName:''},
    '@/components/p6/P6Primitives':{P6Button:'button'},
-   '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:'tenant',slug:org},allowedModules:['ai','documents','projects','quality']})},
+   '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:'tenant',slug:org},allowedModules:['ai','documents','projects','quality','finance']})},
    '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>'EN'},
-   '@/lib/business/assistantProjectFacts':{assistantProjectId:(value:string)=>value===projectId?value:null},
+   '@/lib/business/assistantProjectFacts':{assistantProjectId:(value:string)=>value===projectId?value:null,assistantProjectReference:(value:string)=>value.trim()||null},
    '@/lib/business/pulseChatContext':{pulseChatProjectReference,pulseChatSources},
-   '@/lib/business/assistantTopics':{assistantSourceLabelsEn:{}},
+   '@/lib/business/assistantTopics':{assistantDomains:[],assistantSourceLabelsEn:{}},
    '@/lib/p6-ui/formatters':{formatP6Number:(value:number)=>String(value)},
    '@/components/branding/P6PulseIcon':{P6PulseIcon:()=>null},
    './P6PulseConversationSession':{usePulseConversation:()=>({turns:[],add:(turn:Record<string,unknown>)=>turns.push(turn),reset:()=>{}})},
   };
   const fakeFetch=async(url:string,init:RequestInit)=>{
    calls.push({url,init});
+   if(url.endsWith('/ai/analyze'))return Response.json({status:'answered',answer:'Recognised revenue: 1,800 euros.',links:[
+    {label:'Finance',href:'/orion/finance/marges'},
+    {label:'Different tenant',href:'/nexa/finance/marges'},
+   ]});
    return init.method==='POST'
     ? Response.json({source:{projectId,code:reportedCode},result:{analysis:'Review the two open risks.',citations:['risks'],recommendations:[],proposedActions:[]},provider,model:'sku'})
     : Response.json({facts:{projectId,code:projectCode,name:'ORION'}},{status:readStatus});
@@ -168,6 +172,12 @@ test('Pulse only forwards a message when the user selects BYOK and the project r
  assert.equal(internal.calls[0].init.method,undefined);
  assert.equal(internal.calls[0].init.body,undefined);
  assert.equal(internal.turns[0].reply,undefined);
+ const finance=await send(null,200,projectCode,'What is our total margin?');
+ assert.equal(finance.calls.length,1);
+ assert.equal(finance.calls[0].url,'/api/organizations/orion/ai/analyze');
+ assert.deepEqual(JSON.parse(String(finance.calls[0].init.body)),{question:'What is our total margin?',language:'EN',context:{}});
+ assert.equal(finance.turns[0].internalAnswer,'Recognised revenue: 1,800 euros.');
+ assert.deepEqual(finance.turns[0].links,[{label:'Finance',href:'/orion/finance/marges'}]);
  const external=await send('anthropic');
  assert.equal(external.calls.length,2);
  assert.deepEqual(JSON.parse(String(external.calls[1].init.body)),{

@@ -44,6 +44,8 @@ export function P6FloatingAssistant({orgId,pathname}:{orgId:string;pathname:stri
   const initialTopic=domain&&defaultIntent?{domain:domain.id,intent:defaultIntent.id}:undefined;
   const clients=entry.key==="finance"?query.getAll("finance_client"):[];
   const client=assistantProjectId(clients.length===1?clients[0]:"");
+  const periods=entry.key==="finance"?query.getAll("finance_month"):[];
+  const period=periods.length===1?periods[0]:null;
   const contextLabel=getShellModuleLabel(getShellCopy(language),entry.key,entry.label);
   const title=english?"Open P6ONE AI":"Ouvrir P6ONE AI";
 
@@ -54,13 +56,13 @@ export function P6FloatingAssistant({orgId,pathname}:{orgId:string;pathname:stri
 
   return <>
     <P6Button ref={launcher} data-p6-pulse-launcher variant="primary"
-      className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-3 z-30 size-[54px] rounded-full !border-indigo-700 !bg-indigo-700 !p-0 !text-white shadow-lg shadow-indigo-700/20 ring-4 ring-indigo-100 hover:!bg-indigo-800 focus-visible:ring-indigo-400 dark:!border-indigo-500 dark:!bg-indigo-600 dark:ring-indigo-400/25 dark:hover:!bg-indigo-500"
+      className="mr-4 !size-9 shrink-0 !rounded-lg !p-0 shadow-sm sm:mr-5 lg:mr-6"
       aria-haspopup="dialog" popoverTarget={panelId} aria-label={title} title={title}>
-      <P6PulseIcon aria-hidden className="size-7 shrink-0" />
+      <P6PulseIcon aria-hidden className="size-5 shrink-0" />
     </P6Button>
     <section ref={panel} id={panelId} popover="auto" role="dialog" aria-label="P6ONE AI"
       onToggle={event=>{if(event.newState==="open")setStarted(true);}}
-      className="fixed inset-auto bottom-[max(5rem,calc(env(safe-area-inset-bottom)+4rem))] right-3 m-0 max-h-[calc(100dvh-6rem)] w-[min(27rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-indigo-200 bg-white text-slate-950 shadow-2xl dark:border-slate-600 dark:bg-slate-900 dark:text-slate-50">
+      className="fixed inset-auto right-3 top-[max(4.5rem,env(safe-area-inset-top))] m-0 max-h-[calc(100dvh-5.25rem)] w-[min(29rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border border-indigo-200 bg-white text-slate-950 shadow-2xl sm:right-5 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-50">
       <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/85 px-3 py-1.5 dark:border-slate-700 dark:bg-slate-950/65">
         <Link className={goldenSecondaryButtonClassName+" !min-h-8"} href={tenantPath+"/p6one-ai"} onClick={close}>
           {english?"P6ONE AI workspace":"Espace P6ONE AI"}<ArrowUpRight aria-hidden className="size-3.5"/>
@@ -69,7 +71,7 @@ export function P6FloatingAssistant({orgId,pathname}:{orgId:string;pathname:stri
           <X aria-hidden className="size-4"/>
         </P6Button>
       </header>
-      {started&&<PulseChat key={JSON.stringify([project,client])} compact orgId={orgId} project={project} client={client} initialTopic={initialTopic} contextLabel={contextLabel}/>}
+      {started&&<PulseChat key={JSON.stringify([project,client,period])} compact orgId={orgId} project={project} client={client} period={period} initialTopic={initialTopic} contextLabel={contextLabel}/>}
     </section>
   </>;
 }

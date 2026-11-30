@@ -15,6 +15,7 @@ test('a selected Finance period opens only its exact tenant-scoped Project 360 s
  assert.deepEqual(result,{
   state:'available',projectId,
   href:`/Asteria%20Industries/projects/${projectId}?view=finance`,
+  deliveryHref:`/Asteria%20Industries/projects/${projectId}?view=quality#project-deliverables-register`,
  });
 });
 

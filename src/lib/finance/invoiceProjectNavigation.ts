@@ -12,7 +12,7 @@ type FinanceProjectSource={
 };
 
 export type FinancePeriodProjectSource=
- |{state:'available';projectId:string;href:string}
+ |{state:'available';projectId:string;href:string;deliveryHref:string}
  |{state:'unavailable'};
 
 /** Resolve the project only from the selected Finance row and the current
@@ -36,5 +36,6 @@ export function financePeriodProjectSource(
  return {
   state:'available',projectId,
   href:`/${encodeURIComponent(organization)}/projects/${projectId}?${query.toString()}`,
+  deliveryHref:`/${encodeURIComponent(organization)}/projects/${projectId}?view=quality#project-deliverables-register`,
  };
 }
