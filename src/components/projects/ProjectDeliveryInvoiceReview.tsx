@@ -8,6 +8,7 @@ import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {deliverableReadDecision} from '@/lib/projects/deliverableReadDecision';
 import {projectPlanningTaskId} from '@/lib/projects/projectDetailNavigation';
+import {projectBillingDeliveryHref} from '@/lib/projects/projectBillingDeliveryNavigation';
 import {projectHandoverOrderId} from '@/lib/projects/projectSemantics';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 
@@ -29,7 +30,7 @@ export function ProjectDeliveryInvoiceReview({row,project}:{
  const {clientDecision,evidence}=deliverableReadDecision(row,locale);
  const date=formatP6Date(typeof row.actual_delivery_date==='string'?row.actual_delivery_date:null,{locale,fallback:missing});
  const base='/'+encodeURIComponent(orgId);
- const invoiceHref=base+'/finance/facturation?'+new URLSearchParams({finance_project:projectId});
+ const invoiceHref=projectBillingDeliveryHref(orgId,row);
  const orderId=allowedModules.includes('commerce')?projectHandoverOrderId(project):null;
 
  return <P6SectionCard title={text('Préparer la facturation · BL / BdF','Prepare invoicing · delivery note and billing request')}>
@@ -48,9 +49,9 @@ export function ProjectDeliveryInvoiceReview({row,project}:{
    {orderId&&<Link href={base+'/commandes/'+orderId} prefetch={false} className={goldenSecondaryButtonClassName}>
     {text('Ouvrir la commande d’origine','Open the source order')}
    </Link>}
-   <Link href={invoiceHref} prefetch={false} className={goldenSecondaryButtonClassName}>
-    {text('Ouvrir la facturation du projet','Open project invoicing')}
-   </Link>
+   {invoiceHref&&<Link href={invoiceHref} prefetch={false} className={goldenSecondaryButtonClassName}>
+    {text('Rapprocher ce livrable dans Facturation','Review this deliverable in Billing')}
+   </Link>}
   </div>
  </P6SectionCard>;
 }

@@ -8,7 +8,7 @@ import {P6Button} from "@/components/p6/P6Primitives";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {assistantProjectId,assistantProjectReference,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
-import {pulseChatProjectReference,pulseChatSources,type PulseChatTopic} from "@/lib/business/pulseChatContext";
+import {pulseChatIsFollowUp,pulseChatProjectReference,pulseChatSources,type PulseChatTopic} from "@/lib/business/pulseChatContext";
 import {assistantDomains,assistantSourceLabelsEn} from "@/lib/business/assistantTopics";
 import {formatP6Number} from "@/lib/p6-ui/formatters";
 import {P6PulseIcon} from "@/components/branding/P6PulseIcon";
@@ -71,6 +71,9 @@ const copy = {
     organization:"Organisation", domain:"Domaine", autoDomain:"Détection automatique", period:"Période", references:"Références projet",
     referenceHint:"Ex. PRJ-2026-003", severalHint:"2 à 6 références séparées par des virgules", clientHint:"Identifiant du client",
     invalidScope:"Vérifiez le projet, le client ou la période indiqués.", insufficient:"Je n’ai pas assez de données vérifiables dans ce périmètre pour répondre.",
+    followUp:"Et pour ce mois-ci ?", directoryLoading:"Chargement des choix autorisés…",
+    directoryUnavailable:"Liste indisponible. Vous pouvez saisir une référence autorisée.", directoryLimited:"Premiers résultats accessibles. Saisissez la référence pour un autre projet.",
+    chooseProject:"Ajouter un projet", chooseClient:"Choisir un client",
     guidance:"Les sources citées peuvent vous aider à vérifier ce point. Les données disponibles ne permettent pas de répondre directement.",
     projectSummary:"Voici les faits disponibles sur le projet demandé.", analysisUnavailable:"La lecture métier est indisponible. Vous pouvez ouvrir les sources autorisées.",
   },
@@ -89,6 +92,9 @@ const copy = {
     organization:"Organization", domain:"Domain", autoDomain:"Automatic detection", period:"Period", references:"Project references",
     referenceHint:"E.g. PRJ-2026-003", severalHint:"2 to 6 references separated by commas", clientHint:"Client ID",
     invalidScope:"Check the project, client or period you entered.", insufficient:"There is not enough verifiable data in this scope to answer.",
+    followUp:"And for this month?", directoryLoading:"Loading available choices…",
+    directoryUnavailable:"The list is unavailable. You can enter an authorized reference.", directoryLimited:"First available results. Enter the reference for another project.",
+    chooseProject:"Add a project", chooseClient:"Choose a client",
     guidance:"The cited sources can help you check this. The available data does not support a direct answer.",
     projectSummary:"Here are the available facts for the requested project.", analysisUnavailable:"Business data is unavailable. You can open the authorized sources.",
   },
@@ -117,6 +123,9 @@ function providerReply(value:unknown,facts:AssistantProjectFacts,provider:PulseC
 }
 
 type AnalysisScope = "page" | "portfolio" | "project" | "projects" | "client";
+type DirectoryProject = {id:string; code:string; name:string; client_id:string|null; client_name:string|null};
+type ContextDirectory = {scope:string; projects:DirectoryProject[]; limited:boolean; failed:boolean};
+const directoryLimit = 150;
 
 const domainsEn:Record<string,string>={commerce:"Sales",project:"Projects",hr:"Human Resources",skills:"Skills",quality:"Quality",finance:"Finance",ged:"Documents",pilotage:"Management",admin:"Administration"};
 
@@ -139,7 +148,7 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
   const {active,allowedModules,loading,switching,error,tenants,switchTo} = useP6Tenant();
   const english = useP6SelectorLanguage()==="EN";
   const labels = copy[english?"EN":"FR"];
-  const {turns,add,reset} = usePulseConversation();
+  const {scope:conversationScope,turns,add,reset} = usePulseConversation();
   const id=useId();
   const input=useRef<HTMLTextAreaElement>(null);
   const log=useRef<HTMLDivElement>(null);
@@ -154,21 +163,52 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
   const [scopeError,setScopeError]=useState(false);
   const usePageContext=scope==="page";
   const [pending,setPending]=useState<{question:string;provider:boolean}|null>(null);
+  const [options,setOptions]=useState<"context"|"advanced"|null>(null);
+  const [directory,setDirectory]=useState<ContextDirectory|null>(null);
   const routeLabels=routingCopy[english?"EN":"FR"];
   const citationLabels={project:labels.project,dates:labels.dates,tasks:labels.tasks,risks:labels.risks,actions:labels.actions};
   const ready=active && (active.id===orgId||active.slug===orgId) && !loading && !switching && !error
     && allowedModules.includes("ai") && allowedModules.includes("documents");
 
+  const organizationId=ready?active.id:null;
+  const needsDirectory=Boolean(organizationId&&conversationScope&&options==="context"&&["project","projects","client"].includes(scope)
+    &&(allowedModules.includes("projects")||allowedModules.includes("finance")));
+  const directoryReady=directory?.scope===conversationScope && directory!==null;
+  const directoryProjects=directoryReady?directory.projects:[];
+  const directoryClients=[...new Map(directoryProjects.flatMap(item=>item.client_id&&item.client_name
+    ?[[item.client_id,item.client_name] as const]:[]))].sort((a,b)=>a[1].localeCompare(b[1]));
+
   useEffect(()=>()=>request.current?.abort(),[]);
   useEffect(()=>{
-    if (log.current) log.current.scrollTop=log.current.scrollHeight;
-  },[turns,pending]);
+    const scroller=compact?log.current?.closest("[popover]"):log.current;
+    if (scroller&&(turns.length||pending)) scroller.scrollTop=scroller.scrollHeight;
+  },[compact,turns,pending]);
+  useEffect(()=>{
+    if (!needsDirectory||!organizationId||directoryReady) return;
+    const controller=new AbortController();
+    void (async () => {
+      try {
+        const {createClient}=await import("@/lib/supabase/client");
+        if (controller.signal.aborted) return;
+        const result=await createClient().from("project_projects").select("id,code,name,client_id,client_name")
+          .eq("organization_id",organizationId).is("archived_at",null).order("code").order("id")
+          .limit(directoryLimit+1).abortSignal(controller.signal);
+        if (result.error) throw result.error;
+        if (!controller.signal.aborted) setDirectory({scope:conversationScope,projects:result.data.slice(0,directoryLimit),
+          limited:result.data.length>directoryLimit,failed:false});
+      } catch {
+        if (!controller.signal.aborted) setDirectory({scope:conversationScope,projects:[],limited:false,failed:true});
+      }
+    })();
+    return ()=>controller.abort();
+  },[conversationScope,directoryReady,needsDirectory,organizationId]);
 
   function newConversation() {
     request.current?.abort();
     request.current=null;
     setPending(null);
     setDraft("");
+    setOptions(null);
     setProvider(null);
     setScope("page");
     setManualDomain("");
@@ -197,6 +237,8 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
     if (invalid) return;
 
     const previous=turns.at(-1);
+    const follows=pulseChatIsFollowUp(question);
+    const previousAnalysis=follows&&(!manualDomain||manualDomain==="finance")?previous?.analysisQuestion:undefined;
     const lastTopics=previous?.topics??previous?.topic??(usePageContext?initialTopic:undefined);
     const namedReference=pulseChatProjectReference(question);
     const contextualProject=chosenProject??(usePageContext?project:null);
@@ -210,7 +252,7 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
         ? contextualProject??previous?.facts?.projectId
         : null)
       : null;
-    const financeQuestion=manualDomain==="finance"||source?.topics.some(topic=>topic.domain==="finance");
+    const financeQuestion=manualDomain==="finance"||Boolean(previousAnalysis)||source?.topics.some(topic=>topic.domain==="finance");
     const readProject=Boolean(reference&&(provider||!financeQuestion));
     setDraft("");
     if (provider&&!reference) {
@@ -236,11 +278,16 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
         const response=await fetch("/api/organizations/"+encodeURIComponent(orgId)+"/ai/analyze",{
           method:"POST",headers:{"Content-Type":"application/json"},signal:controller.signal,
           credentials:"same-origin",cache:"no-store",
-          body:JSON.stringify({question,language:english?"EN":"FR",context,previousQuestion:previous?.question}),
+          body:JSON.stringify({question,language:english?"EN":"FR",context,previousQuestion:previousAnalysis}),
         });
         const answer=parseInternalAnswer(await response.json().catch(()=>null),orgId);
         turn.internalAnswer=answer?.answer??(response.status===401||response.status===403?labels.insufficient:labels.analysisUnavailable);
         if(answer&&answer.status!=="unsupported") turn.links=answer.links;
+        // Keep the last explicit subject when another follow-up changes only the time window.
+        if(response.ok&&answer?.status==="answered") {
+          const explicitTopics=pulseChatSources(question,orgId,allowedModules)?.topics;
+          turn.analysisQuestion=explicitTopics?.some(topic=>topic.domain==="finance")?question:previousAnalysis??question;
+        } else if(response.ok&&answer?.status==="insufficient") turn.analysisQuestion=previousAnalysis;
         return;
       }
       if(!reference)return;
@@ -294,8 +341,14 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
   const assistantBubble=messageClass+" space-y-2 rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3 py-2 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-50";
   const currentPageLabel=[contextLabel,project?routeLabels.selectedProject:null,client?routeLabels.selectedClient:null,period].filter(Boolean).join(" · ");
   const scopeLabels={page:labels.page,portfolio:labels.portfolio,project:labels.projectScope,projects:labels.projects,client:labels.client};
-  const activeContext=usePageContext?currentPageLabel||labels.page:scopeLabels[scope];
   const allowedDomains=assistantDomains.filter(item=>allowedModules.includes(item.module));
+  const domainName=allowedDomains.find(item=>item.id===manualDomain);
+  const activeContext=[
+    usePageContext?currentPageLabel||labels.page:scopeLabels[scope],
+    domainName?(english?domainsEn[domainName.id]??domainName.label:domainName.label):null,
+    manualPeriod,
+  ].filter(Boolean).join(" · ");
+  const availableProjects=directoryProjects.filter(item=>!projectReferences.split(",").some(reference=>reference.trim().toLowerCase()===item.code.toLowerCase()));
   const contextInput="min-w-0 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900";
 
   return <section className={"flex min-w-0 flex-col text-slate-950 dark:text-slate-50 "+(compact?"":goldenPanelClassName)} aria-labelledby={id}>
@@ -312,10 +365,17 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
         </P6Button>
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-700 dark:text-slate-300">
-        <span>{activeContext}</span>
-        <details className="basis-auto">
-          <summary className="cursor-pointer rounded px-1 py-0.5 font-semibold text-indigo-800 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-indigo-200 dark:hover:bg-indigo-950">{routeLabels.switchContext}</summary>
-          <fieldset className="mt-2 grid gap-2 sm:grid-cols-2" disabled={Boolean(pending)}>
+        <span className="me-auto min-w-0 break-words">{activeContext}</span>
+        <P6Button variant="ghost" className="!min-h-7 !px-1.5 !py-0.5 !text-xs" aria-expanded={options==="context"}
+          aria-controls={options==="context"?id+"-context":undefined} onClick={()=>{setOptions(options==="context"?null:"context");}}>
+          {routeLabels.switchContext}
+        </P6Button>
+        {allowedModules.includes("projects")&&<P6Button variant="ghost" className="!min-h-7 !px-1.5 !py-0.5 !text-xs"
+          aria-expanded={options==="advanced"} aria-controls={options==="advanced"?id+"-advanced":undefined}
+          onClick={()=>{setOptions(options==="advanced"?null:"advanced");}}>
+          {labels.advanced}{provider?" · "+providerNames[provider]:""}
+        </P6Button>}
+        {options==="context"&&<fieldset id={id+"-context"} className="grid w-full gap-2 rounded-lg bg-slate-50 p-2 sm:grid-cols-2 dark:bg-slate-800" disabled={Boolean(pending)}>
             {(tenants??[]).length>1&&<label className="grid gap-1">{labels.organization}<select className={contextInput} value={active.id} onChange={event=>void switchTo(event.target.value)}>
               {tenants.map(tenant=><option key={tenant.id} value={tenant.id}>{tenant.name}</option>)}
             </select></label>}
@@ -327,10 +387,47 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
               {Object.entries(scopeLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
             </select></label>
             <label className="grid gap-1">{labels.period}<input type="month" className={contextInput} value={manualPeriod} onChange={event=>setManualPeriod(event.target.value)}/></label>
-            {(scope==="project"||scope==="projects")&&<label className="grid gap-1 sm:col-span-2">{labels.references}<input className={contextInput} maxLength={480} value={projectReferences} onChange={event=>setProjectReferences(event.target.value)} placeholder={scope==="project"?labels.referenceHint:labels.severalHint}/></label>}
-            {scope==="client"&&<label className="grid gap-1 sm:col-span-2">{labels.client}<input className={contextInput} maxLength={36} value={manualClient} onChange={event=>setManualClient(event.target.value)} placeholder={client??labels.clientHint}/></label>}
-          </fieldset>
-        </details>
+            {(scope==="project"||scope==="projects")&&<>
+              {availableProjects.length>0&&<label className="grid gap-1 sm:col-span-2">
+                {scope==="project"?labels.projectScope:labels.chooseProject}
+                <select className={contextInput} value="" disabled={scope==="projects"&&projectReferences.split(",").filter(ref=>ref.trim()).length>=6}
+                  onChange={event=>{
+                    const selected=event.target.value;
+                    if (selected) setProjectReferences(previous=>scope==="project"?selected:[previous.trim(),selected].filter(Boolean).join(", "));
+                  }}>
+                  <option value="">{scope==="project"?labels.referenceHint:labels.chooseProject}</option>
+                  {availableProjects.map(item=><option key={item.id} value={item.code}>{item.code} · {item.name}</option>)}
+                </select>
+              </label>}
+              <label className="grid gap-1 sm:col-span-2">{labels.references}
+                <input className={contextInput} maxLength={480} value={projectReferences} onChange={event=>setProjectReferences(event.target.value)}
+                  placeholder={scope==="project"?labels.referenceHint:labels.severalHint}/>
+              </label>
+            </>}
+            {scope==="client"&&(directoryClients.length?<label className="grid gap-1 sm:col-span-2">{labels.client}
+              <select className={contextInput} value={manualClient||client||""} onChange={event=>setManualClient(event.target.value)}>
+                <option value="">{labels.chooseClient}</option>
+                {client&&!directoryClients.some(([id])=>id===client)&&<option value={client}>{routeLabels.selectedClient}</option>}
+                {directoryClients.map(([id,name])=><option key={id} value={id}>{name}</option>)}
+              </select>
+            </label>:<label className="grid gap-1 sm:col-span-2">{labels.client}
+              <input className={contextInput} maxLength={36} value={manualClient} onChange={event=>setManualClient(event.target.value)} placeholder={client??labels.clientHint}/>
+            </label>)}
+            {needsDirectory&&(!directoryReady||directory.failed||directory.limited)&&<p role="status" className="sm:col-span-2">
+              {!directoryReady?labels.directoryLoading:directory.failed?labels.directoryUnavailable:labels.directoryLimited}
+            </p>}
+          </fieldset>}
+        {options==="advanced"&&allowedModules.includes("projects")&&<label id={id+"-advanced"} className="grid w-full gap-1 rounded-lg bg-slate-50 p-2 dark:bg-slate-800">
+          {routeLabels.mode}
+          <select value={provider??""} disabled={Boolean(pending)} className={contextInput}
+            onChange={event=>{
+              const value=event.target.value;
+              setProvider(Object.hasOwn(providerNames,value)?value as PulseChatProvider:null);
+            }}>
+            <option value="">{routeLabels.internal}</option>
+            {Object.entries(providerNames).map(([value,label])=><option key={value} value={value}>{label} · BYOK</option>)}
+          </select>
+        </label>}
         {!compact&&<Link className={goldenSecondaryButtonClassName+" !min-h-8"} prefetch={false}
           href={"/"+encodeURIComponent(orgId)+"/p6one-ai?ai_area=providers"}>
           {english?"AI providers":"Fournisseurs IA"}
@@ -338,7 +435,7 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
       </div>
     </header>
     <div ref={log} role="log" aria-live="polite" aria-label={labels.history}
-      className={"min-w-0 space-y-3 overflow-y-auto border-y border-slate-200 bg-slate-100/75 px-3 py-3 text-sm leading-relaxed dark:border-slate-700 dark:bg-slate-950/70 sm:px-4 "+(compact?"max-h-[min(20rem,48dvh)]":"max-h-[min(32rem,62dvh)]")}>
+      className={"min-w-0 space-y-3 border-y border-slate-200 bg-slate-100/75 px-3 py-3 text-sm leading-relaxed dark:border-slate-700 dark:bg-slate-950/70 sm:px-4 "+(compact?"":"max-h-[min(32rem,62dvh)] overflow-y-auto")}>
       <div className={assistantBubble}>
         <p>{labels.welcome}</p>
         {!turns.length&&!provider&&<p className="text-xs leading-snug text-slate-700 dark:text-slate-200">{labels.available}</p>}
@@ -382,7 +479,11 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
               </Link>
             </li>)}</ul>
           </details>}
-
+          {!pending&&!provider&&turn.analysisQuestion&&index===turns.length-1&&<P6Button variant="ghost"
+            className="!min-h-7 !px-1.5 !py-0.5 !text-xs"
+            onClick={()=>{setDraft(labels.followUp);input.current?.focus();}}>
+            {labels.followUp}
+          </P6Button>}
         </div>
       </article>)}
       {pending&&<div className="space-y-2">
@@ -390,24 +491,7 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
         <p role="status" className={assistantBubble}>{pending.provider?routeLabels.waiting:labels.lookup}</p>
       </div>}
     </div>
-    <footer className="shrink-0 space-y-1.5 px-3 py-2 sm:px-4">
-      {allowedModules.includes("projects")&&<details className="text-xs text-slate-700 dark:text-slate-200">
-        <summary className="w-fit cursor-pointer rounded py-0.5 font-semibold focus-visible:outline-2 focus-visible:outline-indigo-500">
-          {labels.advanced}{provider?" · "+providerNames[provider]:""}
-        </summary>
-        <label className="flex flex-wrap items-center gap-2 py-1">
-          <span className="sr-only">{routeLabels.mode}</span>
-          <select value={provider??""} disabled={Boolean(pending)}
-            className="max-w-full rounded-md border border-slate-400 bg-white px-2 py-1.5 dark:border-slate-500 dark:bg-slate-900"
-            onChange={event=>{
-              const value=event.target.value;
-              setProvider(Object.hasOwn(providerNames,value)?value as PulseChatProvider:null);
-            }}>
-            <option value="">{routeLabels.internal}</option>
-            {Object.entries(providerNames).map(([value,label])=><option key={value} value={value}>{label} · BYOK</option>)}
-          </select>
-        </label>
-      </details>}
+    <footer className={"shrink-0 space-y-1.5 px-3 py-2 sm:px-4 "+(compact?"sticky bottom-0 border-t border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900":"")}>
       {scopeError&&<p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{labels.invalidScope}</p>}
       {provider&&<p id={id+"-provider"} className="text-xs leading-snug text-slate-800 dark:text-slate-200">{routeLabels.warning}</p>}
       <form onSubmit={event=>void send(event)} className="flex min-w-0 items-end gap-1.5 rounded-xl border border-slate-400 bg-white p-1.5 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-400/40 dark:border-slate-500 dark:bg-slate-950 dark:focus-within:border-indigo-400">

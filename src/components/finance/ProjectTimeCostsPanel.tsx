@@ -15,7 +15,7 @@ type Consumer = 'finance' | 'pilotage';
 type ProjectionRpc = (name: 'p6one_project_time_cost_projection', parameters: {
   p_organization_id: string; p_project_id: string | null; p_month: string; p_consumer: Consumer;
 }) => PromiseLike<{data: unknown; error: unknown}>;
-const defaults = {time_cost_month: ''};
+const defaults = {time_cost_month: '', time_cost_status: ''};
 
 const translations = {
   FR: {
@@ -26,7 +26,7 @@ const translations = {
     projectionRule: 'Imputations confirmées et en attente. Les lignes à corriger sont exclues de la projection du projet.',
     submitted: 'En attente de validation', approved: 'Confirmés sur le projet', rejected: 'À corriger ou à réaffecter',
     accounting: 'Le réalisé comptable, le budget, les coûts supports et la prévision à terminaison restent issus du registre Finance. Leur rapprochement avec les coûts de temps doit être établi avant tout cumul.',
-    detail: 'Voir les pointages autorisés', approvedHours: 'Heures approuvées',
+    detail: 'Filtrer par ressource dans Temps et activités', status: 'Statut des pointages', allStatuses: 'Tous les statuts', approvedHours: 'Heures approuvées',
   },
   EN: {
     title: 'Project time costs', month: 'Time valuation month', loading: 'Reading time costs…',
@@ -36,17 +36,19 @@ const translations = {
     projectionRule: 'Confirmed and pending allocations. Entries requiring correction are excluded from the project projection.',
     submitted: 'Pending validation', approved: 'Confirmed on the project', rejected: 'Requires correction or reassignment',
     accounting: 'Accounting actuals, budgets, overheads and estimates at completion come from the Finance register. Reconcile them with time costs before combining amounts.',
-    detail: 'View authorised time entries', approvedHours: 'Approved hours',
+    detail: 'Filter by resource in Time and activities', status: 'Time entry status', allStatuses: 'All statuses', approvedHours: 'Approved hours',
   },
 };
 
-export function ProjectTimeCostsPanel({organizationId, orgId, projectId, projectLabel, year, consumer, canOpenTime}: {
+export function ProjectTimeCostsPanel({organizationId, orgId, projectId, projectLabel, year, consumer, canOpenTime, financeMonth, onFinanceMonthChange}: {
   organizationId: string;
   orgId: string;
   projectId: string | null;
   projectLabel?: string;
   year: string | null;
   consumer: Consumer;
+  financeMonth?: string;
+  onFinanceMonthChange?: (month: string) => void;
   canOpenTime: boolean;
 }) {
   const language = useP6SelectorLanguage() === 'EN' ? 'EN' : 'FR';
@@ -54,7 +56,7 @@ export function ProjectTimeCostsPanel({organizationId, orgId, projectId, project
   const copy = translations[language];
   const [scope, setScope] = useWorkspaceQuery(defaults);
   const currentMonth = new Date().toISOString().slice(0, 7);
-  const requestedMonth = projectTimeCostMonth(scope.time_cost_month);
+  const requestedMonth = projectTimeCostMonth(financeMonth ?? scope.time_cost_month);
   const month = requestedMonth && (!year || requestedMonth.startsWith(`${year}-`))
     ? requestedMonth : defaultProjectTimeCostMonth(year, currentMonth);
   const projection = useQuery({
@@ -73,6 +75,8 @@ export function ProjectTimeCostsPanel({organizationId, orgId, projectId, project
   });
   const monthLabel = formatP6Month(`${month}-01`, {locale});
   const categories = projection.isSuccess ? projection.data : [];
+  const selectedStatus = projectTimeCostStates.find(state => state === scope.time_cost_status);
+  const displayedStates = selectedStatus ? [selectedStatus] : projectTimeCostStates;
   const total = projectTimeCostProjection(categories);
   const approvedHours = projectTimeCostHours(categories, 'approved');
   const renderMoney = (rows: readonly {amount: number | null; currency: string | null}[]) => rows.length === 0
@@ -80,26 +84,37 @@ export function ProjectTimeCostsPanel({organizationId, orgId, projectId, project
     : rows.map(({amount, currency}) => amount === null || currency === null
       ? `${currency ? `${currency} · ` : ''}${copy.unavailable}`
       : formatP6Currency(amount, {currency, locale, precision: 2, fallback: copy.unavailable})).join(' · ');
-  const timeHref = projectId && canOpenTime ? `/${encodeURIComponent(orgId)}/rh/temps-activites?${new URLSearchParams({
-    project: `project:${projectId}`, timeProjectDetail: `summary-project:${projectId}`,
+  const timeHref = canOpenTime ? `/${encodeURIComponent(orgId)}/rh/temps-activites?${new URLSearchParams({
+    ...(projectId ? {project: `project:${projectId}`, timeProjectDetail: `summary-project:${projectId}`} : {}),
     period: `month:${month}`,
   })}` : null;
 
   return <GoldenBlock icon={CircleDollarSign} title={copy.title} semantic="finance"
     subtitle={`${projectLabel ?? (projectId ? copy.project : copy.portfolio)} · ${monthLabel}`}
-    right={<label className="grid gap-1 text-xs">{copy.month}<input type="month" className={goldenInputClassName}
+    right={<div className="flex flex-wrap gap-2"><label className="grid gap-1 text-xs">{copy.month}<input type="month" className={goldenInputClassName}
       value={month} min={year ? `${year}-01` : '1900-01'} max={year ? `${year}-12` : '9999-12'}
-      onChange={event => { if (projectTimeCostMonth(event.target.value)) setScope({time_cost_month: event.target.value}); }}/></label>}>
+      onChange={event => {
+        const nextMonth = projectTimeCostMonth(event.target.value);
+        if (nextMonth && onFinanceMonthChange) onFinanceMonthChange(nextMonth);
+        else if (nextMonth) setScope({time_cost_month: nextMonth});
+      }}/></label>
+      {consumer === 'finance' && <label className="grid gap-1 text-xs">{copy.status}
+        <select className={goldenInputClassName} value={selectedStatus ?? ''} onChange={event=>setScope({time_cost_status:event.target.value})}>
+          <option value="">{copy.allStatuses}</option>
+          {projectTimeCostStates.map(state=><option key={state} value={state}>{copy[state]}</option>)}
+        </select>
+      </label>}
+    </div>}>
     {projection.isPending ? <p role="status" className="text-sm">{copy.loading}</p> : projection.isError
       ? <P6CoverageNotice title={copy.unavailable} tone="warning" action={<P6Button onClick={() => void projection.refetch()}>{copy.retry}</P6Button>}>{copy.source}</P6CoverageNotice>
       : <>
-        <P6KpiGrid>{projectTimeCostStates.map(state => <P6KpiCard key={state} label={copy[state]}
+        <P6KpiGrid>{displayedStates.map(state => <P6KpiCard key={state} label={copy[state]}
           value={renderMoney(categories.filter(row => row.state === state))}
           description={state === 'approved' && approvedHours !== null
             ? copy.approvedHours + ' · ' + formatP6Number(approvedHours, {locale}) + ' h' : undefined}
           tone={state === 'submitted' ? 'warning' : state === 'approved' ? 'success' : 'neutral'}/>)}
-          <P6KpiCard label={copy.total} value={total.incomplete ? copy.incomplete : renderMoney(total.amounts)}
-            description={copy.projectionRule} tone="info"/>
+          {!selectedStatus && <P6KpiCard label={copy.total} value={total.incomplete ? copy.incomplete : renderMoney(total.amounts)}
+            description={copy.projectionRule} tone="info"/>}
         </P6KpiGrid>
         <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">{copy.source} {copy.accounting}</p>
         {timeHref && <Link className={`${goldenSecondaryButtonClassName} mt-3`} href={timeHref} prefetch={false}>{copy.detail}</Link>}

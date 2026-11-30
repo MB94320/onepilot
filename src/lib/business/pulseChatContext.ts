@@ -22,6 +22,10 @@ const topics = [
 
 export type PulseChatTopic = {domain: string; intent: string};
 
+export function pulseChatIsFollowUp(question: string) {
+  return /^(et|and|what about|pour|for|sur|in)\b/i.test(question.trim());
+}
+
 export function pulseChatSources(
   question: string,
   orgId: string,

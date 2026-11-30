@@ -19,6 +19,7 @@ export type PulseChatReply = {
 export type PulseChatTurn = {
   reply?: PulseChatReply;
   internalAnswer?: string;
+  analysisQuestion?: string;
   providerFailure?: "configuration" | "budget" | "quota" | "rate" | "unavailable" | "project";
   question: string;
   topic?: PulseChatTopic;
@@ -32,6 +33,7 @@ const maxTurns = 30;
 const emptyTurns: readonly PulseChatTurn[] = [];
 
 const ConversationContext = createContext<{
+  scope: string;
   turns: readonly PulseChatTurn[];
   add: (turn:PulseChatTurn) => void;
   reset: () => void;
@@ -48,6 +50,7 @@ export function P6PulseConversationSession({actorId,simulationScope,children}:{
   if (history.scope!==scope) setHistory({scope,turns:emptyTurns});
 
   return <ConversationContext.Provider value={{
+    scope,
     turns: scope && history.scope===scope ? history.turns : emptyTurns,
     add: turn => {
       if (!scope) return;

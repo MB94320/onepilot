@@ -1,8 +1,8 @@
 "use client";
 
-import { TrendingUp } from 'lucide-react';
+import { ChevronDown, TrendingUp } from 'lucide-react';
 import { P6CoverageNotice, P6SectionCard } from '@/components/p6/P6Primitives';
-import { formatP6Currency, formatP6Month } from '@/lib/p6-ui/formatters';
+import { formatP6Currency, formatP6Month, formatP6Percent } from '@/lib/p6-ui/formatters';
 import type { ProductionWindow } from '@/lib/finance/financeProductionWindows';
 
 const copy = {
@@ -11,30 +11,48 @@ const copy = {
     period: (month: string) => 'Situation à fin ' + month,
     unavailable: 'Non calculable',
     missingReference: 'Choisissez un mois terminé. Les sources mensuelles ne permettent pas un calcul en cours de mois.',
-    production: 'CA reconnu', costs: 'Coûts réels',
-    labels: { MTD: 'MTD · Mois', YTD: 'YTD · Exercice', PTD: 'PTD · Projet' },
+    production: 'CA reconnu', costs: 'Coûts réels', margin: 'Marge projet', marginRate: 'Taux de marge',
+    labels: { MTD: 'MTD · Mois', YTD: 'YTD · Année civile', PTD: 'PTD · Projet' },
+    definitions: {
+      MTD: 'Month To Date · Du début du mois à la date d’arrêté.',
+      YTD: 'Year To Date · Du début de l’année civile à la date d’arrêté.',
+      PTD: 'Project To Date · Du démarrage du projet à la date d’arrêté.',
+    },
+    priorYear: 'Comparaison N/N-1',
+    priorYearScope: 'Même ensemble de projets, même devise et même nombre de périodes couvertes.',
+    currentYearTitle: 'N',
+    previousYearTitle: 'N-1',
     coverage: (available: number, expected: number) => available + '/' + expected + ' périodes uniques relevées.',
     missing: 'Un montant, une période unique ou une devise homogène manque dans le périmètre.',
     selectProject: 'Sélectionnez un projet pour lire le cumul depuis son démarrage.',
     dates: 'Date de démarrage du projet indisponible ou horizon non couvert.',
     source: 'Périodes financières accessibles, coût total réel enregistré. Les cumuls conservent les filtres métier actifs.',
     ebitda: 'EBITDA non calculable',
-    ebitdaDetail: 'Il faut des produits et charges d’exploitation réconciliés, dont les charges de structure et les régularisations, ainsi qu’une ventilation des amortissements et dépréciations. La marge projet reste disponible séparément.',
+    ebitdaDetail: 'Le calcul organisationnel exige le CA reconnu et les charges d’exploitation rapprochées, dont les charges de structure et les régularisations FNP/CCA, avec identification des amortissements et dépréciations. Les périodes projet fournissent uniquement la marge projet de ce périmètre.',
   },
   EN: {
     title: 'Cumulative production and costs',
     period: (month: string) => 'Position at the end of ' + month,
     unavailable: 'Not computable',
     missingReference: 'Choose an elapsed month. Monthly sources cannot support a partial-month calculation.',
-    production: 'Recognised revenue', costs: 'Actual costs',
-    labels: { MTD: 'MTD · Month', YTD: 'YTD · Year', PTD: 'PTD · Project' },
+    production: 'Recognised revenue', costs: 'Actual costs', margin: 'Project margin', marginRate: 'Margin rate',
+    labels: { MTD: 'MTD · Month', YTD: 'YTD · Calendar year', PTD: 'PTD · Project' },
+    definitions: {
+      MTD: 'Month To Date · From the start of the month to the reporting date.',
+      YTD: 'Year To Date · From the start of the calendar year to the reporting date.',
+      PTD: 'Project To Date · From project start to the reporting date.',
+    },
+    priorYear: 'Current and prior year comparison',
+    priorYearScope: 'Same projects, currency and number of covered periods.',
+    currentYearTitle: 'Current year',
+    previousYearTitle: 'Prior year',
     coverage: (available: number, expected: number) => available + '/' + expected + ' unique periods found.',
     missing: 'An amount, unique period or consistent currency is missing in this scope.',
     selectProject: 'Select a project to see the total since its start.',
     dates: 'The project start date is unavailable or the time window is unsupported.',
     source: 'Accessible financial periods and recorded total actual cost. Calculations keep the active business filters.',
     ebitda: 'EBITDA not computable',
-    ebitdaDetail: 'EBITDA requires reconciled operating revenue and expenses, including overhead and adjustments, with depreciation and amortisation identified. Project margin remains available separately.',
+    ebitdaDetail: 'Organisation EBITDA requires recognised revenue and reconciled operating expenses, including overhead, accruals (FNP) and prepayments (CCA), with depreciation and amortisation identified. Project periods provide the margin for this scope.',
   },
 } as const;
 
@@ -47,15 +65,19 @@ export function FinancePerformanceCoverage({ language, reference, windows }: {
   const labels = copy[language];
   const money = (amount: number | null, currency: string | null) =>
     currency ? formatP6Currency(amount, { locale, currency, precision: 2, fallback: labels.unavailable }) : labels.unavailable;
+  const percentage = (amount: number | null) => formatP6Percent(amount, { locale, precision: 1, fallback: labels.unavailable });
   return <P6SectionCard icon={TrendingUp} title={labels.title}
     description={reference ? labels.period(formatP6Month(reference + '-01', { locale })) : labels.missingReference}>
     {reference && <>
       <div className="grid gap-2 md:grid-cols-3">
         {windows.map(window => <section key={window.kind} className="min-w-0 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-          <h3 className="mb-2 text-sm font-semibold">{labels.labels[window.kind]}</h3>
+          <h3 className="text-sm font-semibold">{labels.labels[window.kind]}</h3>
+          <p className="mb-2 text-xs text-slate-600 dark:text-slate-300">{labels.definitions[window.kind]}</p>
           <dl className="space-y-1 text-xs">
             <div className="flex flex-wrap justify-between gap-x-2"><dt>{labels.production}</dt><dd className="font-medium">{money(window.production, window.currency)}</dd></div>
             <div className="flex flex-wrap justify-between gap-x-2"><dt>{labels.costs}</dt><dd className="font-medium">{money(window.costs, window.currency)}</dd></div>
+            <div className="flex flex-wrap justify-between gap-x-2"><dt>{labels.margin}</dt><dd className="font-medium">{money(window.margin, window.currency)}</dd></div>
+            <div className="flex flex-wrap justify-between gap-x-2"><dt>{labels.marginRate}</dt><dd className="font-medium">{percentage(window.marginRate)}</dd></div>
           </dl>
           <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
             {window.coverage === 'select_project' ? labels.selectProject :
@@ -64,6 +86,33 @@ export function FinancePerformanceCoverage({ language, reference, windows }: {
                 {window.coverage === 'missing' && labels.missing}
               </>}
           </p>
+          {window.previousYear && <details className="group mt-2 border-t border-slate-200 pt-2 dark:border-slate-700">
+            <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-semibold">
+              <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />{labels.priorYear}
+            </summary>
+            <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+              {labels.priorYearScope}
+            </p>
+            <table className="mt-2 w-full text-xs">
+              <thead><tr>
+                <th></th>
+                <th scope="col" className="text-right">{labels.currentYearTitle} · {reference.slice(0, 4)}</th>
+                <th scope="col" className="text-right">{labels.previousYearTitle} · {window.previousYear.reference.slice(0, 4)}</th>
+              </tr></thead>
+              <tbody>
+                {([
+                  [labels.production, money(window.production, window.currency), money(window.previousYear.production, window.currency)],
+                  [labels.costs, money(window.costs, window.currency), money(window.previousYear.costs, window.currency)],
+                  [labels.margin, money(window.margin, window.currency), money(window.previousYear.margin, window.currency)],
+                  [labels.marginRate, percentage(window.marginRate), percentage(window.previousYear.marginRate)],
+                ] as const).map(([label, current, previous]) => <tr key={label}>
+                  <th scope="row" className="py-1 text-left font-normal">{label}</th>
+                  <td className="py-1 text-right tabular-nums">{current}</td>
+                  <td className="py-1 text-right tabular-nums">{previous}</td>
+                </tr>)}
+              </tbody>
+            </table>
+          </details>}
         </section>)}
       </div>
       <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{labels.source}</p>

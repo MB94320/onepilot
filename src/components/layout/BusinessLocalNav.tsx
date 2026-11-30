@@ -21,9 +21,11 @@ export function BusinessLocalNav(){
   : registered.map(link=>({...link,label:getShellRouteLabel(copy,link.href,link.label)}));
  const selected=active.key==='commerce'||active.key==='projects'?localNavigationForPath(path.slice(base.length),active.key,search.get('type'))?.href:resource?resource.selected:links.find(l=>path===`${base}${l.href}`)?.href;
  const activeLabel=getShellModuleLabel(copy,active.key,active.label);
+ const horizontal=active.key==='finance' ? "@min-[640px]/p6-local-nav:flex" : "@min-[960px]/p6-local-nav:flex";
+ const compact=active.key==='finance' ? "@min-[640px]/p6-local-nav:hidden" : "@min-[960px]/p6-local-nav:hidden";
  return <nav data-p6-module-nav aria-label={`${copy.localNavigation.navigation} ${activeLabel}`} className="@container/p6-local-nav shrink-0 bg-transparent px-4 py-2 sm:px-5 lg:px-6">
-  <label className="block min-w-0 text-xs font-semibold @min-[960px]/p6-local-nav:hidden"><select aria-label={`${copy.localNavigation.navigation} ${activeLabel}`} className="h-9 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:bg-slate-900" value={selected ?? ''} onChange={e=>{if(links.some(l=>l.href===e.target.value))router.push(`${base}${e.target.value}`);}}>{!selected&&<option value="">{copy.localNavigation.chooseSection}</option>}{links.map(l=><option key={l.href} value={l.href}>{l.label}</option>)}</select></label>
-  <div className="hidden min-w-0 flex-wrap gap-1.5 @min-[960px]/p6-local-nav:flex">{links.map(l=><Link key={l.href} href={`${base}${l.href}`} aria-current={selected===l.href?'page':undefined} className={selected===l.href?goldenSelectedButtonClassName:goldenSecondaryButtonClassName}>{l.label}</Link>)}</div>
+  <label className={`block min-w-0 text-xs font-semibold ${compact}`}><select aria-label={`${copy.localNavigation.navigation} ${activeLabel}`} className="h-9 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:bg-slate-900" value={selected ?? ''} onChange={e=>{if(links.some(l=>l.href===e.target.value))router.push(`${base}${e.target.value}`);}}>{!selected&&<option value="">{copy.localNavigation.chooseSection}</option>}{links.map(l=><option key={l.href} value={l.href}>{l.label}</option>)}</select></label>
+  <div className={`hidden min-w-0 flex-wrap gap-1.5 ${horizontal}`}>{links.map(l=><Link key={l.href} href={`${base}${l.href}`} aria-current={selected===l.href?'page':undefined} className={selected===l.href?goldenSelectedButtonClassName:goldenSecondaryButtonClassName}>{l.label}</Link>)}</div>
 
  </nav>;
 }

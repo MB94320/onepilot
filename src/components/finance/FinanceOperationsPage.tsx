@@ -24,14 +24,15 @@ import type {GoldenColumn} from '@/components/golden/GoldenTable';
 import {P6DataTable} from '@/components/p6/P6DataTable';
 import {P6ColumnFilter} from '@/components/p6/P6ColumnFilter';
 import type {ExportColumn} from '@/components/ui/DataExportMenu';
-import {P6Accordion,P6Button,P6CoverageNotice,P6Drawer,P6EmptyState,P6FilterBar,P6PageHeader,P6PageShell,P6PropertyGrid} from "@/components/p6/P6Primitives";
+import {P6Button,P6CoverageNotice,P6Drawer,P6EmptyState,P6FilterBar,P6PageHeader,P6PageShell,P6PropertyGrid} from "@/components/p6/P6Primitives";
 import {P6WorkflowSelector} from "@/components/p6/P6LocalSectionSelect";
+import {P6ViewSwitcher} from "@/components/p6/P6ViewSwitcher";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import PageHelp, {type PageHelpContent} from "@/components/ui/PageHelp";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
-import {goldenPanelClassName,goldenSecondaryButtonClassName} from "@/components/golden/GoldenPage";
+import {GoldenFilterPanel,goldenPanelClassName,goldenSecondaryButtonClassName} from "@/components/golden/GoldenPage";
 import {getP6SurfaceCopy} from "@/lib/p6-ui/surfaceCopy";
 import { createClient } from "@/lib/supabase/client";
 import {useAuth} from "@/lib/AuthContext";
@@ -63,6 +64,7 @@ import {FinanceProfitability} from "@/components/finance/FinanceProfitability";
 import {readFinanceWorkspace,type FinanceSection,type FinancePresentation} from "@/lib/finance/financeWorkspaceNavigation";
 import { FinanceCutOffChart } from "@/components/finance/FinanceCutOffChart";
 import { FinanceClosureReview, type FinanceClosureSourceRow } from "@/components/finance/FinanceClosureReview";
+import { FinanceBillingDeliveryReview } from "@/components/finance/FinanceBillingDeliveryReview";
 import { FinancePerformanceCoverage } from "@/components/finance/FinancePerformanceCoverage";
 import { financeProductionReferenceMonth, financeProductionWindows } from "@/lib/finance/financeProductionWindows";
 import {financeOverviewCopy} from '@/components/finance/financeOverviewCopy';
@@ -122,7 +124,7 @@ type ExpenseDraft = { id?: string; billable_to_client: boolean } & Record<
   "client_name" | "status" | "manager_comment" | "finance_comment", string
 >;
 const emptyProjects: FinanceProject[] = [];
-const financeWorkspaceDefaults={finance_section:"",finance_view:"",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_month:"",finance_client:"",finance_aging:"",finance_search:"",finance_alert:"",finance_status:"",finance_record:"",finance_cash_check:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:"",finance_profit_axis:"",finance_currency:"",finance_time_costs:""};
+const financeWorkspaceDefaults={finance_section:"",finance_view:"",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_month:"",finance_client:"",finance_aging:"",finance_search:"",finance_alert:"",finance_status:"",finance_record:"",finance_cash_check:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:"",finance_profit_axis:"",finance_currency:"",time_cost_status:"",finance_delivery:""};
 const collectionAlerts = ['outstanding','overdue','undated','followup','promise','reconcile','closure'] as const;
 export type FinanceOperationsMode = FinanceAuthorityScope;
 type ExpenseLine = { editorKey: string; id?: string; currency: string | null; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
@@ -349,6 +351,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const inProfitability=section==="profitability";
   const inProduction=section==="production";
   const inCutOff=section==="cutoff";
+  const inTimeCosts=section==="time-costs";
+  const inDelivery=section==="delivery";
   const overviewSummary=mode==="overview"&&inOperations&&tab==="summary";
   const profitabilityDimension=workspace.finance_profit_axis==="client"?"client":"project";
   const showDecisionCharts=(inForecast||inAging)&&tab!=="pilotage";
@@ -360,7 +364,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const requestedProject = readFinanceProjectScope(searchParams);
   const requestedInvoice = collectionMode||mode==='cash'||mode==='billing'||mode==='margins' ? readFinanceInvoiceScope(searchParams) : null;
   const projectFilter = requestedProject?.id ?? "";
-  const setProjectFilter = (finance_project:string) => setWorkspace(financeProjectScopeTransition(finance_project));
+  const setProjectFilter = (finance_project:string) => setWorkspace({...financeProjectScopeTransition(finance_project),finance_delivery:""});
   const {active, allowedModules} = useP6Tenant();
   const yearFilter = /^\d{4}$/.test(workspace.finance_year) ? workspace.finance_year : "";
   const monthFilter=/^\d{4}-(?:0[1-9]|1[0-2])$/.test(workspace.finance_month)?workspace.finance_month:"";
@@ -702,7 +706,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   ).flatMap(toClosureSourceRow) : [];
   const filtersActive = Boolean(search || requestedInvoice || projectFilter || yearFilter || monthFilter || clientFilter || currencyFilter || (aging&&ageBand) || statusFilter || columns.some(column=>columnFilters[column.key]?.length));
 
-  function resetFilters() { setWorkspace({finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_month:"",finance_client:"",finance_currency:"",finance_aging:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""}); setColumnFilters({}); }
+  function resetFilters() { setWorkspace({finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_month:"",finance_client:"",finance_currency:"",finance_aging:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:"",time_cost_status:"",finance_delivery:""}); setColumnFilters({}); }
   function editFinance(row?: FinancialPeriod,preparedPayment?:PreparedCollectionPayment) {
     if(!canWrite||pendingFinanceConfirmation)return false;
     const project = row ? projectMap.get(row.project_id) : focusedProject ?? projects[0];
@@ -983,44 +987,40 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   }
 
   const timeCostOrganizationId = active?.id;
-  const canShowTimeCosts = (inOperations || inProduction) && (mode === 'overview' || isValuation) && timeCostOrganizationId
-    && allowedModules.includes('finance') && allowedModules.includes('projects')
-    && (!requestedProject || Boolean(requestedProject.id));
-  const timeCostsOpen = workspace.finance_time_costs === "1";
-  const changeTimeCosts = (open: boolean) => {
-    if (open !== timeCostsOpen) setWorkspace({finance_time_costs:open?"1":""});
-  };
-  const timeCostsInContent = canShowTimeCosts && timeCostOrganizationId &&
-    <P6Accordion id="finance-time-costs" title={overviewCopy.openAnalysis} open={timeCostsOpen} onOpenChange={changeTimeCosts}>
-      {timeCostsOpen&&<ProjectTimeCostsPanel organizationId={timeCostOrganizationId} orgId={orgId} projectId={requestedProject?.id ?? null}
-        projectLabel={focusedProject ? focusedProject.code : undefined} year={yearFilter || null}
-        consumer="finance" canOpenTime={allowedModules.includes('resources')}/>}
-    </P6Accordion>;
+  const canShowTimeCosts = isValuation && Boolean(timeCostOrganizationId)
+    && allowedModules.includes('finance') && allowedModules.includes('projects');
+  const timeCostsInContent = inTimeCosts && canShowTimeCosts && timeCostOrganizationId &&
+    <ProjectTimeCostsPanel organizationId={timeCostOrganizationId} orgId={orgId} projectId={requestedProject?.id ?? null}
+      projectLabel={focusedProject?.code} year={yearFilter || null}
+      financeMonth={monthFilter} onFinanceMonthChange={finance_month=>setWorkspace({finance_month})}
+      consumer="finance" canOpenTime={allowedModules.includes('resources')}/>;
   const selectFinanceView = (finance_view: FinancePresentation) => {
     setWorkspace({finance_view,finance_section:section,finance_alert:'',finance_cash_check:''});
   };
-  const sections=[
-    {key:'operations' as const,label:page.title},
-    ...(mode==="overview"||isValuation?[
-      {key:'production' as const,label:workflowCopy.productionSection},
-      {key:'forecast' as const,label:workflowCopy.forecast},
-      {key:'cutoff' as const,label:workflowCopy.cutOffSection},
-    ]:[]),
-    ...(collectionMode?[{key:'aging' as const,label:workflowCopy.aging}]:[]),
-    ...(isValuation?[{key:'profitability' as const,label:workflowCopy.profitability.title}]:[]),
-  ];
   const presentationLabels=workflowCopy.workflow[mode];
-  const workflowSelector = <div className={sections.length>1?"grid min-w-0 gap-3 md:grid-cols-2":"min-w-0"}>
-    {sections.length>1&&<P6WorkflowSelector<FinanceSection> label={workflowCopy.section} value={section} items={sections}
-      onChange={finance_section=>setWorkspace({finance_section,finance_view:finance_section==='profitability'||finance_section==='operations'&&mode!=='overview'?'pilotage':'summary',finance_alert:'',finance_cash_check:'',finance_record:''})}/>}
-    <P6WorkflowSelector<FinancePresentation> label={workflowCopy.presentation} value={tab} onChange={selectFinanceView}
+  const sections: {key: FinanceSection; label: string}[] = [
+    {key:'operations',label:isValuation ? workflowCopy.valuationSummary : mode==='overview' ? workflowCopy.summary : presentationLabels.register},
+    ...(mode==='overview'||isValuation ? [
+      {key:'production' as const,label:workflowCopy.productionCosts},
+      {key:'forecast' as const,label:workflowCopy.forecast},
+      {key:'cutoff' as const,label:workflowCopy.cutOffAndClose},
+    ] : []),
+    ...(isBilling ? [{key:'delivery' as const,label:workflowCopy.delivery}] : []),
+    ...(collectionMode ? [{key:'aging' as const,label:workflowCopy.aging}] : []),
+    ...(isValuation ? [{key:'profitability' as const,label:workflowCopy.profitability.title}] : []),
+    ...(canShowTimeCosts||inTimeCosts ? [{key:'time-costs' as const,label:workflowCopy.timeCosts}] : []),
+    ...(mode!=='overview' ? [{key:'controls' as const,label:presentationLabels.controls}] : []),
+  ];
+  const workflowSelector = <P6WorkflowSelector<FinanceSection> label={workflowCopy.section} value={section} items={sections}
+    onChange={finance_section=>setWorkspace({finance_section,finance_view:finance_section==='profitability'||finance_section==='operations'&&mode!=='overview'?'pilotage':'summary',finance_alert:'',finance_cash_check:'',finance_record:'',finance_delivery:''})}/>;
+  const sectionToolbar = !inTimeCosts && !inDelivery && section!=='controls' &&
+    <P6ViewSwitcher<FinancePresentation> label={workflowCopy.presentation} value={tab} onChange={selectFinanceView}
       items={[
-        ...(!inProfitability&&(!inOperations||mode==="overview")?[{key:'summary' as const,label:workflowCopy.summary}]:[]),
-        {key:'pilotage',label:inOperations?presentationLabels.register:workflowCopy.register},
-        {key:'analyses',label:inOperations?presentationLabels.charts:workflowCopy.charts},
-        ...(inOperations||inCutOff?[{key:'alerts' as const,label:presentationLabels.controls}]:[]),
-      ]}/>
-  </div>;
+        ...(!inProfitability&&(!inOperations||mode==='overview') ? [{key:'summary' as const,label:workflowCopy.summary}] : []),
+        {key:'pilotage',label:inProfitability ? workflowCopy.register : workflowCopy.tableOrCards},
+        {key:'analyses',label:workflowCopy.charts},
+        ...((mode==='overview'&&inOperations)||inCutOff ? [{key:'alerts' as const,label:language==='EN'?'Alerts':'Alertes'}] : []),
+      ]}/>;
   const cashHelp:PageHelpContent={
     ...collectionsCopy.help,objective:cashCopy.page.subtitle,
     whenToUse:[cashCopy.impact],howToRead:[...collectionsCopy.help.howToRead.slice(0,2),cashCopy.method],
@@ -1028,12 +1028,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     practicalExample:cashCopy.impact,
   };
   const helpAction = <PageHelp title={page.title} content={isCash?cashHelp:collectionMode?collectionsCopy.help:isBilling?billingCopy.help:isValuation?valuationCopy.help:expensesOnly?expenseCopy.help:overviewCopy.help}/>;
-  const openTimeCosts = canShowTimeCosts
-    ? <P6Button variant="secondary" aria-controls="finance-time-costs" aria-expanded={timeCostsOpen}
-      onClick={()=>changeTimeCosts(!timeCostsOpen)}>{timeCostsOpen?overviewCopy.closeAnalysis:overviewCopy.openAnalysis}</P6Button>
-    : null;
   const overviewStatusShell = {
-    header: <P6PageHeader title={page.title} description={page.subtitle} actions={openTimeCosts} helpAction={helpAction}/>,
+    header: <P6PageHeader title={page.title} description={page.subtitle} helpAction={helpAction}/>,
     selector: workflowSelector,
   };
   if(query.isLoading) {
@@ -1328,7 +1324,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     copy:{allowed:activeFinanceScope&&exportAuthority.data?.canRead===true,authorize:()=>authorizeArtifact("read")},
   }}><P6PageShell composition={{
     header: <P6PageHeader title={page.title} description={page.subtitle} context={focusedProject ? focusedProject.code : undefined}
-      actions={<>{returnToProject}{openTimeCosts}{billingReturnHref&&<Link className={goldenSecondaryButtonClassName} href={billingReturnHref} prefetch={false}>{collectionsCopy.periodSource.returnBilling}</Link>}</>}
+      actions={<>{returnToProject}{billingReturnHref&&<Link className={goldenSecondaryButtonClassName} href={billingReturnHref} prefetch={false}>{collectionsCopy.periodSource.returnBilling}</Link>}</>}
       primaryAction={createButton} helpAction={helpAction}/>,
 
     form: financeForm ? <ResourceFormShell title={isCash?(financeForm.id?cashCopy.edit:collectionsCopy.actions.newPeriod):collectionMode?(financeForm.id?collectionsCopy.form.editTitle:collectionsCopy.form.createTitle):isBilling?(financeForm.id?billingCopy.actions.edit:billingCopy.create):isValuation?(financeForm.id?valuationCopy.form.editTitle:valuationCopy.form.createTitle):`${financeForm.id ? "Modifier" : "Créer"} ${basePage.singular}`}
@@ -1482,7 +1478,21 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       </section>
       {isCollection && <p className="text-xs leading-5 text-slate-600 dark:text-slate-300">{currencyCoverageLabel}</p>}
     </div>,
-    scope: <P6FilterBar search={search} onSearch={setSearch} active={filtersActive} onReset={resetFilters} resultCount={visible.length} totalCount={requestedInvoice?scopedSourceRows.length:sourceRows.length}>
+    scope: inTimeCosts || inDelivery ? <GoldenFilterPanel active={Boolean(projectFilter||monthFilter||inTimeCosts&&(yearFilter||workspace.time_cost_status))} onReset={resetFilters}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <select aria-label={filterCopy.project} className={hrSelectClassName} value={projectFilter} onChange={event=>setProjectFilter(event.target.value)}>
+          <option value="">{filterCopy.allProjects}</option>
+          {projects.map(project=><option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}
+        </select>
+        {inTimeCosts ? <select aria-label={filterCopy.year} className={hrSelectClassName} value={yearFilter} onChange={event=>setWorkspace({finance_year:event.target.value,finance_month:""})}>
+          <option value="">{filterCopy.allYears}</option>
+          {Array.from(new Set([...years,...(yearFilter?[yearFilter]:[])])).map(year=><option key={year}>{year}</option>)}
+        </select> : <select aria-label={workflowCopy.month} className={hrSelectClassName} value={monthFilter} onChange={event=>setWorkspace({finance_month:event.target.value})}>
+          <option value="">{workflowCopy.allMonths}</option>
+          {[...new Set([...months,...(monthFilter?[monthFilter]:[])])].map(month=><option key={month} value={month}>{collectionMonth(month+"-01")}</option>)}
+        </select>}
+      </div>
+    </GoldenFilterPanel> : <P6FilterBar search={search} onSearch={setSearch} active={filtersActive} onReset={resetFilters} resultCount={visible.length} totalCount={requestedInvoice?scopedSourceRows.length:sourceRows.length}>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <select aria-label={filterCopy.project} className={hrSelectClassName} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}>
           <option value="">{filterCopy.allProjects}</option>
@@ -1515,7 +1525,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     </P6FilterBar>,
     selector: workflowSelector,
   }}>
+    {sectionToolbar}
     {timeCostsInContent}
+    {inDelivery && <FinanceBillingDeliveryReview orgId={orgId} project={focusedProject} month={monthFilter || undefined} />}
+    {inTimeCosts && !canShowTimeCosts && <P6EmptyState title={language==='EN'?'Time cost access restricted':'Accès aux coûts de temps restreint'}/>}
     {requestedInvoice && <P6CoverageNotice title={collectionMode?collectionsCopy.invoiceScope.title:collectionsCopy.periodSource.title}
       tone={scopedSourceRows.length?'info':'warning'}
       action={<P6Button onClick={() => setWorkspace({finance_period:"",finance_invoice:"",finance_record:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""})}>{collectionsCopy.invoiceScope.clear}</P6Button>}>
@@ -1530,21 +1543,13 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       {cashCopy.receiptsExit[cashReceiptExitState].description}
     </P6CoverageNotice>}
     {isCash&&<P6CoverageNotice title={cashCopy.provenance} tone="info">{cashCopy.method} {cashCopy.impact}</P6CoverageNotice>}
-    {cashCheckActive&&<P6CoverageNotice title={cashCopy.reconcile} action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_view:"alerts",finance_cash_check:""})}>{cashCopy.back}</P6Button>}>{cashCopy.flagged(cashReconciliationRows.length)}</P6CoverageNotice>}
-    {cashReceiptCheckActive&&<P6CoverageNotice title={cashCopy.receiptsReconcile} action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_view:"alerts",finance_cash_check:""})}>{cashCopy.back}</P6Button>}>{cashCopy.receiptsFlagged(cashReceiptReconciliationRows.length,reconciliationSummary.measured,reconciliationSummary.unavailable)}</P6CoverageNotice>}
-    {collectionAlert&&<P6CoverageNotice title={collectionsCopy.alerts.items[collectionAlert].title} action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_view:'alerts',finance_alert:''})}>{collectionsCopy.alerts.back}</P6Button>}>{collectionsCopy.alerts.items[collectionAlert].recommendation}</P6CoverageNotice>}
+    {cashCheckActive&&<P6CoverageNotice title={cashCopy.reconcile} action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_section:'operations',finance_view:"alerts",finance_cash_check:""})}>{cashCopy.back}</P6Button>}>{cashCopy.flagged(cashReconciliationRows.length)}</P6CoverageNotice>}
+    {cashReceiptCheckActive&&<P6CoverageNotice title={cashCopy.receiptsReconcile} action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_section:'operations',finance_view:"alerts",finance_cash_check:""})}>{cashCopy.back}</P6Button>}>{cashCopy.receiptsFlagged(cashReceiptReconciliationRows.length,reconciliationSummary.measured,reconciliationSummary.unavailable)}</P6CoverageNotice>}
+    {collectionAlert&&<P6CoverageNotice title={collectionsCopy.alerts.items[collectionAlert].title} action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_section:'operations',finance_view:'alerts',finance_alert:''})}>{collectionsCopy.alerts.back}</P6Button>}>{collectionsCopy.alerts.items[collectionAlert].recommendation}</P6CoverageNotice>}
     {valuationAlert&&<P6CoverageNotice title={valuationCopy.signal.items[valuationAlert].title}
-        action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_view:'alerts',finance_alert:'',finance_record:''})}>{valuationCopy.signal.back}</P6Button>}>
+        action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_section:'operations',finance_view:'alerts',finance_alert:'',finance_record:''})}>{valuationCopy.signal.back}</P6Button>}>
       {valuationCopy.signal.items[valuationAlert].cause}
     </P6CoverageNotice>}
-    {overviewSummary && <HrSectionCard icon={TrendingUp} title={workflowCopy.overviewSections} description="">
-      <div className="flex flex-wrap gap-2">
-        <P6Button variant="secondary" onClick={()=>setWorkspace({finance_section:"production",finance_view:"summary"})}>{workflowCopy.productionSection}</P6Button>
-        <P6Button variant="secondary" onClick={()=>setWorkspace({finance_section:"forecast",finance_view:"summary"})}>{workflowCopy.forecast}</P6Button>
-        <P6Button variant="secondary" onClick={()=>setWorkspace({finance_section:"cutoff",finance_view:"summary"})}>{workflowCopy.cutOffSection}</P6Button>
-        <P6Button variant="secondary" onClick={()=>selectFinanceView("alerts")}>{presentationLabels.controls}</P6Button>
-      </div>
-    </HrSectionCard>}
     {inProduction&&tab==="summary"&&<FinancePerformanceCoverage
       language={language==="EN"?"EN":"FR"} reference={productionReference} windows={productionWindows}/>}
     {inCutOff&&(tab==="summary"||tab==="alerts")&&
@@ -1644,7 +1649,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       viewControl={{value:view,onChange:finance_layout=>setWorkspace({finance_layout})}}
       canCopy={activeFinanceScope&&exportAuthority.data?.canRead===true}
       canExport={activeFinanceScope&&exportAuthority.data?.canRead===true&&exportAuthority.data?.canExport===true}/>}
-    {!inProfitability&&(tab === "pilotage"||tab==="summary"&&!overviewSummary&&!inProduction&&!inCutOff) && <P6DataTable<RegisterRow>
+    {!inProfitability&&!inTimeCosts&&!inDelivery&&(tab === "pilotage"||tab==="summary"&&!overviewSummary&&!inProduction&&!inCutOff) && <P6DataTable<RegisterRow>
       label={registerTitle} legend={registerDescription} rows={visible} columns={registerColumns()}
       actions={registerActions} onSelect={setSelected} selectedId={selected?.id} stickyActions
       contextKey={'finance-'+mode+'-'+section} selectablePageSize pageSize={10}
@@ -1733,7 +1738,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         tone={followUpCoverage.state==='partial'||followUpCoverage.action>0?'warning':'info'}
         observed={followUpCoverageObserved} source={collectionsCopy.followupCoverage.source}
         recommendation={collectionsCopy.followupCoverage.limit}
-        action={followUpCoverage.action>0&&<P6Button onClick={()=>setWorkspace({finance_view:'pilotage',finance_alert:'followup_coverage'})}>{collectionsCopy.followupCoverage.action}</P6Button>}/>
+        action={followUpCoverage.action>0&&<P6Button onClick={()=>setWorkspace({finance_section:'operations',finance_view:'pilotage',finance_alert:'followup_coverage'})}>{collectionsCopy.followupCoverage.action}</P6Button>}/>
       <div className="grid gap-4 xl:grid-cols-3">
         {collectionAlerts.map(alert=>{
           const item=collectionsCopy.alerts.items[alert];
@@ -1753,17 +1758,17 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
           return <P6BusinessAlert key={alert} title={item.title} observed={observed}
             tone={alert==='outstanding'||!hasRows?'info':alert==='reconcile'||alert==='closure'?'critical':alert==='overdue'?'risk':'warning'}
             source={alert==='closure'?collectionsCopy.alerts.source+' · '+collectionsCopy.closureNotice.impact:alert==='promise'?collectionsCopy.alerts.promiseSource(promiseSummary.measured,promiseSummary.total):alert==='reconcile'?collectionsCopy.alerts.source+' · '+collectionsCopy.reconciliation.coverage(reconciliationSummary.measured,reconciliationSummary.measured+reconciliationSummary.unavailable)+' · '+alertCurrencySource:collectionsCopy.alerts.source+' · '+alertCurrencySource} recommendation={item.recommendation}
-            action={hasRows&&<P6Button aria-label={collectionsCopy.alerts.open+' · '+item.title} onClick={()=>setWorkspace({finance_view:'pilotage',finance_alert:alert})}>{collectionsCopy.alerts.open}</P6Button>}/>;
+            action={hasRows&&<P6Button aria-label={collectionsCopy.alerts.open+' · '+item.title} onClick={()=>setWorkspace({finance_section:'operations',finance_view:'pilotage',finance_alert:alert})}>{collectionsCopy.alerts.open}</P6Button>}/>;
         })}
       </div>
     </HrSectionCard>}
     {tab==="alerts"&&isCash&&<HrSectionCard icon={Bell} title={cashCopy.alerts} description={cashCopy.impact}>
       <div className="grid gap-4 xl:grid-cols-2"><P6BusinessAlert tone={cashReconciliationRows.length?"warning":"info"} title={cashCopy.reconcile}
         observed={cashCopy.flagged(cashReconciliationRows.length)} source={cashCopy.provenance} cause={cashCopy.method} recommendation={cashCopy.impact}
-        action={cashReconciliationRows.length>0&&<P6Button onClick={()=>setWorkspace({finance_view:"pilotage",finance_cash_check:financeCashReconciliation,finance_record:""})}>{cashCopy.review}</P6Button>}/>
+        action={cashReconciliationRows.length>0&&<P6Button onClick={()=>setWorkspace({finance_section:'operations',finance_view:"pilotage",finance_cash_check:financeCashReconciliation,finance_record:""})}>{cashCopy.review}</P6Button>}/>
       <P6BusinessAlert tone={cashReceiptReconciliationRows.length?"warning":reconciliationSummary.measured>0&&!reconciliationSummary.unavailable?"resolved":"info"} title={cashCopy.receiptsReconcile}
         observed={cashCopy.receiptsFlagged(cashReceiptReconciliationRows.length,reconciliationSummary.measured,reconciliationSummary.unavailable)} source={cashCopy.receiptsSource} cause={cashCopy.receiptsCause} recommendation={cashCopy.receiptsImpact}
-        action={cashReceiptReconciliationRows.length>0&&<P6Button onClick={()=>setWorkspace({finance_view:"pilotage",finance_cash_check:financeCashReceiptCheck,finance_record:""})}>{cashCopy.reviewReceipts}</P6Button>}/></div>
+        action={cashReceiptReconciliationRows.length>0&&<P6Button onClick={()=>setWorkspace({finance_section:'operations',finance_view:"pilotage",finance_cash_check:financeCashReceiptCheck,finance_record:""})}>{cashCopy.reviewReceipts}</P6Button>}/></div>
     </HrSectionCard>}
     {tab==='alerts'&&isValuation&&<HrSectionCard icon={Bell} title={valuationCopy.alerts.title} description={valuationCopy.alerts.description}>
       {valuationPeriods.length===0?<P6EmptyState title={valuationCopy.signal.empty}/>:<div className="grid gap-4 xl:grid-cols-3">
@@ -1778,7 +1783,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
             cause={item.cause} source={valuationCopy.signal.source}
             recommendation={affected>0?item.recommendation:undefined}
             action={affected>0&&<P6Button aria-label={valuationCopy.signal.open+' · '+item.title}
-              onClick={()=>setWorkspace({finance_view:'pilotage',finance_alert:signal,finance_record:''})}>{valuationCopy.signal.open}</P6Button>}/>;
+              onClick={()=>setWorkspace({finance_section:'operations',finance_view:'pilotage',finance_alert:signal,finance_record:''})}>{valuationCopy.signal.open}</P6Button>}/>;
         })}
       </div>}
     </HrSectionCard>}

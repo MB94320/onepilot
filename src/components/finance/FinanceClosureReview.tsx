@@ -14,14 +14,15 @@ const copy = {
     scope: "Exceptions du périmètre filtré. Les factures repérées sur un autre mois sont des pistes de rapprochement.",
     evidence: "Une validation de clôture exige la ligne de contrat ou de commande, la période de prestation, les justificatifs et l’allocation des factures et avoirs. Les données du registre restent indicatives.",
     empty: "Aucun écart ou montant manquant dans les périodes affichées.",
-    project: "Projet", period: "Période", production: "CA reconnu", invoiced: "CA facturé", currency: "Devise", fae: "FAE", pca: "PCA",
+    project: "Projet", period: "Période", production: "CA reconnu", invoiced: "CA facturé", currency: "Devise",
+    fae: "FAE", pca: "PCA", revenueTerms: "FAE · Factures à établir. PCA · Produits constatés d’avance.",
     status: "État de revue", missing: "Sources incomplètes", reviewState: "À justifier",
     invoiceLeads: "Factures à rapprocher", more: (count: number) => `+${count} autre(s)`, open: "Ouvrir la période",
-    workingCapital: "Besoin en fonds de roulement",
+    workingCapital: "BFR · Besoin en fonds de roulement",
     workingCapitalDescription: "Les indicateurs du cycle client sont disponibles dans leur propre périmètre.",
     customerBalance: "Créances du registre client",
     operating: "BFR d’exploitation", overall: "BFR global", days: "BFR en jours de CA",
-    unavailable: "Indisponible",
+    unavailable: "Non calculable",
     missingBalances: "Le calcul exige des soldes de clôture homogènes couvrant les stocks et encours, les dettes fournisseurs et d’exploitation, les avances et les régularisations justifiées. Les PCA et FAE indicatifs restent hors calcul.",
   },
   EN: {
@@ -29,14 +30,15 @@ const copy = {
     scope: "Exceptions in the filtered scope. Invoices from another month are leads for reconciliation.",
     evidence: "Closing approval requires the contract or order line, service period, supporting evidence and allocation of invoices and credit notes. The register figures remain indicative.",
     empty: "No differences or missing amounts in the displayed periods.",
-    project: "Project", period: "Period", production: "Recognised revenue", invoiced: "Invoiced revenue", currency: "Currency", fae: "FAE", pca: "PCA",
+    project: "Project", period: "Period", production: "Recognised revenue", invoiced: "Invoiced revenue", currency: "Currency",
+    fae: "FAE", pca: "PCA", revenueTerms: "FAE · Unbilled revenue. PCA · Deferred revenue.",
     status: "Review status", missing: "Incomplete sources", reviewState: "Evidence required",
     invoiceLeads: "Invoices to reconcile", more: (count: number) => `+${count} more`, open: "Open period",
-    workingCapital: "Working capital requirement",
+    workingCapital: "BFR · Working capital requirement",
     workingCapitalDescription: "Customer cycle indicators remain available within their own scope.",
     customerBalance: "Customer register receivables",
-    operating: "Operating working capital", overall: "Total working capital", days: "Working capital in revenue days",
-    unavailable: "Unavailable",
+    operating: "Operating BFR", overall: "Total BFR", days: "BFR in revenue days",
+    unavailable: "Not computable",
     missingBalances: "This calculation requires comparable closing balances for inventories, work in progress, supplier and operating liabilities, advances and reconciled adjustments. Indicative PCA and FAE are excluded.",
   },
 } as const;
@@ -71,7 +73,10 @@ export function FinanceClosureReview({
 
   return <div className="space-y-4">
     {showCutOff && <P6SectionCard icon={ClipboardCheck} title={labels.review} description={labels.scope}>
-      <P6CoverageNotice title={labels.missing} tone="info">{labels.evidence}</P6CoverageNotice>
+      <P6CoverageNotice title={labels.missing} tone="info">
+        <p>{labels.evidence}</p>
+        <p className="mt-1">{labels.revenueTerms}</p>
+      </P6CoverageNotice>
       {reviewRows.length ? <details className="group mt-3">
         <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
           <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />
