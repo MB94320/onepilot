@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import ts from 'typescript';
+import {sameOriginBusinessRequest} from '../../src/lib/business/requestSecurity.ts';
+import {pulseBoundedJson} from '../../src/lib/server/pulseProjectAnalysis.ts';
 import type * as SecureModule from '../../src/lib/server/pulseProviderConnections';
 
 const require=createRequire(import.meta.url);
@@ -48,4 +50,56 @@ test('provider commands validate model, account and cost ceiling and never proje
  assert.equal(pulseProviderCommand({...input,tenant:other}),null);
  assert.equal(pulseProviderCommand({action:'test',provider,apiKey:fixtureKey}),null);
  assert.deepEqual(pulseProviderConnection({...metadata,credentialEnvelope:fixtureKey}),metadata);
+});
+
+test('BYOK HTTP checks origin and MFA, encrypts prior to SQL, and blocks connection tests without spending approval',async()=>{
+ const scope={params:Promise.resolve({orgId:organization})};
+ const uri='https://p6one.test/api/organizations/'+organization+'/ai/providers';
+ const requests:Record<string,unknown>[]=[];
+ let assurance='aal2';
+ let available=true;
+ const stubs={
+  'next/server':{NextResponse:Response},
+  '@/lib/business/requestSecurity':{sameOriginBusinessRequest},
+  '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:organization}],canAdmin:true})},
+  '@/lib/supabase/server':{createClient:async()=>({
+   auth:{mfa:{getAuthenticatorAssuranceLevel:async()=>({error:null,data:{currentLevel:assurance}})}},
+   rpc:async(_name:string,params:Record<string,unknown>)=>{
+    requests.push(params);
+    return available?{error:null,data:params.p_action==='list'?[]:metadata}:{error:{code:'PGRST202'}};
+   },
+  })},
+  '@/lib/server/pulseProjectAnalysis':{pulseBoundedJson},
+  '@/lib/server/pulseProviderConnections':{...bindings,pulseProviderMasterKey:()=>master},
+ };
+ const route:Record<string,unknown>={};
+ const routeSource=readFileSync('src/app/api/organizations/[orgId]/ai/providers/route.ts','utf8');
+ const routeCode=ts.transpileModule(routeSource,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
+ new Function('require','exports',routeCode)((name:string)=>stubs[name as keyof typeof stubs],route);
+ const get=route.GET as (request:Request,scope:unknown)=>Promise<Response>;
+ const post=route.POST as typeof get;
+ const request=(body:unknown,origin='https://p6one.test')=>new Request(uri,{method:'POST',headers:{origin},body:JSON.stringify(body)});
+ const input={action:'save',provider:'openai',model:'gpt-5.4-mini',accountLabel:'Équipe ORION',monthlyLimitCents:750,apiKey:fixtureKey};
+
+ assert.equal((await post(request(input,'https://other.test'),scope)).status,403);
+ assurance='aal1';
+ assert.equal((await post(request(input),scope)).status,403);
+ assurance='aal2';
+ assert.equal((await post(request({action:'test',provider:'openai'}),scope)).status,409);
+ assert.equal(requests.length,0);
+
+ const saved=await post(request(input),scope);
+ assert.equal(saved.status,200);
+ assert.equal(saved.headers.get('cache-control'),'private, no-store');
+ assert.equal(JSON.stringify(requests[0]).includes(fixtureKey),false);
+ assert.equal(requests[0].p_tenant,organization);
+ assert.equal(openPulseProviderKey(master,organization,'openai',String(requests[0].p_envelope)),fixtureKey);
+ assert.deepEqual(await saved.json(),{connection:metadata});
+
+ available=false;
+ const missingStore=await get(new Request(uri),scope);
+ const readiness=await missingStore.json();
+ assert.equal(readiness.availability,'storage_unavailable');
+ assert.equal(readiness.canManage,false);
+ assert.equal(readiness.inference,'budget_approval_required');
 });
