@@ -5,7 +5,20 @@ import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import type {AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
 import type {PulseChatTopic} from "@/lib/business/pulseChatContext";
 
+export type PulseChatProvider = "openai" | "anthropic" | "google";
+
+export type PulseChatReply = {
+  text: string;
+  provider: PulseChatProvider;
+  model: string;
+  citations: readonly string[];
+  recommendations: readonly string[];
+  proposedActions: readonly string[];
+};
+
 export type PulseChatTurn = {
+  reply?: PulseChatReply;
+  providerFailure?: "configuration" | "budget" | "quota" | "rate" | "unavailable" | "project";
   question: string;
   topic?: PulseChatTopic;
   links: readonly {label:string;href:string}[];

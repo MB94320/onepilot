@@ -75,7 +75,14 @@ export async function GET(request:Request,{params}:{params:Promise<{orgId:string
 export async function POST(request: Request, context: { params: Promise<{ orgId: string }> }) {
  const failure = (status: number, error: string) => NextResponse.json({error},{status,headers});
  if (!sameOriginBusinessRequest(request)) return failure(403, 'ORIGIN_DENIED');
- const input = await pulseBoundedJson(request.body, 12_288).then(pulseProjectInput, () => null);
+ const body = await pulseBoundedJson(request.body, 12_288).catch(() => null);
+ if (!body || typeof body !== 'object' || Array.isArray(body)) return failure(400, 'INVALID_REQUEST');
+ const { provider, consent, ...fields } = body as Record<string, unknown>;
+ const input = pulseProjectInput(fields);
+ if (provider !== undefined && provider !== 'openai' && provider !== 'anthropic' && provider !== 'google')
+  return failure(400, 'INVALID_REQUEST');
+ if (provider !== undefined && consent !== true) return failure(409, 'PULSE_PROVIDER_CONSENT_REQUIRED');
+ if (provider === undefined && consent !== undefined) return failure(400, 'INVALID_REQUEST');
  if (!input) return failure(400, 'INVALID_REQUEST');
 
  const sourceUrl = new URL(request.url);
@@ -86,6 +93,19 @@ export async function POST(request: Request, context: { params: Promise<{ orgId:
  const { facts } = await source.json() as { facts: AssistantProjectFacts };
  if (facts.projectId !== input.projectId || facts.code !== input.expectedCode) return failure(409, 'PROJECT_SOURCE_MISMATCH');
 
- // Provider opt-in cannot substitute for entitlement, atomic quota reservation and settlement.
+ if (provider !== undefined) {
+  const { executePulseByok, pulseByokFailure } = await import('@/lib/server/pulseByokRuntime');
+  try {
+   const { orgId } = await context.params;
+   const access = await getUiContext(orgId);
+   const tenant = access?.tenants.find(row => row.id === orgId || row.slug === orgId);
+   if (!tenant || !access?.allowedModules.includes('ai')) return failure(403, 'PULSE_BYOK_FORBIDDEN');
+   const answer = await executePulseByok(tenant.id, { provider, question: input.question, language: input.language }, facts);
+   return NextResponse.json({ ...answer, source: { projectId: facts.projectId, code: facts.code } }, { headers });
+  } catch (error) {
+   const outcome = pulseByokFailure(error);
+   return failure(outcome.status, outcome.code);
+  }
+ }
  return failure(503, inferenceBlocker());
 }

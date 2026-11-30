@@ -95,3 +95,81 @@ test('Pulse chat resolves typed subjects through authorized tenant routes and ca
  assert.equal(pulseChatProjectReference('Please open prj-2026-003.'),'PRJ-2026-003');
  assert.equal(pulseChatProjectReference('Open a project'),null);
 });
+
+test('Pulse only forwards a message when the user selects BYOK and the project read succeeds',async()=>{
+ const source=readFileSync('src/components/platform/P6PulseChat.tsx','utf8');
+ const code=ts.transpileModule(source,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;
+ const require=createRequire(import.meta.url);
+ const jsxRuntime=require('react/jsx-runtime');
+ const org='orion';
+ const projectId='397ffe42-c6e7-4136-8f2e-036aebb44fbc';
+ const projectCode='PRJ-2026-003';
+ const question='What risks affect PRJ-2026-003?';
+
+ async function send(provider:string|null,readStatus=200,reportedCode=projectCode) {
+  const calls:{url:string;init:RequestInit}[]=[];
+  const turns:Record<string,unknown>[]=[];
+  let submit:((event:{preventDefault:()=>void})=>void)|undefined;
+  let stateIndex=0;
+  const elements={
+   ...jsxRuntime,
+   jsxs:(type:unknown,props:{onSubmit?:typeof submit},key:unknown)=>{
+    if(type==='form'&&props.onSubmit)submit=props.onSubmit;
+    return jsxRuntime.jsxs(type,props,key);
+   },
+  };
+  const stubs:Record<string,unknown>={
+   react:{useEffect:()=>{},useId:()=>'chat',useRef:(value:unknown)=>({current:value}),
+    useState:(initial:unknown)=>{
+     const index=stateIndex++;
+     return [index===0?question:index===1?provider:initial,()=>{}];
+    }},
+   'react/jsx-runtime':elements,
+   'next/link':()=>null,
+   '@/components/golden/GoldenPage':{goldenSecondaryButtonClassName:'',goldenPanelClassName:''},
+   '@/components/p6/P6Primitives':{P6Button:'button'},
+   '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:'tenant',slug:org},allowedModules:['ai','documents','projects','quality']})},
+   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>'EN'},
+   '@/lib/business/assistantProjectFacts':{assistantProjectId:(value:string)=>value===projectId?value:null},
+   '@/lib/business/pulseChatContext':{pulseChatProjectReference,pulseChatSources},
+   '@/lib/business/assistantTopics':{assistantSourceLabelsEn:{}},
+   '@/lib/p6-ui/formatters':{formatP6Number:(value:number)=>String(value)},
+   '@/components/branding/P6PulseIcon':{P6PulseIcon:()=>null},
+   './P6PulseConversationSession':{usePulseConversation:()=>({turns:[],add:(turn:Record<string,unknown>)=>turns.push(turn),reset:()=>{}})},
+  };
+  const fakeFetch=async(url:string,init:RequestInit)=>{
+   calls.push({url,init});
+   return init.method==='POST'
+    ? Response.json({source:{projectId,code:reportedCode},result:{analysis:'Review the two open risks.',citations:['risks'],recommendations:[],proposedActions:[]},provider,model:'sku'})
+    : Response.json({facts:{projectId,code:projectCode,name:'ORION'}},{status:readStatus});
+  };
+  const exports:Record<string,unknown>={};
+  new Function('require','exports','fetch',code)((name:string)=>Object.hasOwn(stubs,name)?stubs[name]:require(name),exports,fakeFetch);
+  const Chat=exports.P6PulseChat as (props:{orgId:string})=>React.ReactNode;
+  Chat({orgId:org});
+  assert.ok(submit);
+  submit({preventDefault(){}});
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  return {calls,turns};
+ }
+
+ const internal=await send(null);
+ assert.equal(internal.calls.length,1);
+ assert.equal(internal.calls[0].init.method,undefined);
+ assert.equal(internal.calls[0].init.body,undefined);
+ assert.equal(internal.turns[0].reply,undefined);
+ const external=await send('anthropic');
+ assert.equal(external.calls.length,2);
+ assert.deepEqual(JSON.parse(String(external.calls[1].init.body)),{
+  projectId,expectedCode:projectCode,question,language:'EN',provider:'anthropic',consent:true,
+ });
+ assert.deepEqual(external.turns[0].reply,{
+  text:'Review the two open risks.',citations:['risks'],recommendations:[],proposedActions:[],provider:'anthropic',model:'sku',
+ });
+ const denied=await send('anthropic',403);
+ assert.equal(denied.calls.length,1);
+ assert.equal(denied.turns[0].projectRead,'denied');
+ const mismatch=await send('anthropic',200,'PRJ-2026-999');
+ assert.equal(mismatch.turns[0].reply,undefined);
+ assert.equal(mismatch.turns[0].providerFailure,'unavailable');
+});

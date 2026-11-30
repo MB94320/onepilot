@@ -42,13 +42,16 @@ export function pulseProviderConnection(value:unknown):PulseProviderConnection|n
 
 type ProviderCommand =
  | {action:'save';provider:Provider;model:string;accountLabel:string;monthlyLimitCents:number;apiKey?:string}
- | {action:'test'|'revoke';provider:Provider};
+ | {action:'test';provider:Provider;consent:boolean}
+ | {action:'revoke'|'enable'|'disable';provider:Provider};
 export function pulseProviderCommand(input:unknown):ProviderCommand|null {
  if(!input||typeof input!=='object'||Array.isArray(input))return null;
  const {action,provider,model,accountLabel,monthlyLimitCents,apiKey}=input as Record<string,unknown>;
  const fields=Object.keys(input);
  if(!isProvider(provider))return null;
- if((action==='test'||action==='revoke')&&fields.length===2)return {action,provider};
+ if((action==='revoke'||action==='enable'||action==='disable')&&fields.length===2)return {action,provider};
+ if(action==='test'&&(fields.length===2||fields.length===3&&typeof (input as Record<string,unknown>).consent==='boolean'))
+  return {action,provider,consent:(input as Record<string,unknown>).consent===true};
  if(action!=='save'||fields.some(key=>!['action','provider','model','accountLabel','monthlyLimitCents','apiKey'].includes(key))
   ||!isModel(provider,model)||!isAccount(accountLabel)||!isLimit(monthlyLimitCents)||(apiKey!==undefined&&!isKey(apiKey)))return null;
  if (apiKey !== undefined && (model.includes(apiKey) || accountLabel.includes(apiKey))) return null;

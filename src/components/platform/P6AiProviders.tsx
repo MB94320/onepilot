@@ -22,19 +22,26 @@ type Connection={
 };
 type ProviderSettings={
   availability:"ready"|"storage_unavailable"|"encryption_unavailable";
-  inference:"budget_approval_required";
+  inference:"budget_approval_required"|"byok_budget_enabled";
+  usageAvailable:boolean;
   canManage:boolean;
   connections:Connection[];
   providers:{id:ProviderId;label:string}[];
-  routing:{included:{quota:PulseQuota;state:string};byok:{provider:ProviderId;quota:PulseQuota;state:string}[]};
+  routing:{included:{quota:PulseQuota;state:string};byok:{provider:ProviderId;quota:PulseQuota;state:string;disabled:boolean;consumedMicros:number|null;reservedMicros:number|null;inputTokens:number|null;outputTokens:number|null}[]};
 };
 type ProviderCommand=
   | {action:"save";provider:ProviderId;model:string;accountLabel:string;monthlyLimitCents:number;apiKey?:string}
-  | {action:"revoke";provider:ProviderId};
+  | {action:"revoke"|"enable"|"disable";provider:ProviderId}
+  | {action:"test";provider:ProviderId;consent:true};
 
 const providerCopy={
   FR:{
     included:"IA incluse P6ONE",includedUnavailable:"Inférence en attente du GO budgétaire. La consommation et le quota ne sont pas mesurés.",
+    enable:"Activer",disable:"Désactiver",disabled:"Désactivée",tested:"Connexion vérifiée.",updated:"État enregistré.",
+    confirmTest:"Ce test envoie un exemple sans données métier et peut être facturé par le fournisseur. Continuer ?",
+    budgetHelp:"Ce plafond limite les demandes de P6ONE. Le fournisseur peut facturer séparément.",
+    usageUnavailable:"Le journal de consommation est indisponible.", consumed:"Coût calculé sur les jetons mesurés",
+    reserved:"Réservations", tokens:"Jetons entrée / sortie", quotaReached:"Plafond ou limite de débit atteint.",
     own:"Fournisseur connecté · BYOK",ownHelp:"Utilisez une clé API distincte de votre abonnement grand public. Pulse ne bascule vers aucun fournisseur sans votre accord.",
     provider:"Fournisseur",model:"Identifiant du modèle",account:"Nom du compte API",budget:"Plafond mensuel (EUR)",
     key:"Clé API",newKey:"Nouvelle clé API (facultatif)",save:"Enregistrer la connexion",revoke:"Révoquer la connexion",
@@ -52,6 +59,11 @@ const providerCopy={
   },
   EN:{
     included:"P6ONE included AI",includedUnavailable:"Inference is awaiting budget approval. Usage and quota are not measured.",
+    enable:"Enable",disable:"Disable",disabled:"Disabled",tested:"Connection verified.",updated:"Status saved.",
+    confirmTest:"This test sends an example without business data and the provider may charge for it. Continue?",
+    budgetHelp:"This limit applies to P6ONE requests. Your provider may bill separately.",
+    usageUnavailable:"The usage ledger is unavailable.", consumed:"Cost calculated from measured tokens",
+    reserved:"Reservations", tokens:"Input / output tokens", quotaReached:"The cap or rate limit was reached.",
     own:"Connected provider · BYOK",ownHelp:"Use a separate API key from your consumer subscription. Pulse only switches providers with your consent.",
     provider:"Provider",model:"Model identifier",account:"API account label",budget:"Monthly limit (EUR)",
     key:"API key",newKey:"New API key (optional)",save:"Save connection",revoke:"Revoke connection",
@@ -72,14 +84,15 @@ const providerCopy={
 export function P6AiProviders({orgId}:{orgId:string}) {
   const english=useP6SelectorLanguage()==="EN";
   const copy=providerCopy[english?"EN":"FR"];
-  const {active,allowedModules,loading,switching,error}=useP6Tenant();
+  const {active,loading,switching,error}=useP6Tenant();
   const {rawUser}=useAuth();
   const [selected,setSelected]=useState<ProviderId>("openai");
   const [revoking,setRevoking]=useState(false);
+  const [testing,setTesting]=useState(false);
   const [saving,setSaving]=useState(false);
   const [notice,setNotice]=useState<{text:string;error:boolean}|null>(null);
   const inScope=Boolean(rawUser&&active&&(active.id===orgId||active.slug===orgId)&&
-    allowedModules.includes("ai")&&allowedModules.includes("documents")&&!loading&&!switching&&!error);
+    !loading&&!switching&&!error);
   const endpoint="/api/organizations/"+encodeURIComponent(orgId)+"/ai/providers";
   const query=useQuery({
     queryKey:["pulse-provider-settings",rawUser?.id,active?.id],
@@ -95,11 +108,12 @@ export function P6AiProviders({orgId}:{orgId:string}) {
   if(query.isError||!query.data)return <P6EmptyState title={copy.own}
     description={query.error?.message==="denied"?copy.denied:copy.unavailable}
     action={<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}/>;
-  const {connections,providers,availability,canManage}=query.data;
+  const {connections,providers,availability,canManage,inference,usageAvailable}=query.data;
   const connection=connections.find(item=>item.provider===selected);
   const route=query.data.routing.byok.find(item=>item.provider===selected);
   const configured=connection?.status==="configured";
   const editable=canManage&&availability==="ready";
+  const testable=editable&&configured&&!route?.disabled&&usageAvailable&&inference==="byok_budget_enabled";
   const currency=new Intl.NumberFormat(english?"en":"fr",{style:"currency",currency:"EUR"});
   const formatQuota=(cents:number|null)=>cents===null?copy.notMeasured:currency.format(cents/100);
 
@@ -113,17 +127,20 @@ export function P6AiProviders({orgId}:{orgId:string}) {
         credentials:"same-origin",cache:"no-store",body:JSON.stringify(command),
       });
       if(!response.ok) {
-        const message=response.status===400?copy.invalid:response.status===401||response.status===403?copy.denied:copy.failure;
+        const message=response.status===400?copy.invalid:response.status===401||response.status===403?copy.denied:
+          response.status===429?copy.quotaReached:response.status===409&&command.action==="test"?copy.testLocked:copy.failure;
         setNotice({text:message,error:true});
         return;
       }
       await query.refetch();
-      setNotice({text:command.action==="save"?copy.saved:copy.removed,error:false});
+      setNotice({text:command.action==="save"?copy.saved:command.action==="revoke"?copy.removed:
+        command.action==="test"?copy.tested:copy.updated,error:false});
     } catch {
       setNotice({text:copy.failure,error:true});
     } finally {
       setSaving(false);
       setRevoking(false);
+      setTesting(false);
     }
   }
 
@@ -165,17 +182,18 @@ export function P6AiProviders({orgId}:{orgId:string}) {
           {availability==="storage_unavailable"?copy.storage:copy.encryption}
         </P6CoverageNotice>}
         {availability==="ready"&&<p className="flex items-center gap-2 text-sm">
-          <KeyRound aria-hidden className="size-4"/>{configured?copy.configured:connection?copy.revoked:copy.empty}
+          <KeyRound aria-hidden className="size-4"/>{route?.disabled?copy.disabled:configured?copy.configured:connection?copy.revoked:copy.empty}
         </p>}
         {editable&&<form key={selected+"-"+(connection?.updatedAt??"new")} onSubmit={save} autoComplete="off" className="space-y-3">
           <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs font-semibold">{copy.model}<input className={goldenInputClassName+" mt-1 w-full"} name="model" maxLength={100} defaultValue={connection?.model} required/></label>
             <label className="block text-xs font-semibold">{copy.account}<input className={goldenInputClassName+" mt-1 w-full"} name="account" maxLength={48} defaultValue={connection?.accountLabel} required/></label>
             <label className="block text-xs font-semibold">{copy.budget}<input className={goldenInputClassName+" mt-1 w-full"} name="budget" type="number" inputMode="decimal" min="0.01" max="100000" step="0.01" defaultValue={connection?connection.monthlyLimitCents/100:undefined} required/></label>
-            <label className="block text-xs font-semibold">{configured?copy.newKey:copy.key}<input className={goldenInputClassName+" mt-1 w-full"} name="apiKey" type="password" autoComplete="off" maxLength={512} required={!configured}/></label>
+            <label className="block text-xs font-semibold">{configured?copy.newKey:copy.key}<input className={goldenInputClassName+" mt-1 w-full"} name="apiKey" type="password" autoComplete="off" maxLength={4096} required={!configured}/></label>
           </fieldset>
           <div className="flex flex-wrap items-center gap-2">
             <P6Button variant="primary" type="submit" loading={saving}>{copy.save}</P6Button>
+            {configured&&usageAvailable&&<P6Button onClick={()=>void submit({action:route?.disabled?"enable":"disable",provider:selected})} disabled={saving}>{route?.disabled?copy.enable:copy.disable}</P6Button>}
             {configured&&<P6Button onClick={()=>setRevoking(true)} disabled={saving}>{copy.revoke}</P6Button>}
           </div>
         </form>}
@@ -192,15 +210,25 @@ export function P6AiProviders({orgId}:{orgId:string}) {
             <div><dt>{copy.spent}</dt><dd>{formatQuota(route.quota.committedCents)}</dd></div>
             <div><dt>{copy.remaining}</dt><dd>{formatQuota(route.quota.remainingCents)}</dd></div>
           </dl>
-          <p className="mt-2">{route.state==="provider_not_connected"?copy.disconnected:copy.testLocked}</p>
+          {usageAvailable&&route.consumedMicros!==null&&route.reservedMicros!==null&&
+            <dl className="mt-2 grid gap-2 sm:grid-cols-3">
+              <div><dt>{copy.consumed}</dt><dd>{currency.format(route.consumedMicros/1_000_000)}</dd></div>
+              <div><dt>{copy.reserved}</dt><dd>{currency.format(route.reservedMicros/1_000_000)}</dd></div>
+              <div><dt>{copy.tokens}</dt><dd>{route.inputTokens??copy.notMeasured} / {route.outputTokens??copy.notMeasured}</dd></div>
+            </dl>}
+          <p className="mt-2">{copy.budgetHelp}</p>
+          {route.state==="provider_not_connected"&&<p>{copy.disconnected}</p>}
+          {!usageAvailable&&<p>{copy.usageUnavailable}</p>}
         </P6CoverageNotice>}
         <div className="flex flex-wrap items-center gap-2">
-          <P6Button disabled disabledReason={copy.testLocked}>{copy.test}</P6Button>
-          <span className="text-xs text-slate-600 dark:text-slate-300">{copy.testLocked}</span>
+          <P6Button onClick={()=>setTesting(true)} disabled={!testable||saving} disabledReason={!testable?copy.testLocked:undefined}>{copy.test}</P6Button>
+          {!testable&&inference==="budget_approval_required"&&<span className="text-xs text-slate-600 dark:text-slate-300">{copy.testLocked}</span>}
         </div>
         {notice&&<p role={notice.error?"alert":"status"} className="text-sm">{notice.text}</p>}
       </div>
     </P6SectionCard>
+    {testing&&<P6Modal title={copy.test} open onClose={()=>setTesting(false)} loading={saving}
+      onConfirm={()=>submit({action:"test",provider:selected,consent:true})}>{copy.confirmTest}</P6Modal>}
     {revoking&&<P6Modal title={copy.revoke} open onClose={()=>setRevoking(false)} loading={saving}
       onConfirm={()=>submit({action:"revoke",provider:selected})}>{copy.confirm}</P6Modal>}
   </div>;
