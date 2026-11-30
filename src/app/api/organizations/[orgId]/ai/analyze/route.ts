@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { ROLE_SIMULATION_COOKIE, OrganizationAuthorizationError, requireOrganizationAccess } from '@/lib/server/authorization/requireOrganizationAccess';
 import { cookies } from 'next/headers';
 import { getUiContext } from '@/lib/server/auth/uiContext';
+import { isOvhDemo, isBoundDemoTenant } from '@/lib/server/auth/founderDemoReference';
 import { createClient } from '@/lib/supabase/server';
 import { pulseBoundedJson } from '@/lib/server/pulseProjectAnalysis';
 import { sameOriginBusinessRequest } from '@/lib/business/requestSecurity';
@@ -57,7 +58,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
     if (scope.refs === null) return fail(400, 'Sélectionnez au maximum six projets distincts.', 'Select up to six distinct projects.');
     const submodule = scope.intent === 'cash' ? financeAuthoritySubmodules.cash : scope.intent === 'billing'
       ? financeAuthoritySubmodules.billing : financeAuthoritySubmodules.overview;
-    await requireOrganizationAccess({ orgId: tenant.id, module: 'finance', submodule, action: 'view', authorizeMembershipRoles: false });
+    const allowDemoExternalFounderFinanceRead = context.isFounder && Boolean(tenant.slug)
+      && isOvhDemo(process.env, request.headers.get('host') ?? new URL(request.url).host)
+      && isBoundDemoTenant({ id: tenant.id, slug: tenant.slug ?? '' });
+    await requireOrganizationAccess({ orgId: tenant.id, module: 'finance', submodule, action: 'view',
+      authorizeMembershipRoles: false, allowDemoExternalFounderFinanceRead });
 
     let projectsQuery = db.from('project_projects').select('id,code,currency', { count: 'exact' })
       .eq('organization_id', tenant.id).is('archived_at', null);

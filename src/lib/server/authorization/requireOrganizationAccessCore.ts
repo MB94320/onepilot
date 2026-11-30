@@ -22,6 +22,7 @@ export type OrganizationAccessRequest = {
   requirePlatformSuperadmin?: boolean;
   /** Require an active tenant membership even when the actor is a Platform Superadmin. */
   requireMembership?: boolean;
+  allowDemoExternalFounderFinanceRead?: boolean;
   resource?: { type: OrganizationResourceType; id: string };
 };
 
@@ -252,7 +253,11 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
         const platformProjectRead = platformSuperadmin && !context.simulation && !request.requireMembership
           && request.module === "projects" && submodule === normalize("portefeuille projets")
           && request.action === "view" && normalize(membership.role) === "external";
-        if (!role && !platformProjectRead) return deny("INVALID_ROLE", 403);
+        const platformFinanceDemoRead = request.allowDemoExternalFounderFinanceRead === true
+          && platformSuperadmin && !context.simulation && !request.requireMembership && !request.resource
+          && request.module === "finance" && request.action === "view" && normalize(membership.role) === "external"
+          && ["finance.overview", "finance.billing", "finance.cash"].includes(submodule);
+        if (!role && !platformProjectRead && !platformFinanceDemoRead) return deny("INVALID_ROLE", 403);
         if (role && !platformSuperadmin && request.allowedRoles && !request.allowedRoles.includes(role) && !request.authorizeMembershipRoles) return deny("ROLE_DENIED", 403);
       }
       if (context.simulation) {

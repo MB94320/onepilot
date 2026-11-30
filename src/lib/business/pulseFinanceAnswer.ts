@@ -22,9 +22,9 @@ const projectCode = /\bPRJ-[A-Z0-9]+(?:-[A-Z0-9]+)+\b/gi;
 export function pulseBusinessInput(body: unknown): PulseBusinessInput | null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const { question, language, previousQuestion, context = {}, ...extra } = body as Record<string, unknown>;
-  if (Object.keys(extra).length || typeof question !== 'string' || !question.trim() || question.length > 1200 ||
+  if (Object.keys(extra).length || typeof question !== 'string' || !question.trim() || question.length > 2000 ||
     (language !== 'FR' && language !== 'EN') ||
-    (previousQuestion !== undefined && (typeof previousQuestion !== 'string' || previousQuestion.length > 1200)) ||
+    (previousQuestion !== undefined && (typeof previousQuestion !== 'string' || previousQuestion.length > 2000)) ||
     !context || typeof context !== 'object' || Array.isArray(context)) return null;
   const fields = Object.entries(context);
   if (fields.some(([key, value]) => !['domain','project','client','period','scope'].includes(key) ||

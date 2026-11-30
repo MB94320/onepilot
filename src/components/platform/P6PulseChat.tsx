@@ -238,7 +238,7 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
           credentials:"same-origin",cache:"no-store",
           body:JSON.stringify({question,language:english?"EN":"FR",context,previousQuestion:previous?.question}),
         });
-        const answer=response.ok?parseInternalAnswer(await response.json(),orgId):undefined;
+        const answer=parseInternalAnswer(await response.json().catch(()=>null),orgId);
         turn.internalAnswer=answer?.answer??(response.status===401||response.status===403?labels.insufficient:labels.analysisUnavailable);
         if(answer&&answer.status!=="unsupported") turn.links=answer.links;
         return;

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PILOT_ROUTE_POLICIES } from "../../src/lib/server/authorization/pilotRoutes.ts";
 import {
   createOrganizationAccessGuard,
   OrganizationAuthorizationError,
@@ -67,6 +68,45 @@ test("autorise un membership actif avec allow explicite", async () => {
 test("refuse un membership suspendu", async () => {
   const { port } = makePort({ getMembership: async () => ({ role: "manager", status: "suspended" }) });
   await expectError(createOrganizationAccessGuard(port)(baseRequest), "MEMBERSHIP_INACTIVE", 403);
+});
+
+test("un Founder vérifié avec le rôle tenant external peut lire un projet dans son organisation", async () => {
+  const { port } = makePort({
+    getMembership: async () => ({ role: "external", status: "active" }),
+    getPlatformSuperadmin: async () => ({ status: "active" }),
+  });
+  const guard = createOrganizationAccessGuard(port);
+  const overview = { orgId: baseRequest.orgId, ...PILOT_ROUTE_POLICIES.projectDetail };
+  const request = { ...overview, resource: { type: "project", id: "resource-a" } } as const;
+  assert.equal((await guard(request)).decisionSource, "platform_superadmin");
+  assert.equal((await guard(overview)).role, null);
+  await expectError(guard(baseRequest), "INVALID_ROLE", 403);
+  await expectError(guard({ ...request, orgId: "tenant-b" }), "RESOURCE_TENANT_MISMATCH", 404);
+  await expectError(guard({ ...request, action: "edit" }), "INVALID_ROLE", 403);
+  await expectError(guard({ ...request, action: "export" }), "INVALID_ROLE", 403);
+  await expectError(guard({ ...request, requireMembership: true }), "INVALID_ROLE", 403);
+  await expectError(guard(request, { simulation: { organizationId: "org-a", role: "manager", sessionId: "simulation-a" } }), "INVALID_ROLE", 403);
+  await expectError(createOrganizationAccessGuard({ ...port, getPlatformSuperadmin: async () => null })(request), "INVALID_ROLE", 403);
+});
+
+test("le Cockpit vérifie la politique Projet pour manager, chef de projet et lecteur", async () => {
+  const request = {
+    orgId: "tenant-a",
+    ...PILOT_ROUTE_POLICIES.projectDetail,
+    resource: { type: "project", id: "resource-a" },
+  } as const;
+  for (const role of ["manager", "project_manager"]) {
+    const { port } = makePort({ getMembership: async () => ({ role, status: "active" }), getGrants: async () => [] });
+    assert.equal((await createOrganizationAccessGuard(port)(request)).decisionSource, "membership_role");
+  }
+  const { port } = makePort({ getMembership: async () => ({ role: "reader", status: "active" }), getGrants: async () => [] });
+  await expectError(createOrganizationAccessGuard(port)(request), "GRANT_DENIED", 403);
+  const granted = createOrganizationAccessGuard({
+    ...port,
+    getGrants: async () => [{ ...baseGrant, submoduleKeys: [request.submodule] }],
+  });
+  assert.equal((await granted(request)).decisionSource, "grant");
+  await expectError(granted({ ...request, resource: { type: "project", id: "resource-b" } }), "RESOURCE_TENANT_MISMATCH", 404);
 });
 
 test("refuse un rôle insuffisant", async () => {
@@ -161,4 +201,22 @@ test("documents: READ grant is not EXPORT, export grant is scoped and explicit d
  port.getGrants=async()=>[exportGrant,{...exportGrant,effect:'deny'}];
  await expectError(createOrganizationAccessGuard(port)({...read,action:'export'}),'EXPLICIT_DENY',403);
  assert.equal(audits.at(-1)?.decision,'deny');
+});
+
+test("Finance Pulse DEMO permet seulement la lecture du Founder external vérifié", async () => {
+  const {port,audits}=makePort({
+    getMembership:async()=>({role:"external",status:"active"}),
+    getPlatformSuperadmin:async()=>({status:"active"}),
+  });
+  const guard=createOrganizationAccessGuard(port);
+  const read={orgId:"tenant-a",module:"finance",submodule:"finance.overview",action:"view",
+    allowDemoExternalFounderFinanceRead:true} as const;
+  assert.equal((await guard(read)).decisionSource,"platform_superadmin");
+  assert.equal(audits.at(-1)?.decision,"allow");
+  await expectError(guard({...read,allowDemoExternalFounderFinanceRead:false}),"INVALID_ROLE",403);
+  await expectError(guard({...read,action:"export"}),"INVALID_ROLE",403);
+  await expectError(guard({...read,action:"edit"}),"INVALID_ROLE",403);
+  await expectError(guard({...read,submodule:"finance.expenses"}),"INVALID_ROLE",403);
+  await expectError(guard(read,{simulation:{organizationId:"org-a",role:"manager",sessionId:"s"}}),"INVALID_ROLE",403);
+  await expectError(createOrganizationAccessGuard({...port,getPlatformSuperadmin:async()=>null})(read),"INVALID_ROLE",403);
 });
