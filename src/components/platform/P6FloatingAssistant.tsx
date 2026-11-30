@@ -13,6 +13,7 @@ import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {assistantProjectId} from "@/lib/business/assistantProjectFacts";
 import {assistantDomains} from "@/lib/business/assistantTopics";
 import {navigationEntryForPath,visibleBusinessNavigation} from "@/lib/business/navigation";
+import {getShellCopy,getShellModuleLabel} from "@/lib/p6-ui/shellCopy";
 const PulseChat = dynamic(
   () => import("./P6PulseChat").then(module => module.P6PulseChat),
   {loading: () => <P6Loading rows={2} />},
@@ -20,7 +21,8 @@ const PulseChat = dynamic(
 
 export function P6FloatingAssistant({orgId,pathname}:{orgId:string;pathname:string}) {
   const {active,allowedModules,loading,switching,error}=useP6Tenant();
-  const english=useP6SelectorLanguage()==="EN";
+  const language=useP6SelectorLanguage();
+  const english=language==="EN";
   const [started,setStarted]=useState(false);
   const launcher=useRef<HTMLButtonElement>(null);
   const panel=useRef<HTMLElement>(null);
@@ -33,12 +35,14 @@ export function P6FloatingAssistant({orgId,pathname}:{orgId:string;pathname:stri
   if(loading||switching||error||!active||(active.id!==orgId&&active.slug!==orgId)||
     !entry||entry.key==="ai"||!visible.some(module=>module.key==="ai")||!visible.includes(entry)) return null;
 
-  const domain=assistantDomains.find(item=>item.module===entry.module);
+  const skills=businessPath.startsWith("/rh/competences");
+  const domain=assistantDomains.find(item=>item.module===entry.module&&(!skills||item.id==="skills"));
   const projectRouteId=businessPath.match(/^\/projects\/([^/]+)/)?.[1];
-  const projectFilter=entry.key==="finance"?query.get("finance_project"):entry.key==="quality"?query.get("projectId"):null;
-  const project=assistantProjectId(projectRouteId??projectFilter??"");
-  const contextualIntent=entry.key==="projects"?"project-summary":entry.key==="finance"?"finance-margin":entry.key==="quality"?"quality-risks":"";
-  const initialTopic=domain&&contextualIntent?{domain:domain.id,intent:contextualIntent}:undefined;
+  const projectFilters=entry.key==="finance"?query.getAll("finance_project"):entry.key==="quality"?query.getAll("projectId"):[];
+  const project=assistantProjectId(projectRouteId??(projectFilters.length===1?projectFilters[0]:""));
+  const defaultIntent=domain?.intents[0];
+  const initialTopic=domain&&defaultIntent?{domain:domain.id,intent:defaultIntent.id}:undefined;
+  const contextLabel=getShellModuleLabel(getShellCopy(language),entry.key,entry.label);
   const title=english?"Open P6ONE AI":"Ouvrir P6ONE AI";
 
   function close() {
@@ -63,7 +67,7 @@ export function P6FloatingAssistant({orgId,pathname}:{orgId:string;pathname:stri
           <X aria-hidden className="size-4"/>
         </P6Button>
       </header>
-      {started&&<PulseChat key={project??"portfolio"} compact orgId={orgId} project={project} initialTopic={initialTopic} contextLabel={entry.label}/>}
+      {started&&<PulseChat key={project??"portfolio"} compact orgId={orgId} project={project} initialTopic={initialTopic} contextLabel={contextLabel}/>}
     </section>
   </>;
 }
