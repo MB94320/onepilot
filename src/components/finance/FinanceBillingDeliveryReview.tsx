@@ -5,12 +5,16 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { goldenSecondaryButtonClassName } from '@/components/golden/GoldenPage';
 import { P6DataTable } from '@/components/p6/P6DataTable';
+import { useP6ExportPolicy } from '@/components/p6/P6ExportPolicy';
 import { P6SemanticBadge } from '@/components/p6/P6BusinessBadge';
 import { P6EmptyState, P6PropertyGrid, P6SectionCard } from '@/components/p6/P6Primitives';
 import { useP6Tenant } from '@/components/p6/P6TenantContext';
 import { useP6SelectorLanguage } from '@/components/p6/p6SelectorLanguage';
 import { useAuth } from '@/lib/AuthContext';
-import { formatP6Date } from '@/lib/p6-ui/formatters';
+import { formatP6Currency, formatP6Date, formatP6Month } from '@/lib/p6-ui/formatters';
+import { financeCollectionCurrencyCode } from '@/lib/finance/collectionCurrencyCoverage';
+import { billingDeliveryPeriodRows, type BillingDeliveryPeriod } from '@/lib/projects/billingDeliveryPeriodRows';
+import { ProjectDeliverableEvidence } from '@/components/projects/ProjectDeliverableEvidence';
 import { createClient } from '@/lib/supabase/client';
 import { projectHandoverOrderId } from '@/lib/projects/projectSemantics';
 import { projectPlanningTaskId, resolveProjectDeliverable } from '@/lib/projects/projectDetailNavigation';
@@ -48,15 +52,17 @@ async function loadDeliveries(organizationId: string, projectId: string, signal:
 
 type Delivery = Awaited<ReturnType<typeof loadDeliveries>>[number];
 
-export function FinanceBillingDeliveryReview({ orgId, project, month, year }: {
+export function FinanceBillingDeliveryReview({ orgId, project, month, year, periods }: {
   orgId: string;
   project?: BillingProject;
   month?: string;
   year?: string;
+  periods?: readonly BillingDeliveryPeriod[];
 }) {
   const { rawUser } = useAuth();
   const tenant = useP6Tenant();
   const search = useSearchParams();
+  const financeArtifacts = useP6ExportPolicy();
   const locale = useP6SelectorLanguage() === 'EN' ? 'en' : 'fr';
   const text = (fr: string, en: string) => locale === 'en' ? en : fr;
   const missing = text('Non renseigné', 'Not provided');
@@ -94,6 +100,11 @@ export function FinanceBillingDeliveryReview({ orgId, project, month, year }: {
   const date = (value: string | null) => formatP6Date(value, {locale, fallback: missing});
   const decision = (row: Delivery) => deliverableReadDecision(row, locale).clientDecision;
   const evidence = (row: Delivery) => deliverableEvidenceCode(row, 'decision') ?? deliverableEvidenceCode(row, 'recorded');
+  const periodRows = billingDeliveryPeriodRows(periods ?? [], {orgId, organizationId: organization.id, projectId, month, year});
+  const currency = financeCollectionCurrencyCode(project.currency);
+  const money = (value: number | null) => value !== null && currency
+    ? formatP6Currency(value, { locale, currency, precision: 2, fallback: missing })
+    : missing;
 
   return <P6SectionCard title={title}>
     <P6PropertyGrid columns={4} items={[
@@ -119,6 +130,7 @@ export function FinanceBillingDeliveryReview({ orgId, project, month, year }: {
       <Link className={goldenSecondaryButtonClassName + ' mt-3'} href={selectedHref} prefetch={false}>
         {text('Consulter le livrable et la preuve GED', 'Review the deliverable and document evidence')}
       </Link>
+      <ProjectDeliverableEvidence row={selected} surface="projects" />
     </div>}
     {selection.requested && query.isSuccess && !selected && <p role="status" className="mt-3 text-sm">{source ? text(
       'La date de remise du livrable d’origine est hors filtre actif.',
@@ -131,7 +143,7 @@ export function FinanceBillingDeliveryReview({ orgId, project, month, year }: {
       <P6DataTable label={text('Livrables du périmètre', 'Deliverables in scope')} rows={rows}
         loading={query.isPending} error={query.isError ? text('Les livrables n’ont pas pu être lus.', 'Could not read the deliverables.') : undefined}
         onRetry={() => void query.refetch()} selectedId={selected?.id}
-        initialDensity="compact" canCopy={false} canExport={false}
+        initialDensity="compact" contextKey="billing-deliverables" canCopy={false} canExport={false}
         emptyTitle={text('Aucun livrable visible dans ce périmètre', 'No visible deliverables in this scope')}
         emptyDescription={text('Les filtres de période s’appliquent à la date de remise enregistrée.', 'Period filters apply to the recorded delivery date.')}
         columns={[
@@ -147,6 +159,27 @@ export function FinanceBillingDeliveryReview({ orgId, project, month, year }: {
             {text('Voir le livrable', 'View deliverable')}
           </Link> : null;
         }}/>
+    </div>
+    <div className="mt-4">
+      <P6DataTable label={text('Montants de facturation enregistrés', 'Recorded billing amounts')} rows={periodRows}
+        initialDensity="compact" contextKey="billing-delivery-periods" copyMode="data" selectablePageSize
+        canCopy={financeArtifacts?.copy?.allowed === true} canExport={financeArtifacts?.allowed === true}
+        emptyTitle={text('Aucun montant de facturation visible', 'No visible billing amounts')}
+        emptyDescription={text('Le registre Finance ne présente aucun montant ou référence pour les périodes sélectionnées.', 'The Finance register has no amount or reference for the selected periods.')}
+        legend={text('Les montants proviennent des périodes Finance du projet. Vérifiez la ligne de commande et les justificatifs avant de les rapprocher d’un livrable.',
+          'Amounts come from the project’s Finance periods. Confirm the order line and supporting documents before matching them to a deliverable.')}
+        columns={[
+          {key: 'period', label: text('Période Finance', 'Finance period'), value: row => row.periodStart, filter: {kind: 'date'},
+            render: row => formatP6Month(row.periodStart, {locale, fallback: missing})},
+          {key: 'note', label: text('Montant BL', 'Delivery note amount'), value: row => row.noteAmount, filter: {kind: 'number'}, displayValue: row => money(row.noteAmount), render: row => money(row.noteAmount)},
+          {key: 'authorization', label: text('Montant BdF', 'Billing request amount'), value: row => row.authorizationAmount, filter: {kind: 'number'}, displayValue: row => money(row.authorizationAmount), render: row => money(row.authorizationAmount)},
+          {key: 'invoiceReference', label: text('Référence facture', 'Invoice reference'), value: row => row.invoiceReference, filter: {kind: 'text'}},
+          {key: 'invoiceDate', label: text('Date de facture', 'Invoice date'), value: row => row.invoiceDate, filter: {kind: 'date'}, render: row => date(row.invoiceDate)},
+          {key: 'invoiceAmount', label: text('Montant facturé', 'Invoiced amount'), value: row => row.invoiceAmount, filter: {kind: 'number'}, displayValue: row => money(row.invoiceAmount), render: row => money(row.invoiceAmount)},
+        ]}
+        actions={row => <Link className={goldenSecondaryButtonClassName} href={row.href} prefetch={false}>
+          {text('Ouvrir la période Finance', 'Open Finance period')}
+        </Link>}/>
     </div>
   </P6SectionCard>;
 }

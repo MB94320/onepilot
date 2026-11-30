@@ -18,7 +18,7 @@ const frHelp: PageHelpContent = {
   howToRead: [
     'Dépliez le périmètre pour filtrer par projet, année ou statut. Ouvrez une ligne du tableau ou une carte pour afficher son détail.',
     'La marge correspond à la production diminuée du coût total réel. Les achats et notes de frais peuvent déjà figurer dans ce total.',
-    'Ouvrez Graphiques pour les tendances. Le panneau des coûts de temps se déplie à la demande si vos droits le permettent.',
+    'Ouvrez Graphiques pour les tendances. Dans Valorisation et marges, choisissez Coûts de temps si vos droits le permettent.',
   ],
   howToAnalyze: ['Les graphiques regroupent les montants datés. Les montants renseignés sans date exploitable peuvent contribuer aux totaux.'],
   recommendedActions: ['Dans Alertes, contrôlez le périmètre et consultez les lignes sources avant de corriger un écart.'],
@@ -35,7 +35,7 @@ const enHelp: PageHelpContent = {
   howToRead: [
     'Expand the scope filters to select a project, year or status. Open a table row or card to see the details.',
     'Margin is production less actual total cost. Purchases and expenses may already be included in that total.',
-    'Open Charts for trends. Expand the time costs panel when needed if you have access.',
+    'Open Charts for trends. In Valuation and margins, choose Time costs if you have access.',
   ],
   howToAnalyze: ['Charts group dated amounts. Recorded amounts without a usable date can still contribute to totals.'],
   recommendedActions: ['In Alerts, check the scope and review the source rows before correcting a discrepancy.'],

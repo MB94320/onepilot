@@ -68,11 +68,17 @@ function questionMonth(value: string, year: string, today: string) {
 export function pulseFinanceScope(input: PulseBusinessInput, today = new Date().toISOString().slice(0,10)) {
   const question = words(input.question);
   const previous = words(input.previousQuestion ?? '');
-  const explicitDomain = input.context.domain;
   const explicitIntent = financeIntent(question);
   const follows = /^(et|and|what about|pour|for|sur|in)\b/.test(question);
   const intent = explicitIntent ?? (follows ? financeIntent(previous) : null);
-  if (!intent || explicitDomain && explicitDomain !== 'finance' && !explicitIntent && !follows) return null;
+  if (!intent || input.context.domain && input.context.domain !== 'finance' && !explicitIntent && !follows) return null;
+  return { intent, ...pulseBusinessScope(input, today) };
+}
+
+export function pulseBusinessScope(input: PulseBusinessInput, today = new Date().toISOString().slice(0,10)) {
+  const question = words(input.question);
+  const previous = words(input.previousQuestion ?? '');
+  const follows = /^(et|and|what about|pour|for|sur|in)\b/.test(question);
   const portfolio = /(?:tous (?:les )?projets|tous projets confondus|all projects|entire portfolio|portefeuille complet)/.test(question);
   const mentioned = input.question.match(projectCode)?.join(',');
   const inherited = follows ? input.previousQuestion?.match(projectCode)?.join(',') : undefined;
@@ -81,7 +87,7 @@ export function pulseFinanceScope(input: PulseBusinessInput, today = new Date().
   const client = portfolio || input.context.scope === 'portfolio' ? null : input.context.client ?? null;
   const year = input.context.period?.slice(0,4) ?? previous.match(/\b(?:20|21)\d{2}\b/)?.[0] ?? today.slice(0,4);
   const period = questionMonth(question, year, today) ?? (input.context.period || (follows ? questionMonth(previous, year, today) : null));
-  return { intent, refs, client, period };
+  return { refs, client, period };
 }
 
 export function pulseFinanceReply({

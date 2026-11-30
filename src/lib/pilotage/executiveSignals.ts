@@ -286,7 +286,7 @@ const activeRiskStatuses = new Set(['open', 'in_progress', 'mitigating', 'monito
 const terminalRiskStatuses = new Set(['accepted', 'closed']);
 
 /** Mirrors the critical-open KPI of the canonical Quality plan. */
-export function executiveRiskWithEvidence(rows: readonly ExecutiveRisk[]) {
+export function executiveRiskWithEvidence(rows: readonly ExecutiveRisk[], minimumScore = 8) {
   const critical: ExecutiveRiskEvidenceItem[] = [];
   const unique = new Map<string, ExecutiveRisk>();
   const conflicts = new Set<string>();
@@ -315,7 +315,7 @@ export function executiveRiskWithEvidence(rows: readonly ExecutiveRisk[]) {
       unqualifiedCount += 1;
       continue;
     }
-    if (score >= 8) critical.push({id, projectId, code, title, score});
+    if (score >= minimumScore) critical.push({id, projectId, code, title, score});
   }
   critical.sort((first, second) => second.score - first.score || first.code.localeCompare(second.code) || first.id.localeCompare(second.id));
   return {

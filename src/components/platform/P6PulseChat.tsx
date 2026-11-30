@@ -8,6 +8,7 @@ import {P6Button} from "@/components/p6/P6Primitives";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {assistantProjectId,assistantProjectReference,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
+import {pulseOperationalTopic} from "@/lib/business/pulseOperationalTopic";
 import {pulseChatIsFollowUp,pulseChatProjectReference,pulseChatSources,type PulseChatTopic} from "@/lib/business/pulseChatContext";
 import {assistantDomains,assistantSourceLabelsEn} from "@/lib/business/assistantTopics";
 import {formatP6Number} from "@/lib/p6-ui/formatters";
@@ -238,7 +239,8 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
 
     const previous=turns.at(-1);
     const follows=pulseChatIsFollowUp(question);
-    const previousAnalysis=follows&&(!manualDomain||manualDomain==="finance")?previous?.analysisQuestion:undefined;
+    const previousAnalysis=follows?previous?.analysisQuestion:undefined;
+    const operationalTopic=pulseOperationalTopic(question);
     const lastTopics=previous?.topics??previous?.topic??(usePageContext?initialTopic:undefined);
     const namedReference=pulseChatProjectReference(question);
     const contextualProject=chosenProject??(usePageContext?project:null);
@@ -252,8 +254,8 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
         ? contextualProject??previous?.facts?.projectId
         : null)
       : null;
-    const financeQuestion=manualDomain==="finance"||Boolean(previousAnalysis)||source?.topics.some(topic=>topic.domain==="finance");
-    const readProject=Boolean(reference&&(provider||!financeQuestion));
+    const businessQuestion=Boolean(operationalTopic)||manualDomain==="finance"||Boolean(previousAnalysis)||source?.topics.some(topic=>topic.domain==="finance");
+    const readProject=Boolean(reference&&(provider||!businessQuestion));
     setDraft("");
     if (provider&&!reference) {
       turn.providerFailure="project";
@@ -286,7 +288,7 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
         // Keep the last explicit subject when another follow-up changes only the time window.
         if(response.ok&&answer?.status==="answered") {
           const explicitTopics=pulseChatSources(question,orgId,allowedModules)?.topics;
-          turn.analysisQuestion=explicitTopics?.some(topic=>topic.domain==="finance")?question:previousAnalysis??question;
+          turn.analysisQuestion=operationalTopic||explicitTopics?.some(topic=>topic.domain==="finance")?question:previousAnalysis??question;
         } else if(response.ok&&answer?.status==="insufficient") turn.analysisQuestion=previousAnalysis;
         return;
       }

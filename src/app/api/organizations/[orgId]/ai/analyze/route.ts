@@ -8,6 +8,9 @@ import { createClient } from '@/lib/supabase/server';
 import { pulseBoundedJson } from '@/lib/server/pulseProjectAnalysis';
 import { sameOriginBusinessRequest } from '@/lib/business/requestSecurity';
 import { financeAuthoritySubmodules } from '@/lib/finance/authorization';
+import { pulseChatIsFollowUp } from '@/lib/business/pulseChatContext';
+import { pulseOperationalTopic } from '@/lib/business/pulseOperationalTopic';
+import { readPulseOperationalSource } from '@/lib/server/pulseOperationalSources';
 import { resourcePagedCollection } from '@/lib/hr/resourcePagedCollection';
 import { pulseBusinessInput, pulseFinanceReply, pulseFinanceScope, type PulseBusinessReply } from '@/lib/business/pulseFinanceAnswer';
 
@@ -38,8 +41,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
     const assurance = await db.auth.mfa.getAuthenticatorAssuranceLevel();
     if (assurance.error) return unavailable();
     if (assurance.data.currentLevel !== 'aal2') return fail(403,
-      'Vérifiez votre session MFA pour consulter les montants Finance.', 'Verify your MFA session to access financial amounts.');
+      'Vérifiez votre session MFA pour consulter les données métier.', 'Verify your MFA session to access business data.');
 
+    const follows = pulseChatIsFollowUp(input.question);
     const requestedOrg = formattedName(input.question);
     const activeWords = new Set(formattedName(tenant.name).split(/[^a-z0-9]+/));
     const questionWords = new Set(requestedOrg.split(/[^a-z0-9]+/));
@@ -51,9 +55,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
     if (otherTenant) return fail(403, 'Sélectionnez d’abord l’organisation à interroger.', 'Select the organisation you want to query first.');
 
     const scope = pulseFinanceScope(input);
+    const operational = pulseOperationalTopic(input.question)
+      ?? (!scope && follows && input.previousQuestion ? pulseOperationalTopic(input.previousQuestion) : null);
+    if (operational) {
+      const nexaDemo = tenant.slug === 'nexa-conseil'
+        && isBoundDemoTenant({ id: tenant.id, slug: tenant.slug })
+        && isOvhDemo(process.env, request.headers.get('host') ?? new URL(request.url).host);
+      const result = await readPulseOperationalSource({ db, input, tenant, allowedModules: context.allowedModules, nexaDemo }, operational);
+      if (result.kind === 'reply') return reply(result.reply);
+      if (result.kind === 'denied') return denied();
+      if (result.kind === 'invalid') return fail(400, 'Vérifiez les références et la période demandée.', 'Check the requested references and dates.');
+      return unavailable();
+    }
     if (!scope) return reply({ status: 'unsupported', answer: input.language === 'EN'
-      ? 'I can currently calculate financial results from authorised periods. A reliable aggregate is unavailable for this question.'
-      : 'Je peux calculer les résultats Finance à partir des périodes autorisées. Je ne dispose pas d’un calcul fiable pour cette question.', links: [] });
+      ? 'This question does not match an available calculation. I can check recorded financial periods, evaluated risks and staffing capacity for one project.'
+      : 'Cette question ne correspond pas à un calcul disponible. Je peux vérifier les périodes financières, les risques évalués et la capacité de staffing d’un projet.', links: [] });
     if (!context.allowedModules.includes('finance')) return denied();
     if (scope.refs === null) return fail(400, 'Sélectionnez au maximum six projets distincts.', 'Select up to six distinct projects.');
     const submodule = scope.intent === 'cash' ? financeAuthoritySubmodules.cash : scope.intent === 'billing'

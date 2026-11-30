@@ -44,7 +44,7 @@ test('the active alert opens the exact filtered period and describes partial clo
   assert.match(page,/invoiceReference:row\.period\.invoice_reference,comment:row\.period\.comment,disputeReason:row\.period\.dispute_reason/);
   assert.match(page,/alert==='closure'\?collectionsCopy\.alerts\.closureObserved\(matchingRows\.length\)/);
   assert.match(page,/alert==='promise'\|\|alert==='closure'\?null/);
-  assert.match(page,/setWorkspace\(\{finance_view:'pilotage',finance_alert:alert\}\)/);
+  assert.match(page,/setWorkspace\(\{finance_section:'operations',finance_view:'pilotage',finance_alert:alert\}\)/);
   for(const language of ['FR','EN'] as const){
     const copy=getFinanceCollectionsCopy(language);
     assert.ok(copy.alerts.items.closure.title);

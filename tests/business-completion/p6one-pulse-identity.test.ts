@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {pulseChatIsFollowUp,pulseChatProjectReference,pulseChatSources} from '../../src/lib/business/pulseChatContext.ts';
+import {pulseOperationalTopic} from '../../src/lib/business/pulseOperationalTopic.ts';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
@@ -142,6 +143,7 @@ test('Pulse only forwards a message when the user selects BYOK and the project r
    '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:'tenant',slug:org},allowedModules:['ai','documents','projects','quality','finance']})},
    '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>'EN'},
    '@/lib/business/assistantProjectFacts':{assistantProjectId:(value:string)=>value===projectId?value:null,assistantProjectReference:(value:string)=>value.trim()||null},
+   '@/lib/business/pulseOperationalTopic':{pulseOperationalTopic},
    '@/lib/business/pulseChatContext':{pulseChatIsFollowUp,pulseChatProjectReference,pulseChatSources},
    '@/lib/business/assistantTopics':{assistantDomains:[],assistantSourceLabelsEn:{}},
    '@/lib/p6-ui/formatters':{formatP6Number:(value:number)=>String(value)},
@@ -171,8 +173,10 @@ test('Pulse only forwards a message when the user selects BYOK and the project r
 
  const internal=await send(null);
  assert.equal(internal.calls.length,1);
- assert.equal(internal.calls[0].init.method,undefined);
- assert.equal(internal.calls[0].init.body,undefined);
+ assert.equal(internal.calls[0].url,'/api/organizations/orion/ai/analyze');
+ assert.equal(internal.calls[0].init.method,'POST');
+ assert.deepEqual(JSON.parse(String(internal.calls[0].init.body)),{question,language:'EN',context:{project:projectCode}});
+ assert.equal(internal.turns[0].analysisQuestion,question);
  assert.equal(internal.turns[0].reply,undefined);
  const finance=await send(null,200,projectCode,'What is our total margin?');
  assert.equal(finance.calls.length,1);

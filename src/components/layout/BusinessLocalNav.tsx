@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import {useEffect,useRef} from 'react';
 import {useParams,usePathname,useRouter,useSearchParams} from 'next/navigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
 import {BusinessLocalNavigation,localNavigationForPath,navigationEntryForPath,navigationModuleAliases} from '@/lib/business/navigation';
@@ -9,24 +10,64 @@ import {P6WorkflowSelector} from '@/components/p6/P6LocalSectionSelect';
 import {goldenSecondaryButtonClassName,goldenSelectedButtonClassName} from '@/components/golden/GoldenPage';
 import {getResourcePrimaryLabel,getResourceSecondaryLabel,getShellCopy,getShellModuleLabel,getShellRouteLabel,useShellLanguage} from '@/lib/p6-ui/shellCopy';
 export function BusinessLocalNav(){
- const params=useParams();const path=usePathname();const search=useSearchParams();const router=useRouter();const ctx=useP6Tenant();const orgId=typeof params.orgId==='string'?params.orgId:'';
- const language=useShellLanguage();const copy=getShellCopy(language);
- if(!orgId)return null;const base=`/${encodeURIComponent(orgId)}`;const active=navigationEntryForPath(path.slice(base.length));
- if(!active||active.key==='home'||!ctx.allowedModules.includes(active.module))return null;
- const registered=active.key==='commerce'||active.key==='projects'?BusinessLocalNavigation[active.key]:navigationSections.find(s=>navigationModuleAliases[s.id as keyof typeof navigationModuleAliases]===active.module)?.chapters.map(c=>({label:c.label,href:c.href}));
- if(!registered)return null;
- const resource=active.key==='resources'?resourceWorkspaceNavigation(path.slice(base.length),registered,search.get('rh.tab')):null;
+ const params=useParams();
+ const path=usePathname();
+ const search=useSearchParams();
+ const router=useRouter();
+ const ctx=useP6Tenant();
+ const language=useShellLanguage();
+ const copy=getShellCopy(language);
+ const navStrip=useRef<HTMLDivElement>(null);
+ const orgId=typeof params.orgId==='string'?params.orgId:'';
+ const base=`/${encodeURIComponent(orgId)}`;
+ const relative=path.slice(base.length);
+ const active=orgId?navigationEntryForPath(relative):undefined;
+ const moduleAllowed=Boolean(active&&active.key!=='home'&&ctx.allowedModules.includes(active.module));
+ const registered=active?.key==='commerce'||active?.key==='projects'
+  ? BusinessLocalNavigation[active.key]
+  : navigationSections.find(section=>navigationModuleAliases[section.id as keyof typeof navigationModuleAliases]===active?.module)?.chapters.map(({label,href})=>({label,href}));
+ const resource=active?.key==='resources'&&registered?resourceWorkspaceNavigation(relative,registered,search.get('rh.tab')):null;
  const links=resource
   ? resource.primary.map(link=>({...link,label:getResourcePrimaryLabel(copy,link.href,link.label)}))
-  : registered.map(link=>({...link,label:getShellRouteLabel(copy,link.href,link.label)}));
- const selected=active.key==='commerce'||active.key==='projects'?localNavigationForPath(path.slice(base.length),active.key,search.get('type'))?.href:resource?resource.selected:links.find(l=>path===`${base}${l.href}`)?.href;
- const activeLabel=getShellModuleLabel(copy,active.key,active.label);
- const horizontal=active.key==='finance' ? "@min-[640px]/p6-local-nav:flex" : "@min-[960px]/p6-local-nav:flex";
- const compact=active.key==='finance' ? "@min-[640px]/p6-local-nav:hidden" : "@min-[960px]/p6-local-nav:hidden";
- return <nav data-p6-module-nav aria-label={`${copy.localNavigation.navigation} ${activeLabel}`} className="@container/p6-local-nav shrink-0 bg-transparent px-4 py-2 sm:px-5 lg:px-6">
-  <label className={`block min-w-0 text-xs font-semibold ${compact}`}><select aria-label={`${copy.localNavigation.navigation} ${activeLabel}`} className="h-9 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:bg-slate-900" value={selected ?? ''} onChange={e=>{if(links.some(l=>l.href===e.target.value))router.push(`${base}${e.target.value}`);}}>{!selected&&<option value="">{copy.localNavigation.chooseSection}</option>}{links.map(l=><option key={l.href} value={l.href}>{l.label}</option>)}</select></label>
-  <div className={`hidden min-w-0 flex-wrap gap-1.5 ${horizontal}`}>{links.map(l=><Link key={l.href} href={`${base}${l.href}`} aria-current={selected===l.href?'page':undefined} className={selected===l.href?goldenSelectedButtonClassName:goldenSecondaryButtonClassName}>{l.label}</Link>)}</div>
+  : registered?.map(link=>({...link,label:getShellRouteLabel(copy,link.href,link.label)}));
+ const selected=active?.key==='commerce'||active?.key==='projects'
+  ? localNavigationForPath(relative,active.key,search.get('type'))?.href
+  : resource?resource.selected:links?.find(link=>relative===link.href)?.href;
 
+ // Reveal the current badge within the strip without scrolling the page or moving keyboard focus.
+ useEffect(()=>{
+  const strip=navStrip.current;
+  if(!strip||!selected)return;
+  const reveal=()=>{
+   const current=strip.querySelector<HTMLAnchorElement>('[aria-current="page"]');
+   if(!current||strip.clientWidth===0)return;
+   const viewport=strip.getBoundingClientRect();
+   const badge=current.getBoundingClientRect();
+   const inset=4;
+   if(badge.left<viewport.left+inset)strip.scrollLeft+=badge.left-viewport.left-inset;
+   else if(badge.right>viewport.right-inset)strip.scrollLeft+=badge.right-viewport.right+inset;
+  };
+  reveal();
+  const observer=new ResizeObserver(reveal);
+  observer.observe(strip);
+  return ()=>observer.disconnect();
+ },[moduleAllowed,selected,language]);
+
+ if(!active||!moduleAllowed||!links?.length)return null;
+ const activeLabel=getShellModuleLabel(copy,active.key,active.label);
+ const navigationLabel=`${copy.localNavigation.navigation} ${activeLabel}`;
+ return <nav data-p6-module-nav aria-label={navigationLabel} className="min-w-0 bg-transparent px-4 py-2 sm:px-5 sm:py-1 lg:px-6">
+  <label className="block min-w-0 text-xs font-semibold sm:hidden">
+   <select aria-label={navigationLabel} className="h-9 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:bg-slate-900" value={selected??''}
+    onChange={event=>{const target=event.currentTarget.value;if(links.some(link=>link.href===target))router.push(`${base}${target}`);}}>
+    {!selected&&<option value="">{copy.localNavigation.chooseSection}</option>}
+    {links.map(link=><option key={link.href} value={link.href}>{link.label}</option>)}
+   </select>
+  </label>
+  <div ref={navStrip} className="hidden min-w-0 max-w-full gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1 sm:flex">
+   {links.map(link=><Link key={link.href} href={`${base}${link.href}`} aria-current={selected===link.href?'page':undefined}
+    className={`shrink-0 whitespace-nowrap ${selected===link.href?goldenSelectedButtonClassName:goldenSecondaryButtonClassName}`}>{link.label}</Link>)}
+  </div>
  </nav>;
 }
 
