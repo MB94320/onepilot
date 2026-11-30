@@ -121,3 +121,13 @@ main table tbody tr > td:first-child :is([data-golden-cell-text],a,button,span),
 /* Primary identities remain bold even inside the shared regular-data table rule. */
 main table.golden-table tbody tr > td:first-child,
 main table.golden-table tbody tr > td:first-child :is([data-golden-cell-text],a,button,span) { font-weight:700; }
+
+/* Keep floating Pulse clear of the last table column and analysis controls. */
+@media (min-width: 640px) {
+  [data-page-content]:has(+ [data-p6-pulse-launcher]) {
+    padding-inline-end: 3.75rem;
+  }
+}
+[data-page-content]:has(+ [data-p6-pulse-launcher]) {
+  padding-block-end: max(3.75rem, env(safe-area-inset-bottom));
+}

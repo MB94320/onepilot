@@ -45,11 +45,10 @@ export function P6FloatingAssistant({orgId,pathname}:{orgId:string;pathname:stri
   const title=english?"Open P6ONE AI":"Ouvrir P6ONE AI";
 
   return <>
-    <P6Button variant="primary" className="fixed bottom-4 right-4 z-30 min-h-11 gap-2 rounded-full shadow-lg sm:bottom-5 sm:right-5"
+    <P6Button data-p6-pulse-launcher variant="primary" className="fixed bottom-4 right-2 z-30 size-11 rounded-full !p-0 shadow-lg sm:bottom-5"
       aria-haspopup="dialog" aria-expanded={open} aria-controls={open?panelId:undefined}
-      aria-label={title} onClick={()=>setOpen(true)}>
+      aria-label={title} title={title} onClick={()=>setOpen(true)}>
       <P6PulseIcon aria-hidden className="size-5 shrink-0" />
-      <span>P6ONE AI</span>
     </P6Button>
     {open&&<P6Drawer id={panelId} size="large" title="P6ONE AI" subtitle={active.name+" · "+(english?"Current page":"Page actuelle")}
       onClose={()=>setOpen(false)}

@@ -1,5 +1,8 @@
 'use client';
 
+import {useEffect} from 'react';
+import {goldenSecondaryButtonClassName} from '@/components/golden/GoldenPage';
+
 import DocumentToolsPage from '@/components/platform/DocumentToolsPage';
 import {P6PageHeader,P6PageShell} from '@/components/p6/P6Primitives';
 import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
@@ -20,5 +23,22 @@ export function P6DocumentAutomationWorkspace({orgId}: {orgId: string}) {
     />,
   }}>
     <P6AssistantPreparation orgId={orgId}/>
+  </P6PageShell>;
+}
+
+export function P6LegacyAutomationRedirect({destination}: {destination: string}) {
+  const english = useP6SelectorLanguage() === 'EN';
+
+  useEffect(() => {
+    // The legacy segment has its own module layout. A document navigation
+    // mounts the canonical workspace without reusing that streaming tree.
+    window.location.replace(destination);
+  }, [destination]);
+
+  return <P6PageShell>
+    <P6PageHeader title={english ? 'Document automations' : 'Automatisations documentaires'}/>
+    <a href={destination} className={goldenSecondaryButtonClassName}>
+      {english ? 'Open the workspace' : 'Ouvrir l’espace de travail'}
+    </a>
   </P6PageShell>;
 }
