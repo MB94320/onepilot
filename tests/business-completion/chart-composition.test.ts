@@ -61,7 +61,7 @@ test('shared frame renders centered polar plot and bottom exact readout inside t
  const commerce=readFileSync('src/components/p6/P6CommerceCockpit.tsx','utf8');
  assert.match(commerce,/periodLabel=\{periodActive\?copy\.creationPeriod\+' '\+periodLabel:undefined\}/);
  assert.match(plot,/cx="50%" cy="50%"/);assert.doesNotMatch(plot,/align="right"|layout="vertical"|<Legend/);
- assert.match(plot,/data-p6-surface-legend data-p6-chart-readout/);assert.match(plot,/p6ChartExactValue\(row\[series.key\]/);
+ assert.match(plot,/<details data-p6-surface-legend[\s\S]+<summary[\s\S]+<div data-p6-chart-readout/);assert.match(plot,/p6ChartExactValue\(row\[series.key\]/);
  assert.match(plot,/typeof row\[series.key\]==='number'&&Number.isFinite\(row\[series.key\]\)\?series.color:'#64748b'/);
  const radar=readFileSync('src/components/p6/P6RadarChart.tsx','utf8');assert.match(radar,/child.type!==Legend/);
  const bars=readFileSync('src/components/p6/P6ChartPlot.tsx','utf8');assert.match(bars,/<LabelList dataKey=\{bar.dataKey\}/);assert.match(bars,/p6ChartExactValue\(value,series\?\.unit\?\?config.unit,language\)/);

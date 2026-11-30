@@ -115,10 +115,9 @@ export type ShellCopy = Readonly<{
     userSpace: string;
     help: string;
     profile: string;
+    administration: string;
     organizationAdministration: string;
     platformAdministration: string;
-    comingSoon: string;
-    unavailableAi: string;
   }>;
   topbar: Readonly<{
     platformView: string;
@@ -193,10 +192,10 @@ const fr = {
     pilotage: "Pilotage",
     commerce: "Commerce",
     projects: "Projets",
-    resources: "Ressources",
-    quality: "Qualité",
+    resources: "Ressources humaines",
+    quality: "Qualité & risques",
     finance: "Finance",
-    documents: "Documents",
+    documents: "Documents / GED",
     ai: "P6ONE AI",
   },
   sidebar: {
@@ -211,10 +210,9 @@ const fr = {
     userSpace: "Espace utilisateur",
     help: "Aide",
     profile: "Profil",
+    administration: "Administration",
     organizationAdministration: "Administration de l’organisation",
     platformAdministration: "Administration plateforme",
-    comingSoon: "À venir · LOT11",
-    unavailableAi: "À venir — LOT11, aucune exécution IA disponible.",
   },
   topbar: {
     platformView: "Vue plateforme",
@@ -359,10 +357,10 @@ const en = {
     pilotage: "Management",
     commerce: "Sales",
     projects: "Projects",
-    resources: "Resources",
-    quality: "Quality",
+    resources: "Human resources",
+    quality: "Quality & risk",
     finance: "Finance",
-    documents: "Documents",
+    documents: "Documents / DMS",
     ai: "P6ONE AI",
   },
   sidebar: {
@@ -377,10 +375,9 @@ const en = {
     userSpace: "User space",
     help: "Help",
     profile: "Profile",
+    administration: "Administration",
     organizationAdministration: "Organization administration",
     platformAdministration: "Platform administration",
-    comingSoon: "Coming soon · LOT11",
-    unavailableAi: "Coming soon — LOT11, no AI execution is available.",
   },
   topbar: {
     platformView: "Platform view",

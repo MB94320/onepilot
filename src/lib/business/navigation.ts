@@ -3,16 +3,16 @@ import {businessLabel} from './labels.ts';
 export const BusinessNavigationRegistry=[
  {key:'home',label:'Accueil',module:'pilotage',href:'/dashboard',local:['Vue personnelle']},
  {key:'pilotage',label:'Pilotage',module:'pilotage',href:'/pilotage',local:['Synthèse','Performance','Alertes','Rapports']},
+ {key:'resources',label:'Ressources humaines',module:'resources',href:'/rh',local:['Annuaire','Cycle RH','Compétences','Staffing','Temps & absences']},
  {key:'commerce',label:'Commerce',module:'commerce',href:'/commerce',local:['Organisations & contacts','Opportunités','Offres & devis','Commandes & contrats','Prévisions']},
  {key:'projects',label:'Projets',module:'projects',href:'/projects',local:['Portefeuille','Planning','Performance','Projet 360']},
- {key:'resources',label:'Ressources',module:'resources',href:'/rh',local:['Annuaire','Cycle RH','Compétences','Staffing','Temps & absences']},
- {key:'quality',label:'Qualité',module:'quality',href:'/qualite',local:['Risques','Audits','NCR & CAPA','Performance tiers']},
+ {key:'quality',label:'Qualité & risques',module:'quality',href:'/qualite',local:['Risques','Audits','NCR & CAPA','Performance tiers']},
  {key:'finance',label:'Finance',module:'finance',href:'/finance',local:['Budget & marge','Facturation','Encaissement','Frais']},
- {key:'documents',label:'Documents',module:'documents',href:'/documents',local:['Bibliothèque','Modèles','Versions & droits']},
- {key:'ai',label:'P6ONE AI',module:'ai',href:null,local:[],unavailableReason:'À venir — LOT11, aucune exécution IA disponible.'},
+ {key:'documents',label:'Documents / GED',module:'documents',href:'/documents',local:['Bibliothèque','Modèles','Versions & droits']},
+ {key:'ai',label:'P6ONE AI',module:'ai',href:'/p6one-ai',local:[]},
 ] as const;
 export const navigationModuleAliases={pilotage:'pilotage',commerce:'commerce',projects:'projects',hr:'resources',quality:'quality',finance:'finance',workspace:'documents'} as const;
-export function visibleBusinessNavigation(allowedModules:readonly string[]){return BusinessNavigationRegistry.filter(entry=>entry.href!==null&&allowedModules.includes(entry.module));}
+export function visibleBusinessNavigation(allowedModules:readonly string[]){return BusinessNavigationRegistry.filter(entry=>allowedModules.includes(entry.module)&&(entry.key!=='ai'||allowedModules.includes('documents')));}
 export function canOpenGolden(input:{authenticated:boolean;founder:boolean;displayScope:'platform'|'tenant'|'internal'}){return input.authenticated&&input.founder&&(input.displayScope==='platform'||input.displayScope==='internal');}
 
 export const BusinessLocalNavigation = {
@@ -43,5 +43,5 @@ export function contextualNavigationForPath(path:string,allowedModules:readonly 
 export function navigationEntryForPath(path:string){
  if(path==='/dashboard')return BusinessNavigationRegistry[0];
  if(path.startsWith('/avant-vente')||path.startsWith('/commandes'))return BusinessNavigationRegistry.find(e=>e.key==='commerce');
- return BusinessNavigationRegistry.filter(e=>e.key!=='home'&&e.href!==null).find(e=>path===e.href||path.startsWith(e.key==='pilotage'?'/pilotage/':e.key==='resources'?'/rh/':e.key==='quality'?'/qualite/':`${e.href}/`));
+ return BusinessNavigationRegistry.filter(e=>e.key!=='home').find(e=>path===e.href||path.startsWith(e.key==='pilotage'?'/pilotage/':e.key==='resources'?'/rh/':e.key==='quality'?'/qualite/':`${e.href}/`));
 }

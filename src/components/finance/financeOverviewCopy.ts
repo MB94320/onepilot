@@ -52,6 +52,7 @@ export const financeOverviewCopy = {
     loadError: 'Impossible de charger la Finance', retry: 'Relire les périodes financières',
     chartTitle: 'Production, coûts et marge', trendTitle: 'Production prévue et réelle',
     chartDescription: 'Montants en EUR, regroupés par période financière dans le périmètre filtré.',
+    performanceDescription: (currency: string) => `Production et coûts réels en ${currency} sur l’axe de gauche. Taux de marge en pourcentage sur l’axe de droite.`,
     alerts: {
       title: 'Alertes et recommandations financières',
       description: 'Points de contrôle pour le périmètre sélectionné.',
@@ -69,6 +70,7 @@ export const financeOverviewCopy = {
     loadError: 'Finance could not be loaded', retry: 'Reload financial periods',
     chartTitle: 'Production, costs and margin', trendTitle: 'Forecast and actual production',
     chartDescription: 'Amounts in EUR, grouped by financial period for the selected scope.',
+    performanceDescription: (currency: string) => `Production and actual costs in ${currency} on the left axis. Margin rate as a percentage on the right axis.`,
     alerts: {
       title: 'Financial alerts and recommendations',
       description: 'Checks for the selected scope.',

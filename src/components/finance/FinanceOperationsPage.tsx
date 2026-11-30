@@ -12,9 +12,9 @@ import {financialMarginRate} from "@/lib/business/financialMargin";
 import { use, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Bell, CircleDollarSign, Plus, ReceiptText, Trash2, TrendingUp, WalletCards } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer } from "recharts";
+import { Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, LineChart, ResponsiveContainer } from "recharts";
 import { P6ChartXAxis as XAxis, P6ChartYAxis as YAxis, P6ChartTooltip as Tooltip } from "@/components/p6/P6ChartFormatting";
-import { p6ChartGrid } from "@/lib/p6-ui/chartStyle";
+import { p6ChartGrid, p6ChartMetrics, p6ChartMotion } from "@/lib/p6-ui/chartStyle";
 
 import {
   HrActionMenu, HrChartCard, HrMetricCard, HrSectionCard,
@@ -311,7 +311,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const valuationCopy=financeValuationCopy[language==='EN'?'EN':'FR'];
   const overviewCopy=financeOverviewCopy[language==='EN'?'EN':'FR'];
   const localizedRegister=collectionMode||isCash||isBilling;
-  const projectCurrencyMeasures=localizedRegister||isValuation;
+  const projectCurrencyMeasures=localizedRegister||isValuation||mode==="overview";
   const asOf=new Date().toISOString().slice(0,10);
   const basePage=config[mode];
   const page=isCash?cashCopy.page:collectionMode?collectionsCopy.page:isBilling?billingCopy.page:isValuation?valuationCopy.page:expensesOnly?expenseCopy.page:overviewCopy.page;
@@ -1047,9 +1047,14 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const isCollection = mode === "collections";
 
   const isReceivables = isBilling || isCollection;
+  const isPerformanceChart = mode === "overview" || isValuation;
+  const chartData = isPerformanceChart
+    ? monthly.map(row => ({...row, marginRate:financialMarginRate(row.production,row.costs)}))
+    : monthly;
   const chartSeries = isCash ? [{ key:"collected",label:cashCopy.collected,color:"#34d399" },{ key:"outflow",label:cashCopy.outflow,color:"#fb7185" }]
     : isReceivables ? [{ key:"invoiced",label:collectionsCopy.analysis.invoiced,color:"#818cf8" },{ key:"collected",label:collectionsCopy.analysis.collected,color:"#34d399" },{ key:"outstanding",label:collectionsCopy.analysis.outstanding,color:"#fb7185" }]
-      : [{ key:"production",label:valuationCopy.columns.production,color:"#818cf8" },{ key:"costs",label:valuationCopy.columns.costs,color:"#fbbf24" },{ key:"margin",label:valuationCopy.columns.margin,color:"#34d399" }];
+      : [{ key:"production",label:valuationCopy.columns.production,color:p6ChartMetrics.revenue },{ key:"costs",label:valuationCopy.columns.costs,color:p6ChartMetrics.cost }];
+  const marginRateSeries = {key:"marginRate",label:valuationCopy.columns.marginRate,color:p6ChartMetrics.margin,unit:"%"};
   const chartTitle = isCash ? cashCopy.chart : isReceivables ? collectionsCopy.analysis.chartTitle : isValuation?valuationCopy.charts.amounts:overviewCopy.chartTitle;
   const trend = isCash ? {title:cashCopy.trend,series:[{key:"net",label:cashCopy.net,color:"#4f46e5"}]}
     : isBilling ? {title:billingCopy.trend,series:[{key:"forecastInvoice",label:billingCopy.forecast,color:"#a78bfa"},{key:"invoiced",label:collectionsCopy.analysis.invoiced,color:"#4f46e5"}]}
@@ -1057,10 +1062,18 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         : {title:isValuation?valuationCopy.charts.trend:overviewCopy.trendTitle,series:[{key:"forecastProduction",label:valuationCopy.charts.forecastProduction,color:"#a78bfa"},{key:"production",label:valuationCopy.charts.actualProduction,color:"#4f46e5"}]};
   const chartExportSeries=chartSeries.map(series=>({...series,label:projectCurrencyMeasures&&consolidatedCurrency?`${series.label} (${consolidatedCurrency})`:series.label}));
   const trendExportSeries=trend.series.map(series=>({...series,label:projectCurrencyMeasures&&consolidatedCurrency?`${series.label} (${consolidatedCurrency})`:series.label}));
-  const financeChartCoverage = financeSeriesCoverage(monthly, chartSeries.map(series => series.key));
+  const performanceExportSeries = [
+    ...chartExportSeries,
+    {key:"margin",label:`${valuationCopy.columns.margin} (${consolidatedCurrency ?? "—"})`,color:p6ChartMetrics.margin},
+    marginRateSeries,
+  ];
+  const financeChartCoverage = financeSeriesCoverage(chartData, isPerformanceChart
+    ? [...chartSeries.map(series => series.key), marginRateSeries.key]
+    : chartSeries.map(series => series.key));
   const financeTrendCoverage = financeSeriesCoverage(monthly, trend.series.map(series => series.key));
   const currencyBlocksAggregation=projectCurrencyMeasures&&visible.length>0&&currencyCoverage.state!=='single';
   const aggregateMoney=(value:unknown)=>isValuation?consolidatedMoney(value):euro(value);
+  const moneyAxis = new Intl.NumberFormat(collectionsLocale, {style:"currency",currency:consolidatedCurrency ?? "EUR",notation:"compact",maximumFractionDigits:1});
   const aggregateMarginRate=isValuation&&currencyBlocksAggregation?null:marginRate;
   const financeChartMessage = currencyBlocksAggregation?collectionsCopy.currencyCoverage.chartUnavailable
     :visible.length === 0 ? collectionsCopy.analysis.empty
@@ -1355,14 +1368,27 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
             language==='EN'?'Unrecorded amounts appear as missing values.':'Les montants non renseignés apparaissent comme des valeurs manquantes.'}</p>}
         </P6CoverageNotice>}
       <P6ChartGrid>
-        {financeChartCoverage.hasValues&&!currencyBlocksAggregation ? <HrChartCard title={chartTitle} description={projectCurrencyMeasures?collectionsCopy.analysis.descriptionForCurrency(consolidatedCurrency as string):overviewCopy.chartDescription}
-          exportConfig={{type:"bar", data:monthly, nameKey:"month", series:chartExportSeries}}>
+        {financeChartCoverage.hasValues&&!currencyBlocksAggregation ? <HrChartCard title={chartTitle}
+          description={isPerformanceChart?overviewCopy.performanceDescription(consolidatedCurrency as string):collectionsCopy.analysis.descriptionForCurrency(consolidatedCurrency as string)}
+          exportConfig={isPerformanceChart
+            ? {type:"bar", data:chartData, nameKey:"month", series:performanceExportSeries, unit:consolidatedCurrency ?? undefined}
+            : {type:"bar", data:monthly, nameKey:"month", series:chartExportSeries}}>
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={monthly}><CartesianGrid {...p6ChartGrid} />
+            {isPerformanceChart ? <ComposedChart data={chartData} accessibilityLayer margin={{top:24,right:8,left:0,bottom:4}}>
+              <CartesianGrid {...p6ChartGrid} />
+              <XAxis dataKey="month" />
+              <YAxis yAxisId="amount" width={76} tickFormatter={value=>moneyAxis.format(value)} />
+              <YAxis yAxisId="rate" orientation="right" width={60} domain={([min,max]:[number,number])=>[Math.min(0,min),Math.max(100,max)]} tickFormatter={value=>valuationPercent(value)} />
+              <Tooltip formatter={(value,name,item)=>[item.dataKey===marginRateSeries.key?valuationPercent(value):consolidatedMoney(value),name]} />
+              <Legend />
+              {chartSeries.map(series => <Bar {...p6ChartMotion} key={series.key} yAxisId="amount" dataKey={series.key} name={series.label} fill={series.color} radius={[5,5,0,0]} />)}
+              <Line {...p6ChartMotion} yAxisId="rate" dataKey={marginRateSeries.key} name={marginRateSeries.label} stroke={marginRateSeries.color} strokeWidth={2} dot connectNulls={false} />
+            </ComposedChart> : <BarChart data={monthly}>
+              <CartesianGrid {...p6ChartGrid} />
               <XAxis dataKey="month" /><YAxis />
-               <Tooltip formatter={value=>projectCurrencyMeasures?consolidatedMoney(value):euro(value)} /><Legend />
+              <Tooltip formatter={value=>consolidatedMoney(value)} /><Legend />
               {chartSeries.map(series => <Bar key={series.key} dataKey={series.key} name={series.label} fill={series.color} radius={[5,5,0,0]} />)}
-            </BarChart>
+            </BarChart>}
           </ResponsiveContainer>
         </HrChartCard> : <HrSectionCard icon={TrendingUp} title={chartTitle} description="">
           <P6EmptyState title={isValuation?valuationCopy.charts.notComputable:collectionsCopy.analysis.notComputable} description={financeChartMessage} />

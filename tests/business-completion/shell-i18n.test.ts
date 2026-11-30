@@ -133,7 +133,7 @@ test("shell consumers keep their existing authorization and routing guards", () 
     assert.match(text, /useShellLanguage/);
     assert.match(text, /getShellCopy/);
   }
-  assert.match(sidebar, /context\.allowedModules\.includes/);
+  assert.match(sidebar, /visibleBusinessNavigation\(context\.allowedModules\)/);
   assert.match(sidebar, /adminNavigationTarget\(\{reference:orgId,canAdmin:context\.canAdmin,founder:context\.isFounder,[^\n]+inSimulation:simulation\?\.active\}/);
   assert.match(sidebar, /navigationSectionsForPersona/);
   assert.match(topbar, /tenantContext\.allowedModules\.includes/);
