@@ -1378,7 +1378,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
               <CartesianGrid {...p6ChartGrid} />
               <XAxis dataKey="month" />
               <YAxis yAxisId="amount" width={76} tickFormatter={value=>moneyAxis.format(value)} />
-              <YAxis yAxisId="rate" orientation="right" width={60} domain={([min,max]:[number,number])=>[Math.min(0,min),Math.max(100,max)]} tickFormatter={value=>valuationPercent(value)} />
+              <YAxis yAxisId="rate" orientation="right" width={60} domain={([min,max]:readonly [number,number])=>[Math.min(0,min),Math.max(100,max)]} tickFormatter={value=>valuationPercent(value)} />
               <Tooltip formatter={(value,name,item)=>[item.dataKey===marginRateSeries.key?valuationPercent(value):consolidatedMoney(value),name]} />
               <Legend />
               {chartSeries.map(series => <Bar {...p6ChartMotion} key={series.key} yAxisId="amount" dataKey={series.key} name={series.label} fill={series.color} radius={[5,5,0,0]} />)}
