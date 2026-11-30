@@ -135,3 +135,14 @@ export function pulseProjectContextLinks(orgId:string,projectId:string,allowedMo
  }
  return links;
 }
+
+/** Preserve legacy bookmarks, including ambiguous values the existing Pulse guards must reject. */
+export function legacyAutomationDestination(orgId:string,search:Record<string,string|string[]|undefined>,toWorkspace:boolean) {
+  const query=new URLSearchParams();
+  for(const [key,values] of Object.entries(search)) {
+    for(const value of typeof values==='string'?[values]:values??[])query.append(key,value);
+  }
+  if(toWorkspace)query.set('ai_area',[...query.keys()].some(key=>key.startsWith('assistant_'))?'pulse':'agents');
+  const destination=toWorkspace?'/p6one-ai':'/documents/automatisations';
+  return '/'+encodeURIComponent(orgId)+destination+(query.size?'?'+query.toString():'');
+}

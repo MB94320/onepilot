@@ -4,10 +4,11 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import React from 'react';
 import {Geographies,ComposableMap,ZoomableGroup} from 'react-simple-maps';
-import {LineChart,Line,ResponsiveContainer} from 'recharts';
+import {Bar,BarChart,ComposedChart,LineChart,Line,ResponsiveContainer,Tooltip} from 'recharts';
 import ts from 'typescript';
 import {p6ChartExactValue,p6DonutPresentation} from '../../src/lib/p6-ui/chartPresentation.ts';
 import {getP6AnalyticsCopy} from '../../src/lib/p6-ui/analyticsCopy.ts';
+import {p6ChartTooltip} from '../../src/lib/p6-ui/chartStyle.ts';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 test('chart enhancement preserves actual map render-prop callbacks and geometry instead of mapping them as children',()=>{
@@ -16,7 +17,7 @@ test('chart enhancement preserves actual map render-prop callbacks and geometry 
  const require=createRequire(import.meta.url),exports:Record<string,unknown>={};
  // Exercise the real TSX implementation without writing compiled artifacts or
  // invoking child components/hooks. Only its presentation helper is injected.
- new Function('require','exports',compiled)((name:string)=>name==='@/lib/p6-ui/chartPresentation'?{p6ChartExactValue}:name==='./p6SelectorLanguage'?{useP6SelectorLanguage:()=>'EN'}:require(name),exports);
+ new Function('require','exports',compiled)((name:string)=>name==='@/lib/p6-ui/chartPresentation'?{p6ChartExactValue}:name==='@/lib/p6-ui/chartStyle'?{p6ChartTooltip}:name==='./p6SelectorLanguage'?{useP6SelectorLanguage:()=>'EN'}:require(name),exports);
  const callback=()=>React.createElement('path',{'data-geometry':'unchanged'});
  const original=React.createElement(Geographies,{geography:{type:'FeatureCollection',features:[]}},callback as unknown as React.ReactNode);
  const tree=React.createElement(ComposableMap,null,React.createElement(ZoomableGroup,null,original));
@@ -45,7 +46,7 @@ test('shared responsive plots defer Recharts until the frame reports positive di
  let effect:(()=>void|(()=>void))|undefined;
  const dependencies:Record<string,unknown>={
   react:{...React,useRef:()=>({current:viewport}),useState:()=>[measured,(size:typeof measured)=>{measured=size;}],useEffect:(mount:typeof effect)=>{effect=mount;}},
-  '@/lib/p6-ui/chartPresentation':{p6ChartExactValue},'./p6SelectorLanguage':{useP6SelectorLanguage:()=>'EN'},
+  '@/lib/p6-ui/chartPresentation':{p6ChartExactValue},'@/lib/p6-ui/chartStyle':{p6ChartTooltip},'./p6SelectorLanguage':{useP6SelectorLanguage:()=>'EN'},
  };
  const exports:Record<string,unknown>={};
  new Function('require','exports','ResizeObserver',compiled)((name:string)=>Object.hasOwn(dependencies,name)?dependencies[name]:require(name),exports,ResizeObserver);
@@ -72,6 +73,42 @@ test('shared responsive plots defer Recharts until the frame reports positive di
  assert.match(ready,/recharts-responsive-container/);
  assert.match(ready,/width="352" height="298" class="recharts-wrapper"/);
  if(typeof cleanup==='function')cleanup();
+});
+
+test('Golden chart follows the bar orientation and preserves custom shapes, stacks and tooltip formatters',()=>{
+ const source=readFileSync('src/components/p6/P6ChartPlot.tsx','utf8');
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+ const require=createRequire(import.meta.url),exports:Record<string,unknown>={};
+ const dependencies:Record<string,unknown>={
+  '@/lib/p6-ui/chartPresentation':{p6ChartExactValue},
+  '@/lib/p6-ui/chartStyle':{p6ChartTooltip},
+  './p6SelectorLanguage':{useP6SelectorLanguage:()=>'EN'},
+ };
+ new Function('require','exports',compiled)((name:string)=>Object.hasOwn(dependencies,name)?dependencies[name]:require(name),exports);
+ const enhance=exports.P6ChartPlot as (props:{children:React.ReactNode;config:unknown})=>React.ReactElement<{children:React.ReactNode}>;
+ const data=[{name:'A',plain:-3,explicit:5,stacked:4,custom:8}];
+ const format=():[string,string]=>['EUR 5','Cost'];
+ const shape=()=>React.createElement('path');
+ const bars=[
+  React.createElement(Bar,{key:'plain',dataKey:'plain'}),
+  React.createElement(Bar,{key:'explicit',dataKey:'explicit',radius:2}),
+  React.createElement(Bar,{key:'stacked',dataKey:'stacked',stackId:'budget'}),
+  React.createElement(Bar,{key:'custom',dataKey:'custom',shape}),
+  React.createElement(Tooltip,{key:'tooltip',formatter:format,contentStyle:{padding:4}}),
+ ];
+ for(const [chart,layout,radius] of [[BarChart,'horizontal',[5,5,0,0]],[ComposedChart,'vertical',[0,5,5,0]]] as const){
+  const tree=enhance({children:React.createElement(chart,{data,layout},bars),config:{type:'bar',data,series:[]}});
+  const [result]=React.Children.toArray(tree.props.children) as React.ReactElement<{children:React.ReactNode;data:unknown}>[];
+  assert.equal(result.props.data,data);
+  const [plain,explicit,stacked,custom,tooltip]=React.Children.toArray(result.props.children) as React.ReactElement<Record<string,unknown>>[];
+  assert.deepEqual(plain.props.radius,radius);
+  assert.equal(explicit.props.radius,2);
+  assert.equal(stacked.props.radius,undefined);
+  assert.equal(custom.props.radius,undefined);
+  assert.equal(custom.props.shape,shape);
+  assert.equal(tooltip.props.formatter,format);
+  assert.deepEqual(tooltip.props.contentStyle,{...p6ChartTooltip.contentStyle,padding:4});
+ }
 });
 
 test('mixed-unit Pareto declares each series unit and the actual shared readout keeps euros distinct from percentages',()=>{

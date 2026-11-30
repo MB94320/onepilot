@@ -1,12 +1,18 @@
 'use client';
 import {Children,cloneElement,isValidElement,useEffect,useRef,useState,type ComponentProps,type ReactElement,type ReactNode} from 'react';
-import {Bar,BarChart,LabelList,ResponsiveContainer} from 'recharts';
+import {Bar,BarChart,ComposedChart,LabelList,ResponsiveContainer,Tooltip} from 'recharts';
+import {p6ChartTooltip} from '@/lib/p6-ui/chartStyle';
 import {p6ChartExactValue} from '@/lib/p6-ui/chartPresentation';
 import type {P6ChartExportConfig} from './P6ChartCard';
 import {useP6SelectorLanguage} from './p6SelectorLanguage';
 
 type ResponsiveChart = ReactElement<ComponentProps<typeof ResponsiveContainer>>;
 type PlotSize = {width:number;height:number};
+
+// Recharts keeps widths and heights signed. The same radius therefore follows
+// the data end for positive and negative bars on either orientation.
+const columnEndRadius: NonNullable<ComponentProps<typeof Bar>['radius']> = [5, 5, 0, 0];
+const rowEndRadius: NonNullable<ComponentProps<typeof Bar>['radius']> = [0, 5, 5, 0];
 
 /** Recharts defaults to -1 before its resize observer measures the plot. */
 function MeasuredResponsivePlot({container,children}:{container:ResponsiveChart;children:ReactNode}){
@@ -45,19 +51,34 @@ export function P6ChartPlot({children,config}:{children:ReactNode;config:P6Chart
   // react-simple-maps Geographies ("children is not a function").
   if(typeof nested==='function')return child;
   if(child.type===ResponsiveContainer)return <MeasuredResponsivePlot container={child as ResponsiveChart}>{visit(nested,vertical)}</MeasuredResponsivePlot>;
-  if(child.type===BarChart){
+  if(child.type===BarChart||child.type===ComposedChart){
    const chart=child.props as ComponentProps<typeof BarChart>;
    const horizontalBars=chart.layout==='vertical';
    const margin={...chart.margin,top:Math.max(chart.margin?.top??5,24),right:Math.max(chart.margin?.right??5,horizontalBars?48:8)};
    return cloneElement(child as ReactElement<ComponentProps<typeof BarChart>>,{margin,children:visit(nested,horizontalBars)});
   }
-  if(child.type===Bar&&config.data.length<=12){
-   const bar=child.props as ComponentProps<typeof Bar>;
-   const labelled=bar.label!=null||Children.toArray(nested).some(node=>isValidElement(node)&&node.type===LabelList);
-   if(!labelled){
-    const series=config.series.find(item=>item.key===bar.dataKey);
-    return cloneElement(child,{children:<>{visit(nested,vertical)}<LabelList dataKey={bar.dataKey} position={vertical?'right':'top'} fontSize={11} fill="var(--p6-table-text)" formatter={value=>p6ChartExactValue(value,series?.unit??config.unit,language)}/></>});
+  if (child.type === Tooltip) {
+   const tooltip = child as ReactElement<ComponentProps<typeof Tooltip>>;
+   const {contentStyle, labelStyle, itemStyle} = tooltip.props;
+   return cloneElement(tooltip, {
+    contentStyle: {...p6ChartTooltip.contentStyle, ...contentStyle},
+    labelStyle: {...p6ChartTooltip.labelStyle, ...labelStyle},
+    itemStyle: {...p6ChartTooltip.itemStyle, ...itemStyle},
+   });
+  }
+  if (child.type === Bar) {
+   const bar = child as ReactElement<ComponentProps<typeof Bar>>;
+   const {dataKey, label, radius, shape, stackId} = bar.props;
+   const endRadius = radius ?? (shape == null && stackId == null ? (vertical ? rowEndRadius : columnEndRadius) : undefined);
+   const hasLabel = label != null || Children.toArray(nested).some(node => isValidElement(node) && node.type === LabelList);
+   if (!hasLabel && config.data.length <= 12) {
+    const series = config.series.find(item => item.key === dataKey);
+    return cloneElement(bar, {
+     radius: endRadius,
+     children: <>{visit(nested, vertical)}<LabelList dataKey={dataKey} position={vertical ? 'right' : 'top'} fontSize={11} fill="var(--p6-table-text)" formatter={value => p6ChartExactValue(value, series?.unit ?? config.unit, language)}/></>,
+    });
    }
+   return cloneElement(bar, {radius: endRadius, children: visit(nested, vertical)});
   }
   return nested===undefined?child:cloneElement(child,{children:visit(nested,vertical)});
  });

@@ -1,6 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import ts from 'typescript';
+import {legacyAutomationDestination} from '../../src/lib/business/assistantPreparationContext.ts';
 import {navigationEntryForPath,visibleBusinessNavigation} from '../../src/lib/business/navigation.ts';
 
 test('P6ONE AI remains the product while the conversational assistant is P6ONE Pulse',()=>{
@@ -26,4 +31,52 @@ test('the Pulse pictogram is vector-only and connects exactly six domain nodes',
  assert.equal((icon.match(/key:'domain-[1-6]'/g)??[]).length,6);
  assert.match(icon,/key:'pulse'/);
  assert.doesNotMatch(icon,/<img|\.png|\.jpe?g/i);
+});
+
+test('legacy automation links keep the tenant, Pulse source context and ambiguous inputs',()=>{
+ const origin='https://preview.example';
+ const query={assistant_domain:'ged',assistant_document:['a','b'],ged_view:'analyses'};
+ const linked=new URL(legacyAutomationDestination('Nexa Conseil',query,true),origin);
+ assert.equal(linked.pathname,'/Nexa%20Conseil/p6one-ai');
+ assert.equal(linked.searchParams.get('ai_area'),'pulse');
+ assert.deepEqual(linked.searchParams.getAll('assistant_document'),['a','b']);
+ const catalogue=new URL(legacyAutomationDestination('nexa',{ged_view:'analyses'},true),origin);
+ assert.equal(catalogue.searchParams.get('ai_area'),'agents');
+ assert.equal(catalogue.searchParams.get('ged_view'),'analyses');
+ const legacy=new URL(legacyAutomationDestination('Nexa Conseil',query,false),origin);
+ assert.equal(legacy.pathname,'/Nexa%20Conseil/documents/automatisations');
+ assert.deepEqual(legacy.searchParams.getAll('assistant_document'),['a','b']);
+});
+
+test('floating Pulse requires the route tenant, both Pulse grants and the current module grant',()=>{
+ const source=readFileSync('src/components/platform/P6FloatingAssistant.tsx','utf8');
+ const code=ts.transpileModule(source,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;
+ const require=createRequire(import.meta.url);
+ function rendered(modules:string[],slug='orion',section='finance',switching=false){
+  const exports:Record<string,unknown>={};
+  const stubs={
+   'next/dynamic':()=>()=>null,
+   'next/link':()=>null,
+   'next/navigation':{useSearchParams:()=>new URLSearchParams()},
+   '@/components/branding/P6PulseIcon':{P6PulseIcon:()=>null},
+   '@/components/golden/GoldenPage':{goldenSecondaryButtonClassName:''},
+   '@/components/p6/P6Primitives':{P6Button:'button',P6Drawer:'aside',P6Loading:'span'},
+   '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:'tenant',slug},allowedModules:modules,switching})},
+   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>'EN'},
+   '@/lib/business/assistantProjectFacts':{assistantProjectId:()=>null},
+   '@/lib/business/assistantTopics':{assistantDomains:[]},
+   '@/lib/business/navigation':{navigationEntryForPath,visibleBusinessNavigation},
+  };
+  new Function('require','exports',code)((name:string)=>Object.hasOwn(stubs,name)?stubs[name as keyof typeof stubs]:require(name),exports);
+  const Assistant=exports.P6FloatingAssistant as (props:{orgId:string;pathname:string})=>React.ReactNode;
+  return renderToStaticMarkup(createElement(Assistant,{orgId:'orion',pathname:'/orion/'+section}));
+ }
+ const granted=['ai','documents','finance'];
+ assert.match(rendered(granted),/aria-label="Open P6ONE AI"/);
+ assert.equal(rendered(['finance','documents']),'');
+ assert.equal(rendered(['ai','finance']),'');
+ assert.equal(rendered(['ai','documents']),'');
+ assert.equal(rendered(granted,'nexa'),'');
+ assert.equal(rendered(granted,'orion','finance',true),'');
+ assert.equal(rendered(granted,'orion','p6one-ai'),'');
 });

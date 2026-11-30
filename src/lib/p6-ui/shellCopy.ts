@@ -293,7 +293,7 @@ const fr = {
       "/documents/modeles": "Modèles",
       "/documents/processus": "Processus",
       "/documents/partages": "Partages",
-      "/documents/automatisations": "Automatisations",
+      "/documents/automatisations": "Automatisations documentaires",
     },
     resourcePrimaryLabels: {
       "/rh": "Vue d’ensemble",
@@ -458,7 +458,7 @@ const en = {
       "/documents/modeles": "Templates",
       "/documents/processus": "Processes",
       "/documents/partages": "Sharing",
-      "/documents/automatisations": "Automations",
+      "/documents/automatisations": "Document automations",
     },
     resourcePrimaryLabels: {
       "/rh": "Overview",

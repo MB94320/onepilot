@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, financeProjectHref, readFinanceProjectScope, financeReceivable, financeReceivableStatus, financeReceivableAlertMatches,financePeriodNetCash,financeCashOutflowNeedsReconciliation} from '../../src/lib/business/financePeriods.ts';
+import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, financialPeriodSaveError, financeProjectHref, readFinanceProjectScope, financeReceivable, financeReceivableStatus, financeReceivableAlertMatches,financePeriodNetCash,financeCashOutflowNeedsReconciliation, financeLatestProjectPeriods, financeReceivableAge, summarizeFinanceReceivableAge} from '../../src/lib/business/financePeriods.ts';
 
 test('finance consolidates the supplied scope and keeps the billing and production forecasts separate',()=>{
  const atlas={period_start:'2026-10-01',production_amount:900,actual_cost:900,invoiced_amount:300,collected_amount:50,
@@ -164,4 +164,33 @@ test('statut de workflow et échéance sont indépendants et la borne du jour es
  }
  assert.equal(financeReceivableStatus({outstanding:0,dueDate:null},'not_due',today).status,'no_balance');
  assert.equal(financeReceivableStatus({outstanding:null,dueDate:null},'not_due',today).status,'unknown_balance');
+});
+
+test('ageing preserves due-today and overdue boundaries plus unknown balances', () => {
+ const today='2026-11-30';
+ const invoice=(invoice_due_date:string|null,outstanding=1)=>({invoice_due_date,outstanding});
+ assert.equal(financeReceivableAge(invoice(today),today),'current');
+ assert.equal(financeReceivableAge(invoice('2026-10-31'),today),'1-30');
+ assert.equal(financeReceivableAge(invoice('2026-10-30'),today),'31-60');
+ assert.equal(financeReceivableAge(invoice('2026-10-01'),today),'31-60');
+ assert.equal(financeReceivableAge(invoice('2026-09-30'),today),'61-90');
+ assert.equal(financeReceivableAge(invoice('2026-09-01'),today),'61-90');
+ assert.equal(financeReceivableAge(invoice('2026-08-31'),today),'91-plus');
+ assert.equal(financeReceivableAge(invoice(null),today),'undated');
+ const summary=summarizeFinanceReceivableAge([
+  invoice('2026-10-31',0.1),invoice('2026-10-31',0.2),invoice(null,5),
+  invoice(today,0),{invoice_due_date:'2026-08-31'},
+ ],today);
+ assert.equal(summary.unavailableCount,1);
+ assert.deepEqual(summary.bands.find(band=>band.band==='1-30'),{band:'1-30',count:2,amount:0.3});
+ assert.deepEqual(summary.bands.find(band=>band.band==='91-plus'),{band:'91-plus',count:0,amount:null});
+});
+
+test('reference budgets use a single latest valid snapshot per project', () => {
+ const early={project_id:'first',period_start:'2026-09-01',baseline:100};
+ const newer={project_id:'FIRST',period_start:'2026-10-01',baseline:200};
+ const other={project_id:'second',period_start:'2026-08-01',baseline:50};
+ const result=financeLatestProjectPeriods([newer,early,other,{project_id:'third',period_start:'2026-02-30',baseline:400}]);
+ assert.deepEqual(result.periods,[newer,other]);
+ assert.equal(result.excludedPeriodCount,1);
 });

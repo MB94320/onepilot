@@ -6,7 +6,7 @@ import {P6BusinessAlert} from "@/components/p6/P6BusinessAlert";
 import {ProjectTimeCostsPanel} from '@/components/finance/ProjectTimeCostsPanel';
 import {confirmFinanceExpenseWrite, financeExpenseDeclaredAmounts, financeExpenseEditorTotal, financeExpenseLineValues, financeExpenseObservationMatches, financeExpenseReconciliation, type FinanceExpenseObservation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
 import {resourcePagedCollection, type ResourcePage} from "@/lib/hr/resourcePagedCollection";
-import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, readFinanceProjectScope, financePeriodSourceHref, financeCashReconciliation, readFinanceRecordRequest, readFinancePeriodOrigin, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodNetCash, financeCashOutflowNeedsReconciliation, financePeriodEconomics, financePeriodForecast} from "@/lib/business/financePeriods";
+import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, readFinanceProjectScope, financePeriodSourceHref, financeCashReconciliation, readFinanceRecordRequest, readFinancePeriodOrigin, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodNetCash, financeCashOutflowNeedsReconciliation, financePeriodEconomics, financePeriodForecast, financeLatestProjectPeriods, financeReceivableAge, financeReceivableAgeBands, summarizeFinanceReceivableAge} from "@/lib/business/financePeriods";
 import {formatP6Currency,formatP6Date,formatP6Month,formatP6Number,formatP6Percent,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
 import {financialMarginRate} from "@/lib/business/financialMargin";
 import { use, useMemo, useRef, useState } from "react";
@@ -58,6 +58,7 @@ import {financeCollectionFollowUpCoverage,financeCollectionFollowUpReason,financ
 import {financeCollectionPromiseReason,financeCollectionPromiseSummary} from '@/lib/finance/collectionPromise';
 import {financeReceivableNeedsReconciliation,financeReceivableReconciliation,financeReceivableReconciliationSummary,financeReceivableRegisterAlertMatches,readFinanceReceivableAlert,type FinanceReceivableAlert} from '@/lib/finance/receivableReconciliation';
 import {getFinanceExpenseCopy} from '@/components/finance/financeExpenseCopy';
+import {financeDecisionCopy} from "@/components/finance/financeDecisionCopy";
 import {financeOverviewCopy} from '@/components/finance/financeOverviewCopy';
 import {financeCashReceiptBillingHref,financeCashReceiptCheck,financeCashReceiptReturnHref,readFinanceCashReceiptOrigin} from '@/lib/finance/cashReceiptNavigation';
 import {financeInvoiceCollectionState} from '@/lib/finance/invoiceCollectionWorkflow';
@@ -109,8 +110,8 @@ type ExpenseDraft = { id?: string; billable_to_client: boolean } & Record<
   "client_name" | "status" | "manager_comment" | "finance_comment", string
 >;
 const emptyProjects: FinanceProject[] = [];
-type Tab = "pilotage" | "analyses" | "alerts";
-const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_search:"",finance_alert:"",finance_status:"",finance_record:"",finance_cash_check:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""};
+type Tab = "pilotage" | "analyses" | "alerts" | "forecast" | "aging";
+const financeWorkspaceDefaults={finance_view:"pilotage",finance_layout:"table",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_month:"",finance_client:"",finance_aging:"",finance_search:"",finance_alert:"",finance_status:"",finance_record:"",finance_cash_check:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""};
 const collectionAlerts = ['outstanding','overdue','undated','followup','promise','reconcile','closure'] as const;
 export type FinanceOperationsMode = FinanceAuthorityScope;
 type ExpenseLine = { editorKey: string; id?: string; currency: string | null; expense_date: string; nature: string; justification: string; supplier_name: string; project_id: string; amount_excluding_tax: string; vat_amount: string; amount_including_tax: string; receipt_status: string };
@@ -313,6 +314,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const localizedRegister=collectionMode||isCash||isBilling;
   const projectCurrencyMeasures=localizedRegister||isValuation||mode==="overview";
   const asOf=new Date().toISOString().slice(0,10);
+  const workflowCopy=financeDecisionCopy[language==="EN"?"EN":"FR"];
   const basePage=config[mode];
   const page=isCash?cashCopy.page:collectionMode?collectionsCopy.page:isBilling?billingCopy.page:isValuation?valuationCopy.page:expensesOnly?expenseCopy.page:overviewCopy.page;
   const collectionMoney=(value:unknown,currency:string|null)=>currency===null?collectionsCopy.values.unavailable:
@@ -329,13 +331,14 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const collectionDate=(value:unknown)=>formatP6Date(txt(value),{locale:collectionsLocale,fallback:'—'});
   const query = useQuery({ queryKey: ["finance-operations", orgId, expensesOnly], queryFn: () => loadFinance(orgId, expensesOnly) });
   const [workspace,setWorkspace]=useWorkspaceQuery(financeWorkspaceDefaults);
-  const tab:Tab=workspace.finance_view==="analyses"||workspace.finance_view==="alerts"?workspace.finance_view:"pilotage";
+  const tab:Tab=workspace.finance_view==="analyses"||workspace.finance_view==="alerts"
+    ||workspace.finance_view==="forecast"&&(isValuation||mode==="overview")
+    ||workspace.finance_view==="aging"&&collectionMode
+    ?workspace.finance_view:"pilotage";
   const collectionAlert=(collectionMode||isBilling)&&tab==='pilotage'?readFinanceReceivableAlert(workspace.finance_alert):null;
   const view:"cards"|"table"=workspace.finance_layout==="cards"?"cards":"table";
-  const [localSearch, setLocalSearch] = useState("");
-  const storesRegisterFilters=localizedRegister||isValuation||expensesOnly;
-  const search=storesRegisterFilters?workspace.finance_search:localSearch;
-  const setSearch=(value:string)=>storesRegisterFilters?setWorkspace({finance_search:value}):setLocalSearch(value);
+  const search=workspace.finance_search;
+  const setSearch=(value:string)=>setWorkspace({finance_search:value});
   const searchParams = useSearchParams();
   const requestedProject = readFinanceProjectScope(searchParams);
   const requestedInvoice = collectionMode||mode==='cash'||mode==='billing'||mode==='margins' ? readFinanceInvoiceScope(searchParams) : null;
@@ -343,9 +346,11 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const setProjectFilter = (finance_project:string) => setWorkspace(financeProjectScopeTransition(finance_project));
   const {active, allowedModules} = useP6Tenant();
   const yearFilter = /^\d{4}$/.test(workspace.finance_year) ? workspace.finance_year : "";
-  const [localStatusFilter, setLocalStatusFilter] = useState("");
-  const requestedStatusFilter=storesRegisterFilters?workspace.finance_status:localStatusFilter;
-  const setStatusFilter=(value:string)=>storesRegisterFilters?setWorkspace({finance_status:value}):setLocalStatusFilter(value);
+  const monthFilter=/^\d{4}-(?:0[1-9]|1[0-2])$/.test(workspace.finance_month)?workspace.finance_month:"";
+  const clientFilter=workspace.finance_client;
+  const ageBand=financeReceivableAgeBands.find(band=>band===workspace.finance_aging);
+  const requestedStatusFilter=workspace.finance_status;
+  const setStatusFilter=(value:string)=>setWorkspace({finance_status:value});
   const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({});
   const [financeForm, setFinanceForm] = useState<PeriodDraft | null>(null);
   const [collectionPayment,setCollectionPayment]=useState<{recordId:string;amount:string;error:string}|null>(null);
@@ -446,6 +451,13 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   });
   const scopedSourceRows=sourceRows.filter(row=>matchesRequestedInvoice(row)&&(!requestedProject||row.project_id===requestedProject.id)
     &&(!yearFilter||txt(row.displayDate).startsWith(yearFilter)));
+  const clientIdOf=(row:RegisterRow)=>projectMap.get(row.project_id??"")?.client_id??"";
+  const clientOf=(row:RegisterRow)=>txt(row.expense?.client_name||row.period?.client_name||projectMap.get(row.project_id??"")?.client_name);
+  const clients=[...new Map(sourceRows.flatMap(row=>{
+    const id=clientIdOf(row), label=clientOf(row);
+    return id&&label?[[id,label] as const]:[];
+  })).entries()].sort(([,left],[,right])=>left.localeCompare(right,collectionsLocale));
+  const months=[...new Set(sourceRows.map(row=>monthKey(row.displayDate)).filter(month=>/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month)))].sort().reverse();
   const collectionAlertRow=(row:RegisterRow)=>row.kind==='period'?{
     outstanding:row.period.outstanding,dueDate:row.period.receivableDueDate,
     owner:row.period.collection_owner_name,nextReminder:row.period.next_reminder_date,
@@ -483,12 +495,21 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     const searchText = [
       row.displayCode,row.displayName,row.displayStatus,row.expense?.client_name,row.period?.client_name,
       row.period?.invoice_reference,row.period?.collection_owner_name,row.period?.next_reminder_date,
-      row.period?.dispute_reason,row.period?.comment,
+      row.period?.dispute_reason,row.period?.comment,clientOf(row),
     ].map(txt).join(" ").toLocaleLowerCase("fr");
-    return (!search || searchText.includes(search.toLocaleLowerCase("fr")))&&(!statusFilter||row.displayStatusKey===statusFilter);
+    return (!search || searchText.includes(search.toLocaleLowerCase("fr")))&&(!statusFilter||row.displayStatusKey===statusFilter)
+      &&(!monthFilter||monthKey(row.displayDate)===monthFilter)&&(!clientFilter||clientIdOf(row)===clientFilter);
   });
 
-  const columns: Array<{ key: string; label: string; value: (row: RegisterRow) => string | number }> = mode === "expenses" ? [
+  const columns: Array<{ key: string; label: string; value: (row: RegisterRow) => string | number }> = tab==="forecast" ? [
+    {key:"project",label:valuationCopy.columns.project,value:row=>row.displayCode},
+    {key:"period",label:valuationCopy.columns.period,value:row=>collectionMonth(row.period?.period_start)},
+    {key:"baseline",label:workflowCopy.baseline,value:row=>collectionMoney(row.period?.baseline_budget,row.currency)},
+    {key:"costs",label:valuationCopy.columns.costs,value:row=>collectionMoney(row.period?.totalCost,row.currency)},
+    {key:"predictedCosts",label:workflowCopy.predictedCosts,value:row=>collectionMoney(row.period?.forecast_cost_amount,row.currency)},
+    {key:"etc",label:valuationCopy.columns.etc,value:row=>collectionMoney(row.period?.etc,row.currency)},
+    {key:"eac",label:valuationCopy.columns.eac,value:row=>collectionMoney(row.period?.eac,row.currency)},
+  ] : mode === "expenses" ? [
     {key:'code',label:expenseCopy.register.code,value:row=>row.expense?.report_number||'—'},
     {key:'employee',label:expenseCopy.register.employee,value:row=>row.expense?.employee_name||'—'},
     {key:'period',label:expenseCopy.register.period,value:row=>collectionMonth(row.expense?.expense_month)},
@@ -550,6 +571,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     variance:row=>delta(row.period?.invoiced_amount,row.period?.forecast_invoice_amount),
     outflow:row=>row.period?.cashOutflow, net:row=>row.period?.netCash, production:row=>p6MeasuredNumber(row.period?.production_amount),
     costs:row=>row.period?.totalCost, margin:row=>row.period?.marginAmount, etc:row=>row.period?.etc, eac:row=>row.period?.eac,
+    baseline:row=>p6MeasuredNumber(row.period?.baseline_budget), predictedCosts:row=>p6MeasuredNumber(row.period?.forecast_cost_amount),
   };
   function registerFilterValue(column:typeof columns[number],row:RegisterRow) {
     if (column.key === 'status') return row.displayStatusKey;
@@ -594,7 +616,13 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const cashReceiptReconciliationRows=isCash?scopedRows.filter(row=>{
     const source=collectionAlertRow(row);return Boolean(source&&financeReceivableNeedsReconciliation(source));
   }):[];
-  const visible = cashCheckActive?cashReconciliationRows:cashReceiptCheckActive?cashReceiptReconciliationRows:collectionAlert?scopedRows.filter(row=>matchesCollectionAlert(row,collectionAlert)):scopedRows;
+  const agingPeriods=tab==="aging"?scopedRows.flatMap(row=>row.kind==="period"?[row.period]:[]):[];
+  const aging=tab==="aging"?summarizeFinanceReceivableAge(agingPeriods,asOf):null;
+  const visible = cashCheckActive?cashReconciliationRows:cashReceiptCheckActive?cashReceiptReconciliationRows:collectionAlert?scopedRows.filter(row=>matchesCollectionAlert(row,collectionAlert))
+    :aging?scopedRows.filter(row=>{
+      const band=row.kind==="period"?financeReceivableAge(row.period,asOf):null;
+      return band!==null&&(!ageBand||band===ageBand);
+    }):scopedRows;
   const currencyCoverage=financeCollectionCurrencyCoverage(visible.flatMap(row=>row.kind==='period'?[row.currency]:[]));
   const consolidatedCurrency=currencyCoverage.state==='single'?currencyCoverage.currency:null;
   const consolidatedMoney=(value:unknown)=>collectionMoney(value,consolidatedCurrency);
@@ -611,9 +639,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const totalMargin = financeSummary.margin;
   const marginRate = financialMarginRate(totals.production, totals.costs);
   const monthly = financeSummary.months.map(row => ({...row, month: collectionMonth(row.key+"-01")}));
-  const filtersActive = Boolean(search || requestedInvoice || projectFilter || yearFilter || statusFilter || Object.values(columnFilters).some((values) => values.length));
+  const filtersActive = Boolean(search || requestedInvoice || projectFilter || yearFilter || monthFilter || clientFilter || (aging&&ageBand) || statusFilter || columns.some(column=>columnFilters[column.key]?.length));
 
-  function resetFilters() { setLocalSearch(""); setLocalStatusFilter(""); setWorkspace({finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""}); setColumnFilters({}); }
+  function resetFilters() { setWorkspace({finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_month:"",finance_client:"",finance_aging:"",finance_alert:"",finance_cash_check:"",finance_record:"",finance_origin:"",finance_report_origin:"",finance_report_project:"",finance_report_filters:"",finance_billing_period:"",finance_billing_filters:""}); setColumnFilters({}); }
   function editFinance(row?: FinancialPeriod,preparedPayment?:PreparedCollectionPayment) {
     if(!canWrite||pendingFinanceConfirmation)return false;
     const project = row ? projectMap.get(row.project_id) : focusedProject ?? projects[0];
@@ -901,10 +929,17 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       projectLabel={focusedProject ? focusedProject.code : undefined} year={yearFilter || null}
       consumer="finance" canOpenTime={allowedModules.includes('resources')}/> : null;
   const timeCostsInContent = (mode !== 'overview' || tab === 'analyses') && projectTimeCosts;
-  const selectFinanceView = (finance_view: Tab) => setWorkspace({finance_view,finance_alert:'',finance_cash_check:''});
-  const workspaceCopy = localizedRegister ? collectionsCopy.workspace : isValuation ? valuationCopy.workspace : expensesOnly ? expenseCopy.workspace : overviewCopy.workspace;
-  const workflowSelector = <P6WorkflowSelector<Tab> label={workspaceCopy.label} value={tab} onChange={selectFinanceView}
-    items={[{key:'pilotage',label:workspaceCopy.pilotage},{key:'analyses',label:workspaceCopy.analyses},{key:'alerts',label:workspaceCopy.alerts}]}/>;
+  const selectFinanceView = (finance_view: Tab) => {
+    setWorkspace({finance_view,finance_alert:'',finance_cash_check:''});
+  };
+  const sectionLabels=workflowCopy.workflow[mode];
+  const workflowSelector = <P6WorkflowSelector<Tab> label={workflowCopy.section} value={tab} onChange={selectFinanceView}
+    items={[
+      {key:'pilotage',label:sectionLabels.register},{key:'analyses',label:sectionLabels.charts},
+      ...(mode==="overview"||isValuation?[{key:'forecast' as const,label:workflowCopy.forecast}]:[]),
+      ...(collectionMode?[{key:'aging' as const,label:workflowCopy.aging}]:[]),
+      {key:'alerts',label:sectionLabels.controls},
+    ]}/>;
   const cashHelp:PageHelpContent={
     ...collectionsCopy.help,objective:cashCopy.page.subtitle,
     whenToUse:[cashCopy.impact],howToRead:[...collectionsCopy.help.howToRead.slice(0,2),cashCopy.method],
@@ -1072,9 +1107,30 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     : chartSeries.map(series => series.key));
   const financeTrendCoverage = financeSeriesCoverage(monthly, trend.series.map(series => series.key));
   const currencyBlocksAggregation=projectCurrencyMeasures&&visible.length>0&&currencyCoverage.state!=='single';
-  const aggregateMoney=(value:unknown)=>isValuation?consolidatedMoney(value):euro(value);
+  const aggregateMoney=consolidatedMoney;
   const moneyAxis = new Intl.NumberFormat(collectionsLocale, {style:"currency",currency:consolidatedCurrency ?? "EUR",notation:"compact",maximumFractionDigits:1});
-  const aggregateMarginRate=isValuation&&currencyBlocksAggregation?null:marginRate;
+  const aggregateMarginRate=currencyBlocksAggregation?null:marginRate;
+  const filteredForecastPeriods=tab==="forecast"?visible.flatMap(row=>row.kind==="period"?[row.period]:[]):[];
+  const forecastPeriods=tab==="forecast"?financeLatestProjectPeriods(filteredForecastPeriods):null;
+  const forecastRows=(forecastPeriods?.periods??[]).map(period=>({
+    project:projectMap.get(period.project_id)?.code??valuationCopy.values.notComputable,
+    baseline:p6MeasuredNumber(period.baseline_budget), eac:period.eac,
+  }));
+  const forecastSeries=[
+    {key:"baseline",label:workflowCopy.baseline,color:"#818cf8"},
+    {key:"eac",label:valuationCopy.columns.eac,color:p6ChartMetrics.cost},
+  ];
+  const costTrajectory=(forecastRows.length===1?filteredForecastPeriods:[])
+    .filter(period=>/^\d{4}-(?:0[1-9]|1[0-2])-\d{2}$/.test(period.period_start))
+    .map(period=>({month:collectionMonth(period.period_start),etc:period.etc,eac:period.eac}));
+  const trajectorySeries=[
+    {key:"etc",label:valuationCopy.columns.etc,color:"#818cf8"},
+    {key:"eac",label:valuationCopy.columns.eac,color:p6ChartMetrics.cost},
+  ];
+  const agingRows=(aging?.bands??[]).filter(band=>!ageBand||band.band===ageBand).map(band=>({
+    band:workflowCopy.bands[band.band], amount:band.amount, invoices:band.count,
+  }));
+  const agingSeries=[{key:"amount",label:collectionsCopy.columns.outstanding,color:"#c56d41"}];
   const financeChartMessage = currencyBlocksAggregation?collectionsCopy.currencyCoverage.chartUnavailable
     :visible.length === 0 ? collectionsCopy.analysis.empty
     : monthly.length === 0 ? collectionsCopy.analysis.noDate
@@ -1102,10 +1158,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   ];
   const registerActionLabels=isCash?cashCopy.actions:collectionMode?collectionsCopy.actions:isBilling?billingCopy.actions:isValuation?valuationCopy.actions:expensesOnly?expenseCopy.actions:overviewCopy;
 
-  const registerTitle = isCash ? cashCopy.detail : collectionMode ? collectionsCopy.register.title
+  const registerTitle = tab==="forecast"?workflowCopy.forecastRegister:tab==="aging"?workflowCopy.agingRegister:isCash ? cashCopy.detail : collectionMode ? collectionsCopy.register.title
     : isValuation ? valuationCopy.register.title : expensesOnly ? expenseCopy.register.title
     : language === 'EN' ? page.title + ' — register' : page.title + ' — détail opérationnel';
-  const registerDescription = localizedRegister ? collectionsCopy.register.description : isValuation ? valuationCopy.register.description
+  const registerDescription = tab==="forecast"?workflowCopy.forecastRegisterDetails:tab==="aging"?workflowCopy.agingRegisterDetails:localizedRegister ? collectionsCopy.register.description : isValuation ? valuationCopy.register.description
     : expensesOnly ? expenseCopy.register.description : language === 'EN'
       ? 'The table, cards and export use the same selected scope.' : 'Les cartes, le tableau et l’export utilisent le même périmètre.';
   const registerEmpty = localizedRegister ? collectionsCopy.register.empty : isValuation ? valuationCopy.register.empty : expensesOnly
@@ -1131,7 +1187,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     });
   }
   function renderRegisterCard(row:RegisterRow) {
-    const amountKey=collectionMode?'outstanding':expensesOnly?'amount':isCash?'net':isBilling?'invoiced':'production';
+    const amountKey=tab==='forecast'?'eac':collectionMode?'outstanding':expensesOnly?'amount':isCash?'net':isBilling?'invoiced':'production';
     const amountColumn=columns.find(column=>column.key===amountKey);
     return <article className={goldenPanelClassName+' p-4'}>
       <div className="flex items-start justify-between gap-3">
@@ -1141,9 +1197,13 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       </div>
       <dl className="mt-4 grid grid-cols-2 gap-3 text-xs text-slate-600 dark:text-slate-300">
         <div><dt>{language==='EN'?'Period':'Période'}</dt><dd className="mt-1 font-semibold">{collectionMonth(row.displayDate)}</dd></div>
-        <div><dt>{amountColumn?.label}</dt><dd className="mt-1 font-semibold">{amountColumn?.value(row)}</dd></div>
+        {tab==="forecast"
+          ? columns.filter(column=>column.key!=="project"&&column.key!=="period").map(column=><div key={column.key}>
+            <dt>{column.label}</dt><dd className="mt-1 font-semibold">{column.value(row)}</dd>
+          </div>)
+          : <div><dt>{amountColumn?.label}</dt><dd className="mt-1 font-semibold">{amountColumn?.value(row)}</dd></div>}
       </dl>
-      <div className="mt-4">{registerStatus(row)}</div>
+      {tab!=="forecast"&&<div className="mt-4">{registerStatus(row)}</div>}
     </article>;
   }
 
@@ -1303,7 +1363,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       {amountMetrics.map(metric => <HrMetricCard key={metric.label} {...metric} accent="indigo" />)}
     </section>,
     scope: <P6FilterBar search={search} onSearch={setSearch} active={filtersActive} onReset={resetFilters} resultCount={visible.length} totalCount={requestedInvoice?scopedSourceRows.length:sourceRows.length}>
-      <div className="mt-4 grid gap-3 md:grid-cols-3">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <select aria-label={filterCopy.project} className={hrSelectClassName} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}>
           <option value="">{filterCopy.allProjects}</option>
           {projects.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name || row.title}</option>)}
@@ -1312,6 +1372,15 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
           <option value="">{filterCopy.allYears}</option>
           {years.map((year) => <option key={year}>{year}</option>)}
         </select>
+        <select aria-label={workflowCopy.month} className={hrSelectClassName} value={monthFilter} onChange={event=>setWorkspace({finance_month:event.target.value})}>
+          <option value="">{workflowCopy.allMonths}</option>
+          {[...new Set([...months,...(monthFilter?[monthFilter]:[])])].map(month=><option key={month} value={month}>{collectionMonth(month+"-01")}</option>)}
+        </select>
+        {(clients.length>0||clientFilter)&&<select aria-label={workflowCopy.client} className={hrSelectClassName} value={clientFilter} onChange={event=>setWorkspace({finance_client:event.target.value})}>
+          <option value="">{workflowCopy.allClients}</option>
+          {clients.map(([id,label])=><option key={id} value={id}>{label}</option>)}
+          {clientFilter&&!clients.some(([id])=>id===clientFilter)&&<option value={clientFilter}>{workflowCopy.unavailableClient}</option>}
+        </select>}
         <select aria-label={filterCopy.status} className={hrSelectClassName} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
           <option value="">{filterCopy.allStatuses}</option>
           {statusOptions.map((status) => <option key={status.key} value={status.key}>{status.label}</option>)}
@@ -1342,10 +1411,57 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_view:'alerts',finance_alert:'',finance_record:''})}>{valuationCopy.signal.back}</P6Button>}>
       {valuationCopy.signal.items[valuationAlert].cause}
     </P6CoverageNotice>}
-    {tab === "pilotage" && <P6DataTable<RegisterRow>
+    {forecastPeriods&&forecastPeriods.excludedPeriodCount>0&&<P6CoverageNotice title={valuationCopy.charts.coverage} tone="warning">
+      {workflowCopy.forecastExcluded(forecastPeriods.excludedPeriodCount)}
+    </P6CoverageNotice>}
+    {forecastPeriods&&<P6ChartGrid>
+      {!currencyBlocksAggregation&&consolidatedCurrency&&financeSeriesCoverage(forecastRows,["baseline","eac"]).hasValues
+        ? <HrChartCard title={workflowCopy.forecastChart} description={workflowCopy.forecastChartDetails}
+          exportConfig={{type:"bar",data:forecastRows,nameKey:"project",series:forecastSeries,unit:consolidatedCurrency}}>
+          <ResponsiveContainer width="100%" height="100%"><BarChart data={forecastRows} accessibilityLayer>
+            <CartesianGrid {...p6ChartGrid}/><XAxis dataKey="project"/><YAxis tickFormatter={value=>moneyAxis.format(value)}/>
+            <Tooltip formatter={value=>consolidatedMoney(value)}/><Legend/>
+            {forecastSeries.map(series=><Bar {...p6ChartMotion} key={series.key} dataKey={series.key} name={series.label} fill={series.color} radius={[5,5,0,0]}/>)}
+          </BarChart></ResponsiveContainer>
+        </HrChartCard>
+        : <HrSectionCard icon={TrendingUp} title={workflowCopy.forecastChart} description={workflowCopy.forecastChartDetails}>
+          <P6EmptyState title={valuationCopy.charts.notComputable} description={currencyBlocksAggregation?collectionsCopy.currencyCoverage.chartUnavailable:collectionsCopy.analysis.noAmount}/>
+        </HrSectionCard>}
+      {consolidatedCurrency&&financeSeriesCoverage(costTrajectory,["etc","eac"]).hasValues&&
+        <HrChartCard title={workflowCopy.trajectory} description={workflowCopy.trajectoryDetails}
+          exportConfig={{type:"line",data:costTrajectory,nameKey:"month",series:trajectorySeries,unit:consolidatedCurrency}}>
+          <ResponsiveContainer width="100%" height="100%"><LineChart data={costTrajectory} accessibilityLayer>
+            <CartesianGrid {...p6ChartGrid}/><XAxis dataKey="month"/><YAxis tickFormatter={value=>moneyAxis.format(value)}/>
+            <Tooltip formatter={value=>consolidatedMoney(value)}/><Legend/>
+            {trajectorySeries.map(series=><Line {...p6ChartMotion} key={series.key} dataKey={series.key} name={series.label} stroke={series.color} strokeWidth={2} connectNulls={false}/>)}
+          </LineChart></ResponsiveContainer>
+        </HrChartCard>}
+    </P6ChartGrid>}
+    {aging&&<div className="space-y-3">
+      <P6CoverageNotice title={workflowCopy.aging} tone={aging.unavailableCount?"warning":"info"}>
+        {workflowCopy.agingAsOf(collectionDate(asOf))} {aging.unavailableCount>0&&workflowCopy.agingUnknown(aging.unavailableCount)}
+      </P6CoverageNotice>
+      <div role="group" className="flex flex-wrap gap-2" aria-label={workflowCopy.aging}>
+        <P6Button aria-pressed={!ageBand} variant={!ageBand?"primary":"secondary"} onClick={()=>setWorkspace({finance_aging:"",finance_record:""})}>{workflowCopy.allBands}</P6Button>
+        {aging.bands.filter(band=>band.count>0||ageBand===band.band).map(band=><P6Button key={band.band}
+          variant={ageBand===band.band?"primary":"secondary"} aria-pressed={ageBand===band.band}
+          onClick={()=>setWorkspace({finance_aging:band.band,finance_record:""})}>{workflowCopy.bands[band.band]} ({band.count})</P6Button>)}
+      </div>
+      {visible.length>0&&consolidatedCurrency?<P6ChartGrid>
+        <HrChartCard title={workflowCopy.agingChart} description={workflowCopy.agingRegisterDetails}
+          exportConfig={{type:"bar",data:agingRows,nameKey:"band",series:agingSeries,unit:consolidatedCurrency,columnLabels:{band:workflowCopy.aging,invoices:workflowCopy.invoiceCount}}}>
+          <ResponsiveContainer width="100%" height="100%"><BarChart data={agingRows} layout="vertical" accessibilityLayer>
+            <CartesianGrid {...p6ChartGrid}/><XAxis type="number" tickFormatter={value=>moneyAxis.format(value)}/><YAxis dataKey="band" type="category" width={104}/>
+            <Tooltip formatter={value=>consolidatedMoney(value)}/>
+            <Bar {...p6ChartMotion} dataKey="amount" name={agingSeries[0].label} fill={agingSeries[0].color} radius={[0,5,5,0]}/>
+          </BarChart></ResponsiveContainer>
+        </HrChartCard>
+      </P6ChartGrid>:visible.length>0&&<P6CoverageNotice title={collectionsCopy.currencyCoverage.chartUnavailable} tone="warning">{currencyCoverageLabel}</P6CoverageNotice>}
+    </div>}
+    {(tab === "pilotage"||tab==="forecast"||tab==="aging") && <P6DataTable<RegisterRow>
       label={registerTitle} legend={registerDescription} rows={visible} columns={registerColumns()}
       actions={registerActions} onSelect={setSelected} selectedId={selected?.id} stickyActions
-      contextKey={'finance-'+mode} selectablePageSize pageSize={10}
+      contextKey={'finance-'+mode+(tab==='forecast'?'-forecast':'')} selectablePageSize pageSize={10}
       searchControl={{value:search,onChange:setSearch,rowsAlreadyFiltered:true}}
       viewControl={{value:view,onChange:finance_layout=>setWorkspace({finance_layout})}}
       renderCard={renderRegisterCard} emptyTitle={registerEmpty}

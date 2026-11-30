@@ -53,7 +53,7 @@ test("alert drill-down uses real positive receivables and the register due-date 
 });
 
 test("alert drill-down intersects the active scope and clears only its own filter on return", () => {
-  assert.match(page,/const visible = cashCheckActive\?cashReconciliationRows:cashReceiptCheckActive\?cashReceiptReconciliationRows:collectionAlert\?scopedRows\.filter\(row=>matchesCollectionAlert\(row,collectionAlert\)\):scopedRows/);
+  assert.match(page,/const visible = cashCheckActive\?cashReconciliationRows:cashReceiptCheckActive\?cashReceiptReconciliationRows:collectionAlert\?scopedRows\.filter\(row=>matchesCollectionAlert\(row,collectionAlert\)\)\s*:aging\?scopedRows\.filter/);
   assert.match(page,/hasRows&&<P6Button[^>]+onClick=\{\(\)=>setWorkspace\(\{finance_view:'pilotage',finance_alert:alert\}\)\}/);
   assert.match(page,/onClick=\{\(\)=>setWorkspace\(\{finance_view:'alerts',finance_alert:''\}\)\}/);
   const defaults={finance_view:'pilotage',finance_alert:'',finance_project:'',finance_year:'',finance_invoice:''};

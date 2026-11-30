@@ -17,5 +17,5 @@ export default async function P6OneAiPage({params}: {params: Promise<{orgId: str
     return <P6ModuleDenied orgId={orgId} />;
   }
 
-  return <P6AssistantWorkspace key={orgId} orgId={orgId} />;
+  return <P6AssistantWorkspace key={orgId} params={params} />;
 }

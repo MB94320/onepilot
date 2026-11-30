@@ -65,7 +65,7 @@ export function documentReviewQueueNavigation<T extends {id:string;status?:strin
 const rowFields:Readonly<Record<string,string>>={
  code:'code',title:'title',name:'name',module:'module_key',domain:'domain',phase:'phase',
  category:'category',format:'file_format',version:'version',owner:'owner_name',status:'status',
- trigger:'trigger_type',autonomy:'autonomy_level',
+ trigger:'trigger_type',autonomy:'autonomy_level',last_run_at:'last_run_at',
 };
 
 /** Column selections use catalogue values rather than the current language's labels. */

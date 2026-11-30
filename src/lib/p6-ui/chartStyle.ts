@@ -3,7 +3,20 @@ import {formatP6Currency,formatP6Percent,formatP6Number} from './formatters.ts';
 /** Theme-aware shared Recharts presentation; does not alter data or formulas. */
 export const p6ChartAxis={stroke:'var(--p6-table-border)',tick:{fill:'var(--p6-table-text)',fontSize:11},tickLine:false} as const;
 export const p6ChartGrid={stroke:'var(--p6-table-border)',strokeDasharray:'3 3',vertical:false} as const;
-export const p6ChartTooltip={contentStyle:{background:'var(--p6-table-background)',border:'1px solid var(--p6-table-border)',borderRadius:8,color:'var(--p6-table-text)'},labelStyle:{color:'var(--p6-table-text)'},itemStyle:{color:'var(--p6-table-text)'},cursor:{fill:'var(--p6-table-row-hover)'}} as const;
+export const p6ChartTooltip = {
+  contentStyle: {
+    background: 'var(--p6-table-background)',
+    border: '1px solid var(--p6-table-border)',
+    borderRadius: 8,
+    color: 'var(--p6-table-text)',
+    maxWidth: 'min(19rem, calc(100vw - 3rem))',
+    overflowWrap: 'anywhere',
+    whiteSpace: 'normal',
+  },
+  labelStyle: {color: 'var(--p6-table-text)'},
+  itemStyle: {color: 'var(--p6-table-text)'},
+  cursor: {fill: 'var(--p6-table-row-hover)'},
+} as const;
 export const p6ChartMargins={top:12,right:16,bottom:12,left:12} as const;
 /** Stable resize/fullscreen and reduced-motion baseline: never animate quantitative geometry. */
 export const p6ChartMotion={isAnimationActive:false} as const;

@@ -41,7 +41,7 @@ import { createClient } from "@/lib/supabase/client";
 import {documentCatalogueScopeDefaults,documentCatalogueWorkspaceDefaults,documentCatalogueStatus,documentCatalogueTone,type DocumentReviewEntry,documentStatusLabel,documentStatusTone,documentCategoryLabel,documentPhaseLabel,normalizeDocumentIdentifier,normalizedDocumentSearchQuery} from '@/lib/business/documentReferences';
 import {documentCatalogueSelectionState,documentPulseSearchHref,documentQualityEvidenceCandidateHref,readDocumentCatalogueVersion,readDocumentPulseReturn,readQualityEvidenceReturn} from '@/lib/business/documentContextLinks';
 import {readWorkspaceSelections} from '@/lib/p6-ui/workspaceQuery';
-import {formatP6Number} from '@/lib/p6-ui/formatters';
+import {formatP6DateTime,formatP6Number} from '@/lib/p6-ui/formatters';
 import {normalizeSearch} from '@/lib/p6-ui/search';
 import {financeDocumentContextRows,getFinanceDocumentContextCopy,unscopedDocumentLibraryHref} from '@/lib/finance/documentNavigation';
 import {commerceGeneratedCatalogueReturnHref,commerceGeneratedDocumentsCopy,confirmCommerceGeneratedCatalogueReturn} from '@/lib/business/commerceGeneratedDocuments';
@@ -75,6 +75,7 @@ type DocumentToolsRow = {
 };
 export type {DocumentToolsMode} from '@/components/platform/documentToolsCopy';
 type Tab = "pilotage" | "review" | "analyses" | "alerts";
+const assistantWorkspaceDefaults={ai_area:'pulse',ai_status:'',ai_trigger:'',ai_from:'',ai_to:''};
 const catalogueWorkspaceDefaults={...documentCatalogueWorkspaceDefaults,...documentReviewScopeDefaults,ged_columns:''};
 
 const supabase = createClient();
@@ -97,8 +98,8 @@ const statusTone = (value: unknown) => {
   return ({success:'completed',warning:'in_progress',danger:'blocked',neutral:'archived',info:'planned'} as const)[documentStatusTone(text(value))];
 };
 
-async function resolveOrganization(orgId: string) {
-  const request = supabase.from("organizations").select("id,name,slug");
+async function resolveOrganization(orgId: string, signal: AbortSignal) {
+  const request = supabase.from("organizations").select("id,name,slug").abortSignal(signal);
   const result = /^[0-9a-f-]{36}$/i.test(orgId) ? await request.eq("id", orgId).maybeSingle() : await request.eq("slug", orgId).maybeSingle();
   if (result.error) throw new Error(result.error.message);
   if (!result.data?.id) throw new Error("Organisation introuvable.");
@@ -112,7 +113,7 @@ async function loadDocumentTools(orgId: string, agents: boolean, signal:AbortSig
     if(!response.ok||!Array.isArray(body.rows))throw Error(body.message??'Le catalogue documentaire est indisponible.');
     return {rows:(body.rows as DocumentToolsRow[]).sort((first,second)=>text(first.code).localeCompare(text(second.code),'fr'))};
   }
-  const organization = await resolveOrganization(orgId);
+  const organization = await resolveOrganization(orgId,signal);
   const rows=await resourcePagedCollection<DocumentToolsRow>((from,to)=>supabase.from("platform_ai_agents")
     .select("id,code,name,description,domain,trigger_type,autonomy_level,status,success_rate_percent,last_run_at",{count:"exact"})
     .eq("organization_id",organization.id).is("archived_at",null).order("id").range(from,to).abortSignal(signal),row=>row.id);
@@ -212,15 +213,35 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   },[orgId,queryClient]);
 
   const agents=Boolean(config.agents);
+  const [assistantScope,setAssistantScope]=useWorkspaceQuery(assistantWorkspaceDefaults);
+  const assistantArea=assistantScope.ai_area==='agents'||assistantScope.ai_area==='usage'?assistantScope.ai_area:'pulse';
+  const assistantRegister=agents&&assistantArea==='agents';
+  const assistantLabels=language==='EN'?{
+    description:'Explore authorized sources with Pulse and manage the assistant catalogue.',
+    navigation:'AI workspace',pulse:'P6ONE Pulse',usage:'Usage and availability',openPulse:'Open Pulse',
+    trigger:'Trigger type',allTriggers:'All trigger types',status:'Declared status',allStatuses:'All statuses',
+    availability:'Model availability',unavailable:'Unavailable',execution:'Provider execution, usage counters and billable cost are unavailable in this workspace.',
+    usageTitle:'Quotas, usage and costs',history:'Conversation history',historyDescription:'Shared conversation history is unavailable. Pulse drafts remain local to the open page or panel.',
+    lastRun:'Last recorded run',lastRunMissing:'No run recorded',recordedRuns:'Latest run per assistant',from:'Run from',to:'Run through',
+  }:{
+    description:'Consultez vos sources autorisées avec Pulse et gérez le catalogue des assistants.',
+    navigation:'Espace IA',pulse:'P6ONE Pulse',usage:'Consommation et disponibilité',openPulse:'Ouvrir Pulse',
+    trigger:'Type de déclencheur',allTriggers:'Tous les déclencheurs',status:'Statut déclaré',allStatuses:'Tous les statuts',
+    availability:'Disponibilité du modèle',unavailable:'Indisponible',execution:'L’exécution fournisseur, les compteurs de consommation et les coûts facturés sont indisponibles dans cet espace.',
+    usageTitle:'Quotas, consommation et coûts',history:'Historique des conversations',historyDescription:'L’historique partagé est indisponible. Les brouillons Pulse restent dans la page ou le panneau ouvert.',
+    lastRun:'Dernière exécution enregistrée',lastRunMissing:'Aucune exécution enregistrée',recordedRuns:'Dernière exécution par assistant',from:'Exécuté à partir du',to:'Exécuté jusqu’au',
+  };
+  const canReadAgentCatalogue=!tenantLoading&&!tenantSwitching&&!tenantError
+    &&(active?.id===orgId||active?.slug===orgId)&&allowedModules.includes('ai')&&allowedModules.includes('documents');
   const registerEmpty=agents
     ?language==='EN'
-      ?{title:'No assistant referenced',description:'The assistant register is empty in this authorized scope. This does not describe the P6ONE Pulse source search above.'}
-      :{title:'Aucun assistant référencé',description:'Le registre des assistants est vide dans ce périmètre autorisé. Cet état ne décrit pas la recherche de sources P6ONE Pulse ci-dessus.'}
+      ?{title:'No assistant referenced',description:'The assistant register is empty in this authorized scope.'}
+      :{title:'Aucun assistant référencé',description:'Le registre des assistants est vide dans ce périmètre autorisé.'}
     :{title:copy.states.noResult,description:copy.states.noResultDescription};
-  const query=useQuery({queryKey:["document-tools",orgId,agents?"agents":"catalog"],queryFn:({signal})=>loadDocumentTools(orgId,agents,signal)});
+  const query=useQuery({queryKey:["document-tools",orgId,agents?"agents":"catalog"],queryFn:({signal})=>loadDocumentTools(orgId,agents,signal),enabled:!agents||canReadAgentCatalogue});
   const baseRows=query.data?.rows??[];
   const rows=baseRows.filter(row=>!config.category||config.category.includes(text(row.category).toLowerCase()));
-  const catalogueReady=Boolean(query.data)&&!query.isError;
+  const catalogueReady=(!agents||canReadAgentCatalogue)&&Boolean(query.data)&&!query.isError;
   const catalogueFresh=query.isSuccess&&!query.isFetching&&!query.isPlaceholderData;
   const supportsReview=!agents&&['documents','library','sharing'].includes(mode);
   const [workspace,setWorkspace]=useWorkspaceQuery(catalogueWorkspaceDefaults);
@@ -294,7 +315,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   const reviewSelectionReady=reviewReady&&catalogueSelectionReady;
   const reviewSelected=reviewSelectionReady?documentReviewCatalogueRecord(requestedDocumentId,reviewRows,selectionRows):null;
   const reviewNavigation=reviewSelected?documentReviewQueueNavigation(reviewSelected.id,reviewScope.rows,reviewRows,selectionRows):null;
-  const selected=agents ? selectedAgent : isReview?reviewSelected:catalogueSelectionReady?selectionRows.find(row=>row.id===requestedDocumentId)??null:null;
+  const selected=agents ? catalogueReady?selectedAgent:null : isReview?reviewSelected:catalogueSelectionReady?selectionRows.find(row=>row.id===requestedDocumentId)??null:null;
   const pulseSourceId=selected&&!versionAddressPresent?normalizeDocumentIdentifier(selected.id):null;
   const pulseSourceQuery=selected?normalizedDocumentSearchQuery(text(selected.code)||text(selected.title)):null;
   const pulseSourceHref=!pulseReturnHref&&!agents&&catalogueFresh&&pulseSourceId&&pulseSourceQuery
@@ -561,6 +582,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     { key: "status", label: copy.columns.assistants.status, value: (row: DocumentToolsRow) => statusLabel(row) },
     { key: "owner", label: copy.columns.assistants.owner, value: (row: DocumentToolsRow) => row.owner_name || copy.drawer.unassigned },
     { key: "successRate", label: copy.columns.assistants.successRate, value: (row: DocumentToolsRow) => formatAssistantMeasuredSuccessRate(row.success_rate_percent,row.last_run_at,language) },
+    { key: "last_run_at", label: assistantLabels.lastRun, value: (row: DocumentToolsRow) => row.last_run_at ? formatP6DateTime(row.last_run_at,{locale}) : assistantLabels.lastRunMissing },
   ] : [
     { key: "code", label: copy.columns.documents.code, value: (row: DocumentToolsRow) => row.code || "—" },
     { key: "title", label: copy.columns.documents.title, value: (row: DocumentToolsRow) => row.title || "—" },
@@ -581,19 +603,32 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
     else delete next[key];
     setWorkspace({ged_columns:Object.keys(next).length?JSON.stringify(next):''});
   };
+  const assistantFrom=/^\d{4}-\d{2}-\d{2}$/.test(assistantScope.ai_from)?assistantScope.ai_from:'';
+  const assistantTo=/^\d{4}-\d{2}-\d{2}$/.test(assistantScope.ai_to)?assistantScope.ai_to:'';
   const filteredRows = selectionRows.filter((row) => {
     const haystack = normalizeSearch(columns.map(column=>valueFor(row,column)+' '+catalogueColumnFilterValue(row,column.key)).join(' '));
     return (!searchNeedle || haystack.includes(searchNeedle))
       && (!moduleKey || row.module_key === moduleKey || row.domain === moduleKey)
       && (!phase || row.phase === phase)
       && (!format || text(row.file_format).toUpperCase() === format)
+      && (!agents || ((!assistantScope.ai_status||row.status===assistantScope.ai_status)
+        && (!assistantScope.ai_trigger||row.trigger_type===assistantScope.ai_trigger)
+        && (!(assistantFrom||assistantTo)||(Boolean(row.last_run_at)
+          && (!assistantFrom||text(row.last_run_at).slice(0,10)>=assistantFrom)
+          && (!assistantTo||text(row.last_run_at).slice(0,10)<=assistantTo)))))
       && columns.every(column=>matchesCatalogueColumnFilter(row,column.key,columnFilters[column.key]));
   });
   const modules = [...new Set(selectionRows.map((row) => text(row.module_key || row.domain)).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale));
   const phases = [...new Set(selectionRows.map((row) => text(row.phase)).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale));
   const formats = [...new Set(selectionRows.map((row) => text(row.file_format).toUpperCase()).filter(Boolean))].sort();
-  const filtersActive = Boolean(search || moduleKey || phase || format || Object.values(columnFilters).some(values=>values.length));
-  const resetFilters = () => setWorkspace({...pulseOrigin(),...documentCatalogueScopeDefaults,ged_columns:''});
+  const agentStatuses=[...new Set(selectionRows.map(row=>text(row.status)).filter(Boolean))].sort();
+  const agentTriggers=[...new Set(selectionRows.map(row=>text(row.trigger_type)).filter(Boolean))].sort();
+  const triggerLabel=(value:string)=>copy.drawer.triggerValues[value as keyof typeof copy.drawer.triggerValues]||value;
+  const filtersActive = Boolean(search || moduleKey || phase || format || (agents&&(assistantScope.ai_status||assistantScope.ai_trigger||assistantFrom||assistantTo)) || Object.values(columnFilters).some(values=>values.length));
+  const resetFilters = () => {
+    setWorkspace({...pulseOrigin(),...documentCatalogueScopeDefaults,ged_columns:''});
+    if(agents)setAssistantScope({ai_status:'',ai_trigger:'',ai_from:'',ai_to:''});
+  };
   const exportColumns: ExportColumn<DocumentToolsRow>[] = columns.map((column) => ({ key: column.key, label: column.label, value: (row) => valueFor(row, column) }));
   const tableColumns:GoldenColumn<DocumentToolsRow>[] = columns.map(column=>{
     const filterOptions=new Map(selectionRows.map(row=>[catalogueColumnFilterValue(row,column.key),valueFor(row,column)]));
@@ -627,7 +662,11 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
   })();
 
   return <P6ExportPolicyProvider value={{allowed:exportAuthority.data===true,authorize,copy:{allowed:readAuthority.data===true,authorize:authorizeCopy}}}><P6PageShell className="onepilot-business-page" composition={{
-    header: <P6PageHeader title={config.title} description={config.subtitle} helpAction={<PageHelp title={config.title} content={config.help}/>}
+    navigation: agents&&<nav aria-label={assistantLabels.navigation}><P6WorkflowSelector label={assistantLabels.navigation} value={assistantArea} presentation="segmented" items={[
+      {key:'pulse',label:assistantLabels.pulse},{key:'agents',label:config.title},{key:'usage',label:assistantLabels.usage},
+    ]} onChange={ai_area=>{setSelectedAgent(null);setAssistantScope({ai_area});}}/></nav>,
+    header: <P6PageHeader title={agents?'P6ONE AI':config.title} description={agents?assistantLabels.description:config.subtitle} helpAction={<PageHelp title={agents?'P6ONE AI':config.title} content={config.help}/>}
+      primaryAction={agents&&assistantArea!=='pulse'&&<P6Button variant="primary" onClick={()=>{setSelectedAgent(null);setAssistantScope({ai_area:'pulse'});}}>{assistantLabels.openPulse}</P6Button>}
       actions={contextReturn&&<Link className={goldenSecondaryButtonClassName} href={contextReturn.href}>{contextReturn.label}</Link>}/>,
     kpis: isReview ? (reviewReady&&<P6KpiGrid>
       <P6KpiCard icon={FileText} label={reviewCopy.queueTotal} value={formatCount(reviewScope.rows.length)} description={reviewCopy.scopeDescription} accent="indigo"/>
@@ -640,7 +679,9 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
       {config.agents
         ?<P6KpiCard icon={ShieldCheck} label={copy.kpis.assistants.measured} value={formatCount(measuredAssistants)} description={copy.kpis.assistants.measuredDescription} accent="sky"/>
         :<P6KpiCard icon={ShieldCheck} label={copy.kpis.documents.mandatory} value={formatCount(mandatory)} description={copy.kpis.documents.expectedControls} accent="amber"/>}
-      <P6KpiCard icon={Sparkles} label={config.agents?copy.kpis.assistants.autonomy:copy.kpis.documents.aiCompatible} value={formatCount(aiReady)} description={config.agents?copy.kpis.assistants.declaredAutonomy:copy.kpis.documents.declaredCompatibility} accent="sky"/>
+      {agents
+        ?<P6KpiCard icon={Sparkles} label={assistantLabels.availability} value={assistantLabels.unavailable} tone="neutral"/>
+        :<P6KpiCard icon={Sparkles} label={copy.kpis.documents.aiCompatible} value={formatCount(aiReady)} description={copy.kpis.documents.declaredCompatibility} accent="sky"/>}
     </P6KpiGrid>,
     scope: isReview ? (reviewReady&&<div ref={reviewScopeRef}>
       <P6FilterBar search={workspace.ged_review_q} onSearch={ged_review_q=>setWorkspace({ged_review_q})}
@@ -658,16 +699,41 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
           {reviewOwnerCopy.only}
         </label>
       </P6FilterBar>
-    </div>) : catalogueReady && <div ref={catalogueScopeRef}><P6FilterBar search={search} onSearch={setSearch} resultCount={filteredRows.length} totalCount={selectionRows.length} active={filtersActive} onReset={resetFilters}>
+    </div>) : catalogueReady && (!agents||assistantRegister) && <div ref={catalogueScopeRef}><P6FilterBar search={search} onSearch={setSearch} resultCount={filteredRows.length} totalCount={selectionRows.length} active={filtersActive} onReset={resetFilters}>
       {!financeContext&&<label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.module}</span><select aria-label={copy.filters.module} value={moduleKey} onChange={event=>setModuleKey(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allModules}</option>{modules.map(item=><option key={item} value={item}>{localizedModule(item)}</option>)}</select></label>}
       {!config.agents&&<label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.phase}</span><select aria-label={copy.filters.phase} value={phase} onChange={event=>setPhase(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allPhases}</option>{phases.map(item=><option key={item} value={item}>{localizedPhase(item)}</option>)}</select></label>}
+      {assistantRegister&&<><label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{assistantLabels.status}</span>
+        <select value={assistantScope.ai_status} onChange={event=>setAssistantScope({ai_status:event.target.value})} className={hrSelectClassName+' w-full'}>
+          <option value="">{assistantLabels.allStatuses}</option>{agentStatuses.map(value=><option key={value} value={value}>{localizedStatus(value)}</option>)}
+        </select></label>
+        <label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{assistantLabels.trigger}</span>
+        <select value={assistantScope.ai_trigger} onChange={event=>setAssistantScope({ai_trigger:event.target.value})} className={hrSelectClassName+' w-full'}>
+          <option value="">{assistantLabels.allTriggers}</option>{agentTriggers.map(value=><option key={value} value={value}>{triggerLabel(value)}</option>)}
+        </select></label>
+        <label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{assistantLabels.from}</span>
+          <input type="date" value={assistantFrom} max={assistantTo||undefined} onChange={event=>setAssistantScope({ai_from:event.target.value})} className={hrSelectClassName+' w-full'}/></label>
+        <label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{assistantLabels.to}</span>
+          <input type="date" value={assistantTo} min={assistantFrom||undefined} onChange={event=>setAssistantScope({ai_to:event.target.value})} className={hrSelectClassName+' w-full'}/></label>
+      </>}
       {!config.agents&&<label className="block text-xs font-medium text-slate-700 dark:text-slate-200"><span className="mb-1 block">{copy.filters.format}</span><select aria-label={copy.filters.format} value={format} onChange={event=>setFormat(event.target.value)} className={`${hrSelectClassName} w-full`}><option value="">{copy.filters.allFormats}</option>{formats.map(item=><option key={item} value={item}>{item}</option>)}</select></label>}
     </P6FilterBar></div>,
-    selector: (catalogueReady||supportsReview) && <P6WorkflowSelector<Tab> label={config.agents?copy.navigation.assistantSelector:copy.navigation.documentSelector} value={tab} onChange={ged_view=>{setReviewOpenError('');setWorkspace({ged_view});}} items={[{key:'pilotage',label:copy.navigation.tabs.pilotage},...(supportsReview?[{key:'review' as const,label:language==='EN'?'Review':'Revue'}]:[]),{key:'analyses',label:copy.navigation.tabs.analyses},{key:'alerts',label:copy.navigation.tabs.alerts}]}/>,
+    selector: (!agents||assistantRegister)&&(catalogueReady||supportsReview) && <P6WorkflowSelector<Tab> label={agents?undefined:copy.navigation.documentSelector} value={tab} onChange={ged_view=>{setReviewOpenError('');setWorkspace({ged_view});}} items={[{key:'pilotage',label:copy.navigation.tabs.pilotage},...(supportsReview?[{key:'review' as const,label:language==='EN'?'Review':'Revue'}]:[]),{key:'analyses',label:copy.navigation.tabs.analyses},{key:'alerts',label:copy.navigation.tabs.alerts}]}/>,
   }}>
-    {config.agents && (!catalogueReady||tab === "pilotage") && <P6AssistantPreparation key={orgId} orgId={orgId} />}
-    {!catalogueReady&&!isReview&&<P6EmptyState title={query.isPending?copy.states.loadingRegister:copy.states.unavailableRegister} description={query.isPending?copy.states.loadingDescription:copy.states.unavailableDescription} action={!query.isPending&&<P6Button onClick={()=>void query.refetch()}>{copy.actions.retry}</P6Button>}/>}
-    {(catalogueReady||isReview)&&<>
+    {agents&&assistantArea==='pulse'&&<P6AssistantPreparation key={orgId} orgId={orgId} />}
+    {agents&&assistantArea==='usage'&&<P6ChartGrid>
+      <P6CoverageNotice title={assistantLabels.usageTitle}>{assistantLabels.execution}</P6CoverageNotice>
+      <P6CoverageNotice title={assistantLabels.history}>{assistantLabels.historyDescription}</P6CoverageNotice>
+      {catalogueReady&&<HrSectionCard icon={ShieldCheck} title={assistantLabels.recordedRuns} description="">
+        {filteredRows.some(row=>row.last_run_at)?<ul className="divide-y divide-slate-200 dark:divide-slate-700">
+          {filteredRows.filter(row=>row.last_run_at).map(row=><li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+            <span>{row.name||row.code||copy.states.missingTitle}</span>
+            <time dateTime={row.last_run_at??undefined}>{formatP6DateTime(row.last_run_at,{locale})}</time>
+          </li>)}
+        </ul>:<p className="text-sm">{assistantLabels.lastRunMissing}</p>}
+      </HrSectionCard>}
+    </P6ChartGrid>}
+    {(!agents||assistantRegister)&&!catalogueReady&&!isReview&&<P6EmptyState title={query.isPending?copy.states.loadingRegister:copy.states.unavailableRegister} description={query.isPending?copy.states.loadingDescription:copy.states.unavailableDescription} action={!query.isPending&&<P6Button onClick={()=>void query.refetch()}>{copy.actions.retry}</P6Button>}/>}
+    {(!agents||assistantRegister)&&(catalogueReady||isReview)&&<>
     {financeContext&&<P6CoverageNotice title={financeContextCopy.title} action={<Link className={goldenSecondaryButtonClassName} href={unscopedDocumentLibraryHref(orgId)} prefetch={false}>{financeContextCopy.library}</Link>}>{financeContextCopy.description}</P6CoverageNotice>}
     {selectionState==='unavailable'&&<P6CoverageNotice title={detailCopy.requestedUnavailable} tone="warning" action={<P6Button variant="secondary" onClick={()=>setSelected(null)}>{isReview?reviewCopy.back:detailCopy.clearRequested}</P6Button>}>{detailCopy.requestedUnavailableDescription}</P6CoverageNotice>}
     {!agents&&catalogueReady&&selectionState==='loading'&&requestedDocumentValues.length===1&&<p role="status" className="text-sm">{detailCopy.requestedChecking}</p>}
@@ -696,7 +762,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
       </div> : <GoldenTable
         label={config.title} rows={filteredRows} columns={tableColumns} onSelect={setSelected}
         selectedId={selected?.id} minWidthClassName="min-w-[920px]"
-        actions={agents ? undefined : row => <P6ActionMenu label={row.title || row.code || config.title} onView={() => setSelected(row)}/>}
+        actions={row => <P6ActionMenu label={row.title || row.name || row.code || config.title} onView={() => setSelected(row)}/>}
       />}
     </HrSectionCard></section>}
     {isReview && <section ref={reviewTableRef} tabIndex={-1} aria-label={reviewCopy.title} className="min-w-0">
@@ -789,6 +855,7 @@ export default function DocumentToolsPage({ params, mode }: { params: Promise<{ 
  ...(config.agents?[
   {label:copy.columns.assistants.owner,value:selected.owner_name||copy.drawer.unassigned},
   {label:copy.columns.assistants.successRate,value:formatAssistantMeasuredSuccessRate(selected.success_rate_percent,selected.last_run_at,language)},
+  {label:assistantLabels.lastRun,value:selected.last_run_at?formatP6DateTime(selected.last_run_at,{locale}):assistantLabels.lastRunMissing},
  ]:[
   {label:copy.drawer.owner,value:selected.owner_name||copy.drawer.unassigned},
   {label:copy.drawer.sourceReference,value:selected.code||copy.drawer.unknownFeminine},

@@ -102,7 +102,7 @@ test('mounted commerce reader gets a fresh governed response and has localized d
  const route=readFileSync('src/app/[orgId]/(protected)/documents/automatisations/page.tsx','utf8');
  const workspace=readFileSync('src/components/platform/DocumentToolsPage.tsx','utf8');
  const page=readFileSync('src/components/platform/P6AssistantPreparation.tsx','utf8');
- assert.match(route,/mode="automations"/);
+ assert.match(route,/P6DocumentAutomationWorkspace/);
  assert.match(workspace,/<P6AssistantPreparation/);
  assert.match(page,/queryKey:\['assistant-commerce-source',tenant\?\.id,intent\?\.id,requestedOpportunity\],enabled:commerceOpen/);
  assert.match(page,/commerce\/reporting',\{\s*cache:'no-store',credentials:'same-origin',signal/);

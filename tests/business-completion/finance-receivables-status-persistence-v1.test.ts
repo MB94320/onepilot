@@ -13,8 +13,7 @@ const defaults={
 test('receivables filter by a locale-independent business status while rendering localized labels',()=>{
  assert.match(page,/finance_search:"",finance_alert:"",finance_status:""/);
  assert.match(page,/const localizedRegister=collectionMode\|\|isCash/);
- assert.match(page,/const storesRegisterFilters=localizedRegister\|\|isValuation/);
- assert.match(page,/const requestedStatusFilter=storesRegisterFilters\?workspace\.finance_status:localStatusFilter/);
+ assert.match(page,/const requestedStatusFilter=workspace\.finance_status/);
  assert.match(page,/const requestedStatusKnown=isCash\?Object\.hasOwn\(cashCopy\.status,requestedStatusFilter\)/);
  assert.match(page,/Object\.hasOwn\(collectionsCopy\.statuses,requestedStatusFilter\)/);
  assert.match(page,/const statusFilter=requestedStatusKnown\?requestedStatusFilter:""/);
@@ -45,7 +44,7 @@ test('the exact receivables status survives F5 with project, search and selected
 
  const reset=mergeWorkspaceQuery(new URLSearchParams(serialized),defaults,{finance_status:''});
  assert.equal(new URLSearchParams(reset).has('finance_status'),false);
- assert.match(page,/setLocalStatusFilter\(""\); setWorkspace\(\{finance_search:"",finance_status:""/);
+ assert.match(page,/function resetFilters\(\) \{ setWorkspace\(\{finance_search:"",finance_status:""/);
 });
 
 test('an unknown URL status is ignored instead of producing a false empty register',()=>{

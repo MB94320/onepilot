@@ -15,6 +15,7 @@ import {readPulseCollectionSource} from '@/lib/business/assistantFinanceCollecti
 import {pulseAuditPage,pulseAuditRead,pulseAuditReadFailure,pulseAuditSearchLimit,pulseAuditSource} from "@/lib/business/assistantAuditSource";
 import {ambiguousPulseParameters,pulseDocumentSourceState,pulseDraftContextKey,pulseProjectAnalysisSourceMatches,pulseProjectContextLinks,pulseProjectReadFailure,pulseProjectReturnHref,pulseRequestedDocumentRead,pulseResourceReturnHref,pulseWorkspaceDefaults,type PulseProjectContextLink} from "@/lib/business/assistantPreparationContext";
 import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
+import {mergeWorkspaceQuery,readWorkspaceQuery,type WorkspaceFields} from "@/lib/p6-ui/workspaceQuery";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {assistantProjectReference,assistantRequestedProject,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
 import {assistantDocumentEvidenceResult,assistantDocumentPage,assistantDocumentReviewEntries,assistantDocumentSearch,assistantDocumentSourceSelection,readAssistantDocumentEvidenceVersions} from '@/lib/business/assistantDocumentSearch';
@@ -335,20 +336,29 @@ const collectionSourceCopy={
   dueDate:'Due date',noDate:'Date unavailable',state:{overdue:'Overdue',undated:'No due date',due_today:'Due today',not_due:'Upcoming',unknown_balance:'Balance unavailable',no_balance:'No balance'}},
 };
 
-export function P6AssistantPreparation({orgId}:{orgId:string}) {
+export type P6AssistantContext = Partial<WorkspaceFields<typeof pulseWorkspaceDefaults>>;
+
+export function P6AssistantPreparation({orgId,initialContext}:{orgId:string;initialContext?:P6AssistantContext}) {
   const language=useP6SelectorLanguage();
   const copy=preparationCopy[language==='EN'?'EN':'FR'];
   const locale=language==='EN'?'en':'fr';
   const versionCopy=documentVersionPulseCopy(language);
   const {allowedModules,active,canAdmin,loading:tenantLoading,error:tenantError,switching:tenantSwitching}=useP6Tenant();
   const tenant=active&&(active.slug===orgId||active.id===orgId)?active:null;
-  const searchParams=useSearchParams();
+  const pageSearchParams=useSearchParams();
+  const [panelQuery,setPanelQuery]=useState(()=>initialContext===undefined?"":mergeWorkspaceQuery(new URLSearchParams(),pulseWorkspaceDefaults,initialContext));
+  const searchParams=initialContext===undefined?pageSearchParams:new URLSearchParams(panelQuery);
   const ambiguousContext=ambiguousPulseParameters(searchParams).length>0;
   const documentSourceState=pulseDocumentSourceState({ambiguous:ambiguousContext,tenantMatches:Boolean(tenant),loading:tenantLoading,
     switching:tenantSwitching,error:tenantError,documentsAllowed:allowedModules.includes("documents")});
   const canReadDocuments=documentSourceState==='ready';
   const modules=canReadDocuments?[...allowedModules,...(canAdmin?["admin"]:[])]:[];
-  const [workspace,updateWorkspace]=useWorkspaceQuery(pulseWorkspaceDefaults);
+  const [pageWorkspace,updatePageWorkspace]=useWorkspaceQuery(pulseWorkspaceDefaults);
+  const workspace=initialContext===undefined?pageWorkspace:readWorkspaceQuery(searchParams,pulseWorkspaceDefaults);
+  function updateWorkspace(updates:P6AssistantContext) {
+    if(initialContext===undefined) updatePageWorkspace(updates);
+    else setPanelQuery(query=>mergeWorkspaceQuery(new URLSearchParams(query),pulseWorkspaceDefaults,updates));
+  }
   const requestedDocumentRead=pulseRequestedDocumentRead(workspace.assistant_domain,workspace.assistant_intent);
   const {domains,domain,intent,links,missingSources,sourceCoverage,resource,invalidResource,absenceContext,absenceFrom,absenceTo,invalidAbsencePeriod,documentContext,documentQuery,invalidDocumentQuery}=assistantSelection(workspace.assistant_domain,workspace.assistant_intent,orgId,modules,workspace);
   const resourceOriginHref=resource&&intent?.id==='hr-absence'&&modules.includes('resources')

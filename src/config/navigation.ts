@@ -612,7 +612,7 @@ const navigationSectionsBase: NavigationSection[] = [
       },
       {
         id: "automation",
-        label: "Automatisations",
+        label: "Automatisations documentaires",
         href: "/documents/automatisations",
         icon: Sparkles,
         exact: true,

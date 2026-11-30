@@ -11,9 +11,19 @@
   --p6-kpi-accent: #64748b;
   --p6-kpi-wash: #f1f5f9;
   --p6-kpi-night: #1e293b;
+  position: relative;
   height: 100%;
-  border-block-start: 2px solid var(--p6-kpi-accent);
   background-image: linear-gradient(125deg, var(--p6-kpi-wash), transparent 58%);
+}
+[data-golden-kpi]::before {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: .75rem;
+  inline-size: 2rem;
+  block-size: 2px;
+  border-radius: 0 0 999px 999px;
+  background-color: var(--p6-kpi-accent);
+  content: "";
 }
 [data-golden-kpi-accent="indigo"] { --p6-kpi-accent: #6366f1; --p6-kpi-wash: #eef2ff; --p6-kpi-night: #25234c; }
 [data-golden-kpi-accent="sky"] { --p6-kpi-accent: #0284c7; --p6-kpi-wash: #eaf7fe; --p6-kpi-night: #122d45; }

@@ -42,8 +42,8 @@ export function financePeriodForecast(row:FinancePeriod){
 }
 
 /** Portfolio ETC/EAC uses one latest dated snapshot per project, never every historical period. */
-export function financeLatestPortfolioForecast(rows:readonly FinancePeriod[]){
- const latest=new Map<string,{date:string;row:FinancePeriod}>();
+export function financeLatestProjectPeriods<T extends FinancePeriod>(rows:readonly T[]){
+ const latest=new Map<string,{date:string;row:T}>();
  let excludedPeriodCount=0;
  for(const row of rows){
   const projectId=typeof row.project_id==='string'?row.project_id.trim().toLowerCase():'';
@@ -52,7 +52,12 @@ export function financeLatestPortfolioForecast(rows:readonly FinancePeriod[]){
   const previous=latest.get(projectId);
   if(!previous||date>=previous.date)latest.set(projectId,{date,row});
  }
- const forecasts=[...latest.values()].map(({row})=>financePeriodForecast(row));
+ return {periods:[...latest.values()].map(({row})=>row),excludedPeriodCount};
+}
+
+export function financeLatestPortfolioForecast(rows:readonly FinancePeriod[]){
+ const {periods,excludedPeriodCount}=financeLatestProjectPeriods(rows);
+ const forecasts=periods.map(financePeriodForecast);
  // An undated/unlinked row may be the latest record or an otherwise absent
  // project. Report the coverage gap without asserting an exhaustive total.
  return {
@@ -116,6 +121,40 @@ export function financeReceivable(row: FinancePeriod) {
  const balance = asAmount(row.outstanding_amount) ?? asAmount(row.outstanding);
  const outstanding = balance ?? (differenceFromAmounts === null ? null : Math.max(0,differenceFromAmounts));
  return {outstanding,dueDate};
+}
+
+export const financeReceivableAgeBands = ['current','1-30','31-60','61-90','91-plus','undated'] as const;
+export type FinanceReceivableAgeBand = typeof financeReceivableAgeBands[number];
+
+/** Age is measured at the observation date, from the canonical remaining invoice balance. */
+export function financeReceivableAge(row:FinancePeriod, today:string): FinanceReceivableAgeBand | null {
+ const {outstanding,dueDate}=financeReceivable(row);
+ if (outstanding===null||outstanding<=0) return null;
+ if (dueDate===null) return 'undated';
+ const overdueDays=dateDay(today)-dateDay(dueDate);
+ return overdueDays<=0?'current':overdueDays<=30?'1-30':overdueDays<=60?'31-60':overdueDays<=90?'61-90':'91-plus';
+}
+
+export function summarizeFinanceReceivableAge(rows:readonly FinancePeriod[], today:string) {
+ const balances=new Map<FinanceReceivableAgeBand, number[]>();
+ let unavailableCount=0;
+ for (const row of rows) {
+  const {outstanding}=financeReceivable(row);
+  const cents=cashCents(outstanding);
+  if (cents===null) { unavailableCount++; continue; }
+  const band=financeReceivableAge(row,today);
+  if (band===null) continue;
+  const values=balances.get(band)??[];
+  values.push(cents);
+  balances.set(band,values);
+ }
+ return {
+  unavailableCount,
+  bands:financeReceivableAgeBands.map(band=>{
+   const values=balances.get(band)??[];
+   return {band,count:values.length,amount:!values.length&&unavailableCount?null:cashAmount(values.reduce((total,value)=>total+value,0))};
+  }),
+ };
 }
 
 export type FinanceReceivableAlert = 'outstanding'|'overdue'|'undated';

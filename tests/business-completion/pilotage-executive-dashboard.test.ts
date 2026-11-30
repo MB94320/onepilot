@@ -203,6 +203,7 @@ test('Golden chart composition renders measured Pilotage bar and line plots with
   const GoldenPlot = load('src/components/p6/P6ChartPlot.tsx', {
     './p6SelectorLanguage': {useP6SelectorLanguage: () => 'EN'},
     '@/lib/p6-ui/chartPresentation': {p6ChartExactValue: String},
+    '@/lib/p6-ui/chartStyle': {p6ChartTooltip: {}},
   }).P6ChartPlot as React.ComponentType<React.PropsWithChildren<{config: Record<string, unknown>}>>;
   const charts = require('recharts') as typeof import('recharts');
   const data = [{name:'Atlas', value:26_000}];

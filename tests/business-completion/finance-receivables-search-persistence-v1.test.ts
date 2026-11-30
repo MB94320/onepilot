@@ -11,13 +11,12 @@ const defaults={
 };
 
 test('the active receivables registers persist their text search in the allowlisted workspace URL',()=>{
-  assert.match(page,/finance_year:"",finance_search:"",finance_alert:/);
+  assert.match(page,/finance_year:"",finance_month:"",finance_client:"",finance_aging:"",finance_search:"",finance_alert:/);
   assert.match(page,/const localizedRegister=collectionMode\|\|isCash/);
-  assert.match(page,/const storesRegisterFilters=localizedRegister\|\|isValuation/);
-  assert.match(page,/const search=storesRegisterFilters\?workspace\.finance_search:localSearch/);
-  assert.match(page,/const setSearch=\(value:string\)=>storesRegisterFilters\?setWorkspace\(\{finance_search:value\}\):setLocalSearch\(value\)/);
+  assert.match(page,/const search=workspace\.finance_search/);
+  assert.match(page,/const setSearch=\(value:string\)=>setWorkspace\(\{finance_search:value\}\)/);
   assert.match(page,/<P6FilterBar search=\{search\} onSearch=\{setSearch\}/);
-  assert.match(page,/function resetFilters\(\) \{ setLocalSearch\(""\); setLocalStatusFilter\(""\); setWorkspace\(\{finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",/);
+  assert.match(page,/function resetFilters\(\) \{ setWorkspace\(\{finance_search:"",finance_status:"",finance_project:"",finance_invoice:"",finance_period:"",finance_year:"",finance_month:"",finance_client:"",finance_aging:"",/);
 });
 
 test('an F5 restores search together with the exact tenant-scoped receivable context',()=>{

@@ -10,6 +10,7 @@ import { useParams, usePathname } from "next/navigation";
 import RoleSimulationBanner, { type RoleSimulationStatus } from "@/components/authorization/RoleSimulationBanner";
 import { P6TenantProvider } from "@/components/p6/P6TenantContext";
 import { P6NavigationHistory } from "@/components/p6/P6NavigationHistory";
+import { P6FloatingAssistant } from "@/components/platform/P6FloatingAssistant";
 import { useAuth } from "@/lib/AuthContext";
 import { sidebarPresentation } from "@/lib/ui/sidebarPresentation";
 import { hasLocalDemoContext } from "@/lib/ui/demoEnvironment";
@@ -131,6 +132,8 @@ function ShellBody({ children }: AppShellProps) {
             <P6NavigationHistory />
             <P6PageFilterProvider key={pathname}>{children}</P6PageFilterProvider>
           </main>
+          {typeof params.orgId === "string" && actorId &&
+            <P6FloatingAssistant key={JSON.stringify([actorId,pathname])} orgId={params.orgId} pathname={pathname} />}
         </div>
       </div>
     </div>

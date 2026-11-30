@@ -34,5 +34,8 @@ test('the active GED drawer exposes the Pulse action only for a current authoriz
  assert.match(page,/title:'Aucun assistant référencé'/);
  assert.match(page,/title=\{registerEmpty\.title\} description=\{registerEmpty\.description\}/);
  const route=readFileSync('src/app/[orgId]/(protected)/documents/automatisations/page.tsx','utf8');
- assert.match(route,/DocumentToolsPage params=\{params\} mode="automations"/);
+ const canonical=readFileSync('src/components/platform/P6AssistantWorkspace.tsx','utf8');
+ assert.match(route,/P6DocumentAutomationWorkspace/);
+ assert.match(route,/legacyAutomationDestination\(orgId,await searchParams,true\)/);
+ assert.match(canonical,/DocumentToolsPage params=\{params\} mode="automations"/);
 });
