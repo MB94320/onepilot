@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {pulseQuota,pulseRouteDecision} from '@/lib/business/pulseAdmission';
 import {sameOriginBusinessRequest} from '@/lib/business/requestSecurity';
 import {getUiContext} from '@/lib/server/auth/uiContext';
 import {createClient} from '@/lib/supabase/server';
@@ -10,9 +11,19 @@ type Params={params:Promise<{orgId:string}>};
 const headers={'Cache-Control':'private, no-store','Vary':'Cookie'};
 const response=(body:unknown,status=200)=>NextResponse.json(body,{status,headers});
 const failure=(status:number,error:string)=>response({error},status);
-const readiness=(availability:string,connections:PulseProviderConnection[]=[],canManage=false)=>response({
- availability,inference:'budget_approval_required',canManage,connections,providers:pulseProviders,
-});
+function readiness(availability:string,connections:PulseProviderConnection[]=[],canManage=false) {
+ const period=new Date().toISOString().slice(0,7);
+ // This release has no authorized usage ledger or provider dispatch.
+ const route=(mode:'included'|'byok',connection?:PulseProviderConnection)=>{
+  const connected=availability==='ready'&&connection?.status==='configured';
+  const quota=pulseQuota(period,connection?.status==='configured'?connection.monthlyLimitCents:null,null);
+  return {quota,state:pulseRouteDecision({mode,connected,quota,estimatedCents:null,approval:false,
+   fallback:false,fallbackConsent:false})};
+ };
+ return response({availability,inference:'budget_approval_required',canManage,connections,providers:pulseProviders,
+  routing:{included:route('included'),byok:pulseProviders.map(provider=>({provider:provider.id,
+   ...route('byok',connections.find(connection=>connection.provider===provider.id))}))}});
+}
 
 async function authority({params}:Params){
  const {orgId}=await params;

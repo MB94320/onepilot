@@ -1,3 +1,4 @@
+import {pulseQuota,pulseRouteDecision} from '../../src/lib/business/pulseAdmission.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -60,6 +61,7 @@ test('BYOK HTTP checks origin and MFA, encrypts prior to SQL, and blocks connect
  let available=true;
  const stubs={
   'next/server':{NextResponse:Response},
+  '@/lib/business/pulseAdmission':{pulseQuota,pulseRouteDecision},
   '@/lib/business/requestSecurity':{sameOriginBusinessRequest},
   '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:organization}],canAdmin:true})},
   '@/lib/supabase/server':{createClient:async()=>({
@@ -102,4 +104,19 @@ test('BYOK HTTP checks origin and MFA, encrypts prior to SQL, and blocks connect
  assert.equal(readiness.availability,'storage_unavailable');
  assert.equal(readiness.canManage,false);
  assert.equal(readiness.inference,'budget_approval_required');
+ assert.equal(readiness.routing.included.state,'budget_approval_required');
+ assert.equal(readiness.routing.byok[0].quota.committedCents,null);
+});
+
+
+test('Pulse routes distinguish disconnected providers, consent, unknown usage and available quota',()=>{
+ const quota=pulseQuota('2026-11',750,650);
+ assert.equal(quota.remainingCents,100);
+ const request={mode:'byok' as const,connected:true,quota,estimatedCents:80,approval:true,fallback:true,fallbackConsent:true};
+ assert.equal(pulseRouteDecision(request),'reservation_required');
+ assert.equal(pulseRouteDecision({...request,connected:false}),'provider_not_connected');
+ assert.equal(pulseRouteDecision({...request,approval:false}),'budget_approval_required');
+ assert.equal(pulseRouteDecision({...request,fallbackConsent:false}),'provider_consent_required');
+ assert.equal(pulseRouteDecision({...request,quota:pulseQuota('2026-11',750,null)}),'quota_unavailable');
+ assert.equal(pulseRouteDecision({...request,estimatedCents:101}),'quota_exhausted');
 });

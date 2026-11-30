@@ -8,6 +8,7 @@ import {P6Button,P6CoverageNotice,P6EmptyState,P6Loading,P6Modal,P6SectionCard} 
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {useAuth} from "@/lib/AuthContext";
+import type {PulseQuota} from "@/lib/business/pulseAdmission";
 
 type ProviderId="openai"|"anthropic"|"google";
 type Connection={
@@ -25,6 +26,7 @@ type ProviderSettings={
   canManage:boolean;
   connections:Connection[];
   providers:{id:ProviderId;label:string}[];
+  routing:{included:{quota:PulseQuota;state:string};byok:{provider:ProviderId;quota:PulseQuota;state:string}[]};
 };
 type ProviderCommand=
   | {action:"save";provider:ProviderId;model:string;accountLabel:string;monthlyLimitCents:number;apiKey?:string}
@@ -38,6 +40,8 @@ const providerCopy={
     key:"Clé API",newKey:"Nouvelle clé API (facultatif)",save:"Enregistrer la connexion",revoke:"Révoquer la connexion",
     confirm:"Révoquer ce fournisseur pour cette organisation ?",revoked:"Révoquée",configured:"Clé enregistrée",
     empty:"Aucune clé enregistrée",test:"Tester la connexion",testLocked:"Test fournisseur en attente du GO budgétaire.",
+    quotaTitle:"Quota du fournisseur",spent:"Consommation engagée",remaining:"Solde disponible",notMeasured:"Non mesuré",period:"Période UTC",
+    disconnected:"Aucune connexion active pour ce fournisseur.",
     readOnly:"Configuration réservée aux administrateurs habilités.",retry:"Réessayer",saved:"Connexion enregistrée.",removed:"Connexion révoquée.",
     storage:"Le stockage chiffré des connexions doit être activé sur cet environnement.",
     encryption:"Le chiffrement serveur des connexions est indisponible.",
@@ -53,6 +57,8 @@ const providerCopy={
     key:"API key",newKey:"New API key (optional)",save:"Save connection",revoke:"Revoke connection",
     confirm:"Revoke this provider for this organization?",revoked:"Revoked",configured:"Key recorded",
     empty:"No key recorded",test:"Test connection",testLocked:"Provider tests are awaiting budget approval.",
+    quotaTitle:"Provider quota",spent:"Committed usage",remaining:"Remaining balance",notMeasured:"Not measured",period:"UTC period",
+    disconnected:"There is no active connection for this provider.",
     readOnly:"Configuration is restricted to authorized administrators.",retry:"Try again",saved:"Connection saved.",removed:"Connection revoked.",
     storage:"Encrypted connection storage must be enabled in this environment.",
     encryption:"Server-side connection encryption is unavailable.",
@@ -91,8 +97,11 @@ export function P6AiProviders({orgId}:{orgId:string}) {
     action={<P6Button onClick={()=>void query.refetch()}>{copy.retry}</P6Button>}/>;
   const {connections,providers,availability,canManage}=query.data;
   const connection=connections.find(item=>item.provider===selected);
+  const route=query.data.routing.byok.find(item=>item.provider===selected);
   const configured=connection?.status==="configured";
   const editable=canManage&&availability==="ready";
+  const currency=new Intl.NumberFormat(english?"en":"fr",{style:"currency",currency:"EUR"});
+  const formatQuota=(cents:number|null)=>cents===null?copy.notMeasured:currency.format(cents/100);
 
   async function submit(command:ProviderCommand) {
     if(!editable||saving)return;
@@ -176,6 +185,15 @@ export function P6AiProviders({orgId}:{orgId:string}) {
           <div><dt>{copy.account}</dt><dd>{connection.accountLabel}</dd></div>
           <div><dt>{copy.budget}</dt><dd>{new Intl.NumberFormat(english?"en":"fr",{style:"currency",currency:"EUR"}).format(connection.monthlyLimitCents/100)}</dd></div>
         </dl>}
+        {route&&availability==="ready"&&<P6CoverageNotice title={copy.quotaTitle}>
+          <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div><dt>{copy.period}</dt><dd>{route.quota.period}</dd></div>
+            <div><dt>{copy.budget}</dt><dd>{formatQuota(route.quota.limitCents)}</dd></div>
+            <div><dt>{copy.spent}</dt><dd>{formatQuota(route.quota.committedCents)}</dd></div>
+            <div><dt>{copy.remaining}</dt><dd>{formatQuota(route.quota.remainingCents)}</dd></div>
+          </dl>
+          <p className="mt-2">{route.state==="provider_not_connected"?copy.disconnected:copy.testLocked}</p>
+        </P6CoverageNotice>}
         <div className="flex flex-wrap items-center gap-2">
           <P6Button disabled disabledReason={copy.testLocked}>{copy.test}</P6Button>
           <span className="text-xs text-slate-600 dark:text-slate-300">{copy.testLocked}</span>
