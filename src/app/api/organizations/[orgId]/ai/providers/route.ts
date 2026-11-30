@@ -22,9 +22,9 @@ function readiness(availability:string,connections:PulseProviderConnection[]=[],
   const metering=rows.find(row=>row.provider===connection?.provider);
   const consumed=micros(metering?.consumedMicros);
   const reserved=micros(metering?.reservedMicros);
-  const disabled=metering?.status==='disabled';
+  const disabled=connection?.status==='disabled'||metering?.status==='disabled';
   const connected=availability==='ready'&&connection?.status==='configured'&&!disabled;
-  const quota=pulseQuota(period,connection?.status==='configured'?connection.monthlyLimitCents:null,
+  const quota=pulseQuota(period,connection&&connection.status!=='revoked'?connection.monthlyLimitCents:null,
    consumed===null||reserved===null?null:Math.ceil((consumed+reserved)/10_000));
   return {quota,disabled,consumedMicros:consumed,reservedMicros:reserved,inputTokens:micros(metering?.inputTokens),
    outputTokens:micros(metering?.outputTokens),state:pulseRouteDecision({mode,connected,quota,estimatedCents:null,

@@ -17,7 +17,7 @@ type Connection={
   accountLabel:string;
   monthlyLimitCents:number;
   currency:"EUR";
-  status:"configured"|"revoked";
+  status:"configured"|"disabled"|"revoked";
   updatedAt:string;
 };
 type ProviderSettings={
@@ -111,9 +111,10 @@ export function P6AiProviders({orgId}:{orgId:string}) {
   const {connections,providers,availability,canManage,inference,usageAvailable}=query.data;
   const connection=connections.find(item=>item.provider===selected);
   const route=query.data.routing.byok.find(item=>item.provider===selected);
-  const configured=connection?.status==="configured";
+  const disabled=connection?.status==="disabled"||route?.disabled===true;
+  const configured=connection?.status==="configured"||disabled;
   const editable=canManage&&availability==="ready";
-  const testable=editable&&configured&&!route?.disabled&&usageAvailable&&inference==="byok_budget_enabled";
+  const testable=editable&&configured&&!disabled&&usageAvailable&&inference==="byok_budget_enabled";
   const currency=new Intl.NumberFormat(english?"en":"fr",{style:"currency",currency:"EUR"});
   const formatQuota=(cents:number|null)=>cents===null?copy.notMeasured:currency.format(cents/100);
 
@@ -182,7 +183,7 @@ export function P6AiProviders({orgId}:{orgId:string}) {
           {availability==="storage_unavailable"?copy.storage:copy.encryption}
         </P6CoverageNotice>}
         {availability==="ready"&&<p className="flex items-center gap-2 text-sm">
-          <KeyRound aria-hidden className="size-4"/>{route?.disabled?copy.disabled:configured?copy.configured:connection?copy.revoked:copy.empty}
+          <KeyRound aria-hidden className="size-4"/>{disabled?copy.disabled:configured?copy.configured:connection?copy.revoked:copy.empty}
         </p>}
         {editable&&<form key={selected+"-"+(connection?.updatedAt??"new")} onSubmit={save} autoComplete="off" className="space-y-3">
           <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">
@@ -193,7 +194,7 @@ export function P6AiProviders({orgId}:{orgId:string}) {
           </fieldset>
           <div className="flex flex-wrap items-center gap-2">
             <P6Button variant="primary" type="submit" loading={saving}>{copy.save}</P6Button>
-            {configured&&usageAvailable&&<P6Button onClick={()=>void submit({action:route?.disabled?"enable":"disable",provider:selected})} disabled={saving}>{route?.disabled?copy.enable:copy.disable}</P6Button>}
+            {configured&&usageAvailable&&<P6Button onClick={()=>void submit({action:disabled?"enable":"disable",provider:selected})} disabled={saving}>{disabled?copy.enable:copy.disable}</P6Button>}
             {configured&&<P6Button onClick={()=>setRevoking(true)} disabled={saving}>{copy.revoke}</P6Button>}
           </div>
         </form>}

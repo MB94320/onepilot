@@ -29,14 +29,14 @@ export type PulseProviderConnection={
  accountLabel:string;
  monthlyLimitCents:number;
  currency:'EUR';
- status:'configured'|'revoked';
+ status:'configured'|'disabled'|'revoked';
  updatedAt:string;
 };
 export function pulseProviderConnection(value:unknown):PulseProviderConnection|null {
  if(!value||typeof value!=='object'||Array.isArray(value))return null;
  const {provider,model,accountLabel,monthlyLimitCents,currency,status,updatedAt}=value as Record<string,unknown>;
  if(!isProvider(provider)||!isModel(provider,model)||!isAccount(accountLabel)||!isLimit(monthlyLimitCents)||currency!=='EUR'||
-  (status!=='configured'&&status!=='revoked')||typeof updatedAt!=='string'||!Number.isFinite(Date.parse(updatedAt)))return null;
+  (status!=='configured'&&status!=='disabled'&&status!=='revoked')||typeof updatedAt!=='string'||!Number.isFinite(Date.parse(updatedAt)))return null;
  return {provider,model,accountLabel,monthlyLimitCents,currency,status,updatedAt};
 }
 
