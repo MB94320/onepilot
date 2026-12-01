@@ -45,3 +45,9 @@ test('Pulse interprète un portefeuille et la relance temporelle sans conserver 
   assert.equal(pulseBusinessInput({question:'Test',language:'FR',context:{client:'client-non-valide'}}),null);
   assert.equal(pulseBusinessInput({question:'Test',language:'FR',context:{tenant:'autre'}}),null);
 });
+
+test('a relative month crossing a year is resolved before the fixture fallback',()=>{
+  const context={};
+  assert.equal(pulseFinanceScope({question:'Quelle est la marge le mois prochain ?',language:'FR',context},'2026-12-01')?.period,'2027-01');
+  assert.equal(pulseFinanceScope({question:'What was the margin last month?',language:'EN',context},'2027-01-02')?.period,'2026-12');
+});

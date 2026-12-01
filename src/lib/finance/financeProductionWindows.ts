@@ -1,11 +1,12 @@
 import { dateDay } from '../business/calendar.ts';
 import { financePeriodEconomics, type FinancePeriod } from '../business/financePeriods.ts';
+import { p6MeasuredNumber } from '../p6-ui/formatters.ts';
 import { financeCollectionCurrencyCode } from './collectionCurrencyCoverage.ts';
 
 type ProductionPeriod = {
   projectId: string;
   currency: string | null;
-  period: FinancePeriod;
+  period: FinancePeriod & { baseline_budget?: unknown };
 };
 type ProductionProject = { id: string; startDate: string | null };
 export type ProductionWindow = {
@@ -14,6 +15,10 @@ export type ProductionWindow = {
   costs: number | null;
   margin: number | null;
   marginRate: number | null;
+  purchases: number | null;
+  expenses: number | null;
+  referenceBudget: number | null;
+  budgetConsumptionRate: number | null;
   previousYear: {
     reference: string;
     production: number;
@@ -31,6 +36,18 @@ function monthIndex(value: unknown): number | null {
   if (typeof value !== 'string') return null;
   try { dateDay(value); } catch { return null; }
   return Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7)) - 1;
+}
+
+function sumCents(values: readonly (number | null)[]) {
+  if (!values.length) return null;
+  let cents = 0;
+  for (const value of values) {
+    if (value === null) return null;
+    const entry = Math.sign(value) * Math.round(Math.abs(value) * 100);
+    if (!Number.isSafeInteger(entry) || !Number.isSafeInteger(cents + entry)) return null;
+    cents += entry;
+  }
+  return cents / 100;
 }
 
 /** The source is monthly. A current month is usable only after its last day. */
@@ -64,43 +81,53 @@ export function financeProductionWindows(
   function window(kind: ProductionWindow['kind'], end: number | null, yearStart: number | null): ProductionWindow {
     const baseline = {
       kind, production: null, costs: null, margin: null, marginRate: null, previousYear: null,
+      purchases: null, expenses: null, referenceBudget: null, budgetConsumptionRate: null,
       currency: null, periodCount: 0, expectedPeriods: null,
     };
     if (kind === 'PTD' && !singleProject) return { ...baseline, coverage: 'select_project' };
     if (end === null || yearStart === null || !projectCount) return { ...baseline, coverage: 'missing' };
     const rows: ProductionPeriod[] = [];
+    const referenceRows: ProductionPeriod[] = [];
     let expectedPeriods = 0;
+    let expectedReferencePeriods = 0;
     for (const project of uniqueProjects) {
       const start = monthIndex(project.startDate);
       if (kind !== 'MTD' && start === null) return { ...baseline, coverage: 'dates_unavailable' };
-      const first = kind === 'MTD' ? end : kind === 'YTD' ? Math.max(yearStart, start!) : start!;
+      const first: number = start === null || kind === 'MTD' ? end : kind === 'YTD' ? Math.max(yearStart, start) : start;
       // Old or pathological project dates do not generate an unbounded loop.
       if (end - first > 1200) return { ...baseline, coverage: 'dates_unavailable' };
-      for (let month = first; month <= end; month++) {
+      for (let month: number = first; month <= end; month++) {
         if (start !== null && month < start) continue;
         expectedPeriods++;
         const matches = byProjectMonth.get(JSON.stringify([project.id, month]));
-        if (matches?.length === 1) rows.push(matches[0]);
+        if (month === end) expectedReferencePeriods++;
+        if (matches?.length === 1) {
+          rows.push(matches[0]);
+          if (month === end) referenceRows.push(matches[0]);
+        }
       }
     }
     const currencies = new Set(rows.map(row => financeCollectionCurrencyCode(row.currency)));
     const currency = currencies.size === 1 ? ([...currencies][0] ?? null) : null;
     const measures = rows.map(row => financePeriodEconomics(row.period));
     const complete = expectedPeriods > 0 && rows.length === expectedPeriods && currency !== null;
-    const amount = (field: 'production'|'costs') => {
-      if (!complete || measures.some(row => row[field] === null)) return null;
-      let cents = 0;
-      for (const row of measures) {
-        const value = row[field]!;
-        const entry = Math.sign(value) * Math.round(Math.abs(value) * 100);
-        if (!Number.isSafeInteger(entry) || !Number.isSafeInteger(cents + entry)) return null;
-        cents += entry;
-      }
-      return cents / 100;
-    };
-    const production = amount('production'), costs = amount('costs');
+    const production = complete ? sumCents(measures.map(row => row.production)) : null;
+    const costs = complete ? sumCents(measures.map(row => row.costs)) : null;
     const economics = financePeriodEconomics({ production_amount: production, actual_cost: costs });
-    return { ...baseline, ...economics, currency, periodCount: rows.length, expectedPeriods,
+    // The breakdown explains recorded costs. It is never added to the total.
+    const purchases = complete ? sumCents(rows.map(row => p6MeasuredNumber(row.period.purchase_amount))) : null;
+    const expenses = complete ? sumCents(rows.map(row => p6MeasuredNumber(row.period.expense_amount))) : null;
+    const referenceBudget = currency && expectedReferencePeriods > 0 && referenceRows.length === expectedReferencePeriods
+      ? sumCents(referenceRows.map(row => {
+        const budget = p6MeasuredNumber(row.period.baseline_budget);
+        return budget !== null && budget > 0 ? budget : null;
+      }))
+      : null;
+    const budgetConsumptionRate = kind === 'PTD' && referenceBudget !== null && referenceBudget > 0 && costs !== null
+      ? costs / referenceBudget * 100
+      : null;
+    return { ...baseline, ...economics, purchases, expenses, referenceBudget, budgetConsumptionRate,
+      currency, periodCount: rows.length, expectedPeriods,
       coverage: production !== null && costs !== null ? 'complete' : 'missing' };
   }
 

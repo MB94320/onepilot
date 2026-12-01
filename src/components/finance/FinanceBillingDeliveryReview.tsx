@@ -52,12 +52,13 @@ async function loadDeliveries(organizationId: string, projectId: string, signal:
 
 type Delivery = Awaited<ReturnType<typeof loadDeliveries>>[number];
 
-export function FinanceBillingDeliveryReview({ orgId, project, month, year, periods }: {
+export function FinanceBillingDeliveryReview({ orgId, project, month, year, periods, kind="delivery" }: {
   orgId: string;
   project?: BillingProject;
   month?: string;
   year?: string;
   periods?: readonly BillingDeliveryPeriod[];
+  kind?: "delivery" | "request";
 }) {
   const { rawUser } = useAuth();
   const tenant = useP6Tenant();
@@ -66,7 +67,7 @@ export function FinanceBillingDeliveryReview({ orgId, project, month, year, peri
   const locale = useP6SelectorLanguage() === 'EN' ? 'en' : 'fr';
   const text = (fr: string, en: string) => locale === 'en' ? en : fr;
   const missing = text('Non renseigné', 'Not provided');
-  const title = text('BL / BdF · justificatifs de facturation', 'Delivery notes and billing requests · supporting records');
+  const title = kind === 'request' ? text('BdF · Bons de facturation', 'Billing requests') : text('BL · Bons de livraison', 'Delivery notes');
   const organization = tenant.active;
   const projectId = projectPlanningTaskId(project?.id);
   const activeScope = Boolean(organization && (organization.id === orgId || organization.slug === orgId)
@@ -139,7 +140,7 @@ export function FinanceBillingDeliveryReview({ orgId, project, month, year, peri
       'Le livrable d’origine n’est pas accessible pour ce projet.',
       'The source deliverable is unavailable for this project.',
     )}</p>}
-    <div className="mt-4">
+    {kind==='delivery' && <div className="mt-4">
       <P6DataTable label={text('Livrables du périmètre', 'Deliverables in scope')} rows={rows}
         loading={query.isPending} error={query.isError ? text('Les livrables n’ont pas pu être lus.', 'Could not read the deliverables.') : undefined}
         onRetry={() => void query.refetch()} selectedId={selected?.id}
@@ -159,7 +160,7 @@ export function FinanceBillingDeliveryReview({ orgId, project, month, year, peri
             {text('Voir le livrable', 'View deliverable')}
           </Link> : null;
         }}/>
-    </div>
+    </div>}
     <div className="mt-4">
       <P6DataTable label={text('Montants de facturation enregistrés', 'Recorded billing amounts')} rows={periodRows}
         initialDensity="compact" contextKey="billing-delivery-periods" copyMode="data" selectablePageSize
@@ -171,8 +172,7 @@ export function FinanceBillingDeliveryReview({ orgId, project, month, year, peri
         columns={[
           {key: 'period', label: text('Période Finance', 'Finance period'), value: row => row.periodStart, filter: {kind: 'date'},
             render: row => formatP6Month(row.periodStart, {locale, fallback: missing})},
-          {key: 'note', label: text('Montant BL', 'Delivery note amount'), value: row => row.noteAmount, filter: {kind: 'number'}, displayValue: row => money(row.noteAmount), render: row => money(row.noteAmount)},
-          {key: 'authorization', label: text('Montant BdF', 'Billing request amount'), value: row => row.authorizationAmount, filter: {kind: 'number'}, displayValue: row => money(row.authorizationAmount), render: row => money(row.authorizationAmount)},
+          kind==='delivery' ? {key: 'note', label: text('Montant BL', 'Delivery note amount'), value: row => row.noteAmount, filter: {kind: 'number' as const}, displayValue: row => money(row.noteAmount), render: row => money(row.noteAmount)} : {key: 'authorization', label: text('Montant BdF', 'Billing request amount'), value: row => row.authorizationAmount, filter: {kind: 'number'}, displayValue: row => money(row.authorizationAmount), render: row => money(row.authorizationAmount)},
           {key: 'invoiceReference', label: text('Référence facture', 'Invoice reference'), value: row => row.invoiceReference, filter: {kind: 'text'}},
           {key: 'invoiceDate', label: text('Date de facture', 'Invoice date'), value: row => row.invoiceDate, filter: {kind: 'date'}, render: row => date(row.invoiceDate)},
           {key: 'invoiceAmount', label: text('Montant facturé', 'Invoiced amount'), value: row => row.invoiceAmount, filter: {kind: 'number'}, displayValue: row => money(row.invoiceAmount), render: row => money(row.invoiceAmount)},

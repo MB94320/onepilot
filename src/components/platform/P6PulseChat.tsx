@@ -13,6 +13,7 @@ import {pulseChatIsFollowUp,pulseChatProjectReference,pulseChatSources,type Puls
 import {assistantDomains,assistantSourceLabelsEn} from "@/lib/business/assistantTopics";
 import {formatP6Number} from "@/lib/p6-ui/formatters";
 import {P6PulseIcon} from "@/components/branding/P6PulseIcon";
+import {P6PulseHistoryControl} from "./P6PulseHistoryControl";
 import {usePulseConversation,type PulseChatProvider,type PulseChatReply,type PulseChatTurn} from "./P6PulseConversationSession";
 
 const providerNames = {openai:"OpenAI",anthropic:"Anthropic",google:"Gemini"} satisfies Record<PulseChatProvider,string>;
@@ -67,6 +68,7 @@ const copy = {
     unavailable:"Les sources de ce projet sont temporairement indisponibles.",
     project:"Dossier Projet", dates:"Dates du projet", tasks:"Tâches", risks:"Risques", actions:"Actions",
     context:"Contexte de la page", emptyFacts:"Données détaillées indisponibles sur cette source.",
+    restored:"Cette question provient de votre historique.", rerun:"Préparer la question",
     history:"Historique de cette session", available:"Posez une question sur vos données métier.",
     advanced:"Options avancées", scope:"Périmètre", page:"Page actuelle", portfolio:"Portefeuille complet", projectScope:"Un projet", projects:"Plusieurs projets", client:"Client",
     organization:"Organisation", domain:"Domaine", autoDomain:"Détection automatique", period:"Période", references:"Références projet",
@@ -88,6 +90,7 @@ const copy = {
     unavailable:"These project sources are temporarily unavailable.",
     project:"Project record", dates:"Project dates", tasks:"Tasks", risks:"Risks", actions:"Actions",
     context:"Current page context", emptyFacts:"Detailed data is unavailable from this source.",
+    restored:"This question comes from your history.", rerun:"Prepare question",
     history:"This session’s history", available:"Ask a question about your business data.",
     advanced:"Advanced options", scope:"Scope", page:"Current page", portfolio:"Entire portfolio", projectScope:"One project", projects:"Multiple projects", client:"Client",
     organization:"Organization", domain:"Domain", autoDomain:"Automatic detection", period:"Period", references:"Project references",
@@ -366,6 +369,7 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
           <Plus aria-hidden className="size-4"/>{labels.reset}
         </P6Button>
       </div>
+      <P6PulseHistoryControl key={conversationScope} english={english} pending={Boolean(pending)} onResume={()=>{setProvider(null);setDraft("");setOptions(null);}}/>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-700 dark:text-slate-300">
         <span className="me-auto min-w-0 break-words">{activeContext}</span>
         <P6Button variant="ghost" className="!min-h-7 !px-1.5 !py-0.5 !text-xs" aria-expanded={options==="context"}
@@ -447,8 +451,12 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
           <span className="sr-only">{labels.you}: </span>{turn.question}
         </p>
         <div className={assistantBubble}>
+          {turn.restored&&<div>
+            <p>{labels.restored}</p>
+            <P6Button variant="ghost" disabled={Boolean(pending)} onClick={()=>{setProvider(null);setDraft(turn.question);input.current?.focus();}}>{labels.rerun}</P6Button>
+          </div>}
           {turn.internalAnswer&&<p>{turn.internalAnswer}</p>}
-          {!turn.internalAnswer&&!turn.reply&&!turn.providerFailure&&!turn.projectRead&&<p>{turn.facts?labels.projectSummary:turn.links.length?labels.guidance:labels.guide}</p>}
+          {!turn.restored&&!turn.internalAnswer&&!turn.reply&&!turn.providerFailure&&!turn.projectRead&&<p>{turn.facts?labels.projectSummary:turn.links.length?labels.guidance:labels.guide}</p>}
           {turn.providerFailure&&<p role="status">{routeLabels.errors[turn.providerFailure]}</p>}
           {turn.projectRead&&<p>{labels[turn.projectRead]}</p>}
           {turn.reply&&<>
@@ -481,7 +489,7 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
               </Link>
             </li>)}</ul>
           </details>}
-          {!pending&&!provider&&turn.analysisQuestion&&index===turns.length-1&&<P6Button variant="ghost"
+          {!turn.restored&&!pending&&!provider&&turn.analysisQuestion&&index===turns.length-1&&<P6Button variant="ghost"
             className="!min-h-7 !px-1.5 !py-0.5 !text-xs"
             onClick={()=>{setDraft(labels.followUp);input.current?.focus();}}>
             {labels.followUp}

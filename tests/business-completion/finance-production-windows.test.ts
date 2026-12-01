@@ -101,3 +101,34 @@ test('Finance workspace keeps dedicated workflows in their submodules and resolv
   assert.deepEqual(readFinanceWorkspace('margins',{finance_section:'cutoff',finance_view:'alerts'}),
     {section:'cutoff',presentation:'alerts'});
 });
+
+test('reported purchases and expenses remain independent breakdowns and budgets use the reporting snapshot', () => {
+  const opening = {...dec, period: {...dec.period, purchase_amount: 2, expense_amount: 0, baseline_budget: 100}};
+  const first = {...jan, period: {...jan.period, purchase_amount: '0.10', expense_amount: 12, baseline_budget: 120}};
+  const last = {...feb, period: {...feb.period, purchase_amount: 0.20, expense_amount: 8, baseline_budget: 150}};
+  const [mtd,ytd,ptd] = financeProductionWindows([opening,first,last], projects, '2026-02','project-1');
+  assert.equal(mtd.purchases, 0.20);
+  assert.equal(ytd.purchases, 0.30);
+  assert.equal(ptd.purchases, 2.30);
+  assert.equal(ptd.expenses, 20);
+  assert.equal(ptd.costs, 135.22);
+  assert.equal(ptd.referenceBudget, 150);
+  assert.ok(Math.abs(ptd.budgetConsumptionRate! - 135.22 / 150 * 100) < 1e-8);
+  assert.equal(ytd.budgetConsumptionRate, null);
+
+  const missingExpense = {...last, period: {...last.period, expense_amount: null, baseline_budget: 0}};
+  const [, , unavailable] = financeProductionWindows([opening,first,missingExpense], projects, '2026-02','project-1');
+  assert.equal(unavailable.purchases, 2.30);
+  assert.equal(unavailable.expenses, null);
+  assert.equal(unavailable.referenceBudget, null);
+  assert.equal(unavailable.budgetConsumptionRate, null);
+  assert.equal(unavailable.costs, 135.22);
+});
+
+test('budget usage stays unavailable if elapsed project periods are missing', () => {
+  const last = {...feb, period: {...feb.period, purchase_amount: 4, expense_amount: 3, baseline_budget: 150}};
+  const [, , ptd] = financeProductionWindows([last], projects, '2026-02','project-1');
+  assert.equal(ptd.referenceBudget, 150);
+  assert.equal(ptd.budgetConsumptionRate, null);
+  assert.equal(ptd.expenses, null);
+});

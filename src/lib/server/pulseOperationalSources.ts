@@ -4,6 +4,7 @@ import { pulseCapacityDateRange, pulseCapacityReply, pulseProjectReferenceMatche
 import { nexaStaffingProject, nexaStaffingWeek } from '@/lib/hr/nexaFounderRecords';
 import { resourcePagedCollection } from '@/lib/hr/resourcePagedCollection';
 import { projectStaffingReferences, readProjectResourceScope } from '@/lib/projects/projectResourceScope';
+import { formatP6Month } from '@/lib/p6-ui/formatters';
 import { readStaffingCapacityTotals } from '@/lib/projects/staffingCapacityTotals';
 
 type StaffDb = Awaited<ReturnType<typeof createClient>>;
@@ -28,12 +29,17 @@ export async function readPulseOperationalSource(context: SourceContext, topic: 
     const projectReference = useDemo ? nexaStaffingProject : refs.length === 1 ? refs[0] : null;
     const lastDay = period ? new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0)).toISOString().slice(0,10) : null;
     const dateRange = useDemo ? nexaStaffingWeek : exactDateRange ?? (period && lastDay ? { from: period + '-01', to: lastDay } : null);
-    if (!projectReference || !dateRange) return { kind: 'reply', reply: {
-      status: 'insufficient', links: [{ href: tenantPath + '/projects', label: input.language === 'EN' ? 'Project sources' : 'Projets sources' }],
-      answer: input.language === 'EN'
-        ? 'Select one readable project and a month, or enter two dates in YYYY-MM-DD format (up to 92 days apart). The project staffing source does not consolidate shared resources across projects.'
-        : 'Choisissez un projet lisible et un mois, ou saisissez deux dates au format AAAA-MM-JJ espacées de 92 jours au plus. La source Staffing projet ne consolide pas les ressources partagées entre plusieurs projets.',
-    } };
+    if (!projectReference || !dateRange) {
+      const english = input.language === 'EN';
+      const requestedMonth = period ? formatP6Month(period + '-01', {locale: english ? 'en' : 'fr'}) : null;
+      const scopeMessage = requestedMonth ? (english ? 'Requested month: ' : 'Mois demandé : ') + requestedMonth + '. ' : '';
+      return { kind: 'reply', reply: {
+        status: 'insufficient', links: [{ href: tenantPath + '/projects', label: english ? 'Project sources' : 'Projets sources' }],
+        answer: scopeMessage + (english
+          ? 'Select one readable project and a month, or enter two dates in YYYY-MM-DD format (up to 92 days apart). The project staffing source does not consolidate shared resources across projects.'
+          : 'Choisissez un projet lisible et un mois, ou saisissez deux dates au format AAAA-MM-JJ espacées de 92 jours au plus. La source Staffing projet ne consolide pas les ressources partagées entre plusieurs projets.'),
+      } };
+    }
 
     const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(projectReference);
     let query = db.from('project_projects').select('id,code').eq('organization_id', tenant.id).is('archived_at', null);

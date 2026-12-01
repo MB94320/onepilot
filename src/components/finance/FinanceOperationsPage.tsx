@@ -63,6 +63,7 @@ import {FinanceProfitability} from "@/components/finance/FinanceProfitability";
 import {readFinanceWorkspace,type FinanceSection,type FinancePresentation} from "@/lib/finance/financeWorkspaceNavigation";
 import { FinanceCutOffChart } from "@/components/finance/FinanceCutOffChart";
 import { FinanceClosureReview, type FinanceClosureSourceRow } from "@/components/finance/FinanceClosureReview";
+import { FinanceBillingDraftForm } from "@/components/finance/FinanceBillingDraftForm";
 import { FinanceBillingDeliveryReview } from "@/components/finance/FinanceBillingDeliveryReview";
 import { FinancePerformanceCoverage } from "@/components/finance/FinancePerformanceCoverage";
 import { financeProductionReferenceMonth, financeProductionWindows } from "@/lib/finance/financeProductionWindows";
@@ -351,7 +352,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const inProduction=section==="production";
   const inCutOff=section==="cutoff";
   const inTimeCosts=section==="time-costs";
-  const inDelivery=section==="delivery";
+  const inDelivery=section==="delivery"||section==="billing-requests";
+  const inPerformanceSummary=isValuation&&inOperations&&tab!=="analyses"&&tab!=="alerts";
   const profitabilityDimension=workspace.finance_profit_axis==="client"?"client":"project";
   const showDecisionCharts=(inForecast||inAging)&&tab==="analyses";
   const collectionAlert=(collectionMode||isBilling)&&inOperations&&tab==='pilotage'?readFinanceReceivableAlert(workspace.finance_alert):null;
@@ -656,11 +658,19 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   }):[];
   const agingPeriods=inAging?scopedRows.flatMap(row=>row.kind==="period"?[row.period]:[]):[];
   const aging=inAging?summarizeFinanceReceivableAge(agingPeriods,asOf):null;
+  const businessRows = scopedRows.filter(row=>{
+    const period=row.period;
+    if(section==="billing-invoices") return Boolean(period?.invoice_reference || period?.invoice_date);
+    if(section==="cash-projection") return Boolean(period?.forecast_collection_date || (p6MeasuredNumber(period?.forecast_invoice_amount)??0)>0);
+    if(section==="cash-schedule") return Boolean(period?.receivableDueDate || period?.forecast_collection_date);
+    if(section==="follow-ups") return Boolean(period && (period.outstanding??0)>0);
+    return true;
+  });
   const visible = cashCheckActive?cashReconciliationRows:cashReceiptCheckActive?cashReceiptReconciliationRows:collectionAlert?scopedRows.filter(row=>matchesCollectionAlert(row,collectionAlert))
     :aging?scopedRows.filter(row=>{
       const band=row.kind==="period"?financeReceivableAge(row.period,asOf):null;
       return band!==null&&(!ageBand||band===ageBand);
-    }):scopedRows;
+    }):businessRows;
   const currencyCoverage=financeCollectionCurrencyCoverage(visible.flatMap(row=>row.kind==='period'?[row.currency]:[]));
   const consolidatedCurrency=currencyCoverage.state==='single'?currencyCoverage.currency:null;
   const consolidatedMoney=(value:unknown)=>collectionMoney(value,consolidatedCurrency);
@@ -680,7 +690,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const showClosureReview = inCutOff && (tab === "summary" || tab === "alerts") || legacyCutOff;
   const showCashCoverage = inOperations && (tab === "pilotage" || tab === "summary") && (isCash || mode === "overview");
   const showClosure = showClosureReview || showCashCoverage;
-  const productionReference = inProduction && tab === "summary"
+  const productionReference = (inProduction && tab === "summary" || inPerformanceSummary)
     ? financeProductionReferenceMonth(asOf, monthFilter || (yearFilter && yearFilter !== asOf.slice(0, 4) ? yearFilter + "-12" : ""))
     : null;
   const productionScope = productionReference ? periods.filter(row => matchesRequestedInvoice(row) &&
@@ -993,28 +1003,24 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       financeMonth={monthFilter} onFinanceMonthChange={finance_month=>setWorkspace({finance_month})}
       consumer="finance" canOpenTime={allowedModules.includes('resources')}/>;
   const alertLabel=language==='EN'?'Alerts':'Alertes';
-  const sections: {key: string; label: string}[] = [
-    {key:'operations',label:isValuation ? workflowCopy.valuationSummary : workflowCopy.summary},
-    {key:'operations:analyses',label:workflowCopy.charts},
-    {key:mode==='overview'?'operations:alerts':'controls',label:alertLabel},
-    ...(mode==='overview'||isValuation ? [
-      {key:'production',label:workflowCopy.productionCosts},
-      {key:'forecast',label:workflowCopy.forecast},
-      {key:'forecast:analyses',label:workflowCopy.forecastChart},
-      {key:'cutoff',label:workflowCopy.cutOffAndClose},
-      {key:'cutoff:pilotage',label:workflowCopy.cutOffRegister},
-      {key:'cutoff:analyses',label:cutOff.trend},
-    ] : []),
-    ...(isBilling ? [{key:'delivery',label:workflowCopy.delivery}] : []),
-    ...(collectionMode ? [{key:'aging',label:workflowCopy.aging},{key:'aging:analyses',label:workflowCopy.agingChart}] : []),
-    ...(isValuation ? [{key:'profitability',label:workflowCopy.profitability.title},{key:'profitability:analyses',label:language==='EN'?'Profitability charts':'Graphiques de rentabilité'}] : []),
-    ...(canShowTimeCosts||inTimeCosts ? [{key:'time-costs',label:workflowCopy.timeCosts}] : []),
+  const english=language==='EN';
+  const workflowBusinessSections: Record<FinanceOperationsMode,{key:FinanceSection;label:string}[]> = {
+    overview: [],
+    margins: [...(canShowTimeCosts||inTimeCosts?[{key:'time-costs' as const,label:workflowCopy.timeCosts}]:[]),{key:'cutoff',label:workflowCopy.cutOffAndClose}],
+    billing: [{key:'delivery',label:english?'Delivery notes':'Bons de livraison'},{key:'billing-requests',label:english?'Billing requests':'Bons de facturation'},{key:'billing-invoices',label:english?'Invoices':'Factures'}],
+    cash: [{key:'cash-projection',label:english?'Forecasts':'Prévisions'},{key:'cash-schedule',label:english?'Payment schedule':'Échéancier'}],
+    collections: [{key:'aging',label:workflowCopy.aging},{key:'follow-ups',label:english?'Follow-ups':'Relances'}],
+    expenses: [{key:'expense-tracking',label:english?'Expense tracking':'Suivi des frais'}],
+  };
+  const sections: {key:string;label:string}[] = [
+    {key:'operations',label:workflowCopy.summary}, ...workflowBusinessSections[mode],
+    {key:'operations:analyses',label:workflowCopy.charts}, {key:mode==='overview'?'operations:alerts':'controls',label:alertLabel},
   ];
   const analyticalSection=section==='production'?'operations':section;
   const workflowValue=tab==='analyses'?analyticalSection+':analyses':
     tab==='alerts'&&section==='operations'?'operations:alerts':
     tab==='pilotage'&&section==='cutoff'?'cutoff:pilotage':section;
-  const workflowSelector = <P6WorkflowSelector label={workflowCopy.section} value={workflowValue} items={sections}
+  const workflowSelector = <P6WorkflowSelector label={workflowCopy.section} value={sections.some(item=>item.key===workflowValue)?workflowValue:workflowBusinessSections[mode].some(item=>item.key===section)?section:"operations"} items={sections}
     onChange={choice=>{
       const [finance_section,sectionView]=choice.split(':') as [FinanceSection,FinancePresentation|undefined];
       const finance_view=sectionView??(finance_section==='profitability'||finance_section==='operations'&&mode!=='overview'?'pilotage':'summary');
@@ -1529,7 +1535,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     selector: workflowSelector,
   }}>
     {timeCostsInContent}
-    {inDelivery && <FinanceBillingDeliveryReview orgId={orgId} project={focusedProject} month={monthFilter || undefined} periods={data?.periods} />}
+    {inDelivery && canWrite && activeFinanceScope && organizationId && <FinanceBillingDraftForm key={organizationId+section} organizationId={organizationId} kind={section==="billing-requests"?"bdf":"bl"} />}
+    {inDelivery && <FinanceBillingDeliveryReview orgId={orgId} project={focusedProject} month={monthFilter || undefined} periods={data?.periods} year={yearFilter || undefined} kind={section==="billing-requests"?"request":"delivery"} />}
     {inTimeCosts && !canShowTimeCosts && <P6EmptyState title={language==='EN'?'Time cost access restricted':'Accès aux coûts de temps restreint'}/>}
     {requestedInvoice && <P6CoverageNotice title={collectionMode?collectionsCopy.invoiceScope.title:collectionsCopy.periodSource.title}
       tone={scopedSourceRows.length?'info':'warning'}
@@ -1552,7 +1559,15 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         action={<P6Button variant="secondary" onClick={()=>setWorkspace({finance_section:'operations',finance_view:'alerts',finance_alert:'',finance_record:''})}>{valuationCopy.signal.back}</P6Button>}>
       {valuationCopy.signal.items[valuationAlert].cause}
     </P6CoverageNotice>}
-    {inProduction&&tab==="summary"&&<FinancePerformanceCoverage
+    {isValuation&&inOperations&&tab==='analyses'&&<div className="flex flex-wrap gap-2">
+      <P6Button variant="secondary" onClick={()=>setWorkspace({finance_section:'forecast',finance_view:'analyses'})}>{workflowCopy.forecastChart}</P6Button>
+      <P6Button variant="secondary" onClick={()=>setWorkspace({finance_section:'profitability',finance_view:'analyses'})}>{workflowCopy.profitability.title}</P6Button>
+    </div>}
+    {inCutOff&&tab==='summary'&&<div className="flex flex-wrap gap-2">
+      <P6Button variant="secondary" onClick={()=>setWorkspace({finance_section:'cutoff',finance_view:'analyses'})}>{cutOff.trend}</P6Button>
+      <P6Button variant="secondary" onClick={()=>setWorkspace({finance_section:'cutoff',finance_view:'pilotage'})}>{workflowCopy.cutOffRegister}</P6Button>
+    </div>}
+    {(inProduction&&tab==="summary" || inPerformanceSummary)&&<FinancePerformanceCoverage
       language={language==="EN"?"EN":"FR"} reference={productionReference} windows={productionWindows}/>}
     {inCutOff&&(tab==="summary"||tab==="alerts")&&
       <P6CoverageNotice title={workflowCopy.expenseCutOffUnavailable} tone="info">{workflowCopy.expenseCutOffSources}</P6CoverageNotice>}

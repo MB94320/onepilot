@@ -59,6 +59,10 @@ function questionMonth(value: string, year: string, today: string) {
   const iso = value.match(/\b\d{4}-(?:0[1-9]|1[0-2])\b/)?.[0];
   if (iso) return iso;
   if (/\b(ce mois(?:-ci)?|this month)\b/.test(value)) return today.slice(0,7);
+  if (/\b(mois prochain|next month|mois dernier|last month)\b/.test(value)) {
+    const offset = /\b(mois dernier|last month)\b/.test(value) ? -1 : 1;
+    return new Date(Date.UTC(Number(today.slice(0,4)), Number(today.slice(5,7)) - 1 + offset, 1)).toISOString().slice(0,7);
+  }
   const month = monthNames.findIndex(name => new RegExp('\\b(?:' + name + ')\\b').test(value));
   if (month < 0) return null;
   const statedYear = value.match(/\b(?:20|21)\d{2}\b/)?.[0] ?? year;

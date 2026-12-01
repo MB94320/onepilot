@@ -148,6 +148,7 @@ test('Pulse only forwards a message when the user selects BYOK and the project r
    '@/lib/business/assistantTopics':{assistantDomains:[],assistantSourceLabelsEn:{}},
    '@/lib/p6-ui/formatters':{formatP6Number:(value:number)=>String(value)},
    '@/components/branding/P6PulseIcon':{P6PulseIcon:()=>null},
+   './P6PulseHistoryControl':{P6PulseHistoryControl:()=>null},
    './P6PulseConversationSession':{usePulseConversation:()=>({scope:org,turns:priorTurns,
     add:(turn:Record<string,unknown>)=>turns.push(turn),reset:()=>{}})},
   };

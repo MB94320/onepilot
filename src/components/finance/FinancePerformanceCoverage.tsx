@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown, TrendingUp } from 'lucide-react';
+import { P6SemanticBadge } from '@/components/p6/P6SemanticBadge';
 import { P6CoverageNotice, P6SectionCard } from '@/components/p6/P6Primitives';
 import { formatP6Currency, formatP6Month, formatP6Percent } from '@/lib/p6-ui/formatters';
 import type { ProductionWindow } from '@/lib/finance/financeProductionWindows';
@@ -12,6 +13,11 @@ const copy = {
     unavailable: 'Non calculable',
     missingReference: 'Choisissez un mois terminé. Les sources mensuelles ne permettent pas un calcul en cours de mois.',
     production: 'CA reconnu', costs: 'Coûts réels', margin: 'Marge projet', marginRate: 'Taux de marge',
+    complete: 'Périodes couvertes', partial: 'Couverture incomplète', projectRequired: 'Projet requis',
+    costDetail: 'Ventilation enregistrée', purchases: 'Achats imputés', expenses: 'Frais imputés',
+    budget: 'Budget de référence à l’arrêté', consumption: 'Budget consommé depuis le début du projet',
+    budgetDetail: 'Le budget reprend une seule valeur par projet au mois d’arrêté. Renseignez le budget de référence de chaque projet pour compléter la couverture.',
+    billingBasis: 'Factures et règlements sont suivis selon leurs dates propres dans Facturation et Trésorerie.',
     labels: { MTD: 'MTD · Mois', YTD: 'YTD · Année civile', PTD: 'PTD · Projet' },
     definitions: {
       MTD: 'Month To Date · Du début du mois à la date d’arrêté.',
@@ -36,6 +42,11 @@ const copy = {
     unavailable: 'Not computable',
     missingReference: 'Choose an elapsed month. Monthly sources cannot support a partial-month calculation.',
     production: 'Recognised revenue', costs: 'Actual costs', margin: 'Project margin', marginRate: 'Margin rate',
+    complete: 'Periods covered', partial: 'Incomplete coverage', projectRequired: 'Project required',
+    costDetail: 'Recorded breakdown', purchases: 'Allocated purchases', expenses: 'Allocated expenses',
+    budget: 'Baseline budget at the reporting date', consumption: 'Budget used since project start',
+    budgetDetail: 'The budget uses one value per project for the reporting month. Enter a baseline budget for each project to complete coverage.',
+    billingBasis: 'Billing and cash management track invoices and payments on their own dates.',
     labels: { MTD: 'MTD · Month', YTD: 'YTD · Calendar year', PTD: 'PTD · Project' },
     definitions: {
       MTD: 'Month To Date · From the start of the month to the reporting date.',
@@ -71,14 +82,33 @@ export function FinancePerformanceCoverage({ language, reference, windows }: {
     {reference && <>
       <div className="grid gap-2 md:grid-cols-3">
         {windows.map(window => <section key={window.kind} className="min-w-0 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-          <h3 className="text-sm font-semibold">{labels.labels[window.kind]}</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">{labels.labels[window.kind]}</h3>
+            <P6SemanticBadge
+              tone={window.coverage === 'complete' ? 'success' : window.coverage === 'select_project' ? 'neutral' : 'warning'}
+              label={window.coverage === 'complete' ? labels.complete : window.coverage === 'select_project' ? labels.projectRequired : labels.partial}
+            />
+          </div>
           <p className="mb-2 text-xs text-slate-600 dark:text-slate-300">{labels.definitions[window.kind]}</p>
-          <dl className="space-y-1 text-xs">
+          {window.coverage !== 'select_project' && <dl className="space-y-1 text-xs">
             <div className="flex flex-wrap justify-between gap-x-2"><dt>{labels.production}</dt><dd className="font-medium">{money(window.production, window.currency)}</dd></div>
             <div className="flex flex-wrap justify-between gap-x-2"><dt>{labels.costs}</dt><dd className="font-medium">{money(window.costs, window.currency)}</dd></div>
             <div className="flex flex-wrap justify-between gap-x-2"><dt>{labels.margin}</dt><dd className="font-medium">{money(window.margin, window.currency)}</dd></div>
             <div className="flex flex-wrap justify-between gap-x-2"><dt>{labels.marginRate}</dt><dd className="font-medium">{percentage(window.marginRate)}</dd></div>
-          </dl>
+          </dl>}
+          {window.coverage !== 'select_project' && <details className="group mt-2 border-t border-slate-200 pt-2 dark:border-slate-700">
+            <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-semibold">
+              <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />{labels.costDetail}
+            </summary>
+            <dl className="mt-2 space-y-1 text-xs">
+              <div className="flex flex-wrap justify-between gap-x-2"><dt>{labels.purchases}</dt><dd className="font-medium tabular-nums">{money(window.purchases, window.currency)}</dd></div>
+              <div className="flex flex-wrap justify-between gap-x-2"><dt>{labels.expenses}</dt><dd className="font-medium tabular-nums">{money(window.expenses, window.currency)}</dd></div>
+            </dl>
+          </details>}
+          {window.kind === 'PTD' && window.coverage !== 'select_project' && <dl className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-xs dark:border-slate-700">
+            <div className="flex flex-wrap justify-between gap-x-2"><dt>{labels.budget}</dt><dd className="font-medium tabular-nums">{money(window.referenceBudget, window.currency)}</dd></div>
+            <div className="flex flex-wrap justify-between gap-x-2"><dt>{labels.consumption}</dt><dd className="font-medium tabular-nums">{percentage(window.budgetConsumptionRate)}</dd></div>
+          </dl>}
           <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
             {window.coverage === 'select_project' ? labels.selectProject :
               window.coverage === 'dates_unavailable' ? labels.dates : <>
@@ -115,7 +145,9 @@ export function FinancePerformanceCoverage({ language, reference, windows }: {
           </details>}
         </section>)}
       </div>
-      <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{labels.source}</p>
+      <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{labels.source} {labels.billingBasis}</p>
+      {windows.some(window => window.kind === 'PTD' && window.coverage !== 'select_project' && window.referenceBudget === null)
+        && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{labels.budgetDetail}</p>}
     </>}
     <div className="mt-3"><P6CoverageNotice tone="info" title={labels.ebitda}>{labels.ebitdaDetail}</P6CoverageNotice></div>
   </P6SectionCard>;
