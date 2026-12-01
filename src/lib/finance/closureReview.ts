@@ -71,13 +71,18 @@ export function financeClosureReview(
 
 /** A dated collection expectation is a forecast of the recorded open balance.
  * The due date is displayed independently and is never substituted for it. */
-export function financeExpectedReceipts(rows: readonly FinanceClosureSourceRow[]) {
+export function financeExpectedReceipts(
+  rows: readonly FinanceClosureSourceRow[],
+  contextRows: readonly FinanceClosureSourceRow[] = rows,
+) {
   const sources = rows.map(row => {
     const reference = typeof row.period.invoice_reference === "string" ? row.period.invoice_reference.trim() : "";
     return {row, reference, referenceKey: reference.toLowerCase()};
   });
   const referenceCounts = new Map<string, number>();
-  for (const {referenceKey} of sources) {
+  // A date or project filter must not make a duplicate invoice look unique.
+  for (const {period} of contextRows) {
+    const referenceKey = typeof period.invoice_reference === "string" ? period.invoice_reference.trim().toLowerCase() : "";
     if (referenceKey) referenceCounts.set(referenceKey, (referenceCounts.get(referenceKey) ?? 0) + 1);
   }
 

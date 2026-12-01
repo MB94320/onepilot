@@ -533,7 +533,7 @@ async function renderTarget(target: HTMLElement, label: string) {
   }
 }
 
-export default function ProjectVisualActions({ targetRef, fileName, label,betweenActions,canCopy=true,copyData,copyDisabledReason,onExpandedChange,copyScope }: { targetRef: RefObject<HTMLElement | null>; fileName: string; label: string;betweenActions?:ReactNode;canCopy?:boolean;copyData?:string;copyScope?:string;copyDisabledReason?:string;onExpandedChange?:(expanded:boolean)=>void }) {
+export default function ProjectVisualActions({ targetRef, fileName, label,betweenActions,canCopy=true,showUnavailableCopy=false,copyData,copyDisabledReason,onExpandedChange,copyScope }: { targetRef: RefObject<HTMLElement | null>; fileName: string; label: string;betweenActions?:ReactNode;canCopy?:boolean;showUnavailableCopy?:boolean;copyData?:string;copyScope?:string;copyDisabledReason?:string;onExpandedChange?:(expanded:boolean)=>void }) {
   const copy = getP6AnalyticsCopy(useP6SelectorLanguage());
   const exportPolicy=useP6ExportPolicy();
   const effectiveCanCopy=canCopy&&(!exportPolicy||(exportPolicy.copy?.allowed??exportPolicy.allowed));
@@ -562,9 +562,30 @@ export default function ProjectVisualActions({ targetRef, fileName, label,betwee
       if(copyData!==undefined){
         updateStatus('clipboard');
         try {
-          if(exportPolicy)await boundedCopyStep(authorizeP6Copy(exportPolicy),'autorisation');
-          if(!targetIsCurrent()){updateStatus('idle');return;}
-          await boundedCopyStep(navigator.clipboard.writeText(copyData),'données');
+          const clipboard=navigator.clipboard;
+          if(exportPolicy){
+            // Acquire clipboard activation on click. The browser only receives the
+            // text once fresh authority and the current data scope are confirmed.
+            const approvedText=boundedCopyStep(authorizeP6Copy(exportPolicy),'autorisation').then(()=>{
+              if(!targetIsCurrent())throw Error('Surface de copie remplacée.');
+              return copyData;
+            });
+            if(clipboard?.write&&typeof ClipboardItem!=='undefined'){
+              const payload=approvedText.then(text=>new Blob([text],{type:'text/plain'}));
+              void payload.catch(()=>undefined);
+              try{
+                await boundedCopyStep(clipboard.write([new ClipboardItem({'text/plain':payload})]),'presse-papiers');
+                await approvedText;
+                updateStatus('copied',6000);
+                return;
+              }catch{ /* Browsers without deferred ClipboardItem support use writeText. */ }
+            }
+            const text=await approvedText;
+            if(!targetIsCurrent())return;
+            await boundedCopyStep(clipboard.writeText(text),'données');
+          }else{
+            await boundedCopyStep(clipboard.writeText(copyData),'données');
+          }
           updateStatus('copied',6000);
         }catch{updateStatus('error',6000);}
         return;
@@ -615,7 +636,7 @@ export default function ProjectVisualActions({ targetRef, fileName, label,betwee
   const feedback = status === "copying" ? copy.preparing : status === "encoding" ? copy.encoding : status === "clipboard" ? copy.copying : status === "copied" ? (copyData===undefined ? copy.imageCopied : copy.dataCopied) : status === "downloaded" ? copy.pngDownloaded : status === "fullscreen-error" ? copy.fullscreenError : status === "error" ? copy.copyError : "";
   return <div className="project-visual-actions flex flex-wrap items-center gap-2">{feedback && <span role="status" aria-live="polite" className={`rounded-md border px-2 py-1 text-[10px] font-semibold ${status === "error" || status === "fullscreen-error" ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300" : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"}`}>{feedback}</span>}
     <span data-p6-consultation-icons className="inline-flex shrink-0 items-center gap-2">
-      {canCopy&&<P6IconButton data-p6-consultation-action="copy" disabled={busy||!effectiveCanCopy} onClick={() => void copyVisual()} label={`${copy.copy} ${label}`} tooltip={!effectiveCanCopy ? copyDisabledReason ?? copy.copyUnavailable : busy ? copy.copyBusy : copy.copy}><Copy aria-hidden className="h-4 w-4" /></P6IconButton>}
+      {(canCopy||showUnavailableCopy)&&<P6IconButton data-p6-consultation-action="copy" disabled={busy||!effectiveCanCopy} onClick={() => void copyVisual()} label={`${copy.copy} ${label}`} tooltip={!effectiveCanCopy ? copyDisabledReason ?? copy.copyUnavailable : busy ? copy.copyBusy : copy.copy}><Copy aria-hidden className="h-4 w-4" /></P6IconButton>}
       <P6IconButton data-p6-consultation-action="expand" onClick={toggleFullscreen} label={`${expanded ? copy.collapse : copy.expand} ${label}`} tooltip={expanded ? copy.collapse : copy.expand}>{expanded ? <Minimize2 aria-hidden className="h-4 w-4" /> : <Expand aria-hidden className="h-4 w-4" />}</P6IconButton>
     </span>
     {betweenActions&&<span data-p6-consultation-export className="ml-1 inline-flex shrink-0 items-center">{betweenActions}</span>}

@@ -6,7 +6,8 @@ import {getUiContext} from '@/lib/server/auth/uiContext';
 import {createClient} from '@/lib/supabase/server';
 import {PILOT_ROUTE_POLICIES} from '@/lib/server/authorization/pilotRoutes';
 import {OrganizationAuthorizationError,requireOrganizationAccess} from '@/lib/server/authorization/requireOrganizationAccess';
-import {deliverableEvidenceCode,projectCatalogueEvidence,readDeliverableEvidenceScope} from '@/lib/projects/deliverableDocumentEvidence';
+import {deliverableEvidenceCode,readDeliverableEvidenceScope} from '@/lib/projects/deliverableDocumentEvidence';
+import {readProjectCatalogueEvidence} from '@/lib/server/projectCatalogueEvidenceRead';
 
 const headers={'Cache-Control':'private, no-store','Vary':'Cookie'};
 const evidenceFailure=(status:number)=>NextResponse.json({
@@ -46,12 +47,8 @@ async function readDeliveryEvidence(request:Request,params:Promise<{orgId:string
 
   const reference=deliverableEvidenceCode(delivery.data,kind);
   if(!reference)return NextResponse.json({organizationId,...scope,reference,state:'unmatched'},{headers});
-  const result=await db.from('platform_document_catalog')
-   .select('id,organization_id,code,title,status,download_url,archived_at',{count:'exact'})
-   .eq('organization_id',organizationId).eq('code',reference).is('archived_at',null)
-   .order('id').limit(2).abortSignal(request.signal);
-  if(result.error||!result.data||result.count===null||result.data.length!==Math.min(2,result.count))return evidenceFailure(503);
-  return NextResponse.json({organizationId,...scope,reference,...projectCatalogueEvidence(result.data,organizationId,reference)},{headers});
+  const evidence=await readProjectCatalogueEvidence(db,organizationId,reference,request.signal);
+  return NextResponse.json({organizationId,...scope,reference,...evidence},{headers});
  }catch(error){
   if(error instanceof OrganizationAuthorizationError){
    if(error.status===401)return evidenceFailure(401);

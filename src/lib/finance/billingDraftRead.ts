@@ -1,6 +1,6 @@
 import {commerceRecordId} from '../business/commerceContinuity.ts';
 import {orderVersionPageSize} from '../business/orderVersionRead.ts';
-import {billingDocumentUnits, type BillingDocumentLineDraft} from './billingDocumentDraft.ts';
+import {billingDocumentUnits, type BillingDocumentLineDraft, type BillingDocumentUnit} from './billingDocumentDraft.ts';
 
 export type BillingDraftKind = 'bl' | 'bdf';
 export type BillingDraftReceipt = {id: string; version: number};
@@ -15,8 +15,21 @@ export type SavedBillingDraft = BillingDraftReceipt & {
   periodEnd: string;
   lines: BillingDocumentLineDraft[];
 };
-type PublishedLine = {id: string; lot: string; designation: string; unitPrice: string};
-type PublishedOrder = {currency: string; lines: PublishedLine[]};
+export type BillingPublishedLine = {id: string; lot: string; designation: string; unitPrice: string; unit?: BillingDocumentUnit};
+type PublishedOrder = {currency: string; lines: BillingPublishedLine[]; projectId?: string};
+
+/** The current server contract stores one explicit project on the document. */
+export function billingDraftHeaderProjectId(projects: readonly (string | undefined)[]) {
+  const first = projects[0];
+  return first && projects.every(project => project === first) ? first : undefined;
+}
+
+export function billingContractLinePrefill(line: BillingPublishedLine): Partial<BillingDocumentLineDraft> {
+  return {
+    orderLineId: line.id, lotLabel: line.lot || undefined, description: line.designation,
+    unitPriceExcludingTax: line.unitPrice, ...(line.unit ? {unit: line.unit} : {}),
+  };
+}
 const invalid = () => Error('BILLING_DRAFT_SOURCE_UNAVAILABLE');
 const asRecord = (value: unknown) =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -75,6 +88,7 @@ export async function readBillingPublishedOrder(
 ): Promise<PublishedOrder | null> {
   const seen = new Set<string>();
   let total: number | undefined;
+  let scopedProjectId: string | null = null;
   for (let offset = 0; offset < orderVersionPageSize * 50; offset += orderVersionPageSize) {
     signal.throwIfAborted();
     const page = asRecord(await readPage(offset));
@@ -84,6 +98,10 @@ export async function readBillingPublishedOrder(
       || (total !== undefined && total !== page.versionsTotal) || !Array.isArray(page.versions)
       || page.versions.length !== Math.min(orderVersionPageSize, Math.max(0, page.versionsTotal - offset))) throw invalid();
     total = page.versionsTotal;
+    const handover = asRecord(page.handover);
+    const projectId = commerceRecordId(handover?.versionId) ? commerceRecordId(handover?.projectId) : null;
+    if (offset > 0 && projectId !== scopedProjectId) throw invalid();
+    scopedProjectId = projectId;
 
     for (const rawVersion of page.versions) {
       const version = asRecord(rawVersion);
@@ -93,7 +111,7 @@ export async function readBillingPublishedOrder(
       if (version.status !== 'PUBLISHED' || asRecord(version.totals)?.currency !== currency) continue;
       if (!Array.isArray(version.lines)) throw invalid();
       const ids = new Set<string>();
-      const lines: PublishedLine[] = [];
+      const lines: BillingPublishedLine[] = [];
       for (const rawLine of version.lines) {
         const line = asRecord(rawLine);
         if (line?.status === 'CANCELLED') continue;
@@ -101,9 +119,10 @@ export async function readBillingPublishedOrder(
         if (!line || !id || ids.has(id) || typeof line.lot !== 'string' || typeof line.designation !== 'string'
           || typeof line.unitPrice !== 'string') throw invalid();
         ids.add(id);
-        lines.push({id, lot: line.lot, designation: line.designation, unitPrice: line.unitPrice});
+        const unit = billingDocumentUnits.find(unit => unit === line.unit);
+        lines.push({id, lot: line.lot, designation: line.designation, unitPrice: line.unitPrice, ...(unit ? {unit} : {})});
       }
-      return {currency, lines};
+      return {currency, lines, ...(scopedProjectId ? {projectId: scopedProjectId} : {})};
     }
     if (offset + orderVersionPageSize >= total) return null;
   }

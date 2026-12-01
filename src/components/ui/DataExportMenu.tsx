@@ -18,6 +18,7 @@ import {useP6ExportScope} from '@/components/p6/useP6ExportScope';
 import {useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
 import {authorizeP6Export,exportDeniedMessage} from '@/lib/p6-ui/exportAuthorization';
 import OnepilotPdfButton from "@/components/projects/OnepilotPdfButton";
+import { p6Typography } from '@/lib/p6-ui/typography';
 import { goldenExcelButtonClassName } from "@/components/golden/GoldenPage";
 import {escapeP6CsvValue as escapeCsvValue} from '@/lib/p6-ui/csvExport';
 import {p6WorksheetRows} from '@/lib/p6-ui/exportDisplay';
@@ -131,7 +132,9 @@ export default function DataExportMenu<T>({
   useEffect(()=>()=>{if(csvArtifact)URL.revokeObjectURL(csvArtifact.url);},[csvArtifact]);
   const panelRef = useRef<HTMLDivElement>(null);
   const [portalRoot,setPortalRoot]=useState<Element|null>(null);
-  const [position,setPosition] = useState({left:8,top:8});
+  const [position,setPosition] = useState({left:8,top:8,maxHeight:240});
+  const triggerRef=useRef<HTMLButtonElement>(null);
+  const menuId=useId();
   const containerRef =
     useRef<HTMLDivElement>(null);
 
@@ -143,7 +146,10 @@ export default function DataExportMenu<T>({
   const unavailableReason = isExporting ? copy.exportBusy : data.length === 0 ? copy.exportEmpty
     : effectiveDisabled ? disabledReason ?? copy.exportUnavailable : undefined;
 
+  const menuOpen=isOpen&&!isDisabled&&Boolean(portalRoot);
   useEffect(() => {
+    if(!menuOpen)return;
+    panelRef.current?.querySelector('button')?.focus();
     function handleOutsideClick(
       event: MouseEvent,
     ) {
@@ -160,11 +166,9 @@ export default function DataExportMenu<T>({
     function handleEscape(
       event: KeyboardEvent,
     ) {
-      if (
-        event.key === "Escape"
-      ) {
-        setIsOpen(false);
-      }
+      if(event.key!=="Escape")return;
+      setIsOpen(false);
+      triggerRef.current?.focus();
     }
 
     document.addEventListener(
@@ -188,7 +192,7 @@ export default function DataExportMenu<T>({
         handleEscape,
       );
     };
-  }, []);
+  }, [menuOpen]);
 
   async function runExport(exportCurrent: (signal: AbortSignal) => void | Promise<void>) {
     if (isDisabled) return;
@@ -352,14 +356,19 @@ export default function DataExportMenu<T>({
       {failure && <span role="alert" className="text-xs text-rose-700 dark:text-rose-300">{p6ExportFailure(failure.cause, language)}</span>}
       <button
         type="button"
+        ref={triggerRef}
         disabled={isDisabled}
+        aria-expanded={menuOpen}
+        aria-controls={menuOpen ? menuId : undefined}
         aria-describedby={unavailableReason ? unavailableId : undefined}
         title={unavailableReason}
         onClick={event => {
           event.stopPropagation();
           setPortalRoot(event.currentTarget.closest('[role="dialog"]') || document.fullscreenElement || document.body);
           const rect=event.currentTarget.getBoundingClientRect();
-          setPosition({left:Math.max(8,Math.min(innerWidth-296,rect.right-288)),top:Math.max(8,Math.min(innerHeight-280,rect.bottom+4))});
+          const width=Math.min(288,innerWidth-16);
+          const top=Math.max(8,Math.min(innerHeight-280,rect.bottom+4));
+          setPosition({left:Math.max(8,Math.min(innerWidth-width-8,rect.right-width)),top,maxHeight:innerHeight-top-8});
           setIsOpen(value=>!value);
         }}
         className={`${goldenExcelButtonClassName} disabled:cursor-not-allowed disabled:opacity-50`}
@@ -376,18 +385,17 @@ export default function DataExportMenu<T>({
 
         <ChevronDown
           className={`h-3.5 w-3.5 transition ${
-            isOpen
+            menuOpen
               ? "rotate-180"
               : ""
           }`}
         />
       </button>
 
-      {isOpen &&
-        !isDisabled && portalRoot && createPortal(
-          <div ref={panelRef} style={{...position,zIndex:400}} className="fixed w-72 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-800 dark:bg-slate-950">
+      {menuOpen && portalRoot && createPortal(
+          <div id={menuId} role="group" aria-label={copy.exportResults} ref={panelRef} style={{...position,zIndex:400}} className="fixed w-[min(18rem,calc(100vw_-_1rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-800 dark:bg-slate-950">
             <div className="px-3 py-2">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+              <p className={p6Typography.sectionTitle}>
                 {copy.exportResults}
               </p>
 

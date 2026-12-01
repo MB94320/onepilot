@@ -5,6 +5,7 @@ import ts from 'typescript';
 import assert from 'node:assert/strict';
 import * as XLSX from "xlsx";
 import {p6ExportDisplayValue,p6WorksheetRows} from '../../src/lib/p6-ui/exportDisplay.ts';
+import {p6Typography} from '../../src/lib/p6-ui/typography.ts';
 import {p6ChartMotion} from '../../src/lib/p6-ui/chartStyle.ts';
 import {getP6AnalyticsCopy,p6ExportFailure,p6ExportRows} from '../../src/lib/p6-ui/analyticsCopy.ts';
 import {authorizeP6Export,exportDeniedMessage} from '../../src/lib/p6-ui/exportAuthorization.ts';
@@ -132,7 +133,9 @@ test('CSV authorization completes only into the download scope that is still vis
   compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022},
  }).outputText;
  const actions:string[]=[];
+ const artifacts:Blob[]=[];
  let pathname='/asteria/finance/facturation';
+ let allowed=true;
  let release:()=>void=()=>assert.fail('No pending authorization');
  let deny:(error:Error)=>void=()=>assert.fail('No pending authorization');
  let nextRef=0;
@@ -159,9 +162,9 @@ test('CSV authorization completes only into the download scope that is still vis
  };
  const deps:Record<string,unknown>={
   react:runtime,'next/navigation':{usePathname:()=>pathname},'react-dom':{createPortal:(content:unknown)=>content},
-  '@/components/p6/P6ExportPolicy':{useP6ExportPolicy:()=>({allowed:true,authorize:()=>new Promise<void>((resolve,reject)=>{release=resolve;deny=reject;})})},
-  '@/lib/p6-ui/exportAuthorization':{authorizeP6Export},
-  '@/components/golden/GoldenPage':{},'@/components/projects/OnepilotPdfButton':{},
+  '@/components/p6/P6ExportPolicy':{useP6ExportPolicy:()=>({allowed,authorize:()=>new Promise<void>((resolve,reject)=>{release=resolve;deny=reject;})})},
+  '@/lib/p6-ui/exportAuthorization':{authorizeP6Export,exportDeniedMessage},
+  '@/lib/p6-ui/typography':{p6Typography},'@/components/golden/GoldenPage':{},'@/components/projects/OnepilotPdfButton':{},
   '@/lib/p6-ui/csvExport':{escapeP6CsvValue:(value:unknown)=>String(value)},
   '@/lib/p6-ui/exportDisplay':{p6WorksheetRows},'@/lib/p6-ui/analyticsCopy':{getP6AnalyticsCopy,p6ExportFailure,p6ExportRows},
   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>'EN'},
@@ -173,7 +176,7 @@ test('CSV authorization completes only into the download scope that is still vis
  const evaluate=(file:string)=>{
   const exports:Record<string,unknown>={};
   new Function('require','exports','document','URL','innerWidth','innerHeight',compile(file))(
-   (name:string)=>deps[name]??fallback(name),exports,fakeDocument,{createObjectURL:()=>'blob:export'},1440,900,
+   (name:string)=>deps[name]??fallback(name),exports,fakeDocument,{createObjectURL:(blob:Blob)=>{artifacts.push(blob);return 'blob:export';}},1440,900,
   );
   return exports;
  };
@@ -190,6 +193,7 @@ test('CSV authorization completes only into the download scope that is still vis
  };
  const csv=(view:TestElement)=>{
   const menu=(view.props.children as TestElement[])[4];
+  assert.equal(menu.props.role,'group');
   const control=(menu.props.children as TestElement[])[2];
   return control.props.onClick?.(undefined);
  };
@@ -209,6 +213,8 @@ test('CSV authorization completes only into the download scope that is still vis
  await current;
  assert.equal(actions.length,1);
  assert.match(actions[0],/^invoice_.*[.]csv$/);
+ assert.equal(artifacts.length,1);
+ assert.equal(await artifacts[0].text(),'Invoice\r\nnew scope');
 
  const retry=(render('new scope').props.children as TestElement[])[1];
  const retryButton=(retry.props.children as TestElement[]).at(-1);
@@ -219,6 +225,18 @@ test('CSV authorization completes only into the download scope that is still vis
  assert.equal(actions.length,1);
  assert.equal((render('new scope').props.children as TestElement[])[2].props.role,'alert');
 
+ trigger(render('new scope'));
+ const pendingRevocation=csv(render('new scope'));
+ assert.ok(pendingRevocation);
+ allowed=false;
+ render('new scope');
+ deny(new Error(exportDeniedMessage));
+ await pendingRevocation;
+ assert.equal(actions.length,1);
+ assert.equal((render('new scope').props.children as TestElement[])[2].props.role,'alert');
+ assert.equal((render('different rows').props.children as TestElement[])[2],undefined);
+
  pathname='/orion/finance/facturation';
  assert.equal((render('new scope').props.children as TestElement[])[1],false);
+ assert.equal((render('new scope').props.children as TestElement[])[2],undefined);
 });

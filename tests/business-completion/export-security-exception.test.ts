@@ -39,7 +39,7 @@ function copyHandler(bindings:Record<string,unknown>):()=>Promise<void>{
  return new Function(...Object.keys(bindings),`${outputText}\nreturn copyVisual;`)(...Object.values(bindings));
 }
 
-function copyHarness(options:{effectiveCanCopy?:boolean;policy?:P6ExportPolicy;copyData?:string;rejectClipboard?:boolean}={}){
+function copyHarness(options:{effectiveCanCopy?:boolean;policy?:P6ExportPolicy;copyData?:string;rejectClipboard?:boolean;onClipboardRequest?:()=>void}={}){
  const targetRef:{current:{isConnected:boolean}|null}={current:{isConnected:true}};
  const calls:string[]=[];
  const controller=new AbortController();
@@ -57,7 +57,16 @@ function copyHarness(options:{effectiveCanCopy?:boolean;policy?:P6ExportPolicy;c
   renderTarget:async()=>{calls.push('render');return {toBlob:(done:(blob:Blob)=>void)=>done(new Blob(['test'],{type:'image/png'}))};},
   navigator:{clipboard:{
    writeText:async()=>{calls.push('text');},
-   write:async(items:Item[])=>{await items[0].content['image/png'];if(options.rejectClipboard)throw Error('Presse-papiers bloqué');calls.push('png');},
+   write:async(items:Item[])=>{
+    options.onClipboardRequest?.();
+    const mime=Object.keys(items[0].content)[0];
+    const blob=await items[0].content[mime];
+    if(options.rejectClipboard)throw Error('Presse-papiers bloqué');
+    if(mime==='text/plain'){
+     assert.equal(await blob.text(),options.copyData);
+     calls.push('text');
+    }else calls.push('png');
+   },
   }},
   downloadPng:(blob:Blob)=>{assert.equal(blob.type,'image/png');calls.push('download');},
  });
@@ -105,6 +114,19 @@ test('an authorized live surface retains RH text copy and the PNG fallback',asyn
  const visual=copyHarness({policy,rejectClipboard:true});
  await visual.run();
  assert.deepEqual(visual.calls,['render','download']);
+});
+
+test('data copy requests clipboard during the click and only publishes text after authorization',async()=>{
+ let resolve!:()=>void;
+ const authorization=new Promise<void>(complete=>{resolve=complete;});
+ let clipboardRequested=false;
+ const attempt=copyHarness({copyData:'Nom\tHeures',onClipboardRequest:()=>{clipboardRequested=true;},policy:{allowed:true,authorize:()=>authorization}});
+ const running=attempt.run();
+ assert.ok(clipboardRequested);
+ assert.deepEqual(attempt.calls,[]);
+ resolve();
+ await running;
+ assert.deepEqual(attempt.calls,['text']);
 });
 
 test('a target replaced during fresh authorization can no longer copy its old scope',async()=>{

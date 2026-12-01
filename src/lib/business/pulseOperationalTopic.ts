@@ -6,6 +6,8 @@ export function pulseOperationalTopic(question: string) {
   const delivery = /\b(livraisons?|livrables?|deliver(?:y|ies|ables?)|bl)\b/.test(normalized);
   const billing = /\b(factur(?:e|es|ation|e[es]?|er)|bill(?:ing|ed)|invoic(?:e|es|ed|ing)|bdf)\b/.test(normalized);
   if (delivery && billing) return 'delivery-billing';
+  const evidence = /\b(ged|preuves?|justificatifs?|evidence|proof|pv|documents?)\b/.test(normalized);
+  if ((delivery || /\b(?:del|liv)-/.test(normalized)) && evidence) return 'delivery-evidence';
   if (/\b(capacite|capacity|staffing)\b/.test(normalized)) return 'capacity';
   return null;
 }

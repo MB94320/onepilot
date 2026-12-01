@@ -73,7 +73,7 @@ export function FinanceClosureReview({
 }: Props) {
   const labels = copy[language];
   const locale = language === "EN" ? "en" : "fr";
-  const expectedReceipts = showCashCoverage ? financeExpectedReceipts(rows) : null;
+  const expectedReceipts = showCashCoverage ? financeExpectedReceipts(rows, contextRows) : null;
   const reviewRows = showCutOff ? financeClosureReview(rows, contextRows).filter(row => row.status !== "indicative") : [];
   const money = (amount: number | null, currency: string | null) =>
     currency ? formatP6Currency(amount, {locale, currency, precision: 2, fallback: "—"}) : "—";

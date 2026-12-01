@@ -11,6 +11,7 @@ type Copy = {
   draft: string; notice: string; customer: string; currency: string; reference: string; periodStart: string; periodEnd: string;
   total: string; lines: string; columns: string[]; units: string[]; unlinked: string; emptyLot: string;
   subtotal: string; subtotalColumns: string[]; orders: string; lots: string;
+  unknownProject: string;
 };
 
 const copy: Record<'FR' | 'EN', Copy> = {
@@ -19,18 +20,20 @@ const copy: Record<'FR' | 'EN', Copy> = {
     draft: 'BROUILLON', notice: 'Brouillon de préparation. Sans émission, visa, signature, transmission ni acceptation.',
     customer: 'Client', currency: 'Devise', reference: 'Référence client', periodStart: 'Début de prestation', periodEnd: 'Fin de prestation',
     total: 'Total HT', lines: 'Lignes de prestations',
-    columns: ['Ligne', 'Commande', 'Lot', 'Désignation', 'Quantité', 'Unité', 'Prix unitaire HT', 'Total ligne HT'],
-    units: ['Heure', 'Jour', 'Unité', 'Forfait', 'Pourcentage'], unlinked: 'Sans commande', emptyLot: 'Sans lot',
+    columns: ['Ligne', 'Projet', 'Commande', 'Lot', 'Désignation', 'Quantité', 'Unité', 'Prix unitaire HT', 'Total ligne HT'],
+    units: ['Heure', 'Jour', 'Unité', 'Forfait', '%'], unlinked: 'Sans commande', emptyLot: 'Sans lot',
     subtotal: 'Sous-totaux HT', subtotalColumns: ['Périmètre', 'Commande', 'Lot', 'Total HT'], orders: 'Commande', lots: 'Lot',
+    unknownProject: 'Non confirmé',
   },
   EN: {
     title: {bl: 'Delivery note', bdf: 'Billing request'},
     draft: 'DRAFT', notice: 'Working draft. No issuance, approval, signature, transmission or acceptance.',
     customer: 'Customer', currency: 'Currency', reference: 'Customer reference', periodStart: 'Service start', periodEnd: 'Service end',
     total: 'Total excluding tax', lines: 'Service lines',
-    columns: ['Line', 'Order', 'Lot', 'Description', 'Quantity', 'Unit', 'Unit price excl. tax', 'Line total excl. tax'],
-    units: ['Hour', 'Day', 'Unit', 'Fixed price', 'Percentage'], unlinked: 'No order', emptyLot: 'No lot',
+    columns: ['Line', 'Project', 'Order', 'Lot', 'Description', 'Quantity', 'Unit', 'Unit price excl. tax', 'Line total excl. tax'],
+    units: ['Hour', 'Day', 'Unit', 'Fixed price', '%'], unlinked: 'No order', emptyLot: 'No lot',
     subtotal: 'Subtotals excluding tax', subtotalColumns: ['Scope', 'Order', 'Lot', 'Total excl. tax'], orders: 'Order', lots: 'Lot',
+    unknownProject: 'Unconfirmed',
   },
 };
 
@@ -41,6 +44,7 @@ export function formatBillingDraftCents(cents: number, currency: string, languag
 export function billingDraftPdfConfig(input: {
   kind: BillingDraftKind; language: 'FR' | 'EN'; client: string; customerReference: string; periodStart: string; periodEnd: string;
   orderReferences: ReadonlyMap<string, string>; value: Valuation;
+  projectReferences?: ReadonlyMap<string, string>;
   byLot: ReadonlyMap<string, {orderId: string; lot: string; cents: number}>;
 }): OnepilotPdfConfig {
   const {kind, language, value, orderReferences, byLot} = input;
@@ -56,6 +60,7 @@ export function billingDraftPdfConfig(input: {
     return reference;
   }
 
+  const projectName = (orderId?: string) => (orderId ? input.projectReferences?.get(orderId) : undefined) ?? labels.unknownProject;
   return {
     brand: 'p6one', language: locale, compactTables: true,
     title: `${labels.title[kind]} - ${labels.draft}`,
@@ -68,9 +73,9 @@ export function billingDraftPdfConfig(input: {
     kpis: [{label: labels.total, value: money(value.totalCents)}],
     tables: [{
       title: `${labels.draft} - ${labels.lines}`, columns: labels.columns,
-      columnWeights: [0.55, 1.15, 1.1, 2.45, 0.8, 0.85, 1.25, 1.25],
+      columnWeights: [0.52, 1.12, 1.09, 1.02, 2.23, 0.74, 0.77, 1.14, 1.17],
       rows: value.lines.map(line => [
-        line.lineNumber, orderName(line.orderId), line.lotLabel || labels.emptyLot, line.description,
+        line.lineNumber, projectName(line.orderId), orderName(line.orderId), line.lotLabel || labels.emptyLot, line.description,
         decimal(line.quantity), labels.units[billingDocumentUnits.indexOf(line.unit)],
         decimal(line.unitPriceExcludingTax), money(line.totalCents),
       ]),

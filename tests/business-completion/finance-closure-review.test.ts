@@ -80,3 +80,12 @@ test("incomplete or duplicated invoice evidence cannot establish a collection fo
   ]);
   assert.deepEqual(projection, {scheduled: [], unavailable: 5, unscheduled: 0});
 });
+
+test("cash forecast flags a duplicate reference outside the selected period", () => {
+  const priorPeriod = {
+    ...cashSource, id: "p0", period: {...cashSource.period, period_start: "2026-10-01", invoice_reference: " fac-01 "},
+  };
+  assert.deepEqual(financeExpectedReceipts([cashSource], [priorPeriod, cashSource]), {
+    scheduled: [], unavailable: 1, unscheduled: 0,
+  });
+});

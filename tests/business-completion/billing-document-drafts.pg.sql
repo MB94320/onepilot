@@ -38,7 +38,7 @@ CREATE TABLE p6one_delivery.order_versions(id uuid PRIMARY KEY,organization_id u
 CREATE TABLE public.canonical_audit_events(actor_user_id uuid,organization_id uuid,action_key text,
  target_type text,target_id uuid,result text,metadata jsonb);
 
-\ir ../../supabase/migrations/20261201074835_p6one_finance_billing_document_drafts.sql
+\ir ../../supabase/migrations/20261201110805_p6one_finance_billing_document_drafts.sql
 
 BEGIN;
 INSERT INTO auth.users VALUES ('10000000-0000-0000-0000-000000000011'),('10000000-0000-0000-0000-000000000012');

@@ -39,7 +39,8 @@ main table.golden-table thead, main table.golden-table thead th {
   background: var(--golden-head); color: var(--p6-table-header-text); text-transform: none; letter-spacing: normal; font-family: inherit; font-size: .75rem; font-weight: 600; line-height: 1rem;
 }
 table.golden-table th, table.golden-table td,
-main table.golden-table th, main table.golden-table td { padding: .65rem .75rem; border-color: var(--golden-line); font-family: inherit; font-size: .75rem; line-height: 1.25rem; }
+main table.golden-table th, main table.golden-table td { padding: .65rem .75rem; border-color: var(--golden-line); font-family: inherit; line-height: 1.25rem; }
+table.golden-table tbody td, main table.golden-table tbody td { font-size: .8125rem; }
 table.golden-table tbody td, main table.golden-table tbody td { font-weight: 400; }
 table.golden-table tbody td, main table.golden-table tbody td { background: var(--golden-row); }
 table.golden-table tbody tr:hover td, main table.golden-table tbody tr:hover td { background: var(--p6-table-row-hover); }

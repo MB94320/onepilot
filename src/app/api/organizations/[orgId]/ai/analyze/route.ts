@@ -10,6 +10,7 @@ import { sameOriginBusinessRequest } from '@/lib/business/requestSecurity';
 import { financeAuthoritySubmodules } from '@/lib/finance/authorization';
 import { pulseChatIsFollowUp } from '@/lib/business/pulseChatContext';
 import { pulseOperationalTopic } from '@/lib/business/pulseOperationalTopic';
+import { readPulseDeliveryEvidence } from '@/lib/server/pulseDeliveryEvidenceSource';
 import { readPulseDeliveryBilling } from '@/lib/server/pulseDeliveryBillingSource';
 import { readPulseProjectChain } from '@/lib/server/pulseProjectChainSource';
 import { readPulseOperationalSource } from '@/lib/server/pulseOperationalSources';
@@ -72,7 +73,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
         ? await readPulseProjectChain(source)
         : operational === 'delivery-billing'
           ? await readPulseDeliveryBilling(source, allowDemoExternalFounderFinanceRead)
-          : await readPulseOperationalSource(source, operational);
+          : operational === 'delivery-evidence'
+            ? await readPulseDeliveryEvidence(source, request.signal)
+            : await readPulseOperationalSource(source, operational);
       if (result.kind === 'reply') return reply(result.reply);
       if (result.kind === 'denied') return denied();
       if (result.kind === 'invalid') return fail(400, 'Vérifiez les références et la période demandée.', 'Check the requested references and dates.');

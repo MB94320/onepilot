@@ -713,7 +713,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const closureRows = showClosure ? visible.flatMap(toClosureSourceRow) : [];
   // Only the date window is widened. Projects and currencies come from the active result set.
   const closureProjectCurrencies = new Set(closureRows.map(row => JSON.stringify([row.projectId, row.currency])));
-  const closureContextRows = showClosure && !isCash ? periods.filter(row =>
+  const closureContextRows = showCashCoverage ? periods.flatMap(toClosureSourceRow) : showClosureReview ? periods.filter(row =>
     closureProjectCurrencies.has(JSON.stringify([row.project_id, row.currency]))
     && matchesRequestedInvoice(row) && matchesNonDateFilters(row)
     && columns.every(column => column.key === "period" || !columnFilters[column.key]?.length

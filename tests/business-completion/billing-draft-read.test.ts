@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readBillingPublishedOrder, readSavedBillingDraft} from '../../src/lib/finance/billingDraftRead.ts';
+import {billingContractLinePrefill, billingDraftHeaderProjectId, readBillingPublishedOrder, readSavedBillingDraft} from '../../src/lib/finance/billingDraftRead.ts';
 
 const id = (value: number) => `00000000-0000-0000-0000-${String(value).padStart(12, '0')}`;
 const draftId = id(1), orderId = id(2), clientId = id(3), projectId = id(4), lineId = id(5), deliverableId = id(6);
@@ -57,4 +57,31 @@ test('la source contractuelle refuse une autre commande ou une page incomplète'
   assert.equal(await readBillingPublishedOrder(orderId, 'EUR', async () => ({
     order: {id: orderId}, versionsTotal: 1, versions: [version(1, 'PUBLISHED', 'USD')],
   }), signal), null);
+});
+
+test('un projet de commande est lu depuis le transfert canonique et reste stable sur chaque page', async () => {
+  const signal = new AbortController().signal;
+  const handover = {projectId, versionId: id(111)};
+  const read = await readBillingPublishedOrder(orderId, 'EUR', async () => ({
+    order: {id: orderId}, handover, versionsTotal: 1, versions: [{
+      ...version(11, 'PUBLISHED'),
+      lines: [{id: lineId, lot: 'Transition', designation: 'Conseil', unitPrice: '80.00', unit: 'hour'}],
+    }],
+  }), signal);
+  assert.equal(read?.projectId, projectId);
+  assert.deepEqual(read && billingContractLinePrefill(read.lines[0]), {
+    orderLineId: lineId, lotLabel: 'Transition', description: 'Conseil', unitPriceExcludingTax: '80.00', unit: 'hour',
+  });
+  assert.equal(Object.hasOwn(billingContractLinePrefill({id: lineId, lot: '', designation: 'Conseil', unitPrice: '80'}), 'unit'), false);
+  await assert.rejects(readBillingPublishedOrder(orderId, 'EUR', async offset => ({
+    order: {id: orderId}, handover: offset ? {...handover, projectId: id(200)} : handover, versionsTotal: 11,
+    versions: offset ? [version(11, 'PUBLISHED')] : Array.from({length: 10}, (_, index) => version(index + 1, 'DRAFT')),
+  }), signal), /SOURCE_UNAVAILABLE/);
+});
+
+test('seules des lignes toutes rattachées au même projet renseignent l’en-tête du brouillon', () => {
+  assert.equal(billingDraftHeaderProjectId([projectId, projectId]), projectId);
+  assert.equal(billingDraftHeaderProjectId([projectId, id(100)]), undefined);
+  assert.equal(billingDraftHeaderProjectId([projectId, undefined]), undefined);
+  assert.equal(billingDraftHeaderProjectId([]), undefined);
 });
