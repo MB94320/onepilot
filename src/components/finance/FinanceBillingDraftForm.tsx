@@ -4,13 +4,14 @@ import { useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { P6Button, P6CoverageNotice, P6SectionCard } from '@/components/p6/P6Primitives';
 import { goldenInputClassName } from '@/components/golden/GoldenPage';
+import OnepilotPdfButton from '@/components/projects/OnepilotPdfButton';
+import { billingDraftPdfConfig, formatBillingDraftCents } from '@/lib/finance/billingDraftPdf';
 import { useP6SelectorLanguage } from '@/components/p6/p6SelectorLanguage';
 import { useWorkspaceQuery } from '@/components/p6/useWorkspaceQuery';
 import { commerceRecordId } from '@/lib/business/commerceContinuity';
 import { resourcePagedCollection } from '@/lib/hr/resourcePagedCollection';
 import { billingDraftReceipt, readBillingPublishedOrder, readSavedBillingDraft, type BillingDraftKind, type BillingDraftReceipt, type SavedBillingDraft } from '@/lib/finance/billingDraftRead';
 import { createClient } from '@/lib/supabase/client';
-import { formatP6Currency } from '@/lib/p6-ui/formatters';
 import { billingDocumentUnits, evaluateBillingDocumentDraft, type BillingDocumentLineDraft } from '@/lib/finance/billingDocumentDraft';
 
 type Row = BillingDocumentLineDraft & { key: number };
@@ -27,6 +28,7 @@ const blankLine = (key: number): Row => ({ key, description: '', quantity: '1', 
 const copy = {
   FR: { bl: 'Nouveau bon de livraison', bdf: 'Nouveau bon de facturation', close: 'Fermer le formulaire', customer: 'Client',
     resume: 'Reprendre un brouillon', draftId: 'Identifiant du brouillon',
+    previewDraft: 'Aperçu du document',
     loading: 'Lecture du brouillon…', loadRefused: 'Ce brouillon est introuvable ou inaccessible.',
     orders: 'Commande', noOrder: 'Sans commande', lot: 'Lot', allLots: 'Sans lot', orderLine: 'Ligne contractuelle',
     subtotal: 'Sous-totaux HT', byOrder: 'Par commande', byLot: 'Par lot',
@@ -46,6 +48,7 @@ const copy = {
     units: ['Heure', 'Jour', 'Unité', 'Forfait', 'Pourcentage'] },
   EN: { bl: 'New delivery note', bdf: 'New billing request', close: 'Close form', customer: 'Customer',
     resume: 'Resume a draft', draftId: 'Draft ID',
+    previewDraft: 'Document preview',
     loading: 'Loading draft…', loadRefused: 'This draft could not be found or accessed.',
     orders: 'Order', noOrder: 'No order', lot: 'Lot', allLots: 'No lot', orderLine: 'Contract line',
     subtotal: 'Subtotals excluding tax', byOrder: 'By order', byLot: 'By lot',
@@ -181,8 +184,9 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
   const payload = {kind, clientId, currency, periodStart, periodEnd, customerReference, observations, projectId: draft?.projectId, lines};
   const snapshot = JSON.stringify(payload);
   const [savedSnapshot, setSavedSnapshot] = useState(() => draft ? snapshot : '');
-  const money = (cents: number) => formatP6Currency(cents / 100, { locale, currency, precision: 2 });
-  const orderName = (id: string | null) => orders.data?.find(order => order.id === id)?.reference ?? labels.noOrder;
+  const money = (cents: number) => formatBillingDraftCents(cents, currency, language);
+  const orderReferences = new Map(orders.data?.map(order => [order.id, order.reference]));
+  const orderName = (id: string | null) => (id && orderReferences.get(id)) || labels.noOrder;
   const byLot = new Map<string, {orderId: string; lot: string; cents: number}>();
   if (value.ok && !hasMissingReferences) {
     for (const line of value.lines) {
@@ -193,6 +197,11 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
       else byLot.set(key, {orderId: line.orderId, lot: line.lotLabel, cents: line.totalCents});
     }
   }
+  const clientName = clients.data?.find(client => client.id === clientId)?.legal_name;
+  const preview = clientName && value.ok && periodValid && !hasMissingReferences
+    && value.lines.every(line => !line.orderId || Boolean(orderReferences.get(line.orderId)))
+    ? billingDraftPdfConfig({kind, language, value, client: clientName, customerReference, periodStart, periodEnd, orderReferences, byLot})
+    : null;
   const update = (key: number, patch: Partial<BillingDocumentLineDraft>) =>
     setRows(current => current.map(item => item.key === key ? { ...item, ...patch } : item));
   const unlink = (row: Row) => row.orderId ? {...blankLine(row.key), quantity: row.quantity} : row;
@@ -333,6 +342,29 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
           </ul>
         </details>}
       </fieldset>
+      {preview && <details className="space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+        <summary className="cursor-pointer text-sm font-medium">{labels.previewDraft}</summary>
+        <p className="text-sm font-semibold">{preview.title}</p>
+        <p className="text-sm">{preview.context}</p>
+        <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          {Object.entries(preview.filters).filter(([, value]) => value).map(([field, value]) => <div key={field}>
+            <dt className="text-xs text-slate-600 dark:text-slate-300">{field}</dt><dd>{String(value)}</dd>
+          </div>)}
+        </dl>
+        {preview.tables.map(table => <div className="overflow-x-auto" key={table.title}>
+          <table className="w-full text-left text-xs">
+            <caption className="sr-only">{table.title}</caption>
+            <thead className="border-b border-slate-200 dark:border-slate-700"><tr>
+              {table.columns.map(column => <th key={column} scope="col" className="p-2">{column}</th>)}
+            </tr></thead>
+            <tbody>{table.rows.map((row, index) => <tr key={index} className="border-b border-slate-100 dark:border-slate-800">
+              {row.map((cell, column) => <td key={column} className="break-words p-2">{cell}</td>)}
+            </tr>)}</tbody>
+          </table>
+        </div>)}
+        <p className="text-sm font-semibold">{preview.kpis[0].label} · {preview.kpis[0].value}</p>
+        <OnepilotPdfButton config={preview} fileName={`p6one-${kind}-${language === 'FR' ? 'brouillon' : 'draft'}.pdf`} disabled={busy} />
+      </details>}
       {storage.isError && <P6CoverageNotice title={'code' in storage.error && storage.error.code === '42501' ? labels.restricted : labels.unavailable}>{labels.preview}</P6CoverageNotice>}
       {receipt && <p className="break-all text-sm" role="status">{snapshot === savedSnapshot ? labels.saved : labels.draftId} · {receipt.id}</p>}
       {error && <p role="alert">{error}</p>}

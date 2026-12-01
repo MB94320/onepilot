@@ -126,13 +126,29 @@ export function financeReceivable(row: FinancePeriod) {
 export const financeReceivableAgeBands = ['current','1-30','31-60','61-90','91-plus','undated'] as const;
 export type FinanceReceivableAgeBand = typeof financeReceivableAgeBands[number];
 
+export type FinanceReceivableAgeSource = 'recorded' | 'derived' | 'unattested_closure' | 'attested_closure' | 'unavailable';
+
+/** Expose the same evidence behind the ageing band, row, and export. */
+export function financeReceivableAgeDetail(row:FinancePeriod, today:string): {
+ band:FinanceReceivableAgeBand|null; overdueDays:number|null; balanceSource:FinanceReceivableAgeSource;
+} {
+ const {outstanding,dueDate,terminalAttested}=financeReceivable(row);
+ const cents=cashCents(outstanding);
+ if(cents===null||cents<0)return {band:null,overdueDays:null,balanceSource:'unavailable'};
+ const recorded=asAmount(row.outstanding_amount)??asAmount(row.outstanding);
+ const balanceSource=terminalAttested===true?'attested_closure':terminalAttested===false?'unattested_closure':recorded!==null?'recorded':'derived';
+ if(cents===0)return {band:null,overdueDays:null,balanceSource};
+ if(dueDate===null)return {band:'undated',overdueDays:null,balanceSource};
+ const observation=financeDate(today);
+ if(observation===null)return {band:null,overdueDays:null,balanceSource:'unavailable'};
+ const days=dateDay(observation)-dateDay(dueDate);
+ const band=days<=0?'current':days<=30?'1-30':days<=60?'31-60':days<=90?'61-90':'91-plus';
+ return {band,overdueDays:Math.max(0,days),balanceSource};
+}
+
 /** Age is measured at the observation date, from the canonical remaining invoice balance. */
 export function financeReceivableAge(row:FinancePeriod, today:string): FinanceReceivableAgeBand | null {
- const {outstanding,dueDate}=financeReceivable(row);
- if (outstanding===null||outstanding<=0) return null;
- if (dueDate===null) return 'undated';
- const overdueDays=dateDay(today)-dateDay(dueDate);
- return overdueDays<=0?'current':overdueDays<=30?'1-30':overdueDays<=60?'31-60':overdueDays<=90?'61-90':'91-plus';
+ return financeReceivableAgeDetail(row,today).band;
 }
 
 export function summarizeFinanceReceivableAge(rows:readonly FinancePeriod[], today:string) {
@@ -141,8 +157,9 @@ export function summarizeFinanceReceivableAge(rows:readonly FinancePeriod[], tod
  for (const row of rows) {
   const {outstanding}=financeReceivable(row);
   const cents=cashCents(outstanding);
-  if (cents===null) { unavailableCount++; continue; }
-  const band=financeReceivableAge(row,today);
+  const evidence=financeReceivableAgeDetail(row,today);
+  if (cents===null||evidence.balanceSource==='unavailable') { unavailableCount++; continue; }
+  const {band}=evidence;
   if (band===null) continue;
   const values=balances.get(band)??[];
   values.push(cents);

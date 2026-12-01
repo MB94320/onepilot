@@ -1,10 +1,12 @@
 import { PDFDocument, StandardFonts, rgb, type PDFPage } from "pdf-lib";
 
 export type PdfValue = string | number | boolean | null | undefined;
-export type OnepilotPdfTable = { title: string; columns: string[]; rows: PdfValue[][] };
+export type OnepilotPdfTable = { title: string; columns: string[]; rows: PdfValue[][]; columnWeights?: readonly number[] };
 export type OnepilotPdfChart = { title: string; legend: string; kind?: "bar" | "donut" | "matrix" | "timeline" | "arrow"; values: { label: string; value: number }[] };
 export type OnepilotPdfConfig = {
   brand?: "p6one";
+  language?: "fr" | "en";
+  compactTables?: boolean;
   logoBytes?: Uint8Array;
   title: string;
   subtitle: string;
@@ -36,7 +38,8 @@ export async function buildOnepilotPdf(config: OnepilotPdfConfig): Promise<Uint8
   const generated = new Date(config.generatedAt || Date.now());
   pdf.setCreationDate(generated);
   if(config.generatedAt)pdf.setModificationDate(generated);
-  const stamp = new Intl.DateTimeFormat("fr-FR", {dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Paris"}).format(generated) + " (Paris)";
+  const english = config.language === "en";
+  const stamp = new Intl.DateTimeFormat(english?"en-GB":"fr-FR", {dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Paris"}).format(generated) + " (Paris)";
   const clean = (value: PdfValue) => String(value ?? "Non renseigné").replace(/[\u00a0\u202f]/g," ").replace(/[\u2010-\u2015\u2212]/g,"-").replace(/→/g," > ").replace(/\n/g," ");
   const wrap = (value: PdfValue, width: number, size = 9, font = regular) => {
     const lines: string[] = []; let line = "";
@@ -63,7 +66,7 @@ export async function buildOnepilotPdf(config: OnepilotPdfConfig): Promise<Uint8
       page.drawImage(logo,{x:36,y:height-57,width:dimensions.width,height:dimensions.height});
     } else if (config.brand === "p6one") {
       text("P6ONE SaaS",36,height-40,16,true);
-      text("Copie documentaire - aucune signature ni diffusion",36,height-55,8);
+      text(english?"Document copy - no signature or distribution":"Copie documentaire - aucune signature ni diffusion",36,height-55,8);
     } else {
       page.drawRectangle({x:36,y:height-55,width:25,height:25,color:indigo});
       page.drawText("O",{x:42,y:height-49,size:12,font:bold,color:rgb(1,1,1)});
@@ -76,11 +79,11 @@ export async function buildOnepilotPdf(config: OnepilotPdfConfig): Promise<Uint8
   };
   const ensure = (space:number, landscape=false) => { if(y-space<52)newPage(landscape); };
   const paragraph=(value:PdfValue,size=10,strong=false)=>{for(const line of wrap(value,width-72,size,strong?bold:regular)){ensure(size+6,width>600);text(line,36,y,size,strong);y-=size+5;}y-=7;};
-  newPage(); paragraph(config.title,22,true); paragraph(config.subtitle,11); paragraph(config.context,10);
-  paragraph(config.brand==='p6one'?"Références du document":"Périmètre et filtres actifs",12,true);
+  newPage(config.compactTables===true); paragraph(config.title,22,true); paragraph(config.subtitle,11); paragraph(config.context,10);
+  paragraph(english?"Document references":config.brand==='p6one'?"Références du document":"Périmètre et filtres actifs",12,true);
   const filters=Object.entries(config.filters).filter(([,v])=>v!=null&&v!==""&&v!=="all"&&(!Array.isArray(v)||v.length));
   paragraph(filters.length?filters.map(([k,v])=>`${k} : ${Array.isArray(v)?v.join(", "):String(v)}`).join(" ; "):"Aucun filtre supplémentaire. Périmètre des données autorisées fourni par cette page.",9);
-  paragraph(config.brand==='p6one'?"Synthèse économique":"Indicateurs clés",12,true);
+  paragraph(english?"Financial summary":config.brand==='p6one'?"Synthèse économique":"Indicateurs clés",12,true);
   for(const kpi of config.kpis)paragraph(`${kpi.label} : ${clean(kpi.value)}`,11);
   const content = (tables: OnepilotPdfTable[], charts: OnepilotPdfChart[]) => {
   for(const chart of charts) {
@@ -138,37 +141,43 @@ export async function buildOnepilotPdf(config: OnepilotPdfConfig): Promise<Uint8
   }
   for(const table of tables) {
     if(!table.columns.length){newPage();paragraph(table.title,14,true);paragraph("Aucune donnée dans le périmètre filtré.");continue;}
-    // Horizontal bands repeat the identifier. This preserves all columns at a readable size.
+    const weights = table.columnWeights;
+    const hasWeights = weights?.length === table.columns.length && weights.every(weight=>Number.isFinite(weight)&&weight>0);
+    // Without explicit widths, horizontal bands repeat the identifier.
     const bands:number[][]=[];
-    if(table.columns.length<=6)bands.push(table.columns.map((_,i)=>i));
+    if(hasWeights||table.columns.length<=6)bands.push(table.columns.map((_,i)=>i));
     else for(let offset=1;offset<table.columns.length;offset+=5)bands.push([0,...table.columns.slice(offset,offset+5).map((_,i)=>offset+i)]);
     for(let bandIndex=0;bandIndex<bands.length;bandIndex++) {
-      const band=bands[bandIndex], landscape=band.length>4;
-      let colWidth=0;
-      const heading=()=>{
-        newPage(landscape);paragraph(table.title+(bands.length>1?` - colonnes ${bandIndex+1}/${bands.length}`:""),14,true);
-        colWidth=(width-72)/Math.max(1,band.length);
-        const lines=band.map(i=>wrap(table.columns[i],colWidth-12,9,bold));
+      const band=bands[bandIndex], landscape=config.compactTables===true||band.length>4;
+      let widths: number[]=[]; let offsets: number[]=[];
+      const heading=(continuation=false)=>{
+        if(continuation||!config.compactTables||bands.length>1||y<150||width<600)newPage(landscape);else y-=12;
+        paragraph(table.title+(bands.length>1?` - ${english?"columns":"colonnes"} ${bandIndex+1}/${bands.length}`:""),14,true);
+        const ratios=hasWeights?band.map(i=>weights[i]):band.map(()=>1);
+        const totalWeight=ratios.reduce((sum, ratio)=>sum+ratio,0);
+        widths=ratios.map(ratio=>(width-72)*ratio/totalWeight);
+        offsets=widths.map((_, index)=>widths.slice(0,index).reduce((sum, columnWidth)=>sum+columnWidth,0));
+        const lines=band.map((i,c)=>wrap(table.columns[i],widths[c]-12,9,bold));
         const rowHeight=Math.max(...lines.map(x=>x.length))*12+14;
         page.drawRectangle({x:36,y:y-rowHeight+6,width:width-72,height:rowHeight,color:rgb(.93,.94,.99)});
-        lines.forEach((cell,c)=>cell.forEach((line,l)=>text(line,42+c*colWidth,y-6-l*12,9,true)));
+        lines.forEach((cell,c)=>cell.forEach((line,l)=>text(line,42+offsets[c],y-6-l*12,9,true)));
         y-=rowHeight+2;
       };
       heading();
       if(!table.rows.length)paragraph("Aucune donnée dans le périmètre filtré.");
       for(const row of table.rows) {
-        const lines=band.map(i=>wrap(row[i],colWidth-12));
+        const lines=band.map((i,c)=>wrap(row[i],widths[c]-12));
         let cursor=0; const lineCount=Math.max(1,...lines.map(cell=>cell.length));
         while(cursor<lineCount){
-          if(y-24<52)heading();
+          if(y-24<52)heading(true);
           const fit=Math.max(1,Math.floor((y-65)/12)); const count=Math.min(fit,lineCount-cursor); const rowHeight=count*12+12;
           lines.forEach((cell,c)=>cell.slice(cursor,cursor+count).forEach((line,l)=>{
             const numeric=config.brand==='p6one'&&/^-?\d[\d\s.,]*(?:\s*€)?$/.test(clean(row[band[c]]));
-            const x=numeric?36+(c+1)*colWidth-6-regular.widthOfTextAtSize(clean(line),9):42+c*colWidth;
+            const x=numeric?36+offsets[c]+widths[c]-6-regular.widthOfTextAtSize(clean(line),9):42+offsets[c];
             text(line,x,y-8-l*12);
           }));
           page.drawLine({start:{x:36,y:y-rowHeight+4},end:{x:width-36,y:y-rowHeight+4},thickness:.4,color:rgb(.86,.88,.92)});
-          y-=rowHeight;cursor+=count;if(cursor<lineCount)heading();
+          y-=rowHeight;cursor+=count;if(cursor<lineCount)heading(true);
         }
       }
     }

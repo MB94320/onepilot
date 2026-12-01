@@ -119,3 +119,16 @@ export const financeCashCopy = {
 export function getFinanceCollectionsCopy(language:'FR'|'EN') {
  return financeCollectionsCopy[language];
 }
+
+export const financeAgingEvidenceCopy = {
+ FR: {
+  days:'Jours de retard', source:'Source du solde',
+  sources:{recorded:'Solde enregistré',derived:'Facturé moins encaissé',unattested_closure:'Facturé moins encaissé · clôture non attestée',attested_closure:'Clôture attestée',unavailable:'Indisponible'},
+  method:'Les jours de retard partent de la date d’échéance enregistrée. Un solde dérivé reste à rapprocher des pièces et des paiements.',
+ },
+ EN: {
+  days:'Days overdue', source:'Balance source',
+  sources:{recorded:'Recorded balance',derived:'Invoiced less collected',unattested_closure:'Invoiced less collected · closure unverified',attested_closure:'Verified closure',unavailable:'Unavailable'},
+  method:'Days overdue are measured from the recorded due date. Reconcile any derived balance against supporting records and payments.',
+ },
+} as const;

@@ -6,7 +6,7 @@ import {P6BusinessAlert} from "@/components/p6/P6BusinessAlert";
 import {ProjectTimeCostsPanel} from '@/components/finance/ProjectTimeCostsPanel';
 import {confirmFinanceExpenseWrite, financeExpenseDeclaredAmounts, financeExpenseEditorTotal, financeExpenseLineValues, financeExpenseObservationMatches, financeExpenseReconciliation, type FinanceExpenseObservation, summarizeFinanceExpenseReconciliations, summarizeFinanceExpenses} from "@/lib/business/financeExpenses";
 import {resourcePagedCollection, type ResourcePage} from "@/lib/hr/resourcePagedCollection";
-import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, readFinanceProjectScope, financePeriodSourceHref, financeCashReconciliation, readFinanceRecordRequest, readFinancePeriodOrigin, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodNetCash, financeCashOutflowNeedsReconciliation, financePeriodEconomics, financePeriodForecast, financeLatestProjectPeriods, financeLatestPortfolioForecast, financeReceivableAge, financeReceivableAgeBands, summarizeFinanceReceivableAge} from "@/lib/business/financePeriods";
+import {summarizeFinancePeriods, financeSeriesCoverage, financialMonthAlreadyRegistered, readFinanceProjectScope, financePeriodSourceHref, financeCashReconciliation, readFinanceRecordRequest, readFinancePeriodOrigin, readFinanceInvoiceScope, financeInvoiceScopeMatches, financeReceivable, financeReceivableStatus, financePeriodCashOutflow, financePeriodNetCash, financeCashOutflowNeedsReconciliation, financePeriodEconomics, financePeriodForecast, financeLatestProjectPeriods, financeLatestPortfolioForecast, financeReceivableAgeDetail, financeReceivableAgeBands, summarizeFinanceReceivableAge} from "@/lib/business/financePeriods";
 import {formatP6Currency,formatP6Date,formatP6Month,formatP6Number,formatP6Percent,p6MeasuredNumber} from "@/lib/p6-ui/formatters";
 import {financialMarginRate} from "@/lib/business/financialMargin";
 import { use, useMemo, useRef, useState } from "react";
@@ -43,7 +43,7 @@ import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
 import {P6ExportPolicyProvider} from '@/components/p6/P6ExportPolicy';
 import {useP6CanonicalDirtyGuard} from '@/components/p6/useP6DirtyGuard';
 import {getFinanceBillingCopy} from '@/components/finance/financeBillingCopy';
-import {financeCashCopy,getFinanceCollectionsCopy} from '@/components/finance/financeCollectionsCopy';
+import {financeAgingEvidenceCopy,financeCashCopy,getFinanceCollectionsCopy} from '@/components/finance/financeCollectionsCopy';
 import {pilotageReportFinanceReturnHref} from '@/lib/pilotage/reportFinanceSources';
 import {pilotageProjectRegisterHref} from '@/lib/pilotage/projectScope';
 import {financeBillingCollectionsRecordHref,financeCollectionsBillingRecordHref,financeProjectCollectionsBillingReturnHref,financeProjectCollectionsFromBillingHref,financeProjectScopeTransition,financeReceivableAlertHref} from '@/lib/finance/billingCollectionsNavigation';
@@ -87,6 +87,7 @@ type ProjectedPeriod = FinancialPeriod & {
   marginAmount: number | null;
   marginRate: number | null;
   outstanding: number | null;
+  receivableAge: ReturnType<typeof financeReceivableAgeDetail>;
   receivableDueDate: string | null;
   receivableDueState: ReturnType<typeof financeReceivableStatus>['dueState'];
   netCash: number | null;
@@ -341,6 +342,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       :coverage.state==='partial'?collectionsCopy.currencyCoverage.partial(coverage.known,coverage.total,coverage.currencies)
         :collectionsCopy.currencyCoverage.empty;
   const collectionMonth=(value:unknown)=>formatP6Month(txt(value),{locale:collectionsLocale,fallback:'—'});
+  const agingEvidence=financeAgingEvidenceCopy[language==='EN'?'EN':'FR'];
   const collectionDate=(value:unknown)=>formatP6Date(txt(value),{locale:collectionsLocale,fallback:'—'});
   const query = useQuery({ queryKey: ["finance-operations", orgId, expensesOnly], queryFn: () => loadFinance(orgId, expensesOnly) });
   const [workspace,setWorkspace]=useWorkspaceQuery(financeWorkspaceDefaults);
@@ -457,7 +459,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       currency:financeCollectionCurrencyCode(project?.currency),
       displayCode: project?.code || valuationCopy.columns.project, displayName: project?.name || project?.title || valuationCopy.columns.project,
       displayDate: row.period_start, displayStatus: status, displayStatusKey:statusKey,
-      period: { ...row, totalCost:economics.costs, cashOutflow, marginAmount:economics.margin, marginRate:economics.marginRate, outstanding, receivableDueDate, receivableDueState, netCash, etc:forecast.etc, eac:forecast.eac },
+      period: { ...row, totalCost:economics.costs, cashOutflow, marginAmount:economics.margin, marginRate:economics.marginRate, outstanding, receivableAge:financeReceivableAgeDetail(row,asOf), receivableDueDate, receivableDueState, netCash, etc:forecast.etc, eac:forecast.eac },
     };
   }), [asOf,cashCopy,data?.periods,language,mode,projectMap,valuationCopy.columns.project,valuationCopy.status]);
   const expenses = useMemo<RegisterRow[]>(() => (data?.reports ?? []).map(row => ({
@@ -554,6 +556,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {key:'control',label:expenseCopy.control,value:row=>row.expense?expenseCopy.states[row.expense.reconciliation.state]:'—'},
     {key:'status',label:expenseCopy.register.status,value:row=>row.displayStatus},
   ] : mode === "collections" ? [
+    ...(inAging?[
+      {key:"overdueDays",label:agingEvidence.days,value:(row:RegisterRow)=>formatP6Number(row.period?.receivableAge.overdueDays,{locale:collectionsLocale,fallback:"—"})},
+      {key:"balanceSource",label:agingEvidence.source,value:(row:RegisterRow)=>row.period?agingEvidence.sources[row.period.receivableAge.balanceSource]:"—"},
+    ]:[]),
     { key: "project", label: collectionsCopy.columns.project, value: row => row.displayCode },
     { key: "invoice", label: collectionsCopy.columns.invoice, value: row => row.period?.invoice_reference || collectionsCopy.values.invoicePending },
     { key: "outstanding", label: collectionsCopy.columns.outstanding, value: row => collectionMoney(row.period?.outstanding,row.currency) },
@@ -599,7 +605,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const registerDatesAndCounts: Partial<Record<string,GoldenColumn<RegisterRow>['value']>> = {
     period:row=>row.displayDate, due:row=>row.period?.receivableDueDate, reminder:row=>row.period?.next_reminder_date,
     expectedCollection:row=>row.period?.forecast_collection_date, lines:row=>row.expense?.itemCount,
-    rate:row=>row.period?.marginRate,
+    rate:row=>row.period?.marginRate, overdueDays:row=>row.period?.receivableAge.overdueDays,
   };
   const registerAmounts: Partial<Record<string,GoldenColumn<RegisterRow>['value']>> = {
     amount:row=>row.expense?financeExpenseDeclaredAmounts(row.expense.reconciliation).total:null,
@@ -616,6 +622,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   function registerFilterValue(column:typeof columns[number],row:RegisterRow) {
     if (column.key === 'status') return row.displayStatusKey;
     if (column.key === 'dueState') return row.period?.receivableDueState??'';
+    if (column.key === 'balanceSource') return row.period?.receivableAge.balanceSource??'';
     if (column.key === 'control') return row.expense?.reconciliation.state??'';
     const measuredAmount=registerAmounts[column.key];
     if (measuredAmount) {
@@ -668,7 +675,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   });
   const visible = cashCheckActive?cashReconciliationRows:cashReceiptCheckActive?cashReceiptReconciliationRows:collectionAlert?scopedRows.filter(row=>matchesCollectionAlert(row,collectionAlert))
     :aging?scopedRows.filter(row=>{
-      const band=row.kind==="period"?financeReceivableAge(row.period,asOf):null;
+      const band=row.kind==="period"?row.period.receivableAge.band:null;
       return band!==null&&(!ageBand||band===ageBand);
     }):businessRows;
   const currencyCoverage=financeCollectionCurrencyCoverage(visible.flatMap(row=>row.kind==='period'?[row.currency]:[]));
@@ -1313,8 +1320,8 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       </div>
       <dl className="mt-4 grid grid-cols-2 gap-3 text-xs text-slate-600 dark:text-slate-300">
         <div><dt>{language==='EN'?'Period':'Période'}</dt><dd className="mt-1 font-semibold">{collectionMonth(row.displayDate)}</dd></div>
-        {inForecast
-          ? columns.filter(column=>column.key!=="project"&&column.key!=="period").map(column=><div key={column.key}>
+        {inForecast||inAging
+          ? columns.filter(column=>inAging?["outstanding","due","overdueDays","balanceSource"].includes(column.key):column.key!=="project"&&column.key!=="period").map(column=><div key={column.key}>
             <dt>{column.label}</dt><dd className="mt-1 font-semibold">{column.value(row)}</dd>
           </div>)
           : <div><dt>{amountColumn?.label}</dt><dd className="mt-1 font-semibold">{amountColumn?.value(row)}</dd></div>}
@@ -1631,7 +1638,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     </P6ChartGrid>}
     {aging&&<div className="space-y-3">
       <P6CoverageNotice title={workflowCopy.aging} tone={aging.unavailableCount?"warning":"info"}>
-        {workflowCopy.agingAsOf(collectionDate(asOf))} {aging.unavailableCount>0&&workflowCopy.agingUnknown(aging.unavailableCount)}
+        {workflowCopy.agingAsOf(collectionDate(asOf))} {agingEvidence.method} {aging.unavailableCount>0&&workflowCopy.agingUnknown(aging.unavailableCount)}
       </P6CoverageNotice>
       <div role="group" className="flex flex-wrap gap-2" aria-label={workflowCopy.aging}>
         <P6Button aria-pressed={!ageBand} variant={!ageBand?"primary":"secondary"} onClick={()=>setWorkspace({finance_aging:"",finance_record:""})}>{workflowCopy.allBands}</P6Button>

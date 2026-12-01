@@ -10,6 +10,7 @@ import { sameOriginBusinessRequest } from '@/lib/business/requestSecurity';
 import { financeAuthoritySubmodules } from '@/lib/finance/authorization';
 import { pulseChatIsFollowUp } from '@/lib/business/pulseChatContext';
 import { pulseOperationalTopic } from '@/lib/business/pulseOperationalTopic';
+import { readPulseDeliveryBilling } from '@/lib/server/pulseDeliveryBillingSource';
 import { readPulseProjectChain } from '@/lib/server/pulseProjectChainSource';
 import { readPulseOperationalSource } from '@/lib/server/pulseOperationalSources';
 import { resourcePagedCollection } from '@/lib/hr/resourcePagedCollection';
@@ -56,8 +57,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
     if (otherTenant) return fail(403, 'Sélectionnez d’abord l’organisation à interroger.', 'Select the organisation you want to query first.');
 
     const scope = pulseFinanceScope(input);
+    const allowDemoExternalFounderFinanceRead = context.isFounder && Boolean(tenant.slug)
+      && isOvhDemo(process.env, request.headers.get('host') ?? new URL(request.url).host)
+      && isBoundDemoTenant({ id: tenant.id, slug: tenant.slug ?? '' });
+    const explicitFinance = follows && pulseFinanceScope({ ...input, previousQuestion: undefined });
     const operational = pulseOperationalTopic(input.question)
-      ?? (!scope && follows && input.previousQuestion ? pulseOperationalTopic(input.previousQuestion) : null);
+      ?? (!explicitFinance && follows && input.previousQuestion ? pulseOperationalTopic(input.previousQuestion) : null);
     if (operational) {
       const nexaDemo = tenant.slug === 'nexa-conseil'
         && isBoundDemoTenant({ id: tenant.id, slug: tenant.slug })
@@ -65,22 +70,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
       const source = { db, input, tenant, allowedModules: context.allowedModules, nexaDemo };
       const result = operational === 'project-chain'
         ? await readPulseProjectChain(source)
-        : await readPulseOperationalSource(source, operational);
+        : operational === 'delivery-billing'
+          ? await readPulseDeliveryBilling(source, allowDemoExternalFounderFinanceRead)
+          : await readPulseOperationalSource(source, operational);
       if (result.kind === 'reply') return reply(result.reply);
       if (result.kind === 'denied') return denied();
       if (result.kind === 'invalid') return fail(400, 'Vérifiez les références et la période demandée.', 'Check the requested references and dates.');
       return unavailable();
     }
     if (!scope) return reply({ status: 'unsupported', answer: input.language === 'EN'
-      ? 'This question does not match an available calculation. I can check recorded financial periods, evaluated risks, project staffing capacity and the link between a project, its order and its risks.'
-      : 'Cette question ne correspond pas à un calcul disponible. Je peux vérifier les périodes financières, les risques évalués, la capacité de staffing et le lien entre un projet, sa commande et ses risques.', links: [] });
+      ? 'This question does not match an available calculation. I can check recorded financial periods, evaluated risks, project staffing capacity, the link between a project, its order and its risks, and project delivery and billing.'
+      : 'Cette question ne correspond pas à un calcul disponible. Je peux vérifier les périodes financières, les risques évalués, la capacité de staffing, le lien entre un projet, sa commande et ses risques, ainsi que ses livraisons et sa facturation.', links: [] });
     if (!context.allowedModules.includes('finance')) return denied();
     if (scope.refs === null) return fail(400, 'Sélectionnez au maximum six projets distincts.', 'Select up to six distinct projects.');
     const submodule = scope.intent === 'cash' ? financeAuthoritySubmodules.cash : scope.intent === 'billing'
       ? financeAuthoritySubmodules.billing : financeAuthoritySubmodules.overview;
-    const allowDemoExternalFounderFinanceRead = context.isFounder && Boolean(tenant.slug)
-      && isOvhDemo(process.env, request.headers.get('host') ?? new URL(request.url).host)
-      && isBoundDemoTenant({ id: tenant.id, slug: tenant.slug ?? '' });
+
     await requireOrganizationAccess({ orgId: tenant.id, module: 'finance', submodule, action: 'view',
       authorizeMembershipRoles: false, allowDemoExternalFounderFinanceRead });
 
