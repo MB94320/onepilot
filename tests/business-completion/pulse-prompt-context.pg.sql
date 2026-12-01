@@ -3,12 +3,30 @@
 RESET role;
 \ir ../../docs/p6one-v18/candidates/pulse-private-history/pulse-private-history-context.sql
 
-DO $$BEGIN
-  IF has_function_privilege('anon','public.p6_pulse_prompt_context(uuid,text,uuid,uuid,text,boolean,jsonb)','EXECUTE') OR
-     has_function_privilege('service_role','public.p6_pulse_prompt_context(uuid,text,uuid,uuid,text,boolean,jsonb)','EXECUTE') THEN
-    RAISE EXCEPTION 'unexpected access';
+DO $acl$
+DECLARE
+  public_fn regprocedure := 'public.p6_pulse_prompt_context(uuid,text,uuid,uuid,text,boolean,jsonb)';
+  private_fn regprocedure := 'p6one_pulse.manage_prompt_context(uuid,text,uuid,uuid,text,boolean,jsonb)';
+  grantee text;
+BEGIN
+  IF (SELECT prosecdef FROM pg_proc WHERE oid=public_fn)
+     OR NOT (SELECT prosecdef FROM pg_proc WHERE oid=private_fn) THEN
+    RAISE EXCEPTION 'security mode of Pulse SQL functions is incorrect';
   END IF;
-END$$;
+  FOREACH grantee IN ARRAY ARRAY['anon','service_role'] LOOP
+    IF has_function_privilege(grantee,public_fn,'EXECUTE') OR has_function_privilege(grantee,private_fn,'EXECUTE') THEN
+      RAISE EXCEPTION 'unexpected access for %',grantee;
+    END IF;
+  END LOOP;
+  IF NOT has_function_privilege('authenticated',public_fn,'EXECUTE')
+    OR NOT has_function_privilege('authenticated',private_fn,'EXECUTE') THEN
+    RAISE EXCEPTION 'authenticated execute grant missing';
+  END IF;
+  IF has_schema_privilege('authenticated','p6one_pulse','USAGE') THEN
+    RAISE EXCEPTION 'private schema usage granted by candidate';
+  END IF;
+END
+$acl$;
 SET ROLE authenticated;
 SET pulse.fixture.tenant='00000000-0000-4000-8000-000000000001';
 SET pulse.fixture.uid='10000000-0000-4000-8000-000000000001';
@@ -69,6 +87,7 @@ RESET role;
 DO $rollback$
 BEGIN
   IF to_regprocedure('public.p6_pulse_prompt_context(uuid,text,uuid,uuid,text,boolean,jsonb)') IS NOT NULL OR
+     to_regprocedure('p6one_pulse.manage_prompt_context(uuid,text,uuid,uuid,text,boolean,jsonb)') IS NOT NULL OR
      NOT EXISTS (SELECT FROM p6one_pulse.prompt_threads
        WHERE id='30000000-0000-4000-8000-000000000001' AND jsonb_array_length(prompts)=2
          AND prompts->1 ? 'replay') THEN

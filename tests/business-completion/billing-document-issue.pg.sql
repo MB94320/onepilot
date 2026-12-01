@@ -129,3 +129,15 @@ BEGIN
 END
 $proof$;
 ROLLBACK;
+
+-- Persistent only inside the disposable test container, for concurrent clients.
+INSERT INTO auth.users VALUES ('10000000-0000-0000-0000-000000000011');
+INSERT INTO public.organizations VALUES ('10000000-0000-0000-0000-000000000001');
+INSERT INTO public.external_organizations VALUES
+ ('10000000-0000-0000-0000-000000000021','10000000-0000-0000-0000-000000000001','Client concurrence',ARRAY['client']);
+INSERT INTO public.finance_billing_document_drafts(id,organization_id,kind,client_id,currency,created_by)
+ VALUES ('10000000-0000-0000-0000-000000000091','10000000-0000-0000-0000-000000000001','bl',
+   '10000000-0000-0000-0000-000000000021','EUR','10000000-0000-0000-0000-000000000011');
+INSERT INTO public.finance_billing_document_draft_lines
+ (organization_id,draft_id,line_number,description,quantity,unit,unit_price_excluding_tax)
+ VALUES ('10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000091',1,'Vérification',1,'day',100);

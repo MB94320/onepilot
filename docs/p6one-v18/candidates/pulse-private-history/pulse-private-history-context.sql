@@ -2,9 +2,9 @@ BEGIN;
 
 -- Candidate layered over the deployed private prompt history. The context is
 -- user-supplied query metadata. Results and protected source records stay out.
-CREATE FUNCTION public.p6_pulse_prompt_context(
-  p_tenant uuid, p_action text, p_thread uuid DEFAULT NULL, p_turn uuid DEFAULT NULL,
-  p_text text DEFAULT NULL, p_start boolean DEFAULT false, p_replay jsonb DEFAULT NULL
+CREATE FUNCTION p6one_pulse.manage_prompt_context(
+  p_tenant uuid, p_action text, p_thread uuid, p_turn uuid,
+  p_text text, p_start boolean, p_replay jsonb
 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $fn$
 DECLARE
@@ -57,6 +57,17 @@ BEGIN
   RETURN receipt;
 END
 $fn$;
+REVOKE ALL ON FUNCTION p6one_pulse.manage_prompt_context(uuid,text,uuid,uuid,text,boolean,jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION p6one_pulse.manage_prompt_context(uuid,text,uuid,uuid,text,boolean,jsonb) TO authenticated;
+
+CREATE FUNCTION public.p6_pulse_prompt_context(
+  p_tenant uuid, p_action text, p_thread uuid DEFAULT NULL, p_turn uuid DEFAULT NULL,
+  p_text text DEFAULT NULL, p_start boolean DEFAULT false, p_replay jsonb DEFAULT NULL
+) RETURNS jsonb
+LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog
+RETURN p6one_pulse.manage_prompt_context(p_tenant,p_action,p_thread,p_turn,p_text,p_start,p_replay);
+
 REVOKE ALL ON FUNCTION public.p6_pulse_prompt_context(uuid,text,uuid,uuid,text,boolean,jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.p6_pulse_prompt_context(uuid,text,uuid,uuid,text,boolean,jsonb) TO authenticated;
