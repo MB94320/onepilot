@@ -1,0 +1,174 @@
+"use client";
+
+import {useState, type ChangeEvent} from "react";
+import {P6Button, P6CoverageNotice} from "@/components/p6/P6Primitives";
+import {formatP6Date, formatP6Number} from "@/lib/p6-ui/formatters";
+import {
+  parseWorkingCapitalFile, type workingCapitalFromSnapshot, WorkingCapitalImportError, WORKING_CAPITAL_FILE_LIMIT,
+  workingCapitalOperatingAssets, workingCapitalOperatingLiabilities, workingCapitalNonOperating,
+} from "@/lib/finance/workingCapitalSnapshot";
+
+const copy = {
+  FR: {
+    title: "Prévisualiser le BFR depuis un fichier",
+    local: "Lecture dans ce navigateur uniquement. Les soldes importés ne sont ni consolidés, ni enregistrés, ni transmis.",
+    boundary: "Périmètre organisation uniquement, sans entité juridique. Les filtres projet et client ne s’appliquent pas au fichier.",
+    noCurrency: "Aucune devise issue des périodes financières accessibles. La prévisualisation est indisponible.",
+    currency: "Devise", noSelection: "Choisir une devise", date: "Date d’arrêté", format: "Format du fichier JSON",
+    schema: "Version 1. Renseignez sourceDocument et balances. Chaque poste comporte category, sourceLine, amountMinor (entier en unités mineures) et treatment (reconciled ou not_applicable). Un poste non applicable exige zéro et une explication.",
+    turnover: "Pour le BFR en jours de CA, ajoutez turnover avec amountMinor, from, to et sourceLine. La date to doit correspondre à la date d’arrêté.",
+    file: "Fichier JSON de soldes rapprochés (32 Kio maximum)", reading: "Lecture locale en cours…",
+    size: "Le fichier est vide ou dépasse 32 Kio.", badJson: "Le fichier ne contient pas un objet JSON valide.",
+    scope: "Le fichier doit correspondre à l’organisation, à la devise et à la date d’arrêté sélectionnées, avec legalEntityId à null.",
+    invalid: "Champ d’import invalide", unreadable: "Le navigateur n’a pas pu lire le fichier.", error: "Prévisualisation indisponible", clear: "Effacer l’aperçu",
+    source: "Source déclarée", result: "Résultats importés non consolidés", operating: "BFR d’exploitation au jour d’arrêté",
+    overall: "BFR global au jour d’arrêté", days: "BFR d’exploitation en jours de CA",
+    unavailable: "Non calculable", overflow: "Un montant dépasse la précision prise en charge.",
+    missingOperating: "Postes d’exploitation manquants", missingOther: "Postes hors exploitation manquants",
+    inventoryAndWorkInProgress: "Stocks et encours", tradeReceivables: "Créances clients",
+    supplierAdvances: "Avances fournisseurs", otherOperatingReceivables: "Autres créances d’exploitation",
+    tradePayables: "Dettes fournisseurs", customerAdvances: "Avances clients",
+    otherOperatingPayables: "Autres dettes d’exploitation", nonOperatingReceivables: "Créances hors exploitation",
+    nonOperatingPayables: "Dettes hors exploitation",
+  },
+  EN: {
+    title: "Preview working capital from a file",
+    local: "This browser reads the file locally. Imported balances are not consolidated, saved or transmitted.",
+    boundary: "Organisation scope only, with no legal entity. Project and customer filters do not apply to the file.",
+    noCurrency: "No currency is known from accessible financial periods. The preview is unavailable.",
+    currency: "Currency", noSelection: "Choose a currency", date: "Reporting date", format: "JSON file format",
+    schema: "Version 1. Supply sourceDocument and balances. Each balance has category, sourceLine, amountMinor (integer in minor units) and treatment (reconciled or not_applicable). A non-applicable balance needs zero and an explanation.",
+    turnover: "For working capital in revenue days, add turnover with amountMinor, from, to and sourceLine. The to date must match the reporting date.",
+    file: "JSON file of reconciled balances (32 KiB maximum)", reading: "Reading the file locally…",
+    size: "The file is empty or exceeds 32 KiB.", badJson: "The file does not contain a valid JSON object.",
+    scope: "The file must match the selected organisation, currency and reporting date, with legalEntityId set to null.",
+    invalid: "Invalid import field", unreadable: "The browser could not read the file.", error: "Preview unavailable", clear: "Clear preview",
+    source: "Declared source", result: "Unconsolidated imported results", operating: "Operating working capital at reporting date",
+    overall: "Total working capital at reporting date", days: "Operating working capital in revenue days",
+    unavailable: "Not computable", overflow: "An amount exceeds supported precision.",
+    missingOperating: "Missing operating balances", missingOther: "Missing non-operating balances",
+    inventoryAndWorkInProgress: "Inventory and work in progress", tradeReceivables: "Trade receivables",
+    supplierAdvances: "Supplier advances", otherOperatingReceivables: "Other operating receivables",
+    tradePayables: "Trade payables", customerAdvances: "Customer advances",
+    otherOperatingPayables: "Other operating payables", nonOperatingReceivables: "Non-operating receivables",
+    nonOperatingPayables: "Non-operating payables",
+  },
+} as const;
+
+const categories = [...workingCapitalOperatingAssets, ...workingCapitalOperatingLiabilities, ...workingCapitalNonOperating];
+
+const inputClass = "mt-1 block w-full min-w-0 rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px] dark:border-slate-600 dark:bg-slate-900";
+
+export type FinanceWorkingCapitalScope = {
+  organizationId: string;
+  organizationName: string;
+  currencies: readonly string[];
+  reportingDate: string;
+};
+
+function minorMoney(value: number | null, currency: string, locale: string, fallback: string) {
+  if (value === null) return fallback;
+  const formatter = new Intl.NumberFormat(locale, {style: "currency", currency});
+  const digits = formatter.resolvedOptions().maximumFractionDigits ?? 0;
+  const divisor = BigInt(10) ** BigInt(digits);
+  const minor = BigInt(Math.abs(value));
+  const major = minor / divisor;
+  return formatter.formatToParts(value < 0 ? (major === BigInt(0) ? -0 : -major) : major)
+    .map(part => part.type === "fraction" ? String(minor % divisor).padStart(digits, "0") : part.value).join("");
+}
+
+export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" | "EN"; scope: FinanceWorkingCapitalScope}) {
+  const labels = copy[language];
+  const locale = language === "FR" ? "fr" : "en";
+  const [currency, setCurrency] = useState(scope.currencies.length === 1 ? scope.currencies[0] : "");
+  const [date, setDate] = useState(scope.reportingDate);
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<ReturnType<typeof workingCapitalFromSnapshot> | null>(null);
+
+  function clear() {
+    setError(null);
+    setResult(null);
+  }
+
+  async function readImport(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    clear();
+    if (!file || !scope.currencies.includes(currency) || !date) return;
+    if (file.size === 0 || file.size > WORKING_CAPITAL_FILE_LIMIT) {
+      setError(labels.size);
+      return;
+    }
+    setReading(true);
+    try {
+      const parsed = parseWorkingCapitalFile(await file.text(), file.size, {
+        organizationId: scope.organizationId, legalEntityId: null, asOf: date, currency,
+      });
+      setResult(parsed);
+    } catch (reason) {
+      const field = reason instanceof WorkingCapitalImportError ? reason.field : "file.read";
+      setError(field === "file.size" ? labels.size : field === "file.json" ? labels.badJson : field === "file.read" ? labels.unreadable :
+        field === "scope" || field.startsWith("scope.") ? labels.scope : `${labels.invalid} · ${field}`);
+    } finally {
+      setReading(false);
+    }
+  }
+
+  return <details className="mt-3 border-t border-slate-200 pt-2 text-[13px] dark:border-slate-700">
+    <summary className="cursor-pointer rounded font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">{labels.title}</summary>
+    <div className="mt-2 space-y-3">
+      <p>{labels.local}</p>
+      <p>{scope.organizationName} · {labels.boundary}</p>
+      {scope.currencies.length === 0 ? <p role="status">{labels.noCurrency}</p> : <>
+        <fieldset disabled={reading} className="grid gap-2 sm:grid-cols-2">
+          <label>{labels.currency}
+            <select className={inputClass} value={currency} onChange={event => {clear(); setCurrency(event.target.value);}}>
+              {!currency && <option value="">{labels.noSelection}</option>}
+              {scope.currencies.map(code => <option key={code} value={code}>{code}</option>)}
+            </select>
+          </label>
+          <label>{labels.date}
+            <input className={inputClass} type="date" value={date}
+              onChange={event => {clear(); setDate(event.target.value);}} />
+          </label>
+          <label className="sm:col-span-2">{labels.file}
+            <input className={inputClass} type="file" accept=".json,application/json" disabled={!currency || !date}
+              onChange={readImport} />
+          </label>
+        </fieldset>
+        <details>
+          <summary className="cursor-pointer font-medium">{labels.format}</summary>
+          <p className="mt-1">{labels.schema}</p>
+          <pre className="mt-1 overflow-x-auto rounded bg-slate-100 p-2 text-xs dark:bg-slate-800">{JSON.stringify({
+            version: 1,
+            scope: {organizationId: scope.organizationId, legalEntityId: null, asOf: date, currency},
+            sourceDocument: "",
+            balances: [],
+          }, null, 2)}</pre>
+          <p className="mt-1">{labels.turnover}</p>
+          <ul className="mt-1 flex flex-wrap gap-x-3">
+            {categories.map(category => <li key={category}><code>{category}</code></li>)}
+          </ul>
+        </details>
+      </>}
+      {reading && <p role="status">{labels.reading}</p>}
+      {error && <P6CoverageNotice title={labels.error} tone="warning">{error}</P6CoverageNotice>}
+      {result && <section aria-label={labels.result} className="space-y-2 rounded border border-slate-200 p-3 dark:border-slate-700">
+        <p role="status" className="font-semibold">{labels.result}</p>
+        <p className="break-words">{labels.source} · {result.sourceDocument} · {formatP6Date(result.scope.asOf, {locale})} · {result.scope.currency}</p>
+        <dl className="grid gap-2 sm:grid-cols-3">
+          {([
+            [labels.operating, minorMoney(result.operatingMinor, result.scope.currency, locale, labels.unavailable)],
+            [labels.overall, minorMoney(result.overallMinor, result.scope.currency, locale, labels.unavailable)],
+            [labels.days, formatP6Number(result.operatingDays, {locale, precision: 1, fallback: labels.unavailable})],
+          ] as const).map(([label, amount]) => <div key={label}><dt>{label}</dt><dd className="font-medium tabular-nums">{amount}</dd></div>)}
+        </dl>
+        {result.missingOperating.length > 0 && <p>{labels.missingOperating} · {result.missingOperating.map(key => labels[key]).join(", ")}</p>}
+        {result.missingNonOperating.length > 0 && <p>{labels.missingOther} · {result.missingNonOperating.map(key => labels[key]).join(", ")}</p>}
+        {result.overflow && <p>{labels.overflow}</p>}
+        <P6Button onClick={clear}>{labels.clear}</P6Button>
+      </section>}
+    </div>
+  </details>;
+}

@@ -1594,6 +1594,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
       contextRows={closureContextRows}
       showCutOff={showClosureReview}
       showCashCoverage={showCashCoverage}
+      workingCapitalScope={showCashCoverage && data?.organization ? {
+        organizationId, organizationName: data.organization.name, reportingDate: asOf,
+        currencies: financeCollectionCurrencyCoverage(periods.map(row => row.currency)).currencies,
+      } : undefined}
       receivables={consolidatedCurrency && totals.outstanding !== null ? consolidatedMoney(totals.outstanding) : null}
       onOpenPeriod={id => {
         const source = visible.find(row => row.id === id);

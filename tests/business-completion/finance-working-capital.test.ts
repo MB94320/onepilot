@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  importWorkingCapitalSnapshot, parseWorkingCapitalFile, workingCapitalFromSnapshot, WorkingCapitalImportError, WORKING_CAPITAL_FILE_LIMIT,
+} from "../../src/lib/finance/workingCapitalSnapshot.ts";
+
+const scope = {organizationId: "demo-org", legalEntityId: "demo-legal-entity", asOf: "2026-03-31", currency: "EUR"};
+const row = (category: string, amountMinor: number) => ({
+  category, amountMinor, treatment: "reconciled", sourceLine: `journal/${category}`,
+});
+const operating = [
+  row("inventoryAndWorkInProgress", 700), row("tradeReceivables", 500),
+  row("supplierAdvances", 100), row("otherOperatingReceivables", 40),
+  row("tradePayables", 300), row("customerAdvances", 200), row("otherOperatingPayables", 40),
+];
+const nonOperating = [row("nonOperatingReceivables", 45), row("nonOperatingPayables", 65)];
+const turnover = {amountMinor: 2400, from: "2026-01-01", to: scope.asOf, sourceLine: "journal/net-revenue"};
+const snapshot = {version: 1, scope, sourceDocument: "reconciled-balance", balances: [...operating, ...nonOperating], turnover};
+
+test("BFR at cut-off uses classified balances and turnover on the same perimeter", () => {
+  const result = workingCapitalFromSnapshot(snapshot, scope);
+  assert.equal(result.operatingMinor, 800);
+  assert.equal(result.overallMinor, 780);
+  assert.equal(result.turnoverDays, 90);
+  assert.equal(result.operatingDays, 30);
+  assert.deepEqual(result.missingOperating, []);
+  assert.deepEqual(result.missingNonOperating, []);
+});
+
+test("customer receivables alone cannot establish BFR, and the source reference is required", () => {
+  const result = workingCapitalFromSnapshot({...snapshot, balances: [operating[1]]}, scope);
+  assert.equal(result.operatingMinor, null);
+  assert.equal(result.overallMinor, null);
+  assert.equal(result.operatingDays, null);
+  assert.ok(result.missingOperating.includes("tradePayables"));
+  assert.throws(() => importWorkingCapitalSnapshot({...snapshot, sourceDocument: " "}, scope), WorkingCapitalImportError);
+});
+
+test("explicit zero and documented inapplicability differ from absence", () => {
+  const zeroes = operating.map(balance => ({...balance, amountMinor: 0}));
+  const explained = [...zeroes.slice(1), {...zeroes[0], treatment: "not_applicable", explanation: "Service operation"}];
+  const result = workingCapitalFromSnapshot({...snapshot, balances: explained}, scope);
+  assert.equal(result.operatingMinor, 0);
+  assert.equal(result.overallMinor, null);
+  assert.equal(result.operatingDays, 0);
+  assert.throws(() => importWorkingCapitalSnapshot({...snapshot, balances: [
+    {...zeroes[0], treatment: "not_applicable"},
+  ]}, scope), WorkingCapitalImportError);
+});
+
+test("entity, currency, dates and double-counted source identifiers are rejected", () => {
+  for (const wrong of [
+    {...scope, legalEntityId: "another-entity"}, {...scope, organizationId: "another-organisation"},
+    {...scope, currency: "USD"}, {...scope, asOf: "2026-04-30"}, {...scope, asOf: "2026-02-31"},
+  ]) {
+    assert.throws(() => importWorkingCapitalSnapshot({...snapshot, scope: wrong}, scope), WorkingCapitalImportError);
+  }
+  assert.throws(() => importWorkingCapitalSnapshot({...snapshot, balances: [operating[0], operating[0]]}, scope), WorkingCapitalImportError);
+  assert.throws(() => importWorkingCapitalSnapshot({...snapshot, balances: [
+    operating[0], {...operating[1], sourceLine: operating[0].sourceLine.toUpperCase()},
+  ]}, scope), WorkingCapitalImportError);
+  assert.throws(() => importWorkingCapitalSnapshot({...snapshot, balances: [
+    {...operating[0], amountMinor: 3.14},
+  ]}, scope), WorkingCapitalImportError);
+});
+
+test("negative BFR remains a signed result and cannot be divided by zero turnover", () => {
+  const source = operating.map(balance => ({
+    ...balance, amountMinor: balance.category === "tradePayables" ? 1000 : 0,
+  }));
+  const result = workingCapitalFromSnapshot({...snapshot, balances: source, turnover: {...turnover, amountMinor: 0}}, scope);
+  assert.equal(result.operatingMinor, -1000);
+  assert.equal(result.operatingDays, null);
+});
+
+test("scoped balances use precise minor units and guard overflow and mismatched turnover dates", () => {
+  const huge = operating.map(balance => ({
+    ...balance, amountMinor: balance.category === "tradePayables" ? 0 : Number.MAX_SAFE_INTEGER,
+  }));
+  const result = workingCapitalFromSnapshot({...snapshot, balances: huge, turnover: null}, scope);
+  assert.equal(result.operatingMinor, null);
+  assert.equal(result.overflow, true);
+  assert.throws(() => importWorkingCapitalSnapshot({...snapshot, turnover: {...turnover, to: "2026-03-30"}}, scope), WorkingCapitalImportError);
+});
+
+test("local JSON file is size-bounded and must match the explicit organisation-wide scope", () => {
+  const orgScope = {...scope, legalEntityId: null};
+  const json = JSON.stringify({...snapshot, scope: orgScope});
+  assert.equal(parseWorkingCapitalFile(json, Buffer.byteLength(json), orgScope).operatingMinor, 800);
+  const bom = "\uFEFF" + json;
+  assert.equal(parseWorkingCapitalFile(bom, Buffer.byteLength(bom), orgScope).overallMinor, 780);
+  assert.throws(() => parseWorkingCapitalFile(json, Buffer.byteLength(json), scope), /:scope$/);
+  assert.throws(() => parseWorkingCapitalFile(json, WORKING_CAPITAL_FILE_LIMIT + 1, orgScope), /:file.size$/);
+  assert.throws(() => parseWorkingCapitalFile("{}".repeat(WORKING_CAPITAL_FILE_LIMIT / 2), 1, orgScope), /:file.size$/);
+  assert.throws(() => parseWorkingCapitalFile("éé", 2, orgScope), /:file.size$/);
+  assert.throws(() => parseWorkingCapitalFile("{", 1, orgScope), /:file.json$/);
+});

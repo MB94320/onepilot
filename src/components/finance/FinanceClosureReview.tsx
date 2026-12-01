@@ -2,6 +2,7 @@
 
 import {ChevronDown, ClipboardCheck, Scale} from "lucide-react";
 import {FinanceClosureTracking} from "./FinanceClosureTracking";
+import {FinanceWorkingCapitalPreview, type FinanceWorkingCapitalScope} from "./FinanceWorkingCapitalPreview";
 import {P6DataTable} from "@/components/p6/P6DataTable";
 import {P6Button, P6CoverageNotice, P6SectionCard} from "@/components/p6/P6Primitives";
 import {financeClosurePeriodCoverage, financeClosureReview, financeExpectedReceipts, type FinanceClosureSourceRow} from "@/lib/finance/closureReview";
@@ -70,6 +71,7 @@ type Props = {
   onOpenPeriod?: (id: string) => void;
   showCutOff?: boolean;
   showCashCoverage?: boolean;
+  workingCapitalScope?: FinanceWorkingCapitalScope;
   receivables?: string | null;
   canCopy?: boolean;
   canExport?: boolean;
@@ -77,7 +79,7 @@ type Props = {
 
 export function FinanceClosureReview({
   language, organizationId, rows, contextRows, onOpenPeriod, showCutOff = true, showCashCoverage = false,
-  receivables, canCopy = false, canExport = false,
+  receivables, workingCapitalScope, canCopy = false, canExport = false,
 }: Props) {
   const labels = copy[language];
   const locale = language === "EN" ? "en" : "fr";
@@ -160,6 +162,8 @@ export function FinanceClosureReview({
         </div>)}
       </dl>
       <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">{labels.missingBalances}</p>
+      {workingCapitalScope && <FinanceWorkingCapitalPreview key={[workingCapitalScope.organizationId, workingCapitalScope.reportingDate,
+        ...workingCapitalScope.currencies].join(":")} language={language} scope={workingCapitalScope} />}
       {expectedReceipts && <details className="group mt-3 border-t border-slate-200 pt-2 dark:border-slate-700">
         <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
           <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />{labels.forecastTitle}
