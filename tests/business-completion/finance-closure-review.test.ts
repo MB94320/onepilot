@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {financeClosureReview, financeExpectedReceipts, type FinanceClosureSourceRow} from "../../src/lib/finance/closureReview.ts";
+import {financeClosurePeriodCoverage, financeClosureReview, financeExpectedReceipts, type FinanceClosureSourceRow} from "../../src/lib/finance/closureReview.ts";
 
 const december: FinanceClosureSourceRow = {
   id: "december", projectId: "orion", projectCode: "PRJ-2026-003", projectLabel: "ORION",
@@ -38,8 +38,23 @@ test("absent sources remain unavailable and explicit zero stays indicative", () 
   }], []);
   assert.equal(review[0].status, "missing");
   assert.equal(review[0].production, null);
+  assert.deepEqual(review[0].missingSources, ["currency", "production"]);
   assert.equal(review[1].status, "indicative");
   assert.equal(review[1].fae, 0);
+});
+
+test("monthly and annual review counts the filtered source rows without creating missing months", () => {
+  const coverage = financeClosurePeriodCoverage(financeClosureReview([
+    december,
+    {...november, id: "incomplete", period: {...november.period, invoiced_amount: null}},
+    {...december, id: "without-gap", period: {...december.period, unbilled_revenue_amount: 0}},
+    {...december, id: "prior", period: {...december.period, period_start: "2025-11-01"}},
+    {...december, id: "undated", period: {...december.period, period_start: "2026-02-31"}},
+  ], [november, december]));
+  assert.equal(coverage.undated, 1);
+  assert.deepEqual(coverage.entries.map(({period, total, missing, review, indicative}) => [period, total, missing, review, indicative]), [
+    ["2026", 3, 1, 1, 1], ["2026-12", 2, 0, 1, 1], ["2026-11", 1, 1, 0, 0], ["2025", 1, 0, 1, 0], ["2025-11", 1, 0, 1, 0],
+  ]);
 });
 
 const cashSource: FinanceClosureSourceRow = {

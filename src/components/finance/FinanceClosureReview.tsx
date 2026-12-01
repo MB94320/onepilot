@@ -3,7 +3,7 @@
 import {ChevronDown, ClipboardCheck, Scale} from "lucide-react";
 import {P6DataTable} from "@/components/p6/P6DataTable";
 import {P6Button, P6CoverageNotice, P6SectionCard} from "@/components/p6/P6Primitives";
-import {financeClosureReview, financeExpectedReceipts, type FinanceClosureSourceRow} from "@/lib/finance/closureReview";
+import {financeClosurePeriodCoverage, financeClosureReview, financeExpectedReceipts, type FinanceClosureSourceRow} from "@/lib/finance/closureReview";
 import {formatP6Currency, formatP6Date, formatP6Month} from "@/lib/p6-ui/formatters";
 
 export type {FinanceClosureSourceRow};
@@ -16,7 +16,10 @@ const copy = {
     empty: "Aucun écart ou montant manquant dans les périodes affichées.",
     project: "Projet", period: "Période", production: "CA reconnu", invoiced: "CA facturé", currency: "Devise",
     fae: "FAE", pca: "PCA", revenueTerms: "FAE · Factures à établir. PCA · Produits constatés d’avance.",
-    status: "État de revue", missing: "Sources incomplètes", reviewState: "À justifier",
+    status: "État de revue", missing: "Sources incomplètes", reviewState: "À justifier", missingFields: "Champs manquants",
+    coverageTitle: "Revue mensuelle et annuelle", coverageType: "Niveau", year: "Année", month: "Mois",
+    sourceRows: "Lignes source", noGap: "Sans écart indicatif", undated: (count: number) => `Lignes sans période valide : ${count}.`,
+    coverageDescription: "Lignes financières visibles dans le périmètre filtré, regroupées par année et mois. Le calendrier de clôture et les responsables restent à établir.",
     invoiceLeads: "Factures à rapprocher", more: (count: number) => `+${count} autre(s)`, open: "Ouvrir la période",
     workingCapital: "BFR · Besoin en fonds de roulement",
     workingCapitalDescription: "Les indicateurs du cycle client sont disponibles dans leur propre périmètre.",
@@ -38,7 +41,10 @@ const copy = {
     empty: "No differences or missing amounts in the displayed periods.",
     project: "Project", period: "Period", production: "Recognised revenue", invoiced: "Invoiced revenue", currency: "Currency",
     fae: "FAE", pca: "PCA", revenueTerms: "FAE · Unbilled revenue. PCA · Deferred revenue.",
-    status: "Review status", missing: "Incomplete sources", reviewState: "Evidence required",
+    status: "Review status", missing: "Incomplete sources", reviewState: "Evidence required", missingFields: "Missing fields",
+    coverageTitle: "Monthly and annual review", coverageType: "Level", year: "Year", month: "Month",
+    sourceRows: "Source rows", noGap: "No indicative difference", undated: (count: number) => `Rows without a valid period: ${count}.`,
+    coverageDescription: "Visible financial rows in the filtered scope, grouped by year and month. The closing calendar and reviewers still need to be established.",
     invoiceLeads: "Invoices to reconcile", more: (count: number) => `+${count} more`, open: "Open period",
     workingCapital: "BFR · Working capital requirement",
     workingCapitalDescription: "Customer cycle indicators remain available within their own scope.",
@@ -74,7 +80,9 @@ export function FinanceClosureReview({
   const labels = copy[language];
   const locale = language === "EN" ? "en" : "fr";
   const expectedReceipts = showCashCoverage ? financeExpectedReceipts(rows, contextRows) : null;
-  const reviewRows = showCutOff ? financeClosureReview(rows, contextRows).filter(row => row.status !== "indicative") : [];
+  const allReviewRows = showCutOff ? financeClosureReview(rows, contextRows) : [];
+  const reviewRows = allReviewRows.filter(row => row.status !== "indicative");
+  const coverage = showCutOff ? financeClosurePeriodCoverage(allReviewRows) : null;
   const money = (amount: number | null, currency: string | null) =>
     currency ? formatP6Currency(amount, {locale, currency, precision: 2, fallback: "—"}) : "—";
   const invoiceLabels = (row: typeof reviewRows[number]) => [
@@ -90,6 +98,26 @@ export function FinanceClosureReview({
         <p>{labels.evidence}</p>
         <p className="mt-1">{labels.revenueTerms}</p>
       </P6CoverageNotice>
+      {coverage && coverage.entries.length > 0 && <details className="group mt-3">
+        <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
+          <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />{labels.coverageTitle}
+        </summary>
+        <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{labels.coverageDescription}</p>
+        <div className="mt-3">
+          <P6DataTable contextKey="finance-closure-period-coverage" label={labels.coverageTitle} rows={coverage.entries}
+            initialDensity="compact" canCopy={canCopy} canExport={canExport} exportConfig={{fileName: "onepilot-finance-closure-period-coverage"}}
+            columns={[
+              {key: "period", label: labels.period, value: row => row.period,
+                displayValue: row => row.kind === "month" ? formatP6Month(row.period, {locale}) : row.period},
+              {key: "type", label: labels.coverageType, value: row => row.kind === "month" ? labels.month : labels.year},
+              {key: "total", label: labels.sourceRows, value: row => row.total},
+              {key: "missing", label: labels.missing, value: row => row.missing},
+              {key: "review", label: labels.reviewState, value: row => row.review},
+              {key: "indicative", label: labels.noGap, value: row => row.indicative},
+            ]} />
+        </div>
+      </details>}
+      {coverage && coverage.undated > 0 && <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{labels.undated(coverage.undated)}</p>}
       {reviewRows.length ? <details className="group mt-3">
         <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
           <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />
@@ -108,6 +136,7 @@ export function FinanceClosureReview({
               {key: "fae", label: labels.fae, value: row => row.fae, displayValue: row => money(row.fae, row.currency)},
               {key: "pca", label: labels.pca, value: row => row.pca, displayValue: row => money(row.pca, row.currency)},
               {key: "status", label: labels.status, value: row => row.status === "missing" ? labels.missing : labels.reviewState},
+              {key: "missing", label: labels.missingFields, value: row => row.missingSources.map(key => labels[key]).join(" · ") || "—"},
               {key: "leads", label: labels.invoiceLeads, value: row => invoiceLabels(row).join(" | ") || "—",
                 render: row => <div className="space-y-1">{invoiceLabels(row).map(label => <p key={label}>{label}</p>)}</div>},
             ]} />

@@ -49,7 +49,7 @@ const copy = {
     conflict: 'Version modifiée entre-temps. Rouvrez ce brouillon avant de le modifier.', add: 'Ajouter une ligne',
     duplicate: 'Dupliquer', remove: 'Retirer', reorder: 'Monter', description: 'Désignation', qty: 'Quantité',
     unit: 'Unité', price: 'Prix unitaire HT', lineTotal: 'Total ligne HT', total: 'Total HT',
-    missing: 'Complétez ou corrigez les lignes pour afficher le total.', customersUnavailable: 'Registre des clients indisponible.',
+    missing: 'Complétez ou corrigez les lignes pour afficher le total.', customersUnavailable: 'Registre des clients indisponible.', customerScopeDenied: 'La lecture des tiers Commerce exige un rôle métier autorisé dans cette organisation.', noVisibleCustomers: 'Aucun client actif visible dans ce périmètre.',
     pct: 'Pour un pourcentage, le prix unitaire est la base contractuelle HT à laquelle ce pourcentage est appliqué.',
     units: ['Heure', 'Jour', 'Unité', 'Forfait', 'Pourcentage'] },
   EN: { bl: 'New delivery note', bdf: 'New billing request', close: 'Close form', customer: 'Customer',
@@ -72,7 +72,7 @@ const copy = {
     conflict: 'The version changed. Reopen this draft before editing it.', add: 'Add line',
     duplicate: 'Duplicate', remove: 'Remove', reorder: 'Move up', description: 'Description', qty: 'Quantity',
     unit: 'Unit', price: 'Unit price excluding tax', lineTotal: 'Line total excluding tax', total: 'Total excluding tax',
-    missing: 'Incomplete or invalid lines prevent the total from being calculated.', customersUnavailable: 'Customer register unavailable.',
+    missing: 'Incomplete or invalid lines prevent the total from being calculated.', customersUnavailable: 'Customer register unavailable.', customerScopeDenied: 'Reading Commerce accounts requires an authorised business role in this organisation.', noVisibleCustomers: 'No active customers are visible in this scope.',
     pct: 'For a percentage, the unit price is the contractual amount excluding tax to which the percentage applies.',
     units: ['Hour', 'Day', 'Unit', 'Fixed price', 'Percentage'] },
 } as const;
@@ -133,11 +133,24 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
   const [error, setError] = useState('');
   const [rows, setRows] = useState<Row[]>(() => draft?.lines.map((line, index) => ({...line, key: index + 1})) ?? [blankLine(1)]);
   const clients = useQuery({ queryKey: ['billing-draft-clients', organizationId], retry: false, gcTime: 0,
-    queryFn: async () => {
-      const result = await createClient().from('external_organizations').select('id,legal_name')
-        .eq('organization_id', organizationId).contains('roles', ['client']).order('legal_name').order('id').limit(200);
-      if (result.error) throw result.error;
-      return result.data;
+    queryFn: async ({signal}) => {
+      const db = createClient();
+      const [role, commerce] = await Promise.all([
+        db.rpc('current_organization_role', {target_organization_id: organizationId}).abortSignal(signal),
+        db.rpc('p6one_authorize' as never, {
+          p_organization_id: organizationId, p_module_key: 'commerce', p_permission_key: 'READ',
+        } as never).abortSignal(signal),
+      ]);
+      if (role.error || commerce.error) throw Error('BILLING_CLIENT_SOURCE_UNAVAILABLE');
+      // Keep client records under Commerce RLS, including each object's explicit deny.
+      if (!['tenant_owner', 'tenant_admin', 'manager', 'member'].includes(role.data ?? '') || commerce.data !== true) {
+        return {state: 'restricted' as const, customers: []};
+      }
+      const customers = await resourcePagedCollection<{id: string; legal_name: string}>((from, to) => db
+        .from('external_organizations').select('id,legal_name', {count: 'exact'})
+        .eq('organization_id', organizationId).eq('status', 'ACTIVE').contains('roles', ['client'])
+        .order('legal_name').order('id').range(from, to).abortSignal(signal), row => row.id, 100, 1_000);
+      return {state: 'readable' as const, customers};
     },
   });
   const storage = useQuery({ queryKey: ['billing-draft-storage', organizationId], retry: false, gcTime: 0,
@@ -231,7 +244,11 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
       else byLot.set(key, {orderId: line.orderId, lot: line.lotLabel, cents: line.totalCents});
     }
   }
-  const clientName = clients.data?.find(client => client.id === clientId)?.legal_name;
+  const visibleCustomers = clients.data?.customers ?? [];
+  const clientName = visibleCustomers.find(client => client.id === clientId)?.legal_name;
+  const customerStatus = clients.isError ? labels.customersUnavailable
+    : clients.data?.state === 'restricted' ? labels.customerScopeDenied
+    : clients.isSuccess && visibleCustomers.length === 0 ? labels.noVisibleCustomers : null;
   const preview = clientName && value.ok && periodValid && !hasMissingReferences
     && value.lines.every(line => !line.orderId || Boolean(orderReferences.get(line.orderId)))
     ? billingDraftPdfConfig({kind, language, value, client: clientName, customerReference, periodStart, periodEnd, orderReferences, byLot,
@@ -266,7 +283,7 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
   });
 
   async function saveDraft() {
-    if (saving.current || !value.ok || !periodValid || !storage.data || hasMissingReferences || snapshot === savedSnapshot) return;
+    if (saving.current || !clientName || !value.ok || !periodValid || !storage.data || hasMissingReferences || snapshot === savedSnapshot) return;
     saving.current = true;
     setBusy(true);
     setError('');
@@ -292,10 +309,10 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
       <fieldset disabled={busy} className="space-y-3">
         <p className="text-sm">{labels.preview}</p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className={p6Typography.label}>{labels.customer}<select className={goldenInputClassName} value={clientId} onChange={event => changeClient(event.target.value)} disabled={Boolean(receipt)}>
+          <label className={p6Typography.label}>{labels.customer}<select className={goldenInputClassName} value={clientId} onChange={event => changeClient(event.target.value)} disabled={Boolean(receipt) || clients.isPending || Boolean(customerStatus)} aria-describedby={customerStatus ? "billing-draft-client-status" : undefined}>
             <option value="">{labels.select}</option>
-            {receipt && !clients.data?.some(row => row.id === clientId) && <option value={clientId}>{clientId}</option>}
-            {clients.data?.map(row => <option key={row.id} value={row.id}>{row.legal_name}</option>)}
+            {receipt && !visibleCustomers.some(row => row.id === clientId) && <option value={clientId}>{clientId}</option>}
+            {visibleCustomers.map(row => <option key={row.id} value={row.id}>{row.legal_name}</option>)}
           </select></label>
           <label className={p6Typography.label}>{labels.currency}<input className={goldenInputClassName} value={currency} maxLength={3} onChange={event => setCurrency(event.target.value.toUpperCase())} readOnly={Boolean(receipt)} /></label>
           <label className={p6Typography.label}>{labels.start}<input className={goldenInputClassName} type="date" value={periodStart} onChange={event => setStart(event.target.value)} /></label>
@@ -305,7 +322,7 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
           <label className={p6Typography.label}>{labels.clientRef}<input className={goldenInputClassName} value={customerReference} maxLength={200} onChange={event => setCustomerReference(event.target.value)} /></label>
           <label className={p6Typography.label}>{labels.notes}<textarea className={goldenInputClassName} value={observations} maxLength={8000} onChange={event => setObservations(event.target.value)} /></label>
         </div>
-        {clients.isError && <p role="status">{labels.customersUnavailable}</p>}
+        {customerStatus && <p id="billing-draft-client-status" role="status">{customerStatus}</p>}
         {orders.isError && <p role="status">{labels.ordersUnavailable}</p>}
         <ol className="space-y-3">{rows.map((row, index) => {
           const version = row.orderId ? orderVersions.get(row.orderId) : undefined;
@@ -427,7 +444,7 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
       {receipt && <p className="break-all text-sm" role="status">{snapshot === savedSnapshot ? labels.saved : labels.draftId} · {receipt.id}</p>}
       {error && <p role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <P6Button variant="primary" type="submit" disabled={!storage.data || !value.ok || !periodValid || hasMissingReferences || busy || snapshot === savedSnapshot}>{labels.save}</P6Button>
+        <P6Button variant="primary" type="submit" disabled={!storage.data || !clientName || !value.ok || !periodValid || hasMissingReferences || busy || snapshot === savedSnapshot}>{labels.save}</P6Button>
         <P6Button variant="secondary" type="button" onClick={onClose} disabled={busy}>{labels.close}</P6Button>
       </div>
     </form>

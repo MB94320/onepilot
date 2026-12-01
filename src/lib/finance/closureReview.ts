@@ -56,8 +56,11 @@ export function financeClosureReview(
     const invoiced = p6MeasuredNumber(row.period.invoiced_amount);
     const fae = p6MeasuredNumber(row.period.unbilled_revenue_amount);
     const pca = p6MeasuredNumber(row.period.pca_amount);
-    const status = !key || !period || [production, invoiced, fae, pca].includes(null)
-      ? "missing" : fae !== 0 || pca !== 0 ? "review" : "indicative";
+    const missingSources = ([
+      ["project", row.projectId.trim() || null], ["period", period], ["currency", currency],
+      ["production", production], ["invoiced", invoiced], ["fae", fae], ["pca", pca],
+    ] as const).filter(([, value]) => value === null).map(([field]) => field);
+    const status = missingSources.length ? "missing" : fae !== 0 || pca !== 0 ? "review" : "indicative";
     const candidates = key && period && fae !== null && fae > 0
       ? [...(projectInvoices.get(key)?.values() ?? [])]
         .filter(invoice => invoice.rowId !== row.id && invoice.date.slice(0, 7) !== period.slice(0, 7))
@@ -65,8 +68,46 @@ export function financeClosureReview(
       : [];
 
     return {id: row.id, projectCode: row.projectCode, projectLabel: row.projectLabel, currency, period,
-      production, invoiced, fae, pca, status, candidates} as const;
+      production, invoiced, fae, pca, status, missingSources, candidates} as const;
   });
+}
+
+type FinanceClosurePeriodCoverage = {
+  id: string;
+  period: string;
+  kind: "year" | "month";
+  total: number;
+  missing: number;
+  review: number;
+  indicative: number;
+};
+
+/** Review the period rows in the selected scope without inferring an expected calendar. */
+export function financeClosurePeriodCoverage(rows: ReturnType<typeof financeClosureReview>) {
+  const periods = new Map<string, FinanceClosurePeriodCoverage>();
+  let undated = 0;
+  function record(period: string, kind: FinanceClosurePeriodCoverage["kind"], status: typeof rows[number]["status"]) {
+    const existing = periods.get(period);
+    const summary = existing ?? {id: period, period, kind, total: 0, missing: 0, review: 0, indicative: 0};
+    summary.total++;
+    summary[status]++;
+    if (!existing) periods.set(period, summary);
+  }
+  for (const {period, status} of rows) {
+    if (!period) {
+      undated++;
+      continue;
+    }
+    record(period.slice(0, 4), "year", status);
+    record(period.slice(0, 7), "month", status);
+  }
+  const entries = [...periods.values()].sort((left, right) => {
+    const byYear = right.period.slice(0, 4).localeCompare(left.period.slice(0, 4));
+    if (byYear) return byYear;
+    if (left.kind !== right.kind) return left.kind === "year" ? -1 : 1;
+    return right.period.localeCompare(left.period);
+  });
+  return {entries, undated};
 }
 
 /** A dated collection expectation is a forecast of the recorded open balance.

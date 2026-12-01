@@ -8,6 +8,8 @@ export function pulseOperationalTopic(question: string) {
   if (delivery && billing) return 'delivery-billing';
   const evidence = /\b(ged|preuves?|justificatifs?|evidence|proof|pv|documents?)\b/.test(normalized);
   if ((delivery || /\b(?:del|liv)-/.test(normalized)) && evidence) return 'delivery-evidence';
+  if (/\b(cloture|closing)\b/.test(normalized) && /\b(controles?|control|checks?|verifi\w*|review|ecarts?|pca|fae|cut.off)\b/.test(normalized)
+    || /\b(rapproch\w*|reconcil\w*)\b/.test(normalized) && /\b(pca|fae|cut.off)\b/.test(normalized)) return 'closure-review';
   if (/\b(capacite|capacity|staffing)\b/.test(normalized)) return 'capacity';
   return null;
 }
