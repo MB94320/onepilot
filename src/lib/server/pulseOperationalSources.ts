@@ -8,13 +8,13 @@ import { formatP6Month } from '@/lib/p6-ui/formatters';
 import { readStaffingCapacityTotals } from '@/lib/projects/staffingCapacityTotals';
 
 type StaffDb = Awaited<ReturnType<typeof createClient>>;
-type SourceContext = {
+export type PulseSourceContext = {
   db: StaffDb; input: PulseBusinessInput; tenant: { id: string; slug: string | null; name: string };
   allowedModules: readonly string[]; nexaDemo: boolean;
 };
-type Outcome = { kind: 'denied' | 'unavailable' | 'invalid' } | { kind: 'reply'; reply: PulseBusinessReply };
+export type PulseSourceOutcome = { kind: 'denied' | 'unavailable' | 'invalid' } | { kind: 'reply'; reply: PulseBusinessReply };
 
-export async function readPulseOperationalSource(context: SourceContext, topic: 'risks' | 'capacity'): Promise<Outcome> {
+export async function readPulseOperationalSource(context: PulseSourceContext, topic: 'risks' | 'capacity'): Promise<PulseSourceOutcome> {
   const { db, input, tenant, allowedModules, nexaDemo } = context;
   const tenantPath = '/' + encodeURIComponent(tenant.slug ?? tenant.id);
   const scope = pulseBusinessScope(input);
@@ -84,9 +84,17 @@ export async function readPulseOperationalSource(context: SourceContext, topic: 
     for (const id of allowed) if (id) ids.push(id);
   }
   if (refs.length && ids.length !== matching.length) return { kind: 'denied' };
-  const rows = ids.length ? await resourcePagedCollection(async (from, to) => {
+  const rows = await readPulseRiskRows(db, tenant.id, ids, period);
+
+  return { kind: 'reply', reply: pulseRiskReply({
+    language: input.language, organization: tenant.name, tenantPath, rows, period, projectIds: refs.length ? ids : [],
+  }) };
+}
+
+export function readPulseRiskRows(db: StaffDb, tenantId: string, ids: string[], period: string | null) {
+  return ids.length ? resourcePagedCollection(async (from, to) => {
     let source = db.from('project_risks').select('id,code,title,project_id,status,probability,impact', { count: 'exact' })
-      .eq('organization_id', tenant.id).is('archived_at', null).eq('risk_type', 'threat').in('project_id', ids);
+      .eq('organization_id', tenantId).is('archived_at', null).eq('risk_type', 'threat').in('project_id', ids);
     if (period) {
       const end = new Date(period + '-01T00:00:00.000Z');
       end.setUTCMonth(end.getUTCMonth() + 1);
@@ -94,8 +102,4 @@ export async function readPulseOperationalSource(context: SourceContext, topic: 
     }
     return await source.order('id').range(from, to);
   }, row => row.id, 300, 3000) : [];
-
-  return { kind: 'reply', reply: pulseRiskReply({
-    language: input.language, organization: tenant.name, tenantPath, rows, period, projectIds: refs.length ? ids : [],
-  }) };
 }

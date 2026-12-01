@@ -1,6 +1,7 @@
 import {dateDay} from "../business/calendar.ts";
-import type {FinancePeriod} from "../business/financePeriods.ts";
+import {financeReceivable, type FinancePeriod} from "../business/financePeriods.ts";
 import {p6MeasuredNumber} from "../p6-ui/formatters.ts";
+import {financeReceivableReconciliation} from "./receivableReconciliation.ts";
 import {financeCollectionCurrencyCode} from "./collectionCurrencyCoverage.ts";
 
 export type FinanceClosureSourceRow = {
@@ -9,7 +10,7 @@ export type FinanceClosureSourceRow = {
   projectCode: string;
   projectLabel: string;
   currency: string | null;
-  period: FinancePeriod;
+  period: FinancePeriod & {forecast_collection_date?: unknown};
   invoiceDate?: unknown;
 };
 
@@ -66,4 +67,47 @@ export function financeClosureReview(
     return {id: row.id, projectCode: row.projectCode, projectLabel: row.projectLabel, currency, period,
       production, invoiced, fae, pca, status, candidates} as const;
   });
+}
+
+/** A dated collection expectation is a forecast of the recorded open balance.
+ * The due date is displayed independently and is never substituted for it. */
+export function financeExpectedReceipts(rows: readonly FinanceClosureSourceRow[]) {
+  const sources = rows.map(row => {
+    const reference = typeof row.period.invoice_reference === "string" ? row.period.invoice_reference.trim() : "";
+    return {row, reference, referenceKey: reference.toLowerCase()};
+  });
+  const referenceCounts = new Map<string, number>();
+  for (const {referenceKey} of sources) {
+    if (referenceKey) referenceCounts.set(referenceKey, (referenceCounts.get(referenceKey) ?? 0) + 1);
+  }
+
+  const scheduled = [];
+  let unavailable = 0;
+  let unscheduled = 0;
+  for (const {row, reference, referenceKey} of sources) {
+    const {outstanding, dueDate, terminalAttested} = financeReceivable(row.period);
+    if (terminalAttested || outstanding === 0) continue;
+
+    const currency = financeCollectionCurrencyCode(row.currency);
+    const invoiceDate = validDate(row.invoiceDate);
+    const expectedDate = validDate(row.period.forecast_collection_date);
+    const reconciliation = financeReceivableReconciliation({
+      invoiced: row.period.invoiced_amount,
+      collected: row.period.collected_amount,
+      outstandingAmount: row.period.outstanding_amount ?? row.period.outstanding,
+    });
+    if (!row.id || !row.projectId || !currency || !invoiceDate || !reference || referenceCounts.get(referenceKey) !== 1 ||
+        outstanding === null || outstanding < 0 || reconciliation.state !== "complete" || terminalAttested === false ||
+        expectedDate !== null && expectedDate < invoiceDate) {
+      unavailable++;
+      continue;
+    }
+    if (expectedDate === null) {
+      unscheduled++;
+      continue;
+    }
+    scheduled.push({id: row.id, projectCode: row.projectCode, reference, currency, amount: outstanding, dueDate, expectedDate});
+  }
+  scheduled.sort((left, right) => left.expectedDate.localeCompare(right.expectedDate) || left.reference.localeCompare(right.reference));
+  return {scheduled, unavailable, unscheduled};
 }

@@ -21,7 +21,7 @@ INSERT INTO auth.sessions VALUES
  ('20000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002','aal2',NULL),
  ('20000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000001','aal2',now()-interval '1 minute');
 
-\ir ../../docs/p6one-v18/candidates/pulse-private-history/20261201063418_p6one_pulse_private_history.sql
+\ir ../../supabase/migrations/20261201074844_p6one_pulse_private_prompt_history.sql
 DO $$BEGIN
   IF has_table_privilege('authenticated','p6one_pulse.prompt_threads','SELECT') THEN RAISE EXCEPTION 'table exposed'; END IF;
 END$$;

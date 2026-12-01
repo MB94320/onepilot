@@ -10,6 +10,7 @@ import { sameOriginBusinessRequest } from '@/lib/business/requestSecurity';
 import { financeAuthoritySubmodules } from '@/lib/finance/authorization';
 import { pulseChatIsFollowUp } from '@/lib/business/pulseChatContext';
 import { pulseOperationalTopic } from '@/lib/business/pulseOperationalTopic';
+import { readPulseProjectChain } from '@/lib/server/pulseProjectChainSource';
 import { readPulseOperationalSource } from '@/lib/server/pulseOperationalSources';
 import { resourcePagedCollection } from '@/lib/hr/resourcePagedCollection';
 import { pulseBusinessInput, pulseFinanceReply, pulseFinanceScope, type PulseBusinessReply } from '@/lib/business/pulseFinanceAnswer';
@@ -61,15 +62,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
       const nexaDemo = tenant.slug === 'nexa-conseil'
         && isBoundDemoTenant({ id: tenant.id, slug: tenant.slug })
         && isOvhDemo(process.env, request.headers.get('host') ?? new URL(request.url).host);
-      const result = await readPulseOperationalSource({ db, input, tenant, allowedModules: context.allowedModules, nexaDemo }, operational);
+      const source = { db, input, tenant, allowedModules: context.allowedModules, nexaDemo };
+      const result = operational === 'project-chain'
+        ? await readPulseProjectChain(source)
+        : await readPulseOperationalSource(source, operational);
       if (result.kind === 'reply') return reply(result.reply);
       if (result.kind === 'denied') return denied();
       if (result.kind === 'invalid') return fail(400, 'Vérifiez les références et la période demandée.', 'Check the requested references and dates.');
       return unavailable();
     }
     if (!scope) return reply({ status: 'unsupported', answer: input.language === 'EN'
-      ? 'This question does not match an available calculation. I can check recorded financial periods, evaluated risks and staffing capacity for one project.'
-      : 'Cette question ne correspond pas à un calcul disponible. Je peux vérifier les périodes financières, les risques évalués et la capacité de staffing d’un projet.', links: [] });
+      ? 'This question does not match an available calculation. I can check recorded financial periods, evaluated risks, project staffing capacity and the link between a project, its order and its risks.'
+      : 'Cette question ne correspond pas à un calcul disponible. Je peux vérifier les périodes financières, les risques évalués, la capacité de staffing et le lien entre un projet, sa commande et ses risques.', links: [] });
     if (!context.allowedModules.includes('finance')) return denied();
     if (scope.refs === null) return fail(400, 'Sélectionnez au maximum six projets distincts.', 'Select up to six distinct projects.');
     const submodule = scope.intent === 'cash' ? financeAuthoritySubmodules.cash : scope.intent === 'billing'

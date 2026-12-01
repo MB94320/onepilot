@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {financeClosureReview, type FinanceClosureSourceRow} from "../../src/lib/finance/closureReview.ts";
+import {financeClosureReview, financeExpectedReceipts, type FinanceClosureSourceRow} from "../../src/lib/finance/closureReview.ts";
 
 const december: FinanceClosureSourceRow = {
   id: "december", projectId: "orion", projectCode: "PRJ-2026-003", projectLabel: "ORION",
@@ -40,4 +40,43 @@ test("absent sources remain unavailable and explicit zero stays indicative", () 
   assert.equal(review[0].production, null);
   assert.equal(review[1].status, "indicative");
   assert.equal(review[1].fae, 0);
+});
+
+const cashSource: FinanceClosureSourceRow = {
+  id: "p1", projectId: "project-one", projectCode: "PRJ-1", projectLabel: "Project 1", currency: "EUR", invoiceDate: "2026-11-08",
+  period: {
+    period_start: "2026-11-01", invoice_reference: "FAC-01", invoiced_amount: 400, collected_amount: 100,
+    outstanding_amount: 300, invoice_due_date: "2026-12-10", forecast_collection_date: "2026-12-15",
+  },
+};
+
+test("expected receipts use reconciled open amount and keep due date distinct from the forecast", () => {
+  const projection = financeExpectedReceipts([
+    cashSource,
+    {...cashSource, id: "p2", currency: "USD", period: {...cashSource.period, invoice_reference: "FAC-02",
+      forecast_collection_date: "2026-12-09", collected_amount: 360, outstanding_amount: 40}},
+    {...cashSource, id: "p3", period: {...cashSource.period, invoice_reference: "FAC-03", forecast_collection_date: null}},
+    {...cashSource, id: "p4", period: {...cashSource.period, invoice_reference: "FAC-04",
+      collected_amount: 400, outstanding_amount: 0}},
+  ]);
+  assert.deepEqual(projection.scheduled.map(({reference, amount, currency, dueDate, expectedDate}) =>
+    [reference, amount, currency, dueDate, expectedDate]), [
+    ["FAC-02", 40, "USD", "2026-12-10", "2026-12-09"],
+    ["FAC-01", 300, "EUR", "2026-12-10", "2026-12-15"],
+  ]);
+  assert.equal(projection.unscheduled, 1);
+  assert.equal(projection.unavailable, 0);
+});
+
+test("incomplete or duplicated invoice evidence cannot establish a collection forecast", () => {
+  const projection = financeExpectedReceipts([
+    cashSource,
+    {...cashSource, id: "p2", period: {...cashSource.period, invoice_reference: " fac-01 "}},
+    {...cashSource, id: "p3", period: {...cashSource.period, invoice_reference: "FAC-03", outstanding_amount: 320}},
+    {...cashSource, id: "p4", invoiceDate: null, period: {...cashSource.period, invoice_reference: "FAC-04"}},
+    {...cashSource, id: "p5", period: {...cashSource.period, invoice_reference: "FAC-05", forecast_collection_date: "2026-10-15"}},
+    {...cashSource, id: "p6", period: {...cashSource.period, invoice_reference: "FAC-06", collection_status: "written_off",
+      dispute_reason: "Written-off customer balance", forecast_collection_date: "2026-12-20"}},
+  ]);
+  assert.deepEqual(projection, {scheduled: [], unavailable: 5, unscheduled: 0});
 });

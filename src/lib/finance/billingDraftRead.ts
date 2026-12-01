@@ -1,0 +1,111 @@
+import {commerceRecordId} from '../business/commerceContinuity.ts';
+import {orderVersionPageSize} from '../business/orderVersionRead.ts';
+import {billingDocumentUnits, type BillingDocumentLineDraft} from './billingDocumentDraft.ts';
+
+export type BillingDraftKind = 'bl' | 'bdf';
+export type BillingDraftReceipt = {id: string; version: number};
+export type SavedBillingDraft = BillingDraftReceipt & {
+  kind: BillingDraftKind;
+  clientId: string;
+  currency: string;
+  projectId?: string;
+  customerReference?: string;
+  observations?: string;
+  periodStart: string;
+  periodEnd: string;
+  lines: BillingDocumentLineDraft[];
+};
+type PublishedLine = {id: string; lot: string; designation: string; unitPrice: string};
+type PublishedOrder = {currency: string; lines: PublishedLine[]};
+const invalid = () => Error('BILLING_DRAFT_SOURCE_UNAVAILABLE');
+const asRecord = (value: unknown) =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+
+export function billingDraftReceipt(value: unknown): BillingDraftReceipt | null {
+  const row = asRecord(value);
+  const id = commerceRecordId(row?.id);
+  return id && typeof row?.version === 'number' && Number.isSafeInteger(row.version) && row.version > 0
+    ? {id, version: row.version} : null;
+}
+
+export function readSavedBillingDraft(value: unknown, id: string, kind: BillingDraftKind): SavedBillingDraft {
+  const row = asRecord(value);
+  const receipt = billingDraftReceipt(value);
+  const clientId = commerceRecordId(row?.clientId);
+  if (!row || !receipt || receipt.id !== id || row.kind !== kind || !clientId || typeof row.currency !== 'string'
+    || !/^[A-Z]{3}$/.test(row.currency) || !Array.isArray(row.lines) || !row.lines.length || row.lines.length > 200) throw invalid();
+
+  function optionalText(source: Record<string, unknown>, key: string) {
+    const field = source[key];
+    if (field == null) return undefined;
+    if (typeof field !== 'string') throw invalid();
+    return field;
+  }
+
+  function optionalId(source: Record<string, unknown>, key: string) {
+    const field = optionalText(source, key);
+    if (field === undefined) return undefined;
+    const id = commerceRecordId(field);
+    if (!id) throw invalid();
+    return id;
+  }
+
+  return {
+    ...receipt, kind, clientId, currency: row.currency, projectId: optionalId(row, 'projectId'),
+    customerReference: optionalText(row, 'customerReference'), observations: optionalText(row, 'observations'),
+    periodStart: optionalText(row, 'periodStart') ?? '', periodEnd: optionalText(row, 'periodEnd') ?? '',
+    lines: row.lines.map((value, index) => {
+      const line = asRecord(value);
+      if (!line || line.lineNumber !== index + 1 || typeof line.description !== 'string' || typeof line.quantity !== 'string'
+        || typeof line.unitPriceExcludingTax !== 'string') throw invalid();
+      const unit = billingDocumentUnits.find(unit => unit === line.unit);
+      if (!unit) throw invalid();
+      return {
+        description: line.description, quantity: line.quantity, unitPriceExcludingTax: line.unitPriceExcludingTax, unit,
+        orderId: optionalId(line, 'orderId'), orderLineId: optionalId(line, 'orderLineId'),
+        deliverableId: optionalId(line, 'deliverableId'), lotLabel: optionalText(line, 'lotLabel'),
+      };
+    }),
+  };
+}
+
+/** Mirror the draft command's contract source: latest published version in the billing currency. */
+export async function readBillingPublishedOrder(
+  orderId: string, currency: string, readPage: (offset: number) => Promise<unknown>, signal: AbortSignal,
+): Promise<PublishedOrder | null> {
+  const seen = new Set<string>();
+  let total: number | undefined;
+  for (let offset = 0; offset < orderVersionPageSize * 50; offset += orderVersionPageSize) {
+    signal.throwIfAborted();
+    const page = asRecord(await readPage(offset));
+    signal.throwIfAborted();
+    if (asRecord(page?.order)?.id !== orderId || typeof page?.versionsTotal !== 'number'
+      || !Number.isSafeInteger(page.versionsTotal) || page.versionsTotal < 0
+      || (total !== undefined && total !== page.versionsTotal) || !Array.isArray(page.versions)
+      || page.versions.length !== Math.min(orderVersionPageSize, Math.max(0, page.versionsTotal - offset))) throw invalid();
+    total = page.versionsTotal;
+
+    for (const rawVersion of page.versions) {
+      const version = asRecord(rawVersion);
+      const id = commerceRecordId(version?.id);
+      if (!version || version.order_id !== orderId || !id || seen.has(id)) throw invalid();
+      seen.add(id);
+      if (version.status !== 'PUBLISHED' || asRecord(version.totals)?.currency !== currency) continue;
+      if (!Array.isArray(version.lines)) throw invalid();
+      const ids = new Set<string>();
+      const lines: PublishedLine[] = [];
+      for (const rawLine of version.lines) {
+        const line = asRecord(rawLine);
+        if (line?.status === 'CANCELLED') continue;
+        const id = commerceRecordId(line?.id);
+        if (!line || !id || ids.has(id) || typeof line.lot !== 'string' || typeof line.designation !== 'string'
+          || typeof line.unitPrice !== 'string') throw invalid();
+        ids.add(id);
+        lines.push({id, lot: line.lot, designation: line.designation, unitPrice: line.unitPrice});
+      }
+      return {currency, lines};
+    }
+    if (offset + orderVersionPageSize >= total) return null;
+  }
+  throw invalid();
+}

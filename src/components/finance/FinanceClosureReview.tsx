@@ -3,7 +3,7 @@
 import {ChevronDown, ClipboardCheck, Scale} from "lucide-react";
 import {P6DataTable} from "@/components/p6/P6DataTable";
 import {P6Button, P6CoverageNotice, P6SectionCard} from "@/components/p6/P6Primitives";
-import {financeClosureReview, type FinanceClosureSourceRow} from "@/lib/finance/closureReview";
+import {financeClosureReview, financeExpectedReceipts, type FinanceClosureSourceRow} from "@/lib/finance/closureReview";
 import {formatP6Currency, formatP6Date, formatP6Month} from "@/lib/p6-ui/formatters";
 
 export type {FinanceClosureSourceRow};
@@ -21,6 +21,12 @@ const copy = {
     workingCapital: "BFR · Besoin en fonds de roulement",
     workingCapitalDescription: "Les indicateurs du cycle client sont disponibles dans leur propre périmètre.",
     customerBalance: "Créances du registre client",
+    forecastTitle: "Encaissements prévus sur les créances ouvertes",
+    forecastDescription: "Chaque ligne présente un solde ouvert rapproché et une date prévisionnelle enregistrée. L’échéance contractuelle est affichée séparément.",
+    forecastCoverage: (planned: number, unscheduled: number, unavailable: number) =>
+      `${planned} prévision(s), ${unscheduled} créance(s) sans date prévisionnelle, ${unavailable} source(s) à vérifier.`,
+    forecastEmpty: "Aucune prévision documentée dans ce périmètre.",
+    invoiceReference: "Facture", expectedDate: "Date prévisionnelle", dueDate: "Échéance contractuelle", openBalance: "Solde à encaisser",
     operating: "BFR d’exploitation", overall: "BFR global", days: "BFR en jours de CA",
     unavailable: "Non calculable",
     missingBalances: "Le calcul exige des soldes de clôture homogènes couvrant les stocks et encours, les dettes fournisseurs et d’exploitation, les avances et les régularisations justifiées. Les PCA et FAE indicatifs restent hors calcul.",
@@ -37,6 +43,12 @@ const copy = {
     workingCapital: "BFR · Working capital requirement",
     workingCapitalDescription: "Customer cycle indicators remain available within their own scope.",
     customerBalance: "Customer register receivables",
+    forecastTitle: "Expected receipts on open invoices",
+    forecastDescription: "Each row uses a reconciled open amount and a recorded expected date. The contractual due date is displayed separately.",
+    forecastCoverage: (planned: number, unscheduled: number, unavailable: number) =>
+      `${planned} planned receipt(s), ${unscheduled} receivable(s) without an expected date, ${unavailable} source(s) to verify.`,
+    forecastEmpty: "No documented collection expectations in this scope.",
+    invoiceReference: "Invoice", expectedDate: "Expected collection date", dueDate: "Contractual due date", openBalance: "Open balance",
     operating: "Operating BFR", overall: "Total BFR", days: "BFR in revenue days",
     unavailable: "Not computable",
     missingBalances: "This calculation requires comparable closing balances for inventories, work in progress, supplier and operating liabilities, advances and reconciled adjustments. Indicative PCA and FAE are excluded.",
@@ -61,6 +73,7 @@ export function FinanceClosureReview({
 }: Props) {
   const labels = copy[language];
   const locale = language === "EN" ? "en" : "fr";
+  const expectedReceipts = showCashCoverage ? financeExpectedReceipts(rows) : null;
   const reviewRows = showCutOff ? financeClosureReview(rows, contextRows).filter(row => row.status !== "indicative") : [];
   const money = (amount: number | null, currency: string | null) =>
     currency ? formatP6Currency(amount, {locale, currency, precision: 2, fallback: "—"}) : "—";
@@ -114,6 +127,29 @@ export function FinanceClosureReview({
         </div>)}
       </dl>
       <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">{labels.missingBalances}</p>
+      {expectedReceipts && <details className="group mt-3 border-t border-slate-200 pt-2 dark:border-slate-700">
+        <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
+          <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />{labels.forecastTitle}
+        </summary>
+        <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{labels.forecastDescription}</p>
+        <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+          {labels.forecastCoverage(expectedReceipts.scheduled.length, expectedReceipts.unscheduled, expectedReceipts.unavailable)}
+        </p>
+        {expectedReceipts.scheduled.length ? <div className="mt-3">
+          <P6DataTable contextKey="finance-expected-receipts" label={labels.forecastTitle}
+            rows={expectedReceipts.scheduled} initialDensity="compact" canCopy={canCopy} canExport={canExport}
+            exportConfig={{fileName: "onepilot-finance-expected-receipts"}}
+            actions={onOpenPeriod ? row => <P6Button onClick={() => onOpenPeriod(row.id)}>{labels.open}</P6Button> : undefined}
+            columns={[
+              {key: "project", label: labels.project, value: row => row.projectCode},
+              {key: "invoice", label: labels.invoiceReference, value: row => row.reference},
+              {key: "expectedDate", label: labels.expectedDate, value: row => row.expectedDate, displayValue: row => formatP6Date(row.expectedDate, {locale})},
+              {key: "dueDate", label: labels.dueDate, value: row => row.dueDate, displayValue: row => formatP6Date(row.dueDate, {locale, fallback: "—"})},
+              {key: "currency", label: labels.currency, value: row => row.currency},
+              {key: "amount", label: labels.openBalance, value: row => row.amount, displayValue: row => money(row.amount, row.currency)},
+            ]} />
+        </div> : <p className="mt-2 text-sm">{labels.forecastEmpty}</p>}
+      </details>}
     </P6SectionCard>}
   </div>;
 }
