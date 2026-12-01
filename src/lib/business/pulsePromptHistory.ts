@@ -1,10 +1,13 @@
+import {pulseBusinessInput,type PulseBusinessInput} from './pulseFinanceAnswer.ts';
+
 export type PulsePromptThread = {id:string; title:string; updatedAt:string};
-export type PulsePrompt = {id:string; question:string};
+export type PulseReplay = Pick<PulseBusinessInput,'language'|'context'|'previousQuestion'>;
+export type PulsePrompt = {id:string; question:string; replay?:PulseReplay};
 export type PulseHistoryCommand =
   | {action:'list'}
   | {action:'read'|'delete'; threadId:string}
   | {action:'rename'; threadId:string; text:string}
-  | {action:'append'; threadId:string; turnId:string; text:string; start:boolean};
+  | {action:'append'; threadId:string; turnId:string; text:string; start:boolean; replay?:PulseReplay};
 
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const credentialPattern = /(sk-(?:proj-|ant-)?[a-z0-9_-]{16,}|AIza[a-z0-9_-]{30,}|Bearer +[a-z0-9_.-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
@@ -16,6 +19,14 @@ const cleanText=(value:unknown, max:number)=>{
   return text && text.length<=max && !credentialPattern.test(text) ? text : null;
 };
 
+function readPulseReplay(value:unknown, question:string):PulseReplay|null {
+  if(!record(value) || Object.keys(value).some(key=>!['language','context','previousQuestion'].includes(key))) return null;
+  if(value.previousQuestion!==undefined && !cleanText(value.previousQuestion,2000)) return null;
+  const parsed=pulseBusinessInput({...value,question});
+  if(!parsed || Object.values(parsed.context).some(item=>credentialPattern.test(item))) return null;
+  return {language:parsed.language,context:parsed.context,...(parsed.previousQuestion?{previousQuestion:parsed.previousQuestion}:{})};
+}
+
 export function readPulseHistoryCommand(value:unknown):PulseHistoryCommand|null{
   if(!record(value)) return null;
   const {action,threadId}=value;
@@ -26,8 +37,10 @@ export function readPulseHistoryCommand(value:unknown):PulseHistoryCommand|null{
   const text=cleanText(value.text,action==='rename'?100:2000);
   if(!text) return null;
   if(action==='rename') return {action,threadId,text};
-  return uuid(value.turnId) && typeof value.start==='boolean'
-    ? {action,threadId,text,turnId:value.turnId,start:value.start} : null;
+  if(!uuid(value.turnId) || typeof value.start!=='boolean') return null;
+  const replay=value.replay===undefined?undefined:readPulseReplay(value.replay,text);
+  if(replay===null) return null;
+  return {action,threadId,text,turnId:value.turnId,start:value.start,...(replay?{replay}:{})};
 }
 
 export function readPulsePromptThread(value:unknown):PulsePromptThread|null{
@@ -39,5 +52,7 @@ export function readPulsePromptThread(value:unknown):PulsePromptThread|null{
 export function readPulsePrompt(value:unknown):PulsePrompt|null{
   if(!record(value)||!uuid(value.id)) return null;
   const question=cleanText(value.question,2000);
-  return question ? {id:value.id,question}:null;
+  if(!question) return null;
+  const replay=value.replay===undefined?undefined:readPulseReplay(value.replay,question);
+  return {id:value.id,question,...(replay?{replay}:{})};
 }

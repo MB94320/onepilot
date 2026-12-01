@@ -3,6 +3,9 @@
 -- Legacy clients can read enriched drafts, but cannot overwrite line assignments.
 BEGIN;
 
+ALTER TABLE public.finance_billing_document_drafts
+  ADD COLUMN line_projects_v1 boolean;
+
 ALTER TABLE public.finance_billing_document_draft_lines
   ADD COLUMN project_id uuid REFERENCES public.project_projects(id);
 
@@ -13,6 +16,7 @@ DECLARE
  v_project uuid;
  v_line_project uuid;
  v_line_projects boolean;
+ v_stored_line_projects boolean;
  v_kind text;
  v_currency text;
  v_start date;
@@ -74,24 +78,25 @@ BEGIN
 
  IF p_id IS NULL THEN
    INSERT INTO public.finance_billing_document_drafts
-    (organization_id,kind,client_id,project_id,currency,period_start,period_end,customer_reference,observations,created_by)
+    (organization_id,kind,client_id,project_id,currency,period_start,period_end,customer_reference,observations,created_by,line_projects_v1)
    VALUES (p_tenant,v_kind,v_client,v_project,v_currency,v_start,v_end,
-    coalesce(p_draft->>'customerReference',''),coalesce(p_draft->>'observations',''),auth.uid())
+    coalesce(p_draft->>'customerReference',''),coalesce(p_draft->>'observations',''),auth.uid(),v_line_projects)
    RETURNING id,version INTO v_id,v_version;
  ELSE
    -- Row/version lock prevents replacing edits from a concurrent request.
    UPDATE public.finance_billing_document_drafts SET
     project_id=v_project,period_start=v_start,period_end=v_end,
+    line_projects_v1=v_line_projects OR coalesce(line_projects_v1,false),
     customer_reference=coalesce(p_draft->>'customerReference',''),observations=coalesce(p_draft->>'observations',''),
     version=version+1,updated_at=statement_timestamp()
    WHERE organization_id=p_tenant AND id=p_id AND version=p_expected_version
      AND created_by=auth.uid() AND kind=v_kind AND client_id=v_client AND currency=v_currency
-   RETURNING id,version INTO v_id,v_version;
+   RETURNING id,version,line_projects_v1 INTO v_id,v_version,v_stored_line_projects;
    IF NOT FOUND THEN RAISE EXCEPTION 'BILLING_DRAFT_CONFLICT' USING ERRCODE='PT409'; END IF;
-   IF NOT v_line_projects AND EXISTS (
+   IF NOT v_line_projects AND (v_stored_line_projects IS TRUE OR EXISTS (
       SELECT FROM public.finance_billing_document_draft_lines
        WHERE organization_id=p_tenant AND draft_id=v_id AND project_id IS NOT NULL
-   ) THEN RAISE EXCEPTION 'BILLING_DRAFT_CLIENT_UPGRADE_REQUIRED' USING ERRCODE='PT409'; END IF;
+   )) THEN RAISE EXCEPTION 'BILLING_DRAFT_CLIENT_UPGRADE_REQUIRED' USING ERRCODE='PT409'; END IF;
    DELETE FROM public.finance_billing_document_draft_lines WHERE organization_id=p_tenant AND draft_id=v_id;
  END IF;
 
@@ -193,7 +198,7 @@ BEGIN
  END IF;
  SELECT * INTO v_draft FROM public.finance_billing_document_drafts
   WHERE organization_id=p_tenant AND id=p_id AND created_by=auth.uid();
- IF NOT FOUND THEN RAISE EXCEPTION 'BILLING_DRAFT_NOT_FOUND' USING ERRCODE='P0002'; END IF;
+ IF NOT FOUND THEN RAISE EXCEPTION 'BILLING_DRAFT_NOT_FOUND_LINE_PROJECTS_V1' USING ERRCODE='P0002'; END IF;
  IF (v_draft.project_id IS NOT NULL AND public.p6one_authorize(p_tenant,'projects','READ','project',v_draft.project_id) IS NOT TRUE)
    OR (public.p6one_authorize(p_tenant,'commerce','READ') IS NOT TRUE AND EXISTS (
        SELECT FROM public.finance_billing_document_draft_lines
@@ -211,7 +216,8 @@ BEGIN
  )) ORDER BY line_number) INTO v_lines
  FROM public.finance_billing_document_draft_lines WHERE organization_id=p_tenant AND draft_id=p_id;
  RETURN jsonb_strip_nulls(jsonb_build_object('id',v_draft.id,'version',v_draft.version,'kind',v_draft.kind,
-   'clientId',v_draft.client_id,'currency',v_draft.currency,'projectId',v_draft.project_id,
+   'clientId',v_draft.client_id,'currency',v_draft.currency,'projectId',v_draft.project_id,'lineProjectsVersion',1,
+   'lineProjectsStored',coalesce(v_draft.line_projects_v1,false),
    'periodStart',v_draft.period_start,'periodEnd',v_draft.period_end,'customerReference',v_draft.customer_reference,
    'observations',v_draft.observations,'lines',coalesce(v_lines,'[]'::jsonb)));
 END

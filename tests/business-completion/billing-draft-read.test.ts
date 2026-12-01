@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {billingContractLinePrefill, billingDraftHeaderProjectId, readBillingPublishedOrder, readSavedBillingDraft} from '../../src/lib/finance/billingDraftRead.ts';
+import {billingContractLinePrefill, billingDraftHeaderProjectId, billingDraftStorageCapability, readBillingPublishedOrder, readSavedBillingDraft} from '../../src/lib/finance/billingDraftRead.ts';
 
 const id = (value: number) => `00000000-0000-0000-0000-${String(value).padStart(12, '0')}`;
 const draftId = id(1), orderId = id(2), clientId = id(3), projectId = id(4), lineId = id(5), deliverableId = id(6);
@@ -26,6 +26,29 @@ test('reprise BL/BdF préserve version, en-tête, justificatif et lignes sans re
   const [line] = rpcDraft.lines;
   assert.throws(() => readSavedBillingDraft({...rpcDraft, lines: [{...line, lineNumber: 2}]}, draftId, 'bdf'), /SOURCE_UNAVAILABLE/);
   assert.throws(() => readSavedBillingDraft({...rpcDraft, lines: [{...line, orderId: 'ref'}]}, draftId, 'bdf'), /SOURCE_UNAVAILABLE/);
+});
+
+test('la capacité projet par ligne est vérifiée sans écriture et ne transforme pas un refus en stockage historique', () => {
+  assert.equal(billingDraftStorageCapability(null, {code: 'P0002', message: 'BILLING_DRAFT_NOT_FOUND'}), 'legacy');
+  assert.equal(billingDraftStorageCapability(null, {code: 'P0002', message: 'BILLING_DRAFT_NOT_FOUND_LINE_PROJECTS_V1'}), 'line-projects-v1');
+  assert.throws(() => billingDraftStorageCapability(null, {code: 'P0002', message: 'UNRECOGNIZED'}), /SOURCE_UNAVAILABLE/);
+  const refusal = {code: '42501', message: 'BILLING_DRAFT_READ_DENIED'};
+  assert.throws(() => billingDraftStorageCapability(null, refusal), error => error === refusal);
+});
+
+test('la reprise restitue un projet autonome dans le contrat versionné et refuse une réponse incohérente', () => {
+  const [line] = rpcDraft.lines;
+  const manual = {...line, orderId: undefined, orderLineId: undefined, lotLabel: undefined, deliverableId: undefined, projectId};
+  const versioned = {...rpcDraft, lineProjectsVersion: 1, lineProjectsStored: true, lines: [manual, {...manual, lineNumber: 2, projectId: id(90)}]};
+  const result = readSavedBillingDraft(versioned, draftId, 'bdf');
+  assert.equal(result.lineProjectsVersion, 1);
+  assert.equal(result.lineProjectsStored, true);
+  assert.equal(readSavedBillingDraft({...rpcDraft, lineProjectsVersion: 1, lineProjectsStored: false}, draftId, 'bdf').lineProjectsStored, false);
+  assert.throws(() => readSavedBillingDraft({...versioned, lineProjectsStored: undefined}, draftId, 'bdf'), /SOURCE_UNAVAILABLE/);
+  assert.deepEqual(result.lines.map(row => row.projectId), [projectId, id(90)]);
+  assert.equal(result.lines[0].orderId, undefined);
+  assert.throws(() => readSavedBillingDraft({...rpcDraft, lines: [manual]}, draftId, 'bdf'), /SOURCE_UNAVAILABLE/);
+  assert.throws(() => readSavedBillingDraft({...versioned, lineProjectsVersion: 2}, draftId, 'bdf'), /SOURCE_UNAVAILABLE/);
 });
 
 function version(sequence: number, status: 'DRAFT' | 'PUBLISHED', currency = 'EUR') {

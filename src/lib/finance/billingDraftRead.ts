@@ -9,6 +9,8 @@ export type SavedBillingDraft = BillingDraftReceipt & {
   clientId: string;
   currency: string;
   projectId?: string;
+  lineProjectsVersion?: 1;
+  lineProjectsStored?: boolean;
   customerReference?: string;
   observations?: string;
   periodStart: string;
@@ -18,7 +20,7 @@ export type SavedBillingDraft = BillingDraftReceipt & {
 export type BillingPublishedLine = {id: string; lot: string; designation: string; unitPrice: string; unit?: BillingDocumentUnit};
 type PublishedOrder = {currency: string; lines: BillingPublishedLine[]; projectId?: string};
 
-/** The current server contract stores one explicit project on the document. */
+/** The legacy contract stores a common project on the document header. */
 export function billingDraftHeaderProjectId(projects: readonly (string | undefined)[]) {
   const first = projects[0];
   return first && projects.every(project => project === first) ? first : undefined;
@@ -41,12 +43,29 @@ export function billingDraftReceipt(value: unknown): BillingDraftReceipt | null 
     ? {id, version: row.version} : null;
 }
 
+/** The read endpoint probes the same scope as a draft without creating any data. */
+export function billingDraftStorageCapability(value: unknown, error: {code: string; message: string} | null) {
+  if (error) {
+    if (error.code !== 'P0002') throw error;
+    if (error.message === 'BILLING_DRAFT_NOT_FOUND_LINE_PROJECTS_V1') return 'line-projects-v1';
+    if (error.message === 'BILLING_DRAFT_NOT_FOUND') return 'legacy';
+    throw invalid();
+  }
+  const row = asRecord(value);
+  if (!row) throw invalid();
+  if (row.lineProjectsVersion === 1) return 'line-projects-v1';
+  if (!Object.hasOwn(row, 'lineProjectsVersion')) return 'legacy';
+  throw invalid();
+}
+
 export function readSavedBillingDraft(value: unknown, id: string, kind: BillingDraftKind): SavedBillingDraft {
   const row = asRecord(value);
   const receipt = billingDraftReceipt(value);
   const clientId = commerceRecordId(row?.clientId);
   if (!row || !receipt || receipt.id !== id || row.kind !== kind || !clientId || typeof row.currency !== 'string'
-    || !/^[A-Z]{3}$/.test(row.currency) || !Array.isArray(row.lines) || !row.lines.length || row.lines.length > 200) throw invalid();
+    || !/^[A-Z]{3}$/.test(row.currency) || !Array.isArray(row.lines) || !row.lines.length || row.lines.length > 200
+    || (Object.hasOwn(row, 'lineProjectsVersion') && row.lineProjectsVersion !== 1)
+    || (row.lineProjectsVersion === 1 && typeof row.lineProjectsStored !== 'boolean')) throw invalid();
 
   function optionalText(source: Record<string, unknown>, key: string) {
     const field = source[key];
@@ -65,6 +84,7 @@ export function readSavedBillingDraft(value: unknown, id: string, kind: BillingD
 
   return {
     ...receipt, kind, clientId, currency: row.currency, projectId: optionalId(row, 'projectId'),
+    ...(row.lineProjectsVersion === 1 ? {lineProjectsVersion: 1 as const, lineProjectsStored: row.lineProjectsStored === true} : {}),
     customerReference: optionalText(row, 'customerReference'), observations: optionalText(row, 'observations'),
     periodStart: optionalText(row, 'periodStart') ?? '', periodEnd: optionalText(row, 'periodEnd') ?? '',
     lines: row.lines.map((value, index) => {
@@ -72,8 +92,10 @@ export function readSavedBillingDraft(value: unknown, id: string, kind: BillingD
       if (!line || line.lineNumber !== index + 1 || typeof line.description !== 'string' || typeof line.quantity !== 'string'
         || typeof line.unitPriceExcludingTax !== 'string') throw invalid();
       const unit = billingDocumentUnits.find(unit => unit === line.unit);
-      if (!unit) throw invalid();
+      const projectId = optionalId(line, 'projectId');
+      if (!unit || (projectId && row.lineProjectsVersion !== 1)) throw invalid();
       return {
+        ...(projectId ? {projectId} : {}),
         description: line.description, quantity: line.quantity, unitPriceExcludingTax: line.unitPriceExcludingTax, unit,
         orderId: optionalId(line, 'orderId'), orderLineId: optionalId(line, 'orderLineId'),
         deliverableId: optionalId(line, 'deliverableId'), lotLabel: optionalText(line, 'lotLabel'),

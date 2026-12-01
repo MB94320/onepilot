@@ -5,7 +5,7 @@ import {readPulsePrompt,readPulsePromptThread,type PulseHistoryCommand,type Puls
 
 const emptyThreads:readonly PulsePromptThread[]=[];
 type RequestScope={scope:string;organizationId:string;actorId:string};
-type HistoryState={scope:string;threads:readonly PulsePromptThread[];status:'idle'|'loading'|'ready'|'unavailable'|'limited'};
+type HistoryState={scope:string;supportsContext?:boolean;threads:readonly PulsePromptThread[];status:'idle'|'loading'|'ready'|'unavailable'|'limited'};
 
 async function requestHistory(scope:RequestScope,command:PulseHistoryCommand){
   const response=await fetch('/api/organizations/'+encodeURIComponent(scope.organizationId)+'/ai/history',{
@@ -15,7 +15,7 @@ async function requestHistory(scope:RequestScope,command:PulseHistoryCommand){
   if(!response.ok) throw Error(response.status===409?'limited':'unavailable');
   const body:unknown=await response.json();
   if(!body||typeof body!=='object'||!('data' in body)) throw Error('unavailable');
-  return body.data;
+  return {data:body.data,supportsContext:'supportsContext' in body&&body.supportsContext===true};
 }
 
 export function usePulsePromptHistory(scope:string,organizationId:string|undefined,actorId:string|undefined,enabled:boolean) {
@@ -27,23 +27,23 @@ export function usePulsePromptHistory(scope:string,organizationId:string|undefin
     activeScope.current=scope;
     return ()=>{activeScope.current='';};
   },[scope]);
-  const current=history.scope===scope?history:{scope,threads:emptyThreads,status:'idle'} as const;
+  const current:HistoryState=history.scope===scope?history:{scope,threads:emptyThreads,status:'idle'};
 
   function report(error:unknown) {
     if(activeScope.current!==scope) return;
     const status=error instanceof Error&&error.message==='limited'?'limited':'unavailable';
-    setHistory(previous=>({scope,threads:previous.scope===scope?previous.threads:emptyThreads,status}));
+    setHistory(previous=>({scope,threads:previous.scope===scope?previous.threads:emptyThreads,supportsContext:previous.scope===scope&&previous.supportsContext,status}));
   }
 
   async function load() {
     if(!requestScope) return;
-    setHistory({scope,threads:current.threads,status:'loading'});
+    setHistory({...current,status:'loading'});
     try{
-      const data=await requestHistory(requestScope,{action:'list'});
+      const {data,supportsContext}=await requestHistory(requestScope,{action:'list'});
       if(!Array.isArray(data)||data.length>30) throw Error('unavailable');
       const threads=data.map(readPulsePromptThread);
       if(threads.some(thread=>thread===null)) throw Error('unavailable');
-      if(activeScope.current===scope) setHistory({scope,threads:threads.filter(thread=>thread!==null),status:'ready'});
+      if(activeScope.current===scope) setHistory({scope,threads:threads.filter(thread=>thread!==null),status:'ready',supportsContext});
     }catch(error){report(error);}
   }
 
@@ -52,7 +52,7 @@ export function usePulsePromptHistory(scope:string,organizationId:string|undefin
     try{
       await writeQueue.current;
       if(activeScope.current!==scope) return null;
-      const data=await requestHistory(requestScope,{action:'read',threadId});
+      const {data}=await requestHistory(requestScope,{action:'read',threadId});
       if(!Array.isArray(data)||data.length>30) throw Error('unavailable');
       const prompts=data.map(readPulsePrompt);
       if(prompts.some(prompt=>prompt===null)) throw Error('unavailable');
@@ -65,14 +65,14 @@ export function usePulsePromptHistory(scope:string,organizationId:string|undefin
     const commit=async()=>{
       if(activeScope.current!==scope) return false;
       try{
-        const data=await requestHistory(requestScope,command);
+        const {data}=await requestHistory(requestScope,command);
         if(activeScope.current!==scope) return false;
         const thread=command.action==='delete'?null:readPulsePromptThread(data);
         if(command.action!=='delete'&&!thread) throw Error('unavailable');
         setHistory(previous=>{
           const remaining=previous.scope===scope?previous.threads.filter(item=>item.id!==command.threadId):[];
-          const threads=thread?[thread,...remaining].sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt)):remaining;
-          return {scope,threads,status:'ready'};
+          const threads=thread?[thread,...remaining].sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt)||a.id.localeCompare(b.id)):remaining;
+          return {scope,threads,status:'ready',supportsContext:previous.scope===scope&&previous.supportsContext};
         });
         return true;
       }catch(error){report(error);return false;}
@@ -82,5 +82,5 @@ export function usePulsePromptHistory(scope:string,organizationId:string|undefin
     return queued;
   }
 
-  return {enabled:requestScope!==null,threads:requestScope?current.threads:emptyThreads,status:current.status,load,read,write};
+  return {enabled:requestScope!==null,threads:requestScope?current.threads:emptyThreads,status:current.status,supportsContext:current.supportsContext===true,load,read,write};
 }

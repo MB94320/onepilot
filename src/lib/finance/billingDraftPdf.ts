@@ -45,6 +45,7 @@ export function billingDraftPdfConfig(input: {
   kind: BillingDraftKind; language: 'FR' | 'EN'; client: string; customerReference: string; periodStart: string; periodEnd: string;
   orderReferences: ReadonlyMap<string, string>; value: Valuation;
   projectReferences?: ReadonlyMap<string, string>;
+  lineProjectReferences?: ReadonlyMap<number, string>;
   byLot: ReadonlyMap<string, {orderId: string; lot: string; cents: number}>;
 }): OnepilotPdfConfig {
   const {kind, language, value, orderReferences, byLot} = input;
@@ -60,7 +61,8 @@ export function billingDraftPdfConfig(input: {
     return reference;
   }
 
-  const projectName = (orderId?: string) => (orderId ? input.projectReferences?.get(orderId) : undefined) ?? labels.unknownProject;
+  const projectName = (line: Valuation['lines'][number]) => input.lineProjectReferences?.get(line.lineNumber)
+    ?? (line.orderId ? input.projectReferences?.get(line.orderId) : undefined) ?? labels.unknownProject;
   return {
     brand: 'p6one', language: locale, compactTables: true,
     title: `${labels.title[kind]} - ${labels.draft}`,
@@ -75,7 +77,7 @@ export function billingDraftPdfConfig(input: {
       title: `${labels.draft} - ${labels.lines}`, columns: labels.columns,
       columnWeights: [0.52, 1.12, 1.09, 1.02, 2.23, 0.74, 0.77, 1.14, 1.17],
       rows: value.lines.map(line => [
-        line.lineNumber, projectName(line.orderId), orderName(line.orderId), line.lotLabel || labels.emptyLot, line.description,
+        line.lineNumber, projectName(line), orderName(line.orderId), line.lotLabel || labels.emptyLot, line.description,
         decimal(line.quantity), labels.units[billingDocumentUnits.indexOf(line.unit)],
         decimal(line.unitPriceExcludingTax), money(line.totalCents),
       ]),

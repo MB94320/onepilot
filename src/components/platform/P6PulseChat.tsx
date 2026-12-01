@@ -68,7 +68,7 @@ const copy = {
     unavailable:"Les sources de ce projet sont temporairement indisponibles.",
     project:"Dossier Projet", dates:"Dates du projet", tasks:"Tâches", risks:"Risques", actions:"Actions",
     context:"Contexte de la page", emptyFacts:"Données détaillées indisponibles sur cette source.",
-    restored:"Cette question provient de votre historique.", rerun:"Préparer la question",
+    restored:"Cette question provient de votre historique.", rerun:"Préparer la question",recompute:"Recalculer la réponse",recomputed:"Réponse recalculée selon vos accès actuels.",
     history:"Historique de cette session", available:"Posez une question sur vos données métier.",
     advanced:"Options avancées", scope:"Périmètre", page:"Page actuelle", portfolio:"Portefeuille complet", projectScope:"Un projet", projects:"Plusieurs projets", client:"Client",
     organization:"Organisation", domain:"Domaine", autoDomain:"Détection automatique", period:"Période", references:"Références projet",
@@ -90,7 +90,7 @@ const copy = {
     unavailable:"These project sources are temporarily unavailable.",
     project:"Project record", dates:"Project dates", tasks:"Tasks", risks:"Risks", actions:"Actions",
     context:"Current page context", emptyFacts:"Detailed data is unavailable from this source.",
-    restored:"This question comes from your history.", rerun:"Prepare question",
+    restored:"This question comes from your history.", rerun:"Prepare question",recompute:"Refresh answer",recomputed:"Answer refreshed using your current access.",
     history:"This session’s history", available:"Ask a question about your business data.",
     advanced:"Advanced options", scope:"Scope", page:"Current page", portfolio:"Entire portfolio", projectScope:"One project", projects:"Multiple projects", client:"Client",
     organization:"Organization", domain:"Domain", autoDomain:"Automatic detection", period:"Period", references:"Project references",
@@ -152,7 +152,7 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
   const {active,allowedModules,loading,switching,error,tenants,switchTo} = useP6Tenant();
   const english = useP6SelectorLanguage()==="EN";
   const labels = copy[english?"EN":"FR"];
-  const {scope:conversationScope,turns,add,reset} = usePulseConversation();
+  const {scope:conversationScope,turns,add,reset,restoreAnswer} = usePulseConversation();
   const id=useId();
   const input=useRef<HTMLTextAreaElement>(null);
   const log=useRef<HTMLDivElement>(null);
@@ -166,7 +166,7 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
   const [manualPeriod,setManualPeriod]=useState("");
   const [scopeError,setScopeError]=useState(false);
   const usePageContext=scope==="page";
-  const [pending,setPending]=useState<{question:string;provider:boolean}|null>(null);
+  const [pending,setPending]=useState<{question:string;provider:boolean;archive?:boolean}|null>(null);
   const [options,setOptions]=useState<"context"|"advanced"|null>(null);
   const [directory,setDirectory]=useState<ContextDirectory|null>(null);
   const routeLabels=routingCopy[english?"EN":"FR"];
@@ -224,6 +224,28 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
     input.current?.focus();
   }
 
+  async function refreshArchivedAnswer(turn:PulseChatTurn) {
+    if(!ready||!turn.replay||request.current) return;
+    const controller=new AbortController();
+    request.current=controller;
+    setPending({question:turn.question,provider:false,archive:true});
+    try{
+      const response=await fetch("/api/organizations/"+encodeURIComponent(orgId)+"/ai/analyze",{
+        method:"POST",headers:{"Content-Type":"application/json"},signal:controller.signal,
+        credentials:"same-origin",cache:"no-store",body:JSON.stringify({question:turn.question,...turn.replay}),
+      });
+      const answer=parseInternalAnswer(await response.json().catch(()=>null),orgId);
+      if(!controller.signal.aborted) restoreAnswer(turn,answer?.answer??labels.analysisUnavailable,response.ok?answer?.links??[]:[]);
+    }catch{
+      if(!controller.signal.aborted) restoreAnswer(turn,labels.analysisUnavailable,[]);
+    }finally{
+      if(request.current===controller){
+        request.current=null;
+        setPending(null);
+      }
+    }
+  }
+
   async function send(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const question=draft.trim();
@@ -272,18 +294,22 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
     setPending({question,provider:Boolean(provider)});
     try {
       if(!readProject){
-        const context={
+        const retainedContext=follows&&scope==="page"&&!manualDomain&&!manualPeriod&&!contextualProject&&!contextualClient
+          ?previous?.replay?.context:undefined;
+        const replayProject=namedReference??contextualProject;
+        const context=retainedContext??{
           ...(manualDomain?{domain:manualDomain}:usePageContext&&initialTopic?{domain:initialTopic.domain}:{}),
-          ...(scope==="projects"?{scope:"projects",project:chosenProjects}:{}),
+          ...(chosenProjects?{scope:"projects",project:chosenProjects}:{}),
           ...(scope==="portfolio"?{scope:"portfolio"}:{}),
-          ...((scope==="page"||scope==="project")&&(namedReference||contextualProject)?{project:namedReference??contextualProject}:{}),
+          ...((scope==="page"||scope==="project")&&replayProject?{project:replayProject}:{}),
           ...((scope==="page"||scope==="client")&&contextualClient?{client:contextualClient}:{}),
           ...(chosenPeriod?{period:chosenPeriod}:{}),
         };
+        turn.replay={language:english?"EN":"FR",context,previousQuestion:previousAnalysis};
         const response=await fetch("/api/organizations/"+encodeURIComponent(orgId)+"/ai/analyze",{
           method:"POST",headers:{"Content-Type":"application/json"},signal:controller.signal,
           credentials:"same-origin",cache:"no-store",
-          body:JSON.stringify({question,language:english?"EN":"FR",context,previousQuestion:previousAnalysis}),
+          body:JSON.stringify({question,...turn.replay}),
         });
         const answer=parseInternalAnswer(await response.json().catch(()=>null),orgId);
         turn.internalAnswer=answer?.answer??(response.status===401||response.status===403?labels.insufficient:labels.analysisUnavailable);
@@ -369,7 +395,7 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
           <Plus aria-hidden className="size-4"/>{labels.reset}
         </P6Button>
       </div>
-      <P6PulseHistoryControl key={conversationScope} english={english} pending={Boolean(pending)} onResume={()=>{setProvider(null);setDraft("");setOptions(null);}}/>
+      <P6PulseHistoryControl key={conversationScope} english={english} pending={Boolean(pending)} onResume={()=>{setProvider(null);setDraft("");setOptions(null);setScope("page");setManualDomain("");setProjectReferences("");setManualClient("");setManualPeriod("");setScopeError(false);}}/>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-700 dark:text-slate-300">
         <span className="me-auto min-w-0 break-words">{activeContext}</span>
         <P6Button variant="ghost" className="!min-h-7 !px-1.5 !py-0.5 !text-xs" aria-expanded={options==="context"}
@@ -452,7 +478,9 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
         </p>
         <div className={assistantBubble}>
           {turn.restored&&<div>
-            <p>{labels.restored}</p>
+            <p>{turn.internalAnswer?labels.recomputed:labels.restored}</p>
+            {turn.replay&&<P6Button variant="ghost" disabled={Boolean(pending)}
+              onClick={()=>void refreshArchivedAnswer(turn)}>{labels.recompute}</P6Button>}
             <P6Button variant="ghost" disabled={Boolean(pending)} onClick={()=>{setProvider(null);setDraft(turn.question);input.current?.focus();}}>{labels.rerun}</P6Button>
           </div>}
           {turn.internalAnswer&&<p>{turn.internalAnswer}</p>}
@@ -497,7 +525,7 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
         </div>
       </article>)}
       {pending&&<div className="space-y-2">
-        <p className={userBubble}>{pending.question}</p>
+        {!pending.archive&&<p className={userBubble}>{pending.question}</p>}
         <p role="status" className={assistantBubble}>{pending.provider?routeLabels.waiting:labels.lookup}</p>
       </div>}
     </div>

@@ -13,7 +13,7 @@ const fail=(status:number,code:string)=>reply(status,{code});
 
 export async function POST(request:Request,{params}:{params:Promise<{orgId:string}>}){
   if(!sameOriginBusinessRequest(request)) return fail(403,'PULSE_HISTORY_FORBIDDEN');
-  const input=await pulseBoundedJson(request.body,8192).catch(()=>null);
+  const input=await pulseBoundedJson(request.body,24576).catch(()=>null);
   if(!input||typeof input!=='object'||!('command' in input)||!('actorId' in input)||typeof input.actorId!=='string') return fail(400,'PULSE_HISTORY_INVALID');
   const command=readPulseHistoryCommand(input.command);
   if(!command) return fail(400,'PULSE_HISTORY_INVALID');
@@ -29,12 +29,23 @@ export async function POST(request:Request,{params}:{params:Promise<{orgId:strin
     if(actor.error||actor.data.user?.id!==input.actorId) return fail(403,'PULSE_HISTORY_FORBIDDEN');
     if(assurance.error) return fail(503,'PULSE_HISTORY_UNAVAILABLE');
     if(assurance.data.currentLevel!=='aal2') return fail(403,'PULSE_HISTORY_FORBIDDEN');
-    const result=await db.rpc('p6_pulse_prompt_threads' as never,{
+    const args={
       p_tenant:tenant.id,p_action:command.action,
       ...('threadId' in command?{p_thread:command.threadId}:{}),
       ...('turnId' in command?{p_turn:command.turnId,p_start:command.start}:{}),
       ...('text' in command?{p_text:command.text}:{}),
-    } as never);
+    };
+    const replay=command.action==='append'?command.replay:undefined;
+    const wantsContext=command.action==='list'||Boolean(replay);
+    let result=wantsContext
+      ? await db.rpc('p6_pulse_prompt_context' as never,{...args,...(replay?{p_replay:replay}:{})} as never)
+      : await db.rpc('p6_pulse_prompt_threads' as never,args as never);
+    let supportsContext=wantsContext;
+    if(wantsContext && result.error?.code==='PGRST202'){
+      if(command.action!=='list') return fail(503,'PULSE_HISTORY_CONTEXT_UNAVAILABLE');
+      supportsContext=false;
+      result=await db.rpc('p6_pulse_prompt_threads' as never,args as never);
+    }
     if(result.error){
       if(result.error.code==='42501') return fail(403,'PULSE_HISTORY_FORBIDDEN');
       if(result.error.code==='P0002') return fail(404,'PULSE_HISTORY_NOT_FOUND');
@@ -42,7 +53,7 @@ export async function POST(request:Request,{params}:{params:Promise<{orgId:strin
       if(result.error.code==='22023') return fail(400,'PULSE_HISTORY_INVALID');
       return fail(503,'PULSE_HISTORY_UNAVAILABLE');
     }
-    return reply(200,{data:result.data});
+    return reply(200,{data:result.data,...(command.action==='list'?{supportsContext}:{})});
   }catch(error){
     return error instanceof Error&&error.message==='TENANT_DENIED'
       ? fail(403,'PULSE_HISTORY_FORBIDDEN') : fail(503,'PULSE_HISTORY_UNAVAILABLE');

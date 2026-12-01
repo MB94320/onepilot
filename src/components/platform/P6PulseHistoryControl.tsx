@@ -7,6 +7,7 @@ import {usePulseConversation} from './P6PulseConversationSession';
 const translations={
   FR:{
     title:'Conversations enregistrées', note:'Vos questions sont consultables pendant 30 jours. Relancez une question pour obtenir une réponse selon vos accès actuels.',
+    contextNote:'Les questions et le contexte sont conservés pendant 30 jours. Les réponses internes peuvent être recalculées selon vos accès actuels.',contextOptIn:'Enregistrer mes questions et le contexte',
     empty:'Aucune conversation enregistrée.', loading:'Chargement de l’historique…', unavailable:'Historique non disponible pour cette session.',
     limited:'La liste contient déjà 30 conversations. Supprimez une conversation pour libérer une place.',
     optIn:'Enregistrer mes questions', enabled:'Enregistrement activé pour cette conversation.', saveFailed:'Les questions n’ont pas pu être enregistrées.',
@@ -15,6 +16,7 @@ const translations={
   },
   EN:{
     title:'Saved conversations', note:'Your questions are available for 30 days. Run a question again for an answer based on your current access.',
+    contextNote:'Questions and context are kept for 30 days. Internal answers can be refreshed using your current access.',contextOptIn:'Save my questions and context',
     empty:'No saved conversations.', loading:'Loading conversation history…', unavailable:'History is unavailable for this session.',
     limited:'The list already contains 30 conversations. Delete a conversation to make space.',
     optIn:'Save my questions', enabled:'Saving is on for this conversation.', saveFailed:'The questions could not be saved.',
@@ -42,14 +44,14 @@ export function P6PulseHistoryControl({english,pending,onResume}:{english:boolea
     if(event.currentTarget.open)void archive.load();
   }}>
     <summary className="w-fit cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-indigo-500">{copy.title}</summary>
-    <p className="mt-2 text-slate-700 dark:text-slate-200">{copy.note}</p>
+    <p className="mt-2 text-slate-700 dark:text-slate-200">{archive.supportsContext?copy.contextNote:copy.note}</p>
     {archive.status==='ready' && (saving
       ? <p role="status">{copy.enabled}</p>
       : <P6Button variant="secondary" disabled={disabled} onClick={()=>void process(async ()=>{
           const saved=await enableSaving();
           setSaveError(!saved);
           return saved;
-        })}>{copy.optIn}</P6Button>)}
+        })}>{archive.supportsContext?copy.contextOptIn:copy.optIn}</P6Button>)}
     {saveError&&<p role="status">{copy.saveFailed}</p>}
     {archive.status==='loading'&&<p role="status">{copy.loading}</p>}
     {archive.status==='ready'&&archive.threads.length===0&&<p role="status">{copy.empty}</p>}

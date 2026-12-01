@@ -61,6 +61,16 @@ test('le projet de la commande est visible dans la ligne contractuelle', () => {
   assert.deepEqual(config.tables[0].rows[0].slice(0, 4), [1, 'PRJ-2026-001', 'CMD-2026-001', 'Transition']);
 });
 
+test('une ligne autonome affiche sa référence de projet sans commande ni lot', () => {
+  assert.ok(value.ok);
+  const config = billingDraftPdfConfig({
+    kind: 'bl', language: 'FR', value, client: 'Client synthétique', customerReference: '',
+    periodStart: '', periodEnd: '', orderReferences: new Map([['order-1', 'CMD-2026-001']]), byLot: new Map(),
+    lineProjectReferences: new Map([[1, 'PRJ-2026-001'], [2, 'PRJ-2026-002']]),
+  });
+  assert.deepEqual(config.tables[0].rows[1].slice(0, 4), [2, 'PRJ-2026-002', 'Sans commande', 'Sans lot']);
+});
+
 test('la pagination conserve les neuf colonnes et la dernière ligne', async () => {
   const longValue = evaluateBillingDocumentDraft({
     organizationId: 'demo', clientId: 'client', currency: 'EUR',

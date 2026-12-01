@@ -17,6 +17,7 @@ export type BillingDocumentLineDraft = {
   quantity: string;
   unit: BillingDocumentUnit;
   unitPriceExcludingTax: string;
+  projectId?: string;
   orderId?: string;
   orderLineId?: string;
   lotId?: string;

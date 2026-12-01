@@ -6,18 +6,20 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { P6Button, P6CoverageNotice, P6SectionCard } from '@/components/p6/P6Primitives';
 import { goldenInputClassName } from '@/components/golden/GoldenPage';
 import { p6Typography } from '@/lib/p6-ui/typography';
+import FinanceBillingIssueAction, {useFinanceBillingIssueState} from '@/components/finance/FinanceBillingIssueAction';
 import OnepilotPdfButton from '@/components/projects/OnepilotPdfButton';
 import { billingDraftPdfConfig, formatBillingDraftCents } from '@/lib/finance/billingDraftPdf';
 import { useP6SelectorLanguage } from '@/components/p6/p6SelectorLanguage';
 import { useWorkspaceQuery } from '@/components/p6/useWorkspaceQuery';
 import { commerceRecordId } from '@/lib/business/commerceContinuity';
 import { resourcePagedCollection } from '@/lib/hr/resourcePagedCollection';
-import { billingContractLinePrefill, billingDraftHeaderProjectId, billingDraftReceipt, readBillingPublishedOrder, readSavedBillingDraft, type BillingDraftKind, type BillingDraftReceipt, type SavedBillingDraft } from '@/lib/finance/billingDraftRead';
+import { billingContractLinePrefill, billingDraftHeaderProjectId, billingDraftReceipt, billingDraftStorageCapability, readBillingPublishedOrder, readSavedBillingDraft, type BillingDraftKind, type BillingDraftReceipt, type SavedBillingDraft } from '@/lib/finance/billingDraftRead';
 import { financeProjectHref } from '@/lib/business/financePeriods';
 import { createClient } from '@/lib/supabase/client';
 import { billingDocumentUnits, evaluateBillingDocumentDraft, type BillingDocumentLineDraft } from '@/lib/finance/billingDocumentDraft';
 
-type Row = BillingDocumentLineDraft & { key: number };
+type Row = Omit<BillingDocumentLineDraft, 'projectId'> & { key: number; projectId?: string | null };
+type ProjectChoice = {id: string; code: string; name: string};
 type OrderChoice = {id: string; reference: string; title: string};
 const workspaceDefaults = {finance_bl_draft: '', finance_bdf_draft: ''};
 const draftGetRpc = 'p6one_billing_document_draft_get';
@@ -36,8 +38,12 @@ const copy = {
     orders: 'Commande', noOrder: 'Sans commande', lot: 'Lot', allLots: 'Sans lot', orderLine: 'Ligne contractuelle',
     subtotal: 'Sous-totaux HT', byOrder: 'Par commande', byLot: 'Par lot',
     orderSearch: 'Rechercher une commande', noMatches: 'Aucune commande ne correspond à la recherche.', lineNumber: 'Ligne',
-    project: 'Projet de la ligne', noProject: 'Projet de la commande non confirmé', projectLoading: 'Lecture du projet…',
-    projectHint: 'Le projet affiché provient de la commande. Le brouillon accepte un seul projet au niveau du document.',
+    project: 'Projet de la ligne', noProject: 'Sans projet', projectLoading: 'Lecture des projets…',
+    projectLegacy: 'Cet environnement accepte le projet de commande au niveau du document. La sélection autonome par ligne est indisponible.',
+    projectUnavailable: 'Projet indisponible pour ce client et cette devise.',
+    projectsUnavailable: 'La liste des projets autorisés est indisponible.',
+    projectOrderMismatch: 'Le projet sélectionné ne correspond pas à la commande de cette ligne.',
+    projectContractUnavailable: 'La version de stockage des projets par ligne a changé. Rechargez la page avant d’enregistrer.',
     prefillContract: 'Préremplir depuis la commande',
     noOrderLine: 'Sans ligne contractuelle', ordersUnavailable: 'Registre des commandes indisponible ou à accès restreint.',
     orderUnavailable: 'Commande ou version publiée indisponible dans cette devise.', loadingOrder: 'Lecture de la commande…',
@@ -59,8 +65,12 @@ const copy = {
     orders: 'Order', noOrder: 'No order', lot: 'Lot', allLots: 'No lot', orderLine: 'Contract line',
     subtotal: 'Subtotals excluding tax', byOrder: 'By order', byLot: 'By lot',
     orderSearch: 'Search orders', noMatches: 'No orders match the search.', lineNumber: 'Line',
-    project: 'Line project', noProject: 'Order project unconfirmed', projectLoading: 'Loading project…',
-    projectHint: 'The displayed project comes from the order. The draft supports one project at document level.',
+    project: 'Line project', noProject: 'No project', projectLoading: 'Loading projects…',
+    projectLegacy: 'This environment supports the order project at document level. Independent projects per line are unavailable.',
+    projectUnavailable: 'Project unavailable for this customer and currency.',
+    projectsUnavailable: 'The list of authorised projects is unavailable.',
+    projectOrderMismatch: 'The selected project does not match the order on this line.',
+    projectContractUnavailable: 'The line-project storage version changed. Reload the page before saving.',
     prefillContract: 'Fill from order',
     noOrderLine: 'No contract line', ordersUnavailable: 'The order register is unavailable or access is restricted.',
     orderUnavailable: 'The order or a published version in this currency is unavailable.', loadingOrder: 'Loading order…',
@@ -127,11 +137,16 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
   const [customerReference, setCustomerReference] = useState(draft?.customerReference ?? '');
   const [observations, setObservations] = useState(draft?.observations ?? '');
   const [receipt, setReceipt] = useState<BillingDraftReceipt | null>(draft ?? null);
+  const issueStatus = useFinanceBillingIssueState(organizationId, kind === 'bl' ? receipt : null);
+  const issued = Boolean(issueStatus.data?.reference);
+  const [requiresLineProjects, setRequiresLineProjects] = useState(draft?.lineProjectsStored ?? false);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const [orderSearch, setOrderSearch] = useState<Record<number, string>>({});
   const [error, setError] = useState('');
-  const [rows, setRows] = useState<Row[]>(() => draft?.lines.map((line, index) => ({...line, key: index + 1})) ?? [blankLine(1)]);
+  const [rows, setRows] = useState<Row[]>(() => draft?.lines.map((line, index) => ({
+    ...line, key: index + 1, projectId: line.projectId ?? (draft.lineProjectsStored ? null : undefined),
+  })) ?? [blankLine(1)]);
   const clients = useQuery({ queryKey: ['billing-draft-clients', organizationId], retry: false, gcTime: 0,
     queryFn: async ({signal}) => {
       const db = createClient();
@@ -156,10 +171,12 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
   const storage = useQuery({ queryKey: ['billing-draft-storage', organizationId], retry: false, gcTime: 0,
     queryFn: async ({signal}) => {
       const result = await fetchBillingDraft(organizationId, probeId, signal);
-      if (result.error && result.error.code !== 'P0002') throw result.error;
-      return true;
+      return billingDraftStorageCapability(result.data, result.error);
     },
   });
+  const lineProjectsAvailable = storage.data === 'line-projects-v1';
+  const lineProjectsUnavailable = storage.data === 'legacy'
+    && (requiresLineProjects || rows.some(row => Boolean(row.projectId)));
   const orders = useQuery({queryKey: ['billing-draft-orders', organizationId, clientId], enabled: Boolean(clientId), retry: false, gcTime: 0,
     queryFn: async ({signal}) => {
       const db = createClient();
@@ -185,35 +202,47 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
     }, signal),
   }))});
   const orderVersions = new Map(linkedOrderIds.map((id, index) => [id, versions[index]]));
-  const projectIds = [...new Set(versions.flatMap(version => version.data?.projectId ? [version.data.projectId] : []))].sort();
-  const projects = useQuery({queryKey: ['billing-draft-projects', organizationId, clientId, currency, projectIds],
-    enabled: projectIds.length > 0, retry: false, gcTime: 0,
-    queryFn: async ({signal}) => {
+  const orderProjectIds = [...new Set(versions.flatMap(version => version.data?.projectId ? [version.data.projectId] : []))].sort();
+  const legacyProjectIds = lineProjectsAvailable ? [] : orderProjectIds;
+  const projects = useQuery({
+    queryKey: ['billing-draft-projects', organizationId, clientId, currency, lineProjectsAvailable, legacyProjectIds],
+    enabled: Boolean(clientId) && (lineProjectsAvailable || legacyProjectIds.length > 0),
+    retry: false, gcTime: 0,
+    queryFn: ({signal}) => {
       const db = createClient();
-      const names = new Map<string, {code: string; name: string}>();
-      for (let offset = 0; offset < projectIds.length; offset += 50) {
-        const ids = projectIds.slice(offset, offset + 50);
-        const result = await db.from('project_projects').select('id,code,name')
+      return resourcePagedCollection<ProjectChoice>((from, to) => {
+        let request = db.from('project_projects').select('id,code,name', {count: 'exact'})
           .eq('organization_id', organizationId).eq('currency', currency).eq('source_snapshot->>third_party_id', clientId)
-          .in('id', ids).is('archived_at', null).abortSignal(signal);
-        if (result.error) throw result.error;
-        for (const project of result.data) {
-          if (!ids.includes(project.id) || names.has(project.id)) throw Error('BILLING_DRAFT_PROJECT_SOURCE_UNAVAILABLE');
-          names.set(project.id, {code: project.code, name: project.name});
-        }
-      }
-      return names;
+          .is('archived_at', null);
+        if (!lineProjectsAvailable) request = request.in('id', legacyProjectIds);
+        return request.order('code').order('id').range(from, to).abortSignal(signal);
+      }, row => row.id, 100, 1_000);
     },
   });
+  const projectChoices = projects.data ?? [];
+  const visibleProjects = new Map(projectChoices.map(project => [project.id, project]));
+  const orderProjectId = (orderId?: string) => orderId ? orderVersions.get(orderId)?.data?.projectId : undefined;
   const projectForOrder = (orderId?: string) => {
-    const id = orderId ? orderVersions.get(orderId)?.data?.projectId : undefined;
-    return id && projects.data?.has(id) ? id : undefined;
+    const id = orderProjectId(orderId);
+    return id && visibleProjects.has(id) ? id : undefined;
+  };
+  const effectiveProjectId = (row: Row) => row.projectId === undefined
+    ? lineProjectsAvailable ? orderProjectId(row.orderId) : projectForOrder(row.orderId)
+    : row.projectId ?? undefined;
+  const hasMissingProject = (row: Row) => {
+    const id = effectiveProjectId(row);
+    return Boolean(lineProjectsAvailable && id && !visibleProjects.has(id));
   };
   const sources = linkedOrderIds.flatMap((id, index) => {
     const source = versions[index].data;
     return source ? [{id, organizationId, clientId, ...source}] : [];
   });
-  const lines = rows.map(({key, ...line}) => {void key; return line;});
+  const lines = rows.map(({key, projectId, ...line}) => {
+    void key;
+    void projectId;
+    return line;
+  });
+  const lineProjectIds = rows.map(effectiveProjectId);
   function hasStaleReference(row: Row) {
     if (!row.orderId) return false;
     const source = orderVersions.get(row.orderId)?.data;
@@ -221,15 +250,21 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
     if (row.orderLineId && !source.lines.some(line => line.id === row.orderLineId && (!row.lotLabel || line.lot === row.lotLabel))) return true;
     return Boolean(row.lotLabel && !source.lines.some(line => line.lot === row.lotLabel));
   }
-  const hasMissingReferences = rows.some(hasStaleReference) || (projectIds.length > 0 && projects.isPending);
+  const hasMissingReferences = rows.some(row => hasStaleReference(row) || hasMissingProject(row))
+    || (legacyProjectIds.length > 0 && projects.isPending);
   const value = evaluateBillingDocumentDraft({organizationId, clientId, currency, lines}, {
     orders: sources,
     orderLines: sources.flatMap(source => source.lines.map(line => ({id: line.id, organizationId, orderId: source.id}))),
   });
   const periodValid = (!periodStart && !periodEnd) || Boolean(periodStart && periodEnd && periodEnd >= periodStart);
-  const projectId = draft ? draft.projectId : billingDraftHeaderProjectId(lines.map(line => projectForOrder(line.orderId)));
-  const payload = {kind, clientId, currency, periodStart, periodEnd, customerReference, observations, projectId, lines};
-  const snapshot = JSON.stringify(payload);
+  const projectId = draft ? draft.projectId : lineProjectsAvailable ? undefined : billingDraftHeaderProjectId(lineProjectIds);
+  const fields = {kind, clientId, currency, periodStart, periodEnd, customerReference, observations};
+  const payload = {
+    ...fields, projectId,
+    ...(lineProjectsAvailable ? {lineProjectsVersion: 1, lines: lines.map((line, index) => ({...line, projectId: lineProjectIds[index]}))}
+      : {lines}),
+  };
+  const snapshot = JSON.stringify({...fields, rows});
   const [savedSnapshot, setSavedSnapshot] = useState(() => draft ? snapshot : '');
   const money = (cents: number) => formatBillingDraftCents(cents, currency, language);
   const orderReferences = new Map(orders.data?.map(order => [order.id, order.reference]));
@@ -249,13 +284,12 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
   const customerStatus = clients.isError ? labels.customersUnavailable
     : clients.data?.state === 'restricted' ? labels.customerScopeDenied
     : clients.isSuccess && visibleCustomers.length === 0 ? labels.noVisibleCustomers : null;
-  const preview = clientName && value.ok && periodValid && !hasMissingReferences
+  const preview = clientName && value.ok && periodValid && !lineProjectsUnavailable && !hasMissingReferences
     && value.lines.every(line => !line.orderId || Boolean(orderReferences.get(line.orderId)))
     ? billingDraftPdfConfig({kind, language, value, client: clientName, customerReference, periodStart, periodEnd, orderReferences, byLot,
-      projectReferences: new Map(linkedOrderIds.flatMap(orderId => {
-        const id = projectForOrder(orderId);
-        const project = id ? projects.data?.get(id) : undefined;
-        return project ? [[orderId, project.code] as const] : [];
+      lineProjectReferences: new Map(lineProjectIds.flatMap((id, index) => {
+        const project = id ? visibleProjects.get(id) : undefined;
+        return project ? [[index + 1, project.code] as const] : [];
       })),
     })
     : null;
@@ -264,12 +298,13 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
   const unlink = (row: Row) => row.orderId ? {...blankLine(row.key), quantity: row.quantity} : row;
   const changeClient = (id: string) => {
     setClient(id);
-    setRows(current => current.map(unlink));
+    setRows(current => current.map(row => ({...unlink(row), projectId: undefined})));
     setOrderSearch({});
   };
   const changeOrder = (row: Row, id: string) => {
     const next = unlink(row);
-    setRows(current => current.map(item => item.key === row.key ? {...next, orderId: id || undefined} : item));
+    const projectId = lineProjectsAvailable && !id ? effectiveProjectId(row) : undefined;
+    setRows(current => current.map(item => item.key === row.key ? {...next, orderId: id || undefined, projectId} : item));
   };
   const insert = (row?: Row) => setRows(current => {
     const key = Math.max(...current.map(item => item.key)) + 1;
@@ -283,7 +318,8 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
   });
 
   async function saveDraft() {
-    if (saving.current || !clientName || !value.ok || !periodValid || !storage.data || hasMissingReferences || snapshot === savedSnapshot) return;
+    if (saving.current || !clientName || !value.ok || !periodValid || !storage.data
+      || lineProjectsUnavailable || hasMissingReferences || snapshot === savedSnapshot) return;
     saving.current = true;
     setBusy(true);
     setError('');
@@ -294,10 +330,20 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
       } as never);
       const saved = billingDraftReceipt(result.data);
       if (result.error?.code === 'PT409') setError(labels.conflict);
-      else if (result.error || !saved) setError(labels.refused);
+      else if (result.error?.message === 'BILLING_DRAFT_PROJECT_ORDER_MISMATCH') setError(labels.projectOrderMismatch);
+      else if (result.error?.message === 'BILLING_DRAFT_LINE_CONTRACT_INVALID') setError(labels.projectContractUnavailable);
+      else if (result.error?.message === 'BILLING_DRAFT_INVALID' && lineProjectsAvailable) {
+        const refreshed = await storage.refetch();
+        setError(refreshed.data === 'legacy' ? labels.projectContractUnavailable : labels.refused);
+      } else if (result.error || !saved) setError(labels.refused);
       else {
         setReceipt(saved);
-        setSavedSnapshot(snapshot);
+        if (lineProjectsAvailable) {
+          const savedRows = rows.map((row, index) => ({...row, projectId: lineProjectIds[index] ?? null}));
+          setRows(savedRows);
+          setRequiresLineProjects(true);
+          setSavedSnapshot(JSON.stringify({...fields, rows: savedRows}));
+        } else setSavedSnapshot(snapshot);
         onSaved(saved.id);
       }
     } catch { setError(labels.refused); }
@@ -306,7 +352,7 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
 
   return <P6SectionCard title={labels[kind]}>
     <form onSubmit={event => {event.preventDefault(); void saveDraft();}} className="space-y-4">
-      <fieldset disabled={busy} className="space-y-3">
+      <fieldset disabled={busy || issued} className="space-y-3">
         <p className="text-sm">{labels.preview}</p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className={p6Typography.label}>{labels.customer}<select className={goldenInputClassName} value={clientId} onChange={event => changeClient(event.target.value)} disabled={Boolean(receipt) || clients.isPending || Boolean(customerStatus)} aria-describedby={customerStatus ? "billing-draft-client-status" : undefined}>
@@ -324,13 +370,16 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
         </div>
         {customerStatus && <p id="billing-draft-client-status" role="status">{customerStatus}</p>}
         {orders.isError && <p role="status">{labels.ordersUnavailable}</p>}
+        {projects.isError && lineProjectsAvailable && <p role="status">{labels.projectsUnavailable}</p>}
+        {storage.data === 'legacy' && !lineProjectsUnavailable && <p role="status">{labels.projectLegacy}</p>}
+        {lineProjectsUnavailable && <p role="status">{labels.projectContractUnavailable}</p>}
         <ol className="space-y-3">{rows.map((row, index) => {
           const version = row.orderId ? orderVersions.get(row.orderId) : undefined;
           const contractLines = version?.data?.lines ?? [];
           const lots = [...new Set(contractLines.map(line => line.lot).filter(Boolean))];
           const visibleLines = contractLines.filter(line => !row.lotLabel || line.lot === row.lotLabel);
-          const lineProjectId = projectForOrder(row.orderId);
-          const project = lineProjectId ? projects.data?.get(lineProjectId) : undefined;
+          const lineProjectId = effectiveProjectId(row);
+          const project = lineProjectId ? visibleProjects.get(lineProjectId) : undefined;
           const projectHref = lineProjectId ? financeProjectHref(organizationId, lineProjectId) : null;
           const searchText = orderSearch[row.key] ?? '';
           const normalized = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase(locale);
@@ -341,13 +390,22 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
           return <li key={row.key} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
           <div className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <p className="text-sm font-medium">{labels.lineNumber} {index + 1}</p>
-            {row.orderId && <p className="text-sm">
-              {labels.project} · {project && projectHref
-                ? <Link className="font-medium text-indigo-700 hover:underline dark:text-indigo-300" href={projectHref} prefetch={false}>{project.code} · {project.name}</Link>
-                : (version?.isFetching || projects.isFetching ? labels.projectLoading : labels.noProject)}
-            </p>}
+            {project && projectHref && <Link className="text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-300"
+              href={projectHref} prefetch={false}>{project.code} · {project.name}</Link>}
           </div>
           <div className="mb-2 grid gap-2 sm:grid-cols-3">
+            <label>{labels.project}
+              <select className={goldenInputClassName} value={lineProjectId ?? ''}
+                disabled={!lineProjectsAvailable || !clientId || projects.isPending}
+                onChange={event => {
+                  const picked = event.target.value || null;
+                  setRows(current => current.map(item => item.key === row.key ? {...item, projectId: picked} : item));
+                }}>
+                <option value="">{projects.isFetching && !project ? labels.projectLoading : labels.noProject}</option>
+                {lineProjectId && !project && <option value={lineProjectId} disabled>{labels.projectUnavailable}</option>}
+                {projectChoices.map(picked => <option key={picked.id} value={picked.id}>{picked.code} · {picked.name}</option>)}
+              </select>
+            </label>
             {orders.data && orders.data.length > 0 && <label className="sm:col-span-3">{labels.orderSearch}<input className={goldenInputClassName}
               value={searchText} maxLength={120} onChange={event => {
                 const value = event.target.value;
@@ -406,7 +464,6 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
         })}</ol>
         <P6Button type="button" onClick={() => insert()} disabled={rows.length >= 200}>{labels.add}</P6Button>
         <p className="text-xs">{labels.pct}</p>
-        {rows.some(row => row.orderId) && <p className="text-xs">{labels.projectHint}</p>}
         <p aria-live="polite" className="text-sm font-semibold">{labels.total} · {value.ok ? money(value.totalCents) : '—'}</p>
         {!value.ok && <p className="text-xs">{labels.missing}</p>}
         {value.ok && !hasMissingReferences && (value.byOrder.some(item => item.id) || byLot.size > 0) && <details className="text-sm">
@@ -427,7 +484,7 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
           </div>)}
         </dl>
         {preview.tables.map(table => <div className="overflow-x-auto" key={table.title}>
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-left text-[13px]">
             <caption className="sr-only">{table.title}</caption>
             <thead className="border-b border-slate-200 dark:border-slate-700"><tr>
               {table.columns.map(column => <th key={column} scope="col" className="p-2">{column}</th>)}
@@ -442,9 +499,11 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
       </details>}
       {storage.isError && <P6CoverageNotice title={'code' in storage.error && storage.error.code === '42501' ? labels.restricted : labels.unavailable}>{labels.preview}</P6CoverageNotice>}
       {receipt && <p className="break-all text-sm" role="status">{snapshot === savedSnapshot ? labels.saved : labels.draftId} · {receipt.id}</p>}
+      {receipt && kind === 'bl' && <FinanceBillingIssueAction key={receipt.id+'-'+receipt.version} organizationId={organizationId} receipt={receipt} language={language} status={issueStatus}
+        disabled={busy || snapshot !== savedSnapshot || lineProjectsUnavailable} />}
       {error && <p role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <P6Button variant="primary" type="submit" disabled={!storage.data || !clientName || !value.ok || !periodValid || hasMissingReferences || busy || snapshot === savedSnapshot}>{labels.save}</P6Button>
+        <P6Button variant="primary" type="submit" disabled={issued || !storage.data || lineProjectsUnavailable || !clientName || !value.ok || !periodValid || hasMissingReferences || busy || snapshot === savedSnapshot}>{labels.save}</P6Button>
         <P6Button variant="secondary" type="button" onClick={onClose} disabled={busy}>{labels.close}</P6Button>
       </div>
     </form>

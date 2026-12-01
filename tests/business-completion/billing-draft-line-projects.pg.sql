@@ -27,10 +27,27 @@ DECLARE
   ]}';
  v_read jsonb;
  v_id uuid;
+ v_legacy_id uuid;
+ v_no_line_projects jsonb;
 BEGIN
+ BEGIN
+   PERFORM public.p6one_billing_document_draft_get(v_tenant,'00000000-0000-0000-0000-000000000000');
+   RAISE EXCEPTION 'missing draft accepted';
+ EXCEPTION WHEN no_data_found THEN
+   IF SQLERRM <> 'BILLING_DRAFT_NOT_FOUND_LINE_PROJECTS_V1' THEN RAISE; END IF;
+ END;
+ PERFORM set_config('p6one.test_aal2','no',true);
+ BEGIN
+   PERFORM public.p6one_billing_document_draft_get(v_tenant,'00000000-0000-0000-0000-000000000000');
+   RAISE EXCEPTION 'AAL1 bypassed capability probe';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ PERFORM set_config('p6one.test_aal2','yes',true);
  v_id := (public.p6one_billing_document_draft_save(v_tenant,NULL,NULL,v_input)->>'id')::uuid;
  v_read := public.p6one_billing_document_draft_get(v_tenant,v_id);
- IF v_read#>>'{lines,0,projectId}' IS DISTINCT FROM '10000000-0000-0000-0000-000000000071'
+ IF v_read->'lineProjectsVersion' IS DISTINCT FROM '1'::jsonb
+    OR v_read->'lineProjectsStored' IS DISTINCT FROM 'true'::jsonb
+    OR v_read#>>'{lines,0,projectId}' IS DISTINCT FROM '10000000-0000-0000-0000-000000000071'
     OR v_read#>>'{lines,1,projectId}' IS DISTINCT FROM '10000000-0000-0000-0000-000000000072'
     OR v_read#>>'{lines,0,orderId}' IS NOT NULL
     OR v_read#>>'{lines,1,totalCents}' IS DISTINCT FROM '40000' THEN
@@ -49,6 +66,22 @@ BEGIN
  IF (public.p6one_billing_document_draft_get(v_tenant,v_id)->>'version')::integer IS DISTINCT FROM 1 THEN
    RAISE EXCEPTION 'rejected edit advanced version';
  END IF;
+ v_no_line_projects := v_input#-'{lines,0,projectId}'#-'{lines,1,projectId}';
+ v_legacy_id := (public.p6one_billing_document_draft_save(v_tenant,NULL,NULL,v_no_line_projects-'lineProjectsVersion')->>'id')::uuid;
+ IF public.p6one_billing_document_draft_get(v_tenant,v_legacy_id)->'lineProjectsStored' IS DISTINCT FROM 'false'::jsonb THEN
+   RAISE EXCEPTION 'legacy draft mislabeled as explicit null project selection';
+ END IF;
+ PERFORM public.p6one_billing_document_draft_save(v_tenant,v_id,1,v_no_line_projects);
+ v_read := public.p6one_billing_document_draft_get(v_tenant,v_id);
+ IF v_read->'lineProjectsStored' IS DISTINCT FROM 'true'::jsonb
+    OR v_read#>>'{lines,0,projectId}' IS NOT NULL OR v_read#>>'{lines,1,projectId}' IS NOT NULL THEN
+   RAISE EXCEPTION 'explicitly cleared project selection was not persisted';
+ END IF;
+ BEGIN
+   PERFORM public.p6one_billing_document_draft_save(v_tenant,v_id,2,v_no_line_projects-'lineProjectsVersion');
+   RAISE EXCEPTION 'legacy save accepted after explicit line project clear';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;
+ END;
 END
 $test$;
 ROLLBACK;

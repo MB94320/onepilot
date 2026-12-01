@@ -1,6 +1,7 @@
 "use client";
 
 import {ChevronDown, ClipboardCheck, Scale} from "lucide-react";
+import {FinanceClosureTracking} from "./FinanceClosureTracking";
 import {P6DataTable} from "@/components/p6/P6DataTable";
 import {P6Button, P6CoverageNotice, P6SectionCard} from "@/components/p6/P6Primitives";
 import {financeClosurePeriodCoverage, financeClosureReview, financeExpectedReceipts, type FinanceClosureSourceRow} from "@/lib/finance/closureReview";
@@ -19,7 +20,7 @@ const copy = {
     status: "État de revue", missing: "Sources incomplètes", reviewState: "À justifier", missingFields: "Champs manquants",
     coverageTitle: "Revue mensuelle et annuelle", coverageType: "Niveau", year: "Année", month: "Mois",
     sourceRows: "Lignes source", noGap: "Sans écart indicatif", undated: (count: number) => `Lignes sans période valide : ${count}.`,
-    coverageDescription: "Lignes financières visibles dans le périmètre filtré, regroupées par année et mois. Le calendrier de clôture et les responsables restent à établir.",
+    coverageDescription: "Lignes financières visibles dans le périmètre filtré, regroupées par année et mois. Les responsables et les échéances se renseignent dans le suivi de gestion.",
     invoiceLeads: "Factures à rapprocher", more: (count: number) => `+${count} autre(s)`, open: "Ouvrir la période",
     workingCapital: "BFR · Besoin en fonds de roulement",
     workingCapitalDescription: "Les indicateurs du cycle client sont disponibles dans leur propre périmètre.",
@@ -44,7 +45,7 @@ const copy = {
     status: "Review status", missing: "Incomplete sources", reviewState: "Evidence required", missingFields: "Missing fields",
     coverageTitle: "Monthly and annual review", coverageType: "Level", year: "Year", month: "Month",
     sourceRows: "Source rows", noGap: "No indicative difference", undated: (count: number) => `Rows without a valid period: ${count}.`,
-    coverageDescription: "Visible financial rows in the filtered scope, grouped by year and month. The closing calendar and reviewers still need to be established.",
+    coverageDescription: "Visible financial rows in the filtered scope, grouped by year and month. Set reviewers and due dates in management tracking.",
     invoiceLeads: "Invoices to reconcile", more: (count: number) => `+${count} more`, open: "Open period",
     workingCapital: "BFR · Working capital requirement",
     workingCapitalDescription: "Customer cycle indicators remain available within their own scope.",
@@ -62,6 +63,7 @@ const copy = {
 } as const;
 
 type Props = {
+  organizationId?: string;
   language: "FR" | "EN";
   rows: readonly FinanceClosureSourceRow[];
   contextRows: readonly FinanceClosureSourceRow[];
@@ -74,7 +76,7 @@ type Props = {
 };
 
 export function FinanceClosureReview({
-  language, rows, contextRows, onOpenPeriod, showCutOff = true, showCashCoverage = false,
+  language, organizationId, rows, contextRows, onOpenPeriod, showCutOff = true, showCashCoverage = false,
   receivables, canCopy = false, canExport = false,
 }: Props) {
   const labels = copy[language];
@@ -98,6 +100,8 @@ export function FinanceClosureReview({
         <p>{labels.evidence}</p>
         <p className="mt-1">{labels.revenueTerms}</p>
       </P6CoverageNotice>
+      {organizationId && <FinanceClosureTracking key={organizationId} language={language} organizationId={organizationId}
+        defaultMonth={coverage?.entries.find(entry => entry.kind === "month")?.period} />}
       {coverage && coverage.entries.length > 0 && <details className="group mt-3">
         <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
           <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />{labels.coverageTitle}

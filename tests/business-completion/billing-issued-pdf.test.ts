@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {billingIssuedBlPdfConfig} from '../../src/lib/finance/billingIssuedBlPdf.ts';
+
+const id = '10000000-0000-0000-0000-000000000051';
+const org = '10000000-0000-0000-0000-000000000001';
+const ref = 'BL-2026-001';
+const payload = {
+  id, version: 3, kind: 'bl', clientId: '10000000-0000-0000-0000-000000000021', currency: 'EUR',
+  reference: ref, issuedAt: '2026-12-01T22:43:00Z', customerName: 'Client de recette',
+  lineProjectsVersion: 1, lineProjectsStored:true,
+  lines: [{
+    lineNumber: 1, projectId: '10000000-0000-0000-0000-000000000031', projectCode: 'PRJ-2026-007',
+    orderId: '10000000-0000-0000-0000-000000000041', orderReference: 'ORDER-2026-047',
+    orderLineId: '10000000-0000-0000-0000-000000000042', lotLabel: 'A', description: 'Prestation de recette',
+    quantity: '2', unitPriceExcludingTax: '100', unit: 'day', totalCents: 20000,
+  }],
+};
+
+test('BL émis réutilise le PDF Golden depuis les références et montants gelés', () => {
+  const config = billingIssuedBlPdfConfig(payload, org, {id,version:3}, ref,'FR');
+  assert.equal(config.subtitle,ref);
+  assert.equal(config.tables[0].columns.length,9);
+  assert.deepEqual(config.tables[0].rows[0].slice(0,4),[1,'PRJ-2026-007','ORDER-2026-047','A']);
+  assert.match(config.kpis[0].value,/200,00/);
+  assert.doesNotMatch(JSON.stringify(config),/BROUILLON/);
+});
+test('BL émis refuse le mauvais numéro, la révision périmée ou le total différent', () => {
+  assert.throws(() => billingIssuedBlPdfConfig(payload,org,{id,version:2},ref,'EN'));
+  assert.throws(() => billingIssuedBlPdfConfig(payload,org,{id,version:3},'BL-2026-002','EN'));
+  assert.throws(() => billingIssuedBlPdfConfig({...payload,lines:[{...payload.lines[0],totalCents:19999}]},
+    org,{id,version:3},ref,'EN'));
+});

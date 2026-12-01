@@ -1588,6 +1588,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
         </dl>
       </HrSectionCard>}
     {showClosure && <FinanceClosureReview
+      organizationId={organizationId}
       language={language === "EN" ? "EN" : "FR"}
       rows={closureRows}
       contextRows={closureContextRows}

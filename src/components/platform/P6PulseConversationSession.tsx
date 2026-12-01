@@ -4,7 +4,7 @@ import {createContext,useContext,useState,type ReactNode} from "react";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import type {AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
 import {pulseChatIsFollowUp,type PulseChatTopic} from "@/lib/business/pulseChatContext";
-import {readPulseHistoryCommand} from "@/lib/business/pulsePromptHistory";
+import {readPulseHistoryCommand,type PulseReplay} from "@/lib/business/pulsePromptHistory";
 import {usePulsePromptHistory} from "./usePulsePromptHistory";
 
 export type PulseChatProvider = "openai" | "anthropic" | "google";
@@ -22,6 +22,8 @@ export type PulseChatTurn = {
   reply?: PulseChatReply;
   internalAnswer?: string;
   restored?: boolean;
+  archiveId?: string;
+  replay?: PulseReplay;
   analysisQuestion?: string;
   providerFailure?: "configuration" | "budget" | "quota" | "rate" | "unavailable" | "project";
   question: string;
@@ -40,6 +42,7 @@ const ConversationContext = createContext<{
   turns: readonly PulseChatTurn[];
   add: (turn:PulseChatTurn) => void;
   reset: () => void;
+  restoreAnswer: (turn:PulseChatTurn,answer:string,links:PulseChatTurn["links"])=>void;
   archive: ReturnType<typeof usePulsePromptHistory>;
   threadId?: string;
   saving: boolean;
@@ -55,7 +58,7 @@ export function P6PulseConversationSession({actorId,simulationScope,children}:{
   const scope = actorId && active && !loading && !switching && !error
     ? JSON.stringify([actorId,active.id,simulationScope,[...allowedModules].sort()])
     : "";
-  const [history,setHistory] = useState<{scope:string;turns:readonly PulseChatTurn[];threadId?:string;saving?:boolean}>({scope,turns:emptyTurns});
+  const [history,setHistory] = useState<{scope:string;turns:readonly PulseChatTurn[];threadId?:string;draftThreadId?:string;saving?:boolean}>({scope,turns:emptyTurns});
   if (history.scope!==scope) setHistory({scope,turns:emptyTurns});
   const archive=usePulsePromptHistory(scope,active?.id,actorId,simulationScope==="actual"&&allowedModules.includes("ai")&&allowedModules.includes("documents"));
 
@@ -67,12 +70,14 @@ export function P6PulseConversationSession({actorId,simulationScope,children}:{
     saving: history.scope===scope && history.saving===true,
     enableSaving: async ()=>{
       if(!archive.enabled||archive.status!=="ready"||history.scope!==scope) return false;
-      const threadId=history.threadId??crypto.randomUUID();
+      const threadId=history.threadId??history.draftThreadId??crypto.randomUUID();
       const sessionTurns=history.turns.filter(turn=>!turn.restored);
       const commands=sessionTurns.map((turn,index)=>readPulseHistoryCommand({
-        action:"append",threadId,turnId:crypto.randomUUID(),text:turn.question,start:!history.threadId&&index===0,
+        action:"append",threadId,turnId:turn.archiveId,text:turn.question,start:!history.threadId&&index===0,
+        ...(archive.supportsContext&&turn.replay?{replay:turn.replay}:{}),
       }));
       if(commands.some(command=>command?.action!=="append")) return false;
+      setHistory(previous=>previous.scope===scope?{...previous,draftThreadId:threadId}:previous);
       for(const command of commands){
         if(command?.action==="append" && !await archive.write(command)) return false;
       }
@@ -81,23 +86,28 @@ export function P6PulseConversationSession({actorId,simulationScope,children}:{
     },
     add: turn => {
       if (!scope) return;
+      const archivedTurn={...turn,archiveId:crypto.randomUUID()};
       const previousId=history.scope===scope?history.threadId:undefined;
       const saving=archive.enabled&&history.saving===true;
-      const threadId=saving?previousId??crypto.randomUUID():previousId;
+      const threadId=saving?previousId??history.draftThreadId??crypto.randomUUID():previousId;
       setHistory(previous => previous.scope===scope ? ({
-        scope,threadId,saving,
-        turns: [...previous.turns,turn].slice(-maxTurns),
+        scope,threadId,saving,draftThreadId:previous.draftThreadId,
+        turns: [...previous.turns,archivedTurn].slice(-maxTurns),
       }) : previous);
-      if(saving&&threadId) void archive.write({action:"append",threadId,turnId:crypto.randomUUID(),text:turn.question,start:!previousId});
+      if(saving&&threadId) void archive.write({action:"append",threadId,turnId:archivedTurn.archiveId,text:turn.question,start:!previousId,
+        ...(archive.supportsContext&&turn.replay?{replay:turn.replay}:{})});
     },
+    restoreAnswer:(turn,internalAnswer,links)=>setHistory(previous=>previous.scope===scope&&previous.threadId===history.threadId
+      ?{...previous,turns:previous.turns.map(item=>item.archiveId===turn.archiveId?{...item,internalAnswer,links}:item)}
+      :previous),
     reset: () => setHistory(previous => previous.scope===scope ? {scope,turns:emptyTurns} : previous),
     resume: async threadId=>{
       const prompts=await archive.read(threadId);
       if(!prompts) return false;
       const anchor=prompts.findLast(prompt=>!pulseChatIsFollowUp(prompt.question))?.question;
       setHistory(previous=>previous.scope===scope?{scope,threadId,turns:prompts.map((prompt,index)=>({
-        question:prompt.question,links:[],restored:true,
-        ...(index===prompts.length-1&&anchor?{analysisQuestion:anchor}:{}),
+        question:prompt.question,links:[],restored:true,archiveId:prompt.id,replay:prompt.replay,
+        ...(index===prompts.length-1&&(prompt.replay?.previousQuestion||anchor)?{analysisQuestion:prompt.replay?.previousQuestion??anchor}:{}),
       }))}:previous);
       return true;
     },

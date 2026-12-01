@@ -43,3 +43,14 @@ test('Pulse keeps local messages without persisting before opt-in',()=>{
   assert.match(source,/history.saving===true/);
   assert.match(source,/question:prompt.question,links:\[\],restored:true/);
 });
+
+test('Contextual history retains only replayable user input and rejects embedded results',()=>{
+  const text='Et en novembre ?';
+  const base={action:'append',threadId:id,turnId,text,start:false};
+  const replay={language:'FR',context:{project:'PRJ-2026-003',period:'2026-11'},previousQuestion:'Quelle marge ?'};
+  assert.deepEqual(readPulseHistoryCommand({...base,replay}),{...base,replay});
+  assert.deepEqual(readPulsePrompt({id:turnId,question:text,replay}),{id:turnId,question:text,replay});
+  assert.equal(readPulseHistoryCommand({...base,replay:{...replay,answer:'Sensitive fact'}}),null);
+  assert.equal(readPulseHistoryCommand({...base,replay:{...replay,context:{project:'../elsewhere'}}}),null);
+  assert.equal(readPulseHistoryCommand({...base,replay:{...replay,previousQuestion:'Bearer '+'a'.repeat(24)}}),null);
+});
