@@ -1,4 +1,5 @@
-param([switch]$AcceptanceOnly)
+param([switch]$AcceptanceOnly, [switch]$ReferenceWidth)
+if ($AcceptanceOnly -and $ReferenceWidth) { throw 'Reference width requires the full BL/BdF chain' }
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Resolve-Path (Join-Path $PSScriptRoot '../..'))
@@ -10,6 +11,7 @@ $paths = @(
   "$tests/billing-document-drafts.pg.sql",
   "$tests/billing-bl-acceptance.pg.sql",
   "$tests/billing-bdf-issue.pg.sql",
+  "$tests/billing-reference-width.pg.sql",
   'supabase/migrations/20261201110805_p6one_finance_billing_document_drafts.sql',
   $deployedIssue,
   "$candidates/finance-billing-bl-acceptance.sql",
@@ -17,7 +19,10 @@ $paths = @(
   "$candidates/finance-billing-bdf-issue.sql",
   "$candidates/finance-billing-document-register.sql",
   "$candidates/finance-billing-bl-acceptance-disable.sql",
-  "$candidates/finance-billing-bdf-issue-disable.sql"
+  "$candidates/finance-billing-bdf-issue-disable.sql",
+  "$candidates/finance-billing-reference-width.sql",
+  "$candidates/finance-billing-reference-width-rollback.sql",
+  "$candidates/finance-billing-reference-width-resume.sql"
 )
 $canonical = Get-Content -Raw 'supabase/migrations/20261121100341_p6one_canonical_reference_format.sql'
 $allocator = [regex]::Match($canonical, '(?s)CREATE OR REPLACE FUNCTION p6one_delivery\.next_number\(.*?\$function\$;')
@@ -52,7 +57,8 @@ try {
     Start-Sleep -Seconds 1
   }
   $suite = if ($AcceptanceOnly) { 'billing-bl-acceptance.pg.sql' } else { 'billing-bdf-issue.pg.sql' }
-  docker exec $name psql -q -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f "/fixture/$tests/$suite"
+  $mode = if ($ReferenceWidth) { @('-v','billing_reference_width=on') } else { @() }
+  docker exec $name psql -q -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 @mode -f "/fixture/$tests/$suite"
   if ($LASTEXITCODE) { throw "Qualification failed: $suite" }
 } finally {
   docker stop $name | Out-Null

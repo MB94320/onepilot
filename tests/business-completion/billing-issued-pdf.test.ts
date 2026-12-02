@@ -44,3 +44,14 @@ test('BdF émis fige le numéro BFA, le montant partiel et les lignes BL sources
   assert.throws(() => billingIssuedBdfPdfConfig({...data,blAllocations:[{blReference:'BL-2026-000',blLineNumber:2}]},
     org,{id,version:3},bdf,'FR'));
 });
+
+test('les PDF gardent le numéro officiel élargi du BL et du BFA et la source allouée', () => {
+  const bl = 'BL-2026-1000';
+  const bdf = 'BFA-2026-1000';
+  const receipt = {id,version:3};
+  assert.equal(billingIssuedBlPdfConfig({...payload,reference:bl},org,receipt,bl,'FR').subtitle,bl);
+  const config=billingIssuedBdfPdfConfig({...payload,kind:'bdf',reference:bdf,
+    blAllocations:[{blReference:bl,blLineNumber:1}]},org,receipt,bdf,'FR');
+  assert.equal(config.subtitle,bdf);
+  assert.deepEqual(config.tables.at(-1)?.rows,[[1,bl,1]]);
+});

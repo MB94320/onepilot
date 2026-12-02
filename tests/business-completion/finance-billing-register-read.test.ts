@@ -124,3 +124,10 @@ test('canonical Finance mounts the register for BL and BdF under the same tenant
  assert.match(page,/inDelivery && canWrite && activeFinanceScope && organizationId && <FinanceBillingDraftForm/);
  assert.match(page,/inDelivery && <FinanceBillingDeliveryReview/);
 });
+
+test('le registre lit le même numéro officiel BL/BFA au-delà de 999 sans alias',()=>{
+ assert.equal(readBillingRegisterPage({rows:[{...source,reference:'BL-2026-1000'}],nextCursor:null},'bl',25,null).rows[0].reference,'BL-2026-1000');
+ const request={...source,kind:'bdf',reference:'BFA-2026-1000'};
+ assert.equal(readBillingRegisterPage({rows:[request],nextCursor:null},'bdf',25,null).rows[0].reference,'BFA-2026-1000');
+ assert.throws(()=>readBillingRegisterPage({rows:[{...request,reference:'BFA-2026-0999'}],nextCursor:null},'bdf',25,null),/RESPONSE_INVALID/);
+});

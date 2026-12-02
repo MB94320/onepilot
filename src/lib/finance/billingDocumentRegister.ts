@@ -1,5 +1,6 @@
 import {commerceRecordId} from '../business/commerceContinuity.ts';
 import {dateDay} from '../business/calendar.ts';
+import {billingBdfReference, billingBlReference} from './billingBlAcceptance.ts';
 import type {BillingDraftKind} from './billingDraftRead.ts';
 
 const monetaryCents = /^\d{1,19}$/;
@@ -56,8 +57,8 @@ export function readBillingRegisterPage(value: unknown, kind: BillingDraftKind, 
     seen.add(rowId);
     const reference=optionalText(row.reference);
     const issuedAt=row.issuedAt===undefined?undefined:timestamp(row.issuedAt);
-    const referencePattern=kind==='bl'?/^BL-\d{4}-\d{3,}$/:/^BFA-\d{4}-\d{3,}$/;
-    if (status==='issued' ? !reference||!referencePattern.test(reference)||!issuedAt : reference!==undefined||issuedAt!==undefined) invalid();
+    const validReference=reference&&(kind==='bl'?billingBlReference(reference):billingBdfReference(reference))===reference;
+    if (status==='issued' ? !validReference||!issuedAt : reference!==undefined||issuedAt!==undefined) invalid();
     const lines=row.lines.map((value,index):BillingRegisterLine=>{
       const line=record(value);
       if (line.lineNumber!==index+1) invalid();

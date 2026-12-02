@@ -8,7 +8,7 @@ import {P6Button} from '@/components/p6/P6Primitives';
 import {P6DataTable} from '@/components/p6/P6DataTable';
 import {useAuth} from '@/lib/AuthContext';
 import {documentCataloguePath} from '@/lib/business/documentReferences';
-import {billingBlReference, readBillingBlAttestation, readBillingBlAvailability, readBillingBlProofs, type BillingBdfAllocation} from '@/lib/finance/billingBlAcceptance';
+import {billingBlReference, billingBlReferenceMaxLength, readBillingBlAttestation, readBillingBlAvailability, readBillingBlProofs, type BillingBdfAllocation} from '@/lib/finance/billingBlAcceptance';
 import {formatBillingDraftCents} from '@/lib/finance/billingDraftPdf';
 import {billingDocumentUnits, type BillingDocumentUnit} from '@/lib/finance/billingDocumentDraft';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
@@ -101,7 +101,7 @@ export function FinanceBillingBlAvailabilityLookup({organizationId, language, al
   return <section className="space-y-2" aria-label={labels.billable}>
     <div className="flex flex-wrap items-end gap-2">
       <label className="text-sm">{labels.reference}
-        <input className={goldenInputClassName} placeholder="BL-2026-001" value={typed} maxLength={11}
+        <input className={goldenInputClassName} placeholder="BL-2026-001" value={typed} maxLength={billingBlReferenceMaxLength}
           onChange={event => {setTyped(event.target.value); setSelected(null);}}
           onKeyDown={event => {if (event.key === 'Enter') {event.preventDefault(); if (reference) setSelected(reference);}}} />
       </label>

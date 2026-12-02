@@ -20,13 +20,19 @@ const asRecord = (value: unknown) =>
 
 const invalid = () => Error('BILLING_BL_ACCEPTANCE_SOURCE_INVALID');
 
+export const billingBlReferenceMaxLength = 18;
+
+function officialReference(value: string, prefix: 'BL' | 'BFA') {
+  const parsed = /^(BL|BFA)-[1-9]\d{3}-(00[1-9]|0[1-9]\d|[1-9]\d{2,9})$/.exec(value);
+  return parsed?.[1] === prefix && Number(parsed[2]) <= 2147483647 ? value : null;
+}
+
 export function billingBlReference(value: string) {
-  const reference = value.trim().toUpperCase();
-  return /^BL-[1-9]\d{3}-(?!000)\d{3}$/.test(reference) ? reference : null;
+  return officialReference(value.trim().toUpperCase(), 'BL');
 }
 
 export function billingBdfReference(value: string) {
-  return /^BFA-[1-9]\d{3}-(?!000)\d{3}$/.test(value) ? value : null;
+  return officialReference(value, 'BFA');
 }
 
 export function readBillingBdfAllocations(value: unknown, lineCount: number): BillingBdfAllocation[] {

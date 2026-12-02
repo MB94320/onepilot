@@ -7,7 +7,7 @@ import {useAuth} from '@/lib/AuthContext';
 import {FinanceBillingBlAvailabilityLookup, FinanceBillingBlReceipt} from './FinanceBillingBlReceipt';
 import {useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
 import {useP6ExportScope} from '@/components/p6/useP6ExportScope';
-import {authorizeP6Export} from '@/lib/p6-ui/exportAuthorization';
+import {authorizeP6Export, exportDeniedMessage} from '@/lib/p6-ui/exportAuthorization';
 import {billingIssuedBdfPdfConfig, billingIssuedBlPdfConfig} from '@/lib/finance/billingIssuedBlPdf';
 import {billingBdfReference, billingBlReference, type BillingBdfAllocation} from '@/lib/finance/billingBlAcceptance';
 import type {BillingDocumentLineDraft} from '@/lib/finance/billingDocumentDraft';
@@ -34,8 +34,9 @@ const copy = {
     failed: 'Émission non confirmée. Vérifiez le statut du brouillon avant de réessayer.',
     unavailable: 'Le statut de l’émission est indisponible.',
     reread: 'Relire le statut d’émission',
-    download: 'Exporter le PDF émis', exporting: 'Préparation du PDF…',
-    pdfFailed: 'Export du PDF émis refusé ou indisponible.',
+    download: 'Télécharger le PDF officiel', exporting: 'Préparation du PDF…',
+    pdfDenied: 'Le PDF officiel nécessite une autorisation de téléchargement du document.',
+    pdfFailed: 'Le PDF officiel est indisponible. Réessayez.',
   },
   EN: {
     title: 'Delivery note issuance',
@@ -56,8 +57,9 @@ const copy = {
     failed: 'Issuance was not confirmed. Check the draft status before retrying.',
     unavailable: 'Issuance status is unavailable.',
     reread: 'Check issuance status again',
-    download: 'Export issued PDF', exporting: 'Preparing PDF…',
-    pdfFailed: 'Issued PDF export was denied or unavailable.',
+    download: 'Download official PDF', exporting: 'Preparing PDF…',
+    pdfDenied: 'Downloading the official PDF requires document download permission.',
+    pdfFailed: 'The official PDF is unavailable. Try again.',
   },
 };
 
@@ -245,13 +247,14 @@ function IssuedPdf({organizationId, receipt, reference, language, kind}: {
   const canDownload = legacy ? exportPolicy?.allowed !== false : exactBlExport.data === 'allowed';
   const exportScope = useP6ExportScope(JSON.stringify([organizationId,receipt.id,receipt.version,reference]));
   const [busy,setBusy] = useState(false);
-  const [error,setError] = useState(false);
+  const [error,setError] = useState<'denied' | 'unavailable' | null>(null);
+  const denied = legacy ? exportPolicy?.allowed === false : exactBlExport.data === 'denied';
   async function download() {
     if (!canDownload) return;
     const signal = exportScope.begin();
     if (!signal) return;
     setBusy(true);
-    setError(false);
+    setError(null);
     try {
       if (legacy) await authorizeP6Export(exportPolicy);
       if (signal.aborted) return;
@@ -265,8 +268,10 @@ function IssuedPdf({organizationId, receipt, reference, language, kind}: {
       const config = makePdf(snapshot.data, organizationId, receipt, reference, language);
       const {downloadOnepilotPdf} = await import('@/lib/projects/onepilotPdf');
       if (!signal.aborted) await downloadOnepilotPdf(config, reference+'.pdf', signal);
-    } catch {
-      if (!signal.aborted) setError(true);
+    } catch (failure) {
+      const deniedByServer = failure && typeof failure === 'object' && 'code' in failure && failure.code === '42501';
+      const deniedByPolicy = failure instanceof Error && failure.message === exportDeniedMessage;
+      if (!signal.aborted) setError(deniedByServer || deniedByPolicy ? 'denied' : 'unavailable');
     } finally {
       exportScope.finish(signal);
       if (!signal.aborted) setBusy(false);
@@ -276,6 +281,7 @@ function IssuedPdf({organizationId, receipt, reference, language, kind}: {
     <P6Button type="button" disabled={busy || !canDownload} onClick={download}>
       {busy ? labels.exporting : labels.download}
     </P6Button>
-    {error && <p role="alert" className="text-sm">{labels.pdfFailed}</p>}
+    {(denied || error === 'denied') && <p role="status" className="text-sm">{labels.pdfDenied}</p>}
+    {(error === 'unavailable' || exactBlExport.isError) && <p role="alert" className="text-sm">{labels.pdfFailed}</p>}
   </div>;
 }

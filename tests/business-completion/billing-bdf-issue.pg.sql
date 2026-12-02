@@ -106,6 +106,9 @@ BEGIN
 END
 $proof$;
 COMMIT;
+\if :{?billing_reference_width}
+\ir billing-reference-width.pg.sql
+\else
 \ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-bdf-issue-disable.sql
 DO $rollback$
 BEGIN
@@ -148,3 +151,4 @@ BEGIN
 END
 $list_after_disable$;
 ROLLBACK;
+\endif

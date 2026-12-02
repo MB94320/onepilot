@@ -1,14 +1,14 @@
 import {billingDraftPdfConfig} from './billingDraftPdf.ts';
 import {readSavedBillingDraft, type BillingDraftKind, type BillingDraftReceipt} from './billingDraftRead.ts';
 import {evaluateBillingDocumentDraft} from './billingDocumentDraft.ts';
-import {billingBdfReference, readBillingBdfAllocations} from './billingBlAcceptance.ts';
+import {billingBdfReference, billingBlReference, readBillingBdfAllocations} from './billingBlAcceptance.ts';
 
 function billingIssuedPdfConfig(raw: unknown, organizationId: string, receipt: BillingDraftReceipt,
   reference: string, language: 'FR' | 'EN', kind: BillingDraftKind) {
   const snapshot = raw as {reference?: unknown; issuedAt?: unknown; customerName?: unknown; blAllocations?: unknown;
     lines: {projectCode?: string; orderReference?: string; totalCents?: unknown}[]};
   const draft = readSavedBillingDraft(raw, receipt.id, kind);
-  const referenceValid = kind === 'bdf' ? Boolean(billingBdfReference(reference)) : /^BL-\d{4}-\d{3}$/.test(reference);
+  const referenceValid = (kind === 'bdf' ? billingBdfReference(reference) : billingBlReference(reference)) === reference;
   if (draft.version !== receipt.version || snapshot.reference !== reference || !referenceValid
     || typeof snapshot.issuedAt !== 'string' || !Number.isFinite(Date.parse(snapshot.issuedAt))
     || typeof snapshot.customerName !== 'string' || !snapshot.customerName.trim()) {
