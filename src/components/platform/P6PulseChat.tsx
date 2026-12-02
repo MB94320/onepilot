@@ -9,6 +9,7 @@ import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {assistantProjectId,assistantProjectReference,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
 import {pulseOperationalTopic} from "@/lib/business/pulseOperationalTopic";
+import {pulseHasExplicitBusinessSubject} from "@/lib/business/pulsePromptHistory";
 import {pulseChatIsFollowUp,pulseChatProjectReference,pulseChatSources,type PulseChatTopic} from "@/lib/business/pulseChatContext";
 import {assistantDomains,assistantSourceLabelsEn} from "@/lib/business/assistantTopics";
 import {formatP6Number} from "@/lib/p6-ui/formatters";
@@ -316,8 +317,7 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
         if(answer&&answer.status!=="unsupported") turn.links=answer.links;
         // Keep the last explicit subject when another follow-up changes only the time window.
         if(response.ok&&answer?.status==="answered") {
-          const explicitTopics=pulseChatSources(question,orgId,allowedModules)?.topics;
-          turn.analysisQuestion=operationalTopic||explicitTopics?.some(topic=>topic.domain==="finance")?question:previousAnalysis??question;
+          turn.analysisQuestion=pulseHasExplicitBusinessSubject(question)?question:previousAnalysis??question;
         } else if(response.ok&&answer?.status==="insufficient") turn.analysisQuestion=previousAnalysis;
         return;
       }

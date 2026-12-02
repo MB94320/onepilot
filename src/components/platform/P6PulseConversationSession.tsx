@@ -3,8 +3,8 @@
 import {createContext,useContext,useState,type ReactNode} from "react";
 import {useP6Tenant} from "@/components/p6/P6TenantContext";
 import type {AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
-import {pulseChatIsFollowUp,type PulseChatTopic} from "@/lib/business/pulseChatContext";
-import {readPulseHistoryCommand,type PulseReplay} from "@/lib/business/pulsePromptHistory";
+import type {PulseChatTopic} from "@/lib/business/pulseChatContext";
+import {archivedPulseAnalysisAnchor,readPulseHistoryCommand,type PulseReplay} from "@/lib/business/pulsePromptHistory";
 import {usePulsePromptHistory} from "./usePulsePromptHistory";
 
 export type PulseChatProvider = "openai" | "anthropic" | "google";
@@ -104,10 +104,10 @@ export function P6PulseConversationSession({actorId,simulationScope,children}:{
     resume: async threadId=>{
       const prompts=await archive.read(threadId);
       if(!prompts) return false;
-      const anchor=prompts.findLast(prompt=>!pulseChatIsFollowUp(prompt.question))?.question;
+      const anchor=archivedPulseAnalysisAnchor(prompts);
       setHistory(previous=>previous.scope===scope?{scope,threadId,turns:prompts.map((prompt,index)=>({
         question:prompt.question,links:[],restored:true,archiveId:prompt.id,replay:prompt.replay,
-        ...(index===prompts.length-1&&(prompt.replay?.previousQuestion||anchor)?{analysisQuestion:prompt.replay?.previousQuestion??anchor}:{}),
+        ...(index===prompts.length-1&&anchor?{analysisQuestion:anchor}:{}),
       }))}:previous);
       return true;
     },

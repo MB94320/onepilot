@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
-import {readPulseHistoryCommand,readPulsePrompt,readPulsePromptThread} from '../../src/lib/business/pulsePromptHistory.ts';
+import {createRequire} from 'node:module';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import ts from 'typescript';
+import * as historyContract from '../../src/lib/business/pulsePromptHistory.ts';
+import {archivedPulseAnalysisAnchor,pulseHasExplicitBusinessSubject,readPulseHistoryCommand,readPulsePrompt,readPulsePromptThread} from '../../src/lib/business/pulsePromptHistory.ts';
 
 const id='11111111-2222-4333-8444-555555555555';
 const turnId='11111111-2222-4333-8444-555555555556';
@@ -53,4 +58,70 @@ test('Contextual history retains only replayable user input and rejects embedded
   assert.equal(readPulseHistoryCommand({...base,replay:{...replay,answer:'Sensitive fact'}}),null);
   assert.equal(readPulseHistoryCommand({...base,replay:{...replay,context:{project:'../elsewhere'}}}),null);
   assert.equal(readPulseHistoryCommand({...base,replay:{...replay,previousQuestion:'Bearer '+'a'.repeat(24)}}),null);
+});
+
+test('restoring history keeps the latest explicit subject even when it began as a follow-up',()=>{
+  const margin='Quelle marge pour PRJ-2026-003 ?';
+  const risks='Et quels risques prioritaires ?';
+  const earlier={id,question:margin,replay:{language:'FR' as const,context:{period:'2026-11'}}};
+  const subjectChange={id:turnId,question:risks,replay:{language:'FR' as const,context:{period:'2026-11'},previousQuestion:margin}};
+  assert.equal(archivedPulseAnalysisAnchor([earlier,subjectChange]),risks);
+  assert.equal(subjectChange.replay.previousQuestion,margin);
+  const documents={...subjectChange,question:'Et le BL-2026-1000 ?'};
+  assert.equal(archivedPulseAnalysisAnchor([earlier,subjectChange,documents]),documents.question);
+  const session=readFileSync(new URL('../../src/components/platform/P6PulseConversationSession.tsx',import.meta.url),'utf8');
+  assert.match(session,/const anchor=archivedPulseAnalysisAnchor\(prompts\)/);
+  assert.match(session,/\{analysisQuestion:anchor\}/);
+});
+
+test('a time-only follow-up keeps its replay anchor, with a legacy history fallback',()=>{
+  const risks='Et quels risques prioritaires ?';
+  const timeOnly='Et en décembre ?';
+  const subjectChange={id,question:risks};
+  assert.equal(archivedPulseAnalysisAnchor([subjectChange,{id:turnId,question:timeOnly}]),risks);
+  assert.equal(archivedPulseAnalysisAnchor([subjectChange,{id:turnId,question:timeOnly,
+    replay:{language:'FR',context:{},previousQuestion:'Quelle marge ?'}}]),'Quelle marge ?');
+  assert.equal(pulseHasExplicitBusinessSubject(timeOnly),false);
+  assert.equal(archivedPulseAnalysisAnchor([]),undefined);
+});
+
+test('resuming a saved thread restores the next subject in memory without consenting or replaying automatically',async()=>{
+  const question='Et quels risques prioritaires ?';
+  const replay={language:'FR' as const,context:{period:'2026-11'},previousQuestion:'Quelle marge ?'};
+  const prompts=[{id,question:replay.previousQuestion},{id:turnId,question,replay}];
+  const path='../../src/components/platform/P6PulseConversationSession.tsx';
+  const code=ts.transpileModule(readFileSync(new URL(path,import.meta.url),'utf8'),{
+    compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022},
+  }).outputText;
+  type Session=typeof import('../../src/components/platform/P6PulseConversationSession').P6PulseConversationSession;
+  type Conversation=ReturnType<typeof import('../../src/components/platform/P6PulseConversationSession').usePulseConversation>;
+  let api:Conversation|undefined;
+  let state:unknown;
+  const dependencies:Record<string,unknown>={
+    react:{
+      createContext:()=>({Provider:({value}:{value:Conversation})=>{api=value;return null;}}),
+      useState:(initial:unknown)=>[state??=initial,(update:(value:unknown)=>unknown)=>{state=update(state);}],
+    },
+    '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id},allowedModules:['ai','documents']})},
+    '@/lib/business/pulsePromptHistory':historyContract,
+    './usePulsePromptHistory':{usePulsePromptHistory:()=>({
+      enabled:true,status:'ready',supportsContext:true,
+      read:async(threadId:string)=>{assert.equal(threadId,id);return prompts;},
+      write:()=>assert.fail('read must never write the archive'),
+    })},
+  };
+  const fallback=createRequire(import.meta.url);
+  const loaded:{P6PulseConversationSession?:Session}={};
+  new Function('require','exports',code)((name:string)=>dependencies[name]??fallback(name),loaded);
+  assert.ok(loaded.P6PulseConversationSession);
+  const component=React.createElement(loaded.P6PulseConversationSession,{actorId:turnId,simulationScope:'actual'} as Parameters<Session>[0],null);
+  const render=()=>{
+    renderToStaticMarkup(component);
+    assert.ok(api);
+    return api;
+  };
+  assert.equal(await render().resume(id),true);
+  const restored=render();
+  assert.equal(restored.saving,false);
+  assert.deepEqual(restored.turns.at(-1),{archiveId:turnId,question,replay,links:[],restored:true,analysisQuestion:question});
 });

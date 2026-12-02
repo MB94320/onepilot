@@ -1,6 +1,7 @@
 import type { CanonicalPermission } from "../v18-core/index";
 
 export type AdminScope = "platform" | "tenant";
+export type AdminMembershipLifecycleAction = "suspend_membership" | "reactivate_membership";
 export type AdminMembership = Readonly<{ organization_id: string; role: string; status: string; starts_at?: string | null; ends_at?: string | null; suspended_at?: string | null; revoked_at?: string | null }>;
 export type AdminContext = Readonly<{
   scope: AdminScope;
@@ -14,7 +15,16 @@ export type AdminContext = Readonly<{
   permissions: readonly CanonicalPermission[];
   entitlements: readonly string[];
   entitlementPlanVersionId: string | null;
+  membershipLifecycleActions?: readonly AdminMembershipLifecycleAction[];
 }>;
+export function adminMembershipLifecycleActions(value: unknown, authority: AdminContext["authoritySource"]): AdminMembershipLifecycleAction[] {
+  if (!value || typeof value !== "object" || !("authority" in value) || value.authority !== authority ||
+      authority === "platform_superadmin" || !("actions" in value) || !Array.isArray(value.actions)) return [];
+  const allowed: readonly AdminMembershipLifecycleAction[] = ["suspend_membership", "reactivate_membership"];
+  if (value.actions.some(action => !allowed.includes(action))) return [];
+  const actions = value.actions;
+  return allowed.filter(action => actions.includes(action));
+}
 export class AdminDenied extends Error {
   readonly code: "TENANT_DENIED" | "ROLE_DENIED" | "ENTITLEMENT_DENIED" | "FORBIDDEN";
   readonly status: number;

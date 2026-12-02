@@ -50,6 +50,7 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const [reason,setReason]=useState("");const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
  const actorProtected=row.id===context.actorId || String(row.role).includes("Platform Superadmin") || !eligible.length;
  const availableModules=options.modules;
+ const lifecycleOnly=context.membershipLifecycleActions!==undefined;
  function begin(next:AdminCommand,target=row.id){
   const first=eligible[0];setTenantId(first?.organization_id ?? "");setModules(first?.module_keys ?? []);setProjectId(options.projects.find(p=>p.organization_id===first?.organization_id)?.id ?? "");setRole(["admin","manager","member"].includes(first?.role ?? "") ? first!.role : "member");
   setFullName(String(row.full_name ?? ""));setEffect("deny");setRequestType("rectification");setTargetId(target);setReason("");setError("");setSuccess("");setOperation(next);
@@ -67,10 +68,14 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
  const title=operation==="modify_profile"?"Modifier l’identité":operation==="set_membership_role"?"Modifier le rôle":operation==="suspend_membership"?"Suspendre l’appartenance":operation==="reactivate_membership"?"Réactiver l’appartenance":operation==="set_membership_modules"?"Gérer les modules":operation==="create_project_grant"?"Créer un accès projet":operation==="revoke_project_grant"?"Révoquer l’accès projet":operation==="create_privacy_request"?"Créer une demande de confidentialité":"Action administrateur";
  const valid=reasonValid(reason) && Boolean(tenantId) && (operation!=="modify_profile" || fullName.trim().length>=2) && (operation!=="create_project_grant" || Boolean(projectId));
  const lifecycle=membership?.status==="suspended"?"reactivate_membership":"suspend_membership";
- const menuItems=[
+ const lifecycleAction={label:lifecycle==="reactivate_membership"?"Réactiver l’appartenance":"Suspendre l’appartenance",icon:lifecycle==="reactivate_membership"?RotateCcw:PauseCircle,onSelect:()=>begin(lifecycle),tone:lifecycle==="reactivate_membership"?"emerald" as const:"amber" as const};
+ const lifecycleEligible=Boolean(membership && (membership.status==="active" || membership.status==="suspended") &&
+  !["owner","tenant_owner","admin","tenant_admin"].includes(membership.role) &&
+  context.membershipLifecycleActions?.includes(lifecycle));
+ const menuItems=lifecycleOnly ? (lifecycleEligible?[lifecycleAction]:[]) : [
   {label:"Modifier l’identité",icon:UserRoundPen,onSelect:()=>begin("modify_profile"),tone:"sky" as const},
   {label:"Modifier le rôle",icon:ShieldCheck,onSelect:()=>begin("set_membership_role"),tone:"emerald" as const},
-  {label:lifecycle==="reactivate_membership"?"Réactiver l’appartenance":"Suspendre l’appartenance",icon:lifecycle==="reactivate_membership"?RotateCcw:PauseCircle,onSelect:()=>begin(lifecycle),tone:lifecycle==="reactivate_membership"?"emerald" as const:"amber" as const},
+  lifecycleAction,
   {label:"Gérer les modules",icon:Boxes,onSelect:()=>begin("set_membership_modules")},
   ...(projects.length>0?[{label:"Créer un accès projet",icon:KeyRound,onSelect:()=>begin("create_project_grant"),tone:"sky" as const}]:[]),
   {label:"Créer une demande de confidentialité",icon:LockKeyhole,onSelect:()=>begin("create_privacy_request")},

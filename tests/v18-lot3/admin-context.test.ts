@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { adminNavigationTarget, resolveAdminContext, adminSections, adminAuditContext, requireAdminSection, adminDenial, type AdminMembership } from "../../src/lib/admin/adminContext.ts";
+import { adminMembershipLifecycleActions, adminNavigationTarget, resolveAdminContext, adminSections, adminAuditContext, requireAdminSection, adminDenial, type AdminMembership } from "../../src/lib/admin/adminContext.ts";
 import { matchesColumnFilter, nextColumnSort } from "../../src/lib/p6-ui/columnFilters.ts";
 import { parseAdminCommand } from "../../src/lib/admin/adminCommand.ts";
 const member:AdminMembership={organization_id:"A",role:"admin",status:"active"};
@@ -71,4 +71,24 @@ test("Founder port uses the active tenant role attestation and denies unverifiab
  assert.match(port,/p6_admin_verified_tenant_role" as never,\{p_organization_id:org\.id\}/);
  assert.match(port,/verifiedFounderTenantRole === null\) throw new AdminDenied\("ROLE_DENIED"\)/);
  assert.match(view,/context\.authoritySource==='platform_superadmin'\?invitationCopy\.platformAuthority/);
+});
+
+test("Membership lifecycle readback works without module_keys", () => {
+ const source=readFileSync("src/lib/server/admin/commandHandler.ts","utf8");
+ const start=source.indexOf('if(command.action==="suspend_membership" || command.action==="reactivate_membership")');
+ const end=source.indexOf('if(command.action==="set_membership_role")',start);
+ assert.ok(start>=0&&end>start);
+ const lifecycle=source.slice(start,end);
+ assert.ok(lifecycle.includes('.select("status,suspended_at")'));
+ assert.ok(lifecycle.includes('.eq("organization_id",command.tenantId).eq("user_id",command.targetId)'));
+ assert.ok(!lifecycle.includes("module_keys"));
+ assert.ok(lifecycle.includes('Boolean(read.data.suspended_at) : read.data.suspended_at===null'));
+});
+
+test("Membership capabilities require the matching tenant authority and only expose supported actions", () => {
+ const data={authority:"tenant_admin",actions:["reactivate_membership","suspend_membership","reactivate_membership"]};
+ assert.deepEqual(adminMembershipLifecycleActions(data,"tenant_admin"),["suspend_membership","reactivate_membership"]);
+ assert.deepEqual(adminMembershipLifecycleActions(data,"tenant_owner"),[]);
+ assert.deepEqual(adminMembershipLifecycleActions({authority:"tenant_admin",actions:["set_membership_role"]},"tenant_admin"),[]);
+ assert.deepEqual(adminMembershipLifecycleActions(null,"tenant_admin"),[]);
 });

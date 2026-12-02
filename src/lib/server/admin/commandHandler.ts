@@ -19,12 +19,23 @@ async function verifyCommand(db:Awaited<ReturnType<typeof createClient>>,command
   return !read.error && read.data?.id===receipt.subscriptionId && read.data.organization_id===command.tenantId && read.data.is_current===true &&
    read.data.plan_version_id===command.payload.plan_version_id && read.data.billing_cycle===receipt.billingCycle && read.data.status===receipt.status;
  }
- if(["suspend_membership","reactivate_membership","set_membership_role","set_membership_modules"].includes(command.action)){
-  const read=await db.from("organization_members").select("user_id,role,status,module_keys").eq("organization_id",command.tenantId).eq("user_id",command.targetId).maybeSingle();
-  if(read.error || !read.data)return false;
-  if(command.action === "set_membership_role")return read.data.role===command.payload.role;
-  if(command.action === "set_membership_modules")return JSON.stringify([...(read.data.module_keys ?? [])].sort())===JSON.stringify([...(command.payload.module_keys as string[])].sort());
-  return read.data.status===(command.action === "suspend_membership" ? "suspended" : "active");
+ if(command.action==="suspend_membership" || command.action==="reactivate_membership"){
+  const read=await db.from("organization_members").select("status,suspended_at")
+   .eq("organization_id",command.tenantId).eq("user_id",command.targetId).maybeSingle();
+  const suspended=command.action==="suspend_membership";
+  return !read.error && read.data?.status===(suspended ? "suspended" : "active") &&
+   (suspended ? Boolean(read.data.suspended_at) : read.data.suspended_at===null);
+ }
+ if(command.action==="set_membership_role"){
+  const read=await db.from("organization_members").select("role")
+   .eq("organization_id",command.tenantId).eq("user_id",command.targetId).maybeSingle();
+  return !read.error && read.data?.role===command.payload.role;
+ }
+ if(command.action==="set_membership_modules"){
+  const read=await db.from("organization_members").select("module_keys")
+   .eq("organization_id",command.tenantId).eq("user_id",command.targetId).maybeSingle();
+  return !read.error && Boolean(read.data) && JSON.stringify([...(read.data?.module_keys ?? [])].sort())===
+   JSON.stringify([...(command.payload.module_keys as string[])].sort());
  }
  if(command.action === "modify_profile"){
   const read=await db.rpc("p6_admin_people" as never,{p_scope:scope,p_tenant:scope === "tenant" ? command.tenantId : null,p_offset:0} as never);
@@ -65,6 +76,8 @@ export async function handleAdminCommand(request:Request,scope:AdminScope,refere
  try{
    const context=await getAdminContext(scope,reference);
    const command=parseAdminCommand(context,JSON.parse(text));
+   if (context.membershipLifecycleActions && !context.membershipLifecycleActions.some(action=>action===command.action))
+    return failure("ADMIN_CUTOVER_REQUIRED",503);
    const db=await createClient();
    if(command.action==="change_plan"){
     const current=await db.from("platform_subscriptions").select("id,organization_id,is_current")

@@ -3,7 +3,7 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { ROLE_SIMULATION_COOKIE } from "@/lib/server/authorization/requireOrganizationAccess";
 import { createClient } from "@/lib/supabase/server";
-import { AdminDenied, activeAdminMembership, adminRole, resolveAdminContext, type AdminMembership, type AdminScope } from "@/lib/admin/adminContext";
+import { AdminDenied, activeAdminMembership, adminMembershipLifecycleActions, adminRole, resolveAdminContext, type AdminMembership, type AdminScope } from "@/lib/admin/adminContext";
 
 const adminIdentity = cache(async () => {
   const db = await createClient();
@@ -70,5 +70,8 @@ export const getAdminContext = cache(async (scope: AdminScope, reference?: strin
   const entitlement = subscription.data ? await db.from("canonical_plan_entitlements" as never).select("entitlement_key,enabled").eq("plan_version_id",subscription.data.plan_version_id) : {data:[],error:null};
   if (entitlement.error) throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
   const keys = (entitlement.data as unknown as Array<{entitlement_key:string;enabled:boolean}> ?? []).filter(e=>e.enabled).map(e=>e.entitlement_key);
-  return resolveAdminContext({scope, actorId:user.id, founder, tenant:{id:org.id,name:org.name,reference:org.slug || org.id}, membership, verifiedFounderTenantRole, entitled:permission.data === true, entitlements:keys,entitlementPlanVersionId:subscription.data?.plan_version_id ?? null});
+  const context = resolveAdminContext({scope, actorId:user.id, founder, tenant:{id:org.id,name:org.name,reference:org.slug || org.id}, membership, verifiedFounderTenantRole, entitled:permission.data === true, entitlements:keys,entitlementPlanVersionId:subscription.data?.plan_version_id ?? null});
+  const capability = await db.rpc("p6_admin_membership_capabilities" as never, {p_tenant:org.id} as never);
+  if (capability.error?.code === "PGRST202" && capability.error.message.includes("p6_admin_membership_capabilities")) return context;
+  return {...context, membershipLifecycleActions: capability.error ? [] : adminMembershipLifecycleActions(capability.data, context.authoritySource)};
 });

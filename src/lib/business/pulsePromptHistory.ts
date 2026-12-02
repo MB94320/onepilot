@@ -1,8 +1,27 @@
-import {pulseBusinessInput,type PulseBusinessInput} from './pulseFinanceAnswer.ts';
+import {pulseBusinessInput,pulseFinanceScope,type PulseBusinessInput} from './pulseFinanceAnswer.ts';
+import {pulseBillingRegisterKinds} from './pulseBillingRegisterAnswer.ts';
+import {pulseChatIsFollowUp} from './pulseChatContext.ts';
+import {pulseOperationalTopic} from './pulseOperationalTopic.ts';
 
 export type PulsePromptThread = {id:string; title:string; updatedAt:string};
 export type PulseReplay = Pick<PulseBusinessInput,'language'|'context'|'previousQuestion'>;
 export type PulsePrompt = {id:string; question:string; replay?:PulseReplay};
+
+/** An explicit current business subject wins over an inherited follow-up. */
+export function pulseHasExplicitBusinessSubject(question:string) {
+  return Boolean(pulseOperationalTopic(question)||pulseBillingRegisterKinds(question).length
+    ||pulseFinanceScope({question,language:'FR',context:{}}));
+}
+
+/** Infer only the next question's subject. Archived replay inputs stay intact. */
+export function archivedPulseAnalysisAnchor(prompts:readonly PulsePrompt[]) {
+  const latest=prompts.at(-1);
+  if (!latest) return undefined;
+  if (pulseHasExplicitBusinessSubject(latest.question)) return latest.question;
+  return latest.replay?.previousQuestion
+    ??prompts.findLast(prompt=>!pulseChatIsFollowUp(prompt.question)||pulseHasExplicitBusinessSubject(prompt.question))?.question;
+}
+
 export type PulseHistoryCommand =
   | {action:'list'}
   | {action:'read'|'delete'; threadId:string}
