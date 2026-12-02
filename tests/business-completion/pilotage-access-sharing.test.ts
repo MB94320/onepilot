@@ -4,6 +4,8 @@ import {test} from 'node:test';
 import {businessNavigationRouteVisible, PILOTAGE_ACCESS_REGISTRY_PATH, visibleBusinessNavigation} from '../../src/lib/business/navigation.ts';
 import {getPlatformAccessCopy,platformAccessExpiry,platformAccessState} from '../../src/components/access/platformAccessEditorCopy.ts';
 
+import {AccessRegistryReadError, accessRegistryResultState, readAccessRegistryPage} from '../../src/lib/pilotage/accessRegistryRead.ts';
+
 test('historical access states distinguish archived, scheduled, suspended and expired grants',()=>{
   const now=Date.parse('2026-11-13T12:00:00Z');
   const grant={status:'active',archived_at:null,starts_at:'2026-11-01T12:00:00Z',ends_at:'2026-12-13T12:00:00Z'};
@@ -43,8 +45,10 @@ test('historical access route mounts a bilingual register and preserves the audi
   assert.match(page,/\.eq\("organization_id",organizationId\)/);
   assert.match(page,/if\(canReadResources\)\{[\s\S]*?\.eq\("organization_id",organizationId\)\.in\("id",employeeIds\.slice/);
   assert.match(page,/canCopy=\{false\} canExport=\{false\}/);
+  assert.ok(page.includes('query.isError?<P6EmptyState title={errorTitle}'));
+  assert.ok(page.includes('!data?<P6Loading'));
+  assert.ok(page.includes('scope:view==="pilotage"&&data&&rows.length>0&&'));
   assert.match(page,/access_view:"pilotage",access_state:"soon",access_search:""/);
-  assert.match(page,/\.count===rows\.length/);
   assert.doesNotMatch(page,/\.(insert|update|delete|upsert)\(|formOpen|useMutation/);
 });
 
@@ -74,4 +78,28 @@ test('navigation and direct access use the same tenant-scoped server authority',
   assert.match(sidebar,/visibleBusinessNavigation\(context\.allowedModules,!simulation\?\.active&&context\.canAccessPilotageRegistry\)/);
   assert.match(local,/businessNavigationRouteVisible\(link\.href,'pilotage',ctx\.allowedModules,canAccessPilotageRegistry\)/);
   assert.match(topbar,/businessNavigationRouteVisible\(chapter\.href/);
+});
+
+test('confirmed empty, filtered empty and partial coverage remain distinguishable',()=>{
+  const empty=readAccessRegistryPage({data:[],count:0,error:null,status:200});
+  const partial=readAccessRegistryPage({data:[],count:null,error:null,status:200});
+  assert.equal(accessRegistryResultState(empty.rows.length,0,empty.complete),'empty');
+  assert.equal(accessRegistryResultState(partial.rows.length,0,partial.complete),'incomplete');
+  assert.equal(accessRegistryResultState(5,0,true),'filtered');
+  assert.equal(accessRegistryResultState(5,0,false),'incomplete');
+  assert.equal(accessRegistryResultState(5,2,false),'populated');
+  assert.equal(readAccessRegistryPage({data:[{}],count:1200,error:null,status:200}).complete,false);
+});
+
+test('data-source permission and session failures cannot become an empty register',()=>{
+  for(const [status,code,reason] of [[401,'PGRST301','session'],[403,'42501','permission'],[400,'42501','permission'],[400,'42703','source'],[500,'UNKNOWN','source']] as const){
+    assert.throws(()=>readAccessRegistryPage({data:null,count:null,error:{code},status}),
+      (error:unknown)=>error instanceof AccessRegistryReadError&&error.reason===reason);
+  }
+  assert.throws(()=>readAccessRegistryPage({data:null,count:0,error:null,status:200}),
+    (error:unknown)=>error instanceof AccessRegistryReadError&&error.reason==='source');
+  for(const language of ['FR','EN']){
+    const copy=getPlatformAccessCopy(language);
+    assert.equal(new Set([copy.register.empty,copy.states.error,copy.states.permission,copy.states.filtered,copy.states.incomplete]).size,5);
+  }
 });

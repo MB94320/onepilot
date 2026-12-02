@@ -16,6 +16,7 @@ import {useWorkspaceQuery} from "@/components/p6/useWorkspaceQuery";
 import PageTutorial from "@/components/ui/PageTutorial";
 import {formatP6Date,formatP6Number} from "@/lib/p6-ui/formatters";
 import {createClient} from "@/lib/supabase/client";
+import {accessRegistryResultState,AccessRegistryReadError,readAccessRegistryPage} from "@/lib/pilotage/accessRegistryRead";
 import {getPlatformAccessCopy,platformAccessExpiry,platformAccessState} from "./platformAccessEditorCopy";
 
 const supabase = createClient();
@@ -28,8 +29,7 @@ async function loadAccess(organizationId: string, canReadResources: boolean, del
     .eq("organization_id",organizationId);
   if(delegated)query.eq("module_key","pilotage").contains("submodule_keys",["accès & partage"]);
   const result=await query.order("created_at",{ascending:false}).order("id").limit(1000);
-  if(result.error) throw Error("ACCESS_HISTORY_UNAVAILABLE");
-  const rows=result.data??[];
+  const {rows,complete}=readAccessRegistryPage(result);
   const employeeIds=[...new Set(rows.flatMap(row=>row.employee_id?[row.employee_id]:[]))];
   const identities:Record<string,{name:string|null;email:string|null}>={};
   if(canReadResources){
@@ -41,7 +41,7 @@ async function loadAccess(organizationId: string, canReadResources: boolean, del
       }
     }
   }
-  return {rows,complete:result.count===rows.length,identities};
+  return {rows,complete,identities};
 }
 
 type Grant=Awaited<ReturnType<typeof loadAccess>>["rows"][number];
@@ -64,11 +64,14 @@ export default function PlatformAccessPage({params,delegated=false}:{params:Prom
   const [now]=useState(()=>Date.now());
   const view=workspace.access_view==="analyses"||workspace.access_view==="alerts"?workspace.access_view:"pilotage";
   const stateFilter=workspace.access_state==="soon"?"soon":accessStates.find(state=>state===workspace.access_state);
-  const rows=query.error?[]:query.data?.rows??[];
+  const data=query.isSuccess?query.data:undefined;
+  const rows=data?.rows??[];
+  const failure=query.error instanceof AccessRegistryReadError ? query.error.reason : "source";
+  const errorTitle=failure==="permission"?copy.states.permission:failure==="session"?copy.states.session:copy.states.error;
   const grantState=(row:Grant)=>platformAccessState(row,now);
   const moduleLabel=(row:Grant)=>knownLabel(copy.modules,row.module_key,copy.register.unknown);
   const permission=(value:string)=>knownLabel(copy.levels,value,copy.register.unknown);
-  const identity=(row:Grant)=>row.employee_id?query.data?.identities[row.employee_id]:undefined;
+  const identity=(row:Grant)=>row.employee_id?data?.identities[row.employee_id]:undefined;
   const recipient=(row:Grant)=>identity(row)?.name||row.external_name||row.external_email||copy.register.identityUnknown;
   const email=(row:Grant)=>identity(row)?.email||row.external_email||copy.register.unknown;
   const effect=(row:Grant)=>row.effect==="allow"?copy.register.allow:row.effect==="deny"?copy.register.deny:copy.register.unknown;
@@ -87,7 +90,10 @@ export default function PlatformAccessPage({params,delegated=false}:{params:Prom
   const visibleRows=rows.filter(row=>(!stateFilter||(stateFilter==="soon"?upcoming.includes(row):grantState(row)===stateFilter))&&(!search||
     [recipient(row),email(row),moduleLabel(row),permission(row.access_level),...row.submodule_keys].join(" ").toLocaleLowerCase(locale).includes(search)));
   const current=selected?visibleRows.find(row=>row.id===selected):undefined;
-  const total=(value:number)=>query.data?.complete&&!query.error?formatP6Number(value,{locale}):copy.register.unknown;
+  const total=(value:number)=>data?.complete?formatP6Number(value,{locale}):copy.register.unknown;
+  const resultState=accessRegistryResultState(rows.length,visibleRows.length,data?.complete===true);
+  const emptyTitle=resultState==="filtered"?copy.states.filtered:resultState==="incomplete"?copy.states.incomplete:copy.register.empty;
+  const resetFilters=()=>setWorkspace({access_search:"",access_state:""});
   const columns:GoldenColumn<Grant>[]=[
     {key:"recipient",label:copy.register.person,value:recipient},
     {key:"module",label:copy.module,value:moduleLabel},
@@ -110,8 +116,8 @@ export default function PlatformAccessPage({params,delegated=false}:{params:Prom
       <P6KpiCard icon={Clock3} label={copy.stats.soon} value={total(upcoming.length)} accent="amber"/>
       <P6KpiCard icon={KeyRound} label={copy.stats.expired} value={total(rows.filter(row=>grantState(row)==="expired").length)}/>
     </P6KpiGrid>,
-    scope:view==="pilotage"&&<P6FilterBar search={workspace.access_search} onSearch={access_search=>setWorkspace({access_search})}
-      active={Boolean(search||stateFilter)} onReset={()=>setWorkspace({access_search:"",access_state:""})} resultCount={visibleRows.length} totalCount={rows.length}>
+    scope:view==="pilotage"&&data&&rows.length>0&&<P6FilterBar search={workspace.access_search} onSearch={access_search=>setWorkspace({access_search})}
+      active={Boolean(search||stateFilter)} onReset={resetFilters} resultCount={visibleRows.length} totalCount={rows.length}>
       <select aria-label={copy.register.scope} value={stateFilter??""} onChange={event=>setWorkspace({access_state:event.target.value})} className={goldenDatasetSelectClassName}>
         <option value="">{copy.register.all}</option>{accessStates.map(state=><option key={state} value={state}>{copy.register[state]}</option>)}
         <option value="soon">{copy.expiryAlert}</option>
@@ -120,23 +126,26 @@ export default function PlatformAccessPage({params,delegated=false}:{params:Prom
     selector:<P6WorkflowSelector label={copy.views.label} value={view} onChange={access_view=>setWorkspace({access_view})}
       items={[{key:"pilotage",label:copy.views.pilotage},{key:"analyses",label:copy.views.analyses},{key:"alerts",label:copy.views.alerts}]}/>,
   }}>
-    {!organizationId||query.isError?<P6EmptyState title={copy.states.error} action={organizationId&&<P6Button onClick={()=>void query.refetch()}>{copy.states.retry}</P6Button>}/>
-      :query.isPending?<P6Loading label={copy.states.load}/>
+    {!organizationId?<P6EmptyState title={copy.states.context}/>
+      :query.isError?<P6EmptyState title={errorTitle} action={failure==="session"
+        ?<Link className={goldenSecondaryButtonClassName} href="/login">{copy.states.signIn}</Link>
+        :failure==="source"&&<P6Button onClick={()=>void query.refetch()}>{copy.states.retry}</P6Button>}/>
+      :!data?<P6Loading label={copy.states.load}/>
       :<>
-        {!query.data.complete&&<P6CoverageNotice title={copy.states.partial} tone="warning">{copy.states.partialDetail}</P6CoverageNotice>}
+        {!data.complete&&<P6CoverageNotice title={copy.states.partial} tone="warning">{copy.states.partialDetail}</P6CoverageNotice>}
         {view==="pilotage"&&<P6DataTable label={copy.register.title} legend={copy.register.history} rows={visibleRows} columns={columns}
-          canCopy={false} canExport={false} emptyTitle={copy.register.empty} onSelect={row=>setSelected(row.id)} selectedId={current?.id}
+          canCopy={false} canExport={false} emptyTitle={emptyTitle} emptyDescription={resultState==="filtered"?copy.states.filteredDetail:resultState==="incomplete"?copy.states.partialDetail:copy.states.emptyDetail} onSelect={row=>setSelected(row.id)} selectedId={current?.id}
           searchControl={{value:workspace.access_search,onChange:access_search=>setWorkspace({access_search}),rowsAlreadyFiltered:true}}
           renderCard={row=><P6EntityCard title={recipient(row)} description={moduleLabel(row)} onView={()=>setSelected(row.id)}
             badges={<span>{copy.register[grantState(row)]} · {effect(row)}</span>}>{copy.register.ends} · {endDate(row)}</P6EntityCard>}/>}
         {view==="analyses"&&<P6DataTable label={copy.views.analyses} legend={copy.help.analysis} canCopy={false} canExport={false}
-          rows={accessStates.map(state=>({id:state,state:copy.register[state],count:query.data.complete?rows.filter(row=>grantState(row)===state).length:null}))}
+          rows={accessStates.map(state=>({id:state,state:copy.register[state],count:data.complete?rows.filter(row=>grantState(row)===state).length:null}))}
           columns={[{key:"state",label:copy.register.status,value:row=>row.state},{key:"count",label:copy.stats.visible,value:row=>row.count,
             displayValue:row=>row.count===null?copy.register.unknown:formatP6Number(row.count,{locale})}]}/>}
         {view==="alerts"&&(upcoming.length
           ?<P6BusinessAlert tone="warning" title={copy.expiryAlert} observed={formatP6Number(upcoming.length,{locale})}
             recommendation={copy.expiresSoon} action={<P6Button onClick={()=>setWorkspace({access_view:"pilotage",access_state:"soon",access_search:""})}>{copy.views.pilotage}</P6Button>}/>
-          :query.data.complete&&<P6EmptyState title={copy.views.noAlerts}/>)}
+          :data.complete&&<P6EmptyState title={copy.views.noAlerts}/>)}
       </>}
     {current&&view==="pilotage"&&<P6Drawer title={copy.register.detail} subtitle={recipient(current)} onClose={()=>setSelected(null)}>
       <dl className="grid gap-4 sm:grid-cols-2">
