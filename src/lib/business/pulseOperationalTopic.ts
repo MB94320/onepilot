@@ -1,6 +1,7 @@
 export function pulseOperationalTopic(question: string) {
   const normalized = question.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const risks = /\b(risques?|risks?)\b/.test(normalized);
+  if (risks && /\b(tresorerie|cash(?:\s*flow)?|encaissements?|decaissements?)\b/.test(normalized)) return 'risk-cash';
   if (risks && /\b(commandes?|orders?)\b/.test(normalized) && /\b(projets?|projects?|prj-)/.test(normalized)) return 'project-chain';
   const delays = /\b(retards?|delays?|overdue|late)\b/.test(normalized);
   const costs = /\b(couts?|costs?|depenses?|expenses?)\b/.test(normalized);

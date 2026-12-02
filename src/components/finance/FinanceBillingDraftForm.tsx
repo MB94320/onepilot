@@ -7,6 +7,7 @@ import { P6Button, P6CoverageNotice, P6SectionCard } from '@/components/p6/P6Pri
 import { goldenInputClassName } from '@/components/golden/GoldenPage';
 import { p6Typography } from '@/lib/p6-ui/typography';
 import FinanceBillingIssueAction, {useFinanceBillingIssueState} from '@/components/finance/FinanceBillingIssueAction';
+import {FinanceBillingBlAvailabilityLookup} from '@/components/finance/FinanceBillingBlReceipt';
 import OnepilotPdfButton from '@/components/projects/OnepilotPdfButton';
 import { billingDraftPdfConfig, formatBillingDraftCents } from '@/lib/finance/billingDraftPdf';
 import { useP6SelectorLanguage } from '@/components/p6/p6SelectorLanguage';
@@ -137,7 +138,7 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
   const [customerReference, setCustomerReference] = useState(draft?.customerReference ?? '');
   const [observations, setObservations] = useState(draft?.observations ?? '');
   const [receipt, setReceipt] = useState<BillingDraftReceipt | null>(draft ?? null);
-  const issueStatus = useFinanceBillingIssueState(organizationId, kind === 'bl' ? receipt : null);
+  const issueStatus = useFinanceBillingIssueState(organizationId, kind, receipt);
   const issued = Boolean(issueStatus.data?.reference);
   const [requiresLineProjects, setRequiresLineProjects] = useState(draft?.lineProjectsStored ?? false);
   const [busy, setBusy] = useState(false);
@@ -352,6 +353,7 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
 
   return <P6SectionCard title={labels[kind]}>
     <form onSubmit={event => {event.preventDefault(); void saveDraft();}} className="space-y-4">
+      {kind === 'bdf' && <FinanceBillingBlAvailabilityLookup key={organizationId} organizationId={organizationId} language={language} />}
       <fieldset disabled={busy || issued} className="space-y-3">
         <p className="text-sm">{labels.preview}</p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -499,7 +501,8 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
       </details>}
       {storage.isError && <P6CoverageNotice title={'code' in storage.error && storage.error.code === '42501' ? labels.restricted : labels.unavailable}>{labels.preview}</P6CoverageNotice>}
       {receipt && <p className="break-all text-sm" role="status">{snapshot === savedSnapshot ? labels.saved : labels.draftId} · {receipt.id}</p>}
-      {receipt && kind === 'bl' && <FinanceBillingIssueAction key={receipt.id+'-'+receipt.version} organizationId={organizationId} receipt={receipt} language={language} status={issueStatus}
+      {receipt && <FinanceBillingIssueAction key={receipt.id+'-'+receipt.version} organizationId={organizationId}
+        receipt={receipt} language={language} status={issueStatus} kind={kind} lines={lines}
         disabled={busy || snapshot !== savedSnapshot || lineProjectsUnavailable} />}
       {error && <p role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">

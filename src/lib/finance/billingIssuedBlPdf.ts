@@ -1,13 +1,15 @@
 import {billingDraftPdfConfig} from './billingDraftPdf.ts';
-import {readSavedBillingDraft, type BillingDraftReceipt} from './billingDraftRead.ts';
+import {readSavedBillingDraft, type BillingDraftKind, type BillingDraftReceipt} from './billingDraftRead.ts';
 import {evaluateBillingDocumentDraft} from './billingDocumentDraft.ts';
+import {billingBdfReference, readBillingBdfAllocations} from './billingBlAcceptance.ts';
 
-export function billingIssuedBlPdfConfig(raw: unknown, organizationId: string, receipt: BillingDraftReceipt,
-  reference: string, language: 'FR' | 'EN') {
-  const snapshot = raw as {reference?: unknown; issuedAt?: unknown; customerName?: unknown;
+function billingIssuedPdfConfig(raw: unknown, organizationId: string, receipt: BillingDraftReceipt,
+  reference: string, language: 'FR' | 'EN', kind: BillingDraftKind) {
+  const snapshot = raw as {reference?: unknown; issuedAt?: unknown; customerName?: unknown; blAllocations?: unknown;
     lines: {projectCode?: string; orderReference?: string; totalCents?: unknown}[]};
-  const draft = readSavedBillingDraft(raw, receipt.id, 'bl');
-  if (draft.version !== receipt.version || snapshot.reference !== reference || !/^BL-\d{4}-\d{3}$/.test(reference)
+  const draft = readSavedBillingDraft(raw, receipt.id, kind);
+  const referenceValid = kind === 'bdf' ? Boolean(billingBdfReference(reference)) : /^BL-\d{4}-\d{3}$/.test(reference);
+  if (draft.version !== receipt.version || snapshot.reference !== reference || !referenceValid
     || typeof snapshot.issuedAt !== 'string' || !Number.isFinite(Date.parse(snapshot.issuedAt))
     || typeof snapshot.customerName !== 'string' || !snapshot.customerName.trim()) {
     throw Error('BILLING_ISSUE_SNAPSHOT_INVALID');
@@ -35,19 +37,39 @@ export function billingIssuedBlPdfConfig(raw: unknown, organizationId: string, r
     byLot.set(key,{orderId:line.orderId,lot:line.lotLabel,cents:(old?.cents ?? 0)+line.totalCents});
   }
   const config = billingDraftPdfConfig({
-    kind: 'bl', language, client: snapshot.customerName, customerReference: draft.customerReference ?? '',
+    kind, language, client: snapshot.customerName, customerReference: draft.customerReference ?? '',
     periodStart: draft.periodStart, periodEnd: draft.periodEnd, orderReferences, lineProjectReferences, byLot, value,
   });
   const french = language === 'FR';
   const date = new Intl.DateTimeFormat(french ? 'fr-FR' : 'en-GB',{dateStyle:'medium',timeZone:'UTC'})
     .format(new Date(snapshot.issuedAt));
+  const tables = config.tables.map(table => ({...table,title:table.title.replace(/^(BROUILLON|DRAFT) - /, '')}));
+  if (kind === 'bdf') {
+    const allocations = readBillingBdfAllocations(snapshot.blAllocations, draft.lines.length);
+    tables.push({
+      title: french ? 'Bons de livraison sources' : 'Source delivery notes',
+      columns: french ? ['Ligne BdF', 'Bon de livraison', 'Ligne BL'] : ['Request line', 'Delivery note', 'Delivery line'],
+      rows: allocations.map((allocation, index) => [index + 1, allocation.blReference, allocation.blLineNumber]),
+    });
+  }
   return {
     ...config,
-    title: french ? 'Bon de livraison' : 'Delivery note',
+    title: kind === 'bl' ? (french ? 'Bon de livraison' : 'Delivery note') : (french ? 'Bon de facturation' : 'Billing request'),
     subtitle: reference,
-    context: french ? 'Document émis. Le visa, la signature et l’acceptation font l’objet de preuves distinctes.'
-      : 'Issued document. Approval, signature and acceptance require separate evidence.',
+    context: kind === 'bl' ? (french ? 'Document émis. Le visa, la signature et l’acceptation font l’objet de preuves distinctes.'
+      : 'Issued document. Approval, signature and acceptance require separate evidence.')
+      : (french ? 'Bon de facturation émis sur des BL acceptés.' : 'Billing request issued against accepted delivery notes.'),
     filters: {...config.filters,[french ? 'Date d’émission (UTC)' : 'Issue date (UTC)']:date},
-    tables: config.tables.map(table => ({...table,title:table.title.replace(/^(BROUILLON|DRAFT) - /, '')})),
+    tables,
   };
+}
+
+export function billingIssuedBlPdfConfig(raw: unknown, organizationId: string, receipt: BillingDraftReceipt,
+  reference: string, language: 'FR' | 'EN') {
+  return billingIssuedPdfConfig(raw, organizationId, receipt, reference, language, 'bl');
+}
+
+export function billingIssuedBdfPdfConfig(raw: unknown, organizationId: string, receipt: BillingDraftReceipt,
+  reference: string, language: 'FR' | 'EN') {
+  return billingIssuedPdfConfig(raw, organizationId, receipt, reference, language, 'bdf');
 }

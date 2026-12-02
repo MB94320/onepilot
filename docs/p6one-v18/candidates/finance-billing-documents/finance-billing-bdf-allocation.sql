@@ -114,11 +114,13 @@ BEGIN
  v_remaining:=v_ready->'lines'->(p_bl_line-1);
  IF v_source_line IS NULL OR v_target_line IS NULL OR v_remaining IS NULL
    OR (v_bl->>'clientId',v_bl->>'currency') IS DISTINCT FROM (v_bdf->>'clientId',v_bdf->>'currency')
-   OR (v_source_line->>'unit',coalesce(v_source_line->>'projectId',v_bl->>'projectId'),
+   OR (v_source_line->>'unit',coalesce(v_source_line->>'projectId',
+        CASE WHEN v_bl->>'lineProjectsStored' IS DISTINCT FROM 'true' THEN v_bl->>'projectId' END),
       v_source_line->>'orderId',v_source_line->>'orderLineId',v_source_line->>'lotLabel',
       (v_source_line->>'unitPriceExcludingTax')::numeric)
       IS DISTINCT FROM
-      (v_target_line->>'unit',coalesce(v_target_line->>'projectId',v_bdf->>'projectId'),
+      (v_target_line->>'unit',coalesce(v_target_line->>'projectId',
+        CASE WHEN v_bdf->>'lineProjectsStored' IS DISTINCT FROM 'true' THEN v_bdf->>'projectId' END),
       v_target_line->>'orderId',v_target_line->>'orderLineId',v_target_line->>'lotLabel',
       (v_target_line->>'unitPriceExcludingTax')::numeric)
  THEN RAISE EXCEPTION 'BDF_LINE_CONTRACT_MISMATCH' USING ERRCODE='22023'; END IF;

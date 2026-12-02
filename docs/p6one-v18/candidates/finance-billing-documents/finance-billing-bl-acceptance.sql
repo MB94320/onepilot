@@ -142,4 +142,45 @@ RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog AS $body$
 $body$;
 REVOKE ALL ON FUNCTION public.p6one_billing_document_attest_bl_acceptance(uuid,text,uuid,uuid,date,text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.p6one_billing_document_attest_bl_acceptance(uuid,text,uuid,uuid,date,text) TO authenticated;
+
+CREATE FUNCTION p6one_billing_drafts.list_bl_acceptance_proofs(p_tenant uuid,p_reference text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET row_security=off AS $body$
+DECLARE
+ v_bl uuid;
+ v_proofs jsonb;
+BEGIN
+ v_bl:=(p6one_billing_drafts.read_accepted_bl_source(p_tenant,p_reference,true)->>'id')::uuid;
+ WITH eligible AS MATERIALIZED (
+   SELECT doc.id AS document_id,doc.code,doc.title,version.id AS version_id,version.version_number
+   FROM public.platform_document_catalog doc
+   JOIN public.document_versions version
+     ON version.organization_id=doc.organization_id AND version.document_id=doc.id
+   WHERE doc.organization_id=p_tenant AND doc.module_key='finance' AND doc.category='bl_client_acceptance'
+     AND doc.source_reference=v_bl::text AND doc.status='approved' AND doc.archived_at IS NULL
+     AND version.status='ACTIVE' AND upper(doc.file_format)='PDF'
+     AND public.p6one_authorize(p_tenant,'documents','READ','document',doc.id) IS TRUE
+     AND public.p6one_authorize(p_tenant,'documents','READ','document',version.id) IS TRUE
+   ORDER BY doc.code,doc.id,version.version_number DESC
+   LIMIT 101
+ ), proven AS (
+   SELECT * FROM eligible
+   WHERE p6one_billing_drafts.bl_evidence_binding(p_tenant,v_bl,document_id,version_id) IS NOT NULL
+ )
+ SELECT CASE WHEN (SELECT count(*) FROM eligible)>100 THEN NULL ELSE
+   coalesce(jsonb_agg(jsonb_build_object('documentId',document_id,'versionId',version_id,
+    'code',code,'title',title,'versionNumber',version_number) ORDER BY code,document_id,version_number DESC),'[]'::jsonb) END
+ INTO v_proofs FROM proven;
+ IF v_proofs IS NULL THEN RAISE EXCEPTION 'BL_EVIDENCE_LIST_TOO_WIDE' USING ERRCODE='PT422'; END IF;
+ RETURN jsonb_build_object('reference',p_reference,'proofs',v_proofs);
+END
+$body$;
+REVOKE ALL ON FUNCTION p6one_billing_drafts.list_bl_acceptance_proofs(uuid,text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION p6one_billing_drafts.list_bl_acceptance_proofs(uuid,text) TO authenticated;
+
+CREATE FUNCTION public.p6one_billing_document_bl_acceptance_proofs(p_tenant uuid,p_reference text)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog AS $body$
+ SELECT p6one_billing_drafts.list_bl_acceptance_proofs(p_tenant,p_reference)
+$body$;
+REVOKE ALL ON FUNCTION public.p6one_billing_document_bl_acceptance_proofs(uuid,text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.p6one_billing_document_bl_acceptance_proofs(uuid,text) TO authenticated;
 COMMIT;

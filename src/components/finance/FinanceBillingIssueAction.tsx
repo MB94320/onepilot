@@ -3,16 +3,28 @@
 import {useState} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {P6Button} from '@/components/p6/P6Primitives';
+import {goldenInputClassName} from '@/components/golden/GoldenPage';
+import {useAuth} from '@/lib/AuthContext';
+import {FinanceBillingBlReceipt} from './FinanceBillingBlReceipt';
 import {useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
 import {useP6ExportScope} from '@/components/p6/useP6ExportScope';
 import {authorizeP6Export} from '@/lib/p6-ui/exportAuthorization';
-import {billingIssuedBlPdfConfig} from '@/lib/finance/billingIssuedBlPdf';
+import {billingIssuedBdfPdfConfig, billingIssuedBlPdfConfig} from '@/lib/finance/billingIssuedBlPdf';
+import {billingBdfReference, billingBlReference, type BillingBdfAllocation} from '@/lib/finance/billingBlAcceptance';
+import type {BillingDocumentLineDraft} from '@/lib/finance/billingDocumentDraft';
 import {createClient} from '@/lib/supabase/client';
-import type {BillingDraftReceipt} from '@/lib/finance/billingDraftRead';
+import type {BillingDraftKind, BillingDraftReceipt} from '@/lib/finance/billingDraftRead';
 
 const copy = {
   FR: {
     title: 'Émission du bon de livraison',
+    bdfTitle: 'Émission du bon de facturation sur BL acceptés',
+    bdfIssued: 'Bon de facturation émis',
+    requestLine: 'Ligne BdF', blReference: 'Référence du BL accepté', blLine: 'N° de ligne BL',
+    bdfPrompt: 'Associez chaque ligne enregistrée à une ligne de BL acceptée. L’émission débite le solde de chaque ligne source.',
+    bdfBalance: 'Le solde accepté est insuffisant. Actualisez le solde et ajustez les lignes du BdF.',
+    bdfMismatch: 'Une ligne ne correspond pas au client, à la devise ou aux conditions de la ligne BL.',
+    bdfEvidence: 'Une preuve d’acceptation BL est manquante ou a changé.',
     issue: 'Préparer l’émission',
     confirm: 'Confirmer l’émission',
     cancel: 'Annuler',
@@ -26,6 +38,13 @@ const copy = {
   },
   EN: {
     title: 'Delivery note issuance',
+    bdfTitle: 'Issue the billing request against accepted delivery notes',
+    bdfIssued: 'Billing request issued',
+    requestLine: 'Request line', blReference: 'Accepted delivery note reference', blLine: 'Delivery line number',
+    bdfPrompt: 'Link each saved line to an accepted delivery line. Issuance consumes the balance of each source line.',
+    bdfBalance: 'The accepted balance is insufficient. Refresh the balance and adjust the billing request.',
+    bdfMismatch: 'A line differs from its source customer, currency or delivery terms.',
+    bdfEvidence: 'A delivery acceptance document is missing or has changed.',
     issue: 'Prepare issuance',
     confirm: 'Confirm issuance',
     cancel: 'Cancel',
@@ -39,59 +58,86 @@ const copy = {
   },
 };
 
-function readIssueState(value: unknown): {canIssue: boolean; reference: string | null} | null {
+function readIssueState(value: unknown, kind: BillingDraftKind): {canIssue: boolean; reference: string | null} | null {
   if (!value || typeof value !== 'object' || !('canIssue' in value) || typeof value.canIssue !== 'boolean') return null;
   if (!('reference' in value)) return {canIssue: value.canIssue, reference: null};
-  return typeof value.reference === 'string' && /^BL-\d{4}-\d{3}$/.test(value.reference)
+  return typeof value.reference === 'string' && validReference(value.reference, kind)
     ? {canIssue: false, reference: value.reference} : null;
 }
 
-const billingIssueKey = (organizationId: string, receipt: BillingDraftReceipt | null) =>
-  ['finance-billing-bl-issue', organizationId, receipt?.id, receipt?.version];
+function validReference(value: string, kind: BillingDraftKind) {
+  return kind === 'bdf' ? billingBdfReference(value) === value : billingBlReference(value) === value;
+}
 
-export function useFinanceBillingIssueState(organizationId: string, receipt: BillingDraftReceipt | null) {
+const billingIssueKey = (organizationId: string, kind: BillingDraftKind, receipt: BillingDraftReceipt | null, userId?: string) =>
+  ['finance-billing-issue', userId, organizationId, kind, receipt?.id, receipt?.version];
+
+export function useFinanceBillingIssueState(organizationId: string, kind: BillingDraftKind, receipt: BillingDraftReceipt | null) {
+  const {rawUser} = useAuth();
   return useQuery({
-    queryKey: billingIssueKey(organizationId, receipt),
-    enabled: Boolean(receipt),
+    queryKey: billingIssueKey(organizationId, kind, receipt, rawUser?.id),
+    enabled: Boolean(receipt && rawUser?.id),
+    gcTime: 0,
     retry: false,
     queryFn: async ({signal}) => {
       if (!receipt) return null;
-      const result = await createClient().rpc('p6one_billing_document_bl_issue_state' as never, {
+      const stateRpc = kind === 'bdf' ? 'p6one_billing_document_bdf_issue_state' : 'p6one_billing_document_bl_issue_state';
+      const result = await createClient().rpc(stateRpc as never, {
         p_tenant: organizationId, p_id: receipt.id,
       } as never).abortSignal(signal);
       if (result.error?.code === 'PGRST202' || result.error?.code === '42883') return null;
       if (result.error) throw result.error;
-      const state = readIssueState(result.data);
+      const state = readIssueState(result.data, kind);
       if (!state) throw Error('BILLING_ISSUE_STATE_UNAVAILABLE');
       return state;
     },
   });
 }
 
-export default function FinanceBillingIssueAction({organizationId, receipt, language, disabled, status}: {
+type AllocationInput = {reference: string; line: string};
+
+export default function FinanceBillingIssueAction({organizationId, receipt, language, disabled, status, kind, lines}: {
   organizationId: string; receipt: BillingDraftReceipt; language: 'FR' | 'EN'; disabled: boolean;
+  kind: BillingDraftKind; lines: readonly BillingDocumentLineDraft[];
   status: ReturnType<typeof useFinanceBillingIssueState>;
 }) {
   const labels = copy[language];
   const queryClient = useQueryClient();
+  const {rawUser} = useAuth();
   const [confirming, setConfirming] = useState(false);
+  const [picks, setPicks] = useState<Record<number, AllocationInput>>({});
+  const isBdf = kind === 'bdf';
+  const empty = {reference: '', line: ''};
+  const allocations = lines.map((_, index): BillingBdfAllocation | null => {
+    const pick = picks[index];
+    const reference = billingBlReference(pick?.reference ?? '');
+    const lineNumber = pick?.line && /^[0-9]{1,3}$/.test(pick.line) ? Number(pick.line) : 0;
+    return reference && lineNumber >= 1 && lineNumber <= 200 ? {blReference: reference, blLineNumber: lineNumber} : null;
+  });
+  const complete = !isBdf || allocations.length > 0 && allocations.every(Boolean);
   const scope = {p_tenant: organizationId, p_id: receipt.id};
-  const key = billingIssueKey(organizationId, receipt);
+  const key = billingIssueKey(organizationId, kind, receipt, rawUser?.id);
   const issue = useMutation({
     mutationFn: async () => {
-      const result = await createClient().rpc('p6one_billing_document_issue_bl' as never, {
-        ...scope, p_expected_version: receipt.version,
+      if (!complete) throw Error('BDF_ALLOCATION_LINE_COVERAGE_REQUIRED');
+      const issueRpc = isBdf ? 'p6one_billing_document_issue_bdf' : 'p6one_billing_document_issue_bl';
+      const result = await createClient().rpc(issueRpc as never, {
+        ...scope, p_expected_version: receipt.version, ...(isBdf ? {p_allocations: allocations} : {}),
       } as never);
+      if (result.error) throw result.error;
       const data: unknown = result.data;
-      if (result.error || !data || typeof data !== 'object'
+      if (!data || typeof data !== 'object'
         || !('reference' in data) || !('id' in data) || !('version' in data)
         || data.id !== receipt.id || data.version !== receipt.version
-        || typeof data.reference !== 'string' || !/^BL-\d{4}-\d{3}$/.test(data.reference)) {
+        || typeof data.reference !== 'string' || !validReference(data.reference, kind)) {
         throw Error('BILLING_ISSUE_UNCONFIRMED');
       }
       return data.reference;
     },
-    onSettled: async () => { await queryClient.invalidateQueries({queryKey: key}); },
+    onSettled: async () => {
+      await queryClient.invalidateQueries({queryKey: key, exact: true});
+      if (isBdf) await queryClient.invalidateQueries({queryKey: ['finance-bl-availability', rawUser?.id, organizationId]});
+    },
     onSuccess: () => setConfirming(false),
   });
 
@@ -99,44 +145,89 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
   if (!status.data) return null;
   const reference = status.data.reference ?? issue.data;
   if (reference) return <div className="space-y-2">
-    <p role="status" className="text-sm font-semibold">{labels.issued} · {reference}</p>
-    <IssuedPdf organizationId={organizationId} receipt={receipt} reference={reference} language={language} />
+    <p role="status" className="text-sm font-semibold">{isBdf ? labels.bdfIssued : labels.issued} · {reference}</p>
+    <IssuedPdf organizationId={organizationId} receipt={receipt} reference={reference} language={language} kind={kind} />
+    {!isBdf && <FinanceBillingBlReceipt organizationId={organizationId} reference={reference} language={language} />}
   </div>;
   if (!status.data.canIssue) return <p role="status" className="text-sm">{labels.restricted}</p>;
-  return <section aria-label={labels.title} className="space-y-2 text-sm">
+  const reason = issue.error?.message;
+  let error = labels.failed as string;
+  if (reason === 'BDF_EXCEEDS_BL_AVAILABILITY' || reason === 'BDF_FINAL_LINE_ROUNDING_DIFFERENCE') error = labels.bdfBalance;
+  if (reason === 'BDF_LINE_CONTRACT_MISMATCH') error = labels.bdfMismatch;
+  if (reason === 'BDF_ACCEPTED_BL_REQUIRED' || reason === 'BL_NOT_FOUND') error = labels.bdfEvidence;
+  return <section aria-label={isBdf ? labels.bdfTitle : labels.title} className="space-y-2 text-sm">
     {confirming ? <>
       <p>{labels.warning}</p>
+      {isBdf && <fieldset className="space-y-2" disabled={disabled || issue.isPending} aria-label={labels.bdfTitle}>
+        <p>{labels.bdfPrompt}</p>
+        <ol className="space-y-2">{lines.map((line, index) => {
+          const pick = picks[index] ?? empty;
+          const setPick = (patch: Partial<AllocationInput>) =>
+            setPicks(current => ({...current, [index]: {...(current[index] ?? empty), ...patch}}));
+          return <li key={index} className="grid gap-2 rounded-md border border-slate-200 p-2 dark:border-slate-700 sm:grid-cols-3">
+            <p className="self-end"><strong>{labels.requestLine} {index + 1}</strong> · {line.description}</p>
+            <label>{labels.blReference}
+              <input className={goldenInputClassName} value={pick.reference} placeholder="BL-2026-001" maxLength={11}
+                onChange={event => setPick({reference: event.target.value})} />
+            </label>
+            <label>{labels.blLine}
+              <input className={goldenInputClassName} inputMode="numeric" value={pick.line} maxLength={3}
+                onChange={event => setPick({line: event.target.value})}/>
+            </label>
+          </li>;
+        })}</ol>
+      </fieldset>}
       <div className="flex flex-wrap gap-2">
-        <P6Button type="button" disabled={disabled || issue.isPending} onClick={() => issue.mutate()}>{labels.confirm}</P6Button>
+        <P6Button type="button" disabled={disabled || !complete || issue.isPending} onClick={() => issue.mutate()}>{labels.confirm}</P6Button>
         <P6Button type="button" disabled={issue.isPending} onClick={() => setConfirming(false)}>{labels.cancel}</P6Button>
       </div>
-    </> : <P6Button type="button" disabled={disabled || issue.isPending} onClick={() => setConfirming(true)}>{labels.issue}</P6Button>}
-    {issue.isError && <p role="alert">{labels.failed}</p>}
+    </> : <P6Button type="button" disabled={disabled || issue.isPending} onClick={() => setConfirming(true)}>{isBdf ? labels.bdfTitle : labels.issue}</P6Button>}
+    {issue.isError && <p role="alert">{error}</p>}
   </section>;
 }
 
-function IssuedPdf({organizationId, receipt, reference, language}: {
-  organizationId: string; receipt: BillingDraftReceipt; reference: string; language: 'FR' | 'EN';
+function IssuedPdf({organizationId, receipt, reference, language, kind}: {
+  organizationId: string; receipt: BillingDraftReceipt; reference: string; language: 'FR' | 'EN'; kind: BillingDraftKind;
 }) {
   const labels = copy[language];
   const exportPolicy = useP6ExportPolicy();
+  const {rawUser} = useAuth();
+  const exactBlExport = useQuery({
+    queryKey: ['finance-issued-bl-export', rawUser?.id, organizationId, receipt.id, receipt.version, reference],
+    enabled: kind === 'bl' && Boolean(rawUser?.id),
+    retry: false,
+    gcTime: 0,
+    queryFn: async ({signal}) => {
+      const result = await createClient().rpc('p6one_finance_bl_export_authorized' as never, {
+        p_tenant: organizationId, p_id: receipt.id,
+      } as never).abortSignal(signal);
+      if (result.error?.code === 'PGRST202') return 'legacy' as const;
+      if (result.error) throw result.error;
+      return result.data === true ? 'allowed' as const : 'denied' as const;
+    },
+  });
+  const legacy = kind === 'bdf' || exactBlExport.data === 'legacy';
+  const canDownload = legacy ? exportPolicy?.allowed !== false : exactBlExport.data === 'allowed';
   const exportScope = useP6ExportScope(JSON.stringify([organizationId,receipt.id,receipt.version,reference]));
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState(false);
   async function download() {
+    if (!canDownload) return;
     const signal = exportScope.begin();
     if (!signal) return;
     setBusy(true);
     setError(false);
     try {
-      await authorizeP6Export(exportPolicy);
+      if (legacy) await authorizeP6Export(exportPolicy);
       if (signal.aborted) return;
-      const snapshot = await createClient().rpc('p6one_billing_document_bl_snapshot' as never, {
+      const snapshotRpc = kind === 'bdf' ? 'p6one_billing_document_bdf_snapshot' : 'p6one_billing_document_bl_snapshot';
+      const snapshot = await createClient().rpc(snapshotRpc as never, {
         p_tenant:organizationId, p_id:receipt.id,
       } as never).abortSignal(signal);
       if (snapshot.error) throw snapshot.error;
       if (signal.aborted) return;
-      const config = billingIssuedBlPdfConfig(snapshot.data, organizationId, receipt, reference, language);
+      const makePdf = kind === 'bdf' ? billingIssuedBdfPdfConfig : billingIssuedBlPdfConfig;
+      const config = makePdf(snapshot.data, organizationId, receipt, reference, language);
       const {downloadOnepilotPdf} = await import('@/lib/projects/onepilotPdf');
       if (!signal.aborted) await downloadOnepilotPdf(config, reference+'.pdf', signal);
     } catch {
@@ -147,7 +238,7 @@ function IssuedPdf({organizationId, receipt, reference, language}: {
     }
   }
   return <div className="space-y-1">
-    <P6Button type="button" disabled={busy || Boolean(exportPolicy && !exportPolicy.allowed)} onClick={download}>
+    <P6Button type="button" disabled={busy || !canDownload} onClick={download}>
       {busy ? labels.exporting : labels.download}
     </P6Button>
     {error && <p role="alert" className="text-sm">{labels.pdfFailed}</p>}

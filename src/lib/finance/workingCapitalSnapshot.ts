@@ -1,7 +1,7 @@
 import { dateDay } from "../business/calendar.ts";
 import { financeCollectionCurrencyCode } from "./collectionCurrencyCoverage.ts";
 
-type WorkingCapitalScope = Readonly<{
+export type WorkingCapitalScope = Readonly<{
   organizationId: string;
   legalEntityId: string | null;
   asOf: string;
@@ -37,7 +37,7 @@ type Turnover = Readonly<{
   sourceLine: string;
 }>;
 
-type WorkingCapitalSnapshot = Readonly<{
+export type WorkingCapitalSnapshot = Readonly<{
   version: 1;
   scope: WorkingCapitalScope;
   sourceDocument: string;
@@ -183,7 +183,7 @@ export function workingCapitalFromSnapshot(input: unknown, expected: WorkingCapi
 
 export const WORKING_CAPITAL_FILE_LIMIT = 32 * 1024;
 
-export function parseWorkingCapitalFile(content: string, byteLength: number, expected: WorkingCapitalScope) {
+export function readWorkingCapitalSnapshotFile(content: string, byteLength: number, expected: WorkingCapitalScope) {
   if (!Number.isSafeInteger(byteLength) || byteLength <= 0 || byteLength > WORKING_CAPITAL_FILE_LIMIT ||
       content.length === 0 || content.length > byteLength || new TextEncoder().encode(content).byteLength > byteLength) throw new WorkingCapitalImportError("file.size");
   let value: unknown;
@@ -192,5 +192,19 @@ export function parseWorkingCapitalFile(content: string, byteLength: number, exp
   } catch {
     throw new WorkingCapitalImportError("file.json");
   }
-  return workingCapitalFromSnapshot(value, expected);
+  return importWorkingCapitalSnapshot(value, expected);
+}
+
+export function parseWorkingCapitalFile(content: string, byteLength: number, expected: WorkingCapitalScope) {
+  return workingCapitalFromSnapshot(readWorkingCapitalSnapshotFile(content, byteLength, expected), expected);
+}
+
+export function workingCapitalTemplate(scope: WorkingCapitalScope) {
+  return JSON.stringify({
+    version: 1,
+    scope,
+    sourceDocument: "",
+    balances: categories.map(category => ({category, sourceLine: "", amountMinor: null, treatment: "reconciled"})),
+    turnover: null,
+  }, null, 2);
 }

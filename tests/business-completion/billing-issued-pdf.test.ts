@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {billingIssuedBlPdfConfig} from '../../src/lib/finance/billingIssuedBlPdf.ts';
+import {billingIssuedBdfPdfConfig, billingIssuedBlPdfConfig} from '../../src/lib/finance/billingIssuedBlPdf.ts';
 
 const id = '10000000-0000-0000-0000-000000000051';
 const org = '10000000-0000-0000-0000-000000000001';
@@ -30,4 +30,17 @@ test('BL émis refuse le mauvais numéro, la révision périmée ou le total dif
   assert.throws(() => billingIssuedBlPdfConfig(payload,org,{id,version:3},'BL-2026-002','EN'));
   assert.throws(() => billingIssuedBlPdfConfig({...payload,lines:[{...payload.lines[0],totalCents:19999}]},
     org,{id,version:3},ref,'EN'));
+});
+
+test('BdF émis fige le numéro BFA, le montant partiel et les lignes BL sources', () => {
+  const bdf = 'BFA-2026-001';
+  const data = {...payload,kind:'bdf',reference:bdf,blAllocations:[{blReference:ref,blLineNumber:2}],
+    lines:[{...payload.lines[0],quantity:'0.3',totalCents:3000}]};
+  const config = billingIssuedBdfPdfConfig(data,org,{id,version:3},bdf,'FR');
+  assert.equal(config.title,'Bon de facturation');
+  assert.deepEqual(config.tables.at(-1)?.rows,[[1,ref,2]]);
+  assert.match(config.kpis[0].value,/30,00/);
+  assert.throws(() => billingIssuedBdfPdfConfig({...data,blAllocations:[]},org,{id,version:3},bdf,'FR'));
+  assert.throws(() => billingIssuedBdfPdfConfig({...data,blAllocations:[{blReference:'BL-2026-000',blLineNumber:2}]},
+    org,{id,version:3},bdf,'FR'));
 });

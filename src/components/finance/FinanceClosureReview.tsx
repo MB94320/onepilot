@@ -1,8 +1,11 @@
 "use client";
 
+import {useState} from "react";
 import {ChevronDown, ClipboardCheck, Scale} from "lucide-react";
 import {FinanceClosureTracking} from "./FinanceClosureTracking";
 import {FinanceWorkingCapitalPreview, type FinanceWorkingCapitalScope} from "./FinanceWorkingCapitalPreview";
+import OnepilotPdfButton from "@/components/projects/OnepilotPdfButton";
+import {financeClosureReport} from "@/lib/finance/closureReport";
 import {P6DataTable} from "@/components/p6/P6DataTable";
 import {P6Button, P6CoverageNotice, P6SectionCard} from "@/components/p6/P6Primitives";
 import {financeClosurePeriodCoverage, financeClosureReview, financeExpectedReceipts, type FinanceClosureSourceRow} from "@/lib/finance/closureReview";
@@ -19,6 +22,8 @@ const copy = {
     project: "Projet", period: "Période", production: "CA reconnu", invoiced: "CA facturé", currency: "Devise",
     fae: "FAE", pca: "PCA", revenueTerms: "FAE · Factures à établir. PCA · Produits constatés d’avance.",
     status: "État de revue", missing: "Sources incomplètes", reviewState: "À justifier", missingFields: "Champs manquants",
+    outputs: "Rapport et annexes", outputsHelp: "Le rapport PDF reprend la couverture et les écarts indicatifs. Téléchargez les annexes Excel depuis les deux tableaux ci-dessous selon vos droits.",
+    reportUnavailable: "L’export de ce périmètre n’est pas autorisé.",
     coverageTitle: "Revue mensuelle et annuelle", coverageType: "Niveau", year: "Année", month: "Mois",
     sourceRows: "Lignes source", noGap: "Sans écart indicatif", undated: (count: number) => `Lignes sans période valide : ${count}.`,
     coverageDescription: "Lignes financières visibles dans le périmètre filtré, regroupées par année et mois. Les responsables et les échéances se renseignent dans le suivi de gestion.",
@@ -44,6 +49,8 @@ const copy = {
     project: "Project", period: "Period", production: "Recognised revenue", invoiced: "Invoiced revenue", currency: "Currency",
     fae: "FAE", pca: "PCA", revenueTerms: "FAE · Unbilled revenue. PCA · Deferred revenue.",
     status: "Review status", missing: "Incomplete sources", reviewState: "Evidence required", missingFields: "Missing fields",
+    outputs: "Report and annexes", outputsHelp: "The PDF covers the review scope and indicative differences. Download Excel annexes from the two tables below if your permissions allow.",
+    reportUnavailable: "You do not have export permission for this scope.",
     coverageTitle: "Monthly and annual review", coverageType: "Level", year: "Year", month: "Month",
     sourceRows: "Source rows", noGap: "No indicative difference", undated: (count: number) => `Rows without a valid period: ${count}.`,
     coverageDescription: "Visible financial rows in the filtered scope, grouped by year and month. Set reviewers and due dates in management tracking.",
@@ -82,6 +89,7 @@ export function FinanceClosureReview({
   receivables, workingCapitalScope, canCopy = false, canExport = false,
 }: Props) {
   const labels = copy[language];
+  const [reportOpen, setReportOpen] = useState(false);
   const locale = language === "EN" ? "en" : "fr";
   const expectedReceipts = showCashCoverage ? financeExpectedReceipts(rows, contextRows) : null;
   const allReviewRows = showCutOff ? financeClosureReview(rows, contextRows) : [];
@@ -104,6 +112,17 @@ export function FinanceClosureReview({
       </P6CoverageNotice>
       {organizationId && <FinanceClosureTracking key={organizationId} language={language} organizationId={organizationId}
         defaultMonth={coverage?.entries.find(entry => entry.kind === "month")?.period} />}
+      {allReviewRows.length > 0 && <details className="group mt-3" onToggle={event => setReportOpen(event.currentTarget.open)}>
+        <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
+          <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />{labels.outputs}
+        </summary>
+        {reportOpen && <div className="mt-2 space-y-2">
+          <p className="text-[13px]">{labels.outputsHelp}</p>
+          {canExport ? <OnepilotPdfButton config={financeClosureReport(allReviewRows, language)}
+            fileName={language === "FR" ? "p6one-rapport-revue-cut-off" : "p6one-cut-off-review-report"} />
+            : <p className="text-[13px]">{labels.reportUnavailable}</p>}
+        </div>}
+      </details>}
       {coverage && coverage.entries.length > 0 && <details className="group mt-3">
         <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
           <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />{labels.coverageTitle}
@@ -111,7 +130,7 @@ export function FinanceClosureReview({
         <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{labels.coverageDescription}</p>
         <div className="mt-3">
           <P6DataTable contextKey="finance-closure-period-coverage" label={labels.coverageTitle} rows={coverage.entries}
-            initialDensity="compact" canCopy={canCopy} canExport={canExport} exportConfig={{fileName: "onepilot-finance-closure-period-coverage"}}
+            initialDensity="compact" canCopy={canCopy} canExport={canExport} exportConfig={{fileName: "p6one-finance-closure-coverage-annex", sheetName: labels.coverageTitle}}
             columns={[
               {key: "period", label: labels.period, value: row => row.period,
                 displayValue: row => row.kind === "month" ? formatP6Month(row.period, {locale}) : row.period},
@@ -131,7 +150,7 @@ export function FinanceClosureReview({
         </summary>
         <div className="mt-3">
           <P6DataTable contextKey="finance-closure-review" label={labels.review} rows={reviewRows} initialDensity="compact"
-            canCopy={canCopy} canExport={canExport} exportConfig={{fileName: "onepilot-finance-closure-review"}}
+            canCopy={canCopy} canExport={canExport} exportConfig={{fileName: "p6one-finance-closure-exceptions-annex", sheetName: labels.review}}
             actions={onOpenPeriod ? row => <P6Button onClick={() => onOpenPeriod(row.id)}>{labels.open}</P6Button> : undefined}
             columns={[
               {key: "project", label: labels.project, value: row => [row.projectCode, row.projectLabel].filter(Boolean).join(" · ") || "—"},

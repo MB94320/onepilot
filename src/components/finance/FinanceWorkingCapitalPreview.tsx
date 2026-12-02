@@ -1,23 +1,27 @@
 "use client";
 
 import {useState, type ChangeEvent} from "react";
+import {FinanceWorkingCapitalHistory} from "./FinanceWorkingCapitalHistory";
 import {P6Button, P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {formatP6Date, formatP6Number} from "@/lib/p6-ui/formatters";
 import {
-  parseWorkingCapitalFile, type workingCapitalFromSnapshot, WorkingCapitalImportError, WORKING_CAPITAL_FILE_LIMIT,
+  readWorkingCapitalSnapshotFile, workingCapitalFromSnapshot, workingCapitalTemplate, WorkingCapitalImportError, WORKING_CAPITAL_FILE_LIMIT,
+  type WorkingCapitalScope, type WorkingCapitalSnapshot,
   workingCapitalOperatingAssets, workingCapitalOperatingLiabilities, workingCapitalNonOperating,
 } from "@/lib/finance/workingCapitalSnapshot";
 
 const copy = {
   FR: {
     title: "Prévisualiser le BFR depuis un fichier",
-    local: "Lecture dans ce navigateur uniquement. Les soldes importés ne sont ni consolidés, ni enregistrés, ni transmis.",
+    local: "La prévisualisation se fait dans ce navigateur. Les soldes d’import ne sont pas consolidés. Seul un enregistrement explicite transmet les soldes au serveur.",
     boundary: "Périmètre organisation uniquement, sans entité juridique. Les filtres projet et client ne s’appliquent pas au fichier.",
     noCurrency: "Aucune devise issue des périodes financières accessibles. La prévisualisation est indisponible.",
     currency: "Devise", noSelection: "Choisir une devise", date: "Date d’arrêté", format: "Format du fichier JSON",
     schema: "Version 1. Renseignez sourceDocument et balances. Chaque poste comporte category, sourceLine, amountMinor (entier en unités mineures) et treatment (reconciled ou not_applicable). Un poste non applicable exige zéro et une explication.",
     turnover: "Pour le BFR en jours de CA, ajoutez turnover avec amountMinor, from, to et sourceLine. La date to doit correspondre à la date d’arrêté.",
-    file: "Fichier JSON de soldes rapprochés (32 Kio maximum)", reading: "Lecture locale en cours…",
+    file: "Fichier JSON de soldes rapprochés (32 Kio maximum)", paste: "Coller le JSON", preview: "Prévisualiser le texte",
+    download: "Télécharger le modèle JSON", template: "Renseignez les montants documentés et retirez les postes sans source.", revision: "Révision enregistrée",
+    reading: "Lecture locale en cours…",
     size: "Le fichier est vide ou dépasse 32 Kio.", badJson: "Le fichier ne contient pas un objet JSON valide.",
     scope: "Le fichier doit correspondre à l’organisation, à la devise et à la date d’arrêté sélectionnées, avec legalEntityId à null.",
     invalid: "Champ d’import invalide", unreadable: "Le navigateur n’a pas pu lire le fichier.", error: "Prévisualisation indisponible", clear: "Effacer l’aperçu",
@@ -33,13 +37,15 @@ const copy = {
   },
   EN: {
     title: "Preview working capital from a file",
-    local: "This browser reads the file locally. Imported balances are not consolidated, saved or transmitted.",
+    local: "Previewing takes place in this browser. Imported balances are unconsolidated. Balances are sent to the server only when explicitly saved.",
     boundary: "Organisation scope only, with no legal entity. Project and customer filters do not apply to the file.",
     noCurrency: "No currency is known from accessible financial periods. The preview is unavailable.",
     currency: "Currency", noSelection: "Choose a currency", date: "Reporting date", format: "JSON file format",
     schema: "Version 1. Supply sourceDocument and balances. Each balance has category, sourceLine, amountMinor (integer in minor units) and treatment (reconciled or not_applicable). A non-applicable balance needs zero and an explanation.",
     turnover: "For working capital in revenue days, add turnover with amountMinor, from, to and sourceLine. The to date must match the reporting date.",
-    file: "JSON file of reconciled balances (32 KiB maximum)", reading: "Reading the file locally…",
+    file: "JSON file of reconciled balances (32 KiB maximum)", paste: "Paste JSON", preview: "Preview text",
+    download: "Download the JSON template", template: "Enter documented amounts and remove balances without a source.", revision: "Saved revision",
+    reading: "Reading the file locally…",
     size: "The file is empty or exceeds 32 KiB.", badJson: "The file does not contain a valid JSON object.",
     scope: "The file must match the selected organisation, currency and reporting date, with legalEntityId set to null.",
     invalid: "Invalid import field", unreadable: "The browser could not read the file.", error: "Preview unavailable", clear: "Clear preview",
@@ -84,32 +90,55 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
   const [date, setDate] = useState(scope.reportingDate);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<ReturnType<typeof workingCapitalFromSnapshot> | null>(null);
+  const [paste, setPaste] = useState("");
+  const [preview, setPreview] = useState<{snapshot: WorkingCapitalSnapshot; revision?: number} | null>(null);
+  const selection: WorkingCapitalScope = {organizationId: scope.organizationId, legalEntityId: null, asOf: date, currency};
+  const canPreview = Boolean(date && scope.currencies.includes(currency));
+  const activePreview = preview && preview.snapshot.scope.asOf === date && preview.snapshot.scope.currency === currency ? preview : null;
+  const result = activePreview ? workingCapitalFromSnapshot(activePreview.snapshot, selection) : null;
 
   function clear() {
     setError(null);
-    setResult(null);
+    setPreview(null);
+  }
+
+  function importText(text: string, byteLength: number) {
+    try {
+      setPreview({snapshot: readWorkingCapitalSnapshotFile(text, byteLength, selection)});
+      setPaste("");
+    } catch (reason) {
+      const field = reason instanceof WorkingCapitalImportError ? reason.field : "file.read";
+      setError(field === "file.size" ? labels.size : field === "file.json" ? labels.badJson : field === "file.read" ? labels.unreadable :
+        field === "scope" || field.startsWith("scope.") ? labels.scope : `${labels.invalid} · ${field}`);
+    }
+  }
+
+  function downloadTemplate() {
+    const blob = new Blob([workingCapitalTemplate(selection)], {type: "application/json"});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `p6one-bfr-${date}-${currency}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function readImport(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     clear();
-    if (!file || !scope.currencies.includes(currency) || !date) return;
+    if (!file || !canPreview) return;
     if (file.size === 0 || file.size > WORKING_CAPITAL_FILE_LIMIT) {
       setError(labels.size);
       return;
     }
     setReading(true);
     try {
-      const parsed = parseWorkingCapitalFile(await file.text(), file.size, {
-        organizationId: scope.organizationId, legalEntityId: null, asOf: date, currency,
-      });
-      setResult(parsed);
-    } catch (reason) {
-      const field = reason instanceof WorkingCapitalImportError ? reason.field : "file.read";
-      setError(field === "file.size" ? labels.size : field === "file.json" ? labels.badJson : field === "file.read" ? labels.unreadable :
-        field === "scope" || field.startsWith("scope.") ? labels.scope : `${labels.invalid} · ${field}`);
+      importText(await file.text(), file.size);
+    } catch {
+      setError(labels.unreadable);
     } finally {
       setReading(false);
     }
@@ -137,6 +166,28 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
               onChange={readImport} />
           </label>
         </fieldset>
+        <div className="flex flex-wrap items-center gap-2">
+          <P6Button onClick={downloadTemplate} disabled={!canPreview || reading}>{labels.download}</P6Button>
+          <p>{labels.template}</p>
+        </div>
+        <details>
+          <summary className="cursor-pointer font-medium">{labels.paste}</summary>
+          <label className="mt-1 block">
+            {labels.paste} · JSON
+            <textarea className={inputClass} rows={4} value={paste} disabled={reading}
+              onChange={event => {
+                const value = event.target.value;
+                if (value.length > WORKING_CAPITAL_FILE_LIMIT || new TextEncoder().encode(value).byteLength > WORKING_CAPITAL_FILE_LIMIT) {
+                  setError(labels.size);
+                  return;
+                }
+                setError(null);
+                setPaste(value);
+              }} />
+          </label>
+          <P6Button className="mt-1" disabled={!canPreview || !paste.trim() || reading}
+            onClick={() => {clear(); importText(paste, new TextEncoder().encode(paste).byteLength);}}>{labels.preview}</P6Button>
+        </details>
         <details>
           <summary className="cursor-pointer font-medium">{labels.format}</summary>
           <p className="mt-1">{labels.schema}</p>
@@ -156,7 +207,7 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
       {error && <P6CoverageNotice title={labels.error} tone="warning">{error}</P6CoverageNotice>}
       {result && <section aria-label={labels.result} className="space-y-2 rounded border border-slate-200 p-3 dark:border-slate-700">
         <p role="status" className="font-semibold">{labels.result}</p>
-        <p className="break-words">{labels.source} · {result.sourceDocument} · {formatP6Date(result.scope.asOf, {locale})} · {result.scope.currency}</p>
+        <p className="break-words">{labels.source} · {result.sourceDocument} · {formatP6Date(result.scope.asOf, {locale})} · {result.scope.currency}{activePreview?.revision ? ` · ${labels.revision} ${activePreview.revision}` : ""}</p>
         <dl className="grid gap-2 sm:grid-cols-3">
           {([
             [labels.operating, minorMoney(result.operatingMinor, result.scope.currency, locale, labels.unavailable)],
@@ -169,6 +220,10 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
         {result.overflow && <p>{labels.overflow}</p>}
         <P6Button onClick={clear}>{labels.clear}</P6Button>
       </section>}
+      {canPreview && <FinanceWorkingCapitalHistory key={JSON.stringify([scope.organizationId, date, currency])}
+        language={language} scope={selection}
+        candidate={activePreview && !activePreview.revision && activePreview.snapshot.balances.length ? activePreview.snapshot : null}
+        onOpen={(snapshot, revision) => {clear(); setPreview({snapshot, revision});}} />}
     </div>
   </details>;
 }

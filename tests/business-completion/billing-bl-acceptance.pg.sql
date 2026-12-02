@@ -6,7 +6,8 @@
 CREATE TABLE public.platform_document_catalog (
  id uuid PRIMARY KEY, organization_id uuid NOT NULL, module_key text NOT NULL,
  category text NOT NULL, source_reference text, status text NOT NULL,
- file_format text NOT NULL, archived_at timestamptz
+ file_format text NOT NULL, archived_at timestamptz,
+ code text NOT NULL DEFAULT 'GED-BL-TEST', title text NOT NULL DEFAULT 'PDF de recette'
 );
 CREATE TABLE public.document_versions (
  id uuid PRIMARY KEY, organization_id uuid NOT NULL, document_id uuid NOT NULL REFERENCES public.platform_document_catalog(id),
@@ -66,6 +67,7 @@ DECLARE
  v_version uuid:='10000000-0000-0000-0000-000000000111';
  v_reference text;
  v_data jsonb;
+ v_proofs jsonb;
  v_bad record;
  v_date date:=(statement_timestamp() AT TIME ZONE 'UTC')::date;
 BEGIN
@@ -108,6 +110,10 @@ BEGIN
   END;
  END LOOP;
 
+ v_proofs:=public.p6one_billing_document_bl_acceptance_proofs(v_tenant,v_reference);
+ IF jsonb_array_length(v_proofs->'proofs')<>1
+   OR v_proofs#>>'{proofs,0,versionId}' IS DISTINCT FROM v_version::text
+ THEN RAISE EXCEPTION 'Invalid proof listed or valid proof missing'; END IF;
  v_data:=public.p6one_billing_document_attest_bl_acceptance(v_tenant,v_reference,v_doc,v_version,v_date,'Client de recette');
  IF v_data->>'proofKind' IS DISTINCT FROM 'client_document_attested'
     OR v_data IS DISTINCT FROM public.p6one_billing_document_attest_bl_acceptance(v_tenant,v_reference,v_doc,v_version,v_date,'Client de recette')
@@ -173,6 +179,7 @@ BEGIN
  IF (SELECT count(*) FROM p6one_billing_drafts.bdf_line_allocations)<>2
    OR (SELECT count(*) FROM p6one_billing_drafts.bl_acceptances)<>1
    OR has_function_privilege('authenticated','public.p6one_billing_document_bl_availability(uuid,text)','EXECUTE')
+   OR has_function_privilege('authenticated','public.p6one_billing_document_bl_acceptance_proofs(uuid,text)','EXECUTE')
  THEN RAISE EXCEPTION 'Disable failed to preserve evidence or ACL'; END IF;
  RAISE NOTICE 'PASS BL evidence binding and drift, case isolation, Finance rights, partial BdF allocations and disable';
 END

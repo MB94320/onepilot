@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  importWorkingCapitalSnapshot, parseWorkingCapitalFile, workingCapitalFromSnapshot, WorkingCapitalImportError, WORKING_CAPITAL_FILE_LIMIT,
+  importWorkingCapitalSnapshot, parseWorkingCapitalFile, workingCapitalFromSnapshot, workingCapitalTemplate,
+  WorkingCapitalImportError, WORKING_CAPITAL_FILE_LIMIT,
 } from "../../src/lib/finance/workingCapitalSnapshot.ts";
 
 const scope = {organizationId: "demo-org", legalEntityId: "demo-legal-entity", asOf: "2026-03-31", currency: "EUR"};
@@ -94,4 +95,17 @@ test("local JSON file is size-bounded and must match the explicit organisation-w
   assert.throws(() => parseWorkingCapitalFile("{}".repeat(WORKING_CAPITAL_FILE_LIMIT / 2), 1, orgScope), /:file.size$/);
   assert.throws(() => parseWorkingCapitalFile("éé", 2, orgScope), /:file.size$/);
   assert.throws(() => parseWorkingCapitalFile("{", 1, orgScope), /:file.json$/);
+});
+
+test("downloaded model carries the selected scope and contains no manufactured balances", () => {
+  const orgScope = {...scope, legalEntityId: null};
+  const text = workingCapitalTemplate(orgScope);
+  const template = JSON.parse(text);
+  assert.deepEqual(template.scope, orgScope);
+  assert.equal(template.version, 1);
+  assert.equal(new Set(template.balances.map((line: {category: string}) => line.category)).size, 9);
+  assert.ok(template.balances.every((line: {amountMinor: unknown}) => line.amountMinor === null));
+  assert.equal(template.turnover, null);
+  assert.ok(Buffer.byteLength(text) < WORKING_CAPITAL_FILE_LIMIT);
+  assert.throws(() => parseWorkingCapitalFile(text, Buffer.byteLength(text), orgScope), /:sourceDocument$/);
 });
