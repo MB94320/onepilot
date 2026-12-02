@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {pulseChatIsFollowUp,pulseChatProjectReference,pulseChatSources} from '../../src/lib/business/pulseChatContext.ts';
 import {pulseOperationalTopic} from '../../src/lib/business/pulseOperationalTopic.ts';
+import {pulseReplyAnalysisAnchor} from '../../src/lib/business/pulsePromptHistory.ts';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
@@ -144,6 +145,7 @@ test('Pulse only forwards a message when the user selects BYOK and the project r
    '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>'EN'},
    '@/lib/business/assistantProjectFacts':{assistantProjectId:(value:string)=>value===projectId?value:null,assistantProjectReference:(value:string)=>value.trim()||null},
    '@/lib/business/pulseOperationalTopic':{pulseOperationalTopic},
+   '@/lib/business/pulsePromptHistory':{pulseReplyAnalysisAnchor},
    '@/lib/business/pulseChatContext':{pulseChatIsFollowUp,pulseChatProjectReference,pulseChatSources},
    '@/lib/business/assistantTopics':{assistantDomains:[],assistantSourceLabelsEn:{}},
    '@/lib/p6-ui/formatters':{formatP6Number:(value:number)=>String(value)},

@@ -8,6 +8,12 @@ export type PulseReplay = Pick<PulseBusinessInput,'language'|'context'|'previous
 export type PulsePrompt = {id:string; question:string; replay?:PulseReplay};
 
 /** An explicit current business subject wins over an inherited follow-up. */
+export function pulseReplyAnalysisAnchor(question: string, previous: string | undefined, reply: {ok: boolean; status?: string}) {
+  if (!reply.ok || (reply.status !== "answered" && reply.status !== "insufficient")) return undefined;
+  if (pulseHasExplicitBusinessSubject(question)) return question;
+  return previous ?? (reply.status === "answered" ? question : undefined);
+}
+
 export function pulseHasExplicitBusinessSubject(question:string) {
   return Boolean(pulseOperationalTopic(question)||pulseBillingRegisterKinds(question).length
     ||pulseFinanceScope({question,language:'FR',context:{}}));

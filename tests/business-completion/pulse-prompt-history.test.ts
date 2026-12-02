@@ -6,7 +6,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import * as historyContract from '../../src/lib/business/pulsePromptHistory.ts';
-import {archivedPulseAnalysisAnchor,pulseHasExplicitBusinessSubject,readPulseHistoryCommand,readPulsePrompt,readPulsePromptThread} from '../../src/lib/business/pulsePromptHistory.ts';
+import {archivedPulseAnalysisAnchor,pulseHasExplicitBusinessSubject,pulseReplyAnalysisAnchor,readPulseHistoryCommand,readPulsePrompt,readPulsePromptThread} from '../../src/lib/business/pulsePromptHistory.ts';
 
 const id='11111111-2222-4333-8444-555555555555';
 const turnId='11111111-2222-4333-8444-555555555556';
@@ -124,4 +124,14 @@ test('resuming a saved thread restores the next subject in memory without consen
   const restored=render();
   assert.equal(restored.saving,false);
   assert.deepEqual(restored.turns.at(-1),{archiveId:turnId,question,replay,links:[],restored:true,analysisQuestion:question});
+});
+
+
+test('a topic with insufficient authorized data remains the anchor; a refused request does not', () => {
+  const prior = 'Quelle est la marge ?';
+  const next = 'Et quels risques sont prioritaires ?';
+  assert.equal(pulseReplyAnalysisAnchor(next, prior, {ok:true,status:'insufficient'}), next);
+  assert.equal(pulseReplyAnalysisAnchor('En novembre ?', next, {ok:true,status:'insufficient'}), next);
+  assert.equal(pulseReplyAnalysisAnchor(next, prior, {ok:false,status:'insufficient'}), undefined);
+  assert.equal(pulseReplyAnalysisAnchor(next, prior, {ok:true,status:'unsupported'}), undefined);
 });
