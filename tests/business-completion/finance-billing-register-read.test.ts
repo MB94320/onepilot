@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import ts from 'typescript';
+import * as billing from '../../src/lib/finance/billingDocumentRegister.ts';
+import * as formatters from '../../src/lib/p6-ui/formatters.ts';
+import {billingRegisterError,billingRegisterProjectIds,matchesBillingRegisterScope,readBillingRegisterPage}
+ from '../../src/lib/finance/billingDocumentRegister.ts';
+
+const id='10000000-0000-0000-0000-000000000091';
+const clientId='10000000-0000-0000-0000-000000000021';
+const projectId='10000000-0000-0000-0000-000000000071';
+const otherProjectId='10000000-0000-0000-0000-000000000072';
+const source={id,clientId,kind:'bl',version:1,currency:'EUR',status:'issued',reference:'BL-2026-001',
+ createdAt:'2026-11-28 09:00:00+00',issuedAt:'2026-12-01T10:00:00+00:00',periodStart:'2026-11-29',periodEnd:'2026-12-03',
+ projectId,totalCents:'9007199254740994',
+ lines:[{lineNumber:1,projectId,totalCents:'9007199254740993'},{lineNumber:2,projectId:otherProjectId,totalCents:'1'}]};
+
+test('reads BL totals as exact cents and preserves one document covering two projects',()=>{
+ const {rows,nextCursor}=readBillingRegisterPage({rows:[source],nextCursor:id},'bl',1,null);
+ const [document]=rows;
+ assert.equal(document.totalCents,'9007199254740994');
+ assert.equal(document.reference,'BL-2026-001');
+ assert.deepEqual(billingRegisterProjectIds(document),[projectId,otherProjectId]);
+ assert.equal(nextCursor,id);
+ assert.equal(matchesBillingRegisterScope(document,{projectId:otherProjectId,month:'2026-12'}),true);
+ assert.equal(matchesBillingRegisterScope(document,{projectId:otherProjectId,month:'2026-11'}),true);
+ assert.equal(matchesBillingRegisterScope(document,{month:'2026-10'}),false);
+ assert.equal(matchesBillingRegisterScope(document,{year:'2027'}),false);
+});
+
+test('rejects invalid pagination, mixed kinds, mismatched totals, or unconfirmed issued values',()=>{
+ const parse=(rows:unknown[],nextCursor:string|null=null,after:string|null=null)=>readBillingRegisterPage({rows,nextCursor},'bl',2,after);
+ assert.throws(()=>parse([source],id),/RESPONSE_INVALID/);
+ assert.throws(()=>parse([source],null,id),/RESPONSE_INVALID/);
+ assert.throws(()=>parse([source,source]),/RESPONSE_INVALID/);
+ assert.throws(()=>parse([{...source,kind:'bdf'}]),/RESPONSE_INVALID/);
+ assert.throws(()=>parse([{...source,totalCents:'9007199254740993'}]),/RESPONSE_INVALID/);
+ assert.throws(()=>parse([{...source,periodStart:'2026-11-33'}]),/RESPONSE_INVALID/);
+ assert.throws(()=>parse([{...source,status:'draft'}]),/RESPONSE_INVALID/);
+});
+
+test('keeps unavailable issuance and zero distinct, and classifies legacy or restricted RPCs',()=>{
+ const row={...source,kind:'bdf',status:'unavailable',reference:undefined,issuedAt:undefined,
+  periodStart:undefined,periodEnd:undefined,totalCents:'0',lines:[{lineNumber:1,totalCents:'0'}]};
+ const [document]=readBillingRegisterPage({rows:[row],nextCursor:null},'bdf',25,null).rows;
+ assert.equal(document.totalCents,'0');
+ assert.equal(document.status,'unavailable');
+ assert.equal(matchesBillingRegisterScope(document,{month:'2026-12'}),false);
+ assert.equal(billingRegisterError('PGRST202'),'unavailable');
+ assert.equal(billingRegisterError('42883'),'unavailable');
+ assert.equal(billingRegisterError('42501'),'restricted');
+ assert.equal(billingRegisterError('54000'),'bounded');
+ assert.equal(billingRegisterError('22023'),'cursor');
+});
+
+const componentPath='src/components/finance/FinanceBillingDocumentRegister.tsx';
+const compiled=ts.transpileModule(readFileSync(componentPath,'utf8'),{
+ compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022},
+}).outputText;
+const tenantId='10000000-0000-0000-0000-000000000001';
+const actorId='10000000-0000-0000-0000-000000000011';
+function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenantId) {
+ let queryCount=0;
+ const dependencies:Record<string,unknown>={
+   '@tanstack/react-query':{useQuery:()=>{
+     queryCount++;
+     return queryError?{error:new Error(queryError)}:{data:readBillingRegisterPage({rows:[source],nextCursor:id},'bl',1,null)};
+   }},
+   '@/components/p6/P6DataTable':{P6DataTable:(props:{
+     rows:billing.BillingRegisterDocument[];columns:{label:string;value:(row:billing.BillingRegisterDocument)=>React.ReactNode}[];
+     canCopy:boolean;canExport:boolean;
+   })=>React.createElement('section',{'data-copy':props.canCopy,'data-export':props.canExport},props.columns.map(column=>
+     React.createElement('p',{key:column.label},column.label,' ',column.value(props.rows[0]))))},
+   '@/components/p6/P6ExportPolicy':{useP6ExportPolicy:()=>({copy:{allowed:true},allowed:false})},
+   '@/components/p6/P6BusinessBadge':{P6SemanticBadge:()=>null},
+   '@/components/p6/P6Primitives':{
+     P6Button:'button',
+     P6EmptyState:({description}:{description:string})=>React.createElement('p',null,description),
+   },
+   '@/components/p6/P6TenantContext':{useP6Tenant:()=>({active:{id:activeTenant},allowedModules:['finance']})},
+   '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
+   '@/lib/AuthContext':{useAuth:()=>({rawUser:{id:actorId}})},
+   '@/lib/p6-ui/formatters':formatters,
+   '@/lib/supabase/client':{createClient:()=>assert.fail('SSR should never send a live request')},
+   '@/lib/finance/billingDocumentRegister':billing,
+ };
+ const fallback=createRequire(import.meta.url);
+ const exported:{FinanceBillingDocumentRegister?:React.ComponentType<{organizationId:string;kind:'bl';projects:never[]}>}={};
+ new Function('require','exports',compiled)((name:string)=>dependencies[name]??fallback(name),exported);
+ assert.ok(exported.FinanceBillingDocumentRegister);
+ const html=renderToStaticMarkup(React.createElement(exported.FinanceBillingDocumentRegister,{organizationId:tenantId,kind:'bl',projects:[]}));
+ return {html,queryCount};
+}
+
+test('mounts the read-only register with guarded copy and pagination and separates absent RPC from denial in FR and EN',()=>{
+ const {html,queryCount}=renderRegister('FR');
+ assert.equal(queryCount,1);
+ assert.match(html,/data-copy="true" data-export="false"/);
+ assert.match(html,/N° BL BL-2026-001/);
+ assert.match(html,/Page<!-- --> 1|Page 1|Page <!-- -->1/);
+ assert.match(html,/Suivante/);
+ assert.match(renderRegister('FR','PGRST202').html,/indisponible sur ce serveur/);
+ assert.match(renderRegister('EN','42501').html,/requires authorised Finance access and an AAL2 session/);
+ assert.deepEqual(renderRegister('EN',undefined,clientId),{html:'',queryCount:0});
+});
+
+test('canonical Finance mounts the register for BL and BdF under the same tenant and artifact policy',()=>{
+ const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
+ const provider=page.indexOf('<P6ExportPolicyProvider value=');
+ const register=page.indexOf('<FinanceBillingDocumentRegister');
+ const providerEnd=page.indexOf('</P6ExportPolicyProvider>',register);
+ assert.ok(provider>=0&&register>provider&&providerEnd>register);
+ assert.match(page,/inDelivery && activeFinanceScope && organizationId && <FinanceBillingDocumentRegister\s+organizationId=\{organizationId\} kind=\{section==="billing-requests"\?"bdf":"bl"\} projects=\{projects\}\s+projectId=\{projectFilter\|\|undefined\} month=\{monthFilter\|\|undefined\} year=\{yearFilter\|\|undefined\}/);
+ assert.match(page,/inDelivery && canWrite && activeFinanceScope && organizationId && <FinanceBillingDraftForm/);
+ assert.match(page,/inDelivery && <FinanceBillingDeliveryReview/);
+});

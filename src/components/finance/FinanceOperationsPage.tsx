@@ -65,6 +65,7 @@ import { FinanceCutOffChart } from "@/components/finance/FinanceCutOffChart";
 import { FinanceClosureReview, type FinanceClosureSourceRow } from "@/components/finance/FinanceClosureReview";
 import { FinanceBillingDraftForm } from "@/components/finance/FinanceBillingDraftForm";
 import { FinanceBillingDeliveryReview } from "@/components/finance/FinanceBillingDeliveryReview";
+import { FinanceBillingDocumentRegister } from "@/components/finance/FinanceBillingDocumentRegister";
 import { FinancePerformanceCoverage } from "@/components/finance/FinancePerformanceCoverage";
 import { financeProductionReferenceMonth, financeProductionWindows } from "@/lib/finance/financeProductionWindows";
 import {financeOverviewCopy} from '@/components/finance/financeOverviewCopy';
@@ -1590,6 +1591,9 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   }}>
     {timeCostsInContent}
     {inDelivery && canWrite && activeFinanceScope && organizationId && <FinanceBillingDraftForm key={organizationId+section} organizationId={organizationId} kind={section==="billing-requests"?"bdf":"bl"} />}
+    {inDelivery && activeFinanceScope && organizationId && <FinanceBillingDocumentRegister
+      organizationId={organizationId} kind={section==="billing-requests"?"bdf":"bl"} projects={projects}
+      projectId={projectFilter||undefined} month={monthFilter||undefined} year={yearFilter||undefined} />}
     {inDelivery && <FinanceBillingDeliveryReview orgId={orgId} project={focusedProject} month={monthFilter || undefined} periods={data?.periods} year={yearFilter || undefined} kind={section==="billing-requests"?"request":"delivery"} />}
     {inTimeCosts && !canShowTimeCosts && <P6EmptyState title={language==='EN'?'Time cost access restricted':'Accès aux coûts de temps restreint'}/>}
     {requestedInvoice && <P6CoverageNotice title={collectionMode?collectionsCopy.invoiceScope.title:collectionsCopy.periodSource.title}

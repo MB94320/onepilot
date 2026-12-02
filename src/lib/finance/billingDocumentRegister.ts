@@ -1,0 +1,95 @@
+import {commerceRecordId} from '../business/commerceContinuity.ts';
+import {dateDay} from '../business/calendar.ts';
+import type {BillingDraftKind} from './billingDraftRead.ts';
+
+const monetaryCents = /^\d{1,19}$/;
+const monthKey = /^\d{4}-(0[1-9]|1[0-2])$/;
+const statuses = ['draft', 'issued', 'unavailable'] as const;
+type RegisterStatus = typeof statuses[number];
+
+type BillingRegisterLine = {lineNumber:number; projectId?:string; orderId?:string; lotLabel?:string; totalCents:string};
+export type BillingRegisterDocument = {
+  id:string; kind:BillingDraftKind; version:number; clientId:string; projectId?:string;
+  currency:string; createdAt:string; periodStart?:string; periodEnd?:string; observations?:string;
+  status:RegisterStatus; reference?:string; issuedAt?:string; totalCents?:string; lines:BillingRegisterLine[];
+};
+export type BillingRegisterPage = {rows:BillingRegisterDocument[]; nextCursor:string|null};
+
+export function billingRegisterError(code: string | undefined) {
+  if (code==='PGRST202'||code==='42883') return 'unavailable';
+  if (code==='42501'||code==='PGRST301') return 'restricted';
+  if (code==='54000') return 'bounded';
+  if (code==='22023') return 'cursor';
+  return 'failed';
+}
+
+export function readBillingRegisterPage(value: unknown, kind: BillingDraftKind, limit: number, after: string|null): BillingRegisterPage {
+  function invalid():never {throw new Error('BILLING_REGISTER_RESPONSE_INVALID');}
+  function record(value:unknown) {
+    return value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:invalid();
+  }
+  function id(value:unknown) {return commerceRecordId(value)??invalid();}
+  function optionalText(value:unknown) {return value===undefined?undefined:typeof value==='string'?value:invalid();}
+  function optionalId(value:unknown) {return value===undefined?undefined:id(value);}
+  function optionalCents(value:unknown) {
+    return value===undefined?undefined:typeof value==='string'&&monetaryCents.test(value)?value:invalid();
+  }
+  function optionalDay(value:unknown) {
+    if (value===undefined) return undefined;
+    if (typeof value!=='string') return invalid();
+    try {dateDay(value);} catch {return invalid();}
+    return value;
+  }
+  function timestamp(value:unknown) {
+    return typeof value==='string'&&Number.isFinite(Date.parse(value))?value:invalid();
+  }
+  const response=record(value);
+  if (!Array.isArray(response.rows)||response.rows.length>limit) invalid();
+  const seen=new Set<string>();
+  const rows=response.rows.map((value):BillingRegisterDocument=>{
+    const row=record(value);
+    const rowId=id(row.id);
+    const status=statuses.find(status=>status===row.status);
+    if (row.kind!==kind||rowId===after||seen.has(rowId)||!status||typeof row.version!=='number'
+      ||!Number.isSafeInteger(row.version)||row.version<1||typeof row.currency!=='string'||!(/^[A-Z]{3}$/.test(row.currency))
+      ||!Array.isArray(row.lines)||row.lines.length>200) invalid();
+    seen.add(rowId);
+    const reference=optionalText(row.reference);
+    const issuedAt=row.issuedAt===undefined?undefined:timestamp(row.issuedAt);
+    const referencePattern=kind==='bl'?/^BL-\d{4}-\d{3,}$/:/^BFA-\d{4}-\d{3,}$/;
+    if (status==='issued' ? !reference||!referencePattern.test(reference)||!issuedAt : reference!==undefined||issuedAt!==undefined) invalid();
+    const lines=row.lines.map((value,index):BillingRegisterLine=>{
+      const line=record(value);
+      if (line.lineNumber!==index+1) invalid();
+      return {lineNumber:index+1,projectId:optionalId(line.projectId),orderId:optionalId(line.orderId),
+        lotLabel:optionalText(line.lotLabel),totalCents:optionalCents(line.totalCents)??invalid()};
+    });
+    const totalCents=optionalCents(row.totalCents);
+    const periodStart=optionalDay(row.periodStart),periodEnd=optionalDay(row.periodEnd);
+    if ((periodStart===undefined)!==(periodEnd===undefined)||periodStart&&periodEnd&&periodEnd<periodStart) invalid();
+    if (lines.length
+      ? totalCents===undefined||lines.reduce((sum,line)=>sum+BigInt(line.totalCents),BigInt(0))!==BigInt(totalCents)
+      : totalCents!==undefined) invalid();
+    return {id:rowId,kind,version:row.version,clientId:id(row.clientId),projectId:optionalId(row.projectId),
+      currency:row.currency,createdAt:timestamp(row.createdAt),periodStart,periodEnd,
+      observations:optionalText(row.observations),status,reference,issuedAt,totalCents,lines};
+  });
+  const nextCursor=response.nextCursor===null?null:id(response.nextCursor);
+  if (nextCursor!==null&&(rows.length!==limit||rows.at(-1)?.id!==nextCursor)) invalid();
+  return {rows,nextCursor};
+}
+
+export function billingRegisterProjectIds(document:BillingRegisterDocument) {
+  return [...new Set([document.projectId,...document.lines.map(line=>line.projectId)]
+    .filter((id):id is string=>id!==undefined))];
+}
+
+export function matchesBillingRegisterScope(document:BillingRegisterDocument,{projectId,month,year}:{
+  projectId?:string;month?:string;year?:string;
+}) {
+  if (projectId&&!billingRegisterProjectIds(document).includes(projectId)) return false;
+  const target=month&&monthKey.test(month)?month:year&&/^\d{4}$/.test(year)?year:null;
+  if (!target) return true;
+  return !!document.periodStart&&!!document.periodEnd
+   &&document.periodStart.slice(0,target.length)<=target&&document.periodEnd.slice(0,target.length)>=target;
+}

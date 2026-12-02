@@ -1,0 +1,164 @@
+'use client';
+
+import {useState} from 'react';
+import {useQuery} from '@tanstack/react-query';
+import {P6DataTable} from '@/components/p6/P6DataTable';
+import {useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
+import {P6SemanticBadge} from '@/components/p6/P6BusinessBadge';
+import {P6Button, P6Drawer, P6EmptyState, P6PropertyGrid} from '@/components/p6/P6Primitives';
+import {useP6Tenant} from '@/components/p6/P6TenantContext';
+import {useP6SelectorLanguage} from '@/components/p6/p6SelectorLanguage';
+import {useAuth} from '@/lib/AuthContext';
+import {formatP6Date} from '@/lib/p6-ui/formatters';
+import {createClient} from '@/lib/supabase/client';
+import type {BillingDraftKind} from '@/lib/finance/billingDraftRead';
+import {
+  billingRegisterError, billingRegisterProjectIds, matchesBillingRegisterScope,
+  readBillingRegisterPage, type BillingRegisterDocument,
+} from '@/lib/finance/billingDocumentRegister';
+
+type Project = {id:string;organization_id:string;code?:string|null;name?:string|null;title?:string|null;client_id?:string|null;client_name?:string|null};
+type Props = {organizationId:string;kind:BillingDraftKind;projects:readonly Project[];projectId?:string;month?:string;year?:string};
+const pageSize = 25;
+const missing = '—';
+
+async function readRegister(organizationId:string, kind:BillingDraftKind, after:string|null, signal:AbortSignal) {
+  const {data,error}=await createClient().rpc('p6one_billing_document_register' as never, {
+    p_tenant:organizationId,p_kind:kind,p_after:after,p_limit:pageSize,
+  } as never).abortSignal(signal);
+  if (error) throw new Error(error.code);
+  return readBillingRegisterPage(data,kind,pageSize,after);
+}
+
+function formatCents(cents:string|undefined, currency:string, locale:'en'|'fr') {
+  if (cents===undefined) return missing;
+  const amount=BigInt(cents);
+  const centsPerUnit=BigInt(100);
+  const fraction=(amount%centsPerUnit).toString().padStart(2,'0');
+  return new Intl.NumberFormat(locale==='en'?'en-GB':'fr-FR',{
+    style:'currency',currency,minimumFractionDigits:2,maximumFractionDigits:2,
+  }).formatToParts(amount/centsPerUnit).map(part=>part.type==='fraction'?fraction:part.value).join('');
+}
+
+export function FinanceBillingDocumentRegister(props:Props) {
+  const {rawUser}=useAuth();
+  const tenant=useP6Tenant();
+  if (!rawUser?.id||tenant.loading||tenant.switching||tenant.error
+    ||tenant.active?.id!==props.organizationId||!tenant.allowedModules.includes('finance')) return null;
+  return <BillingDocumentRegister key={rawUser.id+':'+props.organizationId+':'+props.kind} {...props} actorId={rawUser.id}/>;
+}
+
+function BillingDocumentRegister({organizationId,kind,projects,projectId,month,year,actorId}:Props&{actorId:string}) {
+  const locale=useP6SelectorLanguage()==='EN'?'en':'fr';
+  const text=(fr:string,en:string)=>locale==='en'?en:fr;
+  const policy=useP6ExportPolicy();
+  const [history,setHistory]=useState<(string|null)[]>([null]);
+  const [selectedId,setSelectedId]=useState<string|null>(null);
+  const after=history.at(-1)??null;
+  const query=useQuery({
+    queryKey:['finance-billing-register',actorId,organizationId,kind,after],
+    queryFn:({signal})=>readRegister(organizationId,kind,after,signal),
+    gcTime:0,staleTime:0,retry:false,
+  });
+  const title=kind==='bl'?text('Registre des bons de livraison','Delivery note register'):text('Registre des bons de facturation','Billing request register');
+  const error=query.error?billingRegisterError(query.error.message):null;
+  if (error==='unavailable'||error==='restricted') return <P6EmptyState title={title} description={error==='unavailable'
+    ?text('La lecture du registre BL/BdF est indisponible sur ce serveur.','The BL/BdF register is unavailable on this server.')
+    :text('La lecture du registre exige un accès Finance habilité et une session AAL2.','Reading this register requires authorised Finance access and an AAL2 session.')}/>;
+
+  const rows=(query.data?.rows??[]).filter(row=>matchesBillingRegisterScope(row,{projectId,month,year}));
+  const selected=rows.find(row=>row.id===selectedId);
+  const tenantProjects=projects.filter(project=>project.organization_id===organizationId);
+  const projectMap=new Map(tenantProjects.map(project=>[project.id,project]));
+  const clientNames=new Map(tenantProjects.flatMap(project=>project.client_id&&project.client_name
+    ?[[project.client_id,project.client_name] as const]:[]));
+  const projectField=(row:BillingRegisterDocument,field:'code'|'name')=>billingRegisterProjectIds(row)
+    .map(id=>{
+      const project=projectMap.get(id);
+      return (field==='code'?project?.code:project?.name||project?.title)||missing;
+    }).join(' · ')||missing;
+  const noReference=text('Sans numéro','Unnumbered');
+  const statuses={
+    draft:text('Brouillon','Draft'),issued:text('Émis','Issued'),unavailable:text('État d’émission indisponible','Issuance state unavailable'),
+  };
+  const badge=(row:BillingRegisterDocument)=><P6SemanticBadge label={statuses[row.status]}
+    tone={row.status==='issued'?'info':'neutral'} semanticValue={row.status}/>;
+  const date=(value:string|undefined)=>formatP6Date(value,{locale,fallback:missing});
+  const amount=(row:BillingRegisterDocument)=>formatCents(row.totalCents,row.currency,locale);
+  const client=(row:BillingRegisterDocument)=>clientNames.get(row.clientId)??missing;
+  const back=()=>{setHistory(current=>current.length>1?current.slice(0,-1):current);setSelectedId(null);};
+  const goToStart=()=>{setHistory([null]);setSelectedId(null);};
+  const forward=(cursor:string)=>{setHistory(current=>current.includes(cursor)?current:[...current,cursor]);setSelectedId(null);};
+  const notProjected=(key:string,label:string)=>({key,label,value:()=>missing,sortable:false});
+
+  return <>
+    <P6DataTable label={title} rows={rows} pageSize={pageSize} initialDensity="compact"
+      contextKey={'finance-document-register-'+kind} loading={query.isPending}
+      error={error==='bounded'?text('La lecture de cette page dépasse la limite de vérification des droits.','Reading this page exceeds the access-check limit.')
+        :error==='cursor'?text('Le point de reprise a changé. Revenez en première page.','The continuation point changed. Return to the first page.')
+        :error?text('Les documents n’ont pas pu être lus.','The documents could not be loaded.'):undefined}
+      onRetry={() => error==='cursor'?goToStart():void query.refetch()}
+      emptyTitle={text('Aucun document visible sur cette page','No visible documents on this page')}
+      emptyDescription={text('Vérifiez les filtres de projet et de période de prestation, ou changez de page.','Check the project and service-period filters, or change page.')}
+      legend={text('Recherche, filtres, copie et export portent sur la page chargée. Les champs non publiés par la source sont indiqués par un tiret.',
+        'Search, filters, copy and export apply to the loaded page. A dash indicates a field the source does not publish.')}
+      canCopy={policy?.copy?.allowed===true} canExport={policy?.allowed===true}
+      columns={[
+        {key:'reference',label:kind==='bl'?text('N° BL','Delivery note number'):text('N° BdF','Billing request number'),
+          value:row=>row.reference??noReference},
+        {key:'status',label:text('Statut','Status'),value:row=>statuses[row.status],render:badge},
+        ...(kind==='bdf'?[notProjected('delivery',text('N° BL associé','Related delivery note'))]:[]),
+        {key:'project',label:text('N° projet','Project number'),value:row=>projectField(row,'code')},
+        {key:'projectTitle',label:text('Titre du projet','Project title'),value:row=>projectField(row,'name')},
+        {key:'client',label:text('Client','Customer'),value:client},
+        notProjected('order',text('N° commande','Order number')),
+        {key:'total',label:kind==='bl'?text('Montant total HT','Total excluding tax'):text('Montant HT','Amount excluding tax'),
+          value:amount,sortable:false},
+        kind==='bl'
+          ?{key:'issued',label:text('Date d’émission','Issue date'),value:row=>row.issuedAt,displayValue:row=>date(row.issuedAt),render:row=>date(row.issuedAt)}
+          :{key:'created',label:text('Date de création','Creation date'),value:row=>row.createdAt,displayValue:row=>date(row.createdAt),render:row=>date(row.createdAt)},
+        ...(kind==='bdf'?[notProjected('validated',text('Date de validation','Validation date'))]:[]),
+        notProjected('sent',text('Date d’envoi','Sent date')),
+        kind==='bl'?notProjected('returned',text('Date de retour client','Customer reply date'))
+          :notProjected('invoice',text('N° facture associée','Related invoice number')),
+        {key:'comment',label:text('Commentaire','Comment'),value:row=>row.observations?.trim()||missing},
+        notProjected('owner',text('Responsable','Owner')),
+        notProjected('next',text('Prochaine action','Next action')),
+        ...(kind==='bl'?[notProjected('reminder',text('Échéance de relance','Follow-up date'))]:[]),
+      ]}
+      actions={row=><P6Button onClick={()=>setSelectedId(row.id)}>{text('Voir','View')}</P6Button>}/>
+    {(history.length>1||query.data?.nextCursor)&&<nav aria-label={text('Pages du registre','Register pages')} className="flex items-center justify-end gap-3">
+      <P6Button disabled={history.length===1||query.isFetching} onClick={back}>{text('Précédente','Previous')}</P6Button>
+      <span className="text-sm" role="status">{text('Page','Page')} {history.length}</span>
+      <P6Button disabled={!query.data?.nextCursor||query.isFetching} onClick={()=>{if(query.data?.nextCursor) forward(query.data.nextCursor);}}>
+        {text('Suivante','Next')}
+      </P6Button>
+    </nav>}
+    {selected&&<P6Drawer title={selected.reference??noReference} subtitle={title} status={badge(selected)} onClose={()=>setSelectedId(null)} size="large">
+      <div className="space-y-4 p-5">
+        <P6PropertyGrid columns={2} items={[
+          {label:text('Identifiant du document','Document ID'),value:selected.id},
+          {label:text('Client','Customer'),value:client(selected)},
+          {label:text('Projet','Project'),value:projectField(selected,'code')},
+          {label:text('Date de création','Creation date'),value:date(selected.createdAt)},
+          {label:text('Début de prestation','Service start'),value:date(selected.periodStart)},
+          {label:text('Fin de prestation','Service end'),value:date(selected.periodEnd)},
+          {label:text('Montant total HT','Total excluding tax'),value:amount(selected)},
+          {label:text('Commentaire','Comment'),value:selected.observations||missing},
+        ]}/>
+        {selected.lines.length>0&&<details>
+          <summary className="cursor-pointer text-sm font-semibold">{text('Ventilation par ligne','Breakdown by line')}</summary>
+          <ul className="mt-2 space-y-2 text-sm">
+            {selected.lines.map(line=><li key={line.lineNumber} className="flex flex-wrap gap-2">
+              <strong>{text('Ligne','Line')} {line.lineNumber}</strong>
+              <span>{projectMap.get(line.projectId??selected.projectId??'')?.code||missing}</span>
+              {line.orderId&&<span>{text('Identifiant de commande','Order ID')} {line.orderId}</span>}
+              {line.lotLabel&&<span>{text('Lot','Lot')} {line.lotLabel}</span>}
+              <span>{formatCents(line.totalCents,selected.currency,locale)}</span>
+            </li>)}
+          </ul>
+        </details>}
+      </div>
+    </P6Drawer>}
+  </>;
+}
