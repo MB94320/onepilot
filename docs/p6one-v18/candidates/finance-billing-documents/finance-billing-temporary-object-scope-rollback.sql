@@ -8,8 +8,14 @@ BEGIN
    WHERE grant_row.module_key='finance' AND grant_row.effect='allow' AND grant_row.status='active'
      AND grant_row.archived_at IS NULL AND grant_row.suspended_at IS NULL
      AND grant_row.ends_at>statement_timestamp()
-     AND (coalesce(cardinality(grant_row.submodule_keys),0)=0 OR 'finance.billing'=ANY(grant_row.submodule_keys))
+     AND starts_with(grant_row.justification,'Temporary DEMO Finance recipe ')
  ) THEN RAISE EXCEPTION 'BILLING_TEMPORARY_REVOKE_DELEGATIONS_FIRST' USING ERRCODE='42501'; END IF;
+ IF to_regclass('p6one_demo_finance_recipe.grant_batches') IS NOT NULL THEN
+   IF EXISTS (
+     SELECT FROM p6one_demo_finance_recipe.grant_batches batch
+     WHERE batch.revoked_at IS NULL AND batch.ends_at>statement_timestamp()
+   ) THEN RAISE EXCEPTION 'BILLING_TEMPORARY_REVOKE_DELEGATIONS_FIRST' USING ERRCODE='42501'; END IF;
+ END IF;
 END
 $preflight$;
 

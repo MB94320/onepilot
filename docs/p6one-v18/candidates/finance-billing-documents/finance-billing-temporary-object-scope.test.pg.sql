@@ -2,9 +2,12 @@
 -- Run only against an empty disposable PostgreSQL instance.
 \ir ../../../../tests/business-completion/billing-document-issue.pg.sql
 
-CREATE TABLE public.platform_access_grants (
- organization_id uuid,user_id uuid,employee_id uuid,module_key text,effect text,status text,
- archived_at timestamptz,suspended_at timestamptz,starts_at timestamptz,ends_at timestamptz,submodule_keys text[]
+\ir ../demo-finance-period-recipe-isolation.fixture.sql
+\ir ../demo-finance-period-recipe-isolation.sql
+CREATE SCHEMA p6one_demo_finance_recipe;
+CREATE TABLE p6one_demo_finance_recipe.grant_batches (
+ id uuid PRIMARY KEY,case_key text,organization_id uuid,user_id uuid,starts_at timestamptz,ends_at timestamptz,
+ platform_ids uuid[],revoked_at timestamptz
 );
 CREATE TABLE public.platform_subscriptions (organization_id uuid,plan_version_id uuid,is_current boolean,status text);
 CREATE TABLE public.canonical_plan_entitlements (plan_version_id uuid,entitlement_key text,enabled boolean);
@@ -13,7 +16,6 @@ CREATE TABLE public.canonical_access_grants (
  organization_id uuid,user_id uuid,module_key text,permission_key text,scope_key text,scope_id uuid,
  effect text,starts_at timestamptz,ends_at timestamptz,revoked_at timestamptz
 );
-CREATE TABLE public.project_financial_periods (id uuid);
 CREATE FUNCTION public.p6_finance_period_command(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
 REVOKE ALL ON FUNCTION public.p6_finance_period_command(uuid) FROM PUBLIC, anon, authenticated;
 CREATE FUNCTION public.is_platform_superadmin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
@@ -69,14 +71,24 @@ BEGIN
   SELECT v_tenant,actors.id,'projects','READ','project',NULL,'allow',v_now-interval '1 minute',NULL,NULL
   FROM unnest(ARRAY[v_owner,v_writer]) actors(id);
  INSERT INTO public.platform_access_grants VALUES
-  (v_tenant,v_owner,NULL,'finance','allow','active',NULL,NULL,v_now-interval '1 hour',NULL,ARRAY['finance.billing']);
+  (gen_random_uuid(),v_tenant,v_owner,NULL,'finance','allow','active',NULL,NULL,v_now-interval '1 hour',v_now+interval '1 hour',
+    ARRAY['finance.billing'],'Ordinary time-limited grant');
  v_outside:=(public.p6one_billing_document_draft_save(v_tenant,NULL,NULL,jsonb_set(v_input,'{lines,0,projectId}',to_jsonb(v_other_project)))->>'id')::uuid;
  IF public.p6one_billing_document_draft_get(v_tenant,v_outside)#>>'{lines,0,projectId}' IS DISTINCT FROM v_other_project::text
  THEN RAISE EXCEPTION 'Ordinary scope changed'; END IF;
 
- INSERT INTO public.platform_access_grants
-  SELECT v_tenant,actors.id,NULL,'finance','allow','active',NULL,NULL,v_now-interval '1 minute',v_now+interval '1 hour',ARRAY['finance.billing']
-  FROM unnest(ARRAY[v_owner,v_writer]) actors(id);
+ WITH batches AS MATERIALIZED (
+  SELECT gen_random_uuid() batch_id,actor_id,case_key,gen_random_uuid() platform_id
+  FROM (VALUES(v_owner,'orion-owner'),(v_writer,'asteria-writer')) actor(actor_id,case_key)
+ ), grants AS (
+  INSERT INTO public.platform_access_grants
+  SELECT platform_id,v_tenant,actor_id,NULL,'finance','allow','active',NULL,NULL,v_now-interval '1 minute',
+    v_now+interval '1 hour',ARRAY['finance.billing'],'Temporary DEMO Finance recipe '||batch_id::text
+  FROM batches RETURNING id
+ )
+ INSERT INTO p6one_demo_finance_recipe.grant_batches
+ SELECT batch_id,case_key,v_tenant,actor_id,v_now-interval '1 minute',v_now+interval '1 hour',ARRAY[platform_id],NULL
+ FROM batches JOIN grants ON grants.id=batches.platform_id;
  INSERT INTO public.canonical_access_grants
   SELECT v_tenant,actors.id,'finance',permissions.name,objects.kind,objects.id,'allow',v_now-interval '1 minute',v_now+interval '1 hour',NULL
   FROM unnest(ARRAY[v_owner,v_writer]) actors(id)
@@ -124,12 +136,30 @@ BEGIN
  IF public.p6one_billing_document_bl_snapshot(v_tenant,v_draft)#>>'{lines,0,totalCents}' IS DISTINCT FROM '10000'
  THEN RAISE EXCEPTION 'Exact authorised export failed'; END IF;
 
- EXECUTE 'GRANT UPDATE(id) ON public.project_financial_periods TO authenticated';
+ IF NOT has_table_privilege('authenticated','public.project_financial_periods','UPDATE')
+    OR p6one_billing_drafts.billing_temporary_surface_closed() IS NOT TRUE
+ THEN RAISE EXCEPTION 'Protected ordinary table permissions must be retained'; END IF;
+ DROP POLICY p6one_demo_recipe_period_update_guard ON public.project_financial_periods;
  BEGIN
   PERFORM public.p6one_billing_document_draft_get(v_tenant,v_draft);
-  RAISE EXCEPTION 'Direct period write grant ignored';
+  RAISE EXCEPTION 'Missing restrictive period policy ignored';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- EXECUTE 'REVOKE UPDATE(id) ON public.project_financial_periods FROM authenticated';
+ CREATE POLICY p6one_demo_recipe_period_update_guard ON public.project_financial_periods
+  AS RESTRICTIVE FOR UPDATE TO authenticated
+  USING (p6one_finance_period.demo_recipe_period_table_write_allowed(organization_id))
+  WITH CHECK (p6one_finance_period.demo_recipe_period_table_write_allowed(organization_id));
+ GRANT UPDATE(id) ON public.project_financial_periods TO anon;
+ BEGIN
+  PERFORM public.p6one_billing_document_draft_get(v_tenant,v_draft);
+  RAISE EXCEPTION 'Disallowed anonymous write ACL ignored';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ REVOKE UPDATE(id) ON public.project_financial_periods FROM anon;
+ GRANT TRUNCATE ON public.project_financial_periods TO authenticated;
+ BEGIN
+  PERFORM public.p6one_billing_document_draft_get(v_tenant,v_draft);
+  RAISE EXCEPTION 'TRUNCATE privilege ignored';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ REVOKE TRUNCATE ON public.project_financial_periods FROM authenticated;
  EXECUTE 'GRANT EXECUTE ON FUNCTION public.p6_finance_period_command(uuid) TO authenticated';
  BEGIN
   PERFORM public.p6one_billing_document_draft_get(v_tenant,v_draft);
@@ -146,7 +176,9 @@ BEGIN
 END
 $test$;
 
-UPDATE public.platform_access_grants SET status='revoked' WHERE ends_at IS NOT NULL;
+UPDATE public.platform_access_grants SET status='revoked'
+ WHERE starts_with(justification,'Temporary DEMO Finance recipe ');
+UPDATE p6one_demo_finance_recipe.grant_batches SET revoked_at=statement_timestamp();
 COMMIT;
 \ir finance-billing-temporary-object-scope-rollback.sql
 DO $rollback$

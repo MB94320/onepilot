@@ -1,20 +1,12 @@
--- Local integration candidate. Install only after finance-billing-object-scope.sql.
--- A temporary Finance grant is an active, unexpired platform allow covering
--- finance.billing (including all submodules) with a finite ending date.
--- Accounts that do not have such a delegation use the unchanged billing bodies.
+-- Local integration candidate. Install after finance-billing-object-scope.sql
+-- and demo-finance-period-recipe-isolation.sql, before activating any recipe.
+-- Only verified recipe batch rows, or inconsistent rows claiming that batch,
+-- take the bounded path. Ordinary dated grants keep the original behaviour.
 BEGIN;
 
 CREATE FUNCTION p6one_billing_drafts.billing_temporary_grant_active(p_tenant uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $body$
- SELECT EXISTS (
-   SELECT FROM public.platform_access_grants grant_row
-   WHERE grant_row.organization_id=p_tenant AND grant_row.module_key='finance'
-     AND grant_row.effect='allow' AND grant_row.status='active'
-     AND grant_row.archived_at IS NULL AND grant_row.suspended_at IS NULL
-     AND grant_row.starts_at<=statement_timestamp() AND grant_row.ends_at>statement_timestamp()
-     AND (grant_row.user_id=auth.uid() OR grant_row.employee_id=public.current_hr_employee_id(p_tenant))
-     AND (coalesce(cardinality(grant_row.submodule_keys),0)=0 OR 'finance.billing'=ANY(grant_row.submodule_keys))
- )
+ SELECT p6one_finance_period.demo_recipe_grant_state(p_tenant) IS DISTINCT FROM 'none'
 $body$;
 REVOKE ALL ON FUNCTION p6one_billing_drafts.billing_temporary_grant_active(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
@@ -22,7 +14,9 @@ REVOKE ALL ON FUNCTION p6one_billing_drafts.billing_temporary_grant_active(uuid)
 -- callable period command or a successor billing RPC outside this lot.
 CREATE FUNCTION p6one_billing_drafts.billing_temporary_surface_closed()
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $body$
- SELECT NOT EXISTS (
+ SELECT p6one_finance_period.demo_recipe_period_route_guarded() IS TRUE
+ AND p6one_finance_period.demo_recipe_period_table_guarded() IS TRUE
+ AND NOT EXISTS (
    SELECT FROM pg_proc proc JOIN pg_namespace ns ON ns.oid=proc.pronamespace
    WHERE ns.nspname='public' AND proc.proname IN (
      'p6_finance_period_command','p6one_billing_document_issue_bdf','p6one_billing_document_bdf_issue_state',
@@ -30,13 +24,16 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog 
      'p6one_billing_document_bl_availability','p6one_billing_document_bl_acceptance_proofs')
    AND (has_function_privilege('authenticated',proc.oid,'EXECUTE')
      OR has_function_privilege('anon',proc.oid,'EXECUTE'))
+   AND proc.oid IS DISTINCT FROM
+     to_regprocedure('public.p6_finance_period_command(uuid,uuid,text,date,jsonb,uuid,timestamptz)')::oid
  ) AND NOT EXISTS (
    SELECT FROM pg_class relation JOIN pg_namespace ns ON ns.oid=relation.relnamespace
-   CROSS JOIN (VALUES('authenticated'),('anon')) exposed(role_name)
    WHERE ns.nspname='public' AND relation.relname='project_financial_periods'
-     AND (has_any_column_privilege(exposed.role_name,relation.oid,'INSERT')
-       OR has_any_column_privilege(exposed.role_name,relation.oid,'UPDATE')
-       OR has_table_privilege(exposed.role_name,relation.oid,'DELETE'))
+     AND (has_table_privilege('authenticated',relation.oid,'TRUNCATE')
+       OR has_table_privilege('anon',relation.oid,'TRUNCATE')
+       OR has_any_column_privilege('anon',relation.oid,'INSERT')
+       OR has_any_column_privilege('anon',relation.oid,'UPDATE')
+       OR has_table_privilege('anon',relation.oid,'DELETE'))
  )
 $body$;
 REVOKE ALL ON FUNCTION p6one_billing_drafts.billing_temporary_surface_closed() FROM PUBLIC, anon, authenticated, service_role;
@@ -71,7 +68,9 @@ DECLARE
  v_projects uuid[];
  v_orders uuid[];
 BEGIN
- IF p6one_billing_drafts.billing_temporary_surface_closed() IS NOT TRUE THEN RETURN false; END IF;
+ IF p6one_billing_drafts.billing_temporary_surface_closed() IS NOT TRUE
+   OR p6one_finance_period.demo_recipe_grant_state(p_tenant) IS DISTINCT FROM 'active'
+ THEN RETURN false; END IF;
  IF jsonb_typeof(p_document) IS DISTINCT FROM 'object' OR jsonb_typeof(p_document->'lines') IS DISTINCT FROM 'array'
  THEN RETURN false; END IF;
  IF jsonb_array_length(p_document->'lines') NOT BETWEEN 1 AND 200
