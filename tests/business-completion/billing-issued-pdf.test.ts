@@ -22,7 +22,7 @@ test('BL émis réutilise le PDF Golden depuis les références et montants gel�
   assert.equal(config.subtitle,ref);
   assert.equal(config.tables[0].columns.length,9);
   assert.deepEqual(config.tables[0].rows[0].slice(0,4),[1,'PRJ-2026-007','ORDER-2026-047','A']);
-  assert.match(config.kpis[0].value,/200,00/);
+  assert.match(String(config.kpis[0].value),/200,00/);
   assert.doesNotMatch(JSON.stringify(config),/BROUILLON/);
 });
 test('BL émis refuse le mauvais numéro, la révision périmée ou le total différent', () => {
@@ -39,7 +39,7 @@ test('BdF émis fige le numéro BFA, le montant partiel et les lignes BL sources
   const config = billingIssuedBdfPdfConfig(data,org,{id,version:3},bdf,'FR');
   assert.equal(config.title,'Bon de facturation');
   assert.deepEqual(config.tables.at(-1)?.rows,[[1,ref,2]]);
-  assert.match(config.kpis[0].value,/30,00/);
+  assert.match(String(config.kpis[0].value),/30,00/);
   assert.throws(() => billingIssuedBdfPdfConfig({...data,blAllocations:[]},org,{id,version:3},bdf,'FR'));
   assert.throws(() => billingIssuedBdfPdfConfig({...data,blAllocations:[{blReference:'BL-2026-000',blLineNumber:2}]},
     org,{id,version:3},bdf,'FR'));

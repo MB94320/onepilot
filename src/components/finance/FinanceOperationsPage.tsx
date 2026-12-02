@@ -355,6 +355,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   const inCutOff=section==="cutoff";
   const inTimeCosts=section==="time-costs";
   const inDelivery=section==="delivery"||section==="billing-requests";
+  const inInvoices=section==="billing-invoices";
   const inPerformanceSummary=isValuation&&inOperations&&tab!=="analyses"&&tab!=="alerts";
   const profitabilityDimension=workspace.finance_profit_axis==="client"?"client":"project";
   const showDecisionCharts=(inForecast||inAging)&&tab==="analyses";
@@ -529,7 +530,41 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   };
   const filtered = scopedSourceRows.filter(row => matchesNonDateFilters(row) && (!monthFilter||monthKey(row.displayDate)===monthFilter));
 
-  const columns: Array<{ key: string; label: string; value: (row: RegisterRow) => string | number }> = inCutOff ? [
+  const invoiceRegister = language === "EN" ? {
+    number: "Invoice number", status: "Invoice status", bdf: "Billing request number", bl: "Delivery note number",
+    project: "Project number", projectTitle: "Project title", client: "Customer", net: "Amount excluding tax",
+    gross: "Amount including tax", issued: "Issue date", sent: "Sent date", due: "Due date", paid: "Payment date",
+    collected: "Collected amount", outstanding: "Outstanding amount", comment: "Comment",
+    recorded: "Recorded invoiced amount", collection: "Collection status", missing: "—",
+    title: "Invoice register", periodDetail: "Recorded Finance period data",
+    legend: "The source records project-period entries. A dash means the field is unavailable from that source. The recorded invoiced amount has no confirmed tax basis. Collection status and the expected collection date are separate from invoice status and actual payment.",
+  } : {
+    number: "N° facture", status: "Statut de la facture", bdf: "N° BdF", bl: "N° BL",
+    project: "N° projet", projectTitle: "Titre du projet", client: "Client", net: "Montant HT",
+    gross: "Montant TTC", issued: "Date d’émission", sent: "Date d’envoi", due: "Date d’échéance", paid: "Date de paiement",
+    collected: "Montant encaissé", outstanding: "Reste dû", comment: "Commentaire",
+    recorded: "Montant facturé enregistré", collection: "Statut du recouvrement", missing: "—",
+    title: "Registre des factures", periodDetail: "Données de la période Finance",
+    legend: "La source contient des lignes par projet et par période. Un tiret indique un champ indisponible dans cette source. La base HT ou TTC du montant facturé enregistré reste à confirmer. Le statut du recouvrement et la date d’encaissement prévue sont distincts du statut de la facture et du paiement réel.",
+  };
+  const columns: Array<{ key: string; label: string; value: (row: RegisterRow) => string | number; unavailable?: boolean }> = inInvoices ? [
+    {key:"invoice",label:invoiceRegister.number,value:row=>row.period?.invoice_reference?.trim()||invoiceRegister.missing},
+    {key:"invoiceStatus",label:invoiceRegister.status,value:()=>invoiceRegister.missing,unavailable:true},
+    {key:"billingRequest",label:invoiceRegister.bdf,value:()=>invoiceRegister.missing,unavailable:true},
+    {key:"deliveryNote",label:invoiceRegister.bl,value:()=>invoiceRegister.missing,unavailable:true},
+    {key:"project",label:invoiceRegister.project,value:row=>txt(projectMap.get(row.project_id??"")?.code)||invoiceRegister.missing},
+    {key:"projectTitle",label:invoiceRegister.projectTitle,value:row=>txt(projectMap.get(row.project_id??"")?.name||projectMap.get(row.project_id??"")?.title)||invoiceRegister.missing},
+    {key:"client",label:invoiceRegister.client,value:row=>clientOf(row)||invoiceRegister.missing},
+    {key:"invoiceNet",label:invoiceRegister.net,value:()=>invoiceRegister.missing,unavailable:true},
+    {key:"invoiceGross",label:invoiceRegister.gross,value:()=>invoiceRegister.missing,unavailable:true},
+    {key:"invoiceDate",label:invoiceRegister.issued,value:row=>collectionDate(row.period?.invoice_date)},
+    {key:"invoiceSent",label:invoiceRegister.sent,value:()=>invoiceRegister.missing,unavailable:true},
+    {key:"due",label:invoiceRegister.due,value:row=>collectionDate(row.period?.invoice_due_date)},
+    {key:"paymentDate",label:invoiceRegister.paid,value:()=>invoiceRegister.missing,unavailable:true},
+    {key:"collected",label:invoiceRegister.collected,value:row=>collectionMoney(row.period?.collected_amount,row.currency)},
+    {key:"outstanding",label:invoiceRegister.outstanding,value:row=>collectionMoney(row.period?.outstanding,row.currency)},
+    {key:"comment",label:invoiceRegister.comment,value:row=>txt(row.period?.comment)||invoiceRegister.missing},
+  ] : inCutOff ? [
     {key:"project",label:valuationCopy.columns.project,value:row=>row.displayCode},
     {key:"period",label:valuationCopy.columns.period,value:row=>collectionMonth(row.period?.period_start)},
     {key:"recognised",label:cutOff.recognised,value:row=>collectionMoney(row.period?.production_amount,row.currency)},
@@ -602,8 +637,18 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     {key: "eac", label: valuationCopy.columns.eac, value: row => collectionMoney(row.period?.eac,row.currency)},
     {key: "status", label: valuationCopy.columns.status, value: row => row.displayStatus},
   ];
+  const invoicePeriodDetails: typeof columns = [
+    {key:"invoiced",label:invoiceRegister.recorded,value:row=>collectionMoney(row.period?.invoiced_amount,row.currency)},
+    {key:"period",label:collectionsCopy.register.period,value:row=>collectionMonth(row.period?.period_start)},
+    {key:"forecast",label:billingCopy.forecast,value:row=>collectionMoney(row.period?.forecast_invoice_amount,row.currency)},
+    {key:"variance",label:billingCopy.variance,value:row=>collectionMoney(delta(row.period?.invoiced_amount,row.period?.forecast_invoice_amount),row.currency)},
+    {key:"expectedCollection",label:collectionsCopy.columns.expectedCollection,value:row=>collectionDate(row.period?.forecast_collection_date)},
+    {key:"dueState",label:collectionsCopy.dueState.column,value:row=>row.period?collectionsCopy.dueState[row.period.receivableDueState]:invoiceRegister.missing},
+    {key:"status",label:invoiceRegister.collection,value:row=>row.displayStatus},
+  ];
   const registerDatesAndCounts: Partial<Record<string,GoldenColumn<RegisterRow>['value']>> = {
-    period:row=>row.displayDate, due:row=>row.period?.receivableDueDate, reminder:row=>row.period?.next_reminder_date,
+    period:row=>row.displayDate, due:row=>inInvoices?row.period?.invoice_due_date:row.period?.receivableDueDate,
+    invoiceDate:row=>row.period?.invoice_date, reminder:row=>row.period?.next_reminder_date,
     expectedCollection:row=>row.period?.forecast_collection_date, lines:row=>row.expense?.itemCount,
     rate:row=>row.period?.marginRate, overdueDays:row=>row.period?.receivableAge.overdueDays,
   };
@@ -1281,10 +1326,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   ];
   const registerActionLabels=isCash?cashCopy.actions:collectionMode?collectionsCopy.actions:isBilling?billingCopy.actions:isValuation?valuationCopy.actions:expensesOnly?expenseCopy.actions:overviewCopy;
 
-  const registerTitle = inCutOff?workflowCopy.cutOffRegister:inForecast?workflowCopy.forecastRegister:inAging?workflowCopy.agingRegister:isCash ? cashCopy.detail : collectionMode ? collectionsCopy.register.title
+  const registerTitle = inInvoices?invoiceRegister.title:inCutOff?workflowCopy.cutOffRegister:inForecast?workflowCopy.forecastRegister:inAging?workflowCopy.agingRegister:isCash ? cashCopy.detail : collectionMode ? collectionsCopy.register.title
     : isValuation ? valuationCopy.register.title : expensesOnly ? expenseCopy.register.title
     : language === 'EN' ? page.title + ' — register' : page.title + ' — détail opérationnel';
-  const registerDescription = inCutOff?cutOff.scope:inForecast?workflowCopy.forecastRegisterDetails:inAging?workflowCopy.agingRegisterDetails:localizedRegister ? collectionsCopy.register.description : isValuation ? valuationCopy.register.description
+  const registerDescription = inInvoices?invoiceRegister.legend:inCutOff?cutOff.scope:inForecast?workflowCopy.forecastRegisterDetails:inAging?workflowCopy.agingRegisterDetails:localizedRegister ? collectionsCopy.register.description : isValuation ? valuationCopy.register.description
     : expensesOnly ? expenseCopy.register.description : language === 'EN'
       ? 'The table, cards and export use the same selected scope.' : 'Les cartes, le tableau et l’export utilisent le même périmètre.';
   const registerEmpty = localizedRegister ? collectionsCopy.register.empty : isValuation ? valuationCopy.register.empty : expensesOnly
@@ -1296,6 +1341,7 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     semanticValue={row.displayStatusKey} label={row.displayStatus}/>;
   function registerColumns():GoldenColumn<RegisterRow>[] {
     return columns.map(column=>{
+      if (column.unavailable) return {...column, sortable:false};
       const distinct=new Map(scopedSourceRows.map(row=>[registerFilterValue(column,row),txt(column.value(row))]));
       const options=[...distinct].map(([value,label])=>({value,label})).sort((a,b)=>a.label.localeCompare(b.label,collectionsLocale));
       return {
@@ -1311,10 +1357,11 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
   }
   function renderRegisterCard(row:RegisterRow) {
     const amountKey=inForecast?'eac':collectionMode?'outstanding':expensesOnly?'amount':isCash?'net':isBilling?'invoiced':'production';
-    const amountColumn=columns.find(column=>column.key===amountKey);
+    const amountColumn=(inInvoices?invoicePeriodDetails:columns).find(column=>column.key===amountKey);
+    const cardReference=inInvoices?row.period?.invoice_reference?.trim()||invoiceRegister.missing:row.displayCode;
     return <article className={goldenPanelClassName+' p-4'}>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0"><div className="text-[10px] font-semibold uppercase text-indigo-700 dark:text-indigo-300">{row.displayCode}</div>
+        <div className="min-w-0"><div className="text-[10px] font-semibold uppercase text-indigo-700 dark:text-indigo-300">{cardReference}</div>
           <button type="button" onClick={()=>setSelected(row)} className="mt-1 break-words text-left text-sm font-semibold hover:text-indigo-700 focus-visible:outline-indigo-600 dark:hover:text-indigo-300">{row.displayName}</button></div>
         {registerActions(row)}
       </div>
@@ -1867,6 +1914,10 @@ export default function FinanceOperationsPage({ params, mode }: { params: Promis
     </section>}
     <div className="p-5">
       <P6PropertyGrid columns={2} items={columns.map(column=>({label:column.label,value:txt(column.value(selected))||null}))}/>
+      {inInvoices&&<details className="mt-4">
+        <summary className="cursor-pointer text-sm font-semibold">{invoiceRegister.periodDetail}</summary>
+        <div className="mt-3"><P6PropertyGrid columns={2} items={invoicePeriodDetails.map(column=>({label:column.label,value:txt(column.value(selected))||null}))}/></div>
+      </details>}
     </div>
     {selectedProjectSource?.state==='unavailable'&&<div className="px-5 pb-5"><P6CoverageNotice title={billingCopy.projectSource.unavailableTitle} tone="info">{billingCopy.projectSource.unavailableDescription}</P6CoverageNotice></div>}{selectedPeriodSourceHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedPeriodSourceHref}>{mode==='cash'?collectionsCopy.periodSource.billing:returnToCashReconciliation?cashCopy.returnToReconciliation:collectionsCopy.periodSource.cash}</Link></div>}{reportReturnHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={reportReturnHref} prefetch={false}>{language==='EN'?'Back to the source report':'Revenir au rapport source'}</Link></div>}{selectedValuationProjectHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedValuationProjectHref}>{valuationCopy.openProjectPeriod}</Link></div>}{selectedInvoiceCollectionsHref&&selectedInvoiceCollectionsLabel&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedInvoiceCollectionsHref} prefetch={false}>{selectedInvoiceCollectionsLabel}</Link></div>}{selectedBillingHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedBillingHref} prefetch={false}>{collectionsCopy.invoiceScope.backToBilling}</Link></div>}{selectedBillingPeriodHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedBillingPeriodHref} prefetch={false}>{collectionsCopy.periodSource.billing}</Link></div>}{selectedProjectCollectionsHref&&<div className="flex justify-end px-5 pb-5"><Link className={goldenSecondaryButtonClassName} href={selectedProjectCollectionsHref}>{collectionsCopy.actions.openProjectCollections}</Link></div>}{selectedProjectSource?.state==='available'&&<div className="flex flex-wrap justify-end gap-2 px-5 pb-5">
       <Link className={goldenSecondaryButtonClassName} href={selectedProjectSource.href}>{billingCopy.projectSource.open}</Link>

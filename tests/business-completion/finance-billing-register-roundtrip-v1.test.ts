@@ -101,3 +101,22 @@ test('an unreferenced receivable opens the project register and returns only to 
  register.searchParams.append('finance_billing_period',period);
  assert.equal(financeProjectCollectionsBillingReturnHref('asteria',register.searchParams,[row]),null);
 });
+
+test('the invoice table follows the V4 primary order, with unrelated states and dates in the source-period detail',()=>{
+ const page=readFileSync('src/components/finance/FinanceOperationsPage.tsx','utf8');
+ const primary=page.split(' = inInvoices ? [')[1]?.split('] : inCutOff')[0]??'';
+ assert.deepEqual([...primary.matchAll(/key:"([^"]+)"/g)].map(([,key])=>key),[
+  'invoice','invoiceStatus','billingRequest','deliveryNote','project','projectTitle','client',
+  'invoiceNet','invoiceGross','invoiceDate','invoiceSent','due','paymentDate','collected','outstanding','comment',
+ ]);
+ assert.match(primary,/key:"due"[^\n]*period\?\.invoice_due_date/);
+ assert.match(primary,/key:"invoiceDate"[^\n]*period\?\.invoice_date/);
+ for(const key of ['invoiceStatus','billingRequest','deliveryNote','invoiceNet','invoiceGross','invoiceSent','paymentDate']){
+  assert.match(primary,new RegExp('key:"'+key+'"[^\\n]*unavailable:true'));
+ }
+ const sourceDetail=page.split('invoicePeriodDetails: typeof columns = [')[1]?.split('];')[0]??'';
+ assert.match(sourceDetail,/key:"status"[^\n]*invoiceRegister\.collection/);
+ assert.match(sourceDetail,/key:"expectedCollection"[^\n]*forecast_collection_date/);
+ assert.match(page,/actions=\{registerActions\} onSelect=\{setSelected\} selectedId=\{selected\?\.id\} stickyActions/);
+ assert.match(page,/exportConfig=\{\{[^\n]*columns:exportColumns\}\}/);
+});
