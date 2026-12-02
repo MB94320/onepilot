@@ -10,6 +10,8 @@ import { sameOriginBusinessRequest } from '@/lib/business/requestSecurity';
 import { financeAuthoritySubmodules } from '@/lib/finance/authorization';
 import { pulseChatIsFollowUp } from '@/lib/business/pulseChatContext';
 import { pulseOperationalTopic } from '@/lib/business/pulseOperationalTopic';
+import { pulseBillingRegisterKinds } from '@/lib/business/pulseBillingRegisterAnswer';
+import { readPulseBillingRegister } from '@/lib/server/pulseBillingRegisterSource';
 import { readPulseClosure } from '@/lib/server/pulseClosureSource';
 import { readPulseDelayCost } from '@/lib/server/pulseDelayCostSource';
 import { readPulseRiskCash } from '@/lib/server/pulseRiskCashSource';
@@ -66,14 +68,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
       && isOvhDemo(process.env, request.headers.get('host') ?? new URL(request.url).host)
       && isBoundDemoTenant({ id: tenant.id, slug: tenant.slug ?? '' });
     const explicitFinance = follows && pulseFinanceScope({ ...input, previousQuestion: undefined });
+    const inheritedQuestion = !explicitFinance && follows ? input.previousQuestion : undefined;
+    const directRegisterKinds = pulseBillingRegisterKinds(input.question);
     const operational = pulseOperationalTopic(input.question)
-      ?? (!explicitFinance && follows && input.previousQuestion ? pulseOperationalTopic(input.previousQuestion) : null);
-    if (operational) {
+      ?? (inheritedQuestion && !directRegisterKinds.length ? pulseOperationalTopic(inheritedQuestion) : null);
+    const registerKinds = directRegisterKinds.length || !inheritedQuestion
+      ? directRegisterKinds : pulseBillingRegisterKinds(inheritedQuestion);
+    if (operational || registerKinds.length) {
       const nexaDemo = tenant.slug === 'nexa-conseil'
         && isBoundDemoTenant({ id: tenant.id, slug: tenant.slug })
         && isOvhDemo(process.env, request.headers.get('host') ?? new URL(request.url).host);
       const source = { db, input, tenant, allowedModules: context.allowedModules, nexaDemo };
-      const result = operational === 'project-chain'
+      const result = !operational
+        ? await readPulseBillingRegister(source, registerKinds, request.signal)
+        : operational === 'project-chain'
         ? await readPulseProjectChain(source)
         : operational === 'delivery-billing'
           ? await readPulseDeliveryBilling(source, allowDemoExternalFounderFinanceRead)
