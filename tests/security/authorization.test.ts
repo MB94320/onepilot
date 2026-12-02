@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PILOT_ROUTE_POLICIES } from "../../src/lib/server/authorization/pilotRoutes.ts";
+import { canonicalTenantTarget } from "../../src/lib/server/authorization/canonicalTenantTarget.ts";
 import {
   createOrganizationAccessGuard,
   OrganizationAuthorizationError,
@@ -265,4 +266,66 @@ test("les droits Pilotage réels et les refus explicites restent indépendants d
     ...reader, getGrants: async () => [{ ...grant, submoduleKeys: ["objectifs"] }],
   });
   await expectError(unrelated(request), "GRANT_DENIED", 403);
+});
+
+test("Finance tenant grants come from the exact canonical decision and keep local vetoes", async () => {
+  const request = {orgId:"tenant-a", module:"finance", submodule:"finance.margins", action:"edit",
+    requireMembership:true, allowPlatformSuperadmin:false} as const;
+  const inputs: unknown[] = [];
+  const {port,audits} = makePort({
+    getMembership:async () => ({role:"admin",status:"active"}),
+    getPlatformSuperadmin:async () => ({status:"active"}),
+    getCanonicalTenantDecision:async (...args) => {inputs.push(args); return true;},
+    getGrants:async () => [],
+  });
+  const result = await createOrganizationAccessGuard(port)(request);
+  assert.deepEqual(inputs,[["org-a",request]]);
+  assert.equal(result.decisionSource,"canonical_tenant");
+  assert.equal(audits.at(-1)?.platformSuperadmin,false);
+  await expectError(createOrganizationAccessGuard({...port,getCanonicalTenantDecision:async()=>false})(request),"GRANT_DENIED",403);
+  await expectError(createOrganizationAccessGuard({...port,getCanonicalTenantDecision:async()=>null})(request),"GRANT_DENIED",403);
+  await expectError(createOrganizationAccessGuard({...port,getCanonicalTenantDecision:async()=>{throw Error("unavailable");}})(request),"AUTHORIZATION_BACKEND_ERROR",503);
+  await expectError(createOrganizationAccessGuard({...port,getMembership:async()=>null})(request),"NO_MEMBERSHIP",403);
+  await expectError(createOrganizationAccessGuard({...port,getMembership:async()=>({role:"admin",status:"suspended"})})(request),"MEMBERSHIP_INACTIVE",403);
+  await expectError(createOrganizationAccessGuard({...port,getGrants:async()=>[{
+    effect:"deny",moduleKey:"finance",submoduleKeys:["finance.margins"],actionKeys:["edit"],accessLevel:"edit",
+  }]})(request),"EXPLICIT_DENY",403);
+  await expectError(createOrganizationAccessGuard(port)({...request,allowedRoles:["owner"]}),"ROLE_DENIED",403);
+  assert.equal((await createOrganizationAccessGuard({...port,getCanonicalTenantDecision:async()=>null})(
+    {...request,allowPlatformSuperadmin:true})).decisionSource,"platform_superadmin");
+});
+
+
+test("modern canonical veto is terminal across modules and role simulation", async () => {
+  const request = { ...baseRequest, action: "view" } as const;
+  const {port} = makePort({
+    getMembership:async id => id==="org-a" ? ({role:"admin",status:"active"}) : null,
+    getPlatformSuperadmin:async () => ({status:"active"}),
+    getCanonicalTenantDecision:async () => false,
+  });
+  const guard = createOrganizationAccessGuard(port);
+  await expectError(guard(request),"GRANT_DENIED",403);
+  await expectError(guard({...request,orgId:"tenant-b"}),"NO_MEMBERSHIP",403);
+  await expectError(guard({...request,authorizeMembershipRoles:true,allowedRoles:["admin"]},
+    {simulation:{organizationId:"org-a",role:"admin",sessionId:"sim"}}),"ROLE_PREVIEW_NOT_AUTHORITY",403);
+  await expectError(guard({...request,resource:{type:"project",id:"resource-b"}}),"RESOURCE_TENANT_MISMATCH",404);
+  assert.equal((await guard({...request,requirePlatformSuperadmin:true})).decisionSource,"platform_superadmin");
+});
+
+test("canonical target passes the exact submodule or validated object instead of inheriting module scope", () => {
+  assert.deepEqual(canonicalTenantTarget({orgId:"tenant-a",...PILOT_ROUTE_POLICIES.administration}),
+    {module:"admin",permission:"ADMIN",scope:"administration",objectId:null});
+  assert.deepEqual(canonicalTenantTarget({orgId:"tenant-a",...PILOT_ROUTE_POLICIES.hrRead}),
+    {module:"resources",permission:"READ",scope:"temps & activités",objectId:null});
+  assert.deepEqual(canonicalTenantTarget({orgId:"tenant-a",...PILOT_ROUTE_POLICIES.projectDetail,
+    resource:{type:"project",id:"project-id"}}),{module:"projects",permission:"READ",scope:"portefeuille projets",objectId:"project-id"});
+  assert.deepEqual(canonicalTenantTarget({orgId:"tenant-a",...PILOT_ROUTE_POLICIES.orderDetail,
+    resource:{type:"order",id:"order-id"}}),{module:"commerce",permission:"WRITE",scope:"commandes",objectId:"order-id"});
+  assert.deepEqual(canonicalTenantTarget({orgId:"tenant-a",...PILOT_ROUTE_POLICIES.presaleDetail,
+    resource:{type:"presale_offer",id:"quote-id"}}),{module:"commerce",permission:"WRITE",scope:"avant-vente",objectId:"quote-id"});
+  assert.deepEqual(canonicalTenantTarget({...baseRequest,submodule:"unregistered"}),
+    {module:"projects",permission:"READ",scope:"unregistered",objectId:null});
+  assert.equal(canonicalTenantTarget({...baseRequest,submodule:"tenant"}),null);
+  assert.equal(canonicalTenantTarget({...baseRequest,action:"reject"}),null);
+  assert.equal(canonicalTenantTarget({...baseRequest,resource:{type:"project",id:"project-id"}}),null);
 });

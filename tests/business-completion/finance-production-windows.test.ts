@@ -132,3 +132,33 @@ test('budget usage stays unavailable if elapsed project periods are missing', ()
   assert.equal(ptd.budgetConsumptionRate, null);
   assert.equal(ptd.expenses, null);
 });
+
+test('source coverage distinguishes absent, duplicate and unmeasured project periods', () => {
+  const opening = {...dec, period: {...dec.period, purchase_amount: 0}};
+  const noUsableCost = {...feb, currency: null, period: {...feb.period, actual_cost: null, expense_amount: 0}};
+  const [, , ptd] = financeProductionWindows([opening, jan, jan, noUsableCost], projects, '2026-03', 'project-1');
+  assert.equal(ptd.coverage, 'missing');
+  assert.equal(ptd.expectedPeriods, 4);
+  assert.deepEqual(ptd.sourceCoverage, {
+    absentPeriods: 1, duplicatePeriods: 1, missingCurrency: 1, mixedCurrencies: false,
+    amounts: {production: 2, costs: 1, purchases: 1, expenses: 1},
+  });
+  assert.equal(ptd.production, null);
+  assert.equal(ptd.purchases, null);
+});
+
+test('coverage reports mixed currencies without aggregating project measures', () => {
+  const [, ytd] = financeProductionWindows([jan, {...feb, currency: 'USD'}], projects, '2026-02', 'project-1');
+  assert.equal(ytd.sourceCoverage?.mixedCurrencies, true);
+  assert.equal(ytd.sourceCoverage?.missingCurrency, 0);
+  assert.equal(ytd.sourceCoverage?.amounts.costs, 2);
+  assert.equal(ytd.margin, null);
+});
+
+test('a selected project with no periods remains distinct from no project selection', () => {
+  const empty = financeProductionWindows([], [], '2026-02', 'project-1');
+  assert.equal(empty[2].coverage, 'missing');
+  const expected = financeProductionWindows([], projects, '2026-02', 'project-1');
+  assert.equal(expected[2].sourceCoverage?.absentPeriods, 3);
+  assert.equal(financeProductionWindows([], [], '2026-02', null)[2].coverage, 'select_project');
+});

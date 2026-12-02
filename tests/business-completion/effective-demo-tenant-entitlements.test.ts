@@ -1,43 +1,51 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { requiresVerifiedDemoTenantContext, restrictDemoTenantEntitlements } from "../../src/lib/server/auth/effectiveTenantEntitlements.ts";
+import {
+  founderDemoTenantPermission, founderDemoTenantResolution, isCanonicalFounderDemoTenant,
+} from "../../src/lib/server/auth/effectiveTenantEntitlements.ts";
 
-const env = {P6ONE_DEMO_EFFECTIVE_ENTITLEMENTS: "1", NODE_ENV: "production",
+const env = {NODE_ENV: "production",
   NEXT_PUBLIC_P6ONE_DEMO_ORIGIN: "https://p6one-qa.test:8443",
   NEXT_PUBLIC_SUPABASE_URL: "https://rstazhtzkfftspusooqc.supabase.co"};
 const host = "p6one-qa.test:8443";
 const tenant = {id: "d3600000-0000-4000-8003-000000000000", slug: "orion-freelance"};
 const member = {organization_id: tenant.id, role: "admin", status: "active"};
-const attestation = {organizationId: tenant.id, role: "tenant_admin",
-  authoritySource: "verified_tenant_membership", allowedModules: ["finance","pilotage","ai"]};
 
-test("the verified-context filter is initially inactive and isolated to the exact DEMO deployment", () => {
-  assert.equal(requiresVerifiedDemoTenantContext(env,host,true,tenant),true);
-  assert.equal(requiresVerifiedDemoTenantContext({...env,P6ONE_DEMO_EFFECTIVE_ENTITLEMENTS:undefined},host,true,tenant),false);
-  assert.equal(requiresVerifiedDemoTenantContext(env,host,false,tenant),false);
-  assert.equal(requiresVerifiedDemoTenantContext(env,host,true,{...tenant,id:"unknown"}),false);
-  assert.equal(requiresVerifiedDemoTenantContext(env,host,true,{...tenant,slug:null}),false);
-  assert.equal(requiresVerifiedDemoTenantContext(env,"different.example",true,tenant),false);
-  assert.equal(requiresVerifiedDemoTenantContext({...env,VERCEL:"1"},host,true,tenant),false);
-  assert.equal(requiresVerifiedDemoTenantContext({...env,NEXT_PUBLIC_SUPABASE_URL:"https://another.supabase.co"},host,true,tenant),false);
+test("the canonical Founder tenant path is isolated to exact DEMO identities and deployment", () => {
+  assert.equal(isCanonicalFounderDemoTenant(env,host,true,tenant),true);
+  assert.equal(isCanonicalFounderDemoTenant(env,host,false,tenant),false);
+  assert.equal(isCanonicalFounderDemoTenant(env,host,true,{...tenant,id:"unknown"}),false);
+  assert.equal(isCanonicalFounderDemoTenant(env,host,true,{...tenant,slug:null}),false);
+  assert.equal(isCanonicalFounderDemoTenant(env,"different.example",true,tenant),false);
+  assert.equal(isCanonicalFounderDemoTenant({...env,VERCEL:"1"},host,true,tenant),false);
+  assert.equal(isCanonicalFounderDemoTenant({...env,NEXT_PUBLIC_SUPABASE_URL:"https://another.supabase.co"},host,true,tenant),false);
 });
 
-test("verified entitlements only narrow existing READ decisions", () => {
-  assert.deepEqual(restrictDemoTenantEntitlements(["quality","commerce","finance"],attestation,tenant.id,member),
-    {canAdmin:true,allowedModules:["finance"]});
-  assert.deepEqual(restrictDemoTenantEntitlements([],attestation,tenant.id,member),{canAdmin:true,allowedModules:[]});
-  assert.deepEqual(restrictDemoTenantEntitlements(["finance"],null,tenant.id,member),{canAdmin:false,allowedModules:[]});
+test("resolver distinguishes the old SQL state from denied, suspended or inconsistent tenant membership", () => {
+  assert.equal(founderDemoTenantResolution("platform_founder",tenant.id,member),"legacy");
+  assert.equal(founderDemoTenantResolution(null,tenant.id,member),"denied");
+  assert.equal(founderDemoTenantResolution("tenant_admin",tenant.id,member),"tenant");
+  assert.equal(founderDemoTenantResolution("tenant_owner",tenant.id,{...member,role:"owner"}),"tenant");
+  assert.equal(founderDemoTenantResolution("tenant_admin",tenant.id,null),"denied");
+  assert.equal(founderDemoTenantResolution("tenant_admin",tenant.id,{...member,status:"suspended"}),"denied");
+  assert.equal(founderDemoTenantResolution("tenant_owner",tenant.id,member),"denied");
+  assert.equal(founderDemoTenantResolution("tenant_admin",tenant.id,{...member,organization_id:"other"}),"denied");
+  assert.equal(founderDemoTenantResolution(undefined,tenant.id,member),"unavailable");
 });
 
-test("wrong tenant, role drift, inactive membership and malformed replies refuse the projection", () => {
-  for (const payload of [undefined, {...attestation,authoritySource:"platform_founder"}, {...attestation,organizationId:"other"},
-    {...attestation,role:"tenant_owner"}, {...attestation,allowedModules:[{module:"finance"}]}]) {
-    assert.equal(restrictDemoTenantEntitlements(["finance"],payload,tenant.id,member),null);
-  }
-  assert.equal(restrictDemoTenantEntitlements(["finance"],attestation,tenant.id,{...member,status:"suspended"}),null);
-  assert.equal(restrictDemoTenantEntitlements(["finance"],attestation,tenant.id,{...member,organization_id:"other"}),null);
+test("tenant membership by itself gives no module, and a platform allow does not prove a tenant right", () => {
+  assert.equal(founderDemoTenantPermission({allowed:true,source:"founder_demo_tenant"}),true);
+  assert.equal(founderDemoTenantPermission({allowed:true,source:"platform_founder"}),false);
+  assert.equal(founderDemoTenantPermission({allowed:true,source:"role"}),false);
+  assert.equal(founderDemoTenantPermission({allowed:false,source:"explicit_deny"}),false);
+  assert.equal(founderDemoTenantPermission({allowed:false,source:"founder_demo_tenant"}),false);
+  assert.equal(founderDemoTenantPermission({allowed:true}),null);
   const context = readFileSync("src/lib/server/auth/uiContext.ts","utf8");
-  assert.ok(context.includes('if (attestation.error) throw new UiContextUnavailable("tenant-entitlements")'));
-  assert.ok(context.includes("restrictDemoTenantEntitlements(allowedModules, attestation.data, active.id, member)"));
+  assert.ok(context.includes('db.rpc("p6one_authorization_decision"'));
+  assert.ok(context.includes('p_scope_key: "tenant", p_scope_id: null'));
+  assert.ok(context.includes('modules.map(module => decide(module, "READ"))'));
+  assert.ok(context.includes('decide("admin", "ADMIN")'));
+  assert.ok(!context.includes("P6ONE_DEMO_EFFECTIVE_ENTITLEMENTS"));
+  assert.ok(!context.includes("p6one_demo_founder_tenant_context"));
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { adminMembershipLifecycleActions, adminNavigationTarget, resolveAdminContext, adminSections, adminAuditContext, requireAdminSection, adminDenial, type AdminMembership } from "../../src/lib/admin/adminContext.ts";
+import { adminCanOfferMembershipRoleChange, adminMembershipLifecycleActions, adminNavigationTarget, resolveAdminContext, adminSections, adminAuditContext, requireAdminSection, adminDenial, type AdminMembership } from "../../src/lib/admin/adminContext.ts";
 import { matchesColumnFilter, nextColumnSort } from "../../src/lib/p6-ui/columnFilters.ts";
 import { parseAdminCommand } from "../../src/lib/admin/adminCommand.ts";
 const member:AdminMembership={organization_id:"A",role:"admin",status:"active"};
@@ -93,7 +93,9 @@ test("Membership capabilities require the matching tenant authority and only exp
  const data={authority:"tenant_admin",actions:["reactivate_membership","suspend_membership","reactivate_membership"]};
  assert.deepEqual(adminMembershipLifecycleActions(data,"tenant_admin"),["suspend_membership","reactivate_membership"]);
  assert.deepEqual(adminMembershipLifecycleActions(data,"tenant_owner"),[]);
- assert.deepEqual(adminMembershipLifecycleActions({authority:"tenant_admin",actions:["set_membership_role"]},"tenant_admin"),[]);
+ const roleActions={authority:"tenant_admin",actions:[...data.actions,"set_membership_role"]};
+ assert.deepEqual(adminMembershipLifecycleActions(roleActions,"tenant_admin"),["suspend_membership","reactivate_membership","set_membership_role"]);
+ assert.deepEqual(adminMembershipLifecycleActions({authority:"tenant_admin",actions:["change_plan"]},"tenant_admin"),[]);
  assert.deepEqual(adminMembershipLifecycleActions(null,"tenant_admin"),[]);
 });
 
@@ -104,4 +106,19 @@ test("Missing Founder tenant attestation never falls back to platform authority"
  assert.throws(()=>resolveAdminContext({...tenantFounder,membership:{...member,organization_id:"B"}}),/TENANT_DENIED/);
  assert.equal(resolveAdminContext({...tenantFounder,scope:"platform",tenant:null}).authoritySource,"platform_superadmin");
  assert.equal(resolveAdminContext({...tenantFounder,membership:{...member,role:"external"}}).authoritySource,"platform_superadmin");
+});
+
+test("role action follows live capabilities and rejects inactive or protected targets", () => {
+ const admin=resolveAdminContext(base);
+ const owner=resolveAdminContext({...base,membership:{...member,role:"owner"}});
+ const target={...member,role:"member"};
+ assert.equal(adminCanOfferMembershipRoleChange({...admin,membershipLifecycleActions:["suspend_membership","reactivate_membership"]},target),false);
+ const enabled={...admin,membershipLifecycleActions:["set_membership_role"] as const};
+ assert.equal(adminCanOfferMembershipRoleChange(enabled,target),true);
+ assert.equal(adminCanOfferMembershipRoleChange(enabled,{...target,status:"suspended"}),false);
+ assert.equal(adminCanOfferMembershipRoleChange(enabled,{...target,organization_id:"B"}),false);
+ assert.equal(adminCanOfferMembershipRoleChange(enabled,{...target,role:"external"}),false);
+ assert.equal(adminCanOfferMembershipRoleChange(enabled,{...target,role:"owner"}),false);
+ assert.equal(adminCanOfferMembershipRoleChange(enabled,member),false);
+ assert.equal(adminCanOfferMembershipRoleChange({...owner,membershipLifecycleActions:enabled.membershipLifecycleActions},member),true);
 });

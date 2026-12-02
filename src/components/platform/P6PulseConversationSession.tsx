@@ -24,6 +24,7 @@ export type PulseChatTurn = {
   restored?: boolean;
   archiveId?: string;
   replay?: PulseReplay;
+  replayPageKey?: string;
   analysisQuestion?: string;
   providerFailure?: "configuration" | "budget" | "quota" | "rate" | "unavailable" | "project";
   question: string;

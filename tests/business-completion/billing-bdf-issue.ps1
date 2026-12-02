@@ -1,5 +1,7 @@
-param([switch]$AcceptanceOnly, [switch]$ReferenceWidth)
-if ($AcceptanceOnly -and $ReferenceWidth) { throw 'Reference width requires the full BL/BdF chain' }
+param([switch]$AcceptanceOnly, [switch]$ReferenceWidth, [switch]$TenantMode)
+if (($AcceptanceOnly -and ($ReferenceWidth -or $TenantMode)) -or ($ReferenceWidth -and $TenantMode)) {
+  throw 'Select exactly one specialty on the full BL/BdF chain'
+}
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Resolve-Path (Join-Path $PSScriptRoot '../..'))
@@ -12,6 +14,7 @@ $paths = @(
   "$tests/billing-bl-acceptance.pg.sql",
   "$tests/billing-bdf-issue.pg.sql",
   "$tests/billing-reference-width.pg.sql",
+  "$tests/billing-tenant-mode.pg.sql",
   'supabase/migrations/20261201110805_p6one_finance_billing_document_drafts.sql',
   $deployedIssue,
   "$candidates/finance-billing-bl-acceptance.sql",
@@ -22,7 +25,9 @@ $paths = @(
   "$candidates/finance-billing-bdf-issue-disable.sql",
   "$candidates/finance-billing-reference-width.sql",
   "$candidates/finance-billing-reference-width-rollback.sql",
-  "$candidates/finance-billing-reference-width-resume.sql"
+  "$candidates/finance-billing-reference-width-resume.sql",
+  "$candidates/finance-billing-tenant-mode.sql",
+  "$candidates/finance-billing-tenant-mode-rollback.sql"
 )
 $canonical = Get-Content -Raw 'supabase/migrations/20261121100341_p6one_canonical_reference_format.sql'
 $allocator = [regex]::Match($canonical, '(?s)CREATE OR REPLACE FUNCTION p6one_delivery\.next_number\(.*?\$function\$;')
@@ -43,9 +48,36 @@ if ($LASTEXITCODE) { throw 'Could not start disposable, isolated PostgreSQL' }
 try {
   docker exec $name mkdir -p "/fixture/$tests" "/fixture/$candidates" /fixture/supabase/migrations
   if ($LASTEXITCODE) { throw 'Could not prepare fixture directories' }
+  if ($TenantMode) {
+    $paths += @(
+      "$tests/billing-canonical-tenant-mode.pg.sql",
+      'docs/p6one-v18/candidates/founder-v51-canonical-authority.sql',
+      'docs/p6one-v18/candidates/founder-v51-canonical-authority-rollback.sql'
+    )
+  }
   foreach ($path in $paths) {
     docker cp $path "$($name):/fixture/$path"
     if ($LASTEXITCODE) { throw "Could not load fixture path $path" }
+  }
+  if ($TenantMode) {
+    # Install the same audited baseline bodies as the canonical authority test.
+    # The billing fixture already provides the Finance, Commerce and GED tables.
+    $authorityFixture = Get-Content -Raw 'docs/p6one-v18/candidates/founder-v51-canonical-authority.test.pg.sql'
+    $authTables = [regex]::Match($authorityFixture, '(?s)CREATE TABLE auth.sessions.*?(?=CREATE TABLE public.project_projects)')
+    $orgSeeds = [regex]::Match($authorityFixture, '(?s)INSERT INTO public.organizations VALUES.*?(?=INSERT INTO public.project_projects)')
+    $baseline = [regex]::Match($authorityFixture, '(?s)CREATE OR REPLACE FUNCTION p6one_session_read.require_active.*?(?=INSERT INTO public.organizations VALUES)')
+    if (!$authTables.Success -or !$orgSeeds.Success -or !$baseline.Success) { throw 'Canonical fixture markers changed' }
+    $authoritySetup = @(
+      ($authTables.Value -replace '(?m)^CREATE TABLE public.organizations[^;]+;', 'ALTER TABLE public.organizations ADD COLUMN slug text;'),
+      $baseline.Value,
+      $orgSeeds.Value
+    ) -join [char]10
+    $authoritySetupFile = [IO.Path]::GetTempFileName()
+    try {
+      [IO.File]::WriteAllText($authoritySetupFile, $authoritySetup, [Text.UTF8Encoding]::new($false))
+      docker cp $authoritySetupFile "$($name):/fixture/$tests/billing-canonical-authority.fixture.sql"
+      if ($LASTEXITCODE) { throw 'Could not load canonical authority fixture' }
+    } finally { Remove-Item -LiteralPath $authoritySetupFile }
   }
   $allocator.Value | docker exec -i $name sh -c "cat > /fixture/$tests/billing-number-allocator.fixture.sql"
   if ($LASTEXITCODE) { throw 'Could not load allocator fixture' }
@@ -57,7 +89,8 @@ try {
     Start-Sleep -Seconds 1
   }
   $suite = if ($AcceptanceOnly) { 'billing-bl-acceptance.pg.sql' } else { 'billing-bdf-issue.pg.sql' }
-  $mode = if ($ReferenceWidth) { @('-v','billing_reference_width=on') } else { @() }
+  $mode = if ($ReferenceWidth) { @('-v','billing_reference_width=on') }
+    elseif ($TenantMode) { @('-v','billing_tenant_mode=on') } else { @() }
   docker exec $name psql -q -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 @mode -f "/fixture/$tests/$suite"
   if ($LASTEXITCODE) { throw "Qualification failed: $suite" }
 } finally {

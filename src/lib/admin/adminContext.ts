@@ -1,7 +1,7 @@
 import type { CanonicalPermission } from "../v18-core/index";
 
 export type AdminScope = "platform" | "tenant";
-export type AdminMembershipLifecycleAction = "suspend_membership" | "reactivate_membership";
+export type AdminMembershipLifecycleAction = "suspend_membership" | "reactivate_membership" | "set_membership_role";
 export type AdminMembership = Readonly<{ organization_id: string; role: string; status: string; starts_at?: string | null; ends_at?: string | null; suspended_at?: string | null; revoked_at?: string | null }>;
 export type AdminContext = Readonly<{
   scope: AdminScope;
@@ -20,7 +20,7 @@ export type AdminContext = Readonly<{
 export function adminMembershipLifecycleActions(value: unknown, authority: AdminContext["authoritySource"]): AdminMembershipLifecycleAction[] {
   if (!value || typeof value !== "object" || !("authority" in value) || value.authority !== authority ||
       authority === "platform_superadmin" || !("actions" in value) || !Array.isArray(value.actions)) return [];
-  const allowed: readonly AdminMembershipLifecycleAction[] = ["suspend_membership", "reactivate_membership"];
+  const allowed: readonly AdminMembershipLifecycleAction[] = ["suspend_membership", "reactivate_membership", "set_membership_role"];
   if (value.actions.some(action => !allowed.includes(action))) return [];
   const actions = value.actions;
   return allowed.filter(action => actions.includes(action));
@@ -41,6 +41,15 @@ export function activeAdminMembership(m: AdminMembership | null, now = Date.now(
   return Boolean(m && m.status === "active" && !m.suspended_at && !m.revoked_at
     && (!m.starts_at || Date.parse(m.starts_at) <= now) && (!m.ends_at || Date.parse(m.ends_at) > now));
 }
+
+/** Presentation of the scoped lifecycle command. SQL rechecks every target, self and platform exclusion. */
+export function adminCanOfferMembershipRoleChange(context: AdminContext, membership?: AdminMembership) {
+  return context.scope === "tenant" && context.membershipLifecycleActions?.includes("set_membership_role") === true &&
+    membership?.organization_id === context.activeTenantId && activeAdminMembership(membership) &&
+    (["manager","member","user"].includes(membership.role) ||
+      (context.authoritySource === "tenant_owner" && membership.role === "admin"));
+}
+
 export type TenantAdminRole = 'tenant_owner' | 'tenant_admin';
 
 export function adminRole(role: string | null | undefined): TenantAdminRole | null {

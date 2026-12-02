@@ -71,6 +71,34 @@ export function pulseChatSources(
   return topic ? {topic, topics:matchedTopics, links:[...links.values()]} : null;
 }
 
+
+const projectReferencePattern = /\bPRJ-[A-Z0-9]+(?:-[A-Z0-9]+)+\b/gi;
+
+export function pulseChatProjectReferences(question: string) {
+  return question.match(projectReferencePattern)?.map(reference=>reference.toUpperCase()) ?? [];
+}
+
+export function pulseChatPortfolioRequested(question: string) {
+  const normalized=question.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
+  return /(?:tous (?:les )?projets|tous projets confondus|all projects|entire portfolio|portefeuille complet)/.test(normalized);
+}
+
+type ReplaySelection = {domain?:string; project?:string; client?:string; period?:string; scope?:string};
+
+/** Preserve the explicit target of this turn for later deterministic requests.
+ * The selected tenant and effective rights still come from the server session. */
+export function pulseChatReplaySelection(question: string, context: ReplaySelection) {
+  const references=pulseChatProjectReferences(question);
+  if (references.length && references.length<=6 && new Set(references).size===references.length) {
+    return {...context,scope:references.length===1?"project":"projects",project:references.join(",")};
+  }
+  if (!references.length && pulseChatPortfolioRequested(question)) {
+    const {domain,period}=context;
+    return {...(domain&&{domain}),...(period&&{period}),scope:"portfolio"};
+  }
+  return context;
+}
+
 export function pulseChatProjectReference(question: string) {
-  return question.match(/\bPRJ-[A-Z0-9]+(?:-[A-Z0-9]+)+\b/i)?.[0].toUpperCase() ?? null;
+  return pulseChatProjectReferences(question)[0] ?? null;
 }

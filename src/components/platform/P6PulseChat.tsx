@@ -10,7 +10,7 @@ import {useP6SelectorLanguage} from "@/components/p6/p6SelectorLanguage";
 import {assistantProjectId,assistantProjectReference,type AssistantProjectFacts} from "@/lib/business/assistantProjectFacts";
 import {pulseOperationalTopic} from "@/lib/business/pulseOperationalTopic";
 import {pulseReplyAnalysisAnchor} from "@/lib/business/pulsePromptHistory";
-import {pulseChatIsFollowUp,pulseChatProjectReference,pulseChatSources,type PulseChatTopic} from "@/lib/business/pulseChatContext";
+import {pulseChatIsFollowUp,pulseChatProjectReference,pulseChatReplaySelection,pulseChatSources,type PulseChatTopic} from "@/lib/business/pulseChatContext";
 import {assistantDomains,assistantSourceLabelsEn} from "@/lib/business/assistantTopics";
 import {formatP6Number} from "@/lib/p6-ui/formatters";
 import {P6PulseIcon} from "@/components/branding/P6PulseIcon";
@@ -295,17 +295,20 @@ export function P6PulseChat({orgId,initialTopic,project,client,period,contextLab
     setPending({question,provider:Boolean(provider)});
     try {
       if(!readProject){
-        const retainedContext=follows&&scope==="page"&&!manualDomain&&!manualPeriod&&!contextualProject&&!contextualClient
+        const replayPageKey=JSON.stringify([initialTopic?.domain,initialTopic?.intent,project,client,period]);
+        const samePage=previous?.replayPageKey===replayPageKey;
+        const resumeWithoutPage=previous?.restored&&!contextualProject&&!contextualClient&&!period;
+        const retainedContext=previousAnalysis&&scope==="page"&&!manualDomain&&!manualPeriod&&(samePage||resumeWithoutPage)
           ?previous?.replay?.context:undefined;
-        const replayProject=namedReference??contextualProject;
-        const context=retainedContext??{
+        const context=pulseChatReplaySelection(question,retainedContext??{
           ...(manualDomain?{domain:manualDomain}:usePageContext&&initialTopic?{domain:initialTopic.domain}:{}),
-          ...(chosenProjects?{scope:"projects",project:chosenProjects}:{}),
-          ...(scope==="portfolio"?{scope:"portfolio"}:{}),
-          ...((scope==="page"||scope==="project")&&replayProject?{project:replayProject}:{}),
+          ...(scope!=="page"?{scope}:{}),
+          ...(chosenProjects?{project:chosenProjects}:{}),
+          ...((scope==="page"||scope==="project")&&contextualProject?{project:contextualProject}:{}),
           ...((scope==="page"||scope==="client")&&contextualClient?{client:contextualClient}:{}),
           ...(chosenPeriod?{period:chosenPeriod}:{}),
-        };
+        });
+        if (scope==="page"&&!manualDomain&&!manualPeriod) turn.replayPageKey=replayPageKey;
         turn.replay={language:english?"EN":"FR",context,previousQuestion:previousAnalysis};
         const response=await fetch("/api/organizations/"+encodeURIComponent(orgId)+"/ai/analyze",{
           method:"POST",headers:{"Content-Type":"application/json"},signal:controller.signal,

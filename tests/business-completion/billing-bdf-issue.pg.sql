@@ -108,6 +108,8 @@ $proof$;
 COMMIT;
 \if :{?billing_reference_width}
 \ir billing-reference-width.pg.sql
+\elif :{?billing_tenant_mode}
+\ir billing-tenant-mode.pg.sql
 \else
 \ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-bdf-issue-disable.sql
 DO $rollback$

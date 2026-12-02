@@ -5,6 +5,8 @@ import {createRequire} from 'node:module';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
+import {pulseChatReplaySelection} from '../../src/lib/business/pulseChatContext.ts';
+import {pulseFinanceScope} from '../../src/lib/business/pulseFinanceAnswer.ts';
 import * as historyContract from '../../src/lib/business/pulsePromptHistory.ts';
 import {archivedPulseAnalysisAnchor,pulseHasExplicitBusinessSubject,pulseReplyAnalysisAnchor,readPulseHistoryCommand,readPulsePrompt,readPulsePromptThread} from '../../src/lib/business/pulsePromptHistory.ts';
 
@@ -134,4 +136,42 @@ test('a topic with insufficient authorized data remains the anchor; a refused re
   assert.equal(pulseReplyAnalysisAnchor('En novembre ?', next, {ok:true,status:'insufficient'}), next);
   assert.equal(pulseReplyAnalysisAnchor(next, prior, {ok:false,status:'insufficient'}), undefined);
   assert.equal(pulseReplyAnalysisAnchor(next, prior, {ok:true,status:'unsupported'}), undefined);
+});
+
+test('retargeting a portfolio follow-up keeps the new projects on the next period-only turn', () => {
+  const prior = 'Quelle est la marge sur tous les projets ?';
+  const page = {domain:'finance',project:'PRJ-2026-001',period:'2026-11'};
+  const portfolioReplay = pulseChatReplaySelection(prior,page);
+  assert.deepEqual(portfolioReplay,{domain:'finance',period:'2026-11',scope:'portfolio'});
+
+  const retarget = 'Et pour prj-2026-002 et PRJ-2026-003 ?';
+  const newSelection = pulseChatReplaySelection(retarget,portfolioReplay);
+  assert.deepEqual(newSelection,{domain:'finance',period:'2026-11',scope:'projects',project:'PRJ-2026-002,PRJ-2026-003'});
+  const saved = readPulseHistoryCommand({action:'append',threadId:id,turnId,text:retarget,start:false,
+    replay:{language:'FR',context:newSelection,previousQuestion:prior}});
+  assert.equal(saved?.action,'append');
+
+  const followUp = {question:'Et en décembre ?',previousQuestion:prior,language:'FR' as const,context:newSelection};
+  assert.deepEqual(pulseFinanceScope(followUp,'2026-12-02'),{
+    intent:'margin',refs:['PRJ-2026-002','PRJ-2026-003'],period:'2026-12',client:null,
+  });
+});
+
+test('one project can replace replay scope and explicit portfolio can clear project and client', () => {
+  const page = {scope:'project',project:'PRJ-2026-001',client:'11111111-2222-4333-8444-555555555555',period:'2026-11'};
+  const picked = pulseChatReplaySelection('And for PRJ-2026-004?',page);
+  assert.equal(picked.scope,'project');
+  assert.equal(picked.project,'PRJ-2026-004');
+  assert.deepEqual(pulseChatReplaySelection('What about the entire portfolio?',picked),{
+    scope:'portfolio',period:'2026-11',
+  });
+  assert.equal(pulseChatReplaySelection('Et en décembre ?',picked),picked);
+});
+
+test('an explicit customer selection does not retain a prior named project', () => {
+  const followUp = {question:'Et en décembre ?',previousQuestion:'Quelle est la marge de PRJ-2026-001 ?',
+    language:'FR' as const,context:{scope:'client',client:'11111111-2222-4333-8444-555555555555'}};
+  assert.deepEqual(pulseFinanceScope(followUp,'2026-12-02'),{
+    intent:'margin',refs:[],client:followUp.context.client,period:'2026-12',
+  });
 });

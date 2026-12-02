@@ -11,7 +11,7 @@ import { validAuditReason as reasonValid } from "@/lib/p6-ui/reason";
 import { adminInvitationCopy, invitationCancellationNeedsReadback, invitationCommandError, invitationValueLabel } from "@/lib/admin/adminInvitationWorkspaceCopy";
 import {adminInvitationCanOfferCancellation} from '@/lib/admin/adminInvitationGovernance';
 import { domainLabel } from "@/lib/p6-ui/domainLabels";
-import type { AdminContext } from "@/lib/admin/adminContext";
+import { adminCanOfferMembershipRoleChange, type AdminContext } from "@/lib/admin/adminContext";
 import type { AdminCommand } from "@/lib/admin/adminCommand";
 import type { AdminProductOptions, AdminRow } from "@/lib/server/admin/readModelCore";
 import {adminPrivacyCommandError,adminPrivacyCopy,adminPrivacyValue} from './adminPrivacyWorkspace';
@@ -33,6 +33,8 @@ async function runCommand(context:AdminContext,input:{action:AdminCommand;target
 
 export function AdminUserProductActions({context,row,options,onView}:{context:AdminContext;row:AdminRow;options:AdminProductOptions;onView:()=>void}){
  const router=useRouter();
+ const english=useP6SelectorLanguage()==="EN";
+ const roleLabel=english?"Change primary role":"Modifier le rôle principal";
  const memberships=((row.memberships as Membership[]|undefined) ?? []).filter(m=>context.scope === "platform" || m.organization_id===context.activeTenantId);
  const eligible=memberships.filter(m=>context.authoritySource!=="tenant_admin" || !["owner","tenant_owner","admin","tenant_admin"].includes(m.role));
  const [operation,setOperation]=useState<Operation>(null);
@@ -65,16 +67,21 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
   finally{setLoading(false);}
  }
  if(actorProtected)return <P6ActionMenu label={String(row.full_name ?? "utilisateur")} onView={onView}/>;
- const title=operation==="modify_profile"?"Modifier l’identité":operation==="set_membership_role"?"Modifier le rôle":operation==="suspend_membership"?"Suspendre l’appartenance":operation==="reactivate_membership"?"Réactiver l’appartenance":operation==="set_membership_modules"?"Gérer les modules":operation==="create_project_grant"?"Créer un accès projet":operation==="revoke_project_grant"?"Révoquer l’accès projet":operation==="create_privacy_request"?"Créer une demande de confidentialité":"Action administrateur";
- const valid=reasonValid(reason) && Boolean(tenantId) && (operation!=="modify_profile" || fullName.trim().length>=2) && (operation!=="create_project_grant" || Boolean(projectId));
+ const title=operation==="modify_profile"?"Modifier l’identité":operation==="set_membership_role"?roleLabel:operation==="suspend_membership"?"Suspendre l’appartenance":operation==="reactivate_membership"?"Réactiver l’appartenance":operation==="set_membership_modules"?"Gérer les modules":operation==="create_project_grant"?"Créer un accès projet":operation==="revoke_project_grant"?"Révoquer l’accès projet":operation==="create_privacy_request"?"Créer une demande de confidentialité":"Action administrateur";
+ const valid=reasonValid(reason) && Boolean(tenantId) && (operation!=="modify_profile" || fullName.trim().length>=2) && (operation!=="create_project_grant" || Boolean(projectId)) &&
+  (operation!=="set_membership_role" || !lifecycleOnly || role!==membership?.role);
  const lifecycle=membership?.status==="suspended"?"reactivate_membership":"suspend_membership";
  const lifecycleAction={label:lifecycle==="reactivate_membership"?"Réactiver l’appartenance":"Suspendre l’appartenance",icon:lifecycle==="reactivate_membership"?RotateCcw:PauseCircle,onSelect:()=>begin(lifecycle),tone:lifecycle==="reactivate_membership"?"emerald" as const:"amber" as const};
  const lifecycleEligible=Boolean(membership && (membership.status==="active" || membership.status==="suspended") &&
   !["owner","tenant_owner","admin","tenant_admin"].includes(membership.role) &&
   context.membershipLifecycleActions?.includes(lifecycle));
- const menuItems=lifecycleOnly ? (lifecycleEligible?[lifecycleAction]:[]) : [
+ const roleAction={label:roleLabel,icon:ShieldCheck,onSelect:()=>begin("set_membership_role"),tone:"emerald" as const};
+ const menuItems=lifecycleOnly ? [
+  ...(adminCanOfferMembershipRoleChange(context,membership)?[roleAction]:[]),
+  ...(lifecycleEligible?[lifecycleAction]:[]),
+ ] : [
   {label:"Modifier l’identité",icon:UserRoundPen,onSelect:()=>begin("modify_profile"),tone:"sky" as const},
-  {label:"Modifier le rôle",icon:ShieldCheck,onSelect:()=>begin("set_membership_role"),tone:"emerald" as const},
+  roleAction,
   lifecycleAction,
   {label:"Gérer les modules",icon:Boxes,onSelect:()=>begin("set_membership_modules")},
   ...(projects.length>0?[{label:"Créer un accès projet",icon:KeyRound,onSelect:()=>begin("create_project_grant"),tone:"sky" as const}]:[]),
@@ -88,7 +95,7 @@ export function AdminUserProductActions({context,row,options,onView}:{context:Ad
    <p className="text-sm">Compte : {String(row.full_name)}. Toute action est bornée au tenant sélectionné et nécessite un motif.</p>
    <label className="block text-sm">Organisation<select className={goldenInputClassName} value={tenantId} disabled={loading || context.scope==="tenant"} onChange={event=>changeTenant(event.target.value)}>{eligible.map(item=><option key={item.organization_id} value={item.organization_id}>{item.organization}</option>)}</select></label>
    {operation==="modify_profile" && <label className="block text-sm">Nom affiché<input className={goldenInputClassName} value={fullName} maxLength={160} onChange={event=>setFullName(event.target.value)}/></label>}
-   {operation==="set_membership_role" && <label className="block text-sm">Nouveau rôle<select className={goldenInputClassName} value={role} onChange={event=>setRole(event.target.value)}>{(context.authoritySource==="tenant_admin"?["manager","member"]:["admin","manager","member"]).map(value=><option key={value} value={value}>{value==="admin"?"Tenant Admin":value==="manager"?"Manager":"Member"}</option>)}</select></label>}
+   {operation==="set_membership_role" && <label className="block text-sm">{english?"New role":"Nouveau rôle"}<select className={goldenInputClassName} value={role} onChange={event=>setRole(event.target.value)}>{(context.authoritySource==="tenant_admin"?["manager","member"]:["admin","manager","member"]).map(value=><option key={value} value={value}>{value==="admin"?"Tenant Admin":value==="manager"?"Manager":"Member"}</option>)}</select></label>}
    {operation==="set_membership_modules" && <fieldset className="space-y-2"><legend className="text-sm font-semibold">Modules autorisés par le plan</legend>{availableModules.map(module=><label key={module.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={modules.includes(module.key)} onChange={event=>setModules(current=>event.target.checked?[...new Set([...current,module.key])]:current.filter(key=>key!==module.key))}/>{module.label}</label>)}</fieldset>}
    {operation==="create_project_grant" && <><label className="block text-sm">Projet<select className={goldenInputClassName} value={projectId} onChange={event=>setProjectId(event.target.value)}>{options.projects.filter(project=>project.organization_id===tenantId).map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></label><label className="block text-sm">Effet<select className={goldenInputClassName} value={effect} onChange={event=>setEffect(event.target.value)}><option value="deny">Refuser explicitement</option><option value="allow">Autoriser explicitement</option></select></label></>}
    {operation==="create_privacy_request" && <label className="block text-sm">Type de demande<select className={goldenInputClassName} value={requestType} onChange={event=>setRequestType(event.target.value)}><option value="export">Export des données</option><option value="rectification">Rectification</option><option value="erasure">Effacement à instruire</option><option value="anonymization">Anonymisation à instruire</option></select></label>}

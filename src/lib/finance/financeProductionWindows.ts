@@ -9,6 +9,14 @@ type ProductionPeriod = {
   period: FinancePeriod & { baseline_budget?: unknown };
 };
 type ProductionProject = { id: string; startDate: string | null };
+type ProductionSourceCoverage = Readonly<{
+  absentPeriods: number;
+  duplicatePeriods: number;
+  missingCurrency: number;
+  mixedCurrencies: boolean;
+  amounts: Readonly<Record<'production' | 'costs' | 'purchases' | 'expenses', number>>;
+}>;
+
 export type ProductionWindow = {
   kind: 'MTD' | 'YTD' | 'PTD';
   production: number | null;
@@ -30,6 +38,7 @@ export type ProductionWindow = {
   coverage: 'complete' | 'missing' | 'select_project' | 'dates_unavailable';
   periodCount: number;
   expectedPeriods: number | null;
+  sourceCoverage: ProductionSourceCoverage | null;
 };
 
 function monthIndex(value: unknown): number | null {
@@ -38,13 +47,18 @@ function monthIndex(value: unknown): number | null {
   return Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7)) - 1;
 }
 
+function toSafeCents(value: number | null) {
+  if (value === null) return null;
+  const cents = Math.sign(value) * Math.round(Math.abs(value) * 100);
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+
 function sumCents(values: readonly (number | null)[]) {
   if (!values.length) return null;
   let cents = 0;
   for (const value of values) {
-    if (value === null) return null;
-    const entry = Math.sign(value) * Math.round(Math.abs(value) * 100);
-    if (!Number.isSafeInteger(entry) || !Number.isSafeInteger(cents + entry)) return null;
+    const entry = toSafeCents(value);
+    if (entry === null || !Number.isSafeInteger(cents + entry)) return null;
     cents += entry;
   }
   return cents / 100;
@@ -82,14 +96,15 @@ export function financeProductionWindows(
     const baseline = {
       kind, production: null, costs: null, margin: null, marginRate: null, previousYear: null,
       purchases: null, expenses: null, referenceBudget: null, budgetConsumptionRate: null,
-      currency: null, periodCount: 0, expectedPeriods: null,
+      currency: null, periodCount: 0, expectedPeriods: null, sourceCoverage: null,
     };
-    if (kind === 'PTD' && !singleProject) return { ...baseline, coverage: 'select_project' };
+    if (kind === 'PTD' && !singleProject) return { ...baseline, coverage: projectId === null ? 'select_project' : 'missing' };
     if (end === null || yearStart === null || !projectCount) return { ...baseline, coverage: 'missing' };
     const rows: ProductionPeriod[] = [];
     const referenceRows: ProductionPeriod[] = [];
     let expectedPeriods = 0;
     let expectedReferencePeriods = 0;
+    let duplicatePeriods = 0;
     for (const project of uniqueProjects) {
       const start = monthIndex(project.startDate);
       if (kind !== 'MTD' && start === null) return { ...baseline, coverage: 'dates_unavailable' };
@@ -101,6 +116,7 @@ export function financeProductionWindows(
         expectedPeriods++;
         const matches = byProjectMonth.get(JSON.stringify([project.id, month]));
         if (month === end) expectedReferencePeriods++;
+        if (matches && matches.length > 1) duplicatePeriods++;
         if (matches?.length === 1) {
           rows.push(matches[0]);
           if (month === end) referenceRows.push(matches[0]);
@@ -110,13 +126,32 @@ export function financeProductionWindows(
     const currencies = new Set(rows.map(row => financeCollectionCurrencyCode(row.currency)));
     const currency = currencies.size === 1 ? ([...currencies][0] ?? null) : null;
     const measures = rows.map(row => financePeriodEconomics(row.period));
+    const measured = {
+      production: measures.map(row => row.production),
+      costs: measures.map(row => row.costs),
+      purchases: rows.map(row => p6MeasuredNumber(row.period.purchase_amount)),
+      expenses: rows.map(row => p6MeasuredNumber(row.period.expense_amount)),
+    };
     const complete = expectedPeriods > 0 && rows.length === expectedPeriods && currency !== null;
-    const production = complete ? sumCents(measures.map(row => row.production)) : null;
-    const costs = complete ? sumCents(measures.map(row => row.costs)) : null;
+    const production = complete ? sumCents(measured.production) : null;
+    const costs = complete ? sumCents(measured.costs) : null;
     const economics = financePeriodEconomics({ production_amount: production, actual_cost: costs });
     // The breakdown explains recorded costs. It is never added to the total.
-    const purchases = complete ? sumCents(rows.map(row => p6MeasuredNumber(row.period.purchase_amount))) : null;
-    const expenses = complete ? sumCents(rows.map(row => p6MeasuredNumber(row.period.expense_amount))) : null;
+    const purchases = complete ? sumCents(measured.purchases) : null;
+    const expenses = complete ? sumCents(measured.expenses) : null;
+    const providedCount = (amounts: readonly (number | null)[]) => amounts.filter(amount => toSafeCents(amount) !== null).length;
+    const sourceCoverage = expectedPeriods > 0 ? {
+      absentPeriods: expectedPeriods - rows.length - duplicatePeriods,
+      duplicatePeriods,
+      missingCurrency: rows.filter(row => financeCollectionCurrencyCode(row.currency) === null).length,
+      mixedCurrencies: currencies.size - Number(currencies.has(null)) > 1,
+      amounts: {
+        production: providedCount(measured.production),
+        costs: providedCount(measured.costs),
+        purchases: providedCount(measured.purchases),
+        expenses: providedCount(measured.expenses),
+      },
+    } : null;
     const referenceBudget = currency && expectedReferencePeriods > 0 && referenceRows.length === expectedReferencePeriods
       ? sumCents(referenceRows.map(row => {
         const budget = p6MeasuredNumber(row.period.baseline_budget);
@@ -127,7 +162,7 @@ export function financeProductionWindows(
       ? costs / referenceBudget * 100
       : null;
     return { ...baseline, ...economics, purchases, expenses, referenceBudget, budgetConsumptionRate,
-      currency, periodCount: rows.length, expectedPeriods,
+      currency, periodCount: rows.length, expectedPeriods, sourceCoverage,
       coverage: production !== null && costs !== null ? 'complete' : 'missing' };
   }
 

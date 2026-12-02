@@ -100,7 +100,7 @@ export type AuthorizationDecision = {
   action: OrganizationAction;
   simulatedRole?: OrganizationRole | null;
   simulationSessionId?: string | null;
-  decisionSource: "grant" | "membership_role" | "platform_superadmin" | "role_simulation";
+  decisionSource: "grant" | "membership_role" | "platform_superadmin" | "role_simulation" | "canonical_tenant";
 };
 
 export type TrustedAccessContext = {
@@ -117,6 +117,7 @@ export type AuthorizationPort = {
   getMembership: (organizationId: string, userId: string) => Promise<MembershipRecord | null>;
   getPlatformSuperadmin: (userId: string) => Promise<PlatformSuperadminRecord | null>;
   getGrants: (organizationId: string, userId: string) => Promise<readonly PlatformAccessGrant[]>;
+  getCanonicalTenantDecision?: (organizationId: string, request: OrganizationAccessRequest) => Promise<boolean | null>;
   resourceBelongsToOrganization: (input: { organizationId: string; type: OrganizationResourceType; id: string }) => Promise<boolean>;
   audit: (event: AuthorizationAuditEvent) => Promise<void>;
   now?: () => Date;
@@ -278,6 +279,23 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
       }
       if (request.resource && !await port.resourceBelongsToOrganization({ organizationId, ...request.resource })) {
         return deny("RESOURCE_TENANT_MISMATCH", 404);
+      }
+
+      if (superadminRecord && isActiveRecord(superadminRecord, now) && !request.requirePlatformSuperadmin) {
+        const canonical = await port.getCanonicalTenantDecision?.(organizationId, {...request, submodule});
+        if (typeof canonical === "boolean") {
+          platformSuperadmin = false;
+          if (context.simulation) return deny("ROLE_PREVIEW_NOT_AUTHORITY", 403);
+          if (!membership || !role) return deny("NO_MEMBERSHIP", 403);
+          if (!canonical) return deny("GRANT_DENIED", 403);
+          if (request.allowedRoles && !request.allowedRoles.includes(role)) return deny("ROLE_DENIED", 403);
+          const grants = await port.getGrants(organizationId, userId);
+          if (grants.some(grant => grantMatchesScope(grant, request, submodule) && isActiveRecord(grant, now)
+            && normalize(grant.effect || "allow") === "deny")) return deny("EXPLICIT_DENY", 403);
+          try { await audit("allow", "ALLOWED"); } catch { throw new OrganizationAuthorizationError("AUDIT_UNAVAILABLE", 503); }
+          return { userId, organizationId, organizationReference, role, platformSuperadmin, module: request.module, submodule,
+            action: request.action, decisionSource: "canonical_tenant" };
+        }
       }
       if (platformSuperadmin) {
         try { await audit("allow", "PLATFORM_SUPERADMIN"); } catch { throw new OrganizationAuthorizationError("AUDIT_UNAVAILABLE", 503); }

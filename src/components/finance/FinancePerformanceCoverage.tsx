@@ -35,7 +35,13 @@ const copy = {
     dates: 'Date de démarrage du projet indisponible ou horizon non couvert.',
     source: 'Périodes financières accessibles, coût total réel enregistré. Les cumuls conservent les filtres métier actifs.',
     ebitda: 'EBITDA non calculable',
-    ebitdaDetail: 'Le calcul organisationnel exige le CA reconnu et les charges d’exploitation rapprochées, dont les charges de structure et les régularisations FNP/CCA, avec identification des amortissements et dépréciations. Les périodes projet fournissent uniquement la marge projet de ce périmètre.',
+    ebitdaDetail: 'Le registre couvre les périodes de projet accessibles. Il manque un rapprochement organisationnel des produits et des charges, incluant la structure et les régularisations FNP/CCA. Les amortissements et dépréciations doivent être identifiés.',
+    coverageDetail: 'Détail des sources projet',
+    coverageHelp: 'Chaque cellule compte les périodes projet uniques avec un montant renseigné, zéro compris. Les achats et les frais détaillent les coûts réels.',
+    absentPeriods: 'Périodes absentes',
+    duplicatePeriods: 'Périodes en doublon',
+    missingCurrency: 'Devises manquantes',
+    mixedCurrencies: 'Devises différentes',
   },
   EN: {
     title: 'Cumulative production and costs',
@@ -65,9 +71,17 @@ const copy = {
     dates: 'The project start date is unavailable or the time window is unsupported.',
     source: 'Accessible financial periods and recorded total actual cost. Calculations keep the active business filters.',
     ebitda: 'EBITDA not computable',
-    ebitdaDetail: 'Organisation EBITDA requires recognised revenue and reconciled operating expenses, including overhead, accruals (FNP) and prepayments (CCA), with depreciation and amortisation identified. Project periods provide the margin for this scope.',
+    ebitdaDetail: 'The register covers accessible project periods. Organisation-wide revenue and operating expenses still need reconciliation, including overhead, accruals (FNP) and prepayments (CCA). Depreciation and amortisation must be identified.',
+    coverageDetail: 'Project source coverage',
+    coverageHelp: 'Each cell counts unique project periods with a recorded amount, including zero. Purchases and expenses are a breakdown of actual costs.',
+    absentPeriods: 'Missing periods',
+    duplicatePeriods: 'Duplicate periods',
+    missingCurrency: 'Missing currencies',
+    mixedCurrencies: 'Mixed currencies',
   },
 } as const;
+
+const sourceAmountKeys = ['production', 'costs', 'purchases', 'expenses'] as const;
 
 export function FinancePerformanceCoverage({ language, reference, windows }: {
   language: 'FR' | 'EN';
@@ -163,6 +177,35 @@ export function FinancePerformanceCoverage({ language, reference, windows }: {
       {windows.some(window => window.kind === 'PTD' && window.coverage !== 'select_project' && window.referenceBudget === null)
         && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{labels.budgetDetail}</p>}
     </>}
-    <div className="mt-3"><P6CoverageNotice tone="info" title={labels.ebitda}>{labels.ebitdaDetail}</P6CoverageNotice></div>
+    <div className="mt-3"><P6CoverageNotice tone="info" title={labels.ebitda}>
+      <p>{labels.ebitdaDetail}</p>
+      {windows.some(window => window.sourceCoverage) && <details className="group mt-2">
+        <summary className="flex cursor-pointer list-none items-center gap-1 rounded text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
+          <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />{labels.coverageDetail}
+        </summary>
+        <p className="mt-2 text-xs">{labels.coverageHelp}</p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          {windows.map(window => {
+            const coverage = window.sourceCoverage;
+            if (!coverage || window.expectedPeriods === null) return null;
+            const gaps = [
+              coverage.absentPeriods ? labels.absentPeriods + ' · ' + coverage.absentPeriods : null,
+              coverage.duplicatePeriods ? labels.duplicatePeriods + ' · ' + coverage.duplicatePeriods : null,
+              coverage.missingCurrency ? labels.missingCurrency + ' · ' + coverage.missingCurrency : null,
+              coverage.mixedCurrencies ? labels.mixedCurrencies : null,
+            ].filter(Boolean).join(' / ');
+            return <div key={window.kind} className="min-w-0">
+              <p className="font-semibold">{labels.labels[window.kind]}</p>
+              <dl className="space-y-0.5">
+                {sourceAmountKeys.map(key => <div key={key} className="flex justify-between gap-2">
+                  <dt>{labels[key]}</dt><dd className="tabular-nums">{coverage.amounts[key]}/{window.expectedPeriods}</dd>
+                </div>)}
+              </dl>
+              {gaps && <p className="mt-1 text-slate-600 dark:text-slate-300">{gaps}</p>}
+            </div>;
+          })}
+        </div>
+      </details>}
+    </P6CoverageNotice></div>
   </P6SectionCard>;
 }
