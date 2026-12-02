@@ -1,5 +1,6 @@
 
 import { assistantProjectId, assistantProjectReference } from './assistantProjectFacts.ts';
+import { pulseChatIsFollowUp } from './pulseChatContext.ts';
 import { summarizeFinancePeriods, type FinancePeriod } from './financePeriods.ts';
 import { financeCollectionCurrencyCoverage } from '../finance/collectionCurrencyCoverage.ts';
 import { formatP6Currency, formatP6Month, formatP6Number } from '../p6-ui/formatters.ts';
@@ -18,6 +19,7 @@ export type PulseFinanceRow = FinancePeriod & { id: string; project_id: string; 
 const words = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const monthPattern = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const projectCode = /\bPRJ-[A-Z0-9]+(?:-[A-Z0-9]+)+\b/gi;
+const portfolioPattern = /(?:tous (?:les )?projets|tous projets confondus|all projects|entire portfolio|portefeuille complet)/;
 
 export function pulseBusinessInput(body: unknown): PulseBusinessInput | null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
@@ -73,7 +75,7 @@ export function pulseFinanceScope(input: PulseBusinessInput, today = new Date().
   const question = words(input.question);
   const previous = words(input.previousQuestion ?? '');
   const explicitIntent = financeIntent(question);
-  const follows = /^(et|and|what about|pour|for|sur|in)\b/.test(question);
+  const follows = pulseChatIsFollowUp(input.question);
   const intent = explicitIntent ?? (follows ? financeIntent(previous) : null);
   if (!intent || input.context.domain && input.context.domain !== 'finance' && !explicitIntent && !follows) return null;
   return { intent, ...pulseBusinessScope(input, today) };
@@ -82,9 +84,9 @@ export function pulseFinanceScope(input: PulseBusinessInput, today = new Date().
 export function pulseBusinessScope(input: PulseBusinessInput, today = new Date().toISOString().slice(0,10)) {
   const question = words(input.question);
   const previous = words(input.previousQuestion ?? '');
-  const follows = /^(et|and|what about|pour|for|sur|in)\b/.test(question);
-  const portfolio = /(?:tous (?:les )?projets|tous projets confondus|all projects|entire portfolio|portefeuille complet)/.test(question);
+  const follows = pulseChatIsFollowUp(input.question);
   const mentioned = input.question.match(projectCode)?.join(',');
+  const portfolio = portfolioPattern.test(question) || (follows && !mentioned && portfolioPattern.test(previous));
   const inherited = follows ? input.previousQuestion?.match(projectCode)?.join(',') : undefined;
   const projectInput = mentioned ?? (portfolio || input.context.scope === 'portfolio' ? '' : input.context.project || inherited);
   const refs = projectInput ? projectReferences(projectInput) : [];

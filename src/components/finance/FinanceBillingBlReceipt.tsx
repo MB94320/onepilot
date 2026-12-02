@@ -8,14 +8,19 @@ import {P6Button} from '@/components/p6/P6Primitives';
 import {P6DataTable} from '@/components/p6/P6DataTable';
 import {useAuth} from '@/lib/AuthContext';
 import {documentCataloguePath} from '@/lib/business/documentReferences';
-import {billingBlReference, readBillingBlAttestation, readBillingBlAvailability, readBillingBlProofs} from '@/lib/finance/billingBlAcceptance';
+import {billingBlReference, readBillingBlAttestation, readBillingBlAvailability, readBillingBlProofs, type BillingBdfAllocation} from '@/lib/finance/billingBlAcceptance';
 import {formatBillingDraftCents} from '@/lib/finance/billingDraftPdf';
-import {billingDocumentUnits} from '@/lib/finance/billingDocumentDraft';
+import {billingDocumentUnits, type BillingDocumentUnit} from '@/lib/finance/billingDocumentDraft';
 import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {createClient} from '@/lib/supabase/client';
 
 type Language = 'FR' | 'EN';
 type Scope = {organizationId: string; language: Language};
+type AllocationChoice = {
+  currency: string;
+  unit: BillingDocumentUnit;
+  onSelect: (allocation: BillingBdfAllocation) => void;
+};
 
 const copy = {
   FR: {
@@ -29,6 +34,8 @@ const copy = {
     line: 'Ligne BL', unit: 'Unité', qty: 'Quantité restante', amount: 'Solde HT',
     units: ['Heure', 'Jour', 'Unité', 'Forfait', '%'],
     reference: 'Référence du BL', lookup: 'Consulter le solde', oldReference: 'Référence BL introuvable.',
+    selectLine: 'Choisir cette ligne', currencyMismatch: 'Devise différente du BdF.',
+    unitMismatch: 'Unité différente de la ligne BdF.', consumed: 'Quantité restante épuisée.',
     proof: 'Preuve PDF et version GED', select: 'Choisir une preuve', view: 'Consulter la preuve dans la GED',
     noProof: 'Aucun PDF privé approuvé et rattaché à ce BL n’est visible dans la GED.',
     proofRestricted: 'L’attestation exige les droits d’approbation Finance et de lecture GED.',
@@ -51,6 +58,8 @@ const copy = {
     line: 'Delivery line', unit: 'Unit', qty: 'Remaining quantity', amount: 'Balance excl. tax',
     units: ['Hour', 'Day', 'Unit', 'Fixed price', '%'],
     reference: 'Delivery note reference', lookup: 'Check balance', oldReference: 'Delivery note not found.',
+    selectLine: 'Choose this line', currencyMismatch: 'Currency differs from the billing request.',
+    unitMismatch: 'Unit differs from the billing request line.', consumed: 'No quantity remains on this line.',
     proof: 'PDF evidence and document version', select: 'Choose evidence', view: 'Open the evidence catalogue entry',
     noProof: 'No approved private PDF linked to this delivery note is visible in the document catalogue.',
     proofRestricted: 'Attestation requires Finance approval and document read permissions.',
@@ -84,7 +93,7 @@ function useBlAvailability(organizationId: string, reference: string | null) {
   return {query, key, userId: rawUser?.id};
 }
 
-export function FinanceBillingBlAvailabilityLookup({organizationId, language}: Scope) {
+export function FinanceBillingBlAvailabilityLookup({organizationId, language, allocation}: Scope & {allocation?: AllocationChoice}) {
   const labels = copy[language];
   const [typed, setTyped] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
@@ -98,7 +107,7 @@ export function FinanceBillingBlAvailabilityLookup({organizationId, language}: S
       </label>
       <P6Button type="button" disabled={!reference} onClick={() => setSelected(reference)}>{labels.lookup}</P6Button>
     </div>
-    {selected && <BlAvailability key={selected} organizationId={organizationId} reference={selected} language={language} />}
+    {selected && <BlAvailability key={selected} organizationId={organizationId} reference={selected} language={language} allocation={allocation} />}
   </section>;
 }
 
@@ -106,7 +115,9 @@ export function FinanceBillingBlReceipt({organizationId, language, reference}: S
   return <BlAvailability key={reference} organizationId={organizationId} language={language} reference={reference} canRecord />;
 }
 
-function BlAvailability({organizationId, language, reference, canRecord = false}: Scope & {reference: string; canRecord?: boolean}) {
+function BlAvailability({organizationId, language, reference, canRecord = false, allocation}: Scope & {
+  reference: string; canRecord?: boolean; allocation?: AllocationChoice;
+}) {
   const labels = copy[language];
   const {query, key, userId} = useBlAvailability(organizationId, reference);
   if (!userId) return null;
@@ -129,6 +140,15 @@ function BlAvailability({organizationId, language, reference, canRecord = false}
       <p role="status" className="text-sm">{labels.receivedOn} {formatP6Date(state.acceptedOn, {locale: language === 'FR' ? 'fr' : 'en'})}</p>
       <P6DataTable label={labels.billable} rows={state.lines.map(line => ({...line, id: String(line.lineNumber)}))}
         initialDensity="compact" canCopy={false} canExport={false} heightMode="content"
+        actions={allocation ? row => {
+          const reason = state.currency !== allocation.currency ? labels.currencyMismatch
+            : row.unit !== allocation.unit ? labels.unitMismatch
+            : !/[1-9]/.test(row.remainingQuantity) ? labels.consumed : undefined;
+          return <P6Button type="button" disabled={Boolean(reason) || query.isFetching} disabledReason={reason}
+            onClick={() => allocation.onSelect({blReference: reference, blLineNumber: row.lineNumber})}>
+            {labels.selectLine}
+          </P6Button>;
+        } : undefined}
         columns={[
           {key: 'line', label: labels.line, value: row => row.lineNumber},
           {key: 'unit', label: labels.unit, value: row => labels.units[billingDocumentUnits.indexOf(row.unit)]},

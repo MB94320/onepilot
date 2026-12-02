@@ -173,6 +173,8 @@ BEGIN
 END
 $allocations$;
 COMMIT;
+\if :{?billing_bl_keep_public}
+\else
 \ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-bl-acceptance-disable.sql
 DO $rollback$
 BEGIN
@@ -184,6 +186,7 @@ BEGIN
  RAISE NOTICE 'PASS BL evidence binding and drift, case isolation, Finance rights, partial BdF allocations and disable';
 END
 $rollback$;
+\endif
 
 
 -- Separate committed fixture for two overlapping database transactions.

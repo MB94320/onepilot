@@ -1,7 +1,10 @@
 \set ON_ERROR_STOP on
 -- Run only against an empty disposable PostgreSQL instance.
+\set billing_bl_keep_public on
 \ir billing-bl-acceptance.pg.sql
+\unset billing_bl_keep_public
 \ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-bdf-issue.sql
+\ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-document-register.sql
 
 BEGIN;
 CREATE OR REPLACE FUNCTION p6one_finance_period.scope_allowed(org uuid, scope text, cmd text) RETURNS boolean LANGUAGE sql STABLE
@@ -31,6 +34,8 @@ DECLARE
  v_draft uuid;
  v_receipt jsonb;
 BEGIN
+ IF public.p6one_billing_document_bl_availability(v_tenant,v_bl)#>>'{lines,0,remainingCents}' IS DISTINCT FROM '4000'
+ THEN RAISE EXCEPTION 'Public BL balance cannot feed the BdF confirmation'; END IF;
  v_draft:=(public.p6one_billing_document_draft_save(v_tenant,NULL,NULL,v_input)->>'id')::uuid;
  v_too_much:=(public.p6one_billing_document_draft_save(v_tenant,NULL,NULL,
    jsonb_set(v_input,'{lines,0,quantity}','"0.6"'))->>'id')::uuid;
@@ -40,6 +45,12 @@ BEGIN
  EXCEPTION WHEN SQLSTATE 'PT409' THEN
   IF SQLERRM<>'BDF_EXCEEDS_BL_AVAILABILITY' THEN RAISE; END IF;
  END;
+ PERFORM set_config('p6one.test_aal2','no',true);
+ BEGIN
+  PERFORM public.p6one_billing_document_issue_bdf(v_tenant,v_draft,1,v_allocations);
+  RAISE EXCEPTION 'BDF issued with AAL1';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('p6one.test_aal2','yes',true);
  PERFORM set_config('p6one.test_approval','no',true);
  BEGIN
   PERFORM public.p6one_billing_document_issue_bdf(v_tenant,v_draft,1,v_allocations);
@@ -53,6 +64,12 @@ BEGIN
    OR v_receipt IS DISTINCT FROM public.p6one_billing_document_issue_bdf(v_tenant,v_draft,1,v_allocations)
    OR public.p6one_billing_document_bdf_issue_state(v_tenant,v_draft)->>'reference' IS DISTINCT FROM v_receipt->>'reference'
  THEN RAISE EXCEPTION 'BDF number skipped or issuance retry changed'; END IF;
+ IF public.p6one_billing_document_bl_availability(v_tenant,v_bl)#>>'{lines,0,remainingCents}' IS DISTINCT FROM '1000'
+    OR NOT EXISTS(
+      SELECT FROM jsonb_array_elements(public.p6one_billing_document_register(v_tenant,'bdf')->'rows') doc
+      WHERE doc->>'id'=v_draft::text AND doc->>'status'='issued' AND doc->>'reference'=v_receipt->>'reference'
+    )
+ THEN RAISE EXCEPTION 'Public balance or register did not reflect the committed BdF path'; END IF;
  BEGIN
   PERFORM public.p6one_billing_document_issue_bdf(v_tenant,v_draft,1,jsonb_set(v_allocations,'{0,blLineNumber}','2'));
   RAISE EXCEPTION 'BDF reissued with different mapping';
@@ -99,3 +116,35 @@ BEGIN
  RAISE NOTICE 'PASS atomic partial BdF issuance, snapshot, idempotency, exact balance, ACL and rollback';
 END
 $rollback$;
+
+-- Disable the successor before disabling the acceptance and allocation surface.
+\ir ../../docs/p6one-v18/candidates/finance-billing-documents/finance-billing-bl-acceptance-disable.sql
+DO $all_disabled$
+BEGIN
+ IF (SELECT count(*) FROM p6one_billing_drafts.bl_acceptances)<>2
+   OR (SELECT count(*) FROM p6one_billing_drafts.bdf_line_allocations)<>4
+   OR has_function_privilege('authenticated','public.p6one_billing_document_bl_availability(uuid,text)','EXECUTE')
+   OR has_function_privilege('authenticated','public.p6one_billing_document_attest_bl_acceptance(uuid,text,uuid,uuid,date,text)','EXECUTE')
+   OR NOT has_function_privilege('authenticated','public.p6one_billing_document_register(uuid,text,uuid,integer)','EXECUTE')
+ THEN RAISE EXCEPTION 'Combined disable lost records or left a gated action exposed'; END IF;
+ RAISE NOTICE 'PASS disabling BdF then BL acceptance retains evidence, allocations and register availability';
+END
+$all_disabled$;
+
+BEGIN;
+SET LOCAL ROLE authenticated;
+SET LOCAL p6one.test_actor='10000000-0000-0000-0000-000000000011';
+SET LOCAL p6one.test_aal2='yes';
+SET LOCAL p6one.test_exact_scope='yes';
+DO $list_after_disable$
+DECLARE
+ v_page jsonb:=public.p6one_billing_document_register('10000000-0000-0000-0000-000000000001','bdf');
+BEGIN
+ IF jsonb_array_length(v_page->'rows')=0 OR EXISTS (
+   SELECT FROM jsonb_array_elements(v_page->'rows') doc
+   WHERE doc->>'status' IS DISTINCT FROM 'unavailable' OR doc ? 'reference'
+ ) THEN RAISE EXCEPTION 'Register leaked issuance data after disabling its canonical source'; END IF;
+ RAISE NOTICE 'PASS register keeps document reading and withholds issuance metadata after disable';
+END
+$list_after_disable$;
+ROLLBACK;

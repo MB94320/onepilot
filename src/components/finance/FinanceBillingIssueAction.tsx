@@ -3,9 +3,8 @@
 import {useRef, useState} from 'react';
 import {useIsMutating, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {P6Button} from '@/components/p6/P6Primitives';
-import {goldenInputClassName} from '@/components/golden/GoldenPage';
 import {useAuth} from '@/lib/AuthContext';
-import {FinanceBillingBlReceipt} from './FinanceBillingBlReceipt';
+import {FinanceBillingBlAvailabilityLookup, FinanceBillingBlReceipt} from './FinanceBillingBlReceipt';
 import {useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
 import {useP6ExportScope} from '@/components/p6/useP6ExportScope';
 import {authorizeP6Export} from '@/lib/p6-ui/exportAuthorization';
@@ -20,7 +19,8 @@ const copy = {
     title: 'Émission du bon de livraison',
     bdfTitle: 'Émission du bon de facturation sur BL acceptés',
     bdfIssued: 'Bon de facturation émis',
-    requestLine: 'Ligne BdF', blReference: 'Référence du BL accepté', blLine: 'N° de ligne BL',
+    requestLine: 'Ligne BdF', selectAllocation: 'Choisir une ligne de BL accepté',
+    replaceAllocation: 'Changer la ligne BL', clearAllocation: 'Retirer l’allocation',
     bdfPrompt: 'Associez chaque ligne enregistrée à une ligne de BL acceptée. L’émission débite le solde de chaque ligne source.',
     bdfBalance: 'Le solde accepté est insuffisant. Actualisez le solde et ajustez les lignes du BdF.',
     bdfMismatch: 'Une ligne ne correspond pas au client, à la devise ou aux conditions de la ligne BL.',
@@ -41,7 +41,8 @@ const copy = {
     title: 'Delivery note issuance',
     bdfTitle: 'Issue the billing request against accepted delivery notes',
     bdfIssued: 'Billing request issued',
-    requestLine: 'Request line', blReference: 'Accepted delivery note reference', blLine: 'Delivery line number',
+    requestLine: 'Request line', selectAllocation: 'Choose an accepted delivery line',
+    replaceAllocation: 'Change the delivery line', clearAllocation: 'Remove allocation',
     bdfPrompt: 'Link each saved line to an accepted delivery line. Issuance consumes the balance of each source line.',
     bdfBalance: 'The accepted balance is insufficient. Refresh the balance and adjust the billing request.',
     bdfMismatch: 'A line differs from its source customer, currency or delivery terms.',
@@ -99,11 +100,9 @@ export function useFinanceBillingIssueState(organizationId: string, kind: Billin
   return {data:state.data,isError:state.isError,isFetching:state.isFetching,refetch:state.refetch,isIssuing};
 }
 
-type AllocationInput = {reference: string; line: string};
-
-export default function FinanceBillingIssueAction({organizationId, receipt, language, disabled, status, kind, lines}: {
+export default function FinanceBillingIssueAction({organizationId, receipt, language, disabled, status, kind, lines, currency}: {
   organizationId: string; receipt: BillingDraftReceipt; language: 'FR' | 'EN'; disabled: boolean;
-  kind: BillingDraftKind; lines: readonly BillingDocumentLineDraft[];
+  kind: BillingDraftKind; lines: readonly BillingDocumentLineDraft[]; currency: string;
   status: ReturnType<typeof useFinanceBillingIssueState>;
 }) {
   const labels = copy[language];
@@ -111,15 +110,10 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
   const {rawUser} = useAuth();
   const [confirming, setConfirming] = useState(false);
   const submitting = useRef(false);
-  const [picks, setPicks] = useState<Record<number, AllocationInput>>({});
+  const [picks, setPicks] = useState<Record<number, BillingBdfAllocation | null>>({});
+  const [choosingLine, setChoosingLine] = useState<number | null>(null);
   const isBdf = kind === 'bdf';
-  const empty = {reference: '', line: ''};
-  const allocations = lines.map((_, index): BillingBdfAllocation | null => {
-    const pick = picks[index];
-    const reference = billingBlReference(pick?.reference ?? '');
-    const lineNumber = pick?.line && /^[0-9]{1,3}$/.test(pick.line) ? Number(pick.line) : 0;
-    return reference && lineNumber >= 1 && lineNumber <= 200 ? {blReference: reference, blLineNumber: lineNumber} : null;
-  });
+  const allocations = lines.map((_, index) => picks[index] ?? null);
   const complete = !isBdf || allocations.length > 0 && allocations.every(Boolean);
   const scope = {p_tenant: organizationId, p_id: receipt.id};
   const key = billingIssueKey(organizationId, kind, receipt, rawUser?.id);
@@ -193,19 +187,28 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
       {isBdf && <fieldset className="space-y-2" disabled={blocked} aria-label={labels.bdfTitle}>
         <p>{labels.bdfPrompt}</p>
         <ol className="space-y-2">{lines.map((line, index) => {
-          const pick = picks[index] ?? empty;
-          const setPick = (patch: Partial<AllocationInput>) =>
-            setPicks(current => ({...current, [index]: {...(current[index] ?? empty), ...patch}}));
-          return <li key={index} className="grid gap-2 rounded-md border border-slate-200 p-2 dark:border-slate-700 sm:grid-cols-3">
-            <p className="self-end"><strong>{labels.requestLine} {index + 1}</strong> · {line.description}</p>
-            <label>{labels.blReference}
-              <input className={goldenInputClassName} value={pick.reference} placeholder="BL-2026-001" maxLength={11}
-                onChange={event => setPick({reference: event.target.value})} />
-            </label>
-            <label>{labels.blLine}
-              <input className={goldenInputClassName} inputMode="numeric" value={pick.line} maxLength={3}
-                onChange={event => setPick({line: event.target.value})}/>
-            </label>
+          const pick = picks[index];
+          return <li key={index} className="space-y-2 rounded-md border border-slate-200 p-2 dark:border-slate-700">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p><strong>{labels.requestLine} {index + 1}</strong> · {line.description}
+                {pick && <span className="block text-xs" role="status">{pick.blReference} · #{pick.blLineNumber}</span>}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <P6Button type="button" aria-expanded={choosingLine === index}
+                  onClick={() => setChoosingLine(current => current === index ? null : index)}>
+                  {choosingLine === index ? labels.cancel : pick ? labels.replaceAllocation : labels.selectAllocation}
+                </P6Button>
+                {pick && <P6Button type="button" onClick={() => setPicks(current => ({...current, [index]: null}))}>
+                  {labels.clearAllocation}
+                </P6Button>}
+              </div>
+            </div>
+            {choosingLine === index && <FinanceBillingBlAvailabilityLookup organizationId={organizationId} language={language}
+              allocation={{currency, unit: line.unit, onSelect: allocation => {
+                if (blocked) return;
+                setPicks(current => ({...current, [index]: allocation}));
+                setChoosingLine(null);
+              }}} />}
           </li>;
         })}</ol>
       </fieldset>}

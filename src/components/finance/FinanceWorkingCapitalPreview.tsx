@@ -4,6 +4,7 @@ import {useState, type ChangeEvent} from "react";
 import {FinanceWorkingCapitalHistory} from "./FinanceWorkingCapitalHistory";
 import {P6Button, P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {formatP6Date, formatP6Number} from "@/lib/p6-ui/formatters";
+import {useAuth} from "@/lib/AuthContext";
 import {
   readWorkingCapitalSnapshotFile, workingCapitalFromSnapshot, workingCapitalTemplate, WorkingCapitalImportError, WORKING_CAPITAL_FILE_LIMIT,
   type WorkingCapitalScope, type WorkingCapitalSnapshot,
@@ -85,16 +86,18 @@ function minorMoney(value: number | null, currency: string, locale: string, fall
 
 export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" | "EN"; scope: FinanceWorkingCapitalScope}) {
   const labels = copy[language];
+  const {rawUser} = useAuth();
   const locale = language === "FR" ? "fr" : "en";
   const [currency, setCurrency] = useState(scope.currencies.length === 1 ? scope.currencies[0] : "");
   const [date, setDate] = useState(scope.reportingDate);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [paste, setPaste] = useState("");
-  const [preview, setPreview] = useState<{snapshot: WorkingCapitalSnapshot; revision?: number} | null>(null);
+  const [preview, setPreview] = useState<{snapshot: WorkingCapitalSnapshot; revision?: number; actorId?: string} | null>(null);
   const selection: WorkingCapitalScope = {organizationId: scope.organizationId, legalEntityId: null, asOf: date, currency};
   const canPreview = Boolean(date && scope.currencies.includes(currency));
-  const activePreview = preview && preview.snapshot.scope.asOf === date && preview.snapshot.scope.currency === currency ? preview : null;
+  const activePreview = preview && preview.snapshot.scope.asOf === date && preview.snapshot.scope.currency === currency
+    && (preview.revision === undefined || preview.actorId === rawUser?.id) ? preview : null;
   const result = activePreview ? workingCapitalFromSnapshot(activePreview.snapshot, selection) : null;
 
   function clear() {
@@ -220,10 +223,10 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
         {result.overflow && <p>{labels.overflow}</p>}
         <P6Button onClick={clear}>{labels.clear}</P6Button>
       </section>}
-      {canPreview && <FinanceWorkingCapitalHistory key={JSON.stringify([scope.organizationId, date, currency])}
-        language={language} scope={selection}
+      {canPreview && rawUser?.id && <FinanceWorkingCapitalHistory key={JSON.stringify([rawUser.id, scope.organizationId, date, currency])}
+        language={language} actorId={rawUser.id} scope={selection}
         candidate={activePreview && !activePreview.revision && activePreview.snapshot.balances.length ? activePreview.snapshot : null}
-        onOpen={(snapshot, revision) => {clear(); setPreview({snapshot, revision});}} />}
+        onOpen={(snapshot, revision) => {clear(); setPreview({snapshot, revision, actorId: rawUser.id});}} />}
     </div>
   </details>;
 }

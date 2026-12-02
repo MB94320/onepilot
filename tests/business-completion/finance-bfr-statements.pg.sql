@@ -9,9 +9,37 @@ CREATE SCHEMA p6one_finance_period;
 CREATE TABLE public.organizations (id uuid PRIMARY KEY);
 INSERT INTO public.organizations VALUES ('00000000-0000-0000-0000-000000000001'),
   ('00000000-0000-0000-0000-000000000002');
+CREATE TABLE public.organization_members (organization_id uuid,user_id uuid,status text,
+ suspended_at timestamptz,revoked_at timestamptz,starts_at timestamptz,ends_at timestamptz);
+INSERT INTO public.organization_members VALUES
+ ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011','active',NULL,NULL,clock_timestamp()-interval '30 days',NULL),
+ ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000012','active',NULL,NULL,clock_timestamp()-interval '30 days',NULL);
+CREATE TABLE public.platform_subscriptions (organization_id uuid,plan_version_id uuid,is_current boolean,status text);
+CREATE TABLE public.canonical_plan_entitlements (plan_version_id uuid,entitlement_key text,enabled boolean);
+INSERT INTO public.platform_subscriptions VALUES
+ ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000021',true,'active');
+INSERT INTO public.canonical_plan_entitlements VALUES ('00000000-0000-0000-0000-000000000021','module.finance',true);
+CREATE TABLE public.platform_access_grants (
+ organization_id uuid,user_id uuid,employee_id uuid,module_key text,submodule_keys text[],action_keys text[],
+ access_level text,permission_matrix jsonb,effect text,status text,suspended_at timestamptz,archived_at timestamptz,
+ starts_at timestamptz,ends_at timestamptz
+);
+CREATE TABLE public.canonical_audit_events (
+ actor_user_id uuid,organization_id uuid,action_key text,target_type text,target_id uuid,result text,metadata jsonb
+);
+INSERT INTO public.platform_access_grants VALUES
+ ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011',NULL,
+  'finance',ARRAY['finance.billing'],ARRAY['view','create','edit'],'edit',NULL,'allow','active',NULL,NULL,clock_timestamp()-interval '30 days',NULL),
+ ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011',NULL,
+  'finance',ARRAY[]::text[],ARRAY[]::text[],'edit',NULL,'allow','active',NULL,NULL,clock_timestamp()-interval '30 days',NULL),
+ ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011',NULL,
+  'finance',ARRAY['finance.cash'],ARRAY['view','create','edit'],'edit',NULL,'allow','active',NULL,NULL,clock_timestamp()-interval '30 days',clock_timestamp()-interval '1 day');
 
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
- SELECT '00000000-0000-0000-0000-000000000011'::uuid
+ SELECT nullif(current_setting('fixture.actor',true),'')::uuid
+$$;
+CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
+ SELECT jsonb_build_object('aal',nullif(current_setting('fixture.aal',true),''))
 $$;
 CREATE FUNCTION p6one_session_read.require_active(p_aal2 boolean) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
@@ -20,24 +48,18 @@ BEGIN
  END IF;
 END $$;
 CREATE FUNCTION public.is_organization_member(p_tenant uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
- SELECT p_tenant='00000000-0000-0000-0000-000000000001'::uuid
+ SELECT EXISTS(SELECT FROM public.organization_members m WHERE m.organization_id=p_tenant AND m.user_id=auth.uid() AND m.status='active')
 $$;
-CREATE FUNCTION public.current_organization_role(p_tenant uuid) RETURNS text LANGUAGE sql STABLE AS $$
- SELECT coalesce(current_setting('fixture.role',true),'tenant_owner')
+CREATE FUNCTION public.is_platform_superadmin() RETURNS boolean LANGUAGE sql STABLE AS $$
+ SELECT coalesce(current_setting('fixture.founder',true),'')='yes'
 $$;
-CREATE FUNCTION public.p6one_authorize(p_tenant uuid,p_module text,p_permission text)
+CREATE FUNCTION public.current_hr_employee_id(p_tenant uuid) RETURNS uuid LANGUAGE sql STABLE AS $$
+ SELECT '00000000-0000-0000-0000-000000000031'::uuid
+$$;
+CREATE FUNCTION public.p6one_authorize(p_tenant uuid,p_module text,p_permission text,p_scope text DEFAULT 'tenant',p_id uuid DEFAULT NULL)
 RETURNS boolean LANGUAGE sql STABLE AS $$
  SELECT public.is_organization_member(p_tenant) AND p_module='finance'
-    AND (p_permission='READ' OR p_permission='WRITE' AND current_setting('fixture.readonly',true) IS DISTINCT FROM 'yes')
-$$;
-CREATE FUNCTION p6one_finance_period.scope_allowed(p_tenant uuid,p_scope text,p_action text)
-RETURNS boolean LANGUAGE sql STABLE AS $$
- SELECT public.is_organization_member(p_tenant) AND p_scope='finance.cash'
-   AND p_action IN ('view','create','edit') AND current_setting('fixture.scope',true) IS DISTINCT FROM 'denied'
-$$;
-CREATE FUNCTION public.p6_money_reporting_context(p_tenant uuid,p_module text,p_scope text,p_scope_id uuid,p_date date)
-RETURNS jsonb LANGUAGE sql STABLE AS $$
- SELECT jsonb_build_object('reporting_currency',nullif(current_setting('fixture.report_currency',true),''))
+    AND (p_permission IN ('READ','APPROVE') OR p_permission='WRITE' AND current_setting('fixture.readonly',true) IS DISTINCT FROM 'yes')
 $$;
 
 \ir ../../docs/p6one-v18/candidates/finance-bfr-statements.sql
@@ -51,6 +73,74 @@ BEGIN
  END IF;
 END
 $security$;
+
+-- The current DEMO lacks the governed reporting RPC. Access to Cash history
+-- still works after a narrow grant, but there is no persistence without it.
+SET fixture.actor='00000000-0000-0000-0000-000000000011';
+SET fixture.aal='aal2';
+SET ROLE authenticated;
+DO $security$
+BEGIN
+ BEGIN
+  PERFORM public.p6one_finance_bfr_statement('00000000-0000-0000-0000-000000000001','2026-03-31','EUR','get');
+  RAISE EXCEPTION 'Billing-only, expired or module-only grant opened Cash';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END
+$security$;
+RESET ROLE;
+
+INSERT INTO public.platform_access_grants VALUES
+ ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011',NULL,
+  'finance',ARRAY['finance.cash'],ARRAY['view','create','edit'],'view','{"finance.cash":{"level":"edit"}}','allow','active',NULL,NULL,clock_timestamp()-interval '30 days',NULL);
+SET ROLE authenticated;
+DO $reporting_policy$
+DECLARE state jsonb:=public.p6one_finance_bfr_statement('00000000-0000-0000-0000-000000000001','2026-03-31','EUR','get');
+BEGIN
+ IF state->>'canWrite' IS DISTINCT FROM 'false' OR state->>'reportingPolicy' IS DISTINCT FROM 'unavailable' THEN
+  RAISE EXCEPTION 'Missing reporting RPC failed closed incorrectly';
+ END IF;
+END
+$reporting_policy$;
+RESET ROLE;
+
+-- Compose the actual governed policy migration, with its explicit local target.
+SELECT set_config('p6one.rh_apply_target',current_database(),false);
+\ir ../../supabase/migrations/20261029192008_p6one_resources_hr_shared_money_configuration.sql
+SET ROLE authenticated;
+DO $reporting_policy$
+DECLARE state jsonb:=public.p6one_finance_bfr_statement('00000000-0000-0000-0000-000000000001','2026-03-31','EUR','get');
+BEGIN
+ IF state->>'canWrite' IS DISTINCT FROM 'false' OR state->>'reportingPolicy' IS DISTINCT FROM 'not_configured' THEN
+  RAISE EXCEPTION 'Unconfigured reporting policy failed closed incorrectly';
+ END IF;
+END
+$reporting_policy$;
+SELECT public.p6_money_configuration_command(
+ '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000041','POLICY','DRAFT',0,
+ '{"reporting_currency":"EUR","effective_from":"2026-03-01","effective_to":"2026-03-31","decimal_places":2,"rounding":"HALF_UP","allow_negative":false,"rate_type_by_nature":{}}',
+ '00000000-0000-0000-0000-000000000042','Propose dated test currency');
+SET fixture.actor='00000000-0000-0000-0000-000000000012';
+SELECT public.p6_money_configuration_command(
+ '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000041','POLICY','APPROVE',1,
+ '{}','00000000-0000-0000-0000-000000000043','Appoint dated test currency');
+SET fixture.actor='00000000-0000-0000-0000-000000000011';
+RESET ROLE;
+
+-- An exact-deny creates no capability even for a principal with a Cash allow.
+INSERT INTO public.platform_access_grants VALUES
+ ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011',NULL,
+  'finance',ARRAY['finance.cash'],ARRAY['view'],'view',NULL,'deny','active',NULL,NULL,clock_timestamp()-interval '30 days',NULL);
+SET ROLE authenticated;
+DO $security$
+BEGIN
+ BEGIN
+  PERFORM public.p6one_finance_bfr_statement('00000000-0000-0000-0000-000000000001','2026-03-31','EUR','get');
+  RAISE EXCEPTION 'Treasury denial ignored';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END
+$security$;
+RESET ROLE;
+UPDATE public.platform_access_grants SET suspended_at=clock_timestamp() WHERE effect='deny';
 
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -67,7 +157,6 @@ DECLARE
  v_modified jsonb := jsonb_set(v_snapshot,'{balances,0,amountMinor}','900');
  v_state jsonb;
 BEGIN
- PERFORM set_config('fixture.role','tenant_owner',true);
  PERFORM set_config('fixture.aal','aal1',true);
  BEGIN
   PERFORM public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','get');
@@ -78,26 +167,22 @@ BEGIN
   PERFORM public.p6one_finance_bfr_statement(v_other,v_date,'EUR','get');
   RAISE EXCEPTION 'BFR_OTHER_TENANT_ACCEPTED';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- PERFORM set_config('fixture.role','platform_founder',true);
+ PERFORM set_config('fixture.founder','yes',true);
  BEGIN
   PERFORM public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','get');
   RAISE EXCEPTION 'BFR_FOUNDER_ACCEPTED';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- PERFORM set_config('fixture.role','tenant_owner',true);
- PERFORM set_config('fixture.scope','denied',true);
+ PERFORM set_config('fixture.founder','no',true);
+ v_state := public.p6one_finance_bfr_statement(v_tenant,DATE '2026-04-30','EUR','get');
+ IF v_state->>'canWrite' IS DISTINCT FROM 'false' OR v_state->>'reportingPolicy' IS DISTINCT FROM 'not_configured' THEN
+   RAISE EXCEPTION 'Non-effective currency permitted writes';
+ END IF;
+ v_state := public.p6one_finance_bfr_statement(v_tenant,v_date,'USD','get');
+ IF v_state->>'reportingPolicy' IS DISTINCT FROM 'mismatch' THEN RAISE EXCEPTION 'Currency mismatch hidden'; END IF;
  BEGIN
-  PERFORM public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','get');
-  RAISE EXCEPTION 'BFR_TREASURY_DENIAL_IGNORED';
- EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- PERFORM set_config('fixture.scope','allowed',true);
- v_state := public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','get');
- IF v_state->>'canWrite' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'BFR_UNCONFIGURED_CURRENCY_WRITABLE'; END IF;
- PERFORM set_config('fixture.report_currency','USD',true);
- BEGIN
-  PERFORM public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','save',0,v_snapshot);
+  PERFORM public.p6one_finance_bfr_statement(v_tenant,v_date,'USD','save',0,v_snapshot);
   RAISE EXCEPTION 'BFR_OTHER_CURRENCY_ACCEPTED';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- PERFORM set_config('fixture.report_currency','EUR',true);
  BEGIN
   PERFORM public.p6one_finance_bfr_statement(v_tenant,v_date,'EUR','save',0,
     jsonb_set(v_snapshot,'{scope,organizationId}',to_jsonb(v_other)));
@@ -143,6 +228,8 @@ COMMIT;
 DO $rollback$
 BEGIN
  IF (SELECT count(*) FROM p6one_finance_bfr.revisions)<>2
+  OR (SELECT count(*) FROM public.canonical_audit_events WHERE action_key='finance.bfr_statement.save')<>2
+  OR EXISTS(SELECT FROM public.canonical_audit_events WHERE metadata?'snapshot' OR metadata?'amountMinor')
   OR has_function_privilege('authenticated','public.p6one_finance_bfr_statement(uuid,date,text,text,integer,jsonb)','EXECUTE')
   OR has_schema_privilege('authenticated','p6one_finance_bfr','USAGE') THEN
   RAISE EXCEPTION 'BFR_ROLLBACK_INCOMPLETE';

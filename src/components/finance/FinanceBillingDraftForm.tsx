@@ -503,7 +503,7 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
       {storage.isError && <P6CoverageNotice title={'code' in storage.error && storage.error.code === '42501' ? labels.restricted : labels.unavailable}>{labels.preview}</P6CoverageNotice>}
       {receipt && <p className="break-all text-sm" role="status">{snapshot === savedSnapshot ? labels.saved : labels.draftId} · {receipt.id}</p>}
       {receipt && <FinanceBillingIssueAction key={receipt.id+'-'+receipt.version} organizationId={organizationId}
-        receipt={receipt} language={language} status={issueStatus} kind={kind} lines={lines}
+        receipt={receipt} language={language} status={issueStatus} kind={kind} lines={lines} currency={currency}
         disabled={busy || snapshot !== savedSnapshot || lineProjectsUnavailable} />}
       {error && <p role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">

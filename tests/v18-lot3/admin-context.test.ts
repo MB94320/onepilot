@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { resolveAdminContext, adminSections, adminAuditContext, requireAdminSection, adminDenial, type AdminMembership } from "../../src/lib/admin/adminContext.ts";
+import { adminNavigationTarget, resolveAdminContext, adminSections, adminAuditContext, requireAdminSection, adminDenial, type AdminMembership } from "../../src/lib/admin/adminContext.ts";
 import { matchesColumnFilter, nextColumnSort } from "../../src/lib/p6-ui/columnFilters.ts";
 import { parseAdminCommand } from "../../src/lib/admin/adminCommand.ts";
 const member:AdminMembership={organization_id:"A",role:"admin",status:"active"};
@@ -18,7 +18,7 @@ test("audit separates actor, authority, active context and target",()=>{const ct
 test("sort cycle none asc desc reset",()=>{let sort={key:"",direction:"asc" as const} as {key:string;direction:"asc"|"desc"};for(const expected of [{key:"name",direction:"asc"},{key:"name",direction:"desc"},{key:"",direction:"asc"}]){sort=nextColumnSort(sort,"name");assert.deepEqual(sort,expected);}});
 test("typed header filters support text, exact options, inclusive range and null denial",()=>{assert.ok(matchesColumnFilter("ASTERIA",{kind:"text"},{text:"ster"}));assert.ok(!matchesColumnFilter("Inactive",{kind:"status"},{text:"active"}));assert.ok(matchesColumnFilter(10,{kind:"number"},{min:"9",max:"10"}));assert.ok(!matchesColumnFilter(null,{kind:"number"},{min:"0"}));assert.ok(matchesColumnFilter("2026-10-01T12:00:00Z",{kind:"date"},{min:"2026-10-01",max:"2026-10-01"}));});
 test("global reads stay server-side, selected fields, tenant predicate and bounded ranges",()=>{const wrapper=readFileSync("src/lib/server/admin/readModel.ts","utf8");const source=readFileSync("src/lib/server/admin/readModelCore.ts","utf8");assert.ok(wrapper.includes('import "server-only"'));assert.ok(wrapper.includes("requireAdminSection(context, section)"));assert.ok(source.includes('context.scope === "tenant"'));assert.ok(source.includes('.range(page*pageSize'));assert.ok(!source.includes('.select("*")'));});
-test("shared table exposes header filters and controlled full-dataset sort before pagination",()=>{const source=readFileSync("src/components/p6/P6DataTable.tsx","utf8");for(const value of ["P6ColumnFilter","matchesColumnFilter","allowSortReset sortState={sort}","hasHeaderFilters"])assert.ok(source.includes(value));});
+test("shared table exposes header filters and controlled full-dataset sort before pagination",()=>{const source=readFileSync("src/components/p6/P6DataTable.tsx","utf8");for(const value of ["P6ColumnFilter","matchesColumnFilter","allowSortReset","rowsAlreadySorted","sortState={sort}","activeHeaderFilters","const pageRows = visible.slice(start, end)"])assert.ok(source.includes(value));});
 test("invalid numeric/date bounds fail closed",()=>{assert.equal(matchesColumnFilter(10,{kind:"number"},{min:"invalid"}),false);assert.equal(matchesColumnFilter("2026-10-01",{kind:"date"},{max:"invalid"}),false);});
 test("people paginate canonical Auth identities rather than deduplicating a membership page",()=>{const source=readFileSync("src/lib/server/admin/readModelCore.ts","utf8");assert.ok(source.includes('"p6_admin_people"'));assert.ok(!source.includes("new Map<string,AdminRow>()"));});
 test("mutation target tenant comes from authorized server context, not arbitrary body",()=>{const tenant="a5700000-0000-4000-8000-000000000001";const ctx=resolveAdminContext({...base,tenant:{...base.tenant,id:tenant},membership:{...member,organization_id:tenant}});const command={action:"suspend_membership",targetId:"b6300000-0000-4000-8000-000000000004",reason:"Reason longer than 12"};assert.equal(parseAdminCommand(ctx,command).tenantId,tenant);assert.throws(()=>parseAdminCommand(ctx,{...command,tenantId:"a5700000-0000-4000-8000-000000000002"}),/TENANT_DENIED/);assert.throws(()=>parseAdminCommand(ctx,{...command,actorId:"forged"}),/VALIDATION_ERROR/);assert.throws(()=>parseAdminCommand(ctx,{...command,action:"set_membership_role",payload:{role:"owner"}}),/ROLE_DENIED/);});
@@ -39,3 +39,36 @@ test("product command parser accepts only the ten forward-fix contracts",()=>{
 });
 test("same mutation handler protects platform and tenant endpoints and verifies second DB read",()=>{const source=readFileSync("src/lib/server/admin/commandHandler.ts","utf8");for(const value of ["getAdminContext(scope,reference)","parseAdminCommand(context",'"p6_admin_command"',"request.headers.get(\"origin\")","MUTATION_VERIFICATION_PENDING",".eq(\"organization_id\",command.tenantId)"])assert.ok(source.includes(value));assert.ok(!source.includes("service_role"));});
 test("portable denial recognizes canonical errors across render boundaries without turning availability errors into permissions",()=>{assert.equal(adminDenial(new Error("ROLE_DENIED"))?.code,"ROLE_DENIED");assert.equal(adminDenial(new Error("SOURCE_OF_TRUTH_UNAVAILABLE")),null);});
+
+test("Admin navigation preserves separate platform and tenant authorities, including simulation refusal",()=>{
+ const nav={reference:"asteria-industries",canAdmin:true,founder:true,membership:{...member,role:"external"}};
+ assert.equal(adminNavigationTarget(nav),"platform");
+ assert.equal(adminNavigationTarget({...nav,founder:false}),null);
+ assert.equal(adminNavigationTarget({...nav,inSimulation:true}),null);
+ assert.equal(adminNavigationTarget({...nav,canAdmin:false}),null);
+ assert.equal(adminNavigationTarget({...nav,founder:false,membership:member}),"tenant");
+ assert.equal(adminNavigationTarget({...nav,founder:false,membership:{...member,status:"suspended"}}),null);
+});
+
+test("Founder uses the verified tenant role without losing the separate platform identity",()=>{
+ const context=resolveAdminContext({...base,founder:true,verifiedFounderTenantRole:"tenant_admin"});
+ assert.equal(context.authoritySource,"tenant_admin");
+ assert.equal(context.actorPlatformRole,"platform_superadmin");
+ assert.equal(adminAuditContext(context,"A").authority_source,"tenant_admin");
+ assert.equal(resolveAdminContext({...base,scope:"platform",tenant:null,founder:true}).authoritySource,"platform_superadmin");
+ assert.throws(()=>resolveAdminContext({...base,founder:true,verifiedFounderTenantRole:"tenant_owner"}),/ROLE_DENIED/);
+ assert.throws(()=>resolveAdminContext({...base,founder:true,verifiedFounderTenantRole:null}),/ROLE_DENIED/);
+ assert.throws(()=>resolveAdminContext({...base,founder:true,verifiedFounderTenantRole:"tenant_admin",entitled:false}),/ENTITLEMENT_DENIED/);
+ assert.throws(()=>resolveAdminContext({...base,founder:true,verifiedFounderTenantRole:"tenant_admin",membership:{...member,status:"suspended"}}),/TENANT_DENIED/);
+ assert.throws(()=>resolveAdminContext({...base,founder:true,verifiedFounderTenantRole:"tenant_admin",membership:{...member,organization_id:"B"}}),/TENANT_DENIED/);
+});
+
+test("Founder port uses the active tenant role attestation and denies unverifiable results",()=>{
+ const port=readFileSync("src/lib/server/admin/context.ts","utf8");
+ const view=readFileSync("src/components/admin/AdminWorkspace.tsx","utf8");
+ assert.match(port,/founder && activeAdminMembership\(membership\) && adminRole\(membership\?\.role\)/);
+ assert.match(port,/cookies\(\)\)\.has\(ROLE_SIMULATION_COOKIE\)/);
+ assert.match(port,/p6_admin_verified_tenant_role" as never,\{p_organization_id:org\.id\}/);
+ assert.match(port,/verifiedFounderTenantRole === null\) throw new AdminDenied\("ROLE_DENIED"\)/);
+ assert.match(view,/context\.authoritySource==='platform_superadmin'\?invitationCopy\.platformAuthority/);
+});

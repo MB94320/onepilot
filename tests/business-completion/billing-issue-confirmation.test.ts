@@ -6,6 +6,8 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
 import * as receipts from '../../src/lib/finance/billingBlAcceptance.ts';
+import * as formatters from '../../src/lib/p6-ui/formatters.ts';
+import {billingDocumentUnits} from '../../src/lib/finance/billingDocumentDraft.ts';
 
 const id='10000000-0000-0000-0000-000000000091';
 const actor='10000000-0000-0000-0000-000000000011';
@@ -40,7 +42,7 @@ function mount(mode:'ok'|'wrong-version'|'network'|'status-unavailable'='ok',kin
  };
  const loaded:Record<string,unknown>={
   react:{useRef:()=>({current:false}),useState:(value:unknown)=>[
-   value===false?true:kind==='bdf'?{0:{reference,line:'1'}}:value,()=>{},
+   value===false?true:kind==='bdf'&&value!==null?{0:{blReference:reference,blLineNumber:1}}:value,()=>{},
   ]},
   '@tanstack/react-query':{
    useQueryClient:()=>queryClient,
@@ -80,7 +82,7 @@ function mount(mode:'ok'|'wrong-version'|'network'|'status-unavailable'='ok',kin
  const status={data:mode==='status-unavailable'?null:{canIssue:true,reference:null},isError:false,
   isFetching:false,isIssuing:false,refetch:()=>{trace.push(['read']);},
  } as Parameters<IssueComponent>[0]['status'];
- const html=renderToStaticMarkup(React.createElement(exported.default,{organizationId:tenant,receipt,language:'FR',kind,disabled:false,
+ const html=renderToStaticMarkup(React.createElement(exported.default,{organizationId:tenant,receipt,language:'FR',kind,disabled:false,currency:'EUR',
   lines:kind==='bdf'?[{description:'Ligne allouée',unit:'unit',quantity:'1',unitPriceExcludingTax:'10'}]:[],status}));
  return {html,trace,buttons,mutation:()=>mutationOptions,settled:()=>settled};
 }
@@ -138,4 +140,70 @@ test('offers status re-read only when the issuance state is unavailable and lock
  assert.match(form,/const locked = issued \|\| issueStatus\.isIssuing;/);
  assert.match(form,/if \(locked \|\| saving\.current/);
  assert.match(form,/<fieldset disabled=\{busy \|\| locked\}/);
+});
+
+const availabilityPath='src/components/finance/FinanceBillingBlReceipt.tsx';
+const availabilitySource=ts.transpileModule(readFileSync(availabilityPath,'utf8'),{
+ compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022},
+}).outputText;
+type LookupComponent=typeof import('../../src/components/finance/FinanceBillingBlReceipt').FinanceBillingBlAvailabilityLookup;
+type Row=ReturnType<typeof receipts.readBillingBlAvailability> & {state:'accepted'};
+const accepted=receipts.readBillingBlAvailability({
+ reference,state:'accepted',currency:'EUR',acceptedOn:'2026-12-01',
+ lines:[
+  {lineNumber:1,unit:'day',remainingQuantity:'2.000000',remainingCents:10000},
+  {lineNumber:2,unit:'hour',remainingQuantity:'1',remainingCents:200},
+  {lineNumber:3,unit:'day',remainingQuantity:'0.000000',remainingCents:0},
+ ],
+},reference);
+
+function renderAvailability(data:ReturnType<typeof receipts.readBillingBlAvailability>|null,currency='EUR') {
+ const chosen:receipts.BillingBdfAllocation[]=[];
+ const buttons:(()=>void)[]=[];
+ const dependencies:Record<string,unknown>={
+  react:{useState:()=>[reference,()=>{}]},
+  '@tanstack/react-query':{useQuery:()=>({data,isFetching:false,isPending:false,isError:false})},
+  '@/lib/AuthContext':{useAuth:()=>({rawUser:{id:actor}})},
+  '@/components/p6/P6Primitives':{P6Button:({children,onClick,disabled,disabledReason}:{
+   children:React.ReactNode;onClick:()=>void;disabled?:boolean;disabledReason?:string;
+  })=>{
+    if(!disabled&&children==='Choisir cette ligne') buttons.push(onClick);
+    return React.createElement('button',{disabled,title:disabledReason},children);
+  }},
+  '@/components/p6/P6DataTable':{P6DataTable:({rows,actions}:{
+   rows:Row['lines'];actions:(row:Row['lines'][number])=>React.ReactNode;
+  })=>React.createElement('div',null,rows.map(row=>React.createElement('div',{key:row.lineNumber},actions(row))))},
+  '@/lib/finance/billingBlAcceptance':receipts,
+  '@/lib/finance/billingDraftPdf':{},
+  '@/lib/finance/billingDocumentDraft':{billingDocumentUnits},
+  '@/lib/p6-ui/formatters':formatters,
+  '@/lib/supabase/client':{createClient:()=>assert.fail('Render must never send a live request')},
+ };
+ const fallback=createRequire(import.meta.url);
+ const exported:{FinanceBillingBlAvailabilityLookup?:LookupComponent}={};
+ new Function('require','exports',availabilitySource)((name:string)=>
+  dependencies[name]??(name.startsWith('.')||name.startsWith('@/')||name.startsWith('next/')?{}:fallback(name)),exported);
+ assert.ok(exported.FinanceBillingBlAvailabilityLookup);
+ const html=renderToStaticMarkup(React.createElement(exported.FinanceBillingBlAvailabilityLookup,{
+  organizationId:tenant,language:'FR',allocation:{currency,unit:'day',onSelect:allocation=>chosen.push(allocation)},
+ }));
+ return {html,buttons,chosen};
+}
+
+test('allocates only a chosen compatible line from the accepted balance and blocks when the RPC is unavailable',()=>{
+ const view=renderAvailability(accepted);
+ assert.equal(view.buttons.length,1);
+ view.buttons[0]();
+ assert.deepEqual(view.chosen,[{blReference:reference,blLineNumber:1}]);
+ assert.match(view.html,/Unité différente/);
+ assert.match(view.html,/Quantité restante épuisée/);
+ const foreignCurrency=renderAvailability(accepted,'USD');
+ assert.equal(foreignCurrency.buttons.length,0);
+ assert.match(foreignCurrency.html,/Devise différente/);
+ const unavailable=renderAvailability(null);
+ assert.equal(unavailable.buttons.length,0);
+ assert.match(unavailable.html,/indisponible sur cet environnement/);
+ const pending=renderAvailability({state:'awaiting_acceptance'});
+ assert.equal(pending.buttons.length,0);
+ assert.match(pending.html,/Attente d’une preuve d’acceptation/);
 });

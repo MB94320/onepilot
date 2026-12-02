@@ -12,6 +12,8 @@ const copy = {
     title: "Relevés de gestion enregistrés", action: "Enregistrer l’aperçu comme relevé", sending: "L’enregistrement transmet uniquement les soldes validés par le format et leur référence au serveur.",
     readOnly: "L’enregistrement exige le droit Trésorerie et une devise de reporting configurée à la date d’arrêté.",
     mismatch: "La devise choisie diffère de la devise de reporting configurée. L’aperçu reste disponible.",
+    reportingUnavailable: "Le référentiel de devise de reporting est indisponible sur ce serveur.",
+    reportingMissing: "Aucune devise de reporting approuvée ne couvre cet arrêté.",
     disabled: "L’enregistrement de relevés est indisponible sur ce serveur.", denied: "L’historique exige une session AAL2 et un rôle Trésorerie habilité.",
     error: "Le relevé n’a pas pu être lu ou enregistré.", reload: "Recharger", revision: "Révision", empty: "Aucun relevé enregistré pour cet arrêté.",
     open: "Ouvrir", saved: "Relevé de gestion enregistré.", loading: "Lecture de l’historique…",
@@ -22,6 +24,8 @@ const copy = {
     title: "Saved management statements", action: "Save preview as a statement", sending: "Saving sends only the format-validated balances and their reference to the server.",
     readOnly: "Saving requires Treasury permission and a reporting currency configured for the reporting date.",
     mismatch: "The selected currency differs from the configured reporting currency. The preview remains available.",
+    reportingUnavailable: "The reporting currency service is unavailable on this server.",
+    reportingMissing: "No approved reporting currency covers this date.",
     disabled: "Saving statements is unavailable on this server.", denied: "History requires an AAL2 session and an authorised Treasury role.",
     error: "The statement could not be loaded or saved.", reload: "Reload", revision: "Revision", empty: "No statement was saved for this reporting date.",
     open: "Open", saved: "Management statement saved.", loading: "Loading history…",
@@ -31,10 +35,12 @@ const copy = {
 } as const;
 
 type Language = keyof typeof copy;
+const reportingPolicies = ["not_required", "ready", "mismatch", "unavailable", "not_configured"] as const;
+type ReportingPolicy = typeof reportingPolicies[number];
 type HistoryEntry = {revision: number; recordedAt: string; recordedBySelf: boolean; sourceDocument: string};
 type HistoryState = {
   canWrite: boolean; currentRevision: number; selectedRevision: number | null;
-  snapshot: WorkingCapitalSnapshot | null; history: HistoryEntry[]; currencyMismatch: boolean;
+  snapshot: WorkingCapitalSnapshot | null; history: HistoryEntry[]; reportingPolicy: ReportingPolicy;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -61,6 +67,11 @@ async function statementRequest(scope: WorkingCapitalScope, action: "get" | "sav
       (response.selectedRevision === null) !== (response.currentRevision === 0) ||
       (response.snapshot === null) !== (response.selectedRevision === null) ||
       (action === "get" && revision !== undefined && response.selectedRevision !== revision)) throw Error("FINANCE_BFR_RESPONSE");
+  const reportingPolicy = response.reportingPolicy === undefined
+    ? (response.currencyMismatch ? "mismatch" : response.canWrite ? "ready" : "not_required")
+    : reportingPolicies.find(policy => policy === response.reportingPolicy);
+  if (!reportingPolicy || (reportingPolicy === "mismatch") !== response.currencyMismatch ||
+    (response.canWrite && reportingPolicy !== "ready")) throw Error("FINANCE_BFR_RESPONSE");
   const history = response.history.map((entry: unknown): HistoryEntry => {
     if (!isRecord(entry) || !revisionNumber(entry.revision) || entry.revision === 0 ||
         typeof entry.recordedAt !== "string" || !Number.isFinite(Date.parse(entry.recordedAt)) ||
@@ -69,13 +80,13 @@ async function statementRequest(scope: WorkingCapitalScope, action: "get" | "sav
       sourceDocument: entry.sourceDocument};
   });
   if ((history[0]?.revision ?? 0) !== response.currentRevision) throw Error("FINANCE_BFR_RESPONSE");
-  return {canWrite: response.canWrite, currencyMismatch: response.currencyMismatch, currentRevision: response.currentRevision,
+  return {canWrite: response.canWrite, reportingPolicy, currentRevision: response.currentRevision,
     selectedRevision: response.selectedRevision, history,
     snapshot: response.snapshot === null ? null : importWorkingCapitalSnapshot(response.snapshot, scope)};
 }
 
 type Props = {
-  language: Language; scope: WorkingCapitalScope; candidate: WorkingCapitalSnapshot | null;
+  language: Language; actorId: string; scope: WorkingCapitalScope; candidate: WorkingCapitalSnapshot | null;
   onOpen: (snapshot: WorkingCapitalSnapshot, revision: number) => void;
 };
 
@@ -86,16 +97,19 @@ function errorMessage(error: Error, labels: typeof copy[Language]) {
   return labels.error;
 }
 
-export function FinanceWorkingCapitalHistory({language, scope, candidate, onOpen}: Props) {
+export function FinanceWorkingCapitalHistory({language, actorId, scope, candidate, onOpen}: Props) {
   const labels = copy[language];
   const [opened, setOpened] = useState(false);
   const cache = useQueryClient();
-  const key = ["finance-bfr-statements", scope.organizationId, scope.asOf, scope.currency];
+  const key = ["finance-bfr-statements", actorId, scope.organizationId, scope.asOf, scope.currency];
   const history = useQuery({queryKey: key, queryFn: ({signal}) => statementRequest(scope, "get", undefined, undefined, signal),
     enabled: opened, retry: false, gcTime: 0});
   const save = useMutation({
     mutationFn: ({revision, snapshot}: {revision: number; snapshot: WorkingCapitalSnapshot}) => statementRequest(scope, "save", revision, snapshot),
-    onSuccess: response => cache.setQueryData(key, response),
+    onSuccess: response => {
+      cache.setQueryData(key, response);
+      if (response.snapshot && response.selectedRevision) onOpen(response.snapshot, response.selectedRevision);
+    },
   });
   const read = useMutation({
     mutationFn: (revision: number) => statementRequest(scope, "get", revision),
@@ -105,6 +119,9 @@ export function FinanceWorkingCapitalHistory({language, scope, candidate, onOpen
   });
   const error = save.error ?? read.error ?? history.error;
   const state = history.data;
+  const policyMessage = state?.reportingPolicy === "unavailable" ? labels.reportingUnavailable
+    : state?.reportingPolicy === "not_configured" ? labels.reportingMissing
+    : state?.reportingPolicy === "mismatch" ? labels.mismatch : labels.readOnly;
   const busy = save.isPending || read.isPending || history.isFetching;
   const reload = () => {
     save.reset();
@@ -131,7 +148,7 @@ export function FinanceWorkingCapitalHistory({language, scope, candidate, onOpen
           <p>{labels.sending}</p>
           <P6Button variant="primary" loading={save.isPending} disabled={busy || !!save.error}
             onClick={() => save.mutate({revision: state.currentRevision, snapshot: candidate})}>{labels.action}</P6Button>
-        </> : <p>{state.currencyMismatch ? labels.mismatch : labels.readOnly}</p>}
+        </> : <p>{policyMessage}</p>}
         {save.isSuccess && <p role="status">{labels.saved}</p>}
         {state.history.length ? <ul className="divide-y divide-slate-200 dark:divide-slate-700">
           {state.history.map(item => <li key={item.revision} className="flex flex-wrap items-center justify-between gap-2 py-1.5">

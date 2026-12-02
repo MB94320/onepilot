@@ -31,7 +31,9 @@ export function activeAdminMembership(m: AdminMembership | null, now = Date.now(
   return Boolean(m && m.status === "active" && !m.suspended_at && !m.revoked_at
     && (!m.starts_at || Date.parse(m.starts_at) <= now) && (!m.ends_at || Date.parse(m.ends_at) > now));
 }
-export function adminRole(role: string | null | undefined) {
+export type TenantAdminRole = 'tenant_owner' | 'tenant_admin';
+
+export function adminRole(role: string | null | undefined): TenantAdminRole | null {
   return role === "owner" || role === "tenant_owner" ? "tenant_owner" : role === "admin" || role === "tenant_admin" ? "tenant_admin" : null;
 }
 /** Chooses a navigation destination only. Each destination keeps its own guard. */
@@ -48,19 +50,23 @@ export function adminNavigationTarget(input: {
 }
 
 /** Input is exclusively a verified server port; never trust browser claims. */
-export function resolveAdminContext(input: { scope: AdminScope; actorId: string | null; founder: boolean; tenant: {id: string; name: string; reference: string} | null; membership: AdminMembership | null; entitled: boolean; entitlements: readonly string[]; entitlementPlanVersionId?:string|null; now?: number }): AdminContext {
+export function resolveAdminContext(input: { scope: AdminScope; actorId: string | null; founder: boolean; tenant: {id: string; name: string; reference: string} | null; membership: AdminMembership | null; entitled: boolean; entitlements: readonly string[]; entitlementPlanVersionId?:string|null; now?: number; verifiedFounderTenantRole?: TenantAdminRole | null }): AdminContext {
   if (!input.actorId) throw new AdminDenied("FORBIDDEN", 401);
   if (input.scope === "platform" && !input.founder) throw new AdminDenied("ROLE_DENIED");
   if (input.scope === "platform" && input.tenant) throw new AdminDenied("TENANT_DENIED");
   if (input.scope === "tenant" && !input.tenant) throw new AdminDenied("TENANT_DENIED");
-  if (input.scope === "tenant" && !input.founder) {
+  const mustUseTenantRole = input.scope === "tenant" && (!input.founder || input.verifiedFounderTenantRole !== undefined);
+  let authoritySource: AdminContext['authoritySource'] = "platform_superadmin";
+  if (mustUseTenantRole) {
     if (!activeAdminMembership(input.membership, input.now) || input.membership?.organization_id !== input.tenant?.id) throw new AdminDenied("TENANT_DENIED");
-    if (!adminRole(input.membership?.role)) throw new AdminDenied("ROLE_DENIED");
+    const role = adminRole(input.membership?.role);
+    if (!role || (input.founder && input.verifiedFounderTenantRole !== role)) throw new AdminDenied("ROLE_DENIED");
     if (!input.entitled) throw new AdminDenied("ENTITLEMENT_DENIED");
+    authoritySource = role;
   }
   return { scope: input.scope, activeTenantId: input.tenant?.id ?? null, tenantName: input.tenant?.name ?? null, tenantReference: input.tenant?.reference ?? null,
     actorId: input.actorId, actorPlatformRole: input.founder ? "platform_superadmin" : null,
-    actorTenantMembership: input.membership, authoritySource: input.founder ? "platform_superadmin" : adminRole(input.membership?.role)!,
+    actorTenantMembership: input.membership, authoritySource,
     permissions: ["READ", "ADMIN"], entitlements: input.entitlements, entitlementPlanVersionId:input.entitlementPlanVersionId ?? null };
 }
 export const ADMIN_SECTIONS = [

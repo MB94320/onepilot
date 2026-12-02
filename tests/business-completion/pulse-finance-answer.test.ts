@@ -51,3 +51,18 @@ test('a relative month crossing a year is resolved before the fixture fallback',
   assert.equal(pulseFinanceScope({question:'Quelle est la marge le mois prochain ?',language:'FR',context},'2026-12-01')?.period,'2027-01');
   assert.equal(pulseFinanceScope({question:'What was the margin last month?',language:'EN',context},'2027-01-02')?.period,'2026-12');
 });
+
+test('Pulse conserve le portefeuille lors de deux relances courtes sur la période', () => {
+  const previousQuestion = 'Quelle est la marge sur tous les projets ?';
+  const client = '00000000-0000-4000-8000-000000000012';
+  for (const [question, period] of [['En novembre ?', '2026-11'], ['2026-12', '2026-12']]) {
+    const input = {
+      question, previousQuestion, language:'FR' as const,
+      context:{project:'PRJ-2026-003', client, period:'2026-10'},
+    };
+    assert.deepEqual(pulseFinanceScope(input, '2026-12-02'), {intent:'margin', refs:[], client:null, period});
+  }
+  assert.deepEqual(pulseFinanceScope({
+    question:'Qu’en est-il de PRJ-2026-004 en novembre ?', previousQuestion, language:'FR', context:{},
+  }, '2026-12-02'), {intent:'margin', refs:['PRJ-2026-004'], client:null, period:'2026-11'});
+});

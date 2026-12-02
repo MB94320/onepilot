@@ -23,7 +23,10 @@ const topics = [
 export type PulseChatTopic = {domain: string; intent: string};
 
 export function pulseChatIsFollowUp(question: string) {
-  return /^(et|and|what about|pour|for|sur|in)\b/i.test(question.trim());
+  const normalized = question.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  return /^(?:et|and|aussi|also|what about|pour|for|sur|in|idem|same|qu['’]en est-il)\b/.test(normalized)
+    || /^(?:en|au) (?:ce mois|mois|\d{4}|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\b/.test(normalized)
+    || /^(?:(?:ce mois(?:-ci)?|mois (?:dernier|prochain)|(?:this|last|next) month)|\d{4}-(?:0[1-9]|1[0-2]))[.!?]?$/.test(normalized);
 }
 
 export function pulseChatSources(
@@ -38,7 +41,7 @@ export function pulseChatSources(
   for (const [domain,intent,pattern] of topics) {
     if (!matching.has(domain) && pattern.test(normalized)) matching.set(domain,intent);
   }
-  if (!matching.size && fallback && /^(et(?:\s|$)|aussi\b|also\b|and\b|what about\b|qu.en est-il\b|idem\b|same\b)/.test(normalized.trim())) {
+  if (!matching.size && fallback && pulseChatIsFollowUp(question)) {
     const previous:readonly PulseChatTopic[] = "domain" in fallback ? [fallback] : fallback;
     for (const {domain,intent} of previous) matching.set(domain,intent);
   }

@@ -106,10 +106,47 @@ BEGIN
   SELECT jsonb_agg(value ORDER BY value->>'category') INTO v_balances FROM jsonb_array_elements(v_balances);
   RETURN jsonb_build_object('version',1,'scope',v_scope,'balances',v_balances,
     'sourceDocument',p_snapshot->'sourceDocument','turnover',v_turnover);
+EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow THEN
+  RAISE EXCEPTION 'FINANCE_BFR_INVALID_TURNOVER' USING ERRCODE='22023';
 END
 $body$;
 REVOKE ALL ON FUNCTION p6one_finance_bfr.validate_snapshot(jsonb,uuid,date,text)
   FROM PUBLIC, anon, authenticated, service_role;
+
+-- This organisation-wide surface requires an exact Cash grant. The existing
+-- Finance-period resolver still guards Billing and Margins independently.
+CREATE FUNCTION p6one_finance_bfr.cash_allowed(p_tenant uuid,p_action text)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $body$
+  WITH cutoff AS MATERIALIZED (SELECT clock_timestamp() AS checked_at), eligible AS (
+    SELECT g.effect,
+      EXISTS (SELECT FROM unnest(g.submodule_keys) k WHERE lower(btrim(k))='finance.cash') AS exact_scope,
+      lower(btrim(coalesce(
+        CASE jsonb_typeof(matrix.entry)
+          WHEN 'string' THEN matrix.entry #>> '{}'
+          WHEN 'object' THEN matrix.entry->>'level'
+        END, g.access_level))) AS access_level,
+      coalesce(cardinality(g.action_keys),0)=0
+        OR EXISTS (SELECT FROM unnest(g.action_keys) a WHERE lower(btrim(a))=p_action) AS matches_action
+    FROM public.platform_access_grants g
+    LEFT JOIN LATERAL (
+      SELECT value AS entry FROM jsonb_each(
+        CASE WHEN jsonb_typeof(g.permission_matrix)='object' THEN g.permission_matrix ELSE '{}'::jsonb END)
+      WHERE lower(btrim(key))='finance.cash' ORDER BY key LIMIT 1
+    ) matrix ON true
+    CROSS JOIN cutoff
+    WHERE g.organization_id=p_tenant AND g.module_key='finance'
+      AND (g.user_id=auth.uid() OR (g.user_id IS NULL AND g.employee_id=public.current_hr_employee_id(p_tenant)))
+      AND (coalesce(cardinality(g.submodule_keys),0)=0 OR
+        EXISTS (SELECT FROM unnest(g.submodule_keys) k WHERE lower(btrim(k))='finance.cash'))
+      AND g.status='active' AND g.suspended_at IS NULL AND g.archived_at IS NULL
+      AND g.starts_at<=cutoff.checked_at AND (g.ends_at IS NULL OR g.ends_at>cutoff.checked_at)
+  )
+  SELECT coalesce(p_action IN ('view','create','edit') AND NOT bool_or(effect='deny' AND matches_action)
+    AND bool_or(effect='allow' AND exact_scope AND matches_action AND
+      (access_level IN ('edit','admin') OR (p_action='view' AND access_level='view'))),false)
+  FROM eligible;
+$body$;
+REVOKE ALL ON FUNCTION p6one_finance_bfr.cash_allowed(uuid,text) FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE FUNCTION p6one_finance_bfr.statement(
   p_tenant uuid,p_date date,p_currency text,p_action text,p_revision integer,p_snapshot jsonb
@@ -124,12 +161,13 @@ DECLARE
   v_permission text;
   v_writable boolean;
   v_currency text;
+  v_reporting_policy text := 'not_required';
 BEGIN
   PERFORM p6one_session_read.require_active(true);
-  IF v_actor IS NULL OR p_tenant IS NULL OR public.is_organization_member(p_tenant) IS NOT TRUE
-    OR coalesce(public.current_organization_role(p_tenant),'') NOT IN ('tenant_owner','tenant_admin','manager','member')
+  IF v_actor IS NULL OR p_tenant IS NULL OR auth.jwt()->>'aal' IS DISTINCT FROM 'aal2'
+    OR public.is_organization_member(p_tenant) IS NOT TRUE OR public.is_platform_superadmin() IS NOT FALSE
     OR public.p6one_authorize(p_tenant,'finance','READ') IS NOT TRUE
-    OR p6one_finance_period.scope_allowed(p_tenant,'finance.cash','view') IS NOT TRUE THEN
+    OR p6one_finance_bfr.cash_allowed(p_tenant,'view') IS NOT TRUE THEN
     RAISE EXCEPTION 'FINANCE_BFR_DENIED' USING ERRCODE='42501';
   END IF;
   IF p_date IS NULL OR p_date < DATE '1900-01-01' OR p_date >= DATE '2200-01-01'
@@ -140,16 +178,25 @@ BEGIN
   END IF;
   IF p_action='save' THEN
     PERFORM pg_advisory_xact_lock(hashtextextended(concat('finance-bfr:',p_tenant,':',p_date,':',p_currency),0));
+    IF p6one_finance_bfr.cash_allowed(p_tenant,'view') IS NOT TRUE THEN
+      RAISE EXCEPTION 'FINANCE_BFR_DENIED' USING ERRCODE='42501';
+    END IF;
   END IF;
   SELECT * INTO v_current FROM p6one_finance_bfr.revisions
     WHERE organization_id=p_tenant AND reporting_date=p_date AND currency=p_currency
     ORDER BY revision DESC LIMIT 1;
   v_permission := CASE WHEN v_current.revision IS NULL THEN 'create' ELSE 'edit' END;
   v_writable := public.p6one_authorize(p_tenant,'finance','WRITE') IS TRUE AND
-    p6one_finance_period.scope_allowed(p_tenant,'finance.cash',v_permission) IS TRUE;
+    p6one_finance_bfr.cash_allowed(p_tenant,v_permission) IS TRUE;
   IF v_writable THEN
-    v_currency := public.p6_money_reporting_context(p_tenant,'finance','tenant',NULL,p_date)->>'reporting_currency';
-    v_writable := v_currency IS NOT DISTINCT FROM p_currency;
+    IF to_regprocedure('public.p6_money_reporting_context(uuid,text,text,uuid,date)') IS NULL THEN
+      v_reporting_policy := 'unavailable';
+    ELSE
+      v_currency := public.p6_money_reporting_context(p_tenant,'finance','tenant',NULL,p_date)->>'reporting_currency';
+      v_reporting_policy := CASE WHEN v_currency IS NULL THEN 'not_configured'
+        WHEN v_currency=p_currency THEN 'ready' ELSE 'mismatch' END;
+    END IF;
+    v_writable := v_reporting_policy='ready';
   END IF;
   IF p_action='save' THEN
     IF NOT v_writable THEN RAISE EXCEPTION 'FINANCE_BFR_WRITE_DENIED' USING ERRCODE='42501'; END IF;
@@ -161,8 +208,11 @@ BEGIN
       INSERT INTO p6one_finance_bfr.revisions(organization_id,reporting_date,currency,revision,snapshot,created_by)
       VALUES (p_tenant,p_date,p_currency,coalesce(v_current.revision,0)+1,v_normalized,v_actor)
       RETURNING * INTO v_current;
+      INSERT INTO public.canonical_audit_events(actor_user_id,organization_id,action_key,target_type,target_id,result,metadata)
+      VALUES(v_actor,p_tenant,'finance.bfr_statement.save','finance_bfr_statement',p_tenant,'success',
+        jsonb_build_object('reportingDate',p_date,'currency',p_currency,'revision',v_current.revision));
     END IF;
-    v_writable := p6one_finance_period.scope_allowed(p_tenant,'finance.cash','edit') IS TRUE;
+    v_writable := p6one_finance_bfr.cash_allowed(p_tenant,'edit') IS TRUE;
   END IF;
   v_selected := v_current.snapshot;
   IF p_action='get' AND p_revision IS NOT NULL THEN
@@ -179,7 +229,7 @@ BEGIN
   RETURN jsonb_build_object('canWrite',v_writable,'currentRevision',coalesce(v_current.revision,0),
     'selectedRevision',CASE WHEN p_action='get' THEN coalesce(p_revision,v_current.revision) ELSE v_current.revision END,
     'snapshot',v_selected,'history',v_history,
-    'currencyMismatch', v_currency IS NOT NULL AND v_currency<>p_currency);
+    'currencyMismatch',v_reporting_policy='mismatch','reportingPolicy',v_reporting_policy);
 END
 $body$;
 REVOKE ALL ON FUNCTION p6one_finance_bfr.statement(uuid,date,text,text,integer,jsonb)
