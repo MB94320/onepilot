@@ -65,11 +65,14 @@ export function resolveAdminContext(input: { scope: AdminScope; actorId: string 
   if (input.scope === "platform" && !input.founder) throw new AdminDenied("ROLE_DENIED");
   if (input.scope === "platform" && input.tenant) throw new AdminDenied("TENANT_DENIED");
   if (input.scope === "tenant" && !input.tenant) throw new AdminDenied("TENANT_DENIED");
-  const mustUseTenantRole = input.scope === "tenant" && (!input.founder || input.verifiedFounderTenantRole !== undefined);
+  const mustUseTenantRole = input.scope === "tenant" && (
+    !input.founder || input.verifiedFounderTenantRole !== undefined || adminRole(input.membership?.role) !== null
+  );
   let authoritySource: AdminContext['authoritySource'] = "platform_superadmin";
   if (mustUseTenantRole) {
     if (!activeAdminMembership(input.membership, input.now) || input.membership?.organization_id !== input.tenant?.id) throw new AdminDenied("TENANT_DENIED");
     const role = adminRole(input.membership?.role);
+    if (input.founder && input.verifiedFounderTenantRole === undefined) throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
     if (!role || (input.founder && input.verifiedFounderTenantRole !== role)) throw new AdminDenied("ROLE_DENIED");
     if (!input.entitled) throw new AdminDenied("ENTITLEMENT_DENIED");
     authoritySource = role;

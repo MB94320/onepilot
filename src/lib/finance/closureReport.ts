@@ -1,4 +1,5 @@
 import {financeClosurePeriodCoverage, type financeClosureReview} from "./closureReview.ts";
+import type {ClosureReviewSelection, ClosureReviewState} from "./closureReviewWorkflow.ts";
 import type {OnepilotPdfConfig} from "../projects/onepilotPdf.ts";
 
 const copy = {
@@ -80,5 +81,63 @@ export function financeClosureReport(rows: ReturnType<typeof financeClosureRevie
       {label: labels.undated, value: coverage.undated},
     ],
     tables,
+  };
+}
+
+
+const trackingCopy = {
+  FR: {
+    title: "Suivi de la revue de gestion", subtitle: "État enregistré et dernières révisions",
+    context: "Cette revue opérationnelle n’emporte ni approbation ni verrouillage comptable.",
+    scope: "Périmètre", project: "Projet", organization: "Organisation", period: "Période",
+    current: "Revue enregistrée", revision: "Révision", state: "État", dueDate: "Échéance", updatedAt: "Date de révision (UTC)",
+    planned: "Planifiée", in_review: "En cours de revue", reviewed: "Revue opérationnelle effectuée",
+    reviewer: "Responsable", none: "Non attribuée", self: "Vous", other: "Autre membre",
+    history: "Dernières révisions", author: "Auteur de la révision",
+  },
+  EN: {
+    title: "Management review tracking", subtitle: "Saved review and recent revisions",
+    context: "This operational review does not approve or lock the accounting close.",
+    scope: "Scope", project: "Project", organization: "Organisation", period: "Period",
+    current: "Saved review", revision: "Revision", state: "Status", dueDate: "Due date", updatedAt: "Revision date (UTC)",
+    planned: "Planned", in_review: "In review", reviewed: "Operational review complete",
+    reviewer: "Reviewer", none: "Unassigned", self: "You", other: "Another member",
+    history: "Recent revisions", author: "Revision author",
+  },
+} as const;
+
+/** Report on one authorized, saved review. Private notes stay in the application. */
+export function financeClosureTrackingReport(
+  selection: ClosureReviewSelection,
+  state: ClosureReviewState,
+  language: keyof typeof trackingCopy,
+  projectLabel?: string,
+): OnepilotPdfConfig | null {
+  const {review, history} = state;
+  if (!review || state.sourceReady === false || (selection.scope === "project" && !projectLabel)) return null;
+  const labels = trackingCopy[language];
+  const yearly = selection.scope === "organization" && selection.kind === "year";
+  return {
+    brand: "p6one", language: language === "FR" ? "fr" : "en", compactTables: true,
+    title: labels.title, subtitle: labels.subtitle, context: labels.context, hideKpiHeading: true,
+    filters: {
+      [labels.scope]: labels[selection.scope],
+      [labels.period]: selection.period.slice(0, yearly ? 4 : 7),
+      ...(selection.scope === "project" && {[labels.project]: projectLabel}),
+    },
+    kpis: [],
+    tables: [{
+      title: labels.current,
+      columns: [labels.revision, labels.state, labels.reviewer, labels.dueDate],
+      columnWeights: [0.7, 1.8, 1, 1],
+      rows: [[review.revision, labels[review.status], labels[review.assignment], review.dueDate ?? "—"]],
+    }, {
+      title: labels.history,
+      columns: [labels.revision, labels.state, labels.updatedAt, labels.author],
+      columnWeights: [0.7, 1.8, 1.3, 1],
+      rows: history.map(entry => [
+        entry.revision, labels[entry.status], new Date(entry.updatedAt).toISOString().slice(0, 16).replace("T", " "), labels[entry.updatedBySelf ? "self" : "other"],
+      ]),
+    }],
   };
 }

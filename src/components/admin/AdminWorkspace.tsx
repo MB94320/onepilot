@@ -241,6 +241,7 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
    value:(row:AdminRow)=>isSeatRegister&&kind==="number"?seatNumber(row[key]):scalar(facet?stableValue(row):kind==='date'||kind==='number'?row[key]:displayValue(key,row)),
    displayValue:isSeatRegister||isInvitation||isAudit||isUsers||isSessions||isPrivacy||isOrganizations||isSecurity||isIdentity||isAlert?(row:AdminRow)=>displayValue(key,row):undefined,
    filter:kind?{kind,options}:undefined,render:(row:AdminRow)=>{
+  if (key === 'modules' && isUsers && (row[key] == null || row[key] === 'Non renseigné')) return userCopy.unknown;
   if(key==='modules'||key==='module_keys')return <P6Domains domains={moduleKeys(row[key]).filter(key=>key!=='Non renseigné')}/>;
   if(isSecurity&&key==='mfa')return <P6SemanticBadge label={adminSecurityValue(key,row[key],language)} semanticValue={adminSecurityFacet(key,row[key])} tone={row[key]===true?'success':row[key]===false?'warning':'neutral'}/>;
   if(isInvitation&&(key==='status'||key==='delivery_state')){

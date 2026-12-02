@@ -43,34 +43,36 @@ export const getAdminContext = cache(async (scope: AdminScope, reference?: strin
     if(!activeAdminMembership(membership))throw new AdminDenied("TENANT_DENIED");
     if(!adminRole(membership?.role))throw new AdminDenied("ROLE_DENIED");
   }
-  // LOT1 authority remains canonical; explicit role boundary cannot be bypassed by a grant.
-  const permission = await db.rpc("p6one_authorize" as never,{p_organization_id:org.id,p_module_key:"admin",p_permission_key:"ADMIN"} as never);
-  if (permission.error) {
-    if (permission.error.code === "42501" || permission.error.message === "INVALID_ROLE") throw new AdminDenied("ROLE_DENIED");
-    throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
-  }
+
+  let entitled: boolean;
   let verifiedFounderTenantRole: ReturnType<typeof adminRole> | undefined;
-  if (founder && activeAdminMembership(membership) && adminRole(membership?.role)) {
+  if (founder && adminRole(membership?.role)) {
+    if (!activeAdminMembership(membership)) throw new AdminDenied("TENANT_DENIED");
     if ((await cookies()).has(ROLE_SIMULATION_COOKIE)) throw new AdminDenied("ROLE_DENIED");
     const verified = await db.rpc("p6_admin_verified_tenant_role" as never,{p_organization_id:org.id} as never);
-    if (verified.error) {
-      // Preserve the installed legacy platform context only before candidate cutover.
-      if (verified.error.code !== "PGRST202" || !verified.error.message.includes("p6_admin_verified_tenant_role")) {
-        throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
-      }
-    } else if (verified.data === "tenant_owner" || verified.data === "tenant_admin" || verified.data === null) {
-      verifiedFounderTenantRole = verified.data;
-      if (verifiedFounderTenantRole === null) throw new AdminDenied("ROLE_DENIED");
-    } else {
+    if (verified.error) throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
+    if (verified.data === null) throw new AdminDenied("ROLE_DENIED");
+    if (verified.data !== "tenant_owner" && verified.data !== "tenant_admin") {
       throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
     }
+    if (verified.data !== adminRole(membership?.role)) throw new AdminDenied("ROLE_DENIED");
+    verifiedFounderTenantRole = verified.data;
+    // The tenant attestation already includes the plan and explicit-deny checks.
+    entitled = true;
+  } else {
+    const permission = await db.rpc("p6one_authorize" as never,{p_organization_id:org.id,p_module_key:"admin",p_permission_key:"ADMIN"} as never);
+    if (permission.error) {
+      if (permission.error.code === "42501" || permission.error.message === "INVALID_ROLE") throw new AdminDenied("ROLE_DENIED");
+      throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
+    }
+    entitled = permission.data === true;
   }
   const subscription = await db.from("platform_subscriptions").select("plan_version_id").eq("organization_id",org.id).eq("is_current",true).maybeSingle();
   if (subscription.error) throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
   const entitlement = subscription.data ? await db.from("canonical_plan_entitlements" as never).select("entitlement_key,enabled").eq("plan_version_id",subscription.data.plan_version_id) : {data:[],error:null};
   if (entitlement.error) throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
   const keys = (entitlement.data as unknown as Array<{entitlement_key:string;enabled:boolean}> ?? []).filter(e=>e.enabled).map(e=>e.entitlement_key);
-  const context = resolveAdminContext({scope, actorId:user.id, founder, tenant:{id:org.id,name:org.name,reference:org.slug || org.id}, membership, verifiedFounderTenantRole, entitled:permission.data === true, entitlements:keys,entitlementPlanVersionId:subscription.data?.plan_version_id ?? null});
+  const context = resolveAdminContext({scope, actorId:user.id, founder, tenant:{id:org.id,name:org.name,reference:org.slug || org.id}, membership, verifiedFounderTenantRole, entitled, entitlements:keys,entitlementPlanVersionId:subscription.data?.plan_version_id ?? null});
   const capability = await db.rpc("p6_admin_membership_capabilities" as never, {p_tenant:org.id} as never);
   if (capability.error?.code === "PGRST202" && capability.error.message.includes("p6_admin_membership_capabilities")) return context;
   return {...context, membershipLifecycleActions: capability.error ? [] : adminMembershipLifecycleActions(capability.data, context.authoritySource)};

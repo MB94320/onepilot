@@ -112,9 +112,9 @@ export function FinanceClosureReview({
         <p className="mt-1">{labels.revenueTerms}</p>
       </P6CoverageNotice>
       {organizationId && <>
-        <FinanceClosureTracking key={`${organizationId}:project`} scope="project" language={language} organizationId={organizationId}
+        <FinanceClosureTracking key={`${organizationId}:project`} scope="project" language={language} organizationId={organizationId} canExport={canExport}
           projects={closureReviewProjects(rows)} />
-        <FinanceClosureTracking key={`${organizationId}:organization`} scope="organization" language={language} organizationId={organizationId}
+        <FinanceClosureTracking key={`${organizationId}:organization`} scope="organization" language={language} organizationId={organizationId} canExport={canExport}
           defaultMonth={coverage?.entries.find(entry => entry.kind === "month")?.period} />
       </>}
       {allReviewRows.length > 0 && <details className="group mt-3" onToggle={event => setReportOpen(event.currentTarget.open)}>

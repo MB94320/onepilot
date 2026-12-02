@@ -66,10 +66,12 @@ test("Founder uses the verified tenant role without losing the separate platform
 test("Founder port uses the active tenant role attestation and denies unverifiable results",()=>{
  const port=readFileSync("src/lib/server/admin/context.ts","utf8");
  const view=readFileSync("src/components/admin/AdminWorkspace.tsx","utf8");
- assert.match(port,/founder && activeAdminMembership\(membership\) && adminRole\(membership\?\.role\)/);
+ assert.ok(port.includes('founder && adminRole(membership?.role)'));
  assert.match(port,/cookies\(\)\)\.has\(ROLE_SIMULATION_COOKIE\)/);
  assert.match(port,/p6_admin_verified_tenant_role" as never,\{p_organization_id:org\.id\}/);
- assert.match(port,/verifiedFounderTenantRole === null\) throw new AdminDenied\("ROLE_DENIED"\)/);
+ assert.ok(port.includes('if (verified.data === null) throw new AdminDenied("ROLE_DENIED")'));
+ assert.ok(port.includes('if (verified.error) throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE")'));
+ assert.ok(port.includes('if (verified.data !== adminRole(membership?.role)) throw new AdminDenied("ROLE_DENIED")'));
  assert.match(view,/context\.authoritySource==='platform_superadmin'\?invitationCopy\.platformAuthority/);
 });
 
@@ -91,4 +93,13 @@ test("Membership capabilities require the matching tenant authority and only exp
  assert.deepEqual(adminMembershipLifecycleActions(data,"tenant_owner"),[]);
  assert.deepEqual(adminMembershipLifecycleActions({authority:"tenant_admin",actions:["set_membership_role"]},"tenant_admin"),[]);
  assert.deepEqual(adminMembershipLifecycleActions(null,"tenant_admin"),[]);
+});
+
+test("Missing Founder tenant attestation never falls back to platform authority", () => {
+ const tenantFounder={...base,founder:true};
+ assert.throws(()=>resolveAdminContext(tenantFounder),/SOURCE_OF_TRUTH_UNAVAILABLE/);
+ assert.throws(()=>resolveAdminContext({...tenantFounder,membership:{...member,status:"suspended"}}),/TENANT_DENIED/);
+ assert.throws(()=>resolveAdminContext({...tenantFounder,membership:{...member,organization_id:"B"}}),/TENANT_DENIED/);
+ assert.equal(resolveAdminContext({...tenantFounder,scope:"platform",tenant:null}).authoritySource,"platform_superadmin");
+ assert.equal(resolveAdminContext({...tenantFounder,membership:{...member,role:"external"}}).authoritySource,"platform_superadmin");
 });

@@ -7,6 +7,7 @@ export type OnepilotPdfConfig = {
   brand?: "p6one";
   language?: "fr" | "en";
   compactTables?: boolean;
+  hideKpiHeading?: boolean;
   logoBytes?: Uint8Array;
   title: string;
   subtitle: string;
@@ -83,7 +84,7 @@ export async function buildOnepilotPdf(config: OnepilotPdfConfig): Promise<Uint8
   paragraph(english?"Document references":config.brand==='p6one'?"Références du document":"Périmètre et filtres actifs",12,true);
   const filters=Object.entries(config.filters).filter(([,v])=>v!=null&&v!==""&&v!=="all"&&(!Array.isArray(v)||v.length));
   paragraph(filters.length?filters.map(([k,v])=>`${k} : ${Array.isArray(v)?v.join(", "):String(v)}`).join(" ; "):"Aucun filtre supplémentaire. Périmètre des données autorisées fourni par cette page.",9);
-  paragraph(english?"Financial summary":config.brand==='p6one'?"Synthèse économique":"Indicateurs clés",12,true);
+  if (!config.hideKpiHeading) paragraph(english?"Financial summary":config.brand==='p6one'?"Synthèse économique":"Indicateurs clés",12,true);
   for(const kpi of config.kpis)paragraph(`${kpi.label} : ${clean(kpi.value)}`,11);
   const content = (tables: OnepilotPdfTable[], charts: OnepilotPdfChart[]) => {
   for(const chart of charts) {

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {PDFDocument} from "pdf-lib";
-import {financeClosureReport} from "../../src/lib/finance/closureReport.ts";
+import type {ClosureReviewSelection, ClosureReviewState} from "../../src/lib/finance/closureReviewWorkflow.ts";
+import {financeClosureReport, financeClosureTrackingReport} from "../../src/lib/finance/closureReport.ts";
 import {financeClosureReview, type FinanceClosureSourceRow} from "../../src/lib/finance/closureReview.ts";
 import {buildOnepilotPdf} from "../../src/lib/projects/onepilotPdf.ts";
 
@@ -39,4 +40,42 @@ test("Golden PDF renders the management report in both languages", async () => {
     assert.ok(pdf.getPageCount() >= 1);
     assert.ok(pdf.getPages().every(page => page.getWidth() > page.getHeight()));
   }
+});
+
+const trackingState = {
+  canWrite: false,
+  sourceReady: true,
+  review: {revision: 2, status: "reviewed", assignment: "other", dueDate: "2026-12-15", memo: "PRIVATE_REVIEW_NOTE"},
+  history: [
+    {revision: 2, status: "reviewed", updatedAt: "2026-12-13T10:20:00.000Z", updatedBySelf: false},
+    {revision: 1, status: "in_review", updatedAt: "2026-12-12T10:20:00.000Z", updatedBySelf: true},
+  ],
+} satisfies ClosureReviewState;
+const projectSelection = {
+  scope: "project", organizationId: "internal-org-id", projectId: "internal-project-id", period: "2026-12-01",
+} satisfies ClosureReviewSelection;
+
+test("saved tracking exports the exact scope and revision history in both languages", async () => {
+  const cases = [
+    {selection: projectSelection, language: "FR", projectLabel: "PRJ-2026-003", expected: {"Périmètre": "Projet", "Période": "2026-12", Projet: "PRJ-2026-003"}},
+    {selection: {scope: "organization", kind: "year", organizationId: "internal-org-id", period: "2026-01-01"},
+      language: "EN", expected: {Scope: "Organisation", Period: "2026"}},
+  ] as const;
+  for (const {selection, language, expected, ...specific} of cases) {
+    const report = financeClosureTrackingReport(selection, trackingState, language, "projectLabel" in specific ? specific.projectLabel : undefined);
+    assert.ok(report);
+    assert.deepEqual(report.filters, expected);
+    assert.deepEqual(report.tables[1].rows.map(row => row[0]), [2, 1]);
+    assert.doesNotMatch(JSON.stringify(report), /PRIVATE_REVIEW_NOTE|internal-(org|project)-id/);
+    const bytes = await buildOnepilotPdf({...report, generatedAt: "2026-12-13T12:00:00.000Z"});
+    const pdf = await PDFDocument.load(bytes);
+    assert.equal(pdf.getTitle(), report.title);
+    assert.ok(pdf.getPageCount() >= 1);
+  }
+});
+
+test("tracking export is unavailable for an absent review or unverified project source", () => {
+  assert.equal(financeClosureTrackingReport(projectSelection, {...trackingState, sourceReady: false}, "FR", "PRJ-2026-003"), null);
+  assert.equal(financeClosureTrackingReport(projectSelection, {...trackingState, review: null, history: []}, "FR", "PRJ-2026-003"), null);
+  assert.equal(financeClosureTrackingReport(projectSelection, trackingState, "FR"), null);
 });

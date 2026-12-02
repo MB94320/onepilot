@@ -3,6 +3,10 @@
 import {useState, type FormEvent} from "react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {ChevronDown} from "lucide-react";
+import {P6ExportPolicyProvider, useP6ExportPolicy} from "@/components/p6/P6ExportPolicy";
+import OnepilotPdfButton from "@/components/projects/OnepilotPdfButton";
+import {financeClosureTrackingReport} from "@/lib/finance/closureReport";
+import {authorizeP6Export} from "@/lib/p6-ui/exportAuthorization";
 import {P6Button, P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {createClient} from "@/lib/supabase/client";
 import {formatP6Date, formatP6Month} from "@/lib/p6-ui/formatters";
@@ -32,6 +36,7 @@ const copy = {
     failed: "La revue n’a pas pu être lue ou enregistrée.", readOnly: "Vous disposez d’un accès en lecture.",
     conflict: "L’attribution ou la révision a changé. Rechargez la revue avant de réessayer.",
     invalid: "Vérifiez l’attribution, l’échéance, l’état et le motif. Une revue effectuée doit avoir été entamée.",
+    exportChanged: "La revue a changé. Rechargez-la avant d’exporter.",
     reload: "Recharger", save: "Enregistrer la revue", saved: "Revue enregistrée.", history: "Dernières révisions",
   },
   EN: {
@@ -52,6 +57,7 @@ const copy = {
     failed: "The review could not be loaded or saved.", readOnly: "You have read-only access.",
     conflict: "The assignment or revision changed. Reload the review before retrying.",
     invalid: "Check the assignment, due date, status and reason. A review must be underway before it can be marked reviewed.",
+    exportChanged: "The review changed. Reload it before exporting.",
     reload: "Reload", save: "Save review", saved: "Review saved.", history: "Recent revisions",
   },
 } as const;
@@ -145,11 +151,13 @@ function ClosureReviewEditor({language, state, pending, onSave}: {
   </form>;
 }
 
-function ClosurePeriodReview({language, selection, actorId, onPending}: {
+function ClosurePeriodReview({language, selection, actorId, onPending, canExport, projectLabel}: {
   language: Language; selection: ClosureReviewSelection; actorId: string; onPending: (pending: boolean) => void;
+  canExport: boolean; projectLabel?: string;
 }) {
   const labels = copy[language];
   const cache = useQueryClient();
+  const exportPolicy = useP6ExportPolicy();
   const key = ["finance-closure-review", actorId, selection];
   const query = useQuery({queryKey: key, queryFn: ({signal}) => requestReview(selection, undefined, signal),
     retry: false, gcTime: 0, refetchOnWindowFocus: true, refetchOnReconnect: true});
@@ -160,6 +168,18 @@ function ClosurePeriodReview({language, selection, actorId, onPending}: {
     onSuccess: state => cache.setQueryData(key, state),
   });
   const result = save.error ?? query.error;
+  const exportAllowed = canExport && exportPolicy?.allowed === true;
+  const report = exportAllowed && query.data && !query.isError
+    ? financeClosureTrackingReport(selection, query.data, language, projectLabel)
+    : null;
+  async function authorizeTrackingExport() {
+    await authorizeP6Export(exportPolicy);
+    const fresh = await requestReview(selection);
+    if (!fresh.review || fresh.sourceReady === false || fresh.review.revision !== query.data?.review?.revision) {
+      void query.refetch();
+      throw new Error(labels.exportChanged);
+    }
+  }
   const reload = () => {
     save.reset();
     void query.refetch();
@@ -174,6 +194,10 @@ function ClosurePeriodReview({language, selection, actorId, onPending}: {
       <ClosureReviewEditor language={language} state={query.data}
       key={query.data.review?.revision ?? 0} pending={save.isPending || query.isFetching} onSave={changes => save.mutate(changes)} />}
     {save.isSuccess && <p role="status" className="text-[13px]">{labels.saved}</p>}
+    {report && <P6ExportPolicyProvider value={{allowed: exportAllowed, authorize: authorizeTrackingExport}}>
+      <OnepilotPdfButton config={report} disabled={query.isFetching || save.isPending}
+        fileName={`p6one-closure-review-${selection.scope}-${selection.period.slice(0, selection.scope === "organization" && selection.kind === "year" ? 4 : 7)}`} />
+    </P6ExportPolicyProvider>}
     {query.data && !query.isError && query.data.history.length > 0 && <details className="text-[13px]">
       <summary className="cursor-pointer font-medium">{labels.history}</summary>
       <ol className="mt-1 space-y-1">
@@ -185,7 +209,7 @@ function ClosurePeriodReview({language, selection, actorId, onPending}: {
   </div>;
 }
 
-type FinanceClosureTrackingProps = {language: Language; organizationId: string} & (
+type FinanceClosureTrackingProps = {language: Language; organizationId: string; canExport: boolean} & (
   {scope: "organization"; defaultMonth?: string} | {scope: "project"; projects: readonly ClosureReviewProject[]}
 );
 
@@ -249,7 +273,8 @@ export function FinanceClosureTracking(props: FinanceClosureTrackingProps) {
         </label>}
       </fieldset>}
       {selection && rawUser?.id ? <ClosurePeriodReview key={JSON.stringify([rawUser.id, selection])}
-        language={language} selection={selection} actorId={rawUser.id} onPending={setPending} />
+        language={language} selection={selection} actorId={rawUser.id} onPending={setPending}
+        canExport={props.canExport} projectLabel={project?.label} />
         : <p className="text-[13px]">{selection ? labels.denied : props.scope === "project"
           ? (props.projects.length ? labels.needProject : labels.noProjectPeriods) : labels.needPeriod}</p>}
     </div>}
