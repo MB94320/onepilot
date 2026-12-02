@@ -22,6 +22,10 @@ export type OrganizationAccessRequest = {
   requirePlatformSuperadmin?: boolean;
   /** Require an active tenant membership even when the actor is a Platform Superadmin. */
   requireMembership?: boolean;
+  /** Generic external memberships may be evaluated only against actual grants. */
+  allowExternalGrantOnlyMembership?: boolean;
+  /** Sensitive tenant reads may require real authority even during a role preview. */
+  allowRoleSimulation?: boolean;
   allowDemoExternalFounderFinanceRead?: boolean;
   resource?: { type: OrganizationResourceType; id: string };
 };
@@ -62,7 +66,7 @@ export type PlatformAccessGrant = {
 export type AuthorizationReason =
   | "ALLOWED" | "PLATFORM_SUPERADMIN" | "NO_SESSION" | "INVALID_REQUEST"
   | "ORGANIZATION_NOT_FOUND" | "NO_MEMBERSHIP" | "MEMBERSHIP_INACTIVE"
-  | "MEMBERSHIP_EXPIRED" | "INVALID_ROLE" | "ROLE_DENIED"
+  | "MEMBERSHIP_EXPIRED" | "INVALID_ROLE" | "ROLE_DENIED" | "ROLE_PREVIEW_NOT_AUTHORITY"
   | "RESOURCE_TENANT_MISMATCH" | "GRANT_EXPIRED" | "GRANT_SUSPENDED"
   | "EXPLICIT_DENY" | "GRANT_DENIED" | "SUPERADMIN_INACTIVE" | "PLATFORM_SUPERADMIN_REQUIRED"
   | "AUTHORIZATION_BACKEND_ERROR" | "AUDIT_UNAVAILABLE";
@@ -257,10 +261,13 @@ export function createOrganizationAccessGuard(port: AuthorizationPort) {
           && platformSuperadmin && !context.simulation && !request.requireMembership && !request.resource
           && request.module === "finance" && request.action === "view" && normalize(membership.role) === "external"
           && submodule !== null && ["finance.overview", "finance.billing", "finance.cash"].includes(submodule);
-        if (!role && !platformProjectRead && !platformFinanceDemoRead) return deny("INVALID_ROLE", 403);
+        const externalGrantOnly = request.allowExternalGrantOnlyMembership && !platformSuperadmin
+          && normalize(membership.role) === "external";
+        if (!role && !platformProjectRead && !platformFinanceDemoRead && !externalGrantOnly) return deny("INVALID_ROLE", 403);
         if (role && !platformSuperadmin && request.allowedRoles && !request.allowedRoles.includes(role) && !request.authorizeMembershipRoles) return deny("ROLE_DENIED", 403);
       }
       if (context.simulation) {
+        if (request.allowRoleSimulation === false) return deny("ROLE_PREVIEW_NOT_AUTHORITY", 403);
         if (!platformSuperadmin) return deny(superadminRecord ? "SUPERADMIN_INACTIVE" : "PLATFORM_SUPERADMIN_REQUIRED", 403);
         if (context.simulation.organizationId !== organizationId) return deny("RESOURCE_TENANT_MISMATCH", 404);
         simulatedRole = normalizeRole(context.simulation.role);

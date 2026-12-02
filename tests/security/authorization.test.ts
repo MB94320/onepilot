@@ -220,3 +220,49 @@ test("Finance Pulse DEMO permet seulement la lecture du Founder external vérifi
   await expectError(guard(read,{simulation:{organizationId:"org-a",role:"manager",sessionId:"s"}}),"INVALID_ROLE",403);
   await expectError(createOrganizationAccessGuard({...port,getPlatformSuperadmin:async()=>null})(read),"INVALID_ROLE",403);
 });
+
+test("le registre Pilotage ne transforme ni Founder ni aperçu en droits métier", async () => {
+  const request = { orgId: "tenant-a", ...PILOT_ROUTE_POLICIES.accessRegistry } as const;
+  const grant = { ...baseGrant, moduleKey: "pilotage", submoduleKeys: [request.submodule] };
+  const { port } = makePort({
+    getMembership: async (id) => id === "org-a" ? { role: "external", status: "active" } : null,
+    getPlatformSuperadmin: async () => ({ status: "active" }),
+    getGrants: async () => [],
+  });
+  const denied = createOrganizationAccessGuard(port);
+  await expectError(denied(request), "GRANT_DENIED", 403);
+  const delegated = createOrganizationAccessGuard({ ...port, getGrants: async () => [grant] });
+  assert.equal((await delegated(request)).decisionSource, "grant");
+  await expectError(delegated({ ...request, orgId: "tenant-b" }), "NO_MEMBERSHIP", 403);
+  await expectError(delegated(request, {
+    simulation: { organizationId: "org-a", role: "owner", sessionId: "preview" },
+  }), "ROLE_PREVIEW_NOT_AUTHORITY", 403);
+  const sharingAsMember = createOrganizationAccessGuard({
+    ...port,
+    getMembership: async () => ({ role: "member", status: "active" }),
+    getPlatformSuperadmin: async () => null,
+    getGrants: async () => [grant],
+  });
+  await expectError(sharingAsMember({ orgId: "tenant-a", ...PILOT_ROUTE_POLICIES.accessSharing }), "GRANT_DENIED", 403);
+});
+
+test("les droits Pilotage réels et les refus explicites restent indépendants des rôles et actions", async () => {
+  const request = { orgId: "tenant-a", ...PILOT_ROUTE_POLICIES.accessRegistry } as const;
+  const grant = { ...baseGrant, moduleKey: "pilotage", submoduleKeys: [request.submodule] };
+  const { port } = makePort({
+    getMembership: async () => ({ role: "owner", status: "active" }),
+    getGrants: async () => [],
+  });
+  assert.equal((await createOrganizationAccessGuard(port)(request)).decisionSource, "membership_role");
+  const blocked = createOrganizationAccessGuard({ ...port, getGrants: async () => [{ ...grant, effect: "deny" }] });
+  await expectError(blocked(request), "EXPLICIT_DENY", 403);
+  const reader = { ...port, getMembership: async () => ({ role: "reader", status: "active" }) };
+  const expired = createOrganizationAccessGuard({
+    ...reader, getGrants: async () => [{ ...grant, endsAt: "2026-01-01T00:00:00.000Z" }],
+  });
+  await expectError(expired(request), "GRANT_EXPIRED", 403);
+  const unrelated = createOrganizationAccessGuard({
+    ...reader, getGrants: async () => [{ ...grant, submoduleKeys: ["objectifs"] }],
+  });
+  await expectError(unrelated(request), "GRANT_DENIED", 403);
+});

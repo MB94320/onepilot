@@ -29,7 +29,9 @@ test('historical access route mounts a bilingual register and preserves the audi
   const layout=readFileSync('src/app/[orgId]/(protected)/pilotage/acces-partage/layout.tsx','utf8');
   const page=readFileSync('src/components/access/PlatformAccessPage.tsx','utf8');
   assert.match(route,/<PlatformAccessPage params=\{params\}/);
-  assert.match(layout,/guardOrganizationRoute\(\{ orgId, \.\.\.PILOT_ROUTE_POLICIES\.accessSharing/);
+  assert.match(layout,/requireOrganizationAccess\(\{ orgId, \.\.\.PILOT_ROUTE_POLICIES\.accessRegistry/);
+  assert.match(layout,/<P6ModuleDenied orgId=\{orgId\} reason=/);
+  assert.doesNotMatch(layout,/select-organization/);
   assert.match(page,/organizationId&&canAdmin\?.*\/admin\/utilisateurs/);
   assert.match(page,/\.eq\("organization_id",organizationId\)/);
   assert.match(page,/if\(canReadResources\)\{[\s\S]*?\.eq\("organization_id",organizationId\)\.in\("id",employeeIds\.slice/);
