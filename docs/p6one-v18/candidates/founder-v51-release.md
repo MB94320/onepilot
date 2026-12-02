@@ -26,7 +26,7 @@ Le catalogue SQL emploie READ, WRITE, VALIDATE, APPROVE, SHARE, ADMIN et EXPORT.
 ## Qualification et limites
 
 - founder-v51-canonical-authority.ps1 utilise PostgreSQL local sans réseau. Il vérifie les sept actions sur ASTERIA, NEXA et ORION, un utilisateur ordinaire, la licence interne, une écriture et lecture RLS, les objets, les veto tenant et sous-module, l’émetteur, la session, AAL2, une adhésion suspendue et le rollback.
-- tests/business-completion/billing-bdf-issue.ps1 -TenantMode rejoue le résolveur et les RPC exactes ensemble pour brouillon, registre, émission BL, source du PDF et veto export. La suite complémentaire couvre l’allocation et l’émission BdF partielle, la concurrence et le rollback.
+- tests/business-completion/billing-bdf-issue.ps1 -TenantMode rejoue le résolveur et les RPC exactes ensemble pour brouillon, registre, émission BL, source du PDF et veto export. Le couplage réel vérifie aussi le BL de 100 €, son acceptation avec preuve GED privée synthétique, le BdF partiel de 40 €, le rejeu sans doublon et le refus d’allouer 70 € sur un solde de 60 €. La suite complémentaire couvre la concurrence et le rollback.
 - La qualification PostgreSQL emploie des données et sessions synthétiques. La recette Chrome sous session Founder réelle demeure requise après activation. Aucun appel fournisseur, envoi ni changement Supabase distant.
 
 ## Retour arrière
