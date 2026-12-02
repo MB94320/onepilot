@@ -13,6 +13,7 @@ import { pulseOperationalTopic } from '@/lib/business/pulseOperationalTopic';
 import { readPulseClosure } from '@/lib/server/pulseClosureSource';
 import { readPulseDelayCost } from '@/lib/server/pulseDelayCostSource';
 import { readPulseRiskCash } from '@/lib/server/pulseRiskCashSource';
+import { readPulseSkillWorkload } from '@/lib/server/pulseSkillWorkloadSource';
 import { readPulseDeliveryEvidence } from '@/lib/server/pulseDeliveryEvidenceSource';
 import { readPulseDeliveryBilling } from '@/lib/server/pulseDeliveryBillingSource';
 import { readPulseProjectChain } from '@/lib/server/pulseProjectChainSource';
@@ -84,7 +85,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
                 ? await readPulseDelayCost(source, request.signal)
                 : operational === 'risk-cash'
                   ? await readPulseRiskCash(source, allowDemoExternalFounderFinanceRead, request.signal)
-                  : await readPulseOperationalSource(source, operational);
+                  : operational === 'skill-workload'
+                    ? await readPulseSkillWorkload(source, request.signal)
+                    : await readPulseOperationalSource(source, operational);
       if (result.kind === 'reply') return reply(result.reply);
       if (result.kind === 'denied') return denied();
       if (result.kind === 'invalid') return fail(400, 'Vérifiez les références et la période demandée.', 'Check the requested references and dates.');

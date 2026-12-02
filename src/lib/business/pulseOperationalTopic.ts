@@ -14,6 +14,7 @@ export function pulseOperationalTopic(question: string) {
   if ((delivery || /\b(?:del|liv)-/.test(normalized)) && evidence) return 'delivery-evidence';
   if (/\b(cloture|closing)\b/.test(normalized) && /\b(controles?|control|checks?|verifi\w*|review|ecarts?|pca|fae|cut.off)\b/.test(normalized)
     || /\b(rapproch\w*|reconcil\w*)\b/.test(normalized) && /\b(pca|fae|cut.off)\b/.test(normalized)) return 'closure-review';
+  if (/\b(competences?|skills?)\b/.test(normalized) && /\b(charges?|workload|capacite|capacity|staffing|affectations?|assignments?)\b/.test(normalized)) return 'skill-workload';
   if (/\b(capacite|capacity|staffing)\b/.test(normalized)) return 'capacity';
   return null;
 }
