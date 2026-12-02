@@ -115,10 +115,12 @@ RESET ROLE;
 DO $proof$
 BEGIN
  IF (SELECT count(*) FROM public.platform_access_grants)<>1
- OR (SELECT ends_at-starts_at FROM public.platform_access_grants) IS DISTINCT FROM interval '2 hours'
+ OR (SELECT ends_at FROM public.platform_access_grants) IS DISTINCT FROM
+   (SELECT ends_at FROM p6one_demo_finance_recipe.activation_window WHERE singleton)
  OR (SELECT count(*) FROM public.canonical_access_grants WHERE effect='allow')<>13
  OR EXISTS(SELECT FROM public.canonical_access_grants WHERE effect='allow' AND
-   (permission_key NOT IN ('READ','WRITE') OR (permission_key='WRITE' AND module_key<>'finance') OR ends_at-starts_at<>interval '2 hours'))
+   (permission_key NOT IN ('READ','WRITE') OR (permission_key='WRITE' AND module_key<>'finance')
+       OR ends_at IS DISTINCT FROM (SELECT ends_at FROM p6one_demo_finance_recipe.activation_window WHERE singleton)))
  OR EXISTS(SELECT FROM public.platform_access_grants WHERE submodule_keys<>ARRAY['finance.billing'] OR 'approve'=ANY(action_keys))
  OR has_function_privilege('anon','public.p6_demo_finance_recipe_access(text,uuid,text)','EXECUTE') THEN
   RAISE EXCEPTION 'Scoped expiry or ACL not verified';
@@ -139,7 +141,68 @@ BEGIN
  OR (SELECT role FROM public.organization_members) IS DISTINCT FROM 'owner' THEN
   RAISE EXCEPTION 'Targeted, audited revoke or role preservation failed';
  END IF;
- RAISE NOTICE 'PASS Finance recipe AAL2, named scope, one-use expiry, deny preservation, audit, targeted revoke';
+ RAISE NOTICE 'PASS Finance recipe AAL2, named scope, bounded expiry, deny preservation, audit, targeted revoke';
+END
+$proof$;
+-- Same ID replays the revoked history. A new ID may take over only now.
+SET LOCAL ROLE authenticated;
+SELECT public.p6_demo_finance_recipe_access('orion-owner','10000000-0000-0000-0000-000000000071','activate');
+SELECT public.p6_demo_finance_recipe_access('orion-owner','10000000-0000-0000-0000-000000000072','activate');
+RESET ROLE;
+DO $proof$
+DECLARE second_batch uuid := '10000000-0000-0000-0000-000000000072';
+BEGIN
+ IF (SELECT count(*) FROM p6one_demo_finance_recipe.grant_batches) <> 2
+ OR (SELECT count(*) FROM p6one_demo_finance_recipe.grant_batches WHERE revoked_at IS NULL) <> 1
+ OR (SELECT metadata->>'previousBatchId' FROM public.canonical_audit_events WHERE target_id=second_batch)
+    IS DISTINCT FROM '10000000-0000-0000-0000-000000000071' THEN
+   RAISE EXCEPTION 'Renewal lost historical or audit correlation';
+ END IF;
+ BEGIN
+  UPDATE p6one_demo_finance_recipe.activation_window SET ends_at=clock_timestamp() WHERE singleton;
+  RAISE EXCEPTION 'Window shortened under an active grant';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+END
+$proof$;
+
+-- Age the synthetic history in its original order, then exercise natural expiry
+-- for the second batch without recording a manual revocation.
+UPDATE p6one_demo_finance_recipe.grant_batches SET starts_at=clock_timestamp()-interval '4 hours',
+  ends_at=clock_timestamp()-interval '3 hours' WHERE id='10000000-0000-0000-0000-000000000071';
+UPDATE public.platform_access_grants g SET starts_at=clock_timestamp()-interval '2 hours',
+  ends_at=clock_timestamp()-interval '1 hour' FROM p6one_demo_finance_recipe.grant_batches b
+ WHERE b.id='10000000-0000-0000-0000-000000000072' AND g.id=ANY(b.platform_ids);
+UPDATE public.canonical_access_grants g SET starts_at=clock_timestamp()-interval '2 hours',
+  ends_at=clock_timestamp()-interval '1 hour' FROM p6one_demo_finance_recipe.grant_batches b
+ WHERE b.id='10000000-0000-0000-0000-000000000072' AND g.id=ANY(b.canonical_ids);
+UPDATE p6one_demo_finance_recipe.grant_batches SET starts_at=clock_timestamp()-interval '2 hours',
+  ends_at=clock_timestamp()-interval '1 hour' WHERE id='10000000-0000-0000-0000-000000000072';
+
+UPDATE p6one_demo_finance_recipe.activation_window SET ends_at=clock_timestamp()+interval '3 hours' WHERE singleton;
+SET LOCAL ROLE authenticated;
+SELECT public.p6_demo_finance_recipe_access('orion-owner','10000000-0000-0000-0000-000000000072','activate');
+SELECT public.p6_demo_finance_recipe_access('orion-owner','10000000-0000-0000-0000-000000000073','activate');
+RESET ROLE;
+DO $proof$
+DECLARE third_batch uuid := '10000000-0000-0000-0000-000000000073';
+BEGIN
+ IF (SELECT count(*) FROM p6one_demo_finance_recipe.grant_batches) <> 3
+ OR (SELECT count(*) FROM p6one_demo_finance_recipe.grant_batches WHERE revoked_at IS NULL AND ends_at>clock_timestamp()) <> 1
+ OR (SELECT count(*) FROM p6one_demo_finance_recipe.grant_batches WHERE superseded_at>=ends_at AND revoked_at IS NULL) <> 1
+ OR (SELECT count(*) FROM public.platform_access_grants WHERE status='active' AND ends_at>clock_timestamp()) <> 1
+ OR (SELECT count(*) FROM public.canonical_access_grants WHERE effect='allow' AND revoked_at IS NULL AND ends_at>clock_timestamp()) <> 13
+ OR (SELECT ends_at-starts_at FROM p6one_demo_finance_recipe.grant_batches WHERE id=third_batch) IS DISTINCT FROM interval '2 hours'
+ OR (SELECT metadata->>'previousBatchId' FROM public.canonical_audit_events WHERE target_id=third_batch)
+    IS DISTINCT FROM '10000000-0000-0000-0000-000000000072' THEN
+   RAISE EXCEPTION 'Renewal after natural expiry or TTL maximum failed';
+ END IF;
+ IF EXISTS (
+   SELECT FROM p6one_demo_finance_recipe.grant_batches b
+   JOIN public.platform_access_grants p ON p.id=ANY(b.platform_ids)
+   JOIN public.canonical_access_grants c ON c.id=ANY(b.canonical_ids)
+   WHERE b.id=third_batch AND (p.ends_at<>b.ends_at OR c.ends_at<>b.ends_at)
+ ) THEN RAISE EXCEPTION 'Expiry differs among grant levels'; END IF;
+ RAISE NOTICE 'PASS immediate renewal after revoke, renewal after natural expiry, stable replay, absolute deadline, 2h maximum';
 END
 $proof$;
 ROLLBACK;
