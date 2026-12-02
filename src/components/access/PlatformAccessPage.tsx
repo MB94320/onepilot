@@ -22,10 +22,12 @@ const supabase = createClient();
 const workspaceDefaults={access_view:"pilotage",access_state:"",access_search:""};
 const accessStates=["active","scheduled","suspended","expired","archived","unknown"] as const;
 
-async function loadAccess(organizationId: string, canReadResources: boolean) {
-  const result=await supabase.from("platform_access_grants")
+async function loadAccess(organizationId: string, canReadResources: boolean, delegated: boolean) {
+  const query=supabase.from("platform_access_grants")
     .select("id,employee_id,external_name,external_email,module_key,submodule_keys,permission_matrix,access_level,can_export,can_share,status,starts_at,ends_at,archived_at,effect,justification",{count:"exact"})
-    .eq("organization_id",organizationId).order("created_at",{ascending:false}).order("id").limit(1000);
+    .eq("organization_id",organizationId);
+  if(delegated)query.eq("module_key","pilotage").contains("submodule_keys",["accès & partage"]);
+  const result=await query.order("created_at",{ascending:false}).order("id").limit(1000);
   if(result.error) throw Error("ACCESS_HISTORY_UNAVAILABLE");
   const rows=result.data??[];
   const employeeIds=[...new Set(rows.flatMap(row=>row.employee_id?[row.employee_id]:[]))];
@@ -48,15 +50,15 @@ function knownLabel(labels:Record<string,string>,value:string,fallback:string) {
   return Object.hasOwn(labels,value) ? labels[value] : fallback;
 }
 
-export default function PlatformAccessPage({params}:{params:Promise<{orgId:string}>}) {
+export default function PlatformAccessPage({params,delegated=false}:{params:Promise<{orgId:string}>;delegated?:boolean}) {
   const {orgId}=use(params);
   const language=useP6SelectorLanguage();
   const locale=language==="EN"?"en":"fr";
   const copy=getPlatformAccessCopy(language);
   const {active,canAdmin,allowedModules}=useP6Tenant();
   const organizationId=active&&(active.id===orgId||active.slug===orgId)?active.id:null;
-  const canReadResources=allowedModules.includes("resources");
-  const query=useQuery({queryKey:["platform-access-history",organizationId,canReadResources],queryFn:()=>loadAccess(organizationId!,canReadResources),enabled:Boolean(organizationId),retry:false,gcTime:0});
+  const canReadResources=!delegated&&allowedModules.includes("resources");
+  const query=useQuery({queryKey:["platform-access-history",organizationId,canReadResources,delegated],queryFn:()=>loadAccess(organizationId!,canReadResources,delegated),enabled:Boolean(organizationId),retry:false,gcTime:0});
   const [workspace,setWorkspace]=useWorkspaceQuery(workspaceDefaults);
   const [selected,setSelected]=useState<string|null>(null);
   const [now]=useState(()=>Date.now());
@@ -96,7 +98,7 @@ export default function PlatformAccessPage({params}:{params:Promise<{orgId:strin
     {key:"end",label:copy.register.ends,value:row=>row.ends_at,displayValue:endDate},
   ];
 
-  const adminHref=organizationId&&canAdmin?"/"+encodeURIComponent(orgId)+"/admin/utilisateurs":null;
+  const adminHref=organizationId&&canAdmin&&!delegated?"/"+encodeURIComponent(orgId)+"/admin/utilisateurs":null;
   const help=<PageTutorial compact title={copy.page.title} description={copy.help.description}
     objectives={[copy.register.history]} steps={[]} analyses={[{title:copy.views.analyses,description:copy.help.analysis}]} recommendations={[]}/>;
   return <P6PageShell composition={{
