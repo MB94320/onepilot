@@ -22,6 +22,12 @@ const base={id,clientId:client,projectId:project,kind:'bl',version:1,currency:'E
 const other={...base,id:id2,clientId:otherClient,projectId:otherProject,reference:'BL-2026-002'};
 const sameProjectOtherRef={...base,id:id3,reference:'BL-2026-003'};
 
+test('distinguishes a register request from the delivery and billing analysis',()=>{
+ assert.equal(billing.pulseExplicitBillingRegisterQuestion('Liste des BL et BdF'),true);
+ assert.equal(billing.pulseExplicitBillingRegisterQuestion('Relier les BL et les BdF au projet'),false);
+ assert.equal(billing.pulseExplicitBillingRegisterQuestion('Liste des factures'),false);
+});
+
 test('detects the requested Finance document types and retains separate register sources',()=>{
  assert.deepEqual(billing.pulseBillingRegisterKinds('Liste des bons de livraison et BdF'),['bl','bdf']);
  assert.deepEqual(billing.pulseBillingRegisterKinds('Billing requests due'),['bdf']);

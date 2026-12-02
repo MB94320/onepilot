@@ -133,7 +133,7 @@ test("shell consumers keep their existing authorization and routing guards", () 
     assert.match(text, /useShellLanguage/);
     assert.match(text, /getShellCopy/);
   }
-  assert.match(sidebar, /visibleBusinessNavigation\(context\.allowedModules\)/);
+  assert.match(sidebar, /visibleBusinessNavigation\(context\.allowedModules,!simulation\?\.active&&context\.canAccessPilotageRegistry\)/);
   assert.match(sidebar, /adminNavigationTarget\(\{reference:orgId,canAdmin:context\.canAdmin,founder:context\.isFounder,[^\n]+inSimulation:simulation\?\.active\}/);
   assert.match(sidebar, /navigationSectionsForPersona/);
   assert.match(topbar, /tenantContext\.allowedModules\.includes/);
@@ -184,7 +184,7 @@ test('search shortcut exposes the compact field and preserves desktop focus with
 });
 
 test('search key events select only an open permitted result and cycle from the current option',()=>{
- const topbar=source('src/components/layout/Topbar.tsx');
+ const topbar=source('src/components/layout/Topbar.tsx').replace(/\r\n/g,'\n');
  const start=topbar.indexOf('onKeyDown={event=>{\n                if(event.nativeEvent.isComposing)return;');
  assert.ok(start>=0);
  const end=topbar.indexOf('\n              }}',start);

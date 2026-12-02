@@ -10,7 +10,7 @@ import { sameOriginBusinessRequest } from '@/lib/business/requestSecurity';
 import { financeAuthoritySubmodules } from '@/lib/finance/authorization';
 import { pulseChatIsFollowUp } from '@/lib/business/pulseChatContext';
 import { pulseOperationalTopic } from '@/lib/business/pulseOperationalTopic';
-import { pulseBillingRegisterKinds } from '@/lib/business/pulseBillingRegisterAnswer';
+import { pulseBillingRegisterKinds, pulseExplicitBillingRegisterQuestion } from '@/lib/business/pulseBillingRegisterAnswer';
 import { readPulseBillingRegister } from '@/lib/server/pulseBillingRegisterSource';
 import { readPulseClosure } from '@/lib/server/pulseClosureSource';
 import { readPulseDelayCost } from '@/lib/server/pulseDelayCostSource';
@@ -70,8 +70,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ org
     const explicitFinance = follows && pulseFinanceScope({ ...input, previousQuestion: undefined });
     const inheritedQuestion = !explicitFinance && follows ? input.previousQuestion : undefined;
     const directRegisterKinds = pulseBillingRegisterKinds(input.question);
-    const operational = pulseOperationalTopic(input.question)
-      ?? (inheritedQuestion && !directRegisterKinds.length ? pulseOperationalTopic(inheritedQuestion) : null);
+    const classifyOperational = (question:string) => {
+      const topic = pulseOperationalTopic(question);
+      return topic === 'delivery-billing' && pulseExplicitBillingRegisterQuestion(question) ? null : topic;
+    };
+    const operational = classifyOperational(input.question)
+      ?? (inheritedQuestion && !directRegisterKinds.length ? classifyOperational(inheritedQuestion) : null);
     const registerKinds = directRegisterKinds.length || !inheritedQuestion
       ? directRegisterKinds : pulseBillingRegisterKinds(inheritedQuestion);
     if (operational || registerKinds.length) {

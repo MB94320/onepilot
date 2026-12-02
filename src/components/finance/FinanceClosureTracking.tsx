@@ -5,18 +5,25 @@ import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {ChevronDown} from "lucide-react";
 import {P6Button, P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {createClient} from "@/lib/supabase/client";
-import {formatP6Date} from "@/lib/p6-ui/formatters";
+import {formatP6Date, formatP6Month} from "@/lib/p6-ui/formatters";
+import {useAuth} from "@/lib/AuthContext";
 import {
-  closureReviewPeriod, closureReviewStatuses, parseClosureReviewState,
-  type ClosureReviewAssignment, type ClosureReviewKind, type ClosureReviewState, type ClosureReviewStatus,
+  closureReviewPeriod, closureReviewRequest, closureReviewStatuses, parseClosureReviewState,
+  type ClosureReviewAssignment, type ClosureReviewChanges, type ClosureReviewKind, type ClosureReviewProject,
+  type ClosureReviewSelection, type ClosureReviewState, type ClosureReviewStatus,
 } from "@/lib/finance/closureReviewWorkflow";
 
 const copy = {
   FR: {
-    title: "Suivi de la revue de gestion", month: "Mois", year: "Année", period: "Période de l’organisation",
+    title: "Revue de gestion de l’organisation", month: "Mois", year: "Année", period: "Période de l’organisation",
+    projectTitle: "Revue mensuelle par projet", project: "Projet", needProject: "Choisissez un projet.",
+    projectScope: "Le suivi porte sur un projet et un mois du périmètre affiché.",
+    noProjectPeriods: "Aucune période mensuelle de projet dans le périmètre affiché.",
+    sourceMissing: "La période source de ce projet n’est plus disponible.",
+    projectAbsent: "La revue mensuelle de projet est indisponible sur ce serveur.",
     scope: "Le suivi s’applique à l’organisation. Les filtres projet et les écarts indicatifs sont affichés séparément.",
-    accounting: "La revue de gestion ne valide ni ne verrouille la clôture comptable.",
-    planned: "Planifiée", in_review: "En cours de revue", reviewed: "Revue effectuée", none: "Non attribuée",
+    accounting: "Une revue opérationnelle effectuée ne vaut ni approbation ni verrouillage comptable.",
+    planned: "Planifiée", in_review: "En cours de revue", reviewed: "Revue opérationnelle effectuée", none: "Non attribuée",
     self: "Vous", other: "Autre membre", assign: "Responsable", keep: "Conserver l’attribution", claim: "Prendre en charge",
     release: "Rendre disponible", status: "État", dueDate: "Échéance", memo: "Note de suivi ou motif de réouverture",
     needPeriod: "Choisissez une période valide.", empty: "Aucune revue enregistrée pour cette période.",
@@ -28,10 +35,15 @@ const copy = {
     reload: "Recharger", save: "Enregistrer la revue", saved: "Revue enregistrée.", history: "Dernières révisions",
   },
   EN: {
-    title: "Management review tracking", month: "Month", year: "Year", period: "Organisation period",
+    title: "Organisation management review", month: "Month", year: "Year", period: "Organisation period",
+    projectTitle: "Monthly project review", project: "Project", needProject: "Choose a project.",
+    projectScope: "Tracking covers one project and one month in the scope shown.",
+    noProjectPeriods: "No monthly project period in the scope shown.",
+    sourceMissing: "The source period for this project is no longer available.",
+    projectAbsent: "Monthly project review is unavailable on this server.",
     scope: "Tracking applies to the organisation. Project filters and indicative differences are displayed separately.",
-    accounting: "The management review does not approve or lock the accounting close.",
-    planned: "Planned", in_review: "In review", reviewed: "Reviewed", none: "Unassigned",
+    accounting: "Completing the operational review neither approves nor locks the accounting close.",
+    planned: "Planned", in_review: "In review", reviewed: "Operational review complete", none: "Unassigned",
     self: "You", other: "Another member", assign: "Reviewer", keep: "Keep assignment", claim: "Assign to me",
     release: "Release assignment", status: "Status", dueDate: "Due date", memo: "Review note or reopening reason",
     needPeriod: "Choose a valid period.", empty: "No review has been recorded for this period.",
@@ -45,38 +57,27 @@ const copy = {
 } as const;
 
 type Language = keyof typeof copy;
-type Selection = {organizationId: string; kind: ClosureReviewKind; period: string};
-type Changes = {
-  expectedRevision: number; status: ClosureReviewStatus; assignment: ClosureReviewAssignment;
-  dueDate: string | null; memo: string;
-};
 
 const inputClass = "mt-1 block w-full min-w-0 rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px] dark:border-slate-600 dark:bg-slate-900";
 
-async function requestReview(selection: Selection, changes?: Changes, signal?: AbortSignal) {
-  const request = createClient().rpc("p6one_finance_closure_review" as never, {
-    p_tenant: selection.organizationId, p_kind: selection.kind, p_period: selection.period,
-    p_action: changes ? "save" : "get",
-    ...(changes && {
-      p_expected_revision: changes.expectedRevision, p_status: changes.status,
-      p_assignment: changes.assignment, p_due_date: changes.dueDate, p_memo: changes.memo,
-    }),
-  } as never);
+async function requestReview(selection: ClosureReviewSelection, changes?: ClosureReviewChanges, signal?: AbortSignal) {
+  const {name, args} = closureReviewRequest(selection, changes);
+  const request = createClient().rpc(name as never, args as never);
   const {data, error} = await (signal ? request.abortSignal(signal) : request);
   if (error) throw new Error(error.code);
-  return parseClosureReviewState(data);
+  return parseClosureReviewState(data, selection.scope);
 }
 
-function reviewError(error: Error, labels: typeof copy[Language]) {
+function reviewError(error: Error, labels: typeof copy[Language], scope: ClosureReviewSelection["scope"]) {
   if (error.message === "42501" || error.message === "PGRST301") return labels.denied;
-  if (error.message === "PGRST202" || error.message === "42883") return labels.absent;
+  if (error.message === "PGRST202" || error.message === "42883") return scope === "project" ? labels.projectAbsent : labels.absent;
   if (error.message === "PT409") return labels.conflict;
   if (error.message === "22023") return labels.invalid;
   return labels.failed;
 }
 
 function ClosureReviewEditor({language, state, pending, onSave}: {
-  language: Language; state: ClosureReviewState; pending: boolean; onSave: (changes: Changes) => void;
+  language: Language; state: ClosureReviewState; pending: boolean; onSave: (changes: ClosureReviewChanges) => void;
 }) {
   const labels = copy[language];
   const review = state.review;
@@ -144,16 +145,16 @@ function ClosureReviewEditor({language, state, pending, onSave}: {
   </form>;
 }
 
-function ClosurePeriodReview({language, selection, onPending}: {
-  language: Language; selection: Selection; onPending: (pending: boolean) => void;
+function ClosurePeriodReview({language, selection, actorId, onPending}: {
+  language: Language; selection: ClosureReviewSelection; actorId: string; onPending: (pending: boolean) => void;
 }) {
   const labels = copy[language];
   const cache = useQueryClient();
-  const key = ["finance-closure-review", selection.organizationId, selection.kind, selection.period];
+  const key = ["finance-closure-review", actorId, selection];
   const query = useQuery({queryKey: key, queryFn: ({signal}) => requestReview(selection, undefined, signal),
-    retry: false, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false});
+    retry: false, gcTime: 0, refetchOnWindowFocus: true, refetchOnReconnect: true});
   const save = useMutation({
-    mutationFn: (changes: Changes) => requestReview(selection, changes),
+    mutationFn: (changes: ClosureReviewChanges) => requestReview(selection, changes),
     onMutate: () => onPending(true),
     onSettled: () => onPending(false),
     onSuccess: state => cache.setQueryData(key, state),
@@ -165,10 +166,12 @@ function ClosurePeriodReview({language, selection, onPending}: {
   };
   return <div className="space-y-3">
     {query.isPending && <p role="status" className="text-[13px]">{labels.waiting}</p>}
-    {result && <P6CoverageNotice title={reviewError(result, labels)} tone="warning">
+    {result && <P6CoverageNotice title={reviewError(result, labels, selection.scope)} tone="warning">
       {result.message !== "42501" && <P6Button onClick={reload} disabled={query.isFetching}>{labels.reload}</P6Button>}
     </P6CoverageNotice>}
-    {query.data && !query.isError && <ClosureReviewEditor language={language} state={query.data}
+    {query.data?.sourceReady === false && !query.isError && <p className="text-[13px]">{labels.sourceMissing}</p>}
+    {query.data && !query.isError && (query.data.sourceReady !== false || query.data.review) &&
+      <ClosureReviewEditor language={language} state={query.data}
       key={query.data.review?.revision ?? 0} pending={save.isPending || query.isFetching} onSave={changes => save.mutate(changes)} />}
     {save.isSuccess && <p role="status" className="text-[13px]">{labels.saved}</p>}
     {query.data && !query.isError && query.data.history.length > 0 && <details className="text-[13px]">
@@ -182,23 +185,56 @@ function ClosurePeriodReview({language, selection, onPending}: {
   </div>;
 }
 
-export function FinanceClosureTracking({language, organizationId, defaultMonth}: {
-  language: Language; organizationId: string; defaultMonth?: string;
-}) {
+type FinanceClosureTrackingProps = {language: Language; organizationId: string} & (
+  {scope: "organization"; defaultMonth?: string} | {scope: "project"; projects: readonly ClosureReviewProject[]}
+);
+
+export function FinanceClosureTracking(props: FinanceClosureTrackingProps) {
+  const {language, organizationId, scope} = props;
   const labels = copy[language];
+  const {rawUser} = useAuth();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [kind, setKind] = useState<ClosureReviewKind>("month");
-  const [month, setMonth] = useState(defaultMonth ?? "");
-  const [year, setYear] = useState(defaultMonth?.slice(0, 4) ?? "");
-  const period = closureReviewPeriod(kind, kind === "month" ? month : year);
-  return <details className="group mt-3" onToggle={event => { if (event.currentTarget.open) setOpen(true); }}>
+  const defaultMonth = props.scope === "organization" ? props.defaultMonth ?? "" : "";
+  const [month, setMonth] = useState(defaultMonth);
+  const [year, setYear] = useState(defaultMonth.slice(0, 4));
+  const [projectId, setProjectId] = useState<string>();
+  const [projectMonth, setProjectMonth] = useState("");
+  const project = props.scope === "project"
+    ? props.projects.find(item => item.id === projectId) ?? (projectId === undefined && props.projects.length === 1 ? props.projects[0] : undefined)
+    : undefined;
+  const selectedMonth = project?.months.includes(projectMonth) ? projectMonth : project?.months[0] ?? "";
+  const period = scope === "project"
+    ? closureReviewPeriod("month", selectedMonth)
+    : closureReviewPeriod(kind, kind === "month" ? month : year);
+  const selection: ClosureReviewSelection | null = !period ? null
+    : scope === "organization" ? {organizationId, scope, kind, period}
+    : project ? {organizationId, scope, projectId: project.id, period} : null;
+  const locale = language === "FR" ? "fr" : "en";
+
+  return <details className="group mt-3" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
-      <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />{labels.title}
+      <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />{scope === "project" ? labels.projectTitle : labels.title}
     </summary>
     {open && <div className="mt-2 space-y-2">
-      <p className="text-[13px] text-slate-600 dark:text-slate-300">{labels.scope} {labels.accounting}</p>
-      <fieldset disabled={pending} className="grid gap-2 sm:max-w-md sm:grid-cols-2">
+      <p className="text-[13px] text-slate-600 dark:text-slate-300">{scope === "project" ? labels.projectScope : labels.scope} {labels.accounting}</p>
+      {props.scope === "project" ? props.projects.length > 0 && <fieldset disabled={pending} className="grid gap-2 sm:max-w-lg sm:grid-cols-2">
+        <label className="text-[13px]">{labels.project}
+          <select className={inputClass} value={project?.id ?? ""} onChange={event => {
+            setProjectId(event.target.value);
+            setProjectMonth("");
+          }}>
+            <option value="">{labels.needProject}</option>
+            {props.projects.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        </label>
+        {project && <label className="text-[13px]">{labels.month}
+          <select className={inputClass} value={selectedMonth} onChange={event => setProjectMonth(event.target.value)}>
+            {project.months.map(item => <option key={item} value={item}>{formatP6Month(item, {locale})}</option>)}
+          </select>
+        </label>}
+      </fieldset> : <fieldset disabled={pending} className="grid gap-2 sm:max-w-md sm:grid-cols-2">
         <label className="text-[13px]">{labels.period}
           <select className={inputClass} value={kind} onChange={event => setKind(event.target.value === "year" ? "year" : "month")}>
             <option value="month">{labels.month}</option><option value="year">{labels.year}</option>
@@ -211,10 +247,11 @@ export function FinanceClosureTracking({language, organizationId, defaultMonth}:
           <input type="number" min={1900} max={2199} step={1} className={inputClass}
             value={year} onChange={event => setYear(event.target.value)} />
         </label>}
-      </fieldset>
-      {period ? <ClosurePeriodReview key={`${organizationId}:${kind}:${period}`} language={language}
-        selection={{organizationId, kind, period}} onPending={setPending} />
-        : <p className="text-[13px]">{labels.needPeriod}</p>}
+      </fieldset>}
+      {selection && rawUser?.id ? <ClosurePeriodReview key={JSON.stringify([rawUser.id, selection])}
+        language={language} selection={selection} actorId={rawUser.id} onPending={setPending} />
+        : <p className="text-[13px]">{selection ? labels.denied : props.scope === "project"
+          ? (props.projects.length ? labels.needProject : labels.noProjectPeriods) : labels.needPeriod}</p>}
     </div>}
   </details>;
 }

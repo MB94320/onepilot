@@ -1,7 +1,7 @@
 'use client';
 
-import {useState} from 'react';
-import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {useRef, useState} from 'react';
+import {useIsMutating, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {P6Button} from '@/components/p6/P6Primitives';
 import {goldenInputClassName} from '@/components/golden/GoldenPage';
 import {useAuth} from '@/lib/AuthContext';
@@ -33,6 +33,7 @@ const copy = {
     restricted: 'Émission réservée aux acteurs Finance habilités.',
     failed: 'Émission non confirmée. Vérifiez le statut du brouillon avant de réessayer.',
     unavailable: 'Le statut de l’émission est indisponible.',
+    reread: 'Relire le statut d’émission',
     download: 'Exporter le PDF émis', exporting: 'Préparation du PDF…',
     pdfFailed: 'Export du PDF émis refusé ou indisponible.',
   },
@@ -53,6 +54,7 @@ const copy = {
     restricted: 'Issuance requires Finance approval permission.',
     failed: 'Issuance was not confirmed. Check the draft status before retrying.',
     unavailable: 'Issuance status is unavailable.',
+    reread: 'Check issuance status again',
     download: 'Export issued PDF', exporting: 'Preparing PDF…',
     pdfFailed: 'Issued PDF export was denied or unavailable.',
   },
@@ -74,8 +76,10 @@ const billingIssueKey = (organizationId: string, kind: BillingDraftKind, receipt
 
 export function useFinanceBillingIssueState(organizationId: string, kind: BillingDraftKind, receipt: BillingDraftReceipt | null) {
   const {rawUser} = useAuth();
-  return useQuery({
-    queryKey: billingIssueKey(organizationId, kind, receipt, rawUser?.id),
+  const queryKey = billingIssueKey(organizationId, kind, receipt, rawUser?.id);
+  const isIssuing = useIsMutating({mutationKey: queryKey, exact: true}) > 0;
+  const state = useQuery({
+    queryKey,
     enabled: Boolean(receipt && rawUser?.id),
     gcTime: 0,
     retry: false,
@@ -92,6 +96,7 @@ export function useFinanceBillingIssueState(organizationId: string, kind: Billin
       return state;
     },
   });
+  return {data:state.data,isError:state.isError,isFetching:state.isFetching,refetch:state.refetch,isIssuing};
 }
 
 type AllocationInput = {reference: string; line: string};
@@ -105,6 +110,7 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
   const queryClient = useQueryClient();
   const {rawUser} = useAuth();
   const [confirming, setConfirming] = useState(false);
+  const submitting = useRef(false);
   const [picks, setPicks] = useState<Record<number, AllocationInput>>({});
   const isBdf = kind === 'bdf';
   const empty = {reference: '', line: ''};
@@ -118,6 +124,9 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
   const scope = {p_tenant: organizationId, p_id: receipt.id};
   const key = billingIssueKey(organizationId, kind, receipt, rawUser?.id);
   const issue = useMutation({
+    mutationKey: key,
+    retry: false,
+    onMutate: () => queryClient.cancelQueries({queryKey: key, exact: true}),
     mutationFn: async () => {
       if (!complete) throw Error('BDF_ALLOCATION_LINE_COVERAGE_REQUIRED');
       const issueRpc = isBdf ? 'p6one_billing_document_issue_bdf' : 'p6one_billing_document_issue_bl';
@@ -134,14 +143,37 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
       }
       return data.reference;
     },
-    onSettled: async () => {
-      await queryClient.invalidateQueries({queryKey: key, exact: true});
-      if (isBdf) await queryClient.invalidateQueries({queryKey: ['finance-bl-availability', rawUser?.id, organizationId]});
+    onSuccess: async reference => {
+      await queryClient.cancelQueries({queryKey: key, exact: true});
+      // The command already returned the exact, immutable issuance receipt.
+      // Share it with the editor before doing any follow-up reads.
+      queryClient.setQueryData(key, {canIssue: false, reference});
+      setConfirming(false);
     },
-    onSuccess: () => setConfirming(false),
+    onSettled: async (_reference, error) => {
+      await Promise.all([
+        error ? queryClient.invalidateQueries({queryKey: key, exact: true}) : undefined,
+        isBdf ? queryClient.invalidateQueries({queryKey: ['finance-bl-availability', rawUser?.id, organizationId]}) : undefined,
+      ]);
+    },
   });
+  const blocked = disabled || status.isFetching || status.isIssuing || issue.isPending || !rawUser?.id;
+  async function confirmIssue() {
+    if (blocked || !complete || submitting.current || status.data?.canIssue !== true) return;
+    submitting.current = true;
+    try {
+      await issue.mutateAsync();
+    } catch {
+      // The mutation error and reconciled status are rendered together below.
+    } finally {
+      submitting.current = false;
+    }
+  }
 
-  if (status.isError) return <p role="status" className="text-sm">{labels.unavailable}</p>;
+  if (status.isError || status.data === null) return <div className="space-y-2 text-sm">
+    <p role="status">{labels.unavailable}</p>
+    <P6Button type="button" disabled={status.isFetching} onClick={() => void status.refetch()}>{labels.reread}</P6Button>
+  </div>;
   if (!status.data) return null;
   const reference = status.data.reference ?? issue.data;
   if (reference) return <div className="space-y-2">
@@ -158,7 +190,7 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
   return <section aria-label={isBdf ? labels.bdfTitle : labels.title} className="space-y-2 text-sm">
     {confirming ? <>
       <p>{labels.warning}</p>
-      {isBdf && <fieldset className="space-y-2" disabled={disabled || issue.isPending} aria-label={labels.bdfTitle}>
+      {isBdf && <fieldset className="space-y-2" disabled={blocked} aria-label={labels.bdfTitle}>
         <p>{labels.bdfPrompt}</p>
         <ol className="space-y-2">{lines.map((line, index) => {
           const pick = picks[index] ?? empty;
@@ -178,10 +210,10 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
         })}</ol>
       </fieldset>}
       <div className="flex flex-wrap gap-2">
-        <P6Button type="button" disabled={disabled || !complete || issue.isPending} onClick={() => issue.mutate()}>{labels.confirm}</P6Button>
+        <P6Button type="button" disabled={blocked || !complete} onClick={() => void confirmIssue()}>{labels.confirm}</P6Button>
         <P6Button type="button" disabled={issue.isPending} onClick={() => setConfirming(false)}>{labels.cancel}</P6Button>
       </div>
-    </> : <P6Button type="button" disabled={disabled || issue.isPending} onClick={() => setConfirming(true)}>{isBdf ? labels.bdfTitle : labels.issue}</P6Button>}
+    </> : <P6Button type="button" disabled={blocked} onClick={() => setConfirming(true)}>{isBdf ? labels.bdfTitle : labels.issue}</P6Button>}
     {issue.isError && <p role="alert">{error}</p>}
   </section>;
 }

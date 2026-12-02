@@ -7,7 +7,7 @@ import { AuthOrganizationScope, useAuth } from "@/lib/AuthContext";
 import { clearContextCache, contextDestination, type TenantOption } from "@/lib/p6-ui/contracts";
 import { getShellCopy, useShellLanguage } from "@/lib/p6-ui/shellCopy";
 
-type Context = { isFounder: boolean; canAdmin:boolean; canOpenDemo:boolean; tenants: TenantOption[]; allowedModules: string[]; active: TenantOption | null; loading: boolean; error: boolean; switching: boolean; switchTo: (id: string) => Promise<void> };
+type Context = { canAccessPilotageRegistry: boolean; isFounder: boolean; canAdmin:boolean; canOpenDemo:boolean; tenants: TenantOption[]; allowedModules: string[]; active: TenantOption | null; loading: boolean; error: boolean; switching: boolean; switchTo: (id: string) => Promise<void> };
 class TenantContextHttpError extends Error {
   readonly status: number;
 
@@ -33,7 +33,7 @@ export function P6TenantProvider({ children }: { children: ReactNode }) {
     queryFn: async ({ signal }) => {
       const response = await fetch(`/api/ui-context${reference ? `?reference=${encodeURIComponent(reference)}` : ""}`, { signal, cache: "no-store" });
       if (!response.ok) throw new TenantContextHttpError(response.status, copy.tenantSwitcher.accessContextUnavailable);
-      return response.json() as Promise<{ isFounder: boolean; canAdmin?:boolean; canOpenDemo?:boolean; tenants: TenantOption[]; allowedModules: string[] }>;
+      return response.json() as Promise<{ isFounder: boolean; canAdmin?:boolean; canOpenDemo?:boolean; canAccessPilotageRegistry?:boolean; tenants: TenantOption[]; allowedModules: string[] }>;
     },
   });
   const data = query.isError ? undefined : query.data;
@@ -50,7 +50,7 @@ export function P6TenantProvider({ children }: { children: ReactNode }) {
     router.refresh();
   }
   const organization = active ? { ...active, type: active.type ?? "", owner_user_id: active.owner_user_id ?? null } : null;
-  return <TenantContext.Provider value={{ isFounder: data?.isFounder === true, canAdmin:data?.canAdmin===true, canOpenDemo:data?.canOpenDemo===true, tenants, allowedModules: data?.allowedModules ?? [], active, loading: query.isPending, error: query.isError, switching, switchTo }}><AuthOrganizationScope organization={organization}>{switching ? <div role="status" className="p-8">{copy.tenantSwitcher.switchingContext}</div> : reference && query.isPending ? <div role="status" className="p-8">{copy.tenantSwitcher.loadingOrganizationContext}</div> : reference && !active ? <div role="alert" className="p-8">{query.isError && !tenantDenied ? copy.tenantSwitcher.accessContextUnavailable : copy.tenantSwitcher.inaccessibleOrganization} <Link href="/">{copy.tenantSwitcher.backToMySpace}</Link></div> : children}</AuthOrganizationScope></TenantContext.Provider>;
+  return <TenantContext.Provider value={{ canAccessPilotageRegistry: Boolean(active) && data?.canAccessPilotageRegistry === true, isFounder: data?.isFounder === true, canAdmin:data?.canAdmin===true, canOpenDemo:data?.canOpenDemo===true, tenants, allowedModules: data?.allowedModules ?? [], active, loading: query.isPending, error: query.isError, switching, switchTo }}><AuthOrganizationScope organization={organization}>{switching ? <div role="status" className="p-8">{copy.tenantSwitcher.switchingContext}</div> : reference && query.isPending ? <div role="status" className="p-8">{copy.tenantSwitcher.loadingOrganizationContext}</div> : reference && !active ? <div role="alert" className="p-8">{query.isError && !tenantDenied ? copy.tenantSwitcher.accessContextUnavailable : copy.tenantSwitcher.inaccessibleOrganization} <Link href="/">{copy.tenantSwitcher.backToMySpace}</Link></div> : children}</AuthOrganizationScope></TenantContext.Provider>;
 }
 export function useOptionalP6Tenant() {
   return useContext(TenantContext);

@@ -12,7 +12,20 @@ export const BusinessNavigationRegistry=[
  {key:'ai',label:'P6ONE AI',module:'ai',href:'/p6one-ai',local:[]},
 ] as const;
 export const navigationModuleAliases={pilotage:'pilotage',commerce:'commerce',projects:'projects',hr:'resources',quality:'quality',finance:'finance',workspace:'documents'} as const;
-export function visibleBusinessNavigation(allowedModules:readonly string[]){return BusinessNavigationRegistry.filter(entry=>allowedModules.includes(entry.module)&&(entry.key!=='ai'||allowedModules.includes('documents')));}
+export const PILOTAGE_ACCESS_REGISTRY_PATH = '/pilotage/acces-partage';
+
+export function businessNavigationRouteVisible(path:string,module:string,allowedModules:readonly string[],canAccessPilotageRegistry=false) {
+ return path===PILOTAGE_ACCESS_REGISTRY_PATH ? canAccessPilotageRegistry : allowedModules.includes(module);
+}
+
+export function visibleBusinessNavigation(allowedModules:readonly string[],canAccessPilotageRegistry=false) {
+ return BusinessNavigationRegistry.filter(entry =>
+  (allowedModules.includes(entry.module) && (entry.key !== 'ai' || allowedModules.includes('documents')))
+  || (entry.key === 'pilotage' && canAccessPilotageRegistry),
+ ).map(entry => entry.key === 'pilotage' && !allowedModules.includes('pilotage')
+  ? {...entry, href:PILOTAGE_ACCESS_REGISTRY_PATH}
+  : entry);
+}
 export function canOpenGolden(input:{authenticated:boolean;founder:boolean;displayScope:'platform'|'tenant'|'internal'}){return input.authenticated&&input.founder&&(input.displayScope==='platform'||input.displayScope==='internal');}
 
 export const BusinessLocalNavigation = {

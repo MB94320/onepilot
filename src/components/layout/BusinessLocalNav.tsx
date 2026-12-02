@@ -3,13 +3,13 @@ import Link from 'next/link';
 import {useEffect,useRef} from 'react';
 import {useParams,usePathname,useRouter,useSearchParams} from 'next/navigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
-import {BusinessLocalNavigation,localNavigationForPath,navigationEntryForPath,navigationModuleAliases} from '@/lib/business/navigation';
+import {BusinessLocalNavigation,localNavigationForPath,businessNavigationRouteVisible,navigationEntryForPath,navigationModuleAliases} from '@/lib/business/navigation';
 import {navigationSections} from '@/config/navigation';
 import {resourceWorkspaceNavigation} from '@/lib/hr/resourceNavigation';
 import {P6WorkflowSelector} from '@/components/p6/P6LocalSectionSelect';
 import {goldenSecondaryButtonClassName,goldenSelectedButtonClassName} from '@/components/golden/GoldenPage';
 import {getResourcePrimaryLabel,getResourceSecondaryLabel,getShellCopy,getShellModuleLabel,getShellRouteLabel,useShellLanguage} from '@/lib/p6-ui/shellCopy';
-export function BusinessLocalNav(){
+export function BusinessLocalNav({inRoleSimulation=false}:{inRoleSimulation?:boolean}={}){
  const params=useParams();
  const path=usePathname();
  const search=useSearchParams();
@@ -22,14 +22,16 @@ export function BusinessLocalNav(){
  const base=`/${encodeURIComponent(orgId)}`;
  const relative=path.slice(base.length);
  const active=orgId?navigationEntryForPath(relative):undefined;
- const moduleAllowed=Boolean(active&&active.key!=='home'&&ctx.allowedModules.includes(active.module));
+ const canAccessPilotageRegistry=!inRoleSimulation&&ctx.canAccessPilotageRegistry;
+ const moduleAllowed=Boolean(active&&active.key!=='home'&&(ctx.allowedModules.includes(active.module)||active.key==='pilotage'&&canAccessPilotageRegistry));
  const registered=active?.key==='commerce'||active?.key==='projects'
   ? BusinessLocalNavigation[active.key]
   : navigationSections.find(section=>navigationModuleAliases[section.id as keyof typeof navigationModuleAliases]===active?.module)?.chapters.map(({label,href})=>({label,href}));
+ const allowedLinks=active?.key==='pilotage' ? registered?.filter(link=>businessNavigationRouteVisible(link.href,'pilotage',ctx.allowedModules,canAccessPilotageRegistry)) : registered;
  const resource=active?.key==='resources'&&registered?resourceWorkspaceNavigation(relative,registered,search.get('rh.tab')):null;
  const links=resource
   ? resource.primary.map(link=>({...link,label:getResourcePrimaryLabel(copy,link.href,link.label)}))
-  : registered?.map(link=>({...link,label:getShellRouteLabel(copy,link.href,link.label)}));
+  : allowedLinks?.map(link=>({...link,label:getShellRouteLabel(copy,link.href,link.label)}));
  const selected=active?.key==='commerce'||active?.key==='projects'
   ? localNavigationForPath(relative,active.key,search.get('type'))?.href
   : resource?resource.selected:links?.find(link=>relative===link.href)?.href;

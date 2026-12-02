@@ -140,6 +140,7 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
   const [receipt, setReceipt] = useState<BillingDraftReceipt | null>(draft ?? null);
   const issueStatus = useFinanceBillingIssueState(organizationId, kind, receipt);
   const issued = Boolean(issueStatus.data?.reference);
+  const locked = issued || issueStatus.isIssuing;
   const [requiresLineProjects, setRequiresLineProjects] = useState(draft?.lineProjectsStored ?? false);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
@@ -319,7 +320,7 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
   });
 
   async function saveDraft() {
-    if (saving.current || !clientName || !value.ok || !periodValid || !storage.data
+    if (locked || saving.current || !clientName || !value.ok || !periodValid || !storage.data
       || lineProjectsUnavailable || hasMissingReferences || snapshot === savedSnapshot) return;
     saving.current = true;
     setBusy(true);
@@ -354,7 +355,7 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
   return <P6SectionCard title={labels[kind]}>
     <form onSubmit={event => {event.preventDefault(); void saveDraft();}} className="space-y-4">
       {kind === 'bdf' && <FinanceBillingBlAvailabilityLookup key={organizationId} organizationId={organizationId} language={language} />}
-      <fieldset disabled={busy || issued} className="space-y-3">
+      <fieldset disabled={busy || locked} className="space-y-3">
         <p className="text-sm">{labels.preview}</p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className={p6Typography.label}>{labels.customer}<select className={goldenInputClassName} value={clientId} onChange={event => changeClient(event.target.value)} disabled={Boolean(receipt) || clients.isPending || Boolean(customerStatus)} aria-describedby={customerStatus ? "billing-draft-client-status" : undefined}>
@@ -497,7 +498,7 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
           </table>
         </div>)}
         <p className="text-sm font-semibold">{preview.kpis[0].label} · {preview.kpis[0].value}</p>
-        <OnepilotPdfButton config={preview} fileName={`p6one-${kind}-${language === 'FR' ? 'brouillon' : 'draft'}.pdf`} disabled={busy} />
+        <OnepilotPdfButton config={preview} fileName={`p6one-${kind}-${language === 'FR' ? 'brouillon' : 'draft'}.pdf`} disabled={busy || issueStatus.isIssuing} />
       </details>}
       {storage.isError && <P6CoverageNotice title={'code' in storage.error && storage.error.code === '42501' ? labels.restricted : labels.unavailable}>{labels.preview}</P6CoverageNotice>}
       {receipt && <p className="break-all text-sm" role="status">{snapshot === savedSnapshot ? labels.saved : labels.draftId} · {receipt.id}</p>}
@@ -506,8 +507,8 @@ function FinanceBillingDraftEditor({organizationId, kind, language, draft, onSav
         disabled={busy || snapshot !== savedSnapshot || lineProjectsUnavailable} />}
       {error && <p role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <P6Button variant="primary" type="submit" disabled={issued || !storage.data || lineProjectsUnavailable || !clientName || !value.ok || !periodValid || hasMissingReferences || busy || snapshot === savedSnapshot}>{labels.save}</P6Button>
-        <P6Button variant="secondary" type="button" onClick={onClose} disabled={busy}>{labels.close}</P6Button>
+        <P6Button variant="primary" type="submit" disabled={locked || !storage.data || lineProjectsUnavailable || !clientName || !value.ok || !periodValid || hasMissingReferences || busy || snapshot === savedSnapshot}>{labels.save}</P6Button>
+        <P6Button variant="secondary" type="button" onClick={onClose} disabled={busy || issueStatus.isIssuing}>{labels.close}</P6Button>
       </div>
     </form>
   </P6SectionCard>;

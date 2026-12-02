@@ -1,13 +1,20 @@
 import { NextResponse } from "next/server";
 import { UiContextUnavailable } from "@/lib/server/auth/uiContextErrors";
+import { pilotageRegistryAccess } from "@/lib/server/authorization/pilotageRegistryAccess";
 import { getUiContext } from "@/lib/server/auth/uiContext";
 import { canOpenPrivateDemo, privateDemoForHost } from "@/lib/server/auth/privateDemo";
 
 export async function GET(request: Request) {
   try {
-    const context = await getUiContext(new URL(request.url).searchParams.get("reference") || undefined);
+    const reference = new URL(request.url).searchParams.get("reference") || undefined;
+    const context = await getUiContext(reference);
     const deployment = privateDemoForHost(process.env, request.headers.get('host'));
-    const payload = context ? { ...context, canOpenDemo: canOpenPrivateDemo(deployment, context) } : { error: 'FORBIDDEN' };
+    const tenant = reference ? context?.tenants.find(item => item.id === reference || item.slug === reference) : undefined;
+    const registryAccess = tenant && context ? await pilotageRegistryAccess({
+      organizationId: tenant.id,
+      hasPilotageRead: context.allowedModules.includes("pilotage"),
+    }) : null;
+    const payload = context ? { ...context, canAccessPilotageRegistry: registryAccess === "standard" || registryAccess === "delegated", canOpenDemo: canOpenPrivateDemo(deployment, context) } : { error: 'FORBIDDEN' };
     return NextResponse.json(payload, { status: context ? 200 : 401, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof Error && error.message === "TENANT_DENIED") {

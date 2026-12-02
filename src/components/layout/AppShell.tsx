@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import {P6PageFilterProvider} from "@/components/p6/P6PageFilterContext";
 import Sidebar from "@/components/layout/Sidebar";
@@ -34,6 +35,7 @@ function ShellBody({ children }: AppShellProps) {
   const pathname=usePathname();
   const { rawUser } = useAuth();
   const actorId=rawUser?.id;
+  const queryClient=useQueryClient();
   const [simulationState,setSimulationState]=useState<{actorId:string;status:RoleSimulationStatus|null}|null>(null);
   const simulation=simulationState?.actorId===actorId?simulationState?.status??null:null;
   useEffect(()=>{
@@ -130,9 +132,12 @@ function ShellBody({ children }: AppShellProps) {
             <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs font-semibold text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
               DEMO LOCAL
             </div>}
-          {params.orgId && actorId && <RoleSimulationBanner key={actorId} status={simulation} onStatusChange={status=>setSimulationState({actorId,status})} />}
+          {params.orgId && actorId && <RoleSimulationBanner key={actorId} status={simulation} onStatusChange={status=>{
+              setSimulationState({actorId,status});
+              void queryClient.invalidateQueries({queryKey:["p6-ui-context",actorId]});
+            }} />}
           <div className="sticky top-[var(--p6-topbar-height)] z-30 flex min-w-0 items-center bg-slate-50 dark:bg-[#0b1020]">
-            <div className="min-w-0 flex-1"><BusinessLocalNav /></div>
+            <div className="min-w-0 flex-1"><BusinessLocalNav inRoleSimulation={Boolean(simulation?.active)} /></div>
             {typeof params.orgId === "string" && actorId &&
               <P6FloatingAssistant key={JSON.stringify([actorId,pathname])} orgId={params.orgId} pathname={pathname} />}
           </div>

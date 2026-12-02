@@ -3,6 +3,7 @@
 import {useState} from "react";
 import {ChevronDown, ClipboardCheck, Scale} from "lucide-react";
 import {FinanceClosureTracking} from "./FinanceClosureTracking";
+import {closureReviewProjects} from "@/lib/finance/closureReviewWorkflow";
 import {FinanceWorkingCapitalPreview, type FinanceWorkingCapitalScope} from "./FinanceWorkingCapitalPreview";
 import OnepilotPdfButton from "@/components/projects/OnepilotPdfButton";
 import {financeClosureReport} from "@/lib/finance/closureReport";
@@ -110,8 +111,12 @@ export function FinanceClosureReview({
         <p>{labels.evidence}</p>
         <p className="mt-1">{labels.revenueTerms}</p>
       </P6CoverageNotice>
-      {organizationId && <FinanceClosureTracking key={organizationId} language={language} organizationId={organizationId}
-        defaultMonth={coverage?.entries.find(entry => entry.kind === "month")?.period} />}
+      {organizationId && <>
+        <FinanceClosureTracking key={`${organizationId}:project`} scope="project" language={language} organizationId={organizationId}
+          projects={closureReviewProjects(rows)} />
+        <FinanceClosureTracking key={`${organizationId}:organization`} scope="organization" language={language} organizationId={organizationId}
+          defaultMonth={coverage?.entries.find(entry => entry.kind === "month")?.period} />
+      </>}
       {allReviewRows.length > 0 && <details className="group mt-3" onToggle={event => setReportOpen(event.currentTarget.open)}>
         <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
           <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />{labels.outputs}

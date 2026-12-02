@@ -3,7 +3,7 @@
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {P6DataTable} from '@/components/p6/P6DataTable';
-import {useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
+import {P6ExportPolicyProvider, useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
 import {P6SemanticBadge} from '@/components/p6/P6BusinessBadge';
 import {P6Button, P6Drawer, P6EmptyState, P6PropertyGrid} from '@/components/p6/P6Primitives';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
@@ -28,6 +28,16 @@ async function readRegister(organizationId:string, kind:BillingDraftKind, after:
   } as never).abortSignal(signal);
   if (error) throw new Error(error.code);
   return readBillingRegisterPage(data,kind,pageSize,after);
+}
+
+async function checkOrdinaryRestitution(organizationId:string,kind:BillingDraftKind,after:string|null,expected:{id:string;version:number}[],signal?:AbortSignal) {
+  const request=createClient().rpc('p6one_billing_document_ordinary_restitution' as never,{
+    p_tenant:organizationId,p_kind:kind,p_after:after,p_expected:expected,
+  } as never);
+  const {data,error}=await (signal?request.abortSignal(signal):request);
+  if (error?.code==='PGRST202') return 'legacy' as const;
+  if (error) return 'denied' as const;
+  return data===true?'allowed' as const:'denied' as const;
 }
 
 function formatCents(cents:string|undefined, currency:string, locale:'en'|'fr') {
@@ -60,13 +70,27 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
     queryFn:({signal})=>readRegister(organizationId,kind,after,signal),
     gcTime:0,staleTime:0,retry:false,
   });
+  const rows=(query.data?.rows??[]).filter(row=>matchesBillingRegisterScope(row,{projectId,month,year}));
+  const expected=rows.map(({id,version})=>({id,version}));
+  const ordinary=useQuery({
+    queryKey:['finance-billing-ordinary-restitution',actorId,organizationId,kind,after,expected],
+    queryFn:({signal})=>checkOrdinaryRestitution(organizationId,kind,after,expected,signal),
+    enabled:expected.length>0,gcTime:0,staleTime:0,retry:false,
+  });
+  const authorizeOrdinary=async()=>{
+    if(await checkOrdinaryRestitution(organizationId,kind,after,expected)!=='allowed') {
+      throw Error(text('La restitution est indisponible ou les droits ont changé.','Restitution is unavailable or your permissions have changed.'));
+    }
+  };
+  const legacy=ordinary.data==='legacy';
+  const tablePolicy=legacy?policy:{allowed:ordinary.data==='allowed',authorize:authorizeOrdinary,
+    copy:{allowed:ordinary.data==='allowed',authorize:authorizeOrdinary}};
   const title=kind==='bl'?text('Registre des bons de livraison','Delivery note register'):text('Registre des bons de facturation','Billing request register');
   const error=query.error?billingRegisterError(query.error.message):null;
   if (error==='unavailable'||error==='restricted') return <P6EmptyState title={title} description={error==='unavailable'
     ?text('La lecture du registre BL/BdF est indisponible sur ce serveur.','The BL/BdF register is unavailable on this server.')
     :text('La lecture du registre exige un accès Finance habilité et une session AAL2.','Reading this register requires authorised Finance access and an AAL2 session.')}/>;
 
-  const rows=(query.data?.rows??[]).filter(row=>matchesBillingRegisterScope(row,{projectId,month,year}));
   const selected=rows.find(row=>row.id===selectedId);
   const tenantProjects=projects.filter(project=>project.organization_id===organizationId);
   const projectMap=new Map(tenantProjects.map(project=>[project.id,project]));
@@ -92,6 +116,7 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
   const notProjected=(key:string,label:string)=>({key,label,value:()=>missing,sortable:false});
 
   return <>
+    <P6ExportPolicyProvider value={tablePolicy??{allowed:false,authorize:authorizeOrdinary}}>
     <P6DataTable label={title} rows={rows} pageSize={pageSize} initialDensity="compact"
       contextKey={'finance-document-register-'+kind} loading={query.isPending}
       error={error==='bounded'?text('La lecture de cette page dépasse la limite de vérification des droits.','Reading this page exceeds the access-check limit.')
@@ -102,7 +127,14 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
       emptyDescription={text('Vérifiez les filtres de projet et de période de prestation, ou changez de page.','Check the project and service-period filters, or change page.')}
       legend={text('Recherche, filtres, copie et export portent sur la page chargée. Les champs non publiés par la source sont indiqués par un tiret.',
         'Search, filters, copy and export apply to the loaded page. A dash indicates a field the source does not publish.')}
-      canCopy={policy?.copy?.allowed===true} canExport={policy?.allowed===true}
+      canCopy={tablePolicy?.copy?.allowed===true} canExport={tablePolicy?.allowed===true}
+      exportConfig={legacy?undefined:{fileName:'p6one-'+kind,columns:[
+        {key:'reference',label:kind==='bl'?text('N° BL','Delivery note number'):text('N° BdF','Billing request number'),value:row=>row.reference??noReference},
+        {key:'status',label:text('Statut','Status'),value:row=>statuses[row.status]},
+        {key:'amount',label:text('Montant HT','Amount excluding tax'),value:amount},
+        {key:'currency',label:text('Devise','Currency'),value:row=>row.currency},
+        {key:'issued',label:text('Date d’émission','Issue date'),value:row=>date(row.issuedAt)},
+      ]}}
       columns={[
         {key:'reference',label:kind==='bl'?text('N° BL','Delivery note number'):text('N° BdF','Billing request number'),
           value:row=>row.reference??noReference},
@@ -127,6 +159,7 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
         ...(kind==='bl'?[notProjected('reminder',text('Échéance de relance','Follow-up date'))]:[]),
       ]}
       actions={row=><P6Button onClick={()=>setSelectedId(row.id)}>{text('Voir','View')}</P6Button>}/>
+    </P6ExportPolicyProvider>
     {(history.length>1||query.data?.nextCursor)&&<nav aria-label={text('Pages du registre','Register pages')} className="flex items-center justify-end gap-3">
       <P6Button disabled={history.length===1||query.isFetching} onClick={back}>{text('Précédente','Previous')}</P6Button>
       <span className="text-sm" role="status">{text('Page','Page')} {history.length}</span>

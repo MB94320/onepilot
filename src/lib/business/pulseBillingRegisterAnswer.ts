@@ -14,6 +14,12 @@ export function pulseBillingRegisterKinds(question: string): BillingDraftKind[] 
   return result;
 }
 
+export function pulseExplicitBillingRegisterQuestion(question:string) {
+  const normalized=question.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  return /\b(?:registres?|registers?|listes?|lists?|lister|listez)\b/.test(normalized)
+    && pulseBillingRegisterKinds(question).length>0;
+}
+
 export type PulseBillingRegisterRead =
   {kind:BillingDraftKind;result:'available';page:BillingRegisterPage}
   | {kind:BillingDraftKind;result:'restricted'|'unavailable'|'bounded'};

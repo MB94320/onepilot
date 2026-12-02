@@ -63,10 +63,11 @@ const compiled=ts.transpileModule(readFileSync(componentPath,'utf8'),{
 }).outputText;
 const tenantId='10000000-0000-0000-0000-000000000001';
 const actorId='10000000-0000-0000-0000-000000000011';
-function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenantId) {
+function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenantId,ordinary='legacy') {
  let queryCount=0;
  const dependencies:Record<string,unknown>={
-   '@tanstack/react-query':{useQuery:()=>{
+   '@tanstack/react-query':{useQuery:({queryKey,enabled}:{queryKey:string[];enabled?:boolean})=>{
+     if(queryKey[0]==='finance-billing-ordinary-restitution') return enabled?{data:ordinary}:{};
      queryCount++;
      return queryError?{error:new Error(queryError)}:{data:readBillingRegisterPage({rows:[source],nextCursor:id},'bl',1,null)};
    }},
@@ -75,7 +76,7 @@ function renderRegister(language:'FR'|'EN',queryError?:string,activeTenant=tenan
      canCopy:boolean;canExport:boolean;
    })=>React.createElement('section',{'data-copy':props.canCopy,'data-export':props.canExport},props.columns.map(column=>
      React.createElement('p',{key:column.label},column.label,' ',column.value(props.rows[0]))))},
-   '@/components/p6/P6ExportPolicy':{useP6ExportPolicy:()=>({copy:{allowed:true},allowed:false})},
+   '@/components/p6/P6ExportPolicy':{P6ExportPolicyProvider:({children}:{children:React.ReactNode})=>children,useP6ExportPolicy:()=>({copy:{allowed:true},allowed:false})},
    '@/components/p6/P6BusinessBadge':{P6SemanticBadge:()=>null},
    '@/components/p6/P6Primitives':{
      P6Button:'button',
@@ -106,6 +107,11 @@ test('mounts the read-only register with guarded copy and pagination and separat
  assert.match(renderRegister('FR','PGRST202').html,/indisponible sur ce serveur/);
  assert.match(renderRegister('EN','42501').html,/requires authorised Finance access and an AAL2 session/);
  assert.deepEqual(renderRegister('EN',undefined,clientId),{html:'',queryCount:0});
+});
+
+test('ordinary restitution is opt-in and an explicit denial cannot fall back to legacy copy',()=>{
+ assert.match(renderRegister('FR',undefined,tenantId,'allowed').html,/data-copy="true" data-export="true"/);
+ assert.match(renderRegister('EN',undefined,tenantId,'denied').html,/data-copy="false" data-export="false"/);
 });
 
 test('canonical Finance mounts the register for BL and BdF under the same tenant and artifact policy',()=>{
