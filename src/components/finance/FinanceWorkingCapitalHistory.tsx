@@ -85,9 +85,11 @@ async function statementRequest(scope: WorkingCapitalScope, action: "get" | "sav
     snapshot: response.snapshot === null ? null : importWorkingCapitalSnapshot(response.snapshot, scope)};
 }
 
+export type WorkingCapitalStatementRevision = {snapshot: WorkingCapitalSnapshot; revision: number};
+
 type Props = {
   language: Language; actorId: string; scope: WorkingCapitalScope; candidate: WorkingCapitalSnapshot | null;
-  onOpen: (snapshot: WorkingCapitalSnapshot, revision: number) => void;
+  onOpen: (selected: WorkingCapitalStatementRevision, latest?: WorkingCapitalStatementRevision) => void;
 };
 
 function errorMessage(error: Error, labels: typeof copy[Language]) {
@@ -108,13 +110,30 @@ export function FinanceWorkingCapitalHistory({language, actorId, scope, candidat
     mutationFn: ({revision, snapshot}: {revision: number; snapshot: WorkingCapitalSnapshot}) => statementRequest(scope, "save", revision, snapshot),
     onSuccess: response => {
       cache.setQueryData(key, response);
-      if (response.snapshot && response.selectedRevision) onOpen(response.snapshot, response.selectedRevision);
+      if (response.snapshot && response.selectedRevision) onOpen({snapshot: response.snapshot, revision: response.selectedRevision});
     },
   });
   const read = useMutation({
-    mutationFn: (revision: number) => statementRequest(scope, "get", revision),
-    onSuccess: response => {
-      if (response.snapshot && response.selectedRevision) onOpen(response.snapshot, response.selectedRevision);
+    mutationFn: async (revision: number) => {
+      const selected = await statementRequest(scope, "get", revision);
+      // The list can be stale if a second actor saved since it was opened.
+      const cached = history.data;
+      const latest = revision === selected.currentRevision
+        ? selected
+        : cached?.currentRevision === selected.currentRevision
+          ? cached
+          : await statementRequest(scope, "get");
+      return {selected, latest};
+    },
+    onSuccess: ({selected, latest}) => {
+      if (latest.snapshot && latest.selectedRevision) {
+        cache.setQueryData(key, latest);
+      }
+      if (!selected.snapshot || !selected.selectedRevision) return;
+      const comparison = latest.snapshot && latest.selectedRevision && latest.selectedRevision > selected.selectedRevision
+        ? {snapshot: latest.snapshot, revision: latest.selectedRevision}
+        : undefined;
+      onOpen({snapshot: selected.snapshot, revision: selected.selectedRevision}, comparison);
     },
   });
   const error = save.error ?? read.error ?? history.error;

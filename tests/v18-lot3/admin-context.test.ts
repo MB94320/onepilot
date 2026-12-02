@@ -45,7 +45,9 @@ test("Admin navigation preserves separate platform and tenant authorities, inclu
  assert.equal(adminNavigationTarget(nav),"platform");
  assert.equal(adminNavigationTarget({...nav,founder:false}),null);
  assert.equal(adminNavigationTarget({...nav,inSimulation:true}),null);
- assert.equal(adminNavigationTarget({...nav,canAdmin:false}),null);
+ assert.equal(adminNavigationTarget({...nav,canAdmin:false}),"platform");
+ assert.equal(adminNavigationTarget({...nav,canAdmin:false,membership:member}),"platform");
+ assert.equal(adminNavigationTarget({...nav,canAdmin:false,founder:false,membership:member}),null);
  assert.equal(adminNavigationTarget({...nav,founder:false,membership:member}),"tenant");
  assert.equal(adminNavigationTarget({...nav,founder:false,membership:{...member,status:"suspended"}}),null);
 });

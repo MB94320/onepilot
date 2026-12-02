@@ -1,4 +1,6 @@
 import "server-only";
+import { headers } from "next/headers";
+import { requiresVerifiedDemoTenantContext, restrictDemoTenantEntitlements } from "./effectiveTenantEntitlements";
 import { isAuthBackendUnavailable, UiContextUnavailable } from "./uiContextErrors";
 import { createClient } from "@/lib/supabase/server";
 import { visibleTenants } from "@/lib/p6-ui/contracts";
@@ -31,12 +33,21 @@ export async function getUiContext(reference?: string) {
     if (decision.error || typeof decision.data !== 'boolean') throw new UiContextUnavailable('module-authorization');
     return decision.data === true ? module : null;
   })) : [];
-  const member=active?memberships.find(m=>m.organization_id===active.id):null;
+  const member=active?memberships.find(m=>m.organization_id===active.id)??null:null;
+  const allowedModules=decisions.filter((module): module is string => module !== null);
+  if (active && process.env.P6ONE_DEMO_EFFECTIVE_ENTITLEMENTS === "1" && isFounder &&
+      requiresVerifiedDemoTenantContext(process.env, (await headers()).get("host"), isFounder, active)) {
+    const attestation = await db.rpc("p6one_demo_founder_tenant_context" as never, {p_tenant: active.id} as never);
+    if (attestation.error) throw new UiContextUnavailable("tenant-entitlements");
+    const restricted = restrictDemoTenantEntitlements(allowedModules, attestation.data, active.id, member);
+    if (restricted === null) throw new UiContextUnavailable("tenant-entitlements");
+    return {isFounder, tenants, ...restricted};
+  }
   let canAdmin=isFounder;
   if(!isFounder&&active&&member&&adminRole(member.role)&&activeAdminMembership(member)){
     const decision=await db.rpc("p6one_authorize" as never,{p_organization_id:active.id,p_module_key:"admin",p_permission_key:"ADMIN"} as never);
     if (decision.error || typeof decision.data !== 'boolean') throw new UiContextUnavailable('admin-authorization');
     canAdmin=decision.data===true;
   }
-  return { isFounder, tenants, canAdmin, allowedModules: decisions.filter((module): module is string => module !== null) };
+  return { isFounder, tenants, canAdmin, allowedModules };
 }

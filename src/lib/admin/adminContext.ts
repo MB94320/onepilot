@@ -54,8 +54,8 @@ export function adminNavigationTarget(input: {
   membership: AdminMembership | null;
   inSimulation?: boolean;
 }): "platform" | "tenant" | null {
-  if (!input.canAdmin || input.inSimulation) return null;
-  if (input.reference && activeAdminMembership(input.membership) && adminRole(input.membership?.role)) return "tenant";
+  if (input.inSimulation) return null;
+  if (input.reference && input.canAdmin && activeAdminMembership(input.membership) && adminRole(input.membership?.role)) return "tenant";
   return input.founder ? "platform" : null;
 }
 

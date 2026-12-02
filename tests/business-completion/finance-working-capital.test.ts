@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  importWorkingCapitalSnapshot, parseWorkingCapitalFile, workingCapitalFromSnapshot, workingCapitalTemplate,
+  importWorkingCapitalSnapshot, parseWorkingCapitalFile, workingCapitalBalanceReview, workingCapitalFromSnapshot, workingCapitalTemplate,
   WorkingCapitalImportError, WORKING_CAPITAL_FILE_LIMIT,
 } from "../../src/lib/finance/workingCapitalSnapshot.ts";
 
@@ -108,4 +108,30 @@ test("downloaded model carries the selected scope and contains no manufactured b
   assert.equal(template.turnover, null);
   assert.ok(Buffer.byteLength(text) < WORKING_CAPITAL_FILE_LIMIT);
   assert.throws(() => parseWorkingCapitalFile(text, Buffer.byteLength(text), orgScope), /:sourceDocument$/);
+});
+
+test("revisions compare documented categories at the same cut-off without merging or filling gaps", () => {
+  const prior = {...snapshot, balances: [operating[0], {...operating[1], amountMinor: 0}]};
+  const latest = {...snapshot, balances: [{...operating[1], amountMinor: 700, sourceLine: "ledger/revised-approved"}, operating[4]]};
+  const review = workingCapitalBalanceReview(prior, scope, latest);
+  assert.deepEqual(review.map(line => [line.category, line.deltaMinor]), [
+    ["inventoryAndWorkInProgress", null], ["tradeReceivables", 700], ["tradePayables", null],
+  ]);
+  assert.equal(review[1].selected?.amountMinor, 0);
+  assert.equal(review[1].comparison?.sourceLine, "ledger/revised-approved");
+  assert.equal(review[2].selected, null);
+  assert.equal(workingCapitalFromSnapshot(prior, scope).operatingMinor, null);
+});
+
+test("balance evidence distinguishes inapplicability and refuses another entity, date or currency", () => {
+  const documented = {...snapshot, balances: [
+    {...operating[0], amountMinor: 0, treatment: "not_applicable", explanation: "Service operation"},
+  ]};
+  const [detail] = workingCapitalBalanceReview(documented, scope);
+  assert.equal(detail.selected?.treatment, "not_applicable");
+  assert.equal(detail.selected?.explanation, "Service operation");
+  assert.equal(detail.comparison, null);
+  for (const change of [{legalEntityId: "another-entity"}, {organizationId: "other"}, {currency: "USD"}, {asOf: "2026-04-30"}]) {
+    assert.throws(() => workingCapitalBalanceReview(documented, scope, {...snapshot, scope: {...scope, ...change}}), /:scope$/);
+  }
 });

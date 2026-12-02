@@ -181,6 +181,24 @@ export function workingCapitalFromSnapshot(input: unknown, expected: WorkingCapi
   };
 }
 
+
+/** Review the mapped evidence for one date and currency. Comparing revisions
+ * never combines them or treats an absent category as a zero balance. */
+export function workingCapitalBalanceReview(input: unknown, expected: WorkingCapitalScope, latestInput?: unknown) {
+  const snapshot = importWorkingCapitalSnapshot(input, expected);
+  const latest = latestInput === undefined ? null : importWorkingCapitalSnapshot(latestInput, expected);
+  const selectedBalances = new Map(snapshot.balances.map(balance => [balance.category, balance]));
+  const latestBalances = new Map(latest?.balances.map(balance => [balance.category, balance]));
+  return categories.flatMap(category => {
+    const selected = selectedBalances.get(category) ?? null;
+    const comparison = latestBalances.get(category) ?? null;
+    if (!selected && !comparison) return [];
+    return [{
+      category, selected, comparison,
+      deltaMinor: selected && comparison ? comparison.amountMinor - selected.amountMinor : null,
+    }];
+  });
+}
 export const WORKING_CAPITAL_FILE_LIMIT = 32 * 1024;
 
 export function readWorkingCapitalSnapshotFile(content: string, byteLength: number, expected: WorkingCapitalScope) {

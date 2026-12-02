@@ -4,7 +4,7 @@ export function isAuthBackendUnavailable(error: AuthFailure) {
     (typeof error.status === 'number' && error.status >= 500);
 }
 
-type ContextSource = 'auth' | 'founder' | 'membership' | 'organizations' | 'module-authorization' | 'admin-authorization';
+type ContextSource = 'auth' | 'founder' | 'membership' | 'organizations' | 'module-authorization' | 'admin-authorization' | 'tenant-entitlements';
 export class UiContextUnavailable extends Error {
   readonly source: ContextSource;
 

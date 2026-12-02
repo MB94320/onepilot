@@ -1,12 +1,12 @@
 "use client";
 
 import {useState, type ChangeEvent} from "react";
-import {FinanceWorkingCapitalHistory} from "./FinanceWorkingCapitalHistory";
+import {FinanceWorkingCapitalHistory, type WorkingCapitalStatementRevision} from "./FinanceWorkingCapitalHistory";
 import {P6Button, P6CoverageNotice} from "@/components/p6/P6Primitives";
 import {formatP6Date, formatP6Number} from "@/lib/p6-ui/formatters";
 import {useAuth} from "@/lib/AuthContext";
 import {
-  readWorkingCapitalSnapshotFile, workingCapitalFromSnapshot, workingCapitalTemplate, WorkingCapitalImportError, WORKING_CAPITAL_FILE_LIMIT,
+  readWorkingCapitalSnapshotFile, workingCapitalBalanceReview, workingCapitalFromSnapshot, workingCapitalTemplate, WorkingCapitalImportError, WORKING_CAPITAL_FILE_LIMIT,
   type WorkingCapitalScope, type WorkingCapitalSnapshot,
   workingCapitalOperatingAssets, workingCapitalOperatingLiabilities, workingCapitalNonOperating,
 } from "@/lib/finance/workingCapitalSnapshot";
@@ -29,6 +29,10 @@ const copy = {
     source: "Source déclarée", result: "Résultats importés non consolidés", operating: "BFR d’exploitation au jour d’arrêté",
     overall: "BFR global au jour d’arrêté", days: "BFR d’exploitation en jours de CA",
     unavailable: "Non calculable", overflow: "Un montant dépasse la précision prise en charge.",
+    balanceEvidence: "Postes et sources",
+    comparison: (revision: number) => `Comparaison avec la révision ${revision} du même arrêté`,
+    amountChange: "Écart du poste", notApplicable: "Non applicable", noBalance: "Poste sans source",
+    turnoverEvidence: "CA de référence", evidenceEmpty: "Aucun poste documenté.",
     missingOperating: "Postes d’exploitation manquants", missingOther: "Postes hors exploitation manquants",
     inventoryAndWorkInProgress: "Stocks et encours", tradeReceivables: "Créances clients",
     supplierAdvances: "Avances fournisseurs", otherOperatingReceivables: "Autres créances d’exploitation",
@@ -53,6 +57,10 @@ const copy = {
     source: "Declared source", result: "Unconsolidated imported results", operating: "Operating working capital at reporting date",
     overall: "Total working capital at reporting date", days: "Operating working capital in revenue days",
     unavailable: "Not computable", overflow: "An amount exceeds supported precision.",
+    balanceEvidence: "Balances and sources",
+    comparison: (revision: number) => `Comparison with revision ${revision} for the same reporting date`,
+    amountChange: "Balance difference", notApplicable: "Not applicable", noBalance: "Balance without a source",
+    turnoverEvidence: "Reference revenue", evidenceEmpty: "No documented balance.",
     missingOperating: "Missing operating balances", missingOther: "Missing non-operating balances",
     inventoryAndWorkInProgress: "Inventory and work in progress", tradeReceivables: "Trade receivables",
     supplierAdvances: "Supplier advances", otherOperatingReceivables: "Other operating receivables",
@@ -93,12 +101,15 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [paste, setPaste] = useState("");
-  const [preview, setPreview] = useState<{snapshot: WorkingCapitalSnapshot; revision?: number; actorId?: string} | null>(null);
+  const [preview, setPreview] = useState<{snapshot: WorkingCapitalSnapshot; revision?: number; actorId?: string; comparison?: WorkingCapitalStatementRevision} | null>(null);
   const selection: WorkingCapitalScope = {organizationId: scope.organizationId, legalEntityId: null, asOf: date, currency};
   const canPreview = Boolean(date && scope.currencies.includes(currency));
   const activePreview = preview && preview.snapshot.scope.asOf === date && preview.snapshot.scope.currency === currency
     && (preview.revision === undefined || preview.actorId === rawUser?.id) ? preview : null;
   const result = activePreview ? workingCapitalFromSnapshot(activePreview.snapshot, selection) : null;
+  const balanceReview = activePreview ? workingCapitalBalanceReview(activePreview.snapshot, selection, activePreview.comparison?.snapshot) : [];
+  const comparison = activePreview?.comparison;
+  const turnover = activePreview?.snapshot.turnover;
 
   function clear() {
     setError(null);
@@ -221,12 +232,39 @@ export function FinanceWorkingCapitalPreview({language, scope}: {language: "FR" 
         {result.missingOperating.length > 0 && <p>{labels.missingOperating} · {result.missingOperating.map(key => labels[key]).join(", ")}</p>}
         {result.missingNonOperating.length > 0 && <p>{labels.missingOther} · {result.missingNonOperating.map(key => labels[key]).join(", ")}</p>}
         {result.overflow && <p>{labels.overflow}</p>}
+        <details className="space-y-2 border-t border-slate-200 pt-2 dark:border-slate-700">
+          <summary className="cursor-pointer rounded font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600">
+            {labels.balanceEvidence}
+          </summary>
+          {comparison && <p className="break-words">{labels.comparison(comparison.revision)} · {comparison.snapshot.sourceDocument}</p>}
+          {balanceReview.length ? <dl className="divide-y divide-slate-200 dark:divide-slate-700">
+            {balanceReview.map(row => <div key={row.category} className="grid gap-1 py-2 sm:grid-cols-[minmax(8rem,1fr)_2fr]">
+              <dt className="font-medium">{labels[row.category]}</dt>
+              <dd className="min-w-0 space-y-1 break-words">
+                <p>{row.selected ?
+                  [minorMoney(row.selected.amountMinor, currency, locale, labels.unavailable), row.selected.sourceLine,
+                    row.selected.treatment === "not_applicable" ? labels.notApplicable : null, row.selected.explanation].filter(Boolean).join(" · ")
+                  : labels.noBalance}</p>
+                {comparison && <p className="text-slate-600 dark:text-slate-300">
+                  {labels.revision} {comparison.revision} · {row.comparison ?
+                    [minorMoney(row.comparison.amountMinor, currency, locale, labels.unavailable), row.comparison.sourceLine,
+                      row.comparison.treatment === "not_applicable" ? labels.notApplicable : null, row.comparison.explanation].filter(Boolean).join(" · ")
+                    : labels.noBalance}
+                  {row.deltaMinor !== null && <> · {labels.amountChange} {minorMoney(row.deltaMinor, currency, locale, labels.unavailable)}</>}
+                </p>}
+              </dd>
+            </div>)}
+          </dl> : <p>{labels.evidenceEmpty}</p>}
+          {turnover && <p className="break-words">
+            {labels.turnoverEvidence} · {minorMoney(turnover.amountMinor, currency, locale, labels.unavailable)} · {turnover.sourceLine} · {formatP6Date(turnover.from, {locale})} – {formatP6Date(turnover.to, {locale})}
+          </p>}
+        </details>
         <P6Button onClick={clear}>{labels.clear}</P6Button>
       </section>}
       {canPreview && rawUser?.id && <FinanceWorkingCapitalHistory key={JSON.stringify([rawUser.id, scope.organizationId, date, currency])}
         language={language} actorId={rawUser.id} scope={selection}
         candidate={activePreview && !activePreview.revision && activePreview.snapshot.balances.length ? activePreview.snapshot : null}
-        onOpen={(snapshot, revision) => {clear(); setPreview({snapshot, revision, actorId: rawUser.id});}} />}
+        onOpen={(selected, latest) => {clear(); setPreview({...selected, actorId: rawUser.id, comparison: latest});}} />}
     </div>
   </details>;
 }
