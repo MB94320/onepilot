@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {downloadOnepilotPdf} from '../../src/lib/projects/onepilotPdf.ts';
 import {billingIssuedBdfPdfConfig, billingIssuedBlPdfConfig} from '../../src/lib/finance/billingIssuedBlPdf.ts';
 
 const id = '10000000-0000-0000-0000-000000000051';
@@ -54,4 +55,27 @@ test('les PDF gardent le numéro officiel élargi du BL et du BFA et la source a
     blAllocations:[{blReference:bl,blLineNumber:1}]},org,receipt,bdf,'FR');
   assert.equal(config.subtitle,bdf);
   assert.deepEqual(config.tables.at(-1)?.rows,[[1,bl,1]]);
+});
+
+test('le téléchargement officiel écrit un seul suffixe PDF pour BL et BFA', async () => {
+  const anchors: string[] = [];
+  const previous = Object.getOwnPropertyDescriptor(globalThis,'document');
+  Object.defineProperty(globalThis,'document',{configurable:true,value:{
+    createElement() {
+      return {download:'',href:'',click(){anchors.push(this.download);},remove(){}};
+    },
+    body:{appendChild(){}},
+  }});
+  try {
+    const config=billingIssuedBlPdfConfig(payload,org,{id,version:3},ref,'FR');
+    const bdf='BFA-2026-001';
+    const bdfConfig=billingIssuedBdfPdfConfig({...payload,kind:'bdf',reference:bdf,
+      blAllocations:[{blReference:ref,blLineNumber:1}]},org,{id,version:3},bdf,'FR');
+    await downloadOnepilotPdf(config,ref);
+    await downloadOnepilotPdf(bdfConfig,bdf+'.pdf');
+    assert.deepEqual(anchors,[ref+'.pdf',bdf+'.pdf']);
+  } finally {
+    if (previous) Object.defineProperty(globalThis,'document',previous);
+    else Reflect.deleteProperty(globalThis,'document');
+  }
 });

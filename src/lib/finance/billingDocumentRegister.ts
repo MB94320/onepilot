@@ -3,6 +3,9 @@ import {dateDay} from '../business/calendar.ts';
 import {billingBdfReference, billingBlReference} from './billingBlAcceptance.ts';
 import type {BillingDraftKind} from './billingDraftRead.ts';
 
+export const billingRegisterQueryKey = (actorId:string|undefined, organizationId:string, kind:BillingDraftKind) =>
+  ['finance-billing-register',actorId,organizationId,kind] as const;
+
 const monetaryCents = /^\d{1,19}$/;
 const monthKey = /^\d{4}-(0[1-9]|1[0-2])$/;
 const statuses = ['draft', 'issued', 'unavailable'] as const;

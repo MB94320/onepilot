@@ -5,6 +5,7 @@ import test from 'node:test';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import ts from 'typescript';
+import * as register from '../../src/lib/finance/billingDocumentRegister.ts';
 import * as receipts from '../../src/lib/finance/billingBlAcceptance.ts';
 import * as formatters from '../../src/lib/p6-ui/formatters.ts';
 import {billingDocumentUnits} from '../../src/lib/finance/billingDocumentDraft.ts';
@@ -73,6 +74,7 @@ function mount(mode:'ok'|'wrong-version'|'network'|'status-unavailable'='ok',kin
   }},
   '@/lib/AuthContext':{useAuth:()=>({rawUser:{id:actor}})},
   '@/lib/finance/billingBlAcceptance':receipts,
+  '@/lib/finance/billingDocumentRegister':register,
   '@/lib/supabase/client':{createClient:()=>({rpc})},
  };
  const fallback=createRequire(import.meta.url);
@@ -100,6 +102,7 @@ test('ignores a synchronous double confirmation and shares the validated immutab
   ['rpc','p6one_billing_document_issue_bl',{p_tenant:tenant,p_id:id,p_expected_version:3}],
   ['cancel',{queryKey:issueKey,exact:true}],
   ['issued',issueKey,{canIssue:false,reference}],
+  ['invalidate',{queryKey:['finance-billing-register',actor,tenant,'bl']}],
  ]);
 });
 
@@ -115,6 +118,7 @@ test('confirms the BdF allocation once and refreshes the accepted BL balance sep
   ['rpc','p6one_billing_document_issue_bdf',{p_tenant:tenant,p_id:id,p_expected_version:3,p_allocations:[{blReference:reference,blLineNumber:1}]}],
   ['cancel',{queryKey:bdfKey,exact:true}],
   ['issued',bdfKey,{canIssue:false,reference:'BFA-2026-001'}],
+  ['invalidate',{queryKey:['finance-billing-register',actor,tenant,'bdf']}],
   ['invalidate',{queryKey:['finance-bl-availability',actor,tenant]}],
  ]);
 });
@@ -125,7 +129,10 @@ test('reconciles an ambiguous transport or invalid receipt through the exact rea
   state.buttons.get('Confirmer l’émission')?.();
   await assert.rejects(async()=>await state.settled());
   assert.equal(state.trace.filter(([action])=>action==='rpc').length,1);
-  assert.deepEqual(state.trace.at(-1),['invalidate',{queryKey:issueKey,exact:true}]);
+  assert.deepEqual(state.trace.slice(-2),[
+   ['invalidate',{queryKey:issueKey,exact:true}],
+   ['invalidate',{queryKey:['finance-billing-register',actor,tenant,'bl']}],
+  ]);
   assert.ok(!state.trace.some(([action])=>action==='issued'));
  }
 });

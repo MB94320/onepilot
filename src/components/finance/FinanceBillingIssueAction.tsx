@@ -9,6 +9,7 @@ import {useP6ExportPolicy} from '@/components/p6/P6ExportPolicy';
 import {useP6ExportScope} from '@/components/p6/useP6ExportScope';
 import {authorizeP6Export, exportDeniedMessage} from '@/lib/p6-ui/exportAuthorization';
 import {billingIssuedBdfPdfConfig, billingIssuedBlPdfConfig} from '@/lib/finance/billingIssuedBlPdf';
+import {billingRegisterQueryKey} from '@/lib/finance/billingDocumentRegister';
 import {billingBdfReference, billingBlReference, type BillingBdfAllocation} from '@/lib/finance/billingBlAcceptance';
 import type {BillingDocumentLineDraft} from '@/lib/finance/billingDocumentDraft';
 import {createClient} from '@/lib/supabase/client';
@@ -149,6 +150,7 @@ export default function FinanceBillingIssueAction({organizationId, receipt, lang
     onSettled: async (_reference, error) => {
       await Promise.all([
         error ? queryClient.invalidateQueries({queryKey: key, exact: true}) : undefined,
+        queryClient.invalidateQueries({queryKey: billingRegisterQueryKey(rawUser?.id, organizationId, kind)}),
         isBdf ? queryClient.invalidateQueries({queryKey: ['finance-bl-availability', rawUser?.id, organizationId]}) : undefined,
       ]);
     },
@@ -267,7 +269,7 @@ function IssuedPdf({organizationId, receipt, reference, language, kind}: {
       const makePdf = kind === 'bdf' ? billingIssuedBdfPdfConfig : billingIssuedBlPdfConfig;
       const config = makePdf(snapshot.data, organizationId, receipt, reference, language);
       const {downloadOnepilotPdf} = await import('@/lib/projects/onepilotPdf');
-      if (!signal.aborted) await downloadOnepilotPdf(config, reference+'.pdf', signal);
+      if (!signal.aborted) await downloadOnepilotPdf(config, reference, signal);
     } catch (failure) {
       const deniedByServer = failure && typeof failure === 'object' && 'code' in failure && failure.code === '42501';
       const deniedByPolicy = failure instanceof Error && failure.message === exportDeniedMessage;

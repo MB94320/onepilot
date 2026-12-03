@@ -13,7 +13,7 @@ import {formatP6Date} from '@/lib/p6-ui/formatters';
 import {createClient} from '@/lib/supabase/client';
 import type {BillingDraftKind} from '@/lib/finance/billingDraftRead';
 import {
-  billingRegisterError, billingRegisterProjectIds, matchesBillingRegisterScope,
+  billingRegisterError, billingRegisterProjectIds, billingRegisterQueryKey, matchesBillingRegisterScope,
   readBillingRegisterPage, readBillingSupervisionPage, type BillingRegisterRow,
 } from '@/lib/finance/billingDocumentRegister';
 
@@ -97,7 +97,7 @@ function BillingDocumentRegister({organizationId,kind,projects,projectId,month,y
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const after=history.at(-1)??null;
   const query=useQuery({
-    queryKey:['finance-billing-register',actorId,organizationId,kind,view,after],
+    queryKey:[...billingRegisterQueryKey(actorId,organizationId,kind),view,after],
     queryFn:({signal})=>readRegister(organizationId,kind,after,signal,view),
     gcTime:0,staleTime:0,retry:false,
   });

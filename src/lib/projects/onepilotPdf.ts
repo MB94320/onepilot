@@ -205,6 +205,7 @@ export async function downloadOnepilotPdf(config: OnepilotPdfConfig, fileName: s
   const bytes=await buildOnepilotPdf(config);
   if(signal?.aborted)return;
   const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:"application/pdf"}));
-  const link=document.createElement("a");link.href=url;link.download=fileName.replace(/[<>:"/\\|?*]/g,"-")+".pdf";
+  const link=document.createElement("a");link.href=url;
+  link.download=fileName.replace(/[<>:"/\\|?*]/g,"-").replace(/(?:\.pdf)+$/i,"")+".pdf";
   document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
