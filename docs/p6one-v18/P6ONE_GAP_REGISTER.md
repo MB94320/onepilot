@@ -659,3 +659,5 @@ Bilan A1 0/5, A2 0/3, A3 0/6, A4 0/4, A5 0/4, X-04 0/1. Total 23, 0 PASS, 22 PAR
 - WBS, commit `33189e762bc8398ad1f1a72842e2865e42fc622d`. Appliquer `admin-planning-project-delegation.sql` SHA-256 `e2c4b3fa191bba7deae75ebea42f42d8d60ab2305e4fb875c626669f655e9e57`, puis `admin-planning-read-context.sql` SHA-256 `1109f37512551b087bab14bda5b545e17bf023d79fc68c3bc2ef83c2d921278f`. Retour inverse, empreintes des rollbacks `c14b7748236dde42a85cbca1a798625a03e9f51f3a853096a9f853d77f878050` puis `84d5c7a9650f2dba434c09985b938a12e80aff91c302ad3d0ac82ba656bc425a`.
 
 Bilan A1 0/5, A2 0/3, A3 0/6, A4 0/4, A5 0/4, X-04 0/1. Total 23, 0 PASS, 22 PARTIAL, 0 BLOCKED, 0 FAIL, 1 NOT TESTED (ADM-20).
+
+- **ADM-13 / ADM-14** — PostgreSQL 17.6 confirme la pagination bornée avec 6 000 collaborateurs synthétiques et 3 001 règles d’un bénéficiaire parcourues en 31 pages, sans doublons, omissions ni transfert de règles entre bénéficiaires. Test `admin-access-rule-page-scale.test.pg.sql`. La limite de la projection des sources et la recette à grande échelle de l’interface restent ouvertes.
