@@ -32,7 +32,8 @@ export function parseAdminCommand(context:AdminContext,input:unknown) {
   extend_access_delegation:["ends_at"],revoke_access_delegation:[],
  };
  if(Object.keys(patch).some(key=>!keys[action].includes(key)))throw new Error("VALIDATION_ERROR");
- if(action === "set_membership_role" && !["admin","manager","member"].includes(String(patch.role)))throw new Error("ROLE_DENIED");
+ if(action === "set_membership_role" && !["admin","manager","member"].includes(String(patch.role)) &&
+    !(patch.role==="external" && context.scope==="tenant" && context.canTransitionExternalMembership===true))throw new Error("ROLE_DENIED");
  if(action === "change_plan" && (typeof patch.plan_version_id!=="string" || !uuid.test(patch.plan_version_id) || !["monthly","annual"].includes(String(patch.billing_cycle))))throw new Error("VALIDATION_ERROR");
  if(action === "modify_profile" && (typeof patch.full_name!=="string" || patch.full_name.trim().length<2 || patch.full_name.length>160))throw new Error("VALIDATION_ERROR");
  if(action === "set_membership_modules" && (!Array.isArray(patch.module_keys) || patch.module_keys.length>20 || patch.module_keys.some(value=>typeof value!=="string")))throw new Error("VALIDATION_ERROR");

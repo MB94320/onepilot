@@ -70,3 +70,53 @@ export function manualLicenceExtension(date: string, previousEnd: string | null)
   const iso = new Date(end).toISOString();
   return iso.slice(0, 10) === date ? iso : null;
 }
+
+type LicencePlan = { id: string; status: string };
+type LicencePlanVersion = { plan_id: string; effective_from: string; effective_to: string | null };
+
+export function assignableManualLicencePlans<Plan extends LicencePlan, Version extends LicencePlanVersion>(
+  plans: readonly Plan[],
+  versions: readonly Version[],
+  now = Date.now(),
+) {
+  const versionsByPlan = new Map<string, Version[]>();
+  for (const version of versions) {
+    const group = versionsByPlan.get(version.plan_id) ?? [];
+    group.push(version);
+    versionsByPlan.set(version.plan_id, group);
+  }
+  return plans.flatMap((plan) => (versionsByPlan.get(plan.id) ?? [])
+    .filter((version) => assignableManualLicenceVersion(plan.status, version, now))
+    .map((version) => ({ ...plan, version })));
+}
+
+type LicenceEntitlementResponse = { data: unknown; error: unknown; count: number | null };
+type LicenceModule = { plan_version_id?: unknown; entitlement_key?: unknown; enabled?: unknown };
+
+export function manualLicenceModulePreview(
+  response: LicenceEntitlementResponse,
+  targetVersionId: string,
+  currentVersionId: string | null,
+) {
+  if (response.error || !Array.isArray(response.data) || response.count !== response.data.length) return null;
+  const modules = new Map<string, Map<string, boolean>>([[targetVersionId, new Map()]]);
+  if (currentVersionId && !modules.has(currentVersionId)) modules.set(currentVersionId, new Map());
+  for (const row of response.data as (LicenceModule | null)[]) {
+    if (!row || typeof row.plan_version_id !== "string" || typeof row.entitlement_key !== "string" ||
+        typeof row.enabled !== "boolean" || !/^module\.[a-z][a-z0-9_-]*$/.test(row.entitlement_key)) return null;
+    const plan = modules.get(row.plan_version_id);
+    const key = row.entitlement_key.slice("module.".length);
+    if (!plan || plan.has(key)) return null;
+    plan.set(key, row.enabled);
+  }
+  const enabled = (id: string) => [...(modules.get(id)?.entries() ?? [])]
+    .filter(([, allowed]) => allowed).map(([key]) => key).sort();
+  const target = enabled(targetVersionId);
+  const current = currentVersionId ? enabled(currentVersionId) : null;
+  return {
+    target,
+    current,
+    added: current ? target.filter((key) => !current.includes(key)) : [],
+    removed: current?.filter((key) => !target.includes(key)) ?? [],
+  };
+}

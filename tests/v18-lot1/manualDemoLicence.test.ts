@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  assignableManualLicencePlans,
   assignableManualLicenceVersion,
   manualDemoLicenceEnvironment,
   manualLicenceTargets,
   manualLicenceActions,
   manualLicenceExtension,
   manualLicenceLifecycleIds,
+  manualLicenceModulePreview,
   missingSubscriptionCapacity,
   validManualLicence,
 } from "../../src/lib/subscription/manualDemoLicence.ts";
@@ -96,4 +98,36 @@ test("the mounted platform subscription register embeds manual operations on hos
   const legacy = readFileSync("src/components/admin/AdminSubscriptionActions.tsx", "utf8");
   assert.match(legacy, /action:"change_plan"/);
   assert.doesNotMatch(legacy, /assign_platform_subscription/);
+});
+
+test("an open future version does not hide the version currently assignable", () => {
+  const plan = { id: "pro", status: "active", name: "Pro" };
+  const versions = [
+    { id: "pro-v3", plan_id: "pro", effective_from: "2026-12-05", effective_to: null },
+    { id: "pro-v2", plan_id: "pro", effective_from: "2026-12-01", effective_to: "2026-12-05" },
+    { id: "pro-v1", plan_id: "pro", effective_from: "2026-11-01", effective_to: "2026-12-01" },
+    { id: "unknown", plan_id: "foreign", effective_from: "2026-12-01", effective_to: null },
+  ];
+  assert.deepEqual(assignableManualLicencePlans([plan], versions, now), [{ ...plan, version: versions[1] }]);
+  assert.deepEqual(assignableManualLicencePlans([plan], versions, Date.parse("2026-12-05")), [{ ...plan, version: versions[0] }]);
+  assert.deepEqual(assignableManualLicencePlans([{ ...plan, status: "archived" }], versions, now), []);
+});
+
+test("plan coverage reports only enabled canonical modules and warns about removals", () => {
+  const data = [
+    { plan_version_id: "target", entitlement_key: "module.projects", enabled: true },
+    { plan_version_id: "target", entitlement_key: "module.finance", enabled: false },
+    { plan_version_id: "target", entitlement_key: "module.hr", enabled: true },
+    { plan_version_id: "current", entitlement_key: "module.projects", enabled: true },
+    { plan_version_id: "current", entitlement_key: "module.finance", enabled: true },
+  ];
+  const preview = { data, error: null, count: data.length };
+  assert.deepEqual(manualLicenceModulePreview(preview, "target", "current"),
+    { target: ["hr", "projects"], current: ["finance", "projects"], added: ["hr"], removed: ["finance"] });
+  assert.equal(manualLicenceModulePreview({ ...preview, count: data.length + 1 }, "target", "current"), null);
+  assert.equal(manualLicenceModulePreview({ ...preview, error: { code: "42501" } }, "target", "current"), null);
+  assert.equal(manualLicenceModulePreview({ ...preview, data: [...data.slice(1), data[1]] }, "target", "current"), null);
+  assert.equal(manualLicenceModulePreview({ ...preview, data: [...data.slice(1), { ...data[0], plan_version_id: "foreign" }] }, "target", "current"), null);
+  assert.deepEqual(manualLicenceModulePreview({ data: [], error: null, count: 0 }, "target", null),
+    { target: [], current: null, added: [], removed: [] });
 });

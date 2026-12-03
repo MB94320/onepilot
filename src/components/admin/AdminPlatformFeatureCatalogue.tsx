@@ -30,7 +30,7 @@ export function AdminPlatformFeatureCatalogue({features,language}:{
 }){
  const labels=copy[language];
  const [detail,setDetail]=useState<AdminPlatformFeature|null>(null);
- const module=(feature:AdminPlatformFeature)=>{
+ const renderModuleLabel=(feature:AdminPlatformFeature)=>{
   if(!feature.module_key)return labels.unknownModule;
   if(language==="FR")return feature.module_label??feature.module_key;
   const english=domainLabel(feature.module_key,"en");
@@ -43,7 +43,7 @@ export function AdminPlatformFeatureCatalogue({features,language}:{
    exportConfig={{fileName:"p6one-platform-features"}}
    columns={[
     {key:"feature",label:labels.feature,value:feature=>feature.fr_label,filter:{kind:"text"}},
-    {key:"module",label:labels.module,value:module,filter:{kind:"text"}},
+    {key:"module",label:labels.module,value:renderModuleLabel,filter:{kind:"text"}},
     {key:"category",label:labels.category,value:feature=>feature.category,filter:{kind:"text"}},
     {key:"availability",label:labels.availability,value:feature=>labels[feature.availability],filter:{kind:"text"},
      render:feature=><P6SemanticBadge label={labels[feature.availability]} semanticValue={feature.availability}
@@ -54,7 +54,7 @@ export function AdminPlatformFeatureCatalogue({features,language}:{
     <p className="text-sm">{detail.description}</p>
     <P6PropertyGrid columns={2} items={[
      {label:labels.featureId,value:detail.feature_key},
-     {label:labels.module,value:detail.module_active===null?module(detail):`${module(detail)} · ${detail.module_active?labels.activeModule:labels.inactiveModule}`},
+     {label:labels.module,value:detail.module_active===null?renderModuleLabel(detail):`${renderModuleLabel(detail)} · ${detail.module_active?labels.activeModule:labels.inactiveModule}`},
      {label:labels.entitlement,value:detail.entitlement_key},
      {label:labels.availability,value:labels[detail.availability]},
     ]}/>

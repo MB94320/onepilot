@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import {createRequire} from "node:module";
+import {isAbsolute} from "node:path";
+
+const origin="https://p6one-qa.test:8443";
+const apiOrigin="https://rstazhtzkfftspusooqc.supabase.co";
+const projectCode="PRJ-2026-001";
+const tenants={
+ asteria:{slug:"asteria-industries",id:"d3600000-0000-4000-8001-000000000000",project:"58ed092b-5011-4f7c-ac0d-cef1523cc5a5"},
+ nexa:{slug:"nexa-conseil",id:"d3600000-0000-4000-8002-000000000000",project:"7fdf2ecd-818e-498c-89c1-123f42bbd7da"},
+ orion:{slug:"orion-freelance",id:"d3600000-0000-4000-8003-000000000000",project:"1d887187-10d6-458d-84d0-f8596567ac32"},
+};
+const scenarios={
+ director:{tenant:tenants.asteria,actor:"approver",role:"manager",expected:"denied",other:tenants.nexa},
+ lead:{tenant:tenants.nexa,actor:"approver",role:"manager",expected:"denied",other:tenants.asteria},
+ contributor:{tenant:tenants.asteria,actor:"writer",role:"member",expected:"visible",other:tenants.nexa},
+ external:{tenant:tenants.orion,actor:"reader",role:"external",expected:"denied",other:tenants.asteria},
+};
+
+const actorEmail=({tenant,actor})=>tenant.slug+"."+actor+"@demo360.example.test";
+const [, ,build,scenarioKey,expectedOverride]=process.argv;
+if(build==="--list"&&process.argv.length===3){
+ for(const [key,definition] of Object.entries(scenarios)){
+  console.log(key,actorEmail(definition),definition.role,"project-read="+definition.expected);
+ }
+ process.exit(0);
+}
+assert.match(build??"",/^[A-Za-z0-9_-]+$/,"Pass the exact hosted Next.js build ID.");
+assert.ok(Object.hasOwn(scenarios,scenarioKey??""),"Choose director, lead, contributor or external. Use --list to see the actors.");
+assert.ok(process.argv.length===4||(process.argv.length===5&&["--expect-visible","--expect-denied"].includes(expectedOverride)),"Unknown recipe option.");
+
+const scenario=scenarios[scenarioKey];
+const expected=expectedOverride?.slice("--expect-".length)??scenario.expected;
+const bundle=process.env.P6ONE_QA_PLAYWRIGHT_PATH;
+if(bundle)assert.ok(isAbsolute(bundle),"P6ONE_QA_PLAYWRIGHT_PATH must point to a trusted Playwright installation.");
+const require=createRequire(import.meta.url);
+const {chromium}=require(bundle??"playwright");
+
+async function ownProfile(page,{tenant,role,email}){
+ return page.evaluate(async({tenant,role,email})=>{
+  const response=await fetch("/api/account/profile/read",{cache:"no-store"});
+  if(!response.ok)return {status:response.status};
+  const profile=await response.json();
+  return {
+   status:response.status,
+   exactActor:profile.account?.email?.toLowerCase()===email,
+   founder:profile.account?.founder,
+   exactMembership:Array.isArray(profile.organizations)&&profile.organizations.some(row=>row.id===tenant&&row.role===role&&row.status==="active"),
+   aal:profile.security?.aal,
+  };
+ },{tenant,role,email});
+}
+
+function isProjectRead(response,tenant){
+ if(response.request().method()!=="GET")return false;
+ const url=new URL(response.url());
+ return url.origin===apiOrigin&&url.pathname==="/rest/v1/project_projects"&&
+  url.searchParams.get("organization_id")==="eq."+tenant.id&&
+  url.searchParams.get("id")==="eq."+tenant.project;
+}
+
+async function observeOwnProject(page,tenant,{reload=false}={}){
+ const path="/"+tenant.slug+"/projects/"+tenant.project;
+ const receipt=page.waitForResponse(response=>isProjectRead(response,tenant),{timeout:25000}).catch(()=>null);
+ if(reload)await page.reload({waitUntil:"domcontentloaded"});
+ else await page.goto(origin+path,{waitUntil:"domcontentloaded"});
+ const location=new URL(page.url());
+ assert.equal(location.origin,origin,"The project route left private QA.");
+ assert.equal(location.pathname,path,"The project route unexpectedly redirected.");
+ const visible=page.getByRole("heading",{name:/^PRJ-2026-001 · /}).first();
+ const blocked=page.getByRole("heading",{name:/^(Accès refusé|Access denied)$/}).first();
+ const unavailable=page.getByRole("heading",{name:/^(Projet indisponible|Project unavailable)$/}).first();
+ await visible.or(blocked).or(unavailable).first().waitFor({timeout:20000});
+
+ if(await blocked.isVisible()){
+  const authz=await page.evaluate(async slug=>{
+   const response=await fetch("/api/ui-context?reference="+encodeURIComponent(slug),{cache:"no-store"});
+   if(!response.ok)return {status:response.status};
+   const data=await response.json();
+   return {status:response.status,moduleDenied:Array.isArray(data.allowedModules)&&!data.allowedModules.includes("projects")};
+  },tenant.slug);
+  assert.deepEqual(authz,{status:200,moduleDenied:true},"The denied UI did not match the canonical module read.");
+  return "MODULE_DENIED";
+ }
+
+ const response=await receipt;
+ assert.ok(response,"No authenticated, tenant-scoped project read was observed on the application route.");
+ assert.equal(response.status(),200,"Project source error, not a proven access result.");
+ const payload=await response.json();
+ if(await unavailable.isVisible()){
+  assert.ok(payload===null||(Array.isArray(payload)&&payload.length===0),"An unavailable form does not establish access denial.");
+  return "PROJECT_NOT_VISIBLE";
+ }
+ const rows=Array.isArray(payload)?payload:[payload];
+ assert.equal(rows.length,1,"The project read must return exactly the requested record.");
+ assert.ok(rows[0]?.id===tenant.project&&rows[0]?.code===projectCode,"The response does not identify the expected synthetic project.");
+ return await page.locator("[data-project-partial-coverage]").isVisible()?"PROJECT_READ_PARTIAL_SOURCES":"PROJECT_READ";
+}
+
+const browser=await chromium.launch({
+ channel:"chrome",headless:false,
+ args:["--host-resolver-rules=MAP p6one-qa.test 127.0.0.1","--no-proxy-server","--disable-sync"],
+});
+try{
+ const context=await browser.newContext({viewport:{width:1440,height:940}});
+ const page=await context.newPage();
+ await page.goto(origin+"/profile",{waitUntil:"domcontentloaded"});
+ assert.equal(new URL(page.url()).origin,origin,"Use the established private TLS origin.");
+ const manifest=await page.evaluate(async path=>(await fetch(path,{cache:"no-store"})).status,"/_next/static/"+build+"/_buildManifest.js");
+ assert.equal(manifest,200,"The private origin is serving a different build.");
+
+ const email=actorEmail(scenario);
+ console.log("QA_READY_FOR_LOCAL_SIGN_IN",scenarioKey,email,origin+"/profile");
+ // The operator uses the regular login and MFA screens, without sharing credentials.
+ await page.waitForURL(url=>url.origin===origin&&url.pathname==="/profile",{timeout:420000});
+ const profile=await ownProfile(page,{tenant:scenario.tenant.id,role:scenario.role,email});
+ assert.deepEqual(profile,{status:200,exactActor:true,founder:false,exactMembership:true,aal:"aal2"},"The selected synthetic actor and current AAL2 session must both be verified.");
+ console.log("ADM20_AUTHENTICATED_ACTOR",{scenario:scenarioKey,role:scenario.role,aal:"aal2"});
+
+ const project=await observeOwnProject(page,scenario.tenant);
+ const reloaded=await observeOwnProject(page,scenario.tenant,{reload:true});
+ assert.equal(reloaded,project,"The exact project read must survive F5.");
+ assert.equal(project.startsWith("PROJECT_READ"),expected==="visible","The own-tenant project read does not match the scenario.");
+ const foreignStatus=await page.evaluate(async slug=>
+  (await fetch("/api/ui-context?reference="+encodeURIComponent(slug),{cache:"no-store"})).status,scenario.other.slug);
+ assert.equal(foreignStatus,403,"The actor must be blocked by the cross-tenant context boundary.");
+ console.log("ADM20_PROJECT_READ_RECIPE",{scenario:scenarioKey,result:project,f5:true,crossTenant:foreignStatus});
+} finally {
+ await browser.close();
+}

@@ -17,6 +17,7 @@ export type AdminContext = Readonly<{
   permissions: readonly CanonicalPermission[];
   entitlements: readonly string[];
   entitlementPlanVersionId: string | null;
+  canTransitionExternalMembership?: boolean;
   membershipLifecycleActions?: readonly AdminMembershipLifecycleAction[];
   canManageAuditDelegations?: boolean;
   accessDelegationOptions?: readonly AdminAccessDelegationOption[]|null;
@@ -52,6 +53,7 @@ export function adminCanOfferMembershipRoleChange(context: AdminContext, members
   return context.scope === "tenant" && context.membershipLifecycleActions?.includes("set_membership_role") === true &&
     membership?.organization_id === context.activeTenantId && activeAdminMembership(membership) &&
     (["manager","member","user"].includes(membership.role) ||
+      (context.canTransitionExternalMembership===true && membership.role === "external") ||
       (context.authoritySource === "tenant_owner" && membership.role === "admin"));
 }
 

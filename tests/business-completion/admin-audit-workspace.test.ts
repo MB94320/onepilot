@@ -63,3 +63,23 @@ test('the mounted Admin journal shows the event and target IDs from its read-onl
  assert.match(workspace,/updateAuditWorkspace\(\{admin_audit:row\?\.id\?\?""\}\)/);
  assert.match(workspace,/\['id',auditCopy\.eventId\],\['target_id',auditCopy\.targetId\]/);
 });
+
+test('role assignment and manual licence lifecycle use specific bilingual audit labels',()=>{
+ const actions=[
+  ['admin.project_role_assignment.create','Attribution d’un rôle additionnel','Additional role assigned'],
+  ['admin.project_role_assignment.extend','Prolongation d’un rôle additionnel','Additional role extended'],
+  ['admin.project_role_assignment.suspend','Suspension d’un rôle additionnel','Additional role suspended'],
+  ['admin.project_role_assignment.reactivate','Réactivation d’un rôle additionnel','Additional role reactivated'],
+  ['admin.project_role_assignment.revoke','Révocation d’un rôle additionnel','Additional role revoked'],
+  ['admin.extend_manual_subscription','Prolongation d’une licence manuelle','Manual licence extended'],
+  ['admin.suspend_manual_subscription','Suspension d’une licence manuelle','Manual licence suspended'],
+  ['admin.reactivate_manual_subscription','Réactivation d’une licence manuelle','Manual licence reactivated'],
+  ['admin.revoke_manual_subscription','Révocation d’une licence manuelle','Manual licence revoked'],
+ ];
+ for(const [action,fr,en] of actions){
+  assert.equal(adminAuditDisplay('action_key',action,'FR'),fr);
+  assert.equal(adminAuditDisplay('action_key',action,'EN'),en);
+ }
+ assert.equal(adminAuditDisplay('target_type','role_assignment','FR'),'Attribution de rôle');
+ assert.equal(adminAuditDisplay('target_type','role_assignment','EN'),'Role assignment');
+});

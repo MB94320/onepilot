@@ -1,4 +1,4 @@
-param([switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle)
+param([switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$PlatformAuditCoverage)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -6,6 +6,7 @@ $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewG
 $container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
 $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
+$LicenceLifecycle=$LicenceLifecycle -or $PlatformAuditCoverage
 $LicenceCapacity=$LicenceCapacity -or $LicenceLifecycle
 $LicenceWindow=$LicenceWindow -or $LicenceCapacity -or $Multirole
 try {
@@ -58,6 +59,11 @@ try {
   if($PlanningReadContext){
     $sqlFiles+=@('admin-planning-project-delegation.sql','admin-planning-read-context.sql','admin-planning-read-context-rollback.sql',
       'admin-planning-read-context.test.pg.sql') | Where-Object { $_ -notin $sqlFiles }
+  }
+  if($PlatformAuditCoverage){
+    $sqlFiles+=@('admin-platform-audit.sql','admin-platform-audit-rollback.sql',
+      'admin-platform-audit-role-licence-coverage.sql','admin-platform-audit-role-licence-coverage-rollback.sql',
+      'admin-platform-audit-role-licence-coverage.test.pg.sql')
   }
   if($Multirole){$sqlFiles+=@('admin-adm20-multirole.test.pg.sql')}
   foreach($file in $sqlFiles){
@@ -116,6 +122,14 @@ SET fixture.session = '30000000-0000-4000-8000-000000000057';
     if(!$capacitySql.Contains($capacityAnchor)){throw 'Missing active manual capacity anchor'}
     [IO.File]::WriteAllText($capacityFixture,$capacitySql.Replace($capacityAnchor,
       ('\ir admin-licence-manual-lifecycle.test.pg.sql' + [char]10 + $capacityAnchor)),$utf)
+  }
+  if($PlatformAuditCoverage){
+    $roleFixture=Join-Path $stage 'admin-additional-project-role-assignments.test.pg.sql'
+    $roleSql=[IO.File]::ReadAllText($roleFixture)
+    $roleAnchor='\ir admin-additional-project-role-assignments-rollback.sql'
+    if(!$roleSql.Contains($roleAnchor)){throw 'Missing audited role command chain'}
+    [IO.File]::WriteAllText($roleFixture,$roleSql.Replace($roleAnchor,
+      ('\ir admin-platform-audit-role-licence-coverage.test.pg.sql' + [char]10 + $roleAnchor)),$utf)
   }
   $password=[guid]::NewGuid().ToString('N')
   $dockerArgs=@('run','--detach','--network','none','--name',$container,'--label','p6one.fixture=admin-access-delegation',
