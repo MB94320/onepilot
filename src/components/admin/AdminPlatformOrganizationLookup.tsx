@@ -8,13 +8,13 @@ import { platformOrganizationLookupFields,type PlatformOrganizationLookup } from
 const copy={
  FR:{
   title:"Rechercher dans toutes les entreprises autorisées",field:"Rechercher par",query:"Terme recherché",
-  name:"Nom",slug:"Identifiant d’URL",reference:"Référence exacte",find:"Rechercher",clear:"Effacer la recherche",
+  create:"Créer une entreprise de recette",name:"Nom",slug:"Identifiant d’URL",reference:"Référence exacte",find:"Rechercher",clear:"Effacer la recherche",
   invalid:"Vérifiez le critère de recherche. Pour une référence, saisissez son UUID complet.",
   results:(count:number)=>`${count.toLocaleString("fr-FR")} résultats dans le registre`,
  },
  EN:{
   title:"Search across all authorized organizations",field:"Search by",query:"Search term",
-  name:"Name",slug:"URL identifier",reference:"Exact reference",find:"Search",clear:"Clear search",
+  create:"Create test organization",name:"Name",slug:"URL identifier",reference:"Exact reference",find:"Search",clear:"Clear search",
   invalid:"Check the search criterion. For a reference, enter its complete UUID.",
   results:(count:number)=>`${count.toLocaleString("en")} results in the register`,
  },
@@ -39,6 +39,7 @@ export function AdminPlatformOrganizationLookup({lookup,total,language}:{
    <P6Button type="submit">{labels.find}</P6Button>
    {lookup.state!=="none"&&<Link className={goldenSecondaryButtonClassName} href="/platform/admin/organizations">{labels.clear}</Link>}
   </form>
+  <Link href="/platform/admin/organizations/create" className={goldenSecondaryButtonClassName}>{labels.create}</Link>
   {lookup.state==="invalid"&&<P6CoverageNotice title={labels.title} tone="warning">{labels.invalid}</P6CoverageNotice>}
   {applied&&total!==null&&<p role="status" className="text-sm">{labels.results(total)}</p>}
  </section>;
