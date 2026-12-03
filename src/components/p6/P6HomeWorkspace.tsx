@@ -58,7 +58,7 @@ export default function P6HomeWorkspace({ params }: { params: Promise<{ orgId: s
   const projectAlerts = allowed('quality') && projectSignals.data ? buildGoldenAlerts(visibleProjectIds, projectSignals.data.risks, projectSignals.data.actions, projectSignals.data.deliverables, today) : [];
   const operationalTasks=[...pending.map(item=>({id:item.id,title:item.title,href:item.href,description:`${language==='EN'?copy.reviewType:GateTemplates.find(template=>template.kind===item.kind)?.title??copy.reviewType} · ${item.decision==='NO_GO'?copy.noGo:item.snapshotFresh?copy.decisionExpected:copy.staleReview}`})),...homeAuditTasks((projectSignals.data?.audits??[]) as unknown as Record<string,unknown>[],visibleProjectIds,allowed('quality'),base).map(item=>({...item,description:p6HomeAuditDescription(item.description,language)}))].slice(0,6);
   const {upcoming,overdue}=homeOperationalDeadlines(orgId,models,today);
-  const spaces = visibleBusinessNavigation(tenant.allowedModules,tenant.canAccessPilotageRegistry).filter(entry => entry.key !== "home");
+  const spaces = visibleBusinessNavigation(tenant.allowedModules,tenant.canAccessPilotageRegistry,tenant.scopedProjectNavigation).filter(entry => entry.key !== "home");
   const loading = (allowed("commerce") && commerce.isPending) || (allowed("projects") && projects.isPending);
   const unavailable = (allowed("commerce") && commerce.isError) || (allowed("projects") && projects.isError);
   const partial = models.some(model => model.data.total > model.data.rows.length);

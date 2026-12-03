@@ -6,8 +6,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AuthOrganizationScope, useAuth } from "@/lib/AuthContext";
 import { clearContextCache, contextDestination, type TenantOption } from "@/lib/p6-ui/contracts";
 import { getShellCopy, useShellLanguage } from "@/lib/p6-ui/shellCopy";
+import { readScopedProjectNavigation, type ScopedProjectNavigation } from "@/lib/business/navigation";
 
-type Context = { canAccessPilotageRegistry: boolean; canReadDelegatedAdminAudit: boolean; isFounder: boolean; canAdmin:boolean; canOpenDemo:boolean; tenants: TenantOption[]; allowedModules: string[]; active: TenantOption | null; loading: boolean; error: boolean; switching: boolean; switchTo: (id: string) => Promise<void> };
+type Context = { scopedProjectNavigation:ScopedProjectNavigation|null; canAccessPilotageRegistry: boolean; canReadDelegatedAdminAudit: boolean; isFounder: boolean; canAdmin:boolean; canOpenDemo:boolean; tenants: TenantOption[]; allowedModules: string[]; active: TenantOption | null; loading: boolean; error: boolean; switching: boolean; switchTo: (id: string) => Promise<void> };
+type TenantContextPayload=Pick<Context,"isFounder"|"tenants"|"allowedModules">&
+ Partial<Pick<Context,"canAdmin"|"canOpenDemo"|"canAccessPilotageRegistry"|"canReadDelegatedAdminAudit">>&{scopedProjectNavigation?:unknown};
 class TenantContextHttpError extends Error {
   readonly status: number;
 
@@ -27,13 +30,19 @@ export function P6TenantProvider({ children }: { children: ReactNode }) {
   const language = useShellLanguage();
   const copy = getShellCopy(language);
   const [switching, setSwitching] = useState(false);
-  const query = useQuery({
+  const query = useQuery<TenantContextPayload>({
     queryKey: ["p6-ui-context", auth.rawUser?.id, reference], enabled: Boolean(auth.rawUser?.id), staleTime: 60_000,
+    refetchInterval: query => {
+      const current=query.state.data;
+      const tenant=current?.tenants.find(item=>item.id===reference||item.slug===reference);
+      const project=tenant?readScopedProjectNavigation(current?.scopedProjectNavigation,tenant.id):null;
+      return project&&(project.project_scope_only||project.destinations.length>0)?30_000:false;
+    },
     retry: (failureCount, error) => failureCount === 0 && (!(error instanceof TenantContextHttpError) || error.status >= 500),
     queryFn: async ({ signal }) => {
       const response = await fetch(`/api/ui-context${reference ? `?reference=${encodeURIComponent(reference)}` : ""}`, { signal, cache: "no-store" });
       if (!response.ok) throw new TenantContextHttpError(response.status, copy.tenantSwitcher.accessContextUnavailable);
-      return response.json() as Promise<{ isFounder: boolean; canAdmin?:boolean; canOpenDemo?:boolean; canAccessPilotageRegistry?:boolean; canReadDelegatedAdminAudit?:boolean; tenants: TenantOption[]; allowedModules: string[] }>;
+      return response.json() as Promise<TenantContextPayload>;
     },
   });
   const data = query.isError ? undefined : query.data;
@@ -50,7 +59,8 @@ export function P6TenantProvider({ children }: { children: ReactNode }) {
     router.refresh();
   }
   const organization = active ? { ...active, type: active.type ?? "", owner_user_id: active.owner_user_id ?? null } : null;
-  return <TenantContext.Provider value={{ canAccessPilotageRegistry: Boolean(active) && data?.canAccessPilotageRegistry === true, canReadDelegatedAdminAudit: Boolean(active) && data?.canReadDelegatedAdminAudit === true, isFounder: data?.isFounder === true, canAdmin:data?.canAdmin===true, canOpenDemo:data?.canOpenDemo===true, tenants, allowedModules: data?.allowedModules ?? [], active, loading: query.isPending, error: query.isError, switching, switchTo }}><AuthOrganizationScope organization={organization}>{switching ? <div role="status" className="p-8">{copy.tenantSwitcher.switchingContext}</div> : reference && query.isPending ? <div role="status" className="p-8">{copy.tenantSwitcher.loadingOrganizationContext}</div> : reference && !active ? <div role="alert" className="p-8">{query.isError && !tenantDenied ? copy.tenantSwitcher.accessContextUnavailable : copy.tenantSwitcher.inaccessibleOrganization} <Link href="/">{copy.tenantSwitcher.backToMySpace}</Link></div> : children}</AuthOrganizationScope></TenantContext.Provider>;
+  const scopedProjectNavigation=active?readScopedProjectNavigation(data?.scopedProjectNavigation,active.id):null;
+  return <TenantContext.Provider value={{ scopedProjectNavigation, canAccessPilotageRegistry: Boolean(active) && data?.canAccessPilotageRegistry === true, canReadDelegatedAdminAudit: Boolean(active) && data?.canReadDelegatedAdminAudit === true, isFounder: data?.isFounder === true, canAdmin:data?.canAdmin===true, canOpenDemo:data?.canOpenDemo===true, tenants, allowedModules: data?.allowedModules ?? [], active, loading: query.isPending, error: query.isError, switching, switchTo }}><AuthOrganizationScope organization={organization}>{switching ? <div role="status" className="p-8">{copy.tenantSwitcher.switchingContext}</div> : reference && query.isPending ? <div role="status" className="p-8">{copy.tenantSwitcher.loadingOrganizationContext}</div> : reference && !active ? <div role="alert" className="p-8">{query.isError && !tenantDenied ? copy.tenantSwitcher.accessContextUnavailable : copy.tenantSwitcher.inaccessibleOrganization} <Link href="/">{copy.tenantSwitcher.backToMySpace}</Link></div> : children}</AuthOrganizationScope></TenantContext.Provider>;
 }
 export function useOptionalP6Tenant() {
   return useContext(TenantContext);

@@ -1,4 +1,5 @@
 import {businessLabel} from './labels.ts';
+import {delegatedWbsRelativePath} from '../projects/planningWorkspaceNavigation.ts';
 /** Compact shell destinations. This registry never grants an entitlement or permission. */
 export const BusinessNavigationRegistry=[
  {key:'home',label:'Accueil',module:'pilotage',href:'/dashboard',local:['Vue personnelle']},
@@ -14,17 +15,55 @@ export const BusinessNavigationRegistry=[
 export const navigationModuleAliases={pilotage:'pilotage',commerce:'commerce',projects:'projects',hr:'resources',quality:'quality',finance:'finance',workspace:'documents'} as const;
 export const PILOTAGE_ACCESS_REGISTRY_PATH = '/pilotage/acces-partage';
 
+export type ScopedProjectNavigation={organization_id:string;project_scope_only:boolean;complete:boolean;
+ destinations: {scope:"projects.planning";project_id:string;code:string;name:string}[]};
+
+export function readScopedProjectNavigation(value:unknown,tenantId:string):ScopedProjectNavigation|null {
+ const data=value as Partial<ScopedProjectNavigation>|null;
+ if(!data||data.organization_id!==tenantId||typeof data.project_scope_only!=="boolean"||
+   typeof data.complete!=="boolean"||!Array.isArray(data.destinations)||data.destinations.length>50)return null;
+ const seen=new Set<string>();
+ const valid=data.destinations.every(item=>{
+  if(!item||item.scope!=="projects.planning"||typeof item.code!=="string"||typeof item.name!=="string"||
+    typeof item.project_id!=="string"||!delegatedWbsRelativePath(item.project_id))return false;
+  const id=item.project_id.toLowerCase();
+  if(seen.has(id))return false;
+  seen.add(id);
+  return true;
+ });
+ return valid?{organization_id:tenantId,project_scope_only:data.project_scope_only,complete:data.complete,
+  destinations:data.destinations.map(({scope,project_id,code,name})=>({scope,project_id,code,name}))}:null;
+}
+
+export type ScopedBusinessDestination={module:"projects"|"pilotage";href:string;label:string};
+export function scopedBusinessDestinations(canAccessPilotageRegistry:boolean,project:ScopedProjectNavigation|null):ScopedBusinessDestination[]{
+ const links:ScopedBusinessDestination[]=[];
+ if(canAccessPilotageRegistry)links.push({module:"pilotage",href:PILOTAGE_ACCESS_REGISTRY_PATH,label:"Accès & partage"});
+ for(const item of project?.destinations??[]){
+  const href=delegatedWbsRelativePath(item.project_id);
+  if(href)links.push({module:"projects",href,label:[item.code,item.name].filter(Boolean).join(" · ")});
+ }
+ return links;
+}
+
+export function navigationModules(allowedModules:readonly string[],project:ScopedProjectNavigation|null){
+ return project?.project_scope_only?allowedModules.filter(module=>module!=="projects"):allowedModules;
+}
+
 export function businessNavigationRouteVisible(path:string,module:string,allowedModules:readonly string[],canAccessPilotageRegistry=false) {
  return path===PILOTAGE_ACCESS_REGISTRY_PATH ? canAccessPilotageRegistry : allowedModules.includes(module);
 }
 
-export function visibleBusinessNavigation(allowedModules:readonly string[],canAccessPilotageRegistry=false) {
- return BusinessNavigationRegistry.filter(entry =>
-  (allowedModules.includes(entry.module) && (entry.key !== 'ai' || allowedModules.includes('documents')))
-  || (entry.key === 'pilotage' && canAccessPilotageRegistry),
- ).map(entry => entry.key === 'pilotage' && !allowedModules.includes('pilotage')
-  ? {...entry, href:PILOTAGE_ACCESS_REGISTRY_PATH}
-  : entry);
+export function visibleBusinessNavigation(allowedModules:readonly string[],canAccessPilotageRegistry=false,project:ScopedProjectNavigation|null=null) {
+ const wholeModule=navigationModules(allowedModules,project);
+ const destinations=scopedBusinessDestinations(canAccessPilotageRegistry,project);
+ const standard=(entry:(typeof BusinessNavigationRegistry)[number])=>
+  wholeModule.includes(entry.module)&&(entry.key!=="ai"||wholeModule.includes("documents"));
+ return BusinessNavigationRegistry.filter(entry=>standard(entry)||destinations.some(link=>link.module===entry.key))
+  .map(entry=>{
+   const fallback=destinations.find(link=>link.module===entry.key);
+   return !standard(entry)&&fallback?{...entry,href:fallback.href}:entry;
+  });
 }
 export function canOpenGolden(input:{authenticated:boolean;founder:boolean;displayScope:'platform'|'tenant'|'internal'}){return input.authenticated&&input.founder&&(input.displayScope==='platform'||input.displayScope==='internal');}
 

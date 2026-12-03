@@ -5,10 +5,15 @@ export type PlanningWorkspaceView = typeof planningWorkspaceViews[number];
 
 const projectIdPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
-export function delegatedWbsPath(tenantReference:string,projectId:string):string|null{
- if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(tenantReference)||!projectIdPattern.test(projectId))return null;
+export function delegatedWbsRelativePath(projectId:string):string|null{
+ if(!projectIdPattern.test(projectId))return null;
  const query=new URLSearchParams({access:"wbs",view:"wbs",projectId:projectId.toLowerCase()});
- return "/"+encodeURIComponent(tenantReference)+"/projects/gantt?"+query;
+ return "/projects/gantt?"+query;
+}
+export function delegatedWbsPath(tenantReference:string,projectId:string):string|null{
+ if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(tenantReference))return null;
+ const path=delegatedWbsRelativePath(projectId);
+ return path?"/"+encodeURIComponent(tenantReference)+path:null;
 }
 
 /** This link selects a view, never grants access to the project. */

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import {useEffect,useRef} from 'react';
 import {useParams,usePathname,useRouter,useSearchParams} from 'next/navigation';
 import {useP6Tenant} from '@/components/p6/P6TenantContext';
-import {BusinessLocalNavigation,localNavigationForPath,businessNavigationRouteVisible,navigationEntryForPath,navigationModuleAliases} from '@/lib/business/navigation';
+import {BusinessLocalNavigation,localNavigationForPath,businessNavigationRouteVisible,navigationEntryForPath,navigationModuleAliases,navigationModules,scopedBusinessDestinations} from '@/lib/business/navigation';
 import {navigationSections} from '@/config/navigation';
 import {resourceWorkspaceNavigation} from '@/lib/hr/resourceNavigation';
 import {P6WorkflowSelector} from '@/components/p6/P6LocalSectionSelect';
@@ -23,18 +23,27 @@ export function BusinessLocalNav({inRoleSimulation=false}:{inRoleSimulation?:boo
  const relative=path.slice(base.length);
  const active=orgId?navigationEntryForPath(relative):undefined;
  const canAccessPilotageRegistry=!inRoleSimulation&&ctx.canAccessPilotageRegistry;
- const moduleAllowed=Boolean(active&&active.key!=='home'&&(ctx.allowedModules.includes(active.module)||active.key==='pilotage'&&canAccessPilotageRegistry));
+ const scope=inRoleSimulation?null:ctx.scopedProjectNavigation;
+ const modules=navigationModules(ctx.allowedModules,scope);
+ const scopedLinks=scopedBusinessDestinations(canAccessPilotageRegistry,scope).filter(link=>link.module===active?.module);
+ const wholeModule=Boolean(active&&modules.includes(active.module));
+ const moduleAllowed=Boolean(active&&active.key!=='home'&&(wholeModule||scopedLinks.length));
  const registered=active?.key==='commerce'||active?.key==='projects'
   ? BusinessLocalNavigation[active.key]
   : navigationSections.find(section=>navigationModuleAliases[section.id as keyof typeof navigationModuleAliases]===active?.module)?.chapters.map(({label,href})=>({label,href}));
- const allowedLinks=active?.key==='pilotage' ? registered?.filter(link=>businessNavigationRouteVisible(link.href,'pilotage',ctx.allowedModules,canAccessPilotageRegistry)) : registered;
+ const registeredAllowed=wholeModule?registered?.filter(link=>businessNavigationRouteVisible(link.href,active!.module,modules,canAccessPilotageRegistry))??[]:[];
+ const registeredPaths=new Set(registeredAllowed.map(link=>link.href));
+ const allowedLinks=[...registeredAllowed,...scopedLinks.filter(link=>!registeredPaths.has(link.href))];
  const resource=active?.key==='resources'&&registered?resourceWorkspaceNavigation(relative,registered,search.get('rh.tab')):null;
  const links=resource
   ? resource.primary.map(link=>({...link,label:getResourcePrimaryLabel(copy,link.href,link.label)}))
   : allowedLinks?.map(link=>({...link,label:getShellRouteLabel(copy,link.href,link.label)}));
- const selected=active?.key==='commerce'||active?.key==='projects'
+ const exactScoped=relative==='/projects/gantt'&&search.get('access')==='wbs'
+  ? scopedLinks.find(link=>new URLSearchParams(link.href.split('?')[1]).get('projectId')===search.get('projectId'))?.href
+  : undefined;
+ const selected=exactScoped??((active?.key==='commerce'||active?.key==='projects')&&wholeModule
   ? localNavigationForPath(relative,active.key,search.get('type'))?.href
-  : resource?resource.selected:links?.find(link=>relative===link.href)?.href;
+  : resource?resource.selected:links?.find(link=>relative===link.href)?.href);
 
  // Reveal the current badge within the strip without scrolling the page or moving keyboard focus.
  useEffect(()=>{
@@ -70,6 +79,9 @@ export function BusinessLocalNav({inRoleSimulation=false}:{inRoleSimulation?:boo
    {links.map(link=><Link key={link.href} href={`${base}${link.href}`} aria-current={selected===link.href?'page':undefined}
     className={`shrink-0 whitespace-nowrap ${selected===link.href?goldenSelectedButtonClassName:goldenSecondaryButtonClassName}`}>{link.label}</Link>)}
   </div>
+  {active.key==='projects'&&scope?.complete===false&&<p role="status" className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+   {language==='EN'?'The navigation shows the first 50 authorized WBS projects.':'La navigation affiche les 50 premiers projets WBS autorisés.'}
+  </p>}
  </nav>;
 }
 

@@ -1,4 +1,4 @@
-param([switch]$ProjectApproval,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$PlatformAuditCoverage)
+param([switch]$ScopedNavigation,[switch]$ProjectApproval,[switch]$PlanningDeleteBoundary,[switch]$ExternalPlanning,[switch]$Multirole,[switch]$ObjectOptions,[switch]$ProjectRoles,[switch]$AdditionalRoles,[switch]$PlanningSubmodule,[switch]$PlanningReadContext,[switch]$LicenceWindow,[switch]$LicenceCapacity,[switch]$LicenceLifecycle,[switch]$LicenceSyntheticCompany,[switch]$PlatformAuditCoverage)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -6,7 +6,7 @@ $stage=Join-Path ([IO.Path]::GetTempPath()) ('p6-admin-delegation-'+[guid]::NewG
 $container='p6one-admin-delegation-'+[guid]::NewGuid().ToString('N')
 $utf=[System.Text.UTF8Encoding]::new($false)
 $started=$false
-$ExternalPlanning=$ExternalPlanning -or $ProjectApproval
+$ExternalPlanning=$ExternalPlanning -or $ProjectApproval -or $ScopedNavigation
 $PlanningReadContext=$PlanningReadContext -or $ExternalPlanning
 $LicenceLifecycle=$LicenceLifecycle -or $PlatformAuditCoverage -or $LicenceSyntheticCompany
 $LicenceCapacity=$LicenceCapacity -or $LicenceLifecycle
@@ -96,6 +96,9 @@ try {
       'admin-access-delegation-object-options.sql','admin-access-delegation-object-options-rollback.sql') |
       Where-Object { $_ -notin $sqlFiles }
   }
+  if($ScopedNavigation){
+    $sqlFiles+=@('admin-scoped-navigation.sql','admin-scoped-navigation-rollback.sql','admin-scoped-navigation.test.pg.sql')
+  }
   foreach($file in $sqlFiles){
     if($file -eq 'project-wbs-before-delete.fixture.sql'){continue}
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
@@ -107,6 +110,13 @@ try {
     if(!$planningSql.Contains($planningAnchor)){throw 'Missing WBS context rollback'}
     [IO.File]::WriteAllText($planningFixture,$planningSql.Replace($planningAnchor,
       ('\ir admin-planning-external-read.test.pg.sql' + [char]10 + $planningAnchor)),$utf)
+  }
+  if($ScopedNavigation){
+    $path=Join-Path $stage 'admin-planning-external-read.test.pg.sql'
+    $source=[IO.File]::ReadAllText($path)
+    $anchor="SET fixture.aal='aal1';"
+    if(!$source.Contains($anchor)){throw 'Missing verified scoped planning session hook'}
+    [IO.File]::WriteAllText($path,$source.Replace($anchor,('\ir admin-scoped-navigation.test.pg.sql'+[char]10+$anchor)),$utf)
   }
   if($ProjectApproval){
     $path=Join-Path $stage 'admin-planning-external-read.test.pg.sql'

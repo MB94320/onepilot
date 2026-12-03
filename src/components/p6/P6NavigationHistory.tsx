@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/AuthContext";
-import { businessNavigationRouteVisible, navigationEntryForPath } from "@/lib/business/navigation";
+import { businessNavigationRouteVisible, navigationEntryForPath, navigationModules } from "@/lib/business/navigation";
 import { getShellCopy, getShellModuleLabel, getShellRecentRouteLabel, useShellLanguage } from "@/lib/p6-ui/shellCopy";
 import { useP6Tenant } from "./P6TenantContext";
 
@@ -28,14 +28,14 @@ export function P6NavigationHistory() {
     if (!base) return;
     const relative = path.slice(base.length);
     const entry = navigationEntryForPath(relative);
-    if (!entry || entry.key === "home" || !businessNavigationRouteVisible(relative,entry.module,tenant.allowedModules,tenant.canAccessPilotageRegistry)) return;
+    if (!entry || entry.key === "home" || !businessNavigationRouteVisible(relative,entry.module,navigationModules(tenant.allowedModules,tenant.scopedProjectNavigation),tenant.canAccessPilotageRegistry)) return;
     const visit = { href: path, visitedAt: new Date().toISOString() };
     try {
       const history = visits(read(key)).filter(item => item.href !== path).map(({href,visitedAt})=>({href,visitedAt}));
       localStorage.setItem(key, JSON.stringify([visit, ...history].slice(0, 12)));
       window.dispatchEvent(new Event(changeEvent));
     } catch { /* History is optional, never a prerequisite to navigation. */ }
-  }, [key, path, tenant.active, tenant.allowedModules, tenant.canAccessPilotageRegistry]);
+  }, [key, path, tenant.active, tenant.allowedModules, tenant.canAccessPilotageRegistry, tenant.scopedProjectNavigation]);
   return null;
 }
 export function useP6RecentVisits() {
@@ -50,7 +50,7 @@ export function useP6RecentVisits() {
     if (!base) return [];
     const path = item.href.slice(base.length - 1);
     const entry = navigationEntryForPath(path);
-    if (!entry || entry.key === "home" || !businessNavigationRouteVisible(path,entry.module,tenant.allowedModules,tenant.canAccessPilotageRegistry)) return [];
+    if (!entry || entry.key === "home" || !businessNavigationRouteVisible(path,entry.module,navigationModules(tenant.allowedModules,tenant.scopedProjectNavigation),tenant.canAccessPilotageRegistry)) return [];
     const moduleLabel = getShellModuleLabel(copy, entry.module, entry.label);
     return [{href:item.href,visitedAt:item.visitedAt,moduleLabel,label:getShellRecentRouteLabel(copy,path,moduleLabel)}];
   });

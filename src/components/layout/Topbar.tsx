@@ -4,7 +4,7 @@ import { getAuthEntryCopy } from "@/components/auth/authEntryCopy";
 import TopbarPopup from "@/components/layout/TopbarPopup";
 import {goldenSecondaryButtonClassName} from "@/components/golden/GoldenPage";
 import { P6TenantSwitcher, useP6Tenant } from "@/components/p6/P6TenantContext";
-import { businessNavigationRouteVisible, contextualNavigationForPath, localNavigationForPath, navigationEntryForPath, navigationModuleAliases } from "@/lib/business/navigation";
+import { businessNavigationRouteVisible, contextualNavigationForPath, localNavigationForPath, navigationEntryForPath, navigationModuleAliases, navigationModules, scopedBusinessDestinations } from "@/lib/business/navigation";
 import { adminNavigationTarget, type AdminMembership } from "@/lib/admin/adminContext";
 import { normalizeSearch } from '@/lib/p6-ui/search';
 
@@ -780,7 +780,9 @@ function getHref(path: string) {
         [];
 
       const canAccessPilotageRegistry = !props.inRoleSimulation && tenantContext.canAccessPilotageRegistry;
-      navigationSections.filter(section => tenantContext.allowedModules.includes(navigationModuleAliases[section.id as keyof typeof navigationModuleAliases])
+      const scoped=props.inRoleSimulation?null:tenantContext.scopedProjectNavigation;
+      const modules=navigationModules(tenantContext.allowedModules,scoped);
+      navigationSections.filter(section => modules.includes(navigationModuleAliases[section.id as keyof typeof navigationModuleAliases])
         || (section.id === "pilotage" && canAccessPilotageRegistry)).forEach(
         (section) => {
           const translatedSection =
@@ -792,7 +794,7 @@ function getHref(path: string) {
           section.chapters.forEach(
             (chapter) => {
               if (!businessNavigationRouteVisible(chapter.href, navigationModuleAliases[section.id as keyof typeof navigationModuleAliases],
-                tenantContext.allowedModules, canAccessPilotageRegistry)) return;
+                modules, canAccessPilotageRegistry)) return;
               const translatedChapter =
                 getShellRouteLabel(shellCopy, chapter.href, getChapterLabel(chapter.id, chapter.label));
 
@@ -833,6 +835,12 @@ function getHref(path: string) {
         },
       );
 
+      for(const link of scopedBusinessDestinations(false,scoped)){
+        const sectionLabel=getShellModuleLabel(shellCopy,link.module,link.module);
+        if(normalizeSearch(sectionLabel+" "+link.label).includes(normalizedSearch)){
+          results.push({id:link.href,label:link.label,sectionLabel,href:getHref(link.href)});
+        }
+      }
       return results.slice(0, 10);
     })();
   const searchVisible=Boolean(searchOpen&&searchValue.trim());
