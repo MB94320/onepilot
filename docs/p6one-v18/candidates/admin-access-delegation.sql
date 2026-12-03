@@ -221,6 +221,7 @@ BEGIN
    IF public.p6one_authorize(p_tenant,v_module,'READ','tenant',NULL) IS NOT TRUE
      OR public.p6one_authorize(p_tenant,v_module,'SHARE','tenant',NULL) IS NOT TRUE
      OR public.p6one_authorize(p_tenant,v_module,'READ','project',v_scope_id) IS NOT TRUE
+     OR public.p6one_authorize(p_tenant,v_module,'SHARE','project',v_scope_id) IS NOT TRUE
      OR NOT EXISTS (SELECT FROM public.canonical_role_permissions rp
        WHERE rp.role_key=CASE WHEN v_recipient.role='user' THEN 'member' ELSE v_recipient.role END
          AND rp.module_key=v_module AND rp.permission_key='READ')
@@ -230,22 +231,27 @@ BEGIN
        WHERE s.organization_id=p_tenant AND s.is_current AND s.status IN ('active','trialing')
      )
    THEN RAISE EXCEPTION 'ROLE_DENIED' USING ERRCODE='42501'; END IF;
-   -- An ordinary admin must hold independent, canonical support for the entire requested window.
+   -- An ordinary admin must hold independent READ and SHARE support for the whole window.
    -- This prevents a delegation chain and extension beyond a time-limited source.
-   IF public.is_platform_superadmin() IS NOT TRUE AND NOT EXISTS (
-     SELECT FROM public.canonical_access_grants g
-     WHERE g.organization_id=p_tenant AND g.user_id=v_actor AND g.module_key=v_module
-       AND g.permission_key='READ' AND g.scope_key='project' AND (g.scope_id IS NULL OR g.scope_id=v_scope_id)
-       AND g.effect='allow' AND g.revoked_at IS NULL AND g.starts_at<=v_now
-       AND (g.ends_at IS NULL OR (p_ends_at IS NOT NULL AND g.ends_at>=p_ends_at))
-       AND NOT p6one_admin_access_delegation.provenance(p_tenant,g.id)
+   IF public.is_platform_superadmin() IS NOT TRUE AND EXISTS (
+     SELECT FROM (VALUES ('READ'),('SHARE')) required(permission_key)
+     WHERE NOT EXISTS (
+       SELECT FROM public.canonical_access_grants g
+       WHERE g.organization_id=p_tenant AND g.user_id=v_actor AND g.module_key=v_module
+         AND g.permission_key=required.permission_key AND g.scope_key='project'
+         AND (g.scope_id IS NULL OR g.scope_id=v_scope_id) AND g.effect='allow'
+         AND g.revoked_at IS NULL AND g.starts_at<=v_now
+         AND (g.ends_at IS NULL OR (p_ends_at IS NOT NULL AND g.ends_at>=p_ends_at))
+         AND NOT p6one_admin_access_delegation.provenance(p_tenant,g.id)
+     )
    ) THEN RAISE EXCEPTION 'ROLE_DENIED' USING ERRCODE='42501'; END IF;
    IF p_action='extend' AND (v_grant.ends_at IS NULL OR v_grant.ends_at<=v_now OR p_ends_at<=v_grant.ends_at)
    THEN RAISE EXCEPTION 'CONFLICT' USING ERRCODE='22023'; END IF;
    IF EXISTS (
      SELECT FROM public.canonical_access_grants g
      WHERE g.organization_id=p_tenant AND g.user_id IN (v_user,v_actor) AND g.module_key=v_module
-       AND g.permission_key='READ' AND g.revoked_at IS NULL AND g.id IS DISTINCT FROM v_grant.id
+       AND (g.permission_key='READ' OR (g.user_id=v_actor AND g.permission_key='SHARE' AND g.effect='deny'))
+       AND g.revoked_at IS NULL AND g.id IS DISTINCT FROM v_grant.id
        AND (g.ends_at IS NULL OR g.ends_at>greatest(v_starts_at,v_now))
        AND (p_ends_at IS NULL OR g.starts_at<p_ends_at)
        AND (

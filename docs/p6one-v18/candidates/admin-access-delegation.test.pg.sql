@@ -25,6 +25,7 @@ GRANT INSERT ON public.canonical_audit_events TO authenticated;
 \set owner '20000000-0000-4000-8000-000000000004'
 \set project '50000000-0000-4000-8000-000000000002'
 \set another '50000000-0000-4000-8000-000000000009'
+\set share_denied '50000000-0000-4000-8000-000000000019'
 \set cross_project '50000000-0000-4000-8000-000000000004'
 \set legacy '70000000-0000-4000-8000-000000000022'
 UPDATE public.organizations SET owner_user_id=:'owner' WHERE id=:'org';
@@ -37,13 +38,20 @@ INSERT INTO public.canonical_role_permissions VALUES
 INSERT INTO public.canonical_plan_entitlements VALUES
  ('40000000-0000-4000-8000-000000000001','module.projects',true),
  ('40000000-0000-4000-8000-000000000001','module.admin',true);
-INSERT INTO public.project_projects VALUES (:'project',:'org'),(:'another',:'org');
+INSERT INTO public.project_projects VALUES (:'project',:'org'),(:'another',:'org'),(:'share_denied',:'org');
 INSERT INTO public.fixture_finance_event VALUES (31,:'org',:'project'),(32,:'org',:'another');
 INSERT INTO public.canonical_access_grants(id,organization_id,user_id,module_key,permission_key,scope_key,scope_id,effect,starts_at,ends_at)
  VALUES (:'legacy',:'org',:'admin','projects','READ','project',:'project','allow',statement_timestamp()-interval '1 day',now()+interval '7 days');
 
 INSERT INTO public.canonical_access_grants(organization_id,user_id,module_key,permission_key,scope_key,scope_id,effect,starts_at)
  VALUES (:'org',:'member','finance','READ','project',:'another','deny',statement_timestamp());
+INSERT INTO public.canonical_access_grants(organization_id,user_id,module_key,permission_key,scope_key,scope_id,effect,starts_at,ends_at)
+ VALUES
+ (:'org',:'admin','projects','SHARE','project',:'project','allow',statement_timestamp()-interval '1 day',now()+interval '5 days'),
+ (:'org',:'admin','projects','READ','project',:'another','allow',statement_timestamp()-interval '1 day',now()+interval '7 days'),
+ (:'org',:'admin','projects','READ','project',:'share_denied','allow',statement_timestamp()-interval '1 day',now()+interval '7 days'),
+ (:'org',:'admin','projects','SHARE','project',:'share_denied','allow',statement_timestamp()-interval '1 day',now()+interval '5 days'),
+ (:'org',:'admin','projects','SHARE','project',:'share_denied','deny',statement_timestamp()-interval '1 day',now()+interval '5 days');
 GRANT TRUNCATE ON TABLE public.canonical_audit_events TO anon,authenticated,service_role;
 CREATE TEMP TABLE preexisting_audit_acl AS
  SELECT a.grantee,a.grantor,a.privilege_type,a.is_grantable
@@ -128,14 +136,21 @@ SET fixture.uid = '20000000-0000-4000-8000-000000000003';
 SET fixture.session = '30000000-0000-4000-8000-000000000003';
 SELECT public.assert_throws(format('SELECT public.p6_admin_access_delegation(%L,%L,%L,%L,%L,%L,%L,%L)',
  :'org','create',:'member','Fixture authority duration','projects','READ','project',:'project'),'42501');
+SELECT public.assert_case(public.p6one_authorize(:'org','projects','SHARE','tenant',NULL)
+ AND public.p6one_authorize(:'org','projects','READ','project',:'another')
+ AND NOT public.p6one_authorize(:'org','projects','SHARE','project',:'another'),'READ object and SHARE module alone cannot delegate');
 SELECT public.assert_throws(format('SELECT public.p6_admin_access_delegation(%L,%L,%L,%L,%L,%L,%L,%L,p_ends_at=>now()+interval ''4 days'')',
- :'org','create',:'member','Fixture authority object','projects','READ','project',:'another'),'42501');
+ :'org','create',:'member','Fixture missing project SHARE','projects','READ','project',:'another'),'42501');
+SELECT public.assert_case(public.p6one_authorize(:'org','projects','READ','project',:'share_denied')
+ AND NOT public.p6one_authorize(:'org','projects','SHARE','project',:'share_denied'),'explicit SHARE veto');
+SELECT public.assert_throws(format('SELECT public.p6_admin_access_delegation(%L,%L,%L,%L,%L,%L,%L,%L,p_ends_at=>now()+interval ''4 days'')',
+ :'org','create',:'member','Fixture explicit project SHARE veto','projects','READ','project',:'share_denied'),'42501');
 SELECT public.p6_admin_access_delegation(:'org','create',:'member','Fixture temporary access','projects','READ','project',:'project',
  p_ends_at=>now()+interval '2 days')->>'id' AS temporary_id \gset
 SELECT public.assert_case(public.p6_admin_access_delegation(:'org','extend',:'temporary_id','Fixture prolongation',
  p_ends_at=>now()+interval '4 days')->>'ends_at' IS NOT NULL,'extend temporary');
-SELECT public.assert_throws(format('SELECT public.p6_admin_access_delegation(%L,%L,%L,%L,p_ends_at=>now()+interval ''10 days'')',
- :'org','extend',:'temporary_id','Fixture too long'),'42501');
+SELECT public.assert_throws(format('SELECT public.p6_admin_access_delegation(%L,%L,%L,%L,p_ends_at=>now()+interval ''6 days'')',
+ :'org','extend',:'temporary_id','Fixture exceeds SHARE window'),'42501');
 
 SET fixture.uid = '20000000-0000-4000-8000-000000000002';
 SET fixture.session = '30000000-0000-4000-8000-000000000002';
