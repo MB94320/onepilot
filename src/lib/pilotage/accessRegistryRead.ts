@@ -13,6 +13,7 @@ export type AccessRegistryPage = {
   complete: boolean;
   identities: Record<string,{name:string|null;email:string|null}>;
   delegated: boolean;
+  scope?: "tenant_pilotage";
 };
 
 export class AccessRegistryReadError extends Error {
@@ -31,6 +32,49 @@ export function readAccessRegistryPage<T>({
   if (status === 403 || error?.code === "42501") throw new AccessRegistryReadError("permission");
   if (error || data === null) throw new AccessRegistryReadError("source");
   return {rows: data, complete: count === data.length};
+}
+
+export const pilotageAccessRegistryLimit = 1000;
+
+const projectionNullableText = [
+  "employee_id", "external_name", "external_email", "ends_at", "archived_at", "justification",
+] as const;
+const projectionText = ["id", "access_level", "status", "starts_at", "effect"] as const;
+
+function isPilotageAccessGrant(value: unknown): value is AccessRegistryGrant {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return Object.keys(row).length === accessRegistryFields.length
+    && accessRegistryFields.every(key => Object.hasOwn(row, key))
+    && row.module_key === "pilotage"
+    && projectionText.every(key => typeof row[key] === "string")
+    && projectionNullableText.every(key => row[key] === null || typeof row[key] === "string")
+    && Array.isArray(row.submodule_keys) && row.submodule_keys.every(key => typeof key === "string")
+    && typeof row.can_export === "boolean" && typeof row.can_share === "boolean";
+}
+
+export function readPilotageAccessProjection({data, error, status}: {
+  data: unknown;
+  error: {code: string; message?: string} | null;
+  status: number;
+}, organizationId: string): {rows: AccessRegistryGrant[]; complete: boolean; scope: "tenant_pilotage"} | null {
+  if (status === 401 || error?.code === "PGRST301" || error?.message === "SESSION_REQUIRED") {
+    throw new AccessRegistryReadError("session");
+  }
+  if (status === 403 || error?.code === "42501") throw new AccessRegistryReadError("permission");
+  // Only an absent PostgREST contract falls back to the bounded legacy read.
+  if (status === 404 && error?.code === "PGRST202") return null;
+  if (error || !data || typeof data !== "object" || Array.isArray(data)) {
+    throw new AccessRegistryReadError("source");
+  }
+  const value = data as Record<string, unknown>;
+  if (value.organization_id !== organizationId || value.scope !== "tenant_pilotage"
+    || !Array.isArray(value.rules) || value.rules.length > pilotageAccessRegistryLimit || !value.rules.every(isPilotageAccessGrant)
+    || new Set(value.rules.map(row => row.id)).size !== value.rules.length || typeof value.complete !== "boolean"
+    || (!value.complete && value.rules.length !== pilotageAccessRegistryLimit)) {
+    throw new AccessRegistryReadError("source");
+  }
+  return {rows: value.rules, complete: value.complete, scope: "tenant_pilotage"};
 }
 
 // Direct RLS can hide every row and count only those it allows. Until the
@@ -57,6 +101,7 @@ export async function requestAccessRegistry(reference: string, organizationId: s
   const result = await response.json() as Partial<AccessRegistryPage> | null;
   if (!result || result.organizationId !== organizationId || !Array.isArray(result.rows)
     || typeof result.complete !== "boolean" || typeof result.delegated !== "boolean"
+    || (result.scope !== undefined && (result.scope !== "tenant_pilotage" || result.delegated))
     || !result.identities || typeof result.identities !== "object" || Array.isArray(result.identities)) {
     throw new AccessRegistryReadError("source");
   }

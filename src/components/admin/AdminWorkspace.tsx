@@ -30,6 +30,7 @@ import { adminDisplay } from "@/lib/admin/adminPresentation";
 import { CurrentSubscription } from "./CurrentSubscription";
 import { formatP6Date, formatP6Number } from "@/lib/p6-ui/formatters";
 import { priceLabel } from "@/lib/subscription/foundation";
+import { AdminPlatformFeatureCatalogue } from "./AdminPlatformFeatureCatalogue";
 import { CommercialCatalogue } from './CommercialCatalogue';
 import {canOfferAdminInvitationAction} from '@/lib/admin/adminInvitationCommandReceipt';
 import {adminInvitationExplanation} from '@/lib/admin/adminInvitationGovernance';
@@ -288,6 +289,7 @@ export function AdminWorkspace({context,section,model}: {context:AdminContext;se
     {label:metricsLabels.securityAlerts,value:model.metrics.securityAlerts,icon:ShieldCheck,tone:"neutral" as const},
   ]).map(k=><P6KpiCard key={k.label} {...k} value={k.value==null?metricsLabels.unavailable:formatP6Number(k.value,{locale})} description={metricsLabels.source}/>)}</P6KpiGrid>;
  const content = <>
+  {platform&&section==="plans"&&<AdminPlatformFeatureCatalogue features={model.platformFeatures} language={language}/>}
   {"metrics" in model && model.metrics && section !== "overview" && <P6CoverageNotice title={metricsLabels.coverageTitle} tone="info">{metricsLabels.coverageDescription}</P6CoverageNotice>}
   {model.unavailable ? <P6EmptyState title={isInvitation?invitationCopy.sourceUnavailable:isAudit?auditCopy.sourceUnavailable:isUsers?userCopy.sourceUnavailable:isSessions?sessionCopy.sourceUnavailable:isPrivacy?privacyCopy.sourceUnavailable:isOrganizations?organizationCopy.sourceUnavailable:isSecurity?securityCopy.sourceUnavailable:isIdentity?identityCopy.sourceUnavailable:isAlert?alertsCopy.sourceUnavailable:"Source non disponible"} description={isInvitation?invitationCopy.sourceError:isAudit?auditCopy.sourceDetail:isUsers?userCopy.sourceDescription:isSessions?sessionCopy.sourceDetail:isPrivacy?privacyCopy.sourceDetail:isOrganizations?organizationCopy.sourceDetail:isSecurity?securityCopy.sourceDetail:isIdentity?identityCopy.sourceError:isAlert?alertsCopy.sourceDetail:model.unavailable}/> : columns.length ? <>
    {isSubscription&&<><CurrentSubscription rows={model.rows} licenses={model.licenseRows} guarantees={model.priceGuarantees} canonicalEntitlements={context.scope==='tenant'?context.entitlements:null} canonicalPlanVersionId={context.scope==='tenant'?context.entitlementPlanVersionId:null} language={language}/><P6Button aria-expanded={compareOpen} onClick={()=>updateWorkspace({admin_compare:compareOpen?'':'1',admin_plan:''})}>{compareOpen?(exactComparison&&selectedSubscription?copy.returnToContract:copy.closeComparison):copy.compare}</P6Button></>}

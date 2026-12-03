@@ -113,9 +113,10 @@ export default function PlatformAccessPage({params,delegated=false}:{params:Prom
         :failure==="source"&&<P6Button onClick={()=>void query.refetch()}>{copy.states.retry}</P6Button>}/>
       :!data?<P6Loading label={copy.states.load}/>
       :<>
+        {data.scope==="tenant_pilotage"&&<p className="text-sm text-slate-600 dark:text-slate-300">{copy.pilotageScope}</p>}
         {!data.complete&&<P6CoverageNotice title={copy.states.partial} tone="warning">{copy.states.partialDetail}</P6CoverageNotice>}
         {view==="pilotage"&&<P6DataTable label={copy.register.title} legend={copy.register.history} rows={visibleRows} columns={columns}
-          canCopy={false} canExport={false} emptyTitle={emptyTitle} emptyDescription={resultState==="filtered"?copy.states.filteredDetail:resultState==="incomplete"?copy.states.partialDetail:copy.states.emptyDetail} onSelect={row=>setSelected(row.id)} selectedId={current?.id}
+          canCopy={false} canExport={false} emptyTitle={emptyTitle} emptyDescription={resultState==="filtered"?copy.states.filteredDetail:resultState==="incomplete"?copy.states.partialDetail:data.scope==="tenant_pilotage"?copy.pilotageScope:copy.states.emptyDetail} onSelect={row=>setSelected(row.id)} selectedId={current?.id}
           searchControl={{value:workspace.access_search,onChange:access_search=>setWorkspace({access_search}),rowsAlreadyFiltered:true}}
           renderCard={row=><P6EntityCard title={recipient(row)} description={moduleLabel(row)} onView={()=>setSelected(row.id)}
             badges={<span>{copy.register[grantState(row)]} · {effect(row)}</span>}>{copy.register.ends} · {endDate(row)}</P6EntityCard>}/>}

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { createClient } from "../../supabase/server";
 import type { AdminContext, AdminSection } from "../../admin/adminContext";
+import { parseAdminPlatformFeatureCatalogue,type AdminPlatformFeature } from "../../admin/adminPlatformFeatureCatalogue.ts";
 import { adminInvitationOpenWindow } from "../../admin/adminInvitationGovernance.ts";
 import type { AdminUserAccessSources, AdminUserExplicitRule, AdminUserRolePermission } from "../../admin/adminUserAccessScope";
 import type { CommercialCatalogue } from "../../subscription/commercial";
@@ -52,7 +53,7 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
  assertAdminReadScope(context);
  if(context.scope === "tenant" && ["organizations","plans","integrations"].includes(section))throw new Error("ROLE_DENIED");
  const pageSize=50;
- const base={scope:context.scope,activeTenantId:context.activeTenantId,total:0,pageSize,page,limited:false,unavailable:null as string|null,commercial:null as CommercialCatalogue|null,commercialState:'UNAVAILABLE' as 'PREPARED'|'LIVE'|'UNAVAILABLE',priceGuarantees:[] as AdminRow[],commercialEligibilities:[] as AdminRow[],commercialDiscounts:[] as AdminRow[],licenseRows:[] as AdminRow[]};
+ const base={scope:context.scope,activeTenantId:context.activeTenantId,total:0,pageSize,page,limited:false,unavailable:null as string|null,commercial:null as CommercialCatalogue|null,commercialState:'UNAVAILABLE' as 'PREPARED'|'LIVE'|'UNAVAILABLE',priceGuarantees:[] as AdminRow[],commercialEligibilities:[] as AdminRow[],commercialDiscounts:[] as AdminRow[],licenseRows:[] as AdminRow[],platformFeatures:null as AdminPlatformFeature[]|null};
  const commercial=async()=>{
   const result=await db.rpc("p6_subscription_foundation" as never,{p_scope:context.scope,p_tenant:context.activeTenantId} as never);
   // Only a missing pre-GO RPC permits an EXPLICIT prepared catalogue, generated from the local SQL.
@@ -230,8 +231,13 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
  if(section === "help")return {...base,rows:[] as AdminRow[]};
  const source=sources[section];
  if(!source)throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
- const [table,commercialModel]=await Promise.all([readRows(source,section === "subscriptions"),['plans','subscriptions'].includes(section)?commercial():Promise.resolve(null)]);
- const model=commercialModel?{...table,...commercialModel}:table;
+ const [table,commercialModel,catalogue]=await Promise.all([
+  readRows(source,section === "subscriptions"),
+  ['plans','subscriptions'].includes(section)?commercial():Promise.resolve(null),
+  section==="plans"&&context.scope==="platform"?db.rpc("p6_admin_feature_catalog" as never):Promise.resolve(null),
+ ]);
+ const platformFeatures=catalogue&&!catalogue.error?parseAdminPlatformFeatureCatalogue(catalogue.data):null;
+ const model=commercialModel?{...table,...commercialModel,platformFeatures}:{...table,platformFeatures};
  if(["identities","invitations","privacy"].includes(section))return {...model,productOptions:await productOptions()};
  if(section === "subscriptions" && context.scope === "platform"){
   const choices=await db.from("platform_plan_versions").select("id,version,included_seats,platform_plans(name,status)").is("effective_to",null).lte("effective_from",new Date().toISOString()).order("version",{ascending:false});

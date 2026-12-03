@@ -1,4 +1,4 @@
-param([switch]$ObjectOptions)
+param([switch]$ObjectOptions,[switch]$ProjectRoles)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSCommandPath
@@ -23,9 +23,13 @@ try {
   $sqlFiles=@('founder-v51-canonical-authority.sql','admin-access-delegation.sql',
     'admin-access-delegation.test.pg.sql','admin-access-delegation-rollback.sql',
     'admin-canonical-audit-truncate-acl.sql','admin-canonical-audit-truncate-acl-rollback.sql')
-  if($ObjectOptions){
+  if($ObjectOptions -or $ProjectRoles){
     $sqlFiles+=@('admin-access-delegation-object-options.sql','admin-access-delegation-object-options-rollback.sql',
       'admin-access-delegation-object-options.test.pg.sql')
+  }
+  if($ProjectRoles){
+    $sqlFiles+=@('admin-project-role-assignments.sql','admin-project-role-assignments-rollback.sql',
+      'admin-project-role-assignments.test.pg.sql')
   }
   foreach($file in $sqlFiles){
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $stage $file)
@@ -45,7 +49,9 @@ try {
   if(!$ready){throw 'Disposable PostgreSQL fixture did not start'}
   docker cp "$stage/." "$($container):/tmp/admin-access-delegation"
   if($LASTEXITCODE -ne 0){throw 'Fixture copy failed'}
-  $scenario=if($ObjectOptions){'admin-access-delegation-object-options.test.pg.sql'}else{'admin-access-delegation.test.pg.sql'}
+  $scenario=if($ProjectRoles){'admin-project-role-assignments.test.pg.sql'}
+    elseif($ObjectOptions){'admin-access-delegation-object-options.test.pg.sql'}
+    else{'admin-access-delegation.test.pg.sql'}
   docker exec $container psql -X -w -q -U postgres -v ON_ERROR_STOP=1 -f "/tmp/admin-access-delegation/$scenario"
   if($LASTEXITCODE -ne 0){throw 'Administration delegation test failed'}
 } finally {

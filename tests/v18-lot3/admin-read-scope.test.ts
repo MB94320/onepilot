@@ -39,6 +39,7 @@ function port(rpcLeak=false,auditActors=false,seatValues?:unknown[]){
   rpcCalls.push({name,args});
   const visible=args.p_scope === "platform" ? tenants : tenants.filter(t=>t.id === args.p_tenant);
   const rows=(rpcLeak ? tenants : visible).map(t=>({id:`person-${t.id}`,organization_id:t.id,organization:t.name,memberships:[{organization_id:t.id,organization:t.name}]}));
+  if(name==='p6_admin_access_sources')return {data:{organization_id:args.p_tenant,rules:[],role_permissions:[]},error:null};
   if(name==='p6_subscription_foundation')return {data:{scope:args.p_scope,activeTenantId:args.p_tenant,commercial:{plans:[],features:[],delivery_note:'Local scoped fixture'},subscriptions:rows,guarantees:rows,eligibilities:[],discounts:[],changes:[]},error:null};
   return {data:{rows,total:rows.length},error:null};
  }};
@@ -67,7 +68,12 @@ for(const [id,founder,role] of [["A",true,"admin"],["B",true,"admin"],["C",true,
    if(call.table === "canonical_module_registry"){assert.ok(call.filters.some(([k,v])=>k === "active" && v === true),JSON.stringify(call));continue;}
    assert.ok(call.filters.some(([k,v])=>k === (call.table === "organizations" ? "id" : "organization_id") && v === id),JSON.stringify(call));
   }
-  for(const call of rpcCalls){assert.equal(call.args.p_scope,"tenant");assert.equal(call.args.p_tenant,id);assert.ok(!call.name.includes("platform"));}
+  for(const call of rpcCalls){
+   assert.equal(call.args.p_tenant,id);
+   if(call.name==="p6_admin_access_sources")assert.deepEqual(call.args.p_recipients,[`person-${id}`]);
+   else assert.equal(call.args.p_scope,"tenant");
+   assert.ok(!call.name.includes("platform"));
+  }
   assert.ok(calls.filter(c=>c.table === "canonical_access_grants").every(c=>c.filters.some(([k,v])=>k === "organization_id" && v === id)));
   assert.ok(calls.filter(c=>c.table === "platform_subscriptions").every(c=>c.filters.some(([k,v])=>k === "is_current" && v === true)));
  });

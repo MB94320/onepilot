@@ -1,3 +1,4 @@
+import {AdminProjectRoles} from './AdminProjectRoles';
 import {useRef,useState} from 'react';
 import {readAdminAccessRulePage,type AdminAccessRuleCursor} from '@/lib/admin/adminAccessRulePage';
 import {P6Domains} from '@/components/p6/P6Domains';
@@ -110,6 +111,8 @@ export function AdminUserDetails({row,context,options,language}:{row:AdminRow;co
     </li>)}
    </ul>}
   </section>
+  {tenantMembership&&["member","user"].includes(tenantMembership.role)&&tenantMembership.status==="active"&&
+   <AdminProjectRoles key={pageKey} tenantId={tenantMembership.organization_id} userId={row.id} language={language} projects={options?.projects??[]}/>}
   {tenantMembership&&accessSources&&<section aria-label={copy.accessSources} className="space-y-2">
    <h3 className="text-sm font-semibold">{copy.accessSources}</h3>
    <p className="text-xs text-slate-600 dark:text-slate-300">{copy.accessSourceCoverage}</p>

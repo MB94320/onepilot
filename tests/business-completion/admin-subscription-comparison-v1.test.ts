@@ -94,7 +94,7 @@ test('the mounted Admin comparison returns to the same contract after reload in 
    'next/link':{default:'a'},'next/navigation':{useSearchParams:()=>search},
    '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:(defaults:Record<string,string>={})=>[{},(updates:Record<string,string>)=>{search=new URLSearchParams(mergeWorkspaceQuery(search,defaults,updates));}]},
    '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
-   '@/components/p6/P6Primitives':{P6PageHeader:container,P6Drawer:container,P6CoverageNotice:container,
+   '@/components/p6/P6Primitives':{P6PageHeader:container,P6PageShell:container,P6Drawer:container,P6CoverageNotice:container,
     P6Button:({children,onClick}:React.PropsWithChildren<{onClick:()=>void}>)=>{if(typeof children==='string')actions.set(children,onClick);return React.createElement('button',null,children);}},
    '@/components/p6/P6DataTable':{P6DataTable:({selectedId}:{selectedId?:string})=>React.createElement('div',{'data-selected-contract':selectedId})},
    '@/lib/admin/subscriptionComparison':comparison,'@/lib/admin/adminContext':adminContext,
@@ -105,6 +105,7 @@ test('the mounted Admin comparison returns to the same contract after reload in 
    './adminOrganizationsWorkspace':{adminOrganizationsCopy:copyStub},'./adminSecurityWorkspace':{adminSecurityCopy:copyStub},
    './adminIdentityWorkspace':{adminIdentityCopy:copyStub},'./adminAlertsWorkspace':{adminAlertCopy:copyStub},
    './CurrentSubscription':{CurrentSubscription:()=>null},
+   './AdminPlatformNavigation':{adminPlatformHelp:()=>null,AdminPlatformSectionSelector:()=>null},
    './CommercialCatalogue':{CommercialCatalogue:({selectedPlanId}:{selectedPlanId?:string})=>React.createElement('div',{'data-selected-plan':selectedPlanId})},
   };
   const exports:Record<string,unknown>={};

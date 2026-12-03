@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
+import ts from 'typescript';
 import {businessNavigationRouteVisible, PILOTAGE_ACCESS_REGISTRY_PATH, visibleBusinessNavigation} from '../../src/lib/business/navigation.ts';
 import {getPlatformAccessCopy,platformAccessExpiry,platformAccessState} from '../../src/components/access/platformAccessEditorCopy.ts';
 
-import {AccessRegistryReadError, accessRegistryCoverage, accessRegistryResultState, readAccessRegistryPage, requestAccessRegistry} from '../../src/lib/pilotage/accessRegistryRead.ts';
+import * as accessRegistry from '../../src/lib/pilotage/accessRegistryRead.ts';
+const {AccessRegistryReadError, accessRegistryCoverage, accessRegistryResultState, pilotageAccessRegistryLimit, readAccessRegistryPage, readPilotageAccessProjection, requestAccessRegistry} = accessRegistry;
 
 test('historical access states distinguish archived, scheduled, suspended and expired grants',()=>{
   const now=Date.parse('2026-11-13T12:00:00Z');
@@ -146,4 +148,136 @@ test('DEMO access registry never presents a direct RLS count as authoritative co
     {rows:[{id:'one'}],complete:false});
   assert.deepEqual(accessRegistryCoverage({rows:[],complete:true},false),
     {rows:[],complete:true});
+});
+const projectionTenant = 'd3600000-0000-4000-8003-000000000000';
+const firstGrant = {
+  id:'30000000-0000-0000-0000-000000000001', employee_id:null, external_name:null, external_email:null,
+  module_key:'pilotage', submodule_keys:['accès & partage'], permission_matrix:{}, access_level:'view',
+  can_export:false, can_share:false, status:'active', starts_at:'2026-03-03T00:00:00Z',
+  ends_at:null, archived_at:null, effect:'allow', justification:null,
+};
+const projection = (rules: unknown[], complete = true) => ({
+  organization_id:projectionTenant, scope:'tenant_pilotage', rules, complete,
+});
+
+test('Pilotage projection only accepts the exact tenant, scope, shape and coverage',()=>{
+  const read=(data:unknown)=>readPilotageAccessProjection({status:200,data,error:null},projectionTenant);
+  assert.deepEqual(read(projection([])),{rows:[],complete:true,scope:'tenant_pilotage'});
+  assert.deepEqual(read(projection([firstGrant])),{rows:[firstGrant],complete:true,scope:'tenant_pilotage'});
+  const fullPage=Array.from({length:pilotageAccessRegistryLimit},(_,index)=>({...firstGrant,id:String(index)}));
+  assert.equal(read(projection(fullPage,false))?.complete,false);
+  for(const payload of [
+    {...projection([]),organization_id:'foreign'},
+    {...projection([]),scope:'tenant'},
+    projection([{...firstGrant,module_key:'finance'}]),
+    projection([{...firstGrant,granted_by:'unexpected'}]),
+    projection([{...firstGrant,submodule_keys:[null]}]),
+    projection([firstGrant,firstGrant]),
+    projection([firstGrant],false),
+    projection([...fullPage,firstGrant]),
+  ]) {
+    assert.throws(()=>read(payload),(error:unknown)=>error instanceof AccessRegistryReadError&&error.reason==='source');
+  }
+});
+
+const registryModelPath='src/lib/server/authorization/readPilotageAccessRegistry.ts';
+const registryServer=ts.transpileModule(readFileSync(registryModelPath,'utf8'),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+}).outputText;
+function mountRegistryModel(options:{
+  data?:unknown; error?:{code:string;message?:string}; status?:number;
+  access?:string; canAdmin?:boolean; demo?:boolean; visible?:unknown[];
+}) {
+  const events:string[]=[];
+  const bindings={
+    'server-only':{},
+    'next/headers':{headers:async()=>new Headers({host:'p6one-qa.test:8443'})},
+    '@/lib/pilotage/accessRegistryRead':accessRegistry,
+    '@/lib/server/auth/founderDemoReference':{isBoundDemoTenant:(tenant:{id:string})=>tenant.id===projectionTenant,isOvhDemo:()=>options.demo??true},
+    '@/lib/server/auth/uiContext':{getUiContext:async()=>({tenants:[{id:projectionTenant,slug:'orion-freelance'}],allowedModules:['pilotage'],canAdmin:options.canAdmin??true})},
+    './pilotageRegistryAccess':{pilotageRegistryAccess:async({organizationId}:{organizationId:string})=>{
+      assert.equal(organizationId,projectionTenant);
+      events.push('gate');
+      return options.access??'standard';
+    }},
+    '@/lib/supabase/server':{createClient:async()=>({
+      rpc:async(name:string,args:unknown)=>{
+        assert.equal(name,'p6_pilotage_access_registry_projection');
+        assert.deepEqual(args,{p_tenant:projectionTenant,p_limit:pilotageAccessRegistryLimit});
+        events.push('projection');
+        return {data:options.data??null,error:options.error??null,status:options.status??200};
+      },
+      from:(table:string)=>{
+        assert.equal(table,'platform_access_grants');
+        events.push('legacy');
+        const step={
+          select:()=>step,
+          eq:(field:string,value:string)=>{events.push(field+'='+value);return step;},
+          contains:(field:string,values:string[])=>{events.push(field+'='+values.join(','));return step;},
+          order:()=>step,
+          limit:()=>step,
+          overrideTypes:async()=>({data:options.visible??[],count:options.visible?.length??0,error:null,status:200}),
+        };
+        return step;
+      },
+    })},
+  } as Record<string,unknown>;
+  const exports={} as {readPilotageAccessRegistry:(orgId:string)=>Promise<accessRegistry.AccessRegistryPage>};
+  new Function('require','exports',registryServer)((specifier:string)=>{
+    assert.ok(Object.hasOwn(bindings,specifier),specifier);
+    return bindings[specifier];
+  },exports);
+  return {events,read:()=>exports.readPilotageAccessRegistry('orion-freelance')};
+}
+
+test('the GET model gives DEMO admins a genuinely empty Pilotage register only after authorization',async()=>{
+  const fixture=mountRegistryModel({data:projection([])});
+  assert.deepEqual(await fixture.read(),{
+    organizationId:projectionTenant,scope:'tenant_pilotage',rows:[],complete:true,identities:{},delegated:false,
+  });
+  assert.deepEqual(fixture.events,['gate','projection']);
+});
+
+test('denied, expired and invalid projection responses never fall back to table reads',async()=>{
+  for (const [status,error,reason] of [
+    [403,{code:'42501',message:'ACCESS_REGISTRY_DENIED'},'permission'],
+    [403,{code:'42501',message:'SESSION_REQUIRED'},'session'],
+    [404,{code:'42883'},'source'],
+    [500,{code:'INVALID'},'source'],
+  ] as const) {
+    const fixture=mountRegistryModel({status,error});
+    await assert.rejects(fixture.read(),(failure:unknown)=>failure instanceof AccessRegistryReadError&&failure.reason===reason);
+    assert.deepEqual(fixture.events,['gate','projection']);
+  }
+  const fixture=mountRegistryModel({data:{...projection([]),organization_id:'foreign'}});
+  await assert.rejects(fixture.read(),/ACCESS_REGISTRY_READ_FAILED/);
+  assert.deepEqual(fixture.events,['gate','projection']);
+});
+
+test('missing DEMO RPC preserves partial coverage; delegated and historical callers stay on their bounded paths',async()=>{
+  const missing={status:404,error:{code:'PGRST202'}};
+  const empty=mountRegistryModel(missing);
+  await assert.rejects(empty.read(),(failure:unknown)=>failure instanceof AccessRegistryReadError&&failure.reason==='source');
+  assert.ok(empty.events.includes('legacy'));
+  const visible=mountRegistryModel({...missing,visible:[firstGrant]});
+  assert.equal((await visible.read()).complete,false);
+  assert.ok(visible.events.includes('legacy'));
+
+  for(const options of [{access:'delegated',visible:[firstGrant]},{demo:false},{canAdmin:false,visible:[firstGrant]}]){
+    const fixture=mountRegistryModel(options);
+    const data=await fixture.read();
+    assert.equal(fixture.events.includes('projection'),false);
+    assert.ok(fixture.events.includes('organization_id='+projectionTenant));
+    if(options.access==='delegated') {
+      assert.ok(fixture.events.includes('module_key=pilotage'));
+      assert.ok(fixture.events.includes('submodule_keys=accès & partage'));
+      assert.equal(data.delegated,true);
+    }
+    assert.equal(data.complete,options.demo===false);
+  }
+
+  for(const language of ['FR','EN']){
+    assert.ok(getPlatformAccessCopy(language).pilotageScope.includes('Pilotage'));
+  }
+  assert.match(readFileSync('src/components/access/PlatformAccessPage.tsx','utf8'),/data\.scope==="tenant_pilotage"&&<p[^>]*>\{copy\.pilotageScope\}/);
 });
