@@ -4,6 +4,8 @@ import { readAdminSection } from "@/lib/server/admin/readModel";
 import { adminDenial, requireAdminSection, type AdminScope, type AdminContext, type AdminSection } from "@/lib/admin/adminContext";
 import { AdminWorkspace } from "./AdminWorkspace";
 import { AdminAccessDenied } from "./AdminAccessDenied";
+import { AdminPlatformRuntimeSettings } from "./AdminPlatformRuntimeSettings";
+import { readAdminPlatformRuntimeConfiguration } from "@/lib/server/admin/platformRuntimeConfiguration";
 
 export async function AdminRoute({scope,reference,section="overview",page=0}: {scope:AdminScope;reference?:string;section?:string;page?:number}) {
  let context:AdminContext|null=null;
@@ -21,7 +23,15 @@ export async function AdminRoute({scope,reference,section="overview",page=0}: {s
  if(denial)return <AdminAccessDenied code={denial.code} reference={reference}/>;
  if(platformEntry)redirect("/platform/admin");
  if(!context || !authorizedSection)throw new Error("SOURCE_OF_TRUTH_UNAVAILABLE");
- const model=await readAdminSection(context,authorizedSection,Number.isSafeInteger(page) && page>=0 ? page : 0);
+ const isPlatformSettings=context.scope==="platform"&&authorizedSection==="settings";
+ const [model,configuration]=await Promise.all([
+  readAdminSection(context,authorizedSection,Number.isSafeInteger(page) && page>=0 ? page : 0),
+  isPlatformSettings?readAdminPlatformRuntimeConfiguration(context):null,
+ ]);
  // A context switch must also discard any open drawer/local selection from the previous tenant.
- return <AdminWorkspace key={`${context.scope}:${context.activeTenantId ?? "platform"}`} context={context} section={authorizedSection} model={model}/>;
+ const workspace=<AdminWorkspace key={`${context.scope}:${context.activeTenantId ?? "platform"}`} context={context} section={authorizedSection} model={model}/>;
+ if(isPlatformSettings)return <div className="space-y-4">
+  {workspace}<AdminPlatformRuntimeSettings configuration={configuration}/>
+ </div>;
+ return workspace;
 }
