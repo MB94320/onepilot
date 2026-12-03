@@ -90,8 +90,12 @@ test('the mounted Admin comparison returns to the same contract after reload in 
   let search=new URLSearchParams({admin_subscription:historicalId,'table.admin-subscriptions.search':'Pro'});
   const copyStub=()=>({});
   const localeStub={FR:{},EN:{}};
+  let hostedDemo=false;
   const modules:Record<string,unknown>={
    'next/link':{default:'a'},'next/navigation':{useSearchParams:()=>search},
+   '@/lib/subscription/manualDemoLicence':{manualDemoLicenceEnvironment:()=>hostedDemo},
+   './AdminSaasControlPlane':{default:({operationsOnly,actorId}:{operationsOnly:boolean;actorId:string})=>
+     React.createElement('span',{'data-demo-operations':operationsOnly ? actorId : 'full'})},
    '@/components/p6/useWorkspaceQuery':{useWorkspaceQuery:(defaults:Record<string,string>={})=>[{},(updates:Record<string,string>)=>{search=new URLSearchParams(mergeWorkspaceQuery(search,defaults,updates));}]},
    '@/components/p6/p6SelectorLanguage':{useP6SelectorLanguage:()=>language},
    '@/components/p6/P6Primitives':{P6PageHeader:container,P6PageShell:container,P6Drawer:container,P6CoverageNotice:container,
@@ -117,6 +121,10 @@ test('the mounted Admin comparison returns to the same contract after reload in 
    return renderToStaticMarkup(React.createElement(Workspace,{context,section:'subscriptions',model}));
   };
   assert.ok(render().includes(`aria-label="${copy.details}"`));
+  assert.doesNotMatch(render(),/data-demo-operations/);
+  hostedDemo=true;
+  assert.ok(render().includes(`data-demo-operations="${historicalId}"`));
+  hostedDemo=false;
   assert.ok(actions.has(copy.compareExact));
   actions.get(copy.compareExact)?.();
   search=new URLSearchParams(search.toString());
