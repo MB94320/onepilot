@@ -174,7 +174,7 @@ export async function readAdminModel(db:ReadDb,context:AdminContext,section:Admi
   }
   const enabledModules=context.scope === "tenant" ? new Set(context.entitlements.filter(key=>key.startsWith("module.")).map(key=>key.slice(7))) : null;
   const catalogue=modulesResult.data ?? [];
-  let modules=catalogue.filter(module=>!enabledModules || enabledModules.has(module.module_key));
+  let modules: {module_key:string;fr_label:string}[]=catalogue.filter(module=>!enabledModules || enabledModules.has(module.module_key));
   if(section==="invitations" && context.scope==="tenant" && context.activeTenantId &&
      context.actorPlatformRole===null && context.invitationActions?.includes("create_invitation")){
    const tenant=context.activeTenantId;
